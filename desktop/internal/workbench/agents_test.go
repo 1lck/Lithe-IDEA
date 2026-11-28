@@ -17,18 +17,29 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-// agentCore answers the agents commands with canned JSON and records the commands it got.
+// agentCore answers the agents commands with canned JSON, or refuses those failures names, and
+// records the commands it got with their arguments.
 type agentCore struct {
 	mu       sync.Mutex
 	answers  map[string]string
+	failures map[string]error
 	commands []string
+	args     []json.RawMessage
 }
 
-func (f *agentCore) Execute(_ context.Context, command string, _, result any) error {
+func (f *agentCore) Execute(_ context.Context, command string, args, result any) error {
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
 	f.mu.Lock()
 	f.commands = append(f.commands, command)
-	answer := f.answers[command]
+	f.args = append(f.args, encoded)
+	answer, failure := f.answers[command], f.failures[command]
 	f.mu.Unlock()
+	if failure != nil {
+		return failure
+	}
 	if result == nil {
 		return nil
 	}
@@ -36,6 +47,19 @@ func (f *agentCore) Execute(_ context.Context, command string, _, result any) er
 		answer = "{}"
 	}
 	return json.Unmarshal([]byte(answer), result)
+}
+
+// sent is the arguments of each command got, oldest first.
+func (f *agentCore) sent(command string) []json.RawMessage {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var sent []json.RawMessage
+	for at, got := range f.commands {
+		if got == command {
+			sent = append(sent, f.args[at])
+		}
+	}
+	return sent
 }
 
 func (f *agentCore) count(command string) int {

@@ -359,6 +359,13 @@ Viva stdio Debug 的临时状态位于可写插件根的
 只读，不影响签名或增量更新。此状态
 没有 identity stamp，不得跨工作树复制或共享。
 
+粘贴到本地终端或 Agent 提示里的图片没有自己的文件，桌面端把它们写成 PNG：终端写入
+`<os.UserCacheDir()>/Lithe/terminal-paste/`，Agent 提示写入 `<os.UserCacheDir()>/Lithe/agent-paste/`
+（目录 0700，每次粘贴用 `os.CreateTemp` 新建一个文件）。它们属于用户运行时缓存，由窗口持有：每次粘贴写一个文件，
+并删除早于 `terminalPasteKeep`（7 天）的旧图，给拿到路径的程序或 Agent 留出读取时间。Agent 提示只把路径交给 Core，
+不复制图片内容；日志不记录路径和图片。删除这两个目录是安全的，只会让还没读取的旧粘贴失效。它们不在任何检出或安装目录里，
+不跨工作树复制，不影响签名和增量更新基线。
+
 ### Viva 编辑器的用户数据
 
 `store.Open` 选择平台用户配置目录，`Lithe Desktop/EditorRecovery/<document-digest>.draft`

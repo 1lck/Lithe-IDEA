@@ -71,9 +71,21 @@ func (c *Client) Start(ctx context.Context, request StartRequest) (string, error
 	return out.Session, err
 }
 
-// Prompt sends one turn of the user's text and answers the turn Core assigned.
-func (c *Client) Prompt(ctx context.Context, session, text string) (uint64, error) {
-	return c.turn(ctx, "agents.prompt", map[string]any{"session": session, "text": text})
+// Prompt sends one turn of the user's text and attachments and answers the turn Core assigned.
+// attachments are absolute paths of the files and folders the user picked, pasted or dropped, in
+// the user's order, at any size: Core passes an image of a type the agent declares as an image
+// and anything else as a link to the file, as ACP does, and refuses the prompt when a path is not
+// there.
+func (c *Client) Prompt(ctx context.Context, session, text string, attachments []string) (uint64, error) {
+	payload := map[string]any{"session": session, "text": text}
+	if len(attachments) > 0 {
+		attached := make([]map[string]string, len(attachments))
+		for at, path := range attachments {
+			attached[at] = map[string]string{"path": path}
+		}
+		payload["attachments"] = attached
+	}
+	return c.turn(ctx, "agents.prompt", payload)
 }
 
 // Cancel asks the backend to stop the turn in progress.

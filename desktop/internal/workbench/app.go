@@ -660,8 +660,8 @@ type App struct {
 	editorPreferences     core.EditorPreferences
 	searchPreferences     core.SearchPreferences
 	// clipboardImage and pasteDirectory replace, in tests, reading the clipboard's picture
-	// and the cache folder a picture pasted into a terminal is saved in
-	// (terminal_paste_image.go); nil is the system's.
+	// and the cache folder a picture pasted into a terminal or a prompt is saved in
+	// (terminal_paste_image.go, agents_attachments.go); nil is the system's.
 	clipboardImage func() ([]byte, error)
 	pasteDirectory func() (string, error)
 	// debugAttach are the host and port fields of the Debug panel's attach form.

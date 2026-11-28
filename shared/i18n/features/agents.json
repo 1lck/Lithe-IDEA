@@ -343,13 +343,92 @@
     },
     {
       "id": "desktop.agents.promptPlaceholder",
-      "description": "Placeholder of the prompt field",
+      "description": "Placeholder of the prompt field, naming the agent and the keys that send the prompt",
       "platforms": [
         "desktop"
       ],
       "parameters": {
-        "agent": "string"
+        "agent": "string",
+        "send": "string"
       }
+    },
+    {
+      "id": "desktop.agents.attach",
+      "description": "Round button in the prompt card that picks files to attach to the next prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.attachTitle",
+      "description": "Title of the file picker that picks files to attach to an agent prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.attachmentsFull",
+      "description": "Notification when a prompt already has as many attachments as it can take",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.attachFailed",
+      "description": "Notification when the file picker for prompt attachments failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.pasteImageFailed",
+      "description": "Notification when the clipboard picture could not be pasted into a prompt",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.pasteImageTooLarge",
+      "description": "Notification when the clipboard picture is larger than the system clipboard can hand over",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.removeAttachment",
+      "description": "Tooltip and accessibility label of the button that removes an attachment from the next prompt",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.attachmentMissing",
+      "description": "Tooltip of an attachment whose file no longer exists",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.pastedImage",
+      "description": "Name of an attachment that is a picture pasted from the clipboard",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.agents.send",
@@ -1647,23 +1726,6 @@
       }
     },
     {
-      "id": "desktop.agents.worked",
-      "description": "Line a completed turn's steps fold under, saying how long the agent worked",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "duration": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.workedUnknown",
-      "description": "Line a completed turn's steps fold under when the window did not time the turn",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.duration.seconds",
       "description": "A duration under a minute",
       "platforms": [
@@ -1698,6 +1760,98 @@
     {
       "id": "desktop.agents.copyReply",
       "description": "Button that copies an agent's reply",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.sessions",
+      "description": "Heading of the menu that switches between the window's agent conversations",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.inSidebar",
+      "description": "Where a conversation of the conversations menu shows: the Agent tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.inEditor",
+      "description": "Where a conversation of the conversations menu shows: an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.activity.steps",
+      "description": "Part of the line a completed turn's work folds under: how many steps it took",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.activity.stepsOne",
+      "description": "Part of the line a completed turn's work folds under, for one step",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.activity.files",
+      "description": "Part of the line a completed turn's work folds under: how many files it changed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.activity.filesOne",
+      "description": "Part of the line a completed turn's work folds under, for one changed file",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.changedFiles",
+      "description": "Heading of the card of the files a completed turn changed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.regenerate",
+      "description": "Button that sends the last prompt again for a new reply",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.regenerateHelp",
+      "description": "Tooltip of the button that sends the last prompt again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.copyPrompt",
+      "description": "Button that copies a prompt the user sent",
       "platforms": [
         "desktop"
       ]
@@ -1782,7 +1936,16 @@
       "desktop.agents.ended": "Ended",
       "desktop.agents.working": "Working",
       "desktop.agents.promptLabel": "Prompt",
-      "desktop.agents.promptPlaceholder": "Ask {agent}…",
+      "desktop.agents.promptPlaceholder": "Ask {agent}, {send} to send…",
+      "desktop.agents.attach": "Attach files",
+      "desktop.agents.attachTitle": "Attach to Prompt",
+      "desktop.agents.attachmentsFull": "A prompt can attach at most {count} files.",
+      "desktop.agents.attachFailed": "Could not attach files: {reason}",
+      "desktop.agents.pasteImageFailed": "Could not paste the picture: {reason}",
+      "desktop.agents.pasteImageTooLarge": "The picture on the clipboard is too large to paste. Save it as a file and attach the file instead.",
+      "desktop.agents.removeAttachment": "Remove {name}",
+      "desktop.agents.attachmentMissing": "{path} no longer exists",
+      "desktop.agents.pastedImage": "Pasted image",
       "desktop.agents.send": "Send",
       "desktop.agents.stop": "Stop",
       "desktop.agents.pluginRejected": "The agents of {plugin} were not loaded: {reason}",
@@ -1944,12 +2107,21 @@
       "desktop.agents.tools.usedOne": "{count} tool used",
       "desktop.agents.tools.list": "{list}, {item}",
       "desktop.agents.tools.and": "{list} and {item}",
-      "desktop.agents.worked": "Worked for {duration}",
-      "desktop.agents.workedUnknown": "Steps",
       "desktop.agents.duration.seconds": "{seconds}s",
       "desktop.agents.duration.minutes": "{minutes}m {seconds}s",
       "desktop.agents.duration.hours": "{hours}h {minutes}m",
       "desktop.agents.copyReply": "Copy reply",
+      "desktop.agents.sessions": "Conversations",
+      "desktop.agents.inSidebar": "Sidebar",
+      "desktop.agents.inEditor": "Editor tab",
+      "desktop.agents.activity.steps": "Explored {count} steps",
+      "desktop.agents.activity.stepsOne": "Explored {count} step",
+      "desktop.agents.activity.files": "Changed {count} files",
+      "desktop.agents.activity.filesOne": "Changed {count} file",
+      "desktop.agents.changedFiles": "Files changed ({count})",
+      "desktop.agents.regenerate": "Regenerate",
+      "desktop.agents.regenerateHelp": "Send this prompt again for a new reply",
+      "desktop.agents.copyPrompt": "Copy prompt",
       "desktop.agents.scrollToEnd": "Scroll to bottom",
       "desktop.agents.openInEditor": "Open in editor",
       "desktop.agents.moveToSidebar": "Move to sidebar",
@@ -2001,7 +2173,16 @@
       "desktop.agents.ended": "已结束",
       "desktop.agents.working": "处理中",
       "desktop.agents.promptLabel": "提示",
-      "desktop.agents.promptPlaceholder": "向 {agent} 提问…",
+      "desktop.agents.promptPlaceholder": "向 {agent} 提问，{send} 发送…",
+      "desktop.agents.attach": "添加文件",
+      "desktop.agents.attachTitle": "添加到提示词",
+      "desktop.agents.attachmentsFull": "一条提示词最多添加 {count} 个文件。",
+      "desktop.agents.attachFailed": "无法添加文件：{reason}",
+      "desktop.agents.pasteImageFailed": "无法粘贴图片：{reason}",
+      "desktop.agents.pasteImageTooLarge": "剪贴板里的图片太大，无法粘贴。请先保存为文件，再添加该文件。",
+      "desktop.agents.removeAttachment": "移除 {name}",
+      "desktop.agents.attachmentMissing": "{path} 已不存在",
+      "desktop.agents.pastedImage": "粘贴的图片",
       "desktop.agents.send": "发送",
       "desktop.agents.stop": "停止",
       "desktop.agents.pluginRejected": "未加载 {plugin} 的 Agent：{reason}",
@@ -2163,12 +2344,21 @@
       "desktop.agents.tools.usedOne": "已调用 {count} 个工具",
       "desktop.agents.tools.list": "{list}、{item}",
       "desktop.agents.tools.and": "{list} 和 {item}",
-      "desktop.agents.worked": "工作了 {duration}",
-      "desktop.agents.workedUnknown": "处理过程",
       "desktop.agents.duration.seconds": "{seconds} 秒",
       "desktop.agents.duration.minutes": "{minutes} 分 {seconds} 秒",
       "desktop.agents.duration.hours": "{hours} 小时 {minutes} 分",
       "desktop.agents.copyReply": "复制回答",
+      "desktop.agents.sessions": "会话列表",
+      "desktop.agents.inSidebar": "侧栏",
+      "desktop.agents.inEditor": "编辑器标签页",
+      "desktop.agents.activity.steps": "已探索 {count} 个步骤",
+      "desktop.agents.activity.stepsOne": "已探索 {count} 个步骤",
+      "desktop.agents.activity.files": "修改 {count} 个文件",
+      "desktop.agents.activity.filesOne": "修改 {count} 个文件",
+      "desktop.agents.changedFiles": "本次修改的文件（{count}）",
+      "desktop.agents.regenerate": "重新生成",
+      "desktop.agents.regenerateHelp": "再次发送这条提问，生成新的回复",
+      "desktop.agents.copyPrompt": "复制提问",
       "desktop.agents.scrollToEnd": "滚动到底部",
       "desktop.agents.openInEditor": "在编辑器中打开",
       "desktop.agents.moveToSidebar": "移到侧栏",

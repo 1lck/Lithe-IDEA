@@ -41,6 +41,15 @@ func TestVisualAgents(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "src", "order.go"), []byte("package shop\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			// A picture in the project the finished conversation's prompt carries, and one pasted
+			// into the prompt field, saved where the window keeps pasted pictures.
+			if err := os.WriteFile(filepath.Join(root, "cart-total.png"), attachmentPNG(t, 240, 160), 0600); err != nil {
+				t.Fatal(err)
+			}
+			pasted := t.TempDir()
+			if err := os.WriteFile(filepath.Join(pasted, "paste-1.png"), attachmentPNG(t, 200, 200), 0600); err != nil {
+				t.Fatal(err)
+			}
 			var session *headless.Session
 			h := newHarnessWithDriver(t, Options{
 				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{look.language},
@@ -54,6 +63,7 @@ func TestVisualAgents(t *testing.T) {
 				}
 				return session.Driver(), session.Close, nil
 			})
+			h.app.pasteDirectory = func() (string, error) { return pasted, nil }
 			h.openTree(t, root)
 			h.settleChain()
 
@@ -104,6 +114,11 @@ func TestVisualAgents(t *testing.T) {
 			done.navCard = 0
 			h.app.openAgentTab(h.app.project, done)
 			shot("chat-tab")
+			// The next prompt with a pasted picture and a project file attached.
+			done.prompt = "Round the invoice the same way"
+			done.attachments = []string{filepath.Join(pasted, "paste-1.png"), filepath.Join(root, "src", "order.go")}
+			shot("chat-attachments")
+			done.prompt, done.attachments = "", nil
 			h.app.dockAgentTab(h.app.project, done)
 			h.app.selectConversation(v.conversations[0])
 
@@ -223,8 +238,9 @@ func sampleConversation(agent agents.CatalogAgent) *agentConversation {
 }
 
 // sampleFinishedConversation is a conversation with agent whose third turn has ended: two short
-// turns before it, then one that read, ran and changed files in root for 17 minutes, with the
-// session's settings, the context used and the account's usage limits.
+// turns before it, then one asked with root's cart-total.png attached that read, ran and changed
+// files in root for 17 minutes, with the session's settings, the context used and the account's
+// usage limits.
 func sampleFinishedConversation(agent agents.CatalogAgent, root string) *agentConversation {
 	t := agents.NewTranscript("agent-2", agent.PluginID, agent.AgentID)
 	conversation := &agentConversation{agent: agent, transcript: t, seen: 1}
@@ -248,8 +264,8 @@ func sampleFinishedConversation(agent agents.CatalogAgent, root string) *agentCo
 			{Value: "auto", Name: "Auto", Description: "A safety check approves routine actions and asks about risky ones"},
 		}},
 	}})
-	turn := func(n uint64, at time.Time, prompt string, events []agents.Event, took time.Duration) {
-		t.AddPrompt(prompt)
+	turn := func(n uint64, at time.Time, prompt string, events []agents.Event, took time.Duration, attachments ...string) {
+		t.AddPrompt(prompt, attachments...)
 		t.PromptAccepted(n)
 		conversation.timeTurns(at)
 		for _, event := range events {
@@ -278,7 +294,7 @@ func sampleFinishedConversation(agent agents.CatalogAgent, root string) *agentCo
 			"- prices are read as cents, so no addition rounds\n- the signature stays `func Total(items []Item) float64`\n\n" +
 			"```go\ncents := int64(0)\nfor _, item := range items {\n\tcents += item.Cents\n}\nreturn float64(cents) / 100\n```\n\n" +
 			"`TestTotalLargeCart` adds 10,000 items at 0.10 and expects exactly 1000.00."},
-	}, 17*time.Minute+7*time.Second)
+	}, 17*time.Minute+7*time.Second, filepath.Join(root, "cart-total.png"))
 	t.Apply(agents.Event{Kind: "usage", ContextUsed: 58_400, ContextWindow: 200_000, Tokens: agents.Tokens{Input: 41_000, Output: 6_200, CacheRead: 11_200}})
 	t.Apply(agents.Event{Kind: "rateLimits", Windows: []agents.RateWindow{
 		{ID: "primary", UsedPercent: 32, WindowMinutes: 300, ResetsAtMs: time.Now().Add(2 * time.Hour).UnixMilli()},
