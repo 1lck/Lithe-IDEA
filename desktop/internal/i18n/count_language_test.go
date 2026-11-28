@@ -232,6 +232,9 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 	// Keys that already have an explicit Go singular branch (n == 1) or are only
 	// called when count > 1 (or use fixed plural values such as byte-width choices).
 	guardedOrMultiOnly := map[string]bool{
+		"desktop.agents.activity.files":                      true, // agents_chat_view.go: n == 1 -> filesOne
+		"desktop.agents.activity.steps":                      true, // agents_chat_view.go: n == 1 -> stepsOne
+		"desktop.agents.attachmentsFull":                     true, // agents_attachments.go: always agentAttachmentLimit (64)
 		"desktop.agents.history.daysAgo":                     true, // agents_history_view.go: n == 1 -> daysAgoOne
 		"desktop.agents.history.hoursAgo":                    true, // agents_history_view.go: n == 1 -> hoursAgoOne
 		"desktop.agents.history.messages":                    true, // agents_history_view.go: n == 1 -> messagesOne
