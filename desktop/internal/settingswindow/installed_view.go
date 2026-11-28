@@ -999,6 +999,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionAgentsSessionsRead")
 	case "agents.usage.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionAgentsUsageRead")
+	case "agents.configuration":
+		return i18n.Shared(language, "desktop.marketplace.permissionAgentsConfiguration")
 	case "languageServer.launch":
 		return i18n.Shared(language, "native.startALanguageServerWhenYouOpenFilesOfItsLanguage")
 	case "backend.launch":

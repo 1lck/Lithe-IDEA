@@ -1599,7 +1599,7 @@ func (a *App) agentChatFooter(c ui.C, p *project, conversation *agentConversatio
 			item(c.Part("branch"), icons.GitBranch, branch)
 		}
 		ui.Spacer(c)
-		ui.Text(c.Part("agent"), conversation.agent.DisplayName).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, conversation.agent.DisplayName).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	})
 }
 
