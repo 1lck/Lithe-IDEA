@@ -40,6 +40,9 @@ type Entry struct {
 	// ID is the message or tool call ID the backend gave, empty for user prompts and notices.
 	ID   string
 	Text string
+	// Attachments are the paths of the files and folders a user prompt carries, in the user's
+	// order.
+	Attachments []string
 	// Tool calls.
 	Status    string
 	ToolKind  string
@@ -137,8 +140,8 @@ func (t *Transcript) Live() bool { return t.Exit == nil }
 
 // AddPrompt records a prompt the user is sending. It shows at once, before the turn's replies,
 // which can arrive before Core's answer to the prompt; its turn is zero until PromptAccepted.
-func (t *Transcript) AddPrompt(text string) {
-	t.push(Entry{Kind: EntryUser, Text: Clip(text, MaxEntryBytes)})
+func (t *Transcript) AddPrompt(text string, attachments ...string) {
+	t.push(Entry{Kind: EntryUser, Text: Clip(text, MaxEntryBytes), Attachments: attachments})
 }
 
 // PromptAccepted gives the oldest prompt still waiting for a turn the turn Core assigned it.
@@ -152,17 +155,17 @@ func (t *Transcript) PromptAccepted(turn uint64) {
 }
 
 // PromptRefused takes back the oldest prompt still waiting for a turn, which Core refused, and
-// answers its text so the window can put it back in the prompt field.
-func (t *Transcript) PromptRefused() string {
+// answers its text and attachments so the window can put them back in the prompt field.
+func (t *Transcript) PromptRefused() (string, []string) {
 	at := t.waitingPrompt()
 	if at < 0 {
-		return ""
+		return "", nil
 	}
-	text := t.Entries[at].Text
+	text, attachments := t.Entries[at].Text, t.Entries[at].Attachments
 	t.bytes -= entrySize(t.Entries[at])
 	t.Entries = append(t.Entries[:at], t.Entries[at+1:]...)
 	t.reindex()
-	return text
+	return text, attachments
 }
 
 func (t *Transcript) waitingPrompt() int {
@@ -338,7 +341,11 @@ func (t *Transcript) reindex() {
 }
 
 func entrySize(entry Entry) int {
-	return len(entry.Text) + len(entry.Title) + len(entry.Output) + 64
+	size := len(entry.Text) + len(entry.Title) + len(entry.Output) + 64
+	for _, path := range entry.Attachments {
+		size += len(path) + 16
+	}
+	return size
 }
 
 func firstNonEmpty(values ...string) string {

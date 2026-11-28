@@ -94,9 +94,12 @@ type agentsState struct {
 	highlights []*agentMarkdown
 	// nextTab is the last editor tab number given to a conversation (agents_tab.go).
 	nextTab int
+	// thumbs are what the attachment chips show of the paths attached
+	// (agents_attachments.go).
+	thumbs agentThumbs
 }
 
-// agentsMenu is a menu of the Agent tool window's header.
+// agentsMenu is a menu of the Agent tool window's header or of its conversation's bar.
 type agentsMenu int
 
 const (
@@ -105,6 +108,9 @@ const (
 	agentsMenuNew
 	// agentsMenuMore opens an agent's CLI in a terminal or updates it.
 	agentsMenuMore
+	// agentsMenuSwitch lists the conversations under the switcher of the conversation's bar
+	// (agents_chat_view.go).
+	agentsMenuSwitch
 )
 
 // agentConversation is one session the window started.
@@ -116,6 +122,12 @@ type agentConversation struct {
 	seen   uint64
 	list   ui.ListState
 	prompt string
+	// attachments are the paths of the files and folders attached to the next prompt, in the
+	// order the user attached them; drop is the prompt card's area for files dragged from the
+	// system, and pasting counts the pasted pictures still being saved (agents_attachments.go).
+	attachments []string
+	drop        ui.FileDropState
+	pasting     int
 	// busy is set while a prompt, a cancel or a close is on its way.
 	busy bool
 	// answering is the permission request whose answer is on its way.
@@ -162,8 +174,9 @@ type agentConversation struct {
 	// settingsOpen says the settings menu is open; contextOpen the card of the context used.
 	settingsOpen, contextOpen bool
 	// settingsPage is the ID of the setting whose values the settings menu lists on a page of
-	// their own, empty for the menu's first page.
-	settingsPage string
+	// their own, empty for the menu's first page; settingsFrom names the pill of the prompt card
+	// that opened the menu, which it opens over.
+	settingsPage, settingsFrom string
 	// planOpen says the plan card lists every entry, not only the one in progress.
 	planOpen bool
 	// rows are the rows the transcript shows, made again each paint from the entries, and
@@ -714,44 +727,103 @@ func (v *agentsState) conversation(session string) *agentConversation {
 }
 
 // canSendPrompt reports whether the conversation takes a prompt now: it runs, no turn is in
-// progress and no request is on its way.
+// progress, no request is on its way, no pasted picture is still being saved, and the prompt has
+// words or attachments.
 func (conversation *agentConversation) canSendPrompt() bool {
 	t := conversation.transcript
-	return t.Live() && t.ActiveTurn == 0 && !conversation.busy && strings.TrimSpace(conversation.prompt) != ""
+	return t.Live() && t.ActiveTurn == 0 && !conversation.busy && conversation.pasting == 0 &&
+		(strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0)
 }
 
-// sendPrompt sends the prompt field as the conversation's next turn. The prompt shows at once;
-// a refused one goes back into the field.
+// sendPrompt sends the prompt field and its attachments as the conversation's next turn.
 func (a *App) sendPrompt(p *project, conversation *agentConversation, surface actionSurface) {
 	if conversation == nil || !conversation.canSendPrompt() {
 		return
 	}
+	a.submitPrompt(p, conversation, "agents.prompt", surface, strings.TrimSpace(conversation.prompt), conversation.attachments, true)
+}
+
+// lastPrompt is the index of the last prompt the user sent in the conversation's transcript, -1
+// when it has none.
+func (conversation *agentConversation) lastPrompt() int {
+	entries := conversation.transcript.Entries
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Kind == agents.EntryUser {
+			return i
+		}
+	}
+	return -1
+}
+
+// canRegenerate reports whether the prompt at index prompt can be sent again: the session runs,
+// no turn is in progress, no request is on its way, Core gave the prompt its turn, and the
+// transcript keeps the whole prompt, so the agent gets what the user sent.
+func (conversation *agentConversation) canRegenerate(prompt int) bool {
+	t := conversation.transcript
+	if prompt < 0 || prompt >= len(t.Entries) {
+		return false
+	}
+	entry := t.Entries[prompt]
+	return t.Live() && t.ActiveTurn == 0 && !conversation.busy && entry.Kind == agents.EntryUser && entry.Turn != 0 &&
+		len(entry.Text) < agents.MaxEntryBytes && (entry.Text != "" || len(entry.Attachments) > 0)
+}
+
+// regenerate sends the last prompt again, with its attachments, for a new reply after the turn's.
+// It does nothing unless that prompt opened turn and can be sent again; the prompt field is left
+// as it is.
+func (a *App) regenerate(p *project, conversation *agentConversation, turn uint64) {
+	if conversation == nil {
+		return
+	}
+	prompt := conversation.lastPrompt()
+	if !conversation.canRegenerate(prompt) || conversation.transcript.Entries[prompt].Turn != turn {
+		return
+	}
+	entry := conversation.transcript.Entries[prompt]
+	a.submitPrompt(p, conversation, "agents.regenerate", surfaceButton, entry.Text, slices.Clone(entry.Attachments), false)
+}
+
+// submitPrompt sends text and attachments as the conversation's next turn under action, the
+// prompt field's when fromField is set: the field empties at once, and a refused prompt goes back
+// into it. The prompt shows in the transcript at once.
+func (a *App) submitPrompt(p *project, conversation *agentConversation, action string, surface actionSurface, text string, attachments []string, fromField bool) {
 	if a.refuseAgent(p, "agents_prompt", nil) {
 		return
 	}
-	a.performed("agents.prompt", surface)
-	text := strings.TrimSpace(conversation.prompt)
+	a.performed(action, surface)
 	if len(text) > agentPromptLimit {
 		a.operationRejected("agents_prompt", "prompt_too_long")
 		a.notify(i18n.Shared(a.language(), "desktop.agents.promptTooLong"))
 		return
 	}
-	conversation.prompt, conversation.busy, conversation.sentAt = "", true, a.now()
+	if fromField {
+		conversation.prompt, conversation.attachments = "", nil
+	}
+	conversation.busy, conversation.sentAt = true, a.now()
 	if conversation.firstLine == "" {
 		conversation.firstLine = agentFirstLine(text)
+		if conversation.firstLine == "" && len(attachments) > 0 {
+			conversation.firstLine = clipRunes(filepath.Base(attachments[0]), agentTitleLength)
+		}
 	}
-	conversation.transcript.AddPrompt(text)
+	conversation.transcript.AddPrompt(text, attachments...)
 	conversation.list.ScrollToEnd()
 	kernel, session := a.agentKernel, conversation.transcript.Session
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
-		turn, err := kernel.Prompt(ctx, session, text)
+		turn, err := kernel.Prompt(ctx, session, text, attachments)
 		return func(a *App) {
 			conversation.busy = false
 			if err != nil {
-				restored := conversation.transcript.PromptRefused()
+				restored, restoredAttachments := conversation.transcript.PromptRefused()
 				conversation.sentAt = time.Time{}
-				if conversation.prompt == "" {
-					conversation.prompt = restored
+				if fromField {
+					if conversation.prompt == "" {
+						conversation.prompt = restored
+					}
+					// The refused prompt's attachments go back, before any attached since.
+					since := conversation.attachments
+					conversation.attachments = nil
+					conversation.attach(slices.Concat(restoredAttachments, since)...)
 				}
 				a.operationFailed("agents_prompt", err)
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.promptFailed", map[string]string{"reason": a.agentFailure(err)}))
