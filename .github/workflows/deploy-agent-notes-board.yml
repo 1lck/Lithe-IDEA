@@ -2,9 +2,13 @@ name: Deploy Agent Notes Board
 
 # Publishes the engineering board (Agent Notes, plus the PRs and Issues of this repository and
 # the public, unarchived Lithe-IDEA repositories) and the platform feature matrix to Pages.
-# The board is a snapshot: it is rebuilt after each successful Desktop Release and on demand.
-# A workflow_run job runs on the default branch, which the github-pages environment admits;
-# a tag-triggered job would be refused by its branch policy.
+# The board is a snapshot. It is rebuilt after each successful Desktop Release, on demand (the
+# published page links to this workflow's Run workflow button), and every six hours when
+# something changed. A scheduled run first asks GitHub whether main moved or a PR or Issue was
+# updated since the last successful run, and skips the build when nothing did
+# (scripts/ci/deploy-agent-notes-board/board-changed.mjs).
+# workflow_run and schedule jobs run on the default branch, which the github-pages environment
+# admits; a tag-triggered job would be refused by its branch policy.
 # The GitHub records read last time are kept on the engineering-board-cache data branch, so each
 # run asks GitHub only for what changed (scripts/ci/deploy-agent-notes-board/board-cache.sh).
 # Only the save-cache job may write to the repository; the job that reads PR and Issue text
@@ -14,6 +18,9 @@ on:
     workflows: ["Desktop Release"]
     types: [completed]
   workflow_dispatch:
+  schedule:
+    # Every six hours at minute 23: GitHub delays and drops scheduled runs at the top of the hour.
+    - cron: '23 */6 * * *'
 
 permissions:
   contents: read
@@ -24,13 +31,53 @@ permissions:
   pages: write
   id-token: write
 
+# A run that starts while another is publishing waits for it instead of cancelling it, so a
+# manual run never throws away a release snapshot that is half deployed. GitHub keeps at most
+# one waiting run; a newer one replaces it.
 concurrency:
   group: agent-notes-pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  changes:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - name: Check out scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/agent-notes
+            scripts/ci/deploy-agent-notes-board
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check for changes since the last snapshot
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/deploy-agent-notes-board/board-changed.mjs
+
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    needs: changes
+    # changes runs only on schedule; !cancelled() lets the other events past its skipped result.
+    if: >-
+      ${{ !cancelled() && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name == 'schedule' && needs.changes.outputs.changed == 'true')
+      ) }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -89,6 +136,8 @@ jobs:
 
   save-cache:
     needs: deploy
+    # A skipped changes job would otherwise skip this job too, even after a successful deploy.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

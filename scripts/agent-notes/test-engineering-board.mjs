@@ -398,6 +398,7 @@ describe("GitHub cache refresh", () => {
 describe("board assembly", () => {
     const config = {
         primaryRepo: APP,
+        pagesWorkflow: "board.yml",
         orgs: ["ExampleOrg"],
         prefixes: { core: CORE },
         labels: { [APP]: "App" },
@@ -447,6 +448,7 @@ describe("board assembly", () => {
         assert.equal(index.items.find((i) => i.k === `${APP}#2`).bodySize, "body 2".length);
         assert.equal(index.items.some((i) => "body" in i), false);
         assert.deepEqual(index.source, { mode: "static", githubFetchedAt: at(20), githubError: "boom", refreshing: false });
+        assert.equal(index.pagesWorkflow, "board.yml", "the page links to the workflow that publishes it");
         assert.deepEqual(index.repos.map((r) => [r.full, r.label, r.role]), [[APP, "App", "app"], [CORE, "core", "core"]]);
         assert.deepEqual(shards.get(shardName(CORE, 5)), { 5: "body 5" });
         assert.equal(shards.get(shardName(APP, 2))[3], "body 3");

@@ -172,8 +172,13 @@ node scripts/agent-notes/build-agent-notes-board.mjs
 找到的第一个令牌。没有令牌时，本地服务只显示 Note 和已有缓存并在页面上提示；
 构建脚本直接失败（`--offline` 除外），避免生成没有 PR 和 Issue 的站点。
 
-`.github/workflows/deploy-agent-notes-board.yml` 在 `Desktop Release` 成功后
-发布 Pages，也可以手动运行。工作流把 GitHub 缓存保存在数据分支
+`.github/workflows/deploy-agent-notes-board.yml` 在 `Desktop Release` 成功后发布 Pages，
+也可以手动运行；它还每 6 小时（`23 */6 * * *`）定时运行一次，由
+`scripts/ci/deploy-agent-notes-board/board-changed.mjs` 先判断上次成功运行以来 main
+有没有新提交、关注的仓库有没有 PR 或 Issue 更新，没有变化就跳过生成。发布的页面右上角的
+“更新快照”在新标签页打开这个工作流的页面，再跟随新运行、在发布完成后载入新快照；工作流
+改名时同步修改 `BOARD_CONFIG.pagesWorkflow`。不要为了更快看到变化缩短定时间隔或去掉
+变化判断，也不要把令牌放进页面。工作流把 GitHub 缓存保存在数据分支
 `engineering-board-cache` 上，下次运行先恢复它，只读取变化的记录；读写由
 `scripts/ci/deploy-agent-notes-board/board-cache.sh` 完成。不要手动修改或合并这个分支，
 也不要把生成的站点或 `.artifacts/agent-notes-board/cache/` 下的缓存提交到 `main`。

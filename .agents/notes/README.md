@@ -52,7 +52,7 @@ node scripts/agent-notes/serve-agent-notes-board.mjs --open
 
 看板是从 Note 和 GitHub 数据生成的只读视图，不要手写或提交生成的站点。
 
-在线查看（每次桌面端发版后更新的快照）：
+在线查看（快照：每次桌面端发版后重新生成，每 6 小时检查一次、有变化才重新生成，也可以在页面右上角点“更新快照”手动运行）：
 
 [工程看板](https://1lck.github.io/Lithe-IDEA/)
 
