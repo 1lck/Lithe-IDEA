@@ -168,6 +168,81 @@ func TestNewProjectOnlyDiscoversToolsRequestedByTheForm(t *testing.T) {
 	}
 }
 
+func TestNewProjectToolDiscoveryMatchesSecondarySharedPluginAlias(t *testing.T) {
+	client := core.NewClient()
+	preferences, pluginRoot := store.At(t.TempDir()), t.TempDir()
+	service, err := pluginservice.Open(client, preferences, pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	fixture, err := os.ReadFile("../toolchain/testdata/compiler.plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseManifest map[string]json.RawMessage
+	if err := json.Unmarshal(fixture, &baseManifest); err != nil {
+		t.Fatal(err)
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(baseManifest["toolDefinitions"], &tools); err != nil {
+		t.Fatal(err)
+	}
+	var template map[string]json.RawMessage
+	if err := json.Unmarshal(tools[0], &template); err != nil {
+		t.Fatal(err)
+	}
+	delete(template, "discovery")
+	delete(template, "homeLayouts")
+	template["id"], err = json.Marshal(generatorToolWanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, err := json.Marshal(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedTools, err := json.Marshal([]json.RawMessage{definition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseManifest["toolDefinitions"] = sharedTools
+
+	for _, id := range []string{"dev.example.alpha", "dev.example.beta"} {
+		baseManifest["id"], err = json.Marshal(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(baseManifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(pluginRoot, id, "1.0.0")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := pluginstate.New(preferences).SetEnabled(id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a := &App{kernel: generatorToolKernel{&testKernel{Client: client}}, store: preferences, plugins: service}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, name := range []string{generatorToolWanted, "dev.example.alpha:" + generatorToolWanted, "dev.example.beta:" + generatorToolWanted} {
+		lists, err := a.loadProjectTools(ctx, []string{name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if installations := lists[name].Installations; len(installations) != 1 || installations[0].Home != "fixture-home" {
+			t.Errorf("tool %s installations = %+v", name, installations)
+		}
+	}
+}
+
 func fixtureGeneratorPlugin(t *testing.T) pluginservice.GeneratorPlugin {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(generatorFixtures(), "project-generator.plugin.json"))

@@ -250,7 +250,11 @@ func (s settingsToolchains) PrepareRuntime(ctx context.Context, scope string, sn
 	if s.app.plugins == nil {
 		return snapshot, errors.New("the plugin host is not available")
 	}
-	if err := s.app.plugins.PreparePluginRuntimes(ctx, tool.PluginID, progress); err != nil {
+	pluginID := tool.ManagedRuntimePluginID
+	if pluginID == "" {
+		pluginID = tool.PluginID
+	}
+	if err := s.app.plugins.PreparePluginRuntimes(ctx, pluginID, progress); err != nil {
 		return snapshot, err
 	}
 	s.app.post(func(a *App) { a.retryFailedPluginServers() })

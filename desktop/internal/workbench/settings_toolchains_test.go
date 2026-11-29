@@ -594,3 +594,151 @@ func TestWorkbenchToolchainTrustPersistsLocallyLogsActionAndEnablesRuntimeResolu
 		t.Fatalf("unexpected operation failures logged: %v", gotFailed)
 	}
 }
+
+type recordingManagedRuntimeKernel struct {
+	*core.Client
+	mu            sync.Mutex
+	interceptPrep bool
+	preparedIDs   []string
+	sentinel      error
+}
+
+func (k *recordingManagedRuntimeKernel) PlanManagedRuntimes(ctx context.Context, manifest json.RawMessage, platform core.ManagedRuntimePlatform) (core.ManagedRuntimePlan, error) {
+	k.mu.Lock()
+	intercept := k.interceptPrep
+	if intercept {
+		var meta struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(manifest, &meta) == nil && meta.ID != "" {
+			k.preparedIDs = append(k.preparedIDs, meta.ID)
+		}
+	}
+	k.mu.Unlock()
+	if intercept {
+		return core.ManagedRuntimePlan{}, k.sentinel
+	}
+	return k.Client.PlanManagedRuntimes(ctx, manifest, platform)
+}
+
+func TestPrepareRuntimeTargetsSecondaryPluginOwnerForSharedTool(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	preferences, root := store.At(t.TempDir()), t.TempDir()
+	sentinel := errors.New("prepared target reached")
+	recKernel := &recordingManagedRuntimeKernel{Client: core.NewClient(), sentinel: sentinel}
+	service, err := pluginservice.Open(recKernel, preferences, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+
+	sharedDef := map[string]any{
+		"id":                "pkgmgr",
+		"displayName":       "Package Manager",
+		"category":          "package",
+		"executableLayouts": []any{map[string]any{"path": "bin/pkgmgr"}},
+		"executables": []any{
+			map[string]any{"id": "shell", "kind": "command", "command": "pkgmgr"},
+			map[string]any{"id": "detected", "kind": "toolchain", "scope": "installed"},
+		},
+		"version":  map[string]any{"arguments": []string{"--version"}, "pattern": `PkgMgr (\d+(?:\.\d+)*)`},
+		"commands": []string{"pkgmgr"},
+		"launch":   []string{"${executable}", "${arguments}"},
+	}
+
+	installSynthetic := func(id, name string, withManagedRuntime bool) {
+		staging, err := pluginpkg.NewStaging(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requires := map[string]int{"toolDefinitions": 1}
+		permissions := []string{}
+		doc := map[string]any{
+			"schemaVersion":    0,
+			"pluginAPIVersion": 0,
+			"id":               id,
+			"displayName":      name,
+			"version":          "1.0.0",
+			"vendor":           map[string]string{"id": "dev.example", "displayName": "Example", "signatureRequirement": "publisherPackage"},
+			"toolDefinitions":  []any{sharedDef},
+		}
+		if withManagedRuntime {
+			requires["backend"] = 0
+			requires["managedRuntimes"] = 0
+			permissions = append(permissions, "backend.launch", "runtimes.install")
+			doc["requiresTools"] = []string{"pkgmgr"}
+			doc["backend"] = map[string]any{"launch": map[string]string{"kind": "packaged", "path": "bin/resolver"}}
+			doc["managedRuntimes"] = map[string]any{
+				"resolve": map[string]any{"function": "fixture.resolve", "timeoutMilliseconds": 5000},
+				"dependencies": []any{map[string]any{
+					"id":      "pkgmgr",
+					"version": "1.0.0",
+					"tool":    "pkgmgr",
+					"artifacts": []any{map[string]any{
+						"os":         toolchain.PlatformName(runtime.GOOS),
+						"arch":       core.PluginArchitecture(),
+						"url":        "https://runtimes.example.test/pkgmgr.zip",
+						"sha256":     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+						"archive":    "zip",
+						"executable": "bin/pkgmgr",
+					}},
+				}},
+			}
+			if err := os.MkdirAll(filepath.Join(staging, "bin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(staging, "bin", "resolver"), []byte("stub"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		doc["requires"] = requires
+		doc["permissions"] = permissions
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(staging, pluginpkg.ManifestFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pluginpkg.Install(root, id, "1.0.0", staging); err != nil {
+			t.Fatal(err)
+		}
+		if err := pluginstate.New(preferences).SetEnabled(id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	installSynthetic("dev.example.alpha", "Alpha", false)
+	installSynthetic("dev.example.beta", "Beta", true)
+
+	app := &App{kernel: &testKernel{Client: recKernel.Client}, store: preferences, plugins: service}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	adapter := settingsToolchains{app: app}
+	snapshot, err := adapter.LoadScope(ctx, "global")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v, want 1 aggregated tool", snapshot.Tools)
+	}
+	tool := snapshot.Tools[0]
+	if tool.PluginID != "dev.example.alpha" || !tool.ManagedRuntime || tool.ManagedRuntimePluginID != "dev.example.beta" {
+		t.Fatalf("tool = %+v, want PluginID=dev.example.alpha ManagedRuntime=true ManagedRuntimePluginID=dev.example.beta", tool)
+	}
+
+	recKernel.mu.Lock()
+	recKernel.interceptPrep = true
+	recKernel.mu.Unlock()
+
+	_, err = adapter.PrepareRuntime(ctx, "global", snapshot, tool, nil)
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("PrepareRuntime err = %v, want %v", err, sentinel)
+	}
+	recKernel.mu.Lock()
+	gotIDs := append([]string(nil), recKernel.preparedIDs...)
+	recKernel.mu.Unlock()
+	if len(gotIDs) != 1 || gotIDs[0] != "dev.example.beta" {
+		t.Fatalf("prepared plugin IDs = %+v, want [dev.example.beta]", gotIDs)
+	}
+}

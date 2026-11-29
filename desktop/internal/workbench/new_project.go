@@ -333,7 +333,7 @@ func (a *App) loadProjectTools(ctx context.Context, tools []string) (map[string]
 	for _, wanted := range tools {
 		list := toolList{}
 		for _, tool := range snapshot.Tools {
-			if tool.ID != wanted && tool.PluginID+":"+tool.ID != wanted {
+			if !tool.MatchesID(wanted) {
 				continue
 			}
 			for _, installation := range tool.Installations {
