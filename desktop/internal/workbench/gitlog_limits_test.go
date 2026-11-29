@@ -110,6 +110,21 @@ func (k logFooterPagingKernel) GitHistoryPage(ctx context.Context, _, _, _ strin
 }
 
 func TestLogFooterClickWinsOverAutomaticPaging(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		click bool
+	}{
+		{name: "automatic repaint"},
+		{name: "footer click", click: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testLogFooterPaging(t, test.click)
+		})
+	}
+}
+
+func testLogFooterPaging(t *testing.T, click bool) {
+	t.Helper()
 	kernel := logFooterPagingKernel{reads: make(chan core.Origin, 2)}
 	logger := &opRecordingLog{}
 	p := &project{ctx: t.Context(), git: gitState{loaded: true, status: core.GitStatus{RepositoryRoot: "repo"}}}
@@ -148,17 +163,31 @@ func TestLogFooterClickWinsOverAutomaticPaging(t *testing.T) {
 		t.Fatal("the viewport did not paint the commit row")
 	}
 	footer := h.pageHit(a.text.Git.LoadMore)
-	footerID = footer.ID
-	point := center(footer.Bounds)
-	if err := driver.Click(point.X, point.Y); err != nil {
-		t.Fatal(err)
+	if click {
+		footerID = footer.ID
+		point := center(footer.Bounds)
+		if err := driver.Click(point.X, point.Y); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		p.log.cursor = "next"
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	waitForRead()
 	if got := len(kernel.reads); got != 1 {
 		t.Fatalf("read %d continuation pages, want one", got)
 	}
 	origin := <-kernel.reads
-	if ops := logger.ops("app.action.performed"); len(ops) != 1 || ops[0] == "" ||
+	ops := logger.ops("app.action.performed")
+	if !click {
+		if origin != (core.Origin{}) || len(ops) != 0 {
+			t.Fatalf("automatic continuation origin = %+v, button operations = %q", origin, ops)
+		}
+		return
+	}
+	if len(ops) != 1 || ops[0] == "" ||
 		origin != (core.Origin{Operation: ops[0], Trigger: "git.log.loadMore"}) {
 		t.Fatalf("continuation origin = %+v, button operations = %q", origin, ops)
 	}
