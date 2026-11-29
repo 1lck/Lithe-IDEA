@@ -9,15 +9,15 @@
       ]
     },
     {
-      "id": "desktop.agents.chat",
-      "description": "Tab of the Agent tool window that shows live conversations",
+      "id": "desktop.agents.history",
+      "description": "Tab of the Agent tool window that lists recorded sessions",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.agents.history",
-      "description": "Tab of the Agent tool window that lists recorded sessions",
+      "id": "desktop.agents.openHistory",
+      "description": "Item of the Agent conversations' switcher menu that shows the History of past agent sessions.",
       "platforms": [
         "desktop"
       ]
@@ -54,6 +54,23 @@
       ],
       "parameters": {
         "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.manage",
+      "description": "Menu item and command that open the AI management window with the recorded sessions, the library and the usage",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.manageFailed",
+      "description": "Notice when the AI management window could not open; {error} is the reason",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "error": "string"
       }
     },
     {
@@ -163,6 +180,69 @@
     {
       "id": "desktop.agents.thinking",
       "description": "Label of the agent's reasoning text in the transcript",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.read",
+      "description": "Words that lead a step of an Agent's turn in which it read files, before a pill for each file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.edited",
+      "description": "Words that lead a step of an Agent's turn in which it edited files, before a pill for each file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.deleted",
+      "description": "Words that lead a step of an Agent's turn in which it deleted files, before a pill for each file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.moved",
+      "description": "Words that lead a step of an Agent's turn in which it moved or renamed files, before a pill for each file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.searched",
+      "description": "Words that lead a step of an Agent's turn in which it searched, before what it searched for.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.ran",
+      "description": "Words that lead the head of the card of a command an Agent ran, before the command.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.fetched",
+      "description": "Words that lead a step of an Agent's turn in which it fetched a web page or other resource, before what it fetched.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.tool",
+      "description": "Name of a tool call of an Agent's turn whose backend gave it no title.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.step.output",
+      "description": "Label and tooltip of the button beside a step of an Agent's turn that shows or hides the step's output.",
       "platforms": [
         "desktop"
       ]
@@ -280,21 +360,10 @@
     },
     {
       "id": "desktop.agents.plan.title",
-      "description": "Heading of the card that lists the agent's plan",
+      "description": "Heading of the band atop the prompt card that lists the agent's plan, and of the plan an ended session keeps",
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.agents.plan.progress",
-      "description": "How many entries of the agent's plan are done, beside the plan card's heading",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "done": "string",
-        "total": "string"
-      }
     },
     {
       "id": "desktop.agents.plan.show",
@@ -1584,148 +1653,6 @@
       }
     },
     {
-      "id": "desktop.agents.tools.read",
-      "description": "Files an agent read in a run of tool calls, more than one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.readOne",
-      "description": "Files an agent read in a run of tool calls, exactly one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.changed",
-      "description": "Files an agent changed, more than one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.changedOne",
-      "description": "Files an agent changed, exactly one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.searched",
-      "description": "Searches an agent ran in a run of tool calls, more than one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.searchedOne",
-      "description": "Searches an agent ran in a run of tool calls, exactly one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.ran",
-      "description": "Commands an agent ran in a run of tool calls, more than one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.ranOne",
-      "description": "Commands an agent ran in a run of tool calls, exactly one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.fetched",
-      "description": "Web pages an agent fetched in a run of tool calls, more than one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.fetchedOne",
-      "description": "Web pages an agent fetched in a run of tool calls, exactly one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.used",
-      "description": "Other tools an agent called in a run of tool calls, more than one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.usedOne",
-      "description": "Other tools an agent called in a run of tool calls, exactly one",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.list",
-      "description": "Joins one more item to a list of what a run of tool calls did, before its last item",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "list": "string",
-        "item": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.tools.and",
-      "description": "Joins the last item to a list of what a run of tool calls did",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "list": "string",
-        "item": "string"
-      }
-    },
-    {
       "id": "desktop.agents.duration.seconds",
       "description": "A duration under a minute",
       "platforms": [
@@ -1857,6 +1784,20 @@
       ]
     },
     {
+      "id": "desktop.agents.copy",
+      "description": "Label of the quiet button on the head of a prompt card in an Agent conversation that copies the prompt.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.copyCode",
+      "description": "Tooltip and accessible name of the button in the top right corner of a code block of an Agent's reply that copies the block's code.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.scrollToEnd",
       "description": "Button that scrolls a conversation to its latest message",
       "platforms": [
@@ -1887,17 +1828,137 @@
         "number": "string",
         "total": "string"
       }
+    },
+    {
+      "id": "desktop.agents.rail.sessions",
+      "description": "Segment of an editor tab's rail listing the window's Agent conversations; {count} is how many.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.rail.toggle",
+      "description": "Tooltip of the editor tab header button that shows or hides the rail of conversations and history.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.badge.editor",
+      "description": "Badge on a conversation in the rail saying it is shown in an editor tab.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.inspector.title",
+      "description": "Title of the panel beside a conversation with its plan and changed files, and tooltip of the button that shows it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.inspector.hide",
+      "description": "Tooltip of the button that hides the plan and changes panel.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.inspector.files",
+      "description": "Heading of the files the conversation changed, in the plan and changes panel.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.inspector.noChanges",
+      "description": "Said in the plan and changes panel when the conversation changed no file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.title",
+      "description": "Title of the overview card over a wide conversation.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.reviews",
+      "description": "Overview card row counting the files to review; {count} is how many, more than one or zero.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.overview.reviewsOne",
+      "description": "Overview card row when there is one changed file to review.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.plan",
+      "description": "Overview card row with the plan's progress; {done} entries of {total} are done.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "done": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.overview.files",
+      "description": "Overview card row opening the list of changed files; the count follows it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.usage",
+      "description": "Overview card row with how much of the context window is used; {percent} is a whole percentage.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dockShort",
+      "description": "Short label of the editor tab header button that moves the conversation back to the Agent tool window.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.drawer.close",
+      "description": "Accessible name of the scrim behind an open drawer of an editor tab, which closes the drawer.",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
     "en-US": {
       "desktop.agents.title": "Agents",
-      "desktop.agents.chat": "Chat",
       "desktop.agents.history": "History",
+      "desktop.agents.openHistory": "Open History",
       "desktop.agents.new": "New Conversation",
       "desktop.agents.more": "More Actions",
       "desktop.agents.newSession": "New {agent} conversation",
       "desktop.agents.openTerminal": "Open {agent} in Terminal",
+      "desktop.agents.manage": "AI Management",
+      "desktop.agents.manageFailed": "Couldn't open AI Management: {error}",
       "desktop.agents.updateCli": "Update {agent}",
       "desktop.agents.closeSession": "Close Conversation",
       "desktop.agents.noProject": "Open a project to talk to an agent.",
@@ -1912,7 +1973,16 @@
       "desktop.agents.missed": "Some updates of this conversation were lost; the transcript may be incomplete.",
       "desktop.agents.dropped": "Output lines dropped: {count}",
       "desktop.agents.you": "You",
-      "desktop.agents.thinking": "Thinking",
+      "desktop.agents.thinking": "Thought process",
+      "desktop.agents.step.read": "Analyzed",
+      "desktop.agents.step.edited": "Edited",
+      "desktop.agents.step.deleted": "Deleted",
+      "desktop.agents.step.moved": "Moved",
+      "desktop.agents.step.searched": "Searched",
+      "desktop.agents.step.ran": "Ran",
+      "desktop.agents.step.fetched": "Fetched",
+      "desktop.agents.step.tool": "Tool call",
+      "desktop.agents.step.output": "Output",
       "desktop.agents.toolStatus.pending": "Pending",
       "desktop.agents.toolStatus.inProgress": "Running",
       "desktop.agents.toolStatus.completed": "Done",
@@ -1926,10 +1996,9 @@
       "desktop.agents.option.allowAlways": "Always Allow",
       "desktop.agents.option.rejectOnce": "Deny",
       "desktop.agents.option.rejectAlways": "Always Deny",
-      "desktop.agents.permission.ask": "Allow {agent} to do this?",
+      "desktop.agents.permission.ask": "{agent} requests permission",
       "desktop.agents.permission.morePlaces": "+{count} more",
       "desktop.agents.plan.title": "Plan",
-      "desktop.agents.plan.progress": "{done}/{total} done",
       "desktop.agents.plan.show": "Show all steps",
       "desktop.agents.plan.hide": "Show only the current step",
       "desktop.agents.plan.more": "+{count} more",
@@ -2093,20 +2162,6 @@
       "desktop.agents.rate.days": "{count}d",
       "desktop.agents.rate.weekly": "Weekly",
       "desktop.agents.rate.resets": "Resets {time}",
-      "desktop.agents.tools.read": "{count} files read",
-      "desktop.agents.tools.readOne": "{count} file read",
-      "desktop.agents.tools.changed": "{count} files changed",
-      "desktop.agents.tools.changedOne": "{count} file changed",
-      "desktop.agents.tools.searched": "{count} searches",
-      "desktop.agents.tools.searchedOne": "{count} search",
-      "desktop.agents.tools.ran": "{count} commands run",
-      "desktop.agents.tools.ranOne": "{count} command run",
-      "desktop.agents.tools.fetched": "{count} pages fetched",
-      "desktop.agents.tools.fetchedOne": "{count} page fetched",
-      "desktop.agents.tools.used": "{count} tools used",
-      "desktop.agents.tools.usedOne": "{count} tool used",
-      "desktop.agents.tools.list": "{list}, {item}",
-      "desktop.agents.tools.and": "{list} and {item}",
       "desktop.agents.duration.seconds": "{seconds}s",
       "desktop.agents.duration.minutes": "{minutes}m {seconds}s",
       "desktop.agents.duration.hours": "{hours}h {minutes}m",
@@ -2118,23 +2173,42 @@
       "desktop.agents.activity.stepsOne": "Explored {count} step",
       "desktop.agents.activity.files": "Changed {count} files",
       "desktop.agents.activity.filesOne": "Changed {count} file",
-      "desktop.agents.changedFiles": "Files changed ({count})",
+      "desktop.agents.changedFiles": "Changed files ({count})",
       "desktop.agents.regenerate": "Regenerate",
       "desktop.agents.regenerateHelp": "Send this prompt again for a new reply",
       "desktop.agents.copyPrompt": "Copy prompt",
+      "desktop.agents.copy": "Copy",
+      "desktop.agents.copyCode": "Copy code",
       "desktop.agents.scrollToEnd": "Scroll to bottom",
       "desktop.agents.openInEditor": "Open in editor",
       "desktop.agents.moveToSidebar": "Move to sidebar",
-      "desktop.agents.prompts.position": "{number} of {total}"
+      "desktop.agents.prompts.position": "{number} of {total}",
+      "desktop.agents.rail.sessions": "Conversations ({count})",
+      "desktop.agents.rail.toggle": "Conversations / History",
+      "desktop.agents.badge.editor": "Editor",
+      "desktop.agents.inspector.title": "Plan & Changes",
+      "desktop.agents.inspector.hide": "Hide plan & changes",
+      "desktop.agents.inspector.files": "Changed files",
+      "desktop.agents.inspector.noChanges": "No files changed in this conversation",
+      "desktop.agents.overview.title": "Overview",
+      "desktop.agents.overview.reviews": "Review · {count} changes",
+      "desktop.agents.overview.reviewsOne": "Review · 1 change",
+      "desktop.agents.overview.plan": "Plan · {done}/{total}",
+      "desktop.agents.overview.files": "Changed files",
+      "desktop.agents.overview.usage": "Usage · {percent}%",
+      "desktop.agents.dockShort": "Dock",
+      "desktop.agents.drawer.close": "Close"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
-      "desktop.agents.chat": "对话",
       "desktop.agents.history": "历史",
+      "desktop.agents.openHistory": "查看历史记录",
       "desktop.agents.new": "新建对话",
       "desktop.agents.more": "更多操作",
       "desktop.agents.newSession": "新建 {agent} 对话",
       "desktop.agents.openTerminal": "在终端中打开 {agent}",
+      "desktop.agents.manage": "AI 管理",
+      "desktop.agents.manageFailed": "无法打开 AI 管理：{error}",
       "desktop.agents.updateCli": "更新 {agent}",
       "desktop.agents.closeSession": "关闭对话",
       "desktop.agents.noProject": "打开项目后才能与 Agent 对话。",
@@ -2149,7 +2223,16 @@
       "desktop.agents.missed": "这段对话丢失了部分更新，内容可能不完整。",
       "desktop.agents.dropped": "已丢弃的输出行：{count}",
       "desktop.agents.you": "你",
-      "desktop.agents.thinking": "思考",
+      "desktop.agents.thinking": "思考过程",
+      "desktop.agents.step.read": "已分析",
+      "desktop.agents.step.edited": "已修改",
+      "desktop.agents.step.deleted": "已删除",
+      "desktop.agents.step.moved": "已移动",
+      "desktop.agents.step.searched": "已搜索",
+      "desktop.agents.step.ran": "已运行",
+      "desktop.agents.step.fetched": "已获取",
+      "desktop.agents.step.tool": "工具调用",
+      "desktop.agents.step.output": "输出",
       "desktop.agents.toolStatus.pending": "等待中",
       "desktop.agents.toolStatus.inProgress": "运行中",
       "desktop.agents.toolStatus.completed": "完成",
@@ -2163,10 +2246,9 @@
       "desktop.agents.option.allowAlways": "总是允许",
       "desktop.agents.option.rejectOnce": "拒绝",
       "desktop.agents.option.rejectAlways": "总是拒绝",
-      "desktop.agents.permission.ask": "允许 {agent} 执行这项操作？",
+      "desktop.agents.permission.ask": "{agent} 请求执行操作",
       "desktop.agents.permission.morePlaces": "还有 {count} 个",
-      "desktop.agents.plan.title": "计划",
-      "desktop.agents.plan.progress": "已完成 {done}/{total}",
+      "desktop.agents.plan.title": "执行计划",
       "desktop.agents.plan.show": "展开全部步骤",
       "desktop.agents.plan.hide": "只显示当前步骤",
       "desktop.agents.plan.more": "还有 {count} 项",
@@ -2330,20 +2412,6 @@
       "desktop.agents.rate.days": "{count} 天",
       "desktop.agents.rate.weekly": "每周",
       "desktop.agents.rate.resets": "{time} 重置",
-      "desktop.agents.tools.read": "已读取 {count} 个文件",
-      "desktop.agents.tools.readOne": "已读取 {count} 个文件",
-      "desktop.agents.tools.changed": "已修改 {count} 个文件",
-      "desktop.agents.tools.changedOne": "已修改 {count} 个文件",
-      "desktop.agents.tools.searched": "已搜索 {count} 次",
-      "desktop.agents.tools.searchedOne": "已搜索 {count} 次",
-      "desktop.agents.tools.ran": "已运行 {count} 条命令",
-      "desktop.agents.tools.ranOne": "已运行 {count} 条命令",
-      "desktop.agents.tools.fetched": "已获取 {count} 个网页",
-      "desktop.agents.tools.fetchedOne": "已获取 {count} 个网页",
-      "desktop.agents.tools.used": "已调用 {count} 个工具",
-      "desktop.agents.tools.usedOne": "已调用 {count} 个工具",
-      "desktop.agents.tools.list": "{list}、{item}",
-      "desktop.agents.tools.and": "{list} 和 {item}",
       "desktop.agents.duration.seconds": "{seconds} 秒",
       "desktop.agents.duration.minutes": "{minutes} 分 {seconds} 秒",
       "desktop.agents.duration.hours": "{hours} 小时 {minutes} 分",
@@ -2359,10 +2427,27 @@
       "desktop.agents.regenerate": "重新生成",
       "desktop.agents.regenerateHelp": "再次发送这条提问，生成新的回复",
       "desktop.agents.copyPrompt": "复制提问",
+      "desktop.agents.copy": "复制",
+      "desktop.agents.copyCode": "复制代码",
       "desktop.agents.scrollToEnd": "滚动到底部",
       "desktop.agents.openInEditor": "在编辑器中打开",
       "desktop.agents.moveToSidebar": "移到侧栏",
-      "desktop.agents.prompts.position": "第 {number} 条，共 {total} 条"
+      "desktop.agents.prompts.position": "第 {number} 条，共 {total} 条",
+      "desktop.agents.rail.sessions": "会话列表 ({count})",
+      "desktop.agents.rail.toggle": "会话列表 / 历史",
+      "desktop.agents.badge.editor": "编辑器",
+      "desktop.agents.inspector.title": "计划与变更",
+      "desktop.agents.inspector.hide": "隐藏计划与变更",
+      "desktop.agents.inspector.files": "本次修改的文件",
+      "desktop.agents.inspector.noChanges": "本会话尚未修改文件",
+      "desktop.agents.overview.title": "概览",
+      "desktop.agents.overview.reviews": "审查 · {count} 个变更",
+      "desktop.agents.overview.reviewsOne": "审查 · 1 个变更",
+      "desktop.agents.overview.plan": "计划 · {done}/{total}",
+      "desktop.agents.overview.files": "文件列表",
+      "desktop.agents.overview.usage": "用量 · {percent}%",
+      "desktop.agents.dockShort": "移回侧栏",
+      "desktop.agents.drawer.close": "关闭"
     }
   }
 }

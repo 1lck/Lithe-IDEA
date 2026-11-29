@@ -17,7 +17,7 @@ Lithe 重新做 Agent，但只调用用户自己安装、自己登录好的官�
 
 插件 API 编号为 API-45（2026-11-25 用户批准新增），新能力 `agents` 从版本 0 开始。
 
-2026-11-28 用户要求在 Core 和契约之外，把宿主界面和三个插件也做出来：一个所有 Agent 通用的管理插件（会话、用量、额度、资源库、供应商），以及 Claude Code、Codex 两个插件。后两个插件通过跨插件函数（API-35）把各自的信息提供给管理插件。契约细节见第 9 节，管理插件和信息注入见第 10 节。
+2026-11-28 用户要求在 Core 和契约之外，把宿主界面和三个插件也做出来：一个所有 Agent 通用的管理插件（会话、用量、额度、资源库、供应商），以及 Claude Code、Codex 两个插件。后两个插件通过跨插件函数（API-35）把各自的信息提供给管理插件。契约细节见第 9 节，管理插件和信息注入见第 10 节。同日稍后用户改了决定：管理界面改由宿主原生的 AI 管理窗口提供，资源库走 Core 的类型化方法，Agent Hub 插件退役，第 10 节只作历史记录，现行决策见 [AI 管理窗口由宿主原生绘制，Agent Hub 插件退役](../../implemented/feature/2026-11-28-ai-management-window.md)。
 
 ## 问题
 
@@ -242,7 +242,8 @@ Core 定义一套与具体 Agent 无关的会话事件，两种模式都翻译�
 - 第 1 期、第 2 期的原生模式已合入 Core（#216）。用量的速度排行、会话按整行分页读取、CLI 安装方式和 IDE 连接的会话搜索在 Core Draft PR Lithe-IDEA/Lithe-core-rust#217，属于 `agents` 0 内的补充。ACP 客户端还没做（#2487），目前没有只提供 ACP 的 Agent 插件。
 - 第 3 期在桌面端 Draft PR #2492，固定 Core main `76ab475`（#221，在 #220 的合入提交 `12bf730` 之后；#217、#219、#220 都已合入）。第 7 节表里的功能都已实现：对话文字可选择复制，历史页可查看已记录会话，CLI 缺失时引导安装，MCP 会话搜索开关，会话记录后台同步；2026-11-28 又照参考图重做了历史页和对话页，加上侧栏与标签页双向切换、模型与推理等级切换（#220 的会话配置项）和提问导航条。两端原生整机验收还没做。
 - 提问导航条跳到某个提问时，桌面端先让列表停止跟随末尾，列表离开末尾或有新行进来后再恢复（`agentConversation.jump`）。这是 Viva 的缺陷：跟随末尾的 `ui.List` 上调用 `ListState.ScrollTo`，滚动请求在本帧 `Follow(true)` 之前应用，不会脱离跟随，下一帧又被拉回末尾。按“Viva 的问题在 fork 修复”的规则，在 Lithe-IDEA/viva 修复并向上游提 PR，升级固定版本后删掉这段处理。
-- 第 4 期三个插件已在 Lithe-IDEA/lithe-ai-plugins 实现：Agent Hub 0.1.0、Claude Code 0.4.0、Codex 0.5.0（后两个已上报并切换会话配置项和权限模式），依赖未发布的宿主能力。插件版本由维护者自己发布，仓库里不放发版工作流和发布说明。管理插件的宿主端到端测试用真实 Core 和三个插件包，从隔离 HOME 里的 Claude Code、Codex 会话文件一路读到用量、速度和额度的界面。插件界面文字的多语言在 #2493。
+- 第 4 期三个插件已在 Lithe-IDEA/lithe-ai-plugins 实现：Agent Hub 0.1.0（已退役，见下一条）、Claude Code 0.4.0、Codex 0.5.0（后两个已上报并切换会话配置项和权限模式），依赖未发布的宿主能力。插件版本由维护者自己发布，仓库里不放发版工作流和发布说明。管理插件的宿主端到端测试用真实 Core 和三个插件包，从隔离 HOME 里的 Claude Code、Codex 会话文件一路读到用量、速度和额度的界面。插件界面文字的多语言在 #2493。
+- 2026-11-28 管理界面改为宿主原生：Core 的 agent configuration 声明、资源库存储和 `agentSessions.calls` 已合入（main `b881135`），Codex、Claude Code 插件实现 configuration 读写并删除 Agent Hub（lithe-ai-plugins Draft #5），桌面端 AI 管理窗口见 Issue #2512。
 
 ### 9. 契约细节（v0）
 
@@ -323,6 +324,8 @@ Core 定义一套与具体 Agent 无关的会话事件，两种模式都翻译�
 **额度。** 额度和限流状态也是与具体 Agent 无关的数据：插件的 `scan` 可以返回额度快照，原生会话的 `rateLimits` 事件也由 Core 记下。Core 只保留每个 Agent 每个额度窗口的最新一条，供 `agentSessions.stats` 和 `lithe/host/agents/usage` 使用。
 
 ### 10. 管理插件与信息注入
+
+> 2026-11-28 起本节方案已被取代：Agent Hub 插件和 `agentHub.*` 三个跨插件函数已删除，Claude Code、Codex 插件改为声明 configuration 并实现读写，会话、用量和资源库由宿主原生的 AI 管理窗口显示。原因和现行做法见 [AI 管理窗口由宿主原生绘制，Agent Hub 插件退役](../../implemented/feature/2026-11-28-ai-management-window.md)。本节保留作为被替换方案的记录。
 
 **管理插件只写一次通用部分。** `lithe-plugin-agent-hub`（插件 ID `io.github.lithe-idea.agent-hub`）用插件视图提供“Agent Hub”工具窗口：
 

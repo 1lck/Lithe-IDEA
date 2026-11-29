@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -97,6 +98,13 @@ type agentsState struct {
 	// thumbs are what the attachment chips show of the paths attached
 	// (agents_attachments.go).
 	thumbs agentThumbs
+	// railHidden hides the sessions rail of a wide editor tab and inspectorOpen shows the plan
+	// and changes beside its conversation; railTab is the rail's tab (agents_tab_view.go).
+	railHidden, inspectorOpen bool
+	railTab                   agentRailTab
+	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
+	// of an editor tab.
+	menuFor *agentConversation
 }
 
 // agentsMenu is a menu of the Agent tool window's header or of its conversation's bar.
@@ -111,6 +119,11 @@ const (
 	// agentsMenuSwitch lists the conversations under the switcher of the conversation's bar
 	// (agents_chat_view.go).
 	agentsMenuSwitch
+	// agentsMenuTab is the menu of more of an editor tab's header, and agentsMenuRailNew the
+	// agents a conversation in a new editor tab can start with (agents_tab_view.go); menuFor
+	// names the tab.
+	agentsMenuTab
+	agentsMenuRailNew
 )
 
 // agentConversation is one session the window started.
@@ -139,10 +152,10 @@ type agentConversation struct {
 	// whose text is selected.
 	markdown map[uint64]*agentMarkdown
 	selected *agentMarkdown
-	// expanded are the tool calls whose files and output are shown, by the entry's serial;
-	// opened are the runs of tool calls shown one by one, by their first entry's serial, and
-	// unfolded the completed turns whose work is shown, by turn.
-	expanded, opened map[uint64]bool
+	// expanded are the thoughts and the tool calls whose output is shown, by the entry's serial;
+	// folded the commands whose card the user folded, by the entry's serial, and unfolded the
+	// completed turns whose work is shown, by turn.
+	expanded, folded map[uint64]bool
 	unfolded         map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
@@ -200,6 +213,9 @@ type agentConversation struct {
 	// readRow is one more than the row being read as the last paint laid the transcript out
 	// (transcriptRead), zero when it showed none.
 	readRow int
+	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
+	// (agents_tab_view.go).
+	drawer agentDrawer
 }
 
 // agentShownRow is a transcript row a paint declared and its element.
@@ -258,9 +274,9 @@ func (conversation *agentConversation) pruneSelections() {
 			}
 		}
 	}
-	for serial := range conversation.opened {
+	for serial := range conversation.folded {
 		if serial < oldest {
-			delete(conversation.opened, serial)
+			delete(conversation.folded, serial)
 		}
 	}
 	for serial := range conversation.selections {
@@ -283,14 +299,15 @@ func (conversation *agentConversation) pruneSelections() {
 	}
 }
 
-// toggleExpanded shows or hides the files and output of the tool call with serial.
+// toggleExpanded shows or hides the text of the thought, or the output of the tool call, with
+// serial.
 func (conversation *agentConversation) toggleExpanded(serial uint64) {
 	conversation.expanded = toggleKey(conversation.expanded, serial)
 }
 
-// toggleOpened shows the run of tool calls starting at serial one by one, or folds it again.
-func (conversation *agentConversation) toggleOpened(serial uint64) {
-	conversation.opened = toggleKey(conversation.opened, serial)
+// toggleFolded folds the card of the command with serial, or opens it again.
+func (conversation *agentConversation) toggleFolded(serial uint64) {
+	conversation.folded = toggleKey(conversation.folded, serial)
 }
 
 // toggleUnfolded shows or folds the work of a completed turn.
@@ -379,7 +396,8 @@ func (a *App) agentConfigureTicket() agentConfigureTicket {
 // cache for them, off the window thread. Each plugin is granted what its manifest asks for,
 // with agents.sessions.read only when the user consented for it. The cache opens whenever an
 // agent declares session files, consent or not, so taking a consent back can drop what an
-// earlier run cached; Core reads no session file of an agent without the grant.
+// earlier run cached; Core reads no session file of an agent without the grant. The agent
+// library opens with every configuration that succeeds.
 func (a *App) configureAgents(ctx context.Context, snapshot pluginservice.InstalledSnapshot, ticket agentConfigureTicket) agentCatalogResult {
 	kernel := a.agentKernel
 	if kernel == nil {
@@ -402,7 +420,42 @@ func (a *App) configureAgents(ctx context.Context, snapshot pluginservice.Instal
 		}
 		result.err = errors.Join(result.err, configErr)
 	}
+	// The library opens with no agent too: the user keeps its servers, hooks and instructions
+	// before any agent takes them.
+	if err == nil {
+		config, configErr := a.agentLibraryConfig(configured.Agents)
+		if configErr == nil {
+			configErr = kernel.ConfigureLibrary(ctx, config)
+		}
+		result.err = errors.Join(result.err, configErr)
+	}
 	return result
+}
+
+// agentLibraryConfig is the agent library's configuration: a directory beside the preferences,
+// in the platform's application data (Application Support on macOS, AppData on Windows), which
+// Core owns and creates on the first save, the user's home, and the environment values the
+// agents' configuration paths may name. Naming the directory writes nothing.
+func (a *App) agentLibraryConfig(catalog []agents.CatalogAgent) (agents.LibraryConfig, error) {
+	base := ""
+	if a.store != nil {
+		base = a.store.Dir()
+	} else {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return agents.LibraryConfig{}, err
+		}
+		base = filepath.Join(dir, store.Directory)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return agents.LibraryConfig{}, err
+	}
+	return agents.LibraryConfig{
+		Directory:   filepath.Join(base, "agent-library"),
+		UserHome:    home,
+		Environment: agentPathEnvironment(catalog),
+	}, nil
 }
 
 // readAgentIcons reads the package icons the agents of the plugins declare, off the window
@@ -446,6 +499,12 @@ func agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, er
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return agents.RecordsConfig{}, err
 	}
+	return agents.RecordsConfig{CacheDirectory: directory, UserHome: home, Environment: agentPathEnvironment(catalog)}, nil
+}
+
+// agentPathEnvironment is the values of the environment variables the agents' session and
+// configuration directories name, from the login shell first.
+func agentPathEnvironment(catalog []agents.CatalogAgent) map[string]string {
 	login := loginenv.Environment()
 	environment := map[string]string{}
 	for _, agent := range catalog {
@@ -459,7 +518,7 @@ func agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, er
 			}
 		}
 	}
-	return agents.RecordsConfig{CacheDirectory: directory, UserHome: home, Environment: environment}, nil
+	return environment
 }
 
 // applyAgentCatalog keeps what a configuration found. Conversations of an agent that is gone
@@ -488,9 +547,13 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 		a.notify(i18n.SharedFormat(a.language(), "desktop.agents.pluginRejected", map[string]string{"plugin": rejected.PluginID, "reason": rejected.Message}))
 	}
 	a.publishAgentSettings()
+	a.publishAIWindowAgents()
 	a.refreshIDEAPISessionTools()
 	v.history.forgetUnreadable(v.readableAgents())
 	a.syncAgentRecords(true)
+	if a.project != nil {
+		a.resumePendingAgent(a.project)
+	}
 }
 
 // selectConversation shows conversation in the window, when it is still there.
@@ -536,7 +599,13 @@ func (a *App) refuseAgent(p *project, operation string, proceed func()) bool {
 // startConversation starts a native session of agent in the project, resuming the agent's own
 // session resume when it is not empty.
 func (a *App) startConversation(p *project, agent agents.CatalogAgent, resume string) {
-	if a.refuseAgent(p, "agents_start", func() { a.startConversation(p, agent, resume) }) {
+	a.startConversationIn(p, agent, resume, false)
+}
+
+// startConversationIn starts a session as startConversation does, showing it in an editor tab
+// when inEditor is set and in the Agent tool window otherwise.
+func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume string, inEditor bool) {
+	if a.refuseAgent(p, "agents_start", func() { a.startConversationIn(p, agent, resume, inEditor) }) {
 		return
 	}
 	v := &a.agentsView
@@ -550,7 +619,7 @@ func (a *App) startConversation(p *project, agent agents.CatalogAgent, resume st
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
-		return func(a *App) { a.finishConversationStart(p, agent, session, probe, resume != "", err) }
+		return func(a *App) { a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err) }
 	})
 }
 
@@ -584,9 +653,9 @@ func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, serv
 	return session, probe, err
 }
 
-// finishConversationStart shows the started session and reads its events from the probed
-// sequence, or says why it did not start.
-func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, session string, probe uint64, resumed bool, err error) {
+// finishConversationStart shows the started session, in an editor tab when inEditor is set, and
+// reads its events from the probed sequence, or says why it did not start.
+func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, session string, probe uint64, resumed, inEditor bool, err error) {
 	v := &a.agentsView
 	v.starting = false
 	if err != nil {
@@ -613,6 +682,9 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 		v.cursor, v.cursorSet = probe, true
 	case !v.rewinding || probe < v.rewind:
 		v.rewind, v.rewinding = probe, true
+	}
+	if inEditor {
+		a.openAgentTab(p, conversation)
 	}
 	a.pumpAgentEvents(p)
 }

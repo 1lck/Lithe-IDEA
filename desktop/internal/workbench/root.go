@@ -121,7 +121,7 @@ func (a *App) beginPaint() {
 	a.wakeForEarlyResults()
 	a.applyLook(a.settings.Theme)
 	a.rememberWindowBackground(a.colors.Ground)
-	a.shared.text.Store(a.text)
+	a.publishSharedText()
 	a.shared.dark.Store(a.colors.Dark)
 	a.chrome.beginFrame()
 	a.beginTerminalFrame()

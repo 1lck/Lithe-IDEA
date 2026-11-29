@@ -200,6 +200,44 @@ func (c *Client) Search(ctx context.Context, query SearchQuery) ([]SearchHit, er
 	return out.Hits, err
 }
 
+// FoundSession is a session a search found its words in, with the first hit in it.
+type FoundSession struct {
+	Session RecordedSession
+	Hit     SearchHit
+}
+
+// SearchSessions finds the sessions whose messages contain every word of the query, one per
+// session in the order of their first hit. A session the list no longer has, because its file
+// went away after the search read it, comes back with what the hit names.
+func (c *Client) SearchSessions(ctx context.Context, query SearchQuery) ([]FoundSession, error) {
+	hits, err := c.Search(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var found []FoundSession
+	for _, hit := range hits {
+		key := hit.Agent + "\x00" + hit.SessionID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		listed, err := c.List(ctx, ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
+		if err != nil {
+			return nil, err
+		}
+		session := RecordedSession{
+			Agent: hit.Agent, SessionID: hit.SessionID, Path: hit.Path, PluginID: hit.PluginID,
+			AgentID: hit.AgentID, UpdatedAtMs: hit.AtMs,
+		}
+		if len(listed) > 0 {
+			session = listed[0]
+		}
+		found = append(found, FoundSession{Session: session, Hit: hit})
+	}
+	return found, nil
+}
+
 // Read reads one recorded range of a session file as messages.
 func (c *Client) Read(ctx context.Context, agent, path string, span ByteRange) (ReadResult, error) {
 	var out ReadResult

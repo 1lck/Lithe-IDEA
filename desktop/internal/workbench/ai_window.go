@@ -1,0 +1,195 @@
+package workbench
+
+import (
+	"os"
+	"sync/atomic"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+)
+
+// The AI management window (aiwindow) is one window of the application, as the log window is:
+// the first workbench of the window makes its controller and every project tab shares it. It
+// reads the recorded sessions, their usage and the agent library through the agent kernel, and
+// hands what belongs to a project, resuming a session, back to the workbench.
+
+// The agent kernel is what the AI management window reads and changes.
+var _ aiwindow.Source = (*agents.Client)(nil)
+
+// aiWindowAgents is the catalog the AI management window paints from its own thread: every tab
+// publishes it when it configures the agents, since they all configure the same plugins.
+type aiWindowAgents = atomic.Pointer[[]aiwindow.Agent]
+
+// pendingAgentResume is a recorded session to resume once the project of its folder is open and
+// the tab has configured its agents.
+type pendingAgentResume struct {
+	resume aiwindow.Resume
+}
+
+// newAIWindow makes the controller of the AI management window, nil when the workbench has no
+// agent kernel. Only the first workbench of the window makes one.
+func (a *App) newAIWindow() *aiwindow.Controller {
+	if a.agentKernel == nil {
+		return nil
+	}
+	home, _ := os.UserHomeDir()
+	shown := a.aiAgents
+	return aiwindow.NewController(aiwindow.WindowOptions{
+		Source:   a.agentKernel,
+		Language: func() i18n.Language { return i18n.Language(a.shared.language.Load()) },
+		Dark:     a.shared.dark.Load,
+		Agents: func() []aiwindow.Agent {
+			if list := shown.Load(); list != nil {
+				return *list
+			}
+			return nil
+		},
+		Resume: func(resume aiwindow.Resume) {
+			a.post(func(a *App) { a.resumeFromAIWindow(resume) })
+		},
+		Home:   home,
+		Now:    a.now,
+		Failed: a.aiWindowFailed,
+		Record: a.aiWindowRecorded,
+	})
+}
+
+// openAIWindow shows the AI management window on page. The window opens from the queue drained
+// in OnWake, as the log window does, because a window cannot open while this one paints.
+func (a *App) openAIWindow(page aiwindow.Page) {
+	if a.aiWindow == nil {
+		return
+	}
+	a.post(func(a *App) {
+		if err := a.openAIWindowNow(page); err != nil {
+			a.operationFailed("ai_window_open", err)
+			a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.manageFailed", map[string]string{"error": err.Error()}))
+		}
+	})
+}
+
+// openAIWindowNow opens the AI management window on the window thread.
+func (a *App) openAIWindowNow(page aiwindow.Page) error {
+	if a.aiWindowOpen != nil {
+		return a.aiWindowOpen(page)
+	}
+	if a.application == nil {
+		return nil
+	}
+	return a.aiWindow.Open(a.application, page)
+}
+
+// publishAIWindowAgents hands the AI management window the agents this tab configured, with
+// their icons on both palettes, and repaints it.
+func (a *App) publishAIWindowAgents() {
+	if a.aiAgents == nil {
+		return
+	}
+	catalog := a.agentsView.catalog
+	list := make([]aiwindow.Agent, 0, len(catalog))
+	for _, agent := range catalog {
+		light, dark := a.agentIcons(agent.Key())
+		list = append(list, aiwindow.Agent{
+			Key:       agent.Key(),
+			PluginID:  agent.PluginID,
+			AgentID:   agent.AgentID,
+			Name:      agent.DisplayName,
+			Icon:      light,
+			DarkIcon:  dark,
+			MayResume: agent.MayRun && agent.HasMode("native") && agent.HasForm("conversation"),
+		})
+	}
+	a.aiAgents.Store(&list)
+	if a.aiWindow != nil {
+		a.aiWindow.Invalidate()
+	}
+}
+
+// resumeFromAIWindow resumes a session the AI management window asked for in the tab of its
+// folder. A folder no tab shows opens in this window first, as Open Project opens it (here when
+// the shown tab has no project, in a new tab otherwise), and the session resumes once the project
+// is open. A session with no folder resumes in the project shown.
+func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
+	s := a.sessions
+	shown := a
+	if s != nil && s.active != nil {
+		shown = s.active
+	}
+	if resume.Cwd == "" {
+		if shown.project == nil {
+			shown.operationRejected("agents_resume", "no_project")
+			shown.notify(i18n.Shared(shown.language(), "desktop.agents.noProject"))
+			return
+		}
+		shown.showMainWindow()
+		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID)
+		return
+	}
+	if open := s.showing(resume.Cwd); open != nil {
+		s.activate(open)
+		open.showMainWindow()
+		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID)
+		return
+	}
+	shown.showMainWindow()
+	if shown.project == nil || s == nil {
+		shown.pendingResume = pendingAgentResume{resume: resume}
+		shown.openProjectHere(resume.Cwd)
+		return
+	}
+	s.openTabWith(resume.Cwd, func(tab *App) { tab.pendingResume = pendingAgentResume{resume: resume} })
+}
+
+// resumePendingAgent resumes the session the AI management window asked for once project p is
+// the project of its folder and the tab has configured its agents. Another project drops it.
+func (a *App) resumePendingAgent(p *project) {
+	resume := a.pendingResume.resume
+	if resume.SessionID == "" || p == nil {
+		return
+	}
+	if !sameProjectRoot(resume.Cwd, p.root) {
+		a.pendingResume = pendingAgentResume{}
+		return
+	}
+	if !a.agentsView.configured {
+		// applyAgentCatalog tries again.
+		return
+	}
+	a.pendingResume = pendingAgentResume{}
+	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID)
+}
+
+// publishSharedText hands the log and AI management windows the catalog and the language this
+// workbench paints.
+func (a *App) publishSharedText() {
+	a.shared.text.Store(a.text)
+	a.shared.language.Store(uint32(a.language()))
+}
+
+// showMainWindow brings the workbench's window in front of the AI management window.
+func (a *App) showMainWindow() {
+	if a.window != nil {
+		a.window.Show()
+	}
+}
+
+// aiWindowFailed logs a call of the AI management window that failed, from its thread, by the
+// operation and the error's code alone. The code stands in for the message too: the window
+// hands over no message, because Core's can name a library path or a server.
+func (a *App) aiWindowFailed(operation, code string) {
+	// The window names Core's codes, and timeout and unknown for the errors that have none.
+	domain := "lithe.core"
+	if code == "timeout" || code == "unknown" {
+		domain = "go"
+	}
+	a.emitAs("", backgroundFailedLevel, backgroundFailedEvent, map[string]any{"operation": operation, "error": code, "error_code": code, "error_domain": domain})
+}
+
+// aiWindowRecorded logs a change the user made in the AI management window, from its thread,
+// under an operation of its own, by the window's fixed action id. Which agents and how many
+// entries changed Core records in its own agent.library facts.
+func (a *App) aiWindowRecorded(action string) {
+	a.emitAs(core.NewOperation(), core.LevelInfo, "app.action.performed", map[string]any{"action": action, "surface": string(surfaceButton)})
+}

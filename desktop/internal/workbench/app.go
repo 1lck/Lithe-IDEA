@@ -27,6 +27,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
@@ -976,16 +977,26 @@ type App struct {
 	unwatchDiagnostics func()
 	// logWindowOpen replaces how the log window opens, for tests, which have no application.
 	logWindowOpen func(op string) error
+	// aiWindow is the controller of the AI management window (ai_window.go), the first
+	// workbench's in every tab, nil without an agent kernel; aiAgents is the catalog it paints,
+	// shared the same way. aiWindowOpen replaces how it opens, for tests.
+	aiWindow     *aiwindow.Controller
+	aiAgents     *aiWindowAgents
+	aiWindowOpen func(page aiwindow.Page) error
+	// pendingResume is a session the AI management window asked to resume in this tab's
+	// project once it has opened.
+	pendingResume pendingAgentResume
 	// op is the user action the window thread is running (operation.go); only the window
 	// thread reads or sets it.
 	op operation
 	// version is Options.Version.
 	version string
-	// shared is what the log window reads from its own thread: the language and the look
-	// of the frame last painted.
+	// shared is what the log and AI management windows read from their own threads: the
+	// language and the look of the frame last painted.
 	shared struct {
-		text atomic.Pointer[i18n.Messages]
-		dark atomic.Bool
+		text     atomic.Pointer[i18n.Messages]
+		language atomic.Uint32
+		dark     atomic.Bool
 	}
 }
 
@@ -1080,7 +1091,7 @@ func New(options Options) *App {
 	}
 	a.text = i18n.For(a.language())
 	a.applyLook(a.settings.Theme)
-	a.shared.text.Store(a.text)
+	a.publishSharedText()
 	a.shared.dark.Store(a.colors.Dark)
 	if first := options.first; first != nil {
 		// Another project tab: the window, its log window and its process ledger are the first
@@ -1089,6 +1100,7 @@ func New(options Options) *App {
 		a.invalidator = first.invalidator
 		a.application, a.window, a.fullscreen = first.application, first.window, first.fullscreen
 		a.logSink, a.logs = first.logSink, first.logs
+		a.aiWindow, a.aiAgents = first.aiWindow, first.aiAgents
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
 		a.pluginRecommendations = first.pluginRecommendations
@@ -1098,6 +1110,8 @@ func New(options Options) *App {
 		a.pluginAuto = &pluginAutoUpdater{enabled: a.settings.AutoUpdatePlugins}
 		a.pluginRecommendations = newPluginRecommendationState()
 		a.invalidator = windowWake{invalidator: new(app.Invalidator)}
+		a.aiAgents = new(aiWindowAgents)
+		a.aiWindow = a.newAIWindow()
 	}
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
@@ -1279,6 +1293,9 @@ func (a *App) Run() error {
 	if a.logs != nil {
 		a.logs.Wait()
 	}
+	if a.aiWindow != nil {
+		a.aiWindow.Wait()
+	}
 	return err
 }
 
@@ -1379,6 +1396,9 @@ func (a *App) systemAppearanceChanged() {
 		a.shared.dark.Store(a.colors.Dark)
 		if a.logs != nil {
 			a.logs.Invalidate()
+		}
+		if a.aiWindow != nil {
+			a.aiWindow.Invalidate()
 		}
 	})
 }
@@ -1587,7 +1607,7 @@ func (a *App) setLanguage(code string) {
 	}
 	a.settings.Language = code
 	a.text = i18n.For(a.language())
-	a.shared.text.Store(a.text)
+	a.publishSharedText()
 	if a.plugins != nil {
 		a.plugins.SetRuntimeLanguage(a.language().Code())
 	}
@@ -1596,6 +1616,9 @@ func (a *App) setLanguage(code string) {
 	}
 	if a.logs != nil {
 		a.logs.Invalidate()
+	}
+	if a.aiWindow != nil {
+		a.aiWindow.Invalidate()
 	}
 	a.saveSettings()
 }
@@ -1614,6 +1637,9 @@ func (a *App) setTheme(choice themeChoice) {
 	}
 	if a.logs != nil {
 		a.logs.Invalidate()
+	}
+	if a.aiWindow != nil {
+		a.aiWindow.Invalidate()
 	}
 	a.saveSettings()
 }
@@ -1803,6 +1829,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.restoreEditorSession(p)
 		a.restoreCheckpoints(p)
 		a.openPendingFiles(p)
+		a.resumePendingAgent(p)
 	})
 }
 

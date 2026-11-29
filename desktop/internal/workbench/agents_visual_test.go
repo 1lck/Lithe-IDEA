@@ -5,6 +5,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/ui"
 )
 
 // TestVisualAgents captures the Agent tool window of a synthetic agent plugin: a conversation
@@ -112,8 +114,46 @@ func TestVisualAgents(t *testing.T) {
 			done.navCard = 1
 			shot("chat-prompts")
 			done.navCard = 0
+			// The steps of the last turn unfolded: its thought, the file it read, the command it
+			// ran with its output, the files it edited.
+			done.toggleUnfolded(3)
+			done.layRows()
+			// The list scrolls to the line heading the turn by the heights it knows, so the scroll
+			// is asked again once the rows on the way were measured.
+			worked := slices.IndexFunc(done.rows, func(row agentRow) bool { return row.kind == agentRowWorked && row.turn == 3 })
+			for range 3 {
+				done.list.ScrollTo(worked, ui.ListStart)
+				done.jump = len(done.rows) + 1
+				h.redraw()
+				h.settleChain()
+			}
+			shot("chat-steps")
+			done.toggleUnfolded(3)
 			h.app.openAgentTab(h.app.project, done)
 			shot("chat-tab")
+			// Beside the tool window the tab is comfortable: its rails open as drawers.
+			done.drawer = agentDrawerRail
+			shot("chat-tab-drawer")
+			done.drawer = agentDrawerInspector
+			shot("chat-tab-drawer-inspector")
+			done.drawer = agentDrawerNone
+			// With the tool window closed the tab is wide: the rail of conversations, the
+			// overview card, then the plan and changes docked on the right.
+			agentsWindow := func(open bool) {
+				if h.app.chrome.isOpen(catalogIndex[itemAgents]) != open {
+					h.app.reduceChrome(core.ToggleChrome(itemAgents))
+				}
+			}
+			agentsWindow(false)
+			shot("chat-tab-wide")
+			v.inspectorOpen = true
+			shot("chat-tab-inspector")
+			v.inspectorOpen = false
+			v.railTab = agentRailHistory
+			v.history = sampleAgentHistory(root, time.Now())
+			shot("chat-tab-history")
+			v.railTab = agentRailSessions
+			agentsWindow(true)
 			// The next prompt with a pasted picture and a project file attached.
 			done.prompt = "Round the invoice the same way"
 			done.attachments = []string{filepath.Join(pasted, "paste-1.png"), filepath.Join(root, "src", "order.go")}
@@ -285,8 +325,9 @@ func sampleFinishedConversation(agent agents.CatalogAgent, root string) *agentCo
 	order := filepath.Join(root, "src", "order.go")
 	turn(3, start.Add(10*time.Minute), "Fix it and add a test with a large cart\nKeep the public signature of Total.", []agents.Event{
 		{Kind: "message", Role: "thought", MessageID: "t3", Text: "Sum integer cents, convert once at the end."},
-		{Kind: "toolCall", ToolCallID: "c1", ToolKind: "read", Status: "completed", Title: "Read src/order.go", Locations: []agents.ToolLocation{{Path: order}}},
-		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "go test ./..."},
+		{Kind: "toolCall", ToolCallID: "c1", ToolKind: "read", Status: "completed", Title: "Read src/order.go", Locations: []agents.ToolLocation{{Path: order, Line: 12}}},
+		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "go test ./src -run TestTotal",
+			Output: "--- FAIL: TestTotalLargeCart (0.00s)\n    order_test.go:14: Total = 999.99, want 1000.00\nFAIL"},
 		{Kind: "toolCall", ToolCallID: "c3", ToolKind: "edit", Status: "completed", Title: "Edit src/order.go", Locations: []agents.ToolLocation{{Path: order}}},
 		{Kind: "toolCall", ToolCallID: "c4", ToolKind: "edit", Status: "completed", Title: "Edit src/order_test.go", Locations: []agents.ToolLocation{{Path: filepath.Join(root, "src", "order_test.go")}}},
 		{Kind: "toolCall", ToolCallID: "c5", ToolKind: "execute", Status: "completed", Title: "go test ./..."},

@@ -60,6 +60,10 @@ fi
 # - Embedded programs installed at run time: the IDE API helper (idehelp) and
 #   the Windows ConPTY (localshell/conpty).
 # - Plugin packages: extracting, installing and removing one (pluginpkg).
+# - Agent library (#2512): the AI management window saves servers, hooks and
+#   instructions and imports skills into the agent-library directory beside the
+#   preferences (workbench agentLibraryConfig), which Core owns and creates on
+#   the first save.
 # Fail closed if a listed test is missing or stops running through the copy.
 installed_package_workflows=(
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
@@ -74,6 +78,7 @@ installed_package_workflows=(
     desktop/internal/workbench/editor_preferences_publication_test.go:TestEditorPreferencesLeavesInstalledPackageUnchanged
     desktop/internal/workbench/file_type_mappings_test.go:TestFileTypeMappingsStayOutsideInstalledPackage
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged
+    desktop/internal/workbench/ai_window_test.go:TestAgentLibraryLeavesInstalledPackageUnchanged
 )
 for workflow in $installed_package_workflows; do
     workflow_file=${workflow%%:*}

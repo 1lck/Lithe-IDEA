@@ -1,0 +1,934 @@
+package aiwindow
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+)
+
+// sessionOf is the synthetic session of id.
+func sessionOf(t *testing.T, id string) agents.RecordedSession {
+	t.Helper()
+	for _, session := range testSessions() {
+		if session.SessionID == id {
+			return session
+		}
+	}
+	t.Fatalf("no synthetic session %q", id)
+	return agents.RecordedSession{}
+}
+
+// callsSince counts the synthetic requests from sinceMs on, and the failed ones.
+func callsSince(sinceMs int64) (calls, failed uint64) {
+	for _, row := range testCalls() {
+		if row.Call.StartedAtMs >= sinceMs {
+			calls++
+			if row.Failed() {
+				failed++
+			}
+		}
+	}
+	return calls, failed
+}
+
+func wantActions(t *testing.T, log *hostLog, want ...string) {
+	t.Helper()
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	if !slices.Equal(log.actions, want) {
+		t.Fatalf("recorded actions = %v, want %v", log.actions, want)
+	}
+}
+
+func wantChanges(t *testing.T, source *fakeSource, want ...appliedChange) {
+	t.Helper()
+	if !reflect.DeepEqual(source.changes, want) && !(len(source.changes) == 0 && len(want) == 0) {
+		t.Fatalf("changes to the agents' files = %+v, want %+v", source.changes, want)
+	}
+}
+
+// Sessions.
+
+func TestSessionsListTheLatestSessionsByFolderWithEachAgentsCount(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+
+	var listed *agents.ListQuery
+	counted := map[string]bool{}
+	for i, query := range source.listQueries {
+		switch query.Limit {
+		case sessionsListed:
+			listed = &source.listQueries[i]
+		case 1:
+			counted[fmt.Sprint(query.Agents)] = true
+		}
+	}
+	if listed == nil || listed.Agents != nil || listed.Order != "updated" || !listed.Titles {
+		t.Fatalf("list queries = %+v", source.listQueries)
+	}
+	if !counted["[]"] || !counted["["+alphaKey+"]"] || !counted["["+betaKey+"]"] {
+		t.Fatalf("count queries = %+v", source.listQueries)
+	}
+	want := []folderRow{
+		{cwd: testHome + "/work/atlas", count: 2, updatedAtMs: ago(20 * time.Minute), latest: "Speed up the search index"},
+		{cwd: testHome + "/work/beacon", count: 2, updatedAtMs: ago(3 * time.Hour), latest: "Draft the release notes"},
+		{cwd: "/srv/shared/tools", count: 1, updatedAtMs: ago(96 * time.Hour), latest: "Review the build scripts"},
+		{cwd: "", count: 1, updatedAtMs: ago(216 * time.Hour), latest: "Quick question"},
+	}
+	if !reflect.DeepEqual(m.sessions.folders, want) {
+		t.Fatalf("folders = %+v, want %+v", m.sessions.folders, want)
+	}
+	if want := map[string]uint64{"": 6, alphaKey: 4, betaKey: 2}; !reflect.DeepEqual(m.sessions.counts, want) {
+		t.Fatalf("counts = %v, want %v", m.sessions.counts, want)
+	}
+	if len(source.statsQueries) != 0 || source.reads != 0 {
+		t.Fatalf("the Sessions page read other pages: %d stats, %d library reads", len(source.statsQueries), source.reads)
+	}
+}
+
+func TestSessionsFolderReadsItsOwnPagesAndFolds(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+	atlas := testHome + "/work/atlas"
+
+	before := len(source.listQueries)
+	m.toggleFolder(atlas)
+	settle(t, m)
+	query := source.listQueries[before]
+	if query.Cwd != atlas || query.Offset != 0 || query.Limit != folderPage || query.Order != "updated" || !query.Titles {
+		t.Fatalf("folder query = %+v", query)
+	}
+	if got := m.sessions.folderSessions(atlas); len(got) != 2 || got[0].SessionID != "a-1" || m.sessions.open[atlas].total != 2 {
+		t.Fatalf("folder sessions = %+v", got)
+	}
+
+	m.loadFolder(atlas, true)
+	settle(t, m)
+	if query := source.listQueries[len(source.listQueries)-1]; query.Offset != 2 {
+		t.Fatalf("next page query = %+v", query)
+	}
+	if got := m.sessions.folderSessions(atlas); len(got) != 2 {
+		t.Fatalf("an empty next page changed the folder: %+v", got)
+	}
+
+	// A refresh reads an open folder again.
+	before = len(source.listQueries)
+	m.refresh()
+	settle(t, m)
+	read := false
+	for _, query := range source.listQueries[before:] {
+		read = read || query.Cwd == atlas
+	}
+	if !read {
+		t.Fatalf("a refresh did not read the open folder: %+v", source.listQueries[before:])
+	}
+
+	m.toggleFolder(atlas)
+	if _, open := m.sessions.open[atlas]; open {
+		t.Fatal("a second click did not fold the folder")
+	}
+
+	// Sessions that record no directory show what the list read; the list cannot filter them.
+	before = len(source.listQueries)
+	m.toggleFolder("")
+	settle(t, m)
+	if len(source.listQueries) != before {
+		t.Fatalf("the folder without a directory read: %+v", source.listQueries[before:])
+	}
+	if got := m.sessions.folderSessions(""); len(got) != 1 || got[0].SessionID != "a-4" {
+		t.Fatalf("sessions without a directory = %+v", got)
+	}
+}
+
+func TestSessionsOfOneAgent(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+	m.toggleFolder(testHome + "/work/atlas")
+	settle(t, m)
+
+	m.showAgent(betaKey)
+	settle(t, m)
+	if m.sessions.open != nil {
+		t.Fatalf("another agent kept the open folders: %v", m.sessions.open)
+	}
+	var listed *agents.ListQuery
+	for i := range source.listQueries {
+		if source.listQueries[i].Limit == sessionsListed {
+			listed = &source.listQueries[i]
+		}
+	}
+	if listed == nil || !reflect.DeepEqual(listed.Agents, []string{betaKey}) {
+		t.Fatalf("list query = %+v", listed)
+	}
+	if len(m.sessions.folders) != 1 || m.sessions.folders[0].cwd != testHome+"/work/beacon" || m.sessions.folders[0].count != 2 {
+		t.Fatalf("folders = %+v", m.sessions.folders)
+	}
+
+	// Showing the same agent again reads nothing.
+	before := len(source.listQueries)
+	m.showAgent(betaKey)
+	settle(t, m)
+	if len(source.listQueries) != before {
+		t.Fatal("showing the agent shown read again")
+	}
+}
+
+func TestSessionsSearchShowsTheSessionsFoundByFolder(t *testing.T) {
+	source := newFakeSource()
+	source.found = []agents.FoundSession{{Session: sessionOf(t, "b-1")}, {Session: sessionOf(t, "a-1")}, {Session: sessionOf(t, "b-2")}}
+	m, _ := startedModel(t, source, PageSessions)
+
+	m.searchSessions("release notes")
+	settle(t, m)
+	if want := []agents.SearchQuery{{Text: "release notes", Limit: sessionsSearched}}; !reflect.DeepEqual(source.searchQueries, want) {
+		t.Fatalf("search queries = %+v, want %+v", source.searchQueries, want)
+	}
+	if len(m.sessions.found) != 3 || m.sessions.found[0].SessionID != "b-1" {
+		t.Fatalf("found = %+v", m.sessions.found)
+	}
+	rows := foundFolders(m.sessions.found)
+	if len(rows) != 2 || rows[0].cwd != testHome+"/work/beacon" || rows[0].count != 2 || rows[0].latest != "Draft the release notes" || rows[1].count != 1 {
+		t.Fatalf("found folders = %+v", rows)
+	}
+
+	// A refresh searches again; clearing the search shows the folders.
+	m.refresh()
+	settle(t, m)
+	if len(source.searchQueries) != 2 {
+		t.Fatalf("a refresh did not search again: %+v", source.searchQueries)
+	}
+	m.sessions.query = "release notes"
+	m.clearSearch()
+	if m.sessions.searched != "" || m.sessions.found != nil || m.sessions.query != "" {
+		t.Fatalf("cleared search = %q, %v, %q", m.sessions.searched, m.sessions.found, m.sessions.query)
+	}
+}
+
+func TestSessionsSearchRunsOnceForTheLastTextTyped(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+
+	m.sessions.query = "rel"
+	m.typedQuery()
+	m.sessions.query = "release "
+	m.typedQuery()
+	m.typedQuery()
+	settle(t, m)
+	if want := []agents.SearchQuery{{Text: "release", Limit: sessionsSearched}}; !reflect.DeepEqual(source.searchQueries, want) {
+		t.Fatalf("search queries = %+v, want %+v", source.searchQueries, want)
+	}
+
+	// Spaces alone end the search at once.
+	m.sessions.query = "  "
+	m.typedQuery()
+	if m.sessions.searched != "" || len(source.searchQueries) != 1 {
+		t.Fatalf("blank query searched %q (%d searches)", m.sessions.searched, len(source.searchQueries))
+	}
+}
+
+func TestSessionsResumeAsksTheMainWindowAndRecordsOnlyTheAgent(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageSessions)
+
+	m.resume(sessionOf(t, "a-1"))
+	want := Resume{PluginID: testPlugin, AgentID: "alpha", SessionID: "a-1", Cwd: testHome + "/work/atlas"}
+	if len(log.resumes) != 1 || log.resumes[0] != want {
+		t.Fatalf("resumes = %+v, want %+v", log.resumes, want)
+	}
+	wantActions(t, log, "aiWindow.sessions.resume")
+
+	m.opts.Resume = nil
+	m.resume(sessionOf(t, "a-2"))
+	if len(log.resumes) != 1 {
+		t.Fatal("a window without Resume resumed a session")
+	}
+}
+
+func TestSessionsRequestsShowTheSessionOverAllTime(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+
+	m.sessionRequests(sessionOf(t, "a-2"))
+	settle(t, m)
+	if m.page != PageUsage || m.usage.tab != usageRequests || m.usage.period != periodAll {
+		t.Fatalf("page %d, tab %d, period %d", m.page, m.usage.tab, m.usage.period)
+	}
+	if want := []agents.CallsQuery{{Agents: []string{alphaKey}, SessionID: "a-2", Limit: requestsPage}}; !reflect.DeepEqual(source.callsQueries, want) {
+		t.Fatalf("calls queries = %+v, want %+v", source.callsQueries, want)
+	}
+	stats := source.statsQueries[len(source.statsQueries)-1]
+	if stats.GroupBy != "agent" || stats.SessionID != "a-2" || stats.SinceMs != 0 || !reflect.DeepEqual(stats.Agents, []string{alphaKey}) {
+		t.Fatalf("stats query = %+v", stats)
+	}
+	if r := m.usage.requests; r.list.Total != 4 || r.calls != 4 || r.session == nil || r.session.title != "Fix the flaky watcher test" {
+		t.Fatalf("requests = %d listed, %d summed, filter %+v", r.list.Total, r.calls, r.session)
+	}
+}
+
+func TestSessionsFailureKeepsTheLastAnswerAndLogsItsCode(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageSessions)
+
+	source.fail["ListPage"] = &core.Error{Command: "agentSessions.list", Code: core.CodeProcessFailed, Message: "private detail"}
+	m.refresh()
+	settle(t, m)
+	if m.sessions.err != string(core.CodeProcessFailed) || !m.sessions.answered || len(m.sessions.folders) != 4 {
+		t.Fatalf("after a failure: err %q, answered %v, %d folders", m.sessions.err, m.sessions.answered, len(m.sessions.folders))
+	}
+	if len(log.failures) == 0 {
+		t.Fatal("the failure was not logged")
+	}
+	for _, failure := range log.failures {
+		if failure != [2]string{"agentSessions.list", string(core.CodeProcessFailed)} {
+			t.Fatalf("logged failure = %v", failure)
+		}
+	}
+}
+
+// Usage.
+
+func TestUsagePeriodsStartOnTheLocalCalendar(t *testing.T) {
+	zone := testNow.Location()
+	for _, test := range []struct {
+		period usagePeriod
+		want   time.Time
+	}{
+		{periodToday, time.Date(2026, 11, 29, 0, 0, 0, 0, zone)},
+		{period24h, time.Date(2026, 11, 28, 15, 0, 0, 0, zone)},
+		{period7d, time.Date(2026, 11, 23, 0, 0, 0, 0, zone)},
+		{period30d, time.Date(2026, 10, 31, 0, 0, 0, 0, zone)},
+	} {
+		if got := since(test.period, testNow); got != test.want.UnixMilli() {
+			t.Errorf("since(%d) = %v, want %v", test.period, time.UnixMilli(got).In(zone), test.want)
+		}
+	}
+	if got := since(periodAll, testNow); got != 0 {
+		t.Errorf("since(all) = %d", got)
+	}
+	if got := utcOffset(testNow); got != 8*3600 {
+		t.Errorf("utcOffset = %d", got)
+	}
+}
+
+func TestUsageOverviewSumsTheLastSevenDaysByAgentModelAndDay(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageUsage)
+
+	from := since(period7d, testNow)
+	var groups []string
+	for _, query := range source.statsQueries {
+		if query.SinceMs != from || query.UTCOffsetSeconds != 8*3600 {
+			t.Fatalf("stats query = %+v", query)
+		}
+		groups = append(groups, query.GroupBy)
+	}
+	if !reflect.DeepEqual(groups, []string{"agent", "model", "day"}) {
+		t.Fatalf("stats groups = %v", groups)
+	}
+	o := m.usage.overview
+	calls, failed := callsSince(from)
+	if o.calls != calls || o.failed != failed || failed != 1 || !o.priced || o.cost <= 0 || !o.daily || o.since != from {
+		t.Fatalf("overview = %d calls, %d failed, priced %v, cost %v, daily %v", o.calls, o.failed, o.priced, o.cost, o.daily)
+	}
+	// The agent with the most tokens comes first.
+	if len(o.byAgent) != 2 || o.byAgent[0].Key.Agent != betaKey || sums(o.byAgent[0].Tokens).total() < sums(o.byAgent[1].Tokens).total() {
+		t.Fatalf("agents = %+v", o.byAgent)
+	}
+	if len(o.limits) != 1 || o.speeds["test-model-large"].Calls == 0 || o.speeds["test-model-small"].Calls == 0 {
+		t.Fatalf("limits %+v, speeds %+v", o.limits, o.speeds)
+	}
+
+	bars := buckets(o.byDay, o.since, testNow)
+	var days, empty []string
+	for _, bar := range bars {
+		days = append(days, bar.start.Format("01-02"))
+		if bar.empty {
+			empty = append(empty, bar.start.Format("01-02"))
+		}
+	}
+	if len(bars) != 7 || days[0] != "11-23" || days[6] != "11-29" || !reflect.DeepEqual(empty, []string{"11-24", "11-26", "11-27"}) {
+		t.Fatalf("bars = %v, empty %v", days, empty)
+	}
+
+	// Showing the page again reads nothing; a refresh reads again.
+	before := len(source.statsQueries)
+	m.show(PageUsage)
+	settle(t, m)
+	if len(source.statsQueries) != before {
+		t.Fatal("showing the page again read again")
+	}
+	m.refresh()
+	settle(t, m)
+	if len(source.statsQueries) != before+3 {
+		t.Fatalf("a refresh made %d stats queries", len(source.statsQueries)-before)
+	}
+}
+
+func TestUsageTodayReadsNoDays(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageUsage)
+
+	before := len(source.statsQueries)
+	m.setPeriod(periodToday)
+	settle(t, m)
+	from := since(periodToday, testNow)
+	var groups []string
+	for _, query := range source.statsQueries[before:] {
+		if query.SinceMs != from {
+			t.Fatalf("stats query = %+v", query)
+		}
+		groups = append(groups, query.GroupBy)
+	}
+	if !reflect.DeepEqual(groups, []string{"agent", "model"}) {
+		t.Fatalf("stats groups = %v", groups)
+	}
+	calls, _ := callsSince(from)
+	if o := m.usage.overview; o.daily || o.byDay != nil || o.calls != calls {
+		t.Fatalf("today = daily %v, %d days, %d calls (want %d)", o.daily, len(o.byDay), o.calls, calls)
+	}
+}
+
+func TestUsagePeriodChangedDuringAReadShowsTheNewPeriod(t *testing.T) {
+	source := newFakeSource()
+	gate := make(chan struct{})
+	source.hold["Stats"] = gate
+	log := &hostLog{}
+	m := newModel(testOptions(source, log), PageUsage, nil)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(gate)
+		}
+	}
+	t.Cleanup(func() {
+		release()
+		m.close()
+		m.running.Wait()
+	})
+
+	// The seven days' read is held while the user picks today, so its answer comes last.
+	m.start()
+	m.setPeriod(periodToday)
+	release()
+	settle(t, m)
+	o := m.usage.overview
+	if o.since != since(periodToday, testNow) || o.daily || o.loading || !o.loaded {
+		t.Fatalf("overview is for since %v, daily %v, loading %v, loaded %v", time.UnixMilli(o.since).In(testNow.Location()), o.daily, o.loading, o.loaded)
+	}
+	calls, _ := callsSince(since(periodToday, testNow))
+	if o.calls != calls {
+		t.Fatalf("overview counts %d calls, want today's %d", o.calls, calls)
+	}
+}
+
+func TestUsageRequestsPageAndFilter(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageUsage)
+	from := since(period7d, testNow)
+	calls, _ := callsSince(from)
+
+	m.showUsageTab(usageRequests)
+	settle(t, m)
+	if want := []agents.CallsQuery{{SinceMs: from, Limit: requestsPage}}; !reflect.DeepEqual(source.callsQueries, want) {
+		t.Fatalf("calls queries = %+v, want %+v", source.callsQueries, want)
+	}
+	r := m.usage.requests
+	if r.list.Total != calls || len(r.list.Calls) != int(calls) || r.calls != calls {
+		t.Fatalf("requests = %d total, %d rows, %d summed (want %d)", r.list.Total, len(r.list.Calls), r.calls, calls)
+	}
+
+	m.showRequests(true, nil)
+	settle(t, m)
+	last := source.callsQueries[len(source.callsQueries)-1]
+	if last.Failed == nil || !*last.Failed || last.Offset != 0 {
+		t.Fatalf("failed-only query = %+v", last)
+	}
+	if rows := m.usage.requests.list.Calls; len(rows) != 1 || rows[0].Call.ErrorCategory != "rateLimited" {
+		t.Fatalf("failed requests = %+v", rows)
+	}
+
+	for _, test := range []struct{ asked, want int }{{-5, 0}, {200, 200}, {maxRequestsOffset + 100, maxRequestsOffset}} {
+		m.pageRequests(test.asked)
+		settle(t, m)
+		if got := source.callsQueries[len(source.callsQueries)-1].Offset; got != test.want {
+			t.Fatalf("page at %d read offset %d, want %d", test.asked, got, test.want)
+		}
+	}
+}
+
+func TestUsageSessionsSumEachSessionWithItsTitle(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageUsage)
+	from := since(period7d, testNow)
+
+	m.showUsageTab(usageSessions)
+	settle(t, m)
+	stats := source.statsQueries[len(source.statsQueries)-1]
+	if stats.GroupBy != "session" || stats.SinceMs != from {
+		t.Fatalf("stats query = %+v", stats)
+	}
+	list := source.listQueries[len(source.listQueries)-1]
+	if list.ActiveSinceMs != from || !list.Titles || list.Limit != maxListPage {
+		t.Fatalf("list query = %+v", list)
+	}
+	s := m.usage.sessions
+	if len(s.rows) != 5 || s.rows[0].Key.SessionID != "a-1" || s.rows[1].Key.SessionID != "b-1" || !s.priced {
+		t.Fatalf("session rows = %+v", s.rows)
+	}
+	if got := s.sessions[sessionRef{betaKey, "b-1"}]; got.Title != "Draft the release notes" {
+		t.Fatalf("session b-1 = %+v", got)
+	}
+}
+
+func TestUsageWeeksPastSixtyDays(t *testing.T) {
+	byDay := []agents.Summary{
+		{Key: agents.GroupKey{Kind: "day", Date: "2026-08-31"}, Calls: 2, Tokens: agents.Tokens{Input: 100, Output: 10}},
+		{Key: agents.GroupKey{Kind: "day", Date: "2026-09-02"}, Calls: 1, Tokens: agents.Tokens{Input: 50, Output: 5}},
+		{Key: agents.GroupKey{Kind: "day", Date: "2026-11-29"}, Calls: 3, Tokens: agents.Tokens{Input: 30, Output: 3}},
+	}
+	bars := buckets(byDay, 0, testNow)
+	var calls uint64
+	for i, bar := range bars {
+		if !bar.week || bar.start.Weekday() != time.Monday {
+			t.Fatalf("bar %d = %+v", i, bar)
+		}
+		calls += bar.calls
+	}
+	first, last := bars[0], bars[len(bars)-1]
+	if first.start.Format("2006-01-02") != "2026-08-31" || first.calls != 3 || first.out != 15 || first.empty {
+		t.Fatalf("first week = %+v", first)
+	}
+	if last.start.Format("2006-01-02") != "2026-11-23" || last.calls != 3 || calls != 6 || !bars[1].empty {
+		t.Fatalf("last week = %+v, %d calls, second empty %v", last, calls, bars[1].empty)
+	}
+}
+
+// Library.
+
+func TestLibraryKeepsTheDraftTheUserEditsWhenItReadsAgain(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageLibrary)
+	l := &m.library
+	if source.reads != 1 || l.dirty() || len(l.draft.sets) != 2 || l.draft.active != "set-1" {
+		t.Fatalf("after the first read: %d reads, dirty %v, %d sets, active %q", source.reads, l.dirty(), len(l.draft.sets), l.draft.active)
+	}
+	if len(source.statsQueries) != 0 || len(source.listQueries) != 0 {
+		t.Fatal("the Library page read other pages")
+	}
+
+	l.draft.sets[0].Text = "Edited."
+	m.refresh()
+	settle(t, m)
+	if source.reads != 2 || l.draft.sets[0].Text != "Edited." || !l.dirty() {
+		t.Fatalf("a read dropped the edit: %q, dirty %v", l.draft.sets[0].Text, l.dirty())
+	}
+
+	m.discardInstructions()
+	if l.dirty() || l.draft.sets[0].Text == "Edited." {
+		t.Fatal("discard kept the edit")
+	}
+}
+
+func TestLibrarySaveInstructionsWritesOnlyTheFilesLitheMayReplace(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	l.draft.sets[0].Text = "Write the test first."
+	l.draft.agent(betaKey).Enabled = true // Beta's file holds text Lithe did not write.
+	m.saveInstructions()
+	if !l.saving {
+		t.Fatal("save did not start")
+	}
+	settle(t, m)
+	if len(source.saves) != 1 || source.saves[0].revision != "rev-1" {
+		t.Fatalf("saves = %+v", source.saves)
+	}
+	saved := source.saves[0].library.Instructions
+	if saved.Sets[0].Text != "Write the test first." || !saved.Agents[betaKey].Enabled || !saved.Agents[alphaKey].Enabled {
+		t.Fatalf("saved instructions = %+v", saved)
+	}
+	if !reflect.DeepEqual(source.saves[0].library.MCPServers, testLibrary().Library.MCPServers) {
+		t.Fatal("saving the instructions changed the servers")
+	}
+	wantChanges(t, source, appliedChange{alphaKey, agents.LibraryChange{Category: "instructions", Op: "write"}})
+	wantActions(t, log, "aiWindow.library.instructions.save")
+	if l.saving || l.dirty() || l.view.Revision != "rev-2" || l.notice != "" {
+		t.Fatalf("after the save: saving %v, dirty %v, revision %q, notice %q", l.saving, l.dirty(), l.view.Revision, l.notice)
+	}
+
+	// Nothing changed: Save does nothing.
+	m.saveInstructions()
+	settle(t, m)
+	if len(source.saves) != 1 {
+		t.Fatal("a save without changes wrote the library")
+	}
+}
+
+func TestLibraryInstructionSets(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	m.newSet()
+	if len(l.draft.sets) != 3 || l.draft.sets[2].ID != "set-3" || l.draft.sets[2].Name != "Instructions 3" || l.openSet != "set-3" || l.draft.active != "set-1" {
+		t.Fatalf("new set = %+v, open %q, active %q", l.draft.sets[2], l.openSet, l.draft.active)
+	}
+	m.removeSet("set-1")
+	if len(l.draft.sets) != 2 || l.draft.active != "set-2" || l.openSet != "" {
+		t.Fatalf("after removing the active set: %d sets, active %q", len(l.draft.sets), l.draft.active)
+	}
+
+	// A name of spaces keeps the draft from being saved.
+	l.draft.sets[0].Name = "   "
+	m.saveInstructions()
+	settle(t, m)
+	if l.problem != "desktop.aiWindow.library.problem.name" || len(source.saves) != 0 {
+		t.Fatalf("problem %q, %d saves", l.problem, len(source.saves))
+	}
+}
+
+func TestLibraryRenamedServerMovesInTheAgentsThatHaveIt(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	m.openServer("docs-search")
+	if d := l.server; !d.open || d.command != "npx" || d.args != "-y\ndocs-search-server" || d.transport != 0 {
+		t.Fatalf("server dialog = %+v", d)
+	}
+	l.server.name = "docs"
+	m.saveServer()
+	if l.server.open || !l.busy("server:docs-search") || !l.busy("server:docs") {
+		t.Fatalf("while saving: dialog open %v, busy %v", l.server.open, l.pending)
+	}
+	settle(t, m)
+	if len(source.saves) != 1 {
+		t.Fatalf("saves = %+v", source.saves)
+	}
+	servers := source.saves[0].library.MCPServers
+	if len(servers) != 2 || servers[0].Name != "docs" || !reflect.DeepEqual(servers[0].Args, []string{"-y", "docs-search-server"}) {
+		t.Fatalf("saved servers = %+v", servers)
+	}
+	wantChanges(t, source,
+		appliedChange{alphaKey, agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: "docs-search"}},
+		appliedChange{alphaKey, agents.LibraryChange{Category: "mcpServers", Op: "put", Name: "docs"}},
+	)
+	wantActions(t, log, "aiWindow.library.mcpServers.save")
+	if len(l.pending) != 0 {
+		t.Fatalf("still busy: %v", l.pending)
+	}
+}
+
+func TestLibraryServerDialogSaysWhatIsWrong(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	for _, test := range []struct {
+		name               string
+		transport          int
+		command, args, url string
+		want               string
+	}{
+		{name: "", transport: 0, command: "run", want: "desktop.aiWindow.library.problem.name"},
+		{name: " padded", transport: 0, command: "run", want: "desktop.aiWindow.library.problem.name"},
+		{name: "local", transport: 0, command: "  ", want: "desktop.aiWindow.library.problem.command"},
+		{name: "issue-tracker", transport: 1, url: "https://mcp.example.test/new", want: "desktop.aiWindow.library.problem.nameTaken"},
+		{name: "remote", transport: 2, url: "ftp://mcp.example.test", want: "desktop.aiWindow.library.problem.url"},
+		{name: "nul", transport: 0, command: "run", args: "a\x00b", want: "desktop.aiWindow.library.problem.tooLong"},
+	} {
+		m.openServer("")
+		l.server.name, l.server.transport, l.server.command, l.server.args, l.server.url = test.name, test.transport, test.command, test.args, test.url
+		m.saveServer()
+		if l.server.problem != test.want || !l.server.open {
+			t.Fatalf("server %q: problem %q, want %q (open %v)", test.name, l.server.problem, test.want, l.server.open)
+		}
+	}
+	settle(t, m)
+	if len(source.saves) != 0 {
+		t.Fatalf("an invalid server was saved: %+v", source.saves)
+	}
+
+	// A new server's arguments drop blank lines and keep their spaces.
+	m.openServer("")
+	l.server.name, l.server.command, l.server.args = "local", " run-server ", "--port 1\n\n  \r\n --flag\r"
+	m.saveServer()
+	settle(t, m)
+	server := source.saves[0].library.MCPServers[2]
+	if server.Command != "run-server" || !reflect.DeepEqual(server.Args, []string{"--port 1", " --flag"}) {
+		t.Fatalf("saved server = %+v", server)
+	}
+	wantChanges(t, source)
+}
+
+func TestLibraryRemoveAndBringInServers(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+
+	m.removeServer("docs-search")
+	settle(t, m)
+	wantChanges(t, source, appliedChange{alphaKey, agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: "docs-search"}})
+	if servers := source.saves[0].library.MCPServers; len(servers) != 1 || servers[0].Name != "issue-tracker" {
+		t.Fatalf("saved servers = %+v", servers)
+	}
+
+	beta, _ := m.library.libraryAgent(betaKey)
+	m.bringServer(beta.MCPServers[1])
+	settle(t, m)
+	servers := source.saves[1].library.MCPServers
+	if len(servers) != 2 || servers[1].Name != "notes" || servers[1].Command != "notes-mcp" || !reflect.DeepEqual(servers[1].Args, []string{"--read-only"}) {
+		t.Fatalf("brought in = %+v", servers)
+	}
+	wantActions(t, log,
+		"aiWindow.library.mcpServers.remove",
+		"aiWindow.library.mcpServers.bringIn",
+	)
+}
+
+func TestLibraryEditedHookReplacesTheOldOneInTheAgentsThatRunIt(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	m.openHook("hook-1")
+	if d := l.hook; d.event != "PostToolUse" || d.matcher != "Edit|Write" || d.command != "make fmt" || d.timeout != "30" {
+		t.Fatalf("hook dialog = %+v", d)
+	}
+	l.hook.command = "make lint"
+	m.saveHook()
+	settle(t, m)
+	old := &agents.HookSpec{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30}
+	wantChanges(t, source,
+		appliedChange{alphaKey, agents.LibraryChange{Category: "hooks", Op: "remove", Hook: old}},
+		appliedChange{alphaKey, agents.LibraryChange{Category: "hooks", Op: "put", ID: "hook-1"}},
+	)
+	if hooks := source.saves[0].library.Hooks; len(hooks) != 1 || hooks[0].Command != "make lint" || hooks[0].ID != "hook-1" {
+		t.Fatalf("saved hooks = %+v", hooks)
+	}
+	wantActions(t, log, "aiWindow.library.hooks.save")
+}
+
+func TestLibraryNewHook(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	for _, test := range []struct{ event, command, timeout, want string }{
+		{"Bad Event", "notify", "", "desktop.aiWindow.library.problem.event"},
+		{"Stop", "  ", "", "desktop.aiWindow.library.problem.hookCommand"},
+		{"Stop", "notify", "0", "desktop.aiWindow.library.problem.timeout"},
+		{"Stop", "notify", "86401", "desktop.aiWindow.library.problem.timeout"},
+		{"Stop", "notify", "soon", "desktop.aiWindow.library.problem.timeout"},
+	} {
+		m.openHook("")
+		l.hook.event, l.hook.command, l.hook.timeout = test.event, test.command, test.timeout
+		m.saveHook()
+		if l.hook.problem != test.want {
+			t.Fatalf("hook %+v: problem %q, want %q", test, l.hook.problem, test.want)
+		}
+	}
+
+	m.openHook("")
+	l.hook.event, l.hook.command, l.hook.timeout = " Stop ", "notify done", "45"
+	m.saveHook()
+	settle(t, m)
+	hooks := source.saves[0].library.Hooks
+	if len(hooks) != 2 || hooks[1] != (agents.LibraryHook{ID: "hook-2", Event: "Stop", Command: "notify done", TimeoutSeconds: 45}) {
+		t.Fatalf("saved hooks = %+v", hooks)
+	}
+	wantChanges(t, source)
+}
+
+func TestLibraryRemoveHookTakesItOutOfTheAgentsFirst(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageLibrary)
+
+	m.removeHook("hook-1")
+	settle(t, m)
+	wantChanges(t, source, appliedChange{alphaKey, agents.LibraryChange{Category: "hooks", Op: "remove",
+		Hook: &agents.HookSpec{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30}}})
+	if hooks := source.saves[0].library.Hooks; hooks == nil || len(hooks) != 0 {
+		t.Fatalf("saved hooks = %#v", hooks)
+	}
+
+	// A hook the library no longer has is not removed again.
+	m.removeHook("hook-9")
+	settle(t, m)
+	if len(source.saves) != 1 {
+		t.Fatal("removing an unknown hook saved the library")
+	}
+}
+
+func TestLibrarySwitchesTurnItemsOnAndOffForOneAgent(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+
+	m.toggleHook("hook-1", alphaKey, agents.ItemOn)
+	m.toggleSkill("release-notes", betaKey, agents.ItemOff)
+	m.toggleSkill("release-notes", alphaKey, agents.ItemOn)
+	m.toggleHook("hook-1", betaKey, agents.ItemUnsupported)
+	m.writeInstructions(betaKey, true)
+	settle(t, m)
+
+	got := map[string]agents.LibraryChange{}
+	for _, change := range source.changes {
+		got[change.agent+" "+change.change.Category+" "+change.change.Op] = change.change
+	}
+	want := map[string]agents.LibraryChange{
+		alphaKey + " hooks remove":      {Category: "hooks", Op: "remove", Hook: &agents.HookSpec{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30}},
+		betaKey + " skills link":        {Category: "skills", Op: "link", Name: "release-notes"},
+		alphaKey + " skills unlink":     {Category: "skills", Op: "unlink", Name: "release-notes"},
+		betaKey + " instructions write": {Category: "instructions", Op: "write", Replace: true},
+	}
+	if len(source.changes) != 4 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("changes = %+v", source.changes)
+	}
+	wantActions(t, log, "aiWindow.library.apply", "aiWindow.library.apply", "aiWindow.library.apply", "aiWindow.library.apply")
+}
+
+func TestLibrarySkillsImportAndRemove(t *testing.T) {
+	source := newFakeSource()
+	source.imported = agents.SkillImported{Name: "local-notes", Files: 3, Skipped: 1}
+	source.unlinked = 2
+	m, log := startedModel(t, source, PageLibrary)
+
+	m.importSkill(agents.SkillImport{Agent: alphaKey, Name: "local-notes"})
+	if !m.library.busy("skill:local-notes") {
+		t.Fatalf("busy = %v", m.library.pending)
+	}
+	settle(t, m)
+
+	chosen := testHome + "/skills/triage"
+	m.opts.ChooseDirectory = func(title string) (string, error) {
+		if title == "" {
+			t.Error("the directory panel has no title")
+		}
+		return chosen, nil
+	}
+	m.chooseSkill()
+	settle(t, m)
+	m.opts.ChooseDirectory = func(string) (string, error) { return "", nil }
+	m.chooseSkill()
+	settle(t, m)
+
+	if want := []agents.SkillImport{{Agent: alphaKey, Name: "local-notes"}, {Directory: chosen}}; !reflect.DeepEqual(source.imports, want) {
+		t.Fatalf("imports = %+v, want %+v", source.imports, want)
+	}
+
+	m.removeSkill("triage")
+	settle(t, m)
+	if !reflect.DeepEqual(source.removedSkills, []string{"triage"}) {
+		t.Fatalf("removed skills = %v", source.removedSkills)
+	}
+	wantActions(t, log,
+		"aiWindow.library.skills.import",
+		"aiWindow.library.skills.import",
+		"aiWindow.library.skills.remove",
+	)
+}
+
+func TestLibraryFailedChangeShowsItsCodeAndKeepsTheDraft(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	source.fail["SaveLibrary"] = &core.Error{Command: "agentLibrary.save", Code: core.CodeInvalidRequest, Message: "revision changed"}
+	l.draft.sets[0].Text = "Kept."
+	m.saveInstructions()
+	settle(t, m)
+	if l.notice != string(core.CodeInvalidRequest) || l.saving || !l.dirty() || l.draft.sets[0].Text != "Kept." {
+		t.Fatalf("after the failure: notice %q, saving %v, dirty %v", l.notice, l.saving, l.dirty())
+	}
+	if want := [][2]string{{"agentLibrary.save", string(core.CodeInvalidRequest)}}; !reflect.DeepEqual(log.failures, want) {
+		t.Fatalf("failures = %v, want %v", log.failures, want)
+	}
+	wantChanges(t, source)
+	wantActions(t, log)
+
+	// The panel's failure shows too; a cancel shows nothing.
+	m.opts.ChooseDirectory = func(string) (string, error) { return "", errors.New("panel failed") }
+	m.chooseSkill()
+	if l.notice != "unknown" {
+		t.Fatalf("notice = %q", l.notice)
+	}
+
+	// A read that fails keeps the library last read.
+	source.fail["ReadLibrary"] = &core.Error{Command: "agentLibrary.read", Code: core.CodePermissionDenied}
+	m.refresh()
+	settle(t, m)
+	if l.err != string(core.CodePermissionDenied) || l.view.Revision != "rev-1" || !l.answered {
+		t.Fatalf("after a failed read: err %q, revision %q", l.err, l.view.Revision)
+	}
+}
+
+// The model.
+
+func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageLibrary)
+	m.show(PageSessions)
+	m.show(PageUsage)
+	settle(t, m)
+	m.show(PageLibrary)
+	m.show(PageSessions)
+	m.show(PageUsage)
+	settle(t, m)
+	if source.reads != 1 || len(source.statsQueries) != 3 {
+		t.Fatalf("%d library reads and %d stats queries", source.reads, len(source.statsQueries))
+	}
+	sessionLists := 0
+	for _, query := range source.listQueries {
+		if query.Limit == sessionsListed {
+			sessionLists++
+		}
+	}
+	if sessionLists != 1 {
+		t.Fatalf("%d session lists", sessionLists)
+	}
+}
+
+func TestModelErrorCodes(t *testing.T) {
+	for _, test := range []struct {
+		err  error
+		want string
+	}{
+		{&core.Error{Code: core.CodeRuntimeMissing, Message: "private"}, "runtime_missing"},
+		{fmt.Errorf("read: %w", context.DeadlineExceeded), "timeout"},
+		{errors.New("private detail"), "unknown"},
+	} {
+		if got := errorCode(test.err); got != test.want {
+			t.Errorf("errorCode(%v) = %q, want %q", test.err, got, test.want)
+		}
+	}
+
+	log := &hostLog{}
+	m := newModel(testOptions(newFakeSource(), log), PageUsage, nil)
+	defer m.close()
+	m.failed("agentSessions.stats", context.Canceled)
+	if len(log.failures) != 0 {
+		t.Fatalf("a canceled call was logged: %v", log.failures)
+	}
+}
+
+func TestModelClosedDropsWhatWorkStillDelivers(t *testing.T) {
+	source := newFakeSource()
+	gate := make(chan struct{})
+	source.hold["Stats"] = gate
+	m := newModel(testOptions(source, &hostLog{}), PageUsage, nil)
+	m.start()
+	m.close()
+	close(gate)
+	settle(t, m)
+	if m.usage.overview.answered {
+		t.Fatal("a closed window applied an answer")
+	}
+}

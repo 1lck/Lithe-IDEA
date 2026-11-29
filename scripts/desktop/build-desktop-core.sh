@@ -415,11 +415,15 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # diagnostics.
 # Lithe-core-rust main at 76ab4756 (#221, on top of #220): editor.fileTypeMappings.normalize and
 # .resolve for built-in and custom file type mappings.
-# Lithe-core-rust#224 at ca60f3e1 (on top of #223 on main): agents.prompt carries attachments,
+# Lithe-core-rust main at c56ace3f (#223): the agent library (agentLibrary.*), which keeps
+# instructions, skills, MCP servers and hooks once and writes them to each agent through the
+# configuration its plugin declares, and agentSessions.calls, which lists recorded calls one by
+# one, for the AI management window (#2512).
+# Lithe-core-rust main at b8811351 (#224, on top of #223): agents.prompt carries attachments,
 # the paths of the files, folders and images the user attached, at any size; Core passes an
 # image of a type the agent declares (native.imageTypes) as an image and anything else as a link
-# to the file, as ACP does. Moves to the commit on main once #224 is merged.
-PINNED_CORE_REVISION="ca60f3e1ef85631e370d41c083649e8bf1724bd2"
+# to the file, as ACP does.
+PINNED_CORE_REVISION="b8811351cc6e6427aeda878e1aacc186b9a72ef8"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
