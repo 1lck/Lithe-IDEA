@@ -59,8 +59,9 @@ const (
 )
 
 // agentsHistoryPanel declares the History tab: why there is nothing to list, a recorded
-// session read in place of the list, or the list itself.
-func (a *App) agentsHistoryPanel(c ui.C, p *project) {
+// session read in place of the list, or the list itself. In the rail of an editor tab it lists
+// the sessions alone under the search and the scope: a record opens in the History tab.
+func (a *App) agentsHistoryPanel(c ui.C, p *project, inRail bool) {
 	v := &a.agentsView
 	h := &v.history
 	lang := a.language()
@@ -77,7 +78,7 @@ func (a *App) agentsHistoryPanel(c ui.C, p *project) {
 		})
 		return
 	}
-	if record := h.record; record != nil {
+	if record := h.record; record != nil && !inRail {
 		if v.recordReadable(record) {
 			a.agentRecordPanel(c.Part("record"), p, record)
 			return
@@ -88,12 +89,23 @@ func (a *App) agentsHistoryPanel(c ui.C, p *project) {
 		h.wantsList = true
 	}
 	ui.Column(c).Fill().Children(func() {
-		a.agentHistoryHeading(c.Part("heading"), p, lang)
-		a.agentHistoryScope(c.Part("scope"), p, lang)
-		a.agentHistorySearch(c.Part("search"), p, lang)
-		a.agentHistoryStatus(c.Part("status"), lang)
-		a.agentHistoryCount(c.Part("count"), p, lang)
-		a.agentHistoryBody(c.Part("body"), p, lang)
+		list := &h.list
+		if inRail {
+			// The rail is too narrow for the tab's heading: the filter sits beside the search,
+			// the scope under it, as the prototype's rail has them.
+			list = &h.railList
+			ui.Column(c).FillWidth().Shrink(0).PadSides(8, 0, 0, 0).Children(func() {
+				a.agentHistorySearch(c.Part("search"), p, lang, func() { a.agentHistoryFilterButton(c, p, lang) })
+				a.agentHistoryScope(c.Part("scope"), p, lang)
+			})
+		} else {
+			a.agentHistoryHeading(c.Part("heading"), p, lang)
+			a.agentHistoryScope(c.Part("scope"), p, lang)
+			a.agentHistorySearch(c.Part("search"), p, lang, nil)
+			a.agentHistoryStatus(c.Part("status"), lang)
+			a.agentHistoryCount(c.Part("count"), p, lang)
+		}
+		a.agentHistoryBody(c.Part("body"), p, lang, list)
 		a.agentHistoryDensity(c.Part("density"), lang)
 	})
 }
@@ -118,11 +130,10 @@ func (a *App) agentHistoryHeading(c ui.C, p *project, lang i18n.Language) {
 	})
 }
 
-// agentHistoryHeadingButtons declares the heading's host chip, the filter button with the count
-// of the filter's choices that narrow the list, and the refresh button.
+// agentHistoryHeadingButtons declares the heading's host chip, the filter button and the
+// refresh button.
 func (a *App) agentHistoryHeadingButtons(c ui.C, p *project, lang i18n.Language) {
 	h := &a.agentsView.history
-	metrics := a.theme.Metrics
 	ui.Row(c).Shrink(0).Gap(2).Items(ui.Center).Children(func() {
 		hostLabel := agentHostLabel(lang)
 		host := a.agentHistoryChip(c.Part("host"), hostLabel, &icons.Server, false, h.popup == agentPopupHost).
@@ -131,24 +142,7 @@ func (a *App) agentHistoryHeadingButtons(c ui.C, p *project, lang i18n.Language)
 			c.After(func() { a.agentsView.history.popup = agentPopupHost })
 		}
 		a.agentHistoryHostMenu(c.Part("host-menu"), host, hostLabel, lang)
-
-		var filter ui.Box
-		var filterHit bool
-		ui.Row(c).Shrink(0).Children(func() {
-			filter, filterHit = a.toolIconButton(c.Part("filter"), i18n.Shared(lang, "desktop.agents.history.filter"), icons.ListFilter,
-				h.popup == agentPopupFilter, false)
-			if n := h.filtersActive(); n > 0 {
-				ui.Row(c).Absolute().Top(-3).Right(-3).Size(agentHistoryBadgeSize, agentHistoryBadgeSize).Radius(agentHistoryBadgeSize / 2).
-					Background(a.colors.Text).Items(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, strconv.Itoa(n)).FontSize(metrics.FontSizeS - 3).Weight(gfx.WeightBold).Color(a.colors.Editor)
-				})
-			}
-		})
-		if filterHit {
-			c.After(func() { a.agentsView.history.popup = agentPopupFilter })
-		}
-		a.agentHistoryFilter(c.Part("filter-popover"), p, filter, lang)
-
+		a.agentHistoryFilterButton(c, p, lang)
 		if _, hit := a.toolIconButton(c.Part("refresh"), i18n.Shared(lang, "desktop.agents.history.refresh"), icons.RefreshCw, false, h.refreshing); hit {
 			c.After(func() {
 				a.performed("agents.history.refresh", surfaceButton)
@@ -156,6 +150,29 @@ func (a *App) agentHistoryHeadingButtons(c ui.C, p *project, lang i18n.Language)
 			})
 		}
 	})
+}
+
+// agentHistoryFilterButton declares the filter button, with the count of the filter's choices
+// that narrow the list, and the filter it opens.
+func (a *App) agentHistoryFilterButton(c ui.C, p *project, lang i18n.Language) {
+	h := &a.agentsView.history
+	metrics := a.theme.Metrics
+	var filter ui.Box
+	var filterHit bool
+	ui.Row(c).Shrink(0).Children(func() {
+		filter, filterHit = a.toolIconButton(c.Part("filter"), i18n.Shared(lang, "desktop.agents.history.filter"), icons.ListFilter,
+			h.popup == agentPopupFilter, false)
+		if n := h.filtersActive(); n > 0 {
+			ui.Row(c).Absolute().Top(-3).Right(-3).Size(agentHistoryBadgeSize, agentHistoryBadgeSize).Radius(agentHistoryBadgeSize / 2).
+				Background(a.colors.Text).Items(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, strconv.Itoa(n)).FontSize(metrics.FontSizeS - 3).Weight(gfx.WeightBold).Color(a.colors.Editor)
+			})
+		}
+	})
+	if filterHit {
+		c.After(func() { a.agentsView.history.popup = agentPopupFilter })
+	}
+	a.agentHistoryFilter(c.Part("filter-popover"), p, filter, lang)
 }
 
 // agentHistorySubtitle says what the tab lists, the indexed history, and how a search ranks it.
@@ -348,11 +365,11 @@ func (a *App) agentHistoryScope(c ui.C, p *project, lang i18n.Language) {
 	})
 }
 
-// agentHistorySearch declares the search field: Return searches, clearing it lists the
-// sessions again.
-func (a *App) agentHistorySearch(c ui.C, p *project, lang i18n.Language) {
+// agentHistorySearch declares the search field, and beside it what beside declares when it is
+// not nil: Return searches, clearing it lists the sessions again.
+func (a *App) agentHistorySearch(c ui.C, p *project, lang i18n.Language, beside func()) {
 	h := &a.agentsView.history
-	ui.Row(c).FillWidth().Shrink(0).PadSides(0, agentHistoryPadX, 6, agentHistoryPadX).Children(func() {
+	ui.Row(c).FillWidth().Shrink(0).Gap(4).Items(ui.Center).PadSides(0, agentHistoryPadX, 6, agentHistoryPadX).Children(func() {
 		field := ui.TextField(c.Key("query"), &h.query, i18n.Shared(lang, "desktop.agents.history.search"),
 			i18n.Shared(lang, "desktop.agents.history.searchPlaceholder")).Icon(icons.Search).FillWidth().Shrink(1).MinWidth(0)
 		if h.query != "" {
@@ -371,6 +388,9 @@ func (a *App) agentHistorySearch(c ui.C, p *project, lang i18n.Language) {
 			})
 		case field.Changed() && strings.TrimSpace(h.query) == "" && h.searching():
 			c.After(func() { a.loadAgentHistory(p) })
+		}
+		if beside != nil {
+			beside()
 		}
 	})
 }
@@ -505,8 +525,8 @@ func (a *App) agentHistoryOrderMenu(c ui.C, p *project, anchor ui.Box, lang i18n
 	}
 }
 
-// agentHistoryBody declares the list, or why it shows nothing.
-func (a *App) agentHistoryBody(c ui.C, p *project, lang i18n.Language) {
+// agentHistoryBody declares the list, scrolled by list, or why it shows nothing.
+func (a *App) agentHistoryBody(c ui.C, p *project, lang i18n.Language, list *ui.ListState) {
 	h := &a.agentsView.history
 	switch {
 	case h.failure != "":
@@ -518,20 +538,20 @@ func (a *App) agentHistoryBody(c ui.C, p *project, lang i18n.Language) {
 	case len(h.sessions) == 0:
 		a.panelMessage(c.Part("none"), i18n.Shared(lang, "desktop.agents.history.none"), a.colors.Subtle)
 	default:
-		a.agentHistoryList(c.Part("list"), p, lang)
+		a.agentHistoryList(c.Part("list"), p, lang, list)
 	}
 }
 
 // agentHistoryList declares the rows: each directory's heading, which collapses it, and its
 // sessions, which open their record on a click or Return.
-func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language) {
+func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language, list *ui.ListState) {
 	h := &a.agentsView.history
 	rows := h.rows
 	home, _ := os.UserHomeDir()
-	if h.list.Header == nil {
-		h.list.Header = h.isEndSpace
+	if list.Header == nil {
+		list.Header = h.isEndSpace
 	}
-	ui.List(c, &h.list, len(rows)+1, func(row ui.ListRow) {
+	ui.List(c, list, len(rows)+1, func(row ui.ListRow) {
 		if row.Index >= len(rows) {
 			row.Element.FillWidth().Height(agentHistoryEndSpace)
 			return
@@ -545,7 +565,7 @@ func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language) {
 			a.agentHistoryMoreRow(row, p, lang)
 		}
 	}).Label(i18n.Shared(lang, "desktop.agents.history")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth()
-	if index, ok := h.list.Submitted(); ok && index < len(rows) {
+	if index, ok := list.Submitted(); ok && index < len(rows) {
 		switch item := rows[index]; item.kind {
 		case agentRowGroup:
 			cwd := item.cwd

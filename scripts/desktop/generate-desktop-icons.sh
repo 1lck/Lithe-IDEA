@@ -36,7 +36,8 @@ ICONS=(
     variable rotate-ccw github monitor external-link message-circle messages-square
     zoom-in zoom-out image-off folder-plus arrow-down-a-z link-2 link-2-off
     list-filter bot mic panels-top-left git-fork arrow-up-right shield terminal arrow-left
-    arrow-right chart-no-axes-column book-open message-square plug webhook folder-input x
+    arrow-right panel-left zap list-checks gauge chart-no-axes-column book-open message-square plug
+    webhook folder-input
 )
 
 RAW_URL="https://raw.githubusercontent.com/lucide-icons/lucide/$LUCIDE_VERSION"

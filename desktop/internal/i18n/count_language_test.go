@@ -242,6 +242,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.agents.history.results":                     true, // agents_history_view.go: n == 1 -> resultsOne
 		"desktop.agents.history.sessions":                    true, // agents_history_view.go: n == 1 -> sessionsOne
 		"desktop.agents.history.subagents":                   true, // agents_history_view.go: n == 1 -> subagentsOne
+		"desktop.agents.overview.reviews":                    true, // agents_tab_view.go: files == 1 -> reviewsOne
 		"desktop.agents.tools.changed":                       true, // agents_chat_view.go: n == 1 -> changedOne
 		"desktop.agents.tools.fetched":                       true, // agents_chat_view.go: n == 1 -> fetchedOne
 		"desktop.agents.tools.ran":                           true, // agents_chat_view.go: n == 1 -> ranOne
@@ -288,6 +289,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"does": true, "this": true, "its": true, "actions": true, "options": true,
 		"requires": true, "wants": true, "installs": true, "listens": true,
 		"shares": true, "conflicts": true, "holds": true, "starts": true, "tracks": true,
+		"requests": true, // "{agent} requests permission": a verb after a name
 	}
 
 	for key, text := range sharedCatalogs["en-US"] {
