@@ -303,18 +303,9 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	lang := a.language()
 	list := &conversation.list
 	// The list follows its end while it shows it, and a list not laid out yet opens there. The
-	// navigator's jump to a prompt is asked for at the end, which the list must stop following
-	// for the jump to land: it follows again once the list has left the end, or rows came in.
+	// navigator's jump to a prompt leaves the end, as a scroll by the user does.
 	first, last := list.Visible()
-	end := list.AtEnd()
-	follow := end || last < first
-	if conversation.jump != 0 {
-		if end && conversation.jump == len(conversation.rows)+1 {
-			follow = false
-		} else {
-			conversation.jump = 0
-		}
-	}
+	follow := list.AtEnd() || last < first
 	conversation.shownRows = conversation.shownRows[:0]
 	width, extraLeft, extraRight := agentStreamBounds(tier)
 	// The first row stands clear of the top and the last of the prompt card.
@@ -1884,10 +1875,7 @@ func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i, next int, 
 		})
 	}
 	if dot.Clicked() {
-		c.After(func() {
-			conversation.list.ScrollTo(row, ui.ListStart)
-			conversation.jump = len(conversation.rows) + 1
-		})
+		c.After(func() { conversation.list.ScrollTo(row, ui.ListStart) })
 	}
 	open := conversation.navCard == i+1
 	card := c.Part("card")

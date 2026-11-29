@@ -123,7 +123,6 @@ func TestVisualAgents(t *testing.T) {
 			worked := slices.IndexFunc(done.rows, func(row agentRow) bool { return row.kind == agentRowWorked && row.turn == 3 })
 			for range 3 {
 				done.list.ScrollTo(worked, ui.ListStart)
-				done.jump = len(done.rows) + 1
 				h.redraw()
 				h.settleChain()
 			}
