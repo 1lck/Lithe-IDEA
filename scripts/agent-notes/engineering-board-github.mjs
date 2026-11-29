@@ -5,7 +5,7 @@
 // comment count). Code, diffs and comment text are never requested. The cache file keeps
 // every record so a later run only asks GitHub for what changed since; it lives under
 // .artifacts/agent-notes-board/cache/ and can be deleted at any time. The Pages workflow keeps a
-// copy on the engineering-board-cache data branch between releases
+// copy on the engineering-board-cache data branch between runs
 // (scripts/ci/deploy-agent-notes-board/board-cache.sh).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

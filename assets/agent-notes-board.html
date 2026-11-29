@@ -52,16 +52,17 @@
     display: flex; align-items: center; gap: 8px; font: 11.5px var(--mono); color: var(--ink-2);
     border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; background: #fff; white-space: nowrap;
   }
-  .status-chip.live { padding-right: 4px; }
+  .status-chip.live, .status-chip.act { padding-right: 4px; }
   .status-chip .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
   .status-chip.live .pulse { background: var(--green); box-shadow: 0 0 0 3px rgba(5,150,105,.15); }
   .status-chip.busy .pulse { background: var(--amber); animation: blink 1s infinite; }
   @keyframes blink { 50% { opacity: .3; } }
-  .status-chip button {
+  .status-chip button, .status-chip a {
     border: 1px solid var(--line); background: var(--subtle); border-radius: 999px; padding: 0 9px; cursor: pointer;
     font: 11px var(--mono); color: var(--ink-2); height: 20px;
   }
-  .status-chip button:hover:not(:disabled) { color: var(--ink); border-color: #94A3B8; }
+  .status-chip a { display: inline-flex; align-items: center; text-decoration: none; }
+  .status-chip button:hover:not(:disabled), .status-chip a:hover { color: var(--ink); border-color: #94A3B8; }
   .status-chip button:disabled { opacity: .5; cursor: default; }
   .search { position: relative; }
   .search input {
@@ -465,8 +466,8 @@ window.__LITHE_BOARD_MODE__ = "static";
 const L = window.LitheEngineeringBoardLinks;
 const MODE = window.__LITHE_BOARD_MODE__;
 // The local server's data changes in memory, so live mode never reuses a stored copy. The
-// published site changes only at release time: revalidating lets the browser keep its copy
-// and receive 304 Not Modified until a new snapshot is deployed.
+// published site changes only when the Pages workflow deploys a snapshot: revalidating lets
+// the browser keep its copy and receive 304 Not Modified until a new one is deployed.
 const FETCH_CACHE = MODE === 'live' ? 'no-store' : 'no-cache';
 const PAGE = 200;
 const DAY = 864e5;
@@ -488,7 +489,7 @@ const SUBS = ['baseline', 'timeline', 'alternatives', 'directory'];
 const S = {
   idx: null, byKey: new Map(), noteById: new Map(), repoBy: new Map(), canon: new Map(), adj: new Map(),
   inCount: new Map(), slugToId: new Map(), scanner: null,
-  tab: 'monitor', sub: 'baseline', stack: [], bodies: new Map(), live: null,
+  tab: 'monitor', sub: 'baseline', stack: [], bodies: new Map(), live: null, watch: null, watchNote: null,
   f: {
     mon: { kind: '', sig: 'attention', repo: '', sort: 'new' },
     pr: { state: '', type: '', repo: '', link: '' },
@@ -918,7 +919,7 @@ function renderMonitor() {
   const src = S.idx.source;
   $('monitor-note').innerHTML = MODE === 'live'
     ? `实时模式：GitHub 数据${src.githubFetchedAt ? `读取于 ${esc(fmtTime(src.githubFetchedAt))}` : '还没有读取'}。页面开着时每 10 分钟自动刷新，打开的 PR 的评审、CI 和冲突状态每次都重新读取。`
-    : `这是发版时生成的快照（GitHub 数据读取于 ${esc(fmtTime(src.githubFetchedAt) || '—')}），评审、CI 和冲突状态可能已经变化。要看实时状态，在仓库根目录运行 <code>node scripts/agent-notes/serve-agent-notes-board.mjs</code>。`;
+    : `这是快照（GitHub 数据读取于 ${esc(fmtTime(src.githubFetchedAt) || '—')}），评审、CI 和冲突状态可能已经变化。每次桌面端发版后会重新生成，每 6 小时也会检查一次，有变化才重新生成；要马上更新，点右上角的“更新快照”。要看实时状态，在仓库根目录运行 <code>node scripts/agent-notes/serve-agent-notes-board.mjs</code>。`;
 
   $('mon-kpis').innerHTML = kpiHtml([
     [open.filter(hot).length, '需要关注', 'var(--red)', 'sig:attention'],
@@ -1422,7 +1423,7 @@ function renderStatus() {
   const error = 'error' in live ? live.error : src.githubError && `GitHub 数据没有更新：${src.githubError}`;
   const fetched = live.githubFetchedAt || src.githubFetchedAt;
   chip.classList.toggle('live', MODE === 'live');
-  chip.classList.toggle('busy', Boolean(refreshing));
+  chip.classList.toggle('busy', Boolean(refreshing || S.watch));
   if (MODE === 'live') {
     $('status-text').textContent = refreshing ? '正在读取 GitHub…' : `实时 · GitHub ${fetched ? ago(fetched) : '未读取'}`;
     if (!$('refresh')) {
@@ -1434,10 +1435,22 @@ function renderStatus() {
     }
     $('refresh').disabled = Boolean(refreshing);
   } else {
-    $('status-text').textContent = `快照 · ${fmtTime(S.idx?.generatedAt)}`;
+    $('status-text').textContent = S.watch ? watchText(S.watch) : `快照 · ${fmtTime(S.idx?.generatedAt)}`;
+    if (S.idx?.pagesWorkflow && !$('snapshot-update')) {
+      const link = document.createElement('a');
+      link.id = 'snapshot-update';
+      link.href = workflowUrl();
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = '更新快照 ↗';
+      link.title = '在 GitHub 打开发布看板的工作流，点 Run workflow 生成新快照（需要仓库写权限）。这个页面会跟踪那次运行，完成后自动载入新快照。';
+      chip.appendChild(link);
+      chip.classList.add('act');
+    }
   }
   const banner = [];
   if (error) banner.push(esc(error));
+  if (S.watchNote) banner.push(S.watchNote);
   if (S.idx && !fetched) banner.push('现在只有决策数据，还没有 PR 和 Issue。');
   $('banner').hidden = !banner.length;
   $('banner-text').innerHTML = banner.join('<br>');
@@ -1499,6 +1512,7 @@ document.addEventListener('click', (e) => {
   // A link to GitHub navigates by itself, even inside a row or card that opens the drawer. A
   // reference chip opens the drawer on a plain click and GitHub with ⌘, Ctrl or Shift held.
   const link = e.target.closest('a[href]');
+  if (link?.id === 'snapshot-update') startSnapshotWatch();
   if (link && (!link.dataset.open || e.metaKey || e.ctrlKey || e.shiftKey)) { $('pop').classList.remove('open'); return; }
   const o = e.target.closest('[data-open]');
   if (o) {
@@ -1551,8 +1565,8 @@ function renderFooter() {
   $('footer').innerHTML = `<div>决策来自 .agents/notes；PR 和 Issue 来自 ${S.idx.repos.length} 个公开且未归档的仓库，只含标题、正文、状态和标签，不含代码和评论内容</div>`
     + `<div>${repoLinks}${MODE === 'static' ? ' · <a href="platform-feature-matrix/">平台功能矩阵</a>' : ''}</div>`;
 }
-async function reload() {
-  ingest(await fetchIndex());
+async function reload(idx) {
+  ingest(idx ?? await fetchIndex());
   S.bodies.clear();
   renderAll();
   renderFooter();
@@ -1600,6 +1614,115 @@ function connectLive() {
     renderStatus();
   };
 }
+
+/* ---------- 更新快照（发布的站点） ---------- */
+// The published site has no server of its own. "更新快照" opens the Pages workflow on GitHub,
+// where someone with write access clicks Run workflow; meanwhile the page follows the
+// workflow's runs through GitHub's public API, without a token (60 requests an hour per
+// address; revalidated answers that come back 304 don't count), and loads the new snapshot
+// once the run has deployed it. Runs are told apart by id, so the viewer's clock never matters.
+const WATCH_POLL_MS = 15_000;
+const WATCH_FIND_MS = 10 * 60_000;
+const WATCH_MAX_MS = 30 * 60_000;
+const WATCH_PUBLISH_MS = 10_000;
+const WATCH_PUBLISH_TRIES = 12;
+const workflowUrl = () => `https://github.com/${primary()}/actions/workflows/${encodeURIComponent(S.idx.pagesWorkflow)}`;
+const CONCLUSIONS = { failure: '失败', cancelled: '已取消', timed_out: '超时', skipped: '已跳过',
+  action_required: '等待批准', startup_failure: '启动失败', stale: '已过期' };
+class RateLimited extends Error {}
+
+async function fetchRuns() {
+  const url = `https://api.github.com/repos/${primary()}/actions/workflows/${encodeURIComponent(S.idx.pagesWorkflow)}/runs?per_page=5&exclude_pull_requests=true`;
+  const r = await fetch(url, { cache: 'no-cache' });
+  if (r.status === 403 || r.status === 429) {
+    const reset = Number(r.headers.get('x-ratelimit-reset'));
+    throw new RateLimited(reset ? fmtTime(new Date(reset * 1000).toISOString()) : '');
+  }
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return (await r.json()).workflow_runs || [];
+}
+function watchText(w) {
+  if (w.phase === 'start') return '正在读取运行记录…';
+  if (w.phase === 'waiting') return '等待运行 · 在 GitHub 上点 Run workflow';
+  const run = `运行 #${w.run.run_number}`;
+  if (w.phase === 'queued') return `排队中 · ${run}`;
+  if (w.phase === 'running') return `正在生成快照 · ${run}`;
+  return `等待站点更新 · ${run}`;
+}
+const runLink = (run) => (run ? ` <a href="${esc(run.html_url)}" target="_blank" rel="noopener">查看运行 #${esc(run.run_number)}</a>` : '');
+function endWatch(note) {
+  clearTimeout(S.watch?.timer);
+  S.watch = null;
+  S.watchNote = note;
+  renderStatus();
+}
+function startSnapshotWatch() {
+  if (S.watch) { watchTick(); return; }
+  S.watchNote = null;
+  S.watch = { started: performance.now(), after: null, run: null, phase: 'start', tries: 0, busy: false, timer: 0,
+    generatedAt: S.idx.generatedAt };
+  renderStatus();
+  watchTick();
+}
+// One step of following the run. The page only asks while it is visible; coming back to it
+// asks at once.
+async function watchTick() {
+  const w = S.watch;
+  if (!w || w.busy) return;
+  clearTimeout(w.timer);
+  if (document.hidden) return;
+  w.busy = true;
+  let wait = WATCH_POLL_MS;
+  try {
+    const elapsed = performance.now() - w.started;
+    if (w.phase === 'publishing') {
+      const idx = await fetchIndex();
+      if (idx.generatedAt !== w.generatedAt) {
+        endWatch(null);
+        await reload(idx);
+        return;
+      }
+      w.tries += 1;
+      if (w.tries >= WATCH_PUBLISH_TRIES) {
+        endWatch(`运行已经完成，但站点还是原来的快照。过一两分钟刷新页面再看；如果这次运行判断没有变化，快照就不会更新。${runLink(w.run)}`);
+        return;
+      }
+      wait = WATCH_PUBLISH_MS;
+    } else {
+      const runs = await fetchRuns();
+      if (w.after === null) w.after = Math.max(0, ...runs.map((run) => run.id));
+      // The newest run started after the click: a newer run replaces a waiting one.
+      const run = runs.filter((r) => r.id > w.after).sort((a, b) => b.id - a.id)[0];
+      if (run?.status === 'completed') {
+        w.run = run;
+        if (run.conclusion !== 'success') {
+          endWatch(`运行 #${esc(run.run_number)} 没有生成快照（${esc(CONCLUSIONS[run.conclusion] ?? run.conclusion)}）。${runLink(run)}`);
+          return;
+        }
+        w.phase = 'publishing';
+        wait = 0;
+      } else if (elapsed > (run ? WATCH_MAX_MS : WATCH_FIND_MS)) {
+        endWatch(run
+          ? `运行 30 分钟还没有结束，已经停止跟踪。${runLink(run)}`
+          : '10 分钟内没有看到新的运行，已经停止跟踪。在 GitHub 上点了 Run workflow 的话，运行结束后刷新页面即可。');
+        return;
+      } else {
+        w.run = run ?? null;
+        w.phase = !run ? 'waiting' : run.status === 'in_progress' ? 'running' : 'queued';
+      }
+    }
+  } catch (err) {
+    endWatch(err instanceof RateLimited
+      ? `GitHub 公共接口的请求次数用完了（每个地址每小时 60 次）${err.message ? `，${esc(err.message)} 恢复` : ''}。运行结束后刷新页面即可看到新快照。${runLink(w.run)}`
+      : `读取运行状态失败（${esc(err.message)}）。运行结束后刷新页面即可看到新快照。${runLink(w.run)}`);
+    return;
+  } finally {
+    w.busy = false;
+  }
+  renderStatus();
+  w.timer = setTimeout(watchTick, wait);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.watch) watchTick(); });
 
 (async () => {
   try {

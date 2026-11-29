@@ -24,6 +24,10 @@ export const SHARD_SIZE = 100;
 
 export const BOARD_CONFIG = {
     primaryRepo: "1lck/Lithe-IDEA",
+    // The workflow of primaryRepo that publishes the board to Pages. The published page links to
+    // its run page and follows its runs; its scheduled check finds its last successful run by
+    // this file name (scripts/ci/deploy-agent-notes-board/board-changed.mjs).
+    pagesWorkflow: "deploy-agent-notes-board.yml",
     // Every public, unarchived repository of these organizations is followed.
     orgs: ["Lithe-IDEA"],
     // Words written before a reference to point it at another repository, as in "Core #12".
@@ -221,6 +225,7 @@ export function assembleBoard({ notes, history, github, config = BOARD_CONFIG, s
             refreshing: Boolean(source.refreshing),
         },
         primaryRepo: config.primaryRepo,
+        pagesWorkflow: config.pagesWorkflow ?? null,
         prefixes: config.prefixes,
         repos: repos.map((full) => repoInfo(full, config)),
         shardSize: SHARD_SIZE,
