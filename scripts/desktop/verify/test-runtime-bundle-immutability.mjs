@@ -45,7 +45,7 @@ function fixture(t) {
     writeFileSync(file, content);
   };
   for (const [name, testName] of installedPackageWorkflows) write(name, workflowTest(testName));
-  const run = () => spawnSync("zsh", [resolve(root, script)], { cwd: root, encoding: "utf8", timeout: 5000 });
+  const run = () => spawnSync("zsh", [script], { cwd: root, encoding: "utf8", timeout: 5000 });
   return { root, write, run };
 }
 

@@ -423,7 +423,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # the paths of the files, folders and images the user attached, at any size; Core passes an
 # image of a type the agent declares (native.imageTypes) as an image and anything else as a link
 # to the file, as ACP does.
-PINNED_CORE_REVISION="b8811351cc6e6427aeda878e1aacc186b9a72ef8"
+# Lithe-core-rust main at 353bdc09 (#212): graph hoverChain segments and history cursor
+# recovery tokens, which the Git log already consumes (#2505).
+# Lithe-core-rust PR #218 at 5565bf3f (feat/2485-build-ignore with Core main through #212 merged
+# in): build systems declare their own detection ignore rules (detection.ignoredPaths), applied
+# only to their own candidate directories, with workspace rules taking precedence.
+PINNED_CORE_REVISION="5565bf3f014503cd0b9610deffdb7d353ec3b8f3"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
