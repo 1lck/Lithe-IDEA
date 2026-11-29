@@ -205,13 +205,29 @@ func TestLogReloadsWhenTheExpiredLegacyBranchWasDeleted(t *testing.T) {
 
 	gitRun(t, dir, "branch", "-D", "removed")
 	kernel.expireNext.Store(true)
-	h.app.loadMoreLog(project)
+	logger := &faultLog{}
+	h.app.logSink = logger
+	op := operation{id: core.NewOperation(), trigger: "git.log.loadMore"}
+	h.app.within(op, func(a *App) { a.loadMoreLog(project) })
 	h.settleChain()
 	if project.log.reference != "" || project.log.moreFailed {
 		t.Fatalf("deleted branch did not reload the history: reference %q, pagination failed %t", project.log.reference, project.log.moreFailed)
 	}
 	if len(project.log.commits) == 0 || project.log.commits[0].Subject != "newer commit" {
 		t.Fatal("the surviving history was not loaded")
+	}
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	var recoveries []recordedEvent
+	for _, entry := range logger.events {
+		if entry.event == backgroundFailedEvent && entry.fields["operation"] == "git_history_filtered_read" {
+			recoveries = append(recoveries, entry)
+		}
+	}
+	if len(recoveries) != 1 || recoveries[0].op != op.id ||
+		recoveries[0].fields["error_code"] != string(core.CodeProcessFailed) ||
+		recoveries[0].fields["error"] != "lithe core: git.historyPage: The selected Git reference no longer exists. Reloaded all references. (process_failed)" {
+		t.Fatalf("filter reset records = %+v, want one recovery with operation %q", recoveries, op.id)
 	}
 }
 

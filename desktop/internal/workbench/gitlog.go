@@ -251,6 +251,10 @@ func (a *App) refreshLog(p *project) {
 // loadLog loads the log of p from the start: the references, the first page of history
 // and its graph, then the wider window the graph is kept stable against.
 func (a *App) loadLog(p *project) {
+	a.loadLogWithReferenceFailure(p, "")
+}
+
+func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.ErrorCode) {
 	if p.logReads.retired {
 		return
 	}
@@ -325,6 +329,12 @@ func (a *App) loadLog(p *project) {
 			l.refs, l.sections, l.current = refs, sections, current
 			if reference == "" && l.reference != "" {
 				l.reference, l.referenceLabel = "", ""
+				const message = "The selected Git reference no longer exists. Reloaded all references."
+				var filterError error = errors.New(message)
+				if referenceFailure != "" {
+					filterError = &core.Error{Command: "git.historyPage", Code: referenceFailure, Message: message}
+				}
+				a.backgroundFailed("git_history_filtered_read", filterError)
 			}
 			if l.refSelected != "" && l.refSelected != headReference.FullName && !hasReference(refs.References, l.refSelected) {
 				l.refSelected = ""
@@ -445,10 +455,12 @@ func (a *App) loadMoreLog(p *project) {
 		closeCursor := a.logCursorCloser(ctx, kernel)
 		page, err := readGitLogPage(ctx, kernel, root, reference, cursor, logPageSize, limit, resumeToken, loaded, closeCursor)
 		var failure *core.Error
+		var referenceFailure core.ErrorCode
 		if resumeToken == "" && strings.HasPrefix(reference, "refs/") && errors.As(err, &failure) && failure.Code == core.CodeProcessFailed {
 			// A removed filter cannot be reopened by the old Core. Confirm it is
 			// absent before reloading, so other Git errors remain retryable.
 			if refs, refErr := kernel.GitReferences(ctx, root); refErr == nil && !hasReference(refs.References, reference) {
+				referenceFailure = failure.Code
 				err = errLogHistoryChanged
 			}
 		}
@@ -465,7 +477,7 @@ func (a *App) loadMoreLog(p *project) {
 			l.stopGitLogRead()
 			l.loadingMore = false
 			if errors.Is(err, errLogHistoryChanged) {
-				a.loadLog(p)
+				a.loadLogWithReferenceFailure(p, referenceFailure)
 				return false
 			}
 			if err != nil {
