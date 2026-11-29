@@ -469,11 +469,11 @@ type Options struct {
 	CommandInstalls CommandInstaller
 	// UninstallPlugin removes the installed version of a plugin.
 	UninstallPlugin func(id string)
-	// PluginReleases lists the published releases of the source repository a plugin's
-	// marketplace listing names, newest first, for the Installed tab's changelog. supported is
-	// false, with no error, when the repository is not one it can read releases from. It runs
-	// on a worker and must return when ctx is done; nil shows no changelog tab.
-	PluginReleases func(ctx context.Context, repository string) (releases []PluginRelease, supported bool, err error)
+	// PluginReleases lists the published releases source names, newest first, for the
+	// Installed tab's changelog. supported is false, with no error, when the repository is not
+	// one it can read releases from. It runs on a worker and must return when ctx is done; nil
+	// shows no changelog tab.
+	PluginReleases func(ctx context.Context, source PluginReleaseSource) (releases []PluginRelease, supported bool, err error)
 	// InstallPluginFromFile installs a plugin package the user picked on disk. The
 	// package is reviewed like a marketplace one before anything is written.
 	InstallPluginFromFile func(path string, feedback PluginInstallFeedback)
@@ -903,11 +903,25 @@ type PluginFacts struct {
 	Path string
 }
 
+// PluginReleaseSource names the releases a plugin's changelog lists: those of Repository, and,
+// when Filtered, only the ones tagged TagPrefix followed by MAJOR.MINOR.PATCH. A repository
+// that publishes several plugins gives each its own prefix (the marketplace listing's
+// releaseTagPrefix), so a plugin lists its own releases only; an empty TagPrefix that is
+// Filtered keeps the bare MAJOR.MINOR.PATCH tags. It is comparable, so it keys the reads.
+type PluginReleaseSource struct {
+	Repository string
+	TagPrefix  string
+	Filtered   bool
+}
+
 // PluginRelease is one published release of a plugin's source repository, as the changelog
 // of the Installed tab shows it.
 type PluginRelease struct {
 	// Tag is the release's tag and Name its title; an untitled release leaves Name empty.
 	Tag, Name string
+	// Version is the MAJOR.MINOR.PATCH the tag ends with, as Core reads it; empty when the
+	// tag names no version.
+	Version string
 	// Notes are the release's notes in Markdown; empty when the release has none.
 	Notes string
 	// Published is when the release was published; zero when the host does not say.

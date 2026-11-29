@@ -34,11 +34,11 @@ func (a *App) pinnedMarketplace() *marketplace.Service {
 	})
 }
 
-// pluginReleases lists the releases of a plugin's source repository for the Installed tab's
-// changelog, newest first. A repository GitHub does not host is not an error: supported is
-// false and the tab links to the repository instead. The request is anonymous, like the index
-// pin, so it works signed out.
-func (a *App) pluginReleases(ctx context.Context, repository string) ([]settingswindow.PluginRelease, bool, error) {
+// pluginReleases lists the releases source names for the Installed tab's changelog, newest
+// first: Core filters them by the source's tag prefix. A repository GitHub does not host is not
+// an error: supported is false and the tab links to the repository instead. The request is
+// anonymous, like the index pin, so it works signed out.
+func (a *App) pluginReleases(ctx context.Context, source settingswindow.PluginReleaseSource) ([]settingswindow.PluginRelease, bool, error) {
 	kernel, ok := a.kernel.(interface {
 		GitHubParseRemote(ctx context.Context, remoteURL string) (core.GitHubRepo, error)
 	})
@@ -46,7 +46,7 @@ func (a *App) pluginReleases(ctx context.Context, repository string) ([]settings
 	if !ok || client == nil {
 		return nil, false, nil
 	}
-	repo, err := kernel.GitHubParseRemote(ctx, repository)
+	repo, err := kernel.GitHubParseRemote(ctx, source.Repository)
 	var refused *core.Error
 	// log-exempt: 预期的缺失：Core 认不出的地址不是 GitHub 仓库，没有可读的 Releases，页面改为给出仓库链接。
 	if errors.As(err, &refused) && refused.Code == core.CodeInvalidRequest {
@@ -55,7 +55,11 @@ func (a *App) pluginReleases(ctx context.Context, repository string) ([]settings
 	if err != nil {
 		return nil, true, err
 	}
-	raw, err := client.Do(ctx, core.GitHubRequest{Operation: "listReleases", Repository: &repo}, "")
+	request := core.GitHubRequest{Operation: "listReleases", Repository: &repo}
+	if source.Filtered {
+		request.TagPrefix = &source.TagPrefix
+	}
+	raw, err := client.Do(ctx, request, "")
 	if err != nil {
 		return nil, true, err
 	}
@@ -68,7 +72,7 @@ func (a *App) pluginReleases(ctx context.Context, repository string) ([]settings
 		// An unreadable time leaves the date out; the release is still listed.
 		published, _ := time.Parse(time.RFC3339, item.PublishedAt)
 		releases[i] = settingswindow.PluginRelease{
-			Tag: item.TagName, Name: item.Name, Notes: item.Body,
+			Tag: item.TagName, Version: item.Version, Name: item.Name, Notes: item.Body,
 			Published: published, Prerelease: item.Prerelease, URL: item.URL,
 		}
 	}

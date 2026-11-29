@@ -110,6 +110,11 @@ type MarketplacePlugin struct {
 	Platforms             []string          `json:"platforms"`
 	LatestVersion         string            `json:"latestVersion"`
 	LatestReleaseDate     string            `json:"latestReleaseDate"`
+	// ReleaseTagPrefix is the prefix every download's release tag puts before the version that
+	// lists it, which Core derives from the download addresses: "v" for v1.2.3, "" for a bare
+	// 1.2.3. It is nil when the tags follow no single prefix, or from a Core that does not derive
+	// it. A repository publishing several plugins gives each its own prefix.
+	ReleaseTagPrefix *string `json:"releaseTagPrefix"`
 	// MarketplaceIndexURL identifies the validated source of a fetched listing. It is
 	// native-only provenance and must never appear in the Core JSON contract.
 	MarketplaceIndexURL string `json:"-"`

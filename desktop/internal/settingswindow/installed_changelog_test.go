@@ -15,10 +15,10 @@ import (
 )
 
 // releaseReader is a PluginReleases that answers from answers in turn, the last one again
-// once they run out, and remembers the repositories it was asked about.
+// once they run out, and remembers the sources it was asked about.
 type releaseReader struct {
 	mu      sync.Mutex
-	asked   []string
+	asked   []PluginReleaseSource
 	answers []releaseAnswer
 }
 
@@ -28,32 +28,33 @@ type releaseAnswer struct {
 	err       error
 }
 
-func (r *releaseReader) list(_ context.Context, repository string) ([]PluginRelease, bool, error) {
+func (r *releaseReader) list(_ context.Context, source PluginReleaseSource) ([]PluginRelease, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.asked = append(r.asked, repository)
+	r.asked = append(r.asked, source)
 	answer := r.answers[min(len(r.asked), len(r.answers))-1]
 	return answer.releases, answer.supported, answer.err
 }
 
-func (r *releaseReader) reads() []string {
+func (r *releaseReader) reads() []PluginReleaseSource {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]string(nil), r.asked...)
+	return append([]PluginReleaseSource(nil), r.asked...)
 }
 
 // fixtureReleases are a pre-release newer than the installed 1.2.3, the installed release
-// with notes that link to a web page and to a file, and an old release without notes.
+// with notes that link to a web page and to a file, and an old release without notes. Each
+// carries the version Core reads from its tag; the pre-release's tag ends in no version.
 func fixtureReleases() []PluginRelease {
 	// Noon UTC is the same date in every time zone the tests run in.
 	day := func(d int) time.Time { return time.Date(2026, 11, d, 12, 0, 0, 0, time.UTC) }
 	return []PluginRelease{
 		{Tag: "v1.3.0-beta.1", Notes: "Tries the new layout.", Published: day(21), Prerelease: true,
 			URL: "https://github.com/example/versions-fixture/releases/tag/v1.3.0-beta.1"},
-		{Tag: "v1.2.3", Name: "Faster refresh", Published: day(20),
+		{Tag: "v1.2.3", Version: "1.2.3", Name: "Faster refresh", Published: day(20),
 			Notes: "Reads the newest index.\n\n- See [the guide](https://example.com/guide).\n- Or [the file](file:///etc/hosts).",
 			URL:   "https://github.com/example/versions-fixture/releases/tag/v1.2.3"},
-		{Tag: "v1.0.0", Published: day(1), URL: "https://github.com/example/versions-fixture/releases/tag/v1.0.0"},
+		{Tag: "v1.0.0", Version: "1.0.0", Published: day(1), URL: "https://github.com/example/versions-fixture/releases/tag/v1.0.0"},
 	}
 }
 
@@ -104,8 +105,9 @@ func TestInstalledChangelogListsTheRepositoryReleases(t *testing.T) {
 		opts.OpenURL = func(address string) { opened = append(opened, address) }
 	})
 	d.until("the releases", func() bool { _, ok := d.painted("Faster refresh"); return ok })
-	if got := reader.reads(); len(got) != 1 || got[0] != "https://github.com/example/versions-fixture" {
-		t.Fatalf("the releases of %q were read, want the listing's repository once", got)
+	want := PluginReleaseSource{Repository: "https://github.com/example/versions-fixture"}
+	if got := reader.reads(); len(got) != 1 || got[0] != want {
+		t.Fatalf("the releases of %+v were read, want every release of the listing's repository once", got)
 	}
 	beta, _ := d.painted("v1.3.0-beta.1")
 	installed, _ := d.painted("Faster refresh")
@@ -158,7 +160,40 @@ func TestInstalledChangelogListsTheRepositoryReleases(t *testing.T) {
 		t.Fatal("the releases are not shown again")
 	}
 	if got := reader.reads(); len(got) != 1 {
-		t.Fatalf("showing the tab again read the releases again: %q", got)
+		t.Fatalf("showing the tab again read the releases again: %+v", got)
+	}
+}
+
+// TestInstalledChangelogListsThePluginsOwnReleases covers a listing whose download tags carry a
+// prefix of their own, as each plugin of a repository that publishes several does: the tab asks
+// for the releases with that prefix only, and marks the installed release by the version Core
+// reads from its tag, which a tag such as tools-v1.2.3 no longer hides.
+func TestInstalledChangelogListsThePluginsOwnReleases(t *testing.T) {
+	releases := fixtureReleases()
+	releases[1].Tag = "tools-v1.2.3"
+	reader := &releaseReader{answers: []releaseAnswer{{releases: releases, supported: true}}}
+	d, _ := openChangelog(t, reader, func(opts *Options) {
+		listing := opts.Marketplace
+		opts.Marketplace = func(ctx context.Context) (marketplace.Snapshot, error) {
+			snapshot, err := listing(ctx)
+			snapshot.Index.Plugins = append([]core.MarketplacePlugin(nil), snapshot.Index.Plugins...)
+			prefix := "tools-v"
+			snapshot.Index.Plugins[0].ReleaseTagPrefix = &prefix
+			return snapshot, err
+		}
+	})
+	d.until("the releases", func() bool { _, ok := d.painted("Faster refresh"); return ok })
+	want := PluginReleaseSource{Repository: "https://github.com/example/versions-fixture", TagPrefix: "tools-v", Filtered: true}
+	if got := reader.reads(); len(got) != 1 || got[0] != want {
+		t.Fatalf("the releases of %+v were read, want %+v once", got, want)
+	}
+	installed, _ := d.painted("Faster refresh")
+	if !d.paintedOnLineOf(i18n.Shared(i18n.English, "native.installed"), installed) {
+		t.Error("the installed release tagged with the plugin's prefix has no installed badge")
+	}
+	old, _ := d.painted("v1.0.0")
+	if d.paintedOnLineOf(i18n.Shared(i18n.English, "native.installed"), old) {
+		t.Error("a release of another version has the installed badge")
 	}
 }
 
@@ -223,7 +258,7 @@ func TestInstalledChangelogSaysWhyThereAreNoReleases(t *testing.T) {
 			t.Fatal("the tab does not say the listing names no repository")
 		}
 		if got := reader.reads(); len(got) != 0 {
-			t.Fatalf("releases were read without a repository: %q", got)
+			t.Fatalf("releases were read without a repository: %+v", got)
 		}
 	})
 }

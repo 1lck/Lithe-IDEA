@@ -84,6 +84,8 @@ func TestMarketplaceIndexFixture(t *testing.T) {
 						Status string `json:"status"`
 						Code   string `json:"code"`
 					} `json:"availability"`
+					// ReleaseTagPrefix is checked where a case states it; null is stated too.
+					ReleaseTagPrefix json.RawMessage `json:"releaseTagPrefix"`
 				} `json:"plugins"`
 				Rejected []struct {
 					ID   string `json:"id"`
@@ -107,6 +109,15 @@ func TestMarketplaceIndexFixture(t *testing.T) {
 				got := result.Plugins[i]
 				if got.ID != expected.ID || got.Availability.Status != expected.Availability.Status || got.Availability.Code != expected.Availability.Code {
 					t.Errorf("plugin[%d] = %#v, want %#v", i, got, expected)
+				}
+				if expected.ReleaseTagPrefix != nil {
+					var want *string
+					if err := json.Unmarshal(expected.ReleaseTagPrefix, &want); err != nil {
+						t.Fatal(err)
+					}
+					if (want == nil) != (got.ReleaseTagPrefix == nil) || (want != nil && *want != *got.ReleaseTagPrefix) {
+						t.Errorf("plugin[%d] %s releaseTagPrefix = %v, want %s", i, got.ID, got.ReleaseTagPrefix, expected.ReleaseTagPrefix)
+					}
 				}
 			}
 			for i, expected := range item.Expected.Rejected {

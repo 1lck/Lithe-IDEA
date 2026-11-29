@@ -428,7 +428,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust PR #218 at 5565bf3f (feat/2485-build-ignore with Core main through #212 merged
 # in): build systems declare their own detection ignore rules (detection.ignoredPaths), applied
 # only to their own candidate directories, with workspace rules taking precedence.
-PINNED_CORE_REVISION="5565bf3f014503cd0b9610deffdb7d353ec3b8f3"
+# Lithe-core-rust main at 52959698 (#227, on top of main 4a4cc791, which merged #218):
+# plugins.marketplace.validateIndex derives each entry's releaseTagPrefix from its download tags,
+# and listReleases takes a tagPrefix, keeps only that plugin's releases and gives each release the
+# version its tag ends with, so a repository that publishes several plugins shows each one only
+# its own changelog.
+PINNED_CORE_REVISION="5295969832f8fd265525874de6ca9bd207a53a52"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
