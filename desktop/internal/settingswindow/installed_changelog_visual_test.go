@@ -47,7 +47,7 @@ func TestVisualInstalledChangelog(t *testing.T) {
 			}
 			releases[1].Name = ""
 			w, _, _ := detailFixture(look.language, func(opts *Options) {
-				opts.PluginReleases = func(context.Context, string) ([]PluginRelease, bool, error) {
+				opts.PluginReleases = func(context.Context, PluginReleaseSource) ([]PluginRelease, bool, error) {
 					return releases, true, nil
 				}
 			})

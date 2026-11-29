@@ -15,35 +15,37 @@ import (
 )
 
 // The Changelog tab of an installed plugin's detail lists the releases its source repository
-// published, newest first, each with its notes in Markdown. The releases are read from the
-// repository when the tab is first shown for it and kept until the window closes, so going
-// back to the tab, or to another plugin of the same repository, reads nothing again.
+// published for it, newest first, each with its notes in Markdown. A repository that publishes
+// several plugins tags each plugin's releases with its own prefix, which the marketplace listing
+// carries, so a plugin lists only its own. The releases are read when the tab is first shown for
+// a repository and prefix and kept until the window closes, so going back to the tab, or to
+// another plugin with the same repository and prefix, reads nothing again.
 
 // changelogTimeout bounds one read of a repository's releases.
 const changelogTimeout = 15 * time.Second
 
-// changelogState is the releases the window has read, by repository. Only the window thread
-// uses it; the read itself runs on the effect's worker.
+// changelogState is the releases the window has read, by source. Only the window thread uses
+// it; the read itself runs on the effect's worker.
 type changelogState struct {
-	effect *ui.EffectState[changelogResult, string]
-	// want is the repository whose releases are being read, empty while none is.
-	want string
-	// read are the answers so far, by repository: the releases, or why there are none.
-	read map[string]*changelogRead
+	effect *ui.EffectState[changelogResult, PluginReleaseSource]
+	// want is the source whose releases are being read, the zero source while none is.
+	want PluginReleaseSource
+	// read are the answers so far, by source: the releases, or why there are none.
+	read map[PluginReleaseSource]*changelogRead
 	// report logs a read that failed.
 	report func(error)
 }
 
-// changelogResult is one finished read. It names its repository, so an answer is kept for
-// the repository it is about whichever plugin is chosen when it arrives.
+// changelogResult is one finished read. It names its source, so an answer is kept for the
+// source it is about whichever plugin is chosen when it arrives.
 type changelogResult struct {
-	repository string
-	releases   []PluginRelease
-	supported  bool
-	err        error
+	source    PluginReleaseSource
+	releases  []PluginRelease
+	supported bool
+	err       error
 }
 
-// changelogRead is a repository's answer and the notes made from it, one per release, made
+// changelogRead is a source's answer and the notes made from it, one per release, made
 // the first time the release is shown.
 type changelogRead struct {
 	releases  []PluginRelease
@@ -53,16 +55,16 @@ type changelogRead struct {
 }
 
 // newChangelogState prepares the reads of a window. With no reader the tab is not shown.
-func newChangelogState(list func(context.Context, string) ([]PluginRelease, bool, error), report func(error)) changelogState {
-	s := changelogState{read: map[string]*changelogRead{}, report: report}
+func newChangelogState(list func(context.Context, PluginReleaseSource) ([]PluginRelease, bool, error), report func(error)) changelogState {
+	s := changelogState{read: map[PluginReleaseSource]*changelogRead{}, report: report}
 	if list == nil {
 		return s
 	}
-	s.effect = ui.NewEffectKeyed[changelogResult, string](func(parent context.Context, repository string) (changelogResult, error) {
+	s.effect = ui.NewEffectKeyed[changelogResult, PluginReleaseSource](func(parent context.Context, source PluginReleaseSource) (changelogResult, error) {
 		ctx, cancel := context.WithTimeout(parent, changelogTimeout)
 		defer cancel()
-		releases, supported, err := list(ctx, repository)
-		return changelogResult{repository: repository, releases: releases, supported: supported, err: err}, nil
+		releases, supported, err := list(ctx, source)
+		return changelogResult{source: source, releases: releases, supported: supported, err: err}, nil
 	})
 	return s
 }
@@ -70,24 +72,24 @@ func newChangelogState(list func(context.Context, string) ([]PluginRelease, bool
 // available says the window can read releases, so the detail shows the tab.
 func (s *changelogState) available() bool { return s.effect != nil }
 
-// ask reads repository's releases unless they were read already or are being read.
-func (s *changelogState) ask(repository string) {
-	if s.effect == nil || s.read[repository] != nil {
+// ask reads source's releases unless they were read already or are being read.
+func (s *changelogState) ask(source PluginReleaseSource) {
+	if s.effect == nil || s.read[source] != nil {
 		return
 	}
-	s.want = repository
+	s.want = source
 }
 
-// retry forgets a failed answer and reads the repository again.
-func (s *changelogState) retry(repository string) {
-	delete(s.read, repository)
-	s.ask(repository)
+// retry forgets a failed answer and reads the source again.
+func (s *changelogState) retry(source PluginReleaseSource) {
+	delete(s.read, source)
+	s.ask(source)
 }
 
 // declare keeps the read out alive. It is declared from every paint, so leaving the tab or
-// the page does not cancel a read that is out; choosing another repository replaces it.
+// the page does not cancel a read that is out; choosing another source replaces it.
 func (s *changelogState) declare(c ui.C) {
-	if s.effect != nil && s.want != "" {
+	if s.effect != nil && s.want != (PluginReleaseSource{}) {
 		ui.Effect(c, s.effect, s.want)
 	}
 }
@@ -101,14 +103,14 @@ func (s *changelogState) take() {
 	if !ok {
 		return
 	}
-	if result.repository == s.want {
-		s.want = ""
+	if result.source == s.want {
+		s.want = PluginReleaseSource{}
 	}
 	// log-exempt: 用户取消：关闭设置窗口撤销尚未返回的读取，结果不再显示。
 	if errors.Is(result.err, context.Canceled) {
 		return
 	}
-	s.read[result.repository] = &changelogRead{
+	s.read[result.source] = &changelogRead{
 		releases: result.releases, supported: result.supported, err: result.err,
 		notes: make([]*releaseNotes, len(result.releases)),
 	}
@@ -117,7 +119,7 @@ func (s *changelogState) take() {
 	}
 }
 
-// installedChangelog is the Changelog tab: the releases of the plugin's source repository,
+// installedChangelog is the Changelog tab: the plugin's releases in its source repository,
 // or why there are none to show.
 func (w *window) installedChangelog(c ui.C, language i18n.Language, fact PluginFacts) {
 	s := &w.changelog
@@ -136,9 +138,15 @@ func (w *window) installedChangelog(c ui.C, language i18n.Language, fact PluginF
 		return
 	}
 	repository := strings.TrimSuffix(entry.Repository, "/")
-	read := s.read[repository]
+	source := PluginReleaseSource{Repository: repository}
+	// Core derives the prefix from the listing's download addresses; without one (an older
+	// Core, or a listing whose tags follow no single prefix) every release is listed.
+	if entry.ReleaseTagPrefix != nil {
+		source.TagPrefix, source.Filtered = *entry.ReleaseTagPrefix, true
+	}
+	read := s.read[source]
 	if read == nil {
-		s.ask(repository)
+		s.ask(source)
 		w.changelogWaiting(c, language)
 		return
 	}
@@ -148,7 +156,7 @@ func (w *window) installedChangelog(c ui.C, language i18n.Language, fact PluginF
 		ui.Wrap(c, read.err.Error()).FontSize(11).Color(w.pal.muted)
 		ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
 			if ui.Button(c, i18n.Shared(language, "desktop.pluginChangelog.retry")).Clicked() {
-				s.retry(repository)
+				s.retry(source)
 			}
 			w.changelogOpen(c, i18n.Shared(language, "desktop.pluginChangelog.openReleases"), repository+"/releases")
 		})
@@ -210,7 +218,7 @@ func (w *window) changelogRelease(c ui.C, language i18n.Language, fact PluginFac
 			if release.Prerelease {
 				w.changelogBadge(c, i18n.Shared(language, "desktop.pluginChangelog.prerelease"), w.pal.warning)
 			}
-			if releaseIsVersion(release.Tag, fact.Version) {
+			if fact.Version != "" && release.Version == fact.Version {
 				w.changelogBadge(c, i18n.Shared(language, "native.installed"), w.pal.success)
 			}
 			ui.Row(c).Grow(1)
@@ -241,12 +249,6 @@ func (w *window) changelogBadge(c ui.C, label string, color gfx.Color) {
 	ui.Row(c).Shrink(0).PadX(7).PadY(2).Radius(100).Background(color.WithAlpha(0.12)).Children(func() {
 		ui.Text(c, label).FontSize(11).Weight(gfx.WeightMedium).Color(color)
 	})
-}
-
-// releaseIsVersion says a release's tag names version, with or without the "v" a tag
-// usually starts with.
-func releaseIsVersion(tag, version string) bool {
-	return version != "" && strings.TrimPrefix(tag, "v") == strings.TrimPrefix(version, "v")
 }
 
 // releaseNotes is one release's notes as the tab shows them: the Markdown laid out for the
