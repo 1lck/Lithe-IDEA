@@ -34,6 +34,7 @@
       "desktop/internal/settingswindow/version_control_view.go",
       "desktop/internal/workbench/gitlog_limits.go",
       "desktop/internal/workbench/gitlog_limits_test.go",
+      "desktop/internal/workbench/gitlog_multi_test.go",
       "desktop/internal/workbench/git_log_close_test.go",
       "desktop/internal/settingswindow/git_log_limits_view.go",
       "desktop/internal/settingswindow/git_log_limits_view_test.go"
@@ -70,6 +71,7 @@
       "desktop/internal/settingswindow/version_control_view.go",
       "desktop/internal/workbench/gitlog_limits.go",
       "desktop/internal/workbench/gitlog_limits_test.go",
+      "desktop/internal/workbench/gitlog_multi_test.go",
       "desktop/internal/workbench/git_log_close_test.go",
       "desktop/internal/settingswindow/git_log_limits_view.go",
       "desktop/internal/settingswindow/git_log_limits_view_test.go"

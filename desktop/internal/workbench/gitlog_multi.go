@@ -55,7 +55,7 @@ func readWalkPage(ctx context.Context, pager historyPager, w *logWalk, room, lim
 	if w.cursor == "" {
 		page, err = pager.GitHistoryPage(ctx, w.root, "", "", pageSize, limit, "")
 	} else {
-		page, err = readGitLogPage(ctx, pager, w.root, "", w.cursor, pageSize, w.resumeToken)
+		page, err = readGitLogPage(ctx, pager, w.root, "", w.cursor, pageSize, limit, w.resumeToken, w.commits, closeCursor)
 	}
 	if err != nil {
 		return err

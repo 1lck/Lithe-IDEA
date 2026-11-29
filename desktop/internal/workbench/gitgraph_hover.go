@@ -80,11 +80,10 @@ func (a *App) paintLogGraphHover(d *ui.DrawContext) {
 	for _, clip := range d.Canvas.Clips() {
 		h.viewport = intersectGraphClip(h.viewport, clip.Bounds)
 	}
-	pointer := a.sessions.graphPointer
-	if a.project == nil || !pointer.canHover {
+	if a.project == nil || a.sessions == nil || !a.sessions.graphPointer.canHover {
 		return
 	}
-	h.chain = a.logGraphChainAt(d.Canvas.Hovered(), pointer.position)
+	h.chain = a.logGraphChainAt(d.Canvas.Hovered(), a.sessions.graphPointer.position)
 	if h.chain == 0 {
 		return
 	}

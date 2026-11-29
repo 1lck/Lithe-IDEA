@@ -166,8 +166,10 @@ func TestLogResumesAnExpiredHistoryCursor(t *testing.T) {
 	dir, k := newFilteredLogPagingFixture(t)
 	h := newHarness(t, k)
 	openLogWithUnmatchedPage(t, h, dir)
+	wantRequests := int32(1)
 	if h.app.project.log.resumeToken == "" {
-		t.Skip("the linked Core has not enabled Git history recovery")
+		// The old Core needs a standalone replay of the consumed first page.
+		wantRequests = 2
 	}
 	k.expireNext.Store(true)
 
@@ -176,8 +178,8 @@ func TestLogResumesAnExpiredHistoryCursor(t *testing.T) {
 	if _, ok := h.findPageHit("initial"); !ok || h.app.logView.search.Text() != "initial" {
 		t.Fatal("reopening the history cursor did not publish the matching older commit")
 	}
-	if got := k.continuations.Load(); got != 1 {
-		t.Fatalf("got %d continuation requests, want one with Core-managed recovery", got)
+	if got := k.continuations.Load(); got != wantRequests {
+		t.Fatalf("got %d continuation requests, want %d", got, wantRequests)
 	}
 	if got := len(h.app.project.log.commits); got != 2 {
 		t.Fatalf("replayed history was appended to the existing page: got %d commits, want 2", got)
@@ -188,10 +190,17 @@ type replacedHistoryPager struct {
 	wantToken string
 	expired   bool
 	requests  int
+	closed    []string
 }
 
 func (p *replacedHistoryPager) GitHistoryPage(_ context.Context, _, _, cursor string, _, _ int, resumeToken ...string) (core.GitHistoryPage, error) {
 	p.requests++
+	if p.expired && cursor == "" && len(resumeToken) == 0 {
+		return core.GitHistoryPage{
+			Commits: []core.GitCommit{{Hash: "old", Decorations: "tag: moved"}},
+			HasMore: true, NextCursor: "replacement",
+		}, nil
+	}
 	if cursor != "expired" || !slices.Equal(resumeToken, []string{p.wantToken}) {
 		return core.GitHistoryPage{}, errors.New("unexpected history continuation request")
 	}
@@ -203,8 +212,9 @@ func (p *replacedHistoryPager) GitHistoryPage(_ context.Context, _, _, cursor st
 	return core.GitHistoryPage{HistoryChanged: true}, nil
 }
 
-func (*replacedHistoryPager) CloseGitHistoryCursor(context.Context, string, string) (bool, error) {
-	return false, errors.New("the caller does not own a replacement cursor")
+func (p *replacedHistoryPager) CloseGitHistoryCursor(_ context.Context, _, cursor string) (bool, error) {
+	p.closed = append(p.closed, cursor)
+	return true, nil
 }
 
 func TestLogDoesNotAppendAfterTheExpiredHistoryChanged(t *testing.T) {
@@ -217,12 +227,23 @@ func TestLogDoesNotAppendAfterTheExpiredHistoryChanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pager := &replacedHistoryPager{wantToken: tc.token, expired: tc.token == ""}
-			page, err := readGitLogPage(t.Context(), pager, "repo", "refs/heads/main", "expired", logPageSize, tc.token)
+			loaded := []core.GitCommit{{Hash: "old", Decorations: "tag: release"}}
+			page, err := readGitLogPage(t.Context(), pager, "repo", "refs/heads/main", "expired", logPageSize, logWindowSize, tc.token, loaded, func(root, cursor string) {
+				if _, err := pager.CloseGitHistoryCursor(t.Context(), root, cursor); err != nil {
+					t.Fatal(err)
+				}
+			})
 			if !errors.Is(err, errLogHistoryChanged) || len(page.Commits) != 0 {
 				t.Fatalf("got page %+v and error %v, want a history reload without an appended page", page, err)
 			}
-			if pager.requests != 1 {
-				t.Fatalf("got %d reads, want only the attempted continuation", pager.requests)
+			wantRequests := 1
+			var wantClosed []string
+			if tc.token == "" {
+				wantRequests = 2
+				wantClosed = []string{"replacement"}
+			}
+			if pager.requests != wantRequests || !slices.Equal(pager.closed, wantClosed) {
+				t.Fatalf("got %d reads and closed %v, want %d and %v", pager.requests, pager.closed, wantRequests, wantClosed)
 			}
 		})
 	}

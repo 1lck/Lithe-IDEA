@@ -5,12 +5,77 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
+
+// tokenlessLogPager limits open cursors as an older Core does.
+type tokenlessLogPager struct {
+	active []string
+	starts map[string]int
+}
+
+func (p *tokenlessLogPager) GitHistoryPage(_ context.Context, root, _, cursor string, _, _ int, _ ...string) (core.GitHistoryPage, error) {
+	if cursor != "" {
+		index := slices.Index(p.active, cursor)
+		if index < 0 {
+			return core.GitHistoryPage{}, &core.Error{Code: core.CodeInvalidRequest, Details: cursor}
+		}
+		p.active = slices.Delete(p.active, index, index+1)
+		return core.GitHistoryPage{Commits: []core.GitCommit{{Hash: root + "-older"}}}, nil
+	}
+	p.starts[root]++
+	if len(p.active) == 8 {
+		p.active = p.active[1:]
+	}
+	next := root + "-" + strconv.Itoa(p.starts[root])
+	p.active = append(p.active, next)
+	return core.GitHistoryPage{
+		Commits: []core.GitCommit{{Hash: root + "-newer"}}, HasMore: true, NextCursor: next,
+	}, nil
+}
+
+func (p *tokenlessLogPager) CloseGitHistoryCursor(_ context.Context, _, cursor string) (bool, error) {
+	index := slices.Index(p.active, cursor)
+	if index < 0 {
+		return false, nil
+	}
+	p.active = slices.Delete(p.active, index, index+1)
+	return true, nil
+}
+
+func TestMergedLogResumesEvictedCursorWithOlderCore(t *testing.T) {
+	pager := &tokenlessLogPager{starts: make(map[string]int)}
+	closeCursor := func(root, cursor string) {
+		if _, err := pager.CloseGitHistoryCursor(t.Context(), root, cursor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	walks := make([]logWalk, 9)
+	for index := range walks {
+		walk := &walks[index]
+		walk.root = strconv.Itoa(index)
+		if err := readWalkPage(t.Context(), pager, walk, logPageSize, logWindowSize, closeCursor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index := range walks {
+		walk := &walks[index]
+		if err := readWalkPage(t.Context(), pager, walk, logPageSize, logWindowSize, closeCursor); err != nil {
+			t.Fatalf("repository %s could not continue after cursor eviction: %v", walk.root, err)
+		}
+		if !walk.complete || len(walk.commits) != 2 || walk.commits[1].Hash != walk.root+"-older" {
+			t.Fatalf("repository %s did not publish older commits after the loaded prefix: %+v", walk.root, walk)
+		}
+	}
+	if pager.starts["0"] != 2 || pager.starts["2"] != 1 || len(pager.active) != 0 {
+		t.Fatalf("unexpectedly restarted unaffected repositories or leaked cursors: starts %v, open %v", pager.starts, pager.active)
+	}
+}
 
 type mergedLogRetryKernel struct {
 	gitKernel

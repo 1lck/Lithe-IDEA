@@ -440,9 +440,10 @@ func (a *App) loadMoreLog(p *project) {
 	gen := l.gen
 	kernel, root, reference, cursor := a.kernel, p.logRoot(), l.reference, l.cursor
 	loaded := l.commits
-	resumeToken, owner := l.resumeToken, p.ctx
+	resumeToken, limit, owner := l.resumeToken, a.gitLogLimit(), p.ctx
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
-		page, err := readGitLogPage(ctx, kernel, root, reference, cursor, logPageSize, resumeToken)
+		closeCursor := a.logCursorCloser(ctx, kernel)
+		page, err := readGitLogPage(ctx, kernel, root, reference, cursor, logPageSize, limit, resumeToken, loaded, closeCursor)
 		var byHash map[string]int
 		if err == nil {
 			// Readers of the old snapshot use only its immutable prefix.
@@ -481,16 +482,56 @@ func (l *gitLogState) stopGitLogRead() {
 
 var errLogHistoryChanged = errors.New("Git history changed while its cursor was idle")
 
-// readGitLogPage lets Core verify expired walks. Older remote hosts omit the token,
-// so a rejected cursor there can only be recovered by reloading the whole view.
-func readGitLogPage(ctx context.Context, pager historyPager, root, reference, cursor string, pageSize int, resumeToken string) (core.GitHistoryPage, error) {
+// readGitLogPage lets Core resume tracked walks. Until the desktop pin supports tokens,
+// reopen only the affected walk and check its loaded prefix using the old page API.
+func readGitLogPage(ctx context.Context, pager historyPager, root, reference, cursor string, pageSize, limit int, resumeToken string, loaded []core.GitCommit, closeCursor func(string, string)) (core.GitHistoryPage, error) {
 	page, err := pager.GitHistoryPage(ctx, root, reference, cursor, pageSize, 0, resumeToken)
-	var failure *core.Error
-	if page.HistoryChanged || (cursor != "" && resumeToken == "" && errors.As(err, &failure) &&
-		failure.Code == core.CodeInvalidRequest && failure.Details == cursor) {
+	if page.HistoryChanged {
 		return page, errLogHistoryChanged
 	}
-	return page, err
+	var failure *core.Error
+	if cursor == "" || resumeToken != "" || !errors.As(err, &failure) ||
+		failure.Code != core.CodeInvalidRequest || failure.Details != cursor {
+		return page, err
+	}
+	return resumeLegacyGitLogPage(ctx, pager, root, reference, pageSize, limit, loaded, closeCursor)
+}
+
+func resumeLegacyGitLogPage(ctx context.Context, pager historyPager, root, reference string, pageSize, limit int, loaded []core.GitCommit, closeCursor func(string, string)) (core.GitHistoryPage, error) {
+	cursor := ""
+	defer func() {
+		if cursor != "" {
+			closeCursor(root, cursor)
+		}
+	}()
+	maxCommits := limit
+	for len(loaded) > 0 {
+		count := min(logWindowSize, len(loaded))
+		page, err := pager.GitHistoryPage(ctx, root, reference, cursor, count, maxCommits)
+		if err != nil {
+			return core.GitHistoryPage{}, err
+		}
+		cursor, maxCommits = page.NextCursor, 0
+		if !slices.EqualFunc(loaded[:count], page.Commits, func(wanted, seen core.GitCommit) bool {
+			return wanted.Hash == seen.Hash && wanted.Decorations == seen.Decorations &&
+				slices.Equal(wanted.ParentHashes, seen.ParentHashes)
+		}) {
+			return core.GitHistoryPage{}, errLogHistoryChanged
+		}
+		loaded = loaded[count:]
+		if !page.HasMore || cursor == "" {
+			if len(loaded) != 0 {
+				return core.GitHistoryPage{}, errLogHistoryChanged
+			}
+			return core.GitHistoryPage{LimitReached: page.LimitReached}, nil
+		}
+	}
+	page, err := pager.GitHistoryPage(ctx, root, reference, cursor, pageSize, maxCommits)
+	if err != nil {
+		return core.GitHistoryPage{}, err
+	}
+	cursor = ""
+	return page, nil
 }
 
 // setLogReference makes the log walk one reference, or every reference when full is

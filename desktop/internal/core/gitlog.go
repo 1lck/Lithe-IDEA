@@ -142,7 +142,7 @@ func (c *Client) GitReferences(ctx context.Context, root string) (GitReferences,
 func (c *Client) GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (GitHistoryPage, error) {
 	request := gitHistoryPageRequest{Root: root, Reference: reference, Order: "date", Cursor: cursor, Limit: limit, MaxCommits: maxCommits}
 	if len(resumeToken) != 0 {
-		request.TrackResume, request.ResumeToken = true, resumeToken[0]
+		request.TrackResume, request.ResumeToken = cursor == "", resumeToken[0]
 	}
 	var page GitHistoryPage
 	if err := c.Execute(ctx, "git.historyPage", request, &page); err != nil {
