@@ -150,10 +150,11 @@ Core 代码在同一个仓库、同一个 PR 里修改。本仓库不保存契�
   “原计划编号 | 方法 | 用途”表，每个方法占一行，格式参照
   [#1653](https://github.com/1lck/Lithe-IDEA/pull/1653) 的描述。原计划编号只用
   [API 实施计划](docs/development/macos-plugin-api-plan.md)里的 API-01–45，不得自编新号；
-  不属于任何编号的方法写 —。同一个 Core PR 里，每个方法在两处各加一行：
+  不属于任何编号的方法写 —。同一个 Core PR 里，新增的每个方法在两处各加一行：
   [API 总表](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/reference/api-catalog.md)的中英两张方法表
   （API、方法、用途、权限、协议），以及更新记录的“宿主方法（按 API 编号）”索引（API、方法、协议、日期、PR）。
-  同一个 API 的方法分几个 PR 加入时，每个方法记自己的 PR。
+  给已有方法或通知加参数、返回字段或取值，或者改它的执行、校验行为，也算修改：只在索引另加一行，协议列括号里写补了什么；
+  总表不加行，用途、权限或协议变了就改原来那一行。同一个 API 的方法分几个 PR 加入时，每个方法记自己的 PR。
 - 方法的参数、返回值、错误码、权限、生命周期和平台限制写进契约 README；面向开发者的用法写进
   `shared/plugins/guides/` 或 `shared/plugins/reference/` 的对应页。只写在实施计划、Agent Note 或宿主代码里的行为，不算已公开。
   面向插件开发者的新说明不写进本仓库或 Lithe Store。

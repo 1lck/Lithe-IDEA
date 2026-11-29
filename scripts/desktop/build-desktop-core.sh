@@ -392,11 +392,43 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust main at d069224d (#210): extends workspace directory rules with built-in
 # test/generated roles, user-defined custom folder types, custom SVG icons, quick color
 # overrides, and workspace.resolveDirectoryPresentation.
-# Core #215 provides plugin directory types and marks; #214 provides native doc rendering.
-# Core main after #213 includes deferred empty-directory probes and partial expansion diagnostics.
-# Core #218 adds plugin-declared ignore rules for build detection.
-# Core #221 (feat/editor-file-type-mappings) adds editor.fileTypeMappings.normalize and .resolve.
-PINNED_CORE_REVISION="76865321c045b5bd4ad281017f7879882856bb99"
+# Lithe-core-rust main at 63932f93 (#215, on top of #210): plugin directory types and marks
+# (workspace/setDirectoryTypes and workspace/setDirectoryMarks) as a layer between shared rules
+# and globs, with submission checks that match the resolver.
+# Lithe-core-rust main at f7b93972 (#214): bounded native HTML/Javadoc/Markdown doc rendering
+# commands (editor.renderDocComment, editor.renderHoverDoc) and the renderDocComments /
+# renderDocCommentsInReadOnly editor preferences (#2475).
+# Lithe-core-rust main at e4c2eb14 (#216): API-45 agents capability 0, native agent sessions
+# (agents.*) and local agent session records (agentSessions.*).
+# Lithe-core-rust main at 7fd652af (#217): per-model output speeds in usage and stats, paged
+# session reads (agentSessions.list's sessionID and readBytes, agentSessions.read's end), command
+# installers for agent CLIs (requirements' "agent" consumers), and the IDE connection's read-only
+# agent session tools (lithe_sessions_search and lithe_sessions_read).
+# Lithe-core-rust main at 690c2d70 (#219): agentSessions.list filters by directories (cwdUnder)
+# and orders by start, answers the whole list's total and per-directory groups (counts), and gives
+# each session its message and subagent counts, main model and last message range for the agent
+# history view.
+# Lithe-core-rust main at 12bf7302 (#220): native agent sessions report the settings the user may
+# change (configOptions: model, thought level, mode), changed through agents.setConfigOption and
+# passed to the plugin backend as lithe/host/agents/didSetConfigOption.
+# Lithe-core-rust main after #213 includes deferred empty-directory probes and partial expansion
+# diagnostics.
+# Lithe-core-rust main at 76ab4756 (#221, on top of #220): editor.fileTypeMappings.normalize and
+# .resolve for built-in and custom file type mappings.
+# Lithe-core-rust main at c56ace3f (#223): the agent library (agentLibrary.*), which keeps
+# instructions, skills, MCP servers and hooks once and writes them to each agent through the
+# configuration its plugin declares, and agentSessions.calls, which lists recorded calls one by
+# one, for the AI management window (#2512).
+# Lithe-core-rust main at b8811351 (#224, on top of #223): agents.prompt carries attachments,
+# the paths of the files, folders and images the user attached, at any size; Core passes an
+# image of a type the agent declares (native.imageTypes) as an image and anything else as a link
+# to the file, as ACP does.
+# Lithe-core-rust main at 353bdc09 (#212): graph hoverChain segments and history cursor
+# recovery tokens, which the Git log already consumes (#2505).
+# Lithe-core-rust PR #218 at 5565bf3f (feat/2485-build-ignore with Core main through #212 merged
+# in): build systems declare their own detection ignore rules (detection.ignoredPaths), applied
+# only to their own candidate directories, with workspace rules taking precedence.
+PINNED_CORE_REVISION="5565bf3f014503cd0b9610deffdb7d353ec3b8f3"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

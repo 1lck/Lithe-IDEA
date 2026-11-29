@@ -25,7 +25,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
@@ -66,7 +68,7 @@ type Kernel interface {
 	ReduceChromeLayout(ctx context.Context, catalog []core.ChromeItem, state core.ChromeLayout, action core.ChromeAction) (core.ChromeLayout, bool, error)
 	GitStatus(ctx context.Context, root string) (core.GitStatus, error)
 	GitReferences(ctx context.Context, root string) (core.GitReferences, error)
-	GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int) (core.GitHistoryPage, error)
+	GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error)
 	DetectBuildSystems(ctx context.Context, workspaceRoot string, manifests []json.RawMessage) (core.BuildDetection, error)
 	LocalizeBuildOptions(ctx context.Context, language string, plugins []core.BuildOptionPlugin) (core.BuildOptionTexts, error)
 	DetectBuildSystemsWithOptions(ctx context.Context, workspaceRoot string, manifests []json.RawMessage, options core.BuildDetectOptions) (core.BuildDetection, error)
@@ -351,6 +353,10 @@ type Options struct {
 	// the pull request description, with the providers of the user's Codex and Claude
 	// configuration. nil leaves AI generation unavailable instead of refusing to start.
 	AIKernel ai.Kernel
+	// AgentKernel runs the agents of agent plugins (API-45, the agents package): the Agent tool
+	// window's sessions, the local session records and their usage. nil leaves the Agent tool
+	// window empty instead of refusing to start.
+	AgentKernel *agents.Client
 	// PluginInitializeTimeout bounds every plugin backend's startup handshake.
 	// Zero keeps Core's default. Host tests whose fixture is a copy of the large
 	// instrumented test binary raise it so scheduler load cannot masquerade as
@@ -529,6 +535,13 @@ type settings struct {
 	// UnknownSettingsNoticed names the set of settings this version could not read that the
 	// first window last told about, so the same set is told once (settings_kept.go).
 	UnknownSettingsNoticed string `json:"unknownSettingsNoticed,omitempty"`
+	// AgentSessionConsent names, by plugin ID, the agent plugins whose local session files the
+	// user lets Lithe read (agents.go). Absent is no: installing a plugin never grants it.
+	AgentSessionConsent map[string]bool `json:"agentSessionConsent,omitempty"`
+	// AgentSessionsMCPSearch is the user's choice to let the MCP clients of an IDE connection
+	// search and read the sessions of the agents in AgentSessionConsent (ide_api_sessions.go).
+	// Absent is no.
+	AgentSessionsMCPSearch bool `json:"agentSessionsMcpSearch,omitempty"`
 }
 
 const (
@@ -563,6 +576,7 @@ type project struct {
 	// gitStatusGeneration orders status reads, including reads begun after background writes.
 	gitStatusGeneration atomic.Uint64
 	log                 gitLogState
+	logReads            logCursorReads
 	commit              commitState
 	// lists are the repository's local ChangeLists and the list each change belongs to.
 	lists changeListState
@@ -648,8 +662,8 @@ type App struct {
 	editorPreferences     core.EditorPreferences
 	searchPreferences     core.SearchPreferences
 	// clipboardImage and pasteDirectory replace, in tests, reading the clipboard's picture
-	// and the cache folder a picture pasted into a terminal is saved in
-	// (terminal_paste_image.go); nil is the system's.
+	// and the cache folder a picture pasted into a terminal or a prompt is saved in
+	// (terminal_paste_image.go, agents_attachments.go); nil is the system's.
 	clipboardImage func() ([]byte, error)
 	pasteDirectory func() (string, error)
 	// debugAttach are the host and port fields of the Debug panel's attach form.
@@ -810,10 +824,26 @@ type App struct {
 	pluginServerMu sync.Mutex
 	// aiKernel runs AI generation (ai_generation.go), nil when the window was built without one.
 	aiKernel ai.Kernel
+	// agentKernel runs agent sessions and records (agents.go), nil when the window was built
+	// without one; agentsView is the Agent tool window's state.
+	agentKernel *agents.Client
+	agentsView  agentsState
+	// agentSettingsState is what the Agents settings page reads from its own thread
+	// (settings_agents.go).
+	agentSettingsState agentSettingsBridge
+	// agentConfigureIssued numbers the agent configurations the window thread starts;
+	// agentConfigureDone, guarded by agentConfigureMu, is the newest one handed to Core, so a
+	// configuration started earlier never replaces a later one's catalog and consent.
+	agentConfigureIssued uint64
+	agentConfigureMu     sync.Mutex
+	agentConfigureDone   uint64
 	// inline is the editor's AI inline edit dialog (inlineedit.go).
 	inline inlineEditState
 	// ideAPIBridgeState lets the IDE Connection settings page reach the open project (settings_ide_api.go).
 	ideAPIBridgeState ideAPIBridge
+	// ideAPISessionsDeclared is whether a connection opened now declares the session tools; the
+	// window thread sets it (refreshIDEAPISessionTools) and any goroutine opening one reads it.
+	ideAPISessionsDeclared atomic.Bool
 	// pluginServers are the language servers this window started, keyed by plugin.
 	pluginServers map[string]*pluginServer
 	// Native restart tokens prevent a late stop completion from restarting a
@@ -947,16 +977,26 @@ type App struct {
 	unwatchDiagnostics func()
 	// logWindowOpen replaces how the log window opens, for tests, which have no application.
 	logWindowOpen func(op string) error
+	// aiWindow is the controller of the AI management window (ai_window.go), the first
+	// workbench's in every tab, nil without an agent kernel; aiAgents is the catalog it paints,
+	// shared the same way. aiWindowOpen replaces how it opens, for tests.
+	aiWindow     *aiwindow.Controller
+	aiAgents     *aiWindowAgents
+	aiWindowOpen func(page aiwindow.Page) error
+	// pendingResume is a session the AI management window asked to resume in this tab's
+	// project once it has opened.
+	pendingResume pendingAgentResume
 	// op is the user action the window thread is running (operation.go); only the window
 	// thread reads or sets it.
 	op operation
 	// version is Options.Version.
 	version string
-	// shared is what the log window reads from its own thread: the language and the look
-	// of the frame last painted.
+	// shared is what the log and AI management windows read from their own threads: the
+	// language and the look of the frame last painted.
 	shared struct {
-		text atomic.Pointer[i18n.Messages]
-		dark atomic.Bool
+		text     atomic.Pointer[i18n.Messages]
+		language atomic.Uint32
+		dark     atomic.Bool
 	}
 }
 
@@ -990,10 +1030,12 @@ func New(options Options) *App {
 		commitView:           newCommitView(),
 		delays:               defaultLogDelays,
 		aiKernel:             options.AIKernel,
+		agentKernel:          options.AgentKernel,
 		listShells:           localshell.InstalledShells,
 	}
 	if a.documentOnly {
 		a.aiKernel = nil
+		a.agentKernel = nil
 		policy, err := a.kernel.CLIOpenTarget(context.Background(), "file")
 		a.documentCommands = make(map[string]bool, len(policy.Commands))
 		for _, id := range policy.Commands {
@@ -1049,7 +1091,7 @@ func New(options Options) *App {
 	}
 	a.text = i18n.For(a.language())
 	a.applyLook(a.settings.Theme)
-	a.shared.text.Store(a.text)
+	a.publishSharedText()
 	a.shared.dark.Store(a.colors.Dark)
 	if first := options.first; first != nil {
 		// Another project tab: the window, its log window and its process ledger are the first
@@ -1058,6 +1100,7 @@ func New(options Options) *App {
 		a.invalidator = first.invalidator
 		a.application, a.window, a.fullscreen = first.application, first.window, first.fullscreen
 		a.logSink, a.logs = first.logSink, first.logs
+		a.aiWindow, a.aiAgents = first.aiWindow, first.aiAgents
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
 		a.pluginRecommendations = first.pluginRecommendations
@@ -1067,6 +1110,8 @@ func New(options Options) *App {
 		a.pluginAuto = &pluginAutoUpdater{enabled: a.settings.AutoUpdatePlugins}
 		a.pluginRecommendations = newPluginRecommendationState()
 		a.invalidator = windowWake{invalidator: new(app.Invalidator)}
+		a.aiAgents = new(aiWindowAgents)
+		a.aiWindow = a.newAIWindow()
 	}
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
@@ -1248,6 +1293,9 @@ func (a *App) Run() error {
 	if a.logs != nil {
 		a.logs.Wait()
 	}
+	if a.aiWindow != nil {
+		a.aiWindow.Wait()
+	}
 	return err
 }
 
@@ -1348,6 +1396,9 @@ func (a *App) systemAppearanceChanged() {
 		a.shared.dark.Store(a.colors.Dark)
 		if a.logs != nil {
 			a.logs.Invalidate()
+		}
+		if a.aiWindow != nil {
+			a.aiWindow.Invalidate()
 		}
 	})
 }
@@ -1556,7 +1607,7 @@ func (a *App) setLanguage(code string) {
 	}
 	a.settings.Language = code
 	a.text = i18n.For(a.language())
-	a.shared.text.Store(a.text)
+	a.publishSharedText()
 	if a.plugins != nil {
 		a.plugins.SetRuntimeLanguage(a.language().Code())
 	}
@@ -1565,6 +1616,9 @@ func (a *App) setLanguage(code string) {
 	}
 	if a.logs != nil {
 		a.logs.Invalidate()
+	}
+	if a.aiWindow != nil {
+		a.aiWindow.Invalidate()
 	}
 	a.saveSettings()
 }
@@ -1583,6 +1637,9 @@ func (a *App) setTheme(choice themeChoice) {
 	}
 	if a.logs != nil {
 		a.logs.Invalidate()
+	}
+	if a.aiWindow != nil {
+		a.aiWindow.Invalidate()
 	}
 	a.saveSettings()
 }
@@ -1772,6 +1829,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.restoreEditorSession(p)
 		a.restoreCheckpoints(p)
 		a.openPendingFiles(p)
+		a.resumePendingAgent(p)
 	})
 }
 
@@ -1854,6 +1912,16 @@ func (a *App) disposeProject(p *project) {
 	}
 	a.cancelPrompts()
 	a.ideAPIDisable(p)
+	a.closeAgentSessions(p)
+	if p.remote == nil {
+		finishLog := a.prepareLogClose(p, gitTimeout)
+		if finishLog != nil {
+			a.background(nil, 0, func(ctx context.Context) func(*App) {
+				finishLog(ctx)
+				return nil
+			})
+		}
+	}
 	a.closeRemoteWorkspace(p)
 	p.cancel()
 	a.closePluginPages()

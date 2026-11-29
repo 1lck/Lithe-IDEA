@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -804,6 +805,12 @@ func (a *App) gearMenu(c ui.C, anchor ui.Box, beside bool) {
 		}
 		if menu.Item(a.text.Title.LogsAndDiagnostics).Keys(ui.Primary|ui.Shift, "l").Clicked() {
 			c.After(a.openLogs)
+		}
+		if a.aiWindow != nil && menu.Item(i18n.Shared(a.language(), "desktop.agents.manage")).Clicked() {
+			c.After(func() {
+				a.performed("agents.manage", surfaceMenu)
+				a.openAIWindow(aiwindow.PageSessions)
+			})
 		}
 		a.legacyImportMenuItem(c, menu)
 		a.credentialImportItem(c, menu)

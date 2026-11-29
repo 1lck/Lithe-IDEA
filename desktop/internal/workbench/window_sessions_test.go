@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,8 +32,12 @@ func newTabsHarness(t *testing.T) (h *harness, alpha, beta string) {
 // settleTabs lets the background work of every tab finish and paints its results.
 func (h *harness) settleTabs() {
 	h.t.Helper()
-	for _, a := range h.app.sessions.everyOne() {
-		a.wait()
+	ctx, cancel := context.WithTimeout(h.t.Context(), 8*time.Second)
+	defer cancel()
+	for index, a := range h.app.sessions.everyOne() {
+		if err := a.tasks.running.WaitContext(ctx); err != nil {
+			h.t.Fatalf("settling project tab %d: %v (running=%d)", index+1, err, a.tasks.running.Count())
+		}
 	}
 	if err := h.driver.Pump(); err != nil {
 		h.t.Fatalf("Pump: %v", err)
@@ -41,9 +46,10 @@ func (h *harness) settleTabs() {
 
 // disposeTabs closes the project of every tab but the first, within a bounded wait.
 func (h *harness) disposeTabs() {
-	deadline := time.NewTimer(8 * time.Second)
-	defer deadline.Stop()
-	for _, a := range h.app.sessions.everyOne() {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	for index, a := range h.app.sessions.everyOne() {
 		if a == h.app {
 			continue
 		}
@@ -54,13 +60,15 @@ func (h *harness) disposeTabs() {
 				if err := h.driver.Pump(); err != nil {
 					h.t.Errorf("cleanup pump: %v", err)
 				}
-			case <-deadline.C:
-				h.t.Error("tab cleanup did not finish before its deadline")
+			case <-ctx.Done():
+				h.t.Errorf("closing project tab %d: %v", index+1, ctx.Err())
 				return
 			}
 		}
 		a.stopAllPluginServers()
-		a.wait()
+		if err := a.tasks.running.WaitContext(ctx); err != nil {
+			h.t.Errorf("waiting for project tab %d cleanup: %v (running=%d)", index+1, err, a.tasks.running.Count())
+		}
 	}
 }
 

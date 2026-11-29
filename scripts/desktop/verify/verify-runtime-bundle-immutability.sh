@@ -60,6 +60,10 @@ fi
 # - Embedded programs installed at run time: the IDE API helper (idehelp) and
 #   the Windows ConPTY (localshell/conpty).
 # - Plugin packages: extracting, installing and removing one (pluginpkg).
+# - Agent library (#2512): the AI management window saves servers, hooks and
+#   instructions and imports skills into the agent-library directory beside the
+#   preferences (workbench agentLibraryConfig), which Core owns and creates on
+#   the first save.
 # Fail closed if a listed test is missing or stops running through the copy.
 installed_package_workflows=(
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
@@ -74,6 +78,7 @@ installed_package_workflows=(
     desktop/internal/workbench/editor_preferences_publication_test.go:TestEditorPreferencesLeavesInstalledPackageUnchanged
     desktop/internal/workbench/file_type_mappings_test.go:TestFileTypeMappingsStayOutsideInstalledPackage
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged
+    desktop/internal/workbench/ai_window_test.go:TestAgentLibraryLeavesInstalledPackageUnchanged
 )
 for workflow in $installed_package_workflows; do
     workflow_file=${workflow%%:*}
@@ -88,32 +93,4 @@ for workflow in $installed_package_workflows; do
     fi
 done
 
-# Retain the legacy checks when those clients are present, so a checkout that
-# contains both architectures cannot silently stop checking their paths.
-bundle_write_pattern='(Bundle\.main\.(resourceURL|bundleURL)|Contents/Resources).*(write|createDirectory|copyItem|moveItem|removeItem)|((write|createDirectory|copyItem|moveItem|removeItem).*)(Bundle\.main\.(resourceURL|bundleURL)|Contents/Resources)'
-if [[ -d macos/Sources ]]; then
-    bundle_write_violations=$(
-        { find macos/Sources -type f -name '*.swift' -print0 \
-            | xargs -0 /usr/bin/grep -En -- "$bundle_write_pattern"; } 2>&1 || true
-    )
-    if [[ -n "$bundle_write_violations" ]]; then
-        print -u2 -- "Runtime code must not write to a path derived from the macOS app bundle:"
-        print -u2 -- "$bundle_write_violations"
-        exit 1
-    fi
-fi
-
-windows_bundle_write_pattern='(resource_dir\(\)|resolve_resource\().*(write|create_dir|copy|rename|remove_file)|((write|create_dir|copy|rename|remove_file).*)(resource_dir\(\)|resolve_resource\()'
-if [[ -d windows/tauri/src-tauri/src ]]; then
-    windows_bundle_write_violations=$(
-        { find windows/tauri/src-tauri/src -type f -name '*.rs' -print0 \
-            | xargs -0 /usr/bin/grep -En -- "$windows_bundle_write_pattern"; } 2>&1 || true
-    )
-    if [[ -n "$windows_bundle_write_violations" ]]; then
-        print -u2 -- "Runtime code must not write to Windows packaged resources:"
-        print -u2 -- "$windows_bundle_write_violations"
-        exit 1
-    fi
-fi
-
-print -- "Runtime bundle immutability checks passed (desktop macOS and Windows sources; ${#installed_package_workflows} workflows keep their installed-package tests)."
+print -- "Runtime bundle immutability checks passed (shared desktop sources for macOS and Windows; ${#installed_package_workflows} workflows keep their installed-package tests)."

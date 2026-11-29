@@ -116,10 +116,12 @@ func (a *App) sessionConfig() app.Config {
 // beginPaint settles the look of the paint about to be declared and forgets what the last
 // paint declared that this one declares afresh.
 func (a *App) beginPaint() {
+	a.logView.arrowTips.beginFrame()
+	a.logView.graphHover.active = false
 	a.wakeForEarlyResults()
 	a.applyLook(a.settings.Theme)
 	a.rememberWindowBackground(a.colors.Ground)
-	a.shared.text.Store(a.text)
+	a.publishSharedText()
 	a.shared.dark.Store(a.colors.Dark)
 	a.chrome.beginFrame()
 	a.beginTerminalFrame()
@@ -133,11 +135,19 @@ func (a *App) beginPaint() {
 
 // endPaint settles what the paint declared.
 func (a *App) endPaint() {
+	a.logView.arrowTips.endFrame()
+	a.logView.arrowPainters.endFrame()
+	if !a.logView.graphHover.active {
+		a.logView.graphHover.chain = 0
+		a.logView.pressedGraphArrow = logGraphArrowPress{}
+	}
 	a.endTerminalFrame()
 	a.treeApps.endFrame()
 	a.endPluginPageFrame()
 	a.endPreviewFrame()
 	a.endPluginViews()
+	a.endAgentHistoryFrame()
+	a.endAgentChatFrame()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it

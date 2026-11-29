@@ -1,0 +1,558 @@
+package workbench
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
+)
+
+// workedTurn is a conversation whose first turn read a file, ran two commands, changed a file
+// and replied, timed from start to end.
+func workedTurn(ended bool) *agentConversation {
+	conversation := liveConversation("agent-1")
+	t := conversation.transcript
+	start := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	conversation.sentAt = start
+	t.AddPrompt("Fix the cart total")
+	t.PromptAccepted(1)
+	conversation.timeTurns(start)
+	for _, event := range []agents.Event{
+		{Kind: "message", Turn: 1, Role: "thought", MessageID: "think", Text: "Look at the sum"},
+		{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "read", Status: "completed", Title: "Read cart.go"},
+		{Kind: "toolCall", Turn: 1, ToolCallID: "t2", ToolKind: "execute", Status: "completed", Title: "go test"},
+		{Kind: "toolCall", Turn: 1, ToolCallID: "t3", ToolKind: "execute", Status: "completed", Title: "go vet"},
+		{Kind: "toolCall", Turn: 1, ToolCallID: "t4", ToolKind: "edit", Status: "completed", Title: "Edit cart.go",
+			Locations: []agents.ToolLocation{{Path: "/work/cart.go"}}},
+		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply", Text: "Fixed."},
+	} {
+		t.Apply(event)
+	}
+	if ended {
+		t.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+		conversation.timeTurns(start.Add(17*time.Minute + 7*time.Second))
+	}
+	return conversation
+}
+
+func rowKinds(conversation *agentConversation) []agentRowKind {
+	conversation.layRows()
+	kinds := make([]agentRowKind, len(conversation.rows))
+	for i, row := range conversation.rows {
+		kinds[i] = row.kind
+	}
+	return kinds
+}
+
+// A completed turn folds its steps under the line saying how long it worked; its reply and the
+// files it changed stay out. Unfolded, each step is a row of its own.
+func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
+	conversation := workedTurn(true)
+	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowReply, agentRowActions}
+	if got := rowKinds(conversation); !slices.Equal(got, want) {
+		t.Fatalf("folded rows = %v, want %v", got, want)
+	}
+	if !slices.Equal(conversation.prompts, []int{0}) {
+		t.Fatalf("prompt rows = %v, want [0]", conversation.prompts)
+	}
+	if took, ok := conversation.worked(1); !ok || took != 17*time.Minute+7*time.Second {
+		t.Fatalf("worked = %v %v, want 17m7s", took, ok)
+	}
+
+	conversation.toggleUnfolded(1)
+	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
+		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply, agentRowActions}
+	if got := rowKinds(conversation); !slices.Equal(got, want) {
+		t.Fatalf("unfolded rows = %v, want %v", got, want)
+	}
+	worked := conversation.rows[1]
+	if got := agentStepCount(conversation.transcript.Entries[worked.from:worked.entry]); got != 5 {
+		t.Fatalf("the turn took %d steps, want the thought and four tool calls", got)
+	}
+
+	files := agentChangedFiles(conversation.transcript.Entries)
+	if !slices.Equal(files, []string{"/work/cart.go"}) {
+		t.Fatalf("changed files = %v, want the edited file only", files)
+	}
+}
+
+// While its turn runs, its worked line says it works and its steps show as they come; before the
+// turn has any, a line at the end says it works.
+func TestAgentChatRowsShowARunningTurnsSteps(t *testing.T) {
+	conversation := workedTurn(false)
+	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
+		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply}
+	if got := rowKinds(conversation); !slices.Equal(got, want) {
+		t.Fatalf("rows = %v, want %v", got, want)
+	}
+	if conversation.rows[1].entry >= 0 {
+		t.Fatal("the worked line of the turn in progress has no last reply")
+	}
+
+	waiting := liveConversation("agent-1")
+	waiting.transcript.AddPrompt("Fix the cart total")
+	waiting.transcript.PromptAccepted(1)
+	if got, want := rowKinds(waiting), []agentRowKind{agentRowUser, agentRowWorking}; !slices.Equal(got, want) {
+		t.Fatalf("rows before any step = %v, want %v", got, want)
+	}
+}
+
+// A row keeps its key while rows are added around it, and no two rows share one.
+func TestAgentRowKeysStayWithTheirEntries(t *testing.T) {
+	conversation := workedTurn(false)
+	conversation.layRows()
+	isReply := func(row agentRow) bool { return row.kind == agentRowReply }
+	reply := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply))
+	conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+	conversation.toggleUnfolded(1)
+	conversation.layRows()
+	if got := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply)); got != reply {
+		t.Fatalf("the reply's key moved from %d to %d", reply, got)
+	}
+	seen := map[int]bool{}
+	for i := range conversation.rows {
+		key := conversation.rowKey(i)
+		if seen[key] {
+			t.Fatalf("row %d repeats key %d", i, key)
+		}
+		seen[key] = true
+	}
+}
+
+// Each step on the rail says what it did in the words of its kind; a call with no title is named
+// a tool call.
+func TestAgentStepVerbsAndTitles(t *testing.T) {
+	for _, tc := range []struct {
+		kind, en, zh string
+	}{
+		{"read", "Analyzed", "已分析"},
+		{"edit", "Edited", "已修改"},
+		{"execute", "Ran", "已运行"},
+		{"search", "Searched", "已搜索"},
+		{"other", "", ""},
+	} {
+		if got := agentStepVerb(i18n.English, tc.kind); got != tc.en {
+			t.Errorf("%s verb = %q, want %q", tc.kind, got, tc.en)
+		}
+		if got := agentStepVerb(i18n.Chinese, tc.kind); got != tc.zh {
+			t.Errorf("%s verb in Chinese = %q, want %q", tc.kind, got, tc.zh)
+		}
+	}
+	if got := agentToolTitle(i18n.English, agents.Entry{ToolKind: "other"}); got != "Tool call" {
+		t.Errorf("untitled call = %q, want Tool call", got)
+	}
+	if got := agentToolTitle(i18n.English, agents.Entry{Title: "go test"}); got != "go test" {
+		t.Errorf("titled call = %q, want its title", got)
+	}
+}
+
+func TestAgentDurationAndUsageWindowNames(t *testing.T) {
+	for took, want := range map[time.Duration]string{
+		42 * time.Second:                           "42s",
+		17*time.Minute + 7*time.Second:             "17m 7s",
+		time.Hour + 5*time.Minute + 59*time.Second: "1h 5m",
+	} {
+		if got := agentDuration(i18n.English, took); got != want {
+			t.Errorf("duration %v = %q, want %q", took, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		window agents.RateWindow
+		want   string
+	}{
+		{agents.RateWindow{ID: "primary", WindowMinutes: 300}, "5h"},
+		{agents.RateWindow{ID: "secondary", WindowMinutes: 7 * 24 * 60}, "Weekly"},
+		{agents.RateWindow{ID: "days", WindowMinutes: 2 * 24 * 60}, "2d"},
+		{agents.RateWindow{ID: "burst", Label: "Burst", WindowMinutes: 45}, "Burst"},
+		{agents.RateWindow{ID: "other"}, "other"},
+	} {
+		if got := agentRateLabel(i18n.English, tc.window); got != tc.want {
+			t.Errorf("window %+v = %q, want %q", tc.window, got, tc.want)
+		}
+	}
+	now := time.Date(2026, 11, 28, 9, 0, 0, 0, time.Local)
+	if got := agentResetTime(now, now.Add(3*time.Hour)); got != "12:00" {
+		t.Errorf("a reset today = %q, want the time of day", got)
+	}
+	if got := agentResetTime(now, now.Add(48*time.Hour)); got != "11-30 09:00" {
+		t.Errorf("a later reset = %q, want the date and time", got)
+	}
+}
+
+// sessionSettings are a backend's model and reasoning effort settings.
+func sessionSettings(model, effort string) []agents.ConfigOption {
+	return []agents.ConfigOption{
+		{ID: "model", Name: "Model", Category: "model", CurrentValue: model, Options: []agents.ConfigValue{
+			{Value: "model-a", Name: "Model A"}, {Value: "model-b", Name: "Model B"},
+		}},
+		{ID: "effort", Name: "Effort", Category: "thoughtLevel", CurrentValue: effort, Options: []agents.ConfigValue{
+			{Value: "low", Name: "Low"}, {Value: "medium", Name: "Medium"}, {Value: "high", Name: "High"},
+		}},
+	}
+}
+
+// A picked model shows at once and goes to the backend; the settings the backend reports next
+// replace the pick.
+func TestAgentSettingPickShowsUntilTheBackendReports(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Apply(agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
+	h, kernel := showAgentConversationWith(t, conversation)
+	if got := agentSettingsLabel(conversation); got != "Model A · Medium" {
+		t.Fatalf("chip = %q, want the model and effort in force", got)
+	}
+
+	h.app.setAgentOption(h.app.project, conversation, "model", "model-b")
+	if got := agentSettingsLabel(conversation); got != "Model B · Medium" {
+		t.Fatalf("chip after the pick = %q, want the picked model at once", got)
+	}
+	h.settleUntil("the setting sent", func() bool { return kernel.count("agents.setConfigOption") == 1 })
+
+	v := &h.app.agentsView
+	applyAgentBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{{Sequence: 1, Session: "agent-1",
+		Event: agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")}}}}, time.Time{})
+	if conversation.picks != nil {
+		t.Fatalf("picks = %v, want them dropped once the backend reported its settings", conversation.picks)
+	}
+	if got := agentSettingsLabel(conversation); got != "Model A · Medium" {
+		t.Fatalf("chip = %q, want what the backend reports in force", got)
+	}
+}
+
+// Letting go of the effort slider picks the value under its thumb.
+func TestAgentEffortSliderPicksTheValueLetGoOf(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Apply(agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.clickNamed("Model A · Medium")
+	h.settle()
+	if !conversation.settingsOpen || !h.shows("Reasoning effort") {
+		t.Fatal("clicking the settings chip did not show the effort slider")
+	}
+	if conversation.effort.Value != 1 {
+		t.Fatalf("slider at %v, want the value in force, 1", conversation.effort.Value)
+	}
+
+	slider := h.pageHit("Reasoning effort").Bounds
+	h.drag(center(slider), gfx.Point{X: slider.X + slider.Width - 1, Y: center(slider).Y})
+	h.settleUntil("the effort sent", func() bool { return kernel.count("agents.setConfigOption") == 1 })
+	if got := conversation.picks["effort"]; got != "high" {
+		t.Fatalf("picked effort = %q, want high, the nearest value", got)
+	}
+	if conversation.effort.Value != 2 {
+		t.Fatalf("slider at %v, want it put on the picked value", conversation.effort.Value)
+	}
+}
+
+// The usage card lists the context the session uses, then, under a rule, each usage window.
+func TestAgentUsageCardListsTheContextAndEachUsageWindow(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Apply(agents.Event{Kind: "usage", Model: "model-a", ContextUsed: 50_000, ContextWindow: 200_000})
+	conversation.transcript.Apply(agents.Event{Kind: "rateLimits", Windows: []agents.RateWindow{
+		{ID: "primary", UsedPercent: 40, WindowMinutes: 5 * 60}, {ID: "secondary", UsedPercent: 10, WindowMinutes: 7 * 24 * 60},
+	}})
+	conversation.contextOpen = true
+	h, _ := showAgentConversationWith(t, conversation)
+	lang := h.app.language()
+	for _, value := range []string{
+		i18n.Shared(lang, "desktop.agents.context.title"),
+		i18n.Shared(lang, "desktop.agents.rate.title"),
+		i18n.SharedFormat(lang, "desktop.agents.rate.hours", map[string]string{"count": "5"}),
+		i18n.Shared(lang, "desktop.agents.rate.weekly"),
+	} {
+		h.shownText(value)
+	}
+}
+
+// A conversation moves into an editor tab and back, both ways; closing its tab moves it back
+// too, and its session keeps running until the conversation is closed.
+func TestAgentConversationMovesBetweenTheToolWindowAndAnEditorTab(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.AddPrompt("Why does the total lose a cent?")
+	h, kernel := showAgentConversationWith(t, conversation)
+	p := h.app.project
+	lang := h.app.language()
+
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.openInEditor"))
+	h.settle()
+	if conversation.tab == 0 {
+		t.Fatal("Open in editor left the conversation in the tool window")
+	}
+	g := p.terms.bench.GroupOf(agentMember(conversation.tab))
+	if g == nil || h.app.selectedAgentTab(g.ID) != conversation {
+		t.Fatal("no editor tab shows the conversation")
+	}
+	if h.app.sidebarConversation() != nil {
+		t.Fatal("the tool window still shows the conversation an editor tab shows")
+	}
+
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.moveToSidebar"))
+	h.settle()
+	if conversation.tab != 0 || p.terms.bench.GroupOf(agentMember(1)) != nil {
+		t.Fatal("Move to sidebar left the editor tab open")
+	}
+	if h.app.sidebarConversation() != conversation {
+		t.Fatal("the tool window does not show the conversation moved back")
+	}
+
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.openInEditor"))
+	h.settle()
+	tabs, _ := h.app.groupTabs(p.terms.bench.GroupOf(agentMember(conversation.tab)).ID)
+	at := slices.IndexFunc(tabs, func(s shownTab) bool { return s.agent == conversation })
+	if at < 0 {
+		t.Fatal("the editor's tab strip does not list the conversation")
+	}
+	h.app.closeTab(tabs[at])
+	h.settle()
+	if conversation.tab != 0 || !conversation.transcript.Live() || kernel.count("agents.close") != 0 {
+		t.Fatal("closing the tab must move the conversation back and keep its session")
+	}
+
+	h.app.openAgentTab(p, conversation)
+	member := agentMember(conversation.tab)
+	h.app.closeConversation(p, conversation)
+	h.settleUntil("the session closed", func() bool { return kernel.count("agents.close") == 1 })
+	if p.terms.bench.GroupOf(member) != nil {
+		t.Fatal("closing the conversation left its editor tab open")
+	}
+}
+
+// navDot is the navigator's dot of the prompt named title: a control as narrow as the
+// navigator, which the prompt's own row is not.
+func (h *harness) navDot(title string) gfx.Rect {
+	h.t.Helper()
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == title && hit.Bounds.Width <= agentNavWidth {
+			return hit.Bounds
+		}
+	}
+	h.t.Fatalf("the navigator has no dot for %q", title)
+	return gfx.Rect{}
+}
+
+// A dot of the prompt navigator scrolls the transcript to its prompt; resting on it shows which
+// prompt it is.
+func TestAgentPromptNavigatorScrollsToAPrompt(t *testing.T) {
+	conversation := sampleAgentConversation()
+	paragraph := strings.Repeat("A sentence long enough to wrap a few times in the tool window. ", 6)
+	reply := strings.Repeat(paragraph+"\n\n", 4)
+	const turns = 8
+	for i := range turns {
+		turn := uint64(i + 1)
+		conversation.transcript.AddPrompt(fmt.Sprintf("Question %d", turn))
+		conversation.transcript.PromptAccepted(turn)
+		conversation.transcript.Apply(agents.Event{Kind: "message", Turn: turn, Role: "assistant",
+			MessageID: fmt.Sprintf("m%d", turn), Text: reply})
+		conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: turn, Reason: "completed"})
+	}
+	h, _ := showAgentConversationWith(t, conversation)
+	if len(conversation.prompts) != turns {
+		t.Fatalf("prompt rows = %v, want %d", conversation.prompts, turns)
+	}
+	if got := conversation.currentPrompt(); got != turns-1 {
+		t.Fatalf("the transcript opens at prompt %d, want the last, %d", got, turns-1)
+	}
+	if _, ok := h.findPageHit("Scroll to bottom"); ok {
+		t.Fatal("the transcript at its end offers to scroll to the bottom")
+	}
+
+	if h.shows("Question 3") {
+		t.Fatal("the third prompt shows before the navigator scrolled to it")
+	}
+	dot := h.navDot("Question 3")
+	h.click(center(dot))
+	// The list measures the rows around the prompt in the paints that follow.
+	if err := h.driver.Advance(200 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if !h.shows("Question 3") {
+		t.Fatal("the navigator's dot does not scroll to its prompt")
+	}
+	if got := conversation.currentPrompt(); got != 2 {
+		t.Fatalf("the navigator marks prompt %d, want the third, 2", got)
+	}
+	if _, ok := h.findPageHit("Scroll to bottom"); !ok {
+		t.Fatal("the transcript scrolled back does not offer to scroll to the bottom")
+	}
+
+	if err := h.driver.Move(center(dot).X, center(dot).Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Advance(400 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if !h.shows("3 of 8") {
+		t.Fatal("resting on the dot does not show which prompt it is")
+	}
+}
+
+// The line a completed turn folds under counts its steps and the files it changed, then says how
+// long it worked; the files are left out when it changed none, the time when it was not timed.
+func TestAgentActivityLabel(t *testing.T) {
+	for _, tc := range []struct {
+		language     i18n.Language
+		steps, files int
+		took         time.Duration
+		timed        bool
+		want         string
+	}{
+		{i18n.English, 5, 2, 42 * time.Second, true, "Explored 5 steps · Changed 2 files · 42s"},
+		{i18n.English, 1, 1, 0, false, "Explored 1 step · Changed 1 file"},
+		{i18n.English, 3, 0, 0, false, "Explored 3 steps"},
+		{i18n.Chinese, 3, 1, 0, false, "已探索 3 个步骤 · 修改 1 个文件"},
+	} {
+		if got := agentActivityLabel(tc.language, tc.steps, tc.files, tc.took, tc.timed); got != tc.want {
+			t.Errorf("%v label = %q, want %q", tc.language, got, tc.want)
+		}
+	}
+}
+
+func TestAgentClockTime(t *testing.T) {
+	now := time.Date(2026, 11, 28, 18, 0, 0, 0, time.Local)
+	if got := agentClockTime(now, time.Date(2026, 11, 28, 9, 5, 0, 0, time.Local)); got != "09:05" {
+		t.Errorf("a time today = %q, want the time of day", got)
+	}
+	if got := agentClockTime(now, time.Date(2026, 11, 27, 23, 30, 0, 0, time.Local)); got != "11-27 23:30" {
+		t.Errorf("a time yesterday = %q, want the date and time", got)
+	}
+}
+
+// The last prompt can be sent again only once its turn ended, while no request is on its way,
+// and when the transcript kept the whole prompt.
+func TestAgentRegenerateNeedsAnEndedTurnAndTheWholePrompt(t *testing.T) {
+	running := workedTurn(false)
+	if running.canRegenerate(running.lastPrompt()) {
+		t.Fatal("a prompt whose turn runs can be sent again")
+	}
+	ended := workedTurn(true)
+	if !ended.canRegenerate(ended.lastPrompt()) {
+		t.Fatal("the prompt of an ended turn cannot be sent again")
+	}
+	ended.busy = true
+	if ended.canRegenerate(ended.lastPrompt()) {
+		t.Fatal("a prompt can be sent again while a request is on its way")
+	}
+
+	clipped := liveConversation("agent-1")
+	clipped.transcript.AddPrompt(strings.Repeat("a", agents.MaxEntryBytes+1))
+	clipped.transcript.PromptAccepted(1)
+	clipped.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+	if clipped.canRegenerate(clipped.lastPrompt()) {
+		t.Fatal("a prompt the transcript clipped can be sent again")
+	}
+	if got := liveConversation("agent-1").lastPrompt(); got != -1 {
+		t.Fatalf("lastPrompt of an empty transcript = %d, want -1", got)
+	}
+}
+
+// A completed turn says what it did and lists the files it changed; Regenerate sends its prompt
+// again and leaves what the user is writing in the prompt field.
+func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
+	conversation := workedTurn(true)
+	conversation.agent = sampleAgentConversation().agent
+	conversation.prompt = "a draft"
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.shownText("Explored 5 steps · Changed 1 file · 17m 7s")
+	h.shownText("Changed files (1)")
+
+	h.clickNamed("Regenerate")
+	h.settleUntil("the prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
+	var prompt struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(kernel.sent("agents.prompt")[0], &prompt); err != nil {
+		t.Fatal(err)
+	}
+	if prompt.Text != "Fix the cart total" {
+		t.Fatalf("sent %q, want the last prompt again", prompt.Text)
+	}
+	if conversation.prompt != "a draft" {
+		t.Fatalf("the prompt field holds %q, want the draft left as it was", conversation.prompt)
+	}
+	users := 0
+	for _, entry := range conversation.transcript.Entries {
+		if entry.Kind == agents.EntryUser {
+			users++
+		}
+	}
+	if users != 2 {
+		t.Fatalf("%d prompts in the transcript, want the prompt shown again", users)
+	}
+}
+
+// The switcher of the tool window's bar lists every conversation and shows the one picked.
+func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
+	first := sampleAgentConversation()
+	first.firstLine = "Fix the cart total"
+	second := sampleAgentConversation()
+	second.transcript = agents.NewTranscript("agent-2", second.agent.PluginID, second.agent.AgentID)
+	second.firstLine = "Explain the build"
+	h, _ := showAgentConversationWith(t, first)
+	v := &h.app.agentsView
+	v.conversations = append(v.conversations, second)
+	h.settle()
+
+	h.clickNamed("Fix the cart total")
+	h.settle()
+	if v.menu != agentsMenuSwitch || !h.shows("Conversations") {
+		t.Fatal("the switcher does not list the conversations")
+	}
+	h.clickNamed("Explain the build")
+	h.settle()
+	if h.app.sidebarConversation() != second || v.menu != agentsMenuNone {
+		t.Fatal("picking a conversation in the switcher does not show it")
+	}
+}
+
+// sessionSettingsWithMode are sessionSettings with a permission mode setting.
+func sessionSettingsWithMode(model, effort, mode string) []agents.ConfigOption {
+	return append(sessionSettings(model, effort), agents.ConfigOption{
+		ID: "mode", Name: "Mode", Category: "mode", CurrentValue: mode, Options: []agents.ConfigValue{
+			{Value: "ask", Name: "Ask"}, {Value: "auto", Name: "Auto"},
+		},
+	})
+}
+
+// The tool window names the model and the permission mode on one pill; an editor tab at least 540
+// wide gives each setting its own pill, and the mode's opens the page of the modes. A narrower tab
+// keeps the one pill, as the prototype's compact tier does.
+func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Apply(agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
+	h, _ := showAgentConversationWith(t, conversation)
+	if got := agentSettingsLabel(conversation); got != "Model A · Ask" {
+		t.Fatalf("pill = %q, want the model and the mode", got)
+	}
+	if _, ok := h.findPageHit("Model A · Ask"); !ok {
+		t.Fatal("the tool window does not show the settings pill")
+	}
+
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.openInEditor"))
+	h.settle()
+	// Beside the project tree and the tool window the editor area of a 1280 window is under 540.
+	if _, ok := h.findPageHit("Model A · Ask"); !ok {
+		t.Fatal("a narrow editor tab does not keep the one settings pill")
+	}
+	if err := h.driver.Resize(1600, 900); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	for _, pill := range []string{"Model A", "Medium", "Ask"} {
+		if _, ok := h.findPageHit(pill); !ok {
+			t.Fatalf("the editor tab shows no %q pill", pill)
+		}
+	}
+	h.clickNamed("Ask")
+	h.settle()
+	if !conversation.settingsOpen || conversation.settingsFrom != "mode" || conversation.settingsPage != "mode" {
+		t.Fatalf("the mode pill opened from %q page %q, want the page of the modes", conversation.settingsFrom, conversation.settingsPage)
+	}
+	if !h.shows("Auto") {
+		t.Fatal("the page of the modes does not list them")
+	}
+}

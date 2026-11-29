@@ -1,0 +1,242 @@
+package aiwindow
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+)
+
+// callTimeout bounds one call to Core; a call that takes longer fails with a timeout the page
+// shows like any other failure.
+const callTimeout = 30 * time.Second
+
+// Model is the window's state. Everything but the mailbox runs on the window thread: background
+// work posts its result, and drain applies it in the window's OnWake.
+type Model struct {
+	opts WindowOptions
+
+	// The mailbox: results of background work, applied by drain.
+	mu      sync.Mutex
+	pending []func()
+	running sync.WaitGroup
+	ctx     context.Context
+	stopAll context.CancelFunc
+	closed  bool
+	// wake asks the window to paint, which drains the mailbox.
+	wake func()
+
+	page    Page
+	started bool
+
+	usage    usageModel
+	sessions sessionsModel
+	library  libraryModel
+}
+
+// newModel returns the model of a window over opts, showing page once it starts.
+func newModel(opts WindowOptions, page Page, wake func()) *Model {
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &Model{opts: opts, ctx: ctx, stopAll: cancel, wake: wake, page: page}
+	m.usage.init()
+	m.library.init()
+	return m
+}
+
+// post hands fn to the window thread.
+func (m *Model) post(fn func()) {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.pending = append(m.pending, fn)
+	m.mu.Unlock()
+	if m.wake != nil {
+		m.wake()
+	}
+}
+
+// drain applies what background work posted. It is part of the window's OnWake.
+func (m *Model) drain() {
+	m.mu.Lock()
+	pending := m.pending
+	m.pending = nil
+	m.mu.Unlock()
+	for _, fn := range pending {
+		fn()
+	}
+}
+
+// spawn runs work on its own goroutine.
+func (m *Model) spawn(work func()) {
+	m.running.Add(1)
+	go func() {
+		defer m.running.Done()
+		work()
+	}()
+}
+
+// wait blocks until every background task has returned and applies their results, for tests
+// and shutdown.
+func (m *Model) wait() {
+	for {
+		m.running.Wait()
+		m.mu.Lock()
+		quiet := len(m.pending) == 0
+		m.mu.Unlock()
+		if quiet {
+			return
+		}
+		m.drain()
+	}
+}
+
+// close stops every task and drops what they would still deliver.
+func (m *Model) close() {
+	m.stopAll()
+	m.mu.Lock()
+	m.closed = true
+	m.pending = nil
+	m.mu.Unlock()
+}
+
+// start loads the page the window opened on. Calling it again does nothing.
+func (m *Model) start() {
+	if m.started {
+		return
+	}
+	m.started = true
+	m.show(m.page)
+}
+
+// show switches to page and loads what it shows the first time it opens.
+func (m *Model) show(page Page) {
+	m.page = page
+	if !m.started {
+		return
+	}
+	switch page {
+	case PageUsage:
+		m.ensureUsage()
+	case PageSessions:
+		if !m.sessions.loaded && !m.sessions.loading {
+			m.reloadSessions()
+		}
+	case PageLibrary:
+		if !m.library.loaded && !m.library.loading {
+			m.loadLibrary()
+		}
+	}
+}
+
+// refresh loads the shown page again.
+func (m *Model) refresh() {
+	switch m.page {
+	case PageUsage:
+		m.loadUsage()
+	case PageSessions:
+		m.reloadSessions()
+	case PageLibrary:
+		m.loadLibrary()
+	}
+}
+
+// load runs fetch in the background and hands its answer to apply on the window thread, unless
+// another load counted by seq started since: the newer answer wins. operation names the call in
+// the log when it fails.
+func load[T any](m *Model, seq *int, operation string, fetch func(context.Context) (T, error), apply func(T, error)) {
+	*seq++
+	mine := *seq
+	parent := m.ctx
+	m.spawn(func() {
+		ctx, cancel := context.WithTimeout(parent, callTimeout)
+		value, err := fetch(ctx)
+		cancel()
+		m.post(func() {
+			if *seq != mine {
+				return
+			}
+			if err != nil {
+				m.failed(operation, err)
+			}
+			apply(value, err)
+		})
+	})
+}
+
+// failed reports a failed call to the host's log by its code alone.
+func (m *Model) failed(operation string, err error) {
+	if m.opts.Failed != nil && !errors.Is(err, context.Canceled) {
+		m.opts.Failed(operation, errorCode(err))
+	}
+}
+
+// copy puts text on the clipboard; a failure goes to the host's log by its code.
+func (m *Model) copy(text string) {
+	if m.opts.Clipboard == nil {
+		return
+	}
+	if err := m.opts.Clipboard(text); err != nil {
+		m.failed("aiWindow.clipboard", err)
+	}
+}
+
+// record reports what the user changed to the host's log by a fixed action id that names the
+// page, the category and the change. Which agents and how many entries Core records itself,
+// in its agent.library facts; a command, a path or a text never leaves the window.
+func (m *Model) record(action string) {
+	if m.opts.Record != nil {
+		m.opts.Record(action)
+	}
+}
+
+// lang is the interface language now.
+func (m *Model) lang() i18n.Language {
+	if m.opts.Language != nil {
+		return m.opts.Language()
+	}
+	return i18n.English
+}
+
+// now is the time now, which tests fix.
+func (m *Model) now() time.Time {
+	if m.opts.Now != nil {
+		return m.opts.Now()
+	}
+	return time.Now()
+}
+
+// agents are the agents of the catalog now.
+func (m *Model) agents() []Agent {
+	if m.opts.Agents != nil {
+		return m.opts.Agents()
+	}
+	return nil
+}
+
+// agent is the catalog's agent of key, and whether there is one.
+func (m *Model) agent(key string) (Agent, bool) {
+	for _, agent := range m.agents() {
+		if agent.Key == key {
+			return agent, true
+		}
+	}
+	return Agent{}, false
+}
+
+// errorCode is the stable code of a failure: Core's code, "timeout" for a call that ran out of
+// time, or "unknown".
+func errorCode(err error) string {
+	var coreErr *core.Error
+	switch {
+	case errors.As(err, &coreErr):
+		return string(coreErr.Code)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	}
+	return "unknown"
+}

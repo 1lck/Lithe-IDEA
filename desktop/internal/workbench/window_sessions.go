@@ -44,6 +44,8 @@ type windowSessions struct {
 	list []*App
 	// active is the workbench the window shows.
 	active *App
+	// The pointer stays with the window when the active project tab changes.
+	graphPointer logGraphPointer
 	// retired are the workbenches whose tab closed. Run still waits for their work when the
 	// window closes.
 	retired []*App
@@ -111,7 +113,15 @@ func (s *windowSessions) config() app.Config {
 		return nil
 	}
 	window.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
-		return timedEvent(meter, shown().OnPointer, event)
+		meter.begin(true)
+		defer meter.end()
+		active := s.active
+		// Observe motion within a list row without replacing Viva's row hit,
+		// which still owns selection, focus and the context menu.
+		repaint := active.trackLogGraphPointer(event)
+		result := s.of(active).OnPointer(event)
+		result.Repaint = result.Repaint || repaint
+		return result
 	}
 	window.OnKey = func(event gfx.KeyEvent) gfx.EventResult { return timedEvent(meter, shown().OnKey, event) }
 	window.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
@@ -172,6 +182,8 @@ func (s *windowSessions) config() app.Config {
 			s.active.refreshRecent()
 			s.active.resumeUpdateCheck()
 			s.active.resumePluginAutoUpdates()
+			// Sessions a CLI wrote in a terminal meanwhile reach the usage views.
+			s.active.resumeAgentRecordSync()
 		}
 	}
 	window.OnFrameChange = func(frame gfx.Rect) {
@@ -205,6 +217,9 @@ func (s *windowSessions) config() app.Config {
 		}
 		if logs := s.list[0].logs; logs != nil {
 			logs.Close()
+		}
+		if ai := s.list[0].aiWindow; ai != nil {
+			ai.Close()
 		}
 	}
 	return window
@@ -268,12 +283,19 @@ func (s *windowSessions) activate(a *App) {
 }
 
 // openTab opens path in a new workbench of the window, in a tab after the others, and shows it.
-func (s *windowSessions) openTab(path string) {
+func (s *windowSessions) openTab(path string) { s.openTabWith(path, nil) }
+
+// openTabWith opens path in a new tab as openTab does; prepare, when not nil, runs on the new
+// workbench before its project opens, so what it sets is there when the project is.
+func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	a := New(s.options)
 	s.list = append(s.list, a)
 	s.activate(a)
 	a.reloadPluginLanguages()
 	a.loadGitHubAccount()
+	if prepare != nil {
+		prepare(a)
+	}
 	a.openProjectHere(path)
 }
 
