@@ -423,7 +423,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # the paths of the files, folders and images the user attached, at any size; Core passes an
 # image of a type the agent declares (native.imageTypes) as an image and anything else as a link
 # to the file, as ACP does.
-PINNED_CORE_REVISION="b8811351cc6e6427aeda878e1aacc186b9a72ef8"
+# Lithe-core-rust main at 353bdc09 (#212): Git graph hover chains and history cursor recovery.
+PINNED_CORE_REVISION="353bdc09a49925b34b4832df54a1b14f32482d0c"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
