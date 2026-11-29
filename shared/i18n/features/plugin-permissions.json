@@ -287,6 +287,13 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.marketplace.permissionAgentsConfiguration",
+      "description": "Plugin permission list: what the agents.configuration permission allows.",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -331,7 +338,8 @@
       "desktop.marketplace.permissionAgentsRun": "Run the agent tool when you start a session or confirm an update",
       "desktop.marketplace.permissionAgentsNative": "Write input and report events for this plugin’s native agent sessions",
       "desktop.marketplace.permissionAgentsSessionsRead": "Read agent session files with your approval",
-      "desktop.marketplace.permissionAgentsUsageRead": "Read usage totals and model names for agents with usage recording enabled"
+      "desktop.marketplace.permissionAgentsUsageRead": "Read usage totals and model names for agents with usage recording enabled",
+      "desktop.marketplace.permissionAgentsConfiguration": "With your approval, read and change an agent's declared configuration files, instructions and skills"
     },
     "zh-CN": {
       "desktop.marketplace.permissionVcs": "为项目运行版本控制工具",
@@ -374,7 +382,8 @@
       "desktop.marketplace.permissionAgentsRun": "在你启动会话或确认更新后运行 Agent 工具",
       "desktop.marketplace.permissionAgentsNative": "向此插件的原生 Agent 会话写入输入并报告事件",
       "desktop.marketplace.permissionAgentsSessionsRead": "经你同意后读取 Agent 会话文件",
-      "desktop.marketplace.permissionAgentsUsageRead": "读取已开启用量记录的 Agent 的用量汇总和模型名称"
+      "desktop.marketplace.permissionAgentsUsageRead": "读取已开启用量记录的 Agent 的用量汇总和模型名称",
+      "desktop.marketplace.permissionAgentsConfiguration": "经你同意后读取和修改 Agent 声明的配置文件、指令和技能"
     }
   }
 }

@@ -70,9 +70,12 @@ func TestClientSendsCommandsAndDecodesAnswers(t *testing.T) {
 		t.Fatalf("start payload = %s", core.payloads[1])
 	}
 
-	turn, err := client.Prompt(ctx, session, "hello")
+	turn, err := client.Prompt(ctx, session, "hello", nil)
 	if err != nil || turn != 3 {
 		t.Fatalf("prompt = %d, %v", turn, err)
+	}
+	if core.payloads[2] != `{"session":"agent-1","text":"hello"}` {
+		t.Fatalf("prompt payload = %s", core.payloads[2])
 	}
 
 	batch, err := client.WaitEvents(ctx, 6, time.Minute, 0)
@@ -104,6 +107,23 @@ func TestClientSendsCommandsAndDecodesAnswers(t *testing.T) {
 	want := []string{"agents.configure", "agents.start", "agents.prompt", "agents.waitEvents", "agents.close", "agentSessions.stats"}
 	if strings.Join(core.commands, ",") != strings.Join(want, ",") {
 		t.Fatalf("commands = %v", core.commands)
+	}
+}
+
+func TestPromptCarriesAttachmentsInTheUsersOrder(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.prompt": `{"turn":4}`}}
+	turn, err := NewClient(core).Prompt(context.Background(), "agent-1", "", []string{"/cache/b.png", "/home/notes", "/home/a.md"})
+	if err != nil || turn != 4 {
+		t.Fatalf("prompt = %d, %v", turn, err)
+	}
+	if want := `{"attachments":[{"path":"/cache/b.png"},{"path":"/home/notes"},{"path":"/home/a.md"}],"session":"agent-1","text":""}`; core.payloads[0] != want {
+		t.Fatalf("prompt payload = %s", core.payloads[0])
+	}
+
+	transcript := NewTranscript("agent-1", "dev.lithe.test.agent", "sample")
+	transcript.AddPrompt("", "/cache/b.png", "/home/notes")
+	if text, attachments := transcript.PromptRefused(); text != "" || len(attachments) != 2 || attachments[1] != "/home/notes" {
+		t.Fatalf("refused prompt = %q, %v", text, attachments)
 	}
 }
 
@@ -160,7 +180,7 @@ func TestTranscriptFoldsEvents(t *testing.T) {
 	}
 	entries := len(transcript.Entries)
 	transcript.AddPrompt("refused")
-	if text := transcript.PromptRefused(); text != "refused" || len(transcript.Entries) != entries {
+	if text, attachments := transcript.PromptRefused(); text != "refused" || attachments != nil || len(transcript.Entries) != entries {
 		t.Fatalf("refused prompt = %q, entries = %d", text, len(transcript.Entries))
 	}
 	code := 0
