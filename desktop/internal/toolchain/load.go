@@ -144,8 +144,7 @@ func load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 	sequence := loadSequence.Add(1)
 	var rounds []*providerRound
 	for index, planned := range plan.Tools {
-		if len(options.DiscoveryTools) > 0 && !slices.Contains(options.DiscoveryTools, planned.Tool) &&
-			!slices.Contains(options.DiscoveryTools, planned.PluginID+":"+planned.Tool) {
+		if len(options.DiscoveryTools) > 0 && !matchesAnyRequestedTool(planned.Tool, planned.PluginID, planned.PluginIDs, options.DiscoveryTools) {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -176,24 +175,30 @@ func load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 			}
 		}
 		managedOwner := options.ManagedTools[planned.Tool]
+		managed := managedOwner != "" && (managedOwner == planned.PluginID || slices.Contains(planned.PluginIDs, managedOwner))
+		managedPluginID := ""
+		if managed {
+			managedPluginID = managedOwner
+		}
 		tool := Tool{
-			ID:                  planned.Tool,
-			DisplayName:         definition.DisplayName,
-			PluginID:            planned.PluginID,
-			PluginIDs:           append([]string(nil), planned.PluginIDs...),
-			PluginName:          pluginNames[planned.PluginID],
-			PluginNames:         declaredPluginNames,
-			Category:            definition.Category,
-			Audience:            definition.Audience,
-			ManagedRuntime:      managedOwner != "" && (managedOwner == planned.PluginID || slices.Contains(planned.PluginIDs, managedOwner)),
-			ManagedRuntimeHomes: uniqueSorted(prepared.managedHomes),
-			Providers:           planned.Providers,
-			Shell:               prepared.candidates.Shell,
-			Installations:       prepared.candidates.Installations,
-			Skipped:             prepared.candidates.Skipped,
-			Trace:               resolution.Trace,
-			Unmet:               resolution.Unmet,
-			Conflicts:           resolution.Conflicts,
+			ID:                     planned.Tool,
+			DisplayName:            definition.DisplayName,
+			PluginID:               planned.PluginID,
+			PluginIDs:              append([]string(nil), planned.PluginIDs...),
+			PluginName:             pluginNames[planned.PluginID],
+			PluginNames:            declaredPluginNames,
+			Category:               definition.Category,
+			Audience:               definition.Audience,
+			ManagedRuntime:         managed,
+			ManagedRuntimePluginID: managedPluginID,
+			ManagedRuntimeHomes:    uniqueSorted(prepared.managedHomes),
+			Providers:              planned.Providers,
+			Shell:                  prepared.candidates.Shell,
+			Installations:          prepared.candidates.Installations,
+			Skipped:                prepared.candidates.Skipped,
+			Trace:                  resolution.Trace,
+			Unmet:                  resolution.Unmet,
+			Conflicts:              resolution.Conflicts,
 		}
 		if pin != nil {
 			tool.Pin = pin
@@ -302,14 +307,15 @@ func appendManagedDependencies(snapshot *Snapshot, pluginNames map[string]string
 			pluginName = pluginNames[dep.PluginID]
 		}
 		tool := Tool{
-			ID:             toolID,
-			DisplayName:    dep.ID,
-			PluginID:       dep.PluginID,
-			PluginName:     pluginName,
-			Category:       "runtime",
-			Audience:       "plugin",
-			ManagedRuntime: true,
-			ManagedOnly:    true,
+			ID:                     toolID,
+			DisplayName:            dep.ID,
+			PluginID:               dep.PluginID,
+			PluginName:             pluginName,
+			Category:               "runtime",
+			Audience:               "plugin",
+			ManagedRuntime:         true,
+			ManagedRuntimePluginID: dep.PluginID,
+			ManagedOnly:            true,
 		}
 		if dep.Ready && dep.Home != "" {
 			home := dep.Home

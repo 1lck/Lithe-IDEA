@@ -353,6 +353,77 @@ func TestIdenticalShortIDDefinitionsAggregateIntoOneSharedTool(t *testing.T) {
 	}
 }
 
+func TestSharedToolSecondaryManagedRuntimeOwnerAndDiscoveryAlias(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	manifestA := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.example.alpha","displayName":"Alpha","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.example","displayName":"Example","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"pkgmgr"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"PkgMgr (\\d+(?:\\.\\d+)*)"},
+			"commands":["pkgmgr"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	manifestB := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.example.beta","displayName":"Beta","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.example","displayName":"Example","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"pkgmgr"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"PkgMgr (\\d+(?:\\.\\d+)*)"},
+			"commands":["pkgmgr"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	opts := fixtureOptions(home, "", nil)
+	opts.ManagedTools = map[string]string{"pkgmgr": "dev.example.beta"}
+	opts.DiscoveryTools = []string{"dev.example.beta:pkgmgr"}
+	opts.ManagedDependencies = []ManagedDependency{{PluginID: "dev.example.gamma", ID: "helper"}}
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifestB, manifestA}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v, want 1 filtered shared tool", snapshot.Tools)
+	}
+	tool := snapshot.Tools[0]
+	if tool.PluginID != "dev.example.alpha" {
+		t.Fatalf("PluginID = %q, want dev.example.alpha", tool.PluginID)
+	}
+	if len(tool.PluginIDs) != 2 || tool.PluginIDs[0] != "dev.example.alpha" || tool.PluginIDs[1] != "dev.example.beta" {
+		t.Fatalf("PluginIDs = %+v", tool.PluginIDs)
+	}
+	if !tool.ManagedRuntime || tool.ManagedRuntimePluginID != "dev.example.beta" {
+		t.Fatalf("ManagedRuntime=%v ManagedRuntimePluginID=%q, want true dev.example.beta", tool.ManagedRuntime, tool.ManagedRuntimePluginID)
+	}
+	if !tool.MatchesID("pkgmgr") || !tool.MatchesID("dev.example.alpha:pkgmgr") || !tool.MatchesID("dev.example.beta:pkgmgr") {
+		t.Fatalf("MatchesID failed for shared aliases on %+v", tool.PluginIDs)
+	}
+	if tool.MatchesID("dev.example.other:pkgmgr") {
+		t.Fatal("MatchesID accepted unrelated plugin qualifier")
+	}
+
+	opts.DiscoveryTools = nil
+	fullSnapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifestB, manifestA}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fullSnapshot.Tools) != 2 || !fullSnapshot.Tools[1].ManagedOnly || fullSnapshot.Tools[1].ManagedRuntimePluginID != "dev.example.gamma" {
+		t.Fatalf("ManagedOnly tool = %+v, want ManagedRuntimePluginID=dev.example.gamma", fullSnapshot.Tools)
+	}
+}
+
 func TestEmptyScannedDirectoryDoesNotReportUnsafePath(t *testing.T) {
 	root := t.TempDir()
 	home := t.TempDir()

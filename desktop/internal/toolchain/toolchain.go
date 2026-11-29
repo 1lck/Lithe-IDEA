@@ -69,6 +69,10 @@ type Tool struct {
 	// ManagedRuntime reports that the declaring plugin manages this tool through
 	// managedRuntimes, so the settings page can prepare or repair it on demand.
 	ManagedRuntime bool `json:"managedRuntime,omitempty"`
+	// ManagedRuntimePluginID is the plugin that declared the managedRuntimes entry
+	// backing ManagedRuntime. For a shared short-ID tool, it can differ from
+	// PluginID when a secondary declaring plugin owns the managed runtime.
+	ManagedRuntimePluginID string `json:"managedRuntimePluginID,omitempty"`
 	// ManagedRuntimeHomes lists canonical directories prepared via managedRuntimes
 	// so the settings UI can distinguish them from generic system discovery.
 	ManagedRuntimeHomes []string `json:"managedRuntimeHomes,omitempty"`
@@ -186,3 +190,36 @@ type Fixed = core.ToolchainFixed
 // Edit is one explicit directory-pin change from the settings draft. A nil Pin
 // removes the tool's pin for the directory and leaves the automatic layers.
 type Edit = core.ToolchainPinEdit
+
+// MatchesID reports whether wanted identifies this tool by its canonical ID
+// or by any declaring plugin's qualified "<pluginID>:<id>" alias.
+func (t Tool) MatchesID(wanted string) bool {
+	return toolMatchesID(t.ID, t.PluginID, t.PluginIDs, wanted)
+}
+
+func toolMatchesID(id, pluginID string, pluginIDs []string, wanted string) bool {
+	if id == "" || wanted == "" {
+		return false
+	}
+	if id == wanted {
+		return true
+	}
+	if pluginID != "" && pluginID+":"+id == wanted {
+		return true
+	}
+	for _, owner := range pluginIDs {
+		if owner != "" && owner+":"+id == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesAnyRequestedTool(id, pluginID string, pluginIDs, requested []string) bool {
+	for _, wanted := range requested {
+		if toolMatchesID(id, pluginID, pluginIDs, wanted) {
+			return true
+		}
+	}
+	return false
+}
