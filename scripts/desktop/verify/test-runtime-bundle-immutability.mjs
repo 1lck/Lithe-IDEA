@@ -19,6 +19,7 @@ const installedPackageWorkflows = [
   ["desktop/internal/workbench/editor_preferences_publication_test.go", "TestEditorPreferencesLeavesInstalledPackageUnchanged"],
   ["desktop/internal/workbench/file_type_mappings_test.go", "TestFileTypeMappingsStayOutsideInstalledPackage"],
   ["desktop/internal/workbench/welcome_recent_test.go", "TestRecentProjectsLeaveInstalledPackageUnchanged"],
+  ["desktop/internal/workbench/ai_window_test.go", "TestAgentLibraryLeavesInstalledPackageUnchanged"],
 ];
 
 function workflowTest(name, body = "\tif !installedpackagetest.Run(t) {\n\t\treturn\n\t}\n") {
