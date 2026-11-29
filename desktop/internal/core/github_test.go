@@ -11,13 +11,13 @@ import (
 // release is kept, as before.
 func TestGitHubListReleasesByTagPrefix(t *testing.T) {
 	client := NewClient()
-	repository := GitHubRepo{Owner: "Lithe-IDEA", Name: "lithe-ai-plugins"}
-	prefix := "codex-v"
+	repository := GitHubRepo{Owner: "example", Name: "plugins"}
+	prefix := "tools-v"
 	plan, err := client.GitHubRequestPlan(testContext(t), GitHubRequest{Operation: "listReleases", Repository: &repository, TagPrefix: &prefix})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Path != "/repos/Lithe-IDEA/lithe-ai-plugins/releases" || plan.Query["per_page"] != "100" {
+	if plan.Path != "/repos/example/plugins/releases" || plan.Query["per_page"] != "100" {
 		t.Fatalf("plan = %+v, want the releases path read 100 at a time", plan)
 	}
 	unfiltered, err := client.GitHubRequestPlan(testContext(t), GitHubRequest{Operation: "listReleases", Repository: &repository})
@@ -29,10 +29,10 @@ func TestGitHubListReleasesByTagPrefix(t *testing.T) {
 	}
 
 	body := `[
-		{"tag_name": "claude-code-v0.0.2", "published_at": "2026-11-29T10:00:00Z", "html_url": "https://github.com/Lithe-IDEA/lithe-ai-plugins/releases/tag/claude-code-v0.0.2"},
-		{"tag_name": "codex-v0.0.2", "published_at": "2026-11-28T10:00:00Z", "html_url": "https://github.com/Lithe-IDEA/lithe-ai-plugins/releases/tag/codex-v0.0.2"},
-		{"tag_name": "codex-v0.0.1", "published_at": "2026-11-27T10:00:00Z", "html_url": "https://github.com/Lithe-IDEA/lithe-ai-plugins/releases/tag/codex-v0.0.1"},
-		{"tag_name": "nightly", "published_at": "2026-11-26T10:00:00Z", "html_url": "https://github.com/Lithe-IDEA/lithe-ai-plugins/releases/tag/nightly"}
+		{"tag_name": "other-v0.0.2", "published_at": "2026-11-29T10:00:00Z", "html_url": "https://github.com/example/plugins/releases/tag/other-v0.0.2"},
+		{"tag_name": "tools-v0.0.2", "published_at": "2026-11-28T10:00:00Z", "html_url": "https://github.com/example/plugins/releases/tag/tools-v0.0.2"},
+		{"tag_name": "tools-v0.0.1", "published_at": "2026-11-27T10:00:00Z", "html_url": "https://github.com/example/plugins/releases/tag/tools-v0.0.1"},
+		{"tag_name": "nightly", "published_at": "2026-11-26T10:00:00Z", "html_url": "https://github.com/example/plugins/releases/tag/nightly"}
 	]`
 	type release struct {
 		TagName string  `json:"tagName"`
@@ -51,8 +51,8 @@ func TestGitHubListReleasesByTagPrefix(t *testing.T) {
 		return releases
 	}
 	own := read(&prefix)
-	if len(own) != 2 || own[0].TagName != "codex-v0.0.2" || own[1].TagName != "codex-v0.0.1" {
-		t.Fatalf("releases with prefix %q = %+v, want the two codex releases newest first", prefix, own)
+	if len(own) != 2 || own[0].TagName != "tools-v0.0.2" || own[1].TagName != "tools-v0.0.1" {
+		t.Fatalf("releases with prefix %q = %+v, want the two tools releases newest first", prefix, own)
 	}
 	if own[0].Version == nil || *own[0].Version != "0.0.2" {
 		t.Fatalf("version of %s = %v, want 0.0.2", own[0].TagName, own[0].Version)
