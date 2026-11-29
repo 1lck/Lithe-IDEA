@@ -914,6 +914,12 @@ func toolchainTerms(scope *toolchainScope, tool toolchain.Tool) []string {
 		}
 		terms = append(terms, text)
 	}
+	for _, id := range tool.PluginIDs {
+		add(id)
+	}
+	for _, name := range tool.PluginNames {
+		add(name)
+	}
 	if tool.Effective != nil {
 		add(tool.Effective.Version)
 		if tool.Effective.Home != nil {

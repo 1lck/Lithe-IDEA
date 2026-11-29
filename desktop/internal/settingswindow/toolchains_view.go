@@ -532,7 +532,7 @@ func (w *window) toolchainToolContent(c ui.C, language i18n.Language, scope *too
 		})
 		ui.Row(c).FillWidth().Height(2).Shrink(0)
 		ui.Row(c).FillWidth().MinWidth(0).Items(ui.Center).Children(func() {
-			plugin := toolchainPluginName(scope, tool.PluginID, tool.PluginName)
+			plugin := toolchainDeclaringPlugins(language, scope, tool)
 			if current.ok {
 				short := midTrim(current.home, 44)
 				box := ui.Text(c, plugin+" · "+short).FontSize(11).Color(b.faint).Shrink(1).Ellipsis()
@@ -602,6 +602,31 @@ func toolchainName(tool *toolchain.Tool) string {
 		return tool.DisplayName
 	}
 	return tool.ID
+}
+
+// toolchainDeclaringPlugins joins all declaring plugin names for a shared tool, or falls back
+// to the single owner's display name.
+func toolchainDeclaringPlugins(language i18n.Language, scope *toolchainScope, tool *toolchain.Tool) string {
+	if len(tool.PluginIDs) > 1 {
+		names := make([]string, 0, len(tool.PluginIDs))
+		for index, id := range tool.PluginIDs {
+			name := ""
+			if index < len(tool.PluginNames) {
+				name = tool.PluginNames[index]
+			}
+			names = append(names, toolchainPluginName(scope, id, name))
+		}
+		return strings.Join(names, i18n.Shared(language, "desktop.buildSettings.listSeparator"))
+	}
+	return toolchainPluginName(scope, tool.PluginID, tool.PluginName)
+}
+
+// toolchainDeclaringPluginIDs joins all declaring plugin IDs for a shared tool footer.
+func toolchainDeclaringPluginIDs(language i18n.Language, tool *toolchain.Tool) string {
+	if len(tool.PluginIDs) > 1 {
+		return strings.Join(tool.PluginIDs, i18n.Shared(language, "desktop.buildSettings.listSeparator"))
+	}
+	return tool.PluginID
 }
 
 // toolchainPluginName is a plugin's display name as its tools carry it, else its ID.
@@ -683,7 +708,7 @@ func (w *window) toolchainDetail(c ui.C, language i18n.Language, scope *toolchai
 	current := toolchainCurrent(tool)
 	status := toolchainStatus(current)
 	name := toolchainName(tool)
-	plugin := toolchainPluginName(scope, tool.PluginID, tool.PluginName)
+	plugin := toolchainDeclaringPlugins(language, scope, tool)
 	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 		w.toolchainHead(c.Part("head"), language, scope, tool, name, plugin)
 		ui.Row(c).Height(14).Shrink(0)
@@ -704,7 +729,7 @@ func (w *window) toolchainDetail(c ui.C, language i18n.Language, scope *toolchai
 				displayID = strings.TrimPrefix(tool.ID, tool.PluginID+":")
 			}
 			// Not monospaced as in the prototype: the monospaced face sets CJK words a cell apart.
-			ui.Wrap(c, i18n.SharedFormat(language, "desktop.buildSettings.toolFooter", map[string]string{"id": displayID, "plugin": tool.PluginID})).
+			ui.Wrap(c, i18n.SharedFormat(language, "desktop.buildSettings.toolFooter", map[string]string{"id": displayID, "plugin": toolchainDeclaringPluginIDs(language, tool)})).
 				FontSize(11).Color(b.faint).Grow(1).Shrink(1).MinWidth(0)
 		})
 	})

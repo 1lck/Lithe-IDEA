@@ -57,9 +57,11 @@ type Tool struct {
 	ID          string   `json:"id"`
 	DisplayName string   `json:"displayName"`
 	PluginID    string   `json:"pluginID"`
+	PluginIDs   []string `json:"pluginIDs,omitempty"`
 	// PluginName is the declaring plugin's manifest display name, empty when the
 	// manifest has none; the settings page then shows PluginID.
-	PluginName string `json:"pluginName,omitempty"`
+	PluginName  string   `json:"pluginName,omitempty"`
+	PluginNames []string `json:"pluginNames,omitempty"`
 	// Category and Audience are the definition's display group (toolDefinitions
 	// 1); empty means other and user.
 	Category string `json:"category,omitempty"`

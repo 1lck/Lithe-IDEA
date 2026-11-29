@@ -164,14 +164,28 @@ func load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 		if err != nil {
 			return Snapshot{}, err
 		}
+		var declaredPluginNames []string
+		if len(planned.PluginIDs) > 0 {
+			declaredPluginNames = make([]string, len(planned.PluginIDs))
+			for i, id := range planned.PluginIDs {
+				if display := pluginNames[id]; display != "" {
+					declaredPluginNames[i] = display
+				} else {
+					declaredPluginNames[i] = id
+				}
+			}
+		}
+		managedOwner := options.ManagedTools[planned.Tool]
 		tool := Tool{
 			ID:                  planned.Tool,
 			DisplayName:         definition.DisplayName,
 			PluginID:            planned.PluginID,
+			PluginIDs:           append([]string(nil), planned.PluginIDs...),
 			PluginName:          pluginNames[planned.PluginID],
+			PluginNames:         declaredPluginNames,
 			Category:            definition.Category,
 			Audience:            definition.Audience,
-			ManagedRuntime:      options.ManagedTools[planned.Tool] != "" && options.ManagedTools[planned.Tool] == planned.PluginID,
+			ManagedRuntime:      managedOwner != "" && (managedOwner == planned.PluginID || slices.Contains(planned.PluginIDs, managedOwner)),
 			ManagedRuntimeHomes: uniqueSorted(prepared.managedHomes),
 			Providers:           planned.Providers,
 			Shell:               prepared.candidates.Shell,
@@ -471,7 +485,7 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 	if options.catalog != nil {
 		homes = append(homes, options.catalog.Tools[planned.Tool].Homes...)
 	}
-	if owner := options.ManagedTools[planned.Tool]; owner == "" || owner == planned.PluginID {
+	if owner := options.ManagedTools[planned.Tool]; owner == "" || owner == planned.PluginID || slices.Contains(planned.PluginIDs, owner) {
 		for _, managed := range options.ManagedHomes[planned.Tool] {
 			if canonical, err := canonicalPath(managed); err == nil && !workspace.isWorkspaceCode(canonical) {
 				homes = append(homes, canonical)
@@ -788,10 +802,18 @@ func commandHomes(workspace *workspace, definition core.ToolchainToolDefinition)
 				continue
 			}
 			suffix := string(filepath.Separator) + filepath.FromSlash(layout.Path)
-			if !strings.HasSuffix(executable, suffix) {
+			if len(executable) < len(suffix) {
 				continue
 			}
-			home := strings.TrimSuffix(executable, suffix)
+			tail := executable[len(executable)-len(suffix):]
+			matched := tail == suffix
+			if !workspace.caseSensitive {
+				matched = strings.EqualFold(tail, suffix)
+			}
+			if !matched {
+				continue
+			}
+			home := executable[:len(executable)-len(suffix)]
 			if home == "" {
 				continue
 			}

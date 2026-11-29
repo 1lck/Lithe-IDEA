@@ -14,6 +14,7 @@ type ToolchainPlugin struct {
 // ToolchainDefinitionEntry is one definition Core accepted for an enabled plugin.
 type ToolchainDefinitionEntry struct {
 	PluginID   string                  `json:"pluginID"`
+	PluginIDs  []string                `json:"pluginIDs,omitempty"`
 	Definition ToolchainToolDefinition `json:"definition"`
 }
 
@@ -147,6 +148,7 @@ type ToolchainDiscoveryPlanProjectFile struct {
 type ToolchainDiscoveryPlanTool struct {
 	Tool              string                              `json:"tool"`
 	PluginID          string                              `json:"pluginID"`
+	PluginIDs         []string                            `json:"pluginIDs,omitempty"`
 	Scans             []ToolchainDiscoveryScan            `json:"scans"`
 	Providers         []string                            `json:"providers"`
 	HomeLayouts       []ToolchainHomeLayout               `json:"homeLayouts"`
