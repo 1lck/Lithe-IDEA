@@ -93,12 +93,16 @@ func TestLogPagingWaitsForTheCurrentProjection(t *testing.T) {
 
 type filteredLogPagingKernel struct {
 	gitKernel
+	legacy        bool
 	continuations atomic.Int32
 	expireNext    atomic.Bool
 	failGraph     atomic.Bool
 }
 
 func (k *filteredLogPagingKernel) GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
+	if k.legacy {
+		resumeToken = nil
+	}
 	if cursor != "" {
 		k.continuations.Add(1)
 		if k.expireNext.Swap(false) {
@@ -183,6 +187,31 @@ func TestLogResumesAnExpiredHistoryCursor(t *testing.T) {
 	}
 	if got := len(h.app.project.log.commits); got != 2 {
 		t.Fatalf("replayed history was appended to the existing page: got %d commits, want 2", got)
+	}
+}
+
+func TestLogReloadsWhenTheExpiredLegacyBranchWasDeleted(t *testing.T) {
+	dir, kernel := newFilteredLogPagingFixture(t)
+	kernel.legacy = true
+	gitRun(t, dir, "branch", "removed")
+	h := newHarness(t, kernel)
+	openLogWithUnmatchedPage(t, h, dir)
+	project := h.app.project
+	h.app.setLogReference(project, "refs/heads/removed", "removed")
+	h.settleChain()
+	if project.log.reference != "refs/heads/removed" || project.log.cursor == "" {
+		t.Fatalf("branch filter %q loaded %d commits without a continuation cursor", project.log.reference, len(project.log.commits))
+	}
+
+	gitRun(t, dir, "branch", "-D", "removed")
+	kernel.expireNext.Store(true)
+	h.app.loadMoreLog(project)
+	h.settleChain()
+	if project.log.reference != "" || project.log.moreFailed {
+		t.Fatalf("deleted branch did not reload the history: reference %q, pagination failed %t", project.log.reference, project.log.moreFailed)
+	}
+	if len(project.log.commits) == 0 || project.log.commits[0].Subject != "newer commit" {
+		t.Fatal("the surviving history was not loaded")
 	}
 }
 

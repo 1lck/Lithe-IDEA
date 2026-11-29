@@ -444,6 +444,14 @@ func (a *App) loadMoreLog(p *project) {
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
 		closeCursor := a.logCursorCloser(ctx, kernel)
 		page, err := readGitLogPage(ctx, kernel, root, reference, cursor, logPageSize, limit, resumeToken, loaded, closeCursor)
+		var failure *core.Error
+		if resumeToken == "" && strings.HasPrefix(reference, "refs/") && errors.As(err, &failure) && failure.Code == core.CodeProcessFailed {
+			// A removed filter cannot be reopened by the old Core. Confirm it is
+			// absent before reloading, so other Git errors remain retryable.
+			if refs, refErr := kernel.GitReferences(ctx, root); refErr == nil && !hasReference(refs.References, reference) {
+				err = errLogHistoryChanged
+			}
+		}
 		var byHash map[string]int
 		if err == nil {
 			// Readers of the old snapshot use only its immutable prefix.
