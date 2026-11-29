@@ -243,6 +243,16 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.agents.history.sessions":                    true, // agents_history_view.go: n == 1 -> sessionsOne
 		"desktop.agents.history.subagents":                   true, // agents_history_view.go: n == 1 -> subagentsOne
 		"desktop.agents.overview.reviews":                    true, // agents_tab_view.go: files == 1 -> reviewsOne
+		"desktop.agents.tools.changed":                       true, // agents_chat_view.go: n == 1 -> changedOne
+		"desktop.agents.tools.fetched":                       true, // agents_chat_view.go: n == 1 -> fetchedOne
+		"desktop.agents.tools.ran":                           true, // agents_chat_view.go: n == 1 -> ranOne
+		"desktop.agents.tools.read":                          true, // agents_chat_view.go: n == 1 -> readOne
+		"desktop.agents.tools.searched":                      true, // agents_chat_view.go: n == 1 -> searchedOne
+		"desktop.agents.tools.used":                          true, // agents_chat_view.go: n == 1 -> usedOne
+		"desktop.aiWindow.sessions.count":                    true, // aiwindow/sessions_view.go: n == 1 -> countOne
+		"desktop.aiWindow.sessions.messages":                 true, // aiwindow/sessions_view.go: n == 1 -> messagesOne
+		"desktop.aiWindow.sessions.subagents":                true, // aiwindow/sessions_view.go: n == 1 -> subagentsOne
+		"desktop.aiWindow.usage.callsCount":                  true, // aiwindow/usage_view.go: n == 1 -> callsCountOne
 		"desktop.branch.deleteManyFailed":                    true, // len(results) > 1
 		"desktop.branch.deleteManyTitle":                     true, // len(b.deleting) > 1
 		"desktop.branch.deletedMany":                         true, // len(results) > 1

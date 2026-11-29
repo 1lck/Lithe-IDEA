@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/components"
@@ -72,7 +73,8 @@ func (a *App) chooseAgentsTab(p *project, tab agentsTab) {
 // agentsToolActions declares the header's buttons: the history, which the conversation gives way
 // to while it is on; a new conversation, a menu of the agents when there are several; moving the
 // shown conversation into an editor tab; and the menu of more, which opens an agent's CLI in a
-// terminal, updates it, copies the session's ID and ends the session.
+// terminal, updates it, opens the AI management window, copies the session's ID and ends the
+// session.
 func (a *App) agentsToolActions(c ui.C, p *project) {
 	v := &a.agentsView
 	if a.agentKernel == nil || len(v.catalog) == 0 {
@@ -115,7 +117,7 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 				c.After(func() { a.openAgentTab(p, conversation) })
 			}
 		}
-		if conversation != nil || slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.HasForm("terminal") || agent.Update != nil }) {
+		if a.aiWindow != nil || conversation != nil || slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.HasForm("terminal") || agent.Update != nil }) {
 			more, hit := a.toolIconButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.Ellipsis, v.menu == agentsMenuMore, false)
 			if hit {
 				c.After(func() { a.agentsView.menu = agentsMenuMore })
@@ -155,8 +157,8 @@ func (a *App) agentsNewMenu(c ui.C, p *project, anchor ui.Box, owner *agentConve
 }
 
 // agentsMoreMenu declares, under anchor while menu which is open, for each agent opening its CLI
-// in a terminal and updating it, then, for the conversation shown, copying its session's ID and
-// ending the session. which is the tool window header's menu, or the menu of the editor tab of
+// in a terminal and updating it, then opening the AI management window, then, for the
+// conversation shown, copying its session's ID and ending the session. which is the tool window header's menu, or the menu of the editor tab of
 // conversation.
 func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box, conversation *agentConversation, which agentsMenu) {
 	v := &a.agentsView
@@ -190,6 +192,19 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box, conversation *ag
 						a.updateAgent(p, agent)
 					})
 				}
+			}
+		}
+		if a.aiWindow != nil {
+			if listed {
+				menu.Separator()
+			}
+			listed = true
+			if menu.Item(i18n.Shared(lang, "desktop.agents.manage")).Icon(icons.Bot).Clicked() {
+				c.After(func() {
+					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
+					a.performed("agents.manage", surfaceMenu)
+					a.openAIWindow(aiwindow.PageSessions)
+				})
 			}
 		}
 		if conversation == nil {

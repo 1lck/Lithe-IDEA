@@ -14,8 +14,9 @@ GO="$ROOT_DIR/scripts/desktop/desktop-go.sh"
 # for the installed update channel, which a test build lacks either way: only packaging records
 # one. A run without the tag would repeat the same tests (workbench alone takes about eight
 # minutes on macOS and Windows) and check nothing more. buildinfo has tests for both values of
-# the flag, so it runs both times.
-DEV_TESTED=(./internal/settingswindow ./internal/pluginview ./internal/workbench)
+# the flag, so it runs both times. Every package that imports viva/ui belongs here: only a dev build
+# runs the attribute checks, and an attribute an element does not support panics in `make run`.
+DEV_TESTED=(./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench)
 
 unformatted="$(cd "$DESKTOP" && gofmt -l .)"
 if [[ -n "$unformatted" ]]; then
@@ -41,7 +42,7 @@ fi
 if [[ "$(go env GOOS)" == windows ]]; then
     # A full Windows workbench run measured 588 seconds against Go's 10-minute package
     # deadline. Split its top-level tests into disjoint groups, each under the default deadline.
-    "$GO" test -tags dev ./internal/buildinfo ./internal/settingswindow ./internal/pluginview
+    "$GO" test -tags dev ./internal/buildinfo ./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle
     "$GO" test -tags dev -run '^Test[A-C]' ./internal/workbench
     "$GO" test -tags dev -run '^Test[D-P]' ./internal/workbench
     "$GO" test -tags dev -skip '^Test[A-P]' ./internal/workbench

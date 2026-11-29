@@ -1,0 +1,2804 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.aiWindow.cancel",
+      "description": "Button of an AI window dialog that closes it without changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.copy",
+      "description": "Button of the AI window that copies an ID to the clipboard",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.dismiss",
+      "description": "Button that closes a notice in the AI window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.agentSkillExists",
+      "description": "Library command failed: the agent has its own skill with that name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.brokenLink",
+      "description": "Library command failed: the configuration file path is a link to nothing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.editNotApplied",
+      "description": "Library command failed: the plugin's edit did not show when the file was read back",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.failed",
+      "description": "Library or usage command failed with a code that has no message of its own; {code} is that code",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.error.fileChanged",
+      "description": "Library command failed: the file changed while Lithe was writing it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.instructionsOff",
+      "description": "Library command failed: the agent does not follow the library's instructions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.invalidLibrary",
+      "description": "Library command failed: the library breaks one of its rules",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.invalidSkillDirectory",
+      "description": "Skill import failed: the chosen path is not an absolute folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.invalidSkillName",
+      "description": "Skill import failed: the folder name is not a valid skill name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.linkFailed",
+      "description": "Library command failed: creating the link failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.noInstructions",
+      "description": "Library command failed: the agent has no instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.noSkills",
+      "description": "Library command failed: the agent has no skills folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.noTarget",
+      "description": "Library command failed: the plugin names no file for this category",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.notEditable",
+      "description": "Library command failed: the agent's plugin cannot edit its configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.notGranted",
+      "description": "Library command failed: the plugin was not allowed to change agent configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.notInAgent",
+      "description": "Library command failed: the agent's own configuration does not hold the item because the agent installed it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.notLibraryLink",
+      "description": "Library command failed: the entry is not a link into the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.notOwnSkill",
+      "description": "Library command failed: the skill is a link, not the agent's own folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.notSkill",
+      "description": "Skill import failed: the folder has no readable SKILL.md",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.otherInstructions",
+      "description": "Writing instructions failed: the file holds text Lithe did not write, so it needs Replace File",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.revisionChanged",
+      "description": "Saving the library failed: it changed after it was read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skillExists",
+      "description": "Library command failed: the library already has a skill with that name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skillTooLarge",
+      "description": "Skill import failed: the folder is over the size limits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.timeout",
+      "description": "Library or usage command failed: it timed out",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.unknownItem",
+      "description": "Library command failed: the library item does not exist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.unreadable",
+      "description": "Library command failed: Lithe could not read the file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.unsupportedEvent",
+      "description": "Library command failed: the agent does not run hooks for this event",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.groupInsights",
+      "description": "Sidebar group of the AI window holding Usage",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.groupWork",
+      "description": "Sidebar group of the AI window holding Sessions and Library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library",
+      "description": "Sidebar entry and page of the AI window holding the shared instructions, MCP servers, skills and hooks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.bringIn",
+      "description": "Button that copies an item an agent holds into the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.hookUnsupported",
+      "description": "Tip of an agent's switch when the agent does not run hooks for the event; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.notEditable",
+      "description": "Tip of an agent's switch when its plugin cannot edit its configuration; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.off",
+      "description": "Tip of an agent's switch for a library item that is off; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.on",
+      "description": "Tip of an agent's switch for a library item that is on; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.serverConflict",
+      "description": "Tip of an agent's switch when the agent has its own server of that name; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.serverUnsupported",
+      "description": "Tip of an agent's switch when the agent cannot connect to this kind of server; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.skillConflict",
+      "description": "Tip of an agent's switch when the agent has its own skill of that name; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.unread",
+      "description": "Tip of an agent's switch when its configuration could not be read; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chooseSkill",
+      "description": "Title of the folder picker for importing a skill",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.confirmRemoveFromAgentText",
+      "description": "Text asking to remove an item from an agent's configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.confirmRemoveFromAgentTitle",
+      "description": "Title asking to remove an item from an agent's configuration; {name} is the item, {agent} the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.confirmRemoveText",
+      "description": "Text asking to remove a library server or hook that agents use; {agents} lists them",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.confirmRemoveTextNone",
+      "description": "Text asking to remove a library server or hook no agent uses",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks",
+      "description": "Library tab holding hooks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.add",
+      "description": "Button that adds a hook to the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.addTitle",
+      "description": "Title of the dialog adding a hook",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.command",
+      "description": "Label of the hook command field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.confirmRemoveTitle",
+      "description": "Title asking to remove a hook from the library; {event} is its event",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "event": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.edit",
+      "description": "Accessibility label of a hook row; {event} is its event",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "event": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.editTitle",
+      "description": "Title of the dialog editing a hook",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.emptyText",
+      "description": "Text when the library has no hooks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.emptyTitle",
+      "description": "Title when the library has no hooks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.event",
+      "description": "Label of the hook event field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.eventPlaceholder",
+      "description": "Placeholder of the hook event field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.intro",
+      "description": "Introduction of the hooks tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.matcher",
+      "description": "Label of the hook matcher field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.matcherPlaceholder",
+      "description": "Placeholder of the hook matcher field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.timeout",
+      "description": "Label of the hook timeout field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.timeoutPlaceholder",
+      "description": "Placeholder of the hook timeout field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.timeoutTag",
+      "description": "Tag of a hook with its own timeout; {seconds} is the timeout",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "seconds": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.inAgents",
+      "description": "Section heading of the items agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.inAgentsNote",
+      "description": "Note beside the heading of items only in agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.inLibrary",
+      "description": "Section heading of the items kept in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.installedBy",
+      "description": "Tag of an item a provider installed into an agent; {provider} names the provider",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "provider": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.installedByAgent",
+      "description": "Tag of an item the agent installed itself",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions",
+      "description": "Library tab holding the shared instruction sets",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.activate",
+      "description": "Button that puts the open instruction set in use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.agents",
+      "description": "Section heading of the agents' instruction files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.agentsNote",
+      "description": "Note beside the agents heading",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.bar.discard",
+      "description": "Button that drops unsaved instruction changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.bar.save",
+      "description": "Button that saves instruction changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.bar.saving",
+      "description": "Save button while the instructions are being saved",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.bar.unsaved",
+      "description": "Bar under the Library page when the instructions have unsaved changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.confirmReplaceText",
+      "description": "Text asking to overwrite an agent's instruction file; {path} is the file, home shown as ~",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.confirmReplaceTitle",
+      "description": "Title asking to overwrite an agent's instruction file; {agent} names the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.emptySet",
+      "description": "Preview of an instruction set with no text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.emptyText",
+      "description": "Text when the library has no instruction sets",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.emptyTitle",
+      "description": "Title when the library has no instruction sets",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.follow",
+      "description": "Switch that makes an agent follow the library's instructions; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.inUse",
+      "description": "Tag of the instruction set in use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.intro",
+      "description": "Introduction of the instructions tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.newSet",
+      "description": "Button that adds an instruction set",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.noAgents",
+      "description": "Note when no agent has an instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.notSaved",
+      "description": "Tag of an instruction set with unsaved changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.note",
+      "description": "Note beside the shared instructions heading; {shortcut} is the save shortcut",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "shortcut": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.own",
+      "description": "Label of the text added only for one agent; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.ownPlaceholder",
+      "description": "Placeholder of the text added only for one agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.removeSet",
+      "description": "Button that removes the open instruction set",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.removeSetAsk",
+      "description": "Question shown before removing an instruction set",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.replace",
+      "description": "Button that overwrites an agent's instruction file holding other text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.setName",
+      "description": "Label of the instruction set name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.setText",
+      "description": "Label of the instruction set text field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.setTextPlaceholder",
+      "description": "Placeholder of the instruction set text field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.shared",
+      "description": "Section heading of the instruction sets",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.untitled",
+      "description": "Name shown for an instruction set without a name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.use",
+      "description": "Accessibility label of the choice that puts a set in use; {name} is the set",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.write",
+      "description": "Button that writes the instructions in use into an agent's instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.newSetName",
+      "description": "Default name of a new instruction set; {number} is its position",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "number": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.noAgents",
+      "description": "Library page note when no agent plugin shares its configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.notGranted",
+      "description": "Library page note naming agents whose plugin was not allowed to change their configuration; {agents} lists them",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.args",
+      "description": "Validation: a server has more than 64 arguments",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.command",
+      "description": "Validation: a command server has no command",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.event",
+      "description": "Validation: a hook event name is not 1–64 letters, digits or underscores",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.extra",
+      "description": "Validation: an agent's own instructions are over 64 KiB",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.full",
+      "description": "Validation: the library holds too many items",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.hookCommand",
+      "description": "Validation: a hook has no command",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.name",
+      "description": "Validation: a name is empty, too long, or has spaces at its ends or control characters",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.nameTaken",
+      "description": "Validation: the library already has a server with that name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.setText",
+      "description": "Validation: an instruction set is over 256 KiB",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.timeout",
+      "description": "Validation: a hook timeout is not whole seconds from 1 to 86400",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.tooLong",
+      "description": "Validation: a command, argument, URL or matcher is over 4 KiB or holds a NUL",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.url",
+      "description": "Validation: a server URL does not start with http:// or https://",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.remove",
+      "description": "Button and confirmation that removes an item",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.removeFromAgent",
+      "description": "Accessibility label of the button removing an item from one agent; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.replace",
+      "description": "Confirmation button that replaces an agent's own item with the library's",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.separator",
+      "description": "Separator between agent names in a list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers",
+      "description": "Library tab holding MCP servers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.add",
+      "description": "Button that adds an MCP server to the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.addTitle",
+      "description": "Title of the dialog adding an MCP server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.args",
+      "description": "Label of the server arguments field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.command",
+      "description": "Label of the server command field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.commandPlaceholder",
+      "description": "Placeholder of the server command field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.confirmRemoveTitle",
+      "description": "Title asking to remove a server from the library; {name} is the server",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.confirmReplaceText",
+      "description": "Text asking to replace an agent's own server; {agent} names the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.confirmReplaceTitle",
+      "description": "Title asking to replace an agent's own server; {name} is the server, {agent} the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.edit",
+      "description": "Accessibility label of a server row; {name} is the server",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.editTitle",
+      "description": "Title of the dialog editing an MCP server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.emptyText",
+      "description": "Text when the library has no MCP servers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.emptyTitle",
+      "description": "Title when the library has no MCP servers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.env",
+      "description": "Tag naming the environment variables of an agent's server; {names} lists the names only",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "names": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.hasSecrets",
+      "description": "Tag of an agent's server whose environment variables or headers the library does not keep",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.headers",
+      "description": "Tag naming the headers of an agent's server; {names} lists the names only",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "names": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.intro",
+      "description": "Introduction of the MCP servers tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.name",
+      "description": "Label of the server name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.namePlaceholder",
+      "description": "Placeholder of the server name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.nameTaken",
+      "description": "Tag of an agent's server whose name the library already uses",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.runsAs",
+      "description": "Label of the choice of how agents connect to a server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.secretsNote",
+      "description": "Note in the server dialog that the library keeps no secrets",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.url",
+      "description": "Label of the server URL field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.urlPlaceholder",
+      "description": "Placeholder of the server URL field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills",
+      "description": "Library tab holding skills",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.confirmRemoveText",
+      "description": "Text asking to remove a skill linked into agents; {agents} lists them",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.confirmRemoveTextNone",
+      "description": "Text asking to remove a skill no agent links to",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.confirmRemoveTitle",
+      "description": "Title asking to remove a skill from the library; {name} is the skill",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.emptyText",
+      "description": "Text when the library has no skills",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.emptyTitle",
+      "description": "Title when the library has no skills",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.import",
+      "description": "Button that imports a skill folder into the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.intro",
+      "description": "Introduction of the skills tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.link",
+      "description": "Tag of an agent's skill that is a link rather than its own folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.nameTaken",
+      "description": "Tag of an agent's skill whose name the library already uses",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.noDescription",
+      "description": "Shown for a skill whose SKILL.md has no description",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.unreadable",
+      "description": "Note when an agent's skills folder could not be read; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.state.absent",
+      "description": "Tag of an agent instruction file that does not exist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.current",
+      "description": "Tag of an agent instruction file holding exactly the instructions in use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.empty",
+      "description": "Tag of an agent instruction file holding only whitespace",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.other",
+      "description": "Tag of an agent instruction file holding text Lithe did not write",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.tooLarge",
+      "description": "Tag of an agent instruction file too large to read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.unreadable",
+      "description": "Tag of an agent instruction file Lithe could not read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.written",
+      "description": "Tag of an agent instruction file holding what Lithe last wrote, since changed in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.transport.http",
+      "description": "MCP server connection over HTTP",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.transport.sse",
+      "description": "MCP server connection over server-sent events",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.transport.stdio",
+      "description": "MCP server connection that runs a local command",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.unread",
+      "description": "Library page note naming agents whose configuration could not be read; {agents} lists them",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.refresh",
+      "description": "Button of the AI window that reads its page again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.retry",
+      "description": "Button of the AI window that tries a failed read again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.save",
+      "description": "Button of an AI window dialog that saves it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions",
+      "description": "Sidebar entry and page of the AI window listing recorded agent sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.all",
+      "description": "Choice that lists the sessions of every agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.clearSearch",
+      "description": "Button that clears the session search",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.count",
+      "description": "Number of sessions in a folder, more than one; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sessions.countOne",
+      "description": "Number of sessions in a folder when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailAgent",
+      "description": "Label of a session's agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailFolder",
+      "description": "Label of a session's working folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailID",
+      "description": "Label of a session's ID",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailMessages",
+      "description": "Label of a session's message count",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailModel",
+      "description": "Label of a session's model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailSubagents",
+      "description": "Label of a session's subagent count",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailTime",
+      "description": "Label of when a session ran",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.emptyText",
+      "description": "Text when no agent session has been recorded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.emptyTitle",
+      "description": "Title when no agent session has been recorded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.found",
+      "description": "Count of sessions the search found; {count} is the number, more than one",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sessions.foundOne",
+      "description": "Count when the search found one session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.messages",
+      "description": "Number of messages in a session, more than one; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sessions.messagesOne",
+      "description": "Number of messages in a session when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.noFolder",
+      "description": "Folder name of sessions that had no working folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.noMatchText",
+      "description": "Text when no session matches the search",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.noMatchTitle",
+      "description": "Title when no session matches the search; {query} is the search",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "query": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sessions.results",
+      "description": "Section heading of the search results",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.resume",
+      "description": "Button that resumes a recorded session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.search",
+      "description": "Label of the session search field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.showRequests",
+      "description": "Button that lists the requests of a session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.subagents",
+      "description": "Number of subagents in a session, more than one; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sessions.subagentsOne",
+      "description": "Number of subagents in a session when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.showMore",
+      "description": "Button of the AI window that lists more rows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.title",
+      "description": "Title of the AI management window, also the heading of its sidebar",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.unit.daysHours",
+      "description": "Time still to come in days and hours; {days} and {hours} are numbers",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "days": "string",
+        "hours": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.unit.hoursMinutes",
+      "description": "Time still to come in hours and minutes; {hours} and {minutes} are numbers",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hours": "string",
+        "minutes": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.unit.milliseconds",
+      "description": "Duration in milliseconds; {value} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.unit.minutes",
+      "description": "Duration in minutes and seconds; {minutes} and {seconds} are numbers",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "minutes": "string",
+        "seconds": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.unit.minutesShort",
+      "description": "Time still to come in minutes; {minutes} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "minutes": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.unit.seconds",
+      "description": "Duration in seconds with one decimal; {value} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.unit.tokensPerSecond",
+      "description": "Output speed in tokens per second; {value} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.unit.tokensPerSecondAtLeast",
+      "description": "Output speed known only as a lower bound; {value} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage",
+      "description": "Sidebar entry and page of the AI window showing token usage and requests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.agents",
+      "description": "Heading of the usage by agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.asOf",
+      "description": "When an allowance was last reported; {time} is how long ago",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.barTip",
+      "description": "Tip of a chart bar; {when} is the day or week, {tokens} the tokens, {calls} the calls",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "calls": "string",
+        "tokens": "string",
+        "when": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.byDay",
+      "description": "Heading of the chart of tokens by day",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.byWeek",
+      "description": "Heading of the chart of tokens by week",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.cacheRead",
+      "description": "Tile of tokens read from the prompt cache",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calls",
+      "description": "Tile of model calls",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.callsCount",
+      "description": "Number of calls, more than one; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.callsCountOne",
+      "description": "Number of calls when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.clearSession",
+      "description": "Button that stops limiting requests to one session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnAgent",
+      "description": "Requests column: the agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnCacheWrite",
+      "description": "Requests column: tokens written to the cache",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnDuration",
+      "description": "Requests column: how long the request took",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnEffort",
+      "description": "Requests column: the reasoning effort",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnFirstToken",
+      "description": "Requests column: time to the first token",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnHitRate",
+      "description": "Requests column: cache hit rate",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnInput",
+      "description": "Requests column: input tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnOutput",
+      "description": "Requests column: output tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnProvider",
+      "description": "Requests column: the provider that served it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnRequested",
+      "description": "Requests column: the model asked for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnServed",
+      "description": "Requests column: the model that answered",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnSpeed",
+      "description": "Requests column: output speed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnStatus",
+      "description": "Requests column: whether it succeeded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnTime",
+      "description": "Requests column: when the request started",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.cost",
+      "description": "Tile of what the tokens would cost",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.costApproximate",
+      "description": "Cost of a request that is approximate; {cost} is the cost",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "cost": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.costNote",
+      "description": "Line under the cost tile",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailCompaction",
+      "description": "Label of whether a request compacted the conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailCompactionYes",
+      "description": "Value when a request compacted the conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailContextWindow",
+      "description": "Label of a request's context window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailDirectory",
+      "description": "Label of a request's working folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailRequestID",
+      "description": "Label of a request's ID",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailSession",
+      "description": "Label of a request's session ID",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailThread",
+      "description": "Label of a request's thread ID",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailTime",
+      "description": "Label of when a request started",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.emptyText",
+      "description": "Text when no usage was recorded in the period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.emptyTitle",
+      "description": "Title when no usage was recorded in the period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.failed",
+      "description": "Status of a request that failed, followed by its error category",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.failedCount",
+      "description": "Line under the calls tile; {count} is how many failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.filterAll",
+      "description": "Requests filter showing every request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.filterFailed",
+      "description": "Requests filter showing failed requests, also their count",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.hitRate",
+      "description": "Line under the cache tile; {rate} is the share of input read from the cache",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "rate": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.hitRateInline",
+      "description": "Cache hit rate in a token line; {rate} is the share",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "rate": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.inOut",
+      "description": "Line under the token tile; {input} and {output} are token counts",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "input": "string",
+        "output": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.medianSpeed",
+      "description": "Median output speed of a model; {speed} is the speed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "speed": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.models",
+      "description": "Heading of the usage by model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.newer",
+      "description": "Button that shows newer requests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noCache",
+      "description": "Line under the cache tile when nothing was read from the cache",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noFailedRequests",
+      "description": "Text when no request failed in the period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noModel",
+      "description": "Name shown when a request did not report its model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noPrompt",
+      "description": "Title of a session that has no prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noRequests",
+      "description": "Text when no request was made in the period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noneFailed",
+      "description": "Line under the calls tile when none failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.older",
+      "description": "Button that shows older requests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.output",
+      "description": "Chart legend for output tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.overview",
+      "description": "Usage tab with totals, allowances and charts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pageRange",
+      "description": "Rows shown of the requests; {from} and {to} bound them, {total} is the count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "from": "string",
+        "to": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.peak",
+      "description": "Largest bar of the chart; {tokens} is its token count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tokens": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.period24h",
+      "description": "Usage period: the last 24 hours",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.period30d",
+      "description": "Usage period: the last 30 days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.period7d",
+      "description": "Usage period: the last 7 days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.periodAll",
+      "description": "Usage period: all recorded time",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.periodToday",
+      "description": "Usage period: today",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.prompt",
+      "description": "Chart legend for prompt tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.reasoning",
+      "description": "Tile of reasoning tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.reasoningNote",
+      "description": "Line under the reasoning tile",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.requests",
+      "description": "Usage tab listing each model request, also the count of requests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.resetsIn",
+      "description": "When an allowance resets; {time} is how long from now",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.sessionFilter",
+      "description": "Chip of the session the requests are limited to; {name} is the session",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.sessionRequests",
+      "description": "Button that lists the requests of the request's session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.sessions",
+      "description": "Usage tab with the usage of each session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.succeeded",
+      "description": "Status of a request that succeeded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.tokens",
+      "description": "Tile and total of all tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.tokensLine",
+      "description": "Token line of a row; {input}, {output} and {cached} are token counts",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "cached": "string",
+        "input": "string",
+        "output": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.used",
+      "description": "Share of an allowance used; {percent} is the share",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.weekOf",
+      "description": "Week a chart bar covers; {date} is its first day",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "date": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.windowDays",
+      "description": "Name of an allowance window in days; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.windowHours",
+      "description": "Name of an allowance window in hours; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.windowMinutes",
+      "description": "Name of an allowance window in minutes; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.aiWindow.cancel": "Cancel",
+      "desktop.aiWindow.copy": "Copy",
+      "desktop.aiWindow.dismiss": "Dismiss",
+      "desktop.aiWindow.error.agentSkillExists": "The agent already has its own skill with this name.",
+      "desktop.aiWindow.error.brokenLink": "The configuration file is a link that points to nothing.",
+      "desktop.aiWindow.error.editNotApplied": "The plugin's edit didn't appear when the file was read back.",
+      "desktop.aiWindow.error.failed": "Something went wrong ({code}).",
+      "desktop.aiWindow.error.fileChanged": "The file changed while Lithe was writing it. Try again.",
+      "desktop.aiWindow.error.instructionsOff": "This agent doesn't follow the shared instructions. Turn them on first.",
+      "desktop.aiWindow.error.invalidLibrary": "The library breaks one of its rules and wasn't saved.",
+      "desktop.aiWindow.error.invalidSkillDirectory": "Choose the skill by the full path of its folder.",
+      "desktop.aiWindow.error.invalidSkillName": "A skill name is 1–64 letters, digits, “.”, “_” or “-”, and can't start with “.”.",
+      "desktop.aiWindow.error.linkFailed": "Lithe couldn't create the link. On Windows, links need Developer Mode or an administrator.",
+      "desktop.aiWindow.error.noInstructions": "This agent has no instruction file.",
+      "desktop.aiWindow.error.noSkills": "This agent has no skills folder.",
+      "desktop.aiWindow.error.noTarget": "The agent's plugin names no file for this kind of item.",
+      "desktop.aiWindow.error.notEditable": "The agent's plugin can't edit its configuration.",
+      "desktop.aiWindow.error.notGranted": "The agent's plugin isn't allowed to change agent configuration.",
+      "desktop.aiWindow.error.notInAgent": "The agent's own configuration doesn't hold this item; the agent installed it itself.",
+      "desktop.aiWindow.error.notLibraryLink": "This entry isn't a link into the library.",
+      "desktop.aiWindow.error.notOwnSkill": "This skill is a link, not the agent's own folder.",
+      "desktop.aiWindow.error.notSkill": "The folder has no readable SKILL.md.",
+      "desktop.aiWindow.error.otherInstructions": "The file holds text Lithe didn't write. Use Replace File to overwrite it.",
+      "desktop.aiWindow.error.revisionChanged": "The library changed after it was read. Save again once it reloads.",
+      "desktop.aiWindow.error.skillExists": "The library already has a skill with this name.",
+      "desktop.aiWindow.error.skillTooLarge": "The skill is too large: over 1024 files, 16 MiB or 16 folder levels.",
+      "desktop.aiWindow.error.timeout": "The request timed out.",
+      "desktop.aiWindow.error.unknownItem": "This item is no longer in the library.",
+      "desktop.aiWindow.error.unreadable": "Lithe couldn't read the file.",
+      "desktop.aiWindow.error.unsupportedEvent": "This agent doesn't run hooks for this event.",
+      "desktop.aiWindow.groupInsights": "Insights",
+      "desktop.aiWindow.groupWork": "Work",
+      "desktop.aiWindow.library": "Library",
+      "desktop.aiWindow.library.bringIn": "Add to Library",
+      "desktop.aiWindow.library.chip.hookUnsupported": "{agent} doesn't run hooks for this event.",
+      "desktop.aiWindow.library.chip.notEditable": "{agent}'s plugin can't change its configuration.",
+      "desktop.aiWindow.library.chip.off": "Off in {agent}. Click to turn on.",
+      "desktop.aiWindow.library.chip.on": "On in {agent}. Click to turn off.",
+      "desktop.aiWindow.library.chip.serverConflict": "{agent} has its own server with this name. Click to replace it.",
+      "desktop.aiWindow.library.chip.serverUnsupported": "{agent} can't connect to this kind of server.",
+      "desktop.aiWindow.library.chip.skillConflict": "{agent} has its own skill with this name.",
+      "desktop.aiWindow.library.chip.unread": "Lithe couldn't read {agent}'s configuration.",
+      "desktop.aiWindow.library.chooseSkill": "Choose a Skill Folder",
+      "desktop.aiWindow.library.confirmRemoveFromAgentText": "Lithe deletes it from the agent's own configuration file. The library doesn't change.",
+      "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "Remove “{name}” from {agent}?",
+      "desktop.aiWindow.library.confirmRemoveText": "It is also turned off in {agents}.",
+      "desktop.aiWindow.library.confirmRemoveTextNone": "No agent uses it.",
+      "desktop.aiWindow.library.hooks": "Hooks",
+      "desktop.aiWindow.library.hooks.add": "Add Hook",
+      "desktop.aiWindow.library.hooks.addTitle": "Add Hook",
+      "desktop.aiWindow.library.hooks.command": "Command",
+      "desktop.aiWindow.library.hooks.confirmRemoveTitle": "Remove the {event} hook?",
+      "desktop.aiWindow.library.hooks.edit": "Edit {event} hook",
+      "desktop.aiWindow.library.hooks.editTitle": "Edit Hook",
+      "desktop.aiWindow.library.hooks.emptyText": "A hook runs a command at an event, such as before a tool runs.",
+      "desktop.aiWindow.library.hooks.emptyTitle": "No hooks in the library",
+      "desktop.aiWindow.library.hooks.event": "Event",
+      "desktop.aiWindow.library.hooks.eventPlaceholder": "Type or pick an event",
+      "desktop.aiWindow.library.hooks.intro": "Hooks run a command when an agent reaches an event in its work. Turn each one on for the agents that should run it.",
+      "desktop.aiWindow.library.hooks.matcher": "Matcher",
+      "desktop.aiWindow.library.hooks.matcherPlaceholder": "Optional, such as a tool name",
+      "desktop.aiWindow.library.hooks.timeout": "Timeout (seconds)",
+      "desktop.aiWindow.library.hooks.timeoutPlaceholder": "Agent default",
+      "desktop.aiWindow.library.hooks.timeoutTag": "{seconds} s timeout",
+      "desktop.aiWindow.library.inAgents": "Only in Agents",
+      "desktop.aiWindow.library.inAgentsNote": "Found in the agents' own configuration, not yet in the library",
+      "desktop.aiWindow.library.inLibrary": "In Library",
+      "desktop.aiWindow.library.installedBy": "Installed by {provider}",
+      "desktop.aiWindow.library.installedByAgent": "Installed by the agent",
+      "desktop.aiWindow.library.instructions": "Instructions",
+      "desktop.aiWindow.library.instructions.activate": "Use This Set",
+      "desktop.aiWindow.library.instructions.agents": "Agents",
+      "desktop.aiWindow.library.instructions.agentsNote": "Each agent writes the set in use into its own instruction file",
+      "desktop.aiWindow.library.instructions.bar.discard": "Discard",
+      "desktop.aiWindow.library.instructions.bar.save": "Save",
+      "desktop.aiWindow.library.instructions.bar.saving": "Saving…",
+      "desktop.aiWindow.library.instructions.bar.unsaved": "The instructions have unsaved changes",
+      "desktop.aiWindow.library.instructions.confirmReplaceText": "{path} holds text Lithe didn't write. Replacing it overwrites that text.",
+      "desktop.aiWindow.library.instructions.confirmReplaceTitle": "Replace {agent}'s instructions?",
+      "desktop.aiWindow.library.instructions.emptySet": "No text yet",
+      "desktop.aiWindow.library.instructions.emptyText": "Write instructions once and share them with every agent.",
+      "desktop.aiWindow.library.instructions.emptyTitle": "No instruction sets",
+      "desktop.aiWindow.library.instructions.follow": "Use the shared instructions for {agent}",
+      "desktop.aiWindow.library.instructions.inUse": "In Use",
+      "desktop.aiWindow.library.instructions.intro": "Instruction sets are text every agent reads when it starts work. One set is in use at a time.",
+      "desktop.aiWindow.library.instructions.newSet": "New Set",
+      "desktop.aiWindow.library.instructions.noAgents": "No agent has an instruction file.",
+      "desktop.aiWindow.library.instructions.notSaved": "Not Saved",
+      "desktop.aiWindow.library.instructions.note": "Save with {shortcut}",
+      "desktop.aiWindow.library.instructions.own": "Only for {agent}",
+      "desktop.aiWindow.library.instructions.ownPlaceholder": "Added after the shared instructions",
+      "desktop.aiWindow.library.instructions.removeSet": "Remove Set",
+      "desktop.aiWindow.library.instructions.removeSetAsk": "Remove this set?",
+      "desktop.aiWindow.library.instructions.replace": "Replace File",
+      "desktop.aiWindow.library.instructions.setName": "Name",
+      "desktop.aiWindow.library.instructions.setText": "Instructions",
+      "desktop.aiWindow.library.instructions.setTextPlaceholder": "Write the instructions in Markdown",
+      "desktop.aiWindow.library.instructions.shared": "Shared Instructions",
+      "desktop.aiWindow.library.instructions.untitled": "Untitled",
+      "desktop.aiWindow.library.instructions.use": "Use {name}",
+      "desktop.aiWindow.library.instructions.write": "Write File",
+      "desktop.aiWindow.library.newSetName": "Instructions {number}",
+      "desktop.aiWindow.library.noAgents": "No installed agent plugin shares its configuration with Lithe.",
+      "desktop.aiWindow.library.notGranted": "The plugins of {agents} need permission to change agent configuration. Allow it in the plugin permissions.",
+      "desktop.aiWindow.library.problem.args": "Up to 64 arguments, one per line.",
+      "desktop.aiWindow.library.problem.command": "Enter the command that starts the server.",
+      "desktop.aiWindow.library.problem.event": "An event name is 1–64 letters, digits or underscores.",
+      "desktop.aiWindow.library.problem.extra": "An agent's own instructions can be at most 64 KiB.",
+      "desktop.aiWindow.library.problem.full": "The library is full: up to 256 servers, 256 hooks and 64 instruction sets.",
+      "desktop.aiWindow.library.problem.hookCommand": "Enter the command the hook runs.",
+      "desktop.aiWindow.library.problem.name": "A name is 1–128 characters, with no spaces at either end.",
+      "desktop.aiWindow.library.problem.nameTaken": "The library already has a server with this name.",
+      "desktop.aiWindow.library.problem.setText": "An instruction set can be at most 256 KiB.",
+      "desktop.aiWindow.library.problem.timeout": "Enter whole seconds from 1 to 86400.",
+      "desktop.aiWindow.library.problem.tooLong": "Each command, argument, URL or matcher is at most 4 KiB.",
+      "desktop.aiWindow.library.problem.url": "The URL must start with http:// or https://.",
+      "desktop.aiWindow.library.remove": "Remove",
+      "desktop.aiWindow.library.removeFromAgent": "Remove from {agent}",
+      "desktop.aiWindow.library.replace": "Replace",
+      "desktop.aiWindow.library.separator": ", ",
+      "desktop.aiWindow.library.servers": "MCP Servers",
+      "desktop.aiWindow.library.servers.add": "Add Server",
+      "desktop.aiWindow.library.servers.addTitle": "Add MCP Server",
+      "desktop.aiWindow.library.servers.args": "Arguments (one per line)",
+      "desktop.aiWindow.library.servers.command": "Command",
+      "desktop.aiWindow.library.servers.commandPlaceholder": "The program that starts the server",
+      "desktop.aiWindow.library.servers.confirmRemoveTitle": "Remove “{name}” from the library?",
+      "desktop.aiWindow.library.servers.confirmReplaceText": "Lithe replaces {agent}'s own server with the library's. Its environment variables and headers are dropped.",
+      "desktop.aiWindow.library.servers.confirmReplaceTitle": "Replace “{name}” in {agent}?",
+      "desktop.aiWindow.library.servers.edit": "Edit {name}",
+      "desktop.aiWindow.library.servers.editTitle": "Edit MCP Server",
+      "desktop.aiWindow.library.servers.emptyText": "Add an MCP server once and turn it on for any agent.",
+      "desktop.aiWindow.library.servers.emptyTitle": "No MCP servers in the library",
+      "desktop.aiWindow.library.servers.env": "Env: {names}",
+      "desktop.aiWindow.library.servers.hasSecrets": "Has secrets",
+      "desktop.aiWindow.library.servers.headers": "Headers: {names}",
+      "desktop.aiWindow.library.servers.intro": "MCP servers give agents tools. Add a server once here, then turn it on for each agent.",
+      "desktop.aiWindow.library.servers.name": "Name",
+      "desktop.aiWindow.library.servers.namePlaceholder": "The name agents see",
+      "desktop.aiWindow.library.servers.nameTaken": "Name in library",
+      "desktop.aiWindow.library.servers.runsAs": "Connection",
+      "desktop.aiWindow.library.servers.secretsNote": "The library doesn't keep environment variables or headers. Keep secrets in each agent's own configuration.",
+      "desktop.aiWindow.library.servers.url": "URL",
+      "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
+      "desktop.aiWindow.library.skills": "Skills",
+      "desktop.aiWindow.library.skills.confirmRemoveText": "Its folder is deleted from the library and its links in {agents} are removed.",
+      "desktop.aiWindow.library.skills.confirmRemoveTextNone": "Its folder is deleted from the library.",
+      "desktop.aiWindow.library.skills.confirmRemoveTitle": "Remove the “{name}” skill?",
+      "desktop.aiWindow.library.skills.emptyText": "Import a skill folder, then link it into any agent.",
+      "desktop.aiWindow.library.skills.emptyTitle": "No skills in the library",
+      "desktop.aiWindow.library.skills.import": "Import Folder…",
+      "desktop.aiWindow.library.skills.intro": "Skills are folders of instructions and files an agent loads when a task needs them. The library keeps one copy and links it into each agent.",
+      "desktop.aiWindow.library.skills.link": "Linked Elsewhere",
+      "desktop.aiWindow.library.skills.nameTaken": "Name in library",
+      "desktop.aiWindow.library.skills.noDescription": "No description",
+      "desktop.aiWindow.library.skills.unreadable": "Lithe couldn't read {agent}'s skills folder.",
+      "desktop.aiWindow.library.state.absent": "No file",
+      "desktop.aiWindow.library.state.current": "Up to date",
+      "desktop.aiWindow.library.state.empty": "Empty",
+      "desktop.aiWindow.library.state.other": "Other text",
+      "desktop.aiWindow.library.state.tooLarge": "Too large",
+      "desktop.aiWindow.library.state.unreadable": "Unreadable",
+      "desktop.aiWindow.library.state.written": "Out of date",
+      "desktop.aiWindow.library.transport.http": "HTTP",
+      "desktop.aiWindow.library.transport.sse": "SSE",
+      "desktop.aiWindow.library.transport.stdio": "Command (stdio)",
+      "desktop.aiWindow.library.unread": "Lithe couldn't read the configuration of {agents}.",
+      "desktop.aiWindow.refresh": "Refresh",
+      "desktop.aiWindow.retry": "Try Again",
+      "desktop.aiWindow.save": "Save",
+      "desktop.aiWindow.sessions": "Sessions",
+      "desktop.aiWindow.sessions.all": "All",
+      "desktop.aiWindow.sessions.clearSearch": "Clear Search",
+      "desktop.aiWindow.sessions.count": "{count} sessions",
+      "desktop.aiWindow.sessions.countOne": "1 session",
+      "desktop.aiWindow.sessions.detailAgent": "Agent",
+      "desktop.aiWindow.sessions.detailFolder": "Folder",
+      "desktop.aiWindow.sessions.detailID": "Session ID",
+      "desktop.aiWindow.sessions.detailMessages": "Messages",
+      "desktop.aiWindow.sessions.detailModel": "Model",
+      "desktop.aiWindow.sessions.detailSubagents": "Subagents",
+      "desktop.aiWindow.sessions.detailTime": "Time",
+      "desktop.aiWindow.sessions.emptyText": "Conversations with agents appear here once they start.",
+      "desktop.aiWindow.sessions.emptyTitle": "No sessions yet",
+      "desktop.aiWindow.sessions.found": "{count} found",
+      "desktop.aiWindow.sessions.foundOne": "1 found",
+      "desktop.aiWindow.sessions.messages": "{count} messages",
+      "desktop.aiWindow.sessions.messagesOne": "1 message",
+      "desktop.aiWindow.sessions.noFolder": "No folder",
+      "desktop.aiWindow.sessions.noMatchText": "Try other words.",
+      "desktop.aiWindow.sessions.noMatchTitle": "No sessions match “{query}”",
+      "desktop.aiWindow.sessions.results": "Results",
+      "desktop.aiWindow.sessions.resume": "Resume",
+      "desktop.aiWindow.sessions.search": "Search sessions",
+      "desktop.aiWindow.sessions.showRequests": "Show Requests",
+      "desktop.aiWindow.sessions.subagents": "{count} subagents",
+      "desktop.aiWindow.sessions.subagentsOne": "1 subagent",
+      "desktop.aiWindow.showMore": "Show More",
+      "desktop.aiWindow.title": "AI Management",
+      "desktop.aiWindow.unit.daysHours": "{days} d {hours} h",
+      "desktop.aiWindow.unit.hoursMinutes": "{hours} h {minutes} min",
+      "desktop.aiWindow.unit.milliseconds": "{value} ms",
+      "desktop.aiWindow.unit.minutes": "{minutes} min {seconds} s",
+      "desktop.aiWindow.unit.minutesShort": "{minutes} min",
+      "desktop.aiWindow.unit.seconds": "{value} s",
+      "desktop.aiWindow.unit.tokensPerSecond": "{value} tok/s",
+      "desktop.aiWindow.unit.tokensPerSecondAtLeast": "≥ {value} tok/s",
+      "desktop.aiWindow.usage": "Usage",
+      "desktop.aiWindow.usage.agents": "Agents",
+      "desktop.aiWindow.usage.asOf": "As of {time}",
+      "desktop.aiWindow.usage.barTip": "{when} · Tokens: {tokens} · Calls: {calls}",
+      "desktop.aiWindow.usage.byDay": "Tokens by Day",
+      "desktop.aiWindow.usage.byWeek": "Tokens by Week",
+      "desktop.aiWindow.usage.cacheRead": "Cache Reads",
+      "desktop.aiWindow.usage.calls": "Calls",
+      "desktop.aiWindow.usage.callsCount": "{count} calls",
+      "desktop.aiWindow.usage.callsCountOne": "1 call",
+      "desktop.aiWindow.usage.clearSession": "Show All Sessions",
+      "desktop.aiWindow.usage.columnAgent": "Agent",
+      "desktop.aiWindow.usage.columnCacheWrite": "Cache Write",
+      "desktop.aiWindow.usage.columnDuration": "Duration",
+      "desktop.aiWindow.usage.columnEffort": "Effort",
+      "desktop.aiWindow.usage.columnFirstToken": "First Token",
+      "desktop.aiWindow.usage.columnHitRate": "Hit Rate",
+      "desktop.aiWindow.usage.columnInput": "Input",
+      "desktop.aiWindow.usage.columnOutput": "Output",
+      "desktop.aiWindow.usage.columnProvider": "Provider",
+      "desktop.aiWindow.usage.columnRequested": "Requested",
+      "desktop.aiWindow.usage.columnServed": "Served",
+      "desktop.aiWindow.usage.columnSpeed": "Speed",
+      "desktop.aiWindow.usage.columnStatus": "Status",
+      "desktop.aiWindow.usage.columnTime": "Time",
+      "desktop.aiWindow.usage.cost": "Cost",
+      "desktop.aiWindow.usage.costApproximate": "≈ {cost}",
+      "desktop.aiWindow.usage.costNote": "At API prices, not your bill",
+      "desktop.aiWindow.usage.detailCompaction": "Compaction",
+      "desktop.aiWindow.usage.detailCompactionYes": "Yes",
+      "desktop.aiWindow.usage.detailContextWindow": "Context Window",
+      "desktop.aiWindow.usage.detailDirectory": "Folder",
+      "desktop.aiWindow.usage.detailRequestID": "Request ID",
+      "desktop.aiWindow.usage.detailSession": "Session",
+      "desktop.aiWindow.usage.detailThread": "Thread",
+      "desktop.aiWindow.usage.detailTime": "Time",
+      "desktop.aiWindow.usage.emptyText": "Requests agents make appear here.",
+      "desktop.aiWindow.usage.emptyTitle": "No usage in this period",
+      "desktop.aiWindow.usage.failed": "Failed",
+      "desktop.aiWindow.usage.failedCount": "{count} failed",
+      "desktop.aiWindow.usage.filterAll": "All",
+      "desktop.aiWindow.usage.filterFailed": "Failed",
+      "desktop.aiWindow.usage.hitRate": "{rate} hit rate",
+      "desktop.aiWindow.usage.hitRateInline": "{rate} hit",
+      "desktop.aiWindow.usage.inOut": "{input} in · {output} out",
+      "desktop.aiWindow.usage.medianSpeed": "Median {speed}",
+      "desktop.aiWindow.usage.models": "Models",
+      "desktop.aiWindow.usage.newer": "Newer",
+      "desktop.aiWindow.usage.noCache": "No cache reads",
+      "desktop.aiWindow.usage.noFailedRequests": "No failed requests in this period.",
+      "desktop.aiWindow.usage.noModel": "Unknown model",
+      "desktop.aiWindow.usage.noPrompt": "No prompt",
+      "desktop.aiWindow.usage.noRequests": "No requests in this period.",
+      "desktop.aiWindow.usage.noneFailed": "None failed",
+      "desktop.aiWindow.usage.older": "Older",
+      "desktop.aiWindow.usage.output": "Output",
+      "desktop.aiWindow.usage.overview": "Overview",
+      "desktop.aiWindow.usage.pageRange": "{from}–{to} of {total}",
+      "desktop.aiWindow.usage.peak": "Peak {tokens}",
+      "desktop.aiWindow.usage.period24h": "24 Hours",
+      "desktop.aiWindow.usage.period30d": "30 Days",
+      "desktop.aiWindow.usage.period7d": "7 Days",
+      "desktop.aiWindow.usage.periodAll": "All Time",
+      "desktop.aiWindow.usage.periodToday": "Today",
+      "desktop.aiWindow.usage.prompt": "Prompt",
+      "desktop.aiWindow.usage.reasoning": "Reasoning",
+      "desktop.aiWindow.usage.reasoningNote": "Counted in output",
+      "desktop.aiWindow.usage.requests": "Requests",
+      "desktop.aiWindow.usage.resetsIn": "Resets in {time}",
+      "desktop.aiWindow.usage.sessionFilter": "Session: {name}",
+      "desktop.aiWindow.usage.sessionRequests": "Requests in This Session",
+      "desktop.aiWindow.usage.sessions": "Sessions",
+      "desktop.aiWindow.usage.succeeded": "Succeeded",
+      "desktop.aiWindow.usage.tokens": "Tokens",
+      "desktop.aiWindow.usage.tokensLine": "{input} in · {output} out · {cached} cached",
+      "desktop.aiWindow.usage.used": "{percent} used",
+      "desktop.aiWindow.usage.weekOf": "Week of {date}",
+      "desktop.aiWindow.usage.windowDays": "{count}-day window",
+      "desktop.aiWindow.usage.windowHours": "{count}-hour window",
+      "desktop.aiWindow.usage.windowMinutes": "{count}-minute window"
+    },
+    "zh-CN": {
+      "desktop.aiWindow.cancel": "取消",
+      "desktop.aiWindow.copy": "复制",
+      "desktop.aiWindow.dismiss": "关闭",
+      "desktop.aiWindow.error.agentSkillExists": "Agent 已有同名的自有 Skill。",
+      "desktop.aiWindow.error.brokenLink": "配置文件是一个指向不存在目标的链接。",
+      "desktop.aiWindow.error.editNotApplied": "重新读取文件时没有看到插件所做的修改。",
+      "desktop.aiWindow.error.failed": "操作失败（{code}）。",
+      "desktop.aiWindow.error.fileChanged": "写入期间文件被其他程序修改，请重试。",
+      "desktop.aiWindow.error.instructionsOff": "这个 Agent 没有使用共用指令，请先打开。",
+      "desktop.aiWindow.error.invalidLibrary": "资源库内容不符合规则，未保存。",
+      "desktop.aiWindow.error.invalidSkillDirectory": "请按完整路径选择 Skill 所在的文件夹。",
+      "desktop.aiWindow.error.invalidSkillName": "Skill 名称须为 1–64 个英文字母、数字、“.”、“_”或“-”，且不能以“.”开头。",
+      "desktop.aiWindow.error.linkFailed": "无法创建链接。在 Windows 上创建链接需要开启开发者模式或以管理员身份运行。",
+      "desktop.aiWindow.error.noInstructions": "这个 Agent 没有指令文件。",
+      "desktop.aiWindow.error.noSkills": "这个 Agent 没有 Skills 文件夹。",
+      "desktop.aiWindow.error.noTarget": "Agent 插件没有为这类条目指定文件。",
+      "desktop.aiWindow.error.notEditable": "Agent 插件不能编辑它的配置。",
+      "desktop.aiWindow.error.notGranted": "Agent 插件没有获得修改 Agent 配置的授权。",
+      "desktop.aiWindow.error.notInAgent": "Agent 自己的配置里没有这一项，它是由 Agent 自行安装的。",
+      "desktop.aiWindow.error.notLibraryLink": "这一项不是指向资源库的链接。",
+      "desktop.aiWindow.error.notOwnSkill": "这个 Skill 是链接，不是 Agent 自己的文件夹。",
+      "desktop.aiWindow.error.notSkill": "文件夹里没有可读取的 SKILL.md。",
+      "desktop.aiWindow.error.otherInstructions": "文件里有不是 Lithe 写入的内容，需要用“替换文件”覆盖。",
+      "desktop.aiWindow.error.revisionChanged": "读取后资源库已被修改，重新载入后请再次保存。",
+      "desktop.aiWindow.error.skillExists": "资源库里已有同名 Skill。",
+      "desktop.aiWindow.error.skillTooLarge": "Skill 过大：超过 1024 个文件、16 MiB 或 16 层文件夹。",
+      "desktop.aiWindow.error.timeout": "请求超时。",
+      "desktop.aiWindow.error.unknownItem": "资源库里已没有这一项。",
+      "desktop.aiWindow.error.unreadable": "无法读取文件。",
+      "desktop.aiWindow.error.unsupportedEvent": "这个 Agent 不支持这个事件的 Hook。",
+      "desktop.aiWindow.groupInsights": "分析",
+      "desktop.aiWindow.groupWork": "工作",
+      "desktop.aiWindow.library": "资源库",
+      "desktop.aiWindow.library.bringIn": "加入资源库",
+      "desktop.aiWindow.library.chip.hookUnsupported": "{agent} 不支持这个事件的 Hook。",
+      "desktop.aiWindow.library.chip.notEditable": "{agent} 的插件不能修改它的配置。",
+      "desktop.aiWindow.library.chip.off": "未在 {agent} 中启用，点击启用。",
+      "desktop.aiWindow.library.chip.on": "已在 {agent} 中启用，点击停用。",
+      "desktop.aiWindow.library.chip.serverConflict": "{agent} 已有同名服务器，点击替换。",
+      "desktop.aiWindow.library.chip.serverUnsupported": "{agent} 不支持这种连接方式的服务器。",
+      "desktop.aiWindow.library.chip.skillConflict": "{agent} 已有同名的自有 Skill。",
+      "desktop.aiWindow.library.chip.unread": "无法读取 {agent} 的配置。",
+      "desktop.aiWindow.library.chooseSkill": "选择 Skill 文件夹",
+      "desktop.aiWindow.library.confirmRemoveFromAgentText": "会从 Agent 自己的配置文件中删除它，资源库不受影响。",
+      "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "从 {agent} 移除“{name}”？",
+      "desktop.aiWindow.library.confirmRemoveText": "它也会在 {agents} 中停用。",
+      "desktop.aiWindow.library.confirmRemoveTextNone": "没有 Agent 在使用它。",
+      "desktop.aiWindow.library.hooks": "Hooks",
+      "desktop.aiWindow.library.hooks.add": "添加 Hook",
+      "desktop.aiWindow.library.hooks.addTitle": "添加 Hook",
+      "desktop.aiWindow.library.hooks.command": "命令",
+      "desktop.aiWindow.library.hooks.confirmRemoveTitle": "移除 {event} Hook？",
+      "desktop.aiWindow.library.hooks.edit": "编辑 {event} Hook",
+      "desktop.aiWindow.library.hooks.editTitle": "编辑 Hook",
+      "desktop.aiWindow.library.hooks.emptyText": "Hook 会在某个事件发生时运行命令，例如工具运行之前。",
+      "desktop.aiWindow.library.hooks.emptyTitle": "资源库中还没有 Hook",
+      "desktop.aiWindow.library.hooks.event": "事件",
+      "desktop.aiWindow.library.hooks.eventPlaceholder": "输入或选择事件",
+      "desktop.aiWindow.library.hooks.intro": "Hook 会在 Agent 工作到某个事件时运行命令。为每个 Hook 选择要运行它的 Agent。",
+      "desktop.aiWindow.library.hooks.matcher": "匹配条件",
+      "desktop.aiWindow.library.hooks.matcherPlaceholder": "可选，例如工具名称",
+      "desktop.aiWindow.library.hooks.timeout": "超时（秒）",
+      "desktop.aiWindow.library.hooks.timeoutPlaceholder": "Agent 默认值",
+      "desktop.aiWindow.library.hooks.timeoutTag": "超时 {seconds} 秒",
+      "desktop.aiWindow.library.inAgents": "仅在 Agent 中",
+      "desktop.aiWindow.library.inAgentsNote": "在 Agent 自己的配置中找到，尚未加入资源库",
+      "desktop.aiWindow.library.inLibrary": "资源库中",
+      "desktop.aiWindow.library.installedBy": "由 {provider} 安装",
+      "desktop.aiWindow.library.installedByAgent": "由 Agent 安装",
+      "desktop.aiWindow.library.instructions": "指令",
+      "desktop.aiWindow.library.instructions.activate": "使用这组指令",
+      "desktop.aiWindow.library.instructions.agents": "Agent",
+      "desktop.aiWindow.library.instructions.agentsNote": "每个 Agent 把正在使用的指令写入自己的指令文件",
+      "desktop.aiWindow.library.instructions.bar.discard": "放弃",
+      "desktop.aiWindow.library.instructions.bar.save": "保存",
+      "desktop.aiWindow.library.instructions.bar.saving": "正在保存…",
+      "desktop.aiWindow.library.instructions.bar.unsaved": "指令有未保存的修改",
+      "desktop.aiWindow.library.instructions.confirmReplaceText": "{path} 中有不是 Lithe 写入的内容，替换后这些内容会被覆盖。",
+      "desktop.aiWindow.library.instructions.confirmReplaceTitle": "替换 {agent} 的指令？",
+      "desktop.aiWindow.library.instructions.emptySet": "还没有内容",
+      "desktop.aiWindow.library.instructions.emptyText": "写一份指令，供所有 Agent 共用。",
+      "desktop.aiWindow.library.instructions.emptyTitle": "还没有指令集",
+      "desktop.aiWindow.library.instructions.follow": "为 {agent} 使用共用指令",
+      "desktop.aiWindow.library.instructions.inUse": "使用中",
+      "desktop.aiWindow.library.instructions.intro": "指令集是每个 Agent 开始工作时读取的文字，同一时间只使用一组。",
+      "desktop.aiWindow.library.instructions.newSet": "新建指令集",
+      "desktop.aiWindow.library.instructions.noAgents": "没有 Agent 提供指令文件。",
+      "desktop.aiWindow.library.instructions.notSaved": "未保存",
+      "desktop.aiWindow.library.instructions.note": "按 {shortcut} 保存",
+      "desktop.aiWindow.library.instructions.own": "仅给 {agent} 的指令",
+      "desktop.aiWindow.library.instructions.ownPlaceholder": "附加在共用指令之后",
+      "desktop.aiWindow.library.instructions.removeSet": "删除指令集",
+      "desktop.aiWindow.library.instructions.removeSetAsk": "删除这组指令？",
+      "desktop.aiWindow.library.instructions.replace": "替换文件",
+      "desktop.aiWindow.library.instructions.setName": "名称",
+      "desktop.aiWindow.library.instructions.setText": "指令内容",
+      "desktop.aiWindow.library.instructions.setTextPlaceholder": "用 Markdown 编写指令",
+      "desktop.aiWindow.library.instructions.shared": "共用指令",
+      "desktop.aiWindow.library.instructions.untitled": "未命名",
+      "desktop.aiWindow.library.instructions.use": "使用 {name}",
+      "desktop.aiWindow.library.instructions.write": "写入文件",
+      "desktop.aiWindow.library.newSetName": "指令 {number}",
+      "desktop.aiWindow.library.noAgents": "没有已安装的 Agent 插件向 Lithe 提供配置。",
+      "desktop.aiWindow.library.notGranted": "{agents} 的插件还没有获得修改 Agent 配置的授权，可在插件权限中允许。",
+      "desktop.aiWindow.library.problem.args": "最多 64 个参数，每行一个。",
+      "desktop.aiWindow.library.problem.command": "请填写启动服务器的命令。",
+      "desktop.aiWindow.library.problem.event": "事件名称须为 1–64 个英文字母、数字或下划线。",
+      "desktop.aiWindow.library.problem.extra": "单个 Agent 的指令最多 64 KiB。",
+      "desktop.aiWindow.library.problem.full": "资源库已满：服务器和 Hook 各最多 256 个，指令集最多 64 组。",
+      "desktop.aiWindow.library.problem.hookCommand": "请填写 Hook 要运行的命令。",
+      "desktop.aiWindow.library.problem.name": "名称须为 1–128 个字符，首尾不能有空格。",
+      "desktop.aiWindow.library.problem.nameTaken": "资源库里已有同名服务器。",
+      "desktop.aiWindow.library.problem.setText": "一组指令最多 256 KiB。",
+      "desktop.aiWindow.library.problem.timeout": "请填写 1 到 86400 之间的整数秒。",
+      "desktop.aiWindow.library.problem.tooLong": "命令、参数、URL 和匹配条件各最多 4 KiB。",
+      "desktop.aiWindow.library.problem.url": "URL 必须以 http:// 或 https:// 开头。",
+      "desktop.aiWindow.library.remove": "移除",
+      "desktop.aiWindow.library.removeFromAgent": "从 {agent} 移除",
+      "desktop.aiWindow.library.replace": "替换",
+      "desktop.aiWindow.library.separator": "、",
+      "desktop.aiWindow.library.servers": "MCP 服务器",
+      "desktop.aiWindow.library.servers.add": "添加服务器",
+      "desktop.aiWindow.library.servers.addTitle": "添加 MCP 服务器",
+      "desktop.aiWindow.library.servers.args": "参数（每行一个）",
+      "desktop.aiWindow.library.servers.command": "命令",
+      "desktop.aiWindow.library.servers.commandPlaceholder": "启动服务器的程序",
+      "desktop.aiWindow.library.servers.confirmRemoveTitle": "从资源库移除“{name}”？",
+      "desktop.aiWindow.library.servers.confirmReplaceText": "会用资源库中的服务器替换 {agent} 自己的同名服务器，原有的环境变量和请求头将被丢弃。",
+      "desktop.aiWindow.library.servers.confirmReplaceTitle": "替换 {agent} 中的“{name}”？",
+      "desktop.aiWindow.library.servers.edit": "编辑 {name}",
+      "desktop.aiWindow.library.servers.editTitle": "编辑 MCP 服务器",
+      "desktop.aiWindow.library.servers.emptyText": "添加一次 MCP 服务器，即可为任意 Agent 启用。",
+      "desktop.aiWindow.library.servers.emptyTitle": "资源库中还没有 MCP 服务器",
+      "desktop.aiWindow.library.servers.env": "环境变量：{names}",
+      "desktop.aiWindow.library.servers.hasSecrets": "含密钥",
+      "desktop.aiWindow.library.servers.headers": "请求头：{names}",
+      "desktop.aiWindow.library.servers.intro": "MCP 服务器为 Agent 提供工具。在这里添加一次，再为每个 Agent 启用。",
+      "desktop.aiWindow.library.servers.name": "名称",
+      "desktop.aiWindow.library.servers.namePlaceholder": "Agent 看到的名称",
+      "desktop.aiWindow.library.servers.nameTaken": "资源库中有同名项",
+      "desktop.aiWindow.library.servers.runsAs": "连接方式",
+      "desktop.aiWindow.library.servers.secretsNote": "资源库不保存环境变量和请求头，密钥请留在各 Agent 自己的配置中。",
+      "desktop.aiWindow.library.servers.url": "URL",
+      "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
+      "desktop.aiWindow.library.skills": "Skills",
+      "desktop.aiWindow.library.skills.confirmRemoveText": "会从资源库删除它的文件夹，并移除 {agents} 中指向它的链接。",
+      "desktop.aiWindow.library.skills.confirmRemoveTextNone": "会从资源库删除它的文件夹。",
+      "desktop.aiWindow.library.skills.confirmRemoveTitle": "移除 Skill“{name}”？",
+      "desktop.aiWindow.library.skills.emptyText": "导入一个 Skill 文件夹，然后链接到任意 Agent。",
+      "desktop.aiWindow.library.skills.emptyTitle": "资源库中还没有 Skill",
+      "desktop.aiWindow.library.skills.import": "导入文件夹…",
+      "desktop.aiWindow.library.skills.intro": "Skill 是 Agent 在任务需要时加载的指令和文件所在的文件夹。资源库只保留一份，并链接到各个 Agent。",
+      "desktop.aiWindow.library.skills.link": "链接到别处",
+      "desktop.aiWindow.library.skills.nameTaken": "资源库中有同名项",
+      "desktop.aiWindow.library.skills.noDescription": "没有描述",
+      "desktop.aiWindow.library.skills.unreadable": "无法读取 {agent} 的 Skills 文件夹。",
+      "desktop.aiWindow.library.state.absent": "没有文件",
+      "desktop.aiWindow.library.state.current": "已是最新",
+      "desktop.aiWindow.library.state.empty": "空文件",
+      "desktop.aiWindow.library.state.other": "有其他内容",
+      "desktop.aiWindow.library.state.tooLarge": "文件过大",
+      "desktop.aiWindow.library.state.unreadable": "无法读取",
+      "desktop.aiWindow.library.state.written": "需要更新",
+      "desktop.aiWindow.library.transport.http": "HTTP",
+      "desktop.aiWindow.library.transport.sse": "SSE",
+      "desktop.aiWindow.library.transport.stdio": "命令（stdio）",
+      "desktop.aiWindow.library.unread": "无法读取 {agents} 的配置。",
+      "desktop.aiWindow.refresh": "刷新",
+      "desktop.aiWindow.retry": "重试",
+      "desktop.aiWindow.save": "保存",
+      "desktop.aiWindow.sessions": "会话",
+      "desktop.aiWindow.sessions.all": "全部",
+      "desktop.aiWindow.sessions.clearSearch": "清除搜索",
+      "desktop.aiWindow.sessions.count": "{count} 个会话",
+      "desktop.aiWindow.sessions.countOne": "1 个会话",
+      "desktop.aiWindow.sessions.detailAgent": "Agent",
+      "desktop.aiWindow.sessions.detailFolder": "文件夹",
+      "desktop.aiWindow.sessions.detailID": "会话 ID",
+      "desktop.aiWindow.sessions.detailMessages": "消息",
+      "desktop.aiWindow.sessions.detailModel": "模型",
+      "desktop.aiWindow.sessions.detailSubagents": "子代理",
+      "desktop.aiWindow.sessions.detailTime": "时间",
+      "desktop.aiWindow.sessions.emptyText": "与 Agent 的对话开始后会显示在这里。",
+      "desktop.aiWindow.sessions.emptyTitle": "还没有会话",
+      "desktop.aiWindow.sessions.found": "找到 {count} 个",
+      "desktop.aiWindow.sessions.foundOne": "找到 1 个",
+      "desktop.aiWindow.sessions.messages": "{count} 条消息",
+      "desktop.aiWindow.sessions.messagesOne": "1 条消息",
+      "desktop.aiWindow.sessions.noFolder": "没有文件夹",
+      "desktop.aiWindow.sessions.noMatchText": "换个关键词试试。",
+      "desktop.aiWindow.sessions.noMatchTitle": "没有与“{query}”匹配的会话",
+      "desktop.aiWindow.sessions.results": "搜索结果",
+      "desktop.aiWindow.sessions.resume": "继续",
+      "desktop.aiWindow.sessions.search": "搜索会话",
+      "desktop.aiWindow.sessions.showRequests": "查看请求",
+      "desktop.aiWindow.sessions.subagents": "{count} 个子代理",
+      "desktop.aiWindow.sessions.subagentsOne": "1 个子代理",
+      "desktop.aiWindow.showMore": "显示更多",
+      "desktop.aiWindow.title": "AI 管理",
+      "desktop.aiWindow.unit.daysHours": "{days} 天 {hours} 小时",
+      "desktop.aiWindow.unit.hoursMinutes": "{hours} 小时 {minutes} 分钟",
+      "desktop.aiWindow.unit.milliseconds": "{value} 毫秒",
+      "desktop.aiWindow.unit.minutes": "{minutes} 分 {seconds} 秒",
+      "desktop.aiWindow.unit.minutesShort": "{minutes} 分钟",
+      "desktop.aiWindow.unit.seconds": "{value} 秒",
+      "desktop.aiWindow.unit.tokensPerSecond": "{value} 令牌/秒",
+      "desktop.aiWindow.unit.tokensPerSecondAtLeast": "≥ {value} 令牌/秒",
+      "desktop.aiWindow.usage": "用量",
+      "desktop.aiWindow.usage.agents": "Agent",
+      "desktop.aiWindow.usage.asOf": "更新于 {time}",
+      "desktop.aiWindow.usage.barTip": "{when} · 令牌：{tokens} · 调用：{calls}",
+      "desktop.aiWindow.usage.byDay": "每日令牌",
+      "desktop.aiWindow.usage.byWeek": "每周令牌",
+      "desktop.aiWindow.usage.cacheRead": "缓存读取",
+      "desktop.aiWindow.usage.calls": "调用",
+      "desktop.aiWindow.usage.callsCount": "{count} 次调用",
+      "desktop.aiWindow.usage.callsCountOne": "1 次调用",
+      "desktop.aiWindow.usage.clearSession": "显示全部会话",
+      "desktop.aiWindow.usage.columnAgent": "Agent",
+      "desktop.aiWindow.usage.columnCacheWrite": "缓存写入",
+      "desktop.aiWindow.usage.columnDuration": "耗时",
+      "desktop.aiWindow.usage.columnEffort": "推理强度",
+      "desktop.aiWindow.usage.columnFirstToken": "首个令牌",
+      "desktop.aiWindow.usage.columnHitRate": "命中率",
+      "desktop.aiWindow.usage.columnInput": "输入",
+      "desktop.aiWindow.usage.columnOutput": "输出",
+      "desktop.aiWindow.usage.columnProvider": "供应商",
+      "desktop.aiWindow.usage.columnRequested": "请求模型",
+      "desktop.aiWindow.usage.columnServed": "实际模型",
+      "desktop.aiWindow.usage.columnSpeed": "速度",
+      "desktop.aiWindow.usage.columnStatus": "状态",
+      "desktop.aiWindow.usage.columnTime": "时间",
+      "desktop.aiWindow.usage.cost": "费用",
+      "desktop.aiWindow.usage.costApproximate": "约 {cost}",
+      "desktop.aiWindow.usage.costNote": "按 API 价格估算，并非实际账单",
+      "desktop.aiWindow.usage.detailCompaction": "压缩",
+      "desktop.aiWindow.usage.detailCompactionYes": "是",
+      "desktop.aiWindow.usage.detailContextWindow": "上下文窗口",
+      "desktop.aiWindow.usage.detailDirectory": "文件夹",
+      "desktop.aiWindow.usage.detailRequestID": "请求 ID",
+      "desktop.aiWindow.usage.detailSession": "会话",
+      "desktop.aiWindow.usage.detailThread": "线程",
+      "desktop.aiWindow.usage.detailTime": "时间",
+      "desktop.aiWindow.usage.emptyText": "Agent 发出的请求会显示在这里。",
+      "desktop.aiWindow.usage.emptyTitle": "这段时间没有用量",
+      "desktop.aiWindow.usage.failed": "失败",
+      "desktop.aiWindow.usage.failedCount": "{count} 次失败",
+      "desktop.aiWindow.usage.filterAll": "全部",
+      "desktop.aiWindow.usage.filterFailed": "失败",
+      "desktop.aiWindow.usage.hitRate": "命中率 {rate}",
+      "desktop.aiWindow.usage.hitRateInline": "命中 {rate}",
+      "desktop.aiWindow.usage.inOut": "输入 {input} · 输出 {output}",
+      "desktop.aiWindow.usage.medianSpeed": "中位 {speed}",
+      "desktop.aiWindow.usage.models": "模型",
+      "desktop.aiWindow.usage.newer": "较新",
+      "desktop.aiWindow.usage.noCache": "没有读取缓存",
+      "desktop.aiWindow.usage.noFailedRequests": "这段时间没有失败的请求。",
+      "desktop.aiWindow.usage.noModel": "未知模型",
+      "desktop.aiWindow.usage.noPrompt": "没有提问",
+      "desktop.aiWindow.usage.noRequests": "这段时间没有请求。",
+      "desktop.aiWindow.usage.noneFailed": "没有失败",
+      "desktop.aiWindow.usage.older": "较早",
+      "desktop.aiWindow.usage.output": "输出",
+      "desktop.aiWindow.usage.overview": "概览",
+      "desktop.aiWindow.usage.pageRange": "第 {from}–{to} 条，共 {total} 条",
+      "desktop.aiWindow.usage.peak": "峰值 {tokens}",
+      "desktop.aiWindow.usage.period24h": "24 小时",
+      "desktop.aiWindow.usage.period30d": "30 天",
+      "desktop.aiWindow.usage.period7d": "7 天",
+      "desktop.aiWindow.usage.periodAll": "全部",
+      "desktop.aiWindow.usage.periodToday": "今天",
+      "desktop.aiWindow.usage.prompt": "输入",
+      "desktop.aiWindow.usage.reasoning": "推理",
+      "desktop.aiWindow.usage.reasoningNote": "已计入输出",
+      "desktop.aiWindow.usage.requests": "请求",
+      "desktop.aiWindow.usage.resetsIn": "{time}后重置",
+      "desktop.aiWindow.usage.sessionFilter": "会话：{name}",
+      "desktop.aiWindow.usage.sessionRequests": "该会话的请求",
+      "desktop.aiWindow.usage.sessions": "会话",
+      "desktop.aiWindow.usage.succeeded": "成功",
+      "desktop.aiWindow.usage.tokens": "令牌",
+      "desktop.aiWindow.usage.tokensLine": "输入 {input} · 输出 {output} · 缓存 {cached}",
+      "desktop.aiWindow.usage.used": "已用 {percent}",
+      "desktop.aiWindow.usage.weekOf": "{date} 当周",
+      "desktop.aiWindow.usage.windowDays": "{count} 天窗口",
+      "desktop.aiWindow.usage.windowHours": "{count} 小时窗口",
+      "desktop.aiWindow.usage.windowMinutes": "{count} 分钟窗口"
+    }
+  }
+}
