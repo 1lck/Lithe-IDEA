@@ -207,8 +207,7 @@ func TestLogReloadsWhenTheExpiredLegacyBranchWasDeleted(t *testing.T) {
 	kernel.expireNext.Store(true)
 	logger := &faultLog{}
 	h.app.logSink = logger
-	op := operation{id: core.NewOperation(), trigger: "git.log.loadMore"}
-	h.app.within(op, func(a *App) { a.loadMoreLog(project) })
+	h.clickNamed(h.app.text.Git.LoadMore)
 	h.settleChain()
 	if project.log.reference != "" || project.log.moreFailed {
 		t.Fatalf("deleted branch did not reload the history: reference %q, pagination failed %t", project.log.reference, project.log.moreFailed)
@@ -218,16 +217,22 @@ func TestLogReloadsWhenTheExpiredLegacyBranchWasDeleted(t *testing.T) {
 	}
 	logger.mu.Lock()
 	defer logger.mu.Unlock()
-	var recoveries []recordedEvent
+	var actions, recoveries []recordedEvent
 	for _, entry := range logger.events {
+		if entry.event == "app.action.performed" && entry.fields["action"] == "git.log.loadMore" {
+			actions = append(actions, entry)
+		}
 		if entry.event == backgroundFailedEvent && entry.fields["operation"] == "git_history_filtered_read" {
 			recoveries = append(recoveries, entry)
 		}
 	}
-	if len(recoveries) != 1 || recoveries[0].op != op.id ||
+	if len(actions) != 1 || actions[0].op == "" || actions[0].fields["surface"] != string(surfaceButton) {
+		t.Fatalf("load-more action records = %+v, want one button operation", actions)
+	}
+	if len(recoveries) != 1 || recoveries[0].op != actions[0].op ||
 		recoveries[0].fields["error_code"] != string(core.CodeProcessFailed) ||
 		recoveries[0].fields["error"] != "lithe core: git.historyPage: The selected Git reference no longer exists. Reloaded all references. (process_failed)" {
-		t.Fatalf("filter reset records = %+v, want one recovery with operation %q", recoveries, op.id)
+		t.Fatalf("filter reset records = %+v, want one recovery with operation %q", recoveries, actions[0].op)
 	}
 }
 
@@ -494,6 +499,8 @@ func TestLogRetriesTheProjectionOfAnAlreadyReadPage(t *testing.T) {
 	if _, ok := h.findPageHit("initial"); ok {
 		t.Fatal("the failed projection published the new row")
 	}
+	logger := &opRecordingLog{}
+	h.app.logSink = logger
 	h.clickNamed(h.app.text.Git.Retry)
 	h.settleChain()
 	if _, ok := h.findPageHit("initial"); !ok {
@@ -501,6 +508,9 @@ func TestLogRetriesTheProjectionOfAnAlreadyReadPage(t *testing.T) {
 	}
 	if got := k.continuations.Load(); got != 1 {
 		t.Fatalf("retry requested another history page: got %d continuation requests, want 1", got)
+	}
+	if ops := logger.ops("app.action.performed"); len(ops) != 1 || ops[0] == "" {
+		t.Fatalf("retry operation IDs = %q, want one operation", ops)
 	}
 }
 

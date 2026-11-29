@@ -936,7 +936,11 @@ func (a *App) drawLogList(c ui.C, p *project) {
 		}
 	}
 	if s := area.ScrollState(); l.hasMore && s.Content > 0 && s.Offset+s.Viewport >= s.Content-logLoadMoreMargin {
-		a.loadMoreLog(p)
+		// Viva repaints after delivering the click. Let the footer's click handler
+		// start a page with its user operation before automatic paging runs again.
+		if _, clicking := c.Canvas().ClickTarget(); !clicking {
+			a.within(operation{}, func(a *App) { a.loadMoreLog(p) })
+		}
 	}
 }
 
@@ -979,6 +983,10 @@ func (a *App) drawLogFooter(c ui.C, p *project, footer ui.Box) {
 			ui.Text(c, g.LoadMoreFailed).Color(a.colors.Warning)
 			if ui.Button(c.Part("retry-more"), g.Retry).Ghost().Clicked() {
 				c.After(func() {
+					if a.project != p || p.logReads.retired || !l.projFailed && !l.moreFailed {
+						return
+					}
+					a.performed("git.log.retryMore", surfaceButton)
 					if l.projFailed {
 						a.reproject(p, 0)
 						return
@@ -994,7 +1002,13 @@ func (a *App) drawLogFooter(c ui.C, p *project, footer ui.Box) {
 			}
 		default:
 			if ui.Button(c.Part("load-more"), g.LoadMore).Ghost().Clicked() {
-				c.After(func() { a.loadMoreLog(p) })
+				c.After(func() {
+					if a.project != p || p.logReads.retired || l.loadingMore || !l.hasMore {
+						return
+					}
+					a.performed("git.log.loadMore", surfaceButton)
+					a.loadMoreLog(p)
+				})
 			}
 		}
 		ui.Spacer(c)
