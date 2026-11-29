@@ -146,11 +146,21 @@ func testLogFooterPaging(t *testing.T, click bool) {
 		ui.Column(c).Fill().Children(func() { a.drawLogList(c, p) })
 	}})
 	var footerID gfx.ID
+	var repaintOperation operation
 	driver, err := app.NewDriver(a.operating(app.Config{Width: 500, Height: 200, Paint: func(canvas *gfx.Canvas, size gfx.Size) {
 		// Both rows fit. Arm the read in the footer's event pass so earlier
 		// paints can expose the button without already starting the same page.
 		if target, clicked := canvas.ClickTarget(); clicked && target == footerID {
 			p.log.cursor = "next"
+		}
+		if repaintOperation.id != "" {
+			a.within(repaintOperation, func(a *App) {
+				page.Paint(canvas, size)
+				if a.op != repaintOperation {
+					t.Fatalf("repaint left operation %+v, want %+v", a.op, repaintOperation)
+				}
+			})
+			return
 		}
 		page.Paint(canvas, size)
 	}}), nil)
@@ -171,6 +181,7 @@ func testLogFooterPaging(t *testing.T, click bool) {
 		}
 	} else {
 		p.log.cursor = "next"
+		repaintOperation = operation{id: "unrelated-operation", trigger: "test.unrelated"}
 		if err := driver.Paint(); err != nil {
 			t.Fatal(err)
 		}
