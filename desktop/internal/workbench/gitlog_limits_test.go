@@ -10,7 +10,11 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 type pagingProjectionGate struct {
@@ -88,6 +92,75 @@ func TestLogPagingWaitsForTheCurrentProjection(t *testing.T) {
 	a.drain()
 	if l.hasMore || l.visibleRow("third") != 2 {
 		t.Fatalf("third page has more history or did not publish its row: %+v", l.graph.Rows)
+	}
+}
+
+type logFooterPagingKernel struct {
+	gitKernel
+	reads chan core.Origin
+}
+
+func (k logFooterPagingKernel) GitHistoryPage(ctx context.Context, _, _, _ string, _, _ int, _ ...string) (core.GitHistoryPage, error) {
+	select {
+	case k.reads <- core.OriginOf(ctx):
+		return core.GitHistoryPage{}, nil
+	case <-ctx.Done():
+		return core.GitHistoryPage{}, ctx.Err()
+	}
+}
+
+func TestLogFooterClickWinsOverAutomaticPaging(t *testing.T) {
+	kernel := logFooterPagingKernel{reads: make(chan core.Origin, 2)}
+	logger := &opRecordingLog{}
+	p := &project{ctx: t.Context(), git: gitState{loaded: true, status: core.GitStatus{RepositoryRoot: "repo"}}}
+	p.log.started, p.log.hasMore = true, true
+	p.log.commits = []core.GitCommit{{Hash: "first", Subject: "First commit"}}
+	p.log.byHash = indexCommits(p.log.commits)
+	p.log.setGraph(core.Graph{Rows: []core.GraphRow{{CommitHash: "first"}}})
+	a := &App{kernel: kernel, project: p, logSink: logger, text: i18n.For(i18n.English), theme: ui.LightTheme()}
+	waitForRead := func() {
+		t.Helper()
+		deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := a.tasks.running.WaitContext(deadline); err != nil {
+			t.Fatalf("waiting for the continuation request: %v", err)
+		}
+	}
+	t.Cleanup(waitForRead)
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
+		ui.Column(c).Fill().Children(func() { a.drawLogList(c, p) })
+	}})
+	var footerID gfx.ID
+	driver, err := app.NewDriver(a.operating(app.Config{Width: 500, Height: 200, Paint: func(canvas *gfx.Canvas, size gfx.Size) {
+		// Both rows fit. Arm the read in the footer's event pass so earlier
+		// paints can expose the button without already starting the same page.
+		if target, clicked := canvas.ClickTarget(); clicked && target == footerID {
+			p.log.cursor = "next"
+		}
+		page.Paint(canvas, size)
+	}}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	h := &harness{t: t, app: a, driver: driver}
+	if len(a.logView.graphHover.rows) != 1 {
+		t.Fatal("the viewport did not paint the commit row")
+	}
+	footer := h.pageHit(a.text.Git.LoadMore)
+	footerID = footer.ID
+	point := center(footer.Bounds)
+	if err := driver.Click(point.X, point.Y); err != nil {
+		t.Fatal(err)
+	}
+	waitForRead()
+	if got := len(kernel.reads); got != 1 {
+		t.Fatalf("read %d continuation pages, want one", got)
+	}
+	origin := <-kernel.reads
+	if ops := logger.ops("app.action.performed"); len(ops) != 1 || ops[0] == "" ||
+		origin != (core.Origin{Operation: ops[0], Trigger: "git.log.loadMore"}) {
+		t.Fatalf("continuation origin = %+v, button operations = %q", origin, ops)
 	}
 }
 
