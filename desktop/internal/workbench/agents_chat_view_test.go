@@ -51,7 +51,7 @@ func rowKinds(conversation *agentConversation) []agentRowKind {
 }
 
 // A completed turn folds its steps under the line saying how long it worked; its reply and the
-// files it changed stay out. Unfolded, a run of tool calls is one line that opens into them.
+// files it changed stay out. Unfolded, each step is a row of its own.
 func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 	conversation := workedTurn(true)
 	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowReply, agentRowActions}
@@ -66,23 +66,14 @@ func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 	}
 
 	conversation.toggleUnfolded(1)
-	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowThought, agentRowTools, agentRowReply, agentRowActions}
+	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
+		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply, agentRowActions}
 	if got := rowKinds(conversation); !slices.Equal(got, want) {
 		t.Fatalf("unfolded rows = %v, want %v", got, want)
 	}
-	tools := conversation.rows[3]
-	if tools.count != 4 {
-		t.Fatalf("the run covers %d tool calls, want 4", tools.count)
-	}
-
-	conversation.toggleOpened(conversation.transcript.Entries[tools.entry].Serial)
-	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowThought, agentRowTools,
-		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply, agentRowActions}
-	if got := rowKinds(conversation); !slices.Equal(got, want) {
-		t.Fatalf("opened rows = %v, want %v", got, want)
-	}
-	if !conversation.rows[4].nested {
-		t.Fatal("the calls of an opened run must be nested under it")
+	worked := conversation.rows[1]
+	if got := agentStepCount(conversation.transcript.Entries[worked.from:worked.entry]); got != 5 {
+		t.Fatalf("the turn took %d steps, want the thought and four tool calls", got)
 	}
 
 	files := agentChangedFiles(conversation.transcript.Entries)
@@ -91,12 +82,24 @@ func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 	}
 }
 
-// While its turn runs, the steps show as they come and the window says it works.
+// While its turn runs, its worked line says it works and its steps show as they come; before the
+// turn has any, a line at the end says it works.
 func TestAgentChatRowsShowARunningTurnsSteps(t *testing.T) {
 	conversation := workedTurn(false)
-	want := []agentRowKind{agentRowUser, agentRowThought, agentRowTools, agentRowReply, agentRowWorking}
+	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
+		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply}
 	if got := rowKinds(conversation); !slices.Equal(got, want) {
 		t.Fatalf("rows = %v, want %v", got, want)
+	}
+	if conversation.rows[1].entry >= 0 {
+		t.Fatal("the worked line of the turn in progress has no last reply")
+	}
+
+	waiting := liveConversation("agent-1")
+	waiting.transcript.AddPrompt("Fix the cart total")
+	waiting.transcript.PromptAccepted(1)
+	if got, want := rowKinds(waiting), []agentRowKind{agentRowUser, agentRowWorking}; !slices.Equal(got, want) {
+		t.Fatalf("rows before any step = %v, want %v", got, want)
 	}
 }
 
@@ -104,12 +107,12 @@ func TestAgentChatRowsShowARunningTurnsSteps(t *testing.T) {
 func TestAgentRowKeysStayWithTheirEntries(t *testing.T) {
 	conversation := workedTurn(false)
 	conversation.layRows()
-	reply := conversation.rowKey(3)
+	isReply := func(row agentRow) bool { return row.kind == agentRowReply }
+	reply := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply))
 	conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 	conversation.toggleUnfolded(1)
 	conversation.layRows()
-	at := slices.IndexFunc(conversation.rows, func(row agentRow) bool { return row.kind == agentRowReply })
-	if got := conversation.rowKey(at); got != reply {
+	if got := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply)); got != reply {
 		t.Fatalf("the reply's key moved from %d to %d", reply, got)
 	}
 	seen := map[int]bool{}
@@ -122,21 +125,30 @@ func TestAgentRowKeysStayWithTheirEntries(t *testing.T) {
 	}
 }
 
-func TestAgentToolsSummaryCountsEachKindOfWork(t *testing.T) {
-	entries := workedTurn(true).transcript.Entries[2:6]
+// Each step on the rail says what it did in the words of its kind; a call with no title is named
+// a tool call.
+func TestAgentStepVerbsAndTitles(t *testing.T) {
 	for _, tc := range []struct {
-		language i18n.Language
-		want     string
+		kind, en, zh string
 	}{
-		{i18n.English, "1 file read, 1 file changed and 2 commands run"},
-		{i18n.Chinese, "已读取 1 个文件、已修改 1 个文件 和 已运行 2 条命令"},
+		{"read", "Analyzed", "已分析"},
+		{"edit", "Edited", "已修改"},
+		{"execute", "Ran", "已运行"},
+		{"search", "Searched", "已搜索"},
+		{"other", "", ""},
 	} {
-		if got := agentToolsSummary(tc.language, entries); got != tc.want {
-			t.Errorf("%v summary = %q, want %q", tc.language, got, tc.want)
+		if got := agentStepVerb(i18n.English, tc.kind); got != tc.en {
+			t.Errorf("%s verb = %q, want %q", tc.kind, got, tc.en)
+		}
+		if got := agentStepVerb(i18n.Chinese, tc.kind); got != tc.zh {
+			t.Errorf("%s verb in Chinese = %q, want %q", tc.kind, got, tc.zh)
 		}
 	}
-	if got := agentToolsSummary(i18n.English, entries[1:3]); got != "2 commands run" {
-		t.Errorf("summary of two commands = %q", got)
+	if got := agentToolTitle(i18n.English, agents.Entry{ToolKind: "other"}); got != "Tool call" {
+		t.Errorf("untitled call = %q, want Tool call", got)
+	}
+	if got := agentToolTitle(i18n.English, agents.Entry{Title: "go test"}); got != "go test" {
+		t.Errorf("titled call = %q, want its title", got)
 	}
 }
 
@@ -446,7 +458,7 @@ func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	conversation.prompt = "a draft"
 	h, kernel := showAgentConversationWith(t, conversation)
 	h.shownText("Explored 5 steps · Changed 1 file · 17m 7s")
-	h.shownText("Files changed (1)")
+	h.shownText("Changed files (1)")
 
 	h.clickNamed("Regenerate")
 	h.settleUntil("the prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
@@ -506,8 +518,9 @@ func sessionSettingsWithMode(model, effort, mode string) []agents.ConfigOption {
 	})
 }
 
-// The tool window names the model and the permission mode on one pill; an editor tab gives each
-// setting its own pill, and the mode's opens the page of the modes.
+// The tool window names the model and the permission mode on one pill; an editor tab at least 540
+// wide gives each setting its own pill, and the mode's opens the page of the modes. A narrower tab
+// keeps the one pill, as the prototype's compact tier does.
 func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
 	conversation := sampleAgentConversation()
 	conversation.transcript.Apply(agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
@@ -520,6 +533,14 @@ func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
 	}
 
 	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.openInEditor"))
+	h.settle()
+	// Beside the project tree and the tool window the editor area of a 1280 window is under 540.
+	if _, ok := h.findPageHit("Model A · Ask"); !ok {
+		t.Fatal("a narrow editor tab does not keep the one settings pill")
+	}
+	if err := h.driver.Resize(1600, 900); err != nil {
+		t.Fatal(err)
+	}
 	h.settle()
 	for _, pill := range []string{"Model A", "Medium", "Ask"} {
 		if _, ok := h.findPageHit(pill); !ok {
