@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
@@ -72,6 +74,14 @@ type agentMarkdown struct {
 	highlighted uint64
 }
 
+const (
+	// agentCodeCopyMargin is the space between a code block's copy button and the block's top
+	// and right edges.
+	agentCodeCopyMargin = 5
+	// agentCodeCopyInset keeps the right side of a code block's lines clear of its copy button.
+	agentCodeCopyInset = 20 + 2*agentCodeCopyMargin
+)
+
 // agentMarkdownKey is what a layout of a reply depends on.
 type agentMarkdownKey struct {
 	width, size, lineHeight float32
@@ -89,13 +99,26 @@ type agentMarkdownSizer struct {
 func (s *agentMarkdownSizer) MeasureWidth(*ui.LayoutContext) float32 { return 0 }
 
 func (s *agentMarkdownSizer) PlaceWidth(ctx *ui.LayoutContext, bounds ui.Rect) {
-	if md := s.md; bounds.Width != md.width {
+	md := s.md
+	if bounds.Width != md.width {
 		md.width = bounds.Width
 		s.a.layoutAgentMarkdown(md)
 	}
 	if ctx.Count() > 0 {
 		ctx.SetX(0, bounds.X)
 		ctx.SetWidth(0, bounds.Width)
+	}
+	// The copy button of code block i is child i+1, in the block's top right corner. A button
+	// declared for a block the text no longer has takes no room.
+	codes := md.view.Codes()
+	for i := 1; i < ctx.Count(); i++ {
+		if i > len(codes) {
+			ctx.SetWidth(i, 0)
+			continue
+		}
+		code := codes[i-1].Bounds
+		ctx.SetWidth(i, ctx.Width(i))
+		ctx.SetX(i, bounds.X+code.X+code.Width-ctx.Width(i)-agentCodeCopyMargin)
 	}
 }
 
@@ -105,6 +128,15 @@ func (s *agentMarkdownSizer) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) 
 	if ctx.Count() > 0 {
 		ctx.SetY(0, bounds.Y)
 		ctx.SetHeight(0, bounds.Height)
+	}
+	codes := s.md.view.Codes()
+	for i := 1; i < ctx.Count(); i++ {
+		if i > len(codes) {
+			ctx.SetHeight(i, 0)
+			continue
+		}
+		ctx.SetY(i, bounds.Y+codes[i-1].Bounds.Y+agentCodeCopyMargin)
+		ctx.SetHeight(i, ctx.Height(i))
 	}
 }
 
@@ -127,6 +159,7 @@ func (a *App) agentMarkdownOf(conversation *agentConversation, serial uint64, so
 func (a *App) newAgentMarkdown(conversation *agentConversation) *agentMarkdown {
 	md := &agentMarkdown{owner: conversation, link: -1}
 	md.sizer = agentMarkdownSizer{a: a, md: md}
+	md.style.CodeInset = agentCodeCopyInset
 	md.style.Highlight = func(info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
 		return a.markdownCodeRuns(md.tokens, "", info, line, dst)
 	}
@@ -156,11 +189,18 @@ func (a *App) agentMarkdownBlock(c ui.C, md *agentMarkdown, complete bool) {
 		a.layoutAgentMarkdown(md)
 	}
 	var control ui.Box
+	lang := a.language()
 	ui.CustomLayout(c, &md.sizer).FillWidth().Children(func() {
 		md.id = ui.ID(c.Part("markdown"))
 		control = ui.Control(c.Part("markdown"), md.label, &md.input).
 			HitWith(md.id, md.label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText}).
 			Draw(md.draw)
+		for i, code := range md.view.Codes() {
+			if a.agentActionButton(c.KeyInt(i), i18n.Shared(lang, "desktop.agents.copyCode"), icons.Copy, false, "", false) {
+				text := code.Text
+				c.After(func() { a.copyAgentText(text) })
+			}
+		}
 	})
 	if control.Shortcut(ui.Primary, "c") {
 		if text := md.view.SelectedText(md.selection); text != "" {
@@ -175,16 +215,20 @@ func (a *App) agentMarkdownBlock(c ui.C, md *agentMarkdown, complete bool) {
 	}
 }
 
-// layoutAgentMarkdown lays the reply out at the width its row gave it, in the body font a point
-// larger than the window's with code in the editor's, when anything it depends on changed.
+// layoutAgentMarkdown lays the reply out at the width its row gave it, in the window's body font,
+// half a point larger and more widely spaced in an editor tab, with code in the editor's, when
+// anything it depends on changed.
 func (a *App) layoutAgentMarkdown(md *agentMarkdown) {
 	if md.canvas == nil || md.width <= 0 {
 		return
 	}
 	palette := a.hoverPalette()
-	size := a.theme.Metrics.FontSizeM + 1
+	size, spacing := a.theme.Metrics.FontSizeM, 1.58
+	if md.owner != nil && md.owner.tab != 0 {
+		size, spacing = a.theme.Metrics.FontSizeM+0.5, 1.65
+	}
 	key := agentMarkdownKey{
-		width: md.width, size: size, lineHeight: float32(math.Round(float64(size) * 1.6)),
+		width: md.width, size: size, lineHeight: float32(math.Round(float64(size) * spacing)),
 		face: a.fonts.editor.face, palette: palette.version, revision: md.revision, tokens: md.tokens != nil,
 	}
 	if md.laid == key {
@@ -201,22 +245,17 @@ func (a *App) layoutAgentMarkdown(md *agentMarkdown) {
 	}
 }
 
-// agentMarkdownLook colors a reply: code blocks on a quiet card with a border, inline code on a
-// faint purple pill, links in the accent color and code in the editor's colors.
+// agentMarkdownLook colors a reply: code blocks on a card with a faint border, inline code on the
+// raised surface, links in the accent's text color and code in the editor's colors.
 func (a *App) agentMarkdownLook() components.MarkdownLook {
 	look := components.MarkdownLookFor(a.theme)
-	dark := a.colors.Dark
-	look.Text, look.Muted, look.Link = a.colors.Text, a.colors.Subtle, a.colors.Accent
-	look.CodeFill = pick(dark, 0x2B2D30, 0xF7F8FA)
-	look.Line = pick(dark, 0x43454A, 0xDFE1E5)
-	purple := pick(dark, 0xB589EC, 0x834DF0)
-	purple.Alpha = 0.14
-	if dark {
-		purple.Alpha = 0.22
-	}
-	look.InlineCodeFill = purple
+	tones := a.agentTones()
+	look.Text, look.Muted, look.Link = a.colors.Text, a.colors.Subtle, tones.accentText
+	look.CodeFill = tones.surface1
+	look.Line = tones.line
+	look.InlineCodeFill = tones.surface2
 	look.Selection = a.colors.Selection
-	look.Radius = 10
+	look.Radius = agentChangedRadius
 	look.Code = a.hoverPalette().colors
 	return look
 }

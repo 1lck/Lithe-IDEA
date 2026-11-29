@@ -136,9 +136,11 @@ type agentHistory struct {
 	menu  string
 	popup agentHistoryPopup
 
-	rows     []agentHistoryRow
-	list     ui.ListState
-	previews agentPreviews
+	rows []agentHistoryRow
+	// list scrolls the rows in the History tab and railList in the rail of an editor tab, which
+	// both show at once.
+	list, railList ui.ListState
+	previews       agentPreviews
 	// record is the recorded session shown in place of the list, nil when the list shows.
 	record *agentRecord
 }
@@ -358,7 +360,7 @@ func (a *App) applyAgentHistory(request agentHistoryRequest, answer agentHistory
 	h.loading, h.loaded = false, true
 	h.searched = request.query
 	h.sessions, h.total, h.groupCounts, h.hits = answer.sessions, answer.total, answer.groupCounts, answer.hits
-	h.list = ui.ListState{}
+	h.list, h.railList = ui.ListState{}, ui.ListState{}
 	if answer.err != nil {
 		a.backgroundFailed("agents_history", answer.err)
 		h.failure = a.agentFailure(answer.err)

@@ -52,8 +52,8 @@ const (
 	agentThumbBitmap = 0x4167656e00000000
 	// agentChipHeight is the height of an attachment's chip, agentChipThumb the side of the
 	// thumbnail in it and agentChipNameWidth the widest its name gets.
-	agentChipHeight    = 26
-	agentChipThumb     = 18
+	agentChipHeight    = 22
+	agentChipThumb     = 16
 	agentChipNameWidth = 180
 )
 
@@ -360,25 +360,28 @@ func (a *App) agentAttachmentChip(c ui.C, p *project, lang i18n.Language, home, 
 		color = a.colors.Subtle
 	}
 	small := a.theme.Metrics.FontSizeS
-	ui.Row(c).Height(agentChipHeight).Shrink(1).MinWidth(0).Radius(6).Background(a.colors.Hover).
-		PadSides(0, 3, 0, 3).Gap(2).Items(ui.Center).Children(func() {
-		chip := ui.ButtonBase(c.Part("open"), name).Height(agentChipHeight - 4).Shrink(1).MinWidth(0).PadX(4).Gap(5).Radius(4).
-			Items(ui.Center).Tooltip(tooltip).Hover(ui.Look{}.Background(a.colors.Active)).Pressed(ui.Look{}.Background(a.colors.Active))
+	tones := a.agentTones()
+	code := strings.HasPrefix(name, "@")
+	ui.Row(c).Height(agentChipHeight).Shrink(1).MinWidth(0).Radius(6).Background(tones.surface2).
+		PadSides(0, 2, 0, 2).Gap(0).Items(ui.Center).Children(func() {
+		chip := ui.ButtonBase(c.Part("open"), name).Height(agentChipHeight - 4).Shrink(1).MinWidth(0).PadX(6).Gap(5).Radius(5).
+			Items(ui.Center).Tooltip(tooltip).Hover(ui.Look{}.Background(tones.active)).Pressed(ui.Look{}.Background(tones.active))
 		chip.Children(func() {
+			// A path reads as the code it names, in the code font with no icon; a picture shows
+			// itself, and a pasted picture's name is words.
 			switch {
 			case preview.kind == agentThumbImage && preview.bitmap.Pix != nil:
 				ui.Image(c, preview.bitmap).Size(agentChipThumb, agentChipThumb).Radius(4).Shrink(0)
 			case preview.kind == agentThumbImage:
-				ui.Icon(c, icons.Image).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-			case preview.kind == agentThumbFolder:
-				ui.Icon(c, fileicons.ForDirectory(filepath.Base(path), a.colors.Dark)).Size(14, 14).Shrink(0)
-			default:
-				ui.Icon(c, fileicons.ForFile(filepath.Base(path), a.colors.Dark)).Size(14, 14).Shrink(0)
+				ui.Icon(c, icons.Image).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
+			case !code && preview.kind == agentThumbFolder:
+				ui.Icon(c, fileicons.ForDirectory(filepath.Base(path), a.colors.Dark)).Size(13, 13).Shrink(0)
+			case !code:
+				ui.Icon(c, fileicons.ForFile(filepath.Base(path), a.colors.Dark)).Size(13, 13).Shrink(0)
 			}
 			label := ui.Text(c, name).FontSize(small).Color(color).Ellipsis().Shrink(1).MinWidth(0).MaxWidth(agentChipNameWidth)
-			if strings.HasPrefix(name, "@") {
-				// A path reads in the code font; a pasted picture's name is words.
-				label.Mono()
+			if code {
+				label.Mono().FontSize(small - 0.5)
 			}
 		})
 		if chip.Clicked() && preview.kind != agentThumbFolder && preview.kind != agentThumbMissing {
