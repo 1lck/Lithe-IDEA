@@ -284,6 +284,122 @@ func TestConflictingShortIDsHaveNoOwner(t *testing.T) {
 	}
 }
 
+func TestIdenticalShortIDDefinitionsAggregateIntoOneSharedTool(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	compilerHome := filepath.Join(home, "tools", "compiler-1.0")
+	execPath := filepath.Join(compilerHome, "bin", "cc")
+	writeExecutable(t, execPath)
+	canonicalExec := canonical(t, execPath)
+	manifestA := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.lithe.test.first","displayName":"First AI","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"fictional-cc"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"Compiler (\\d+(?:\\.\\d+)*)"},
+			"commands":["fictional-cc"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	manifestB := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.lithe.test.second","displayName":"Second AI","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"fictional-cc"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"Compiler (\\d+(?:\\.\\d+)*)"},
+			"commands":["fictional-cc"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	opts := fixtureOptions(home, "", map[string]string{canonicalExec: "Compiler 3.2.1\n"})
+	opts.Lookup = func(command string) (string, error) {
+		if command == "fictional-cc" {
+			return canonicalExec, nil
+		}
+		return "", errors.New("not found")
+	}
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifestB, manifestA}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Conflicts) != 0 {
+		t.Fatalf("unexpected conflicts = %+v", snapshot.Conflicts)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v, want 1 aggregated tool", snapshot.Tools)
+	}
+	tool := snapshot.Tools[0]
+	if tool.ID != "pkgmgr" || tool.Category != "package" {
+		t.Fatalf("tool = %+v", tool)
+	}
+	if len(tool.PluginIDs) != 2 || tool.PluginIDs[0] != "dev.lithe.test.first" || tool.PluginIDs[1] != "dev.lithe.test.second" {
+		t.Fatalf("PluginIDs = %+v", tool.PluginIDs)
+	}
+	if len(tool.PluginNames) != 2 || tool.PluginNames[0] != "First AI" || tool.PluginNames[1] != "Second AI" {
+		t.Fatalf("PluginNames = %+v", tool.PluginNames)
+	}
+	if tool.Effective == nil || tool.Effective.Version != "3.2.1" {
+		t.Fatalf("Effective = %+v", tool.Effective)
+	}
+}
+
+func TestEmptyScannedDirectoryDoesNotReportUnsafePath(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	// Create the scanned directory `.local` without any executable inside it.
+	if err := os.MkdirAll(filepath.Join(home, ".local"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.lithe.test.empty-scan","displayName":"Empty Scan","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":0},
+		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"dev.lithe.test.empty-scan:cli","displayName":"CLI",
+			"executableLayouts":[{"path":"bin/cli"}],
+			"executables":[{"id":"shell","kind":"command","command":"fictional-cli"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"CLI (\\d+(?:\\.\\d+)*)"},
+			"discovery":[{"root":{"kind":"home"},"pattern":".local"}],
+			"commands":["fictional-cli"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	opts := Options{
+		GlobalRoot:  t.TempDir(),
+		Platform:    PlatformName(runtime.GOOS),
+		Home:        home,
+		Environment: map[string]string{},
+		Lookup:      func(string) (string, error) { return "", errors.New("not found") },
+		Probe:       func(context.Context, string, []string) (string, int, error) { return "", 1, nil },
+	}
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifest}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v", snapshot.Tools)
+	}
+	if snapshot.Tools[0].Reason != "notFound" || snapshot.Tools[0].AutomaticReason != "notFound" {
+		t.Fatalf("reasons = (%q, %q), want notFound", snapshot.Tools[0].Reason, snapshot.Tools[0].AutomaticReason)
+	}
+	if len(snapshot.Tools[0].Skipped) != 0 {
+		t.Fatalf("empty scan left skipped entries: %+v", snapshot.Tools[0].Skipped)
+	}
+}
+
 func TestSavePinPreservesUnrelatedEntriesAndDetectsConflicts(t *testing.T) {
 	root := t.TempDir()
 	home := t.TempDir()

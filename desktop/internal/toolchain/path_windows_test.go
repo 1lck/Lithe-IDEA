@@ -127,3 +127,50 @@ func TestToolchainCandidatesUseNativeShellPathsInUserProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsBatchScriptCommandHomesAndProbe(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(t.TempDir(), "Program Files", "Fictional Node")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Upper-case .CMD extension exercises case-insensitive suffix matching on Windows.
+	cmdPath := filepath.Join(home, "fictional-npm.CMD")
+	if err := os.WriteFile(cmdPath, []byte("@echo off\r\nif \"%~1\"==\"--version\" (\r\n  echo 11.12.1\r\n  exit /b 0\r\n)\r\nexit /b 1\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	manifest := json.RawMessage(`{
+  "schemaVersion":0,"id":"dev.lithe.test.batch-tool","displayName":"Batch Tool",
+  "version":"1.0.0","pluginAPIVersion":0,"requires":{"toolDefinitions":0},
+  "vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+  "permissions":[],"toolDefinitions":[{
+    "id":"fictional-npm","displayName":"Fictional npm",
+    "executableLayouts":[{"path":"fictional-npm.cmd","platforms":["windows"]}],
+    "executables":[
+      {"id":"shell","kind":"command","command":"fictional-npm"},
+      {"id":"detected","kind":"toolchain","scope":"installed"}
+    ],
+    "version":{"arguments":["--version"],"pattern":"(\\d+(?:\\.\\d+)*)"},
+    "commands":["fictional-npm"],
+    "launch":["${executable}","${arguments}"]
+  }]
+}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifest}, Options{
+		GlobalRoot: filepath.Join(t.TempDir(), "Lithe data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 || snapshot.Tools[0].Effective == nil {
+		t.Fatalf("batch tool not resolved: %+v", snapshot.Tools)
+	}
+	if snapshot.Tools[0].Effective.Version != "11.12.1" {
+		t.Fatalf("version = %q, want 11.12.1", snapshot.Tools[0].Effective.Version)
+	}
+	if canonical(t, home) != filepath.Clean(*snapshot.Tools[0].Effective.Home) {
+		t.Fatalf("home = %v, want %s", snapshot.Tools[0].Effective.Home, canonical(t, home))
+	}
+}

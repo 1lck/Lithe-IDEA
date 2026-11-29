@@ -704,3 +704,43 @@ func TestToolchainManagedOnlyDependencyViewAndPrepare(t *testing.T) {
 		t.Fatal("ready managed-only dependency should not expose manual add-directory button")
 	}
 }
+
+func TestAggregatedSharedToolShowsAllDeclaringPluginsAndMatchesSearch(t *testing.T) {
+	home := "/fixture/npm"
+	sel := core.ToolchainSelection{Home: &home, Executable: home + "/npm.cmd", Version: "11.12.1", Provider: "host:shell", Layer: "global"}
+	snapshot := toolchain.Snapshot{
+		Root:      "/fixture/project",
+		Directory: ".",
+		Tools: []toolchain.Tool{{
+			ID:            "npm",
+			DisplayName:   "npm",
+			PluginID:      "dev.lithe.test.alpha",
+			PluginIDs:     []string{"dev.lithe.test.alpha", "dev.lithe.test.beta"},
+			PluginName:    "Alpha Agent",
+			PluginNames:   []string{"Alpha Agent", "Beta Agent"},
+			Category:      "package",
+			AutomaticHome: home,
+			Automatic:     &sel,
+			Effective:     &sel,
+			Installations: []core.ToolchainInstallation{{Home: home, Version: "11.12.1", Provider: "host:shell"}},
+		}},
+	}
+	w, d := toolchainWindow(t, &fakeToolchainLoader{snapshot: snapshot})
+	joined := "Alpha Agent" + en("desktop.buildSettings.listSeparator") + "Beta Agent"
+	declared := i18n.SharedFormat(i18n.English, "desktop.buildSettings.declaredBy", map[string]string{"plugin": joined})
+	if !d.text(declared) {
+		t.Fatalf("expected aggregated declaration %q to be shown", declared)
+	}
+	joinedIDs := "dev.lithe.test.alpha" + en("desktop.buildSettings.listSeparator") + "dev.lithe.test.beta"
+	if !d.wrapped(joinedIDs) {
+		t.Fatalf("expected aggregated plugin IDs %q in tool footer", joinedIDs)
+	}
+	w.toolchains.query = "Beta Agent"
+	w.toolchains.requestView()
+	d.until("the search filter finishes for the second declaring plugin", func() bool {
+		return w.toolchains.view.got.text == "Beta Agent"
+	})
+	if w.toolchains.view.view.Counts.Matched != 1 {
+		t.Fatalf("matched = %d, want 1 when searching second declaring plugin", w.toolchains.view.view.Counts.Matched)
+	}
+}
