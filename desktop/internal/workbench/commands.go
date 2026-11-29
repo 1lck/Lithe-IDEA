@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -73,6 +74,9 @@ func (a *App) commands() []command {
 	addFrom("settings.open", t.GroupApp, t.Settings, true, a.openSettings)
 	addFrom("plugins.open", t.GroupApp, t.Plugins, true, a.openPluginSettings)
 	add("logs.open", t.GroupApp, t.Logs, "", true, a.openLogs)
+	if a.aiWindow != nil {
+		add("agents.manage", t.GroupApp, i18n.Shared(a.language(), "desktop.agents.manage"), "", true, func() { a.openAIWindow(aiwindow.PageSessions) })
+	}
 	addFrom("legacy.import", t.GroupApp, t.ImportLegacy, true, a.readLegacyImport)
 	add("theme.system", t.GroupView, t.ThemeSystem, "", a.settings.Theme != themeSystem, func() { a.setTheme(themeSystem) })
 	add("theme.light", t.GroupView, t.ThemeLight, "", a.settings.Theme != themeLight, func() { a.setTheme(themeLight) })

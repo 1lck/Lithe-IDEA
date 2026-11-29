@@ -1031,6 +1031,16 @@ func (a *App) agentHistoryDensity(c ui.C, lang i18n.Language) {
 // configured, else the host icon it names, else the generic agent icon. A package icon's own
 // colors stay; the tint paints only what has none.
 func (a *App) agentIcon(key string) gfx.Icon {
+	light, dark := a.agentIcons(key)
+	if a.colors.Dark {
+		return dark
+	}
+	return light
+}
+
+// agentIcons is an agent's icon on the light and on the dark palette, found as agentIcon finds
+// it.
+func (a *App) agentIcons(key string) (light, dark gfx.Icon) {
 	v := &a.agentsView
 	for _, agent := range v.catalog {
 		if agent.Key() != key {
@@ -1042,16 +1052,17 @@ func (a *App) agentIcon(key string) gfx.Icon {
 			}
 			if declaration, ok := plugin.Icons[agent.AgentID]; ok {
 				if found, ok := a.pluginIcons.Lookup(plugin.PluginID, declaration); ok {
-					return found.For(a.colors.Dark)
+					return found.For(false), found.For(true)
 				}
 			}
 		}
 		if agent.Icon != nil && agent.Icon.Host != "" {
-			return *pluginToolIcon(agent.Icon.Host)
+			icon := *pluginToolIcon(agent.Icon.Host)
+			return icon, icon
 		}
 		break
 	}
-	return icons.Bot
+	return icons.Bot, icons.Bot
 }
 
 // agentRelativeTime says how long before now at was: just now, minutes, hours or days ago, or

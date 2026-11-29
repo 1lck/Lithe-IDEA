@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/components"
@@ -83,7 +84,7 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 			})
 		}
 		a.agentsNewMenu(c.Part("new-menu"), p, newButton)
-		if slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.HasForm("terminal") || agent.Update != nil }) {
+		if a.aiWindow != nil || slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.HasForm("terminal") || agent.Update != nil }) {
 			more, hit := a.toolIconButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.Ellipsis, v.menu == agentsMenuMore, false)
 			if hit {
 				c.After(func() { a.agentsView.menu = agentsMenuMore })
@@ -126,13 +127,15 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box) {
 	lang := a.language()
 	open := true
 	ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
-		for i, agent := range v.catalog {
+		listed := false
+		for _, agent := range v.catalog {
 			if !agent.HasForm("terminal") && agent.Update == nil {
 				continue
 			}
-			if i > 0 {
+			if listed {
 				menu.Separator()
 			}
+			listed = true
 			if agent.HasForm("terminal") {
 				if menu.Item(i18n.SharedFormat(lang, "desktop.agents.openTerminal", map[string]string{"agent": agent.DisplayName})).Disabled(!agent.MayRun).Clicked() {
 					c.After(func() {
@@ -148,6 +151,18 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box) {
 						a.updateAgent(p, agent)
 					})
 				}
+			}
+		}
+		if a.aiWindow != nil {
+			if listed {
+				menu.Separator()
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.agents.manage")).Icon(icons.Bot).Clicked() {
+				c.After(func() {
+					a.agentsView.menu = agentsMenuNone
+					a.performed("agents.manage", surfaceMenu)
+					a.openAIWindow(aiwindow.PageSessions)
+				})
 			}
 		}
 	})

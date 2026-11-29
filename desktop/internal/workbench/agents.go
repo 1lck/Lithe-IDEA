@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -379,7 +380,8 @@ func (a *App) agentConfigureTicket() agentConfigureTicket {
 // cache for them, off the window thread. Each plugin is granted what its manifest asks for,
 // with agents.sessions.read only when the user consented for it. The cache opens whenever an
 // agent declares session files, consent or not, so taking a consent back can drop what an
-// earlier run cached; Core reads no session file of an agent without the grant.
+// earlier run cached; Core reads no session file of an agent without the grant. The agent
+// library opens with every configuration that succeeds.
 func (a *App) configureAgents(ctx context.Context, snapshot pluginservice.InstalledSnapshot, ticket agentConfigureTicket) agentCatalogResult {
 	kernel := a.agentKernel
 	if kernel == nil {
@@ -402,7 +404,42 @@ func (a *App) configureAgents(ctx context.Context, snapshot pluginservice.Instal
 		}
 		result.err = errors.Join(result.err, configErr)
 	}
+	// The library opens with no agent too: the user keeps its servers, hooks and instructions
+	// before any agent takes them.
+	if err == nil {
+		config, configErr := a.agentLibraryConfig(configured.Agents)
+		if configErr == nil {
+			configErr = kernel.ConfigureLibrary(ctx, config)
+		}
+		result.err = errors.Join(result.err, configErr)
+	}
 	return result
+}
+
+// agentLibraryConfig is the agent library's configuration: a directory beside the preferences,
+// in the platform's application data (Application Support on macOS, AppData on Windows), which
+// Core owns and creates on the first save, the user's home, and the environment values the
+// agents' configuration paths may name. Naming the directory writes nothing.
+func (a *App) agentLibraryConfig(catalog []agents.CatalogAgent) (agents.LibraryConfig, error) {
+	base := ""
+	if a.store != nil {
+		base = a.store.Dir()
+	} else {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return agents.LibraryConfig{}, err
+		}
+		base = filepath.Join(dir, store.Directory)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return agents.LibraryConfig{}, err
+	}
+	return agents.LibraryConfig{
+		Directory:   filepath.Join(base, "agent-library"),
+		UserHome:    home,
+		Environment: agentPathEnvironment(catalog),
+	}, nil
 }
 
 // readAgentIcons reads the package icons the agents of the plugins declare, off the window
@@ -446,6 +483,12 @@ func agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, er
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return agents.RecordsConfig{}, err
 	}
+	return agents.RecordsConfig{CacheDirectory: directory, UserHome: home, Environment: agentPathEnvironment(catalog)}, nil
+}
+
+// agentPathEnvironment is the values of the environment variables the agents' session and
+// configuration directories name, from the login shell first.
+func agentPathEnvironment(catalog []agents.CatalogAgent) map[string]string {
 	login := loginenv.Environment()
 	environment := map[string]string{}
 	for _, agent := range catalog {
@@ -459,7 +502,7 @@ func agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, er
 			}
 		}
 	}
-	return agents.RecordsConfig{CacheDirectory: directory, UserHome: home, Environment: environment}, nil
+	return environment
 }
 
 // applyAgentCatalog keeps what a configuration found. Conversations of an agent that is gone
@@ -488,9 +531,13 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 		a.notify(i18n.SharedFormat(a.language(), "desktop.agents.pluginRejected", map[string]string{"plugin": rejected.PluginID, "reason": rejected.Message}))
 	}
 	a.publishAgentSettings()
+	a.publishAIWindowAgents()
 	a.refreshIDEAPISessionTools()
 	v.history.forgetUnreadable(v.readableAgents())
 	a.syncAgentRecords(true)
+	if a.project != nil {
+		a.resumePendingAgent(a.project)
+	}
 }
 
 // selectConversation shows conversation in the window, when it is still there.

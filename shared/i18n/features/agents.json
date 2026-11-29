@@ -57,6 +57,23 @@
       }
     },
     {
+      "id": "desktop.agents.manage",
+      "description": "Menu item and command that open the AI management window with the recorded sessions, the library and the usage",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.manageFailed",
+      "description": "Notice when the AI management window could not open; {error} is the reason",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "error": "string"
+      }
+    },
+    {
       "id": "desktop.agents.updateCli",
       "description": "Button that updates the agent's CLI",
       "platforms": [
@@ -1898,6 +1915,8 @@
       "desktop.agents.more": "More Actions",
       "desktop.agents.newSession": "New {agent} conversation",
       "desktop.agents.openTerminal": "Open {agent} in Terminal",
+      "desktop.agents.manage": "AI Management",
+      "desktop.agents.manageFailed": "Couldn't open AI Management: {error}",
       "desktop.agents.updateCli": "Update {agent}",
       "desktop.agents.closeSession": "Close Conversation",
       "desktop.agents.noProject": "Open a project to talk to an agent.",
@@ -2135,6 +2154,8 @@
       "desktop.agents.more": "更多操作",
       "desktop.agents.newSession": "新建 {agent} 对话",
       "desktop.agents.openTerminal": "在终端中打开 {agent}",
+      "desktop.agents.manage": "AI 管理",
+      "desktop.agents.manageFailed": "无法打开 AI 管理：{error}",
       "desktop.agents.updateCli": "更新 {agent}",
       "desktop.agents.closeSession": "关闭对话",
       "desktop.agents.noProject": "打开项目后才能与 Agent 对话。",

@@ -490,29 +490,15 @@ func runAgentHistory(ctx context.Context, agentsKernel *agents.Client, kernel Ke
 		}
 		return agentHistoryAnswer{sessions: page.Sessions, total: page.Total, groupCounts: counts}
 	}
-	hits, err := agentsKernel.Search(ctx, agents.SearchQuery{Text: request.query, Agents: request.keys, Limit: agentSearchLimit})
+	found, err := agentsKernel.SearchSessions(ctx, agents.SearchQuery{Text: request.query, Agents: request.keys, Limit: agentSearchLimit})
 	if err != nil {
 		return agentHistoryAnswer{err: err}
 	}
-	best := map[string]agents.SearchHit{}
+	best := make(map[string]agents.SearchHit, len(found))
 	var sessions []agents.RecordedSession
-	for _, hit := range hits {
-		key := agentSessionKey(hit.Agent, hit.SessionID)
-		if _, seen := best[key]; seen {
-			continue
-		}
-		best[key] = hit
-		found, err := agentsKernel.List(ctx, agents.ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
-		if err != nil {
-			return agentHistoryAnswer{err: err}
-		}
-		session := agents.RecordedSession{
-			Agent: hit.Agent, SessionID: hit.SessionID, Path: hit.Path, PluginID: hit.PluginID,
-			AgentID: hit.AgentID, UpdatedAtMs: hit.AtMs,
-		}
-		if len(found) > 0 {
-			session = found[0]
-		}
+	for _, one := range found {
+		session := one.Session
+		best[agentSessionKey(one.Hit.Agent, one.Hit.SessionID)] = one.Hit
 		if directories != nil && !underAny(session.Cwd, directories) {
 			continue
 		}

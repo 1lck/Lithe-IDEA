@@ -208,6 +208,9 @@ func (s *windowSessions) config() app.Config {
 		if logs := s.list[0].logs; logs != nil {
 			logs.Close()
 		}
+		if ai := s.list[0].aiWindow; ai != nil {
+			ai.Close()
+		}
 	}
 	return window
 }
@@ -270,12 +273,19 @@ func (s *windowSessions) activate(a *App) {
 }
 
 // openTab opens path in a new workbench of the window, in a tab after the others, and shows it.
-func (s *windowSessions) openTab(path string) {
+func (s *windowSessions) openTab(path string) { s.openTabWith(path, nil) }
+
+// openTabWith opens path in a new tab as openTab does; prepare, when not nil, runs on the new
+// workbench before its project opens, so what it sets is there when the project is.
+func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	a := New(s.options)
 	s.list = append(s.list, a)
 	s.activate(a)
 	a.reloadPluginLanguages()
 	a.loadGitHubAccount()
+	if prepare != nil {
+		prepare(a)
+	}
 	a.openProjectHere(path)
 }
 

@@ -1,0 +1,394 @@
+package aiwindow
+
+import (
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+// WindowOptions configure the AI management window.
+type WindowOptions struct {
+	// Source is what the window reads and changes.
+	Source Source
+	// Language is the interface language the window paints; nil is English.
+	Language func() i18n.Language
+	// Dark says whether the window uses the dark palette; nil is light.
+	Dark func() bool
+	// Agents are the agents of the catalog now, with their names and icons; nil is none. It is
+	// called on the window thread and must be safe there.
+	Agents func() []Agent
+	// Resume asks the main window to resume a recorded session; nil hides the Resume buttons.
+	Resume func(Resume)
+	// Clipboard puts text on the clipboard; nil is the system clipboard.
+	Clipboard func(string) error
+	// ChooseDirectory asks the user for a directory and returns "" when they cancel; nil is the
+	// system's directory panel.
+	ChooseDirectory func(title string) (string, error)
+	// Home is the user's home directory, which paths show as ~.
+	Home string
+	// Now is the time now; nil is the clock.
+	Now func() time.Time
+	// Failed reports a call to Core that failed, by the operation and the error's code alone.
+	Failed func(operation, code string)
+	// Record reports a change the user made by a fixed action id, such as
+	// aiWindow.library.mcpServers.save.
+	Record func(action string)
+	// OnClosed runs on the window thread after the window has closed.
+	OnClosed func()
+}
+
+// Controller opens the AI management window and keeps at most one open: opening it again
+// brings the open one to the front on the page asked for.
+type Controller struct {
+	opts WindowOptions
+
+	// mu guards current and models: Open runs on the window thread of the window that asks,
+	// and OnClosed on this window's.
+	mu      sync.Mutex
+	current *window
+	models  []*Model
+}
+
+// NewController returns a controller with no window open.
+func NewController(opts WindowOptions) *Controller {
+	return &Controller{opts: opts}
+}
+
+// Open shows the window on page, opening it when none is open. It must run on a window thread
+// of application, as app.Application.OpenWindow requires.
+func (c *Controller) Open(application *app.Application, page Page) error {
+	c.mu.Lock()
+	if c.current != nil && c.current.win != nil && !c.current.win.Closed() {
+		current := c.current
+		c.mu.Unlock()
+		current.model.post(func() { current.model.show(page) })
+		current.win.Show()
+		return nil
+	}
+	c.mu.Unlock()
+
+	w := &window{ctrl: c}
+	opts := c.opts
+	if opts.Clipboard == nil {
+		opts.Clipboard = app.SetClipboardText
+	}
+	if opts.ChooseDirectory == nil {
+		opts.ChooseDirectory = func(title string) (string, error) {
+			dir, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: title})
+			if errors.Is(err, app.ErrCanceled) {
+				return "", nil
+			}
+			return dir, err
+		}
+	}
+	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
+	win, err := application.OpenWindow(w.config(), nil)
+	if err != nil {
+		w.model.close()
+		return err
+	}
+	c.mu.Lock()
+	w.win = win
+	c.current = w
+	c.models = append(c.models, w.model)
+	c.mu.Unlock()
+	return nil
+}
+
+// Close closes the open window, if any. It is safe from any goroutine.
+func (c *Controller) Close() {
+	c.mu.Lock()
+	current := c.current
+	c.mu.Unlock()
+	if current != nil && current.win != nil {
+		current.win.Close()
+	}
+}
+
+// Invalidate repaints an open window after shared application state changes: the language, the
+// appearance or the catalog of agents.
+func (c *Controller) Invalidate() {
+	c.mu.Lock()
+	current := c.current
+	c.mu.Unlock()
+	if current != nil {
+		current.inv.Invalidate()
+	}
+}
+
+// Wait waits for the background work of every window the controller opened. Call it after the
+// windows have closed.
+func (c *Controller) Wait() {
+	c.mu.Lock()
+	models := c.models
+	c.mu.Unlock()
+	for _, model := range models {
+		model.wait()
+	}
+}
+
+// The window's metrics, after the design.
+const (
+	windowWidth, windowHeight       = 1180, 760
+	windowMinWidth, windowMinHeight = 900, 560
+	// barHeight is the height of the sidebar's top and of the header, both of which move the
+	// window.
+	barHeight = 46
+	// sidebarWidth is the width of the sidebar.
+	sidebarWidth = 212
+	// navRowHeight is the height of a page's row in the sidebar.
+	navRowHeight = 30
+	// contentMaxWidth is the widest the content of a page grows.
+	contentMaxWidth = 1200
+)
+
+// window is one open AI management window. Everything in it runs on its window thread.
+type window struct {
+	ctrl  *Controller
+	model *Model
+	win   *app.Window
+	inv   app.Invalidator
+	page  *ui.Page
+	pal   palette
+	theme ui.Theme
+	// background is the color the page fills the window with, which follows the palette.
+	background ui.Color
+	lang       i18n.Language
+}
+
+// config is the native window's configuration: the page paints it and takes its input.
+func (w *window) config() app.Config {
+	w.look()
+	w.page = ui.NewPage(ui.PageConfig{
+		View:        w.view,
+		Theme:       &w.theme,
+		Background:  &w.background,
+		Invalidator: &w.inv,
+		BarStyle:    uistyle.Bars,
+		// Names, commands and paths cut short with an ellipsis show in full when the pointer
+		// rests on them.
+		EllipsisTooltips: true,
+	})
+	config := ui.Configure(w.page, app.Config{
+		Title:          i18n.Shared(w.lang, "desktop.aiWindow.title"),
+		Icon:           appicon.Window(),
+		Width:          windowWidth,
+		Height:         windowHeight,
+		MinWidth:       windowMinWidth,
+		MinHeight:      windowMinHeight,
+		WindowMode:     app.WindowCustomTitlebar,
+		TitlebarHeight: barHeight,
+		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.fg, i18n.For(w.lang)) },
+		Invalidator:    &w.inv,
+		OnWake:         w.model.drain,
+		OnClosed:       w.closed,
+	})
+	// The language and the appearance can change between two paints: the palette and the theme
+	// that follows it are chosen again before the page reads them.
+	paint := config.Paint
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		w.look()
+		paint(canvas, size)
+	}
+	return config
+}
+
+// look chooses the language, the palette and the theme the next paint uses.
+func (w *window) look() {
+	w.lang = w.model.lang()
+	w.pal = lightPalette()
+	if w.ctrl.opts.Dark != nil && w.ctrl.opts.Dark() {
+		w.pal = darkPalette()
+	}
+	w.theme = windowTheme(w.pal)
+	w.background = w.pal.bg
+}
+
+// closed stops the model once the native window is gone.
+func (w *window) closed() {
+	w.model.close()
+	c := w.ctrl
+	c.mu.Lock()
+	if c.current == w {
+		c.current = nil
+	}
+	c.mu.Unlock()
+	if c.opts.OnClosed != nil {
+		c.opts.OnClosed()
+	}
+}
+
+// view declares the window: the sidebar beside the header over the shown page.
+func (w *window) view(c ui.C) {
+	m := w.model
+	if !m.started {
+		m.start()
+	}
+	if ui.Shortcut(c, ui.Primary, "w") {
+		w.win.Close()
+	}
+	if ui.Shortcut(c, ui.Primary, "r") {
+		m.refresh()
+	}
+	for i, page := range [...]Page{PageSessions, PageLibrary, PageUsage} {
+		if ui.Shortcut(c, ui.Primary, string(rune('1'+i))) {
+			m.show(page)
+		}
+	}
+	ui.Row(c).Fill().Children(func() {
+		w.sidebar(c)
+		ui.Row(c).Width(0.5).FillHeight().Shrink(0).Background(w.pal.line)
+		ui.Column(c).Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
+			w.header(c)
+			w.content(c)
+		})
+	})
+	w.overlays(c)
+}
+
+// sidebar is the column of pages: the window's name beside the system's window buttons, then
+// the pages under their groups.
+func (w *window) sidebar(c ui.C) {
+	p := &w.pal
+	leading, _ := c.TitlebarInsets()
+	ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(p.bg).Clip().Children(func() {
+		ui.Row(c).FillWidth().Height(barHeight).Shrink(0).PadLeft(max(14, leading+6)).Items(ui.Center).MovesWindow().Children(func() {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.title")).FontSize(13.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis()
+		})
+		ui.Column(c).FillWidth().PadX(8).Children(func() {
+			w.navGroup(c, i18n.Shared(w.lang, "desktop.aiWindow.groupWork"))
+			w.navRow(c, PageSessions, icons.MessageSquare, i18n.Shared(w.lang, "desktop.aiWindow.sessions"))
+			w.navRow(c, PageLibrary, icons.BookOpen, i18n.Shared(w.lang, "desktop.aiWindow.library"))
+			w.navGroup(c, i18n.Shared(w.lang, "desktop.aiWindow.groupInsights"))
+			w.navRow(c, PageUsage, icons.ChartNoAxesColumn, i18n.Shared(w.lang, "desktop.aiWindow.usage"))
+		})
+	})
+}
+
+// navGroup is the label over a group of pages.
+func (w *window) navGroup(c ui.C, label string) {
+	ui.Row(c).FillWidth().Shrink(0).PadSides(14, 8, 4, 8).Children(func() {
+		ui.Text(c, label).FontSize(11).Weight(gfx.WeightMedium).Color(w.pal.muted).Ellipsis()
+	})
+}
+
+// navRow is a page's row: the shown page sits raised on a card, another lights up under the
+// pointer, and a click shows it.
+func (w *window) navRow(c ui.C, page Page, icon gfx.Icon, label string) {
+	p := &w.pal
+	chosen := w.model.page == page
+	row := ui.ButtonBase(c.KeyInt(int(page)), label).FillWidth().Height(navRowHeight).Shrink(0).PadX(8).Gap(9).Radius(7).Items(ui.Center).Justify(ui.Start).
+		Focus(w.focusRing())
+	if chosen {
+		row = row.Background(p.card).Shadow(gfx.ShadowXS)
+	} else {
+		row = row.Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover))
+	}
+	row.Children(func() {
+		color, weight := p.fg2, float32(0)
+		if chosen {
+			color, weight = p.fg, gfx.WeightMedium
+		}
+		ui.Icon(c, icon).Size(16, 16).Color(p.muted).Shrink(0)
+		ui.Text(c, label).FontSize(13).Weight(weight).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+	})
+	if row.Clicked() && !chosen {
+		c.After(func() { w.model.show(page) })
+	}
+}
+
+// crumbs are the header's path to what the page shows.
+func (w *window) crumbs() []string {
+	switch w.model.page {
+	case PageUsage:
+		return w.usageCrumbs()
+	case PageLibrary:
+		return []string{i18n.Shared(w.lang, "desktop.aiWindow.library"), w.libraryTabName(w.model.library.tab)}
+	}
+	return []string{i18n.Shared(w.lang, "desktop.aiWindow.sessions")}
+}
+
+// header is the bar over the page: the path to what it shows, and the button that reads it
+// again. It keeps clear of the window buttons Windows and Linux draw at its trailing end.
+func (w *window) header(c ui.C) {
+	p := &w.pal
+	_, trailing := c.TitlebarInsets()
+	crumbs := w.crumbs()
+	ui.Row(c).FillWidth().Height(barHeight).Shrink(0).PadSides(0, 10+trailing, 0, 14).Gap(6).Items(ui.Center).MovesWindow().Children(func() {
+		for i, crumb := range crumbs {
+			if i > 0 {
+				ui.Icon(c, icons.ChevronRight).Size(12, 12).Color(p.faint).Shrink(0)
+			}
+			text := ui.Text(c, crumb).FontSize(13.5).Ellipsis().Shrink(1).MinWidth(0)
+			if i == len(crumbs)-1 {
+				text.Weight(gfx.WeightSemibold).Color(p.fg)
+			} else {
+				text.Color(p.muted)
+			}
+		}
+		ui.Spacer(c)
+		label := i18n.Shared(w.lang, "desktop.aiWindow.refresh")
+		if w.iconButton(c.Part("refresh"), icons.RefreshCw, label, w.model.busy()) {
+			c.After(w.model.refresh)
+		}
+	})
+}
+
+// content is the shown page under the header, in a column that scrolls and grows no wider than
+// the design's.
+func (w *window) content(c ui.C) {
+	key := int(w.model.page)
+	if w.model.page == PageUsage {
+		key = w.usageScrollKey()
+	}
+	// The Library page keeps room under its last row for the bar that saves its instructions.
+	bottom := float32(40)
+	if w.model.page == PageLibrary {
+		bottom = 80
+	}
+	ui.Scroll(c.KeyInt(key)).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		ui.Row(c).FillWidth().Justify(ui.Center).PadSides(4, 22, bottom, 22).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(contentMaxWidth).Gap(10).Children(func() {
+				switch w.model.page {
+				case PageUsage:
+					w.usagePage(c)
+				case PageLibrary:
+					w.libraryPage(c)
+				default:
+					w.sessionsPage(c)
+				}
+			})
+		})
+	})
+	if w.model.page == PageLibrary {
+		w.libraryBar(c)
+	}
+}
+
+// overlays are the dialogs and menus over the page.
+func (w *window) overlays(c ui.C) {
+	switch w.model.page {
+	case PageLibrary:
+		w.libraryOverlays(c)
+	}
+}
+
+// busy says the shown page is loading.
+func (m *Model) busy() bool {
+	switch m.page {
+	case PageUsage:
+		return m.usage.busy()
+	case PageLibrary:
+		return m.library.loading
+	}
+	return m.sessions.loading
+}

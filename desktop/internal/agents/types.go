@@ -399,10 +399,21 @@ type StatsQuery struct {
 	UTCOffsetSeconds int      `json:"utcOffsetSeconds"`
 }
 
-// Stats is agentSessions.stats' answer.
+// Stats is agentSessions.stats' answer. Speeds ranks the models of the same calls by median
+// output speed, fastest first.
 type Stats struct {
 	Summaries  []Summary      `json:"summaries"`
+	Speeds     []SpeedRank    `json:"speeds,omitempty"`
 	RateLimits []RateSnapshot `json:"rateLimits"`
+}
+
+// SpeedRank is one model's median output speed over the calls a stats query kept. LowerBound
+// says a call whose first-token time is unknown is among them, so the median may be low.
+type SpeedRank struct {
+	Model                 string  `json:"model"`
+	Calls                 uint64  `json:"calls"`
+	MedianTokensPerSecond float64 `json:"medianTokensPerSecond"`
+	LowerBound            bool    `json:"lowerBound,omitempty"`
 }
 
 // Summary is the usage of one group of calls.
