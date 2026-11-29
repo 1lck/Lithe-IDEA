@@ -201,10 +201,6 @@ type agentConversation struct {
 	tab int
 	// navCard is one more than the prompt whose card the navigator shows, zero when none.
 	navCard int
-	// jump is one more than the number of rows when the navigator scrolled the transcript to a
-	// prompt, zero when none waits: until the list leaves its end or gets rows, it does not
-	// follow the end, which would undo the jump.
-	jump int
 	// transcriptBox is the transcript list this paint declared and shownRows its rows, by
 	// index in order: laid out, they tell which row is at the top of the list. They hold
 	// only for the paint that declared them.
