@@ -179,6 +179,9 @@ type gitLogState struct {
 	decorations    bool
 	expanded       bool
 	branchesHidden bool
+	// rootNames widens the color strip at the left of the commit list into the column that names
+	// each commit's repository (gitlog_root_column.go).
+	rootNames bool
 	// collapsed holds the sections and folders of the reference pane the user closed.
 	collapsed map[string]bool
 	// refSelected is the full name of the reference selected in the pane.

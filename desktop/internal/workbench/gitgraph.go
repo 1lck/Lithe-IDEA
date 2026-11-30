@@ -32,9 +32,6 @@ const (
 	logDatePad     = 8
 	logDateFormat  = "2006/1/2 15:04"
 	logDateSample  = "0000/00/00 00:00"
-	// logRootStripWidth is the strip at a row's left edge in the color of its repository, in a
-	// folder with several; the first lane's node starts past it.
-	logRootStripWidth = 3
 )
 
 // The logical grid of the graph, scaled from the 22 point rows of IntelliJ's log.
@@ -441,6 +438,12 @@ func (a *App) paintLogRow(canvas *gfx.Canvas, rect gfx.Rect, index int) {
 	m := newGraphMetrics(canvas.PixelScale())
 	upstream := v.upstreams(l)
 	row := l.graph.Rows[index]
+	repo := a.project.logCommitRepo(row.CommitHash)
+	// The wide root column takes the left of the row; the graph and the texts start past it.
+	full := rect
+	if offset := v.root.offset(); offset > 0 {
+		rect.X, rect.Width = rect.X+offset, max(0, rect.Width-offset)
+	}
 	// The graph and its overlay stop before the fixed author and date columns.
 	contentEnd := max(0, rect.Width-metadataWidth)
 	start := min(contentEnd, m.titleOffset(row))
@@ -448,10 +451,13 @@ func (a *App) paintLogRow(canvas *gfx.Canvas, rect gfx.Rect, index int) {
 	commit, _ := l.commit(row.CommitHash)
 	selected := row.CommitHash == l.selected
 	a.paintGraphRowWithHover(canvas, m, rect, row, start, 0, color, index+1, 0)
+	top := listTop(canvas)
 	// Graph strokes and text each stay within this row's pixel clip.
-	canvas.Clip(rect)
+	canvas.Clip(full)
 	defer canvas.Unclip()
-	if slot, ok := a.project.repositorySlot(a.project.logCommitRepo(row.CommitHash)); ok && a.project.workspaceMode() {
+	if v.root.width > 0 {
+		a.paintLogRootCell(canvas, full, top, index, repo)
+	} else if slot, ok := a.project.repositorySlot(repo); ok && a.project.workspaceMode() {
 		// As IDEA marks each commit with the color of its root, the strip at the left edge says which
 		// repository of the folder the commit belongs to, also while the log walks several at once.
 		canvas.Fill(gfx.Rect{X: rect.X, Y: rect.Y, Width: logRootStripWidth, Height: rect.Height}, repositoryColor(slot, dark))
