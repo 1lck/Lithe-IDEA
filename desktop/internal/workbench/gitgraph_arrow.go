@@ -208,7 +208,7 @@ func (a *App) drawLogGraphArrows(p *project, row ui.ListRow, graphRow core.Graph
 		}
 		if arrowArea == (ui.Box{}) {
 			center, headRadius = m.marker(graphRow)
-			arrowArea = ui.Slot(c).Absolute().Left(0).Right(v.metadataWidth(canvas)).Top(0).Height(logRowHeight).Clip()
+			arrowArea = ui.Slot(c).Absolute().Left(v.root.offset()).Right(v.metadataWidth(canvas)).Top(0).Height(logRowHeight).Clip()
 		}
 		shape := newGraphArrowShape(m, edge, center, headRadius)
 		bounds := shape.bounds
