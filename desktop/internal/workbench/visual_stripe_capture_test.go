@@ -14,11 +14,12 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualStripeEllipsis captures the tool stripes and the "…" button that lists the stripe
-// buttons the user hid: the stripes with nothing hidden, the list beside the button at the end
-// of the left stripe's top group, the button being dragged to the end of the right stripe, and
-// the list beside it there and in the right stripe's top group. Dark scenes are in Chinese,
-// light ones in English. It needs only LITHE_VISUAL_OUTPUT_DIR.
+// TestVisualStripeEllipsis captures the tool stripes and the "…" button that lists the hidden
+// stripe buttons: the stripes as they start, with References and Security hidden by default,
+// the list of those two, the list beside the button at the end of the left stripe's top group
+// once Commit is hidden too, the button being dragged to the end of the right stripe, and the
+// list beside it there and in the right stripe's top group. Dark scenes are in Chinese, light
+// ones in English. It needs only LITHE_VISUAL_OUTPUT_DIR.
 func TestVisualStripeEllipsis(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -61,6 +62,9 @@ func TestVisualStripeEllipsis(t *testing.T) {
 		show func(*harness)
 	}{
 		{"stripes-default", func(*harness) {}},
+		{"ellipsis-default-list", func(h *harness) {
+			h.clickNamed(h.shared("native.toolWindows"))
+		}},
 		{"ellipsis-left-list", func(h *harness) {
 			h.click(center(hideCommit(h)))
 			h.settle()

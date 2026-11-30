@@ -760,6 +760,35 @@ func TestReduceChromeLayout(t *testing.T) {
 		requireCode(t, err, CodeInvalidRequest)
 	})
 
+	// A button hidden by default starts hidden, also in a layout saved before it was marked,
+	// stays on the stripe once the user shows it, and goes back to hidden on reset.
+	t.Run("a button hidden by default", func(t *testing.T) {
+		marked := slices.Clone(catalog)
+		marked = append(marked, ChromeItem{ID: "security", DefaultZone: ZoneBottomLeft, Panel: true, HiddenByDefault: true})
+		start, _, err := client.ReduceChromeLayout(ctx, marked, ChromeLayout{}, ResetChrome())
+		if err != nil || !slices.Equal(start.Hidden, []string{"security"}) || len(start.Shown) != 0 || start.Shown == nil {
+			t.Fatalf("reset: hidden %q, shown %#v, %v; want [security] and a non-nil empty list", start.Hidden, start.Shown, err)
+		}
+		old, _, err := client.ReduceChromeLayout(ctx, marked, defaults, NormalizeChrome())
+		if err != nil || !slices.Equal(old.Hidden, []string{"security"}) {
+			t.Fatalf("normalize a layout saved before: hidden %q, %v; want [security]", old.Hidden, err)
+		}
+		shown, _, err := client.ReduceChromeLayout(ctx, marked, start, SetChromeHidden("security", false))
+		if err != nil || len(shown.Hidden) != 0 || !slices.Equal(shown.Shown, []string{"security"}) {
+			t.Fatalf("show security: hidden %q, shown %q, %v; want [] and [security]", shown.Hidden, shown.Shown, err)
+		}
+		kept, changed, err := client.ReduceChromeLayout(ctx, marked, shown, NormalizeChrome())
+		if err != nil || changed || len(kept.Hidden) != 0 {
+			t.Fatalf("normalize the shown button: hidden %q, changed %v, %v; want [] unchanged", kept.Hidden, changed, err)
+		}
+		reset, _, err := client.ReduceChromeLayout(ctx, marked, shown, ResetChrome())
+		if err != nil || !slices.Equal(reset.Hidden, []string{"security"}) || len(reset.Shown) != 0 {
+			t.Fatalf("reset after showing: hidden %q, shown %q, %v; want [security] and []", reset.Hidden, reset.Shown, err)
+		}
+		_, _, err = client.ReduceChromeLayout(ctx, append(slices.Clone(catalog), ChromeItem{ID: "title", DefaultZone: ZoneTitleTrailing, HiddenByDefault: true}), ChromeLayout{}, ResetChrome())
+		requireCode(t, err, CodeInvalidRequest)
+	})
+
 	t.Run("only known panels open", func(t *testing.T) {
 		_, _, err := client.ReduceChromeLayout(ctx, catalog, defaults, ToggleChrome("run"))
 		requireCode(t, err, CodeInvalidRequest)
@@ -874,11 +903,13 @@ func TestChromeJSON(t *testing.T) {
 		{"set open", SetChromeOpen("git", false), `{"kind":"setOpen","id":"git","open":false}`},
 		{"hide", SetChromeHidden("git", true), `{"kind":"setHidden","id":"git","hidden":true}`},
 		{"show", SetChromeHidden("git", false), `{"kind":"setHidden","id":"git","hidden":false}`},
-		{"empty layout", ChromeLayout{}, `{"placements":[],"open":[],"hidden":[]}`},
-		{"layout", ChromeLayout{Placements: []Placement{{ID: "a", Zone: ZoneLeftTop}}, Open: []string{"a"}, Hidden: []string{"a"}}, `{"placements":[{"id":"a","zone":"leftTop"}],"open":["a"],"hidden":["a"]}`},
+		{"empty layout", ChromeLayout{}, `{"placements":[],"open":[],"hidden":[],"shown":[]}`},
+		{"layout", ChromeLayout{Placements: []Placement{{ID: "a", Zone: ZoneLeftTop}}, Open: []string{"a"}, Hidden: []string{"a"}}, `{"placements":[{"id":"a","zone":"leftTop"}],"open":["a"],"hidden":["a"],"shown":[]}`},
+		{"layout showing an item hidden by default", ChromeLayout{Placements: []Placement{{ID: "a", Zone: ZoneLeftTop}}, Shown: []string{"a"}}, `{"placements":[{"id":"a","zone":"leftTop"}],"open":[],"hidden":[],"shown":["a"]}`},
 		{"plain item", ChromeItem{ID: "a", DefaultZone: ZoneLeftTop}, `{"id":"a","defaultZone":"leftTop"}`},
 		{"panel item", ChromeItem{ID: "a", DefaultZone: ZoneLeftTop, Panel: true, OpenByDefault: true}, `{"id":"a","defaultZone":"leftTop","panel":true,"openByDefault":true}`},
 		{"title item also on the stripes", ChromeItem{ID: "a", DefaultZone: ZoneTitleTrailing, AlsoOnToolStripes: true}, `{"id":"a","defaultZone":"titleTrailing","alsoOnToolStripes":true}`},
+		{"item hidden by default", ChromeItem{ID: "a", DefaultZone: ZoneBottomLeft, Panel: true, HiddenByDefault: true}, `{"id":"a","defaultZone":"bottomLeft","panel":true,"hiddenByDefault":true}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
