@@ -139,6 +139,8 @@ func TestKeymapRestoreReportsOccupiedDefault(t *testing.T) {
 	chord := stop.Defaults[0]
 	keys := shortcuts.Overrides(nil).With(stop.ID, nil).With(settings.ID, []keymap.Chord{chord})
 	w := newWindow(NewController(Options{}), Values{Keymap: keys})
+	w.sess.page = pageKeymap
+	openWindow(t, w).pump()
 	w.restoreKeymapAction(stop)
 	want := w.text.Keymap.Conflict(shortcuts.Keycaps(chord), settings.Title(w.text))
 	if w.keymap.messageFor != stop.ID || w.keymap.message != want || !w.sess.values.Keymap.Changed(stop.ID) {

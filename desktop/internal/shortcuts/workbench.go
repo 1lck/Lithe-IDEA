@@ -130,11 +130,12 @@ func (o Overrides) claimedByActiveAction(chord keymap.Chord) bool {
 	name := chord.Name()
 	for id, keys := range o {
 		for _, encoded := range keys {
-			if strings.HasSuffix(encoded, name) {
-				if stored, ok := Decode(encoded); ok && stored == chord {
-					if _, active := Find(id); active {
-						return true
-					}
+			if len(encoded) < len(name) || !strings.EqualFold(encoded[len(encoded)-len(name):], name) {
+				continue
+			}
+			if stored, ok := Decode(encoded); ok && stored == chord {
+				if _, active := Find(id); active {
+					return true
 				}
 			}
 		}
