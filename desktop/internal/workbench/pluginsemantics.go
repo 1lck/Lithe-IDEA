@@ -475,6 +475,10 @@ func (a *App) runEditorSemanticShortcut(id string, p *project, d *document) {
 // trigger. A platform may deliver it as a shortcut text without the key code,
 // so the space text is accepted as well as KeySpace.
 func (a *App) pluginSemanticsShortcut(event gfx.KeyEvent) gfx.EventResult {
+	p, d := a.pluginSemanticHit(event.Target)
+	if result, handled := a.pluginSemanticsTrigger(event, p, d); handled {
+		return result
+	}
 	if result := a.codeActionsShortcut(event); result.Handled {
 		return result
 	}
@@ -482,10 +486,6 @@ func (a *App) pluginSemanticsShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return result
 	}
 	if result := a.pluginEditShortcut(event); result.Handled {
-		return result
-	}
-	p, d := a.pluginSemanticHit(event.Target)
-	if result, handled := a.pluginSemanticsTrigger(event, p, d); handled {
 		return result
 	}
 	if event.Release || (event.Key != gfx.KeySpace && event.Text != " ") {

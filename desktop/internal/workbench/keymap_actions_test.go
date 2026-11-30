@@ -48,6 +48,12 @@ func TestSemanticUserShortcutsReleaseDefaults(t *testing.T) {
 			f.server.features = map[string]bool{featureImplementation: true}
 			f.d.view.GoToNavigation(0, 1, false)
 			key, mods, char := "ctrl alt J", gfx.ModifierControl|gfx.ModifierAlt, 'j'
+			if test.id == shortcuts.References {
+				// This chord normally opens Parameter Info in a source editor.
+				f.server.features[featureSignatureHelp] = true
+				mods, char = keymap.Primary, 'p'
+				key = strings.ReplaceAll(shortcuts.Encode(keymap.Chord{Modifiers: mods, Char: 'p'}), "+", " ")
+			}
 			if test.id == shortcuts.Implementation {
 				key, mods, char = shortcuts.Encode(keymap.Chord{Modifiers: keymap.Primary, Char: 't'}), keymap.Primary, 't'
 				key = strings.ReplaceAll(key, "+", " ")
