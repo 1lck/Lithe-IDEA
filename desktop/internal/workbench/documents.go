@@ -64,6 +64,9 @@ type document struct {
 	folds documentFolds
 	// docComments is the document's native rendered doc-comment state (doc_comments.go).
 	docComments documentDocComments
+	// gutterMenu is the secondary press on the gutter whose menu the editor menu shows, or nil
+	// for the editor's own menu (editor_menu.go).
+	gutterMenu *gutterMenuPress
 	// serverLinks are the links the language server reported for the text, and pluginLinks the
 	// plugin providers' (document_links.go); both are shown together.
 	serverLinks documentServerLinks

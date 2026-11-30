@@ -24,19 +24,19 @@ LUCIDE_VERSION="0.469.0"
 go -C "$ROOT_DIR/desktop" mod download github.com/vivaui/viva
 VIVA_DIR="$(go -C "$ROOT_DIR/desktop" list -m -f '{{.Dir}}' github.com/vivaui/viva)"
 ICONS=(
-    folder folder-open folder-tree file file-text file-code chevron-down chevron-right
+    folder folder-open file file-text file-code chevron-down chevron-right
     git-commit-horizontal git-branch list-tree search square-terminal circle-alert play bug
-    shield-check bell sparkles refresh-cw image settings ellipsis pin pin-off x plus download
-    server lock lock-open check circle-check cpu activity minus history layout-grid
+    shield-check bell sparkles refresh-cw image settings ellipsis pin x plus download
+    server lock lock-open check circle-check cpu minus history layout-grid
     chevron-left chevron-up chevrons-up-down chevrons-down-up arrow-down-left arrow-left-right
-    trash-2 cloud-download locate tag cloud ellipsis-vertical panel-right eye eye-off clock
+    trash-2 cloud-download locate tag ellipsis-vertical panel-right eye eye-off clock
     arrow-up-down arrow-down-to-line circle-x loader-circle wrap-text info copy square wrench
     eraser undo-2 pencil arrow-up arrow-down git-compare fold-vertical unfold-vertical archive
     columns-2 pause redo-dot arrow-down-to-dot arrow-up-from-dot circle-dot circle-slash braces
     variable rotate-ccw github monitor external-link message-circle messages-square
     zoom-in zoom-out image-off folder-plus arrow-down-a-z link-2 link-2-off
-    list-filter bot mic panels-top-left git-fork arrow-up-right shield terminal arrow-left
-    arrow-right panel-left zap list-checks gauge chart-no-axes-column book-open message-square plug
+    list-filter bot panels-top-left arrow-up-right shield terminal
+    arrow-right panel-left zap list-checks gauge chart-no-axes-column book-open message-square
     webhook folder-input
 )
 

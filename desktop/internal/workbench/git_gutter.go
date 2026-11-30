@@ -115,12 +115,28 @@ func (h gitHunk) decoration() editorview.GutterDecoration {
 	return editorview.GutterDecoration{Kind: h.kind, StartLine: h.change.ModifiedStart - 1, EndLine: h.change.ModifiedEnd - 2}
 }
 
-// gitHunkAt is the change a click on a marker line chose: the marker that covers the line, the
-// deletion mark for its own line.
+// covers reports whether the marker of h covers the zero-based line: a deletion mark covers its
+// own line.
+func (h gitHunk) covers(line int) bool {
+	d := h.decoration()
+	return line >= d.StartLine && (line <= d.EndLine || h.kind == editorview.GutterDeleted && line == d.StartLine)
+}
+
+// gitHunkAt is the change a click on a marker line chose: the marker of kind that covers the line.
 func gitHunkAt(hunks []gitHunk, line int, kind editorview.GutterKind) (gitHunk, bool) {
 	for _, h := range hunks {
-		d := h.decoration()
-		if h.kind == kind && line >= d.StartLine && (line <= d.EndLine || h.kind == editorview.GutterDeleted && line == d.StartLine) {
+		if h.kind == kind && h.covers(line) {
+			return h, true
+		}
+	}
+	return gitHunk{}, false
+}
+
+// gitHunkAtLine is the change whose marker, of any kind, covers the zero-based line: the change a
+// menu opened on that line acts on.
+func gitHunkAtLine(hunks []gitHunk, line int) (gitHunk, bool) {
+	for _, h := range hunks {
+		if h.covers(line) {
 			return h, true
 		}
 	}

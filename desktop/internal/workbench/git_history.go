@@ -217,15 +217,56 @@ func (a *App) copyRevisions(revisions []string, short bool, label string) {
 	}
 }
 
-// beginTagAt opens the New Tag dialog on the commit revision of the repository at root.
-func (a *App) beginTagAt(p *project, root, revision string) {
+// adoptLogRepositoryAt makes the branch dialogs and writes act on the repository at root, one the
+// log walks: the log's own, or another it walks with it.
+func (a *App) adoptLogRepositoryAt(p *project, root string) {
 	a.adoptLogBranches(p)
 	if root != p.logRepositoryRoot() {
-		// A commit of another repository the log walks with it: the dialog writes the tag there.
 		a.branch.repo, a.branch.refs = p.logBranchRepoAt(root), p.referencesAt(root)
 	}
+}
+
+// beginTagAt opens the New Tag dialog on the commit revision of the repository at root.
+func (a *App) beginTagAt(p *project, root, revision string) {
+	a.adoptLogRepositoryAt(p, root)
 	a.beginCreateTag(p)
 	a.branch.target = core.GitReference{FullName: revision, ShortName: shortHash(revision)}
+}
+
+// beginBranchAt opens the New Branch dialog on the commit revision of the repository at root.
+// Core takes a reference whose full and short names are the same as a revision to start from.
+func (a *App) beginBranchAt(p *project, root, revision string) {
+	a.performed("git.log.newBranch", surfaceContextMenu)
+	a.adoptLogRepositoryAt(p, root)
+	a.beginCreate(p, core.GitReference{FullName: revision, ShortName: revision})
+}
+
+// checkoutRevisionAt checks out the commit revision of the repository at root, detached, as
+// the branch popup's Checkout Tag or Revision does.
+func (a *App) checkoutRevisionAt(p *project, root, revision string) {
+	if a.branch.busy {
+		return
+	}
+	a.adoptLogRepositoryAt(p, root)
+	a.performed("git.checkoutRevision", surfaceContextMenu)
+	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
+		func(ctx context.Context, kernel Kernel, root string) error {
+			return kernel.GitCheckoutRevision(ctx, root, revision)
+		},
+		func(a *App, status core.GitStatus) { a.noticeCheckedOut(shortHash(revision), status) })
+}
+
+// copyCommitMessage copies the message of commit: its subject, and the body after it when the
+// log has read the commit's details.
+func (a *App) copyCommitMessage(p *project, commit core.GitCommit) {
+	a.performed("git.log.copyCommitMessage", surfaceContextMenu)
+	message := commit.Subject
+	if d := p.log.detail; d != nil && d.Commit.Hash == commit.Hash {
+		if body := strings.TrimSpace(d.Body); body != "" {
+			message += "\n\n" + body
+		}
+	}
+	a.copyMenuText(message)
 }
 
 // beginHistoryRewrite opens the dialog of the rewrite operation of revisions in the repository at

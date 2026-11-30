@@ -3,6 +3,7 @@ package workbench
 import (
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
@@ -30,8 +31,10 @@ func historyRewriteMenuText(lang i18n.Language, operation string) string {
 }
 
 // logCommitMenu declares the commit menu of log row, in the repository of the row's commit
-// (logMenuTarget): copying the hashes of the commits it acts on, a tag, a cherry-pick, a revert or a reset at one commit, the reviewed rewrites, and Rebase
-// from Here. Core's hints only grey out what cannot fit the selection; the dialogs decide.
+// (logMenuTarget): a Copy submenu with the hashes of the commits it acts on and the message of
+// one; checking out one commit, a branch or a tag at it; a cherry-pick, a revert or a reset at
+// it; and the Edit History submenu of the reviewed rewrites and Rebase from Here. Core's hints
+// only grey out what cannot fit the selection; the dialogs decide.
 func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		root, keys, revisions := a.logMenuTarget(p, row)
@@ -42,45 +45,78 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		single, revision := len(revisions) == 1, revisions[0]
 		commit, _ := p.log.commit(keys[0])
 		busy := p.historyBusy()
+		branchBusy := busy || a.branch.busy
 		hints, ready := a.historyHints(p, root, revisions)
-		for _, short := range []bool{false, true} {
-			label := i18n.Shared(lang, "git.log.copyCommitHash")
-			if short {
-				label = i18n.Shared(lang, "git.log.copyShortHash")
+		menu.WidthRange(220, 300)
+		menu.Sub(i18n.Shared(lang, "menu.copy"), func(sub *ui.MenuItems) {
+			for _, short := range []bool{false, true} {
+				label := i18n.Shared(lang, "git.log.copyCommitHash")
+				if short {
+					label = i18n.Shared(lang, "git.log.copyShortHash")
+				}
+				if sub.Item(label).Clicked() {
+					a.copyRevisions(revisions, short, label)
+				}
 			}
-			if menu.Item(label).Clicked() {
-				a.copyRevisions(revisions, short, label)
+			if sub.Item(i18n.Shared(lang, "git.log.copyCommitMessage")).Disabled(!single).Clicked() {
+				a.copyCommitMessage(p, commit)
 			}
-		}
+		}).Icon(a.actionIcon(actionicons.Copy))
 		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Disabled(!single || branchBusy).Clicked() {
+			a.checkoutRevisionAt(p, root, revision)
+		}
+		if menu.Item(i18n.Shared(lang, "native.newBranch.variant2")).Disabled(!single || branchBusy).Clicked() {
+			a.beginBranchAt(p, root, revision)
+		}
 		if menu.Item(i18n.Shared(lang, "git.log.newTag")).Disabled(!single).Clicked() {
 			a.beginTagAt(p, root, revision)
 		}
+		menu.Separator()
 		// Until the hints arrive a cherry-pick stays offered, as its preflight still decides.
 		if menu.Item(i18n.Shared(lang, "native.cherryPickCommit")).Disabled(!single || busy || ready && !hints.CanCherryPick).Clicked() {
 			a.beginCherryPick(p, gitOperationCherryPick, root, revision, commit.Subject)
 		}
-		if menu.Item(i18n.Shared(lang, "native.revertCommit")).Disabled(!single || busy).Clicked() {
+		if menu.Item(i18n.Shared(lang, "native.revertCommit")).Icon(a.actionIcon(actionicons.Revert)).Disabled(!single || busy).Clicked() {
 			a.beginCherryPick(p, gitOperationRevert, root, revision, commit.Subject)
 		}
-		if menu.Item(i18n.Shared(lang, "native.resetCurrentBranchToHere")).Disabled(!single || busy).Clicked() {
+		if menu.Item(i18n.Shared(lang, "native.resetCurrentBranchToHere")).Icon(a.actionIcon(actionicons.Reset)).Disabled(!single || busy).Clicked() {
 			a.beginHistoryReset(p, root, revision)
 		}
-		menu.Separator()
-		for _, operation := range historyRewriteMenuOperations {
-			item := menu.Item(historyRewriteMenuText(lang, operation))
-			if operation == core.HistoryDeleteCommit {
-				item = item.Destructive()
+		menu.Sub(i18n.Shared(lang, "desktop.contextMenu.editHistory"), func(sub *ui.MenuItems) {
+			for _, operation := range historyRewriteMenuOperations {
+				item := sub.Item(historyRewriteMenuText(lang, operation))
+				if icon, ok := historyRewriteMenuIcon(operation); ok {
+					item = item.Icon(a.actionIcon(icon))
+				}
+				if operation == core.HistoryDeleteCommit {
+					item = item.Destructive()
+				}
+				if item.Disabled(busy || !historyRewriteFits(operation, single, ready, hints)).Clicked() {
+					a.beginHistoryRewrite(p, operation, root, revisions)
+				}
 			}
-			if item.Disabled(busy || !historyRewriteFits(operation, single, ready, hints)).Clicked() {
-				a.beginHistoryRewrite(p, operation, root, revisions)
+			sub.Separator()
+			if sub.Item(i18n.Shared(lang, "desktop.rebase.fromHere")).Disabled(!single || busy).Clicked() {
+				// The rebase works in the repository of the commit, nested or the project's own.
+				a.beginRebaseFromHere(p, root, revision, "")
 			}
-		}
-		if menu.Item(i18n.Shared(lang, "desktop.rebase.fromHere")).Disabled(!single || busy).Clicked() {
-			// The rebase works in the repository of the commit, nested or the project's own.
-			a.beginRebaseFromHere(p, root, revision, "")
-		}
+		}).Icon(a.actionIcon(actionicons.Edit))
 	}
+}
+
+// historyRewriteMenuIcon is the icon of the commit menu item of the rewrite operation, if it has
+// one.
+func historyRewriteMenuIcon(operation string) (actionicons.Icon, bool) {
+	switch operation {
+	case core.HistoryUndoCommit:
+		return actionicons.Undo, true
+	case core.HistoryEditCommitMessage:
+		return actionicons.Edit, true
+	case core.HistoryDeleteCommit:
+		return actionicons.Delete, true
+	}
+	return 0, false
 }
 
 // historyRewriteFits reports that the menu offers the rewrite operation for its selection:

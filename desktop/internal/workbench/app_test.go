@@ -360,7 +360,7 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	want := map[zone][]string{
 		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind},
 		zoneLeftBottom:  nil,
-		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemReferences, itemOutput, itemRun, itemTests, itemSecurity, itemDebug},
+		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
 		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},
 		zoneRightBottom: nil,
 		zoneBottomRight: {itemBackground},

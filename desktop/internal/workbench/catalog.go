@@ -158,8 +158,9 @@ const (
 	itemProblems   = "problems"
 	itemReferences = "references"
 	itemRun        = "run"
-	itemOutput     = "output"
-	itemBuild      = "build"
+	// "output" named the plugins' output channels, which the Run window's Output tab shows now
+	// (runOutputTab); the kernel drops it from a saved layout, and the value is not reused.
+	itemBuild = "build"
 	// itemAgents is the Agent tool window: conversations with the agent CLIs plugins declare
 	// and the sessions they recorded (agents.go).
 	itemAgents        = "agents"
@@ -225,6 +226,11 @@ type item struct {
 	remote bool
 	// local reports that the item exists only in a local workspace, the other way round.
 	local bool
+	// onDemand reports that the item exists only while something it shows does, as IntelliJ
+	// IDEA's Find tool window appears with the first usages: until the host marks it shown
+	// (chromeState.setDemanded) its button is left out, its tool window does not open and no
+	// command shows it. Its place in the layout is kept meanwhile.
+	onDemand bool
 }
 
 // stripeLucideStroke is the stroke, in Lucide's 24 unit view box, of a Lucide icon drawn in a
@@ -255,11 +261,12 @@ var catalog = []item{
 	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, panel: true},
 	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, panel: true},
 	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, panel: true},
-	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, panel: true},
-	{id: itemOutput, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Output }, panel: true},
+	// The References window appears with the usages a search finds (references.go); Security has
+	// nothing to show yet, so it stays out of the stripe.
+	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, panel: true, onDemand: true},
 	{id: itemRun, zone: zoneBottomLeft, icon: &toolicons.Run, label: func(m *i18n.Messages) string { return m.Tools.Run }, panel: true},
 	{id: itemTests, zone: zoneBottomLeft, icon: stripeLucide(icons.CircleCheck), label: func(m *i18n.Messages) string { return m.Tools.Tests }, panel: true},
-	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, panel: true},
+	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, panel: true, onDemand: true},
 	{id: itemDebug, zone: zoneBottomLeft, icon: &toolicons.Debug, label: func(m *i18n.Messages) string { return m.Tools.Debug }, panel: true},
 	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, panel: true, remote: true},
 
@@ -332,6 +339,9 @@ type chromeState struct {
 	// remote is set while the window's project is a remote workspace, whose items (item.remote)
 	// are shown only then, and the items of a local one (item.local) only otherwise.
 	remote bool
+	// demanded names the on-demand items (item.onDemand) that have something to show now. It is
+	// keyed by identifier, so a catalog rebuilt for the enabled plugins keeps it.
+	demanded map[string]bool
 
 	// ids is the identity each button was declared with in the last paint, which the drag
 	// maps its source back to a catalog index by.
@@ -458,7 +468,8 @@ func defaultLayout() core.ChromeLayout {
 // the zone's shown buttons, and so is the "…" button while no button is hidden: it would list
 // nothing. An open item that is not a tool window, such as the background button an earlier
 // layout saved as open, takes no slot. An item of a remote workspace keeps its zone outside
-// one but is neither shown, listed as hidden nor open.
+// one but is neither shown, listed as hidden nor open, and so does an on-demand item with
+// nothing to show.
 func (c *chromeState) apply(layout core.ChromeLayout) {
 	c.layout = layout
 	for z := range c.items {
@@ -514,9 +525,12 @@ func (c *chromeState) apply(layout core.ChromeLayout) {
 
 // present reports whether catalog item index exists in the window now: an item of a remote
 // workspace exists only while the project is one, an item of a local workspace only while it
-// is not.
+// is not, and an on-demand item only while it has something to show.
 func (c *chromeState) present(index int) bool {
 	it := c.catalog[index]
+	if it.onDemand && !c.demanded[it.id] {
+		return false
+	}
 	if c.remote {
 		return !it.local
 	}
@@ -530,6 +544,19 @@ func (c *chromeState) setRemote(remote bool) {
 		return
 	}
 	c.remote = remote
+	c.apply(c.layout)
+}
+
+// setDemanded shows the on-demand item id while shown is set and leaves it out otherwise,
+// keeping the arrangement: the item takes its place in the layout again when it comes back.
+func (c *chromeState) setDemanded(id string, shown bool) {
+	if c.demanded[id] == shown {
+		return
+	}
+	if c.demanded == nil {
+		c.demanded = map[string]bool{}
+	}
+	c.demanded[id] = shown
 	c.apply(c.layout)
 }
 

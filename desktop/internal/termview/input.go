@@ -51,11 +51,7 @@ func clipboardChord(event gfx.KeyEvent) clipboardAction {
 	if runtime.GOOS == "windows" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "c") {
 		return clipboardCopyIfSelected
 	}
-	want := gfx.ModifierControl | gfx.ModifierShift
-	if runtime.GOOS == "darwin" {
-		want = gfx.ModifierMeta
-	}
-	if event.Modifiers != want {
+	if event.Modifiers != ChordModifiers() {
 		return clipboardNone
 	}
 	switch {

@@ -3,6 +3,7 @@ package workbench
 import (
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -28,10 +29,15 @@ const (
 // runView declares the Run tool window as IntelliJ IDEA lays it out. Its header holds one tab
 // per plugin group or standalone/detached execution (runSessionTabs); the body shows the active
 // tab's execution tree beside the selected execution's console, with rerun and stop on the left
-// and the console's own actions on its right.
+// and the console's own actions on its right. While the Output tab is selected the body shows the
+// plugins' output channels instead (pluginOutputView).
 func (a *App) runView(c ui.C, p *project) {
-	tab, run, ok := p.activeRunTab()
 	body := ui.Column(c).Fill().Background(a.colors.Editor)
+	if p.runShowsOutput() {
+		body.Children(func() { a.pluginOutputView(c.Part("pluginOutput"), p) })
+		return
+	}
+	tab, run, ok := p.activeRunTab()
 	if !ok || run == nil {
 		body.Children(func() { a.panelMessage(c, a.text.Run.Empty, a.colors.Subtle) })
 		return
@@ -50,6 +56,11 @@ func (a *App) runView(c ui.C, p *project) {
 // × closes its sessions; tabs can be dragged to reorder or merge back into their plugin group.
 func (a *App) runSessionTabs(c ui.C, p *project) {
 	tabs, shown := p.runTabs(), p.activeRun()
+	outputs, outputOn := p.workflow.outputTab(), p.runShowsOutput()
+	count := len(tabs)
+	if outputs {
+		count++
+	}
 	places := &a.dnd.runPlaces
 	places.beginTabs()
 	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().
@@ -60,7 +71,7 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 			for index, tab := range tabs {
 				tab := tab
 				k := c.Key(tab.key)
-				on := shown != nil && tab.contains(shown.id)
+				on := !outputOn && shown != nil && tab.contains(shown.id)
 				running := tab.anyRunning()
 				remote := tab.anyRemote()
 				portRun := tab.firstRunningWithPorts()
@@ -91,7 +102,7 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 					Radius(a.theme.Metrics.RadiusItem()).
 					HitWith(chipID, tab.label, gfx.HitOptions{
 						Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: on,
-						PosInSet: int32(index + 1), SetSize: int32(len(tabs)),
+						PosInSet: int32(index + 1), SetSize: int32(count),
 					}).
 					Tooltip(tooltip).
 					Pressed(ui.Look{}.Background(a.colors.Active)).
@@ -158,8 +169,69 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 					c.After(func() { p.selectRunTab(tab) })
 				}
 			}
+			if outputs {
+				a.runOutputTab(c.Part("pluginOutput"), p, outputOn, count)
+			}
 			ui.Spacer(c)
 		})
+}
+
+// runShowsOutput reports whether the Run window shows the plugins' output channels in place of
+// an execution: while its Output tab is selected, or while there is no execution to show.
+func (p *project) runShowsOutput() bool {
+	return p.workflow.outputTab() && (p.workflow.shown || p.activeRun() == nil)
+}
+
+// runOutputTab declares the Output tab after the executions' tabs, which a plugin's output
+// channel brings, drawn as their tabs are: a click shows the channels in the body
+// (pluginOutputView), selecting an execution's tab shows that execution again
+// (project.selectRun), and its × puts the tab away until a plugin creates or shows a channel
+// again; the channels stay. It is the last of count tabs.
+func (a *App) runOutputTab(c ui.C, p *project, on bool, count int) {
+	label := a.text.Tools.Output
+	chip := ui.Row(c).Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadSides(0, 2, 0, toolTabPad).
+		Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(c), label, gfx.HitOptions{
+			Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: on,
+			PosInSet: int32(count), SetSize: int32(count),
+		}).
+		Pressed(ui.Look{}.Background(a.colors.Active))
+	if on {
+		chip = chip.Background(a.colors.TabIdle).Stroke(1, a.colors.TabIdleBorder).Radius(6)
+	} else {
+		chip = chip.Hover(ui.Look{}.Background(a.colors.Hover))
+	}
+	var closeButton ui.Box
+	chip.Children(func() {
+		ui.Icon(c.Part("icon"), icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		text := ui.Text(c, label).Ellipsis().Shrink(1)
+		if on {
+			text.Color(a.colors.Text)
+		} else {
+			text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
+		}
+		cc := c.Part("close")
+		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+			Radius(a.theme.Metrics.RadiusItem()).
+			HitWith(ui.ID(cc), a.text.Editor.CloseTab, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
+		closeButton.Children(func() {
+			ui.Icon(cc, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
+		})
+	})
+	switch {
+	case closeButton.Clicked():
+		c.After(func() {
+			a.performed("run.output.hide", surfaceButton)
+			p.workflow.shown, p.workflow.hidden = false, true
+		})
+	case chip.Clicked():
+		c.After(func() {
+			a.performed("run.output.show", surfaceButton)
+			p.workflow.shown = true
+		})
+	}
 }
 
 // runToolbar declares the column of the selected execution's actions left of its tree, as IDEA
@@ -168,20 +240,28 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 // time; a stop asked of a host's execution already stopping forces it.
 func (a *App) runToolbar(c ui.C, p *project, run *runEntry) {
 	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
-		// A task reruns only while the Build window runs no other; a run reruns at any time,
-		// replacing a run of the same key (startRun).
-		rerunnable := run.restart != nil && (run.operation == nil || run.operation.key != "" || p.build.operation == nil) || run.restart == nil && run.rerun != nil
-		if a.runToolButton(c.Part("rerun"), a.text.Run.Rerun, icons.RotateCcw, a.colors.Success, run.running || !rerunnable) {
+		if a.runToolButton(c.Part("rerun"), a.text.Run.Rerun, icons.RotateCcw, a.colors.Success, run.running || !p.runRerunnable(run)) {
 			c.After(func() { a.rerunRun(p, run) })
 		}
-		stop := a.text.Build.Stop
-		if run.operation != nil && run.operation.cancelled {
-			stop = i18n.Shared(a.language(), "desktop.process.forceStop")
-		}
-		if a.runToolButton(c.Part("stop"), stop, icons.Square, a.theme.Danger, !run.running) {
+		if a.runToolButton(c.Part("stop"), a.runStopLabel(run), icons.Square, a.theme.Danger, !run.running) {
 			c.After(func() { a.stopRun(p, run) })
 		}
 	})
+}
+
+// runRerunnable reports whether an ended execution can start again: a task only while the
+// Build window runs no other, and a run at any time, replacing a run of the same key (startRun).
+func (p *project) runRerunnable(run *runEntry) bool {
+	return run.restart != nil && (run.operation == nil || run.operation.key != "" || p.build.operation == nil) || run.restart == nil && run.rerun != nil
+}
+
+// runStopLabel names stopping run: Stop, or Force Stop once a stop asked of a host's execution
+// is under way.
+func (a *App) runStopLabel(run *runEntry) string {
+	if run.operation != nil && run.operation.cancelled {
+		return i18n.Shared(a.language(), "desktop.process.forceStop")
+	}
+	return a.text.Build.Stop
 }
 
 // runToolButton declares an action of the Run window's toolbars: its icon in tint, as IDEA tints
@@ -540,9 +620,19 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 			return
 		}
 		menu := &outputMenu{
-			key: "runconsole/" + run.id,
-			all: run.output.all,
+			key:        "runconsole/" + run.id,
+			all:        run.output.all,
+			clear:      run.output.clear,
+			wrap:       a.runWrap,
+			toggleWrap: a.toggleRunWrapFromMenu,
 			extra: func(menu *ui.MenuItems) {
+				if menu.Item(a.text.Run.Rerun).Disabled(run.running || !p.runRerunnable(run)).Clicked() {
+					c.After(func() { a.rerunRun(p, run) })
+				}
+				if menu.Item(a.runStopLabel(run)).Icon(a.actionIcon(actionicons.Stop)).Disabled(!run.running).Clicked() {
+					c.After(func() { a.stopRun(p, run) })
+				}
+				menu.Separator()
 				if menu.Item(a.text.Run.Snapshot.Menu).Clicked() {
 					c.After(func() { a.snapshotRunOutput(p, run) })
 				}
@@ -551,20 +641,26 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 		a.outputListWithScroll(c, p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, menu).Grow(1)
 	})
 	ui.Divider(c)
+	a.runConsoleActions(c, run.output.empty(), func() {
+		run.console.ScrollToEnd()
+		run.scrollToEnd = true
+	}, run.output.clear)
+}
+
+// runConsoleActions declares the column of a Run window console's actions on its right, which
+// an execution's console and a plugin's output channel share: soft-wrap, then scroll to the end
+// and clear, off while the console is empty.
+func (a *App) runConsoleActions(c ui.C, empty bool, scrollToEnd, clear func()) {
 	lang := a.language()
 	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
-		empty := run.output.empty()
 		if a.runToolToggle(c.Part("wrap"), i18n.Shared(lang, "git.console.wrap"), icons.WrapText, a.runWrap) {
 			c.After(a.toggleRunWrap)
 		}
 		if a.runToolButton(c.Part("end"), i18n.Shared(lang, "git.console.scrollToEnd"), icons.ArrowDownToLine, a.colors.Text, empty) {
-			c.After(func() {
-				run.console.ScrollToEnd()
-				run.scrollToEnd = true
-			})
+			c.After(scrollToEnd)
 		}
 		if a.runToolButton(c.Part("clear"), i18n.Shared(lang, "git.console.clear"), icons.Trash2, a.colors.Text, empty) {
-			c.After(func() { run.output.clear() })
+			c.After(clear)
 		}
 	})
 }
@@ -576,12 +672,18 @@ func (a *App) toggleRunWrap() {
 	a.runWrap = !a.runWrap
 }
 
+// toggleRunWrapFromMenu is toggleRunWrap from a console's context menu.
+func (a *App) toggleRunWrapFromMenu() {
+	a.performed("run.console.wrap", surfaceContextMenu)
+	a.runWrap = !a.runWrap
+}
+
 // showBuildConsole brings the Run window forward, for an action of the Build window that prints
 // there, on the host's execution that runs; a run a plugin starts selects its own tab when it
 // starts.
 func (a *App) showBuildConsole(p *project) {
 	if operation := p.build.latest(); operation != nil && operation.session != nil {
-		p.build.view = operation.session.id
+		p.build.view, p.workflow.shown = operation.session.id, false
 	}
 	a.openToolWindow(itemRun)
 }

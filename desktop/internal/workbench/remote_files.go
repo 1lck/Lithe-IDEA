@@ -295,10 +295,7 @@ func (a *App) remoteTreePaste(p *project, n *treeNode) {
 	if r == nil {
 		return
 	}
-	dir := n.path
-	if !n.dir {
-		dir = path.Dir(n.path)
-	}
+	dir := treeFolderOf(n)
 	clip := treeClipboard{paths: slices.Clone(p.tree.clip.paths), cut: p.tree.clip.cut}
 	if clip.cut {
 		p.tree.clip = treeClipboard{}

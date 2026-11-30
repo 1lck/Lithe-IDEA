@@ -214,6 +214,6 @@ func (a *App) showBuildSync(p *project, id string) {
 	if p.runEntry(id) == nil {
 		return
 	}
-	p.build.view = id
+	p.build.view, p.workflow.shown = id, false
 	a.openToolWindow(itemRun)
 }

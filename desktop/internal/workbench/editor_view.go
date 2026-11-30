@@ -197,6 +197,7 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 		})
 		a.referenceMenuPainted(d, shown)
 		a.docCommentMenuPainted(d, shown)
+		a.gutterMenuPainted(d, shown)
 		at := d.actionPanel.menuAt
 		ui.ContextMenuAt(c, box, &d.actionPanel.menuOpen, gfx.Point{X: at.X, Y: at.Y + at.Height}, a.editorActionLaneMenu(c, p, d))
 		a.gitGutterPeek(c, p, d, box)
@@ -208,6 +209,7 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 			if menu.Item(a.text.Commands.Find).Clicked() {
 				c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(false, surfaceContextMenu) })
 			}
+			menu.Separator()
 			a.docCommentMenuItems(c, d, menu)
 		})
 		a.docCommentMenuPainted(d, shown)
@@ -351,6 +353,8 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 		} else {
 			d.docComments.menuClick = nil
 		}
+		// A press on the gutter sets it again through gutterContextLine, as the view takes it.
+		d.gutterMenu = nil
 	}
 	// A semantic popup or request belongs to the caret and symbol it was opened at; any
 	// pointer work that moved either closes it before the frame paints.
