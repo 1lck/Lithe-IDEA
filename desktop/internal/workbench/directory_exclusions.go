@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -75,11 +74,6 @@ type projectIndexing struct {
 	customIconCache     map[string]gfx.Icon
 	pluginTypesByKey    map[string][]core.PluginDirectoryType
 	pluginMarksByKey    map[string][]core.PluginDirectoryMark
-	// policyExcluded is the set of folders the installed indexing policy excludes; nil until a
-	// policy is installed. globRequeued holds the glob-matched folders that asked for a new
-	// policy no installation has covered yet, so one the directory walk cannot reach asks once.
-	policyExcluded map[string]struct{}
-	globRequeued   map[string]struct{}
 	// generation rejects an installation a newer one replaced; presGeneration does the same for presentation.
 	generation     uint64
 	presGeneration uint64
@@ -196,17 +190,18 @@ func (a *App) installIndexing(p *project, refresh bool) {
 		if sharedEnabled && len(sharedRules) > 0 {
 			effectiveShared = sharedRules
 		}
-		policy, pluginErr, policyErr := resolveEffectiveIndexingPolicy(ctx, a.kernel, root, rules, effectiveShared, pluginTypes, pluginMarks, gitIgnore)
-		status, err := kernel.ConfigureIndexing(ctx, root, owner, policy, refresh)
+		policy, pluginErr, policyErr := resolveEffectiveIndexingPolicy(ctx, a.kernel, rules, effectiveShared, pluginTypes, pluginMarks, gitIgnore)
+		var status core.IndexingStatus
+		err := policyErr
+		if err == nil {
+			status, err = kernel.ConfigureIndexing(ctx, root, owner, policy, refresh)
+		}
 		return func(a *App) {
 			if ix.generation != generation {
 				return
 			}
 			if pluginErr != nil {
 				a.backgroundFailed("workspace_directory_plugin_layers", pluginErr)
-			}
-			if policyErr != nil {
-				a.backgroundFailed("workspace_directory_policy", policyErr)
 			}
 			if !loaded && !ix.loaded {
 				ix.rules, ix.gitIgnore, ix.loaded = rules, gitIgnore, true
@@ -224,7 +219,6 @@ func (a *App) installIndexing(p *project, refresh bool) {
 				return
 			}
 			ix.status = status
-			ix.installed(policy.ManualExcludedDirectories)
 			if status.GitIgnoreFailed && !ix.warned {
 				ix.warned = true
 				a.notifyInfo(i18n.Shared(a.language(), "indexing.gitFailed"))
@@ -290,52 +284,8 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 			if p.tree.wake != nil {
 				p.tree.wake()
 			}
-			if ix.staleGlobExclusions(res.Entries) {
-				a.installIndexing(p, true)
-			}
 		}
 	})
-}
-
-// installed records the folders an indexing policy just installed excludes. A folder the
-// policy now covers may ask again later, after it is renamed away and back; one it still does
-// not cover, such as a folder past the directory walk's limit, keeps its single request so it
-// cannot install the policy over and over.
-func (ix *projectIndexing) installed(excluded []string) {
-	ix.policyExcluded = make(map[string]struct{}, len(excluded))
-	for _, dir := range excluded {
-		ix.policyExcluded[dir] = struct{}{}
-		delete(ix.globRequeued, dir)
-	}
-}
-
-// staleGlobExclusions reports whether Core matches a shown folder to an excluding glob that
-// the installed indexing policy does not exclude yet. Globs reach the policy through a walk
-// of the folders present when it was installed, so a folder created or renamed since then
-// would otherwise stay searchable until the project reopens. Each folder asks once until a
-// policy covers it.
-func (ix *projectIndexing) staleGlobExclusions(entries map[string]core.ResolvedDirectoryEntry) bool {
-	if ix.policyExcluded == nil {
-		return false
-	}
-	stale := false
-	for dir, entry := range entries {
-		if entry.Source != "glob" || !entry.Excluded {
-			continue
-		}
-		if _, ok := ix.policyExcluded[dir]; ok {
-			continue
-		}
-		if _, ok := ix.globRequeued[dir]; ok {
-			continue
-		}
-		if ix.globRequeued == nil {
-			ix.globRequeued = make(map[string]struct{})
-		}
-		ix.globRequeued[dir] = struct{}{}
-		stale = true
-	}
-	return stale
 }
 
 // releaseIndexing gives up the project's lease as it closes. It runs past the project's end.
@@ -365,7 +315,7 @@ func (p *project) directoryExcluded(rel string) bool {
 		return true
 	}
 	_, ok := p.indexing.status.ExcludedDirectories[cleaned]
-	return ok || slices.Contains(core.IndexingPolicyOf(p.indexing.rules, false).ManualExcludedDirectories, cleaned)
+	return ok
 }
 
 // directoryRulesName is the store name of the rules of the project folder root.
@@ -388,8 +338,6 @@ func directoryRulesFingerprint(storeDir, root string) (string, error) {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
 }
-
-const maxGlobWalkDirs = 50_000
 
 // pluginDirectoryTypes returns all active plugin-contributed directory types for p in
 // deterministic order: by plugin and type ID, and for the same plugin and ID in two of its
@@ -431,66 +379,6 @@ func (p *project) pluginDirectoryMarks() []core.PluginDirectoryMark {
 	return out
 }
 
-// hasExcludingGlob reports whether any custom or plugin directory type combines
-// excludeIndexing with a non-empty matchGlob pattern.
-func hasExcludingGlob(rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType) bool {
-	for _, raw := range []json.RawMessage{rules, sharedRules} {
-		if len(raw) == 0 {
-			continue
-		}
-		for _, ct := range core.ParseDirectoryRules(raw).CustomTypes {
-			if ct.ExcludeIndexing && strings.TrimSpace(ct.MatchGlob) != "" {
-				return true
-			}
-		}
-	}
-	for _, pt := range pluginTypes {
-		if pt.ExcludeIndexing && strings.TrimSpace(pt.MatchGlob) != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// walkWorkspaceDirs collects workspace-relative directory paths under root (up to maxGlobWalkDirs)
-// without following symlinks and skipping .git, so Core can evaluate glob-based exclusions.
-func walkWorkspaceDirs(root string) []string {
-	if root == "" {
-		return nil
-	}
-	var dirs []string
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if p == root {
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.IsDir() {
-			return nil
-		}
-		if d.Name() == ".git" {
-			return filepath.SkipDir
-		}
-		rel, rerr := filepath.Rel(root, p)
-		if rerr != nil || rel == "." {
-			return nil
-		}
-		dirs = append(dirs, filepath.ToSlash(rel))
-		if len(dirs) >= maxGlobWalkDirs {
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return dirs
-}
-
 // resolveDirectoryLayers asks Core to resolve every layer and, when that fails while plugins
 // contribute, once more without the plugin layers, so what plugins registered can never take
 // the user's and the team's rules away. pluginErr is the failure the plugin layers caused and
@@ -505,30 +393,22 @@ func resolveDirectoryLayers(ctx context.Context, meta directoryMetaKernel, rules
 	return res, pluginErr, err
 }
 
-// resolveEffectiveIndexingPolicy asks Core for effective manual exclusions (honoring
-// user > shared > plugin > glob precedence and includedDirectories) and falls back to
-// IndexingPolicyOf when the kernel does not implement directoryMetaKernel or cannot resolve
-// even without the plugin layers. pluginErr is the failure the plugin layers caused and err
-// the failure that left only the local rules' exclusions.
-func resolveEffectiveIndexingPolicy(ctx context.Context, k any, root string, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitIgnore bool) (policy core.IndexingPolicy, pluginErr, err error) {
-	policy = core.IndexingPolicyOf(rules, gitIgnore)
+// Resolve the reusable policy without enumerating the workspace. A failed resolve must
+// not replace the last policy Core successfully installed.
+func resolveEffectiveIndexingPolicy(ctx context.Context, k any, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitIgnore bool) (core.IndexingPolicy, error, error) {
 	meta, ok := k.(directoryMetaKernel)
 	if !ok {
-		return policy, nil, nil
+		return core.IndexingPolicy{}, nil, errors.New("directory resolver unavailable")
 	}
-	var globCandidates []string
-	if hasExcludingGlob(rules, sharedRules, pluginTypes) {
-		globCandidates = walkWorkspaceDirs(root)
-	}
-	res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, sharedRules, pluginTypes, pluginMarks, nil, globCandidates)
+	res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, sharedRules, pluginTypes, pluginMarks, nil, nil)
 	if err != nil {
-		return policy, pluginErr, err
+		return core.IndexingPolicy{}, pluginErr, err
 	}
-	if res.ManualExcludedDirectories == nil {
-		policy.ManualExcludedDirectories = []string{}
-	} else {
-		policy.ManualExcludedDirectories = res.ManualExcludedDirectories
+	if res.IndexingPolicy == nil {
+		return core.IndexingPolicy{}, pluginErr, errors.New("missing resolved indexing policy")
 	}
+	policy := *res.IndexingPolicy
+	policy.GitIgnoreEnabled = gitIgnore
 	return policy, pluginErr, nil
 }
 

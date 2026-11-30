@@ -195,7 +195,7 @@ func TestDirectoryEffectiveIndexingPrecedenceAndGlobs(t *testing.T) {
 		t.Fatalf("upsert custom.legacy: %v", err)
 	}
 
-	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, root, local, shared, nil, nil, false)
+	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, local, shared, nil, nil, false)
 	if pluginErr != nil || err != nil {
 		t.Fatalf("resolveEffectiveIndexingPolicy: pluginErr=%v err=%v", pluginErr, err)
 	}
@@ -205,8 +205,70 @@ func TestDirectoryEffectiveIndexingPrecedenceAndGlobs(t *testing.T) {
 	if !slices.Contains(policy.ManualExcludedDirectories, "shared-only") {
 		t.Fatalf("expected shared-only to remain excluded, got %v", policy.ManualExcludedDirectories)
 	}
-	if !slices.Contains(policy.ManualExcludedDirectories, "legacy/old-v1") {
+	if !globExcludedAtInstall(t, ctx, client, root, policy, "legacy/old-v1") {
 		t.Fatalf("expected glob-matched legacy/old-v1 to be excluded from indexing, got %v", policy.ManualExcludedDirectories)
+	}
+}
+
+func globExcludedAtInstall(t *testing.T, ctx context.Context, client *core.Client, root string, policy core.IndexingPolicy, dir string) bool {
+	t.Helper()
+	var status core.IndexingStatus
+	err := client.Execute(ctx, "workspace.configureIndexing", struct {
+		core.IndexingPolicy
+		Root  string   `json:"root"`
+		Paths []string `json:"paths"`
+	}{policy, root, []string{dir}}, &status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.ReleaseIndexing(ctx, root, "", status.Revision)
+	return status.ExcludedDirectories[dir] == "manual"
+}
+
+func TestSearchAppliesDirectoryGlobAfterPolicyInstallation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client := core.NewClient()
+	root := t.TempDir()
+	_, rules, err := client.UpsertCustomDirectoryType(ctx, core.CustomDirectoryType{
+		ID: "custom.generated", Name: "Generated", Icon: "archive", Color: "#64748b",
+		MatchGlob: "generated", ExcludeIndexing: true,
+	}, core.EmptyDirectoryRules())
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, rules, nil, nil, nil, false)
+	if pluginErr != nil || err != nil {
+		t.Fatalf("resolve: plugin=%v err=%v", pluginErr, err)
+	}
+	status, err := client.ConfigureIndexing(ctx, root, "test", policy, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.ReleaseIndexing(ctx, root, "test", status.Revision)
+	for _, dir := range []string{"src", "nested/generated"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, dir, "probe.txt"), []byte("needle2481"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	matches, err := client.SearchWorkspace(ctx, core.WorkspaceSearchRequest{Root: root, Query: "needle2481", MaxResults: 10})
+	if err != nil || len(matches) != 1 || matches[0].Path != "src/probe.txt" {
+		t.Fatalf("want only src/probe.txt, got %+v, err=%v", matches, err)
+	}
+	// Exercise a watcher file delta against the already warm search index,
+	// without publishing any project-tree rows or reinstalling the policy.
+	if err := os.Rename(filepath.Join(root, "src"), filepath.Join(root, "generated")); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.UpdateWorkspaceSearch(ctx, root, []string{"src/probe.txt", "generated/probe.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	matches, err = client.SearchWorkspace(ctx, core.WorkspaceSearchRequest{Root: root, Query: "needle2481", MaxResults: 10})
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("watcher refilled excluded or removed file: %+v, err=%v", matches, err)
 	}
 }
 
@@ -426,11 +488,11 @@ func TestDirectoryPluginTypesAndMarksEndToEnd(t *testing.T) {
 		t.Fatalf("user override must beat plugin exclusion: %+v", got)
 	}
 
-	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, root, rules, nil, pluginTypes, pluginMarks, false)
+	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, rules, nil, pluginTypes, pluginMarks, false)
 	if pluginErr != nil || err != nil {
 		t.Fatalf("resolveEffectiveIndexingPolicy: pluginErr=%v err=%v", pluginErr, err)
 	}
-	if !slices.Contains(policy.ManualExcludedDirectories, "vendor/cache") {
+	if !globExcludedAtInstall(t, ctx, client, root, policy, "vendor/cache") {
 		t.Fatalf("expected plugin glob exclusion vendor/cache in indexing policy, got %v", policy.ManualExcludedDirectories)
 	}
 	if slices.Contains(policy.ManualExcludedDirectories, "manual-override") {
@@ -444,7 +506,6 @@ func TestPluginExclusionMarksReachIndexingWithoutGlobs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	client := core.NewClient()
-	root := t.TempDir()
 	pluginTypes := []core.PluginDirectoryType{{
 		PluginID:        "com.example.gen",
 		ID:              "plugin.generated-cache",
@@ -466,7 +527,7 @@ func TestPluginExclusionMarksReachIndexingWithoutGlobs(t *testing.T) {
 		t.Fatalf("manualExcludedDirectories = %v, want %v", res.ManualExcludedDirectories, want)
 	}
 
-	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, root, core.EmptyDirectoryRules(), nil, pluginTypes, pluginMarks, false)
+	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, core.EmptyDirectoryRules(), nil, pluginTypes, pluginMarks, false)
 	if pluginErr != nil || err != nil {
 		t.Fatalf("resolveEffectiveIndexingPolicy: pluginErr=%v err=%v", pluginErr, err)
 	}
@@ -482,7 +543,6 @@ func TestPluginLayersCoreRefusesLeaveUserRulesInForce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	client := core.NewClient()
-	root := t.TempDir()
 	rules := core.EmptyDirectoryRules()
 	var err error
 	_, rules, err = client.ExcludeDirectory(ctx, "build", false, rules)
@@ -501,7 +561,7 @@ func TestPluginLayersCoreRefusesLeaveUserRulesInForce(t *testing.T) {
 	}
 	pluginMarks := []core.PluginDirectoryMark{{PluginID: "com.example.many", Path: "out", Role: "excluded"}}
 
-	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, root, rules, nil, pluginTypes, pluginMarks, false)
+	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, rules, nil, pluginTypes, pluginMarks, false)
 	if pluginErr == nil {
 		t.Fatal("expected Core to refuse more than 256 plugin types")
 	}
@@ -546,113 +606,6 @@ func TestPluginDirectoryLayersMergeInStableOrder(t *testing.T) {
 		if roles := []string{marks[0].Role, marks[1].Role}; !slices.Equal(roles, []string{"sources", "tests"}) {
 			t.Fatalf("plugin marks order = %v", roles)
 		}
-	}
-}
-
-// A folder created after the policy's directory walk that an excluding plugin glob matches is
-// still searchable; the presentation refresh that shows it must ask for a new policy, once.
-func TestFolderCreatedAfterPolicyAsksOnceForGlobExclusion(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	client := core.NewClient()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "vendor", "old"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	pluginTypes := []core.PluginDirectoryType{{
-		PluginID:        "com.example.cache",
-		ID:              "plugin.cache",
-		Name:            "Cache",
-		Icon:            "archive",
-		Color:           "#64748b",
-		ExcludeIndexing: true,
-		MatchGlob:       "vendor/**",
-	}}
-	rules := core.EmptyDirectoryRules()
-	policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, root, rules, nil, pluginTypes, nil, false)
-	if pluginErr != nil || err != nil {
-		t.Fatalf("resolveEffectiveIndexingPolicy: pluginErr=%v err=%v", pluginErr, err)
-	}
-	ix := &projectIndexing{}
-	ix.installed(policy.ManualExcludedDirectories)
-	if _, ok := ix.policyExcluded["vendor/old"]; !ok {
-		t.Fatalf("walk at install must exclude vendor/old, got %v", policy.ManualExcludedDirectories)
-	}
-
-	rows := []string{"vendor", "vendor/old"}
-	res, err := client.ResolveDirectoryPresentation(ctx, rules, nil, pluginTypes, nil, nil, false, rows)
-	if err != nil {
-		t.Fatalf("ResolveDirectoryPresentation: %v", err)
-	}
-	if ix.staleGlobExclusions(res.Entries) {
-		t.Fatalf("folders the policy already excludes must not ask again: %+v", res.Entries)
-	}
-
-	rows = append(rows, "vendor/new")
-	res, err = client.ResolveDirectoryPresentation(ctx, rules, nil, pluginTypes, nil, nil, false, rows)
-	if err != nil {
-		t.Fatalf("ResolveDirectoryPresentation: %v", err)
-	}
-	if got := res.Entries["vendor/new"]; got.Source != "glob" || !got.Excluded {
-		t.Fatalf("expected vendor/new to match the excluding glob: %+v", got)
-	}
-	if !ix.staleGlobExclusions(res.Entries) {
-		t.Fatal("a new glob-matched folder must ask for a new policy")
-	}
-	if ix.staleGlobExclusions(res.Entries) {
-		t.Fatal("the same folder must ask only once")
-	}
-	if (&projectIndexing{}).staleGlobExclusions(res.Entries) {
-		t.Fatal("before any policy is installed nothing is stale")
-	}
-
-	// vendor/new now exists; renamed to vendor/b and back, each name must reach the policy.
-	presented := func(rows ...string) map[string]core.ResolvedDirectoryEntry {
-		t.Helper()
-		res, err := client.ResolveDirectoryPresentation(ctx, rules, nil, pluginTypes, nil, nil, false, rows)
-		if err != nil {
-			t.Fatalf("ResolveDirectoryPresentation: %v", err)
-		}
-		return res.Entries
-	}
-	install := func() {
-		t.Helper()
-		policy, pluginErr, err := resolveEffectiveIndexingPolicy(ctx, client, root, rules, nil, pluginTypes, nil, false)
-		if pluginErr != nil || err != nil {
-			t.Fatalf("resolveEffectiveIndexingPolicy: pluginErr=%v err=%v", pluginErr, err)
-		}
-		ix.installed(policy.ManualExcludedDirectories)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "vendor", "new"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	install()
-	if ix.staleGlobExclusions(presented("vendor", "vendor/old", "vendor/new")) {
-		t.Fatal("a folder the new policy covers must not ask again")
-	}
-	if err := os.Rename(filepath.Join(root, "vendor", "new"), filepath.Join(root, "vendor", "b")); err != nil {
-		t.Fatalf("rename: %v", err)
-	}
-	if !ix.staleGlobExclusions(presented("vendor", "vendor/old", "vendor/b")) {
-		t.Fatal("the renamed folder must ask for a new policy")
-	}
-	install()
-	if err := os.Rename(filepath.Join(root, "vendor", "b"), filepath.Join(root, "vendor", "new")); err != nil {
-		t.Fatalf("rename: %v", err)
-	}
-	if !ix.staleGlobExclusions(presented("vendor", "vendor/old", "vendor/new")) {
-		t.Fatal("renamed back after a policy covered it, the folder must ask again")
-	}
-	install()
-
-	// A shown folder no walk finds (gone again before the policy was installed) asks once and,
-	// still uncovered after the installation, must not keep installing policies.
-	if !ix.staleGlobExclusions(presented("vendor", "vendor/gone")) {
-		t.Fatal("a new glob-matched folder must ask for a new policy")
-	}
-	install()
-	if ix.staleGlobExclusions(presented("vendor", "vendor/gone")) {
-		t.Fatal("a folder the installed policy still does not cover must not ask again")
 	}
 }
 
