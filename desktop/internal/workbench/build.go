@@ -984,6 +984,13 @@ func (a *App) reloadBuildModel(p *project, index int) {
 		a.reloadBuildSystems(p)
 		return
 	}
+	a.reloadAppliedBuildModel(p, index)
+}
+
+// reloadAppliedBuildModel rereads just this instance with its applied options.
+// A saved marker file must not commit the user's pending checkbox edits.
+func (a *App) reloadAppliedBuildModel(p *project, index int) {
+	instance := &p.build.instances[index]
 	p.reloadBuildDependencies()
 	p.revokeBuildTests(instance.ID)
 	if instance.ModelSource == "" {
@@ -1000,6 +1007,10 @@ func (a *App) buildModel(ctx context.Context, p *project, instance buildInstance
 	switch instance.ModelSource {
 	case "":
 		return core.BuildModel{}, nil
+	case "static":
+		return kernel.DecodeBuildModel(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeModelRequest{
+			WorkspaceRoot: p.root, Root: instance.Root, Options: instance.Options,
+		})
 	case "command":
 		return a.commandModel(ctx, p, instance, kernel, feed, messages, resolved...)
 	default:

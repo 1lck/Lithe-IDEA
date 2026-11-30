@@ -346,6 +346,21 @@ func TestObservedTreeChoicesWaitForRefresh(t *testing.T) {
 	}
 }
 
+func TestSavedBuildMarkerKeepsPendingOptionsAndSiblingInstances(t *testing.T) {
+	h, p := openTreeOptionsProject(t, &testKernel{Client: core.NewClient()})
+	p.build.instances[0].pendingOptions = &core.BuildInstanceOptionState{
+		Options: map[string]json.RawMessage{"profiles": json.RawMessage(`["prod"]`)},
+	}
+	p.build.instances = append(p.build.instances, buildInstance{BuildInstance: core.BuildInstance{ID: "sibling", Root: "other"}})
+	version := p.build.instances[0].modelVersion
+	h.app.reloadBuildForSavedFile(p, filepath.Join(p.root, "fixture.toml"))
+	h.settleUntil("reload saved marker", func() bool { return p.build.instances[0].modelVersion > version })
+	if len(p.build.instances) != 2 || p.build.instances[1].ID != "sibling" ||
+		p.build.instances[0].pendingOptions == nil || len(p.build.instances[0].Options["profiles"]) != 0 {
+		t.Fatal("saving a marker discarded another instance or applied a pending selection")
+	}
+}
+
 // Both the Build options dialog and the Run Configuration options editor resolve model choices and
 // default-active markers through Core and encode exclusions when saving changes.
 func TestBuildAndRunOptionEditorsResolveAndSaveModelChoices(t *testing.T) {

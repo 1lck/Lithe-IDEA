@@ -133,6 +133,6 @@ func (a *App) reloadBuildForSavedFile(p *project, path string) {
 			instance.modelReloadPending = true
 			continue
 		}
-		a.reloadBuildModel(p, index)
+		a.reloadAppliedBuildModel(p, index)
 	}
 }
