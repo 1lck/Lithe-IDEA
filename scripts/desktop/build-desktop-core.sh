@@ -436,8 +436,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust main at 58cc3fc7 (#233): keymap.workbenchActions exposes navigation/debug
 # defaults, IntelliJ action identities, session-gated debug controls, and shared fixture
 # rust/fixtures/keymap/workbench-actions-v1.json.
+# Lithe-core-rust main at add378d5 (#235): application.cli.planLaunch reports newWindow and
+# handOff, so a later start hands its window launch to the copy already running, and the log
+# catalog accepts the launch action surface.
 # Core #234 also supplies the native Tests session contract and standalone report decoder.
-PINNED_CORE_REVISION="b1a0c804f01067aaf0112a0c0aa1576c52cf8d9c"
+PINNED_CORE_REVISION="205709bda6d2d2c5cc33b0e2b7409cf7612bf18e"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
