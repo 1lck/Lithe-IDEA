@@ -367,6 +367,38 @@ func TestSavedBuildMarkerKeepsPendingOptionsAndSiblingInstances(t *testing.T) {
 	}
 }
 
+// Stop at the provider plan boundary to inspect the refresh and option inputs.
+type captureModelRefresh struct {
+	*testKernel
+	planned chan core.BuildPlanRequest
+}
+
+func (k *captureModelRefresh) PlanBuildModel(_ context.Context, _ json.RawMessage, _ string, request core.BuildPlanRequest) (core.BuildPlan, error) {
+	k.planned <- request
+	return core.BuildPlan{}, context.Canceled
+}
+
+func TestPendingOptionsReachTheProviderAsAnExplicitRefresh(t *testing.T) {
+	kernel := &captureModelRefresh{testKernel: &testKernel{Client: core.NewClient()}, planned: make(chan core.BuildPlanRequest, 1)}
+	h, p := openTreeOptionsProject(t, kernel)
+	installBuildTool(t)
+	instance := &p.build.instances[0]
+	instance.ModelSource = "provider"
+	instance.pendingOptions = &core.BuildInstanceOptionState{
+		Options: map[string]json.RawMessage{"profiles": json.RawMessage(`["prod"]`)},
+	}
+	h.app.reloadBuildModel(p, 0)
+	h.settleUntil("provider model request", func() bool { return !instance.modelLoading })
+	select {
+	case request := <-kernel.planned:
+		if !request.Refresh || string(request.Options["profiles"]) != `["prod"]` {
+			t.Fatalf("provider model plan has refresh=%v, options=%s", request.Refresh, request.Options)
+		}
+	default:
+		t.Fatalf("provider model was not requested: %s", instance.modelError)
+	}
+}
+
 // Both the Build options dialog and the Run Configuration options editor resolve model choices and
 // default-active markers through Core and encode exclusions when saving changes.
 func TestBuildAndRunOptionEditorsResolveAndSaveModelChoices(t *testing.T) {
