@@ -90,6 +90,10 @@ func (a *App) welcomeSidebar(c ui.C) {
 			if ui.Button(c, a.text.Welcome.Settings).Icon(icons.Settings).IconOnly().Ghost().Tooltip(a.text.Welcome.Settings).Clicked() {
 				c.After(func() { a.openSettings(surfaceButton) })
 			}
+			ideaImport := i18n.Shared(a.language(), "desktop.ideaRecentImport.welcome")
+			if ui.Button(c, ideaImport).Icon(icons.Download).IconOnly().Ghost().Tooltip(ideaImport).Clicked() {
+				c.After(func() { a.readIdeaRecentImport(surfaceButton) })
+			}
 			// The welcome page has no status bar: the notices of a closed project are read here.
 			a.notificationBell(c)
 		})

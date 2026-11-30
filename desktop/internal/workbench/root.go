@@ -341,6 +341,7 @@ func (a *App) overlays(c ui.C) {
 	a.pluginPromptView(c)
 	a.credentialImportView(c)
 	a.legacyImportView(c)
+	a.ideaRecentImportView(c)
 	if p := a.project; p != nil {
 		a.drawBranchDialog(c, p)
 		a.drawSyncDialog(c, p)

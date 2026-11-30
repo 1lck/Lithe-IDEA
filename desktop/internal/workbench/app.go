@@ -815,6 +815,9 @@ type App struct {
 	credentialImport credentialImportState
 	// legacyImport is the import of an earlier client's preferences and recent projects.
 	legacyImport legacyImportState
+	// ideaRecentImport is the import of IntelliJ IDEA's recent projects the user asked
+	// for from the welcome page or the settings menu (idea_recent_import.go).
+	ideaRecentImport ideaRecentImportState
 	// pluginState is what the settings window reads from its own thread about
 	// installed plugins; it is replaced whole, never mutated in place.
 	pluginState atomic.Pointer[map[string]settingswindow.PluginState]

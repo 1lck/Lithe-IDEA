@@ -1,0 +1,39 @@
+{
+  "id": "settings-idea-recent-import",
+  "area": "设置",
+  "group": "迁移",
+  "capability": "从本机 IntelliJ IDEA 只读导入最近打开的项目到欢迎页最近项目列表",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/idearecentimport/idearecentimport.go",
+      "desktop/internal/idearecentimport/parse.go",
+      "desktop/internal/idearecentimport/source.go",
+      "desktop/internal/idearecentimport/bases_darwin.go",
+      "desktop/internal/idearecentimport/idearecentimport_test.go",
+      "desktop/internal/workbench/idea_recent_import.go",
+      "desktop/internal/workbench/idea_recent_import_view.go",
+      "desktop/internal/workbench/idea_recent_import_test.go",
+      "desktop/internal/workbench/idea_recent_import_visual_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/idearecentimport/idearecentimport.go",
+      "desktop/internal/idearecentimport/parse.go",
+      "desktop/internal/idearecentimport/source.go",
+      "desktop/internal/idearecentimport/bases_other.go",
+      "desktop/internal/idearecentimport/open_windows.go",
+      "desktop/internal/idearecentimport/idearecentimport_test.go",
+      "desktop/internal/workbench/idea_recent_import.go",
+      "desktop/internal/workbench/idea_recent_import_view.go",
+      "desktop/internal/workbench/idea_recent_import_test.go"
+    ]
+  },
+  "owner": "Settings",
+  "verification": "装有 IntelliJ IDEA 的机器上从欢迎页侧栏导入按钮或设置齿轮菜单“从 IntelliJ IDEA 导入最近项目…”发起：对话框列出发现的 IntelliJIdea（Ultimate）与 IdeaIC（Community）配置目录及各自可导入项目数，跳过条目（目录不存在或路径无法识别）单独汇总；确认后项目按 IDEA 的原始打开时间并入最近项目列表，已列出的路径保留较新时间，recent-projects.json 读回校验，成功通知给出新增数量。导入前后 IDEA 的 options/recentProjects.xml 字节不变，IDEA 仍可正常启动。没有 IDEA 配置时提示未找到且不弹对话框；读取失败显示原因并记录日志。macOS 扫描 ~/Library/Application Support/JetBrains 与旧版 ~/Library/Preferences，Windows 扫描 %APPDATA%\\JetBrains。无头测试 TestIdeaRecentImport* 与 TestVisualIdeaRecentImport 覆盖弹窗、合并、取消、较新时间保留、跳过汇总和双入口截图；macOS/Windows 原生窗口与真实 IDEA 配置验收待完成。",
+  "notes": "Viva 新增的一次性迁移入口。解析 IDEA recentProjects.xml 属工具专属格式知识，按 2026-12-01 用户明确批准作为 develop-lithe 插件归属规则的任务例外内置在 Go 客户端（与内置快捷键导入同例，不扩大到其他功能），决策见 .agents/notes/implemented/feature/2026-12-01-idea-recent-projects-import.md。合并、去重、容量与较新时间保留复用 Core workspace.recentProjects.reduce 的 importEntries，不在 Go 侧另写合并规则；Go 侧只做发现、有界只读读取、$USER_HOME$ 宏展开和请求限额裁剪。未知宏、无可用时间戳或目录已不存在的条目跳过并计数；不导入 IDEA 的设置、快捷键、插件或凭据。Linux 使用 ~/.config/JetBrains，与 Windows 共用发现代码，未单独验收。"
+}

@@ -813,6 +813,7 @@ func (a *App) gearMenu(c ui.C, anchor ui.Box, beside bool) {
 			})
 		}
 		a.legacyImportMenuItem(c, menu)
+		a.ideaRecentImportMenuItem(c, menu)
 		a.credentialImportItem(c, menu)
 		menu.Separator()
 		if menu.Item(a.text.Title.ThemeMenu).Clicked() {

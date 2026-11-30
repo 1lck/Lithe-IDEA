@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.ideaRecentImport.menu",
+      "description": "Settings menu item that reads the recent projects of IntelliJ IDEA installations on this machine, to merge them into the recent projects list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.ideaRecentImport.welcome",
+      "description": "Welcome page icon button label and tooltip: import IntelliJ IDEA's recent projects; confirming merges them into the current list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.ideaRecentImport.title",
+      "description": "Title of the dialog that lists the IntelliJ IDEA installations found and their recent project counts.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.ideaRecentImport.description",
+      "description": "Explanation in the import dialog: what the import reads and what confirming does; IDEA's configuration is only read, never changed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.ideaRecentImport.sourceCount",
+      "description": "Import dialog row: how many importable recent projects one IntelliJ IDEA installation holds; {count} is the number.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.ideaRecentImport.skipped",
+      "description": "Import dialog note: how many entries were left out because their directory no longer exists or their path could not be recognized; {count} is the number.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.ideaRecentImport.confirm",
+      "description": "Button that merges the found IntelliJ IDEA recent projects into the recent projects list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.ideaRecentImport.done",
+      "description": "Notification after importing IntelliJ IDEA's recent projects; {added} is how many projects were added to the list.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "added": "string"
+      }
+    },
+    {
+      "id": "desktop.ideaRecentImport.none",
+      "description": "Notification when this machine has no IntelliJ IDEA configuration with importable recent projects.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.ideaRecentImport.readFailed",
+      "description": "Notification when reading IntelliJ IDEA's recent projects failed; {error} is the reason.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "error": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.ideaRecentImport.menu": "Import Recent Projects from IntelliJ IDEA…",
+      "desktop.ideaRecentImport.welcome": "Import recent projects from IntelliJ IDEA into this list",
+      "desktop.ideaRecentImport.title": "Import Recent Projects from IntelliJ IDEA",
+      "desktop.ideaRecentImport.description": "Reads the projects recently opened in IntelliJ IDEA on this machine. Confirming merges them into the recent projects list with their original open times; IDEA's configuration is only read, never changed.",
+      "desktop.ideaRecentImport.sourceCount": "Projects: {count}",
+      "desktop.ideaRecentImport.skipped": "Entries skipped (missing directory or unrecognized path): {count}",
+      "desktop.ideaRecentImport.confirm": "Import",
+      "desktop.ideaRecentImport.done": "Recent projects added: {added}",
+      "desktop.ideaRecentImport.none": "No IntelliJ IDEA recent projects were found on this machine",
+      "desktop.ideaRecentImport.readFailed": "Reading IntelliJ IDEA recent projects failed: {error}"
+    },
+    "zh-CN": {
+      "desktop.ideaRecentImport.menu": "从 IntelliJ IDEA 导入最近项目…",
+      "desktop.ideaRecentImport.welcome": "从 IntelliJ IDEA 导入最近项目，确认后并入当前列表",
+      "desktop.ideaRecentImport.title": "从 IntelliJ IDEA 导入最近项目",
+      "desktop.ideaRecentImport.description": "只读扫描本机 IntelliJ IDEA 最近打开的项目，确认后按原打开时间并入最近项目列表，不会修改 IDEA 的配置。",
+      "desktop.ideaRecentImport.sourceCount": "{count} 个项目",
+      "desktop.ideaRecentImport.skipped": "已跳过 {count} 条（目录不存在或路径无法识别）",
+      "desktop.ideaRecentImport.confirm": "导入",
+      "desktop.ideaRecentImport.done": "已新增 {added} 个最近项目",
+      "desktop.ideaRecentImport.none": "未在本机找到 IntelliJ IDEA 的最近项目",
+      "desktop.ideaRecentImport.readFailed": "读取 IntelliJ IDEA 最近项目失败：{error}"
+    }
+  }
+}
