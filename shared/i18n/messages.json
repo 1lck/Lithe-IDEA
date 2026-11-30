@@ -27516,7 +27516,8 @@
       "id": "git.diff.stage",
       "description": "Windows UI: git.diff.stage",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -27604,7 +27605,8 @@
       "id": "git.diff.unstage",
       "description": "Windows UI: git.diff.unstage",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -29416,7 +29418,8 @@
       "id": "git.log.copyCommitMessage",
       "description": "Windows UI: git.log.copyCommitMessage",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -42152,7 +42155,8 @@
       "id": "menu.find",
       "description": "Windows UI: menu.find",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -57046,7 +57050,8 @@
       "id": "native.evaluateExpression",
       "description": "Native UI: Evaluate expression",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Evaluate expression",
@@ -68942,7 +68947,8 @@
       "id": "native.newBranch.variant2",
       "description": "Native UI: New Branch…",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "New Branch…",
@@ -76962,7 +76968,8 @@
       "id": "native.reloadFromDisk",
       "description": "Native UI: Reload from disk",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Reload from disk",

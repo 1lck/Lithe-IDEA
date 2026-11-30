@@ -66,6 +66,8 @@ func TestLogCommitMenuCopiesTheHashesOfEveryChosenCommit(t *testing.T) {
 		t.Fatalf("the menu of a chosen row acts on %v, want both commits newest first", got)
 	}
 	h.logRowMenu("initial")
+	h.click(center(h.popupHit(h.shared("menu.copy"))))
+	h.settle()
 	h.click(center(h.popupHit(h.shared("git.log.copyShortHash"))))
 	h.settle()
 	want := shortHash(rows[0].CommitHash) + "\n" + shortHash(rows[1].CommitHash)

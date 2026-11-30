@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -226,8 +227,9 @@ func (a *App) consoleToneColor(tone consoleTone) gfx.Color {
 
 // consoleMenu declares the console's context menu: Copy takes the selection, or the row
 // right-clicked when nothing is selected, and Select All every row; then copy the command, the
-// output or the directory of the record the row right-clicked is of. The values are taken
-// while the menu is declared, because the snapshot may change before the action runs.
+// output or the directory of the record the row right-clicked is of; then clear the console and
+// switch its line wrapping, as its toolbar does. The values are taken while the menu is
+// declared, because the snapshot may change before the action runs.
 func (a *App) consoleMenu(c ui.C) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		v, t := &a.consoleView, &a.text.Console
@@ -239,10 +241,11 @@ func (a *App) consoleMenu(c ui.C) func(*ui.MenuItems) {
 		if !copyable && onRow {
 			text, action, copyable = v.rows[n].text, "copyLine", true
 		}
-		if menu.Item(i18n.Shared(lang, "menu.copy")).Disabled(!copyable).Clicked() {
+		primary := primaryModifier()
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!copyable).Clicked() {
 			c.After(func() { a.copyConsoleRecord(action, text) })
 		}
-		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Disabled(len(v.rows) == 0).Clicked() {
+		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Keys(primary, "a").Disabled(len(v.rows) == 0).Clicked() {
 			c.After(func() {
 				a.performed("git.console.selectAll", surfaceContextMenu)
 				v.text.SelectAll()
@@ -266,6 +269,19 @@ func (a *App) consoleMenu(c ui.C) func(*ui.MenuItems) {
 		if menu.Item(t.CopyPath).Disabled(r == nil || r.Root == "").Clicked() {
 			root := r.Root
 			c.After(func() { a.copyConsoleRecord("copyPath", root) })
+		}
+		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "git.console.clear")).Disabled(len(v.snapshot.Records) == 0).Clicked() {
+			c.After(func() {
+				a.performed("git.console.clear", surfaceContextMenu)
+				a.gitConsole.Clear()
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "git.console.wrap")).Icon(a.actionIcon(actionicons.SoftWrap)).Checked(v.wrap).Clicked() {
+			c.After(func() {
+				a.performed("git.console.wrap", surfaceContextMenu)
+				v.wrap = !v.wrap
+			})
 		}
 	}
 }

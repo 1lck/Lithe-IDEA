@@ -3,6 +3,7 @@ package workbench
 import (
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -168,20 +169,28 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 // time; a stop asked of a host's execution already stopping forces it.
 func (a *App) runToolbar(c ui.C, p *project, run *runEntry) {
 	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
-		// A task reruns only while the Build window runs no other; a run reruns at any time,
-		// replacing a run of the same key (startRun).
-		rerunnable := run.restart != nil && (run.operation == nil || run.operation.key != "" || p.build.operation == nil) || run.restart == nil && run.rerun != nil
-		if a.runToolButton(c.Part("rerun"), a.text.Run.Rerun, icons.RotateCcw, a.colors.Success, run.running || !rerunnable) {
+		if a.runToolButton(c.Part("rerun"), a.text.Run.Rerun, icons.RotateCcw, a.colors.Success, run.running || !p.runRerunnable(run)) {
 			c.After(func() { a.rerunRun(p, run) })
 		}
-		stop := a.text.Build.Stop
-		if run.operation != nil && run.operation.cancelled {
-			stop = i18n.Shared(a.language(), "desktop.process.forceStop")
-		}
-		if a.runToolButton(c.Part("stop"), stop, icons.Square, a.theme.Danger, !run.running) {
+		if a.runToolButton(c.Part("stop"), a.runStopLabel(run), icons.Square, a.theme.Danger, !run.running) {
 			c.After(func() { a.stopRun(p, run) })
 		}
 	})
+}
+
+// runRerunnable reports whether an ended execution can start again: a task only while the
+// Build window runs no other, and a run at any time, replacing a run of the same key (startRun).
+func (p *project) runRerunnable(run *runEntry) bool {
+	return run.restart != nil && (run.operation == nil || run.operation.key != "" || p.build.operation == nil) || run.restart == nil && run.rerun != nil
+}
+
+// runStopLabel names stopping run: Stop, or Force Stop once a stop asked of a host's execution
+// is under way.
+func (a *App) runStopLabel(run *runEntry) string {
+	if run.operation != nil && run.operation.cancelled {
+		return i18n.Shared(a.language(), "desktop.process.forceStop")
+	}
+	return a.text.Build.Stop
 }
 
 // runToolButton declares an action of the Run window's toolbars: its icon in tint, as IDEA tints
@@ -540,9 +549,19 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 			return
 		}
 		menu := &outputMenu{
-			key: "runconsole/" + run.id,
-			all: run.output.all,
+			key:        "runconsole/" + run.id,
+			all:        run.output.all,
+			clear:      run.output.clear,
+			wrap:       a.runWrap,
+			toggleWrap: a.toggleRunWrapFromMenu,
 			extra: func(menu *ui.MenuItems) {
+				if menu.Item(a.text.Run.Rerun).Disabled(run.running || !p.runRerunnable(run)).Clicked() {
+					c.After(func() { a.rerunRun(p, run) })
+				}
+				if menu.Item(a.runStopLabel(run)).Icon(a.actionIcon(actionicons.Stop)).Disabled(!run.running).Clicked() {
+					c.After(func() { a.stopRun(p, run) })
+				}
+				menu.Separator()
 				if menu.Item(a.text.Run.Snapshot.Menu).Clicked() {
 					c.After(func() { a.snapshotRunOutput(p, run) })
 				}
@@ -573,6 +592,12 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 // an ellipsis.
 func (a *App) toggleRunWrap() {
 	a.performed("run.console.wrap", surfaceButton)
+	a.runWrap = !a.runWrap
+}
+
+// toggleRunWrapFromMenu is toggleRunWrap from a console's context menu.
+func (a *App) toggleRunWrapFromMenu() {
+	a.performed("run.console.wrap", surfaceContextMenu)
 	a.runWrap = !a.runWrap
 }
 
