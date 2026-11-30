@@ -193,14 +193,25 @@ func TestVisualAgents(t *testing.T) {
 			v.history.record = &agentRecord{
 				agent: "dev.lithe.test.agent/sample", pluginID: "dev.lithe.test.agent", agentID: "sample", sessionID: "s1",
 				title: "Order total rounding", path: "s1.jsonl", size: 4096, next: 4096, done: true,
-				messages: []agents.RecordedMessage{
+			}
+			h.app.applyRecordPages(v.history.record, agents.RecordPage{Start: 0, End: 4096,
+				Messages: []agents.RecordedMessage{
 					{Role: "user", Text: "Why does the order total lose a cent on large carts?", AtMs: now - 600_000},
 					{Role: "assistant", Text: "Total adds prices as float64, so each addition can round. Summing integer cents keeps every cart exact.", AtMs: now - 590_000},
 					{Role: "tool", ToolName: "Read", Text: "src/order.go", AtMs: now - 585_000},
 					{Role: "assistant", Text: "Changed Total to sum cents and added a test with a 10,000-item cart.", AtMs: now - 420_000},
 				},
-			}
+			}, false, nil)
 			shot("record")
+			resumed := &agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
+				title: v.history.record.title, resumed: true, resumeID: "s1", history: v.history.record}
+			resumed.transcript.AddPrompt("Continue by checking the discount calculation")
+			v.conversations = append(v.conversations, resumed)
+			v.history.record = nil
+			h.app.selectConversation(resumed)
+			v.tab = agentsTabChat
+			shot("chat-resumed")
+			h.app.selectConversation(v.conversations[0])
 
 			v.history.record = nil
 			v.tab = agentsTabChat

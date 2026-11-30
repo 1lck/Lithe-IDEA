@@ -170,7 +170,9 @@ type agentConversation struct {
 	title, firstLine string
 	// resumed is set for a conversation that resumes a recorded session, whose title can be read
 	// at once.
-	resumed bool
+	resumed  bool
+	history  *agentRecord
+	resumeID string
 	// titleWanted asks for the title to be read again; titleReading is set while a read runs.
 	titleWanted, titleReading bool
 
@@ -546,6 +548,14 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	a.publishAIWindowAgents()
 	a.refreshIDEAPISessionTools()
 	v.history.forgetUnreadable(v.readableAgents())
+	if v.history.record != nil && !v.recordReadable(v.history.record) {
+		v.history.record = nil
+	}
+	for _, conversation := range v.conversations {
+		if conversation.history != nil && !v.recordReadable(conversation.history) {
+			conversation.history = nil
+		}
+	}
 	a.syncAgentRecords(true)
 	if a.project != nil {
 		a.resumePendingAgent(a.project)
@@ -614,8 +624,24 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
+		history := readResumeHistory(ctx, kernel, service, agent, resume)
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
-		return func(a *App) { a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err) }
+		return func(a *App) {
+			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
+			if err == nil {
+				if conversation := a.agentsView.conversation(session); conversation != nil {
+					conversation.resumeID = resume
+					if resume != "" {
+						conversation.transcript.AgentSessionID = resume
+					}
+					if history != nil && slices.Contains(a.agentsView.readableAgents(), history.session.Agent) {
+						conversation.history = &agentRecord{}
+						a.applyResumeHistory(conversation.history, history)
+						conversation.title = conversation.history.title
+					}
+				}
+			}
+		}
 	})
 }
 
@@ -1177,6 +1203,17 @@ func (v *agentsState) sessionReadingOffered() bool {
 
 // resumeRecorded starts a conversation that resumes a recorded session of one of the agents.
 func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string) {
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
+			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
+			a.selectConversation(conversation)
+			a.agentsView.tab = agentsTabChat
+			if conversation.tab != 0 {
+				a.openAgentTab(p, conversation)
+			}
+			return
+		}
+	}
 	for _, agent := range a.agentsView.catalog {
 		if agent.PluginID == pluginID && agent.AgentID == agentID {
 			a.startConversation(p, agent, sessionID)

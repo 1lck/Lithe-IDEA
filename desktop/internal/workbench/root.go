@@ -92,6 +92,7 @@ func (a *App) sessionConfig() app.Config {
 	}
 	wheel := config.OnScroll
 	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
+		a.trackAgentRecordScroll(event)
 		if a.focusedDocument(event.Target) == nil && a.focusedTerminal(event.Target) == nil {
 			verticalWheel(&event)
 		}
@@ -126,6 +127,7 @@ func (a *App) beginPaint() {
 	a.shared.dark.Store(a.colors.Dark)
 	a.chrome.beginFrame()
 	a.beginTerminalFrame()
+	a.beginAgentRecordFrame()
 	if a.clone.open || a.newProject.open {
 		// The original centered clone panel opens without a fade. The rest of the window is
 		// blocked by its modal while this theme is used.
@@ -148,6 +150,7 @@ func (a *App) endPaint() {
 	a.endPreviewFrame()
 	a.endPluginViews()
 	a.endAgentHistoryFrame()
+	a.endAgentRecordFrame()
 	a.endAgentChatFrame()
 }
 

@@ -105,6 +105,9 @@ const (
 	agentRowActions
 	// agentRowWorking says the agent is working.
 	agentRowWorking
+	agentRowRecord
+	agentRowRecordBefore
+	agentRowRecordAfter
 )
 
 // agentRow is one transcript row. entry is the index of its entry. The worked line and the
@@ -122,6 +125,16 @@ type agentRow struct {
 func (conversation *agentConversation) layRows() {
 	t := conversation.transcript
 	rows, prompts := conversation.rows[:0], conversation.prompts[:0]
+	if history := conversation.history; history != nil {
+		rows = append(rows, agentRow{kind: agentRowRecordBefore})
+		for i, message := range history.messages {
+			if message.Role == "user" {
+				prompts = append(prompts, len(rows))
+			}
+			rows = append(rows, agentRow{kind: agentRowRecord, entry: i})
+		}
+		rows = append(rows, agentRow{kind: agentRowRecordAfter})
+	}
 	if t.Missed || t.Dropped > 0 {
 		rows = append(rows, agentRow{kind: agentRowGap})
 	}
@@ -205,6 +218,12 @@ func (conversation *agentConversation) rowKey(i int) int {
 	row := conversation.rows[i]
 	var id uint64
 	switch row.kind {
+	case agentRowRecord:
+		return int(conversation.history.keys[row.entry]%(1<<26))<<5 | 1
+	case agentRowRecordBefore:
+		return 3
+	case agentRowRecordAfter:
+		return 5
 	case agentRowGap, agentRowWorking:
 	case agentRowWorked, agentRowActions:
 		id = row.turn
@@ -306,6 +325,9 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	// navigator's jump to a prompt leaves the end, as a scroll by the user does.
 	first, last := list.Visible()
 	follow := list.AtEnd() || last < first
+	if history := conversation.history; history != nil && (history.anchor.pending || history.anchor.frames > 0) {
+		follow = false
+	}
 	conversation.shownRows = conversation.shownRows[:0]
 	width, extraLeft, extraRight := agentStreamBounds(tier)
 	// The first row stands clear of the top and the last of the prompt card.
@@ -314,6 +336,9 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 		top, bottom = 12, 26
 	}
 	n := len(conversation.rows)
+	if history := conversation.history; history != nil {
+		history.position(list, n)
+	}
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 		area := ui.List(c, list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
@@ -345,6 +370,9 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 			})
 		}).Label(i18n.Shared(lang, "desktop.agents.transcript")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Follow(follow)
 		conversation.transcriptBox = area
+		if history := conversation.history; history != nil {
+			history.present(list, area, conversation.shownRows, 0, len(history.messages)+1)
+		}
 		// Where this paint puts the list, not where the last one left it: a list on its way to
 		// the end shows no button.
 		if !area.ScrollState().Pinned() {
@@ -375,6 +403,12 @@ func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, 
 	t := conversation.transcript
 	lang := a.language()
 	switch row.kind {
+	case agentRowRecord:
+		a.recordMessage(c, conversation.history, row.entry)
+	case agentRowRecordBefore:
+		a.agentRecordEdge(c, p, conversation.history, true)
+	case agentRowRecordAfter:
+		a.agentRecordEdge(c, p, conversation.history, false)
 	case agentRowGap:
 		a.agentGapRow(c, lang, t)
 	case agentRowWorking:
@@ -1837,7 +1871,13 @@ func (conversation *agentConversation) currentPrompt() int {
 func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i, next int, floating bool) {
 	lang := a.language()
 	row := conversation.prompts[i]
-	entry := conversation.transcript.Entries[conversation.rows[row].entry]
+	var entry agents.Entry
+	shown := conversation.rows[row]
+	if shown.kind == agentRowRecord {
+		entry.Text = conversation.history.messages[shown.entry].Text
+	} else {
+		entry = conversation.transcript.Entries[shown.entry]
+	}
 	title := agentFirstLine(entry.Text)
 	current := func() bool {
 		at := conversation.currentPrompt()

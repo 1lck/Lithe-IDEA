@@ -381,8 +381,19 @@ type ReadResult struct {
 	End      uint64            `json:"end"`
 }
 
+// RecordPage is a bounded whole-line window of a recorded session. Start and End are
+// cursors for Page; Size stays at the snapshot's ReadBytes while a conversation continues.
+type RecordPage struct {
+	Changed  bool              `json:"changed"`
+	TooLong  bool              `json:"tooLong"`
+	Start    uint64            `json:"start"`
+	End      uint64            `json:"end"`
+	Messages []RecordedMessage `json:"messages"`
+}
+
 // RecordedMessage is one message of a recorded session.
 type RecordedMessage struct {
+	ID       string `json:"id,omitempty"`
 	Role     string `json:"role"`
 	Text     string `json:"text"`
 	AtMs     int64  `json:"atMs,omitempty"`

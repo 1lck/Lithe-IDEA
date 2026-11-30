@@ -27,6 +27,14 @@ Agent 的会话、用量和资源库（指令、MCP 服务器、Skills、Hooks�
 - 窗口和主窗口用同一套语言、明暗主题和 Agent 图标：每个标签页配置完 Agent 后发布目录（`publishAIWindowAgents`），窗口在自己的线程里只读这份目录。
 - 会话页点“继续”时，窗口把请求交回工作台：文件夹已在某个标签页打开就在那里恢复；没打开就像“打开项目”一样先打开（当前标签页没有项目时在这里打开，否则新开标签页），项目打开并配置好 Agent 后再恢复。
 
+### 恢复会话先显示旧消息，再接收新轮次
+
+工作台恢复前先同步该 Agent 的记录，固定已读取的字节数并读取末尾一页，再把原会话 ID 交给 CLI。历史消息保存在独立的只读窗口中，新的消息仍由原生会话事件驱动；两者在同一个滚动列表中显示。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程。
+
+历史只保留最近访问的六页，页面的字节边界由 Core 返回。滚到可见边缘时才读取相邻页，淘汰的页面可以反向读回，不用固定消息总数截断会话。插入或淘汰页面时，视图记录可见行的标识和像素位置；隐藏面板和列表预取区不会触发读取。文件变化或读取失败时停止自动请求，提供刷新或重试。运行中对话的刷新打开独立的历史列表，避免新消息同时出现在历史和实时部分。
+
+正确做法：历史提问作为只读消息行显示，发送新提示后才生成实时轮次。不要把历史提问逐条交给 `Transcript.AddPrompt`：它表示等待 CLI 接受的新提示，而恢复后的实时轮次会重新从 1 计数，旧提问会被误认为新输入。格式解析和可靠消息标识由插件提供，Core 负责整行读取和返回预算，宿主只持有视口状态；不能在宿主按具体 Agent 名字解析文件。
+
 ### 数据只经 Core，页面状态在 `aiwindow.Model`
 
 - `aiwindow.Source` 是窗口能调用的全部 Core 方法：会话列表与搜索、统计（`agentSessions.stats`）、逐条请求（`agentSessions.calls`）、资源库读写（`agentLibrary.*`）和 Skill 导入删除。测试用假的 Source，窗口代码不直接碰 `core.Client`。
@@ -57,6 +65,7 @@ Agent 的会话、用量和资源库（指令、MCP 服务器、Skills、Hooks�
 - **放进设置窗口**：资源库像设置，但会话和用量不是设置，而且要大面积表格；设置窗口的侧栏分组规则也放不下“会话”。没有采用。
 - **做成工作台的工具窗口**：数据跨项目，每个标签页一份会重复读取，切标签时状态也不连续。没有采用，改成应用级窗口。
 - **用网页画界面**：违反“插件和宿主界面原生优先”的约定，也要另做一套 i18n 和主题。没有采用。
+- **把全量历史塞进实时会话**：会混淆待发送提示与恢复后的轮次，而且长会话随文件大小增长常驻内存。改为独立的有界历史窗口。
 
 ## 后果
 
@@ -65,6 +74,7 @@ Agent 的会话、用量和资源库（指令、MCP 服务器、Skills、Hooks�
 - 用量概览在“今天”和“24 小时”不显示柱状图，因为 `agentSessions.stats` 只能按天分组；等 Core 支持按小时分组后补上（#2513）。
 - 资源库里的四个多行输入框（指令集正文、Agent 自己的额外指令、服务器参数、Hook 命令）现在是比例字体：Viva 的 Textarea 不支持 Mono，dev 构建遇到会直接 panic。Viva 补上后再加回（#2515）。单行输入框和文字可以用 Mono；标签是 Row，Mono 要交给里面的 Text，所以 Hook 的 matcher 用 `codeTag`。
 - 两端原生整机验收还没做，Windows 上的窗口尺寸、目录选择器和 Skill 链接需要实机确认。
+- 恢复和连续历史浏览需要配套 Core 的 `agentSessions.page`；桌面构建固定到包含该命令的 Core `1727663`（[Core #240](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/240)），本地也可用 `LITHE_CORE_RUST_DIR` 验证。源文件的单行上限和插件自己的单条文字预算仍生效，不宣称任意大小记录都能完整显示。
 
 ## 验证
 
@@ -73,6 +83,7 @@ Agent 的会话、用量和资源库（指令、MCP 服务器、Skills、Hooks�
 - `desktop/internal/workbench/ai_window_test.go`：所有标签页看到同一份 Agent 目录；没有 Agent 内核时不出现入口；三个入口都打开同一个窗口；“继续”在对应文件夹的标签页恢复，文件夹没打开时先打开项目；打不开时提示。`TestAgentLibraryLeavesInstalledPackageUnchanged` 从安装包副本运行真实 Core，保存一个服务器、导入一个 Skill，检查写入都在偏好目录下、安装包每个文件的字节不变；它登记在 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。
 - `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 20 个场景），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
 - `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成会话、资源库四页和用量三页的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`。
+- `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖真实视口触发双向分页、读回淘汰页、空闲时不反复读取、长消息前插保持位置，以及文件变化后刷新。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
 ```bash
 scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow -count=1
