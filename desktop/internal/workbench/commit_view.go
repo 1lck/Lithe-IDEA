@@ -94,6 +94,15 @@ func (a *App) commitPageView(c ui.C) {
 func (a *App) drawCommitToolbar(c ui.C, p *project) {
 	cs, t, lang := &p.commit, a.text.Commit, a.language()
 	changes := p.activeChanges()
+	var first *core.GitChange
+	if a.settings.GitChangesFolderView {
+		if f := &cs.files; f.data != nil && f.cancel == nil {
+			f.collect(p)
+			first = f.first
+		}
+	} else if len(changes) > 0 {
+		first = &changes[0]
+	}
 	_, review := a.reviewKernel()
 	ui.Row(c).Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
 		if a.gitIconButton(c, t.Refresh, icons.RefreshCw, false, false) {
@@ -109,9 +118,8 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 		if a.gitIconButton(c, label, icon, false, cs.busy || !p.listsReady() || !hasToggleable(changes)) {
 			c.After(func() { a.stageAll(p, surfaceButton) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "git.previewFirstChange"), icons.Eye, false, !review || len(changes) == 0) {
-			first := changes[0]
-			c.After(func() { a.openChange(p, first, surfaceButton) })
+		if a.gitIconButton(c, i18n.Shared(lang, "git.previewFirstChange"), icons.Eye, false, !review || first == nil) {
+			c.After(func() { a.openChange(p, *first, surfaceButton) })
 		}
 		button, clicked := a.gitToolButton(c, i18n.Shared(lang, "git.viewOptions"), icons.Ellipsis, a.commitView.viewOptionsOpen, false)
 		if clicked {

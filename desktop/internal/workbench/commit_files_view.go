@@ -18,9 +18,7 @@ func (a *App) drawCommitFiles(c ui.C, p *project) {
 		a.gitEmpty(c, a.text.Git.Loading)
 		return
 	}
-	if f.visible == nil || f.listFolded != p.nested.listFolded {
-		f.collect(&p.nested)
-	}
+	f.collect(p)
 	ui.List(c.Part("changes"), &f.list, len(f.visible), func(row ui.ListRow) {
 		r := f.data.rows[f.visible[row.Index]]
 		if r.kind != commitReferenceNote {

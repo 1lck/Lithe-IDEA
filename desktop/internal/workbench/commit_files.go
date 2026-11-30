@@ -16,6 +16,7 @@ type commitFiles struct {
 	cancel     context.CancelFunc
 	closed     map[commitFolderKey]bool
 	visible    []int
+	first      *core.GitChange // first visible file the active scope can preview
 	listFolded bool
 	list       ui.ListState
 }
@@ -60,7 +61,7 @@ func (f *commitFiles) invalidate() {
 		f.cancel()
 		f.cancel = nil
 	}
-	f.data, f.visible = nil, nil
+	f.data, f.visible, f.first = nil, nil, nil
 }
 
 func (a *App) setCommitDirectoryView(grouped bool) {
@@ -225,13 +226,23 @@ func (d *commitFileData) appendFolders(section int, groups []core.GitChangedFold
 	appendChildren(root, 0)
 }
 
-func (f *commitFiles) collect(n *nestedState) {
+func (f *commitFiles) collect(p *project) {
+	n := &p.nested
+	if f.visible != nil && f.listFolded == n.listFolded {
+		return
+	}
 	f.visible = f.visible[:0]
+	f.first = nil
 	f.listFolded = n.listFolded
 	for i := 0; i < len(f.data.rows); {
 		r := f.data.rows[i]
 		f.visible = append(f.visible, i)
 		section := f.data.sections[r.section]
+		if f.first == nil && r.kind == commitFileLeaf &&
+			(section.repo == nil || section.repo.Role == core.RepositoryWorkspace) &&
+			(section.list == nil || section.list.ID == p.lists.activeID()) {
+			f.first = &section.changes[r.file]
+		}
 		switch {
 		case r.kind == commitWorkspaceHeader && n.listFolded,
 			r.kind == commitSectionHeader && section.repo != nil && n.folded[section.repo.ID],

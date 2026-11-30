@@ -28,7 +28,7 @@ func TestCommitFolderFoldIsScopedToSection(t *testing.T) {
 			f.data = &commitFileData{sections: p.commitFileSections(), grouped: true}
 			f.data.buildRows([][]core.GitChangedFolder{groups, groups})
 			f.closed = map[commitFolderKey]bool{{f.data.sections[0].key, "src"}: true}
-			f.collect(&p.nested)
+			f.collect(p)
 			var files []string
 			for _, i := range f.visible {
 				if r := f.data.rows[i]; r.kind == commitFileLeaf {
@@ -58,6 +58,10 @@ func TestCommitDirectoryView(t *testing.T) {
 	p := h.openCommit(root)
 	h.clickNamed(h.shared("git.viewOptions"))
 	h.clickNamed(h.shared("git.groupByDirectory"))
+	h.clickNamed(h.shared("git.previewFirstChange"))
+	if len(p.diffs.list) != 1 || p.diffs.list[0].change.Path != "src/app/main.go" {
+		t.Fatal("preview did not open the first file in the directory tree")
+	}
 	fold := i18n.SharedFormat(h.app.language(), "git.log.collapse", map[string]string{"name": "src"})
 	h.clickNamed(fold)
 	if _, ok := h.findPageHit("src/app/main.go"); ok {
@@ -74,7 +78,7 @@ func TestCommitDirectoryView(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settleChain()
-	if len(p.diffs.list) != 1 || p.diffs.list[0].change.Path != "tests/main.go" {
+	if len(p.diffs.list) != 2 || p.diffs.list[1].change.Path != "tests/main.go" {
 		t.Fatal("double-click did not open the diff of tests/main.go")
 	}
 	var stored map[string]any
