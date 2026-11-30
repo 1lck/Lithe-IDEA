@@ -3,6 +3,7 @@ package syntax
 import (
 	"context"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -65,21 +66,22 @@ type Highlighter struct {
 	// background says changes start a goroutine; tests drive step themselves instead.
 	background bool
 
-	mu          sync.Mutex
-	text        rope.Rope
-	gen         uint64
-	cp          checkpoints
-	cache       tokenCache
-	ui          lineTokenizer
-	running     bool
-	closed      bool
-	processing  bool
-	cancel      context.CancelFunc
-	changed     chan struct{}
-	reset       bool
-	edits       []highlightEdit
-	prepared    bool
-	preparedGen uint64
+	mu            sync.Mutex
+	text          rope.Rope
+	gen           uint64
+	cp            checkpoints
+	cache         tokenCache
+	ui            lineTokenizer
+	running       bool
+	closed        bool
+	processing    bool
+	cancel        context.CancelFunc
+	changed       chan struct{}
+	reset         bool
+	edits         []highlightEdit
+	prepared      bool
+	preparedGen   uint64
+	prepareRanges []LineRange
 	// memo is the states of the line the UI side tokenized last, so that the next line, as
 	// when scrolling down, starts from its end, and typing on it starts from its start.
 	memo     memoState
@@ -272,8 +274,8 @@ func (h *Highlighter) Edit(text rope.Rope, start, oldEnd, newEnd int) {
 	// the bounded pinned range is needed for the next frame, while checkpoint work continues
 	// in the background.
 	if h.syntax != nil && h.prepared && h.preparedGen != h.gen {
-		first, last := max(startLine, h.cache.pinFirst), min(h.cache.pinLast, text.LineCount()-1)
-		if first <= last {
+		for _, span := range h.cache.pins {
+			first, last := max(startLine, span.First), min(span.Last, text.LineCount()-1)
 			for line := first; line <= last; line++ {
 				if !h.cache.has(line) {
 					h.cache.request(line)
@@ -289,20 +291,75 @@ func (h *Highlighter) Edit(text rope.Rope, start, oldEnd, newEnd int) {
 	h.kickLocked()
 }
 
+// LineRange is an inclusive range of zero-based document lines.
+type LineRange struct{ First, Last int }
+
 // Prepare requests a bounded window. It never executes a grammar on the caller's thread.
 func (h *Highlighter) Prepare(first, last int) {
+	visible := [1]LineRange{{first, last}}
+	h.PrepareRanges(visible[:], nil)
+}
+
+// PrepareRanges protects visible source lines before using the remaining cache space for
+// prefetch. Both inputs must be sorted, disjoint ranges; gaps, such as folded lines, consume
+// no display cache entries. The inputs are copied into bounded, reusable scratch space.
+func (h *Highlighter) PrepareRanges(visible, prefetch []LineRange) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	first, last = max(0, first), min(last, h.text.LineCount()-1)
-	last = min(last, first+h.cache.capacity-1)
-	if h.prepared && h.preparedGen == h.gen && first == h.cache.pinFirst && last == h.cache.pinLast {
+	ranges := h.prepareRanges[:0]
+	room := h.cache.capacity
+	lastLine := h.text.LineCount() - 1
+	add := func(first, last int) {
+		first, last = max(first, 0), min(last, lastLine)
+		last = min(last, first+room-1)
+		if first <= last {
+			ranges = append(ranges, LineRange{first, last})
+			room -= last - first + 1
+		}
+	}
+	for _, span := range visible {
+		if room == 0 {
+			break
+		}
+		add(span.First, span.Last)
+	}
+	// Subtract the visible ranges before budgeting prefetch, so overlap never spends
+	// space twice and cannot evict the far side of a fold.
+	count, index := len(ranges), 0
+	for _, span := range prefetch {
+		if room == 0 {
+			break
+		}
+		first := max(span.First, 0)
+		for index < count && ranges[index].Last < first {
+			index++
+		}
+		for i := index; i < count && ranges[i].First <= span.Last; i++ {
+			add(first, min(span.Last, ranges[i].First-1))
+			first = max(first, ranges[i].Last+1)
+		}
+		add(first, span.Last)
+	}
+	slices.SortFunc(ranges, func(a, b LineRange) int { return a.First - b.First })
+	merged := ranges[:0]
+	for _, span := range ranges {
+		if n := len(merged); n > 0 && span.First <= merged[n-1].Last+1 {
+			merged[n-1].Last = max(merged[n-1].Last, span.Last)
+		} else {
+			merged = append(merged, span)
+		}
+	}
+	h.prepareRanges = merged
+	if h.prepared && h.preparedGen == h.gen && slices.Equal(merged, h.cache.pins) {
 		return
 	}
 	h.prepared, h.preparedGen = true, h.gen
-	h.cache.pin(first, last)
+	h.cache.pins = append(h.cache.pins[:0], merged...)
 	if h.syntax != nil && !h.closed {
-		for line := first; line <= last; line++ {
-			h.cache.request(line)
+		for _, span := range h.cache.pins {
+			for line := span.First; line <= span.Last; line++ {
+				h.cache.request(line)
+			}
 		}
 		h.kickLocked()
 	}

@@ -604,3 +604,30 @@ func BenchmarkHighlighterKeystroke(b *testing.B) {
 		}
 	}
 }
+
+func TestHighlighterPrepareRangesPrioritizesVisibleLines(t *testing.T) {
+	text := rope.FromString(strings.Repeat("var value = 1\n", 4000))
+	h := testHighlighter(testSyntax(t, "go"), text, 16, nil)
+	defer h.Close()
+	visible := []LineRange{{3, 4}, {3500, 3502}}
+	prefetch := []LineRange{{0, 100}, {3490, 3600}}
+	prepare := func() { h.PrepareRanges(visible, prefetch) }
+	prepare()
+	if want := []LineRange{{0, 12}, {3500, 3502}}; !slices.Equal(h.cache.pins, want) {
+		t.Fatalf("prefetch displaced visible lines or spent capacity twice: %v", h.cache.pins)
+	}
+	drain(t, h)
+	for _, span := range visible {
+		for line := span.First; line <= span.Last; line++ {
+			if tokens := h.Line(nil, line); len(tokens) <= 1 {
+				t.Fatalf("visible line %d uncolored: %v", line, tokens)
+			}
+		}
+	}
+	if len(h.cache.entries) > h.cache.capacity {
+		t.Fatal("range requests exceeded cache capacity")
+	}
+	if allocs := testing.AllocsPerRun(20, prepare); allocs != 0 {
+		t.Fatalf("warm range preparation allocated %v times", allocs)
+	}
+}

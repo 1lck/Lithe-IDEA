@@ -108,18 +108,14 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	if lastDR.kind == displayDocBlock {
 		lastLine = v.docs.active[lastDR.block].endLine
 	}
-	// The highlighter keeps the tokens of one range, so it is the lines the minimap shows too.
-	prepareFirst, prepareLast := max(firstLine-prepareMargin, 0), min(lastLine+prepareMargin, lines-1)
+	v.highlightRanges = v.highlightLineRanges(v.highlightRanges[:0], firstRow, lastRow)
+	visibleRanges := len(v.highlightRanges)
+	prepareFirst, prepareLast := max(firstRow-prepareMargin, 0), min(lastRow+prepareMargin, rows-1)
 	if _, mapFirst, mapLast, ok := v.minimapRange(); ok {
-		mapFirstDR := v.displayRowAt(mapFirst)
-		mapLastDR := v.displayRowAt(mapLast)
-		mapFirstLine, mapLastLine := mapFirstDR.line, mapLastDR.line
-		if mapLastDR.kind == displayDocBlock {
-			mapLastLine = v.docs.active[mapLastDR.block].endLine
-		}
-		prepareFirst, prepareLast = min(prepareFirst, mapFirstLine), max(prepareLast, mapLastLine)
+		prepareFirst, prepareLast = min(prepareFirst, mapFirst), max(prepareLast, mapLast)
 	}
-	v.hl.Prepare(prepareFirst, prepareLast)
+	v.highlightRanges = v.highlightLineRanges(v.highlightRanges, prepareFirst, prepareLast)
+	v.hl.PrepareRanges(v.highlightRanges[:visibleRanges], v.highlightRanges[visibleRanges:])
 
 	selStart, selEnd := v.Selection()
 	var symbolRanges []Range
@@ -915,4 +911,33 @@ func (v *View) paintHoveredLink(canvas *gfx.Canvas, line, from, to, shift int, y
 		Width:  float32(end-start) * v.cellW,
 		Height: markerThickness,
 	}, gfx.RGB24(0x3B76D1))
+}
+
+// highlightLineRanges walks display rows, jumping over folded and rendered documentation
+// blocks. Hidden source lines never displace visible tokens from the bounded cache.
+func (v *View) highlightLineRanges(dst []syntax.LineRange, first, last int) []syntax.LineRange {
+	if first > last {
+		return dst
+	}
+	if len(v.fold.collapsed) == 0 && !v.hasActiveDocBlocks() {
+		from, _ := v.rowLine(first)
+		through, _ := v.rowLine(last)
+		return append(dst, syntax.LineRange{First: from, Last: through})
+	}
+	start := len(dst)
+	for row := first; row <= last; {
+		dr := v.displayRowAt(row)
+		if dr.kind == displayDocBlock {
+			block := v.docs.active[dr.block]
+			row = max(row+1, block.displayStartRow+block.rows)
+			continue
+		}
+		if n := len(dst); n > start && dr.line <= dst[n-1].Last+1 {
+			dst[n-1].Last = dr.line
+		} else {
+			dst = append(dst, syntax.LineRange{First: dr.line, Last: dr.line})
+		}
+		row = max(row+1, v.lineRowEnd(dr.line))
+	}
+	return dst
 }

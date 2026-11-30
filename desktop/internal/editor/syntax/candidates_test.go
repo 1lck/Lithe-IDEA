@@ -275,3 +275,30 @@ func TestCandidatesBoundStorageAndRefillAfterDeletion(t *testing.T) {
 	drain(t, h)
 	check()
 }
+
+func TestCandidatesContinueAfterPatternBacktrackLimit(t *testing.T) {
+	source := "[abcdefghijklmnopqrstuvwxyz.\"\"] # Settings\n" + strings.Repeat("\n", 40) + "values = [1, 2]\n"
+	text := rope.FromString(source)
+	h := newHighlighter(testSyntax(t, "toml"), text, HighlighterOptions{CollectCandidates: true, LineLimit: -1}, false)
+	t.Cleanup(h.Close)
+	h.Prepare(0, text.LineCount()-1)
+	drain(t, h)
+	got, err := h.Candidates(t.Context(), text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Reasons) != 0 {
+		t.Fatalf("one capped pattern truncated the candidate suffix: %v", got.Reasons)
+	}
+	for _, offset := range []int{strings.LastIndex(source, "["), strings.LastIndex(source, "]")} {
+		if !slices.ContainsFunc(got.Brackets, func(b Bracket) bool { return int(b.Offset) == offset }) {
+			t.Fatalf("missing suffix bracket at %d: %v", offset, got.Brackets)
+		}
+	}
+	tokens := h.Line(nil, 0)
+	comment := strings.Index(source, "#")
+	found := slices.ContainsFunc(tokens, func(token Token) bool { return int(token.Start) == comment && token.Name != 0 })
+	if !found {
+		t.Fatalf("later comment rule lost highlighting: %v", tokens)
+	}
+}

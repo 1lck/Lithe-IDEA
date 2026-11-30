@@ -2,9 +2,12 @@ package textmate
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate/internal/regexp2"
 )
 
 // ScopeStack is the scopes a token is in, outermost first, as a persistent list: each stack
@@ -619,8 +622,11 @@ func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool, befo
 	}
 	spans, matched, searchedBefore, err := re.FindRunesSpansBeforeContext(t.ctx, t.deadline, c.spans, s.runes, pos, before)
 	if err != nil {
-		// A failed matcher is incomplete, never a proven no-match cached for later searches.
-		t.interrupted = true
+		// A capped pattern is incomplete, never a proven no-match cached for later
+		// searches. Other rules still run; only cancellation/deadline stops the line.
+		if !errors.Is(err, regexp2.ErrBacktrackLimit) {
+			t.interrupted = true
+		}
 		return nil
 	}
 	c.stamp, c.from, c.before, c.spans = s.stamp, pos, searchedBefore, spans

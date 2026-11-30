@@ -10,7 +10,7 @@ import (
 // start byte and Name, and the entries that index it hold no pointers either, so the garbage
 // collector never scans the cache however many lines it holds.
 //
-// The cache holds at most capacity lines. Lines in the pinned range, the ones on screen, stay;
+// The cache holds at most capacity lines. Lines in the pinned ranges, the ones on screen, stay;
 // past capacity the least recently used other lines go, a quarter of the capacity at a time.
 // The arena is compacted into a spare one once more than half of it is garbage, so after the
 // first screens neither growing nor compacting allocates.
@@ -22,8 +22,7 @@ type tokenCache struct {
 	pending  int
 	tick     uint32
 	capacity int
-	pinFirst int
-	pinLast  int
+	pins     []LineRange
 	// ticks is scratch for eviction.
 	ticks []uint32
 }
@@ -41,7 +40,7 @@ type cacheEntry struct {
 const defaultCacheLines = 2048
 
 func newTokenCache(capacity int) tokenCache {
-	return tokenCache{capacity: max(capacity, 16), pinFirst: -1, pinLast: -1}
+	return tokenCache{capacity: max(capacity, 16)}
 }
 
 func (c *tokenCache) search(line int) (int, bool) {
@@ -154,11 +153,17 @@ func (c *tokenCache) clear() {
 	c.pending = 0
 }
 
-// pin keeps the lines from first to last from being evicted.
-func (c *tokenCache) pin(first, last int) { c.pinFirst, c.pinLast = first, last }
-
 func (c *tokenCache) pinned(line int32) bool {
-	return int(line) >= c.pinFirst && int(line) <= c.pinLast
+	_, ok := slices.BinarySearchFunc(c.pins, int(line), func(span LineRange, line int) int {
+		if span.Last < line {
+			return -1
+		}
+		if span.First > line {
+			return 1
+		}
+		return 0
+	})
+	return ok
 }
 
 // evict drops the least recently used unpinned lines until the cache is at three quarters of
