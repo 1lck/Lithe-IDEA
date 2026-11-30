@@ -36,7 +36,7 @@ func (a *App) testsView(c ui.C, p *project) {
 			if s.hasResults || s.failed != "" {
 				label = t.Rerun
 			}
-			if ui.Button(c, label).Disabled(s.running || !available).Clicked() {
+			if ui.Button(c, label).Disabled(s.running || (s.feedback && s.last != nil && s.last.source != nil) || !available).Clicked() {
 				a.rerunTests(p)
 			}
 			if instance != nil && s.last != nil && s.last.scope() != "workspace" {
@@ -194,7 +194,7 @@ func (p *project) testRerunInstance() *buildInstance {
 
 func (p *project) canRerunTestFilter(filter string) bool {
 	if last := p.tests.last; last != nil && last.source != nil {
-		if !last.source.Live() {
+		if p.tests.feedback || !last.source.Live() {
 			return false
 		}
 		if last.source.Runner != "" {

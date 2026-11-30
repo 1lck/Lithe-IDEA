@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"sync/atomic"
@@ -72,11 +73,11 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		return json.RawMessage(`{}`)
 	})
 	kernel.collectFn = func() json.RawMessage {
-		return json.RawMessage(fmt.Sprintf(`{"actions":[{"id":"case","range":{"start":{"line":2,"column":1},"end":{"line":2,"column":9}},"title":"Run adds item","icon":%q,"invoke":{"functionID":"nav.invoke","params":{}}}]}`, marker.Load().(string)))
+		return json.RawMessage(fmt.Sprintf(`{"actions":[{"id":"case","range":{"start":{"line":2,"column":1},"end":{"line":2,"column":9}},"title":"Run adds item","icon":%q,"invoke":{"functionID":"nav.invoke","params":{}}},{"id":"neighbor","range":{"start":{"line":3,"column":1},"end":{"line":3,"column":9}},"title":"Run empty cart","icon":"test-skipped","invoke":{"functionID":"nav.invoke","params":{}}}]}`, marker.Load().(string)))
 	}
 	h = build(options)
 	root := t.TempDir()
-	writeFixture(t, root, map[string]string{"Checkout.java": "class Checkout {\n  void addsItem() {}\n}\n"})
+	writeFixture(t, root, map[string]string{"Checkout.java": "class Checkout {\n  void addsItem() {}\n  void emptyCart() {}\n}\n"})
 	h.open(root)
 	p := h.app.project
 	h.app.openFile(p, filepath.Join(root, "Checkout.java"))
@@ -92,7 +93,7 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	h.sendClick(center(cell))
 	awaitMarker := func(status string) {
 		h.await("native Tests "+status+" and updated gutter", func() bool {
-			return p.tests.hasResults && len(p.tests.results.Tests) == 1 && p.tests.results.Tests[0].Status == status && len(d.actions) == 1 && d.actions[0].Icon == "test-"+status
+			return p.tests.hasResults && len(p.tests.results.Tests) == 1 && p.tests.results.Tests[0].Status == status && len(d.actions) == 2 && d.actions[0].Icon == "test-"+status && d.actions[1].Icon == "test-skipped" && !p.tests.feedback
 		})
 	}
 	awaitMarker("failed")
@@ -107,6 +108,95 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	awaitMarker("passed")
 	if capture != nil {
 		capture("passed")
+		return
+	}
+	_, err := callOnWindow(h, "whole-run-only test runner", func(context.Context) (json.RawMessage, error) {
+		return call("tests/start", map[string]any{"runner": "nav.invoke", "suite": "Checkout", "case": "adds item", "onFinish": "nav.invoke"}), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.await("whole-run-only result", func() bool { return runs.Load() == 3 && p.tests.hasResults && !p.tests.feedback })
+	if p.canRerunTestFilter("case") || p.canRerunTestFilter("suite") {
+		t.Fatal("unsupported row reruns are visible")
+	}
+	h.app.rerunTests(p)
+	h.await("original independent selection rerun", func() bool { return runs.Load() == 4 && p.tests.hasResults && !p.tests.feedback })
+}
+
+// Start through the backend service, using the ordinary command planner and a real JUnit
+// file. A second request naming another contribution must not fall back to the default.
+func TestNativeTestsStartOwnBuildInstance(t *testing.T) {
+	options, kernel := editorActionFixture(t, nil, nil)
+	file := filepath.Join(options.PluginRoot, navFixturePluginID, "1.0.0", "plugin.json")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest, build map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal([]byte(testsPanelManifest), &build); err != nil {
+		t.Fatal(err)
+	}
+	manifest["requires"] = json.RawMessage(`{"backend":0,"buildSystems":0}`)
+	manifest["permissions"] = json.RawMessage(`["backend.launch","tests.start","process.build","editor.actions","documents.read"]`)
+	manifest["activationEvents"] = json.RawMessage(`["onWorkspaceOpen","onBuildSystem:fixture-tests"]`)
+	manifest["buildSystems"] = build["buildSystems"]
+	raw, err = json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, options)
+	if err = h.app.plugins.Manager.SetEnabled(navFixturePluginID, true); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{"fixture.test": "fixture", "tests/fixture_test.go": "package fixture\n\n// failure\n"})
+	installTestRunner(t, root)
+	p := openTestsPanel(t, h, root)
+	if p.testInstance() == nil {
+		t.Fatal("fixture build system was not detected")
+	}
+	w := h.app.plugins.Contexts.Open(root)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	session, err := h.app.plugins.Host.EnsureBackend(ctx, navFixturePluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-kernel.ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	start := func(system string) (json.RawMessage, error) {
+		return callOnWindow(h, "backend build test", func(ctx context.Context) (json.RawMessage, error) {
+			caller := pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: navFixturePluginID, SessionID: session.Session.ID})
+			params, err := json.Marshal(map[string]any{"context": w.ContextRef, "root": ".", "buildSystemID": system, "onFinish": "nav.invoke"})
+			if err != nil {
+				return nil, err
+			}
+			reply, failure := h.app.plugins.HostServices.Respond(caller, pluginhost.MethodPrefix+"tests/start", params)
+			if failure != nil {
+				return nil, fmt.Errorf("%s", failure.Code)
+			}
+			return reply, nil
+		})
+	}
+	if _, err = start("foreign"); err == nil || err.Error() != pluginservice.CodeNotFound {
+		t.Fatalf("foreign instance = %v", err)
+	}
+	if _, err = start("fixture-tests"); err != nil {
+		t.Fatal(err)
+	}
+	awaitTestRun(t, h, p)
+	if !p.tests.hasResults || p.tests.results.Summary.Failed != 1 || p.tests.results.Summary.Passed != 1 || p.tests.last.source.PluginID() != navFixturePluginID {
+		t.Fatalf("native test source or JUnit result was lost: %s, %+v", p.tests.failed, p.tests.results.Summary)
 	}
 }
 

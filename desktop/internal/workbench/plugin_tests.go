@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -32,7 +33,7 @@ func (a *App) recordNativeTest(runID, stage, outcome string) {
 // StartPluginTests admits the exact contribution in the window owning root.
 // Selection IDs resolve against this instance's model, never against the default build system.
 func (w pluginWorkbench) StartPluginTests(ctx context.Context, root string, source *pluginservice.NativeTestSource) (string, error) {
-	return onWindow(w.app, ctx, func(a *App) (string, error) {
+	id, err := onWindow(w.app, ctx, func(a *App) (string, error) {
 		p, err := a.projectAt(root)
 		if err != nil {
 			return "", err
@@ -46,7 +47,7 @@ func (w pluginWorkbench) StartPluginTests(ctx context.Context, root string, sour
 		if !source.Live() {
 			return "", hostError(pluginservice.CodeContextExpired, "The test session ended.")
 		}
-		if p.tests.running {
+		if p.tests.running || p.tests.feedback {
 			return "", hostError(pluginservice.CodeBusy, "Tests are already running.")
 		}
 		selection := testSelection{source: source, suite: source.Suite, caseName: source.Case}
@@ -87,6 +88,11 @@ func (w pluginWorkbench) StartPluginTests(ctx context.Context, root string, sour
 		}
 		return "", hostError(pluginservice.CodeNotFound, "The calling plugin has no matching test instance.")
 	})
+	var rejection *pluginservice.HostError
+	if errors.As(err, &rejection) {
+		w.app.operationRejectedIn(ctx, "tests.start", rejection.Code)
+	}
+	return id, err
 }
 
 // executePluginRunner reports progress through the same bounded console. Only the final
@@ -129,9 +135,11 @@ func (a *App) completePluginTest(p *project, outcome string) {
 	if !source.Live() {
 		return
 	}
+	s.feedback = true
 	a.background(p, 30*time.Second, func(ctx context.Context) func(*App) {
 		docs, err := source.Finish(ctx, id, outcome, cases)
 		return func(a *App) {
+			p.tests.feedback = false
 			if err != nil {
 				a.operationFailed("tests.feedback", err)
 				return

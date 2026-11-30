@@ -366,7 +366,7 @@ func editorActionFixture(t *testing.T, collected json.RawMessage, invokeFn func(
 		"schemaVersion":0,"id":"dev.lithe.test.nav","displayName":"Nav fixture",
 		"version":"1.0.0","pluginAPIVersion":0,"requires":{"backend":0},
 		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
-		"permissions":["backend.launch","editor.actions","documents.read"],
+		"permissions":["backend.launch","editor.actions","documents.read","tests.start"],
 		"activationEvents":["onWorkspaceOpen"],
 		"backend":{"launch":{"kind":"packaged","path":"fixture.exe"}}
 	}`

@@ -40,6 +40,8 @@ const (
 // and written on the window thread; the operation may be used from the
 // background goroutine but its own methods are synchronized.
 type testState struct {
+	// feedback holds the previous run's immutable snapshot until its backend finishes consuming it.
+	feedback bool
 	runID    string
 	cancel   context.CancelFunc
 	release  func()
@@ -202,7 +204,7 @@ func (a *App) rerunTests(p *project) {
 // and the result decoding; this function owns only the process, cancellation
 // and publication.
 func (a *App) startTests(p *project, selection testSelection) {
-	if p == nil || p.tests.running {
+	if p == nil || p.tests.running || (selection.source != nil && p.tests.feedback) {
 		return
 	}
 	if a.refuseRemote(p, "test_start") {
@@ -248,6 +250,9 @@ func (a *App) startTests(p *project, selection testSelection) {
 		a.recordNativeTest(p.tests.runID, "accepted", "")
 	}
 	runID := p.tests.runID
+	if independent {
+		p.tests.status = a.text.Tests.Running
+	}
 	a.background(p, testRequestTimeout, func(ctx context.Context) func(*App) {
 		ctx, cancel := context.WithCancel(ctx)
 		unlink := context.AfterFunc(runCtx, cancel)
@@ -587,6 +592,7 @@ func (a *App) stopTestsForProject(p *project) {
 	if p.tests.release != nil {
 		p.tests.release()
 	}
+	a.recordNativeTest(p.tests.runID, "finished", "cancelled")
 	p.tests.reset()
 }
 
