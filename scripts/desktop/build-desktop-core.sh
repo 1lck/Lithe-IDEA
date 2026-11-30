@@ -435,7 +435,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # its own changelog.
 # Lithe-core-rust #232 distinguishes observed build choices from explicit edits and
 # returns effective options and fingerprints after a workspace preference change.
-PINNED_CORE_REVISION="61a718f2a6d16f7b0385cc7595d6ff6133c2a457"
+PINNED_CORE_REVISION="58cc3fc757dfb1510ccc6f8ddf68a317199885a2"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
