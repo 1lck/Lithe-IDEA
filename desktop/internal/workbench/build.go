@@ -104,12 +104,15 @@ func (s *buildState) reset() {
 
 type buildInstance struct {
 	core.BuildInstance
-	PluginID           string
-	Version            string
-	Manifest           json.RawMessage
-	PackageDirectory   string
-	System             pluginservice.BuildSystemDeclaration
-	Model              core.BuildModel
+	PluginID         string
+	Version          string
+	Manifest         json.RawMessage
+	PackageDirectory string
+	System           pluginservice.BuildSystemDeclaration
+	Model            core.BuildModel
+	// Pending choices belong to the editors until the model is refreshed.
+	// Operations targeting that model continue using its original Options.
+	pendingOptions     *core.BuildInstanceOptionState
 	modelLoaded        bool
 	modelLoading       bool
 	modelReloadPending bool
@@ -977,6 +980,10 @@ func (a *App) reloadBuildModel(p *project, index int) {
 		return
 	}
 	instance := &p.build.instances[index]
+	if instance.pendingOptions != nil {
+		a.reloadBuildSystems(p)
+		return
+	}
 	p.reloadBuildDependencies()
 	p.revokeBuildTests(instance.ID)
 	if instance.ModelSource == "" {

@@ -48,7 +48,7 @@ type buildDroppedOption struct {
 // the user sets it again.
 func droppedBuildOptionIDs(instance *buildInstance, fields []runOptionField) []string {
 	var ids []string
-	for _, id := range instance.DroppedOptions {
+	for _, id := range instance.optionEditorState().DroppedOptions {
 		if !slices.ContainsFunc(fields, func(field runOptionField) bool { return field.id == id }) {
 			ids = append(ids, id)
 		}

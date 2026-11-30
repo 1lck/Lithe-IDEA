@@ -252,6 +252,7 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 	kinds, language := p.runConfigs.kinds(), a.language().Code()
 	var multiSelectEdits map[string][]string
 	var multiSelectInstance *buildInstance
+	var originalOptions map[string]json.RawMessage
 	var editorSnapshot runConfigEditor
 	if e.provider {
 		for _, field := range e.optionFields {
@@ -273,6 +274,7 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 			}
 		}
 		editorSnapshot = *e
+		originalOptions = maps.Clone(e.options)
 		editorSnapshot.options = maps.Clone(e.options)
 		editorSnapshot.tools = slices.Clone(e.tools)
 		applyRunOptionFields(&editorSnapshot)
@@ -307,9 +309,11 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		if len(multiSelectEdits) != 0 && multiSelectInstance != nil {
 			request := core.BuildResolveOptionsRequest{
-				Options:          editorSnapshot.options,
+				// Core compares the new checkbox set against the original values
+				// to preserve choices activated implicitly by the build tool.
+				Options:          originalOptions,
 				SelectedChoices:  multiSelectEdits,
-				InheritedOptions: multiSelectInstance.Options,
+				InheritedOptions: multiSelectInstance.optionEditorState().Options,
 			}
 			if multiSelectInstance.modelLoaded {
 				request.ModelValues = multiSelectInstance.Model.OptionValues

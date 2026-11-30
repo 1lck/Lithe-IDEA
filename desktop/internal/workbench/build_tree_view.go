@@ -41,7 +41,15 @@ func (a *App) buildToolActions(c ui.C, p *project) {
 				a.stopBuildOperation(p)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("reload"), t.Refresh, icons.RefreshCw, false, b.loading || b.operation != nil); hit {
+		pending := false
+		for i := range b.instances {
+			instance := &b.instances[i]
+			if instance.pendingOptions != nil {
+				pending = true
+				break
+			}
+		}
+		if _, hit := a.toolIconButton(c.Part("reload"), t.Refresh, icons.RefreshCw, pending, b.loading || b.optionSaving || b.operation != nil); hit {
 			c.After(func() {
 				a.performed("build.systems.reload", surfaceButton)
 				a.reloadBuildSystems(p)
