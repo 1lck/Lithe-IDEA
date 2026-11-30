@@ -53,7 +53,7 @@ func (a *App) keymapCommands(p *project) []command {
 		switch {
 		case shortcuts.IsEditorAction(id):
 			entry.group = a.text.Commands.GroupEditor
-			entry.enabled = d != nil && !d.caretView().IsComposing()
+			entry.enabled = d != nil && !d.caretView().IsComposing() && (id != shortcuts.Rename || !d.view.ReadOnly())
 			entry.run = func() { a.runEditorSemanticShortcut(id, p, d) }
 		case id == shortcuts.NavigateBack || id == shortcuts.NavigateForward:
 			entry.group = a.text.Commands.GroupEditor

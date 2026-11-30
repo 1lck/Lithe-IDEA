@@ -81,6 +81,24 @@ func TestSemanticUserShortcutsReleaseDefaults(t *testing.T) {
 	}
 }
 
+func TestReadOnlyEditorDisablesRename(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.d.view.SetReadOnly(true)
+	for _, action := range f.h.app.commands() {
+		if action.id == shortcuts.Rename {
+			if action.runnable() {
+				t.Fatal("Find Action offered Rename in a read-only editor")
+			}
+			f.h.app.openPluginRename(f.p, f.d)
+			if f.h.app.semantics.rename.open {
+				t.Fatal("shortcut opened Rename in a read-only editor")
+			}
+			return
+		}
+	}
+	t.Fatal("missing Rename command")
+}
+
 // Use the synthetic adapter and real key delivery to check Eclipse's F5-F8 controls.
 func TestImportedDebugShortcutsExecuteAndRespectSessionState(t *testing.T) {
 	h, p := pausedDebugSession(t)
