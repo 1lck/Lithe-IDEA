@@ -981,6 +981,13 @@ func (a *App) reloadBuildModel(p *project, index int) {
 	}
 	instance := &p.build.instances[index]
 	if pending := instance.pendingOptions; pending != nil {
+		// These project/target/task identities belong to the old invocation.
+		// They must stay unavailable if the replacement load stops or fails.
+		if instance.ModelSource != "" {
+			p.unloadBuildModel(instance)
+			instance.Model = core.BuildModel{}
+			instance.trees.whole, instance.trees.filtered = nil, nil
+		}
 		instance.Options, instance.DroppedOptions, instance.OptionFingerprint = pending.Options, pending.DroppedOptions, pending.OptionFingerprint
 		instance.pendingOptions = nil
 	}

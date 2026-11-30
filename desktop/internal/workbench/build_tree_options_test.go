@@ -384,6 +384,7 @@ func TestPendingOptionsReachTheProviderAsAnExplicitRefresh(t *testing.T) {
 	installBuildTool(t)
 	instance := &p.build.instances[0]
 	instance.ModelSource = "provider"
+	oldProject := instance.Model.Projects[0].ID
 	instance.pendingOptions = &core.BuildInstanceOptionState{
 		Options: map[string]json.RawMessage{"profiles": json.RawMessage(`["prod"]`)},
 	}
@@ -396,6 +397,11 @@ func TestPendingOptionsReachTheProviderAsAnExplicitRefresh(t *testing.T) {
 		}
 	default:
 		t.Fatalf("provider model was not requested: %s", instance.modelError)
+	}
+	// The provider did not return a replacement. A palette action with the old
+	// project's ID must not launch its task using the new options.
+	if op, err := h.app.runBuildTask(p, oldProject, "", "compile", nil); op != nil || err == nil {
+		t.Fatalf("task from the old project started after unsuccessful refresh: %v", err)
 	}
 }
 

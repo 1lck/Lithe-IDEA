@@ -271,7 +271,7 @@ func (a *App) finishBuildTree(p *project, id string, generation uint64, tree *bu
 	} else {
 		trees.filteredOut = false
 	}
-	if tree.version != instance.modelVersion || tree.optionFingerprint != instance.optionEditorState().OptionFingerprint {
+	if !instance.modelLoaded || tree.version != instance.modelVersion || tree.optionFingerprint != instance.optionEditorState().OptionFingerprint {
 		return
 	}
 	if tree.query == "" {
