@@ -143,7 +143,8 @@ func TestWorkflowOutputIsATabOfTheRunWindow(t *testing.T) {
 	}
 	run.output.apply(chunk)
 	p.build.runs = append(p.build.runs, run)
-	h.settle()
+	// The run is added behind the window's back, so nothing invalidates it; paint the new tab.
+	h.redraw()
 	if !h.shows("channel line") || h.shows("run line") {
 		t.Fatal("the Output tab gave way to an execution nobody selected")
 	}
