@@ -67,7 +67,7 @@ type renameDocumentUpdate struct {
 
 // openPluginRename opens the rename dialog for the symbol at the caret.
 func (a *App) openPluginRename(p *project, d *document) {
-	if a.plugins == nil || p == nil || d == nil || a.project != p || d.caretView().IsComposing() {
+	if a.plugins == nil || p == nil || d == nil || a.project != p || d.view.ReadOnly() || d.caretView().IsComposing() {
 		return
 	}
 	if _, ok := a.semanticServer(d); !ok {

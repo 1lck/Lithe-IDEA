@@ -1,11 +1,12 @@
 package workbench
 
 import (
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"runtime"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
 	"github.com/vivaui/viva/app"
@@ -230,9 +231,13 @@ func (a *App) workbench(c ui.C) {
 // in an editor. Close Tab closes the focused terminal's tab, else the editor group's.
 func (a *App) windowShortcuts(c ui.C) {
 	fired := ""
+	enabledDebug := a.debugShortcutActions(a.project)
 	for _, action := range shortcuts.All() {
-		if action.ID == shortcuts.OpenSelected {
-			continue // the project tree and the search results bind it themselves (elementShortcut)
+		if action.ID == shortcuts.OpenSelected || shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward {
+			continue // These keys belong to the control that has focus.
+		}
+		if shortcuts.IsDebugControl(action.ID) && (!slices.Contains(enabledDebug, action.ID) || a.focusedTerminal(c.Canvas().Focused()) != nil) {
+			continue
 		}
 		for _, chord := range a.settings.Keymap.Effective(action) {
 			if ui.Shortcut(c, chord.Modifiers, chord.Name()) && a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) {
