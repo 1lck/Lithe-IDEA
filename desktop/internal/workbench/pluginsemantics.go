@@ -9,14 +9,15 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 	"unicode"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 )
 
 // Language semantics for the editor: definition, hover and explicit completion.
@@ -421,48 +422,63 @@ func (a *App) definitionKey(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-// pluginSemanticsTrigger handles the unmodified keys that start a semantic
-// operation for the editor that owns the keyboard.
+// pluginSemanticsTrigger handles the effective semantic bindings before the editor
+// consumes named keys. The window shortcut path uses the same catalog and execution.
 func (a *App) pluginSemanticsTrigger(event gfx.KeyEvent, p *project, d *document) (gfx.EventResult, bool) {
-	if event.Release || (event.Modifiers != 0 && event.Modifiers != gfx.ModifierShift) {
+	if event.Release || d == nil || d.caretView().IsComposing() {
 		return gfx.EventResult{}, false
 	}
-	if d == nil || d.caretView().IsComposing() {
+	chord, ok := keymap.FromEvent(event)
+	if !ok || a.editorVimOwnsChord(chord.Modifiers, chord.Name()) {
 		return gfx.EventResult{}, false
 	}
-	if event.Modifiers == gfx.ModifierShift {
-		switch event.Key {
-		case gfx.KeyF12:
-			line, column := d.caretView().CaretUTF16()
-			a.startPluginReferences(p, d, line, column)
-			return gfx.EventResult{Handled: true, Repaint: true}, true
-		case gfx.KeyF6:
-			a.openPluginRename(p, d)
-			return gfx.EventResult{Handled: true, Repaint: true}, true
+	id := a.settings.Keymap.WorkbenchAction(chord)
+	if id == "" {
+		return gfx.EventResult{}, false
+	}
+	if shortcuts.IsDebugControl(id) {
+		if !slices.Contains(a.debugShortcutActions(p), id) {
+			return gfx.EventResult{}, false
 		}
-		return gfx.EventResult{}, false
+		a.runDebugShortcut(id, p)
+		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
-	switch event.Key {
-	case gfx.KeyF12:
-		line, column := d.caretView().CaretUTF16()
+	a.runEditorSemanticShortcut(id, p, d)
+	return gfx.EventResult{Handled: true, Repaint: true}, true
+}
+
+func (a *App) runEditorSemanticShortcut(id string, p *project, d *document) {
+	if p == nil || d == nil || d.caretView().IsComposing() {
+		return
+	}
+	line, column := d.caretView().CaretUTF16()
+	switch id {
+	case shortcuts.NavigateBack, shortcuts.NavigateForward:
+		a.stepNavigation(p, id == shortcuts.NavigateForward)
+	case shortcuts.Declaration:
 		a.startPluginDefinition(p, d, line, column, true)
-		return gfx.EventResult{Handled: true, Repaint: true}, true
-	case gfx.KeyF2:
+	case shortcuts.Implementation:
+		a.startPluginImplementation(p, d, line, column, true)
+	case shortcuts.SuperDeclaration:
+		a.triggerGoToSuper(p, d)
+	case shortcuts.References:
+		a.startPluginReferences(p, d, line, column)
+	case shortcuts.Rename:
 		a.openPluginRename(p, d)
-		return gfx.EventResult{Handled: true, Repaint: true}, true
-	case gfx.KeyF1:
-		line, column := d.caretView().CaretUTF16()
+	case shortcuts.QuickDocumentation:
 		rect, _ := d.caretView().CaretRect()
 		a.startPluginHover(p, d, line, column, rect, false, true)
-		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
-	return gfx.EventResult{}, false
 }
 
 // pluginSemanticsShortcut handles Control+Space, the explicit completion
 // trigger. A platform may deliver it as a shortcut text without the key code,
 // so the space text is accepted as well as KeySpace.
 func (a *App) pluginSemanticsShortcut(event gfx.KeyEvent) gfx.EventResult {
+	p, d := a.pluginSemanticHit(event.Target)
+	if result, handled := a.pluginSemanticsTrigger(event, p, d); handled {
+		return result
+	}
 	if result := a.codeActionsShortcut(event); result.Handled {
 		return result
 	}
@@ -472,76 +488,17 @@ func (a *App) pluginSemanticsShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if result := a.pluginEditShortcut(event); result.Handled {
 		return result
 	}
-	if result := a.implementationShortcut(event); result.Handled {
-		return result
-	}
-	if result := a.superDeclarationShortcut(event); result.Handled {
-		return result
-	}
-	if result := a.declarationShortcut(event); result.Handled {
-		return result
-	}
 	if event.Release || (event.Key != gfx.KeySpace && event.Text != " ") {
 		return gfx.EventResult{}
 	}
 	if event.Modifiers != gfx.ModifierControl {
 		return gfx.EventResult{}
 	}
-	p, d := a.pluginSemanticHit(event.Target)
 	if d == nil || d.caretView().IsComposing() {
 		return gfx.EventResult{}
 	}
 	line, column := d.caretView().CaretUTF16()
 	a.startPluginCompletion(p, d, line, column)
-	return gfx.EventResult{Handled: true, Repaint: true}
-}
-
-// declarationShortcut handles Go to Declaration or Usages, IntelliJ IDEA's Command+B (Control+B
-// elsewhere), at the caret of the editor that owns the keyboard. It is the keyboard form of
-// the modifier-click and asks the same definition request.
-func (a *App) declarationShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Modifiers != primaryModifier() || !strings.EqualFold(event.Text, "b") {
-		return gfx.EventResult{}
-	}
-	p, d := a.pluginSemanticHit(event.Target)
-	if d == nil || d.caretView().IsComposing() {
-		return gfx.EventResult{}
-	}
-	line, column := d.caretView().CaretUTF16()
-	a.startPluginDefinition(p, d, line, column, true)
-	return gfx.EventResult{Handled: true, Repaint: true}
-}
-
-// implementationShortcut handles Go to Implementation(s), Command+Option+B on macOS or
-// Control+Alt+B elsewhere, at the caret of the editor that owns the keyboard.
-func (a *App) implementationShortcut(event gfx.KeyEvent) gfx.EventResult {
-	want := gfx.ModifierControl | gfx.ModifierAlt
-	if runtime.GOOS == "darwin" {
-		want = gfx.ModifierMeta | gfx.ModifierAlt
-	}
-	if event.Release || event.Modifiers != want || !strings.EqualFold(event.Text, "b") {
-		return gfx.EventResult{}
-	}
-	p, d := a.pluginSemanticHit(event.Target)
-	if d == nil || d.caretView().IsComposing() {
-		return gfx.EventResult{}
-	}
-	line, column := d.caretView().CaretUTF16()
-	a.startPluginImplementation(p, d, line, column, true)
-	return gfx.EventResult{Handled: true, Repaint: true}
-}
-
-// superDeclarationShortcut handles Go to Super Declaration, Command+U on macOS or Control+U
-// elsewhere, using the gutter's upward navigation actions for the caret line.
-func (a *App) superDeclarationShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Modifiers != primaryModifier() || !strings.EqualFold(event.Text, "u") {
-		return gfx.EventResult{}
-	}
-	p, d := a.pluginSemanticHit(event.Target)
-	if d == nil || d.caretView().IsComposing() {
-		return gfx.EventResult{}
-	}
-	a.triggerGoToSuper(p, d)
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 

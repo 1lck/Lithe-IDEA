@@ -66,7 +66,7 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 		if !p.standalone {
 			// A right click outside the selection has put the caret on the word clicked, so the
 			// usages are of that word.
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.findUsages")).Keys(gfx.ModifierShift, "f12").Clicked() {
+			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.editorMenu.findUsages")), shortcuts.References).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginReferences(p, d, line, column)
@@ -78,7 +78,7 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 		a.editorFoldingMenu(c, d, menu)
 		menu.Separator()
 		if !p.standalone {
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.rename")).Keys(0, "f2").Disabled(readOnly).Clicked() {
+			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.editorMenu.rename")), shortcuts.Rename).Disabled(readOnly).Clicked() {
 				c.After(func() { a.openPluginRename(p, d) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.editorMenu.reformat")).Icon(a.actionIcon(actionicons.ReformatCode)).Disabled(readOnly).Clicked() {
@@ -214,10 +214,9 @@ func (a *App) editorFindMenu(c ui.C, p *project, d *document, menu *ui.MenuItems
 // line or a recent place, and the navigation history.
 func (a *App) editorGoToMenu(c ui.C, p *project, d *document, menu *ui.MenuItems) {
 	language := a.language()
-	primary := primaryModifier()
 	menu.Sub(i18n.Shared(language, "desktop.contextMenu.goTo"), func(sub *ui.MenuItems) {
 		if !p.standalone {
-			if sub.Item(i18n.Shared(language, "desktop.contextMenu.goToDefinition")).Keys(primary, "b").Clicked() {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.goToDefinition")), shortcuts.Declaration).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginDefinition(p, d, line, column, true)
@@ -226,14 +225,14 @@ func (a *App) editorGoToMenu(c ui.C, p *project, d *document, menu *ui.MenuItems
 			line, _ := d.view.CaretUTF16()
 			_, implementations := a.editorServer(d, featureImplementation)
 			hasDownAction := len(editorActionChoices(d.actions, line, "navigate-down")) > 0
-			if sub.Item(i18n.Shared(language, "desktop.contextMenu.goToImplementation")).Keys(primary|gfx.ModifierAlt, "b").Disabled(!implementations && !hasDownAction).Clicked() {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.goToImplementation")), shortcuts.Implementation).Disabled(!implementations && !hasDownAction).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginImplementation(p, d, line, column, true)
 				})
 			}
 			hasUpAction := len(editorActionChoices(d.actions, line, "navigate-up")) > 0
-			if sub.Item(i18n.Shared(language, "desktop.contextMenu.goToSuper")).Keys(primary, "u").Disabled(!hasUpAction).Clicked() {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.goToSuper")), shortcuts.SuperDeclaration).Disabled(!hasUpAction).Clicked() {
 				c.After(func() { a.triggerGoToSuper(p, d) })
 			}
 			sub.Separator()
@@ -250,10 +249,10 @@ func (a *App) editorGoToMenu(c ui.C, p *project, d *document, menu *ui.MenuItems
 			}
 		}
 		sub.Separator()
-		if sub.Item(i18n.Shared(language, "desktop.editorMenu.back")).Keys(gfx.ModifierControl|gfx.ModifierAlt, "left").Clicked() {
+		if a.withCommandKeys(sub.Item(a.text.Keymap.NavigateBack), shortcuts.NavigateBack).Clicked() {
 			c.After(func() { a.stepNavigation(p, false) })
 		}
-		if sub.Item(i18n.Shared(language, "desktop.editorMenu.forward")).Keys(gfx.ModifierControl|gfx.ModifierAlt, "right").Clicked() {
+		if a.withCommandKeys(sub.Item(a.text.Keymap.NavigateForward), shortcuts.NavigateForward).Clicked() {
 			c.After(func() { a.stepNavigation(p, true) })
 		}
 	})

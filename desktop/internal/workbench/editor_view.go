@@ -320,10 +320,10 @@ func (a *App) documentViewKey(p *project, d *document, view *editorview.View, ev
 	if result := a.pluginSemanticsKey(event); result.Handled {
 		return result
 	}
-	if result := a.codeActionsShortcut(event); result.Handled {
+	if result, handled := a.pluginSemanticsTrigger(event, p, d); handled {
 		return result
 	}
-	if result, handled := a.pluginSemanticsTrigger(event, p, d); handled {
+	if result := a.codeActionsShortcut(event); result.Handled {
 		return result
 	}
 	if result, handled := a.lineEditKey(p, d, event); handled {

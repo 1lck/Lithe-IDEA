@@ -231,6 +231,7 @@ func (a *App) commands() []command {
 	add("run.selected", t.GroupRun, t.Run, "", true, func() { a.runSelectedBuildTask(p) })
 	add("debug.start", t.GroupRun, t.Debug, "", true, func() { a.startDebug(p) })
 	add("debug.toggleBreakpoint", t.GroupRun, t.ToggleBreakpoint, "", true, func() { a.toggleBreakpoint(p) })
+	list = append(list, a.keymapCommands(p)...)
 
 	add("terminal.new", t.GroupTerminal, t.NewTerminal, "", true, func() { a.openToolTerminal("") })
 	return a.sessionCommands(sortCommands(list))
