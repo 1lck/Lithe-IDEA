@@ -163,6 +163,13 @@
       ]
     },
     {
+      "id": "desktop.marketplace.permissionTestsStart",
+      "description": "Plugin permission list (installed plugin details and install review): what the tests.start permission lets the plugin do",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.marketplace.permissionRunStart",
       "description": "Plugin permission list (installed plugin details and install review): what the run.start permission lets the plugin do",
       "platforms": [
@@ -321,6 +328,7 @@
       "desktop.marketplace.permissionBrowserOpen": "Open web pages and HTML files in your default browser",
       "desktop.marketplace.permissionWindowMessages": "Show information, warning and error messages",
       "desktop.marketplace.permissionTerminalCreate": "Open and manage its own terminals",
+      "desktop.marketplace.permissionTestsStart": "Run tests in the Tests window and read their results",
       "desktop.marketplace.permissionRunStart": "Start and stop runs in the Run window",
       "desktop.marketplace.permissionDebugStart": "Start debugging with its own debuggers",
       "desktop.marketplace.permissionLanguageServerRequest": "Send requests to its own language servers",
@@ -365,6 +373,7 @@
       "desktop.marketplace.permissionBrowserOpen": "在默认浏览器中打开网页和 HTML 文件",
       "desktop.marketplace.permissionWindowMessages": "显示提示、警告和错误消息",
       "desktop.marketplace.permissionTerminalCreate": "打开和管理插件自己的终端",
+      "desktop.marketplace.permissionTestsStart": "在“测试”窗口运行测试并读取结果",
       "desktop.marketplace.permissionRunStart": "在“运行”窗口中启动和停止运行",
       "desktop.marketplace.permissionDebugStart": "用插件自己的调试器开始调试",
       "desktop.marketplace.permissionLanguageServerRequest": "向插件自己的语言服务器发送请求",
