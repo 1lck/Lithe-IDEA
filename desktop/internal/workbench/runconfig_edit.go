@@ -313,7 +313,7 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 				// to preserve choices activated implicitly by the build tool.
 				Options:          originalOptions,
 				SelectedChoices:  multiSelectEdits,
-				InheritedOptions: multiSelectInstance.Options,
+				InheritedOptions: multiSelectInstance.optionEditorState().Options,
 			}
 			if multiSelectInstance.modelLoaded {
 				request.ModelValues = multiSelectInstance.Model.OptionValues

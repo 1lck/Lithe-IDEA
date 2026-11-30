@@ -201,7 +201,7 @@ func (a *App) buildTreeOf(p *project, index int, query string) *buildTree {
 	}
 	language := a.language()
 	current := shown != nil && shown.version == instance.modelVersion &&
-		shown.optionFingerprint == instance.OptionFingerprint &&
+		shown.optionFingerprint == instance.optionEditorState().OptionFingerprint &&
 		shown.query == query && shown.language == language
 	if !current && !*out {
 		*out = true
@@ -216,9 +216,11 @@ func (a *App) buildTreeOf(p *project, index int, query string) *buildTree {
 func (a *App) layOutBuildTree(p *project, instance *buildInstance, query string, language i18n.Language) {
 	kernel := a.kernel
 	id, generation := instance.ID, p.build.generation
-	manifest, buildSystemID, version, optionFingerprint := instance.Manifest, instance.BuildSystemID, instance.modelVersion, instance.OptionFingerprint
-	options := make(map[string]json.RawMessage, len(instance.Options))
-	for key, value := range instance.Options {
+	manifest, buildSystemID, version := instance.Manifest, instance.BuildSystemID, instance.modelVersion
+	state := instance.optionEditorState()
+	optionFingerprint := state.OptionFingerprint
+	options := make(map[string]json.RawMessage, len(state.Options))
+	for key, value := range state.Options {
 		options[key] = slices.Clone(value)
 	}
 	model := core.BuildModelTreeInput{
@@ -269,7 +271,7 @@ func (a *App) finishBuildTree(p *project, id string, generation uint64, tree *bu
 	} else {
 		trees.filteredOut = false
 	}
-	if tree.version != instance.modelVersion || tree.optionFingerprint != instance.OptionFingerprint {
+	if tree.version != instance.modelVersion || tree.optionFingerprint != instance.optionEditorState().OptionFingerprint {
 		return
 	}
 	if tree.query == "" {
@@ -514,6 +516,17 @@ func (a *App) appendBuildNodes(rows []buildRow, p *project, index int, tree *bui
 	return rows
 }
 
+// optionEditorState includes saved edits while the current model and its tasks
+// continue to use the options with which the build system was detected.
+func (instance *buildInstance) optionEditorState() core.BuildInstanceOptionState {
+	if instance.pendingOptions != nil {
+		return *instance.pendingOptions
+	}
+	return core.BuildInstanceOptionState{
+		Options: instance.Options, DroppedOptions: instance.DroppedOptions, OptionFingerprint: instance.OptionFingerprint,
+	}
+}
+
 // toggleBuildTreeOptionChoice flips one choice of a tree-presented multi-select option on the
 // instance at index, writes the updated local option document through Core, and reloads the
 // build systems for static choices. Tool-observed choices are applied together on manual reload.
@@ -620,9 +633,15 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 			if len(states) != 0 && p.build.generation == generation {
 				for i := range p.build.instances {
 					target := &p.build.instances[i]
-					if state, ok := states[target.ID]; ok && state.OptionFingerprint != target.OptionFingerprint {
-						target.Options, target.OptionFingerprint, target.DroppedOptions = state.Options, state.OptionFingerprint, state.DroppedOptions
-						p.revokeBuildTests(target.ID)
+					state, ok := states[target.ID]
+					if !ok {
+						continue
+					}
+					if state.OptionFingerprint == target.OptionFingerprint {
+						target.pendingOptions = nil
+						target.Options, target.DroppedOptions = state.Options, state.DroppedOptions
+					} else {
+						target.pendingOptions = &state
 					}
 				}
 				return

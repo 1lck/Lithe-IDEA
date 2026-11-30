@@ -335,6 +335,9 @@ func TestObservedTreeChoicesWaitForRefresh(t *testing.T) {
 		if p.build.generation != generation || p.build.loading || !p.build.instances[0].modelLoaded {
 			t.Fatal("saving a choice discarded the loaded model")
 		}
+		if len(p.build.instances[0].Options["profiles"]) != 0 {
+			t.Fatal("the loaded model would execute tasks with pending options")
+		}
 	}
 	h.app.reloadBuildSystems(p)
 	h.awaitBuildDetection(p)

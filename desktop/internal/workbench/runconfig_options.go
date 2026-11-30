@@ -185,7 +185,7 @@ func resolvedOptionFields(resolved core.BuildResolvedOptions) []runOptionField {
 
 // resolveInstanceOptionFields asks Core to resolve instance's options against values and its loaded model.
 func resolveInstanceOptionFields(ctx context.Context, kernel Kernel, instance buildInstance, values map[string]json.RawMessage) ([]runOptionField, error) {
-	request := core.BuildResolveOptionsRequest{Options: values, InheritedOptions: instance.Options}
+	request := core.BuildResolveOptionsRequest{Options: values, InheritedOptions: instance.optionEditorState().Options}
 	if instance.modelLoaded {
 		request.ModelValues = instance.Model.OptionValues
 		request.ModelDefaults = instance.Model.OptionDefaults

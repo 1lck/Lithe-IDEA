@@ -44,7 +44,7 @@ func (a *App) buildToolActions(c ui.C, p *project) {
 		pending := false
 		for i := range b.instances {
 			instance := &b.instances[i]
-			if selection := instance.Model.OptionSelection; selection != nil && selection.Fingerprint != instance.OptionFingerprint {
+			if instance.pendingOptions != nil {
 				pending = true
 				break
 			}
