@@ -57,6 +57,7 @@ import (
 // test chooses.
 type Kernel interface {
 	workspaceReadKernel
+	PlanCLILaunch(context.Context, []string) (core.CLILaunch, error)
 	CLIOpenTarget(context.Context, string) (core.CLITarget, error)
 	ReadSourceSettings(context.Context, json.RawMessage) (core.SourceSettingsState, error)
 	PlanSourceSettingsEdits(context.Context, core.SourceSettingsSnapshot, []core.SourceSettingsEdits, bool) ([]core.SourceSettingsWrite, error)
@@ -329,6 +330,9 @@ type Options struct {
 	OpenPath string
 	// OpenFile creates an isolated document session, before any plugin service exists.
 	OpenFile string
+	// Launches are the launches later starts hand to this process, which holds the claim;
+	// nil when another copy holds it or none could be made (launch_handoff.go).
+	Launches *LaunchInbox
 	// Languages are the system's preferred languages, most preferred first; nil asks
 	// the system.
 	Languages []string
@@ -703,6 +707,8 @@ type App struct {
 	documentOnly     bool
 	documentCommands map[string]bool
 	now              func() time.Time
+	// launches is the first workbench's inbox of handed launches (Options.Launches).
+	launches *LaunchInbox
 	// invalidator asks the window for a repaint. Every workbench of the window shares the one
 	// the window was opened with (window_sessions.go).
 	invalidator windowWake
@@ -1023,6 +1029,7 @@ func New(options Options) *App {
 		store:                options.Store,
 		startupPath:          options.OpenPath,
 		startupFile:          options.OpenFile,
+		launches:             options.Launches,
 		documentOnly:         options.OpenFile != "",
 		now:                  now,
 		systemLanguage:       i18n.Detect(languages),
@@ -1258,8 +1265,11 @@ func (a *App) Run() error {
 		// Viva queues Finder events during startup. Register after the window is
 		// ready so even the first delivered document has an owned session and wake.
 		application.OnOpenFile(func(path string) {
-			a.post(func(a *App) { a.openSystemDocument(path) })
+			// The tab shown when the event arrives opens it, so its notice is seen.
+			a.post(func(a *App) { a.sessions.active.openSystemDocument(path) })
 		})
+		// Launches queued while the window opened are applied, in order, like Finder events.
+		a.attachLaunches()
 		a.startUpdates()
 		a.startPluginInventory()
 		if !a.documentOnly {
@@ -1278,6 +1288,8 @@ func (a *App) Run() error {
 		}
 		return nil
 	})
+	// The next start opens its own window rather than one this shutdown would drop.
+	a.closeLaunches()
 	if a.pluginStartupCancel != nil {
 		a.pluginStartupCancel()
 	}
@@ -1562,6 +1574,9 @@ const (
 	surfacePlugin actionSurface = "plugin"
 	// surfaceDragDrop is a drop of a dragged file, tab or tree item.
 	surfaceDragDrop actionSurface = "drag_drop"
+	// surfaceLaunch is a later start of Lithe, from the command line or a desktop shortcut,
+	// that handed its launch to this window (launch_handoff.go).
+	surfaceLaunch actionSurface = "launch"
 )
 
 // performed logs that the user started the action with the stable id from surface; the id is

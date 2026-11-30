@@ -2,23 +2,21 @@ package workbench
 
 import (
 	"context"
-	"errors"
-	"os"
 	"path/filepath"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 )
 
 // openSystemDocument receives Finder's Open With / default-app event. A file
-// never replaces a project, opens its parent folder or enters project services.
+// never replaces a project, opens its parent folder or enters project services;
+// a folder opens as a project, as a handed launch does (launch_handoff.go).
 func (a *App) openSystemDocument(path string) {
 	a.performed("editor.systemFile.open", surfaceMenu)
 	a.background(nil, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		absolute, err := filepath.Abs(path)
+		file := false
 		if err == nil {
-			var info os.FileInfo
-			info, err = os.Stat(absolute)
-			if err == nil && !info.Mode().IsRegular() {
-				err = errors.New("system document is not a regular file")
-			}
+			file, err = cli.Observe(ctx, a.kernel, absolute)
 		}
 		if err == nil {
 			err = ctx.Err()
@@ -29,7 +27,7 @@ func (a *App) openSystemDocument(path string) {
 				a.notifyError(a.text.Errors.OpenFailed(err.Error()))
 				return
 			}
-			a.sessions.openDocumentTab(absolute)
+			a.openLaunchTarget(absolute, file)
 		}
 	})
 }
