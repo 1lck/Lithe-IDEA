@@ -436,7 +436,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust #232 distinguishes observed build choices from explicit edits and
 # returns effective options and fingerprints after a workspace preference change.
 # #2481: resolve directory glob policies in Core and apply them to inventory and search deltas.
-PINNED_CORE_REVISION="e80c8521b4a809929ef31c43e4ad1e8665e1a989"
+PINNED_CORE_REVISION="5ad88b20b47b8d8dd67f226acac03f7cd8f52780"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

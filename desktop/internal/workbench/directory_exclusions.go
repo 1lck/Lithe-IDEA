@@ -82,6 +82,7 @@ type projectIndexing struct {
 
 // indexingKernel is the part of Core directory metadata and exclusions use.
 type indexingKernel interface {
+	directoryMetaKernel
 	ExcludeDirectory(ctx context.Context, path string, caseInsensitive bool, rules json.RawMessage) (bool, json.RawMessage, error)
 	CancelDirectoryExclusion(ctx context.Context, path string, caseInsensitive bool, rules json.RawMessage) (bool, json.RawMessage, error)
 	ConfigureIndexing(ctx context.Context, root, owner string, policy core.IndexingPolicy, refresh bool) (core.IndexingStatus, error)
@@ -136,6 +137,7 @@ func (a *App) installIndexing(p *project, refresh bool) {
 	ix.generation++
 	generation, root, owner, s := ix.generation, p.root, ix.owner, a.store
 	loaded, rules, gitIgnore := ix.loaded, ix.rules, ix.gitIgnore
+	hasPolicy := ix.status.Revision != 0
 	sharedEnabled, sharedPath, sharedRules := ix.sharedConfigEnabled, ix.sharedConfigPath, ix.sharedRules
 	hideBgTint, hideTags, seeded := ix.hideBgTint, ix.hideTags, ix.customTypesSeeded
 	pluginTypes := p.pluginDirectoryTypes()
@@ -190,7 +192,14 @@ func (a *App) installIndexing(p *project, refresh bool) {
 		if sharedEnabled && len(sharedRules) > 0 {
 			effectiveShared = sharedRules
 		}
-		policy, pluginErr, policyErr := resolveEffectiveIndexingPolicy(ctx, a.kernel, rules, effectiveShared, pluginTypes, pluginMarks, gitIgnore)
+		policy, pluginErr, policyErr := resolveEffectiveIndexingPolicy(ctx, kernel, rules, effectiveShared, pluginTypes, pluginMarks, gitIgnore)
+		var sharedErr error
+		if policyErr != nil && !hasPolicy && len(effectiveShared) != 0 && ctx.Err() == nil {
+			// On cold open there is no previous policy to keep. An invalid team
+			// file must not disable personal exclusions; let Core resolve those.
+			sharedErr = policyErr
+			policy, _, policyErr = resolveEffectiveIndexingPolicy(ctx, kernel, rules, nil, nil, nil, gitIgnore)
+		}
 		var status core.IndexingStatus
 		err := policyErr
 		if err == nil {
@@ -202,6 +211,9 @@ func (a *App) installIndexing(p *project, refresh bool) {
 			}
 			if pluginErr != nil {
 				a.backgroundFailed("workspace_directory_plugin_layers", pluginErr)
+			}
+			if sharedErr != nil {
+				a.backgroundFailed("workspace_directory_policy", sharedErr)
 			}
 			if !loaded && !ix.loaded {
 				ix.rules, ix.gitIgnore, ix.loaded = rules, gitIgnore, true
@@ -395,11 +407,7 @@ func resolveDirectoryLayers(ctx context.Context, meta directoryMetaKernel, rules
 
 // Resolve the reusable policy without enumerating the workspace. A failed resolve must
 // not replace the last policy Core successfully installed.
-func resolveEffectiveIndexingPolicy(ctx context.Context, k any, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitIgnore bool) (core.IndexingPolicy, error, error) {
-	meta, ok := k.(directoryMetaKernel)
-	if !ok {
-		return core.IndexingPolicy{}, nil, errors.New("directory resolver unavailable")
-	}
+func resolveEffectiveIndexingPolicy(ctx context.Context, meta directoryMetaKernel, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitIgnore bool) (core.IndexingPolicy, error, error) {
 	res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, sharedRules, pluginTypes, pluginMarks, nil, nil)
 	if err != nil {
 		return core.IndexingPolicy{}, pluginErr, err

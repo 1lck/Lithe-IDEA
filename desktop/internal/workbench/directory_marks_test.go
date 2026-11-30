@@ -390,6 +390,24 @@ func TestDirectorySettingsGuardsWorkspaceConflictAndUnreadable(t *testing.T) {
 	}
 }
 
+func TestInvalidTeamRulesKeepPersonalExclusionsOnColdOpen(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "team.json"), []byte(`{"schemaVersion":1,"rules":{"marks":[]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.Save(directoryRulesName(root), directoryRulesFile{
+		Root: root, Rules: json.RawMessage(`{"marks":{"archive":"excluded"}}`),
+		SharedConfigEnabled: true, SharedConfigPath: "team.json", CustomTypesSeeded: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	h.await("personal policy installed despite invalid team file", func() bool {
+		return h.app.project != nil && h.app.project.indexing.status.ExcludedDirectories["archive"] == "manual"
+	})
+}
+
 func TestDirectoryRelocateRulesWithCore(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
