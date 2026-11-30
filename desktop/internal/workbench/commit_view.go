@@ -120,10 +120,10 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 		ui.Menu(c, button, &a.commitView.viewOptionsOpen, func(menu *ui.MenuItems) {
 			grouped := a.settings.GitChangesFolderView
 			if menu.Item(i18n.Shared(lang, "git.groupByDirectory")).Chosen(grouped).Clicked() && !grouped {
-				c.After(func() { a.setCommitDirectoryView(p, true) })
+				c.After(func() { a.setCommitDirectoryView(true) })
 			}
 			if menu.Item(i18n.Shared(lang, "git.flatList")).Chosen(!grouped).Clicked() && grouped {
-				c.After(func() { a.setCommitDirectoryView(p, false) })
+				c.After(func() { a.setCommitDirectoryView(false) })
 			}
 		})
 		ui.Spacer(c)

@@ -63,9 +63,13 @@ func (f *commitFiles) invalidate() {
 	f.data, f.visible = nil, nil
 }
 
-func (a *App) setCommitDirectoryView(p *project, grouped bool) {
-	a.settings.GitChangesFolderView = grouped
-	p.commit.files.invalidate()
+func (a *App) setCommitDirectoryView(grouped bool) {
+	for _, tab := range a.openTabs() {
+		tab.settings.GitChangesFolderView = grouped
+		if p := tab.project; p != nil {
+			p.commit.files.invalidate()
+		}
+	}
 	a.saveSettings()
 }
 
