@@ -315,6 +315,34 @@ func TestBuildTreePresentsAndTogglesModelOptionChoices(t *testing.T) {
 	})
 }
 
+// Observed choices keep the last model available while several edits are saved.
+func TestObservedTreeChoicesWaitForRefresh(t *testing.T) {
+	h, p := openTreeOptionsProject(t, &testKernel{Client: core.NewClient()})
+	instance := &p.build.instances[0]
+	instance.Model.OptionSelection = &core.BuildModelOptionSelection{
+		Fingerprint: instance.OptionFingerprint, ActiveChoices: map[string][]string{"profiles": {"dev"}},
+	}
+	generation := p.build.generation
+	for _, step := range []struct {
+		choice string
+		want   []string
+	}{{"prod", []string{"prod"}}, {"dev", []string{"-dev", "prod"}}} {
+		h.app.toggleBuildTreeOptionChoice(p, 0, "profiles", step.choice)
+		h.settleUntil("save "+step.choice, func() bool { return !p.build.optionSaving })
+		if tokens, _ := storedProfileTokens(t, h, p); !slices.Equal(tokens, step.want) {
+			t.Fatalf("after toggling %s stored %v, want %v", step.choice, tokens, step.want)
+		}
+		if p.build.generation != generation || p.build.loading || !p.build.instances[0].modelLoaded {
+			t.Fatal("saving a choice discarded the loaded model")
+		}
+	}
+	h.app.reloadBuildSystems(p)
+	h.awaitBuildDetection(p)
+	if got := string(p.build.instances[0].Options["profiles"]); got != `["-dev","prod"]` {
+		t.Fatalf("reloaded options = %s", got)
+	}
+}
+
 // Both the Build options dialog and the Run Configuration options editor resolve model choices and
 // default-active markers through Core and encode exclusions when saving changes.
 func TestBuildAndRunOptionEditorsResolveAndSaveModelChoices(t *testing.T) {

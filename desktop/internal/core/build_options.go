@@ -255,6 +255,27 @@ func (c *Client) EditBuildIgnoredPaths(ctx context.Context, request BuildIgnored
 // ResolveStoredInstanceOptions returns the declared effective options for one
 // build root using Core's team/local preference resolution.
 func (c *Client) ResolveStoredInstanceOptions(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage) (json.RawMessage, error) {
+	return c.storedInstanceOptions(ctx, manifest, systemID, root, team, local, false)
+}
+
+// BuildInstanceOptionState is detection's view of the saved values for one root.
+type BuildInstanceOptionState struct {
+	Options           map[string]json.RawMessage `json:"options"`
+	DroppedOptions    []string                   `json:"droppedOptions"`
+	OptionFingerprint string                     `json:"optionFingerprint"`
+}
+
+// ReadBuildInstanceOptionState updates a live instance without scanning or running its build tool.
+func (c *Client) ReadBuildInstanceOptionState(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage) (BuildInstanceOptionState, error) {
+	var state BuildInstanceOptionState
+	data, err := c.storedInstanceOptions(ctx, manifest, systemID, root, team, local, true)
+	if err == nil {
+		err = json.Unmarshal(data, &state)
+	}
+	return state, err
+}
+
+func (c *Client) storedInstanceOptions(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage, state bool) (json.RawMessage, error) {
 	const command = "build.resolveStoredInstanceOptions"
 	var result struct {
 		buildOutcome
@@ -263,7 +284,7 @@ func (c *Client) ResolveStoredInstanceOptions(ctx context.Context, manifest json
 	payload := map[string]any{
 		"manifest":      manifest,
 		"buildSystemID": systemID,
-		"request":       map[string]any{"root": root, "document": team, "local": local},
+		"request":       map[string]any{"root": root, "document": team, "local": local, "instanceState": state},
 	}
 	if err := c.Execute(ctx, command, payload, &result); err != nil {
 		return nil, err

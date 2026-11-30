@@ -433,12 +433,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # and listReleases takes a tagPrefix, keeps only that plugin's releases and gives each release the
 # version its tag ends with, so a repository that publishes several plugins shows each one only
 # its own changelog.
-# Lithe-core-rust main at d426f018 (#228): toolchains.registry and toolchains.discoveryPlan
-# aggregate identical short-ID tool definitions across enabled plugins and emit sorted
-# pluginIDs when more than one plugin declares the tool; host:system and external directory
-# validation return notFound instead of unsafePath when every platform-applicable layout
-# inside an observed directory is explicitly missing.
-PINNED_CORE_REVISION="d426f018065c950754140295e857bc71b870139f"
+# Lithe-core-rust #232 distinguishes observed build choices from explicit edits and
+# returns effective options and fingerprints after a workspace preference change.
+PINNED_CORE_REVISION="a19344896ced7b70a32317f80c68d2a76fd3d641"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
