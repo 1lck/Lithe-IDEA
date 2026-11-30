@@ -136,6 +136,7 @@ func TestCandidatesSizeLimitDisablingPreservesLexicalCheckpoints(t *testing.T) {
 	at := h.text.LineStart(1)
 	next := h.text.Insert(at, []byte(" "))
 	h.Edit(next, at, at, at+1)
+	steps := drain(t, h)
 	if h.candidates.enabled || len(h.candidates.parts) != 0 {
 		t.Fatal("crossing the size limit retained candidate storage")
 	}
@@ -146,7 +147,7 @@ func TestCandidatesSizeLimitDisablingPreservesLexicalCheckpoints(t *testing.T) {
 	if len(got.Brackets) != 0 || len(got.Variables) != 0 || len(got.Reasons) != 0 {
 		t.Fatal("disabled collection returned obsolete candidates")
 	}
-	if steps := drain(t, h); steps != 1 {
+	if steps != 1 {
 		t.Fatalf("disabling collection retokenized %d segments, want only the edited segment", steps)
 	}
 	checkLines(t, h, reference(h.Syntax(), next), 0, next.LineCount()-1)

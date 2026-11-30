@@ -1,6 +1,7 @@
 package textmate
 
 import (
+	"context"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -223,19 +224,23 @@ type text struct {
 }
 
 // cached is the last search of one compiled pattern: the groups it found, as
-// regexp2.FindRunesSpans reports them, or none when matched is false. The slice keeps its
+// regexp2.FindRunesSpans reports them, or none when spans is empty. The slice keeps its
 // capacity from search to search.
 type cached struct {
-	stamp   uint64
-	from    int
-	matched bool
-	spans   []int
+	stamp uint64
+	from  int
+	// before bounds the proven no-match range; a wider search must run again.
+	before int
+	spans  []int
 }
 
 // Tokenizer tokenizes lines with one grammar. It keeps the search results of the line it is
 // on, so it is not safe for concurrent use; each goroutine needs its own.
 type Tokenizer struct {
-	g *Grammar
+	g           *Grammar
+	ctx         context.Context
+	deadline    time.Time
+	interrupted bool
 	// stamp is the stamp of the line being tokenized.
 	stamp   uint64
 	runes   []rune
@@ -277,6 +282,17 @@ func (t *Tokenizer) Grammar() *Grammar { return t.g }
 // taken that long; stopped is then set, the tokens cover the line only up to where it
 // stopped, and the state is not one a following line may start in.
 func (t *Tokenizer) TokenizeLine(dst []Token, line []byte, prev *StateStack, limit time.Duration) (tokens []Token, end *StateStack, stopped bool) {
+	return t.TokenizeLineContext(context.Background(), dst, line, prev, limit)
+}
+
+// TokenizeLineContext cancels obsolete snapshots inside individual matcher searches and
+// shares the line deadline with capture retokenization.
+func (t *Tokenizer) TokenizeLineContext(ctx context.Context, dst []Token, line []byte, prev *StateStack, limit time.Duration) (tokens []Token, end *StateStack, stopped bool) {
+	t.ctx, t.deadline, t.interrupted = ctx, time.Time{}, false
+	if limit > 0 {
+		t.deadline = time.Now().Add(limit)
+	}
+	defer func() { t.ctx = nil }()
 	first := prev == nil
 	if first {
 		prev = t.g.initial
@@ -292,12 +308,9 @@ func (t *Tokenizer) TokenizeLine(dst []Token, line []byte, prev *StateStack, lim
 	t.tokens, t.lastEnd = t.tokens[:0], 0
 	t.groups = t.groups[:0]
 
-	var deadline time.Time
-	if limit > 0 {
-		deadline = time.Now().Add(limit)
-	}
 	t.line = text{runes: t.runes, stamp: t.stamp}
-	end, stopped = t.tokenizeText(&t.line, first, 0, prev, true, deadline)
+	end, stopped = t.tokenizeText(&t.line, first, 0, prev, true, t.deadline)
+	stopped = stopped || t.interrupted
 
 	length := len(t.runes)
 	if n := len(t.tokens); n > 0 && t.tokens[n-1].start == length-1 {
@@ -333,10 +346,13 @@ func (t *Tokenizer) tokenizeText(s *text, first bool, pos int, stack *StateStack
 		stack, pos, first, anchor = t.checkWhileConditions(s, first, pos, stack)
 	}
 	for {
-		if !deadline.IsZero() && time.Now().After(deadline) {
+		if t.interrupted || t.ctx != nil && t.ctx.Err() != nil || !deadline.IsZero() && time.Now().After(deadline) {
 			return stack, true
 		}
 		id, caps := t.matchRuleOrInjections(s, first, pos, stack, anchor)
+		if t.interrupted {
+			return stack, true
+		}
 		if caps == nil {
 			t.produce(stack.content, length)
 			return stack, false
@@ -539,7 +555,16 @@ func (t *Tokenizer) search(s *text, pos int, allowA, allowG bool, entries []entr
 	var best []int
 	bestRule := 0
 	try := func(e entry) bool {
-		m := t.find(s, pos, e.pat, allowA, allowG)
+		if t.interrupted {
+			return true
+		}
+		before := len(s.runes) + 1
+		// Earlier entries win ties, so a later entry only needs an earlier start. The
+		// matcher still reads the complete line for captures and lookarounds.
+		if best != nil {
+			before = best[0]
+		}
+		m := t.find(s, pos, e.pat, allowA, allowG, before)
 		if m == nil {
 			return false
 		}
@@ -569,7 +594,7 @@ func (t *Tokenizer) search(s *text, pos int, allowA, allowG bool, entries []entr
 //
 // It returns the match as regexp2.FindRunesSpans reports it, nil when there is none. The
 // slice belongs to the cache and changes with the next search of the same pattern.
-func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool) []int {
+func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool, before int) []int {
 	re, slot := p.compiled(allowA, allowG)
 	if re == nil {
 		return nil
@@ -578,23 +603,27 @@ func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool) []in
 		t.cache = append(t.cache, make([]cached, len(t.cache)+64)...)
 	}
 	c := &t.cache[slot]
-	// A search from an earlier position of the same text still answers this one when it found
-	// nothing or found something at or after pos. \G depends on where the search starts, so
-	// patterns that may match it are searched again.
+	// A search from an earlier position answers this one when its no-match range covers
+	// this bound, or its first match is still at or after pos. \G depends on where the
+	// search starts, so patterns that may match it are searched again.
 	if c.stamp == s.stamp && c.from <= pos && !(p.hasG && allowG) {
-		if !c.matched {
+		if len(c.spans) == 0 && c.before >= before {
 			return nil
 		}
-		if c.spans[0] >= pos {
-			return c.spans
+		if len(c.spans) != 0 && c.spans[0] >= pos {
+			if c.spans[0] < before {
+				return c.spans
+			}
+			return nil
 		}
 	}
-	spans, matched, err := re.FindRunesSpans(c.spans, s.runes, pos)
+	spans, matched, searchedBefore, err := re.FindRunesSpansBeforeContext(t.ctx, t.deadline, c.spans, s.runes, pos, before)
 	if err != nil {
-		// A search that passed its backtrack limit matches nothing.
-		matched = false
+		// A failed matcher is incomplete, never a proven no-match cached for later searches.
+		t.interrupted = true
+		return nil
 	}
-	c.stamp, c.from, c.matched, c.spans = s.stamp, pos, matched, spans
+	c.stamp, c.from, c.before, c.spans = s.stamp, pos, searchedBefore, spans
 	if !matched {
 		return nil
 	}
@@ -659,7 +688,7 @@ func (t *Tokenizer) captures(s *text, first bool, stack *StateStack, rules []*ca
 			content := t.g.pushScopes(names, capture.contentName.resolve(s.runes, caps))
 			nested := stack.push(capture.retokenize, c.start, -1, false, names, content, t.stamp)
 			sub := &text{runes: s.runes[:c.end:c.end], stamp: stamps.Add(1)}
-			t.tokenizeText(sub, first && c.start == 0, c.start, nested, false, time.Time{})
+			t.tokenizeText(sub, first && c.start == 0, c.start, nested, false, t.deadline)
 			continue
 		}
 		if scope := capture.name.resolve(s.runes, caps); scope != "" {

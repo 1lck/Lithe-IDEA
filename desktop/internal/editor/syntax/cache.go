@@ -19,6 +19,7 @@ type tokenCache struct {
 	arena    []uint32
 	spare    []uint32
 	live     int
+	pending  int
 	tick     uint32
 	capacity int
 	pinFirst int
@@ -29,10 +30,11 @@ type tokenCache struct {
 
 // cacheEntry is one cached line: its tokens are arena[off:off+n], two values per token.
 type cacheEntry struct {
-	line int32
-	off  uint32
-	n    uint32
-	used uint32
+	line    int32
+	off     uint32
+	n       uint32
+	used    uint32
+	pending bool
 }
 
 // defaultCacheLines is how many lines a highlighter keeps tokens for: dozens of screens.
@@ -88,6 +90,10 @@ func (c *tokenCache) put(line int, tokens []uint32) bool {
 	i, ok := c.search(line)
 	if ok {
 		e := &c.entries[i]
+		if e.pending {
+			c.pending--
+			e.pending = false
+		}
 		old := c.arena[e.off : e.off+e.n]
 		if slices.Equal(old, tokens) {
 			c.touch(i)
@@ -123,6 +129,9 @@ func (c *tokenCache) remove(first, last int) {
 	hi, _ := c.search(last + 1)
 	for _, e := range c.entries[lo:hi] {
 		c.live -= int(e.n)
+		if e.pending {
+			c.pending--
+		}
 	}
 	c.entries = slices.Delete(c.entries, lo, hi)
 }
@@ -142,6 +151,7 @@ func (c *tokenCache) clear() {
 	c.entries = c.entries[:0]
 	c.arena = c.arena[:0]
 	c.live = 0
+	c.pending = 0
 }
 
 // pin keeps the lines from first to last from being evicted.
@@ -172,6 +182,9 @@ func (c *tokenCache) evict() {
 		if excess > 0 && e.used <= threshold && !c.pinned(e.line) {
 			excess--
 			c.live -= int(e.n)
+			if e.pending {
+				c.pending--
+			}
 			continue
 		}
 		kept = append(kept, e)
@@ -194,4 +207,41 @@ func (c *tokenCache) maybeCompact() {
 	}
 	c.spare = c.arena[:0]
 	c.arena = next
+}
+
+// request inserts a readable placeholder without running a grammar.
+func (c *tokenCache) request(line int) {
+	if c.has(line) {
+		return
+	}
+	c.put(line, plainLine[:])
+	c.markPending(line)
+}
+
+// markPending keeps a cached line readable while asking the worker to recompute it. It is
+// used after an edit: the old tokens are useful until the replacement arrives, but they must
+// not prevent the changed lexical state from reaching the display cache.
+func (c *tokenCache) markPending(line int) {
+	i, ok := c.search(line)
+	if !ok || c.entries[i].pending {
+		return
+	}
+	c.entries[i].pending = true
+	c.pending++
+}
+
+func (c *tokenCache) pendingLine() int {
+	first := -1
+	for _, entry := range c.entries {
+		if !entry.pending {
+			continue
+		}
+		if c.pinned(entry.line) {
+			return int(entry.line)
+		}
+		if first < 0 {
+			first = int(entry.line)
+		}
+	}
+	return first
 }
