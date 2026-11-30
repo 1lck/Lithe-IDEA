@@ -20,9 +20,9 @@ func TestCLISharedFixture(t *testing.T) {
 	}
 	var fixture struct {
 		Launch []struct {
-			Args   []string
-			Action string
-			Detach bool
+			Args                       []string
+			Action                     string
+			Detach, NewWindow, HandOff bool
 		}
 		Targets []struct {
 			Kind, Mode string
@@ -36,7 +36,8 @@ func TestCLISharedFixture(t *testing.T) {
 	client := NewClient()
 	for _, test := range fixture.Launch {
 		plan, err := client.PlanCLILaunch(ctx, test.Args)
-		if err != nil || plan.Action != test.Action || plan.Detach != test.Detach {
+		if err != nil || plan.Action != test.Action || plan.Detach != test.Detach ||
+			plan.NewWindow != test.NewWindow || plan.HandOff != test.HandOff {
 			t.Fatalf("launch %+v: %+v %v", test, plan, err)
 		}
 	}

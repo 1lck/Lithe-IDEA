@@ -165,7 +165,7 @@
       "desktop.singleFile.openFolder": "Open Folder as Project",
       "desktop.singleFile.openFolderHelp": "Open the containing folder in a new project window, where project services and enabled plugins become available.",
       "desktop.singleFile.openFile": "Open File…",
-      "desktop.cli.usage": "Usage: lithe [--] [file-or-folder]\nlithe --help\nlithe --version\n\nA folder opens a project; a file opens in Single File Mode without plugins.",
+      "desktop.cli.usage": "Usage: lithe [--new-window] [--] [file-or-folder]\nlithe --help\nlithe --version\n\nA folder opens a project; a file opens in Single File Mode without plugins.\nWhen Lithe is already running, its window comes forward and opens the folder or file; --new-window starts another window instead.",
       "desktop.cli.repair": "Repair registration"
     },
     "zh-CN": {
@@ -187,7 +187,7 @@
       "desktop.singleFile.openFolder": "以项目打开所在文件夹",
       "desktop.singleFile.openFolderHelp": "在新项目窗口中打开所在文件夹，启用项目服务和已启用的插件。",
       "desktop.singleFile.openFile": "打开文件…",
-      "desktop.cli.usage": "用法：lithe [--] [文件或文件夹]\nlithe --help\nlithe --version\n\n文件夹以项目打开；文件以不激活插件的单文件模式打开。",
+      "desktop.cli.usage": "用法：lithe [--new-window] [--] [文件或文件夹]\nlithe --help\nlithe --version\n\n文件夹以项目打开；文件以不激活插件的单文件模式打开。\nLithe 已在运行时，由它的窗口来到前台打开文件夹或文件；加 --new-window 则另开一个窗口。",
       "desktop.cli.repair": "修复注册"
     }
   }

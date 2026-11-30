@@ -435,7 +435,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # its own changelog.
 # Lithe-core-rust #232 distinguishes observed build choices from explicit edits and
 # returns effective options and fingerprints after a workspace preference change.
-PINNED_CORE_REVISION="a1a792a5a3b2284720d3209b7a9c93394c365c18"
+# Lithe-core-rust feat/cli-single-instance at 744d2f5c (on top of main 58cc3fc, #233):
+# application.cli.planLaunch reports newWindow and handOff, so a later start hands its window
+# launch to the copy already running, and the log catalog accepts the launch action surface.
+# Replace with the main commit once that branch merges.
+PINNED_CORE_REVISION="744d2f5cae37ac93ab4f218d0fa630b1fc749c40"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
