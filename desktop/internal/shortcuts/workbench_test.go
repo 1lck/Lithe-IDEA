@@ -40,11 +40,26 @@ func TestWorkbenchActionsRebindAndExplicitUnbind(t *testing.T) {
 func TestSavedBindingsKeepNewWorkbenchDefaultsFromTakingTheirKeys(t *testing.T) {
 	stop, _ := Find(Stop)
 	declaration, _ := Find(Declaration)
-	o := Overrides{"settings.open": {Encode(stop.Defaults[0]), "f12"}}.PreserveSavedBindings()
+	o := Overrides{"settings.open": {Encode(stop.Defaults[0]), "f12"}}
 	if owner, ok := o.Owner(stop.Defaults[0], ""); !ok || owner.ID != "settings.open" || len(o.Effective(stop)) != 0 {
 		t.Fatalf("saved shortcut lost ownership: %v", o)
 	}
 	if got := o.Effective(declaration); !slices.Equal(got, declaration.Defaults[:1]) {
 		t.Fatalf("effective declaration shortcuts %v, want only %v", got, declaration.Defaults[0])
+	}
+}
+
+func TestUnregisteringPluginReleasesNewDefault(t *testing.T) {
+	const pluginID = "plugin.test-command"
+	SetPluginActions([]Action{{ID: pluginID}})
+	t.Cleanup(func() { SetPluginActions(nil) })
+	o := Overrides{pluginID: {"f12"}}
+	f12, _ := Decode("f12")
+	if got := o.WorkbenchAction(f12); got != "" {
+		t.Fatalf("plugin's saved F12 dispatched %s", got)
+	}
+	SetPluginActions(nil)
+	if got := o.WorkbenchAction(f12); got != Declaration {
+		t.Fatalf("F12 after unregistering the plugin = %s", got)
 	}
 }

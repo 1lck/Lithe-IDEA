@@ -17,11 +17,6 @@ func (a *App) loadEditorEssentials() {
 	} else {
 		a.editorPreferences = prefs
 	}
-	a.settings.Keymap = a.settings.Keymap.PreserveSavedBindings()
-	for i := range a.settings.KeymapSchemes.Schemes {
-		scheme := &a.settings.KeymapSchemes.Schemes[i]
-		scheme.Bindings = shortcuts.Overrides(scheme.Bindings).PreserveSavedBindings()
-	}
 	schemes, err := client.ReduceKeymapSchemes(ctx, core.KeymapSchemeRequest{State: a.settings.KeymapSchemes, Current: a.settings.Keymap})
 	if err != nil {
 		a.backgroundFailed("keymap_schemes", err)

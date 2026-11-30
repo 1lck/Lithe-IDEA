@@ -320,6 +320,9 @@ func Decode(text string) (keymap.Chord, bool) {
 func (o Overrides) Effective(action Action) []keymap.Chord {
 	stored, changed := o[action.ID]
 	if !changed {
+		if len(o) != 0 && len(workbenchKeymap().Defaults[action.ID]) != 0 {
+			return o.availableWorkbenchDefaults(action)
+		}
 		return action.Defaults
 	}
 	var out []keymap.Chord
