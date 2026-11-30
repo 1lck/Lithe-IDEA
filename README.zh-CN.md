@@ -352,7 +352,7 @@ node scripts/i18n/generate-i18n.mjs --check
       </a>
     </td>
     <td>
-      <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus 宙斯中转站</strong></a> 提供 GPT、Claude、Grok 及 GPT Image 中转服务，最低 0.08 倍率，支持开票与对公付款。
+      <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus 宙斯中转站</strong></a> 提供 GPT、Claude、Grok 及 GPT Image 中转服务，最低 0.08 倍率，支持开票与对公付款，全站 GPT 模型开启免费 Fast！
     </td>
   </tr>
   <tr>
