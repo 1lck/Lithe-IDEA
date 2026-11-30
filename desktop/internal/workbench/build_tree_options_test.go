@@ -346,6 +346,65 @@ func TestObservedTreeChoicesWaitForRefresh(t *testing.T) {
 	}
 }
 
+func TestSavedBuildMarkerKeepsPendingOptionsAndSiblingInstances(t *testing.T) {
+	h, p := openTreeOptionsProject(t, &testKernel{Client: core.NewClient()})
+	p.build.instances[0].pendingOptions = &core.BuildInstanceOptionState{
+		Options: map[string]json.RawMessage{"profiles": json.RawMessage(`["prod"]`)},
+	}
+	p.build.instances = append(p.build.instances, buildInstance{BuildInstance: core.BuildInstance{ID: "sibling", Root: "other"}})
+	version := p.build.instances[0].modelVersion
+	h.app.reloadBuildForSavedFile(p, filepath.Join(p.root, "fixture.toml"))
+	h.settleUntil("reload saved marker", func() bool { return p.build.instances[0].modelVersion > version })
+	if len(p.build.instances) != 2 || p.build.instances[1].ID != "sibling" ||
+		p.build.instances[0].pendingOptions == nil || len(p.build.instances[0].Options["profiles"]) != 0 {
+		t.Fatal("saving a marker discarded another instance or applied a pending selection")
+	}
+	version = p.build.instances[0].modelVersion
+	h.app.reloadBuildModel(p, 0)
+	h.settleUntil("refresh with saved choices", func() bool { return p.build.instances[0].modelVersion > version })
+	if p.build.instances[0].pendingOptions != nil || string(p.build.instances[0].Options["profiles"]) != `["prod"]` || p.build.instances[1].ID != "sibling" {
+		t.Fatal("targeted reload did not apply the saved choices to just the refreshed instance")
+	}
+}
+
+// Stop at the provider plan boundary to inspect the refresh and option inputs.
+type captureModelRefresh struct {
+	*testKernel
+	planned chan core.BuildPlanRequest
+}
+
+func (k *captureModelRefresh) PlanBuildModel(_ context.Context, _ json.RawMessage, _ string, request core.BuildPlanRequest) (core.BuildPlan, error) {
+	k.planned <- request
+	return core.BuildPlan{}, context.Canceled
+}
+
+func TestPendingOptionsReachTheProviderAsAnExplicitRefresh(t *testing.T) {
+	kernel := &captureModelRefresh{testKernel: &testKernel{Client: core.NewClient()}, planned: make(chan core.BuildPlanRequest, 1)}
+	h, p := openTreeOptionsProject(t, kernel)
+	installBuildTool(t)
+	instance := &p.build.instances[0]
+	instance.ModelSource = "provider"
+	oldProject := instance.Model.Projects[0].ID
+	instance.pendingOptions = &core.BuildInstanceOptionState{
+		Options: map[string]json.RawMessage{"profiles": json.RawMessage(`["prod"]`)},
+	}
+	h.app.reloadBuildModel(p, 0)
+	h.settleUntil("provider model request", func() bool { return !instance.modelLoading })
+	select {
+	case request := <-kernel.planned:
+		if !request.Refresh || string(request.Options["profiles"]) != `["prod"]` {
+			t.Fatalf("provider model plan has refresh=%v, options=%s", request.Refresh, request.Options)
+		}
+	default:
+		t.Fatalf("provider model was not requested: %s", instance.modelError)
+	}
+	// The provider did not return a replacement. A palette action with the old
+	// project's ID must not launch its task using the new options.
+	if op, err := h.app.runBuildTask(p, oldProject, "", "compile", nil); op != nil || err == nil {
+		t.Fatalf("task from the old project started after unsuccessful refresh: %v", err)
+	}
+}
+
 // Both the Build options dialog and the Run Configuration options editor resolve model choices and
 // default-active markers through Core and encode exclusions when saving changes.
 func TestBuildAndRunOptionEditorsResolveAndSaveModelChoices(t *testing.T) {

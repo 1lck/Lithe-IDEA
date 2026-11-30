@@ -980,13 +980,31 @@ func (a *App) reloadBuildModel(p *project, index int) {
 		return
 	}
 	instance := &p.build.instances[index]
-	if instance.pendingOptions != nil {
-		a.reloadBuildSystems(p)
-		return
+	if pending := instance.pendingOptions; pending != nil {
+		// These project/target/task identities belong to the old invocation.
+		// They must stay unavailable if the replacement load stops or fails.
+		if instance.ModelSource != "" {
+			p.unloadBuildModel(instance)
+			instance.Model = core.BuildModel{}
+			instance.trees.whole, instance.trees.filtered = nil, nil
+		}
+		instance.Options, instance.DroppedOptions, instance.OptionFingerprint = pending.Options, pending.DroppedOptions, pending.OptionFingerprint
+		instance.pendingOptions = nil
 	}
+	a.reloadAppliedBuildModel(p, index)
+}
+
+// reloadAppliedBuildModel rereads just this instance with its applied options.
+// A saved marker file must not commit the user's pending checkbox edits.
+func (a *App) reloadAppliedBuildModel(p *project, index int) {
+	instance := &p.build.instances[index]
 	p.reloadBuildDependencies()
 	p.revokeBuildTests(instance.ID)
 	if instance.ModelSource == "" {
+		return
+	}
+	if instance.modelLoading {
+		instance.modelReloadPending = true
 		return
 	}
 	p.unloadBuildModel(instance)
@@ -1000,6 +1018,10 @@ func (a *App) buildModel(ctx context.Context, p *project, instance buildInstance
 	switch instance.ModelSource {
 	case "":
 		return core.BuildModel{}, nil
+	case "static":
+		return kernel.DecodeBuildModel(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeModelRequest{
+			WorkspaceRoot: p.root, Root: instance.Root, Options: instance.Options,
+		})
 	case "command":
 		return a.commandModel(ctx, p, instance, kernel, feed, messages, resolved...)
 	default:
@@ -1258,7 +1280,7 @@ func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err
 			}
 			// The title bar lists the runs of every instance, so a superseded model loads again
 			// whether or not the Build window shows its instance.
-			a.loadBuildModel(p, index)
+			a.loadBuildModelWith(p, index, true)
 			a.settleTitleAction(p)
 			return
 		}
