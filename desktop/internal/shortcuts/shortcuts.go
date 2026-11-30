@@ -150,7 +150,7 @@ const (
 )
 
 // Catalog is every action a user can bind, in the order the Keymap page lists them.
-var Catalog = []Action{
+var Catalog = append([]Action{
 	{ID: "settings.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Settings }, Defaults: chords(chord(keymap.Primary, ","))},
 	{ID: "plugins.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Plugins }},
 	{ID: "logs.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Logs }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "l"))},
@@ -207,6 +207,11 @@ var Catalog = []Action{
 	{ID: "debug.start", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Debug }},
 	{ID: "debug.toggleBreakpoint", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.ToggleBreakpoint }},
 	{ID: "terminal.new", Group: GroupTerminal, Title: func(m *i18n.Messages) string { return m.Commands.NewTerminal }},
+}, WorkbenchActions...)
+
+func init() {
+	// The Keymap page draws one card per contiguous group in catalog order.
+	slices.SortStableFunc(Catalog, func(a, b Action) int { return int(a.Group - b.Group) })
 }
 
 // pluginActions are the plugin commands the window offers now, appended to the catalog. The window
@@ -315,6 +320,9 @@ func Decode(text string) (keymap.Chord, bool) {
 func (o Overrides) Effective(action Action) []keymap.Chord {
 	stored, changed := o[action.ID]
 	if !changed {
+		if len(o) != 0 && len(workbenchKeymap().Defaults[action.ID]) != 0 {
+			return o.availableWorkbenchDefaults(action)
+		}
 		return action.Defaults
 	}
 	var out []keymap.Chord

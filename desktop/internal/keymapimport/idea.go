@@ -30,9 +30,10 @@ func parseIDEA(content string) (parsed, error) {
 	seenActions := make(map[string]bool)
 	var source, id string
 	var keys []string
+	var actionSkips []Skipped
 	blocked := false
 	for {
-		if len(p.skipped) > maxActions {
+		if len(p.skipped)+len(actionSkips) > maxActions {
 			return p, ErrDocument
 		}
 		token, err := reader.Token()
@@ -70,21 +71,22 @@ func parseIDEA(content string) (parsed, error) {
 				seenActions[source] = true
 				id = ideaCommand(source)
 				keys = make([]string, 0)
+				actionSkips = nil
 				blocked = false
 			case 2:
 				if name != "keyboard-shortcut" {
-					p.skip(source, "unsupported_rule")
+					actionSkips = append(actionSkips, Skipped{source, "unsupported_rule"})
 					blocked = true
 					break
 				}
 				if attrs["second-keystroke"] != "" {
-					p.skip(source, "sequence")
+					actionSkips = append(actionSkips, Skipped{source, "sequence"})
 					blocked = true
 					break
 				}
 				value, ok := canonical(strings.Join(strings.Fields(attrs["first-keystroke"]), "+"))
 				if !ok {
-					p.skip(source, "unsupported_key")
+					actionSkips = append(actionSkips, Skipped{source, "unsupported_key"})
 					blocked = true
 					break
 				}
@@ -104,12 +106,41 @@ func parseIDEA(content string) (parsed, error) {
 			}
 			if len(stack) == 2 {
 				if id == "" {
+					p.skipped = append(p.skipped, actionSkips...)
 					p.skip(source, "unmapped")
-				} else if !blocked {
-					if _, duplicate := p.bindings[id]; duplicate {
-						return p, ErrDocument
+				} else {
+					if len(keys) > 0 {
+						for _, skip := range actionSkips {
+							reason := skip.Reason
+							switch reason {
+							case "sequence":
+								reason = "binding_sequence"
+							case "unsupported_key", "unsupported_rule":
+								reason = "binding_unsupported_key"
+							}
+							p.skip(skip.Command, reason)
+						}
+					} else {
+						p.skipped = append(p.skipped, actionSkips...)
 					}
-					p.bindings[id] = keys
+					if !blocked || len(keys) > 0 {
+						// IDEA aliases can target one host action (GotoFile and SearchEverywhere).
+						// Preserve source order and never turn an unsupported-only action into an unbind.
+						merged := p.bindings[id]
+						if merged == nil {
+							merged = keys
+						} else {
+							for _, key := range keys {
+								if !contains(merged, key) {
+									merged = append(merged, key)
+								}
+							}
+						}
+						if len(merged) > 8 {
+							return p, ErrDocument
+						}
+						p.bindings[id] = merged
+					}
 				}
 			}
 			stack = stack[:len(stack)-1]
@@ -132,22 +163,5 @@ func parseIDEA(content string) (parsed, error) {
 }
 
 func ideaCommand(command string) string {
-	return map[string]string{
-		"ShowSettings": "settings.open", "OpenFile": "project.open",
-		"CloseProject": "project.close", "CloseContent": "tab.close",
-		"SaveAll": "documents.saveAll", "SaveAs": "editor.saveAs",
-		"GotoAction": "search.findAction", "SearchEverywhere": "search.everywhere",
-		"FindInPath": "search.files", "ReplaceInPath": "search.replace",
-		"Find": "editor.find", "Replace": "editor.replace", "GotoLine": "navigate.gotoLine",
-		"CollapseRegion": "editor.fold", "ExpandRegion": "editor.unfold",
-		"CollapseAllRegions": "editor.foldAll", "ExpandAllRegions": "editor.unfoldAll",
-		"SelectNextOccurrence": "editor.addNextOccurrence", "UnselectPreviousOccurrence": "editor.unselectOccurrence",
-		"SelectAllOccurrences":  "editor.selectAllOccurrences",
-		"EditorCloneCaretAbove": "editor.cloneCaretAbove", "EditorCloneCaretBelow": "editor.cloneCaretBelow",
-		"RecentFiles": "editor.recentFiles", "RecentChangedFiles": "editor.recentEdits",
-		"Run": "run.selected", "Debug": "debug.start", "ToggleLineBreakpoint": "debug.toggleBreakpoint",
-		"CheckinProject": "git.commit", "Git.Pull": "git.pull", "Vcs.Push": "git.push",
-		"Git.Fetch": "git.fetch", "Vcs.UpdateProject": "git.updateBranch",
-		"ToggleFullScreen": "window.fullscreen",
-	}[command]
+	return shortcuts.IDEAAction(command)
 }

@@ -21,10 +21,11 @@ func (a *App) setVimMode(on bool) {
 // vimOwnsChord reports whether a Control chord belongs to the Vim mode: with the Vim keys on and an
 // editor focused, Ctrl+R, Ctrl+B, Ctrl+F, Ctrl+W and Ctrl+T are the editor's, not the workbench's.
 func (a *App) vimOwnsChord(c ui.C, mods gfx.Modifiers, name string) bool {
+	return a.editorVimOwnsChord(mods, name) && a.focusedDocument(c.Canvas().Focused()) != nil
+}
+
+func (a *App) editorVimOwnsChord(mods gfx.Modifiers, name string) bool {
 	if !a.settings.VimMode || mods != gfx.ModifierControl {
-		return false
-	}
-	if a.focusedDocument(c.Canvas().Focused()) == nil {
 		return false
 	}
 	switch name {

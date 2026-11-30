@@ -78,6 +78,8 @@ type debugState struct {
 	sessions   []*debugSession
 	current    int
 	generation uint64
+	// keymap caches one Core projection so painting does not cross the ABI per chord.
+	keymap debugKeymapProjection
 	// remote is the non-local attach the user has not yet confirmed.
 	remote *debugRemotePrompt
 	// pendingRemote is the start in flight, kept so a remote endpoint can be
