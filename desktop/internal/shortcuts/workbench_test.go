@@ -1,0 +1,38 @@
+package shortcuts
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/keymap"
+)
+
+func TestWorkbenchActionsRebindAndExplicitUnbind(t *testing.T) {
+	for _, action := range WorkbenchActions {
+		t.Run(action.ID, func(t *testing.T) {
+			for _, language := range []i18n.Language{i18n.English, i18n.Chinese} {
+				if action.Title(i18n.For(language)) == "" {
+					t.Fatal("missing translated title")
+				}
+			}
+			chord, ok := Decode("ctrl+alt+j")
+			if !ok {
+				t.Fatal("invalid test chord")
+			}
+			overrides := Overrides(nil).With(action.ID, []keymap.Chord{chord})
+			if !slices.Equal(overrides.Effective(action), []keymap.Chord{chord}) {
+				t.Fatal("user binding was ignored")
+			}
+			for _, old := range action.Defaults {
+				if slices.Contains(overrides.Effective(action), old) {
+					t.Fatalf("old binding %v still matched", old)
+				}
+			}
+			overrides = overrides.With(action.ID, nil)
+			if len(overrides.Effective(action)) != 0 {
+				t.Fatal("explicitly unbound action still has a key")
+			}
+		})
+	}
+}

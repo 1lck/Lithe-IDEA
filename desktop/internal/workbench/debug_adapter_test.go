@@ -246,7 +246,7 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 			if arguments.Granularity == "instruction" {
 				event("output", map[string]any{"category": "console", "output": "stepped instruction\n"})
 			} else {
-				event("output", map[string]any{"category": "console", "output": "stepped statement\n"})
+				event("output", map[string]any{"category": "console", "output": "stepped statement: " + request.Command + "\n"})
 			}
 			event("stopped", map[string]any{"reason": "step", "threadId": 7})
 		case "evaluate":

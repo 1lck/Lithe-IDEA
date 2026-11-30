@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {"id": "desktop.keymap.declaration", "description": "Keymap action to go to a declaration or its usages", "platforms": ["desktop"]},
+    {"id": "desktop.keymap.quickDocumentation", "description": "Keymap action to show documentation at the caret", "platforms": ["desktop"]}
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.keymap.declaration": "Go to Declaration or Usages",
+      "desktop.keymap.quickDocumentation": "Quick Documentation"
+    },
+    "zh-CN": {
+      "desktop.keymap.declaration": "跳到声明或用法",
+      "desktop.keymap.quickDocumentation": "快速文档"
+    }
+  }
+}

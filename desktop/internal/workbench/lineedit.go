@@ -69,9 +69,6 @@ func (a *App) lineEditKey(p *project, d *document, event gfx.KeyEvent) (gfx.Even
 	if event.Target != d.hit && (d.lens == nil || !d.lens.Owns(event.Target)) {
 		return gfx.EventResult{}, false
 	}
-	if result := a.navigationHistoryShortcut(event); result.Handled {
-		return result, true
-	}
 	op, ok := lineOperationFor(event, primaryModifier())
 	if !ok {
 		return gfx.EventResult{}, false
