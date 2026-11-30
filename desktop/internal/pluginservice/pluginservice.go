@@ -126,6 +126,9 @@ type Service struct {
 	resources   *hostResources
 	workflow    *workflowResources
 	viewRefresh viewRefreshRegistry
+	// Test result pages live only while the originating backend handles completion.
+	testPages    sync.Map
+	testSequence atomic.Uint64
 	// Runs owns the processes backends start through run/start.
 	Runs *Runs
 	// LanguageTool resolves an optional installation for a backend-resolved

@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
 const (
@@ -39,6 +40,9 @@ const (
 // and written on the window thread; the operation may be used from the
 // background goroutine but its own methods are synchronized.
 type testState struct {
+	runID    string
+	cancel   context.CancelFunc
+	release  func()
 	running  bool
 	stopping bool
 	// failed is a run or decode failure shown in place of the summary.
@@ -65,6 +69,7 @@ type testState struct {
 // the workspace, a project, a target, a suite or one case. Core checks the
 // scope against the declaration when it plans the run.
 type testSelection struct {
+	source     *pluginservice.NativeTestSource
 	instanceID string
 	project    *core.BuildSelection
 	target     *core.BuildSelection
@@ -203,6 +208,10 @@ func (a *App) startTests(p *project, selection testSelection) {
 		a.askToTrustProject(p, func() { a.startTests(p, selection) })
 		return
 	}
+	if selection.source != nil && !selection.source.Live() {
+		a.notifyInfo(a.text.Tests.NoSystems)
+		return
+	}
 	instance := p.buildInstanceByID(selection.instanceID)
 	if instance == nil || instance.System.Test == nil {
 		a.notifyInfo(a.text.Tests.NoSystems)
@@ -224,8 +233,25 @@ func (a *App) startTests(p *project, selection testSelection) {
 	captured := *instance
 	startedMillis := time.Now().UnixMilli()
 	a.performed("tests.run."+selection.scope(), surfaceButton)
+	runCtx, stop := context.WithCancel(p.ctx)
+	p.tests.cancel = stop
+	if selection.source != nil {
+		p.tests.runID, p.tests.release = selection.source.Retain(stop)
+	}
 	a.background(p, testRequestTimeout, func(ctx context.Context) func(*App) {
-		return a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+		ctx, cancel := context.WithCancel(ctx)
+		unlink := context.AfterFunc(runCtx, cancel)
+		defer unlink()
+		defer cancel()
+		if runCtx.Err() != nil {
+			cancel()
+		}
+		publish := a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+		if ctx.Err() != nil {
+			reason := testContextTermination(ctx)
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, reason) }
+		}
+		return publish
 	})
 }
 
@@ -452,6 +478,7 @@ func (a *App) finishTestRun(p *project, generation uint64, selection testSelecti
 	p.tests.hasResults = true
 	p.tests.status = a.testVerdictStatus(verdict, results.Summary)
 	p.tests.rows = flattenTestRows(results)
+	a.completePluginTest(p, verdict.Outcome)
 }
 
 // finishTestInterrupted publishes a cancelled or timed-out run without
@@ -473,6 +500,7 @@ func (a *App) finishTestInterrupted(p *project, generation uint64, selection tes
 	p.tests.hasResults = false
 	p.tests.rows = nil
 	p.tests.results = core.BuildTestResults{}
+	a.completePluginTest(p, verdict.Outcome)
 	if verdict.Outcome == "cancelled" {
 		p.tests.status = a.text.Tests.Cancelled
 	} else {
@@ -491,9 +519,11 @@ func (a *App) finishTestError(p *project, generation uint64, err error) {
 	p.tests.running = false
 	p.tests.stopping = false
 	if errors.Is(err, context.Canceled) {
+		a.completePluginTest(p, "cancelled")
 		p.tests.status = a.text.Tests.Cancelled
 		return
 	}
+	a.completePluginTest(p, "error")
 	p.tests.failed = a.text.Tests.ResultsUnavailable(err.Error())
 	p.tests.status = a.text.Tests.ResultsUnavailable(err.Error())
 	a.operationFailed("tests", err)
@@ -503,7 +533,14 @@ func (a *App) finishTestError(p *project, generation uint64, err error) {
 // event still clears the operation, so a replacement run cannot start until the
 // current one really ended.
 func (a *App) stopTests(p *project) {
-	if p == nil || p.tests.operation == nil {
+	if p == nil || !p.tests.running {
+		return
+	}
+	if p.tests.cancel != nil {
+		p.tests.cancel()
+	}
+	p.tests.stopping = true
+	if p.tests.operation == nil {
 		return
 	}
 	operation := p.tests.operation
@@ -528,6 +565,12 @@ func (a *App) stopTestsForProject(p *project) {
 	if operation := p.tests.operation; operation != nil {
 		operation.stopped.Store(true)
 		operation.stop()
+	}
+	if p.tests.cancel != nil {
+		p.tests.cancel()
+	}
+	if p.tests.release != nil {
+		p.tests.release()
 	}
 	p.tests.reset()
 }

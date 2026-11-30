@@ -43,7 +43,7 @@ func (a *App) testsView(c ui.C, p *project) {
 					a.runTests(p)
 				}
 			}
-			if s.operation != nil {
+			if s.running {
 				if ui.Button(c, t.Stop).Outline().Disabled(s.stopping).Clicked() {
 					a.stopTests(p)
 				}
@@ -180,7 +180,8 @@ func (p *project) testRerunInstance() *buildInstance {
 		return nil
 	}
 	if p.tests.last != nil {
-		if instance := p.buildInstanceByID(p.tests.last.instanceID); instance != nil {
+		instance := p.buildInstanceByID(p.tests.last.instanceID)
+		if instance != nil || p.tests.last.source != nil {
 			return instance
 		}
 	}
@@ -218,14 +219,20 @@ func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
 		projectSel = p.tests.last.project
 		targetSel = p.tests.last.target
 	}
-	a.startTests(p, testSelection{
-		instanceID: instance.ID,
-		project:    projectSel,
-		target:     targetSel,
-		suite:      suite,
-		caseName:   caseName,
-		projects:   buildModelProjectPaths(instance.Model),
-	})
+	var selection testSelection
+	if p.tests.last != nil && p.tests.last.instanceID == instance.ID {
+		selection = *p.tests.last
+	}
+	if selection.target != nil && selection.project != nil && projectSel != nil && selection.project.Path == projectSel.Path {
+		targetSel = selection.target
+	}
+	selection.instanceID = instance.ID
+	selection.project = projectSel
+	selection.target = targetSel
+	selection.suite = suite
+	selection.caseName = caseName
+	selection.projects = buildModelProjectPaths(instance.Model)
+	a.startTests(p, selection)
 }
 
 // testRow declares one suite header or case. A case with a decoded location opens that file and
