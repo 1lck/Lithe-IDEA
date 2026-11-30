@@ -79,35 +79,6 @@ func (a *App) drawChangeListBar(c ui.C, p *project) {
 	}
 }
 
-// drawChangeListSections declares the changes grouped by list, every list in order with its
-// own checkbox that stages or unstages its changes, the active one marked.
-func (a *App) drawChangeListSections(c ui.C, p *project) {
-	l, t := &p.lists, a.text.Commit
-	suffix := i18n.Shared(a.language(), "git.changelists.activeSuffix")
-	busy := p.commit.busy || !p.listsReady()
-	ui.Scroll(c).Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
-		for _, list := range l.state.Lists {
-			changes := p.listChanges(list.ID)
-			title := a.changeListName(list)
-			if list.ID == l.activeID() {
-				title += suffix
-			}
-			sc := c.Key("changelist/" + list.ID)
-			ui.Row(sc).Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(changeTreeGap).PadX(8).Children(func() {
-				all := allStaged(changes)
-				if a.treeCheckbox(sc, &all, title).Disabled(busy || !hasToggleable(changes)).Clicked() {
-					sc.After(func() { a.stageChanges(p, changes, surfaceButton) })
-				}
-				ui.Text(sc, title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
-				ui.Text(sc, t.Files(fileCount(changes))).Muted().Shrink(0)
-			})
-			for _, change := range changes {
-				a.drawCommitChange(c, p, change, a.changeRowIndent())
-			}
-		}
-	})
-}
-
 // changeListMenuItems adds the "Move to ChangeList" submenu of change to menu: every other
 // list, then a new list that takes it.
 func (a *App) changeListMenuItems(c ui.C, p *project, change core.GitChange, menu *ui.MenuItems) {

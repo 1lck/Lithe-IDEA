@@ -32,6 +32,7 @@ const (
 // commitState is what a project's Commit tool window holds: the message being typed, the
 // review that is open, and the results of the last run.
 type commitState struct {
+	files commitFiles
 	// editor holds the commit message; message is the text area's handle on it, bound once
 	// so the page edits the editor the project reads.
 	editor       *text.Editor

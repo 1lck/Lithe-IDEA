@@ -443,6 +443,8 @@ type settings struct {
 	// HideChangeLists lists the Commit window's changes flat, without the local ChangeLists; the
 	// lists and their assignments are kept. They show by default (changelists_settings.go).
 	HideChangeLists bool `json:"hideChangeLists,omitempty"`
+	// GitChangesFolderView groups the Commit window's files under collapsible directories.
+	GitChangesFolderView bool `json:"gitChangesFolderView,omitempty"`
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`

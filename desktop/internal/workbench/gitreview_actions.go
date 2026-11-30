@@ -16,6 +16,10 @@ func (a *App) openChange(p *project, change core.GitChange, surface actionSurfac
 		a.openUntracked(p, change.Path)
 		return
 	}
+	if files := p.commitDiffFiles(change); files != nil {
+		a.openWorkingDiff(p, p.git.repositoryRoot(p.root), change, files, true, surface)
+		return
+	}
 	a.openDiff(p, change, surface)
 }
 
@@ -47,7 +51,7 @@ func (a *App) changeMenuItems(c ui.C, p *project, change core.GitChange) func(*u
 				c.After(func() { a.openUntracked(p, change.Path) })
 			}
 		} else if menu.Item(i18n.Shared(lang, "git.showDiff")).Clicked() {
-			c.After(func() { a.openDiff(p, change, surfaceContextMenu) })
+			c.After(func() { a.openChange(p, change, surfaceContextMenu) })
 		}
 		tracked := !change.Untracked && change.Status != "??" && !strings.HasSuffix(change.Status, "A") && !strings.HasPrefix(change.Status, "A")
 		if !folder && tracked && menu.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {

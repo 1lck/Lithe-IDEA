@@ -119,6 +119,7 @@ func (a *App) loadNestedRepos(p *project) {
 			}
 			n := &p.nested
 			n.discovered, n.repos = found, repos
+			p.commit.files.invalidate()
 			n.slots, n.showColors = slots, showColors
 			if _, ok := n.repo(n.focus); !ok {
 				n.focus = ""
@@ -263,6 +264,7 @@ func (a *App) groupChanges(p *project) {
 				return
 			}
 			p.nested.groups, p.nested.grouped = groups, true
+			p.commit.files.invalidate()
 		}
 	})
 }

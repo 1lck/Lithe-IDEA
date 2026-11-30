@@ -131,6 +131,9 @@ type diffTab struct {
 	// files are the changed files the tab steps through with its previous and next file
 	// buttons: the commit's files, or the checkout's changes when the tab opened.
 	files []core.GitChange
+	// treeOrder is the visible path order when the Commit tree opened this diff.
+	// files is its live subset; a path restored by a stash pop returns to its slot.
+	treeOrder []string
 	// split shows the two sides next to each other instead of the unified lines, and whole
 	// shows every unchanged line instead of folding the long runs of them.
 	split, whole bool
@@ -263,8 +266,19 @@ func (a *App) openDiff(p *project, change core.GitChange, surface actionSurface)
 // openDiffIn opens the Diff tab of a change of the checkout at root. The tab steps through the
 // checkout's other changes. surface is where the user asked.
 func (a *App) openDiffIn(p *project, root string, change core.GitChange, surface actionSurface) *diffTab {
-	t := a.showDiff(p, root, "", change, a.changeSiblings(p, root), diffOrigin{})
+	return a.openWorkingDiff(p, root, change, a.changeSiblings(p, root), false, surface)
+}
+
+func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, files []core.GitChange, treeOrder bool, surface actionSurface) *diffTab {
+	t := a.showDiff(p, root, "", change, files, diffOrigin{})
 	if t != nil {
+		t.treeOrder = nil
+		if treeOrder {
+			t.treeOrder = make([]string, len(files))
+			for i, file := range files {
+				t.treeOrder[i] = file.Path
+			}
+		}
 		a.performed("git.diff.open", surface)
 	}
 	return t
@@ -875,6 +889,35 @@ func (t *diffTab) fileIndex() int {
 	return slices.IndexFunc(t.files, func(c core.GitChange) bool { return c.Path == t.change.Path })
 }
 
+// A Commit diff keeps its tree order, but cleaned files leave its navigation list.
+// Keep a cleaned current file as the cursor until the user steps away from it.
+func (p *project) refreshCommitDiffFiles() {
+	var fresh map[string]core.GitChange
+	for _, t := range p.diffs.list {
+		if t.treeOrder == nil {
+			continue
+		}
+		if fresh == nil {
+			fresh = make(map[string]core.GitChange, len(p.git.status.Changes))
+			for _, change := range p.git.status.Changes {
+				fresh[change.Path] = change
+			}
+		}
+		files := t.files[:0]
+		for _, path := range t.treeOrder {
+			if change, ok := fresh[path]; ok {
+				files = append(files, change)
+			} else if path == t.change.Path {
+				files = append(files, t.change)
+			}
+		}
+		if len(files) < len(t.files) {
+			clear(t.files[len(files):])
+		}
+		t.files = files
+	}
+}
+
 // stepFile shows the previous or the next of the files the tab steps through, for a negative or
 // a positive by. A change of the working tree is looked up again in the checkout's changes, so
 // the tab reads it as it is now.
@@ -888,10 +931,15 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 		return
 	}
 	change := t.files[next]
-	if t.commit == "" {
-		if fresh := a.changeSiblings(p, t.root); slices.ContainsFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path }) {
+	if t.treeOrder != nil {
+		if _, changed := p.git.changeAt(t.change.Path); p.git.err == nil && !changed {
+			t.files = slices.Delete(t.files, i, i+1)
+		}
+	} else if t.commit == "" {
+		fresh := a.changeSiblings(p, t.root)
+		if i := slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path }); i >= 0 {
+			change = fresh[i]
 			t.files = fresh
-			change = fresh[slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path })]
 		}
 	}
 	t.show(change)
