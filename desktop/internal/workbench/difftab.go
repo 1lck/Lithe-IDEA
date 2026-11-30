@@ -131,8 +131,9 @@ type diffTab struct {
 	// files are the changed files the tab steps through with its previous and next file
 	// buttons: the commit's files, or the checkout's changes when the tab opened.
 	files []core.GitChange
-	// treeOrder keeps the navigation order of the Commit tree that opened this diff.
-	treeOrder bool
+	// treeOrder is the visible path order when the Commit tree opened this diff.
+	// files is its live subset; a path restored by a stash pop returns to its slot.
+	treeOrder []string
 	// split shows the two sides next to each other instead of the unified lines, and whole
 	// shows every unchanged line instead of folding the long runs of them.
 	split, whole bool
@@ -271,7 +272,13 @@ func (a *App) openDiffIn(p *project, root string, change core.GitChange, surface
 func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, files []core.GitChange, treeOrder bool, surface actionSurface) *diffTab {
 	t := a.showDiff(p, root, "", change, files, diffOrigin{})
 	if t != nil {
-		t.treeOrder = treeOrder
+		t.treeOrder = nil
+		if treeOrder {
+			t.treeOrder = make([]string, len(files))
+			for i, file := range files {
+				t.treeOrder[i] = file.Path
+			}
+		}
 		a.performed("git.diff.open", surface)
 	}
 	return t
@@ -887,7 +894,7 @@ func (t *diffTab) fileIndex() int {
 func (p *project) refreshCommitDiffFiles() {
 	var fresh map[string]core.GitChange
 	for _, t := range p.diffs.list {
-		if !t.treeOrder {
+		if t.treeOrder == nil {
 			continue
 		}
 		if fresh == nil {
@@ -897,14 +904,16 @@ func (p *project) refreshCommitDiffFiles() {
 			}
 		}
 		files := t.files[:0]
-		for _, file := range t.files {
-			if change, ok := fresh[file.Path]; ok {
+		for _, path := range t.treeOrder {
+			if change, ok := fresh[path]; ok {
 				files = append(files, change)
-			} else if file.Path == t.change.Path {
-				files = append(files, file)
+			} else if path == t.change.Path {
+				files = append(files, t.change)
 			}
 		}
-		clear(t.files[len(files):])
+		if len(files) < len(t.files) {
+			clear(t.files[len(files):])
+		}
 		t.files = files
 	}
 }
@@ -922,7 +931,7 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 		return
 	}
 	change := t.files[next]
-	if t.treeOrder {
+	if t.treeOrder != nil {
 		if _, changed := p.git.changeAt(t.change.Path); p.git.err == nil && !changed {
 			t.files = slices.Delete(t.files, i, i+1)
 		}

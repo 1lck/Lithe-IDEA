@@ -75,6 +75,11 @@ func TestCommitDirectoryView(t *testing.T) {
 	if d.change.Path != "tests/main.go" || len(d.files) != 2 || d.fileIndex() != 1 {
 		t.Fatalf("navigation after restoring changed.txt = %q at %d of %d", d.change.Path, d.fileIndex(), len(d.files))
 	}
+	writeTreeFiles(t, root, "changed.txt")
+	h.clickNamed(h.app.text.Commit.Refresh)
+	if len(d.files) != 3 || d.files[2].Path != "changed.txt" {
+		t.Fatalf("changed.txt did not regain its navigation position: %v", d.files)
+	}
 	h.clickNamed(h.shared("git.diff.previousFile"))
 	fold := i18n.SharedFormat(h.app.language(), "git.log.collapse", map[string]string{"name": "src"})
 	h.clickNamed(fold)
