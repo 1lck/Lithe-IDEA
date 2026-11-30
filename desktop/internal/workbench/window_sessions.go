@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"path/filepath"
+	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/app"
@@ -79,6 +80,8 @@ const (
 func newWindowSessions(first *App, options Options) *windowSessions {
 	options.OpenPath = ""
 	options.OpenFile = ""
+	// The first workbench alone takes handed launches; a tab's workbench has no inbox.
+	options.Launches = nil
 	options.first = first
 	s := &windowSessions{
 		list: []*App{first}, active: first, configs: map[*App]app.Config{}, options: options,
@@ -259,7 +262,8 @@ func (s *windowSessions) showing(path string) *App {
 		return nil
 	}
 	for _, a := range s.list {
-		if a.project != nil && sameProjectRoot(path, a.project.root) {
+		// An editor-only tab's root is only the folder of its file, not a project open there.
+		if a.project != nil && !a.project.standalone && sameProjectRoot(path, a.project.root) {
 			return a
 		}
 	}
@@ -400,7 +404,13 @@ func (a *App) projectTab(c ui.C, tab *App, i, size int) {
 		return
 	}
 	shown := tab == a.sessions.active
-	k := c.Key(p.root)
+	key := p.root
+	if p.standalone {
+		// An editor-only tab's root is only the folder of its file, which a project tab or
+		// another editor-only tab can share; its place in the strip is its own.
+		key = "document:" + strconv.Itoa(i)
+	}
+	k := c.Key(key)
 	chip := ui.Row(k).Height(projectTabHeight).MinWidth(projectTabMinWidth).MaxWidth(projectTabMaxWidth).Shrink(0).
 		Items(ui.Center).Gap(7).PadSides(0, 3, 0, 12).Radius(a.theme.Metrics.RadiusItem()).
 		HitWith(ui.ID(k), p.name, gfx.HitOptions{

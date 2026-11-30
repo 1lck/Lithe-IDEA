@@ -1,0 +1,41 @@
+{
+  "id": "cli-launch-handoff",
+  "area": "应用与设置",
+  "group": "CLI",
+  "capability": "Lithe 已在运行时，lithe 命令和再次启动把路径交给运行中的窗口打开，--new-window 才另开窗口",
+  "owner": "Desktop",
+  "verification": "先启动 Lithe 并打开一个项目。在终端依次执行：lithe <另一个文件夹>，窗口来到前台，按“打开项目的位置”设置打开该文件夹，没有新进程留下；lithe <已打开的文件夹>，切到那个项目标签；lithe <带空格或中文的文件>，新开一个单文件标签；在单文件标签显示时执行 lithe <文件夹>，文件夹在项目标签打开；lithe（不带路径）只把窗口带到前台；lithe --new-window <文件夹> 另开一个进程和窗口。从访达用 Lithe 打开文件夹，按项目打开。退出 Lithe 后再执行 lithe <文件夹>，新进程自己启动。开发构建与安装版同时运行时互不交接。运行 TestTarget、TestInstanceID、TestHandOffArgs、TestCLI、TestLaunchInbox、TestHandedLaunches、TestSystemDocumentFolder。Windows：在 cmd 和 PowerShell 中重复以上步骤，确认窗口能来到前台。",
+  "notes": "macOS 上用链接同一 Core 检出的单元与工作台测试验证收件箱、Core 二次校验、路径重新观察和各类打开结果；两个真实进程之间的交接与窗口来到前台还没有原生验收。Windows 只有规则测试和交叉编译，前台激活受系统前台锁限制，待原生验收。Viva singleinstance 的 Unix 删除竞争与 Windows 管道所有者校验记录在 Lithe-IDEA/Lithe-viva#84。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/cli/launch_test.go",
+      "desktop/internal/core/cli.go",
+      "desktop/internal/core/cli_test.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/workbench/launch_handoff_test.go",
+      "desktop/internal/workbench/system_document.go",
+      "desktop/internal/workbench/window_sessions.go",
+      ".agents/notes/implemented/feature/2026-11-30-cli-launch-hands-off-to-running-copy.md"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/cmd/lithe/detach_windows.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/cli/launch_test.go",
+      "desktop/internal/core/cli.go",
+      "desktop/internal/core/cli_test.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/workbench/launch_handoff_test.go",
+      "desktop/internal/workbench/window_sessions.go",
+      ".agents/notes/implemented/feature/2026-11-30-cli-launch-hands-off-to-running-copy.md"
+    ]
+  }
+}
