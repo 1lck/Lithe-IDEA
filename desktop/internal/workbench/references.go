@@ -108,7 +108,6 @@ func (a *App) showReferences(p *project, targets []core.PluginSemanticLocation, 
 		return
 	}
 	s.reveal = true
-	a.chrome.setDemanded(itemReferences, true)
 	a.reduceChrome(core.SetChromeOpen(itemReferences, true))
 	a.loadReferenceLines(p, s.generation)
 }
@@ -169,13 +168,11 @@ func (a *App) layoutReferences() bool {
 	return true
 }
 
-// closeReferences forgets the answer, as closing the header's tab does, and with it the
-// References window's stripe button, which comes back with the next usages.
+// closeReferences forgets the answer, as closing the header's tab does.
 func (a *App) closeReferences() {
 	s := &a.editor.refs
 	s.preview.close()
 	*s = referencesState{hidePreview: s.hidePreview, split: s.split, preview: s.preview, generation: s.generation + 1, selectedRow: -1}
-	a.chrome.setDemanded(itemReferences, false)
 }
 
 // rerunReferences asks for the usages again at the position they were asked at, while that

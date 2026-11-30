@@ -226,11 +226,11 @@ type item struct {
 	remote bool
 	// local reports that the item exists only in a local workspace, the other way round.
 	local bool
-	// onDemand reports that the item exists only while something it shows does, as IntelliJ
-	// IDEA's Find tool window appears with the first usages: until the host marks it shown
-	// (chromeState.setDemanded) its button is left out, its tool window does not open and no
-	// command shows it. Its place in the layout is kept meanwhile.
-	onDemand bool
+	// hiddenByDefault starts the stripe button hidden, so a secondary tool window is reached
+	// through the "…" list of hidden buttons until the user puts it back on the stripe. The
+	// kernel keeps that choice (core.ChromeLayout.Shown). Its tool window still opens from a
+	// command or a shortcut, as a hidden button's does.
+	hiddenByDefault bool
 }
 
 // stripeLucideStroke is the stroke, in Lucide's 24 unit view box, of a Lucide icon drawn in a
@@ -261,12 +261,12 @@ var catalog = []item{
 	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, panel: true},
 	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, panel: true},
 	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, panel: true},
-	// The References window appears with the usages a search finds (references.go); Security has
-	// nothing to show yet, so it stays out of the stripe.
-	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, panel: true, onDemand: true},
+	// References and Security are secondary: their buttons start in the "…" list. Finding usages
+	// still opens the References window (references.go).
+	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, panel: true, hiddenByDefault: true},
 	{id: itemRun, zone: zoneBottomLeft, icon: &toolicons.Run, label: func(m *i18n.Messages) string { return m.Tools.Run }, panel: true},
 	{id: itemTests, zone: zoneBottomLeft, icon: stripeLucide(icons.CircleCheck), label: func(m *i18n.Messages) string { return m.Tools.Tests }, panel: true},
-	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, panel: true, onDemand: true},
+	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, panel: true, hiddenByDefault: true},
 	{id: itemDebug, zone: zoneBottomLeft, icon: &toolicons.Debug, label: func(m *i18n.Messages) string { return m.Tools.Debug }, panel: true},
 	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, panel: true, remote: true},
 
@@ -339,9 +339,6 @@ type chromeState struct {
 	// remote is set while the window's project is a remote workspace, whose items (item.remote)
 	// are shown only then, and the items of a local one (item.local) only otherwise.
 	remote bool
-	// demanded names the on-demand items (item.onDemand) that have something to show now. It is
-	// keyed by identifier, so a catalog rebuilt for the enabled plugins keeps it.
-	demanded map[string]bool
 
 	// ids is the identity each button was declared with in the last paint, which the drag
 	// maps its source back to a catalog index by.
@@ -373,7 +370,7 @@ func (c *chromeState) setItems(items []item) {
 	c.index = make(map[string]int, len(items))
 	c.coreItems = make([]core.ChromeItem, len(items))
 	for i, it := range items {
-		c.coreItems[i] = core.ChromeItem{ID: it.id, DefaultZone: zoneNames[it.zone], Panel: it.panel, OpenByDefault: it.open, AlsoOnToolStripes: it.stripes}
+		c.coreItems[i] = core.ChromeItem{ID: it.id, DefaultZone: zoneNames[it.zone], Panel: it.panel, OpenByDefault: it.open, AlsoOnToolStripes: it.stripes, HiddenByDefault: it.hiddenByDefault}
 		c.index[it.id] = i
 	}
 	c.zones = make([]zone, len(items))
@@ -392,12 +389,13 @@ func (c *chromeState) setItems(items []item) {
 
 // withAbsent is layout with the saved places of plugin tool windows the catalog does not
 // list now, which the kernel leaves out of every layout it returns, and whether they are open
-// or hidden.
+// or hidden. Plugin tool windows are never hidden by default, so none of them is in Shown.
 func (c *chromeState) withAbsent(layout core.ChromeLayout) core.ChromeLayout {
 	merged := core.ChromeLayout{
 		Placements: append([]core.Placement(nil), layout.Placements...),
 		Open:       append([]string(nil), layout.Open...),
 		Hidden:     append([]string(nil), layout.Hidden...),
+		Shown:      append([]string(nil), layout.Shown...),
 	}
 	for _, placement := range c.saved.Placements {
 		if _, known := c.index[placement.ID]; !known && isPluginItem(placement.ID) {
@@ -428,6 +426,7 @@ func (c *chromeState) restated() core.ChromeLayout {
 		Placements: append([]core.Placement(nil), c.saved.Placements...),
 		Open:       append([]string(nil), c.saved.Open...),
 		Hidden:     append([]string(nil), c.saved.Hidden...),
+		Shown:      append([]string(nil), c.saved.Shown...),
 	}
 	saved := make(map[string]bool, len(c.saved.Placements))
 	for _, placement := range c.saved.Placements {
@@ -443,11 +442,17 @@ func (c *chromeState) restated() core.ChromeLayout {
 			restated.Hidden = append(restated.Hidden, id)
 		}
 	}
+	for _, id := range c.layout.Shown {
+		if !saved[id] {
+			restated.Shown = append(restated.Shown, id)
+		}
+	}
 	return restated
 }
 
-// defaultLayout is the catalog's default arrangement. It is what the window shows when
-// the kernel cannot be asked; every change still goes through the kernel.
+// defaultLayout is the catalog's default arrangement, with the buttons hidden by default
+// hidden. It is what the window shows when the kernel cannot be asked; every change still goes
+// through the kernel.
 func defaultLayout() core.ChromeLayout {
 	var layout core.ChromeLayout
 	for z := range zoneCount {
@@ -456,6 +461,9 @@ func defaultLayout() core.ChromeLayout {
 				layout.Placements = append(layout.Placements, core.Placement{ID: it.id, Zone: zoneNames[z]})
 				if it.open {
 					layout.Open = append(layout.Open, it.id)
+				}
+				if it.hiddenByDefault {
+					layout.Hidden = append(layout.Hidden, it.id)
 				}
 			}
 		}
@@ -468,8 +476,7 @@ func defaultLayout() core.ChromeLayout {
 // the zone's shown buttons, and so is the "…" button while no button is hidden: it would list
 // nothing. An open item that is not a tool window, such as the background button an earlier
 // layout saved as open, takes no slot. An item of a remote workspace keeps its zone outside
-// one but is neither shown, listed as hidden nor open, and so does an on-demand item with
-// nothing to show.
+// one but is neither shown, listed as hidden nor open.
 func (c *chromeState) apply(layout core.ChromeLayout) {
 	c.layout = layout
 	for z := range c.items {
@@ -525,12 +532,9 @@ func (c *chromeState) apply(layout core.ChromeLayout) {
 
 // present reports whether catalog item index exists in the window now: an item of a remote
 // workspace exists only while the project is one, an item of a local workspace only while it
-// is not, and an on-demand item only while it has something to show.
+// is not.
 func (c *chromeState) present(index int) bool {
 	it := c.catalog[index]
-	if it.onDemand && !c.demanded[it.id] {
-		return false
-	}
 	if c.remote {
 		return !it.local
 	}
@@ -547,19 +551,6 @@ func (c *chromeState) setRemote(remote bool) {
 	c.apply(c.layout)
 }
 
-// setDemanded shows the on-demand item id while shown is set and leaves it out otherwise,
-// keeping the arrangement: the item takes its place in the layout again when it comes back.
-func (c *chromeState) setDemanded(id string, shown bool) {
-	if c.demanded[id] == shown {
-		return
-	}
-	if c.demanded == nil {
-		c.demanded = map[string]bool{}
-	}
-	c.demanded[id] = shown
-	c.apply(c.layout)
-}
-
 // zoneOf returns the zone catalog item index sits in now, whether its button is shown or
 // hidden.
 func (c *chromeState) zoneOf(index int) zone { return c.zones[index] }
@@ -572,7 +563,8 @@ func (c *chromeState) allowed(index int, z zone) bool {
 	return z.surface() == it.zone.surface() || it.stripes && z.surface() == surfaceStripes
 }
 
-// isHidden reports whether the user hid the stripe button of catalog item index.
+// isHidden reports whether the stripe button of catalog item index is hidden, by the user or
+// by default.
 func (c *chromeState) isHidden(index int) bool { return c.hiddenMark[index] }
 
 // hiddenOpen reports whether the tool window of a hidden stripe button is open.

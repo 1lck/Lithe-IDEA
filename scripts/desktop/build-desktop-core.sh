@@ -439,7 +439,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust main at add378d5 (#235): application.cli.planLaunch reports newWindow and
 # handOff, so a later start hands its window launch to the copy already running, and the log
 # catalog accepts the launch action surface.
-PINNED_CORE_REVISION="add378d5a7341211522520ee00fbad9f18b1c938"
+# Lithe-core-rust PR #238 at 9935a0ce (feat/chrome-hidden-by-default, on top of main 5eaca7f8):
+# workbench.chromeLayout.reduce takes hiddenByDefault on tool stripe items and keeps the buttons
+# the user put back on the stripe in the layout's shown list.
+PINNED_CORE_REVISION="9935a0ce0ab3efb1cf6b6ebd4ad0a5108dc06f03"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
