@@ -36,3 +36,15 @@ func TestWorkbenchActionsRebindAndExplicitUnbind(t *testing.T) {
 		})
 	}
 }
+
+func TestSavedBindingsKeepNewWorkbenchDefaultsFromTakingTheirKeys(t *testing.T) {
+	stop, _ := Find(Stop)
+	declaration, _ := Find(Declaration)
+	o := Overrides{"settings.open": {Encode(stop.Defaults[0]), "f12"}}.PreserveSavedBindings()
+	if owner, ok := o.Owner(stop.Defaults[0], ""); !ok || owner.ID != "settings.open" || len(o.Effective(stop)) != 0 {
+		t.Fatalf("saved shortcut lost ownership: %v", o)
+	}
+	if got := o.Effective(declaration); !slices.Equal(got, declaration.Defaults[:1]) {
+		t.Fatalf("effective declaration shortcuts %v, want only %v", got, declaration.Defaults[0])
+	}
+}

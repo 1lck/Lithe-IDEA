@@ -112,3 +112,32 @@ func (o Overrides) WorkbenchAction(pressed keymap.Chord) string {
 	}
 	return ""
 }
+
+// PreserveSavedBindings removes newly introduced defaults that were already assigned
+// by an older scheme. Run when loading settings, including schemes currently inactive.
+func (o Overrides) PreserveSavedBindings() Overrides {
+	if len(o) == 0 {
+		return o
+	}
+	claimed := make(map[keymap.Chord]bool)
+	for _, keys := range o {
+		for _, encoded := range keys {
+			if chord, ok := Decode(encoded); ok {
+				claimed[chord] = true
+			}
+		}
+	}
+	for _, action := range WorkbenchActions {
+		if o.Changed(action.ID) || !slices.ContainsFunc(action.Defaults, func(c keymap.Chord) bool { return claimed[c] }) {
+			continue
+		}
+		var remaining []keymap.Chord
+		for _, chord := range action.Defaults {
+			if !claimed[chord] {
+				remaining = append(remaining, chord)
+			}
+		}
+		o = o.With(action.ID, remaining)
+	}
+	return o
+}
