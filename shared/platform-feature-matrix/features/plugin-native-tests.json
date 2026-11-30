@@ -1,0 +1,29 @@
+{
+  "id": "plugin-native-tests",
+  "area": "扩展",
+  "group": "插件与主题",
+  "capability": "插件从编辑器行首或后端启动原生测试。Tests 面板显示结果、跳到源码，并按原构建实例或独立运行器支持的粒度重跑。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hosttests.go",
+      "desktop/internal/workbench/plugin_tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go",
+      "desktop/internal/workbench/plugin_tests_visual_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hosttests.go",
+      "desktop/internal/workbench/plugin_tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go",
+      "desktop/internal/workbench/plugin_tests_visual_test.go"
+    ]
+  },
+  "owner": "Extensions / Tests",
+  "verification": "在可信本地工作区分别运行构建实例和没有构建系统的测试运行器。从失败用例跳到源码，再重跑为通过，确认行首状态同步。验证独立运行器只显示声明支持的重跑操作，取消或结束后端后可开始下一次测试。",
+  "notes": "插件处理完结果再刷新涉及的文档。测试结果在完成回调期间分页读取。"
+}

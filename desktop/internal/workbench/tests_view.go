@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -68,6 +69,9 @@ func (a *App) testsView(c ui.C, p *project) {
 		if s.hasResults {
 			a.testSummary(c, s)
 		} else if s.running {
+			if s.last != nil && s.last.source != nil && s.last.source.Runner != "" {
+				a.testOutput(c, p)
+			}
 			a.panelMessage(c, t.Running, a.colors.Subtle)
 			return
 		} else {
@@ -188,10 +192,38 @@ func (p *project) testRerunInstance() *buildInstance {
 	return p.testInstance()
 }
 
+func (p *project) canRerunTestFilter(filter string) bool {
+	if last := p.tests.last; last != nil && last.source != nil {
+		if !last.source.Live() {
+			return false
+		}
+		if last.source.Runner != "" {
+			return slices.Contains(last.source.Filters, filter)
+		}
+	}
+	return buildTestDeclaresFilter(p.testRerunInstance(), filter)
+}
+
 // rerunTestRow runs the selected suite or test case from the Tests result tree when the build
 // instance declares support for that filter.
 func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
 	if p == nil || p.tests.running {
+		return
+	}
+	if last := p.tests.last; last != nil && last.source != nil && last.source.Runner != "" {
+		filter := "suite"
+		if caseName != "" {
+			filter = "case"
+		}
+		if !p.canRerunTestFilter(filter) {
+			return
+		}
+		selection := *last
+		selection.suite, selection.caseName = suite, caseName
+		if projectName != "" {
+			selection.runnerProject = projectName
+		}
+		a.startTests(p, selection)
 		return
 	}
 	instance := p.testRerunInstance()
@@ -245,7 +277,7 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 		name := testRowName(spec)
 		element := row.Element.Height(testRowHeight).PadX(10).Items(ui.Center).Gap(6).Background(a.colors.Editor)
 		canJump := spec.suite != ""
-		canRerun := spec.suite != "" && buildTestDeclaresFilter(p.testRerunInstance(), "suite")
+		canRerun := spec.suite != "" && p.canRerunTestFilter("suite")
 		if canJump || canRerun {
 			element = element.HitWith(ui.ID(c.Part("header")), name, gfx.HitOptions{SkipFocus: true})
 		}
@@ -309,7 +341,18 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 				line = *test.Line - 1
 			}
 			path := resolveTestCasePath(p.root, test.Project, test.Path)
-			c.After(func() { a.openFileAtPosition(p, path, line, 0) })
+			if s.last != nil && s.last.source != nil {
+				c.After(func() {
+					// The shared opener resolves links on disk before opening a plugin-supplied location.
+					opener := pluginPageHost{a: a, project: p}
+					if err := opener.OpenFile(path, line+1, 1); err != nil {
+						a.operationRejected("tests.openSource", "location_unavailable")
+						a.openTestSource(p, test.Suite, test.Case)
+					}
+				})
+			} else {
+				c.After(func() { a.openFileAtPosition(p, path, line, 0) })
+			}
 			return
 		}
 		if hasSymbol {
@@ -322,7 +365,7 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 		openCase(surfaceButton)
 	}
 	canJump := hasLocation || hasSymbol
-	canRerun := test.Case != "" && buildTestDeclaresFilter(p.testRerunInstance(), "case")
+	canRerun := test.Case != "" && p.canRerunTestFilter("case")
 	if canJump || canRerun {
 		ui.ContextMenu(c, element, func(menu *ui.MenuItems) {
 			menu.WidthRange(180, 280)

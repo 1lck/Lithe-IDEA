@@ -2,11 +2,32 @@ package workbench
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
+
+const (
+	nativeTestsEvent        = "run.tests.state_changed"
+	nativeTestsRunField     = "run"
+	nativeTestsStageField   = "stage"
+	nativeTestsOutcomeField = "outcome"
+)
+
+// recordNativeTest correlates the host lifecycle with the run ID returned over RPC.
+// Fields contain fixed states and the host-generated ID, never selectors or runner output.
+func (a *App) recordNativeTest(runID, stage, outcome string) {
+	if runID == "" {
+		return
+	}
+	fields := map[string]any{nativeTestsRunField: runID, nativeTestsStageField: stage}
+	if outcome != "" {
+		fields[nativeTestsOutcomeField] = outcome
+	}
+	a.emit(core.LevelInfo, nativeTestsEvent, fields)
+}
 
 // StartPluginTests admits the exact contribution in the window owning root.
 // Selection IDs resolve against this instance's model, never against the default build system.
@@ -29,6 +50,14 @@ func (w pluginWorkbench) StartPluginTests(ctx context.Context, root string, sour
 			return "", hostError(pluginservice.CodeBusy, "Tests are already running.")
 		}
 		selection := testSelection{source: source, suite: source.Suite, caseName: source.Case}
+		if source.Runner != "" {
+			selection.runnerProject = source.Project
+			a.startBuildTests(p, selection)
+			if !p.tests.running {
+				return "", hostError(pluginservice.CodePreconditionFailed, "The test runner is unavailable.")
+			}
+			return p.tests.runID, nil
+		}
 		for i := range p.build.instances {
 			instance := &p.build.instances[i]
 			if instance.PluginID != source.PluginID() || instance.BuildSystemID != source.BuildSystemID || instance.Root != source.Root || instance.System.Test == nil {
@@ -60,6 +89,25 @@ func (w pluginWorkbench) StartPluginTests(ctx context.Context, root string, sour
 	})
 }
 
+// executePluginRunner reports progress through the same bounded console. Only the final
+// canonical result enters the tree, using the same decoder and verdict rules as build tests.
+func (a *App) executePluginRunner(ctx context.Context, p *project, selection testSelection, generation uint64, runID string) func(*App) {
+	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
+	code, report, err := selection.source.Run(ctx, runID, selection.runnerProject, selection.suite, selection.caseName, func(line string) {
+		a.streamTestOutput(p, generation, decoder, line+"\n")
+	})
+	if err != nil {
+		return func(a *App) { a.finishTestError(p, generation, err) }
+	}
+	results, err := a.kernel.DecodeInlineTestResults(ctx, report)
+	if err != nil {
+		return func(a *App) { a.finishTestError(p, generation, err) }
+	}
+	return func(a *App) {
+		a.finishTestRun(p, generation, selection, results, core.BuildTestTermination{Kind: "exited", ExitCode: &code})
+	}
+}
+
 // completePluginTest releases the owned task before running the completion callback. Its
 // result pages stay scoped to that callback even if the user starts a subsequent run.
 func (a *App) completePluginTest(p *project, outcome string) {
@@ -76,6 +124,7 @@ func (a *App) completePluginTest(p *project, outcome string) {
 		return
 	}
 	source, id, cases := s.last.source, s.runID, s.results.Tests
+	a.recordNativeTest(id, "finished", outcome)
 	s.runID = ""
 	if !source.Live() {
 		return
@@ -91,7 +140,14 @@ func (a *App) completePluginTest(p *project, outcome string) {
 				return
 			}
 			for _, id := range docs {
-				if d := p.publicDocument(id); d != nil {
+				d := p.publicDocument(id)
+				if d == nil {
+					// Editor actions use the numeric document handle supplied during collection.
+					if n, err := strconv.Atoi(id); err == nil {
+						d = p.docs.find(n)
+					}
+				}
+				if d != nil {
 					a.scheduleEditorActions(p, d)
 				}
 			}

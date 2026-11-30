@@ -172,6 +172,38 @@ func (s *Services) Grant() []string {
 	return methods
 }
 
+// ResponseReceipt lets a handler schedule a callback to the same backend after Core has
+// written the hosting request's response. One request owns the signal and its error.
+type ResponseReceipt struct {
+	done chan struct{}
+	err  error
+}
+type receiptKey struct{}
+
+// TrackResponse installs a receipt for this transport dispatch. Settle is called once.
+func TrackResponse(ctx context.Context) (context.Context, func(error)) {
+	receipt := &ResponseReceipt{done: make(chan struct{})}
+	return context.WithValue(ctx, receiptKey{}, receipt), func(err error) { receipt.err = err; close(receipt.done) }
+}
+
+// ReceiptOf returns nil when the caller invokes services without a wire transport.
+func ReceiptOf(ctx context.Context) *ResponseReceipt {
+	receipt, _ := ctx.Value(receiptKey{}).(*ResponseReceipt)
+	return receipt
+}
+
+func (r *ResponseReceipt) Wait(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	select {
+	case <-r.done:
+		return r.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Respond answers one forwarded request.
 //
 // A method that was never registered is reported as methodNotDeclared rather than

@@ -716,6 +716,7 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 	if method == "" {
 		method = payload.Service
 	}
+	ctx, settle := pluginhost.TrackResponse(ctx)
 	result, failure := r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
 	var hostFailure *core.PluginHostFailure
 	if failure != nil {
@@ -725,7 +726,13 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 			Details: failure.Details,
 		}
 	}
-	return r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
+	err := r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
+	receiptErr := err
+	if receiptErr == nil && failure != nil {
+		receiptErr = errors.New(failure.Code)
+	}
+	settle(receiptErr)
+	return err
 }
 
 // Request submits one semantic request to a session and returns Core's operation

@@ -238,7 +238,7 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/plugin-workflow-visual
         run: |
           ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench ./internal/settingswindow \
-            -run '^(TestVisualPluginWorkflow|TestVisualAgentPermissions)$' -count=1 -timeout=90s
+            -run '^(TestVisualPluginWorkflow|TestVisualAgentPermissions|TestVisualNativeTestRunner)$' -count=1 -timeout=90s
 
       - name: Upload plugin workflow screenshots
         if: ${{ !cancelled() && steps.plugin-workflow-visual.outcome != 'skipped' }}

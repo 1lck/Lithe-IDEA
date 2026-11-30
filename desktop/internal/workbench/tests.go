@@ -69,12 +69,13 @@ type testState struct {
 // the workspace, a project, a target, a suite or one case. Core checks the
 // scope against the declaration when it plans the run.
 type testSelection struct {
-	source     *pluginservice.NativeTestSource
-	instanceID string
-	project    *core.BuildSelection
-	target     *core.BuildSelection
-	suite      string
-	caseName   string
+	runnerProject string
+	source        *pluginservice.NativeTestSource
+	instanceID    string
+	project       *core.BuildSelection
+	target        *core.BuildSelection
+	suite         string
+	caseName      string
 	// projects are the model's project directories, so Core also reads the
 	// reports a workspace run wrote under each of them.
 	projects []string
@@ -84,6 +85,9 @@ type testSelection struct {
 // target selection is project breadth, which Core distinguishes only from a
 // suite or case that matched nothing.
 func (s testSelection) scopeProject() string {
+	if s.runnerProject != "" {
+		return s.runnerProject
+	}
 	switch {
 	case s.project != nil:
 		return s.project.Name
@@ -102,7 +106,7 @@ func (s testSelection) scope() string {
 		return "suite"
 	case s.target != nil:
 		return "target"
-	case s.project != nil:
+	case s.project != nil || s.runnerProject != "":
 		return "project"
 	}
 	return "workspace"
@@ -212,10 +216,15 @@ func (a *App) startTests(p *project, selection testSelection) {
 		a.notifyInfo(a.text.Tests.NoSystems)
 		return
 	}
-	instance := p.buildInstanceByID(selection.instanceID)
-	if instance == nil || instance.System.Test == nil {
-		a.notifyInfo(a.text.Tests.NoSystems)
-		return
+	var captured buildInstance
+	independent := selection.source != nil && selection.source.Runner != ""
+	if !independent {
+		instance := p.buildInstanceByID(selection.instanceID)
+		if instance == nil || instance.System.Test == nil {
+			a.notifyInfo(a.text.Tests.NoSystems)
+			return
+		}
+		captured = *instance
 	}
 	p.tests.generation++
 	generation := p.tests.generation
@@ -230,14 +239,15 @@ func (a *App) startTests(p *project, selection testSelection) {
 	p.tests.status = a.text.Tests.Preparing
 	last := selection
 	p.tests.last = &last
-	captured := *instance
 	startedMillis := time.Now().UnixMilli()
 	a.performed("tests.run."+selection.scope(), surfaceButton)
 	runCtx, stop := context.WithCancel(p.ctx)
 	p.tests.cancel = stop
 	if selection.source != nil {
 		p.tests.runID, p.tests.release = selection.source.Retain(stop)
+		a.recordNativeTest(p.tests.runID, "accepted", "")
 	}
+	runID := p.tests.runID
 	a.background(p, testRequestTimeout, func(ctx context.Context) func(*App) {
 		ctx, cancel := context.WithCancel(ctx)
 		unlink := context.AfterFunc(runCtx, cancel)
@@ -246,7 +256,12 @@ func (a *App) startTests(p *project, selection testSelection) {
 		if runCtx.Err() != nil {
 			cancel()
 		}
-		publish := a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+		var publish func(*App)
+		if independent {
+			publish = a.executePluginRunner(ctx, p, selection, generation, runID)
+		} else {
+			publish = a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+		}
 		if ctx.Err() != nil {
 			reason := testContextTermination(ctx)
 			return func(a *App) { a.finishTestInterrupted(p, generation, selection, reason) }
@@ -536,18 +551,18 @@ func (a *App) stopTests(p *project) {
 	if p == nil || !p.tests.running {
 		return
 	}
+	a.recordNativeTest(p.tests.runID, "stop_requested", "")
 	if p.tests.cancel != nil {
 		p.tests.cancel()
 	}
 	p.tests.stopping = true
+	p.tests.status = a.text.Tests.Stopping
 	if p.tests.operation == nil {
 		return
 	}
 	operation := p.tests.operation
 	operation.stopped.Store(true)
 	operation.stop()
-	p.tests.stopping = true
-	p.tests.status = a.text.Tests.Stopping
 	if operation.provider != nil && operation.request != nil {
 		client, request := operation.provider, operation.request
 		a.background(p, testStopTimeout, func(ctx context.Context) func(*App) {

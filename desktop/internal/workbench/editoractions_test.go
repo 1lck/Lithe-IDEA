@@ -259,6 +259,7 @@ type navActionKernel struct {
 	readyOnce      sync.Once
 	replies        chan core.BackendEvent
 	languageEvents chan core.BackendEvent
+	collectFn      func() json.RawMessage
 	collected      json.RawMessage
 	invokeFn       func(params json.RawMessage) json.RawMessage
 }
@@ -300,6 +301,9 @@ func (k *navActionKernel) InvokePluginFunctionInContext(ctx context.Context, _, 
 	switch function {
 	case "nav.collect":
 		result = k.collected
+		if k.collectFn != nil {
+			result = k.collectFn()
+		}
 	case "nav.invoke":
 		if k.invokeFn != nil {
 			result = k.invokeFn(argument)
@@ -339,6 +343,12 @@ func themedTestStore(t testing.TB, theme string) *store.Store {
 
 func openNavActionHarness(t *testing.T, collected json.RawMessage, invokeFn func(json.RawMessage) json.RawMessage) (*harness, *navActionKernel) {
 	t.Helper()
+	options, kernel := editorActionFixture(t, collected, invokeFn)
+	return newHarnessWithOptions(t, options), kernel
+}
+
+func editorActionFixture(t *testing.T, collected json.RawMessage, invokeFn func(json.RawMessage) json.RawMessage) (Options, *navActionKernel) {
+	t.Helper()
 	pluginRoot := t.TempDir()
 	kernel := &navActionKernel{
 		semanticTestKernel: &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}},
@@ -364,14 +374,13 @@ func openNavActionHarness(t *testing.T, collected json.RawMessage, invokeFn func
 		t.Fatal(err)
 	}
 	copyTestBinary(t, filepath.Join(dir, "fixture.exe"))
-	h := newHarnessWithOptions(t, Options{
+	return Options{
 		Kernel:       kernel,
 		PluginKernel: kernel,
 		PluginRoot:   pluginRoot,
 		Store:        themedTestStore(t, "light"),
 		Languages:    []string{"en-US"},
-	})
-	return h, kernel
+	}, kernel
 }
 
 func navActionFixtureURI(t *testing.T, path string) string {

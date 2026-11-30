@@ -17,14 +17,18 @@ const (
 
 // NativeTestSource captures the exact session owning a test, including subsequent row reruns.
 type NativeTestSource struct {
-	Context       ContextRef `json:"context"`
-	BuildSystemID string     `json:"buildSystemID"`
-	Root          string     `json:"root"`
-	Project       string     `json:"project,omitempty"`
-	Target        string     `json:"target,omitempty"`
-	Suite         string     `json:"suite,omitempty"`
-	Case          string     `json:"case,omitempty"`
-	OnFinish      string     `json:"onFinish"`
+	Context       ContextRef      `json:"context"`
+	BuildSystemID string          `json:"buildSystemID"`
+	Root          string          `json:"root"`
+	Project       string          `json:"project,omitempty"`
+	Target        string          `json:"target,omitempty"`
+	Suite         string          `json:"suite,omitempty"`
+	Case          string          `json:"case,omitempty"`
+	OnFinish      string          `json:"onFinish"`
+	Runner        string          `json:"runner,omitempty"`
+	Filters       []string        `json:"filters,omitempty"`
+	Data          json.RawMessage `json:"data,omitempty"`
+	receipt       *pluginhost.ResponseReceipt
 	session       *BackendSession
 	caller        pluginhost.Caller
 }
@@ -65,8 +69,12 @@ func (s *Service) handleTestsStart(ctx context.Context, raw json.RawMessage) (js
 	}
 	source.session = s.Host.Running(caller.PluginID)
 	source.caller = caller
+	source.receipt = pluginhost.ReceiptOf(ctx)
 	if source.session == nil || source.session.Session.ID != caller.SessionID || !source.session.hasFunction(source.OnFinish) {
 		return nil, failure(CodePreconditionFailed, "The completion function is not registered on the calling session.")
+	}
+	if source.Runner != "" && !source.session.hasFunction(source.Runner) {
+		return nil, failure(CodePreconditionFailed, "The runner function is not registered on the calling session.")
 	}
 	window, ok := s.workbench.(nativeTestHost)
 	if !ok {
@@ -77,6 +85,47 @@ func (s *Service) handleTestsStart(ctx context.Context, raw json.RawMessage) (js
 		return nil, hostFailureOf(err)
 	}
 	return marshalResult(map[string]string{"runID": id})
+}
+
+// Run calls the captured session. Its ordinary function channel delivers progress and propagates
+// cancellation to the plugin runner. The result is normalized by Core before publication.
+func (s *NativeTestSource) Run(ctx context.Context, runID, project, suite, caseName string, progress func(string)) (int, json.RawMessage, error) {
+	if err := s.receipt.Wait(ctx); err != nil {
+		return 0, nil, err
+	}
+	params := map[string]any{"runID": runID}
+	if s.Data != nil {
+		params["data"] = s.Data
+	}
+	if project != "" {
+		params["project"] = project
+	}
+	if suite != "" {
+		params["suite"] = suite
+	}
+	if caseName != "" {
+		params["case"] = caseName
+	}
+	raw, err := s.session.call(ctx, s.Runner, mustMarshal(params), mustMarshal(s.Context), 30*time.Minute, func(value json.RawMessage) {
+		var update struct{ Message string }
+		if json.Unmarshal(value, &update) == nil && update.Message != "" {
+			progress(update.Message)
+		}
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	var reply struct {
+		ExitCode    *int            `json:"exitCode"`
+		TestResults json.RawMessage `json:"testResults"`
+	}
+	if err := decodeStrict(raw, &reply); err != nil {
+		return 0, nil, err
+	}
+	if reply.ExitCode == nil || len(reply.TestResults) == 0 {
+		return 0, nil, &HostError{Code: CodePreconditionFailed, Message: "The runner did not return an exit code and a canonical report."}
+	}
+	return *reply.ExitCode, reply.TestResults, nil
 }
 
 type testPageSource struct {
@@ -91,6 +140,9 @@ func (s *NativeTestSource) Finish(ctx context.Context, id, outcome string, tests
 		return nil, ErrContextExpired
 	}
 	service := s.session.host.service
+	if err := s.receipt.Wait(ctx); err != nil {
+		return nil, err
+	}
 	service.testPages.Store(id, testPageSource{s, tests})
 	defer service.testPages.Delete(id)
 	raw, err := s.session.Call(ctx, s.OnFinish, mustMarshal(map[string]any{"runID": id, "outcome": outcome, "total": len(tests)}), mustMarshal(s.Context), 30*time.Second)
