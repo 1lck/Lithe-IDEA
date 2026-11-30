@@ -11,8 +11,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/textview"
 )
@@ -23,6 +25,15 @@ type pluginOutput struct {
 	id, name string
 	buffer   outputBuffer
 	view     textview.View
+	// scrollToEnd keeps the console at its last line while lines arrive, as a run's console does.
+	scrollToEnd bool
+}
+
+// clear empties the channel's console, dropping the line still being written too.
+func (o *pluginOutput) clear() {
+	o.buffer.clear()
+	o.buffer.open = styledLine{}
+	o.view = textview.View{}
 }
 
 // Only the window thread owns these presentation resources. The service owns
@@ -30,10 +41,12 @@ type pluginOutput struct {
 type pluginWorkflowUI struct {
 	// outputs are the plugins' output channels, which the Run window's Output tab shows
 	// (runOutputTab), selected the channel shown there, and shown that the Run window shows the
-	// channels in place of an execution.
+	// channels in place of an execution. hidden is that the tab's × put the tab away until a
+	// plugin creates or shows a channel again.
 	outputs  []*pluginOutput
 	selected string
 	shown    bool
+	hidden   bool
 	progress []pluginservice.ProgressUpdate
 	status   []pluginservice.StatusUpdate
 	menu     bool
@@ -47,8 +60,14 @@ func (w *pluginWorkflowUI) removeOutput(id string) {
 		w.selected = ""
 	}
 	if len(w.outputs) == 0 {
-		w.shown = false
+		w.shown, w.hidden = false, false
 	}
+}
+
+// outputTab reports whether the Run window has its Output tab: while a channel exists and the
+// tab's × has not put it away.
+func (w *pluginWorkflowUI) outputTab() bool {
+	return len(w.outputs) > 0 && !w.hidden
 }
 
 type quickInputProjection struct {
@@ -346,8 +365,9 @@ func (w pluginWorkbench) UpdateOutput(ctx context.Context, root string, update p
 			}
 		}
 		if update.Action == "create" && output == nil {
-			output = &pluginOutput{id: update.ID, name: update.Name}
+			output = &pluginOutput{id: update.ID, name: update.Name, scrollToEnd: true}
 			state.outputs = append(state.outputs, output)
+			state.hidden = false
 		}
 		if output == nil {
 			return struct{}{}, nil
@@ -361,11 +381,9 @@ func (w pluginWorkbench) UpdateOutput(ctx context.Context, root string, update p
 			}
 			output.buffer.apply(chunk)
 		case "clear":
-			output.buffer.clear()
-			output.buffer.open = styledLine{}
-			output.view = textview.View{}
+			output.clear()
 		case "show":
-			state.selected, state.shown = update.ID, true
+			state.selected, state.shown, state.hidden = update.ID, true, false
 			a.openToolWindow(itemRun)
 		case "dispose":
 			state.removeOutput(update.ID)
@@ -540,29 +558,88 @@ func (w pluginWorkbench) RevealResource(ctx context.Context, path string) error 
 	return err
 }
 
-// pluginOutputView declares the body of the Run window's Output tab: the choice of the plugins'
-// output channels over the selected channel's lines. The tab exists only while a channel does.
+// pluginOutputView declares the body of the Run window's Output tab as an execution's tab lays
+// out its own: the plugins' output channels in a list where the execution tree goes, beside the
+// selected channel's console with the console's actions on its right. The tab exists only while
+// a channel does.
 func (a *App) pluginOutputView(c ui.C, p *project) {
 	state := &p.workflow
 	if len(state.outputs) == 0 {
 		return
 	}
-	selected := 0
-	choices := make([]int, len(state.outputs))
-	for i, output := range state.outputs {
-		choices[i] = i
-		if output.id == state.selected {
-			selected = i
+	output := state.outputs[0]
+	for _, candidate := range state.outputs {
+		if candidate.id == state.selected {
+			output = candidate
 		}
 	}
-	ui.Row(c.Part("channels")).FillWidth().Shrink(0).Items(ui.Center).PadX(8).PadY(4).Children(func() {
-		ui.Select(c.Part("channel"), &selected, choices, func(i int) string { return state.outputs[i].name }).
-			MinWidth(160).MaxWidth(320).Shrink(1)
+	state.selected = output.id
+	split := &p.panels.runSplit
+	if split.Ratio <= 0 {
+		split.Ratio = runTreeRatio
+	}
+	var list, console ui.Box
+	ui.Row(c).Fill().Clip().Children(func() {
+		list = ui.Column(c.Part("channels")).Children(func() {
+			ui.Scroll(c.Part("scroll")).Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
+				for _, channel := range state.outputs {
+					a.pluginOutputRow(c.Key(channel.id), state, channel, channel == output)
+				}
+			})
+		})
+		ui.Splitter(c, split).Mins(runTreeMinWidth, runConsoleMinWidth).Label(a.text.Panel.Resize)
+		console = ui.Row(c.Part("console")).Children(func() { a.pluginOutputConsole(c.Key(output.id), p, output) })
+	})
+	list.FillHeight().MinWidth(runTreeMinWidth).Shrink(1)
+	console.Fill().MinWidth(runConsoleMinWidth)
+}
+
+// pluginOutputRow declares a channel's row in the Output tab's list, drawn as a row of the
+// execution tree: a click shows the channel's console. As the tree marks the selected execution
+// only among several, a lone channel's row is not highlighted.
+func (a *App) pluginOutputRow(c ui.C, state *pluginWorkflowUI, output *pluginOutput, selected bool) {
+	multi := len(state.outputs) > 1
+	row := ui.Row(c).FillWidth().Height(buildRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadSides(0, 6, 0, 4).
+		Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(c), output.name, gfx.HitOptions{Role: gfx.RoleOption, Cursor: gfx.PointerCursorHand, Selected: selected})
+	switch {
+	case multi && selected:
+		row = row.Background(a.colors.Selection)
+	case multi:
+		row = row.Hover(ui.Look{}.Background(a.colors.Hover))
+	}
+	row.Children(func() {
+		ui.Row(c.Part("indent")).Size(runTreeChevron, runTreeChevron).Shrink(0)
+		ui.Icon(c.Part("icon"), icons.FileText).Size(runTreeIcon, runTreeIcon).Shrink(0).Color(a.colors.Subtle)
+		name := ui.Text(c, output.name).Color(a.colors.Text).Ellipsis().Shrink(1)
+		if selected {
+			name.Weight(gfx.WeightBold)
+		}
+	})
+	if row.Clicked() {
+		c.After(func() { state.selected = output.id })
+	}
+}
+
+// pluginOutputConsole declares a channel's console with the actions a run's console has on its
+// right: soft-wrap, scroll to the end and clear.
+func (a *App) pluginOutputConsole(c ui.C, p *project, output *pluginOutput) {
+	scope := "plugin:" + output.id
+	menu := &outputMenu{
+		key:        scope,
+		all:        output.buffer.all,
+		clear:      output.clear,
+		wrap:       a.runWrap,
+		toggleWrap: a.toggleRunWrapFromMenu,
+	}
+	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+		a.outputListWithScroll(c.Part("lines"), p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, menu).Grow(1)
 	})
 	ui.Divider(c)
-	output := state.outputs[selected]
-	state.selected = output.id
-	a.outputList(c.Part(output.id), p, &output.view, "plugin:"+output.id, output.name, &output.buffer, 0, false, nil).Fill()
+	a.runConsoleActions(c, output.buffer.empty(), func() {
+		output.view.ScrollToEnd()
+		output.scrollToEnd = true
+	}, output.clear)
 }
 
 func (a *App) pluginWorkflowStatus(c ui.C) {

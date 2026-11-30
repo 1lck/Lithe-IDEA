@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
@@ -135,6 +136,51 @@ func TestWorkflowOutputIsATabOfTheRunWindow(t *testing.T) {
 	if _, tab := h.findPageHit(output); !tab || !h.app.chrome.isOpen(catalogIndex[itemRun]) || !h.shows("channel line") {
 		t.Fatalf("showing a channel did not bring the Run window's Output tab forward: %v", h.driver.Snapshot().Labels)
 	}
+
+	// The channels are rows where an execution's tree goes; a row shows its channel's console,
+	// whose Clear on the right empties only that channel.
+	for _, update := range []pluginservice.OutputUpdate{
+		{ID: "logs", Name: "Logs", Action: "create"},
+		{ID: "logs", Action: "append", Lines: []string{"logs line"}, MaxLines: 4000, MaxBytes: 512 * 1024},
+	} {
+		if err := callOnWindowErr(h, "second output", func(ctx context.Context) error { return w.UpdateOutput(ctx, root, update) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.redraw()
+	h.clickNamed("Logs")
+	h.settle()
+	if h.shows("channel line") || !h.shows("logs line") {
+		t.Fatal("the channel's row did not show its console")
+	}
+	h.clickNamed(i18n.Shared(h.app.language(), "git.console.clear"))
+	h.settle()
+	if h.shows("logs line") {
+		t.Fatal("Clear left the channel's lines")
+	}
+	h.clickNamed("Results")
+	h.settle()
+	if !h.shows("channel line") {
+		t.Fatal("Clear emptied another channel")
+	}
+
+	// The tab's × puts it away with the channels kept, until a plugin shows one again.
+	h.clickNamed(h.app.text.Editor.CloseTab)
+	h.settle()
+	if _, tab := h.findPageHit(output); tab || h.shows("channel line") || len(p.workflow.outputs) != 2 {
+		t.Fatal("the Output tab's × did not put the tab away and keep the channels")
+	}
+	if err := callOnWindowErr(h, "show again", func(ctx context.Context) error {
+		return w.UpdateOutput(ctx, root, pluginservice.OutputUpdate{ID: "out", Action: "show"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if _, tab := h.findPageHit(output); !tab || !h.shows("channel line") {
+		t.Fatal("showing a channel did not bring the put-away tab back")
+	}
+	w.ReleaseWorkflow(root, "output", "logs")
+	h.settle()
 
 	run := &runEntry{id: "run-1", label: "Serve", output: newOutputBuffer(runOutputMaxLines, runOutputBytes)}
 	chunk, err := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy()).decode("run line\n")
