@@ -919,6 +919,7 @@ func (a *App) drawLogList(c ui.C, p *project) {
 	if l.hasMore || l.loadingMore || l.limitReached || l.projFailed {
 		total++
 	}
+	a.syncLogRootColumn(c.Canvas(), p)
 	v.graphHover.rows = v.graphHover.rows[:0]
 	v.hoveredGraphArrow, v.focusedGraphArrow = logGraphArrowHighlight{}, logGraphArrowHighlight{}
 	if c.Canvas().Pressed().IsZero() {
@@ -967,6 +968,7 @@ func (a *App) drawLogRow(c ui.C, p *project, rows []core.GraphRow, row ui.ListRo
 	menu := a.logCommitMenu(p, i)
 	ui.ContextMenu(row.C, box, menu)
 	box.Draw(v.rowPainter(a, i))
+	a.drawLogRootCell(row.C, p, p.logCommitRepo(rows[i].CommitHash), menu)
 	a.drawLogGraphArrows(p, row, rows[i], menu)
 }
 

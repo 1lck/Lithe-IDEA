@@ -133,6 +133,26 @@ func TestKeymapRowMenuRestoresTheDefaultAndAddsAShortcut(t *testing.T) {
 	}
 }
 
+func TestKeymapRestoreReportsOccupiedDefault(t *testing.T) {
+	stop, _ := shortcuts.Find(shortcuts.Stop)
+	settings, _ := shortcuts.Find("settings.open")
+	chord := stop.Defaults[0]
+	keys := shortcuts.Overrides(nil).With(stop.ID, nil).With(settings.ID, []keymap.Chord{chord})
+	w := newWindow(NewController(Options{}), Values{Keymap: keys})
+	w.sess.page = pageKeymap
+	openWindow(t, w).pump()
+	w.restoreKeymapAction(stop)
+	want := w.text.Keymap.Conflict(shortcuts.Keycaps(chord), settings.Title(w.text))
+	if w.keymap.messageFor != stop.ID || w.keymap.message != want || !w.sess.values.Keymap.Changed(stop.ID) {
+		t.Fatalf("conflict on restore: message %q, bindings %+v", w.keymap.message, w.sess.values.Keymap)
+	}
+	w.sess.values.Keymap = keys.Without(settings.ID)
+	w.restoreKeymapAction(stop)
+	if w.keymap.message != "" || w.sess.values.Keymap.Changed(stop.ID) {
+		t.Fatalf("free default was not restored: %q, %+v", w.keymap.message, w.sess.values.Keymap)
+	}
+}
+
 // Search Everywhere's row on the Keymap page shows the Double Shift gesture beside its
 // chords, and the filter finds the action by the gesture.
 func TestKeymapShowsTheDoubleShiftGestureOfSearchEverywhere(t *testing.T) {

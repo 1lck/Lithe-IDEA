@@ -26,12 +26,19 @@ func TestVisualEditorEssentialsSettings(t *testing.T) {
 		theme    string
 		language i18n.Language
 	}{{"dark", i18n.Chinese}, {"light", i18n.English}} {
-		for _, scene := range []string{"editor-settings", "keymap-schemes", "keymap-double-shift"} {
+		for _, scene := range []string{"editor-settings", "keymap-schemes", "keymap-double-shift", "keymap-step-over", "keymap-implementation"} {
 			t.Run(scene+"-"+look.theme, func(t *testing.T) {
 				w := newWindow(NewController(Options{Text: func() *i18n.Messages { return i18n.For(look.language) }, Language: func() i18n.Language { return look.language }, SystemLanguage: look.language, SystemDark: func() bool { return look.theme == "dark" }}), Values{Language: look.language.Code(), Theme: look.theme})
 				switch scene {
 				case "editor-settings":
 					w.sess.page = pageEditor
+				case "keymap-step-over", "keymap-implementation":
+					w.sess.page = pageKeymap
+					query := i18n.For(look.language).Debug.StepOver
+					if scene == "keymap-implementation" {
+						query = i18n.For(look.language).Keymap.Implementation
+					}
+					w.keymap.query.SetText(query)
 				case "keymap-double-shift":
 					// Filtering by the gesture brings Search Everywhere's row, with its Double
 					// Shift chip, to the top of the page.
