@@ -359,6 +359,12 @@ func TestSavedBuildMarkerKeepsPendingOptionsAndSiblingInstances(t *testing.T) {
 		p.build.instances[0].pendingOptions == nil || len(p.build.instances[0].Options["profiles"]) != 0 {
 		t.Fatal("saving a marker discarded another instance or applied a pending selection")
 	}
+	version = p.build.instances[0].modelVersion
+	h.app.reloadBuildModel(p, 0)
+	h.settleUntil("refresh with saved choices", func() bool { return p.build.instances[0].modelVersion > version })
+	if p.build.instances[0].pendingOptions != nil || string(p.build.instances[0].Options["profiles"]) != `["prod"]` || p.build.instances[1].ID != "sibling" {
+		t.Fatal("targeted reload did not apply the saved choices to just the refreshed instance")
+	}
 }
 
 // Both the Build options dialog and the Run Configuration options editor resolve model choices and

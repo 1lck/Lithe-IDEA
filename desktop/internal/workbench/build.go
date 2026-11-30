@@ -980,9 +980,9 @@ func (a *App) reloadBuildModel(p *project, index int) {
 		return
 	}
 	instance := &p.build.instances[index]
-	if instance.pendingOptions != nil {
-		a.reloadBuildSystems(p)
-		return
+	if pending := instance.pendingOptions; pending != nil {
+		instance.Options, instance.DroppedOptions, instance.OptionFingerprint = pending.Options, pending.DroppedOptions, pending.OptionFingerprint
+		instance.pendingOptions = nil
 	}
 	a.reloadAppliedBuildModel(p, index)
 }
@@ -994,6 +994,10 @@ func (a *App) reloadAppliedBuildModel(p *project, index int) {
 	p.reloadBuildDependencies()
 	p.revokeBuildTests(instance.ID)
 	if instance.ModelSource == "" {
+		return
+	}
+	if instance.modelLoading {
+		instance.modelReloadPending = true
 		return
 	}
 	p.unloadBuildModel(instance)
@@ -1269,7 +1273,7 @@ func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err
 			}
 			// The title bar lists the runs of every instance, so a superseded model loads again
 			// whether or not the Build window shows its instance.
-			a.loadBuildModel(p, index)
+			a.loadBuildModelWith(p, index, true)
 			a.settleTitleAction(p)
 			return
 		}
