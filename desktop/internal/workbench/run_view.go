@@ -29,10 +29,15 @@ const (
 // runView declares the Run tool window as IntelliJ IDEA lays it out. Its header holds one tab
 // per plugin group or standalone/detached execution (runSessionTabs); the body shows the active
 // tab's execution tree beside the selected execution's console, with rerun and stop on the left
-// and the console's own actions on its right.
+// and the console's own actions on its right. While the Output tab is selected the body shows the
+// plugins' output channels instead (pluginOutputView).
 func (a *App) runView(c ui.C, p *project) {
-	tab, run, ok := p.activeRunTab()
 	body := ui.Column(c).Fill().Background(a.colors.Editor)
+	if p.runShowsOutput() {
+		body.Children(func() { a.pluginOutputView(c.Part("pluginOutput"), p) })
+		return
+	}
+	tab, run, ok := p.activeRunTab()
 	if !ok || run == nil {
 		body.Children(func() { a.panelMessage(c, a.text.Run.Empty, a.colors.Subtle) })
 		return
@@ -51,6 +56,11 @@ func (a *App) runView(c ui.C, p *project) {
 // × closes its sessions; tabs can be dragged to reorder or merge back into their plugin group.
 func (a *App) runSessionTabs(c ui.C, p *project) {
 	tabs, shown := p.runTabs(), p.activeRun()
+	outputs, outputOn := len(p.workflow.outputs) > 0, p.runShowsOutput()
+	count := len(tabs)
+	if outputs {
+		count++
+	}
 	places := &a.dnd.runPlaces
 	places.beginTabs()
 	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().
@@ -61,7 +71,7 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 			for index, tab := range tabs {
 				tab := tab
 				k := c.Key(tab.key)
-				on := shown != nil && tab.contains(shown.id)
+				on := !outputOn && shown != nil && tab.contains(shown.id)
 				running := tab.anyRunning()
 				remote := tab.anyRemote()
 				portRun := tab.firstRunningWithPorts()
@@ -92,7 +102,7 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 					Radius(a.theme.Metrics.RadiusItem()).
 					HitWith(chipID, tab.label, gfx.HitOptions{
 						Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: on,
-						PosInSet: int32(index + 1), SetSize: int32(len(tabs)),
+						PosInSet: int32(index + 1), SetSize: int32(count),
 					}).
 					Tooltip(tooltip).
 					Pressed(ui.Look{}.Background(a.colors.Active)).
@@ -159,8 +169,51 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 					c.After(func() { p.selectRunTab(tab) })
 				}
 			}
+			if outputs {
+				a.runOutputTab(c.Part("pluginOutput"), p, outputOn, count)
+			}
 			ui.Spacer(c)
 		})
+}
+
+// runShowsOutput reports whether the Run window shows the plugins' output channels in place of
+// an execution: while its Output tab is selected, or while there is no execution to show.
+func (p *project) runShowsOutput() bool {
+	return len(p.workflow.outputs) > 0 && (p.workflow.shown || p.activeRun() == nil)
+}
+
+// runOutputTab declares the Output tab after the executions' tabs, which a plugin's output
+// channel brings: a click shows the channels in the body (pluginOutputView), and selecting an
+// execution's tab shows that execution again (project.selectRun). It is the last of count tabs.
+func (a *App) runOutputTab(c ui.C, p *project, on bool, count int) {
+	label := a.text.Tools.Output
+	chip := ui.Row(c).Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadX(toolTabPad).
+		Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(c), label, gfx.HitOptions{
+			Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: on,
+			PosInSet: int32(count), SetSize: int32(count),
+		}).
+		Pressed(ui.Look{}.Background(a.colors.Active))
+	if on {
+		chip = chip.Background(a.colors.TabIdle).Stroke(1, a.colors.TabIdleBorder).Radius(6)
+	} else {
+		chip = chip.Hover(ui.Look{}.Background(a.colors.Hover))
+	}
+	chip.Children(func() {
+		ui.Icon(c.Part("icon"), icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		text := ui.Text(c, label).Ellipsis().Shrink(1)
+		if on {
+			text.Color(a.colors.Text)
+		} else {
+			text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
+		}
+	})
+	if chip.Clicked() {
+		c.After(func() {
+			a.performed("run.output.show", surfaceButton)
+			p.workflow.shown = true
+		})
+	}
 }
 
 // runToolbar declares the column of the selected execution's actions left of its tree, as IDEA
@@ -606,7 +659,7 @@ func (a *App) toggleRunWrapFromMenu() {
 // starts.
 func (a *App) showBuildConsole(p *project) {
 	if operation := p.build.latest(); operation != nil && operation.session != nil {
-		p.build.view = operation.session.id
+		p.build.view, p.workflow.shown = operation.session.id, false
 	}
 	a.openToolWindow(itemRun)
 }

@@ -110371,13 +110371,6 @@
       ]
     },
     {
-      "id": "desktop.pluginHost.noOutput",
-      "description": "Native plugin workflow noOutput",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.pluginHost.original",
       "description": "Native plugin workflow original",
       "platforms": [

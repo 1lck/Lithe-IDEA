@@ -11708,7 +11708,6 @@
     "desktop.pluginHost.diff": "Text Comparison",
     "desktop.pluginHost.inputLimit": "The input is too long or contains unsupported control characters.",
     "desktop.pluginHost.modified": "Modified",
-    "desktop.pluginHost.noOutput": "No output channels",
     "desktop.pluginHost.original": "Original",
     "desktop.pluginHost.output": "Output",
     "desktop.directoryMarks.menuTitle": "Mark Directory as",

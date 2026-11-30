@@ -116,6 +116,37 @@ func TestToolWindowMoveSubmenuUsesCoreLayout(t *testing.T) {
 	}
 }
 
+// The References window's stripe button comes with the usages it shows and goes when they are
+// closed, as IDEA's Find window does; Security, with nothing to show yet, has none, and neither
+// is listed under the "…" button.
+func TestOnDemandToolWindowsStayOffTheStripeUntilTheyHaveSomethingToShow(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	c := h.app.chrome
+	references, security := catalogIndex[itemReferences], catalogIndex[itemSecurity]
+	stripe := []string{itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug}
+	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, stripe) || len(c.hidden) != 0 {
+		t.Fatalf("bottom stripe = %v with hidden %v, want %v and nothing listed under the ellipsis", got, c.hidden, stripe)
+	}
+
+	// The usages of a search bring the References button, in its place, with its window open.
+	c.setDemanded(itemReferences, true)
+	h.app.reduceChrome(core.SetChromeOpen(itemReferences, true))
+	h.settle()
+	want := []string{itemGit, itemTerminal, itemProblems, itemReferences, itemRun, itemTests, itemDebug}
+	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, want) || !c.isOpen(references) {
+		t.Fatalf("with usages the bottom stripe = %v, References open %v; want %v and open", got, c.isOpen(references), want)
+	}
+	h.button(itemReferences)
+
+	// Closing the usages takes the button and its window away; Security never had either.
+	h.app.closeReferences()
+	h.settle()
+	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, stripe) || c.isOpen(references) || c.isOpen(security) {
+		t.Fatalf("after closing the usages the bottom stripe = %v, References open %v", got, c.isOpen(references))
+	}
+}
+
 // A hidden stripe button is listed under the "…" button, which starts as the last button of
 // the left stripe's top group, as the earlier client and IDEA list it: a click on its row puts
 // the button back where it was and opens its tool window. The "…" button is there only while

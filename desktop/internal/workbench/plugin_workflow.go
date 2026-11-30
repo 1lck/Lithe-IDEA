@@ -28,11 +28,27 @@ type pluginOutput struct {
 // Only the window thread owns these presentation resources. The service owns
 // their session/context leases and sends removal before a backend is forgotten.
 type pluginWorkflowUI struct {
+	// outputs are the plugins' output channels, which the Run window's Output tab shows
+	// (runOutputTab), selected the channel shown there, and shown that the Run window shows the
+	// channels in place of an execution.
 	outputs  []*pluginOutput
 	selected string
+	shown    bool
 	progress []pluginservice.ProgressUpdate
 	status   []pluginservice.StatusUpdate
 	menu     bool
+}
+
+// removeOutput forgets the output channel id. With the last channel gone, the Run window's
+// Output tab goes too, so the next channel does not take the body back from an execution.
+func (w *pluginWorkflowUI) removeOutput(id string) {
+	w.outputs = slices.DeleteFunc(w.outputs, func(item *pluginOutput) bool { return item.id == id })
+	if w.selected == id {
+		w.selected = ""
+	}
+	if len(w.outputs) == 0 {
+		w.shown = false
+	}
 }
 
 type quickInputProjection struct {
@@ -349,18 +365,10 @@ func (w pluginWorkbench) UpdateOutput(ctx context.Context, root string, update p
 			output.buffer.open = styledLine{}
 			output.view = textview.View{}
 		case "show":
-			state.selected = update.ID
-			a.openToolWindow(itemOutput)
+			state.selected, state.shown = update.ID, true
+			a.openToolWindow(itemRun)
 		case "dispose":
-			for i, candidate := range state.outputs {
-				if candidate == output {
-					state.outputs = append(state.outputs[:i], state.outputs[i+1:]...)
-					if state.selected == update.ID {
-						state.selected = ""
-					}
-					break
-				}
-			}
+			state.removeOutput(update.ID)
 		}
 		return struct{}{}, nil
 	})
@@ -501,10 +509,7 @@ func (w pluginWorkbench) ReleaseWorkflow(root, kind, id string) {
 		}
 		switch kind {
 		case "output":
-			p.workflow.outputs = slices.DeleteFunc(p.workflow.outputs, func(item *pluginOutput) bool { return item.id == id })
-			if p.workflow.selected == id {
-				p.workflow.selected = ""
-			}
+			p.workflow.removeOutput(id)
 		case "progress":
 			p.workflow.progress = slices.DeleteFunc(p.workflow.progress, func(item pluginservice.ProgressUpdate) bool { return item.ID == id })
 		case "statusBar":
@@ -535,10 +540,11 @@ func (w pluginWorkbench) RevealResource(ctx context.Context, path string) error 
 	return err
 }
 
+// pluginOutputView declares the body of the Run window's Output tab: the choice of the plugins'
+// output channels over the selected channel's lines. The tab exists only while a channel does.
 func (a *App) pluginOutputView(c ui.C, p *project) {
 	state := &p.workflow
 	if len(state.outputs) == 0 {
-		a.panelMessage(c, i18n.Shared(a.language(), "desktop.pluginHost.noOutput"), a.colors.Subtle)
 		return
 	}
 	selected := 0
@@ -549,7 +555,11 @@ func (a *App) pluginOutputView(c ui.C, p *project) {
 			selected = i
 		}
 	}
-	ui.Select(c.Part("channel"), &selected, choices, func(i int) string { return state.outputs[i].name }).FillWidth()
+	ui.Row(c.Part("channels")).FillWidth().Shrink(0).Items(ui.Center).PadX(8).PadY(4).Children(func() {
+		ui.Select(c.Part("channel"), &selected, choices, func(i int) string { return state.outputs[i].name }).
+			MinWidth(160).MaxWidth(320).Shrink(1)
+	})
+	ui.Divider(c)
 	output := state.outputs[selected]
 	state.selected = output.id
 	a.outputList(c.Part(output.id), p, &output.view, "plugin:"+output.id, output.name, &output.buffer, 0, false, nil).Fill()

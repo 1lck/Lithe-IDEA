@@ -534,12 +534,13 @@ func (p *project) activeRunTab() (runTab, *runEntry, bool) {
 	return runTab{key: "run:" + shown.id, groupID: shown.groupID, label: shown.label, detached: shown.detached, entries: []*runEntry{shown}}, shown, true
 }
 
-// selectRun selects the given session and remembers it as the active member of its group.
+// selectRun selects the given session, in place of the Output tab, and remembers it as the
+// active member of its group.
 func (p *project) selectRun(id string) {
 	if p == nil {
 		return
 	}
-	p.build.view = id
+	p.build.view, p.workflow.shown = id, false
 	entry := p.runEntry(id)
 	if entry != nil && entry.groupID != "" && !entry.detached {
 		if p.panels.runGroupLast == nil {

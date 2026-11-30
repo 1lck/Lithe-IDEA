@@ -113,6 +113,58 @@ func TestWorkflowOutputProgressUpdatesAndRelease(t *testing.T) {
 	}
 }
 
+// The plugins' output channels are a tab of the Run window: showing a channel brings the tab
+// forward, an execution's tab takes the body back, and the tab goes with the last channel.
+func TestWorkflowOutputIsATabOfTheRunWindow(t *testing.T) {
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	root := t.TempDir()
+	h.open(root)
+	p := h.app.project
+	w := pluginWorkbench{app: h.app}
+	for _, update := range []pluginservice.OutputUpdate{
+		{ID: "out", Name: "Results", Action: "create"},
+		{ID: "out", Action: "append", Lines: []string{"channel line"}, MaxLines: 4000, MaxBytes: 512 * 1024},
+		{ID: "out", Action: "show"},
+	} {
+		if err := callOnWindowErr(h, "output", func(ctx context.Context) error { return w.UpdateOutput(ctx, root, update) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.settle()
+	output := h.app.text.Tools.Output
+	if _, tab := h.findPageHit(output); !tab || !h.app.chrome.isOpen(catalogIndex[itemRun]) || !h.shows("channel line") {
+		t.Fatalf("showing a channel did not bring the Run window's Output tab forward: %v", h.driver.Snapshot().Labels)
+	}
+
+	run := &runEntry{id: "run-1", label: "Serve", output: newOutputBuffer(runOutputMaxLines, runOutputBytes)}
+	chunk, err := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy()).decode("run line\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.output.apply(chunk)
+	p.build.runs = append(p.build.runs, run)
+	h.settle()
+	if !h.shows("channel line") || h.shows("run line") {
+		t.Fatal("the Output tab gave way to an execution nobody selected")
+	}
+	h.clickNamed("Serve")
+	h.settle()
+	if h.shows("channel line") || !h.shows("run line") {
+		t.Fatal("the execution's tab did not show its console")
+	}
+	h.clickNamed(output)
+	h.settle()
+	if !h.shows("channel line") || h.shows("run line") {
+		t.Fatal("the Output tab did not show the channel again")
+	}
+
+	w.ReleaseWorkflow(root, "output", "out")
+	h.settle()
+	if _, tab := h.findPageHit(output); tab || p.workflow.shown || !h.shows("run line") {
+		t.Fatal("the Output tab outlived its last channel")
+	}
+}
+
 func TestWorkflowQuickInputAcceptsEmptyAndClearsCancelledPassword(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	root := t.TempDir()
