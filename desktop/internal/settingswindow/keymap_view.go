@@ -144,7 +144,7 @@ func (w *window) keymapRow(c ui.C, action shortcuts.Action, keys shortcuts.Overr
 				reset = reset.Outline().Disabled(true)
 			}
 			if reset.Clicked() {
-				c.After(func() { w.setKeymap(w.sess.values.Keymap.Without(action.ID)) })
+				c.After(func() { w.restoreKeymapAction(action) })
 			}
 		})
 		w.keymapRowMenu(rc, row, action, keys)
@@ -164,12 +164,23 @@ func (w *window) keymapRowMenu(c ui.C, row ui.Box, action shortcuts.Action, keys
 			c.After(func() { w.beginRecording(action) })
 		}
 		if keys.Changed(action.ID) && menu.Item(t.RestoreDefault).Clicked() {
-			c.After(func() {
-				w.keymap.recording, w.keymap.message = "", ""
-				w.setKeymap(w.sess.values.Keymap.Without(action.ID))
-			})
+			c.After(func() { w.restoreKeymapAction(action) })
 		}
 	})
+}
+
+// Restoring must pass the same ownership check as recording a new shortcut.
+func (w *window) restoreKeymapAction(action shortcuts.Action) {
+	keys := w.sess.values.Keymap
+	w.keymap.recording, w.keymap.message = "", ""
+	for _, chord := range action.Defaults {
+		if owner, taken := keys.Owner(chord, action.ID); taken {
+			w.keymap.messageFor = action.ID
+			w.keymap.message = w.text.Keymap.Conflict(shortcuts.Keycaps(chord), owner.Title(w.text))
+			return
+		}
+	}
+	w.setKeymap(keys.Without(action.ID))
 }
 
 // beginRecording shows the recorder that takes the next chord for action.
