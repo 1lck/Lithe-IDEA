@@ -189,6 +189,9 @@ type logView struct {
 	// dateWidth is the width of the date column, measured for fonts dateFonts.
 	dateWidth float32
 	dateFonts uint32
+	// root is the column at the left of the commit list that marks or names each commit's
+	// repository (gitlog_root_column.go).
+	root logRootColumn
 }
 
 func newLogView() logView {

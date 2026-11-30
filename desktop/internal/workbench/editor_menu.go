@@ -3,6 +3,7 @@ package workbench
 import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -15,6 +16,15 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 	language := a.language()
 	primary := primaryModifier()
 	return func(menu *ui.MenuItems) {
+		boundItem := func(title, id string) ui.MenuItem {
+			item := menu.Item(title)
+			if action, ok := shortcuts.Find(id); ok {
+				if keys := a.settings.Keymap.Effective(action); len(keys) > 0 {
+					return item.Keys(keys[0].Modifiers, keys[0].Name())
+				}
+			}
+			return item
+		}
 		menu.WidthRange(240, 280)
 		a.editorActionMenuItems(c, p, d, menu)
 		readOnly := d.view.ReadOnly()
@@ -26,7 +36,7 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 		}
 		if !p.standalone {
 			menu.Separator()
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.goToDefinition")).Keys(primary, "b").Clicked() {
+			if boundItem(i18n.Shared(language, "desktop.editorMenu.goToDefinition"), shortcuts.Declaration).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginDefinition(p, d, line, column, true)
@@ -35,25 +45,25 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 			line, _ := d.view.CaretUTF16()
 			_, implementations := a.editorServer(d, featureImplementation)
 			hasDownAction := len(editorActionChoices(d.actions, line, "navigate-down")) > 0
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.goToImplementation")).Keys(primary|gfx.ModifierAlt, "b").Disabled(!implementations && !hasDownAction).Clicked() {
+			if boundItem(a.text.Keymap.Implementation, shortcuts.Implementation).Disabled(!implementations && !hasDownAction).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginImplementation(p, d, line, column, true)
 				})
 			}
 			hasUpAction := len(editorActionChoices(d.actions, line, "navigate-up")) > 0
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.goToSuper")).Keys(primary, "u").Disabled(!hasUpAction).Clicked() {
+			if boundItem(a.text.Keymap.SuperDeclaration, shortcuts.SuperDeclaration).Disabled(!hasUpAction).Clicked() {
 				c.After(func() { a.triggerGoToSuper(p, d) })
 			}
 			// A right click outside the selection has put the caret on the word clicked, so the
 			// usages are of that word.
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.findUsages")).Keys(gfx.ModifierShift, "f12").Clicked() {
+			if boundItem(a.text.Keymap.References, shortcuts.References).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginReferences(p, d, line, column)
 				})
 			}
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.rename")).Keys(0, "f2").Disabled(readOnly).Clicked() {
+			if boundItem(a.text.Keymap.Rename, shortcuts.Rename).Disabled(readOnly).Clicked() {
 				c.After(func() { a.openPluginRename(p, d) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.editorMenu.reformat")).Disabled(readOnly).Clicked() {
@@ -104,10 +114,10 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 		if menu.Item(i18n.Shared(language, "desktop.editorMenu.goToLine")).Clicked() {
 			c.After(func() { a.openNavigation(p) })
 		}
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.back")).Keys(gfx.ModifierControl|gfx.ModifierAlt, "left").Clicked() {
+		if boundItem(a.text.Keymap.NavigateBack, shortcuts.NavigateBack).Clicked() {
 			c.After(func() { a.stepNavigation(p, false) })
 		}
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.forward")).Keys(gfx.ModifierControl|gfx.ModifierAlt, "right").Clicked() {
+		if boundItem(a.text.Keymap.NavigateForward, shortcuts.NavigateForward).Clicked() {
 			c.After(func() { a.stepNavigation(p, true) })
 		}
 	}

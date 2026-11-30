@@ -7,7 +7,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/gfx"
 )
 
 // Back and forward through the places the caret jumped from.
@@ -118,21 +117,4 @@ func (a *App) openStepDestination(p *project, destination core.NavigationLocatio
 	}
 	p.docs.locations[path] = documentLocation{line: destination.Line + 1, column: destination.Column, columnSet: true}
 	a.openFile(p, path)
-}
-
-// navigationHistoryShortcut handles Control-Alt-Left and Control-Alt-Right, the chords of the
-// previous clients on both platforms.
-func (a *App) navigationHistoryShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || (event.Key != gfx.KeyLeft && event.Key != gfx.KeyRight) {
-		return gfx.EventResult{}
-	}
-	if event.Modifiers != gfx.ModifierControl|gfx.ModifierAlt {
-		return gfx.EventResult{}
-	}
-	p := a.project
-	if p == nil || a.focusedTerminal(event.Target) != nil {
-		return gfx.EventResult{}
-	}
-	a.stepNavigation(p, event.Key == gfx.KeyRight)
-	return gfx.EventResult{Handled: true, Repaint: true}
 }
