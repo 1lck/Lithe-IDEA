@@ -193,12 +193,16 @@ func (w *window) keymapImportSkipReason(reason string) string {
 		return i18n.Shared(language, "desktop.keymapImport.skipConditional")
 	case "sequence":
 		return i18n.Shared(language, "desktop.keymapImport.skipSequence")
+	case "binding_sequence":
+		return i18n.Shared(language, "desktop.keymapImport.skipBindingSequence")
 	case "arguments":
 		return i18n.Shared(language, "desktop.keymapImport.skipArguments")
 	case "removal":
 		return i18n.Shared(language, "desktop.keymapImport.skipRemoval")
 	case "unsupported_key", "unsupported_rule":
 		return i18n.Shared(language, "desktop.keymapImport.skipKey")
+	case "binding_unsupported_key":
+		return i18n.Shared(language, "desktop.keymapImport.skipBindingKey")
 	default:
 		return i18n.Shared(language, "desktop.keymapImport.skipUnmapped")
 	}

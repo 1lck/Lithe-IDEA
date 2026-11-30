@@ -52,7 +52,15 @@ func TestIDEASearchAliasesMergeDistinctKeys(t *testing.T) {
 func TestIDEAMixedMouseAndKeyboardBindings(t *testing.T) {
 	content := `<keymap><action id="GotoImplementation"><mouse-shortcut keystroke="meta alt button1"/><keyboard-shortcut first-keystroke="meta T"/></action></keymap>`
 	p, err := Parse("idea", content, []Action{{ID: shortcuts.Implementation}, {ID: "git.updateBranch", Keys: []string{"meta+t"}}})
-	if err != nil || !reflect.DeepEqual(p.Proposal[shortcuts.Implementation], []string{"meta+t"}) || len(p.Displaced) != 1 || p.Displaced[0].ID != "git.updateBranch" || len(p.Skipped) != 1 {
+	if err != nil || !reflect.DeepEqual(p.Proposal[shortcuts.Implementation], []string{"meta+t"}) || len(p.Displaced) != 1 || p.Displaced[0].ID != "git.updateBranch" || len(p.Skipped) != 1 || p.Skipped[0].Reason != "binding_unsupported_key" {
+		t.Fatalf("proposal=%+v error=%v", p, err)
+	}
+}
+
+func TestIDEAMouseOnlyActionSkipsWholeAction(t *testing.T) {
+	content := `<keymap><action id="GotoImplementation"><mouse-shortcut keystroke="meta alt button1"/></action></keymap>`
+	p, err := Parse("idea", content, []Action{{ID: shortcuts.Implementation, Keys: []string{"alt+meta+b"}}})
+	if err != nil || len(p.Imported) != 0 || len(p.Proposal) != 0 || len(p.Skipped) != 1 || p.Skipped[0].Reason != "unsupported_rule" {
 		t.Fatalf("proposal=%+v error=%v", p, err)
 	}
 }

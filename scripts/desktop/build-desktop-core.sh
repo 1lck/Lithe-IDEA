@@ -433,8 +433,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # and listReleases takes a tagPrefix, keeps only that plugin's releases and gives each release the
 # version its tag ends with, so a repository that publishes several plugins shows each one only
 # its own changelog.
-# Lithe-core-rust #232 distinguishes observed build choices from explicit edits and
-# returns effective options and fingerprints after a workspace preference change.
+# Lithe-core-rust main at 58cc3fc7 (#233): keymap.workbenchActions exposes navigation/debug
+# defaults, IntelliJ action identities, session-gated debug controls, and shared fixture
+# rust/fixtures/keymap/workbench-actions-v1.json.
 PINNED_CORE_REVISION="58cc3fc757dfb1510ccc6f8ddf68a317199885a2"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
