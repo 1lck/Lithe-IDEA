@@ -41,6 +41,10 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, r commitFileRow) {
 		indent = a.repositoryChangeIndent()
 	}
 	indent += float32(r.depth) * a.changeTreeLevel()
+	// Keep the fold and staging controls inside even a narrow tool window.
+	if width := a.commitView.bodyRect.Width; width > 0 && r.depth > 0 {
+		indent = min(indent, width/2)
+	}
 	switch r.kind {
 	case commitWorkspaceHeader:
 		g := p.nested.groups
