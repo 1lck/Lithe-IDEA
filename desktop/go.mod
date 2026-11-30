@@ -22,4 +22,4 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 )
 
-replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.6.11-0.20261130092210-17bbbd11da92
+replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.6.11-0.20261130111704-7378b4e22ca7
