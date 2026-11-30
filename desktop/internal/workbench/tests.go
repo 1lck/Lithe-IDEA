@@ -130,10 +130,8 @@ func (s *testState) reset() { *s = testState{} }
 // testOperation is the one provider request or host process a test run owns.
 // stopped is set on the window thread and read by the run goroutine.
 type testOperation struct {
-	provider *buildprovider.Client
-	request  *buildprovider.Operation
-	process  *buildprocess.Process
-	stopped  atomic.Bool
+	process *buildprocess.Process
+	stopped atomic.Bool
 }
 
 // stop terminates the run's host process. A provider request is cancelled separately.
@@ -355,7 +353,6 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	testOp := &testOperation{}
-	testOp.provider, testOp.request = client, operation
 	a.post(func(a *App) {
 		if a.project != p || p.tests.generation != generation {
 			return
@@ -385,6 +382,18 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 				})
 			}
 		case <-ctx.Done():
+			// The worker already owns the request, including the interval before the window
+			// has published the operation. Stop, context revocation and timeout all reach it here.
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), testStopTimeout)
+			defer cancel()
+			if err := client.Cancel(cleanup, operation); err != nil && !errors.Is(err, buildprovider.ErrClosed) {
+				a.backgroundFailedIn(cleanup, "tests.cancel", err)
+			}
+			select {
+			case <-operation.Done():
+			case <-cleanup.Done():
+				a.backgroundFailedIn(cleanup, "tests.cancel_wait", cleanup.Err())
+			}
 			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
 		}
 	}
@@ -568,13 +577,6 @@ func (a *App) stopTests(p *project) {
 	operation := p.tests.operation
 	operation.stopped.Store(true)
 	operation.stop()
-	if operation.provider != nil && operation.request != nil {
-		client, request := operation.provider, operation.request
-		a.background(p, testStopTimeout, func(ctx context.Context) func(*App) {
-			_ = client.Cancel(ctx, request)
-			return nil
-		})
-	}
 }
 
 // stopTestsForProject ends a run and drops its state when the project closes.
