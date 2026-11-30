@@ -232,8 +232,9 @@ type BuildModel struct {
 
 // BuildModelOptionSelection contains choices observed by the tool for one build configuration.
 type BuildModelOptionSelection struct {
-	Fingerprint   string              `json:"fingerprint"`
-	ActiveChoices map[string][]string `json:"activeChoices"`
+	Fingerprint       string              `json:"fingerprint"`
+	ActiveChoices     map[string][]string `json:"activeChoices"`
+	InvocationChoices map[string][]string `json:"invocationChoices,omitempty"`
 }
 
 // RunTypeReference identifies a declared run configuration type together with
