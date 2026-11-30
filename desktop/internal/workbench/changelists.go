@@ -245,6 +245,9 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 	}
 	g.tree = newTreeStatus(p.root, g.status)
 	p.git = g
+	if g.err == nil {
+		p.refreshCommitDiffFiles()
+	}
 	p.commit.files.invalidate()
 	a.syncChangeListSettings(p)
 	p.lists.statusGen++

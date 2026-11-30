@@ -882,6 +882,33 @@ func (t *diffTab) fileIndex() int {
 	return slices.IndexFunc(t.files, func(c core.GitChange) bool { return c.Path == t.change.Path })
 }
 
+// A Commit diff keeps its tree order, but cleaned files leave its navigation list.
+// Keep a cleaned current file as the cursor until the user steps away from it.
+func (p *project) refreshCommitDiffFiles() {
+	var fresh map[string]core.GitChange
+	for _, t := range p.diffs.list {
+		if !t.treeOrder {
+			continue
+		}
+		if fresh == nil {
+			fresh = make(map[string]core.GitChange, len(p.git.status.Changes))
+			for _, change := range p.git.status.Changes {
+				fresh[change.Path] = change
+			}
+		}
+		files := t.files[:0]
+		for _, file := range t.files {
+			if change, ok := fresh[file.Path]; ok {
+				files = append(files, change)
+			} else if file.Path == t.change.Path {
+				files = append(files, file)
+			}
+		}
+		clear(t.files[len(files):])
+		t.files = files
+	}
+}
+
 // stepFile shows the previous or the next of the files the tab steps through, for a negative or
 // a positive by. A change of the working tree is looked up again in the checkout's changes, so
 // the tab reads it as it is now.
@@ -895,15 +922,15 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 		return
 	}
 	change := t.files[next]
-	if t.commit == "" {
+	if t.treeOrder {
+		if _, changed := p.git.changeAt(t.change.Path); p.git.err == nil && !changed {
+			t.files = slices.Delete(t.files, i, i+1)
+		}
+	} else if t.commit == "" {
 		fresh := a.changeSiblings(p, t.root)
 		if i := slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path }); i >= 0 {
 			change = fresh[i]
-			if t.treeOrder {
-				t.files[next] = change
-			} else {
-				t.files = fresh
-			}
+			t.files = fresh
 		}
 	}
 	t.show(change)

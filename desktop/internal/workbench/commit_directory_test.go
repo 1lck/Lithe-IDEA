@@ -68,6 +68,14 @@ func TestCommitDirectoryView(t *testing.T) {
 			t.Fatalf("next diff = %q, want %q", got, want)
 		}
 	}
+	gitRun(t, root, "restore", "changed.txt")
+	h.clickNamed(h.app.text.Commit.Refresh)
+	h.clickNamed(h.shared("git.diff.previousFile"))
+	d := p.diffs.list[0]
+	if d.change.Path != "tests/main.go" || len(d.files) != 2 || d.fileIndex() != 1 {
+		t.Fatalf("navigation after restoring changed.txt = %q at %d of %d", d.change.Path, d.fileIndex(), len(d.files))
+	}
+	h.clickNamed(h.shared("git.diff.previousFile"))
 	fold := i18n.SharedFormat(h.app.language(), "git.log.collapse", map[string]string{"name": "src"})
 	h.clickNamed(fold)
 	if _, ok := h.findPageHit("src/app/main.go"); ok {
