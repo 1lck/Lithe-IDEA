@@ -131,6 +131,8 @@ type diffTab struct {
 	// files are the changed files the tab steps through with its previous and next file
 	// buttons: the commit's files, or the checkout's changes when the tab opened.
 	files []core.GitChange
+	// treeOrder keeps the navigation order of the Commit tree that opened this diff.
+	treeOrder bool
 	// split shows the two sides next to each other instead of the unified lines, and whole
 	// shows every unchanged line instead of folding the long runs of them.
 	split, whole bool
@@ -263,8 +265,13 @@ func (a *App) openDiff(p *project, change core.GitChange, surface actionSurface)
 // openDiffIn opens the Diff tab of a change of the checkout at root. The tab steps through the
 // checkout's other changes. surface is where the user asked.
 func (a *App) openDiffIn(p *project, root string, change core.GitChange, surface actionSurface) *diffTab {
-	t := a.showDiff(p, root, "", change, a.changeSiblings(p, root), diffOrigin{})
+	return a.openWorkingDiff(p, root, change, a.changeSiblings(p, root), false, surface)
+}
+
+func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, files []core.GitChange, treeOrder bool, surface actionSurface) *diffTab {
+	t := a.showDiff(p, root, "", change, files, diffOrigin{})
 	if t != nil {
+		t.treeOrder = treeOrder
 		a.performed("git.diff.open", surface)
 	}
 	return t
@@ -889,9 +896,14 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 	}
 	change := t.files[next]
 	if t.commit == "" {
-		if fresh := a.changeSiblings(p, t.root); slices.ContainsFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path }) {
-			t.files = fresh
-			change = fresh[slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path })]
+		fresh := a.changeSiblings(p, t.root)
+		if i := slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path }); i >= 0 {
+			change = fresh[i]
+			if t.treeOrder {
+				t.files[next] = change
+			} else {
+				t.files = fresh
+			}
 		}
 	}
 	t.show(change)

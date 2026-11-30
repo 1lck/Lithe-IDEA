@@ -162,6 +162,31 @@ func (d *commitFileData) folderKey(r commitFileRow) commitFolderKey {
 	return commitFolderKey{d.sections[r.section].key, r.dir}
 }
 
+// commitDiffFiles snapshots the visible files of the clicked file's staging scope.
+// A summarized directory opens its own listing and is not a diff navigation target.
+func (p *project) commitDiffFiles(change core.GitChange) []core.GitChange {
+	f := &p.commit.files
+	if f.data == nil || !f.data.grouped || f.cancel != nil {
+		return nil
+	}
+	f.collect(p)
+	list := p.changeListOf(change)
+	var files []core.GitChange
+	for _, i := range f.visible {
+		r := f.data.rows[i]
+		s := f.data.sections[r.section]
+		if r.kind != commitFileLeaf || (s.list != nil && s.list.ID != list) ||
+			(s.repo != nil && s.repo.Role != core.RepositoryWorkspace) {
+			continue
+		}
+		file := s.changes[r.file]
+		if !strings.HasSuffix(file.Path, "/") {
+			files = append(files, file)
+		}
+	}
+	return files
+}
+
 func (d *commitFileData) buildRows(groups [][]core.GitChangedFolder) {
 	if len(d.sections) > 0 && d.sections[0].repo != nil {
 		d.rows = append(d.rows, commitFileRow{kind: commitWorkspaceHeader})

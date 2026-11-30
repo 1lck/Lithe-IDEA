@@ -62,6 +62,12 @@ func TestCommitDirectoryView(t *testing.T) {
 	if len(p.diffs.list) != 1 || p.diffs.list[0].change.Path != "src/app/main.go" {
 		t.Fatal("preview did not open the first file in the directory tree")
 	}
+	for _, want := range []string{"tests/main.go", "changed.txt"} {
+		h.clickNamed(h.shared("git.diff.nextFile"))
+		if got := p.diffs.list[0].change.Path; got != want {
+			t.Fatalf("next diff = %q, want %q", got, want)
+		}
+	}
 	fold := i18n.SharedFormat(h.app.language(), "git.log.collapse", map[string]string{"name": "src"})
 	h.clickNamed(fold)
 	if _, ok := h.findPageHit("src/app/main.go"); ok {
