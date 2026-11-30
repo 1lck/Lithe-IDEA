@@ -1094,6 +1094,24 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				})
 			})
 		})
+		if state := t.Interaction; state != nil && (state.ActiveTurn != 0 || state.Paused || state.Steering != nil) {
+			ui.Flow(c.Part("interaction")).FillWidth().Gap(6).LineGap(4).PadY(5).Items(ui.Center).Children(func() {
+				if state.Stopping || conversation.stopping {
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.stopping")).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
+				}
+				if state.ActiveTurn != 0 {
+					if ui.Button(c.Key("steer"), i18n.Shared(lang, "desktop.agents.input.steer")).Outline().Tooltip(i18n.Shared(lang, "desktop.agents.input.steerHelp")).Disabled(!conversation.canInput("steer")).Clicked() {
+						c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceButton) })
+					}
+				}
+				if ui.Button(c.Key("queue"), i18n.Shared(lang, "desktop.agents.input.queue")).Outline().Tooltip(i18n.Shared(lang, "desktop.agents.input.queueHelp")).Disabled(!conversation.canInput("queue")).Clicked() {
+					c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceButton) })
+				}
+				if state.Steering != nil {
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.input.waiting")).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
+				}
+			})
+		}
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
 	})
 }
@@ -1672,7 +1690,14 @@ func agentResetTime(now, at time.Time) string {
 func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversation) {
 	lang := a.language()
 	if conversation.transcript.ActiveTurn != 0 {
-		if a.agentStopButton(c.Key("stop"), i18n.Shared(lang, "desktop.agents.stop"), conversation.busy) {
+		label, disabled := i18n.Shared(lang, "desktop.agents.stop"), conversation.stopping
+		if state := conversation.transcript.Interaction; state != nil {
+			disabled = disabled || !state.CanStop
+			if state.Stopping {
+				label = i18n.Shared(lang, "desktop.agents.stopping")
+			}
+		}
+		if a.agentStopButton(c.Key("stop"), label, disabled) {
 			c.After(func() { a.cancelTurn(p, conversation) })
 		}
 		return

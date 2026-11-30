@@ -77,7 +77,18 @@ func (c *Client) Start(ctx context.Context, request StartRequest) (string, error
 // and anything else as a link to the file, as ACP does, and refuses the prompt when a path is not
 // there.
 func (c *Client) Prompt(ctx context.Context, session, text string, attachments []string) (uint64, error) {
+	return c.Input(ctx, session, text, attachments, "send", 0)
+}
+
+// Input sends, supplements the expected active turn, or queues the next user prompt.
+func (c *Client) Input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn uint64) (uint64, error) {
 	payload := map[string]any{"session": session, "text": text}
+	if mode != "send" {
+		payload["mode"] = mode
+	}
+	if expectedTurn != 0 {
+		payload["expectedTurn"] = expectedTurn
+	}
 	if len(attachments) > 0 {
 		attached := make([]map[string]string, len(attachments))
 		for at, path := range attachments {
@@ -86,6 +97,23 @@ func (c *Client) Prompt(ctx context.Context, session, text string, attachments [
 		payload["attachments"] = attached
 	}
 	return c.turn(ctx, "agents.prompt", payload)
+}
+
+// UpdateQueue removes one entry or resumes the queue the user stopped.
+func (c *Client) UpdateQueue(ctx context.Context, session, remove string, resume bool) error {
+	payload := map[string]any{"session": session, "resume": resume}
+	if remove != "" {
+		payload["remove"] = remove
+	}
+	return c.core.Execute(ctx, "agents.updateQueue", payload, nil)
+}
+
+// RespondQuestion answers the exact request Core still considers pending.
+func (c *Client) RespondQuestion(ctx context.Context, session, request string, answers []QuestionAnswer, cancelled bool) error {
+	if answers == nil {
+		answers = []QuestionAnswer{}
+	}
+	return c.core.Execute(ctx, "agents.respondQuestion", map[string]any{"session": session, "request": request, "answers": answers, "cancelled": cancelled}, nil)
 }
 
 // Cancel asks the backend to stop the turn in progress.

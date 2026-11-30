@@ -143,6 +143,11 @@ type agentConversation struct {
 	pasting     int
 	// busy is set while a prompt, a cancel or a close is on its way.
 	busy bool
+	// stopping and queueBusy are independent requests, so Stop stays available while input is sent.
+	stopping, queueBusy bool
+	// Question answers are view drafts keyed by the opaque request and question IDs.
+	questionDrafts    map[string]map[string]*agents.QuestionAnswer
+	questionAnswering string
 	// answering is the permission request whose answer is on its way.
 	answering string
 	// selections keeps the text selection of each entry drawn, by the entry's serial, so a
@@ -737,6 +742,22 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 	if err != nil {
 		a.backgroundFailed("agents_events", err)
 	} else {
+		for _, event := range batch.Events {
+			conversation := v.conversation(event.Session)
+			if conversation == nil || event.Sequence <= conversation.seen {
+				continue
+			}
+			// Core owns transport failures and the SDK owns handler failures. Their
+			// events supply the user-facing outcome without logging it a second time.
+			switch {
+			case event.Event.Kind == "inputResolved" && !event.Event.Accepted && event.Event.Content != nil:
+				a.notifyError(i18n.Shared(a.language(), "desktop.agents.input.rejected"))
+			case event.Event.Kind == "questionAnswered" && !event.Event.Accepted:
+				a.notifyError(i18n.Shared(a.language(), "desktop.agents.question.failed"))
+			case event.Event.Kind == "interactionFailed":
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.requestFailed", map[string]string{"reason": i18n.Shared(a.language(), "desktop.agents.reason.backendUnavailable")}))
+			}
+		}
 		applyAgentBatch(v, batch, a.now())
 		a.readAgentTitles(p)
 	}
@@ -761,6 +782,16 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		t := conversation.transcript
 		working, known := t.ActiveTurn != 0, t.AgentSessionID != ""
 		t.Apply(event.Event)
+		if event.Event.Kind == "inputResolved" && !event.Event.Accepted && event.Event.Content != nil {
+			conversation.restoreInput(event.Event.Content.Text, event.Event.Content.Attachments)
+		}
+		if event.Event.Kind == "interactionState" {
+			for request := range conversation.questionDrafts {
+				if !slices.ContainsFunc(event.Event.Questions, func(q agents.QuestionRequest) bool { return q.Request == request }) {
+					delete(conversation.questionDrafts, request)
+				}
+			}
+		}
 		conversation.timeTurns(now)
 		if event.Event.Kind == "configOptions" {
 			// The backend reports what is in force after it applied or refused a pick.
@@ -773,6 +804,9 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		case !known && t.AgentSessionID != "" && conversation.resumed:
 			// A resumed session has its title in the record already.
 			conversation.titleWanted = true
+		}
+		if !t.Live() {
+			conversation.questionDrafts = nil
 		}
 	}
 	if batch.Next > v.cursor || len(batch.Events) > 0 {
@@ -799,8 +833,50 @@ func (v *agentsState) conversation(session string) *agentConversation {
 // words or attachments.
 func (conversation *agentConversation) canSendPrompt() bool {
 	t := conversation.transcript
-	return t.Live() && t.ActiveTurn == 0 && !conversation.busy && conversation.pasting == 0 &&
+	allowed := t.ActiveTurn == 0
+	if t.Interaction != nil {
+		allowed = t.Interaction.CanPrompt
+	}
+	return t.Live() && allowed && !conversation.busy && conversation.pasting == 0 &&
 		(strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0)
+}
+
+// canInput adds only the view's draft and in-flight conditions to Core's availability.
+func (conversation *agentConversation) canInput(mode string) bool {
+	if mode == "send" {
+		return conversation.canSendPrompt()
+	}
+	t := conversation.transcript
+	if !t.Live() || t.Interaction == nil || conversation.busy || conversation.pasting != 0 ||
+		(strings.TrimSpace(conversation.prompt) == "" && len(conversation.attachments) == 0) {
+		return false
+	}
+	if mode == "steer" {
+		return t.Interaction.CanSteer
+	}
+	return mode == "queue" && t.Interaction.CanQueue
+}
+
+func (conversation *agentConversation) restoreInput(text string, attachments []agents.InputAttachment) {
+	if conversation.prompt == "" {
+		conversation.prompt = text
+	} else if text != "" {
+		conversation.prompt = text + "\n\n" + conversation.prompt
+	}
+	paths := make([]string, 0, len(attachments)+len(conversation.attachments))
+	for _, attachment := range attachments {
+		paths = append(paths, attachment.Path)
+	}
+	paths = append(paths, conversation.attachments...)
+	conversation.attachments = nil
+	conversation.attach(paths...)
+}
+
+func (a *App) sendAgentInput(p *project, conversation *agentConversation, mode string, surface actionSurface) {
+	if conversation == nil || !conversation.canInput(mode) {
+		return
+	}
+	a.submitInput(p, conversation, "agents.prompt", surface, strings.TrimSpace(conversation.prompt), slices.Clone(conversation.attachments), true, mode)
 }
 
 // sendPrompt sends the prompt field and its attachments as the conversation's next turn.
@@ -832,7 +908,11 @@ func (conversation *agentConversation) canRegenerate(prompt int) bool {
 		return false
 	}
 	entry := t.Entries[prompt]
-	return t.Live() && t.ActiveTurn == 0 && !conversation.busy && entry.Kind == agents.EntryUser && entry.Turn != 0 &&
+	allowed := t.ActiveTurn == 0
+	if t.Interaction != nil {
+		allowed = t.Interaction.CanPrompt
+	}
+	return t.Live() && allowed && !conversation.busy && entry.Kind == agents.EntryUser && entry.Turn != 0 &&
 		len(entry.Text) < agents.MaxEntryBytes && (entry.Text != "" || len(entry.Attachments) > 0)
 }
 
@@ -855,6 +935,10 @@ func (a *App) regenerate(p *project, conversation *agentConversation, turn uint6
 // prompt field's when fromField is set: the field empties at once, and a refused prompt goes back
 // into it. The prompt shows in the transcript at once.
 func (a *App) submitPrompt(p *project, conversation *agentConversation, action string, surface actionSurface, text string, attachments []string, fromField bool) {
+	a.submitInput(p, conversation, action, surface, text, slices.Clone(attachments), fromField, "send")
+}
+
+func (a *App) submitInput(p *project, conversation *agentConversation, action string, surface actionSurface, text string, attachments []string, fromField bool, mode string) {
 	if a.refuseAgent(p, "agents_prompt", nil) {
 		return
 	}
@@ -874,30 +958,35 @@ func (a *App) submitPrompt(p *project, conversation *agentConversation, action s
 			conversation.firstLine = clipRunes(filepath.Base(attachments[0]), agentTitleLength)
 		}
 	}
-	conversation.transcript.AddPrompt(text, attachments...)
+	if mode == "send" {
+		conversation.transcript.AddPrompt(text, attachments...)
+	}
 	conversation.list.ScrollToEnd()
 	kernel, session := a.agentKernel, conversation.transcript.Session
+	expected := conversation.transcript.ActiveTurn
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
-		turn, err := kernel.Prompt(ctx, session, text, attachments)
+		turn, err := kernel.Input(ctx, session, text, attachments, mode, expected)
 		return func(a *App) {
 			conversation.busy = false
 			if err != nil {
-				restored, restoredAttachments := conversation.transcript.PromptRefused()
+				if mode == "send" {
+					conversation.transcript.PromptRefused()
+				}
 				conversation.sentAt = time.Time{}
 				if fromField {
-					if conversation.prompt == "" {
-						conversation.prompt = restored
+					attached := make([]agents.InputAttachment, len(attachments))
+					for i, path := range attachments {
+						attached[i].Path = path
 					}
-					// The refused prompt's attachments go back, before any attached since.
-					since := conversation.attachments
-					conversation.attachments = nil
-					conversation.attach(slices.Concat(restoredAttachments, since)...)
+					conversation.restoreInput(text, attached)
 				}
 				a.operationFailed("agents_prompt", err)
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.promptFailed", map[string]string{"reason": a.agentFailure(err)}))
 				return
 			}
-			conversation.transcript.PromptAccepted(turn)
+			if mode == "send" {
+				conversation.transcript.PromptAccepted(turn)
+			}
 			conversation.timeTurns(a.now())
 		}
 	})
@@ -908,14 +997,28 @@ const agentPromptLimit = 1 << 20
 
 // cancelTurn asks the agent to stop the turn in progress.
 func (a *App) cancelTurn(p *project, conversation *agentConversation) {
-	if conversation == nil || conversation.transcript.ActiveTurn == 0 || !conversation.transcript.Live() {
+	if conversation == nil || conversation.stopping || conversation.transcript.ActiveTurn == 0 || !conversation.transcript.Live() {
+		return
+	}
+	if state := conversation.transcript.Interaction; state != nil && !state.CanStop {
+		return
+	}
+	if a.refuseAgent(p, "agents_cancel", nil) {
 		return
 	}
 	a.performed("agents.cancel", surfaceButton)
-	a.agentCall(p, "agents_cancel", func(ctx context.Context, kernel *agents.Client, session string) error {
+	conversation.stopping = true
+	kernel, session := a.agentKernel, conversation.transcript.Session
+	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		_, err := kernel.Cancel(ctx, session)
-		return err
-	}, conversation)
+		return func(a *App) {
+			conversation.stopping = false
+			if err != nil {
+				a.operationFailed("agents_cancel", err)
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.requestFailed", map[string]string{"reason": a.agentFailure(err)}))
+			}
+		}
+	})
 }
 
 // answerPermission answers a permission request with one of its options.
@@ -1146,6 +1249,22 @@ func (a *App) agentFailure(err error) string {
 		return i18n.Shared(lang, "desktop.agents.reason.backendUnavailable")
 	case "agents.turnInProgress":
 		return i18n.Shared(lang, "desktop.agents.reason.turnInProgress")
+	case "agents.steeringUnavailable":
+		return i18n.Shared(lang, "desktop.agents.reason.steeringUnavailable")
+	case "agents.turnChanged":
+		return i18n.Shared(lang, "desktop.agents.reason.turnChanged")
+	case "agents.queueFull":
+		return i18n.Shared(lang, "desktop.agents.reason.queueFull")
+	case "agents.turnStopping":
+		return i18n.Shared(lang, "desktop.agents.reason.turnStopping")
+	case "agents.questionNotPending":
+		return i18n.Shared(lang, "desktop.agents.reason.questionNotPending")
+	case "agents.invalidQuestionAnswer":
+		return i18n.Shared(lang, "desktop.agents.reason.invalidQuestionAnswer")
+	case "agents.inputNotQueued":
+		return i18n.Shared(lang, "desktop.agents.reason.inputNotQueued")
+	case "agents.interactionBusy":
+		return i18n.Shared(lang, "desktop.agents.reason.interactionBusy")
 	case "agents.unknownSession":
 		return i18n.Shared(lang, "desktop.agents.reason.sessionEnded")
 	case "agents.invalidResume":

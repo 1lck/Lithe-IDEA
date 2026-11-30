@@ -1946,6 +1946,200 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.stopping",
+      "description": "Stopping…",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.input.steer",
+      "description": "Send now",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.input.steerHelp",
+      "description": "Add this input to the current task when the agent supports it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.input.queue",
+      "description": "Queue next",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.input.queueHelp",
+      "description": "Run after this task finishes. Stopping or a failed task pauses the queue.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.input.waiting",
+      "description": "Waiting for agent confirmation…",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.input.rejected",
+      "description": "The agent did not accept the added input. It has been restored to the composer.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.count",
+      "description": "Queued ({count})",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "unsignedInteger"
+      }
+    },
+    {
+      "id": "desktop.agents.queue.paused",
+      "description": "Paused",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.resume",
+      "description": "Resume queue",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.remove",
+      "description": "Remove",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.attachments",
+      "description": "{count} attachments",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "unsignedInteger"
+      }
+    },
+    {
+      "id": "desktop.agents.question.ask",
+      "description": "{agent} needs your answer",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.question.count",
+      "description": "{count} pending",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "unsignedInteger"
+      }
+    },
+    {
+      "id": "desktop.agents.question.text",
+      "description": "Your answer or additional details",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.question.cancel",
+      "description": "Skip question",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.question.submit",
+      "description": "Submit answer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.question.failed",
+      "description": "The answer could not be delivered. Your draft is kept; try again.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.steeringUnavailable",
+      "description": "The agent cannot accept added input for this task. Queue it for the next turn.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.turnChanged",
+      "description": "The current task changed. Send this as a new task or queue it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.queueFull",
+      "description": "The queue is full. Remove an entry or wait for it to be sent.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.turnStopping",
+      "description": "Wait for the current task to stop.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.questionNotPending",
+      "description": "This question is already answered or no longer available.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.invalidQuestionAnswer",
+      "description": "Answer every question using its offered choices or allowed text.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.inputNotQueued",
+      "description": "This input is no longer in the queue.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.reason.interactionBusy",
+      "description": "The agent is processing another action. Try again shortly.",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2197,7 +2391,33 @@
       "desktop.agents.overview.files": "Changed files",
       "desktop.agents.overview.usage": "Usage · {percent}%",
       "desktop.agents.dockShort": "Dock",
-      "desktop.agents.drawer.close": "Close"
+      "desktop.agents.drawer.close": "Close",
+      "desktop.agents.stopping": "Stopping…",
+      "desktop.agents.input.steer": "Send now",
+      "desktop.agents.input.steerHelp": "Add this input to the current task when the agent supports it.",
+      "desktop.agents.input.queue": "Queue next",
+      "desktop.agents.input.queueHelp": "Run after this task finishes. Stopping or a failed task pauses the queue.",
+      "desktop.agents.input.waiting": "Waiting for agent confirmation…",
+      "desktop.agents.input.rejected": "The agent did not accept the added input. It has been restored to the composer.",
+      "desktop.agents.queue.count": "Queued ({count})",
+      "desktop.agents.queue.paused": "Paused",
+      "desktop.agents.queue.resume": "Resume queue",
+      "desktop.agents.queue.remove": "Remove",
+      "desktop.agents.queue.attachments": "{count} attachments",
+      "desktop.agents.question.ask": "{agent} needs your answer",
+      "desktop.agents.question.count": "{count} pending",
+      "desktop.agents.question.text": "Your answer or additional details",
+      "desktop.agents.question.cancel": "Skip question",
+      "desktop.agents.question.submit": "Submit answer",
+      "desktop.agents.question.failed": "The answer could not be delivered. Your draft is kept; try again.",
+      "desktop.agents.reason.steeringUnavailable": "The agent cannot accept added input for this task. Queue it for the next turn.",
+      "desktop.agents.reason.turnChanged": "The current task changed. Send this as a new task or queue it.",
+      "desktop.agents.reason.queueFull": "The queue is full. Remove an entry or wait for it to be sent.",
+      "desktop.agents.reason.turnStopping": "Wait for the current task to stop.",
+      "desktop.agents.reason.questionNotPending": "This question is already answered or no longer available.",
+      "desktop.agents.reason.invalidQuestionAnswer": "Answer every question using its offered choices or allowed text.",
+      "desktop.agents.reason.inputNotQueued": "This input is no longer in the queue.",
+      "desktop.agents.reason.interactionBusy": "The agent is processing another action. Try again shortly."
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2447,7 +2667,33 @@
       "desktop.agents.overview.files": "文件列表",
       "desktop.agents.overview.usage": "用量 · {percent}%",
       "desktop.agents.dockShort": "移回侧栏",
-      "desktop.agents.drawer.close": "关闭"
+      "desktop.agents.drawer.close": "关闭",
+      "desktop.agents.stopping": "正在停止…",
+      "desktop.agents.input.steer": "立即补充",
+      "desktop.agents.input.steerHelp": "将输入补充到当前任务；需要 Agent 支持。",
+      "desktop.agents.input.queue": "下一轮排队",
+      "desktop.agents.input.queueHelp": "当前任务完成后按顺序执行；停止或任务失败会暂停队列。",
+      "desktop.agents.input.waiting": "等待 Agent 确认补充…",
+      "desktop.agents.input.rejected": "Agent 未接收补充内容，已恢复到输入框。",
+      "desktop.agents.queue.count": "待发送（{count}）",
+      "desktop.agents.queue.paused": "已暂停",
+      "desktop.agents.queue.resume": "继续队列",
+      "desktop.agents.queue.remove": "移除",
+      "desktop.agents.queue.attachments": "{count} 个附件",
+      "desktop.agents.question.ask": "{agent} 需要你回答",
+      "desktop.agents.question.count": "{count} 个待回答",
+      "desktop.agents.question.text": "输入答案或补充说明",
+      "desktop.agents.question.cancel": "取消回答",
+      "desktop.agents.question.submit": "提交答案",
+      "desktop.agents.question.failed": "答案未能送达，已保留草稿，请重试。",
+      "desktop.agents.reason.steeringUnavailable": "Agent 当前无法接收补充，可改为下一轮排队。",
+      "desktop.agents.reason.turnChanged": "当前任务已变化，请重新发送或加入队列。",
+      "desktop.agents.reason.queueFull": "队列已满，请移除一条或等待发送。",
+      "desktop.agents.reason.turnStopping": "请等待当前任务停止。",
+      "desktop.agents.reason.questionNotPending": "该问题已回答或已失效。",
+      "desktop.agents.reason.invalidQuestionAnswer": "请逐项作答，使用提供的选项或允许的文字。",
+      "desktop.agents.reason.inputNotQueued": "该内容已不在队列中。",
+      "desktop.agents.reason.interactionBusy": "Agent 正在处理其他操作，请稍后重试。"
     }
   }
 }
