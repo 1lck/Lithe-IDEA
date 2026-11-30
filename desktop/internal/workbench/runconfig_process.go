@@ -8,13 +8,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shellkind"
 )
 
 // This file starts the built-in process runs: shell, PowerShell and batch scripts and
@@ -150,13 +155,28 @@ func (a *App) processRunSpec(ctx context.Context, root string, plan core.RunLaun
 		}
 		spec.Executable = executable.Path
 	case executable.Command != "":
-		searchPath, set := environment["PATH"]
+		searchPath, set := lookupEnvVar(environment, "PATH")
 		if !set {
 			searchPath = loginenv.Path()
 		}
-		spec.Executable, err = runCommandOnPath(executable.Command, searchPath)
-		if err != nil {
-			return buildprocess.Spec{}, err
+		if runtime.GOOS == "windows" && isWindowsPosixShellCommand(executable.Command) {
+			var installedShells []localshell.Choice
+			if a.listShells != nil {
+				installedShells = a.listShells()
+			}
+			exe, updatedPath, hasPath, lookupErr := resolveWindowsPosixShell(executable.Command, searchPath, installedShells)
+			if lookupErr != nil {
+				return buildprocess.Spec{}, lookupErr
+			}
+			spec.Executable = exe
+			if hasPath {
+				setWindowsPath(environment, updatedPath)
+			}
+		} else {
+			spec.Executable, err = runCommandOnPath(executable.Command, searchPath)
+			if err != nil {
+				return buildprocess.Spec{}, err
+			}
 		}
 	case executable.Toolchain != "":
 		selection, err := a.resolveToolchainSelection(ctx, root, plan.WorkingDirectory, executable.Toolchain, "")
@@ -198,6 +218,153 @@ func runCommandOnPath(name, searchPath string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%w: %s: %w", errRunProgramNotFound, name, exec.ErrNotFound)
+}
+
+func lookupEnvVar(environment map[string]string, key string) (string, bool) {
+	if value, ok := environment[key]; ok {
+		return value, true
+	}
+	if runtime.GOOS == "windows" {
+		for existingKey, value := range environment {
+			if strings.EqualFold(existingKey, key) {
+				return value, true
+			}
+		}
+	}
+	return "", false
+}
+
+func setWindowsPath(environment map[string]string, value string) {
+	for existingKey := range environment {
+		if strings.EqualFold(existingKey, "PATH") && existingKey != "PATH" {
+			delete(environment, existingKey)
+		}
+	}
+	environment["PATH"] = value
+}
+
+func isWindowsPosixShellCommand(name string) bool {
+	base := strings.TrimSuffix(strings.ToLower(name), ".exe")
+	return base == "bash" || base == "sh"
+}
+
+func isWSLWindowsLauncher(path string) bool {
+	normalized := strings.ReplaceAll(strings.ToLower(filepath.Clean(path)), "/", `\`)
+	if strings.HasSuffix(normalized, `\system32\bash.exe`) || strings.HasSuffix(normalized, `\microsoft\windowsapps\bash.exe`) {
+		return true
+	}
+	if systemRoot := os.Getenv("SystemRoot"); systemRoot != "" {
+		systemLauncher := strings.ReplaceAll(strings.ToLower(filepath.Clean(filepath.Join(systemRoot, "System32", "bash.exe"))), "/", `\`)
+		if normalized == systemLauncher {
+			return true
+		}
+	}
+	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+		storeLauncher := strings.ReplaceAll(strings.ToLower(filepath.Clean(filepath.Join(localAppData, "Microsoft", "WindowsApps", "bash.exe"))), "/", `\`)
+		if normalized == storeLauncher {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveWindowsPosixShell finds a native Windows POSIX shell (such as Git Bash or Cygwin)
+// before falling back to WSL's System32/WindowsApps bash.exe launcher, which misreads Windows
+// paths when invoked directly for process.shell runs.
+func resolveWindowsPosixShell(name, searchPath string, installedShells []localshell.Choice) (executable, updatedPath string, hasPath bool, err error) {
+	return resolveWindowsPosixShellWith(name, searchPath, installedShells, pluginhost.CommandInDirectory)
+}
+
+func resolveWindowsPosixShellWith(name, searchPath string, installedShells []localshell.Choice, commandInDir func(directory, command string) (string, error)) (executable, updatedPath string, hasPath bool, err error) {
+	entries := filepath.SplitList(searchPath)
+	var firstWSL string
+	wslIndex := -1
+	var nativePath string
+	nativeIndex := -1
+	for index, directory := range entries {
+		if directory == "" || !filepath.IsAbs(directory) {
+			continue
+		}
+		found, lookupErr := commandInDir(directory, name)
+		if lookupErr != nil {
+			continue
+		}
+		if isWSLWindowsLauncher(found) {
+			if firstWSL == "" {
+				firstWSL = found
+				wslIndex = index
+			}
+			continue
+		}
+		nativePath = found
+		nativeIndex = index
+		break
+	}
+	if nativePath == "" {
+		nativePath = fallbackWindowsPosixShell(name, installedShells, commandInDir)
+	}
+	if nativePath == "" {
+		if firstWSL != "" {
+			return firstWSL, "", false, nil
+		}
+		return "", "", false, fmt.Errorf("%w: %s: %w", errRunProgramNotFound, name, exec.ErrNotFound)
+	}
+	if nativeIndex >= 0 && (wslIndex < 0 || nativeIndex < wslIndex) {
+		return nativePath, "", false, nil
+	}
+	posixBin := nativePosixBinDirectory(nativePath, commandInDir)
+	return nativePath, prependWindowsPath(posixBin, entries), true, nil
+}
+
+func fallbackWindowsPosixShell(name string, installedShells []localshell.Choice, commandInDir func(directory, command string) (string, error)) string {
+	for _, choice := range installedShells {
+		if choice.Path == "" || strings.HasPrefix(strings.ToLower(choice.Path), "wsl:") || isWSLWindowsLauncher(choice.Path) {
+			continue
+		}
+		if shellkind.FromProgram(choice.Path) != shellkind.POSIX {
+			continue
+		}
+		dir := filepath.Dir(choice.Path)
+		if found, err := commandInDir(dir, name); err == nil && !isWSLWindowsLauncher(found) {
+			return found
+		}
+		if strings.EqualFold(filepath.Base(dir), "bin") {
+			usrBin := filepath.Clean(filepath.Join(dir, "..", "usr", "bin"))
+			if found, err := commandInDir(usrBin, name); err == nil && !isWSLWindowsLauncher(found) {
+				return found
+			}
+		}
+	}
+	return ""
+}
+
+func nativePosixBinDirectory(executable string, commandInDir func(directory, command string) (string, error)) string {
+	dir := filepath.Dir(executable)
+	if strings.EqualFold(filepath.Base(dir), "bin") {
+		usrBin := filepath.Clean(filepath.Join(dir, "..", "usr", "bin"))
+		if _, err := commandInDir(usrBin, "bash"); err == nil {
+			return usrBin
+		}
+	}
+	return dir
+}
+
+func prependWindowsPath(directory string, existing []string) string {
+	result := make([]string, 0, len(existing)+1)
+	result = append(result, directory)
+	cleaned := filepath.Clean(directory)
+	for _, entry := range existing {
+		if entry == "" {
+			continue
+		}
+		if strings.EqualFold(filepath.Clean(entry), cleaned) || slices.ContainsFunc(result, func(seen string) bool {
+			return strings.EqualFold(filepath.Clean(seen), filepath.Clean(entry))
+		}) {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return strings.Join(result, string(os.PathListSeparator))
 }
 
 // writeInlineScript writes a script saved as text where Core planned it, which must be a

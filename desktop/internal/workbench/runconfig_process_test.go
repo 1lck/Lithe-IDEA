@@ -13,6 +13,8 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -397,4 +399,118 @@ func TestUnreadablePluginRunDocumentKeepsBuiltInRunsListed(t *testing.T) {
 	h.clickNamed(text)
 	file := filepath.Join(plugins, "dev.example.engine.toml")
 	awaitStateWithin(t, h, 10*time.Second, "the unread file in the editor", func() bool { return p.docs.byPath(file) != nil })
+}
+
+func windowsTestCommandInDir(directory, command string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return pluginhost.CommandInDirectory(directory, command)
+	}
+	candidate := filepath.Join(directory, strings.TrimSuffix(command, ".exe")+".exe")
+	info, err := os.Stat(candidate)
+	if err != nil || info.IsDir() {
+		return "", exec.ErrNotFound
+	}
+	return candidate, nil
+}
+
+func writeFakeWindowsExe(t *testing.T, directory, name string) string {
+	t.Helper()
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, name)
+	if err := os.WriteFile(path, []byte("MZ"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestResolveWindowsPosixShellSkipsWSLAndPrependsNativeBin(t *testing.T) {
+	root := t.TempDir()
+	system32 := filepath.Join(root, "Windows", "System32")
+	gitUsrBin := filepath.Join(root, "Git", "usr", "bin")
+	writeFakeWindowsExe(t, system32, "bash.exe")
+	gitBash := writeFakeWindowsExe(t, gitUsrBin, "bash.exe")
+	searchPath := strings.Join([]string{system32, gitUsrBin}, string(os.PathListSeparator))
+
+	exe, updatedPath, hasPath, err := resolveWindowsPosixShellWith("bash", searchPath, nil, windowsTestCommandInDir)
+	if err != nil {
+		t.Fatalf("resolveWindowsPosixShellWith: %v", err)
+	}
+	if exe != gitBash {
+		t.Fatalf("exe = %q, want %q", exe, gitBash)
+	}
+	wantPath := strings.Join([]string{gitUsrBin, system32}, string(os.PathListSeparator))
+	if !hasPath || updatedPath != wantPath {
+		t.Fatalf("hasPath=%v updatedPath=%q, want %q", hasPath, updatedPath, wantPath)
+	}
+}
+
+func TestResolveWindowsPosixShellFallsBackToInstalledGitBash(t *testing.T) {
+	root := t.TempDir()
+	system32 := filepath.Join(root, "Windows", "System32")
+	gitBin := filepath.Join(root, "Git", "bin")
+	gitUsrBin := filepath.Join(root, "Git", "usr", "bin")
+	writeFakeWindowsExe(t, system32, "bash.exe")
+	gitBinBash := writeFakeWindowsExe(t, gitBin, "bash.exe")
+	writeFakeWindowsExe(t, gitUsrBin, "bash.exe")
+	gitUsrSh := writeFakeWindowsExe(t, gitUsrBin, "sh.exe")
+	shells := []localshell.Choice{
+		{Name: "Ubuntu", Path: "wsl:Ubuntu"},
+		{Name: "Git Bash", Path: gitBinBash},
+	}
+
+	exe, updatedPath, hasPath, err := resolveWindowsPosixShellWith("bash", system32, shells, windowsTestCommandInDir)
+	if err != nil {
+		t.Fatalf("bash fallback: %v", err)
+	}
+	if exe != gitBinBash {
+		t.Fatalf("bash exe = %q, want %q", exe, gitBinBash)
+	}
+	wantPath := strings.Join([]string{gitUsrBin, system32}, string(os.PathListSeparator))
+	if !hasPath || updatedPath != wantPath {
+		t.Fatalf("bash hasPath=%v updatedPath=%q, want %q", hasPath, updatedPath, wantPath)
+	}
+
+	shExe, shUpdatedPath, shHasPath, err := resolveWindowsPosixShellWith("sh", system32, shells, windowsTestCommandInDir)
+	if err != nil {
+		t.Fatalf("sh fallback: %v", err)
+	}
+	if shExe != gitUsrSh {
+		t.Fatalf("sh exe = %q, want %q", shExe, gitUsrSh)
+	}
+	if !shHasPath || shUpdatedPath != wantPath {
+		t.Fatalf("sh hasPath=%v updatedPath=%q, want %q", shHasPath, shUpdatedPath, wantPath)
+	}
+}
+
+func TestResolveWindowsPosixShellKeepsNativeBeforeWSLUnchanged(t *testing.T) {
+	root := t.TempDir()
+	system32 := filepath.Join(root, "Windows", "System32")
+	gitUsrBin := filepath.Join(root, "Git", "usr", "bin")
+	writeFakeWindowsExe(t, system32, "bash.exe")
+	gitBash := writeFakeWindowsExe(t, gitUsrBin, "bash.exe")
+	searchPath := strings.Join([]string{gitUsrBin, system32}, string(os.PathListSeparator))
+
+	exe, updatedPath, hasPath, err := resolveWindowsPosixShellWith("bash", searchPath, nil, windowsTestCommandInDir)
+	if err != nil {
+		t.Fatalf("resolveWindowsPosixShellWith: %v", err)
+	}
+	if exe != gitBash || hasPath || updatedPath != "" {
+		t.Fatalf("got exe=%q hasPath=%v updatedPath=%q, want %q with unchanged PATH", exe, hasPath, updatedPath, gitBash)
+	}
+}
+
+func TestResolveWindowsPosixShellFallsBackToWSLWhenNoNativeExists(t *testing.T) {
+	root := t.TempDir()
+	system32 := filepath.Join(root, "Windows", "System32")
+	wslBash := writeFakeWindowsExe(t, system32, "bash.exe")
+
+	exe, updatedPath, hasPath, err := resolveWindowsPosixShellWith("bash", system32, nil, windowsTestCommandInDir)
+	if err != nil {
+		t.Fatalf("resolveWindowsPosixShellWith: %v", err)
+	}
+	if exe != wslBash || hasPath || updatedPath != "" {
+		t.Fatalf("got exe=%q hasPath=%v updatedPath=%q, want WSL %q with unchanged PATH", exe, hasPath, updatedPath, wslBash)
+	}
 }

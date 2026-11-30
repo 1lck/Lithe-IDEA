@@ -14,7 +14,19 @@
 # LITHE_CORE_RUST_DIR=<checkout> builds against a local Lithe-core-rust checkout instead of the
 # pinned revision; see scripts/desktop/build-desktop-core.sh.
 #
-# On Windows, run it from Git Bash; MinGW-w64 provides GNU make as mingw32-make.
+# On Windows, running from Git Bash or directly with GNU make both work when Git's POSIX tools are available; MinGW-w64 provides GNU make as mingw32-make.
+
+ifeq ($(OS),Windows_NT)
+# Native Windows GNU make (MinGW/WinLibs) inherits Windows' PATH, where C:\Windows\System32
+# (WSL bash.exe) precedes Git's usr/bin. Scripts with #!/usr/bin/env bash then launch WSL bash
+# with a Windows backslash path and fail. Prepend the POSIX shell's /usr/bin when PATH uses ';'.
+ifneq (,$(findstring ;,$(PATH)))
+POSIX_BIN := $(shell cygpath -w /usr/bin 2>/dev/null)
+ifneq (,$(POSIX_BIN))
+export PATH := $(POSIX_BIN);$(PATH)
+endif
+endif
+endif
 
 SCRIPTS := ../scripts/desktop
 # go build -o writes the exact name it is given, so the Windows build needs the .exe suffix that
