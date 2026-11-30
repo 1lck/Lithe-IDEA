@@ -98,12 +98,12 @@ func TestWindowsShellsMarkTheirPromptsUnderTheToken(t *testing.T) {
 
 func TestWindowsIntegrationLeavesCommandsAndUnknownShellsUntouched(t *testing.T) {
 	for _, config := range []Config{{PromptToken: "bad';command"}, {PromptToken: "valid", Args: []string{"-Command", "echo test"}}, {}} {
-		actual := integrateWindowsShell(config, "pwsh.exe")
+		actual := integrateWindowsShell(config, "pwsh.exe", "")
 		if strings.Join(actual.Args, "|") != strings.Join(config.Args, "|") || len(actual.Env) != len(config.Env) {
 			t.Fatal("integration changed an explicit command or invalid configuration")
 		}
 	}
-	if config := integrateWindowsShell(Config{PromptToken: "valid"}, "other.exe"); len(config.Args) != 0 || len(config.Env) != 0 {
+	if config := integrateWindowsShell(Config{PromptToken: "valid"}, "other.exe", ""); len(config.Args) != 0 || len(config.Env) != 0 {
 		t.Fatal("integration modified an unknown shell")
 	}
 }
@@ -112,7 +112,7 @@ func TestWindowsIntegrationLeavesCommandsAndUnknownShellsUntouched(t *testing.T)
 // it was never needed, and a tab starts as it does in Windows Terminal.
 func TestPowerShellIntegrationKeepsTheBanner(t *testing.T) {
 	for _, program := range []string{"pwsh.exe", "powershell.exe"} {
-		args := integrateWindowsShell(Config{PromptToken: "valid"}, program).Args
+		args := integrateWindowsShell(Config{PromptToken: "valid"}, program, "").Args
 		if len(args) != 3 || strings.Join(args[:2], " ") != "-NoExit -EncodedCommand" {
 			t.Fatalf("%s arguments = %q, want -NoExit -EncodedCommand and the script, without -NoLogo", program, args)
 		}

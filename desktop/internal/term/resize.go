@@ -46,6 +46,7 @@ func (t *Terminal) reflowMain() {
 	split, prompt := t.promptSplit()
 	if prompt {
 		row := split - t.histCount
+		t.promptDrawing = false
 		if !t.promptStale || len(t.promptSaved) == 0 {
 			t.capturePromptRows(row)
 		} else {
@@ -89,7 +90,7 @@ func (t *Terminal) reflowMain() {
 			last++
 		}
 		l := t.mainLine(first)
-		width := l.contentWidth()
+		width := l.endWidth()
 		for _, a := range anchors {
 			if a.cursor && !a.moved && a.index == first {
 				width = max(width, a.col+1)
@@ -187,31 +188,46 @@ func (t *Terminal) promptSplit() (int, bool) {
 }
 
 // clearStalePrompt drops the rows a shell prompt was drawn on before a resize.
-// The shell redraws the prompt itself, and the first text it writes after the
-// resize is that redraw: clearing right then keeps the prompt and the input
-// visible while the redraw is on its way, and leaves nothing beside the new
-// prompt when it arrives. Text from a command is not affected: OSC 133 C ends
-// the prompt before the command writes.
+// The shell redraws the prompt itself, and that redraw begins at the prompt's
+// first cell: it returns the cursor to that row and column and writes the
+// prompt again. Input typed at a prompt the shell has not redrawn yet is echoed
+// at the cursor after the prompt, not there, so it must leave the prompt
+// visible instead of taking the redraw's place. A prompt or input that wraps
+// writes below the prompt's first row, which is likewise not the redraw.
+// Text from a command is not affected: OSC 133 C ends the prompt before the
+// command writes.
 func (t *Terminal) clearStalePrompt() {
 	if !t.promptStale {
 		return
 	}
-	t.promptStale = false
-	t.dropPromptRows()
 	if t.onAlt {
+		t.promptStale = false
+		t.dropPromptRows()
 		return
 	}
 	row := int(t.promptLine) - 1 - int(t.scrolled)
-	if row < 0 || row >= len(t.main.lines) {
+	start := t.promptStart
+	if t.promptCol > start && t.cols >= 2 {
+		start = min(start, t.cols-2)
+	}
+	if row < 0 || row >= len(t.main.lines) || t.cy != row || t.pend || t.cx > start {
 		return
 	}
-	last := min(t.cy, len(t.main.lines)-1)
+	rows := len(t.promptSaved)
+	t.promptStale = false
+	last := min(row+rows-1, len(t.main.lines)-1)
 	for y := row; y <= last; y++ {
 		if t.images != nil {
 			t.images.dropLine(t.main.lines[y].id)
 		}
 		t.main.lines[y] = t.recycle(t.main.lines[y])
+		// The shell's redraw replaces the display copy with the prompt row it
+		// stands for, which is not new output: the row keeps the time of the
+		// saved row it replaces, so the gutter keeps showing when the prompt
+		// appeared rather than when the resize was drawn.
+		t.main.lines[y].at = t.promptSaved[y-row].at
 	}
+	t.dropPromptRows()
 }
 
 // capturePromptRows keeps the rows from the prompt at row as the shell drew
@@ -264,6 +280,10 @@ func (t *Terminal) paintPromptLine(dst, src *line) {
 		dst.hyperlinks = &links
 	}
 	dst.wrapped = src.wrapped
+	// The copy holds the prompt the saved row drew, so it carries the saved
+	// row's time: a resize is not new output, and the gutter must not show the
+	// moment of the resize as the moment the prompt appeared.
+	dst.at = src.at
 }
 
 // dropPromptRows releases the saved prompt rows.
@@ -280,7 +300,7 @@ func (t *Terminal) dropPromptRows() {
 // mainNeedsReflow reports whether any line is wrapped or no longer fits.
 func (t *Terminal) mainNeedsReflow(total int) bool {
 	for i := 0; i < total; i++ {
-		if l := t.mainLine(i); l.wrapped || l.contentWidth() > t.cols {
+		if l := t.mainLine(i); l.wrapped || l.endWidth() > t.cols {
 			return true
 		}
 	}
@@ -305,7 +325,12 @@ func (t *Terminal) rewrap(first, last int, anchors *[3]reflowAnchor) {
 	for index := first; index <= last; index++ {
 		l := t.mainLine(index)
 		r.run = append(r.run, l)
+		// A row the line continues from is full to its edge; only the line's
+		// last row ends in padding.
 		width := l.contentWidth()
+		if index == last {
+			width = l.endWidth()
+		}
 		base := len(r.cells)
 		for i := range anchors {
 			if a := &anchors[i]; !a.moved && a.index == index {
@@ -354,6 +379,7 @@ func (t *Terminal) rewrap(first, last int, anchors *[3]reflowAnchor) {
 	}
 
 	from := 0
+	logical := r.run[0].logical
 	for k, to := range r.ends {
 		var l *line
 		if k < len(r.run) {
@@ -363,7 +389,14 @@ func (t *Terminal) rewrap(first, last int, anchors *[3]reflowAnchor) {
 			t.nextID++
 			l = &line{id: t.nextID, at: r.run[0].at}
 		}
-		l.cells = append(l.cells[:0], r.cells[from:to]...)
+		l.logical = logical
+		need := to - from
+		if cap(l.cells) < need {
+			l.cells = make([]Cell, need)
+		} else {
+			l.cells = l.cells[:need]
+		}
+		copy(l.cells, r.cells[from:to])
 		for x := range l.cells {
 			// A wide character in a one-column terminal, or half of one, cannot
 			// be shown; its cell is left blank.
@@ -407,15 +440,26 @@ func (t *Terminal) rewrap(first, last int, anchors *[3]reflowAnchor) {
 // from the oldest end; the line count since the start follows the change.
 func (t *Terminal) refillHistory(lines []*line) {
 	oldCount := t.histCount
-	if drop := len(lines) - t.histMax; drop > 0 {
+	// A reflow rebuilds the rows, so a cached row number no longer names a row.
+	t.logicalNumbers.valid = false
+	rows := len(lines)
+	if drop := rows - t.histMax; drop > 0 {
 		if t.images != nil {
 			for _, l := range lines[:drop] {
 				t.images.dropLine(l.id)
 			}
 		}
+		// A reflow can leave more rows than the history holds; the rows it
+		// drops leave from the oldest end in order, like dropOldest's do.
+		for _, l := range lines[:drop] {
+			t.noteDropped(l)
+		}
 		lines = lines[drop:]
 	}
-	t.scrolled = t.scrolled - uint64(oldCount) + uint64(len(lines))
+	// A reflow produces rows and drops them in the same step, so the rows it
+	// dropped still count as lines ever pushed: the rows after them keep the
+	// numbers they showed before the resize.
+	t.scrolled = t.scrolled - uint64(oldCount) + uint64(rows)
 	if len(lines) > 0 && t.hist == nil {
 		t.hist = make([]*line, t.histMax)
 	}
@@ -432,15 +476,19 @@ func (t *Terminal) refillHistory(lines []*line) {
 
 // trimForHistory drops l's trailing empty cells, as history stores them.
 func (l *line) trimForHistory() {
-	used := len(l.cells)
-	for used > 0 && l.cells[used-1] == (Cell{}) && l.hyperlinkAt(used-1) == 0 {
-		used--
-	}
+	used := l.historyUsed(len(l.cells))
 	l.used = used
-	if cap(l.cells) > 4*used+64 {
-		l.cells = append([]Cell(nil), l.cells[:used]...)
+	if used == 0 {
+		l.cells = nil
+	} else if cap(l.cells) > used+used/4+16 {
+		cells := make([]Cell, used)
+		copy(cells, l.cells[:used])
+		l.cells = cells
 	} else {
 		l.cells = l.cells[:used]
+	}
+	if len(l.marks) == 0 {
+		l.marks = nil
 	}
 	if l.hyperlinks != nil {
 		if used == 0 {
@@ -460,6 +508,30 @@ func (l *line) contentWidth() int {
 	for used > 0 {
 		c := l.cells[used-1]
 		if c.R != 0 || c.Attr != 0 || l.hyperlinkAt(used-1) != 0 {
+			break
+		}
+		used--
+	}
+	return used
+}
+
+// endWidth is how many leading cells of l hold anything worth keeping through a
+// reflow when l is the last row of its line: what contentWidth keeps, less the
+// blanks after the text whatever their colors and attributes. A program that
+// fills the rest of a row writes spaces to the edge (top pads its header in
+// reverse video and its rows in the default colors), which is the row's
+// width, not text: rewrapping it at a narrower width would only add rows of
+// blanks under the text. The row is still filled to the edge where it is
+// shown, as the cells that fit are kept.
+func (l *line) endWidth() int {
+	used := l.contentWidth()
+	minUsed := 0
+	if len(l.marks) > 0 {
+		minUsed = int(l.marks[len(l.marks)-1].Col) + 1
+	}
+	for used > minUsed {
+		c := l.cells[used-1]
+		if c.R != 0 && c.R != ' ' || c.Attr&(WideHead|WideTail) != 0 || l.hyperlinkAt(used-1) != 0 {
 			break
 		}
 		used--
