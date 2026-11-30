@@ -20,6 +20,34 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
+// TestVisualCommitDirectoryView captures both Commit layouts and their toolbar menu.
+func TestVisualCommitDirectoryView(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"zh-Hans", "en"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				h, _, shot := ellipsisVisual(t, gitKernel{core.NewClient()}, theme, language, "commit")
+				root := filepath.Join(t.TempDir(), "Demo")
+				gitRun(t, t.TempDir(), "init", "-b", "main", root)
+				writeTreeFiles(t, root, "src/app/main.go", "tests/main.go", "README.md")
+				gitRun(t, root, "add", ".")
+				h.openCommit(root)
+				h.pageHit("tests/main.go")
+				shot("flat")
+				h.clickNamed(h.shared("git.viewOptions"))
+				h.pageHit(h.shared("git.groupByDirectory"))
+				shot("menu")
+				h.clickNamed(h.shared("git.groupByDirectory"))
+				h.await("grouped files", func() bool {
+					_, ok := h.findPageHit("src/app/main.go")
+					f := &h.app.project.commit.files
+					return f.data != nil && f.data.grouped && f.cancel == nil && ok
+				})
+				shot("directories")
+			})
+		}
+	}
+}
+
 // TestVisualGradleFileIcons captures Gradle scripts in the Project tree in both themes.
 func TestVisualGradleFileIcons(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")

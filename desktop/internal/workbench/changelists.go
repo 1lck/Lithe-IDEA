@@ -245,6 +245,7 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 	}
 	g.tree = newTreeStatus(p.root, g.status)
 	p.git = g
+	p.commit.files.invalidate()
 	a.syncChangeListSettings(p)
 	p.lists.statusGen++
 	a.queueChangeLists(p, changeListJob{})
@@ -315,6 +316,9 @@ func (a *App) nextChangeListJob(p *project) {
 // action that failed leaves the lists as they were, and its caller reports it.
 func (a *App) applyChangeLists(p *project, root string, statusGen int, job changeListJob, answer changeListAnswer, err error) {
 	l := &p.lists
+	if l.inUse() || (!l.hidden && changeListsInUse(answer.state)) {
+		p.commit.files.invalidate()
+	}
 	if err != nil {
 		if job.action == nil {
 			l.failed, l.members, l.scope = err, nil, nil

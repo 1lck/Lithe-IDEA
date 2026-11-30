@@ -40,10 +40,7 @@ func (a *App) clickChangeRow(p *project, change core.GitChange, mods gfx.Modifie
 	case mods&gfx.ModifierShift != 0:
 		action = core.ExtendRow(change.Path)
 	}
-	rows := make([]string, len(p.git.status.Changes))
-	for i, c := range p.git.status.Changes {
-		rows[i] = c.Path
-	}
+	rows := p.selectableCommitPaths()
 	selection := core.RowSelection{Anchor: l.anchor}
 	for at := range l.selected {
 		selection.Marked = append(selection.Marked, at)
@@ -67,6 +64,28 @@ func (a *App) clickChangeRow(p *project, change core.GitChange, mods gfx.Modifie
 		}
 	}
 	l.anchor = result.Selection.Anchor
+}
+
+// A range follows the displayed sections and omits files hidden by a fold. Only
+// the workspace repository's changes support ChangeList multi-selection.
+func (p *project) selectableCommitPaths() []string {
+	f := &p.commit.files
+	if f.data == nil || f.visible == nil {
+		rows := make([]string, len(p.git.status.Changes))
+		for i, change := range p.git.status.Changes {
+			rows[i] = change.Path
+		}
+		return rows
+	}
+	rows := make([]string, 0, len(f.visible))
+	for _, i := range f.visible {
+		r := f.data.rows[i]
+		section := &f.data.sections[r.section]
+		if r.kind == commitFileLeaf && (section.repo == nil || section.repo.Role == core.RepositoryWorkspace) {
+			rows = append(rows, section.changes[r.file].Path)
+		}
+	}
+	return rows
 }
 
 // changeListBatchMenu declares the batch items of a selected change's menu: how many changes the

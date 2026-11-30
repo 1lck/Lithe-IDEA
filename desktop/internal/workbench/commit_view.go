@@ -113,6 +113,19 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 			first := changes[0]
 			c.After(func() { a.openChange(p, first, surfaceButton) })
 		}
+		button, clicked := a.gitToolButton(c, i18n.Shared(lang, "git.viewOptions"), icons.Ellipsis, a.commitView.viewOptionsOpen, false)
+		if clicked {
+			a.commitView.viewOptionsOpen = !a.commitView.viewOptionsOpen
+		}
+		ui.Menu(c, button, &a.commitView.viewOptionsOpen, func(menu *ui.MenuItems) {
+			grouped := a.settings.GitChangesFolderView
+			if menu.Item(i18n.Shared(lang, "git.groupByDirectory")).Chosen(grouped).Clicked() && !grouped {
+				c.After(func() { a.setCommitDirectoryView(p, true) })
+			}
+			if menu.Item(i18n.Shared(lang, "git.flatList")).Chosen(!grouped).Clicked() && grouped {
+				c.After(func() { a.setCommitDirectoryView(p, false) })
+			}
+		})
 		ui.Spacer(c)
 		if branch := p.git.branch(); branch != "" {
 			ui.Text(c, branch).Muted().Ellipsis().Shrink(1)
@@ -149,36 +162,30 @@ func (a *App) drawCommitStatus(c ui.C, p *project) bool {
 // drawCommitChanges declares the change list: one checkbox for the whole list, then every
 // change with its own.
 func (a *App) drawCommitChanges(c ui.C, p *project) ui.Box {
-	cs, t := &p.commit, a.text.Commit
-	changes := p.git.status.Changes
+	t := a.text.Commit
 	return ui.Column(c).FillWidth().Clip().Children(func() {
 		a.drawRebaseBanner(c, p)
 		a.drawGitOperationBanner(c, p)
-		if p.lists.inUse() {
-			a.drawChangeListSections(c, p)
+		workspace := !p.lists.inUse() && p.workspaceMode()
+		if workspace && !p.nested.grouped {
+			a.gitEmpty(c, a.text.Git.Loading)
 			return
 		}
-		if p.workspaceMode() {
-			a.drawRepositoryChanges(c, p)
-			return
-		}
-		if len(changes) == 0 {
+		if !p.lists.inUse() && ((!workspace && len(p.git.status.Changes) == 0) || (workspace && len(p.nested.groups.Groups) == 0)) {
 			ui.Column(c).Fill().Center().Gap(8).Children(func() {
 				ui.Icon(c, icons.Check).Size(20, 20).Color(a.colors.Success)
 				ui.Text(c, t.Clean).Color(a.colors.Subtle)
 			})
 			return
 		}
-		a.drawChangeRows(c, t.ChangeList, t.Files(fileCount(changes)), changes, cs.busy,
-			func() { a.stageAll(p, surfaceButton) },
-			func(change core.GitChange) { a.drawCommitChange(c, p, change, a.changeRowIndent()) })
+		a.drawCommitFiles(c, p)
 	})
 }
 
 // drawCommitChange declares the row of one change of the project's repository, indent from the
 // left.
-func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent float32) {
-	toggled, opened, clicked, mods := a.drawChangeRow(c, change, p.commit.busy, p.lists.selected[change.Path], indent, func(rowC ui.C) func(*ui.MenuItems) {
+func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent float32, showPath bool) {
+	toggled, opened, clicked, mods := a.drawChangeRow(c, change, p.commit.busy, p.lists.selected[change.Path], indent, showPath, func(rowC ui.C) func(*ui.MenuItems) {
 		return a.changeMenuItems(rowC, p, change)
 	})
 	if clicked && !toggled {
@@ -238,7 +245,7 @@ func (a *App) treeCheckbox(c ui.C, value *bool, label string) ui.Box {
 // drawChangeRow declares the row of one change: its checkbox, its icon, its name and folder,
 // and whether it is staged, indent from the left, with the context menu menu builds. It reports a
 // click on the checkbox and a double click on the row.
-func (a *App) drawChangeRow(c ui.C, change core.GitChange, busy, selected bool, indent float32, menu func(ui.C) func(*ui.MenuItems)) (toggled, opened, clicked bool, mods gfx.Modifiers) {
+func (a *App) drawChangeRow(c ui.C, change core.GitChange, busy, selected bool, indent float32, showPath bool, menu func(ui.C) func(*ui.MenuItems)) (toggled, opened, clicked bool, mods gfx.Modifiers) {
 	t := a.text.Commit
 	state, label := t.UnstagedState, t.StageFile(change.Path)
 	switch {
@@ -270,7 +277,11 @@ func (a *App) drawChangeRow(c ui.C, change core.GitChange, busy, selected bool, 
 		}
 		ui.Icon(c, icon).Size(14, 14).Color(a.colors.Subtle)
 		ui.Text(c, name).Color(tint).Ellipsis().Shrink(0).MaxWidth(320)
-		ui.Text(c, strings.TrimSuffix(dir, "/")).Muted().Ellipsis().Grow(1)
+		if showPath {
+			ui.Text(c, strings.TrimSuffix(dir, "/")).Muted().Ellipsis().Grow(1)
+		} else {
+			ui.Spacer(c)
+		}
 		// A summarized untracked directory stands for its files: its count is shown beside it
 		// (matrix git-large-untracked-directories).
 		if change.UntrackedFileCount > 0 {
