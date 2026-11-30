@@ -71,9 +71,8 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, r commitFileRow) {
 			PadSides(0, 8, 0, indent)
 	case commitFolder:
 		key := f.data.folderKey(r)
-		args := map[string]string{"name": r.dir}
-		collapse := i18n.SharedFormat(lang, "git.log.collapse", args)
-		expand := i18n.SharedFormat(lang, "git.log.expand", args)
+		collapse := i18n.SharedFormat(lang, "git.log.collapse", map[string]string{"name": r.dir})
+		expand := i18n.SharedFormat(lang, "git.log.expand", map[string]string{"name": r.dir})
 		name := path.Base(r.dir)
 		ui.Row(c.Key(r.dir)).FillWidth().Items(ui.Center).Gap(changeTreeGap).PadSides(0, 8, 0, indent).Children(func() {
 			if a.drawChangeTreeFold(c, f.closed[key], collapse, expand) {
