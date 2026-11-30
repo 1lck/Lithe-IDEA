@@ -143,6 +143,32 @@ func TestResizeKeepsTheTopOfAScreenThatIsNotFull(t *testing.T) {
 	expectCursor(t, terminal, 2, 1)
 }
 
+// Erase in display keeps the wiped rows in the scrollback, so they are still
+// there with the wheel. Growing the window with the cursor anywhere but the
+// bottom row adds the rows below the live screen instead of pulling that
+// history back in: toggling a side panel must not put a screen a shell cleared
+// back on display. The bottom row is the exception, because there a shrink had
+// pushed the rows above the cursor into history and growth takes them back.
+func TestResizeDoesNotBringClearedRowsBackOntoTheScreen(t *testing.T) {
+	terminal := New(20, 4, 100)
+	feed(terminal, "one\r\ntwo\r\nthree\r\n$ ")
+	feed(terminal, "\x1b[H\x1b[2J$ ")
+	if got := terminal.Scrollback(); got != 4 {
+		t.Fatalf("scrollback = %d, want the four cleared rows", got)
+	}
+	terminal.Resize(20, 8)
+	expectText(t, terminal, "$")
+	expectCursor(t, terminal, 2, 0)
+	if !terminal.Scroll(4) {
+		t.Fatal("the cleared rows are no longer reachable with the wheel")
+	}
+	for y, want := range []string{"one", "two", "three", "$"} {
+		if got := terminal.RowText(y); got != want {
+			t.Errorf("scrollback row %d = %q, want %q", y, got, want)
+		}
+	}
+}
+
 func TestResizeMovesAWideCharacterThatWouldStraddleTheEdge(t *testing.T) {
 	terminal := newTerm(6, 2)
 	feed(terminal, "ab世")
@@ -255,5 +281,40 @@ func TestResizeClampsASavedCursorTheShrunkScreenDoesNotHave(t *testing.T) {
 	checkInvariants(t, terminal)
 	if terminal.cy > terminal.rows-1 || terminal.cx > terminal.cols-1 {
 		t.Fatalf("restored cursor %d,%d is not on a %dx%d screen", terminal.cx, terminal.cy, terminal.cols, terminal.rows)
+	}
+}
+
+// A program that fills the rest of a row writes spaces to the edge: top pads
+// its column header in reverse video and each process row in the default
+// colors, then erases to the end of the line. That padding is the row's width,
+// not text, so narrowing the terminal rewraps only the text: no row of blanks
+// is added under each process row and no reverse-video stub under the header,
+// while the header stays filled to the edge of the rows it is shown on (#1824).
+func TestResizeDoesNotRewrapTheBlanksAProgramFilledARowWith(t *testing.T) {
+	const tail = "\x1b(B\x1b[m\x1b[39;49m\x1b[K\r\n"
+	pad := func(text string) string { return text + strings.Repeat(" ", 30-len(text)) }
+	input := "\x1b[7m" + pad("  PID USER     COMMAND") + tail +
+		"\x1b(B\x1b[m" + pad("    1 root     systemd") + tail +
+		"\x1b(B\x1b[m" + pad("    2 root     kthreadd") + tail + "$ "
+	for _, chunk := range []int{1, 7, len(input)} {
+		terminal := New(30, 8, 20)
+		for at := 0; at < len(input); at += chunk {
+			feed(terminal, input[at:min(at+chunk, len(input))])
+		}
+		terminal.Resize(24, 8)
+		expectText(t, terminal, "  PID USER     COMMAND\n    1 root     systemd\n    2 root     kthreadd\n$")
+		expectCursor(t, terminal, 2, 3)
+		for x, c := range terminal.Row(0).Cells {
+			if c.Attr&Inverse == 0 {
+				t.Fatalf("chunk %d: the header's reverse video stops at column %d of 24", chunk, x)
+			}
+		}
+		// The header's text no longer fits: it wraps, and only its text does.
+		terminal.Resize(12, 8)
+		expectText(t, terminal, "  PID USER\n   COMMAND\n    1 root\n   systemd\n    2 root\n   kthreadd\n$")
+		if terminal.Row(1).Wrapped || !terminal.Row(0).Wrapped {
+			t.Fatalf("chunk %d: the header wraps into %v rows", chunk, []bool{terminal.Row(0).Wrapped, terminal.Row(1).Wrapped})
+		}
+		checkInvariants(t, terminal)
 	}
 }

@@ -48,7 +48,7 @@ func (v *View) moveInputCursor(position term.Position) bool {
 	if moves < 0 {
 		key, moves = gfx.KeyLeft, -moves
 	}
-	press := term.EncodeKey(key, 0, "", v.screen.Modes().AppCursorKeys)
+	press := term.EncodeKey(key, 0, "", v.screen.Modes().AppCursorKeys, term.DeleteByte)
 	v.sendInput(bytes.Repeat(press, moves))
 	return true
 }
