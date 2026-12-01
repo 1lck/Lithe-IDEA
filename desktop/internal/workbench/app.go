@@ -18,6 +18,7 @@ import (
 	"errors"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -335,6 +336,10 @@ type Options struct {
 	// Launches are the launches later starts hand to this process, which holds the claim;
 	// nil when another copy holds it or none could be made (launch_handoff.go).
 	Launches *LaunchInbox
+	// NewWindow says this process shows another window beside one already open (Open in New
+	// Window): it opens at the size the last window was left at, but where the system puts it
+	// rather than over that window.
+	NewWindow bool
 	// Languages are the system's preferred languages, most preferred first; nil asks
 	// the system.
 	Languages []string
@@ -427,10 +432,20 @@ type settings struct {
 	WindowWidth     int  `json:"windowWidth,omitempty"`
 	WindowHeight    int  `json:"windowHeight,omitempty"`
 	WindowMaximized bool `json:"windowMaximized,omitempty"`
+	// WindowOrigin is where the user last left the workbench window's content area on screen,
+	// which the next one opens at; nil lets the system place it.
+	WindowOrigin *windowplace.Origin `json:"windowOrigin,omitempty"`
 	// SettingsWindowWidth and SettingsWindowHeight are the size the user last gave the settings
-	// window, which the next one opens at; zero opens it at its default size.
-	SettingsWindowWidth  int `json:"settingsWindowWidth,omitempty"`
-	SettingsWindowHeight int `json:"settingsWindowHeight,omitempty"`
+	// window, which the next one opens at; zero opens it at its default size. The fields after
+	// them are the rest of how it was left (settingswindow.WindowState): where it was on screen,
+	// nil for where the system puts it; whether it was maximized; and the page it showed, with
+	// the plugin page under it, which a window opened from no particular page opens on.
+	SettingsWindowWidth      int                 `json:"settingsWindowWidth,omitempty"`
+	SettingsWindowHeight     int                 `json:"settingsWindowHeight,omitempty"`
+	SettingsWindowOrigin     *windowplace.Origin `json:"settingsWindowOrigin,omitempty"`
+	SettingsWindowMaximized  bool                `json:"settingsWindowMaximized,omitempty"`
+	SettingsWindowPage       string              `json:"settingsWindowPage,omitempty"`
+	SettingsWindowPluginPage string              `json:"settingsWindowPluginPage,omitempty"`
 	// MarketplaceSources are the custom plugin index URLs the user added, in the order they were added.
 	MarketplaceSources []string `json:"marketplaceSources,omitempty"`
 	// AutoUpdatePlugins lets approved marketplace plugins update with unchanged grants.
@@ -706,8 +721,10 @@ type App struct {
 	kernel                 Kernel
 	store                  *store.Store
 	// startupPath is the project folder the window opens once it exists (Options.OpenPath).
-	startupPath      string
-	startupFile      string
+	startupPath string
+	startupFile string
+	// newWindow is Options.NewWindow.
+	newWindow        bool
 	documentOnly     bool
 	documentCommands map[string]bool
 	now              func() time.Time
@@ -1035,6 +1052,7 @@ func New(options Options) *App {
 		startupPath:          options.OpenPath,
 		startupFile:          options.OpenFile,
 		launches:             options.Launches,
+		newWindow:            options.NewWindow,
 		documentOnly:         options.OpenFile != "",
 		now:                  now,
 		systemLanguage:       i18n.Detect(languages),

@@ -809,7 +809,7 @@ func (a *App) gearMenu(c ui.C, anchor ui.Box, beside bool) {
 		if a.aiWindow != nil && menu.Item(i18n.Shared(a.language(), "desktop.agents.manage")).Clicked() {
 			c.After(func() {
 				a.performed("agents.manage", surfaceMenu)
-				a.openAIWindow(aiwindow.PageSessions)
+				a.openAIWindow(aiwindow.PageLast)
 			})
 		}
 		a.legacyImportMenuItem(c, menu)

@@ -7,6 +7,8 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
+	"github.com/vivaui/viva/gfx"
 )
 
 // TestWorkbenchWindowOpensAtSavedSizeAndMaximizedState covers where a new workbench window
@@ -284,5 +286,48 @@ func TestWorkbenchWindowSizeSurvivesOtherProjectTabSave(t *testing.T) {
 	}
 	if h.app.settings.WindowWidth != 1560 || h.app.settings.WindowHeight != 940 {
 		t.Fatalf("first tab kept stale window size %dx%d, want 1560x940", h.app.settings.WindowWidth, h.app.settings.WindowHeight)
+	}
+}
+
+// TestWorkbenchWindowReopensWhereTheLastOneWasLeft covers the window's place on screen: a move
+// is saved once, as the window closes, the next window opens there, and a window opened beside
+// one already open (Open in New Window) is placed by the system instead of over it.
+func TestWorkbenchWindowReopensWhereTheLastOneWasLeft(t *testing.T) {
+	st := store.At(t.TempDir())
+	if err := st.Save(settingsFile, settings{Theme: themeDark}); err != nil {
+		t.Fatal(err)
+	}
+	open := func(newWindow bool) *harness {
+		return newHarnessWithOptions(t, Options{
+			Kernel:    &testKernel{Client: core.NewClient()},
+			Store:     st,
+			Languages: []string{"zh-Hans"},
+			NewWindow: newWindow,
+		})
+	}
+	h := open(false)
+	if h.config.Origin != nil {
+		t.Fatalf("a first window opens at %v, want where the system puts it", h.config.Origin)
+	}
+	if err := h.driver.MoveWindow(220, 140); err != nil {
+		t.Fatal(err)
+	}
+	h.driver.Close()
+	h.app.shutdownSessions()
+	var saved settings
+	if found, err := st.Load(settingsFile, &saved); err != nil || !found {
+		t.Fatalf("load saved settings after close: found=%v err=%v", found, err)
+	}
+	if saved.WindowOrigin == nil || *saved.WindowOrigin != (windowplace.Origin{X: 220, Y: 140}) {
+		t.Fatalf("saved origin = %v, want (220, 140)", saved.WindowOrigin)
+	}
+
+	reopened := open(false)
+	if reopened.config.Origin == nil || *reopened.config.Origin != (gfx.Point{X: 220, Y: 140}) {
+		t.Fatalf("the next window opens at %v, want (220, 140)", reopened.config.Origin)
+	}
+	beside := open(true)
+	if beside.config.Origin != nil {
+		t.Fatalf("a window opened beside another opens at %v, want where the system puts it", beside.config.Origin)
 	}
 }
