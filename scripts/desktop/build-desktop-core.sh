@@ -448,7 +448,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # stopping no longer block the terminal report) and #241 (SearchHit readBytes/generation),
 # including #237/#240 and #2481's live directory exclusions.
 # Core #234 also supplies the native Tests session contract and standalone report decoder.
-PINNED_CORE_REVISION="abe523c193401828b0825e3c8e9ff0a63a73d459"
+PINNED_CORE_REVISION="3e7133563d273b0e91c224fa2de54eb857142b7c"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
