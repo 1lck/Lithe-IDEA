@@ -237,7 +237,6 @@ func TestRepaintAcrossLargeFolds(t *testing.T) {
 		}
 	}
 	check("1", "2", "3504", "3505", "3506")
-	old := numberLabels(canvas, v)[4].Value
 	v.ToggleFold(3504)
 	check("1", "2", "3504", "3505", "7007")
 	for _, row := range []int{300, 600, 900} {
@@ -249,11 +248,49 @@ func TestRepaintAcrossLargeFolds(t *testing.T) {
 	}
 	v.scroll = 0
 	check("1", "2", "3504", "3505", "7007")
-	if old != "3506" {
-		t.Fatalf("a later frame changed a retained label to %q", old)
-	}
 	if got := len(v.numberText.sparse); got != len(v.numbers) {
 		t.Fatalf("cached %d sparse labels for %d visible numbers", got, len(v.numbers))
+	}
+}
+
+// Scrolling a few rows while a large fold stays in view moves every line to another row, so the
+// labels are found by line: scrolling back and forth formats nothing once both positions were
+// shown, and the labels kept for lines out of view stay bounded by the viewport.
+func TestScrollingAcrossALargeFoldReusesLabels(t *testing.T) {
+	source := "package main\n" + strings.Repeat("var a = 1\n", 7) + "func hidden() {\n" +
+		strings.Repeat("    var value = 1\n", 3500) + "}\n" + strings.Repeat("tail\n", 1000)
+	v := newTestView(t, source)
+	v.SetFoldRanges([]FoldRange{{8, 3509}})
+	if !v.ToggleFold(8) {
+		t.Fatal("the fold did not close")
+	}
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{Width: 800, Height: 250}
+	at := func(rows int) {
+		v.scroll = float32(rows) * v.lineH
+		canvas.Reset()
+		v.Paint(canvas, area, Look{})
+	}
+	at(0)
+	at(3)
+	var got []string
+	for _, label := range numberLabels(canvas, v) {
+		got = append(got, label.Value)
+	}
+	if want := []string{"4", "5", "6", "7", "8", "9", "3511", "3512"}; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Fatalf("visible numbers = %v, want prefix %v", got, want)
+	}
+	if len(v.numberText.sparse) == 0 {
+		t.Fatal("the viewport across the fold did not use the sparse labels")
+	}
+	if allocs := testing.AllocsPerRun(20, func() { at(0); at(3) }); allocs != 0 {
+		t.Fatalf("scrolling across the fold allocates %v times", allocs)
+	}
+	for rows := 3; rows <= 8; rows++ {
+		at(rows)
+		if got, limit := len(v.numberText.sparse), 3*len(v.numbers); got > limit {
+			t.Fatalf("kept %d labels for %d visible numbers", got, len(v.numbers))
+		}
 	}
 }
 

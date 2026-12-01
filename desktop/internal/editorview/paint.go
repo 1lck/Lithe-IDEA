@@ -339,7 +339,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	if len(points) > 0 && len(v.numbers) > 0 {
 		point = v.gutter.breakpointFrom(v.numbers[0].line)
 	}
-	var sparse []cachedLineNumber
+	var sparse []string
 	if !v.presentation.HideLineNumbers && !v.decor.labelled {
 		sparse = v.numberText.sparseLabels(v.numbers)
 	}
@@ -356,7 +356,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		}
 		var label string
 		if sparse != nil {
-			label = sparse[i].label
+			label = sparse[i]
 		} else {
 			label = v.lineLabel(number.line)
 		}
@@ -430,44 +430,69 @@ type lineNumbers struct {
 	from int
 	// text is the numbers of the window's lines, counted from 1, and ends where each ends in
 	// text; buf is where text is formatted.
-	text   string
-	ends   []int32
-	buf    []byte
+	text string
+	ends []int32
+	buf  []byte
+	// sparse holds labels by ascending line for viewports one window cannot cover: the lines
+	// in view now and recently, so scrolling back and forth formats nothing. spare is the
+	// buffer the next frame merges into, labels the current frame's label for each row and
+	// frame counts the frames that used sparse.
 	sparse []cachedLineNumber
+	spare  []cachedLineNumber
+	labels []string
+	frame  uint32
 }
 
 type cachedLineNumber struct {
 	line  int
 	label string
+	// frame is the last frame that showed line.
+	frame uint32
 }
 
-// sparseLabels supplies immutable labels only when one aligned window cannot hold the
-// visible lines. Each slot belongs to a visible row, so scrolling never accumulates labels.
-func (n *lineNumbers) sparseLabels(rows []gutterNumber) []cachedLineNumber {
-	if len(rows) > 0 {
-		first := rows[0].line
-		if rows[len(rows)-1].line < first-first%numberStep+numberSpan {
-			rows = nil // The continuous window covers this viewport.
-		}
-	}
-	if len(rows) == 0 {
-		n.sparse = nil
+// sparseLabels supplies immutable labels, one per row, only when one aligned window cannot
+// hold the visible lines. A label is matched by line rather than by row, so lines that move
+// to other rows keep their strings. Lines out of view are kept while they fit in three times
+// the rows, then those not shown in this or the previous frame are dropped, which bounds the
+// cache by the viewport.
+func (n *lineNumbers) sparseLabels(rows []gutterNumber) []string {
+	if len(rows) == 0 || rows[len(rows)-1].line < rows[0].line-rows[0].line%numberStep+numberSpan {
+		// The continuous window covers this viewport.
+		n.sparse, n.spare, n.labels = nil, nil, nil
 		return nil
 	}
-	for i, row := range rows {
-		if i < len(n.sparse) && n.sparse[i].line == row.line {
-			continue
+	n.frame++
+	old, merged, labels := n.sparse, n.spare[:0], n.labels[:0]
+	j := 0
+	for _, row := range rows {
+		for j < len(old) && old[j].line < row.line {
+			merged = append(merged, old[j])
+			j++
 		}
-		entry := cachedLineNumber{line: row.line, label: strconv.Itoa(row.line + 1)}
-		if i == len(n.sparse) {
-			n.sparse = append(n.sparse, entry)
+		entry := cachedLineNumber{line: row.line, frame: n.frame}
+		if j < len(old) && old[j].line == row.line {
+			entry.label = old[j].label
+			j++
 		} else {
-			n.sparse[i] = entry
+			entry.label = strconv.Itoa(row.line + 1)
 		}
+		merged = append(merged, entry)
+		labels = append(labels, entry.label)
 	}
-	clear(n.sparse[len(rows):])
-	n.sparse = n.sparse[:len(rows)]
-	return n.sparse
+	merged = append(merged, old[j:]...)
+	if len(merged) > 3*len(rows) {
+		kept := merged[:0]
+		for _, entry := range merged {
+			if n.frame-entry.frame <= 1 {
+				kept = append(kept, entry)
+			}
+		}
+		clear(merged[len(kept):])
+		merged = kept
+	}
+	clear(old)
+	n.sparse, n.spare, n.labels = merged, old[:0], labels
+	return labels
 }
 
 // number is the number of line, counted from 0, as the gutter shows it: part of the window's
