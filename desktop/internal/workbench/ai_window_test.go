@@ -158,6 +158,9 @@ func TestAIWindowResumesInTheTabOfTheSessionsFolder(t *testing.T) {
 	if !h.app.agentsView.starting {
 		t.Fatal("the tab of the session's folder did not start the agent")
 	}
+	if !h.app.chrome.isOpen(catalogIndex[itemAgents]) {
+		t.Fatal("the tab of the session's folder did not show the Agent tool window")
+	}
 	h.settleTabs()
 	if got := startedSessions(t, kernel); len(got) != 1 || got[0] != [2]string{h.app.project.root, "recorded-1"} {
 		t.Fatalf("starts = %v, want recorded-1 resumed in %s", got, alpha)
@@ -195,6 +198,9 @@ func TestAIWindowOpensTheSessionsFolderInANewTabAndResumesThere(t *testing.T) {
 	}
 	if tab.pendingResume.resume.SessionID != "" {
 		t.Fatalf("pending = %+v after the resume", tab.pendingResume)
+	}
+	if !tab.chrome.isOpen(catalogIndex[itemAgents]) {
+		t.Fatal("the new tab did not show the Agent tool window the session resumed in")
 	}
 }
 

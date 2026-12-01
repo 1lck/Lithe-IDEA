@@ -1367,8 +1367,8 @@
       ]
     },
     {
-      "id": "desktop.agents.record.loadMore",
-      "description": "Button that reads the next messages of a recorded session",
+      "id": "desktop.agents.record.full",
+      "description": "Message when a resumed conversation shows as much of its recorded session as it holds",
       "platforms": [
         "desktop"
       ]
@@ -2126,7 +2126,6 @@
       "desktop.agents.history.previewPrefix": "{role}:",
       "desktop.agents.record.back": "Back to History",
       "desktop.agents.record.loading": "Reading the session…",
-      "desktop.agents.record.loadMore": "Load More",
       "desktop.agents.record.fromStart": "View from the Start",
       "desktop.agents.record.messages": "Session messages",
       "desktop.agents.record.tool": "Tool",
@@ -2197,7 +2196,8 @@
       "desktop.agents.overview.files": "Changed files",
       "desktop.agents.overview.usage": "Usage · {percent}%",
       "desktop.agents.dockShort": "Dock",
-      "desktop.agents.drawer.close": "Close"
+      "desktop.agents.drawer.close": "Close",
+      "desktop.agents.record.full": "Earlier messages of this session are not shown here. Open the session from History to read them."
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2376,7 +2376,6 @@
       "desktop.agents.history.previewPrefix": "{role}：",
       "desktop.agents.record.back": "返回历史",
       "desktop.agents.record.loading": "正在读取会话内容…",
-      "desktop.agents.record.loadMore": "加载更多",
       "desktop.agents.record.fromStart": "从头查看",
       "desktop.agents.record.messages": "会话消息",
       "desktop.agents.record.tool": "工具",
@@ -2447,7 +2446,8 @@
       "desktop.agents.overview.files": "文件列表",
       "desktop.agents.overview.usage": "用量 · {percent}%",
       "desktop.agents.dockShort": "移回侧栏",
-      "desktop.agents.drawer.close": "关闭"
+      "desktop.agents.drawer.close": "关闭",
+      "desktop.agents.record.full": "这个会话更早的消息不在这里显示。从“历史”打开会话即可查看。"
     }
   }
 }

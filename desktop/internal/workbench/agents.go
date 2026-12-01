@@ -162,15 +162,19 @@ type agentConversation struct {
 	turnTimes map[uint64]agentTurnTime
 	timed     uint64
 	sentAt    time.Time
-	// pruned is the serial of the oldest entry when the per-entry state was last pruned.
-	pruned uint64
+	// pruned and prunedCount are the serial of the first entry and how many entries there were
+	// when the per-entry state was last pruned.
+	pruned      uint64
+	prunedCount int
 	// title is the agent's own title of the session, read from its session record; firstLine is
 	// the first line of the first prompt, which names the conversation until the agent's title
 	// is known. Neither is logged.
 	title, firstLine string
 	// resumed is set for a conversation that resumes a recorded session, whose title can be read
 	// at once.
-	resumed bool
+	resumed  bool
+	history  *agentRecord
+	resumeID string
 	// titleWanted asks for the title to be read again; titleReading is set while a read runs.
 	titleWanted, titleReading bool
 
@@ -250,38 +254,58 @@ func (conversation *agentConversation) selection(serial uint64) *ui.TextSelectio
 }
 
 // pruneSelections forgets the selections, reply views, opened tool calls and turn times of the
-// entries the transcript dropped to keep its bounds.
+// entries the transcript no longer holds: those dropped to keep its bounds, and recorded ones it
+// read again. Earlier recorded pages come in front of the entries with later serials, so what it
+// holds is looked up rather than compared with its first serial.
 func (conversation *agentConversation) pruneSelections() {
 	entries := conversation.transcript.Entries
-	if len(entries) == 0 || entries[0].Serial == conversation.pruned {
+	first := uint64(0)
+	if len(entries) > 0 {
+		first = entries[0].Serial
+	}
+	if first == conversation.pruned && len(entries) == conversation.prunedCount {
 		return
 	}
-	oldest := entries[0].Serial
-	conversation.pruned = oldest
-	if turn := entries[0].Turn; turn != 0 {
-		for each := range conversation.turnTimes {
-			if each < turn {
-				delete(conversation.turnTimes, each)
-			}
+	conversation.pruned, conversation.prunedCount = first, len(entries)
+	serials := make(map[uint64]bool, len(entries))
+	turns := map[uint64]bool{}
+	oldestLive := uint64(0)
+	for _, entry := range entries {
+		serials[entry.Serial] = true
+		turns[entry.Turn] = true
+		if entry.Turn != 0 && !agents.RecordedTurn(entry.Turn) && (oldestLive == 0 || entry.Turn < oldestLive) {
+			oldestLive = entry.Turn
 		}
-		for each := range conversation.unfolded {
-			if each < turn {
-				delete(conversation.unfolded, each)
-			}
+	}
+	// A live turn the window started timing may have no entry yet.
+	gone := func(turn uint64) bool {
+		if turns[turn] {
+			return false
+		}
+		return agents.RecordedTurn(turn) || (oldestLive != 0 && turn < oldestLive)
+	}
+	for each := range conversation.turnTimes {
+		if gone(each) {
+			delete(conversation.turnTimes, each)
+		}
+	}
+	for each := range conversation.unfolded {
+		if gone(each) {
+			delete(conversation.unfolded, each)
 		}
 	}
 	for serial := range conversation.folded {
-		if serial < oldest {
+		if !serials[serial] {
 			delete(conversation.folded, serial)
 		}
 	}
 	for serial := range conversation.selections {
-		if serial < oldest {
+		if !serials[serial] {
 			delete(conversation.selections, serial)
 		}
 	}
 	for serial, md := range conversation.markdown {
-		if serial < oldest {
+		if !serials[serial] {
 			if conversation.selected == md {
 				conversation.selected = nil
 			}
@@ -289,7 +313,7 @@ func (conversation *agentConversation) pruneSelections() {
 		}
 	}
 	for serial := range conversation.expanded {
-		if serial < oldest {
+		if !serials[serial] {
 			delete(conversation.expanded, serial)
 		}
 	}
@@ -546,6 +570,15 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	a.publishAIWindowAgents()
 	a.refreshIDEAPISessionTools()
 	v.history.forgetUnreadable(v.readableAgents())
+	if v.history.record != nil && !v.recordReadable(v.history.record) {
+		v.history.record = nil
+	}
+	for _, conversation := range v.conversations {
+		if conversation.history != nil && !v.recordReadable(conversation.history) {
+			conversation.history = nil
+			conversation.transcript.DropRecorded()
+		}
+	}
 	a.syncAgentRecords(true)
 	if a.project != nil {
 		a.resumePendingAgent(a.project)
@@ -614,8 +647,22 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
+		history := readResumeHistory(ctx, kernel, service, agent, resume)
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
-		return func(a *App) { a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err) }
+		return func(a *App) {
+			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
+			if err == nil {
+				if conversation := a.agentsView.conversation(session); conversation != nil {
+					conversation.resumeID = resume
+					if resume != "" {
+						conversation.transcript.AgentSessionID = resume
+					}
+					if history != nil && slices.Contains(a.agentsView.readableAgents(), history.session.Agent) {
+						a.applyResumeHistory(conversation, history)
+					}
+				}
+			}
+		}
 	})
 }
 
@@ -1177,8 +1224,25 @@ func (v *agentsState) sessionReadingOffered() bool {
 
 // resumeRecorded starts a conversation that resumes a recorded session of one of the agents.
 func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string) {
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
+			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
+			a.selectConversation(conversation)
+			a.agentsView.tab = agentsTabChat
+			if conversation.tab != 0 {
+				a.openAgentTab(p, conversation)
+			} else {
+				a.openToolWindow(itemAgents)
+			}
+			return
+		}
+	}
 	for _, agent := range a.agentsView.catalog {
 		if agent.PluginID == pluginID && agent.AgentID == agentID {
+			// A resume from History or the AI window, maybe of another project's tab, shows the
+			// Agent tool window the conversation starts in.
+			a.agentsView.tab = agentsTabChat
+			a.openToolWindow(itemAgents)
 			a.startConversation(p, agent, sessionID)
 			return
 		}
