@@ -17,6 +17,8 @@ Lithe changed the copy in these places; everything else is upstream code:
 - `regexp.go`, `runner.go`: `BacktrackLimit` and `ErrBacktrackLimit` bound a match by a
   deterministic number of backtracks instead of wall-clock time, and `FindRunesSpans` returns the
   group spans of the first match into a caller-owned slice without allocating.
+  `FindRunesSpansBefore` bounds candidate start positions while preserving the complete input
+  for captures and assertions, and reports the proven no-match range for the tokenizer cache.
 - `match.go`: `compactBalancing` is split out of `tidy` for `FindRunesSpans`.
 - Tests: `lithe_test.go` (new) covers the additions; the catastrophic-backtracking and PCRE tests
   use the backtrack limit instead of a timeout. `fuzz.go` and `fastclock_test.go` were removed.

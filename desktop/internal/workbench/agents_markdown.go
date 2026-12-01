@@ -407,8 +407,8 @@ func (a *App) highlightAgentMarkdown(md *agentMarkdown) {
 		return
 	}
 	registry, revision := a.syntaxRegistry(), md.revision
-	a.background(a.project, 0, func(context.Context) func(*App) {
-		tokens := hoverCodeTokens(registry, blocks)
+	a.background(a.project, 0, func(ctx context.Context) func(*App) {
+		tokens := hoverCodeTokens(ctx, registry, blocks)
 		return func(*App) {
 			if md.revision == revision {
 				md.tokens = tokens

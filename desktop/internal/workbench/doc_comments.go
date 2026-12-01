@@ -292,7 +292,7 @@ func (a *App) requestDocCommentParse(p *project, d *document, docGen uint64, rev
 		codeBlocks := markdownCodeBlocks(&doc, fallbackLang)
 		var tokens map[hoverCodeKey][]syntax.Token
 		if len(codeBlocks) > 0 && registry != nil {
-			tokens = hoverCodeTokens(registry, codeBlocks)
+			tokens = hoverCodeTokens(parseCtx, registry, codeBlocks)
 		}
 
 		anchors := make([]editorview.DocBlockAnchor, len(ir.Anchors))

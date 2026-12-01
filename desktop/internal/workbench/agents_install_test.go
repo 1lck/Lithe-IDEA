@@ -8,11 +8,11 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
-	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
@@ -24,8 +24,7 @@ const agentInstallerCommand = "lithe-test-agent-cli"
 
 // agentInstallerManifest declares an agent whose tool is the plugin's own definition of the CLI,
 // and an installer that installs the CLI with the plugin's package tool into a managed prefix.
-// The CLI's layout is bin/<command> below the prefix, where the test puts the copied test binary,
-// which answers --version as SyntheticInterp when syntheticWorkbenchInterpMarkerEnv is set.
+// The CLI's layout is bin/<command> below the prefix.
 func agentInstallerManifest() string {
 	layout := "bin/" + agentInstallerCommand
 	if runtime.GOOS == "windows" {
@@ -77,11 +76,15 @@ func agentInstallerManifest() string {
 }
 
 func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
-	t.Setenv(syntheticWorkbenchInterpMarkerEnv, filepath.Join(t.TempDir(), "probed"))
-	h := debugPluginHarness(t, agentInstallerPluginID, agentInstallerManifest(), false)
-	installs := settingsCommandInstalls{app: h.app}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	t.Setenv("PATH", t.TempDir())
+	opts := debugPluginOptions(t, agentInstallerPluginID, agentInstallerManifest(), false, core.NewClient(), "dark")
+	plugins, err := pluginservice.Open(opts.PluginKernel, opts.Store, opts.PluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{kernel: opts.Kernel, store: opts.Store, plugins: plugins}
+	installs := settingsCommandInstalls{app: a}
+	ctx := commandInstallContext(t)
 
 	missing, err := installs.Missing(ctx, agentInstallerPluginID)
 	if err != nil {
@@ -91,13 +94,13 @@ func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("missing before the install = %+v\nwant %+v", missing, want)
 	}
-	_, err = h.app.resolveAgentTool(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
+	_, err = a.resolveAgentTool(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
 	if !agentToolMissing(err) {
 		t.Fatalf("an uninstalled CLI resolved with %v, want a missing CLI", err)
 	}
 
 	// What a managed install leaves: the CLI below the prefix, and the record of its directory.
-	prefix, err := h.app.plugins.Commands.InstallDirectory(agentInstallerPluginID, "agent-cli")
+	prefix, err := plugins.Commands.InstallDirectory(agentInstallerPluginID, "agent-cli")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,20 +112,30 @@ func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(executable), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	copyTestBinary(t, executable)
-	if err := h.app.plugins.Commands.Record(agentInstallerPluginID, pluginhost.CommandInstallation{
+	if err := os.WriteFile(executable, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := toolchain.CanonicalPath(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Run discovery and installation lookup normally, supplying only the CLI's version output.
+	a.toolchainProbe = func(_ context.Context, path string, args []string) (string, int, error) {
+		if filepath.Clean(path) != filepath.Clean(canonical) || !reflect.DeepEqual(args, []string{"--version"}) {
+			t.Errorf("unexpected version probe: %q %q", path, args)
+			return "", 1, nil
+		}
+		return "SyntheticInterp 3.12.4", 0, nil
+	}
+	if err := plugins.Commands.Record(agentInstallerPluginID, pluginhost.CommandInstallation{
 		Installer: "agent-cli", Target: core.CommandInstallManaged, Directory: filepath.Dir(executable),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	tool, err := h.app.resolveAgentTool(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
+	tool, err := a.resolveAgentTool(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
 	if err != nil {
 		t.Fatalf("the installed CLI did not resolve: %v", err)
-	}
-	canonical, err := toolchain.CanonicalPath(executable)
-	if err != nil {
-		t.Fatal(err)
 	}
 	if filepath.Clean(tool.Path) != filepath.Clean(canonical) {
 		t.Fatalf("resolved %q, want the installed %q", tool.Path, canonical)
