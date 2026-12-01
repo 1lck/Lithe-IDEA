@@ -23,6 +23,30 @@ type TestMessages struct {
 	OpenLocation       string
 	ResultsUnavailable func(error string) string
 	Summary            func(passed, failed, skipped int) string
+
+	ShowPassed      string
+	ShowSkipped     string
+	SortDefault     string
+	SortName        string
+	SortDuration    string
+	ExpandAll       string
+	CollapseAll     string
+	CasePassed      string
+	CaseFailed      string
+	CaseError       string
+	CaseSkipped     string
+	RerunCase       string
+	RerunSuite      string
+	PassedNoMessage string
+	NoMessage       string
+	SelectToSee     string
+	NoneShown       string
+	ResultsAfterRun string
+	SortBy          func(order string) string
+	CountFailed     func(count int) string
+	CountPassed     func(count int) string
+	CountSkipped    func(count int) string
+	CountTotal      func(count int) string
 }
 
 func testMessages(language Language) TestMessages {
@@ -44,6 +68,40 @@ func testMessages(language Language) TestMessages {
 		TimedOut:        Shared(language, "desktop.tests.timedOut"),
 		Cancelled:       Shared(language, "desktop.tests.cancelled"),
 		OpenLocation:    Shared(language, "desktop.tests.openLocation"),
+
+		ShowPassed:      Shared(language, "desktop.tests.showPassed"),
+		ShowSkipped:     Shared(language, "desktop.tests.showSkipped"),
+		SortDefault:     Shared(language, "desktop.tests.sortDefault"),
+		SortName:        Shared(language, "desktop.tests.sortName"),
+		SortDuration:    Shared(language, "desktop.tests.sortDuration"),
+		ExpandAll:       Shared(language, "desktop.tests.expandAll"),
+		CollapseAll:     Shared(language, "desktop.tests.collapseAll"),
+		CasePassed:      Shared(language, "desktop.tests.casePassed"),
+		CaseFailed:      Shared(language, "desktop.tests.caseFailed"),
+		CaseError:       Shared(language, "desktop.tests.caseError"),
+		CaseSkipped:     Shared(language, "desktop.tests.caseSkipped"),
+		RerunCase:       Shared(language, "desktop.tests.rerunCase"),
+		RerunSuite:      Shared(language, "desktop.tests.rerunSuite"),
+		PassedNoMessage: Shared(language, "desktop.tests.passedNoMessage"),
+		NoMessage:       Shared(language, "desktop.tests.noMessage"),
+		SelectToSee:     Shared(language, "desktop.tests.selectToSee"),
+		NoneShown:       Shared(language, "desktop.tests.noneShown"),
+		ResultsAfterRun: Shared(language, "desktop.tests.resultsAfterRun"),
+		SortBy: func(order string) string {
+			return SharedFormat(language, "desktop.tests.sortBy", map[string]string{"order": order})
+		},
+		CountFailed: func(count int) string {
+			return SharedFormat(language, "desktop.tests.countFailed", map[string]string{"count": strconv.Itoa(count)})
+		},
+		CountPassed: func(count int) string {
+			return SharedFormat(language, "desktop.tests.countPassed", map[string]string{"count": strconv.Itoa(count)})
+		},
+		CountSkipped: func(count int) string {
+			return SharedFormat(language, "desktop.tests.countSkipped", map[string]string{"count": strconv.Itoa(count)})
+		},
+		CountTotal: func(count int) string {
+			return SharedFormat(language, "desktop.tests.countTotal", map[string]string{"count": strconv.Itoa(count)})
+		},
 		ResultsUnavailable: func(reason string) string {
 			return SharedFormat(language, "desktop.tests.resultsUnavailable", map[string]string{"error": reason})
 		},
