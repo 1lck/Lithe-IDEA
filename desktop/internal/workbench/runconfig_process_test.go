@@ -514,3 +514,18 @@ func TestResolveWindowsPosixShellFallsBackToWSLWhenNoNativeExists(t *testing.T) 
 		t.Fatalf("got exe=%q hasPath=%v updatedPath=%q, want WSL %q with unchanged PATH", exe, hasPath, updatedPath, wslBash)
 	}
 }
+
+// Only a shell script run whose interpreter is left automatic may fall back to an
+// installed POSIX shell; an explicit bash interpreter or an executable run named bash is
+// found on the run's PATH alone.
+func TestAutomaticShellRunsOnlyCoversTheAutomaticInterpreter(t *testing.T) {
+	automatic := automaticShellRuns([]core.RunConfiguration{
+		{ID: "auto", Provider: runProviderShell},
+		{ID: "auto-empty", Provider: runProviderShell, Extensions: map[string]json.RawMessage{"process": json.RawMessage(`{"interpreter":""}`)}},
+		{ID: "explicit", Provider: runProviderShell, Extensions: map[string]json.RawMessage{"process": json.RawMessage(`{"interpreter":"bash"}`)}},
+		{ID: "program", Provider: runProviderExecutable, Extensions: map[string]json.RawMessage{"process": json.RawMessage(`{"program":"bash"}`)}},
+	})
+	if !automatic["auto"] || !automatic["auto-empty"] || automatic["explicit"] || automatic["program"] {
+		t.Fatalf("automatic shell runs = %v, want only auto and auto-empty", automatic)
+	}
+}

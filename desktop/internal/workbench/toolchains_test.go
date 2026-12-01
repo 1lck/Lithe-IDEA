@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -220,5 +221,31 @@ func TestPartialToolchainCatalogRejectsCancellationAndKeepsValidPlugins(t *testi
 				t.Fatalf("manifests=%d incomplete=%v err=%v, want %d %v %v", len(manifests), incomplete, err, tc.wantCount, tc.wantIncomplete, tc.wantErr)
 			}
 		})
+	}
+}
+
+// A Windows plan that spells the variable Path still gets the toolchain's directories in
+// front of it, and the child receives one PATH, so the prefix cannot be dropped by
+// whichever spelling the environment merge keeps.
+func TestApplyToolchainSelectionPrependsToAWindowsPlanPath(t *testing.T) {
+	environment := applyToolchainSelectionOn(map[string]string{
+		"Path": `C:\Project\bin`,
+	}, core.ToolchainSelection{
+		Environment: map[string]string{"path": `C:\Ignored`},
+		PathPrepend: []string{`C:\SDK\bin`},
+	}, true)
+	var keys []string
+	for key := range environment {
+		if strings.EqualFold(key, "PATH") {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) != 1 || keys[0] != "PATH" {
+		t.Fatalf("PATH keys = %v, want only PATH", keys)
+	}
+	got := environment["PATH"]
+	sdk, project := strings.Index(got, `C:\SDK\bin`), strings.Index(got, `C:\Project\bin`)
+	if sdk != 0 || project < 0 || strings.Contains(got, `C:\Ignored`) {
+		t.Fatalf("PATH = %q, want the toolchain bin before the plan's Path", got)
 	}
 }

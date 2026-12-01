@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -76,12 +77,13 @@ func (a *App) startProcessRun(p *project, configuration core.RunConfiguration) *
 // exits, the user stops it or the project closes.
 func (a *App) launchProcessRun(p *project, op *buildOperation, id string) {
 	root, kernel, language := p.root, a.kernel, a.language()
+	automatic := automaticShellRuns(p.runConfigs.list)[id]
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
-		process, cleanup, err := a.startConfiguredProcess(prepare, ctx, kernel, language, root, id, func(text string) {
+		process, cleanup, err := a.startConfiguredProcess(prepare, ctx, kernel, language, root, id, automatic, func(text string) {
 			a.streamBuildOutput(p, op, text)
 		})
 		defer cleanup()
@@ -98,8 +100,10 @@ func (a *App) launchProcessRun(p *project, op *buildOperation, id string) {
 // process under run, which ends it when it ends; output receives what the process prints.
 // cleanup removes the temporary directory of a script saved as text once the process
 // exited, and is always set. It runs off the window thread, with the kernel and language
-// taken on it.
-func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel, language i18n.Language, root, id string, output func(string)) (*buildprocess.Process, func(), error) {
+// taken on it. automaticShell says the configuration is a shell script run whose
+// interpreter is left automatic; only then may a Windows run fall back to an installed
+// POSIX shell outside the run's PATH.
+func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel, language i18n.Language, root, id string, automaticShell bool, output func(string)) (*buildprocess.Process, func(), error) {
 	cleanup := func() {}
 	scratch, err := os.MkdirTemp("", inlineScriptDirectoryPattern)
 	if err != nil {
@@ -114,7 +118,7 @@ func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel
 	if err != nil {
 		return nil, cleanup, err
 	}
-	spec, err := a.processRunSpec(prepare, root, plan)
+	spec, err := a.processRunSpec(prepare, root, plan, automaticShell)
 	if errors.Is(err, errRunProgramNotFound) {
 		err = errors.New(i18n.SharedFormat(language, "desktop.runConfig.programNotFound", map[string]string{"program": plan.Executable.Command}))
 	}
@@ -134,7 +138,9 @@ func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel
 // processRunSpec turns a launch plan into the process to start: the executable found, the
 // working directory under the project, and the environment the plan sets over the login
 // environment. A toolchain executable brings its own variables and PATH entries.
-func (a *App) processRunSpec(ctx context.Context, root string, plan core.RunLaunchPlan) (buildprocess.Spec, error) {
+// automaticShell allows a Windows bare bash or sh to skip WSL's launcher and fall back to
+// an installed native POSIX shell; any other bare command is found on the run's PATH only.
+func (a *App) processRunSpec(ctx context.Context, root string, plan core.RunLaunchPlan, automaticShell bool) (buildprocess.Spec, error) {
 	directory, err := projectRunDirectory(root, plan.WorkingDirectory)
 	if err != nil {
 		return buildprocess.Spec{}, err
@@ -159,7 +165,7 @@ func (a *App) processRunSpec(ctx context.Context, root string, plan core.RunLaun
 		if !set {
 			searchPath = loginenv.Path()
 		}
-		if runtime.GOOS == "windows" && isWindowsPosixShellCommand(executable.Command) {
+		if runtime.GOOS == "windows" && automaticShell && isWindowsPosixShellCommand(executable.Command) {
 			var installedShells []localshell.Choice
 			if a.listShells != nil {
 				installedShells = a.listShells()
@@ -218,6 +224,29 @@ func runCommandOnPath(name, searchPath string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%w: %s: %w", errRunProgramNotFound, name, exec.ErrNotFound)
+}
+
+// automaticShellRuns says, by configuration ID, which configurations are shell script runs
+// whose interpreter is left automatic (Core plans the platform's POSIX shell for them).
+func automaticShellRuns(configurations []core.RunConfiguration) map[string]bool {
+	automatic := make(map[string]bool)
+	for _, configuration := range configurations {
+		if configuration.Provider != runProviderShell {
+			continue
+		}
+		var process struct {
+			Interpreter string `json:"interpreter"`
+		}
+		if raw, ok := configuration.Extensions["process"]; ok && len(raw) > 0 {
+			if json.Unmarshal(raw, &process) != nil {
+				continue
+			}
+		}
+		if strings.TrimSpace(process.Interpreter) == "" {
+			automatic[configuration.ID] = true
+		}
+	}
+	return automatic
 }
 
 func lookupEnvVar(environment map[string]string, key string) (string, bool) {
