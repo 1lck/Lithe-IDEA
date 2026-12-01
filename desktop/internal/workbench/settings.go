@@ -322,7 +322,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		SetUpdateSource:   func(channel, url string) { a.post(func(a *App) { a.setUpdateSource(channel, url) }) },
 		SetDownloadSource: func(source string) { a.post(func(a *App) { a.setDownloadSource(source) }) },
 		ShowUpdate:        func() { a.post(func(a *App) { a.showUpdateDialog(surfaceButton) }) },
-		OpenURL:         func(address string) { a.post(func(a *App) { a.openSettingsLink(address) }) },
+		OpenURL:           func(address string) { a.post(func(a *App) { a.openSettingsLink(address) }) },
 		SetNetwork: func(next settingswindow.NetworkSettings, password *string) {
 			a.post(func(a *App) { a.setNetwork(next, password) })
 		},
