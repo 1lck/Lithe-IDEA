@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -171,7 +172,97 @@ func TestAgentResumePromptFailureAndDraft(t *testing.T) {
 		t.Fatal("a message went to another session's conversation")
 	}
 	a.takeResumePrompt(nil, live, "s")
-	if live.prompt != "first\n\ndraft" || live.sendWhenReady || a.agentsView.history.record != nil {
+	if live.prompt != "first\n\ndraft" || live.sendWhenReady || a.agentsView.history.record != record {
+		// The viewer's field holds other text than the message taken, so it stays open.
 		t.Fatalf("draft conversation: prompt=%q send=%v", live.prompt, live.sendWhenReady)
+	}
+
+	// Attachments the user is putting together are not sent with the message.
+	a.queueResumePrompt(aiwindow.Resume{PluginID: "p", AgentID: "a", SessionID: "s", Prompt: "second"})
+	attached := &agentConversation{agent: agents.CatalogAgent{PluginID: "p", AgentID: "a"}, attachments: []string{"/tmp/shot.png"}}
+	a.takeResumePrompt(nil, attached, "s")
+	if attached.prompt != "second" || attached.sendWhenReady || len(attached.attachments) != 1 {
+		t.Fatalf("attachment-only draft: prompt=%q send=%v attachments=%v", attached.prompt, attached.sendWhenReady, attached.attachments)
+	}
+}
+
+// A message typed under a session of another project waits in its viewer until that project's
+// tab takes it: a folder that is gone leaves it there to send again, and the tab that takes it
+// closes the viewer in the tab it was typed in.
+func TestAgentRecordContinueInAnotherProjectKeepsTheMessageUntilTaken(t *testing.T) {
+	conversation := sampleAgentConversation()
+	h, _ := showAgentConversationWith(t, conversation)
+	agent := conversation.agent
+	agent.Modes, agent.ReadsSessions, agent.MayReadSessions = []string{"native"}, true, true
+	h.app.agentsView.catalog = []agents.CatalogAgent{agent}
+	record := h.app.recordViewer(&agentRecord{agent: agent.Key(), pluginID: agent.PluginID, agentID: agent.AgentID,
+		sessionID: "recorded-1", cwd: filepath.Join(t.TempDir(), "moved")})
+	h.app.agentsView.history.record = record
+	record.conversation.prompt = "Go on"
+	h.app.continueRecord(h.app.project, record)
+	if h.app.agentsView.history.record != record || record.conversation.prompt != "Go on" || record.continuing {
+		t.Fatalf("after a missing folder: viewer=%v prompt=%q continuing=%v", h.app.agentsView.history.record == record, record.conversation.prompt, record.continuing)
+	}
+	if len(h.app.agentsView.resumePrompts) != 0 {
+		t.Fatal("a message for a folder that is gone still waits")
+	}
+
+	window := h.app.sessions
+	if window == nil {
+		t.Fatal("the harness window has no tab strip")
+	}
+	destination := &App{sessions: window}
+	tabs := window.list
+	window.list = append(append([]*App(nil), tabs...), destination)
+	t.Cleanup(func() { window.list = tabs })
+	destination.queueResumePrompt(aiwindow.Resume{PluginID: agent.PluginID, AgentID: agent.AgentID, SessionID: "recorded-1", Prompt: "Go on"})
+	live := &agentConversation{agent: agent}
+	destination.takeResumePrompt(nil, live, "recorded-1")
+	if live.prompt != "Go on" || !live.sendWhenReady || h.app.agentsView.history.record != nil {
+		t.Fatalf("after the other tab took it: prompt=%q send=%v viewer open=%v", live.prompt, live.sendWhenReady, h.app.agentsView.history.record != nil)
+	}
+}
+
+// A message waiting for a busy conversation is sent when its turn ends in a result the window
+// applies without any input: the repaint that follows runs no After callbacks.
+func TestAgentResumeMessageSendsWhenTheTurnEndsWithoutInput(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.AddPrompt("first")
+	conversation.transcript.PromptAccepted(1)
+	h, fake := showAgentConversationWith(t, conversation)
+	fake.mu.Lock()
+	fake.answers = resumeHistoryAnswers()
+	fake.mu.Unlock()
+	h.app.agentsView.pumping = true
+	conversation.prompt, conversation.sendWhenReady = "Go on", true
+	h.redraw()
+	if !conversation.sendWhenReady || fake.count("agents.prompt") != 0 {
+		t.Fatal("the message did not wait for the turn to end")
+	}
+	h.app.post(func(*App) {
+		conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+	})
+	h.app.drain()
+	if conversation.sendWhenReady || !conversation.busy {
+		t.Fatalf("after the turn ended: waiting=%v busy=%v", conversation.sendWhenReady, conversation.busy)
+	}
+	h.settleUntil("the waiting message", func() bool { return fake.count("agents.prompt") == 1 })
+}
+
+// View from the Start opens another reader of the same session; what was typed under the first
+// stays in the field.
+func TestAgentRecordViewFromStartKeepsTheMessage(t *testing.T) {
+	conversation := sampleAgentConversation()
+	h, _ := showAgentConversationWith(t, conversation)
+	agent := conversation.agent
+	whole := agents.RecordedSession{Agent: agent.Key(), PluginID: agent.PluginID, AgentID: agent.AgentID, SessionID: "recorded-1", Path: "/s1.jsonl"}
+	record := h.app.recordViewer(&agentRecord{agent: agent.Key(), pluginID: agent.PluginID, agentID: agent.AgentID,
+		sessionID: "recorded-1", path: "/s1.jsonl", whole: &whole})
+	h.app.agentsView.history.record = record
+	record.conversation.prompt = "Half typed"
+	h.app.viewRecordFromStart(h.app.project, record)
+	shown := h.app.agentsView.history.record
+	if shown == record || shown.conversation.prompt != "Half typed" {
+		t.Fatalf("View from the Start: new reader=%v prompt=%q", shown != record, shown.conversation.prompt)
 	}
 }
