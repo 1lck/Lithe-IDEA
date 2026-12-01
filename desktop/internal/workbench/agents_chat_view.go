@@ -1414,6 +1414,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				// the card.
 				ui.Row(c).Shrink(1).MinWidth(0).Gap(5).Items(ui.Center).Children(func() {
 					a.agentAttachButton(c.Part("attach"), conversation)
+					a.agentContextControl(c, p, conversation)
 					a.agentSettingsPills(c, p, conversation, wide)
 				})
 				ui.Spacer(c)
@@ -1537,6 +1538,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
 				if !resuming {
 					a.agentAttachButton(c.Part("attach"), conversation)
+					a.agentContextControl(c, p, conversation)
 				}
 				if resuming {
 					ui.Spinner(c).Size(12, 12)

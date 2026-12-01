@@ -94,6 +94,10 @@ type agentsState struct {
 	// (agents_resume.go).
 	resumePrompts     map[string]string
 	resumeAttachments map[string][]string
+	// pendingContextPath and pendingContextRef are the file and line reference "Add to Agent"
+	// asked for before any conversation was open; the conversation it started takes them
+	// (agents_context.go). Neither is logged.
+	pendingContextPath, pendingContextRef string
 
 	tab     agentsTab
 	history agentHistory
@@ -263,6 +267,9 @@ type agentConversation struct {
 	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
 	// (agents_tab_view.go).
 	drawer agentDrawer
+	// contextPicker is the prompt card's picker of workspace files to attach
+	// (agents_context.go).
+	contextPicker agentContextPickerState
 }
 
 // agentShownRow is a transcript row a paint declared and its element.
@@ -694,6 +701,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	}
 	v := &a.agentsView
 	if !a.canStartConversation(agent) {
+		v.pendingContextPath, v.pendingContextRef = "", ""
 		a.operationRejected("agents_start", "agent_unavailable")
 		a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 		return
@@ -764,6 +772,7 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	v := &a.agentsView
 	v.starting = false
 	if err != nil {
+		v.pendingContextPath, v.pendingContextRef = "", ""
 		if errors.Is(err, context.Canceled) {
 			return
 		}
@@ -782,6 +791,7 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	}
 	v.current = len(v.conversations) - 1
 	v.tab = agentsTabChat
+	a.takePendingAgentContext(conversation)
 	switch {
 	case !v.cursorSet || !v.pumping:
 		v.cursor, v.cursorSet = probe, true
@@ -1232,6 +1242,7 @@ func (a *App) closeConversation(p *project, conversation *agentConversation) {
 	if conversation == nil {
 		return
 	}
+	a.closeAgentContextPicker(conversation)
 	a.closeAgentTab(p, conversation)
 	a.performed("agents.close", surfaceButton)
 	v := &a.agentsView
@@ -1275,6 +1286,7 @@ func (a *App) closeAgentSessions(p *project) {
 	}
 	var sessions []string
 	for _, conversation := range conversations {
+		a.closeAgentContextPicker(conversation)
 		if conversation.transcript.Live() {
 			sessions = append(sessions, conversation.transcript.Session)
 		}

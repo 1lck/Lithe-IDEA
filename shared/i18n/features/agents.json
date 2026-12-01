@@ -2327,6 +2327,111 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.sendToAgent",
+      "description": "Editor context menu item and command that attaches the current file to an Agent conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.sendSelectionToAgent",
+      "description": "Editor context menu item and command that attaches the current file and the selected line range to an Agent conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.insertCode",
+      "description": "Tooltip and accessible name of the button on a code block of an Agent reply that inserts the code at the editor caret, replacing the selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.insertCodeUnavailable",
+      "description": "Notification when code from an Agent reply cannot be inserted because no writable file is open",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.button",
+      "description": "Button beside the attach button of the prompt card that opens a picker of workspace files to attach",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.searchPlaceholder",
+      "description": "Placeholder and label of the search field of the workspace file picker of an Agent prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.openFiles",
+      "description": "Section heading of the workspace file picker that lists the files open in the editor",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.workspaceFiles",
+      "description": "Section heading of the workspace file picker that lists files found in the workspace",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.browseSystem",
+      "description": "Row of the workspace file picker that opens the system file picker instead",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.searching",
+      "description": "Status line of the workspace file picker while the workspace is searched",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.noMatches",
+      "description": "Status line of the workspace file picker when no file matches the search",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.attached",
+      "description": "Tooltip of a row of the workspace file picker whose file is already attached to the prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.command.new",
+      "description": "Command palette action that starts a new Agent conversation in the Agent tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.command.newInEditor",
+      "description": "Command palette action that starts a new Agent conversation in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.command.openHistory",
+      "description": "Command palette action that opens the History tab of the Agent tool window",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2630,7 +2735,22 @@
       "desktop.agents.diff.after": "After",
       "desktop.agents.output.showAll": "Show full output ({lines} lines)",
       "desktop.agents.output.collapse": "Collapse output",
-      "desktop.agents.output.copy": "Copy output"
+      "desktop.agents.output.copy": "Copy output",
+      "desktop.agents.sendToAgent": "Add to Agent",
+      "desktop.agents.sendSelectionToAgent": "Add Selection to Agent",
+      "desktop.agents.insertCode": "Insert at cursor",
+      "desktop.agents.insertCodeUnavailable": "Open a writable file to insert code.",
+      "desktop.agents.context.button": "Add workspace file",
+      "desktop.agents.context.searchPlaceholder": "Search workspace files…",
+      "desktop.agents.context.openFiles": "Open files",
+      "desktop.agents.context.workspaceFiles": "Workspace files",
+      "desktop.agents.context.browseSystem": "Choose from computer…",
+      "desktop.agents.context.searching": "Searching…",
+      "desktop.agents.context.noMatches": "No matching files",
+      "desktop.agents.context.attached": "Attached",
+      "desktop.agents.command.new": "New Agent Conversation",
+      "desktop.agents.command.newInEditor": "New Agent Conversation in Editor",
+      "desktop.agents.command.openHistory": "Open Agent History"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2932,7 +3052,22 @@
       "desktop.agents.diff.after": "修改后",
       "desktop.agents.output.showAll": "展开完整输出（共 {lines} 行）",
       "desktop.agents.output.collapse": "收起输出",
-      "desktop.agents.output.copy": "复制输出"
+      "desktop.agents.output.copy": "复制输出",
+      "desktop.agents.sendToAgent": "添加到 Agent",
+      "desktop.agents.sendSelectionToAgent": "添加选中代码到 Agent",
+      "desktop.agents.insertCode": "插入到光标处",
+      "desktop.agents.insertCodeUnavailable": "请先打开可写文件后再插入代码。",
+      "desktop.agents.context.button": "添加工作区文件",
+      "desktop.agents.context.searchPlaceholder": "搜索工作区文件…",
+      "desktop.agents.context.openFiles": "已打开文件",
+      "desktop.agents.context.workspaceFiles": "工作区文件",
+      "desktop.agents.context.browseSystem": "从电脑选择文件…",
+      "desktop.agents.context.searching": "搜索中…",
+      "desktop.agents.context.noMatches": "没有匹配的文件",
+      "desktop.agents.context.attached": "已添加",
+      "desktop.agents.command.new": "新建 Agent 对话",
+      "desktop.agents.command.newInEditor": "在编辑器中新建 Agent 对话",
+      "desktop.agents.command.openHistory": "打开 Agent 历史记录"
     }
   }
 }
