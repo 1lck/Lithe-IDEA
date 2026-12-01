@@ -190,10 +190,8 @@ func TestVisualAgents(t *testing.T) {
 			shot("history-filter")
 
 			v.history = sampleAgentHistory(root, time.Now())
-			v.history.compact = true
-			v.history.statusOpen = true
-			v.history.expanded = map[string]bool{agentSessionKey("dev.lithe.test.agent/sample", "s1"): true}
-			shot("history-compact")
+			v.history.syncs[1].failure = "permission denied"
+			shot("history-refresh-failed")
 
 			record := h.app.recordViewer(&agentRecord{
 				agent: "dev.lithe.test.agent/sample", pluginID: "dev.lithe.test.agent", agentID: "sample", sessionID: "s1",
@@ -213,6 +211,13 @@ func TestVisualAgents(t *testing.T) {
 			}
 			h.app.applyRecordPage(record, recorded, true, nil)
 			shot("record")
+			// The viewer is a conversation to go on with: a message typed under it resumes the
+			// session and is sent once the CLI takes it.
+			record.conversation.prompt = "Also check the discount calculation"
+			shot("record-typed")
+			record.continuing = true
+			shot("record-continuing")
+			record.continuing, record.conversation.prompt = false, ""
 			resumed := &agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
 				resumed: true, resumeID: "s1"}
 			h.app.applyResumeHistory(resumed, &agentResumeHistory{session: agents.RecordedSession{

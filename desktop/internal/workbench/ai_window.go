@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 )
 
 // The AI management window (aiwindow) is one window of the application, as the log window is:
@@ -124,16 +125,25 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 			return
 		}
 		shown.showMainWindow()
+		shown.queueResumePrompt(resume)
 		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID)
 		return
 	}
 	if open := s.showing(resume.Cwd); open != nil {
 		s.activate(open)
 		open.showMainWindow()
+		open.queueResumePrompt(resume)
 		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID)
 		return
 	}
 	shown.showMainWindow()
+	if info, err := os.Stat(wslpath.ToNative(resume.Cwd)); err != nil || !info.IsDir() {
+		// A folder that is gone opens no tab; the viewer the message was typed under keeps it.
+		shown.operationRejected("agents_resume", "folder_missing")
+		shown.notifyError(shown.text.Errors.FolderMissing(resume.Cwd))
+		shown.releaseResumeViewer(resume.PluginID, resume.AgentID, resume.SessionID)
+		return
+	}
 	if shown.project == nil || s == nil {
 		shown.pendingResume = pendingAgentResume{resume: resume}
 		shown.openProjectHere(resume.Cwd)
@@ -158,6 +168,7 @@ func (a *App) resumePendingAgent(p *project) {
 		return
 	}
 	a.pendingResume = pendingAgentResume{}
+	a.queueResumePrompt(resume)
 	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID)
 }
 

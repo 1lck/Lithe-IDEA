@@ -130,6 +130,12 @@ func (a *App) reconfigureAgentsForgetting(pluginID string, forget []string) {
 		forgetErr := errors.Join(failures...)
 		return func(a *App) {
 			a.applyAgentCatalog(result)
+			// Core forgot the records of the agents named: what the AI management window kept of
+			// them, the answers of its Usage page and the lists of its Sessions page, must not outlive
+			// them. When one of the agents failed to go, the window only reads its records again.
+			if len(forget) > 0 && a.aiWindow != nil {
+				a.aiWindow.ForgetRecords()
+			}
 			if forgetErr != nil {
 				a.backgroundFailed("agents_forget", forgetErr)
 				a.recordAgentSettingsFailure(forgetErr)

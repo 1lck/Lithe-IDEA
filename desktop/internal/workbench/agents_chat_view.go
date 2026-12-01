@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1942,6 +1943,17 @@ func (a *App) agentChatFooter(c ui.C, p *project, conversation *agentConversatio
 		ui.Spacer(c)
 		ui.Text(c, conversation.agent.DisplayName).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	})
+}
+
+// agentHostLabel names the computer the conversation runs on.
+func agentHostLabel(lang i18n.Language) string {
+	switch runtime.GOOS {
+	case "darwin":
+		return i18n.Shared(lang, "desktop.agents.history.hostMac")
+	case "windows":
+		return i18n.Shared(lang, "desktop.agents.history.hostWindows")
+	}
+	return i18n.Shared(lang, "desktop.agents.history.hostLinux")
 }
 
 // agentPromptNavigator declares the column of dots beside the transcript, one for each prompt

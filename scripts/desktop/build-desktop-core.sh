@@ -447,8 +447,13 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main after #239 (bounded replay with acknowledged draft recovery; late questions during
 # stopping no longer block the terminal report) and #241 (SearchHit readBytes/generation),
 # including #237/#240 and #2481's live directory exclusions.
-# Core #234 includes native Tests and the agent tool command field from Core #246.
-PINNED_CORE_REVISION="45bd06c1bb22d336aa01809fc0639aedf22e947a"
+# Core main at 614c9e46 (#245): agentSessions.stats takes splitBy, groupBy hour, the
+# models/providers/failed/search filters and detail (median speed, mean first token) for the AI
+# window's usage overview.
+# Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
+# separately.
+# Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
+PINNED_CORE_REVISION="5495f5e873dcae185df276074c59d35c9bc952bf"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
