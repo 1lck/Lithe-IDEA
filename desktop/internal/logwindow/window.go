@@ -176,8 +176,11 @@ func (c *Controller) Wait() {
 const (
 	// titleHeight is the height of the window's title bar.
 	titleHeight = 28
-	// sidebarWidth is the width of the channel list.
-	sidebarWidth = 212
+	// The channel list opens sidebarWidth wide and the user can drag the divider beside it,
+	// down to sidebarMin; the table keeps at least tableMinWidth.
+	sidebarWidth  = 212
+	sidebarMin    = 140
+	tableMinWidth = 320
 	// The details pane takes detailsShare of the body at first and the user can drag the
 	// splitter above it. The table keeps at least tableMin of the body, the details
 	// detailsMin.
@@ -226,6 +229,9 @@ type window struct {
 
 	// split is the divider between the table and the details.
 	split ui.SplitterState
+	// sideSplit is the divider between the channel list and the table; its Pos is the list's
+	// width.
+	sideSplit ui.SplitterState
 
 	table     tableState
 	sidebar   sidebarState
@@ -242,6 +248,7 @@ type toolbarMenus struct {
 func newWindow(c *Controller, model *Model) *window {
 	w := &window{ctrl: c, model: model, filterRevision: -1}
 	w.split = ui.SplitterState{Pos: 400, Ratio: 1 - detailsShare}
+	w.sideSplit = ui.SplitterState{Pos: sidebarWidth}
 	w.table.init(w)
 	w.histogram.init(w)
 	w.sidebar.init()
@@ -454,11 +461,11 @@ func (w *window) loadError(c ui.C) {
 func (w *window) body(c ui.C) {
 	body := ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0)
 	body.Children(func() {
-		ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).
+		ui.Column(c).Width(w.sideSplit.Pos).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).
 			EllipsisTooltipOn(ui.TooltipRight).Children(func() {
 			w.sidebarPanel(c)
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(w.pal.line)
+		ui.Splitter(c, &w.sideSplit).Mins(sidebarMin, tableMinWidth)
 		ui.Column(c).Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
 			ui.Stack(c).FillWidth().Height(w.split.Pos).Shrink(0).Clip().Children(func() {
 				w.tablePanel(c)
