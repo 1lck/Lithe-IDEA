@@ -715,10 +715,11 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		if len(files) > 0 {
 			home, _ := os.UserHomeDir()
+			dir := agentFileDir(p, conversation)
 			ui.Flow(c).FillWidth().Gap(7).LineGap(6).Items(ui.Center).Children(func() {
 				ui.Text(c, verb).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
 				for i, location := range files {
-					a.agentFilePill(c.KeyInt(i), p, home, location)
+					a.agentFilePill(c.KeyInt(i), p, dir, home, location)
 				}
 				a.agentToolState(c, lang, entry.Status)
 				if output != "" {
@@ -883,8 +884,9 @@ func agentPromptFolder(root, home string) string {
 
 // agentFilePill declares the pill of a file a step touched: the badge of its kind, its name and
 // the line, opening the file there. Its tooltip is where the file is, home written as ~.
-func (a *App) agentFilePill(c ui.C, p *project, home string, location agents.ToolLocation) {
+func (a *App) agentFilePill(c ui.C, p *project, dir, home string, location agents.ToolLocation) {
 	tones := a.agentTones()
+	location.Path = agentFilePath(dir, location.Path)
 	name := filepath.Base(location.Path)
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	pill := ui.ButtonBase(c, name).Height(24).PadX(8).Gap(6).Radius(6).Shrink(1).MinWidth(0).Items(ui.Center).
@@ -905,6 +907,29 @@ func (a *App) agentFilePill(c ui.C, p *project, home string, location agents.Too
 		path, line := location.Path, int(location.Line)
 		c.After(func() { a.openAgentFile(p, path, line) })
 	}
+}
+
+// agentFileDir is the directory the relative paths of conversation's tool calls are relative to:
+// the recorded session's directory for a session read from its record, else the project's root,
+// where a conversation's CLI starts. Codex names the files a command reads relative to the
+// command's directory, and its record keeps them so.
+func agentFileDir(p *project, conversation *agentConversation) string {
+	if conversation != nil && conversation.history != nil && conversation.history.cwd != "" {
+		return conversation.history.cwd
+	}
+	if p != nil {
+		return p.root
+	}
+	return ""
+}
+
+// agentFilePath is path as an absolute path: a relative one is joined to dir, the directory
+// agentFileDir gives. A relative path with no dir to join stays as it is.
+func agentFilePath(dir, path string) string {
+	if path == "" || filepath.IsAbs(path) || dir == "" {
+		return path
+	}
+	return filepath.Join(dir, path)
 }
 
 // agentShownPath is how a file a tool call touches is named: relative to the folder when it is
@@ -1070,8 +1095,8 @@ func agentDuration(lang i18n.Language, took time.Duration) string {
 }
 
 // agentChangedFiles lists the files the tool calls among entries changed, each once, in the
-// order they were first changed.
-func agentChangedFiles(entries []agents.Entry) []string {
+// order they were first changed; a relative path is joined to dir (agentFileDir).
+func agentChangedFiles(dir string, entries []agents.Entry) []string {
 	var files []string
 	seen := map[string]bool{}
 	for _, entry := range entries {
@@ -1079,9 +1104,10 @@ func agentChangedFiles(entries []agents.Entry) []string {
 			continue
 		}
 		for _, location := range entry.Locations {
-			if location.Path != "" && !seen[location.Path] {
-				seen[location.Path] = true
-				files = append(files, location.Path)
+			path := agentFilePath(dir, location.Path)
+			if path != "" && !seen[path] {
+				seen[path] = true
+				files = append(files, path)
 			}
 		}
 	}
@@ -1093,7 +1119,7 @@ func agentChangedFiles(entries []agents.Entry) []string {
 // prompt, send that prompt again, and when the turn ended.
 func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, row agentRow) {
 	t := conversation.transcript
-	files := agentChangedFiles(t.Entries[row.from : row.from+row.count])
+	files := agentChangedFiles(agentFileDir(p, conversation), t.Entries[row.from:row.from+row.count])
 	reply := t.Entries[row.entry].Text
 	tones := a.agentTones()
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
