@@ -47,8 +47,12 @@ type periodCache[T any] struct {
 }
 
 // get is the answer kept for period, if it was read on the same local day as now: the periods
-// count from the calendar, so an answer from yesterday would show yesterday's "today".
+// count from the calendar, so an answer from yesterday would show yesterday's "today". The custom
+// period keeps nothing: its days are the user's to change.
 func (c *periodCache[T]) get(period usagePeriod, now time.Time) (periodEntry[T], bool) {
+	if period == periodCustom {
+		return periodEntry[T]{}, false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry := c.entries[period]
@@ -60,6 +64,9 @@ func (c *periodCache[T]) get(period usagePeriod, now time.Time) (periodEntry[T],
 
 // put keeps content as period's answer, read at at.
 func (c *periodCache[T]) put(period usagePeriod, at time.Time, content T) {
+	if period == periodCustom {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries[period] = periodEntry[T]{ok: true, at: at, content: content}
@@ -67,12 +74,16 @@ func (c *periodCache[T]) put(period usagePeriod, at time.Time, content T) {
 
 // dayCache keeps the daily sums of the days that are over, which no later read changes, so the
 // chart of a period reads only the days since the last read, and the front of the period when it
-// grew. Today is never kept: it is read each time. The agent and model sums are not kept this way,
-// since their medians and costs do not add up across reads.
+// grew. Today is never kept: it is read each time. A day holds a summary for each group of the
+// split, and is only good for the filter and the split it was read with: another shape takes the
+// period again. The sums of the agents and models are not kept this way, since their medians and
+// costs do not add up across reads.
 type dayCache struct {
 	mu sync.Mutex
 	// valid says the cache holds a read.
 	valid bool
+	// shape is the filter and the split the days were read with.
+	shape string
 	// offset is the UTC offset the days were counted with.
 	offset int
 	// from is where the kept days begin, in Unix milliseconds; 0 is the beginning of the records.
@@ -82,13 +93,15 @@ type dayCache struct {
 	through int64
 	// readAt is when the kept days were last read in full.
 	readAt time.Time
-	days   map[string]agents.Summary
+	days   map[string][]agents.Summary
 }
 
 // dayRead is what a read of the days has to ask Core for.
 type dayRead struct {
 	// full says the cache cannot be used: this read takes the whole period.
 	full bool
+	// shape is the filter and the split the read is for.
+	shape string
 	// since is where the main read starts and, through the end of the records, covers every day
 	// from there to today.
 	since int64
@@ -101,14 +114,15 @@ type dayRead struct {
 	offset   int
 }
 
-// plan says what a read of the days of the period starting at from has to ask Core for at now.
-func (d *dayCache) plan(from int64, now time.Time, offset int) dayRead {
+// plan says what a read of the days of the period starting at from has to ask Core for at now,
+// for the filter and the split that shape names.
+func (d *dayCache) plan(shape string, from int64, now time.Time, offset int) dayRead {
 	y, mo, day := now.Date()
 	midnight := time.Date(y, mo, day, 0, 0, 0, 0, now.Location()).UnixMilli()
-	read := dayRead{since: from, midnight: midnight, from: from, offset: offset}
+	read := dayRead{shape: shape, since: from, midnight: midnight, from: from, offset: offset}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.valid || d.offset != offset || d.through > midnight || now.Before(d.readAt) || now.Sub(d.readAt) > dayCacheTTL {
+	if !d.valid || d.shape != shape || d.offset != offset || d.through > midnight || now.Before(d.readAt) || now.Sub(d.readAt) > dayCacheTTL {
 		read.full = true
 		return read
 	}
@@ -126,30 +140,34 @@ func (d *dayCache) merge(read dayRead, now time.Time, tail, head []agents.Summar
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if read.full || d.days == nil {
-		d.days = make(map[string]agents.Summary)
+		d.days = make(map[string][]agents.Summary)
 		d.from = read.from
 		d.readAt = now
 	}
-	d.valid, d.offset = true, read.offset
+	d.valid, d.shape, d.offset = true, read.shape, read.offset
 	d.through = max(d.through, read.midnight)
 	if read.from < d.from {
 		d.from = read.from
 	}
+	found := make(map[string][]agents.Summary)
 	for _, list := range [][]agents.Summary{head, tail} {
 		for _, summary := range list {
 			if summary.Key.Date < today {
-				d.days[summary.Key.Date] = summary
+				found[summary.Key.Date] = append(found[summary.Key.Date], summary)
 			}
 		}
+	}
+	for date, rows := range found {
+		d.days[date] = rows
 	}
 	first := ""
 	if read.from > 0 {
 		first = dayKey(read.from, read.offset)
 	}
 	out := make([]agents.Summary, 0, len(d.days)+1)
-	for date, summary := range d.days {
+	for date, rows := range d.days {
 		if date >= first {
-			out = append(out, summary)
+			out = append(out, rows...)
 		}
 	}
 	for _, summary := range tail {
@@ -157,7 +175,7 @@ func (d *dayCache) merge(read dayRead, now time.Time, tail, head []agents.Summar
 			out = append(out, summary)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key.Date < out[j].Key.Date })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Key.Date < out[j].Key.Date })
 	if len(d.days) > maxCachedDays {
 		d.reset()
 	}

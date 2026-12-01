@@ -479,14 +479,30 @@ type RecordedMessage struct {
 	Locations  []ToolLocation `json:"locations,omitempty"`
 }
 
-// StatsQuery is agentSessions.stats' payload. GroupBy is day, agent, model, session or cwd.
+// StatsQuery is agentSessions.stats' payload. GroupBy is hour, day, agent, model, provider,
+// modelProvider, session, cwd or all (every call as one group, for the figures that do not add up
+// across groups). SplitBy, when set, splits each group further by agent, model, provider or
+// modelProvider and names the second key in Summary.Split.
+//
+// Models and Providers keep the calls of those names; the empty name stands for the calls that
+// name none. Failed keeps only failed calls when true and only successful ones when false. Search
+// keeps the calls whose model, provider, agent, session or directory contains every word of it.
+// Detail adds each group's median output speed and average first-token time. HourAnchorMs aligns
+// the hours of GroupBy "hour".
 type StatsQuery struct {
 	Agents           []string `json:"agents,omitempty"`
 	SessionID        string   `json:"sessionID,omitempty"`
 	SinceMs          int64    `json:"sinceMs,omitempty"`
 	UntilMs          int64    `json:"untilMs,omitempty"`
 	GroupBy          string   `json:"groupBy"`
+	SplitBy          string   `json:"splitBy,omitempty"`
 	UTCOffsetSeconds int      `json:"utcOffsetSeconds"`
+	HourAnchorMs     int64    `json:"hourAnchorMs,omitempty"`
+	Models           []string `json:"models,omitempty"`
+	Providers        []string `json:"providers,omitempty"`
+	Failed           *bool    `json:"failed,omitempty"`
+	Search           string   `json:"search,omitempty"`
+	Detail           bool     `json:"detail,omitempty"`
 }
 
 // Stats is agentSessions.stats' answer. Speeds ranks the models of the same calls by median
@@ -506,9 +522,12 @@ type SpeedRank struct {
 	LowerBound            bool    `json:"lowerBound,omitempty"`
 }
 
-// Summary is the usage of one group of calls.
+// Summary is the usage of one group of calls. Split is the second key of a query that split its
+// groups; Speed and FirstToken are there for a query that asked for detail, when a call of the group
+// has them.
 type Summary struct {
 	Key             GroupKey   `json:"key"`
+	Split           *GroupKey  `json:"split,omitempty"`
 	Calls           uint64     `json:"calls"`
 	FailedCalls     uint64     `json:"failedCalls"`
 	CompactionCalls uint64     `json:"compactionCalls"`
@@ -517,14 +536,37 @@ type Summary struct {
 	Cost            *CostTotal `json:"cost,omitempty"`
 	FirstStartedAt  int64      `json:"firstStartedAtMs"`
 	LastStartedAt   int64      `json:"lastStartedAtMs"`
+	// Speed is the median output speed of the group's calls that have one, over those with enough
+	// output to rank.
+	Speed *SpeedSummary `json:"speed,omitempty"`
+	// FirstToken is the average wait for the first token of the group's successful calls that
+	// report it.
+	FirstToken *FirstTokenSummary `json:"firstToken,omitempty"`
 }
 
-// GroupKey names the group a summary covers; Kind is day, agent, model, session or cwd.
+// SpeedSummary is the median output speed of a group, over Calls calls. LowerBound says a call whose
+// first-token time is unknown is among them, so the median may be low.
+type SpeedSummary struct {
+	Calls                 uint64  `json:"calls"`
+	MedianTokensPerSecond float64 `json:"medianTokensPerSecond"`
+	LowerBound            bool    `json:"lowerBound,omitempty"`
+}
+
+// FirstTokenSummary is the average wait for the first output token of a group, over Calls calls.
+type FirstTokenSummary struct {
+	Calls     uint64  `json:"calls"`
+	AverageMs float64 `json:"averageMs"`
+}
+
+// GroupKey names the group a summary covers; Kind is hour, day, agent, model, provider,
+// modelProvider, session, cwd or all. A model or provider a call does not name is the empty string.
 type GroupKey struct {
 	Kind      string `json:"kind"`
 	Date      string `json:"date,omitempty"`
+	StartMs   int64  `json:"startMs,omitempty"`
 	Agent     string `json:"agent,omitempty"`
 	Model     string `json:"model,omitempty"`
+	Provider  string `json:"provider,omitempty"`
 	SessionID string `json:"sessionID,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
 }

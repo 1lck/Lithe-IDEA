@@ -33,6 +33,9 @@ type WindowOptions struct {
 	// ChooseDirectory asks the user for a directory and returns "" when they cancel; nil is the
 	// system's directory panel.
 	ChooseDirectory func(title string) (string, error)
+	// SaveFile asks the user where to save a CSV file, suggesting its name, and returns "" when
+	// they cancel; nil is the system's save panel.
+	SaveFile func(title, suggested string) (string, error)
 	// Home is the user's home directory, which paths show as ~.
 	Home string
 	// Now is the time now; nil is the clock.
@@ -90,6 +93,20 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 				return "", nil
 			}
 			return dir, err
+		}
+	}
+	if opts.SaveFile == nil {
+		opts.SaveFile = func(title, suggested string) (string, error) {
+			path, err := app.SaveFile(app.SaveFileOptions{
+				Title:            title,
+				SuggestedName:    suggested,
+				DefaultExtension: "csv",
+				Filters:          []app.FileFilter{{Name: "CSV", Pattern: "*.csv"}},
+			})
+			if errors.Is(err, app.ErrCanceled) {
+				return "", nil
+			}
+			return path, err
 		}
 	}
 	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
@@ -166,8 +183,11 @@ type window struct {
 	// background is the color the page fills the window with, which follows the palette.
 	background ui.Color
 	lang       i18n.Language
-	// days is the chart of tokens by day on the Usage page, which keeps its hover state.
-	days dayChartData
+	// overview is the chart and the list of the Usage page's Overview, which keep their laid-out
+	// series and the charts' hover state between paints.
+	overview overviewView
+	// controls are the date pickers and the open menu of the Usage page's filters.
+	controls usageControls
 }
 
 // config is the native window's configuration: the page paints it and takes its input.
@@ -341,6 +361,9 @@ func (w *window) header(c ui.C) {
 			}
 		}
 		ui.Spacer(c)
+		if w.model.page == PageUsage {
+			w.usageHeaderTools(c.Part("usage"))
+		}
 		label := i18n.Shared(w.lang, "desktop.aiWindow.refresh")
 		if w.iconButton(c.Part("refresh"), icons.RefreshCw, label, w.model.busy()) {
 			c.After(w.model.refresh)

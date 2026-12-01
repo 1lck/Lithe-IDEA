@@ -59,6 +59,68 @@ func TestVisualAIWindow(t *testing.T) {
 	}
 }
 
+// TestVisualAIWindowUsagePopups renders the pop-ups of the Usage page's controls over the synthetic
+// data: the menu of the model filter, open over the names the period used, and the calendar of the
+// first day of a custom range. Opt in like TestVisualAIWindow.
+func TestVisualAIWindowUsagePopups(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture the AI management window")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	popups := []struct {
+		id    string
+		setUp func(m *Model)
+		// control is the selector of what a click on opens the pop-up from.
+		control func(language i18n.Language) string
+	}{
+		// The filter button is told from the chart's split tab of the same name by its identity.
+		{"usage-model-menu", nil, func(i18n.Language) string { return "id:models" }},
+		{"usage-calendar", func(m *Model) { m.setCustomRange(novDay(24), novDay(27)) }, func(i18n.Language) string { return "button:2026-11-24" }},
+	}
+	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, theme := range []string{"dark", "light"} {
+			for _, popup := range popups {
+				t.Run(popup.id+"-"+theme+"-"+language.Code(), func(t *testing.T) {
+					w, log := openScenario(t, language, theme == "dark", PageUsage)
+					session, err := headless.Open(w.config(), nil, headless.Options{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(session.Close)
+					settle(t, w.model)
+					if popup.setUp != nil {
+						popup.setUp(w.model)
+						settle(t, w.model)
+					}
+					if err := session.Frame(); err != nil {
+						t.Fatal(err)
+					}
+					if err := session.ClickLabel(popup.control(language)); err != nil {
+						t.Fatal(err)
+					}
+					settle(t, w.model)
+					if err := session.Frame(); err != nil {
+						t.Fatal(err)
+					}
+					if err := session.Rest(); err != nil {
+						t.Fatal(err)
+					}
+					if len(log.failures) != 0 {
+						t.Fatalf("calls failed: %v", log.failures)
+					}
+					name := "ai-window-" + popup.id + "-" + theme + "-" + language.Code() + ".png"
+					if err := session.Screenshot(filepath.Join(out, name)); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
+		}
+	}
+}
+
 // TestVisualAIWindowUsageChartHover renders the tooltip of a bar of the chart of tokens by day:
 // the pointer rests on the chart's last bar. Opt in like TestVisualAIWindow.
 func TestVisualAIWindowUsageChartHover(t *testing.T) {
@@ -82,7 +144,7 @@ func TestVisualAIWindowUsageChartHover(t *testing.T) {
 				if err := session.Frame(); err != nil {
 					t.Fatal(err)
 				}
-				title := i18n.Shared(language, "desktop.aiWindow.usage.byDay")
+				title := i18n.Shared(language, "desktop.aiWindow.usage.tokens") + " · " + i18n.Shared(language, "desktop.aiWindow.usage.granularityDay")
 				hit, ok := session.Hit(title)
 				if !ok {
 					t.Fatalf("no chart named %q", title)

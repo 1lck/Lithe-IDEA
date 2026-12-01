@@ -47,7 +47,18 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 **每日令牌图表**用 Viva 自带的 `chart.Bar`：Y 轴刻度和横向网格、X 轴日期、悬停提示（日期、输入、输出的完整数字）。超过 60 天按周聚合，X 轴仍是该周周一的日期。图表按“回答、语言、明暗、今天”重新布局，其余帧复用，悬停状态跟着视图保存。
 
-不要这样做：不要为了“不闪”而在时段切换时保留上一个时段的数字；不要把非可加的汇总（中位数、命中率）按天缓存后相加；不要在“今天”或未满一天的日期上信任缓存。
+**概览对照 magpie 补齐（2026-12-01，用户要求“需要这些功能的都必须要去做”）。** 控件在 `usage_controls_view.go`，状态在 `usageModel`，查询拼装在 `usage_filter.go` 和 `usage_overview.go`：
+
+- **时段与刷新。** 今天、24 小时、7 天、30 天、全部之外加“自定义”（Viva 日历选起止日，结束日含当天）。顶栏显示当前筛选下的费用合计、刷新按钮和自动刷新间隔（关、30 秒、1 分钟、5 分钟、15 分钟）。间隔只在本次打开窗口期间有效，不写入偏好；定时器的每一拍经 `m.post` 回到窗口，窗口关闭后排队的拍被丢弃。
+- **筛选。** Agent、模型、供应商、成功/失败和搜索词，搜索词停止输入后才查询。候选项是本时段里出现过的模型和供应商，按令牌从多到少排序（`optionNames`）。筛选是 Core 查询的参数（`models`、`providers`、`failed`、`search`），不在桌面端对结果二次过滤，所以卡片、图表、明细和导出永远是同一份范围。额度卡片不受筛选影响：额度是 Agent 账号的窗口，不是请求的属性。
+- **卡片与图表。** 五张卡片：令牌、缓存命中（带命中条）、请求（失败数与成功率）、输出速度、首字耗时（后两者注明采样数）。图表在令牌、费用、请求、输出速度、首字耗时之间切换，今天和 24 小时按小时、其余按天、超过 60 天按周，柱状（令牌、费用、请求堆叠，速度与首字耗时不可相加所以柱状不堆叠）或折线，按模型、模型·供应商、供应商或 Agent 拆分，各组颜色与右侧明细的色块一致，没有记录的槽：可相加的指标是零高度，不可相加的指标（速度、首字耗时）是断点，不画成 0。费用刻度各档小数位相同（`costDecimals`），避免 `$0.1`、`$0.15` 混着写。
+- **速度与首字耗时不可相加。** 输出速度是中位数，首字耗时是平均，都带采样数（`detail: true`）。合并多个汇总时按采样数加权，所以超过 60 天按周显示的速度是各日中位数的加权平均，是近似值，不是整周的真实中位数。
+- **导出 CSV（`usage_export.go`）。** 按当前筛选与时段分页读完 Core 的请求记录（每页上限 `agents.MaxCallsPage` = 500），超过 Core 允许的偏移上限时提示被截断；保存面板由 `Options.SaveFile` 提供。取消面板不报错，写文件失败不留半个文件，日志只记错误码。以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格加前缀，防止表格软件把它当公式执行。CSV 的格式化在 Go 里做：它只是把 Core 返回的请求行写成文本，不含业务计算，不属于要下沉 Core 的可共享逻辑。
+- **缓存只管默认查询。** `usageCache` 只存“默认筛选、默认拆分、非自定义范围”的结果；换了筛选或拆分的查询每次都读 Core，不进缓存，避免把一个筛选的数字挂在另一个筛选下。
+
+**没有数据来源、这一版没做的。** magpie 的用量页里这些在 Lithe 没有数据：电脑、账号、用途、重试后成功、已取消、流量（上传与下载字节）、图片省下，以及整个流量页签。要做先在 Core 和 Agent 插件里加采集和类型化方法，宿主不按 Agent 名字猜。Viva 的折线图会把贴着绘图区左右边缘的点切掉一半，是 Viva 的行为，不在应用里绕过。
+
+不要这样做：不要在桌面端对 Core 返回的结果再按筛选条件过滤；不要把中位数、平均数当成可相加的量；不要为了“不闪”而在时段切换时保留上一个时段的数字；不要把非可加的汇总（中位数、命中率）按天缓存后相加；不要在“今天”或未满一天的日期上信任缓存。
 
 ### 恢复会话先显示旧消息，再接收新轮次
 
@@ -95,7 +106,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 - 收益：一份 Go 代码同时服务 macOS 和 Windows；界面能照原型还原；配置写回的冲突保护只在 Core 一处；插件只需声明 configuration，不再实现 `agentHub.*` 三个函数。
 - 代价：窗口的每个新能力都要先在 Core 加类型化方法，不能像插件视图那样由插件自己扩展。供应商页还没有对应的方法，第一版不做（#2511）。
-- 用量概览在“今天”和“24 小时”不显示柱状图，因为 `agentSessions.stats` 只能按天分组；等 Core 支持按小时分组后补上（#2513）。
+- 用量概览的“今天”和“24 小时”现在按小时分组显示，由 `agentSessions.stats` 的 `groupBy: "hour"` 提供（[Core #245](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/245)，#2513 的部分诉求）。桌面构建在 Core #245 合入前临时固定它的提交，合入后改固定 Core main 的提交。
 - 资源库里的四个多行输入框（指令集正文、Agent 自己的额外指令、服务器参数、Hook 命令）现在是比例字体：Viva 的 Textarea 不支持 Mono，dev 构建遇到会直接 panic。Viva 补上后再加回（#2515）。单行输入框和文字可以用 Mono；标签是 Row，Mono 要交给里面的 Text，所以 Hook 的 matcher 用 `codeTag`。
 - 两端原生整机验收还没做，Windows 上的窗口尺寸、目录选择器和 Skill 链接需要实机确认。
 - 恢复和连续历史浏览需要配套 Core 的 `agentSessions.page`；命中按文件版本读取需要 `SearchHit.readBytes` 与 `generation`（[Core #240](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/240)、[Core #241](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/241)），桌面构建固定到包含它们的 Core 提交，本地也可用 `LITHE_CORE_RUST_DIR` 验证。源文件的单行上限和插件自己的单条文字预算仍生效，不宣称任意大小记录都能完整显示。
@@ -103,10 +114,11 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 ## 验证
 
 - `desktop/internal/aiwindow/model_test.go`：会话按文件夹分组、按 Agent 筛选、搜索只对最后一次输入运行、“继续”只记 Agent；会话页只多发一次按会话分组的全时段统计，每个会话的令牌、调用数和费用与请求记录逐条相加的结果一致，没有定价的会话不显示费用，统计失败保留上次结果并按错误码记日志，读取中途切换 Agent 只显示新 Agent 的用量；用量时段从本地日历算起、读取中途换时段显示新时段、请求分页与只看失败；资源库重新读取保留草稿、只替换 Lithe 可以替换的指令文件、服务器改名和 Hook 编辑同步到已启用的 Agent、删除前先从 Agent 移除、Skill 导入与删除、失败时显示错误码并保留草稿；窗口关闭后丢弃迟到的回答。
+- `desktop/internal/aiwindow/usage_overview_test.go`：自定义范围、各个筛选与拆分、搜索词防抖、候选项、自动刷新（计时器的一拍真的发出读取，停止后不再读取）、速度与首字耗时按采样数合并、指标缺口、按小时和按天的槽位布局。`usage_export_test.go`：导出的行与表头、筛选和时段带进导出、读完 Core 的每一页（1203 行跨三页）、取消面板、失败不留文件且日志只记错误码、被截断时提示、文件名为时段的日期、单元格不会被当公式、路径不可写时失败。`usage_overview_view_test.go`：堆叠柱的刻度顶部、费用刻度小数位一致。`usage_cache_test.go`：只缓存默认查询。`fixture_stats_test.go`：合成数据的统计查询与筛选。
 - `desktop/internal/agents/library_test.go`：资源库和 Skill 命令只发 Core 接受的字段；逐条请求的查询带上筛选条件，没有记录的令牌数和 0 分开。
 - `desktop/internal/workbench/ai_window_test.go`：所有标签页看到同一份 Agent 目录；没有 Agent 内核时不出现入口；三个入口都打开同一个窗口；“继续”在对应文件夹的标签页恢复，文件夹没打开时先打开项目；打不开时提示。`TestAgentLibraryLeavesInstalledPackageUnchanged` 从安装包副本运行真实 Core，保存一个服务器、导入一个 Skill，检查写入都在偏好目录下、安装包每个文件的字节不变；它登记在 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。
 - `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 20 个场景），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
-- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成会话、资源库四页和用量三页的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`。
+- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成会话、资源库四页和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`。
 - `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
 ```bash

@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
@@ -58,6 +59,40 @@ func pageScenarios() []pageScenario {
 			source.limits = testResetLimits()
 			source.mu.Unlock()
 			m.refresh()
+		}},
+		// The chart's metrics, lines, splits and ranges, and the filters over them.
+		{id: "usage-overview-speed-line", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.usage.metric, m.usage.line = metricSpeed, true
+		}},
+		{id: "usage-overview-cost-by-provider", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.usage.metric = metricCost
+			m.setSplit(splitProvider)
+		}},
+		{id: "usage-overview-first-token-by-agent", page: PageUsage, setUp: func(m *Model) {
+			m.usage.metric = metricFirstToken
+			m.setSplit(splitAgent)
+		}},
+		{id: "usage-overview-requests-by-model-provider", page: PageUsage, setUp: func(m *Model) {
+			m.usage.metric = metricRequests
+			m.setSplit(splitModelProvider)
+		}},
+		{id: "usage-overview-today", page: PageUsage, captured: true, setUp: func(m *Model) { m.setPeriod(periodToday) }},
+		{id: "usage-overview-all-time", page: PageUsage, setUp: func(m *Model) { m.setPeriod(periodAll) }},
+		{id: "usage-overview-custom", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.setCustomRange(novDay(24), novDay(27))
+		}},
+		{id: "usage-overview-filtered", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.setFilter(usageFilter{providers: []string{"second-provider"}, outcome: outcomeSucceeded})
+		}},
+		{id: "usage-overview-filtered-empty", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.setFilter(usageFilter{models: []string{"no-such-model"}})
+		}},
+		{id: "usage-overview-refresh-every-minute", page: PageUsage, setUp: func(m *Model) {
+			m.setRefreshInterval(time.Minute)
+			m.usage.export = exportModel{phase: exportSaved, rows: 12, total: 12}
+		}},
+		{id: "usage-overview-export-failed", page: PageUsage, setUp: func(m *Model) {
+			m.usage.export = exportModel{phase: exportFailed, code: "unknown"}
 		}},
 		{id: "usage-requests", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageRequests) }},
 		{id: "usage-requests-failed", page: PageUsage, setUp: func(m *Model) {

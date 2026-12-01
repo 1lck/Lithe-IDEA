@@ -45,14 +45,14 @@ func clockedModel(t *testing.T, source *fakeSource, clock *testClock, cache *usa
 	return m
 }
 
-// freshDays are the days a model with nothing kept reads for period at the clock's time: what
-// the cache has to give too.
-func freshDays(t *testing.T, source *fakeSource, clock *testClock, period usagePeriod) []agents.Summary {
+// freshDays are the bars of the chart a model with nothing kept reads for period at the clock's
+// time: what the cache has to give too.
+func freshDays(t *testing.T, source *fakeSource, clock *testClock, period usagePeriod) []slot {
 	t.Helper()
 	m := clockedModel(t, source, &testClock{at: clock.now()}, &usageCache{})
 	m.setPeriod(period)
 	settle(t, m)
-	return m.usage.overview.byDay
+	return m.usage.overview.slots
 }
 
 // dayQueries are the queries by day the source answered after the first n queries.
@@ -66,10 +66,8 @@ func dayQueries(source *fakeSource, after int) []agents.StatsQuery {
 	return days
 }
 
-func midnightOf(at time.Time) int64 {
-	y, mo, d := at.Date()
-	return time.Date(y, mo, d, 0, 0, 0, 0, at.Location()).UnixMilli()
-}
+// midnightMs is the local midnight of the day at falls on, in Unix milliseconds.
+func midnightMs(at time.Time) int64 { return midnightOf(at, at.Location()).UnixMilli() }
 
 func TestUsageDaysReadOnlyWhatChangedSinceTheLastRead(t *testing.T) {
 	source := newFakeSource()
@@ -85,11 +83,11 @@ func TestUsageDaysReadOnlyWhatChangedSinceTheLastRead(t *testing.T) {
 	m.show(PageUsage)
 	settle(t, m)
 	days := dayQueries(source, before)
-	if len(days) != 1 || days[0].SinceMs != midnightOf(clock.now()) || days[0].UntilMs != 0 {
+	if len(days) != 1 || days[0].SinceMs != midnightMs(clock.now()) || days[0].UntilMs != 0 {
 		t.Fatalf("the second read asked for %+v, want today only", days)
 	}
-	if want := freshDays(t, source, clock, period7d); !reflect.DeepEqual(m.usage.overview.byDay, want) {
-		t.Fatalf("days = %+v, want %+v", m.usage.overview.byDay, want)
+	if want := freshDays(t, source, clock, period7d); !reflect.DeepEqual(m.usage.overview.slots, want) {
+		t.Fatalf("days = %+v, want %+v", m.usage.overview.slots, want)
 	}
 
 	// The refresh button forgets what was kept and reads the period again.
@@ -127,11 +125,11 @@ func TestUsageDaysThatEndedWhileTheWindowWasOpenAreKept(t *testing.T) {
 	m.show(PageUsage)
 	settle(t, m)
 	days := dayQueries(source, before)
-	if len(days) != 1 || days[0].SinceMs != midnightOf(evening) {
+	if len(days) != 1 || days[0].SinceMs != midnightMs(evening) {
 		t.Fatalf("the read after midnight asked for %+v, want from the day that ended", days)
 	}
-	if want := freshDays(t, source, clock, period7d); !reflect.DeepEqual(m.usage.overview.byDay, want) {
-		t.Fatalf("days = %+v, want %+v", m.usage.overview.byDay, want)
+	if want := freshDays(t, source, clock, period7d); !reflect.DeepEqual(m.usage.overview.slots, want) {
+		t.Fatalf("days = %+v, want %+v", m.usage.overview.slots, want)
 	}
 }
 
@@ -148,27 +146,27 @@ func TestUsageDaysAddOnlyTheFrontWhenThePeriodGrows(t *testing.T) {
 	if len(days) != 2 {
 		t.Fatalf("growing the period asked for %+v", days)
 	}
-	if days[0].SinceMs != midnightOf(testNow) || days[0].UntilMs != 0 {
+	if days[0].SinceMs != midnightMs(testNow) || days[0].UntilMs != 0 {
 		t.Fatalf("the read of the end = %+v, want today only", days[0])
 	}
 	if days[1].SinceMs != from30 || days[1].UntilMs != from7 {
 		t.Fatalf("the read of the front = %+v, want [%d, %d)", days[1], from30, from7)
 	}
-	if want := freshDays(t, source, clock, period30d); !reflect.DeepEqual(m.usage.overview.byDay, want) {
-		t.Fatalf("days = %+v, want %+v", m.usage.overview.byDay, want)
+	if want := freshDays(t, source, clock, period30d); !reflect.DeepEqual(m.usage.overview.slots, want) {
+		t.Fatalf("days = %+v, want %+v", m.usage.overview.slots, want)
 	}
 
 	// Back to the shorter period: the kept days are cut to it.
 	m.setPeriod(period7d)
 	settle(t, m)
-	if first := m.usage.overview.byDay[0].Key.Date; first < dayKey(from7, 8*3600) {
-		t.Fatalf("the seven days start at %s", first)
+	if got := len(m.usage.overview.slots); got != 7 {
+		t.Fatalf("the seven days have %d bars", got)
 	}
 }
 
 func TestDayCacheKeepsAtMostMaxCachedDays(t *testing.T) {
 	var cache dayCache
-	read := cache.plan(0, testNow, 8*3600)
+	read := cache.plan("", 0, testNow, 8*3600)
 	if !read.full {
 		t.Fatal("an empty cache planned a partial read")
 	}
@@ -181,20 +179,32 @@ func TestDayCacheKeepsAtMostMaxCachedDays(t *testing.T) {
 	if got := cache.merge(read, testNow, days, nil); len(got) != len(days) {
 		t.Fatalf("the merge returned %d days, want %d", len(got), len(days))
 	}
-	if again := cache.plan(0, testNow, 8*3600); !again.full {
+	if again := cache.plan("", 0, testNow, 8*3600); !again.full {
 		t.Fatal("a cache past its bound was kept")
 	}
 }
 
 func TestDayCacheIsForOneOffsetFromUTC(t *testing.T) {
 	var cache dayCache
-	read := cache.plan(0, testNow, 8*3600)
+	read := cache.plan("", 0, testNow, 8*3600)
 	cache.merge(read, testNow, []agents.Summary{{Key: agents.GroupKey{Kind: "day", Date: "2026-11-27"}}}, nil)
-	if again := cache.plan(0, testNow, 8*3600); again.full {
+	if again := cache.plan("", 0, testNow, 8*3600); again.full {
 		t.Fatal("the cache was not used at the same offset")
 	}
-	if other := cache.plan(0, testNow, -5*3600); !other.full {
+	if other := cache.plan("", 0, testNow, -5*3600); !other.full {
 		t.Fatal("days counted for another offset from UTC were used")
+	}
+}
+
+func TestDayCacheIsForOneFilterAndSplit(t *testing.T) {
+	var cache dayCache
+	read := cache.plan("model", 0, testNow, 8*3600)
+	cache.merge(read, testNow, []agents.Summary{{Key: agents.GroupKey{Kind: "day", Date: "2026-11-27"}}}, nil)
+	if again := cache.plan("model", 0, testNow, 8*3600); again.full {
+		t.Fatal("the cache was not used for the shape it was read with")
+	}
+	if other := cache.plan("provider", 0, testNow, 8*3600); !other.full {
+		t.Fatal("days read for another split were used")
 	}
 }
 
@@ -309,8 +319,8 @@ func TestUsagePeriodWithNothingKeptShowsNoNumbersOfAnotherPeriod(t *testing.T) {
 
 	m.setPeriod(period30d)
 	o := m.usage.overview
-	if o.loaded || o.calls != 0 || len(o.byAgent) != 0 || len(o.byDay) != 0 {
-		t.Fatalf("thirty days opened with the seven days' numbers: loaded %v, %d calls, %d agents", o.loaded, o.calls, len(o.byAgent))
+	if o.loaded || o.calls != 0 || len(o.groups) != 0 || len(o.slots) != 0 {
+		t.Fatalf("thirty days opened with the seven days' numbers: loaded %v, %d calls, %d groups", o.loaded, o.calls, len(o.groups))
 	}
 	release()
 	settle(t, m)
