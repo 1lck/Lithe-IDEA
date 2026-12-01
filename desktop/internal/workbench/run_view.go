@@ -331,8 +331,13 @@ func (a *App) runTree(c ui.C, p *project, tab runTab, shown *runEntry) {
 			places.treePane = d.Rect
 		}).
 		Children(func() {
+			// Each node is a container keyed by its session, so the parts inside it (its row,
+			// its port pills) are named within that node: two services of one group that both
+			// listen would otherwise give their pills the same names side by side.
 			for _, entry := range tab.entries {
-				a.runTreeNode(c.Key(entry.id), p, entry, entry == shown, multi)
+				ui.Column(c.Key(entry.id)).FillWidth().Shrink(0).Children(func() {
+					a.runTreeNode(c, p, entry, entry == shown, multi)
+				})
 			}
 		})
 }

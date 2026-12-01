@@ -153,7 +153,12 @@ func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 						ui.Row(c.Part(input.ID)).FillWidth().Items(ui.Center).Gap(6).Children(func() {
 							preview := agentFirstLine(input.Text)
 							if preview == "" {
-								preview = i18n.SharedFormat(lang, "desktop.agents.queue.attachments", map[string]string{"count": strconv.Itoa(len(input.Attachments))})
+								count := strconv.Itoa(len(input.Attachments))
+								if len(input.Attachments) == 1 {
+									preview = i18n.SharedFormat(lang, "desktop.agents.queue.attachmentsOne", map[string]string{"count": count})
+								} else {
+									preview = i18n.SharedFormat(lang, "desktop.agents.queue.attachments", map[string]string{"count": count})
+								}
 							}
 							ui.Text(c, preview).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 							if ui.Button(c.Key("remove"), i18n.Shared(lang, "desktop.agents.queue.remove")).Ghost().Disabled(conversation.queueBusy).Clicked() {

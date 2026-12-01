@@ -103,6 +103,8 @@ func testLibrary() agents.LibraryView {
 	alphaServers := []agents.AgentServer{
 		{Name: "docs-search", Transport: "stdio", Command: "npx", Args: []string{"-y", "docs-search-server"}, Origin: agents.OriginUser, InLibrary: true},
 		{Name: "browser", Transport: "stdio", Command: "browser-mcp", Origin: agents.OriginAgent, Provider: "Alpha Agent"},
+		// The agent's own file holds a server of the name a CLI plugin's server has too.
+		{Name: "browser", Transport: "http", URL: "https://mcp.example.test/browser", Origin: agents.OriginUser},
 	}
 	betaServers := []agents.AgentServer{
 		{Name: "issue-tracker", Transport: "http", URL: "https://mcp.example.test/other", HeaderNames: []string{"Authorization"}, Origin: agents.OriginUser},
@@ -153,9 +155,13 @@ func testLibrary() agents.LibraryView {
 				Hooks: []agents.AgentHook{
 					{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30, Origin: agents.OriginUser, InLibrary: true},
 				},
-				HookEvents:     []string{"PreToolUse", "PostToolUse", "Stop"},
-				ProvidedSkills: []agents.ProvidedSkill{{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"}},
-				Targets:        &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
+				HookEvents: []string{"PreToolUse", "PostToolUse", "Stop"},
+				// Two installs of one CLI plugin report the same skill twice.
+				ProvidedSkills: []agents.ProvidedSkill{
+					{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"},
+					{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"},
+				},
+				Targets: &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
 			},
 			{
 				Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true, Editable: true,

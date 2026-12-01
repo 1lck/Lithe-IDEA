@@ -639,7 +639,12 @@ func (a *App) agentToolState(c ui.C, lang i18n.Language, status string) {
 	if !running && status != "failed" {
 		return
 	}
-	ui.Row(c.Part("state")).Shrink(0).Items(ui.Center).Tooltip(agentToolStatus(lang, status)).Children(func() {
+	// Tooltip needs an element with an identity: the mark is a status the pointer can rest on.
+	label := agentToolStatus(lang, status)
+	sk := c.Part("state")
+	ui.Row(sk).Shrink(0).Items(ui.Center).
+		HitWith(ui.ID(sk), label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).
+		Tooltip(label).Children(func() {
 		if running {
 			ui.Spinner(c).Size(11, 11)
 		} else {

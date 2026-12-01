@@ -87,7 +87,7 @@ func (w *window) histogramLegend(c ui.C) {
 	text := func(s string) ui.Box {
 		return w.mono(c, s, 11, w.pal.tx3).LineHeight(13)
 	}
-	ui.Column(c).Width(sidebarWidth).Shrink(0).Self(ui.Center).Children(func() {
+	ui.Column(c).Width(w.sideSplit.Pos).Shrink(0).Self(ui.Center).Children(func() {
 		text(w.text.Logs.EventsOverTime).Ellipsis()
 		ui.Row(c).Gap(4).Children(func() {
 			for _, key := range []struct {

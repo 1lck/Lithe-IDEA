@@ -880,7 +880,7 @@ func (m *Model) append(result core.LogQueryResult, summary *logstore.LiveSummary
 	if len(result.Records) == 0 || len(additions) > 0 {
 		for channel, count := range result.Channels {
 			old := m.channels[channel]
-			m.channels[channel] = core.LogChannelCount{Total: old.Total + count.Total, Warn: old.Warn + count.Warn, Error: old.Error + count.Error}
+			m.channels[channel] = core.LogChannelCount{Total: old.Total + count.Total, Matched: old.Matched + count.Matched, Warn: old.Warn + count.Warn, Error: old.Error + count.Error}
 		}
 	}
 	if summary != nil {
