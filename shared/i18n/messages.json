@@ -19959,6 +19959,13 @@
       ]
     },
     {
+      "id": "desktop.tests.runnerSessionEnded",
+      "description": "Why a test cannot rerun after its plugin session ends.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.tests.noTestsFound",
       "description": "No tests were found.",
       "platforms": [

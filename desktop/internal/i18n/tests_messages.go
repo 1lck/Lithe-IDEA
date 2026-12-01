@@ -13,6 +13,7 @@ type TestMessages struct {
 	Stopping           string
 	Empty              string
 	NoSystems          string
+	SessionEnded       string
 	Passed             string
 	Failed             string
 	ExitedWithError    string
@@ -36,6 +37,7 @@ func testMessages(language Language) TestMessages {
 		Stopping:        Shared(language, "desktop.tests.stopping"),
 		Empty:           Shared(language, "desktop.tests.empty"),
 		NoSystems:       Shared(language, "desktop.tests.noSystems"),
+		SessionEnded:    Shared(language, "desktop.tests.runnerSessionEnded"),
 		Passed:          Shared(language, "native.testsPassed"),
 		Failed:          Shared(language, "native.testsFailed"),
 		ExitedWithError: Shared(language, "desktop.tests.exitedWithError"),

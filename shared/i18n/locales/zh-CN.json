@@ -1645,6 +1645,7 @@
     "desktop.tests.empty": "运行测试后在这里查看结果。",
     "desktop.tests.exitedWithError": "测试在报告结果前因错误结束。",
     "desktop.tests.noSystems": "此工作区没有声明测试的构建系统。",
+    "desktop.tests.runnerSessionEnded": "测试会话已结束。请从插件重新发起测试。",
     "desktop.tests.noTestsFound": "没有找到任何测试。",
     "desktop.tests.noTestsMatched": "没有测试匹配所选范围。",
     "desktop.tests.openLocation": "打开失败测试的源码位置",

@@ -185,8 +185,8 @@ func (a *App) runTests(p *project) {
 	a.startTests(p, testSelection{instanceID: instance.ID, projects: buildModelProjectPaths(instance.Model)})
 }
 
-// rerunTests repeats the latest run's selection, or runs the workspace when
-// nothing ran yet.
+// rerunTests repeats a standalone runner's original request, even after a row rerun.
+// Build tests repeat the latest selection, or run the workspace when nothing ran yet.
 func (a *App) rerunTests(p *project) {
 	if p == nil {
 		return
@@ -195,7 +195,20 @@ func (a *App) rerunTests(p *project) {
 		a.runTests(p)
 		return
 	}
-	a.startTests(p, *p.tests.last)
+	selection := *p.tests.last
+	if source := selection.source; source != nil && source.Runner != "" {
+		selection.runnerProject, selection.suite, selection.caseName = source.Project, source.Suite, source.Case
+	}
+	a.rerunTestSelection(p, selection)
+}
+
+// The build instance can outlive the session that requested the original run.
+// Only a panel rerun can fall back to the build without delivering a callback.
+func (a *App) rerunTestSelection(p *project, selection testSelection) {
+	if source := selection.source; source != nil && source.Runner == "" && !source.Live() {
+		selection.source = nil
+	}
+	a.startTests(p, selection)
 }
 
 // startTests plans and runs one test selection. Core owns the selection rules
@@ -213,7 +226,7 @@ func (a *App) startTests(p *project, selection testSelection) {
 		return
 	}
 	if selection.source != nil && !selection.source.Live() {
-		a.notifyInfo(a.text.Tests.NoSystems)
+		a.notifyInfo(a.text.Tests.SessionEnded)
 		return
 	}
 	var captured buildInstance

@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/app"
 )
 
 // exerciseRunnerMarkers drives the gutter, the backend host methods and the Tests tree.
@@ -50,7 +53,7 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		}
 		switch {
 		case request.ActionID != "":
-			call("tests/start", map[string]any{"runner": "nav.invoke", "filters": []string{"case"}, "suite": "Checkout", "case": "adds item", "onFinish": "nav.invoke"})
+			call("tests/start", map[string]any{"runner": "nav.invoke", "filters": []string{"case"}, "suite": "Checkout", "onFinish": "nav.invoke"})
 		case request.Outcome != "":
 			var page struct{ Tests []struct{ Status string } }
 			if err := json.Unmarshal(call("tests/results", map[string]any{"runID": request.RunID}), &page); err != nil || len(page.Tests) != 1 {
@@ -62,8 +65,14 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 			return reply
 		case request.RunID != "":
 			run := runs.Add(1)
-			if (run <= 2 && (request.Suite != "Checkout" || request.Case != "adds item")) ||
-				(run > 2 && (request.Suite != "" || request.Case != "")) {
+			var suite, testCase string
+			if run <= 3 {
+				suite = "Checkout"
+			}
+			if run == 2 {
+				testCase = "adds item"
+			}
+			if request.Suite != suite || request.Case != testCase {
 				t.Errorf("runner received the wrong selection: %s", raw)
 			}
 			status := "passed"
@@ -105,6 +114,10 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		h.await("native Tests "+status+" and updated gutter", func() bool {
 			return p.tests.hasResults && len(p.tests.results.Tests) == 1 && p.tests.results.Tests[0].Status == status && len(d.actions) == 2 && d.actions[0].Icon == "test-"+status && d.actions[1].Icon == "test-skipped" && !p.tests.feedback
 		})
+		// Re-enter the result row after clicking it dismissed the previous tooltip.
+		if err := h.driver.Move(0, 0); err != nil {
+			t.Fatal(err)
+		}
 		tip, _ := h.restForTip(h.pageHit("adds item").Bounds)
 		if tip != wantTip {
 			t.Errorf("%s case tooltip = %q, want %q", status, tip, wantTip)
@@ -132,17 +145,23 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	}
 	h.sendNamed("adds item")
 	h.app.rerunTestRow(p, "", "Checkout", "adds item")
-	awaitMarker("passed", "")
+	awaitMarker("passed", i18n.Shared(h.app.language(), "git.jumpToSource"))
 	if capture != nil {
 		capture("passed")
 	}
+	instances := p.build.instances
+	p.build.instances = nil
+	h.redraw()
+	h.clickNamed(h.app.text.Tests.Rerun)
+	h.await("original suite after row rerun", func() bool { return runs.Load() == 3 && p.tests.hasResults && !p.tests.feedback })
+	p.build.instances = instances
 	_, err := callOnWindow(h, "whole-run-only test runner", func(context.Context) (json.RawMessage, error) {
 		return call("tests/start", map[string]any{"runner": "nav.invoke", "onFinish": "nav.invoke"}), nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.await("whole-run-only result", func() bool { return runs.Load() == 3 && p.tests.hasResults && !p.tests.feedback })
+	h.await("whole-run-only result", func() bool { return runs.Load() == 4 && p.tests.hasResults && !p.tests.feedback })
 	h.redraw()
 	if p.canRerunTestFilter("case") || p.canRerunTestFilter("suite") {
 		t.Fatal("unsupported row reruns are visible")
@@ -152,10 +171,19 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	}
 	if capture != nil {
 		capture("workspace")
-		return
 	}
-	h.clickNamed(h.app.text.Tests.Rerun)
-	h.await("original independent selection rerun", func() bool { return runs.Load() == 4 && p.tests.hasResults && !p.tests.feedback })
+	h.app.plugins.Host.Stop(navFixturePluginID)
+	h.redraw()
+	if !h.pageHit(h.app.text.Tests.Rerun).Disabled {
+		t.Fatal("rerun remained enabled for an expired standalone runner")
+	}
+	ended := i18n.Shared(h.app.language(), "desktop.tests.runnerSessionEnded")
+	if !slices.ContainsFunc(h.driver.Snapshot().Labels, func(label app.Label) bool { return label.Value == ended }) {
+		t.Fatal("expired runner left no explanation alongside its results")
+	}
+	if capture != nil {
+		capture("expired")
+	}
 	h.clickNamed(h.app.text.Tests.RunAll)
 	awaitTestRun(t, h, p)
 	if instance := p.testInstance(); !p.tests.hasResults || instance == nil || p.tests.last.source != nil || p.tests.last.instanceID != instance.ID {
@@ -250,6 +278,14 @@ func TestNativeTestsStartOwnBuildInstance(t *testing.T) {
 	if _, ok := h.findPageHit(h.app.text.Tests.RunAll); !ok || p.tests.last.instanceID == defaultBuild.ID {
 		t.Fatal("plugin workspace run did not keep the separate default build action")
 	}
+	h.await("test completion callback", func() bool { return !p.tests.feedback })
+	originalID := p.tests.last.instanceID
+	h.app.plugins.Host.Stop(navFixturePluginID)
+	h.app.rerunTests(p)
+	if !p.tests.running || p.tests.last.source != nil || p.tests.last.instanceID != originalID {
+		t.Fatal("expired callback prevented an ordinary rerun on the original build instance")
+	}
+	awaitTestRun(t, h, p)
 }
 
 func TestNativeTestRunnerGutterAndRowRerun(t *testing.T) {

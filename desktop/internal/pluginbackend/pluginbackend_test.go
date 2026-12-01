@@ -339,6 +339,33 @@ func TestStopRefusesEmptySession(t *testing.T) {
 	}
 }
 
+func TestAnswerSettlesReceiptWhenHandlerPanics(t *testing.T) {
+	services := pluginhost.NewServices()
+	method := pluginhost.MethodPrefix + "workspace/stat"
+	var receipt *pluginhost.ResponseReceipt
+	if err := services.Register(method, func(ctx context.Context, _ json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		receipt = pluginhost.ReceiptOf(ctx)
+		panic("interrupted handler")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if got := recover(); got != "interrupted handler" {
+				t.Fatalf("unexpected panic: %v", got)
+			}
+		}()
+		_ = New(&fakeKernel{}, services).answer(t.Context(), Session{ID: "session"}, core.BackendEvent{
+			Method: method, Result: json.RawMessage(`{"hostRequestID":"request"}`),
+		})
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := receipt.Wait(ctx); !errors.Is(err, errHostResponseAborted) {
+		t.Fatalf("receipt after panic: %v", err)
+	}
+}
+
 func TestServeAnswersHostRequestsAndStopsAtExit(t *testing.T) {
 	kernel := &fakeKernel{events: [][]core.BackendEvent{
 		{{Type: EventHostRequest, Method: pluginhost.MethodPrefix + "workspace/stat", Result: json.RawMessage(`{"hostRequestID":"req-1","service":"lithe/host/workspace/stat","params":{}}`)}},

@@ -30,13 +30,15 @@ func (a *App) testsView(c ui.C, p *project) {
 	// A run the Build window started can be repeated even when no instance offers the
 	// workspace scope.
 	available := instance != nil || s.last != nil
+	runnerEnded := s.last != nil && s.last.source != nil && s.last.source.Runner != "" && !s.last.source.Live()
+	waitingForCallback := s.feedback && s.last != nil && s.last.source != nil && s.last.source.Live()
 	ui.Column(c).Fill().Background(a.colors.Editor).Children(func() {
 		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
 			label := t.Run
 			if s.hasResults || s.failed != "" {
 				label = t.Rerun
 			}
-			if ui.Button(c, label).Disabled(s.running || (s.feedback && s.last != nil && s.last.source != nil) || !available).Clicked() {
+			if ui.Button(c, label).Disabled(s.running || waitingForCallback || !available || runnerEnded).Clicked() {
 				a.rerunTests(p)
 			}
 			// A plugin rerun returns results to its owner, even when it selected the default instance.
@@ -51,7 +53,9 @@ func (a *App) testsView(c ui.C, p *project) {
 				}
 			}
 			ui.Spacer(c)
-			if !s.hasResults && s.status != "" {
+			if runnerEnded {
+				ui.Text(c, t.SessionEnded).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).EllipsisTooltip()
+			} else if !s.hasResults && s.status != "" {
 				ui.Text(c, s.status).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			}
 		})
@@ -195,11 +199,11 @@ func (p *project) testRerunInstance() *buildInstance {
 
 func (p *project) canRerunTestFilter(filter string) bool {
 	if last := p.tests.last; last != nil && last.source != nil {
-		if p.tests.feedback || !last.source.Live() {
-			return false
-		}
 		if last.source.Runner != "" {
-			return slices.Contains(last.source.Filters, filter)
+			return !p.tests.feedback && last.source.Live() && slices.Contains(last.source.Filters, filter)
+		}
+		if p.tests.feedback && last.source.Live() {
+			return false
 		}
 	}
 	return buildTestDeclaresFilter(p.testRerunInstance(), filter)
@@ -221,8 +225,9 @@ func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
 		}
 		selection := *last
 		selection.suite, selection.caseName = suite, caseName
-		if projectName != "" {
-			selection.runnerProject = projectName
+		selection.runnerProject = projectName
+		if projectName == "" {
+			selection.runnerProject = last.source.Project
 		}
 		a.startTests(p, selection)
 		return
@@ -265,7 +270,7 @@ func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
 	selection.suite = suite
 	selection.caseName = caseName
 	selection.projects = buildModelProjectPaths(instance.Model)
-	a.startTests(p, selection)
+	a.rerunTestSelection(p, selection)
 }
 
 // testRow declares one suite header or case. A case with a decoded location opens that file and
@@ -321,7 +326,7 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 	switch {
 	case hasLocation && (test.Status == "failed" || test.Status == "error"):
 		element.Tooltip(a.text.Tests.OpenLocation)
-	case !hasLocation && hasSymbol:
+	case hasLocation || hasSymbol:
 		element.Tooltip(i18n.Shared(a.language(), "git.jumpToSource"))
 	}
 	ui.Icon(c, icon).Size(14, 14).Shrink(0).Color(tint)

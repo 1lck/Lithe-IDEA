@@ -41,7 +41,8 @@ var (
 	// ErrNoSession reports work asked of a session that was never opened.
 	ErrNoSession = errors.New("plugin backend session is not open")
 	// ErrRequest reports a start request this host will not run.
-	ErrRequest = errors.New("plugin backend start request is not usable")
+	ErrRequest             = errors.New("plugin backend start request is not usable")
+	errHostResponseAborted = errors.New("plugin host request did not finish")
 )
 
 // SharedProviderError reports a provider that reuses a language-server session.
@@ -717,6 +718,9 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 		method = payload.Service
 	}
 	ctx, settle := pluginhost.TrackResponse(ctx)
+	// Release dependent calls even if dispatch or the wire reply panics.
+	receiptErr := errHostResponseAborted
+	defer func() { settle(receiptErr) }()
 	result, failure := r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
 	var hostFailure *core.PluginHostFailure
 	if failure != nil {
@@ -727,11 +731,10 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 		}
 	}
 	err := r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
-	receiptErr := err
+	receiptErr = err
 	if receiptErr == nil && failure != nil {
 		receiptErr = errors.New(failure.Code)
 	}
-	settle(receiptErr)
 	return err
 }
 
