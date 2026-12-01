@@ -93,5 +93,5 @@
       ]
     }
   },
-  "notes": "Viva：pluginview 包是通用渲染器（session.go 管事件队列与去抖，render.go 绘制控件与树，canvas.go 绘制画布），pluginservice/hostview.go 经 Core 调用后端视图函数并校验答案，workbench/plugin_view.go 把视图挂进工具窗口；旧的 ui 原生树/列表/表单（plugin_native.go、hostnative.go）已删除，由插件视图取代。Viva 尚不支持的画布能力（自定义虚线、多色路径渐变、位图与图层透明度、捏合缩放、圆角裁剪）按契约降级绘制，在 Viva fork 跟进（#2182）。 节点身份以 NodeKey 值传递，仅在实际绘制容器或控件时应用；label 无身份，可选节点提前返回不留下待使用的名字。 主动刷新回调绑定插件、会话、上下文与实例，关闭时先失效再取消观察。树保留稳定选择和展开，展开时发 expand；视口接近末尾时由 Core 判断是否发 loadMore，游标重复或累积范围没有增长就停止，失败后显式重试。纯后端命令复用命令面板和已有快捷键目录，不要求工具窗口。"
+  "notes": "Viva：pluginview 包是通用渲染器（session.go 管事件队列与去抖，render.go 绘制控件与树，canvas.go 绘制画布），pluginservice/hostview.go 经 Core 调用后端视图函数并校验答案，workbench/plugin_view.go 把视图挂进工具窗口；旧的 ui 原生树/列表/表单（plugin_native.go、hostnative.go）已删除，由插件视图取代。Viva 尚不支持的画布能力（自定义虚线、多色路径渐变、位图与图层透明度、捏合缩放、圆角裁剪）按契约降级绘制，在 Viva fork 跟进（#2182）。 节点身份以 NodeKey 值传递，仅在实际绘制容器或控件时应用；label 无身份，可选节点提前返回不留下待使用的名字。 主动刷新回调绑定插件、会话、上下文与实例，关闭时先失效再取消观察。树保留稳定选择和展开，展开时发 expand；视口接近末尾时由 Core 判断是否发 loadMore，游标重复或累积范围没有增长就停止，失败后显式重试。纯后端命令复用命令面板和已有快捷键目录，不要求工具窗口。 2026-12-01：树的分页 Effect 原来用 c.Part(\"paging\")，Effect 不接收名称，0.8.20 开发构建的日志里出现“Part \\\"paging\\\" was given to a Text”崩溃；改为和其他 Effect 一样直接传 c。当前 Viva 下无头测试复现不出这次崩溃，只按日志修正。"
 }
