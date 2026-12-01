@@ -225,9 +225,8 @@ func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
 		}
 		selection := *last
 		selection.suite, selection.caseName = suite, caseName
-		selection.runnerProject = projectName
-		if projectName == "" {
-			selection.runnerProject = last.source.Project
+		if projectName != "" {
+			selection.runnerProject = projectName
 		}
 		a.startTests(p, selection)
 		return

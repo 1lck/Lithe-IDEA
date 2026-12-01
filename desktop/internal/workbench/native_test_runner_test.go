@@ -238,36 +238,13 @@ func TestNativeTestsStartOwnBuildInstance(t *testing.T) {
 	defaultBuild.ID += "-default"
 	defaultBuild.PluginID = "dev.lithe.test.default"
 	p.build.instances = append([]buildInstance{defaultBuild}, p.build.instances...)
-	w := h.app.plugins.Contexts.Open(root)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	session, err := h.app.plugins.Host.EnsureBackend(ctx, navFixturePluginID)
-	if err != nil {
-		t.Fatal(err)
+	start := func(system string) error {
+		return startNativeFixtureTests(h, kernel, map[string]any{"root": ".", "buildSystemID": system})
 	}
-	select {
-	case <-kernel.ready:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	start := func(system string) (json.RawMessage, error) {
-		return callOnWindow(h, "backend build test", func(ctx context.Context) (json.RawMessage, error) {
-			caller := pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: navFixturePluginID, SessionID: session.Session.ID})
-			params, err := json.Marshal(map[string]any{"context": w.ContextRef, "root": ".", "buildSystemID": system, "onFinish": "nav.invoke"})
-			if err != nil {
-				return nil, err
-			}
-			reply, failure := h.app.plugins.HostServices.Respond(caller, pluginhost.MethodPrefix+"tests/start", params)
-			if failure != nil {
-				return nil, fmt.Errorf("%s", failure.Code)
-			}
-			return reply, nil
-		})
-	}
-	if _, err = start("foreign"); err == nil || err.Error() != pluginservice.CodeNotFound {
+	if err = start("foreign"); err == nil || err.Error() != pluginservice.CodeNotFound {
 		t.Fatalf("foreign instance = %v", err)
 	}
-	if _, err = start("fixture-tests"); err != nil {
+	if err = start("fixture-tests"); err != nil {
 		t.Fatal(err)
 	}
 	awaitTestRun(t, h, p)
@@ -290,4 +267,78 @@ func TestNativeTestsStartOwnBuildInstance(t *testing.T) {
 
 func TestNativeTestRunnerGutterAndRowRerun(t *testing.T) {
 	exerciseRunnerMarkers(t, func(options Options) *harness { return newHarnessWithOptions(t, options) }, nil)
+}
+
+func TestNativeTestRunnerKeepsProjectAcrossRowReruns(t *testing.T) {
+	options, kernel := editorActionFixture(t, nil, func(raw json.RawMessage) json.RawMessage {
+		var request struct{ Project, Suite, Case, Outcome string }
+		if err := json.Unmarshal(raw, &request); err != nil {
+			t.Error(err)
+			return nil
+		}
+		if request.Outcome != "" {
+			return json.RawMessage(`{}`)
+		}
+		if request.Case != "" && (request.Project != "web" || request.Suite != "Checkout" || request.Case != "adds item") {
+			t.Errorf("case rerun received the wrong selection: %s", raw)
+		}
+		if request.Project == "" {
+			return json.RawMessage(`{"exitCode":0,"testResults":{"format":"litheTestResults","version":0,"tests":[{"project":"web","suite":"Checkout","case":"adds item","status":"passed"},{"project":"worker","suite":"Checkout","case":"adds item","status":"passed"}]}}`)
+		}
+		return json.RawMessage(`{"exitCode":0,"testResults":{"format":"litheTestResults","version":0,"tests":[{"suite":"Checkout","case":"adds item","status":"passed"}]}}`)
+	})
+	h := newHarnessWithOptions(t, options)
+	if err := h.app.plugins.Manager.SetEnabled(navFixturePluginID, true); err != nil {
+		t.Fatal(err)
+	}
+	h.open(t.TempDir())
+	p := h.app.project
+	generation := p.tests.generation
+	if err := startNativeFixtureTests(h, kernel, map[string]any{"runner": "nav.invoke", "filters": []string{"suite", "case"}}); err != nil {
+		t.Fatal(err)
+	}
+	awaitCases := func(count int) {
+		t.Helper()
+		generation++
+		h.await("standalone report and callback", func() bool { return p.tests.generation == generation && p.tests.hasResults && !p.tests.feedback })
+		if got := len(p.tests.results.Tests); got != count {
+			t.Fatalf("run %d reported %d cases, want %d", generation, got, count)
+		}
+	}
+	awaitCases(2)
+	h.app.rerunTestRow(p, "web", "Checkout", "")
+	awaitCases(1)
+	test := p.tests.results.Tests[0]
+	h.app.rerunTestRow(p, test.Project, test.Suite, test.Case)
+	awaitCases(1)
+	h.app.rerunTests(p)
+	awaitCases(2)
+}
+
+// startNativeFixtureTests sends the same scoped host request for build and standalone fixtures.
+func startNativeFixtureTests(h *harness, kernel *navActionKernel, params map[string]any) error {
+	params["context"] = h.app.plugins.Contexts.Open(h.app.project.root).ContextRef
+	params["onFinish"] = "nav.invoke"
+	_, err := callOnWindow(h, "start plugin tests", func(ctx context.Context) (json.RawMessage, error) {
+		session, err := h.app.plugins.Host.EnsureBackend(ctx, navFixturePluginID)
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case <-kernel.ready:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return nil, err
+		}
+		caller := pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: navFixturePluginID, SessionID: session.Session.ID})
+		reply, failure := h.app.plugins.HostServices.Respond(caller, pluginhost.MethodPrefix+"tests/start", raw)
+		if failure != nil {
+			return nil, fmt.Errorf("%s", failure.Code)
+		}
+		return reply, nil
+	})
+	return err
 }
