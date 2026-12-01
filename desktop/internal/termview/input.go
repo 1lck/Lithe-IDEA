@@ -160,7 +160,7 @@ func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		}
 	}
 	if len(encoded) == 0 {
-		encoded = term.EncodeKeyEvent(event, flags, modes.AppCursorKeys)
+		encoded = term.EncodeKeyEvent(event, flags, modes.AppCursorKeys, term.DeleteByte)
 	}
 	if len(encoded) == 0 {
 		return handled, true
@@ -350,7 +350,7 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 			key, lines = gfx.KeyUp, -lines
 		}
 		for range min(lines, wheelStepLimit) {
-			v.sendInput(term.EncodeKey(key, 0, "", modes.AppCursorKeys))
+			v.sendInput(term.EncodeKey(key, 0, "", modes.AppCursorKeys, term.DeleteByte))
 		}
 		return handled, true
 	}

@@ -252,8 +252,8 @@ func (a *App) highlightHover(p *project, page *hoverPage) {
 		return
 	}
 	registry := a.syntaxRegistry()
-	a.background(p, 0, func(context.Context) func(*App) {
-		tokens := hoverCodeTokens(registry, blocks)
+	a.background(p, 0, func(ctx context.Context) func(*App) {
+		tokens := hoverCodeTokens(ctx, registry, blocks)
 		return func(a *App) {
 			if a.semantics.hover.page == page {
 				page.tokens = tokens
@@ -281,7 +281,7 @@ func markdownCodeBlocks(doc *markdown.Document, fallback string) []hoverCodeBloc
 // hoverCodeTokens highlights every line of blocks whose language the registry knows.
 // A whole block is read through one highlighter, so a comment or string that spans
 // lines is colored as the editor colors it.
-func hoverCodeTokens(registry *syntax.Registry, blocks []hoverCodeBlock) map[hoverCodeKey][]syntax.Token {
+func hoverCodeTokens(ctx context.Context, registry *syntax.Registry, blocks []hoverCodeBlock) map[hoverCodeKey][]syntax.Token {
 	tokens := map[hoverCodeKey][]syntax.Token{}
 	for _, block := range blocks {
 		if block.language == "" {
@@ -294,6 +294,14 @@ func hoverCodeTokens(registry *syntax.Registry, blocks []hoverCodeBlock) map[hov
 		text := rope.FromString(block.text)
 		highlighter := syntax.NewHighlighter(grammar, text, syntax.HighlighterOptions{})
 		for i := 0; i < text.LineCount(); i++ {
+			if i%256 == 0 {
+				highlighter.Prepare(i, min(i+255, text.LineCount()-1))
+				if err := highlighter.Wait(ctx); err != nil {
+					// log-exempt: 用户取消：所属悬浮页、文档或会话已结束，不发布过期颜色。
+					highlighter.Close()
+					return tokens
+				}
+			}
 			line := text.Line(i)
 			key := hoverCodeKey{language: block.language, line: line}
 			if len(line) > semanticHoverMaxCodeLine {

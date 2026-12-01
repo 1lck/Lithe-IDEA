@@ -135,6 +135,8 @@ func TestBundledGrammars(t *testing.T) {
 			t.Errorf("Syntax for %s compiled twice", language.ID)
 		}
 		h := testHighlighter(s, rope.FromString("# x\n"), 0, nil)
+		h.Prepare(0, 0)
+		drain(t, h)
 		if len(h.Line(nil, 0)) == 0 {
 			t.Errorf("%s: no tokens", language.ID)
 		}
@@ -183,6 +185,8 @@ func TestPluginLanguages(t *testing.T) {
 		t.Fatal("no Syntax for the plugin language")
 	}
 	h := testHighlighter(s, rope.FromString("foo bar # c"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	want := []Token{{0, Intern("keyword")}, {3, 0}, {8, Intern("comment.line")}}
 	if got := h.Line(nil, 0); !slices.Equal(got, want) {
 		t.Fatalf("plugin grammar tokens %v, want %v", got, want)
@@ -215,6 +219,8 @@ func TestPluginLanguages(t *testing.T) {
 	override := PluginLanguage{ID: "java", Grammar: []byte(strings.Replace(demoGrammar, "source.demo", "source.java", 1))}
 	r.SetPluginLanguages([]PluginLanguage{override})
 	h = testHighlighter(r.Syntax("java"), rope.FromString("foo"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	if got := h.Line(nil, 0); !slices.Equal(got, []Token{{0, Intern("keyword")}}) {
 		t.Fatalf("plugin Java grammar tokens %v", got)
 	}
@@ -223,6 +229,8 @@ func TestPluginLanguages(t *testing.T) {
 		t.Fatalf("removed %v, want java", removed)
 	}
 	h = testHighlighter(r.Syntax("java"), rope.FromString("class A {}"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	if got := h.Line(nil, 0); len(got) == 0 || got[0].Name != Intern("keyword.java") {
 		t.Fatalf("bundled Java grammar not restored: tokens %v", got)
 	}
@@ -435,6 +443,8 @@ func TestPluginLanguageWithoutGrammarKeepsBundledColors(t *testing.T) {
 		}
 	}
 	h := testHighlighter(r.SyntaxForPath("main.c"), rope.FromString("int main(void) { return 0; }"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	if got := h.Line(nil, 0); len(got) == 0 || got[0].Name == 0 {
 		t.Fatalf("main.c under the plugin language is not colored: tokens %v", got)
 	}

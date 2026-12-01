@@ -1,6 +1,7 @@
 package editorview
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -157,6 +158,12 @@ func (w *colorWatch) expected(text string) [][]syntax.Token {
 	doc := rope.FromString(text)
 	h := syntax.NewHighlighter(w.syn, doc, syntax.HighlighterOptions{LineLimit: colorLineLimit})
 	defer h.Close()
+	h.Prepare(0, doc.LineCount()-1)
+	ctx, cancel := context.WithTimeout(w.t.Context(), colorTimeout)
+	defer cancel()
+	if err := h.Wait(ctx); err != nil {
+		w.t.Fatal(err)
+	}
 	colors := readColors(h, doc.LineCount())
 	w.fresh[text] = colors
 	return colors

@@ -29,17 +29,9 @@ type candidatePart struct {
 type candidateIndex struct {
 	enabled bool
 	parts   []candidatePart
-	wake    chan struct{}
 }
 
-func (c *candidateIndex) notify() {
-	if c.wake != nil {
-		close(c.wake)
-		c.wake = nil
-	}
-}
 func (c *candidateIndex) reset(enabled bool) {
-	c.notify()
 	c.enabled = enabled
 	c.parts = nil
 	if enabled {
@@ -53,7 +45,6 @@ func (c *candidateIndex) insert(i int) {
 	c.parts = slices.Insert(c.parts, i+1, candidatePart{})
 }
 func (c *candidateIndex) remove(from, through int) {
-	c.notify()
 	if c.enabled && through > from {
 		c.parts = slices.Delete(c.parts, from, through)
 	}
@@ -105,11 +96,11 @@ func (h *Highlighter) Candidates(ctx context.Context, text rope.Rope) (Candidate
 			h.mu.Unlock()
 			return CandidateSnapshot{}, context.Canceled
 		}
-		if !h.candidates.enabled {
+		if !h.collectCandidates || h.syntax == nil || text.Len() > RainbowBracketMaxBytes {
 			h.mu.Unlock()
 			return CandidateSnapshot{}, nil
 		}
-		if h.cp.firstDirty >= len(h.cp.lines) {
+		if !h.processing && !h.reset && len(h.edits) == 0 && h.cp.firstDirty >= len(h.cp.lines) {
 			parts := slices.Clone(h.candidates.parts)
 			lines := slices.Clone(h.cp.lines)
 			h.mu.Unlock()
@@ -119,10 +110,10 @@ func (h *Highlighter) Candidates(ctx context.Context, text rope.Rope) (Candidate
 			h.mu.Unlock()
 			return CandidateSnapshot{}, context.Canceled
 		}
-		if h.candidates.wake == nil {
-			h.candidates.wake = make(chan struct{})
+		if h.changed == nil {
+			h.changed = make(chan struct{})
 		}
-		wake := h.candidates.wake
+		wake := h.changed
 		h.mu.Unlock()
 		select {
 		case <-ctx.Done():

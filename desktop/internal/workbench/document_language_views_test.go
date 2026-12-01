@@ -55,15 +55,16 @@ func writeFirstLineViewFile(t *testing.T, root string) string {
 	return path
 }
 
-func requireFirstLineViewHighlight(t *testing.T, view *editorview.View, line int) {
-	t.Helper()
-	tokens := view.SyntaxLine(nil, line)
-	for _, token := range tokens {
-		if strings.HasPrefix(token.Name.String(), "keyword") {
-			return
+func (h *harness) awaitKeywordHighlight(view *editorview.View, line int) {
+	h.t.Helper()
+	h.await("keyword syntax highlighting", func() bool {
+		for _, token := range view.SyntaxLine(nil, line) {
+			if strings.HasPrefix(token.Name.String(), "keyword") {
+				return true
+			}
 		}
-	}
-	t.Fatalf("sample keyword has no syntax highlighting: %v", tokens)
+		return false
+	})
 }
 
 func TestDiffWorkingCopyUsesFirstLineSyntax(t *testing.T) {
@@ -79,8 +80,8 @@ func TestDiffWorkingCopyUsesFirstLineSyntax(t *testing.T) {
 	if tab.after == nil || tab.after.view.ReadOnly() {
 		t.Fatal("the working copy is not editable")
 	}
-	requireFirstLineViewHighlight(t, doc.view, 1)
-	requireFirstLineViewHighlight(t, tab.after.view, 1)
+	h.awaitKeywordHighlight(doc.view, 1)
+	h.awaitKeywordHighlight(tab.after.view, 1)
 }
 
 func TestSourcePreviewKeepsOpenDocumentsFirstLineSyntax(t *testing.T) {
@@ -98,11 +99,11 @@ func TestSourcePreviewKeepsOpenDocumentsFirstLineSyntax(t *testing.T) {
 	if !doc.view.ApplyEdit(editorview.Edit{StartLine: 0, EndLine: 1, Text: "ordinary text\n"}, true) {
 		t.Fatal("could not replace the first line")
 	}
-	requireFirstLineViewHighlight(t, doc.view, 1)
+	h.awaitKeywordHighlight(doc.view, 1)
 
 	var preview sourcePreview
 	defer preview.close()
 	h.app.showSourcePreview(p, &preview, path, 2, func(*App) bool { return true })
 	h.await("the read-only preview to open", func() bool { return preview.view != nil })
-	requireFirstLineViewHighlight(t, preview.view, 1)
+	h.awaitKeywordHighlight(preview.view, 1)
 }
