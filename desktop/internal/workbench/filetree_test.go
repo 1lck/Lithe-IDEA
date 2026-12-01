@@ -155,18 +155,24 @@ func (l *treeRecordingLog) Emit(level core.LogLevel, event, op string, fields ma
 	l.events = append(l.events, core.LogEvent{Level: level, Event: event, Fields: fields})
 }
 
+// Registering the recursive watcher refreshes the root and invalidates cached empty
+// folders. Finish that refresh before probing a child or changing its contents.
+func (h *harness) openWatchedTree(t *testing.T, root string) *project {
+	t.Helper()
+	p := h.openTree(t, root)
+	h.await("watch registration and initial tree listings", func() bool {
+		return (!treeUsesRecursiveWatch() || p.search.watchReady) && treeIdle(p)
+	})
+	return p
+}
+
 func openTreeForListingFailures(t *testing.T) (*harness, *project, *failingTreeListingKernel, *treeRecordingLog) {
 	t.Helper()
 	root := t.TempDir()
 	writeTreeFiles(t, root, "a/one.txt", "b/two.txt")
 	kernel := &failingTreeListingKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	h := newHarness(t, kernel)
-	p := h.openTree(t, root)
-	// Registering the recursive watch starts a second root listing. Let it finish
-	// before injecting failures into the two child directories.
-	h.await("watch registration and initial tree listings", func() bool {
-		return (!treeUsesRecursiveWatch() || p.search.watchReady) && treeIdle(p)
-	})
+	p := h.openWatchedTree(t, root)
 	logger := &treeRecordingLog{}
 	h.app.logSink = logger
 	return h, p, kernel, logger
@@ -840,9 +846,7 @@ func TestProjectTreeEmptyFolderBecomesExpandable(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("empty")
 	if folder == nil || folder.listed || folder.empty {
 		t.Fatal("the parent listing should leave its child unchecked")
@@ -868,9 +872,7 @@ func TestProjectTreeManyEmptyDirectoriesShareRecursiveWatch(t *testing.T) {
 		}
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("folder-139")
 	if folder == nil || folder.listed {
 		t.Fatal("expected an unloaded directory")
@@ -900,9 +902,7 @@ func TestProjectTreeCollapsedDirectoryBecomesEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("collapsed")
 	if folder == nil || folder.empty || folder.expanded {
 		t.Fatal("expected a collapsed nonempty directory")
