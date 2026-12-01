@@ -626,3 +626,23 @@ func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
 		t.Fatal("the page of the modes does not list them")
 	}
 }
+
+// A tool call still running and one that failed show their state as a mark the pointer can rest
+// on for the status, which needs an identity: before, the mark's tooltip stopped the paint.
+func TestAgentToolStateMarksHaveAnIdentityForTheirTooltip(t *testing.T) {
+	conversation := liveConversation("agent-1")
+	tr := conversation.transcript
+	tr.AddPrompt("Fix the cart total")
+	tr.PromptAccepted(1)
+	tr.Apply(agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "execute", Status: "inProgress", Title: "go test"})
+	tr.Apply(agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t2", ToolKind: "execute", Status: "failed", Title: "go vet"})
+	h := showAgentConversation(t, conversation)
+	lang := h.app.language()
+	for _, status := range []string{"inProgress", "failed"} {
+		label := agentToolStatus(lang, status)
+		h.await("tool state mark "+label, func() bool {
+			_, ok := h.findPageHit(label)
+			return ok
+		})
+	}
+}

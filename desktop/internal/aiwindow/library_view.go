@@ -533,9 +533,12 @@ func (w *window) foundServers(c ui.C) {
 		return
 	}
 	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inAgents"), i18n.Shared(w.lang, "desktop.aiWindow.library.inAgentsNote"), nil)
+	keys := rowKeys{}
 	w.card(c).Children(func() {
 		for i, row := range rows {
-			ui.Column(c.Key(row.agent.Agent + "\x00" + row.server.Name)).FillWidth().Children(func() {
+			// An agent can hold two servers of one name, from its own file and from a CLI plugin.
+			base := row.agent.Agent + "\x00" + row.server.Origin + "\x00" + row.server.Provider + "\x00" + row.server.Name
+			ui.Column(c.Key(keys.next(base))).FillWidth().Children(func() {
 				if i > 0 {
 					w.rule(c)
 				}
@@ -1004,9 +1007,10 @@ func (w *window) foundSkills(c ui.C) {
 		return
 	}
 	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inAgents"), i18n.Shared(w.lang, "desktop.aiWindow.library.inAgentsNote"), nil)
+	keys := rowKeys{}
 	w.card(c).Children(func() {
 		for i, row := range rows {
-			ui.Column(c.Key(row.agent.Agent + "\x00" + row.skill.Kind + "\x00" + row.skill.Name)).FillWidth().Children(func() {
+			ui.Column(c.Key(keys.next(row.agent.Agent + "\x00" + row.skill.Kind + "\x00" + row.skill.Name))).FillWidth().Children(func() {
 				if i > 0 {
 					w.rule(c)
 				}
@@ -1403,4 +1407,18 @@ func (w *window) confirmDialog(c ui.C) {
 			})
 		}
 	})
+}
+
+// rowKeys names the rows of one list for Key, which must be unique among siblings: a row by its
+// base, and a base already used by how many rows took it before, so the names stay put while
+// the list holds the same rows.
+type rowKeys map[string]int
+
+func (k rowKeys) next(base string) string {
+	n := k[base]
+	k[base] = n + 1
+	if n == 0 {
+		return base
+	}
+	return base + "\x00" + strconv.Itoa(n)
 }
