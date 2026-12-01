@@ -203,7 +203,7 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box, conversation *ag
 				c.After(func() {
 					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
 					a.performed("agents.manage", surfaceMenu)
-					a.openAIWindow(aiwindow.PageSessions)
+					a.openAIWindow(aiwindow.PageLast)
 				})
 			}
 		}

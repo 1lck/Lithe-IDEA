@@ -15,7 +15,7 @@ func TestEditorRainbowSettingsHaveTheirOwnSection(t *testing.T) {
 			w := newWindow(NewController(Options{
 				Text:     func() *i18n.Messages { return i18n.For(language) },
 				Language: func() i18n.Language { return language },
-			}), Values{Language: language.Code(), WindowWidth: windowMinWidth, WindowHeight: 1000,
+			}), Values{Language: language.Code(), Window: WindowState{Width: windowMinWidth, Height: 1000},
 				EditorStoredPreferences: core.EditorStoredPreferences{RainbowBrackets: &on}})
 			w.sess.page = pageEditor
 			d := openWindow(t, w)

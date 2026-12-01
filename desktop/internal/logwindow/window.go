@@ -112,6 +112,7 @@ func (c *Controller) Open(application *app.Application) error {
 		opts.System = sysinfo.Current
 	}
 	w.model = NewModel(opts)
+	w.restoreLayout()
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -271,8 +272,6 @@ func (w *window) config() app.Config {
 	config := ui.Configure(w.page, app.Config{
 		Title:          w.ctrl.text().Logs.Logs,
 		Icon:           appicon.Window(),
-		Width:          1100,
-		Height:         720,
 		MinWidth:       900,
 		MinHeight:      500,
 		WindowMode:     app.WindowCustomTitlebar,
@@ -280,8 +279,11 @@ func (w *window) config() app.Config {
 		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.tx, w.ctrl.text()) },
 		Invalidator:    &w.inv,
 		OnWake:         w.model.drain,
+		OnFrameChange:  w.model.prefs.Window.Framed,
+		OnMaximize:     func(maximized bool) { w.model.prefs.Window.Maximized = maximized },
 		OnClosed:       w.closed,
 	})
+	w.model.prefs.Window.Apply(&config, 1100, 720)
 	// The language and the appearance can change between two paints: the palette and the
 	// theme that follows it are chosen again before the page reads them.
 	paint := config.Paint
@@ -306,6 +308,7 @@ func (w *window) look() {
 // closed stops the model once the native window is gone. The export sheet goes first, so
 // what it staged is removed.
 func (w *window) closed() {
+	w.keepLayout()
 	w.model.dismissExport()
 	w.model.close()
 	c := w.ctrl
@@ -317,6 +320,25 @@ func (w *window) closed() {
 	if c.opts.OnClosed != nil {
 		c.opts.OnClosed()
 	}
+}
+
+// restoreLayout gives the dividers the places the user left them in the last window.
+func (w *window) restoreLayout() {
+	if width := w.model.prefs.SidebarWidth; width > 0 {
+		w.sideSplit.Pos = width
+	}
+	if ratio := w.model.prefs.DetailsRatio; ratio > 0 {
+		w.split.Ratio = ratio
+	}
+}
+
+// keepLayout saves where the window was and where its dividers are, for the next window. The
+// placement was noted as the system reported it; it is written once, here.
+func (w *window) keepLayout() {
+	w.model.prefs.SidebarWidth = w.sideSplit.Pos
+	w.model.prefs.DetailsRatio = w.split.Ratio
+	w.model.prefs.sanitize()
+	w.model.persist()
 }
 
 // windowTheme maps the palette onto the theme the Viva controls paint with, so a field, a

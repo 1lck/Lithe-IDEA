@@ -70,6 +70,11 @@ func (a *App) sessionConfig() app.Config {
 		// Plugin web tool windows show their pages in views of the system's web engine.
 		Web: &a.sessions.web,
 	}
+	// The window opens where the user left the last one; one opened beside a window already
+	// open is placed by the system instead, not over it.
+	if !a.newWindow {
+		base.Origin = opening.point()
+	}
 	background := a.colors.Chrome
 	a.root = ui.NewPage(ui.PageConfig{
 		View: a.page, Tree: &tree, Root: "workbench",

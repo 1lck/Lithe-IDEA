@@ -242,7 +242,7 @@ func TestAIWindowDropsAResumeForAnotherFolderAndNeedsAProject(t *testing.T) {
 }
 
 // The settings menu, the agents' more menu and the command palette open the AI management window
-// on its sessions page.
+// on the page the last one was left on.
 func TestAIWindowOpensFromTheMenusAndThePalette(t *testing.T) {
 	h, _, logs, alpha, _ := aiWindowHarness(t)
 	h.open(alpha)
@@ -260,8 +260,8 @@ func TestAIWindowOpensFromTheMenusAndThePalette(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
-	if len(pages) != 1 || pages[0] != aiwindow.PageSessions {
-		t.Fatalf("pages = %v after the settings menu, want the sessions page", pages)
+	if len(pages) != 1 || pages[0] != aiwindow.PageLast {
+		t.Fatalf("pages = %v after the settings menu, want the page the last window was left on", pages)
 	}
 
 	for _, c := range h.app.commands() {
@@ -270,8 +270,8 @@ func TestAIWindowOpensFromTheMenusAndThePalette(t *testing.T) {
 		}
 	}
 	h.settle()
-	if len(pages) != 2 || pages[1] != aiwindow.PageSessions {
-		t.Fatalf("pages = %v after the palette, want the sessions page", pages)
+	if len(pages) != 2 || pages[1] != aiwindow.PageLast {
+		t.Fatalf("pages = %v after the palette, want the page the last window was left on", pages)
 	}
 	if n := logs.actionCount("agents.manage"); n != 1 {
 		t.Fatalf("agents.manage logged %d times from the menu, want once", n)
