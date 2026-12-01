@@ -447,7 +447,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main after #239 (bounded replay with acknowledged draft recovery; late questions during
 # stopping no longer block the terminal report) and #241 (SearchHit readBytes/generation),
 # including #237/#240 and #2481's live directory exclusions.
-PINNED_CORE_REVISION="67c9b258d0b33c4054621bf8d85c666f031e3805"
+PINNED_CORE_REVISION="7534707bdcc97820d02fbd00a79411752f58d10e"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
