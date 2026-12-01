@@ -66,7 +66,7 @@ func TestVisualMarketplaceSVG(t *testing.T) {
 					t.Fatal(err)
 				}
 				once.Do(func() { close(release) })
-				waitForMarketIconFrame(d, "the SVG and fallback icons", func() bool {
+				d.waitForFrame("the SVG and fallback icons", func() bool {
 					loaded := w.marketIcons.entries[url]
 					failed := w.marketIcons.entries[broken]
 					return loaded != nil && loaded.done && failed != nil && failed.done

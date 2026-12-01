@@ -104,6 +104,24 @@ func (d *windowDriver) pump() {
 	}
 }
 
+// waitForFrame waits for the window to repaint after background work completes.
+func (d *windowDriver) waitForFrame(what string, condition func() bool) {
+	d.t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		d.pump()
+		if condition() {
+			return
+		}
+		select {
+		case <-d.driver.Wakes():
+		case <-deadline.C:
+			d.t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
 // text reports whether a label of the frame has exactly value.
 func (d *windowDriver) text(value string) bool {
 	for _, label := range d.driver.Snapshot().Labels {
