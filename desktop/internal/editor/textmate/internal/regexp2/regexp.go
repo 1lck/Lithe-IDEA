@@ -9,6 +9,7 @@ need to write very complex patterns or require compatibility with .NET.
 package regexp2
 
 import (
+	"context"
 	"errors"
 	"math"
 	"strconv"
@@ -223,16 +224,34 @@ func (re *Regexp) FindRunesMatchStartingAt(r []rune, startAt int) (*Match, error
 // It allocates nothing once the Regexp's runner and dst have grown, which a tokenizer that
 // searches dozens of patterns at every position needs. Lithe modification.
 func (re *Regexp) FindRunesSpans(dst []int, input []rune, startAt int) ([]int, bool, error) {
+	spans, matched, _, err := re.FindRunesSpansBefore(dst, input, startAt, len(input)+1)
+	return spans, matched, err
+}
+
+// FindRunesSpansBefore only attempts forward matches starting before before. The complete
+// input remains available for captures and assertions past that bound. Right-to-left
+// searches retain the unbounded behavior of FindRunesSpans. On a successful search with
+// no match, the third result is the exclusive end of the proven no-match range; it may
+// exceed before when prefix analysis skips farther. That result is undefined on errors.
+func (re *Regexp) FindRunesSpansBefore(dst []int, input []rune, startAt, before int) ([]int, bool, int, error) {
+	return re.FindRunesSpansBeforeContext(nil, time.Time{}, dst, input, startAt, before)
+}
+
+// FindRunesSpansBeforeContext adds a per-call cancellation/deadline boundary without
+// mutating a shared compiled Regexp. Lithe modification.
+func (re *Regexp) FindRunesSpansBeforeContext(ctx context.Context, deadline time.Time, dst []int, input []rune, startAt, before int) ([]int, bool, int, error) {
 	dst = dst[:0]
 	if startAt > len(input) {
-		return dst, false, errors.New("startAt must be less than the length of the input string")
+		return dst, false, before, errors.New("startAt must be less than the length of the input string")
 	}
 	runner := re.getRunner()
 	defer re.putRunner(runner)
 	// A quick scan leaves the match in the runner, which keeps it for the next search.
-	m, err := runner.scan(input, startAt, true, re.MatchTimeout)
+	runner.ctx, runner.callDeadline = ctx, deadline
+	defer func() { runner.ctx = nil; runner.callDeadline = time.Time{} }()
+	m, err := runner.scan(input, startAt, true, re.MatchTimeout, before-1)
 	if err != nil || m == nil {
-		return dst, false, err
+		return dst, false, runner.searchedBefore, err
 	}
 	m.compactBalancing()
 	for i := range m.matchcount {
@@ -243,7 +262,7 @@ func (re *Regexp) FindRunesSpans(dst []int, input []rune, startAt int) ([]int, b
 		start := m.matchIndex(i)
 		dst = append(dst, start, start+m.matchLength(i))
 	}
-	return dst, true, nil
+	return dst, true, runner.searchedBefore, nil
 }
 
 // FindNextMatch returns the next match in the same input string as the match parameter.

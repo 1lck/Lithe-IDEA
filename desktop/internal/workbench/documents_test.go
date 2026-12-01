@@ -596,13 +596,5 @@ func TestOpenFileOfGrammarlessPluginLanguageKeepsBundledColors(t *testing.T) {
 	if doc.languageID != "clangd" {
 		t.Fatalf("language = %q, want the plugin's clangd", doc.languageID)
 	}
-	colored := false
-	for _, token := range doc.view.SyntaxLine(nil, 0) {
-		if strings.HasPrefix(token.Name.String(), "keyword") {
-			colored = true
-		}
-	}
-	if !colored {
-		t.Fatalf("main.c shows no C keyword colors: %v", doc.view.SyntaxLine(nil, 0))
-	}
+	h.awaitKeywordHighlight(doc.view, 0)
 }
