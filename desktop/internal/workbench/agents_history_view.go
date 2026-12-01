@@ -685,7 +685,7 @@ func (a *App) agentHistorySessionMenu(c ui.C, p *project, anchor ui.Box, session
 		if menu.Item(i18n.Shared(lang, "desktop.agents.history.resume")).Icon(icons.Play).Disabled(!a.canResume(session.PluginID, session.AgentID)).Clicked() {
 			c.After(func() {
 				a.agentsView.history.menu = ""
-				a.resumeRecorded(p, session.PluginID, session.AgentID, session.SessionID)
+				a.resumeSessionRecord(p, session)
 			})
 		}
 		menu.Separator()
@@ -984,7 +984,7 @@ func (a *App) agentHistoryDetails(c ui.C, p *project, session agents.RecordedSes
 			}
 			if ui.Button(c.Key("resume"), i18n.Shared(lang, "desktop.agents.history.resume")).Icon(icons.Play).Outline().
 				Disabled(!a.canResume(session.PluginID, session.AgentID)).Clicked() {
-				c.After(func() { a.resumeRecorded(p, session.PluginID, session.AgentID, session.SessionID) })
+				c.After(func() { a.resumeSessionRecord(p, session) })
 			}
 		})
 	})

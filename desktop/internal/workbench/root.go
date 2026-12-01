@@ -148,6 +148,7 @@ func (a *App) endPaint() {
 	a.endPreviewFrame()
 	a.endPluginViews()
 	a.endAgentHistoryFrame()
+	a.endAgentRecordFrame()
 	a.endAgentChatFrame()
 }
 
