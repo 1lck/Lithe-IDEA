@@ -135,7 +135,7 @@ func TestTranscriptFoldsEvents(t *testing.T) {
 	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "thought", MessageID: "t1", Text: "thinking"})
 	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "a1", Text: "Hel", Delta: true})
 	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "a1", Text: "lo", Delta: true})
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", Status: "pending", ToolKind: "execute", Title: "ls"})
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", Status: "pending", ToolKind: "execute", Title: "ls", Command: "ls\n-la"})
 	// Core's answer to the prompt can be applied after the turn's first replies.
 	transcript.PromptAccepted(1)
 	if transcript.Entries[0].Kind != EntryUser || transcript.Entries[0].Turn != 1 {
@@ -166,7 +166,8 @@ func TestTranscriptFoldsEvents(t *testing.T) {
 		t.Fatalf("assistant = %q", transcript.Entries[2].Text)
 	}
 	tool := transcript.Entries[3]
-	if tool.Status != "completed" || tool.Title != "ls" || tool.Output != "a\nb" || tool.ToolKind != "execute" {
+	// An update without the command keeps the one the call started with.
+	if tool.Status != "completed" || tool.Title != "ls" || tool.Command != "ls\n-la" || tool.Output != "a\nb" || tool.ToolKind != "execute" {
 		t.Fatalf("tool = %+v", tool)
 	}
 	if transcript.Usage == nil || transcript.Usage.Model != "m" || transcript.Usage.ContextWindow != 100 {

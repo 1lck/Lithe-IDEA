@@ -46,9 +46,12 @@ type Entry struct {
 	// Supplement is confirmed input added during this turn, not the prompt that opened it.
 	Supplement bool
 	// Tool calls.
-	Status    string
-	ToolKind  string
-	Title     string
+	Status   string
+	ToolKind string
+	Title    string
+	// Command is the command line an execute call runs, when the backend sent it apart from
+	// Title, which then says what the command is for.
+	Command   string
 	Locations []ToolLocation
 	Output    string
 	// Notices: info, warning or error, and the backend's code or, for a turn that did not
@@ -307,6 +310,7 @@ func (t *Transcript) toolCall(event Event) {
 		entry.Status = event.Status
 		entry.ToolKind = firstNonEmpty(event.ToolKind, entry.ToolKind)
 		entry.Title = firstNonEmpty(Clip(event.Title, 1024), entry.Title)
+		entry.Command = firstNonEmpty(Clip(event.Command, MaxOutputBytes), entry.Command)
 		if len(event.Locations) > 0 {
 			entry.Locations = event.Locations
 		}
@@ -319,8 +323,8 @@ func (t *Transcript) toolCall(event Event) {
 	}
 	t.push(Entry{
 		Kind: EntryTool, Turn: event.Turn, ID: event.ToolCallID, Status: event.Status,
-		ToolKind: event.ToolKind, Title: Clip(event.Title, 1024), Locations: event.Locations,
-		Output: tail(event.Output, MaxOutputBytes),
+		ToolKind: event.ToolKind, Title: Clip(event.Title, 1024), Command: Clip(event.Command, MaxOutputBytes),
+		Locations: event.Locations, Output: tail(event.Output, MaxOutputBytes),
 	})
 	t.index[key] = len(t.Entries) - 1
 }
@@ -381,7 +385,7 @@ func (t *Transcript) reindex() {
 }
 
 func entrySize(entry Entry) int {
-	size := len(entry.Text) + len(entry.Title) + len(entry.Output) + 64
+	size := len(entry.Text) + len(entry.Title) + len(entry.Command) + len(entry.Output) + 64
 	for _, path := range entry.Attachments {
 		size += len(path) + 16
 	}

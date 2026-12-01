@@ -447,8 +447,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main after #239 (bounded replay with acknowledged draft recovery; late questions during
 # stopping no longer block the terminal report) and #241 (SearchHit readBytes/generation),
 # including #237/#240 and #2481's live directory exclusions.
-# Core #234 also supplies the native Tests session contract and standalone report decoder.
-PINNED_CORE_REVISION="950e196c57315ebbdc98bdb313d5ae604e36e47e"
+# Core #234 includes native Tests and the agent tool command field from Core #246.
+PINNED_CORE_REVISION="45bd06c1bb22d336aa01809fc0639aedf22e947a"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
