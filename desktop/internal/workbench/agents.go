@@ -91,6 +91,11 @@ type agentsState struct {
 	// resumePrompts are the messages typed under recorded sessions, by agentResumeKey, waiting
 	// for the conversation that resumes the session (agents_resume.go).
 	resumePrompts map[string]string
+	// warmKey is the agentResumeKey of the session a viewer resumed when its field took focus,
+	// before anything was sent (warmRecord); warmPending is set while that start runs. A session
+	// nothing was sent to is closed once its viewer closes (closeAbandonedWarmup).
+	warmKey     string
+	warmPending bool
 
 	tab     agentsTab
 	history agentHistory
@@ -658,11 +663,28 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	v.starting = true
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
+	key := agentResumeKey(agent.PluginID, agent.AgentID, resume)
+	warm := resume != "" && v.warmPending && v.warmKey == key
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
 		return func(a *App) {
+			// A session its viewer resumed in the background leaves the window showing what it
+			// showed, unless a message typed under the viewer waits for it.
+			v := &a.agentsView
+			_, waiting := v.resumePrompts[key]
+			quiet := warm && !waiting
+			shown, tab := a.currentConversation(), v.tab
 			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
+			if quiet {
+				if shown != nil {
+					a.selectConversation(shown)
+				}
+				v.tab = tab
+			}
+			if warm {
+				a.settleWarmup(key, err)
+			}
 			if err != nil && resume != "" {
 				a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 			}
@@ -1039,6 +1061,7 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 	if a.refuseAgent(p, "agents_prompt", nil) {
 		return
 	}
+	a.keepWarmup(conversation)
 	a.performed(action, surface)
 	if len(text) > agentPromptLimit {
 		a.operationRejected("agents_prompt", "prompt_too_long")
@@ -1391,24 +1414,36 @@ func (v *agentsState) sessionReadingOffered() bool {
 	return slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.ReadsSessions })
 }
 
+// resumedConversation is the running conversation that resumed the recorded session, nil when
+// none does.
+func (a *App) resumedConversation(pluginID, agentID, sessionID string) *agentConversation {
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
+			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
+			return conversation
+		}
+	}
+	return nil
+}
+
 // resumeRecorded starts a conversation that resumes a recorded session of one of the agents, in
 // an editor tab when inEditor is set and in the Agent tool window otherwise. A conversation that
 // already goes on with the session is shown instead, in its editor tab when it has one or
 // inEditor asks for one.
 func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string, inEditor bool) {
-	for _, conversation := range a.agentsView.conversations {
-		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
-			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
-			a.takeResumePrompt(p, conversation, sessionID)
-			a.selectConversation(conversation)
-			a.agentsView.tab = agentsTabChat
-			if conversation.tab != 0 || inEditor {
-				a.openAgentTab(p, conversation)
-			} else {
-				a.openToolWindow(itemAgents)
-			}
-			return
+	if conversation := a.resumedConversation(pluginID, agentID, sessionID); conversation != nil {
+		// A session a viewer warmed is the user's once it is asked for: it stays when the
+		// viewer closes.
+		a.keepWarmup(conversation)
+		a.takeResumePrompt(p, conversation, sessionID)
+		a.selectConversation(conversation)
+		a.agentsView.tab = agentsTabChat
+		if conversation.tab != 0 || inEditor {
+			a.openAgentTab(p, conversation)
+		} else {
+			a.openToolWindow(itemAgents)
 		}
+		return
 	}
 	for _, agent := range a.agentsView.catalog {
 		if agent.PluginID == pluginID && agent.AgentID == agentID {
