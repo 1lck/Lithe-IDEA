@@ -29,9 +29,13 @@ type runPanels struct {
 	runExpanded  map[string]bool
 	runGroupLast map[string]string
 	// testResults is the grouped result list, testOutput the console of a run that
-	// failed before reporting results.
+	// failed before reporting results. testSide is the Tests window's divider between the
+	// result list and the detail beside it, and testStack the one between them when a narrow
+	// window stacks the detail under the list.
 	testResults ui.ListState
 	testOutput  textview.View
+	testSide    ui.SplitterState
+	testStack   ui.SplitterState
 	// breakpoints, frames and console are the Debug tool window's lists, debugSplit the
 	// divider between its call stack and its variables, and consoleSeen the output additions
 	// the console has shown (see debugSessionView.outputCount).

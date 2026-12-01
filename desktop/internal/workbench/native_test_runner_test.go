@@ -144,8 +144,12 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		capture("failed")
 	}
 	h.sendNamed("adds item")
-	h.app.rerunTestRow(p, "", "Checkout", "adds item")
+	h.sendNamed(h.app.text.Tests.RerunCase)
 	awaitMarker("passed", i18n.Shared(h.app.language(), "git.jumpToSource"))
+	if _, ok := h.findPageHit(i18n.Shared(h.app.language(), "git.jumpToSource")); ok {
+		t.Fatal("passed case still offers the detail footer's source action")
+	}
+	h.pageHit("Checkout.java:2") // the decoded location remains a link
 	if capture != nil {
 		capture("passed")
 	}
@@ -165,6 +169,9 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	h.redraw()
 	if p.canRerunTestFilter("case") || p.canRerunTestFilter("suite") {
 		t.Fatal("unsupported row reruns are visible")
+	}
+	if _, ok := h.findPageHit(h.app.text.Tests.RerunCase); ok {
+		t.Fatal("whole-run-only runner exposes a case rerun in the detail pane")
 	}
 	if _, ok := h.findPageHit(h.app.text.Tests.RunAll); !ok {
 		t.Fatal("independent workspace run hid the default build's Run All action")
