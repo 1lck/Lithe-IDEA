@@ -308,7 +308,7 @@ func (conversation *agentConversation) keepRecordRow(list *ui.ListState) {
 		case agentRowRecordBefore, agentRowRecordAfter, agentRowGap, agentRowWorking, agentRowActions:
 			continue
 		case agentRowWorked:
-			if row.from <= at && at < row.from+row.count && !conversation.unfolded[row.turn] {
+			if row.from <= at && at < row.from+row.count && conversation.folded[row.turn] {
 				list.ScrollTo(i, ui.ListStart)
 				return
 			}
@@ -362,8 +362,9 @@ func (a *App) endAgentRecordFrame() {
 	}
 }
 
-// agentRecordPanel declares the session viewer: its header with the way back and the resume
-// button, then the session's turns as a conversation shows them.
+// agentRecordPanel declares the session viewer: its header with the way back, the session's
+// title and, for an agent that can resume it, the button that goes on with it in an editor tab;
+// then the session's turns as a conversation shows them.
 func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 	lang := a.language()
 	conversation := record.conversation
@@ -377,6 +378,11 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 				title = record.sessionID
 			}
 			ui.Text(c, title).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			if a.canResume(record.pluginID, record.agentID) {
+				if _, hit := a.toolIconButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor"), icons.ArrowUpRight, false, record.continuing); hit {
+					c.After(func() { a.openRecordInEditor(p, record) })
+				}
+			}
 		})
 		conversation.pruneSelections()
 		conversation.layRows()

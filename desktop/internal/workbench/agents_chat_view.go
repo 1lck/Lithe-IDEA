@@ -29,9 +29,9 @@ import (
 // usage, and a footer naming where the agent works.
 //
 // The transcript shows rows made from the entries each paint: a prompt is a bubble, a reply its
-// Markdown, a run of tool calls one line that opens into the calls, and a completed turn folds
-// the work before its last reply under a line saying how long it worked, with the files it
-// changed and a copy button after the reply.
+// Markdown, a run of tool calls one line that opens into the calls, and a completed turn heads
+// the work before its last reply with a line saying how long it worked, the work shown until the
+// user folds it under that line, with the files it changed and a copy button after the reply.
 
 const (
 	// agentSwitcherWidth bounds the tool window bar's switcher of conversations.
@@ -53,7 +53,11 @@ const (
 	agentPopupWidth = 280
 	// agentNavCardWidth is the width of a prompt's card in the navigator.
 	agentNavCardWidth = 260
-	// agentCardRadius rounds the card of a prompt the user sent; agentComposerRadius the prompt
+	// agentBubbleShare bounds the bubble of a prompt the user sent to a share of its row, in
+	// percent, and agentBubbleShareWide in an editor tab.
+	agentBubbleShare     = 85
+	agentBubbleShareWide = 75
+	// agentCardRadius rounds the bubble of a prompt the user sent; agentComposerRadius the prompt
 	// card, and agentChangedRadius the card of a turn's changed files.
 	agentCardRadius     = 14
 	agentComposerRadius = 16
@@ -104,8 +108,8 @@ const (
 	agentRowThought
 	agentRowNotice
 	agentRowTool
-	// agentRowWorked is the line that heads a turn's work: a completed turn's folds under it,
-	// and the turn in progress shows it working.
+	// agentRowWorked is the line that heads a turn's work: a completed turn's shows under it
+	// until the user folds it there, and the turn in progress shows it working.
 	agentRowWorked
 	// agentRowActions follows a completed turn's last reply: its changed files and copy button.
 	agentRowActions
@@ -167,7 +171,7 @@ func (conversation *agentConversation) layRows() {
 		}
 		if done && final > i {
 			rows = append(rows, agentRow{kind: agentRowWorked, entry: final, from: i, count: j - i, turn: turn})
-			if conversation.unfolded[turn] {
+			if !conversation.folded[turn] {
 				rows = conversation.spanRows(rows, i, final)
 			}
 			rows = append(rows, agentRow{kind: agentRowReply, entry: final, turn: turn})
@@ -435,39 +439,36 @@ func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, 
 	}
 }
 
-// agentUserRow declares a prompt the user sent: a card headed "You" with a button that copies
-// the prompt, then the files it attached and its words, which can be selected. In an editor tab
-// the card is roomier and its words larger.
+// agentUserRow declares a prompt the user sent as a bubble at the right of the transcript, as
+// wide as its words up to a share of the row: the files it attached, then its words, which can
+// be selected. A button that copies the prompt shows at the bubble's lower left while the
+// pointer is on the row. In an editor tab the bubble is roomier and its words larger.
 func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, entry agents.Entry) {
 	lang := a.language()
 	tones := a.agentTones()
 	wide := conversation.tab != 0
-	radius, padX, padY, size := float32(12), float32(11), float32(9), float32(13)
+	radius, padX, padY, size, share := float32(12), float32(11), float32(7), float32(13), float32(agentBubbleShare)
 	if wide {
-		radius, padX, padY, size = agentCardRadius, 14, 10, 13.5
+		radius, padX, padY, size, share = agentCardRadius, 14, 9, 13.5, agentBubbleShareWide
 	}
-	// The card names its region so its copy button can show while the pointer is anywhere on it,
-	// its text included, which is a hit of its own. A group region leaves that text selectable.
-	cardID := ui.ID(c.Part("card"))
-	pointed := agentPointerWithin(c, cardID)
-	ui.Column(c).FillWidth().PadSides(10, 0, 4, 0).Children(func() {
-		ui.Column(c).FillWidth().Radius(radius).Border(1, tones.line).Background(tones.surface1).
-			PadX(padX).PadY(padY).Gap(3).HitWith(cardID, "", gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true}).Children(func() {
-			ui.Row(c).FillWidth().Height(20).Gap(8).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(lang, "desktop.agents.you")).FontSize(11).Weight(gfx.WeightSemibold).Color(tones.muted)
-				ui.Spacer(c)
-				if entry.Text != "" && a.agentCopyButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copy"), i18n.Shared(lang, "desktop.agents.copyPrompt"), pointed) {
-					text := entry.Text
-					c.After(func() { a.copyAgentText(text) })
-				}
-			})
+	// The row names its region so the copy button can show while the pointer is anywhere on it,
+	// the bubble's text included, which is a hit of its own. A group region leaves that text
+	// selectable, and names the prompt's speaker to assistive technology.
+	rowID := ui.ID(c.Part("card"))
+	pointed := agentPointerWithin(c, rowID)
+	ui.Row(c).FillWidth().PadSides(10, 0, 4, 0).Gap(4).Justify(ui.End).Items(ui.End).
+		HitWith(rowID, i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true}).Children(func() {
+		if entry.Text != "" && a.agentCopyButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copy"), i18n.Shared(lang, "desktop.agents.copyPrompt"), pointed) {
+			text := entry.Text
+			c.After(func() { a.copyAgentText(text) })
+		}
+		ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(radius).Background(tones.surface2).
+			PadX(padX).PadY(padY).Gap(6).Children(func() {
 			if len(entry.Attachments) > 0 {
-				ui.Column(c).FillWidth().PadSides(0, 0, 3, 0).Children(func() {
-					a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
-				})
+				a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
 			}
 			if entry.Text != "" {
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().Children(func() {
+				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
 					ui.Wrap(c, entry.Text).FontSize(size).LineHeight(size * 1.55).Color(a.colors.Text)
 				})
 			}
@@ -960,9 +961,9 @@ func agentStepCount(entries []agents.Entry) int {
 }
 
 // agentWorkedRow declares the lines that head a turn's work. A completed turn that was timed says
-// how long it worked on a line of its own, its steps before its last reply folding under that
-// line, and what kinds of steps it took on a quiet line below; one not timed says only the kinds,
-// and they fold the steps. While the turn runs a spinner leads the kinds and its steps show.
+// how long it worked on a line of its own and what kinds of steps it took on a quiet line below;
+// one not timed says only the kinds. Its steps before its last reply show under these lines, and
+// a click on the head folds them there or shows them again. While the turn runs a spinner leads the kinds and its steps show.
 func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConversation, row agentRow) {
 	entries := conversation.transcript.Entries
 	turn := entries[row.from : row.from+row.count]
@@ -984,7 +985,7 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 			})
 			return
 		}
-		open := conversation.unfolded[row.turn]
+		open := !conversation.folded[row.turn]
 		ui.Column(c).FillWidth().Items(ui.Center).Children(func() {
 			head := a.agentRowHead(c.Part("head"), agentActivityLabel(lang, steps, took, timed))
 			head.Children(func() {
@@ -998,7 +999,7 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 			})
 			if head.Clicked() {
 				turn := row.turn
-				c.After(func() { conversation.toggleUnfolded(turn) })
+				c.After(func() { conversation.toggleFolded(turn) })
 			}
 			if timed {
 				// The kinds stand quietly under the time, centered as it is.

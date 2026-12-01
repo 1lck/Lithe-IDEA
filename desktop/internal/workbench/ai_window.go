@@ -126,14 +126,14 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 		}
 		shown.showMainWindow()
 		shown.queueResumePrompt(resume)
-		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID)
+		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
 		return
 	}
 	if open := s.showing(resume.Cwd); open != nil {
 		s.activate(open)
 		open.showMainWindow()
 		open.queueResumePrompt(resume)
-		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID)
+		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
 		return
 	}
 	shown.showMainWindow()
@@ -169,7 +169,7 @@ func (a *App) resumePendingAgent(p *project) {
 	}
 	a.pendingResume = pendingAgentResume{}
 	a.queueResumePrompt(resume)
-	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID)
+	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
 }
 
 // publishSharedText hands the log and AI management windows the catalog and the language this

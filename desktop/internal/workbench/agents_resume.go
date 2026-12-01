@@ -19,13 +19,30 @@ func (a *App) resumeSessionRecord(p *project, session agents.RecordedSession) {
 // resumeSessionWith resumes session as resumeSessionRecord does, and sends prompt as the
 // conversation's next turn once it takes one, unless prompt is empty.
 func (a *App) resumeSessionWith(p *project, session agents.RecordedSession, prompt string) {
-	resume := aiwindow.Resume{PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID, Cwd: session.Cwd, Prompt: prompt}
-	if session.Cwd != "" && (p == nil || !sameProjectRoot(session.Cwd, p.root)) {
+	a.resumeSession(p, aiwindow.Resume{PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID, Cwd: session.Cwd, Prompt: prompt})
+}
+
+// resumeSession resumes the session resume names in its own project's tab, or in p when the
+// record has no directory, and sends resume's prompt as the conversation's next turn unless it is
+// empty.
+func (a *App) resumeSession(p *project, resume aiwindow.Resume) {
+	if resume.Cwd != "" && (p == nil || !sameProjectRoot(resume.Cwd, p.root)) {
 		a.resumeFromAIWindow(resume)
 		return
 	}
 	a.queueResumePrompt(resume)
-	a.resumeRecorded(p, session.PluginID, session.AgentID, session.SessionID)
+	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
+}
+
+// openRecordInEditor goes on with the session the History tab's viewer shows in an editor tab:
+// the conversation resumes the session there with its record before its live turns, as Continue
+// does, and its tab opens. What was typed under the viewer stays there, not sent.
+func (a *App) openRecordInEditor(p *project, record *agentRecord) {
+	if record.continuing || !a.canResume(record.pluginID, record.agentID) {
+		return
+	}
+	a.performed("agents.history.openInEditor", surfaceButton)
+	a.resumeSession(p, aiwindow.Resume{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd, InEditor: true})
 }
 
 // continueRecord resumes the session the viewer shows to send the message typed under it: the

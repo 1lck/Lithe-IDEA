@@ -114,9 +114,8 @@ func TestVisualAgents(t *testing.T) {
 			done.navCard = 1
 			shot("chat-prompts")
 			done.navCard = 0
-			// The steps of the last turn unfolded: its thought, the file it read, the command it
-			// ran with its output, the files it edited.
-			done.toggleUnfolded(3)
+			// The steps of the last turn, shown as a completed turn shows them: its thought, the
+			// file it read, the command it ran opened to its output, the files it edited.
 			for _, entry := range done.transcript.Entries {
 				if entry.Turn == 3 && entry.ToolKind == "execute" {
 					done.toggleExpanded(entry.Serial)
@@ -132,7 +131,6 @@ func TestVisualAgents(t *testing.T) {
 				h.settleChain()
 			}
 			shot("chat-steps")
-			done.toggleUnfolded(3)
 			h.app.openAgentTab(h.app.project, done)
 			shot("chat-tab")
 			// Beside the tool window the tab is comfortable: its rails open as drawers.
