@@ -54,7 +54,7 @@ func (a *App) testsView(c ui.C, p *project) {
 			}
 			ui.Spacer(c)
 			if runnerEnded {
-				ui.Text(c, t.SessionEnded).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).EllipsisTooltip()
+				ui.Text(c, t.SessionEnded).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().EllipsisTooltip(true)
 			} else if !s.hasResults && s.status != "" {
 				ui.Text(c, s.status).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			}
