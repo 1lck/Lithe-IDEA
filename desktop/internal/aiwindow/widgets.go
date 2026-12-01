@@ -51,6 +51,9 @@ const (
 	buttonDanger
 	// buttonDangerFill is filled red: the confirmation of a removal.
 	buttonDangerFill
+	// buttonSoft is a borderless pill on the pill color: an action repeated down a list, such as
+	// the resume of every session, which a border on each row would make busy.
+	buttonSoft
 )
 
 // textButton is a button with words and, when icon is not empty, an icon before them. It
@@ -63,6 +66,10 @@ func (w *window) textButton(c ui.C, label string, icon gfx.Icon, kind buttonKind
 	case buttonAction:
 		button = button.Height(27).PadX(10).Radius(7).Background(p.card).Border(1, p.line).
 			Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover))
+	case buttonSoft:
+		weight = gfx.WeightMedium
+		button = button.Height(27).PadX(14).Radius(7).Background(p.pill).
+			Hover(ui.Look{}.Background(p.pillHover)).Pressed(ui.Look{}.Background(p.pillHover).Opacity(0.84))
 	case buttonPrimary:
 		ink, weight = p.accentFg, gfx.WeightMedium
 		button = button.Height(27).PadX(12).Radius(7).Background(p.accent).

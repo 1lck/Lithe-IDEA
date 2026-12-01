@@ -27,6 +27,14 @@ Agent 的会话、用量和资源库（指令、MCP 服务器、Skills、Hooks�
 - 窗口和主窗口用同一套语言、明暗主题和 Agent 图标：每个标签页配置完 Agent 后发布目录（`publishAIWindowAgents`），窗口在自己的线程里只读这份目录。
 - 会话页点“继续”时，窗口把请求交回工作台：文件夹已在某个标签页打开就在那里恢复；没打开就像“打开项目”一样先打开（当前标签页没有项目时在这里打开，否则新开标签页），项目打开并配置好 Agent 后再恢复。
 
+### 会话行显示每个会话的用量
+
+参照 magpie 的会话页，会话行右侧显示这个会话用过的令牌总数、“输入 · 输出 · 缓存”明细和费用（绿色），展开后的面板（浅底圆角）里再列令牌、调用次数、费用。数据不新增 Core 方法：页面读取和重新读取时，按当前 Agent 筛选发一次 `agentSessions.stats`（`groupBy: "session"`、全部时间），结果按 Agent 与会话 ID 存成 `sessionsModel.usage`；这份用量是列表的附加信息，读取失败时保留上次结果、列表照常显示，失败只按错误码记日志，不在页面上报错。每次读取用 `load` 的序号丢弃过期回答，所以切换 Agent 时迟到的旧回答不会盖住新回答。
+
+没有任何请求记录的会话没有这份数据，用量列留空；没有价格的请求不计费用，也不显示费用。令牌列和费用列宽度固定，这样用量读到之前和之后行不会跳动。“继续”按钮改用无边框的浅底胶囊（`buttonSoft`），避免每行都带一圈边框。
+
+magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子代理的展开内容（只有数量，没有子代理明细）、按 Agent 生成的“继续”命令、“换 Agent 继续”、导出 Markdown、删除会话、上下文占用曲线。要做就先在 Core 加类型化方法，再由插件声明各 Agent 的做法，宿主不按 Agent 名字写死。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
@@ -80,7 +88,7 @@ Agent 的会话、用量和资源库（指令、MCP 服务器、Skills、Hooks�
 
 ## 验证
 
-- `desktop/internal/aiwindow/model_test.go`：会话按文件夹分组、按 Agent 筛选、搜索只对最后一次输入运行、“继续”只记 Agent；用量时段从本地日历算起、读取中途换时段显示新时段、请求分页与只看失败；资源库重新读取保留草稿、只替换 Lithe 可以替换的指令文件、服务器改名和 Hook 编辑同步到已启用的 Agent、删除前先从 Agent 移除、Skill 导入与删除、失败时显示错误码并保留草稿；窗口关闭后丢弃迟到的回答。
+- `desktop/internal/aiwindow/model_test.go`：会话按文件夹分组、按 Agent 筛选、搜索只对最后一次输入运行、“继续”只记 Agent；会话页只多发一次按会话分组的全时段统计，每个会话的令牌、调用数和费用与请求记录逐条相加的结果一致，没有定价的会话不显示费用，统计失败保留上次结果并按错误码记日志，读取中途切换 Agent 只显示新 Agent 的用量；用量时段从本地日历算起、读取中途换时段显示新时段、请求分页与只看失败；资源库重新读取保留草稿、只替换 Lithe 可以替换的指令文件、服务器改名和 Hook 编辑同步到已启用的 Agent、删除前先从 Agent 移除、Skill 导入与删除、失败时显示错误码并保留草稿；窗口关闭后丢弃迟到的回答。
 - `desktop/internal/agents/library_test.go`：资源库和 Skill 命令只发 Core 接受的字段；逐条请求的查询带上筛选条件，没有记录的令牌数和 0 分开。
 - `desktop/internal/workbench/ai_window_test.go`：所有标签页看到同一份 Agent 目录；没有 Agent 内核时不出现入口；三个入口都打开同一个窗口；“继续”在对应文件夹的标签页恢复，文件夹没打开时先打开项目；打不开时提示。`TestAgentLibraryLeavesInstalledPackageUnchanged` 从安装包副本运行真实 Core，保存一个服务器、导入一个 Skill，检查写入都在偏好目录下、安装包每个文件的字节不变；它登记在 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。
 - `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 20 个场景），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。

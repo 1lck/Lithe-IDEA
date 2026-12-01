@@ -88,8 +88,119 @@ func TestSessionsListTheLatestSessionsByFolderWithEachAgentsCount(t *testing.T) 
 	if want := map[string]uint64{"": 6, alphaKey: 4, betaKey: 2}; !reflect.DeepEqual(m.sessions.counts, want) {
 		t.Fatalf("counts = %v, want %v", m.sessions.counts, want)
 	}
-	if len(source.statsQueries) != 0 || source.reads != 0 {
+	// The only sums it reads are the sessions' own, over all time and of every agent.
+	if len(source.statsQueries) != 1 || source.reads != 0 {
 		t.Fatalf("the Sessions page read other pages: %d stats, %d library reads", len(source.statsQueries), source.reads)
+	}
+	if q := source.statsQueries[0]; q.GroupBy != "session" || q.Agents != nil || q.SinceMs != 0 || q.SessionID != "" {
+		t.Fatalf("stats query = %+v", q)
+	}
+}
+
+// sessionUsageWant is what the sums of the synthetic requests say a session used: its tokens and
+// priced calls, counted here from the requests rather than from the fake's own sums.
+func sessionUsageWant(agent, id string) (tokens tokenSums, calls uint64, cost float64) {
+	for _, row := range newFakeSource().calls {
+		if row.Agent != agent || row.Call.SessionID != id {
+			continue
+		}
+		calls++
+		tokens.input += value(row.Call.Tokens.Input)
+		tokens.output += value(row.Call.Tokens.Output)
+		tokens.cacheRead += value(row.Call.Tokens.CacheRead)
+		tokens.cacheWrite += value(row.Call.Tokens.CacheWrite5m)
+		if row.Cost != nil {
+			cost += row.Cost.USD
+		}
+	}
+	return tokens, calls, cost
+}
+
+func TestSessionsKeepEachSessionsTokensAndCostForItsRow(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+
+	if len(m.sessions.usage) != len(testSessions()) {
+		t.Fatalf("%d sessions have sums, want %d", len(m.sessions.usage), len(testSessions()))
+	}
+	for _, session := range testSessions() {
+		got, ok := m.sessions.usage[sessionRef{session.Agent, session.SessionID}]
+		if !ok {
+			t.Fatalf("session %s has no sums", session.SessionID)
+		}
+		tokens, calls, cost := sessionUsageWant(session.Agent, session.SessionID)
+		if sums(got.Tokens) != tokens || got.Calls != calls {
+			t.Fatalf("session %s: tokens %+v and %d calls, want %+v and %d", session.SessionID, sums(got.Tokens), got.Calls, tokens, calls)
+		}
+		text, ok := sessionCost(got, true)
+		if !ok || text != usd(cost) {
+			t.Fatalf("session %s: cost %q (%v), want %q", session.SessionID, text, ok, usd(cost))
+		}
+	}
+}
+
+func TestSessionCostIsLeftOutWhenNothingWasPriced(t *testing.T) {
+	if text, ok := sessionCost(agents.Summary{}, false); ok {
+		t.Fatalf("a session without sums has the cost %q", text)
+	}
+	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{UnpricedCalls: 3}}, true); ok {
+		t.Fatalf("a session of unpriced calls has the cost %q", text)
+	}
+	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{USD: 40.629, PricedCalls: 2}}, true); !ok || text != "$40.63" {
+		t.Fatalf("cost = %q (%v)", text, ok)
+	}
+}
+
+func TestSessionsUsageFailureKeepsTheLastSumsAndTheListAndLogsItsCode(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageSessions)
+	before := len(m.sessions.usage)
+
+	source.fail["Stats"] = &core.Error{Command: "agentSessions.stats", Code: core.CodeProcessFailed, Message: "private detail"}
+	m.refresh()
+	settle(t, m)
+	if len(m.sessions.usage) != before || before == 0 {
+		t.Fatalf("a failed read left %d sums, had %d", len(m.sessions.usage), before)
+	}
+	// The sums are an addition to the list: the page does not show their failure as its own.
+	if m.sessions.err != "" || len(m.sessions.folders) != 4 {
+		t.Fatalf("the page shows error %q with %d folders", m.sessions.err, len(m.sessions.folders))
+	}
+	if len(log.failures) != 1 || log.failures[0] != [2]string{"agentSessions.stats", string(core.CodeProcessFailed)} {
+		t.Fatalf("logged failures = %v", log.failures)
+	}
+}
+
+func TestSessionsUsageAgentChangedDuringAReadShowsTheNewAgent(t *testing.T) {
+	source := newFakeSource()
+	gate := make(chan struct{})
+	source.hold["Stats"] = gate
+	m := newModel(testOptions(source, &hostLog{}), PageSessions, nil)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(gate)
+		}
+	}
+	t.Cleanup(func() {
+		release()
+		m.close()
+		m.running.Wait()
+	})
+
+	// The read of every agent is held while the user picks one, so its answer may come last.
+	m.start()
+	m.showAgent(betaKey)
+	release()
+	settle(t, m)
+	if len(m.sessions.usage) == 0 {
+		t.Fatal("no sums came")
+	}
+	for ref := range m.sessions.usage {
+		if ref.agent != betaKey {
+			t.Fatalf("the sums of %v are shown for %s", ref, betaKey)
+		}
 	}
 }
 
@@ -169,6 +280,10 @@ func TestSessionsOfOneAgent(t *testing.T) {
 	}
 	if len(m.sessions.folders) != 1 || m.sessions.folders[0].cwd != testHome+"/work/beacon" || m.sessions.folders[0].count != 2 {
 		t.Fatalf("folders = %+v", m.sessions.folders)
+	}
+	// Its sums are the agent's alone.
+	if last := source.statsQueries[len(source.statsQueries)-1]; last.GroupBy != "session" || !reflect.DeepEqual(last.Agents, []string{betaKey}) {
+		t.Fatalf("stats query = %+v", last)
 	}
 
 	// Showing the same agent again reads nothing.
@@ -882,7 +997,8 @@ func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
 	m.show(PageSessions)
 	m.show(PageUsage)
 	settle(t, m)
-	if source.reads != 1 || len(source.statsQueries) != 3 {
+	// The Sessions page reads its sums by session once, and the Usage page its three overview sums.
+	if source.reads != 1 || len(source.statsQueries) != 4 {
 		t.Fatalf("%d library reads and %d stats queries", source.reads, len(source.statsQueries))
 	}
 	sessionLists := 0

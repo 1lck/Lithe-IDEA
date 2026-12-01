@@ -205,17 +205,38 @@ if [[ -n "$PREVIOUS" ]]; then
     done
 fi
 
+CNB_OUT="${CNB_FEED_OUT_DIR:-}"
+CNB_REPO="${CNB_MIRROR_REPO:-lithe-idea/Lithe-IDEA}"
+if [[ -n "$CNB_OUT" ]]; then
+    mkdir -p "$WORK/cnb-archives" "$CNB_OUT/patches"
+    cp -a "$WORK/archives/"* "$WORK/cnb-archives/"
+fi
+
 VIVA_BIN="$("$ROOT_DIR/scripts/desktop/build-viva-tool.sh")"
 VIVA_UPDATE_KEY="$SIGNING_KEY" "$VIVA_BIN" feed -C "$ROOT_DIR/desktop" -dir "$WORK/archives" \
     -out "$WORK/out/$FEED_NAME.json" -version "$VERSION" -channel stable \
     -base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG" \
     -notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG" \
     "${PATCH_ARGS[@]+"${PATCH_ARGS[@]}"}"
-SIGNING_KEY=""
 if [[ ! -s "$WORK/out/$FEED_NAME.json" || ! -s "$WORK/out/$FEED_NAME.json.sig" ]]; then
+    SIGNING_KEY=""
     printf '%s\n' "viva feed did not write $FEED_NAME.json and its signature." >&2
     exit 1
 fi
+
+if [[ -n "$CNB_OUT" ]]; then
+    VIVA_UPDATE_KEY="$SIGNING_KEY" "$VIVA_BIN" feed -C "$ROOT_DIR/desktop" -dir "$WORK/cnb-archives" \
+        -out "$CNB_OUT/$FEED_NAME.json" -version "$VERSION" -channel stable \
+        -base-url "https://cnb.cool/$CNB_REPO/-/releases/download/$RELEASE_TAG" \
+        -notes "https://cnb.cool/$CNB_REPO/-/releases/tag/$RELEASE_TAG" \
+        "${PATCH_ARGS[@]+"${PATCH_ARGS[@]}"}"
+    if [[ ! -s "$CNB_OUT/$FEED_NAME.json" || ! -s "$CNB_OUT/$FEED_NAME.json.sig" ]]; then
+        SIGNING_KEY=""
+        printf '%s\n' "viva feed did not write CNB $FEED_NAME.json and its signature." >&2
+        exit 1
+    fi
+fi
+SIGNING_KEY=""
 
 # The patches go up before the feed that lists them.
 shopt -s nullglob
@@ -229,6 +250,17 @@ fi
     printf '<!-- lithe-update-notes version=%s -->\n' "$VERSION"
     cat -- "$NOTES_SOURCE"
 } > "$WORK/out/$FEED_NAME.notes.md"
+
+if [[ -n "$CNB_OUT" ]]; then
+    cp -- "$WORK/out/$FEED_NAME.notes.md" "$CNB_OUT/$FEED_NAME.notes.md"
+    shopt -s nullglob
+    CNB_PATCHES=("$WORK/cnb-archives/"*.patch)
+    shopt -u nullglob
+    if [[ ${#CNB_PATCHES[@]} -gt 0 ]]; then
+        cp -- "${CNB_PATCHES[@]}" "$CNB_OUT/patches/"
+    fi
+    printf '%s\n' "$PREVIOUS" > "$CNB_OUT/previous-version.txt"
+fi
 
 if [[ "$FEED_RELEASE" != true ]]; then
     gh release create "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --title "Lithe Desktop update feeds" \
