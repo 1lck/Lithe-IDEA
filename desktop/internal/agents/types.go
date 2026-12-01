@@ -332,21 +332,22 @@ type RecordsConfigured struct {
 	PricesError  string `json:"pricesError,omitempty"`
 }
 
-// SyncReport is agentSessions.sync's answer: counts only.
+// SyncReport is agentSessions.sync's answer: the counts, and the sources Core listed only in part.
 type SyncReport struct {
-	FilesListed       int   `json:"filesListed"`
-	FilesUnchanged    int   `json:"filesUnchanged"`
-	FilesRead         int   `json:"filesRead"`
-	FilesRestarted    int   `json:"filesRestarted"`
-	FilesRemoved      int   `json:"filesRemoved"`
-	FilesFailed       int   `json:"filesFailed"`
-	BytesRead         int64 `json:"bytesRead"`
-	SkippedLines      int   `json:"skippedLines"`
-	Sessions          int   `json:"sessions"`
-	Calls             int   `json:"calls"`
-	Spans             int   `json:"spans"`
-	TruncatedSources  int   `json:"truncatedSources"`
-	UnreadableEntries int   `json:"unreadableEntries"`
+	FilesListed    int   `json:"filesListed"`
+	FilesUnchanged int   `json:"filesUnchanged"`
+	FilesRead      int   `json:"filesRead"`
+	FilesRestarted int   `json:"filesRestarted"`
+	FilesRemoved   int   `json:"filesRemoved"`
+	FilesFailed    int   `json:"filesFailed"`
+	BytesRead      int64 `json:"bytesRead"`
+	SkippedLines   int   `json:"skippedLines"`
+	Sessions       int   `json:"sessions"`
+	Calls          int   `json:"calls"`
+	Spans          int   `json:"spans"`
+	// TruncatedSources names the session sources whose file listing stopped at Core's limit.
+	TruncatedSources  []string `json:"truncatedSources"`
+	UnreadableEntries int      `json:"unreadableEntries"`
 }
 
 // ByteRange is a range of bytes of a session file.

@@ -192,7 +192,7 @@ func (w *window) tablePanel(c ui.C) {
 	// The table is the window less the channel list and its divider. The layout does not
 	// say how wide an element was in an earlier frame, so the widths the columns show are
 	// worked out from this.
-	viewport := c.Bounds().Width - sidebarWidth - 1
+	viewport := c.Bounds().Width - w.sideSplit.Pos - max(w.sideSplit.GetThickness(), 1)
 
 	grid := w.gridOfColumns()
 	widths := w.tableWidths(&grid, viewport)
