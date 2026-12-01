@@ -332,3 +332,19 @@ func TestRespondQuestionFreeTextOmitsUnselectedOptions(t *testing.T) {
 		t.Fatalf("Core requires omitted or array options, got %s", options)
 	}
 }
+
+// Core answers truncatedSources with the IDs of the sources it listed only in part, and the
+// failed files beside the counts; a sync that decodes the answer as counts alone fails on every
+// call.
+func TestSyncDecodesCoresAnswer(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{
+		"agentSessions.sync": `{"filesListed":3,"filesUnchanged":1,"filesRead":2,"filesRestarted":0,"filesRemoved":0,"filesFailed":1,"failures":[{"path":"/sessions/a.jsonl","code":"parse_failed"}],"bytesRead":120,"skippedLines":0,"sessions":2,"calls":4,"spans":6,"truncatedSources":["sessions"],"unreadableEntries":1}`,
+	}}
+	report, err := NewClient(core).Sync(context.Background(), "dev.lithe.test.agent", "sample")
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if report.FilesRead != 2 || report.FilesFailed != 1 || report.UnreadableEntries != 1 || fmt.Sprint(report.TruncatedSources) != "[sessions]" {
+		t.Fatalf("Sync decoded %+v", report)
+	}
+}

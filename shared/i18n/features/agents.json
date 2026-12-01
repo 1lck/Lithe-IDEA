@@ -2038,6 +2038,16 @@
       }
     },
     {
+      "id": "desktop.agents.queue.attachmentsOne",
+      "description": "{count} attachment, for a queued prompt with one attachment and no text",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "unsignedInteger"
+      }
+    },
+    {
       "id": "desktop.agents.question.ask",
       "description": "{agent} needs your answer",
       "platforms": [
@@ -2418,6 +2428,7 @@
       "desktop.agents.queue.resume": "Resume queue",
       "desktop.agents.queue.remove": "Remove",
       "desktop.agents.queue.attachments": "{count} attachments",
+      "desktop.agents.queue.attachmentsOne": "{count} attachment",
       "desktop.agents.question.ask": "{agent} needs your answer",
       "desktop.agents.question.count": "{count} pending",
       "desktop.agents.question.text": "Your answer or additional details",
@@ -2697,6 +2708,7 @@
       "desktop.agents.queue.resume": "继续队列",
       "desktop.agents.queue.remove": "移除",
       "desktop.agents.queue.attachments": "{count} 个附件",
+      "desktop.agents.queue.attachmentsOne": "{count} 个附件",
       "desktop.agents.question.ask": "{agent} 需要你回答",
       "desktop.agents.question.count": "{count} 个待回答",
       "desktop.agents.question.text": "输入答案或补充说明",
