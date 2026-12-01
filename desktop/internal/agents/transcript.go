@@ -43,6 +43,8 @@ type Entry struct {
 	// Attachments are the paths of the files and folders a user prompt carries, in the user's
 	// order.
 	Attachments []string
+	// Supplement is confirmed input added during this turn, not the prompt that opened it.
+	Supplement bool
 	// Tool calls.
 	Status    string
 	ToolKind  string
@@ -95,12 +97,13 @@ type Transcript struct {
 
 	Entries []Entry
 	// ActiveTurn is the turn in progress, zero when none.
-	ActiveTurn uint64
-	Pending    []Permission
-	Plan       []PlanEntry
-	Usage      *Usage
-	RateLimits []RateWindow
-	RatePlan   string
+	ActiveTurn  uint64
+	Interaction *InteractionState
+	Pending     []Permission
+	Plan        []PlanEntry
+	Usage       *Usage
+	RateLimits  []RateWindow
+	RatePlan    string
 	// ConfigOptions are the settings the user may change, as the backend last reported them.
 	ConfigOptions []ConfigOption
 	Exit          *Exit
@@ -155,7 +158,7 @@ func (t *Transcript) PromptAccepted(turn uint64) {
 	if at := t.waitingPrompt(); at >= 0 {
 		t.Entries[at].Turn = turn
 	}
-	if turn > t.ActiveTurn {
+	if t.Interaction == nil && turn > t.ActiveTurn {
 		t.ActiveTurn = turn
 	}
 }
@@ -186,6 +189,36 @@ func (t *Transcript) waitingPrompt() int {
 // Apply folds one event into the transcript.
 func (t *Transcript) Apply(event Event) {
 	switch event.Kind {
+	case "interactionState":
+		state := event.InteractionState
+		t.Interaction = &state
+		t.ActiveTurn = state.ActiveTurn
+	case "promptDispatched":
+		if input := event.Content; input != nil {
+			paths := make([]string, len(input.Attachments))
+			for i, attachment := range input.Attachments {
+				paths[i] = attachment.Path
+			}
+			t.push(Entry{Kind: EntryUser, Turn: event.Turn, ID: input.ID, Text: Clip(input.Text, MaxEntryBytes), Attachments: paths})
+		}
+	case "inputResolved":
+		if event.Accepted && event.Content != nil {
+			input := event.Content
+			paths := make([]string, len(input.Attachments))
+			for i, attachment := range input.Attachments {
+				paths[i] = attachment.Path
+			}
+			t.push(Entry{Kind: EntryUser, Turn: event.Turn, ID: input.ID, Text: Clip(input.Text, MaxEntryBytes), Attachments: paths, Supplement: true})
+		}
+	case "promptRetracted":
+		for i, entry := range t.Entries {
+			if entry.Kind == EntryUser && entry.ID == event.Input {
+				t.bytes -= entrySize(entry)
+				t.Entries = slices.Delete(t.Entries, i, i+1)
+				t.reindex()
+				break
+			}
+		}
 	case "started":
 		if event.PluginID != "" {
 			t.PluginID, t.AgentID = event.PluginID, event.AgentID
@@ -242,6 +275,7 @@ func (t *Transcript) Apply(event Event) {
 		t.ActiveTurn = 0
 		t.Pending = nil
 		t.ConfigOptions = nil
+		t.Interaction = nil
 	}
 }
 
