@@ -127,6 +127,7 @@ func (a *App) toolchainOptions(ctx context.Context, root string, manifests []jso
 	return a.plugins.ToolchainOptions(root, toolchain.Options{
 		Global: root == "", GlobalRoot: a.globalToolchainRoot(), Platform: buildPlatform(),
 		ManagedHomes: homes, ManagedTools: tools, ManagedDependencies: dependencies,
+		Probe: a.toolchainProbe,
 	})
 }
 
