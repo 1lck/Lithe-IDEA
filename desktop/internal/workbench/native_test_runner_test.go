@@ -120,6 +120,7 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		}
 	}
 	awaitMarker("failed", h.app.text.Tests.OpenLocation)
+	h.await("default workspace test instance", func() bool { return p.testInstance() != nil })
 	if got := p.tests.output.all(); got != "检查 café\n" {
 		t.Errorf("plugin JSON progress with GBK console = %q", got)
 	}
@@ -142,6 +143,7 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		t.Fatal(err)
 	}
 	h.await("whole-run-only result", func() bool { return runs.Load() == 3 && p.tests.hasResults && !p.tests.feedback })
+	h.redraw()
 	if p.canRerunTestFilter("case") || p.canRerunTestFilter("suite") {
 		t.Fatal("unsupported row reruns are visible")
 	}
@@ -156,9 +158,10 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	h.await("original independent selection rerun", func() bool { return runs.Load() == 4 && p.tests.hasResults && !p.tests.feedback })
 	h.clickNamed(h.app.text.Tests.RunAll)
 	awaitTestRun(t, h, p)
-	if !p.tests.hasResults || p.tests.last.source != nil || p.tests.last.instanceID != p.testInstance().ID {
+	if instance := p.testInstance(); !p.tests.hasResults || instance == nil || p.tests.last.source != nil || p.tests.last.instanceID != instance.ID {
 		t.Fatalf("Run All did not run the default build: %s", p.tests.failed)
 	}
+	h.redraw()
 	if _, ok := h.findPageHit(h.app.text.Tests.RunAll); ok {
 		t.Fatal("ordinary default workspace run has duplicate toolbar actions")
 	}

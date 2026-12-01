@@ -98,7 +98,8 @@ func (w pluginWorkbench) StartPluginTests(ctx context.Context, root string, sour
 // executePluginRunner reports progress through the same bounded console. Only the final
 // canonical result enters the tree, using the same decoder and verdict rules as build tests.
 func (a *App) executePluginRunner(ctx context.Context, p *project, selection testSelection, generation uint64, runID string) func(*App) {
-	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
+	// The plugin protocol has already decoded each JSON message into a UTF-8 string.
+	decoder := newOutputDecoder(a.kernel, core.OutputEncodingPolicy{Setting: "utf-8"})
 	code, report, err := selection.source.Run(ctx, runID, selection.runnerProject, selection.suite, selection.caseName, func(line string) {
 		a.streamTestOutput(p, generation, decoder, line+"\n")
 	})
