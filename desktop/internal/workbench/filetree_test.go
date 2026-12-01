@@ -710,6 +710,10 @@ func TestRollbackChangesFollowTheChangeSelection(t *testing.T) {
 	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"b.go"}) {
 		t.Fatalf("rollback with a staged change targets %v, want the staged b.go", got)
 	}
+	p.git.status.Changes = []core.GitChange{{Path: "d.go"}}
+	if got := paths(p.rollbackChanges()); len(got) != 0 {
+		t.Fatalf("rollback with a stale selection targets %v, want no changes", got)
+	}
 }
 
 func TestProjectTreePathIndexDropsReplacedSubtree(t *testing.T) {

@@ -17,9 +17,9 @@ import (
 // is dropped when the active list changes and when the changes move, so a result read for another
 // list is never applied to these rows.
 
-// selectedChanges are the changes of the project's status whose paths the selection holds, in the
-// order the status lists them. The batch targets win; without marks it is the selected row alone.
-func (p *project) selectedChanges() []core.GitChange {
+// selectedPaths are the paths the selection holds. The batch targets win; without marks it is the
+// selected row alone.
+func (p *project) selectedPaths() []string {
 	paths := p.lists.batchTargets
 	if len(paths) == 0 && len(p.lists.marked) > 0 {
 		for at := range p.lists.marked {
@@ -29,6 +29,13 @@ func (p *project) selectedChanges() []core.GitChange {
 	if len(paths) == 0 && p.lists.selected != "" {
 		paths = []string{p.lists.selected}
 	}
+	return paths
+}
+
+// selectedChanges are the changes of the project's status whose paths the selection holds, in the
+// order the status lists them.
+func (p *project) selectedChanges() []core.GitChange {
+	paths := p.selectedPaths()
 	if len(paths) == 0 {
 		return nil
 	}
@@ -59,22 +66,19 @@ func (p *project) rollbackChanges() []core.GitChange {
 	if len(staged) > 0 {
 		return staged
 	}
-	selected := p.selectedChanges()
-	if len(selected) == 0 {
+	paths := p.selectedPaths()
+	if len(paths) == 0 {
 		return active
 	}
-	chosen := make(map[string]bool, len(selected))
-	for _, change := range selected {
-		chosen[change.Path] = true
+	chosen := make(map[string]bool, len(paths))
+	for _, at := range paths {
+		chosen[at] = true
 	}
 	var out []core.GitChange
 	for _, change := range active {
 		if chosen[change.Path] {
 			out = append(out, change)
 		}
-	}
-	if len(out) == 0 {
-		return active
 	}
 	return out
 }
