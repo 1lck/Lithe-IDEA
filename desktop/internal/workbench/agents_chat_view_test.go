@@ -77,7 +77,7 @@ func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 		t.Fatalf("the turn took %d steps, want the thought and four tool calls", got)
 	}
 
-	files := agentChangedFiles(conversation.transcript.Entries)
+	files := agentChangedFiles("/work", conversation.transcript.Entries)
 	if !slices.Equal(files, []string{"/work/cart.go"}) {
 		t.Fatalf("changed files = %v, want the edited file only", files)
 	}
@@ -707,5 +707,50 @@ func TestAgentToolStateMarksHaveAnIdentityForTheirTooltip(t *testing.T) {
 			_, ok := h.findPageHit(label)
 			return ok
 		})
+	}
+}
+
+// Codex names the files a command reads relative to the command's directory, and its record keeps
+// them so: a step's file opens from the recorded session's directory, a live conversation's from
+// the project's root, and an absolute path stays as it is.
+func TestAgentFilePathsResolveRelativeToTheSessionsDirectory(t *testing.T) {
+	root := t.TempDir()
+	session := filepath.Join(root, ".claude", "worktrees", "feature")
+	elsewhere := filepath.Join(t.TempDir(), "other.go")
+	p := &project{root: root}
+
+	live := liveConversation("agent-1")
+	if got := agentFileDir(p, live); got != root {
+		t.Fatalf("live conversation's directory = %q, want the project's root %q", got, root)
+	}
+	recorded := liveConversation("agent-2")
+	recorded.history = &agentRecord{cwd: session}
+	if got := agentFileDir(p, recorded); got != session {
+		t.Fatalf("recorded session's directory = %q, want its own %q", got, session)
+	}
+	if got := agentFileDir(p, &agentConversation{history: &agentRecord{}}); got != root {
+		t.Fatalf("a record without a directory = %q, want the project's root %q", got, root)
+	}
+
+	skill := filepath.Join(".agents", "skills", "develop-lithe", "SKILL.md")
+	if got, want := agentFilePath(session, skill), filepath.Join(session, skill); got != want {
+		t.Fatalf("relative path = %q, want %q", got, want)
+	}
+	if got := agentFilePath(session, elsewhere); got != elsewhere {
+		t.Fatalf("absolute path = %q, want it unchanged", got)
+	}
+	if got := agentFilePath("", skill); got != skill {
+		t.Fatalf("relative path without a directory = %q, want it unchanged", got)
+	}
+	if !within(root, agentFilePath(session, skill)) {
+		t.Fatal("a file the session read below the project is not openable")
+	}
+
+	edits := []agents.Entry{
+		{Kind: agents.EntryTool, ToolKind: "edit", Locations: []agents.ToolLocation{{Path: "cart.go"}}},
+		{Kind: agents.EntryTool, ToolKind: "edit", Locations: []agents.ToolLocation{{Path: filepath.Join(session, "cart.go")}, {Path: elsewhere}}},
+	}
+	if got, want := agentChangedFiles(session, edits), []string{filepath.Join(session, "cart.go"), elsewhere}; !slices.Equal(got, want) {
+		t.Fatalf("changed files = %v, want each file once, absolute: %v", got, want)
 	}
 }

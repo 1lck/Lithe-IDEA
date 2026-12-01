@@ -309,7 +309,7 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 			})
 			ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
 				count := ""
-				if n := len(agentChangedFiles(conversation.transcript.Entries)); n > 0 {
+				if n := len(agentChangedFiles(agentFileDir(p, conversation), conversation.transcript.Entries)); n > 0 {
 					count = strconv.Itoa(n)
 				}
 				inspectorShown := (wide && v.inspectorOpen) || conversation.drawer == agentDrawerInspector
@@ -592,7 +592,7 @@ func (a *App) agentInspectorBody(c ui.C, p *project, conversation *agentConversa
 	ui.Divider(c).Background(tones.line)
 	ui.Scroll(c.Part("body")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Pad(8).Gap(8).Children(func() {
 		a.agentInspectorPlan(c.Part("plan"), conversation)
-		files := agentChangedFiles(t.Entries)
+		files := agentChangedFiles(agentFileDir(p, conversation), t.Entries)
 		ui.Column(c).FillWidth().Gap(6).Children(func() {
 			a.agentSectionHead(c, i18n.Shared(lang, "desktop.agents.inspector.files"), strconv.Itoa(len(files)))
 			if len(files) == 0 {
@@ -718,7 +718,7 @@ func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 	lang := a.language()
 	tones := a.agentTones()
 	t := conversation.transcript
-	files := len(agentChangedFiles(t.Entries))
+	files := len(agentChangedFiles(agentFileDir(a.project, conversation), t.Entries))
 	title := i18n.Shared(lang, "desktop.agents.overview.title")
 	hit := ui.ID(c.Part("overview-hit"))
 	ui.Column(c).Absolute().Top(14).Right(18).Width(agentOverviewWidth).Radius(12).Background(a.colors.Ground).
