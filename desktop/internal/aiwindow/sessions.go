@@ -39,6 +39,12 @@ type sessionsModel struct {
 	counts    map[string]uint64
 	countsSeq int
 
+	// usage is the tokens and cost of each session over all time, from one sum by session of
+	// the shown agent. A session that made no request has none, and so does every session until
+	// the sum comes; the rows and details show their figures when it is there.
+	usage    map[sessionRef]agents.Summary
+	usageSeq int
+
 	// query is the search field's text; typed is the text the delay last started for, and
 	// searched the text the shown results are for, "" when no search is shown.
 	query, typed, searched string
@@ -94,9 +100,31 @@ func (m *Model) reloadSessions() {
 		}
 	})
 	m.loadCounts()
+	m.loadSessionUsage()
 	if s.searched != "" {
 		m.searchSessions(s.searched)
 	}
+}
+
+// loadSessionUsage reads the shown agent's sums by session over all time, for the figures of a
+// session's row and details. A failed read leaves the figures out and the list as it is: they are
+// an addition to it, and the failure goes to the host's log by its code.
+func (m *Model) loadSessionUsage() {
+	s := &m.sessions
+	query := agents.StatsQuery{Agents: s.sessionAgents(), GroupBy: "session", UTCOffsetSeconds: utcOffset(m.now())}
+	source := m.opts.Source
+	load(m, &s.usageSeq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
+		return source.Stats(ctx, query)
+	}, func(stats agents.Stats, err error) {
+		if err != nil {
+			return
+		}
+		usage := make(map[sessionRef]agents.Summary, len(stats.Summaries))
+		for _, summary := range stats.Summaries {
+			usage[sessionRef{summary.Key.Agent, summary.Key.SessionID}] = summary
+		}
+		s.usage = usage
+	})
 }
 
 // loadCounts reads how many sessions each agent of the catalog recorded, and all of them.
