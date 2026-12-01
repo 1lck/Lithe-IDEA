@@ -18,6 +18,7 @@
 - 从实际显示行映射源代码区间，跳过折叠和文档块。正文先占缓存名额，小地图和上下文预取使用剩余容量，总量不超过显示缓存容量。
 - 语法起始状态只保留有界稀疏缓存。距离附近已知状态不超过 128 行时重放；更远时复用既有缩进估算，最多向上查看 2000 行，不扫描整篇前缀。远跳进入长注释或多行字符串可能近似，不存在随后自动全文纠正的任务。
 - 编辑只丢弃有界缓存中受影响的后缀，后台仅重算仍请求的范围。局部候选部分重访、部分编辑时保留未受影响片段；达到总量上限先淘汰屏外结果，改变显示范围后可以补回局部候选。
+- 补齐前方显示范围时，比较后继候选批次实际使用的起始状态与新批次的结束状态；不同则只重算后继中仍请求的行，直到状态相同。屏外片段保留失效标记，重访时再算，部分批次裁剪不能丢掉该标记。
 - 括号、变量颜色与结构线消费已请求的分词结果。互不连续区域分别交给 Core 配对，声明判断不跨未访问区间。主编辑器和可编辑源码预览分别使用各自的局部候选；范围变化通过现有合并定时器触发，没有空闲轮询。
 - 完整顺序快照只能通过显式构造路径使用，供隔离的快照工具和完整语法对照测试使用，实时视图不能进入此路径。
 - 单条正则达到回溯上限后继续其他模式；取消和整行截止时间才中断当前行。未完成搜索不能缓存为确定的无匹配。
@@ -42,6 +43,7 @@
 - `TestHighlighterStopsOutsideRequestedRanges` 在十万行 Go、JSON、TOML、YAML 文档验证未请求时零分词、远隔范围的有界工作量、空闲停止与编辑不启动全文扫描。
 - `TestHighlighterDropsOffscreenRequests` 和 `TestHighlighterViewportPreservesNearbyMultilineState` 验证旧范围取消、附近多行注释状态复用。
 - `TestViewportCandidatesDoNotRequestFullDocument`、`TestViewportCandidatesClipCachedBatches`、`TestViewportCandidatesRetainPartiallyRevisitedBatch` 验证局部候选、部分重访和编辑；空白批次后的分组与工作台括号回归验证不跨未知区域配对。
+- `TestViewportCandidateStatesConvergeWhenScrollingUp` 比较先看成员名再露出 `object.` 与一次性请求的候选结果，覆盖多批次和部分重访；`TestViewportCandidateStatePropagationStopsOutsideRequest` 验证只重算请求行、空闲停止且重访能修正旧候选。
 - `TestSourcePreviewRainbowFollowsIndependentViewport` 验证主编辑区与源码预览显示远隔位置时，预览获得自己的括号颜色。
 - 既有折叠、正则回溯和异步消费者回归继续覆盖；定向竞态与逐项计时检查验证取消和资源清理。完整顺序对照测试显式使用快照路径，局部行为由独立回归验证。
 - 同机前后各六次性能基准比较冷视口、缓存读取、编辑后颜色完成与滚动，不修改预算或文档规模；组件结果不代替两端原生窗口验收。

@@ -166,3 +166,80 @@ func TestViewportCandidateGroupsStartAfterEmptyBatch(t *testing.T) {
 		t.Fatalf("empty batch lost the first bracket group: brackets=%d groups=%v", len(got.Brackets), got.BracketGroups)
 	}
 }
+
+// Revealing an earlier line must update a cached member even when the selector's
+// state crosses several batches or the old batch was only partly revisited.
+func TestViewportCandidateStatesConvergeWhenScrollingUp(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		padding int
+		views   []LineRange
+	}{
+		{"member", 0, []LineRange{{2, 2}, {1, 2}}},
+		{"several batches", 64, []LineRange{{66, 66}, {1, 66}}},
+		{"partial batch", 64, []LineRange{{2, 66}, {1, 10}, {1, 66}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := rope.FromString("package main\nobject.\n" + strings.Repeat("\n", tc.padding) + "field\n")
+			options := HighlighterOptions{CollectCandidates: true, LineLimit: -1}
+			h := newHighlighter(testSyntax(t, "go"), text, options, false)
+			defer h.Close()
+			for _, span := range tc.views {
+				h.Prepare(span.First, span.Last)
+				drain(t, h)
+			}
+			got, err := h.Candidates(t.Context(), text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fresh := newHighlighter(h.Syntax(), text, options, false)
+			defer fresh.Close()
+			last := tc.views[len(tc.views)-1]
+			fresh.Prepare(last.First, last.Last)
+			drain(t, fresh)
+			want, err := fresh.Candidates(t.Context(), text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.ContainsFunc(want.Variables, func(v Variable) bool { return v.Name == "field" }) {
+				t.Fatal("fresh contiguous request colored an accessor member")
+			}
+			if !slices.Equal(got.Variables, want.Variables) {
+				t.Fatalf("scrolling up kept stale variable colors: %v, want %v", got.Variables, want.Variables)
+			}
+		})
+	}
+}
+
+func TestViewportCandidateStatePropagationStopsOutsideRequest(t *testing.T) {
+	text := rope.FromString("package main\nobject.\n" + strings.Repeat("\n", 64) + "field\n")
+	h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{CollectCandidates: true, LineLimit: -1}, false)
+	defer h.Close()
+	h.Prepare(2, 66)
+	drain(t, h)
+	// Lines 11 onward are cached but not requested. They must not be recolored merely
+	// because the newly visible selector changed the preceding batch's output state.
+	count := &countingTokenSource{lineTokenSource: h.ui.tz}
+	h.ui.tz = count
+	h.Prepare(1, 10)
+	drain(t, h)
+	if got := count.calls.Load(); got != 11 {
+		t.Fatalf("revealing 10 lines tokenized %d lines, want 10 plus the package prefix", got)
+	}
+	before := count.calls.Load()
+	for range 3 {
+		h.step()
+	}
+	if got := count.calls.Load(); got != before {
+		t.Fatalf("idle candidate propagation tokenized more lines: %d -> %d", before, got)
+	}
+	h.Prepare(1, 66)
+	drain(t, h)
+	got, err := h.Candidates(t.Context(), text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(got.Variables, func(v Variable) bool { return v.Name == "field" }) {
+		t.Fatalf("revisiting stale candidates kept a member variable: %v", got.Variables)
+	}
+}

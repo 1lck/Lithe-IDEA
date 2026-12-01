@@ -26,6 +26,7 @@ type viewportCandidates struct {
 	part        candidatePart
 	states      []candidateLexState
 	stopped     int
+	stale       bool
 }
 
 func (v *viewportState) edit(text rope.Rope, first int) {
@@ -105,7 +106,7 @@ func (item viewportCandidates) clip(text rope.Rope, first, last int) viewportCan
 	if item.stopped > last {
 		part.reason = ""
 	}
-	return viewportCandidates{first, last, part, states, item.stopped}
+	return viewportCandidates{first: first, last: last, part: part, states: states, stopped: item.stopped, stale: item.stale}
 }
 
 func (v *viewportState) storeCandidates(text rope.Rope, first, last int, part candidatePart, states []candidateLexState, stopped, capacity int, pins []LineRange) {
@@ -120,7 +121,7 @@ func (v *viewportState) storeCandidates(text rope.Rope, first, last int, part ca
 		replacement[count] = v.parts[lo].clip(text, v.parts[lo].first, first-1)
 		count++
 	}
-	replacement[count] = viewportCandidates{first, last - 1, part, slices.Clone(states), stopped}
+	replacement[count] = viewportCandidates{first: first, last: last - 1, part: part, states: slices.Clone(states), stopped: stopped}
 	count++
 	if hi > lo && v.parts[hi-1].last >= last {
 		replacement[count] = v.parts[hi-1].clip(text, last, v.parts[hi-1].last)
@@ -154,6 +155,45 @@ func (v *viewportState) storeCandidates(text rope.Rope, first, last int, part ca
 		brackets -= len(part.brackets)
 		variables -= len(part.variables)
 	}
+}
+
+// Recomputed input can change a cached successor even when its text is unchanged.
+// Keep offscreen fragments stale for a later request; propagate only through pinned lines.
+func (v *viewportState) refreshSuccessor(last int, state candidateLexState, cache *tokenCache) {
+	at, found := slices.BinarySearchFunc(v.parts, last, func(p viewportCandidates, line int) int { return p.first - line })
+	if !found {
+		return
+	}
+	next := &v.parts[at]
+	next.stale = next.part.start != state
+	if !next.stale {
+		return
+	}
+	for _, span := range cache.pins {
+		if span.First > next.last {
+			break
+		}
+		for line := max(next.first, span.First); line <= min(next.last, span.Last); line++ {
+			cache.markPending(line)
+		}
+	}
+}
+
+func (v *viewportState) candidateStartState(first int) candidateLexState {
+	at, _ := slices.BinarySearchFunc(v.parts, first, func(p viewportCandidates, line int) int { return p.last - line })
+	if at < len(v.parts) {
+		part := v.parts[at]
+		if part.first <= first && !part.stale {
+			return part.states[first-part.first]
+		}
+	}
+	if at > 0 {
+		previous := v.parts[at-1]
+		if previous.last+1 == first && !previous.stale {
+			return previous.part.end
+		}
+	}
+	return candidateLexState{}
 }
 
 func (h *Highlighter) stepViewport() bool {
@@ -206,7 +246,7 @@ func (h *Highlighter) stepViewport() bool {
 						}
 						return 0
 					})
-					if !found || h.viewport.parts[at].part.bracketsOmitted || h.viewport.parts[at].part.variablesOmitted {
+					if !found || h.viewport.parts[at].stale || h.viewport.parts[at].part.bracketsOmitted || h.viewport.parts[at].part.variablesOmitted {
 						h.cache.markPending(line)
 					}
 				}
@@ -228,12 +268,7 @@ func (h *Highlighter) stepViewport() bool {
 			h.viewport.remember(first, state, h.cache.capacity)
 		}
 		variables := variableCandidates{rules: h.syntax.language.Candidates, limit: rainbowVariableMaxCount}
-		if at, _ := slices.BinarySearchFunc(h.viewport.parts, first, func(p viewportCandidates, line int) int { return p.first - line }); at > 0 {
-			previous := h.viewport.parts[at-1]
-			if previous.last+1 == first {
-				variables.state = previous.part.end
-			}
-		}
+		variables.state = h.viewport.candidateStartState(first)
 		part.start = variables.state
 		part.base = text.LineStart(first)
 		w := &h.ui
@@ -275,6 +310,7 @@ func (h *Highlighter) stepViewport() bool {
 	if h.gen == gen && h.analysisRevision == revision && !h.closed && ctx.Err() == nil && first >= 0 {
 		if collect {
 			h.viewport.storeCandidates(text, first, last, part, states[:last-first+1], stopped, h.cache.capacity, h.cache.pins)
+			h.viewport.refreshSuccessor(last, part.end, &h.cache)
 		}
 		for line := first; line < last; line++ {
 			if !h.cache.has(line) {
