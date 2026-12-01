@@ -182,13 +182,14 @@ func (h *agentHistory) shownOrder() agentHistoryOrder {
 }
 
 // filtersActive is how many of the filter's choices differ from the default, for the badge on
-// its button: the scope, the agents, the time and the order all sit in the filter.
+// its button: the scope, the agents, the time and the order all sit in the filter. The order
+// counted is the one the rows are in, the search results' own while they show.
 func (h *agentHistory) filtersActive() int {
 	n := 0
 	if h.scope != agentScopeWorkspace {
 		n++
 	}
-	if h.order != agentOrderLatest {
+	if h.shownOrder() != agentOrderLatest {
 		n++
 	}
 	if len(h.hidden) > 0 {
@@ -399,6 +400,19 @@ func (a *App) chooseAgentHistoryOrder(p *project, order agentHistoryOrder) {
 		h.order = order
 		a.loadAgentHistory(p)
 	}
+}
+
+// resetAgentHistoryFilter puts every choice of the filter back to its default, the order of
+// search results as well as the list's, and lists the sessions again.
+func (a *App) resetAgentHistoryFilter(p *project) {
+	h := &a.agentsView.history
+	h.hidden, h.since, h.scope, h.order = nil, agentSinceAny, agentScopeWorkspace, agentOrderLatest
+	if h.searchOrder != agentOrderLatest {
+		h.searchOrder = agentOrderLatest
+		h.sortSearch()
+		h.rebuildRows()
+	}
+	a.loadAgentHistory(p)
 }
 
 // loadMoreAgentHistory lists the next page of sessions after the loaded ones.

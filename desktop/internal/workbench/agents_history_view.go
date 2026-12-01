@@ -211,11 +211,7 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 			a.agentHistoryOrderChoices(c.Part("order"), p, lang)
 			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
 				if ui.Button(c.Key("reset"), i18n.Shared(lang, "desktop.agents.history.filterReset")).Outline().Disabled(h.filtersActive() == 0).Clicked() {
-					c.After(func() {
-						h := &a.agentsView.history
-						h.hidden, h.since, h.scope, h.order = nil, agentSinceAny, agentScopeWorkspace, agentOrderLatest
-						a.loadAgentHistory(p)
-					})
+					c.After(func() { a.resetAgentHistoryFilter(p) })
 				}
 			})
 		})

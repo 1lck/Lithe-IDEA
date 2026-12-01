@@ -149,6 +149,21 @@ func TestAgentHistorySortSearch(t *testing.T) {
 	}
 }
 
+// The order of search results counts as a filter choice while they show, and Reset puts it back
+// to the newest match as well as the list's order.
+func TestAgentHistoryResetCoversTheSearchOrder(t *testing.T) {
+	a := &App{}
+	h := &a.agentsView.history
+	h.searched, h.searchOrder = "q", agentOrderStarted
+	if h.filtersActive() != 1 {
+		t.Fatalf("filtersActive = %d with only the search order changed, want 1", h.filtersActive())
+	}
+	a.resetAgentHistoryFilter(nil)
+	if h.searchOrder != agentOrderLatest || h.filtersActive() != 0 {
+		t.Fatalf("after Reset: searchOrder=%d filtersActive=%d", h.searchOrder, h.filtersActive())
+	}
+}
+
 // A further page adds only the sessions the loaded ones lack.
 func TestAgentHistoryAppendNewSessions(t *testing.T) {
 	loaded := []agents.RecordedSession{{Agent: "a", SessionID: "1"}, {Agent: "a", SessionID: "2"}}

@@ -189,7 +189,8 @@ type agentConversation struct {
 	history  *agentRecord
 	resumeID string
 	// sendWhenReady sends the prompt field as soon as the conversation takes a prompt: the
-	// message typed under a recorded session, which resumed the session to be sent.
+	// message typed under a recorded session, which resumed the session to be sent. It stays set
+	// until sendReadyPrompts sends it.
 	sendWhenReady bool
 	// titleWanted asks for the title to be read again; titleReading is set while a read runs.
 	titleWanted, titleReading bool

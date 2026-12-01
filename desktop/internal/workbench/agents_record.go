@@ -134,6 +134,8 @@ func (a *App) viewRecordFromStart(p *project, record *agentRecord) {
 	}
 	a.performed("agents.history.view", surfaceButton)
 	whole := a.recordViewer(newAgentRecord(*record.whole))
+	// The reader changes, not the session: what was typed under it stays in the field.
+	whole.conversation.prompt, whole.continuing = record.conversation.prompt, record.continuing
 	a.agentsView.history.record = whole
 	a.loadRecordPage(p, whole, false)
 }

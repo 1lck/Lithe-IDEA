@@ -1237,7 +1237,6 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 					FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
 					OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
 			})
-			a.sendWhenReady(c, p, conversation)
 			if field.Shortcut(ui.Primary, "enter") && conversation.canSendPrompt() {
 				c.After(func() { a.sendPrompt(p, conversation, surfaceShortcut) })
 			}

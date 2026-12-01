@@ -8,7 +8,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
-	"github.com/vivaui/viva/ui"
 )
 
 // resumeSessionRecord routes a historical conversation to its recorded project, just as the
@@ -31,8 +30,8 @@ func (a *App) resumeSessionWith(p *project, session agents.RecordedSession, prom
 
 // continueRecord resumes the session the viewer shows to send the message typed under it: the
 // viewer is a conversation to read and to go on with, and the agent's CLI starts only when there
-// is something to send. The message stays in the field until the conversation takes it, so a
-// start that fails loses nothing.
+// is something to send. The message stays in the field until the conversation takes it
+// (takeResumePrompt closes the viewer then), so a start that fails loses nothing.
 func (a *App) continueRecord(p *project, record *agentRecord) {
 	text := strings.TrimSpace(record.conversation.prompt)
 	if text == "" || record.continuing || !a.canResume(record.pluginID, record.agentID) {
@@ -41,9 +40,9 @@ func (a *App) continueRecord(p *project, record *agentRecord) {
 	a.performed("agents.history.continue", surfaceShortcut)
 	session := agents.RecordedSession{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd}
 	if record.cwd != "" && (p == nil || !sameProjectRoot(record.cwd, p.root)) {
-		// The session goes on in its own project's tab, which takes the message along.
-		record.conversation.prompt = ""
-		a.closeRecord()
+		// The session goes on in its own project's tab, which the window turns to. The viewer
+		// stays editable here with the message: a folder that is gone, a project left untrusted
+		// or an agent that does not start leaves it to send again.
 		a.resumeSessionWith(p, session, text)
 		return
 	}
@@ -72,9 +71,10 @@ func (a *App) queueResumePrompt(resume aiwindow.Resume) {
 }
 
 // takeResumePrompt hands the message waiting for sessionID to the conversation that resumed it
-// and closes the viewer it was typed under. The message is sent now if the conversation takes a
-// prompt, else as soon as it does (sendWhenReady); a draft the conversation already has stays,
-// after the message, for the user to send.
+// and closes the viewer it was typed under, in whichever tab of the window that is. The message
+// is sent now if the conversation takes a prompt, else as soon as it does (sendReadyPrompts); a
+// draft the conversation already has stays, after the message, for the user to send, and so does
+// the message when the draft is only attachments, which the user did not ask to send with it.
 func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sessionID string) {
 	v := &a.agentsView
 	key := agentResumeKey(conversation.agent.PluginID, conversation.agent.AgentID, sessionID)
@@ -83,11 +83,11 @@ func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sess
 		return
 	}
 	delete(v.resumePrompts, key)
-	if record := v.history.record; record != nil && agentResumeKey(record.pluginID, record.agentID, record.sessionID) == key {
-		a.closeRecord()
-	}
-	if conversation.prompt == "" {
+	a.closeResumeViewers(key, text)
+	if conversation.prompt == "" && len(conversation.attachments) == 0 {
 		conversation.prompt, conversation.sendWhenReady = text, true
+	} else if conversation.prompt == "" {
+		conversation.prompt = text
 	} else {
 		conversation.prompt = text + "\n\n" + conversation.prompt
 	}
@@ -105,18 +105,54 @@ func (a *App) dropResumePrompt(pluginID, agentID, sessionID string) {
 	a.releaseResumeViewer(pluginID, agentID, sessionID)
 }
 
-// releaseResumeViewer lets the viewer of a session that did not start yet be edited again.
+// releaseResumeViewer lets the viewer of a session that did not start yet be edited again, in
+// whichever tab of the window it is.
 func (a *App) releaseResumeViewer(pluginID, agentID, sessionID string) {
-	if record := a.agentsView.history.record; record != nil && record.pluginID == pluginID && record.agentID == agentID && record.sessionID == sessionID {
-		record.continuing = false
+	key := agentResumeKey(pluginID, agentID, sessionID)
+	for _, tab := range a.windowWorkbenches() {
+		if record := tab.agentsView.history.record; record != nil && agentResumeKey(record.pluginID, record.agentID, record.sessionID) == key {
+			record.continuing = false
+		}
 	}
 }
 
-// sendWhenReady sends the message a resumed conversation was started for, once it takes a prompt.
-func (a *App) sendWhenReady(c ui.C, p *project, conversation *agentConversation) {
-	if conversation.sendWhenReady && conversation.canSendPrompt() {
-		conversation.sendWhenReady = false
-		c.After(func() { a.sendPrompt(p, conversation, surfaceButton) })
+// closeResumeViewers closes the viewers of the session key whose message text a conversation
+// took: the one waiting on it, and one in another tab that still holds the text. A viewer whose
+// field changed since keeps what was typed there.
+func (a *App) closeResumeViewers(key, text string) {
+	for _, tab := range a.windowWorkbenches() {
+		record := tab.agentsView.history.record
+		if record == nil || agentResumeKey(record.pluginID, record.agentID, record.sessionID) != key {
+			continue
+		}
+		if record.continuing || strings.TrimSpace(record.conversation.prompt) == text {
+			tab.closeRecord()
+		}
+	}
+}
+
+// windowWorkbenches are the workbenches of the window's tabs, a alone when it has no tab strip.
+func (a *App) windowWorkbenches() []*App {
+	if a.sessions == nil || len(a.sessions.list) == 0 {
+		return []*App{a}
+	}
+	return a.sessions.list
+}
+
+// sendReadyPrompts sends the message each resumed conversation was started for once it takes a
+// prompt. A turn ends, a request returns and a pasted picture is saved in results applied on the
+// window thread, and drain calls this after them: a repaint without input does not run the
+// frame's After callbacks, so the send cannot wait for one.
+func (a *App) sendReadyPrompts() {
+	p := a.project
+	if p == nil {
+		return
+	}
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.sendWhenReady && conversation.canSendPrompt() {
+			conversation.sendWhenReady = false
+			a.sendPrompt(p, conversation, surfaceButton)
+		}
 	}
 }
 
