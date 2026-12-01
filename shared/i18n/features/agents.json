@@ -730,13 +730,6 @@
       ]
     },
     {
-      "id": "desktop.agents.history.sync",
-      "description": "Button that reads the agents' session files again",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.history.loading",
       "description": "Message while recorded sessions are read",
       "platforms": [
@@ -789,23 +782,6 @@
       ]
     },
     {
-      "id": "desktop.agents.history.title",
-      "description": "Heading of the Agent History tab",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.subtitle",
-      "description": "Subtitle under the History heading; {order} is how search results are ranked",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "order": "string"
-      }
-    },
-    {
       "id": "desktop.agents.history.listSeparator",
       "description": "Separator between agent names in the tooltip of the History subtitle",
       "platforms": [
@@ -829,20 +805,6 @@
     {
       "id": "desktop.agents.history.hostLinux",
       "description": "Host chip of the History tab on Linux: sessions are read on this computer",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.hostHelp",
-      "description": "Tooltip and menu description of the History host chip",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.remoteUnsupported",
-      "description": "Disabled host menu item: remote hosts are not supported yet",
       "platforms": [
         "desktop"
       ]
@@ -953,6 +915,41 @@
       ]
     },
     {
+      "id": "desktop.agents.history.titleWorkspace",
+      "description": "History tab title while it lists the open folder's sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.titleProject",
+      "description": "History tab title while it lists the sessions of the repository and its worktrees",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.titleAll",
+      "description": "History tab title while it lists the sessions of every directory",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.filterScope",
+      "description": "Heading of the filter's choice of which directories' sessions are listed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.filterOrder",
+      "description": "Heading of the filter's choice of the list's order",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.history.allHidden",
       "description": "History message when the filter hides every agent",
       "platforms": [
@@ -972,46 +969,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.agents.history.refreshed",
-      "description": "History status after every agent was refreshed",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.cached",
-      "description": "History status before the first refresh: what was read earlier is shown",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.refreshPartial",
-      "description": "History status when some agents failed to refresh",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.refreshDetails",
-      "description": "Tooltip of the refresh time chip, which shows what each agent read",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.refreshAgent",
-      "description": "Refresh detail line of one agent; {listed} session files found, {read} changed and read",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "agent": "string",
-        "listed": "integer",
-        "read": "integer"
-      }
     },
     {
       "id": "desktop.agents.history.refreshAgentFailed",
@@ -1035,28 +992,8 @@
       }
     },
     {
-      "id": "desktop.agents.history.sessionsOne",
-      "description": "Count of sessions listed in History (one)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
       "id": "desktop.agents.history.results",
       "description": "Count of search results in History (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.resultsOne",
-      "description": "Count of search results in History (one)",
       "platforms": [
         "desktop"
       ],
@@ -1103,13 +1040,6 @@
       "parameters": {
         "count": "integer"
       }
-    },
-    {
-      "id": "desktop.agents.history.orderHelp",
-      "description": "Tooltip of the History order chooser",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.agents.history.orderUpdated",
@@ -1192,85 +1122,8 @@
       }
     },
     {
-      "id": "desktop.agents.history.showDetails",
-      "description": "Tooltip of the chevron that shows a session's details",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.hideDetails",
-      "description": "Tooltip of the chevron that hides a session's details",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.history.moreActions",
       "description": "Tooltip of a session row's menu button",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.detailAgent",
-      "description": "Session detail label: the agent that recorded it",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.detailModel",
-      "description": "Session detail label: the model it last used",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.detailDirectory",
-      "description": "Session detail label: where it ran",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.detailSession",
-      "description": "Session detail label: its ID",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.detailStarted",
-      "description": "Session detail label: when it started",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.detailUpdated",
-      "description": "Session detail label: when it was last active",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.detailVersion",
-      "description": "Session detail label: the CLI version that recorded it",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.showPreviews",
-      "description": "Tooltip of the floating button that shows message previews",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.hidePreviews",
-      "description": "Tooltip of the floating button that hides message previews",
       "platforms": [
         "desktop"
       ]
@@ -1390,6 +1243,30 @@
     {
       "id": "desktop.agents.record.tool",
       "description": "Caption of a tool call in a recorded session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.record.continuePlaceholder",
+      "description": "Placeholder of the field under a recorded session that continues it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "send": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.record.continuing",
+      "description": "Shown under a recorded session while its agent resumes it to send the typed message",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.record.cannotContinue",
+      "description": "Shown under a recorded session whose agent cannot resume it",
       "platforms": [
         "desktop"
       ]
@@ -2305,7 +2182,6 @@
       "desktop.agents.reason.invalidResume": "this session cannot be resumed",
       "desktop.agents.history.search": "Search sessions",
       "desktop.agents.history.searchPlaceholder": "Search sessions",
-      "desktop.agents.history.sync": "Read Sessions Again",
       "desktop.agents.history.loading": "Reading sessions…",
       "desktop.agents.history.none": "No sessions.",
       "desktop.agents.history.failed": "Could not read the sessions: {reason}",
@@ -2313,14 +2189,10 @@
       "desktop.agents.history.noConsent": "Lithe reads the session files of an agent's CLI only after you allow it in Settings.",
       "desktop.agents.history.openSettings": "Open Settings",
       "desktop.agents.history.unsupported": "No installed agent records its sessions.",
-      "desktop.agents.history.title": "Agent Session History",
-      "desktop.agents.history.subtitle": "Indexed history · {order}",
       "desktop.agents.history.listSeparator": ", ",
       "desktop.agents.history.hostMac": "This Mac",
       "desktop.agents.history.hostWindows": "This PC",
       "desktop.agents.history.hostLinux": "This Computer",
-      "desktop.agents.history.hostHelp": "Sessions are read from the agents' session files on this computer",
-      "desktop.agents.history.remoteUnsupported": "Sessions on remote hosts are not read yet",
       "desktop.agents.history.scopeWorkspace": "Workspace",
       "desktop.agents.history.scopeWorkspaceHelp": "Sessions that ran in the open folder or below it",
       "desktop.agents.history.scopeProject": "Project",
@@ -2339,21 +2211,13 @@
       "desktop.agents.history.allHidden": "The filter hides every agent.",
       "desktop.agents.history.refresh": "Refresh History",
       "desktop.agents.history.refreshing": "Refreshing history…",
-      "desktop.agents.history.refreshed": "History refreshed",
-      "desktop.agents.history.cached": "Showing history read earlier",
-      "desktop.agents.history.refreshPartial": "Some agents could not be refreshed",
-      "desktop.agents.history.refreshDetails": "Show What the Refresh Read",
-      "desktop.agents.history.refreshAgent": "{agent}: session files {listed} · changed and read {read}",
       "desktop.agents.history.refreshAgentFailed": "{agent}: could not refresh: {reason}",
       "desktop.agents.history.sessions": "{count} sessions",
-      "desktop.agents.history.sessionsOne": "{count} session",
       "desktop.agents.history.results": "{count} results",
-      "desktop.agents.history.resultsOne": "{count} result",
       "desktop.agents.history.messages": "{count} messages",
       "desktop.agents.history.messagesOne": "{count} message",
       "desktop.agents.history.subagents": "{count} subagents",
       "desktop.agents.history.subagentsOne": "{count} subagent",
-      "desktop.agents.history.orderHelp": "Order",
       "desktop.agents.history.orderUpdated": "Last updated",
       "desktop.agents.history.orderStarted": "Recently started",
       "desktop.agents.history.orderMatched": "Newest match",
@@ -2365,18 +2229,7 @@
       "desktop.agents.history.copySessionID": "Copy Session ID",
       "desktop.agents.history.copyDirectory": "Copy Directory",
       "desktop.agents.history.copyFailed": "Could not copy: {reason}",
-      "desktop.agents.history.showDetails": "Show Details",
-      "desktop.agents.history.hideDetails": "Hide Details",
       "desktop.agents.history.moreActions": "More Actions",
-      "desktop.agents.history.detailAgent": "Agent",
-      "desktop.agents.history.detailModel": "Model",
-      "desktop.agents.history.detailDirectory": "Directory",
-      "desktop.agents.history.detailSession": "Session",
-      "desktop.agents.history.detailStarted": "Started",
-      "desktop.agents.history.detailUpdated": "Last active",
-      "desktop.agents.history.detailVersion": "CLI version",
-      "desktop.agents.history.showPreviews": "Show Previews",
-      "desktop.agents.history.hidePreviews": "Hide Previews",
       "desktop.agents.history.justNow": "Just now",
       "desktop.agents.history.minutesAgo": "{count} minutes ago",
       "desktop.agents.history.minutesAgoOne": "{count} minute ago",
@@ -2494,7 +2347,15 @@
       "desktop.agents.reason.invalidQuestionAnswer": "Answer every question using its offered choices or allowed text.",
       "desktop.agents.reason.inputNotQueued": "This input is no longer in the queue.",
       "desktop.agents.reason.interactionBusy": "The agent is processing another action. Try again shortly.",
-      "desktop.agents.record.full": "Earlier messages of this session are not shown here. Open the session from History to read them."
+      "desktop.agents.record.full": "Earlier messages of this session are not shown here. Open the session from History to read them.",
+      "desktop.agents.history.titleWorkspace": "Workspace Sessions",
+      "desktop.agents.history.titleProject": "Project Sessions",
+      "desktop.agents.history.titleAll": "All Sessions",
+      "desktop.agents.history.filterScope": "Show sessions of",
+      "desktop.agents.history.filterOrder": "Sort by",
+      "desktop.agents.record.continuePlaceholder": "Continue this session, {send} to send…",
+      "desktop.agents.record.continuing": "Resuming the session…",
+      "desktop.agents.record.cannotContinue": "This agent cannot resume its sessions in Lithe, so this one can only be read."
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2591,7 +2452,6 @@
       "desktop.agents.reason.invalidResume": "无法恢复这个会话",
       "desktop.agents.history.search": "搜索会话",
       "desktop.agents.history.searchPlaceholder": "搜索会话",
-      "desktop.agents.history.sync": "重新读取会话",
       "desktop.agents.history.loading": "正在读取会话…",
       "desktop.agents.history.none": "没有会话。",
       "desktop.agents.history.failed": "无法读取会话：{reason}",
@@ -2599,14 +2459,10 @@
       "desktop.agents.history.noConsent": "只有在设置中允许后，Lithe 才会读取 Agent CLI 的会话文件。",
       "desktop.agents.history.openSettings": "打开设置",
       "desktop.agents.history.unsupported": "已安装的 Agent 都不记录会话。",
-      "desktop.agents.history.title": "Agent 会话历史",
-      "desktop.agents.history.subtitle": "已索引的历史记录 · {order}",
       "desktop.agents.history.listSeparator": "、",
       "desktop.agents.history.hostMac": "本地 Mac",
       "desktop.agents.history.hostWindows": "本地 Windows",
       "desktop.agents.history.hostLinux": "本地 Linux",
-      "desktop.agents.history.hostHelp": "从这台电脑上 Agent 的会话文件读取会话",
-      "desktop.agents.history.remoteUnsupported": "远程主机的会话暂不支持读取",
       "desktop.agents.history.scopeWorkspace": "工作区",
       "desktop.agents.history.scopeWorkspaceHelp": "在打开的文件夹及其子目录中运行的会话",
       "desktop.agents.history.scopeProject": "项目",
@@ -2625,21 +2481,13 @@
       "desktop.agents.history.allHidden": "筛选条件隐藏了所有 Agent。",
       "desktop.agents.history.refresh": "刷新历史记录",
       "desktop.agents.history.refreshing": "正在刷新历史记录…",
-      "desktop.agents.history.refreshed": "历史记录已刷新",
-      "desktop.agents.history.cached": "显示上次读取的历史记录",
-      "desktop.agents.history.refreshPartial": "部分 Agent 未能刷新",
-      "desktop.agents.history.refreshDetails": "查看刷新详情",
-      "desktop.agents.history.refreshAgent": "{agent}：会话文件 {listed} 个 · 读取了有变化的 {read} 个",
       "desktop.agents.history.refreshAgentFailed": "{agent}：未能刷新：{reason}",
       "desktop.agents.history.sessions": "{count} 个会话",
-      "desktop.agents.history.sessionsOne": "{count} 个会话",
       "desktop.agents.history.results": "{count} 个结果",
-      "desktop.agents.history.resultsOne": "{count} 个结果",
       "desktop.agents.history.messages": "{count} 条消息",
       "desktop.agents.history.messagesOne": "{count} 条消息",
       "desktop.agents.history.subagents": "{count} 个子代理",
       "desktop.agents.history.subagentsOne": "{count} 个子代理",
-      "desktop.agents.history.orderHelp": "排序方式",
       "desktop.agents.history.orderUpdated": "最后更新",
       "desktop.agents.history.orderStarted": "最近开始",
       "desktop.agents.history.orderMatched": "最新匹配",
@@ -2651,18 +2499,7 @@
       "desktop.agents.history.copySessionID": "复制会话 ID",
       "desktop.agents.history.copyDirectory": "复制目录",
       "desktop.agents.history.copyFailed": "无法复制：{reason}",
-      "desktop.agents.history.showDetails": "展开详情",
-      "desktop.agents.history.hideDetails": "收起详情",
       "desktop.agents.history.moreActions": "更多操作",
-      "desktop.agents.history.detailAgent": "Agent",
-      "desktop.agents.history.detailModel": "模型",
-      "desktop.agents.history.detailDirectory": "目录",
-      "desktop.agents.history.detailSession": "会话",
-      "desktop.agents.history.detailStarted": "开始于",
-      "desktop.agents.history.detailUpdated": "最后活动",
-      "desktop.agents.history.detailVersion": "CLI 版本",
-      "desktop.agents.history.showPreviews": "显示预览",
-      "desktop.agents.history.hidePreviews": "隐藏预览",
       "desktop.agents.history.justNow": "刚刚",
       "desktop.agents.history.minutesAgo": "{count} 分钟前",
       "desktop.agents.history.minutesAgoOne": "{count} 分钟前",
@@ -2780,7 +2617,15 @@
       "desktop.agents.reason.invalidQuestionAnswer": "请逐项作答，使用提供的选项或允许的文字。",
       "desktop.agents.reason.inputNotQueued": "该内容已不在队列中。",
       "desktop.agents.reason.interactionBusy": "Agent 正在处理其他操作，请稍后重试。",
-      "desktop.agents.record.full": "这个会话更早的消息不在这里显示。从“历史”打开会话即可查看。"
+      "desktop.agents.record.full": "这个会话更早的消息不在这里显示。从“历史”打开会话即可查看。",
+      "desktop.agents.history.titleWorkspace": "工作区会话",
+      "desktop.agents.history.titleProject": "项目会话",
+      "desktop.agents.history.titleAll": "全部会话",
+      "desktop.agents.history.filterScope": "显示范围",
+      "desktop.agents.history.filterOrder": "排序",
+      "desktop.agents.record.continuePlaceholder": "继续这个会话，{send} 发送…",
+      "desktop.agents.record.continuing": "正在继续会话…",
+      "desktop.agents.record.cannotContinue": "这个 Agent 不支持在 Lithe 中继续会话，只能查看。"
     }
   }
 }

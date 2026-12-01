@@ -1,0 +1,504 @@
+package aiwindow
+
+import (
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/datepicker"
+)
+
+const (
+	// menuWidth is the width of the menus the filter buttons open.
+	menuWidth = 240
+	// menuListHeight is the tallest the list of a menu grows before it scrolls.
+	menuListHeight = 260
+	// dateFieldWidth is the width of a date field of the custom range.
+	dateFieldWidth = 132
+	// filterSearchMin and filterSearchMax bound the width of the search field of the filters.
+	filterSearchMin, filterSearchMax = 160, 380
+)
+
+// usageMenu is the menu of the Usage page that is open. Only one is open at a time.
+type usageMenu uint8
+
+const (
+	menuNone usageMenu = iota
+	menuAgents
+	menuModels
+	menuProviders
+	menuInterval
+)
+
+// usageControls is what the controls of the Usage page keep between two paints: the menu that is
+// open and the date fields of the custom range.
+type usageControls struct {
+	menu usageMenu
+	// from and to are the date fields. They edit start and end, which follow the model's range
+	// until the user picks a day: seen is the range they were last made equal to.
+	from, to   *datepicker.DatePicker
+	start, end time.Time
+	seen       dateRange
+	// language is the language the date fields' words were set for, once labeled.
+	language i18n.Language
+	labeled  bool
+}
+
+// equal says two ranges cover the same days.
+func (r dateRange) equal(o dateRange) bool { return r.from.Equal(o.from) && r.to.Equal(o.to) }
+
+// usageHead is the row of the tabs and the periods, and under them the days of a custom period.
+func (w *window) usageHead(c ui.C) {
+	u := &w.model.usage
+	ui.Row(c).FillWidth().Height(34).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		tabs := []segment{
+			{label: w.usageTabName(usageOverview)},
+			{label: w.usageTabName(usageRequests)},
+			{label: w.usageTabName(usageSessions)},
+		}
+		if i, ok := w.segmented(c.Part("tabs"), tabs, int(u.tab)); ok {
+			c.After(func() { w.model.showUsageTab(usageTab(i)) })
+		}
+		ui.Spacer(c)
+		periods := []segment{
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodToday")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period24h")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period7d")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period30d")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodAll")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodCustom")},
+		}
+		if i, ok := w.segmented(c.Part("period"), periods, int(u.period)); ok {
+			c.After(func() { w.model.setPeriod(usagePeriod(i)) })
+		}
+	})
+	if u.period == periodCustom {
+		w.rangeRow(c.Part("range"))
+	}
+}
+
+// rangeRow is the two date fields of the custom period. A day picked in either sums the days
+// from the first to the last.
+func (w *window) rangeRow(c ui.C) {
+	u := &w.model.usage
+	ctl := &w.controls
+	if ctl.from == nil {
+		ctl.from = datepicker.New().Clock(w.model.now)
+		ctl.to = datepicker.New().Clock(w.model.now)
+	}
+	if !ctl.labeled || ctl.language != w.lang {
+		labels := w.calendarLabels()
+		placeholder := i18n.Shared(w.lang, "desktop.aiWindow.usage.datePlaceholder")
+		ctl.from.Labels(labels).Placeholder(placeholder)
+		ctl.to.Labels(labels).Placeholder(placeholder)
+		ctl.language, ctl.labeled = w.lang, true
+	}
+	// The fields edit their own copy of the days, so a pick is not overwritten before it is read;
+	// the copy follows the model again as soon as the model's range is not the one it was made from.
+	if !ctl.seen.equal(u.custom) {
+		ctl.start, ctl.end, ctl.seen = u.custom.from, u.custom.to, u.custom
+	}
+	now := w.model.now()
+	today := midnightOf(now, now.Location())
+	ctl.from.Max(today)
+	ctl.to.Max(today)
+	p := &w.pal
+	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		ui.Spacer(c)
+		ui.Text(c.Part("fromText"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom")).FontSize(12).Color(p.muted)
+		ctl.from.View(c.Part("from"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom"), &ctl.start).Width(dateFieldWidth)
+		ui.Text(c.Part("toText"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo")).FontSize(12).Color(p.muted)
+		ctl.to.View(c.Part("to"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo"), &ctl.end).Width(dateFieldWidth)
+	})
+	if !ctl.start.Equal(ctl.seen.from) || !ctl.end.Equal(ctl.seen.to) {
+		first, last := ctl.start, ctl.end
+		c.After(func() {
+			// Whatever the model makes of the days, the fields follow it on the next paint.
+			ctl.seen = dateRange{}
+			w.model.setCustomRange(first, last)
+		})
+	}
+}
+
+// calendarLabels are the words of the date fields' months in the window's language. Each is its
+// own call so the check of the texts can see every key.
+func (w *window) calendarLabels() datepicker.Labels {
+	return datepicker.Labels{
+		Months: [12]string{
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month1"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month2"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month3"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month4"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month5"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month6"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month7"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month8"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month9"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month10"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month11"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.month12"),
+		},
+		Weekdays: [7]string{
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.weekday0"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.weekday1"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.weekday2"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.weekday3"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.weekday4"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.weekday5"),
+			i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.weekday6"),
+		},
+		Previous: i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.previous"),
+		Next:     i18n.Shared(w.lang, "desktop.aiWindow.usage.calendar.next"),
+	}
+}
+
+// dropdownSpec is a button that opens a menu under it.
+type dropdownSpec struct {
+	which usageMenu
+	label string
+	// icon leads the label; active tints the button's border, for a filter that is set.
+	icon    gfx.Icon
+	active  bool
+	tooltip string
+	// width is the menu's width; end opens it flush with the button's trailing edge.
+	width float32
+	end   bool
+	// opened runs when a click opens the menu.
+	opened func()
+}
+
+// dropdown declares the button of spec and, while its menu is open, the menu with body. A click
+// on the button opens it, or closes it when it is open; a click outside closes it.
+func (w *window) dropdown(c ui.C, spec dropdownSpec, body func()) {
+	p := &w.pal
+	ctl := &w.controls
+	border := p.line
+	ink := p.fg
+	if spec.active {
+		border = p.accent
+	}
+	button := ui.ButtonBase(c, spec.label).Height(27).Shrink(0).MaxWidth(200).PadX(10).Gap(6).Radius(7).
+		Background(p.card).Border(1, border).Items(ui.Center).
+		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing())
+	if spec.tooltip != "" {
+		button = button.Tooltip(spec.tooltip)
+	}
+	button.Children(func() {
+		if hasIcon(spec.icon) {
+			ui.Icon(c, spec.icon).Size(13, 13).Color(p.ctlFg).Shrink(0)
+		}
+		weight := float32(0)
+		if spec.active {
+			weight = gfx.WeightMedium
+		}
+		ui.Text(c, spec.label).FontSize(12).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Icon(c, icons.ChevronDown).Size(12, 12).Color(p.faint).Shrink(0)
+	})
+	clicked := button.Clicked()
+	wasOpen := ctl.menu == spec.which
+	if wasOpen {
+		open := true
+		pop := ui.PopoverSpec{Align: ui.Start, Offset: 4, Width: spec.width, Padding: 4, ConsumeOutsidePress: true}
+		if spec.end {
+			pop.Align = ui.End
+		}
+		ui.Popover(c, button, &open, pop, body)
+		if !open {
+			ctl.menu = menuNone
+		}
+	}
+	if clicked && !wasOpen {
+		ctl.menu = spec.which
+		if spec.opened != nil {
+			c.After(spec.opened)
+		}
+	}
+}
+
+// menuRow is a row of a menu: a check while it is chosen, what leads its name, the name and, at the
+// end, a note. It reports a click.
+func (w *window) menuRow(c ui.C, name string, chosen bool, lead func(), note string) bool {
+	p := &w.pal
+	row := ui.ButtonBase(c, name).FillWidth().Height(28).Shrink(0).PadX(8).Gap(8).Radius(6).Items(ui.Center).
+		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing())
+	row.Children(func() {
+		ui.Row(c.Part("check")).Size(14, 14).Shrink(0).Center().Children(func() {
+			if chosen {
+				ui.Icon(c, icons.Check).Size(13, 13).Color(p.accent)
+			}
+		})
+		if lead != nil {
+			lead()
+		}
+		weight := float32(0)
+		if chosen {
+			weight = gfx.WeightMedium
+		}
+		ui.Text(c, name).FontSize(12).Weight(weight).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+		if note != "" {
+			ui.Text(c, note).FontSize(11).Color(p.faint).Shrink(0)
+		}
+	})
+	return row.Clicked()
+}
+
+// choice is one thing a filter menu offers: what the filter keeps it as, its name, and what leads
+// the name.
+type choice struct {
+	id, label string
+	lead      func()
+}
+
+// choiceMenu is the body of a filter menu: "All" to drop the filter, and each choice to add to it
+// or take from it. status, when it is not empty, says why there are no choices yet.
+func (w *window) choiceMenu(c ui.C, choices []choice, chosen []string, status string, toggle func(id string), clear func()) {
+	p := &w.pal
+	ui.Column(c).FillWidth().Gap(1).Children(func() {
+		if w.menuRow(c.Part("all"), i18n.Shared(w.lang, "desktop.aiWindow.usage.menuAll"), len(chosen) == 0, nil, "") {
+			c.After(clear)
+		}
+		if status != "" {
+			ui.Text(c.Part("status"), status).FontSize(11.5).Color(p.muted).PadSides(6, 8, 6, 8)
+			return
+		}
+		ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(menuListHeight).Gap(1).Children(func() {
+			for i, item := range choices {
+				if w.menuRow(c.KeyInt(i), item.label, slices.Contains(chosen, item.id), item.lead, "") {
+					id := item.id
+					c.After(func() { toggle(id) })
+				}
+			}
+		})
+	})
+}
+
+// filterLabel is a filter button's text: the dimension alone while nothing is chosen, the chosen
+// name when there is one, and the dimension with the number chosen otherwise.
+func filterLabel(dimension string, chosen []string, show func(string) string) string {
+	switch len(chosen) {
+	case 0:
+		return dimension
+	case 1:
+		return dimension + ": " + show(chosen[0])
+	}
+	return dimension + " · " + strconv.Itoa(len(chosen))
+}
+
+// withChosen is the names of a menu with the chosen ones that it does not list put first, so a
+// filter that names a model gone from the period can still be taken off.
+func withChosen(names, chosen []string) []string {
+	var extra []string
+	for _, name := range chosen {
+		if !slices.Contains(names, name) {
+			extra = append(extra, name)
+		}
+	}
+	return slices.Concat(extra, names)
+}
+
+// filterBar is the two rows over the Overview: the search and the export of what it sums, and
+// under them the filters of agents, models, providers and outcome.
+func (w *window) filterBar(c ui.C) {
+	u := &w.model.usage
+	w.model.typedSearch()
+	ui.Row(c.Part("search")).FillWidth().Height(28).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		w.usageSearch(c)
+		ui.Spacer(c)
+		w.exportStatus(c)
+		if w.model.opts.SaveFile != nil {
+			label := i18n.Shared(w.lang, "desktop.aiWindow.usage.export")
+			if w.textButton(c.Part("export"), label, icons.Download, buttonAction, u.export.phase == exportRunning) {
+				c.After(w.model.exportCSV)
+			}
+		}
+	})
+	ui.Row(c.Part("filters")).FillWidth().Height(27).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		w.agentsFilter(c.Part("agents"))
+		w.namesFilter(c.Part("models"), menuModels, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterModel"), u.filter.models,
+			func(f *usageFilter, names []string) { f.models = names }, func(name string) string {
+				if name == "" {
+					return i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
+				}
+				return name
+			}, u.options.models)
+		w.namesFilter(c.Part("providers"), menuProviders, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterProvider"), u.filter.providers,
+			func(f *usageFilter, names []string) { f.providers = names }, func(name string) string {
+				if name == "" {
+					return i18n.Shared(w.lang, "desktop.aiWindow.usage.noProvider")
+				}
+				return name
+			}, u.options.providers)
+		outcomes := []segment{
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAll")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterSucceeded")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterFailed")},
+		}
+		if i, ok := w.segmented(c.Part("outcome"), outcomes, int(u.filter.outcome)); ok {
+			c.After(func() {
+				filter := u.filter
+				filter.outcome = outcome(i)
+				w.model.setFilter(filter)
+			})
+		}
+		if !u.filter.none() || u.searchText != "" {
+			if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), icons.X, buttonGhost, false) {
+				c.After(w.model.clearFilters)
+			}
+		}
+	})
+}
+
+// usageSearch is the field that narrows the Overview to the requests that hold every word typed
+// in it, with a button that clears it.
+func (w *window) usageSearch(c ui.C) {
+	p := &w.pal
+	u := &w.model.usage
+	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.searchPlaceholder")
+	ui.Row(c.Part("field")).Grow(1).Basis(0).MinWidth(filterSearchMin).MaxWidth(filterSearchMax).Height(28).PadX(8).Gap(6).
+		Radius(7).Background(p.card).Border(1, p.line).Items(ui.Center).Children(func() {
+		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
+		ui.TextFieldBase(c.Part("text"), &u.searchText, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
+		if u.searchText != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
+			// An emptied field shows every request again on the next paint, see typedSearch.
+			c.After(func() { u.searchText = "" })
+		}
+	})
+}
+
+// agentsFilter is the button and the menu that keep the requests of some agents.
+func (w *window) agentsFilter(c ui.C) {
+	u := &w.model.usage
+	name := func(key string) string { return w.agentName(key) }
+	w.dropdown(c, dropdownSpec{
+		which: menuAgents, label: filterLabel(i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAgent"), u.filter.agents, name),
+		active: len(u.filter.agents) > 0, width: menuWidth,
+	}, func() {
+		agents := w.model.agents()
+		choices := make([]choice, 0, len(agents))
+		for _, agent := range agents {
+			key := agent.Key
+			choices = append(choices, choice{id: key, label: w.agentName(key), lead: func() { w.agentIcon(c.Part("icon"), key, 14) }})
+		}
+		w.choiceMenu(c, choices, u.filter.agents, "", func(id string) {
+			filter := u.filter
+			filter.agents = toggled(filter.agents, id)
+			w.model.setFilter(filter)
+		}, func() {
+			filter := u.filter
+			filter.agents = nil
+			w.model.setFilter(filter)
+		})
+	})
+}
+
+// namesFilter is the button and the menu that keep the requests of some models, or some providers:
+// names the period used, most used first. set puts the names on the filter.
+func (w *window) namesFilter(c ui.C, which usageMenu, dimension string, chosen []string, set func(*usageFilter, []string), show func(string) string, names []string) {
+	u := &w.model.usage
+	w.dropdown(c, dropdownSpec{
+		which: which, label: filterLabel(dimension, chosen, show), active: len(chosen) > 0, width: menuWidth,
+		opened: w.model.loadOptions,
+	}, func() {
+		status := ""
+		switch {
+		case u.options.err != "" && !u.options.loaded:
+			status = w.failureText(u.options.err)
+		case !u.options.loaded:
+			status = i18n.Shared(w.lang, "desktop.aiWindow.usage.menuLoading")
+		case len(names) == 0 && len(chosen) == 0:
+			status = i18n.Shared(w.lang, "desktop.aiWindow.usage.menuNone")
+		}
+		all := withChosen(names, chosen)
+		choices := make([]choice, 0, len(all))
+		for _, name := range all {
+			choices = append(choices, choice{id: name, label: show(name)})
+		}
+		w.choiceMenu(c, choices, chosen, status, func(id string) {
+			filter := u.filter
+			set(&filter, toggled(chosen, id))
+			w.model.setFilter(filter)
+		}, func() {
+			filter := u.filter
+			set(&filter, nil)
+			w.model.setFilter(filter)
+		})
+	})
+}
+
+// exportStatus is the line beside the export button: how far the file is, or how it ended.
+func (w *window) exportStatus(c ui.C) {
+	p := &w.pal
+	e := &w.model.usage.export
+	var text string
+	color := p.muted
+	switch e.phase {
+	case exportRunning:
+		text = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.exportRunning", map[string]string{"rows": count(uint64(e.rows))})
+	case exportSaved:
+		color = p.green
+		text = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.exportSaved", map[string]string{"rows": count(uint64(e.rows))})
+		if e.truncated() {
+			color = p.amber
+			text = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.exportTruncated", map[string]string{
+				"rows": count(uint64(e.rows)), "total": count(e.total),
+			})
+		}
+	case exportFailed:
+		color = p.red
+		text = w.failureText(e.code)
+	default:
+		return
+	}
+	ui.Text(c.Part("status"), text).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+}
+
+// intervalName is how often the shown tab reads again by itself, in words.
+func (w *window) intervalName(every time.Duration) string {
+	switch every {
+	case 30 * time.Second:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.interval30s")
+	case time.Minute:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.interval1m")
+	case 5 * time.Minute:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.interval5m")
+	case 15 * time.Minute:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.interval15m")
+	}
+	return i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalOff")
+}
+
+// usageHeaderTools are what the Usage page adds to the header: the cost of the period and the menu
+// of how often the page reads again by itself. They sit before the refresh button.
+func (w *window) usageHeaderTools(c ui.C) {
+	u := &w.model.usage
+	p := &w.pal
+	if u.tab == usageOverview && u.overview.answered && u.overview.priced {
+		ui.Row(c.Part("cost")).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.totalCost")).FontSize(12).Color(p.muted)
+			ui.Text(c, usd(u.overview.cost)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.green)
+		})
+	}
+	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalLabel")
+	if u.refreshEvery > 0 {
+		label = w.intervalName(u.refreshEvery)
+	}
+	w.dropdown(c.Part("interval"), dropdownSpec{
+		which: menuInterval, label: label, icon: icons.Clock, active: u.refreshEvery > 0, end: true, width: 168,
+		tooltip: i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalTip"),
+	}, func() {
+		ui.Column(c).FillWidth().Gap(1).Children(func() {
+			for i, every := range refreshIntervals {
+				if w.menuRow(c.KeyInt(i), w.intervalName(every), every == u.refreshEvery, nil, "") {
+					c.After(func() {
+						w.model.setRefreshInterval(every)
+						w.controls.menu = menuNone
+					})
+				}
+			}
+		})
+	})
+}

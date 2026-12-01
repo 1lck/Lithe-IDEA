@@ -37,6 +37,16 @@ func (w *window) iconButton(c ui.C, icon gfx.Icon, label string, disabled bool) 
 	return button.Clicked()
 }
 
+// infoButton is the information glyph: resting the pointer on it shows help, so the explanation
+// is there for whoever wants it and takes no room otherwise. The tip opens to the left of the
+// glyph when there is no room on its right.
+func (w *window) infoButton(c ui.C, help string) {
+	ui.Row(c).Size(18, 18).Shrink(0).Center().Children(func() {
+		ui.Button(c, i18n.Shared(w.lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+			Tooltip(help).TooltipOn(ui.TooltipRight)
+	})
+}
+
 // buttonKind is how a text button looks.
 type buttonKind uint8
 
@@ -266,6 +276,8 @@ func (w *window) failureText(code string) string {
 	switch code {
 	case "timeout":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.timeout")
+	case "changed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.exportChanged")
 	case "agentLibrary.revisionChanged":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.revisionChanged")
 	case "agentLibrary.notGranted":

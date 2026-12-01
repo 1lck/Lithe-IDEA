@@ -33,6 +33,9 @@ type WindowOptions struct {
 	// ChooseDirectory asks the user for a directory and returns "" when they cancel; nil is the
 	// system's directory panel.
 	ChooseDirectory func(title string) (string, error)
+	// SaveFile asks the user where to save a CSV file, suggesting its name, and returns "" when
+	// they cancel; nil is the system's save panel.
+	SaveFile func(title, suggested string) (string, error)
 	// Home is the user's home directory, which paths show as ~.
 	Home string
 	// Now is the time now; nil is the clock.
@@ -56,11 +59,13 @@ type Controller struct {
 	mu      sync.Mutex
 	current *window
 	models  []*Model
+	// usage is what the Usage page read, which the next window opens with.
+	usage *usageCache
 }
 
 // NewController returns a controller with no window open.
 func NewController(opts WindowOptions) *Controller {
-	return &Controller{opts: opts}
+	return &Controller{opts: opts, usage: &usageCache{}}
 }
 
 // Open shows the window on page, opening it when none is open. It must run on a window thread
@@ -90,7 +95,22 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 			return dir, err
 		}
 	}
+	if opts.SaveFile == nil {
+		opts.SaveFile = func(title, suggested string) (string, error) {
+			path, err := app.SaveFile(app.SaveFileOptions{
+				Title:            title,
+				SuggestedName:    suggested,
+				DefaultExtension: "csv",
+				Filters:          []app.FileFilter{{Name: "CSV", Pattern: "*.csv"}},
+			})
+			if errors.Is(err, app.ErrCanceled) {
+				return "", nil
+			}
+			return path, err
+		}
+	}
 	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
+	w.model.cache = c.usage
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -122,6 +142,20 @@ func (c *Controller) Invalidate() {
 	c.mu.Unlock()
 	if current != nil {
 		current.inv.Invalidate()
+	}
+}
+
+// ForgetRecords drops what the window holds of the recorded sessions, after the user took back an
+// agent's consent and Core forgot its records. What the Usage page kept would show the forgotten
+// requests again at the next opening, and an open window still shows them. It is safe from any
+// goroutine.
+func (c *Controller) ForgetRecords() {
+	c.usage.clear()
+	c.mu.Lock()
+	current := c.current
+	c.mu.Unlock()
+	if current != nil && current.model != nil {
+		current.model.post(current.model.recordsForgotten)
 	}
 }
 
@@ -163,6 +197,11 @@ type window struct {
 	// background is the color the page fills the window with, which follows the palette.
 	background ui.Color
 	lang       i18n.Language
+	// overview is the chart and the list of the Usage page's Overview, which keep their laid-out
+	// series and the charts' hover state between paints.
+	overview overviewView
+	// controls are the date pickers and the open menu of the Usage page's filters.
+	controls usageControls
 }
 
 // config is the native window's configuration: the page paints it and takes its input.
@@ -336,6 +375,9 @@ func (w *window) header(c ui.C) {
 			}
 		}
 		ui.Spacer(c)
+		if w.model.page == PageUsage {
+			w.usageHeaderTools(c.Part("usage"))
+		}
 		label := i18n.Shared(w.lang, "desktop.aiWindow.refresh")
 		if w.iconButton(c.Part("refresh"), icons.RefreshCw, label, w.model.busy()) {
 			c.After(w.model.refresh)
