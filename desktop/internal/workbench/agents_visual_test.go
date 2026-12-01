@@ -117,6 +117,11 @@ func TestVisualAgents(t *testing.T) {
 			// The steps of the last turn unfolded: its thought, the file it read, the command it
 			// ran with its output, the files it edited.
 			done.toggleUnfolded(3)
+			for _, entry := range done.transcript.Entries {
+				if entry.Turn == 3 && entry.ToolKind == "execute" {
+					done.toggleExpanded(entry.Serial)
+				}
+			}
 			done.layRows()
 			// The list scrolls to the line heading the turn by the heights it knows, so the scroll
 			// is asked again once the rows on the way were measured.

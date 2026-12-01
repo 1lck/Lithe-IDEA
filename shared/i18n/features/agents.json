@@ -1713,44 +1713,70 @@
       ]
     },
     {
-      "id": "desktop.agents.activity.steps",
-      "description": "Part of the line a completed turn's work folds under: how many steps it took",
+      "id": "desktop.agents.activity.did",
+      "description": "The line a turn's work folds under: what kinds of steps it took; list is the kinds joined by the separator",
       "platforms": [
         "desktop"
       ],
       "parameters": {
-        "count": "string"
+        "list": "string"
       }
     },
     {
-      "id": "desktop.agents.activity.stepsOne",
-      "description": "Part of the line a completed turn's work folds under, for one step",
+      "id": "desktop.agents.activity.separator",
+      "description": "What joins the kinds of steps in the line a turn's work folds under",
       "platforms": [
         "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
+      ]
     },
     {
-      "id": "desktop.agents.activity.files",
-      "description": "Part of the line a completed turn's work folds under: how many files it changed",
+      "id": "desktop.agents.activity.explored",
+      "description": "A kind of step in the line a turn's work folds under: it read or searched files",
       "platforms": [
         "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
+      ]
     },
     {
-      "id": "desktop.agents.activity.filesOne",
-      "description": "Part of the line a completed turn's work folds under, for one changed file",
+      "id": "desktop.agents.activity.ran",
+      "description": "A kind of step in the line a turn's work folds under: it ran commands",
       "platforms": [
         "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
+      ]
+    },
+    {
+      "id": "desktop.agents.activity.edited",
+      "description": "A kind of step in the line a turn's work folds under: it edited, deleted or moved files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.activity.fetched",
+      "description": "A kind of step in the line a turn's work folds under: it fetched web pages",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.activity.thought",
+      "description": "A kind of step in the line a turn's work folds under: it reasoned",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.activity.used",
+      "description": "A kind of step in the line a turn's work folds under: it called another tool",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.activity.worked",
+      "description": "The line a turn's work folds under when none of its steps is of a known kind",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.agents.changedFiles",
@@ -2098,17 +2124,23 @@
     {
       "id": "desktop.agents.unsentDraft",
       "description": "Heading and accessible label of the draft kept after an agent session ends",
-      "platforms": ["desktop"]
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.agents.copyDraft",
       "description": "Copy the draft kept after an agent session ends",
-      "platforms": ["desktop"]
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.agents.copyDraftHelp",
       "description": "Explains that copying an ended session draft includes its attachment paths",
-      "platforms": ["desktop"]
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.agents.reason.steeringUnavailable",
@@ -2387,10 +2419,15 @@
       "desktop.agents.sessions": "Conversations",
       "desktop.agents.inSidebar": "Sidebar",
       "desktop.agents.inEditor": "Editor tab",
-      "desktop.agents.activity.steps": "Explored {count} steps",
-      "desktop.agents.activity.stepsOne": "Explored {count} step",
-      "desktop.agents.activity.files": "Changed {count} files",
-      "desktop.agents.activity.filesOne": "Changed {count} file",
+      "desktop.agents.activity.did": "{list}",
+      "desktop.agents.activity.separator": ", ",
+      "desktop.agents.activity.explored": "explored files",
+      "desktop.agents.activity.ran": "ran commands",
+      "desktop.agents.activity.edited": "edited files",
+      "desktop.agents.activity.fetched": "fetched pages",
+      "desktop.agents.activity.thought": "thought",
+      "desktop.agents.activity.used": "used tools",
+      "desktop.agents.activity.worked": "Worked",
       "desktop.agents.changedFiles": "Changed files ({count})",
       "desktop.agents.regenerate": "Regenerate",
       "desktop.agents.regenerateHelp": "Send this prompt again for a new reply",
@@ -2667,10 +2704,15 @@
       "desktop.agents.sessions": "会话列表",
       "desktop.agents.inSidebar": "侧栏",
       "desktop.agents.inEditor": "编辑器标签页",
-      "desktop.agents.activity.steps": "已探索 {count} 个步骤",
-      "desktop.agents.activity.stepsOne": "已探索 {count} 个步骤",
-      "desktop.agents.activity.files": "修改 {count} 个文件",
-      "desktop.agents.activity.filesOne": "修改 {count} 个文件",
+      "desktop.agents.activity.did": "已{list}",
+      "desktop.agents.activity.separator": "、",
+      "desktop.agents.activity.explored": "探索文件",
+      "desktop.agents.activity.ran": "运行命令",
+      "desktop.agents.activity.edited": "编辑文件",
+      "desktop.agents.activity.fetched": "查阅网页",
+      "desktop.agents.activity.thought": "思考",
+      "desktop.agents.activity.used": "使用工具",
+      "desktop.agents.activity.worked": "已处理",
       "desktop.agents.changedFiles": "本次修改的文件（{count}）",
       "desktop.agents.regenerate": "重新生成",
       "desktop.agents.regenerateHelp": "再次发送这条提问，生成新的回复",
