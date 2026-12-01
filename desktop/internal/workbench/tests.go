@@ -29,9 +29,10 @@ const (
 	// a chatty test tool cannot grow the window without limit.
 	testOutputMaxLines = 2000
 	testOutputBytes    = 2 << 20
-	// testMaxRows bounds the flattened result tree. Core already caps decoded
+	// testMaxRows bounds the cases the result tree groups. Core already caps decoded
 	// cases at 10 000; the tree keeps the same ceiling so a future Core change
-	// cannot make the window unbounded.
+	// cannot make the window unbounded. A suite adds one row to its cases, so the list
+	// never holds more rows than that ceiling plus one per suite.
 	testMaxRows = 10_000
 )
 
@@ -51,8 +52,26 @@ type testState struct {
 	results    core.BuildTestResults
 	verdict    core.BuildTestVerdict
 	hasResults bool
-	// rows is the flattened result tree: a suite header or one case.
-	rows      []testRow
+	// groups are the suites of the results and rows the list's rows under the filters, the
+	// sort and the folds (see rebuildRows). Both are rebuilt when the results arrive and
+	// when the user changes a filter, the sort or a fold.
+	groups []testGroup
+	rows   []testRow
+	// collapsed holds the suites the user folded, by testGroupKey. hidePassed and hideSkipped
+	// are the filters and order the sort. They belong to the user, not to a run, so a rerun
+	// keeps them.
+	collapsed               map[string]bool
+	hidePassed, hideSkipped bool
+	order                   testSort
+	// pick is the suite or case selected, found again after a rerun by what the report calls
+	// it. selectedRow is its row in rows, or -1; selectedGroup and selectedCase are its suite
+	// and its case in results.Tests (-1 for a suite), whether or not the filters show them.
+	// reveal asks the list to scroll to the selected row at its next declaration.
+	pick                                     testPick
+	selectedRow, selectedGroup, selectedCase int
+	reveal                                   testReveal
+	// sortOpen shows the sort menu.
+	sortOpen  bool
 	operation *testOperation
 	// last is the selection of the latest run, which Rerun repeats; nil until a
 	// run started.
@@ -114,7 +133,19 @@ func buildModelProjectPaths(model core.BuildModel) []string {
 	return paths
 }
 
-func (s *testState) reset() { *s = testState{} }
+func (s *testState) reset() { *s = testState{selectedRow: -1, selectedGroup: -1, selectedCase: -1} }
+
+// clearResults drops what a finished run showed, ahead of a new run or after an interrupted
+// one. The pick, the folds, the filters and the sort stay: a rerun finds them again.
+func (s *testState) clearResults() {
+	s.hasResults = false
+	s.results = core.BuildTestResults{}
+	s.groups = nil
+	s.rows = nil
+	s.selectedRow, s.selectedGroup, s.selectedCase = -1, -1, -1
+	s.reveal = testRevealNone
+	s.sortOpen = false
+}
 
 // testOperation is the one provider request or host process a test run owns.
 // stopped is set on the window thread and read by the run goroutine.
@@ -130,15 +161,6 @@ func (o *testOperation) stop() {
 	if o != nil {
 		o.process.Stop()
 	}
-}
-
-// testRow is one flat row of the result tree. suite rows have no case index.
-type testRow struct {
-	header bool
-	// project and suite name a header; index is a case in results.Tests.
-	project string
-	suite   string
-	index   int
 }
 
 // testInstance returns the first build instance whose declaration offers
@@ -213,10 +235,8 @@ func (a *App) startTests(p *project, selection testSelection) {
 	p.tests.running = true
 	p.tests.stopping = false
 	p.tests.failed = ""
-	p.tests.hasResults = false
-	p.tests.results = core.BuildTestResults{}
+	p.tests.clearResults()
 	p.tests.verdict = core.BuildTestVerdict{}
-	p.tests.rows = nil
 	p.tests.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
 	p.tests.status = a.text.Tests.Preparing
 	last := selection
@@ -451,7 +471,9 @@ func (a *App) finishTestRun(p *project, generation uint64, selection testSelecti
 	p.tests.verdict = verdict
 	p.tests.hasResults = true
 	p.tests.status = a.testVerdictStatus(verdict, results.Summary)
-	p.tests.rows = flattenTestRows(results)
+	p.tests.groups = groupTestResults(results)
+	p.tests.rebuildRows()
+	p.tests.settleSelection()
 }
 
 // finishTestInterrupted publishes a cancelled or timed-out run without
@@ -470,9 +492,7 @@ func (a *App) finishTestInterrupted(p *project, generation uint64, selection tes
 	p.tests.running = false
 	p.tests.stopping = false
 	p.tests.verdict = verdict
-	p.tests.hasResults = false
-	p.tests.rows = nil
-	p.tests.results = core.BuildTestResults{}
+	p.tests.clearResults()
 	if verdict.Outcome == "cancelled" {
 		p.tests.status = a.text.Tests.Cancelled
 	} else {
@@ -551,28 +571,6 @@ func (a *App) testVerdictStatus(verdict core.BuildTestVerdict, summary core.Buil
 		return a.text.Tests.Cancelled
 	}
 	return a.text.Tests.Summary(summary.Passed, summary.Failed, summary.Skipped)
-}
-
-// flattenTestRows turns Core's ordered cases into grouped rows, bounded by the
-// same ceiling Core applies.
-func flattenTestRows(results core.BuildTestResults) []testRow {
-	rows := make([]testRow, 0, len(results.Tests)+8)
-	lastKey := ""
-	for index, test := range results.Tests {
-		if len(rows) >= testMaxRows {
-			break
-		}
-		key := test.Project + "\x00" + test.Suite
-		if key != lastKey {
-			rows = append(rows, testRow{header: true, project: test.Project, suite: test.Suite})
-			lastKey = key
-		}
-		if len(rows) >= testMaxRows {
-			break
-		}
-		rows = append(rows, testRow{index: index})
-	}
-	return rows
 }
 
 // streamTestOutput decodes text the test run of generation wrote, on the goroutine that read
