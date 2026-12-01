@@ -245,6 +245,20 @@ func (c *Client) Read(ctx context.Context, agent, path string, span ByteRange) (
 	return out, err
 }
 
+// Page reads the window before or after cursor. Core aligns lines, grows long-line
+// reads and bounds the plugin's answer; the window never interprets source bytes.
+func (c *Client) Page(ctx context.Context, agent, path string, size uint64, generation int64, cursor uint64, before bool) (RecordPage, error) {
+	direction := "after"
+	if before {
+		direction = "before"
+	}
+	var out RecordPage
+	err := c.core.Execute(ctx, "agentSessions.page", map[string]any{
+		"agent": agent, "path": path, "size": size, "generation": generation, "cursor": cursor, "direction": direction,
+	}, &out)
+	return out, err
+}
+
 // Stats sums the recorded usage of the agents the user lets Lithe read, with the latest rate
 // limits.
 func (c *Client) Stats(ctx context.Context, query StatsQuery) (Stats, error) {

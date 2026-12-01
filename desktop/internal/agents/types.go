@@ -332,7 +332,10 @@ type RecordedSession struct {
 	Path      string `json:"path"`
 	// ReadBytes is how many bytes of Path the cache has read, where a read of the whole record
 	// ends.
-	ReadBytes       uint64 `json:"readBytes"`
+	ReadBytes uint64 `json:"readBytes"`
+	// Generation names the cache's reading of Path; Page takes it back, and answers Changed
+	// once the file was replaced and read again.
+	Generation      int64  `json:"generation,omitempty"`
 	FileCount       int    `json:"fileCount"`
 	ParentSessionID string `json:"parentSessionID,omitempty"`
 	Cwd             string `json:"cwd,omitempty"`
@@ -370,6 +373,10 @@ type SearchHit struct {
 	Range     ByteRange `json:"range"`
 	PluginID  string    `json:"pluginID"`
 	AgentID   string    `json:"agentID"`
+	// ReadBytes and Generation are those of Path, which may be a subagent file of the session:
+	// how much of it the cache has read, and the cache's reading of it, which Page takes back.
+	ReadBytes  uint64 `json:"readBytes,omitempty"`
+	Generation int64  `json:"generation,omitempty"`
 }
 
 // ReadResult is agentSessions.read's answer. Changed reports that the file no longer holds the
@@ -381,12 +388,30 @@ type ReadResult struct {
 	End      uint64            `json:"end"`
 }
 
+// RecordPage is a bounded whole-line window of a recorded session. Start and End are
+// cursors for Page; Size stays at the snapshot's ReadBytes while a conversation continues.
+type RecordPage struct {
+	Changed  bool              `json:"changed"`
+	TooLong  bool              `json:"tooLong"`
+	Start    uint64            `json:"start"`
+	End      uint64            `json:"end"`
+	Messages []RecordedMessage `json:"messages"`
+}
+
 // RecordedMessage is one message of a recorded session.
+// A tool message Page reads carries the live toolCall's details: a call and its result are
+// separate messages with the same ToolCallID, and Text holds the result's output.
 type RecordedMessage struct {
-	Role     string `json:"role"`
-	Text     string `json:"text"`
-	AtMs     int64  `json:"atMs,omitempty"`
-	ToolName string `json:"toolName,omitempty"`
+	ID         string         `json:"id,omitempty"`
+	Role       string         `json:"role"`
+	Text       string         `json:"text"`
+	AtMs       int64          `json:"atMs,omitempty"`
+	ToolName   string         `json:"toolName,omitempty"`
+	ToolCallID string         `json:"toolCallID,omitempty"`
+	Status     string         `json:"status,omitempty"`
+	ToolKind   string         `json:"toolKind,omitempty"`
+	Title      string         `json:"title,omitempty"`
+	Locations  []ToolLocation `json:"locations,omitempty"`
 }
 
 // StatsQuery is agentSessions.stats' payload. GroupBy is day, agent, model, session or cwd.

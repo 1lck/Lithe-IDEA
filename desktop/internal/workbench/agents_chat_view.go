@@ -105,6 +105,11 @@ const (
 	agentRowActions
 	// agentRowWorking says the agent is working.
 	agentRowWorking
+	// agentRowRecordBefore heads a transcript that shows a recorded session: why the record
+	// stops there, or the way to read earlier pages.
+	agentRowRecordBefore
+	// agentRowRecordAfter ends the History tab's session viewer: the way to read later pages.
+	agentRowRecordAfter
 )
 
 // agentRow is one transcript row. entry is the index of its entry. The worked line and the
@@ -122,6 +127,9 @@ type agentRow struct {
 func (conversation *agentConversation) layRows() {
 	t := conversation.transcript
 	rows, prompts := conversation.rows[:0], conversation.prompts[:0]
+	if conversation.history != nil {
+		rows = append(rows, agentRow{kind: agentRowRecordBefore})
+	}
 	if t.Missed || t.Dropped > 0 {
 		rows = append(rows, agentRow{kind: agentRowGap})
 	}
@@ -174,6 +182,9 @@ func (conversation *agentConversation) layRows() {
 	if !live && (t.ActiveTurn != 0 || conversation.busy) {
 		rows = append(rows, agentRow{kind: agentRowWorking})
 	}
+	if history := conversation.history; history != nil && history.viewer {
+		rows = append(rows, agentRow{kind: agentRowRecordAfter})
+	}
 	conversation.rows, conversation.prompts = rows, prompts
 }
 
@@ -205,6 +216,10 @@ func (conversation *agentConversation) rowKey(i int) int {
 	row := conversation.rows[i]
 	var id uint64
 	switch row.kind {
+	case agentRowRecordBefore:
+		return 3
+	case agentRowRecordAfter:
+		return 5
 	case agentRowGap, agentRowWorking:
 	case agentRowWorked, agentRowActions:
 		id = row.turn
@@ -306,6 +321,11 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	// navigator's jump to a prompt leaves the end, as a scroll by the user does.
 	first, last := list.Visible()
 	follow := list.AtEnd() || last < first
+	if history := conversation.history; history != nil && (history.keepPending || history.viewer && history.start < history.size) {
+		// Reading earlier pages keeps the row that was first in place, and a viewer opened at a
+		// search hit stays there.
+		follow = false
+	}
 	conversation.shownRows = conversation.shownRows[:0]
 	width, extraLeft, extraRight := agentStreamBounds(tier)
 	// The first row stands clear of the top and the last of the prompt card.
@@ -314,6 +334,7 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 		top, bottom = 12, 26
 	}
 	n := len(conversation.rows)
+	conversation.keepRecordRow(list)
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 		area := ui.List(c, list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
@@ -375,6 +396,10 @@ func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, 
 	t := conversation.transcript
 	lang := a.language()
 	switch row.kind {
+	case agentRowRecordBefore:
+		a.agentRecordEdge(c, p, conversation.history, true)
+	case agentRowRecordAfter:
+		a.agentRecordEdge(c, p, conversation.history, false)
 	case agentRowGap:
 		a.agentGapRow(c, lang, t)
 	case agentRowWorking:
