@@ -468,6 +468,10 @@ func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i 
 		}
 		if t.doc != nil && t.doc.dirty() {
 			ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+		} else if t.agent != nil {
+			if dot, ok := a.agentTabDotColor(t.agent); ok {
+				ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+			}
 		}
 		cc := k.Part("close")
 		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -597,6 +601,10 @@ func (a *App) hiddenTabRow(c ui.C, t shownTab, selected bool) hiddenClick {
 		ui.Text(c, label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
 		if t.doc != nil && t.doc.dirty() {
 			ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+		} else if t.agent != nil {
+			if dot, ok := a.agentTabDotColor(t.agent); ok {
+				ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+			}
 		}
 		cc := c.Part("close")
 		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().

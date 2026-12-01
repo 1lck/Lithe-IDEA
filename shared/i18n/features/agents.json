@@ -2153,6 +2153,96 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsTitle",
+      "description": "Settings card title for background agent conversation alerts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsLabel",
+      "description": "Label of the selector choosing how background agent alerts are shown",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsHelp",
+      "description": "Info tooltip explaining the three background agent alert modes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsPanel",
+      "description": "Alert mode showing waiting status only inside the Agent panel",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsIndicators",
+      "description": "Alert mode showing quiet status dots on tabs and sidebar stripe icon",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsToast",
+      "description": "Alert mode showing status dots plus toast notifications with jump action",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.attention.needsUser",
+      "description": "Short status label when a conversation waits for permission approval or a question answer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.attention.paused",
+      "description": "Short status label when a conversation has queued prompts paused",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.alert.permissionTitle",
+      "description": "Toast title when a background conversation requests permission",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.alert.questionTitle",
+      "description": "Toast title when a background conversation asks the user a question",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.alert.open",
+      "description": "Toast action button that focuses the waiting conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.alert.dismiss",
+      "description": "Toast action button that dismisses the alert",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2433,7 +2523,19 @@
       "desktop.agents.badge.history": "History",
       "desktop.agents.badge.ended": "Ended",
       "desktop.agents.continueHint": "Stopped · send a message to continue",
-      "desktop.agents.history.openInEditor": "Open in Editor Tab"
+      "desktop.agents.history.openInEditor": "Open in Editor Tab",
+      "desktop.agents.settings.alertsTitle": "Background session alerts",
+      "desktop.agents.settings.alertsLabel": "When a session needs attention",
+      "desktop.agents.settings.alertsHelp": "Choose how Lithe signals a background conversation waiting for permission approval or your answer:\n• Agent panel only: show status only inside the Agent rail and conversation switcher.\n• Status indicators (default): also show a quiet dot on editor tabs and the Agent sidebar button.\n• Indicators and toast: also show a notification with a button to jump directly to the waiting conversation.",
+      "desktop.agents.settings.alertsPanel": "Agent panel only",
+      "desktop.agents.settings.alertsIndicators": "Status indicators (default)",
+      "desktop.agents.settings.alertsToast": "Indicators and toast",
+      "desktop.agents.attention.needsUser": "Needs attention",
+      "desktop.agents.attention.paused": "Paused",
+      "desktop.agents.alert.permissionTitle": "{agent} is waiting for permission",
+      "desktop.agents.alert.questionTitle": "{agent} needs your answer",
+      "desktop.agents.alert.open": "Review now",
+      "desktop.agents.alert.dismiss": "Dismiss"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2712,7 +2814,19 @@
       "desktop.agents.badge.history": "历史",
       "desktop.agents.badge.ended": "已结束",
       "desktop.agents.continueHint": "已结束 · 发送消息即可继续",
-      "desktop.agents.history.openInEditor": "在编辑器标签页中打开"
+      "desktop.agents.history.openInEditor": "在编辑器标签页中打开",
+      "desktop.agents.settings.alertsTitle": "后台会话提醒",
+      "desktop.agents.settings.alertsLabel": "会话需要处理时",
+      "desktop.agents.settings.alertsHelp": "选择后台会话等待权限审批或等待回答问题时的提醒方式：\n• 仅 Agent 面板内：只在编辑器左栏会话列表与侧栏切换菜单中显示状态。\n• 工作台状态点（默认）：同时在编辑器标签页与右侧 Agent 工具栏图标上显示静默提示点。\n• 状态点并弹出通知：额外弹出带「前往处理」按钮的轻量通知，一键跳到对应会话。",
+      "desktop.agents.settings.alertsPanel": "仅 Agent 面板内",
+      "desktop.agents.settings.alertsIndicators": "工作台状态点（默认）",
+      "desktop.agents.settings.alertsToast": "状态点并弹出通知",
+      "desktop.agents.attention.needsUser": "待处理",
+      "desktop.agents.attention.paused": "已暂停",
+      "desktop.agents.alert.permissionTitle": "{agent} 正在等待权限审批",
+      "desktop.agents.alert.questionTitle": "{agent} 正在等待你回答问题",
+      "desktop.agents.alert.open": "前往处理",
+      "desktop.agents.alert.dismiss": "忽略"
     }
   }
 }

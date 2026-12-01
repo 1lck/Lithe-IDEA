@@ -274,6 +274,9 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 			ui.Icon(c, icons.Bot).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
 		}
 		ui.Text(c, title).FontSize(small + 0.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		if a.agentsHasBackgroundAttention(conversation) {
+			ui.Row(c).Size(6, 6).Radius(3).Background(a.colors.Warning).Shrink(0)
+		}
 		if n := len(v.conversations); n > 1 && conversation != nil {
 			ui.Row(c).Height(16).MinWidth(16).PadX(5).Radius(8).Background(tones.surface2).Items(ui.Center).Justify(ui.Center).
 				Shrink(0).Children(func() {
@@ -295,6 +298,12 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 			where := i18n.Shared(lang, "desktop.agents.inSidebar")
 			if each.tab != 0 {
 				where = i18n.Shared(lang, "desktop.agents.inEditor")
+			}
+			switch conversationAttention(each) {
+			case agentAttentionNeedsUser:
+				where += " · " + i18n.Shared(lang, "desktop.agents.attention.needsUser")
+			case agentAttentionPaused:
+				where += " · " + i18n.Shared(lang, "desktop.agents.attention.paused")
 			}
 			if menu.Item(agentConversationTitle(each)).Icon(a.agentIcon(each.agent.Key())).Description(where).
 				Chosen(each == conversation).Clicked() {
@@ -1291,8 +1300,28 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 					FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
 					OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
 			})
-			if field.Shortcut(ui.Primary, "enter") && conversation.canSendPrompt() {
-				c.After(func() { a.sendPrompt(p, conversation, surfaceShortcut) })
+			if field.Shortcut(ui.Primary, "enter") {
+				switch {
+				case conversation.canSendPrompt():
+					c.After(func() { a.sendPrompt(p, conversation, surfaceShortcut) })
+				case conversation.canInput("steer"):
+					c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceShortcut) })
+				case conversation.canInput("queue"):
+					c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceShortcut) })
+				}
+			}
+			state := t.Interaction
+			hasMidTurnActions := state != nil && (state.ActiveTurn != 0 || state.Paused)
+			hasMidTurnStatus := state != nil && (state.Stopping || conversation.stopping || state.Steering != nil)
+			if hasMidTurnStatus {
+				ui.Row(c.Part("status")).FillWidth().PadSides(2, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
+					ui.Spinner(c).Size(10, 10)
+					statusText := i18n.Shared(lang, "desktop.agents.input.waiting")
+					if state.Stopping || conversation.stopping {
+						statusText = i18n.Shared(lang, "desktop.agents.stopping")
+					}
+					ui.Text(c, statusText).FontSize(agentMetaFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+				})
 			}
 			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
 				// In a narrow window the pills give way, so the usage and the Send button stay in
@@ -1303,33 +1332,71 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				})
 				ui.Spacer(c)
 				ui.Row(c).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+					if wide && hasMidTurnActions {
+						a.agentMidTurnPills(c.Part("interaction"), p, conversation, state)
+					}
 					if agentShowsMeters(t, wide) {
 						a.agentMeters(c.Part("meters"), conversation, wide)
 					}
 					a.agentSendButton(c.Part("send"), p, conversation)
 				})
 			})
+			if !wide && hasMidTurnActions {
+				ui.Divider(c).Background(tones.line)
+				ui.Row(c.Part("interaction")).FillWidth().Background(tones.surface1).PadSides(5, 9, 6, 9).Gap(6).Items(ui.Center).Children(func() {
+					ui.Spacer(c)
+					a.agentMidTurnPills(c, p, conversation, state)
+				})
+			}
 		})
-		if state := t.Interaction; state != nil && (state.ActiveTurn != 0 || state.Paused || state.Steering != nil) {
-			ui.Flow(c.Part("interaction")).FillWidth().Gap(6).LineGap(4).PadY(5).Items(ui.Center).Children(func() {
-				if state.Stopping || conversation.stopping {
-					ui.Text(c, i18n.Shared(lang, "desktop.agents.stopping")).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
-				}
-				if state.ActiveTurn != 0 {
-					if ui.Button(c.Key("steer"), i18n.Shared(lang, "desktop.agents.input.steer")).Outline().Tooltip(i18n.Shared(lang, "desktop.agents.input.steerHelp")).Disabled(!conversation.canInput("steer")).Clicked() {
-						c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceButton) })
-					}
-				}
-				if ui.Button(c.Key("queue"), i18n.Shared(lang, "desktop.agents.input.queue")).Outline().Tooltip(i18n.Shared(lang, "desktop.agents.input.queueHelp")).Disabled(!conversation.canInput("queue")).Clicked() {
-					c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceButton) })
-				}
-				if state.Steering != nil {
-					ui.Text(c, i18n.Shared(lang, "desktop.agents.input.waiting")).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
-				}
-			})
-		}
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
 	})
+}
+
+// agentMidTurnPills declares the compact Send now (steer) and Queue next pills inside the prompt
+// card while a turn runs or the queue is paused, highlighting whichever action ⌘↩ triggers.
+func (a *App) agentMidTurnPills(c ui.C, p *project, conversation *agentConversation, state *agents.InteractionState) {
+	lang := a.language()
+	steerPrimary := state.ActiveTurn != 0 && state.CanSteer
+	queueReady := conversation.canInput("queue")
+	if a.agentInteractionPill(c.Key("queue"), i18n.Shared(lang, "desktop.agents.input.queue"),
+		i18n.Shared(lang, "desktop.agents.input.queueHelp"), !steerPrimary && queueReady, !queueReady) {
+		c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceButton) })
+	}
+	if state.ActiveTurn != 0 {
+		steerReady := conversation.canInput("steer")
+		if a.agentInteractionPill(c.Key("steer"), i18n.Shared(lang, "desktop.agents.input.steer"),
+			i18n.Shared(lang, "desktop.agents.input.steerHelp"), steerPrimary && steerReady, !steerReady) {
+			c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceButton) })
+		}
+	}
+}
+
+// agentInteractionPill declares one compact mid-turn action pill matching the prompt card's
+// tones; primary marks the action that ⌘↩ triggers when the draft is non-empty.
+func (a *App) agentInteractionPill(c ui.C, label, tip string, primary, disabled bool) bool {
+	tones := a.agentTones()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	button := ui.ButtonBase(c, label).Height(agentPillHeight).PadX(9).Radius(7).Shrink(0).
+		Items(ui.Center).Justify(ui.Center).Tooltip(tip).Disabled(disabled).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	ink := a.colors.Text
+	switch {
+	case disabled:
+		ink = tones.muted
+		button = button.Border(1, tones.line).Background(tones.surface1)
+	case primary:
+		ink = tones.accentText
+		button = button.Border(1, tones.accentHover).Background(tones.accentSoft).
+			Hover(ui.Look{}.Background(tones.accentHover)).Pressed(ui.Look{}.Background(tones.accentHover))
+	default:
+		button = button.Border(1, tones.lineStrong).Background(tones.surface1).
+			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active))
+	}
+	button.Children(func() {
+		ui.Text(c, label).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(ink)
+	})
+	return !disabled && button.Clicked()
 }
 
 // agentDormantPromptCard declares the unified composer of a stopped or recorded conversation

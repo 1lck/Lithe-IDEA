@@ -175,6 +175,9 @@ type agentConversation struct {
 	questionAnswering string
 	// answering is the permission request whose answer is on its way.
 	answering string
+	// alertedRequests tracks permission and question request IDs already seen by the background
+	// alert notifier so each waiting request notifies at most once (agents_attention.go).
+	alertedRequests map[string]bool
 	// selections keeps the text selection of each entry drawn, by the entry's serial, so a
 	// selection stays put while the rows scroll and new events arrive.
 	selections map[uint64]*ui.TextSelectionState
@@ -851,6 +854,7 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
+		a.notifyAgentBackgroundAttention(p)
 		a.readAgentTitles(p)
 	}
 	a.pumpAgentEvents(p)
@@ -896,6 +900,7 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		}
 		if !t.Live() {
 			conversation.questionDrafts = nil
+			conversation.alertedRequests = nil
 		}
 	}
 	// Merge normal replay and the durable recovery side channel in sequence

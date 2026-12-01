@@ -517,9 +517,13 @@ func (a *App) agentRailSession(c ui.C, p *project, shown, each *agentConversatio
 	}
 	item.Children(func() {
 		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			if each.transcript.ActiveTurn != 0 || each.continuing {
+			att := conversationAttention(each)
+			switch {
+			case att == agentAttentionNeedsUser:
+				ui.Row(c).Size(8, 8).Radius(4).Background(a.colors.Warning).Shrink(0)
+			case each.transcript.ActiveTurn != 0 || each.continuing:
 				ui.Spinner(c).Size(12, 12)
-			} else {
+			default:
 				ui.Icon(c, a.agentIcon(each.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
 			}
 			ui.Text(c, title).FontSize(12.5).Weight(weight).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
@@ -538,8 +542,13 @@ func (a *App) agentRailSession(c ui.C, p *project, shown, each *agentConversatio
 			}
 			ui.Text(c, meta).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Spacer(c)
+			att := conversationAttention(each)
 			fill, ink, where := tones.surface2, a.colors.Subtle, i18n.Shared(lang, "desktop.agents.inSidebar")
 			switch {
+			case att == agentAttentionNeedsUser:
+				fill, ink, where = tones.surface2, a.colors.Warning, i18n.Shared(lang, "desktop.agents.attention.needsUser")
+			case att == agentAttentionPaused:
+				fill, ink, where = tones.surface2, a.colors.Warning, i18n.Shared(lang, "desktop.agents.attention.paused")
 			case each.isDormantHistory():
 				fill, ink, where = tones.surface2, a.colors.Subtle, i18n.Shared(lang, "desktop.agents.badge.history")
 			case !each.transcript.Live():

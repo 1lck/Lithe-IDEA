@@ -341,14 +341,25 @@ func (a *App) agentsEditorSessionsOverview(c ui.C, p *project, sessions []*agent
 						Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
 						Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 					jump.Children(func() {
-						if each.transcript.ActiveTurn != 0 || each.continuing {
+						att := conversationAttention(each)
+						switch {
+						case att == agentAttentionNeedsUser:
+							ui.Row(c).Size(8, 8).Radius(4).Background(a.colors.Warning).Shrink(0)
+						case each.transcript.ActiveTurn != 0 || each.continuing:
 							ui.Spinner(c).Size(12, 12)
-						} else {
+						default:
 							ui.Icon(c, a.agentIcon(each.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
 						}
 						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 							ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().FillWidth()
-							ui.Text(c, each.agent.DisplayName).FontSize(small - 0.5).Color(a.colors.Subtle).Ellipsis().FillWidth()
+							sub := each.agent.DisplayName
+							switch att {
+							case agentAttentionNeedsUser:
+								sub += " · " + i18n.Shared(lang, "desktop.agents.attention.needsUser")
+							case agentAttentionPaused:
+								sub += " · " + i18n.Shared(lang, "desktop.agents.attention.paused")
+							}
+							ui.Text(c, sub).FontSize(small - 0.5).Color(a.colors.Subtle).Ellipsis().FillWidth()
 						})
 					})
 					if jump.Clicked() {
