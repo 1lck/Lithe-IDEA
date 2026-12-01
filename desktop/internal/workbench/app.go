@@ -46,6 +46,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteserver"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -929,6 +930,7 @@ type App struct {
 	// toolchainResolve is the execution-side selector; tests replace it to keep
 	// workspace file reads out of the window. Production leaves it nil.
 	toolchainResolve func(ctx context.Context, root, directory, tool, minimumVersion string) (core.ToolchainSelection, error)
+	toolchainProbe   toolchain.ProbeFunc // nil uses the native version command.
 	closingProject   bool
 	documentWriter   func(string, []byte, []byte) error
 	// documentLinkedWriter writes a hard-linked file the way the user chose for one save.

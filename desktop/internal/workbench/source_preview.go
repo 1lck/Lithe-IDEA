@@ -465,6 +465,9 @@ func (a *App) sourcePreviewDraw(sp *sourcePreview) func(*ui.DrawContext) {
 		v.SetMessages(a.editorMessages())
 		v.SetPresentation(a.editorPresentation())
 		v.Paint(dc.Canvas, dc.Rect, a.editorLook())
+		if sp.doc != nil {
+			a.syncViewportColorDecorations(sp.project, sp.doc)
+		}
 	}
 }
 

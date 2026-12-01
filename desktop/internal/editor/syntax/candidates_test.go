@@ -13,7 +13,7 @@ import (
 
 func candidateHighlighter(t *testing.T, source string) *Highlighter {
 	t.Helper()
-	h := newHighlighter(NewRegistry().Syntax("go"), rope.FromString(source), HighlighterOptions{CollectCandidates: true, LineLimit: -1}, false)
+	h := newSnapshotHighlighter(NewRegistry().Syntax("go"), rope.FromString(source), HighlighterOptions{CollectCandidates: true, LineLimit: -1})
 	t.Cleanup(h.Close)
 	drain(t, h)
 	return h
@@ -279,7 +279,7 @@ func TestCandidatesBoundStorageAndRefillAfterDeletion(t *testing.T) {
 func TestCandidatesContinueAfterPatternBacktrackLimit(t *testing.T) {
 	source := "[abcdefghijklmnopqrstuvwxyz.\"\"] # Settings\n" + strings.Repeat("\n", 40) + "values = [1, 2]\n"
 	text := rope.FromString(source)
-	h := newHighlighter(testSyntax(t, "toml"), text, HighlighterOptions{CollectCandidates: true, LineLimit: -1}, false)
+	h := newSnapshotHighlighter(testSyntax(t, "toml"), text, HighlighterOptions{CollectCandidates: true, LineLimit: -1})
 	t.Cleanup(h.Close)
 	h.Prepare(0, text.LineCount()-1)
 	drain(t, h)

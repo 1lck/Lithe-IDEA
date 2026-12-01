@@ -112,7 +112,7 @@ Viva 的 Web 视图目前有四处达不到契约，已记录为上游缺口，�
 
 - 第三方脚本是新的执行面。CSP 和桥接白名单是主要防线，所以桥接方法要逐个审查，不能变成任意命令代理。
 - 两端的 WebView 行为不同。共享契约只规定桥接和加载规则，不规定渲染细节。
-- Windows 原生消息投递仍用 Viva 的 `Eval` 调用网页处理器。基线探针确认严格 CSP 下，初次 `eval` 被拒绝，但桥接回复处理器和被唤醒的 Promise 后续代码允许 `eval`；传输重构由 [#2529](https://github.com/1lck/Lithe-IDEA/issues/2529) 跟踪。资源加载与函数往返通过不能代替这项策略验收。
+- Windows 宿主回复通过 WebView2 原生消息接口投递。Viva 将文本编码为 JSON 字符串，使内含 NUL 的文本也能完整传到页面。插件页和预览页继续使用同一个消息入口。原生验收需分别检查页面加载、处理回复和异步任务恢复时的内容安全策略。[fork #81](https://github.com/Lithe-IDEA/Lithe-viva/pull/81) · [#2529](https://github.com/1lck/Lithe-IDEA/issues/2529)
 - 页面会被频繁创建、销毁，插件作者需要自己从状态恢复界面。README 和示例插件要把这一点写清楚。
 - 契约里有几处宿主先自行取值、待共享契约确认：实例 `state` 取 `notLoaded`、`loading`、`loaded`、`failed`；`error` 为 `{ message }`；`options` 为用户已存且 Core 接受的值（按选项 ID）；依赖加载失败报 `plugin.build.unavailable`。
 
