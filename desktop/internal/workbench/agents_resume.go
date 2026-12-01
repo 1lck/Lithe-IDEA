@@ -2,18 +2,202 @@ package workbench
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
+
+// resumableSessionID is the backend session ID that can be resumed for conversation, empty when
+// the conversation has none.
+func (conversation *agentConversation) resumableSessionID() string {
+	if conversation == nil {
+		return ""
+	}
+	if conversation.history != nil && conversation.history.sessionID != "" {
+		return conversation.history.sessionID
+	}
+	if conversation.transcript != nil && conversation.transcript.AgentSessionID != "" {
+		return conversation.transcript.AgentSessionID
+	}
+	return conversation.resumeID
+}
+
+// isDormantHistory reports whether conversation is a recorded history session opened for reading
+// and continuation that does not yet own a live CLI process.
+func (conversation *agentConversation) isDormantHistory() bool {
+	return conversation != nil && conversation.transcript != nil && !conversation.transcript.Live() &&
+		conversation.history != nil && conversation.history.viewer
+}
+
+// canContinueDormant reports whether a stopped or recorded conversation can seamlessly resume
+// when the user sends a follow-up prompt.
+func (a *App) canContinueDormant(conversation *agentConversation) bool {
+	if conversation == nil || conversation.transcript == nil || conversation.transcript.Live() {
+		return false
+	}
+	sessionID := conversation.resumableSessionID()
+	if sessionID == "" {
+		return false
+	}
+	pluginID, agentID := conversation.transcript.PluginID, conversation.transcript.AgentID
+	if pluginID == "" {
+		pluginID, agentID = conversation.agent.PluginID, conversation.agent.AgentID
+	}
+	return a.canResume(pluginID, agentID)
+}
+
+// findSessionConversation returns the open live or dormant conversation for (pluginID, agentID,
+// sessionID), preferring a live one over a dormant one.
+func (a *App) findSessionConversation(pluginID, agentID, sessionID string) *agentConversation {
+	if sessionID == "" {
+		return nil
+	}
+	var dormant *agentConversation
+	for _, conversation := range a.agentsView.conversations {
+		pID, aID := conversation.transcript.PluginID, conversation.transcript.AgentID
+		if pID == "" {
+			pID, aID = conversation.agent.PluginID, conversation.agent.AgentID
+		}
+		if pID != pluginID || aID != agentID || conversation.resumableSessionID() != sessionID {
+			continue
+		}
+		if conversation.transcript.Live() {
+			return conversation
+		}
+		if dormant == nil {
+			dormant = conversation
+		}
+	}
+	return dormant
+}
+
+// continueConversation wakes a stopped or recorded conversation in place by starting a resumed
+// CLI session and delivering its drafted prompt and attachments without leaving its editor tab
+// or sidebar slot.
+func (a *App) continueConversation(p *project, conversation *agentConversation, surface actionSurface) {
+	if conversation == nil || conversation.continuing || conversation.pasting != 0 || !a.canContinueDormant(conversation) {
+		return
+	}
+	text := strings.TrimSpace(conversation.prompt)
+	attachments := slices.Clone(conversation.attachments)
+	if text == "" && len(attachments) == 0 {
+		return
+	}
+	pluginID, agentID := conversation.transcript.PluginID, conversation.transcript.AgentID
+	if pluginID == "" {
+		pluginID, agentID = conversation.agent.PluginID, conversation.agent.AgentID
+	}
+	sessionID := conversation.resumableSessionID()
+	if conversation.history != nil && conversation.history.cwd != "" && (p == nil || !sameProjectRoot(conversation.history.cwd, p.root)) {
+		a.performed("agents.history.continue", surface)
+		a.queueResumeAttachments(pluginID, agentID, sessionID, attachments)
+		a.resumeSession(p, aiwindow.Resume{
+			PluginID: pluginID, AgentID: agentID, SessionID: sessionID,
+			Cwd: conversation.history.cwd, Prompt: text, InEditor: conversation.tab != 0,
+		})
+		return
+	}
+	if a.refuseAgent(p, "agents_start", func() { a.continueConversation(p, conversation, surface) }) {
+		return
+	}
+	var agent agents.CatalogAgent
+	found := false
+	for _, each := range a.agentsView.catalog {
+		if each.PluginID == pluginID && each.AgentID == agentID {
+			agent, found = each, true
+			break
+		}
+	}
+	if !found || !a.canStartConversation(agent) {
+		a.operationRejected("agents_start", "agent_unavailable")
+		return
+	}
+	a.performed("agents.history.continue", surface)
+	conversation.continuing = true
+	if conversation.history != nil {
+		conversation.history.continuing = true
+	}
+	kernel, service, root := a.agentKernel, a.plugins, p.root
+	base := append(loginenv.Environ(), a.terminalEnvironment()...)
+	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
+		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, sessionID, base)
+		return func(a *App) {
+			conversation.continuing = false
+			if conversation.history != nil {
+				conversation.history.continuing = false
+			}
+			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return
+				}
+				a.operationFailed("agents_start", err)
+				if agentToolMissing(err) {
+					a.notifyAgentToolMissing(agent)
+					return
+				}
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.startFailed", map[string]string{"agent": agent.DisplayName, "reason": a.agentFailure(err)}))
+				return
+			}
+			v := &a.agentsView
+			if !slices.Contains(v.conversations, conversation) {
+				// The user closed this conversation while the CLI was starting: end the orphaned
+				// Core session cleanly off the window thread.
+				a.within(operation{}, func(a *App) {
+					a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
+						if closeErr := kernel.Close(ctx, session); closeErr != nil {
+							a.backgroundFailedIn(ctx, "agents_close", closeErr)
+						}
+						return nil
+					})
+				})
+				return
+			}
+			conversation.agent = agent
+			conversation.transcript.Session = session
+			conversation.transcript.Exit = nil
+			conversation.transcript.AgentSessionID = sessionID
+			conversation.seen = probe
+			conversation.resumed = true
+			conversation.resumeID = sessionID
+			if conversation.history != nil {
+				conversation.history.viewer = false
+			}
+			switch {
+			case !v.cursorSet || !v.pumping:
+				v.cursor, v.cursorSet = probe, true
+			case !v.rewinding || probe < v.rewind:
+				v.rewind, v.rewinding = probe, true
+			}
+			a.pumpAgentEvents(p)
+			if conversation.canSendPrompt() {
+				a.sendPrompt(p, conversation, surface)
+			} else if strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0 {
+				conversation.sendWhenReady = true
+			}
+		}
+	})
+}
 
 // resumeSessionRecord routes a historical conversation to its recorded project, just as the
 // management window does. A record without a directory uses the project already shown.
 func (a *App) resumeSessionRecord(p *project, session agents.RecordedSession) {
-	a.resumeSessionWith(p, session, "")
+	a.resumeSessionRecordIn(p, session, false)
+}
+
+// resumeSessionRecordIn routes a historical conversation to its recorded project, opening it in
+// an editor tab when inEditor is set.
+func (a *App) resumeSessionRecordIn(p *project, session agents.RecordedSession, inEditor bool) {
+	a.resumeSession(p, aiwindow.Resume{
+		PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID,
+		Cwd: session.Cwd, InEditor: inEditor,
+	})
 }
 
 // resumeSessionWith resumes session as resumeSessionRecord does, and sends prompt as the
@@ -45,17 +229,19 @@ func (a *App) openRecordInEditor(p *project, record *agentRecord) {
 	a.resumeSession(p, aiwindow.Resume{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd, InEditor: true})
 }
 
-// continueRecord resumes the session the viewer shows to send the message typed under it: the
-// viewer is a conversation to read and to go on with, and the agent's CLI starts only when there
-// is something to send. The message stays in the field until the conversation takes it
-// (takeResumePrompt closes the viewer then), so a start that fails loses nothing.
+// continueRecord resumes the session the viewer shows to send the message and attachments typed
+// under it: the viewer is a conversation to read and to go on with, and the agent's CLI starts
+// only when there is something to send. The message stays in the field until the conversation
+// takes it (takeResumePrompt closes the viewer then), so a start that fails loses nothing.
 func (a *App) continueRecord(p *project, record *agentRecord) {
 	text := strings.TrimSpace(record.conversation.prompt)
-	if text == "" || record.continuing || !a.canResume(record.pluginID, record.agentID) {
+	attachments := slices.Clone(record.conversation.attachments)
+	if (text == "" && len(attachments) == 0) || record.continuing || record.conversation.pasting != 0 || !a.canResume(record.pluginID, record.agentID) {
 		return
 	}
 	a.performed("agents.history.continue", surfaceShortcut)
 	session := agents.RecordedSession{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd}
+	a.queueResumeAttachments(record.pluginID, record.agentID, record.sessionID, attachments)
 	if record.cwd != "" && (p == nil || !sameProjectRoot(record.cwd, p.root)) {
 		// The session goes on in its own project's tab, which the window turns to. The viewer
 		// stays editable here with the message: a folder that is gone, a project left untrusted
@@ -65,6 +251,21 @@ func (a *App) continueRecord(p *project, record *agentRecord) {
 	}
 	record.continuing = true
 	a.resumeSessionWith(p, session, text)
+}
+
+// queueResumeAttachments remembers the attachments attached under a recorded session viewer so
+// the resumed conversation takes them along with the prompt text.
+func (a *App) queueResumeAttachments(pluginID, agentID, sessionID string, attachments []string) {
+	v := &a.agentsView
+	key := agentResumeKey(pluginID, agentID, sessionID)
+	if len(attachments) == 0 {
+		delete(v.resumeAttachments, key)
+		return
+	}
+	if v.resumeAttachments == nil {
+		v.resumeAttachments = map[string][]string{}
+	}
+	v.resumeAttachments[key] = slices.Clone(attachments)
 }
 
 // agentResumeKey names a recorded session in resumePrompts.
@@ -95,17 +296,23 @@ func (a *App) queueResumePrompt(resume aiwindow.Resume) {
 func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sessionID string) {
 	v := &a.agentsView
 	key := agentResumeKey(conversation.agent.PluginID, conversation.agent.AgentID, sessionID)
-	text, ok := v.resumePrompts[key]
-	if !ok {
+	text, hasText := v.resumePrompts[key]
+	attachments, hasAttachments := v.resumeAttachments[key]
+	if !hasText && !hasAttachments {
 		return
 	}
 	delete(v.resumePrompts, key)
+	delete(v.resumeAttachments, key)
 	a.closeResumeViewers(key, text)
-	if conversation.prompt == "" && len(conversation.attachments) == 0 {
+	emptyDraft := conversation.prompt == "" && len(conversation.attachments) == 0
+	if len(attachments) > 0 {
+		conversation.attach(attachments...)
+	}
+	if emptyDraft {
 		conversation.prompt, conversation.sendWhenReady = text, true
 	} else if conversation.prompt == "" {
 		conversation.prompt = text
-	} else {
+	} else if text != "" {
 		conversation.prompt = text + "\n\n" + conversation.prompt
 	}
 	conversation.list.ScrollToEnd()
@@ -118,7 +325,9 @@ func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sess
 // dropResumePrompt gives the message waiting for a session that did not start back to the viewer
 // it was typed under, which still holds it.
 func (a *App) dropResumePrompt(pluginID, agentID, sessionID string) {
-	delete(a.agentsView.resumePrompts, agentResumeKey(pluginID, agentID, sessionID))
+	key := agentResumeKey(pluginID, agentID, sessionID)
+	delete(a.agentsView.resumePrompts, key)
+	delete(a.agentsView.resumeAttachments, key)
 	a.releaseResumeViewer(pluginID, agentID, sessionID)
 }
 

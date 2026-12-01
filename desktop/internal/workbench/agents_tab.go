@@ -125,6 +125,20 @@ func (a *App) dockAgentTab(p *project, conversation *agentConversation) {
 	a.openToolWindow(itemAgents)
 }
 
+// closeAgentEditorTab handles closing a conversation's editor tab from the workbench tab strip:
+// a dormant recorded history tab has no live CLI process so it closes directly; a live or ended
+// session tab moves back to the Agent tool window without ending its session.
+func (a *App) closeAgentEditorTab(p *project, conversation *agentConversation) {
+	if conversation == nil {
+		return
+	}
+	if conversation.isDormantHistory() {
+		a.closeConversation(p, conversation)
+		return
+	}
+	a.closeAgentTab(p, conversation)
+}
+
 // sidebarConversation is the conversation the Agent tool window shows: the current one unless
 // an editor tab shows it, else the first an editor tab does not show; nil when every one is in a
 // tab.
@@ -138,4 +152,29 @@ func (a *App) sidebarConversation() *agentConversation {
 		}
 	}
 	return nil
+}
+
+// editorConversations lists the window's conversations that are currently shown in editor tabs,
+// in conversation order.
+func (a *App) editorConversations() []*agentConversation {
+	var list []*agentConversation
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.tab != 0 {
+			list = append(list, conversation)
+		}
+	}
+	return list
+}
+
+// closeAgentDrawerOnEscape closes any open rail or inspector drawer of an active agent editor
+// tab when Escape is pressed, without interrupting a running turn.
+func (a *App) closeAgentDrawerOnEscape() bool {
+	closed := false
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.drawer != agentDrawerNone {
+			conversation.drawer = agentDrawerNone
+			closed = true
+		}
+	}
+	return closed
 }

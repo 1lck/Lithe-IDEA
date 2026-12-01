@@ -2084,6 +2084,75 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.newInEditor",
+      "description": "Action that starts a new agent conversation directly in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.newSessionInEditor",
+      "description": "Action that starts a new conversation with a named agent directly in an editor tab",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.allInEditorPill",
+      "description": "Label on the sidebar conversation switcher pill when every open conversation is in an editor tab",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.allInEditor",
+      "description": "Sidebar note when every open conversation is currently in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.focusTab",
+      "description": "Tooltip of a button that switches focus to the conversation's editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.badge.history",
+      "description": "Compact badge on a recorded history conversation that has not resumed a live process yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.badge.ended",
+      "description": "Compact badge on an ended conversation in the session rail",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.continueHint",
+      "description": "Quiet composer hint on a stopped conversation that resumes when the user sends a prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.openInEditor",
+      "description": "Menu item that opens a recorded session directly in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2355,7 +2424,16 @@
       "desktop.agents.history.filterOrder": "Sort by",
       "desktop.agents.record.continuePlaceholder": "Continue this session, {send} to send…",
       "desktop.agents.record.continuing": "Resuming the session…",
-      "desktop.agents.record.cannotContinue": "This agent cannot resume its sessions in Lithe, so this one can only be read."
+      "desktop.agents.record.cannotContinue": "This agent cannot resume its sessions in Lithe, so this one can only be read.",
+      "desktop.agents.newInEditor": "New Conversation in Editor",
+      "desktop.agents.newSessionInEditor": "New {agent} in Editor",
+      "desktop.agents.allInEditorPill": "{count} in editor",
+      "desktop.agents.allInEditor": "Open conversations are in editor tabs.",
+      "desktop.agents.focusTab": "Switch to editor tab",
+      "desktop.agents.badge.history": "History",
+      "desktop.agents.badge.ended": "Ended",
+      "desktop.agents.continueHint": "Stopped · send a message to continue",
+      "desktop.agents.history.openInEditor": "Open in Editor Tab"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2625,7 +2703,16 @@
       "desktop.agents.history.filterOrder": "排序",
       "desktop.agents.record.continuePlaceholder": "继续这个会话，{send} 发送…",
       "desktop.agents.record.continuing": "正在继续会话…",
-      "desktop.agents.record.cannotContinue": "这个 Agent 不支持在 Lithe 中继续会话，只能查看。"
+      "desktop.agents.record.cannotContinue": "这个 Agent 不支持在 Lithe 中继续会话，只能查看。",
+      "desktop.agents.newInEditor": "在编辑器中新建对话",
+      "desktop.agents.newSessionInEditor": "在编辑器中新建 {agent} 对话",
+      "desktop.agents.allInEditorPill": "{count} 个在编辑器中",
+      "desktop.agents.allInEditor": "当前打开的对话都在编辑器标签页中。",
+      "desktop.agents.focusTab": "切换到编辑器标签页",
+      "desktop.agents.badge.history": "历史",
+      "desktop.agents.badge.ended": "已结束",
+      "desktop.agents.continueHint": "已结束 · 发送消息即可继续",
+      "desktop.agents.history.openInEditor": "在编辑器标签页中打开"
     }
   }
 }

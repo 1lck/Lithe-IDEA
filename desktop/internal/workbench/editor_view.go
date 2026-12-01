@@ -549,6 +549,11 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Release {
 		return gfx.EventResult{}
 	}
+	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+		if closed := a.closeAgentDrawerOnEscape(); closed {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
 	// Only the focused Build options viewport owns scrolling keys. Its fields keep their own navigation.
 	if p := a.project; p != nil && p.build.options.open && !event.Target.IsZero() && event.Target == p.build.options.scrollID && event.Modifiers == 0 {
 		return a.root.View.ScrollState(event.Target).Key(event, 0)
@@ -573,6 +578,9 @@ func (a *App) splitterKey(event gfx.KeyEvent) gfx.EventResult {
 		return r
 	}
 	if r := a.logView.splitKey(event); r.Handled {
+		return r
+	}
+	if r := a.agentsView.agentTabSplitKey(event); r.Handled {
 		return r
 	}
 	if p := a.project; p != nil {

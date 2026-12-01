@@ -521,7 +521,7 @@ func (a *App) closeTab(t shownTab) {
 	case t.lsp:
 		a.closeLSPLog(a.project)
 	case t.agent != nil:
-		a.closeAgentTab(a.project, t.agent)
+		a.closeAgentEditorTab(a.project, t.agent)
 	default:
 		a.requestCloseTerminal(a.project, t.term.id)
 	}

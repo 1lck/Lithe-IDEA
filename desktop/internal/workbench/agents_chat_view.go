@@ -241,13 +241,19 @@ func (conversation *agentConversation) rowKey(i int) int {
 
 // agentSwitcher declares the tool window bar's switcher: the shown conversation's agent icon, or
 // a spinner while it works, its title, and how many conversations the window has when it has
-// more than one. A click lists them all, each saying whether it is in the tool window or in an
-// editor tab; picking one shows it where it is.
+// more than one. When every conversation is in an editor tab, conversation is nil and the pill
+// summarizes how many are open there. A click lists them all, each saying whether it is in the
+// tool window or in an editor tab; picking one shows it where it is.
 func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation) {
 	v := &a.agentsView
 	lang := a.language()
 	small := a.theme.Metrics.FontSizeS
-	title := agentConversationTitle(conversation)
+	title := ""
+	if conversation != nil {
+		title = agentConversationTitle(conversation)
+	} else {
+		title = i18n.SharedFormat(lang, "desktop.agents.allInEditorPill", map[string]string{"count": strconv.Itoa(len(v.conversations))})
+	}
 	open := v.menu == agentsMenuSwitch
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
@@ -259,13 +265,16 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 		switcher = switcher.Background(tones.surface2)
 	}
 	switcher.Children(func() {
-		if conversation.transcript.ActiveTurn != 0 {
+		switch {
+		case conversation != nil && (conversation.transcript.ActiveTurn != 0 || conversation.continuing):
 			ui.Spinner(c).Size(13, 13)
-		} else {
+		case conversation != nil:
 			ui.Icon(c, a.agentIcon(conversation.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
+		default:
+			ui.Icon(c, icons.Bot).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
 		}
 		ui.Text(c, title).FontSize(small + 0.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-		if n := len(v.conversations); n > 1 {
+		if n := len(v.conversations); n > 1 && conversation != nil {
 			ui.Row(c).Height(16).MinWidth(16).PadX(5).Radius(8).Background(tones.surface2).Items(ui.Center).Justify(ui.Center).
 				Shrink(0).Children(func() {
 				ui.Text(c, strconv.Itoa(n)).FontSize(small - 1.5).Weight(gfx.WeightSemibold).Color(a.colors.Subtle)
@@ -303,9 +312,23 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 		for _, agent := range v.catalog {
 			label := i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": agent.DisplayName})
 			if menu.Item(label).Icon(icons.Plus).Disabled(!a.canStartConversation(agent)).Clicked() {
+				chosen := agent
 				c.After(func() {
 					a.agentsView.menu = agentsMenuNone
-					a.startConversation(p, agent, "")
+					a.startConversation(p, chosen, "")
+				})
+			}
+		}
+		for _, agent := range v.catalog {
+			label := i18n.Shared(lang, "desktop.agents.newInEditor")
+			if len(v.catalog) > 1 {
+				label = i18n.SharedFormat(lang, "desktop.agents.newSessionInEditor", map[string]string{"agent": agent.DisplayName})
+			}
+			if menu.Item(label).Icon(icons.ArrowUpRight).Disabled(!a.canStartConversation(agent)).Clicked() {
+				chosen := agent
+				c.After(func() {
+					a.agentsView.menu = agentsMenuNone
+					a.startConversationIn(p, chosen, "", true)
 				})
 			}
 		}
@@ -1194,6 +1217,10 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 	lang := a.language()
 	tones := a.agentTones()
 	if !t.Live() {
+		if a.canContinueDormant(conversation) {
+			a.agentDormantPromptCard(c, p, conversation, wide, planDocked)
+			return
+		}
 		if len(t.Plan) > 0 && !planDocked {
 			ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 0, 12).Children(func() {
 				ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).
@@ -1301,6 +1328,88 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				}
 			})
 		}
+		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
+	})
+}
+
+// agentDormantPromptCard declares the unified composer of a stopped or recorded conversation
+// that can resume in place: it preserves plan, attachments, drag-drop and paste, and sending
+// starts a resumed CLI session seamlessly in the same sidebar or editor tab slot.
+func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConversation, wide, planDocked bool) {
+	t := conversation.transcript
+	lang := a.language()
+	tones := a.agentTones()
+	resuming := conversation.continuing || (conversation.history != nil && conversation.history.continuing)
+	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !resuming && conversation.pasting == 0
+	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
+		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
+			Shadow(gfx.ShadowSM).Pad(1).Clip()
+		if conversation.drop.Over() {
+			shell = shell.Border(1, a.colors.Accent).Ring(3, tones.accentSoft)
+		}
+		var field ui.Box
+		shell.Children(func() {
+			if len(t.Plan) > 0 && !planDocked && a.agentPlanCap(c.Part("plan"), conversation) {
+				ui.Divider(c).Background(tones.line)
+			}
+			if len(conversation.attachments) > 0 {
+				ui.Column(c).FillWidth().PadSides(8, 11, 0, 11).Children(func() {
+					var remove func(string)
+					if !resuming {
+						remove = conversation.detach
+					}
+					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, remove)
+				})
+			}
+			inset := float32(agentPromptTextX)
+			if wide {
+				inset = agentPromptTextXWide
+			}
+			ui.Column(c).FillWidth().PadX(max(inset-a.theme.Metrics.TextInsetX(), 0)).Children(func() {
+				field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+					i18n.SharedFormat(lang, "desktop.agents.record.continuePlaceholder", map[string]string{
+						"send": shortcuts.Keycaps(agentSendChord),
+					})).
+					ReadOnly(resuming).FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
+					OnPaste(func(text string) bool {
+						if resuming {
+							return false
+						}
+						return a.pasteIntoPrompt(conversation, text)
+					})
+			})
+			if field.Shortcut(ui.Primary, "enter") && ready {
+				c.After(func() { a.continueConversation(p, conversation, surfaceShortcut) })
+			}
+			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
+				if !resuming {
+					a.agentAttachButton(c.Part("attach"), conversation)
+				}
+				if resuming {
+					ui.Spinner(c).Size(12, 12)
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
+						Ellipsis().Shrink(1).MinWidth(0)
+				} else {
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.continueHint")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
+						Ellipsis().Shrink(1).MinWidth(0)
+				}
+				ui.Spacer(c)
+				if !conversation.isDormantHistory() && (conversation.prompt != "" || len(conversation.attachments) > 0) {
+					if a.agentActionButton(c.Part("copy-draft"), i18n.Shared(lang, "desktop.agents.copyDraft"), icons.Copy, false, i18n.Shared(lang, "desktop.agents.copyDraftHelp"), false) {
+						parts := []string{}
+						if conversation.prompt != "" {
+							parts = append(parts, conversation.prompt)
+						}
+						parts = append(parts, conversation.attachments...)
+						text := strings.Join(parts, "\n\n")
+						c.After(func() { a.copyAgentText(text) })
+					}
+				}
+				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.ArrowUp, !ready) {
+					c.After(func() { a.continueConversation(p, conversation, surfaceButton) })
+				}
+			})
+		})
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
 	})
 }

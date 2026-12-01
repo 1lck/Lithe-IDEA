@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -88,9 +89,11 @@ type agentsState struct {
 	// recoveryAcks are retained until Core confirms the wait carrying them.
 	recoveryAcks []uint64
 
-	// resumePrompts are the messages typed under recorded sessions, by agentResumeKey, waiting
-	// for the conversation that resumes the session (agents_resume.go).
-	resumePrompts map[string]string
+	// resumePrompts and resumeAttachments are the message and attachments typed under recorded
+	// sessions, by agentResumeKey, waiting for the conversation that resumes the session
+	// (agents_resume.go).
+	resumePrompts     map[string]string
+	resumeAttachments map[string][]string
 
 	tab     agentsTab
 	history agentHistory
@@ -109,6 +112,16 @@ type agentsState struct {
 	// and changes beside its conversation; railTab is the rail's tab (agents_tab_view.go).
 	railHidden, inspectorOpen bool
 	railTab                   agentRailTab
+	// railWidth and inspectorWidth are the user-adjusted widths of a wide editor tab's rails;
+	// railSplit and inspectorSplit track their splitters (agents_tab_view.go).
+	railWidth, inspectorWidth float32
+	railSplit, inspectorSplit ui.SplitterState
+	tabBodyRect               gfx.Rect
+	tabBodyWidth              float32
+	tabInspectorDerived       float32
+	tabHasBody                bool
+	tabInspectorShown         bool
+	tabBodyDraw               func(*ui.DrawContext)
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
@@ -152,6 +165,9 @@ type agentConversation struct {
 	pasting     int
 	// busy is set while a prompt, a cancel or a close is on its way.
 	busy bool
+	// continuing is set while a stopped or recorded conversation is starting a resumed CLI
+	// session in place to deliver its next prompt.
+	continuing bool
 	// stopping and queueBusy are independent requests, so Stop stays available while input is sent.
 	stopping, queueBusy bool
 	// Question answers are view drafts keyed by the opaque request and question IDs.
