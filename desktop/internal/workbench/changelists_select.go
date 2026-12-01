@@ -91,6 +91,47 @@ func (l *changeListState) clearSelection() {
 	l.anchor = ""
 }
 
+// discardSelection drops the successfully rolled back paths from the selection and keeps any
+// other rows the user picked.
+func (l *changeListState) discardSelection(changes []core.GitChange) {
+	if len(changes) == 0 {
+		return
+	}
+	gone := make(map[string]bool, len(changes))
+	for _, change := range changes {
+		gone[change.Path] = true
+	}
+	if gone[l.selected] {
+		l.selected = ""
+	}
+	if len(l.marked) > 0 {
+		for at := range l.marked {
+			if gone[at] {
+				delete(l.marked, at)
+			}
+		}
+		if len(l.marked) == 0 {
+			l.marked = nil
+		}
+	}
+	if len(l.batchTargets) > 0 {
+		kept := l.batchTargets[:0]
+		for _, at := range l.batchTargets {
+			if !gone[at] {
+				kept = append(kept, at)
+			}
+		}
+		if len(kept) == 0 {
+			l.batchTargets = nil
+		} else {
+			l.batchTargets = kept
+		}
+	}
+	if gone[l.anchor] {
+		l.anchor = ""
+	}
+}
+
 // clickChangeRow applies a click on the row of change with the modifiers it came with, as Core
 // says (workspace.rowSelection.reduce over the changes in the order they show). A plain click
 // selects the row and drops the marks; the row a double click opens is the review's business, not
