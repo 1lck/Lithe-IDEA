@@ -49,12 +49,11 @@ type HighlighterOptions struct {
 	CacheLines int
 }
 
-// Highlighter colors one document. It keeps tokenizer states only at checkpoints, every
-// segmentLines lines, and tokens only for lines a view asked for recently; any other line's
-// tokens are computed when asked for, from the checkpoint before it, and not kept.
+// Highlighter colors requested ranges of one document. Display tokens and nearby start
+// states have bounded caches; an idle live view never advances a document-wide scan.
 //
 // Prepare, Line and Edit only read or invalidate the bounded display cache. One worker
-// prioritizes missing display tokens, then advances checkpoints until states converge.
+// computes only requested display tokens, reusing bounded nearby start states.
 // Pending lines remain readable in the default style and OnChange publishes their colors.
 // Note: Core migration exception and performance boundary are tracked in issue #2555.
 //
@@ -65,6 +64,10 @@ type Highlighter struct {
 	onChange func(first, last int)
 	// background says changes start a goroutine; tests drive step themselves instead.
 	background bool
+	// fullDocument is reserved for explicit snapshot analysis, never live views.
+	fullDocument     bool
+	viewport         viewportState
+	analysisRevision uint64
 
 	mu            sync.Mutex
 	text          rope.Rope
@@ -167,12 +170,22 @@ func (t *lineTokenizer) tokenize(text rope.Rope, line int, state *textmate.State
 }
 
 // NewHighlighter returns a highlighter of text with syntax, or one that shows text plain when
-// syntax is nil. It starts tokenizing text in the background.
+// syntax is nil. It tokenizes requested ranges in the background; an unrequested document stays idle.
 func NewHighlighter(syntax *Syntax, text rope.Rope, options HighlighterOptions) *Highlighter {
 	return newHighlighter(syntax, text, options, true)
 }
 
 func newHighlighter(syntax *Syntax, text rope.Rope, options HighlighterOptions, background bool) *Highlighter {
+	return makeHighlighter(syntax, text, options, background, false)
+}
+
+// newSnapshotHighlighter is for consumers that explicitly need a sequential snapshot.
+// Live views must use NewHighlighter and only request their display ranges.
+func newSnapshotHighlighter(syntax *Syntax, text rope.Rope, options HighlighterOptions) *Highlighter {
+	return makeHighlighter(syntax, text, options, false, true)
+}
+
+func makeHighlighter(syntax *Syntax, text rope.Rope, options HighlighterOptions, background, fullDocument bool) *Highlighter {
 	limit := options.LineLimit
 	switch {
 	case limit == 0:
@@ -185,11 +198,12 @@ func newHighlighter(syntax *Syntax, text rope.Rope, options HighlighterOptions, 
 		capacity = defaultCacheLines
 	}
 	h := &Highlighter{
-		syntax:     syntax,
-		onChange:   options.OnChange,
-		background: background,
-		text:       text,
-		cache:      newTokenCache(capacity),
+		syntax:       syntax,
+		onChange:     options.OnChange,
+		background:   background,
+		fullDocument: fullDocument,
+		text:         text,
+		cache:        newTokenCache(capacity),
 	}
 	if syntax != nil {
 		h.ui = lineTokenizer{tz: syntax.grammar.NewTokenizer(), names: syntax.names, limit: limit}
@@ -226,6 +240,8 @@ func (h *Highlighter) SetText(text rope.Rope) {
 	h.edits = h.edits[:0]
 	h.notifyLocked()
 	h.cache.clear()
+	h.prepared = false
+	h.analysisRevision++
 	h.semantic = nil
 	h.kickLocked()
 	h.mu.Unlock()
@@ -267,12 +283,18 @@ func (h *Highlighter) Edit(text rope.Rope, start, oldEnd, newEnd int) {
 		h.edits = append(h.edits, highlightEdit{startLine, endLine, delta,
 			h.collectCandidates && h.syntax != nil && text.Len() <= RainbowBracketMaxBytes})
 	}
-	h.cache.remove(startLine, endLine)
-	h.cache.shift(endLine, delta)
+	if h.fullDocument {
+		h.cache.remove(startLine, endLine)
+		h.cache.shift(endLine, delta)
+	} else {
+		// Offscreen colors may depend on the changed start state. Drop the bounded
+		// suffix instead of letting a later viewport reuse unconfirmed tokens.
+		h.cache.remove(startLine, max(old.LineCount(), text.LineCount()))
+	}
+	h.analysisRevision++
 	// Keep already displayed lines readable, but mark the visible suffix for recomputation.
 	// An edit can change the state of every following line until the grammar converges; only
-	// the bounded pinned range is needed for the next frame, while checkpoint work continues
-	// in the background.
+	// the bounded pinned range is needed for the next frame. Live views do no further scan.
 	if h.syntax != nil && h.prepared && h.preparedGen != h.gen {
 		for _, span := range h.cache.pins {
 			first, last := max(startLine, span.First), min(span.Last, text.LineCount()-1)
@@ -355,6 +377,11 @@ func (h *Highlighter) PrepareRanges(visible, prefetch []LineRange) {
 	}
 	h.prepared, h.preparedGen = true, h.gen
 	h.cache.pins = append(h.cache.pins[:0], merged...)
+	if !h.fullDocument {
+		h.cancelLocked()
+		h.cache.dropOffscreenRequests()
+		h.analysisRevision++
+	}
 	if h.syntax != nil && !h.closed {
 		for _, span := range h.cache.pins {
 			for line := span.First; line <= span.Last; line++ {
@@ -497,6 +524,9 @@ func (h *Highlighter) guessState(text rope.Rope, line int) *textmate.StateStack 
 	}
 	h.guess = h.guess[:0]
 	for l := line - 1; indent > 0 && l >= 0 && line-l <= guessWalkLimit; l-- {
+		if h.ui.ctx != nil && h.ui.ctx.Err() != nil {
+			return nil
+		}
 		if ind := indentOf(text, l); ind >= 0 && ind < indent {
 			h.guess = append(h.guess, l)
 			indent = ind
@@ -504,6 +534,9 @@ func (h *Highlighter) guessState(text rope.Rope, line int) *textmate.StateStack 
 	}
 	var state *textmate.StateStack
 	for i := len(h.guess) - 1; i >= 0; i-- {
+		if h.ui.ctx != nil && h.ui.ctx.Err() != nil {
+			return state
+		}
 		h.ui.out = h.ui.out[:0]
 		state = h.ui.tokenize(text, h.guess[i], state)
 	}
@@ -547,7 +580,8 @@ func (h *Highlighter) hasWorkLocked() bool {
 	if h.processing {
 		return true
 	}
-	return h.reset || len(h.edits) != 0 || h.cp.firstDirty < len(h.cp.lines) || h.cache.pending != 0
+	return h.reset || len(h.edits) != 0 || h.fullDocument && h.cp.firstDirty < len(h.cp.lines) ||
+		h.collectCandidates && !h.fullDocument && h.viewport.revision != h.analysisRevision || h.cache.pending != 0
 }
 
 func (h *Highlighter) kickLocked() {
@@ -588,6 +622,9 @@ func (h *Highlighter) applyEdits(edits []highlightEdit) {
 // appends edits and cancels the snapshot, so neither moving checkpoints nor matching can
 // hold up drawing. At most one worker calls step at a time.
 func (h *Highlighter) step() bool {
+	if !h.fullDocument {
+		return h.stepViewport()
+	}
 	h.mu.Lock()
 	if h.closed || h.syntax == nil || !h.hasWorkLocked() {
 		h.running = false
@@ -741,8 +778,8 @@ func (h *Highlighter) step() bool {
 	return more
 }
 
-// Wait blocks a background snapshot consumer until its requested colors and checkpoints
-// are ready. UI callers use Prepare/Line instead; cancellation and closure are bounded.
+// Wait blocks a background consumer until requested colors are ready. Explicit snapshot
+// analysis additionally waits for its checkpoints. UI callers use Prepare/Line instead; cancellation and closure are bounded.
 func (h *Highlighter) Wait(ctx context.Context) error {
 	for {
 		h.mu.Lock()

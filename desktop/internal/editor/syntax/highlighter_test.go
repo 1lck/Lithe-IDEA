@@ -60,7 +60,7 @@ func testHighlighter(s *Syntax, text rope.Rope, cacheLines int, changes *[][2]in
 	if changes != nil {
 		options.OnChange = func(first, last int) { *changes = append(*changes, [2]int{first, last}) }
 	}
-	return newHighlighter(s, text, options, false)
+	return newSnapshotHighlighter(s, text, options)
 }
 
 // drain runs the background work to its end and returns how many steps it took.

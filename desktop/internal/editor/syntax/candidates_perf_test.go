@@ -16,7 +16,7 @@ func BenchmarkEditorSyntaxCandidates(b *testing.B) {
 		if text.Len() > RainbowBracketMaxBytes {
 			text = text.Delete(RainbowBracketMaxBytes, text.Len())
 		}
-		h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1, CollectCandidates: true}, false)
+		h := newSnapshotHighlighter(s, text, HighlighterOptions{LineLimit: -1, CollectCandidates: true})
 		b.Cleanup(h.Close)
 		drain(b, h)
 		// Editing the same early line at both sizes keeps the tokenization work comparable.
