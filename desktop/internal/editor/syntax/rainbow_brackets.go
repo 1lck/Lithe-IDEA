@@ -33,7 +33,7 @@ func RainbowCandidates(ctx context.Context, text rope.Rope, language *Syntax, wa
 	if language == nil || text.Len() > RainbowBracketMaxBytes || !wantBrackets && !wantVariables {
 		return nil, nil
 	}
-	h := newHighlighter(language, text, HighlighterOptions{LineLimit: -1, CollectCandidates: true}, false)
+	h := newSnapshotHighlighter(language, text, HighlighterOptions{LineLimit: -1, CollectCandidates: true})
 	defer h.Close()
 	for h.step() {
 		if ctx.Err() != nil {

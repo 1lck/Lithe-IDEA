@@ -3,133 +3,120 @@ package workbench
 import (
 	"context"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
-// This file is the History tab's session viewer: a recorded session read page by page through
-// Core, which hands the agent's plugin only whole lines of the file. What it shows lives in
-// memory only and is never logged.
+// This file reads recorded sessions page by page through Core, which hands the agent's plugin
+// only whole lines of the session file. Each page folds into a conversation's transcript the way
+// live events do (agents/recorded.go), so a recorded turn shows with the rows of a live one: the
+// History tab's session viewer is an ended conversation of recorded turns, and a resumed
+// conversation shows its record before its live turns. What it shows lives in memory only and is
+// never logged.
 
-const (
-	// agentRecordPage is how many bytes of a session file one page reads, well below the 1 MiB
-	// a plugin may answer.
-	agentRecordPage = 256 << 10
-	// agentRecordMaxPage is the largest page asked for when one line is longer than a page; Core
-	// reads at most 16 MiB at once.
-	agentRecordMaxPage = 16 << 20
-	// agentRecordReadsPerLoad bounds the reads one load makes while the pages hold no message.
-	agentRecordReadsPerLoad = 8
-	// agentRecordMaxMessages bounds the messages the viewer keeps.
-	agentRecordMaxMessages = 5000
-	// agentRecordMaxText bounds the text one message row shows.
-	agentRecordMaxText = agents.MaxEntryBytes
-)
-
-// agentRecord is the recorded session the History tab shows in place of its list.
+// agentRecord is the paging state of one recorded session folded into conversation.
 type agentRecord struct {
-	agent     string
-	pluginID  string
-	agentID   string
-	sessionID string
-	title     string
-	// path is the session file read and size how many bytes of it the cache has read.
-	path string
-	size uint64
-	// start is where the viewer began, past zero when a search hit opened it; whole is the
-	// session the hit belongs to, read from its start by "View from the Start".
+	agent, pluginID, agentID, sessionID, title, cwd string
+	path                                            string
+	// size is how much of the file the cache had read when the session was listed, and
+	// generation which version of the file that was; Core refuses a page of another version.
+	size       uint64
+	generation int64
+	// start is where the viewer opened: the file's end, or a search hit's line.
 	start uint64
+	// low and next are the cursors before the first and after the last page folded.
+	low, next uint64
+	// whole is the listed session of a viewer opened at a search hit, which View from the Start
+	// opens; hit is the hit while its session is being listed.
 	whole *agents.RecordedSession
-	// next is where the next page starts.
-	next uint64
-
-	loading bool
-	// done is set once the pages reached size, or what follows cannot be read.
-	done     bool
-	changed  bool
-	tooLong  bool
-	limited  bool
-	failure  string
-	messages []agents.RecordedMessage
-	// selections keeps each message's text selection, by its index.
-	selections []*ui.TextSelectionState
-	list       ui.ListState
-	// generation discards the answer of a load a newer one replaced.
-	generation uint64
+	hit   *agents.SearchHit
+	// conversation is the conversation the pages fold into; viewer says it is the History tab's
+	// session viewer rather than a resumed conversation.
+	conversation *agentConversation
+	viewer       bool
+	// read says a page was folded; loading that a read runs, before in which direction.
+	loading, before, read bool
+	changed, tooLong      bool
+	failure               string
+	// serial numbers the reads, so a reply to a replaced read is dropped.
+	serial uint64
+	// keep is the serial of the entry that was first before an earlier page was folded in front
+	// of it; keepPending asks the next paint to scroll it back to the top of the list.
+	keep        uint64
+	keepPending bool
+	// earlierShown and laterShown say the last paint showed the row before the earliest page or
+	// after the last one: scrolling to either edge reads the next page there, as a chat does.
+	earlierShown, laterShown bool
+	// atTop counts the paints in a row that showed the top edge: a list opening at its end
+	// lays out its first rows on the paint before it settles there.
+	atTop int
 }
 
-// agentRecordPages is what one load read: the messages, where the next page starts and why
-// reading stopped.
-type agentRecordPages struct {
-	messages []agents.RecordedMessage
-	next     uint64
-	changed  bool
-	tooLong  bool
-	err      error
+func newAgentRecord(session agents.RecordedSession) *agentRecord {
+	return &agentRecord{agent: session.Agent, pluginID: session.PluginID, agentID: session.AgentID,
+		sessionID: session.SessionID, title: session.Title, cwd: session.Cwd, path: session.Path,
+		size: session.ReadBytes, generation: session.Generation}
 }
 
-// openRecordedSession shows a recorded session from its start.
+// recordViewer makes record the History tab's viewer: an ended conversation of the record's
+// agent whose transcript holds only recorded turns.
+func (a *App) recordViewer(record *agentRecord) *agentRecord {
+	var agent agents.CatalogAgent
+	for _, each := range a.agentsView.catalog {
+		if each.Key() == record.agent {
+			agent = each
+			break
+		}
+	}
+	transcript := agents.NewTranscript("", record.pluginID, record.agentID)
+	transcript.AgentSessionID = record.sessionID
+	transcript.Exit = &agents.Exit{Reason: "recorded"}
+	record.conversation = &agentConversation{agent: agent, transcript: transcript, resumed: true, title: record.title, history: record}
+	record.viewer = true
+	return record
+}
+
+// openRecordedSession shows a recorded session from its end, as its conversation was left.
 func (a *App) openRecordedSession(p *project, session agents.RecordedSession) {
 	a.performed("agents.history.view", surfaceButton)
-	record := &agentRecord{
-		agent: session.Agent, pluginID: session.PluginID, agentID: session.AgentID,
-		sessionID: session.SessionID, title: session.Title, path: session.Path, size: session.ReadBytes,
-	}
+	record := a.recordViewer(newAgentRecord(session))
+	record.start, record.low, record.next = record.size, record.size, record.size
 	a.agentsView.history.record = record
-	a.loadRecordPages(p, record)
+	a.loadRecordPage(p, record, true)
 }
 
-// openRecordedHit shows the session of a search hit from the hit on. The hit's session is
-// listed first: its title, and how much of the file the cache has read when the hit is in the
-// session's file; a hit in another file of the session is read alone.
+// openRecordedHit shows the session of a search hit from the hit on. The hit carries how much of
+// its file the cache had read and which version of the file that was; the session is listed for
+// its title and for View from the Start when the hit is in the session's own file.
 func (a *App) openRecordedHit(p *project, hit agents.SearchHit) {
 	kernel := a.agentKernel
 	if kernel == nil || p == nil {
 		return
 	}
 	a.performed("agents.history.viewHit", surfaceButton)
-	record := &agentRecord{
+	record := a.recordViewer(&agentRecord{
 		agent: hit.Agent, pluginID: hit.PluginID, agentID: hit.AgentID, sessionID: hit.SessionID,
-		path: hit.Path, start: hit.Range.Start, next: hit.Range.Start, size: hit.Range.End, loading: true,
-	}
+		path: hit.Path, size: max(hit.ReadBytes, hit.Range.End), generation: hit.Generation,
+		start: hit.Range.Start, low: hit.Range.Start, next: hit.Range.Start, hit: &hit,
+	})
 	a.agentsView.history.record = record
-	record.generation++
-	generation := record.generation
+	a.loadRecordPage(p, record, false)
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		sessions, err := kernel.List(ctx, agents.ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
-		var whole *agents.RecordedSession
-		size := hit.Range.End
-		if err == nil && len(sessions) > 0 {
-			whole = &sessions[0]
-			if whole.Path == hit.Path && whole.ReadBytes > size {
-				size = whole.ReadBytes
-			}
-		}
-		var pages agentRecordPages
-		if err == nil {
-			pages = readRecordPages(ctx, kernel, hit.Agent, hit.Path, hit.Range.Start, size)
-		}
 		return func(a *App) {
-			if a.agentsView.history.record != record || record.generation != generation {
+			if a.agentsView.history.record != record || err != nil || len(sessions) == 0 {
 				return
 			}
-			if err != nil {
-				record.loading = false
-				a.backgroundFailed("agents_record", err)
-				record.failure = a.agentFailure(err)
-				return
+			whole := sessions[0]
+			record.title, record.cwd = whole.Title, whole.Cwd
+			record.conversation.title = whole.Title
+			if whole.Path == hit.Path {
+				record.whole = &whole
 			}
-			record.whole, record.size = whole, size
-			if whole != nil {
-				record.title = whole.Title
-			}
-			a.applyRecordPages(record, pages)
 		}
 	})
 }
@@ -139,7 +126,10 @@ func (a *App) viewRecordFromStart(p *project, record *agentRecord) {
 	if record.whole == nil {
 		return
 	}
-	a.openRecordedSession(p, *record.whole)
+	a.performed("agents.history.view", surfaceButton)
+	whole := a.recordViewer(newAgentRecord(*record.whole))
+	a.agentsView.history.record = whole
+	a.loadRecordPage(p, whole, false)
 }
 
 // closeRecord goes back to the History tab's list.
@@ -147,107 +137,228 @@ func (a *App) closeRecord() {
 	a.agentsView.history.record = nil
 }
 
-// loadRecordPages reads the next pages of the session shown, until they hold a message.
-func (a *App) loadRecordPages(p *project, record *agentRecord) {
+// recordHasEarlier reports whether the record has messages before the first page folded that
+// the conversation can show.
+func (record *agentRecord) recordHasEarlier() bool {
+	return record.low > 0 && !record.changed && !record.tooLong
+}
+
+// recordHasLater reports whether the record has messages after the last page folded.
+func (record *agentRecord) recordHasLater() bool {
+	return record.viewer && record.next < record.size && !record.changed && !record.tooLong
+}
+
+// recordRoom reports whether the conversation can show another page of its record. The viewer
+// always can: a full viewer starts again from the page it reads.
+func (record *agentRecord) recordRoom() bool {
+	t := record.conversation.transcript
+	return record.viewer || (t.Dropped == 0 && t.HasRoomForRecord())
+}
+
+// loadRecordPage asks Core for the page before the first or after the last page folded. A
+// failure waits for Retry; the serial drops a reply to a closed or replaced read.
+func (a *App) loadRecordPage(p *project, record *agentRecord, before bool) {
 	kernel := a.agentKernel
-	if kernel == nil || p == nil || record.loading || record.done {
+	if kernel == nil || p == nil || record.loading || record.changed || record.tooLong || !record.recordRoom() {
 		return
 	}
-	if record.next >= record.size {
-		record.done = true
+	if !record.viewer && record.path == "" {
+		a.retryRecordMetadata(p, record)
 		return
 	}
-	record.loading, record.failure = true, ""
-	record.generation++
-	generation := record.generation
-	agent, path, next, size := record.agent, record.path, record.next, record.size
+	cursor := record.next
+	if before {
+		cursor = record.low
+	}
+	if before && cursor == 0 || !before && cursor >= record.size {
+		return
+	}
+	record.loading, record.failure, record.before = true, "", before
+	record.serial++
+	serial := record.serial
+	agent, path, size, generation := record.agent, record.path, record.size, record.generation
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
-		pages := readRecordPages(ctx, kernel, agent, path, next, size)
+		page, err := kernel.Page(ctx, agent, path, size, generation, cursor, before)
 		return func(a *App) {
-			if a.agentsView.history.record != record || record.generation != generation {
+			if !a.recordOpen(record) || record.serial != serial {
 				return
 			}
-			a.applyRecordPages(record, pages)
+			a.applyRecordPage(record, page, before, err)
 		}
 	})
 }
 
-// applyRecordPages adds what a load read to the session shown, on the window thread.
-func (a *App) applyRecordPages(record *agentRecord, pages agentRecordPages) {
+func (a *App) recordOpen(record *agentRecord) bool {
+	if a.agentsView.history.record == record {
+		return true
+	}
+	return slices.ContainsFunc(a.agentsView.conversations, func(c *agentConversation) bool { return c.history == record })
+}
+
+// applyRecordPage folds a page into the record's conversation: an earlier page in front of what
+// it shows, keeping the entry that was first at the top of the list, a later one after it.
+func (a *App) applyRecordPage(record *agentRecord, page agents.RecordPage, before bool, err error) {
 	record.loading = false
-	if pages.err != nil {
-		a.backgroundFailed("agents_record", pages.err)
-		record.failure = a.agentFailure(pages.err)
+	if err != nil {
+		a.backgroundFailed("agents_record", err)
+		record.failure = a.agentFailure(err)
 		return
 	}
-	room := agentRecordMaxMessages - len(record.messages)
-	if len(pages.messages) > room {
-		pages.messages = pages.messages[:room]
-		record.limited = true
+	record.changed, record.tooLong = page.Changed, page.TooLong
+	if page.Changed || page.TooLong {
+		return
 	}
-	record.messages = append(record.messages, pages.messages...)
-	record.next = pages.next
-	record.changed, record.tooLong = pages.changed, pages.tooLong
-	record.done = record.limited || pages.changed || pages.tooLong || record.next >= record.size
+	if page.End <= page.Start {
+		// An empty snapshot is a successful read; an empty page short of an edge means the
+		// line there could not be read.
+		if before {
+			record.tooLong = record.low > 0
+		} else {
+			record.tooLong = record.next < record.size
+		}
+		record.read = true
+		return
+	}
+	conversation := record.conversation
+	t := conversation.transcript
+	if record.viewer && !t.HasRoomForRecord() {
+		// The viewer holds a bounded part of the session: it starts again from this page,
+		// which can read on in either direction.
+		fresh := agents.NewTranscript("", t.PluginID, t.AgentID)
+		fresh.AgentSessionID, fresh.Exit = t.AgentSessionID, t.Exit
+		conversation.transcript = fresh
+		t = fresh
+		record.low, record.next = page.Start, page.End
+		record.read = false
+		conversation.list = ui.ListState{}
+	}
+	if !record.read && record.viewer {
+		// The list laid out only its loading row; the first page opens it afresh, at its end
+		// or at the search hit.
+		conversation.list = ui.ListState{}
+		if record.start == record.size {
+			conversation.list.ScrollToEnd()
+		}
+	}
+	if before {
+		if record.read && len(t.Entries) > 0 {
+			record.keep, record.keepPending = t.Entries[0].Serial, true
+		}
+		t.PrependRecorded(page.Messages)
+		record.low = page.Start
+		if !record.read {
+			record.next = page.End
+		}
+	} else {
+		t.AppendRecorded(page.Messages)
+		record.next = page.End
+		if !record.read {
+			record.low = page.Start
+		}
+	}
+	record.read = true
+	conversation.timeRecordedTurns()
 }
 
-// readRecordPages reads a session file from next on, agentRecordPage bytes at a time; see
-// readRecordSpans.
-func readRecordPages(ctx context.Context, kernel *agents.Client, agent, path string, next, size uint64) agentRecordPages {
-	return readRecordSpans(ctx, kernel, agent, path, next, size, agentRecordPage)
-}
-
-// readRecordSpans reads a session file from next on, span bytes at a time, until a read holds a
-// message, the reads reach size or agentRecordReadsPerLoad reads were made. A read that lies
-// inside one line is asked again four times larger, up to agentRecordMaxPage.
-func readRecordSpans(ctx context.Context, kernel *agents.Client, agent, path string, next, size, span uint64) agentRecordPages {
-	pages := agentRecordPages{next: next}
-	page := span
-	for range agentRecordReadsPerLoad {
-		if pages.next >= size || len(pages.messages) > 0 {
-			break
-		}
-		end := min(pages.next+page, size)
-		result, err := kernel.Read(ctx, agent, path, agents.ByteRange{Start: pages.next, End: end})
-		if err != nil {
-			pages.err = err
-			return pages
-		}
-		if result.Changed {
-			pages.changed = true
-			return pages
-		}
-		if result.End <= pages.next {
-			if end >= size || page >= agentRecordMaxPage {
-				pages.tooLong = true
-				return pages
-			}
-			page = min(page*4, agentRecordMaxPage)
+// timeRecordedTurns notes when each recorded turn started and ended from the times its messages
+// were written, so its worked line says how long it took as a live turn's does.
+func (conversation *agentConversation) timeRecordedTurns() {
+	for _, entry := range conversation.transcript.Entries {
+		if !agents.RecordedTurn(entry.Turn) || entry.AtMs <= 0 {
 			continue
 		}
-		page = span
-		pages.next = min(result.End, end)
-		pages.messages = append(pages.messages, result.Messages...)
+		if conversation.turnTimes == nil {
+			conversation.turnTimes = map[uint64]agentTurnTime{}
+		}
+		at := time.UnixMilli(entry.AtMs)
+		times := conversation.turnTimes[entry.Turn]
+		if times.started.IsZero() || at.Before(times.started) {
+			times.started = at
+		}
+		if at.After(times.ended) {
+			times.ended = at
+		}
+		conversation.turnTimes[entry.Turn] = times
 	}
-	return pages
 }
 
-// selection is the text selection of the message at index, made when the message is first
-// drawn.
-func (record *agentRecord) selection(index int) *ui.TextSelectionState {
-	for len(record.selections) <= index {
-		record.selections = append(record.selections, nil)
+// keepRecordRow scrolls the row of the entry that was first before an earlier page came in back
+// to the top of the list, so reading on upward does not jump.
+func (conversation *agentConversation) keepRecordRow(list *ui.ListState) {
+	record := conversation.history
+	if record == nil || !record.keepPending {
+		return
 	}
-	if record.selections[index] == nil {
-		record.selections[index] = &ui.TextSelectionState{}
+	record.keepPending = false
+	entries := conversation.transcript.Entries
+	at := slices.IndexFunc(entries, func(entry agents.Entry) bool { return entry.Serial == record.keep })
+	if at < 0 {
+		return
 	}
-	return record.selections[index]
+	for i, row := range conversation.rows {
+		switch row.kind {
+		case agentRowRecordBefore, agentRowRecordAfter, agentRowGap, agentRowWorking, agentRowActions:
+			continue
+		case agentRowWorked:
+			if row.from <= at && at < row.from+row.count && !conversation.unfolded[row.turn] {
+				list.ScrollTo(i, ui.ListStart)
+				return
+			}
+			continue
+		}
+		if row.entry == at {
+			list.ScrollTo(i, ui.ListStart)
+			return
+		}
+	}
+}
+
+// endAgentRecordFrame reads the next page at the edge the paint showed of the viewer or of the
+// conversation shown: the earlier one first, which keeps the row that was first in its place.
+func (a *App) endAgentRecordFrame() {
+	p := a.project
+	if p == nil {
+		return
+	}
+	records := []*agentRecord{a.agentsView.history.record}
+	for _, conversation := range a.agentsView.conversations {
+		records = append(records, conversation.history)
+	}
+	for _, record := range records {
+		if record == nil || !record.earlierShown && !record.laterShown {
+			continue
+		}
+		// The paint declares the edge rows it lays out; only one the list shows after laying out,
+		// not one on the first paint before it follows the end, reads a page.
+		first, last := record.conversation.list.Visible()
+		rows := len(record.conversation.rows)
+		if record.earlierShown && first == 0 {
+			record.atTop++
+		} else {
+			record.atTop = 0
+		}
+		earlier := record.atTop >= 2
+		later := record.laterShown && last == rows-1
+		record.earlierShown, record.laterShown = false, false
+		if !earlier && !later {
+			continue
+		}
+		if record.loading || record.failure != "" || record.changed || record.tooLong {
+			continue
+		}
+		if earlier && record.recordHasEarlier() && record.recordRoom() {
+			a.loadRecordPage(p, record, true)
+		} else if !earlier && record.viewer && record.recordHasLater() {
+			a.loadRecordPage(p, record, false)
+		}
+	}
 }
 
 // agentRecordPanel declares the session viewer: its header with the way back and the resume
-// button, then the messages read so far and what more there is.
+// button, then the session's turns as a conversation shows them.
 func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 	lang := a.language()
+	conversation := record.conversation
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Gap(4).Items(ui.Center).Children(func() {
 			if _, hit := a.toolIconButton(c.Part("back"), i18n.Shared(lang, "desktop.agents.record.back"), icons.ChevronLeft, false, false); hit {
@@ -259,58 +370,29 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 			}
 			ui.Text(c, title).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 			if _, hit := a.toolIconButton(c.Part("resume"), i18n.Shared(lang, "desktop.agents.history.resume"), icons.Play, false, !a.canResume(record.pluginID, record.agentID)); hit {
-				pluginID, agentID, id := record.pluginID, record.agentID, record.sessionID
-				c.After(func() { a.resumeRecorded(p, pluginID, agentID, id) })
+				c.After(func() {
+					a.resumeSessionRecord(p, agents.RecordedSession{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd})
+				})
 			}
 		})
-		if record.loading && len(record.messages) == 0 && record.failure == "" {
-			a.panelMessage(c.Part("loading"), i18n.Shared(lang, "desktop.agents.record.loading"), a.colors.Subtle)
-			return
+		conversation.pruneSelections()
+		conversation.layRows()
+		if conversation.list.Key == nil {
+			conversation.list.Key = conversation.rowKey
 		}
-		lead := 0
-		if record.start > 0 && record.whole != nil {
-			lead = 1
-		}
-		ui.List(c, &record.list, lead+len(record.messages)+1, func(row ui.ListRow) {
-			row.Element.FillWidth().PadX(10).PadY(5)
-			switch index := row.Index - lead; {
-			case index < 0:
-				if ui.Button(row.C.Key("from-start"), i18n.Shared(lang, "desktop.agents.record.fromStart")).Outline().Clicked() {
-					row.C.After(func() { a.viewRecordFromStart(p, record) })
+		ui.Container(c.Part("frame")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			tier := min(agentTierOf(c), agentTierComfortable)
+			ui.Row(c).Fill().Children(func() {
+				navigates := len(conversation.prompts) >= 2
+				if navigates && tier == agentTierCompact {
+					a.agentPromptNavigator(c.Part("navigator"), conversation, false)
 				}
-			case index < len(record.messages):
-				a.agentRecordRow(row.C, lang, record.messages[index], record.selection(index))
-			default:
-				a.agentRecordFooter(row.C, p, lang, record)
-			}
-		}).Label(i18n.Shared(lang, "desktop.agents.record.messages")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth()
-	})
-}
-
-// agentRecordRow declares one recorded message: who spoke and when, which stays out of a copy,
-// then its words.
-func (a *App) agentRecordRow(c ui.C, lang i18n.Language, message agents.RecordedMessage, selection *ui.TextSelectionState) {
-	small := a.theme.Metrics.FontSizeS
-	caption, color := agentRecordRole(lang, message), a.colors.Subtle
-	if message.Role == "user" {
-		color = a.colors.Accent
-	}
-	if message.AtMs > 0 {
-		caption += " · " + time.UnixMilli(message.AtMs).Local().Format("2006-01-02 15:04")
-	}
-	text := agents.Clip(message.Text, agentRecordMaxText)
-	ui.TextSelectionArea(c, selection).FillWidth().Gap(3).Children(func() {
-		ui.Column(c).Unselectable().Children(func() {
-			ui.Text(c, caption).FontSize(small).Weight(gfx.WeightSemibold).Color(color).Ellipsis()
+				a.agentTranscriptView(c.Part("transcript"), p, conversation, tier)
+				if navigates && tier != agentTierCompact {
+					a.agentPromptNavigator(c.Part("navigator"), conversation, true)
+				}
+			})
 		})
-		switch message.Role {
-		case "thought":
-			ui.Wrap(c, text).FontSize(small).Color(a.colors.Subtle)
-		case "tool":
-			ui.Wrap(c, text).FontSize(small).Mono().Color(a.colors.Subtle)
-		default:
-			ui.Wrap(c, text).Color(a.colors.Text)
-		}
 	})
 }
 
@@ -332,48 +414,64 @@ func agentRecordRole(lang i18n.Language, message agents.RecordedMessage) string 
 	return i18n.Shared(lang, "desktop.agents.record.agent")
 }
 
-// agentRecordFooter declares the row after the messages: the button that reads more, or why
-// there is no more, or what failed.
-func (a *App) agentRecordFooter(c ui.C, p *project, lang i18n.Language, record *agentRecord) {
+// agentRecordEdge declares the row before the record's first page, or the viewer's row after its
+// last: why the record stops there, or the way to read on. Showing the row after the last page
+// reads the next one.
+func (a *App) agentRecordEdge(c ui.C, p *project, record *agentRecord, before bool) {
+	lang := a.language()
 	small := a.theme.Metrics.FontSizeS
-	ui.Column(c).FillWidth().Gap(6).Items(ui.Start).Children(func() {
-		note := func(words string, color gfx.Color) {
-			ui.Wrap(c, words).FontSize(small).Color(color)
+	ui.Column(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+		if before && record.viewer && record.start > 0 && record.whole != nil {
+			if ui.Button(c.Key("from-start"), i18n.Shared(lang, "desktop.agents.record.fromStart")).Outline().Clicked() {
+				c.After(func() { a.viewRecordFromStart(p, record) })
+			}
 		}
 		switch {
-		case record.failure != "":
-			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.record.failed", map[string]string{"reason": record.failure})).FontSize(small).Color(a.colors.Warning)
 		case record.changed:
-			note(i18n.Shared(lang, "desktop.agents.record.changed"), a.colors.Warning)
-			if ui.Button(c.Key("sync"), i18n.Shared(lang, "desktop.agents.history.sync")).Outline().Clicked() {
-				c.After(func() {
-					a.performed("agents.history.sync", surfaceButton)
-					a.closeRecord()
-					a.refreshAgentHistory(p)
-				})
+			if record.before != before {
+				return
+			}
+			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.changed")).FontSize(small).Color(a.colors.Warning).TextCenter()
+			if ui.Button(c.Key("refresh"), i18n.Shared(lang, "desktop.agents.history.refresh")).Outline().Clicked() {
+				c.After(func() { a.refreshRecordHistory(p) })
 			}
 			return
-		case record.limited:
-			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.record.limit", map[string]string{"count": strconv.Itoa(agentRecordMaxMessages)})).FontSize(small).Color(a.colors.Subtle)
-			return
 		case record.tooLong:
-			note(i18n.Shared(lang, "desktop.agents.record.tooLong"), a.colors.Subtle)
+			if record.before != before {
+				return
+			}
+			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.tooLong")).FontSize(small).Color(a.colors.Warning).TextCenter()
 			return
-		case record.done && len(record.messages) == 0:
-			note(i18n.Shared(lang, "desktop.agents.record.empty"), a.colors.Subtle)
+		case record.failure != "" && record.before == before:
+			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.record.failed", map[string]string{"reason": record.failure})).FontSize(small).Color(a.colors.Warning).TextCenter()
+			if ui.Button(c.Key("retry"), i18n.Shared(lang, "desktop.agents.history.retry")).Outline().Clicked() {
+				c.After(func() { a.loadRecordPage(p, record, before) })
+			}
 			return
-		case record.done:
+		case record.loading && record.before == before:
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
 			return
 		}
-		if record.loading {
-			note(i18n.Shared(lang, "desktop.agents.record.loading"), a.colors.Subtle)
+		if before {
+			if !record.recordHasEarlier() {
+				return
+			}
+			if !record.recordRoom() {
+				ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.full")).FontSize(small).Color(a.colors.Subtle).TextCenter()
+				return
+			}
+			// Scrolling up to here, by pointer or keyboard, reads the page before.
+			record.earlierShown = true
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
 			return
 		}
-		if ui.Button(c.Key("more"), i18n.Shared(lang, "desktop.agents.record.loadMore")).Outline().Clicked() {
-			c.After(func() {
-				a.performed("agents.history.loadMore", surfaceButton)
-				a.loadRecordPages(p, record)
-			})
+		if record.recordHasLater() {
+			record.laterShown = true
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
+			return
+		}
+		if record.read && len(record.conversation.transcript.Entries) == 0 && !record.loading {
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.empty")).FontSize(small).Color(a.colors.Subtle)
 		}
 	})
 }

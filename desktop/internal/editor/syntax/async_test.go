@@ -23,7 +23,7 @@ func (s *countingTokenSource) TokenizeLine(dst []textmate.Token, line []byte, st
 
 func TestHighlighterForegroundNeverTokenizes(t *testing.T) {
 	text := rope.FromString("package main\nvar answer = 42\n")
-	h := testHighlighter(testSyntax(t, "go"), text, 0, nil)
+	h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{LineLimit: -1}, false)
 	defer h.Close()
 	ui := &countingTokenSource{lineTokenSource: h.ui.tz}
 	h.ui.tz = ui
@@ -52,9 +52,10 @@ func (s *gatedTokenSource) TokenizeLine(dst []textmate.Token, line []byte, state
 
 func TestHighlighterBlockedWorkerDoesNotBlockEditOrPublishStaleTokens(t *testing.T) {
 	text := rope.FromString("var answer = 42\n")
-	h := testHighlighter(testSyntax(t, "go"), text, 0, nil)
-	gate := &gatedTokenSource{lineTokenSource: h.worker.tz, started: make(chan struct{}), release: make(chan struct{})}
-	h.worker.tz = gate
+	h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{LineLimit: -1}, false)
+	gate := &gatedTokenSource{lineTokenSource: h.ui.tz, started: make(chan struct{}), release: make(chan struct{})}
+	h.ui.tz = gate
+	h.Prepare(0, 1)
 	done := make(chan struct{})
 	go func() { defer close(done); h.step() }()
 	t.Cleanup(func() {

@@ -488,32 +488,32 @@ func TestInstalledPermissionsKeepsEachEntryToOneLine(t *testing.T) {
 	// The declaration is colored as the editor colors JSON: the property's name, its string
 	// value and the punctuation between them each take their own color.
 	const entry = `"buildSystemID": "fixture",`
-	snapshot := d.driver.Snapshot()
-	var line *gfx.Text
-	for i := range snapshot.Texts {
-		if strings.Contains(snapshot.Texts[i].Value, entry) {
-			line = &snapshot.Texts[i]
-		}
-	}
-	if line == nil {
-		t.Fatal("the opened program does not show its declaration")
-	}
-	colorAt := func(at int) gfx.Color {
-		t.Helper()
-		offset := 0
-		for _, run := range snapshot.Runs[line.RunFirst : line.RunFirst+line.RunCount] {
-			if offset += int(run.Bytes); at < offset {
-				return run.Color
+	d.until("the opened JSON declaration to be highlighted", func() bool {
+		snapshot := d.driver.Snapshot()
+		var line *gfx.Text
+		for i := range snapshot.Texts {
+			if strings.Contains(snapshot.Texts[i].Value, entry) {
+				line = &snapshot.Texts[i]
 			}
 		}
-		t.Fatalf("no run of %q covers byte %d", line.Value, at)
-		return gfx.Color{}
-	}
-	start := strings.Index(line.Value, entry)
-	name, colon, value := colorAt(start+1), colorAt(start+len(`"buildSystemID"`)), colorAt(start+len(`"buildSystemID": "`))
-	if name == value || name == colon || value == colon {
-		t.Fatalf("%q is not highlighted: the name is %+v, the colon %+v and the value %+v", line.Value, name, colon, value)
-	}
+		if line == nil {
+			return false
+		}
+		colorAt := func(at int) gfx.Color {
+			t.Helper()
+			offset := 0
+			for _, run := range snapshot.Runs[line.RunFirst : line.RunFirst+line.RunCount] {
+				if offset += int(run.Bytes); at < offset {
+					return run.Color
+				}
+			}
+			t.Fatalf("no run of %q covers byte %d", line.Value, at)
+			return gfx.Color{}
+		}
+		start := strings.Index(line.Value, entry)
+		name, colon, value := colorAt(start+1), colorAt(start+len(`"buildSystemID"`)), colorAt(start+len(`"buildSystemID": "`))
+		return name != value && name != colon && value != colon
+	})
 	d.click("buildSystem fixture")
 	d.pump()
 	if declared() {

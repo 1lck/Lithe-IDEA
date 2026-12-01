@@ -7,12 +7,15 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 )
 
-// CandidateSnapshot holds a bounded prefix. Reasons describe why the remaining suffix
+// CandidateSnapshot holds a bounded set of analyzed source ranges. Reasons describe why the remaining suffix
 // cannot be trusted; the owning workbench records each degradation at its boundary.
 type CandidateSnapshot struct {
 	Brackets  []Bracket
 	Variables []Variable
 	Reasons   []string
+	// BracketGroups contains start indices of disjoint analyzed regions. Pairing must
+	// restart at each group, because unvisited gaps can contain arbitrary delimiters.
+	BracketGroups []int
 }
 
 type candidatePart struct {
@@ -87,9 +90,12 @@ func (c *candidateIndex) bound(cp *checkpoints, from int) {
 	}
 }
 
-// Candidates waits for the same highlighter worker that colors the document. It never
-// tokenizes or holds the UI lock while aggregating document-wide declarations and ranges.
+// Candidates waits for already requested work on the same highlighter. A live view returns
+// only its pinned ranges and never asks for more tokenization. Snapshot analysis is explicit.
 func (h *Highlighter) Candidates(ctx context.Context, text rope.Rope) (CandidateSnapshot, error) {
+	if !h.fullDocument {
+		return h.viewportCandidates(ctx, text)
+	}
 	for {
 		h.mu.Lock()
 		if !h.text.Same(text) {

@@ -279,6 +279,7 @@ func (a *App) documentInput(p *project, d *document) {
 		previousArea := d.lastArea
 		d.lastArea = dc.Rect
 		v.Paint(dc.Canvas, dc.Rect, a.editorLook())
+		a.syncViewportColorDecorations(p, d)
 		if prefs.InlayHints && previousArea != dc.Rect {
 			nextFirst, nextLast, ok := v.VisibleLineRange()
 			if ok && (!measured || first != nextFirst || last != nextLast) {

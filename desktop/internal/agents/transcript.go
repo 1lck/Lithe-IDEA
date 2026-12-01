@@ -55,6 +55,9 @@ type Entry struct {
 	// complete, its reason (cancelled, maxTokens, maxTurns, refused or failed).
 	Level string
 	Code  string
+	// AtMs is when a recorded message was written, zero for live entries and when the record
+	// does not say.
+	AtMs int64
 }
 
 // Permission is a permission request waiting for the user.
@@ -112,6 +115,9 @@ type Transcript struct {
 	index  map[string]int
 	bytes  int
 	serial uint64
+	// recordLow and recordHigh are the first and last turns given to recorded messages
+	// (recorded.go), zero before any.
+	recordLow, recordHigh uint64
 }
 
 // NewTranscript is an empty transcript of a session.

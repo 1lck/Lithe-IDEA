@@ -1367,8 +1367,8 @@
       ]
     },
     {
-      "id": "desktop.agents.record.loadMore",
-      "description": "Button that reads the next messages of a recorded session",
+      "id": "desktop.agents.record.full",
+      "description": "Message when a resumed conversation shows as much of its recorded session as it holds",
       "platforms": [
         "desktop"
       ]
@@ -2335,7 +2335,6 @@
       "desktop.agents.history.previewPrefix": "{role}:",
       "desktop.agents.record.back": "Back to History",
       "desktop.agents.record.loading": "Reading the session…",
-      "desktop.agents.record.loadMore": "Load More",
       "desktop.agents.record.fromStart": "View from the Start",
       "desktop.agents.record.messages": "Session messages",
       "desktop.agents.record.tool": "Tool",
@@ -2435,7 +2434,8 @@
       "desktop.agents.reason.questionNotPending": "This question is already answered or no longer available.",
       "desktop.agents.reason.invalidQuestionAnswer": "Answer every question using its offered choices or allowed text.",
       "desktop.agents.reason.inputNotQueued": "This input is no longer in the queue.",
-      "desktop.agents.reason.interactionBusy": "The agent is processing another action. Try again shortly."
+      "desktop.agents.reason.interactionBusy": "The agent is processing another action. Try again shortly.",
+      "desktop.agents.record.full": "Earlier messages of this session are not shown here. Open the session from History to read them."
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2614,7 +2614,6 @@
       "desktop.agents.history.previewPrefix": "{role}：",
       "desktop.agents.record.back": "返回历史",
       "desktop.agents.record.loading": "正在读取会话内容…",
-      "desktop.agents.record.loadMore": "加载更多",
       "desktop.agents.record.fromStart": "从头查看",
       "desktop.agents.record.messages": "会话消息",
       "desktop.agents.record.tool": "工具",
@@ -2714,7 +2713,8 @@
       "desktop.agents.reason.questionNotPending": "该问题已回答或已失效。",
       "desktop.agents.reason.invalidQuestionAnswer": "请逐项作答，使用提供的选项或允许的文字。",
       "desktop.agents.reason.inputNotQueued": "该内容已不在队列中。",
-      "desktop.agents.reason.interactionBusy": "Agent 正在处理其他操作，请稍后重试。"
+      "desktop.agents.reason.interactionBusy": "Agent 正在处理其他操作，请稍后重试。",
+      "desktop.agents.record.full": "这个会话更早的消息不在这里显示。从“历史”打开会话即可查看。"
     }
   }
 }
