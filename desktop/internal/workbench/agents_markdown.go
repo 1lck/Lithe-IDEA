@@ -72,6 +72,9 @@ type agentMarkdown struct {
 	// the highlight on its way, are for.
 	tokens      map[hoverCodeKey][]syntax.Token
 	highlighted uint64
+	// bare draws code blocks without their fill and border, for a view on a card of its own: the
+	// command of a step.
+	bare bool
 }
 
 const (
@@ -263,8 +266,12 @@ func (a *App) agentMarkdownLook() components.MarkdownLook {
 // paintAgentMarkdown draws the reply where the layout put its control, with its selection and
 // the hit regions of its links.
 func (a *App) paintAgentMarkdown(dc *ui.DrawContext, md *agentMarkdown) {
+	look := a.agentMarkdownLook()
+	if md.bare {
+		look.CodeFill, look.Line = gfx.Color{}, gfx.Color{}
+	}
 	md.view.Paint(dc.Canvas, components.MarkdownPaint{
-		Look: a.agentMarkdownLook(), X: dc.Rect.X, Y: dc.Rect.Y,
+		Look: look, X: dc.Rect.X, Y: dc.Rect.Y,
 		Links: md.input.Parts(), Selection: md.selection,
 	})
 }

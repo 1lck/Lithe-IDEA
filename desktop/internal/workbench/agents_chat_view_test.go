@@ -3,6 +3,7 @@ package workbench
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -391,23 +392,58 @@ func TestAgentPromptNavigatorScrollsToAPrompt(t *testing.T) {
 	}
 }
 
-// The line a completed turn folds under counts its steps and the files it changed, then says how
-// long it worked; the files are left out when it changed none, the time when it was not timed.
+// The line a completed turn folds under names the kinds of its steps once each, in the order each
+// kind first came, by the kind the protocol gives the tool call and never the tool's name, then
+// says how long it worked when it was timed. Replies are not steps.
 func TestAgentActivityLabel(t *testing.T) {
+	tool := func(kind string) agents.Entry { return agents.Entry{Kind: agents.EntryTool, ToolKind: kind} }
+	reply := agents.Entry{Kind: agents.EntryAssistant}
+	work := []agents.Entry{tool("read"), tool("search"), tool("execute"), reply, tool("edit"), tool("read"), tool("move")}
 	for _, tc := range []struct {
-		language     i18n.Language
-		steps, files int
-		took         time.Duration
-		timed        bool
-		want         string
+		language i18n.Language
+		steps    []agents.Entry
+		took     time.Duration
+		timed    bool
+		want     string
 	}{
-		{i18n.English, 5, 2, 42 * time.Second, true, "Explored 5 steps · Changed 2 files · 42s"},
-		{i18n.English, 1, 1, 0, false, "Explored 1 step · Changed 1 file"},
-		{i18n.English, 3, 0, 0, false, "Explored 3 steps"},
-		{i18n.Chinese, 3, 1, 0, false, "已探索 3 个步骤 · 修改 1 个文件"},
+		{i18n.English, work, 42 * time.Second, true, "Explored files, ran commands, edited files · 42s"},
+		{i18n.Chinese, work, 0, false, "已探索文件、运行命令、编辑文件"},
+		{i18n.English, []agents.Entry{tool("execute"), tool(""), {Kind: agents.EntryThought}}, 0, false, "Ran commands, used tools, thought"},
+		{i18n.English, []agents.Entry{reply}, 0, false, "Worked"},
+		{i18n.Chinese, []agents.Entry{tool("fetch")}, 0, false, "已查阅网页"},
 	} {
-		if got := agentActivityLabel(tc.language, tc.steps, tc.files, tc.took, tc.timed); got != tc.want {
+		if got := agentActivityLabel(tc.language, tc.steps, tc.took, tc.timed); got != tc.want {
 			t.Errorf("%v label = %q, want %q", tc.language, got, tc.want)
+		}
+	}
+}
+
+// A command goes into a fence longer than any run of backticks it holds, so the block shows the
+// command as written; the head of its step has it on one line.
+func TestAgentShellBlock(t *testing.T) {
+	if got := agentShellBlock("go test ./..."); got != "```bash\ngo test ./...\n```\n" {
+		t.Errorf("block = %q", got)
+	}
+	if got := agentShellBlock("echo ```x```"); got != "````bash\necho ```x```\n````\n" {
+		t.Errorf("block of a command with backticks = %q", got)
+	}
+	if got := agentOneLine("git status &&\n\tgit log  -1"); got != "git status && git log -1" {
+		t.Errorf("one line = %q", got)
+	}
+}
+
+// The prompt before a command names its folder as a shell does, shortened under the home folder.
+func TestAgentPromptFolder(t *testing.T) {
+	home := filepath.FromSlash("/Users/me")
+	for root, want := range map[string]string{
+		"/Users/me":                   "~",
+		"/Users/me/shop":              "~/shop",
+		"/Users/me/Dev/OpenRes/Lithe": "~/…/Lithe",
+		"/opt/work/shop":              "shop",
+		"/Users/meadow/shop":          "shop",
+	} {
+		if got := agentPromptFolder(filepath.FromSlash(root), home); got != want {
+			t.Errorf("prompt folder of %s = %q, want %q", root, got, want)
 		}
 	}
 }
@@ -457,7 +493,10 @@ func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	conversation.agent = sampleAgentConversation().agent
 	conversation.prompt = "a draft"
 	h, kernel := showAgentConversationWith(t, conversation)
-	h.shownText("Explored 5 steps · Changed 1 file · 17m 7s")
+	h.shownText("· 17m 7s")
+	if !h.controlNamed("Thought, explored files, ran commands, edited files · 17m 7s") {
+		t.Fatal("the line the turn's work folds under is not named for what it did and how long it took")
+	}
 	h.shownText("Changed files (1)")
 
 	h.clickNamed("Regenerate")
