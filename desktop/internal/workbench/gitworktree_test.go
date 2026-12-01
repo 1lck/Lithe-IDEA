@@ -29,6 +29,24 @@ func newWorktreeRepository(t *testing.T) (string, string) {
 	return dir, resolved
 }
 
+func TestOwnCheckoutRootAcceptsTheCanonicalCurrentWorktree(t *testing.T) {
+	p := &project{root: filepath.Join(string(filepath.Separator), "link", "repo")}
+	p.git.status.RepositoryRoot = "."
+	p.worktrees.list = []core.GitWorktree{
+		{Path: filepath.Join(string(filepath.Separator), "real", "repo"), IsCurrent: true},
+		{Path: filepath.Join(string(filepath.Separator), "linked", "repo")},
+	}
+	if !p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "real", "repo")) {
+		t.Fatal("the canonical current worktree is not the project's checkout")
+	}
+	if !p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "link", "repo")) {
+		t.Fatal("the status repository root is not the project's checkout")
+	}
+	if p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "linked", "repo")) {
+		t.Fatal("a linked worktree is the project's checkout")
+	}
+}
+
 // openWorktrees opens dir and shows the Worktrees tab of the Git tool window until the
 // worktrees and their changes have been read.
 func (h *harness) openWorktrees(t *testing.T, dir string) *worktreeState {

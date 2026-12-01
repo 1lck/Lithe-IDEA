@@ -325,7 +325,7 @@ func (a *App) runRollback(p *project) {
 		}
 		return func(a *App) {
 			p.review.rollback = rollbackState{}
-			if err == nil && root == p.git.repositoryRoot(p.root) {
+			if err == nil && p.ownCheckoutRoot(root) {
 				p.lists.discardSelection(changes)
 			}
 			a.checkoutWritten(p, root)

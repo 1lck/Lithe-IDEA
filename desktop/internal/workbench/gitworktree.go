@@ -574,13 +574,26 @@ func (p *project) canCommitWorktree(path string, cs *commitState) bool {
 		cs.idle() && countStaged(entry.changes) > 0 && cs.message() != ""
 }
 
+// ownCheckoutRoot reports that root names the project's checkout. The worktree list names it by
+// its canonical path, which a symbolic link in the project's path makes different from the
+// repository root the status carries.
+func (p *project) ownCheckoutRoot(root string) bool {
+	if root == p.git.repositoryRoot(p.root) {
+		return true
+	}
+	for _, w := range p.worktrees.list {
+		if w.IsCurrent && w.Path == root {
+			return true
+		}
+	}
+	return false
+}
+
 // checkoutWritten reads again what a write in the checkout at root changed: the project's
 // status, and the changes of the worktree at root when its Changes tab read them.
 func (a *App) checkoutWritten(p *project, root string) {
 	a.reloadGit(p)
-	if root == p.git.repositoryRoot(p.root) {
-		// The list names the project's checkout by its canonical path, which a symbolic link
-		// in the project's path makes another.
+	if p.ownCheckoutRoot(root) {
 		for _, w := range p.worktrees.list {
 			if w.IsCurrent {
 				root = w.Path
