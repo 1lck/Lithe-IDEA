@@ -44,6 +44,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.error.exportChanged",
+      "description": "Usage CSV export failed: the recorded requests kept changing while they were read, so no file was written",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.error.failed",
       "description": "Library or usage command failed with a code that has no message of its own; {code} is that code",
       "platforms": [
@@ -2632,6 +2639,7 @@
       "desktop.aiWindow.dismiss": "Dismiss",
       "desktop.aiWindow.error.agentSkillExists": "The agent already has its own skill with this name.",
       "desktop.aiWindow.error.brokenLink": "The configuration file is a link that points to nothing.",
+      "desktop.aiWindow.error.exportChanged": "The records kept changing while exporting, so no file was saved. Try again.",
       "desktop.aiWindow.error.editNotApplied": "The plugin's edit didn't appear when the file was read back.",
       "desktop.aiWindow.error.failed": "Something went wrong ({code}).",
       "desktop.aiWindow.error.fileChanged": "The file changed while Lithe was writing it. Try again.",
@@ -2977,6 +2985,7 @@
       "desktop.aiWindow.dismiss": "关闭",
       "desktop.aiWindow.error.agentSkillExists": "Agent 已有同名的自有 Skill。",
       "desktop.aiWindow.error.brokenLink": "配置文件是一个指向不存在目标的链接。",
+      "desktop.aiWindow.error.exportChanged": "导出期间记录一直在变化，没有保存文件。请重试。",
       "desktop.aiWindow.error.editNotApplied": "重新读取文件时没有看到插件所做的修改。",
       "desktop.aiWindow.error.failed": "操作失败（{code}）。",
       "desktop.aiWindow.error.fileChanged": "写入期间文件被其他程序修改，请重试。",

@@ -166,7 +166,7 @@ func TestUsageDaysAddOnlyTheFrontWhenThePeriodGrows(t *testing.T) {
 
 func TestDayCacheKeepsAtMostMaxCachedDays(t *testing.T) {
 	var cache dayCache
-	read := cache.plan("", 0, testNow, 8*3600)
+	read := cache.plan("", 0, testNow)
 	if !read.full {
 		t.Fatal("an empty cache planned a partial read")
 	}
@@ -179,31 +179,19 @@ func TestDayCacheKeepsAtMostMaxCachedDays(t *testing.T) {
 	if got := cache.merge(read, testNow, days, nil); len(got) != len(days) {
 		t.Fatalf("the merge returned %d days, want %d", len(got), len(days))
 	}
-	if again := cache.plan("", 0, testNow, 8*3600); !again.full {
+	if again := cache.plan("", 0, testNow); !again.full {
 		t.Fatal("a cache past its bound was kept")
-	}
-}
-
-func TestDayCacheIsForOneOffsetFromUTC(t *testing.T) {
-	var cache dayCache
-	read := cache.plan("", 0, testNow, 8*3600)
-	cache.merge(read, testNow, []agents.Summary{{Key: agents.GroupKey{Kind: "day", Date: "2026-11-27"}}}, nil)
-	if again := cache.plan("", 0, testNow, 8*3600); again.full {
-		t.Fatal("the cache was not used at the same offset")
-	}
-	if other := cache.plan("", 0, testNow, -5*3600); !other.full {
-		t.Fatal("days counted for another offset from UTC were used")
 	}
 }
 
 func TestDayCacheIsForOneFilterAndSplit(t *testing.T) {
 	var cache dayCache
-	read := cache.plan("model", 0, testNow, 8*3600)
+	read := cache.plan("model", 0, testNow)
 	cache.merge(read, testNow, []agents.Summary{{Key: agents.GroupKey{Kind: "day", Date: "2026-11-27"}}}, nil)
-	if again := cache.plan("model", 0, testNow, 8*3600); again.full {
+	if again := cache.plan("model", 0, testNow); again.full {
 		t.Fatal("the cache was not used for the shape it was read with")
 	}
-	if other := cache.plan("provider", 0, testNow, 8*3600); !other.full {
+	if other := cache.plan("provider", 0, testNow); !other.full {
 		t.Fatal("days read for another split were used")
 	}
 }

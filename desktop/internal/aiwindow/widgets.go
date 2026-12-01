@@ -276,6 +276,8 @@ func (w *window) failureText(code string) string {
 	switch code {
 	case "timeout":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.timeout")
+	case "changed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.exportChanged")
 	case "agentLibrary.revisionChanged":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.revisionChanged")
 	case "agentLibrary.notGranted":

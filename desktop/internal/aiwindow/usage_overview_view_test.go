@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
@@ -82,6 +83,36 @@ func TestUsageSampleCountReadsInTheSingularForOne(t *testing.T) {
 		if got := w.samples(test.n); got != test.want {
 			t.Errorf("samples(%d) in %s = %q, want %q", test.n, test.lang.Code(), got, test.want)
 		}
+	}
+}
+
+func TestUsageCacheHitRateIsCoresAndNeverTheShareOfAllPromptTokens(t *testing.T) {
+	w := &window{lang: i18n.English}
+	// Half of the requests report no cache counts: their 800 prompt tokens are not misses. Core's rate
+	// is over the requests that report: 90 of 100 tokens.
+	rate := 0.9
+	o := &overviewModel{}
+	o.total = agents.Summary{CacheHitRate: &rate}
+	o.totals = tokenSums{input: 810, cacheRead: 90}
+	card := w.cacheCard(o)
+	if card.value != "90%" || !card.hasBar || card.bar != 0.9 {
+		t.Fatalf("card = %+v, want Core's 90%% and not 90/900 = 10%%", card)
+	}
+	// No request reports its cache counts: no rate and no bar, whatever the sums say.
+	o.total = agents.Summary{}
+	card = w.cacheCard(o)
+	if card.value != "—" || card.hasBar {
+		t.Fatalf("card = %+v, want no rate", card)
+	}
+
+	// The list gives a group the rate Core read for it, and a row folding groups none.
+	row := agents.Summary{CacheHitRate: &rate, Tokens: agents.Tokens{Input: 810, CacheRead: 90}}
+	if notes := w.breakdownNotes(row); len(notes) != 1 || notes[0] != "90% hit" {
+		t.Fatalf("notes = %q", notes)
+	}
+	merged := agents.Summary{Tokens: agents.Tokens{Input: 810, CacheRead: 90}}
+	if notes := w.breakdownNotes(merged); len(notes) != 0 {
+		t.Fatalf("a folded row shows %q", notes)
 	}
 }
 

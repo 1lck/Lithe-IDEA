@@ -72,20 +72,40 @@ func (c *periodCache[T]) put(period usagePeriod, at time.Time, content T) {
 	c.entries[period] = periodEntry[T]{ok: true, at: at, content: content}
 }
 
+// clear forgets every answer.
+func (c *periodCache[T]) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries = [periodCount]periodEntry[T]{}
+}
+
+// clear forgets everything the cache kept: the records it was read from are gone, so the next read
+// takes them again. The freshness of an answer cannot tell, since a forgotten record is not a
+// changed one.
+func (c *usageCache) clear() {
+	c.overview.clear()
+	c.requests.clear()
+	c.sessions.clear()
+	c.days.invalidate()
+}
+
 // dayCache keeps the daily sums of the days that are over, which no later read changes, so the
 // chart of a period reads only the days since the last read, and the front of the period when it
 // grew. Today is never kept: it is read each time. A day holds a summary for each group of the
 // split, and is only good for the filter and the split it was read with: another shape takes the
 // period again. The sums of the agents and models are not kept this way, since their medians and
 // costs do not add up across reads.
+//
+// A kept day is a whole local day by the date on the calendar. Every read starts and ends at a
+// local midnight and counts each run of days with the offset the clock had on them (see
+// daySegments), so a day is the same whichever period read it, and the kept days of one read and
+// the days read later join without a bar that holds half of a day.
 type dayCache struct {
 	mu sync.Mutex
 	// valid says the cache holds a read.
 	valid bool
 	// shape is the filter and the split the days were read with.
 	shape string
-	// offset is the UTC offset the days were counted with.
-	offset int
 	// from is where the kept days begin, in Unix milliseconds; 0 is the beginning of the records.
 	from int64
 	// through is the start of the day the kept days end before, which is the local midnight of the
@@ -111,18 +131,16 @@ type dayRead struct {
 	// midnight is the start of today, which the kept days end before.
 	midnight int64
 	from     int64
-	offset   int
 }
 
 // plan says what a read of the days of the period starting at from has to ask Core for at now,
-// for the filter and the split that shape names.
-func (d *dayCache) plan(shape string, from int64, now time.Time, offset int) dayRead {
-	y, mo, day := now.Date()
-	midnight := time.Date(y, mo, day, 0, 0, 0, 0, now.Location()).UnixMilli()
-	read := dayRead{shape: shape, since: from, midnight: midnight, from: from, offset: offset}
+// for the filter and the split that shape names. from is a local midnight, or 0 for the beginning.
+func (d *dayCache) plan(shape string, from int64, now time.Time) dayRead {
+	midnight := midnightOf(now, now.Location()).UnixMilli()
+	read := dayRead{shape: shape, since: from, midnight: midnight, from: from}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.valid || d.shape != shape || d.offset != offset || d.through > midnight || now.Before(d.readAt) || now.Sub(d.readAt) > dayCacheTTL {
+	if !d.valid || d.shape != shape || d.through > midnight || now.Before(d.readAt) || now.Sub(d.readAt) > dayCacheTTL {
 		read.full = true
 		return read
 	}
@@ -134,9 +152,10 @@ func (d *dayCache) plan(shape string, from int64, now time.Time, offset int) day
 }
 
 // merge keeps what a read found and returns the days of the period: the kept days from the
-// period's start and the unfinished ones read now, by date.
+// period's start and the unfinished ones read now, by date. The rows are by the local date of
+// the day, as readDays returns them.
 func (d *dayCache) merge(read dayRead, now time.Time, tail, head []agents.Summary) []agents.Summary {
-	today := dayKey(read.midnight, read.offset)
+	today := localDate(read.midnight, now.Location())
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if read.full || d.days == nil {
@@ -144,7 +163,7 @@ func (d *dayCache) merge(read dayRead, now time.Time, tail, head []agents.Summar
 		d.from = read.from
 		d.readAt = now
 	}
-	d.valid, d.shape, d.offset = true, read.shape, read.offset
+	d.valid, d.shape = true, read.shape
 	d.through = max(d.through, read.midnight)
 	if read.from < d.from {
 		d.from = read.from
@@ -162,7 +181,7 @@ func (d *dayCache) merge(read dayRead, now time.Time, tail, head []agents.Summar
 	}
 	first := ""
 	if read.from > 0 {
-		first = dayKey(read.from, read.offset)
+		first = localDate(read.from, now.Location())
 	}
 	out := make([]agents.Summary, 0, len(d.days)+1)
 	for date, rows := range d.days {
@@ -194,8 +213,8 @@ func (d *dayCache) invalidate() {
 	d.reset()
 }
 
-// dayKey is the date of the Unix millisecond at, the way Core names a day for offset seconds
-// from UTC.
-func dayKey(at int64, offset int) string {
-	return time.UnixMilli(at).In(time.FixedZone("", offset)).Format("2006-01-02")
+// localDate is the date on the calendar of location at the Unix millisecond at, named the way Core
+// names a day.
+func localDate(at int64, location *time.Location) string {
+	return time.UnixMilli(at).In(location).Format("2006-01-02")
 }

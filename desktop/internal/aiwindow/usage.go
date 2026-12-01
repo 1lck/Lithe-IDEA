@@ -87,6 +87,13 @@ func (s *loadState) reset() {
 	s.answered, s.loaded, s.err = false, false, ""
 }
 
+// forget drops the answer and, with a read still running, its answer too: both are of records that
+// are gone.
+func (s *loadState) forget() {
+	s.reset()
+	s.stale()
+}
+
 // stale marks the answer as one for another query, so the next show reads again. A read still
 // running is for the old query too: its answer is dropped when it comes, and the next show starts
 // a read of its own.

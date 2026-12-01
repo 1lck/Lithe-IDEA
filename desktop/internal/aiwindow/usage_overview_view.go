@@ -126,6 +126,21 @@ func (w *window) samples(n uint64) string {
 	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardSamples", map[string]string{"count": count(n)})
 }
 
+// cacheCard is the card of how much of the prompt the cache served. The rate is Core's: it is over
+// the requests that report their cache counts. Dividing the sums of the whole period would count
+// the prompts of the requests that report none as misses.
+func (w *window) cacheCard(o *overviewModel) statCard {
+	card := statCard{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cardCacheHit"), value: "—",
+		sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.noCache"),
+	}
+	if rate := o.total.CacheHitRate; rate != nil {
+		card.value, card.bar, card.hasBar = percent(*rate), *rate, true
+		card.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardCacheRead", map[string]string{"count": compact(o.totals.cacheRead)})
+	}
+	return card
+}
+
 // statCards are the cards over the chart: the tokens, how much of the prompt the cache served,
 // the requests and how many of them succeeded, and the speed and the first-token time of the ones
 // that report them.
@@ -137,15 +152,7 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), value: compact(o.totals.total()),
 		sub: i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.inOut", map[string]string{"input": compact(o.totals.prompt()), "output": compact(o.totals.output)}),
 	})
-	hit := statCard{
-		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cardCacheHit"), value: "—",
-		sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.noCache"),
-	}
-	if rate, ok := hitRate(o.totals); ok {
-		hit.value, hit.bar, hit.hasBar = percent(rate), rate, true
-		hit.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardCacheRead", map[string]string{"count": compact(o.totals.cacheRead)})
-	}
-	cards = append(cards, hit)
+	cards = append(cards, w.cacheCard(o))
 	succeeded := o.calls - min(o.failed, o.calls)
 	success := "—"
 	if o.calls > 0 {
@@ -562,6 +569,19 @@ func (w *window) breakdownCard(c ui.C, o *overviewModel, wide bool) {
 	})
 }
 
+// breakdownNotes are the speed and the cache hits a row of the list adds to its line of requests.
+// A row that folds several groups has no cache rate: Core's rate does not add up.
+func (w *window) breakdownNotes(s agents.Summary) []string {
+	var notes []string
+	if s.Speed != nil && s.Speed.Calls > 0 {
+		notes = append(notes, w.speed(s.Speed.MedianTokensPerSecond, s.Speed.LowerBound))
+	}
+	if s.CacheHitRate != nil {
+		notes = append(notes, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(*s.CacheHitRate)}))
+	}
+	return notes
+}
+
 // breakdownRow is one row of the list: the color of the group's bars and its name, the tokens, the
 // cost and the share, a bar of the share, and a line of its requests, speed and cache hits.
 func (w *window) breakdownRow(c ui.C, row listRow, grand uint64, priced bool) {
@@ -572,13 +592,7 @@ func (w *window) breakdownRow(c ui.C, row listRow, grand uint64, priced bool) {
 	if grand > 0 {
 		share = float64(t.total()) / float64(grand)
 	}
-	var notes []string
-	if s.Speed != nil && s.Speed.Calls > 0 {
-		notes = append(notes, w.speed(s.Speed.MedianTokensPerSecond, s.Speed.LowerBound))
-	}
-	if rate, ok := hitRate(t); ok {
-		notes = append(notes, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(rate)}))
-	}
+	notes := w.breakdownNotes(s)
 	ui.Column(c).FillWidth().PadSides(9, 14, 9, 14).Gap(5).Children(func() {
 		ui.Row(c.Part("line")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			ui.Row(c.Part("dot")).Size(8, 8).Shrink(0).Radius(2).Background(row.color)

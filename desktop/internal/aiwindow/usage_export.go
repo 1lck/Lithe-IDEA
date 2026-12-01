@@ -3,6 +3,8 @@ package aiwindow
 import (
 	"context"
 	"encoding/csv"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -110,9 +112,33 @@ func (m *Model) endExport(seq, rows int, total uint64, err error, canceled bool)
 	}
 }
 
+// exportAttempts is how many times an export reads everything again when the recorded requests
+// change while its pages are read.
+const exportAttempts = 3
+
+// errExportChanged says the recorded requests kept changing while their pages were read, so no
+// read of them was whole.
+var errExportChanged = errors.New("the recorded requests changed while they were exported")
+
+// errPagesChanged says the pages of one read do not belong together: Core added or removed
+// requests between two of them.
+var errPagesChanged = errors.New("the recorded requests changed between two pages")
+
+// callID names a request across the pages of an export: the agent it ran in, the session file it
+// was read from and its key there. A page that shifts repeats a row whole, so the same id comes
+// twice; two session files that hold the same request are not told apart as a repeat.
+type callID struct{ plugin, agent, path, key string }
+
 // writeCalls writes the pages of query's requests to path as CSV and returns the rows written and
 // the requests the filters keep. The file is written beside path and moved onto it when whole, so a
-// failure never leaves half a file under the chosen name.
+// failure never leaves half a file under the chosen name. It is private to the user, or has the
+// mode of the file it replaces.
+//
+// Core pages the requests newest first against the records it holds at each call, and the records
+// grow while the agents run and their sessions are indexed. A page read after such a change is
+// offset into the pages before it: requests would repeat and others fall between. So every page
+// must agree on the total and no request may come twice; when one does not, the export starts over,
+// and fails when the records do not hold still for exportAttempts reads.
 func writeCalls(ctx context.Context, path string, source Source, query agents.CallsQuery, progress func(rows int, total uint64)) (rows int, total uint64, err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".lithe-usage-*.csv")
 	if err != nil {
@@ -124,10 +150,48 @@ func writeCalls(ctx context.Context, path string, source Source, query agents.Ca
 			_ = os.Remove(tmp.Name())
 		}
 	}()
-	out := csv.NewWriter(tmp)
-	if err = out.Write(exportCSVHeader); err != nil {
+	// CreateTemp makes the file private. A file already at path keeps the mode its owner gave it.
+	if info, statErr := os.Stat(path); statErr == nil && info.Mode().IsRegular() {
+		if err = tmp.Chmod(info.Mode().Perm()); err != nil {
+			return 0, 0, err
+		}
+	}
+	for attempt := 1; ; attempt++ {
+		rows, total, err = copyPages(ctx, tmp, source, query, progress)
+		if !errors.Is(err, errPagesChanged) {
+			break
+		}
+		if attempt == exportAttempts {
+			err = errExportChanged
+			break
+		}
+		if err = tmp.Truncate(0); err != nil {
+			return 0, 0, err
+		}
+		if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+			return 0, 0, err
+		}
+	}
+	if err != nil {
+		return rows, total, err
+	}
+	if err = tmp.Close(); err != nil {
+		return rows, total, err
+	}
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return rows, total, err
+	}
+	return rows, total, nil
+}
+
+// copyPages writes the header and the pages of query's requests to out. It returns errPagesChanged
+// when the pages do not belong to one state of the records.
+func copyPages(ctx context.Context, out io.Writer, source Source, query agents.CallsQuery, progress func(rows int, total uint64)) (rows int, total uint64, err error) {
+	writer := csv.NewWriter(out)
+	if err = writer.Write(exportCSVHeader); err != nil {
 		return 0, 0, err
 	}
+	seen := make(map[callID]struct{})
 	for offset := 0; offset <= maxRequestsOffset; offset += agents.MaxCallsPage {
 		page := query
 		page.Offset, page.Limit = offset, agents.MaxCallsPage
@@ -137,9 +201,20 @@ func writeCalls(ctx context.Context, path string, source Source, query agents.Ca
 		if readErr != nil {
 			return rows, total, readErr
 		}
-		total = list.Total
+		if offset == 0 {
+			total = list.Total
+		} else if list.Total != total {
+			return rows, total, errPagesChanged
+		}
 		for _, row := range list.Calls {
-			if err = out.Write(csvRecord(row)); err != nil {
+			if row.Call.Key != "" {
+				id := callID{row.PluginID, row.AgentID, row.Path, row.Call.Key}
+				if _, again := seen[id]; again {
+					return rows, total, errPagesChanged
+				}
+				seen[id] = struct{}{}
+			}
+			if err = writer.Write(csvRecord(row)); err != nil {
 				return rows, total, err
 			}
 			rows++
@@ -149,21 +224,8 @@ func writeCalls(ctx context.Context, path string, source Source, query agents.Ca
 			break
 		}
 	}
-	out.Flush()
-	if err = out.Error(); err != nil {
-		return rows, total, err
-	}
-	if err = tmp.Close(); err != nil {
-		return rows, total, err
-	}
-	// The temporary file is private; the file the user chose is theirs to read.
-	if err = os.Chmod(tmp.Name(), 0o644); err != nil {
-		return rows, total, err
-	}
-	if err = os.Rename(tmp.Name(), path); err != nil {
-		return rows, total, err
-	}
-	return rows, total, nil
+	writer.Flush()
+	return rows, total, writer.Error()
 }
 
 // csvRecord is a request as a row of the file.
@@ -177,13 +239,18 @@ func csvRecord(row agents.CallRow) []string {
 	if model == "" {
 		model = call.RequestedModel
 	}
-	write, _ := call.Tokens.CacheWrite()
+	// A request that records no cache write leaves the cell empty: zero is a measurement.
+	write := ""
+	if written, ok := call.Tokens.CacheWrite(); ok {
+		write = strconv.FormatUint(written, 10)
+	}
 	record := []string{
-		time.UnixMilli(call.StartedAtMs).UTC().Format(time.RFC3339),
+		// The milliseconds stay: requests of one second are told apart by them.
+		time.UnixMilli(call.StartedAtMs).UTC().Format(time.RFC3339Nano),
 		safeCell(row.Agent), safeCell(call.SessionID), safeCell(model), safeCell(call.Provider), safeCell(row.Cwd),
 		status, safeCell(call.ErrorCategory),
 		optionalCount(call.Tokens.Input), optionalCount(call.Tokens.Output), optionalCount(call.Tokens.CacheRead),
-		strconv.FormatUint(write, 10), optionalCount(call.Tokens.Reasoning),
+		write, optionalCount(call.Tokens.Reasoning),
 		"", "", optionalCount(call.FirstTokenMs), optionalCount(call.DurationMs), "", "",
 	}
 	if row.Cost != nil {

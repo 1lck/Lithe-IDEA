@@ -343,7 +343,13 @@ func (m *Model) loadOverview() {
 	now := m.now()
 	period := u.period
 	from, until := m.bounds(now)
+	// The hours of the chart are named by the wall clock at the end of the period, which for a range
+	// in the past is the clock it had then, not the one of today. The days of the chart are read a
+	// piece at a time, each with the offset of its own days (see readDays).
 	offset := utcOffset(now)
+	if until > 0 {
+		offset = utcOffset(time.UnixMilli(until - 1).In(now.Location()))
+	}
 	filter, split := u.filter, u.split
 	hourly := m.hourly(now)
 	cached := !hourly && period != periodCustom
@@ -351,9 +357,9 @@ func (m *Model) loadOverview() {
 	plain := m.plainOverview()
 	var days dayRead
 	if !hourly {
-		days = m.cache.days.plan(shape, from, now, offset)
+		days = m.cache.days.plan(shape, from, now)
 		if !cached {
-			days = dayRead{full: true, since: from, from: from, offset: offset}
+			days = dayRead{full: true, since: from, from: from}
 		}
 	}
 	source := m.opts.Source
@@ -379,19 +385,20 @@ func (m *Model) loadOverview() {
 			answer.tail = series.Summaries
 			return answer, err
 		}
-		query.GroupBy, query.SinceMs = "day", days.since
-		tail, err := source.Stats(ctx, query)
-		if err != nil {
+		// The days are read over the same requests the total counts, so with none there is nothing to
+		// read; with some, the records of the period begin at the first of them.
+		if len(answer.all.Summaries) == 0 || answer.all.Summaries[0].Calls == 0 {
+			return answer, nil
+		}
+		firstAt := answer.all.Summaries[0].FirstStartedAt
+		query.GroupBy = "day"
+		if answer.tail, err = readDays(ctx, source, query, days.since, until, firstAt, now); err != nil {
 			return answer, err
 		}
-		answer.tail = tail.Summaries
 		if days.headUntil != 0 {
-			query.SinceMs, query.UntilMs = days.headSince, days.headUntil
-			head, err := source.Stats(ctx, query)
-			if err != nil {
+			if answer.head, err = readDays(ctx, source, query, days.headSince, days.headUntil, firstAt, now); err != nil {
 				return answer, err
 			}
-			answer.head = head.Summaries
 		}
 		return answer, nil
 	}, func(answer overviewAnswer, err error) {

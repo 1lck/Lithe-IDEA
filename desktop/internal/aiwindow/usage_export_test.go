@@ -1,6 +1,7 @@
 package aiwindow
 
 import (
+	"context"
 	"encoding/csv"
 	"errors"
 	"os"
@@ -85,7 +86,7 @@ func TestUsageExportWritesTheShownRequestsAsCSV(t *testing.T) {
 		t.Fatalf("%d records, header %v", len(records), records[0])
 	}
 	newest := testCalls()[0].Call.StartedAtMs
-	if got := records[1][column(t, "startedAt")]; got != time.UnixMilli(newest).UTC().Format(time.RFC3339) {
+	if got := records[1][column(t, "startedAt")]; got != time.UnixMilli(newest).UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("the first row starts at %s: the newest request comes first", got)
 	}
 	failed := 0
@@ -104,9 +105,11 @@ func TestUsageExportWritesTheShownRequestsAsCSV(t *testing.T) {
 		t.Fatalf("%d failed rows", failed)
 	}
 	if runtime.GOOS != "windows" {
+		// Requests hold prompts' directories and session ids: a new file is the user's alone, whatever
+		// the folder's other files are, and nothing widens it.
 		info, err := os.Stat(panel.path)
-		if err != nil || info.Mode().Perm() != 0o644 {
-			t.Fatalf("the file is %v, %v: the user chose it, so they can read it", info, err)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("the file is %v, %v: want a file only its owner reads", info, err)
 		}
 	}
 	// Nothing is left beside it, and the log holds no failure.
@@ -311,13 +314,35 @@ func TestUsageExportCellsAreNeverFormulas(t *testing.T) {
 	record = csvRecord(row)
 	for name, want := range map[string]string{
 		"startedAt": "2023-11-14T22:13:20Z", "status": "ok", "inputTokens": "7", "outputTokens": "", "cacheReadTokens": "",
-		"cacheWriteTokens": "0", "reasoningTokens": "", "costUSD": "", "cacheHitRate": "", "firstTokenMs": "", "durationMs": "",
+		"cacheWriteTokens": "", "reasoningTokens": "", "costUSD": "", "cacheHitRate": "", "firstTokenMs": "", "durationMs": "",
 		"tokensPerSecond": "", "speedKind": "",
 	} {
 		if got := record[column(t, name)]; got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
+	// A cache write the file records as zero is a measurement and stays "0"; the two lifetimes add.
+	for name, test := range map[string]struct {
+		five, hour *uint64
+		want       string
+	}{
+		"zero five-minute": {tokens(0), nil, "0"},
+		"zero hour":        {nil, tokens(0), "0"},
+		"both":             {tokens(3), tokens(4), "7"},
+		"neither":          {nil, nil, ""},
+	} {
+		row.Call.Tokens.CacheWrite5m, row.Call.Tokens.CacheWrite1h = test.five, test.hour
+		if got := csvRecord(row)[column(t, "cacheWriteTokens")]; got != test.want {
+			t.Errorf("%s: cacheWriteTokens = %q, want %q", name, got, test.want)
+		}
+	}
+	row.Call.Tokens.CacheWrite5m, row.Call.Tokens.CacheWrite1h = nil, nil
+	// Requests of one second are told apart by their milliseconds.
+	row.Call.StartedAtMs = 1_700_000_000_123
+	if got := csvRecord(row)[column(t, "startedAt")]; got != "2023-11-14T22:13:20.123Z" {
+		t.Errorf("startedAt = %q, want the milliseconds kept", got)
+	}
+	row.Call.StartedAtMs = 1_700_000_000_000
 	hit := 0.123456
 	row.Cost, row.CacheHitRate, row.Speed = &agents.CallCost{USD: 0.000123}, &hit, &agents.CallSpeed{Kind: "measured", TokensPerSecond: 41.666}
 	row.Call.FirstTokenMs, row.Call.DurationMs = tokens(650), tokens(5200)
@@ -339,5 +364,172 @@ func TestUsageExportWriteFailsWhenThePathCannotBeWritten(t *testing.T) {
 	}
 	if len(source.callsQueries) != 0 {
 		t.Fatal("it read before it could write")
+	}
+}
+
+// bulkCalls is n requests of the last seven days, newest first, a second apart, each with a key of
+// its own.
+func bulkCalls(n int) []agents.CallRow {
+	base := testCalls()[0]
+	rows := make([]agents.CallRow, 0, n)
+	for i := 0; i < n; i++ {
+		row := base
+		row.Call.Key = "bulk-" + strconv.Itoa(i)
+		row.Call.StartedAtMs = base.Call.StartedAtMs - int64(i)*1000
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// driftSource is a source whose records change just before a page is read, as Core's do while the
+// agents run and their sessions are indexed: Core pages against the records it holds at each call.
+type driftSource struct {
+	*fakeSource
+	// change edits the records before the call-th page is read, newest first.
+	change func(records []agents.CallRow, call int) []agents.CallRow
+	calls  int
+}
+
+func (d *driftSource) Calls(ctx context.Context, query agents.CallsQuery) (agents.CallList, error) {
+	d.mu.Lock()
+	d.calls++
+	d.fakeSource.calls = d.change(d.fakeSource.calls, d.calls)
+	d.mu.Unlock()
+	return d.fakeSource.Calls(ctx, query)
+}
+
+// newerThan is a request that arrives after every one of records.
+func newerThan(records []agents.CallRow, key string) agents.CallRow {
+	row := records[0]
+	row.Call.Key = key
+	row.Call.StartedAtMs++
+	return row
+}
+
+func TestUsageExportRestartsWhenRecordsChangeBetweenPages(t *testing.T) {
+	for name, change := range map[string]func([]agents.CallRow, int) []agents.CallRow{
+		// One request arrives: the total differs between the pages.
+		"a request arrives": func(records []agents.CallRow, call int) []agents.CallRow {
+			if call == 2 {
+				return append([]agents.CallRow{newerThan(records, "arrived")}, records...)
+			}
+			return records
+		},
+		// One arrives and the oldest goes: the total is the same, the page shifts by one and repeats
+		// the last request of the page before it.
+		"a request arrives and another goes": func(records []agents.CallRow, call int) []agents.CallRow {
+			if call == 2 {
+				return append([]agents.CallRow{newerThan(records, "arrived")}, records[:len(records)-1]...)
+			}
+			return records
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := &driftSource{fakeSource: newFakeSource(), change: change}
+			source.fakeSource.calls = bulkCalls(1203)
+			m, log := startedModel(t, source, PageUsage)
+			panel := &savePanel{path: filepath.Join(t.TempDir(), "usage.csv")}
+			m.opts.SaveFile = panel.save
+
+			m.exportCSV()
+			settle(t, m)
+
+			e := m.usage.export
+			held := len(source.fakeSource.calls)
+			if e.phase != exportSaved || e.truncated() || e.rows != held || uint64(e.rows) != e.total {
+				t.Fatalf("export = %+v, records held %d", e, held)
+			}
+			// The file holds every request once, from a read that agreed with itself: the pages
+			// of the first read were thrown away.
+			records := readCSV(t, panel.path)
+			if len(records) != e.rows+1 {
+				t.Fatalf("%d records for %d requests", len(records), e.rows)
+			}
+			started := map[string]bool{}
+			for _, record := range records[1:] {
+				at := record[column(t, "startedAt")]
+				if started[at] {
+					t.Fatalf("request at %s comes twice", at)
+				}
+				started[at] = true
+			}
+			var offsets []int
+			for _, query := range source.callsQueries {
+				offsets = append(offsets, query.Offset)
+			}
+			if !reflect.DeepEqual(offsets, []int{0, 500, 0, 500, 1000}) {
+				t.Fatalf("pages read at %v", offsets)
+			}
+			if len(log.failures) != 0 {
+				t.Fatalf("failures = %v", log.failures)
+			}
+		})
+	}
+}
+
+func TestUsageExportFailsWhenRecordsNeverHoldStill(t *testing.T) {
+	arrivals := 0
+	source := &driftSource{fakeSource: newFakeSource(), change: func(records []agents.CallRow, _ int) []agents.CallRow {
+		// A request arrives before every page.
+		arrivals++
+		return append([]agents.CallRow{newerThan(records, "arrived-"+strconv.Itoa(arrivals))}, records...)
+	}}
+	source.fakeSource.calls = bulkCalls(1203)
+	m, log := startedModel(t, source, PageUsage)
+	dir := t.TempDir()
+	panel := &savePanel{path: filepath.Join(dir, "usage.csv")}
+	m.opts.SaveFile = panel.save
+	if err := os.WriteFile(panel.path, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	m.exportCSV()
+	settle(t, m)
+
+	if e := m.usage.export; e.phase != exportFailed || e.code != "changed" {
+		t.Fatalf("export = %+v", e)
+	}
+	// It read again and again, then gave up; the file the user chose is as it was, and nothing is
+	// left beside it.
+	if source.calls != 2*exportAttempts {
+		t.Fatalf("%d pages read, want the first two pages of %d reads", source.calls, exportAttempts)
+	}
+	if data, err := os.ReadFile(panel.path); err != nil || string(data) != "keep" {
+		t.Fatalf("the file is %q, %v", data, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("the folder holds %d files", len(entries))
+	}
+	if want := [][2]string{{"aiWindow.usage.export", "changed"}}; !reflect.DeepEqual(log.failures, want) {
+		t.Fatalf("failures = %v", log.failures)
+	}
+}
+
+func TestUsageExportKeepsTheModeOfTheFileItReplaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no permission bits to keep")
+	}
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageUsage)
+	path := filepath.Join(t.TempDir(), "usage.csv")
+	panel := &savePanel{path: path}
+	m.opts.SaveFile = panel.save
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The user's own file, shared with their group on purpose, stays as they made it.
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	m.exportCSV()
+	settle(t, m)
+
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("the file is %v, %v: its mode was changed", info, err)
+	}
+	if records := readCSV(t, path); len(records) < 2 || !reflect.DeepEqual(records[0], exportCSVHeader) {
+		t.Fatalf("the file was not replaced: %v", records)
 	}
 }

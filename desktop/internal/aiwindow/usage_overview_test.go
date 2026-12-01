@@ -457,6 +457,14 @@ func TestUsageFilterValueHelpers(t *testing.T) {
 		"failed":   {outcome: outcomeFailed},
 		"ok":       {outcome: outcomeSucceeded},
 		"search":   {search: "m"},
+		// The one empty name (no provider, no model) is a filter, not the absence of one, and a
+		// name holding the old separator is one name.
+		"no provider":   {providers: []string{""}},
+		"no model":      {models: []string{""}},
+		"two empty":     {models: []string{"", ""}},
+		"split names":   {models: []string{"a", "b"}},
+		"joined names":  {models: []string{"a\x00b"}},
+		"model, no one": {models: []string{"m"}, providers: []string{""}},
 	} {
 		if other, taken := keys[filter.key()]; taken {
 			t.Fatalf("filters %q and %q have the same key", name, other)

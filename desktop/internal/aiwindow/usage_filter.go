@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -54,13 +55,23 @@ func (f usageFilter) count() int {
 }
 
 // key tells one filter from another, for the cache of days that is only good for the filter it
-// was read with.
+// was read with. A list is written with its length and each name quoted, so a filter on the one
+// empty name (the requests that name no provider, or no model) never reads as no filter on it, and
+// names holding the separators cannot run into each other.
 func (f usageFilter) key() string {
-	parts := []string{
-		strings.Join(f.agents, "\x00"), strings.Join(f.models, "\x00"), strings.Join(f.providers, "\x00"),
-		string(rune('0' + f.outcome)), strings.TrimSpace(f.search),
+	var b strings.Builder
+	for _, names := range [][]string{f.agents, f.models, f.providers} {
+		b.WriteString(strconv.Itoa(len(names)))
+		for _, name := range names {
+			b.WriteByte(':')
+			b.WriteString(strconv.Quote(name))
+		}
+		b.WriteByte('\x01')
 	}
-	return strings.Join(parts, "\x01")
+	b.WriteByte(byte('0' + f.outcome))
+	b.WriteByte('\x01')
+	b.WriteString(strings.TrimSpace(f.search))
+	return b.String()
 }
 
 // failed is what Core's failed filter takes: nil for both, true for the failures, false for the

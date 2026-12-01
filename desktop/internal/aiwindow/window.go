@@ -145,6 +145,20 @@ func (c *Controller) Invalidate() {
 	}
 }
 
+// ForgetRecords drops what the window holds of the recorded sessions, after the user took back an
+// agent's consent and Core forgot its records. What the Usage page kept would show the forgotten
+// requests again at the next opening, and an open window still shows them. It is safe from any
+// goroutine.
+func (c *Controller) ForgetRecords() {
+	c.usage.clear()
+	c.mu.Lock()
+	current := c.current
+	c.mu.Unlock()
+	if current != nil && current.model != nil {
+		current.model.post(current.model.recordsForgotten)
+	}
+}
+
 // Wait waits for the background work of every window the controller opened. Call it after the
 // windows have closed.
 func (c *Controller) Wait() {
