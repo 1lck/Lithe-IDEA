@@ -74,17 +74,25 @@ func parseIDEA(content string) (parsed, error) {
 				actionSkips = nil
 				blocked = false
 			case 2:
-				if name != "keyboard-shortcut" {
+				var value string
+				ok, rule := false, true
+				switch name {
+				case "keyboard-shortcut":
+					if attrs["second-keystroke"] != "" {
+						actionSkips = append(actionSkips, Skipped{source, "sequence"})
+						blocked, rule = true, false
+						break
+					}
+					value, ok = canonical(strings.Join(strings.Fields(attrs["first-keystroke"]), "+"))
+				case "mouse-shortcut":
+					value, ok = ideaMouse(attrs["keystroke"])
+				default:
 					actionSkips = append(actionSkips, Skipped{source, "unsupported_rule"})
-					blocked = true
+					blocked, rule = true, false
+				}
+				if !rule {
 					break
 				}
-				if attrs["second-keystroke"] != "" {
-					actionSkips = append(actionSkips, Skipped{source, "sequence"})
-					blocked = true
-					break
-				}
-				value, ok := canonical(strings.Join(strings.Fields(attrs["first-keystroke"]), "+"))
 				if !ok {
 					actionSkips = append(actionSkips, Skipped{source, "unsupported_key"})
 					blocked = true
@@ -160,6 +168,23 @@ func parseIDEA(content string) (parsed, error) {
 		return p, ErrDocument
 	}
 	return p, nil
+}
+
+// ideaMouse reads an IntelliJ IDEA mouse shortcut, such as "meta alt button2". The
+// middle button is button2 and the side buttons button4 and button5, which bind with
+// a modifier as the keymap allows. The primary and secondary buttons, a double click,
+// and a button alone, which stays with the built-in gestures, are not taken.
+func ideaMouse(keystroke string) (string, bool) {
+	fields := strings.Fields(keystroke)
+	if len(fields) == 0 {
+		return "", false
+	}
+	button, ok := map[string]string{"button2": "mouse_middle", "button4": "mouse_back", "button5": "mouse_forward"}[strings.ToLower(fields[len(fields)-1])]
+	if !ok {
+		return "", false
+	}
+	fields[len(fields)-1] = button
+	return canonical(strings.Join(fields, "+"))
 }
 
 func ideaCommand(command string) string {

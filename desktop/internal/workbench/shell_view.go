@@ -418,10 +418,12 @@ func (a *App) emptyEditorHints(c ui.C, hints []emptyEditorHint) {
 			// Labels end and shortcuts start at one line down the middle, so the two read as
 			// columns however long the words are.
 			for _, hint := range hints {
-				keys := a.settings.Keymap.Label(hint.command)
+				keys := a.settings.Keymap.Label(a.text, hint.command)
 				// The gesture, which the keymap does not bind, comes before the bindings.
-				if action, ok := shortcuts.Find(hint.command); ok && action.Gesture != "" {
-					keys = action.Gesture + "  " + keys
+				if action, ok := shortcuts.Find(hint.command); ok {
+					if gesture := action.GestureText(a.text); gesture != "" {
+						keys = gesture + "  " + keys
+					}
 				}
 				ui.Row(c).Height(rowHeight).Items(ui.Center).Gap(12).Children(func() {
 					ui.Text(c, hint.label).Color(a.colors.Subtle).TextEnd().Ellipsis().FillWidth()

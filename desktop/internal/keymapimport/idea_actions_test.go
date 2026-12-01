@@ -60,7 +60,42 @@ func TestIDEAMixedMouseAndKeyboardBindings(t *testing.T) {
 func TestIDEAMouseOnlyActionSkipsWholeAction(t *testing.T) {
 	content := `<keymap><action id="GotoImplementation"><mouse-shortcut keystroke="meta alt button1"/></action></keymap>`
 	p, err := Parse("idea", content, []Action{{ID: shortcuts.Implementation, Keys: []string{"alt+meta+b"}}})
-	if err != nil || len(p.Imported) != 0 || len(p.Proposal) != 0 || len(p.Skipped) != 1 || p.Skipped[0].Reason != "unsupported_rule" {
+	if err != nil || len(p.Imported) != 0 || len(p.Proposal) != 0 || len(p.Skipped) != 1 || p.Skipped[0].Reason != "unsupported_key" {
 		t.Fatalf("proposal=%+v error=%v", p, err)
+	}
+}
+
+// IDEA's middle button (button2) and side buttons (button4, button5) import with their
+// modifiers. A button alone stays with the built-in gestures, and the primary and
+// secondary buttons and a double click are not taken.
+func TestIDEAMouseButtonsImportWithAModifier(t *testing.T) {
+	for _, test := range []struct {
+		keystroke string
+		want      string
+	}{
+		{"meta alt button2", "alt+meta+mouse_middle"},
+		{"ctrl button4", "ctrl+mouse_back"},
+		{"shift button5", "shift+mouse_forward"},
+		{"button2", ""},
+		{"button4", ""},
+		{"ctrl button1", ""},
+		{"ctrl button3", ""},
+		{"ctrl button2 doubleClick", ""},
+		{"ctrl button6", ""},
+	} {
+		content := `<keymap><action id="GotoImplementation"><mouse-shortcut keystroke="` + test.keystroke + `"/></action></keymap>`
+		p, err := Parse("idea", content, []Action{{ID: shortcuts.Implementation}})
+		if err != nil {
+			t.Fatalf("%q: %v", test.keystroke, err)
+		}
+		if test.want == "" {
+			if len(p.Proposal) != 0 || len(p.Skipped) != 1 || p.Skipped[0].Reason != "unsupported_key" {
+				t.Errorf("%q: proposal=%+v skipped=%+v", test.keystroke, p.Proposal, p.Skipped)
+			}
+			continue
+		}
+		if got := p.Proposal[shortcuts.Implementation]; !reflect.DeepEqual(got, []string{test.want}) {
+			t.Errorf("%q: proposal %v, want %q (skipped %+v)", test.keystroke, got, test.want, p.Skipped)
+		}
 	}
 }

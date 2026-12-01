@@ -230,20 +230,39 @@ func (a *App) workbench(c ui.C) {
 // command Find Action runs. Go to Line and the inline edit only act where they apply:
 // Go to Line not in a terminal, and outside macOS only in an editor; the inline edit only
 // in an editor. Close Tab closes the focused terminal's tab, else the editor group's.
+//
+// A mouse chord (a modifier with the middle or a side button) acts wherever the press lands,
+// so the editor actions and Back and Forward, whose keys belong to the focused editor, take
+// their mouse chords here: the editor actions act at the caret of the editor group's selected
+// file, as Find Action runs them. The plain side buttons are the built-in Back and Forward,
+// which the keymap does not bind.
 func (a *App) windowShortcuts(c ui.C) {
 	fired := ""
 	enabledDebug := a.debugShortcutActions(a.project)
 	for _, action := range shortcuts.All() {
-		if action.ID == shortcuts.OpenSelected || shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward {
-			continue // These keys belong to the control that has focus.
+		if action.ID == shortcuts.OpenSelected {
+			continue // The project tree and the search results bind it on their own elements.
 		}
+		// The keys of these belong to the control that has focus; their mouse chords act here.
+		mouseOnly := shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward
 		if shortcuts.IsDebugControl(action.ID) && (!slices.Contains(enabledDebug, action.ID) || a.focusedTerminal(c.Canvas().Focused()) != nil) {
 			continue
 		}
 		for _, chord := range a.settings.Keymap.Effective(action) {
+			if mouseOnly && !chord.IsMouse() {
+				continue
+			}
 			if ui.Shortcut(c, chord.Modifiers, chord.Name()) && a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) {
 				fired = action.ID
 			}
+		}
+	}
+	if a.project != nil {
+		if ui.Shortcut(c, 0, builtinBackButton) {
+			fired = shortcuts.NavigateBack
+		}
+		if ui.Shortcut(c, 0, builtinForwardButton) {
+			fired = shortcuts.NavigateForward
 		}
 	}
 	if fired == "" {
@@ -253,6 +272,14 @@ func (a *App) windowShortcuts(c ui.C) {
 	view, term := a.focusedDocument(focused), a.focusedTerminalTab(focused)
 	c.After(func() { a.runShortcut(fired, view, term) })
 }
+
+// The mouse buttons of the built-in gestures, as Viva names them. Alone they are reserved: the
+// keymap binds them only with a modifier (shortcuts.ReservedMouse).
+const (
+	builtinBackButton    = "mouse_back"
+	builtinForwardButton = "mouse_forward"
+	builtinMiddleButton  = "mouse_middle"
+)
 
 // elementShortcut reports whether one of the catalog action's effective chords was pressed while
 // the focus is on or in element: the action works on what that element selected, so the user's
@@ -309,6 +336,13 @@ func (a *App) runShortcut(id string, view *editorview.View, term *terminal) {
 	case shortcuts.GoToLine:
 		if p != nil {
 			a.openNavigation(p)
+		}
+		return
+	case shortcuts.NavigateBack, shortcuts.NavigateForward:
+		// Only the mouse reaches here, and it steps wherever it is pressed, not only in an editor.
+		if p != nil {
+			a.performed("command."+id, surfaceShortcut)
+			a.stepNavigation(p, id == shortcuts.NavigateForward)
 		}
 		return
 	}

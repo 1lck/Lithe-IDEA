@@ -64,11 +64,11 @@ func (a *App) commands() []command {
 	var list []command
 	keys := a.settings.Keymap
 	add := func(id, group, title, _ string, enabled bool, run func()) {
-		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(id), enabled: enabled, run: run})
+		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(a.text, id), enabled: enabled, run: run})
 	}
 	// addFrom adds a command whose action records itself with the surface it is handed.
 	addFrom := func(id, group, title string, enabled bool, run func(actionSurface)) {
-		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(id), enabled: enabled, runFrom: run})
+		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(a.text, id), enabled: enabled, runFrom: run})
 	}
 
 	addFrom("settings.open", t.GroupApp, t.Settings, true, a.openSettings)
