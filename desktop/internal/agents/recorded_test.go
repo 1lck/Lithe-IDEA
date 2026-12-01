@@ -7,7 +7,7 @@ func TestAppendRecordedFoldsTurnsLikeALiveSession(t *testing.T) {
 	transcript.AppendRecorded([]RecordedMessage{
 		{Role: "user", Text: "fix the test", AtMs: 1000},
 		{Role: "thought", ID: "r1", Text: "look first"},
-		{Role: "tool", ToolCallID: "c1", Status: "inProgress", ToolKind: "execute", Title: "go test ./...", ToolName: "Bash"},
+		{Role: "tool", ToolCallID: "c1", Status: "inProgress", ToolKind: "execute", Title: "Run the tests", Command: "go test ./...", ToolName: "Bash"},
 		{Role: "tool", ToolCallID: "c1", Status: "failed", Text: "FAIL", AtMs: 2000},
 		{Role: "assistant", ID: "m1", Text: "It failed."},
 		{Role: "assistant", ID: "m1", Text: "It failed."},
@@ -19,7 +19,8 @@ func TestAppendRecordedFoldsTurnsLikeALiveSession(t *testing.T) {
 		t.Fatalf("entries = %+v", entries)
 	}
 	call := entries[2]
-	if call.Kind != EntryTool || call.Status != "failed" || call.ToolKind != "execute" || call.Title != "go test ./..." || call.Output != "FAIL" || call.AtMs != 2000 {
+	if call.Kind != EntryTool || call.Status != "failed" || call.ToolKind != "execute" || call.Title != "Run the tests" ||
+		call.Command != "go test ./..." || call.Output != "FAIL" || call.AtMs != 2000 {
 		t.Fatalf("call = %+v", call)
 	}
 	first, second := entries[0].Turn, entries[4].Turn
