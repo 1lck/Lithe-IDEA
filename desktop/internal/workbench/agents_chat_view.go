@@ -4,9 +4,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -80,9 +82,12 @@ const (
 	agentPromptTextXWide = 14
 	// agentStopMarkSize is the side of the square in the Stop button.
 	agentStopMarkSize = 5
-	// agentPromptFolderWidth bounds the folder before a command, so a long name leaves the
-	// command room.
-	agentPromptFolderWidth = 140
+	// agentPromptFolderWidth bounds the prompt before a command, so a long folder name leaves
+	// the command room.
+	agentPromptFolderWidth = 180
+	// agentCommandPadY is how far below a code block's top its first line is (Viva's
+	// markdownCodePadY), where the prompt beside a command starts.
+	agentCommandPadY = 8
 	// agentRailInset is how far a turn's steps stand in from its replies.
 	agentRailInset = 8
 )
@@ -572,7 +577,7 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 	label := i18n.Shared(lang, "desktop.agents.thinking")
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			head := a.agentRowHead(c.Part("head"), label).Height(agentStepHeight).PadX(6)
+			head := a.agentRowHead(c.Part("head"), label).Height(agentStepHeight).PadSides(0, 6, 0, 0)
 			head.Children(func() {
 				ui.Icon(c, icons.Sparkles).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
 				ui.Text(c, label).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
@@ -728,7 +733,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 			ui.Row(c).FillWidth().Children(func() {
 				line := ui.Row(c).Height(agentStepHeight).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center)
 				if output != "" {
-					line = a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadX(6)
+					line = a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
 				}
 				line.Children(func() {
 					if verb != "" {
@@ -764,71 +769,112 @@ func (a *App) agentToolOutput(c ui.C, output string) {
 		FontSize(agentCommandFontSize).LineHeight(agentCommandFontSize * 1.5).Mono().Color(a.colors.Subtle).FillWidth()
 }
 
-// agentCommandCard declares a command the agent ran, as a card on its turn's rail: a head saying
-// it ran the command, and under it, until the user folds it, the command after the folder's
-// prompt and then the end of its output.
+// agentCommandCard declares a command the agent ran on its turn's rail: a step that says it ran
+// the command, folded until the user opens it into a card holding the folder's prompt, the
+// command colored as a shell script and, under a rule, the end of its output. When the backend
+// sent the command apart from the title, the head says what the command was for in the title's
+// words and only the card shows the command; otherwise the head shows the title as the command.
 func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
 	tones := a.agentTones()
-	command := agentToolTitle(lang, entry)
+	title := agentToolTitle(lang, entry)
+	command, described := agentCommandOf(entry), entry.Command != ""
 	output := strings.TrimRight(entry.Output, "\n")
-	open := !conversation.folded[entry.Serial]
-	ground := a.colors.Panel
-	if conversation.tab != 0 {
-		ground = a.colors.Editor
-	}
-	prompt := "$"
-	if p != nil && p.root != "" {
-		home, _ := os.UserHomeDir()
-		prompt = agentPromptFolder(p.root, home) + " $"
-	}
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	a.agentStepCard(c).Children(func() {
-		head := ui.ButtonBase(c.Part("head"), command).FillWidth().PadX(10).PadY(6).Gap(8).Items(ui.Center).
-			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-		head.Children(func() {
-			ui.Text(c, agentStepVerb(lang, entry.ToolKind)).FontSize(agentCommandFontSize).Color(a.colors.Subtle).Shrink(0)
-			ui.Paragraph(c, command, 2).FontSize(agentCommandFontSize).LineHeight(agentCommandFontSize * 1.5).Mono().Color(a.colors.Text).Shrink(1).MinWidth(0)
-			a.agentToolState(c, lang, entry.Status)
-			ui.Spacer(c)
-			a.agentChevron(c, open, 12)
+	open := conversation.expanded[entry.Serial]
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Children(func() {
+			head := a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
+			head.Children(func() {
+				ui.Text(c, agentStepVerb(lang, entry.ToolKind)).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
+				if described {
+					ui.Text(c, agentOneLine(title)).FontSize(agentStepFontSize).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+				} else {
+					ui.Text(c, agentOneLine(title)).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+				}
+				a.agentToolState(c, lang, entry.Status)
+				a.agentChevron(c, open, 11)
+			})
+			if head.Clicked() {
+				serial := entry.Serial
+				c.After(func() { conversation.toggleExpanded(serial) })
+			}
 		})
-		if head.Clicked() {
-			serial := entry.Serial
-			c.After(func() { conversation.toggleFolded(serial) })
-		}
 		if !open {
 			return
 		}
-		ui.Column(c).FillWidth().Height(1).Background(tones.line)
-		ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().Background(ground).PadSides(7, 10, 9, 10).Children(func() {
-			ui.Column(c).FillWidth().Gap(5).Children(func() {
-				ui.Row(c).FillWidth().Gap(6).Items(ui.Start).Children(func() {
-					ui.Text(c, prompt).FontSize(agentCommandFontSize).LineHeight(agentCommandFontSize * 1.5).Mono().Color(a.colors.Subtle).
-						Ellipsis().MaxWidth(agentPromptFolderWidth).Shrink(0)
-					ui.Wrap(c, command).FontSize(agentCommandFontSize).LineHeight(agentCommandFontSize * 1.5).Mono().Color(a.colors.Text).Shrink(1).MinWidth(0)
+		prompt := "$"
+		if p != nil && p.root != "" {
+			home, _ := os.UserHomeDir()
+			prompt = agentPromptFolder(p.root, home) + " $"
+		}
+		// A tool call has no reply of its own, so its serial keys the view of its command.
+		md := a.agentMarkdownOf(conversation, entry.Serial, agentShellBlock(command))
+		md.bare = true
+		a.agentStepCard(c).Children(func() {
+			// The prompt leads the command's first line, at the size of the block's code and as
+			// far down as the block puts its first line; the command's next lines hang under its
+			// first.
+			ui.Row(c).FillWidth().Items(ui.Start).Children(func() {
+				ui.Text(c, prompt).FontSize(max(a.theme.Metrics.FontSizeM-1, 9)).Mono().Color(a.colors.Subtle).
+					PadSides(agentCommandPadY, 0, 0, 10).Ellipsis().MaxWidth(agentPromptFolderWidth).Shrink(0)
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					a.agentMarkdownBlock(c.Part("command"), md, true)
 				})
-				if output != "" {
-					ui.Column(c).FillWidth().Height(1).Background(tones.line)
-					a.agentToolOutput(c, output)
-				}
 			})
+			if output != "" {
+				ui.Column(c).FillWidth().Height(1).Background(tones.line)
+				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadSides(7, 10, 9, 10).Children(func() {
+					a.agentToolOutput(c, output)
+				})
+			}
 		})
 	})
 }
 
-// agentPromptFolder names the folder a command ran in as a shell's prompt does: the home folder
-// as ~, a folder in it as ~/name, any other by its name alone, so the prompt stays short beside
-// the command.
+// agentCommandOf is the command line an execute call ran: the one the backend sent apart from
+// the title, or else the title, which then is the command.
+func agentCommandOf(entry agents.Entry) string {
+	if entry.Command != "" {
+		return entry.Command
+	}
+	return entry.Title
+}
+
+// agentOneLine is text on one line, its runs of spaces, tabs and line breaks each one space, for
+// the head of a step.
+func agentOneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// agentShellBlock is command as a fenced Markdown block of shell script, fenced with more
+// backticks than any run inside it, so the block holds the command as written.
+func agentShellBlock(command string) string {
+	longest, run := 0, 0
+	for _, r := range command {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + "bash\n" + command + "\n" + fence + "\n"
+}
+
+// agentPromptFolder names the folder a command ran in as a shell's prompt does, short beside the
+// command: the home folder as ~, a folder in it as ~/name, one deeper in it as ~/…/name and any
+// other by its name alone.
 func agentPromptFolder(root, home string) string {
 	root = filepath.Clean(root)
 	if home != "" {
 		home = filepath.Clean(home)
-		switch {
+		switch relative, err := filepath.Rel(home, root); {
 		case root == home:
 			return "~"
 		case filepath.Dir(root) == home:
 			return "~/" + filepath.Base(root)
+		case err == nil && !strings.HasPrefix(relative, ".."):
+			return "~/…/" + filepath.Base(root)
 		}
 	}
 	return filepath.Base(root)
@@ -887,9 +933,10 @@ func agentStepCount(entries []agents.Entry) int {
 	return n
 }
 
-// agentWorkedRow declares the line that heads a turn's work: how many steps it took, how many
-// files it changed and, once it completed, how long it worked. A completed turn's steps before
-// its last reply fold under it. While the turn runs a spinner leads it and its steps show.
+// agentWorkedRow declares the lines that head a turn's work. A completed turn that was timed says
+// how long it worked on a line of its own, its steps before its last reply folding under that
+// line, and what kinds of steps it took on a quiet line below; one not timed says only the kinds,
+// and they fold the steps. While the turn runs a spinner leads the kinds and its steps show.
 func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConversation, row agentRow) {
 	entries := conversation.transcript.Entries
 	turn := entries[row.from : row.from+row.count]
@@ -899,50 +946,110 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 		steps = entries[row.from:row.entry]
 	}
 	took, timed := conversation.worked(row.turn)
-	n := agentStepCount(steps)
-	label := agentActivityLabel(lang, n, len(agentChangedFiles(turn)), took, timed && !live)
+	kinds := agentActivityKinds(lang, steps)
 	ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
 		if live {
-			if n == 0 {
-				label = i18n.Shared(lang, "desktop.agents.working")
+			if agentStepCount(steps) == 0 {
+				kinds = i18n.Shared(lang, "desktop.agents.working")
 			}
 			ui.Row(c).Height(agentRowHeadHeight).Shrink(1).MinWidth(0).PadX(7).Gap(6).Items(ui.Center).Children(func() {
 				ui.Spinner(c).Size(12, 12)
-				ui.Text(c, label).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			})
 			return
 		}
 		open := conversation.unfolded[row.turn]
-		head := a.agentRowHead(c.Part("head"), label)
-		head.Children(func() {
-			ui.Text(c, label).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-			a.agentChevron(c, open, 12)
+		ui.Column(c).FillWidth().Items(ui.Center).Children(func() {
+			head := a.agentRowHead(c.Part("head"), agentActivityLabel(lang, steps, took, timed))
+			head.Children(func() {
+				if timed {
+					ui.Text(c, agentWorkedFor(lang, took)).FontSize(agentStepFontSize).Weight(gfx.WeightMedium).
+						Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+				} else {
+					ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+				}
+				a.agentChevron(c, open, 12)
+			})
+			if head.Clicked() {
+				turn := row.turn
+				c.After(func() { conversation.toggleUnfolded(turn) })
+			}
+			if timed {
+				// The kinds stand quietly under the time, centered as it is.
+				ui.Text(c, kinds).FontSize(agentStepFontSize-1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0).PadSides(0, 7, 2, 7)
+			}
 		})
-		if head.Clicked() {
-			turn := row.turn
-			c.After(func() { conversation.toggleUnfolded(turn) })
-		}
 	})
 }
 
-// agentActivityLabel says what a completed turn did: "Explored 5 steps · Changed 2 files · 42s",
-// leaving out the files when it changed none and the time when it was not timed.
-func agentActivityLabel(lang i18n.Language, steps, files int, took time.Duration, timed bool) string {
-	explored := i18n.SharedFormat(lang, "desktop.agents.activity.steps", map[string]string{"count": strconv.Itoa(steps)})
-	if steps == 1 {
-		explored = i18n.SharedFormat(lang, "desktop.agents.activity.stepsOne", map[string]string{"count": "1"})
-	}
-	parts := []string{explored}
-	switch {
-	case files == 1:
-		parts = append(parts, i18n.SharedFormat(lang, "desktop.agents.activity.filesOne", map[string]string{"count": "1"}))
-	case files > 1:
-		parts = append(parts, i18n.SharedFormat(lang, "desktop.agents.activity.files", map[string]string{"count": strconv.Itoa(files)}))
-	}
+// agentWorkedFor says how long a completed turn worked: "Worked for 1m 12s".
+func agentWorkedFor(lang i18n.Language, took time.Duration) string {
+	return i18n.SharedFormat(lang, "desktop.agents.activity.workedFor", map[string]string{"duration": agentDuration(lang, took)})
+}
+
+// agentActivityLabel says what a turn's steps did and how long it worked: "Explored files, ran
+// commands, edited files · 42s", without the time when it was not timed.
+func agentActivityLabel(lang i18n.Language, steps []agents.Entry, took time.Duration, timed bool) string {
+	label := agentActivityKinds(lang, steps)
 	if timed {
-		parts = append(parts, agentDuration(lang, took))
+		label += " · " + agentDuration(lang, took)
 	}
-	return strings.Join(parts, " · ")
+	return label
+}
+
+// agentActivityKinds says what a turn's steps did, by kind in the order each kind first came:
+// "Explored files, ran commands, edited files". Steps of no kind it names say it worked.
+func agentActivityKinds(lang i18n.Language, steps []agents.Entry) string {
+	var kinds []string
+	for _, step := range steps {
+		kind := agentActivityKind(lang, step)
+		if kind != "" && !slices.Contains(kinds, kind) {
+			kinds = append(kinds, kind)
+		}
+	}
+	label := i18n.Shared(lang, "desktop.agents.activity.worked")
+	if len(kinds) > 0 {
+		label = agentCapitalized(i18n.SharedFormat(lang, "desktop.agents.activity.did", map[string]string{
+			"list": strings.Join(kinds, i18n.Shared(lang, "desktop.agents.activity.separator")),
+		}))
+	}
+	return label
+}
+
+// agentActivityKind is the words for what a step did, by the kind the Agent Client
+// Protocol gives its tool call: reading and searching explore files, editing, deleting and
+// moving them edit them. A reply step has none.
+func agentActivityKind(lang i18n.Language, step agents.Entry) string {
+	switch step.Kind {
+	case agents.EntryThought:
+		return i18n.Shared(lang, "desktop.agents.activity.thought")
+	case agents.EntryTool:
+	default:
+		return ""
+	}
+	switch step.ToolKind {
+	case "read", "search":
+		return i18n.Shared(lang, "desktop.agents.activity.explored")
+	case "execute":
+		return i18n.Shared(lang, "desktop.agents.activity.ran")
+	case "edit", "delete", "move":
+		return i18n.Shared(lang, "desktop.agents.activity.edited")
+	case "fetch":
+		return i18n.Shared(lang, "desktop.agents.activity.fetched")
+	case "think":
+		return i18n.Shared(lang, "desktop.agents.activity.thought")
+	}
+	return i18n.Shared(lang, "desktop.agents.activity.used")
+}
+
+// agentCapitalized is text with its first letter in upper case, as a list of what a turn did
+// starts a line in English; a script without case is left as it is.
+func agentCapitalized(text string) string {
+	r, size := utf8.DecodeRuneInString(text)
+	if r == utf8.RuneError {
+		return text
+	}
+	return string(unicode.ToUpper(r)) + text[size:]
 }
 
 // agentDuration writes how long a turn took: "42s", "17m 7s" or "1h 5m".
