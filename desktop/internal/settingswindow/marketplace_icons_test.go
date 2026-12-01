@@ -26,6 +26,25 @@ func marketIconFixture(plugins []core.MarketplacePlugin, load func(context.Conte
 	return w
 }
 
+// waitForMarketIconFrame waits on the driver's actual repaint event. Its local
+// deadline fails a missing completion without sleeps or a detached UI driver.
+func waitForMarketIconFrame(d *windowDriver, what string, condition func() bool) {
+	d.t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		d.pump()
+		if condition() {
+			return
+		}
+		select {
+		case <-d.driver.Wakes():
+		case <-deadline.C:
+			d.t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
 func TestMarketplaceSVGReplacesInitialsAndSharesTheRead(t *testing.T) {
 	const address = "https://raw.githubusercontent.com/example/icons/main/brand.svg"
 	url := address
@@ -57,7 +76,7 @@ func TestMarketplaceSVGReplacesInitialsAndSharesTheRead(t *testing.T) {
 		t.Fatal("loading and absent icons must show their initials")
 	}
 	close(release)
-	d.waitForFrame("the SVG replacing both initials", func() bool { return !d.text("BI") })
+	waitForMarketIconFrame(d, "the SVG replacing both initials", func() bool { return !d.text("BI") })
 	if !d.text("FE") || calls.Load() != 1 {
 		t.Fatalf("fallback=%v, reads=%d; row and detail must share the SVG", d.text("FE"), calls.Load())
 	}
@@ -78,7 +97,7 @@ func TestMarketplaceSVGFailureIsCachedUntilRefresh(t *testing.T) {
 		return pluginicons.CompileSVG("marketplace.svg", []byte(`<svg><script/></svg>`))
 	}, func(error) { reports.Add(1) })
 	d := openWindow(t, w)
-	d.waitForFrame("the failed icon", func() bool {
+	waitForMarketIconFrame(d, "the failed icon", func() bool {
 		entry := w.marketIcons.entries[url]
 		return entry != nil && entry.done
 	})
@@ -94,7 +113,7 @@ func TestMarketplaceSVGFailureIsCachedUntilRefresh(t *testing.T) {
 	if err := d.driver.Paint(); err != nil {
 		t.Fatal(err)
 	}
-	d.waitForFrame("the refreshed icon", func() bool {
+	waitForMarketIconFrame(d, "the refreshed icon", func() bool {
 		entry := w.marketIcons.entries[url]
 		return entry != nil && entry.done && calls.Load() == 2
 	})
