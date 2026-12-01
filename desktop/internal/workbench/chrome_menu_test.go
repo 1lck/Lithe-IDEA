@@ -116,6 +116,100 @@ func TestToolWindowMoveSubmenuUsesCoreLayout(t *testing.T) {
 	}
 }
 
+// Secondary tool windows start with their stripe button hidden: References and Security are
+// listed under the "…" button from the start, not left out. Finding usages opens the
+// References window while its button stays there; Unhide puts the button back for good, until
+// the layout is reset.
+func TestSecondaryToolWindowsStartUnderTheEllipsis(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	c := h.app.chrome
+	references, security := catalogIndex[itemReferences], catalogIndex[itemSecurity]
+	stripe := []string{itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug}
+	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, stripe) {
+		t.Fatalf("bottom stripe = %v, want %v", got, stripe)
+	}
+	if !slices.Equal(c.hidden, []int{references, security}) {
+		t.Fatalf("hidden = %v, want References %d and Security %d", c.hidden, references, security)
+	}
+	more := h.shared("native.toolWindows")
+	referencesLabel := c.catalog[references].label(h.app.text)
+	h.clickNamed(more)
+	h.popupHit(referencesLabel)
+	h.popupHit(c.catalog[security].label(h.app.text))
+	h.app.post(func(a *App) { a.hiddenListOpen = false })
+	h.settle()
+
+	// The usages of a search open the References window; its button stays under the "…".
+	h.app.post(func(a *App) { a.reduceChrome(core.SetChromeOpen(itemReferences, true)) })
+	h.settle()
+	if !c.isOpen(references) || !c.isHidden(references) || !h.pageHit(more).Selected {
+		t.Fatalf("with usages References open %v, hidden %v; want it open under a selected ellipsis", c.isOpen(references), c.isHidden(references))
+	}
+
+	h.clickNamed(more)
+	h.rightClickAt(h.popupHit(referencesLabel))
+	h.click(center(h.popupHit(h.shared("mac.workbench.unhide"))))
+	h.settle()
+	want := []string{itemGit, itemTerminal, itemProblems, itemReferences, itemRun, itemTests, itemDebug}
+	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, want) || !c.isOpen(references) {
+		t.Fatalf("after Unhide the bottom stripe = %v, References open %v; want %v and open", got, c.isOpen(references), want)
+	}
+	var saved core.ChromeLayout
+	if _, err := h.store.Load(layoutFile, &saved); err != nil || !slices.Equal(saved.Shown, []string{itemReferences}) || !slices.Equal(saved.Hidden, []string{itemSecurity}) {
+		t.Fatalf("saved shown %q and hidden %q, %v; want [references] and [security]", saved.Shown, saved.Hidden, err)
+	}
+
+	// The saved choice outlives a reload; a reset hides the button again.
+	h.app.post(func(a *App) { a.loadChrome() })
+	h.settle()
+	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, want) {
+		t.Fatalf("after a reload the bottom stripe = %v, want %v", got, want)
+	}
+	h.app.post(func(a *App) { a.reduceChrome(core.ResetChrome()) })
+	h.settle()
+	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, stripe) || !c.isHidden(references) {
+		t.Fatalf("after a reset the bottom stripe = %v, References hidden %v; want %v and hidden", got, c.isHidden(references), stripe)
+	}
+}
+
+// A layout saved before References and Security were hidden by default, which shows every
+// button, still opens with both under the "…" button.
+func TestALayoutSavedBeforeSecondaryWindowsWereHiddenHidesThem(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := core.ChromeLayout{Placements: defaultLayout().Placements, Open: []string{itemProject}, Hidden: []string{itemCommit}}
+	if err := store.At(dir).Save(layoutFile, old); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir)})
+	h.open(t.TempDir())
+	c := h.app.chrome
+	if want := []int{catalogIndex[itemCommit], catalogIndex[itemReferences], catalogIndex[itemSecurity]}; !slices.Equal(c.hidden, want) {
+		t.Fatalf("hidden = %v, want Commit, References and Security %v", c.hidden, want)
+	}
+	h.pageHit(h.shared("native.toolWindows"))
+}
+
+// showButtonsHiddenByDefault puts the buttons the catalog hides by default on the stripe, so
+// a test starts with no button hidden and the "…" button left out.
+func (h *harness) showButtonsHiddenByDefault() {
+	h.t.Helper()
+	h.app.post(func(a *App) {
+		for _, it := range a.chrome.catalog {
+			if it.hiddenByDefault {
+				a.reduceChrome(core.SetChromeHidden(it.id, false))
+			}
+		}
+	})
+	h.settle()
+	if len(h.app.chrome.hidden) != 0 {
+		h.t.Fatalf("hidden = %v after showing the buttons hidden by default, want none", h.app.chrome.hidden)
+	}
+}
+
 // A hidden stripe button is listed under the "…" button, which starts as the last button of
 // the left stripe's top group, as the earlier client and IDEA list it: a click on its row puts
 // the button back where it was and opens its tool window. The "…" button is there only while
@@ -123,6 +217,7 @@ func TestToolWindowMoveSubmenuUsesCoreLayout(t *testing.T) {
 func TestHiddenStripeButtonIsListedUnderTheEllipsisAndComesBack(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
+	h.showButtonsHiddenByDefault()
 	more := h.shared("native.toolWindows")
 	if _, shown := h.findPageHit(more); shown {
 		t.Fatal("the stripe shows the hidden tool windows button with nothing hidden")
@@ -200,6 +295,7 @@ func TestHiddenStripeButtonIsListedUnderTheEllipsisAndComesBack(t *testing.T) {
 func TestUnhidePutsTheButtonBackWithoutTouchingItsToolWindow(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
+	h.showButtonsHiddenByDefault()
 	project := catalogIndex[itemProject]
 	label := h.app.chrome.catalog[project].label(h.app.text)
 	if !h.app.chrome.isOpen(project) {
@@ -274,6 +370,7 @@ func TestChromeStateKeepsTheZoneOfAHiddenButton(t *testing.T) {
 func TestTheEllipsisButtonDragsToAnotherStripeZone(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
+	h.showButtonsHiddenByDefault()
 	more := h.shared("native.toolWindows")
 	commit := catalogIndex[itemCommit]
 	label := h.app.chrome.catalog[commit].label(h.app.text)
@@ -368,6 +465,7 @@ func TestChromeStateShowsTheEllipsisOnlyWhileAButtonIsHidden(t *testing.T) {
 	c := newChromeState()
 	more := c.index[itemToolWindows]
 	layout := defaultLayout()
+	layout.Hidden = nil // not even the buttons hidden by default
 	c.apply(layout)
 	if slices.Contains(c.items[zoneLeftTop], more) {
 		t.Fatalf("with nothing hidden the top left zone shows %v, want no hidden tool windows button", c.items[zoneLeftTop])

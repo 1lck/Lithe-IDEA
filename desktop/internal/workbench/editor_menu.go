@@ -1,42 +1,222 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
-// editorMenuItems declares the editor's context menu for document d: the language actions
-// (definition, usages, rename, reformat), the line actions and navigation. Each item does what
-// its chord does, through the same functions, so the two never differ. c is the page's C, and
+// The editor's context menu, laid out as the IDE's: the context actions first, the clipboard,
+// then finding and navigating, editing code, running the file, and the file's places and
+// history. The top level keeps what is used most; the rest sits in submenus by kind (Select,
+// Find, Go To, Folding, Code, More Run/Debug, Open In, Git). A secondary press on the gutter
+// opens the gutter's menu instead: the line's breakpoint and Git change, and the Git markers.
+// Each item does what its chord or button does, through the same functions, so the two never
+// differ; an item shows the chord the user's keymap gives its action. c is the page's C, and
 // the actions run after the paint, when the menu has closed.
+
+// gutterMenuPress is a secondary press on the gutter of a document: the menu it opens is the
+// gutter's menu of the zero-based line.
+type gutterMenuPress struct {
+	line int
+	// menuShown says the menu the press opened has been painted.
+	menuShown bool
+}
+
+// gutterMenuPainted follows the editor menu of d in the paint that declared it: the gutter press
+// is kept while the menu it opened shows and dropped once that menu has closed.
+func (a *App) gutterMenuPainted(d *document, shown bool) {
+	press := d.gutterMenu
+	if press == nil {
+		return
+	}
+	switch {
+	case shown:
+		press.menuShown = true
+	case press.menuShown:
+		d.gutterMenu = nil
+	}
+}
+
+// editorMenuItems declares the editor's context menu for document d.
 func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItems) {
 	language := a.language()
 	primary := primaryModifier()
 	return func(menu *ui.MenuItems) {
-		boundItem := func(title, id string) ui.MenuItem {
-			item := menu.Item(title)
-			if action, ok := shortcuts.Find(id); ok {
-				if keys := a.settings.Keymap.Effective(action); len(keys) > 0 {
-					return item.Keys(keys[0].Modifiers, keys[0].Name())
-				}
-			}
-			return item
+		menu.WidthRange(240, 300)
+		if press := d.gutterMenu; press != nil {
+			a.gutterMenuItems(c, p, d, menu, press.line)
+			return
 		}
-		menu.WidthRange(240, 280)
-		a.editorActionMenuItems(c, p, d, menu)
 		readOnly := d.view.ReadOnly()
-		if menu.Item(a.text.Commands.Find).Clicked() {
-			c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(false, surfaceContextMenu) })
+		if !p.standalone {
+			_, codeActions := a.editorServer(d, featureCodeActions)
+			if menu.Item(i18n.Shared(language, "desktop.editorMenu.codeActions")).Icon(a.actionIcon(actionicons.IntentionBulb)).Keys(gfx.ModifierAlt, "enter").Disabled(readOnly || !codeActions).Clicked() {
+				c.After(func() { a.startPluginCodeActions(p, d, nil, surfaceContextMenu) })
+			}
+			menu.Separator()
 		}
-		if menu.Item(a.text.Commands.Replace).Disabled(readOnly).Clicked() {
-			c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(true, surfaceContextMenu) })
+		a.editorClipboardItems(c, p, d, menu, readOnly)
+		menu.Separator()
+		if !p.standalone {
+			// A right click outside the selection has put the caret on the word clicked, so the
+			// usages are of that word.
+			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.editorMenu.findUsages")), shortcuts.References).Clicked() {
+				c.After(func() {
+					line, column := d.view.CaretUTF16()
+					a.startPluginReferences(p, d, line, column)
+				})
+			}
 		}
+		a.editorFindMenu(c, p, d, menu, readOnly)
+		a.editorGoToMenu(c, p, d, menu)
+		a.editorFoldingMenu(c, d, menu)
+		menu.Separator()
+		if !p.standalone {
+			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.editorMenu.rename")), shortcuts.Rename).Disabled(readOnly).Clicked() {
+				c.After(func() { a.openPluginRename(p, d) })
+			}
+			if menu.Item(i18n.Shared(language, "desktop.editorMenu.reformat")).Icon(a.actionIcon(actionicons.ReformatCode)).Disabled(readOnly).Clicked() {
+				c.After(func() { a.startPluginFormattingAtSelection(p, d) })
+			}
+		}
+		a.editorCodeMenu(c, p, d, menu, readOnly, primary)
+		if d.view.DocBlockCount() > 0 {
+			menu.Sub(i18n.Shared(language, "desktop.contextMenu.docComments"), func(sub *ui.MenuItems) {
+				a.docCommentMenuItems(c, d, sub)
+			})
+		}
+		a.editorRunMenu(c, p, d, menu)
+		menu.Separator()
+		_, inside := projectRelative(p.root, d.path)
+		a.openInMenu(c, p, menu, d.path, false)
+		if _, ok := a.kernel.(localHistoryKernel); ok && !p.standalone && p.remote == nil && inside {
+			if menu.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)).Clicked() {
+				path := d.path
+				c.After(func() {
+					a.performed("localHistory.show", surfaceContextMenu)
+					a.openLocalHistory(p, path)
+				})
+			}
+		}
+		a.fileGitMenu(c, p, menu, d.path, d)
 		if !p.standalone {
 			menu.Separator()
-			if boundItem(i18n.Shared(language, "desktop.editorMenu.goToDefinition"), shortcuts.Declaration).Clicked() {
+			item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
+			if item.Disabled(readOnly || !a.aiKernelReady()).Clicked() {
+				c.After(func() {
+					a.selectDocument(p, d.id)
+					a.requestInlineEdit(p, d.view)
+				})
+			}
+		}
+	}
+}
+
+// editorClipboardItems declares Cut, Copy and Paste, and the Copy / Paste Special and Select
+// submenus. Cut, Copy, Paste and Select All run the editor's chords, so a multi-caret
+// selection, a line edit and a plugin's own handling apply to them as to the chord.
+func (a *App) editorClipboardItems(c ui.C, p *project, d *document, menu *ui.MenuItems, readOnly bool) {
+	language := a.language()
+	primary := primaryModifier()
+	if menu.Item(i18n.Shared(language, "desktop.files.cut")).Icon(a.actionIcon(actionicons.Cut)).Keys(primary, "x").Disabled(readOnly).Clicked() {
+		c.After(func() {
+			a.performed("editor.contextMenu.cut", surfaceContextMenu)
+			a.editorChord(d, "x")
+		})
+	}
+	if menu.Item(i18n.Shared(language, "desktop.files.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Clicked() {
+		c.After(func() {
+			a.performed("editor.contextMenu.copy", surfaceContextMenu)
+			a.editorChord(d, "c")
+		})
+	}
+	if menu.Item(i18n.Shared(language, "desktop.files.paste")).Icon(a.actionIcon(actionicons.Paste)).Keys(primary, "v").Disabled(readOnly).Clicked() {
+		c.After(func() {
+			a.performed("editor.contextMenu.paste", surfaceContextMenu)
+			a.editorChord(d, "v")
+		})
+	}
+	menu.Sub(i18n.Shared(language, "desktop.contextMenu.copyPasteSpecial"), func(sub *ui.MenuItems) {
+		_, inside := projectRelative(p.root, d.path)
+		a.copyPathMenuWith(c, sub, d.path, inside, "editor", func(paths *ui.MenuItems) {
+			paths.Separator()
+			if paths.Item(i18n.Shared(language, "native.copySourceLocation")).Clicked() {
+				c.After(func() { a.copyReferenceLocation(p, d) })
+			}
+		})
+	})
+	menu.Sub(i18n.Shared(language, "desktop.contextMenu.select"), func(sub *ui.MenuItems) {
+		if sub.Item(i18n.Shared(language, "menu.selectAll")).Keys(primary, "a").Clicked() {
+			c.After(func() {
+				a.performed("editor.contextMenu.selectAll", surfaceContextMenu)
+				a.editorChord(d, "a")
+			})
+		}
+		sub.Separator()
+		t := a.text.Commands
+		occurrences := []struct {
+			id, title string
+			run       func(*editorview.View) bool
+		}{
+			{"editor.addNextOccurrence", t.AddNextOccurrence, (*editorview.View).AddNextOccurrence},
+			{"editor.unselectOccurrence", t.UnselectOccurrence, (*editorview.View).UnselectOccurrence},
+			{"editor.selectAllOccurrences", t.SelectAllOccurrences, (*editorview.View).SelectAllOccurrences},
+		}
+		for _, o := range occurrences {
+			if a.withCommandKeys(sub.Item(o.title), o.id).Clicked() {
+				c.After(func() {
+					a.performed("command."+o.id, surfaceContextMenu)
+					a.caretCommand(d, o.run)
+				})
+			}
+		}
+	})
+}
+
+// editorFindMenu declares the Find submenu: find and replace in the file, and in the project's
+// files.
+func (a *App) editorFindMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, readOnly bool) {
+	language := a.language()
+	t := a.text.Commands
+	menu.Sub(i18n.Shared(language, "menu.find"), func(sub *ui.MenuItems) {
+		if a.withCommandKeys(sub.Item(t.Find).Icon(a.actionIcon(actionicons.Search)), "editor.find").Clicked() {
+			c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(false, surfaceContextMenu) })
+		}
+		if a.withCommandKeys(sub.Item(t.Replace).Icon(a.actionIcon(actionicons.Replace)), "editor.replace").Disabled(readOnly).Clicked() {
+			c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(true, surfaceContextMenu) })
+		}
+		if p.standalone {
+			return
+		}
+		sub.Separator()
+		if a.withCommandKeys(sub.Item(t.FindInFiles), "search.files").Clicked() {
+			c.After(func() {
+				a.performed("workspace.search.open", surfaceContextMenu)
+				a.openFindInFiles(p, false)
+			})
+		}
+		if a.withCommandKeys(sub.Item(t.ReplaceInFiles), "search.replace").Clicked() {
+			c.After(func() {
+				a.performed("workspace.replace.open", surfaceContextMenu)
+				a.openFindInFiles(p, true)
+			})
+		}
+	}).Icon(a.actionIcon(actionicons.Search))
+}
+
+// editorGoToMenu declares the Go To submenu: the declarations of the symbol at the caret, a
+// line or a recent place, and the navigation history.
+func (a *App) editorGoToMenu(c ui.C, p *project, d *document, menu *ui.MenuItems) {
+	language := a.language()
+	menu.Sub(i18n.Shared(language, "desktop.contextMenu.goTo"), func(sub *ui.MenuItems) {
+		if !p.standalone {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.goToDefinition")), shortcuts.Declaration).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginDefinition(p, d, line, column, true)
@@ -45,80 +225,209 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 			line, _ := d.view.CaretUTF16()
 			_, implementations := a.editorServer(d, featureImplementation)
 			hasDownAction := len(editorActionChoices(d.actions, line, "navigate-down")) > 0
-			if boundItem(a.text.Keymap.Implementation, shortcuts.Implementation).Disabled(!implementations && !hasDownAction).Clicked() {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.goToImplementation")), shortcuts.Implementation).Disabled(!implementations && !hasDownAction).Clicked() {
 				c.After(func() {
 					line, column := d.view.CaretUTF16()
 					a.startPluginImplementation(p, d, line, column, true)
 				})
 			}
 			hasUpAction := len(editorActionChoices(d.actions, line, "navigate-up")) > 0
-			if boundItem(a.text.Keymap.SuperDeclaration, shortcuts.SuperDeclaration).Disabled(!hasUpAction).Clicked() {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.goToSuper")), shortcuts.SuperDeclaration).Disabled(!hasUpAction).Clicked() {
 				c.After(func() { a.triggerGoToSuper(p, d) })
 			}
-			// A right click outside the selection has put the caret on the word clicked, so the
-			// usages are of that word.
-			if boundItem(a.text.Keymap.References, shortcuts.References).Clicked() {
-				c.After(func() {
-					line, column := d.view.CaretUTF16()
-					a.startPluginReferences(p, d, line, column)
-				})
-			}
-			if boundItem(a.text.Keymap.Rename, shortcuts.Rename).Disabled(readOnly).Clicked() {
-				c.After(func() { a.openPluginRename(p, d) })
-			}
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.reformat")).Disabled(readOnly).Clicked() {
-				c.After(func() { a.startPluginFormattingAtSelection(p, d) })
-			}
-			_, codeActions := a.editorServer(d, featureCodeActions)
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.codeActions")).Keys(gfx.ModifierAlt, "enter").Disabled(readOnly || !codeActions).Clicked() {
-				c.After(func() { a.startPluginCodeActions(p, d, nil, surfaceContextMenu) })
-			}
-			_, parameterInfo := a.editorServer(d, featureSignatureHelp)
-			if menu.Item(i18n.Shared(language, "desktop.semantics.signatureHelp")).Keys(primary, "p").Disabled(!parameterInfo).Clicked() {
-				c.After(func() {
-					line, column := d.view.CaretUTF16()
-					a.startPluginSignatureHelp(p, d, line, column, surfaceContextMenu)
-				})
-			}
+			sub.Separator()
 		}
-		if browserPreviewable(d) {
-			if menu.Item(i18n.Shared(language, "desktop.editorMenu.openInBrowser")).Clicked() {
-				c.After(func() { a.openInBrowser(p, d, surfaceContextMenu) })
-			}
-		}
-		menu.Separator()
-		if menu.Item(i18n.Shared(language, "native.copySourceLocation")).Clicked() {
-			c.After(func() { a.copyReferenceLocation(p, d) })
-		}
-		a.docCommentMenuItems(c, d, menu)
-		menu.Separator()
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.toggleComment")).Keys(primary, "/").Disabled(readOnly).Clicked() {
-			c.After(func() { a.runLineOperation(p, d, core.ToggleLineComment) })
-		}
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.duplicateLine")).Keys(gfx.ModifierAlt|gfx.ModifierShift, "down").Disabled(readOnly).Clicked() {
-			c.After(func() { a.runLineOperation(p, d, core.DuplicateLine) })
-		}
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.deleteLine")).Keys(primary|gfx.ModifierShift, "k").Disabled(readOnly).Clicked() {
-			c.After(func() { a.runLineOperation(p, d, core.DeleteLine) })
-		}
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.moveLineUp")).Keys(gfx.ModifierAlt, "up").Disabled(readOnly).Clicked() {
-			c.After(func() { a.runLineOperation(p, d, core.MoveLineUp) })
-		}
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.moveLineDown")).Keys(gfx.ModifierAlt, "down").Disabled(readOnly).Clicked() {
-			c.After(func() { a.runLineOperation(p, d, core.MoveLineDown) })
-		}
-		menu.Separator()
-		if p.git.isRepository() && menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
-			c.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
-		}
-		if menu.Item(i18n.Shared(language, "desktop.editorMenu.goToLine")).Clicked() {
+		if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.goToLine")), shortcuts.GoToLine).Clicked() {
 			c.After(func() { a.openNavigation(p) })
 		}
-		if boundItem(a.text.Keymap.NavigateBack, shortcuts.NavigateBack).Clicked() {
+		if !p.standalone {
+			if a.withCommandKeys(sub.Item(a.text.Commands.RecentEdits), "editor.recentEdits").Clicked() {
+				c.After(func() {
+					a.performed("command.editor.recentEdits", surfaceContextMenu)
+					a.openRecentFiles(true)
+				})
+			}
+		}
+		sub.Separator()
+		if a.withCommandKeys(sub.Item(a.text.Keymap.NavigateBack), shortcuts.NavigateBack).Clicked() {
 			c.After(func() { a.stepNavigation(p, false) })
 		}
-		if boundItem(a.text.Keymap.NavigateForward, shortcuts.NavigateForward).Clicked() {
+		if a.withCommandKeys(sub.Item(a.text.Keymap.NavigateForward), shortcuts.NavigateForward).Clicked() {
 			c.After(func() { a.stepNavigation(p, true) })
 		}
+	})
+}
+
+// editorFoldingMenu declares the Folding submenu: the region at the caret and every region.
+func (a *App) editorFoldingMenu(c ui.C, d *document, menu *ui.MenuItems) {
+	t := a.text.Commands
+	folds := []struct {
+		id, title string
+		icon      actionicons.Icon
+		run       func(*editorview.View)
+	}{
+		{"editor.fold", t.Fold, 0, func(v *editorview.View) { v.FoldAtCaret() }},
+		{"editor.unfold", t.Unfold, 0, func(v *editorview.View) { v.UnfoldAtCaret() }},
+		{"editor.foldAll", t.FoldAll, actionicons.CollapseAll, (*editorview.View).FoldAll},
+		{"editor.unfoldAll", t.UnfoldAll, actionicons.ExpandAll, (*editorview.View).UnfoldAll},
+	}
+	menu.Sub(i18n.Shared(a.language(), "desktop.contextMenu.folding"), func(sub *ui.MenuItems) {
+		for i, f := range folds {
+			if i == 2 {
+				sub.Separator()
+			}
+			item := sub.Item(f.title)
+			if f.icon != 0 {
+				item = item.Icon(a.actionIcon(f.icon))
+			}
+			if a.withCommandKeys(item, f.id).Clicked() {
+				c.After(func() {
+					a.performed("command."+f.id, surfaceContextMenu)
+					a.foldCommand(d, f.run)
+				})
+			}
+		}
+	}).Icon(a.actionIcon(actionicons.CollapseAll))
+}
+
+// editorCodeMenu declares the Code submenu: the line edits and the parameter hints.
+func (a *App) editorCodeMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, readOnly bool, primary gfx.Modifiers) {
+	language := a.language()
+	menu.Sub(i18n.Shared(language, "desktop.contextMenu.code"), func(sub *ui.MenuItems) {
+		if sub.Item(i18n.Shared(language, "desktop.editorMenu.toggleComment")).Keys(primary, "/").Disabled(readOnly).Clicked() {
+			c.After(func() { a.runLineOperation(p, d, core.ToggleLineComment) })
+		}
+		sub.Separator()
+		if sub.Item(i18n.Shared(language, "desktop.editorMenu.duplicateLine")).Keys(gfx.ModifierAlt|gfx.ModifierShift, "down").Disabled(readOnly).Clicked() {
+			c.After(func() { a.runLineOperation(p, d, core.DuplicateLine) })
+		}
+		if sub.Item(i18n.Shared(language, "desktop.editorMenu.deleteLine")).Keys(primary|gfx.ModifierShift, "k").Disabled(readOnly).Clicked() {
+			c.After(func() { a.runLineOperation(p, d, core.DeleteLine) })
+		}
+		if sub.Item(i18n.Shared(language, "desktop.editorMenu.moveLineUp")).Keys(gfx.ModifierAlt, "up").Disabled(readOnly).Clicked() {
+			c.After(func() { a.runLineOperation(p, d, core.MoveLineUp) })
+		}
+		if sub.Item(i18n.Shared(language, "desktop.editorMenu.moveLineDown")).Keys(gfx.ModifierAlt, "down").Disabled(readOnly).Clicked() {
+			c.After(func() { a.runLineOperation(p, d, core.MoveLineDown) })
+		}
+		if p.standalone {
+			return
+		}
+		sub.Separator()
+		_, parameterInfo := a.editorServer(d, featureSignatureHelp)
+		if sub.Item(i18n.Shared(language, "desktop.semantics.signatureHelp")).Keys(primary, "p").Disabled(!parameterInfo).Clicked() {
+			c.After(func() {
+				line, column := d.view.CaretUTF16()
+				a.startPluginSignatureHelp(p, d, line, column, surfaceContextMenu)
+			})
+		}
+	})
+}
+
+// editorRunMenu declares Run and Debug of the file, as the title bar's Current File runs it,
+// and the More Run/Debug submenu: the plugin actions that start on the caret line, the run
+// configurations, and evaluating the selection while the debuggee is paused. A project on a
+// remote host runs nothing from here, as its title bar runs nothing.
+func (a *App) editorRunMenu(c ui.C, p *project, d *document, menu *ui.MenuItems) {
+	if p.standalone || p.remote != nil {
+		return
+	}
+	language := a.language()
+	menu.Separator()
+	runFile := func(window string, action titleAction, id string) {
+		c.After(func() {
+			a.selectDocument(p, d.id)
+			a.performed(id, surfaceContextMenu)
+			a.openToolWindow(window)
+			a.performCurrentFileAction(p, action)
+		})
+	}
+	if menu.Item(i18n.SharedFormat(language, "desktop.contextMenu.runFile", map[string]string{"name": d.name})).Icon(a.actionIcon(actionicons.Run)).Clicked() {
+		runFile(itemRun, titleActionRun, "editor.contextMenu.run")
+	}
+	if menu.Item(i18n.SharedFormat(language, "desktop.contextMenu.debugFile", map[string]string{"name": d.name})).Icon(a.actionIcon(actionicons.Debug)).Clicked() {
+		runFile(itemDebug, titleActionDebug, "editor.contextMenu.debug")
+	}
+	menu.Sub(i18n.Shared(language, "desktop.contextMenu.moreRunDebug"), func(sub *ui.MenuItems) {
+		if a.editorActionMenuItems(c, p, d, sub) {
+			sub.Separator()
+		}
+		if sub.Item(i18n.Shared(language, "native.editConfiguration")).Icon(a.actionIcon(actionicons.Settings)).Clicked() {
+			c.After(func() {
+				a.performed("editor.contextMenu.editConfigurations", surfaceContextMenu)
+				a.editRunConfigurations(p)
+			})
+		}
+		paused := p.debug.activeSession() != nil && p.debug.state == "paused" && len(p.debug.frames) > 0
+		if !paused {
+			return
+		}
+		sub.Separator()
+		expression := d.view.SelectedText()
+		if sub.Item(i18n.Shared(language, "native.evaluateExpression")).Icon(a.actionIcon(actionicons.EvaluateExpression)).Disabled(expression == "").Clicked() {
+			c.After(func() {
+				a.openToolWindow(itemDebug)
+				p.debug.watch.input = expression
+				a.evaluateDebugInput(p)
+			})
+		}
+	})
+}
+
+// gutterMenuItems declares the gutter's menu of the zero-based line of d: the line's
+// breakpoint, its Git change and the Git markers. A file that cannot have breakpoints shows
+// none, and a file outside the project's repository no Git items.
+func (a *App) gutterMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItems, line int) {
+	language := a.language()
+	path, at := d.path, int64(line+1)
+	if !p.standalone {
+		index, found := breakpointIndex(p.debug.breakpoints[path], at)
+		toggle := a.withCommandKeys(menu.Item(a.text.Commands.ToggleBreakpoint), "debug.toggleBreakpoint")
+		if toggle.Icon(fileicons.ForBreakpoint(true, true, false, a.colors.Dark)).Clicked() {
+			c.After(func() {
+				a.performed("debug.gutter.toggleBreakpoint", surfaceContextMenu)
+				a.toggleBreakpointAt(p, path, at)
+			})
+		}
+		if found {
+			disabled := p.debug.breakpoints[path][index].disabled
+			if menu.Item(a.text.Debug.Breakpoint.Edit).Clicked() {
+				c.After(func() { a.openBreakpointEdit(p, path, at) })
+			}
+			label, action := i18n.Shared(language, "debugger.disableBreakpoint"), "debug.breakpoint.disable"
+			if disabled {
+				label, action = i18n.Shared(language, "debugger.enableBreakpoint"), "debug.breakpoint.enable"
+			}
+			if menu.Item(label).Clicked() {
+				c.After(func() {
+					a.performed(action, surfaceContextMenu)
+					a.setBreakpointEnabled(p, path, at, disabled)
+				})
+			}
+		}
+	}
+	if !p.git.isRepository() {
+		return
+	}
+	rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), path)
+	if !ok {
+		return
+	}
+	menu.Separator()
+	if change, changed := p.git.changeAt(rel); !changed || !change.Untracked && change.Status != "??" {
+		if menu.Item(i18n.Shared(language, "git.blame.annotate")).Clicked() {
+			c.After(func() { a.openBlame(p, rel) })
+		}
+	}
+	if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
+		c.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+	}
+	a.gitHunkMenu(c, p, d, menu, line)
+	menu.Separator()
+	if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.git.settings.gutter")).Checked(on).Clicked() {
+		c.After(func() {
+			a.performed("git.gutter.toggle", surfaceContextMenu)
+			a.setHideGitGutter(on)
+		})
 	}
 }

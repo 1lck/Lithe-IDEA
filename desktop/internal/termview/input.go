@@ -51,11 +51,7 @@ func clipboardChord(event gfx.KeyEvent) clipboardAction {
 	if runtime.GOOS == "windows" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "c") {
 		return clipboardCopyIfSelected
 	}
-	want := gfx.ModifierControl | gfx.ModifierShift
-	if runtime.GOOS == "darwin" {
-		want = gfx.ModifierMeta
-	}
-	if event.Modifiers != want {
+	if event.Modifiers != ChordModifiers() {
 		return clipboardNone
 	}
 	switch {
@@ -164,7 +160,7 @@ func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		}
 	}
 	if len(encoded) == 0 {
-		encoded = term.EncodeKeyEvent(event, flags, modes.AppCursorKeys)
+		encoded = term.EncodeKeyEvent(event, flags, modes.AppCursorKeys, term.DeleteByte)
 	}
 	if len(encoded) == 0 {
 		return handled, true
@@ -354,7 +350,7 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 			key, lines = gfx.KeyUp, -lines
 		}
 		for range min(lines, wheelStepLimit) {
-			v.sendInput(term.EncodeKey(key, 0, "", modes.AppCursorKeys))
+			v.sendInput(term.EncodeKey(key, 0, "", modes.AppCursorKeys, term.DeleteByte))
 		}
 		return handled, true
 	}

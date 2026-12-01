@@ -61,3 +61,24 @@ taken now:
 - 3f7979e4  the cursor shape and thickness are chosen in the settings; here DECSCUSR 0
 - 8a7476b6  also gives the chosen shape back, and the thickness applies to a shape a
             program asks for
+
+desktop/internal/term follows Motty's internal/term at e01cb476 (2026-12-01): every Motty
+change to it since the port was merged in, among them the cleared screen kept in the
+scrollback (4055f3cb, 117e66ad), the prompt kept across early input and PS1 line clears
+(61bba6fc, 7e1554cc), full scrollback on wide terminals (95e1f44a), no rewrapping of a
+program's padding (e0bade9a), reflow-invariant line identity (2e30efa8), whole paths and
+addresses on double-click (2fcdf7da), Ctrl+Backspace as ^W (a832fd30), the cell size in
+pixels for XTWINOPS (b187bf7c) and the user's cursor shape against program requests
+(4d603d87). A prompt is still trusted only after the shell marked a command (OSC 133 C),
+and ClearScreen still starts a new buffer generation. Motty's screen clone and diff (for
+mosh) and its screen-cleared hooks were left out, as nothing here uses them. The view
+always sends DEL for Backspace and has not measured the cell in pixels yet, so the pixel
+reports stay unanswered.
+
+These Motty changes to internal/localshell were taken with it:
+
+- 6a8a6342  Windows 10 PowerShell on the bundled ConPTY keeps its default colors; here
+            PowerShell counts as drawing while it runs no child process, since a console
+            has no foreground group to ask
+- 939e7de2  each Windows shell gets the system and user environment as it is now, so a
+            Path an installer changed reaches a new terminal without restarting Lithe

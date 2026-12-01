@@ -108,9 +108,14 @@ func IsFindChord(event gfx.KeyEvent) bool {
 	if event.Release || event.Key != gfx.KeyUnknown || (event.Text != "f" && event.Text != "F") {
 		return false
 	}
-	want := gfx.ModifierControl | gfx.ModifierShift
+	return event.Modifiers == ChordModifiers()
+}
+
+// ChordModifiers are the modifiers of the terminal's own chords, Copy, Paste and Find: Command
+// on macOS, and Control-Shift elsewhere, where Control alone belongs to the shell.
+func ChordModifiers() gfx.Modifiers {
 	if runtime.GOOS == "darwin" {
-		want = gfx.ModifierMeta
+		return gfx.ModifierMeta
 	}
-	return event.Modifiers == want
+	return gfx.ModifierControl | gfx.ModifierShift
 }

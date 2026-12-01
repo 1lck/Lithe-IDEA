@@ -286,8 +286,6 @@ func TestRemoteProjectTreeMenuParity(t *testing.T) {
 	h.rightClickNamed("README.md")
 	for _, key := range []string{
 		"desktop.files.open",
-		"native.findInFiles",
-		"desktop.command.replaceInFiles",
 		"desktop.files.cut",
 		"desktop.files.copy",
 		"desktop.files.duplicate",
@@ -295,7 +293,7 @@ func TestRemoteProjectTreeMenuParity(t *testing.T) {
 		"desktop.files.delete",
 		"native.copyPathReference",
 		"desktop.files.openIn",
-		"desktop.files.refresh",
+		"native.reloadFromDisk",
 	} {
 		if !h.hasPopupItem(h.shared(key)) {
 			t.Fatalf("remote file menu missing %q (%s)", h.shared(key), key)
@@ -330,7 +328,7 @@ func TestRemoteProjectTreeMenuParity(t *testing.T) {
 		"desktop.files.delete",
 		"native.copyPathReference",
 		"desktop.files.openIn",
-		"desktop.files.refresh",
+		"native.reloadFromDisk",
 	} {
 		if !h.hasPopupItem(h.shared(key)) {
 			t.Fatalf("remote folder menu missing %q (%s)", h.shared(key), key)

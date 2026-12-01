@@ -292,7 +292,7 @@ func (a *App) requestDocCommentParse(p *project, d *document, docGen uint64, rev
 		codeBlocks := markdownCodeBlocks(&doc, fallbackLang)
 		var tokens map[hoverCodeKey][]syntax.Token
 		if len(codeBlocks) > 0 && registry != nil {
-			tokens = hoverCodeTokens(registry, codeBlocks)
+			tokens = hoverCodeTokens(parseCtx, registry, codeBlocks)
 		}
 
 		anchors := make([]editorview.DocBlockAnchor, len(ir.Anchors))
@@ -497,15 +497,15 @@ func (a *App) docCommentMenuPainted(d *document, shown bool) {
 	}
 }
 
-// docCommentMenuItems appends documentation-comment render/edit/copy actions to
-// the editor context menu when the document contains doc comments.
+// docCommentMenuItems declares the documentation-comment render/edit/copy actions when the
+// document contains doc comments: the editor menu's Doc Comments submenu, and the menu of a
+// virtual document.
 func (a *App) docCommentMenuItems(c ui.C, d *document, menu *ui.MenuItems) {
 	if d == nil || d.view == nil || d.view.DocBlockCount() == 0 {
 		return
 	}
 	language := a.language()
 	startLine, rendered, hasTarget := a.docCommentMenuTarget(d)
-	menu.Separator()
 	if hasTarget {
 		if rendered {
 			if menu.Item(i18n.Shared(language, "desktop.editor.editDocComment")).Clicked() {

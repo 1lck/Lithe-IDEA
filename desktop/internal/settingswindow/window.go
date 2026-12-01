@@ -517,6 +517,11 @@ func (w *window) resized() (windowSize, bool) {
 // makes a new one, and a size the user gave the window is kept for that one. The Page has
 // cancelled its effects by then.
 func (w *window) closed() {
+	for _, text := range w.installed.programTexts {
+		if text.highlighter != nil {
+			text.highlighter.Close()
+		}
+	}
 	w.marketIcons.reset(0)
 	w.closeRegion()
 	w.dismissPluginInstall()

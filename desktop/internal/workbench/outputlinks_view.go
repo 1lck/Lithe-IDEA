@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
@@ -13,27 +14,46 @@ import (
 	"github.com/vivaui/viva/ui/textview"
 )
 
-// outputMenu is the context menu of a console's lines, as the old client's output view had:
-// copy the selection or the line right-clicked, copy the whole output all returns, select
-// all, then the items extra adds. The empty space below the lines opens it too. key names
-// the console, so each run's keeps its own scroll and focus.
+// outputMenu is the context menu of a console's lines, as the IDE's console has: jump to the
+// file a line right-clicked links to; copy the selection or that line, copy the whole output
+// all returns, select all; clear the console and switch its line wrapping, where it offers them;
+// then the items extra adds. The empty space below the lines opens it too. key names the
+// console, so each run's keeps its own scroll and focus.
 type outputMenu struct {
-	key   string
-	all   func() string
-	extra func(*ui.MenuItems)
+	key string
+	all func() string
+	// clear empties the console; nil leaves Clear out.
+	clear func()
+	// wrap is whether the console breaks long lines, and toggleWrap switches it; a nil
+	// toggleWrap leaves Soft-Wrap out.
+	wrap       bool
+	toggleWrap func()
+	extra      func(*ui.MenuItems)
 }
 
 // outputLineMenu is the menu of a console: Copy takes the selection, or the line
-// right-clicked when nothing is selected, and is off below the lines with no selection.
-func (a *App) outputLineMenu(c ui.C, view *textview.View, src textview.Source, m *outputMenu) func(*ui.MenuItems) {
+// right-clicked when nothing is selected, and is off below the lines with no selection. A line
+// that links to a file puts Jump to Source first, which opens it as a click on the link does.
+func (a *App) outputLineMenu(c ui.C, p *project, scope string, view *textview.View, src textview.Source, m *outputMenu) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		lang := a.language()
-		menu.WidthRange(180, 260)
+		menu.WidthRange(200, 280)
 		text, action, copyable := view.Text(), "output.copySelection", view.Has()
-		if n, ok := view.MenuLine(); !copyable && ok && n >= src.First() && n < src.First()+src.Count() {
+		n, onLine := view.MenuLine()
+		onLine = onLine && n >= src.First() && n < src.First()+src.Count()
+		if onLine {
+			if link, ok := firstLocationLink(a.outputLinksFor(p, scope, src.Line(n))); ok {
+				if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+					c.After(func() { a.openOutputLink(p, link) })
+				}
+				menu.Separator()
+			}
+		}
+		if !copyable && onLine {
 			text, action, copyable = src.Line(n), "output.copyLine", true
 		}
-		if menu.Item(i18n.Shared(lang, "menu.copy")).Disabled(!copyable).Clicked() {
+		primary := primaryModifier()
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!copyable).Clicked() {
 			c.After(func() {
 				a.performed(action, surfaceContextMenu)
 				_ = app.SetClipboardText(text)
@@ -46,17 +66,39 @@ func (a *App) outputLineMenu(c ui.C, view *textview.View, src textview.Source, m
 				_ = app.SetClipboardText(all)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Disabled(src.Count() == 0).Clicked() {
+		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Keys(primary, "a").Disabled(src.Count() == 0).Clicked() {
 			c.After(func() {
 				a.performed("output.selectAll", surfaceContextMenu)
 				view.SelectAll()
 			})
+		}
+		if m.clear != nil || m.toggleWrap != nil {
+			menu.Separator()
+		}
+		if m.clear != nil && menu.Item(i18n.Shared(lang, "git.console.clear")).Disabled(src.Count() == 0).Clicked() {
+			c.After(func() {
+				a.performed("output.clear", surfaceContextMenu)
+				m.clear()
+			})
+		}
+		if m.toggleWrap != nil && menu.Item(i18n.Shared(lang, "git.console.wrap")).Icon(a.actionIcon(actionicons.SoftWrap)).Checked(m.wrap).Clicked() {
+			c.After(m.toggleWrap)
 		}
 		if m.extra != nil {
 			menu.Separator()
 			m.extra(menu)
 		}
 	}
+}
+
+// firstLocationLink is the first of links that names a file.
+func firstLocationLink(links []core.OutputLink) (core.OutputLink, bool) {
+	for _, link := range links {
+		if link.Location != nil {
+			return link, true
+		}
+	}
+	return core.OutputLink{}, false
 }
 
 // outputInk is what console lines are colored with: the terminal's 16 ANSI colors in the
@@ -163,7 +205,7 @@ func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scop
 	}
 	spec.Font.Color = ink.foreground
 	if menu != nil {
-		spec.Menu = a.outputLineMenu(c, view, src, menu)
+		spec.Menu = a.outputLineMenu(c, p, scope, view, src, menu)
 	}
 	var box ui.Box
 	if wrap {

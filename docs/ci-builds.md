@@ -122,13 +122,14 @@ Viva 的 IDE API 辅助程序 `lithe-mcp` 由 `scripts/desktop/build-desktop-cor
 
 Viva 的 `desktop-go.sh` 把暂存 Core 静态库、头文件、原生链接参数和实际选中的 Windows import archive 的 SHA-256 纳入 cgo 编译参数。只改 Rust 或 Core pin 也会使 Go 构建缓存失效；相同字节仍复用 Go 缓存，不清空用户缓存。这个摘要只是本地构建身份，不是跨工作树资源密封清单。`scripts/desktop/desktop-core-cache.test.mjs` 在系统临时目录创建独占的 `lithe core-cache-*` 夹具，只替换 C 静态库来验证真实 Go 编译结果；子进程有本地时限，结束后删除夹具。该目录只属于一次测试，不跨工作树复制，不进入安装包；三个原生 CI 车道都运行此回归。
 
-Viva 文件与项目树图标的 SVG（含 `desktop/internal/fileicons/svg/gradle*.svg`）和生成的 Go 数据
-（含 `desktop/internal/fileicons/icons.go`）由 Git 管理。生成脚本限定 Python 3.9 或 3.11、
+Viva 文件与项目树图标、右键菜单动作图标的 SVG（含 `desktop/internal/fileicons/svg/gradle*.svg`、
+`desktop/internal/actionicons/svg/`）和生成的 Go 数据（含 `desktop/internal/fileicons/icons.go`、
+`desktop/internal/actionicons/icons.go`）由 Git 管理。生成脚本限定 Python 3.9 或 3.11、
 picosvg 与直接依赖以及 Viva 编译器版本，在本工作树重建；没有自动发现受支持的 Python 时可用
 `LITHE_ICON_PYTHON` 指定受支持的解释器，该变量不是缓存路径。临时转换目录退出时删除。它们不是跨工作树的可复制缓存，
 不跨工作树复制。运行期图标只读编译数据，不写入安装包，因而不改变
-代码签名或增量更新基线。只更新树的展开箭头时，使用生成脚本的 `--tree-only`，
-避免重新生成其他文件类型图标。完整生成器在 SVG 未变时仍可能改变既有曲线，原因和完整
+代码签名或增量更新基线。只更新树的展开箭头时，使用生成脚本的 `--tree-only`；只更新菜单动作图标时，使用
+`--actions-only`，避免重新生成其他文件类型图标。完整生成器在 SVG 未变时仍可能改变既有曲线，原因和完整
 工具链可重复性由 [#1801](https://github.com/1lck/Lithe-IDEA/issues/1801) 跟踪。固定工具链后，
 macOS 上用 Python 3.9 和 3.11 完整生成的 95 个旧图标向量与提交基线一致，两份生成文件
 逐字节相同；Windows 和其他架构的依赖包已确认可获取，

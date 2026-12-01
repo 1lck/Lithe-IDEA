@@ -70,6 +70,8 @@ func TestVisualCopyReferenceLocation(t *testing.T) {
 			h.app.focusDocument(d.id)
 			h.settleChain()
 			h.rightClickAt(h.topHit(d.hit))
+			h.clickNamed(h.shared("desktop.contextMenu.copyPasteSpecial"))
+			h.clickNamed(h.shared("native.copyPathReference"))
 			if !h.shows(h.shared("native.copySourceLocation")) {
 				t.Fatal("reference copy action missing from context menu")
 			}

@@ -59,7 +59,7 @@ func TestVisualProjectTreeLargeDirectory(t *testing.T) {
 			// The window keeps its own normal lease and release lifecycle.
 			client := core.NewClient()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			status, err := client.ConfigureIndexing(ctx, root, "visual-large-tree", core.IndexingPolicyOf(nil, true), false)
+			status, err := client.ConfigureIndexing(ctx, root, "visual-large-tree", core.IndexingPolicy{ManualExcludedDirectories: []string{}, IncludedDirectories: []string{}, GitIgnoreEnabled: true}, false)
 			cancel()
 			if err != nil {
 				t.Fatal(err)

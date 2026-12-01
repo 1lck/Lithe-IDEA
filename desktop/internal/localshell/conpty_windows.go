@@ -20,6 +20,9 @@ type pseudoConsole struct {
 	create func(size windows.Coord, in, out windows.Handle, flags uint32, console *windows.Handle) error
 	resize func(console windows.Handle, size windows.Coord) error
 	close  func(console windows.Handle)
+	// passthrough is set for the bundled ConPTY, which forwards the program's escape
+	// sequences instead of re-rendering them (see needsLegacyPSReadLineColorFix).
+	passthrough bool
 }
 
 func systemPseudoConsole() pseudoConsole {
@@ -120,6 +123,7 @@ func loadPseudoConsole(path string) (pseudoConsole, error) {
 		close: func(console windows.Handle) {
 			syscall.SyscallN(closeConsole, uintptr(console))
 		},
+		passthrough: true,
 	}, nil
 }
 

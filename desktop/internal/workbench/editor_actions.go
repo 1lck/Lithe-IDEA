@@ -498,10 +498,10 @@ func (a *App) editorActionHoverPopup(c ui.C, p *project, d *document) {
 }
 
 // editorActionMenuItems declares the actions that start on the caret line as menu entries, each
-// alternative as its own entry after its action.
-func (a *App) editorActionMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItems) {
+// alternative as its own entry after its action, and reports whether it declared any.
+func (a *App) editorActionMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItems) bool {
 	if len(d.actions) == 0 {
-		return
+		return false
 	}
 	line, _ := d.view.CaretUTF16()
 	shown := false
@@ -510,10 +510,7 @@ func (a *App) editorActionMenuItems(c ui.C, p *project, d *document, menu *ui.Me
 		if action.Range.StartLine-1 != line {
 			continue
 		}
-		if !shown {
-			menu.Separator()
-			shown = true
-		}
+		shown = true
 		if menu.Item(action.Title).Clicked() {
 			c.After(func() { a.runEditorAction(p, d, action, -1) })
 		}
@@ -524,6 +521,7 @@ func (a *App) editorActionMenuItems(c ui.C, p *project, d *document, menu *ui.Me
 			}
 		}
 	}
+	return shown
 }
 
 // runCurrentFileEditorAction presents the same plugin invocation the gutter
