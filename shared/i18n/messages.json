@@ -18663,6 +18663,58 @@
       ]
     },
     {
+      "id": "desktop.settings.updates.downloadSource",
+      "description": "Settings > Updates row: preferred download source for app updates and the community plugin store.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceHelp",
+      "description": "Settings > Updates tooltip explaining how the download source affects app updates and plugin store downloads.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceAuto",
+      "description": "Settings > Updates download source dropdown option for automatic mode showing the active resolved source.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "source": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceGitHub",
+      "description": "Settings > Updates download source dropdown option for GitHub.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceCNB",
+      "description": "Settings > Updates download source dropdown option for the CNB mirror.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceDetecting",
+      "description": "Resolved value shown inside Automatic ({source}) while a check is still detecting the faster source.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceUnresolved",
+      "description": "Resolved value shown inside Automatic ({source}) before any check has resolved a source.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.settings.updates.source",
       "description": "Settings > Updates row: the feed one channel reads.",
       "platforms": [

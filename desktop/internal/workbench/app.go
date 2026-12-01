@@ -533,6 +533,8 @@ type settings struct {
 	UpdateRestore   bool              `json:"updateRestore,omitempty"`
 	UpdateSources   map[string]string `json:"updateSources,omitempty"`
 	UpdateSkipped   map[string]string `json:"updateSkipped,omitempty"`
+	// DownloadSource selects which built-in distribution host Lithe uses ("", "github", or "cnb").
+	DownloadSource string `json:"downloadSource,omitempty"`
 	// Network is the proxy settings of the application's own HTTP traffic (network.go).
 	Network settingswindow.NetworkSettings `json:"network,omitzero"`
 	// LocalHistory is which files local history leaves out and how much of it a project keeps

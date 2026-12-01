@@ -508,6 +508,24 @@ func (r *Runner) Stop(ctx context.Context, session Session) error {
 	return err
 }
 
+// RequestStop asks Core to begin shutting the session down without disposing it.
+//
+// A caller that ends a session served by Serve calls this before cancelling the serve
+// context. Core's event wait sleeps until an event is queued or its idle bound passes, and
+// cancelling the caller's context does not wake it, so a cancelled Serve would sit in the wait
+// for up to eventWaitMilliseconds. The stop request queues the lifecycle event that wakes the
+// wait at once. It is idempotent: the StopAndDispose that follows repeats it and reports any
+// failure, so a caller may ignore the error here.
+func (r *Runner) RequestStop(ctx context.Context, session Session) error {
+	if r == nil || r.kernel == nil {
+		return errors.New("pluginbackend: no kernel")
+	}
+	if session.ID == "" {
+		return ErrNoSession
+	}
+	return r.kernel.StopPluginBackend(ctx, session.ID)
+}
+
 // StopAndDispose also reports whether Core released the session. A graceful
 // shutdown can fail while disposal succeeds; file owners must not retry an
 // already-destroyed session or mistake that diagnostic for a live process.

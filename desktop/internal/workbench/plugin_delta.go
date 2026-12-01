@@ -30,10 +30,12 @@ func (a *App) downloadMarketplacePlugin(ctx context.Context, downloader *marketp
 		base = marketplace.DeltaBase{Version: previous.Version, SHA256: previous.ArchiveSHA256}
 	}
 	kernel, _ := a.kernel.(marketplace.DeltaCore)
-	return marketplace.New(a.kernel, downloader.HTTPClient()).DownloadUpdate(ctx, kernel, a.pluginArchiveCache, downloader, plugin,
-		marketplaceHostPlatform(), base, full, progress, func(err error) {
-			a.backgroundFailedIn(ctx, "plugin_delta", err)
-		})
+	return marketplace.New(a.kernel, downloader.HTTPClient()).
+		WithMirror(a.marketplaceMirrorOptions()).
+		DownloadUpdate(ctx, kernel, a.pluginArchiveCache, downloader, plugin,
+			marketplaceHostPlatform(), base, full, progress, func(err error) {
+				a.backgroundFailedIn(ctx, "plugin_delta", err)
+			})
 }
 
 // startPluginInventory runs pending verification off the window thread. The

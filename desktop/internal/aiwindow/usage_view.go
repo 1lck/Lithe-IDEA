@@ -459,12 +459,16 @@ func (w *window) shareList(c ui.C, title string, rows []shareRow, grand uint64, 
 	})
 }
 
-// tokensLine says what a sum of tokens is made of: the prompt, the output, the cache reads and
-// the hit rate.
-func (w *window) tokensLine(t tokenSums) string {
-	line := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.tokensLine", map[string]string{
+// tokensBreakdown says what a sum of tokens is made of: the prompt, the output and the cache reads.
+func (w *window) tokensBreakdown(t tokenSums) string {
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.tokensLine", map[string]string{
 		"input": compact(t.prompt()), "output": compact(t.output), "cached": compact(t.cacheRead),
 	})
+}
+
+// tokensLine is tokensBreakdown and, when anything was sent, the cache hit rate.
+func (w *window) tokensLine(t tokenSums) string {
+	line := w.tokensBreakdown(t)
 	if rate, ok := hitRate(t); ok {
 		line += " · " + i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(rate)})
 	}

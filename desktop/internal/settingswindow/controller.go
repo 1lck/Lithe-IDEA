@@ -591,9 +591,10 @@ type Options struct {
 	// channel's feed, an empty address putting it back on the default. ShowUpdate opens the
 	// update dialog on the workbench window and brings that window forward, where the user
 	// downloads or skips the version. None of them waits.
-	SetUpdateChannel func(channel string, now, restore bool)
-	SetUpdateSource  func(channel, url string)
-	ShowUpdate       func()
+	SetUpdateChannel  func(channel string, now, restore bool)
+	SetUpdateSource   func(channel, url string)
+	SetDownloadSource func(source string)
+	ShowUpdate        func()
 	// OpenURL opens an HTTPS page in the system browser.
 	OpenURL func(string)
 	// SetHideProjectColors hands a change of Values.HideProjectColors to the settings
