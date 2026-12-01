@@ -441,6 +441,7 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 	}
 	h.app.closeDiffTab(p, d.id)
 
+	p.lists.selected = "changed.txt"
 	h.rightClickNamed("changed.txt")
 	h.clickNamed(i18n.Shared(lang, "git.rollback"))
 	h.settle()
@@ -451,6 +452,9 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 	h.awaitWorktreeChanges("the rollback", linked, func(c []core.GitChange) bool {
 		return len(c) == 1 && c[0].Path == "draft.txt"
 	})
+	if p.lists.selected != "changed.txt" {
+		t.Fatalf("the linked worktree rollback changed the Commit selection to %q", p.lists.selected)
+	}
 	for root, want := range map[string]string{linked: "first\n", dir: "second\n"} {
 		if got, err := os.ReadFile(filepath.Join(root, "changed.txt")); err != nil || string(got) != want {
 			t.Fatalf("changed.txt in %s = %q, %v; want %q", root, got, err, want)
