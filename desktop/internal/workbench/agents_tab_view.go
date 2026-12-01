@@ -152,6 +152,8 @@ func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversatio
 		})
 		agentBounded(c, tier, func() {
 			a.agentPending(c.Part("pending"), p, conversation)
+			a.agentQuestions(c.Part("questions"), p, conversation)
+			a.agentQueue(c.Part("queue"), p, conversation)
 			a.agentPromptCard(c.Part("prompt"), p, conversation, tier != agentTierCompact, planDocked)
 		})
 		a.agentChatFooter(c, p, conversation)

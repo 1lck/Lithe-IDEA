@@ -207,8 +207,8 @@ func (conversation *agentConversation) spanRows(rows []agentRow, from, to int) [
 	return rows
 }
 
-// rowKey is the list key of row i: what it shows and the serial of its entry, or its turn, so
-// a row keeps its place and state while rows are added around it.
+// rowKey is the list key of row i: what it shows and the serial of its entry or span's first
+// entry, so a row keeps its place and state while rows are added around it.
 func (conversation *agentConversation) rowKey(i int) int {
 	if i < 0 || i >= len(conversation.rows) {
 		return (i&(1<<26-1))<<5 | 31
@@ -222,7 +222,7 @@ func (conversation *agentConversation) rowKey(i int) int {
 		return 5
 	case agentRowGap, agentRowWorking:
 	case agentRowWorked, agentRowActions:
-		id = row.turn
+		id = conversation.transcript.Entries[row.from].Serial
 	default:
 		id = conversation.transcript.Entries[row.entry].Serial
 	}
@@ -1047,7 +1047,7 @@ var agentSendChord = keymap.Chord{Modifiers: keymap.Primary, Key: gfx.KeyEnter}
 // picture attaches them. The card is outlined in the accent color while the field has the
 // keyboard and while files are dragged over the conversation, then also ringed in its tint. wide
 // gives each setting its own pill, as a wider frame has the room for. An ended session keeps its
-// plan in a card of its own and says it ended in place of the field. planDocked leaves the plan
+// plan and unsent draft accessible without offering to send. planDocked leaves the plan
 // to the inspector beside the conversation (agents_tab_view.go).
 func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversation, wide, planDocked bool) {
 	t := conversation.transcript
@@ -1064,6 +1064,30 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 		}
 		ui.Text(c, i18n.Shared(lang, "desktop.agents.ended")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
 			FillWidth().TextCenter().PadY(10).Shrink(0)
+		if conversation.prompt != "" || len(conversation.attachments) > 0 {
+			ui.Column(c.Part("draft")).FillWidth().Shrink(0).PadSides(0, 12, 8, 12).Children(func() {
+				ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).Pad(10).Gap(6).Children(func() {
+					ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+						ui.Text(c, i18n.Shared(lang, "desktop.agents.unsentDraft")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+						ui.Spacer(c)
+						if ui.Button(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyDraft")).Ghost().Tooltip(i18n.Shared(lang, "desktop.agents.copyDraftHelp")).Clicked() {
+							parts := []string{}
+							if conversation.prompt != "" {
+								parts = append(parts, conversation.prompt)
+							}
+							parts = append(parts, conversation.attachments...)
+							text := strings.Join(parts, "\n\n")
+							c.After(func() { a.copyAgentText(text) })
+						}
+					})
+					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, nil)
+					if conversation.prompt != "" {
+						ui.TextArea(c.Part("text"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.unsentDraft"), "").
+							ReadOnly(true).FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone)
+					}
+				})
+			})
+		}
 		return
 	}
 	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
@@ -1119,6 +1143,24 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				})
 			})
 		})
+		if state := t.Interaction; state != nil && (state.ActiveTurn != 0 || state.Paused || state.Steering != nil) {
+			ui.Flow(c.Part("interaction")).FillWidth().Gap(6).LineGap(4).PadY(5).Items(ui.Center).Children(func() {
+				if state.Stopping || conversation.stopping {
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.stopping")).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
+				}
+				if state.ActiveTurn != 0 {
+					if ui.Button(c.Key("steer"), i18n.Shared(lang, "desktop.agents.input.steer")).Outline().Tooltip(i18n.Shared(lang, "desktop.agents.input.steerHelp")).Disabled(!conversation.canInput("steer")).Clicked() {
+						c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceButton) })
+					}
+				}
+				if ui.Button(c.Key("queue"), i18n.Shared(lang, "desktop.agents.input.queue")).Outline().Tooltip(i18n.Shared(lang, "desktop.agents.input.queueHelp")).Disabled(!conversation.canInput("queue")).Clicked() {
+					c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceButton) })
+				}
+				if state.Steering != nil {
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.input.waiting")).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
+				}
+			})
+		}
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
 	})
 }
@@ -1697,7 +1739,14 @@ func agentResetTime(now, at time.Time) string {
 func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversation) {
 	lang := a.language()
 	if conversation.transcript.ActiveTurn != 0 {
-		if a.agentStopButton(c.Key("stop"), i18n.Shared(lang, "desktop.agents.stop"), conversation.busy) {
+		label, disabled := i18n.Shared(lang, "desktop.agents.stop"), conversation.stopping
+		if state := conversation.transcript.Interaction; state != nil {
+			disabled = disabled || !state.CanStop
+			if state.Stopping {
+				label = i18n.Shared(lang, "desktop.agents.stopping")
+			}
+		}
+		if a.agentStopButton(c.Key("stop"), label, disabled) {
 			c.After(func() { a.cancelTurn(p, conversation) })
 		}
 		return
