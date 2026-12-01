@@ -236,7 +236,19 @@ func (a *App) openRecordInEditor(p *project, record *agentRecord) {
 func (a *App) continueRecord(p *project, record *agentRecord) {
 	text := strings.TrimSpace(record.conversation.prompt)
 	attachments := slices.Clone(record.conversation.attachments)
-	if (text == "" && len(attachments) == 0) || record.continuing || record.conversation.pasting != 0 || !a.canResume(record.pluginID, record.agentID) {
+	if (text == "" && len(attachments) == 0) || record.continuing || record.conversation.pasting != 0 {
+		return
+	}
+	if record.warming {
+		// The session is already being resumed for the field: the message waits for that
+		// conversation rather than starting a second one.
+		a.performed("agents.history.continue", surfaceShortcut)
+		record.continuing = true
+		a.queueResumeAttachments(record.pluginID, record.agentID, record.sessionID, attachments)
+		a.queueResumePrompt(aiwindow.Resume{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd, Prompt: text})
+		return
+	}
+	if a.resumedConversation(record.pluginID, record.agentID, record.sessionID) == nil && !a.canResume(record.pluginID, record.agentID) {
 		return
 	}
 	a.performed("agents.history.continue", surfaceShortcut)
@@ -266,6 +278,99 @@ func (a *App) queueResumeAttachments(pluginID, agentID, sessionID string, attach
 		v.resumeAttachments = map[string][]string{}
 	}
 	v.resumeAttachments[key] = slices.Clone(attachments)
+}
+
+// warmRecord resumes the session the viewer shows in the background once its field takes focus,
+// so the session's settings (model, approval mode and the rest, which only a running CLI reports)
+// show under the field and can be changed before the first message is sent. The window keeps
+// showing the viewer. Nothing starts for a session of another project, which goes on in that
+// project's tab, nor in a project not trusted yet: focusing a field asks nothing, and the send
+// asks as before. A session nothing is sent to is closed with its viewer (closeAbandonedWarmup).
+func (a *App) warmRecord(p *project, record *agentRecord) {
+	v := &a.agentsView
+	if record.warmed || record.warming || record.continuing || p == nil || p.remote != nil || p.safeMode() || a.agentKernel == nil {
+		return
+	}
+	if record.cwd != "" && !sameProjectRoot(record.cwd, p.root) {
+		return
+	}
+	if v.warmPending || a.resumedConversation(record.pluginID, record.agentID, record.sessionID) != nil {
+		return
+	}
+	for _, agent := range v.catalog {
+		if agent.PluginID != record.pluginID || agent.AgentID != record.agentID {
+			continue
+		}
+		if !a.canStartConversation(agent) {
+			return
+		}
+		// A session warmed for an earlier viewer that nothing was sent to closes first.
+		a.closeWarmConversation(p)
+		record.warmed, record.warming = true, true
+		v.warmKey, v.warmPending = agentResumeKey(record.pluginID, record.agentID, record.sessionID), true
+		a.startConversation(p, agent, record.sessionID)
+		return
+	}
+}
+
+// settleWarmup ends the background start of the session key: its viewers stop waiting on it,
+// and one that failed is not one to close later.
+func (a *App) settleWarmup(key string, err error) {
+	v := &a.agentsView
+	v.warmPending = false
+	if err != nil && v.warmKey == key {
+		v.warmKey = ""
+	}
+	for _, tab := range a.windowWorkbenches() {
+		if record := tab.agentsView.history.record; record != nil && agentResumeKey(record.pluginID, record.agentID, record.sessionID) == key {
+			record.warming = false
+		}
+	}
+}
+
+// keepWarmup keeps the conversation a viewer warmed once something is sent to it: it is the
+// user's conversation then, not one to close with the viewer.
+func (a *App) keepWarmup(conversation *agentConversation) {
+	v := &a.agentsView
+	if v.warmKey == "" || conversation == nil {
+		return
+	}
+	agent := conversation.agent
+	if v.warmKey == agentResumeKey(agent.PluginID, agent.AgentID, conversation.resumeID) ||
+		v.warmKey == agentResumeKey(agent.PluginID, agent.AgentID, conversation.transcript.AgentSessionID) {
+		v.warmKey = ""
+	}
+}
+
+// closeAbandonedWarmup closes the session a viewer warmed once the window no longer shows that
+// viewer and nothing was sent to it.
+func (a *App) closeAbandonedWarmup(p *project) {
+	v := &a.agentsView
+	if v.warmKey == "" || v.warmPending {
+		return
+	}
+	if record := v.history.record; record != nil && agentResumeKey(record.pluginID, record.agentID, record.sessionID) == v.warmKey {
+		return
+	}
+	a.closeWarmConversation(p)
+}
+
+// closeWarmConversation closes the conversation warmKey names, if it still runs.
+func (a *App) closeWarmConversation(p *project) {
+	v := &a.agentsView
+	key := v.warmKey
+	if key == "" {
+		return
+	}
+	v.warmKey = ""
+	for _, conversation := range v.conversations {
+		agent := conversation.agent
+		if conversation.transcript.Live() && (key == agentResumeKey(agent.PluginID, agent.AgentID, conversation.resumeID) ||
+			key == agentResumeKey(agent.PluginID, agent.AgentID, conversation.transcript.AgentSessionID)) {
+			a.closeConversation(p, conversation)
+			return
+		}
+	}
 }
 
 // agentResumeKey names a recorded session in resumePrompts.
@@ -303,6 +408,9 @@ func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sess
 	}
 	delete(v.resumePrompts, key)
 	delete(v.resumeAttachments, key)
+	if v.warmKey == key {
+		v.warmKey = ""
+	}
 	a.closeResumeViewers(key, text)
 	emptyDraft := conversation.prompt == "" && len(conversation.attachments) == 0
 	if len(attachments) > 0 {

@@ -124,8 +124,8 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		MarketplaceResized: func(width float32) {
 			a.post(func(a *App) { a.setMarketplaceWidth(width) })
 		},
-		WindowResized: func(width, height int) {
-			a.post(func(a *App) { a.setSettingsWindowSize(width, height) })
+		WindowLeft: func(state settingswindow.WindowState) {
+			a.post(func(a *App) { a.setSettingsWindowState(state) })
 		},
 		// The plugin page paints from memory and hands every action back, so the
 		// window never installs, enables or removes anything on its own thread.
@@ -384,26 +384,41 @@ func (a *App) setMarketplaceWidth(width float32) {
 	}
 }
 
-// setSettingsWindowSize keeps the size the user gave the settings window, which the next one
-// opens at. Mirror the size to every tab so whichever tab later opens the window
-// or saves settings uses the new size.
-func (a *App) setSettingsWindowSize(width, height int) {
-	if a.settings.SettingsWindowWidth == width && a.settings.SettingsWindowHeight == height {
+// settingsWindowState is how the user last left the settings window, which the next one opens
+// with.
+func (s *settings) settingsWindowState() settingswindow.WindowState {
+	return settingswindow.WindowState{
+		Width: s.SettingsWindowWidth, Height: s.SettingsWindowHeight, Origin: s.SettingsWindowOrigin,
+		Maximized: s.SettingsWindowMaximized, Page: s.SettingsWindowPage, PluginPage: s.SettingsWindowPluginPage,
+	}
+}
+
+// setSettingsWindowState keeps state in s.
+func (s *settings) setSettingsWindowState(state settingswindow.WindowState) {
+	s.SettingsWindowWidth, s.SettingsWindowHeight, s.SettingsWindowOrigin = state.Width, state.Height, state.Origin
+	s.SettingsWindowMaximized, s.SettingsWindowPage, s.SettingsWindowPluginPage = state.Maximized, state.Page, state.PluginPage
+}
+
+// setSettingsWindowState keeps how the user left the settings window, which the next one opens
+// with. Mirror it to every tab so whichever tab later opens the window or saves settings
+// uses it.
+func (a *App) setSettingsWindowState(state settingswindow.WindowState) {
+	if a.settings.settingsWindowState().Same(state) {
 		return
 	}
 	for _, tab := range a.sessions.everyOne() {
-		tab.settings.SettingsWindowWidth, tab.settings.SettingsWindowHeight = width, height
+		tab.settings.setSettingsWindowState(state)
 	}
-	a.settings.SettingsWindowWidth, a.settings.SettingsWindowHeight = width, height
-	a.enqueueSettingsSave(true, &settingsWindowSize{width, height})
+	a.settings.setSettingsWindowState(state)
+	a.enqueueSettingsSave(true, &state)
 }
 
-// closeSettingsWindow closes the open settings window as this workbench closes. It keeps the
-// size the user gave the window first, because the window reports it only once it has
-// closed, to a queue this workbench no longer drains.
+// closeSettingsWindow closes the open settings window as this workbench closes. It keeps how
+// the user left the window first, because the window reports it only once it has closed, to a
+// queue this workbench no longer drains.
 func (a *App) closeSettingsWindow() {
-	if width, height, ok := a.settingsWindow.ResizedWindow(); ok {
-		a.setSettingsWindowSize(width, height)
+	if state, ok := a.settingsWindow.LeftWindow(); ok {
+		a.setSettingsWindowState(state)
 	}
 	a.settingsWindow.Close()
 }
@@ -550,7 +565,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		}
 		current := settingswindow.Values{
 			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
-			WindowWidth: a.settings.SettingsWindowWidth, WindowHeight: a.settings.SettingsWindowHeight,
+			Window:        a.settings.settingsWindowState(),
 			EditorTabRows: a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
 			EditorTabLimit: settingswindow.TabLimitOf(a.settings.EditorTabLimit), EditorTabPolicy: a.settings.EditorTabPolicy,
 			TerminalShell: a.settings.TerminalShell, TerminalScrollback: a.terminalScrollback(),

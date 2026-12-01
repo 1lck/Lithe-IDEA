@@ -228,8 +228,17 @@ func TestVisualAgents(t *testing.T) {
 			shot("record-typed")
 			record.continuing = true
 			shot("record-continuing")
-			record.continuing, record.conversation.prompt = false, ""
-			resumed := &agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
+			record.continuing = false
+			// Focusing the field resumed the session in the background: its settings show
+			// under the field, to change before the message is sent.
+			warm := sampleFinishedConversation(v.catalog[0], root)
+			warm.resumeID = "s1"
+			v.conversations = append(v.conversations, warm)
+			record.warmed = true
+			shot("record-settings")
+			v.conversations = v.conversations[:len(v.conversations)-1]
+			record.warmed, record.conversation.prompt = false, ""
+			resumed :=&agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
 				resumed: true, resumeID: "s1"}
 			h.app.applyResumeHistory(resumed, &agentResumeHistory{session: agents.RecordedSession{
 				Agent: record.agent, PluginID: record.pluginID, AgentID: record.agentID, SessionID: "s1", Path: "s1.jsonl", ReadBytes: 4096, Title: record.title,

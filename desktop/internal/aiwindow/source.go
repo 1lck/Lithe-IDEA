@@ -55,4 +55,7 @@ const (
 	PageLibrary
 	// PageUsage shows what the recorded requests used.
 	PageUsage
+	// PageLast opens the window on the page the last one was left on, and leaves an open
+	// window on the page it shows. It is what an entry point that names no page asks for.
+	PageLast
 )

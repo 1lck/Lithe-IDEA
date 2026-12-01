@@ -19,6 +19,8 @@ var searchID = gfx.Item(1)
 // the footer. It only reads the model, declares what is on screen and writes the values the
 // controls were given; what the user did is applied where the control is declared.
 func (w *window) view(c ui.C) {
+	w.checkRestoredPluginPage()
+	defer w.notePage()
 	// The language list and the help open over the page, on a layer of their own.
 	ui.PopupLayer(c, 1)
 	w.keys(c)

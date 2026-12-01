@@ -159,7 +159,7 @@ func TestSettingsWindowSizeIsEveryProjectTabs(t *testing.T) {
 	if second == h.app {
 		t.Fatal("beta did not open in a second tab")
 	}
-	h.app.setSettingsWindowSize(1100, 760)
+	h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1100, Height: 760})
 	if got := second.settings; got.SettingsWindowWidth != 1100 || got.SettingsWindowHeight != 760 {
 		t.Fatalf("beta's tab would open the settings window at %dx%d, want 1100x760", got.SettingsWindowWidth, got.SettingsWindowHeight)
 	}

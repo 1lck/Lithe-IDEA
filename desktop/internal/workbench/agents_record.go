@@ -28,6 +28,10 @@ type agentRecord struct {
 	// continuing is set while the viewer's message resumes the session it will be sent to; the
 	// message stays in the field until the conversation takes it (agents_resume.go).
 	continuing bool
+	// warmed is set once the viewer's field took focus and resumed the session in the background,
+	// so its settings can be read and changed before anything is sent; warming while that start
+	// runs (warmRecord).
+	warmed, warming bool
 	// size is how much of the file the cache had read when the session was listed, and
 	// generation which version of the file that was; Core refuses a page of another version.
 	size       uint64
@@ -203,6 +207,7 @@ func (a *App) viewRecordFromStart(p *project, record *agentRecord) {
 	whole.conversation.prompt = record.conversation.prompt
 	whole.conversation.attachments = slices.Clone(record.conversation.attachments)
 	whole.continuing = record.continuing
+	whole.warmed, whole.warming = record.warmed, record.warming
 	if a.agentsView.history.record == record {
 		a.agentsView.history.record = whole
 	} else if record.conversation != nil {
@@ -406,6 +411,7 @@ func (a *App) endAgentRecordFrame() {
 	if p == nil {
 		return
 	}
+	a.closeAbandonedWarmup(p)
 	records := []*agentRecord{a.agentsView.history.record}
 	for _, conversation := range a.agentsView.conversations {
 		records = append(records, conversation.history)
@@ -486,18 +492,22 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 }
 
 // agentRecordComposer declares the field under a recorded session: what is typed or attached
-// there is the session's next turn, sent by resuming the session (continueRecord). An agent
-// that cannot start a conversation now says so in its place.
+// there is the session's next turn, sent by resuming the session (continueRecord). Focusing the
+// field resumes the session in the background (warmRecord), and once it runs the settings it
+// reports show as the chat's pills, which change the session the message goes to. An agent that
+// cannot start a conversation now says so in its place.
 func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	lang := a.language()
 	conversation := record.conversation
-	if !a.canResume(record.pluginID, record.agentID) {
+	live := a.resumedConversation(record.pluginID, record.agentID, record.sessionID)
+	if live == nil && !record.warming && !a.canResume(record.pluginID, record.agentID) {
 		ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
 			Color(a.colors.Subtle).FillWidth().TextCenter().PadSides(10, 12, 12, 12).Shrink(0)
 		return
 	}
 	tones := a.agentTones()
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0
+	wide := agentTierOf(c) != agentTierCompact
 	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
 		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
 			Shadow(gfx.ShadowSM).Pad(1).Clip()
@@ -528,6 +538,9 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 						return a.pasteIntoPrompt(conversation, text)
 					})
 			})
+			if field.State().Focused && live == nil && !record.warmed {
+				c.After(func() { a.warmRecord(p, record) })
+			}
 			if field.Shortcut(ui.Primary, "enter") && ready {
 				c.After(func() { a.continueRecord(p, record) })
 			}
@@ -535,11 +548,17 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 				if !record.continuing {
 					a.agentAttachButton(c.Part("attach"), conversation)
 				}
-				if record.continuing {
+				switch {
+				case record.continuing:
 					ui.Spinner(c).Size(12, 12)
 					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
 						Ellipsis().Shrink(1).MinWidth(0)
-				} else {
+				case live != nil:
+					a.agentSettingsPills(c.Part("settings"), p, live, wide)
+				default:
+					if record.warming {
+						ui.Spinner(c).Size(12, 12)
+					}
 					ui.Text(c, a.agentDisplayName(record.agent)).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
 						Ellipsis().Shrink(1).MinWidth(0)
 				}

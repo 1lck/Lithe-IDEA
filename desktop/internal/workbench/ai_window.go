@@ -54,6 +54,7 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		Now:    a.now,
 		Failed: a.aiWindowFailed,
 		Record: a.aiWindowRecorded,
+		Store:  a.store,
 	})
 }
 
