@@ -261,6 +261,7 @@ type navActionKernel struct {
 	languageEvents chan core.BackendEvent
 	collectFn      func() json.RawMessage
 	collected      json.RawMessage
+	invokeProgress json.RawMessage
 	invokeFn       func(params json.RawMessage) json.RawMessage
 }
 
@@ -305,6 +306,13 @@ func (k *navActionKernel) InvokePluginFunctionInContext(ctx context.Context, _, 
 			result = k.collectFn()
 		}
 	case "nav.invoke":
+		if k.invokeProgress != nil {
+			select {
+			case k.replies <- core.BackendEvent{Type: "requestProgress", OperationID: operation, Result: k.invokeProgress}:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
 		if k.invokeFn != nil {
 			result = k.invokeFn(argument)
 		} else {
