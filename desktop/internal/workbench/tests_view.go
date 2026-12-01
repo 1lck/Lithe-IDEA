@@ -38,7 +38,8 @@ func (a *App) testsView(c ui.C, p *project) {
 			if ui.Button(c, label).Disabled(s.running || !available).Clicked() {
 				a.rerunTests(p)
 			}
-			if instance != nil && s.last != nil && s.last.scope() != "workspace" {
+			// A plugin rerun returns results to its owner, even when it selected the default instance.
+			if last := s.last; instance != nil && last != nil && (last.source != nil || last.instanceID != instance.ID || last.scope() != "workspace") {
 				if ui.Button(c, t.RunAll).Ghost().Disabled(s.running).Clicked() {
 					a.runTests(p)
 				}
