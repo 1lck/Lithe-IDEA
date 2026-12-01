@@ -203,7 +203,7 @@ func (a *App) runOutputTab(c ui.C, p *project, on bool, count int) {
 	}
 	var closeButton ui.Box
 	chip.Children(func() {
-		ui.Icon(c.Part("icon"), icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		ui.Icon(c, icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
 		text := ui.Text(c, label).Ellipsis().Shrink(1)
 		if on {
 			text.Color(a.colors.Text)
