@@ -99,6 +99,7 @@ type ResolvedDirectoryEntry struct {
 
 // DirectoryPresentationResult is the response of workspace.resolveDirectoryPresentation.
 type DirectoryPresentationResult struct {
+	IndexingPolicy            *IndexingPolicy                   `json:"indexingPolicy,omitempty"`
 	Entries                   map[string]ResolvedDirectoryEntry `json:"entries"`
 	ManualExcludedDirectories []string                          `json:"manualExcludedDirectories"`
 }
@@ -215,10 +216,12 @@ func (c *Client) ResolveDirectoryPresentation(ctx context.Context, rules, shared
 	}
 	// Core rejects a null paths; with no rows or glob candidates to ask about, explicit
 	// exclusions still come back in manualExcludedDirectories.
-	if paths == nil {
+	requestPolicy := paths == nil
+	if requestPolicy {
 		paths = []string{}
 	}
 	payload := struct {
+		IndexingPolicy  bool                  `json:"indexingPolicy,omitempty"`
 		Rules           json.RawMessage       `json:"rules"`
 		SharedRules     json.RawMessage       `json:"sharedRules,omitempty"`
 		PluginTypes     []PluginDirectoryType `json:"pluginTypes,omitempty"`
@@ -227,6 +230,7 @@ func (c *Client) ResolveDirectoryPresentation(ctx context.Context, rules, shared
 		CaseInsensitive bool                  `json:"caseInsensitive,omitempty"`
 		Paths           []string              `json:"paths"`
 	}{
+		IndexingPolicy:  requestPolicy,
 		Rules:           rules,
 		SharedRules:     sharedRules,
 		PluginTypes:     pluginTypes,
