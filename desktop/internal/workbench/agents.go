@@ -167,9 +167,10 @@ type agentConversation struct {
 	markdown map[uint64]*agentMarkdown
 	selected *agentMarkdown
 	// expanded are the thoughts and the tool calls opened to their text, command or output, by
-	// the entry's serial, and unfolded the completed turns whose work is shown, by turn.
+	// the entry's serial, and folded the completed turns whose work the user folded under their
+	// worked line, by turn: a completed turn shows its work until then.
 	expanded map[uint64]bool
-	unfolded map[uint64]bool
+	folded   map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime
@@ -306,9 +307,9 @@ func (conversation *agentConversation) pruneSelections() {
 			delete(conversation.turnTimes, each)
 		}
 	}
-	for each := range conversation.unfolded {
+	for each := range conversation.folded {
 		if gone(each) {
-			delete(conversation.unfolded, each)
+			delete(conversation.folded, each)
 		}
 	}
 	for serial := range conversation.selections {
@@ -337,9 +338,9 @@ func (conversation *agentConversation) toggleExpanded(serial uint64) {
 	conversation.expanded = toggleKey(conversation.expanded, serial)
 }
 
-// toggleUnfolded shows or folds the work of a completed turn.
-func (conversation *agentConversation) toggleUnfolded(turn uint64) {
-	conversation.unfolded = toggleKey(conversation.unfolded, turn)
+// toggleFolded folds the work of a completed turn under its worked line, or shows it again.
+func (conversation *agentConversation) toggleFolded(turn uint64) {
+	conversation.folded = toggleKey(conversation.folded, turn)
 }
 
 // toggleKey adds key to set or takes it out, making the set when it has none.
@@ -1390,15 +1391,18 @@ func (v *agentsState) sessionReadingOffered() bool {
 	return slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.ReadsSessions })
 }
 
-// resumeRecorded starts a conversation that resumes a recorded session of one of the agents.
-func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string) {
+// resumeRecorded starts a conversation that resumes a recorded session of one of the agents, in
+// an editor tab when inEditor is set and in the Agent tool window otherwise. A conversation that
+// already goes on with the session is shown instead, in its editor tab when it has one or
+// inEditor asks for one.
+func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string, inEditor bool) {
 	for _, conversation := range a.agentsView.conversations {
 		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
 			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
 			a.takeResumePrompt(p, conversation, sessionID)
 			a.selectConversation(conversation)
 			a.agentsView.tab = agentsTabChat
-			if conversation.tab != 0 {
+			if conversation.tab != 0 || inEditor {
 				a.openAgentTab(p, conversation)
 			} else {
 				a.openToolWindow(itemAgents)
@@ -1408,6 +1412,10 @@ func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string) {
 	}
 	for _, agent := range a.agentsView.catalog {
 		if agent.PluginID == pluginID && agent.AgentID == agentID {
+			if inEditor {
+				a.startConversationIn(p, agent, sessionID, true)
+				return
+			}
 			// A resume from History or the AI window, maybe of another project's tab, shows the
 			// Agent tool window the conversation starts in.
 			a.agentsView.tab = agentsTabChat

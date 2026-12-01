@@ -51,13 +51,15 @@ func rowKinds(conversation *agentConversation) []agentRowKind {
 	return kinds
 }
 
-// A completed turn folds its steps under the line saying how long it worked; its reply and the
-// files it changed stay out. Unfolded, each step is a row of its own.
-func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
+// A completed turn shows each of its steps as a row of its own under the line saying how long it
+// worked, its reply and the files it changed after them; the user can fold the steps under that
+// line.
+func TestAgentChatRowsShowACompletedTurnsStepsUntilFolded(t *testing.T) {
 	conversation := workedTurn(true)
-	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowReply, agentRowActions}
+	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
+		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply, agentRowActions}
 	if got := rowKinds(conversation); !slices.Equal(got, want) {
-		t.Fatalf("folded rows = %v, want %v", got, want)
+		t.Fatalf("rows = %v, want %v", got, want)
 	}
 	if !slices.Equal(conversation.prompts, []int{0}) {
 		t.Fatalf("prompt rows = %v, want [0]", conversation.prompts)
@@ -66,12 +68,6 @@ func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 		t.Fatalf("worked = %v %v, want 17m7s", took, ok)
 	}
 
-	conversation.toggleUnfolded(1)
-	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
-		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply, agentRowActions}
-	if got := rowKinds(conversation); !slices.Equal(got, want) {
-		t.Fatalf("unfolded rows = %v, want %v", got, want)
-	}
 	worked := conversation.rows[1]
 	if got := agentStepCount(conversation.transcript.Entries[worked.from:worked.entry]); got != 5 {
 		t.Fatalf("the turn took %d steps, want the thought and four tool calls", got)
@@ -80,6 +76,16 @@ func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 	files := agentChangedFiles(conversation.transcript.Entries)
 	if !slices.Equal(files, []string{"/work/cart.go"}) {
 		t.Fatalf("changed files = %v, want the edited file only", files)
+	}
+
+	conversation.toggleFolded(1)
+	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowReply, agentRowActions}
+	if got := rowKinds(conversation); !slices.Equal(got, want) {
+		t.Fatalf("folded rows = %v, want %v", got, want)
+	}
+	conversation.toggleFolded(1)
+	if got := len(rowKinds(conversation)); got != 9 {
+		t.Fatalf("shown again, the turn has %d rows, want 9", got)
 	}
 }
 
@@ -111,7 +117,7 @@ func TestAgentRowKeysStayWithTheirEntries(t *testing.T) {
 	isReply := func(row agentRow) bool { return row.kind == agentRowReply }
 	reply := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply))
 	conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
-	conversation.toggleUnfolded(1)
+	conversation.toggleFolded(1)
 	conversation.layRows()
 	if got := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply)); got != reply {
 		t.Fatalf("the reply's key moved from %d to %d", reply, got)
