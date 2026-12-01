@@ -34,6 +34,23 @@ func (a *App) pinnedMarketplace() *marketplace.Service {
 	})
 }
 
+// useMarketplaceIconCache lets service keep the icons of the plugin lists in the user cache, so
+// they show on the next start without a request. The directory is resolved here, once per
+// window, and never lies in the installed package. When the system has no cache directory the
+// service reads the network on every visit and the cause is logged.
+func (a *App) useMarketplaceIconCache(service *marketplace.Service) *marketplace.Service {
+	cache, err := marketplace.UserIconCache()
+	if err != nil {
+		a.backgroundFailed("plugin_icon_cache", err)
+		return service
+	}
+	// The settings window reads icons from its own jobs, which run no action of this window,
+	// so the cache's fallbacks are written under no operation, as the icon errors are.
+	return service.UseIconCache(cache, func(_ context.Context, err error) {
+		a.backgroundFailedIn(context.Background(), "plugin_icon_cache", err)
+	})
+}
+
 // pluginReleases lists the releases source names for the Installed tab's changelog, newest
 // first: Core filters them by the source's tag prefix. A repository GitHub does not host is not
 // an error: supported is false and the tab links to the repository instead. The request is

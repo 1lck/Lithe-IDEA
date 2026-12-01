@@ -26,7 +26,8 @@ import (
 // own thread (the language and the look of the frame last painted) and two ways back into
 // the workbench, both of which only queue the work for the workbench's window thread.
 func (a *App) newSettingsWindow() *settingswindow.Controller {
-	service := a.pinnedMarketplace()
+	// The same service reads the index and the icons: it learns the CNB icon mirrors from the index.
+	service := a.useMarketplaceIconCache(a.pinnedMarketplace())
 	var navigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
 	if kernel, ok := a.kernel.(interface {
 		SettingsNavigation(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
@@ -87,15 +88,18 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 			return service.Fetch(ctx, marketplace.CommunityRepositoryURL, core.MarketplaceThirdParty, runtime.GOOS+"-"+arch, pluginhost.Declared().Clone())
 		},
 		MarketplaceURL: marketplace.CommunityRepositoryURL,
+		// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
+		// stored and a stored one that no longer compiles is dropped and read again.
 		MarketplaceIcon: func(ctx context.Context, address string) (gfx.Icon, error) {
-			data, err := service.FetchIcon(ctx, address, pluginicons.MaxFileBytes)
+			var icon gfx.Icon
+			_, err := service.ReadIcon(ctx, address, pluginicons.MaxFileBytes, func(data []byte) (err error) {
+				icon, err = pluginicons.CompileSVG(address, data)
+				return err
+			})
 			if err != nil {
 				return gfx.Icon{}, err
 			}
-			if err := ctx.Err(); err != nil {
-				return gfx.Icon{}, err
-			}
-			return pluginicons.CompileSVG(address, data)
+			return icon, nil
 		},
 		MarketplaceIconError: func(err error) {
 			a.backgroundFailedIn(context.Background(), "plugin_marketplace_icon", err)
