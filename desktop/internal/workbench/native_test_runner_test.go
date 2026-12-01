@@ -75,11 +75,11 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 			if request.Suite != suite || request.Case != testCase {
 				t.Errorf("runner received the wrong selection: %s", raw)
 			}
-			status := "passed"
+			status, message := "passed", ""
 			if run == 1 {
-				status = "failed"
+				status, message = "failed", "expected 500, got 550"
 			}
-			return json.RawMessage(fmt.Sprintf(`{"exitCode":0,"testResults":{"format":"litheTestResults","version":0,"tests":[{"suite":"Checkout","case":"adds item","status":%q,"durationMillis":19,"path":"Checkout.java","line":2}]}}`, status))
+			return json.RawMessage(fmt.Sprintf(`{"exitCode":0,"testResults":{"format":"litheTestResults","version":0,"tests":[{"suite":"Checkout","case":"adds item","status":%q,"message":%q,"durationMillis":19,"path":"Checkout.java","line":2}]}}`, status, message))
 		}
 		return json.RawMessage(`{}`)
 	})
@@ -133,6 +133,9 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		}
 	}
 	awaitMarker("failed", h.app.text.Tests.OpenLocation)
+	if !h.shows("expected 500, got 550") {
+		t.Fatal("the selected failure's report message is missing from the detail pane")
+	}
 	h.await("default workspace test instance", func() bool { return p.testInstance() != nil })
 	if got := p.tests.output.all(); got != "检查 café\n" {
 		t.Errorf("plugin JSON progress with GBK console = %q", got)
