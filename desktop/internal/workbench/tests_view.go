@@ -49,7 +49,7 @@ func (a *App) testsView(c ui.C, p *project) {
 				}
 			}
 			ui.Spacer(c)
-			if s.status != "" {
+			if !s.hasResults && s.status != "" {
 				ui.Text(c, s.status).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			}
 		})
@@ -285,9 +285,10 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 	element := row.Element.Height(testRowHeight).PadX(10).Items(ui.Center).Gap(6).Hover(ui.Look{}.Background(a.colors.Hover))
 	hasLocation := test.Path != ""
 	hasSymbol := test.Case != "" || test.Suite != ""
-	if hasLocation {
+	switch {
+	case hasLocation && (test.Status == "failed" || test.Status == "error"):
 		element.Tooltip(a.text.Tests.OpenLocation)
-	} else if hasSymbol {
+	case !hasLocation && hasSymbol:
 		element.Tooltip(i18n.Shared(a.language(), "git.jumpToSource"))
 	}
 	ui.Icon(c, icon).Size(14, 14).Shrink(0).Color(tint)
