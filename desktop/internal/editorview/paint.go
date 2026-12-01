@@ -339,7 +339,11 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	if len(points) > 0 && len(v.numbers) > 0 {
 		point = v.gutter.breakpointFrom(v.numbers[0].line)
 	}
-	for _, number := range v.numbers {
+	var sparse []cachedLineNumber
+	if !v.presentation.HideLineNumbers && !v.decor.labelled {
+		sparse = v.numberText.sparseLabels(v.numbers)
+	}
+	for i, number := range v.numbers {
 		for point < len(points) && points[point].Line < number.line {
 			point++
 		}
@@ -350,7 +354,12 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if v.presentation.HideLineNumbers && !v.decor.labelled {
 			continue
 		}
-		label := v.lineLabel(number.line)
+		var label string
+		if sparse != nil {
+			label = sparse[i].label
+		} else {
+			label = v.lineLabel(number.line)
+		}
 		n := len(label)
 		if n == 0 {
 			continue
@@ -414,15 +423,51 @@ const (
 	numberSpan = 3 * numberStep
 )
 
-// lineNumbers is the text of the line numbers in a window of lines, one after the other.
+// lineNumbers keeps a continuous window of gutter labels and, when needed, the visible
+// labels on either side of gaps too large for that window.
 type lineNumbers struct {
 	// from is the first line of the window, counted from 0.
 	from int
 	// text is the numbers of the window's lines, counted from 1, and ends where each ends in
 	// text; buf is where text is formatted.
-	text string
-	ends []int32
-	buf  []byte
+	text   string
+	ends   []int32
+	buf    []byte
+	sparse []cachedLineNumber
+}
+
+type cachedLineNumber struct {
+	line  int
+	label string
+}
+
+// sparseLabels supplies immutable labels only when one aligned window cannot hold the
+// visible lines. Each slot belongs to a visible row, so scrolling never accumulates labels.
+func (n *lineNumbers) sparseLabels(rows []gutterNumber) []cachedLineNumber {
+	if len(rows) > 0 {
+		first := rows[0].line
+		if rows[len(rows)-1].line < first-first%numberStep+numberSpan {
+			rows = nil // The continuous window covers this viewport.
+		}
+	}
+	if len(rows) == 0 {
+		n.sparse = nil
+		return nil
+	}
+	for i, row := range rows {
+		if i < len(n.sparse) && n.sparse[i].line == row.line {
+			continue
+		}
+		entry := cachedLineNumber{line: row.line, label: strconv.Itoa(row.line + 1)}
+		if i == len(n.sparse) {
+			n.sparse = append(n.sparse, entry)
+		} else {
+			n.sparse[i] = entry
+		}
+	}
+	clear(n.sparse[len(rows):])
+	n.sparse = n.sparse[:len(rows)]
+	return n.sparse
 }
 
 // number is the number of line, counted from 0, as the gutter shows it: part of the window's

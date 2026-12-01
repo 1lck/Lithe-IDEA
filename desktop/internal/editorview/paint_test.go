@@ -3,6 +3,7 @@ package editorview
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -208,6 +209,51 @@ func TestRepaintAllocatesNothing(t *testing.T) {
 	}
 	if allocs := testing.AllocsPerRun(20, paint); allocs != 0 {
 		t.Fatalf("a repaint allocates %v times, want none", allocs)
+	}
+}
+
+func TestRepaintAcrossLargeFolds(t *testing.T) {
+	const hidden = "    var value = 1\n"
+	source := "package main\nfunc hidden() {\n" + strings.Repeat(hidden, 3500) + "}\nvar visible = 42\n"
+	v := newTestView(t, source+"func next() {\n"+strings.Repeat(hidden, 3500)+"}\n"+strings.Repeat("tail\n", 1000))
+	v.SetFoldRanges([]FoldRange{{1, 3502}, {3504, 7005}})
+	v.ToggleFold(1)
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{Width: 800, Height: 250}
+	paint := func() { canvas.Reset(); v.Paint(canvas, area, Look{}) }
+	check := func(want ...string) {
+		t.Helper()
+		paint()
+		labels := numberLabels(canvas, v)
+		var got []string
+		for _, label := range labels {
+			got = append(got, label.Value)
+		}
+		if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+			t.Fatalf("visible numbers = %v, want prefix %v", got, want)
+		}
+		if allocs := testing.AllocsPerRun(20, paint); allocs != 0 {
+			t.Fatalf("repainting %v allocates %v times", want, allocs)
+		}
+	}
+	check("1", "2", "3504", "3505", "3506")
+	old := numberLabels(canvas, v)[4].Value
+	v.ToggleFold(3504)
+	check("1", "2", "3504", "3505", "7007")
+	for _, row := range []int{300, 600, 900} {
+		v.scroll = float32(row) * v.lineH
+		paint()
+		if len(v.numberText.sparse) != 0 {
+			t.Fatal("the continuous viewport retained labels from the folds")
+		}
+	}
+	v.scroll = 0
+	check("1", "2", "3504", "3505", "7007")
+	if old != "3506" {
+		t.Fatalf("a later frame changed a retained label to %q", old)
+	}
+	if got := len(v.numberText.sparse); got != len(v.numbers) {
+		t.Fatalf("cached %d sparse labels for %d visible numbers", got, len(v.numbers))
 	}
 }
 

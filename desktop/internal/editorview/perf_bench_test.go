@@ -146,6 +146,13 @@ type paintCase struct {
 
 var paintCases = []paintCase{
 	{name: "plain", kind: editorperf.Go},
+	{name: "large-fold", kind: editorperf.Go, arrange: func(v *View) {
+		v.GoToLine(1)
+		v.SetFoldRanges([]FoldRange{{1, min(1025, v.text.LineCount()-2)}})
+		if !v.ToggleFold(1) {
+			panic("large-fold fixture is too short")
+		}
+	}},
 	{name: "go", kind: editorperf.Go, highlight: true},
 	{name: "indent-guides", kind: editorperf.Go, highlight: true, arrange: benchIndentGuides},
 	{name: "java", kind: editorperf.Java, highlight: true},
