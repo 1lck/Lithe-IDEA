@@ -144,13 +144,15 @@ type Event struct {
 	Text      string `json:"text,omitempty"`
 	Delta     bool   `json:"delta,omitempty"`
 
-	ToolCallID string         `json:"toolCallID,omitempty"`
-	Status     string         `json:"status,omitempty"`
-	ToolKind   string         `json:"toolKind,omitempty"`
-	Title      string         `json:"title,omitempty"`
-	Locations  []ToolLocation `json:"locations,omitempty"`
-	Diff       *ToolDiff      `json:"diff,omitempty"`
-	Output     string         `json:"output,omitempty"`
+	ToolCallID string `json:"toolCallID,omitempty"`
+	Status     string `json:"status,omitempty"`
+	ToolKind   string `json:"toolKind,omitempty"`
+	Title      string `json:"title,omitempty"`
+	// Command is the command line an execute call runs; Title then says what it is for.
+	Command   string         `json:"command,omitempty"`
+	Locations []ToolLocation `json:"locations,omitempty"`
+	Diff      *ToolDiff      `json:"diff,omitempty"`
+	Output    string         `json:"output,omitempty"`
 
 	Entries []PlanEntry `json:"entries,omitempty"`
 
@@ -467,16 +469,18 @@ type RecordPage struct {
 // A tool message Page reads carries the live toolCall's details: a call and its result are
 // separate messages with the same ToolCallID, and Text holds the result's output.
 type RecordedMessage struct {
-	ID         string         `json:"id,omitempty"`
-	Role       string         `json:"role"`
-	Text       string         `json:"text"`
-	AtMs       int64          `json:"atMs,omitempty"`
-	ToolName   string         `json:"toolName,omitempty"`
-	ToolCallID string         `json:"toolCallID,omitempty"`
-	Status     string         `json:"status,omitempty"`
-	ToolKind   string         `json:"toolKind,omitempty"`
-	Title      string         `json:"title,omitempty"`
-	Locations  []ToolLocation `json:"locations,omitempty"`
+	ID         string `json:"id,omitempty"`
+	Role       string `json:"role"`
+	Text       string `json:"text"`
+	AtMs       int64  `json:"atMs,omitempty"`
+	ToolName   string `json:"toolName,omitempty"`
+	ToolCallID string `json:"toolCallID,omitempty"`
+	Status     string `json:"status,omitempty"`
+	ToolKind   string `json:"toolKind,omitempty"`
+	Title      string `json:"title,omitempty"`
+	// Command is the command line an execute call runs; Title then says what it is for.
+	Command   string         `json:"command,omitempty"`
+	Locations []ToolLocation `json:"locations,omitempty"`
 }
 
 // StatsQuery is agentSessions.stats' payload. GroupBy is day, agent, model, session or cwd.

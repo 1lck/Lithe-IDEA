@@ -392,6 +392,28 @@ func TestAgentPromptNavigatorScrollsToAPrompt(t *testing.T) {
 	}
 }
 
+// A command card shows the command the backend sent apart from the title, and the title as the
+// command when none came apart.
+func TestAgentCommandOf(t *testing.T) {
+	described := agents.Entry{ToolKind: "execute", Title: "List the files", Command: "ls\n-la"}
+	if got := agentCommandOf(described); got != "ls\n-la" {
+		t.Fatalf("described command = %q", got)
+	}
+	if got := agentCommandOf(agents.Entry{ToolKind: "execute", Title: "go test ./..."}); got != "go test ./..." {
+		t.Fatalf("titled command = %q", got)
+	}
+}
+
+// A completed timed turn says how long it worked on a line of its own.
+func TestAgentWorkedFor(t *testing.T) {
+	if got := agentWorkedFor(i18n.English, 72*time.Second); got != "Worked for 1m 12s" {
+		t.Fatalf("English = %q", got)
+	}
+	if got := agentWorkedFor(i18n.Chinese, 42*time.Second); !strings.HasPrefix(got, "用时 ") {
+		t.Fatalf("Chinese = %q", got)
+	}
+}
+
 // The line a completed turn folds under names the kinds of its steps once each, in the order each
 // kind first came, by the kind the protocol gives the tool call and never the tool's name, then
 // says how long it worked when it was timed. Replies are not steps.
@@ -486,14 +508,16 @@ func TestAgentRegenerateNeedsAnEndedTurnAndTheWholePrompt(t *testing.T) {
 	}
 }
 
-// A completed turn says what it did and lists the files it changed; Regenerate sends its prompt
-// again and leaves what the user is writing in the prompt field.
+// A completed turn says how long it worked on a line of its own, what it did under it, and lists
+// the files it changed; Regenerate sends its prompt again and leaves what the user is writing in
+// the prompt field.
 func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	conversation := workedTurn(true)
 	conversation.agent = sampleAgentConversation().agent
 	conversation.prompt = "a draft"
 	h, kernel := showAgentConversationWith(t, conversation)
-	h.shownText("· 17m 7s")
+	h.shownText("Worked for 17m 7s")
+	h.shownText("Thought, explored files, ran commands, edited files")
 	if !h.controlNamed("Thought, explored files, ran commands, edited files · 17m 7s") {
 		t.Fatal("the line the turn's work folds under is not named for what it did and how long it took")
 	}
