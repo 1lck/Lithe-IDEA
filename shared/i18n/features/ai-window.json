@@ -1827,6 +1827,13 @@
       }
     },
     {
+      "id": "desktop.aiWindow.usage.cardSamplesOne",
+      "description": "Line under the speed and first token cards when one request was measured",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.clearFilters",
       "description": "Button that removes every filter and the search of the usage page",
       "platforms": [
@@ -2858,6 +2865,7 @@
       "desktop.aiWindow.usage.cardNoData": "No request reported it",
       "desktop.aiWindow.usage.cardRequestsSub": "{failed} failed · {rate} succeeded",
       "desktop.aiWindow.usage.cardSamples": "{count} samples",
+      "desktop.aiWindow.usage.cardSamplesOne": "1 sample",
       "desktop.aiWindow.usage.clearFilters": "Clear filters",
       "desktop.aiWindow.usage.clearSession": "Show All Sessions",
       "desktop.aiWindow.usage.columnAgent": "Agent",
@@ -3202,6 +3210,7 @@
       "desktop.aiWindow.usage.cardNoData": "没有请求提供该数据",
       "desktop.aiWindow.usage.cardRequestsSub": "失败 {failed} · 成功率 {rate}",
       "desktop.aiWindow.usage.cardSamples": "{count} 次采样",
+      "desktop.aiWindow.usage.cardSamplesOne": "1 次采样",
       "desktop.aiWindow.usage.clearFilters": "清除筛选",
       "desktop.aiWindow.usage.clearSession": "显示全部会话",
       "desktop.aiWindow.usage.columnAgent": "Agent",

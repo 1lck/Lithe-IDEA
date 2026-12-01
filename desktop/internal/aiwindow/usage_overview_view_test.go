@@ -3,6 +3,8 @@ package aiwindow
 import (
 	"math"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 func TestUsageScaleTopIsTheTallestStackOrTheHighestPoint(t *testing.T) {
@@ -61,6 +63,25 @@ func TestUsageCostScaleWritesEveryTickWithTheSameDecimals(t *testing.T) {
 	v.setFormats(nil, &overviewModel{}, metricCost, 143)
 	if got := string(v.yFormat(nil, 40)) + string(v.yFormat(nil, -3)); got != "$40$0" {
 		t.Fatalf("ticks = %q", got)
+	}
+}
+
+func TestUsageSampleCountReadsInTheSingularForOne(t *testing.T) {
+	for _, test := range []struct {
+		lang i18n.Language
+		n    uint64
+		want string
+	}{
+		{i18n.English, 1, "1 sample"},
+		{i18n.English, 2, "2 samples"},
+		{i18n.English, 1200, "1,200 samples"},
+		{i18n.Chinese, 1, "1 次采样"},
+		{i18n.Chinese, 3, "3 次采样"},
+	} {
+		w := &window{lang: test.lang}
+		if got := w.samples(test.n); got != test.want {
+			t.Errorf("samples(%d) in %s = %q, want %q", test.n, test.lang.Code(), got, test.want)
+		}
 	}
 }
 

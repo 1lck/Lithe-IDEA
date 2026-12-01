@@ -117,6 +117,15 @@ type statCard struct {
 	subAlert          bool
 }
 
+// samples says how many requests a speed or first-token figure was measured over; one request
+// reads in the singular.
+func (w *window) samples(n uint64) string {
+	if n == 1 {
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.cardSamplesOne")
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardSamples", map[string]string{"count": count(n)})
+}
+
 // statCards are the cards over the chart: the tokens, how much of the prompt the cache served,
 // the requests and how many of them succeeded, and the speed and the first-token time of the ones
 // that report them.
@@ -153,7 +162,7 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 	}
 	if s := total.Speed; s != nil && s.Calls > 0 {
 		speed.value = w.speed(s.MedianTokensPerSecond, s.LowerBound)
-		speed.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardSamples", map[string]string{"count": count(s.Calls)})
+		speed.sub = w.samples(s.Calls)
 	}
 	cards = append(cards, speed)
 	first := statCard{
@@ -162,7 +171,7 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 	}
 	if f := total.FirstToken; f != nil && f.Calls > 0 {
 		first.value = w.duration(uint64(max(f.AverageMs, 0)))
-		first.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardSamples", map[string]string{"count": count(f.Calls)})
+		first.sub = w.samples(f.Calls)
 	}
 	cards = append(cards, first)
 	ui.Row(c).FillWidth().Gap(8).Children(func() {
