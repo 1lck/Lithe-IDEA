@@ -56,6 +56,20 @@ func TestRollbackDialogRestoresTheChange(t *testing.T) {
 	}
 }
 
+func TestRollbackToolbarTargetsTheSelectedChange(t *testing.T) {
+	dir := newTwoChangeRepository(t)
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+
+	h.clickNamed("changed.txt")
+	h.clickNamed(i18n.Shared(h.app.language(), "git.rollback.title"))
+
+	changes := p.review.rollback.changes
+	if len(changes) != 1 || changes[0].Path != "changed.txt" {
+		t.Fatalf("the rollback targets %+v, want changed.txt alone", changes)
+	}
+}
+
 func TestBlameDialogListsEveryLine(t *testing.T) {
 	dir := newTestRepository(t)
 	h := newHarness(t, &gitKernel{Client: core.NewClient()})
