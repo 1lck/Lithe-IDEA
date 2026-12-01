@@ -6,8 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { compareSemverDesc, parseArgs, parsePrefixedSemver, run } from './sync-cnb-release.mjs';
 
-function startMockCNB({ failFirstUpload = false } = {}) {
+function startMockCNB({ failFirstUpload = false, requireExistingTag = false } = {}) {
   const releases = new Map();
+  const gitTags = new Set();
   let nextId = 1;
   let uploadPutCount = 0;
   const events = [];
@@ -45,6 +46,15 @@ function startMockCNB({ failFirstUpload = false } = {}) {
       return;
     }
 
+    if (url.pathname === '/lithe-idea/Lithe-IDEA/-/git/tags' && req.method === 'POST') {
+      const body = JSON.parse(rawBody.toString('utf8'));
+      gitTags.add(`${body.name}@${body.target}`);
+      events.push(`POST git tag ${body.name}@${body.target}`);
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+      return;
+    }
+
     const prefix = '/lithe-idea/Lithe-IDEA/-/releases';
     if (url.pathname === prefix && req.method === 'GET') {
       const page = Number(url.searchParams.get('page') || '1');
@@ -56,6 +66,11 @@ function startMockCNB({ failFirstUpload = false } = {}) {
 
     if (url.pathname === prefix && req.method === 'POST') {
       const body = JSON.parse(rawBody.toString('utf8'));
+      if (requireExistingTag && !gitTags.has(`${body.tag_name}@${body.target_commitish}`)) {
+        res.writeHead(422, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ errcode: 422, errmsg: 'tag not found' }));
+        return;
+      }
       const rel = { id: `rel-${nextId++}`, ...body, assets: [] };
       releases.set(body.tag_name, rel);
       events.push(`POST release ${body.tag_name}`);
@@ -227,10 +242,35 @@ test('sync-cnb-release fails cleanly without CNB_TOKEN and parses options', asyn
       () => run(['--repo', 'lithe-idea/Lithe-IDEA', '--tag', 'desktop-v0.9.0']),
       /CNB_TOKEN is not set/,
     );
-    const parsed = parseArgs(['--repo', 'a/b', '--tag', 't', '--files', 'x', 'y', '--prune-assets']);
+    const parsed = parseArgs(['--repo', 'a/b', '--tag', 't', '--ensure-mirror-repo', '--target-commitish', 'main', '--files', 'x', 'y', '--prune-assets']);
     assert.deepEqual(parsed.files, ['x', 'y']);
     assert.equal(parsed.pruneAssets, true);
+    assert.equal(parsed.ensureMirrorRepo, true);
+    assert.equal(parsed.targetCommitish, 'main');
   } finally {
     if (prev !== undefined) process.env.CNB_TOKEN = prev;
+  }
+});
+
+test('sync-cnb-release passes target_commitish and falls back to POST git tag on 422', async () => {
+  const mock = await startMockCNB({ requireExistingTag: true });
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cnb-tag-fallback-'));
+  const prevEnv = { ...process.env };
+  try {
+    process.env.CNB_TOKEN = 'secret-cnb-token';
+    process.env.CNB_API_BASE = mock.baseUrl;
+    const f1 = path.join(dir, 'feed.json');
+    await writeFile(f1, '{}');
+
+    await run([
+      '--repo', 'lithe-idea/Lithe-IDEA', '--tag', 'desktop-update-feed',
+      '--notes', 'feed', '--skip-git-push', '--files', f1,
+    ]);
+    assert.ok(mock.events.includes('POST git tag desktop-update-feed@main'));
+    assert.equal(mock.releases.get('desktop-update-feed').target_commitish, 'main');
+  } finally {
+    process.env = prevEnv;
+    await rm(dir, { recursive: true, force: true });
+    await mock.close();
   }
 });

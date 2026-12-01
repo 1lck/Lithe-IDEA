@@ -19,7 +19,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -44,6 +44,8 @@ Options:
   --make-latest <true|false|legacy> Whether release is marked latest (default: false)
   --files <path...>                Files to upload as release assets
   --push-git-ref <src:dst>         Git refspec to push to CNB (repeatable)
+  --ensure-mirror-repo             Initialize CNB main branch with a tiny README if empty
+  --target-commitish <ref>         Git branch or commit for new releases (default: main)
   --force-tag                      Force-push Git tag refspecs
   --skip-git-push                  Skip Git push steps (for tests)
   --prune-assets                   Delete release assets not in --files
@@ -64,6 +66,8 @@ export function parseArgs(argv) {
     makeLatest: 'false',
     files: [],
     pushGitRefs: [],
+    ensureMirrorRepo: false,
+    targetCommitish: 'main',
     forceTag: false,
     skipGitPush: false,
     pruneAssets: false,
@@ -116,6 +120,12 @@ export function parseArgs(argv) {
         break;
       case '--push-git-ref':
         opts.pushGitRefs.push(next());
+        break;
+      case '--ensure-mirror-repo':
+        opts.ensureMirrorRepo = true;
+        break;
+      case '--target-commitish':
+        opts.targetCommitish = next();
         break;
       case '--force-tag':
         opts.forceTag = true;
@@ -238,17 +248,37 @@ class CNBClient {
     }
   }
 
-  async ensureRelease(repo, { tag, title, body, prerelease, makeLatest }) {
+  async ensureTag(repo, tag, target) {
+    try {
+      await this.request('POST', `/${repo}/-/git/tags`, { name: tag, target });
+    } catch (err) {
+      if (err.status !== 409 && err.status !== 422) {
+        throw err;
+      }
+    }
+  }
+
+  async ensureRelease(repo, { tag, title, body, prerelease, makeLatest, targetCommitish = 'main' }) {
     const existing = await this.getReleaseByTag(repo, tag);
     if (!existing) {
-      return await this.request('POST', `/${repo}/-/releases`, {
+      const payload = {
         tag_name: tag,
+        target_commitish: targetCommitish,
         name: title || tag,
         body,
         draft: false,
         prerelease,
         make_latest: makeLatest,
-      });
+      };
+      try {
+        return await this.request('POST', `/${repo}/-/releases`, payload);
+      } catch (err) {
+        if (err.status === 400 || err.status === 404 || err.status === 422) {
+          await this.ensureTag(repo, tag, targetCommitish);
+          return await this.request('POST', `/${repo}/-/releases`, payload);
+        }
+        throw err;
+      }
     }
     await this.request('PATCH', `/${repo}/-/releases/${encodeURIComponent(existing.id)}`, {
       name: title || tag,
@@ -358,6 +388,58 @@ async function pushGitRefs(webBase, repo, token, refspecs, forceTag) {
   }
 }
 
+async function ensureMirrorRepoMain(webBase, repo, token) {
+  const remote = `${webBase.replace(/\/+$/, '')}/${repo}.git`;
+  const basic = Buffer.from(`cnb:${token}`, 'utf8').toString('base64');
+  const gitEnv = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `http.${webBase.replace(/\/+$/, '')}/.extraheader`,
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+  };
+  try {
+    const check = await execFileAsync('git', ['ls-remote', remote, 'refs/heads/main'], {
+      env: gitEnv,
+      cwd: process.cwd(),
+      maxBuffer: 1024 * 1024,
+    });
+    if (check.stdout.trim()) {
+      return;
+    }
+  } catch (err) {
+    const msg = redactSecret(err.stderr || err.message, token);
+    throw new Error(`git ls-remote ${repo} on CNB failed: ${msg}`);
+  }
+
+  // CNB Releases require an existing branch/commit anchor, so seed empty mirrors with a tiny README
+  // commit instead of pushing the full 600+ MiB source history.
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'cnb-mirror-init-'));
+  try {
+    await execFileAsync('git', ['init', '-b', 'main'], { cwd: tmpDir, env: gitEnv });
+    const readme = `# Lithe Desktop CNB Mirror\n\n`
+      + `Official release download mirror for [1lck/Lithe-IDEA](https://github.com/1lck/Lithe-IDEA) on CNB.\n`
+      + `See GitHub Releases for full source history, release notes, and issue tracking.\n`;
+    await writeFile(path.join(tmpDir, 'README.md'), readme, 'utf8');
+    await execFileAsync('git', ['add', 'README.md'], { cwd: tmpDir, env: gitEnv });
+    await execFileAsync(
+      'git',
+      ['-c', 'user.name=Lithe Release Bot', '-c', 'user.email=release-bot@lithe-idea.invalid', 'commit', '-m', 'chore: initialize CNB release download mirror'],
+      { cwd: tmpDir, env: gitEnv },
+    );
+    await execFileAsync('git', ['push', remote, 'HEAD:refs/heads/main'], {
+      cwd: tmpDir,
+      env: gitEnv,
+      maxBuffer: 1024 * 1024,
+    });
+  } catch (err) {
+    const msg = redactSecret(err.stderr || err.message, token);
+    throw new Error(`initialize CNB main branch for ${repo} failed: ${msg}`);
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+}
+
 export async function run(argv = process.argv.slice(2)) {
   const opts = parseArgs(argv);
   if (opts.help) {
@@ -367,8 +449,8 @@ export async function run(argv = process.argv.slice(2)) {
   if (!opts.repo) {
     throw new Error('--repo is required');
   }
-  if (!opts.tag && !opts.pruneReleasesPrefix && opts.pushGitRefs.length === 0) {
-    throw new Error('Specify --tag, --push-git-ref, or --prune-releases-prefix');
+  if (!opts.tag && !opts.pruneReleasesPrefix && opts.pushGitRefs.length === 0 && !opts.ensureMirrorRepo) {
+    throw new Error('Specify --tag, --push-git-ref, --ensure-mirror-repo, or --prune-releases-prefix');
   }
   const token = process.env.CNB_TOKEN || '';
   if (!token) {
@@ -379,6 +461,9 @@ export async function run(argv = process.argv.slice(2)) {
   const webBase = process.env.CNB_WEB_BASE || DEFAULT_WEB_BASE;
   const client = new CNBClient(token, apiBase);
 
+  if (!opts.skipGitPush && opts.ensureMirrorRepo) {
+    await ensureMirrorRepoMain(webBase, opts.repo, token);
+  }
   if (!opts.skipGitPush && opts.pushGitRefs.length > 0) {
     await pushGitRefs(webBase, opts.repo, token, opts.pushGitRefs, opts.forceTag);
   }
@@ -394,6 +479,7 @@ export async function run(argv = process.argv.slice(2)) {
       body,
       prerelease: opts.prerelease,
       makeLatest: opts.makeLatest,
+      targetCommitish: opts.targetCommitish,
     });
     const uploadedNames = new Set();
     for (const file of opts.files) {
