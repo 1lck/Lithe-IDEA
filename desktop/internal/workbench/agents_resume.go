@@ -2,21 +2,122 @@ package workbench
 
 import (
 	"context"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/ui"
 )
 
 // resumeSessionRecord routes a historical conversation to its recorded project, just as the
 // management window does. A record without a directory uses the project already shown.
 func (a *App) resumeSessionRecord(p *project, session agents.RecordedSession) {
+	a.resumeSessionWith(p, session, "")
+}
+
+// resumeSessionWith resumes session as resumeSessionRecord does, and sends prompt as the
+// conversation's next turn once it takes one, unless prompt is empty.
+func (a *App) resumeSessionWith(p *project, session agents.RecordedSession, prompt string) {
+	resume := aiwindow.Resume{PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID, Cwd: session.Cwd, Prompt: prompt}
 	if session.Cwd != "" && (p == nil || !sameProjectRoot(session.Cwd, p.root)) {
-		a.resumeFromAIWindow(aiwindow.Resume{PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID, Cwd: session.Cwd})
+		a.resumeFromAIWindow(resume)
 		return
 	}
+	a.queueResumePrompt(resume)
 	a.resumeRecorded(p, session.PluginID, session.AgentID, session.SessionID)
+}
+
+// continueRecord resumes the session the viewer shows to send the message typed under it: the
+// viewer is a conversation to read and to go on with, and the agent's CLI starts only when there
+// is something to send. The message stays in the field until the conversation takes it, so a
+// start that fails loses nothing.
+func (a *App) continueRecord(p *project, record *agentRecord) {
+	text := strings.TrimSpace(record.conversation.prompt)
+	if text == "" || record.continuing || !a.canResume(record.pluginID, record.agentID) {
+		return
+	}
+	a.performed("agents.history.continue", surfaceShortcut)
+	session := agents.RecordedSession{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd}
+	if record.cwd != "" && (p == nil || !sameProjectRoot(record.cwd, p.root)) {
+		// The session goes on in its own project's tab, which takes the message along.
+		record.conversation.prompt = ""
+		a.closeRecord()
+		a.resumeSessionWith(p, session, text)
+		return
+	}
+	record.continuing = true
+	a.resumeSessionWith(p, session, text)
+}
+
+// agentResumeKey names a recorded session in resumePrompts.
+func agentResumeKey(pluginID, agentID, sessionID string) string {
+	return pluginID + "\x00" + agentID + "\x00" + sessionID
+}
+
+// queueResumePrompt keeps resume's message for the conversation that resumes its session; a resume
+// without one drops a message left from an earlier start that did not go on.
+func (a *App) queueResumePrompt(resume aiwindow.Resume) {
+	v := &a.agentsView
+	key := agentResumeKey(resume.PluginID, resume.AgentID, resume.SessionID)
+	if resume.Prompt == "" {
+		delete(v.resumePrompts, key)
+		return
+	}
+	if v.resumePrompts == nil {
+		v.resumePrompts = map[string]string{}
+	}
+	v.resumePrompts[key] = resume.Prompt
+}
+
+// takeResumePrompt hands the message waiting for sessionID to the conversation that resumed it
+// and closes the viewer it was typed under. The message is sent now if the conversation takes a
+// prompt, else as soon as it does (sendWhenReady); a draft the conversation already has stays,
+// after the message, for the user to send.
+func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sessionID string) {
+	v := &a.agentsView
+	key := agentResumeKey(conversation.agent.PluginID, conversation.agent.AgentID, sessionID)
+	text, ok := v.resumePrompts[key]
+	if !ok {
+		return
+	}
+	delete(v.resumePrompts, key)
+	if record := v.history.record; record != nil && agentResumeKey(record.pluginID, record.agentID, record.sessionID) == key {
+		a.closeRecord()
+	}
+	if conversation.prompt == "" {
+		conversation.prompt, conversation.sendWhenReady = text, true
+	} else {
+		conversation.prompt = text + "\n\n" + conversation.prompt
+	}
+	conversation.list.ScrollToEnd()
+	if conversation.sendWhenReady && p != nil && conversation.canSendPrompt() {
+		conversation.sendWhenReady = false
+		a.sendPrompt(p, conversation, surfaceButton)
+	}
+}
+
+// dropResumePrompt gives the message waiting for a session that did not start back to the viewer
+// it was typed under, which still holds it.
+func (a *App) dropResumePrompt(pluginID, agentID, sessionID string) {
+	delete(a.agentsView.resumePrompts, agentResumeKey(pluginID, agentID, sessionID))
+	a.releaseResumeViewer(pluginID, agentID, sessionID)
+}
+
+// releaseResumeViewer lets the viewer of a session that did not start yet be edited again.
+func (a *App) releaseResumeViewer(pluginID, agentID, sessionID string) {
+	if record := a.agentsView.history.record; record != nil && record.pluginID == pluginID && record.agentID == agentID && record.sessionID == sessionID {
+		record.continuing = false
+	}
+}
+
+// sendWhenReady sends the message a resumed conversation was started for, once it takes a prompt.
+func (a *App) sendWhenReady(c ui.C, p *project, conversation *agentConversation) {
+	if conversation.sendWhenReady && conversation.canSendPrompt() {
+		conversation.sendWhenReady = false
+		c.After(func() { a.sendPrompt(p, conversation, surfaceButton) })
+	}
 }
 
 type agentResumeHistory struct {

@@ -3,11 +3,14 @@ package workbench
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -22,6 +25,9 @@ import (
 type agentRecord struct {
 	agent, pluginID, agentID, sessionID, title, cwd string
 	path                                            string
+	// continuing is set while the viewer's message resumes the session it will be sent to; the
+	// message stays in the field until the conversation takes it (agents_resume.go).
+	continuing bool
 	// size is how much of the file the cache had read when the session was listed, and
 	// generation which version of the file that was; Core refuses a page of another version.
 	size       uint64
@@ -369,11 +375,6 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 				title = record.sessionID
 			}
 			ui.Text(c, title).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			if _, hit := a.toolIconButton(c.Part("resume"), i18n.Shared(lang, "desktop.agents.history.resume"), icons.Play, false, !a.canResume(record.pluginID, record.agentID)); hit {
-				c.After(func() {
-					a.resumeSessionRecord(p, agents.RecordedSession{PluginID: record.pluginID, AgentID: record.agentID, SessionID: record.sessionID, Cwd: record.cwd})
-				})
-			}
 		})
 		conversation.pruneSelections()
 		conversation.layRows()
@@ -393,6 +394,54 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 				}
 			})
 		})
+		a.agentRecordComposer(c.Part("composer"), p, record)
+	})
+}
+
+// agentRecordComposer declares the field under a recorded session: what is typed there is the
+// session's next turn, sent by resuming the session (continueRecord). An agent that cannot start
+// a conversation now says so in its place.
+func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
+	lang := a.language()
+	conversation := record.conversation
+	if !a.canResume(record.pluginID, record.agentID) {
+		ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
+			Color(a.colors.Subtle).FillWidth().TextCenter().PadSides(10, 12, 12, 12).Shrink(0)
+		return
+	}
+	tones := a.agentTones()
+	ready := strings.TrimSpace(conversation.prompt) != "" && !record.continuing
+	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
+		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
+			Shadow(gfx.ShadowSM).Pad(1).Clip()
+		var field ui.Box
+		shell.Children(func() {
+			ui.Column(c).FillWidth().PadX(max(agentPromptTextX-a.theme.Metrics.TextInsetX(), 0)).Children(func() {
+				field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+					i18n.SharedFormat(lang, "desktop.agents.record.continuePlaceholder", map[string]string{
+						"send": shortcuts.Keycaps(agentSendChord),
+					})).
+					ReadOnly(record.continuing).FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone)
+			})
+			if field.Shortcut(ui.Primary, "enter") && ready {
+				c.After(func() { a.continueRecord(p, record) })
+			}
+			ui.Row(c).FillWidth().PadSides(5, 9, 7, 11).Gap(6).Items(ui.Center).Children(func() {
+				if record.continuing {
+					ui.Spinner(c).Size(12, 12)
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
+						Ellipsis().Shrink(1).MinWidth(0)
+				} else {
+					ui.Text(c, a.agentDisplayName(record.agent)).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
+						Ellipsis().Shrink(1).MinWidth(0)
+				}
+				ui.Spacer(c)
+				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.ArrowUp, !ready) {
+					c.After(func() { a.continueRecord(p, record) })
+				}
+			})
+		})
+		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
 	})
 }
 

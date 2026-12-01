@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
@@ -94,5 +95,83 @@ func TestAgentResumeHistoryLookupFailureCanBeRetried(t *testing.T) {
 	h.settleUntil("the retried history", func() bool { return h.shows("Earlier answer") })
 	if conversation.history.failure != "" || conversation.history.path == "" || fake.count("agentSessions.list") != 2 {
 		t.Fatal("Retry did not repeat the metadata lookup and read the history")
+	}
+}
+
+// A message typed under a recorded session resumes it and is sent as the resumed session's
+// first turn: the viewer closes for the live conversation, which holds the record and the turn.
+func TestAgentRecordContinueResumesAndSendsTheTypedMessage(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Session = "agent-existing"
+	h, fake := showAgentConversationWith(t, conversation)
+	agent := conversation.agent
+	agent.Modes, agent.ReadsSessions, agent.MayReadSessions = []string{"native"}, true, true
+	h.app.agentsView.catalog = []agents.CatalogAgent{agent}
+	fake.mu.Lock()
+	fake.answers = resumeHistoryAnswers()
+	fake.mu.Unlock()
+	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+		return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
+	}
+	h.app.agentsView.pumping = true
+	record := h.app.recordViewer(&agentRecord{agent: agent.Key(), pluginID: agent.PluginID, agentID: agent.AgentID,
+		sessionID: "recorded-1", title: "Earlier work", cwd: h.app.project.root})
+	h.app.agentsView.history.record = record
+	if !h.app.canResume(agent.PluginID, agent.AgentID) {
+		t.Fatal("the sample agent cannot resume its sessions")
+	}
+
+	h.app.continueRecord(h.app.project, record)
+	if fake.count("agents.start") != 0 || record.continuing {
+		t.Fatal("an empty message resumed the session")
+	}
+	record.conversation.prompt = "  Continue the earlier work  "
+	h.app.continueRecord(h.app.project, record)
+	if !record.continuing {
+		t.Fatal("the viewer does not show that the session is resuming")
+	}
+	h.app.continueRecord(h.app.project, record)
+	h.settleUntil("the resumed conversation's first turn", func() bool { return fake.count("agents.prompt") == 1 })
+	if fake.count("agents.start") != 1 {
+		t.Fatalf("starts = %d, want one resume", fake.count("agents.start"))
+	}
+	var prompt struct{ Session, Text string }
+	if sent := fake.sent("agents.prompt"); json.Unmarshal(sent[0], &prompt) != nil || prompt.Session != "agent-1" || prompt.Text != "Continue the earlier work" {
+		t.Fatalf("continuation request = %s", sent)
+	}
+	if h.app.agentsView.history.record != nil {
+		t.Fatal("the viewer stayed open after its session resumed")
+	}
+	resumed := h.app.agentsView.conversations[len(h.app.agentsView.conversations)-1]
+	if resumed.transcript.AgentSessionID != "recorded-1" || resumed.prompt != "" || resumed.sendWhenReady {
+		t.Fatalf("resumed conversation = %+v", resumed)
+	}
+	if len(h.app.agentsView.resumePrompts) != 0 {
+		t.Fatal("the sent message is still waiting")
+	}
+}
+
+// A session that does not start gives the message back to the viewer, still typed; a message
+// waiting for a conversation that already has a draft goes in front of it and is not sent.
+func TestAgentResumePromptFailureAndDraft(t *testing.T) {
+	a := &App{}
+	record := &agentRecord{pluginID: "p", agentID: "a", sessionID: "s", continuing: true,
+		conversation: &agentConversation{prompt: "typed"}}
+	a.agentsView.history.record = record
+	a.queueResumePrompt(aiwindow.Resume{PluginID: "p", AgentID: "a", SessionID: "s", Prompt: "typed"})
+	a.dropResumePrompt("p", "a", "s")
+	if record.continuing || record.conversation.prompt != "typed" || len(a.agentsView.resumePrompts) != 0 || a.agentsView.history.record != record {
+		t.Fatalf("after a failed start: continuing=%v prompt=%q waiting=%v", record.continuing, record.conversation.prompt, a.agentsView.resumePrompts)
+	}
+
+	a.queueResumePrompt(aiwindow.Resume{PluginID: "p", AgentID: "a", SessionID: "s", Prompt: "first"})
+	live := &agentConversation{agent: agents.CatalogAgent{PluginID: "p", AgentID: "a"}, prompt: "draft"}
+	a.takeResumePrompt(nil, live, "other")
+	if live.prompt != "draft" || len(a.agentsView.resumePrompts) != 1 {
+		t.Fatal("a message went to another session's conversation")
+	}
+	a.takeResumePrompt(nil, live, "s")
+	if live.prompt != "first\n\ndraft" || live.sendWhenReady || a.agentsView.history.record != nil {
+		t.Fatalf("draft conversation: prompt=%q send=%v", live.prompt, live.sendWhenReady)
 	}
 }

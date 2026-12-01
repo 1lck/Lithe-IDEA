@@ -88,6 +88,10 @@ type agentsState struct {
 	// recoveryAcks are retained until Core confirms the wait carrying them.
 	recoveryAcks []uint64
 
+	// resumePrompts are the messages typed under recorded sessions, by agentResumeKey, waiting
+	// for the conversation that resumes the session (agents_resume.go).
+	resumePrompts map[string]string
+
 	tab     agentsTab
 	history agentHistory
 	// recordSync keeps the session records current for the views that read usage
@@ -185,6 +189,9 @@ type agentConversation struct {
 	resumed  bool
 	history  *agentRecord
 	resumeID string
+	// sendWhenReady sends the prompt field as soon as the conversation takes a prompt: the
+	// message typed under a recorded session, which resumed the session to be sent.
+	sendWhenReady bool
 	// titleWanted asks for the title to be read again; titleReading is set while a read runs.
 	titleWanted, titleReading bool
 
@@ -645,11 +652,15 @@ func (a *App) startConversation(p *project, agent agents.CatalogAgent, resume st
 // when inEditor is set and in the Agent tool window otherwise.
 func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume string, inEditor bool) {
 	if a.refuseAgent(p, "agents_start", func() { a.startConversationIn(p, agent, resume, inEditor) }) {
+		// The viewer can be edited again; its message still waits in case the project is
+		// trusted and the start goes on.
+		a.releaseResumeViewer(agent.PluginID, agent.AgentID, resume)
 		return
 	}
 	v := &a.agentsView
 	if !a.canStartConversation(agent) {
 		a.operationRejected("agents_start", "agent_unavailable")
+		a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 		return
 	}
 	a.performed("agents.start", surfaceButton)
@@ -661,6 +672,9 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
 		return func(a *App) {
 			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
+			if err != nil && resume != "" {
+				a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
+			}
 			if err == nil {
 				if conversation := a.agentsView.conversation(session); conversation != nil {
 					conversation.resumeID = resume
@@ -669,6 +683,9 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 					}
 					if history != nil && slices.Contains(a.agentsView.readableAgents(), history.session.Agent) {
 						a.applyResumeHistory(conversation, history)
+					}
+					if resume != "" {
+						a.takeResumePrompt(p, conversation, resume)
 					}
 				}
 			}
@@ -1388,6 +1405,7 @@ func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string) {
 	for _, conversation := range a.agentsView.conversations {
 		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
 			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
+			a.takeResumePrompt(p, conversation, sessionID)
 			a.selectConversation(conversation)
 			a.agentsView.tab = agentsTabChat
 			if conversation.tab != 0 {
