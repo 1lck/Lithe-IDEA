@@ -447,7 +447,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main after #239 (bounded replay with acknowledged draft recovery; late questions during
 # stopping no longer block the terminal report) and #241 (SearchHit readBytes/generation),
 # including #237/#240 and #2481's live directory exclusions.
-PINNED_CORE_REVISION="92d5978ec333a3820ac6716ed8543af62e7145f0"
+# Core main at 614c9e46 (#245): agentSessions.stats takes splitBy, groupBy hour, the
+# models/providers/failed/search filters and detail (median speed, mean first token) for the AI
+# window's usage overview.
+# Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
+# separately.
+PINNED_CORE_REVISION="dab7841271877f198edc568880505631baff9589"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

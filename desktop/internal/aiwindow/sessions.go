@@ -313,10 +313,7 @@ func (m *Model) toggleDetail(session agents.RecordedSession) {
 func (m *Model) sessionRequests(session agents.RecordedSession) {
 	u := &m.usage
 	if u.period != periodAll {
-		u.period = periodAll
-		u.overview.stale()
-		u.sessions.stale()
-		u.sessions.shown = usageSessionsShown
+		m.applyPeriod(periodAll)
 	}
 	m.page = PageUsage
 	m.showRequests(false, &sessionFilter{agent: session.Agent, id: session.SessionID, title: session.Title})

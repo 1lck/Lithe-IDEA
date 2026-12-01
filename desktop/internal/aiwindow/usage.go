@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -30,7 +31,13 @@ const (
 	period7d
 	period30d
 	periodAll
+	// periodCustom is the stretch of whole days the user picked with the date fields.
+	periodCustom
 )
+
+// periodCount is how many periods there are, for the cache that keeps an answer of each. The
+// custom period is never kept: its days are the user's to change.
+const periodCount = int(periodCustom) + 1
 
 const (
 	// requestsPage is how many requests one page of the table holds.
@@ -51,6 +58,9 @@ type loadState struct {
 	loading, loaded bool
 	answered        bool
 	err             string
+	// at is when the last read of the Usage page started, which decides whether the answer is
+	// fresh enough to show without reading again.
+	at time.Time
 }
 
 // begin marks a read as started.
@@ -67,6 +77,23 @@ func (s *loadState) finish(err error) {
 	s.answered = true
 }
 
+// settle marks the answer as the one read at at, which the next show reads again once it is old.
+func (s *loadState) settle(at time.Time) {
+	s.answered, s.loaded, s.loading, s.err, s.at = true, true, false, "", at
+}
+
+// reset marks the tab as having no answer.
+func (s *loadState) reset() {
+	s.answered, s.loaded, s.err = false, false, ""
+}
+
+// forget drops the answer and, with a read still running, its answer too: both are of records that
+// are gone.
+func (s *loadState) forget() {
+	s.reset()
+	s.stale()
+}
+
 // stale marks the answer as one for another query, so the next show reads again. A read still
 // running is for the old query too: its answer is dropped when it comes, and the next show starts
 // a read of its own.
@@ -80,45 +107,63 @@ func (s *loadState) stale() {
 
 // usageModel is the state of the Usage page.
 type usageModel struct {
-	tab      usageTab
-	period   usagePeriod
-	overview overviewModel
-	requests requestsModel
-	sessions usageSessionsModel
+	tab    usageTab
+	period usagePeriod
+	// custom is the range of periodCustom.
+	custom dateRange
+	// filter, metric, line and split are how the Overview narrows, plots and divides what it sums;
+	// they outlive a change of period.
+	filter usageFilter
+	metric usageMetric
+	line   bool
+	split  usageSplit
+	// searchText is the search field's text; searchTyped is the text the delay last started for,
+	// and searchSeq tells the delays apart, so only the last one applies.
+	searchText, searchTyped string
+	searchSeq               int
+	// refreshEvery is how often the shown tab reads again by itself; 0 is never. stopRefresh ends
+	// the timer that does it.
+	refreshEvery time.Duration
+	stopRefresh  context.CancelFunc
+	options      filterOptions
+	export       exportModel
+	overview     overviewModel
+	requests     requestsModel
+	sessions     usageSessionsModel
 }
 
-// overviewModel is the Overview tab's answer: the period's calls summed by agent, by model and
-// by day, the models' speeds and the agents' latest allowance.
+// overviewModel is the Overview tab: the state of its read and its answer.
 type overviewModel struct {
 	loadState
-	since            int64
-	byAgent, byModel []agents.Summary
-	byDay            []agents.Summary
-	daily            bool
-	speeds           map[string]agents.SpeedRank
-	limits           []agents.RateSnapshot
-	totals           tokenSums
-	calls, failed    uint64
-	cost             float64
-	priced           bool
-	compactions      uint64
+	overviewContent
+	// version changes with the content, so the chart draws its labels afresh.
+	version uint32
 }
 
 // requestsModel is the Requests tab: the filters, the page shown, the totals of the same
 // filters, and the request whose details are open.
 type requestsModel struct {
 	loadState
+	requestsContent
 	failedOnly bool
 	session    *sessionFilter
 	offset     int
-	list       agents.CallList
-	totals     tokenSums
-	calls      uint64
-	failed     uint64
-	cost       float64
-	priced     bool
 	detail     *agents.CallRow
 }
+
+// requestsContent is the page of requests shown and the totals of the filters it was read with.
+type requestsContent struct {
+	list   agents.CallList
+	totals tokenSums
+	calls  uint64
+	failed uint64
+	cost   float64
+	priced bool
+}
+
+// plain says the tab shows the first page of every request of the period: the one page the cache
+// keeps.
+func (r *requestsModel) plain() bool { return !r.failedOnly && r.session == nil && r.offset == 0 }
 
 // sessionFilter keeps the requests of one session.
 type sessionFilter struct {
@@ -129,10 +174,15 @@ type sessionFilter struct {
 // first, and what the session list records of them.
 type usageSessionsModel struct {
 	loadState
+	usageSessionsContent
+	shown int
+}
+
+// usageSessionsContent is the Sessions tab's answer.
+type usageSessionsContent struct {
 	rows     []agents.Summary
 	sessions map[sessionRef]agents.RecordedSession
 	priced   bool
-	shown    int
 }
 
 // sessionRef names a session of an agent.
@@ -172,33 +222,95 @@ func since(period usagePeriod, now time.Time) int64 {
 	return 0
 }
 
+// dateRange is the days of the custom period, both ends included, each at local midnight.
+type dateRange struct{ from, to time.Time }
+
+// midnightOf is the local midnight of the day at falls on, in location.
+func midnightOf(at time.Time, location *time.Location) time.Time {
+	y, mo, d := at.In(location).Date()
+	return time.Date(y, mo, d, 0, 0, 0, 0, location)
+}
+
+// defaultRange is the last seven days: where the custom period starts when it is first chosen.
+func defaultRange(now time.Time) dateRange {
+	today := midnightOf(now, now.Location())
+	return dateRange{from: today.AddDate(0, 0, -6), to: today}
+}
+
+// bounds are where the shown period starts and ends in Unix milliseconds, local midnights for a
+// custom range. The end is exclusive; it is 0 for a period that reaches now, which keeps counting
+// what is recorded from now on.
+func (m *Model) bounds(now time.Time) (from, until int64) {
+	u := &m.usage
+	if u.period != periodCustom {
+		return since(u.period, now), 0
+	}
+	location := now.Location()
+	first := midnightOf(u.custom.from, location)
+	end := midnightOf(u.custom.to, location).AddDate(0, 0, 1)
+	if end.Before(first) {
+		end = first.AddDate(0, 0, 1)
+	}
+	if !end.After(now) {
+		return first.UnixMilli(), end.UnixMilli()
+	}
+	return first.UnixMilli(), 0
+}
+
+// hourly says the chart of the shown period has a bar for each hour: the last day, today, and a
+// custom range of at most two days.
+func (m *Model) hourly(now time.Time) bool {
+	u := &m.usage
+	switch u.period {
+	case periodToday, period24h:
+		return true
+	case periodCustom:
+		from, until := m.bounds(now)
+		if until == 0 {
+			until = now.UnixMilli()
+		}
+		return until-from <= 2*24*hourMillis+hourMillis
+	}
+	return false
+}
+
 // utcOffset is the local offset from UTC at now, which Core needs to count calendar days.
 func utcOffset(now time.Time) int {
 	_, offset := now.Zone()
 	return offset
 }
 
-// ensureUsage reads the shown tab when it has no answer for the shown period.
+// needsRead says a tab has no answer for the shown period, or has one older than usageFreshFor.
+func (m *Model) needsRead(s *loadState) bool {
+	if s.loading {
+		return false
+	}
+	return !s.loaded || m.now().Sub(s.at) > usageFreshFor
+}
+
+// ensureUsage reads the shown tab when it has no fresh answer for the shown period. A tab with
+// an older answer keeps showing it while the read runs.
 func (m *Model) ensureUsage() {
 	u := &m.usage
 	switch u.tab {
 	case usageRequests:
-		if !u.requests.loaded && !u.requests.loading {
+		if m.needsRead(&u.requests.loadState) {
 			m.loadRequests()
 		}
 	case usageSessions:
-		if !u.sessions.loaded && !u.sessions.loading {
+		if m.needsRead(&u.sessions.loadState) {
 			m.loadUsageSessions()
 		}
 	default:
-		if !u.overview.loaded && !u.overview.loading {
+		if m.needsRead(&u.overview.loadState) {
 			m.loadOverview()
 		}
 	}
 }
 
-// loadUsage reads the shown tab again.
+// loadUsage reads the shown tab again, and the days of the chart with it.
 func (m *Model) loadUsage() {
+	m.cache.days.invalidate()
 	switch m.usage.tab {
 	case usageRequests:
 		m.loadRequests()
@@ -215,73 +327,208 @@ func (m *Model) showUsageTab(tab usageTab) {
 	m.ensureUsage()
 }
 
-// setPeriod sums another period: every tab's answer is for the old one, so each reads again
-// when shown, and the requests start from the newest.
+// setPeriod sums another period: it shows what the cache kept for it at once, and reads again
+// when that is not fresh.
 func (m *Model) setPeriod(period usagePeriod) {
-	u := &m.usage
-	if u.period == period {
+	if m.usage.period == period {
 		return
 	}
-	u.period = period
-	u.overview.stale()
-	u.requests.stale()
-	u.requests.offset = 0
-	u.requests.detail = nil
-	u.sessions.stale()
-	u.sessions.shown = usageSessionsShown
+	if period == periodCustom && m.usage.custom.from.IsZero() {
+		m.usage.custom = defaultRange(m.now())
+	}
+	m.applyPeriod(period)
 	m.ensureUsage()
 }
 
-// overviewAnswer is what the Overview tab reads in one go.
-type overviewAnswer struct {
-	byAgent, byModel, byDay agents.Stats
+// setCustomRange sums the days from first to last, both included. A range that runs backwards is
+// turned around, and one that reaches past today ends today: nothing is recorded in the future.
+func (m *Model) setCustomRange(first, last time.Time) {
+	now := m.now()
+	location := now.Location()
+	first, last = midnightOf(first, location), midnightOf(last, location)
+	if last.Before(first) {
+		first, last = last, first
+	}
+	today := midnightOf(now, location)
+	if first.After(today) {
+		first = today
+	}
+	if last.After(today) {
+		last = today
+	}
+	u := &m.usage
+	if u.period == periodCustom && u.custom.from.Equal(first) && u.custom.to.Equal(last) {
+		return
+	}
+	u.custom = dateRange{from: first, to: last}
+	m.applyPeriod(periodCustom)
+	m.ensureUsage()
 }
 
-// loadOverview reads the period's sums by agent and by model and, for a period of days, by day.
-func (m *Model) loadOverview() {
-	o := &m.usage.overview
-	now := m.now()
-	from := since(m.usage.period, now)
-	offset := utcOffset(now)
-	daily := m.usage.period != periodToday && m.usage.period != period24h
-	source := m.opts.Source
-	o.begin()
-	load(m, &o.seq, "agentSessions.stats", func(ctx context.Context) (overviewAnswer, error) {
-		var answer overviewAnswer
-		var err error
-		query := agents.StatsQuery{SinceMs: from, GroupBy: "agent", UTCOffsetSeconds: offset}
-		if answer.byAgent, err = source.Stats(ctx, query); err != nil {
-			return answer, err
-		}
-		query.GroupBy = "model"
-		if answer.byModel, err = source.Stats(ctx, query); err != nil {
-			return answer, err
-		}
-		if daily {
-			query.GroupBy = "day"
-			answer.byDay, err = source.Stats(ctx, query)
-		}
-		return answer, err
-	}, func(answer overviewAnswer, err error) {
-		o.finish(err)
-		if err != nil {
+// typedSearch starts the delay of the search when the field's text changed since the last paint:
+// the Overview is narrowed once the user has stopped typing for searchDelay, and an emptied field
+// shows every request again at once.
+func (m *Model) typedSearch() {
+	u := &m.usage
+	if u.searchText == u.searchTyped {
+		return
+	}
+	u.searchTyped = u.searchText
+	u.searchSeq++
+	mine, text := u.searchSeq, strings.TrimSpace(u.searchText)
+	if text == "" {
+		m.applySearch("")
+		return
+	}
+	done := m.ctx.Done()
+	m.spawn(func() {
+		timer := time.NewTimer(searchDelay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-done:
 			return
 		}
-		o.since, o.daily = from, daily
-		o.byAgent = byTotal(answer.byAgent.Summaries)
-		o.byModel = byTotal(answer.byModel.Summaries)
-		o.byDay = answer.byDay.Summaries
-		o.limits = answer.byAgent.RateLimits
-		o.speeds = make(map[string]agents.SpeedRank, len(answer.byModel.Speeds))
-		for _, rank := range answer.byModel.Speeds {
-			o.speeds[rank.Model] = rank
-		}
-		o.totals, o.calls, o.failed, o.cost, o.priced = sumUp(o.byAgent)
-		o.compactions = 0
-		for _, summary := range o.byAgent {
-			o.compactions += summary.CompactionCalls
-		}
+		m.post(func() {
+			if u.searchSeq == mine {
+				m.applySearch(text)
+			}
+		})
 	})
+}
+
+// applySearch narrows the Overview to the requests that hold every word of text, "" for all of
+// them. The same words as before change nothing.
+func (m *Model) applySearch(text string) {
+	filter := m.usage.filter
+	if strings.TrimSpace(filter.search) == text {
+		return
+	}
+	filter.search = text
+	m.setFilter(filter)
+}
+
+// clearFilters shows every request again: it empties the search field and every part of the
+// filter.
+func (m *Model) clearFilters() {
+	u := &m.usage
+	u.searchText, u.searchTyped = "", ""
+	u.searchSeq++
+	if u.filter.none() {
+		return
+	}
+	m.setFilter(usageFilter{})
+}
+
+// refreshIntervals are the choices of how often the shown tab reads again by itself; the first,
+// 0, is never.
+var refreshIntervals = []time.Duration{0, 30 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute}
+
+// setRefreshInterval makes the shown tab read again by itself every every, or never when it is 0.
+// The timer belongs to the window: it stops with it.
+func (m *Model) setRefreshInterval(every time.Duration) {
+	u := &m.usage
+	if u.stopRefresh != nil {
+		u.stopRefresh()
+		u.stopRefresh = nil
+	}
+	u.refreshEvery = max(every, 0)
+	if u.refreshEvery == 0 {
+		return
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	u.stopRefresh = cancel
+	ticker := time.NewTicker(u.refreshEvery)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.post(func() {
+					if ctx.Err() == nil {
+						m.autoRefresh()
+					}
+				})
+			}
+		}
+	}()
+}
+
+// autoRefresh reads the shown tab again when the Usage page is the one shown and no read of the
+// tab is running. Unlike the refresh button it keeps the days the cache holds: only today is read
+// again.
+func (m *Model) autoRefresh() {
+	if !m.started || m.page != PageUsage || m.usage.busy() {
+		return
+	}
+	switch m.usage.tab {
+	case usageRequests:
+		m.loadRequests()
+	case usageSessions:
+		m.loadUsageSessions()
+	default:
+		m.loadOverview()
+	}
+}
+
+// applyPeriod makes period the shown one. The answers on the tabs are for the old period, so a
+// read that is still running is dropped, and each tab shows the answer the cache kept for the
+// new period, or none: the numbers of another period are never shown under this one's name.
+func (m *Model) applyPeriod(period usagePeriod) {
+	u := &m.usage
+	u.period = period
+	u.overview.stale()
+	u.requests.stale()
+	u.sessions.stale()
+	u.requests.offset = 0
+	u.requests.detail = nil
+	u.sessions.shown = usageSessionsShown
+	m.restoreUsage(true)
+}
+
+// restoreUsage puts what the cache kept for the shown period on the tabs. A tab without a kept
+// answer is emptied when clear says the answer on it is for another period, and keeps its
+// answer otherwise.
+func (m *Model) restoreUsage(clear bool) {
+	u := &m.usage
+	now := m.now()
+	// The cache keeps the plain answer of each period only: one for another filter, split or range
+	// is never kept, so it is read again.
+	if entry, ok := m.cache.overview.get(u.period, now); ok && m.plainOverview() {
+		u.overview.overviewContent = entry.content
+		u.overview.version++
+		u.overview.settle(entry.at)
+	} else if clear {
+		u.overview.overviewContent = overviewContent{}
+		u.overview.reset()
+	}
+	if entry, ok := m.cache.sessions.get(u.period, now); ok {
+		u.sessions.usageSessionsContent = entry.content
+		u.sessions.settle(entry.at)
+	} else if clear {
+		u.sessions.usageSessionsContent = usageSessionsContent{}
+		u.sessions.reset()
+	}
+	m.restoreRequests(clear)
+}
+
+// restoreRequests puts the cached first page of the period on the Requests tab when it shows
+// every request; with a filter or a later page there is nothing kept for it.
+func (m *Model) restoreRequests(clear bool) {
+	r := &m.usage.requests
+	if r.plain() {
+		if entry, ok := m.cache.requests.get(m.usage.period, m.now()); ok {
+			r.requestsContent = entry.content
+			r.settle(entry.at)
+			return
+		}
+	}
+	if clear {
+		r.requestsContent = requestsContent{}
+		r.reset()
+	}
 }
 
 // requestsAnswer is what the Requests tab reads in one go: the page and the sums of the same
@@ -296,9 +543,11 @@ type requestsAnswer struct {
 func (m *Model) loadRequests() {
 	r := &m.usage.requests
 	now := m.now()
-	from := since(m.usage.period, now)
-	calls := agents.CallsQuery{SinceMs: from, Offset: r.offset, Limit: requestsPage}
-	stats := agents.StatsQuery{SinceMs: from, GroupBy: "agent", UTCOffsetSeconds: utcOffset(now)}
+	period := m.usage.period
+	from, until := m.bounds(now)
+	keep := r.plain()
+	calls := agents.CallsQuery{SinceMs: from, UntilMs: until, Offset: r.offset, Limit: requestsPage}
+	stats := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "agent", UTCOffsetSeconds: utcOffset(now)}
 	if r.failedOnly {
 		failed := true
 		calls.Failed = &failed
@@ -319,11 +568,15 @@ func (m *Model) loadRequests() {
 		return answer, err
 	}, func(answer requestsAnswer, err error) {
 		r.finish(err)
+		r.at = now
 		if err != nil {
 			return
 		}
 		r.list = answer.list
 		r.totals, r.calls, r.failed, r.cost, r.priced = sumUp(answer.totals.Summaries)
+		if keep {
+			m.cache.requests.put(period, now, r.requestsContent)
+		}
 	})
 }
 
@@ -333,6 +586,7 @@ func (m *Model) showRequests(failedOnly bool, session *sessionFilter) {
 	r.failedOnly, r.session = failedOnly, session
 	r.offset, r.detail = 0, nil
 	r.stale()
+	m.restoreRequests(false)
 	m.usage.tab = usageRequests
 	m.ensureUsage()
 }
@@ -355,8 +609,9 @@ type usageSessionsAnswer struct {
 func (m *Model) loadUsageSessions() {
 	s := &m.usage.sessions
 	now := m.now()
-	from := since(m.usage.period, now)
-	stats := agents.StatsQuery{SinceMs: from, GroupBy: "session", UTCOffsetSeconds: utcOffset(now)}
+	period := m.usage.period
+	from, until := m.bounds(now)
+	stats := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "session", UTCOffsetSeconds: utcOffset(now)}
 	list := agents.ListQuery{ActiveSinceMs: from, Titles: true, Limit: maxListPage}
 	source := m.opts.Source
 	s.begin()
@@ -370,6 +625,7 @@ func (m *Model) loadUsageSessions() {
 		return answer, err
 	}, func(answer usageSessionsAnswer, err error) {
 		s.finish(err)
+		s.at = now
 		if err != nil {
 			return
 		}
@@ -381,6 +637,7 @@ func (m *Model) loadUsageSessions() {
 			s.sessions[sessionRef{session.Agent, session.SessionID}] = session
 		}
 		_, _, _, _, s.priced = sumUp(rows)
+		m.cache.sessions.put(period, now, s.usageSessionsContent)
 	})
 }
 
@@ -424,66 +681,4 @@ func sumUp(summaries []agents.Summary) (totals tokenSums, calls, failed uint64, 
 		}
 	}
 	return totals, calls, failed, cost, priced
-}
-
-// bucket is a bar of the chart: a day, or a week starting on Monday.
-type bucket struct {
-	start   time.Time
-	week    bool
-	in, out uint64
-	calls   uint64
-	empty   bool
-}
-
-// buckets lays the daily sums out on the calendar from the period's first day to today, with
-// the days nothing was recorded as empty bars, and folds them into weeks when there are more
-// than weeklyAfterDays of them.
-func buckets(byDay []agents.Summary, from int64, now time.Time) []bucket {
-	location := now.Location()
-	days := make(map[string]agents.Summary, len(byDay))
-	first := ""
-	for _, summary := range byDay {
-		days[summary.Key.Date] = summary
-		if first == "" || summary.Key.Date < first {
-			first = summary.Key.Date
-		}
-	}
-	y, mo, d := now.Date()
-	today := time.Date(y, mo, d, 0, 0, 0, 0, location)
-	start := today
-	if from > 0 {
-		at := time.UnixMilli(from).In(location)
-		y, mo, d = at.Date()
-		start = time.Date(y, mo, d, 0, 0, 0, 0, location)
-	} else if first != "" {
-		if parsed, err := time.ParseInLocation("2006-01-02", first, location); err == nil {
-			start = parsed
-		}
-	}
-	var out []bucket
-	for day := start; !day.After(today); day = day.AddDate(0, 0, 1) {
-		summary, ok := days[day.Format("2006-01-02")]
-		b := bucket{start: day, empty: !ok}
-		if ok {
-			t := sums(summary.Tokens)
-			b.in, b.out, b.calls = t.prompt(), t.output, summary.Calls
-		}
-		out = append(out, b)
-	}
-	if len(out) <= weeklyAfterDays {
-		return out
-	}
-	var weeks []bucket
-	for _, day := range out {
-		monday := day.start.AddDate(0, 0, -((int(day.start.Weekday()) + 6) % 7))
-		if len(weeks) == 0 || !weeks[len(weeks)-1].start.Equal(monday) {
-			weeks = append(weeks, bucket{start: monday, week: true, empty: true})
-		}
-		week := &weeks[len(weeks)-1]
-		week.in += day.in
-		week.out += day.out
-		week.calls += day.calls
-		week.empty = week.empty && day.empty
-	}
-	return weeks
 }

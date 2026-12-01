@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
@@ -32,6 +33,9 @@ type Model struct {
 	page    Page
 	started bool
 
+	// cache keeps what the Usage page read; the Controller's outlives the window.
+	cache *usageCache
+
 	usage    usageModel
 	sessions sessionsModel
 	library  libraryModel
@@ -40,7 +44,7 @@ type Model struct {
 // newModel returns the model of a window over opts, showing page once it starts.
 func newModel(opts WindowOptions, page Page, wake func()) *Model {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Model{opts: opts, ctx: ctx, stopAll: cancel, wake: wake, page: page}
+	m := &Model{opts: opts, ctx: ctx, stopAll: cancel, wake: wake, page: page, cache: &usageCache{}}
 	m.usage.init()
 	m.library.init()
 	return m
@@ -110,6 +114,7 @@ func (m *Model) start() {
 		return
 	}
 	m.started = true
+	m.restoreUsage(false)
 	m.show(m.page)
 }
 
@@ -143,6 +148,39 @@ func (m *Model) refresh() {
 	case PageLibrary:
 		m.loadLibrary()
 	}
+}
+
+// recordsForgotten drops everything the window holds of the recorded sessions, after Core forgot
+// the records of an agent whose consent the user took back: the cached and shown answers of the
+// Usage page, and the lists of the Sessions page. A read still running read them before they went,
+// so its answer is dropped too. The shown page reads again from what is left.
+func (m *Model) recordsForgotten() {
+	m.cache.clear()
+	u := &m.usage
+	u.overview.overviewContent, u.sessions.usageSessionsContent, u.requests.requestsContent =
+		overviewContent{}, usageSessionsContent{}, requestsContent{}
+	u.overview.version++
+	u.overview.forget()
+	u.sessions.forget()
+	u.requests.forget()
+	// The open request, the page and the session it was narrowed to are of the forgotten records, and
+	// so are the names the filter's menus offer.
+	u.requests.detail, u.requests.offset, u.requests.session = nil, 0, nil
+	u.options.models, u.options.providers = nil, nil
+	u.options.forget()
+
+	s := &m.sessions
+	s.open, s.detail = nil, nil
+	s.list, s.folders = agents.SessionList{}, nil
+	s.counts, s.usage, s.found = nil, nil, nil
+	s.query, s.typed, s.searched = "", "", ""
+	// Each of the reads that fill the page counts its own: counting on drops theirs.
+	s.countsSeq++
+	s.usageSeq++
+	s.delay++
+	s.search.forget()
+	s.forget()
+	m.show(m.page)
 }
 
 // load runs fetch in the background and hands its answer to apply on the window thread, unless
@@ -237,6 +275,8 @@ func errorCode(err error) string {
 		return string(coreErr.Code)
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
+	case errors.Is(err, errExportChanged):
+		return "changed"
 	}
 	return "unknown"
 }
