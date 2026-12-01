@@ -200,8 +200,9 @@ type View struct {
 	inlay     inlayState
 	inlayRuns []gfx.TextRun
 
-	hl    *syntax.Highlighter
-	theme *syntax.Theme
+	hl              *syntax.Highlighter
+	theme           *syntax.Theme
+	highlightRanges []syntax.LineRange
 	// themeDark and themeFG are what theme was built for.
 	themeDark bool
 	themeFG   gfx.Color

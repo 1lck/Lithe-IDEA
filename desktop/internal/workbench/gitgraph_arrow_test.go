@@ -683,7 +683,7 @@ func testGraphArrowJump(t *testing.T, h *harness, dir string, capture func(gfx.H
 		capture(arrow, true)
 	}
 	h.rightClickAt(arrow.Bounds)
-	if _, shown := h.findPageHit(h.shared("git.log.copyCommitHash")); !shown {
+	if _, shown := h.findPageHit(h.shared("desktop.contextMenu.checkoutRevision")); !shown {
 		t.Fatal("the commit context menu did not open on an arrow's secondary click")
 	}
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {

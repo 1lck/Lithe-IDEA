@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
@@ -147,41 +148,112 @@ func (t *fileTree) batchTargets() []*treeNode {
 	return nodes
 }
 
-// treeBatchMenu declares the batch items of the context menu of a marked row: how many rows the
-// batch holds, then the operations that apply to all of them.
+// treeBatchMenu declares the context menu of a marked row when several rows are marked: the
+// clipboard and the paths of all of them, deleting them, and the Git actions on the changes at or
+// below them.
 func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*treeNode) {
 	lang := a.language()
 	count := strconv.Itoa(len(nodes))
-	if menu.Item(i18n.SharedFormat(lang, "desktop.files.batchDelete", map[string]string{"count": count})).Clicked() {
-		paths := make([]string, 0, len(nodes))
-		for _, n := range nodes {
-			paths = append(paths, n.path)
+	paths := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		paths = append(paths, n.path)
+	}
+	if menu.Item(i18n.Shared(lang, "desktop.files.cut")).Icon(a.actionIcon(actionicons.Cut)).Clicked() {
+		c.After(func() {
+			p.tree.clip = treeClipboard{paths: paths, cut: true}
+			a.performed("workspace.file.cutBatch", surfaceContextMenu)
+		})
+	}
+	if menu.Item(i18n.Shared(lang, "desktop.files.copy")).Icon(a.actionIcon(actionicons.Copy)).Clicked() {
+		c.After(func() {
+			p.tree.clip = treeClipboard{paths: paths}
+			a.performed("workspace.file.copyBatch", surfaceContextMenu)
+		})
+	}
+	menu.Sub(i18n.Shared(lang, "native.copyPathReference"), func(sub *ui.MenuItems) {
+		if sub.Item(i18n.SharedFormat(lang, "desktop.contextMenu.copyPaths", map[string]string{"count": count})).Clicked() {
+			c.After(func() { a.copyTreePaths(p, paths, false) })
 		}
+		if sub.Item(i18n.SharedFormat(lang, "desktop.contextMenu.copyRelativePaths", map[string]string{"count": count})).Clicked() {
+			c.After(func() { a.copyTreePaths(p, paths, true) })
+		}
+	})
+	menu.Separator()
+	if menu.Item(i18n.SharedFormat(lang, "desktop.files.batchDelete", map[string]string{"count": count})).Icon(a.actionIcon(actionicons.Delete)).Clicked() {
 		c.After(func() { a.openTreeRemoval(p, paths) })
 	}
 	changes := changesUnderNodes(p, nodes)
-	if len(changes) > 0 {
-		menu.Sub(i18n.Shared(lang, "native.moveToChangeList"), func(sub *ui.MenuItems) {
+	if len(changes) == 0 {
+		return
+	}
+	menu.Separator()
+	menu.Sub(i18n.Shared(lang, "desktop.files.gitSubmenu"), func(sub *ui.MenuItems) {
+		if !allStaged(changes) && sub.Item(i18n.Shared(lang, "git.diff.stage")).Clicked() {
+			c.After(func() { a.stageChanges(p, changes, surfaceContextMenu) })
+		}
+		if staged := stagedPaths(changes); len(staged) > 0 && sub.Item(i18n.Shared(lang, "git.diff.unstage")).Clicked() {
+			c.After(func() {
+				if p.commit.busy {
+					return
+				}
+				a.performed("git.unstageAll", surfaceContextMenu)
+				a.writeStaging(p, false, staged)
+			})
+		}
+		sub.Separator()
+		if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
+			c.After(func() { a.openRollback(p, changes) })
+		}
+		sub.Separator()
+		sub.Sub(i18n.Shared(lang, "native.moveToChangeList"), func(lists *ui.MenuItems) {
 			for _, list := range p.lists.state.Lists {
 				id := list.ID
-				if sub.Item(a.changeListName(list)).Clicked() {
+				if lists.Item(a.changeListName(list)).Clicked() {
 					c.After(func() { a.moveToChangeList(p, changes, id) })
 				}
 			}
 		})
-	}
+	}).Icon(a.actionIcon(actionicons.Vcs))
 }
 
-// changesUnderNodes are the changes of the project's repository at or below the nodes.
+// copyTreePaths copies the paths of the project-relative paths, one a line: their absolute paths,
+// or their paths relative to the project when relative is set.
+func (a *App) copyTreePaths(p *project, paths []string, relative bool) {
+	action := "workspace.tree.copyPathBatch"
+	if relative {
+		action = "workspace.tree.copyRelativePathBatch"
+	}
+	a.performed(action, surfaceContextMenu)
+	lines := make([]string, 0, len(paths))
+	for _, at := range paths {
+		if relative {
+			lines = append(lines, at)
+			continue
+		}
+		lines = append(lines, p.remoteHostPath(filepath.Join(p.root, filepath.FromSlash(at))))
+	}
+	a.copyMenuText(strings.Join(lines, "\n"))
+}
+
+// changesUnderNodes are the changes of the project's repository at or below the nodes. The
+// changes are named by their path below the repository root, which holds the project or is it.
 func changesUnderNodes(p *project, nodes []*treeNode) []core.GitChange {
+	repository := p.git.repositoryRoot(p.root)
+	var below []string
+	everything := false
+	for _, n := range nodes {
+		full := filepath.Join(p.root, filepath.FromSlash(n.path))
+		if rel, ok := gitRelativePath(repository, full); ok {
+			below = append(below, rel)
+		} else if filepath.Clean(full) == filepath.Clean(repository) {
+			everything = true
+		}
+	}
 	var out []core.GitChange
 	for _, change := range p.git.status.Changes {
 		rel := strings.TrimSuffix(change.Path, "/")
-		for _, n := range nodes {
-			if rel == n.path || strings.HasPrefix(rel, n.path+"/") {
-				out = append(out, change)
-				break
-			}
+		if everything || slices.ContainsFunc(below, func(at string) bool { return rel == at || strings.HasPrefix(rel, at+"/") }) {
+			out = append(out, change)
 		}
 	}
 	return out

@@ -7,6 +7,10 @@ type CLILaunch struct {
 	Action string `json:"action"`
 	Path   string `json:"path"`
 	Detach bool   `json:"detach"`
+	// NewWindow marks a process Lithe started itself to show another window.
+	NewWindow bool `json:"newWindow"`
+	// HandOff asks this process to give the launch to the copy already running.
+	HandOff bool `json:"handOff"`
 }
 
 func (c *Client) PlanCLILaunch(ctx context.Context, args []string) (CLILaunch, error) {

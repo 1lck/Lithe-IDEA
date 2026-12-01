@@ -36,7 +36,7 @@ func runKinds(b *testing.B, sizes []editorperf.Size, fn func(b *testing.B, kind 
 		for _, size := range sizes {
 			b.Run(string(kind)+"/"+size.Name, func(b *testing.B) {
 				s := testSyntax(b, kind.Language())
-				warmGrammar(s, kind)
+				warmGrammar(b, s, kind)
 				text := rope.New(editorperf.Text(kind, size.Bytes))
 				b.ReportAllocs()
 				fn(b, kind, s, text)
@@ -47,10 +47,11 @@ func runKinds(b *testing.B, sizes []editorperf.Size, fn func(b *testing.B, kind 
 
 // warmGrammar colors the first screen of a small document of kind with s on a throwaway
 // highlighter, so the patterns that screen reaches are compiled before anything is timed.
-func warmGrammar(s *Syntax, kind editorperf.Kind) {
+func warmGrammar(b *testing.B, s *Syntax, kind editorperf.Kind) {
 	text := rope.New(editorperf.Text(kind, editorperf.SmallBytes))
 	h := testHighlighter(s, text, 0, nil)
 	paintViewport(h, nil, 0)
+	drainViewport(b, h)
 	h.Close()
 }
 
@@ -64,6 +65,18 @@ func paintViewport(h *Highlighter, dst []Token, first int) []Token {
 		sink += len(dst)
 	}
 	return dst
+}
+
+// drainViewport completes only requested display work, leaving the full checkpoint pass
+// for the benchmarks that explicitly measure it.
+func drainViewport(b *testing.B, h *Highlighter) {
+	b.Helper()
+	for steps := 0; h.cache.pending != 0; steps++ {
+		if steps > h.cache.capacity {
+			b.Fatal("display requests did not converge")
+		}
+		h.step()
+	}
 }
 
 // typeAt is the i-th keystroke of a benchmark: an even one types a letter at offset at of text
@@ -91,6 +104,8 @@ func BenchmarkEditorSyntaxViewportCold(b *testing.B) {
 		for b.Loop() {
 			h := testHighlighter(s, text, 0, nil)
 			dst = paintViewport(h, dst, mid)
+			drainViewport(b, h)
+			dst = paintViewport(h, dst, mid)
 			h.Close()
 		}
 	})
@@ -105,6 +120,8 @@ func BenchmarkEditorSyntaxViewportWarm(b *testing.B) {
 		h := testHighlighter(s, text, 0, nil)
 		b.Cleanup(h.Close)
 		dst := paintViewport(h, make([]Token, 0, 256), mid)
+		drainViewport(b, h)
+		dst = paintViewport(h, dst, mid)
 		for b.Loop() {
 			dst = paintViewport(h, dst, mid)
 		}
@@ -136,6 +153,8 @@ func BenchmarkEditorSyntaxTypeInLine(b *testing.B) {
 		b.Cleanup(h.Close)
 		drain(b, h)
 		dst := paintViewport(h, make([]Token, 0, 256), mid)
+		drainViewport(b, h)
+		dst = paintViewport(h, dst, mid)
 		i := 0
 		for ; b.Loop(); i++ {
 			text = typeAt(h, text, at, i)
@@ -209,6 +228,8 @@ func BenchmarkEditorSyntaxFirstUse(b *testing.B) {
 					b.Fatalf("no syntax for %s", language)
 				}
 				h := testHighlighter(s, text, 0, nil)
+				dst = paintViewport(h, dst, 0)
+				drainViewport(b, h)
 				dst = paintViewport(h, dst, 0)
 				h.Close()
 			}

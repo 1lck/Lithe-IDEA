@@ -1346,11 +1346,12 @@ func TestImplementationFallbackToGutterAndSuperShortcutAndContextMenu(t *testing
 		t.Fatal(err)
 	}
 	f.h.settle()
-	if !f.h.shows(f.h.shared("desktop.editorMenu.goToImplementation")) || !f.h.shows(f.h.shared("desktop.editorMenu.goToSuper")) {
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goTo"))
+	if !f.h.shows(f.h.shared("desktop.contextMenu.goToImplementation")) || !f.h.shows(f.h.shared("desktop.contextMenu.goToSuper")) {
 		t.Fatalf("context menu missing navigation entries: %v", f.h.driver.Snapshot().Labels)
 	}
 	beforeCount := f.kernel.requestCount()
-	f.h.clickNamed(f.h.shared("desktop.editorMenu.goToImplementation"))
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goToImplementation"))
 	f.h.settle()
 	if f.kernel.requestCount() != beforeCount {
 		t.Fatal("disabled Go to Implementation menu item sent a request")
@@ -1367,7 +1368,8 @@ func TestImplementationFallbackToGutterAndSuperShortcutAndContextMenu(t *testing
 		t.Fatal(err)
 	}
 	f.h.settle()
-	f.h.clickNamed(f.h.shared("desktop.editorMenu.goToImplementation"))
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goTo"))
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goToImplementation"))
 	awaitDocumentState(t, f.h, func() bool {
 		for i := beforeCount; i < f.kernel.requestCount(); i++ {
 			if f.kernel.request(i).Operation == pluginSemanticImplementation {

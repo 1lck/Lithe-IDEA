@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
@@ -19,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/workbench"
+	"github.com/vivaui/viva/app/singleinstance"
 )
 
 func main() {
@@ -46,25 +48,51 @@ func main() {
 		fmt.Println(desktop.Version())
 		return
 	}
-	path, file, err := commandLineTarget(client, launch.Path)
+	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+	path, file, err := cli.Target(ctx, client, launch.Path)
+	cancel()
 	if err != nil {
 		fail(err)
 	}
 	if launch.Detach {
-		if err := launchGUI(path); err != nil {
+		if err := launchGUI(path, launch.NewWindow); err != nil {
 			fail(err)
 		}
 		return
+	}
+	preferences, err := store.Open()
+	if err != nil {
+		fail(err)
+	}
+	// A start on the user data of a copy that is already running hands that copy its launch and
+	// exits before any window, log, plugin or login shell exists; the copy brings its window
+	// forward and opens the path. A claim that cannot be made either way leaves this process
+	// running on its own, as every start did before.
+	var claim *singleinstance.Instance
+	var claimErr error
+	var launches *workbench.LaunchInbox
+	if launch.HandOff {
+		build := ""
+		if buildinfo.Development {
+			build = cli.DevelopmentBuild()
+		}
+		inbox := workbench.NewLaunchInbox()
+		var primary bool
+		claim, primary, claimErr = singleinstance.SingleInstance(
+			cli.InstanceID(preferences.Dir(), build), cli.HandOffArgs(path), inbox.Receive)
+		if claimErr == nil && !primary {
+			return
+		}
+		if claim != nil {
+			inbox.Claimed(claim.Close)
+			launches = inbox
+		}
 	}
 	// An app started from Finder or the Dock gets only the system PATH; take the login shell's
 	// before any project services start. The CLI requests above are synchronous pure rules.
 	var refreshLoginEnvironment func() error
 	if !file {
 		refreshLoginEnvironment = loginenv.Activate()
-	}
-	preferences, err := store.Open()
-	if err != nil {
-		fail(err)
 	}
 	version := desktop.Version()
 	options := workbench.DesktopOptions(client, preferences, version)
@@ -73,6 +101,7 @@ func main() {
 	} else {
 		options.OpenPath = path
 	}
+	options.Launches = launches
 	// A log that cannot be opened leaves the client without its log window instead of
 	// keeping it from starting; the window says so when the log is asked for.
 	logs, err := logstore.Open(logstore.Options{Kernel: client, Settings: preferences, Version: version})
@@ -85,6 +114,11 @@ func main() {
 		// the log keeps it for the next start, and tells how earlier sessions ended.
 		logs.CaptureCrashes()
 		options.Logs = logs
+		if claimErr != nil {
+			fields := core.LogErrorFields(claimErr)
+			fields["operation"] = "single_instance_claim"
+			logs.Emit(core.LevelWarn, "app.background.operation_failed", "", fields)
+		}
 	}
 	if refreshLoginEnvironment != nil {
 		go func() {
@@ -96,6 +130,9 @@ func main() {
 		}()
 	}
 	err = workbench.New(options).Run()
+	// Run released the claim as its window loop ended; Close is idempotent, and this one keeps
+	// the release from depending on that path.
+	claim.Close()
 	// os.Exit skips deferred calls, so the log is closed, and its queue written, here.
 	if logs != nil {
 		logs.Close()
@@ -105,45 +142,20 @@ func main() {
 	}
 }
 
-// commandLineTarget observes the native file type; Core selects the session policy.
-func commandLineTarget(client *core.Client, path string) (string, bool, error) {
-	if path == "" {
-		return "", false, nil
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", false, err
-	}
-	abs, err = filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", false, err
-	}
-	info, err := os.Stat(abs)
-	if err != nil {
-		return "", false, err
-	}
-	kind := "other"
-	if info.IsDir() {
-		kind = "directory"
-	} else if info.Mode().IsRegular() {
-		kind = "file"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	target, err := client.CLIOpenTarget(ctx, kind)
-	return abs, target.Mode == "file", err
-}
-
 // The shell launcher exits after starting the GUI, without a shell subprocess or
-// inherited terminal streams. The child receives an absolute path and no --cli.
-func launchGUI(path string) error {
+// inherited terminal streams. The child receives an absolute path and no --cli; it
+// keeps --new-window, and without it hands its launch to a copy already running.
+func launchGUI(path string, newWindow bool) error {
 	executable, err := installedpackage.Executable()
 	if err != nil {
 		return err
 	}
 	args := []string{}
+	if newWindow {
+		args = append(args, "--new-window")
+	}
 	if path != "" {
-		args = []string{"--", path}
+		args = append(args, "--", path)
 	}
 	cmd := exec.Command(executable, args...)
 	detachGUI(cmd)

@@ -21,28 +21,6 @@ package icons
 
 import "github.com/vivaui/viva/gfx"
 
-// activity is a compiled vector icon.
-var Activity = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(22.0, 12.0),
-		gfx.LineTo(19.52, 12.0),
-		gfx.CubicTo(18.6218, 11.9981, 17.8325, 12.5952, 17.59, 13.46),
-		gfx.LineTo(15.24, 21.82),
-		gfx.CubicTo(15.2089, 21.9267, 15.1111, 22.0, 15.0, 22.0),
-		gfx.CubicTo(14.8889, 22.0, 14.7911, 21.9267, 14.76, 21.82),
-		gfx.LineTo(9.24, 2.18),
-		gfx.CubicTo(9.20889, 2.07333, 9.11111, 2.0, 9.0, 2.0),
-		gfx.CubicTo(8.88889, 2.0, 8.79111, 2.07333, 8.76, 2.18),
-		gfx.LineTo(6.41, 10.54),
-		gfx.CubicTo(6.16849, 11.4013, 5.38448, 11.9974, 4.49, 12.0),
-		gfx.LineTo(2.0, 12.0),
-	},
-}
-
 // archive is a compiled vector icon.
 var Archive = gfx.Icon{
 	ViewBox: 24.0,
@@ -161,21 +139,6 @@ var ArrowDownToLine = gfx.Icon{
 		gfx.LineTo(18.0, 11.0),
 		gfx.MoveTo(19.0, 21.0),
 		gfx.LineTo(5.0, 21.0),
-	},
-}
-
-// arrow-left is a compiled vector icon.
-var ArrowLeft = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(12.0, 19.0),
-		gfx.LineTo(5.0, 12.0),
-		gfx.LineTo(12.0, 5.0),
-		gfx.MoveTo(19.0, 12.0),
-		gfx.LineTo(5.0, 12.0),
 	},
 }
 
@@ -663,25 +626,6 @@ var Clock = gfx.Icon{
 		gfx.MoveTo(12.0, 6.0),
 		gfx.LineTo(12.0, 12.0),
 		gfx.LineTo(16.0, 14.0),
-	},
-}
-
-// cloud is a compiled vector icon.
-var Cloud = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(17.5, 19.0),
-		gfx.LineTo(9.0, 19.0),
-		gfx.CubicTo(5.3957, 18.9991, 2.38127, 16.2614, 2.0343, 12.6738),
-		gfx.CubicTo(1.68734, 9.08628, 4.12128, 5.82169, 7.6586, 5.13008),
-		gfx.CubicTo(11.1959, 4.43847, 14.6802, 6.54595, 15.71, 10.0),
-		gfx.LineTo(17.5, 10.0),
-		gfx.CubicTo(19.9853, 10.0, 22.0, 12.0147, 22.0, 14.5),
-		gfx.CubicTo(22.0, 16.9853, 19.9853, 19.0, 17.5, 19.0),
-		gfx.ClosePath(),
 	},
 }
 
@@ -1183,49 +1127,6 @@ var FolderPlus = gfx.Icon{
 	},
 }
 
-// folder-tree is a compiled vector icon.
-var FolderTree = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(20.0, 10.0),
-		gfx.CubicTo(20.5523, 10.0, 21.0, 9.55229, 21.0, 9.0),
-		gfx.LineTo(21.0, 6.0),
-		gfx.CubicTo(21.0, 5.44772, 20.5523, 5.0, 20.0, 5.0),
-		gfx.LineTo(17.5, 5.0),
-		gfx.CubicTo(17.1852, 5.0, 16.8889, 4.85181, 16.7, 4.6),
-		gfx.LineTo(15.8, 3.4),
-		gfx.CubicTo(15.6111, 3.14819, 15.3148, 3.0, 15.0, 3.0),
-		gfx.LineTo(13.0, 3.0),
-		gfx.CubicTo(12.4477, 3.0, 12.0, 3.44772, 12.0, 4.0),
-		gfx.LineTo(12.0, 9.0),
-		gfx.CubicTo(12.0, 9.55229, 12.4477, 10.0, 13.0, 10.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(20.0, 21.0),
-		gfx.CubicTo(20.5523, 21.0, 21.0, 20.5523, 21.0, 20.0),
-		gfx.LineTo(21.0, 17.0),
-		gfx.CubicTo(21.0, 16.4477, 20.5523, 16.0, 20.0, 16.0),
-		gfx.LineTo(17.1, 16.0),
-		gfx.CubicTo(16.7271, 15.9951, 16.3878, 15.7831, 16.22, 15.45),
-		gfx.LineTo(15.8, 14.6),
-		gfx.CubicTo(15.6404, 14.2344, 15.2789, 13.9986, 14.88, 14.0),
-		gfx.LineTo(13.0, 14.0),
-		gfx.CubicTo(12.4477, 14.0, 12.0, 14.4477, 12.0, 15.0),
-		gfx.LineTo(12.0, 20.0),
-		gfx.CubicTo(12.0, 20.5523, 12.4477, 21.0, 13.0, 21.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(3.0, 5.0),
-		gfx.CubicTo(3.0, 6.10457, 3.89543, 7.0, 5.0, 7.0),
-		gfx.LineTo(8.0, 7.0),
-		gfx.MoveTo(3.0, 3.0),
-		gfx.LineTo(3.0, 16.0),
-		gfx.CubicTo(3.0, 17.1046, 3.89543, 18.0, 5.0, 18.0),
-		gfx.LineTo(8.0, 18.0),
-	},
-}
-
 // gauge is a compiled vector icon.
 var Gauge = gfx.Icon{
 	ViewBox: 24.0,
@@ -1315,42 +1216,6 @@ var GitCompare = gfx.Icon{
 		gfx.LineTo(8.0, 18.0),
 		gfx.CubicTo(6.89543, 18.0, 6.0, 17.1046, 6.0, 16.0),
 		gfx.LineTo(6.0, 9.0),
-	},
-}
-
-// git-fork is a compiled vector icon.
-var GitFork = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(15.0, 18.0),
-		gfx.CubicTo(15.0, 19.6569, 13.6569, 21.0, 12.0, 21.0),
-		gfx.CubicTo(10.3431, 21.0, 9.0, 19.6569, 9.0, 18.0),
-		gfx.CubicTo(9.0, 16.3431, 10.3431, 15.0, 12.0, 15.0),
-		gfx.CubicTo(13.6569, 15.0, 15.0, 16.3431, 15.0, 18.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(9.0, 6.0),
-		gfx.CubicTo(9.0, 7.65685, 7.65685, 9.0, 6.0, 9.0),
-		gfx.CubicTo(4.34315, 9.0, 3.0, 7.65685, 3.0, 6.0),
-		gfx.CubicTo(3.0, 4.34315, 4.34315, 3.0, 6.0, 3.0),
-		gfx.CubicTo(7.65685, 3.0, 9.0, 4.34315, 9.0, 6.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(21.0, 6.0),
-		gfx.CubicTo(21.0, 7.65685, 19.6569, 9.0, 18.0, 9.0),
-		gfx.CubicTo(16.3431, 9.0, 15.0, 7.65685, 15.0, 6.0),
-		gfx.CubicTo(15.0, 4.34315, 16.3431, 3.0, 18.0, 3.0),
-		gfx.CubicTo(19.6569, 3.0, 21.0, 4.34315, 21.0, 6.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(18.0, 9.0),
-		gfx.LineTo(18.0, 11.0),
-		gfx.CubicTo(18.0, 11.6, 17.6, 12.0, 17.0, 12.0),
-		gfx.LineTo(7.0, 12.0),
-		gfx.CubicTo(6.4, 12.0, 6.0, 11.6, 6.0, 11.0),
-		gfx.LineTo(6.0, 9.0),
-		gfx.MoveTo(12.0, 12.0),
-		gfx.LineTo(12.0, 15.0),
 	},
 }
 
@@ -1782,31 +1647,6 @@ var MessagesSquare = gfx.Icon{
 	},
 }
 
-// mic is a compiled vector icon.
-var Mic = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(12.0, 2.0),
-		gfx.CubicTo(10.3431, 2.0, 9.0, 3.34315, 9.0, 5.0),
-		gfx.LineTo(9.0, 12.0),
-		gfx.CubicTo(9.0, 13.6569, 10.3431, 15.0, 12.0, 15.0),
-		gfx.CubicTo(13.6569, 15.0, 15.0, 13.6569, 15.0, 12.0),
-		gfx.LineTo(15.0, 5.0),
-		gfx.CubicTo(15.0, 3.34315, 13.6569, 2.0, 12.0, 2.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(19.0, 10.0),
-		gfx.LineTo(19.0, 12.0),
-		gfx.CubicTo(19.0, 15.866, 15.866, 19.0, 12.0, 19.0),
-		gfx.CubicTo(8.13401, 19.0, 5.0, 15.866, 5.0, 12.0),
-		gfx.LineTo(5.0, 10.0),
-		gfx.MoveTo(12.0, 19.0),
-		gfx.LineTo(12.0, 22.0),
-	},
-}
-
 // minus is a compiled vector icon.
 var Minus = gfx.Icon{
 	ViewBox: 24.0,
@@ -1991,34 +1831,6 @@ var Pin = gfx.Icon{
 	},
 }
 
-// pin-off is a compiled vector icon.
-var PinOff = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(12.0, 17.0),
-		gfx.LineTo(12.0, 22.0),
-		gfx.MoveTo(15.0, 9.34),
-		gfx.LineTo(15.0, 7.0),
-		gfx.CubicTo(15.0, 6.44772, 15.4477, 6.0, 16.0, 6.0),
-		gfx.CubicTo(17.1046, 6.0, 18.0, 5.10457, 18.0, 4.0),
-		gfx.CubicTo(18.0, 2.89543, 17.1046, 2.0, 16.0, 2.0),
-		gfx.LineTo(7.89, 2.0),
-		gfx.MoveTo(2.0, 2.0),
-		gfx.LineTo(22.0, 22.0),
-		gfx.MoveTo(9.0, 9.0),
-		gfx.LineTo(9.0, 10.76),
-		gfx.CubicTo(8.9996, 11.5189, 8.56966, 12.2123, 7.89, 12.55),
-		gfx.LineTo(6.11, 13.45),
-		gfx.CubicTo(5.43034, 13.7877, 5.0004, 14.4811, 5.0, 15.24),
-		gfx.LineTo(5.0, 16.0),
-		gfx.CubicTo(5.0, 16.5523, 5.44772, 17.0, 6.0, 17.0),
-		gfx.LineTo(17.0, 17.0),
-	},
-}
-
 // play is a compiled vector icon.
 var Play = gfx.Icon{
 	ViewBox: 24.0,
@@ -2030,29 +1842,6 @@ var Play = gfx.Icon{
 		gfx.LineTo(20.0, 12.0),
 		gfx.LineTo(6.0, 21.0),
 		gfx.LineTo(6.0, 3.0),
-		gfx.ClosePath(),
-	},
-}
-
-// plug is a compiled vector icon.
-var Plug = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  2.0,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(12.0, 22.0),
-		gfx.LineTo(12.0, 17.0),
-		gfx.MoveTo(9.0, 8.0),
-		gfx.LineTo(9.0, 2.0),
-		gfx.MoveTo(15.0, 8.0),
-		gfx.LineTo(15.0, 2.0),
-		gfx.MoveTo(18.0, 8.0),
-		gfx.LineTo(18.0, 13.0),
-		gfx.CubicTo(18.0, 15.2091, 16.2091, 17.0, 14.0, 17.0),
-		gfx.LineTo(10.0, 17.0),
-		gfx.CubicTo(7.79086, 17.0, 6.0, 15.2091, 6.0, 13.0),
-		gfx.LineTo(6.0, 8.0),
 		gfx.ClosePath(),
 	},
 }

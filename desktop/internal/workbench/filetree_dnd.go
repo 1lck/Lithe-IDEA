@@ -114,10 +114,7 @@ func (a *App) treePaste(p *project, n *treeNode) {
 		a.remoteTreePaste(p, n)
 		return
 	}
-	dir := n.path
-	if !n.dir {
-		dir = path.Dir(n.path)
-	}
+	dir := treeFolderOf(n)
 	clip := p.tree.clip
 	writePaths := append([]string{dir}, clip.paths...)
 	if a.rejectRemovalWrite(p, "project_tree_paste", writePaths...) {
