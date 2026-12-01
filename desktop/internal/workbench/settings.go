@@ -319,8 +319,9 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		SetUpdateChannel: func(channel string, now, restore bool) {
 			a.post(func(a *App) { a.setUpdateChannel(channel, now, restore) })
 		},
-		SetUpdateSource: func(channel, url string) { a.post(func(a *App) { a.setUpdateSource(channel, url) }) },
-		ShowUpdate:      func() { a.post(func(a *App) { a.showUpdateDialog(surfaceButton) }) },
+		SetUpdateSource:   func(channel, url string) { a.post(func(a *App) { a.setUpdateSource(channel, url) }) },
+		SetDownloadSource: func(source string) { a.post(func(a *App) { a.setDownloadSource(source) }) },
+		ShowUpdate:        func() { a.post(func(a *App) { a.showUpdateDialog(surfaceButton) }) },
 		OpenURL:         func(address string) { a.post(func(a *App) { a.openSettingsLink(address) }) },
 		SetNetwork: func(next settingswindow.NetworkSettings, password *string) {
 			a.post(func(a *App) { a.setNetwork(next, password) })

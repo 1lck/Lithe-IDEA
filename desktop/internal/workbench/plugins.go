@@ -94,7 +94,11 @@ func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswind
 			}
 		}
 		archive, err := a.downloadMarketplacePlugin(ctx, downloader, plugin, previous, func() (*marketplace.DownloadedArchive, error) {
-			return downloads.Download(ctx, availability, feedback.Progress)
+			mode, resolved := a.downloadSourcePolicy()
+			urls := marketplace.CandidateArchiveURLs(plugin, mode, resolved)
+			return downloads.DownloadMirrors(ctx, availability, urls, feedback.Progress, func(err error) {
+				a.backgroundFailedIn(ctx, "plugin_marketplace_mirror", err)
+			})
 		}, feedback.Progress)
 		if err != nil {
 			return plugininstall.Plan{}, err

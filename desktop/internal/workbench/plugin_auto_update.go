@@ -342,7 +342,11 @@ func (a *App) applyPluginAutoUpdate(ctx context.Context, downloader *marketplace
 	}
 	downloadCtx, cancel := context.WithTimeout(ctx, pluginAutoDownloadLimit)
 	archive, err := a.downloadMarketplacePlugin(downloadCtx, downloader, plugin, previous, func() (*marketplace.DownloadedArchive, error) {
-		return downloader.Download(downloadCtx, plugin.Availability)
+		mode, resolved := a.downloadSourcePolicy()
+		urls := marketplace.CandidateArchiveURLs(plugin, mode, resolved)
+		return downloader.DownloadMirrors(downloadCtx, plugin.Availability, urls, func(err error) {
+			a.backgroundFailedIn(downloadCtx, "plugin_marketplace_mirror", err)
+		})
 	}, nil)
 	cancel()
 	if err != nil {

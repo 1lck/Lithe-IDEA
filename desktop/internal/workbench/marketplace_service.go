@@ -17,7 +17,7 @@ import (
 // once rather than after raw.githubusercontent.com's branch cache expires. A failed lookup or
 // pinned read is logged and the canonical index read instead.
 func (a *App) pinnedMarketplace() *marketplace.Service {
-	service := marketplace.New(a.kernel, nil)
+	service := marketplace.New(a.kernel, nil).WithMirror(a.marketplaceMirrorOptions())
 	client := a.githubAPI()
 	if client == nil {
 		return service
