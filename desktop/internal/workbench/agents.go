@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,6 +85,8 @@ type agentsState struct {
 	rewinding bool
 	pumping   bool
 	starting  bool
+	// recoveryAcks are retained until Core confirms the wait carrying them.
+	recoveryAcks []uint64
 
 	tab     agentsTab
 	history agentHistory
@@ -132,9 +135,11 @@ type agentConversation struct {
 	transcript *agents.Transcript
 	// seen is the sequence of the last event applied, so events read again after a rewind
 	// are applied once.
-	seen   uint64
-	list   ui.ListState
-	prompt string
+	seen uint64
+	// recovered is independent of seen: a recovery can outlive replay history.
+	recovered uint64
+	list      ui.ListState
+	prompt    string
 	// attachments are the paths of the files and folders attached to the next prompt, in the
 	// order the user attached them; drop is the prompt card's area for files dragged from the
 	// system, and pasting counts the pasted pictures still being saved (agents_attachments.go).
@@ -709,14 +714,19 @@ func (v *agentsState) liveConversations() bool {
 // not the user's action, so it carries none.
 func (a *App) pumpAgentEvents(p *project) {
 	v := &a.agentsView
-	if v.pumping || !v.cursorSet || !v.liveConversations() || a.agentKernel == nil || p == nil {
+	if v.pumping || !v.cursorSet || (!v.liveConversations() && len(v.recoveryAcks) == 0) || a.agentKernel == nil || p == nil {
 		return
 	}
 	v.pumping = true
 	kernel, after := a.agentKernel, v.cursor
+	acknowledge := slices.Clone(v.recoveryAcks)
+	timeout := agentWaitTimeout
+	if !v.liveConversations() {
+		timeout = 0 // Flush restored drafts after the last CLI exits.
+	}
 	a.within(operation{}, func(a *App) {
 		a.background(p, 0, func(ctx context.Context) func(*App) {
-			batch, err := kernel.WaitEvents(ctx, after, agentWaitTimeout, agentEventLimit)
+			batch, err := kernel.WaitEvents(ctx, after, timeout, agentEventLimit, acknowledge...)
 			if err != nil && ctx.Err() == nil {
 				// The next read waits a moment, so a Core that keeps failing is not asked in a loop.
 				timer := time.NewTimer(agentRetryDelay)
@@ -729,7 +739,14 @@ func (a *App) pumpAgentEvents(p *project) {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return func(a *App) { a.applyAgentEvents(p, batch, err) }
+			return func(a *App) {
+				if err == nil {
+					a.agentsView.recoveryAcks = slices.DeleteFunc(a.agentsView.recoveryAcks, func(sequence uint64) bool {
+						return slices.Contains(acknowledge, sequence)
+					})
+				}
+				a.applyAgentEvents(p, batch, err)
+			}
 		})
 	})
 }
@@ -750,12 +767,16 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 			// Core owns transport failures and the SDK owns handler failures. Their
 			// events supply the user-facing outcome without logging it a second time.
 			switch {
-			case event.Event.Kind == "inputResolved" && !event.Event.Accepted && event.Event.Content != nil:
-				a.notifyError(i18n.Shared(a.language(), "desktop.agents.input.rejected"))
 			case event.Event.Kind == "questionAnswered" && !event.Event.Accepted:
 				a.notifyError(i18n.Shared(a.language(), "desktop.agents.question.failed"))
 			case event.Event.Kind == "interactionFailed":
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.requestFailed", map[string]string{"reason": i18n.Shared(a.language(), "desktop.agents.reason.backendUnavailable")}))
+			}
+		}
+		for _, event := range batch.Recoveries {
+			conversation := v.conversation(event.Session)
+			if conversation != nil && event.Sequence > conversation.recovered && event.Event.Code != "cancelled" {
+				a.notifyError(i18n.Shared(a.language(), "desktop.agents.input.rejected"))
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
@@ -782,9 +803,6 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		t := conversation.transcript
 		working, known := t.ActiveTurn != 0, t.AgentSessionID != ""
 		t.Apply(event.Event)
-		if event.Event.Kind == "inputResolved" && !event.Event.Accepted && event.Event.Content != nil {
-			conversation.restoreInput(event.Event.Content.Text, event.Event.Content.Attachments)
-		}
 		if event.Event.Kind == "interactionState" {
 			for request := range conversation.questionDrafts {
 				if !slices.ContainsFunc(event.Event.Questions, func(q agents.QuestionRequest) bool { return q.Request == request }) {
@@ -807,6 +825,30 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		}
 		if !t.Live() {
 			conversation.questionDrafts = nil
+		}
+	}
+	// Merge normal replay and the durable recovery side channel in sequence
+	// order. Recovery delivery is idempotent even after the replay cursor moved.
+	recoveries := slices.Clone(batch.Recoveries)
+	for _, event := range batch.Events {
+		if event.Event.Kind == "inputResolved" && !event.Event.Accepted && event.Event.Content != nil {
+			recoveries = append(recoveries, event)
+		}
+	}
+	slices.SortFunc(recoveries, func(a, b agents.SessionEvent) int { return cmp.Compare(a.Sequence, b.Sequence) })
+	for _, event := range recoveries {
+		conversation := v.conversation(event.Session)
+		if conversation == nil || event.Event.Content == nil || event.Event.Kind != "inputResolved" || event.Event.Accepted {
+			continue
+		}
+		if event.Sequence > conversation.recovered {
+			conversation.restoreInput(event.Event.Content.Text, event.Event.Content.Attachments)
+			conversation.recovered = event.Sequence
+		}
+	}
+	for _, event := range batch.Recoveries {
+		if v.conversation(event.Session) != nil && !slices.Contains(v.recoveryAcks, event.Sequence) {
+			v.recoveryAcks = append(v.recoveryAcks, event.Sequence)
 		}
 	}
 	if batch.Next > v.cursor || len(batch.Events) > 0 {
@@ -892,7 +934,7 @@ func (a *App) sendPrompt(p *project, conversation *agentConversation, surface ac
 func (conversation *agentConversation) lastPrompt() int {
 	entries := conversation.transcript.Entries
 	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Kind == agents.EntryUser {
+		if entries[i].Kind == agents.EntryUser && !entries[i].Supplement {
 			return i
 		}
 	}
@@ -912,7 +954,7 @@ func (conversation *agentConversation) canRegenerate(prompt int) bool {
 	if t.Interaction != nil {
 		allowed = t.Interaction.CanPrompt
 	}
-	return t.Live() && allowed && !conversation.busy && entry.Kind == agents.EntryUser && entry.Turn != 0 &&
+	return t.Live() && allowed && !conversation.busy && entry.Kind == agents.EntryUser && !entry.Supplement && entry.Turn != 0 &&
 		len(entry.Text) < agents.MaxEntryBytes && (entry.Text != "" || len(entry.Attachments) > 0)
 }
 

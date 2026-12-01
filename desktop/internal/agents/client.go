@@ -151,13 +151,17 @@ func (c *Client) Close(ctx context.Context, session string) error {
 	return c.core.Execute(ctx, "agents.close", map[string]any{"session": session}, nil)
 }
 
-// WaitEvents waits up to timeout for events after the sequence after. Core keeps the latest
-// 8192 events of every session; Missed reports that some before the first one are gone.
-func (c *Client) WaitEvents(ctx context.Context, after uint64, timeout time.Duration, limit int) (EventBatch, error) {
+// WaitEvents waits up to timeout for events after after. Replay is bounded by
+// count and bytes; current interaction snapshots and unacknowledged recoveries
+// remain available separately. Acknowledge only recoveries already restored.
+func (c *Client) WaitEvents(ctx context.Context, after uint64, timeout time.Duration, limit int, acknowledge ...uint64) (EventBatch, error) {
 	timeout = min(max(timeout, 0), MaxWait)
 	payload := map[string]any{"after": after, "timeoutMilliseconds": timeout.Milliseconds()}
 	if limit > 0 {
 		payload["limit"] = limit
+	}
+	if len(acknowledge) > 0 {
+		payload["acknowledge"] = acknowledge
 	}
 	var out EventBatch
 	err := c.core.Execute(ctx, "agents.waitEvents", payload, &out)

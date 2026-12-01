@@ -105,6 +105,9 @@ type StartRequest struct {
 // EventBatch is agents.waitEvents' answer.
 type EventBatch struct {
 	Events []SessionEvent `json:"events"`
+	// Recoveries survive replay eviction until the owning window restores and
+	// acknowledges them. Their sequence may precede Next or the current cursor.
+	Recoveries []SessionEvent `json:"recoveries,omitempty"`
 	// Next is the sequence to pass as after to the next wait.
 	Next   uint64 `json:"next"`
 	Missed bool   `json:"missed"`
@@ -229,7 +232,7 @@ type QuestionOption struct {
 
 type QuestionAnswer struct {
 	Question string   `json:"question"`
-	Options  []string `json:"options"`
+	Options  []string `json:"options,omitempty"`
 	Text     string   `json:"text"`
 }
 

@@ -140,3 +140,44 @@ func TestAgentInteractionQuestionAndQueueActionsPreserveAnswerDraft(t *testing.T
 		t.Fatalf("queue updates = %s", kernel.sent("agents.updateQueue"))
 	}
 }
+
+func TestApplyAgentBatchRecoversEvictedInputAfterTheCursorOnce(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.seen = 20
+	conversation.prompt = "new draft"
+	v := &agentsState{cursor: 20, conversations: []*agentConversation{conversation}}
+	var batch agents.EventBatch
+	if err := json.Unmarshal([]byte(`{"events":[],"next":20,"missed":true,"recoveries":[{"sequence":10,"session":"agent-1","event":{"kind":"inputResolved","input":"input-1","accepted":false,"content":{"id":"input-1","text":"rejected input","attachments":[]}}}]}`), &batch); err != nil {
+		t.Fatal(err)
+	}
+	applyAgentBatch(v, batch, time.Time{})
+	applyAgentBatch(v, batch, time.Time{})
+	if conversation.prompt != "rejected input\n\nnew draft" {
+		t.Fatalf("recovered draft = %q", conversation.prompt)
+	}
+	if !conversation.transcript.Missed || conversation.seen != 20 || v.cursor != 20 || !reflect.DeepEqual(v.recoveryAcks, []uint64{10}) {
+		t.Fatal("recovery must not rewind the output cursor")
+	}
+}
+
+func TestAgentInteractionExitedSessionKeepsRecoveredDraftAccessible(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.prompt = "new draft"
+	v := &agentsState{conversations: []*agentConversation{conversation}}
+	applyAgentBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{
+		{Sequence: 1, Session: "agent-1", Event: agents.Event{Kind: "inputResolved", Content: &agents.QueuedInput{Text: "Only update test files", Attachments: []agents.InputAttachment{{Path: "/work/tests.txt"}}}}},
+		{Sequence: 2, Session: "agent-1", Event: agents.Event{Kind: "exited", Reason: "exited"}},
+	}}, time.Time{})
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.clickNamed("Copy draft")
+	h.settleChain()
+	if got, want := h.driver.Clipboard(), "Only update test files\n\nnew draft\n\n/work/tests.txt"; got != want {
+		t.Fatalf("recovered draft on clipboard = %q, want %q", got, want)
+	}
+	if _, ok := h.findPageHit("@tests.txt"); !ok {
+		t.Fatal("the recovered attachment is hidden")
+	}
+	if conversation.canSendPrompt() || kernel.count("agents.prompt") != 0 {
+		t.Fatal("an ended session must not send the recovered draft")
+	}
+}

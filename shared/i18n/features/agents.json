@@ -2086,6 +2086,21 @@
       ]
     },
     {
+      "id": "desktop.agents.unsentDraft",
+      "description": "Heading and accessible label of the draft kept after an agent session ends",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.copyDraft",
+      "description": "Copy the draft kept after an agent session ends",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.copyDraftHelp",
+      "description": "Explains that copying an ended session draft includes its attachment paths",
+      "platforms": ["desktop"]
+    },
+    {
       "id": "desktop.agents.reason.steeringUnavailable",
       "description": "The agent cannot accept added input for this task. Queue it for the next turn.",
       "platforms": [
@@ -2410,6 +2425,9 @@
       "desktop.agents.question.cancel": "Skip question",
       "desktop.agents.question.submit": "Submit answer",
       "desktop.agents.question.failed": "The answer could not be delivered. Your draft is kept; try again.",
+      "desktop.agents.unsentDraft": "Unsent draft",
+      "desktop.agents.copyDraft": "Copy draft",
+      "desktop.agents.copyDraftHelp": "Copy the draft text and attachment paths to reuse in a new conversation.",
       "desktop.agents.reason.steeringUnavailable": "The agent cannot accept added input for this task. Queue it for the next turn.",
       "desktop.agents.reason.turnChanged": "The current task changed. Send this as a new task or queue it.",
       "desktop.agents.reason.queueFull": "The queue is full. Remove an entry or wait for it to be sent.",
@@ -2686,6 +2704,9 @@
       "desktop.agents.question.cancel": "取消回答",
       "desktop.agents.question.submit": "提交答案",
       "desktop.agents.question.failed": "答案未能送达，已保留草稿，请重试。",
+      "desktop.agents.unsentDraft": "未发送的草稿",
+      "desktop.agents.copyDraft": "复制草稿",
+      "desktop.agents.copyDraftHelp": "复制草稿文字和附件路径，以便在新对话中继续使用。",
       "desktop.agents.reason.steeringUnavailable": "Agent 当前无法接收补充，可改为下一轮排队。",
       "desktop.agents.reason.turnChanged": "当前任务已变化，请重新发送或加入队列。",
       "desktop.agents.reason.queueFull": "队列已满，请移除一条或等待发送。",

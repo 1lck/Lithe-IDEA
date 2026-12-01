@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -39,7 +40,12 @@ func TestVisualAgentInteractions(t *testing.T) {
 				}
 				return session.Driver(), session.Close, nil
 			})
-			h.openTree(t, t.TempDir())
+			root := t.TempDir()
+			attachment := filepath.Join(root, "tests.txt")
+			if err := os.WriteFile(attachment, []byte("Test scope\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			h.openTree(t, root)
 			h.settleChain()
 			conversation := sampleAgentConversation()
 			conversation.transcript.AddPrompt("Check order totals and rounding")
@@ -72,6 +78,11 @@ func TestVisualAgentInteractions(t *testing.T) {
 			state.ActiveTurn, state.Stopping = 0, false
 			conversation.transcript.Apply(agents.Event{Kind: "interactionState", InteractionState: state})
 			shot("paused")
+			applyAgentBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{
+				{Sequence: 1, Session: "agent-1", Event: agents.Event{Kind: "inputResolved", Content: &agents.QueuedInput{Text: "Only update test files", Attachments: []agents.InputAttachment{{Path: attachment}}}}},
+				{Sequence: 2, Session: "agent-1", Event: agents.Event{Kind: "exited", Reason: "exited"}},
+			}}, time.Time{})
+			shot("exited-draft")
 		})
 	}
 }

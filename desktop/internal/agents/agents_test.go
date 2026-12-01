@@ -301,3 +301,34 @@ func TestLaunchEnvironmentKeepsWhatCoreTakes(t *testing.T) {
 		t.Fatalf("len = %d, dropped = %d", len(env), dropped)
 	}
 }
+
+func TestWaitEventsAcknowledgesOnlyExplicitRecoverySequences(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.waitEvents": `{"events":[],"next":20,"recoveries":[{"sequence":10,"session":"agent-1","event":{"kind":"inputResolved","input":"input-1","accepted":false,"content":{"text":"restore"}}}]}`}}
+	batch, err := NewClient(core).WaitEvents(context.Background(), 20, 0, 256, 10)
+	if err != nil || len(batch.Recoveries) != 1 || batch.Recoveries[0].Event.Content.Text != "restore" {
+		t.Fatalf("recoveries = %+v, %v", batch.Recoveries, err)
+	}
+	if core.payloads[0] != `{"acknowledge":[10],"after":20,"limit":256,"timeoutMilliseconds":0}` {
+		t.Fatalf("wait payload = %s", core.payloads[0])
+	}
+}
+
+func TestRespondQuestionFreeTextOmitsUnselectedOptions(t *testing.T) {
+	core := &fakeCore{}
+	err := NewClient(core).RespondQuestion(context.Background(), "agent-1", "q1", []QuestionAnswer{{Question: "directory", Text: "src/"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Answers []map[string]json.RawMessage `json:"answers"`
+	}
+	if err := json.Unmarshal([]byte(core.payloads[0]), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Answers) != 1 || string(payload.Answers[0]["text"]) != `"src/"` {
+		t.Fatalf("free-text answer = %s", core.payloads[0])
+	}
+	if options, present := payload.Answers[0]["options"]; present && string(options) != "[]" {
+		t.Fatalf("Core requires omitted or array options, got %s", options)
+	}
+}

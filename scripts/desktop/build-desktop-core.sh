@@ -442,7 +442,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust PR #238 at 9935a0ce (feat/chrome-hidden-by-default, on top of main 5eaca7f8):
 # workbench.chromeLayout.reduce takes hiddenByDefault on tool stripe items and keeps the buttons
 # the user put back on the stripe in the layout's shown list.
-PINNED_CORE_REVISION="a38b3fc3867a85cb9aa27fb53bcd0541708db497"
+# Lithe-core-rust PR #239 at f8fe577e: bounded replay with acknowledged draft recovery;
+# late questions during stopping no longer block the turn's terminal report.
+PINNED_CORE_REVISION="f8fe577e316caff5c72063083ffede8fe859f413"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

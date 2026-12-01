@@ -43,6 +43,8 @@ type Entry struct {
 	// Attachments are the paths of the files and folders a user prompt carries, in the user's
 	// order.
 	Attachments []string
+	// Supplement is confirmed input added during this turn, not the prompt that opened it.
+	Supplement bool
 	// Tool calls.
 	Status    string
 	ToolKind  string
@@ -200,7 +202,7 @@ func (t *Transcript) Apply(event Event) {
 			for i, attachment := range input.Attachments {
 				paths[i] = attachment.Path
 			}
-			t.push(Entry{Kind: EntryUser, Turn: event.Turn, ID: input.ID, Text: Clip(input.Text, MaxEntryBytes), Attachments: paths})
+			t.push(Entry{Kind: EntryUser, Turn: event.Turn, ID: input.ID, Text: Clip(input.Text, MaxEntryBytes), Attachments: paths, Supplement: true})
 		}
 	case "promptRetracted":
 		for i, entry := range t.Entries {
