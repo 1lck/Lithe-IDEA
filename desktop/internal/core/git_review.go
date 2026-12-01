@@ -140,16 +140,17 @@ type gitComparisonPayload struct {
 	GitReference       *gitReferenceRequest `json:"gitReference,omitempty"`
 	TargetGitReference *gitReferenceRequest `json:"targetGitReference,omitempty"`
 	IncludeUntracked   bool                 `json:"includeUntracked,omitempty"`
+	Pathspecs          []string             `json:"pathspecs,omitempty"`
 }
 
 // GitComparison lists the files that differ between base and target, or between base and the
-// working tree, its untracked files among them, when target is nil. A base without a kind is a
-// revision such as HEAD and takes no target. GitDiff with the same Base and Target reads a
-// listed file's diff.
+// working tree, its untracked files among them, when target is nil. Literal repository-relative
+// pathspecs limit the comparison when present. A base without a kind is a revision such as HEAD
+// and takes no target. GitDiff with the same Base and Target reads a listed file's diff.
 //
 // GitComparison starts git and blocks; call it from a background goroutine.
-func (c *Client) GitComparison(ctx context.Context, root string, base GitReference, target *GitReference) ([]GitComparisonFile, error) {
-	payload := gitComparisonPayload{Root: root, IncludeUntracked: target == nil}
+func (c *Client) GitComparison(ctx context.Context, root string, base GitReference, target *GitReference, pathspecs ...string) ([]GitComparisonFile, error) {
+	payload := gitComparisonPayload{Root: root, IncludeUntracked: target == nil, Pathspecs: pathspecs}
 	payload.Reference, payload.GitReference, payload.TargetGitReference = comparisonReferences(base, target)
 	var response struct {
 		Files []GitComparisonFile `json:"files"`

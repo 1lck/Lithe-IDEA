@@ -445,7 +445,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # workbench.chromeLayout.reduce takes hiddenByDefault on tool stripe items and keeps the buttons
 # the user put back on the stripe in the layout's shown list.
 # Core main after #237 includes both #238's stripe behavior and #2481's live directory exclusions.
-PINNED_CORE_REVISION="624669808d61d4d4e25adf8a880f588e0bdcbd2c"
+# Lithe-core-rust PR #242 at d57a8a1f (devin/2550-git-comparison-pathspec, on top of main
+# d84f71d7): git.comparison accepts optional literal pathspecs and applies them to tracked and
+# untracked comparison files.
+PINNED_CORE_REVISION="d57a8a1ffb49362d722c209b3cb7baabc7ffcc60"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

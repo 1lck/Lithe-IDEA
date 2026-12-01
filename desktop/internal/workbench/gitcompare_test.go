@@ -152,3 +152,152 @@ func TestBranchSettingsMenuOpensTheFetchOptions(t *testing.T) {
 		t.Fatalf("sync dialog %v popover %v, want the fetch options and the menu closed", p.log.sync.dialog, p.log.popover)
 	}
 }
+
+// newFileBranchComparisonRepository is a repository whose compare-single branch changes both
+// a-first.txt and z-target.txt relative to main.
+func newFileBranchComparisonRepository(t *testing.T) string {
+	t.Helper()
+	requireTestGit(t)
+	dir := t.TempDir()
+	gitRun(t, dir, "init")
+	gitRun(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+	write := func(name, value string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a-first.txt", "before\n")
+	write("z-target.txt", "before\n")
+	gitRun(t, dir, "add", "a-first.txt", "z-target.txt")
+	gitRun(t, dir, "commit", "-m", "initial")
+	gitRun(t, dir, "checkout", "-b", "compare-single")
+	write("a-first.txt", "after\n")
+	write("z-target.txt", "after\n")
+	gitRun(t, dir, "commit", "-am", "compare")
+	gitRun(t, dir, "checkout", "main")
+	return dir
+}
+
+// A file's Compare with Branch compares that file alone and opens it first.
+func TestFileCompareWithBranchLimitsComparisonToThatFile(t *testing.T) {
+	dir := newFileBranchComparisonRepository(t)
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openLog(t, dir)
+
+	h.rightClickNamed("z-target.txt")
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	h.popupClick(h.shared("desktop.files.compareBranch"))
+	h.popupClick("compare-single")
+	h.await("the comparison", func() bool { return !p.log.comparing })
+	h.settleChain()
+	d := comparisonTab(p, "refs/heads/compare-single", "", "z-target.txt")
+	if d == nil || len(d.files) != 1 || d.change.Path != "z-target.txt" {
+		t.Fatalf("comparison Diff tab = %+v, want z-target.txt alone", d)
+	}
+}
+
+// newNestedRepositoryComparisonWorkspace is a project repository A with a nested repository B.
+// Each repository has a branch only it owns, and that branch changes one file.
+func newNestedRepositoryComparisonWorkspace(t *testing.T) string {
+	t.Helper()
+	requireTestGit(t)
+	root := t.TempDir()
+	gitRun(t, root, "init")
+	gitRun(t, root, "symbolic-ref", "HEAD", "refs/heads/main-a")
+	writeA := func(name, value string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeA("a-first-A.txt", "before\n")
+	gitRun(t, root, "add", "a-first-A.txt")
+	gitRun(t, root, "commit", "-m", "initial A")
+	gitRun(t, root, "checkout", "-b", "only-a")
+	writeA("a-first-A.txt", "after\n")
+	gitRun(t, root, "commit", "-am", "compare A")
+	gitRun(t, root, "checkout", "main-a")
+
+	nested := filepath.Join(root, "B")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, nested, "init")
+	gitRun(t, nested, "symbolic-ref", "HEAD", "refs/heads/main-b")
+	target := filepath.Join(nested, "z-target-B.txt")
+	if err := os.WriteFile(target, []byte("before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, nested, "add", "z-target-B.txt")
+	gitRun(t, nested, "commit", "-m", "initial B")
+	gitRun(t, nested, "checkout", "-b", "only-b")
+	if err := os.WriteFile(target, []byte("after\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, nested, "commit", "-am", "compare B")
+	gitRun(t, nested, "checkout", "main-b")
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
+// In a workspace whose project repository contains a nested repository, a file of the nested
+// repository lists and compares the nested repository's branches, not the log repository's.
+func TestNestedRepositoryFileCompareWithBranchUsesItsOwnRepository(t *testing.T) {
+	root := newNestedRepositoryComparisonWorkspace(t)
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openLog(t, root)
+	h.settleUntil("discovering the nested repository", func() bool {
+		return len(p.nested.repos) == 1 && p.nested.grouped
+	})
+	repo := p.nested.repos[0]
+	h.settleUntil("reading the nested repository's references", func() bool {
+		refs, ok := p.nested.references[repo.id]
+		return ok && refs.err == nil && len(refs.sections[0].refs) > 0
+	})
+
+	folder := p.tree.find("B")
+	if folder == nil {
+		t.Fatal("the project tree does not list B")
+	}
+	h.app.toggleFolder(p, folder)
+	h.settleUntil("listing B", func() bool { return p.tree.find("B/z-target-B.txt") != nil })
+	full := filepath.Join(root, "B", "z-target-B.txt")
+	ownerID, ownerRoot, ownerOK := p.repositoryOwningFile(full)
+	if !ownerOK || ownerID != repo.id || ownerRoot != repo.root {
+		t.Fatalf("repositoryOwningFile(%q) = %q, %q, %v; want %q in %q", full, ownerID, ownerRoot, ownerOK, repo.id, repo.root)
+	}
+	h.rightClickNamed("z-target-B.txt")
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	h.popupClick(h.shared("desktop.files.compareBranch"))
+	popupLayer := -1
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == "only-b" && !hit.IsLabel && int(hit.Layer) > popupLayer {
+			popupLayer = int(hit.Layer)
+		}
+	}
+	foreign := false
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == "only-a" && !hit.IsLabel && int(hit.Layer) >= popupLayer {
+			foreign = true
+		}
+	}
+	if popupLayer < 0 || foreign {
+		t.Fatal("the branch menu does not list the nested repository's own branches")
+	}
+	h.popupClick("only-b")
+	h.await("the comparison", func() bool { return !p.log.comparing })
+	h.settleChain()
+	var d *diffTab
+	for _, tab := range p.diffs.list {
+		if tab.compare != nil {
+			d = tab
+			break
+		}
+	}
+	wantRoot := repo.root
+	if d == nil || d.root != wantRoot || len(d.files) != 1 || d.change.Path != "z-target-B.txt" {
+		t.Fatalf("comparison Diff tab = %+v, want z-target-B.txt alone in %q", d, wantRoot)
+	}
+}

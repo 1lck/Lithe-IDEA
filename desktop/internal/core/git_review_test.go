@@ -220,6 +220,14 @@ func TestGitComparisonListsAndDiffsTheDifferingFiles(t *testing.T) {
 	if len(files) != 2 || byPath["base.txt"].Untracked || !byPath["notes.txt"].Untracked {
 		t.Fatalf("GitComparison(topic, working tree) = %+v; want base.txt and the untracked notes.txt", files)
 	}
+	files, err = client.GitComparison(ctx, repo, topic, nil, "base.txt")
+	if err != nil || len(files) != 1 || files[0].Path != "base.txt" {
+		t.Fatalf("GitComparison(topic, working tree, base.txt) = %+v, %v; want base.txt alone", files, err)
+	}
+	files, err = client.GitComparison(ctx, repo, topic, nil, "notes.txt")
+	if err != nil || len(files) != 1 || files[0].Path != "notes.txt" || !files[0].Untracked {
+		t.Fatalf("GitComparison(topic, working tree, notes.txt) = %+v, %v; want the untracked notes.txt alone", files, err)
+	}
 	diff, err = client.GitDiff(ctx, GitDiffRequest{Root: repo, Path: "base.txt", Base: &topic})
 	if err != nil || len(diff) != 1 || diff[0].Deletions != 1 {
 		t.Fatalf("GitDiff(topic, working tree) = %+v, %v; want the topic line removed", diff, err)
