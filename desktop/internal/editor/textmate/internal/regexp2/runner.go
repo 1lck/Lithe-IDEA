@@ -2,6 +2,7 @@ package regexp2
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -20,9 +21,10 @@ type runner struct {
 
 	runtextstart int // starting point for search
 
-	runtext    []rune // text to search
-	runtextpos int    // current position in text
-	runtextend int
+	runtext        []rune // text to search
+	runtextpos     int    // current position in text
+	runtextend     int
+	searchedBefore int // proven no-match range when a bounded forward search returns nil
 
 	// The backtracking stack.  Opcodes use this to store data regarding
 	// what they have matched and where to backtrack to.  Each "frame" on
@@ -59,6 +61,9 @@ type runner struct {
 
 	runmatch *Match // result object
 
+	ctx           context.Context
+	callDeadline  time.Time
+	checks        uint32
 	ignoreTimeout bool
 	timeout       time.Duration // timeout in milliseconds (needed for actual)
 	deadline      fasttime
@@ -93,7 +98,7 @@ func (re *Regexp) run(quick bool, textstart int, input []rune) (*Match, error) {
 		}
 	}
 
-	return runner.scan(input, textstart, quick, re.MatchTimeout)
+	return runner.scan(input, textstart, quick, re.MatchTimeout, len(input))
 }
 
 // Scans the string to find the first match. Uses the Match object
@@ -106,7 +111,11 @@ func (re *Regexp) run(quick bool, textstart int, input []rune) (*Match, error) {
 // The optimizer can compute a set of candidate starting characters,
 // and we could use a separate method Skip() that will quickly scan past
 // any characters that we know can't match.
-func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duration) (*Match, error) {
+func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duration, lastStart int) (*Match, error) {
+	if err := r.checkCall(); err != nil {
+		return nil, err
+	}
+	r.checks = 0
 	r.timeout = timeout
 	r.ignoreTimeout = (time.Duration(math.MaxInt64) == timeout)
 	r.backtracks = 0
@@ -117,6 +126,7 @@ func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duratio
 	r.runtextstart = textstart
 	r.runtext = rt
 	r.runtextend = len(rt)
+	r.searchedBefore = len(rt) + 1
 
 	stoppos := r.runtextend
 	bump := 1
@@ -127,6 +137,10 @@ func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duratio
 	}
 
 	r.runtextpos = textstart
+	if !r.re.RightToLeft() && textstart > lastStart {
+		r.searchedBefore = textstart
+		return nil, nil
+	}
 	initted := false
 
 	// Lithe: a text without any of the literals every match needs has no match.
@@ -145,6 +159,10 @@ func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duratio
 		}
 
 		if r.findFirstChar() {
+			if !r.re.RightToLeft() && r.runtextpos > lastStart {
+				r.searchedBefore = r.runtextpos
+				return nil, nil
+			}
 			if err := r.checkTimeout(); err != nil {
 				return nil, err
 			}
@@ -175,7 +193,10 @@ func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duratio
 
 		// failure!
 
-		if r.runtextpos == stoppos {
+		if r.runtextpos == stoppos || !r.re.RightToLeft() && r.runtextpos >= lastStart {
+			if !r.re.RightToLeft() {
+				r.searchedBefore = r.runtextpos + 1
+			}
 			r.tidyMatch(true)
 			return nil, nil
 		}
@@ -196,7 +217,13 @@ func (r *runner) execute() error {
 	debug := r.re.Debug()
 
 	for {
-
+		// Sample cancellation every 256 VM instructions, including catastrophic backtracking.
+		r.checks++
+		if r.checks&255 == 0 {
+			if err := r.checkCall(); err != nil {
+				return err
+			}
+		}
 		if debug {
 			r.dumpState()
 		}
@@ -1595,7 +1622,22 @@ func (r *runner) startTimeoutWatch() {
 	r.deadline = makeDeadline(r.timeout)
 }
 
+func (r *runner) checkCall() error {
+	if r.ctx != nil {
+		if err := r.ctx.Err(); err != nil {
+			return err
+		}
+	}
+	if !r.callDeadline.IsZero() && time.Now().After(r.callDeadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 func (r *runner) checkTimeout() error {
+	if err := r.checkCall(); err != nil {
+		return err
+	}
 	if r.backtracks > r.backtrackLimit {
 		return ErrBacktrackLimit
 	}

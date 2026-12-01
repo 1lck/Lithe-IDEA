@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/gfx"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // Run the test binary inside ConPTY as a raw VT reader, like a Node TTY.
@@ -206,6 +207,33 @@ func TestConPTYCtrlCChild(t *testing.T) {
 	shell.Write([]byte("echo ctrlc-%OS%\r\n"))
 	untilWindows(t, shell, wakes, "ctrlc-Windows_NT")
 	fmt.Println("CTRL-C-CHILD-OK")
+}
+
+// A variable the user sets after the IDE started, as an installer does when it adds its
+// folder to Path, reaches the next local shell the way it reaches a terminal opened from
+// the desktop.
+func TestConPTYShellSeesUserVariablesSetAfterTheIDEStarted(t *testing.T) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("LITHE_TEST_RELOAD_%d", os.Getpid())
+	value := fmt.Sprintf("reloaded-%d", os.Getpid())
+	if err := key.SetStringValue(name, value); err != nil {
+		key.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = key.DeleteValue(name)
+		key.Close()
+	})
+	if _, inherited := os.LookupEnv(name); inherited {
+		t.Fatal("the test process already has the variable")
+	}
+	shell, wakes := startWindows(t, Config{})
+	// The echoed command line holds the name, never the value.
+	shell.Write([]byte("echo [%" + name + "%]\r\n"))
+	untilWindows(t, shell, wakes, "["+value+"]")
 }
 
 func TestConPTYStartsInTheRequestedDirectory(t *testing.T) {

@@ -433,13 +433,19 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # and listReleases takes a tagPrefix, keeps only that plugin's releases and gives each release the
 # version its tag ends with, so a repository that publishes several plugins shows each one only
 # its own changelog.
+# Lithe-core-rust #232 distinguishes observed build choices from explicit edits and
+# returns effective options and fingerprints after a workspace preference change.
 # Lithe-core-rust main at 58cc3fc7 (#233): keymap.workbenchActions exposes navigation/debug
 # defaults, IntelliJ action identities, session-gated debug controls, and shared fixture
 # rust/fixtures/keymap/workbench-actions-v1.json.
 # Lithe-core-rust main at add378d5 (#235): application.cli.planLaunch reports newWindow and
 # handOff, so a later start hands its window launch to the copy already running, and the log
 # catalog accepts the launch action surface.
-PINNED_CORE_REVISION="add378d5a7341211522520ee00fbad9f18b1c938"
+# Lithe-core-rust PR #238 at 9935a0ce (feat/chrome-hidden-by-default, on top of main 5eaca7f8):
+# workbench.chromeLayout.reduce takes hiddenByDefault on tool stripe items and keeps the buttons
+# the user put back on the stripe in the layout's shown list.
+# Core main after #237 includes both #238's stripe behavior and #2481's live directory exclusions.
+PINNED_CORE_REVISION="624669808d61d4d4e25adf8a880f588e0bdcbd2c"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

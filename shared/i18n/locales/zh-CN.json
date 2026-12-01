@@ -11708,7 +11708,6 @@
     "desktop.pluginHost.diff": "文本对比",
     "desktop.pluginHost.inputLimit": "输入过长或包含不支持的控制字符。",
     "desktop.pluginHost.modified": "修改后的文本",
-    "desktop.pluginHost.noOutput": "暂无输出通道",
     "desktop.pluginHost.original": "原始文本",
     "desktop.pluginHost.output": "输出",
     "desktop.directoryMarks.menuTitle": "将目录标记为",

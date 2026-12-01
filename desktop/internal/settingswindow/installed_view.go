@@ -1168,6 +1168,9 @@ func (w *window) installedProgram(c ui.C, language i18n.Language, fact PluginFac
 			if disclose.Clicked() {
 				if open {
 					delete(w.installed.programsOpen, key)
+					if text := w.installed.programTexts[key]; text != nil && text.highlighter != nil {
+						text.highlighter.Close()
+					}
 					delete(w.installed.programTexts, key)
 				} else {
 					if w.installed.programsOpen == nil {
@@ -1236,9 +1239,10 @@ func (w *window) installedProgram(c ui.C, language i18n.Language, fact PluginFac
 // programText is an opened program declaration: its lines, the editor's JSON tokens of each,
 // and the read-only text that shows them, which can be selected and copied.
 type programText struct {
-	lines  textview.Strings
-	tokens [][]syntax.Token
-	view   textview.View
+	lines       textview.Strings
+	tokens      [][]syntax.Token
+	view        textview.View
+	highlighter *syntax.Highlighter
 }
 
 // declarationGrammar is the editor's JSON grammar, the one the declarations are colored with.
@@ -1262,11 +1266,8 @@ func (w *window) declarationText(key, declaration string) *programText {
 	}
 	text.tokens = make([][]syntax.Token, len(text.lines))
 	if grammar := declarationGrammar(); grammar != nil {
-		highlighter := syntax.NewHighlighter(grammar, source, syntax.HighlighterOptions{})
-		for i := range text.lines {
-			text.tokens[i] = highlighter.Line(nil, i)
-		}
-		highlighter.Close()
+		text.highlighter = syntax.NewHighlighter(grammar, source, syntax.HighlighterOptions{OnChange: func(_, _ int) { w.inv.Invalidate() }})
+		text.highlighter.Prepare(0, len(text.lines)-1)
 	}
 	if w.installed.programTexts == nil {
 		w.installed.programTexts = map[string]*programText{}
@@ -1292,6 +1293,9 @@ func (w *window) declarationTheme() *syntax.Theme {
 func (t *programText) spans(theme *syntax.Theme, plain gfx.Color, n int, line string, dst []textview.Span) []textview.Span {
 	if n < 0 || n >= len(t.tokens) {
 		return dst
+	}
+	if t.highlighter != nil {
+		t.tokens[n] = t.highlighter.Line(t.tokens[n][:0], n)
 	}
 	tokens, text := t.tokens[n], theme.Default().Foreground
 	for i, token := range tokens {

@@ -356,11 +356,12 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	h.open(t.TempDir())
 
 	// The split zones above the bottom groups start empty: the buttons at the end of each
-	// stripe open in the bottom area instead.
+	// stripe open in the bottom area instead. References and Security start hidden, so the "…"
+	// button ends the top group.
 	want := map[zone][]string{
-		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind},
+		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemToolWindows},
 		zoneLeftBottom:  nil,
-		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemReferences, itemOutput, itemRun, itemTests, itemSecurity, itemDebug},
+		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
 		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},
 		zoneRightBottom: nil,
 		zoneBottomRight: {itemBackground},

@@ -189,9 +189,11 @@ class CustomGreeter extends BaseGreeter implements Greeter {
 		t.Fatal(err)
 	}
 	paint()
+	h.clickNamed(h.shared("desktop.contextMenu.goTo"))
+	paint()
 	picture("nav-context-menu",
-		h.shared("desktop.editorMenu.goToDefinition"),
-		h.shared("desktop.editorMenu.goToImplementation"),
-		h.shared("desktop.editorMenu.goToSuper"),
+		h.shared("desktop.contextMenu.goToDefinition"),
+		h.shared("desktop.contextMenu.goToImplementation"),
+		h.shared("desktop.contextMenu.goToSuper"),
 	)
 }

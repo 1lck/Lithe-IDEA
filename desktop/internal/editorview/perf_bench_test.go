@@ -9,10 +9,12 @@ package editorview
 // exact name: rename nothing here without renaming its history.
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/editorperf"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
@@ -93,11 +95,6 @@ func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size edit
 	b.Helper()
 	v := New(benchConfig(b, kind, editorperf.Text(kind, size.Bytes), highlight))
 	b.Cleanup(v.Close)
-	// Close stops only the background checkpoint pass. The view still tokenizes what it paints and
-	// what it edits on the window thread, and that is what these benchmarks measure. The background
-	// pass is measured by the syntax package's FullPass and TypeCatchUp benchmarks, and running it
-	// beside these measurements would make them depend on scheduling.
-	v.hl.Close()
 	frame(v, canvas)
 	v.GoToLine(v.text.LineCount()/2 + 1)
 	for _, apply := range layout {
@@ -109,6 +106,15 @@ func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size edit
 	// Revealing the caret puts its line at the bottom edge of the window. Half a window up puts it
 	// in the middle, so that the lines the benchmarks mark, select and scroll over are in view.
 	v.scroll = max(v.scroll-benchArea.Height/2, 0)
+	frame(v, canvas)
+	// Warm the actual display tokens before stopping the worker. Close no longer
+	// tokenizes cache misses on the caller's thread.
+	ctx, cancel := context.WithTimeout(b.Context(), 30*time.Second)
+	defer cancel()
+	if err := v.hl.Wait(ctx); err != nil {
+		b.Fatal(err)
+	}
+	v.hl.Close()
 	frame(v, canvas)
 	return v
 }

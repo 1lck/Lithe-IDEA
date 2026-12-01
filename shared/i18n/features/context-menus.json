@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.contextMenu.docComments",
+      "description": "Editor context menu: submenu of the rendered documentation comment actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.copyPasteSpecial",
+      "description": "Editor context menu: submenu of the special copy and paste actions, such as copying a reference",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.select",
+      "description": "Editor context menu: submenu of the selection actions (Select All and the occurrence selections)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goTo",
+      "description": "Editor context menu: submenu of the navigation actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToDefinition",
+      "description": "Editor context menu, Go To submenu: jump to the definition of the symbol at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToImplementation",
+      "description": "Editor context menu, Go To submenu: jump to the implementations of the symbol at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToSuper",
+      "description": "Editor context menu, Go To submenu: jump to the declaration the symbol at the caret overrides",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToLine",
+      "description": "Editor context menu, Go To submenu: open the Go to Line dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.folding",
+      "description": "Editor context menu: submenu of the code folding actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.code",
+      "description": "Editor context menu: submenu of the code actions, such as reformatting and commenting",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.runFile",
+      "description": "Editor and tab context menus: run the current file. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.debugFile",
+      "description": "Editor and tab context menus: debug the current file. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.moreRunDebug",
+      "description": "Editor context menu: submenu of the other run and debug actions of the file and its configurations",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.copyFileName",
+      "description": "Copy Path / Reference submenu: copy the name of the file or directory",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.gitChange",
+      "description": "Gutter and editor Git submenu: submenu of the actions on the changed lines at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.showGitChange",
+      "description": "Changed lines submenu: show the difference of the changed lines at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.copyPaths",
+      "description": "Project tree batch menu: copy the absolute paths of the marked items, one per line. {count} is how many.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.copyRelativePaths",
+      "description": "Project tree batch menu: copy the project-relative paths of the marked items, one per line. {count} is how many.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.moreClose",
+      "description": "Editor tab context menu: submenu of the less common ways to close tabs (left, right, unmodified, all but pinned)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.split",
+      "description": "Editor tab context menu: submenu that moves the tab into a new split",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.splitMoveRight",
+      "description": "Editor tab context menu, Split submenu: move the tab into a new split on the right",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.splitMoveDown",
+      "description": "Editor tab context menu, Split submenu: move the tab into a new split below",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.checkoutRevision",
+      "description": "Git log commit menu: check out the commit, detached from any branch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.editHistory",
+      "description": "Git log commit menu: submenu of the history rewrites (undo, edit message, squash, delete, rebase from here)",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.contextMenu.docComments": "Doc Comments",
+      "desktop.contextMenu.copyPasteSpecial": "Copy / Paste Special",
+      "desktop.contextMenu.select": "Select",
+      "desktop.contextMenu.goTo": "Go To",
+      "desktop.contextMenu.goToDefinition": "Definition",
+      "desktop.contextMenu.goToImplementation": "Implementations",
+      "desktop.contextMenu.goToSuper": "Super Declaration",
+      "desktop.contextMenu.goToLine": "Line…",
+      "desktop.contextMenu.folding": "Folding",
+      "desktop.contextMenu.code": "Code",
+      "desktop.contextMenu.runFile": "Run '{name}'",
+      "desktop.contextMenu.debugFile": "Debug '{name}'",
+      "desktop.contextMenu.moreRunDebug": "More Run/Debug",
+      "desktop.contextMenu.copyFileName": "Copy File Name",
+      "desktop.contextMenu.gitChange": "Change",
+      "desktop.contextMenu.showGitChange": "Show Change",
+      "desktop.contextMenu.copyPaths": "Copy Paths ({count})",
+      "desktop.contextMenu.copyRelativePaths": "Copy Relative Paths ({count})",
+      "desktop.contextMenu.moreClose": "More Close Actions",
+      "desktop.contextMenu.split": "Split",
+      "desktop.contextMenu.splitMoveRight": "Split and Move Right",
+      "desktop.contextMenu.splitMoveDown": "Split and Move Down",
+      "desktop.contextMenu.checkoutRevision": "Checkout Revision",
+      "desktop.contextMenu.editHistory": "Edit History"
+    },
+    "zh-CN": {
+      "desktop.contextMenu.docComments": "文档注释",
+      "desktop.contextMenu.copyPasteSpecial": "复制/粘贴特殊",
+      "desktop.contextMenu.select": "选择",
+      "desktop.contextMenu.goTo": "转到",
+      "desktop.contextMenu.goToDefinition": "定义",
+      "desktop.contextMenu.goToImplementation": "实现",
+      "desktop.contextMenu.goToSuper": "父声明",
+      "desktop.contextMenu.goToLine": "行…",
+      "desktop.contextMenu.folding": "折叠",
+      "desktop.contextMenu.code": "代码",
+      "desktop.contextMenu.runFile": "运行“{name}”",
+      "desktop.contextMenu.debugFile": "调试“{name}”",
+      "desktop.contextMenu.moreRunDebug": "更多运行/调试",
+      "desktop.contextMenu.copyFileName": "复制文件名",
+      "desktop.contextMenu.gitChange": "修改块",
+      "desktop.contextMenu.showGitChange": "显示修改",
+      "desktop.contextMenu.copyPaths": "复制 {count} 个路径",
+      "desktop.contextMenu.copyRelativePaths": "复制 {count} 个相对路径",
+      "desktop.contextMenu.moreClose": "更多关闭方式",
+      "desktop.contextMenu.split": "拆分",
+      "desktop.contextMenu.splitMoveRight": "拆分并向右移动",
+      "desktop.contextMenu.splitMoveDown": "拆分并向下移动",
+      "desktop.contextMenu.checkoutRevision": "检出修订",
+      "desktop.contextMenu.editHistory": "编辑历史"
+    }
+  }
+}

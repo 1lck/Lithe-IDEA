@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileapps"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
 
-// This file gives a Project tree row its Open In submenu, as the IDE's: Open With on a file,
-// then the file manager and the terminal (matrix id file-open-with). Open With lists what the
+// This file gives a Project tree row, an editor tab and the editor their Open In submenu, as the
+// IDE's: the file manager, the terminal, the browser for a file a browser shows, then Open With
+// on a file (matrix id file-open-with). Open With lists what the
 // system's own Open With menu lists, through the fileapps package: the default application
 // first, the other applications the system associates with the file, and Other… for any
 // application, which is the application picker of openTreeFileWith.
@@ -43,19 +45,15 @@ func (m *treeApps) endFrame() {
 	m.shown, m.drawn = m.drawn, false
 }
 
-// openInMenu declares the Open In submenu of the row at full: Open With for a file, then the
-// file manager, which shows the row, and the terminal, which opens in the row's folder or the
-// folder of its file.
+// openInMenu declares the Open In submenu of the file or folder at full: the file manager, which
+// shows it, the terminal, which opens in the folder or the folder of the file, the browser for a
+// file a browser shows, and Open With for a file. A remote workspace's files open in the
+// terminal only, as the host has the files.
 func (a *App) openInMenu(c ui.C, p *project, menu *ui.MenuItems, full string, dir bool) {
 	language := a.language()
+	local := p.remote == nil
 	menu.Sub(i18n.Shared(language, "desktop.files.openIn"), func(sub *ui.MenuItems) {
-		if p.remote == nil && !dir {
-			a.askTreeApps(full)
-			sub.Sub(i18n.Shared(language, "desktop.files.openWith"), func(apps *ui.MenuItems) {
-				a.openWithMenu(c, apps, full)
-			})
-		}
-		if p.remote == nil && sub.Item(fileManagerLabel(language)).Clicked() {
+		if local && sub.Item(fileManagerLabel(language)).Clicked() {
 			c.After(func() {
 				a.performed("workspace.tree.reveal", surfaceContextMenu)
 				a.revealPath(full)
@@ -68,7 +66,17 @@ func (a *App) openInMenu(c ui.C, p *project, menu *ui.MenuItems, full string, di
 			}
 			c.After(func() { a.openTreeTerminal(p, folder) })
 		}
-	})
+		if local && !dir && browserPathPreviewable(full) && sub.Item(i18n.Shared(language, "desktop.editorMenu.openInBrowser")).Clicked() {
+			c.After(func() { a.openPathInBrowser(p, full, surfaceContextMenu) })
+		}
+		if local && !dir {
+			sub.Separator()
+			a.askTreeApps(full)
+			sub.Sub(i18n.Shared(language, "desktop.files.openWith"), func(apps *ui.MenuItems) {
+				a.openWithMenu(c, apps, full)
+			})
+		}
+	}).Icon(a.actionIcon(actionicons.Open))
 }
 
 // fileManagerLabel is the Open In item that shows a row in the platform's file manager.

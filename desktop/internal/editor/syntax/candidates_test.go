@@ -136,6 +136,7 @@ func TestCandidatesSizeLimitDisablingPreservesLexicalCheckpoints(t *testing.T) {
 	at := h.text.LineStart(1)
 	next := h.text.Insert(at, []byte(" "))
 	h.Edit(next, at, at, at+1)
+	steps := drain(t, h)
 	if h.candidates.enabled || len(h.candidates.parts) != 0 {
 		t.Fatal("crossing the size limit retained candidate storage")
 	}
@@ -146,7 +147,7 @@ func TestCandidatesSizeLimitDisablingPreservesLexicalCheckpoints(t *testing.T) {
 	if len(got.Brackets) != 0 || len(got.Variables) != 0 || len(got.Reasons) != 0 {
 		t.Fatal("disabled collection returned obsolete candidates")
 	}
-	if steps := drain(t, h); steps != 1 {
+	if steps != 1 {
 		t.Fatalf("disabling collection retokenized %d segments, want only the edited segment", steps)
 	}
 	checkLines(t, h, reference(h.Syntax(), next), 0, next.LineCount()-1)
@@ -273,4 +274,31 @@ func TestCandidatesBoundStorageAndRefillAfterDeletion(t *testing.T) {
 	h.Edit(next, 0, end, 0)
 	drain(t, h)
 	check()
+}
+
+func TestCandidatesContinueAfterPatternBacktrackLimit(t *testing.T) {
+	source := "[abcdefghijklmnopqrstuvwxyz.\"\"] # Settings\n" + strings.Repeat("\n", 40) + "values = [1, 2]\n"
+	text := rope.FromString(source)
+	h := newHighlighter(testSyntax(t, "toml"), text, HighlighterOptions{CollectCandidates: true, LineLimit: -1}, false)
+	t.Cleanup(h.Close)
+	h.Prepare(0, text.LineCount()-1)
+	drain(t, h)
+	got, err := h.Candidates(t.Context(), text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Reasons) != 0 {
+		t.Fatalf("one capped pattern truncated the candidate suffix: %v", got.Reasons)
+	}
+	for _, offset := range []int{strings.LastIndex(source, "["), strings.LastIndex(source, "]")} {
+		if !slices.ContainsFunc(got.Brackets, func(b Bracket) bool { return int(b.Offset) == offset }) {
+			t.Fatalf("missing suffix bracket at %d: %v", offset, got.Brackets)
+		}
+	}
+	tokens := h.Line(nil, 0)
+	comment := strings.Index(source, "#")
+	found := slices.ContainsFunc(tokens, func(token Token) bool { return int(token.Start) == comment && token.Name != 0 })
+	if !found {
+		t.Fatalf("later comment rule lost highlighting: %v", tokens)
+	}
 }
