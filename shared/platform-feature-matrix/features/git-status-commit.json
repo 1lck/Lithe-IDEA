@@ -18,7 +18,8 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/commit_directory_test.go",
       "desktop/internal/workbench/gitreview_test.go",
-      "desktop/internal/workbench/filetree_test.go"
+      "desktop/internal/workbench/filetree_test.go",
+      "desktop/internal/workbench/gitworktree_test.go"
     ]
   },
   "windows": {
@@ -36,7 +37,8 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/commit_directory_test.go",
       "desktop/internal/workbench/gitreview_test.go",
-      "desktop/internal/workbench/filetree_test.go"
+      "desktop/internal/workbench/filetree_test.go",
+      "desktop/internal/workbench/gitworktree_test.go"
     ]
   },
   "owner": "Git",
