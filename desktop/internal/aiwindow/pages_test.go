@@ -52,6 +52,13 @@ func pageScenarios() []pageScenario {
 			m.openHook("")
 		}},
 		{id: "usage-overview", page: PageUsage, captured: true},
+		{id: "usage-overview-reset", page: PageUsage, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			source.limits = testResetLimits()
+			source.mu.Unlock()
+			m.refresh()
+		}},
 		{id: "usage-requests", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageRequests) }},
 		{id: "usage-requests-failed", page: PageUsage, setUp: func(m *Model) {
 			m.showUsageTab(usageRequests)

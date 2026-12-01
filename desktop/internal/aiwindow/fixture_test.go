@@ -87,6 +87,18 @@ func testCalls() []agents.CallRow {
 	return rows
 }
 
+// testResetLimits are an allowance the agent reported three days ago, whose windows have both
+// reset since: Claude Code's transcripts carry no quota, so Lithe has nothing newer.
+func testResetLimits() []agents.RateSnapshot {
+	return []agents.RateSnapshot{{
+		AtMs: ago(65 * time.Hour), Plan: "Team", PluginID: testPlugin, AgentID: "alpha",
+		Windows: []agents.RateWindow{
+			{ID: "primary", UsedPercent: 45, WindowMinutes: 300, ResetsAtMs: testNow.Add(-62 * time.Hour).UnixMilli()},
+			{ID: "secondary", UsedPercent: 18, WindowMinutes: 10080, ResetsAtMs: testNow.Add(4 * 24 * time.Hour).UnixMilli()},
+		},
+	}}
+}
+
 // testLimits are the agents' latest allowance.
 func testLimits() []agents.RateSnapshot {
 	return []agents.RateSnapshot{{
@@ -240,11 +252,11 @@ func (f *fakeSource) held(ctx context.Context, method string) error {
 	}
 }
 
-// kept are the requests a query keeps.
-func (f *fakeSource) kept(sinceMs int64, keys []string, session string) []agents.CallRow {
+// kept are the requests a query keeps: from sinceMs, before untilMs when that is not 0.
+func (f *fakeSource) kept(sinceMs, untilMs int64, keys []string, session string) []agents.CallRow {
 	var rows []agents.CallRow
 	for _, row := range f.calls {
-		if row.Call.StartedAtMs < sinceMs || (len(keys) > 0 && !contains(keys, row.Agent)) || (session != "" && row.Call.SessionID != session) {
+		if row.Call.StartedAtMs < sinceMs || (untilMs != 0 && row.Call.StartedAtMs >= untilMs) || (len(keys) > 0 && !contains(keys, row.Agent)) || (session != "" && row.Call.SessionID != session) {
 			continue
 		}
 		rows = append(rows, row)
@@ -275,7 +287,7 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	var order []agents.GroupKey
 	groups := map[agents.GroupKey]*agents.Summary{}
 	hits := map[agents.GroupKey][2]uint64{}
-	for _, row := range f.kept(query.SinceMs, query.Agents, query.SessionID) {
+	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
 		var key agents.GroupKey
 		switch query.GroupBy {
 		case "agent":
@@ -344,7 +356,7 @@ func (f *fakeSource) Calls(_ context.Context, query agents.CallsQuery) (agents.C
 		return agents.CallList{}, err
 	}
 	var rows []agents.CallRow
-	for _, row := range f.kept(query.SinceMs, query.Agents, query.SessionID) {
+	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
 		if query.Failed != nil && row.Failed() != *query.Failed {
 			continue
 		}

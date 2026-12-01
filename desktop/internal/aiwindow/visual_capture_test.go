@@ -58,3 +58,52 @@ func TestVisualAIWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualAIWindowUsageChartHover renders the tooltip of a bar of the chart of tokens by day:
+// the pointer rests on the chart's last bar. Opt in like TestVisualAIWindow.
+func TestVisualAIWindowUsageChartHover(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture the AI management window")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, theme := range []string{"dark", "light"} {
+			t.Run(theme+"-"+language.Code(), func(t *testing.T) {
+				w, _ := openScenario(t, language, theme == "dark", PageUsage)
+				session, err := headless.Open(w.config(), nil, headless.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(session.Close)
+				settle(t, w.model)
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				title := i18n.Shared(language, "desktop.aiWindow.usage.byDay")
+				hit, ok := session.Hit(title)
+				if !ok {
+					t.Fatalf("no chart named %q", title)
+				}
+				// The last bar is at the right end of the plot, a little in from the edge.
+				x := hit.Bounds.X + hit.Bounds.Width*0.90
+				y := hit.Bounds.Y + hit.Bounds.Height*0.8
+				if err := session.Move(x, y); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Rest(); err != nil {
+					t.Fatal(err)
+				}
+				name := "ai-window-usage-chart-hover-" + theme + "-" + language.Code() + ".png"
+				if err := session.Screenshot(filepath.Join(out, name)); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}

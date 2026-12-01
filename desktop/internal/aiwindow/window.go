@@ -56,11 +56,13 @@ type Controller struct {
 	mu      sync.Mutex
 	current *window
 	models  []*Model
+	// usage is what the Usage page read, which the next window opens with.
+	usage *usageCache
 }
 
 // NewController returns a controller with no window open.
 func NewController(opts WindowOptions) *Controller {
-	return &Controller{opts: opts}
+	return &Controller{opts: opts, usage: &usageCache{}}
 }
 
 // Open shows the window on page, opening it when none is open. It must run on a window thread
@@ -91,6 +93,7 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 		}
 	}
 	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
+	w.model.cache = c.usage
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -163,6 +166,8 @@ type window struct {
 	// background is the color the page fills the window with, which follows the palette.
 	background ui.Color
 	lang       i18n.Language
+	// days is the chart of tokens by day on the Usage page, which keeps its hover state.
+	days dayChartData
 }
 
 // config is the native window's configuration: the page paints it and takes its input.

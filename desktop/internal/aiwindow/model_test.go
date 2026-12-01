@@ -464,7 +464,7 @@ func TestUsageOverviewSumsTheLastSevenDaysByAgentModelAndDay(t *testing.T) {
 	var days, empty []string
 	for _, bar := range bars {
 		days = append(days, bar.start.Format("01-02"))
-		if bar.empty {
+		if bar.in+bar.out == 0 {
 			empty = append(empty, bar.start.Format("01-02"))
 		}
 	}
@@ -610,19 +610,19 @@ func TestUsageWeeksPastSixtyDays(t *testing.T) {
 		{Key: agents.GroupKey{Kind: "day", Date: "2026-11-29"}, Calls: 3, Tokens: agents.Tokens{Input: 30, Output: 3}},
 	}
 	bars := buckets(byDay, 0, testNow)
-	var calls uint64
+	var tokens uint64
 	for i, bar := range bars {
 		if !bar.week || bar.start.Weekday() != time.Monday {
 			t.Fatalf("bar %d = %+v", i, bar)
 		}
-		calls += bar.calls
+		tokens += bar.in + bar.out
 	}
 	first, last := bars[0], bars[len(bars)-1]
-	if first.start.Format("2006-01-02") != "2026-08-31" || first.calls != 3 || first.out != 15 || first.empty {
+	if first.start.Format("2006-01-02") != "2026-08-31" || first.in != 150 || first.out != 15 {
 		t.Fatalf("first week = %+v", first)
 	}
-	if last.start.Format("2006-01-02") != "2026-11-23" || last.calls != 3 || calls != 6 || !bars[1].empty {
-		t.Fatalf("last week = %+v, %d calls, second empty %v", last, calls, bars[1].empty)
+	if last.start.Format("2006-01-02") != "2026-11-23" || last.in != 30 || last.out != 3 || tokens != 198 || bars[1].in+bars[1].out != 0 {
+		t.Fatalf("last week = %+v, %d tokens, second week %+v", last, tokens, bars[1])
 	}
 }
 

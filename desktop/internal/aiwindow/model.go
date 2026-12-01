@@ -32,6 +32,9 @@ type Model struct {
 	page    Page
 	started bool
 
+	// cache keeps what the Usage page read; the Controller's outlives the window.
+	cache *usageCache
+
 	usage    usageModel
 	sessions sessionsModel
 	library  libraryModel
@@ -40,7 +43,7 @@ type Model struct {
 // newModel returns the model of a window over opts, showing page once it starts.
 func newModel(opts WindowOptions, page Page, wake func()) *Model {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Model{opts: opts, ctx: ctx, stopAll: cancel, wake: wake, page: page}
+	m := &Model{opts: opts, ctx: ctx, stopAll: cancel, wake: wake, page: page, cache: &usageCache{}}
 	m.usage.init()
 	m.library.init()
 	return m
@@ -110,6 +113,7 @@ func (m *Model) start() {
 		return
 	}
 	m.started = true
+	m.restoreUsage(false)
 	m.show(m.page)
 }
 

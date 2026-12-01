@@ -1611,28 +1611,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.asOf",
-      "description": "When an allowance was last reported; {time} is how long ago",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "time": "string"
-      }
-    },
-    {
-      "id": "desktop.aiWindow.usage.barTip",
-      "description": "Tip of a chart bar; {when} is the day or week, {tokens} the tokens, {calls} the calls",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "calls": "string",
-        "tokens": "string",
-        "when": "string"
-      }
-    },
-    {
       "id": "desktop.aiWindow.usage.byDay",
       "description": "Heading of the chart of tokens by day",
       "platforms": [
@@ -1939,6 +1917,16 @@
       }
     },
     {
+      "id": "desktop.aiWindow.usage.limitInfo",
+      "description": "Help of an allowance card; {time} is how long ago the agent last reported it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.usage.medianSpeed",
       "description": "Median output speed of a model; {speed} is the speed",
       "platforms": [
@@ -2038,16 +2026,6 @@
       }
     },
     {
-      "id": "desktop.aiWindow.usage.peak",
-      "description": "Largest bar of the chart; {tokens} is its token count",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "tokens": "string"
-      }
-    },
-    {
       "id": "desktop.aiWindow.usage.period24h",
       "description": "Usage period: the last 24 hours",
       "platforms": [
@@ -2109,6 +2087,16 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.resetAgo",
+      "description": "When an allowance window reset, after the report it shows; {time} is how long ago",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.resetsIn",
@@ -2181,16 +2169,6 @@
       }
     },
     {
-      "id": "desktop.aiWindow.usage.weekOf",
-      "description": "Week a chart bar covers; {date} is its first day",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "date": "string"
-      }
-    },
-    {
       "id": "desktop.aiWindow.usage.windowDays",
       "description": "Name of an allowance window in days; {count} is the number",
       "platforms": [
@@ -2219,6 +2197,13 @@
       "parameters": {
         "count": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.usage.windowReset",
+      "description": "Value of an allowance window that has reset since the last report",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2432,8 +2417,6 @@
       "desktop.aiWindow.unit.tokensPerSecondAtLeast": "≥ {value} tok/s",
       "desktop.aiWindow.usage": "Usage",
       "desktop.aiWindow.usage.agents": "Agents",
-      "desktop.aiWindow.usage.asOf": "As of {time}",
-      "desktop.aiWindow.usage.barTip": "{when} · Tokens: {tokens} · Calls: {calls}",
       "desktop.aiWindow.usage.byDay": "Tokens by Day",
       "desktop.aiWindow.usage.byWeek": "Tokens by Week",
       "desktop.aiWindow.usage.cacheRead": "Cache Reads",
@@ -2475,6 +2458,7 @@
       "desktop.aiWindow.usage.hitRate": "{rate} hit rate",
       "desktop.aiWindow.usage.hitRateInline": "{rate} hit",
       "desktop.aiWindow.usage.inOut": "{input} in · {output} out",
+      "desktop.aiWindow.usage.limitInfo": "The allowance the agent last reported ({time}). It only updates when you run that agent in Lithe; a window that has since reset shows as reset until then.",
       "desktop.aiWindow.usage.medianSpeed": "Median {speed}",
       "desktop.aiWindow.usage.models": "Models",
       "desktop.aiWindow.usage.newer": "Newer",
@@ -2488,7 +2472,6 @@
       "desktop.aiWindow.usage.output": "Output",
       "desktop.aiWindow.usage.overview": "Overview",
       "desktop.aiWindow.usage.pageRange": "{from}–{to} of {total}",
-      "desktop.aiWindow.usage.peak": "Peak {tokens}",
       "desktop.aiWindow.usage.period24h": "24 Hours",
       "desktop.aiWindow.usage.period30d": "30 Days",
       "desktop.aiWindow.usage.period7d": "7 Days",
@@ -2498,6 +2481,7 @@
       "desktop.aiWindow.usage.reasoning": "Reasoning",
       "desktop.aiWindow.usage.reasoningNote": "Counted in output",
       "desktop.aiWindow.usage.requests": "Requests",
+      "desktop.aiWindow.usage.resetAgo": "Reset {time}",
       "desktop.aiWindow.usage.resetsIn": "Resets in {time}",
       "desktop.aiWindow.usage.sessionFilter": "Session: {name}",
       "desktop.aiWindow.usage.sessionRequests": "Requests in This Session",
@@ -2506,10 +2490,10 @@
       "desktop.aiWindow.usage.tokens": "Tokens",
       "desktop.aiWindow.usage.tokensLine": "{input} in · {output} out · {cached} cached",
       "desktop.aiWindow.usage.used": "{percent} used",
-      "desktop.aiWindow.usage.weekOf": "Week of {date}",
       "desktop.aiWindow.usage.windowDays": "{count}-day window",
       "desktop.aiWindow.usage.windowHours": "{count}-hour window",
-      "desktop.aiWindow.usage.windowMinutes": "{count}-minute window"
+      "desktop.aiWindow.usage.windowMinutes": "{count}-minute window",
+      "desktop.aiWindow.usage.windowReset": "Reset"
     },
     "zh-CN": {
       "desktop.aiWindow.cancel": "取消",
@@ -2721,8 +2705,6 @@
       "desktop.aiWindow.unit.tokensPerSecondAtLeast": "≥ {value} 令牌/秒",
       "desktop.aiWindow.usage": "用量",
       "desktop.aiWindow.usage.agents": "Agent",
-      "desktop.aiWindow.usage.asOf": "更新于 {time}",
-      "desktop.aiWindow.usage.barTip": "{when} · 令牌：{tokens} · 调用：{calls}",
       "desktop.aiWindow.usage.byDay": "每日令牌",
       "desktop.aiWindow.usage.byWeek": "每周令牌",
       "desktop.aiWindow.usage.cacheRead": "缓存读取",
@@ -2764,6 +2746,7 @@
       "desktop.aiWindow.usage.hitRate": "命中率 {rate}",
       "desktop.aiWindow.usage.hitRateInline": "命中 {rate}",
       "desktop.aiWindow.usage.inOut": "输入 {input} · 输出 {output}",
+      "desktop.aiWindow.usage.limitInfo": "智能体上次汇报的额度（{time}）。只有在 Lithe 里运行该智能体时才会更新；已经重置的窗口，在下次运行前显示为“已重置”。",
       "desktop.aiWindow.usage.medianSpeed": "中位 {speed}",
       "desktop.aiWindow.usage.models": "模型",
       "desktop.aiWindow.usage.newer": "较新",
@@ -2777,7 +2760,6 @@
       "desktop.aiWindow.usage.output": "输出",
       "desktop.aiWindow.usage.overview": "概览",
       "desktop.aiWindow.usage.pageRange": "第 {from}–{to} 条，共 {total} 条",
-      "desktop.aiWindow.usage.peak": "峰值 {tokens}",
       "desktop.aiWindow.usage.period24h": "24 小时",
       "desktop.aiWindow.usage.period30d": "30 天",
       "desktop.aiWindow.usage.period7d": "7 天",
@@ -2787,6 +2769,7 @@
       "desktop.aiWindow.usage.reasoning": "推理",
       "desktop.aiWindow.usage.reasoningNote": "已计入输出",
       "desktop.aiWindow.usage.requests": "请求",
+      "desktop.aiWindow.usage.resetAgo": "{time}重置",
       "desktop.aiWindow.usage.resetsIn": "{time}后重置",
       "desktop.aiWindow.usage.sessionFilter": "会话：{name}",
       "desktop.aiWindow.usage.sessionRequests": "该会话的请求",
@@ -2795,10 +2778,10 @@
       "desktop.aiWindow.usage.tokens": "令牌",
       "desktop.aiWindow.usage.tokensLine": "输入 {input} · 输出 {output} · 缓存 {cached}",
       "desktop.aiWindow.usage.used": "已用 {percent}",
-      "desktop.aiWindow.usage.weekOf": "{date} 当周",
       "desktop.aiWindow.usage.windowDays": "{count} 天窗口",
       "desktop.aiWindow.usage.windowHours": "{count} 小时窗口",
-      "desktop.aiWindow.usage.windowMinutes": "{count} 分钟窗口"
+      "desktop.aiWindow.usage.windowMinutes": "{count} 分钟窗口",
+      "desktop.aiWindow.usage.windowReset": "已重置"
     }
   }
 }

@@ -8,12 +8,14 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/chart"
 )
 
-// chartHeight is the height of the tallest bar of the chart.
-const chartHeight = 72
+// chartHeight is the height of the chart of tokens by day, with its scale.
+const chartHeight = 170
 
 // usageTabName is the name of a tab of the Usage page.
 func (w *window) usageTabName(tab usageTab) string {
@@ -110,7 +112,7 @@ func (w *window) overviewTab(c ui.C) {
 	}
 	w.kpiTiles(c, w.totalTiles(o.totals, o.calls, o.failed, o.cost, o.priced))
 	if o.daily {
-		w.dayChart(c, buckets(o.byDay, o.since, w.model.now()))
+		w.dayChart(c, o)
 	}
 	grand := o.totals.total()
 	agentRows := make([]shareRow, 0, len(o.byAgent))
@@ -194,67 +196,97 @@ func (w *window) kpiTiles(c ui.C, tiles []kpi) {
 	})
 }
 
+// limitCardsPerRow is how many allowance cards sit in a row: a card takes half the width of the
+// page, also when it is the only one.
+const limitCardsPerRow = 2
+
 // limitCards are the agents' latest allowance: for each agent that reports one, how much of
 // each window it has used and when the window resets.
 func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
-	p := &w.pal
-	shown := 0
+	reporting := make([]agents.RateSnapshot, 0, len(limits))
 	for _, snapshot := range limits {
 		if len(snapshot.Windows) > 0 {
-			shown++
+			reporting = append(reporting, snapshot)
 		}
 	}
-	if shown == 0 {
+	if len(reporting) == 0 {
 		return
 	}
 	now := w.model.now()
-	ui.Row(c).FillWidth().Gap(10).Children(func() {
-		for _, snapshot := range limits {
-			if len(snapshot.Windows) == 0 {
-				continue
-			}
-			key := snapshot.PluginID + "/" + snapshot.AgentID
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-					w.agentIcon(c, key, 16)
-					ui.Text(c, w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					if snapshot.Plan != "" {
-						w.tag(c, snapshot.Plan, tagAccent)
-					}
-					ui.Spacer(c)
-					if snapshot.AtMs > 0 {
-						ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.asOf", map[string]string{"time": w.relativeTime(snapshot.AtMs)})).
-							FontSize(11).Color(p.faint).Shrink(0)
-					}
-				})
-				for _, window := range snapshot.Windows {
-					w.limitWindow(c, window, now)
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		for start := 0; start < len(reporting); start += limitCardsPerRow {
+			row := reporting[start:min(start+limitCardsPerRow, len(reporting))]
+			ui.Row(c).FillWidth().Gap(10).Children(func() {
+				for i, snapshot := range row {
+					w.limitCard(c.KeyInt(start+i), snapshot, now)
+				}
+				// A row of one keeps the half width of a card.
+				for i := len(row); i < limitCardsPerRow; i++ {
+					ui.Row(c).Grow(1).Basis(0).MinWidth(0)
 				}
 			})
 		}
 	})
 }
 
+// limitCard is one agent's allowance: its name and plan, and each of its windows.
+func (w *window) limitCard(c ui.C, snapshot agents.RateSnapshot, now time.Time) {
+	p := &w.pal
+	key := snapshot.PluginID + "/" + snapshot.AgentID
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			w.agentIcon(c, key, 16)
+			ui.Text(c, w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+			if snapshot.Plan != "" {
+				w.tag(c, snapshot.Plan, tagAccent)
+			}
+			ui.Spacer(c)
+			if snapshot.AtMs > 0 {
+				w.infoButton(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo", map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
+			}
+		})
+		for _, window := range snapshot.Windows {
+			w.limitWindow(c, window, now)
+		}
+	})
+}
+
+// windowHasReset says an allowance window ended after the agent reported it: what it reported
+// is the use of the window before, so its share is not shown as the current one.
+func windowHasReset(window agents.RateWindow, now time.Time) bool {
+	return window.ResetsAtMs > 0 && window.ResetsAtMs <= now.UnixMilli()
+}
+
 // limitWindow is one window of an allowance: its name, the share used as a bar, and the reset.
 func (w *window) limitWindow(c ui.C, window agents.RateWindow, now time.Time) {
 	p := &w.pal
+	reset := windowHasReset(window, now)
 	used := min(max(window.UsedPercent, 0), 100)
 	tone := p.green
 	switch {
+	case reset:
+		used, tone = 0, p.muted
 	case used >= 90:
 		tone = p.red
 	case used >= 70:
 		tone = p.amber
 	}
+	value := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.used", map[string]string{"percent": percent(used / 100)})
+	if reset {
+		value = i18n.Shared(w.lang, "desktop.aiWindow.usage.windowReset")
+	}
 	ui.Column(c).FillWidth().Gap(5).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			ui.Text(c, w.windowName(window)).FontSize(12).Color(p.fg2).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Spacer(c)
-			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.used", map[string]string{"percent": percent(used / 100)})).
-				FontSize(12).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
+			ui.Text(c, value).FontSize(12).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
 		})
 		w.shareBar(c, used/100, tone, 6)
-		if window.ResetsAtMs > now.UnixMilli() {
+		switch {
+		case reset:
+			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})).
+				FontSize(11).Color(p.muted).Ellipsis()
+		case window.ResetsAtMs > now.UnixMilli():
 			left := time.UnixMilli(window.ResetsAtMs).Sub(now)
 			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(left)})).
 				FontSize(11).Color(p.muted).Ellipsis()
@@ -308,62 +340,103 @@ func (w *window) shareBar(c ui.C, share float64, color gfx.Color, height float32
 	})
 }
 
-// dayChart is the tokens of each day, or week, of the period as bars: the output stacked over
-// the prompt, the tallest bar the full height.
-func (w *window) dayChart(c ui.C, bars []bucket) {
+// dayChartData is what the chart of tokens by day draws: the bars laid out for the answer shown,
+// the language and the appearance. It is built again only when one of them changes, and keeps the
+// chart's own hover state in between.
+type dayChartData struct {
+	key     dayChartKey
+	built   bool
+	version uint32
+	view    chart.BarChartView
+	weekly  bool
+	series  []components.ChartSeries
+	x       []float32
+	// prompt and output are the series' values, one per bar.
+	prompt, output []float32
+}
+
+// dayChartKey is what the chart's bars depend on.
+type dayChartKey struct {
+	answer uint32
+	lang   i18n.Language
+	dark   bool
+	// today is the day the last bar is.
+	today int
+}
+
+// build lays the bars of the answer out: a bar for each day, or week, from the period's first day
+// to today, the prompt under the output.
+func (d *dayChartData) build(w *window, o *overviewModel) {
 	p := &w.pal
-	if len(bars) == 0 {
+	now := w.model.now()
+	bars := buckets(o.byDay, o.since, now)
+	d.weekly = len(bars) > 0 && bars[0].week
+	d.x, d.prompt, d.output = d.x[:0], d.prompt[:0], d.output[:0]
+	for _, bar := range bars {
+		y, mo, day := bar.start.Date()
+		d.x = append(d.x, float32(time.Date(y, mo, day, 0, 0, 0, 0, time.UTC).Unix()/86400))
+		d.prompt = append(d.prompt, float32(bar.in))
+		d.output = append(d.output, float32(bar.out))
+	}
+	d.series = append(d.series[:0],
+		components.ChartSeries{Key: "prompt", Label: i18n.Shared(w.lang, "desktop.aiWindow.usage.prompt"), Color: p.accent.WithAlpha(0.38)},
+		components.ChartSeries{Key: "output", Label: i18n.Shared(w.lang, "desktop.aiWindow.usage.output"), Color: p.accent},
+	)
+	d.version++
+	d.built = true
+}
+
+// dayChart is the tokens of each day, or week, of the period as bars with a scale: the output
+// stacked over the prompt, the tokens on the left and the dates below, a tooltip for each bar.
+func (w *window) dayChart(c ui.C, o *overviewModel) {
+	p := &w.pal
+	d := &w.days
+	now := w.model.now()
+	key := dayChartKey{answer: o.version, lang: w.lang, dark: p.dark, today: now.YearDay() + 1000*now.Year()}
+	if !d.built || d.key != key {
+		d.key = key
+		d.build(w, o)
+	}
+	if len(d.x) == 0 {
 		return
 	}
-	var peak uint64
-	for _, bar := range bars {
-		peak = max(peak, bar.in+bar.out)
+	title := i18n.Shared(w.lang, "desktop.aiWindow.usage.byDay")
+	if d.weekly {
+		title = i18n.Shared(w.lang, "desktop.aiWindow.usage.byWeek")
 	}
-	weekly := bars[0].week
-	inColor := p.accent.WithAlpha(0.38)
-	ui.Column(c).FillWidth().PadSides(12, 14, 8, 14).Gap(8).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+	d.view.Chart = components.BarChart{
+		Series: d.series, X: d.x, Values: [][]float32{d.prompt, d.output},
+		Stack: components.ChartStackStacked, Radius: 3,
+		XAxis:       components.ChartAxis{Format: appendDate},
+		YAxis:       components.ChartAxis{Format: appendCompact},
+		Grid:        components.ChartGridHorizontal,
+		ValueFormat: appendCount,
+		Label:       title, Version: d.version,
+	}
+	ui.Column(c).FillWidth().PadSides(12, 14, 10, 14).Gap(8).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).Items(ui.Center).Children(func() {
-			title := i18n.Shared(w.lang, "desktop.aiWindow.usage.byDay")
-			if weekly {
-				title = i18n.Shared(w.lang, "desktop.aiWindow.usage.byWeek")
-			}
 			ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Spacer(c)
-			w.legend(c, inColor, i18n.Shared(w.lang, "desktop.aiWindow.usage.prompt"))
+			w.legend(c, p.accent.WithAlpha(0.38), i18n.Shared(w.lang, "desktop.aiWindow.usage.prompt"))
 			w.legend(c, p.accent, i18n.Shared(w.lang, "desktop.aiWindow.usage.output"))
-			if peak > 0 {
-				ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.peak", map[string]string{"tokens": compact(peak)})).
-					FontSize(10.5).Color(p.faint).Shrink(0)
-			}
 		})
-		ui.Row(c).FillWidth().Height(chartHeight).Gap(3).Items(ui.End).Children(func() {
-			for i, bar := range bars {
-				tip := w.barTip(bar)
-				total := bar.in + bar.out
-				column := ui.Column(c).Grow(1).Basis(0).MinWidth(1).FillHeight().Justify(ui.End).Radius(3).
-					Hit(ui.ID(c.KeyInt(i)), tip).Tooltip(tip).Hover(ui.Look{}.Background(p.pill))
-				column.Children(func() {
-					if total == 0 || peak == 0 {
-						ui.Row(c).FillWidth().Height(1).Shrink(0).Background(p.line)
-						return
-					}
-					height := max(float32(chartHeight)*float32(total)/float32(peak), 2)
-					out := height * float32(bar.out) / float32(total)
-					ui.Column(c).FillWidth().Height(height).Shrink(0).Radius(3).Clip().Children(func() {
-						ui.Row(c).FillWidth().Height(out).Shrink(0).Background(p.accent)
-						ui.Row(c).FillWidth().Height(height - out).Shrink(0).Background(inColor)
-					})
-				})
-			}
-		})
-		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, bars[0].start.Format("01-02")).FontSize(10.5).Color(p.faint)
-			ui.Spacer(c)
-			if len(bars) > 1 {
-				ui.Text(c, bars[len(bars)-1].start.Format("01-02")).FontSize(10.5).Color(p.faint)
-			}
-		})
+		chart.Bar(c, title, &d.view).Height(chartHeight)
 	})
+}
+
+// appendDate writes the date of a bar, given as days since 1970, as month and day.
+func appendDate(dst []byte, days float32) []byte {
+	return time.Unix(int64(days)*86400, 0).UTC().AppendFormat(dst, "01-02")
+}
+
+// appendCompact writes a token count as the chart's scale does: 12k, 3.4M.
+func appendCompact(dst []byte, tokens float32) []byte {
+	return append(dst, compact(uint64(max(tokens, 0)))...)
+}
+
+// appendCount writes a token count in full, with the thousands apart.
+func appendCount(dst []byte, tokens float32) []byte {
+	return append(dst, count(uint64(max(tokens, 0)))...)
 }
 
 // legend is a swatch and the series it colors.
@@ -372,15 +445,6 @@ func (w *window) legend(c ui.C, color gfx.Color, label string) {
 		ui.Row(c).Size(8, 8).Radius(2).Background(color)
 		ui.Text(c, label).FontSize(11).Color(w.pal.muted)
 	})
-}
-
-// barTip is what a bar's tooltip says: the day or the week, the tokens and the calls.
-func (w *window) barTip(bar bucket) string {
-	when := bar.start.Format("2006-01-02")
-	if bar.week {
-		when = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.weekOf", map[string]string{"date": when})
-	}
-	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.barTip", map[string]string{"when": when, "tokens": count(bar.in + bar.out), "calls": count(bar.calls)})
 }
 
 // callsLine is a row's second line: its calls, the failed ones and, when there is one, a note.
