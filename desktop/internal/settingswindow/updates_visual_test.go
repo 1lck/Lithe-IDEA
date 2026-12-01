@@ -30,7 +30,7 @@ func TestVisualUpdatesPage(t *testing.T) {
 		theme    string
 		language i18n.Language
 	}{{"dark", i18n.Chinese}, {"light", i18n.English}} {
-		for _, state := range []string{"available", "to-autobuild", "to-stable", "custom-source"} {
+		for _, state := range []string{"available", "to-autobuild", "to-stable", "custom-source", "cnb-source"} {
 			name := "settings-updates-" + state + "-" + scene.theme + "-" + scene.language.Code()
 			t.Run(name, func(t *testing.T) {
 				language := scene.language
@@ -41,16 +41,21 @@ func TestVisualUpdatesPage(t *testing.T) {
 				case "available":
 					status.Available, status.NotesURL = "0.8.0", "https://github.com/1lck/Lithe-IDEA/releases/tag/desktop-v0.8.0"
 					status.Delta, status.DeltaSize, status.FullSize = true, 3_400_000, 96_000_000
+					status.ResolvedDownloadSource = buildinfo.DownloadSourceCNB
 				case "to-stable":
 					version = "0.8.0-autobuild.20261116093000"
 					status.Installed, status.UpToDate = buildinfo.ChannelAutoBuild, true
 					status.Restorable = []string{buildinfo.ChannelStable}
+				case "cnb-source":
+					status.UpToDate = true
+					status.DownloadSource = buildinfo.DownloadSourceCNB
+					status.ResolvedDownloadSource = buildinfo.DownloadSourceCNB
 				default:
 					status.UpToDate = true
 				}
 				status.Channel = status.Installed
 				for _, channel := range buildinfo.Channels {
-					source := UpdateSource{Channel: channel, URL: buildinfo.DefaultFeedURL(channel)}
+					source := UpdateSource{Channel: channel, URL: buildinfo.FeedURLForSource(channel, status.effectiveDownloadSource())}
 					if state == "custom-source" && channel == buildinfo.ChannelStable {
 						source.URL, source.Custom = "https://updates.example.com/lithe/stable.json", true
 					}

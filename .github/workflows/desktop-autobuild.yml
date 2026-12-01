@@ -403,10 +403,45 @@ jobs:
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
           BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
           BUILD_TIMESTAMP: ${{ needs.prepare.outputs.timestamp }}
+          AUTOBUILD_NOTES_OUT: ${{ runner.temp }}/autobuild-notes.md
           # The same conditions under which package-autobuild.sh signs; a partial pair fails the build.
           MACOS_SIGNED: ${{ secrets.MACOS_SIGNING_CERTIFICATE != '' }}
           WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 != '' && secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD != '' }}
         run: bash scripts/ci/desktop-autobuild/publish-autobuild.sh dist/autobuild
+
+      - name: Mirror AutoBuild to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+          BUILD_TIMESTAMP: ${{ needs.prepare.outputs.timestamp }}
+          NOTES_FILE: ${{ runner.temp }}/autobuild-notes.md
+        run: |
+          if [[ -z "${CNB_TOKEN:-}" ]]; then
+            printf '%s\n' 'CNB_TOKEN is not set; skipping CNB mirror.'
+            exit 0
+          fi
+          git fetch origin "$SOURCE_SHA" --depth=1
+          built_at="${BUILD_TIMESTAMP/T/ }"
+          built_at="${built_at%Z} UTC"
+          title="Lithe Desktop AutoBuild — 构建自 $built_at"
+          shopt -s nullglob
+          files=(dist/autobuild/*)
+          shopt -u nullglob
+          if [[ ${#files[@]} -eq 0 ]]; then
+            printf '%s\n' 'dist/autobuild holds no files for CNB mirror.' >&2
+            exit 1
+          fi
+          node scripts/ci/common/sync-cnb-release.mjs \
+            --repo lithe-idea/Lithe-IDEA \
+            --tag "$RELEASE_TAG" \
+            --title "$title" \
+            --notes-file "$NOTES_FILE" \
+            --prerelease true \
+            --make-latest false \
+            --push-git-ref "$SOURCE_SHA:refs/tags/$RELEASE_TAG" \
+            --force-tag \
+            --prune-assets \
+            --files "${files[@]}"
 
       - name: Add the release link
         env:
