@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // fakeCore records each command and payload and answers with a canned JSON value.
@@ -347,5 +348,70 @@ func TestSyncDecodesCoresAnswer(t *testing.T) {
 	}
 	if report.FilesRead != 2 || report.FilesFailed != 1 || report.UnreadableEntries != 1 || fmt.Sprint(report.TruncatedSources) != "[sessions]" {
 		t.Fatalf("Sync decoded %+v", report)
+	}
+}
+
+// A tool call's diff stays on its entry so the window can show the change before and after the
+// user approves it; the transcript keeps its own clipped copy and counts it against the bounds.
+func TestTranscriptPreservesAndBoundsToolDiff(t *testing.T) {
+	transcript := NewTranscript("agent-1", "p", "a")
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "new", Status: "pending", ToolKind: "edit",
+		Diff: &ToolDiff{Path: "/work/new.txt", NewText: "hello\n"}})
+	created := transcript.ToolCall("new")
+	if created == nil || created.Diff == nil || created.Diff.Path != "/work/new.txt" || created.Diff.OldText != nil || created.Diff.NewText != "hello\n" {
+		t.Fatalf("new file diff = %+v", created)
+	}
+
+	old := "a\nb\n"
+	event := Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "pending", ToolKind: "edit",
+		Diff: &ToolDiff{Path: "/work/a.txt", OldText: &old, NewText: "a\nc\n"}}
+	transcript.Apply(event)
+	old = "changed after the event"
+	edited := transcript.ToolCall("edit")
+	if edited.Diff == nil || edited.Diff.OldText == nil || *edited.Diff.OldText != "a\nb\n" || edited.Diff == event.Diff {
+		t.Fatalf("edit diff shares or lost the event's text: %+v", edited.Diff)
+	}
+
+	// A later update without a diff keeps the earlier one; one with a diff replaces it.
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "inProgress"})
+	if edited := transcript.ToolCall("edit"); edited.Diff == nil || edited.Diff.NewText != "a\nc\n" {
+		t.Fatalf("update without diff dropped it: %+v", edited.Diff)
+	}
+	replaced := "x\n"
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "completed",
+		Diff: &ToolDiff{Path: "/work/a.txt", OldText: &replaced, NewText: "y\n"}})
+	if edited := transcript.ToolCall("edit"); edited.Diff.NewText != "y\n" || *edited.Diff.OldText != "x\n" || edited.Status != "completed" {
+		t.Fatalf("update with diff = %+v", edited.Diff)
+	}
+
+	// Oversized text is clipped on a character boundary.
+	big := strings.Repeat("é", MaxEntryBytes)
+	bigOld := strings.Repeat("ü", MaxEntryBytes)
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "big", Status: "pending",
+		Diff: &ToolDiff{Path: strings.Repeat("路", 1024), OldText: &bigOld, NewText: big}})
+	clipped := transcript.ToolCall("big").Diff
+	if len(clipped.NewText) > MaxEntryBytes || len(*clipped.OldText) > MaxEntryBytes || len(clipped.Path) > 1024 {
+		t.Fatalf("diff not clipped: path %d, old %d, new %d", len(clipped.Path), len(*clipped.OldText), len(clipped.NewText))
+	}
+	for _, text := range []string{clipped.Path, *clipped.OldText, clipped.NewText} {
+		if text == "" || !utf8.ValidString(text) {
+			t.Fatalf("diff clipped inside a character: %d bytes", len(text))
+		}
+	}
+
+	// The diff text counts against MaxTotalBytes, so many big edits trim the oldest entries.
+	want := 0
+	for _, entry := range transcript.Entries {
+		want += entrySize(entry)
+	}
+	if transcript.bytes != want || entrySize(transcript.Entries[len(transcript.Entries)-1]) < 2*(MaxEntryBytes-2) {
+		t.Fatalf("bytes = %d, entries add up to %d", transcript.bytes, want)
+	}
+	for i := range 40 {
+		transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: fmt.Sprintf("edit-%d", i), Status: "pending",
+			Diff: &ToolDiff{Path: "/work/big.txt", OldText: &bigOld, NewText: big}})
+	}
+	if transcript.bytes > MaxTotalBytes || transcript.Dropped == 0 {
+		t.Fatalf("bytes = %d, dropped = %d", transcript.bytes, transcript.Dropped)
 	}
 }

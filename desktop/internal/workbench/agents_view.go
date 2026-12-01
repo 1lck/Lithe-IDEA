@@ -470,10 +470,15 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 	small := a.theme.Metrics.FontSizeS
 	kind, title := "", request.Title
 	var places []agents.ToolLocation
+	var changing *agents.Entry
 	if call := t.ToolCall(request.ToolCallID); call != nil {
 		kind, places = call.ToolKind, call.Locations
 		if title == "" {
 			title = call.Title
+		}
+		if call.Diff != nil {
+			copied := *call
+			changing = &copied
 		}
 	}
 	tones := a.agentTones()
@@ -501,6 +506,10 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 					}
 				})
 			})
+			if changing != nil {
+				// The change the call would make, before the user answers.
+				a.agentPermissionDiff(c.Part("change"), p, lang, conversation, *changing)
+			}
 			ui.Flow(c.Part("options")).FillWidth().Gap(6).LineGap(6).Children(func() {
 				first := agentFirstAllow(request.Options)
 				for j, option := range request.Options {

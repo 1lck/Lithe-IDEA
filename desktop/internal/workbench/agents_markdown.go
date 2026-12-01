@@ -390,9 +390,9 @@ func (a *App) copyAgentText(text string) {
 }
 
 // endAgentChatFrame starts the work the conversation's paint asked for: coloring the code
-// blocks of the replies that are complete. The paint only notes them, as an After runs only
-// after a paint that delivers an event, and a reply that completes or scrolls into view comes
-// with none.
+// blocks of the replies that are complete, and comparing the file changes of the tool calls
+// shown (agents_diff.go). The paint only notes them, as an After runs only after a paint that
+// delivers an event, and a reply that completes or scrolls into view comes with none.
 func (a *App) endAgentChatFrame() {
 	v := &a.agentsView
 	queued := v.highlights
@@ -400,6 +400,7 @@ func (a *App) endAgentChatFrame() {
 	for _, md := range queued {
 		a.highlightAgentMarkdown(md)
 	}
+	a.flushAgentDiffs()
 }
 
 // highlightAgentMarkdown colors the reply's code blocks away from the window thread with the

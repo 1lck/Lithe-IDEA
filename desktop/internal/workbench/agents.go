@@ -103,6 +103,9 @@ type agentsState struct {
 	// highlights are the replies whose code blocks the paint found complete and uncolored,
 	// colored at the end of the paint (agents_markdown.go).
 	highlights []*agentMarkdown
+	// pendingDiffs are the file changes of tool calls the paint found not yet compared, compared
+	// in Core at the end of the paint (agents_diff.go).
+	pendingDiffs []agentDiffRequest
 	// nextTab is the last editor tab number given to a conversation (agents_tab.go).
 	nextTab int
 	// thumbs are what the attachment chips show of the paths attached
@@ -190,6 +193,13 @@ type agentConversation struct {
 	// worked line, by turn: a completed turn shows its work until then.
 	expanded map[uint64]bool
 	folded   map[uint64]bool
+	// diffs are the Core comparisons of the file changes tool calls carry, by the entry's serial;
+	// expandedOutput are the tool calls whose whole output is shown, and expandedDiff the
+	// permission requests whose change preview the user showed (true) or hid (false), absent
+	// while it follows its size (agents_diff.go).
+	diffs          map[uint64]*agentEntryDiff
+	expandedOutput map[uint64]bool
+	expandedDiff   map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime
@@ -347,6 +357,21 @@ func (conversation *agentConversation) pruneSelections() {
 	for serial := range conversation.expanded {
 		if !serials[serial] {
 			delete(conversation.expanded, serial)
+		}
+	}
+	for serial := range conversation.diffs {
+		if !serials[serial] {
+			delete(conversation.diffs, serial)
+		}
+	}
+	for serial := range conversation.expandedOutput {
+		if !serials[serial] {
+			delete(conversation.expandedOutput, serial)
+		}
+	}
+	for serial := range conversation.expandedDiff {
+		if !serials[serial] {
+			delete(conversation.expandedDiff, serial)
 		}
 	}
 }

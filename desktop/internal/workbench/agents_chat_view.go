@@ -731,7 +731,15 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		return
 	}
 	output := strings.TrimRight(entry.Output, "\n")
-	open := output != "" && conversation.expanded[entry.Serial]
+	// A call that changed a file opens into the change even without output.
+	hasBody := output != "" || entry.Diff != nil
+	open := hasBody && conversation.expanded[entry.Serial]
+	diff := a.ensureAgentEntryDiff(p, conversation, entry)
+	counts := func() {
+		if diff != nil && diff.ready {
+			a.agentDiffCounts(c, diff.file.Additions, diff.file.Deletions)
+		}
+	}
 	verb := agentStepVerb(lang, entry.ToolKind)
 	files := entry.Locations
 	if verb == "" || entry.ToolKind == "search" || entry.ToolKind == "fetch" {
@@ -754,8 +762,9 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 				for i, location := range files {
 					a.agentFilePill(c.KeyInt(i), p, dir, home, location)
 				}
+				counts()
 				a.agentToolState(c, lang, entry.Status)
-				if output != "" {
+				if hasBody {
 					button := a.agentRowHead(c.Part("output"), i18n.Shared(lang, "desktop.agents.step.output")).
 						Size(agentStepHeight, agentStepHeight).PadX(0).Justify(ui.Center).Tooltip(i18n.Shared(lang, "desktop.agents.step.output"))
 					button.Children(func() { a.agentChevron(c, open, 11) })
@@ -767,7 +776,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		} else {
 			ui.Row(c).FillWidth().Children(func() {
 				line := ui.Row(c).Height(agentStepHeight).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center)
-				if output != "" {
+				if hasBody {
 					line = a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
 				}
 				line.Children(func() {
@@ -777,31 +786,84 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 						ui.Icon(c, agentToolIcon(entry.ToolKind)).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
 					}
 					ui.Text(c, title).FontSize(agentStepFontSize).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					counts()
 					a.agentToolState(c, lang, entry.Status)
-					if output != "" {
+					if hasBody {
 						a.agentChevron(c, open, 11)
 					}
 				})
-				if output != "" && line.Clicked() {
+				if hasBody && line.Clicked() {
 					toggle()
 				}
 			})
 		}
-		if open {
+		if open && diff != nil {
+			a.agentToolDiffPreview(c.Part("diff"), p, lang, conversation, entry, diff, agentDiffPreviewHeight)
+		}
+		if open && output != "" {
 			a.agentStepCard(c).Children(func() {
 				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(7).Children(func() {
-					a.agentToolOutput(c, output)
+					a.agentToolOutput(c, lang, conversation, entry, output)
 				})
 			})
 		}
 	})
 }
 
-// agentToolOutput declares the last lines of a tool call's output, in the quiet monospaced text
-// of a step's card.
-func (a *App) agentToolOutput(c ui.C, output string) {
-	ui.Paragraph(c, strings.ReplaceAll(lastLines(output, agentToolOutputLines), "\t", "    "), agentToolOutputLines).
-		FontSize(agentCommandFontSize).LineHeight(agentCommandFontSize * 1.5).Mono().Color(a.colors.Subtle).FillWidth()
+// agentToolOutput declares a tool call's output in the quiet monospaced text of a step's card:
+// its last lines, or all of it in a bounded scroll once the user shows it, and under it a toggle
+// between the two for output longer than its last lines, and a button that copies all of it.
+func (a *App) agentToolOutput(c ui.C, lang i18n.Language, conversation *agentConversation, entry agents.Entry, output string) {
+	lines := strings.Count(output, "\n") + 1
+	long := lines > agentToolOutputLines
+	expanded := long && conversation.expandedOutput[entry.Serial]
+	text := func(c ui.C, value string, maxLines int) {
+		ui.Paragraph(c, strings.ReplaceAll(value, "\t", "    "), maxLines).
+			FontSize(agentCommandFontSize).LineHeight(agentCommandFontSize * 1.5).Mono().Color(a.colors.Subtle).FillWidth()
+	}
+	if expanded {
+		// Zero lines is no limit: the scroll bounds the whole output.
+		ui.Scroll(c.Part("output-scroll")).Scrollbars().FillWidth().MaxHeight(agentOutputScrollHeight).Children(func() {
+			text(c, output, 0)
+		})
+	} else {
+		text(c, lastLines(output, agentToolOutputLines), agentToolOutputLines)
+	}
+	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).PadSides(4, 0, 0, 0).Children(func() {
+		if long {
+			label, action := i18n.SharedFormat(lang, "desktop.agents.output.showAll", map[string]string{"lines": strconv.Itoa(lines)}), "agents.output.expand"
+			if expanded {
+				label, action = i18n.Shared(lang, "desktop.agents.output.collapse"), "agents.output.collapse"
+			}
+			if a.agentActionButton(c.Part("output-toggle"), label, agentOutputToggleIcon(expanded), true, "", false) {
+				serial, next := entry.Serial, !expanded
+				c.After(func() {
+					a.performed(action, surfaceButton)
+					if conversation.expandedOutput == nil {
+						conversation.expandedOutput = map[uint64]bool{}
+					}
+					if next {
+						conversation.expandedOutput[serial] = true
+					} else {
+						delete(conversation.expandedOutput, serial)
+					}
+				})
+			}
+		}
+		ui.Spacer(c)
+		if a.agentActionButton(c.Part("output-copy"), i18n.Shared(lang, "desktop.agents.output.copy"), icons.Copy, false, "", false) {
+			c.After(func() { a.copyAgentText(output) })
+		}
+	})
+}
+
+// agentOutputToggleIcon is the icon of the toggle that shows a tool call's whole output, or its
+// last lines again.
+func agentOutputToggleIcon(expanded bool) gfx.Icon {
+	if expanded {
+		return icons.ChevronUp
+	}
+	return icons.ChevronDown
 }
 
 // agentCommandCard declares a command the agent ran on its turn's rail: a step that says it ran
@@ -858,7 +920,7 @@ func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversat
 			if output != "" {
 				ui.Column(c).FillWidth().Height(1).Background(tones.line)
 				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadSides(7, 10, 9, 10).Children(func() {
-					a.agentToolOutput(c, output)
+					a.agentToolOutput(c, lang, conversation, entry, output)
 				})
 			}
 		})
@@ -1128,20 +1190,32 @@ func agentDuration(lang i18n.Language, took time.Duration) string {
 }
 
 // agentChangedFiles lists the files the tool calls among entries changed, each once, in the
-// order they were first changed; a relative path is joined to dir (agentFileDir).
+// order they were first changed; a relative path is joined to dir (agentFileDir). A call that
+// carries a file change changed its file, whatever its kind.
 func agentChangedFiles(dir string, entries []agents.Entry) []string {
 	var files []string
 	seen := map[string]bool{}
-	for _, entry := range entries {
-		if entry.Kind != agents.EntryTool || !agentChangesFiles(entry.ToolKind) {
-			continue
-		}
-		for _, location := range entry.Locations {
-			path := agentFilePath(dir, location.Path)
-			if path != "" && !seen[path] {
+	add := func(path string) {
+		if path = agentFilePath(dir, path); path != "" {
+			path = filepath.Clean(path)
+			if !seen[path] {
 				seen[path] = true
 				files = append(files, path)
 			}
+		}
+	}
+	for _, entry := range entries {
+		if entry.Kind != agents.EntryTool {
+			continue
+		}
+		if entry.Diff != nil && entry.Diff.Path != "" {
+			add(entry.Diff.Path)
+		}
+		if !agentChangesFiles(entry.ToolKind) {
+			continue
+		}
+		for _, location := range entry.Locations {
+			add(location.Path)
 		}
 	}
 	return files
@@ -1152,7 +1226,8 @@ func agentChangedFiles(dir string, entries []agents.Entry) []string {
 // prompt, send that prompt again, and when the turn ended.
 func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, row agentRow) {
 	t := conversation.transcript
-	files := agentChangedFiles(agentFileDir(p, conversation), t.Entries[row.from:row.from+row.count])
+	turnEntries := t.Entries[row.from : row.from+row.count]
+	files := agentChangedFiles(agentFileDir(p, conversation), turnEntries)
 	reply := t.Entries[row.entry].Text
 	tones := a.agentTones()
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
@@ -1170,15 +1245,26 @@ func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversati
 						break
 					}
 					shown := agentShownPath(p, path)
-					file := ui.ButtonBase(c.KeyInt(i), shown).FillWidth().Height(29).PadX(10).Gap(8).Items(ui.Center).Justify(ui.Start).
-						Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).Tooltip(path)
-					file.Children(func() {
-						ui.Icon(c, icons.FileCode).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
-						ui.Text(c, shown).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					added, deleted, counted := a.agentFileDiffStats(p, conversation, turnEntries, path)
+					fc := c.KeyInt(i)
+					ui.Row(fc).FillWidth().Height(29).PadSides(0, 6, 0, 0).Gap(4).Items(ui.Center).Children(func() {
+						file := ui.ButtonBase(fc.Part("diff"), shown).Grow(1).Shrink(1).MinWidth(0).Height(29).PadX(10).Gap(8).
+							Items(ui.Center).Justify(ui.Start).Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+							Tooltip(i18n.Shared(lang, "desktop.agents.diff.open") + " · " + path)
+						file.Children(func() {
+							ui.Icon(fc, icons.FileCode).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
+							ui.Text(fc, shown).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+							if counted {
+								a.agentDiffCounts(fc, added, deleted)
+							}
+						})
+						if file.Clicked() {
+							fc.After(func() { a.openAgentChangedFileDiff(p, conversation, path, files) })
+						}
+						if a.agentActionButton(fc.Part("open-file"), i18n.Shared(lang, "desktop.agents.diff.openFile"), icons.ArrowUpRight, false, "", false) {
+							fc.After(func() { a.openAgentFile(p, path, 0) })
+						}
 					})
-					if file.Clicked() {
-						c.After(func() { a.openAgentFile(p, path, 0) })
-					}
 				}
 			})
 		}

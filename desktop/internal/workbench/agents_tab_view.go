@@ -718,7 +718,7 @@ func (a *App) agentInspectorBody(c ui.C, p *project, conversation *agentConversa
 			}
 			home, _ := os.UserHomeDir()
 			for i, path := range files {
-				a.agentInspectorFile(c.KeyInt(i), p, agentHomePath(agentShownPath(p, path), home), path)
+				a.agentInspectorFile(c.KeyInt(i), p, conversation, agentHomePath(agentShownPath(p, path), home), path, files)
 			}
 		})
 		usage, hasContext := agentContextFraction(t.Usage)
@@ -809,19 +809,29 @@ func (a *App) agentInspectorPlan(c ui.C, conversation *agentConversation) {
 	})
 }
 
-// agentInspectorFile declares a file the session changed, named as shown, which opens it.
-func (a *App) agentInspectorFile(c ui.C, p *project, shown, path string) {
+// agentInspectorFile declares a file the session changed, named as shown, with the lines its
+// changes added and deleted once Core compared them: a click opens its change in a Diff tab, and
+// the button at its end opens the file. The Diff tab steps through allFiles.
+func (a *App) agentInspectorFile(c ui.C, p *project, conversation *agentConversation, shown, path string, allFiles []string) {
 	tones := a.agentTones()
-	ui.Column(c).FillWidth().Radius(9).Border(1, tones.line).Background(a.colors.Editor).Clip().Children(func() {
+	lang := a.language()
+	added, deleted, counted := a.agentFileDiffStats(p, conversation, conversation.transcript.Entries, path)
+	ui.Row(c).FillWidth().Radius(9).Border(1, tones.line).Background(a.colors.Editor).Clip().PadSides(0, 4, 0, 0).Gap(2).
+		Items(ui.Center).Children(func() {
 		focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-		head := ui.ButtonBase(c.Part("open"), shown).FillWidth().PadSides(6, 9, 6, 9).Gap(5).Items(ui.Center).
+		head := ui.ButtonBase(c.Part("open"), shown).Grow(1).Shrink(1).MinWidth(0).PadSides(6, 9, 6, 9).Gap(5).Items(ui.Center).
 			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(shown)
+			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(i18n.Shared(lang, "desktop.agents.diff.open") + " · " + shown)
 		head.Children(func() {
 			ui.Text(c, shown).Mono().FontSize(11.5).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			ui.Icon(c, icons.ArrowUpRight).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
+			if counted {
+				a.agentDiffCounts(c, added, deleted)
+			}
 		})
 		if head.Clicked() {
+			c.After(func() { a.openAgentChangedFileDiff(p, conversation, path, allFiles) })
+		}
+		if a.agentActionButton(c.Part("open-file"), i18n.Shared(lang, "desktop.agents.diff.openFile"), icons.ArrowUpRight, false, "", false) {
 			c.After(func() { a.openAgentFile(p, path, 0) })
 		}
 	})
@@ -835,7 +845,8 @@ func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 	lang := a.language()
 	tones := a.agentTones()
 	t := conversation.transcript
-	files := len(agentChangedFiles(agentFileDir(a.project, conversation), t.Entries))
+	changed := agentChangedFiles(agentFileDir(a.project, conversation), t.Entries)
+	files := len(changed)
 	title := i18n.Shared(lang, "desktop.agents.overview.title")
 	hit := ui.ID(c.Part("overview-hit"))
 	ui.Column(c).Absolute().Top(14).Right(18).Width(agentOverviewWidth).Radius(12).Background(a.colors.Ground).
@@ -849,7 +860,13 @@ func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 			reviews = i18n.Shared(lang, "desktop.agents.overview.reviewsOne")
 		}
 		if a.agentOverviewRow(c.Part("reviews"), icons.Pencil, reviews, "", false) {
-			c.After(show)
+			// With changes, Review opens the first one's diff; Files lists them all.
+			if len(changed) > 0 {
+				p := a.project
+				c.After(func() { a.openAgentChangedFileDiff(p, conversation, changed[0], changed) })
+			} else {
+				c.After(show)
+			}
 		}
 		if done, total := agentPlanProgress(conversation); total > 0 {
 			plan := i18n.SharedFormat(lang, "desktop.agents.overview.plan", map[string]string{"done": strconv.Itoa(done), "total": strconv.Itoa(total)})

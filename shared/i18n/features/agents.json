@@ -2243,6 +2243,90 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.diff.open",
+      "description": "Button that opens the change an agent made to a file in the diff viewer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.openFile",
+      "description": "Button and tooltip that opens a file an agent changed in the editor instead of its diff",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.showPreview",
+      "description": "Toggle in a permission request that shows the change the tool call is about to make",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.hidePreview",
+      "description": "Toggle in a permission request that hides the change preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.loading",
+      "description": "Shown while the change a tool call makes is being compared",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.truncated",
+      "description": "Note under a shortened change preview; shown and total are line counts",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "shown": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.diff.before",
+      "description": "Label of the left side of an agent change in the diff viewer: the file before the change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.after",
+      "description": "Label of the right side of an agent change in the diff viewer: the file after the change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.output.showAll",
+      "description": "Button under a shortened tool output that shows all of it; lines is its line count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "lines": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.output.collapse",
+      "description": "Button under an expanded tool output that shortens it again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.output.copy",
+      "description": "Button that copies the whole output of a tool call",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2535,7 +2619,18 @@
       "desktop.agents.alert.permissionTitle": "{agent} is waiting for permission",
       "desktop.agents.alert.questionTitle": "{agent} needs your answer",
       "desktop.agents.alert.open": "Review now",
-      "desktop.agents.alert.dismiss": "Dismiss"
+      "desktop.agents.alert.dismiss": "Dismiss",
+      "desktop.agents.diff.open": "View diff",
+      "desktop.agents.diff.openFile": "Open file",
+      "desktop.agents.diff.showPreview": "Show diff",
+      "desktop.agents.diff.hidePreview": "Hide diff",
+      "desktop.agents.diff.loading": "Computing diff…",
+      "desktop.agents.diff.truncated": "Showing first {shown} of {total} changed lines",
+      "desktop.agents.diff.before": "Before",
+      "desktop.agents.diff.after": "After",
+      "desktop.agents.output.showAll": "Show full output ({lines} lines)",
+      "desktop.agents.output.collapse": "Collapse output",
+      "desktop.agents.output.copy": "Copy output"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2826,7 +2921,18 @@
       "desktop.agents.alert.permissionTitle": "{agent} 正在等待权限审批",
       "desktop.agents.alert.questionTitle": "{agent} 正在等待你回答问题",
       "desktop.agents.alert.open": "前往处理",
-      "desktop.agents.alert.dismiss": "忽略"
+      "desktop.agents.alert.dismiss": "忽略",
+      "desktop.agents.diff.open": "查看差异",
+      "desktop.agents.diff.openFile": "打开文件",
+      "desktop.agents.diff.showPreview": "查看变更",
+      "desktop.agents.diff.hidePreview": "收起变更",
+      "desktop.agents.diff.loading": "正在计算差异…",
+      "desktop.agents.diff.truncated": "已显示前 {shown} 行（共 {total} 行变更）",
+      "desktop.agents.diff.before": "修改前",
+      "desktop.agents.diff.after": "修改后",
+      "desktop.agents.output.showAll": "展开完整输出（共 {lines} 行）",
+      "desktop.agents.output.collapse": "收起输出",
+      "desktop.agents.output.copy": "复制输出"
     }
   }
 }
