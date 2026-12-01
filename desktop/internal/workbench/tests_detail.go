@@ -109,7 +109,7 @@ func (a *App) testCaseDetail(c ui.C, p *project, s *testState, test core.BuildTe
 			ui.Paragraph(c, empty, 0).FillWidth().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 		ui.Divider(c)
-		a.testDetailActions(c, p, s, test.Project, test.Suite, test.Case, canOpenTestCase(test), func() {
+		a.testDetailActions(c, p, s, test.Project, test.Suite, test.Case, test.Status != "passed" && canOpenTestCase(test), func() {
 			a.openTestCase(c, p, test, surfaceButton)
 		})
 	})
@@ -158,7 +158,7 @@ func (a *App) testDetailActions(c ui.C, p *project, s *testState, projectName, s
 	if caseName != "" {
 		filter, label = "case", t.RerunCase
 	}
-	canRerun := (caseName != "" || suite != "") && buildTestDeclaresFilter(p.testRerunInstance(), filter)
+	canRerun := (caseName != "" || suite != "") && p.canRerunTestFilter(filter)
 	if !canJump && !canRerun {
 		return
 	}

@@ -1030,6 +1030,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionDebugAttach")
 	case "debug.start":
 		return i18n.Shared(language, "desktop.marketplace.permissionDebugStart")
+	case "tests.start":
+		return i18n.Shared(language, "desktop.marketplace.permissionTestsStart")
 	case "run.start":
 		return i18n.Shared(language, "desktop.marketplace.permissionRunStart")
 	case "terminal.create":

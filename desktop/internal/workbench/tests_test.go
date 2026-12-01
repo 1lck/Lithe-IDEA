@@ -80,13 +80,7 @@ func testsHarness(t *testing.T) *harness {
 	}
 	preferences := store.At(dir)
 	pluginRoot := t.TempDir()
-	installed := filepath.Join(pluginRoot, "dev.lithe.test.tests-panel", "1.0.0")
-	if err := os.MkdirAll(installed, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(testsPanelManifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	installTestsPanelPlugin(t, pluginRoot)
 	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.tests-panel", true); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +91,17 @@ func testsHarness(t *testing.T) *harness {
 		Store:        preferences,
 		Languages:    []string{"zh-Hans"},
 	})
+}
+
+func installTestsPanelPlugin(t *testing.T, pluginRoot string) {
+	t.Helper()
+	installed := filepath.Join(pluginRoot, "dev.lithe.test.tests-panel", "1.0.0")
+	if err := os.MkdirAll(installed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(testsPanelManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // installTestRunner links the running test binary into the fixture workspace.

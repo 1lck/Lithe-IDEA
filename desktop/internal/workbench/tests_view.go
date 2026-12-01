@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -46,10 +47,15 @@ func (a *App) testsView(c ui.C, p *project) {
 	// A run the Build window started can be repeated even when no instance offers the
 	// workspace scope.
 	available := instance != nil || s.last != nil
+	runnerEnded := s.last != nil && s.last.source != nil && s.last.source.Runner != "" && !s.last.source.Live()
+	waitingForCallback := s.feedback && s.last != nil && s.last.source != nil && s.last.source.Live()
 	ui.Row(c).Fill().Clip().Background(a.colors.Editor).Children(func() {
-		a.testToolbar(c, p, s, instance, available)
+		a.testToolbar(c, p, s, instance, available && !runnerEnded && !waitingForCallback)
 		ui.Divider(c)
 		ui.Column(c.Part("body")).FillHeight().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			if runnerEnded {
+				ui.Text(c, a.text.Tests.SessionEnded).FillWidth().Shrink(0).PadX(10).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().EllipsisTooltip(true)
+			}
 			a.testBody(c, p, s, available)
 		})
 	})
@@ -68,10 +74,11 @@ func (a *App) testToolbar(c ui.C, p *project, s *testState, instance *buildInsta
 		if a.runToolButton(c.Part("rerun"), label, icon, a.colors.Success, s.running || !available) {
 			c.After(func() { a.rerunTests(p) })
 		}
-		if a.runToolButton(c.Part("stop"), t.Stop, icons.Square, a.theme.Danger, s.operation == nil || s.stopping) {
+		if a.runToolButton(c.Part("stop"), t.Stop, icons.Square, a.theme.Danger, !s.running || s.stopping) {
 			c.After(func() { a.stopTests(p) })
 		}
-		if instance != nil && s.last != nil && s.last.scope() != "workspace" {
+		// A plugin rerun returns to its session even when it used the default instance.
+		if last := s.last; instance != nil && last != nil && (last.source != nil || last.instanceID != instance.ID || last.scope() != "workspace") {
 			if a.runToolButton(c.Part("all"), t.RunAll, icons.ListChecks, a.colors.Text, s.running) {
 				c.After(func() { a.runTests(p) })
 			}
@@ -101,6 +108,9 @@ func (a *App) testBody(c ui.C, p *project, s *testState, available bool) {
 	case s.running:
 		a.testRunningSummary(c, s)
 		ui.Progress(c, 0).Indeterminate().FillWidth().Height(testBarHeight).Shrink(0)
+		if s.last != nil && s.last.source != nil && s.last.source.Runner != "" {
+			a.testOutput(c, p)
+		}
 		a.panelMessage(c, t.ResultsAfterRun, a.colors.Subtle)
 	default:
 		if s.status != "" {
@@ -408,6 +418,11 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 	test := s.results.Tests[spec.index]
 	icon, tint := a.testStatusMark(test.Status)
 	element = element.PadLeft(8 + testRowIndent)
+	if test.Path != "" && (test.Status == "failed" || test.Status == "error") {
+		element.Tooltip(a.text.Tests.OpenLocation)
+	} else if canOpenTestCase(test) {
+		element.Tooltip(i18n.Shared(a.language(), "git.jumpToSource"))
+	}
 	name := ui.Text(c, test.Case).Grow(1).Shrink(1).MinWidth(0).FontSize(12.5).Ellipsis()
 	ui.Icon(c, icon).Size(testRowIcon, testRowIcon).Shrink(0).Color(tint)
 	if _, _, skipped := testStatusClass(test.Status); skipped {
@@ -470,7 +485,7 @@ func (a *App) testRowMenu(c ui.C, p *project, s *testState, element ui.Box, proj
 	if caseName != "" {
 		filter = "case"
 	}
-	canRerun := (caseName != "" || suite != "") && buildTestDeclaresFilter(p.testRerunInstance(), filter)
+	canRerun := (caseName != "" || suite != "") && p.canRerunTestFilter(filter)
 	if !canJump && !canRerun {
 		return
 	}
@@ -503,7 +518,18 @@ func (a *App) openTestCase(c ui.C, p *project, test core.BuildTestCase, surface 
 			line = *test.Line - 1
 		}
 		path := resolveTestCasePath(p.root, test.Project, test.Path)
-		c.After(func() { a.openFileAtPosition(p, path, line, 0) })
+		if last := p.tests.last; last != nil && last.source != nil {
+			c.After(func() {
+				// The shared opener resolves links before opening a plugin-supplied location.
+				opener := pluginPageHost{a: a, project: p}
+				if err := opener.OpenFile(path, line+1, 1); err != nil {
+					a.operationRejected("tests.openSource", "location_unavailable")
+					a.openTestSource(p, test.Suite, test.Case)
+				}
+			})
+		} else {
+			c.After(func() { a.openFileAtPosition(p, path, line, 0) })
+		}
 		return
 	}
 	if test.Case != "" || test.Suite != "" {
@@ -564,17 +590,46 @@ func (p *project) testRerunInstance() *buildInstance {
 		return nil
 	}
 	if p.tests.last != nil {
-		if instance := p.buildInstanceByID(p.tests.last.instanceID); instance != nil {
+		instance := p.buildInstanceByID(p.tests.last.instanceID)
+		if instance != nil || p.tests.last.source != nil {
 			return instance
 		}
 	}
 	return p.testInstance()
 }
 
+func (p *project) canRerunTestFilter(filter string) bool {
+	if last := p.tests.last; last != nil && last.source != nil {
+		if last.source.Runner != "" {
+			return !p.tests.feedback && last.source.Live() && slices.Contains(last.source.Filters, filter)
+		}
+		if p.tests.feedback && last.source.Live() {
+			return false
+		}
+	}
+	return buildTestDeclaresFilter(p.testRerunInstance(), filter)
+}
+
 // rerunTestRow runs the selected suite or test case from the Tests result tree when the build
 // instance declares support for that filter.
 func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
 	if p == nil || p.tests.running {
+		return
+	}
+	if last := p.tests.last; last != nil && last.source != nil && last.source.Runner != "" {
+		filter := "suite"
+		if caseName != "" {
+			filter = "case"
+		}
+		if !p.canRerunTestFilter(filter) {
+			return
+		}
+		selection := *last
+		selection.suite, selection.caseName = suite, caseName
+		if projectName != "" {
+			selection.runnerProject = projectName
+		}
+		a.startTests(p, selection)
 		return
 	}
 	instance := p.testRerunInstance()
@@ -602,14 +657,20 @@ func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
 		projectSel = p.tests.last.project
 		targetSel = p.tests.last.target
 	}
-	a.startTests(p, testSelection{
-		instanceID: instance.ID,
-		project:    projectSel,
-		target:     targetSel,
-		suite:      suite,
-		caseName:   caseName,
-		projects:   buildModelProjectPaths(instance.Model),
-	})
+	var selection testSelection
+	if p.tests.last != nil && p.tests.last.instanceID == instance.ID {
+		selection = *p.tests.last
+	}
+	if selection.target != nil && selection.project != nil && projectSel != nil && selection.project.Path == projectSel.Path {
+		targetSel = selection.target
+	}
+	selection.instanceID = instance.ID
+	selection.project = projectSel
+	selection.target = targetSel
+	selection.suite = suite
+	selection.caseName = caseName
+	selection.projects = buildModelProjectPaths(instance.Model)
+	a.rerunTestSelection(p, selection)
 }
 
 // testStatusMark is the icon and tint of a normalized case status.
