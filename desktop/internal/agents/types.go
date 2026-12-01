@@ -77,12 +77,13 @@ func contains(values []string, want string) bool {
 
 // LiveSession is one session Core runs.
 type LiveSession struct {
-	Session            string   `json:"session"`
-	PluginID           string   `json:"pluginID"`
-	AgentID            string   `json:"agentID"`
-	ActiveTurn         uint64   `json:"activeTurn,omitempty"`
-	AgentSessionID     string   `json:"agentSessionID,omitempty"`
-	PendingPermissions []string `json:"pendingPermissions"`
+	Session            string           `json:"session"`
+	PluginID           string           `json:"pluginID"`
+	AgentID            string           `json:"agentID"`
+	ActiveTurn         uint64           `json:"activeTurn,omitempty"`
+	AgentSessionID     string           `json:"agentSessionID,omitempty"`
+	PendingPermissions []string         `json:"pendingPermissions"`
+	Interaction        InteractionState `json:"interaction"`
 }
 
 // StartRequest is agents.start's payload.
@@ -104,6 +105,9 @@ type StartRequest struct {
 // EventBatch is agents.waitEvents' answer.
 type EventBatch struct {
 	Events []SessionEvent `json:"events"`
+	// Recoveries survive replay eviction until the owning window restores and
+	// acknowledges them. Their sequence may precede Next or the current cursor.
+	Recoveries []SessionEvent `json:"recoveries,omitempty"`
 	// Next is the sequence to pass as after to the next wait.
 	Next   uint64 `json:"next"`
 	Missed bool   `json:"missed"`
@@ -122,6 +126,12 @@ type SessionEvent struct {
 // exited.
 type Event struct {
 	Kind string `json:"kind"`
+	InteractionState
+	Input    string       `json:"input,omitempty"`
+	Content  *QueuedInput `json:"content,omitempty"`
+	Accepted bool         `json:"accepted,omitempty"`
+	Request  string       `json:"request,omitempty"`
+	Method   string       `json:"method,omitempty"`
 
 	AgentSessionID string `json:"agentSessionID,omitempty"`
 	Model          string `json:"model,omitempty"`
@@ -170,6 +180,60 @@ type Event struct {
 	AgentID  string `json:"agentID,omitempty"`
 	Mode     string `json:"mode,omitempty"`
 	Resume   string `json:"resume,omitempty"`
+}
+
+// InteractionState is Core's projection of the actions available now. The desktop only
+// presents it; queue order, stopping and answer eligibility belong to Core.
+type InteractionState struct {
+	ActiveTurn uint64            `json:"activeTurn"`
+	CanPrompt  bool              `json:"canPrompt"`
+	CanSteer   bool              `json:"canSteer"`
+	CanQueue   bool              `json:"canQueue"`
+	CanStop    bool              `json:"canStop"`
+	Stopping   bool              `json:"stopping"`
+	Paused     bool              `json:"paused"`
+	Queue      []QueuedInput     `json:"queue"`
+	Questions  []QuestionRequest `json:"questions"`
+	Steering   *QueuedInput      `json:"steering"`
+	Answering  []string          `json:"answering"`
+}
+
+// QueuedInput is user content Core keeps until dispatch or removal.
+type QueuedInput struct {
+	ID          string            `json:"id"`
+	Text        string            `json:"text"`
+	Attachments []InputAttachment `json:"attachments"`
+}
+
+type InputAttachment struct {
+	Path string `json:"path"`
+}
+
+type QuestionRequest struct {
+	Turn      uint64     `json:"turn"`
+	Request   string     `json:"request"`
+	Questions []Question `json:"questions"`
+}
+
+type Question struct {
+	ID        string           `json:"id"`
+	Title     string           `json:"title"`
+	Text      string           `json:"text"`
+	Options   []QuestionOption `json:"options"`
+	Multiple  bool             `json:"multiple"`
+	AllowText bool             `json:"allowText"`
+}
+
+type QuestionOption struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+type QuestionAnswer struct {
+	Question string   `json:"question"`
+	Options  []string `json:"options,omitempty"`
+	Text     string   `json:"text"`
 }
 
 // ConfigOption is a setting of a session the user may change, as its backend last reported it.

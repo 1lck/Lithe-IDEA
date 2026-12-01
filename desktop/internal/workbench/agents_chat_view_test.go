@@ -485,6 +485,76 @@ func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	}
 }
 
+// supplementedTurn has two reply spans in one completed turn, separated by confirmed input.
+func supplementedTurn() *agentConversation {
+	conversation := sampleAgentConversation()
+	t := conversation.transcript
+	t.AddPrompt("Review the refund code", "/work/refund.go")
+	t.PromptAccepted(1)
+	for _, event := range []agents.Event{
+		{Kind: "message", Turn: 1, Role: "thought", MessageID: "thought-1", Text: "Inspect the code"},
+		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply-1", Text: "First approach"},
+		{Kind: "inputResolved", Turn: 1, Accepted: true, Content: &agents.QueuedInput{ID: "input-1", Text: "Focus on rounding"}},
+		{Kind: "message", Turn: 1, Role: "thought", MessageID: "thought-2", Text: "Check rounding"},
+		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply-2", Text: "Revised approach"},
+		{Kind: "turnEnded", Turn: 1, Reason: "completed"},
+	} {
+		t.Apply(event)
+	}
+	return conversation
+}
+
+func TestAgentRegenerateUsesOpeningPromptAfterSupplement(t *testing.T) {
+	conversation := supplementedTurn()
+	if prompt := conversation.lastPrompt(); prompt < 0 || conversation.transcript.Entries[prompt].Text != "Review the refund code" {
+		t.Fatal("regenerate chose the supplement instead of the opening prompt")
+	}
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.clickNamed("Regenerate")
+	h.settleUntil("the opening prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
+	var prompt struct {
+		Text        string                   `json:"text"`
+		Attachments []agents.InputAttachment `json:"attachments"`
+	}
+	if err := json.Unmarshal(kernel.sent("agents.prompt")[0], &prompt); err != nil {
+		t.Fatal(err)
+	}
+	if prompt.Text != "Review the refund code" || len(prompt.Attachments) != 1 || prompt.Attachments[0].Path != "/work/refund.go" {
+		t.Fatalf("regenerated prompt = %+v", prompt)
+	}
+}
+
+func TestAgentCopyReplyWithBothSupplementSpansVisible(t *testing.T) {
+	conversation := supplementedTurn()
+	h, _ := showAgentConversationWith(t, conversation)
+	var copies []gfx.Hit
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == "Copy reply" && !hit.IsLabel && !hit.ID.IsZero() {
+			copies = append(copies, hit)
+		}
+	}
+	if len(copies) != 2 {
+		t.Fatalf("visible copy controls = %d, want both reply spans", len(copies))
+	}
+	first := copies[0]
+	if copies[1].Bounds.Y < first.Bounds.Y {
+		first = copies[1]
+	}
+	h.click(center(first.Bounds))
+	h.settleChain()
+	if got := h.driver.Clipboard(); got != "First approach" {
+		t.Fatalf("copied first reply = %q", got)
+	}
+	seen := map[int]bool{}
+	for i := range conversation.rows {
+		key := conversation.rowKey(i)
+		if seen[key] {
+			t.Fatalf("row %d repeats key %d across supplement spans", i, key)
+		}
+		seen[key] = true
+	}
+}
+
 // The switcher of the tool window's bar lists every conversation and shows the one picked.
 func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 	first := sampleAgentConversation()
