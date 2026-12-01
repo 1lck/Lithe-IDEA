@@ -83,7 +83,7 @@ func (a *App) chromeTooltip(i int, label string) string {
 	if id == "" {
 		return label
 	}
-	keys := a.settings.Keymap.Label(id)
+	keys := a.settings.Keymap.Label(a.text, id)
 	if keys == "" {
 		return label
 	}
@@ -501,7 +501,7 @@ func (a *App) hiddenToolWindowRow(c ui.C, i int) (ui.Box, bool) {
 		}
 		ui.Text(c, label).Grow(1).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis()
 		if it.panel {
-			if keys := a.settings.Keymap.Label(toolCommandPrefix + it.id); keys != "" {
+			if keys := a.settings.Keymap.Label(a.text, toolCommandPrefix+it.id); keys != "" {
 				ui.Text(c, keys).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 			}
 		}

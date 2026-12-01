@@ -21,15 +21,15 @@ func (a *App) actionIcon(icon actionicons.Icon) gfx.Icon {
 	return actionicons.For(icon, a.colors.Dark)
 }
 
-// withCommandKeys shows on item the first chord the user's keymap gives the catalog action id,
-// so the menu shows the keys that run the action now, a changed binding included. An action
-// without a chord shows none.
+// withCommandKeys shows on item the first key chord the user's keymap gives the catalog action
+// id, so the menu shows the keys that run the action now, a changed binding included. An action
+// without a key chord shows none: a menu names keys, so a mouse binding is left out.
 func (a *App) withCommandKeys(item ui.MenuItem, id string) ui.MenuItem {
 	action, ok := shortcuts.Find(id)
 	if !ok {
 		return item
 	}
-	chords := a.settings.Keymap.Effective(action)
+	chords := shortcuts.KeyChords(a.settings.Keymap.Effective(action))
 	if len(chords) == 0 {
 		return item
 	}

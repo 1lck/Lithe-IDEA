@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
@@ -39,13 +40,13 @@ func TestLabelFollowsUserOverride(t *testing.T) {
 	if !ok {
 		t.Fatal("search.files is not registered")
 	}
-	if got, want := overrides.Label("search.files"), Keycaps(action.Defaults[0]); got != want {
+	if got, want := overrides.Label(i18n.For(i18n.English), "search.files"), Keycaps(action.Defaults[0]); got != want {
 		t.Fatalf("default label = %q, want %q", got, want)
 	}
 
 	changed := chord(keymap.Primary|gfx.ModifierAlt, "x")
 	overrides = overrides.With("search.files", []keymap.Chord{changed})
-	if got, want := overrides.Label("search.files"), Keycaps(changed); got != want {
+	if got, want := overrides.Label(i18n.For(i18n.English), "search.files"), Keycaps(changed); got != want {
 		t.Fatalf("overridden label = %q, want %q", got, want)
 	}
 }

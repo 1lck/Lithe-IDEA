@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -156,25 +157,124 @@ func TestKeymapRestoreReportsOccupiedDefault(t *testing.T) {
 // Search Everywhere's row on the Keymap page shows the Double Shift gesture beside its
 // chords, and the filter finds the action by the gesture.
 func TestKeymapShowsTheDoubleShiftGestureOfSearchEverywhere(t *testing.T) {
-	action, ok := shortcuts.Find("search.everywhere")
-	if !ok || action.Gesture != shortcuts.DoubleShiftLabel() {
-		t.Fatalf("search.everywhere has gesture %q, want %q", action.Gesture, shortcuts.DoubleShiftLabel())
-	}
 	w := newWindow(NewController(Options{}), Values{})
+	action, ok := shortcuts.Find("search.everywhere")
+	gesture := action.GestureText(w.text)
+	if !ok || gesture != shortcuts.DoubleShiftLabel() {
+		t.Fatalf("search.everywhere has gesture %q, want %q", gesture, shortcuts.DoubleShiftLabel())
+	}
 	w.sess.page = pageKeymap
 	// Filtering by the gesture brings the row into view.
-	w.keymap.query.SetText(action.Gesture)
+	w.keymap.query.SetText(gesture)
 	d := openWindow(t, w)
 	d.pump()
 	row := d.hit(action.Title(w.text)).Bounds
 	found := false
 	for _, label := range d.driver.Snapshot().Labels {
 		mid := label.Bounds.Y + label.Bounds.Height/2
-		if label.Value == action.Gesture && mid >= row.Y && mid <= row.Y+row.Height {
+		if label.Value == gesture && mid >= row.Y && mid <= row.Y+row.Height {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("no %q in the row of %s", action.Gesture, action.ID)
+		t.Fatalf("no %q in the row of %s", gesture, action.ID)
+	}
+}
+
+// pressOn presses and releases button in the middle of hit, holding modifier when it is not zero.
+func (d *windowDriver) pressOn(hit gfx.Hit, button gfx.PointerButton, modifier gfx.Key) {
+	d.t.Helper()
+	x, y := hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2
+	if modifier != 0 {
+		if err := d.driver.KeyDown(modifier, ""); err != nil {
+			d.t.Fatal(err)
+		}
+	}
+	if err := d.driver.Press(x, y, button); err != nil {
+		d.t.Fatal(err)
+	}
+	if err := d.driver.Release(x, y, button); err != nil {
+		d.t.Fatal(err)
+	}
+	if modifier != 0 {
+		if err := d.driver.KeyUp(modifier, ""); err != nil {
+			d.t.Fatal(err)
+		}
+	}
+	d.pump()
+}
+
+// The recorder takes a middle or side mouse button pressed on it with a modifier, and shows
+// the chord in the window's language. The button alone stays with the built-in gestures, so
+// it is refused with the reason, and the primary button records nothing.
+func TestKeymapRecordsAMouseButtonWithAModifier(t *testing.T) {
+	action, _ := unboundAction(t)
+	var set []shortcuts.Overrides
+	w := newWindow(NewController(Options{SetKeymap: func(value shortcuts.Overrides) { set = append(set, value) }}), Values{})
+	w.sess.page = pageKeymap
+	d := openWindow(t, w)
+	d.pump()
+
+	d.clickHit(d.rowControl(action, w.text.Keymap.Add))
+	d.pump()
+	recorder := d.rowControl(action, w.text.Keymap.Recording)
+
+	d.pressOn(recorder, gfx.PointerButtonPrimary, 0)
+	if len(set) != 0 || w.keymap.recording != action.ID {
+		t.Fatalf("a primary click recorded %+v, recording %q", set, w.keymap.recording)
+	}
+
+	d.pressOn(recorder, gfx.PointerButtonBack, 0)
+	if len(set) != 0 || w.keymap.recording != action.ID || w.keymap.message != w.text.Keymap.MouseNeedsModifier {
+		t.Fatalf("plain back button: writes %+v, recording %q, message %q", set, w.keymap.recording, w.keymap.message)
+	}
+
+	d.pressOn(recorder, gfx.PointerButtonBack, gfx.KeyControlLeft)
+	want := keymap.Chord{Modifiers: gfx.ModifierControl, Button: gfx.PointerButtonBack}
+	if len(set) != 1 || !slices.Equal(set[0].Effective(action), []keymap.Chord{want}) {
+		t.Fatalf("Control+back: writes %+v, want %s bound to %s", set, shortcuts.Encode(want), action.ID)
+	}
+	if w.keymap.recording != "" {
+		t.Fatalf("still recording %q after a mouse chord was taken", w.keymap.recording)
+	}
+	d.pump()
+	text := shortcuts.Text(w.text, want)
+	row := d.hit(action.Title(w.text)).Bounds
+	found := false
+	for _, label := range d.driver.Snapshot().Labels {
+		mid := label.Bounds.Y + label.Bounds.Height/2
+		if label.Value == text && mid >= row.Y && mid <= row.Y+row.Height {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no %q in the row of %s", text, action.ID)
+	}
+}
+
+// Close Tab, Back and Forward show their built-in mouse gestures as fixed chips.
+func TestKeymapShowsTheBuiltInMouseGestures(t *testing.T) {
+	first := newWindow(NewController(Options{}), Values{})
+	openWindow(t, first).pump()
+	for _, id := range []string{shortcuts.CloseTab, shortcuts.NavigateBack, shortcuts.NavigateForward} {
+		action, _ := shortcuts.Find(id)
+		gesture := action.GestureText(first.text)
+		// Filtering by the gesture brings the row into view.
+		w := newWindow(NewController(Options{}), Values{})
+		w.sess.page = pageKeymap
+		w.keymap.query.SetText(gesture)
+		d := openWindow(t, w)
+		d.pump()
+		row := d.hit(action.Title(w.text)).Bounds
+		found := false
+		for _, label := range d.driver.Snapshot().Labels {
+			mid := label.Bounds.Y + label.Bounds.Height/2
+			if label.Value == gesture && mid >= row.Y && mid <= row.Y+row.Height {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no %q in the row of %s", gesture, id)
+		}
 	}
 }
