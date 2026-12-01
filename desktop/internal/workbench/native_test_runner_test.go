@@ -91,12 +91,26 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	installCollectedNavActions(t, h, kernel, p, d)
 	cell := findGutterIconCell(t, d, 1, 0)
 	h.sendClick(center(cell))
-	awaitMarker := func(status string) {
+	awaitMarker := func(status, wantTip string) {
+		t.Helper()
 		h.await("native Tests "+status+" and updated gutter", func() bool {
 			return p.tests.hasResults && len(p.tests.results.Tests) == 1 && p.tests.results.Tests[0].Status == status && len(d.actions) == 2 && d.actions[0].Icon == "test-"+status && d.actions[1].Icon == "test-skipped" && !p.tests.feedback
 		})
+		tip, _ := h.restForTip(h.pageHit("adds item").Bounds)
+		if tip != wantTip {
+			t.Errorf("%s case tooltip = %q, want %q", status, tip, wantTip)
+		}
+		count := 0
+		for _, label := range h.driver.Snapshot().Labels {
+			if label.Value == p.tests.status {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("%s verdict appears %d times, want one result summary", status, count)
+		}
 	}
-	awaitMarker("failed")
+	awaitMarker("failed", h.app.text.Tests.OpenLocation)
 	if !p.canRerunTestFilter("case") || p.canRerunTestFilter("suite") {
 		t.Fatal("row actions ignore runner filters")
 	}
@@ -105,7 +119,7 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	}
 	h.sendNamed("adds item")
 	h.app.rerunTestRow(p, "", "Checkout", "adds item")
-	awaitMarker("passed")
+	awaitMarker("passed", "")
 	if capture != nil {
 		capture("passed")
 		return
