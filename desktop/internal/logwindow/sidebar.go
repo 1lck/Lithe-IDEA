@@ -43,8 +43,9 @@ type sidebarRow struct {
 	// heading is the text of a heading row, the group's root and a slash; it is empty for the
 	// two other kinds of row.
 	heading string
-	// count is how many records the channel holds, in every level; for the "all channels"
-	// row, how many records there are in all.
+	// count is how many of the channel's records pass the level, search and time filters;
+	// the channel selection is left out so channels that are not selected still show what
+	// they would add. For the "all channels" row it is the sum over every channel.
 	count int
 }
 
@@ -75,14 +76,14 @@ func sidebarRank(root string) int {
 }
 
 // sidebarChannelRows builds the rows of the list from the channels the query found: the
-// "all channels" row with the total count, then each group under a heading with its channels
+// "all channels" row with the sum of the counts, then each group under a heading with its channels
 // in name order. The groups follow sidebarRootOrder.
 func sidebarChannelRows(channels map[string]core.LogChannelCount) []sidebarRow {
 	ids := make([]string, 0, len(channels))
 	total := 0
 	for id, count := range channels {
 		ids = append(ids, id)
-		total += count.Total
+		total += count.Matched
 	}
 	slices.SortFunc(ids, func(a, b string) int {
 		if byRank := cmp.Compare(sidebarRank(sidebarRoot(a)), sidebarRank(sidebarRoot(b))); byRank != 0 {
@@ -98,7 +99,7 @@ func sidebarChannelRows(channels map[string]core.LogChannelCount) []sidebarRow {
 			rows = append(rows, sidebarRow{heading: root + "/"})
 			previous = root
 		}
-		rows = append(rows, sidebarRow{id: id, count: channels[id].Total})
+		rows = append(rows, sidebarRow{id: id, count: channels[id].Matched})
 	}
 	return rows
 }
@@ -254,6 +255,10 @@ func (w *window) sidebarRow(row ui.ListRow, r sidebarRow) {
 	name, color := "□ "+w.text.Logs.AllChannels, w.pal.tx
 	if r.id != "" {
 		name, color = "■ "+sidebarTitle(r.id), channelColor(r.id)
+		if r.count == 0 {
+			// Nothing in the channel passes the current filters.
+			color = w.pal.tx3
+		}
 		if w.model.unreadErrors[r.id] {
 			name += " ●"
 			row.Element.Tooltip(w.text.Logs.UnreadErrors)
