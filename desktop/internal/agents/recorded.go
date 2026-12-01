@@ -116,7 +116,8 @@ func (t *Transcript) applyRecorded(message RecordedMessage, turn *uint64) {
 	case "tool":
 		call := Entry{
 			Kind: EntryTool, Turn: *turn, ID: message.ToolCallID, Status: message.Status, ToolKind: message.ToolKind,
-			Title: Clip(firstNonEmpty(message.Title, message.ToolName), 1024), Locations: message.Locations,
+			Title:   Clip(firstNonEmpty(message.Title, message.ToolName), 1024),
+			Command: Clip(message.Command, MaxOutputBytes), Locations: message.Locations,
 			Output: tail(message.Text, MaxOutputBytes), AtMs: message.AtMs,
 		}
 		if at, ok := t.index["t:"+call.ID]; ok && call.ID != "" {
@@ -147,6 +148,7 @@ func mergeToolCall(earlier *Entry, later Entry) {
 	earlier.Status = firstNonEmpty(later.Status, earlier.Status)
 	earlier.ToolKind = firstNonEmpty(later.ToolKind, earlier.ToolKind)
 	earlier.Title = firstNonEmpty(later.Title, earlier.Title)
+	earlier.Command = firstNonEmpty(later.Command, earlier.Command)
 	if len(later.Locations) > 0 {
 		earlier.Locations = later.Locations
 	}

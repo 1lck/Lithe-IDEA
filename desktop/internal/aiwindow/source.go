@@ -38,6 +38,8 @@ type Agent struct {
 // Resume asks the main window to resume a recorded session.
 type Resume struct {
 	PluginID, AgentID, SessionID, Cwd string
+	// Prompt is the message to send once the session resumed, empty to only resume it.
+	Prompt string
 }
 
 // Page is a page of the window's sidebar.

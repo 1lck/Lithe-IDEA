@@ -450,7 +450,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at 614c9e46 (#245): agentSessions.stats takes splitBy, groupBy hour, the
 # models/providers/failed/search filters and detail (median speed, mean first token) for the AI
 # window's usage overview.
-PINNED_CORE_REVISION="614c9e469db724c70f64f6056c5df4a935058ad0"
+# Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
+# separately.
+PINNED_CORE_REVISION="dab7841271877f198edc568880505631baff9589"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

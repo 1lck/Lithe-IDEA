@@ -124,12 +124,14 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 			return
 		}
 		shown.showMainWindow()
+		shown.queueResumePrompt(resume)
 		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID)
 		return
 	}
 	if open := s.showing(resume.Cwd); open != nil {
 		s.activate(open)
 		open.showMainWindow()
+		open.queueResumePrompt(resume)
 		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID)
 		return
 	}
@@ -158,6 +160,7 @@ func (a *App) resumePendingAgent(p *project) {
 		return
 	}
 	a.pendingResume = pendingAgentResume{}
+	a.queueResumePrompt(resume)
 	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID)
 }
 

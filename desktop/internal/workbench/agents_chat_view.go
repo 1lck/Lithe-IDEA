@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -771,18 +772,25 @@ func (a *App) agentToolOutput(c ui.C, output string) {
 
 // agentCommandCard declares a command the agent ran on its turn's rail: a step that says it ran
 // the command, folded until the user opens it into a card holding the folder's prompt, the
-// command colored as a shell script and, under a rule, the end of its output.
+// command colored as a shell script and, under a rule, the end of its output. When the backend
+// sent the command apart from the title, the head says what the command was for in the title's
+// words and only the card shows the command; otherwise the head shows the title as the command.
 func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
 	tones := a.agentTones()
-	command := agentToolTitle(lang, entry)
+	title := agentToolTitle(lang, entry)
+	command, described := agentCommandOf(entry), entry.Command != ""
 	output := strings.TrimRight(entry.Output, "\n")
 	open := conversation.expanded[entry.Serial]
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			head := a.agentRowHead(c.Part("head"), command).Height(agentStepHeight).PadSides(0, 6, 0, 0)
+			head := a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
 			head.Children(func() {
 				ui.Text(c, agentStepVerb(lang, entry.ToolKind)).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
-				ui.Text(c, agentOneLine(command)).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+				if described {
+					ui.Text(c, agentOneLine(title)).FontSize(agentStepFontSize).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+				} else {
+					ui.Text(c, agentOneLine(title)).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+				}
 				a.agentToolState(c, lang, entry.Status)
 				a.agentChevron(c, open, 11)
 			})
@@ -821,6 +829,15 @@ func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversat
 			}
 		})
 	})
+}
+
+// agentCommandOf is the command line an execute call ran: the one the backend sent apart from
+// the title, or else the title, which then is the command.
+func agentCommandOf(entry agents.Entry) string {
+	if entry.Command != "" {
+		return entry.Command
+	}
+	return entry.Title
 }
 
 // agentOneLine is text on one line, its runs of spaces, tabs and line breaks each one space, for
@@ -917,9 +934,10 @@ func agentStepCount(entries []agents.Entry) int {
 	return n
 }
 
-// agentWorkedRow declares the line that heads a turn's work: what kinds of steps it took and,
-// once it completed, how long it worked. A completed turn's steps before
-// its last reply fold under it. While the turn runs a spinner leads it and its steps show.
+// agentWorkedRow declares the lines that head a turn's work. A completed turn that was timed says
+// how long it worked on a line of its own, its steps before its last reply folding under that
+// line, and what kinds of steps it took on a quiet line below; one not timed says only the kinds,
+// and they fold the steps. While the turn runs a spinner leads the kinds and its steps show.
 func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConversation, row agentRow) {
 	entries := conversation.transcript.Entries
 	turn := entries[row.from : row.from+row.count]
@@ -942,20 +960,32 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 			return
 		}
 		open := conversation.unfolded[row.turn]
-		head := a.agentRowHead(c.Part("head"), agentActivityLabel(lang, steps, took, timed))
-		head.Children(func() {
-			// A narrow rail cuts the kinds short, never how long the turn worked.
-			ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-			if timed {
-				ui.Text(c, "· "+agentDuration(lang, took)).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
+		ui.Column(c).FillWidth().Items(ui.Center).Children(func() {
+			head := a.agentRowHead(c.Part("head"), agentActivityLabel(lang, steps, took, timed))
+			head.Children(func() {
+				if timed {
+					ui.Text(c, agentWorkedFor(lang, took)).FontSize(agentStepFontSize).Weight(gfx.WeightMedium).
+						Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+				} else {
+					ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+				}
+				a.agentChevron(c, open, 12)
+			})
+			if head.Clicked() {
+				turn := row.turn
+				c.After(func() { conversation.toggleUnfolded(turn) })
 			}
-			a.agentChevron(c, open, 12)
+			if timed {
+				// The kinds stand quietly under the time, centered as it is.
+				ui.Text(c, kinds).FontSize(agentStepFontSize-1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0).PadSides(0, 7, 2, 7)
+			}
 		})
-		if head.Clicked() {
-			turn := row.turn
-			c.After(func() { conversation.toggleUnfolded(turn) })
-		}
 	})
+}
+
+// agentWorkedFor says how long a completed turn worked: "Worked for 1m 12s".
+func agentWorkedFor(lang i18n.Language, took time.Duration) string {
+	return i18n.SharedFormat(lang, "desktop.agents.activity.workedFor", map[string]string{"duration": agentDuration(lang, took)})
 }
 
 // agentActivityLabel says what a turn's steps did and how long it worked: "Explored files, ran
@@ -1207,6 +1237,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 					FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
 					OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
 			})
+			a.sendWhenReady(c, p, conversation)
 			if field.Shortcut(ui.Primary, "enter") && conversation.canSendPrompt() {
 				c.After(func() { a.sendPrompt(p, conversation, surfaceShortcut) })
 			}
@@ -1913,6 +1944,17 @@ func (a *App) agentChatFooter(c ui.C, p *project, conversation *agentConversatio
 		ui.Spacer(c)
 		ui.Text(c, conversation.agent.DisplayName).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	})
+}
+
+// agentHostLabel names the computer the conversation runs on.
+func agentHostLabel(lang i18n.Language) string {
+	switch runtime.GOOS {
+	case "darwin":
+		return i18n.Shared(lang, "desktop.agents.history.hostMac")
+	case "windows":
+		return i18n.Shared(lang, "desktop.agents.history.hostWindows")
+	}
+	return i18n.Shared(lang, "desktop.agents.history.hostLinux")
 }
 
 // agentPromptNavigator declares the column of dots beside the transcript, one for each prompt

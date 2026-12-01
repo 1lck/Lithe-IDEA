@@ -190,10 +190,8 @@ func TestVisualAgents(t *testing.T) {
 			shot("history-filter")
 
 			v.history = sampleAgentHistory(root, time.Now())
-			v.history.compact = true
-			v.history.statusOpen = true
-			v.history.expanded = map[string]bool{agentSessionKey("dev.lithe.test.agent/sample", "s1"): true}
-			shot("history-compact")
+			v.history.syncs[1].failure = "permission denied"
+			shot("history-refresh-failed")
 
 			record := h.app.recordViewer(&agentRecord{
 				agent: "dev.lithe.test.agent/sample", pluginID: "dev.lithe.test.agent", agentID: "sample", sessionID: "s1",
@@ -213,6 +211,13 @@ func TestVisualAgents(t *testing.T) {
 			}
 			h.app.applyRecordPage(record, recorded, true, nil)
 			shot("record")
+			// The viewer is a conversation to go on with: a message typed under it resumes the
+			// session and is sent once the CLI takes it.
+			record.conversation.prompt = "Also check the discount calculation"
+			shot("record-typed")
+			record.continuing = true
+			shot("record-continuing")
+			record.continuing, record.conversation.prompt = false, ""
 			resumed := &agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
 				resumed: true, resumeID: "s1"}
 			h.app.applyResumeHistory(resumed, &agentResumeHistory{session: agents.RecordedSession{
@@ -349,8 +354,9 @@ func sampleFinishedConversation(agent agents.CatalogAgent, root string) *agentCo
 	turn(3, start.Add(10*time.Minute), "Fix it and add a test with a large cart\nKeep the public signature of Total.", []agents.Event{
 		{Kind: "message", Role: "thought", MessageID: "t3", Text: "Sum integer cents, convert once at the end."},
 		{Kind: "toolCall", ToolCallID: "c1", ToolKind: "read", Status: "completed", Title: "Read src/order.go", Locations: []agents.ToolLocation{{Path: order, Line: 12}}},
-		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "go test ./src -run TestTotal",
-			Output: "--- FAIL: TestTotalLargeCart (0.00s)\n    order_test.go:14: Total = 999.99, want 1000.00\nFAIL"},
+		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "Run the order total tests",
+			Command: "go test ./src -run TestTotal",
+			Output:  "--- FAIL: TestTotalLargeCart (0.00s)\n    order_test.go:14: Total = 999.99, want 1000.00\nFAIL"},
 		{Kind: "toolCall", ToolCallID: "c3", ToolKind: "edit", Status: "completed", Title: "Edit src/order.go", Locations: []agents.ToolLocation{{Path: order}}},
 		{Kind: "toolCall", ToolCallID: "c4", ToolKind: "edit", Status: "completed", Title: "Edit src/order_test.go", Locations: []agents.ToolLocation{{Path: filepath.Join(root, "src", "order_test.go")}}},
 		{Kind: "toolCall", ToolCallID: "c5", ToolKind: "execute", Status: "completed", Title: "go test ./..."},
