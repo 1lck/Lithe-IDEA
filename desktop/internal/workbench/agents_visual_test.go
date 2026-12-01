@@ -190,21 +190,29 @@ func TestVisualAgents(t *testing.T) {
 			v.history.expanded = map[string]bool{agentSessionKey("dev.lithe.test.agent/sample", "s1"): true}
 			shot("history-compact")
 
-			v.history.record = &agentRecord{
+			record := h.app.recordViewer(&agentRecord{
 				agent: "dev.lithe.test.agent/sample", pluginID: "dev.lithe.test.agent", agentID: "sample", sessionID: "s1",
-				title: "Order total rounding", path: "s1.jsonl", size: 4096, next: 4096, done: true,
-			}
-			h.app.applyRecordPages(v.history.record, agents.RecordPage{Start: 0, End: 4096,
+				title: "Order total rounding", path: "s1.jsonl", size: 4096, start: 4096, low: 4096, next: 4096, cwd: root,
+			})
+			v.history.record = record
+			recorded := agents.RecordPage{Start: 0, End: 4096,
 				Messages: []agents.RecordedMessage{
-					{Role: "user", Text: "Why does the order total lose a cent on large carts?", AtMs: now - 600_000},
-					{Role: "assistant", Text: "Total adds prices as float64, so each addition can round. Summing integer cents keeps every cart exact.", AtMs: now - 590_000},
-					{Role: "tool", ToolName: "Read", Text: "src/order.go", AtMs: now - 585_000},
-					{Role: "assistant", Text: "Changed Total to sum cents and added a test with a 10,000-item cart.", AtMs: now - 420_000},
+					{ID: "u1", Role: "user", Text: "Why does the order total lose a cent on large carts?", AtMs: now - 600_000},
+					{ID: "t1", Role: "tool", ToolCallID: "call-1", ToolName: "Read", Title: "Read src/order.go", ToolKind: "read", Status: "pending", AtMs: now - 598_000},
+					{ID: "t1r", Role: "tool", ToolCallID: "call-1", Status: "completed", Text: "func Total(items []Item) float64 {", AtMs: now - 597_000},
+					{ID: "a1", Role: "assistant", Text: "Total adds prices as float64, so each addition can round. Summing integer cents keeps every cart exact.", AtMs: now - 590_000},
+					{ID: "u2", Role: "user", Text: "Fix it and add a test.", AtMs: now - 500_000},
+					{ID: "t2", Role: "tool", ToolCallID: "call-2", Title: "Edit src/order.go", ToolKind: "edit", Status: "completed", AtMs: now - 450_000},
+					{ID: "a2", Role: "assistant", Text: "Changed `Total` to sum cents and added a test with a 10,000-item cart.", AtMs: now - 420_000},
 				},
-			}, false, nil)
+			}
+			h.app.applyRecordPage(record, recorded, true, nil)
 			shot("record")
 			resumed := &agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
-				title: v.history.record.title, resumed: true, resumeID: "s1", history: v.history.record}
+				resumed: true, resumeID: "s1"}
+			h.app.applyResumeHistory(resumed, &agentResumeHistory{session: agents.RecordedSession{
+				Agent: record.agent, PluginID: record.pluginID, AgentID: record.agentID, SessionID: "s1", Path: "s1.jsonl", ReadBytes: 4096, Title: record.title,
+			}, page: recorded})
 			resumed.transcript.AddPrompt("Continue by checking the discount calculation")
 			v.conversations = append(v.conversations, resumed)
 			v.history.record = nil

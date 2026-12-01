@@ -25,9 +25,9 @@ type agentResumeHistory struct {
 	err     error
 }
 
-// readResumeHistory captures the tail before the CLI resumes writing. History stays separate
-// from live turns, whose numbering starts again and whose pending prompts must be real sends.
-// Only the UI callback localizes failures and publishes the presentation state.
+// readResumeHistory reads the record's last page before the CLI resumes writing to it. Its turns
+// fold in front of the live ones (agents/recorded.go). Only the UI callback localizes failures
+// and shows them.
 func readResumeHistory(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, agent agents.CatalogAgent, resume string) *agentResumeHistory {
 	if resume == "" || !agent.ReadsSessions || !agent.MayReadSessions {
 		return nil
@@ -51,18 +51,33 @@ func readResumeHistory(ctx context.Context, kernel *agents.Client, service *plug
 	}
 	result.session = sessions[0]
 	if result.session.ReadBytes > 0 {
-		result.page, result.err = kernel.Page(ctx, result.session.Agent, result.session.Path, result.session.ReadBytes, result.session.ReadBytes, true)
+		session := result.session
+		result.page, result.err = kernel.Page(ctx, session.Agent, session.Path, session.ReadBytes, session.Generation, session.ReadBytes, true)
 	}
 	return result
 }
 
-func (a *App) applyResumeHistory(record *agentRecord, result *agentResumeHistory) {
-	generation := record.generation
-	*record = *newAgentRecord(result.session)
-	record.generation = generation
-	record.tail, record.before, record.towardStart = true, true, true
-	record.low, record.next, record.done = record.size, record.size, true
-	a.applyRecordPages(record, result.page, true, result.err)
+// applyResumeHistory folds the record's last page in front of conversation's live turns.
+func (a *App) applyResumeHistory(conversation *agentConversation, result *agentResumeHistory) {
+	record := conversation.history
+	serial := 0
+	if record != nil {
+		serial = int(record.serial)
+	}
+	if record == nil || record.read {
+		// Reading again starts the record over, in front of the live turns kept.
+		conversation.transcript.DropRecorded()
+	}
+	record = newAgentRecord(result.session)
+	record.serial = uint64(serial)
+	record.conversation = conversation
+	record.start, record.low, record.next = record.size, record.size, record.size
+	record.before = true
+	conversation.history = record
+	if conversation.title == "" {
+		conversation.title = record.title
+	}
+	a.applyRecordPage(record, result.page, true, result.err)
 }
 
 // refreshRecordHistory opens a fresh, independent reader. A running conversation keeps its
@@ -75,17 +90,13 @@ func (a *App) refreshRecordHistory(p *project) {
 	a.refreshAgentHistory(p)
 }
 
-// retryRecordMetadata retries the lookup as well as the tail read when the first lookup failed.
+// retryRecordMetadata retries the lookup as well as the last page's read of a resumed
+// conversation whose first lookup failed.
 func (a *App) retryRecordMetadata(p *project, record *agentRecord) {
 	if record.loading || a.agentKernel == nil || p == nil {
 		return
 	}
-	for _, conversation := range a.agentsView.conversations {
-		if conversation.history == record && len(conversation.transcript.Entries) > 0 {
-			a.refreshRecordHistory(p)
-			return
-		}
-	}
+	conversation := record.conversation
 	var agent agents.CatalogAgent
 	for _, entry := range a.agentsView.catalog {
 		if entry.Key() == record.agent {
@@ -96,17 +107,17 @@ func (a *App) retryRecordMetadata(p *project, record *agentRecord) {
 	if !agent.MayReadSessions {
 		return
 	}
-	record.loading, record.failure = true, ""
-	record.generation++
-	generation := record.generation
+	record.loading, record.failure, record.before = true, "", true
+	record.serial++
+	serial := record.serial
 	kernel, service, id := a.agentKernel, a.plugins, record.sessionID
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		result := readResumeHistory(ctx, kernel, service, agent, id)
 		return func(a *App) {
-			if !a.recordOpen(record) || generation != record.generation || result == nil {
+			if conversation.history != record || serial != record.serial || result == nil {
 				return
 			}
-			a.applyResumeHistory(record, result)
+			a.applyResumeHistory(conversation, result)
 		}
 	})
 }

@@ -442,7 +442,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust PR #238 at 9935a0ce (feat/chrome-hidden-by-default, on top of main 5eaca7f8):
 # workbench.chromeLayout.reduce takes hiddenByDefault on tool stripe items and keeps the buttons
 # the user put back on the stripe in the layout's shown list.
-PINNED_CORE_REVISION="1727663330e7d64a7a5fa73ca7b5a66d9385d28d"
+PINNED_CORE_REVISION="81e73bdb93f13f8763f6197c70e00685606e673c"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

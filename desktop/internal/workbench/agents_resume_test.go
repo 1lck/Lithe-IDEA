@@ -43,7 +43,9 @@ func TestAgentResumeShowsHistoryAndContinuesTheSameSession(t *testing.T) {
 	if !h.shows("Earlier question") || !h.shows("Earlier answer") || resumed.title != "Earlier work" {
 		t.Fatal("restoring the conversation did not display its history and title")
 	}
-	if resumed.transcript.AgentSessionID != "recorded-1" || len(resumed.transcript.Entries) != 0 {
+	if entries := resumed.transcript.Entries; resumed.transcript.AgentSessionID != "recorded-1" || len(entries) != 2 ||
+		!agents.RecordedTurn(entries[0].Turn) || entries[0].Kind != agents.EntryUser || entries[1].Kind != agents.EntryAssistant {
+		// The record's turn folds into the transcript ahead of the live turns.
 		t.Fatalf("restored live transcript = %+v", resumed.transcript)
 	}
 	starts := fake.sent("agents.start")
@@ -57,7 +59,9 @@ func TestAgentResumeShowsHistoryAndContinuesTheSameSession(t *testing.T) {
 	if sent := fake.sent("agents.prompt"); len(sent) != 1 || json.Unmarshal(sent[0], &prompt) != nil || prompt.Session != "agent-1" || prompt.Text != "Continue the earlier work" {
 		t.Fatalf("continuation request = %s", sent)
 	}
-	if len(resumed.transcript.Entries) != 1 || resumed.transcript.Entries[0].Turn != 1 || resumed.history.messages[0].Text != "Earlier question" {
+	entries := resumed.transcript.Entries
+	if len(entries) != 3 || entries[2].Turn != 1 || entries[2].Text != "Continue the earlier work" ||
+		entries[0].Text != "Earlier question" || !agents.RecordedTurn(entries[0].Turn) {
 		t.Fatal("the new turn changed or accepted a historical prompt")
 	}
 	h.app.resumeRecorded(h.app.project, agent.PluginID, agent.AgentID, "recorded-1")
@@ -77,8 +81,7 @@ func TestAgentResumeHistoryLookupFailureCanBeRetried(t *testing.T) {
 	fake.failures = map[string]error{"agentSessions.list": errors.New("temporary read failure")}
 	fake.mu.Unlock()
 	result := readResumeHistory(context.Background(), h.app.agentKernel, nil, agent, "recorded-1")
-	conversation.history = &agentRecord{}
-	h.app.applyResumeHistory(conversation.history, result)
+	h.app.applyResumeHistory(conversation, result)
 	h.redraw()
 	h.settle()
 	if !h.shows("Retry") || fake.count("agentSessions.list") != 1 {

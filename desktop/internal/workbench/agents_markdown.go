@@ -320,7 +320,7 @@ func (a *App) agentMarkdownPointer(md *agentMarkdown, event gfx.PointerEvent) gf
 		md.pressed = false
 		if !md.moved && md.clicks == 1 && md.link >= 0 {
 			if index, ok := event.Target.In(md.input.Parts()); ok && index == md.link {
-				a.openAgentLink(md.view.Link(index))
+				a.openAgentLink(md.owner, md.view.Link(index))
 			}
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -417,10 +417,12 @@ func (a *App) highlightAgentMarkdown(md *agentMarkdown) {
 	})
 }
 
-// openAgentLink follows a link of a reply: a web address opens in the browser, a file inside the
-// open project opens in the editor at the line the link names. Anything else is ignored: the
-// reply is the agent's, so it opens neither other schemes nor files outside the project.
-func (a *App) openAgentLink(destination string) {
+// openAgentLink follows a link of a reply of owner: a web address opens in the browser, a file
+// inside the open project opens in the editor at the line the link names. A relative path is
+// relative to where the agent worked, which for a recorded session is its recorded folder.
+// Anything else is ignored: the reply is the agent's, so it opens neither other schemes nor
+// files outside the project.
+func (a *App) openAgentLink(owner *agentConversation, destination string) {
 	if parsed, err := url.Parse(destination); err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" {
 		a.performed("agents.link", surfaceButton)
 		if err := openURL(parsed.String()); err != nil {
@@ -432,9 +434,23 @@ func (a *App) openAgentLink(destination string) {
 	if p == nil || p.remote != nil {
 		return
 	}
-	if path, line, ok := agentLinkFile(p.root, destination); ok {
+	if path, line, ok := agentLinkTarget(p.root, owner, destination); ok {
 		a.openAgentFile(p, path, line)
 	}
+}
+
+// agentLinkTarget resolves a file link of a reply of owner, relative to the folder the agent
+// worked in, to a file inside the project at root and the line it names.
+func agentLinkTarget(root string, owner *agentConversation, destination string) (string, int, bool) {
+	base := root
+	if owner != nil && owner.history != nil && owner.history.cwd != "" {
+		base = owner.history.cwd
+	}
+	path, line, ok := agentLinkFile(base, destination)
+	if !ok || !within(root, path) {
+		return "", 0, false
+	}
+	return path, line, true
 }
 
 // openAgentFile opens a file an agent named, inside the open local project, at the one-based
@@ -463,7 +479,9 @@ func agentLinkFile(root, destination string) (string, int, bool) {
 		return "", 0, false
 	}
 	target := destination
-	if parsed, err := url.Parse(destination); err == nil && parsed.Scheme != "" {
+	// A bare "main.go:3" parses as the URL scheme "main.go"; a scheme followed by a line
+	// number is a file and its line.
+	if parsed, err := url.Parse(destination); err == nil && parsed.Scheme != "" && !lineSuffix(parsed.Opaque) {
 		if parsed.Scheme != "file" || (parsed.Host != "" && parsed.Host != "localhost") {
 			return "", 0, false
 		}
@@ -495,6 +513,16 @@ func agentLinkFile(root, destination string) (string, int, bool) {
 		return "", 0, false
 	}
 	return target, line, true
+}
+
+// lineSuffix reports whether s is "12" or "12:5".
+func lineSuffix(s string) bool {
+	line, column, cut := strings.Cut(s, ":")
+	return digits(line) && (!cut || digits(column))
+}
+
+func digits(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // cutLineSuffix takes a ":line" or ":line:column" off the end of a path.

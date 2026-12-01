@@ -7,26 +7,27 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
-	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
-// recordCore answers agentSessions.read the way Core does for a session file made of lines of
-// the given lengths, each holding one message "line N": a range that ends inside a line stops
-// at the line before it, and one inside a single line answers its own start.
+// recordCore answers agentSessions.page the way Core does for a session file made of lines of
+// the given lengths: a page holds the whole lines within 256 KiB of its cursor, in the direction
+// asked. Line i is message(i), by default a prompt "line i" with a turn of its own.
+// agentSessions.read answers a range of whole lines as the agent's replies.
 type recordCore struct {
 	mu       sync.Mutex
 	lines    []uint64
 	changed  bool
 	sessions []agents.RecordedSession
-	reads    []agents.ByteRange
-	// text is the message text of line i; nil answers "line i".
+	pages    []map[string]any
+	message  func(int) agents.RecordedMessage
+	// text is the text of line i that agentSessions.read answers; nil answers "line i".
 	text func(int) string
 }
 
@@ -47,57 +48,47 @@ func (f *recordCore) Execute(_ context.Context, command string, params, result a
 		answer = map[string]any{"sessions": f.sessions}
 	case "agentSessions.page":
 		query := params.(map[string]any)
+		f.pages = append(f.pages, query)
 		cursor, size := query["cursor"].(uint64), query["size"].(uint64)
-		before := query["direction"] == "before"
 		low, high := cursor, min(cursor+(256<<10), size)
-		if before {
+		if query["direction"] == "before" {
 			low, high = cursor-min(cursor, 256<<10), cursor
 		}
 		page := agents.RecordPage{Start: cursor, End: cursor, Changed: f.changed}
 		var at uint64
 		for i, length := range f.lines {
 			end := at + length
-			if at >= low && end <= high {
+			if at >= low && end <= high && !f.changed {
 				if len(page.Messages) == 0 {
 					page.Start = at
 				}
 				page.End = end
-				text := "line " + strconv.Itoa(i)
-				if f.text != nil {
-					text = f.text(i)
+				message := agents.RecordedMessage{ID: "m" + strconv.Itoa(i), Role: "user", Text: "line " + strconv.Itoa(i)}
+				if f.message != nil {
+					message = f.message(i)
 				}
-				page.Messages = append(page.Messages, agents.RecordedMessage{Role: "assistant", Text: text})
+				page.Messages = append(page.Messages, message)
 			}
 			at = end
 		}
-		if f.changed {
-			page.Messages = nil
-		}
-		f.reads = append(f.reads, agents.ByteRange{Start: page.Start, End: page.End})
 		answer = page
 	case "agentSessions.read":
 		span := params.(map[string]any)["range"].(agents.ByteRange)
-		f.reads = append(f.reads, span)
 		if span.Start >= span.End || span.End > f.size() || span.End-span.Start > 16<<20 {
 			return fmt.Errorf("range outside what the cache read")
-		}
-		if f.changed {
-			answer = agents.ReadResult{Changed: true, Messages: []agents.RecordedMessage{}}
-			break
 		}
 		read := agents.ReadResult{End: span.Start, Messages: []agents.RecordedMessage{}}
 		var at uint64
 		for i, length := range f.lines {
-			lineEnd := at + length
-			if at >= span.Start && lineEnd <= span.End {
+			if end := at + length; at >= span.Start && end <= span.End {
 				text := "line " + strconv.Itoa(i)
 				if f.text != nil {
 					text = f.text(i)
 				}
 				read.Messages = append(read.Messages, agents.RecordedMessage{Role: "assistant", Text: text})
-				read.End = lineEnd
+				read.End = end
 			}
-			at = lineEnd
+			at += length
 		}
 		answer = read
 	default:
@@ -110,12 +101,10 @@ func (f *recordCore) Execute(_ context.Context, command string, params, result a
 	return json.Unmarshal(data, result)
 }
 
-func messageTexts(messages []agents.RecordedMessage) []string {
-	texts := make([]string, len(messages))
-	for i, message := range messages {
-		texts[i] = message.Text
-	}
-	return texts
+func (f *recordCore) pageCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.pages)
 }
 
 // showAgentHistory opens the History tab of an English window listing sessions, with Core
@@ -145,18 +134,44 @@ func showAgentHistory(t *testing.T, fake *recordCore) *harness {
 	return h
 }
 
-// Reaching a page's edge loads the next page without a button.
-func TestAgentHistoryViewPagesThroughASession(t *testing.T) {
-	fake := &recordCore{lines: []uint64{200 << 10, 200 << 10, 200 << 10}}
-	fake.sessions = []agents.RecordedSession{{
-		Agent: "dev.lithe.test.agent/sample", SessionID: "s1", Path: "/s1.jsonl", ReadBytes: fake.size(),
-		PluginID: "dev.lithe.test.agent", AgentID: "sample", Title: "Fix the cart total",
-	}}
+func recordedSession(fake *recordCore, title string) agents.RecordedSession {
+	return agents.RecordedSession{
+		Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1",
+		Path: "/s1.jsonl", ReadBytes: fake.size(), Generation: 7, Title: title,
+	}
+}
+
+// A recorded session shows as its conversation did: prompts as the user's, a turn's tool calls
+// folded under its worked line with the tool's title rather than a raw record line, and the
+// final reply as the agent's answer.
+func TestAgentHistoryViewShowsTheSessionAsAConversation(t *testing.T) {
+	fake := &recordCore{lines: []uint64{10, 10, 10, 10}}
+	fake.message = func(i int) agents.RecordedMessage {
+		return []agents.RecordedMessage{
+			{ID: "u1", Role: "user", Text: "Why is the cart total off?"},
+			{ID: "t1", Role: "tool", ToolCallID: "call-1", ToolName: "Read", Title: "Read cart.go", ToolKind: "read", Status: "pending"},
+			{ID: "t1r", Role: "tool", ToolCallID: "call-1", Status: "completed", Text: "func Total() float64"},
+			{ID: "a1", Role: "assistant", Text: "It sums floats; summing cents fixes it."},
+		}[i]
+	}
+	fake.sessions = []agents.RecordedSession{recordedSession(fake, "Fix the cart total")}
 	h := showAgentHistory(t, fake)
 	h.click(center(h.shownText("Fix the cart total")))
-	h.settleUntil("all visible pages", func() bool { return h.shows("line 2") })
-	if h.shows("Load More") {
-		t.Fatal("history requires a manual page button")
+	h.settleUntil("the recorded conversation", func() bool { return h.shows("It sums floats; summing cents fixes it.") })
+	record := h.app.agentsView.history.record
+	entries := record.conversation.transcript.Entries
+	if len(entries) != 3 || entries[1].Kind != agents.EntryTool || entries[1].Title != "Read cart.go" ||
+		entries[1].Status != "completed" || entries[1].Output != "func Total() float64" {
+		t.Fatalf("the tool call and its result did not fold into one call: %+v", entries)
+	}
+	if !h.shows("Why is the cart total off?") || h.shows("Tool · Read") {
+		t.Fatal("the session did not show its prompt, or showed a raw record line")
+	}
+	fake.mu.Lock()
+	page := fake.pages[0]
+	fake.mu.Unlock()
+	if page["generation"] != int64(7) || page["direction"] != "before" || page["cursor"] != fake.size() {
+		t.Fatalf("the viewer did not read the last page of the listed file version: %v", page)
 	}
 	h.click(center(h.hitLabeled("Back to History")))
 	h.settle()
@@ -165,101 +180,108 @@ func TestAgentHistoryViewPagesThroughASession(t *testing.T) {
 	}
 }
 
-// A search result's row previews the hit and opens its session there, and View from the Start
-// reads it from the top.
+// Scrolling up to the top of a session reads the page before, and the row that was first stays
+// at the top of the list, as a chat does; there is nothing to click.
+func TestAgentHistoryLoadsEarlierPagesOnScrollingUp(t *testing.T) {
+	// Three pages of 40 prompts each, every page taller than the window.
+	fake := &recordCore{}
+	for range 120 {
+		fake.lines = append(fake.lines, 6400)
+	}
+	fake.sessions = []agents.RecordedSession{recordedSession(fake, "Long conversation")}
+	h := showAgentHistory(t, fake)
+	h.click(center(h.shownText("Long conversation")))
+	h.settleUntil("the last page", func() bool { return h.shows("line 119") })
+	h.redraw()
+	h.settle()
+	record := h.app.agentsView.history.record
+	if record.low != 80*6400 || h.shows("line 80") {
+		t.Fatalf("the viewer did not open at the end of its last page alone: low %d", record.low)
+	}
+	list := &record.conversation.list
+	list.ScrollTo(0, ui.ListStart)
+	h.redraw()
+	h.settleUntil("the earlier page", func() bool { return record.low == 40*6400 && !record.loading })
+	h.redraw()
+	h.settle()
+	// The row of line 80, first before the page came in, still starts at the top of the list.
+	top := record.conversation.transcriptBox.Rect().Y
+	kept := false
+	for _, shown := range record.conversation.shownRows {
+		row := record.conversation.rows[shown.index]
+		if row.kind == agentRowRecordBefore || row.kind == agentRowRecordAfter {
+			continue
+		}
+		if record.conversation.transcript.Entries[row.entry].Text == "line 80" {
+			y := shown.box.Rect().Y
+			kept = y >= top-1 && y <= top+8
+		}
+	}
+	if !kept {
+		t.Fatal("the row that was first did not stay at the top of the list")
+	}
+	if record.low != 40*6400 {
+		t.Fatal("the viewer read on upward without being scrolled up")
+	}
+	list.ScrollTo(0, ui.ListStart)
+	h.redraw()
+	h.settleUntil("the first page", func() bool { return record.low == 0 && !record.loading })
+	if h.hasControl("Load Earlier Messages") || h.hasControl("Load More") {
+		t.Fatal("the viewer offered a button for reading on")
+	}
+}
+
+// A search result opens its session at the hit, with the file version the hit was found in,
+// and View from the Start reads it from the top.
 func TestAgentHistoryHitOpensAtTheHit(t *testing.T) {
 	fake := &recordCore{lines: []uint64{10, 10, 10}}
-	fake.sessions = []agents.RecordedSession{{
-		Agent: "dev.lithe.test.agent/sample", SessionID: "s1", Path: "/s1.jsonl", ReadBytes: fake.size(),
-		PluginID: "dev.lithe.test.agent", AgentID: "sample", Title: "Fix the cart total",
-	}}
+	fake.sessions = []agents.RecordedSession{recordedSession(fake, "Fix the cart total")}
 	h := showAgentHistory(t, fake)
 	history := &h.app.agentsView.history
 	history.query, history.searched = "line", "line"
 	history.hits = map[string]agents.SearchHit{agentSessionKey("dev.lithe.test.agent/sample", "s1"): {
 		Agent: "dev.lithe.test.agent/sample", Path: "/s1.jsonl", SessionID: "s1", Range: agents.ByteRange{Start: 20, End: 30},
-		PluginID: "dev.lithe.test.agent", AgentID: "sample",
+		PluginID: "dev.lithe.test.agent", AgentID: "sample", ReadBytes: 30, Generation: 7,
 	}}
 	history.rebuildRows()
 	h.redraw()
 	h.settleUntil("the hit's preview", func() bool { return h.shows("line 2") })
-	if h.shows("line 0") {
-		t.Fatal("the row previewed another message than the hit")
-	}
 
 	h.click(center(h.shownText("Fix the cart total")))
-	h.settleUntil("the hit's page", func() bool { return history.record != nil && h.shows("line 2") })
-	if h.shows("line 0") || !h.shows("Fix the cart total") {
-		t.Fatal("the hit did not open its session at the hit, under the session's title")
+	h.settleUntil("the hit's page", func() bool { return history.record != nil && history.record.whole != nil && h.shows("line 2") })
+	if !h.shows("Fix the cart total") {
+		t.Fatal("the hit did not open its session under the session's title")
+	}
+	fake.mu.Lock()
+	page := fake.pages[0]
+	fake.mu.Unlock()
+	if page["generation"] != int64(7) || page["cursor"] != uint64(20) || page["size"] != uint64(30) || page["direction"] != "after" {
+		t.Fatalf("the hit was not read from the hit in the file version it was found in: %v", page)
 	}
 	h.click(center(h.hitLabeled("View from the Start")))
 	h.settleUntil("the session from its start", func() bool { return h.shows("line 0") })
 }
 
-// More than six short pages stay browsable in both directions without repeatedly loading
-// both edges when the resident messages fit in one viewport.
-func TestAgentHistoryEvictedPagesCanBeReadBackWithoutARequestLoop(t *testing.T) {
-	fake := &recordCore{}
-	for range 9 {
-		fake.lines = append(fake.lines, 200<<10)
+// A relative link in a recorded reply is relative to the session's folder: one in a session of
+// another project names nothing in this one.
+func TestAgentHistoryLinksResolveAgainstTheSessionFolder(t *testing.T) {
+	root := t.TempDir()
+	elsewhere := filepath.Join(filepath.Dir(root), "elsewhere")
+	if _, _, ok := agentLinkTarget(root, &agentConversation{history: &agentRecord{cwd: elsewhere}}, "main.go"); ok {
+		t.Fatal("a relative link of another project's session resolved into this one")
 	}
-	fake.sessions = []agents.RecordedSession{{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Title: "Long conversation", ReadBytes: fake.size()}}
-	h := showAgentHistory(t, fake)
-	h.click(center(h.shownText("Long conversation")))
-	h.settleUntil("the last page", func() bool { return h.shows("line 8") })
-	record := h.app.agentsView.history.record
-	if len(record.chunks) != agentRecordKeptPages || record.low == 0 {
-		t.Fatalf("resident window = %d pages from %d, want a bounded tail", len(record.chunks), record.low)
+	path, line, ok := agentLinkTarget(root, &agentConversation{history: &agentRecord{cwd: filepath.Join(root, "cmd")}}, "main.go:3")
+	if !ok || path != filepath.Join(root, "cmd", "main.go") || line != 3 {
+		t.Fatalf("a link of a session in a folder of the project = %q:%d, %v", path, line, ok)
 	}
-	fake.mu.Lock()
-	reads := len(fake.reads)
-	fake.mu.Unlock()
-	for range 12 {
-		h.redraw()
-		h.settle()
-	}
-	fake.mu.Lock()
-	got := len(fake.reads)
-	fake.mu.Unlock()
-	if got != reads {
-		t.Fatalf("idle viewport made %d extra reads", got-reads)
-	}
-	r := record.box.Rect()
-	if err := h.driver.Scroll(gfx.ScrollEvent{X: r.X + 20, Y: r.Y + 20, DeltaY: -20000, Precise: true}); err != nil {
-		t.Fatal(err)
-	}
-	h.settleUntil("the evicted first page", func() bool { return h.shows("line 0") })
-}
-
-// A visible message keeps its pixel position when earlier pages are inserted.
-func TestAgentHistoryPrependingKeepsTheVisibleMessage(t *testing.T) {
-	fake := &recordCore{lines: []uint64{200 << 10, 200 << 10, 200 << 10, 200 << 10}}
-	fake.text = func(i int) string {
-		return fmt.Sprintf("Answer %d\n\n%s", i, strings.Repeat("A paragraph in the recorded answer.\n\n", 30))
-	}
-	h := showAgentHistory(t, fake)
-	session := agents.RecordedSession{Agent: "dev.lithe.test.agent/sample", Path: "/s1.jsonl", ReadBytes: fake.size()}
-	record := newAgentRecord(session)
-	record.low, record.next, record.done = record.size, record.size, true
-	h.app.agentsView.history.record = record
-	h.app.loadRecordPages(h.app.project, record, true)
-	h.settleUntil("the tail answer", func() bool { return h.shows("Answer 3") })
-	y := h.shownText("Answer 3").Y
-	if record.box.ScrollState().Max() == 0 {
-		t.Fatal("the anchor scenario must overflow its viewport")
-	}
-	h.app.loadRecordPages(h.app.project, record, true)
-	h.settleUntil("earlier page and stable anchor", func() bool {
-		return !record.loading && len(record.chunks) == 2 && !record.anchor.pending && record.anchor.frames == 0
-	})
-	if delta := h.shownText("Answer 3").Y - y; delta < -1 || delta > 1 {
-		t.Fatalf("prepending moved the visible answer by %.1f pixels; viewport=%+v offset=%.1f anchor=%+v keys=%v", delta, record.box.Rect(), record.box.ScrollState().Offset, record.anchor, record.keys)
+	if path, _, ok := agentLinkTarget(root, &agentConversation{}, "main.go"); !ok || path != filepath.Join(root, "main.go") {
+		t.Fatalf("a live conversation's link = %q, %v; want it relative to the project", path, ok)
 	}
 }
 
 func TestAgentHistoryChangedFileOffersAnIndependentRefresh(t *testing.T) {
 	fake := &recordCore{lines: []uint64{10}, changed: true}
-	fake.sessions = []agents.RecordedSession{{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Title: "Changed conversation", ReadBytes: fake.size()}}
+	fake.sessions = []agents.RecordedSession{recordedSession(fake, "Changed conversation")}
 	h := showAgentHistory(t, fake)
 	h.click(center(h.shownText("Changed conversation")))
 	h.settleUntil("the changed-file message", func() bool { return h.shows("Refresh History") })
@@ -281,4 +303,7 @@ func TestAgentHistoryChangedFileOffersAnIndependentRefresh(t *testing.T) {
 	h.settleUntil("history opened from outside the tool window", func() bool {
 		return h.app.chrome.isOpen(catalogIndex[itemAgents]) && h.shows("Changed conversation")
 	})
+	if fake.pageCount() < 2 {
+		t.Fatal("the reopened record was not read again")
+	}
 }
