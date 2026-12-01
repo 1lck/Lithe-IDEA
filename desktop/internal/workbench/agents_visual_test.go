@@ -117,6 +117,11 @@ func TestVisualAgents(t *testing.T) {
 			// The steps of the last turn unfolded: its thought, the file it read, the command it
 			// ran with its output, the files it edited.
 			done.toggleUnfolded(3)
+			for _, entry := range done.transcript.Entries {
+				if entry.Turn == 3 && entry.ToolKind == "execute" {
+					done.toggleExpanded(entry.Serial)
+				}
+			}
 			done.layRows()
 			// The list scrolls to the line heading the turn by the heights it knows, so the scroll
 			// is asked again once the rows on the way were measured.
@@ -349,8 +354,9 @@ func sampleFinishedConversation(agent agents.CatalogAgent, root string) *agentCo
 	turn(3, start.Add(10*time.Minute), "Fix it and add a test with a large cart\nKeep the public signature of Total.", []agents.Event{
 		{Kind: "message", Role: "thought", MessageID: "t3", Text: "Sum integer cents, convert once at the end."},
 		{Kind: "toolCall", ToolCallID: "c1", ToolKind: "read", Status: "completed", Title: "Read src/order.go", Locations: []agents.ToolLocation{{Path: order, Line: 12}}},
-		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "go test ./src -run TestTotal",
-			Output: "--- FAIL: TestTotalLargeCart (0.00s)\n    order_test.go:14: Total = 999.99, want 1000.00\nFAIL"},
+		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "Run the order total tests",
+			Command: "go test ./src -run TestTotal",
+			Output:  "--- FAIL: TestTotalLargeCart (0.00s)\n    order_test.go:14: Total = 999.99, want 1000.00\nFAIL"},
 		{Kind: "toolCall", ToolCallID: "c3", ToolKind: "edit", Status: "completed", Title: "Edit src/order.go", Locations: []agents.ToolLocation{{Path: order}}},
 		{Kind: "toolCall", ToolCallID: "c4", ToolKind: "edit", Status: "completed", Title: "Edit src/order_test.go", Locations: []agents.ToolLocation{{Path: filepath.Join(root, "src", "order_test.go")}}},
 		{Kind: "toolCall", ToolCallID: "c5", ToolKind: "execute", Status: "completed", Title: "go test ./..."},

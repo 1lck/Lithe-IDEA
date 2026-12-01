@@ -61,6 +61,10 @@ type Service struct {
 	mirrorMu       sync.RWMutex
 	resolvedOrigin string
 	iconMirrors    map[string]string
+	// icons is the disk cache ReadIcon uses; the zero value disables it. iconFallback receives
+	// the cache's failures and fallbacks.
+	icons        IconCache
+	iconFallback func(context.Context, error)
 }
 
 // New creates a marketplace service. A nil client uses Go's default transport;

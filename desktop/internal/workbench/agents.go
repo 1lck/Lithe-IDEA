@@ -166,11 +166,10 @@ type agentConversation struct {
 	// whose text is selected.
 	markdown map[uint64]*agentMarkdown
 	selected *agentMarkdown
-	// expanded are the thoughts and the tool calls whose output is shown, by the entry's serial;
-	// folded the commands whose card the user folded, by the entry's serial, and unfolded the
-	// completed turns whose work is shown, by turn.
-	expanded, folded map[uint64]bool
-	unfolded         map[uint64]bool
+	// expanded are the thoughts and the tool calls opened to their text, command or output, by
+	// the entry's serial, and unfolded the completed turns whose work is shown, by turn.
+	expanded map[uint64]bool
+	unfolded map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime
@@ -311,11 +310,6 @@ func (conversation *agentConversation) pruneSelections() {
 			delete(conversation.unfolded, each)
 		}
 	}
-	for serial := range conversation.folded {
-		if !serials[serial] {
-			delete(conversation.folded, serial)
-		}
-	}
 	for serial := range conversation.selections {
 		if !serials[serial] {
 			delete(conversation.selections, serial)
@@ -340,11 +334,6 @@ func (conversation *agentConversation) pruneSelections() {
 // serial.
 func (conversation *agentConversation) toggleExpanded(serial uint64) {
 	conversation.expanded = toggleKey(conversation.expanded, serial)
-}
-
-// toggleFolded folds the card of the command with serial, or opens it again.
-func (conversation *agentConversation) toggleFolded(serial uint64) {
-	conversation.folded = toggleKey(conversation.folded, serial)
 }
 
 // toggleUnfolded shows or folds the work of a completed turn.
