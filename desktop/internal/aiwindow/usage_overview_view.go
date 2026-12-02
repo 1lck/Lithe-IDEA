@@ -608,6 +608,6 @@ func (w *window) breakdownRow(c ui.C, row listRow, grand uint64, priced bool) {
 			ui.Text(c, percent(share)).Width(38).Shrink(0).FontSize(11.5).Color(p.muted).TextEnd()
 		})
 		w.shareBar(c.Part("share"), share, row.color, 4)
-		ui.Text(c.Part("sub"), w.callsLine(s.Calls, s.FailedCalls, strings.Join(notes, " · "))).FontSize(10.5).Color(p.muted).Ellipsis()
+		ui.Text(c, w.callsLine(s.Calls, s.FailedCalls, strings.Join(notes, " · "))).FontSize(10.5).Color(p.muted).Ellipsis()
 	})
 }
