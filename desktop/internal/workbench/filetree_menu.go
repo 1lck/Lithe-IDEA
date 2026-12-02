@@ -516,7 +516,7 @@ func (a *App) commitTreeMove(p *project, from, to string) {
 						a.notifyError(i18n.SharedFormat(a.language(), "desktop.files.moveFailed", map[string]string{"reason": treeErrorReason(err)}))
 					}
 				default:
-					a.renamedLocalHistory(p, source, entry.FullPath, before)
+					a.renamedLocalHistory(p, source, entry.FullPath, before, historyByUser)
 					a.moveOpenDocuments(p, source, entry.FullPath)
 					a.relocateDirectoryRules(p, from, entry.Path)
 					a.listTree(p, treeDir(p, source))

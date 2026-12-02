@@ -35,7 +35,7 @@ func (s historySnapshot) take(ctx context.Context, reason string, paths []string
 // history needs — where it lives and the user's settings as they are now — and returns the
 // snapshot an operation's background job takes. It is nil for a project that keeps no local
 // history: a single file, a remote workspace (see localHistoryJob) or a client without Core's
-// local history.
+// local history. Every operation that takes one is the user's, so the batch names the user.
 func (a *App) prepareHistorySnapshot(p *project) historySnapshot {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	if !ok || p == nil || p.standalone || p.remote != nil {
@@ -52,7 +52,7 @@ func (a *App) prepareHistorySnapshot(p *project) historySnapshot {
 		}
 		snapshotCtx, cancel := context.WithTimeout(ctx, localHistorySnapshotTimeout)
 		defer cancel()
-		if _, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, policy); err != nil {
+		if _, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, historyByUser, policy); err != nil {
 			a.backgroundFailedIn(ctx, "local_history_snapshot", err)
 		}
 	}

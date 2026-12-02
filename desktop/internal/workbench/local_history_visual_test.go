@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
@@ -29,6 +30,7 @@ func TestVisualLocalHistory(t *testing.T) {
 		"package legacy\n\n// Lexer splits the source into tokens.\ntype Lexer struct {\n\tsrc []rune\n\tpos int\n}\n\n// Next returns the next token.\nfunc (l *Lexer) Next() Token {\n\treturn l.scan()\n}\n",
 		"package legacy\n\n// Lexer splits the source into tokens.\ntype Lexer struct {\n\tsrc  []rune\n\tpos  int\n\tline int\n}\n\n// NewLexer reads src from the start.\nfunc NewLexer(src string) *Lexer {\n\treturn &Lexer{src: []rune(src), line: 1}\n}\n\n// Next returns the next token.\nfunc (l *Lexer) Next() Token {\n\treturn l.scan()\n}\n",
 		"package legacy\n\n// Lexer splits the source into tokens.\ntype Lexer struct {\n\tsrc  []rune\n\tpos  int\n\tline int\n}\n\n// NewLexer reads src from the start.\nfunc NewLexer(src string) *Lexer {\n\treturn &Lexer{src: []rune(src), line: 1}\n}\n\n// Next returns the next token, or EOF at the end.\nfunc (l *Lexer) Next() Token {\n\tl.skipSpace()\n\tif l.pos >= len(l.src) {\n\t\treturn Token{Kind: EOF, Line: l.line}\n\t}\n\treturn l.scan()\n}\n",
+		"package legacy\n\n// Lexer splits the source into tokens.\ntype Lexer struct {\n\tsrc  []rune\n\tpos  int\n\tline int\n}\n\n// NewLexer reads src from the start.\nfunc NewLexer(src string) *Lexer {\n\treturn &Lexer{src: []rune(src), line: 1}\n}\n\n// Next returns the next token, or EOF at the end.\nfunc (l *Lexer) Next() Token {\n\tl.skipSpace()\n\tif l.pos >= len(l.src) {\n\t\treturn Token{Kind: EOF, Line: l.line, Col: l.col()}\n\t}\n\treturn l.scan()\n}\n",
 	}
 	for _, theme := range []string{"light", "dark"} {
 		for _, language := range []string{"en-US", "zh-Hans"} {
@@ -55,13 +57,16 @@ func TestVisualLocalHistory(t *testing.T) {
 					t.Fatal(err)
 				}
 				p := h.openTree(t, root)
+				// The saves come from different hands, so the list shows who caused each one.
+				h.app.pluginFacts.Store(&[]settingswindow.PluginFacts{{ID: "dev.example.agent", Name: "Codex"}})
+				actors := []*core.HistoryActor{nil, historyByAutoSave, historyByPlugin("dev.example.agent"), historyByUser}
 				for i := 1; i < len(versions); i++ {
-					h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte(versions[i-1]), after: []byte(versions[i])})
+					h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte(versions[i-1]), after: []byte(versions[i])}, actors[i])
 					h.settleChain()
 				}
 				history := &p.history
 				h.app.openLocalHistory(p, path)
-				h.await("the snapshots", func() bool { return !history.loading && len(history.entries) >= 3 })
+				h.await("the snapshots", func() bool { return !history.loading && len(history.entries) >= 4 })
 				storage, _ := h.app.localHistoryDirectory(root)
 				entry := history.entries[1]
 				if err := kernel.RenameHistory(context.Background(), storage, entry.RelativePath, entry.ID, "Before EOF"); err != nil {

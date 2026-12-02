@@ -12,6 +12,9 @@ type HistoryMessages struct {
 	Failed                          func(reason string) string
 	// Reason names the event that took a snapshot.
 	Reason func(reason string) string
+	// Actor names who caused a snapshot by its kind; plugin is the plugin's display name or
+	// identifier. A kind this build does not know, from a newer Core, is shown as it is.
+	Actor func(kind, plugin string) string
 }
 
 func historyMessages(language Language) HistoryMessages {
@@ -56,6 +59,21 @@ func historyMessages(language Language) HistoryMessages {
 				return text
 			}
 			return reason
+		},
+		Actor: func(kind, plugin string) string {
+			switch kind {
+			case "user":
+				return Shared(language, "desktop.history.actorUser")
+			case "autoSave":
+				return Shared(language, "desktop.history.actorAutoSave")
+			case "plugin":
+				return SharedFormat(language, "desktop.history.actorPlugin", map[string]string{"name": plugin})
+			case "externalProgram":
+				return Shared(language, "desktop.history.actorExternalProgram")
+			case "lithe", "":
+				return Shared(language, "desktop.history.actorLithe")
+			}
+			return kind
 		},
 	}
 }

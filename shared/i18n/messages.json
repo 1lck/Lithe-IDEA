@@ -11954,6 +11954,44 @@
       ]
     },
     {
+      "id": "desktop.history.actorUser",
+      "description": "Who caused a local history snapshot, shown beside its time: the user",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorAutoSave",
+      "description": "Who caused a local history snapshot, shown beside its time: the editor's auto-save",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorPlugin",
+      "description": "Who caused a local history snapshot, shown beside its time: a plugin; name is its display name or identifier",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.history.actorExternalProgram",
+      "description": "Who caused a local history snapshot, shown beside its time: a program outside Lithe changed the file on disk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorLithe",
+      "description": "Who caused a local history snapshot, shown beside its time: Lithe itself, such as the project baseline",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.history.reasonBaseline",
       "description": "Local History snapshot reason",
       "platforms": [

@@ -87,14 +87,14 @@ func (a *App) localHistorySidebar(c ui.C, p *project) {
 	})
 }
 
-// localHistoryList is the snapshot list: why each was taken as its title, then when, and its
-// label when it has one.
+// localHistoryList is the snapshot list: why each was taken as its title, with its label when it
+// has one, then when and who caused it.
 func (a *App) localHistoryList(c ui.C, p *project) {
 	h := &p.history
 	t := a.text.History
 	size := a.theme.Metrics.FontSizeS
 	entries := h.entries
-	h.list.Label = func(i int) string { return t.Reason(entries[i].Reason) + " " + localHistoryTime(entries[i].Timestamp) }
+	h.list.Label = func(i int) string { return t.Reason(entries[i].Reason) + " " + a.localHistorySide(entries[i]) }
 	if h.selected >= 0 && h.selected != h.list.Selected() {
 		h.list.Select(h.selected)
 	}
@@ -107,14 +107,20 @@ func (a *App) localHistoryList(c ui.C, p *project) {
 		}
 		element.Children(func() {
 			ui.Column(row.C).FillWidth().Gap(3).Children(func() {
-				ui.Text(row.C, t.Reason(entry.Reason)).FontSize(13).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis()
-				ui.Row(row.C).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-					ui.Text(row.C, localHistoryTime(entry.Timestamp)).FontSize(size).Color(a.colors.Subtle).Shrink(0)
+				ui.Row(row.C).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					ui.Text(row.C, t.Reason(entry.Reason)).FontSize(13).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(0)
 					if entry.Label != "" {
 						ui.Row(row.C).Shrink(1).MinWidth(0).Items(ui.Center).Gap(3).PadX(5).PadY(1).Radius(4).Background(a.colors.Hover).Children(func() {
 							ui.Icon(row.C, icons.Tag).Size(11, 11).Color(a.colors.Accent).Shrink(0)
 							ui.Text(row.C, entry.Label).FontSize(size).Color(a.colors.Text).Ellipsis().Shrink(1)
 						})
+					}
+				})
+				ui.Row(row.C).FillWidth().Items(ui.Center).Gap(6).Children(func() {
+					ui.Text(row.C, localHistoryTime(entry.Timestamp)).FontSize(size).Color(a.colors.Subtle).Shrink(0)
+					if actor := a.localHistoryActor(entry); actor != "" {
+						ui.Text(row.C, "·").FontSize(size).Color(a.colors.Subtle).Shrink(0)
+						ui.Text(row.C, actor).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
 			})

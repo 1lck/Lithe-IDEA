@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -27,7 +28,7 @@ import (
 // localHistoryKernel is the part of Core local history uses.
 type localHistoryKernel interface {
 	PlanHistoryEvent(context.Context, string) ([]core.HistorySnapshotPlan, error)
-	RecordHistory(ctx context.Context, workspaceRoot, storageRoot, path, reason, content string, policy core.HistoryPolicy) (*core.HistoryEntry, error)
+	RecordHistory(ctx context.Context, workspaceRoot, storageRoot, path, reason, content string, actor *core.HistoryActor, policy core.HistoryPolicy) (*core.HistoryEntry, error)
 	PreviewHistoryIgnore(ctx context.Context, rules core.HistoryIgnoreRules, workspaceRoot, path string) (core.HistoryIgnorePreview, error)
 	LocalHistoryUsage(ctx context.Context, storageRoot string, limitBytes uint64) (core.HistoryUsage, error)
 	ClearHistory(ctx context.Context, storageRoot string) error
@@ -36,7 +37,7 @@ type localHistoryKernel interface {
 	RenameHistory(ctx context.Context, storageRoot, path, id, label string) error
 	DeleteHistory(ctx context.Context, storageRoot, path, id string) error
 	RelocateHistory(ctx context.Context, storageRoot, source, destination string) error
-	SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *core.HistorySnapshotVcs, policy core.HistoryPolicy) (core.HistorySnapshotBatch, error)
+	SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *core.HistorySnapshotVcs, actor *core.HistoryActor, policy core.HistoryPolicy) (core.HistorySnapshotBatch, error)
 }
 
 // localHistoryDirectory is where the snapshots of the project at root are kept: the client's own
@@ -74,23 +75,40 @@ func (t historyTexts) resolved() historyTexts {
 	return t
 }
 
+// The actors local history names: who caused a snapshot, as the call site knows it (#2631).
+// The history window shows it beside the snapshot's time.
+var (
+	historyByUser            = &core.HistoryActor{Kind: core.HistoryActorUser}
+	historyByAutoSave        = &core.HistoryActor{Kind: core.HistoryActorAutoSave}
+	historyByExternalProgram = &core.HistoryActor{Kind: core.HistoryActorExternalProgram}
+)
+
+// historyByPlugin names the plugin with id as a snapshot's actor, or nil when the caller is
+// not known.
+func historyByPlugin(id string) *core.HistoryActor {
+	if id == "" {
+		return nil
+	}
+	return &core.HistoryActor{Kind: core.HistoryActorPlugin, ID: id}
+}
+
 // recordLocalHistory records the snapshots Core plans for event on the file at path,
-// in the background. A text that is absent or not UTF-8 is not recorded. Failures are
-// logged and never interrupt the edit that caused them.
-func (a *App) recordLocalHistory(p *project, path, event string, texts historyTexts) {
+// in the background, as caused by actor. A text that is absent or not UTF-8 is not recorded.
+// Failures are logged and never interrupt the edit that caused them.
+func (a *App) recordLocalHistory(p *project, path, event string, texts historyTexts, actor *core.HistoryActor) {
 	a.localHistoryJob(p, func(ctx context.Context, kernel localHistoryKernel, root, storage string, policy core.HistoryPolicy) error {
 		rel, inside := projectRelative(root, path)
 		if !inside {
 			return nil
 		}
-		return recordPlannedHistory(ctx, kernel, root, storage, rel, event, texts.resolved(), policy)
+		return recordPlannedHistory(ctx, kernel, root, storage, rel, event, texts.resolved(), actor, policy)
 	})
 }
 
 // renamedLocalHistory records the text a rename moves away from, then moves the
 // file's or folder's snapshots to its new path, in that order. before is nil for a
-// folder or a file whose text was not read.
-func (a *App) renamedLocalHistory(p *project, oldPath, newPath string, before []byte) {
+// folder or a file whose text was not read; actor is who renamed it.
+func (a *App) renamedLocalHistory(p *project, oldPath, newPath string, before []byte, actor *core.HistoryActor) {
 	a.localHistoryJob(p, func(ctx context.Context, kernel localHistoryKernel, root, storage string, policy core.HistoryPolicy) error {
 		oldRel, inside := projectRelative(root, oldPath)
 		newRel, insideToo := projectRelative(root, newPath)
@@ -98,7 +116,7 @@ func (a *App) renamedLocalHistory(p *project, oldPath, newPath string, before []
 			return nil
 		}
 		if before != nil {
-			if err := recordPlannedHistory(ctx, kernel, root, storage, oldRel, "beforeRename", historyTexts{before: before}, policy); err != nil {
+			if err := recordPlannedHistory(ctx, kernel, root, storage, oldRel, "beforeRename", historyTexts{before: before}, actor, policy); err != nil {
 				return err
 			}
 		}
@@ -134,8 +152,9 @@ func (a *App) localHistoryJob(p *project, work func(ctx context.Context, kernel 
 }
 
 // recordPlannedHistory records, under rel, each snapshot Core plans for event. Core leaves out a
-// file policy's rules ignore and keeps the project's history under policy's limit.
-func recordPlannedHistory(ctx context.Context, kernel localHistoryKernel, root, storage, rel, event string, texts historyTexts, policy core.HistoryPolicy) error {
+// file policy's rules ignore and keeps the project's history under policy's limit. Each snapshot
+// keeps actor.
+func recordPlannedHistory(ctx context.Context, kernel localHistoryKernel, root, storage, rel, event string, texts historyTexts, actor *core.HistoryActor, policy core.HistoryPolicy) error {
 	plan, err := kernel.PlanHistoryEvent(ctx, event)
 	if err != nil {
 		return err
@@ -153,7 +172,7 @@ func recordPlannedHistory(ctx context.Context, kernel localHistoryKernel, root, 
 		if text == nil || !utf8.Valid(text) {
 			continue
 		}
-		if _, err := kernel.RecordHistory(ctx, root, storage, rel, snapshot.Reason, string(text), policy); err != nil {
+		if _, err := kernel.RecordHistory(ctx, root, storage, rel, snapshot.Reason, string(text), actor, policy); err != nil {
 			return err
 		}
 	}
@@ -244,6 +263,11 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 				return
 			}
 			h.entries = entries
+			if a.pluginFacts.Load() == nil && slices.ContainsFunc(entries, func(entry core.HistoryEntry) bool {
+				return entry.Actor != nil && entry.Actor.Kind == core.HistoryActorPlugin
+			}) {
+				a.refreshPluginState() // A plugin is named by its display name once it is known.
+			}
 			if len(entries) > 0 {
 				pick := 0
 				for i, entry := range entries {
@@ -309,7 +333,7 @@ func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
 	path, rel := h.path, h.rel
 	t := a.localHistoryDiff(p)
 	t.show(core.GitChange{Path: rel, Status: "M", Worktree: true})
-	t.saved = &savedSource{before: localHistorySide(entry), after: a.text.History.CurrentVersion}
+	t.saved = &savedSource{before: a.localHistorySide(entry), after: a.text.History.CurrentVersion}
 	t.loading, t.gen = true, t.gen+1
 	gen := t.gen
 	h.failure = ""
@@ -409,7 +433,7 @@ func (a *App) restoreHistoryText(p *project, path, text string, done func()) {
 			return
 		}
 		data, _ := d.view.Text()
-		a.recordLocalHistory(p, path, "restore", historyTexts{before: append([]byte(nil), data...)})
+		a.recordLocalHistory(p, path, "restore", historyTexts{before: append([]byte(nil), data...)}, historyByUser)
 		if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len(data)}, Text: text}}); err != nil {
 			a.operationFailed("local_history_restore", err)
 			a.notifyError(a.text.History.Failed(err.Error()))
@@ -476,11 +500,36 @@ func (a *App) changeLocalHistory(p *project, change func(context.Context, localH
 	})
 }
 
-// localHistorySide names a snapshot as a side of the Diff: its time, and its label when it has
-// one.
-func localHistorySide(entry core.HistoryEntry) string {
-	if entry.Label != "" {
-		return localHistoryTime(entry.Timestamp) + " · " + entry.Label
+// localHistorySide names a snapshot as a side of the Diff: its time, who caused it when that is
+// known, and its label when it has one.
+func (a *App) localHistorySide(entry core.HistoryEntry) string {
+	parts := []string{localHistoryTime(entry.Timestamp)}
+	if actor := a.localHistoryActor(entry); actor != "" {
+		parts = append(parts, actor)
 	}
-	return localHistoryTime(entry.Timestamp)
+	if entry.Label != "" {
+		parts = append(parts, entry.Label)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// localHistoryActor says who caused the snapshot — the user, auto-save, a plugin by its display
+// name (its identifier until the installed plugins are read), a program outside Lithe or Lithe
+// itself — or "" for a snapshot recorded without it.
+func (a *App) localHistoryActor(entry core.HistoryEntry) string {
+	if entry.Actor == nil {
+		return ""
+	}
+	name := entry.Actor.ID
+	if entry.Actor.Kind == core.HistoryActorPlugin {
+		if facts := a.pluginFacts.Load(); facts != nil {
+			for _, plugin := range *facts {
+				if plugin.ID == name && plugin.Name != "" {
+					name = plugin.Name
+					break
+				}
+			}
+		}
+	}
+	return a.text.History.Actor(entry.Actor.Kind, name)
 }

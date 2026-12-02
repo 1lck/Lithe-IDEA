@@ -17,7 +17,29 @@ type HistoryEntry struct {
 	Label        string `json:"label,omitempty"`
 	// OperationID groups the snapshots one history.snapshotBatch recorded.
 	OperationID string `json:"operationId,omitempty"`
+	// Actor is who caused the snapshot; nil for one recorded without it, as earlier
+	// releases did.
+	Actor *HistoryActor `json:"actor,omitempty"`
 }
+
+// HistoryActor is who caused a snapshot, as the host knows it (history.record's actor).
+// Kind is one of the HistoryActor* kinds; ID names the plugin when Kind is
+// HistoryActorPlugin and is empty otherwise.
+type HistoryActor struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id,omitempty"`
+}
+
+// The kinds of HistoryActor: the user's own action (Save, a Git operation, a delete), the
+// editor's auto-save, a plugin, a program outside Lithe that changed the file on disk, and
+// Lithe itself.
+const (
+	HistoryActorUser            = "user"
+	HistoryActorAutoSave        = "autoSave"
+	HistoryActorPlugin          = "plugin"
+	HistoryActorExternalProgram = "externalProgram"
+	HistoryActorLithe           = "lithe"
+)
 
 // HistorySnapshotPlan is one snapshot an event records: whose text (Source is
 // beforeChange, afterChange or editorBuffer) under which reason.
@@ -63,9 +85,10 @@ func (p HistoryPolicy) storageLimit() *uint64 {
 	return &limit
 }
 
-// RecordHistory stores one snapshot (history.record) under policy. Core skips a file that is
+// RecordHistory stores one snapshot (history.record) under policy, saying who caused it when
+// actor is not nil. Core skips a file that is
 // hidden, ignored, unchanged since its last snapshot or too large; it then returns nil.
-func (c *Client) RecordHistory(ctx context.Context, workspaceRoot, storageRoot, path, reason, content string, policy HistoryPolicy) (*HistoryEntry, error) {
+func (c *Client) RecordHistory(ctx context.Context, workspaceRoot, storageRoot, path, reason, content string, actor *HistoryActor, policy HistoryPolicy) (*HistoryEntry, error) {
 	var entry *HistoryEntry
 	err := c.Execute(ctx, "history.record", struct {
 		WorkspaceRoot     string             `json:"workspaceRoot"`
@@ -73,9 +96,10 @@ func (c *Client) RecordHistory(ctx context.Context, workspaceRoot, storageRoot, 
 		Path              string             `json:"path"`
 		Reason            string             `json:"reason"`
 		Content           string             `json:"content"`
+		Actor             *HistoryActor      `json:"actor,omitempty"`
 		IgnoreRules       HistoryIgnoreRules `json:"ignoreRules"`
 		StorageLimitBytes *uint64            `json:"storageLimitBytes,omitempty"`
-	}{workspaceRoot, storageRoot, path, reason, content, policy.IgnoreRules, policy.storageLimit()}, &entry)
+	}{workspaceRoot, storageRoot, path, reason, content, actor, policy.IgnoreRules, policy.storageLimit()}, &entry)
 	return entry, err
 }
 
@@ -214,8 +238,9 @@ type HistorySnapshotBatch struct {
 // SnapshotHistoryBatch snapshots, as one batch, the project-relative paths (directories
 // contribute their files) and the files vcs reports, before an operation that may overwrite
 // or remove them (history.snapshotBatch). reason is beforeDelete or one of the beforeVcs*
-// reasons. Files that already match their latest snapshot are not stored again.
-func (c *Client) SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *HistorySnapshotVcs, policy HistoryPolicy) (HistorySnapshotBatch, error) {
+// reasons. Files that already match their latest snapshot are not stored again. Every snapshot
+// of the batch keeps actor when it is not nil.
+func (c *Client) SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *HistorySnapshotVcs, actor *HistoryActor, policy HistoryPolicy) (HistorySnapshotBatch, error) {
 	var batch HistorySnapshotBatch
 	if paths == nil {
 		paths = []string{}
@@ -226,9 +251,10 @@ func (c *Client) SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storag
 		Reason            string              `json:"reason"`
 		Paths             []string            `json:"paths"`
 		Vcs               *HistorySnapshotVcs `json:"vcs,omitempty"`
+		Actor             *HistoryActor       `json:"actor,omitempty"`
 		IgnoreRules       HistoryIgnoreRules  `json:"ignoreRules"`
 		StorageLimitBytes *uint64             `json:"storageLimitBytes,omitempty"`
-	}{workspaceRoot, storageRoot, reason, paths, vcs, policy.IgnoreRules, policy.storageLimit()}, &batch)
+	}{workspaceRoot, storageRoot, reason, paths, vcs, actor, policy.IgnoreRules, policy.storageLimit()}, &batch)
 	return batch, err
 }
 

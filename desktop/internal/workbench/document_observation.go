@@ -346,7 +346,7 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 			d.savedRevision = d.view.Revision()
 			a.resetDocumentDocComments(d)
 			a.clearDocumentConflict(d)
-			a.recordLocalHistory(p, d.path, "externalChange", historyTexts{beforeText: previous, afterText: d.view.TextSnapshot()})
+			a.recordLocalHistory(p, d.path, "externalChange", historyTexts{beforeText: previous, afterText: d.view.TextSnapshot()}, historyByExternalProgram)
 		} else {
 			d.checkFailed = true
 			fields := documentOpenFields(errors.New("document reload was not accepted"))

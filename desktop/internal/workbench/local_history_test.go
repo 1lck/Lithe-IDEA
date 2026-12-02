@@ -27,7 +27,7 @@ func TestLocalHistoryComparesTheSelectedSnapshotWithTheCurrentText(t *testing.T)
 	}
 	h.open(root)
 	p := h.app.project
-	h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte("one\n"), after: []byte("two\n")})
+	h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte("one\n"), after: []byte("two\n")}, historyByUser)
 	h.settle()
 	stored, err := os.ReadDir(filepath.Join(h.store.Dir(), "LocalHistory"))
 	if err != nil || len(stored) != 1 {
@@ -59,7 +59,7 @@ func TestLocalHistoryComparesTheSelectedSnapshotWithTheCurrentText(t *testing.T)
 	if history.selected != 0 {
 		t.Fatalf("selected %d, want the newest", history.selected)
 	}
-	if left, right := h.app.diffSideLabels(tab); left != localHistorySide(newer) || right != words.CurrentVersion {
+	if left, right := h.app.diffSideLabels(tab); left != h.app.localHistorySide(newer) || right != words.CurrentVersion {
 		t.Fatalf("sides %q and %q, want the snapshot and the current text", left, right)
 	}
 	if !tab.readOnly() || !tab.split || tab.root != root || tab.change.Path != "a.txt" {
@@ -80,7 +80,7 @@ func TestLocalHistoryComparesTheSelectedSnapshotWithTheCurrentText(t *testing.T)
 	if got := contents(tab); tab.file.Additions != 1 || tab.file.Deletions != 1 || !slices.Contains(got, "one") || !slices.Contains(got, "two") {
 		t.Fatalf("lines %q, +%d −%d", got, tab.file.Additions, tab.file.Deletions)
 	}
-	if left, _ := h.app.diffSideLabels(tab); left != localHistorySide(older) {
+	if left, _ := h.app.diffSideLabels(tab); left != h.app.localHistorySide(older) {
 		t.Fatalf("the snapshot side is named %q", left)
 	}
 	if history.text != "one\n" {
