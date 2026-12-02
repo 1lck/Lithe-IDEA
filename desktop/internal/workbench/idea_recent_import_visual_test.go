@@ -48,6 +48,7 @@ func TestVisualIdeaRecentImport(t *testing.T) {
 			notebook := welcomeRecentDir(t, base, "Notebook")
 			beacon := welcomeRecentDir(t, base, "Beacon")
 			h.seedRecent([]core.RecentProject{{Path: atlas, LastOpenedAt: 2}})
+			h.await("the seeded recent list", func() bool { return len(h.app.recent) == 1 })
 			h.app.ideaRecentImport.read = func(context.Context) (idearecentimport.Found, error) {
 				return idearecentimport.Found{Sources: []idearecentimport.Source{
 					{Name: "IntelliJ IDEA 2026.2", Dir: "/config/IntelliJIdea2026.2", Recent: []idearecentimport.Recent{
