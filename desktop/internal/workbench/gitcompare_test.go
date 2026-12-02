@@ -196,6 +196,38 @@ func TestFileCompareWithBranchLimitsComparisonToThatFile(t *testing.T) {
 	}
 }
 
+// When the compared branch has a directory where the working tree has the selected file, the
+// comparison still shows that file alone, not the directory's contents.
+func TestFileCompareWithBranchDoesNotIncludeDirectoryContents(t *testing.T) {
+	dir := newFileBranchComparisonRepository(t)
+	gitRun(t, dir, "checkout", "compare-single")
+	if err := os.Remove(filepath.Join(dir, "z-target.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "z-target.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "z-target.txt", "nested.txt"), []byte("nested\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "z-target.txt")
+	gitRun(t, dir, "commit", "-m", "replace file with directory")
+	gitRun(t, dir, "checkout", "main")
+
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openLog(t, dir)
+	h.rightClickNamed("z-target.txt")
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	h.popupClick(h.shared("desktop.files.compareBranch"))
+	h.popupClick("compare-single")
+	h.await("the comparison", func() bool { return !p.log.comparing })
+	h.settleChain()
+	d := comparisonTab(p, "refs/heads/compare-single", "", "z-target.txt")
+	if d == nil || len(d.files) != 1 || d.change.Path != "z-target.txt" {
+		t.Fatalf("comparison Diff tab = %+v, want z-target.txt alone", d)
+	}
+}
+
 // newNestedRepositoryComparisonWorkspace is a project repository A with a nested repository B.
 // Each repository has a branch only it owns, and that branch changes one file.
 func newNestedRepositoryComparisonWorkspace(t *testing.T) string {
