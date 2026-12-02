@@ -115,11 +115,13 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 			break
 		}
 	}
-	if !found || !a.canStartConversation(agent) {
+	if !found || !a.canStartSession(agent, sessionID) {
 		a.operationRejected("agents_start", "agent_unavailable")
 		return
 	}
 	a.performed("agents.history.continue", surface)
+	key := agentResumeKey(pluginID, agentID, sessionID)
+	a.agentsView.beginStart(key, true)
 	conversation.continuing = true
 	if conversation.history != nil {
 		conversation.history.continuing = true
@@ -129,6 +131,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, sessionID, base)
 		return func(a *App) {
+			a.agentsView.endStart(key)
 			conversation.continuing = false
 			if conversation.history != nil {
 				conversation.history.continuing = false
@@ -176,6 +179,8 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 				v.rewind, v.rewinding = probe, true
 			}
 			a.pumpAgentEvents(p)
+			// The session is read here from now on: its viewers that hold no draft close.
+			a.closeResumeViewers(key, text, attachments)
 			if conversation.canSendPrompt() {
 				a.sendPrompt(p, conversation, surface)
 			} else if strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0 {
@@ -301,7 +306,7 @@ func (a *App) warmRecord(p *project, record *agentRecord) {
 		if agent.PluginID != record.pluginID || agent.AgentID != record.agentID {
 			continue
 		}
-		if !a.canStartConversation(agent) {
+		if !a.canStartSession(agent, record.sessionID) {
 			return
 		}
 		// A session warmed for an earlier viewer that nothing was sent to closes first.
@@ -394,7 +399,8 @@ func (a *App) queueResumePrompt(resume aiwindow.Resume) {
 }
 
 // takeResumePrompt hands the message waiting for sessionID to the conversation that resumed it
-// and closes the viewer it was typed under, in whichever tab of the window that is. The message
+// and closes the viewer it was typed under, in whichever tab of the window that is, with the
+// session's other viewers that hold no draft (closeResumeViewers). The message
 // is sent now if the conversation takes a prompt, else as soon as it does (sendReadyPrompts); a
 // draft the conversation already has stays, after the message, for the user to send, and so does
 // the message when the draft is only attachments, which the user did not ask to send with it.
@@ -411,7 +417,7 @@ func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sess
 	if v.warmKey == key {
 		v.warmKey = ""
 	}
-	a.closeResumeViewers(key, text)
+	a.closeResumeViewers(key, text, attachments)
 	emptyDraft := conversation.prompt == "" && len(conversation.attachments) == 0
 	if len(attachments) > 0 {
 		conversation.attach(attachments...)
@@ -450,16 +456,23 @@ func (a *App) releaseResumeViewer(pluginID, agentID, sessionID string) {
 	}
 }
 
-// closeResumeViewers closes the viewers of the session key whose message text a conversation
-// took: the one waiting on it, and one in another tab that still holds the text. A viewer whose
-// field changed since keeps what was typed there.
-func (a *App) closeResumeViewers(key, text string) {
+// closeResumeViewers hands the viewers of the session key over to the conversation that goes on
+// with it, in whichever tab of the window they are. The viewer whose message the conversation
+// took closes, and so does one with nothing typed or attached under it: the session is read in
+// the conversation from here on. A viewer that holds a draft of its own stays open with the
+// draft, and what it sends goes to that conversation (resumeRecorded finds it running). The
+// viewer the message came from in another project's tab is not marked as waiting, since the
+// start there may not go on; it is known by holding exactly what was sent.
+func (a *App) closeResumeViewers(key, text string, attachments []string) {
 	for _, tab := range a.windowWorkbenches() {
 		record := tab.agentsView.history.record
 		if record == nil || agentResumeKey(record.pluginID, record.agentID, record.sessionID) != key {
 			continue
 		}
-		if record.continuing || strings.TrimSpace(record.conversation.prompt) == text {
+		draft, attached := strings.TrimSpace(record.conversation.prompt), record.conversation.attachments
+		empty := draft == "" && len(attached) == 0
+		sent := draft == text && slices.Equal(attached, attachments)
+		if record.continuing || empty || sent {
 			tab.closeRecord()
 		}
 	}

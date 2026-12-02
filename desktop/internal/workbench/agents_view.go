@@ -289,11 +289,11 @@ func (a *App) agentsChat(c ui.C, p *project) {
 		}
 		ui.Column(c).Fill().Center().Gap(10).PadX(shellContentPad).Children(func() {
 			message := i18n.Shared(lang, "desktop.agents.noConversation")
-			if v.starting {
+			if v.starting() {
 				message = i18n.Shared(lang, "desktop.agents.starting")
 			}
 			ui.Paragraph(c, message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-			if v.starting {
+			if v.starting() {
 				return
 			}
 			unable := false
@@ -373,7 +373,7 @@ func (a *App) agentsEditorSessionsOverview(c ui.C, p *project, sessions []*agent
 				})
 			}
 		})
-		if v.starting {
+		if v.starting() {
 			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Justify(ui.Center).PadY(4).Children(func() {
 				ui.Spinner(c).Size(12, 12)
 				ui.Text(c, i18n.Shared(lang, "desktop.agents.starting")).FontSize(small).Color(a.colors.Subtle)

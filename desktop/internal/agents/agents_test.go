@@ -467,3 +467,37 @@ func TestWaitEventsDecodesEventsThatReuseInteractionFieldNames(t *testing.T) {
 		t.Fatalf("entries = %+v", transcript.Entries)
 	}
 }
+
+// An event whose body this build cannot decode does not fail the batch it came in: the events
+// around it are decoded, and it keeps its sequence, session and kind with the reason.
+func TestWaitEventsKeepsABatchWithAnEventItCannotDecode(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.waitEvents": `{"events":[
+		{"sequence":1,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m1","text":"before"}},
+		{"sequence":2,"session":"agent-1","event":{"kind":"futureKind","turn":"not a number"}},
+		{"sequence":3,"session":"agent-1","event":"not an object"},
+		{"sequence":4,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m2","text":"after"}}
+	],"recoveries":[
+		{"sequence":5,"session":"agent-1","event":{"kind":"inputResolved","content":"not an object"}}
+	],"next":4,"missed":false}`}}
+	batch, err := NewClient(core).WaitEvents(context.Background(), 0, 0, 0)
+	if err != nil {
+		t.Fatalf("WaitEvents: %v", err)
+	}
+	if len(batch.Events) != 4 || batch.Next != 4 || len(batch.Recoveries) != 1 {
+		t.Fatalf("batch = %d events, %d recoveries, next %d", len(batch.Events), len(batch.Recoveries), batch.Next)
+	}
+	for _, at := range []int{0, 3} {
+		if event := batch.Events[at]; event.Undecoded != nil || event.Event.Kind != "message" || event.Event.Text == "" {
+			t.Fatalf("event %d = %+v, undecoded %v", at, event.Event, event.Undecoded)
+		}
+	}
+	if event := batch.Events[1]; event.Undecoded == nil || event.Event.Kind != "futureKind" || event.Sequence != 2 || event.Session != "agent-1" || event.Event.Turn != 0 {
+		t.Fatalf("the event of an unreadable body = %+v, undecoded %v", event, event.Undecoded)
+	}
+	if event := batch.Events[2]; event.Undecoded == nil || event.Event.Kind != "" || event.Sequence != 3 {
+		t.Fatalf("the event that is not an object = %+v, undecoded %v", event, event.Undecoded)
+	}
+	if event := batch.Recoveries[0]; event.Undecoded == nil || event.Event.Kind != "inputResolved" || event.Event.Content != nil {
+		t.Fatalf("the recovery of an unreadable body = %+v, undecoded %v", event, event.Undecoded)
+	}
+}

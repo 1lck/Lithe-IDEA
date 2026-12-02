@@ -86,9 +86,18 @@ type agentsState struct {
 	rewind    uint64
 	rewinding bool
 	pumping   bool
-	starting  bool
+	// starts are the session starts in flight, by the agentResumeKey of the agent and the session
+	// each resumes (empty for a new conversation). Each start is its own: one does not hold back
+	// another, only a second start of the same session or a second new conversation of the same
+	// agent. The value says the start is quiet, which shows nothing while it runs: a viewer's
+	// background resume (warmRecord) or a conversation that goes on in place and shows its own
+	// progress (continueConversation).
+	starts map[string]bool
 	// recoveryAcks are retained until Core confirms the wait carrying them.
 	recoveryAcks []uint64
+	// undecoded are the kinds of the events this build could not decode that were reported
+	// already (reportUndecodedAgentEvents).
+	undecoded map[string]bool
 
 	// resumePrompts and resumeAttachments are the message and attachments typed under recorded
 	// sessions, by agentResumeKey, waiting for the conversation that resumes the session
@@ -667,9 +676,38 @@ func (a *App) currentConversation() *agentConversation {
 	return v.conversations[v.current]
 }
 
-// canStartConversation reports whether agent may start a conversation from the header.
+// starting reports whether a start the window shows is in flight.
+func (v *agentsState) starting() bool {
+	for _, quiet := range v.starts {
+		if !quiet {
+			return true
+		}
+	}
+	return false
+}
+
+// beginStart notes that the start of the session key names is in flight, and endStart that it
+// ended.
+func (v *agentsState) beginStart(key string, quiet bool) {
+	if v.starts == nil {
+		v.starts = map[string]bool{}
+	}
+	v.starts[key] = quiet
+}
+
+func (v *agentsState) endStart(key string) { delete(v.starts, key) }
+
+// canStartConversation reports whether agent may start a new conversation from the header.
 func (a *App) canStartConversation(agent agents.CatalogAgent) bool {
-	return a.agentKernel != nil && !a.agentsView.starting && agent.MayRun &&
+	return a.canStartSession(agent, "")
+}
+
+// canStartSession reports whether agent may start a session that resumes its session resume, a
+// new conversation when resume is empty. A start of the same session that is still in flight
+// refuses a second one; starts of other sessions and other agents do not.
+func (a *App) canStartSession(agent agents.CatalogAgent, resume string) bool {
+	_, inFlight := a.agentsView.starts[agentResumeKey(agent.PluginID, agent.AgentID, resume)]
+	return a.agentKernel != nil && !inFlight && agent.MayRun &&
 		agent.HasMode("native") && agent.HasForm("conversation")
 }
 
@@ -706,18 +744,18 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 		return
 	}
 	v := &a.agentsView
-	if !a.canStartConversation(agent) {
+	if !a.canStartSession(agent, resume) {
 		v.pendingContextPath, v.pendingContextRef = "", ""
 		a.operationRejected("agents_start", "agent_unavailable")
 		a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 		return
 	}
 	a.performed("agents.start", surfaceButton)
-	v.starting = true
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
 	key := agentResumeKey(agent.PluginID, agent.AgentID, resume)
 	warm := resume != "" && v.warmPending && v.warmKey == key
+	v.beginStart(key, warm)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
@@ -729,6 +767,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 			waiting := waitingPrompt || len(v.resumeAttachments[key]) > 0
 			quiet := warm && !waiting
 			shown, tab := a.currentConversation(), v.tab
+			v.endStart(key)
 			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
 			if quiet {
 				if shown != nil {
@@ -794,7 +833,6 @@ func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, serv
 // reads its events from the probed sequence, or says why it did not start.
 func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, session string, probe uint64, resumed, inEditor bool, err error) {
 	v := &a.agentsView
-	v.starting = false
 	if err != nil {
 		v.pendingContextPath, v.pendingContextRef = "", ""
 		if errors.Is(err, context.Canceled) {
@@ -915,6 +953,7 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 	if err != nil {
 		a.backgroundFailed("agents_events", err)
 	} else {
+		a.reportUndecodedAgentEvents(batch)
 		for _, event := range batch.Events {
 			conversation := v.conversation(event.Session)
 			if conversation == nil || event.Sequence <= conversation.seen {
@@ -931,7 +970,7 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 		}
 		for _, event := range batch.Recoveries {
 			conversation := v.conversation(event.Session)
-			if conversation != nil && event.Sequence > conversation.recovered && event.Event.Code != "cancelled" {
+			if conversation != nil && event.Undecoded == nil && event.Sequence > conversation.recovered && event.Event.Code != "cancelled" {
 				a.notifyError(i18n.Shared(a.language(), "desktop.agents.input.rejected"))
 			}
 		}
@@ -940,6 +979,28 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 		a.readAgentTitles(p)
 	}
 	a.pumpAgentEvents(p)
+}
+
+// reportUndecodedAgentEvents logs the events of batch this build could not decode and tells the
+// user that one was skipped, once for each kind while the project is open: the events after it
+// still arrive, but what the skipped one said is missing from its conversation.
+func (a *App) reportUndecodedAgentEvents(batch agents.EventBatch) {
+	v := &a.agentsView
+	for _, events := range [][]agents.SessionEvent{batch.Events, batch.Recoveries} {
+		for _, event := range events {
+			if event.Undecoded == nil || v.undecoded[event.Event.Kind] {
+				continue
+			}
+			if v.undecoded == nil {
+				v.undecoded = map[string]bool{}
+			}
+			v.undecoded[event.Event.Kind] = true
+			a.backgroundFailed("agents_event_decode", fmt.Errorf("event kind %q: %w", event.Event.Kind, event.Undecoded))
+			if v.conversation(event.Session) != nil {
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.eventSkipped", map[string]string{"kind": event.Event.Kind}))
+			}
+		}
+	}
 }
 
 // applyAgentBatch folds batch into the conversations of v and moves the cursor past it.
@@ -957,6 +1018,10 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			continue
 		}
 		conversation.seen = event.Sequence
+		if event.Undecoded != nil {
+			// Nothing of the event is known but its kind (reportUndecodedAgentEvents).
+			continue
+		}
 		t := conversation.transcript
 		working, known := t.ActiveTurn != 0, t.AgentSessionID != ""
 		t.Apply(event.Event)

@@ -38,7 +38,7 @@ func warmRecordHarness(t *testing.T) (*harness, *agentCore, *agentRecord) {
 func TestAgentRecordFocusResumesQuietlyAndShowsTheSessionsSettings(t *testing.T) {
 	h, fake, record := warmRecordHarness(t)
 	h.app.warmRecord(h.app.project, record)
-	if !record.warming || !h.app.agentsView.starting {
+	if !record.warming || len(h.app.agentsView.starts) != 1 {
 		t.Fatal("focusing the field did not resume the session")
 	}
 	h.settleUntil("the warmed session", func() bool { return !record.warming && len(h.app.agentsView.conversations) == 2 })
@@ -135,7 +135,7 @@ func TestAgentRecordFocusStartsNothingForAnotherProject(t *testing.T) {
 	h, fake, record := warmRecordHarness(t)
 	record.cwd = filepath.Join(t.TempDir(), "elsewhere")
 	h.app.warmRecord(h.app.project, record)
-	if record.warmed || h.app.agentsView.starting || fake.count("agents.start") != 0 {
+	if record.warmed || len(h.app.agentsView.starts) != 0 || fake.count("agents.start") != 0 {
 		t.Fatal("focusing a viewer of another project's session resumed it here")
 	}
 }

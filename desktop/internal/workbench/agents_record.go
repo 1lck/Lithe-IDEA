@@ -44,6 +44,9 @@ type agentRecord struct {
 	// opens; hit is the hit while its session is being listed.
 	whole *agents.RecordedSession
 	hit   *agents.SearchHit
+	// seek is the search hit a running conversation scrolls to once the pages folded reach it
+	// (seekRecordHit).
+	seek *agents.SearchHit
 	// conversation is the conversation the pages fold into; viewer says it is the History tab's
 	// session viewer rather than a resumed conversation.
 	conversation *agentConversation
@@ -110,22 +113,54 @@ func (a *App) openHistoryInEditor(p *project, session agents.RecordedSession) {
 
 // openHistoryHitInEditor opens the recorded session of a search hit in an editor tab at the
 // matched span, keeping the user inside the editor area instead of switching back to the sidebar.
+// A session has one tab: a conversation the window already has for it, running or not, is shown
+// at the match instead of a second tab opening.
 func (a *App) openHistoryHitInEditor(p *project, hit agents.SearchHit) {
-	kernel := a.agentKernel
-	if kernel == nil || p == nil {
-		return
-	}
-	if existing := a.findSessionConversation(hit.PluginID, hit.AgentID, hit.SessionID); existing != nil && existing.transcript.Live() {
-		a.openAgentTab(p, existing)
+	if a.agentKernel == nil || p == nil {
 		return
 	}
 	a.performed("agents.history.viewHit", surfaceButton)
-	record := a.recordViewer(&agentRecord{
+	existing := a.findSessionConversation(hit.PluginID, hit.AgentID, hit.SessionID)
+	if existing == nil {
+		record := a.recordViewer(a.hitRecord(hit))
+		a.attachDormantConversation(p, record.conversation)
+		a.readHitRecord(p, record)
+		return
+	}
+	a.openAgentTab(p, existing)
+	if existing.isDormantHistory() && !existing.continuing {
+		// A reader not resumed yet reads again from the match, as a tab opened at it does; what
+		// was typed and attached under it stays.
+		record := a.hitRecord(hit)
+		record.viewer, record.conversation = true, existing
+		if old := existing.history; old != nil {
+			record.title, record.cwd = old.title, old.cwd
+			record.warmed, record.warming = old.warmed, old.warming
+		}
+		existing.history = record
+		existing.transcript = agents.NewTranscript("", hit.PluginID, hit.AgentID)
+		existing.transcript.AgentSessionID = hit.SessionID
+		existing.transcript.Exit = &agents.Exit{Reason: "recorded"}
+		existing.list = ui.ListState{}
+		a.readHitRecord(p, record)
+		return
+	}
+	a.seekRecordHit(p, existing, hit)
+}
+
+// hitRecord is the record of a search hit's session, read from the hit on.
+func (a *App) hitRecord(hit agents.SearchHit) *agentRecord {
+	return &agentRecord{
 		agent: hit.Agent, pluginID: hit.PluginID, agentID: hit.AgentID, sessionID: hit.SessionID,
 		path: hit.Path, size: max(hit.ReadBytes, hit.Range.End), generation: hit.Generation,
 		start: hit.Range.Start, low: hit.Range.Start, next: hit.Range.Start, hit: &hit,
-	})
-	a.attachDormantConversation(p, record.conversation)
+	}
+}
+
+// readHitRecord reads the first page of a record opened at a search hit, and lists its session
+// for its title and for View from the Start when the hit is in the session's own file.
+func (a *App) readHitRecord(p *project, record *agentRecord) {
+	kernel, hit := a.agentKernel, *record.hit
 	a.loadRecordPage(p, record, false)
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		sessions, err := kernel.List(ctx, agents.ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
@@ -141,6 +176,48 @@ func (a *App) openHistoryHitInEditor(p *project, hit agents.SearchHit) {
 			}
 		}
 	})
+}
+
+// seekRecordHit scrolls a conversation that runs, or is being resumed, to the message a search
+// hit matched. Its record is folded in front of its live turns from the end backwards, so the
+// pages down to the match are read first (applyRecordPage goes on with the seek). A match in
+// another file of the session (a subagent's), in a version of the file the conversation did not
+// read, or after the part read before the session was resumed has no recorded turn here to
+// scroll to: the conversation is shown as it is.
+func (a *App) seekRecordHit(p *project, conversation *agentConversation, hit agents.SearchHit) {
+	record := conversation.history
+	if record == nil || hit.AtMs <= 0 || record.path != hit.Path || record.generation != hit.Generation || hit.Range.Start >= record.size {
+		return
+	}
+	record.seek = &hit
+	a.continueRecordSeek(p, record)
+}
+
+// continueRecordSeek scrolls to the match the record seeks once the pages folded reach it, and
+// reads the page before them until then. The seek ends where the record cannot read on.
+func (a *App) continueRecordSeek(p *project, record *agentRecord) {
+	hit := record.seek
+	if hit == nil || record.loading {
+		return
+	}
+	if record.read && record.low <= hit.Range.Start {
+		record.seek = nil
+		for _, entry := range record.conversation.transcript.Entries {
+			if agents.RecordedTurn(entry.Turn) && entry.AtMs >= hit.AtMs {
+				record.keep, record.keepPending = entry.Serial, true
+				return
+			}
+		}
+		return
+	}
+	if record.failure != "" || record.changed || record.tooLong || !record.recordHasEarlier() || !record.recordRoom() {
+		record.seek = nil
+		return
+	}
+	a.loadRecordPage(p, record, true)
+	if !record.loading {
+		record.seek = nil
+	}
 }
 
 // attachDormantConversation registers a dormant recorded conversation in the window and opens
@@ -166,32 +243,13 @@ func (a *App) openRecordedSession(p *project, session agents.RecordedSession) {
 // its file the cache had read and which version of the file that was; the session is listed for
 // its title and for View from the Start when the hit is in the session's own file.
 func (a *App) openRecordedHit(p *project, hit agents.SearchHit) {
-	kernel := a.agentKernel
-	if kernel == nil || p == nil {
+	if a.agentKernel == nil || p == nil {
 		return
 	}
 	a.performed("agents.history.viewHit", surfaceButton)
-	record := a.recordViewer(&agentRecord{
-		agent: hit.Agent, pluginID: hit.PluginID, agentID: hit.AgentID, sessionID: hit.SessionID,
-		path: hit.Path, size: max(hit.ReadBytes, hit.Range.End), generation: hit.Generation,
-		start: hit.Range.Start, low: hit.Range.Start, next: hit.Range.Start, hit: &hit,
-	})
+	record := a.recordViewer(a.hitRecord(hit))
 	a.agentsView.history.record = record
-	a.loadRecordPage(p, record, false)
-	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
-		sessions, err := kernel.List(ctx, agents.ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
-		return func(a *App) {
-			if a.agentsView.history.record != record || err != nil || len(sessions) == 0 {
-				return
-			}
-			whole := sessions[0]
-			record.title, record.cwd = whole.Title, whole.Cwd
-			record.conversation.title = whole.Title
-			if whole.Path == hit.Path {
-				record.whole = &whole
-			}
-		}
-	})
+	a.readHitRecord(p, record)
 }
 
 // viewRecordFromStart reads the session a search hit opened from its start.
@@ -347,6 +405,7 @@ func (a *App) applyRecordPage(record *agentRecord, page agents.RecordPage, befor
 	}
 	record.read = true
 	conversation.timeRecordedTurns()
+	a.continueRecordSeek(a.project, record)
 }
 
 // timeRecordedTurns notes when each recorded turn started and ended from the times its messages
