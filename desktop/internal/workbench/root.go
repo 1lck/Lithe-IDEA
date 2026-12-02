@@ -91,6 +91,9 @@ func (a *App) sessionConfig() app.Config {
 	// it does, so the pointer resting on the popup keeps it open (pluginsemantics_hover.go).
 	pointer := config.OnPointer
 	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
+		if event.Kind == gfx.PointerUp || event.Kind == gfx.PointerMove {
+			a.clearGitGutterDismissed()
+		}
 		a.hoverTrackPointer(event)
 		a.trackEditorActionHover(event)
 		cleared := a.trackLinkHoverPointer(event)
@@ -384,6 +387,7 @@ func (a *App) overlays(c ui.C) {
 		a.remoteHostFilesPopup(c)
 		a.navigationPopup(c)
 		a.semanticPopups(c)
+		a.gitGutterPeekOverlay(c, a.project)
 	}
 	a.pluginPromptView(c)
 	a.credentialImportView(c)

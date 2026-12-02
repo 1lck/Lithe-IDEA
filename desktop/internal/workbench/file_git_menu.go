@@ -101,8 +101,7 @@ func (a *App) gitHunkMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, l
 		if sub.Item(i18n.Shared(lang, "desktop.contextMenu.showGitChange")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
 			c.After(func() {
 				a.performed("git.gutter.peek", surfaceContextMenu)
-				d.gutter.peek, d.gutter.peekOpen = &h, true
-				a.invalidator.Invalidate()
+				a.openGitGutterPeek(p, d, h, line)
 			})
 		}
 		if sub.Item(i18n.Shared(lang, "desktop.git.gutter.stage")).Disabled(d.dirty()).Clicked() {
