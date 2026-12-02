@@ -93,7 +93,10 @@ func (a *App) sessionConfig() app.Config {
 	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
 		a.hoverTrackPointer(event)
 		a.trackEditorActionHover(event)
-		return pointer(event)
+		cleared := a.trackLinkHoverPointer(event)
+		result := pointer(event)
+		result.Repaint = result.Repaint || cleared
+		return result
 	}
 	wheel := config.OnScroll
 	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
@@ -173,8 +176,12 @@ func (a *App) page(c ui.C) {
 		// Declaration order alone cannot put app popups over native web views,
 		// which own the content layer. Viva also uses this band for native masks
 		// and pointer routing; its menus and dialogs stay above it.
+		// Overlay defaults to a column layout, so stack the overlay layers at (0, 0)
+		// to keep sibling popups (lightbulb, completion, hover) from pushing each other down.
 		ui.Overlay(c.Part("workbench-overlays"), ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: c.Bounds()}).Children(func() {
-			a.overlays(c)
+			ui.Stack(c).Fill().Children(func() {
+				a.overlays(c)
+			})
 		})
 		a.overlay.trappedFocus = !c.Canvas().TrappedFocusScope().IsZero()
 		ui.Toasts(c, &a.overlay.toaster)

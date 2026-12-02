@@ -116,6 +116,7 @@ Viva 由 `desktop/go.mod` 的 `replace` 固定到 [Lithe-IDEA/viva](https://gith
 - 不得在系统临时目录或会话临时目录里克隆仓库、创建工作树或放置 Cargo 编译目录，不得把 `CARGO_TARGET_DIR`
   指向临时目录或另一个检出。
 - Go 的构建缓存和模块缓存、Cargo 的 `~/.cargo/registry` 是所有检出共用的全局缓存，不得另设位置、复制或清空。
+  Go 构建缓存的大小由 `scripts/desktop/desktop-go.sh` 自动修剪；桌面端的 go 命令都经过它运行，不直接运行 `go build`、`go test`。
 - 新工作树第一次编译前，按 Skill 从已有检出复制编译产物（本仓库的 `.artifacts/desktop`、Core 的 `rust/target`）；
   只复制，不让两个检出共用同一个编译目录，运行时状态、用户数据和 LSP workspace 状态不得复制。
 - 新增或修改任何下载、解压、生成或缓存资源时，同步更新 `docs/ci-builds.md` 的“独立工作树的本地编译”

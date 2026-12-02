@@ -86,6 +86,21 @@ if [[ "${1:-}" == "--print-core-stage" && $# -ne 1 ]]; then
     printf '%s\n' "Usage: $0 --print-core-stage" >&2
     exit 2
 fi
+# Debug info. By default Go builds and links without DWARF and the development Core keeps only
+# line tables: on macOS every link ran dsymutil over the Core's debug info (about 22 s per link,
+# each test binary included), and the DWARF of internal/workbench compiled with its tests made each
+# of its build cache entries about 490 MB instead of 340 MB. Panics and backtraces keep file and
+# line. LITHE_DESKTOP_GO_DEBUG=1 keeps full debug info for Delve or LLDB; the Core is then rebuilt
+# with it. Reasons and measurements:
+# .agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md
+GO_DEBUG="${LITHE_DESKTOP_GO_DEBUG:-0}"
+if [[ "$GO_DEBUG" != "0" && "$GO_DEBUG" != "1" ]]; then
+    printf '%s\n' "LITHE_DESKTOP_GO_DEBUG must be 0 or 1, not $GO_DEBUG." >&2
+    exit 2
+fi
+if [[ "$GO_DEBUG" == "1" ]]; then
+    export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-true}"
+fi
 STAGE_DIR="$("$ROOT_DIR/scripts/desktop/build-desktop-core.sh" "$PROFILE_FLAG")"
 if [[ "${1:-}" == "--print-core-stage" ]]; then
     printf '%s\n' "$STAGE_DIR"
@@ -204,6 +219,15 @@ export CGO_CFLAGS
 CGO_LDFLAGS="${CGO_LDFLAGS:-} $(cgo_arg "-L$CGO_LIBRARY_DIR") -llithe_core $NATIVE_SEARCH_FLAGS $NATIVE_STATIC_LIBS"
 export CGO_LDFLAGS
 
+# The shared Go build cache keeps large entries under a budget; see trim-go-build-cache.mjs. A
+# missing Node.js or a failed trim never stops the command.
+if command -v node >/dev/null 2>&1 && [[ -f "$ROOT_DIR/scripts/desktop/trim-go-build-cache.mjs" ]]; then
+    GO_BUILD_CACHE="$(go env GOCACHE)"
+    if [[ -d "$GO_BUILD_CACHE" ]]; then
+        node "$ROOT_DIR/scripts/desktop/trim-go-build-cache.mjs" "$GO_BUILD_CACHE" || true
+    fi
+fi
+
 cd "$ROOT_DIR/desktop"
 if [[ "${1:-}" == "--exec" ]]; then
     if [[ $# -lt 2 ]]; then
@@ -212,5 +236,14 @@ if [[ "${1:-}" == "--exec" ]]; then
     fi
     shift
     exec "$@"
+fi
+# Only go commands run here get these defaults; --exec tools such as Viva's packager choose their
+# own flags. -ldflags or -gcflags already in GOFLAGS, or given on the command line, take precedence.
+if [[ "$GO_DEBUG" == "0" ]]; then
+    case " ${GOFLAGS:-} " in
+        *" -ldflags="* | *" -gcflags="*) ;;
+        *) GOFLAGS="${GOFLAGS:+$GOFLAGS }-ldflags=-w -gcflags=all=-dwarf=false" ;;
+    esac
+    export GOFLAGS
 fi
 exec go "$@"
