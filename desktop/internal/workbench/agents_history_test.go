@@ -290,6 +290,7 @@ func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 	first.LastMessageRange = &agents.ByteRange{Start: 0, End: 20}
 	second := first
 	second.Title, second.SessionID, second.Path = "Second record", "recorded-2", "/s2.jsonl"
+	second.UpdatedAtMs = first.UpdatedAtMs - (48 * time.Hour).Milliseconds()
 	v := &h.app.agentsView
 	v.tab = agentsTabHistory
 	v.history = agentHistory{loaded: true, sessions: []agents.RecordedSession{first, second}, total: 2}
@@ -309,8 +310,12 @@ func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 	}
 	normal := spacing()
 	name := h.app.agentDisplayName(first.Agent)
-	if h.labelBounds(name).Width == 0 || h.labelBounds("2 hours ago").Width == 0 {
+	hours, days := h.labelBounds("2 hours ago"), h.labelBounds("2 days ago")
+	if h.labelBounds(name).Width == 0 || hours.Width == 0 || days.Width == 0 {
 		t.Fatal("the ordinary history row must show the agent name and activity time")
+	}
+	if delta := hours.Right() - days.Right(); delta < -1 || delta > 1 {
+		t.Fatalf("activity times end at different positions: %.1f and %.1f", hours.Right(), days.Right())
 	}
 	for _, label := range h.driver.Snapshot().Labels {
 		if strings.Contains(label.Value, first.Model) || strings.Contains(label.Value, "1284 messages") || strings.Contains(label.Value, "3 subagents") {

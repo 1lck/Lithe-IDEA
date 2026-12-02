@@ -466,7 +466,7 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 				ui.Row(row.C.Part("meta")).FillWidth().Gap(5).Items(ui.Center).Children(func() {
 					ui.Icon(row.C, a.agentIcon(session.Agent)).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
 					ui.Text(row.C, a.agentDisplayName(session.Agent)).FontSize(metrics.FontSizeS).Weight(gfx.WeightSemibold).
-						Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+						Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 					if session.UpdatedAtMs > 0 {
 						age := agentRelativeTime(lang, time.Now(), time.UnixMilli(session.UpdatedAtMs))
 						ui.Text(row.C, age).FontSize(metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
