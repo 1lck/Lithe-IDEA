@@ -16,6 +16,7 @@ func resumeHistoryAnswers() map[string]string {
 	return map[string]string{
 		"agentSessions.list": `{"sessions":[{"agent":"dev.lithe.test.agent/sample","pluginID":"dev.lithe.test.agent","agentID":"sample","sessionID":"recorded-1","path":"/s1.jsonl","readBytes":100,"title":"Earlier work"}]}`,
 		"agentSessions.page": `{"start":0,"end":100,"messages":[{"id":"u1","role":"user","text":"Earlier question"},{"id":"a1","role":"assistant","text":"Earlier answer"}]}`,
+		"agents.projection":  `{"reset":true,"revision":1,"room":true,"rows":[{"serial":1,"kind":0,"turn":4611686018427387904,"text":"Earlier question"},{"serial":2,"kind":1,"turn":4611686018427387904,"text":"Earlier answer"}],"header":{"canPrompt":true}}`,
 		"agents.start":       `{"session":"agent-1"}`,
 		"agents.prompt":      `{"turn":1}`,
 	}
@@ -227,8 +228,8 @@ func TestAgentRecordContinueInAnotherProjectKeepsTheMessageUntilTaken(t *testing
 // applies without any input: the repaint that follows runs no After callbacks.
 func TestAgentResumeMessageSendsWhenTheTurnEndsWithoutInput(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.AddPrompt("first")
-	conversation.transcript.PromptAccepted(1)
+	fixturePrompt(conversation.transcript, "first")
+	fixtureAccepted(conversation.transcript, 1)
 	h, fake := showAgentConversationWith(t, conversation)
 	fake.mu.Lock()
 	fake.answers = resumeHistoryAnswers()
@@ -240,7 +241,7 @@ func TestAgentResumeMessageSendsWhenTheTurnEndsWithoutInput(t *testing.T) {
 		t.Fatal("the message did not wait for the turn to end")
 	}
 	h.app.post(func(*App) {
-		conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 	})
 	h.app.drain()
 	if conversation.sendWhenReady || !conversation.busy {

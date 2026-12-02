@@ -12,6 +12,16 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
+func TestAgentHistoryPreviewToolName(t *testing.T) {
+	message := agents.RecordedMessage{Role: "tool", ToolName: "Read"}
+	for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
+		want := i18n.Shared(lang, "desktop.agents.record.tool") + " · Read"
+		if got := agentRecordRole(lang, message); got != want {
+			t.Errorf("tool caption = %q, want %q", got, want)
+		}
+	}
+}
+
 // runeMeasure measures text one unit per character, so a test knows where a line breaks.
 type runeMeasure struct{}
 

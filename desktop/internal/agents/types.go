@@ -88,8 +88,9 @@ type LiveSession struct {
 
 // StartRequest is agents.start's payload.
 type StartRequest struct {
-	PluginID string `json:"pluginID"`
-	AgentID  string `json:"agentID"`
+	Projection bool   `json:"projection,omitempty"`
+	PluginID   string `json:"pluginID"`
+	AgentID    string `json:"agentID"`
 	// Cwd is the absolute directory the CLI starts in.
 	Cwd string `json:"cwd"`
 	// ToolPath is the CLI the host resolved for the agent's tool.
@@ -104,7 +105,14 @@ type StartRequest struct {
 
 // EventBatch is agents.waitEvents' answer.
 type EventBatch struct {
-	Events []SessionEvent `json:"events"`
+	Inline map[string]struct {
+		Revision, Ticket uint64
+		At, Dropped      int
+		Text             string
+		Room             bool
+	} `json:"inline,omitempty"`
+	Projections map[string]ProjectionBatch `json:"-"`
+	Events      []SessionEvent             `json:"events"`
 	// Recoveries survive replay eviction until the owning window restores and
 	// acknowledges them. Their sequence may precede Next or the current cursor.
 	Recoveries []SessionEvent `json:"recoveries,omitempty"`
@@ -458,11 +466,13 @@ type ReadResult struct {
 // RecordPage is a bounded whole-line window of a recorded session. Start and End are
 // cursors for Page; Size stays at the snapshot's ReadBytes while a conversation continues.
 type RecordPage struct {
-	Changed  bool              `json:"changed"`
-	TooLong  bool              `json:"tooLong"`
-	Start    uint64            `json:"start"`
-	End      uint64            `json:"end"`
-	Messages []RecordedMessage `json:"messages"`
+	Projection *ProjectionBatch  `json:"-"`
+	Restarted  bool              `json:"restarted,omitempty"`
+	Changed    bool              `json:"changed"`
+	TooLong    bool              `json:"tooLong"`
+	Start      uint64            `json:"start"`
+	End        uint64            `json:"end"`
+	Messages   []RecordedMessage `json:"messages"`
 }
 
 // RecordedMessage is one message of a recorded session.

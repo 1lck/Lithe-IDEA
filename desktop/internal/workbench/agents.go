@@ -135,8 +135,9 @@ const (
 
 // agentConversation is one session the window started.
 type agentConversation struct {
-	agent      agents.CatalogAgent
-	transcript *agents.Transcript
+	recordTicket uint64
+	agent        agents.CatalogAgent
+	transcript   *agents.Transcript
 	// seen is the sequence of the last event applied, so events read again after a rewind
 	// are applied once.
 	seen uint64
@@ -374,7 +375,10 @@ func (conversation *agentConversation) worked(turn uint64) (time.Duration, bool)
 // timeTurns notes, at now, the turn in progress changing: the one that was in progress ended and
 // the new one started, at the time its prompt was sent when the window sent it.
 func (conversation *agentConversation) timeTurns(now time.Time) {
-	active := conversation.transcript.ActiveTurn
+	conversation.timeTurn(conversation.transcript.ActiveTurn, now)
+}
+
+func (conversation *agentConversation) timeTurn(active uint64, now time.Time) {
 	if active == conversation.timed {
 		return
 	}
@@ -578,12 +582,33 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	a.refreshIDEAPISessionTools()
 	v.history.forgetUnreadable(v.readableAgents())
 	if v.history.record != nil && !v.recordReadable(v.history.record) {
-		v.history.record = nil
+		a.closeRecord()
 	}
 	for _, conversation := range v.conversations {
 		if conversation.history != nil && !v.recordReadable(conversation.history) {
 			conversation.history = nil
-			conversation.transcript.DropRecorded()
+			conversation.recordTicket++
+			conversation.transcript.HideHistory(conversation.recordTicket)
+			session, ticket := conversation.transcript.Session, conversation.recordTicket
+			kernel := a.agentKernel
+			if kernel != nil {
+				a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
+					if err := kernel.ClearRecord(ctx, session, ticket); err != nil {
+						a.backgroundFailedIn(ctx, "agents_events", err)
+						return nil
+					}
+					update, err := kernel.ReadProjection(ctx, session, 0)
+					if err != nil {
+						a.backgroundFailedIn(ctx, "agents_events", err)
+						return nil
+					}
+					return func(a *App) {
+						if conversation.recordTicket == ticket {
+							conversation.transcript.Install(update)
+						}
+					}
+				})
+			}
 		}
 	}
 	a.syncAgentRecords(true)
@@ -660,13 +685,32 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
 		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
+		// Until the window takes ownership, closing the project releases a start
+		// whose posted UI callback will be discarded.
+		var transfer func() bool
+		if err == nil {
+			transfer = context.AfterFunc(p.ctx, func() {
+				cleanup, cancel := context.WithTimeout(context.Background(), agentCallTimeout)
+				defer cancel()
+				if failure := errors.Join(kernel.ReleaseView(cleanup, session), kernel.Close(cleanup, session)); failure != nil {
+					a.backgroundFailedIn(cleanup, "agents_close", failure)
+				}
+			})
+		}
+		if err == nil && history != nil && history.err == nil {
+			history.page, history.err = kernel.InstallRecordPage(ctx, session, 1, history.page, true, true, 0)
+		}
 		return func(a *App) {
+			if transfer != nil && !transfer() {
+				return
+			}
 			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
 			if err != nil && resume != "" {
 				a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 			}
 			if err == nil {
 				if conversation := a.agentsView.conversation(session); conversation != nil {
+					conversation.recordTicket = 1
 					conversation.resumeID = resume
 					if resume != "" {
 						conversation.transcript.AgentSessionID = resume
@@ -708,7 +752,7 @@ func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, serv
 	}
 	session, err := kernel.Start(ctx, agents.StartRequest{
 		PluginID: agent.PluginID, AgentID: agent.AgentID, Cwd: root, ToolPath: tool.Path,
-		RootURI: rootURI, Resume: resume, WorkspaceTrusted: true, Environment: environment,
+		RootURI: rootURI, Resume: resume, WorkspaceTrusted: true, Environment: environment, Projection: true,
 	})
 	return session, probe, err
 }
@@ -733,7 +777,16 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	conversation := &agentConversation{agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID), seen: probe, resumed: resumed}
 	v.conversations = append(v.conversations, conversation)
 	if len(v.conversations) > maxAgentConversations {
-		v.conversations = dropEndedConversation(v.conversations)
+		at := slices.IndexFunc(v.conversations, func(c *agentConversation) bool { return !c.transcript.Live() })
+		if at < 0 {
+			at = 0
+		}
+		old := v.conversations[at]
+		v.conversations = slices.Delete(v.conversations, at, at+1)
+		a.releaseAgentView(old.transcript.Session)
+		if old.transcript.Live() {
+			a.agentCall(p, "agents_close", func(ctx context.Context, kernel *agents.Client, id string) error { return kernel.Close(ctx, id) }, old)
+		}
 	}
 	v.current = len(v.conversations) - 1
 	v.tab = agentsTabChat
@@ -749,19 +802,11 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	a.pumpAgentEvents(p)
 }
 
-// dropEndedConversation drops the oldest ended conversation of a list over the bound, or the
-// oldest one when every one still runs; Core ends it when the window closes it.
-func dropEndedConversation(conversations []*agentConversation) []*agentConversation {
-	at := slices.IndexFunc(conversations, func(conversation *agentConversation) bool { return !conversation.transcript.Live() })
-	if at < 0 {
-		at = 0
-	}
-	return slices.Delete(conversations, at, at+1)
-}
-
 // liveConversations reports whether any conversation still runs.
 func (v *agentsState) liveConversations() bool {
-	return slices.ContainsFunc(v.conversations, func(conversation *agentConversation) bool { return conversation.transcript.Live() })
+	return slices.ContainsFunc(v.conversations, func(conversation *agentConversation) bool {
+		return conversation.transcript.Live() || conversation.transcript.More || conversation.transcript.ExitSequence > v.cursor
+	})
 }
 
 // pumpAgentEvents reads the next events of the queue while a conversation runs. The read is
@@ -773,14 +818,53 @@ func (a *App) pumpAgentEvents(p *project) {
 	}
 	v.pumping = true
 	kernel, after := a.agentKernel, v.cursor
+	versions := map[string]uint64{}
+	pending := map[string]bool{}
+	for _, c := range v.conversations {
+		if c.transcript.Live() || c.transcript.More || c.transcript.ExitSequence > v.cursor {
+			if c.transcript.More {
+				pending[c.transcript.Session] = true
+			}
+			versions[c.transcript.Session] = c.transcript.Revision
+		}
+	}
 	acknowledge := slices.Clone(v.recoveryAcks)
 	timeout := agentWaitTimeout
+	if len(pending) > 0 {
+		timeout = 0
+	}
 	if !v.liveConversations() {
 		timeout = 0 // Flush restored drafts after the last CLI exits.
 	}
 	a.within(operation{}, func(a *App) {
 		a.background(p, 0, func(ctx context.Context) func(*App) {
-			batch, err := kernel.WaitEvents(ctx, after, timeout, agentEventLimit, acknowledge...)
+			batch, err := kernel.WaitProjected(ctx, after, timeout.Milliseconds(), agentEventLimit, acknowledge, versions)
+			if err == nil {
+
+				changed := map[string]bool{}
+				for _, e := range batch.Events {
+					changed[e.Session] = true
+				}
+				for session, version := range versions {
+					if _, inline := batch.Projections[session]; inline {
+						continue
+					}
+					if !pending[session] && !changed[session] && !batch.Missed && version != 0 {
+						continue
+					}
+					var update agents.ProjectionBatch
+					update, err = kernel.ReadProjection(ctx, session, version)
+					if err != nil {
+						var ce *core.Error
+						if errors.As(err, &ce) && ce.Details == "agents.unknownSession" {
+							err = nil
+							continue
+						}
+						break
+					}
+					batch.Projections[session] = update
+				}
+			}
 			if err != nil && ctx.Err() == nil {
 				// The next read waits a moment, so a Core that keeps failing is not asked in a loop.
 				timer := time.NewTimer(agentRetryDelay)
@@ -848,6 +932,25 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			}
 		}
 	}
+	for session, update := range batch.Projections {
+		c := v.conversation(session)
+		if c == nil {
+			continue
+		}
+		t := c.transcript
+		working, known := t.ActiveTurn != 0, t.AgentSessionID != ""
+		if t.Install(update) {
+
+			if (working && t.ActiveTurn == 0) || (!known && t.AgentSessionID != "" && c.resumed) {
+				c.titleWanted = true
+			}
+			if !t.Live() {
+				c.questionDrafts = nil
+			}
+		} else if c.history != nil || t.Revision > 0 {
+			t.More = true
+		}
+	}
 	for _, event := range batch.Events {
 		conversation := v.conversation(event.Session)
 		if conversation == nil || event.Sequence <= conversation.seen {
@@ -855,30 +958,31 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		}
 		conversation.seen = event.Sequence
 		t := conversation.transcript
-		working, known := t.ActiveTurn != 0, t.AgentSessionID != ""
-		t.Apply(event.Event)
+
 		if event.Event.Kind == "interactionState" {
 			for request := range conversation.questionDrafts {
-				if !slices.ContainsFunc(event.Event.Questions, func(q agents.QuestionRequest) bool { return q.Request == request }) {
+				if t.Interaction == nil || !slices.ContainsFunc(t.Interaction.Questions, func(q agents.QuestionRequest) bool { return q.Request == request }) {
 					delete(conversation.questionDrafts, request)
 				}
 			}
 		}
-		conversation.timeTurns(now)
+		switch event.Event.Kind {
+		case "turnStarted":
+			conversation.timeTurn(event.Event.Turn, now)
+		case "turnEnded":
+			if conversation.timed == event.Event.Turn {
+				conversation.timeTurn(0, now)
+			}
+			conversation.titleWanted = true
+		}
 		if event.Event.Kind == "configOptions" {
 			// The backend reports what is in force after it applied or refused a pick.
 			conversation.picks = nil
 		}
-		switch {
-		case working && t.ActiveTurn == 0:
-			// The agent may have named the session during the turn.
-			conversation.titleWanted = true
-		case !known && t.AgentSessionID != "" && conversation.resumed:
-			// A resumed session has its title in the record already.
-			conversation.titleWanted = true
-		}
-		if !t.Live() {
-			conversation.questionDrafts = nil
+	}
+	for session := range batch.Projections {
+		if c := v.conversation(session); c != nil {
+			c.timeTurns(now)
 		}
 	}
 	// Merge normal replay and the durable recovery side channel in sequence
@@ -929,11 +1033,7 @@ func (v *agentsState) conversation(session string) *agentConversation {
 // words or attachments.
 func (conversation *agentConversation) canSendPrompt() bool {
 	t := conversation.transcript
-	allowed := t.ActiveTurn == 0
-	if t.Interaction != nil {
-		allowed = t.Interaction.CanPrompt
-	}
-	return t.Live() && allowed && !conversation.busy && conversation.pasting == 0 &&
+	return t.CanPrompt && t.ReadyForPrompt() && !conversation.busy && conversation.pasting == 0 &&
 		(strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0)
 }
 
@@ -988,7 +1088,7 @@ func (a *App) sendPrompt(p *project, conversation *agentConversation, surface ac
 func (conversation *agentConversation) lastPrompt() int {
 	entries := conversation.transcript.Entries
 	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Kind == agents.EntryUser && !entries[i].Supplement {
+		if entries[i].Serial == conversation.transcript.Opening && conversation.transcript.Opening != 0 {
 			return i
 		}
 	}
@@ -1003,24 +1103,18 @@ func (conversation *agentConversation) canRegenerate(prompt int) bool {
 	if prompt < 0 || prompt >= len(t.Entries) {
 		return false
 	}
-	entry := t.Entries[prompt]
-	allowed := t.ActiveTurn == 0
-	if t.Interaction != nil {
-		allowed = t.Interaction.CanPrompt
-	}
-	return t.Live() && allowed && !conversation.busy && entry.Kind == agents.EntryUser && !entry.Supplement && entry.Turn != 0 &&
-		len(entry.Text) < agents.MaxEntryBytes && (entry.Text != "" || len(entry.Attachments) > 0)
+	return t.CanPrompt && t.ReadyForPrompt() && !conversation.busy && t.Entries[prompt].Retryable && t.Entries[prompt].Serial == t.Opening
 }
 
 // regenerate sends the last prompt again, with its attachments, for a new reply after the turn's.
 // It does nothing unless that prompt opened turn and can be sent again; the prompt field is left
 // as it is.
-func (a *App) regenerate(p *project, conversation *agentConversation, turn uint64) {
+func (a *App) regenerate(p *project, conversation *agentConversation, serial uint64) {
 	if conversation == nil {
 		return
 	}
 	prompt := conversation.lastPrompt()
-	if !conversation.canRegenerate(prompt) || conversation.transcript.Entries[prompt].Turn != turn {
+	if !conversation.canRegenerate(prompt) || conversation.transcript.Entries[prompt].Serial != serial {
 		return
 	}
 	entry := conversation.transcript.Entries[prompt]
@@ -1054,19 +1148,29 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 			conversation.firstLine = clipRunes(filepath.Base(attachments[0]), agentTitleLength)
 		}
 	}
+	retrySerial := uint64(0)
+	if action == "agents.regenerate" {
+		retrySerial = conversation.transcript.Entries[conversation.lastPrompt()].Serial
+	}
 	if mode == "send" {
-		conversation.transcript.AddPrompt(text, attachments...)
+		conversation.transcript.ShowPending(text, attachments)
 	}
 	conversation.list.ScrollToEnd()
 	kernel, session := a.agentKernel, conversation.transcript.Session
 	expected := conversation.transcript.ActiveTurn
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
-		turn, err := kernel.Input(ctx, session, text, attachments, mode, expected)
+		var turn uint64
+		var err error
+		if retrySerial != 0 {
+			turn, err = kernel.Retry(ctx, session, text, attachments, retrySerial)
+		} else {
+			turn, err = kernel.Input(ctx, session, text, attachments, mode, expected)
+		}
 		return func(a *App) {
 			conversation.busy = false
 			if err != nil {
 				if mode == "send" {
-					conversation.transcript.PromptRefused()
+					conversation.transcript.FinishPending(0)
 				}
 				conversation.sentAt = time.Time{}
 				if fromField {
@@ -1081,7 +1185,7 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 				return
 			}
 			if mode == "send" {
-				conversation.transcript.PromptAccepted(turn)
+				conversation.transcript.FinishPending(turn)
 			}
 			conversation.timeTurns(a.now())
 		}
@@ -1180,11 +1284,24 @@ func (a *App) setAgentOption(p *project, conversation *agentConversation, settin
 	})
 }
 
+func (a *App) releaseAgentView(session string) {
+	kernel := a.agentKernel
+	if kernel != nil {
+		a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
+			if err := kernel.ReleaseView(ctx, session); err != nil {
+				a.backgroundFailedIn(ctx, "agents_close", err)
+			}
+			return nil
+		})
+	}
+}
+
 // closeConversation ends the conversation's session and takes it out of the window.
 func (a *App) closeConversation(p *project, conversation *agentConversation) {
 	if conversation == nil {
 		return
 	}
+	a.releaseAgentView(conversation.transcript.Session)
 	a.closeAgentTab(p, conversation)
 	a.performed("agents.close", surfaceButton)
 	v := &a.agentsView
@@ -1220,7 +1337,11 @@ func (a *App) agentCall(p *project, operation string, call func(context.Context,
 // The requests do not wait for the project, whose context ends with it.
 func (a *App) closeAgentSessions(p *project) {
 	v := &a.agentsView
+	a.closeRecord()
 	conversations := v.conversations
+	for _, c := range conversations {
+		a.releaseAgentView(c.transcript.Session)
+	}
 	*v = agentsState{catalog: v.catalog, rejected: v.rejected, plugins: v.plugins, configured: v.configured}
 	kernel := a.agentKernel
 	if kernel == nil {

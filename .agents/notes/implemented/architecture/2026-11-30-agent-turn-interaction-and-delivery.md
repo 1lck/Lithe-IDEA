@@ -22,6 +22,12 @@ Core 区分空闲发送、补充当前轮次和下一轮排队。队列按先入
 
 插件只声明实际具备的能力。补充必须由命令行工具确认，且绑定发起时的轮次；不支持补充的插件仍可以使用 Core 的队列。宿主不按工具名称决定按钮。
 
+### 实时消息和已读的历史页共用一份记录
+
+恢复会话后，Core 把历史页放在实时消息之前。消息标识、去重、裁剪和变更文件都由 Core 管理。例如工具调用和结果分在相邻两页时，读入前一页后仍显示为一条，并沿用已显示条目的标识。桌面用这个标识保持滚动位置、展开状态和选区。
+
+桌面先显示用户刚发出的输入，再用 Core 确认的条目替换。后台按版本读取变化。正常追加一小段文本时，只取新增内容。读者落后太多时才按页重读。命令行进程退出后仍能查看对话；关闭查看器或移除会话时释放记录。
+
 ### 先预约，再确认交付
 
 补充保留原文和附件，直到插件报告工具接受或拒绝。被拒绝或工具在确认前退出时，Core 发出一次恢复事件；桌面端把原文恢复到草稿，与用户之后输入的内容合并，不覆盖新草稿。
@@ -69,7 +75,7 @@ Core 的[共享应用 fixture](https://github.com/Lithe-IDEA/Lithe-core-rust/blo
 在指向本次 Core 检出的 `LITHE_CORE_RUST_DIR` 下，运行桌面的定向测试与竞态测试：
 
 ```bash
-./scripts/desktop/desktop-go.sh test -race -tags dev ./internal/agents ./internal/workbench -run 'TestAgentInteraction|TestApplyAgentBatch|TestTranscript' -count=1 -timeout=120s
+./scripts/desktop/desktop-go.sh test -race -p=1 -tags dev ./internal/agents ./internal/workbench -run 'TestAgentInteraction|TestApplyAgentBatch|TestMixedSessionProjection|TestPrependRecorded|TestAgentExitDrains' -count=1 -timeout=120s
 ```
 
 界面用合成会话覆盖运行、提问、停止、暂停和退出后恢复草稿五种状态，生成中英文和明暗主题截图：
@@ -86,4 +92,4 @@ LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/agent-turn-interaction" \
 - [Core 会话交互状态机](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/agent-runtime/src/interaction.rs)。
 - [Core 插件契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md)和[应用边界](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/application-boundary.md)。
 - 桌面桥接 `desktop/internal/agents/`，交互动作和界面 `desktop/internal/workbench/agents_interaction.go`。
-- 桌面事件消费 `desktop/internal/workbench/agents.go`。既有对话归约迁入 Core 的独立债务见 [#2552](https://github.com/1lck/Lithe-IDEA/issues/2552)。
+- 桌面事件消费 `desktop/internal/workbench/agents.go`。会话记录的迁移范围见 [#2552](https://github.com/1lck/Lithe-IDEA/issues/2552)。

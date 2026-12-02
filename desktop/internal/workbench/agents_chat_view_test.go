@@ -21,8 +21,8 @@ func workedTurn(ended bool) *agentConversation {
 	t := conversation.transcript
 	start := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	conversation.sentAt = start
-	t.AddPrompt("Fix the cart total")
-	t.PromptAccepted(1)
+	fixturePrompt(t, "Fix the cart total")
+	fixtureAccepted(t, 1)
 	conversation.timeTurns(start)
 	for _, event := range []agents.Event{
 		{Kind: "message", Turn: 1, Role: "thought", MessageID: "think", Text: "Look at the sum"},
@@ -33,10 +33,10 @@ func workedTurn(ended bool) *agentConversation {
 			Locations: []agents.ToolLocation{{Path: "/work/cart.go"}}},
 		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply", Text: "Fixed."},
 	} {
-		t.Apply(event)
+		fixtureEvent(t, event)
 	}
 	if ended {
-		t.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+		fixtureEvent(t, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 		conversation.timeTurns(start.Add(17*time.Minute + 7*time.Second))
 	}
 	return conversation
@@ -77,7 +77,7 @@ func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 		t.Fatalf("the turn took %d steps, want the thought and four tool calls", got)
 	}
 
-	files := agentChangedFiles(conversation.transcript.Entries)
+	files := conversation.transcript.Files.Session
 	if !slices.Equal(files, []string{"/work/cart.go"}) {
 		t.Fatalf("changed files = %v, want the edited file only", files)
 	}
@@ -97,8 +97,8 @@ func TestAgentChatRowsShowARunningTurnsSteps(t *testing.T) {
 	}
 
 	waiting := liveConversation("agent-1")
-	waiting.transcript.AddPrompt("Fix the cart total")
-	waiting.transcript.PromptAccepted(1)
+	fixturePrompt(waiting.transcript, "Fix the cart total")
+	fixtureAccepted(waiting.transcript, 1)
 	if got, want := rowKinds(waiting), []agentRowKind{agentRowUser, agentRowWorking}; !slices.Equal(got, want) {
 		t.Fatalf("rows before any step = %v, want %v", got, want)
 	}
@@ -110,7 +110,7 @@ func TestAgentRowKeysStayWithTheirEntries(t *testing.T) {
 	conversation.layRows()
 	isReply := func(row agentRow) bool { return row.kind == agentRowReply }
 	reply := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply))
-	conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 	conversation.toggleUnfolded(1)
 	conversation.layRows()
 	if got := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply)); got != reply {
@@ -202,7 +202,7 @@ func sessionSettings(model, effort string) []agents.ConfigOption {
 // replace the pick.
 func TestAgentSettingPickShowsUntilTheBackendReports(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.Apply(agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
 	h, kernel := showAgentConversationWith(t, conversation)
 	if got := agentSettingsLabel(conversation); got != "Model A · Medium" {
 		t.Fatalf("chip = %q, want the model and effort in force", got)
@@ -215,7 +215,7 @@ func TestAgentSettingPickShowsUntilTheBackendReports(t *testing.T) {
 	h.settleUntil("the setting sent", func() bool { return kernel.count("agents.setConfigOption") == 1 })
 
 	v := &h.app.agentsView
-	applyAgentBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{{Sequence: 1, Session: "agent-1",
+	fixtureBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{{Sequence: 1, Session: "agent-1",
 		Event: agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")}}}}, time.Time{})
 	if conversation.picks != nil {
 		t.Fatalf("picks = %v, want them dropped once the backend reported its settings", conversation.picks)
@@ -228,7 +228,7 @@ func TestAgentSettingPickShowsUntilTheBackendReports(t *testing.T) {
 // Letting go of the effort slider picks the value under its thumb.
 func TestAgentEffortSliderPicksTheValueLetGoOf(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.Apply(agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
 	h, kernel := showAgentConversationWith(t, conversation)
 	h.clickNamed("Model A · Medium")
 	h.settle()
@@ -253,8 +253,8 @@ func TestAgentEffortSliderPicksTheValueLetGoOf(t *testing.T) {
 // The usage card lists the context the session uses, then, under a rule, each usage window.
 func TestAgentUsageCardListsTheContextAndEachUsageWindow(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.Apply(agents.Event{Kind: "usage", Model: "model-a", ContextUsed: 50_000, ContextWindow: 200_000})
-	conversation.transcript.Apply(agents.Event{Kind: "rateLimits", Windows: []agents.RateWindow{
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "usage", Model: "model-a", ContextUsed: 50_000, ContextWindow: 200_000})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "rateLimits", Windows: []agents.RateWindow{
 		{ID: "primary", UsedPercent: 40, WindowMinutes: 5 * 60}, {ID: "secondary", UsedPercent: 10, WindowMinutes: 7 * 24 * 60},
 	}})
 	conversation.contextOpen = true
@@ -274,7 +274,7 @@ func TestAgentUsageCardListsTheContextAndEachUsageWindow(t *testing.T) {
 // too, and its session keeps running until the conversation is closed.
 func TestAgentConversationMovesBetweenTheToolWindowAndAnEditorTab(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.AddPrompt("Why does the total lose a cent?")
+	fixturePrompt(conversation.transcript, "Why does the total lose a cent?")
 	h, kernel := showAgentConversationWith(t, conversation)
 	p := h.app.project
 	lang := h.app.language()
@@ -345,11 +345,11 @@ func TestAgentPromptNavigatorScrollsToAPrompt(t *testing.T) {
 	const turns = 8
 	for i := range turns {
 		turn := uint64(i + 1)
-		conversation.transcript.AddPrompt(fmt.Sprintf("Question %d", turn))
-		conversation.transcript.PromptAccepted(turn)
-		conversation.transcript.Apply(agents.Event{Kind: "message", Turn: turn, Role: "assistant",
+		fixturePrompt(conversation.transcript, fmt.Sprintf("Question %d", turn))
+		fixtureAccepted(conversation.transcript, turn)
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: turn, Role: "assistant",
 			MessageID: fmt.Sprintf("m%d", turn), Text: reply})
-		conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: turn, Reason: "completed"})
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: turn, Reason: "completed"})
 	}
 	h, _ := showAgentConversationWith(t, conversation)
 	if len(conversation.prompts) != turns {
@@ -497,9 +497,9 @@ func TestAgentRegenerateNeedsAnEndedTurnAndTheWholePrompt(t *testing.T) {
 	}
 
 	clipped := liveConversation("agent-1")
-	clipped.transcript.AddPrompt(strings.Repeat("a", agents.MaxEntryBytes+1))
-	clipped.transcript.PromptAccepted(1)
-	clipped.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+	fixturePrompt(clipped.transcript, strings.Repeat("a", agents.MaxEntryBytes+1))
+	fixtureAccepted(clipped.transcript, 1)
+	fixtureEvent(clipped.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 	if clipped.canRegenerate(clipped.lastPrompt()) {
 		t.Fatal("a prompt the transcript clipped can be sent again")
 	}
@@ -552,8 +552,8 @@ func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 func supplementedTurn() *agentConversation {
 	conversation := sampleAgentConversation()
 	t := conversation.transcript
-	t.AddPrompt("Review the refund code", "/work/refund.go")
-	t.PromptAccepted(1)
+	fixturePrompt(t, "Review the refund code", "/work/refund.go")
+	fixtureAccepted(t, 1)
 	for _, event := range []agents.Event{
 		{Kind: "message", Turn: 1, Role: "thought", MessageID: "thought-1", Text: "Inspect the code"},
 		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply-1", Text: "First approach"},
@@ -562,7 +562,7 @@ func supplementedTurn() *agentConversation {
 		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply-2", Text: "Revised approach"},
 		{Kind: "turnEnded", Turn: 1, Reason: "completed"},
 	} {
-		t.Apply(event)
+		fixtureEvent(t, event)
 	}
 	return conversation
 }
@@ -656,7 +656,7 @@ func sessionSettingsWithMode(model, effort, mode string) []agents.ConfigOption {
 // keeps the one pill, as the prototype's compact tier does.
 func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.Apply(agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
 	h, _ := showAgentConversationWith(t, conversation)
 	if got := agentSettingsLabel(conversation); got != "Model A · Ask" {
 		t.Fatalf("pill = %q, want the model and the mode", got)
@@ -695,10 +695,10 @@ func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
 func TestAgentToolStateMarksHaveAnIdentityForTheirTooltip(t *testing.T) {
 	conversation := liveConversation("agent-1")
 	tr := conversation.transcript
-	tr.AddPrompt("Fix the cart total")
-	tr.PromptAccepted(1)
-	tr.Apply(agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "execute", Status: "inProgress", Title: "go test"})
-	tr.Apply(agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t2", ToolKind: "execute", Status: "failed", Title: "go vet"})
+	fixturePrompt(tr, "Fix the cart total")
+	fixtureAccepted(tr, 1)
+	fixtureEvent(tr, agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "execute", Status: "inProgress", Title: "go test"})
+	fixtureEvent(tr, agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t2", ToolKind: "execute", Status: "failed", Title: "go vet"})
 	h := showAgentConversation(t, conversation)
 	lang := h.app.language()
 	for _, status := range []string{"inProgress", "failed"} {

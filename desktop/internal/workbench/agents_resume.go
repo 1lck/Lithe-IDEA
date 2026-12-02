@@ -201,10 +201,6 @@ func (a *App) applyResumeHistory(conversation *agentConversation, result *agentR
 	if record != nil {
 		serial = int(record.serial)
 	}
-	if record == nil || record.read {
-		// Reading again starts the record over, in front of the live turns kept.
-		conversation.transcript.DropRecorded()
-	}
 	record = newAgentRecord(result.session)
 	record.serial = uint64(serial)
 	record.conversation = conversation
@@ -220,7 +216,7 @@ func (a *App) applyResumeHistory(conversation *agentConversation, result *agentR
 // refreshRecordHistory opens a fresh, independent reader. A running conversation keeps its
 // pre-resume snapshot so the CLI's newly appended turns cannot appear twice in that chat.
 func (a *App) refreshRecordHistory(p *project) {
-	a.agentsView.history.record = nil
+	a.closeRecord()
 	a.agentsView.tab = agentsTabHistory
 	a.agentsView.railTab = agentRailHistory
 	a.openToolWindow(itemAgents)
@@ -248,8 +244,13 @@ func (a *App) retryRecordMetadata(p *project, record *agentRecord) {
 	record.serial++
 	serial := record.serial
 	kernel, service, id := a.agentKernel, a.plugins, record.sessionID
+	conversation.recordTicket++
+	ticket, view, revision := conversation.recordTicket, conversation.transcript.Session, conversation.transcript.Revision
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		result := readResumeHistory(ctx, kernel, service, agent, id)
+		if result != nil && result.err == nil {
+			result.page, result.err = kernel.InstallRecordPage(ctx, view, ticket, result.page, true, true, revision)
+		}
 		return func(a *App) {
 			if conversation.history != record || serial != record.serial || result == nil {
 				return
