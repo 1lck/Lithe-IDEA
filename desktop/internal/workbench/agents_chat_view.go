@@ -1024,11 +1024,6 @@ func agentShownPath(p *project, path string) string {
 	return path
 }
 
-// agentChangesFiles reports whether a tool call of kind changes the files it touches.
-func agentChangesFiles(kind string) bool {
-	return kind == "edit" || kind == "delete" || kind == "move"
-}
-
 // agentStepCount counts the steps among entries: the tool calls and the thoughts.
 func agentStepCount(entries []agents.Entry) int {
 	n := 0
@@ -1175,45 +1170,13 @@ func agentDuration(lang i18n.Language, took time.Duration) string {
 	})
 }
 
-// agentChangedFiles lists the files the tool calls among entries changed, each once, in the
-// order they were first changed; a relative path is joined to dir (agentFileDir). A call that
-// carries a file change changed its file, whatever its kind.
-func agentChangedFiles(dir string, entries []agents.Entry) []string {
-	var files []string
-	seen := map[string]bool{}
-	add := func(path string) {
-		if path = agentFilePath(dir, path); path != "" {
-			path = filepath.Clean(path)
-			if !seen[path] {
-				seen[path] = true
-				files = append(files, path)
-			}
-		}
-	}
-	for _, entry := range entries {
-		if entry.Kind != agents.EntryTool {
-			continue
-		}
-		if entry.Diff != nil && entry.Diff.Path != "" {
-			add(entry.Diff.Path)
-		}
-		if !agentChangesFiles(entry.ToolKind) {
-			continue
-		}
-		for _, location := range entry.Locations {
-			add(location.Path)
-		}
-	}
-	return files
-}
-
 // agentActionsRow declares what follows a completed turn's last reply: the card of the files the
 // turn changed, each opening the file, then the buttons that copy the reply and, after the last
 // prompt, send that prompt again, and when the turn ended.
 func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, row agentRow) {
 	t := conversation.transcript
 	turnEntries := t.Entries[row.from : row.from+row.count]
-	files := agentChangedFiles(agentFileDir(p, conversation), turnEntries)
+	files := t.Files.Spans[t.Entries[row.from].Serial]
 	reply := t.Entries[row.entry].Text
 	tones := a.agentTones()
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
@@ -1261,7 +1224,8 @@ func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversati
 			if prompt := conversation.lastPrompt(); prompt >= 0 && t.Entries[prompt].Turn == row.turn {
 				if a.agentActionButton(c.Part("regenerate"), i18n.Shared(lang, "desktop.agents.regenerate"), icons.RotateCcw, true,
 					i18n.Shared(lang, "desktop.agents.regenerateHelp"), !conversation.canRegenerate(prompt)) {
-					c.After(func() { a.regenerate(p, conversation, row.turn) })
+					serial := t.Entries[prompt].Serial
+					c.After(func() { a.regenerate(p, conversation, serial) })
 				}
 			}
 			ui.Spacer(c)
@@ -1298,6 +1262,13 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 	lang := a.language()
 	tones := a.agentTones()
 	if !t.Live() {
+		exit := t.Exit
+		if diagnostic := strings.TrimSpace(exit.StderrTail); diagnostic != "" && (exit.Reason == "failed" || (exit.ExitCode != nil && *exit.ExitCode != 0)) {
+			part := c.Part("exit-diagnostic")
+			ui.Row(part).FillWidth().Shrink(0).Hit(ui.ID(part), diagnostic).Tooltip(diagnostic).Children(func() {
+				ui.Text(c, lastLines(diagnostic, 1)).Ellipsis().FillWidth().Color(a.colors.Warning)
+			})
+		}
 		if a.canContinueDormant(conversation) {
 			a.agentDormantPromptCard(c, p, conversation, wide, planDocked)
 			return

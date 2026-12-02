@@ -457,7 +457,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at c967ea26 (#242, after #249 write-only provider keys / restore and #250 package
 # directory marks): git.comparison accepts exactPaths and literal pathspecs (including bare
 # repositories).
-PINNED_CORE_REVISION="c967ea26f5ff560f7873183a2a5cab8d284ad724"
+# Core PR #247 includes main through c967ea26 and the Agent session projection.
+PINNED_CORE_REVISION="b67ed19e7c6e45db0173000b9cedde07ba073dd5"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

@@ -271,7 +271,7 @@ func (a *App) agentToolDiffPreview(c ui.C, p *project, lang i18n.Language, conve
 			ui.Spacer(c)
 			if a.agentActionButton(c.Part("open-diff"), i18n.Shared(lang, "desktop.agents.diff.open"), icons.GitCompare, true, "", false) {
 				c.After(func() {
-					a.openAgentChangedFileDiff(p, conversation, abs, agentChangedFiles(agentFileDir(p, conversation), conversation.transcript.Entries))
+					a.openAgentChangedFileDiff(p, conversation, abs, conversation.transcript.Files.Session)
 				})
 			}
 		})

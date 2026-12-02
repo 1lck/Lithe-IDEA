@@ -142,8 +142,10 @@ func TestWorkbenchWindowClosingPersistsResizedAndMaximizedGeometry(t *testing.T)
 		}
 	})
 
-	t.Run("moved only does not write settings on close", func(t *testing.T) {
-		st, h := openStore(t, settings{Theme: themeDark, WindowWidth: 1440, WindowHeight: 900})
+	// A frame report includes the origin even when only the size changed.
+	floating := settings{Theme: themeDark, WindowWidth: 1440, WindowHeight: 900, WindowOrigin: &windowplace.Origin{X: 20, Y: 30}}
+	t.Run("moved back to opening position does not write settings on close", func(t *testing.T) {
+		st, h := openStore(t, floating)
 		settingsPath := filepath.Join(st.Dir(), settingsFile)
 		if err := os.Remove(settingsPath); err != nil {
 			t.Fatal(err)
@@ -151,14 +153,18 @@ func TestWorkbenchWindowClosingPersistsResizedAndMaximizedGeometry(t *testing.T)
 		if err := h.driver.MoveWindow(80, 60); err != nil {
 			t.Fatal(err)
 		}
+		if err := h.driver.MoveWindow(floating.WindowOrigin.X, floating.WindowOrigin.Y); err != nil {
+			t.Fatal(err)
+		}
 		h.driver.Close()
+		h.app.shutdownSessions()
 		if _, err := os.Stat(settingsPath); !os.IsNotExist(err) {
-			t.Fatalf("move-only close wrote settings: %v", err)
+			t.Fatalf("close at opening position wrote settings: %v", err)
 		}
 	})
 
 	t.Run("resized back to opening size does not write settings on close", func(t *testing.T) {
-		st, h := openStore(t, settings{Theme: themeDark, WindowWidth: 1440, WindowHeight: 900})
+		st, h := openStore(t, floating)
 		settingsPath := filepath.Join(st.Dir(), settingsFile)
 		if err := os.Remove(settingsPath); err != nil {
 			t.Fatal(err)
@@ -166,10 +172,11 @@ func TestWorkbenchWindowClosingPersistsResizedAndMaximizedGeometry(t *testing.T)
 		if err := h.driver.Resize(1600, 960); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.driver.Resize(1440, 900); err != nil {
+		if err := h.driver.Resize(floating.WindowWidth, floating.WindowHeight); err != nil {
 			t.Fatal(err)
 		}
 		h.driver.Close()
+		h.app.shutdownSessions()
 		if _, err := os.Stat(settingsPath); !os.IsNotExist(err) {
 			t.Fatalf("close at opening size wrote settings: %v", err)
 		}
@@ -209,6 +216,7 @@ func TestWorkbenchWindowClosingPersistsResizedAndMaximizedGeometry(t *testing.T)
 			t.Fatal(err)
 		}
 		reopened.driver.Close()
+		reopened.app.shutdownSessions()
 		if _, err := os.Stat(settingsPath); !os.IsNotExist(err) {
 			t.Fatalf("unchanged maximized close wrote settings: %v", err)
 		}

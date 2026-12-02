@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
@@ -119,6 +120,10 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 		a.operationRejected("agents_start", "agent_unavailable")
 		return
 	}
+	if record := conversation.history; record != nil && record.loading {
+		conversation.resumeAfterPage = surface
+		return
+	}
 	a.performed("agents.history.continue", surface)
 	key := agentResumeKey(pluginID, agentID, sessionID)
 	a.agentsView.beginStart(key, true)
@@ -128,9 +133,37 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 	}
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
+	oldID, record := conversation.transcript.Session, conversation.history
+	var reader *agents.RecordView
+	cwd := agentFileDir(p, conversation)
+	if record != nil && record.viewer {
+		reader = &record.view
+	}
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
-		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, sessionID, base)
+		previous := oldID
+		var session string
+		var probe uint64
+		var err error
+		if reader != nil {
+			previous, err = reader.Open(ctx, kernel, agent.Key(), cwd)
+		}
+		var update agents.ProjectionBatch
+		var transfer func() bool
+		if err == nil {
+			session, probe, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, base)
+			if err == nil {
+				transfer = context.AfterFunc(p.ctx, func() { a.closeUnclaimedAgentSession(kernel, session) })
+				update, err = kernel.ReadProjection(ctx, session, 0)
+				if err != nil && transfer() {
+					a.closeUnclaimedAgentSession(kernel, session)
+					transfer = nil
+				}
+			}
+		}
 		return func(a *App) {
+			if transfer != nil && !transfer() {
+				return
+			}
 			a.agentsView.endStart(key)
 			conversation.continuing = false
 			if conversation.history != nil {
@@ -152,19 +185,17 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 			if !slices.Contains(v.conversations, conversation) {
 				// The user closed this conversation while the CLI was starting: end the orphaned
 				// Core session cleanly off the window thread.
-				a.within(operation{}, func(a *App) {
-					a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
-						if closeErr := kernel.Close(ctx, session); closeErr != nil {
-							a.backgroundFailedIn(ctx, "agents_close", closeErr)
-						}
-						return nil
-					})
-				})
+				a.background(nil, agentCallTimeout, func(context.Context) func(*App) { a.closeUnclaimedAgentSession(kernel, session); return nil })
 				return
 			}
 			conversation.agent = agent
-			conversation.transcript.Session = session
-			conversation.transcript.Exit = nil
+			a.releaseConversationView(conversation)
+			next := agents.NewTranscript(session, agent.PluginID, agent.AgentID)
+			next.Install(update)
+			conversation.installResumedTranscript(next)
+			conversation.recovered = 0
+			conversation.questionDrafts = nil
+			conversation.alertedRequests = nil
 			conversation.transcript.AgentSessionID = sessionID
 			conversation.seen = probe
 			conversation.resumed = true
@@ -188,6 +219,37 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 			}
 		}
 	})
+}
+
+// Core retains row serials across a restart but remaps the previous CLI's turn numbers.
+// Move the window's fold and timing state with those rows before the new CLI reuses turn one.
+func (conversation *agentConversation) installResumedTranscript(next *agents.Transcript) {
+	if conversation.transcript.Session != "" {
+		turns := make(map[uint64]uint64, len(next.Entries))
+		for _, row := range next.Entries {
+			turns[row.Serial] = row.Turn
+		}
+		for _, row := range conversation.transcript.Entries {
+			turn := turns[row.Serial]
+			if turn == 0 || turn == row.Turn {
+				continue
+			}
+			if value, ok := conversation.turnTimes[row.Turn]; ok {
+				conversation.turnTimes[turn] = value
+				delete(conversation.turnTimes, row.Turn)
+			}
+			if conversation.folded[row.Turn] {
+				conversation.folded[turn] = true
+				delete(conversation.folded, row.Turn)
+			}
+		}
+	}
+	conversation.clearRecordTicket = 0
+	conversation.projectionRetryAt = time.Time{}
+	conversation.transcript = next
+	conversation.prunedCount = -1
+	conversation.timed = 0
+	conversation.expandedDiff = nil
 }
 
 // resumeSessionRecord routes a historical conversation to its recorded project, just as the
@@ -496,6 +558,10 @@ func (a *App) sendReadyPrompts() {
 		return
 	}
 	for _, conversation := range a.agentsView.conversations {
+		if surface := conversation.resumeAfterPage; surface != "" && (conversation.history == nil || !conversation.history.loading) {
+			conversation.resumeAfterPage = ""
+			a.continueConversation(p, conversation, surface)
+		}
 		if conversation.sendWhenReady && conversation.canSendPrompt() {
 			conversation.sendWhenReady = false
 			a.sendPrompt(p, conversation, surfaceButton)
@@ -548,10 +614,6 @@ func (a *App) applyResumeHistory(conversation *agentConversation, result *agentR
 	if record != nil {
 		serial = int(record.serial)
 	}
-	if record == nil || record.read {
-		// Reading again starts the record over, in front of the live turns kept.
-		conversation.transcript.DropRecorded()
-	}
 	record = newAgentRecord(result.session)
 	record.serial = uint64(serial)
 	record.conversation = conversation
@@ -567,7 +629,7 @@ func (a *App) applyResumeHistory(conversation *agentConversation, result *agentR
 // refreshRecordHistory opens a fresh, independent reader. A running conversation keeps its
 // pre-resume snapshot so the CLI's newly appended turns cannot appear twice in that chat.
 func (a *App) refreshRecordHistory(p *project) {
-	a.agentsView.history.record = nil
+	a.closeRecord()
 	a.agentsView.tab = agentsTabHistory
 	a.agentsView.railTab = agentRailHistory
 	a.openToolWindow(itemAgents)
@@ -595,8 +657,13 @@ func (a *App) retryRecordMetadata(p *project, record *agentRecord) {
 	record.serial++
 	serial := record.serial
 	kernel, service, id := a.agentKernel, a.plugins, record.sessionID
+	conversation.recordTicket++
+	ticket, view, revision := conversation.recordTicket, conversation.transcript.Session, conversation.transcript.Revision
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		result := readResumeHistory(ctx, kernel, service, agent, id)
+		if result != nil && result.err == nil {
+			result.page, result.err = kernel.InstallRecordPage(ctx, view, ticket, result.page, true, true, revision)
+		}
 		return func(a *App) {
 			if conversation.history != record || serial != record.serial || result == nil {
 				return

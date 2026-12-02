@@ -305,7 +305,7 @@ func TestAgentPromptSendsItsAttachmentsAndARefusedOneGivesThemBack(t *testing.T)
 	kernel.mu.Lock()
 	kernel.failures = map[string]error{"agents.prompt": errors.New("session closed")}
 	kernel.mu.Unlock()
-	conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 	conversation.prompt = "and this one?"
 	conversation.attach(attached...)
 	h.redraw()

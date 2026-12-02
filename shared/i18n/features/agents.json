@@ -712,6 +712,13 @@
       }
     },
     {
+      "id": "desktop.agents.reason.retryUnavailable",
+      "description": "Reason: the original prompt can no longer be retried",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.reason.turnInProgress",
       "description": "Reason: the agent is still working on a turn",
       "platforms": [
@@ -1011,46 +1018,6 @@
     {
       "id": "desktop.agents.history.results",
       "description": "Count of search results in History (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.messages",
-      "description": "Message count of a recorded session (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.messagesOne",
-      "description": "Message count of a recorded session (one)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.subagents",
-      "description": "Subagent thread count of a recorded session (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.subagentsOne",
-      "description": "Subagent thread count of a recorded session (one)",
       "platforms": [
         "desktop"
       ],
@@ -2544,6 +2511,7 @@
       "desktop.agents.reason.backendStopped": "its plugin's backend is not running",
       "desktop.agents.reason.timedOut": "the request timed out",
       "desktop.agents.eventSkipped": "An agent event this version cannot read ({kind}) was skipped. The conversation may be missing something; update Lithe if this keeps happening.",
+      "desktop.agents.reason.retryUnavailable": "The original prompt is no longer available to retry.",
       "desktop.agents.reason.turnInProgress": "the agent is still working",
       "desktop.agents.reason.sessionEnded": "the conversation has ended",
       "desktop.agents.reason.invalidResume": "this session cannot be resumed",
@@ -2581,10 +2549,6 @@
       "desktop.agents.history.refreshAgentFailed": "{agent}: could not refresh: {reason}",
       "desktop.agents.history.sessions": "{count} sessions",
       "desktop.agents.history.results": "{count} results",
-      "desktop.agents.history.messages": "{count} messages",
-      "desktop.agents.history.messagesOne": "{count} message",
-      "desktop.agents.history.subagents": "{count} subagents",
-      "desktop.agents.history.subagentsOne": "{count} subagent",
       "desktop.agents.history.orderUpdated": "Last updated",
       "desktop.agents.history.orderStarted": "Recently started",
       "desktop.agents.history.orderMatched": "Newest match",
@@ -2863,6 +2827,7 @@
       "desktop.agents.reason.backendStopped": "插件后端未运行",
       "desktop.agents.reason.timedOut": "请求超时",
       "desktop.agents.eventSkipped": "收到一条当前版本无法读取的 Agent 事件（{kind}），已跳过。对话内容可能不完整；如果反复出现，请更新 Lithe。",
+      "desktop.agents.reason.retryUnavailable": "原提示词已无法重试。",
       "desktop.agents.reason.turnInProgress": "Agent 仍在处理",
       "desktop.agents.reason.sessionEnded": "对话已结束",
       "desktop.agents.reason.invalidResume": "无法恢复这个会话",
@@ -2900,10 +2865,6 @@
       "desktop.agents.history.refreshAgentFailed": "{agent}：未能刷新：{reason}",
       "desktop.agents.history.sessions": "{count} 个会话",
       "desktop.agents.history.results": "{count} 个结果",
-      "desktop.agents.history.messages": "{count} 条消息",
-      "desktop.agents.history.messagesOne": "{count} 条消息",
-      "desktop.agents.history.subagents": "{count} 个子代理",
-      "desktop.agents.history.subagentsOne": "{count} 个子代理",
       "desktop.agents.history.orderUpdated": "最后更新",
       "desktop.agents.history.orderStarted": "最近开始",
       "desktop.agents.history.orderMatched": "最新匹配",

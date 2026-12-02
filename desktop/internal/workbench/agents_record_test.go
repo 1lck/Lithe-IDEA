@@ -39,7 +39,14 @@ func (f *recordCore) size() uint64 {
 	return size
 }
 
-func (f *recordCore) Execute(_ context.Context, command string, params, result any) error {
+func (f *recordCore) Execute(ctx context.Context, command string, params, result any) error {
+	if command == "agents.projection" {
+		// This synthetic reader supplies its own normalized messages without configuring a plugin catalog.
+		if req := params.(map[string]any); req["op"] == "open" {
+			delete(req, "agent")
+		}
+		return core.NewClient().Execute(ctx, command, params, result)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var answer any
@@ -70,6 +77,15 @@ func (f *recordCore) Execute(_ context.Context, command string, params, result a
 				page.Messages = append(page.Messages, message)
 			}
 			at = end
+		}
+		if target, ok := query["projection"].(map[string]any); ok && page.End > page.Start {
+			client := agents.NewClient(core.NewClient())
+			var err error
+			page.Restarted, err = client.ProjectRecord(ctx, target["session"].(string), target["ticket"].(uint64), page, query["direction"] == "before", false)
+			if err != nil {
+				return err
+			}
+			page.Messages = nil
 		}
 		answer = page
 	case "agentSessions.read":

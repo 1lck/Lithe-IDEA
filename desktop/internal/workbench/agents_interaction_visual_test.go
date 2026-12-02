@@ -48,10 +48,10 @@ func TestVisualAgentInteractions(t *testing.T) {
 			h.openTree(t, root)
 			h.settleChain()
 			conversation := sampleAgentConversation()
-			conversation.transcript.AddPrompt("Check order totals and rounding")
-			conversation.transcript.PromptAccepted(1)
+			fixturePrompt(conversation.transcript, "Check order totals and rounding")
+			fixtureAccepted(conversation.transcript, 1)
 			state := agents.InteractionState{ActiveTurn: 1, CanSteer: true, CanQueue: true, CanStop: true, Queue: []agents.QueuedInput{{ID: "input-1", Text: "Then check refund calculations"}}}
-			conversation.transcript.Apply(agents.Event{Kind: "interactionState", InteractionState: state})
+			fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: state})
 			conversation.prompt = "Also preserve existing comments"
 			v := &h.app.agentsView
 			v.catalog, v.configured = []agents.CatalogAgent{conversation.agent}, true
@@ -70,15 +70,15 @@ func TestVisualAgentInteractions(t *testing.T) {
 			}
 			shot("running")
 			state.Questions = []agents.QuestionRequest{{Turn: 1, Request: "q1", Questions: []agents.Question{{ID: "scope", Title: "Scope", Text: "Which files should be checked?", AllowText: true, Options: []agents.QuestionOption{{ID: "one", Label: "Current file"}, {ID: "all", Label: "Workspace"}}}}}}
-			conversation.transcript.Apply(agents.Event{Kind: "interactionState", InteractionState: state})
+			fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: state})
 			shot("question")
 			state.Questions, state.CanSteer, state.CanStop, state.Stopping, state.Paused = nil, false, false, true, true
-			conversation.transcript.Apply(agents.Event{Kind: "interactionState", InteractionState: state})
+			fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: state})
 			shot("stopping")
 			state.ActiveTurn, state.Stopping = 0, false
-			conversation.transcript.Apply(agents.Event{Kind: "interactionState", InteractionState: state})
+			fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: state})
 			shot("paused")
-			applyAgentBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{
+			fixtureBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{
 				{Sequence: 1, Session: "agent-1", Event: agents.Event{Kind: "inputResolved", Content: &agents.QueuedInput{Text: "Only update test files", Attachments: []agents.InputAttachment{{Path: attachment}}}}},
 				{Sequence: 2, Session: "agent-1", Event: agents.Event{Kind: "exited", Reason: "exited"}},
 			}}, time.Time{})

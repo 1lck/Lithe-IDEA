@@ -16,13 +16,14 @@ import (
 
 // This file reads recorded sessions page by page through Core, which hands the agent's plugin
 // only whole lines of the session file. Each page folds into a conversation's transcript the way
-// live events do (agents/recorded.go), so a recorded turn shows with the rows of a live one: the
+// live events do in Rust Core, so a recorded turn shows with the rows of a live one: the
 // History tab's session viewer is an ended conversation of recorded turns, and a resumed
 // conversation shows its record before its live turns. What it shows lives in memory only and is
 // never logged.
 
 // agentRecord is the paging state of one recorded session folded into conversation.
 type agentRecord struct {
+	view                                            agents.RecordView
 	agent, pluginID, agentID, sessionID, title, cwd string
 	path                                            string
 	// continuing is set while the viewer's message resumes the session it will be sent to; the
@@ -134,6 +135,7 @@ func (a *App) openHistoryHitInEditor(p *project, hit agents.SearchHit) {
 		record := a.hitRecord(hit)
 		record.viewer, record.conversation = true, existing
 		if old := existing.history; old != nil {
+			a.releaseRecordView(old)
 			record.title, record.cwd = old.title, old.cwd
 			record.warmed, record.warming = old.warmed, old.warming
 		}
@@ -161,11 +163,16 @@ func (a *App) hitRecord(hit agents.SearchHit) *agentRecord {
 // for its title and for View from the Start when the hit is in the session's own file.
 func (a *App) readHitRecord(p *project, record *agentRecord) {
 	kernel, hit := a.agentKernel, *record.hit
-	a.loadRecordPage(p, record, false)
+	record.loading = true
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		sessions, err := kernel.List(ctx, agents.ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
 		return func(a *App) {
-			if !a.recordOpen(record) || err != nil || len(sessions) == 0 {
+			if !a.recordOpen(record) {
+				return
+			}
+			record.loading = false
+			defer a.loadRecordPage(p, record, false)
+			if err != nil || len(sessions) == 0 {
 				return
 			}
 			whole := sessions[0]
@@ -235,6 +242,7 @@ func (a *App) openRecordedSession(p *project, session agents.RecordedSession) {
 	a.performed("agents.history.view", surfaceButton)
 	record := a.recordViewer(newAgentRecord(session))
 	record.start, record.low, record.next = record.size, record.size, record.size
+	a.closeRecord()
 	a.agentsView.history.record = record
 	a.loadRecordPage(p, record, true)
 }
@@ -248,6 +256,7 @@ func (a *App) openRecordedHit(p *project, hit agents.SearchHit) {
 	}
 	a.performed("agents.history.viewHit", surfaceButton)
 	record := a.recordViewer(a.hitRecord(hit))
+	a.closeRecord()
 	a.agentsView.history.record = record
 	a.readHitRecord(p, record)
 }
@@ -258,6 +267,7 @@ func (a *App) viewRecordFromStart(p *project, record *agentRecord) {
 		return
 	}
 	a.performed("agents.history.view", surfaceButton)
+	a.releaseRecordView(record)
 	whole := a.recordViewer(newAgentRecord(*record.whole))
 	// The reader changes, not the session: what was typed and attached under it stays in the field.
 	whole.conversation.prompt = record.conversation.prompt
@@ -281,7 +291,20 @@ func (a *App) viewRecordFromStart(p *project, record *agentRecord) {
 
 // closeRecord goes back to the History tab's list.
 func (a *App) closeRecord() {
+	a.releaseRecordView(a.agentsView.history.record)
 	a.agentsView.history.record = nil
+}
+
+func (a *App) releaseRecordView(r *agentRecord) {
+	if r != nil && r.viewer && a.agentKernel != nil {
+		kernel := a.agentKernel
+		a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
+			if err := r.view.Close(ctx, kernel); err != nil {
+				a.backgroundFailedIn(ctx, "agents_close", err)
+			}
+			return nil
+		})
+	}
 }
 
 // recordHasEarlier reports whether the record has messages before the first page folded that
@@ -299,14 +322,14 @@ func (record *agentRecord) recordHasLater() bool {
 // always can: a full viewer starts again from the page it reads.
 func (record *agentRecord) recordRoom() bool {
 	t := record.conversation.transcript
-	return record.viewer || (t.Dropped == 0 && t.HasRoomForRecord())
+	return record.viewer || (t.Dropped == 0 && t.Room)
 }
 
 // loadRecordPage asks Core for the page before the first or after the last page folded. A
 // failure waits for Retry; the serial drops a reply to a closed or replaced read.
 func (a *App) loadRecordPage(p *project, record *agentRecord, before bool) {
 	kernel := a.agentKernel
-	if kernel == nil || p == nil || record.loading || record.changed || record.tooLong || !record.recordRoom() {
+	if kernel == nil || p == nil || record.conversation.continuing || record.loading || record.changed || record.tooLong || !record.recordRoom() {
 		return
 	}
 	if !record.viewer && record.path == "" {
@@ -323,9 +346,20 @@ func (a *App) loadRecordPage(p *project, record *agentRecord, before bool) {
 	record.loading, record.failure, record.before = true, "", before
 	record.serial++
 	serial := record.serial
+	conversation := record.conversation
+	conversation.recordTicket++
+	ticket, id, revision := conversation.recordTicket, conversation.transcript.Session, conversation.transcript.Revision
+	viewer, cwd := record.viewer, agentFileDir(p, conversation)
 	agent, path, size, generation := record.agent, record.path, record.size, record.generation
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
-		page, err := kernel.Page(ctx, agent, path, size, generation, cursor, before)
+		var page agents.RecordPage
+		var err error
+		if viewer {
+			id, err = record.view.Open(ctx, kernel, agent, cwd)
+		}
+		if err == nil {
+			page, err = kernel.ReadRecordPage(ctx, agent, path, size, generation, cursor, before, id, ticket, revision)
+		}
 		return func(a *App) {
 			if !a.recordOpen(record) || record.serial != serial {
 				return
@@ -368,7 +402,7 @@ func (a *App) applyRecordPage(record *agentRecord, page agents.RecordPage, befor
 	}
 	conversation := record.conversation
 	t := conversation.transcript
-	if record.viewer && !t.HasRoomForRecord() {
+	if record.viewer && (page.Restarted) {
 		// The viewer holds a bounded part of the session: it starts again from this page,
 		// which can read on in either direction.
 		fresh := agents.NewTranscript("", t.PluginID, t.AgentID)
@@ -391,16 +425,22 @@ func (a *App) applyRecordPage(record *agentRecord, page agents.RecordPage, befor
 		if record.read && len(t.Entries) > 0 {
 			record.keep, record.keepPending = t.Entries[0].Serial, true
 		}
-		t.PrependRecorded(page.Messages)
+
 		record.low = page.Start
 		if !record.read {
 			record.next = page.End
 		}
 	} else {
-		t.AppendRecorded(page.Messages)
+
 		record.next = page.End
 		if !record.read {
 			record.low = page.Start
+		}
+	}
+	if page.Projection != nil {
+		t.Install(*page.Projection)
+		if record.viewer {
+			t.Exit = &agents.Exit{Reason: "recorded"}
 		}
 	}
 	record.read = true
@@ -544,7 +584,7 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 				}
 			})
 		})
-		a.agentRecordComposer(c.Part("composer"), p, record)
+		a.agentRecordComposer(c, p, record)
 	})
 }
 
@@ -568,7 +608,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	tones := a.agentTones()
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0
 	wide := agentTierOf(c) != agentTierCompact
-	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
+	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
 		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
 			Shadow(gfx.ShadowSM).Pad(1).Clip()
 		if conversation.drop.Over() {

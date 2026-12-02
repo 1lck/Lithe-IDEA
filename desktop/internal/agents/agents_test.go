@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 )
 
 // fakeCore records each command and payload and answers with a canned JSON value.
@@ -121,145 +120,14 @@ func TestPromptCarriesAttachmentsInTheUsersOrder(t *testing.T) {
 		t.Fatalf("prompt payload = %s", core.payloads[0])
 	}
 
-	transcript := NewTranscript("agent-1", "dev.lithe.test.agent", "sample")
-	transcript.AddPrompt("", "/cache/b.png", "/home/notes")
-	if text, attachments := transcript.PromptRefused(); text != "" || len(attachments) != 2 || attachments[1] != "/home/notes" {
-		t.Fatalf("refused prompt = %q, %v", text, attachments)
+	transcript := NewTranscript("agent-1", "test", "agent")
+	transcript.ShowPending("", []string{"/cache/b.png", "/home/notes"})
+	if got := transcript.Entries[0].Attachments; len(got) != 2 || got[1] != "/home/notes" {
+		t.Fatal(got)
 	}
-}
-
-func TestTranscriptFoldsEvents(t *testing.T) {
-	transcript := NewTranscript("agent-1", "dev.lithe.test.agent", "sample")
-	transcript.Apply(Event{Kind: "session", AgentSessionID: "s-1", Model: "m"})
-	transcript.AddPrompt("question")
-	transcript.Apply(Event{Kind: "turnStarted", Turn: 1})
-	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "thought", MessageID: "t1", Text: "thinking"})
-	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "a1", Text: "Hel", Delta: true})
-	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "a1", Text: "lo", Delta: true})
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", Status: "pending", ToolKind: "execute", Title: "ls", Command: "ls\n-la"})
-	// Core's answer to the prompt can be applied after the turn's first replies.
-	transcript.PromptAccepted(1)
-	if transcript.Entries[0].Kind != EntryUser || transcript.Entries[0].Turn != 1 {
-		t.Fatalf("prompt = %+v", transcript.Entries[0])
-	}
-	transcript.Apply(Event{Kind: "permissionRequested", Turn: 1, Permission: "p1", Title: "Run ls?", ToolCallID: "c1", Options: []PermissionOption{{ID: "allow", Label: "Allow", OptionKind: "allowOnce"}}})
-	if len(transcript.Pending) != 1 {
-		t.Fatalf("pending = %+v", transcript.Pending)
-	}
-	transcript.Apply(Event{Kind: "permissionDecided", Turn: 1, Permission: "p1", Option: "allow"})
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", Status: "completed", Output: "a\nb"})
-	transcript.Apply(Event{Kind: "usage", Turn: 1, Tokens: Tokens{Input: 4, Output: 2}, ContextUsed: 6, ContextWindow: 100})
-	transcript.Apply(Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
-
-	if transcript.AgentSessionID != "s-1" || transcript.ActiveTurn != 0 || len(transcript.Pending) != 0 {
-		t.Fatalf("state = %+v", transcript)
-	}
-	kinds := []EntryKind{EntryUser, EntryThought, EntryAssistant, EntryTool}
-	if len(transcript.Entries) != len(kinds) {
-		t.Fatalf("entries = %+v", transcript.Entries)
-	}
-	for at, kind := range kinds {
-		if transcript.Entries[at].Kind != kind {
-			t.Fatalf("entry %d = %+v", at, transcript.Entries[at])
-		}
-	}
-	if transcript.Entries[2].Text != "Hello" {
-		t.Fatalf("assistant = %q", transcript.Entries[2].Text)
-	}
-	tool := transcript.Entries[3]
-	// An update without the command keeps the one the call started with.
-	if tool.Status != "completed" || tool.Title != "ls" || tool.Command != "ls\n-la" || tool.Output != "a\nb" || tool.ToolKind != "execute" {
-		t.Fatalf("tool = %+v", tool)
-	}
-	if transcript.Usage == nil || transcript.Usage.Model != "m" || transcript.Usage.ContextWindow != 100 {
-		t.Fatalf("usage = %+v", transcript.Usage)
-	}
-
-	transcript.Apply(Event{Kind: "turnEnded", Turn: 2, Reason: "cancelled"})
-	last := transcript.Entries[len(transcript.Entries)-1]
-	if last.Kind != EntryNotice || last.Code != "cancelled" {
-		t.Fatalf("notice = %+v", last)
-	}
-	entries := len(transcript.Entries)
-	transcript.AddPrompt("refused")
-	if text, attachments := transcript.PromptRefused(); text != "refused" || attachments != nil || len(transcript.Entries) != entries {
-		t.Fatalf("refused prompt = %q, entries = %d", text, len(transcript.Entries))
-	}
-	code := 0
-	transcript.Apply(Event{Kind: "exited", Reason: "closed", ExitCode: &code})
-	if transcript.Live() || transcript.Exit.Reason != "closed" {
-		t.Fatalf("exit = %+v", transcript.Exit)
-	}
-}
-
-func TestTranscriptKeepsTheLatestSettings(t *testing.T) {
-	transcript := NewTranscript("agent-1", "dev.lithe.test.agent", "sample")
-	var event Event
-	if err := json.Unmarshal([]byte(`{"kind":"configOptions","configOptions":[
-		{"id":"model","name":"Model","category":"model","currentValue":"b","options":[{"value":"a","name":"A"},{"value":"b","name":"B"}]},
-		{"id":"effort","name":"Effort","category":"thoughtLevel","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}`), &event); err != nil {
-		t.Fatal(err)
-	}
-	transcript.Apply(event)
-	model := transcript.Setting("model")
-	if model == nil || model.Current() != 1 || model.Options[1].Name != "B" {
-		t.Fatalf("model = %+v", model)
-	}
-	if effort := transcript.Setting("thoughtLevel"); effort == nil || effort.ID != "effort" || effort.Current() != 1 {
-		t.Fatalf("effort = %+v", effort)
-	}
-	if transcript.Setting("mode") != nil {
-		t.Fatal("no mode was reported")
-	}
-	// Each report replaces the last; an empty one withdraws them.
-	transcript.Apply(Event{Kind: "configOptions"})
-	if transcript.Setting("model") != nil || len(transcript.ConfigOptions) != 0 {
-		t.Fatalf("settings = %+v", transcript.ConfigOptions)
-	}
-	transcript.Apply(event)
-	transcript.Apply(Event{Kind: "exited", Reason: "exited"})
-	if len(transcript.ConfigOptions) != 0 {
-		t.Fatal("an ended session has no settings to change")
-	}
-	if (ConfigOption{CurrentValue: "x", Options: []ConfigValue{{Value: "y"}}}).Current() != -1 {
-		t.Fatal("a current value not listed is no index")
-	}
-
-	core := &fakeCore{}
-	if err := NewClient(core).SetConfigOption(context.Background(), "agent-1", "effort", "low"); err != nil {
-		t.Fatal(err)
-	}
-	if core.commands[0] != "agents.setConfigOption" || core.payloads[0] != `{"option":"effort","session":"agent-1","value":"low"}` {
-		t.Fatalf("sent %v %v", core.commands, core.payloads)
-	}
-}
-
-func TestTranscriptStaysBounded(t *testing.T) {
-	transcript := NewTranscript("agent-1", "p", "a")
-	for turn := uint64(1); turn <= MaxEntries+100; turn++ {
-		transcript.AddPrompt("q")
-		transcript.PromptAccepted(turn)
-	}
-	if len(transcript.Entries) > MaxEntries || transcript.Dropped == 0 {
-		t.Fatalf("entries = %d, dropped = %d", len(transcript.Entries), transcript.Dropped)
-	}
-
-	big := strings.Repeat("é", MaxEntryBytes)
-	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "big", Text: big})
-	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "big", Text: big, Delta: true})
-	last := transcript.Entries[len(transcript.Entries)-1]
-	if len(last.Text) > MaxEntryBytes || !strings.HasPrefix(last.Text, "é") || strings.ContainsRune(last.Text, '�') {
-		t.Fatalf("text = %d bytes", len(last.Text))
-	}
-	for range 40 {
-		transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "c", Status: "inProgress", Output: big})
-	}
-	if transcript.bytes > MaxTotalBytes {
-		t.Fatalf("bytes = %d", transcript.bytes)
-	}
-	tool := transcript.Entries[len(transcript.Entries)-1]
-	if tool.Kind != EntryTool || len(tool.Output) > MaxOutputBytes {
-		t.Fatalf("tool = %d bytes", len(tool.Output))
+	transcript.FinishPending(0)
+	if len(transcript.Entries) != 0 {
+		t.Fatal("refused preview remained visible")
 	}
 }
 
@@ -351,68 +219,37 @@ func TestSyncDecodesCoresAnswer(t *testing.T) {
 	}
 }
 
-// A tool call's diff stays on its entry so the window can show the change before and after the
-// user approves it; the transcript keeps its own clipped copy and counts it against the bounds.
-func TestTranscriptPreservesAndBoundsToolDiff(t *testing.T) {
-	transcript := NewTranscript("agent-1", "p", "a")
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "new", Status: "pending", ToolKind: "edit",
-		Diff: &ToolDiff{Path: "/work/new.txt", NewText: "hello\n"}})
-	created := transcript.ToolCall("new")
-	if created == nil || created.Diff == nil || created.Diff.Path != "/work/new.txt" || created.Diff.OldText != nil || created.Diff.NewText != "hello\n" {
-		t.Fatalf("new file diff = %+v", created)
+// A new CLI may use the same IDs as earlier calls. Permission previews must only
+// show a change reported for the requested turn, even before its tool row arrives.
+func TestToolCallMatchesTheRequestedTurn(t *testing.T) {
+	view := NewTranscript("live", "p", "a")
+	view.Entries = []Entry{
+		{Kind: EntryTool, Turn: recordTurnFloor + 1, ID: "edit", Recorded: true},
+		{Kind: EntryTool, Turn: recordTurnFloor + 2, ID: "edit"},
+		{Kind: EntryTool, Turn: 1, ID: "edit"},
 	}
+	if view.ToolCall(1, "edit") != &view.Entries[2] || view.ToolCall(2, "edit") != nil {
+		t.Fatal("permission used an earlier tool call")
+	}
+	view.HideHistory(1)
+	if len(view.Entries) != 2 || view.Entries[0].Turn != recordTurnFloor+2 {
+		t.Fatalf("revocation removed a retained live turn: %+v", view.Entries)
+	}
+}
 
-	old := "a\nb\n"
-	event := Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "pending", ToolKind: "edit",
-		Diff: &ToolDiff{Path: "/work/a.txt", OldText: &old, NewText: "a\nc\n"}}
-	transcript.Apply(event)
-	old = "changed after the event"
-	edited := transcript.ToolCall("edit")
-	if edited.Diff == nil || edited.Diff.OldText == nil || *edited.Diff.OldText != "a\nb\n" || edited.Diff == event.Diff {
-		t.Fatalf("edit diff shares or lost the event's text: %+v", edited.Diff)
+func TestTranscriptInstallsToolDiff(t *testing.T) {
+	kernel := &fakeCore{answers: map[string]string{"agents.projection": `{"reset":true,"revision":1,"rows":[{"kind":3,"serial":1,"id":"a","diff":{"path":"a.txt","oldText":"","newText":"updated"}},{"kind":3,"serial":2,"id":"b","diff":{"path":"b.txt","newText":"created"}}]}`}}
+	update, err := NewClient(kernel).ReadProjection(context.Background(), "agent", 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// A later update without a diff keeps the earlier one; one with a diff replaces it.
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "inProgress"})
-	if edited := transcript.ToolCall("edit"); edited.Diff == nil || edited.Diff.NewText != "a\nc\n" {
-		t.Fatalf("update without diff dropped it: %+v", edited.Diff)
+	view := NewTranscript("agent", "p", "a")
+	if !view.Install(update) {
+		t.Fatal("projection rejected")
 	}
-	replaced := "x\n"
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "completed",
-		Diff: &ToolDiff{Path: "/work/a.txt", OldText: &replaced, NewText: "y\n"}})
-	if edited := transcript.ToolCall("edit"); edited.Diff.NewText != "y\n" || *edited.Diff.OldText != "x\n" || edited.Status != "completed" {
-		t.Fatalf("update with diff = %+v", edited.Diff)
-	}
-
-	// Oversized text is clipped on a character boundary.
-	big := strings.Repeat("é", MaxEntryBytes)
-	bigOld := strings.Repeat("ü", MaxEntryBytes)
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "big", Status: "pending",
-		Diff: &ToolDiff{Path: strings.Repeat("路", 1024), OldText: &bigOld, NewText: big}})
-	clipped := transcript.ToolCall("big").Diff
-	if len(clipped.NewText) > MaxEntryBytes || len(*clipped.OldText) > MaxEntryBytes || len(clipped.Path) > 1024 {
-		t.Fatalf("diff not clipped: path %d, old %d, new %d", len(clipped.Path), len(*clipped.OldText), len(clipped.NewText))
-	}
-	for _, text := range []string{clipped.Path, *clipped.OldText, clipped.NewText} {
-		if text == "" || !utf8.ValidString(text) {
-			t.Fatalf("diff clipped inside a character: %d bytes", len(text))
-		}
-	}
-
-	// The diff text counts against MaxTotalBytes, so many big edits trim the oldest entries.
-	want := 0
-	for _, entry := range transcript.Entries {
-		want += entrySize(entry)
-	}
-	if transcript.bytes != want || entrySize(transcript.Entries[len(transcript.Entries)-1]) < 2*(MaxEntryBytes-2) {
-		t.Fatalf("bytes = %d, entries add up to %d", transcript.bytes, want)
-	}
-	for i := range 40 {
-		transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: fmt.Sprintf("edit-%d", i), Status: "pending",
-			Diff: &ToolDiff{Path: "/work/big.txt", OldText: &bigOld, NewText: big}})
-	}
-	if transcript.bytes > MaxTotalBytes || transcript.Dropped == 0 {
-		t.Fatalf("bytes = %d, dropped = %d", transcript.bytes, transcript.Dropped)
+	changed, created := view.ToolCall(0, "a").Diff, view.ToolCall(0, "b").Diff
+	if changed == nil || changed.OldText == nil || *changed.OldText != "" || changed.NewText != "updated" || created == nil || created.OldText != nil || created.NewText != "created" {
+		t.Fatalf("tool diffs: %+v %+v", changed, created)
 	}
 }
 
@@ -453,19 +290,10 @@ func TestWaitEventsDecodesEventsThatReuseInteractionFieldNames(t *testing.T) {
 		t.Fatalf("interactionState questions = %+v", state.Questions)
 	}
 
-	transcript := NewTranscript("agent-1", "dev.lithe.test.agent", "agent")
-	for _, event := range batch.Events {
-		transcript.Apply(event.Event)
+	if batch.Events[1].Event.ConfigOptions[0].CurrentValue != "model-a" || batch.Events[4].Event.Text != "ok" {
+		t.Fatalf("events around the interaction state: %+v", batch.Events)
 	}
-	if model := transcript.Setting("model"); model == nil || model.CurrentValue != "model-a" {
-		t.Fatalf("model setting = %+v", model)
-	}
-	if transcript.Interaction == nil || transcript.Interaction.Steering == nil || len(transcript.Interaction.Questions) != 1 {
-		t.Fatalf("interaction = %+v", transcript.Interaction)
-	}
-	if len(transcript.Entries) == 0 || transcript.Entries[len(transcript.Entries)-1].Text != "ok" {
-		t.Fatalf("entries = %+v", transcript.Entries)
-	}
+
 }
 
 // An event whose body this build cannot decode does not fail the batch it came in: the events
