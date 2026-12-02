@@ -70,9 +70,10 @@ func TestLogCommitDetailsShowWholeAuthorLine(t *testing.T) {
 	lines := map[float32]bool{}
 	emailStarts := false
 	for _, label := range h.driver.Snapshot().Labels {
-		if label.FontSize != logFontSize || label.Bounds.X < left || label.Bounds.Y < top || label.Bounds.Y >= bottom {
+		if label.Bounds.X < left || label.FontSize != logFontSize || label.Bounds.Y < top || label.Bounds.Y >= bottom {
 			continue
 		}
+		labelLeft, labelRight := logDetailLabelSpan(label)
 		drawn = append(drawn, label)
 		joined.WriteString(label.Value)
 		lines[label.Bounds.Y] = true
@@ -80,8 +81,8 @@ func TestLogCommitDetailsShowWholeAuthorLine(t *testing.T) {
 		if strings.Contains(label.Value, "…") {
 			t.Errorf("%q is cut short", label.Value)
 		}
-		if label.Bounds.X < contentLeft-slack || label.Bounds.Right() > contentRight+slack {
-			t.Errorf("%q drawn at %+v, outside the details' %v..%v", label.Value, label.Bounds, contentLeft, contentRight)
+		if labelLeft < contentLeft-slack || labelRight > contentRight+slack {
+			t.Errorf("%q drawn at %+v (glyph span %v..%v), outside the details' %v..%v", label.Value, label.Bounds, labelLeft, labelRight, contentLeft, contentRight)
 		}
 	}
 	if len(lines) < 3 {
@@ -311,13 +312,14 @@ func TestLogCommitDetailsWrapMonospacedSubject(t *testing.T) {
 		if value := compact(label.Value); value == "" || !strings.Contains(compact(subject), value) {
 			continue
 		}
+		labelLeft, labelRight := logDetailLabelSpan(label)
 		joined.WriteString(label.Value)
 		lines[label.Bounds.Y] = true
 		if strings.Contains(label.Value, "…") {
 			t.Errorf("%q is cut short", label.Value)
 		}
-		if label.Bounds.X < contentLeft-slack || label.Bounds.Right() > contentRight+slack {
-			t.Errorf("%q drawn at %+v, outside the details' %v..%v", label.Value, label.Bounds, contentLeft, contentRight)
+		if labelLeft < contentLeft-slack || labelRight > contentRight+slack {
+			t.Errorf("%q drawn at %+v (glyph span %v..%v), outside the details' %v..%v", label.Value, label.Bounds, labelLeft, labelRight, contentLeft, contentRight)
 		}
 	}
 	if len(lines) < 2 {
@@ -326,6 +328,18 @@ func TestLogCommitDetailsWrapMonospacedSubject(t *testing.T) {
 	if compact(joined.String()) != compact(subject) {
 		t.Errorf("the subject's lines are %q, want the whole %q", joined.String(), subject)
 	}
+}
+
+// logDetailLabelSpan returns the horizontal glyph span of a commit-detail label, removing the
+// symmetric cell overhang that Viva's framebuild adds around fixed-pitch grid lines.
+func logDetailLabelSpan(label app.Label) (float32, float32) {
+	left, right := label.Bounds.X, label.Bounds.Right()
+	if label.Mono && label.CellWidth > 0 && len(label.Runs) > 0 && label.Runs[0].Column > 0 {
+		overhang := float32(label.Runs[0].Column) * label.CellWidth
+		left += overhang
+		right -= overhang
+	}
+	return left, right
 }
 
 // logSplitHit is the bounds of the splitter of the log tab nearest to x or y, a vertical bar

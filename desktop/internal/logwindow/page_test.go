@@ -149,7 +149,7 @@ func TestTableEllipsisShowsFullMessageAndKeepsRowSelection(t *testing.T) {
 	if label.Value == "" {
 		t.Fatal("the message was not ellipsized")
 	}
-	x, y := label.Bounds.X+5, label.Bounds.Y+label.Bounds.Height/2
+	x, y := label.Bounds.X+label.Bounds.Width/2, label.Bounds.Y+label.Bounds.Height/2
 	if err := driver.Move(x, y); err != nil {
 		t.Fatal(err)
 	}
