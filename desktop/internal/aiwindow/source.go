@@ -26,18 +26,36 @@ type Source interface {
 }
 
 // Agent is an agent of the catalog as the window shows it: its key (<pluginID>/<agentID>), the
-// name and icons its plugin declares, and whether the main window can resume its sessions.
+// name and icons its plugin declares, what its plugin declares about it and what the user granted,
+// and whether the main window can resume its sessions.
 type Agent struct {
 	Key, PluginID, AgentID, Name string
 	// Icon is the icon on a light page, DarkIcon on a dark one; an empty icon falls back to the
 	// generic agent icon.
 	Icon, DarkIcon gfx.Icon
 	MayResume      bool
+	// Tool is the command-line tool the plugin names for the agent, empty when it names none.
+	Tool string
+	// Forms are the forms the agent runs in, such as "conversation" and "terminal", as its plugin
+	// declares them.
+	Forms []string
+	// MayRun says the user granted the plugin to run the agent, MayReadSessions to read its
+	// recorded sessions.
+	MayRun, MayReadSessions bool
+	// Updatable says the plugin declares how the agent's tool updates itself, which the main
+	// window runs in a terminal once the user confirms. It says nothing of whether a newer version
+	// exists: no plugin reports versions yet.
+	Updatable bool
 }
 
 // Resume asks the main window to resume a recorded session.
 type Resume struct {
 	PluginID, AgentID, SessionID, Cwd string
+	// Prompt is the message to send once the session resumed, empty to only resume it.
+	Prompt string
+	// InEditor shows the resumed conversation in an editor tab rather than in the Agent tool
+	// window.
+	InEditor bool
 }
 
 // Page is a page of the window's sidebar.
@@ -50,4 +68,11 @@ const (
 	PageLibrary
 	// PageUsage shows what the recorded requests used.
 	PageUsage
+	// PageAgents lists the agents of the catalog with what the host knows of each.
+	PageAgents
+	// PageProviders lists the model providers the recorded requests went to, with their models.
+	PageProviders
+	// PageLast opens the window on the page the last one was left on, and leaves an open
+	// window on the page it shows. It is what an entry point that names no page asks for.
+	PageLast
 )

@@ -220,6 +220,15 @@ func writeGuardedLimit(path string, data, expected []byte, consent *HardLinkCons
 		return err
 	}
 	staged = nil
+	return retryDocumentReplacement(func() error {
+		if err := checkReplacementTarget(path, info, expected, consent, limit); err != nil {
+			return err
+		}
+		return replaceDocument(stageName, path)
+	})
+}
+
+func checkReplacementTarget(path string, original os.FileInfo, expected []byte, consent *HardLinkConsent, limit int64) error {
 	latest, latestInfo, latestIdentity, err := openDocument(path)
 	if os.IsNotExist(err) {
 		return ErrConflict
@@ -232,13 +241,10 @@ func writeGuardedLimit(path string, data, expected []byte, consent *HardLinkCons
 	if err = errors.Join(readErr, closeErr); err != nil {
 		return err
 	}
-	if !os.SameFile(info, latestInfo) || !bytes.Equal(expected, latestBytes) {
+	if !os.SameFile(original, latestInfo) || !bytes.Equal(expected, latestBytes) {
 		return ErrConflict
 	}
-	if err = checkLinks(latestIdentity, consent); err != nil {
-		return err
-	}
-	return replaceDocument(stageName, path)
+	return checkLinks(latestIdentity, consent)
 }
 
 // writeShared writes data over the shared file of a hard link through the open source,

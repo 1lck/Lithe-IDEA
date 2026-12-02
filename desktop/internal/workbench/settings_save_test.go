@@ -137,7 +137,7 @@ func TestSettingsCloseKeepsLatestPreferencesAcrossTabs(t *testing.T) {
 			switch {
 			case test.settingsSizeOnly:
 				// Report the final size from the tab that owns the closing settings window.
-				h.app.setSettingsWindowSize(1180, 820)
+				h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1180, Height: 820})
 			case test.closedDirectly:
 				s.activate(h.app)
 				h.driver.Close()

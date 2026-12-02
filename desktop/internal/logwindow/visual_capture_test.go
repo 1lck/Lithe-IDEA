@@ -146,6 +146,49 @@ func TestVisualLogSidebarEllipsis(t *testing.T) {
 	}
 }
 
+// TestVisualLogSidebarFilteredCounts captures the channel list while only ERROR is shown: each
+// channel counts its errors, and a channel with none is dimmed and shows 0. A second shot has
+// the list dragged wider.
+func TestVisualLogSidebarFilteredCounts(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, dark := range []bool{true, false} {
+			look := map[bool]string{true: "dark", false: "light"}[dark] + "-" + language.Code()
+			t.Run(look, func(t *testing.T) {
+				fixture := newExportFixture(t)
+				fixture.model.started, fixture.model.follows = true, false
+				fillRecords(fixture.model, 40)
+				addChannel(fixture.model, longChannel)
+				errorsOnly(fixture.model)
+				w := newWindow(NewController(WindowOptions{Text: func() *i18n.Messages { return i18n.For(language) }, Dark: func() bool { return dark }}), fixture.model)
+				fixture.model.opts.Wake = w.inv.Invalidate
+				session, err := headless.Open(w.config(), nil, headless.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(session.Close)
+				settleWindow(t, session.Driver())
+				if err := session.Screenshot(filepath.Join(out, "log-sidebar-filtered-counts-"+look+".png")); err != nil {
+					t.Fatal(err)
+				}
+				// The divider beside the list was dragged: the long channel name fits now.
+				w.sideSplit.Pos = 330
+				w.inv.Invalidate()
+				settleWindow(t, session.Driver())
+				if err := session.Screenshot(filepath.Join(out, "log-sidebar-resized-"+look+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
 // The records are test inputs rendered by the production table, with the actual
 // pointer and frame clock driving the full-text tooltip.
 func TestVisualLogEllipsis(t *testing.T) {

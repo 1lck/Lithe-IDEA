@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 )
 
 // The AI management window (aiwindow) is one window of the application, as the log window is:
@@ -53,6 +54,7 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		Now:    a.now,
 		Failed: a.aiWindowFailed,
 		Record: a.aiWindowRecorded,
+		Store:  a.store,
 	})
 }
 
@@ -99,6 +101,13 @@ func (a *App) publishAIWindowAgents() {
 			Icon:      light,
 			DarkIcon:  dark,
 			MayResume: agent.MayRun && agent.HasMode("native") && agent.HasForm("conversation"),
+			// The Agents page shows what the plugin declares and the user granted, as the catalog
+			// holds it; the slice is copied, since the page reads it on its own thread.
+			Tool:            agent.Tool,
+			Forms:           append([]string(nil), agent.Forms...),
+			MayRun:          agent.MayRun,
+			MayReadSessions: agent.MayReadSessions,
+			Updatable:       agent.Update != nil,
 		})
 	}
 	a.aiAgents.Store(&list)
@@ -124,16 +133,25 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 			return
 		}
 		shown.showMainWindow()
-		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID)
+		shown.queueResumePrompt(resume)
+		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
 		return
 	}
 	if open := s.showing(resume.Cwd); open != nil {
 		s.activate(open)
 		open.showMainWindow()
-		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID)
+		open.queueResumePrompt(resume)
+		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
 		return
 	}
 	shown.showMainWindow()
+	if info, err := os.Stat(wslpath.ToNative(resume.Cwd)); err != nil || !info.IsDir() {
+		// A folder that is gone opens no tab; the viewer the message was typed under keeps it.
+		shown.operationRejected("agents_resume", "folder_missing")
+		shown.notifyError(shown.text.Errors.FolderMissing(resume.Cwd))
+		shown.releaseResumeViewer(resume.PluginID, resume.AgentID, resume.SessionID)
+		return
+	}
 	if shown.project == nil || s == nil {
 		shown.pendingResume = pendingAgentResume{resume: resume}
 		shown.openProjectHere(resume.Cwd)
@@ -158,7 +176,8 @@ func (a *App) resumePendingAgent(p *project) {
 		return
 	}
 	a.pendingResume = pendingAgentResume{}
-	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID)
+	a.queueResumePrompt(resume)
+	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
 }
 
 // publishSharedText hands the log and AI management windows the catalog and the language this

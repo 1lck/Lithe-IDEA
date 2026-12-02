@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
@@ -64,7 +65,7 @@ func (s *Service) tryDelta(ctx context.Context, kernel DeltaCore, cache ArchiveC
 	if err != nil || path == "" {
 		return nil, err
 	}
-	deltas, _, err := s.fetchJSON(ctx, plugin.MarketplaceDeltasURL)
+	deltas, err := s.fetchDeltaIndex(ctx, plugin)
 	// log-exempt: 预期的缺失：市场可只提供完整包，不发布可选增量索引。
 	if err == httpStatusError(http.StatusNotFound) {
 		return nil, nil
@@ -82,14 +83,37 @@ func (s *Service) tryDelta(ctx context.Context, kernel DeltaCore, cache ArchiveC
 	}
 	transfer := *downloader
 	transfer.maximumBytes = min(transfer.maximumBytes, patch.Size)
-	data, partial, err := transfer.download(ctx, core.MarketplaceAvailability{
-		Status: "available", DownloadURL: patch.DownloadURL, SHA256: patch.SHA256,
-	}, nil, progress)
-	if partial != nil {
-		err = errors.Join(err, partial.remove())
+	patchURLs := []string{patch.DownloadURL}
+	if s.mirror.Enabled {
+		mode, _ := s.mirrorPolicy()
+		patchURLs = CandidateDeltaURLs(plugin, *patch, mode, s.currentResolvedOrigin())
 	}
-	if err != nil {
-		return nil, err
+	var data *DownloadedArchive
+	var downloadErrs []error
+	for i, target := range patchURLs {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var partial *partialArchive
+		data, partial, err = transfer.download(ctx, core.MarketplaceAvailability{
+			Status: "available", DownloadURL: target, SHA256: patch.SHA256,
+		}, nil, progress)
+		if partial != nil {
+			err = errors.Join(err, partial.remove())
+		}
+		if err == nil {
+			break
+		}
+		downloadErrs = append(downloadErrs, err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if i+1 < len(patchURLs) {
+			s.reportFallback(ctx, err)
+		}
+	}
+	if data == nil {
+		return nil, errors.Join(downloadErrs...)
 	}
 	defer func() {
 		if cleanup := data.Discard(); cleanup != nil {
@@ -105,4 +129,35 @@ func (s *Service) tryDelta(ctx context.Context, kernel DeltaCore, cache ArchiveC
 		return nil, errors.Join(err, os.RemoveAll(staging))
 	}
 	return &DownloadedArchive{file: &archiveFile{directory: staging, path: output, owners: 1}}, nil
+}
+
+func (s *Service) fetchDeltaIndex(ctx context.Context, plugin core.MarketplacePlugin) ([]byte, error) {
+	primary := plugin.MarketplaceDeltasURL
+	if !s.mirror.Enabled || plugin.MarketplaceIndexURL != CommunityCanonicalIndexURL {
+		data, _, err := s.fetchJSON(ctx, primary)
+		return data, err
+	}
+	const githubCanonicalDeltasURL = "https://raw.githubusercontent.com/Lithe-IDEA/Lithe-store/HEAD/lithe-plugin-deltas.json"
+	mode, _ := s.mirrorPolicy()
+	if mode == buildinfo.DownloadSourceGitHub {
+		data, _, err := s.fetchJSON(ctx, githubCanonicalDeltasURL)
+		return data, err
+	}
+	if s.prefersCNB() && primary != CNBCommunityDeltasURL {
+		primary = CNBCommunityDeltasURL
+	}
+	data, _, err := s.fetchJSON(ctx, primary)
+	if err == nil || err == httpStatusError(http.StatusNotFound) || ctx.Err() != nil {
+		return data, err
+	}
+	alternate := CNBCommunityDeltasURL
+	if primary == CNBCommunityDeltasURL {
+		alternate = githubCanonicalDeltasURL
+	}
+	s.reportFallback(ctx, err)
+	altData, _, altErr := s.fetchJSON(ctx, alternate)
+	if altErr == nil || altErr == httpStatusError(http.StatusNotFound) {
+		return altData, altErr
+	}
+	return nil, errors.Join(err, altErr)
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	appupdate "github.com/vivaui/viva/update"
 )
@@ -55,13 +56,22 @@ func (u *updater) channel() string {
 	return u.installed
 }
 
-// feedURL is the feed of channel: the address the user set, else the channel's default. The
-// caller holds u.mu.
+// effectiveSource returns the built-in origin currently active for default feeds.
+// The caller holds u.mu.
+func (u *updater) effectiveSource() string {
+	if u.downloadSource != buildinfo.DownloadSourceAuto {
+		return u.downloadSource
+	}
+	return u.resolvedSource
+}
+
+// feedURL is the feed of channel: the address the user set, else the channel's default
+// for the active download source. The caller holds u.mu.
 func (u *updater) feedURL(channel string) string {
 	if url := u.sources[channel]; url != "" {
 		return url
 	}
-	return buildinfo.DefaultFeedURL(channel)
+	return buildinfo.FeedURLForSource(channel, u.effectiveSource())
 }
 
 // wanted is what a check reads now, for a build running version. The caller holds u.mu.
@@ -97,6 +107,8 @@ func (u *updater) updateBusy() bool {
 func (u *updater) forget() (stale string) {
 	stale = u.payload
 	u.target, u.source, u.feed, u.asset, u.artifact, u.payload = updateTarget{}, nil, nil, appupdate.Asset{}, "", ""
+	u.fallbackOrigin, u.fallbackSource, u.fallbackFeed, u.fallbackAsset = "", nil, nil, appupdate.Asset{}
+	u.resolvedOrigin = ""
 	u.notesFor = ""
 	s := &u.status
 	s.Available, s.NotesURL, s.UpToDate, s.Ready = "", "", false, false
@@ -146,7 +158,7 @@ func (a *App) setUpdateChannel(channel string, now, restore bool) {
 func (a *App) setUpdateSource(channel, url string) {
 	u := a.updates
 	channel, url = buildinfo.KnownChannel(channel), strings.TrimSpace(url)
-	if url == buildinfo.DefaultFeedURL(channel) {
+	if url == buildinfo.DefaultFeedURL(channel) || url == buildinfo.FeedURLForSource(channel, buildinfo.DownloadSourceCNB) {
 		url = ""
 	}
 	if channel == "" || url != "" && !settingswindow.ValidUpdateSource(url) {
@@ -174,6 +186,77 @@ func (a *App) setUpdateSource(channel, url string) {
 	a.saveSettings()
 	if current {
 		a.checkForUpdates(true)
+	}
+}
+
+// setDownloadSource updates the preferred built-in distribution host ("", "github", or "cnb")
+// shared by desktop updates and the community plugin store.
+func (a *App) setDownloadSource(mode string) {
+	u := a.updates
+	mode = buildinfo.KnownDownloadSource(mode)
+	u.mu.Lock()
+	if u.updateBusy() || u.downloadSource == mode {
+		u.mu.Unlock()
+		return
+	}
+	u.downloadSource = mode
+	u.resolvedSource = mode
+	customFeed := u.sources[u.channel()] != ""
+	configured := u.open != nil
+	stale := ""
+	if !customFeed {
+		stale = u.forget()
+	}
+	u.mu.Unlock()
+	a.removeUpdatePayload(stale)
+	a.performed("updates.downloadSource", surfaceButton)
+	a.updatesChanged()
+	a.saveSettings()
+	if configured && !customFeed {
+		a.checkForUpdates(true)
+	}
+}
+
+// setResolvedDownloadSource records which built-in origin responded fastest in automatic mode.
+func (a *App) setResolvedDownloadSource(origin string) {
+	u := a.updates
+	if u == nil {
+		return
+	}
+	origin = buildinfo.KnownDownloadSource(origin)
+	if origin == buildinfo.DownloadSourceAuto {
+		return
+	}
+	u.mu.Lock()
+	changed := u.downloadSource == buildinfo.DownloadSourceAuto && u.resolvedSource != origin
+	if changed {
+		u.resolvedSource = origin
+	}
+	u.mu.Unlock()
+	if changed {
+		a.post(func(a *App) { a.updatesChanged() })
+	}
+}
+
+func (a *App) downloadSourcePolicy() (mode, preferred string) {
+	u := a.updates
+	if u == nil {
+		return "", ""
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.downloadSource, u.resolvedSource
+}
+
+// marketplaceMirrorOptions returns the current download source policy for the community store.
+func (a *App) marketplaceMirrorOptions() marketplace.MirrorOptions {
+	mode, resolved := a.downloadSourcePolicy()
+	return marketplace.MirrorOptions{
+		Enabled:    true,
+		Mode:       mode,
+		Preferred:  resolved,
+		Policy:     a.downloadSourcePolicy,
+		OnResolved: a.setResolvedDownloadSource,
 	}
 }
 
@@ -229,7 +312,11 @@ func (a *App) closeUpdateDialog() {
 // itself.
 func (a *App) openUpdateDownloads() {
 	a.performed("updates.downloads", surfaceButton)
-	if err := openURL(buildinfo.DownloadsURL); err != nil {
+	u := a.updates
+	u.mu.Lock()
+	source := u.effectiveSource()
+	u.mu.Unlock()
+	if err := openURL(buildinfo.DownloadsURLForSource(source)); err != nil {
 		a.operationFailed("open_url", err)
 	}
 }

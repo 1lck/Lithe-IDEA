@@ -487,6 +487,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # viva feed is built from the fork desktop/go.mod pins.
       - name: Set up Go
@@ -522,4 +524,67 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
           VIVA_UPDATE_KEY: ${{ secrets.VIVA_UPDATE_KEY }}
+          CNB_FEED_OUT_DIR: ${{ runner.temp }}/cnb-feed
         run: bash scripts/ci/desktop-release/publish-update-feed.sh dist
+
+      - name: Mirror release and signed feed to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+          CNB_FEED_DIR: ${{ runner.temp }}/cnb-feed
+        run: |
+          if [[ -z "${CNB_TOKEN:-}" ]]; then
+            printf '%s\n' 'CNB_TOKEN is not set; skipping CNB mirror.'
+            exit 0
+          fi
+          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName --jq '.[].tagName' | sed -n 's/^desktop-v//p' | sort -V | tail -n 1)
+          make_latest=true
+          if [[ -n "$newest" && "$(printf '%s\n%s\n' "$newest" "$DESKTOP_VERSION" | sort -V | tail -n 1)" != "$DESKTOP_VERSION" ]]; then
+            make_latest=false
+          fi
+
+          shopt -s nullglob
+          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.sha256 "$CNB_FEED_DIR"/patches/*.patch)
+          shopt -u nullglob
+          if [[ ${#release_files[@]} -eq 0 ]]; then
+            printf '%s\n' 'No desktop release files found for CNB mirror.' >&2
+            exit 1
+          fi
+
+          node scripts/ci/common/sync-cnb-release.mjs \
+            --repo lithe-idea/Lithe-IDEA \
+            --tag "$RELEASE_TAG" \
+            --title "Lithe Desktop $DESKTOP_VERSION" \
+            --notes-file "docs/releases/v$DESKTOP_VERSION.md" \
+            --prerelease false \
+            --make-latest "$make_latest" \
+            --ensure-mirror-repo \
+            --files "${release_files[@]}"
+
+          if [[ -s "$CNB_FEED_DIR/stable.json" && -s "$CNB_FEED_DIR/stable.json.sig" ]]; then
+            node scripts/ci/common/sync-cnb-release.mjs \
+              --repo lithe-idea/Lithe-IDEA \
+              --tag desktop-update-feed \
+              --title "Lithe Desktop update feeds" \
+              --notes "Lithe 桌面端的更新源，由 Desktop Release 和 Desktop AutoBuild 工作流维护，应用内更新读取这里的文件。请从各版本的 release 下载安装包。" \
+              --prerelease true \
+              --make-latest false \
+              --ensure-mirror-repo \
+              --files "$CNB_FEED_DIR/stable.notes.md" "$CNB_FEED_DIR/stable.json" "$CNB_FEED_DIR/stable.json.sig"
+          fi
+
+          protect_args=(--protect-tag "$RELEASE_TAG")
+          if [[ -s "$CNB_FEED_DIR/previous-version.txt" ]]; then
+            prev="$(tr -d '[:space:]' < "$CNB_FEED_DIR/previous-version.txt")"
+            if [[ -n "$prev" ]]; then
+              protect_args+=(--protect-tag "desktop-v$prev")
+            fi
+          fi
+          node scripts/ci/common/sync-cnb-release.mjs \
+            --repo lithe-idea/Lithe-IDEA \
+            --prune-releases-prefix desktop-v \
+            --keep-releases 8 \
+            "${protect_args[@]}"

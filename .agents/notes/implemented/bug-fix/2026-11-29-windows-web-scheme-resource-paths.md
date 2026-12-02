@@ -30,7 +30,7 @@ Viva 提交 `a301317b` 把自定义 URL 的 authority（主机身份）放在虚
 
 根相对资源和插件间浏览器源恢复正确，公共 API、SDK 和插件清单无需改动。旧虚拟源的浏览器存储不迁移；状态仍应通过宿主桥接保存。超长身份受浏览器主机名长度约束。
 
-资源加载通过不能代替完整网页策略验收。既有的 Windows 原生消息回复后 `eval` 限制缺口由 [#2529](https://github.com/1lck/Lithe-IDEA/issues/2529) 单独跟踪；网页功能矩阵继续保持 partial / pending。
+资源加载通过不能代替完整网页策略验收。后续 [fork #81](https://github.com/Lithe-IDEA/Lithe-viva/pull/81) 将 Windows 宿主回复改为 WebView2 原生消息。严格 CSP 的原生验收由 [#2529](https://github.com/1lck/Lithe-IDEA/issues/2529) 跟踪。
 
 ## 验证
 

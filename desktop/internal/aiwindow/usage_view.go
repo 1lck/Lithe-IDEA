@@ -12,9 +12,6 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// chartHeight is the height of the tallest bar of the chart.
-const chartHeight = 72
-
 // usageTabName is the name of a tab of the Usage page.
 func (w *window) usageTabName(tab usageTab) string {
 	switch tab {
@@ -64,197 +61,97 @@ func (w *window) usagePage(c ui.C) {
 	}
 }
 
-// usageHead is the row of the tabs and the periods.
-func (w *window) usageHead(c ui.C) {
-	u := &w.model.usage
-	ui.Row(c).FillWidth().Height(34).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-		tabs := []segment{
-			{label: w.usageTabName(usageOverview)},
-			{label: w.usageTabName(usageRequests)},
-			{label: w.usageTabName(usageSessions)},
-		}
-		if i, ok := w.segmented(c.Part("tabs"), tabs, int(u.tab)); ok {
-			c.After(func() { w.model.showUsageTab(usageTab(i)) })
-		}
-		ui.Spacer(c)
-		periods := []segment{
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodToday")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period24h")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period7d")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period30d")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodAll")},
-		}
-		if i, ok := w.segmented(c.Part("period"), periods, int(u.period)); ok {
-			c.After(func() { w.model.setPeriod(usagePeriod(i)) })
-		}
-	})
-}
-
-// overviewTab sums the period: the agents' allowance, the totals, the tokens by day, and what
-// each agent and each model used.
-func (w *window) overviewTab(c ui.C) {
-	o := &w.model.usage.overview
-	if o.err != "" {
-		w.errorBanner(c.Part("error"), o.err, w.model.loadOverview)
-	}
-	if !o.answered {
-		if o.err == "" {
-			w.skeleton(c, 4, 64)
-		}
-		return
-	}
-	w.limitCards(c, o.limits)
-	if o.calls == 0 {
-		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyText"), nil)
-		return
-	}
-	w.kpiTiles(c, w.totalTiles(o.totals, o.calls, o.failed, o.cost, o.priced))
-	if o.daily {
-		w.dayChart(c, buckets(o.byDay, o.since, w.model.now()))
-	}
-	grand := o.totals.total()
-	agentRows := make([]shareRow, 0, len(o.byAgent))
-	for i, summary := range o.byAgent {
-		agentRows = append(agentRows, shareRow{
-			agent: summary.Key.Agent, name: w.agentName(summary.Key.Agent), color: w.pal.series(i),
-			sub: w.callsLine(summary.Calls, summary.FailedCalls, ""), summary: summary,
-		})
-	}
-	w.shareList(c.Part("agents"), i18n.Shared(w.lang, "desktop.aiWindow.usage.agents"), agentRows, grand, o.priced)
-	modelRows := make([]shareRow, 0, len(o.byModel))
-	for i, summary := range o.byModel {
-		name := summary.Key.Model
-		speed := ""
-		if rank, ok := o.speeds[name]; ok && rank.MedianTokensPerSecond > 0 {
-			speed = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.medianSpeed", map[string]string{"speed": w.speed(rank.MedianTokensPerSecond, rank.LowerBound)})
-		}
-		if name == "" {
-			name = i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
-		}
-		modelRows = append(modelRows, shareRow{
-			name: name, color: w.pal.series(i), sub: w.callsLine(summary.Calls, summary.FailedCalls, speed), summary: summary,
-		})
-	}
-	w.shareList(c.Part("models"), i18n.Shared(w.lang, "desktop.aiWindow.usage.models"), modelRows, grand, o.priced)
-}
-
-// kpi is a tile of totals: what it counts, the number and a line under it.
-type kpi struct {
-	label, value, sub string
-	// alert colors the number red: failures.
-	alert bool
-}
-
-// totalTiles are the tiles of a set of calls: the tokens, the cache reads, the reasoning, the
-// calls and, when any call has a price, the cost.
-func (w *window) totalTiles(totals tokenSums, calls, failed uint64, cost float64, priced bool) []kpi {
-	hit := i18n.Shared(w.lang, "desktop.aiWindow.usage.noCache")
-	if rate, ok := hitRate(totals); ok {
-		hit = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRate", map[string]string{"rate": percent(rate)})
-	}
-	failures := i18n.Shared(w.lang, "desktop.aiWindow.usage.noneFailed")
-	if failed > 0 {
-		failures = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.failedCount", map[string]string{"count": count(failed)})
-	}
-	tiles := []kpi{
-		{
-			label: i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), value: compact(totals.total()),
-			sub: i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.inOut", map[string]string{"input": compact(totals.prompt()), "output": compact(totals.output)}),
-		},
-		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cacheRead"), value: compact(totals.cacheRead), sub: hit},
-		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.reasoning"), value: compact(totals.reasoning), sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.reasoningNote")},
-		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.calls"), value: count(calls), sub: failures},
-	}
-	if priced {
-		tiles = append(tiles, kpi{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), value: usd(cost), sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.costNote")})
-	}
-	return tiles
-}
-
-// kpiTiles are tiles side by side in one card, a hairline between them.
-func (w *window) kpiTiles(c ui.C, tiles []kpi) {
-	p := &w.pal
-	ui.Row(c).FillWidth().Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-		for i, tile := range tiles {
-			if i > 0 {
-				ui.Row(c).Width(1).FillHeight().Shrink(0).Background(p.line)
-			}
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 11, 14).Gap(3).Children(func() {
-				ui.Text(c, strings.ToUpper(tile.label)).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis()
-				color := p.fg
-				if tile.alert {
-					color = p.red
-				}
-				ui.Text(c, tile.value).FontSize(20).Weight(gfx.WeightSemibold).Color(color).Ellipsis()
-				if tile.sub != "" {
-					ui.Text(c, tile.sub).FontSize(11).Color(p.muted).Ellipsis()
-				}
-			})
-		}
-	})
-}
+// limitCardsPerRow is how many allowance cards sit in a row: a card takes half the width of the
+// page, also when it is the only one.
+const limitCardsPerRow = 2
 
 // limitCards are the agents' latest allowance: for each agent that reports one, how much of
 // each window it has used and when the window resets.
 func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
-	p := &w.pal
-	shown := 0
+	reporting := make([]agents.RateSnapshot, 0, len(limits))
 	for _, snapshot := range limits {
 		if len(snapshot.Windows) > 0 {
-			shown++
+			reporting = append(reporting, snapshot)
 		}
 	}
-	if shown == 0 {
+	if len(reporting) == 0 {
 		return
 	}
 	now := w.model.now()
-	ui.Row(c).FillWidth().Gap(10).Children(func() {
-		for _, snapshot := range limits {
-			if len(snapshot.Windows) == 0 {
-				continue
-			}
-			key := snapshot.PluginID + "/" + snapshot.AgentID
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-					w.agentIcon(c, key, 16)
-					ui.Text(c, w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					if snapshot.Plan != "" {
-						w.tag(c, snapshot.Plan, tagAccent)
-					}
-					ui.Spacer(c)
-					if snapshot.AtMs > 0 {
-						ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.asOf", map[string]string{"time": w.relativeTime(snapshot.AtMs)})).
-							FontSize(11).Color(p.faint).Shrink(0)
-					}
-				})
-				for _, window := range snapshot.Windows {
-					w.limitWindow(c, window, now)
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		for start := 0; start < len(reporting); start += limitCardsPerRow {
+			row := reporting[start:min(start+limitCardsPerRow, len(reporting))]
+			ui.Row(c).FillWidth().Gap(10).Children(func() {
+				for i, snapshot := range row {
+					w.limitCard(c.KeyInt(start+i), snapshot, now)
+				}
+				// A row of one keeps the half width of a card.
+				for i := len(row); i < limitCardsPerRow; i++ {
+					ui.Row(c).Grow(1).Basis(0).MinWidth(0)
 				}
 			})
 		}
 	})
+}
+
+// limitCard is one agent's allowance: its name and plan, and each of its windows.
+func (w *window) limitCard(c ui.C, snapshot agents.RateSnapshot, now time.Time) {
+	p := &w.pal
+	key := snapshot.PluginID + "/" + snapshot.AgentID
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			w.agentIcon(c, key, 16)
+			ui.Text(c, w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+			if snapshot.Plan != "" {
+				w.tag(c, snapshot.Plan, tagAccent)
+			}
+			ui.Spacer(c)
+			if snapshot.AtMs > 0 {
+				w.infoButton(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo", map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
+			}
+		})
+		for _, window := range snapshot.Windows {
+			w.limitWindow(c, window, now)
+		}
+	})
+}
+
+// windowHasReset says an allowance window ended after the agent reported it: what it reported
+// is the use of the window before, so its share is not shown as the current one.
+func windowHasReset(window agents.RateWindow, now time.Time) bool {
+	return window.ResetsAtMs > 0 && window.ResetsAtMs <= now.UnixMilli()
 }
 
 // limitWindow is one window of an allowance: its name, the share used as a bar, and the reset.
 func (w *window) limitWindow(c ui.C, window agents.RateWindow, now time.Time) {
 	p := &w.pal
+	reset := windowHasReset(window, now)
 	used := min(max(window.UsedPercent, 0), 100)
 	tone := p.green
 	switch {
+	case reset:
+		used, tone = 0, p.muted
 	case used >= 90:
 		tone = p.red
 	case used >= 70:
 		tone = p.amber
 	}
+	value := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.used", map[string]string{"percent": percent(used / 100)})
+	if reset {
+		value = i18n.Shared(w.lang, "desktop.aiWindow.usage.windowReset")
+	}
 	ui.Column(c).FillWidth().Gap(5).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			ui.Text(c, w.windowName(window)).FontSize(12).Color(p.fg2).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Spacer(c)
-			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.used", map[string]string{"percent": percent(used / 100)})).
-				FontSize(12).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
+			ui.Text(c, value).FontSize(12).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
 		})
 		w.shareBar(c, used/100, tone, 6)
-		if window.ResetsAtMs > now.UnixMilli() {
+		switch {
+		case reset:
+			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})).
+				FontSize(11).Color(p.muted).Ellipsis()
+		case window.ResetsAtMs > now.UnixMilli():
 			left := time.UnixMilli(window.ResetsAtMs).Sub(now)
 			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(left)})).
 				FontSize(11).Color(p.muted).Ellipsis()
@@ -308,62 +205,14 @@ func (w *window) shareBar(c ui.C, share float64, color gfx.Color, height float32
 	})
 }
 
-// dayChart is the tokens of each day, or week, of the period as bars: the output stacked over
-// the prompt, the tallest bar the full height.
-func (w *window) dayChart(c ui.C, bars []bucket) {
-	p := &w.pal
-	if len(bars) == 0 {
-		return
-	}
-	var peak uint64
-	for _, bar := range bars {
-		peak = max(peak, bar.in+bar.out)
-	}
-	weekly := bars[0].week
-	inColor := p.accent.WithAlpha(0.38)
-	ui.Column(c).FillWidth().PadSides(12, 14, 8, 14).Gap(8).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).Items(ui.Center).Children(func() {
-			title := i18n.Shared(w.lang, "desktop.aiWindow.usage.byDay")
-			if weekly {
-				title = i18n.Shared(w.lang, "desktop.aiWindow.usage.byWeek")
-			}
-			ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Spacer(c)
-			w.legend(c, inColor, i18n.Shared(w.lang, "desktop.aiWindow.usage.prompt"))
-			w.legend(c, p.accent, i18n.Shared(w.lang, "desktop.aiWindow.usage.output"))
-			if peak > 0 {
-				ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.peak", map[string]string{"tokens": compact(peak)})).
-					FontSize(10.5).Color(p.faint).Shrink(0)
-			}
-		})
-		ui.Row(c).FillWidth().Height(chartHeight).Gap(3).Items(ui.End).Children(func() {
-			for i, bar := range bars {
-				tip := w.barTip(bar)
-				total := bar.in + bar.out
-				column := ui.Column(c).Grow(1).Basis(0).MinWidth(1).FillHeight().Justify(ui.End).Radius(3).
-					Hit(ui.ID(c.KeyInt(i)), tip).Tooltip(tip).Hover(ui.Look{}.Background(p.pill))
-				column.Children(func() {
-					if total == 0 || peak == 0 {
-						ui.Row(c).FillWidth().Height(1).Shrink(0).Background(p.line)
-						return
-					}
-					height := max(float32(chartHeight)*float32(total)/float32(peak), 2)
-					out := height * float32(bar.out) / float32(total)
-					ui.Column(c).FillWidth().Height(height).Shrink(0).Radius(3).Clip().Children(func() {
-						ui.Row(c).FillWidth().Height(out).Shrink(0).Background(p.accent)
-						ui.Row(c).FillWidth().Height(height - out).Shrink(0).Background(inColor)
-					})
-				})
-			}
-		})
-		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, bars[0].start.Format("01-02")).FontSize(10.5).Color(p.faint)
-			ui.Spacer(c)
-			if len(bars) > 1 {
-				ui.Text(c, bars[len(bars)-1].start.Format("01-02")).FontSize(10.5).Color(p.faint)
-			}
-		})
-	})
+// appendCompact writes a token count as the chart's scale does: 12k, 3.4M.
+func appendCompact(dst []byte, tokens float32) []byte {
+	return append(dst, compact(uint64(max(tokens, 0)))...)
+}
+
+// appendCount writes a token count in full, with the thousands apart.
+func appendCount(dst []byte, tokens float32) []byte {
+	return append(dst, count(uint64(max(tokens, 0)))...)
 }
 
 // legend is a swatch and the series it colors.
@@ -372,15 +221,6 @@ func (w *window) legend(c ui.C, color gfx.Color, label string) {
 		ui.Row(c).Size(8, 8).Radius(2).Background(color)
 		ui.Text(c, label).FontSize(11).Color(w.pal.muted)
 	})
-}
-
-// barTip is what a bar's tooltip says: the day or the week, the tokens and the calls.
-func (w *window) barTip(bar bucket) string {
-	when := bar.start.Format("2006-01-02")
-	if bar.week {
-		when = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.weekOf", map[string]string{"date": when})
-	}
-	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.barTip", map[string]string{"when": when, "tokens": count(bar.in + bar.out), "calls": count(bar.calls)})
 }
 
 // callsLine is a row's second line: its calls, the failed ones and, when there is one, a note.
@@ -398,73 +238,16 @@ func (w *window) callsLine(calls, failed uint64, note string) string {
 	return strings.Join(parts, " · ")
 }
 
-// shareRow is a row of the agents or the models: who, what they used and their share of it.
-type shareRow struct {
-	// agent is the agent's key, whose icon leads the row; a model's row has none and leads with
-	// its color.
-	agent   string
-	name    string
-	sub     string
-	color   gfx.Color
-	summary agents.Summary
-}
-
-// shareList is a titled card of rows, each with its share of grand as a bar.
-func (w *window) shareList(c ui.C, title string, rows []shareRow, grand uint64, priced bool) {
-	p := &w.pal
-	if len(rows) == 0 {
-		return
-	}
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		w.sectionHead(c, title, "", nil)
-		w.card(c).Children(func() {
-			for i, row := range rows {
-				if i > 0 {
-					w.rule(c)
-				}
-				t := sums(row.summary.Tokens)
-				ui.Row(c).FillWidth().Height(54).PadX(14).Gap(12).Items(ui.Center).Children(func() {
-					if row.agent != "" {
-						w.agentIcon(c, row.agent, 18)
-					} else {
-						ui.Row(c).Size(18, 18).Shrink(0).Items(ui.Center).Justify(ui.Center).Children(func() {
-							ui.Row(c).Size(8, 8).Radius(4).Background(row.color)
-						})
-					}
-					ui.Column(c).Width(180).Shrink(0).Gap(2).Children(func() {
-						ui.Text(c, row.name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis()
-						ui.Text(c, row.sub).FontSize(11).Color(p.muted).Ellipsis()
-					})
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(40).Children(func() {
-						share := 0.0
-						if grand > 0 {
-							share = float64(t.total()) / float64(grand)
-						}
-						w.shareBar(c, share, row.color, 4)
-					})
-					ui.Column(c).Width(260).Shrink(0).Gap(2).Items(ui.End).Children(func() {
-						ui.Text(c, compact(t.total())).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
-						ui.Text(c, w.tokensLine(t)).FontSize(10.5).Color(p.muted).Ellipsis().TextEnd()
-					})
-					if priced {
-						cost := "—"
-						if row.summary.Cost != nil && row.summary.Cost.PricedCalls > 0 {
-							cost = usd(row.summary.Cost.USD)
-						}
-						ui.Text(c, cost).Width(64).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
-					}
-				})
-			}
-		})
-	})
-}
-
-// tokensLine says what a sum of tokens is made of: the prompt, the output, the cache reads and
-// the hit rate.
-func (w *window) tokensLine(t tokenSums) string {
-	line := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.tokensLine", map[string]string{
+// tokensBreakdown says what a sum of tokens is made of: the prompt, the output and the cache reads.
+func (w *window) tokensBreakdown(t tokenSums) string {
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.tokensLine", map[string]string{
 		"input": compact(t.prompt()), "output": compact(t.output), "cached": compact(t.cacheRead),
 	})
+}
+
+// tokensLine is tokensBreakdown and, when anything was sent, the cache hit rate.
+func (w *window) tokensLine(t tokenSums) string {
+	line := w.tokensBreakdown(t)
 	if rate, ok := hitRate(t); ok {
 		line += " · " + i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(rate)})
 	}

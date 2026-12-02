@@ -59,6 +59,9 @@ type libraryModel struct {
 	notice string
 	// pending counts the changes still running by the item they change.
 	pending map[string]int
+	// foundOpen says, by tab, that the items agents hold outside the library are listed in full
+	// under the banner that counts them.
+	foundOpen [libraryHooks + 1]bool
 
 	server  serverDialog
 	hook    hookDialog
@@ -256,8 +259,152 @@ func (m *Model) apply(agent, item string, change agents.LibraryChange) {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.apply")
+			m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.libraryAgentName(agent)}))
 		}
 	})
+}
+
+// applyAll makes the change each agent of changes needs, one after the other, as the row's All
+// button asks: put the item in every agent that lacks it, or take it out of all of them. The
+// first failure stops the rest; the library read after it shows where each agent stands.
+func (m *Model) applyAll(item string, changes []agentChange) {
+	if len(changes) == 0 {
+		return
+	}
+	names := make([]string, len(changes))
+	for i, change := range changes {
+		names[i] = m.libraryAgentName(change.agent)
+	}
+	m.change("agentLibrary.apply", []string{item}, func(ctx context.Context, source Source) error {
+		for _, change := range changes {
+			if _, err := source.ApplyLibrary(ctx, change.agent, change.change); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func(err error) {
+		if err == nil {
+			m.record("aiWindow.library.applyAll")
+			m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{
+				"agents": strings.Join(names, i18n.Shared(m.lang(), "desktop.aiWindow.library.separator")),
+			}))
+		}
+	})
+}
+
+// agentChange is a change of one agent's files.
+type agentChange struct {
+	agent  string
+	change agents.LibraryChange
+}
+
+// allUsable says the row's All button may change the item in an agent: it has the item's switch,
+// its files were read, the page may write them, and the item is on or off there. A different item
+// of the name, which only its own switch replaces after asking, and an item the agent cannot take
+// are left alone.
+func allUsable(category itemCategory, agent agents.LibraryAgent, state string) bool {
+	if !chipShown(category, agent) || agent.ReadError != "" {
+		return false
+	}
+	if category == categorySkills {
+		if agent.Skills == nil || agent.Skills.Error != "" {
+			return false
+		}
+	} else if !agent.Editable {
+		return false
+	}
+	return state == agents.ItemOn || state == agents.ItemOff
+}
+
+// allChanges are what the row's All button changes for the item of category named name (a hook's
+// ID): it puts the item in every usable agent that lacks it, or, when every one has it, takes it
+// out of all of them. states are the item's states by agent.
+func (m *Model) allChanges(category itemCategory, name string, states map[string]string) []agentChange {
+	l := &m.library
+	var on, off []string
+	for _, agent := range l.view.Agents {
+		state := states[agent.Agent]
+		if !allUsable(category, agent, state) {
+			continue
+		}
+		if state == agents.ItemOn {
+			on = append(on, agent.Agent)
+		} else {
+			off = append(off, agent.Agent)
+		}
+	}
+	keys, put := on, false
+	if len(off) > 0 {
+		keys, put = off, true
+	}
+	var change agents.LibraryChange
+	switch category {
+	case categorySkills:
+		change = agents.LibraryChange{Category: "skills", Op: "unlink", Name: name}
+		if put {
+			change.Op = "link"
+		}
+	case categoryHooks:
+		change = agents.LibraryChange{Category: "hooks", Op: "put", ID: name}
+		if !put {
+			hook, ok := l.libraryHook(name)
+			if !ok {
+				return nil
+			}
+			change = agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}
+		}
+	default:
+		change = agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}
+		if put {
+			change.Op = "put"
+		}
+	}
+	changes := make([]agentChange, len(keys))
+	for i, key := range keys {
+		changes[i] = agentChange{agent: key, change: change}
+	}
+	return changes
+}
+
+// allOn says every usable agent has the item already, so the All button takes it out of them.
+func (m *Model) allOn(category itemCategory, states map[string]string) bool {
+	some := false
+	for _, agent := range m.library.view.Agents {
+		state := states[agent.Agent]
+		if !allUsable(category, agent, state) {
+			continue
+		}
+		if state == agents.ItemOff {
+			return false
+		}
+		some = true
+	}
+	return some
+}
+
+// libraryAgentName is the name of the agent of key: the catalog's, else the one Core answered with
+// the library, else its ID.
+func (m *Model) libraryAgentName(key string) string {
+	if agent, ok := m.agent(key); ok && agent.Name != "" {
+		return agent.Name
+	}
+	if agent, ok := m.library.libraryAgent(key); ok && agent.DisplayName != "" {
+		return agent.DisplayName
+	}
+	if _, id, ok := strings.Cut(key, "/"); ok {
+		return id
+	}
+	return key
+}
+
+// savedToast says the library was saved.
+func (m *Model) savedToast() {
+	m.written(i18n.Shared(m.lang(), "desktop.aiWindow.toast.saved"))
+}
+
+// removedToast says an item left the library.
+func (m *Model) removedToast() {
+	m.written(i18n.Shared(m.lang(), "desktop.aiWindow.toast.removed"))
 }
 
 // ask opens the confirmation dialog, which runs run once the user confirms.
@@ -339,6 +486,7 @@ func (m *Model) saveInstructions() {
 			l.view.Library = library
 			l.draft = draftOf(library.Instructions)
 			m.record("aiWindow.library.instructions.save")
+			m.savedToast()
 		}
 	})
 }
@@ -521,6 +669,7 @@ func (m *Model) saveServer() {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.mcpServers.save")
+			m.savedToast()
 		}
 	})
 }
@@ -550,6 +699,7 @@ func (m *Model) removeServer(name string) {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.mcpServers.remove")
+			m.removedToast()
 		}
 	})
 }
@@ -572,6 +722,7 @@ func (m *Model) bringServer(found agents.AgentServer) {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.mcpServers.bringIn")
+			m.savedToast()
 		}
 	})
 }
@@ -690,6 +841,7 @@ func (m *Model) saveHook() {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.hooks.save")
+			m.savedToast()
 		}
 	})
 }
@@ -723,6 +875,7 @@ func (m *Model) removeHook(id string) {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.hooks.remove")
+			m.removedToast()
 		}
 	})
 }
@@ -758,6 +911,7 @@ func (m *Model) bringHook(found agents.AgentHook) {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.hooks.bringIn")
+			m.savedToast()
 		}
 	})
 }
@@ -785,6 +939,7 @@ func (m *Model) importSkill(source agents.SkillImport) {
 		if err == nil {
 			m.post(func() {
 				m.record("aiWindow.library.skills.import")
+				m.savedToast()
 			})
 		}
 		return err
@@ -812,6 +967,7 @@ func (m *Model) removeSkill(name string) {
 		if err == nil {
 			m.post(func() {
 				m.record("aiWindow.library.skills.remove")
+				m.removedToast()
 			})
 		}
 		return err

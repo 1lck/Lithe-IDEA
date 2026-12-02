@@ -444,7 +444,15 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust PR #238 at 9935a0ce (feat/chrome-hidden-by-default, on top of main 5eaca7f8):
 # workbench.chromeLayout.reduce takes hiddenByDefault on tool stripe items and keeps the buttons
 # the user put back on the stripe in the layout's shown list.
-# Core main after #237 includes both #238's stripe behavior and #2481's live directory exclusions.
+# Core main after #239 (bounded replay with acknowledged draft recovery; late questions during
+# stopping no longer block the terminal report) and #241 (SearchHit readBytes/generation),
+# including #237/#240 and #2481's live directory exclusions.
+# Core main at 614c9e46 (#245): agentSessions.stats takes splitBy, groupBy hour, the
+# models/providers/failed/search filters and detail (median speed, mean first token) for the AI
+# window's usage overview.
+# Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
+# separately.
+# Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
 # Lithe-core-rust PR #242 at b0405313 (devin/2550-git-comparison-pathspec merged with
 # Core main 32bd16c7): git.comparison accepts optional literal pathspecs and applies them
 # to tracked and untracked comparison files, including normalized root and `./` pathspecs

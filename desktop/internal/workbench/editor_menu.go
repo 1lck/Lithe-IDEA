@@ -6,6 +6,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -113,6 +114,11 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 					a.selectDocument(p, d.id)
 					a.requestInlineEdit(p, d.view)
 				})
+			}
+			if a.canSendEditorContextToAgent(p, d) {
+				if menu.Item(a.sendToAgentLabel(d)).Icon(icons.Bot).Clicked() {
+					c.After(func() { a.sendEditorContextToAgent(p, d, surfaceContextMenu) })
+				}
 			}
 		}
 	}

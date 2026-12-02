@@ -59,6 +59,9 @@ func (a *App) drain() {
 	for _, apply := range pending {
 		a.within(operation{}, apply)
 	}
+	if len(pending) > 0 {
+		a.within(operation{}, (*App).sendReadyPrompts)
+	}
 	a.drainSettings()
 	a.pumpTerminal()
 }

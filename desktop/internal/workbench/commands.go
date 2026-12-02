@@ -64,18 +64,18 @@ func (a *App) commands() []command {
 	var list []command
 	keys := a.settings.Keymap
 	add := func(id, group, title, _ string, enabled bool, run func()) {
-		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(id), enabled: enabled, run: run})
+		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(a.text, id), enabled: enabled, run: run})
 	}
 	// addFrom adds a command whose action records itself with the surface it is handed.
 	addFrom := func(id, group, title string, enabled bool, run func(actionSurface)) {
-		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(id), enabled: enabled, runFrom: run})
+		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(a.text, id), enabled: enabled, runFrom: run})
 	}
 
 	addFrom("settings.open", t.GroupApp, t.Settings, true, a.openSettings)
 	addFrom("plugins.open", t.GroupApp, t.Plugins, true, a.openPluginSettings)
 	add("logs.open", t.GroupApp, t.Logs, "", true, a.openLogs)
 	if a.aiWindow != nil {
-		add("agents.manage", t.GroupApp, i18n.Shared(a.language(), "desktop.agents.manage"), "", true, func() { a.openAIWindow(aiwindow.PageSessions) })
+		add("agents.manage", t.GroupApp, i18n.Shared(a.language(), "desktop.agents.manage"), "", true, func() { a.openAIWindow(aiwindow.PageLast) })
 	}
 	addFrom("legacy.import", t.GroupApp, t.ImportLegacy, true, a.readLegacyImport)
 	add("theme.system", t.GroupView, t.ThemeSystem, "", a.settings.Theme != themeSystem, func() { a.setTheme(themeSystem) })
@@ -215,6 +215,7 @@ func (a *App) commands() []command {
 	add("search.everywhere", t.GroupSearch, t.SearchEverywhere, "", true, func() { a.openEverywhere(p) })
 	add("search.files", t.GroupSearch, t.FindInFiles, "", true, func() { a.openFindInFiles(p, false) })
 	add("search.replace", t.GroupSearch, t.ReplaceInFiles, "", true, func() { a.openFindInFiles(p, true) })
+	list = append(list, a.agentCommands(p)...)
 
 	addFrom("git.commit", t.GroupGit, t.Commit, true, func(surface actionSurface) { a.startCommit(p, false, surface) })
 	addFrom("git.commitPush", t.GroupGit, t.CommitAndPush, true, func(surface actionSurface) { a.startCommit(p, true, surface) })

@@ -661,11 +661,25 @@ func (b *BackendSession) observe(event core.BackendEvent) {
 }
 
 // stop ends the serve loop and the Core session, bounded.
+//
+// It asks Core to stop the session before cancelling the serve loop. The loop sits in a Core
+// event wait of up to five seconds that a context cancellation does not wake, so cancelling
+// first would make every stop wait out a random part of that idle bound. The stop request
+// queues a lifecycle event that wakes the wait at once; the cancellation then covers a loop
+// that was between waits. One deadline bounds both steps. Stopping several sessions runs them
+// in parallel (see DetachAll), so quitting costs the slowest backend's own shutdown.
 func (b *BackendSession) stop() {
+	ctx, release := context.WithTimeout(context.Background(), backendStopTimeout)
+	defer release()
+	// A loop that already ended is not blocked, and its StopAndDispose is under way.
+	if !b.isEnded() {
+		// log-exempt: 同一次失败已经记录过：serve 随后的 StopAndDispose 重复这个幂等停止请求，Core 的会话生命周期事件经 forwardLog 记录失败。
+		_ = b.host.service.Backend.RequestStop(ctx, b.Session)
+	}
 	b.cancel()
 	select {
 	case <-b.done:
-	case <-time.After(backendStopTimeout):
+	case <-ctx.Done():
 	}
 }
 

@@ -94,6 +94,10 @@ func TestVisualAgents(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// Add a ToolDiff to the pending edit call so the chat capture also exercises the
+			// pre-approval inline diff preview.
+			h.redraw()
+			h.settleChain()
 			shot("chat")
 
 			// A finished conversation: earlier prompts, a turn whose steps fold under its reply,
@@ -114,9 +118,13 @@ func TestVisualAgents(t *testing.T) {
 			done.navCard = 1
 			shot("chat-prompts")
 			done.navCard = 0
-			// The steps of the last turn unfolded: its thought, the file it read, the command it
-			// ran with its output, the files it edited.
-			done.toggleUnfolded(3)
+			// The steps of the last turn, shown as a completed turn shows them: its thought, the
+			// file it read, the command it ran opened to its output, the files it edited.
+			for _, entry := range done.transcript.Entries {
+				if entry.Turn == 3 && entry.ToolKind == "execute" {
+					done.toggleExpanded(entry.Serial)
+				}
+			}
 			done.layRows()
 			// The list scrolls to the line heading the turn by the heights it knows, so the scroll
 			// is asked again once the rows on the way were measured.
@@ -127,7 +135,6 @@ func TestVisualAgents(t *testing.T) {
 				h.settleChain()
 			}
 			shot("chat-steps")
-			done.toggleUnfolded(3)
 			h.app.openAgentTab(h.app.project, done)
 			shot("chat-tab")
 			// Beside the tool window the tab is comfortable: its rails open as drawers.
@@ -157,7 +164,16 @@ func TestVisualAgents(t *testing.T) {
 			done.prompt = "Round the invoice the same way"
 			done.attachments = []string{filepath.Join(pasted, "paste-1.png"), filepath.Join(root, "src", "order.go")}
 			shot("chat-attachments")
+			// Workspace file picker popover open over the prompt card.
+			h.app.openAgentContextPicker(h.app.project, done)
+			shot("chat-context-picker")
+			h.app.closeAgentContextPicker(done)
 			done.prompt, done.attachments = "", nil
+			// Move the remaining conversation into an editor tab too so the sidebar shows the
+			// all-in-editor overview with waiting status and jump/dock controls.
+			h.app.openAgentTab(h.app.project, v.conversations[0])
+			shot("sidebar-all-in-editor")
+			h.app.dockAgentTab(h.app.project, v.conversations[0])
 			h.app.dockAgentTab(h.app.project, done)
 			h.app.selectConversation(v.conversations[0])
 
@@ -185,22 +201,55 @@ func TestVisualAgents(t *testing.T) {
 			shot("history-filter")
 
 			v.history = sampleAgentHistory(root, time.Now())
-			v.history.compact = true
-			v.history.statusOpen = true
-			v.history.expanded = map[string]bool{agentSessionKey("dev.lithe.test.agent/sample", "s1"): true}
-			shot("history-compact")
+			v.history.syncs[1].failure = "permission denied"
+			shot("history-refresh-failed")
 
-			v.history.record = &agentRecord{
+			record := h.app.recordViewer(&agentRecord{
 				agent: "dev.lithe.test.agent/sample", pluginID: "dev.lithe.test.agent", agentID: "sample", sessionID: "s1",
-				title: "Order total rounding", path: "s1.jsonl", size: 4096, next: 4096, done: true,
-				messages: []agents.RecordedMessage{
-					{Role: "user", Text: "Why does the order total lose a cent on large carts?", AtMs: now - 600_000},
-					{Role: "assistant", Text: "Total adds prices as float64, so each addition can round. Summing integer cents keeps every cart exact.", AtMs: now - 590_000},
-					{Role: "tool", ToolName: "Read", Text: "src/order.go", AtMs: now - 585_000},
-					{Role: "assistant", Text: "Changed Total to sum cents and added a test with a 10,000-item cart.", AtMs: now - 420_000},
+				title: "Order total rounding", path: "s1.jsonl", size: 4096, start: 4096, low: 4096, next: 4096, cwd: root,
+			})
+			v.history.record = record
+			recorded := agents.RecordPage{Start: 0, End: 4096,
+				Messages: []agents.RecordedMessage{
+					{ID: "u1", Role: "user", Text: "Why does the order total lose a cent on large carts?", AtMs: now - 600_000},
+					{ID: "t1", Role: "tool", ToolCallID: "call-1", ToolName: "Read", Title: "Read src/order.go", ToolKind: "read", Status: "pending", AtMs: now - 598_000},
+					{ID: "t1r", Role: "tool", ToolCallID: "call-1", Status: "completed", Text: "func Total(items []Item) float64 {", AtMs: now - 597_000},
+					{ID: "a1", Role: "assistant", Text: "Total adds prices as float64, so each addition can round. Summing integer cents keeps every cart exact.", AtMs: now - 590_000},
+					{ID: "u2", Role: "user", Text: "Fix it and add a test.", AtMs: now - 500_000},
+					{ID: "t2", Role: "tool", ToolCallID: "call-2", Title: "Edit src/order.go", ToolKind: "edit", Status: "completed", AtMs: now - 450_000},
+					{ID: "a2", Role: "assistant", Text: "Changed `Total` to sum cents and added a test with a 10,000-item cart.", AtMs: now - 420_000},
 				},
 			}
+			h.app.applyRecordPage(record, recorded, true, nil)
 			shot("record")
+			// The viewer is a conversation to go on with: a message typed under it resumes the
+			// session and is sent once the CLI takes it.
+			record.conversation.prompt = "Also check the discount calculation"
+			shot("record-typed")
+			record.continuing = true
+			shot("record-continuing")
+			record.continuing = false
+			// Focusing the field resumed the session in the background: its settings show
+			// under the field, to change before the message is sent.
+			warm := sampleFinishedConversation(v.catalog[0], root)
+			warm.resumeID = "s1"
+			v.conversations = append(v.conversations, warm)
+			record.warmed = true
+			shot("record-settings")
+			v.conversations = v.conversations[:len(v.conversations)-1]
+			record.warmed, record.conversation.prompt = false, ""
+			resumed := &agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
+				resumed: true, resumeID: "s1"}
+			h.app.applyResumeHistory(resumed, &agentResumeHistory{session: agents.RecordedSession{
+				Agent: record.agent, PluginID: record.pluginID, AgentID: record.agentID, SessionID: "s1", Path: "s1.jsonl", ReadBytes: 4096, Title: record.title,
+			}, page: recorded})
+			resumed.transcript.AddPrompt("Continue by checking the discount calculation")
+			v.conversations = append(v.conversations, resumed)
+			v.history.record = nil
+			h.app.selectConversation(resumed)
+			v.tab = agentsTabChat
+			shot("chat-resumed")
+			h.app.selectConversation(v.conversations[0])
 
 			v.history.record = nil
 			v.tab = agentsTabChat
@@ -266,6 +315,11 @@ func sampleConversation(agent agents.CatalogAgent) *agentConversation {
 		{Content: "Change Total to sum cents", Status: "inProgress"},
 		{Content: "Add a test with a large cart", Status: "pending"},
 	}})
+	oldOrder := "func Total(items []Item) float64 {\n\tsum := 0.0\n\tfor _, item := range items {\n\t\tsum += item.Price\n\t}\n\treturn math.Round(sum*100) / 100\n}\n"
+	newOrder := "func Total(items []Item) float64 {\n\tvar cents int64\n\tfor _, item := range items {\n\t\tcents += item.Cents\n\t}\n\treturn float64(cents) / 100\n}\n"
+	t.Apply(agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "c2", Status: "pending", ToolKind: "edit", Title: "Edit src/order.go",
+		Locations: []agents.ToolLocation{{Path: "src/order.go", Line: 42}},
+		Diff:      &agents.ToolDiff{Path: "src/order.go", OldText: &oldOrder, NewText: newOrder}})
 	t.Apply(agents.Event{Kind: "permissionRequested", Turn: 1, Permission: "p1", Title: "Edit src/order.go", ToolCallID: "c2", Options: []agents.PermissionOption{
 		{ID: "allow", Label: "Allow", OptionKind: "allowOnce"},
 		{ID: "allowSession", Label: "Allow for this session", OptionKind: "allowAlways"},
@@ -322,12 +376,16 @@ func sampleFinishedConversation(agent agents.CatalogAgent, root string) *agentCo
 		{Kind: "message", Role: "assistant", MessageID: "r2", Text: "It adds `float64` prices, so each addition may round. Over thousands of items the errors add up to a cent."},
 	}, 25*time.Second)
 	order := filepath.Join(root, "src", "order.go")
+	oldCode := "func Total(items []Item) float64 {\n\tsum := 0.0\n\tfor _, item := range items {\n\t\tsum += item.Price\n\t}\n\treturn math.Round(sum*100) / 100\n}\n"
+	newCode := "func Total(items []Item) float64 {\n\tvar cents int64\n\tfor _, item := range items {\n\t\tcents += item.Cents\n\t}\n\treturn float64(cents) / 100\n}\n"
 	turn(3, start.Add(10*time.Minute), "Fix it and add a test with a large cart\nKeep the public signature of Total.", []agents.Event{
 		{Kind: "message", Role: "thought", MessageID: "t3", Text: "Sum integer cents, convert once at the end."},
 		{Kind: "toolCall", ToolCallID: "c1", ToolKind: "read", Status: "completed", Title: "Read src/order.go", Locations: []agents.ToolLocation{{Path: order, Line: 12}}},
-		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "go test ./src -run TestTotal",
-			Output: "--- FAIL: TestTotalLargeCart (0.00s)\n    order_test.go:14: Total = 999.99, want 1000.00\nFAIL"},
-		{Kind: "toolCall", ToolCallID: "c3", ToolKind: "edit", Status: "completed", Title: "Edit src/order.go", Locations: []agents.ToolLocation{{Path: order}}},
+		{Kind: "toolCall", ToolCallID: "c2", ToolKind: "execute", Status: "completed", Title: "Run the order total tests",
+			Command: "go test ./src -run TestTotal",
+			Output:  "=== RUN   TestTotalEmpty\n--- PASS: TestTotalEmpty (0.00s)\n=== RUN   TestTotalSingle\n--- PASS: TestTotalSingle (0.00s)\n=== RUN   TestTotalLargeCart\n--- FAIL: TestTotalLargeCart (0.00s)\n    order_test.go:14: Total = 999.99, want 1000.00\nFAIL\nexit status 1"},
+		{Kind: "toolCall", ToolCallID: "c3", ToolKind: "edit", Status: "completed", Title: "Edit src/order.go", Locations: []agents.ToolLocation{{Path: order}},
+			Diff: &agents.ToolDiff{Path: order, OldText: &oldCode, NewText: newCode}},
 		{Kind: "toolCall", ToolCallID: "c4", ToolKind: "edit", Status: "completed", Title: "Edit src/order_test.go", Locations: []agents.ToolLocation{{Path: filepath.Join(root, "src", "order_test.go")}}},
 		{Kind: "toolCall", ToolCallID: "c5", ToolKind: "execute", Status: "completed", Title: "go test ./..."},
 		{Kind: "message", Role: "assistant", MessageID: "r3", Text: "## Fixed\n\n`Total` now sums **integer cents** and converts once:\n\n" +
