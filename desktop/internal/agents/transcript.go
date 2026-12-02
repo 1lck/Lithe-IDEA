@@ -46,6 +46,9 @@ type Entry struct {
 	Command   string
 	Locations []ToolLocation
 	Output    string
+	// Diff is the latest change the tool call reported for one file, clipped to the entry
+	// bounds; nil when the backend sent none.
+	Diff *ToolDiff
 	// Notices: info, warning or error, and the backend's code or, for a turn that did not
 	// complete, its reason (cancelled, maxTokens, maxTurns, refused or failed).
 	Level string

@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -43,8 +44,9 @@ const (
 	agentSyncTimeout = 2 * time.Minute
 	// agentEventLimit is the most events one read takes.
 	agentEventLimit = 256
-	// maxAgentConversations bounds the conversations a window keeps, live or ended; Core bounds
-	// the live ones of each agent.
+	// maxAgentConversations is how many conversations a window keeps before it takes ended ones
+	// out to make room. Conversations that still run are never taken out; Core bounds those of
+	// each agent.
 	maxAgentConversations = 8
 )
 
@@ -84,13 +86,33 @@ type agentsState struct {
 	rewind    uint64
 	rewinding bool
 	pumping   bool
-	starting  bool
+	// starts are the session starts in flight, by the agentResumeKey of the agent and the session
+	// each resumes (empty for a new conversation). Each start is its own: one does not hold back
+	// another, only a second start of the same session or a second new conversation of the same
+	// agent. The value says the start is quiet, which shows nothing while it runs: a viewer's
+	// background resume (warmRecord) or a conversation that goes on in place and shows its own
+	// progress (continueConversation).
+	starts map[string]bool
 	// recoveryAcks are retained until Core confirms the wait carrying them.
 	recoveryAcks []uint64
+	// undecoded are the kinds of the events this build could not decode that were reported
+	// already (reportUndecodedAgentEvents).
+	undecoded map[string]bool
 
-	// resumePrompts are the messages typed under recorded sessions, by agentResumeKey, waiting
-	// for the conversation that resumes the session (agents_resume.go).
-	resumePrompts map[string]string
+	// resumePrompts and resumeAttachments are the message and attachments typed under recorded
+	// sessions, by agentResumeKey, waiting for the conversation that resumes the session
+	// (agents_resume.go).
+	resumePrompts     map[string]string
+	resumeAttachments map[string][]string
+	// warmKey is the agentResumeKey of the session a viewer resumed when its field took focus,
+	// before anything was sent (warmRecord); warmPending is set while that start runs. A session
+	// nothing was sent to is closed once its viewer closes (closeAbandonedWarmup).
+	warmKey     string
+	warmPending bool
+	// pendingContextPath and pendingContextRef are the file and line reference "Add to Agent"
+	// asked for before any conversation was open; the conversation it started takes them
+	// (agents_context.go). Neither is logged.
+	pendingContextPath, pendingContextRef string
 
 	tab     agentsTab
 	history agentHistory
@@ -100,6 +122,9 @@ type agentsState struct {
 	// highlights are the replies whose code blocks the paint found complete and uncolored,
 	// colored at the end of the paint (agents_markdown.go).
 	highlights []*agentMarkdown
+	// pendingDiffs are the file changes of tool calls the paint found not yet compared, compared
+	// in Core at the end of the paint (agents_diff.go).
+	pendingDiffs []agentDiffRequest
 	// nextTab is the last editor tab number given to a conversation (agents_tab.go).
 	nextTab int
 	// thumbs are what the attachment chips show of the paths attached
@@ -109,6 +134,16 @@ type agentsState struct {
 	// and changes beside its conversation; railTab is the rail's tab (agents_tab_view.go).
 	railHidden, inspectorOpen bool
 	railTab                   agentRailTab
+	// railWidth and inspectorWidth are the user-adjusted widths of a wide editor tab's rails;
+	// railSplit and inspectorSplit track their splitters (agents_tab_view.go).
+	railWidth, inspectorWidth float32
+	railSplit, inspectorSplit ui.SplitterState
+	tabBodyRect               gfx.Rect
+	tabBodyWidth              float32
+	tabInspectorDerived       float32
+	tabHasBody                bool
+	tabInspectorShown         bool
+	tabBodyDraw               func(*ui.DrawContext)
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
@@ -153,6 +188,9 @@ type agentConversation struct {
 	pasting     int
 	// busy is set while a prompt, a cancel or a close is on its way.
 	busy bool
+	// continuing is set while a stopped or recorded conversation is starting a resumed CLI
+	// session in place to deliver its next prompt.
+	continuing bool
 	// stopping and queueBusy are independent requests, so Stop stays available while input is sent.
 	stopping, queueBusy bool
 	// Question answers are view drafts keyed by the opaque request and question IDs.
@@ -160,6 +198,9 @@ type agentConversation struct {
 	questionAnswering string
 	// answering is the permission request whose answer is on its way.
 	answering string
+	// alertedRequests tracks permission and question request IDs already seen by the background
+	// alert notifier so each waiting request notifies at most once (agents_attention.go).
+	alertedRequests map[string]bool
 	// selections keeps the text selection of each entry drawn, by the entry's serial, so a
 	// selection stays put while the rows scroll and new events arrive.
 	selections map[uint64]*ui.TextSelectionState
@@ -168,9 +209,17 @@ type agentConversation struct {
 	markdown map[uint64]*agentMarkdown
 	selected *agentMarkdown
 	// expanded are the thoughts and the tool calls opened to their text, command or output, by
-	// the entry's serial, and unfolded the completed turns whose work is shown, by turn.
+	// the entry's serial, and folded the completed turns whose work the user folded under their
+	// worked line, by turn: a completed turn shows its work until then.
 	expanded map[uint64]bool
-	unfolded map[uint64]bool
+	folded   map[uint64]bool
+	// diffs are the Core comparisons of the file changes tool calls carry, by the entry's serial;
+	// expandedOutput are the tool calls whose whole output is shown, and expandedDiff the
+	// permission requests whose change preview the user showed (true) or hid (false), absent
+	// while it follows its size (agents_diff.go).
+	diffs          map[uint64]*agentEntryDiff
+	expandedOutput map[uint64]bool
+	expandedDiff   map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime
@@ -234,6 +283,9 @@ type agentConversation struct {
 	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
 	// (agents_tab_view.go).
 	drawer agentDrawer
+	// contextPicker is the prompt card's picker of workspace files to attach
+	// (agents_context.go).
+	contextPicker agentContextPickerState
 }
 
 // agentShownRow is a transcript row a paint declared and its element.
@@ -307,9 +359,9 @@ func (conversation *agentConversation) pruneSelections() {
 			delete(conversation.turnTimes, each)
 		}
 	}
-	for each := range conversation.unfolded {
+	for each := range conversation.folded {
 		if gone(each) {
-			delete(conversation.unfolded, each)
+			delete(conversation.folded, each)
 		}
 	}
 	for serial := range conversation.selections {
@@ -330,6 +382,21 @@ func (conversation *agentConversation) pruneSelections() {
 			delete(conversation.expanded, serial)
 		}
 	}
+	for serial := range conversation.diffs {
+		if !serials[serial] {
+			delete(conversation.diffs, serial)
+		}
+	}
+	for serial := range conversation.expandedOutput {
+		if !serials[serial] {
+			delete(conversation.expandedOutput, serial)
+		}
+	}
+	for serial := range conversation.expandedDiff {
+		if !serials[serial] {
+			delete(conversation.expandedDiff, serial)
+		}
+	}
 }
 
 // toggleExpanded shows or hides the text of the thought, or the output of the tool call, with
@@ -338,9 +405,9 @@ func (conversation *agentConversation) toggleExpanded(serial uint64) {
 	conversation.expanded = toggleKey(conversation.expanded, serial)
 }
 
-// toggleUnfolded shows or folds the work of a completed turn.
-func (conversation *agentConversation) toggleUnfolded(turn uint64) {
-	conversation.unfolded = toggleKey(conversation.unfolded, turn)
+// toggleFolded folds the work of a completed turn under its worked line, or shows it again.
+func (conversation *agentConversation) toggleFolded(turn uint64) {
+	conversation.folded = toggleKey(conversation.folded, turn)
 }
 
 // toggleKey adds key to set or takes it out, making the set when it has none.
@@ -586,12 +653,13 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	}
 	for _, conversation := range v.conversations {
 		if conversation.history != nil && !v.recordReadable(conversation.history) {
+			a.releaseRecordView(conversation.history)
 			conversation.history = nil
 			conversation.recordTicket++
 			conversation.transcript.HideHistory(conversation.recordTicket)
 			session, ticket := conversation.transcript.Session, conversation.recordTicket
 			kernel := a.agentKernel
-			if kernel != nil {
+			if kernel != nil && session != "" {
 				a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
 					if err := kernel.ClearRecord(ctx, session, ticket); err != nil {
 						a.backgroundFailedIn(ctx, "agents_events", err)
@@ -634,9 +702,38 @@ func (a *App) currentConversation() *agentConversation {
 	return v.conversations[v.current]
 }
 
-// canStartConversation reports whether agent may start a conversation from the header.
+// starting reports whether a start the window shows is in flight.
+func (v *agentsState) starting() bool {
+	for _, quiet := range v.starts {
+		if !quiet {
+			return true
+		}
+	}
+	return false
+}
+
+// beginStart notes that the start of the session key names is in flight, and endStart that it
+// ended.
+func (v *agentsState) beginStart(key string, quiet bool) {
+	if v.starts == nil {
+		v.starts = map[string]bool{}
+	}
+	v.starts[key] = quiet
+}
+
+func (v *agentsState) endStart(key string) { delete(v.starts, key) }
+
+// canStartConversation reports whether agent may start a new conversation from the header.
 func (a *App) canStartConversation(agent agents.CatalogAgent) bool {
-	return a.agentKernel != nil && !a.agentsView.starting && agent.MayRun &&
+	return a.canStartSession(agent, "")
+}
+
+// canStartSession reports whether agent may start a session that resumes its session resume, a
+// new conversation when resume is empty. A start of the same session that is still in flight
+// refuses a second one; starts of other sessions and other agents do not.
+func (a *App) canStartSession(agent agents.CatalogAgent, resume string) bool {
+	_, inFlight := a.agentsView.starts[agentResumeKey(agent.PluginID, agent.AgentID, resume)]
+	return a.agentKernel != nil && !inFlight && agent.MayRun &&
 		agent.HasMode("native") && agent.HasForm("conversation")
 }
 
@@ -673,29 +770,26 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 		return
 	}
 	v := &a.agentsView
-	if !a.canStartConversation(agent) {
+	if !a.canStartSession(agent, resume) {
+		v.pendingContextPath, v.pendingContextRef = "", ""
 		a.operationRejected("agents_start", "agent_unavailable")
 		a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 		return
 	}
 	a.performed("agents.start", surfaceButton)
-	v.starting = true
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
+	key := agentResumeKey(agent.PluginID, agent.AgentID, resume)
+	warm := resume != "" && v.warmPending && v.warmKey == key
+	v.beginStart(key, warm)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
-		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, base)
+		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", base)
 		// Until the window takes ownership, closing the project releases a start
 		// whose posted UI callback will be discarded.
 		var transfer func() bool
 		if err == nil {
-			transfer = context.AfterFunc(p.ctx, func() {
-				cleanup, cancel := context.WithTimeout(context.Background(), agentCallTimeout)
-				defer cancel()
-				if failure := errors.Join(kernel.ReleaseView(cleanup, session), kernel.Close(cleanup, session)); failure != nil {
-					a.backgroundFailedIn(cleanup, "agents_close", failure)
-				}
-			})
+			transfer = context.AfterFunc(p.ctx, func() { a.closeUnclaimedAgentSession(kernel, session) })
 		}
 		if err == nil && history != nil && history.err == nil {
 			history.page, history.err = kernel.InstallRecordPage(ctx, session, 1, history.page, true, true, 0)
@@ -704,7 +798,24 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 			if transfer != nil && !transfer() {
 				return
 			}
+			// A session its viewer resumed in the background leaves the window showing what it
+			// showed, unless a message typed under the viewer waits for it.
+			v := &a.agentsView
+			_, waitingPrompt := v.resumePrompts[key]
+			waiting := waitingPrompt || len(v.resumeAttachments[key]) > 0
+			quiet := warm && !waiting
+			shown, tab := a.currentConversation(), v.tab
+			v.endStart(key)
 			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
+			if quiet {
+				if shown != nil {
+					a.selectConversation(shown)
+				}
+				v.tab = tab
+			}
+			if warm {
+				a.settleWarmup(key, err)
+			}
 			if err != nil && resume != "" {
 				a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 			}
@@ -727,9 +838,18 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	})
 }
 
+// closeUnclaimedAgentSession releases a started CLI whose project or reader disappeared before handoff.
+func (a *App) closeUnclaimedAgentSession(kernel *agents.Client, session string) {
+	ctx, cancel := context.WithTimeout(context.Background(), agentCallTimeout)
+	defer cancel()
+	if err := errors.Join(kernel.ReleaseView(ctx, session), kernel.Close(ctx, session)); err != nil {
+		a.backgroundFailedIn(ctx, "agents_close", err)
+	}
+}
+
 // startAgentSession starts the backend, resolves the agent's tool, probes the event queue and
 // starts the session, off the window thread.
-func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, agent agents.CatalogAgent, root, resume string, base []string) (string, uint64, error) {
+func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, agent agents.CatalogAgent, root, resume, previousView string, base []string) (string, uint64, error) {
 	if service != nil {
 		if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
 			return "", 0, err
@@ -752,7 +872,7 @@ func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, serv
 	}
 	session, err := kernel.Start(ctx, agents.StartRequest{
 		PluginID: agent.PluginID, AgentID: agent.AgentID, Cwd: root, ToolPath: tool.Path,
-		RootURI: rootURI, Resume: resume, WorkspaceTrusted: true, Environment: environment, Projection: true,
+		RootURI: rootURI, Resume: resume, WorkspaceTrusted: true, Environment: environment, Projection: true, PreviousView: previousView,
 	})
 	return session, probe, err
 }
@@ -761,8 +881,8 @@ func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, serv
 // reads its events from the probed sequence, or says why it did not start.
 func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, session string, probe uint64, resumed, inEditor bool, err error) {
 	v := &a.agentsView
-	v.starting = false
 	if err != nil {
+		v.pendingContextPath, v.pendingContextRef = "", ""
 		if errors.Is(err, context.Canceled) {
 			return
 		}
@@ -776,20 +896,10 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	}
 	conversation := &agentConversation{agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID), seen: probe, resumed: resumed}
 	v.conversations = append(v.conversations, conversation)
-	if len(v.conversations) > maxAgentConversations {
-		at := slices.IndexFunc(v.conversations, func(c *agentConversation) bool { return !c.transcript.Live() })
-		if at < 0 {
-			at = 0
-		}
-		old := v.conversations[at]
-		v.conversations = slices.Delete(v.conversations, at, at+1)
-		a.releaseAgentView(old.transcript.Session)
-		if old.transcript.Live() {
-			a.agentCall(p, "agents_close", func(ctx context.Context, kernel *agents.Client, id string) error { return kernel.Close(ctx, id) }, old)
-		}
-	}
-	v.current = len(v.conversations) - 1
+	a.trimConversations(p, conversation)
+	a.selectConversation(conversation)
 	v.tab = agentsTabChat
+	a.takePendingAgentContext(conversation)
 	switch {
 	case !v.cursorSet || !v.pumping:
 		v.cursor, v.cursorSet = probe, true
@@ -800,6 +910,42 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 		a.openAgentTab(p, conversation)
 	}
 	a.pumpAgentEvents(p)
+}
+
+// trimConversations takes ended conversations out of the window, oldest first, until it keeps
+// at most maxAgentConversations. It never takes out keep, a conversation that still runs, or one
+// that is being resumed: dropping those would leave a CLI process running with nothing showing
+// it, so the window holds more than the bound while they all run, and Core bounds how many run.
+func (a *App) trimConversations(p *project, keep *agentConversation) {
+	v := &a.agentsView
+	for len(v.conversations) > maxAgentConversations {
+		at := slices.IndexFunc(v.conversations, func(each *agentConversation) bool {
+			return each != keep && !each.transcript.Live() && !each.continuing
+		})
+		if at < 0 {
+			return
+		}
+		a.forgetConversation(p, v.conversations[at])
+	}
+}
+
+// forgetConversation takes the conversation out of the window with its editor tab and its file
+// picker. The window keeps showing the conversation it showed; when that is the one taken out,
+// it shows the one that takes its place.
+func (a *App) forgetConversation(p *project, conversation *agentConversation) {
+	a.closeAgentContextPicker(conversation)
+	a.closeAgentTab(p, conversation)
+	v := &a.agentsView
+	at := slices.Index(v.conversations, conversation)
+	if at < 0 {
+		return
+	}
+	a.releaseConversationView(conversation)
+	v.conversations = slices.Delete(v.conversations, at, at+1)
+	if at < v.current {
+		v.current--
+	}
+	v.current = min(v.current, len(v.conversations)-1)
 }
 
 // liveConversations reports whether any conversation still runs.
@@ -897,9 +1043,10 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 	if err != nil {
 		a.backgroundFailed("agents_events", err)
 	} else {
+		a.reportUndecodedAgentEvents(batch)
 		for _, event := range batch.Events {
 			conversation := v.conversation(event.Session)
-			if conversation == nil || event.Sequence <= conversation.seen {
+			if conversation == nil || event.Undecoded != nil || event.Sequence <= conversation.seen {
 				continue
 			}
 			// Core owns transport failures and the SDK owns handler failures. Their
@@ -913,14 +1060,37 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 		}
 		for _, event := range batch.Recoveries {
 			conversation := v.conversation(event.Session)
-			if conversation != nil && event.Sequence > conversation.recovered && event.Event.Code != "cancelled" {
+			if conversation != nil && event.Undecoded == nil && event.Sequence > conversation.recovered && event.Event.Code != "cancelled" {
 				a.notifyError(i18n.Shared(a.language(), "desktop.agents.input.rejected"))
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
+		a.notifyAgentBackgroundAttention(p)
 		a.readAgentTitles(p)
 	}
 	a.pumpAgentEvents(p)
+}
+
+// reportUndecodedAgentEvents logs the events of batch this build could not decode and tells the
+// user that one was skipped, once for each kind while the project is open: the events after it
+// still arrive, but what the skipped one said is missing from its conversation.
+func (a *App) reportUndecodedAgentEvents(batch agents.EventBatch) {
+	v := &a.agentsView
+	for _, events := range [][]agents.SessionEvent{batch.Events, batch.Recoveries} {
+		for _, event := range events {
+			if event.Undecoded == nil || v.undecoded[event.Event.Kind] {
+				continue
+			}
+			if v.undecoded == nil {
+				v.undecoded = map[string]bool{}
+			}
+			v.undecoded[event.Event.Kind] = true
+			a.backgroundFailed("agents_event_decode", fmt.Errorf("event kind %q: %w", event.Event.Kind, event.Undecoded))
+			if v.conversation(event.Session) != nil {
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.eventSkipped", map[string]string{"kind": event.Event.Kind}))
+			}
+		}
+	}
 }
 
 // applyAgentBatch folds batch into the conversations of v and moves the cursor past it.
@@ -946,6 +1116,7 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			}
 			if !t.Live() {
 				c.questionDrafts = nil
+				c.alertedRequests = nil
 			}
 		} else if c.history != nil || t.Revision > 0 {
 			t.More = true
@@ -957,6 +1128,10 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			continue
 		}
 		conversation.seen = event.Sequence
+		if event.Undecoded != nil {
+			// Nothing of the event is known but its kind (reportUndecodedAgentEvents).
+			continue
+		}
 		t := conversation.transcript
 
 		if event.Event.Kind == "interactionState" {
@@ -1132,6 +1307,7 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 	if a.refuseAgent(p, "agents_prompt", nil) {
 		return
 	}
+	a.keepWarmup(conversation)
 	a.performed(action, surface)
 	if len(text) > agentPromptLimit {
 		a.operationRejected("agents_prompt", "prompt_too_long")
@@ -1284,9 +1460,14 @@ func (a *App) setAgentOption(p *project, conversation *agentConversation, settin
 	})
 }
 
+func (a *App) releaseConversationView(conversation *agentConversation) {
+	a.releaseRecordView(conversation.history)
+	a.releaseAgentView(conversation.transcript.Session)
+}
+
 func (a *App) releaseAgentView(session string) {
 	kernel := a.agentKernel
-	if kernel != nil {
+	if session != "" && kernel != nil {
 		a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
 			if err := kernel.ReleaseView(ctx, session); err != nil {
 				a.backgroundFailedIn(ctx, "agents_close", err)
@@ -1301,14 +1482,8 @@ func (a *App) closeConversation(p *project, conversation *agentConversation) {
 	if conversation == nil {
 		return
 	}
-	a.releaseAgentView(conversation.transcript.Session)
-	a.closeAgentTab(p, conversation)
+	a.forgetConversation(p, conversation)
 	a.performed("agents.close", surfaceButton)
-	v := &a.agentsView
-	if at := slices.Index(v.conversations, conversation); at >= 0 {
-		v.conversations = slices.Delete(v.conversations, at, at+1)
-		v.current = min(v.current, len(v.conversations)-1)
-	}
 	if !conversation.transcript.Live() {
 		return
 	}
@@ -1340,7 +1515,7 @@ func (a *App) closeAgentSessions(p *project) {
 	a.closeRecord()
 	conversations := v.conversations
 	for _, c := range conversations {
-		a.releaseAgentView(c.transcript.Session)
+		a.releaseConversationView(c)
 	}
 	*v = agentsState{catalog: v.catalog, rejected: v.rejected, plugins: v.plugins, configured: v.configured}
 	kernel := a.agentKernel
@@ -1349,6 +1524,7 @@ func (a *App) closeAgentSessions(p *project) {
 	}
 	var sessions []string
 	for _, conversation := range conversations {
+		a.closeAgentContextPicker(conversation)
 		if conversation.transcript.Live() {
 			sessions = append(sessions, conversation.transcript.Session)
 		}
@@ -1449,6 +1625,9 @@ func (a *App) agentFailure(err error) string {
 		if errors.Is(err, pluginservice.ErrAgentNotActivating) {
 			return i18n.Shared(lang, "desktop.agents.reason.backendStopped")
 		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return i18n.Shared(lang, "desktop.agents.reason.timedOut")
+		}
 		return err.Error()
 	}
 	switch coreErr.Details {
@@ -1511,24 +1690,43 @@ func (v *agentsState) sessionReadingOffered() bool {
 	return slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.ReadsSessions })
 }
 
-// resumeRecorded starts a conversation that resumes a recorded session of one of the agents.
-func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string) {
+// resumedConversation is the running conversation that resumed the recorded session, nil when
+// none does.
+func (a *App) resumedConversation(pluginID, agentID, sessionID string) *agentConversation {
 	for _, conversation := range a.agentsView.conversations {
 		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
 			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
-			a.takeResumePrompt(p, conversation, sessionID)
-			a.selectConversation(conversation)
-			a.agentsView.tab = agentsTabChat
-			if conversation.tab != 0 {
-				a.openAgentTab(p, conversation)
-			} else {
-				a.openToolWindow(itemAgents)
-			}
-			return
+			return conversation
 		}
+	}
+	return nil
+}
+
+// resumeRecorded starts a conversation that resumes a recorded session of one of the agents, in
+// an editor tab when inEditor is set and in the Agent tool window otherwise. A conversation that
+// already goes on with the session is shown instead, in its editor tab when it has one or
+// inEditor asks for one.
+func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string, inEditor bool) {
+	if conversation := a.resumedConversation(pluginID, agentID, sessionID); conversation != nil {
+		// A session a viewer warmed is the user's once it is asked for: it stays when the
+		// viewer closes.
+		a.keepWarmup(conversation)
+		a.takeResumePrompt(p, conversation, sessionID)
+		a.selectConversation(conversation)
+		a.agentsView.tab = agentsTabChat
+		if conversation.tab != 0 || inEditor {
+			a.openAgentTab(p, conversation)
+		} else {
+			a.openToolWindow(itemAgents)
+		}
+		return
 	}
 	for _, agent := range a.agentsView.catalog {
 		if agent.PluginID == pluginID && agent.AgentID == agentID {
+			if inEditor {
+				a.startConversationIn(p, agent, sessionID, true)
+				return
+			}
 			// A resume from History or the AI window, maybe of another project's tab, shows the
 			// Agent tool window the conversation starts in.
 			a.agentsView.tab = agentsTabChat

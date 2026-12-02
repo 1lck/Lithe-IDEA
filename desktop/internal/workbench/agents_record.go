@@ -28,7 +28,12 @@ type agentRecord struct {
 	path                                            string
 	// continuing is set while the viewer's message resumes the session it will be sent to; the
 	// message stays in the field until the conversation takes it (agents_resume.go).
-	continuing bool
+	continuing      bool
+	resumeAfterPage actionSurface
+	// warmed is set once the viewer's field took focus and resumed the session in the background,
+	// so its settings can be read and changed before anything is sent; warming while that start
+	// runs (warmRecord).
+	warmed, warming bool
 	// size is how much of the file the cache had read when the session was listed, and
 	// generation which version of the file that was; Core refuses a page of another version.
 	size       uint64
@@ -41,6 +46,9 @@ type agentRecord struct {
 	// opens; hit is the hit while its session is being listed.
 	whole *agents.RecordedSession
 	hit   *agents.SearchHit
+	// seek is the search hit a running conversation scrolls to once the pages folded reach it
+	// (seekRecordHit).
+	seek *agents.SearchHit
 	// conversation is the conversation the pages fold into; viewer says it is the History tab's
 	// session viewer rather than a resumed conversation.
 	conversation *agentConversation
@@ -72,7 +80,6 @@ func newAgentRecord(session agents.RecordedSession) *agentRecord {
 // recordViewer makes record the History tab's viewer: an ended conversation of the record's
 // agent whose transcript holds only recorded turns.
 func (a *App) recordViewer(record *agentRecord) *agentRecord {
-	a.closeRecord()
 	var agent agents.CatalogAgent
 	for _, each := range a.agentsView.catalog {
 		if each.Key() == record.agent {
@@ -88,35 +95,85 @@ func (a *App) recordViewer(record *agentRecord) *agentRecord {
 	return record
 }
 
-// openRecordedSession shows a recorded session from its end, as its conversation was left.
-func (a *App) openRecordedSession(p *project, session agents.RecordedSession) {
+// openHistoryInEditor opens a recorded session directly as a first-class dormant conversation
+// in an editor tab without starting its CLI until the user sends a prompt. If a live or dormant
+// conversation for the same session is already open in the window, it focuses that tab instead.
+func (a *App) openHistoryInEditor(p *project, session agents.RecordedSession) {
+	if p == nil {
+		return
+	}
+	if existing := a.findSessionConversation(session.PluginID, session.AgentID, session.SessionID); existing != nil {
+		a.openAgentTab(p, existing)
+		return
+	}
 	a.performed("agents.history.view", surfaceButton)
 	record := a.recordViewer(newAgentRecord(session))
 	record.start, record.low, record.next = record.size, record.size, record.size
-	a.agentsView.history.record = record
+	a.attachDormantConversation(p, record.conversation)
 	a.loadRecordPage(p, record, true)
 }
 
-// openRecordedHit shows the session of a search hit from the hit on. The hit carries how much of
-// its file the cache had read and which version of the file that was; the session is listed for
-// its title and for View from the Start when the hit is in the session's own file.
-func (a *App) openRecordedHit(p *project, hit agents.SearchHit) {
-	kernel := a.agentKernel
-	if kernel == nil || p == nil {
+// openHistoryHitInEditor opens the recorded session of a search hit in an editor tab at the
+// matched span, keeping the user inside the editor area instead of switching back to the sidebar.
+// A session has one tab: a conversation the window already has for it, running or not, is shown
+// at the match instead of a second tab opening.
+func (a *App) openHistoryHitInEditor(p *project, hit agents.SearchHit) {
+	if a.agentKernel == nil || p == nil {
 		return
 	}
 	a.performed("agents.history.viewHit", surfaceButton)
-	record := a.recordViewer(&agentRecord{
+	existing := a.findSessionConversation(hit.PluginID, hit.AgentID, hit.SessionID)
+	if existing == nil {
+		record := a.recordViewer(a.hitRecord(hit))
+		a.attachDormantConversation(p, record.conversation)
+		a.readHitRecord(p, record)
+		return
+	}
+	a.openAgentTab(p, existing)
+	if existing.isDormantHistory() && !existing.continuing {
+		// A reader not resumed yet reads again from the match, as a tab opened at it does; what
+		// was typed and attached under it stays.
+		record := a.hitRecord(hit)
+		record.viewer, record.conversation = true, existing
+		if old := existing.history; old != nil {
+			a.releaseRecordView(old)
+			record.title, record.cwd = old.title, old.cwd
+			record.warmed, record.warming = old.warmed, old.warming
+		}
+		existing.history = record
+		existing.transcript = agents.NewTranscript("", hit.PluginID, hit.AgentID)
+		existing.transcript.AgentSessionID = hit.SessionID
+		existing.transcript.Exit = &agents.Exit{Reason: "recorded"}
+		existing.list = ui.ListState{}
+		a.readHitRecord(p, record)
+		return
+	}
+	a.seekRecordHit(p, existing, hit)
+}
+
+// hitRecord is the record of a search hit's session, read from the hit on.
+func (a *App) hitRecord(hit agents.SearchHit) *agentRecord {
+	return &agentRecord{
 		agent: hit.Agent, pluginID: hit.PluginID, agentID: hit.AgentID, sessionID: hit.SessionID,
 		path: hit.Path, size: max(hit.ReadBytes, hit.Range.End), generation: hit.Generation,
 		start: hit.Range.Start, low: hit.Range.Start, next: hit.Range.Start, hit: &hit,
-	})
-	a.agentsView.history.record = record
-	a.loadRecordPage(p, record, false)
+	}
+}
+
+// readHitRecord reads the first page of a record opened at a search hit, and lists its session
+// for its title and for View from the Start when the hit is in the session's own file.
+func (a *App) readHitRecord(p *project, record *agentRecord) {
+	kernel, hit := a.agentKernel, *record.hit
+	record.loading = true
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		sessions, err := kernel.List(ctx, agents.ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
 		return func(a *App) {
-			if a.agentsView.history.record != record || err != nil || len(sessions) == 0 {
+			if !a.recordOpen(record) {
+				return
+			}
+			record.loading = false
+			defer a.loadRecordPage(p, record, false)
+			if err != nil || len(sessions) == 0 {
 				return
 			}
 			whole := sessions[0]
@@ -129,22 +186,118 @@ func (a *App) openRecordedHit(p *project, hit agents.SearchHit) {
 	})
 }
 
+// seekRecordHit scrolls a conversation that runs, or is being resumed, to the message a search
+// hit matched. Its record is folded in front of its live turns from the end backwards, so the
+// pages down to the match are read first (applyRecordPage goes on with the seek). A match in
+// another file of the session (a subagent's), in a version of the file the conversation did not
+// read, or after the part read before the session was resumed has no recorded turn here to
+// scroll to: the conversation is shown as it is.
+func (a *App) seekRecordHit(p *project, conversation *agentConversation, hit agents.SearchHit) {
+	record := conversation.history
+	if record == nil || hit.AtMs <= 0 || record.path != hit.Path || record.generation != hit.Generation || hit.Range.Start >= record.size {
+		return
+	}
+	record.seek = &hit
+	a.continueRecordSeek(p, record)
+}
+
+// continueRecordSeek scrolls to the match the record seeks once the pages folded reach it, and
+// reads the page before them until then. The seek ends where the record cannot read on.
+func (a *App) continueRecordSeek(p *project, record *agentRecord) {
+	hit := record.seek
+	if hit == nil || record.loading {
+		return
+	}
+	if record.read && record.low <= hit.Range.Start {
+		record.seek = nil
+		for _, entry := range record.conversation.transcript.Entries {
+			if agents.RecordedTurn(entry.Turn) && entry.AtMs >= hit.AtMs {
+				record.keep, record.keepPending = entry.Serial, true
+				return
+			}
+		}
+		return
+	}
+	if record.failure != "" || record.changed || record.tooLong || !record.recordHasEarlier() || !record.recordRoom() {
+		record.seek = nil
+		return
+	}
+	a.loadRecordPage(p, record, true)
+	if !record.loading {
+		record.seek = nil
+	}
+}
+
+// attachDormantConversation registers a dormant recorded conversation in the window and opens
+// an editor tab for it.
+func (a *App) attachDormantConversation(p *project, conversation *agentConversation) {
+	v := &a.agentsView
+	v.conversations = append(v.conversations, conversation)
+	a.trimConversations(p, conversation)
+	a.selectConversation(conversation)
+	a.openAgentTab(p, conversation)
+}
+
+// openRecordedSession shows a recorded session from its end, as its conversation was left.
+func (a *App) openRecordedSession(p *project, session agents.RecordedSession) {
+	a.performed("agents.history.view", surfaceButton)
+	record := a.recordViewer(newAgentRecord(session))
+	record.start, record.low, record.next = record.size, record.size, record.size
+	a.closeRecord()
+	a.agentsView.history.record = record
+	a.loadRecordPage(p, record, true)
+}
+
+// openRecordedHit shows the session of a search hit from the hit on. The hit carries how much of
+// its file the cache had read and which version of the file that was; the session is listed for
+// its title and for View from the Start when the hit is in the session's own file.
+func (a *App) openRecordedHit(p *project, hit agents.SearchHit) {
+	if a.agentKernel == nil || p == nil {
+		return
+	}
+	a.performed("agents.history.viewHit", surfaceButton)
+	record := a.recordViewer(a.hitRecord(hit))
+	a.closeRecord()
+	a.agentsView.history.record = record
+	a.readHitRecord(p, record)
+}
+
 // viewRecordFromStart reads the session a search hit opened from its start.
 func (a *App) viewRecordFromStart(p *project, record *agentRecord) {
 	if record.whole == nil {
 		return
 	}
 	a.performed("agents.history.view", surfaceButton)
+	a.releaseRecordView(record)
 	whole := a.recordViewer(newAgentRecord(*record.whole))
-	// The reader changes, not the session: what was typed under it stays in the field.
-	whole.conversation.prompt, whole.continuing = record.conversation.prompt, record.continuing
-	a.agentsView.history.record = whole
+	// The reader changes, not the session: what was typed and attached under it stays in the field.
+	whole.conversation.prompt = record.conversation.prompt
+	whole.conversation.attachments = slices.Clone(record.conversation.attachments)
+	whole.continuing = record.continuing
+	whole.warmed, whole.warming = record.warmed, record.warming
+	if a.agentsView.history.record == record {
+		a.agentsView.history.record = whole
+	} else if record.conversation != nil {
+		// When opened as an editor tab conversation, replace its transcript and record in place.
+		conv := record.conversation
+		whole.conversation = conv
+		conv.history = whole
+		conv.transcript = agents.NewTranscript("", record.pluginID, record.agentID)
+		conv.transcript.AgentSessionID = record.sessionID
+		conv.transcript.Exit = &agents.Exit{Reason: "recorded"}
+		conv.list = ui.ListState{}
+	}
 	a.loadRecordPage(p, whole, false)
 }
 
 // closeRecord goes back to the History tab's list.
 func (a *App) closeRecord() {
-	if r := a.agentsView.history.record; r != nil && a.agentKernel != nil {
+	a.releaseRecordView(a.agentsView.history.record)
+	a.agentsView.history.record = nil
+}
+
+func (a *App) releaseRecordView(r *agentRecord) {
+	if r != nil && r.viewer && a.agentKernel != nil {
 		kernel := a.agentKernel
 		a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
 			if err := r.view.Close(ctx, kernel); err != nil {
@@ -153,7 +306,6 @@ func (a *App) closeRecord() {
 			return nil
 		})
 	}
-	a.agentsView.history.record = nil
 }
 
 // recordHasEarlier reports whether the record has messages before the first page folded that
@@ -178,7 +330,7 @@ func (record *agentRecord) recordRoom() bool {
 // failure waits for Retry; the serial drops a reply to a closed or replaced read.
 func (a *App) loadRecordPage(p *project, record *agentRecord, before bool) {
 	kernel := a.agentKernel
-	if kernel == nil || p == nil || record.loading || record.changed || record.tooLong || !record.recordRoom() {
+	if kernel == nil || p == nil || record.conversation.continuing || record.loading || record.changed || record.tooLong || !record.recordRoom() {
 		return
 	}
 	if !record.viewer && record.path == "" {
@@ -198,12 +350,13 @@ func (a *App) loadRecordPage(p *project, record *agentRecord, before bool) {
 	conversation := record.conversation
 	conversation.recordTicket++
 	ticket, id, revision := conversation.recordTicket, conversation.transcript.Session, conversation.transcript.Revision
+	viewer, cwd := record.viewer, agentFileDir(p, conversation)
 	agent, path, size, generation := record.agent, record.path, record.size, record.generation
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		var page agents.RecordPage
 		var err error
-		if record.viewer {
-			id, err = record.view.Open(ctx, kernel, agent)
+		if viewer {
+			id, err = record.view.Open(ctx, kernel, agent, cwd)
 		}
 		if err == nil {
 			page, err = kernel.ReadRecordPage(ctx, agent, path, size, generation, cursor, before, id, ticket, revision)
@@ -228,6 +381,10 @@ func (a *App) recordOpen(record *agentRecord) bool {
 // it shows, keeping the entry that was first at the top of the list, a later one after it.
 func (a *App) applyRecordPage(record *agentRecord, page agents.RecordPage, before bool, err error) {
 	record.loading = false
+	if surface := record.resumeAfterPage; surface != "" {
+		record.resumeAfterPage = ""
+		defer a.continueConversation(a.project, record.conversation, surface)
+	}
 	if err != nil {
 		a.backgroundFailed("agents_record", err)
 		record.failure = a.agentFailure(err)
@@ -287,9 +444,13 @@ func (a *App) applyRecordPage(record *agentRecord, page agents.RecordPage, befor
 	}
 	if page.Projection != nil {
 		t.Install(*page.Projection)
+		if record.viewer {
+			t.Exit = &agents.Exit{Reason: "recorded"}
+		}
 	}
 	record.read = true
 	conversation.timeRecordedTurns()
+	a.continueRecordSeek(a.project, record)
 }
 
 // timeRecordedTurns notes when each recorded turn started and ended from the times its messages
@@ -332,7 +493,7 @@ func (conversation *agentConversation) keepRecordRow(list *ui.ListState) {
 		case agentRowRecordBefore, agentRowRecordAfter, agentRowGap, agentRowWorking, agentRowActions:
 			continue
 		case agentRowWorked:
-			if row.from <= at && at < row.from+row.count && !conversation.unfolded[row.turn] {
+			if row.from <= at && at < row.from+row.count && conversation.folded[row.turn] {
 				list.ScrollTo(i, ui.ListStart)
 				return
 			}
@@ -352,6 +513,7 @@ func (a *App) endAgentRecordFrame() {
 	if p == nil {
 		return
 	}
+	a.closeAbandonedWarmup(p)
 	records := []*agentRecord{a.agentsView.history.record}
 	for _, conversation := range a.agentsView.conversations {
 		records = append(records, conversation.history)
@@ -386,12 +548,14 @@ func (a *App) endAgentRecordFrame() {
 	}
 }
 
-// agentRecordPanel declares the session viewer: its header with the way back and the resume
-// button, then the session's turns as a conversation shows them.
+// agentRecordPanel declares the session viewer: its header with the way back, the session's
+// title and, for an agent that can resume it, the button that goes on with it in an editor tab;
+// then the session's turns as a conversation shows them.
 func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 	lang := a.language()
 	conversation := record.conversation
-	ui.Column(c).Fill().Children(func() {
+	column := a.agentDropArea(ui.Column(c).Fill(), conversation)
+	column.Children(func() {
 		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Gap(4).Items(ui.Center).Children(func() {
 			if _, hit := a.toolIconButton(c.Part("back"), i18n.Shared(lang, "desktop.agents.record.back"), icons.ChevronLeft, false, false); hit {
 				c.After(a.closeRecord)
@@ -401,6 +565,11 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 				title = record.sessionID
 			}
 			ui.Text(c, title).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			if a.canResume(record.pluginID, record.agentID) {
+				if _, hit := a.toolIconButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor"), icons.ArrowUpRight, false, record.continuing); hit {
+					c.After(func() { a.openRecordInEditor(p, record) })
+				}
+			}
 		})
 		conversation.pruneSelections()
 		conversation.layRows()
@@ -424,40 +593,77 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 	})
 }
 
-// agentRecordComposer declares the field under a recorded session: what is typed there is the
-// session's next turn, sent by resuming the session (continueRecord). An agent that cannot start
-// a conversation now says so in its place.
+// agentRecordComposer declares the field under a recorded session: what is typed or attached
+// there is the session's next turn, sent by resuming the session (continueRecord). Focusing the
+// field resumes the session in the background (warmRecord), and once it runs the settings it
+// reports show as the chat's pills, which change the session the message goes to. An agent that
+// cannot start a conversation now says so in its place.
 func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	lang := a.language()
 	conversation := record.conversation
-	if !a.canResume(record.pluginID, record.agentID) {
-		ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
-			Color(a.colors.Subtle).FillWidth().TextCenter().PadSides(10, 12, 12, 12).Shrink(0)
+	live := a.resumedConversation(record.pluginID, record.agentID, record.sessionID)
+	if live == nil && !record.warming && !a.canResume(record.pluginID, record.agentID) {
+		// The caller names this region; a text takes no name, so a column carries it.
+		ui.Column(c).FillWidth().Shrink(0).PadSides(10, 12, 12, 12).Children(func() {
+			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
+				Color(a.colors.Subtle).FillWidth().TextCenter()
+		})
 		return
 	}
 	tones := a.agentTones()
-	ready := strings.TrimSpace(conversation.prompt) != "" && !record.continuing
+	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0
+	wide := agentTierOf(c) != agentTierCompact
 	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
 		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
 			Shadow(gfx.ShadowSM).Pad(1).Clip()
+		if conversation.drop.Over() {
+			shell = shell.Border(1, a.colors.Accent).Ring(3, tones.accentSoft)
+		}
 		var field ui.Box
 		shell.Children(func() {
+			if len(conversation.attachments) > 0 {
+				ui.Column(c).FillWidth().PadSides(8, 11, 0, 11).Children(func() {
+					var remove func(string)
+					if !record.continuing {
+						remove = conversation.detach
+					}
+					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, remove)
+				})
+			}
 			ui.Column(c).FillWidth().PadX(max(agentPromptTextX-a.theme.Metrics.TextInsetX(), 0)).Children(func() {
 				field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
 					i18n.SharedFormat(lang, "desktop.agents.record.continuePlaceholder", map[string]string{
 						"send": shortcuts.Keycaps(agentSendChord),
 					})).
-					ReadOnly(record.continuing).FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone)
+					ReadOnly(record.continuing).FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
+					OnPaste(func(text string) bool {
+						if record.continuing {
+							return false
+						}
+						return a.pasteIntoPrompt(conversation, text)
+					})
 			})
+			if field.State().Focused && live == nil && !record.warmed {
+				c.After(func() { a.warmRecord(p, record) })
+			}
 			if field.Shortcut(ui.Primary, "enter") && ready {
 				c.After(func() { a.continueRecord(p, record) })
 			}
-			ui.Row(c).FillWidth().PadSides(5, 9, 7, 11).Gap(6).Items(ui.Center).Children(func() {
-				if record.continuing {
+			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
+				if !record.continuing {
+					a.agentAttachButton(c.Part("attach"), conversation)
+				}
+				switch {
+				case record.continuing:
 					ui.Spinner(c).Size(12, 12)
 					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
 						Ellipsis().Shrink(1).MinWidth(0)
-				} else {
+				case live != nil:
+					a.agentSettingsPills(c.Part("settings"), p, live, wide)
+				default:
+					if record.warming {
+						ui.Spinner(c).Size(12, 12)
+					}
 					ui.Text(c, a.agentDisplayName(record.agent)).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
 						Ellipsis().Shrink(1).MinWidth(0)
 				}

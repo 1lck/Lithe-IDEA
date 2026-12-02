@@ -51,9 +51,10 @@ func (a *App) agentsHeaderShown(p *project) bool {
 }
 
 // agentsSwitcherShown reports whether the header shows the switcher of the conversations in place
-// of the window's name: it shows its buttons, the conversation is on and one is shown.
+// of the window's name: it shows its buttons, the conversation tab is on and the window has at
+// least one conversation (whether in the sidebar or in editor tabs).
 func (a *App) agentsSwitcherShown(p *project) bool {
-	return a.agentsHeaderShown(p) && a.agentsView.tab == agentsTabChat && a.sidebarConversation() != nil
+	return a.agentsHeaderShown(p) && a.agentsView.tab == agentsTabChat && len(a.agentsView.conversations) > 0
 }
 
 // chooseAgentsTab shows a tab; the History tab reads the changed session files the first time it
@@ -203,7 +204,7 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box, conversation *ag
 				c.After(func() {
 					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
 					a.performed("agents.manage", surfaceMenu)
-					a.openAIWindow(aiwindow.PageSessions)
+					a.openAIWindow(aiwindow.PageLast)
 				})
 			}
 		}
@@ -274,20 +275,25 @@ func (a *App) agentsEmpty(c ui.C) {
 	})
 }
 
-// agentsChat declares the Chat tab: the conversations' switcher, the shown conversation and
-// its prompt field, or how to start one.
+// agentsChat declares the Chat tab: the shown sidebar conversation, a directory of active
+// editor-tab conversations when every open conversation lives in the editor area, or how to
+// start a new conversation.
 func (a *App) agentsChat(c ui.C, p *project) {
 	v := &a.agentsView
 	lang := a.language()
 	conversation := a.sidebarConversation()
 	if conversation == nil {
+		if editorList := a.editorConversations(); len(editorList) > 0 {
+			a.agentsEditorSessionsOverview(c, p, editorList)
+			return
+		}
 		ui.Column(c).Fill().Center().Gap(10).PadX(shellContentPad).Children(func() {
 			message := i18n.Shared(lang, "desktop.agents.noConversation")
-			if v.starting {
+			if v.starting() {
 				message = i18n.Shared(lang, "desktop.agents.starting")
 			}
 			ui.Paragraph(c, message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-			if v.starting {
+			if v.starting() {
 				return
 			}
 			unable := false
@@ -299,6 +305,12 @@ func (a *App) agentsChat(c ui.C, p *project) {
 				}
 				unable = unable || !agent.MayRun || !agent.HasMode("native") || !agent.HasForm("conversation")
 			}
+			if len(v.catalog) == 1 && a.canStartConversation(v.catalog[0]) {
+				if ui.Button(c.Key("new-editor"), i18n.Shared(lang, "desktop.agents.newInEditor")).Ghost().Clicked() {
+					agent := v.catalog[0]
+					c.After(func() { a.startConversationIn(p, agent, "", true) })
+				}
+			}
 			if unable {
 				ui.Paragraph(c, i18n.Shared(lang, "desktop.agents.noNativeMode"), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
 			}
@@ -306,6 +318,80 @@ func (a *App) agentsChat(c ui.C, p *project) {
 		return
 	}
 	a.agentChatBody(c, p, conversation, false)
+}
+
+// agentsEditorSessionsOverview lists the open editor-tab conversations in the sidebar when
+// every conversation has been moved into the editor area, with one-click jump and dock-back
+// controls plus quick buttons to start a new conversation.
+func (a *App) agentsEditorSessionsOverview(c ui.C, p *project, sessions []*agentConversation) {
+	v := &a.agentsView
+	lang := a.language()
+	tones := a.agentTones()
+	small := a.theme.Metrics.FontSizeS
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	ui.Scroll(c.Part("editor-sessions")).Scrollbars().Fill().Pad(12).Gap(10).Children(func() {
+		ui.Wrap(c, i18n.Shared(lang, "desktop.agents.allInEditor")).FontSize(small).Color(a.colors.Subtle).FillWidth()
+		ui.Column(c.Part("list")).FillWidth().Gap(4).Children(func() {
+			for i, each := range sessions {
+				title := agentConversationTitle(each)
+				ui.Row(c.KeyInt(i)).FillWidth().Radius(8).Border(1, tones.line).Background(tones.surface1).
+					PadSides(6, 6, 6, 9).Gap(6).Items(ui.Center).Children(func() {
+					jump := ui.ButtonBase(c.Part("jump"), title).Grow(1).Shrink(1).MinWidth(0).Radius(6).
+						PadSides(2, 4, 2, 0).Gap(6).Items(ui.Center).Tooltip(i18n.Shared(lang, "desktop.agents.focusTab")).
+						Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+						Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+					jump.Children(func() {
+						att := conversationAttention(each)
+						switch {
+						case att == agentAttentionNeedsUser:
+							ui.Row(c).Size(8, 8).Radius(4).Background(a.colors.Warning).Shrink(0)
+						case each.transcript.ActiveTurn != 0 || each.continuing:
+							ui.Spinner(c).Size(12, 12)
+						default:
+							ui.Icon(c, a.agentIcon(each.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
+						}
+						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+							ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().FillWidth()
+							sub := each.agent.DisplayName
+							switch att {
+							case agentAttentionNeedsUser:
+								sub += " · " + i18n.Shared(lang, "desktop.agents.attention.needsUser")
+							case agentAttentionPaused:
+								sub += " · " + i18n.Shared(lang, "desktop.agents.attention.paused")
+							}
+							ui.Text(c, sub).FontSize(small - 0.5).Color(a.colors.Subtle).Ellipsis().FillWidth()
+						})
+					})
+					if jump.Clicked() {
+						target := each
+						c.After(func() { a.openAgentTab(p, target) })
+					}
+					if _, hit := a.toolIconButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.ArrowDownLeft, false, false); hit {
+						target := each
+						c.After(func() { a.dockAgentTab(p, target) })
+					}
+				})
+			}
+		})
+		if v.starting() {
+			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Justify(ui.Center).PadY(4).Children(func() {
+				ui.Spinner(c).Size(12, 12)
+				ui.Text(c, i18n.Shared(lang, "desktop.agents.starting")).FontSize(small).Color(a.colors.Subtle)
+			})
+			return
+		}
+		ui.Flow(c.Part("start")).FillWidth().Gap(6).LineGap(6).Children(func() {
+			for i, agent := range v.catalog {
+				if !a.canStartConversation(agent) {
+					continue
+				}
+				if ui.Button(c.KeyInt(i), i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": agent.DisplayName})).Outline().Clicked() {
+					chosen := agent
+					c.After(func() { a.startConversation(p, chosen, "") })
+				}
+			}
+		})
+	})
 }
 
 // agentGapRow says that the transcript is not whole: Core lost some events, or the oldest
@@ -384,10 +470,15 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 	small := a.theme.Metrics.FontSizeS
 	kind, title := "", request.Title
 	var places []agents.ToolLocation
+	var changing *agents.Entry
 	if call := t.ToolCall(request.ToolCallID); call != nil {
 		kind, places = call.ToolKind, call.Locations
 		if title == "" {
 			title = call.Title
+		}
+		if call.Diff != nil {
+			copied := *call
+			changing = &copied
 		}
 	}
 	tones := a.agentTones()
@@ -415,6 +506,10 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 					}
 				})
 			})
+			if changing != nil {
+				// The change the call would make, before the user answers.
+				a.agentPermissionDiff(c.Part("change"), p, lang, conversation, *changing)
+			}
 			ui.Flow(c.Part("options")).FillWidth().Gap(6).LineGap(6).Children(func() {
 				first := agentFirstAllow(request.Options)
 				for j, option := range request.Options {

@@ -40,6 +40,9 @@ type Resume struct {
 	PluginID, AgentID, SessionID, Cwd string
 	// Prompt is the message to send once the session resumed, empty to only resume it.
 	Prompt string
+	// InEditor shows the resumed conversation in an editor tab rather than in the Agent tool
+	// window.
+	InEditor bool
 }
 
 // Page is a page of the window's sidebar.
@@ -52,4 +55,7 @@ const (
 	PageLibrary
 	// PageUsage shows what the recorded requests used.
 	PageUsage
+	// PageLast opens the window on the page the last one was left on, and leaves an open
+	// window on the page it shows. It is what an entry point that names no page asks for.
+	PageLast
 )

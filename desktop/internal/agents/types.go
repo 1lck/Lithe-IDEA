@@ -88,9 +88,10 @@ type LiveSession struct {
 
 // StartRequest is agents.start's payload.
 type StartRequest struct {
-	Projection bool   `json:"projection,omitempty"`
-	PluginID   string `json:"pluginID"`
-	AgentID    string `json:"agentID"`
+	Projection   bool   `json:"projection,omitempty"`
+	PreviousView string `json:"previousView,omitempty"`
+	PluginID     string `json:"pluginID"`
+	AgentID      string `json:"agentID"`
 	// Cwd is the absolute directory the CLI starts in.
 	Cwd string `json:"cwd"`
 	// ToolPath is the CLI the host resolved for the agent's tool.
@@ -126,6 +127,38 @@ type SessionEvent struct {
 	Sequence uint64 `json:"sequence"`
 	Session  string `json:"session"`
 	Event    Event  `json:"event"`
+	// Undecoded is why the event's body could not be decoded, nil when it was. Event then holds
+	// only the kind, when that could be read.
+	Undecoded error `json:"-"`
+}
+
+// UnmarshalJSON decodes the event's sequence and session, then its body on its own. A body this
+// build cannot decode is kept as Undecoded instead of failing the batch it came in: a failed
+// batch is read again from the same cursor on every wait, so one such event would stop the
+// events of every conversation of the window for good. The sequence still moves the reader past
+// the event.
+func (s *SessionEvent) UnmarshalJSON(data []byte) error {
+	var envelope struct {
+		Sequence uint64          `json:"sequence"`
+		Session  string          `json:"session"`
+		Event    json.RawMessage `json:"event"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return err
+	}
+	*s = SessionEvent{Sequence: envelope.Sequence, Session: envelope.Session}
+	if len(envelope.Event) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(envelope.Event, &s.Event); err != nil {
+		var named struct {
+			Kind string `json:"kind"`
+		}
+		// The kind names the event in the log; a body that is not an object has none.
+		_ = json.Unmarshal(envelope.Event, &named)
+		s.Event, s.Undecoded = Event{Kind: named.Kind}, err
+	}
+	return nil
 }
 
 // Event is any event a session reports; Kind says which fields are set. Backends report
@@ -601,4 +634,35 @@ type RateSnapshot struct {
 	Plan     string       `json:"plan,omitempty"`
 	PluginID string       `json:"pluginID"`
 	AgentID  string       `json:"agentID"`
+}
+
+// UnmarshalJSON decodes one Core session event. Event is one flat struct for every kind, and
+// "steering" and "questions" mean different things by kind: an interactionState event carries
+// the pending steering input and the open question requests, an interactionCapabilities event
+// carries two booleans, and a questionRequested event carries the questions of one request.
+// Only interactionState fills Steering and Questions; decoding the others into those fields
+// would fail the whole waitEvents batch, and the same batch is read again on every retry.
+// Note: .agents/notes/implemented/bug-fix/2026-12-02-agent-event-fields-decoded-by-kind.md
+func (e *Event) UnmarshalJSON(data []byte) error {
+	type fields Event
+	decoded := struct {
+		*fields
+		Steering  json.RawMessage `json:"steering"`
+		Questions json.RawMessage `json:"questions"`
+	}{fields: (*fields)(e)}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if e.Kind != "interactionState" {
+		return nil
+	}
+	if len(decoded.Steering) > 0 {
+		if err := json.Unmarshal(decoded.Steering, &e.Steering); err != nil {
+			return err
+		}
+	}
+	if len(decoded.Questions) > 0 {
+		return json.Unmarshal(decoded.Questions, &e.Questions)
+	}
+	return nil
 }

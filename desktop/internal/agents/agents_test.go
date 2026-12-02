@@ -218,3 +218,96 @@ func TestSyncDecodesCoresAnswer(t *testing.T) {
 		t.Fatalf("Sync decoded %+v", report)
 	}
 }
+
+func TestTranscriptInstallsToolDiff(t *testing.T) {
+	kernel := &fakeCore{answers: map[string]string{"agents.projection": `{"reset":true,"revision":1,"rows":[{"kind":3,"serial":1,"id":"a","diff":{"path":"a.txt","oldText":"","newText":"updated"}},{"kind":3,"serial":2,"id":"b","diff":{"path":"b.txt","newText":"created"}}]}`}}
+	update, err := NewClient(kernel).ReadProjection(context.Background(), "agent", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := NewTranscript("agent", "p", "a")
+	if !view.Install(update) {
+		t.Fatal("projection rejected")
+	}
+	changed, created := view.ToolCall("a").Diff, view.ToolCall("b").Diff
+	if changed == nil || changed.OldText == nil || *changed.OldText != "" || changed.NewText != "updated" || created == nil || created.OldText != nil || created.NewText != "created" {
+		t.Fatalf("tool diffs: %+v %+v", changed, created)
+	}
+}
+
+// TestWaitEventsDecodesEventsThatReuseInteractionFieldNames reads a batch whose
+// interactionCapabilities and questionRequested events carry "steering" and "questions" in
+// shapes other than interactionState's, then folds it. One undecodable event fails the whole
+// wait, and the window reads the same events again on every retry: no session shows another
+// reply, and a resumed session never receives the settings its model and mode pills name.
+func TestWaitEventsDecodesEventsThatReuseInteractionFieldNames(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.waitEvents": `{"events":[
+		{"sequence":1,"session":"agent-1","event":{"kind":"interactionCapabilities","steering":true,"questions":true}},
+		{"sequence":2,"session":"agent-1","event":{"kind":"configOptions","configOptions":[{"id":"model","name":"Model","category":"model","currentValue":"model-a","options":[{"value":"model-a","name":"Model A"}]}]}},
+		{"sequence":3,"session":"agent-1","event":{"kind":"questionRequested","turn":1,"request":"r1","questions":[{"id":"q1","title":"Scope","text":"Which?","allowText":true}]}},
+		{"sequence":4,"session":"agent-1","event":{"kind":"interactionState","activeTurn":1,"canPrompt":false,"canSteer":true,"canQueue":true,"canStop":true,"stopping":false,"paused":false,"queue":[],"questions":[{"turn":1,"request":"r1","questions":[{"id":"q1","title":"Scope","text":"Which?","allowText":true}]}],"steering":{"id":"s1","text":"only this file","attachments":[]},"answering":[]}},
+		{"sequence":5,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m1","text":"ok"}}
+	],"next":5,"missed":false}`}}
+	batch, err := NewClient(core).WaitEvents(context.Background(), 0, 0, 0)
+	if err != nil {
+		t.Fatalf("WaitEvents: %v", err)
+	}
+	if len(batch.Events) != 5 || batch.Next != 5 {
+		t.Fatalf("batch = %d events, next %d", len(batch.Events), batch.Next)
+	}
+	for _, at := range []int{0, 2} {
+		event := batch.Events[at].Event
+		if event.Steering != nil || len(event.Questions) != 0 {
+			t.Fatalf("%s carries interaction state: steering %v, questions %v", event.Kind, event.Steering, event.Questions)
+		}
+	}
+	if event := batch.Events[2].Event; event.Turn != 1 || event.Request != "r1" {
+		t.Fatalf("questionRequested = turn %d, request %q", event.Turn, event.Request)
+	}
+	state := batch.Events[3].Event
+	if state.Steering == nil || state.Steering.Text != "only this file" || !state.CanSteer || state.ActiveTurn != 1 {
+		t.Fatalf("interactionState = %+v", state.InteractionState)
+	}
+	if len(state.Questions) != 1 || state.Questions[0].Request != "r1" || len(state.Questions[0].Questions) != 1 || !state.Questions[0].Questions[0].AllowText {
+		t.Fatalf("interactionState questions = %+v", state.Questions)
+	}
+
+	if batch.Events[1].Event.ConfigOptions[0].CurrentValue != "model-a" || batch.Events[4].Event.Text != "ok" {
+		t.Fatalf("events around the interaction state: %+v", batch.Events)
+	}
+
+}
+
+// An event whose body this build cannot decode does not fail the batch it came in: the events
+// around it are decoded, and it keeps its sequence, session and kind with the reason.
+func TestWaitEventsKeepsABatchWithAnEventItCannotDecode(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.waitEvents": `{"events":[
+		{"sequence":1,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m1","text":"before"}},
+		{"sequence":2,"session":"agent-1","event":{"kind":"futureKind","turn":"not a number"}},
+		{"sequence":3,"session":"agent-1","event":"not an object"},
+		{"sequence":4,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m2","text":"after"}}
+	],"recoveries":[
+		{"sequence":5,"session":"agent-1","event":{"kind":"inputResolved","content":"not an object"}}
+	],"next":4,"missed":false}`}}
+	batch, err := NewClient(core).WaitEvents(context.Background(), 0, 0, 0)
+	if err != nil {
+		t.Fatalf("WaitEvents: %v", err)
+	}
+	if len(batch.Events) != 4 || batch.Next != 4 || len(batch.Recoveries) != 1 {
+		t.Fatalf("batch = %d events, %d recoveries, next %d", len(batch.Events), len(batch.Recoveries), batch.Next)
+	}
+	for _, at := range []int{0, 3} {
+		if event := batch.Events[at]; event.Undecoded != nil || event.Event.Kind != "message" || event.Event.Text == "" {
+			t.Fatalf("event %d = %+v, undecoded %v", at, event.Event, event.Undecoded)
+		}
+	}
+	if event := batch.Events[1]; event.Undecoded == nil || event.Event.Kind != "futureKind" || event.Sequence != 2 || event.Session != "agent-1" || event.Event.Turn != 0 {
+		t.Fatalf("the event of an unreadable body = %+v, undecoded %v", event, event.Undecoded)
+	}
+	if event := batch.Events[2]; event.Undecoded == nil || event.Event.Kind != "" || event.Sequence != 3 {
+		t.Fatalf("the event that is not an object = %+v, undecoded %v", event, event.Undecoded)
+	}
+	if event := batch.Recoveries[0]; event.Undecoded == nil || event.Event.Kind != "inputResolved" || event.Event.Content != nil {
+		t.Fatalf("the recovery of an unreadable body = %+v, undecoded %v", event, event.Undecoded)
+	}
+}

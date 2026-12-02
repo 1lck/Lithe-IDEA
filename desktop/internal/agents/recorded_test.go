@@ -12,7 +12,7 @@ func testRecord(t *testing.T) (*Transcript, func([]RecordedMessage, bool)) {
 	t.Helper()
 	ctx := context.Background()
 	client := NewClient(core.NewClient())
-	id, err := client.OpenRecordView(ctx, "")
+	id, err := client.OpenRecordView(ctx, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

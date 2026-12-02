@@ -107,9 +107,9 @@ func (c *Client) ReadProjection(ctx context.Context, session string, after uint6
 	}
 }
 
-func (c *Client) OpenRecordView(ctx context.Context, agent string) (string, error) {
+func (c *Client) OpenRecordView(ctx context.Context, agent, cwd string) (string, error) {
 	var result struct{ Session string }
-	req := map[string]any{"op": "open"}
+	req := map[string]any{"op": "open", "cwd": cwd}
 	if agent != "" {
 		req["agent"] = agent
 	}
@@ -276,7 +276,7 @@ type RecordView struct {
 	closed bool
 }
 
-func (v *RecordView) Open(ctx context.Context, c *Client, agent string) (string, error) {
+func (v *RecordView) Open(ctx context.Context, c *Client, agent, cwd string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.closed {
@@ -285,7 +285,7 @@ func (v *RecordView) Open(ctx context.Context, c *Client, agent string) (string,
 	if v.id != "" {
 		return v.id, nil
 	}
-	id, err := c.OpenRecordView(ctx, agent)
+	id, err := c.OpenRecordView(ctx, agent, cwd)
 	if err == nil {
 		v.id = id
 	}

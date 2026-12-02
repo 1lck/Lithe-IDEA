@@ -39,23 +39,48 @@ func fixtureEvent(t *agents.Transcript, e agents.Event) {
 		row.Command = e.Command
 		row.Output = e.Output
 		row.Locations = e.Locations
-		for _, l := range e.Locations {
-			if e.ToolKind == "edit" {
-				t.Files.Session = append(t.Files.Session, l.Path)
-				if t.Files.Turns == nil {
-					t.Files.Turns = map[uint64][]string{}
-				}
-				t.Files.Turns[e.Turn] = append(t.Files.Turns[e.Turn], l.Path)
-				span := row.Serial
-				for i := len(t.Entries) - 1; i >= 0 && t.Entries[i].Turn == row.Turn && t.Entries[i].Kind != agents.EntryUser; i-- {
-					span = t.Entries[i].Serial
-				}
-				if t.Files.Spans == nil {
-					t.Files.Spans = map[uint64][]string{}
-				}
-				t.Files.Spans[span] = append(t.Files.Spans[span], l.Path)
+		row.Diff = e.Diff
+		if old := t.ToolCall(e.ToolCallID); old != nil && e.ToolCallID != "" {
+			row.Serial = old.Serial
+			*old = row
+			return
+		}
+		var paths []string
+		if e.Diff != nil {
+			paths = append(paths, e.Diff.Path)
+		}
+		if e.ToolKind == "edit" || e.ToolKind == "move" || e.ToolKind == "delete" {
+			for _, l := range e.Locations {
+				paths = append(paths, l.Path)
 			}
 		}
+		for _, path := range paths {
+			if path == "" {
+				continue
+			}
+			if !slices.Contains(t.Files.Session, path) {
+				t.Files.Session = append(t.Files.Session, path)
+			}
+			if t.Files.Turns == nil {
+				t.Files.Turns = map[uint64][]string{}
+			}
+			if !slices.Contains(t.Files.Turns[e.Turn], path) {
+				t.Files.Turns[e.Turn] = append(t.Files.Turns[e.Turn], path)
+			}
+			span := row.Serial
+			for i := len(t.Entries) - 1; i >= 0 && t.Entries[i].Turn == row.Turn && t.Entries[i].Kind != agents.EntryUser; i-- {
+				span = t.Entries[i].Serial
+			}
+			if t.Files.Spans == nil {
+				t.Files.Spans = map[uint64][]string{}
+			}
+			if !slices.Contains(t.Files.Spans[span], path) {
+				t.Files.Spans[span] = append(t.Files.Spans[span], path)
+			}
+		}
+	case "permissionDecided":
+		t.Pending = slices.DeleteFunc(t.Pending, func(p agents.Permission) bool { return p.Permission == e.Permission })
+		return
 	case "notice":
 		row.Kind = agents.EntryNotice
 		row.Level = e.Level
@@ -116,13 +141,17 @@ func fixtureEvent(t *agents.Transcript, e agents.Event) {
 
 // Feed the compact notification and the corresponding Core result into the normal UI consumer.
 func fixtureBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
+	applyAgentBatch(v, fixtureProjections(v, batch), now)
+}
+
+func fixtureProjections(v *agentsState, batch agents.EventBatch) agents.EventBatch {
 	batch.Projections = map[string]agents.ProjectionBatch{}
 	for _, c := range v.conversations {
 		view := *c.transcript
 		view.Entries = slices.Clone(view.Entries)
 		changed := false
 		for _, e := range batch.Events {
-			if e.Session == view.Session && e.Sequence > c.seen {
+			if e.Undecoded == nil && e.Session == view.Session && e.Sequence > c.seen {
 				fixtureEvent(&view, e.Event)
 				changed = true
 			}
@@ -140,5 +169,5 @@ func fixtureBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		}
 		batch.Projections[view.Session] = update
 	}
-	applyAgentBatch(v, batch, now)
+	return batch
 }

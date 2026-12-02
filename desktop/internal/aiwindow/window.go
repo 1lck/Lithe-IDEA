@@ -8,8 +8,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -47,6 +49,8 @@ type WindowOptions struct {
 	Record func(action string)
 	// OnClosed runs on the window thread after the window has closed.
 	OnClosed func()
+	// Store keeps how the last window was left (layoutFile); nil forgets it.
+	Store *store.Store
 }
 
 // Controller opens the AI management window and keeps at most one open: opening it again
@@ -75,7 +79,9 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 	if c.current != nil && c.current.win != nil && !c.current.win.Closed() {
 		current := c.current
 		c.mu.Unlock()
-		current.model.post(func() { current.model.show(page) })
+		if page != PageLast {
+			current.model.post(func() { current.model.show(page) })
+		}
 		current.win.Show()
 		return nil
 	}
@@ -111,6 +117,9 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 	}
 	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
 	w.model.cache = c.usage
+	layout := w.model.loadLayout()
+	w.model.restoreLayout(layout)
+	w.placement = layout.Window
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -202,6 +211,8 @@ type window struct {
 	overview overviewView
 	// controls are the date pickers and the open menu of the Usage page's filters.
 	controls usageControls
+	// placement is where the window is and its size, saved with the layout when it closes.
+	placement windowplace.Placement
 }
 
 // config is the native window's configuration: the page paints it and takes its input.
@@ -220,8 +231,6 @@ func (w *window) config() app.Config {
 	config := ui.Configure(w.page, app.Config{
 		Title:          i18n.Shared(w.lang, "desktop.aiWindow.title"),
 		Icon:           appicon.Window(),
-		Width:          windowWidth,
-		Height:         windowHeight,
 		MinWidth:       windowMinWidth,
 		MinHeight:      windowMinHeight,
 		WindowMode:     app.WindowCustomTitlebar,
@@ -230,7 +239,10 @@ func (w *window) config() app.Config {
 		Invalidator:    &w.inv,
 		OnWake:         w.model.drain,
 		OnClosed:       w.closed,
+		OnFrameChange:  w.placement.Framed,
+		OnMaximize:     func(maximized bool) { w.placement.Maximized = maximized },
 	})
+	w.placement.Apply(&config, windowWidth, windowHeight)
 	// The language and the appearance can change between two paints: the palette and the theme
 	// that follows it are chosen again before the page reads them.
 	paint := config.Paint
@@ -254,6 +266,7 @@ func (w *window) look() {
 
 // closed stops the model once the native window is gone.
 func (w *window) closed() {
+	w.model.saveLayout(w.placement)
 	w.model.close()
 	c := w.ctrl
 	c.mu.Lock()

@@ -45,7 +45,8 @@ func TestEditorPreferencesContendedSaveAcknowledgesOnlyPersistedGeometry(t *test
 	if found, err := h.store.Load(settingsFile, &saved); !found || err != nil {
 		t.Fatalf("load geometry: found=%v err=%v", found, err)
 	}
-	want := windowGeometry{width: 1600, height: 980}
+	// The headless window sits at the screen's corner, which a resize reports as its place.
+	want := windowGeometry{width: 1600, height: 980, placed: true}
 	if saved.WindowWidth != want.width || saved.WindowHeight != want.height || sessions.geometry.saved != want {
 		t.Fatalf("persisted %dx%d, acknowledged %+v; want %+v", saved.WindowWidth, saved.WindowHeight, sessions.geometry.saved, want)
 	}

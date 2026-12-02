@@ -10,13 +10,30 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
+
+func TestAgentResumedTurnKeepsItsFoldAndTiming(t *testing.T) {
+	c := sampleAgentConversation()
+	c.transcript.Entries = []agents.Entry{{Serial: 7, Turn: 1}}
+	c.folded = map[uint64]bool{1: true}
+	c.turnTimes = map[uint64]agentTurnTime{1: {}}
+	next := agents.NewTranscript("new", "p", "a")
+	const historyTurn = 1 << 62
+	next.Entries = []agents.Entry{{Serial: 7, Turn: historyTurn}, {Serial: 8, Turn: 1}}
+	c.installResumedTranscript(next)
+	_, oldTime := c.turnTimes[1]
+	_, historyTime := c.turnTimes[historyTurn]
+	if c.folded[1] || !c.folded[historyTurn] || oldTime || !historyTime {
+		t.Fatalf("turn state after resume: folds=%v times=%v", c.folded, c.turnTimes)
+	}
+}
 
 func resumeHistoryAnswers() map[string]string {
 	return map[string]string{
 		"agentSessions.list": `{"sessions":[{"agent":"dev.lithe.test.agent/sample","pluginID":"dev.lithe.test.agent","agentID":"sample","sessionID":"recorded-1","path":"/s1.jsonl","readBytes":100,"title":"Earlier work"}]}`,
 		"agentSessions.page": `{"start":0,"end":100,"messages":[{"id":"u1","role":"user","text":"Earlier question"},{"id":"a1","role":"assistant","text":"Earlier answer"}]}`,
-		"agents.projection":  `{"reset":true,"revision":1,"room":true,"rows":[{"serial":1,"kind":0,"turn":4611686018427387904,"text":"Earlier question"},{"serial":2,"kind":1,"turn":4611686018427387904,"text":"Earlier answer"}],"header":{"canPrompt":true}}`,
+		"agents.projection":  `{"session":"history-view","reset":true,"revision":1,"room":true,"rows":[{"serial":1,"kind":0,"turn":4611686018427387904,"atMs":1000,"text":"Earlier question"},{"serial":2,"kind":1,"turn":4611686018427387904,"atMs":2000,"text":"Earlier answer"}],"header":{"canPrompt":true}}`,
 		"agents.start":       `{"session":"agent-1"}`,
 		"agents.prompt":      `{"turn":1}`,
 	}
@@ -67,7 +84,7 @@ func TestAgentResumeShowsHistoryAndContinuesTheSameSession(t *testing.T) {
 		entries[0].Text != "Earlier question" || !agents.RecordedTurn(entries[0].Turn) {
 		t.Fatal("the new turn changed or accepted a historical prompt")
 	}
-	h.app.resumeRecorded(h.app.project, agent.PluginID, agent.AgentID, "recorded-1")
+	h.app.resumeRecorded(h.app.project, agent.PluginID, agent.AgentID, "recorded-1", false)
 	if len(h.app.agentsView.conversations) != 2 || fake.count("agents.start") != 1 {
 		t.Fatal("restoring an already open conversation started a duplicate session")
 	}
@@ -265,5 +282,55 @@ func TestAgentRecordViewFromStartKeepsTheMessage(t *testing.T) {
 	shown := h.app.agentsView.history.record
 	if shown == record || shown.conversation.prompt != "Half typed" {
 		t.Fatalf("View from the Start: new reader=%v prompt=%q", shown != record, shown.conversation.prompt)
+	}
+}
+
+// The History tab's viewer goes on with its session in an editor tab: Open in Editor resumes the
+// session there with its record, sends nothing, and leaves what was typed under the viewer; a
+// second click shows that conversation's tab rather than resuming the session again.
+func TestAgentRecordOpenInEditorResumesTheSessionInAnEditorTab(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Session = "agent-existing"
+	h, fake := showAgentConversationWith(t, conversation)
+	agent := conversation.agent
+	agent.Modes, agent.ReadsSessions, agent.MayReadSessions = []string{"native"}, true, true
+	h.app.agentsView.catalog = []agents.CatalogAgent{agent}
+	fake.mu.Lock()
+	fake.answers = resumeHistoryAnswers()
+	fake.mu.Unlock()
+	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+		return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
+	}
+	h.app.agentsView.pumping = true
+	record := h.app.recordViewer(&agentRecord{agent: agent.Key(), pluginID: agent.PluginID, agentID: agent.AgentID,
+		sessionID: "recorded-1", title: "Earlier work", cwd: h.app.project.root})
+	record.conversation.prompt = "a draft"
+	h.app.agentsView.history.record = record
+	h.app.chooseAgentsTab(h.app.project, agentsTabHistory)
+	h.redraw()
+	h.settle()
+
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.openInEditor"))
+	h.settleUntil("the resumed conversation", func() bool { return len(h.app.agentsView.conversations) == 2 })
+	resumed := h.app.agentsView.conversations[1]
+	h.settleUntil("the resumed conversation's record", func() bool { return len(resumed.transcript.Entries) == 2 })
+	if resumed.tab == 0 || h.app.selectedAgentTab(h.app.project.docs.group) != resumed {
+		t.Fatal("the resumed conversation is not shown in an editor tab")
+	}
+	var start agents.StartRequest
+	if starts := fake.sent("agents.start"); len(starts) != 1 || json.Unmarshal(starts[0], &start) != nil || start.Resume != "recorded-1" {
+		t.Fatalf("resume request = %s", starts)
+	}
+	if fake.count("agents.prompt") != 0 || resumed.prompt != "" {
+		t.Fatal("opening the session in an editor tab sent or moved the viewer's draft")
+	}
+	if h.app.agentsView.history.record != record || record.conversation.prompt != "a draft" {
+		t.Fatal("the viewer lost what was typed under it")
+	}
+
+	h.app.openRecordInEditor(h.app.project, record)
+	h.settle()
+	if len(h.app.agentsView.conversations) != 2 || fake.count("agents.start") != 1 {
+		t.Fatal("opening the session again started a duplicate conversation")
 	}
 }

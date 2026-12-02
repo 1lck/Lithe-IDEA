@@ -695,6 +695,23 @@
       ]
     },
     {
+      "id": "desktop.agents.reason.timedOut",
+      "description": "Reason shown in an agent failure notification when the request got no answer in time.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.eventSkipped",
+      "description": "Error notification shown once when the app receives an agent event it cannot read and skips it. {kind} is the event's protocol name, which is not translated.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "kind": "string"
+      }
+    },
+    {
       "id": "desktop.agents.reason.turnInProgress",
       "description": "Reason: the agent is still working on a turn",
       "platforms": [
@@ -2084,6 +2101,354 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.newInEditor",
+      "description": "Action that starts a new agent conversation directly in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.newSessionInEditor",
+      "description": "Action that starts a new conversation with a named agent directly in an editor tab",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.allInEditorPill",
+      "description": "Label on the sidebar conversation switcher pill when every open conversation is in an editor tab",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.allInEditor",
+      "description": "Sidebar note when every open conversation is currently in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.focusTab",
+      "description": "Tooltip of a button that switches focus to the conversation's editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.badge.history",
+      "description": "Compact badge on a recorded history conversation that has not resumed a live process yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.badge.ended",
+      "description": "Compact badge on an ended conversation in the session rail",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.continueHint",
+      "description": "Quiet composer hint on a stopped conversation that resumes when the user sends a prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.openInEditor",
+      "description": "Menu item that opens a recorded session directly in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsTitle",
+      "description": "Settings card title for background agent conversation alerts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsLabel",
+      "description": "Label of the selector choosing how background agent alerts are shown",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsHelp",
+      "description": "Info tooltip explaining the three background agent alert modes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsPanel",
+      "description": "Alert mode showing waiting status only inside the Agent panel",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsIndicators",
+      "description": "Alert mode showing quiet status dots on tabs and sidebar stripe icon",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.alertsToast",
+      "description": "Alert mode showing status dots plus toast notifications with jump action",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.attention.needsUser",
+      "description": "Short status label when a conversation waits for permission approval or a question answer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.attention.paused",
+      "description": "Short status label when a conversation has queued prompts paused",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.alert.permissionTitle",
+      "description": "Toast title when a background conversation requests permission",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.alert.questionTitle",
+      "description": "Toast title when a background conversation asks the user a question",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.alert.open",
+      "description": "Toast action button that focuses the waiting conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.alert.dismiss",
+      "description": "Toast action button that dismisses the alert",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.open",
+      "description": "Button that opens the change an agent made to a file in the diff viewer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.openFile",
+      "description": "Button and tooltip that opens a file an agent changed in the editor instead of its diff",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.showPreview",
+      "description": "Toggle in a permission request that shows the change the tool call is about to make",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.hidePreview",
+      "description": "Toggle in a permission request that hides the change preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.loading",
+      "description": "Shown while the change a tool call makes is being compared",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.truncated",
+      "description": "Note under a shortened change preview; shown and total are line counts",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "shown": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.diff.before",
+      "description": "Label of the left side of an agent change in the diff viewer: the file before the change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.diff.after",
+      "description": "Label of the right side of an agent change in the diff viewer: the file after the change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.output.showAll",
+      "description": "Button under a shortened tool output that shows all of it; lines is its line count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "lines": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.output.collapse",
+      "description": "Button under an expanded tool output that shortens it again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.output.copy",
+      "description": "Button that copies the whole output of a tool call",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.sendToAgent",
+      "description": "Editor context menu item and command that attaches the current file to an Agent conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.sendSelectionToAgent",
+      "description": "Editor context menu item and command that attaches the current file and the selected line range to an Agent conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.insertCode",
+      "description": "Tooltip and accessible name of the button on a code block of an Agent reply that inserts the code at the editor caret, replacing the selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.insertCodeUnavailable",
+      "description": "Notification when code from an Agent reply cannot be inserted because no writable file is open",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.button",
+      "description": "Button beside the attach button of the prompt card that opens a picker of workspace files to attach",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.searchPlaceholder",
+      "description": "Placeholder and label of the search field of the workspace file picker of an Agent prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.openFiles",
+      "description": "Section heading of the workspace file picker that lists the files open in the editor",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.workspaceFiles",
+      "description": "Section heading of the workspace file picker that lists files found in the workspace",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.browseSystem",
+      "description": "Row of the workspace file picker that opens the system file picker instead",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.searching",
+      "description": "Status line of the workspace file picker while the workspace is searched",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.noMatches",
+      "description": "Status line of the workspace file picker when no file matches the search",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.context.attached",
+      "description": "Tooltip of a row of the workspace file picker whose file is already attached to the prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.command.new",
+      "description": "Command palette action that starts a new Agent conversation in the Agent tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.command.newInEditor",
+      "description": "Command palette action that starts a new Agent conversation in an editor tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.command.openHistory",
+      "description": "Command palette action that opens the History tab of the Agent tool window",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2177,6 +2542,8 @@
       "desktop.agents.reason.toolNotFound": "its CLI was not found; install it or set its path in Settings",
       "desktop.agents.reason.backendUnavailable": "its plugin's backend did not start",
       "desktop.agents.reason.backendStopped": "its plugin's backend is not running",
+      "desktop.agents.reason.timedOut": "the request timed out",
+      "desktop.agents.eventSkipped": "An agent event this version cannot read ({kind}) was skipped. The conversation may be missing something; update Lithe if this keeps happening.",
       "desktop.agents.reason.turnInProgress": "the agent is still working",
       "desktop.agents.reason.sessionEnded": "the conversation has ended",
       "desktop.agents.reason.invalidResume": "this session cannot be resumed",
@@ -2355,7 +2722,54 @@
       "desktop.agents.history.filterOrder": "Sort by",
       "desktop.agents.record.continuePlaceholder": "Continue this session, {send} to send…",
       "desktop.agents.record.continuing": "Resuming the session…",
-      "desktop.agents.record.cannotContinue": "This agent cannot resume its sessions in Lithe, so this one can only be read."
+      "desktop.agents.record.cannotContinue": "This agent cannot resume its sessions in Lithe, so this one can only be read.",
+      "desktop.agents.newInEditor": "New Conversation in Editor",
+      "desktop.agents.newSessionInEditor": "New {agent} in Editor",
+      "desktop.agents.allInEditorPill": "{count} in editor",
+      "desktop.agents.allInEditor": "Open conversations are in editor tabs.",
+      "desktop.agents.focusTab": "Switch to editor tab",
+      "desktop.agents.badge.history": "History",
+      "desktop.agents.badge.ended": "Ended",
+      "desktop.agents.continueHint": "Stopped · send a message to continue",
+      "desktop.agents.history.openInEditor": "Open in Editor Tab",
+      "desktop.agents.settings.alertsTitle": "Background session alerts",
+      "desktop.agents.settings.alertsLabel": "When a session needs attention",
+      "desktop.agents.settings.alertsHelp": "Choose how Lithe signals a background conversation waiting for permission approval or your answer:\n• Agent panel only: show status only inside the Agent rail and conversation switcher.\n• Status indicators (default): also show a quiet dot on editor tabs and the Agent sidebar button.\n• Indicators and toast: also show a notification with a button to jump directly to the waiting conversation.",
+      "desktop.agents.settings.alertsPanel": "Agent panel only",
+      "desktop.agents.settings.alertsIndicators": "Status indicators (default)",
+      "desktop.agents.settings.alertsToast": "Indicators and toast",
+      "desktop.agents.attention.needsUser": "Needs attention",
+      "desktop.agents.attention.paused": "Paused",
+      "desktop.agents.alert.permissionTitle": "{agent} is waiting for permission",
+      "desktop.agents.alert.questionTitle": "{agent} needs your answer",
+      "desktop.agents.alert.open": "Review now",
+      "desktop.agents.alert.dismiss": "Dismiss",
+      "desktop.agents.diff.open": "View diff",
+      "desktop.agents.diff.openFile": "Open file",
+      "desktop.agents.diff.showPreview": "Show diff",
+      "desktop.agents.diff.hidePreview": "Hide diff",
+      "desktop.agents.diff.loading": "Computing diff…",
+      "desktop.agents.diff.truncated": "Showing first {shown} of {total} changed lines",
+      "desktop.agents.diff.before": "Before",
+      "desktop.agents.diff.after": "After",
+      "desktop.agents.output.showAll": "Show full output ({lines} lines)",
+      "desktop.agents.output.collapse": "Collapse output",
+      "desktop.agents.output.copy": "Copy output",
+      "desktop.agents.sendToAgent": "Add to Agent",
+      "desktop.agents.sendSelectionToAgent": "Add Selection to Agent",
+      "desktop.agents.insertCode": "Insert at cursor",
+      "desktop.agents.insertCodeUnavailable": "Open a writable file to insert code.",
+      "desktop.agents.context.button": "Add workspace file",
+      "desktop.agents.context.searchPlaceholder": "Search workspace files…",
+      "desktop.agents.context.openFiles": "Open files",
+      "desktop.agents.context.workspaceFiles": "Workspace files",
+      "desktop.agents.context.browseSystem": "Choose from computer…",
+      "desktop.agents.context.searching": "Searching…",
+      "desktop.agents.context.noMatches": "No matching files",
+      "desktop.agents.context.attached": "Attached",
+      "desktop.agents.command.new": "New Agent Conversation",
+      "desktop.agents.command.newInEditor": "New Agent Conversation in Editor",
+      "desktop.agents.command.openHistory": "Open Agent History"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2447,6 +2861,8 @@
       "desktop.agents.reason.toolNotFound": "找不到它的 CLI；请先安装，或在设置中指定路径",
       "desktop.agents.reason.backendUnavailable": "插件后端未能启动",
       "desktop.agents.reason.backendStopped": "插件后端未运行",
+      "desktop.agents.reason.timedOut": "请求超时",
+      "desktop.agents.eventSkipped": "收到一条当前版本无法读取的 Agent 事件（{kind}），已跳过。对话内容可能不完整；如果反复出现，请更新 Lithe。",
       "desktop.agents.reason.turnInProgress": "Agent 仍在处理",
       "desktop.agents.reason.sessionEnded": "对话已结束",
       "desktop.agents.reason.invalidResume": "无法恢复这个会话",
@@ -2625,7 +3041,54 @@
       "desktop.agents.history.filterOrder": "排序",
       "desktop.agents.record.continuePlaceholder": "继续这个会话，{send} 发送…",
       "desktop.agents.record.continuing": "正在继续会话…",
-      "desktop.agents.record.cannotContinue": "这个 Agent 不支持在 Lithe 中继续会话，只能查看。"
+      "desktop.agents.record.cannotContinue": "这个 Agent 不支持在 Lithe 中继续会话，只能查看。",
+      "desktop.agents.newInEditor": "在编辑器中新建对话",
+      "desktop.agents.newSessionInEditor": "在编辑器中新建 {agent} 对话",
+      "desktop.agents.allInEditorPill": "{count} 个在编辑器中",
+      "desktop.agents.allInEditor": "当前打开的对话都在编辑器标签页中。",
+      "desktop.agents.focusTab": "切换到编辑器标签页",
+      "desktop.agents.badge.history": "历史",
+      "desktop.agents.badge.ended": "已结束",
+      "desktop.agents.continueHint": "已结束 · 发送消息即可继续",
+      "desktop.agents.history.openInEditor": "在编辑器标签页中打开",
+      "desktop.agents.settings.alertsTitle": "后台会话提醒",
+      "desktop.agents.settings.alertsLabel": "会话需要处理时",
+      "desktop.agents.settings.alertsHelp": "选择后台会话等待权限审批或等待回答问题时的提醒方式：\n• 仅 Agent 面板内：只在编辑器左栏会话列表与侧栏切换菜单中显示状态。\n• 工作台状态点（默认）：同时在编辑器标签页与右侧 Agent 工具栏图标上显示静默提示点。\n• 状态点并弹出通知：额外弹出带「前往处理」按钮的轻量通知，一键跳到对应会话。",
+      "desktop.agents.settings.alertsPanel": "仅 Agent 面板内",
+      "desktop.agents.settings.alertsIndicators": "工作台状态点（默认）",
+      "desktop.agents.settings.alertsToast": "状态点并弹出通知",
+      "desktop.agents.attention.needsUser": "待处理",
+      "desktop.agents.attention.paused": "已暂停",
+      "desktop.agents.alert.permissionTitle": "{agent} 正在等待权限审批",
+      "desktop.agents.alert.questionTitle": "{agent} 正在等待你回答问题",
+      "desktop.agents.alert.open": "前往处理",
+      "desktop.agents.alert.dismiss": "忽略",
+      "desktop.agents.diff.open": "查看差异",
+      "desktop.agents.diff.openFile": "打开文件",
+      "desktop.agents.diff.showPreview": "查看变更",
+      "desktop.agents.diff.hidePreview": "收起变更",
+      "desktop.agents.diff.loading": "正在计算差异…",
+      "desktop.agents.diff.truncated": "已显示前 {shown} 行（共 {total} 行变更）",
+      "desktop.agents.diff.before": "修改前",
+      "desktop.agents.diff.after": "修改后",
+      "desktop.agents.output.showAll": "展开完整输出（共 {lines} 行）",
+      "desktop.agents.output.collapse": "收起输出",
+      "desktop.agents.output.copy": "复制输出",
+      "desktop.agents.sendToAgent": "添加到 Agent",
+      "desktop.agents.sendSelectionToAgent": "添加选中代码到 Agent",
+      "desktop.agents.insertCode": "插入到光标处",
+      "desktop.agents.insertCodeUnavailable": "请先打开可写文件后再插入代码。",
+      "desktop.agents.context.button": "添加工作区文件",
+      "desktop.agents.context.searchPlaceholder": "搜索工作区文件…",
+      "desktop.agents.context.openFiles": "已打开文件",
+      "desktop.agents.context.workspaceFiles": "工作区文件",
+      "desktop.agents.context.browseSystem": "从电脑选择文件…",
+      "desktop.agents.context.searching": "搜索中…",
+      "desktop.agents.context.noMatches": "没有匹配的文件",
+      "desktop.agents.context.attached": "已添加",
+      "desktop.agents.command.new": "新建 Agent 对话",
+      "desktop.agents.command.newInEditor": "在编辑器中新建 Agent 对话",
+      "desktop.agents.command.openHistory": "打开 Agent 历史记录"
     }
   }
 }
