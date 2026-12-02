@@ -23,6 +23,8 @@ const MaxEntryBytes = 256 << 10
 
 // Entry is one row of a transcript.
 type Entry struct {
+	// Recorded marks rows read from disk, including after the CLI is resumed.
+	Recorded  bool
 	Retryable bool
 	Kind      EntryKind
 	Turn      uint64
@@ -78,8 +80,9 @@ type Usage struct {
 
 // Exit is how the session ended.
 type Exit struct {
-	Reason   string
-	ExitCode *int
+	StderrTail string
+	Reason     string
+	ExitCode   *int
 }
 
 // Transcript is the presentation copy of one bounded Core view. Pending input
@@ -114,11 +117,11 @@ func (t *Transcript) Setting(category string) *ConfigOption {
 	return nil
 }
 
-// ToolCall is the entry of the tool call the backend named id, nil when the transcript holds
+// ToolCall is the entry of the tool call the backend named id in turn, nil when the transcript holds
 // none, such as one dropped to keep the bounds.
-func (t *Transcript) ToolCall(id string) *Entry {
+func (t *Transcript) ToolCall(turn uint64, id string) *Entry {
 	for i := range t.Entries {
-		if t.Entries[i].Kind == EntryTool && t.Entries[i].ID == id && id != "" {
+		if t.Entries[i].Kind == EntryTool && t.Entries[i].Turn == turn && t.Entries[i].ID == id && id != "" {
 			return &t.Entries[i]
 		}
 	}

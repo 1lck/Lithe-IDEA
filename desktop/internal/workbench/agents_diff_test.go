@@ -26,7 +26,7 @@ func agentTurnWith(conversation *agentConversation, events ...agents.Event) {
 func awaitAgentDiff(h *harness, conversation *agentConversation, id string) *agentEntryDiff {
 	h.t.Helper()
 	h.redraw()
-	call := conversation.transcript.ToolCall(id)
+	call := conversation.transcript.ToolCall(1, id)
 	if call == nil {
 		h.t.Fatalf("no tool call %q", id)
 	}
@@ -75,7 +75,7 @@ func TestAgentToolDiffPreviewAndPermissionCardShowComputedDiff(t *testing.T) {
 
 	fixtureEvent(conversation.transcript, agents.Event{Kind: "permissionDecided", Turn: 1, Permission: "p1", Option: "allow"})
 	fixtureEvent(conversation.transcript, agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "edit", Status: "completed", Title: "Edit cart.go", Diff: diff})
-	conversation.toggleExpanded(conversation.transcript.ToolCall("t1").Serial)
+	conversation.toggleExpanded(conversation.transcript.ToolCall(1, "t1").Serial)
 	h.redraw()
 	for _, want := range []string{"View diff", "return 1", "return 2"} {
 		if !h.shows(want) {
@@ -152,7 +152,7 @@ func TestAgentToolOutputProgressiveExpandAndCopy(t *testing.T) {
 	agentTurnWith(conversation,
 		agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "other", Status: "completed", Title: "Collect the log", Output: output},
 	)
-	serial := conversation.transcript.ToolCall("t1").Serial
+	serial := conversation.transcript.ToolCall(1, "t1").Serial
 	conversation.toggleExpanded(serial)
 	h, _ := showAgentConversationWith(t, conversation)
 

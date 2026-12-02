@@ -40,7 +40,7 @@ func fixtureEvent(t *agents.Transcript, e agents.Event) {
 		row.Output = e.Output
 		row.Locations = e.Locations
 		row.Diff = e.Diff
-		if old := t.ToolCall(e.ToolCallID); old != nil && e.ToolCallID != "" {
+		if old := t.ToolCall(e.Turn, e.ToolCallID); old != nil && e.ToolCallID != "" {
 			row.Serial = old.Serial
 			*old = row
 			return

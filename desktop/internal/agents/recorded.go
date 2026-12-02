@@ -10,6 +10,6 @@ func RecordedTurn(turn uint64) bool { return turn >= recordTurnFloor }
 // HideHistory stops displaying revoked records before the asynchronous Core purge completes.
 func (t *Transcript) HideHistory(ticket uint64) {
 	t.minimumTicket = ticket
-	t.Entries = slices.DeleteFunc(t.Entries, func(e Entry) bool { return RecordedTurn(e.Turn) })
+	t.Entries = slices.DeleteFunc(t.Entries, func(e Entry) bool { return e.Recorded })
 	t.Files = ProjectedFiles{}
 }

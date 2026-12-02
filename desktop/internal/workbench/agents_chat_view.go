@@ -1276,6 +1276,13 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 	lang := a.language()
 	tones := a.agentTones()
 	if !t.Live() {
+		exit := t.Exit
+		if diagnostic := strings.TrimSpace(exit.StderrTail); diagnostic != "" && (exit.Reason == "failed" || (exit.ExitCode != nil && *exit.ExitCode != 0)) {
+			part := c.Part("exit-diagnostic")
+			ui.Row(part).FillWidth().Shrink(0).Hit(ui.ID(part), diagnostic).Tooltip(diagnostic).Children(func() {
+				ui.Text(c, lastLines(diagnostic, 1)).Ellipsis().FillWidth().Color(a.colors.Warning)
+			})
+		}
 		if a.canContinueDormant(conversation) {
 			a.agentDormantPromptCard(c, p, conversation, wide, planDocked)
 			return

@@ -219,6 +219,24 @@ func TestSyncDecodesCoresAnswer(t *testing.T) {
 	}
 }
 
+// A new CLI may use the same IDs as earlier calls. Permission previews must only
+// show a change reported for the requested turn, even before its tool row arrives.
+func TestToolCallMatchesTheRequestedTurn(t *testing.T) {
+	view := NewTranscript("live", "p", "a")
+	view.Entries = []Entry{
+		{Kind: EntryTool, Turn: recordTurnFloor + 1, ID: "edit", Recorded: true},
+		{Kind: EntryTool, Turn: recordTurnFloor + 2, ID: "edit"},
+		{Kind: EntryTool, Turn: 1, ID: "edit"},
+	}
+	if view.ToolCall(1, "edit") != &view.Entries[2] || view.ToolCall(2, "edit") != nil {
+		t.Fatal("permission used an earlier tool call")
+	}
+	view.HideHistory(1)
+	if len(view.Entries) != 2 || view.Entries[0].Turn != recordTurnFloor+2 {
+		t.Fatalf("revocation removed a retained live turn: %+v", view.Entries)
+	}
+}
+
 func TestTranscriptInstallsToolDiff(t *testing.T) {
 	kernel := &fakeCore{answers: map[string]string{"agents.projection": `{"reset":true,"revision":1,"rows":[{"kind":3,"serial":1,"id":"a","diff":{"path":"a.txt","oldText":"","newText":"updated"}},{"kind":3,"serial":2,"id":"b","diff":{"path":"b.txt","newText":"created"}}]}`}}
 	update, err := NewClient(kernel).ReadProjection(context.Background(), "agent", 0)
@@ -229,7 +247,7 @@ func TestTranscriptInstallsToolDiff(t *testing.T) {
 	if !view.Install(update) {
 		t.Fatal("projection rejected")
 	}
-	changed, created := view.ToolCall("a").Diff, view.ToolCall("b").Diff
+	changed, created := view.ToolCall(0, "a").Diff, view.ToolCall(0, "b").Diff
 	if changed == nil || changed.OldText == nil || *changed.OldText != "" || changed.NewText != "updated" || created == nil || created.OldText != nil || created.NewText != "created" {
 		t.Fatalf("tool diffs: %+v %+v", changed, created)
 	}

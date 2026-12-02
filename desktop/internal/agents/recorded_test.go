@@ -63,7 +63,7 @@ func TestAppendRecordedFoldsTurnsLikeALiveSession(t *testing.T) {
 	if legacy := entries[5]; legacy.Status != "completed" || legacy.Title != "Read" || legacy.Output != "legacy output" {
 		t.Fatalf("legacy = %+v", legacy)
 	}
-	if transcript.ToolCall("c1") == nil {
+	if transcript.ToolCall(first, "c1") == nil {
 		t.Fatal("the call is not indexed")
 	}
 }
@@ -97,7 +97,7 @@ func TestPrependRecordedJoinsACallToItsResultAcrossPages(t *testing.T) {
 			t.Fatalf("the earlier page's turn does not continue: %+v", entries)
 		}
 	}
-	if transcript.ToolCall("c1") != &transcript.Entries[2] {
+	if transcript.ToolCall(turn, "c1") != &transcript.Entries[2] {
 		t.Fatal("the call is not reindexed")
 	}
 	seen := map[uint64]bool{}

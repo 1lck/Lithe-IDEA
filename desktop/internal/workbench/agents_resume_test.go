@@ -33,7 +33,7 @@ func resumeHistoryAnswers() map[string]string {
 	return map[string]string{
 		"agentSessions.list": `{"sessions":[{"agent":"dev.lithe.test.agent/sample","pluginID":"dev.lithe.test.agent","agentID":"sample","sessionID":"recorded-1","path":"/s1.jsonl","readBytes":100,"title":"Earlier work"}]}`,
 		"agentSessions.page": `{"start":0,"end":100,"messages":[{"id":"u1","role":"user","text":"Earlier question"},{"id":"a1","role":"assistant","text":"Earlier answer"}]}`,
-		"agents.projection":  `{"session":"history-view","reset":true,"revision":1,"room":true,"rows":[{"serial":1,"kind":0,"turn":4611686018427387904,"atMs":1000,"text":"Earlier question"},{"serial":2,"kind":1,"turn":4611686018427387904,"atMs":2000,"text":"Earlier answer"}],"header":{"canPrompt":true}}`,
+		"agents.projection":  `{"session":"history-view","reset":true,"revision":1,"room":true,"rows":[{"serial":1,"kind":0,"turn":4611686018427387904,"recorded":true,"atMs":1000,"text":"Earlier question"},{"serial":2,"kind":1,"turn":4611686018427387904,"recorded":true,"atMs":2000,"text":"Earlier answer"}],"header":{"canPrompt":true}}`,
 		"agents.start":       `{"session":"agent-1"}`,
 		"agents.prompt":      `{"turn":1}`,
 	}

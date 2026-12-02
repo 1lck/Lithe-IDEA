@@ -753,3 +753,12 @@ func TestAgentFilePathsResolveRelativeToTheSessionsDirectory(t *testing.T) {
 	}
 
 }
+
+func TestAgentFailedExitShowsLastDiagnosticLine(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Exit = &agents.Exit{Reason: "failed", StderrTail: "starting transport\nupstream connection closed\n"}
+	h := showAgentConversation(t, conversation)
+	if !h.shows("upstream connection closed") {
+		t.Fatal("the failed process diagnostic is missing from the conversation")
+	}
+}
