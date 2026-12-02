@@ -536,6 +536,10 @@ func (w *window) overlays(c ui.C) {
 	switch w.model.page {
 	case PageLibrary:
 		w.libraryOverlays(c)
+	case PageProviders, PageAgents:
+		// The Agents page restores an agent's configuration as the Providers page does, behind the
+		// same confirmation.
+		w.providersOverlays(c)
 	}
 }
 
@@ -547,9 +551,9 @@ func (m *Model) busy() bool {
 	case PageLibrary:
 		return m.library.loading
 	case PageAgents:
-		return m.agentsPage.loading || m.library.loading
+		return m.agentsPage.loading || m.library.loading || m.providers.loading
 	case PageProviders:
-		return m.providers.loading
+		return m.providers.loading || m.providers.usageLoading()
 	}
 	return m.sessions.loading
 }

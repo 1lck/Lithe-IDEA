@@ -63,7 +63,7 @@ func (w *window) libraryPage(c ui.C) {
 		w.errorBanner(c.Part("error"), l.err, w.model.loadLibrary)
 	}
 	if l.notice != "" {
-		w.noticeBanner(c.Part("notice"), l.notice)
+		w.noticeBanner(c.Part("notice"), l.notice, func() { l.notice = "" })
 	}
 	if !l.answered {
 		if l.loading {
@@ -89,13 +89,13 @@ func (w *window) libraryPage(c ui.C) {
 }
 
 // noticeBanner says why the latest change failed, by its code, with a button that puts it away.
-func (w *window) noticeBanner(c ui.C, code string) {
+func (w *window) noticeBanner(c ui.C, code string, dismiss func()) {
 	p := &w.pal
 	ui.Row(c).FillWidth().PadSides(6, 6, 6, 12).Gap(8).Radius(10).Background(p.redSoft).Items(ui.Center).Children(func() {
 		ui.Icon(c, icons.CircleAlert).Size(14, 14).Color(p.red).Shrink(0)
 		ui.Wrap(c, w.failureText(code)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
 		if w.iconButton(c.Part("dismiss"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.dismiss"), false) {
-			c.After(func() { w.model.library.notice = "" })
+			c.After(dismiss)
 		}
 	})
 }
@@ -274,12 +274,10 @@ func firstLine(text string) string {
 // go in: on, off, in conflict with the agent's own, or not usable, with why in its tooltip; then
 // All, which puts the item in every agent that can take it, or takes it out of all of them once
 // every one has it. An agent whose plugin does not ask to change its files has none; the note over
-// the page names it. name is what the item is named by in a change (a hook's ID). It says whether
-// the pointer or the keyboard is on one of the switches.
-func (w *window) chips(c ui.C, category itemCategory, name, item string, states map[string]string, click func(agent, state string)) bool {
+// the page names it. name is what the item is named by in a change (a hook's ID).
+func (w *window) chips(c ui.C, category itemCategory, name, item string, states map[string]string, click func(agent, state string)) {
 	p := &w.pal
 	l := &w.model.library
-	hot := false
 	shown := 0
 	for _, agent := range l.view.Agents {
 		if chipShown(category, agent) {
@@ -287,7 +285,7 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 		}
 	}
 	if shown == 0 {
-		return false
+		return
 	}
 	ui.Row(c).Shrink(0).Height(chipSize+6).PadX(3).Gap(2).Radius(9).Border(1, p.line).Background(p.card2).Items(ui.Center).Children(func() {
 		for i, agent := range l.view.Agents {
@@ -297,7 +295,6 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 			state := states[agent.Agent]
 			tip, usable := w.chipTip(category, agent, state)
 			chip := w.chip(c.KeyInt(i), agent.Agent, state, tip, !usable || l.busy(item))
-			hot = hot || active(chip)
 			if chip.Clicked() {
 				key := agent.Agent
 				c.After(func() { click(key, state) })
@@ -323,12 +320,10 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 				text.Color(p.faint)
 			}
 		})
-		hot = hot || active(all)
 		if all.Clicked() {
 			c.After(func() { w.model.applyAll(item, changes) })
 		}
 	})
-	return hot
 }
 
 // chipShown says an agent has a switch on the rows of category: its plugin may change its files
@@ -447,17 +442,27 @@ func (w *window) serversTab(c ui.C) {
 		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.servers.emptyText"), add)
 	} else {
-		w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), count(uint64(len(servers))), add)
-		w.card(c).Children(func() {
-			for i, server := range servers {
-				ui.Column(c.Key(server.Name)).FillWidth().Children(func() {
-					if i > 0 {
-						w.rule(c)
-					}
-					w.serverRow(c, server)
-				})
-			}
-		})
+		var keys []string
+		if l.filtered() {
+			keys = l.view.Matches.MCPServers
+		}
+		shown := matched(servers, func(server agents.LibraryServer) string { return server.Name }, keys, l.filtered())
+		w.libraryFilterBar(c)
+		w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), add)
+		if len(shown) == 0 {
+			w.noMatches(c)
+		} else {
+			w.card(c).Children(func() {
+				for i, server := range shown {
+					ui.Column(c.Key(server.Name)).FillWidth().Children(func() {
+						if i > 0 {
+							w.rule(c)
+						}
+						w.serverRow(c, server)
+					})
+				}
+			})
+		}
 	}
 	w.foundServers(c)
 }
@@ -476,7 +481,8 @@ func (w *window) serverRow(c ui.C, server agents.LibraryServer) {
 	l := &w.model.library
 	name := server.Name
 	item := "server:" + name
-	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 6).Gap(8).Items(ui.Center).Children(func() {
+	row := hoverRow(c, ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 6).Gap(8).Items(ui.Center))
+	row.Children(func() {
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.edit", map[string]string{"name": name})
 		open := w.itemOpen(c.Part("open"), name)
 		open.Children(func() {
@@ -484,12 +490,14 @@ func (w *window) serverRow(c ui.C, server agents.LibraryServer) {
 			w.itemText(c, name, func() { w.tag(c, w.transportName(server.Transport), tagFaint) },
 				w.serverLine(server.Transport, server.Command, server.Args, server.URL), true)
 		})
-		hot := w.chips(c.Part("agents"), categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
+		w.chips(c.Part("agents"), categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
 			w.serverChip(name, agent, state)
 		})
-		edit := w.rowButton(c.Part("edit"), icons.Pencil, label, false)
-		remove := w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
-		revealOn(hot || active(open) || active(edit) || active(remove), edit, remove)
+		var edit, remove ui.Box
+		reveal(c.Part("actions"), row).Children(func() {
+			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
+			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+		})
 		if open.Clicked() || edit.Clicked() {
 			c.After(func() { w.model.openServer(name) })
 		}
@@ -1012,17 +1020,27 @@ func (w *window) skillsTab(c ui.C) {
 		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyText"), add)
 	} else {
-		w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), count(uint64(len(skills))), add)
-		w.card(c).Children(func() {
-			for i, skill := range skills {
-				ui.Column(c.Key(skill.Name)).FillWidth().Children(func() {
-					if i > 0 {
-						w.rule(c)
-					}
-					w.skillRow(c, skill)
-				})
-			}
-		})
+		var keys []string
+		if l.filtered() {
+			keys = l.view.Matches.Skills
+		}
+		shown := matched(skills, func(skill agents.LibrarySkill) string { return skill.Name }, keys, l.filtered())
+		w.libraryFilterBar(c)
+		w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(skills), l.filtered()), add)
+		if len(shown) == 0 {
+			w.noMatches(c)
+		} else {
+			w.card(c).Children(func() {
+				for i, skill := range shown {
+					ui.Column(c.Key(skill.Name)).FillWidth().Children(func() {
+						if i > 0 {
+							w.rule(c)
+						}
+						w.skillRow(c, skill)
+					})
+				}
+			})
+		}
 	}
 	w.foundSkills(c)
 }
@@ -1034,18 +1052,21 @@ func (w *window) skillRow(c ui.C, skill agents.LibrarySkill) {
 	l := &w.model.library
 	name := skill.Name
 	item := "skill:" + name
-	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 14).Gap(12).Items(ui.Center).Children(func() {
+	row := hoverRow(c, ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 14).Gap(12).Items(ui.Center))
+	row.Children(func() {
 		w.glyph(c, icons.Sparkles)
 		description := skill.Description
 		if description == "" {
 			description = i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")
 		}
 		w.itemText(c, name, nil, description, false)
-		hot := w.chips(c.Part("agents"), categorySkills, name, item, skill.Agents, func(agent, state string) {
+		w.chips(c.Part("agents"), categorySkills, name, item, skill.Agents, func(agent, state string) {
 			w.model.toggleSkill(name, agent, state)
 		})
-		remove := w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
-		revealOn(hot || active(remove), remove)
+		var remove ui.Box
+		reveal(c.Part("actions"), row).Children(func() {
+			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+		})
 		if remove.Clicked() {
 			on := w.agentLabels(agentsWith(skill.Agents, agents.ItemOn))
 			c.After(func() {
@@ -1144,17 +1165,27 @@ func (w *window) hooksTab(c ui.C) {
 		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.emptyText"), add)
 	} else {
-		w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), count(uint64(len(hooks))), add)
-		w.card(c).Children(func() {
-			for i, hook := range hooks {
-				ui.Column(c.Key(hook.ID)).FillWidth().Children(func() {
-					if i > 0 {
-						w.rule(c)
-					}
-					w.hookRow(c, hook)
-				})
-			}
-		})
+		var keys []string
+		if l.filtered() {
+			keys = l.view.Matches.Hooks
+		}
+		shown := matched(hooks, func(hook agents.LibraryHook) string { return hook.ID }, keys, l.filtered())
+		w.libraryFilterBar(c)
+		w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(hooks), l.filtered()), add)
+		if len(shown) == 0 {
+			w.noMatches(c)
+		} else {
+			w.card(c).Children(func() {
+				for i, hook := range shown {
+					ui.Column(c.Key(hook.ID)).FillWidth().Children(func() {
+						if i > 0 {
+							w.rule(c)
+						}
+						w.hookRow(c, hook)
+					})
+				}
+			})
+		}
 	}
 	w.foundHooks(c)
 }
@@ -1175,19 +1206,22 @@ func (w *window) hookRow(c ui.C, hook agents.LibraryHook) {
 	l := &w.model.library
 	id := hook.ID
 	item := "hook:" + id
-	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 6).Gap(8).Items(ui.Center).Children(func() {
+	row := hoverRow(c, ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 6).Gap(8).Items(ui.Center))
+	row.Children(func() {
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.edit", map[string]string{"event": hook.Event})
 		open := w.itemOpen(c.Part("open"), hook.Event)
 		open.Children(func() {
 			w.glyph(c, icons.Webhook)
 			w.itemText(c, hook.Event, func() { w.hookTags(c, hook.Matcher, hook.TimeoutSeconds) }, w.homeText(hook.Command), true)
 		})
-		hot := w.chips(c.Part("agents"), categoryHooks, id, item, l.view.States.Hooks[id], func(agent, state string) {
+		w.chips(c.Part("agents"), categoryHooks, id, item, l.view.States.Hooks[id], func(agent, state string) {
 			w.model.toggleHook(id, agent, state)
 		})
-		edit := w.rowButton(c.Part("edit"), icons.Pencil, label, false)
-		remove := w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
-		revealOn(hot || active(open) || active(edit) || active(remove), edit, remove)
+		var edit, remove ui.Box
+		reveal(c.Part("actions"), row).Children(func() {
+			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
+			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+		})
 		if open.Clicked() || edit.Clicked() {
 			c.After(func() { w.model.openHook(id) })
 		}

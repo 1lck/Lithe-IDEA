@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -14,13 +15,17 @@ const agentRowHeight = 76
 
 // agentsPage lists the agents of the catalog: what their plugins declare, what the user granted,
 // how many of the library's items each holds and where its files are, and its requests of the
-// last 30 days. A model, an account or a version shows nowhere: no plugin reports one yet (#2511).
+// last 30 days, with the CLI version, model, provider and account its plugin reports.
 func (w *window) agentsPage(c ui.C) {
 	m := w.model
 	s := &m.agentsPage
 	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.intro"))
 	if s.err != "" {
 		w.errorBanner(c.Part("error"), s.err, func() { m.loadAgentsPage(true) })
+	}
+	if p := &m.providers; p.notice != "" {
+		// A restore started here that Core refused.
+		w.noticeBanner(c.Part("notice"), p.notice, func() { p.notice = "" })
 	}
 	list := m.agents()
 	if len(list) == 0 {
@@ -47,7 +52,6 @@ func (w *window) agentsPage(c ui.C) {
 			w.agentRow(c.Key(agent.Key), agent, summary, used)
 		}
 	})
-	w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.note"))
 }
 
 // agentRow is one agent of the Agents page.
@@ -71,6 +75,10 @@ func (w *window) agentRow(c ui.C, agent Agent, summary agents.Summary, used bool
 				origin = agent.Tool + " · " + agent.PluginID
 			}
 			ui.Text(c, origin).Mono().FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
+			w.agentRuntime(c.Part("runtime"), agent.Key)
+			if reported, ok := w.model.providers.providersAgent(agent.Key); ok && reported.ReadError == "" {
+				w.backupLine(c.Part("backup"), reported, 0)
+			}
 			w.agentConfiguration(c, agent.Key)
 		})
 		ui.Column(c).Shrink(0).Gap(4).Items(ui.End).Children(func() {
@@ -110,6 +118,35 @@ func (w *window) agentTags(c ui.C, agent Agent) {
 			w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.updatable"), tagPlain)
 		}
 	})
+}
+
+// agentRuntime is the line that says which CLI version, model, provider and account the agent of
+// key uses, of the parts its plugin reports; it shows nothing when it reports none.
+func (w *window) agentRuntime(c ui.C, key string) {
+	agent, ok := w.model.providers.providersAgent(key)
+	if !ok || agent.ReadError != "" {
+		return
+	}
+	var parts []string
+	if agent.CLIVersion != "" {
+		parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.cli", map[string]string{"value": agent.CLIVersion}))
+	}
+	if agent.Model != nil && agent.Model.ID != "" {
+		parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.model", map[string]string{"value": agent.Model.ID}))
+	}
+	if agent.Provider != nil {
+		if name := providerName(*agent.Provider); name != "" {
+			parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.provider", map[string]string{"value": name}))
+		}
+	}
+	if agent.Account != nil && agent.Account.Label != "" {
+		parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.account", map[string]string{"value": agent.Account.Label}))
+	}
+	if len(parts) == 0 {
+		return
+	}
+	text := strings.Join(parts, " · ")
+	ui.Text(c, text).FontSize(12).Color(w.pal.fg2).Ellipsis().FillWidth().Hit(ui.ID(c), text).Tooltip(text)
 }
 
 // agentConfiguration is the line that says how many of the library's items the agent of key
