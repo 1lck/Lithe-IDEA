@@ -515,6 +515,19 @@ type RecordedMessage struct {
 	Locations []ToolLocation `json:"locations,omitempty"`
 }
 
+// UsageCalendar describes the local days covered by an overview.
+type UsageCalendar struct {
+	TodayMs       int64            `json:"todayMs"`
+	InitialOffset int              `json:"initialOffset"`
+	Offsets       []CalendarOffset `json:"offsets,omitempty"`
+}
+
+// CalendarOffset begins a new UTC offset at an absolute time.
+type CalendarOffset struct {
+	AtMs    int64 `json:"atMs"`
+	Seconds int   `json:"seconds"`
+}
+
 // StatsQuery is agentSessions.stats' payload. GroupBy is hour, day, agent, model, provider,
 // modelProvider, session, cwd or all (every call as one group, for the figures that do not add up
 // across groups). SplitBy, when set, splits each group further by agent, model, provider or
@@ -526,24 +539,27 @@ type RecordedMessage struct {
 // Detail adds each group's median output speed and average first-token time. HourAnchorMs aligns
 // the hours of GroupBy "hour".
 type StatsQuery struct {
-	Agents           []string `json:"agents,omitempty"`
-	SessionID        string   `json:"sessionID,omitempty"`
-	SinceMs          int64    `json:"sinceMs,omitempty"`
-	UntilMs          int64    `json:"untilMs,omitempty"`
-	GroupBy          string   `json:"groupBy"`
-	SplitBy          string   `json:"splitBy,omitempty"`
-	UTCOffsetSeconds int      `json:"utcOffsetSeconds"`
-	HourAnchorMs     int64    `json:"hourAnchorMs,omitempty"`
-	Models           []string `json:"models,omitempty"`
-	Providers        []string `json:"providers,omitempty"`
-	Failed           *bool    `json:"failed,omitempty"`
-	Search           string   `json:"search,omitempty"`
-	Detail           bool     `json:"detail,omitempty"`
+	Overview         *UsageCalendar `json:"overview,omitempty"`
+	Agents           []string       `json:"agents,omitempty"`
+	SessionID        string         `json:"sessionID,omitempty"`
+	SinceMs          int64          `json:"sinceMs,omitempty"`
+	UntilMs          int64          `json:"untilMs,omitempty"`
+	GroupBy          string         `json:"groupBy"`
+	SplitBy          string         `json:"splitBy,omitempty"`
+	UTCOffsetSeconds int            `json:"utcOffsetSeconds"`
+	HourAnchorMs     int64          `json:"hourAnchorMs,omitempty"`
+	Models           []string       `json:"models,omitempty"`
+	Providers        []string       `json:"providers,omitempty"`
+	Failed           *bool          `json:"failed,omitempty"`
+	Search           string         `json:"search,omitempty"`
+	Detail           bool           `json:"detail,omitempty"`
 }
 
 // Stats is agentSessions.stats' answer. Speeds ranks the models of the same calls by median
 // output speed, fastest first.
 type Stats struct {
+	Groups     []Summary      `json:"groups,omitempty"`
+	Series     []Summary      `json:"series,omitempty"`
 	Summaries  []Summary      `json:"summaries"`
 	Speeds     []SpeedRank    `json:"speeds,omitempty"`
 	RateLimits []RateSnapshot `json:"rateLimits"`

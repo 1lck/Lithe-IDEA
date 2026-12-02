@@ -59,9 +59,6 @@ func TestForgottenRecordsLeaveNeitherTheCacheNorTheTabsOfTheUsagePage(t *testing
 	if _, ok := cache.sessions.get(period7d, clock.now()); ok {
 		t.Fatal("the cache still holds the forgotten sessions")
 	}
-	if plan := cache.days.plan("", 0, clock.now()); !plan.full {
-		t.Fatal("the cache still holds the forgotten days")
-	}
 	u := &m.usage
 	if u.overview.calls != 0 || len(u.overview.groups) != 0 || len(u.overview.slots) != 0 || u.overview.loaded {
 		t.Fatalf("the overview shows the forgotten requests: %d calls, %d groups, loaded %v", u.overview.calls, len(u.overview.groups), u.overview.loaded)
@@ -191,7 +188,6 @@ func TestControllerForgetRecordsEmptiesTheCacheWithNoWindowOpen(t *testing.T) {
 	c.usage.overview.put(period7d, clock.now(), overviewContent{calls: 9})
 	c.usage.requests.put(period7d, clock.now(), requestsContent{calls: 9})
 	c.usage.sessions.put(period7d, clock.now(), usageSessionsContent{priced: true})
-	c.usage.days.merge(c.usage.days.plan("", 0, clock.now()), clock.now(), nil, nil)
 
 	c.ForgetRecords()
 
@@ -203,8 +199,5 @@ func TestControllerForgetRecordsEmptiesTheCacheWithNoWindowOpen(t *testing.T) {
 	}
 	if _, ok := c.usage.sessions.get(period7d, clock.now()); ok {
 		t.Fatal("the sessions were kept")
-	}
-	if plan := c.usage.days.plan("", 0, clock.now()); !plan.full {
-		t.Fatal("the days were kept")
 	}
 }

@@ -81,6 +81,19 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	if err := f.failure("Stats"); err != nil {
 		return agents.Stats{}, err
 	}
+	if query.Overview == nil {
+		return f.statsProjection(query), nil
+	}
+	series := f.statsProjection(query)
+	query.GroupBy, query.SplitBy = query.SplitBy, ""
+	groups := f.statsProjection(query)
+	query.GroupBy = "all"
+	all := f.statsProjection(query)
+	all.Series, all.Groups = series.Summaries, groups.Summaries
+	return all, nil
+}
+
+func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 	zone := time.FixedZone("query", query.UTCOffsetSeconds)
 	type groupID struct{ key, split agents.GroupKey }
 	var order []groupID
@@ -88,6 +101,16 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
 		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
 			continue
+		}
+		if query.GroupBy == "day" && query.Overview != nil {
+			offset := query.Overview.InitialOffset
+			for _, change := range query.Overview.Offsets {
+				if change.AtMs > row.Call.StartedAtMs {
+					break
+				}
+				offset = change.Seconds
+			}
+			zone = time.FixedZone("query", offset)
 		}
 		id := groupID{key: groupKeyOf(query.GroupBy, row, zone)}
 		if query.SplitBy != "" {
@@ -154,7 +177,7 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	}
 	// Core reads the allowance with every stats answer.
 	stats.RateLimits = f.limits
-	return stats, nil
+	return stats
 }
 
 func value(count *uint64) uint64 {

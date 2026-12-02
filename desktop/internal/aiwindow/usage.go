@@ -310,7 +310,6 @@ func (m *Model) ensureUsage() {
 
 // loadUsage reads the shown tab again, and the days of the chart with it.
 func (m *Model) loadUsage() {
-	m.cache.days.invalidate()
 	switch m.usage.tab {
 	case usageRequests:
 		m.loadRequests()

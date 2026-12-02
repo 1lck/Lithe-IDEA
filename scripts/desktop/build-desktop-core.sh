@@ -458,7 +458,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core Draft #249 at cd745c02 (on top of 32bd16c7): write-only provider keys, providers saved by
 # Lithe, backup before a change and agentProviders.restore. Replace it with the Core main commit
 # once #249 is merged.
-PINNED_CORE_REVISION="cd745c022bcb76b71ea8b4c798de63e2ad542695"
+PINNED_CORE_REVISION="e4f4bf0f96d5ca533f14fd67ce26b511bc40f623"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
