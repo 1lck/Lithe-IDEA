@@ -66,6 +66,24 @@ func TestAIWindowReopensTheWayTheLastOneClosed(t *testing.T) {
 	}
 }
 
+// The Agents and Providers pages reopen like the others.
+func TestAIWindowReopensOnTheAgentsAndProvidersPages(t *testing.T) {
+	for _, page := range []Page{PageAgents, PageProviders} {
+		dir := t.TempDir()
+		first := openRemembering(t, dir, page)
+		first.closed()
+		first.model.running.Wait()
+
+		second := openRemembering(t, dir, PageLast)
+		got := second.model.page
+		second.model.close()
+		second.model.running.Wait()
+		if got != page {
+			t.Fatalf("a window left on page %v reopens on page %v", page, got)
+		}
+	}
+}
+
 // A custom period is not reopened: its days are picked again, from the default period.
 func TestAIWindowDoesNotReopenACustomPeriod(t *testing.T) {
 	m := newModel(testOptions(newFakeSource(), &hostLog{}), PageUsage, nil)

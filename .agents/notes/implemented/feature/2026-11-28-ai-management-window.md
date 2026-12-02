@@ -60,6 +60,20 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 不要这样做：不要在桌面端对 Core 返回的结果再按筛选条件过滤；不要把中位数、平均数当成可相加的量；不要为了“不闪”而在时段切换时保留上一个时段的数字；不要把非可加的汇总（中位数、命中率）按天缓存后相加；不要在“今天”或未满一天的日期上信任缓存；不要用一个 UTC 偏移读一个含时钟变化的时段，也不要拿现在的偏移去读过去的范围（按 `daySegments` 分段）；不要拿“缓存读取 ÷ 全部输入”冒充缓存命中率；撤销同意后不要只清屏幕、留着缓存。
 
+### 侧栏分组、Agent 与供应商页、资源库行（2026-12-02 对照 magpie）
+
+**页签改为侧栏。** 顶部的分段页签去掉了，所有页面放进左侧侧栏，按 magpie 分三组：“使用”（Agent、会话、资源库）、“模型”（供应商）、“观测”（用量）。选中的行是浮起的白色卡片。资源库下面缩进列出四个子项（指令、MCP 服务器、技能、Hooks），左侧一条细线，右侧是数量；资源库读到之前不显示数量。⌘1–⌘5 按侧栏顺序切换页面。标题栏的路径写成“使用 / 资源库 / 技能”。窗口记住的页面名多了 `agents` 和 `providers`。
+
+**Agent 页（`agents_view.go`）。** 每个目录里的 Agent 一行：图标、名称、插件声明的命令行工具和插件 ID、标签（是否授权运行、对话或终端形态、是否读取会话、插件是否声明自更新），资源库里已写入它的 MCP 服务器、技能和 Hooks 数量（按 `agentLibrary.read` 返回的状态数 `on`），它自己的指令文件路径（用户主目录写成 `~`），以及最近 30 天的请求数和最近一次使用时间（`agentSessions.stats`，`groupBy: "agent"`）。magpie 里的模型、账号、版本号和“有新版本”这一版**不显示**：没有插件上报这些信息，宿主不按 Agent 名字去读 CLI 配置猜。要显示先在 Core 加类型化方法（供应商部分见 #2511）。
+
+**供应商页（`providers_view.go`）。** 只读。按 `groupBy: "modelProvider"` 读最近 30 天，窗口把 Core 的分组按供应商归在一起（只是相加请求、令牌和已定价费用，不做筛选或排序，保持 Core 的顺序）。每个供应商一行：模型数、请求数、令牌数、费用和最近使用时间；点开列出各模型。magpie 里配置供应商、密钥、价格的部分没有做，要等 #2511 的类型化方法。撤销会话同意后，这两页的汇总和用量页一起丢弃并重读（`forgetStats`）。
+
+**资源库行。** 名称改用正文字体加粗，行高 60。编辑、删除按钮平时透明，悬停在这一行（打开区域、胶囊或按钮本身）时才显示；按钮一直占位，所以出现时不挤动胶囊。Viva 的 `StateFrom` 只看指针是否正好在某个元素上，容器不会因为指针在它的子控件上而算作悬停，所以窗口在声明完一行的各部分后用 `Box.State()` 合并它们的悬停、按下和聚焦（`widgets.go` 的 `active`、`revealOn`）。这是 Viva 的缺口（没有“子元素悬停也算”的状态），等 Viva 提供后换掉。各 Agent 的胶囊放进同一个圆角框；有两个及以上 Agent 时后面多一个“全部”：有 Agent 还没启用就全部启用，全部已启用就全部移除。同名但内容不同的条目、不能写入或读不出配置的 Agent 不受“全部”影响，只能用各自的胶囊（会先确认）。“全部”一个接一个写，第一个失败就停下，之后重新读取显示各 Agent 的实际状态，日志动作是 `aiWindow.library.applyAll`。
+
+**“仅在 Agent 中”横幅。** Agent 配置里有、资源库里没有的条目，原来是一个小节标题加整列表，现在收成一张卡片：标题写数量，下面一行列出名称，点“展开”才列出每一行和“加入资源库”。服务器的环境变量和请求头只显示数量，悬停看名称，不再把一长串名称挤在行里撑破布局。
+
+**写入提示。** 资源库写入成功后，窗口底部居中弹出一条提示（Viva 的 `ui.Toaster`），说明写进了哪些 Agent、保存了或移除了；失败仍用页面顶部的错误条和错误码。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
@@ -117,8 +131,8 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - `desktop/internal/aiwindow/usage_overview_test.go`：自定义范围、各个筛选与拆分、搜索词防抖、候选项、自动刷新（计时器的一拍真的发出读取，停止后不再读取）、速度与首字耗时按采样数合并、指标缺口、按小时和按天的槽位布局。`usage_export_test.go`：导出的行与表头、筛选和时段带进导出、读完 Core 的每一页（1203 行跨三页）、取消面板、失败不留文件且日志只记错误码、被截断时提示、文件名为时段的日期、单元格不会被当公式、路径不可写时失败。`usage_overview_view_test.go`：堆叠柱的刻度顶部、费用刻度小数位一致。`usage_cache_test.go`：只缓存默认查询。`usage_dst_test.go`：用纽约时区（测试里内嵌时区库）检查夏令时：跨春季时钟变化的 7 天与 30 天互相切换、过去夏季范围在冬天查看保留 00:30 的请求、跨秋季 25 小时那天的范围逐请求落在自己的日期上、按小时的夏季范围用当时的时钟标注，以及 `daySegments`、`foldDays`、“全部”的起点；这些用例在改回“整段用一个偏移”时都会失败。`usage_filter_cache_test.go`：只看“没有供应商”的请求不会拿到不筛选的每日缓存，来回切换都对。`usage_forget_test.go`：撤销同意后缓存与屏幕立即清空、撤销前发出的读取不会放回、会话页也一样、没有窗口时 `Controller.ForgetRecords` 也清缓存。`fixture_stats_test.go`：合成数据的统计查询与筛选。
 - `desktop/internal/agents/library_test.go`：资源库和 Skill 命令只发 Core 接受的字段；逐条请求的查询带上筛选条件，没有记录的令牌数和 0 分开。
 - `desktop/internal/workbench/ai_window_test.go`：所有标签页看到同一份 Agent 目录；没有 Agent 内核时不出现入口；三个入口都打开同一个窗口；“继续”在对应文件夹的标签页恢复，文件夹没打开时先打开项目；打不开时提示。`TestAgentLibraryLeavesInstalledPackageUnchanged` 从安装包副本运行真实 Core，保存一个服务器、导入一个 Skill，检查写入都在偏好目录下、安装包每个文件的字节不变；它登记在 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。
-- `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 20 个场景），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
-- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成会话、资源库四页和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`。
+- `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 35 个场景），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
+- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成 Agent 页、供应商页（含展开）、会话、资源库四页（含“仅在 Agent 中”展开）和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`；侧栏和新页面对照 magpie 的前后截图在 `docs/assets/ai-window-magpie-alignment/`。
 - `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
 ```bash

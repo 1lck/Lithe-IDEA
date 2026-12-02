@@ -101,6 +101,13 @@ func (a *App) publishAIWindowAgents() {
 			Icon:      light,
 			DarkIcon:  dark,
 			MayResume: agent.MayRun && agent.HasMode("native") && agent.HasForm("conversation"),
+			// The Agents page shows what the plugin declares and the user granted, as the catalog
+			// holds it; the slice is copied, since the page reads it on its own thread.
+			Tool:            agent.Tool,
+			Forms:           append([]string(nil), agent.Forms...),
+			MayRun:          agent.MayRun,
+			MayReadSessions: agent.MayReadSessions,
+			Updatable:       agent.Update != nil,
 		})
 	}
 	a.aiAgents.Store(&list)

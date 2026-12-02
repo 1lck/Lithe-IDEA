@@ -24,8 +24,9 @@ var testNow = time.Date(2026, 11, 29, 15, 0, 0, 0, time.FixedZone("UTC+8", 8*360
 
 func testAgents() []Agent {
 	return []Agent{
-		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true},
-		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent"},
+		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
+			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true},
+		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
 

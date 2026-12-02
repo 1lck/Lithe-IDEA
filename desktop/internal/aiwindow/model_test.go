@@ -1003,6 +1003,89 @@ func TestLibraryFailedChangeShowsItsCodeAndKeepsTheDraft(t *testing.T) {
 	}
 }
 
+// The All button of a row puts the item in every agent that may take it and lacks it; once every
+// one has it, it takes it out of all of them. A different item of the name and an agent that cannot
+// take the item are left alone.
+func TestLibraryAllPutsTheItemInEveryAgentOrTakesItOut(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+	states := m.library.view.States
+
+	// docs-search is on in Alpha and off in Beta: All puts it in Beta.
+	servers := m.allChanges(categoryServers, "docs-search", states.MCPServers["docs-search"])
+	if m.allOn(categoryServers, states.MCPServers["docs-search"]) || !reflect.DeepEqual(servers, []agentChange{
+		{agent: betaKey, change: agents.LibraryChange{Category: "mcpServers", Op: "put", Name: "docs-search"}},
+	}) {
+		t.Fatalf("All of docs-search = %+v", servers)
+	}
+	// issue-tracker differs in Beta: only Alpha takes it.
+	if got := m.allChanges(categoryServers, "issue-tracker", states.MCPServers["issue-tracker"]); len(got) != 1 || got[0].agent != alphaKey {
+		t.Fatalf("All of issue-tracker = %+v", got)
+	}
+	// hook-1 is on in Alpha and Beta cannot run its event: All takes it out of Alpha.
+	hooks := m.allChanges(categoryHooks, "hook-1", states.Hooks["hook-1"])
+	if !m.allOn(categoryHooks, states.Hooks["hook-1"]) || len(hooks) != 1 || hooks[0].agent != alphaKey || hooks[0].change.Op != "remove" ||
+		hooks[0].change.Hook == nil || hooks[0].change.Hook.Command != "make fmt" {
+		t.Fatalf("All of hook-1 = %+v", hooks)
+	}
+	// triage is off in both: All links it into both.
+	triage := m.library.view.Skills[1]
+	skills := m.allChanges(categorySkills, triage.Name, triage.Agents)
+	if len(skills) != 2 || skills[0].change.Op != "link" || skills[1].change.Op != "link" {
+		t.Fatalf("All of triage = %+v", skills)
+	}
+
+	m.applyAll("triage", skills)
+	settle(t, m)
+	wantChanges(t, source, appliedChange{alphaKey, skills[0].change}, appliedChange{betaKey, skills[1].change})
+	wantActions(t, log, "aiWindow.library.applyAll")
+	if m.toaster.Len() != 1 {
+		t.Fatalf("%d toasts after the change was written, want 1", m.toaster.Len())
+	}
+}
+
+// The Agents page reads the requests of the last 30 days by agent, and the library; the Providers
+// page by model and provider. Each reads once until it is refreshed.
+func TestAgentsAndProvidersPagesReadThirtyDays(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageAgents)
+	m.show(PageProviders)
+	settle(t, m)
+	m.show(PageAgents)
+	m.show(PageProviders)
+	settle(t, m)
+
+	sinceMs := since(period30d, testNow)
+	var groups []string
+	for _, query := range source.statsQueries {
+		if query.SinceMs != sinceMs {
+			t.Fatalf("a page read from %d, want the last 30 days from %d", query.SinceMs, sinceMs)
+		}
+		groups = append(groups, query.GroupBy)
+	}
+	if !slices.Equal(groups, []string{"agent", "modelProvider"}) || source.reads != 1 {
+		t.Fatalf("stats queries by %v and %d library reads", groups, source.reads)
+	}
+
+	calls, _ := callsSince(sinceMs)
+	var summed uint64
+	for _, group := range providerGroups(m.providers.summaries) {
+		summed += group.calls
+		if len(group.models) == 0 {
+			t.Fatalf("provider %q has no models", group.name)
+		}
+	}
+	if summed != calls {
+		t.Fatalf("providers sum %d requests, want %d", summed, calls)
+	}
+
+	m.refresh()
+	settle(t, m)
+	if len(source.statsQueries) != 3 {
+		t.Fatalf("refresh made %d stats queries in all, want 3", len(source.statsQueries))
+	}
+}
+
 // The model.
 
 func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
