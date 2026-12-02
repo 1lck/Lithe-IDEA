@@ -108,8 +108,9 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 		if a.gitIconButton(c, t.Refresh, icons.RefreshCw, false, false) {
 			c.After(func() { a.refreshChanges(p) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || !review || len(changes) == 0) {
-			c.After(func() { a.openRollback(p, p.rollbackChanges()) })
+		rollback := p.rollbackChanges()
+		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || !review || len(rollback) == 0) {
+			c.After(func() { a.openRollback(p, rollback) })
 		}
 		label, icon := t.StageAll, icons.Plus
 		if allStaged(changes) {
