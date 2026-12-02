@@ -412,7 +412,7 @@ func (a *App) agentContextPicker(c ui.C, p *project, conversation *agentConversa
 						status = i18n.Shared(lang, "desktop.agents.context.noMatches")
 					}
 					if status != "" {
-						ui.Text(c.Part("status"), status).FontSize(agentMetaFontSize).Color(a.colors.Subtle).PadX(8).PadY(4)
+						ui.Text(c, status).FontSize(agentMetaFontSize).Color(a.colors.Subtle).PadX(8).PadY(4)
 					}
 				})
 			})

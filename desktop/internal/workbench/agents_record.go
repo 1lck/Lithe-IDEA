@@ -501,8 +501,11 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	conversation := record.conversation
 	live := a.resumedConversation(record.pluginID, record.agentID, record.sessionID)
 	if live == nil && !record.warming && !a.canResume(record.pluginID, record.agentID) {
-		ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
-			Color(a.colors.Subtle).FillWidth().TextCenter().PadSides(10, 12, 12, 12).Shrink(0)
+		// The caller names this region; a text takes no name, so a column carries it.
+		ui.Column(c).FillWidth().Shrink(0).PadSides(10, 12, 12, 12).Children(func() {
+			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
+				Color(a.colors.Subtle).FillWidth().TextCenter()
+		})
 		return
 	}
 	tones := a.agentTones()
