@@ -93,7 +93,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 
 	canvas.Fill(area, look.Background)
 	cursor := gfx.PointerCursorText
-	if v.hoverFold {
+	if v.hoverFold || v.hovered != nil {
 		cursor = gfx.PointerCursorHand
 	}
 	canvas.HitWithOptions(v.cfg.HitID, area, v.cfg.Label, gfx.HitOptions{Role: gfx.RoleTerminal, Cursor: cursor})
@@ -949,26 +949,21 @@ func (v *View) paintHoveredLink(canvas *gfx.Canvas, line, from, to, shift int, y
 	if link == nil || line < link.StartLine || line > link.EndLine {
 		return
 	}
-	hasHints := len(v.lineInlayHints(line)) > 0
 	var l lineRef
-	if hasHints {
+	if line == link.StartLine || line == link.EndLine {
 		l = v.ref(line)
 	}
 	start, end := 0, linkOpenEnd
 	if line == link.StartLine {
 		start = link.StartColumn
-		if hasHints {
-			if bOff, ok := v.ByteOffset(line, link.StartColumn); ok {
-				start = v.cellsAt(l, bOff-l.start)
-			}
+		if bOff, ok := v.ByteOffset(line, link.StartColumn); ok {
+			start = v.cellsAt(l, bOff-l.start)
 		}
 	}
 	if line == link.EndLine {
 		end = link.EndColumn
-		if hasHints {
-			if bOff, ok := v.ByteOffset(line, link.EndColumn); ok {
-				end = v.cellsAt(l, bOff-l.start)
-			}
+		if bOff, ok := v.ByteOffset(line, link.EndColumn); ok {
+			end = v.cellsAt(l, bOff-l.start)
 		}
 	}
 	start, end = max(start, from), min(end, to)
