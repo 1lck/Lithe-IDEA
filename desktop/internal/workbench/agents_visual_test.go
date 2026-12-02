@@ -238,7 +238,7 @@ func TestVisualAgents(t *testing.T) {
 			shot("record-settings")
 			v.conversations = v.conversations[:len(v.conversations)-1]
 			record.warmed, record.conversation.prompt = false, ""
-			resumed :=&agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
+			resumed := &agentConversation{agent: v.catalog[0], transcript: agents.NewTranscript("restored-1", v.catalog[0].PluginID, v.catalog[0].AgentID),
 				resumed: true, resumeID: "s1"}
 			h.app.applyResumeHistory(resumed, &agentResumeHistory{session: agents.RecordedSession{
 				Agent: record.agent, PluginID: record.pluginID, AgentID: record.agentID, SessionID: "s1", Path: "s1.jsonl", ReadBytes: 4096, Title: record.title,
