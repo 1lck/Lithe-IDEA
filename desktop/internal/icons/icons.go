@@ -1346,6 +1346,39 @@ var Info = gfx.Icon{
 	},
 }
 
+// layers is a compiled vector icon.
+var Layers = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(12.83, 2.18),
+		gfx.CubicTo(12.3028, 1.93952, 11.6972, 1.93952, 11.17, 2.18),
+		gfx.LineTo(2.6, 6.08),
+		gfx.CubicTo(2.23743, 6.23987, 2.00345, 6.59875, 2.00345, 6.995),
+		gfx.CubicTo(2.00345, 7.39125, 2.23743, 7.75013, 2.6, 7.91),
+		gfx.LineTo(11.18, 11.82),
+		gfx.CubicTo(11.7072, 12.0605, 12.3128, 12.0605, 12.84, 11.82),
+		gfx.LineTo(21.42, 7.92),
+		gfx.CubicTo(21.7826, 7.76013, 22.0165, 7.40125, 22.0165, 7.005),
+		gfx.CubicTo(22.0165, 6.60875, 21.7826, 6.24987, 21.42, 6.09),
+		gfx.ClosePath(),
+		gfx.MoveTo(2.0, 12.0),
+		gfx.CubicTo(1.99903, 12.3906, 2.22555, 12.746, 2.58, 12.91),
+		gfx.LineTo(11.18, 16.82),
+		gfx.CubicTo(11.7044, 17.0574, 12.3056, 17.0574, 12.83, 16.82),
+		gfx.LineTo(21.41, 12.92),
+		gfx.CubicTo(21.7717, 12.7574, 22.0031, 12.3965, 22.0, 12.0),
+		gfx.MoveTo(2.0, 17.0),
+		gfx.CubicTo(1.99903, 17.3906, 2.22555, 17.746, 2.58, 17.91),
+		gfx.LineTo(11.18, 21.82),
+		gfx.CubicTo(11.7044, 22.0574, 12.3056, 22.0574, 12.83, 21.82),
+		gfx.LineTo(21.41, 17.92),
+		gfx.CubicTo(21.7717, 17.7574, 22.0031, 17.3965, 22.0, 17.0),
+	},
+}
+
 // layout-grid is a compiled vector icon.
 var LayoutGrid = gfx.Icon{
 	ViewBox: 24.0,
@@ -2282,6 +2315,28 @@ var UnfoldVertical = gfx.Icon{
 		gfx.MoveTo(15.0, 5.0),
 		gfx.LineTo(12.0, 2.0),
 		gfx.LineTo(9.0, 5.0),
+	},
+}
+
+// user is a compiled vector icon.
+var User = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(19.0, 21.0),
+		gfx.LineTo(19.0, 19.0),
+		gfx.CubicTo(19.0, 16.7909, 17.2091, 15.0, 15.0, 15.0),
+		gfx.LineTo(9.0, 15.0),
+		gfx.CubicTo(6.79086, 15.0, 5.0, 16.7909, 5.0, 19.0),
+		gfx.LineTo(5.0, 21.0),
+		gfx.MoveTo(16.0, 7.0),
+		gfx.CubicTo(16.0, 9.20914, 14.2091, 11.0, 12.0, 11.0),
+		gfx.CubicTo(9.79086, 11.0, 8.0, 9.20914, 8.0, 7.0),
+		gfx.CubicTo(8.0, 4.79086, 9.79086, 3.0, 12.0, 3.0),
+		gfx.CubicTo(14.2091, 3.0, 16.0, 4.79086, 16.0, 7.0),
+		gfx.ClosePath(),
 	},
 }
 

@@ -1881,6 +1881,7 @@ func (a *App) pluginSemanticsCaretSync() {
 // waiting would open at the place its character scrolled away from.
 func (a *App) pluginSemanticsScrolled(d *document) {
 	a.clearEditorActionHover(d)
+	a.clearHoveredLink()
 	a.semantics.inlayHover = inlayHintHoverState{}
 	a.closeSemanticCodeActions()
 	a.cancelSemanticKind(pluginSemanticResolveCodeAction)
@@ -1892,6 +1893,7 @@ func (a *App) pluginSemanticsScrolled(d *document) {
 // pluginSemanticsEdited closes popups and requests when one document's text
 // changes. The request's original positions no longer describe the document.
 func (a *App) pluginSemanticsEdited(d *document) {
+	a.clearHoveredLink()
 	if d != nil && a.semantics.symbolHighlights.key.document == d {
 		a.clearSymbolHighlights()
 	}

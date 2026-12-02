@@ -42,9 +42,10 @@ func (a *App) scheduleAutoSave(p *project, d *document) {
 // without waiting for the auto-save delay. A file an input method is still composing waits
 // for its own auto-save.
 func (a *App) onFocusLost() gfx.EventResult {
+	cleared := a.clearHoveredLink()
 	p := a.project
 	if p == nil || a.settings.DisableAutoSave {
-		return gfx.EventResult{}
+		return gfx.EventResult{Repaint: cleared}
 	}
 	for _, d := range p.docs.list {
 		if d.scratch || d.virtual || !d.dirty() || d.view.IsComposing() {

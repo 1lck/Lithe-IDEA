@@ -23,7 +23,9 @@ const (
 	filterSearchMin, filterSearchMax = 160, 380
 )
 
-// usageMenu is the menu of the Usage page that is open. Only one is open at a time.
+// usageMenu is the menu of the window that is open: the Usage page's filters, the Library page's
+// agent filter, or the Providers page's choice of a provider or a profile. Only one is open at a
+// time.
 type usageMenu uint8
 
 const (
@@ -32,6 +34,7 @@ const (
 	menuModels
 	menuProviders
 	menuInterval
+	menuLibraryAgent
 )
 
 // usageControls is what the controls of the Usage page keep between two paints: the menu that is

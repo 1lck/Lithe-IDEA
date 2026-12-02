@@ -384,6 +384,20 @@ node scripts/i18n/generate-i18n.mjs --check
       <a href="https://codezsy.com/register?aff=fDyA"><strong>CodeZ</strong></a> provides stable relay access to GPT-family models for integrating model APIs into tools and projects. Thank you to CodeZ for supporting Lithe!
     </td>
   </tr>
+  <tr>
+    <td width="112" align="center">
+      <a href="https://www.qiniu.com/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sponsors/qiniu-light.png">
+          <img src="./docs/assets/sponsors/qiniu-light.png" width="64" alt="Qiniu Cloud">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://www.qiniu.com/"><strong>Qiniu Cloud</strong></a> is a one-stop neutral audio/video cloud and AI infrastructure provider offering object storage, CDN acceleration, cloud servers, and LLM inference services, supporting Lithe’s continuous development and distribution in China through its <a href="https://www.qiniu.com/ai-open-source-support">AI Open Source Support Program</a>. Thank you to Qiniu Cloud for supporting Lithe!
+    </td>
+  </tr>
 </table>
 
 ### ⭐ Special Thanks
