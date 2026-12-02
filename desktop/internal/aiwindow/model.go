@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/ui"
 )
 
 // callTimeout bounds one call to Core; a call that takes longer fails with a timeout the page
@@ -36,9 +37,14 @@ type Model struct {
 	// cache keeps what the Usage page read; the Controller's outlives the window.
 	cache *usageCache
 
-	usage    usageModel
-	sessions sessionsModel
-	library  libraryModel
+	usage      usageModel
+	sessions   sessionsModel
+	library    libraryModel
+	agentsPage statsPage
+	providers  providersModel
+
+	// toaster holds the short notes that say a change was written, at the bottom of the window.
+	toaster ui.Toaster
 }
 
 // newModel returns the model of a window over opts, showing page once it starts.
@@ -47,6 +53,7 @@ func newModel(opts WindowOptions, page Page, wake func()) *Model {
 	m := &Model{opts: opts, ctx: ctx, stopAll: cancel, wake: wake, page: page, cache: &usageCache{}}
 	m.usage.init()
 	m.library.init()
+	m.toaster.Position = ui.ToastBottomCenter
 	return m
 }
 
@@ -135,6 +142,10 @@ func (m *Model) show(page Page) {
 		if !m.library.loaded && !m.library.loading {
 			m.loadLibrary()
 		}
+	case PageAgents:
+		m.loadAgentsPage(false)
+	case PageProviders:
+		m.loadProviders(false)
 	}
 }
 
@@ -147,7 +158,17 @@ func (m *Model) refresh() {
 		m.reloadSessions()
 	case PageLibrary:
 		m.loadLibrary()
+	case PageAgents:
+		m.loadAgentsPage(true)
+	case PageProviders:
+		m.loadProviders(true)
 	}
+}
+
+// written says, in a toast at the bottom of the window, that a change was written. It runs on
+// the window thread, where the result of the change is applied.
+func (m *Model) written(title string) {
+	m.toaster.Show(title, "", ui.ToastSuccess)
 }
 
 // recordsForgotten drops everything the window holds of the recorded sessions, after Core forgot
@@ -180,6 +201,9 @@ func (m *Model) recordsForgotten() {
 	s.delay++
 	s.search.forget()
 	s.forget()
+	// The Agents and Providers pages sum the same records.
+	m.agentsPage.forgetStats()
+	m.providers.forgetStats()
 	m.show(m.page)
 }
 

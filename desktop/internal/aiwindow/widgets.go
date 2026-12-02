@@ -37,6 +37,41 @@ func (w *window) iconButton(c ui.C, icon gfx.Icon, label string, disabled bool) 
 	return button.Clicked()
 }
 
+// rowButton is an icon button at the end of a library row. It returns the button, so the row reads
+// its click and its state, and hides it while neither the pointer nor the keyboard is on the row.
+func (w *window) rowButton(c ui.C, icon gfx.Icon, label string, disabled bool) ui.Box {
+	p := &w.pal
+	button := ui.ButtonBase(c, label).Size(28, 28).Shrink(0).Radius(7).Center().Disabled(disabled).
+		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing()).
+		Tooltip(label)
+	color := p.ctlFg
+	if disabled {
+		color = p.faint
+	}
+	button.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).Color(color)
+	})
+	return button
+}
+
+// active says the pointer or the keyboard is on box.
+func active(box ui.Box) bool {
+	state := box.State()
+	return state.Hovered || state.Pressed || state.Focused
+}
+
+// revealOn shows the buttons at a row's end only while the row is active. A row's own hover does
+// not take in the controls inside it, so the row passes whether any of its parts is active: Viva
+// has no look that follows a container together with what it holds.
+func revealOn(hot bool, buttons ...ui.Box) {
+	if hot {
+		return
+	}
+	for _, button := range buttons {
+		button.Opacity(0)
+	}
+}
+
 // infoButton is the information glyph: resting the pointer on it shows help, so the explanation
 // is there for whoever wants it and takes no room otherwise. The tip opens to the left of the
 // glyph when there is no room on its right.
@@ -406,6 +441,22 @@ func count(n uint64) string {
 		b.WriteString(s[i : i+3])
 	}
 	return b.String()
+}
+
+// plural is one when n is one, else many: the caller looks both texts up by their literal keys.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// requestsText is how many requests n is.
+func (w *window) requestsText(n uint64) string {
+	if n == 1 {
+		return i18n.Shared(w.lang, "desktop.aiWindow.agents.requestsOne")
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.requests", map[string]string{"count": count(n)})
 }
 
 // compact is a count shortened to three figures with k, M or B after it: 12.3k, 4.56M.

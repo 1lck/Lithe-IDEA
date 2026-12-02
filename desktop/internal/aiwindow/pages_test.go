@@ -28,6 +28,13 @@ func pageScenarios() []pageScenario {
 			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
 		}},
 		{id: "sessions-agent", page: PageSessions, setUp: func(m *Model) { m.showAgent(alphaKey) }},
+		{id: "agents", page: PageAgents, captured: true},
+		{id: "providers", page: PageProviders, captured: true},
+		{id: "providers-open", page: PageProviders, captured: true, setUp: func(m *Model) {
+			for _, group := range providerGroups(m.providers.summaries) {
+				m.providers.toggleProvider(group.name)
+			}
+		}},
 		{id: "library-instructions", page: PageLibrary, captured: true},
 		{id: "library-instructions-new-set", page: PageLibrary, setUp: func(m *Model) { m.newSet() }},
 		{id: "library-confirm", page: PageLibrary, setUp: func(m *Model) {
@@ -41,6 +48,14 @@ func pageScenarios() []pageScenario {
 		{id: "library-server-new", page: PageLibrary, setUp: func(m *Model) {
 			m.showLibraryTab(libraryServers)
 			m.openServer("")
+		}},
+		{id: "library-servers-found", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.library.foundOpen[libraryServers] = true
+		}},
+		{id: "library-toast", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.written("Written to Alpha Agent")
 		}},
 		{id: "library-skills", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(librarySkills) }},
 		{id: "library-hooks", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryHooks) }},

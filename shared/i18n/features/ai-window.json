@@ -2,6 +2,157 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.aiWindow.agents",
+      "description": "Sidebar page of the AI window that lists the agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.empty",
+      "description": "Empty state title of the Agents page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.emptyText",
+      "description": "Empty state text of the Agents page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.form.conversation",
+      "description": "Tag: the agent runs as a conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.form.terminal",
+      "description": "Tag: the agent runs in a terminal",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.inLibrary",
+      "description": "How many library items the agent holds; {servers}, {skills}, {hooks} are counts",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "servers": "string",
+        "skills": "string",
+        "hooks": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.installed",
+      "description": "Section title over the list of agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.intro",
+      "description": "Sentence under the Agents page title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.lastUsed",
+      "description": "When the agent was last used; {time} is a relative time",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.mayNotRun",
+      "description": "Tag: the user has not allowed the plugin to run the agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.mayRun",
+      "description": "Tag: the user allowed the plugin to run the agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.neverUsed",
+      "description": "Agent row: no recorded request in the last 30 days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.notConfigurable",
+      "description": "Agent row: the user has not allowed reading the agent's configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.note",
+      "description": "Note under the Agents page: what it does not show yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.period",
+      "description": "Note beside a section title: the figures cover the last 30 days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.readsSessions",
+      "description": "Tag: the plugin may read the agent's recorded sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.requests",
+      "description": "Number of requests; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.requestsOne",
+      "description": "One request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.unread",
+      "description": "Agent row: reading the agent's configuration failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.updatable",
+      "description": "Tag: the plugin declares how the agent updates itself",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.cancel",
       "description": "Button of an AI window dialog that closes it without changes",
       "platforms": [
@@ -229,8 +380,15 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.groupWork",
-      "description": "Sidebar group of the AI window holding Sessions and Library",
+      "id": "desktop.aiWindow.groupModels",
+      "description": "Sidebar group of the AI window over Providers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.groupUse",
+      "description": "Sidebar group of the AI window over Agents, Sessions and Library",
       "platforms": [
         "desktop"
       ]
@@ -238,6 +396,27 @@
     {
       "id": "desktop.aiWindow.library",
       "description": "Sidebar entry and page of the AI window holding the shared instructions, MCP servers, skills and hooks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.all",
+      "description": "Button after the agent chips of a library item that sets it in every agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.all.off",
+      "description": "Tooltip of the All button when it removes the item from every agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.all.on",
+      "description": "Tooltip of the All button when it adds the item to every agent",
       "platforms": [
         "desktop"
       ]
@@ -372,6 +551,71 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.found.hide",
+      "description": "Button of the found-in-agents banner that hides the list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.hooks",
+      "description": "Banner title: {count} hooks found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.hooksOne",
+      "description": "Banner title: one hook found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.servers",
+      "description": "Banner title: {count} MCP servers found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.serversOne",
+      "description": "Banner title: one MCP server found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.show",
+      "description": "Button of the found-in-agents banner that lists the items",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.skills",
+      "description": "Banner title: {count} skills found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.skillsOne",
+      "description": "Banner title: one skill found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.hooks",
       "description": "Library tab holding hooks",
       "platforms": [
@@ -498,13 +742,6 @@
       "parameters": {
         "seconds": "string"
       }
-    },
-    {
-      "id": "desktop.aiWindow.library.inAgents",
-      "description": "Section heading of the items agents hold that the library does not",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.aiWindow.library.inAgentsNote",
@@ -1036,6 +1273,23 @@
       }
     },
     {
+      "id": "desktop.aiWindow.library.servers.envCount",
+      "description": "Tag of a found MCP server: how many environment variables it sets",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.envCountOne",
+      "description": "Tag of a found MCP server that sets one environment variable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.servers.hasSecrets",
       "description": "Tag of an agent's server whose environment variables or headers the library does not keep",
       "platforms": [
@@ -1051,6 +1305,23 @@
       "parameters": {
         "names": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.headersCount",
+      "description": "Tag of a found MCP server: how many HTTP headers it sends",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.headersCountOne",
+      "description": "Tag of a found MCP server that sends one HTTP header",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.library.servers.intro",
@@ -1280,6 +1551,89 @@
       "parameters": {
         "agents": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.providers",
+      "description": "Sidebar page of the AI window that lists the model providers requests went to",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.empty",
+      "description": "Empty state title of the Providers page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.emptyText",
+      "description": "Empty state text of the Providers page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.intro",
+      "description": "Sentence under the Providers page title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.models",
+      "description": "How many models of a provider were used; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.modelsOne",
+      "description": "One model of a provider was used",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.note",
+      "description": "Note under the Providers page: it only reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.tokens",
+      "description": "Tokens of a provider or model; {count} is the shortened number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.unknown",
+      "description": "Name of a provider the records do not name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.unknownModel",
+      "description": "Name of a model the records do not name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.used",
+      "description": "Section title over the providers",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.refresh",
@@ -1519,6 +1873,30 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.toast.removed",
+      "description": "Toast after an item was removed from the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.toast.saved",
+      "description": "Toast after the library saved a change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.toast.written",
+      "description": "Toast after a library item was written into agents; {agents} are their names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.unit.daysHours",
@@ -2634,13 +3012,33 @@
   ],
   "locales": {
     "en-US": {
+      "desktop.aiWindow.agents": "Agents",
+      "desktop.aiWindow.agents.empty": "No agents",
+      "desktop.aiWindow.agents.emptyText": "Install an agent plugin, such as Codex or Claude Code, to see it here.",
+      "desktop.aiWindow.agents.form.conversation": "Conversation",
+      "desktop.aiWindow.agents.form.terminal": "Terminal",
+      "desktop.aiWindow.agents.inLibrary": "MCP servers {servers} · Skills {skills} · Hooks {hooks}",
+      "desktop.aiWindow.agents.installed": "Installed agents",
+      "desktop.aiWindow.agents.intro": "The agents your plugins add, what you allowed them, and how much of the library each one holds.",
+      "desktop.aiWindow.agents.lastUsed": "Last used {time}",
+      "desktop.aiWindow.agents.mayNotRun": "Not allowed to run",
+      "desktop.aiWindow.agents.mayRun": "Can run",
+      "desktop.aiWindow.agents.neverUsed": "No requests in 30 days",
+      "desktop.aiWindow.agents.notConfigurable": "Configuration access not granted",
+      "desktop.aiWindow.agents.note": "Models, accounts and versions are not shown: plugins do not report them yet.",
+      "desktop.aiWindow.agents.period": "Requests in the last 30 days",
+      "desktop.aiWindow.agents.readsSessions": "Reads sessions",
+      "desktop.aiWindow.agents.requests": "{count} requests",
+      "desktop.aiWindow.agents.requestsOne": "1 request",
+      "desktop.aiWindow.agents.unread": "Configuration could not be read",
+      "desktop.aiWindow.agents.updatable": "Self-updating",
       "desktop.aiWindow.cancel": "Cancel",
       "desktop.aiWindow.copy": "Copy",
       "desktop.aiWindow.dismiss": "Dismiss",
       "desktop.aiWindow.error.agentSkillExists": "The agent already has its own skill with this name.",
       "desktop.aiWindow.error.brokenLink": "The configuration file is a link that points to nothing.",
-      "desktop.aiWindow.error.exportChanged": "The records kept changing while exporting, so no file was saved. Try again.",
       "desktop.aiWindow.error.editNotApplied": "The plugin's edit didn't appear when the file was read back.",
+      "desktop.aiWindow.error.exportChanged": "The records kept changing while exporting, so no file was saved. Try again.",
       "desktop.aiWindow.error.failed": "Something went wrong ({code}).",
       "desktop.aiWindow.error.fileChanged": "The file changed while Lithe was writing it. Try again.",
       "desktop.aiWindow.error.instructionsOff": "This agent doesn't follow the shared instructions. Turn them on first.",
@@ -2666,8 +3064,12 @@
       "desktop.aiWindow.error.unreadable": "Lithe couldn't read the file.",
       "desktop.aiWindow.error.unsupportedEvent": "This agent doesn't run hooks for this event.",
       "desktop.aiWindow.groupInsights": "Insights",
-      "desktop.aiWindow.groupWork": "Work",
+      "desktop.aiWindow.groupModels": "Models",
+      "desktop.aiWindow.groupUse": "Use",
       "desktop.aiWindow.library": "Library",
+      "desktop.aiWindow.library.all": "All",
+      "desktop.aiWindow.library.all.off": "Remove from every agent",
+      "desktop.aiWindow.library.all.on": "Turn on in every agent",
       "desktop.aiWindow.library.bringIn": "Add to Library",
       "desktop.aiWindow.library.chip.hookUnsupported": "{agent} doesn't run hooks for this event.",
       "desktop.aiWindow.library.chip.notEditable": "{agent}'s plugin can't change its configuration.",
@@ -2682,6 +3084,14 @@
       "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "Remove “{name}” from {agent}?",
       "desktop.aiWindow.library.confirmRemoveText": "It is also turned off in {agents}.",
       "desktop.aiWindow.library.confirmRemoveTextNone": "No agent uses it.",
+      "desktop.aiWindow.library.found.hide": "Hide",
+      "desktop.aiWindow.library.found.hooks": "{count} hooks found only in agents",
+      "desktop.aiWindow.library.found.hooksOne": "1 hook found only in agents",
+      "desktop.aiWindow.library.found.servers": "{count} MCP servers found only in agents",
+      "desktop.aiWindow.library.found.serversOne": "1 MCP server found only in agents",
+      "desktop.aiWindow.library.found.show": "Show",
+      "desktop.aiWindow.library.found.skills": "{count} skills found only in agents",
+      "desktop.aiWindow.library.found.skillsOne": "1 skill found only in agents",
       "desktop.aiWindow.library.hooks": "Hooks",
       "desktop.aiWindow.library.hooks.add": "Add Hook",
       "desktop.aiWindow.library.hooks.addTitle": "Add Hook",
@@ -2699,7 +3109,6 @@
       "desktop.aiWindow.library.hooks.timeout": "Timeout (seconds)",
       "desktop.aiWindow.library.hooks.timeoutPlaceholder": "Agent default",
       "desktop.aiWindow.library.hooks.timeoutTag": "{seconds} s timeout",
-      "desktop.aiWindow.library.inAgents": "Only in Agents",
       "desktop.aiWindow.library.inAgentsNote": "Found in the agents' own configuration, not yet in the library",
       "desktop.aiWindow.library.inLibrary": "In Library",
       "desktop.aiWindow.library.installedBy": "Installed by {provider}",
@@ -2769,8 +3178,12 @@
       "desktop.aiWindow.library.servers.emptyText": "Add an MCP server once and turn it on for any agent.",
       "desktop.aiWindow.library.servers.emptyTitle": "No MCP servers in the library",
       "desktop.aiWindow.library.servers.env": "Env: {names}",
+      "desktop.aiWindow.library.servers.envCount": "{count} env vars",
+      "desktop.aiWindow.library.servers.envCountOne": "1 env var",
       "desktop.aiWindow.library.servers.hasSecrets": "Has secrets",
       "desktop.aiWindow.library.servers.headers": "Headers: {names}",
+      "desktop.aiWindow.library.servers.headersCount": "{count} headers",
+      "desktop.aiWindow.library.servers.headersCountOne": "1 header",
       "desktop.aiWindow.library.servers.intro": "MCP servers give agents tools. Add a server once here, then turn it on for each agent.",
       "desktop.aiWindow.library.servers.name": "Name",
       "desktop.aiWindow.library.servers.namePlaceholder": "The name agents see",
@@ -2802,6 +3215,17 @@
       "desktop.aiWindow.library.transport.sse": "SSE",
       "desktop.aiWindow.library.transport.stdio": "Command (stdio)",
       "desktop.aiWindow.library.unread": "Lithe couldn't read the configuration of {agents}.",
+      "desktop.aiWindow.providers": "Providers",
+      "desktop.aiWindow.providers.empty": "No requests in the last 30 days",
+      "desktop.aiWindow.providers.emptyText": "Providers appear here once a recorded session sends requests.",
+      "desktop.aiWindow.providers.intro": "The model providers your agents sent requests to, from the recorded sessions.",
+      "desktop.aiWindow.providers.models": "{count} models",
+      "desktop.aiWindow.providers.modelsOne": "1 model",
+      "desktop.aiWindow.providers.note": "Read only. Configuring providers, keys and prices is not available yet.",
+      "desktop.aiWindow.providers.tokens": "{count} tokens",
+      "desktop.aiWindow.providers.unknown": "Unknown provider",
+      "desktop.aiWindow.providers.unknownModel": "Unknown model",
+      "desktop.aiWindow.providers.used": "Providers used",
       "desktop.aiWindow.refresh": "Refresh",
       "desktop.aiWindow.retry": "Try Again",
       "desktop.aiWindow.save": "Save",
@@ -2834,6 +3258,9 @@
       "desktop.aiWindow.sessions.subagentsOne": "1 subagent",
       "desktop.aiWindow.showMore": "Show More",
       "desktop.aiWindow.title": "AI Management",
+      "desktop.aiWindow.toast.removed": "Removed",
+      "desktop.aiWindow.toast.saved": "Saved",
+      "desktop.aiWindow.toast.written": "Written to {agents}",
       "desktop.aiWindow.unit.daysHours": "{days} d {hours} h",
       "desktop.aiWindow.unit.hoursMinutes": "{hours} h {minutes} min",
       "desktop.aiWindow.unit.milliseconds": "{value} ms",
@@ -2980,13 +3407,33 @@
       "desktop.aiWindow.usage.windowReset": "Reset"
     },
     "zh-CN": {
+      "desktop.aiWindow.agents": "Agent",
+      "desktop.aiWindow.agents.empty": "没有 Agent",
+      "desktop.aiWindow.agents.emptyText": "安装 Agent 插件（例如 Codex 或 Claude Code）后会显示在这里。",
+      "desktop.aiWindow.agents.form.conversation": "对话",
+      "desktop.aiWindow.agents.form.terminal": "终端",
+      "desktop.aiWindow.agents.inLibrary": "MCP 服务器 {servers} · Skills {skills} · Hooks {hooks}",
+      "desktop.aiWindow.agents.installed": "已安装的 Agent",
+      "desktop.aiWindow.agents.intro": "插件提供的 Agent、你授予它们的权限，以及各自已写入多少资源库条目。",
+      "desktop.aiWindow.agents.lastUsed": "最近使用 {time}",
+      "desktop.aiWindow.agents.mayNotRun": "未授权运行",
+      "desktop.aiWindow.agents.mayRun": "可运行",
+      "desktop.aiWindow.agents.neverUsed": "30 天内没有请求",
+      "desktop.aiWindow.agents.notConfigurable": "未授权读取配置",
+      "desktop.aiWindow.agents.note": "暂不显示模型、账号和版本：插件还没有提供这些信息。",
+      "desktop.aiWindow.agents.period": "请求数为最近 30 天",
+      "desktop.aiWindow.agents.readsSessions": "读取会话",
+      "desktop.aiWindow.agents.requests": "{count} 次请求",
+      "desktop.aiWindow.agents.requestsOne": "1 次请求",
+      "desktop.aiWindow.agents.unread": "无法读取配置",
+      "desktop.aiWindow.agents.updatable": "可自更新",
       "desktop.aiWindow.cancel": "取消",
       "desktop.aiWindow.copy": "复制",
       "desktop.aiWindow.dismiss": "关闭",
       "desktop.aiWindow.error.agentSkillExists": "Agent 已有同名的自有 Skill。",
       "desktop.aiWindow.error.brokenLink": "配置文件是一个指向不存在目标的链接。",
-      "desktop.aiWindow.error.exportChanged": "导出期间记录一直在变化，没有保存文件。请重试。",
       "desktop.aiWindow.error.editNotApplied": "重新读取文件时没有看到插件所做的修改。",
+      "desktop.aiWindow.error.exportChanged": "导出期间记录一直在变化，没有保存文件。请重试。",
       "desktop.aiWindow.error.failed": "操作失败（{code}）。",
       "desktop.aiWindow.error.fileChanged": "写入期间文件被其他程序修改，请重试。",
       "desktop.aiWindow.error.instructionsOff": "这个 Agent 没有使用共用指令，请先打开。",
@@ -3011,9 +3458,13 @@
       "desktop.aiWindow.error.unknownItem": "资源库里已没有这一项。",
       "desktop.aiWindow.error.unreadable": "无法读取文件。",
       "desktop.aiWindow.error.unsupportedEvent": "这个 Agent 不支持这个事件的 Hook。",
-      "desktop.aiWindow.groupInsights": "分析",
-      "desktop.aiWindow.groupWork": "工作",
+      "desktop.aiWindow.groupInsights": "观测",
+      "desktop.aiWindow.groupModels": "模型",
+      "desktop.aiWindow.groupUse": "使用",
       "desktop.aiWindow.library": "资源库",
+      "desktop.aiWindow.library.all": "全部",
+      "desktop.aiWindow.library.all.off": "从所有 Agent 中移除",
+      "desktop.aiWindow.library.all.on": "在所有 Agent 中启用",
       "desktop.aiWindow.library.bringIn": "加入资源库",
       "desktop.aiWindow.library.chip.hookUnsupported": "{agent} 不支持这个事件的 Hook。",
       "desktop.aiWindow.library.chip.notEditable": "{agent} 的插件不能修改它的配置。",
@@ -3028,6 +3479,14 @@
       "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "从 {agent} 移除“{name}”？",
       "desktop.aiWindow.library.confirmRemoveText": "它也会在 {agents} 中停用。",
       "desktop.aiWindow.library.confirmRemoveTextNone": "没有 Agent 在使用它。",
+      "desktop.aiWindow.library.found.hide": "收起",
+      "desktop.aiWindow.library.found.hooks": "Agent 中有 {count} 个资源库没有的 Hook",
+      "desktop.aiWindow.library.found.hooksOne": "Agent 中有 1 个资源库没有的 Hook",
+      "desktop.aiWindow.library.found.servers": "Agent 中有 {count} 个资源库没有的 MCP 服务器",
+      "desktop.aiWindow.library.found.serversOne": "Agent 中有 1 个资源库没有的 MCP 服务器",
+      "desktop.aiWindow.library.found.show": "展开",
+      "desktop.aiWindow.library.found.skills": "Agent 中有 {count} 个资源库没有的 Skills",
+      "desktop.aiWindow.library.found.skillsOne": "Agent 中有 1 个资源库没有的 Skills",
       "desktop.aiWindow.library.hooks": "Hooks",
       "desktop.aiWindow.library.hooks.add": "添加 Hook",
       "desktop.aiWindow.library.hooks.addTitle": "添加 Hook",
@@ -3045,7 +3504,6 @@
       "desktop.aiWindow.library.hooks.timeout": "超时（秒）",
       "desktop.aiWindow.library.hooks.timeoutPlaceholder": "Agent 默认值",
       "desktop.aiWindow.library.hooks.timeoutTag": "超时 {seconds} 秒",
-      "desktop.aiWindow.library.inAgents": "仅在 Agent 中",
       "desktop.aiWindow.library.inAgentsNote": "在 Agent 自己的配置中找到，尚未加入资源库",
       "desktop.aiWindow.library.inLibrary": "资源库中",
       "desktop.aiWindow.library.installedBy": "由 {provider} 安装",
@@ -3115,8 +3573,12 @@
       "desktop.aiWindow.library.servers.emptyText": "添加一次 MCP 服务器，即可为任意 Agent 启用。",
       "desktop.aiWindow.library.servers.emptyTitle": "资源库中还没有 MCP 服务器",
       "desktop.aiWindow.library.servers.env": "环境变量：{names}",
+      "desktop.aiWindow.library.servers.envCount": "{count} 个环境变量",
+      "desktop.aiWindow.library.servers.envCountOne": "1 个环境变量",
       "desktop.aiWindow.library.servers.hasSecrets": "含密钥",
       "desktop.aiWindow.library.servers.headers": "请求头：{names}",
+      "desktop.aiWindow.library.servers.headersCount": "{count} 个请求头",
+      "desktop.aiWindow.library.servers.headersCountOne": "1 个请求头",
       "desktop.aiWindow.library.servers.intro": "MCP 服务器为 Agent 提供工具。在这里添加一次，再为每个 Agent 启用。",
       "desktop.aiWindow.library.servers.name": "名称",
       "desktop.aiWindow.library.servers.namePlaceholder": "Agent 看到的名称",
@@ -3148,6 +3610,17 @@
       "desktop.aiWindow.library.transport.sse": "SSE",
       "desktop.aiWindow.library.transport.stdio": "命令（stdio）",
       "desktop.aiWindow.library.unread": "无法读取 {agents} 的配置。",
+      "desktop.aiWindow.providers": "供应商",
+      "desktop.aiWindow.providers.empty": "最近 30 天没有请求",
+      "desktop.aiWindow.providers.emptyText": "记录到会话请求后，供应商会显示在这里。",
+      "desktop.aiWindow.providers.intro": "根据已记录的会话，列出 Agent 请求过的模型供应商。",
+      "desktop.aiWindow.providers.models": "{count} 个模型",
+      "desktop.aiWindow.providers.modelsOne": "1 个模型",
+      "desktop.aiWindow.providers.note": "只读。配置供应商、密钥和价格暂不支持。",
+      "desktop.aiWindow.providers.tokens": "{count} tokens",
+      "desktop.aiWindow.providers.unknown": "未知供应商",
+      "desktop.aiWindow.providers.unknownModel": "未知模型",
+      "desktop.aiWindow.providers.used": "用到的供应商",
       "desktop.aiWindow.refresh": "刷新",
       "desktop.aiWindow.retry": "重试",
       "desktop.aiWindow.save": "保存",
@@ -3180,6 +3653,9 @@
       "desktop.aiWindow.sessions.subagentsOne": "1 个子代理",
       "desktop.aiWindow.showMore": "显示更多",
       "desktop.aiWindow.title": "AI 管理",
+      "desktop.aiWindow.toast.removed": "已移除",
+      "desktop.aiWindow.toast.saved": "已保存",
+      "desktop.aiWindow.toast.written": "已写入 {agents}",
       "desktop.aiWindow.unit.daysHours": "{days} 天 {hours} 小时",
       "desktop.aiWindow.unit.hoursMinutes": "{hours} 小时 {minutes} 分钟",
       "desktop.aiWindow.unit.milliseconds": "{value} 毫秒",
