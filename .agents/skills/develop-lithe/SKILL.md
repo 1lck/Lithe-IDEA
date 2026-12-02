@@ -474,6 +474,7 @@ macOS app bundle 和 Windows 安装目录是发行基线。Sparkle 增量更新�
 - 所有检出必须共用用户目录下的 Go 构建缓存（`go env GOCACHE`）、Go 模块缓存（`go env GOMODCACHE`）和 Cargo 的 `~/.cargo/registry`。
 - 不得为某个检出或某条命令另设 `GOCACHE`、`GOMODCACHE`、`GOPATH` 或 `CARGO_HOME`，不得把它们指向 `.artifacts`、系统临时目录或其他私有目录，也不得用复制代替共用。沙盒不允许写这些目录时，申请更高权限运行命令；拿不到权限就停下来告知用户。
 - 不得用 `go clean -cache`、`go clean -modcache` 或删除这些目录来处理构建问题，它们属于所有检出。Core 静态库变化后 Go 重编哪些包，由 `desktop-go.sh` 写进 cgo 参数的摘要决定，不需要清缓存。
+- Go 构建缓存的占用由 `desktop-go.sh` 控制：它每小时至多一次删除最久没用的 32 MiB 以上条目，使这类条目合计不超过 16 GiB；开发和测试构建默认不生成 DWARF，开发版 Core 只保留行号表。桌面端的 go 命令必须经过 `desktop-go.sh` 运行；需要用调试器看变量时设 `LITHE_DESKTOP_GO_DEBUG=1`。不得为了腾空间手动删除缓存条目或关闭这些默认值。原因和测量见 `.agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md`。
 - 新工作树第一次 Go 编译会重编 `desktop/` 下的包和所有 cgo 包（例如标准库的 `runtime/cgo`、Viva 的 macOS 平台层），其余标准库包和第三方依赖照常命中，模块不会重新下载。这是预期结果，不要为此改缓存位置或复制缓存。
 
 #### 新工作树复制编译产物
