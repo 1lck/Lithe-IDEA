@@ -118,6 +118,38 @@ type SessionEvent struct {
 	Sequence uint64 `json:"sequence"`
 	Session  string `json:"session"`
 	Event    Event  `json:"event"`
+	// Undecoded is why the event's body could not be decoded, nil when it was. Event then holds
+	// only the kind, when that could be read.
+	Undecoded error `json:"-"`
+}
+
+// UnmarshalJSON decodes the event's sequence and session, then its body on its own. A body this
+// build cannot decode is kept as Undecoded instead of failing the batch it came in: a failed
+// batch is read again from the same cursor on every wait, so one such event would stop the
+// events of every conversation of the window for good. The sequence still moves the reader past
+// the event.
+func (s *SessionEvent) UnmarshalJSON(data []byte) error {
+	var envelope struct {
+		Sequence uint64          `json:"sequence"`
+		Session  string          `json:"session"`
+		Event    json.RawMessage `json:"event"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return err
+	}
+	*s = SessionEvent{Sequence: envelope.Sequence, Session: envelope.Session}
+	if len(envelope.Event) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(envelope.Event, &s.Event); err != nil {
+		var named struct {
+			Kind string `json:"kind"`
+		}
+		// The kind names the event in the log; a body that is not an object has none.
+		_ = json.Unmarshal(envelope.Event, &named)
+		s.Event, s.Undecoded = Event{Kind: named.Kind}, err
+	}
+	return nil
 }
 
 // Event is any event a session reports; Kind says which fields are set. Backends report

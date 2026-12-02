@@ -155,7 +155,7 @@ func TestAIWindowResumesInTheTabOfTheSessionsFolder(t *testing.T) {
 	if h.app.sessions.active != h.app || len(h.app.sessions.list) != 2 {
 		t.Fatalf("active = %p of %d tabs, want the tab of %s", h.app.sessions.active, len(h.app.sessions.list), alpha)
 	}
-	if !h.app.agentsView.starting {
+	if !h.app.agentsView.starting() {
 		t.Fatal("the tab of the session's folder did not start the agent")
 	}
 	if !h.app.chrome.isOpen(catalogIndex[itemAgents]) {
