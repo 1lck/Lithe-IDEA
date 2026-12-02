@@ -23,6 +23,13 @@ func historyMessages(language Language) HistoryMessages {
 		"beforeDelete":       Shared(language, "desktop.history.reasonBeforeDelete"),
 		"beforeBatchReplace": Shared(language, "desktop.history.reasonBatchReplace"),
 		"unsavedDiscard":     Shared(language, "desktop.history.reasonUnsavedDiscard"),
+		// The snapshots taken before a change on disk and, as one batch, before a Git
+		// operation that rewrites files (#2631).
+		"beforeExternalChange": Shared(language, "desktop.history.reasonBeforeExternalChange"),
+		"beforeVcsUpdate":      Shared(language, "desktop.history.reasonBeforeVcsUpdate"),
+		"beforeVcsCheckout":    Shared(language, "desktop.history.reasonBeforeVcsCheckout"),
+		"beforeVcsReset":       Shared(language, "desktop.history.reasonBeforeVcsReset"),
+		"beforeVcsRollback":    Shared(language, "desktop.history.reasonBeforeVcsRollback"),
 	}
 	return HistoryMessages{
 		Show:                Shared(language, "desktop.history.show"),

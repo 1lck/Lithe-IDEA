@@ -336,6 +336,9 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 			d.checkPending = true
 			return
 		}
+		// The document is clean here, so its text is the file as it was before the change; local
+		// history keeps it so a change made outside Lithe can be undone (#2631).
+		previous := d.view.TextSnapshot()
 		if d.view.Reload(content) {
 			if d.needsCodec() {
 				d.diskBytes = observed
@@ -343,7 +346,7 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 			d.savedRevision = d.view.Revision()
 			a.resetDocumentDocComments(d)
 			a.clearDocumentConflict(d)
-			a.recordLocalHistory(p, d.path, "externalChange", historyTexts{afterText: d.view.TextSnapshot()})
+			a.recordLocalHistory(p, d.path, "externalChange", historyTexts{beforeText: previous, afterText: d.view.TextSnapshot()})
 		} else {
 			d.checkFailed = true
 			fields := documentOpenFields(errors.New("document reload was not accepted"))

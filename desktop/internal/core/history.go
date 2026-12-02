@@ -15,6 +15,8 @@ type HistoryEntry struct {
 	ContentPath  string `json:"contentPath"`
 	ByteCount    int    `json:"byteCount"`
 	Label        string `json:"label,omitempty"`
+	// OperationID groups the snapshots one history.snapshotBatch recorded.
+	OperationID string `json:"operationId,omitempty"`
 }
 
 // HistorySnapshotPlan is one snapshot an event records: whose text (Source is
@@ -188,6 +190,86 @@ func (c *Client) DeleteHistory(ctx context.Context, storageRoot, path, id string
 		Path        string `json:"path"`
 		ID          string `json:"id"`
 	}{storageRoot, path, id}, nil)
+}
+
+// HistorySnapshotVcs names the Git operation whose changed files a batch snapshots.
+// Target is the revision the operation moves the working tree to, empty for none;
+// MergeBase compares from the merge base of HEAD and Target, as an update does;
+// WorkingChanges also adds the files with uncommitted changes.
+type HistorySnapshotVcs struct {
+	RepositoryRoot string `json:"repositoryRoot"`
+	Target         string `json:"target,omitempty"`
+	MergeBase      bool   `json:"mergeBase,omitempty"`
+	WorkingChanges bool   `json:"workingChanges,omitempty"`
+}
+
+// HistorySnapshotBatch is what one batch recorded: the snapshots under OperationID, and
+// whether more files were affected than one batch records.
+type HistorySnapshotBatch struct {
+	OperationID string         `json:"operationId"`
+	Entries     []HistoryEntry `json:"entries"`
+	Truncated   bool           `json:"truncated"`
+}
+
+// SnapshotHistoryBatch snapshots, as one batch, the project-relative paths (directories
+// contribute their files) and the files vcs reports, before an operation that may overwrite
+// or remove them (history.snapshotBatch). reason is beforeDelete or one of the beforeVcs*
+// reasons. Files that already match their latest snapshot are not stored again.
+func (c *Client) SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *HistorySnapshotVcs, policy HistoryPolicy) (HistorySnapshotBatch, error) {
+	var batch HistorySnapshotBatch
+	if paths == nil {
+		paths = []string{}
+	}
+	err := c.Execute(ctx, "history.snapshotBatch", struct {
+		WorkspaceRoot     string              `json:"workspaceRoot"`
+		StorageRoot       string              `json:"storageRoot"`
+		Reason            string              `json:"reason"`
+		Paths             []string            `json:"paths"`
+		Vcs               *HistorySnapshotVcs `json:"vcs,omitempty"`
+		IgnoreRules       HistoryIgnoreRules  `json:"ignoreRules"`
+		StorageLimitBytes *uint64             `json:"storageLimitBytes,omitempty"`
+	}{workspaceRoot, storageRoot, reason, paths, vcs, policy.IgnoreRules, policy.storageLimit()}, &batch)
+	return batch, err
+}
+
+// HistoryDirectoryEntry is a snapshot listed under a directory, with whether its file still
+// exists.
+type HistoryDirectoryEntry struct {
+	HistoryEntry
+	Exists bool `json:"exists"`
+}
+
+// HistoryDirectoryEvent is one change in a directory's history: a batch's snapshots
+// together (Batch, ID is the operation ID) or a single snapshot (ID is its ID). Entries are
+// in path order.
+type HistoryDirectoryEvent struct {
+	ID        string                  `json:"id"`
+	Timestamp int64                   `json:"timestamp"`
+	Reason    string                  `json:"reason"`
+	Batch     bool                    `json:"batch"`
+	Entries   []HistoryDirectoryEntry `json:"entries"`
+}
+
+// HistoryDirectoryEvents is a directory's history, newest first, the files under it that
+// have snapshots but no longer exist, and whether older events were left out.
+type HistoryDirectoryEvents struct {
+	Events       []HistoryDirectoryEvent `json:"events"`
+	DeletedPaths []string                `json:"deletedPaths"`
+	Truncated    bool                    `json:"truncated"`
+}
+
+// DirectoryHistoryEvents lists the history under the project-relative directory, empty for
+// the whole project, as change events (history.directoryEvents); deletedOnly keeps only
+// snapshots of files that no longer exist.
+func (c *Client) DirectoryHistoryEvents(ctx context.Context, workspaceRoot, storageRoot, directory string, deletedOnly bool) (HistoryDirectoryEvents, error) {
+	var events HistoryDirectoryEvents
+	err := c.Execute(ctx, "history.directoryEvents", struct {
+		WorkspaceRoot string `json:"workspaceRoot"`
+		StorageRoot   string `json:"storageRoot"`
+		Directory     string `json:"directory,omitempty"`
+		DeletedOnly   bool   `json:"deletedOnly,omitempty"`
+	}{workspaceRoot, storageRoot, directory, deletedOnly}, &events)
+	return events, err
 }
 
 // RelocateHistory moves retained history after a rename or move (history.relocate).

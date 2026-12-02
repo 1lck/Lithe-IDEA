@@ -319,7 +319,9 @@ func (a *App) runRollback(p *project) {
 	if r.console {
 		a.showGitConsole(itemCommit)
 	}
+	snapshot, rolled := a.prepareHistorySnapshot(p), changedHistoryPaths(p.root, root, changes)
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+		snapshot.take(ctx, "beforeVcsRollback", rolled, nil)
 		steps, err := kernel.GitRollbackPrepare(ctx, root, changes, deleteAdded)
 		for i := 0; err == nil && i < len(steps); i++ {
 			err = kernel.GitRunRollbackStep(ctx, root, steps[i])

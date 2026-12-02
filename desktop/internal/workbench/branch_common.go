@@ -355,9 +355,9 @@ func (a *App) runCommon(p *project, w commonWrite, mode core.CheckoutMode) {
 	if b.fromPopup {
 		a.showGitConsole("")
 	}
-	kernel := a.kernel
+	kernel, snapshot := a.kernel, a.prepareHistorySnapshot(p)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		w := runCommonSteps(ctx, kernel, w, mode)
+		w := runCommonSteps(ctx, kernel, snapshot, w, mode)
 		return func(a *App) {
 			b := &a.branch
 			b.busy = false
@@ -381,7 +381,7 @@ func (a *App) runCommon(p *project, w commonWrite, mode core.CheckoutMode) {
 // runCommonSteps runs the steps of w's plan in order, each bounded by branchOperationTimeout, and
 // returns w with the steps that ran and the one that failed. After a checkout that succeeded
 // everywhere it reads the branch the first repository reached.
-func runCommonSteps(ctx context.Context, kernel Kernel, w commonWrite, mode core.CheckoutMode) commonWrite {
+func runCommonSteps(ctx context.Context, kernel Kernel, snapshot historySnapshot, w commonWrite, mode core.CheckoutMode) commonWrite {
 	w.done, w.failed, w.err, w.branch = nil, "", nil, ""
 	for _, step := range w.plan.Steps {
 		root, err := w.rootOf(step.Repository)
@@ -391,6 +391,7 @@ func runCommonSteps(ctx context.Context, kernel Kernel, w commonWrite, mode core
 			case core.WorkspaceBranchCreate:
 				err = kernel.GitCreateBranch(stepCtx, root, w.name, step.Reference, w.checkout)
 			default:
+				snapshot.take(stepCtx, "beforeVcsCheckout", nil, checkoutSnapshot(root, step.Reference.FullName, mode))
 				err = kernel.GitCheckout(stepCtx, root, step.Reference, mode)
 			}
 			cancel()

@@ -11993,6 +11993,169 @@
       ]
     },
     {
+      "id": "desktop.history.reasonBeforeExternalChange",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsUpdate",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsCheckout",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsReset",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsRollback",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.title",
+      "description": "Title of the Local History dialog of a folder or the whole project",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.summary",
+      "description": "Count line of the folder Local History dialog; events and deleted are numbers",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "events": "integer",
+        "deleted": "integer"
+      }
+    },
+    {
+      "id": "desktop.history.folder.help",
+      "description": "Help (info icon) of the folder Local History dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.deletedOnly",
+      "description": "Switch that shows only snapshots of files that no longer exist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.empty",
+      "description": "Folder Local History has no snapshots",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.emptyHint",
+      "description": "Hint under the empty folder Local History",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.emptyDeleted",
+      "description": "Folder Local History has no deleted files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.files",
+      "description": "Number of files in one change of the folder Local History; count is a number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.history.folder.deleted",
+      "description": "Badge on a file that no longer exists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.deletedCount",
+      "description": "Badge on a change with files that no longer exist; count is a number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.history.folder.restoreFile",
+      "description": "Button that restores the selected snapshot to its file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.restoreDeleted",
+      "description": "Button that recreates every deleted file from its latest snapshot; count is a number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.history.folder.fileHistory",
+      "description": "Button that opens the selected file's own Local History",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.restored",
+      "description": "Notification after deleted files were restored; count is a number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.history.folder.truncated",
+      "description": "Note that older changes are not listed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folder.selectEvent",
+      "description": "Placeholder when no change is selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.history.rename",
       "description": "Local History dialog",
       "platforms": [

@@ -622,9 +622,11 @@ type project struct {
 	docs   documentSet
 	search projectSearch
 	// replace is Replace in Files: its preview and its application (search_replace.go).
-	replace    projectReplace
-	history    localHistoryState
-	everywhere everywhereSearch
+	replace projectReplace
+	history localHistoryState
+	// folderHistory is the Local History dialog of a folder or the whole project.
+	folderHistory folderHistoryState
+	everywhere    everywhereSearch
 	// everywhereSymbols is the workspace/symbol query the language servers answer (search_everywhere_lsp.go).
 	everywhereSymbols everywhereSymbolState
 	// tree is the Project tool window's tree of the project folder.

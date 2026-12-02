@@ -35,6 +35,8 @@ type localHistoryKernel interface {
 	RenameHistory(ctx context.Context, storageRoot, path, id, label string) error
 	DeleteHistory(ctx context.Context, storageRoot, path, id string) error
 	RelocateHistory(ctx context.Context, storageRoot, source, destination string) error
+	SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *core.HistorySnapshotVcs, policy core.HistoryPolicy) (core.HistorySnapshotBatch, error)
+	DirectoryHistoryEvents(ctx context.Context, workspaceRoot, storageRoot, directory string, deletedOnly bool) (core.HistoryDirectoryEvents, error)
 }
 
 // localHistoryDirectory is where the snapshots of the project at root are kept: the client's own
@@ -49,17 +51,20 @@ func (a *App) localHistoryDirectory(root string) (string, bool) {
 	return filepath.Join(a.store.Dir(), "LocalHistory", hex.EncodeToString(sum[:8])), true
 }
 
-// historyTexts is the text an event supplies for each snapshot source. afterText and
-// bufferText are immutable texts a window-thread caller hands over without copying them; the
-// background job copies them into after and buffer when it runs (see resolved).
+// historyTexts is the text an event supplies for each snapshot source. beforeText, afterText
+// and bufferText are immutable texts a window-thread caller hands over without copying them;
+// the background job copies them into before, after and buffer when it runs (see resolved).
 type historyTexts struct {
-	before, after, buffer []byte
-	afterText, bufferText rope.Rope
+	before, after, buffer             []byte
+	beforeText, afterText, bufferText rope.Rope
 }
 
-// resolved is t with the bytes of afterText and bufferText copied in, where the caller gave a
-// text rather than bytes. It copies, so it belongs on a background job.
+// resolved is t with the bytes of beforeText, afterText and bufferText copied in, where the
+// caller gave a text rather than bytes. It copies, so it belongs on a background job.
 func (t historyTexts) resolved() historyTexts {
+	if t.before == nil && t.beforeText.Len() > 0 {
+		t.before = t.beforeText.Bytes()
+	}
 	if t.after == nil && t.afterText.Len() > 0 {
 		t.after = t.afterText.Bytes()
 	}
@@ -187,10 +192,18 @@ type localHistoryState struct {
 	label        ui.Field
 	failure      string
 	busy         bool
+	// want is the snapshot to select once the list is read, empty for the newest.
+	want string
 }
 
 // openLocalHistory shows the snapshots of the file at path.
 func (a *App) openLocalHistory(p *project, path string) {
+	a.openLocalHistoryAt(p, path, "")
+}
+
+// openLocalHistoryAt shows the snapshots of the file at path with the snapshot whose ID is
+// want selected, or the newest when want is empty or not among them.
+func (a *App) openLocalHistoryAt(p *project, path, want string) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	// A remote workspace keeps no local history yet (localHistoryJob), so there is none to show.
 	if !ok || p == nil || p.standalone || a.refuseRemote(p, "local_history") {
@@ -206,7 +219,7 @@ func (a *App) openLocalHistory(p *project, path string) {
 		return
 	}
 	h := &p.history
-	*h = localHistoryState{open: true, loading: true, path: path, rel: rel, selected: -1}
+	*h = localHistoryState{open: true, loading: true, path: path, rel: rel, selected: -1, want: want}
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		entries, err := kernel.HistoryEntries(ctx, root, storage, rel)
 		return func(a *App) {
@@ -220,7 +233,13 @@ func (a *App) openLocalHistory(p *project, path string) {
 			}
 			h.entries = entries
 			if len(entries) > 0 {
-				a.selectLocalHistory(p, 0)
+				pick := 0
+				for i, entry := range entries {
+					if entry.ID == h.want {
+						pick = i
+					}
+				}
+				a.selectLocalHistory(p, pick)
 			}
 		}
 	})
@@ -267,7 +286,13 @@ func (a *App) restoreLocalHistory(p *project) {
 	if h.selected < 0 || h.selected >= len(h.entries) || !h.previewReady || h.previewID != h.entries[h.selected].ID {
 		return
 	}
-	text, path := h.preview, h.path
+	a.restoreHistoryText(p, h.path, h.preview, func() { h.open = false })
+}
+
+// restoreHistoryText puts text in the editor of the file at path as one undoable edit, opening
+// the file first when needed, then runs done. The text it replaces is recorded as a restore
+// snapshot first, so a restore can itself be undone from history.
+func (a *App) restoreHistoryText(p *project, path, text string, done func()) {
 	apply := func(d *document) {
 		if d == nil || d.view.IsComposing() {
 			return
@@ -280,7 +305,7 @@ func (a *App) restoreLocalHistory(p *project) {
 			return
 		}
 		a.performed("localHistory.restore", surfaceButton)
-		h.open = false
+		done()
 	}
 	if d := p.docs.byPath(path); d != nil {
 		apply(d)

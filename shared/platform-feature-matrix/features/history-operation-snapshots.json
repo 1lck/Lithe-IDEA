@@ -1,0 +1,35 @@
+{
+  "id": "history-operation-snapshots",
+  "area": "工作台",
+  "group": "本地历史",
+  "capability": "操作前快照、磁盘修改前文本与文件夹历史（恢复已删除文件）",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/workbench/local_history_snapshot.go",
+      "desktop/internal/workbench/local_history_folder.go",
+      "desktop/internal/workbench/local_history_folder_view.go",
+      "desktop/internal/workbench/local_history_folder_test.go",
+      "desktop/internal/workbench/local_history_folder_visual_test.go",
+      "desktop/internal/workbench/document_observation.go",
+      "docs/assets/local-history-2631"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/workbench/local_history_snapshot.go",
+      "desktop/internal/workbench/local_history_folder.go",
+      "desktop/internal/workbench/local_history_folder_view.go",
+      "desktop/internal/workbench/local_history_folder_test.go",
+      "desktop/internal/workbench/document_observation.go"
+    ]
+  },
+  "owner": "Local History",
+  "verification": "Viva：desktop-go.sh test ./internal/workbench/ -run 'FolderHistory|DeletingFromTheTree|RestoringNever|ReloadFromDisk|RollbackKeeps' 用真实 Core 覆盖：项目树删除文件夹前以一批 beforeDelete 保存其中文件，文件夹历史把该批列为一次改动且文件标为已删除，“只看已删除的文件”只留不存在的文件，“恢复全部已删除文件”按最新快照写回并重建文件夹、项目树重新列出；文件已被重新创建时恢复拒绝覆盖并提示；已打开文件在磁盘上被修改并重新载入后，历史同时有修改前（beforeExternalChange）与修改后的文本；回滚前以 beforeVcsRollback 保存被回滚文件的文本。截图：-tags 'vivahead lithevisual' -run TestVisualFolderHistory（浅色/深色 × 中/英）。Core：history.snapshotBatch / history.directoryEvents 的 Rust 测试与 fixture snapshot-batch-v1.json。原生窗口与 Windows 实机验收待做。",
+  "notes": "#2631 前三项。Git 更新（拉取/更新项目、日志分支菜单拉取）、签出（分支、修订、共同分支）、硬重置、回滚和项目树删除前，宿主调用 Core history.snapshotBatch 为受影响文件建一批快照（同一操作一个 operationId，内容自上次快照未变的文件不重复保存）；拉取的受影响文件由 Core 按上次 fetch 的上游与合并基础计算，“更新项目”先 fetch 再算因此准确。编辑器因磁盘修改重新载入时，先记被替换的文本再记新文本。文件夹和项目根的右键菜单“显示本地历史”打开文件夹本地历史（Core history.directoryEvents，最多 500 次改动）：左侧按改动列出事件、时间、文件数与已删除数，右侧列文件与快照预览；可恢复单个文件（存在的文件作为可撤销编辑放进编辑器，已删除的重新创建）、恢复全部已删除文件、跳到文件自己的本地历史。远程工作区不提供。未做：未打开文件的磁盘外部修改监听（#2631 第 4 项）。"
+}

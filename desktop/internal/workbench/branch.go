@@ -320,8 +320,10 @@ func (a *App) checkoutBranch(p *project, r core.GitReference, surface actionSurf
 
 // checkoutWith checks out r in mode and reports the branch the repository is on after it.
 func (a *App) checkoutWith(p *project, r core.GitReference, mode core.CheckoutMode) {
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, r.FullName, mode))
 			return kernel.GitCheckout(ctx, root, r, mode)
 		},
 		func(a *App, status core.GitStatus) { a.noticeCheckedOut(r.ShortName, status) })
@@ -519,8 +521,10 @@ func (a *App) submitRevision(p *project) {
 		return
 	}
 	a.performed("git.checkoutRevision", surfaceButton)
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
 		func(a *App, status core.GitStatus) { a.noticeCheckedOut(revision, status) })

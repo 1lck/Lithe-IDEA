@@ -313,6 +313,7 @@ func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface act
 	}
 	a.performed("git.updateBranch", surface)
 	t := a.text.Sync
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, root, "git_update_branch", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			if err := kernel.GitFetch(ctx, root, nil); err != nil {
@@ -337,6 +338,7 @@ func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface act
 			if strategy == "" {
 				strategy = core.GitPullFastForward
 			}
+			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, pre.Upstream))
 			return func(a *App) { a.notifySuccess(a.text.Sync.Updated(branch)) }, kernel.GitPull(ctx, root, strategy)
 		})
 }
@@ -391,6 +393,7 @@ func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 	s.dialog = syncDialogNone
 	t := a.text.Sync
 	a.performed("git.pull", surfaceButton)
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, s.root, "git_pull", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			done := func(a *App) {
@@ -400,6 +403,7 @@ func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 					a.notifySuccess(a.text.Sync.Merged(branch))
 				}
 			}
+			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, "@{upstream}"))
 			return done, kernel.GitPull(ctx, root, strategy)
 		})
 }
