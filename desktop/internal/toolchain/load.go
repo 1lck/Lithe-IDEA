@@ -840,6 +840,9 @@ func executableLayoutHome(executable string, layouts []core.ToolchainExecutableL
 		if home == "" {
 			continue
 		}
+		if volume := filepath.VolumeName(home); volume != "" && home == volume {
+			return home + string(filepath.Separator), true
+		}
 		return filepath.Clean(home), true
 	}
 	return "", false

@@ -175,6 +175,26 @@ func TestWindowsBatchScriptCommandHomesAndProbe(t *testing.T) {
 	}
 }
 
+func TestExecutableLayoutHomePreservesFilesystemRoots(t *testing.T) {
+	tests := []struct {
+		name       string
+		executable string
+		layout     string
+		home       string
+	}{
+		{name: "drive root native executable", executable: `D:\bin\tool.exe`, layout: "bin/tool.exe", home: `D:\`},
+		{name: "drive root batch shim", executable: `D:\tool.cmd`, layout: "tool.cmd", home: `D:\`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			home, ok := executableLayoutHome(test.executable, []core.ToolchainExecutableLayout{{Path: test.layout, Platforms: []string{"windows"}}}, "windows", false)
+			if !ok || home != test.home {
+				t.Fatalf("home = %q, %v; want %q", home, ok, test.home)
+			}
+		})
+	}
+}
+
 func TestFixedExecutableInputResolvesInstallationHome(t *testing.T) {
 	tests := []struct {
 		name     string

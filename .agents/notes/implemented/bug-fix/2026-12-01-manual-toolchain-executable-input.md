@@ -33,7 +33,7 @@ Core 的固定值、pin 和安装验证模型不变。插件不进入宿主代�
 
 ## 验证
 
-- 修复前 `TestFixedExecutableInputResolvesInstallationHome` 两个子用例均以 `unsafePath` 失败；修复后通过。
+- 修复前 `TestFixedExecutableInputResolvesInstallationHome` 两个子用例均以 `unsafePath` 失败；修复后通过。`TestExecutableLayoutHomePreservesFilesystemRoots` 覆盖盘符根目录安装，避免把 `D:\` 还原成驱动器相对路径 `D:.`。
 - `scripts/desktop/desktop-go.sh test ./internal/toolchain -count=1`
 - `scripts/desktop/desktop-go.sh test -race ./internal/toolchain -run '^TestFixedExecutableInputResolvesInstallationHome$' -count=1`
 - Windows 本机设置页：输入安装根部的批处理 shim 和 `bin` 下的 native executable 都能识别版本并还原为对应安装根目录。
