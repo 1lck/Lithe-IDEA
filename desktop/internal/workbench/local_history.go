@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -36,7 +37,6 @@ type localHistoryKernel interface {
 	DeleteHistory(ctx context.Context, storageRoot, path, id string) error
 	RelocateHistory(ctx context.Context, storageRoot, source, destination string) error
 	SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *core.HistorySnapshotVcs, policy core.HistoryPolicy) (core.HistorySnapshotBatch, error)
-	DirectoryHistoryEvents(ctx context.Context, workspaceRoot, storageRoot, directory string, deletedOnly bool) (core.HistoryDirectoryEvents, error)
 }
 
 // localHistoryDirectory is where the snapshots of the project at root are kept: the client's own
@@ -177,7 +177,8 @@ func readForLocalHistory(path string) []byte {
 	return data
 }
 
-// localHistoryState is the Local History dialog of one file.
+// localHistoryState is the Local History window of one file: its snapshots, newest first, and
+// the Diff of the selected one against the file's current text.
 type localHistoryState struct {
 	open, loading bool
 	// path is the file's absolute path, rel its project-relative path.
@@ -185,13 +186,18 @@ type localHistoryState struct {
 	entries   []core.HistoryEntry
 	list      ui.ListState
 	selected  int
-	// preview is the selected snapshot's text, previewID the entry it belongs to.
-	preview, previewID string
-	// previewReady is true once preview holds the selected snapshot's text.
-	previewReady bool
-	label        ui.Field
-	failure      string
-	busy         bool
+	// text is the selected snapshot's text once ready is true; textID is the entry it belongs to.
+	text, textID string
+	ready        bool
+	// diff is the editor's Diff page the window compares in. It is one of the project's Diff
+	// tabs without a place in the editor area, made when the window first compares and released
+	// when it closes (closeLocalHistory).
+	diff *diffTab
+	// identicalHidden hides the banner that says the snapshot matches the current text.
+	identicalHidden bool
+	label           ui.Field
+	failure         string
+	busy            bool
 	// want is the snapshot to select once the list is read, empty for the newest.
 	want string
 }
@@ -202,7 +208,8 @@ func (a *App) openLocalHistory(p *project, path string) {
 }
 
 // openLocalHistoryAt shows the snapshots of the file at path with the snapshot whose ID is
-// want selected, or the newest when want is empty or not among them.
+// want selected, or the newest when want is empty or not among them. Opened again on the same
+// file, after a rename or a delete, the window keeps its Diff page and its banner choice.
 func (a *App) openLocalHistoryAt(p *project, path, want string) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	// A remote workspace keeps no local history yet (localHistoryJob), so there is none to show.
@@ -219,7 +226,12 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 		return
 	}
 	h := &p.history
-	*h = localHistoryState{open: true, loading: true, path: path, rel: rel, selected: -1, want: want}
+	diff, hidden := h.diff, h.identicalHidden
+	if !h.open || h.path != path {
+		a.releaseLocalHistoryDiff(p)
+		diff, hidden = nil, false
+	}
+	*h = localHistoryState{open: true, loading: true, path: path, rel: rel, selected: -1, want: want, diff: diff, identicalHidden: hidden}
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		entries, err := kernel.HistoryEntries(ctx, root, storage, rel)
 		return func(a *App) {
@@ -245,48 +257,147 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 	})
 }
 
-// selectLocalHistory selects one snapshot and reads its text for the preview.
+// closeLocalHistory closes the window and releases its Diff page.
+func (a *App) closeLocalHistory(p *project) {
+	p.history.open = false
+	a.releaseLocalHistoryDiff(p)
+}
+
+// selectLocalHistory selects one snapshot and compares it with the file's current text.
 func (a *App) selectLocalHistory(p *project, index int) {
-	kernel, ok := a.kernel.(localHistoryKernel)
 	h := &p.history
-	if !ok || index < 0 || index >= len(h.entries) {
+	if index < 0 || index >= len(h.entries) {
 		return
 	}
 	h.selected = index
 	entry := h.entries[index]
 	h.label.SetText(entry.Label)
-	if h.previewID == entry.ID {
+	if h.textID == entry.ID {
+		return
+	}
+	h.text, h.textID, h.ready = "", entry.ID, false
+	a.compareLocalHistory(p, entry)
+}
+
+// historyComparer is the part of Core the Local History Diff uses: it compares two texts the
+// client already holds.
+type historyComparer interface {
+	CompareTexts(ctx context.Context, oldText, newText string) (core.GitDiffFile, error)
+}
+
+// compareLocalHistory reads the text of snapshot entry and shows it in the window's Diff page
+// against the file's current text: the open editor's, unsaved edits included, else the file on
+// disk; a file that is gone compares as empty. Core compares the texts. The page shows every
+// line even when the two match, so the snapshot can still be read.
+func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
+	kernel, ok := a.kernel.(localHistoryKernel)
+	comparer, compares := a.kernel.(historyComparer)
+	h := &p.history
+	if !ok || !compares {
 		return
 	}
 	storage, ok := a.localHistoryDirectory(p.root)
 	if !ok {
 		return
 	}
-	h.preview, h.previewID, h.previewReady = "", entry.ID, false
+	var current []byte
+	read := true
+	if d := p.docs.byPath(h.path); d != nil {
+		data, _ := d.view.Text()
+		current, read = append([]byte(nil), data...), false
+	}
+	path, rel := h.path, h.rel
+	t := a.localHistoryDiff(p)
+	t.show(core.GitChange{Path: rel, Status: "M", Worktree: true})
+	t.saved = &savedSource{before: localHistorySide(entry), after: a.text.History.CurrentVersion}
+	t.loading, t.gen = true, t.gen+1
+	gen := t.gen
+	h.failure = ""
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
-		text, err := kernel.HistoryContent(ctx, storage, entry.ContentPath)
+		file := core.GitDiffFile{Path: rel, Status: "M", Lines: []core.GitDiffLine{}, Rows: []core.GitDiffRow{}}
+		before, err := kernel.HistoryContent(ctx, storage, entry.ContentPath)
+		if err == nil && read {
+			current, err = os.ReadFile(path)
+			if errors.Is(err, os.ErrNotExist) {
+				current, err = nil, nil
+			}
+		}
+		if err == nil {
+			file.IsBinary = !utf8.Valid(current) || bytes.IndexByte(current, 0) >= 0
+		}
+		if err == nil && !file.IsBinary {
+			var compared core.GitDiffFile
+			if compared, err = comparer.CompareTexts(ctx, before, string(current)); err == nil {
+				file.Lines, file.Rows, file.Additions, file.Deletions = compared.Lines, compared.Rows, compared.Additions, compared.Deletions
+			}
+		}
 		return func(a *App) {
-			if h.previewID != entry.ID {
+			// The user may have selected another snapshot or closed the window meanwhile.
+			if !h.open || h.path != path || h.textID != entry.ID {
 				return
 			}
 			if err != nil {
+				a.operationFailed("local_history_compare", err)
 				h.failure = a.text.History.Failed(err.Error())
+				if p.live(t, gen) {
+					t.loading = false
+				}
 				return
 			}
-			h.preview, h.previewReady = text, true
+			h.text, h.ready = before, true
+			if !p.live(t, gen) {
+				return
+			}
+			t.saved.files = []core.GitDiffFile{file}
+			a.loadDiff(p, t)
 		}
 	})
 }
 
-// restoreLocalHistory puts the selected snapshot's text in the file's editor as one
-// undoable edit, opening the file first when needed. The text it replaces is recorded
-// as a restore snapshot first, so a restore can itself be undone from history.
-func (a *App) restoreLocalHistory(p *project) {
+// localHistoryDiffKey is what the window's Diff page has in place of a commit: no other Diff tab
+// shows it, so the page is never taken for a tab of the editor area.
+const localHistoryDiffKey = "localHistory:window"
+
+// localHistoryDiff is the window's Diff page, made the first time it is needed. It is read only
+// and side by side, as IDEA's is, whatever the Diff tabs show; it folds unchanged lines as they do.
+func (a *App) localHistoryDiff(p *project) *diffTab {
 	h := &p.history
-	if h.selected < 0 || h.selected >= len(h.entries) || !h.previewReady || h.previewID != h.entries[h.selected].ID {
+	if h.diff != nil && p.diffs.find(h.diff.id) == h.diff {
+		return h.diff
+	}
+	s := &p.diffs
+	t := &diffTab{id: s.next + 1, root: p.root, commit: localHistoryDiffKey, split: true, whole: s.whole, current: -1}
+	s.next = t.id
+	s.list = append(s.list, t)
+	h.diff = t
+	return t
+}
+
+// releaseLocalHistoryDiff closes the window's Diff page: its editors close, a read still running
+// is dropped, and the keyboard it held goes back to the editor area.
+func (a *App) releaseLocalHistoryDiff(p *project) {
+	t := p.history.diff
+	p.history.diff = nil
+	if t == nil {
 		return
 	}
-	a.restoreHistoryText(p, h.path, h.preview, func() { h.open = false })
+	t.gen++
+	t.closeEditors()
+	p.diffs.list = slices.DeleteFunc(p.diffs.list, func(x *diffTab) bool { return x == t })
+	if a.focus.diff == t.id {
+		a.focusSelected(p, p.docs.group)
+	}
+}
+
+// restoreLocalHistory puts the selected snapshot's text in the file's editor as one undoable
+// edit, opening the file first when needed, and closes the window. The text it replaces is
+// recorded as a restore snapshot first, so a restore can itself be undone from history.
+func (a *App) restoreLocalHistory(p *project) {
+	h := &p.history
+	if h.selected < 0 || h.selected >= len(h.entries) || !h.ready || h.textID != h.entries[h.selected].ID {
+		return
+	}
+	a.restoreHistoryText(p, h.path, h.text, func() { a.closeLocalHistory(p) })
 }
 
 // restoreHistoryText puts text in the editor of the file at path as one undoable edit, opening
@@ -336,8 +447,8 @@ func (a *App) deleteLocalHistory(p *project) {
 	})
 }
 
-// changeLocalHistory runs one change to the selected snapshot and lists the file's
-// snapshots again.
+// changeLocalHistory runs one change to the selected snapshot and lists the file's snapshots
+// again, with the same snapshot selected while it is still there.
 func (a *App) changeLocalHistory(p *project, change func(context.Context, localHistoryKernel, string, core.HistoryEntry, string) error) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	h := &p.history
@@ -359,117 +470,14 @@ func (a *App) changeLocalHistory(p *project, change func(context.Context, localH
 				return
 			}
 			if h.open && h.path == path {
-				a.openLocalHistory(p, path)
+				a.openLocalHistoryAt(p, path, entry.ID)
 			}
 		}
 	})
 }
 
-// historyComparer is the part of Core the Local History Diff uses: it compares two texts the
-// client already holds.
-type historyComparer interface {
-	CompareTexts(ctx context.Context, oldText, newText string) (core.GitDiffFile, error)
-}
-
-// compareLocalHistory opens a read-only Diff tab of the selected snapshot against the file's
-// current text, or, with previous, of the snapshot before it against the selected one. The
-// current text is the open editor's, unsaved edits included, else the file on disk; a file
-// that is gone compares as empty. Core compares the texts; a comparison without differences
-// is reported in the dialog instead of opening a tab.
-func (a *App) compareLocalHistory(p *project, previous bool) {
-	kernel, ok := a.kernel.(localHistoryKernel)
-	comparer, compares := a.kernel.(historyComparer)
-	h := &p.history
-	if !ok || !compares || h.busy || h.selected < 0 || h.selected >= len(h.entries) {
-		return
-	}
-	storage, ok := a.localHistoryDirectory(p.root)
-	if !ok {
-		return
-	}
-	t := a.text.History
-	left, rightEntry := h.entries[h.selected], (*core.HistoryEntry)(nil)
-	leftLabel, rightLabel := localHistorySide(left), t.CurrentVersion
-	var current []byte
-	read := true
-	if previous {
-		if h.selected+1 >= len(h.entries) {
-			return
-		}
-		right := left
-		left, rightEntry = h.entries[h.selected+1], &right
-		leftLabel, rightLabel = localHistorySide(left), localHistorySide(right)
-	} else if d := p.docs.byPath(h.path); d != nil {
-		data, _ := d.view.Text()
-		current, read = append([]byte(nil), data...), false
-	}
-	path, rel := h.path, h.rel
-	key := "localHistory:" + left.ID + "..current"
-	if rightEntry != nil {
-		key = "localHistory:" + left.ID + ".." + rightEntry.ID
-	}
-	h.busy, h.failure = true, ""
-	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
-		file := core.GitDiffFile{Path: rel, Status: "M", Lines: []core.GitDiffLine{}, Rows: []core.GitDiffRow{}}
-		before, err := kernel.HistoryContent(ctx, storage, left.ContentPath)
-		var after string
-		switch {
-		case err != nil:
-		case rightEntry != nil:
-			after, err = kernel.HistoryContent(ctx, storage, rightEntry.ContentPath)
-		default:
-			if read {
-				current, err = os.ReadFile(path)
-				if errors.Is(err, os.ErrNotExist) {
-					current, err = nil, nil
-				}
-			}
-			after = string(current)
-			file.IsBinary = !utf8.Valid(current) || bytes.IndexByte(current, 0) >= 0
-		}
-		if err == nil && !file.IsBinary {
-			var compared core.GitDiffFile
-			if compared, err = comparer.CompareTexts(ctx, before, after); err == nil {
-				file.Lines, file.Rows, file.Additions, file.Deletions = compared.Lines, compared.Rows, compared.Additions, compared.Deletions
-			}
-		}
-		return func(a *App) {
-			// The dialog may have moved on to another file meanwhile; its state is that file's.
-			same := h.path == path
-			if same {
-				h.busy = false
-			}
-			if err != nil {
-				a.operationFailed("local_history_compare", err)
-				if same {
-					h.failure = a.text.History.Failed(err.Error())
-				}
-				return
-			}
-			if !file.IsBinary && file.Additions == 0 && file.Deletions == 0 {
-				if same {
-					h.failure = a.text.History.NoChanges
-				}
-				return
-			}
-			action := "localHistory.compareWithCurrent"
-			if previous {
-				action = "localHistory.compareWithPrevious"
-			}
-			change := core.GitChange{Path: rel, Status: "M", Worktree: true}
-			saved := &savedSource{before: leftLabel, after: rightLabel, files: []core.GitDiffFile{file}}
-			if a.showDiff(p, p.root, key, change, []core.GitChange{change}, diffOrigin{saved: saved}) != nil {
-				a.performed(action, surfaceButton)
-				if same {
-					h.open = false
-				}
-			}
-		}
-	})
-}
-
-// localHistorySide names a snapshot as a side of a Diff tab: its time, and its label when it
-// has one.
+// localHistorySide names a snapshot as a side of the Diff: its time, and its label when it has
+// one.
 func localHistorySide(entry core.HistoryEntry) string {
 	if entry.Label != "" {
 		return localHistoryTime(entry.Timestamp) + " · " + entry.Label

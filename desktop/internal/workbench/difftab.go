@@ -863,11 +863,17 @@ func (t *diffTab) scrollToCurrent() {
 // setMode lays the tab out side by side or unified, folded or whole, and remembers the choice
 // for the next tab. The difference the user stood on stays in view.
 func (a *App) setDiffMode(p *project, t *diffTab, split, whole bool) {
+	p.diffs.split, p.diffs.whole = split, whole
+	a.layoutDiffMode(t, split, whole)
+}
+
+// layoutDiffMode lays tab t out side by side or unified, folded or whole, without remembering
+// the choice for other tabs. The difference the user stood on stays in view.
+func (a *App) layoutDiffMode(t *diffTab, split, whole bool) {
 	if t.whole != whole {
 		t.expanded = nil
 	}
 	t.split, t.whole = split, whole
-	p.diffs.split, p.diffs.whole = split, whole
 	a.rebuildDiff(t)
 	if t.current >= 0 {
 		t.scrollToCurrent()

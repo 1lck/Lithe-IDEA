@@ -404,7 +404,6 @@ func (a *App) overlays(c ui.C) {
 		a.drawStartupSweep(c)
 		a.drawProjectReplace(c, p)
 		a.drawLocalHistory(c, p)
-		a.drawFolderHistory(c, p)
 		a.drawCommitReviews(c, p)
 		a.inlineEditView(c, p)
 		a.reviewOverlays(c, p)

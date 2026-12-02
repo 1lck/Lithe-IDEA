@@ -148,20 +148,6 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 				})
 			}
 		}
-		// A folder, or the project's root, shows the changes of the files under it and restores
-		// the ones that were deleted (#2631).
-		if n.dir && p.remote == nil {
-			if _, ok := a.kernel.(localHistoryKernel); ok && menu.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-				dir := n.path
-				if root {
-					dir = ""
-				}
-				c.After(func() {
-					a.performed("localHistory.showFolder", surfaceContextMenu)
-					a.openFolderHistory(p, dir)
-				})
-			}
-		}
 		if n.dir {
 			a.treeFolderGitMenu(c, p, menu, full)
 		} else {
