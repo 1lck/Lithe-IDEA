@@ -148,10 +148,8 @@ func (a *App) openHistoryHitInEditor(p *project, hit agents.SearchHit) {
 func (a *App) attachDormantConversation(p *project, conversation *agentConversation) {
 	v := &a.agentsView
 	v.conversations = append(v.conversations, conversation)
-	if len(v.conversations) > maxAgentConversations {
-		v.conversations = dropEndedConversation(v.conversations)
-	}
-	v.current = len(v.conversations) - 1
+	a.trimConversations(p, conversation)
+	a.selectConversation(conversation)
 	a.openAgentTab(p, conversation)
 }
 

@@ -44,8 +44,9 @@ const (
 	agentSyncTimeout = 2 * time.Minute
 	// agentEventLimit is the most events one read takes.
 	agentEventLimit = 256
-	// maxAgentConversations bounds the conversations a window keeps, live or ended; Core bounds
-	// the live ones of each agent.
+	// maxAgentConversations is how many conversations a window keeps before it takes ended ones
+	// out to make room. Conversations that still run are never taken out; Core bounds those of
+	// each agent.
 	maxAgentConversations = 8
 )
 
@@ -809,10 +810,8 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	}
 	conversation := &agentConversation{agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID), seen: probe, resumed: resumed}
 	v.conversations = append(v.conversations, conversation)
-	if len(v.conversations) > maxAgentConversations {
-		v.conversations = dropEndedConversation(v.conversations)
-	}
-	v.current = len(v.conversations) - 1
+	a.trimConversations(p, conversation)
+	a.selectConversation(conversation)
 	v.tab = agentsTabChat
 	a.takePendingAgentContext(conversation)
 	switch {
@@ -827,14 +826,39 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	a.pumpAgentEvents(p)
 }
 
-// dropEndedConversation drops the oldest ended conversation of a list over the bound, or the
-// oldest one when every one still runs; Core ends it when the window closes it.
-func dropEndedConversation(conversations []*agentConversation) []*agentConversation {
-	at := slices.IndexFunc(conversations, func(conversation *agentConversation) bool { return !conversation.transcript.Live() })
-	if at < 0 {
-		at = 0
+// trimConversations takes ended conversations out of the window, oldest first, until it keeps
+// at most maxAgentConversations. It never takes out keep, a conversation that still runs, or one
+// that is being resumed: dropping those would leave a CLI process running with nothing showing
+// it, so the window holds more than the bound while they all run, and Core bounds how many run.
+func (a *App) trimConversations(p *project, keep *agentConversation) {
+	v := &a.agentsView
+	for len(v.conversations) > maxAgentConversations {
+		at := slices.IndexFunc(v.conversations, func(each *agentConversation) bool {
+			return each != keep && !each.transcript.Live() && !each.continuing
+		})
+		if at < 0 {
+			return
+		}
+		a.forgetConversation(p, v.conversations[at])
 	}
-	return slices.Delete(conversations, at, at+1)
+}
+
+// forgetConversation takes the conversation out of the window with its editor tab and its file
+// picker. The window keeps showing the conversation it showed; when that is the one taken out,
+// it shows the one that takes its place.
+func (a *App) forgetConversation(p *project, conversation *agentConversation) {
+	a.closeAgentContextPicker(conversation)
+	a.closeAgentTab(p, conversation)
+	v := &a.agentsView
+	at := slices.Index(v.conversations, conversation)
+	if at < 0 {
+		return
+	}
+	v.conversations = slices.Delete(v.conversations, at, at+1)
+	if at < v.current {
+		v.current--
+	}
+	v.current = min(v.current, len(v.conversations)-1)
 }
 
 // liveConversations reports whether any conversation still runs.
@@ -1266,14 +1290,8 @@ func (a *App) closeConversation(p *project, conversation *agentConversation) {
 	if conversation == nil {
 		return
 	}
-	a.closeAgentContextPicker(conversation)
-	a.closeAgentTab(p, conversation)
+	a.forgetConversation(p, conversation)
 	a.performed("agents.close", surfaceButton)
-	v := &a.agentsView
-	if at := slices.Index(v.conversations, conversation); at >= 0 {
-		v.conversations = slices.Delete(v.conversations, at, at+1)
-		v.current = min(v.current, len(v.conversations)-1)
-	}
 	if !conversation.transcript.Live() {
 		return
 	}
@@ -1410,6 +1428,9 @@ func (a *App) agentFailure(err error) string {
 	if !errors.As(err, &coreErr) {
 		if errors.Is(err, pluginservice.ErrAgentNotActivating) {
 			return i18n.Shared(lang, "desktop.agents.reason.backendStopped")
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return i18n.Shared(lang, "desktop.agents.reason.timedOut")
 		}
 		return err.Error()
 	}

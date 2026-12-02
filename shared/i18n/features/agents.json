@@ -695,6 +695,13 @@
       ]
     },
     {
+      "id": "desktop.agents.reason.timedOut",
+      "description": "Reason shown in an agent failure notification when the request got no answer in time.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.reason.turnInProgress",
       "description": "Reason: the agent is still working on a turn",
       "platforms": [
@@ -2525,6 +2532,7 @@
       "desktop.agents.reason.toolNotFound": "its CLI was not found; install it or set its path in Settings",
       "desktop.agents.reason.backendUnavailable": "its plugin's backend did not start",
       "desktop.agents.reason.backendStopped": "its plugin's backend is not running",
+      "desktop.agents.reason.timedOut": "the request timed out",
       "desktop.agents.reason.turnInProgress": "the agent is still working",
       "desktop.agents.reason.sessionEnded": "the conversation has ended",
       "desktop.agents.reason.invalidResume": "this session cannot be resumed",
@@ -2842,6 +2850,7 @@
       "desktop.agents.reason.toolNotFound": "找不到它的 CLI；请先安装，或在设置中指定路径",
       "desktop.agents.reason.backendUnavailable": "插件后端未能启动",
       "desktop.agents.reason.backendStopped": "插件后端未运行",
+      "desktop.agents.reason.timedOut": "请求超时",
       "desktop.agents.reason.turnInProgress": "Agent 仍在处理",
       "desktop.agents.reason.sessionEnded": "对话已结束",
       "desktop.agents.reason.invalidResume": "无法恢复这个会话",
