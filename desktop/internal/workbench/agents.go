@@ -1415,7 +1415,11 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 					conversation.restoreInput(text, attached)
 				}
 				a.operationFailed("agents_prompt", err)
-				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.promptFailed", map[string]string{"reason": a.agentFailure(err)}))
+				reason := a.agentFailure(err)
+				if retrySerial == 0 {
+					reason = i18n.SharedFormat(a.language(), "desktop.agents.promptFailed", map[string]string{"reason": reason})
+				}
+				a.notifyError(reason)
 				return
 			}
 			if mode == "send" {
