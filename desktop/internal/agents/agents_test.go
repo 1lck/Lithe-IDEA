@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // fakeCore records each command and payload and answers with a canned JSON value.
@@ -135,7 +136,7 @@ func TestTranscriptFoldsEvents(t *testing.T) {
 	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "thought", MessageID: "t1", Text: "thinking"})
 	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "a1", Text: "Hel", Delta: true})
 	transcript.Apply(Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "a1", Text: "lo", Delta: true})
-	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", Status: "pending", ToolKind: "execute", Title: "ls"})
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", Status: "pending", ToolKind: "execute", Title: "ls", Command: "ls\n-la"})
 	// Core's answer to the prompt can be applied after the turn's first replies.
 	transcript.PromptAccepted(1)
 	if transcript.Entries[0].Kind != EntryUser || transcript.Entries[0].Turn != 1 {
@@ -166,7 +167,8 @@ func TestTranscriptFoldsEvents(t *testing.T) {
 		t.Fatalf("assistant = %q", transcript.Entries[2].Text)
 	}
 	tool := transcript.Entries[3]
-	if tool.Status != "completed" || tool.Title != "ls" || tool.Output != "a\nb" || tool.ToolKind != "execute" {
+	// An update without the command keeps the one the call started with.
+	if tool.Status != "completed" || tool.Title != "ls" || tool.Command != "ls\n-la" || tool.Output != "a\nb" || tool.ToolKind != "execute" {
 		t.Fatalf("tool = %+v", tool)
 	}
 	if transcript.Usage == nil || transcript.Usage.Model != "m" || transcript.Usage.ContextWindow != 100 {
@@ -299,5 +301,203 @@ func TestLaunchEnvironmentKeepsWhatCoreTakes(t *testing.T) {
 	env, dropped = LaunchEnvironment(many, map[string]string{"KEEP": "1"})
 	if len(env) != MaxEnvironment || env["KEEP"] != "1" || dropped != 11 || env["V000"] != "x" {
 		t.Fatalf("len = %d, dropped = %d", len(env), dropped)
+	}
+}
+
+func TestWaitEventsAcknowledgesOnlyExplicitRecoverySequences(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.waitEvents": `{"events":[],"next":20,"recoveries":[{"sequence":10,"session":"agent-1","event":{"kind":"inputResolved","input":"input-1","accepted":false,"content":{"text":"restore"}}}]}`}}
+	batch, err := NewClient(core).WaitEvents(context.Background(), 20, 0, 256, 10)
+	if err != nil || len(batch.Recoveries) != 1 || batch.Recoveries[0].Event.Content.Text != "restore" {
+		t.Fatalf("recoveries = %+v, %v", batch.Recoveries, err)
+	}
+	if core.payloads[0] != `{"acknowledge":[10],"after":20,"limit":256,"timeoutMilliseconds":0}` {
+		t.Fatalf("wait payload = %s", core.payloads[0])
+	}
+}
+
+func TestRespondQuestionFreeTextOmitsUnselectedOptions(t *testing.T) {
+	core := &fakeCore{}
+	err := NewClient(core).RespondQuestion(context.Background(), "agent-1", "q1", []QuestionAnswer{{Question: "directory", Text: "src/"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Answers []map[string]json.RawMessage `json:"answers"`
+	}
+	if err := json.Unmarshal([]byte(core.payloads[0]), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Answers) != 1 || string(payload.Answers[0]["text"]) != `"src/"` {
+		t.Fatalf("free-text answer = %s", core.payloads[0])
+	}
+	if options, present := payload.Answers[0]["options"]; present && string(options) != "[]" {
+		t.Fatalf("Core requires omitted or array options, got %s", options)
+	}
+}
+
+// Core answers truncatedSources with the IDs of the sources it listed only in part, and the
+// failed files beside the counts; a sync that decodes the answer as counts alone fails on every
+// call.
+func TestSyncDecodesCoresAnswer(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{
+		"agentSessions.sync": `{"filesListed":3,"filesUnchanged":1,"filesRead":2,"filesRestarted":0,"filesRemoved":0,"filesFailed":1,"failures":[{"path":"/sessions/a.jsonl","code":"parse_failed"}],"bytesRead":120,"skippedLines":0,"sessions":2,"calls":4,"spans":6,"truncatedSources":["sessions"],"unreadableEntries":1}`,
+	}}
+	report, err := NewClient(core).Sync(context.Background(), "dev.lithe.test.agent", "sample")
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if report.FilesRead != 2 || report.FilesFailed != 1 || report.UnreadableEntries != 1 || fmt.Sprint(report.TruncatedSources) != "[sessions]" {
+		t.Fatalf("Sync decoded %+v", report)
+	}
+}
+
+// A tool call's diff stays on its entry so the window can show the change before and after the
+// user approves it; the transcript keeps its own clipped copy and counts it against the bounds.
+func TestTranscriptPreservesAndBoundsToolDiff(t *testing.T) {
+	transcript := NewTranscript("agent-1", "p", "a")
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "new", Status: "pending", ToolKind: "edit",
+		Diff: &ToolDiff{Path: "/work/new.txt", NewText: "hello\n"}})
+	created := transcript.ToolCall("new")
+	if created == nil || created.Diff == nil || created.Diff.Path != "/work/new.txt" || created.Diff.OldText != nil || created.Diff.NewText != "hello\n" {
+		t.Fatalf("new file diff = %+v", created)
+	}
+
+	old := "a\nb\n"
+	event := Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "pending", ToolKind: "edit",
+		Diff: &ToolDiff{Path: "/work/a.txt", OldText: &old, NewText: "a\nc\n"}}
+	transcript.Apply(event)
+	old = "changed after the event"
+	edited := transcript.ToolCall("edit")
+	if edited.Diff == nil || edited.Diff.OldText == nil || *edited.Diff.OldText != "a\nb\n" || edited.Diff == event.Diff {
+		t.Fatalf("edit diff shares or lost the event's text: %+v", edited.Diff)
+	}
+
+	// A later update without a diff keeps the earlier one; one with a diff replaces it.
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "inProgress"})
+	if edited := transcript.ToolCall("edit"); edited.Diff == nil || edited.Diff.NewText != "a\nc\n" {
+		t.Fatalf("update without diff dropped it: %+v", edited.Diff)
+	}
+	replaced := "x\n"
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "edit", Status: "completed",
+		Diff: &ToolDiff{Path: "/work/a.txt", OldText: &replaced, NewText: "y\n"}})
+	if edited := transcript.ToolCall("edit"); edited.Diff.NewText != "y\n" || *edited.Diff.OldText != "x\n" || edited.Status != "completed" {
+		t.Fatalf("update with diff = %+v", edited.Diff)
+	}
+
+	// Oversized text is clipped on a character boundary.
+	big := strings.Repeat("é", MaxEntryBytes)
+	bigOld := strings.Repeat("ü", MaxEntryBytes)
+	transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: "big", Status: "pending",
+		Diff: &ToolDiff{Path: strings.Repeat("路", 1024), OldText: &bigOld, NewText: big}})
+	clipped := transcript.ToolCall("big").Diff
+	if len(clipped.NewText) > MaxEntryBytes || len(*clipped.OldText) > MaxEntryBytes || len(clipped.Path) > 1024 {
+		t.Fatalf("diff not clipped: path %d, old %d, new %d", len(clipped.Path), len(*clipped.OldText), len(clipped.NewText))
+	}
+	for _, text := range []string{clipped.Path, *clipped.OldText, clipped.NewText} {
+		if text == "" || !utf8.ValidString(text) {
+			t.Fatalf("diff clipped inside a character: %d bytes", len(text))
+		}
+	}
+
+	// The diff text counts against MaxTotalBytes, so many big edits trim the oldest entries.
+	want := 0
+	for _, entry := range transcript.Entries {
+		want += entrySize(entry)
+	}
+	if transcript.bytes != want || entrySize(transcript.Entries[len(transcript.Entries)-1]) < 2*(MaxEntryBytes-2) {
+		t.Fatalf("bytes = %d, entries add up to %d", transcript.bytes, want)
+	}
+	for i := range 40 {
+		transcript.Apply(Event{Kind: "toolCall", Turn: 1, ToolCallID: fmt.Sprintf("edit-%d", i), Status: "pending",
+			Diff: &ToolDiff{Path: "/work/big.txt", OldText: &bigOld, NewText: big}})
+	}
+	if transcript.bytes > MaxTotalBytes || transcript.Dropped == 0 {
+		t.Fatalf("bytes = %d, dropped = %d", transcript.bytes, transcript.Dropped)
+	}
+}
+
+// TestWaitEventsDecodesEventsThatReuseInteractionFieldNames reads a batch whose
+// interactionCapabilities and questionRequested events carry "steering" and "questions" in
+// shapes other than interactionState's, then folds it. One undecodable event fails the whole
+// wait, and the window reads the same events again on every retry: no session shows another
+// reply, and a resumed session never receives the settings its model and mode pills name.
+func TestWaitEventsDecodesEventsThatReuseInteractionFieldNames(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.waitEvents": `{"events":[
+		{"sequence":1,"session":"agent-1","event":{"kind":"interactionCapabilities","steering":true,"questions":true}},
+		{"sequence":2,"session":"agent-1","event":{"kind":"configOptions","configOptions":[{"id":"model","name":"Model","category":"model","currentValue":"model-a","options":[{"value":"model-a","name":"Model A"}]}]}},
+		{"sequence":3,"session":"agent-1","event":{"kind":"questionRequested","turn":1,"request":"r1","questions":[{"id":"q1","title":"Scope","text":"Which?","allowText":true}]}},
+		{"sequence":4,"session":"agent-1","event":{"kind":"interactionState","activeTurn":1,"canPrompt":false,"canSteer":true,"canQueue":true,"canStop":true,"stopping":false,"paused":false,"queue":[],"questions":[{"turn":1,"request":"r1","questions":[{"id":"q1","title":"Scope","text":"Which?","allowText":true}]}],"steering":{"id":"s1","text":"only this file","attachments":[]},"answering":[]}},
+		{"sequence":5,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m1","text":"ok"}}
+	],"next":5,"missed":false}`}}
+	batch, err := NewClient(core).WaitEvents(context.Background(), 0, 0, 0)
+	if err != nil {
+		t.Fatalf("WaitEvents: %v", err)
+	}
+	if len(batch.Events) != 5 || batch.Next != 5 {
+		t.Fatalf("batch = %d events, next %d", len(batch.Events), batch.Next)
+	}
+	for _, at := range []int{0, 2} {
+		event := batch.Events[at].Event
+		if event.Steering != nil || len(event.Questions) != 0 {
+			t.Fatalf("%s carries interaction state: steering %v, questions %v", event.Kind, event.Steering, event.Questions)
+		}
+	}
+	if event := batch.Events[2].Event; event.Turn != 1 || event.Request != "r1" {
+		t.Fatalf("questionRequested = turn %d, request %q", event.Turn, event.Request)
+	}
+	state := batch.Events[3].Event
+	if state.Steering == nil || state.Steering.Text != "only this file" || !state.CanSteer || state.ActiveTurn != 1 {
+		t.Fatalf("interactionState = %+v", state.InteractionState)
+	}
+	if len(state.Questions) != 1 || state.Questions[0].Request != "r1" || len(state.Questions[0].Questions) != 1 || !state.Questions[0].Questions[0].AllowText {
+		t.Fatalf("interactionState questions = %+v", state.Questions)
+	}
+
+	transcript := NewTranscript("agent-1", "dev.lithe.test.agent", "agent")
+	for _, event := range batch.Events {
+		transcript.Apply(event.Event)
+	}
+	if model := transcript.Setting("model"); model == nil || model.CurrentValue != "model-a" {
+		t.Fatalf("model setting = %+v", model)
+	}
+	if transcript.Interaction == nil || transcript.Interaction.Steering == nil || len(transcript.Interaction.Questions) != 1 {
+		t.Fatalf("interaction = %+v", transcript.Interaction)
+	}
+	if len(transcript.Entries) == 0 || transcript.Entries[len(transcript.Entries)-1].Text != "ok" {
+		t.Fatalf("entries = %+v", transcript.Entries)
+	}
+}
+
+// An event whose body this build cannot decode does not fail the batch it came in: the events
+// around it are decoded, and it keeps its sequence, session and kind with the reason.
+func TestWaitEventsKeepsABatchWithAnEventItCannotDecode(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agents.waitEvents": `{"events":[
+		{"sequence":1,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m1","text":"before"}},
+		{"sequence":2,"session":"agent-1","event":{"kind":"futureKind","turn":"not a number"}},
+		{"sequence":3,"session":"agent-1","event":"not an object"},
+		{"sequence":4,"session":"agent-1","event":{"kind":"message","turn":1,"role":"assistant","messageID":"m2","text":"after"}}
+	],"recoveries":[
+		{"sequence":5,"session":"agent-1","event":{"kind":"inputResolved","content":"not an object"}}
+	],"next":4,"missed":false}`}}
+	batch, err := NewClient(core).WaitEvents(context.Background(), 0, 0, 0)
+	if err != nil {
+		t.Fatalf("WaitEvents: %v", err)
+	}
+	if len(batch.Events) != 4 || batch.Next != 4 || len(batch.Recoveries) != 1 {
+		t.Fatalf("batch = %d events, %d recoveries, next %d", len(batch.Events), len(batch.Recoveries), batch.Next)
+	}
+	for _, at := range []int{0, 3} {
+		if event := batch.Events[at]; event.Undecoded != nil || event.Event.Kind != "message" || event.Event.Text == "" {
+			t.Fatalf("event %d = %+v, undecoded %v", at, event.Event, event.Undecoded)
+		}
+	}
+	if event := batch.Events[1]; event.Undecoded == nil || event.Event.Kind != "futureKind" || event.Sequence != 2 || event.Session != "agent-1" || event.Event.Turn != 0 {
+		t.Fatalf("the event of an unreadable body = %+v, undecoded %v", event, event.Undecoded)
+	}
+	if event := batch.Events[2]; event.Undecoded == nil || event.Event.Kind != "" || event.Sequence != 3 {
+		t.Fatalf("the event that is not an object = %+v, undecoded %v", event, event.Undecoded)
+	}
+	if event := batch.Recoveries[0]; event.Undecoded == nil || event.Event.Kind != "inputResolved" || event.Event.Content != nil {
+		t.Fatalf("the recovery of an unreadable body = %+v, undecoded %v", event, event.Undecoded)
 	}
 }

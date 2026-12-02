@@ -112,6 +112,7 @@ func (c *Controller) Open(application *app.Application) error {
 		opts.System = sysinfo.Current
 	}
 	w.model = NewModel(opts)
+	w.restoreLayout()
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -176,8 +177,11 @@ func (c *Controller) Wait() {
 const (
 	// titleHeight is the height of the window's title bar.
 	titleHeight = 28
-	// sidebarWidth is the width of the channel list.
-	sidebarWidth = 212
+	// The channel list opens sidebarWidth wide and the user can drag the divider beside it,
+	// down to sidebarMin; the table keeps at least tableMinWidth.
+	sidebarWidth  = 212
+	sidebarMin    = 140
+	tableMinWidth = 320
 	// The details pane takes detailsShare of the body at first and the user can drag the
 	// splitter above it. The table keeps at least tableMin of the body, the details
 	// detailsMin.
@@ -226,6 +230,9 @@ type window struct {
 
 	// split is the divider between the table and the details.
 	split ui.SplitterState
+	// sideSplit is the divider between the channel list and the table; its Pos is the list's
+	// width.
+	sideSplit ui.SplitterState
 
 	table     tableState
 	sidebar   sidebarState
@@ -242,6 +249,7 @@ type toolbarMenus struct {
 func newWindow(c *Controller, model *Model) *window {
 	w := &window{ctrl: c, model: model, filterRevision: -1}
 	w.split = ui.SplitterState{Pos: 400, Ratio: 1 - detailsShare}
+	w.sideSplit = ui.SplitterState{Pos: sidebarWidth}
 	w.table.init(w)
 	w.histogram.init(w)
 	w.sidebar.init()
@@ -264,8 +272,6 @@ func (w *window) config() app.Config {
 	config := ui.Configure(w.page, app.Config{
 		Title:          w.ctrl.text().Logs.Logs,
 		Icon:           appicon.Window(),
-		Width:          1100,
-		Height:         720,
 		MinWidth:       900,
 		MinHeight:      500,
 		WindowMode:     app.WindowCustomTitlebar,
@@ -273,8 +279,11 @@ func (w *window) config() app.Config {
 		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.tx, w.ctrl.text()) },
 		Invalidator:    &w.inv,
 		OnWake:         w.model.drain,
+		OnFrameChange:  w.model.prefs.Window.Framed,
+		OnMaximize:     func(maximized bool) { w.model.prefs.Window.Maximized = maximized },
 		OnClosed:       w.closed,
 	})
+	w.model.prefs.Window.Apply(&config, 1100, 720)
 	// The language and the appearance can change between two paints: the palette and the
 	// theme that follows it are chosen again before the page reads them.
 	paint := config.Paint
@@ -299,6 +308,7 @@ func (w *window) look() {
 // closed stops the model once the native window is gone. The export sheet goes first, so
 // what it staged is removed.
 func (w *window) closed() {
+	w.keepLayout()
 	w.model.dismissExport()
 	w.model.close()
 	c := w.ctrl
@@ -310,6 +320,25 @@ func (w *window) closed() {
 	if c.opts.OnClosed != nil {
 		c.opts.OnClosed()
 	}
+}
+
+// restoreLayout gives the dividers the places the user left them in the last window.
+func (w *window) restoreLayout() {
+	if width := w.model.prefs.SidebarWidth; width > 0 {
+		w.sideSplit.Pos = width
+	}
+	if ratio := w.model.prefs.DetailsRatio; ratio > 0 {
+		w.split.Ratio = ratio
+	}
+}
+
+// keepLayout saves where the window was and where its dividers are, for the next window. The
+// placement was noted as the system reported it; it is written once, here.
+func (w *window) keepLayout() {
+	w.model.prefs.SidebarWidth = w.sideSplit.Pos
+	w.model.prefs.DetailsRatio = w.split.Ratio
+	w.model.prefs.sanitize()
+	w.model.persist()
 }
 
 // windowTheme maps the palette onto the theme the Viva controls paint with, so a field, a
@@ -454,11 +483,11 @@ func (w *window) loadError(c ui.C) {
 func (w *window) body(c ui.C) {
 	body := ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0)
 	body.Children(func() {
-		ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).
+		ui.Column(c).Width(w.sideSplit.Pos).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).
 			EllipsisTooltipOn(ui.TooltipRight).Children(func() {
 			w.sidebarPanel(c)
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(w.pal.line)
+		ui.Splitter(c, &w.sideSplit).Mins(sidebarMin, tableMinWidth)
 		ui.Column(c).Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
 			ui.Stack(c).FillWidth().Height(w.split.Pos).Shrink(0).Clip().Children(func() {
 				w.tablePanel(c)

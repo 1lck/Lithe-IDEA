@@ -124,6 +124,7 @@ func (a *App) checkPluginRecommendations(p *project) {
 	nowFn := a.now
 	state := a.pluginRecommendations
 	kernel := a.kernel
+	mirrorOpts := a.marketplaceMirrorOptions()
 
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		files, scanWarnings, scanErr := scanWorkspaceRecommendationFiles(ctx, root, pluginRecommendationScanDepth, pluginRecommendationScanLimit)
@@ -161,7 +162,7 @@ func (a *App) checkPluginRecommendations(p *project) {
 			}
 		}
 
-		catalogs, fetchErr := loadRecommendationCatalogs(ctx, kernel, state, sources, nowFn(), fetcher)
+		catalogs, fetchErr := loadRecommendationCatalogs(ctx, kernel, state, sources, mirrorOpts, nowFn(), fetcher)
 		if len(catalogs) == 0 {
 			if fetchErr == nil || errors.Is(fetchErr, context.Canceled) {
 				return nil
@@ -192,6 +193,7 @@ func loadRecommendationCatalogs(
 	kernel Kernel,
 	state *pluginRecommendationState,
 	sources []PluginRecommendationSource,
+	mirrorOpts marketplace.MirrorOptions,
 	now time.Time,
 	fetcher func(context.Context, []PluginRecommendationSource) ([]core.MarketplaceRecommendationCatalog, error),
 ) ([]core.MarketplaceRecommendationCatalog, error) {
@@ -202,7 +204,7 @@ func loadRecommendationCatalogs(
 	if cached, ok := state.cachedFor(sourcesKey, now); ok {
 		return cached, nil
 	}
-	service := marketplace.New(kernel, nil)
+	service := marketplace.New(kernel, nil).WithMirror(mirrorOpts)
 	var catalogs []core.MarketplaceRecommendationCatalog
 	var failures []error
 	for _, src := range sources {

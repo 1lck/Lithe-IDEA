@@ -2,6 +2,157 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.aiWindow.agents",
+      "description": "Sidebar page of the AI window that lists the agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.empty",
+      "description": "Empty state title of the Agents page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.emptyText",
+      "description": "Empty state text of the Agents page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.form.conversation",
+      "description": "Tag: the agent runs as a conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.form.terminal",
+      "description": "Tag: the agent runs in a terminal",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.inLibrary",
+      "description": "How many library items the agent holds; {servers}, {skills}, {hooks} are counts",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "servers": "string",
+        "skills": "string",
+        "hooks": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.installed",
+      "description": "Section title over the list of agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.intro",
+      "description": "Sentence under the Agents page title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.lastUsed",
+      "description": "When the agent was last used; {time} is a relative time",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.mayNotRun",
+      "description": "Tag: the user has not allowed the plugin to run the agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.mayRun",
+      "description": "Tag: the user allowed the plugin to run the agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.neverUsed",
+      "description": "Agent row: no recorded request in the last 30 days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.notConfigurable",
+      "description": "Agent row: the user has not allowed reading the agent's configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.note",
+      "description": "Note under the Agents page: what it does not show yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.period",
+      "description": "Note beside a section title: the figures cover the last 30 days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.readsSessions",
+      "description": "Tag: the plugin may read the agent's recorded sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.requests",
+      "description": "Number of requests; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.requestsOne",
+      "description": "One request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.unread",
+      "description": "Agent row: reading the agent's configuration failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.updatable",
+      "description": "Tag: the plugin declares how the agent updates itself",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.cancel",
       "description": "Button of an AI window dialog that closes it without changes",
       "platforms": [
@@ -39,6 +190,13 @@
     {
       "id": "desktop.aiWindow.error.editNotApplied",
       "description": "Library command failed: the plugin's edit did not show when the file was read back",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.exportChanged",
+      "description": "Usage CSV export failed: the recorded requests kept changing while they were read, so no file was written",
       "platforms": [
         "desktop"
       ]
@@ -222,8 +380,15 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.groupWork",
-      "description": "Sidebar group of the AI window holding Sessions and Library",
+      "id": "desktop.aiWindow.groupModels",
+      "description": "Sidebar group of the AI window over Providers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.groupUse",
+      "description": "Sidebar group of the AI window over Agents, Sessions and Library",
       "platforms": [
         "desktop"
       ]
@@ -231,6 +396,27 @@
     {
       "id": "desktop.aiWindow.library",
       "description": "Sidebar entry and page of the AI window holding the shared instructions, MCP servers, skills and hooks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.all",
+      "description": "Button after the agent chips of a library item that sets it in every agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.all.off",
+      "description": "Tooltip of the All button when it removes the item from every agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.all.on",
+      "description": "Tooltip of the All button when it adds the item to every agent",
       "platforms": [
         "desktop"
       ]
@@ -365,6 +551,71 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.found.hide",
+      "description": "Button of the found-in-agents banner that hides the list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.hooks",
+      "description": "Banner title: {count} hooks found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.hooksOne",
+      "description": "Banner title: one hook found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.servers",
+      "description": "Banner title: {count} MCP servers found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.serversOne",
+      "description": "Banner title: one MCP server found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.show",
+      "description": "Button of the found-in-agents banner that lists the items",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.skills",
+      "description": "Banner title: {count} skills found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.skillsOne",
+      "description": "Banner title: one skill found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.hooks",
       "description": "Library tab holding hooks",
       "platforms": [
@@ -491,13 +742,6 @@
       "parameters": {
         "seconds": "string"
       }
-    },
-    {
-      "id": "desktop.aiWindow.library.inAgents",
-      "description": "Section heading of the items agents hold that the library does not",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.aiWindow.library.inAgentsNote",
@@ -1029,6 +1273,23 @@
       }
     },
     {
+      "id": "desktop.aiWindow.library.servers.envCount",
+      "description": "Tag of a found MCP server: how many environment variables it sets",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.envCountOne",
+      "description": "Tag of a found MCP server that sets one environment variable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.servers.hasSecrets",
       "description": "Tag of an agent's server whose environment variables or headers the library does not keep",
       "platforms": [
@@ -1044,6 +1305,23 @@
       "parameters": {
         "names": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.headersCount",
+      "description": "Tag of a found MCP server: how many HTTP headers it sends",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.headersCountOne",
+      "description": "Tag of a found MCP server that sends one HTTP header",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.library.servers.intro",
@@ -1273,6 +1551,96 @@
       "parameters": {
         "agents": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.providers",
+      "description": "Sidebar page of the AI window that lists the model providers requests went to",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.empty",
+      "description": "Empty state title of the Providers page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.emptyText",
+      "description": "Empty state text of the Providers page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.intro",
+      "description": "Sentence under the Providers page title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.models",
+      "description": "How many models of a provider were used; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.modelsOne",
+      "description": "One model of a provider was used",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.note",
+      "description": "Note under the Providers page: it only reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.tokens",
+      "description": "Tokens of a provider or model; {count} is the shortened number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.tokensOne",
+      "description": "A provider or model used one token",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.unknown",
+      "description": "Name of a provider the records do not name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.unknownModel",
+      "description": "Name of a model the records do not name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.used",
+      "description": "Section title over the providers",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.refresh",
@@ -1514,6 +1882,30 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.toast.removed",
+      "description": "Toast after an item was removed from the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.toast.saved",
+      "description": "Toast after the library saved a change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.toast.written",
+      "description": "Toast after a library item was written into agents; {agents} are their names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.unit.daysHours",
       "description": "Time still to come in days and hours; {days} and {hours} are numbers",
       "platforms": [
@@ -1604,51 +1996,155 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.agents",
-      "description": "Heading of the usage by agent",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.usage.asOf",
-      "description": "When an allowance was last reported; {time} is how long ago",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "time": "string"
-      }
-    },
-    {
-      "id": "desktop.aiWindow.usage.barTip",
-      "description": "Tip of a chart bar; {when} is the day or week, {tokens} the tokens, {calls} the calls",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "calls": "string",
-        "tokens": "string",
-        "when": "string"
-      }
-    },
-    {
-      "id": "desktop.aiWindow.usage.byDay",
-      "description": "Heading of the chart of tokens by day",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.usage.byWeek",
-      "description": "Heading of the chart of tokens by week",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.usage.cacheRead",
       "description": "Tile of tokens read from the prompt cache",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month1",
+      "description": "Name of month 1 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month10",
+      "description": "Name of month 10 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month11",
+      "description": "Name of month 11 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month12",
+      "description": "Name of month 12 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month2",
+      "description": "Name of month 2 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month3",
+      "description": "Name of month 3 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month4",
+      "description": "Name of month 4 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month5",
+      "description": "Name of month 5 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month6",
+      "description": "Name of month 6 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month7",
+      "description": "Name of month 7 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month8",
+      "description": "Name of month 8 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.month9",
+      "description": "Name of month 9 in the date picker of the usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.next",
+      "description": "Button of the date picker that shows the next month",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.previous",
+      "description": "Button of the date picker that shows the previous month",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.weekday0",
+      "description": "Short name of a weekday in the date picker of the usage period, Sunday is 0",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.weekday1",
+      "description": "Short name of a weekday in the date picker of the usage period, Sunday is 0",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.weekday2",
+      "description": "Short name of a weekday in the date picker of the usage period, Sunday is 0",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.weekday3",
+      "description": "Short name of a weekday in the date picker of the usage period, Sunday is 0",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.weekday4",
+      "description": "Short name of a weekday in the date picker of the usage period, Sunday is 0",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.weekday5",
+      "description": "Short name of a weekday in the date picker of the usage period, Sunday is 0",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.calendar.weekday6",
+      "description": "Short name of a weekday in the date picker of the usage period, Sunday is 0",
       "platforms": [
         "desktop"
       ]
@@ -1673,6 +2169,65 @@
     {
       "id": "desktop.aiWindow.usage.callsCountOne",
       "description": "Number of calls when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardCacheHit",
+      "description": "Title of the card of the cache hit rate on the usage overview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardCacheRead",
+      "description": "Line under the cache hit card; {count} is the cached tokens read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardNoData",
+      "description": "Line under the speed and first token cards when no request reported them",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardRequestsSub",
+      "description": "Line under the requests card; {failed} requests failed, {rate} succeeded",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "failed": "string",
+        "rate": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardSamples",
+      "description": "Line under the speed and first token cards; {count} requests were measured",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardSamplesOne",
+      "description": "Line under the speed and first token cards when one request was measured",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.clearFilters",
+      "description": "Button that removes every filter and the search of the usage page",
       "platforms": [
         "desktop"
       ]
@@ -1800,8 +2355,8 @@
       }
     },
     {
-      "id": "desktop.aiWindow.usage.costNote",
-      "description": "Line under the cost tile",
+      "id": "desktop.aiWindow.usage.datePlaceholder",
+      "description": "Placeholder of a date field of the custom usage period",
       "platforms": [
         "desktop"
       ]
@@ -1863,6 +2418,20 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.emptyFilteredText",
+      "description": "Text of the usage overview when the filters keep no request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.emptyFilteredTitle",
+      "description": "Title of the usage overview when the filters keep no request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.emptyText",
       "description": "Text when no usage was recorded in the period",
       "platforms": [
@@ -1875,6 +2444,51 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.export",
+      "description": "Button that saves the requests of the usage overview to a CSV file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.export.save",
+      "description": "Title of the save panel of the CSV export of the usage requests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.exportRunning",
+      "description": "Status while the requests are written to a CSV file; {rows} is the count so far",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "rows": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.exportSaved",
+      "description": "Status after the CSV export; {rows} is the count of requests written",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "rows": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.exportTruncated",
+      "description": "Status after a CSV export that could not reach every request; {rows} were written of {total}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "rows": "string",
+        "total": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.failed",
@@ -1894,6 +2508,13 @@
       }
     },
     {
+      "id": "desktop.aiWindow.usage.filterAgent",
+      "description": "Filter and split name for the agents on the usage page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.filterAll",
       "description": "Requests filter showing every request",
       "platforms": [
@@ -1908,14 +2529,46 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.hitRate",
-      "description": "Line under the cache tile; {rate} is the share of input read from the cache",
+      "id": "desktop.aiWindow.usage.filterModel",
+      "description": "Filter and split name for the models on the usage page",
       "platforms": [
         "desktop"
-      ],
-      "parameters": {
-        "rate": "string"
-      }
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.filterProvider",
+      "description": "Filter and split name for the providers on the usage page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.filterSucceeded",
+      "description": "Requests filter showing succeeded requests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.granularityDay",
+      "description": "Says each bar of the usage chart is one day",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.granularityHour",
+      "description": "Says each bar of the usage chart is one hour",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.granularityWeek",
+      "description": "Says each bar of the usage chart is one week",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.usage.hitRateInline",
@@ -1939,18 +2592,95 @@
       }
     },
     {
-      "id": "desktop.aiWindow.usage.medianSpeed",
-      "description": "Median output speed of a model; {speed} is the speed",
+      "id": "desktop.aiWindow.usage.interval15m",
+      "description": "Option of the automatic refresh of the usage page: every 15 minutes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.interval1m",
+      "description": "Option of the automatic refresh of the usage page: every minute",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.interval30s",
+      "description": "Option of the automatic refresh of the usage page: every 30 seconds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.interval5m",
+      "description": "Option of the automatic refresh of the usage page: every 5 minutes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.intervalLabel",
+      "description": "Button of the usage page that opens the menu of the automatic refresh",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.intervalOff",
+      "description": "Option of the automatic refresh of the usage page: never",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.intervalTip",
+      "description": "Tooltip of the automatic refresh button of the usage page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.limitInfo",
+      "description": "Help of an allowance card; {time} is how long ago the agent last reported it",
       "platforms": [
         "desktop"
       ],
       "parameters": {
-        "speed": "string"
+        "time": "string"
       }
     },
     {
-      "id": "desktop.aiWindow.usage.models",
-      "description": "Heading of the usage by model",
+      "id": "desktop.aiWindow.usage.menuAll",
+      "description": "First row of a filter menu that clears the choice and keeps everything",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.menuLoading",
+      "description": "Row of a filter menu while the names are being read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.menuNone",
+      "description": "Row of a filter menu when the period has no names to choose from",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.metricFirstToken",
+      "description": "Name of the metric of the time to the first token of the usage overview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.metricSpeed",
+      "description": "Name of the output speed metric of the usage overview, in tokens per second",
       "platforms": [
         "desktop"
       ]
@@ -1991,15 +2721,15 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.noRequests",
-      "description": "Text when no request was made in the period",
+      "id": "desktop.aiWindow.usage.noProvider",
+      "description": "Name of the requests whose provider is unknown",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.noneFailed",
-      "description": "Line under the calls tile when none failed",
+      "id": "desktop.aiWindow.usage.noRequests",
+      "description": "Text when no request was made in the period",
       "platforms": [
         "desktop"
       ]
@@ -2012,11 +2742,14 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.output",
-      "description": "Chart legend for output tokens",
+      "id": "desktop.aiWindow.usage.otherGroups",
+      "description": "Name of the groups folded into one on the usage chart and list; {count} is how many",
       "platforms": [
         "desktop"
-      ]
+      ],
+      "parameters": {
+        "count": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.overview",
@@ -2035,16 +2768,6 @@
         "from": "string",
         "to": "string",
         "total": "string"
-      }
-    },
-    {
-      "id": "desktop.aiWindow.usage.peak",
-      "description": "Largest bar of the chart; {tokens} is its token count",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "tokens": "string"
       }
     },
     {
@@ -2076,6 +2799,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.periodCustom",
+      "description": "Usage period tab that opens a date range chosen by the user",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.periodToday",
       "description": "Usage period: today",
       "platforms": [
@@ -2083,8 +2813,15 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.prompt",
-      "description": "Chart legend for prompt tokens",
+      "id": "desktop.aiWindow.usage.rangeFrom",
+      "description": "Label of the first day of the custom usage period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.rangeTo",
+      "description": "Label of the last day of the custom usage period",
       "platforms": [
         "desktop"
       ]
@@ -2097,18 +2834,21 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.reasoningNote",
-      "description": "Line under the reasoning tile",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.usage.requests",
       "description": "Usage tab listing each model request, also the count of requests",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.resetAgo",
+      "description": "When an allowance window reset, after the report it shows; {time} is how long ago",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.resetsIn",
@@ -2119,6 +2859,13 @@
       "parameters": {
         "time": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.usage.searchPlaceholder",
+      "description": "Placeholder of the search field of the usage filters",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.usage.sessionFilter",
@@ -2140,6 +2887,51 @@
     {
       "id": "desktop.aiWindow.usage.sessions",
       "description": "Usage tab with the usage of each session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.shapeBar",
+      "description": "Choice of the usage chart drawn as bars",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.shapeLine",
+      "description": "Choice of the usage chart drawn as lines",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.showAll",
+      "description": "Button that opens the folded rows of the usage list; {count} is the number of rows",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.showLess",
+      "description": "Button that folds the usage list back",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.splitBy",
+      "description": "Label before the choice of what the usage chart is divided by",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.splitModelProvider",
+      "description": "Choice that divides the usage by model and provider together",
       "platforms": [
         "desktop"
       ]
@@ -2171,6 +2963,13 @@
       }
     },
     {
+      "id": "desktop.aiWindow.usage.totalCost",
+      "description": "Label of the cost of the shown usage period, in the header",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.used",
       "description": "Share of an allowance used; {percent} is the share",
       "platforms": [
@@ -2178,16 +2977,6 @@
       ],
       "parameters": {
         "percent": "string"
-      }
-    },
-    {
-      "id": "desktop.aiWindow.usage.weekOf",
-      "description": "Week a chart bar covers; {date} is its first day",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "date": "string"
       }
     },
     {
@@ -2219,16 +3008,44 @@
       "parameters": {
         "count": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.usage.windowReset",
+      "description": "Value of an allowance window that has reset since the last report",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
     "en-US": {
+      "desktop.aiWindow.agents": "Agents",
+      "desktop.aiWindow.agents.empty": "No agents",
+      "desktop.aiWindow.agents.emptyText": "Install an agent plugin, such as Codex or Claude Code, to see it here.",
+      "desktop.aiWindow.agents.form.conversation": "Conversation",
+      "desktop.aiWindow.agents.form.terminal": "Terminal",
+      "desktop.aiWindow.agents.inLibrary": "MCP servers {servers} · Skills {skills} · Hooks {hooks}",
+      "desktop.aiWindow.agents.installed": "Installed agents",
+      "desktop.aiWindow.agents.intro": "The agents your plugins add, what you allowed them, and how much of the library each one holds.",
+      "desktop.aiWindow.agents.lastUsed": "Last used {time}",
+      "desktop.aiWindow.agents.mayNotRun": "Not allowed to run",
+      "desktop.aiWindow.agents.mayRun": "Can run",
+      "desktop.aiWindow.agents.neverUsed": "No requests in 30 days",
+      "desktop.aiWindow.agents.notConfigurable": "Configuration access not granted",
+      "desktop.aiWindow.agents.note": "Models, accounts and versions are not shown: plugins do not report them yet.",
+      "desktop.aiWindow.agents.period": "Requests in the last 30 days",
+      "desktop.aiWindow.agents.readsSessions": "Reads sessions",
+      "desktop.aiWindow.agents.requests": "{count} requests",
+      "desktop.aiWindow.agents.requestsOne": "1 request",
+      "desktop.aiWindow.agents.unread": "Configuration could not be read",
+      "desktop.aiWindow.agents.updatable": "Self-updating",
       "desktop.aiWindow.cancel": "Cancel",
       "desktop.aiWindow.copy": "Copy",
       "desktop.aiWindow.dismiss": "Dismiss",
       "desktop.aiWindow.error.agentSkillExists": "The agent already has its own skill with this name.",
       "desktop.aiWindow.error.brokenLink": "The configuration file is a link that points to nothing.",
       "desktop.aiWindow.error.editNotApplied": "The plugin's edit didn't appear when the file was read back.",
+      "desktop.aiWindow.error.exportChanged": "The records kept changing while exporting, so no file was saved. Try again.",
       "desktop.aiWindow.error.failed": "Something went wrong ({code}).",
       "desktop.aiWindow.error.fileChanged": "The file changed while Lithe was writing it. Try again.",
       "desktop.aiWindow.error.instructionsOff": "This agent doesn't follow the shared instructions. Turn them on first.",
@@ -2254,8 +3071,12 @@
       "desktop.aiWindow.error.unreadable": "Lithe couldn't read the file.",
       "desktop.aiWindow.error.unsupportedEvent": "This agent doesn't run hooks for this event.",
       "desktop.aiWindow.groupInsights": "Insights",
-      "desktop.aiWindow.groupWork": "Work",
+      "desktop.aiWindow.groupModels": "Models",
+      "desktop.aiWindow.groupUse": "Use",
       "desktop.aiWindow.library": "Library",
+      "desktop.aiWindow.library.all": "All",
+      "desktop.aiWindow.library.all.off": "Remove from every agent",
+      "desktop.aiWindow.library.all.on": "Turn on in every agent",
       "desktop.aiWindow.library.bringIn": "Add to Library",
       "desktop.aiWindow.library.chip.hookUnsupported": "{agent} doesn't run hooks for this event.",
       "desktop.aiWindow.library.chip.notEditable": "{agent}'s plugin can't change its configuration.",
@@ -2270,6 +3091,14 @@
       "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "Remove “{name}” from {agent}?",
       "desktop.aiWindow.library.confirmRemoveText": "It is also turned off in {agents}.",
       "desktop.aiWindow.library.confirmRemoveTextNone": "No agent uses it.",
+      "desktop.aiWindow.library.found.hide": "Hide",
+      "desktop.aiWindow.library.found.hooks": "{count} hooks found only in agents",
+      "desktop.aiWindow.library.found.hooksOne": "1 hook found only in agents",
+      "desktop.aiWindow.library.found.servers": "{count} MCP servers found only in agents",
+      "desktop.aiWindow.library.found.serversOne": "1 MCP server found only in agents",
+      "desktop.aiWindow.library.found.show": "Show",
+      "desktop.aiWindow.library.found.skills": "{count} skills found only in agents",
+      "desktop.aiWindow.library.found.skillsOne": "1 skill found only in agents",
       "desktop.aiWindow.library.hooks": "Hooks",
       "desktop.aiWindow.library.hooks.add": "Add Hook",
       "desktop.aiWindow.library.hooks.addTitle": "Add Hook",
@@ -2287,7 +3116,6 @@
       "desktop.aiWindow.library.hooks.timeout": "Timeout (seconds)",
       "desktop.aiWindow.library.hooks.timeoutPlaceholder": "Agent default",
       "desktop.aiWindow.library.hooks.timeoutTag": "{seconds} s timeout",
-      "desktop.aiWindow.library.inAgents": "Only in Agents",
       "desktop.aiWindow.library.inAgentsNote": "Found in the agents' own configuration, not yet in the library",
       "desktop.aiWindow.library.inLibrary": "In Library",
       "desktop.aiWindow.library.installedBy": "Installed by {provider}",
@@ -2357,8 +3185,12 @@
       "desktop.aiWindow.library.servers.emptyText": "Add an MCP server once and turn it on for any agent.",
       "desktop.aiWindow.library.servers.emptyTitle": "No MCP servers in the library",
       "desktop.aiWindow.library.servers.env": "Env: {names}",
+      "desktop.aiWindow.library.servers.envCount": "{count} env vars",
+      "desktop.aiWindow.library.servers.envCountOne": "1 env var",
       "desktop.aiWindow.library.servers.hasSecrets": "Has secrets",
       "desktop.aiWindow.library.servers.headers": "Headers: {names}",
+      "desktop.aiWindow.library.servers.headersCount": "{count} headers",
+      "desktop.aiWindow.library.servers.headersCountOne": "1 header",
       "desktop.aiWindow.library.servers.intro": "MCP servers give agents tools. Add a server once here, then turn it on for each agent.",
       "desktop.aiWindow.library.servers.name": "Name",
       "desktop.aiWindow.library.servers.namePlaceholder": "The name agents see",
@@ -2390,6 +3222,18 @@
       "desktop.aiWindow.library.transport.sse": "SSE",
       "desktop.aiWindow.library.transport.stdio": "Command (stdio)",
       "desktop.aiWindow.library.unread": "Lithe couldn't read the configuration of {agents}.",
+      "desktop.aiWindow.providers": "Providers",
+      "desktop.aiWindow.providers.empty": "No requests in the last 30 days",
+      "desktop.aiWindow.providers.emptyText": "Providers appear here once a recorded session sends requests.",
+      "desktop.aiWindow.providers.intro": "The model providers your agents sent requests to, from the recorded sessions.",
+      "desktop.aiWindow.providers.models": "{count} models",
+      "desktop.aiWindow.providers.modelsOne": "1 model",
+      "desktop.aiWindow.providers.note": "Read only. Configuring providers, keys and prices is not available yet.",
+      "desktop.aiWindow.providers.tokens": "{count} tokens",
+      "desktop.aiWindow.providers.tokensOne": "1 token",
+      "desktop.aiWindow.providers.unknown": "Unknown provider",
+      "desktop.aiWindow.providers.unknownModel": "Unknown model",
+      "desktop.aiWindow.providers.used": "Providers used",
       "desktop.aiWindow.refresh": "Refresh",
       "desktop.aiWindow.retry": "Try Again",
       "desktop.aiWindow.save": "Save",
@@ -2422,6 +3266,9 @@
       "desktop.aiWindow.sessions.subagentsOne": "1 subagent",
       "desktop.aiWindow.showMore": "Show More",
       "desktop.aiWindow.title": "AI Management",
+      "desktop.aiWindow.toast.removed": "Removed",
+      "desktop.aiWindow.toast.saved": "Saved",
+      "desktop.aiWindow.toast.written": "Written to {agents}",
       "desktop.aiWindow.unit.daysHours": "{days} d {hours} h",
       "desktop.aiWindow.unit.hoursMinutes": "{hours} h {minutes} min",
       "desktop.aiWindow.unit.milliseconds": "{value} ms",
@@ -2431,15 +3278,38 @@
       "desktop.aiWindow.unit.tokensPerSecond": "{value} tok/s",
       "desktop.aiWindow.unit.tokensPerSecondAtLeast": "≥ {value} tok/s",
       "desktop.aiWindow.usage": "Usage",
-      "desktop.aiWindow.usage.agents": "Agents",
-      "desktop.aiWindow.usage.asOf": "As of {time}",
-      "desktop.aiWindow.usage.barTip": "{when} · Tokens: {tokens} · Calls: {calls}",
-      "desktop.aiWindow.usage.byDay": "Tokens by Day",
-      "desktop.aiWindow.usage.byWeek": "Tokens by Week",
       "desktop.aiWindow.usage.cacheRead": "Cache Reads",
+      "desktop.aiWindow.usage.calendar.month1": "January",
+      "desktop.aiWindow.usage.calendar.month10": "October",
+      "desktop.aiWindow.usage.calendar.month11": "November",
+      "desktop.aiWindow.usage.calendar.month12": "December",
+      "desktop.aiWindow.usage.calendar.month2": "February",
+      "desktop.aiWindow.usage.calendar.month3": "March",
+      "desktop.aiWindow.usage.calendar.month4": "April",
+      "desktop.aiWindow.usage.calendar.month5": "May",
+      "desktop.aiWindow.usage.calendar.month6": "June",
+      "desktop.aiWindow.usage.calendar.month7": "July",
+      "desktop.aiWindow.usage.calendar.month8": "August",
+      "desktop.aiWindow.usage.calendar.month9": "September",
+      "desktop.aiWindow.usage.calendar.next": "Next month",
+      "desktop.aiWindow.usage.calendar.previous": "Previous month",
+      "desktop.aiWindow.usage.calendar.weekday0": "Su",
+      "desktop.aiWindow.usage.calendar.weekday1": "Mo",
+      "desktop.aiWindow.usage.calendar.weekday2": "Tu",
+      "desktop.aiWindow.usage.calendar.weekday3": "We",
+      "desktop.aiWindow.usage.calendar.weekday4": "Th",
+      "desktop.aiWindow.usage.calendar.weekday5": "Fr",
+      "desktop.aiWindow.usage.calendar.weekday6": "Sa",
       "desktop.aiWindow.usage.calls": "Calls",
       "desktop.aiWindow.usage.callsCount": "{count} calls",
       "desktop.aiWindow.usage.callsCountOne": "1 call",
+      "desktop.aiWindow.usage.cardCacheHit": "Cache hit",
+      "desktop.aiWindow.usage.cardCacheRead": "{count} read from cache",
+      "desktop.aiWindow.usage.cardNoData": "No request reported it",
+      "desktop.aiWindow.usage.cardRequestsSub": "{failed} failed · {rate} succeeded",
+      "desktop.aiWindow.usage.cardSamples": "{count} samples",
+      "desktop.aiWindow.usage.cardSamplesOne": "1 sample",
+      "desktop.aiWindow.usage.clearFilters": "Clear filters",
       "desktop.aiWindow.usage.clearSession": "Show All Sessions",
       "desktop.aiWindow.usage.columnAgent": "Agent",
       "desktop.aiWindow.usage.columnCacheWrite": "Cache Write",
@@ -2457,7 +3327,7 @@
       "desktop.aiWindow.usage.columnTime": "Time",
       "desktop.aiWindow.usage.cost": "Cost",
       "desktop.aiWindow.usage.costApproximate": "≈ {cost}",
-      "desktop.aiWindow.usage.costNote": "At API prices, not your bill",
+      "desktop.aiWindow.usage.datePlaceholder": "Pick a date",
       "desktop.aiWindow.usage.detailCompaction": "Compaction",
       "desktop.aiWindow.usage.detailCompactionYes": "Yes",
       "desktop.aiWindow.usage.detailContextWindow": "Context Window",
@@ -2466,58 +3336,112 @@
       "desktop.aiWindow.usage.detailSession": "Session",
       "desktop.aiWindow.usage.detailThread": "Thread",
       "desktop.aiWindow.usage.detailTime": "Time",
+      "desktop.aiWindow.usage.emptyFilteredText": "Nothing in this period matches the filters. Loosen them or choose another period.",
+      "desktop.aiWindow.usage.emptyFilteredTitle": "No requests match",
       "desktop.aiWindow.usage.emptyText": "Requests agents make appear here.",
       "desktop.aiWindow.usage.emptyTitle": "No usage in this period",
+      "desktop.aiWindow.usage.export": "Export CSV",
+      "desktop.aiWindow.usage.export.save": "Export requests",
+      "desktop.aiWindow.usage.exportRunning": "Exporting… {rows} requests",
+      "desktop.aiWindow.usage.exportSaved": "Saved {rows} requests",
+      "desktop.aiWindow.usage.exportTruncated": "Saved {rows} of {total} requests (the most recent ones)",
       "desktop.aiWindow.usage.failed": "Failed",
       "desktop.aiWindow.usage.failedCount": "{count} failed",
+      "desktop.aiWindow.usage.filterAgent": "Agent",
       "desktop.aiWindow.usage.filterAll": "All",
       "desktop.aiWindow.usage.filterFailed": "Failed",
-      "desktop.aiWindow.usage.hitRate": "{rate} hit rate",
+      "desktop.aiWindow.usage.filterModel": "Model",
+      "desktop.aiWindow.usage.filterProvider": "Provider",
+      "desktop.aiWindow.usage.filterSucceeded": "Succeeded",
+      "desktop.aiWindow.usage.granularityDay": "Per day",
+      "desktop.aiWindow.usage.granularityHour": "Per hour",
+      "desktop.aiWindow.usage.granularityWeek": "Per week",
       "desktop.aiWindow.usage.hitRateInline": "{rate} hit",
       "desktop.aiWindow.usage.inOut": "{input} in · {output} out",
-      "desktop.aiWindow.usage.medianSpeed": "Median {speed}",
-      "desktop.aiWindow.usage.models": "Models",
+      "desktop.aiWindow.usage.interval15m": "Every 15 minutes",
+      "desktop.aiWindow.usage.interval1m": "Every minute",
+      "desktop.aiWindow.usage.interval30s": "Every 30 seconds",
+      "desktop.aiWindow.usage.interval5m": "Every 5 minutes",
+      "desktop.aiWindow.usage.intervalLabel": "Auto refresh",
+      "desktop.aiWindow.usage.intervalOff": "Off",
+      "desktop.aiWindow.usage.intervalTip": "How often this page reads the usage again by itself. Only for this window session.",
+      "desktop.aiWindow.usage.limitInfo": "The allowance the agent last reported ({time}). It only updates when you run that agent in Lithe; a window that has since reset shows as reset until then.",
+      "desktop.aiWindow.usage.menuAll": "All",
+      "desktop.aiWindow.usage.menuLoading": "Loading…",
+      "desktop.aiWindow.usage.menuNone": "Nothing in this period",
+      "desktop.aiWindow.usage.metricFirstToken": "First token",
+      "desktop.aiWindow.usage.metricSpeed": "Output speed",
       "desktop.aiWindow.usage.newer": "Newer",
       "desktop.aiWindow.usage.noCache": "No cache reads",
       "desktop.aiWindow.usage.noFailedRequests": "No failed requests in this period.",
       "desktop.aiWindow.usage.noModel": "Unknown model",
       "desktop.aiWindow.usage.noPrompt": "No prompt",
+      "desktop.aiWindow.usage.noProvider": "No provider",
       "desktop.aiWindow.usage.noRequests": "No requests in this period.",
-      "desktop.aiWindow.usage.noneFailed": "None failed",
       "desktop.aiWindow.usage.older": "Older",
-      "desktop.aiWindow.usage.output": "Output",
+      "desktop.aiWindow.usage.otherGroups": "Other ({count})",
       "desktop.aiWindow.usage.overview": "Overview",
       "desktop.aiWindow.usage.pageRange": "{from}–{to} of {total}",
-      "desktop.aiWindow.usage.peak": "Peak {tokens}",
       "desktop.aiWindow.usage.period24h": "24 Hours",
       "desktop.aiWindow.usage.period30d": "30 Days",
       "desktop.aiWindow.usage.period7d": "7 Days",
       "desktop.aiWindow.usage.periodAll": "All Time",
+      "desktop.aiWindow.usage.periodCustom": "Custom",
       "desktop.aiWindow.usage.periodToday": "Today",
-      "desktop.aiWindow.usage.prompt": "Prompt",
+      "desktop.aiWindow.usage.rangeFrom": "From",
+      "desktop.aiWindow.usage.rangeTo": "To",
       "desktop.aiWindow.usage.reasoning": "Reasoning",
-      "desktop.aiWindow.usage.reasoningNote": "Counted in output",
       "desktop.aiWindow.usage.requests": "Requests",
+      "desktop.aiWindow.usage.resetAgo": "Reset {time}",
       "desktop.aiWindow.usage.resetsIn": "Resets in {time}",
+      "desktop.aiWindow.usage.searchPlaceholder": "Search models, sessions, folders",
       "desktop.aiWindow.usage.sessionFilter": "Session: {name}",
       "desktop.aiWindow.usage.sessionRequests": "Requests in This Session",
       "desktop.aiWindow.usage.sessions": "Sessions",
+      "desktop.aiWindow.usage.shapeBar": "Bars",
+      "desktop.aiWindow.usage.shapeLine": "Lines",
+      "desktop.aiWindow.usage.showAll": "Show all ({count})",
+      "desktop.aiWindow.usage.showLess": "Show less",
+      "desktop.aiWindow.usage.splitBy": "Split by",
+      "desktop.aiWindow.usage.splitModelProvider": "Model · Provider",
       "desktop.aiWindow.usage.succeeded": "Succeeded",
       "desktop.aiWindow.usage.tokens": "Tokens",
       "desktop.aiWindow.usage.tokensLine": "{input} in · {output} out · {cached} cached",
+      "desktop.aiWindow.usage.totalCost": "Cost",
       "desktop.aiWindow.usage.used": "{percent} used",
-      "desktop.aiWindow.usage.weekOf": "Week of {date}",
       "desktop.aiWindow.usage.windowDays": "{count}-day window",
       "desktop.aiWindow.usage.windowHours": "{count}-hour window",
-      "desktop.aiWindow.usage.windowMinutes": "{count}-minute window"
+      "desktop.aiWindow.usage.windowMinutes": "{count}-minute window",
+      "desktop.aiWindow.usage.windowReset": "Reset"
     },
     "zh-CN": {
+      "desktop.aiWindow.agents": "Agent",
+      "desktop.aiWindow.agents.empty": "没有 Agent",
+      "desktop.aiWindow.agents.emptyText": "安装 Agent 插件（例如 Codex 或 Claude Code）后会显示在这里。",
+      "desktop.aiWindow.agents.form.conversation": "对话",
+      "desktop.aiWindow.agents.form.terminal": "终端",
+      "desktop.aiWindow.agents.inLibrary": "MCP 服务器 {servers} · Skills {skills} · Hooks {hooks}",
+      "desktop.aiWindow.agents.installed": "已安装的 Agent",
+      "desktop.aiWindow.agents.intro": "插件提供的 Agent、你授予它们的权限，以及各自已写入多少资源库条目。",
+      "desktop.aiWindow.agents.lastUsed": "最近使用 {time}",
+      "desktop.aiWindow.agents.mayNotRun": "未授权运行",
+      "desktop.aiWindow.agents.mayRun": "可运行",
+      "desktop.aiWindow.agents.neverUsed": "30 天内没有请求",
+      "desktop.aiWindow.agents.notConfigurable": "未授权读取配置",
+      "desktop.aiWindow.agents.note": "暂不显示模型、账号和版本：插件还没有提供这些信息。",
+      "desktop.aiWindow.agents.period": "请求数为最近 30 天",
+      "desktop.aiWindow.agents.readsSessions": "读取会话",
+      "desktop.aiWindow.agents.requests": "{count} 次请求",
+      "desktop.aiWindow.agents.requestsOne": "1 次请求",
+      "desktop.aiWindow.agents.unread": "无法读取配置",
+      "desktop.aiWindow.agents.updatable": "可自更新",
       "desktop.aiWindow.cancel": "取消",
       "desktop.aiWindow.copy": "复制",
       "desktop.aiWindow.dismiss": "关闭",
       "desktop.aiWindow.error.agentSkillExists": "Agent 已有同名的自有 Skill。",
       "desktop.aiWindow.error.brokenLink": "配置文件是一个指向不存在目标的链接。",
       "desktop.aiWindow.error.editNotApplied": "重新读取文件时没有看到插件所做的修改。",
+      "desktop.aiWindow.error.exportChanged": "导出期间记录一直在变化，没有保存文件。请重试。",
       "desktop.aiWindow.error.failed": "操作失败（{code}）。",
       "desktop.aiWindow.error.fileChanged": "写入期间文件被其他程序修改，请重试。",
       "desktop.aiWindow.error.instructionsOff": "这个 Agent 没有使用共用指令，请先打开。",
@@ -2542,9 +3466,13 @@
       "desktop.aiWindow.error.unknownItem": "资源库里已没有这一项。",
       "desktop.aiWindow.error.unreadable": "无法读取文件。",
       "desktop.aiWindow.error.unsupportedEvent": "这个 Agent 不支持这个事件的 Hook。",
-      "desktop.aiWindow.groupInsights": "分析",
-      "desktop.aiWindow.groupWork": "工作",
+      "desktop.aiWindow.groupInsights": "观测",
+      "desktop.aiWindow.groupModels": "模型",
+      "desktop.aiWindow.groupUse": "使用",
       "desktop.aiWindow.library": "资源库",
+      "desktop.aiWindow.library.all": "全部",
+      "desktop.aiWindow.library.all.off": "从所有 Agent 中移除",
+      "desktop.aiWindow.library.all.on": "在所有 Agent 中启用",
       "desktop.aiWindow.library.bringIn": "加入资源库",
       "desktop.aiWindow.library.chip.hookUnsupported": "{agent} 不支持这个事件的 Hook。",
       "desktop.aiWindow.library.chip.notEditable": "{agent} 的插件不能修改它的配置。",
@@ -2559,6 +3487,14 @@
       "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "从 {agent} 移除“{name}”？",
       "desktop.aiWindow.library.confirmRemoveText": "它也会在 {agents} 中停用。",
       "desktop.aiWindow.library.confirmRemoveTextNone": "没有 Agent 在使用它。",
+      "desktop.aiWindow.library.found.hide": "收起",
+      "desktop.aiWindow.library.found.hooks": "Agent 中有 {count} 个资源库没有的 Hook",
+      "desktop.aiWindow.library.found.hooksOne": "Agent 中有 1 个资源库没有的 Hook",
+      "desktop.aiWindow.library.found.servers": "Agent 中有 {count} 个资源库没有的 MCP 服务器",
+      "desktop.aiWindow.library.found.serversOne": "Agent 中有 1 个资源库没有的 MCP 服务器",
+      "desktop.aiWindow.library.found.show": "展开",
+      "desktop.aiWindow.library.found.skills": "Agent 中有 {count} 个资源库没有的 Skills",
+      "desktop.aiWindow.library.found.skillsOne": "Agent 中有 1 个资源库没有的 Skills",
       "desktop.aiWindow.library.hooks": "Hooks",
       "desktop.aiWindow.library.hooks.add": "添加 Hook",
       "desktop.aiWindow.library.hooks.addTitle": "添加 Hook",
@@ -2576,7 +3512,6 @@
       "desktop.aiWindow.library.hooks.timeout": "超时（秒）",
       "desktop.aiWindow.library.hooks.timeoutPlaceholder": "Agent 默认值",
       "desktop.aiWindow.library.hooks.timeoutTag": "超时 {seconds} 秒",
-      "desktop.aiWindow.library.inAgents": "仅在 Agent 中",
       "desktop.aiWindow.library.inAgentsNote": "在 Agent 自己的配置中找到，尚未加入资源库",
       "desktop.aiWindow.library.inLibrary": "资源库中",
       "desktop.aiWindow.library.installedBy": "由 {provider} 安装",
@@ -2646,8 +3581,12 @@
       "desktop.aiWindow.library.servers.emptyText": "添加一次 MCP 服务器，即可为任意 Agent 启用。",
       "desktop.aiWindow.library.servers.emptyTitle": "资源库中还没有 MCP 服务器",
       "desktop.aiWindow.library.servers.env": "环境变量：{names}",
+      "desktop.aiWindow.library.servers.envCount": "{count} 个环境变量",
+      "desktop.aiWindow.library.servers.envCountOne": "1 个环境变量",
       "desktop.aiWindow.library.servers.hasSecrets": "含密钥",
       "desktop.aiWindow.library.servers.headers": "请求头：{names}",
+      "desktop.aiWindow.library.servers.headersCount": "{count} 个请求头",
+      "desktop.aiWindow.library.servers.headersCountOne": "1 个请求头",
       "desktop.aiWindow.library.servers.intro": "MCP 服务器为 Agent 提供工具。在这里添加一次，再为每个 Agent 启用。",
       "desktop.aiWindow.library.servers.name": "名称",
       "desktop.aiWindow.library.servers.namePlaceholder": "Agent 看到的名称",
@@ -2679,6 +3618,18 @@
       "desktop.aiWindow.library.transport.sse": "SSE",
       "desktop.aiWindow.library.transport.stdio": "命令（stdio）",
       "desktop.aiWindow.library.unread": "无法读取 {agents} 的配置。",
+      "desktop.aiWindow.providers": "供应商",
+      "desktop.aiWindow.providers.empty": "最近 30 天没有请求",
+      "desktop.aiWindow.providers.emptyText": "记录到会话请求后，供应商会显示在这里。",
+      "desktop.aiWindow.providers.intro": "根据已记录的会话，列出 Agent 请求过的模型供应商。",
+      "desktop.aiWindow.providers.models": "{count} 个模型",
+      "desktop.aiWindow.providers.modelsOne": "1 个模型",
+      "desktop.aiWindow.providers.note": "只读。配置供应商、密钥和价格暂不支持。",
+      "desktop.aiWindow.providers.tokens": "{count} Token",
+      "desktop.aiWindow.providers.tokensOne": "1 Token",
+      "desktop.aiWindow.providers.unknown": "未知供应商",
+      "desktop.aiWindow.providers.unknownModel": "未知模型",
+      "desktop.aiWindow.providers.used": "用到的供应商",
       "desktop.aiWindow.refresh": "刷新",
       "desktop.aiWindow.retry": "重试",
       "desktop.aiWindow.save": "保存",
@@ -2711,30 +3662,56 @@
       "desktop.aiWindow.sessions.subagentsOne": "1 个子代理",
       "desktop.aiWindow.showMore": "显示更多",
       "desktop.aiWindow.title": "AI 管理",
+      "desktop.aiWindow.toast.removed": "已移除",
+      "desktop.aiWindow.toast.saved": "已保存",
+      "desktop.aiWindow.toast.written": "已写入 {agents}",
       "desktop.aiWindow.unit.daysHours": "{days} 天 {hours} 小时",
       "desktop.aiWindow.unit.hoursMinutes": "{hours} 小时 {minutes} 分钟",
       "desktop.aiWindow.unit.milliseconds": "{value} 毫秒",
       "desktop.aiWindow.unit.minutes": "{minutes} 分 {seconds} 秒",
       "desktop.aiWindow.unit.minutesShort": "{minutes} 分钟",
       "desktop.aiWindow.unit.seconds": "{value} 秒",
-      "desktop.aiWindow.unit.tokensPerSecond": "{value} 令牌/秒",
-      "desktop.aiWindow.unit.tokensPerSecondAtLeast": "≥ {value} 令牌/秒",
+      "desktop.aiWindow.unit.tokensPerSecond": "{value} Token/秒",
+      "desktop.aiWindow.unit.tokensPerSecondAtLeast": "≥ {value} Token/秒",
       "desktop.aiWindow.usage": "用量",
-      "desktop.aiWindow.usage.agents": "Agent",
-      "desktop.aiWindow.usage.asOf": "更新于 {time}",
-      "desktop.aiWindow.usage.barTip": "{when} · 令牌：{tokens} · 调用：{calls}",
-      "desktop.aiWindow.usage.byDay": "每日令牌",
-      "desktop.aiWindow.usage.byWeek": "每周令牌",
       "desktop.aiWindow.usage.cacheRead": "缓存读取",
+      "desktop.aiWindow.usage.calendar.month1": "1月",
+      "desktop.aiWindow.usage.calendar.month10": "10月",
+      "desktop.aiWindow.usage.calendar.month11": "11月",
+      "desktop.aiWindow.usage.calendar.month12": "12月",
+      "desktop.aiWindow.usage.calendar.month2": "2月",
+      "desktop.aiWindow.usage.calendar.month3": "3月",
+      "desktop.aiWindow.usage.calendar.month4": "4月",
+      "desktop.aiWindow.usage.calendar.month5": "5月",
+      "desktop.aiWindow.usage.calendar.month6": "6月",
+      "desktop.aiWindow.usage.calendar.month7": "7月",
+      "desktop.aiWindow.usage.calendar.month8": "8月",
+      "desktop.aiWindow.usage.calendar.month9": "9月",
+      "desktop.aiWindow.usage.calendar.next": "下个月",
+      "desktop.aiWindow.usage.calendar.previous": "上个月",
+      "desktop.aiWindow.usage.calendar.weekday0": "日",
+      "desktop.aiWindow.usage.calendar.weekday1": "一",
+      "desktop.aiWindow.usage.calendar.weekday2": "二",
+      "desktop.aiWindow.usage.calendar.weekday3": "三",
+      "desktop.aiWindow.usage.calendar.weekday4": "四",
+      "desktop.aiWindow.usage.calendar.weekday5": "五",
+      "desktop.aiWindow.usage.calendar.weekday6": "六",
       "desktop.aiWindow.usage.calls": "调用",
       "desktop.aiWindow.usage.callsCount": "{count} 次调用",
       "desktop.aiWindow.usage.callsCountOne": "1 次调用",
+      "desktop.aiWindow.usage.cardCacheHit": "缓存命中",
+      "desktop.aiWindow.usage.cardCacheRead": "从缓存读取 {count} Token",
+      "desktop.aiWindow.usage.cardNoData": "没有请求提供该数据",
+      "desktop.aiWindow.usage.cardRequestsSub": "失败 {failed} · 成功率 {rate}",
+      "desktop.aiWindow.usage.cardSamples": "{count} 次采样",
+      "desktop.aiWindow.usage.cardSamplesOne": "1 次采样",
+      "desktop.aiWindow.usage.clearFilters": "清除筛选",
       "desktop.aiWindow.usage.clearSession": "显示全部会话",
       "desktop.aiWindow.usage.columnAgent": "Agent",
       "desktop.aiWindow.usage.columnCacheWrite": "缓存写入",
       "desktop.aiWindow.usage.columnDuration": "耗时",
       "desktop.aiWindow.usage.columnEffort": "推理强度",
-      "desktop.aiWindow.usage.columnFirstToken": "首个令牌",
+      "desktop.aiWindow.usage.columnFirstToken": "首个 Token",
       "desktop.aiWindow.usage.columnHitRate": "命中率",
       "desktop.aiWindow.usage.columnInput": "输入",
       "desktop.aiWindow.usage.columnOutput": "输出",
@@ -2746,7 +3723,7 @@
       "desktop.aiWindow.usage.columnTime": "时间",
       "desktop.aiWindow.usage.cost": "费用",
       "desktop.aiWindow.usage.costApproximate": "约 {cost}",
-      "desktop.aiWindow.usage.costNote": "按 API 价格估算，并非实际账单",
+      "desktop.aiWindow.usage.datePlaceholder": "选择日期",
       "desktop.aiWindow.usage.detailCompaction": "压缩",
       "desktop.aiWindow.usage.detailCompactionYes": "是",
       "desktop.aiWindow.usage.detailContextWindow": "上下文窗口",
@@ -2755,50 +3732,83 @@
       "desktop.aiWindow.usage.detailSession": "会话",
       "desktop.aiWindow.usage.detailThread": "线程",
       "desktop.aiWindow.usage.detailTime": "时间",
+      "desktop.aiWindow.usage.emptyFilteredText": "这段时间内没有符合筛选的请求。放宽筛选或换一个时间段试试。",
+      "desktop.aiWindow.usage.emptyFilteredTitle": "没有符合条件的请求",
       "desktop.aiWindow.usage.emptyText": "Agent 发出的请求会显示在这里。",
       "desktop.aiWindow.usage.emptyTitle": "这段时间没有用量",
+      "desktop.aiWindow.usage.export": "导出 CSV",
+      "desktop.aiWindow.usage.export.save": "导出请求",
+      "desktop.aiWindow.usage.exportRunning": "正在导出…已写入 {rows} 条请求",
+      "desktop.aiWindow.usage.exportSaved": "已导出 {rows} 条请求",
+      "desktop.aiWindow.usage.exportTruncated": "已导出最近的 {rows} 条，共 {total} 条",
       "desktop.aiWindow.usage.failed": "失败",
       "desktop.aiWindow.usage.failedCount": "{count} 次失败",
+      "desktop.aiWindow.usage.filterAgent": "Agent",
       "desktop.aiWindow.usage.filterAll": "全部",
       "desktop.aiWindow.usage.filterFailed": "失败",
-      "desktop.aiWindow.usage.hitRate": "命中率 {rate}",
+      "desktop.aiWindow.usage.filterModel": "模型",
+      "desktop.aiWindow.usage.filterProvider": "供应商",
+      "desktop.aiWindow.usage.filterSucceeded": "成功",
+      "desktop.aiWindow.usage.granularityDay": "按天",
+      "desktop.aiWindow.usage.granularityHour": "按小时",
+      "desktop.aiWindow.usage.granularityWeek": "按周",
       "desktop.aiWindow.usage.hitRateInline": "命中 {rate}",
       "desktop.aiWindow.usage.inOut": "输入 {input} · 输出 {output}",
-      "desktop.aiWindow.usage.medianSpeed": "中位 {speed}",
-      "desktop.aiWindow.usage.models": "模型",
+      "desktop.aiWindow.usage.interval15m": "每 15 分钟",
+      "desktop.aiWindow.usage.interval1m": "每 1 分钟",
+      "desktop.aiWindow.usage.interval30s": "每 30 秒",
+      "desktop.aiWindow.usage.interval5m": "每 5 分钟",
+      "desktop.aiWindow.usage.intervalLabel": "自动刷新",
+      "desktop.aiWindow.usage.intervalOff": "关闭",
+      "desktop.aiWindow.usage.intervalTip": "本页自动重新读取用量的频率，只在本次打开窗口期间有效。",
+      "desktop.aiWindow.usage.limitInfo": "智能体上次汇报的额度（{time}）。只有在 Lithe 里运行该智能体时才会更新；已经重置的窗口，在下次运行前显示为“已重置”。",
+      "desktop.aiWindow.usage.menuAll": "全部",
+      "desktop.aiWindow.usage.menuLoading": "正在读取…",
+      "desktop.aiWindow.usage.menuNone": "这段时间没有可选项",
+      "desktop.aiWindow.usage.metricFirstToken": "首字耗时",
+      "desktop.aiWindow.usage.metricSpeed": "输出速度",
       "desktop.aiWindow.usage.newer": "较新",
       "desktop.aiWindow.usage.noCache": "没有读取缓存",
       "desktop.aiWindow.usage.noFailedRequests": "这段时间没有失败的请求。",
       "desktop.aiWindow.usage.noModel": "未知模型",
       "desktop.aiWindow.usage.noPrompt": "没有提问",
+      "desktop.aiWindow.usage.noProvider": "未知供应商",
       "desktop.aiWindow.usage.noRequests": "这段时间没有请求。",
-      "desktop.aiWindow.usage.noneFailed": "没有失败",
       "desktop.aiWindow.usage.older": "较早",
-      "desktop.aiWindow.usage.output": "输出",
+      "desktop.aiWindow.usage.otherGroups": "其他（{count}）",
       "desktop.aiWindow.usage.overview": "概览",
       "desktop.aiWindow.usage.pageRange": "第 {from}–{to} 条，共 {total} 条",
-      "desktop.aiWindow.usage.peak": "峰值 {tokens}",
       "desktop.aiWindow.usage.period24h": "24 小时",
       "desktop.aiWindow.usage.period30d": "30 天",
       "desktop.aiWindow.usage.period7d": "7 天",
       "desktop.aiWindow.usage.periodAll": "全部",
+      "desktop.aiWindow.usage.periodCustom": "自定义",
       "desktop.aiWindow.usage.periodToday": "今天",
-      "desktop.aiWindow.usage.prompt": "输入",
+      "desktop.aiWindow.usage.rangeFrom": "从",
+      "desktop.aiWindow.usage.rangeTo": "到",
       "desktop.aiWindow.usage.reasoning": "推理",
-      "desktop.aiWindow.usage.reasoningNote": "已计入输出",
       "desktop.aiWindow.usage.requests": "请求",
+      "desktop.aiWindow.usage.resetAgo": "{time}重置",
       "desktop.aiWindow.usage.resetsIn": "{time}后重置",
+      "desktop.aiWindow.usage.searchPlaceholder": "搜索模型、会话、目录",
       "desktop.aiWindow.usage.sessionFilter": "会话：{name}",
       "desktop.aiWindow.usage.sessionRequests": "该会话的请求",
       "desktop.aiWindow.usage.sessions": "会话",
+      "desktop.aiWindow.usage.shapeBar": "柱状",
+      "desktop.aiWindow.usage.shapeLine": "折线",
+      "desktop.aiWindow.usage.showAll": "显示全部（{count}）",
+      "desktop.aiWindow.usage.showLess": "收起",
+      "desktop.aiWindow.usage.splitBy": "拆分",
+      "desktop.aiWindow.usage.splitModelProvider": "模型·供应商",
       "desktop.aiWindow.usage.succeeded": "成功",
-      "desktop.aiWindow.usage.tokens": "令牌",
+      "desktop.aiWindow.usage.tokens": "Token",
       "desktop.aiWindow.usage.tokensLine": "输入 {input} · 输出 {output} · 缓存 {cached}",
+      "desktop.aiWindow.usage.totalCost": "费用",
       "desktop.aiWindow.usage.used": "已用 {percent}",
-      "desktop.aiWindow.usage.weekOf": "{date} 当周",
       "desktop.aiWindow.usage.windowDays": "{count} 天窗口",
       "desktop.aiWindow.usage.windowHours": "{count} 小时窗口",
-      "desktop.aiWindow.usage.windowMinutes": "{count} 分钟窗口"
+      "desktop.aiWindow.usage.windowMinutes": "{count} 分钟窗口",
+      "desktop.aiWindow.usage.windowReset": "已重置"
     }
   }
 }

@@ -203,7 +203,7 @@ func (a *App) runOutputTab(c ui.C, p *project, on bool, count int) {
 	}
 	var closeButton ui.Box
 	chip.Children(func() {
-		ui.Icon(c.Part("icon"), icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		ui.Icon(c, icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
 		text := ui.Text(c, label).Ellipsis().Shrink(1)
 		if on {
 			text.Color(a.colors.Text)
@@ -331,8 +331,13 @@ func (a *App) runTree(c ui.C, p *project, tab runTab, shown *runEntry) {
 			places.treePane = d.Rect
 		}).
 		Children(func() {
+			// Each node is a container keyed by its session, so the parts inside it (its row,
+			// its port pills) are named within that node: two services of one group that both
+			// listen would otherwise give their pills the same names side by side.
 			for _, entry := range tab.entries {
-				a.runTreeNode(c.Key(entry.id), p, entry, entry == shown, multi)
+				ui.Column(c.Key(entry.id)).FillWidth().Shrink(0).Children(func() {
+					a.runTreeNode(c, p, entry, entry == shown, multi)
+				})
 			}
 		})
 }

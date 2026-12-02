@@ -647,7 +647,7 @@ func (r *renderer) tree(c ui.C, n *Node) {
 		}
 		_, last := state.tree.Visible()
 		key := pageKey{n.Cursor, state.cursor, len(n.Items), state.count, len(state.rows), max(0, last)}
-		ui.Effect(c.Part("paging"), state.paging, key)
+		ui.Effect(c, state.paging, key)
 		if load, err, ok := state.paging.Take(); ok {
 			if err != nil {
 				if r.s.options.Failed != nil {

@@ -3,6 +3,7 @@ package workbench
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -50,13 +51,15 @@ func rowKinds(conversation *agentConversation) []agentRowKind {
 	return kinds
 }
 
-// A completed turn folds its steps under the line saying how long it worked; its reply and the
-// files it changed stay out. Unfolded, each step is a row of its own.
-func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
+// A completed turn shows each of its steps as a row of its own under the line saying how long it
+// worked, its reply and the files it changed after them; the user can fold the steps under that
+// line.
+func TestAgentChatRowsShowACompletedTurnsStepsUntilFolded(t *testing.T) {
 	conversation := workedTurn(true)
-	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowReply, agentRowActions}
+	want := []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
+		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply, agentRowActions}
 	if got := rowKinds(conversation); !slices.Equal(got, want) {
-		t.Fatalf("folded rows = %v, want %v", got, want)
+		t.Fatalf("rows = %v, want %v", got, want)
 	}
 	if !slices.Equal(conversation.prompts, []int{0}) {
 		t.Fatalf("prompt rows = %v, want [0]", conversation.prompts)
@@ -65,20 +68,24 @@ func TestAgentChatRowsFoldACompletedTurnsStepsUnderItsLastReply(t *testing.T) {
 		t.Fatalf("worked = %v %v, want 17m7s", took, ok)
 	}
 
-	conversation.toggleUnfolded(1)
-	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowThought,
-		agentRowTool, agentRowTool, agentRowTool, agentRowTool, agentRowReply, agentRowActions}
-	if got := rowKinds(conversation); !slices.Equal(got, want) {
-		t.Fatalf("unfolded rows = %v, want %v", got, want)
-	}
 	worked := conversation.rows[1]
 	if got := agentStepCount(conversation.transcript.Entries[worked.from:worked.entry]); got != 5 {
 		t.Fatalf("the turn took %d steps, want the thought and four tool calls", got)
 	}
 
-	files := agentChangedFiles(conversation.transcript.Entries)
+	files := agentChangedFiles("/work", conversation.transcript.Entries)
 	if !slices.Equal(files, []string{"/work/cart.go"}) {
 		t.Fatalf("changed files = %v, want the edited file only", files)
+	}
+
+	conversation.toggleFolded(1)
+	want = []agentRowKind{agentRowUser, agentRowWorked, agentRowReply, agentRowActions}
+	if got := rowKinds(conversation); !slices.Equal(got, want) {
+		t.Fatalf("folded rows = %v, want %v", got, want)
+	}
+	conversation.toggleFolded(1)
+	if got := len(rowKinds(conversation)); got != 9 {
+		t.Fatalf("shown again, the turn has %d rows, want 9", got)
 	}
 }
 
@@ -110,7 +117,7 @@ func TestAgentRowKeysStayWithTheirEntries(t *testing.T) {
 	isReply := func(row agentRow) bool { return row.kind == agentRowReply }
 	reply := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply))
 	conversation.transcript.Apply(agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
-	conversation.toggleUnfolded(1)
+	conversation.toggleFolded(1)
 	conversation.layRows()
 	if got := conversation.rowKey(slices.IndexFunc(conversation.rows, isReply)); got != reply {
 		t.Fatalf("the reply's key moved from %d to %d", reply, got)
@@ -391,23 +398,80 @@ func TestAgentPromptNavigatorScrollsToAPrompt(t *testing.T) {
 	}
 }
 
-// The line a completed turn folds under counts its steps and the files it changed, then says how
-// long it worked; the files are left out when it changed none, the time when it was not timed.
+// A command card shows the command the backend sent apart from the title, and the title as the
+// command when none came apart.
+func TestAgentCommandOf(t *testing.T) {
+	described := agents.Entry{ToolKind: "execute", Title: "List the files", Command: "ls\n-la"}
+	if got := agentCommandOf(described); got != "ls\n-la" {
+		t.Fatalf("described command = %q", got)
+	}
+	if got := agentCommandOf(agents.Entry{ToolKind: "execute", Title: "go test ./..."}); got != "go test ./..." {
+		t.Fatalf("titled command = %q", got)
+	}
+}
+
+// A completed timed turn says how long it worked on a line of its own.
+func TestAgentWorkedFor(t *testing.T) {
+	if got := agentWorkedFor(i18n.English, 72*time.Second); got != "Worked for 1m 12s" {
+		t.Fatalf("English = %q", got)
+	}
+	if got := agentWorkedFor(i18n.Chinese, 42*time.Second); !strings.HasPrefix(got, "用时 ") {
+		t.Fatalf("Chinese = %q", got)
+	}
+}
+
+// The line a completed turn folds under names the kinds of its steps once each, in the order each
+// kind first came, by the kind the protocol gives the tool call and never the tool's name, then
+// says how long it worked when it was timed. Replies are not steps.
 func TestAgentActivityLabel(t *testing.T) {
+	tool := func(kind string) agents.Entry { return agents.Entry{Kind: agents.EntryTool, ToolKind: kind} }
+	reply := agents.Entry{Kind: agents.EntryAssistant}
+	work := []agents.Entry{tool("read"), tool("search"), tool("execute"), reply, tool("edit"), tool("read"), tool("move")}
 	for _, tc := range []struct {
-		language     i18n.Language
-		steps, files int
-		took         time.Duration
-		timed        bool
-		want         string
+		language i18n.Language
+		steps    []agents.Entry
+		took     time.Duration
+		timed    bool
+		want     string
 	}{
-		{i18n.English, 5, 2, 42 * time.Second, true, "Explored 5 steps · Changed 2 files · 42s"},
-		{i18n.English, 1, 1, 0, false, "Explored 1 step · Changed 1 file"},
-		{i18n.English, 3, 0, 0, false, "Explored 3 steps"},
-		{i18n.Chinese, 3, 1, 0, false, "已探索 3 个步骤 · 修改 1 个文件"},
+		{i18n.English, work, 42 * time.Second, true, "Explored files, ran commands, edited files · 42s"},
+		{i18n.Chinese, work, 0, false, "已探索文件、运行命令、编辑文件"},
+		{i18n.English, []agents.Entry{tool("execute"), tool(""), {Kind: agents.EntryThought}}, 0, false, "Ran commands, used tools, thought"},
+		{i18n.English, []agents.Entry{reply}, 0, false, "Worked"},
+		{i18n.Chinese, []agents.Entry{tool("fetch")}, 0, false, "已查阅网页"},
 	} {
-		if got := agentActivityLabel(tc.language, tc.steps, tc.files, tc.took, tc.timed); got != tc.want {
+		if got := agentActivityLabel(tc.language, tc.steps, tc.took, tc.timed); got != tc.want {
 			t.Errorf("%v label = %q, want %q", tc.language, got, tc.want)
+		}
+	}
+}
+
+// A command goes into a fence longer than any run of backticks it holds, so the block shows the
+// command as written; the head of its step has it on one line.
+func TestAgentShellBlock(t *testing.T) {
+	if got := agentShellBlock("go test ./..."); got != "```bash\ngo test ./...\n```\n" {
+		t.Errorf("block = %q", got)
+	}
+	if got := agentShellBlock("echo ```x```"); got != "````bash\necho ```x```\n````\n" {
+		t.Errorf("block of a command with backticks = %q", got)
+	}
+	if got := agentOneLine("git status &&\n\tgit log  -1"); got != "git status && git log -1" {
+		t.Errorf("one line = %q", got)
+	}
+}
+
+// The prompt before a command names its folder as a shell does, shortened under the home folder.
+func TestAgentPromptFolder(t *testing.T) {
+	home := filepath.FromSlash("/Users/me")
+	for root, want := range map[string]string{
+		"/Users/me":                   "~",
+		"/Users/me/shop":              "~/shop",
+		"/Users/me/Dev/OpenRes/Lithe": "~/…/Lithe",
+		"/opt/work/shop":              "shop",
+		"/Users/meadow/shop":          "shop",
+	} {
+		if got := agentPromptFolder(filepath.FromSlash(root), home); got != want {
+			t.Errorf("prompt folder of %s = %q, want %q", root, got, want)
 		}
 	}
 }
@@ -450,14 +514,19 @@ func TestAgentRegenerateNeedsAnEndedTurnAndTheWholePrompt(t *testing.T) {
 	}
 }
 
-// A completed turn says what it did and lists the files it changed; Regenerate sends its prompt
-// again and leaves what the user is writing in the prompt field.
+// A completed turn says how long it worked on a line of its own, what it did under it, and lists
+// the files it changed; Regenerate sends its prompt again and leaves what the user is writing in
+// the prompt field.
 func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	conversation := workedTurn(true)
 	conversation.agent = sampleAgentConversation().agent
 	conversation.prompt = "a draft"
 	h, kernel := showAgentConversationWith(t, conversation)
-	h.shownText("Explored 5 steps · Changed 1 file · 17m 7s")
+	h.shownText("Worked for 17m 7s")
+	h.shownText("Thought, explored files, ran commands, edited files")
+	if !h.controlNamed("Thought, explored files, ran commands, edited files · 17m 7s") {
+		t.Fatal("the line the turn's work folds under is not named for what it did and how long it took")
+	}
 	h.shownText("Changed files (1)")
 
 	h.clickNamed("Regenerate")
@@ -482,6 +551,76 @@ func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	}
 	if users != 2 {
 		t.Fatalf("%d prompts in the transcript, want the prompt shown again", users)
+	}
+}
+
+// supplementedTurn has two reply spans in one completed turn, separated by confirmed input.
+func supplementedTurn() *agentConversation {
+	conversation := sampleAgentConversation()
+	t := conversation.transcript
+	t.AddPrompt("Review the refund code", "/work/refund.go")
+	t.PromptAccepted(1)
+	for _, event := range []agents.Event{
+		{Kind: "message", Turn: 1, Role: "thought", MessageID: "thought-1", Text: "Inspect the code"},
+		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply-1", Text: "First approach"},
+		{Kind: "inputResolved", Turn: 1, Accepted: true, Content: &agents.QueuedInput{ID: "input-1", Text: "Focus on rounding"}},
+		{Kind: "message", Turn: 1, Role: "thought", MessageID: "thought-2", Text: "Check rounding"},
+		{Kind: "message", Turn: 1, Role: "assistant", MessageID: "reply-2", Text: "Revised approach"},
+		{Kind: "turnEnded", Turn: 1, Reason: "completed"},
+	} {
+		t.Apply(event)
+	}
+	return conversation
+}
+
+func TestAgentRegenerateUsesOpeningPromptAfterSupplement(t *testing.T) {
+	conversation := supplementedTurn()
+	if prompt := conversation.lastPrompt(); prompt < 0 || conversation.transcript.Entries[prompt].Text != "Review the refund code" {
+		t.Fatal("regenerate chose the supplement instead of the opening prompt")
+	}
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.clickNamed("Regenerate")
+	h.settleUntil("the opening prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
+	var prompt struct {
+		Text        string                   `json:"text"`
+		Attachments []agents.InputAttachment `json:"attachments"`
+	}
+	if err := json.Unmarshal(kernel.sent("agents.prompt")[0], &prompt); err != nil {
+		t.Fatal(err)
+	}
+	if prompt.Text != "Review the refund code" || len(prompt.Attachments) != 1 || prompt.Attachments[0].Path != "/work/refund.go" {
+		t.Fatalf("regenerated prompt = %+v", prompt)
+	}
+}
+
+func TestAgentCopyReplyWithBothSupplementSpansVisible(t *testing.T) {
+	conversation := supplementedTurn()
+	h, _ := showAgentConversationWith(t, conversation)
+	var copies []gfx.Hit
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == "Copy reply" && !hit.IsLabel && !hit.ID.IsZero() {
+			copies = append(copies, hit)
+		}
+	}
+	if len(copies) != 2 {
+		t.Fatalf("visible copy controls = %d, want both reply spans", len(copies))
+	}
+	first := copies[0]
+	if copies[1].Bounds.Y < first.Bounds.Y {
+		first = copies[1]
+	}
+	h.click(center(first.Bounds))
+	h.settleChain()
+	if got := h.driver.Clipboard(); got != "First approach" {
+		t.Fatalf("copied first reply = %q", got)
+	}
+	seen := map[int]bool{}
+	for i := range conversation.rows {
+		key := conversation.rowKey(i)
+		if seen[key] {
+			t.Fatalf("row %d repeats key %d across supplement spans", i, key)
+		}
+		seen[key] = true
 	}
 }
 
@@ -554,5 +693,70 @@ func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
 	}
 	if !h.shows("Auto") {
 		t.Fatal("the page of the modes does not list them")
+	}
+}
+
+// A tool call still running and one that failed show their state as a mark the pointer can rest
+// on for the status, which needs an identity: before, the mark's tooltip stopped the paint.
+func TestAgentToolStateMarksHaveAnIdentityForTheirTooltip(t *testing.T) {
+	conversation := liveConversation("agent-1")
+	tr := conversation.transcript
+	tr.AddPrompt("Fix the cart total")
+	tr.PromptAccepted(1)
+	tr.Apply(agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "execute", Status: "inProgress", Title: "go test"})
+	tr.Apply(agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t2", ToolKind: "execute", Status: "failed", Title: "go vet"})
+	h := showAgentConversation(t, conversation)
+	lang := h.app.language()
+	for _, status := range []string{"inProgress", "failed"} {
+		label := agentToolStatus(lang, status)
+		h.await("tool state mark "+label, func() bool {
+			_, ok := h.findPageHit(label)
+			return ok
+		})
+	}
+}
+
+// Codex names the files a command reads relative to the command's directory, and its record keeps
+// them so: a step's file opens from the recorded session's directory, a live conversation's from
+// the project's root, and an absolute path stays as it is.
+func TestAgentFilePathsResolveRelativeToTheSessionsDirectory(t *testing.T) {
+	root := t.TempDir()
+	session := filepath.Join(root, ".claude", "worktrees", "feature")
+	elsewhere := filepath.Join(t.TempDir(), "other.go")
+	p := &project{root: root}
+
+	live := liveConversation("agent-1")
+	if got := agentFileDir(p, live); got != root {
+		t.Fatalf("live conversation's directory = %q, want the project's root %q", got, root)
+	}
+	recorded := liveConversation("agent-2")
+	recorded.history = &agentRecord{cwd: session}
+	if got := agentFileDir(p, recorded); got != session {
+		t.Fatalf("recorded session's directory = %q, want its own %q", got, session)
+	}
+	if got := agentFileDir(p, &agentConversation{history: &agentRecord{}}); got != root {
+		t.Fatalf("a record without a directory = %q, want the project's root %q", got, root)
+	}
+
+	skill := filepath.Join(".agents", "skills", "develop-lithe", "SKILL.md")
+	if got, want := agentFilePath(session, skill), filepath.Join(session, skill); got != want {
+		t.Fatalf("relative path = %q, want %q", got, want)
+	}
+	if got := agentFilePath(session, elsewhere); got != elsewhere {
+		t.Fatalf("absolute path = %q, want it unchanged", got)
+	}
+	if got := agentFilePath("", skill); got != skill {
+		t.Fatalf("relative path without a directory = %q, want it unchanged", got)
+	}
+	if !within(root, agentFilePath(session, skill)) {
+		t.Fatal("a file the session read below the project is not openable")
+	}
+
+	edits := []agents.Entry{
+		{Kind: agents.EntryTool, ToolKind: "edit", Locations: []agents.ToolLocation{{Path: "cart.go"}}},
+		{Kind: agents.EntryTool, ToolKind: "edit", Locations: []agents.ToolLocation{{Path: filepath.Join(session, "cart.go")}, {Path: elsewhere}}},
+	}
+	if got, want := agentChangedFiles(session, edits), []string{filepath.Join(session, "cart.go"), elsewhere}; !slices.Equal(got, want) {
+		t.Fatalf("changed files = %v, want each file once, absolute: %v", got, want)
 	}
 }

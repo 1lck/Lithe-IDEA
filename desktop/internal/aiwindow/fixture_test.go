@@ -24,8 +24,9 @@ var testNow = time.Date(2026, 11, 29, 15, 0, 0, 0, time.FixedZone("UTC+8", 8*360
 
 func testAgents() []Agent {
 	return []Agent{
-		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true},
-		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent"},
+		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
+			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true},
+		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
 
@@ -63,11 +64,16 @@ func testCalls() []agents.CallRow {
 			input, output, cached := uint64(1800+i*350+n*90), uint64(420+i*60+n*25), uint64(12000+i*2100)
 			first, duration := uint64(600+n*40), uint64(5200+i*300+n*150)
 			hit := float64(cached) / float64(cached+input)
+			// One session goes through another provider, so a split or a filter by provider has two.
+			provider := "test-provider"
+			if session.SessionID == "a-3" {
+				provider = "second-provider"
+			}
 			row := agents.CallRow{
 				Agent: session.Agent, PluginID: session.PluginID, AgentID: session.AgentID, Path: session.Path, Cwd: session.Cwd,
 				Call: agents.CallRecord{
 					Key: session.SessionID + "-" + string(rune('a'+n)), SessionID: session.SessionID, StartedAtMs: at,
-					Model: session.Model, Effort: "medium", Provider: "test-provider",
+					Model: session.Model, Effort: "medium", Provider: provider,
 					Tokens:       agents.CallTokens{Input: tokens(input), Output: tokens(output), CacheRead: tokens(cached), CacheWrite5m: tokens(uint64(300 + n*40))},
 					FirstTokenMs: &first, DurationMs: &duration, RequestID: "req-" + session.SessionID + "-" + string(rune('a'+n)),
 				},
@@ -87,6 +93,18 @@ func testCalls() []agents.CallRow {
 	return rows
 }
 
+// testResetLimits are an allowance the agent reported three days ago, whose windows have both
+// reset since: Claude Code's transcripts carry no quota, so Lithe has nothing newer.
+func testResetLimits() []agents.RateSnapshot {
+	return []agents.RateSnapshot{{
+		AtMs: ago(65 * time.Hour), Plan: "Team", PluginID: testPlugin, AgentID: "alpha",
+		Windows: []agents.RateWindow{
+			{ID: "primary", UsedPercent: 45, WindowMinutes: 300, ResetsAtMs: testNow.Add(-62 * time.Hour).UnixMilli()},
+			{ID: "secondary", UsedPercent: 18, WindowMinutes: 10080, ResetsAtMs: testNow.Add(4 * 24 * time.Hour).UnixMilli()},
+		},
+	}}
+}
+
 // testLimits are the agents' latest allowance.
 func testLimits() []agents.RateSnapshot {
 	return []agents.RateSnapshot{{
@@ -103,6 +121,8 @@ func testLibrary() agents.LibraryView {
 	alphaServers := []agents.AgentServer{
 		{Name: "docs-search", Transport: "stdio", Command: "npx", Args: []string{"-y", "docs-search-server"}, Origin: agents.OriginUser, InLibrary: true},
 		{Name: "browser", Transport: "stdio", Command: "browser-mcp", Origin: agents.OriginAgent, Provider: "Alpha Agent"},
+		// The agent's own file holds a server of the name a CLI plugin's server has too.
+		{Name: "browser", Transport: "http", URL: "https://mcp.example.test/browser", Origin: agents.OriginUser},
 	}
 	betaServers := []agents.AgentServer{
 		{Name: "issue-tracker", Transport: "http", URL: "https://mcp.example.test/other", HeaderNames: []string{"Authorization"}, Origin: agents.OriginUser},
@@ -153,9 +173,13 @@ func testLibrary() agents.LibraryView {
 				Hooks: []agents.AgentHook{
 					{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30, Origin: agents.OriginUser, InLibrary: true},
 				},
-				HookEvents:     []string{"PreToolUse", "PostToolUse", "Stop"},
-				ProvidedSkills: []agents.ProvidedSkill{{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"}},
-				Targets:        &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
+				HookEvents: []string{"PreToolUse", "PostToolUse", "Stop"},
+				// Two installs of one CLI plugin report the same skill twice.
+				ProvidedSkills: []agents.ProvidedSkill{
+					{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"},
+					{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"},
+				},
+				Targets: &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
 			},
 			{
 				Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true, Editable: true,
@@ -234,11 +258,11 @@ func (f *fakeSource) held(ctx context.Context, method string) error {
 	}
 }
 
-// kept are the requests a query keeps.
-func (f *fakeSource) kept(sinceMs int64, keys []string, session string) []agents.CallRow {
+// kept are the requests a query keeps: from sinceMs, before untilMs when that is not 0.
+func (f *fakeSource) kept(sinceMs, untilMs int64, keys []string, session string) []agents.CallRow {
 	var rows []agents.CallRow
 	for _, row := range f.calls {
-		if row.Call.StartedAtMs < sinceMs || (len(keys) > 0 && !contains(keys, row.Agent)) || (session != "" && row.Call.SessionID != session) {
+		if row.Call.StartedAtMs < sinceMs || (untilMs != 0 && row.Call.StartedAtMs >= untilMs) || (len(keys) > 0 && !contains(keys, row.Agent)) || (session != "" && row.Call.SessionID != session) {
 			continue
 		}
 		rows = append(rows, row)
@@ -253,102 +277,6 @@ func contains(values []string, value string) bool {
 		}
 	}
 	return false
-}
-
-func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents.Stats, error) {
-	if err := f.held(ctx, "Stats"); err != nil {
-		return agents.Stats{}, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.statsQueries = append(f.statsQueries, query)
-	if err := f.failure("Stats"); err != nil {
-		return agents.Stats{}, err
-	}
-	zone := time.FixedZone("query", query.UTCOffsetSeconds)
-	var order []agents.GroupKey
-	groups := map[agents.GroupKey]*agents.Summary{}
-	hits := map[agents.GroupKey][2]uint64{}
-	for _, row := range f.kept(query.SinceMs, query.Agents, query.SessionID) {
-		var key agents.GroupKey
-		switch query.GroupBy {
-		case "agent":
-			key = agents.GroupKey{Kind: "agent", Agent: row.Agent}
-		case "model":
-			key = agents.GroupKey{Kind: "model", Model: row.Call.Model}
-		case "day":
-			key = agents.GroupKey{Kind: "day", Date: time.UnixMilli(row.Call.StartedAtMs).In(zone).Format("2006-01-02")}
-		case "session":
-			key = agents.GroupKey{Kind: "session", Agent: row.Agent, SessionID: row.Call.SessionID}
-		}
-		summary := groups[key]
-		if summary == nil {
-			summary = &agents.Summary{Key: key, Cost: &agents.CostTotal{Basis: "api"}, FirstStartedAt: row.Call.StartedAtMs}
-			groups[key] = summary
-			order = append(order, key)
-		}
-		summary.Calls++
-		if row.Failed() {
-			summary.FailedCalls++
-		}
-		tokens := row.Call.Tokens
-		summary.Tokens.Input += value(tokens.Input)
-		summary.Tokens.Output += value(tokens.Output)
-		summary.Tokens.CacheRead += value(tokens.CacheRead)
-		summary.Tokens.CacheWrite5m += value(tokens.CacheWrite5m)
-		if row.Cost != nil {
-			summary.Cost.USD += row.Cost.USD
-			summary.Cost.PricedCalls++
-		}
-		summary.FirstStartedAt = min(summary.FirstStartedAt, row.Call.StartedAtMs)
-		summary.LastStartedAt = max(summary.LastStartedAt, row.Call.StartedAtMs)
-		hit := hits[key]
-		hits[key] = [2]uint64{hit[0] + value(tokens.CacheRead), hit[1] + value(tokens.CacheRead) + value(tokens.Input)}
-	}
-	var stats agents.Stats
-	for _, key := range order {
-		summary := groups[key]
-		if hit := hits[key]; hit[1] > 0 {
-			rate := float64(hit[0]) / float64(hit[1])
-			summary.CacheHitRate = &rate
-		}
-		stats.Summaries = append(stats.Summaries, *summary)
-		if query.GroupBy == "model" {
-			stats.Speeds = append(stats.Speeds, agents.SpeedRank{Model: key.Model, Calls: summary.Calls, MedianTokensPerSecond: 60 + float64(len(key.Model))})
-		}
-	}
-	if query.GroupBy == "agent" {
-		stats.RateLimits = f.limits
-	}
-	return stats, nil
-}
-
-func value(count *uint64) uint64 {
-	if count == nil {
-		return 0
-	}
-	return *count
-}
-
-func (f *fakeSource) Calls(_ context.Context, query agents.CallsQuery) (agents.CallList, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.callsQueries = append(f.callsQueries, query)
-	if err := f.failure("Calls"); err != nil {
-		return agents.CallList{}, err
-	}
-	var rows []agents.CallRow
-	for _, row := range f.kept(query.SinceMs, query.Agents, query.SessionID) {
-		if query.Failed != nil && row.Failed() != *query.Failed {
-			continue
-		}
-		rows = append(rows, row)
-	}
-	list := agents.CallList{Total: uint64(len(rows)), Calls: []agents.CallRow{}}
-	if query.Offset < len(rows) {
-		list.Calls = rows[query.Offset:min(len(rows), query.Offset+query.Limit)]
-	}
-	return list, nil
 }
 
 func (f *fakeSource) ListPage(_ context.Context, query agents.ListQuery) (agents.SessionList, error) {

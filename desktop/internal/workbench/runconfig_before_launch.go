@@ -148,6 +148,8 @@ type beforeLaunchRun struct {
 	messages         i18n.BuildMessages
 	instances        [][]buildInstance
 	remote           *remoteRunHost
+	// automaticShells are the process steps whose shell interpreter is left automatic.
+	automaticShells map[string]bool
 }
 
 // runBeforeLaunchSteps starts each step in order off the window thread and waits for it;
@@ -156,7 +158,8 @@ type beforeLaunchRun struct {
 func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.RunBeforeLaunchItem, start func()) {
 	run := beforeLaunchRun{
 		root: p.root, kernel: a.kernel, language: a.language(), messages: a.text.Build,
-		instances: make([][]buildInstance, len(steps)),
+		instances:       make([][]buildInstance, len(steps)),
+		automaticShells: automaticShellRuns(p.runConfigs.list),
 	}
 	if a.plugins != nil {
 		run.pluginRoot = a.plugins.Root
@@ -208,7 +211,7 @@ func (a *App) runBeforeLaunchStep(ctx context.Context, p *project, op *buildOper
 	if run.remote != nil {
 		return run.remote.runStep(ctx, prepare, step)
 	}
-	process, cleanup, err := a.startConfiguredProcess(prepare, prepare, run.kernel, run.language, run.root, step.ConfigurationID, output)
+	process, cleanup, err := a.startConfiguredProcess(prepare, prepare, run.kernel, run.language, run.root, step.ConfigurationID, run.automaticShells[step.ConfigurationID], output)
 	defer cleanup()
 	if err != nil {
 		return err

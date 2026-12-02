@@ -33,8 +33,17 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/vivaui/viva/ui"
 )
+
+// maxSidebarWidth bounds a channel list width read from disk; the splitter keeps the list
+// narrower than the window as it lays out.
+const maxSidebarWidth = 4096
+
+func finite32(v float32) bool {
+	return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0)
+}
 
 // Source is the log store the window reads. *logstore.Store implements it.
 type Source interface {
@@ -158,6 +167,13 @@ type preferences struct {
 	Widths    map[string]float64 `json:"widths"`
 	Hidden    []string           `json:"hidden"`
 	Bookmarks []bookmark         `json:"bookmarks"`
+	// Window is where the window was, its size and whether it was maximized when it last
+	// closed; the next one opens the same way.
+	Window windowplace.Placement `json:"window"`
+	// SidebarWidth is the width the user gave the channel list, and DetailsRatio the share of
+	// the body the table above the details took; zero is the default.
+	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
+	DetailsRatio float32 `json:"detailsRatio,omitempty"`
 }
 
 func defaultPreferences() preferences {
@@ -195,6 +211,13 @@ func (p *preferences) sanitize() {
 	}
 	p.Widths = widths
 	p.TimeMode = min(2, max(0, p.TimeMode))
+	p.Window.Sanitize()
+	if !finite32(p.SidebarWidth) || p.SidebarWidth < sidebarMin || p.SidebarWidth > maxSidebarWidth {
+		p.SidebarWidth = 0
+	}
+	if !finite32(p.DetailsRatio) || p.DetailsRatio <= 0 || p.DetailsRatio >= 1 {
+		p.DetailsRatio = 0
+	}
 	if len(p.Bookmarks) > maxBookmarks {
 		p.Bookmarks = p.Bookmarks[:maxBookmarks]
 	}
@@ -880,7 +903,7 @@ func (m *Model) append(result core.LogQueryResult, summary *logstore.LiveSummary
 	if len(result.Records) == 0 || len(additions) > 0 {
 		for channel, count := range result.Channels {
 			old := m.channels[channel]
-			m.channels[channel] = core.LogChannelCount{Total: old.Total + count.Total, Warn: old.Warn + count.Warn, Error: old.Error + count.Error}
+			m.channels[channel] = core.LogChannelCount{Total: old.Total + count.Total, Matched: old.Matched + count.Matched, Warn: old.Warn + count.Warn, Error: old.Error + count.Error}
 		}
 	}
 	if summary != nil {

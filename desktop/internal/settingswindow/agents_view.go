@@ -42,6 +42,27 @@ func (w *window) agentsPage(c ui.C) {
 				}
 			})
 		}
+		w.card(c, i18n.Shared(lang, "desktop.agents.settings.alertsTitle"), i18n.Shared(lang, "desktop.agents.settings.alertsHelp"), func() {
+			mode := NormalizeAgentAlertsMode(st.AlertsMode)
+			modes := []string{AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast}
+			modeLabel := func(m string) string {
+				switch m {
+				case AgentAlertsPanelOnly:
+					return i18n.Shared(lang, "desktop.agents.settings.alertsPanel")
+				case AgentAlertsToast:
+					return i18n.Shared(lang, "desktop.agents.settings.alertsToast")
+				default:
+					return i18n.Shared(lang, "desktop.agents.settings.alertsIndicators")
+				}
+			}
+			label := i18n.Shared(lang, "desktop.agents.settings.alertsLabel")
+			w.settingsRow(c, label, "", func() {
+				if ui.Select(c.Part("alerts-mode"), &mode, modes, modeLabel).Grow(1).MaxWidth(240).Label(label).Changed() {
+					chosen := mode
+					c.After(func() { loader.SetAlertsMode(chosen) })
+				}
+			})
+		})
 		if st.Error != "" {
 			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.settings.failed", map[string]string{"reason": st.Error})).FontSize(12).Color(p.muted)
 		}

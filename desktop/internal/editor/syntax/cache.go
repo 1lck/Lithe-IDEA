@@ -250,3 +250,33 @@ func (c *tokenCache) pendingLine() int {
 	}
 	return first
 }
+
+// dropOffscreenRequests cancels obsolete work without discarding completed LRU colors.
+func (c *tokenCache) dropOffscreenRequests() {
+	kept := c.entries[:0]
+	for _, entry := range c.entries {
+		if entry.pending && !c.pinned(entry.line) {
+			c.pending--
+			c.live -= int(entry.n)
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	c.entries = kept
+}
+
+// pendingEnd bounds one worker batch to consecutive, actually requested lines.
+func (c *tokenCache) pendingEnd(first int) int {
+	at, ok := c.search(first)
+	if !ok {
+		return first
+	}
+	end := first
+	for _, entry := range c.entries[at:] {
+		if !entry.pending || int(entry.line) != end || end-first == segmentLines {
+			break
+		}
+		end++
+	}
+	return end
+}

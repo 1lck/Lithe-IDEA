@@ -153,11 +153,11 @@ func (w *window) keymapImportActionTitle(id string) string {
 	}
 	return id
 }
-func importKeys(keys []string) string {
+func (w *window) importKeys(keys []string) string {
 	parts := make([]string, 0, len(keys))
 	for _, text := range keys {
 		if chord, ok := shortcuts.Decode(text); ok {
-			parts = append(parts, shortcuts.Keycaps(chord))
+			parts = append(parts, shortcuts.Text(w.text, chord))
 		}
 	}
 	return strings.Join(parts, ", ")
@@ -166,7 +166,7 @@ func (w *window) keymapImportRow(index int, p keymapimport.Preview) (string, str
 	language := w.marketLanguage()
 	if index < len(p.Imported) {
 		row := p.Imported[index]
-		keys := importKeys(row.Keys)
+		keys := w.importKeys(row.Keys)
 		if len(row.Keys) == 0 {
 			keys = i18n.Shared(language, "desktop.keymapImport.unbound")
 		}
@@ -175,12 +175,12 @@ func (w *window) keymapImportRow(index int, p keymapimport.Preview) (string, str
 	index -= len(p.Imported)
 	if index < len(p.Displaced) {
 		row := p.Displaced[index]
-		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.displaced", map[string]string{"keys": importKeys(row.Keys)})
+		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.displaced", map[string]string{"keys": w.importKeys(row.Keys)})
 	}
 	index -= len(p.Displaced)
 	if index < len(p.Conflicts) {
 		row := p.Conflicts[index]
-		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.conflictWith", map[string]string{"owner": w.keymapImportActionTitle(row.Owner), "key": importKeys([]string{row.Key})})
+		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.conflictWith", map[string]string{"owner": w.keymapImportActionTitle(row.Owner), "key": w.importKeys([]string{row.Key})})
 	}
 	index -= len(p.Conflicts)
 	row := p.Skipped[index]

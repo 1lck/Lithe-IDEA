@@ -410,16 +410,10 @@ func TestTestsPanelProviderRunPublishesDecodedResults(t *testing.T) {
 	if !h.shows("ProviderSuite") || !h.shows("providerFails") || !h.shows("provider failure") {
 		t.Fatal("the result tree does not show the provider's decoded suite, case and message")
 	}
-	row := -1
-	for index, spec := range p.tests.rows {
-		if !spec.header && p.tests.results.Tests[spec.index].Case == "providerFails" {
-			row = index
-		}
-	}
-	if row < 0 {
+	if testCaseRow(p, "providerFails") < 0 {
 		t.Fatal("the provider's failing case has no row")
 	}
-	h.clickNamed(p.tests.results.Tests[p.tests.rows[row].index].Case)
+	h.doubleClickNamed("providerFails")
 	opened := filepath.Join(root, "tests", "provider_test.go")
 	if p.docs.byPath(opened) == nil {
 		t.Fatalf("the provider failure did not open %s", opened)

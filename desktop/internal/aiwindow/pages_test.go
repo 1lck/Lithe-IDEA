@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
@@ -27,6 +28,13 @@ func pageScenarios() []pageScenario {
 			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
 		}},
 		{id: "sessions-agent", page: PageSessions, setUp: func(m *Model) { m.showAgent(alphaKey) }},
+		{id: "agents", page: PageAgents, captured: true},
+		{id: "providers", page: PageProviders, captured: true},
+		{id: "providers-open", page: PageProviders, captured: true, setUp: func(m *Model) {
+			for _, group := range providerGroups(m.providers.summaries) {
+				m.providers.toggleProvider(group.name)
+			}
+		}},
 		{id: "library-instructions", page: PageLibrary, captured: true},
 		{id: "library-instructions-new-set", page: PageLibrary, setUp: func(m *Model) { m.newSet() }},
 		{id: "library-confirm", page: PageLibrary, setUp: func(m *Model) {
@@ -41,6 +49,14 @@ func pageScenarios() []pageScenario {
 			m.showLibraryTab(libraryServers)
 			m.openServer("")
 		}},
+		{id: "library-servers-found", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.library.foundOpen[libraryServers] = true
+		}},
+		{id: "library-toast", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.written("Written to Alpha Agent")
+		}},
 		{id: "library-skills", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(librarySkills) }},
 		{id: "library-hooks", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryHooks) }},
 		{id: "library-hook-dialog", page: PageLibrary, setUp: func(m *Model) {
@@ -52,6 +68,47 @@ func pageScenarios() []pageScenario {
 			m.openHook("")
 		}},
 		{id: "usage-overview", page: PageUsage, captured: true},
+		{id: "usage-overview-reset", page: PageUsage, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			source.limits = testResetLimits()
+			source.mu.Unlock()
+			m.refresh()
+		}},
+		// The chart's metrics, lines, splits and ranges, and the filters over them.
+		{id: "usage-overview-speed-line", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.usage.metric, m.usage.line = metricSpeed, true
+		}},
+		{id: "usage-overview-cost-by-provider", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.usage.metric = metricCost
+			m.setSplit(splitProvider)
+		}},
+		{id: "usage-overview-first-token-by-agent", page: PageUsage, setUp: func(m *Model) {
+			m.usage.metric = metricFirstToken
+			m.setSplit(splitAgent)
+		}},
+		{id: "usage-overview-requests-by-model-provider", page: PageUsage, setUp: func(m *Model) {
+			m.usage.metric = metricRequests
+			m.setSplit(splitModelProvider)
+		}},
+		{id: "usage-overview-today", page: PageUsage, captured: true, setUp: func(m *Model) { m.setPeriod(periodToday) }},
+		{id: "usage-overview-all-time", page: PageUsage, setUp: func(m *Model) { m.setPeriod(periodAll) }},
+		{id: "usage-overview-custom", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.setCustomRange(novDay(24), novDay(27))
+		}},
+		{id: "usage-overview-filtered", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.setFilter(usageFilter{providers: []string{"second-provider"}, outcome: outcomeSucceeded})
+		}},
+		{id: "usage-overview-filtered-empty", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.setFilter(usageFilter{models: []string{"no-such-model"}})
+		}},
+		{id: "usage-overview-refresh-every-minute", page: PageUsage, setUp: func(m *Model) {
+			m.setRefreshInterval(time.Minute)
+			m.usage.export = exportModel{phase: exportSaved, rows: 12, total: 12}
+		}},
+		{id: "usage-overview-export-failed", page: PageUsage, setUp: func(m *Model) {
+			m.usage.export = exportModel{phase: exportFailed, code: "unknown"}
+		}},
 		{id: "usage-requests", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageRequests) }},
 		{id: "usage-requests-failed", page: PageUsage, setUp: func(m *Model) {
 			m.showUsageTab(usageRequests)

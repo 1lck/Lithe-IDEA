@@ -18,14 +18,14 @@ import (
 // The Library page's metrics, after the design.
 const (
 	// libraryRowHeight is the height of an item's row.
-	libraryRowHeight = 50
+	libraryRowHeight = 60
 	// glyphSize is the side of the tile an item's icon sits on.
-	glyphSize = 26
+	glyphSize = 32
 	// chipSize is the side of an agent's switch on an item's row.
 	chipSize = 24
 	// openIndent is how far an open row's editor sits from the card's edge: under the row's
 	// name, past its icon.
-	openIndent = 50
+	openIndent = 56
 	// dialogWidth is the width of the server and hook dialogs, confirmWidth of a confirmation.
 	dialogWidth  = 520
 	confirmWidth = 420
@@ -55,10 +55,10 @@ func (w *window) libraryTabName(tab libraryTab) string {
 	return i18n.Shared(w.lang, "desktop.aiWindow.library.instructions")
 }
 
-// libraryPage is the Library page: the tabs, what keeps agents out of it, then the tab shown.
+// libraryPage is the Library page: what keeps agents out of it, then the category the sidebar
+// shows.
 func (w *window) libraryPage(c ui.C) {
 	l := &w.model.library
-	w.libraryHead(c)
 	if l.err != "" {
 		w.errorBanner(c.Part("error"), l.err, w.model.loadLibrary)
 	}
@@ -86,32 +86,6 @@ func (w *window) libraryPage(c ui.C) {
 	default:
 		w.instructionsTab(c)
 	}
-}
-
-// libraryHead is the row of the page's tabs, each with how many items it holds once the library
-// is read.
-func (w *window) libraryHead(c ui.C) {
-	l := &w.model.library
-	counts := [4]string{}
-	if l.answered {
-		counts = [4]string{
-			strconv.Itoa(len(l.draft.sets)),
-			strconv.Itoa(len(l.view.Library.MCPServers)),
-			strconv.Itoa(len(l.view.Skills)),
-			strconv.Itoa(len(l.view.Library.Hooks)),
-		}
-	}
-	options := []segment{
-		{label: w.libraryTabName(libraryInstructions), icon: icons.FileText, count: counts[0]},
-		{label: w.libraryTabName(libraryServers), icon: icons.Server, count: counts[1]},
-		{label: w.libraryTabName(librarySkills), icon: icons.Sparkles, count: counts[2]},
-		{label: w.libraryTabName(libraryHooks), icon: icons.Webhook, count: counts[3]},
-	}
-	ui.Row(c).FillWidth().Height(34).Shrink(0).Items(ui.Center).Children(func() {
-		if picked, changed := w.segmented(c.Part("tabs"), options, int(l.tab)); changed {
-			c.After(func() { w.model.showLibraryTab(libraryTab(picked)) })
-		}
-	})
 }
 
 // noticeBanner says why the latest change failed, by its code, with a button that puts it away.
@@ -174,8 +148,29 @@ func (w *window) agentLabel(key string) string {
 // glyph is the tile an item's icon sits on at the start of its row.
 func (w *window) glyph(c ui.C, icon gfx.Icon) {
 	p := &w.pal
-	ui.Row(c).Size(glyphSize, glyphSize).Shrink(0).Radius(7).Background(p.pill).Center().Children(func() {
-		ui.Icon(c, icon).Size(15, 15).Color(p.fg2).Shrink(0)
+	ui.Row(c).Size(glyphSize, glyphSize).Shrink(0).Radius(8).Background(p.pill).Center().Children(func() {
+		ui.Icon(c, icon).Size(16, 16).Color(p.fg2).Shrink(0)
+	})
+}
+
+// itemText is an item's name over the line under it: the name in the page's type, set off by
+// weight, then the tags tags declares, and the line, a command or a path in a fixed-width type when
+// mono.
+func (w *window) itemText(c ui.C, name string, tags func(), sub string, mono bool) {
+	p := &w.pal
+	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(c, name).FontSize(14).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+			if tags != nil {
+				tags()
+			}
+		})
+		if sub != "" {
+			line := ui.Text(c, sub).FontSize(12).Color(p.muted).Ellipsis().FillWidth()
+			if mono {
+				line.Mono().FontSize(11.5)
+			}
+		}
 	})
 }
 
@@ -275,24 +270,65 @@ func firstLine(text string) string {
 
 // Agent switches.
 
-// chips are the switches of an item's row, one for each agent the item can go in: on, off, in
-// conflict with the agent's own, or not usable, with why in its tooltip. An agent whose plugin
-// does not ask to change its files has none; the note over the page names it.
-func (w *window) chips(c ui.C, category itemCategory, item string, states map[string]string, click func(agent, state string)) {
+// chips are the switches of an item's row in one rounded group, one for each agent the item can
+// go in: on, off, in conflict with the agent's own, or not usable, with why in its tooltip; then
+// All, which puts the item in every agent that can take it, or takes it out of all of them once
+// every one has it. An agent whose plugin does not ask to change its files has none; the note over
+// the page names it. name is what the item is named by in a change (a hook's ID). It says whether
+// the pointer or the keyboard is on one of the switches.
+func (w *window) chips(c ui.C, category itemCategory, name, item string, states map[string]string, click func(agent, state string)) bool {
+	p := &w.pal
 	l := &w.model.library
-	ui.Row(c).Shrink(0).Gap(3).Items(ui.Center).Children(func() {
+	hot := false
+	shown := 0
+	for _, agent := range l.view.Agents {
+		if chipShown(category, agent) {
+			shown++
+		}
+	}
+	if shown == 0 {
+		return false
+	}
+	ui.Row(c).Shrink(0).Height(chipSize+6).PadX(3).Gap(2).Radius(9).Border(1, p.line).Background(p.card2).Items(ui.Center).Children(func() {
 		for i, agent := range l.view.Agents {
 			if !chipShown(category, agent) {
 				continue
 			}
 			state := states[agent.Agent]
 			tip, usable := w.chipTip(category, agent, state)
-			if w.chip(c.KeyInt(i), agent.Agent, state, tip, !usable || l.busy(item)) {
+			chip := w.chip(c.KeyInt(i), agent.Agent, state, tip, !usable || l.busy(item))
+			hot = hot || active(chip)
+			if chip.Clicked() {
 				key := agent.Agent
 				c.After(func() { click(key, state) })
 			}
 		}
+		if shown < 2 {
+			return
+		}
+		ui.Row(c).Width(1).Height(14).Shrink(0).Background(p.line)
+		changes := w.model.allChanges(category, name, states)
+		tip := i18n.Shared(w.lang, "desktop.aiWindow.library.all.on")
+		if w.model.allOn(category, states) {
+			tip = i18n.Shared(w.lang, "desktop.aiWindow.library.all.off")
+		}
+		label := i18n.Shared(w.lang, "desktop.aiWindow.library.all")
+		disabled := len(changes) == 0 || l.busy(item)
+		all := ui.ButtonBase(c.Part("all"), tip).Height(chipSize).Shrink(0).PadX(7).Radius(7).Center().Tooltip(tip).
+			Focus(w.focusRing()).Disabled(disabled).
+			Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover))
+		all.Children(func() {
+			text := ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
+			if disabled {
+				text.Color(p.faint)
+			}
+		})
+		hot = hot || active(all)
+		if all.Clicked() {
+			c.After(func() { w.model.applyAll(item, changes) })
+		}
 	})
+	return hot
 }
 
 // chipShown says an agent has a switch on the rows of category: its plugin may change its files
@@ -336,9 +372,9 @@ func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state
 }
 
 // chip is one agent's switch: its icon raised on a card when the item is on for it, faded when
-// it is off, ringed in amber when the agent holds a different item of the name. It reports a
-// click.
-func (w *window) chip(c ui.C, key, state, tip string, disabled bool) bool {
+// it is off, ringed in amber when the agent holds a different item of the name. It returns the
+// switch, whose click and state the row reads.
+func (w *window) chip(c ui.C, key, state, tip string, disabled bool) ui.Box {
 	p := &w.pal
 	on := state == agents.ItemOn
 	button := ui.ButtonBase(c, tip).Size(chipSize, chipSize).Shrink(0).Radius(7).Center().Tooltip(tip).
@@ -363,7 +399,7 @@ func (w *window) chip(c ui.C, key, state, tip string, disabled bool) bool {
 			icon.Color(p.muted).Opacity(0.4)
 		}
 	})
-	return button.Clicked()
+	return button
 }
 
 // foundRow is the row of an item an agent holds that the library does not: its icon, name and
@@ -372,20 +408,15 @@ func (w *window) foundRow(c ui.C, icon gfx.Icon, title, sub string, monoSub bool
 	p := &w.pal
 	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 12, 0, 14).Gap(10).Items(ui.Center).Children(func() {
 		w.glyph(c, icon)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, title).Mono().FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().FillWidth()
-			if sub != "" {
-				line := ui.Text(c, sub).FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
-				if monoSub {
-					line.Mono()
-				}
-			}
+		// The name and its line give way first, but keep enough room to be read beside the tags.
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(140).Children(func() {
+			w.itemText(c, title, nil, sub, monoSub)
 		})
 		ui.Row(c).Shrink(0).Gap(5).Items(ui.Center).Children(func() {
 			ui.Icon(c, w.agentGlyph(agent.Agent)).Size(13, 13).Color(p.muted).Shrink(0)
 			ui.Text(c, w.libraryName(agent)).FontSize(11.5).Color(p.muted)
 		})
-		trailing()
+		ui.Row(c).Shrink(0).Gap(6).Items(ui.Center).Children(trailing)
 	})
 }
 
@@ -431,35 +462,38 @@ func (w *window) serversTab(c ui.C) {
 	w.foundServers(c)
 }
 
-// serverRow is a library server's row: a click on it edits it, its switches put it in agents or
-// take it out, and the bin removes it.
+// itemOpen is the part of a library row a click on which edits the item: its icon, name and the
+// line under it.
+func (w *window) itemOpen(c ui.C, label string) ui.Box {
+	return ui.ButtonBase(c, label).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(12).
+		Items(ui.Center).Radius(8).Hover(ui.Look{}.Background(w.pal.card2)).Focus(w.focusRing())
+}
+
+// serverRow is a library server's row: a click on it or its pencil edits it, its switches put it
+// in agents or take it out, and the bin removes it. The pencil and the bin show while the pointer
+// or the keyboard is on the row; they keep their room, so the row does not move.
 func (w *window) serverRow(c ui.C, server agents.LibraryServer) {
-	p := &w.pal
 	l := &w.model.library
 	name := server.Name
 	item := "server:" + name
 	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 6).Gap(8).Items(ui.Center).Children(func() {
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.edit", map[string]string{"name": name})
-		edit := ui.ButtonBase(c.Part("edit"), label).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(10).
-			Items(ui.Center).Radius(8).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
-		edit.Children(func() {
+		open := w.itemOpen(c.Part("open"), name)
+		open.Children(func() {
 			w.glyph(c, serverIcon(server.Transport))
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-					ui.Text(c, name).Mono().FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					w.tag(c, w.transportName(server.Transport), tagFaint)
-				})
-				ui.Text(c, w.serverLine(server.Transport, server.Command, server.Args, server.URL)).Mono().FontSize(11.5).
-					Color(p.muted).Ellipsis().FillWidth()
-			})
+			w.itemText(c, name, func() { w.tag(c, w.transportName(server.Transport), tagFaint) },
+				w.serverLine(server.Transport, server.Command, server.Args, server.URL), true)
 		})
-		if edit.Clicked() {
-			c.After(func() { w.model.openServer(name) })
-		}
-		w.chips(c.Part("agents"), categoryServers, item, l.view.States.MCPServers[name], func(agent, state string) {
+		hot := w.chips(c.Part("agents"), categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
 			w.serverChip(name, agent, state)
 		})
-		if w.iconButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item)) {
+		edit := w.rowButton(c.Part("edit"), icons.Pencil, label, false)
+		remove := w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+		revealOn(hot || active(open) || active(edit) || active(remove), edit, remove)
+		if open.Clicked() || edit.Clicked() {
+			c.After(func() { w.model.openServer(name) })
+		}
+		if remove.Clicked() {
 			c.After(func() { w.askRemoveServer(name) })
 		}
 	})
@@ -532,15 +566,66 @@ func (w *window) foundServers(c ui.C) {
 	if len(rows) == 0 {
 		return
 	}
-	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inAgents"), i18n.Shared(w.lang, "desktop.aiWindow.library.inAgentsNote"), nil)
-	w.card(c).Children(func() {
-		for i, row := range rows {
-			ui.Column(c.Key(row.agent.Agent + "\x00" + row.server.Name)).FillWidth().Children(func() {
-				if i > 0 {
-					w.rule(c)
-				}
+	names := make([]string, len(rows))
+	for i, row := range rows {
+		names[i] = row.server.Name
+	}
+	w.foundBanner(c.Part("found"), libraryServers, names, func() {
+		keys := rowKeys{}
+		for _, row := range rows {
+			// An agent can hold two servers of one name, from its own file and from a CLI plugin.
+			base := row.agent.Agent + "\x00" + row.server.Origin + "\x00" + row.server.Provider + "\x00" + row.server.Name
+			ui.Column(c.Key(keys.next(base))).FillWidth().Children(func() {
+				w.rule(c)
 				w.foundServer(c, row.agent, row.server)
 			})
+		}
+	})
+}
+
+// foundBanner says how many items of tab's category the agents hold that the library does not,
+// and names them, in a card that lists their rows once opened: there each can be brought into the
+// library. names are the items' names, in the rows' order; rows declares the rows.
+func (w *window) foundBanner(c ui.C, tab libraryTab, names []string, rows func()) {
+	p := &w.pal
+	l := &w.model.library
+	open := l.foundOpen[tab]
+	n := len(names)
+	var title string
+	switch tab {
+	case librarySkills:
+		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.skillsOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.skills", map[string]string{"count": strconv.Itoa(n)}))
+	case libraryHooks:
+		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.hooksOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.hooks", map[string]string{"count": strconv.Itoa(n)}))
+	default:
+		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.serversOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.servers", map[string]string{"count": strconv.Itoa(n)}))
+	}
+	w.card(c).Children(func() {
+		ui.Row(c).FillWidth().PadSides(10, 12, 10, 14).Gap(12).Items(ui.Center).Children(func() {
+			ui.Row(c).Size(glyphSize, glyphSize).Shrink(0).Radius(8).Background(p.accentSoft).Center().Children(func() {
+				ui.Icon(c, icons.Bot).Size(16, 16).Color(p.accent).Shrink(0)
+			})
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					ui.Text(c, title).FontSize(13.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+					w.infoButton(c.Part("note"), i18n.Shared(w.lang, "desktop.aiWindow.library.inAgentsNote"))
+				})
+				ui.Text(c, strings.Join(names, i18n.Shared(w.lang, "desktop.aiWindow.library.separator"))).FontSize(12).Color(p.muted).
+					Ellipsis().FillWidth()
+			})
+			label, chevron := i18n.Shared(w.lang, "desktop.aiWindow.library.found.show"), icons.ChevronDown
+			if open {
+				label, chevron = i18n.Shared(w.lang, "desktop.aiWindow.library.found.hide"), icons.ChevronUp
+			}
+			if w.textButton(c.Part("toggle"), label, chevron, buttonAction, false) {
+				c.After(func() { l.foundOpen[tab] = !l.foundOpen[tab] })
+			}
+		})
+		if open {
+			rows()
 		}
 	})
 }
@@ -550,11 +635,21 @@ func (w *window) foundServer(c ui.C, agent agents.LibraryAgent, server agents.Ag
 	l := &w.model.library
 	line := w.serverLine(server.Transport, server.Command, server.Args, server.URL)
 	w.foundRow(c, serverIcon(server.Transport), server.Name, line, true, agent, func() {
-		if len(server.EnvironmentNames) > 0 {
-			w.tag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.env", map[string]string{"names": strings.Join(server.EnvironmentNames, ", ")}), tagFaint)
+		// The names of the variables and headers can be many and long: the tag counts them, and its
+		// tooltip names them.
+		if names := server.EnvironmentNames; len(names) > 0 {
+			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.envCountOne"),
+				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.envCount", map[string]string{"count": strconv.Itoa(len(names))}))
+			tip := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.env", map[string]string{"names": strings.Join(names, ", ")})
+			env := c.Part("env")
+			w.tag(env, text, tagFaint).Hit(ui.ID(env), tip).Tooltip(tip)
 		}
-		if len(server.HeaderNames) > 0 {
-			w.tag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headers", map[string]string{"names": strings.Join(server.HeaderNames, ", ")}), tagFaint)
+		if names := server.HeaderNames; len(names) > 0 {
+			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headersCountOne"),
+				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headersCount", map[string]string{"count": strconv.Itoa(len(names))}))
+			tip := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headers", map[string]string{"names": strings.Join(names, ", ")})
+			headers := c.Part("headers")
+			w.tag(headers, text, tagFaint).Hit(ui.ID(headers), tip).Tooltip(tip)
 		}
 		taken := false
 		for _, other := range l.view.Library.MCPServers {
@@ -933,26 +1028,25 @@ func (w *window) skillsTab(c ui.C) {
 }
 
 // skillRow is a library skill's row: its name and description, its agents' switches, which link
-// it into the agents' skills or unlink it, and the bin that deletes it.
+// it into the agents' skills or unlink it, and the bin that deletes it, which shows while the
+// pointer or the keyboard is on the row.
 func (w *window) skillRow(c ui.C, skill agents.LibrarySkill) {
-	p := &w.pal
 	l := &w.model.library
 	name := skill.Name
 	item := "skill:" + name
-	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 14).Gap(10).Items(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 14).Gap(12).Items(ui.Center).Children(func() {
 		w.glyph(c, icons.Sparkles)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, name).Mono().FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().FillWidth()
-			if skill.Description != "" {
-				ui.Text(c, skill.Description).FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
-			} else {
-				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")).FontSize(11.5).Color(p.faint).Ellipsis().FillWidth()
-			}
-		})
-		w.chips(c.Part("agents"), categorySkills, item, skill.Agents, func(agent, state string) {
+		description := skill.Description
+		if description == "" {
+			description = i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")
+		}
+		w.itemText(c, name, nil, description, false)
+		hot := w.chips(c.Part("agents"), categorySkills, name, item, skill.Agents, func(agent, state string) {
 			w.model.toggleSkill(name, agent, state)
 		})
-		if w.iconButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item)) {
+		remove := w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+		revealOn(hot || active(remove), remove)
+		if remove.Clicked() {
 			on := w.agentLabels(agentsWith(skill.Agents, agents.ItemOn))
 			c.After(func() {
 				text := i18n.Shared(w.lang, "desktop.aiWindow.library.skills.confirmRemoveTextNone")
@@ -1003,13 +1097,15 @@ func (w *window) foundSkills(c ui.C) {
 	if len(rows) == 0 {
 		return
 	}
-	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inAgents"), i18n.Shared(w.lang, "desktop.aiWindow.library.inAgentsNote"), nil)
-	w.card(c).Children(func() {
-		for i, row := range rows {
-			ui.Column(c.Key(row.agent.Agent + "\x00" + row.skill.Kind + "\x00" + row.skill.Name)).FillWidth().Children(func() {
-				if i > 0 {
-					w.rule(c)
-				}
+	names := make([]string, len(rows))
+	for i, row := range rows {
+		names[i] = row.skill.Name
+	}
+	w.foundBanner(c.Part("found"), librarySkills, names, func() {
+		keys := rowKeys{}
+		for _, row := range rows {
+			ui.Column(c.Key(keys.next(row.agent.Agent + "\x00" + row.skill.Kind + "\x00" + row.skill.Name))).FillWidth().Children(func() {
+				w.rule(c)
 				skill := row.skill
 				w.foundRow(c, icons.Sparkles, skill.Name, skill.Description, false, row.agent, func() {
 					switch {
@@ -1076,31 +1172,26 @@ func (w *window) hookTags(c ui.C, matcher string, timeoutSeconds uint32) {
 // hookRow is a library hook's row: a click on it edits it, its switches put it in agents or take
 // it out, and the bin removes it.
 func (w *window) hookRow(c ui.C, hook agents.LibraryHook) {
-	p := &w.pal
 	l := &w.model.library
 	id := hook.ID
 	item := "hook:" + id
 	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 6).Gap(8).Items(ui.Center).Children(func() {
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.edit", map[string]string{"event": hook.Event})
-		edit := ui.ButtonBase(c.Part("edit"), label).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(10).
-			Items(ui.Center).Radius(8).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
-		edit.Children(func() {
+		open := w.itemOpen(c.Part("open"), hook.Event)
+		open.Children(func() {
 			w.glyph(c, icons.Webhook)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-					ui.Text(c, hook.Event).Mono().FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					w.hookTags(c, hook.Matcher, hook.TimeoutSeconds)
-				})
-				ui.Text(c, w.homeText(hook.Command)).Mono().FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
-			})
+			w.itemText(c, hook.Event, func() { w.hookTags(c, hook.Matcher, hook.TimeoutSeconds) }, w.homeText(hook.Command), true)
 		})
-		if edit.Clicked() {
-			c.After(func() { w.model.openHook(id) })
-		}
-		w.chips(c.Part("agents"), categoryHooks, item, l.view.States.Hooks[id], func(agent, state string) {
+		hot := w.chips(c.Part("agents"), categoryHooks, id, item, l.view.States.Hooks[id], func(agent, state string) {
 			w.model.toggleHook(id, agent, state)
 		})
-		if w.iconButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item)) {
+		edit := w.rowButton(c.Part("edit"), icons.Pencil, label, false)
+		remove := w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+		revealOn(hot || active(open) || active(edit) || active(remove), edit, remove)
+		if open.Clicked() || edit.Clicked() {
+			c.After(func() { w.model.openHook(id) })
+		}
+		if remove.Clicked() {
 			c.After(func() { w.askRemoveHook(id) })
 		}
 	})
@@ -1138,13 +1229,14 @@ func (w *window) foundHooks(c ui.C) {
 	if len(rows) == 0 {
 		return
 	}
-	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.inAgents"), i18n.Shared(w.lang, "desktop.aiWindow.library.inAgentsNote"), nil)
-	w.card(c).Children(func() {
-		for i, row := range rows {
+	names := make([]string, len(rows))
+	for i, row := range rows {
+		names[i] = row.hook.Event
+	}
+	w.foundBanner(c.Part("found"), libraryHooks, names, func() {
+		for _, row := range rows {
 			ui.Column(c.Key(row.agent.Agent + "\x00" + strconv.Itoa(row.at))).FillWidth().Children(func() {
-				if i > 0 {
-					w.rule(c)
-				}
+				w.rule(c)
 				w.foundHook(c, row.agent, row.hook)
 			})
 		}
@@ -1403,4 +1495,18 @@ func (w *window) confirmDialog(c ui.C) {
 			})
 		}
 	})
+}
+
+// rowKeys names the rows of one list for Key, which must be unique among siblings: a row by its
+// base, and a base already used by how many rows took it before, so the names stay put while
+// the list holds the same rows.
+type rowKeys map[string]int
+
+func (k rowKeys) next(base string) string {
+	n := k[base]
+	k[base] = n + 1
+	if n == 0 {
+		return base
+	}
+	return base + "\x00" + strconv.Itoa(n)
 }

@@ -85,7 +85,7 @@ func (w *window) keymapPage(c ui.C) {
 
 // keymapMatches reports whether the filter finds action by its title, group or keys.
 func (w *window) keymapMatches(action shortcuts.Action, keys shortcuts.Overrides, query string) bool {
-	text := strings.ToLower(action.Title(w.text) + " " + action.Group.Title(w.text) + " " + keys.Label(action.ID) + " " + action.Gesture + " " + action.ID)
+	text := strings.ToLower(action.Title(w.text) + " " + action.Group.Title(w.text) + " " + keys.Label(w.text, action.ID) + " " + action.GestureText(w.text) + " " + action.ID)
 	for _, word := range strings.Fields(query) {
 		if !strings.Contains(text, word) {
 			return false
@@ -112,19 +112,20 @@ func (w *window) keymapRow(c ui.C, action shortcuts.Action, keys shortcuts.Overr
 			if keys.Changed(action.ID) {
 				ui.Text(c, t.Modified).FontSize(11).Color(p.muted).Shrink(0)
 			}
-			if len(list) == 0 && action.Gesture == "" && k.recording != action.ID {
+			gesture := action.GestureText(w.text)
+			if len(list) == 0 && gesture == "" && k.recording != action.ID {
 				ui.Text(c, t.None).FontSize(12).Color(p.muted).Shrink(0)
 			}
 			// The gesture is a chip like a chord's, without the remove button: the keymap does not
 			// bind it, so it cannot be removed or reset.
-			if action.Gesture != "" {
+			if gesture != "" {
 				ui.Row(c.Part("gesture")).Shrink(0).Height(22).PadX(6).Items(ui.Center).Radius(4).Background(p.sidebar).Stroke(1, p.line).Children(func() {
-					ui.Text(c, action.Gesture).FontSize(12).Color(p.text)
+					ui.Text(c, gesture).FontSize(12).Color(p.text)
 				})
 			}
 			for i, chord := range list {
 				ui.Row(c.KeyInt(i)).Shrink(0).Height(22).PadX(6).Gap(2).Items(ui.Center).Radius(4).Background(p.sidebar).Stroke(1, p.line).Children(func() {
-					ui.Text(c, shortcuts.Keycaps(chord)).FontSize(12).Color(p.text)
+					ui.Text(c, shortcuts.Text(w.text, chord)).FontSize(12).Color(p.text)
 					if ui.Button(c.Part("remove"), t.Remove).Icon(icons.X).IconOnly().Ghost().Size(16, 16).Clicked() {
 						rest := slices.Clone(list)
 						rest = slices.Delete(rest, i, i+1)
@@ -176,7 +177,7 @@ func (w *window) restoreKeymapAction(action shortcuts.Action) {
 	for _, chord := range action.Defaults {
 		if owner, taken := keys.Owner(chord, action.ID); taken {
 			w.keymap.messageFor = action.ID
-			w.keymap.message = w.text.Keymap.Conflict(shortcuts.Keycaps(chord), owner.Title(w.text))
+			w.keymap.message = w.text.Keymap.Conflict(shortcuts.Text(w.text, chord), owner.Title(w.text))
 			return
 		}
 	}
@@ -198,6 +199,7 @@ func (w *window) keymapRecorder(c ui.C) {
 	p := &w.pal
 	if k.input.Key == nil {
 		k.input.Key = w.recorderKey
+		k.input.Pointer = w.recorderPointer
 	}
 	ui.Stack(c.Part("record")).Width(180).Height(24).Shrink(0).Radius(5).Background(p.card).Stroke(1, p.accent).Children(func() {
 		ui.Row(c).Fill().PadX(8).Items(ui.Center).Children(func() {
@@ -229,6 +231,21 @@ func (w *window) recorderKey(event gfx.KeyEvent) gfx.EventResult {
 	return w.recordEvent(event)
 }
 
+// recorderPointer is a mouse button pressed on the recorder: the middle and side buttons are
+// recorded with the modifiers held, so a binding such as Control and the back button is set
+// the way it is used. The primary button only keeps the focus; the secondary does nothing.
+func (w *window) recorderPointer(event gfx.PointerEvent) gfx.EventResult {
+	if w.keymap.recording == "" || event.Kind != gfx.PointerDown {
+		return gfx.EventResult{}
+	}
+	chord, ok := keymap.FromPointer(event)
+	if !ok {
+		return gfx.EventResult{}
+	}
+	w.recordPressed(chord)
+	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
 // recordShortcut is the window's shortcut handler: while the Keymap page records, the
 // chord pressed is the one recorded, whatever has the focus.
 func (w *window) recordShortcut(event gfx.KeyEvent) gfx.EventResult {
@@ -245,13 +262,18 @@ func (w *window) recordEvent(event gfx.KeyEvent) gfx.EventResult {
 		// A modifier on its own: wait for the key it goes with.
 		return gfx.EventResult{Handled: true}
 	}
+	w.recordPressed(chord)
+	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+// recordPressed records chord for the action being recorded.
+func (w *window) recordPressed(chord keymap.Chord) {
 	for _, action := range shortcuts.All() {
 		if action.ID == w.keymap.recording {
 			w.recordChord(action, w.sess.values.Keymap.Effective(action), chord)
-			break
+			return
 		}
 	}
-	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
 // recordChord adds chord to action's keys, or says why it cannot.
@@ -259,13 +281,17 @@ func (w *window) recordChord(action shortcuts.Action, list []keymap.Chord, chord
 	t := &w.text.Keymap
 	k := &w.keymap
 	k.messageFor = action.ID
+	if shortcuts.ReservedMouse(chord) {
+		k.message = t.MouseNeedsModifier
+		return
+	}
 	if !shortcuts.Bindable(chord) {
 		k.message = t.Unbindable
 		return
 	}
 	keys := w.sess.values.Keymap
 	if owner, taken := keys.Owner(chord, action.ID); taken {
-		k.message = t.Conflict(shortcuts.Keycaps(chord), owner.Title(w.text))
+		k.message = t.Conflict(shortcuts.Text(w.text, chord), owner.Title(w.text))
 		return
 	}
 	k.recording, k.message = "", ""

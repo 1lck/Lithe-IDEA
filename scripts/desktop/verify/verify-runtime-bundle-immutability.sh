@@ -73,6 +73,7 @@ installed_package_workflows=(
     desktop/internal/localshell/conpty/conpty_test.go:TestInstallLeavesTheInstalledPackageUnchanged
     desktop/internal/pluginpkg/install_test.go:TestInstallLeavesTheInstalledPackageUnchanged
     desktop/internal/marketplace/delta_test.go:TestMarketplaceDeltaLeavesInstalledPackageUnchanged
+    desktop/internal/marketplace/icon_cache_test.go:TestIconCacheLeavesInstalledPackageUnchanged
     desktop/internal/plugininstall/pending_test.go:TestStageUpdateLeavesInstalledPackageUnchanged
     desktop/internal/pluginservice/package_lifecycle_test.go:TestUninstallWaitsForPackagePublicationInAnotherProcess
     desktop/internal/workbench/editor_preferences_publication_test.go:TestEditorPreferencesLeavesInstalledPackageUnchanged

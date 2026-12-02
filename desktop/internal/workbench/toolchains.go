@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -127,6 +128,7 @@ func (a *App) toolchainOptions(ctx context.Context, root string, manifests []jso
 	return a.plugins.ToolchainOptions(root, toolchain.Options{
 		Global: root == "", GlobalRoot: a.globalToolchainRoot(), Platform: buildPlatform(),
 		ManagedHomes: homes, ManagedTools: tools, ManagedDependencies: dependencies,
+		Probe: a.toolchainProbe,
 	})
 }
 
@@ -134,6 +136,14 @@ func (a *App) toolchainOptions(ctx context.Context, root string, manifests []jso
 // Build or Run environment. Explicit environment from the build plan or provider
 // wins; the tool only supplies what the consumer left unset.
 func applyToolchainSelection(environment map[string]string, selection core.ToolchainSelection) map[string]string {
+	return applyToolchainSelectionOn(environment, selection, runtime.GOOS == "windows")
+}
+
+// applyToolchainSelectionOn is applyToolchainSelection with the platform's key rule:
+// on Windows (caseInsensitive) a plan's Path and the toolchain's PATH are one variable,
+// so the plan's value is what the toolchain prepends to and the result is written back
+// under PATH alone; otherwise the child would receive both spellings and keep one.
+func applyToolchainSelectionOn(environment map[string]string, selection core.ToolchainSelection, caseInsensitive bool) map[string]string {
 	if selection.Environment == nil && len(selection.PathPrepend) == 0 {
 		return environment
 	}
@@ -141,19 +151,39 @@ func applyToolchainSelection(environment map[string]string, selection core.Toolc
 	for key, value := range environment {
 		merged[key] = value
 	}
+	lookup := func(key string) (string, bool) {
+		if value, ok := merged[key]; ok {
+			return value, true
+		}
+		if caseInsensitive {
+			for existing, value := range merged {
+				if strings.EqualFold(existing, key) {
+					return value, true
+				}
+			}
+		}
+		return "", false
+	}
 	for key, value := range selection.Environment {
-		if _, set := merged[key]; !set {
+		if _, set := lookup(key); !set {
 			merged[key] = value
 		}
 	}
 	if len(selection.PathPrepend) > 0 {
-		current, set := merged["PATH"]
+		current, set := lookup("PATH")
 		if !set {
 			current = loginenv.Path()
 		}
 		parts := append([]string(nil), selection.PathPrepend...)
 		if current != "" {
 			parts = append(parts, current)
+		}
+		if caseInsensitive {
+			for existing := range merged {
+				if strings.EqualFold(existing, "PATH") {
+					delete(merged, existing)
+				}
+			}
 		}
 		merged["PATH"] = launchSearchPath(parts)
 	}

@@ -70,10 +70,18 @@ type Action struct {
 	Title func(*i18n.Messages) string
 	// Defaults are the chords the action has while the user changed nothing.
 	Defaults []keymap.Chord
-	// Gesture is a fixed gesture the action also answers to, as its keycaps: one the keymap
-	// does not bind and the user cannot change, such as Double Shift for Search Everywhere.
-	// Empty for most actions.
-	Gesture string
+	// Gesture is a fixed gesture the action also answers to, as its keycaps in the language of
+	// messages: one the keymap does not bind and the user cannot change, such as Double Shift
+	// for Search Everywhere or a middle click on a tab for Close Tab. Nil for most actions.
+	Gesture func(*i18n.Messages) string
+}
+
+// GestureText is the action's fixed gesture in the language of messages; empty when it has none.
+func (a Action) GestureText(messages *i18n.Messages) string {
+	if a.Gesture == nil {
+		return ""
+	}
+	return a.Gesture(messages)
 }
 
 // chord is a catalog default; it panics on a chord that cannot be bound, which is a
@@ -165,11 +173,11 @@ var Catalog = append([]Action{
 	{ID: "project.new", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.NewProject }},
 	{ID: "project.clone", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.Clone }},
 	{ID: "project.close", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.CloseProject }},
-	{ID: CloseTab, Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Editor.CloseTab }, Defaults: closeTabDefaults()},
+	{ID: CloseTab, Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Editor.CloseTab }, Defaults: closeTabDefaults(), Gesture: func(m *i18n.Messages) string { return m.Keymap.GestureMiddleClickTab }},
 	{ID: "documents.saveAll", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.SaveAll }},
 	{ID: OpenSelected, Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Keymap.OpenSelected }, Defaults: chords(chord(0, "f4"))},
 	{ID: "localHistory.show", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.History.Show }},
-	{ID: "search.everywhere", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.SearchEverywhere }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "o")), Gesture: DoubleShiftLabel()},
+	{ID: "search.everywhere", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.SearchEverywhere }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "o")), Gesture: func(*i18n.Messages) string { return DoubleShiftLabel() }},
 	{ID: FindAction, Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.FindAction }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "a"))},
 	{ID: "search.files", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.FindInFiles }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "f"))},
 	{ID: "search.replace", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.ReplaceInFiles }},
@@ -254,7 +262,10 @@ func Find(id string) (Action, bool) {
 type Overrides map[string][]string
 
 // Bindable reports whether chord may be bound: a character needs Command, Control or
-// Alt, so plain typing never runs an action; a named key such as F5 may stand alone.
+// Alt, so plain typing never runs an action; a named key such as F5 may stand alone. A
+// middle or side mouse button needs a modifier: alone it is reserved for the built-in
+// gestures, a middle click closing a tab and the side buttons going back and forward.
+// The primary and secondary buttons are never bindable.
 func Bindable(c keymap.Chord) bool {
 	if !c.Valid() {
 		return false
@@ -262,7 +273,16 @@ func Bindable(c keymap.Chord) bool {
 	if c.Char != 0 && c.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) == 0 {
 		return false
 	}
+	if ReservedMouse(c) {
+		return false
+	}
 	return true
+}
+
+// ReservedMouse reports whether chord is a middle or side mouse button without a modifier,
+// which the window keeps for its built-in gestures.
+func ReservedMouse(c keymap.Chord) bool {
+	return c.IsMouse() && c.Valid() && c.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift) == 0
 }
 
 var modifierNames = []struct {
@@ -413,6 +433,41 @@ func Keycaps(c keymap.Chord) string {
 	return strings.Join(caps, "+")
 }
 
+// Text is a chord as the Keymap page, Find Action and the editor hints show it: Keycaps,
+// except that a mouse button is named in the language of messages ("⌥Middle Click" on
+// macOS, "Ctrl+鼠标后退键" elsewhere).
+func Text(messages *i18n.Messages, c keymap.Chord) string {
+	if !c.IsMouse() {
+		return Keycaps(c)
+	}
+	caps := keymap.Chord{Modifiers: c.Modifiers, Key: gfx.KeyF1}.Keycaps(nil)
+	caps[len(caps)-1] = mouseName(messages, c.Button)
+	if runtime.GOOS == "darwin" {
+		return strings.Join(caps, "")
+	}
+	return strings.Join(caps, "+")
+}
+
+func mouseName(messages *i18n.Messages, button gfx.PointerButton) string {
+	switch button {
+	case gfx.PointerButtonBack:
+		return messages.Keymap.MouseBack
+	case gfx.PointerButtonForward:
+		return messages.Keymap.MouseForward
+	default:
+		return messages.Keymap.MouseMiddle
+	}
+}
+
+// KeyChords are the chords of list a menu or a key hint can show: those of the keyboard. A
+// menu item names keys, so a mouse binding stays on the Keymap page and in Find Action.
+func KeyChords(list []keymap.Chord) []keymap.Chord {
+	if !slices.ContainsFunc(list, keymap.Chord.IsMouse) {
+		return list
+	}
+	return slices.DeleteFunc(slices.Clone(list), keymap.Chord.IsMouse)
+}
+
 // DoubleShiftLabel is the Double Shift gesture, which opens Search Everywhere. It is a
 // gesture rather than a chord, so Label cannot produce it: "⇧⇧" on macOS, "Shift+Shift"
 // elsewhere, matching the "+" join Keycaps uses off macOS.
@@ -428,8 +483,8 @@ func doubleShiftFor(darwin bool) string {
 }
 
 // Label is an action's keys as Find Action and the Keymap page show them: each chord's
-// keycaps, separated by commas; empty when the action has none.
-func (o Overrides) Label(id string) string {
+// Text in the language of messages, separated by commas; empty when the action has none.
+func (o Overrides) Label(messages *i18n.Messages, id string) string {
 	action, ok := Find(id)
 	if !ok {
 		return ""
@@ -437,7 +492,7 @@ func (o Overrides) Label(id string) string {
 	list := o.Effective(action)
 	parts := make([]string, 0, len(list))
 	for _, c := range list {
-		parts = append(parts, Keycaps(c))
+		parts = append(parts, Text(messages, c))
 	}
 	return strings.Join(parts, ", ")
 }

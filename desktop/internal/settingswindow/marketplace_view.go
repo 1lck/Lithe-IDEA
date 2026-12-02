@@ -91,7 +91,8 @@ func (w *window) marketplacePage(c ui.C) {
 			w.marketSearch()
 			w.pluginColumns(c, language, func() { w.marketSidebar(c, language) }, func() { w.marketDetail(c, language) })
 		} else {
-			w.marketIcons.reset(0)
+			// The Installed tab draws the same index icons, so it keeps the store as it is: the
+			// store is keyed by URL and bounded, and leaving the plugin page releases it.
 			w.installedColumns(c, language)
 		}
 	})
@@ -663,13 +664,20 @@ func (w *window) marketMetadata(c ui.C, label, value string) {
 // marketPluginIcon keeps the index SVG's fill colors and transparent background.
 // The same URL in a row and the detail shares a read and compiled icon.
 func (w *window) marketPluginIcon(c ui.C, plugin core.MarketplacePlugin, size float32) {
-	if plugin.Icon != nil {
-		if icon, ok := w.marketIcons.lookup(c, *plugin.Icon); ok {
+	w.pluginIcon(c, plugin.Icon, plugin.ID, plugin.Name, size)
+}
+
+// pluginIcon draws the SVG at address when it has been read and compiled, and the initials
+// avatar of id and name until then, and when there is no address or the SVG is unusable. The
+// market tab and the Installed tab both use it, so one URL is read once between them.
+func (w *window) pluginIcon(c ui.C, address *string, id, name string, size float32) {
+	if address != nil {
+		if icon, ok := w.marketIcons.lookup(c, *address); ok {
 			ui.Icon(c, icon).Size(size, size).Shrink(0).Color(gfx.RGB24(0))
 			return
 		}
 	}
-	w.marketAvatar(c, plugin.ID, plugin.Name, size)
+	w.marketAvatar(c, id, name, size)
 }
 
 // marketAvatar is the fallback while an SVG is loading, absent or unreadable.

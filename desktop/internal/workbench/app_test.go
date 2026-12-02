@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -1014,7 +1015,7 @@ func TestMarketplaceWidthPersistsWithOtherSettings(t *testing.T) {
 func TestSettingsWindowSizePersistsWithOtherSettings(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.app.setLanguage("zh-Hans")
-	h.app.setSettingsWindowSize(1100, 760)
+	h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1100, Height: 760})
 	h.settle()
 	var saved settings
 	found, err := h.store.Load(settingsFile, &saved)
@@ -1027,12 +1028,12 @@ func TestSettingsWindowSizePersistsWithOtherSettings(t *testing.T) {
 	if err := os.Remove(filepath.Join(h.store.Dir(), settingsFile)); err != nil {
 		t.Fatal(err)
 	}
-	h.app.setSettingsWindowSize(1100, 760)
+	h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1100, Height: 760})
 	h.settle()
 	if _, err := os.Stat(filepath.Join(h.store.Dir(), settingsFile)); !os.IsNotExist(err) {
 		t.Fatalf("an unchanged size saved the settings again: %v", err)
 	}
-	h.app.setSettingsWindowSize(1180, 820)
+	h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1180, Height: 820})
 	h.settle()
 	reloaded := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: h.store, Languages: []string{"zh-Hans"}})
 	if got := reloaded.app.settings; got.SettingsWindowWidth != 1180 || got.SettingsWindowHeight != 820 {
