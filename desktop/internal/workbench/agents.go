@@ -274,7 +274,7 @@ type agentConversation struct {
 	// transcriptBox is the transcript list this paint declared and shownRows its rows, by
 	// index in order: laid out, they tell which row is at the top of the list. They hold
 	// only for the paint that declared them.
-	transcriptBox ui.Box
+	transcriptBox ui.Box          // viva:ignore kept-context
 	shownRows     []agentShownRow
 	// readRow is one more than the row being read as the last paint laid the transcript out
 	// (transcriptRead), zero when it showed none.
@@ -290,7 +290,7 @@ type agentConversation struct {
 // agentShownRow is a transcript row a paint declared and its element.
 type agentShownRow struct {
 	index int
-	box   ui.Box
+	box   ui.Box // viva:ignore kept-context
 }
 
 // shownValue is the value the conversation shows for setting: the user's pick on its way,
