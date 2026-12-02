@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -799,4 +800,69 @@ type savedPinFixture struct {
 
 func documentPath(root string) string {
 	return filepath.Join(root, ".lithe", "toolchains", "local.json")
+}
+
+func TestExecutableLayoutHome(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "sdk")
+	exe := filepath.Join(home, "bin", "tool")
+	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool", Platforms: []string{PlatformName(runtime.GOOS)}}}
+	got, ok := executableLayoutHome(exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux")
+	if !ok || got != home {
+		t.Fatalf("executableLayoutHome(%q) = %q, %v; want %q, true", exe, got, ok, home)
+	}
+	if _, ok := executableLayoutHome(filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true); ok {
+		t.Fatal("unexpected layout match for non-matching path")
+	}
+	if runtime.GOOS != "windows" {
+		if _, ok := executableLayoutHome("/bin/tool", layouts, PlatformName(runtime.GOOS), true); ok {
+			t.Fatal("unexpected layout match with empty home prefix")
+		}
+	}
+}
+
+func TestFixedUnixExecutableInputResolvesInstallationHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("covered by TestFixedExecutableInputResolvesInstallationHome on Windows")
+	}
+	home := filepath.Join(t.TempDir(), "Fictional Tool")
+	executable := filepath.Join(home, "bin", "fictional-tool")
+	if err := os.MkdirAll(filepath.Dir(executable), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\necho 11.12.1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	platform := PlatformName(runtime.GOOS)
+	manifest := json.RawMessage(fmt.Sprintf(`{
+  "schemaVersion":0,"id":"dev.lithe.test.fixed-unix-tool","displayName":"Fixed Unix Tool",
+  "version":"1.0.0","pluginAPIVersion":0,"requires":{"toolDefinitions":0},
+  "vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+  "permissions":[],"toolDefinitions":[{
+    "id":"fictional-tool","displayName":"Fictional Tool",
+    "executableLayouts":[{"path":"bin/fictional-tool","platforms":[%q]}],
+    "executables":[
+      {"id":"shell","kind":"command","command":"fictional-tool"},
+      {"id":"detected","kind":"toolchain","scope":"installed"}
+    ],
+    "version":{"arguments":["--version"],"pattern":"(\\d+(?:\\.\\d+)*)"},
+    "commands":["fictional-tool"],
+    "launch":["${executable}","${arguments}"]
+  }]
+}`, platform))
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	selection, err := Resolve(ctx, core.NewClient(), t.TempDir(), ".", "fictional-tool", "", &Fixed{Home: executable}, []json.RawMessage{manifest}, Options{
+		Platform:   platform,
+		Home:       t.TempDir(),
+		GlobalRoot: filepath.Join(t.TempDir(), "Lithe data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selection.Home == nil || canonical(t, home) != filepath.Clean(*selection.Home) {
+		t.Fatalf("home = %v, want %s", selection.Home, canonical(t, home))
+	}
+	if selection.Version != "11.12.1" {
+		t.Fatalf("version = %q, want 11.12.1", selection.Version)
+	}
 }
