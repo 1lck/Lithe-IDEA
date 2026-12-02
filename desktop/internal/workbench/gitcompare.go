@@ -37,8 +37,10 @@ func (a *App) compareReferences(p *project, base core.GitReference, target *core
 
 // compareReferencesAt lists the files that differ between base and target, or between base and
 // the working tree when target is nil, in the repository at root, and opens the Diff tab of the
-// first one. A comparison with nothing to show says so instead.
-func (a *App) compareReferencesAt(p *project, root string, base core.GitReference, target *core.GitReference) {
+// first one. When exactPaths are given, Core limits the comparison to those exact file paths
+// without descending into same-named directories. A comparison with nothing to show says so
+// instead.
+func (a *App) compareReferencesAt(p *project, root string, base core.GitReference, target *core.GitReference, exactPaths ...string) {
 	kernel, ok := a.reviewKernel()
 	l := &p.log
 	if !ok || !p.hasRepository() || l.comparing || base.FullName == "" {
@@ -47,7 +49,13 @@ func (a *App) compareReferencesAt(p *project, root string, base core.GitReferenc
 	l.comparing = true
 	a.performed("git.compare", surfaceButton)
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
-		files, err := kernel.GitComparison(ctx, root, base, target)
+		var files []core.GitComparisonFile
+		var err error
+		if len(exactPaths) > 0 {
+			files, err = kernel.GitExactComparison(ctx, root, base, target, exactPaths...)
+		} else {
+			files, err = kernel.GitComparison(ctx, root, base, target)
+		}
 		return func(a *App) {
 			p.log.comparing = false
 			lang := a.language()

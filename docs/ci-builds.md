@@ -80,7 +80,7 @@ macOS 的本地手动打包可用 `package-desktop.sh --ad-hoc-sign` 生成有�
 
 文件关联的打包声明由 `scripts/desktop/generate-file-associations.sh` 读取编辑器内置高亮元数据并调用 Core 生成，作为 `desktop/viva.toml` 的一部分由 Git 管理；打包前以 `--check` 拒绝目录漂移。生成器始终使用构建主机架构执行，即使包的目标架构不同；最终应用和辅助程序仍使用所选目标架构。它是构建输入，不是可跨工作树复制的缓存。运行期只读取系统默认应用，明确应用后写入 LaunchServices 或当前用户的 Windows 注册表，不生成偏好副本，也不改写 bundle、安装目录或插件资源，因此不影响签名和增量更新基线。`TestVisualFileAssociations` 的真实系统读取截图通过 `LITHE_VISUAL_OUTPUT_DIR` 写到当前检出的 `.artifacts/visual/file-associations/`，绑定本次源码、Core/Viva 修订、平台、语言和主题，不跨工作树复制、不进入发行包，由开发者或 CI 清理。
 
-插件市场 SVG 由网络适配器有界读取，在后台编译为 Viva 图标；下载字节只活到本次编译结束，编译结果与失败仅保存在当前市场页的内存缓存中（最多64项、同时读取最多4个、每次最多256 KiB和10秒）。滚动离屏取消未完成的读取，刷新索引、离开市场标签或关闭设置窗口释放缓存；没有磁盘缓存，不跨工作树复制，不写安装目录，也不影响代码签名或增量更新基线。`TestVisualMarketplaceSVG` 的中英文、明暗主题及加载前后截图写入本工作树的 `.artifacts/marketplace-icons-visual/`，绑定当前源码、固定 Viva/Core 修订、语言、主题和渲染环境，不跨工作树复制，由开发者清理，不进入发行包。
+插件市场 SVG 由网络适配器有界读取，在后台编译为 Viva 图标；设置窗口里“插件市场”和“已安装”两个标签共用同一份内存缓存（按图标地址索引），编译结果与失败最多保存 64 项，同时读取最多 4 个，每次最多 256 KiB 和 10 秒。滚动离屏取消未完成的读取，刷新市场索引、离开插件页或关闭设置窗口释放内存缓存。原始 SVG 字节另存在 `<os.UserCacheDir()>/Lithe/PluginIcons/<sha256(图标地址)>.svg`：由桌面市场下载层（`marketplace.IconCache`）持有，只保存已通过大小与编译校验的字节；24 小时内直接使用，过期后重新下载，下载失败（离线）时才回退使用过期副本并记录 `plugin_icon_cache`；先写同目录的 `.incoming-*` 临时文件再原子改名发布，总预算 16 MiB 和 512 项，按最早写入淘汰，超过 24 小时的遗留临时文件在淘汰时清理。删除该目录后下一次打开插件页会重新下载。它属于用户运行时状态，不跨工作树复制，所有写入都在应用安装目录之外，不影响代码签名或增量更新基线，由 `TestIconCacheLeavesInstalledPackageUnchanged` 在安装包副本里验证。`TestVisualMarketplaceSVG` 与 `TestVisualInstalledPluginIcons` 的中英文、明暗主题及加载前后截图通过 `LITHE_VISUAL_OUTPUT_DIR` 写到本工作树的 `.artifacts/` 下（市场页沿用 `.artifacts/marketplace-icons-visual/`），绑定当前源码、固定 Viva/Core 修订、语言、主题和渲染环境，不跨工作树复制，由开发者清理，不进入发行包。
 
 插件市场的增量基线存放在 `<os.UserCacheDir()>/Lithe/PluginArchives/<sha256>.zip`。缓存由桌面市场下载层持有，只保留已校验的原始 ZIP，单包最多 64 MiB，总预算 256 MiB 和 128 项，按最早写入淘汰。删除缓存后下一次更新会下载完整包。补丁和重建 ZIP 位于平台临时目录的独占目录，操作结束即清理。批准的后台更新暂存在平台插件数据根的 `.pending-updates/`，启动时复核当前版本和审批后发布进版本目录。下载缓存和暂存属于用户运行时状态，均不跨工作树复制。所有写入都在应用安装目录之外，安装包签名和桌面增量更新基线保持完整。
 
@@ -247,7 +247,7 @@ LITHE_VISUAL_OUTPUT_DIR=/path/to/output scripts/desktop/desktop-go.sh test -tags
 切分支，都被占用才新建，判定方法见 `develop-lithe` Skill 的“检出与编译缓存复用”一节。
 Git worktree 只共享 Git 对象，不共享各自的 `.artifacts` 目录，仓库也不提供跨工作树复制资源的脚本（#2002 已删除）。
 Go 的构建缓存（`go env GOCACHE`）和模块缓存（`go env GOMODCACHE`）、`~/.cargo/registry` 都在用户目录，所有工作树共用同一份，
-不为工作树另设位置，也不复制或清空。新工作树第一次编译会重编 `desktop/` 下的包和 cgo 包（缓存键含包目录和带工作树路径的
+不为工作树另设位置，也不复制或清空。`scripts/desktop/desktop-go.sh` 每次运行前调用 `scripts/desktop/trim-go-build-cache.mjs`，在 Go 构建缓存里按最后使用时间保留 32 MiB 以上的条目，合计超过 16 GiB 时删除更旧的（一小时内用过的不删，每小时至多一次，CI 上不运行）；上次修剪时间记在缓存目录的 `lithe-large-entry-trim.txt`，它属于这份共用缓存，不复制。开发和测试构建默认带 `-ldflags=-w -gcflags=all=-dwarf=false`，开发版 Core 以 `CARGO_PROFILE_DEV_DEBUG=line-tables-only` 编译并写进 `identity.txt`；`LITHE_DESKTOP_GO_DEBUG=1` 恢复完整调试信息。决策见 `.agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md`。新工作树第一次编译会重编 `desktop/` 下的包和 cgo 包（缓存键含包目录和带工作树路径的
 cgo 参数），其余包命中缓存，模块不重新下载。
 新工作树第一次编译前，按 `develop-lithe` Skill 的“检出与编译缓存复用”一节判断能否从已有工作树复制
 `.artifacts/desktop/`（前提和实验结果见上文）；其他目录按本节各段的说明处理，写明不复制的就在本工作树重新生成。

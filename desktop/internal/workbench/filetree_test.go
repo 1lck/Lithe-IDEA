@@ -155,18 +155,24 @@ func (l *treeRecordingLog) Emit(level core.LogLevel, event, op string, fields ma
 	l.events = append(l.events, core.LogEvent{Level: level, Event: event, Fields: fields})
 }
 
+// Registering the recursive watcher refreshes the root and invalidates cached empty
+// folders. Finish that refresh before probing a child or changing its contents.
+func (h *harness) openWatchedTree(t *testing.T, root string) *project {
+	t.Helper()
+	p := h.openTree(t, root)
+	h.await("watch registration and initial tree listings", func() bool {
+		return (!treeUsesRecursiveWatch() || p.search.watchReady) && treeIdle(p)
+	})
+	return p
+}
+
 func openTreeForListingFailures(t *testing.T) (*harness, *project, *failingTreeListingKernel, *treeRecordingLog) {
 	t.Helper()
 	root := t.TempDir()
 	writeTreeFiles(t, root, "a/one.txt", "b/two.txt")
 	kernel := &failingTreeListingKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	h := newHarness(t, kernel)
-	p := h.openTree(t, root)
-	// Registering the recursive watch starts a second root listing. Let it finish
-	// before injecting failures into the two child directories.
-	h.await("watch registration and initial tree listings", func() bool {
-		return (!treeUsesRecursiveWatch() || p.search.watchReady) && treeIdle(p)
-	})
+	p := h.openWatchedTree(t, root)
 	logger := &treeRecordingLog{}
 	h.app.logSink = logger
 	return h, p, kernel, logger
@@ -677,8 +683,42 @@ func TestChangeListRowSelectionFollowsCore(t *testing.T) {
 		t.Fatalf("a Cmd click on a selected change left %v anchor %q", got, p.lists.anchor)
 	}
 	click(0, 0)
-	if len(p.lists.selected) != 0 || p.lists.anchor != "" {
-		t.Fatalf("a plain click left %v anchor %q", p.lists.selected, p.lists.anchor)
+	if got := selected(); !slices.Equal(got, []string{"a.go"}) || len(p.lists.marked) != 0 || p.lists.anchor != "" || p.lists.selected != "a.go" {
+		t.Fatalf("a plain click left selection %v marked %v anchor %q selected %q, want a.go alone", got, p.lists.marked, p.lists.anchor, p.lists.selected)
+	}
+}
+
+func TestRollbackChangesFollowTheChangeSelection(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := &project{}
+	p.git.status.Changes = []core.GitChange{{Path: "a.go"}, {Path: "b.go"}, {Path: "c.go"}}
+	click := func(at int, mods gfx.Modifiers) { h.app.clickChangeRow(p, p.git.status.Changes[at], mods) }
+	paths := func(changes []core.GitChange) []string {
+		out := make([]string, len(changes))
+		for i, change := range changes {
+			out[i] = change.Path
+		}
+		return out
+	}
+
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "b.go", "c.go"}) {
+		t.Fatalf("rollback without a selection targets %v, want every active change", got)
+	}
+	click(0, 0)
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go"}) {
+		t.Fatalf("rollback with a selected row targets %v, want a.go alone", got)
+	}
+	click(2, ui.Primary)
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "c.go"}) {
+		t.Fatalf("rollback with marked rows targets %v, want a.go and c.go", got)
+	}
+	p.git.status.Changes[1].Staged = true
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"b.go"}) {
+		t.Fatalf("rollback with a staged change targets %v, want the staged b.go", got)
+	}
+	p.git.status.Changes = []core.GitChange{{Path: "d.go"}}
+	if got := paths(p.rollbackChanges()); len(got) != 0 {
+		t.Fatalf("rollback with a stale selection targets %v, want no changes", got)
 	}
 }
 
@@ -840,9 +880,7 @@ func TestProjectTreeEmptyFolderBecomesExpandable(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("empty")
 	if folder == nil || folder.listed || folder.empty {
 		t.Fatal("the parent listing should leave its child unchecked")
@@ -868,9 +906,7 @@ func TestProjectTreeManyEmptyDirectoriesShareRecursiveWatch(t *testing.T) {
 		}
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("folder-139")
 	if folder == nil || folder.listed {
 		t.Fatal("expected an unloaded directory")
@@ -900,9 +936,7 @@ func TestProjectTreeCollapsedDirectoryBecomesEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("collapsed")
 	if folder == nil || folder.empty || folder.expanded {
 		t.Fatal("expected a collapsed nonempty directory")

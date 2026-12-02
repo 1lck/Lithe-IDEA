@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 func TestWelcomeTitleAndVersionMatchWindowChrome(t *testing.T) {
@@ -151,6 +153,9 @@ func TestWelcomeProjectMenuRevealsExistingAndKeepsMissingEntryRemovable(t *testi
 
 func TestWelcomeRevealFailureIsReportedAndLoggedWithoutThePath(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	// Keep the menu's last known directory state while the entry disappears on disk.
+	// A preferences refresh would hide Reveal before the click reaches its handler.
+	h.app.unsubscribeSettings()
 	path := filepath.Join(t.TempDir(), "private-project")
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
@@ -165,25 +170,27 @@ func TestWelcomeRevealFailureIsReportedAndLoggedWithoutThePath(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	h.clickNamed(h.app.welcomeRevealLabel())
-	h.settle()
-	if h.app.notice == "" {
-		t.Fatal("failed reveal did not show an error")
+	_, missing := os.Lstat(path)
+	if !os.IsNotExist(missing) {
+		t.Fatalf("expected the recent directory to be gone: %v", missing)
 	}
-	logger.mu.Lock()
-	defer logger.mu.Unlock()
-	var failure *core.LogEvent
-	for i := range logger.events {
-		if logger.events[i].Fields["operation"] == "workspace_reveal_recent" {
-			failure = &logger.events[i]
+	want := h.app.text.Errors.OpenFailed(missing.Error())
+	h.sendNamed(h.app.welcomeRevealLabel())
+	h.await("the Reveal menu action", func() bool { return logger.actionCount("workspace.recent.reveal") > 0 })
+	h.await("the error notification for the removed directory", func() bool {
+		return slices.ContainsFunc(h.app.notifications.list, func(n *notification) bool {
+			return n.kind == ui.ToastError && n.text == want
+		})
+	})
+	for _, event := range loggedEvents(logger, operationFailedEvent) {
+		if event.Fields["operation"] == "workspace_reveal_recent" {
+			if message, ok := event.Fields["error"].(string); !ok || message == "" || strings.Contains(message, path) {
+				t.Fatalf("expected a path-free reveal error: %#v", event.Fields)
+			}
+			return
 		}
 	}
-	if failure == nil {
-		t.Fatalf("failed reveal events = %#v", logger.events)
-	}
-	if message, ok := failure.Fields["error"].(string); !ok || strings.Contains(message, path) {
-		t.Fatalf("failed reveal log leaked the path: %#v", failure.Fields)
-	}
+	t.Fatal("the reveal failure was not logged")
 }
 
 // Opening a recent project whose folder is gone asks to take it off the list, as the old

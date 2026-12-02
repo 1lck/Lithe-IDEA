@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
@@ -26,14 +27,12 @@ type settingsSaveRequest struct {
 	writer       func(*store.Store, settings) (string, error)
 }
 
-type settingsWindowSize struct{ width, height int }
-
 // Geometry can change when a stale tab closes. Keep its changes separate from
 // the full preference snapshot so they can be applied to newer values.
 type settingsGeometry struct {
 	owner          *windowSessions
 	workbench      windowGeometry
-	settingsWindow *settingsWindowSize
+	settingsWindow *settingswindow.WindowState
 }
 
 func (g settingsGeometry) with(later settingsGeometry) settingsGeometry {
@@ -50,9 +49,10 @@ func (g settingsGeometry) apply(next *settings) {
 	if g.owner != nil {
 		next.WindowWidth, next.WindowHeight = g.workbench.width, g.workbench.height
 		next.WindowMaximized = g.workbench.maximized
+		next.WindowOrigin = g.workbench.savedOrigin()
 	}
-	if size := g.settingsWindow; size != nil {
-		next.SettingsWindowWidth, next.SettingsWindowHeight = size.width, size.height
+	if state := g.settingsWindow; state != nil {
+		next.setSettingsWindowState(*state)
 	}
 }
 
@@ -118,8 +118,8 @@ func (a *App) queueSettingsSave() *settingsSaveBatch {
 	return a.enqueueSettingsSave(false, nil)
 }
 
-func (a *App) enqueueSettingsSave(geometryOnly bool, settingsSize *settingsWindowSize) *settingsSaveBatch {
-	geometry := settingsGeometry{settingsWindow: settingsSize}
+func (a *App) enqueueSettingsSave(geometryOnly bool, settingsWindow *settingswindow.WindowState) *settingsSaveBatch {
+	geometry := settingsGeometry{settingsWindow: settingsWindow}
 	if geo, applied := a.sessions.applyWindowGeometry(&a.settings); applied {
 		geometry.owner, geometry.workbench = a.sessions, geo
 	}

@@ -12,43 +12,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
-// runeMeasure measures text one unit per character, so a test knows where a line breaks.
-type runeMeasure struct{}
-
-func (runeMeasure) TextWidthWeight(value string, _, _ float32) float32 {
-	return float32(utf8.RuneCountInString(value))
-}
-
-func (runeMeasure) TextOffsetAt(value string, _, _, x float32) int {
-	width := float32(0)
-	for offset := range value {
-		if width+1 > x {
-			return offset
-		}
-		width++
-	}
-	return len(value)
-}
-
-// A preview's first line breaks after the last whole word that fits, and anywhere in a script
-// that does not space its words.
-func TestAgentPreviewLinesBreakBetweenWords(t *testing.T) {
-	for _, test := range []struct {
-		name                string
-		text                string
-		prefix, width       float32
-		wantFirst, wantRest string
-	}{
-		{"fits", "short", 2, 40, "short", ""},
-		{"at a space", "alpha beta gamma", 2, 12, "alpha beta", "gamma"},
-		{"inside a word", "alpha beta gamma", 2, 10, "alpha", "beta gamma"},
-		{"one long word", "abcdefghijkl", 0, 5, "abcde", "fghijkl"},
-		{"chinese", "中文预览很长的文字", 0, 4, "中文预览", "很长的文字"},
-		{"no room", "alpha", 10, 8, "", "alpha"},
-	} {
-		first, rest := agentPreviewLines(runeMeasure{}, test.prefix, test.width, test.text, 12)
-		if first != test.wantFirst || rest != test.wantRest {
-			t.Errorf("%s: got %q / %q, want %q / %q", test.name, first, rest, test.wantFirst, test.wantRest)
+func TestAgentHistoryPreviewToolName(t *testing.T) {
+	message := agents.RecordedMessage{Role: "tool", ToolName: "Read"}
+	for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
+		want := i18n.Shared(lang, "desktop.agents.record.tool") + " · Read"
+		if got := agentRecordRole(lang, message); got != want {
+			t.Errorf("tool caption = %q, want %q", got, want)
 		}
 	}
 }
@@ -146,6 +115,21 @@ func TestAgentHistorySortSearch(t *testing.T) {
 		if got := order(); got != test.want {
 			t.Errorf("order %d: %s, want %s", test.order, got, test.want)
 		}
+	}
+}
+
+// The order of search results counts as a filter choice while they show, and Reset puts it back
+// to the newest match as well as the list's order.
+func TestAgentHistoryResetCoversTheSearchOrder(t *testing.T) {
+	a := &App{}
+	h := &a.agentsView.history
+	h.searched, h.searchOrder = "q", agentOrderStarted
+	if h.filtersActive() != 1 {
+		t.Fatalf("filtersActive = %d with only the search order changed, want 1", h.filtersActive())
+	}
+	a.resetAgentHistoryFilter(nil)
+	if h.searchOrder != agentOrderLatest || h.filtersActive() != 0 {
+		t.Fatalf("after Reset: searchOrder=%d filtersActive=%d", h.searchOrder, h.filtersActive())
 	}
 }
 
@@ -269,54 +253,6 @@ func TestAgentRelativeTime(t *testing.T) {
 	}
 }
 
-// A row's stats count its messages and subagents and say when it was last active.
-func TestAgentSessionStats(t *testing.T) {
-	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	session := agents.RecordedSession{MessageCount: 1, SubagentCount: 3, UpdatedAtMs: now.Add(-2 * time.Hour).UnixMilli()}
-	if got := agentSessionStats(i18n.English, session, now); got != "1 message · 3 subagents · 2 hours ago" {
-		t.Fatalf("stats = %q", got)
-	}
-	session.SubagentCount = 0
-	if got := agentSessionStats(i18n.Chinese, session, now); got != "1 条消息 · 2 小时前" {
-		t.Fatalf("stats = %q", got)
-	}
-	if got := agentSessionStats(i18n.English, agents.RecordedSession{}, now); got != "" {
-		t.Fatalf("empty stats = %q", got)
-	}
-}
-
-// A narrow meta line takes the agent's name down to its minimum first, then the model, which
-// drops out rather than show a sliver, then the counts and age, and last the rest of the name.
-func TestAgentMetaWidthsGiveWayInOrder(t *testing.T) {
-	const gap, nameMin, modelMin = 5, 30, 40
-	natural := [3]float32{100, 200, 120} // name, counts and age, model: 430 with two gaps
-	cases := []struct {
-		room float32
-		want [3]float32
-	}{
-		{room: 500, want: natural},
-		{room: 430, want: natural},
-		{room: 400, want: [3]float32{70, 200, 120}},
-		{room: 330, want: [3]float32{30, 200, 90}},
-		{room: 280, want: [3]float32{30, 200, 40}},
-		{room: 270, want: [3]float32{30, 200, 0}},
-		{room: 235, want: [3]float32{30, 200, 0}},
-		{room: 200, want: [3]float32{30, 165, 0}},
-		{room: 20, want: [3]float32{15, 0, 0}},
-	}
-	for _, tc := range cases {
-		if got := agentMetaWidths(tc.room, gap, nameMin, modelMin, natural); got != tc.want {
-			t.Errorf("room %v: widths = %v, want %v", tc.room, got, tc.want)
-		}
-	}
-	if got := agentMetaWidths(200, gap, nameMin, modelMin, [3]float32{100, 120, 0}); got != [3]float32{75, 120, 0} {
-		t.Errorf("without a model: widths = %v", got)
-	}
-	if got := agentMetaWidths(25, gap, nameMin, modelMin, [3]float32{20, 0, 0}); got != [3]float32{20, 0, 0} {
-		t.Errorf("a short name alone: widths = %v", got)
-	}
-}
-
 // A directory heading reads as its last two components, ~ for home, and its tooltip never shows
 // the home directory's path.
 func TestAgentGroupLabelAndHomePath(t *testing.T) {
@@ -343,5 +279,52 @@ func TestAgentGroupLabelAndHomePath(t *testing.T) {
 		if got := agentHomePath(test.cwd, home+"/"); got != test.want {
 			t.Errorf("home path of %q = %q, want %q", test.cwd, got, test.want)
 		}
+	}
+}
+
+func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
+	h, _, first := liveAgentConversations(t, 1)
+	first.Title = "First record"
+	first.UpdatedAtMs = time.Now().Add(-2 * time.Hour).UnixMilli()
+	first.MessageCount, first.SubagentCount, first.Model = 1284, 3, "unused-model-in-list"
+	first.LastMessageRange = &agents.ByteRange{Start: 0, End: 20}
+	second := first
+	second.Title, second.SessionID, second.Path = "Second record", "recorded-2", "/s2.jsonl"
+	second.UpdatedAtMs = first.UpdatedAtMs - (48 * time.Hour).Milliseconds()
+	v := &h.app.agentsView
+	v.tab = agentsTabHistory
+	v.history = agentHistory{loaded: true, sessions: []agents.RecordedSession{first, second}, total: 2}
+	for _, session := range v.history.sessions {
+		key, _ := v.history.previewKeyOf(session)
+		v.history.previews.store(key, agentPreview{role: "tool", toolName: "Read", text: "src/order.go"})
+	}
+	v.history.rebuildRows()
+	spacing := func() float32 {
+		h.redraw()
+		h.settle()
+		a, b := h.labelBounds(first.Title), h.labelBounds(second.Title)
+		if a.Height == 0 || b.Y <= a.Y {
+			t.Fatalf("expected consecutive visible session titles: %v, %v", a, b)
+		}
+		return b.Y - a.Y
+	}
+	normal := spacing()
+	name := h.app.agentDisplayName(first.Agent)
+	hours, days := h.labelBounds("2 hours ago"), h.labelBounds("2 days ago")
+	if h.labelBounds(name).Width == 0 || hours.Width == 0 || days.Width == 0 {
+		t.Fatal("the ordinary history row must show the agent name and activity time")
+	}
+	if delta := hours.Right() - days.Right(); delta < -1 || delta > 1 {
+		t.Fatalf("activity times end at different positions: %.1f and %.1f", hours.Right(), days.Right())
+	}
+	for _, label := range h.driver.Snapshot().Labels {
+		if strings.Contains(label.Value, first.Model) || strings.Contains(label.Value, "1284 messages") || strings.Contains(label.Value, "3 subagents") {
+			t.Fatalf("unexpected history detail %q", label.Value)
+		}
+	}
+	v.history.query, v.history.searched = "src", "src"
+	// The preview uses a slightly larger font than the ordinary agent label.
+	if search := spacing(); search > normal+h.app.theme.Metrics.FontSizeS/2 {
+		t.Fatalf("search row %.1f high, ordinary two-line row %.1f", search, normal)
 	}
 }

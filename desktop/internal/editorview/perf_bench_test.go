@@ -9,10 +9,12 @@ package editorview
 // exact name: rename nothing here without renaming its history.
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/editorperf"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
@@ -93,11 +95,6 @@ func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size edit
 	b.Helper()
 	v := New(benchConfig(b, kind, editorperf.Text(kind, size.Bytes), highlight))
 	b.Cleanup(v.Close)
-	// Close stops only the background checkpoint pass. The view still tokenizes what it paints and
-	// what it edits on the window thread, and that is what these benchmarks measure. The background
-	// pass is measured by the syntax package's FullPass and TypeCatchUp benchmarks, and running it
-	// beside these measurements would make them depend on scheduling.
-	v.hl.Close()
 	frame(v, canvas)
 	v.GoToLine(v.text.LineCount()/2 + 1)
 	for _, apply := range layout {
@@ -109,6 +106,15 @@ func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size edit
 	// Revealing the caret puts its line at the bottom edge of the window. Half a window up puts it
 	// in the middle, so that the lines the benchmarks mark, select and scroll over are in view.
 	v.scroll = max(v.scroll-benchArea.Height/2, 0)
+	frame(v, canvas)
+	// Warm the actual display tokens before stopping the worker. Close no longer
+	// tokenizes cache misses on the caller's thread.
+	ctx, cancel := context.WithTimeout(b.Context(), 30*time.Second)
+	defer cancel()
+	if err := v.hl.Wait(ctx); err != nil {
+		b.Fatal(err)
+	}
+	v.hl.Close()
 	frame(v, canvas)
 	return v
 }
@@ -140,6 +146,13 @@ type paintCase struct {
 
 var paintCases = []paintCase{
 	{name: "plain", kind: editorperf.Go},
+	{name: "large-fold", kind: editorperf.Go, arrange: func(v *View) {
+		v.GoToLine(1)
+		v.SetFoldRanges([]FoldRange{{1, min(1025, v.text.LineCount()-2)}})
+		if !v.ToggleFold(1) {
+			panic("large-fold fixture is too short")
+		}
+	}},
 	{name: "go", kind: editorperf.Go, highlight: true},
 	{name: "indent-guides", kind: editorperf.Go, highlight: true, arrange: benchIndentGuides},
 	{name: "java", kind: editorperf.Java, highlight: true},
@@ -448,26 +461,51 @@ func BenchmarkEditorViewPageMove(b *testing.B) {
 
 // BenchmarkEditorViewScroll is a trackpad scroll step of three lines down and then three lines up,
 // each with the frame that shows it: dragging two fingers over the text, which is a frame per
-// report of the trackpad.
+// report of the trackpad. In large-fold the top of the file is in view with a fold of a thousand
+// lines starting a few lines below it, so both positions show lines on each side of the fold.
 func BenchmarkEditorViewScroll(b *testing.B) {
-	for _, size := range editorperf.Sizes() {
-		b.Run("go/"+size.Name, func(b *testing.B) {
-			b.ReportAllocs()
-			canvas := new(gfx.Canvas)
-			v := benchView(b, canvas, editorperf.Go, size, true)
-			step := 3 * v.lineH
-			for i := 0; b.Loop(); i++ {
-				delta := step
-				if i%2 != 0 {
-					delta = -step
-				}
-				result, ok := v.Scroll(gfx.ScrollEvent{Target: v.cfg.HitID, DeltaY: delta, Precise: true})
-				if !ok || !result.Repaint {
-					b.Fatalf("iteration %d did not scroll the view: handled %v, repaint %v", i, ok, result.Repaint)
-				}
-				frame(v, canvas)
+	cases := []struct {
+		name    string
+		arrange func(v *View)
+	}{
+		{name: "go"},
+		{name: "large-fold", arrange: func(v *View) {
+			v.SetFoldRanges([]FoldRange{{8, min(1032, v.text.LineCount()-2)}})
+			if !v.ToggleFold(8) {
+				panic("large-fold fixture is too short")
 			}
-		})
+			v.scroll = 0
+		}},
+	}
+	for _, c := range cases {
+		for _, size := range editorperf.Sizes() {
+			b.Run(c.name+"/"+size.Name, func(b *testing.B) {
+				b.ReportAllocs()
+				canvas := new(gfx.Canvas)
+				v := benchView(b, canvas, editorperf.Go, size, true)
+				if c.arrange != nil {
+					c.arrange(v)
+					frame(v, canvas)
+				}
+				benchScroll(b, v, canvas)
+			})
+		}
+	}
+}
+
+// benchScroll scrolls v three lines down and up on alternate iterations, with a frame after each.
+func benchScroll(b *testing.B, v *View, canvas *gfx.Canvas) {
+	step := 3 * v.lineH
+	for i := 0; b.Loop(); i++ {
+		delta := step
+		if i%2 != 0 {
+			delta = -step
+		}
+		result, ok := v.Scroll(gfx.ScrollEvent{Target: v.cfg.HitID, DeltaY: delta, Precise: true})
+		if !ok || !result.Repaint {
+			b.Fatalf("iteration %d did not scroll the view: handled %v, repaint %v", i, ok, result.Repaint)
+		}
+		frame(v, canvas)
 	}
 }
 

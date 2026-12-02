@@ -107,7 +107,7 @@ function stableFeed(version, app = 'app.lithe.viva', previous = version === '0.9
   return JSON.stringify({ schema: 1, app, channel: 'stable', latest: { version, assets } });
 }
 
-async function publish({ feed, key = 'c2VjcmV0', viewError, previous = '0.8.2' } = {}) {
+async function publish({ feed, key = 'c2VjcmV0', viewError, previous = '0.8.2', cnbOut = false } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lithe-update-feed-'));
   try {
     for (const dir of ['scripts/ci/desktop-release', 'scripts/ci/common', 'scripts/desktop', 'desktop', 'docs/releases',
@@ -130,9 +130,13 @@ async function publish({ feed, key = 'c2VjcmV0', viewError, previous = '0.8.2' }
     }
     const env = { ...process.env, PATH: `${root}/bin${path.delimiter}${process.env.PATH}`, FIXTURE_ROOT: root,
       GH_TOKEN: 'token', GITHUB_REPOSITORY: REPO, DESKTOP_VERSION: '0.9.0', RELEASE_TAG: 'desktop-v0.9.0', GITHUB_SHA: 'abc1234' };
-    for (const name of ['VIVA_UPDATE_KEY', 'GITHUB_STEP_SUMMARY', 'FIXTURE_VIEW_ERROR']) delete env[name];
+    for (const name of ['VIVA_UPDATE_KEY', 'GITHUB_STEP_SUMMARY', 'FIXTURE_VIEW_ERROR', 'CNB_FEED_OUT_DIR', 'CNB_MIRROR_REPO']) delete env[name];
     if (key) env.VIVA_UPDATE_KEY = key;
     if (viewError) env.FIXTURE_VIEW_ERROR = viewError;
+    if (cnbOut) {
+      env.CNB_FEED_OUT_DIR = path.join(root, 'cnb-out');
+      env.CNB_MIRROR_REPO = 'lithe-idea/Lithe-IDEA';
+    }
     const result = await runProcess({ command: 'bash', args: ['scripts/ci/desktop-release/publish-update-feed.sh', 'dist'],
       cwd: root, env, timeoutMs: 15000, maxCapturedBytes: 65536 });
     assert.equal(result.timedOut, false);
@@ -252,3 +256,19 @@ for (const [name, options] of [
     assert.equal(await run.exists('uploads'), false);
   }));
 }
+
+test('CNB_FEED_OUT_DIR writes a separately signed CNB feed, notes, patches and previous version', { timeout: 30000 },
+  () => check({ feed: stableFeed('0.8.2'), cnbOut: true }, async (run) => {
+    assert.equal(run.code, 0, run.stderr);
+    const args = await run.read('viva-args');
+    assert.match(args, /^-base-url\nhttps:\/\/cnb\.cool\/lithe-idea\/Lithe-IDEA\/-\/releases\/download\/desktop-v0\.9\.0$/m);
+    assert.match(args, /^-notes\nhttps:\/\/cnb\.cool\/lithe-idea\/Lithe-IDEA\/-\/releases\/tag\/desktop-v0\.9\.0$/m);
+    assert.equal(await run.exists('cnb-out/stable.json'), true);
+    assert.equal(await run.exists('cnb-out/stable.json.sig'), true);
+    assert.equal(await run.read('cnb-out/stable.notes.md'),
+      '<!-- lithe-update-notes version=0.9.0 -->\n## 中文\n\n新功能。\n\n## English\n\nNew things.\n');
+    assert.equal((await run.read('cnb-out/previous-version.txt')).trim(), '0.8.2');
+    assert.equal(await run.exists('cnb-out/patches/lithe-0.9.0-darwin-arm64.zip.0.8.2.patch'), true);
+    assert.equal(await run.exists('cnb-out/patches/lithe-0.9.0-windows-amd64.zip.0.8.2.patch'), true);
+    await assertKeyReachesVivaAlone(run);
+  }));

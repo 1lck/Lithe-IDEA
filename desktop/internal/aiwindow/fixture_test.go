@@ -2,12 +2,15 @@ package aiwindow
 
 import (
 	"context"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 // The synthetic catalog: two agents of a fictional plugin, so no test depends on a real one.
@@ -24,8 +27,9 @@ var testNow = time.Date(2026, 11, 29, 15, 0, 0, 0, time.FixedZone("UTC+8", 8*360
 
 func testAgents() []Agent {
 	return []Agent{
-		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true},
-		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent"},
+		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
+			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true},
+		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
 
@@ -63,11 +67,16 @@ func testCalls() []agents.CallRow {
 			input, output, cached := uint64(1800+i*350+n*90), uint64(420+i*60+n*25), uint64(12000+i*2100)
 			first, duration := uint64(600+n*40), uint64(5200+i*300+n*150)
 			hit := float64(cached) / float64(cached+input)
+			// One session goes through another provider, so a split or a filter by provider has two.
+			provider := "test-provider"
+			if session.SessionID == "a-3" {
+				provider = "second-provider"
+			}
 			row := agents.CallRow{
 				Agent: session.Agent, PluginID: session.PluginID, AgentID: session.AgentID, Path: session.Path, Cwd: session.Cwd,
 				Call: agents.CallRecord{
 					Key: session.SessionID + "-" + string(rune('a'+n)), SessionID: session.SessionID, StartedAtMs: at,
-					Model: session.Model, Effort: "medium", Provider: "test-provider",
+					Model: session.Model, Effort: "medium", Provider: provider,
 					Tokens:       agents.CallTokens{Input: tokens(input), Output: tokens(output), CacheRead: tokens(cached), CacheWrite5m: tokens(uint64(300 + n*40))},
 					FirstTokenMs: &first, DurationMs: &duration, RequestID: "req-" + session.SessionID + "-" + string(rune('a'+n)),
 				},
@@ -87,6 +96,18 @@ func testCalls() []agents.CallRow {
 	return rows
 }
 
+// testResetLimits are an allowance the agent reported three days ago, whose windows have both
+// reset since: Claude Code's transcripts carry no quota, so Lithe has nothing newer.
+func testResetLimits() []agents.RateSnapshot {
+	return []agents.RateSnapshot{{
+		AtMs: ago(65 * time.Hour), Plan: "Team", PluginID: testPlugin, AgentID: "alpha",
+		Windows: []agents.RateWindow{
+			{ID: "primary", UsedPercent: 45, WindowMinutes: 300, ResetsAtMs: testNow.Add(-62 * time.Hour).UnixMilli()},
+			{ID: "secondary", UsedPercent: 18, WindowMinutes: 10080, ResetsAtMs: testNow.Add(4 * 24 * time.Hour).UnixMilli()},
+		},
+	}}
+}
+
 // testLimits are the agents' latest allowance.
 func testLimits() []agents.RateSnapshot {
 	return []agents.RateSnapshot{{
@@ -103,6 +124,8 @@ func testLibrary() agents.LibraryView {
 	alphaServers := []agents.AgentServer{
 		{Name: "docs-search", Transport: "stdio", Command: "npx", Args: []string{"-y", "docs-search-server"}, Origin: agents.OriginUser, InLibrary: true},
 		{Name: "browser", Transport: "stdio", Command: "browser-mcp", Origin: agents.OriginAgent, Provider: "Alpha Agent"},
+		// The agent's own file holds a server of the name a CLI plugin's server has too.
+		{Name: "browser", Transport: "http", URL: "https://mcp.example.test/browser", Origin: agents.OriginUser},
 	}
 	betaServers := []agents.AgentServer{
 		{Name: "issue-tracker", Transport: "http", URL: "https://mcp.example.test/other", HeaderNames: []string{"Authorization"}, Origin: agents.OriginUser},
@@ -153,9 +176,13 @@ func testLibrary() agents.LibraryView {
 				Hooks: []agents.AgentHook{
 					{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30, Origin: agents.OriginUser, InLibrary: true},
 				},
-				HookEvents:     []string{"PreToolUse", "PostToolUse", "Stop"},
-				ProvidedSkills: []agents.ProvidedSkill{{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"}},
-				Targets:        &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
+				HookEvents: []string{"PreToolUse", "PostToolUse", "Stop"},
+				// Two installs of one CLI plugin report the same skill twice.
+				ProvidedSkills: []agents.ProvidedSkill{
+					{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"},
+					{Name: "review", Description: "Reviews the current change", Provider: "Alpha Agent"},
+				},
+				Targets: &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
 			},
 			{
 				Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true, Editable: true,
@@ -169,6 +196,64 @@ func testLibrary() agents.LibraryView {
 			},
 		},
 	}
+}
+
+// testProviders are the agents' model providers of the synthetic data. Alpha's CLI configuration
+// keeps its list: they come from its own file, with a built-in provider, a disabled one with a key
+// Lithe keeps, one without any key, profiles and an account, and it takes every change. Lithe keeps
+// Beta's list: its configuration holds the provider in effect, with a key, and Lithe keeps another
+// saved and not in effect; Beta's model comes from an environment variable, which no change of a
+// file overrides, and its plugin reports no enabled state, profiles or account.
+func testProviders() agents.ProvidersView {
+	alphaFile := testHome + "/.alpha/config.toml"
+	user := &agents.ValueSource{Layer: agents.LayerUser, File: "config", Path: alphaFile}
+	yes, no := true, false
+	configuration := agents.OriginConfiguration
+	return agents.ProvidersView{Agents: []agents.ProvidersAgent{
+		{
+			Agent: alphaKey, PluginID: testPlugin, AgentID: "alpha", DisplayName: "Alpha Agent", MayConfigure: true,
+			Operations: []string{agents.ProviderOpAdd, agents.ProviderOpUpdate, agents.ProviderOpRemove, agents.ProviderOpSetEnabled,
+				agents.ProviderOpSetModel, agents.ProviderOpSetCurrent, agents.ProviderOpSetProfile},
+			ListKeptBy: agents.ListKeptByCLI,
+			Files:      []agents.ProviderFile{{ID: "config", Path: alphaFile, Exists: true}},
+			CLIVersion: "1.4.0",
+			Model:      &agents.CurrentModel{ID: "test-model-large", Source: user},
+			Provider:   &agents.CurrentProvider{ID: "test-provider", Name: "Test Provider", Source: user},
+			Providers: []agents.ModelProvider{
+				{ID: "default-provider", Name: "Default Provider", BaseURL: "https://api.example.test/v1", Protocol: "responses",
+					KeyVariable: "DEFAULT_PROVIDER_KEY", BuiltIn: true, Origin: configuration, Source: &agents.ValueSource{Layer: agents.LayerDefault}},
+				{ID: "test-provider", Name: "Test Provider", BaseURL: "https://gateway.example.test/v1", Protocol: "responses",
+					KeyVariable: "TEST_PROVIDER_KEY", HeaderNames: []string{"X-Team"}, Enabled: &yes, Origin: configuration, Source: user},
+				{ID: "relay", Name: "Relay", BaseURL: "https://relay.example.test", Protocol: "chat", KeySet: true, Enabled: &no,
+					Saved: true, Origin: configuration, Source: user},
+				{ID: "spare", Name: "Spare", BaseURL: "https://spare.example.test/v1", Protocol: "chat", Enabled: &yes, Origin: configuration, Source: user},
+			},
+			Profiles: []agents.ProviderProfile{
+				{Name: "fast", Model: "test-model-small", Provider: "test-provider", Source: user},
+				{Name: "review", Model: "test-model-large", Source: user},
+			},
+			Profile: &agents.CurrentProfile{Name: "fast", Source: user},
+			Account: &agents.ProviderAccount{Label: "Team plan"},
+			Targets: &agents.ProviderTargets{Providers: "config", Model: "config", Provider: "config", Profile: "config"},
+		},
+		{
+			Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true,
+			Operations: []string{agents.ProviderOpAdd, agents.ProviderOpUpdate, agents.ProviderOpRemove, agents.ProviderOpSetModel, agents.ProviderOpSetCurrent},
+			ListKeptBy: agents.ListKeptByLithe,
+			Files:      []agents.ProviderFile{{ID: "settings", Path: testHome + "/.beta/settings.json", Exists: true}},
+			Model:      &agents.CurrentModel{ID: "test-model-small", Source: &agents.ValueSource{Layer: agents.LayerEnvironment, Variable: "BETA_MODEL"}},
+			Provider:   &agents.CurrentProvider{ID: "test-provider", Source: &agents.ValueSource{Layer: agents.LayerDefault}},
+			Providers: []agents.ModelProvider{
+				{ID: "test-provider", Name: "Test Provider", BaseURL: "https://gateway.example.test/v1", KeySet: true, Saved: true,
+					Origin: configuration, Model: "test-model-small",
+					Source: &agents.ValueSource{Layer: agents.LayerUser, File: "settings", Path: testHome + "/.beta/settings.json"}},
+				{ID: "backup-gateway", Name: "Backup Gateway", BaseURL: "https://backup.example.test/v1", Saved: true,
+					Origin: agents.OriginLithe, Model: "test-model-mini"},
+			},
+			EnvironmentNames: []string{"BETA_MODEL"},
+			Targets:          &agents.ProviderTargets{Providers: "settings", Model: "settings", Provider: "settings"},
+		},
+	}}
 }
 
 // savedLibrary is one agentLibrary.save the window made.
@@ -207,11 +292,30 @@ type fakeSource struct {
 	changes       []appliedChange
 	imports       []agents.SkillImport
 	removedSkills []string
+	// libraryQueries are the filters of the library's reads, in order.
+	libraryQueries []agents.LibraryQuery
+
+	providers       agents.ProvidersView
+	providerReads   int
+	providerChanges []appliedProviderChange
+	restores        []restoredProviders
+}
+
+// restoredProviders is one agentProviders.restore the window made.
+type restoredProviders struct {
+	agent               string
+	discardLaterChanges bool
+}
+
+// appliedProviderChange is one agentProviders.apply the window made.
+type appliedProviderChange struct {
+	agent  string
+	change agents.ProviderChange
 }
 
 func newFakeSource() *fakeSource {
 	return &fakeSource{
-		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(),
+		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{},
 	}
 }
@@ -234,11 +338,11 @@ func (f *fakeSource) held(ctx context.Context, method string) error {
 	}
 }
 
-// kept are the requests a query keeps.
-func (f *fakeSource) kept(sinceMs int64, keys []string, session string) []agents.CallRow {
+// kept are the requests a query keeps: from sinceMs, before untilMs when that is not 0.
+func (f *fakeSource) kept(sinceMs, untilMs int64, keys []string, session string) []agents.CallRow {
 	var rows []agents.CallRow
 	for _, row := range f.calls {
-		if row.Call.StartedAtMs < sinceMs || (len(keys) > 0 && !contains(keys, row.Agent)) || (session != "" && row.Call.SessionID != session) {
+		if row.Call.StartedAtMs < sinceMs || (untilMs != 0 && row.Call.StartedAtMs >= untilMs) || (len(keys) > 0 && !contains(keys, row.Agent)) || (session != "" && row.Call.SessionID != session) {
 			continue
 		}
 		rows = append(rows, row)
@@ -253,102 +357,6 @@ func contains(values []string, value string) bool {
 		}
 	}
 	return false
-}
-
-func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents.Stats, error) {
-	if err := f.held(ctx, "Stats"); err != nil {
-		return agents.Stats{}, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.statsQueries = append(f.statsQueries, query)
-	if err := f.failure("Stats"); err != nil {
-		return agents.Stats{}, err
-	}
-	zone := time.FixedZone("query", query.UTCOffsetSeconds)
-	var order []agents.GroupKey
-	groups := map[agents.GroupKey]*agents.Summary{}
-	hits := map[agents.GroupKey][2]uint64{}
-	for _, row := range f.kept(query.SinceMs, query.Agents, query.SessionID) {
-		var key agents.GroupKey
-		switch query.GroupBy {
-		case "agent":
-			key = agents.GroupKey{Kind: "agent", Agent: row.Agent}
-		case "model":
-			key = agents.GroupKey{Kind: "model", Model: row.Call.Model}
-		case "day":
-			key = agents.GroupKey{Kind: "day", Date: time.UnixMilli(row.Call.StartedAtMs).In(zone).Format("2006-01-02")}
-		case "session":
-			key = agents.GroupKey{Kind: "session", Agent: row.Agent, SessionID: row.Call.SessionID}
-		}
-		summary := groups[key]
-		if summary == nil {
-			summary = &agents.Summary{Key: key, Cost: &agents.CostTotal{Basis: "api"}, FirstStartedAt: row.Call.StartedAtMs}
-			groups[key] = summary
-			order = append(order, key)
-		}
-		summary.Calls++
-		if row.Failed() {
-			summary.FailedCalls++
-		}
-		tokens := row.Call.Tokens
-		summary.Tokens.Input += value(tokens.Input)
-		summary.Tokens.Output += value(tokens.Output)
-		summary.Tokens.CacheRead += value(tokens.CacheRead)
-		summary.Tokens.CacheWrite5m += value(tokens.CacheWrite5m)
-		if row.Cost != nil {
-			summary.Cost.USD += row.Cost.USD
-			summary.Cost.PricedCalls++
-		}
-		summary.FirstStartedAt = min(summary.FirstStartedAt, row.Call.StartedAtMs)
-		summary.LastStartedAt = max(summary.LastStartedAt, row.Call.StartedAtMs)
-		hit := hits[key]
-		hits[key] = [2]uint64{hit[0] + value(tokens.CacheRead), hit[1] + value(tokens.CacheRead) + value(tokens.Input)}
-	}
-	var stats agents.Stats
-	for _, key := range order {
-		summary := groups[key]
-		if hit := hits[key]; hit[1] > 0 {
-			rate := float64(hit[0]) / float64(hit[1])
-			summary.CacheHitRate = &rate
-		}
-		stats.Summaries = append(stats.Summaries, *summary)
-		if query.GroupBy == "model" {
-			stats.Speeds = append(stats.Speeds, agents.SpeedRank{Model: key.Model, Calls: summary.Calls, MedianTokensPerSecond: 60 + float64(len(key.Model))})
-		}
-	}
-	if query.GroupBy == "agent" {
-		stats.RateLimits = f.limits
-	}
-	return stats, nil
-}
-
-func value(count *uint64) uint64 {
-	if count == nil {
-		return 0
-	}
-	return *count
-}
-
-func (f *fakeSource) Calls(_ context.Context, query agents.CallsQuery) (agents.CallList, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.callsQueries = append(f.callsQueries, query)
-	if err := f.failure("Calls"); err != nil {
-		return agents.CallList{}, err
-	}
-	var rows []agents.CallRow
-	for _, row := range f.kept(query.SinceMs, query.Agents, query.SessionID) {
-		if query.Failed != nil && row.Failed() != *query.Failed {
-			continue
-		}
-		rows = append(rows, row)
-	}
-	list := agents.CallList{Total: uint64(len(rows)), Calls: []agents.CallRow{}}
-	if query.Offset < len(rows) {
-		list.Calls = rows[query.Offset:min(len(rows), query.Offset+query.Limit)]
-	}
-	return list, nil
 }
 
 func (f *fakeSource) ListPage(_ context.Context, query agents.ListQuery) (agents.SessionList, error) {
@@ -401,14 +409,145 @@ func (f *fakeSource) SearchSessions(_ context.Context, query agents.SearchQuery)
 	return f.found, nil
 }
 
-func (f *fakeSource) ReadLibrary(context.Context) (agents.LibraryView, error) {
+func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (agents.LibraryView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
+	f.libraryQueries = append(f.libraryQueries, query)
 	if err := f.failure("ReadLibrary"); err != nil {
 		return agents.LibraryView{}, err
 	}
-	return f.library, nil
+	view := f.library
+	if query.Filtered() {
+		view.Matches = libraryMatches(view, query)
+	}
+	return view, nil
+}
+
+// libraryMatches keeps and orders the items of view as Core does for query: the text in a name
+// (a skill's description, a hook's event, matcher and command too) ignoring case, the agent's
+// presence, and the order by name or by how many agents have the item on.
+func libraryMatches(view agents.LibraryView, query agents.LibraryQuery) *agents.LibraryMatches {
+	text := strings.ToLower(query.Query)
+	keep := func(states map[string]string, fields ...string) bool {
+		if text != "" && !slices.ContainsFunc(fields, func(field string) bool { return strings.Contains(strings.ToLower(field), text) }) {
+			return false
+		}
+		if query.Agent != "" {
+			state, ok := states[query.Agent]
+			if !ok || (query.Presence == agents.PresencePresent) != (state == agents.ItemOn) {
+				return false
+			}
+		}
+		return true
+	}
+	on := func(states map[string]string) int {
+		n := 0
+		for _, state := range states {
+			if state == agents.ItemOn {
+				n++
+			}
+		}
+		return n
+	}
+	order := func(keys []string, states func(string) map[string]string) []string {
+		switch query.Sort {
+		case agents.SortByName:
+			slices.Sort(keys)
+		case agents.SortByAgents:
+			sort.SliceStable(keys, func(i, j int) bool { return on(states(keys[i])) > on(states(keys[j])) })
+		}
+		return keys
+	}
+	matches := &agents.LibraryMatches{MCPServers: []string{}, Hooks: []string{}, Skills: []string{}}
+	for _, server := range view.Library.MCPServers {
+		if keep(view.States.MCPServers[server.Name], server.Name) {
+			matches.MCPServers = append(matches.MCPServers, server.Name)
+		}
+	}
+	for _, hook := range view.Library.Hooks {
+		if keep(view.States.Hooks[hook.ID], hook.ID, hook.Event, hook.Matcher, hook.Command) {
+			matches.Hooks = append(matches.Hooks, hook.ID)
+		}
+	}
+	skills := map[string]map[string]string{}
+	for _, skill := range view.Skills {
+		skills[skill.Name] = skill.Agents
+		if keep(skill.Agents, skill.Name, skill.Description) {
+			matches.Skills = append(matches.Skills, skill.Name)
+		}
+	}
+	order(matches.MCPServers, func(key string) map[string]string { return view.States.MCPServers[key] })
+	order(matches.Hooks, func(key string) map[string]string { return view.States.Hooks[key] })
+	order(matches.Skills, func(key string) map[string]string { return skills[key] })
+	return matches
+}
+
+func (f *fakeSource) ReadProviders(_ context.Context) (agents.ProvidersView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.providerReads++
+	if err := f.failure("ReadProviders"); err != nil {
+		return agents.ProvidersView{}, err
+	}
+	view := f.providers
+	view.Agents = slices.Clone(view.Agents)
+	return view, nil
+}
+
+// ApplyProviders records the change and, as Core does, backs up the agent's configuration the
+// first time it changes.
+func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agents.ProviderChange) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.providerChanges = append(f.providerChanges, appliedProviderChange{agent, change})
+	if err := f.failure("ApplyProviders"); err != nil {
+		return false, err
+	}
+	f.setBackup(agent, func(backup **agents.ProviderBackup) {
+		if *backup == nil {
+			*backup = &agents.ProviderBackup{SavedAtMs: testNow.UnixMilli()}
+		}
+	})
+	return true, nil
+}
+
+// RestoreProviders records the restore and, as Core does, refuses one over later changes unless
+// they may go, then drops the backup.
+func (f *fakeSource) RestoreProviders(_ context.Context, agent string, discardLaterChanges bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.restores = append(f.restores, restoredProviders{agent, discardLaterChanges})
+	if err := f.failure("RestoreProviders"); err != nil {
+		return err
+	}
+	var refused error
+	f.setBackup(agent, func(backup **agents.ProviderBackup) {
+		switch {
+		case *backup == nil:
+			refused = refusal("agentProviders.noBackup")
+		case (*backup).ModifiedSince && !discardLaterChanges:
+			refused = refusal("agentProviders.changedSinceApply")
+		default:
+			*backup = nil
+		}
+	})
+	return refused
+}
+
+// refusal is Core's refusal of a command with code in its details.
+func refusal(code string) error {
+	return &core.Error{Code: core.CodeInvalidRequest, Details: code, Message: "private detail"}
+}
+
+// setBackup changes the backup of the agent of key in the providers the fake reads.
+func (f *fakeSource) setBackup(key string, change func(**agents.ProviderBackup)) {
+	f.providers.Agents = slices.Clone(f.providers.Agents)
+	for i := range f.providers.Agents {
+		if f.providers.Agents[i].Agent == key {
+			change(&f.providers.Agents[i].Backup)
+		}
+	}
 }
 
 func (f *fakeSource) SaveLibrary(_ context.Context, revision string, library agents.Library) (string, error) {

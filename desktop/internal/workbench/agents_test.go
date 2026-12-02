@@ -76,19 +76,21 @@ func (f *agentCore) count(command string) int {
 
 // liveConversation is a conversation of session in the window's agent tool window.
 func liveConversation(session string) *agentConversation {
-	return &agentConversation{transcript: agents.NewTranscript(session, "dev.lithe.test.agent", "sample")}
+	t := agents.NewTranscript(session, "dev.lithe.test.agent", "sample")
+	t.CanPrompt = true
+	return &agentConversation{transcript: t}
 }
 
 func TestApplyAgentBatchAppliesEachEventOnceAndSkipsOtherSessions(t *testing.T) {
 	conversation := liveConversation("agent-1")
 	v := &agentsState{conversations: []*agentConversation{conversation}, cursorSet: true}
 	message := agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: "hello", Delta: true}
-	applyAgentBatch(v, agents.EventBatch{Next: 4, Events: []agents.SessionEvent{
+	fixtureBatch(v, agents.EventBatch{Next: 4, Events: []agents.SessionEvent{
 		{Sequence: 3, Session: "agent-1", Event: message},
 		{Sequence: 4, Session: "agent-other", Event: message},
 	}}, time.Time{})
 	// A rewound read hands the same event again; it must not be appended twice.
-	applyAgentBatch(v, agents.EventBatch{Next: 4, Events: []agents.SessionEvent{{Sequence: 3, Session: "agent-1", Event: message}}}, time.Time{})
+	fixtureBatch(v, agents.EventBatch{Next: 4, Events: []agents.SessionEvent{{Sequence: 3, Session: "agent-1", Event: message}}}, time.Time{})
 
 	if v.cursor != 4 {
 		t.Fatalf("cursor = %d, want 4", v.cursor)
@@ -99,13 +101,27 @@ func TestApplyAgentBatchAppliesEachEventOnceAndSkipsOtherSessions(t *testing.T) 
 	}
 }
 
+func TestAgentExitDrainsFinalRecoveriesBeforeStoppingThePump(t *testing.T) {
+	c := liveConversation("agent-1")
+	c.transcript.Exit = &agents.Exit{Reason: "closed"}
+	c.transcript.ExitSequence = 30
+	v := agentsState{conversations: []*agentConversation{c}, cursor: 29}
+	if !v.liveConversations() {
+		t.Fatal("the final recovery is still ahead of the event cursor")
+	}
+	v.cursor = 30
+	if v.liveConversations() {
+		t.Fatal("the final event has already been delivered")
+	}
+}
+
 func TestApplyAgentBatchMarksMissedAndHonoursARewind(t *testing.T) {
 	live := liveConversation("agent-1")
 	ended := liveConversation("agent-2")
-	ended.transcript.Apply(agents.Event{Kind: "exited", Reason: "closed"})
+	fixtureEvent(ended.transcript, agents.Event{Kind: "exited", Reason: "closed"})
 	v := &agentsState{conversations: []*agentConversation{live, ended}, cursor: 10, cursorSet: true, rewind: 6, rewinding: true}
 
-	applyAgentBatch(v, agents.EventBatch{Next: 12, Missed: true}, time.Time{})
+	fixtureBatch(v, agents.EventBatch{Next: 12, Missed: true}, time.Time{})
 
 	if !live.transcript.Missed || ended.transcript.Missed {
 		t.Fatalf("missed = live %v, ended %v; want only the live conversation marked", live.transcript.Missed, ended.transcript.Missed)
@@ -218,7 +234,7 @@ func showAgentConversationWith(t *testing.T, conversation *agentConversation) (*
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	kernel := &agentCore{}
+	kernel := &agentCore{answers: map[string]string{"agents.prompt": `{"turn":1}`}}
 	h := newHarnessWithOptions(t, Options{
 		Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir), Languages: []string{"en-US"},
 		AgentKernel: agents.NewClient(kernel),
@@ -248,14 +264,16 @@ func (h *harness) shownText(value string) gfx.Rect {
 // sampleAgentConversation is a conversation of a synthetic agent with no entries yet.
 func sampleAgentConversation() *agentConversation {
 	agent := agents.CatalogAgent{PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample", Forms: []string{"conversation"}, MayRun: true}
-	return &agentConversation{agent: agent, transcript: agents.NewTranscript("agent-1", agent.PluginID, agent.AgentID)}
+	c := liveConversation("agent-1")
+	c.agent = agent
+	return c
 }
 
 // A drag across an agent's reply selects its words and Primary+C copies them.
 func TestAgentReplyDragSelectsAndCopies(t *testing.T) {
 	conversation := sampleAgentConversation()
 	reply := "Summing integer cents keeps every cart exact."
-	conversation.transcript.Apply(agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: reply})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: reply})
 	h := showAgentConversation(t, conversation)
 
 	r := h.pageHit(reply).Bounds
@@ -278,7 +296,7 @@ func TestAgentReplyDragSelectsAndCopies(t *testing.T) {
 func TestAgentPromptSelectAllLeavesTheCaptionOut(t *testing.T) {
 	conversation := sampleAgentConversation()
 	prompt := "Why does the total lose a cent?"
-	conversation.transcript.AddPrompt(prompt)
+	fixturePrompt(conversation.transcript, prompt)
 	h := showAgentConversation(t, conversation)
 
 	r := h.shownText(prompt)
@@ -296,12 +314,10 @@ func TestAgentPromptSelectAllLeavesTheCaptionOut(t *testing.T) {
 // The selections of entries the transcript dropped to keep its bounds are forgotten.
 func TestAgentSelectionsOfDroppedEntriesArePruned(t *testing.T) {
 	conversation := liveConversation("agent-1")
-	conversation.transcript.AddPrompt("first")
+	fixturePrompt(conversation.transcript, "first")
 	first := conversation.transcript.Entries[0].Serial
 	conversation.selection(first)
-	for range agents.MaxEntries {
-		conversation.transcript.AddPrompt("more")
-	}
+	conversation.transcript.Entries = []agents.Entry{{Serial: first + 1, Kind: agents.EntryUser, Text: "more"}}
 	if conversation.transcript.Entries[0].Serial == first {
 		t.Fatal("the transcript kept its first entry; the test needs it dropped")
 	}

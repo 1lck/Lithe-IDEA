@@ -311,17 +311,6 @@ node scripts/i18n/generate-i18n.mjs --check
   经济模式低至 0.5 折！<a href="https://pateway.ai/?ch=68i69k">通过此链接注册可获试用额度</a>，还可参与不定时活动领取免费额度，双向推荐奖励最高达 150 美元。
 </p>
 
-<p align="center">
-  <a href="https://apinebula.ai/ref/8dhC67x0">
-    <img src="./docs/assets/sponsors/apinebula-banner.jpg" width="720" alt="APINEBULA">
-  </a>
-</p>
-<p align="center">
-  感谢 APINEBULA 赞助本项目！<br>
-  APINEBULA 是银河录像局旗下的企业级 AI 聚合平台，通过一个 API 接入 Claude、GPT、Gemini 等主流模型，价格低至 1 折，支持高并发、正式合同、对公打款与开票，适用于 AI 编程、Agent 开发和业务系统集成。<br>
-  <a href="https://apinebula.ai/ref/8dhC67x0">通过此链接注册</a>，首次充值时填写优惠码 <strong>Lithe</strong>，可享九折优惠。
-</p>
-
 <a href="mailto:2188718831@qq.com">想显示在下方？</a>
 
 <table>
@@ -393,6 +382,20 @@ node scripts/i18n/generate-i18n.mjs --check
     </td>
     <td>
       <a href="https://codezsy.com/register?aff=fDyA"><strong>CodeZ</strong></a> 专注于 GPT 系列模型的稳定中转，为开发者集成模型 API 提供直接选择。感谢 CodeZ 对 Lithe 的支持！
+    </td>
+  </tr>
+  <tr>
+    <td width="112" align="center">
+      <a href="https://www.qiniu.com/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sponsors/qiniu-light.png">
+          <img src="./docs/assets/sponsors/qiniu-light.png" width="64" alt="七牛云">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://www.qiniu.com/"><strong>七牛云</strong></a> 作为一站式中立音视频云与 AI 服务商，提供对象存储、CDN 加速、云服务器及 AI 大模型推理等基础设施支持，并通过「<a href="https://www.qiniu.com/ai-open-source-support">AI 开源项目扶持计划</a>」赞助 Lithe 项目的持续迭代与国内分发。感谢七牛云对 Lithe 的支持！
     </td>
   </tr>
 </table>

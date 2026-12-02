@@ -15,6 +15,12 @@ type CallsQuery struct {
 	UntilMs   int64    `json:"untilMs,omitempty"`
 	Model     string   `json:"model,omitempty"`
 	Failed    *bool    `json:"failed,omitempty"`
+	// Models and Providers keep the calls of those names, the empty name standing for the calls
+	// that name none; Search keeps the calls that contain every word of it in their model,
+	// provider, agent, session or directory. Every filter given must hold.
+	Models    []string `json:"models,omitempty"`
+	Providers []string `json:"providers,omitempty"`
+	Search    string   `json:"search,omitempty"`
 	Offset    int      `json:"offset"`
 	Limit     int      `json:"limit"`
 }

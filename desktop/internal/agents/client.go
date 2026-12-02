@@ -1,7 +1,7 @@
 // Package agents is the desktop side of API-45 (Agent, matrix id agent-native-sessions). Core
 // runs every agent CLI, relays its lines to the plugin backend that translates them, and keeps
 // the local session records; this package names Core's agents.* and agentSessions.* commands,
-// decodes their answers, folds a session's events into a bounded transcript and works out the
+// decodes their bounded transcript updates and works out the
 // permissions each plugin is granted.
 //
 // Nothing here draws, logs conversation text or knows any particular agent: CLI names, protocols
@@ -77,7 +77,30 @@ func (c *Client) Start(ctx context.Context, request StartRequest) (string, error
 // and anything else as a link to the file, as ACP does, and refuses the prompt when a path is not
 // there.
 func (c *Client) Prompt(ctx context.Context, session, text string, attachments []string) (uint64, error) {
+	return c.Input(ctx, session, text, attachments, "send", 0)
+}
+
+// Input sends, supplements the expected active turn, or queues the next user prompt.
+func (c *Client) Input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn uint64) (uint64, error) {
+	return c.input(ctx, session, text, attachments, mode, expectedTurn, 0)
+}
+
+// Retry forwards the stable identity of the prompt that the user selected.
+func (c *Client) Retry(ctx context.Context, session, text string, attachments []string, serial uint64) (uint64, error) {
+	return c.input(ctx, session, text, attachments, "send", 0, serial)
+}
+
+func (c *Client) input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn, retry uint64) (uint64, error) {
 	payload := map[string]any{"session": session, "text": text}
+	if retry != 0 {
+		payload["retrySerial"] = retry
+	}
+	if mode != "send" {
+		payload["mode"] = mode
+	}
+	if expectedTurn != 0 {
+		payload["expectedTurn"] = expectedTurn
+	}
 	if len(attachments) > 0 {
 		attached := make([]map[string]string, len(attachments))
 		for at, path := range attachments {
@@ -86,6 +109,23 @@ func (c *Client) Prompt(ctx context.Context, session, text string, attachments [
 		payload["attachments"] = attached
 	}
 	return c.turn(ctx, "agents.prompt", payload)
+}
+
+// UpdateQueue removes one entry or resumes the queue the user stopped.
+func (c *Client) UpdateQueue(ctx context.Context, session, remove string, resume bool) error {
+	payload := map[string]any{"session": session, "resume": resume}
+	if remove != "" {
+		payload["remove"] = remove
+	}
+	return c.core.Execute(ctx, "agents.updateQueue", payload, nil)
+}
+
+// RespondQuestion answers the exact request Core still considers pending.
+func (c *Client) RespondQuestion(ctx context.Context, session, request string, answers []QuestionAnswer, cancelled bool) error {
+	if answers == nil {
+		answers = []QuestionAnswer{}
+	}
+	return c.core.Execute(ctx, "agents.respondQuestion", map[string]any{"session": session, "request": request, "answers": answers, "cancelled": cancelled}, nil)
 }
 
 // Cancel asks the backend to stop the turn in progress.
@@ -123,13 +163,17 @@ func (c *Client) Close(ctx context.Context, session string) error {
 	return c.core.Execute(ctx, "agents.close", map[string]any{"session": session}, nil)
 }
 
-// WaitEvents waits up to timeout for events after the sequence after. Core keeps the latest
-// 8192 events of every session; Missed reports that some before the first one are gone.
-func (c *Client) WaitEvents(ctx context.Context, after uint64, timeout time.Duration, limit int) (EventBatch, error) {
+// WaitEvents waits up to timeout for events after after. Replay is bounded by
+// count and bytes; current interaction snapshots and unacknowledged recoveries
+// remain available separately. Acknowledge only recoveries already restored.
+func (c *Client) WaitEvents(ctx context.Context, after uint64, timeout time.Duration, limit int, acknowledge ...uint64) (EventBatch, error) {
 	timeout = min(max(timeout, 0), MaxWait)
 	payload := map[string]any{"after": after, "timeoutMilliseconds": timeout.Milliseconds()}
 	if limit > 0 {
 		payload["limit"] = limit
+	}
+	if len(acknowledge) > 0 {
+		payload["acknowledge"] = acknowledge
 	}
 	var out EventBatch
 	err := c.core.Execute(ctx, "agents.waitEvents", payload, &out)
@@ -243,6 +287,26 @@ func (c *Client) Read(ctx context.Context, agent, path string, span ByteRange) (
 	var out ReadResult
 	err := c.core.Execute(ctx, "agentSessions.read", map[string]any{"agent": agent, "path": path, "range": span}, &out)
 	return out, err
+}
+
+// Page reads the window before or after cursor. Core aligns lines, grows long-line
+// reads and bounds the plugin's answer; the window never interprets source bytes.
+func (c *Client) Page(ctx context.Context, agent, path string, size uint64, generation int64, cursor uint64, before bool) (RecordPage, error) {
+	return c.readPage(ctx, agent, path, size, generation, cursor, before, nil)
+}
+
+func (c *Client) readPage(ctx context.Context, agent, path string, size uint64, generation int64, cursor uint64, before bool, target map[string]any) (RecordPage, error) {
+	direction := "after"
+	if before {
+		direction = "before"
+	}
+	req := map[string]any{"agent": agent, "path": path, "size": size, "generation": generation, "cursor": cursor, "direction": direction}
+	if target != nil {
+		req["projection"] = target
+	}
+	var page RecordPage
+	err := c.core.Execute(ctx, "agentSessions.page", req, &page)
+	return page, err
 }
 
 // Stats sums the recorded usage of the agents the user lets Lithe read, with the latest rate

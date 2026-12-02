@@ -259,7 +259,9 @@ type navActionKernel struct {
 	readyOnce      sync.Once
 	replies        chan core.BackendEvent
 	languageEvents chan core.BackendEvent
+	collectFn      func() json.RawMessage
 	collected      json.RawMessage
+	invokeProgress json.RawMessage
 	invokeFn       func(params json.RawMessage) json.RawMessage
 }
 
@@ -300,7 +302,17 @@ func (k *navActionKernel) InvokePluginFunctionInContext(ctx context.Context, _, 
 	switch function {
 	case "nav.collect":
 		result = k.collected
+		if k.collectFn != nil {
+			result = k.collectFn()
+		}
 	case "nav.invoke":
+		if k.invokeProgress != nil {
+			select {
+			case k.replies <- core.BackendEvent{Type: "requestProgress", OperationID: operation, Result: k.invokeProgress}:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
 		if k.invokeFn != nil {
 			result = k.invokeFn(argument)
 		} else {
@@ -339,6 +351,12 @@ func themedTestStore(t testing.TB, theme string) *store.Store {
 
 func openNavActionHarness(t *testing.T, collected json.RawMessage, invokeFn func(json.RawMessage) json.RawMessage) (*harness, *navActionKernel) {
 	t.Helper()
+	options, kernel := editorActionFixture(t, collected, invokeFn)
+	return newHarnessWithOptions(t, options), kernel
+}
+
+func editorActionFixture(t *testing.T, collected json.RawMessage, invokeFn func(json.RawMessage) json.RawMessage) (Options, *navActionKernel) {
+	t.Helper()
 	pluginRoot := t.TempDir()
 	kernel := &navActionKernel{
 		semanticTestKernel: &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}},
@@ -356,7 +374,7 @@ func openNavActionHarness(t *testing.T, collected json.RawMessage, invokeFn func
 		"schemaVersion":0,"id":"dev.lithe.test.nav","displayName":"Nav fixture",
 		"version":"1.0.0","pluginAPIVersion":0,"requires":{"backend":0},
 		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
-		"permissions":["backend.launch","editor.actions","documents.read"],
+		"permissions":["backend.launch","editor.actions","documents.read","tests.start"],
 		"activationEvents":["onWorkspaceOpen"],
 		"backend":{"launch":{"kind":"packaged","path":"fixture.exe"}}
 	}`
@@ -364,14 +382,13 @@ func openNavActionHarness(t *testing.T, collected json.RawMessage, invokeFn func
 		t.Fatal(err)
 	}
 	copyTestBinary(t, filepath.Join(dir, "fixture.exe"))
-	h := newHarnessWithOptions(t, Options{
+	return Options{
 		Kernel:       kernel,
 		PluginKernel: kernel,
 		PluginRoot:   pluginRoot,
 		Store:        themedTestStore(t, "light"),
 		Languages:    []string{"en-US"},
-	})
-	return h, kernel
+	}, kernel
 }
 
 func navActionFixtureURI(t *testing.T, path string) string {

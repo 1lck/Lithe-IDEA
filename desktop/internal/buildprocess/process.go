@@ -10,10 +10,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -300,24 +303,46 @@ func mergedEnvironment(extra map[string]string, directory string) []string {
 	if len(extra) == 0 && pwd == "" {
 		return base
 	}
-	merged := make(map[string]string, len(extra)+len(base)+1)
+	return mergeEnvironmentEntries(base, extra, pwd, runtime.GOOS == "windows")
+}
+
+// mergeEnvironmentEntries overlays pwd and extra onto base, replacing existing
+// entries in place. When caseInsensitive is true (Windows), keys like Path and
+// PATH match so extra overwrites base without leaving duplicate entries.
+func mergeEnvironmentEntries(base []string, extra map[string]string, pwd string, caseInsensitive bool) []string {
+	canonical := func(key string) string {
+		if caseInsensitive {
+			return strings.ToUpper(key)
+		}
+		return key
+	}
+	entries := make([]string, 0, len(base)+len(extra)+1)
+	positions := make(map[string]int, len(base)+len(extra)+1)
+	set := func(key, value string) {
+		canon := canonical(key)
+		entry := key + "=" + value
+		if index, exists := positions[canon]; exists {
+			entries[index] = entry
+			return
+		}
+		positions[canon] = len(entries)
+		entries = append(entries, entry)
+	}
 	for _, entry := range base {
 		key, value, ok := splitEnvironment(entry)
 		if ok {
-			merged[key] = value
+			set(key, value)
 		}
 	}
 	if pwd != "" {
-		merged["PWD"] = pwd
+		set("PWD", pwd)
 	}
-	for key, value := range extra {
-		merged[key] = value
+	if len(extra) > 0 {
+		for _, key := range slices.Sorted(maps.Keys(extra)) {
+			set(key, extra[key])
+		}
 	}
-	environment := make([]string, 0, len(merged))
-	for key, value := range merged {
-		environment = append(environment, key+"="+value)
-	}
-	return environment
+	return entries
 }
 
 // workingDirectoryVariable is the PWD a process started in directory needs, or

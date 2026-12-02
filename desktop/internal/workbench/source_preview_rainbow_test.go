@@ -167,3 +167,37 @@ func TestSourcePreviewDropsUnsupportedBracketIndexBeforeProviderAnswer(t *testin
 		t.Fatal("withdrawing the grammar also dropped the provider colors it should preserve")
 	}
 }
+
+func TestSourcePreviewRainbowFollowsIndependentViewport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "viewport.go")
+	source := "package sample\n" + strings.Repeat("\n", 3000) + "func far() { println(42) }\n"
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, settings{Theme: themeLight, EditorPreferences: core.EditorStoredPreferences{
+		RainbowBrackets:    &on,
+		RainbowLightColors: []string{"#ABCDEF"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	options := DesktopOptions(core.NewClient(), prefs, "test")
+	options.OpenFile = path
+	h := newHarnessWithOptions(t, options)
+	h.app.openStandaloneFile(path)
+	h.await("viewport document open", func() bool {
+		return h.app.project != nil && h.app.project.docs.byPath(path) != nil
+	})
+	d := h.app.project.docs.byPath(path)
+	sp := &h.app.problems.preview
+	sp.path, sp.line = path, 3002
+	h.app.bindSourcePreview(h.app.project, sp, d)
+	t.Cleanup(func() { h.app.closeSourcePreview(sp) })
+	canvas := new(gfx.Canvas)
+	h.await("preview receives its own visible bracket colors", func() bool {
+		canvas.Reset()
+		sp.draw(&ui.DrawContext{Canvas: canvas, Rect: gfx.Rect{Width: 600, Height: 200}})
+		return strings.Contains(viewTextInForeground(sp.view, 0xABCDEF), "{")
+	})
+}

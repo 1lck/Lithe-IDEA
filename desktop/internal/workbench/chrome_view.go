@@ -83,7 +83,7 @@ func (a *App) chromeTooltip(i int, label string) string {
 	if id == "" {
 		return label
 	}
-	keys := a.settings.Keymap.Label(id)
+	keys := a.settings.Keymap.Label(a.text, id)
 	if keys == "" {
 		return label
 	}
@@ -120,6 +120,11 @@ func (a *App) chromeGlyph(c ui.C, i int, layout glyphLayout, rest, hover gfx.Col
 	box.Children(func() {
 		ui.Icon(c, *a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
+		if a.chrome.catalog[i].id == itemAgents {
+			if dot, ok := a.agentStripeDotColor(open); ok {
+				ui.Row(c).Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(dot)
+			}
+		}
 	})
 	return box, box.Clicked()
 }
@@ -501,7 +506,7 @@ func (a *App) hiddenToolWindowRow(c ui.C, i int) (ui.Box, bool) {
 		}
 		ui.Text(c, label).Grow(1).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis()
 		if it.panel {
-			if keys := a.settings.Keymap.Label(toolCommandPrefix + it.id); keys != "" {
+			if keys := a.settings.Keymap.Label(a.text, toolCommandPrefix+it.id); keys != "" {
 				ui.Text(c, keys).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 			}
 		}
@@ -809,7 +814,7 @@ func (a *App) gearMenu(c ui.C, anchor ui.Box, beside bool) {
 		if a.aiWindow != nil && menu.Item(i18n.Shared(a.language(), "desktop.agents.manage")).Clicked() {
 			c.After(func() {
 				a.performed("agents.manage", surfaceMenu)
-				a.openAIWindow(aiwindow.PageSessions)
+				a.openAIWindow(aiwindow.PageLast)
 			})
 		}
 		a.legacyImportMenuItem(c, menu)

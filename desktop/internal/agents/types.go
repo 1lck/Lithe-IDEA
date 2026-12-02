@@ -77,18 +77,21 @@ func contains(values []string, want string) bool {
 
 // LiveSession is one session Core runs.
 type LiveSession struct {
-	Session            string   `json:"session"`
-	PluginID           string   `json:"pluginID"`
-	AgentID            string   `json:"agentID"`
-	ActiveTurn         uint64   `json:"activeTurn,omitempty"`
-	AgentSessionID     string   `json:"agentSessionID,omitempty"`
-	PendingPermissions []string `json:"pendingPermissions"`
+	Session            string           `json:"session"`
+	PluginID           string           `json:"pluginID"`
+	AgentID            string           `json:"agentID"`
+	ActiveTurn         uint64           `json:"activeTurn,omitempty"`
+	AgentSessionID     string           `json:"agentSessionID,omitempty"`
+	PendingPermissions []string         `json:"pendingPermissions"`
+	Interaction        InteractionState `json:"interaction"`
 }
 
 // StartRequest is agents.start's payload.
 type StartRequest struct {
-	PluginID string `json:"pluginID"`
-	AgentID  string `json:"agentID"`
+	Projection   bool   `json:"projection,omitempty"`
+	PreviousView string `json:"previousView,omitempty"`
+	PluginID     string `json:"pluginID"`
+	AgentID      string `json:"agentID"`
 	// Cwd is the absolute directory the CLI starts in.
 	Cwd string `json:"cwd"`
 	// ToolPath is the CLI the host resolved for the agent's tool.
@@ -103,7 +106,17 @@ type StartRequest struct {
 
 // EventBatch is agents.waitEvents' answer.
 type EventBatch struct {
-	Events []SessionEvent `json:"events"`
+	Inline map[string]struct {
+		Revision, Ticket uint64
+		At, Dropped      int
+		Text             string
+		Room             bool
+	} `json:"inline,omitempty"`
+	Projections map[string]ProjectionBatch `json:"-"`
+	Events      []SessionEvent             `json:"events"`
+	// Recoveries survive replay eviction until the owning window restores and
+	// acknowledges them. Their sequence may precede Next or the current cursor.
+	Recoveries []SessionEvent `json:"recoveries,omitempty"`
 	// Next is the sequence to pass as after to the next wait.
 	Next   uint64 `json:"next"`
 	Missed bool   `json:"missed"`
@@ -114,6 +127,38 @@ type SessionEvent struct {
 	Sequence uint64 `json:"sequence"`
 	Session  string `json:"session"`
 	Event    Event  `json:"event"`
+	// Undecoded is why the event's body could not be decoded, nil when it was. Event then holds
+	// only the kind, when that could be read.
+	Undecoded error `json:"-"`
+}
+
+// UnmarshalJSON decodes the event's sequence and session, then its body on its own. A body this
+// build cannot decode is kept as Undecoded instead of failing the batch it came in: a failed
+// batch is read again from the same cursor on every wait, so one such event would stop the
+// events of every conversation of the window for good. The sequence still moves the reader past
+// the event.
+func (s *SessionEvent) UnmarshalJSON(data []byte) error {
+	var envelope struct {
+		Sequence uint64          `json:"sequence"`
+		Session  string          `json:"session"`
+		Event    json.RawMessage `json:"event"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return err
+	}
+	*s = SessionEvent{Sequence: envelope.Sequence, Session: envelope.Session}
+	if len(envelope.Event) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(envelope.Event, &s.Event); err != nil {
+		var named struct {
+			Kind string `json:"kind"`
+		}
+		// The kind names the event in the log; a body that is not an object has none.
+		_ = json.Unmarshal(envelope.Event, &named)
+		s.Event, s.Undecoded = Event{Kind: named.Kind}, err
+	}
+	return nil
 }
 
 // Event is any event a session reports; Kind says which fields are set. Backends report
@@ -122,6 +167,12 @@ type SessionEvent struct {
 // exited.
 type Event struct {
 	Kind string `json:"kind"`
+	InteractionState
+	Input    string       `json:"input,omitempty"`
+	Content  *QueuedInput `json:"content,omitempty"`
+	Accepted bool         `json:"accepted,omitempty"`
+	Request  string       `json:"request,omitempty"`
+	Method   string       `json:"method,omitempty"`
 
 	AgentSessionID string `json:"agentSessionID,omitempty"`
 	Model          string `json:"model,omitempty"`
@@ -134,13 +185,15 @@ type Event struct {
 	Text      string `json:"text,omitempty"`
 	Delta     bool   `json:"delta,omitempty"`
 
-	ToolCallID string         `json:"toolCallID,omitempty"`
-	Status     string         `json:"status,omitempty"`
-	ToolKind   string         `json:"toolKind,omitempty"`
-	Title      string         `json:"title,omitempty"`
-	Locations  []ToolLocation `json:"locations,omitempty"`
-	Diff       *ToolDiff      `json:"diff,omitempty"`
-	Output     string         `json:"output,omitempty"`
+	ToolCallID string `json:"toolCallID,omitempty"`
+	Status     string `json:"status,omitempty"`
+	ToolKind   string `json:"toolKind,omitempty"`
+	Title      string `json:"title,omitempty"`
+	// Command is the command line an execute call runs; Title then says what it is for.
+	Command   string         `json:"command,omitempty"`
+	Locations []ToolLocation `json:"locations,omitempty"`
+	Diff      *ToolDiff      `json:"diff,omitempty"`
+	Output    string         `json:"output,omitempty"`
 
 	Entries []PlanEntry `json:"entries,omitempty"`
 
@@ -170,6 +223,60 @@ type Event struct {
 	AgentID  string `json:"agentID,omitempty"`
 	Mode     string `json:"mode,omitempty"`
 	Resume   string `json:"resume,omitempty"`
+}
+
+// InteractionState is Core's projection of the actions available now. The desktop only
+// presents it; queue order, stopping and answer eligibility belong to Core.
+type InteractionState struct {
+	ActiveTurn uint64            `json:"activeTurn"`
+	CanPrompt  bool              `json:"canPrompt"`
+	CanSteer   bool              `json:"canSteer"`
+	CanQueue   bool              `json:"canQueue"`
+	CanStop    bool              `json:"canStop"`
+	Stopping   bool              `json:"stopping"`
+	Paused     bool              `json:"paused"`
+	Queue      []QueuedInput     `json:"queue"`
+	Questions  []QuestionRequest `json:"questions"`
+	Steering   *QueuedInput      `json:"steering"`
+	Answering  []string          `json:"answering"`
+}
+
+// QueuedInput is user content Core keeps until dispatch or removal.
+type QueuedInput struct {
+	ID          string            `json:"id"`
+	Text        string            `json:"text"`
+	Attachments []InputAttachment `json:"attachments"`
+}
+
+type InputAttachment struct {
+	Path string `json:"path"`
+}
+
+type QuestionRequest struct {
+	Turn      uint64     `json:"turn"`
+	Request   string     `json:"request"`
+	Questions []Question `json:"questions"`
+}
+
+type Question struct {
+	ID        string           `json:"id"`
+	Title     string           `json:"title"`
+	Text      string           `json:"text"`
+	Options   []QuestionOption `json:"options"`
+	Multiple  bool             `json:"multiple"`
+	AllowText bool             `json:"allowText"`
+}
+
+type QuestionOption struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+type QuestionAnswer struct {
+	Question string   `json:"question"`
+	Options  []string `json:"options,omitempty"`
+	Text     string   `json:"text"`
 }
 
 // ConfigOption is a setting of a session the user may change, as its backend last reported it.
@@ -268,21 +375,22 @@ type RecordsConfigured struct {
 	PricesError  string `json:"pricesError,omitempty"`
 }
 
-// SyncReport is agentSessions.sync's answer: counts only.
+// SyncReport is agentSessions.sync's answer: the counts, and the sources Core listed only in part.
 type SyncReport struct {
-	FilesListed       int   `json:"filesListed"`
-	FilesUnchanged    int   `json:"filesUnchanged"`
-	FilesRead         int   `json:"filesRead"`
-	FilesRestarted    int   `json:"filesRestarted"`
-	FilesRemoved      int   `json:"filesRemoved"`
-	FilesFailed       int   `json:"filesFailed"`
-	BytesRead         int64 `json:"bytesRead"`
-	SkippedLines      int   `json:"skippedLines"`
-	Sessions          int   `json:"sessions"`
-	Calls             int   `json:"calls"`
-	Spans             int   `json:"spans"`
-	TruncatedSources  int   `json:"truncatedSources"`
-	UnreadableEntries int   `json:"unreadableEntries"`
+	FilesListed    int   `json:"filesListed"`
+	FilesUnchanged int   `json:"filesUnchanged"`
+	FilesRead      int   `json:"filesRead"`
+	FilesRestarted int   `json:"filesRestarted"`
+	FilesRemoved   int   `json:"filesRemoved"`
+	FilesFailed    int   `json:"filesFailed"`
+	BytesRead      int64 `json:"bytesRead"`
+	SkippedLines   int   `json:"skippedLines"`
+	Sessions       int   `json:"sessions"`
+	Calls          int   `json:"calls"`
+	Spans          int   `json:"spans"`
+	// TruncatedSources names the session sources whose file listing stopped at Core's limit.
+	TruncatedSources  []string `json:"truncatedSources"`
+	UnreadableEntries int      `json:"unreadableEntries"`
 }
 
 // ByteRange is a range of bytes of a session file.
@@ -332,7 +440,10 @@ type RecordedSession struct {
 	Path      string `json:"path"`
 	// ReadBytes is how many bytes of Path the cache has read, where a read of the whole record
 	// ends.
-	ReadBytes       uint64 `json:"readBytes"`
+	ReadBytes uint64 `json:"readBytes"`
+	// Generation names the cache's reading of Path; Page takes it back, and answers Changed
+	// once the file was replaced and read again.
+	Generation      int64  `json:"generation,omitempty"`
 	FileCount       int    `json:"fileCount"`
 	ParentSessionID string `json:"parentSessionID,omitempty"`
 	Cwd             string `json:"cwd,omitempty"`
@@ -370,6 +481,10 @@ type SearchHit struct {
 	Range     ByteRange `json:"range"`
 	PluginID  string    `json:"pluginID"`
 	AgentID   string    `json:"agentID"`
+	// ReadBytes and Generation are those of Path, which may be a subagent file of the session:
+	// how much of it the cache has read, and the cache's reading of it, which Page takes back.
+	ReadBytes  uint64 `json:"readBytes,omitempty"`
+	Generation int64  `json:"generation,omitempty"`
 }
 
 // ReadResult is agentSessions.read's answer. Changed reports that the file no longer holds the
@@ -381,22 +496,60 @@ type ReadResult struct {
 	End      uint64            `json:"end"`
 }
 
-// RecordedMessage is one message of a recorded session.
-type RecordedMessage struct {
-	Role     string `json:"role"`
-	Text     string `json:"text"`
-	AtMs     int64  `json:"atMs,omitempty"`
-	ToolName string `json:"toolName,omitempty"`
+// RecordPage is a bounded whole-line window of a recorded session. Start and End are
+// cursors for Page; Size stays at the snapshot's ReadBytes while a conversation continues.
+type RecordPage struct {
+	Projection *ProjectionBatch  `json:"-"`
+	Restarted  bool              `json:"restarted,omitempty"`
+	Changed    bool              `json:"changed"`
+	TooLong    bool              `json:"tooLong"`
+	Start      uint64            `json:"start"`
+	End        uint64            `json:"end"`
+	Messages   []RecordedMessage `json:"messages"`
 }
 
-// StatsQuery is agentSessions.stats' payload. GroupBy is day, agent, model, session or cwd.
+// RecordedMessage is one message of a recorded session.
+// A tool message Page reads carries the live toolCall's details: a call and its result are
+// separate messages with the same ToolCallID, and Text holds the result's output.
+type RecordedMessage struct {
+	ID         string `json:"id,omitempty"`
+	Role       string `json:"role"`
+	Text       string `json:"text"`
+	AtMs       int64  `json:"atMs,omitempty"`
+	ToolName   string `json:"toolName,omitempty"`
+	ToolCallID string `json:"toolCallID,omitempty"`
+	Status     string `json:"status,omitempty"`
+	ToolKind   string `json:"toolKind,omitempty"`
+	Title      string `json:"title,omitempty"`
+	// Command is the command line an execute call runs; Title then says what it is for.
+	Command   string         `json:"command,omitempty"`
+	Locations []ToolLocation `json:"locations,omitempty"`
+}
+
+// StatsQuery is agentSessions.stats' payload. GroupBy is hour, day, agent, model, provider,
+// modelProvider, session, cwd or all (every call as one group, for the figures that do not add up
+// across groups). SplitBy, when set, splits each group further by agent, model, provider or
+// modelProvider and names the second key in Summary.Split.
+//
+// Models and Providers keep the calls of those names; the empty name stands for the calls that
+// name none. Failed keeps only failed calls when true and only successful ones when false. Search
+// keeps the calls whose model, provider, agent, session or directory contains every word of it.
+// Detail adds each group's median output speed and average first-token time. HourAnchorMs aligns
+// the hours of GroupBy "hour".
 type StatsQuery struct {
 	Agents           []string `json:"agents,omitempty"`
 	SessionID        string   `json:"sessionID,omitempty"`
 	SinceMs          int64    `json:"sinceMs,omitempty"`
 	UntilMs          int64    `json:"untilMs,omitempty"`
 	GroupBy          string   `json:"groupBy"`
+	SplitBy          string   `json:"splitBy,omitempty"`
 	UTCOffsetSeconds int      `json:"utcOffsetSeconds"`
+	HourAnchorMs     int64    `json:"hourAnchorMs,omitempty"`
+	Models           []string `json:"models,omitempty"`
+	Providers        []string `json:"providers,omitempty"`
+	Failed           *bool    `json:"failed,omitempty"`
+	Search           string   `json:"search,omitempty"`
+	Detail           bool     `json:"detail,omitempty"`
 }
 
 // Stats is agentSessions.stats' answer. Speeds ranks the models of the same calls by median
@@ -416,9 +569,12 @@ type SpeedRank struct {
 	LowerBound            bool    `json:"lowerBound,omitempty"`
 }
 
-// Summary is the usage of one group of calls.
+// Summary is the usage of one group of calls. Split is the second key of a query that split its
+// groups; Speed and FirstToken are there for a query that asked for detail, when a call of the group
+// has them.
 type Summary struct {
 	Key             GroupKey   `json:"key"`
+	Split           *GroupKey  `json:"split,omitempty"`
 	Calls           uint64     `json:"calls"`
 	FailedCalls     uint64     `json:"failedCalls"`
 	CompactionCalls uint64     `json:"compactionCalls"`
@@ -427,14 +583,37 @@ type Summary struct {
 	Cost            *CostTotal `json:"cost,omitempty"`
 	FirstStartedAt  int64      `json:"firstStartedAtMs"`
 	LastStartedAt   int64      `json:"lastStartedAtMs"`
+	// Speed is the median output speed of the group's calls that have one, over those with enough
+	// output to rank.
+	Speed *SpeedSummary `json:"speed,omitempty"`
+	// FirstToken is the average wait for the first token of the group's successful calls that
+	// report it.
+	FirstToken *FirstTokenSummary `json:"firstToken,omitempty"`
 }
 
-// GroupKey names the group a summary covers; Kind is day, agent, model, session or cwd.
+// SpeedSummary is the median output speed of a group, over Calls calls. LowerBound says a call whose
+// first-token time is unknown is among them, so the median may be low.
+type SpeedSummary struct {
+	Calls                 uint64  `json:"calls"`
+	MedianTokensPerSecond float64 `json:"medianTokensPerSecond"`
+	LowerBound            bool    `json:"lowerBound,omitempty"`
+}
+
+// FirstTokenSummary is the average wait for the first output token of a group, over Calls calls.
+type FirstTokenSummary struct {
+	Calls     uint64  `json:"calls"`
+	AverageMs float64 `json:"averageMs"`
+}
+
+// GroupKey names the group a summary covers; Kind is hour, day, agent, model, provider,
+// modelProvider, session, cwd or all. A model or provider a call does not name is the empty string.
 type GroupKey struct {
 	Kind      string `json:"kind"`
 	Date      string `json:"date,omitempty"`
+	StartMs   int64  `json:"startMs,omitempty"`
 	Agent     string `json:"agent,omitempty"`
 	Model     string `json:"model,omitempty"`
+	Provider  string `json:"provider,omitempty"`
 	SessionID string `json:"sessionID,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
 }
@@ -455,4 +634,35 @@ type RateSnapshot struct {
 	Plan     string       `json:"plan,omitempty"`
 	PluginID string       `json:"pluginID"`
 	AgentID  string       `json:"agentID"`
+}
+
+// UnmarshalJSON decodes one Core session event. Event is one flat struct for every kind, and
+// "steering" and "questions" mean different things by kind: an interactionState event carries
+// the pending steering input and the open question requests, an interactionCapabilities event
+// carries two booleans, and a questionRequested event carries the questions of one request.
+// Only interactionState fills Steering and Questions; decoding the others into those fields
+// would fail the whole waitEvents batch, and the same batch is read again on every retry.
+// Note: .agents/notes/implemented/bug-fix/2026-12-02-agent-event-fields-decoded-by-kind.md
+func (e *Event) UnmarshalJSON(data []byte) error {
+	type fields Event
+	decoded := struct {
+		*fields
+		Steering  json.RawMessage `json:"steering"`
+		Questions json.RawMessage `json:"questions"`
+	}{fields: (*fields)(e)}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if e.Kind != "interactionState" {
+		return nil
+	}
+	if len(decoded.Steering) > 0 {
+		if err := json.Unmarshal(decoded.Steering, &e.Steering); err != nil {
+			return err
+		}
+	}
+	if len(decoded.Questions) > 0 {
+		return json.Unmarshal(decoded.Questions, &e.Questions)
+	}
+	return nil
 }

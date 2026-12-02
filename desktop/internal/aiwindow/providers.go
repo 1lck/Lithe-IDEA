@@ -1,0 +1,553 @@
+package aiwindow
+
+import (
+	"context"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/ui"
+)
+
+// The limits of a provider change, as agentProviders.apply checks them.
+const (
+	maxProviderIDBytes = 128
+	maxProtocolBytes   = 64
+	maxVariableBytes   = 128
+	maxEndpointBytes   = 2048
+	maxValueRunes      = 128
+)
+
+// providersModel is the state of the Providers page: what each agent's plugin read of the model,
+// the providers, the profiles and the account its CLI uses; the requests of the last 30 days by
+// provider and by model and provider, both split by agent; the providers whose models are open;
+// the changes still running; and the open dialogs.
+type providersModel struct {
+	loadState
+	view agents.ProvidersView
+	// byProvider and byModel are Core's sums of the requests: by provider, and by model and
+	// provider, each split by agent. The page puts them on the providers the agents configure.
+	byProvider, byModel statsPage
+	// open says, by usage key (see usageKey), that a provider's models are listed.
+	open map[string]bool
+	// pending counts the changes still running by the item they change.
+	pending map[string]int
+	// notice is the code of the latest change that failed.
+	notice string
+	// toasts are the toasts of changes that succeeded and wait for the next read, by agent.
+	toasts map[string]string
+	// wanted is what a change of a provider's switch still running asks for, by item (see
+	// providerItem): the switch shows it until the change ends.
+	wanted map[string]bool
+
+	edit providerDialog
+	pick valueDialog
+}
+
+// providerDialog adds a provider to an agent or edits one. The key the user types lives here and
+// in the one change that sends it, nowhere else: it is dropped once the dialog is saved or closed,
+// and an edit never shows the key already set, only that there is one.
+type providerDialog struct {
+	open  bool
+	agent string
+	// editing is the ID of the provider edited, empty for a new one.
+	editing                                  string
+	id, name, baseURL, protocol, keyVariable string
+	// keptByLithe says Lithe keeps the agent's list of providers: the dialog then asks for the
+	// model kept with the provider, and a new one needs its endpoint.
+	keptByLithe bool
+	model       string
+	// key is the key typed, empty to leave the key as it is; keySet says the provider edited has
+	// one; clearKey removes it.
+	key              string
+	keySet, clearKey bool
+	// enabled is the provider's switch as read, which an edit keeps; nil when it has none.
+	enabled *bool
+	// problem is the i18n key of what keeps the provider from being saved.
+	problem string
+}
+
+// valueDialog sets the model, the provider or the profile an agent's CLI uses, by op.
+type valueDialog struct {
+	open      bool
+	agent, op string
+	// value is the model typed, or the provider's ID or the profile's name chosen.
+	value   string
+	problem string
+}
+
+// busy says a change of item is still running.
+func (p *providersModel) busy(item string) bool { return p.pending[item] > 0 }
+
+// usageLoading says a read of the requests is still running.
+func (p *providersModel) usageLoading() bool { return p.byProvider.loading || p.byModel.loading }
+
+// forgetStats drops the requests the page read, and those a read still running would deliver:
+// both are of records Core forgot.
+func (p *providersModel) forgetStats() {
+	p.byProvider.forgetStats()
+	p.byModel.forgetStats()
+}
+
+// providersAgent is what the plugin of the agent of key reported, and whether it reported.
+func (p *providersModel) providersAgent(key string) (agents.ProvidersAgent, bool) {
+	for _, agent := range p.view.Agents {
+		if agent.Agent == key {
+			return agent, true
+		}
+	}
+	return agents.ProvidersAgent{}, false
+}
+
+// loadProviders reads what the Providers page shows: the agents' providers and the requests that
+// went to them. Each is read unless it is read already.
+func (m *Model) loadProviders(again bool) {
+	p := &m.providers
+	if again || (!p.loaded && !p.loading) {
+		m.readProviders()
+	}
+	if again || (!p.byProvider.loaded && !p.byProvider.loading) {
+		m.loadStatsPage(&p.byProvider, "provider", "agent")
+		m.loadStatsPage(&p.byModel, "modelProvider", "agent")
+	}
+}
+
+// readProviders reads the agents' models, providers, profiles and accounts. The toasts of the
+// changes that waited for it say whether Core now keeps a backup of the configuration before.
+func (m *Model) readProviders() {
+	p := &m.providers
+	p.begin()
+	load(m, &p.seq, "agentProviders.read", m.opts.Source.ReadProviders, func(view agents.ProvidersView, err error) {
+		p.finish(err)
+		if err == nil {
+			p.view = view
+		}
+		for agent, title := range p.toasts {
+			body := ""
+			if owner, ok := p.providersAgent(agent); err == nil && ok && owner.Backup != nil {
+				body = i18n.Shared(m.lang(), "desktop.aiWindow.providers.backedUp")
+			}
+			m.toaster.Show(title, body, ui.ToastSuccess)
+		}
+		p.toasts = nil
+	})
+}
+
+// hasBackup says Core keeps a backup of the configuration of the agent of key, as last read.
+func (p *providersModel) hasBackup(key string) bool {
+	agent, ok := p.providersAgent(key)
+	return ok && agent.Backup != nil
+}
+
+// switchOn is what the switch of item shows: on, what the plugin read, except while a change of
+// item still runs, when it is what the change asks for.
+func (p *providersModel) switchOn(item string, on bool) bool {
+	if wanted, ok := p.wanted[item]; ok && p.busy(item) {
+		return wanted
+	}
+	return on
+}
+
+// toggleProvider opens a provider's models or closes them.
+func (p *providersModel) toggleProvider(key string) {
+	if p.open == nil {
+		p.open = map[string]bool{}
+	}
+	p.open[key] = !p.open[key]
+}
+
+// applyProvider makes one change to an agent's providers, model or profile in the background with
+// item marked busy, then reads the providers again. Success says so in a toast; the first change
+// of a configuration Core did not back up yet waits for the read, so that its toast can say the
+// configuration before is kept. A failure shows its code over the page.
+func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) {
+	p := &m.providers
+	p.run(m, item, "agentProviders.apply", func(ctx context.Context, source Source) error {
+		_, err := source.ApplyProviders(ctx, agent, change)
+		return err
+	}, func() {
+		m.record("aiWindow.providers." + change.Op)
+		title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.providersAgentName(agent)})
+		if p.hasBackup(agent) {
+			m.written(title)
+			return
+		}
+		if p.toasts == nil {
+			p.toasts = map[string]string{}
+		}
+		p.toasts[agent] = title
+	})
+}
+
+// askRestoreProviders asks before it puts back the configuration Core backed up before Lithe
+// changed the agent's. When the configuration changed again since, the question says those
+// changes go, and the restore lets Core replace them; Core keeps them in another backup.
+func (m *Model) askRestoreProviders(agent string) {
+	owner, ok := m.providers.providersAgent(agent)
+	if !ok || owner.Backup == nil {
+		return
+	}
+	lang := m.lang()
+	text := i18n.Shared(lang, "desktop.aiWindow.providers.restoreText")
+	discard := owner.Backup.ModifiedSince
+	if discard {
+		text = i18n.Shared(lang, "desktop.aiWindow.providers.restoreTextModified")
+	}
+	m.ask(i18n.SharedFormat(lang, "desktop.aiWindow.providers.restoreTitle", map[string]string{"agent": m.providersAgentName(agent)}), text,
+		i18n.Shared(lang, "desktop.aiWindow.providers.restore"), func() { m.restoreProviders(agent, discard) })
+}
+
+// restoreProviders puts back the agent's configuration from Core's backup, then reads the
+// providers again.
+func (m *Model) restoreProviders(agent string, discardLaterChanges bool) {
+	p := &m.providers
+	p.run(m, restoreItem(agent), "agentProviders.restore", func(ctx context.Context, source Source) error {
+		return source.RestoreProviders(ctx, agent, discardLaterChanges)
+	}, func() {
+		m.record("aiWindow.providers.restore")
+		m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.providers.restored", map[string]string{"agent": m.providersAgentName(agent)}))
+	})
+}
+
+// run makes a change in the background with item marked busy, then reads the providers again. A
+// failure shows its code over the page; done runs on success, on the window thread.
+func (p *providersModel) run(m *Model, item, operation string, change func(context.Context, Source) error, done func()) {
+	if p.pending == nil {
+		p.pending = map[string]int{}
+	}
+	p.pending[item]++
+	p.notice = ""
+	parent, source := m.ctx, m.opts.Source
+	m.spawn(func() {
+		ctx, cancel := context.WithTimeout(parent, callTimeout)
+		err := change(ctx, source)
+		cancel()
+		m.post(func() {
+			if p.pending[item]--; p.pending[item] <= 0 {
+				delete(p.pending, item)
+				delete(p.wanted, item)
+			}
+			if err != nil {
+				m.failed(operation, err)
+				p.notice = errorCode(err)
+			} else {
+				done()
+			}
+			m.readProviders()
+		})
+	})
+}
+
+// restoreItem names the restore of agent's configuration among the changes still running.
+func restoreItem(agent string) string { return agent + "\x00restore" }
+
+// providersAgentName is the name of the agent of key: the catalog's, else the one its plugin
+// reported.
+func (m *Model) providersAgentName(key string) string {
+	if agent, ok := m.agent(key); ok && agent.Name != "" {
+		return agent.Name
+	}
+	if agent, ok := m.providers.providersAgent(key); ok && agent.DisplayName != "" {
+		return agent.DisplayName
+	}
+	return key
+}
+
+// openProvider opens the provider dialog on the provider of agent whose ID is id, or on a new one
+// when id is empty.
+func (m *Model) openProvider(agent, id string) {
+	d := providerDialog{open: true, agent: agent}
+	owner, ok := m.providers.providersAgent(agent)
+	d.keptByLithe = ok && owner.KeptByLithe()
+	if ok && id != "" {
+		for _, provider := range owner.Providers {
+			if provider.ID == id {
+				d.editing, d.id, d.name = id, provider.ID, provider.Name
+				d.baseURL, d.protocol, d.keyVariable, d.enabled = provider.BaseURL, provider.Protocol, provider.KeyVariable, provider.Enabled
+				d.model, d.keySet = provider.Model, provider.KeySet
+			}
+		}
+	}
+	m.providers.edit = d
+}
+
+// saveProvider checks the provider dialog as Core would and, when it passes, adds or updates the
+// provider.
+func (m *Model) saveProvider() {
+	p := &m.providers
+	d := &p.edit
+	change, problem := d.change()
+	if problem == "" && d.editing == "" {
+		if owner, ok := p.providersAgent(d.agent); ok {
+			for _, provider := range owner.Providers {
+				if provider.ID == change.Provider.ID {
+					problem = "desktop.aiWindow.providers.problem.idTaken"
+				}
+			}
+		}
+	}
+	if d.problem = problem; problem != "" {
+		return
+	}
+	d.open = false
+	d.forgetKey()
+	m.applyProvider(d.agent, providerItem(d.agent, change.Provider.ID), change)
+}
+
+// forgetKey drops the key typed in the dialog.
+func (d *providerDialog) forgetKey() { d.key, d.clearKey = "", false }
+
+// maxKeyBytes is the longest key Core takes.
+const maxKeyBytes = 1024
+
+// change is the addition or the update the dialog holds, with the key typed, and the i18n key of
+// the first field Core would refuse.
+func (d *providerDialog) change() (agents.ProviderChange, string) {
+	input := agents.ProviderInput{
+		ID: strings.TrimSpace(d.id), Name: strings.TrimSpace(d.name), BaseURL: strings.TrimSpace(d.baseURL),
+		Protocol: strings.TrimSpace(d.protocol), KeyVariable: strings.TrimSpace(d.keyVariable), Enabled: d.enabled,
+	}
+	if d.keptByLithe {
+		input.Model = strings.TrimSpace(d.model)
+	}
+	change := agents.ProviderChange{Op: agents.ProviderOpAdd, Provider: &input, Key: strings.TrimSpace(d.key)}
+	if d.editing != "" {
+		input.ID = d.editing
+		change.Op = agents.ProviderOpUpdate
+		change.ClearKey = d.clearKey && change.Key == ""
+	}
+	switch {
+	case !isProviderID(input.ID):
+		return change, "desktop.aiWindow.providers.problem.id"
+	case !isValueName(input.Name):
+		return change, "desktop.aiWindow.providers.problem.name"
+	case input.BaseURL == "" && d.keptByLithe && d.editing == "":
+		return change, "desktop.aiWindow.providers.problem.baseUrlRequired"
+	case input.BaseURL != "" && !isEndpoint(input.BaseURL):
+		return change, "desktop.aiWindow.providers.problem.baseUrl"
+	case input.Protocol != "" && !isProtocol(input.Protocol):
+		return change, "desktop.aiWindow.providers.problem.protocol"
+	case input.Model != "" && !isValueName(input.Model):
+		return change, "desktop.aiWindow.providers.problem.model"
+	case !isKey(change.Key):
+		return change, "desktop.aiWindow.providers.problem.key"
+	case input.KeyVariable != "" && !isVariableName(input.KeyVariable):
+		return change, "desktop.aiWindow.providers.problem.keyVariable"
+	}
+	return change, ""
+}
+
+// isKey says Core takes key: empty to leave the key as it is, else at most maxKeyBytes without
+// control characters or line breaks.
+func isKey(key string) bool {
+	return len(key) <= maxKeyBytes && strings.IndexFunc(key, unicode.IsControl) < 0
+}
+
+// askRemoveProvider asks before it removes a provider from an agent's file.
+func (m *Model) askRemoveProvider(agent, id, name string) {
+	lang := m.lang()
+	m.ask(i18n.SharedFormat(lang, "desktop.aiWindow.providers.removeTitle", map[string]string{"name": name}),
+		i18n.SharedFormat(lang, "desktop.aiWindow.providers.removeText", map[string]string{"agent": m.providersAgentName(agent)}),
+		i18n.Shared(lang, "desktop.aiWindow.library.remove"), func() {
+			m.applyProvider(agent, providerItem(agent, id), agents.ProviderChange{Op: agents.ProviderOpRemove, ID: id})
+		})
+}
+
+// setProviderEnabled turns a provider of an agent on or off.
+func (m *Model) setProviderEnabled(agent, id string, enabled bool) {
+	if m.providers.wanted == nil {
+		m.providers.wanted = map[string]bool{}
+	}
+	m.providers.wanted[providerItem(agent, id)] = enabled
+	m.applyProvider(agent, providerItem(agent, id), agents.ProviderChange{Op: agents.ProviderOpSetEnabled, ID: id, Enabled: &enabled})
+}
+
+// openValue opens the dialog that sets what op sets for agent, on the value its CLI uses now.
+func (m *Model) openValue(agent, op string) {
+	d := valueDialog{open: true, agent: agent, op: op}
+	if owner, ok := m.providers.providersAgent(agent); ok {
+		switch {
+		case op == agents.ProviderOpSetModel && owner.Model != nil:
+			d.value = owner.Model.ID
+		case op == agents.ProviderOpSetCurrent && owner.Provider != nil:
+			d.value = owner.Provider.ID
+		case op == agents.ProviderOpSetProfile && owner.Profile != nil:
+			d.value = owner.Profile.Name
+		}
+	}
+	m.providers.pick = d
+}
+
+// saveValue sets the model, the provider or the profile the value dialog holds.
+func (m *Model) saveValue() {
+	d := &m.providers.pick
+	value := strings.TrimSpace(d.value)
+	change := agents.ProviderChange{Op: d.op}
+	switch d.op {
+	case agents.ProviderOpSetModel:
+		if !isValueName(value) {
+			d.problem = "desktop.aiWindow.providers.problem.model"
+			return
+		}
+		change.Model = value
+	case agents.ProviderOpSetCurrent:
+		if !isProviderID(value) {
+			d.problem = "desktop.aiWindow.providers.problem.choose"
+			return
+		}
+		change.ID = value
+	case agents.ProviderOpSetProfile:
+		if !isValueName(value) {
+			d.problem = "desktop.aiWindow.providers.problem.choose"
+			return
+		}
+		change.Name = value
+	default:
+		return
+	}
+	d.problem, d.open = "", false
+	m.applyProvider(d.agent, d.agent+"\x00"+d.op, change)
+}
+
+// providerItem names the provider of agent whose ID is id among the changes still running.
+func providerItem(agent, id string) string { return agent + "\x00provider\x00" + id }
+
+// isProviderID says id is a provider ID Core takes: ASCII letters, digits, "-", "_" and ".", 1 to
+// 128 bytes.
+func isProviderID(id string) bool {
+	return id != "" && len(id) <= maxProviderIDBytes && strings.IndexFunc(id, func(r rune) bool {
+		return !isASCIIAlnum(r) && r != '-' && r != '_' && r != '.'
+	}) < 0
+}
+
+// isProtocol says protocol is a protocol name Core takes: ASCII letters, digits, "-", "_", "." and
+// "+", 1 to 64 bytes.
+func isProtocol(protocol string) bool {
+	return protocol != "" && len(protocol) <= maxProtocolBytes && strings.IndexFunc(protocol, func(r rune) bool {
+		return !isASCIIAlnum(r) && r != '-' && r != '_' && r != '.' && r != '+'
+	}) < 0
+}
+
+// isVariableName says name is an environment variable name: an ASCII letter or "_", then ASCII
+// letters, digits and "_", at most 128 bytes.
+func isVariableName(name string) bool {
+	if name == "" || len(name) > maxVariableBytes || (name[0] >= '0' && name[0] <= '9') {
+		return false
+	}
+	return strings.IndexFunc(name, func(r rune) bool { return !isASCIIAlnum(r) && r != '_' }) < 0
+}
+
+// isValueName says name is a display name, a model or a profile Core takes: 1 to 128 characters
+// without a control character and without spaces at either end.
+func isValueName(name string) bool {
+	if name == "" || utf8.RuneCountInString(name) > maxValueRunes || strings.TrimSpace(name) != name {
+		return false
+	}
+	return strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+// isEndpoint says url is an endpoint Core takes: http or https with a host, without a user, a
+// password, a query, a fragment or a space, at most 2048 bytes.
+func isEndpoint(url string) bool {
+	if len(url) > maxEndpointBytes || strings.IndexFunc(url, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.IsSpace(r) || r == '?' || r == '#'
+	}) >= 0 {
+		return false
+	}
+	rest, ok := strings.CutPrefix(url, "https://")
+	if !ok {
+		if rest, ok = strings.CutPrefix(url, "http://"); !ok {
+			return false
+		}
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	host := authority
+	if v6, ok := strings.CutPrefix(authority, "["); ok {
+		host, _, _ = strings.Cut(v6, "]")
+	} else {
+		host, _, _ = strings.Cut(authority, ":")
+	}
+	return !strings.Contains(authority, "@") && host != ""
+}
+
+func isASCIIAlnum(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+}
+
+// providerUsage is what the recorded requests of the last 30 days used through one provider of
+// one agent, as Core summed them, with the provider's models.
+type providerUsage struct {
+	summary agents.Summary
+	models  []agents.Summary
+}
+
+// usageKey names the requests of one agent through one provider, as the recorded requests name it.
+func usageKey(agent, provider string) string { return agent + "\x00" + provider }
+
+// usageOf is the requests of agent through provider, matched by the provider's ID or name, as Core
+// split them by agent; ok is false when none went there.
+func (p *providersModel) usageOf(agent string, provider agents.ModelProvider) (providerUsage, bool) {
+	for _, name := range []string{provider.ID, provider.Name} {
+		if name == "" {
+			continue
+		}
+		if usage, ok := p.usageNamed(agent, name); ok {
+			return usage, true
+		}
+	}
+	return providerUsage{}, false
+}
+
+// usageNamed is the requests of agent through the provider the records name name.
+func (p *providersModel) usageNamed(agent, name string) (providerUsage, bool) {
+	for _, summary := range p.byProvider.summaries {
+		if summary.Key.Provider != name || summary.Split == nil || summary.Split.Agent != agent {
+			continue
+		}
+		usage := providerUsage{summary: summary}
+		for _, model := range p.byModel.summaries {
+			if model.Key.Provider == name && model.Split != nil && model.Split.Agent == agent {
+				usage.models = append(usage.models, model)
+			}
+		}
+		return usage, true
+	}
+	return providerUsage{}, false
+}
+
+// unmatchedUsage is the requests of the last 30 days that went to a provider no agent reports, or
+// that an agent whose plugin reports no providers made, in the order Core answered them.
+func (p *providersModel) unmatchedUsage() []providerUsage {
+	var unmatched []providerUsage
+	for _, summary := range p.byProvider.summaries {
+		agent := ""
+		if summary.Split != nil {
+			agent = summary.Split.Agent
+		}
+		if p.configures(agent, summary.Key.Provider) {
+			continue
+		}
+		usage, _ := p.usageNamed(agent, summary.Key.Provider)
+		if usage.summary.Key.Kind == "" {
+			usage.summary = summary
+		}
+		unmatched = append(unmatched, usage)
+	}
+	return unmatched
+}
+
+// configures says the plugin of agent reports a provider the records name name, by its ID or name.
+func (p *providersModel) configures(agent, name string) bool {
+	owner, ok := p.providersAgent(agent)
+	if !ok || name == "" {
+		return false
+	}
+	for _, provider := range owner.Providers {
+		if provider.ID == name || provider.Name == name {
+			return true
+		}
+	}
+	return false
+}

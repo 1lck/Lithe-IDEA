@@ -174,3 +174,104 @@ func TestWindowsBatchScriptCommandHomesAndProbe(t *testing.T) {
 		t.Fatalf("home = %v, want %s", snapshot.Tools[0].Effective.Home, canonical(t, home))
 	}
 }
+
+func TestExecutableLayoutHomePreservesFilesystemRoots(t *testing.T) {
+	tests := []struct {
+		name       string
+		executable string
+		layout     string
+		home       string
+	}{
+		{name: "drive root native executable", executable: `D:\bin\tool.exe`, layout: "bin/tool.exe", home: `D:\`},
+		{name: "drive root batch shim", executable: `D:\tool.cmd`, layout: "tool.cmd", home: `D:\`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			home, ok := executableLayoutHome(test.executable, []core.ToolchainExecutableLayout{{Path: test.layout, Platforms: []string{"windows"}}}, "windows", false)
+			if !ok || home != test.home {
+				t.Fatalf("home = %q, %v; want %q", home, ok, test.home)
+			}
+		})
+	}
+}
+
+func TestFixedExecutableInputResolvesInstallationHome(t *testing.T) {
+	tests := []struct {
+		name     string
+		layout   string
+		argument string
+		prepare  func(t *testing.T, home string) string
+		version  string
+	}{
+		{
+			name:     "batch shim",
+			layout:   "fictional-tool.cmd",
+			argument: "--version",
+			prepare: func(t *testing.T, home string) string {
+				t.Helper()
+				path := filepath.Join(home, "fictional-tool.cmd")
+				if err := os.WriteFile(path, []byte("@echo off\r\nif \"%~1\"==\"--version\" (\r\n  echo 11.12.1\r\n  exit /b 0\r\n)\r\nexit /b 1\r\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return path
+			},
+			version: "11.12.1",
+		},
+		{
+			name:     "native executable",
+			layout:   "bin/" + nativeToolchainCommand + ".exe",
+			argument: "-version",
+			prepare: func(t *testing.T, home string) string {
+				t.Helper()
+				bin := filepath.Join(home, "bin")
+				if err := os.MkdirAll(bin, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(bin, nativeToolchainCommand+".exe")
+				copyNativeToolchain(t, path)
+				t.Setenv(nativeToolchainHelper, "1")
+				return path
+			},
+			version: "8.0.1",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "Fictional Tool")
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			executable := test.prepare(t, home)
+			manifest := json.RawMessage(fmt.Sprintf(`{
+  "schemaVersion":0,"id":"dev.lithe.test.fixed-tool","displayName":"Fixed Tool",
+  "version":"1.0.0","pluginAPIVersion":0,"requires":{"toolDefinitions":0},
+  "vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+  "permissions":[],"toolDefinitions":[{
+    "id":"fictional-tool","displayName":"Fictional Tool",
+    "executableLayouts":[{"path":%q,"platforms":["windows"]}],
+    "executables":[
+      {"id":"shell","kind":"command","command":"fictional-tool"},
+      {"id":"detected","kind":"toolchain","scope":"installed"}
+    ],
+    "version":{"arguments":[%q],"pattern":"(\\d+(?:\\.\\d+)*)"},
+    "commands":["fictional-tool"],
+    "launch":["${executable}","${arguments}"]
+  }]
+}`, test.layout, test.argument))
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			selection, err := Resolve(ctx, core.NewClient(), t.TempDir(), ".", "fictional-tool", "", &Fixed{Home: executable}, []json.RawMessage{manifest}, Options{
+				GlobalRoot: filepath.Join(t.TempDir(), "Lithe data"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if selection.Home == nil || canonical(t, home) != filepath.Clean(*selection.Home) {
+				t.Fatalf("home = %v, want %s", selection.Home, canonical(t, home))
+			}
+			if selection.Version != test.version {
+				t.Fatalf("version = %q, want %s", selection.Version, test.version)
+			}
+		})
+	}
+}

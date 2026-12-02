@@ -8,7 +8,7 @@ import (
 )
 
 // BenchmarkEditorSyntaxCandidates measures an edit, incremental catch-up and the background
-// snapshot consumed by pairing/indent guides even with both rainbow color switches off.
+// viewport snapshot consumed by pairing/indent guides even with both rainbow color switches off.
 func BenchmarkEditorSyntaxCandidates(b *testing.B) {
 	runKinds(b, []editorperf.Size{editorperf.Small(), {Name: "1MiB", Bytes: RainbowBracketMaxBytes}}, func(b *testing.B, kind editorperf.Kind, s *Syntax, text rope.Rope) {
 		// The shared generator may finish its last line past the requested byte count.
@@ -18,6 +18,7 @@ func BenchmarkEditorSyntaxCandidates(b *testing.B) {
 		}
 		h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1, CollectCandidates: true}, false)
 		b.Cleanup(h.Close)
+		h.Prepare(0, viewportLines-1)
 		drain(b, h)
 		// Editing the same early line at both sizes keeps the tokenization work comparable.
 		at := text.LineEnd(viewportLines/2) - 1

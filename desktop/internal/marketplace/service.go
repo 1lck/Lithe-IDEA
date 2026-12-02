@@ -9,8 +9,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
@@ -54,6 +56,15 @@ type Service struct {
 	// from its canonical URL.
 	latest   CommitLookup
 	fallback func(context.Context, error)
+
+	mirror         MirrorOptions
+	mirrorMu       sync.RWMutex
+	resolvedOrigin string
+	iconMirrors    map[string]string
+	// icons is the disk cache ReadIcon uses; the zero value disables it. iconFallback receives
+	// the cache's failures and fallbacks.
+	icons        IconCache
+	iconFallback func(context.Context, error)
 }
 
 // New creates a marketplace service. A nil client uses Go's default transport;
@@ -124,8 +135,7 @@ func (s *Service) Fetch(ctx context.Context, input string, kind core.Marketplace
 	if err != nil {
 		return Snapshot{}, err
 	}
-	pinned := s.pin(ctx, input, source)
-	data, atCommit, err := s.fetchPinnedVersion(ctx, source.IndexURL, pinnedIndex(pinned))
+	data, deltasURL, err := s.fetchIndexData(ctx, input, source)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -133,15 +143,90 @@ func (s *Service) Fetch(ctx context.Context, input string, kind core.Marketplace
 	if err != nil {
 		return Snapshot{}, err
 	}
-	deltasURL := source.DeltasURL
-	if atCommit {
-		deltasURL = pinned.DeltasURL
+	if input == CommunityRepositoryURL {
+		s.rememberIcons(index.Plugins)
 	}
 	for i := range index.Plugins {
 		index.Plugins[i].MarketplaceIndexURL = source.IndexURL
 		index.Plugins[i].MarketplaceDeltasURL = deltasURL
 	}
 	return Snapshot{Source: source, Index: index}, nil
+}
+
+func (s *Service) fetchIndexData(ctx context.Context, input string, source core.MarketplaceSource) ([]byte, string, error) {
+	if input == CommunityRepositoryURL && s.mirror.Enabled {
+		return s.fetchCommunityIndexData(ctx, input, source)
+	}
+	pinned := s.pin(ctx, input, source)
+	data, atCommit, err := s.fetchPinnedVersion(ctx, source.IndexURL, pinnedIndex(pinned))
+	if err != nil {
+		return nil, "", err
+	}
+	deltasURL := source.DeltasURL
+	if atCommit {
+		deltasURL = pinned.DeltasURL
+	}
+	return data, deltasURL, nil
+}
+
+type communityIndexFetch struct {
+	data      []byte
+	deltasURL string
+}
+
+func (s *Service) fetchCommunityIndexData(ctx context.Context, input string, source core.MarketplaceSource) ([]byte, string, error) {
+	fetchGitHub := func(callCtx context.Context) (communityIndexFetch, error) {
+		pinned := s.pin(callCtx, input, source)
+		data, atCommit, err := s.fetchPinnedVersion(callCtx, source.IndexURL, pinnedIndex(pinned))
+		if err != nil {
+			return communityIndexFetch{}, err
+		}
+		deltasURL := source.DeltasURL
+		if atCommit {
+			deltasURL = pinned.DeltasURL
+		}
+		return communityIndexFetch{data: data, deltasURL: deltasURL}, nil
+	}
+	fetchCNB := func(callCtx context.Context) (communityIndexFetch, error) {
+		data, _, err := s.fetchJSON(callCtx, CNBCommunityIndexURL)
+		if err != nil {
+			return communityIndexFetch{}, err
+		}
+		return communityIndexFetch{data: data, deltasURL: CNBCommunityDeltasURL}, nil
+	}
+
+	mode, _ := s.mirrorPolicy()
+	switch mode {
+	case buildinfo.DownloadSourceGitHub:
+		res, err := fetchGitHub(ctx)
+		if err == nil {
+			s.setResolvedOrigin(buildinfo.DownloadSourceGitHub)
+		}
+		return res.data, res.deltasURL, err
+	case buildinfo.DownloadSourceCNB:
+		res, err := fetchCNB(ctx)
+		if err == nil {
+			s.setResolvedOrigin(buildinfo.DownloadSourceCNB)
+			return res.data, res.deltasURL, nil
+		}
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		s.reportFallback(ctx, fmt.Errorf("read %s: %w", CNBCommunityIndexURL, err))
+		res, ghErr := fetchGitHub(ctx)
+		if ghErr != nil {
+			return nil, "", errors.Join(err, ghErr)
+		}
+		s.setResolvedOrigin(buildinfo.DownloadSourceGitHub)
+		return res.data, res.deltasURL, nil
+	default:
+		origin, res, err := raceMirrorFetch(ctx, fetchGitHub, fetchCNB, s.reportFallback)
+		if err != nil {
+			return nil, "", err
+		}
+		s.setResolvedOrigin(origin)
+		return res.data, res.deltasURL, nil
+	}
 }
 
 // FetchRecommendationBundle downloads the companion recommendations file first and returns
@@ -153,6 +238,9 @@ func (s *Service) FetchRecommendationBundle(ctx context.Context, input string, k
 	}
 	if source.RecommendationsURL == "" {
 		return RecommendationBundle{}, false, nil
+	}
+	if input == CommunityRepositoryURL && s.mirror.Enabled {
+		return s.fetchCommunityRecommendationBundle(ctx, input, source, kind)
 	}
 	pinned := s.pin(ctx, input, source)
 	recBody, err := s.fetchPinned(ctx, source.RecommendationsURL, pinnedRecommendations(pinned))
@@ -174,6 +262,83 @@ func (s *Service) FetchRecommendationBundle(ctx context.Context, input string, k
 	}, true, nil
 }
 
+type communityRecFetch struct {
+	found bool
+	index []byte
+	recs  []byte
+}
+
+func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input string, source core.MarketplaceSource, kind core.MarketplaceSourceKind) (RecommendationBundle, bool, error) {
+	fetchGitHub := func(callCtx context.Context) (communityRecFetch, error) {
+		pinned := s.pin(callCtx, input, source)
+		recBody, err := s.fetchPinned(callCtx, source.RecommendationsURL, pinnedRecommendations(pinned))
+		if err != nil {
+			if err == httpStatusError(http.StatusNotFound) {
+				return communityRecFetch{found: false}, nil
+			}
+			return communityRecFetch{}, err
+		}
+		indexBody, err := s.fetchPinned(callCtx, source.IndexURL, pinnedIndex(pinned))
+		if err != nil {
+			return communityRecFetch{}, err
+		}
+		return communityRecFetch{found: true, index: indexBody, recs: recBody}, nil
+	}
+	fetchCNB := func(callCtx context.Context) (communityRecFetch, error) {
+		recBody, _, err := s.fetchJSON(callCtx, CNBCommunityRecommendationsURL)
+		if err != nil {
+			if err == httpStatusError(http.StatusNotFound) {
+				return communityRecFetch{found: false}, nil
+			}
+			return communityRecFetch{}, err
+		}
+		indexBody, _, err := s.fetchJSON(callCtx, CNBCommunityIndexURL)
+		if err != nil {
+			return communityRecFetch{}, err
+		}
+		return communityRecFetch{found: true, index: indexBody, recs: recBody}, nil
+	}
+
+	var origin string
+	var res communityRecFetch
+	var err error
+	mode, _ := s.mirrorPolicy()
+	switch mode {
+	case buildinfo.DownloadSourceGitHub:
+		origin = buildinfo.DownloadSourceGitHub
+		res, err = fetchGitHub(ctx)
+	case buildinfo.DownloadSourceCNB:
+		origin = buildinfo.DownloadSourceCNB
+		res, err = fetchCNB(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.reportFallback(ctx, fmt.Errorf("read %s: %w", CNBCommunityRecommendationsURL, err))
+			var ghErr error
+			res, ghErr = fetchGitHub(ctx)
+			if ghErr == nil {
+				origin = buildinfo.DownloadSourceGitHub
+				err = nil
+			} else {
+				err = errors.Join(err, ghErr)
+			}
+		}
+	default:
+		origin, res, err = raceMirrorFetch(ctx, fetchGitHub, fetchCNB, s.reportFallback)
+	}
+	if err != nil {
+		return RecommendationBundle{}, false, err
+	}
+	s.setResolvedOrigin(origin)
+	if !res.found {
+		return RecommendationBundle{}, false, nil
+	}
+	return RecommendationBundle{
+		Source:          source,
+		SourceKind:      kind,
+		Index:           json.RawMessage(res.index),
+		Recommendations: json.RawMessage(res.recs),
+	}, true, nil
+}
+
 // pin asks for the newest commit of a GitHub-hosted source and has Core place the source's files
 // at it. It returns nil, after reporting why, when the lookup or Core fails, and nil without a
 // report when s does not pin or the source follows no GitHub branch.
@@ -185,7 +350,9 @@ func (s *Service) pin(ctx context.Context, input string, source core.Marketplace
 	commit, err := s.latest(lookupCtx, source.Revision.Repository, source.Revision.Ref)
 	cancel()
 	if err != nil {
-		s.reportFallback(ctx, fmt.Errorf("look up the newest commit of %s/%s %s: %w", source.Revision.Repository.Owner, source.Revision.Repository.Name, source.Revision.Ref, err))
+		if ctx.Err() == nil {
+			s.reportFallback(ctx, fmt.Errorf("look up the newest commit of %s/%s %s: %w", source.Revision.Repository.Owner, source.Revision.Repository.Name, source.Revision.Ref, err))
+		}
 		return nil
 	}
 	pinned, err := s.core.PinMarketplaceSource(ctx, input, commit)
@@ -193,7 +360,9 @@ func (s *Service) pin(ctx context.Context, input string, source core.Marketplace
 		err = errors.New("Core placed no file at the commit")
 	}
 	if err != nil {
-		s.reportFallback(ctx, fmt.Errorf("pin %s at %s: %w", source.IndexURL, commit, err))
+		if ctx.Err() == nil {
+			s.reportFallback(ctx, fmt.Errorf("pin %s at %s: %w", source.IndexURL, commit, err))
+		}
 		return nil
 	}
 	return pinned.Pinned

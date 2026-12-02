@@ -32,7 +32,11 @@ func (a *App) agentSessionsLoader() settingswindow.AgentSessionsLoader {
 func (a *App) publishAgentSettings() {
 	v := &a.agentsView
 	consent := agents.Consent(a.settings.AgentSessionConsent)
-	state := settingswindow.AgentSessionsState{Loaded: v.configured, MCPSearch: a.settings.AgentSessionsMCPSearch}
+	state := settingswindow.AgentSessionsState{
+		Loaded:     v.configured,
+		MCPSearch:  a.settings.AgentSessionsMCPSearch,
+		AlertsMode: settingswindow.NormalizeAgentAlertsMode(a.settings.AgentAlertsMode),
+	}
 	for _, plugin := range v.plugins {
 		if !slices.Contains(plugin.Permissions, agents.PermissionReadSessions) {
 			continue
@@ -130,6 +134,12 @@ func (a *App) reconfigureAgentsForgetting(pluginID string, forget []string) {
 		forgetErr := errors.Join(failures...)
 		return func(a *App) {
 			a.applyAgentCatalog(result)
+			// Core forgot the records of the agents named: what the AI management window kept of
+			// them, the answers of its Usage page and the lists of its Sessions page, must not outlive
+			// them. When one of the agents failed to go, the window only reads its records again.
+			if len(forget) > 0 && a.aiWindow != nil {
+				a.aiWindow.ForgetRecords()
+			}
 			if forgetErr != nil {
 				a.backgroundFailed("agents_forget", forgetErr)
 				a.recordAgentSettingsFailure(forgetErr)
@@ -159,6 +169,24 @@ func (s agentSessionSettings) SetAllowed(pluginID string, allowed bool) {
 // SetMCPSearch hands the choice to the window thread, which owns the settings.
 func (s agentSessionSettings) SetMCPSearch(allowed bool) {
 	s.a.post(func(a *App) { a.setAgentMCPSearch(allowed) })
+}
+
+// SetAlertsMode hands the background alert mode choice to the window thread.
+func (s agentSessionSettings) SetAlertsMode(mode string) {
+	s.a.post(func(a *App) { a.setAgentAlertsMode(mode) })
+}
+
+// setAgentAlertsMode saves how background Agent conversations alert the user when they wait
+// for permission approval or an answer.
+func (a *App) setAgentAlertsMode(mode string) {
+	normalized := settingswindow.NormalizeAgentAlertsMode(mode)
+	if settingswindow.NormalizeAgentAlertsMode(a.settings.AgentAlertsMode) == normalized {
+		return
+	}
+	a.performed("agents.alerts.mode", surfaceButton)
+	a.settings.AgentAlertsMode = normalized
+	a.saveSettings()
+	a.publishAgentSettings()
 }
 
 // setAgentMCPSearch saves whether the MCP clients of an IDE connection may search and read the

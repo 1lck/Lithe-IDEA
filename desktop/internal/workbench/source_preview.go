@@ -351,10 +351,16 @@ func (a *App) editablePreviewInput(p *project, d *document, view *editorview.Vie
 				d.lens = view
 			}
 			defer a.pluginSemanticsCaretSync()
+			linkResult, handled := a.documentLinkPointer(event, p, d, view)
+			if handled {
+				return linkResult
+			}
 			if result, handled := a.pluginSemanticsPointer(event, p, d, view); handled {
+				result.Repaint = result.Repaint || linkResult.Repaint
 				return result
 			}
 			result, _ := view.Pointer(event)
+			result.Repaint = result.Repaint || linkResult.Repaint
 			return result
 		},
 		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
@@ -465,6 +471,9 @@ func (a *App) sourcePreviewDraw(sp *sourcePreview) func(*ui.DrawContext) {
 		v.SetMessages(a.editorMessages())
 		v.SetPresentation(a.editorPresentation())
 		v.Paint(dc.Canvas, dc.Rect, a.editorLook())
+		if sp.doc != nil {
+			a.syncViewportColorDecorations(sp.project, sp.doc)
+		}
 	}
 }
 

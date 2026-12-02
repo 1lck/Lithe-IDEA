@@ -352,20 +352,36 @@ func TestConfirmedInstallIsEnabledAndUninstallRemovesItsState(t *testing.T) {
 // Removing an adapter's package must wait for the native process, not just the
 // plugin backend: on Windows the executable cannot be removed while it runs.
 func TestUninstallWaitsForTheDebugAdapter(t *testing.T) {
-	h := debugHarness(t)
+	logger := &treeRecordingLog{}
+	options := debugFixtureOptions(t, debugFixtureManifest)
+	options.Logs = logger
+	h := newHarnessWithOptions(t, options)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p := openDebugPanel(t, h, root)
+	// Publishing the installed plugins also starts a fresh read of the adapter package.
+	pluginID := p.debug.adapters[0].PluginID
+	h.app.refreshPluginState()
+	awaitStateWithin(t, h, debugAdapterExitWait, "the installed adapter list to finish refreshing", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[pluginID].Installed && p.debug.loaded && !p.debug.loading
+	})
 	h.app.startDebug(p)
 	session := p.debug.activeSession()
 	awaitStateWithin(t, h, debugAdapterExitWait, "the adapter's ready event", func() bool { return p.debug.state == "paused" })
-	h.app.refreshPluginState()
-	h.settle()
 	h.app.uninstallPlugin(session.adapter.PluginID)
 	awaitStateWithin(t, h, debugAdapterExitWait, "the adapter package's removal", func() bool {
+		for _, event := range loggedEvents(logger, operationFailedEvent) {
+			if event.Fields["operation"] == "plugin_uninstall" {
+				t.Fatalf("uninstalling the adapter: %v", event.Fields["error"])
+			}
+		}
 		_, err := os.Stat(session.adapter.Directory)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
 		return errors.Is(err, os.ErrNotExist)
 	})
 	select {

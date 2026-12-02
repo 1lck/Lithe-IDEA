@@ -72,6 +72,9 @@ type agentMarkdown struct {
 	// the highlight on its way, are for.
 	tokens      map[hoverCodeKey][]syntax.Token
 	highlighted uint64
+	// bare draws code blocks without their fill and border, for a view on a card of its own: the
+	// command of a step.
+	bare bool
 }
 
 const (
@@ -80,6 +83,9 @@ const (
 	agentCodeCopyMargin = 5
 	// agentCodeCopyInset keeps the right side of a code block's lines clear of its copy button.
 	agentCodeCopyInset = 20 + 2*agentCodeCopyMargin
+	// agentCodeActionsInset keeps the right side of a reply's code block lines clear of its
+	// Insert and Copy buttons.
+	agentCodeActionsInset = 2*24 + 2 + 2*agentCodeCopyMargin
 )
 
 // agentMarkdownKey is what a layout of a reply depends on.
@@ -88,6 +94,8 @@ type agentMarkdownKey struct {
 	face                    gfx.MonoFace
 	palette, revision       uint64
 	tokens                  bool
+	// bare changes the room the code blocks keep for their buttons.
+	bare bool
 }
 
 // agentMarkdownSizer gives a reply the width of its row and takes the height of its text there.
@@ -159,7 +167,6 @@ func (a *App) agentMarkdownOf(conversation *agentConversation, serial uint64, so
 func (a *App) newAgentMarkdown(conversation *agentConversation) *agentMarkdown {
 	md := &agentMarkdown{owner: conversation, link: -1}
 	md.sizer = agentMarkdownSizer{a: a, md: md}
-	md.style.CodeInset = agentCodeCopyInset
 	md.style.Highlight = func(info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
 		return a.markdownCodeRuns(md.tokens, "", info, line, dst)
 	}
@@ -195,10 +202,28 @@ func (a *App) agentMarkdownBlock(c ui.C, md *agentMarkdown, complete bool) {
 		control = ui.Control(c.Part("markdown"), md.label, &md.input).
 			HitWith(md.id, md.label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText}).
 			Draw(md.draw)
-		for i, code := range md.view.Codes() {
-			if a.agentActionButton(c.KeyInt(i), i18n.Shared(lang, "desktop.agents.copyCode"), icons.Copy, false, "", false) {
+		copyLabel := i18n.Shared(lang, "desktop.agents.copyCode")
+		if md.bare {
+			for i, code := range md.view.Codes() {
+				if a.agentActionButton(c.KeyInt(i), copyLabel, icons.Copy, false, "", false) {
+					text := code.Text
+					c.After(func() { a.copyAgentText(text) })
+				}
+			}
+		} else {
+			// Each block's buttons share one row, so the sizer still places one child per block.
+			insertLabel := i18n.Shared(lang, "desktop.agents.insertCode")
+			cannotInsert := !a.canInsertAgentCode(a.project)
+			for i, code := range md.view.Codes() {
 				text := code.Text
-				c.After(func() { a.copyAgentText(text) })
+				ui.Row(c.KeyInt(i)).Gap(2).Items(ui.Center).Children(func() {
+					if a.agentActionButton(c.Part("insert"), insertLabel, icons.ArrowDownToLine, false, "", cannotInsert) {
+						c.After(func() { a.insertAgentCodeIntoEditor(a.project, text) })
+					}
+					if a.agentActionButton(c.Part("copy"), copyLabel, icons.Copy, false, "", false) {
+						c.After(func() { a.copyAgentText(text) })
+					}
+				})
 			}
 		}
 	})
@@ -230,11 +255,18 @@ func (a *App) layoutAgentMarkdown(md *agentMarkdown) {
 	key := agentMarkdownKey{
 		width: md.width, size: size, lineHeight: float32(math.Round(float64(size) * spacing)),
 		face: a.fonts.editor.face, palette: palette.version, revision: md.revision, tokens: md.tokens != nil,
+		bare: md.bare,
 	}
 	if md.laid == key {
 		return
 	}
 	md.laid = key
+	// A bare block (a step's command) keeps only its Copy button; a reply's blocks keep Insert
+	// and Copy.
+	md.style.CodeInset = agentCodeActionsInset
+	if md.bare {
+		md.style.CodeInset = agentCodeCopyInset
+	}
 	md.style.Size = key.size
 	md.style.LineHeight = key.lineHeight
 	md.style.MonoFace = key.face
@@ -263,8 +295,12 @@ func (a *App) agentMarkdownLook() components.MarkdownLook {
 // paintAgentMarkdown draws the reply where the layout put its control, with its selection and
 // the hit regions of its links.
 func (a *App) paintAgentMarkdown(dc *ui.DrawContext, md *agentMarkdown) {
+	look := a.agentMarkdownLook()
+	if md.bare {
+		look.CodeFill, look.Line = gfx.Color{}, gfx.Color{}
+	}
 	md.view.Paint(dc.Canvas, components.MarkdownPaint{
-		Look: a.agentMarkdownLook(), X: dc.Rect.X, Y: dc.Rect.Y,
+		Look: look, X: dc.Rect.X, Y: dc.Rect.Y,
 		Links: md.input.Parts(), Selection: md.selection,
 	})
 }
@@ -320,7 +356,7 @@ func (a *App) agentMarkdownPointer(md *agentMarkdown, event gfx.PointerEvent) gf
 		md.pressed = false
 		if !md.moved && md.clicks == 1 && md.link >= 0 {
 			if index, ok := event.Target.In(md.input.Parts()); ok && index == md.link {
-				a.openAgentLink(md.view.Link(index))
+				a.openAgentLink(md.owner, md.view.Link(index))
 			}
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -383,9 +419,9 @@ func (a *App) copyAgentText(text string) {
 }
 
 // endAgentChatFrame starts the work the conversation's paint asked for: coloring the code
-// blocks of the replies that are complete. The paint only notes them, as an After runs only
-// after a paint that delivers an event, and a reply that completes or scrolls into view comes
-// with none.
+// blocks of the replies that are complete, and comparing the file changes of the tool calls
+// shown (agents_diff.go). The paint only notes them, as an After runs only after a paint that
+// delivers an event, and a reply that completes or scrolls into view comes with none.
 func (a *App) endAgentChatFrame() {
 	v := &a.agentsView
 	queued := v.highlights
@@ -393,6 +429,7 @@ func (a *App) endAgentChatFrame() {
 	for _, md := range queued {
 		a.highlightAgentMarkdown(md)
 	}
+	a.flushAgentDiffs()
 }
 
 // highlightAgentMarkdown colors the reply's code blocks away from the window thread with the
@@ -407,8 +444,8 @@ func (a *App) highlightAgentMarkdown(md *agentMarkdown) {
 		return
 	}
 	registry, revision := a.syntaxRegistry(), md.revision
-	a.background(a.project, 0, func(context.Context) func(*App) {
-		tokens := hoverCodeTokens(registry, blocks)
+	a.background(a.project, 0, func(ctx context.Context) func(*App) {
+		tokens := hoverCodeTokens(ctx, registry, blocks)
 		return func(*App) {
 			if md.revision == revision {
 				md.tokens = tokens
@@ -417,10 +454,12 @@ func (a *App) highlightAgentMarkdown(md *agentMarkdown) {
 	})
 }
 
-// openAgentLink follows a link of a reply: a web address opens in the browser, a file inside the
-// open project opens in the editor at the line the link names. Anything else is ignored: the
-// reply is the agent's, so it opens neither other schemes nor files outside the project.
-func (a *App) openAgentLink(destination string) {
+// openAgentLink follows a link of a reply of owner: a web address opens in the browser, a file
+// inside the open project opens in the editor at the line the link names. A relative path is
+// relative to where the agent worked, which for a recorded session is its recorded folder.
+// Anything else is ignored: the reply is the agent's, so it opens neither other schemes nor
+// files outside the project.
+func (a *App) openAgentLink(owner *agentConversation, destination string) {
 	if parsed, err := url.Parse(destination); err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" {
 		a.performed("agents.link", surfaceButton)
 		if err := openURL(parsed.String()); err != nil {
@@ -432,9 +471,23 @@ func (a *App) openAgentLink(destination string) {
 	if p == nil || p.remote != nil {
 		return
 	}
-	if path, line, ok := agentLinkFile(p.root, destination); ok {
+	if path, line, ok := agentLinkTarget(p.root, owner, destination); ok {
 		a.openAgentFile(p, path, line)
 	}
+}
+
+// agentLinkTarget resolves a file link of a reply of owner, relative to the folder the agent
+// worked in, to a file inside the project at root and the line it names.
+func agentLinkTarget(root string, owner *agentConversation, destination string) (string, int, bool) {
+	base := root
+	if owner != nil && owner.history != nil && owner.history.cwd != "" {
+		base = owner.history.cwd
+	}
+	path, line, ok := agentLinkFile(base, destination)
+	if !ok || !within(root, path) {
+		return "", 0, false
+	}
+	return path, line, true
 }
 
 // openAgentFile opens a file an agent named, inside the open local project, at the one-based
@@ -463,7 +516,9 @@ func agentLinkFile(root, destination string) (string, int, bool) {
 		return "", 0, false
 	}
 	target := destination
-	if parsed, err := url.Parse(destination); err == nil && parsed.Scheme != "" {
+	// A bare "main.go:3" parses as the URL scheme "main.go"; a scheme followed by a line
+	// number is a file and its line.
+	if parsed, err := url.Parse(destination); err == nil && parsed.Scheme != "" && !lineSuffix(parsed.Opaque) {
 		if parsed.Scheme != "file" || (parsed.Host != "" && parsed.Host != "localhost") {
 			return "", 0, false
 		}
@@ -495,6 +550,16 @@ func agentLinkFile(root, destination string) (string, int, bool) {
 		return "", 0, false
 	}
 	return target, line, true
+}
+
+// lineSuffix reports whether s is "12" or "12:5".
+func lineSuffix(s string) bool {
+	line, column, cut := strings.Cut(s, ":")
+	return digits(line) && (!cut || digits(column))
+}
+
+func digits(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // cutLineSuffix takes a ":line" or ":line:column" off the end of a path.

@@ -1,0 +1,186 @@
+package aiwindow
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+)
+
+// groupKeyOf is the group a request falls in for kind, the way Core names it: days and hours by
+// the wall clock of zone.
+func groupKeyOf(kind string, row agents.CallRow, zone *time.Location) agents.GroupKey {
+	switch kind {
+	case "agent":
+		return agents.GroupKey{Kind: kind, Agent: row.Agent}
+	case "model":
+		return agents.GroupKey{Kind: kind, Model: row.Call.Model}
+	case "provider":
+		return agents.GroupKey{Kind: kind, Provider: row.Call.Provider}
+	case "modelProvider":
+		return agents.GroupKey{Kind: kind, Model: row.Call.Model, Provider: row.Call.Provider}
+	case "day":
+		return agents.GroupKey{Kind: kind, Date: time.UnixMilli(row.Call.StartedAtMs).In(zone).Format("2006-01-02")}
+	case "hour":
+		at := time.UnixMilli(row.Call.StartedAtMs).In(zone)
+		return agents.GroupKey{Kind: kind, StartMs: at.Truncate(time.Hour).UnixMilli()}
+	case "session":
+		return agents.GroupKey{Kind: kind, Agent: row.Agent, SessionID: row.Call.SessionID}
+	}
+	return agents.GroupKey{Kind: "all"}
+}
+
+// matches says a request passes the filters of a query: the models, the providers, the outcome
+// and the words of the search, all of which have to hold.
+func matches(row agents.CallRow, models, providers []string, failed *bool, search string) bool {
+	if len(models) > 0 && !contains(models, row.Call.Model) {
+		return false
+	}
+	if len(providers) > 0 && !contains(providers, row.Call.Provider) {
+		return false
+	}
+	if failed != nil && row.Failed() != *failed {
+		return false
+	}
+	haystack := strings.ToLower(strings.Join([]string{row.Call.Model, row.Call.Provider, row.Agent, row.Call.SessionID, row.Cwd}, "\n"))
+	for _, word := range strings.Fields(strings.ToLower(search)) {
+		if !strings.Contains(haystack, word) {
+			return false
+		}
+	}
+	return true
+}
+
+// medianOf is the middle of values, which it sorts.
+func medianOf(values []float64) float64 {
+	sort.Float64s(values)
+	middle := len(values) / 2
+	if len(values)%2 == 1 {
+		return values[middle]
+	}
+	return (values[middle-1] + values[middle]) / 2
+}
+
+// statsGroup is a group of requests while a query is summed, with what the detail needs.
+type statsGroup struct {
+	summary agents.Summary
+	hit     [2]uint64
+	speeds  []float64
+	firsts  []float64
+}
+
+func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents.Stats, error) {
+	if err := f.held(ctx, "Stats"); err != nil {
+		return agents.Stats{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.statsQueries = append(f.statsQueries, query)
+	if err := f.failure("Stats"); err != nil {
+		return agents.Stats{}, err
+	}
+	zone := time.FixedZone("query", query.UTCOffsetSeconds)
+	type groupID struct{ key, split agents.GroupKey }
+	var order []groupID
+	groups := map[groupID]*statsGroup{}
+	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
+			continue
+		}
+		id := groupID{key: groupKeyOf(query.GroupBy, row, zone)}
+		if query.SplitBy != "" {
+			id.split = groupKeyOf(query.SplitBy, row, zone)
+		}
+		group := groups[id]
+		if group == nil {
+			group = &statsGroup{summary: agents.Summary{Key: id.key, Cost: &agents.CostTotal{Basis: "api"}, FirstStartedAt: row.Call.StartedAtMs}}
+			if query.SplitBy != "" {
+				split := id.split
+				group.summary.Split = &split
+			}
+			groups[id] = group
+			order = append(order, id)
+		}
+		summary := &group.summary
+		summary.Calls++
+		if row.Failed() {
+			summary.FailedCalls++
+		}
+		tokens := row.Call.Tokens
+		summary.Tokens.Input += value(tokens.Input)
+		summary.Tokens.Output += value(tokens.Output)
+		summary.Tokens.CacheRead += value(tokens.CacheRead)
+		summary.Tokens.CacheWrite5m += value(tokens.CacheWrite5m)
+		if row.Cost != nil {
+			summary.Cost.USD += row.Cost.USD
+			summary.Cost.PricedCalls++
+		}
+		summary.FirstStartedAt = min(summary.FirstStartedAt, row.Call.StartedAtMs)
+		summary.LastStartedAt = max(summary.LastStartedAt, row.Call.StartedAtMs)
+		group.hit = [2]uint64{group.hit[0] + value(tokens.CacheRead), group.hit[1] + value(tokens.CacheRead) + value(tokens.Input)}
+		if row.Speed != nil {
+			group.speeds = append(group.speeds, row.Speed.TokensPerSecond)
+		}
+		if row.Call.FirstTokenMs != nil {
+			group.firsts = append(group.firsts, float64(*row.Call.FirstTokenMs))
+		}
+	}
+	var stats agents.Stats
+	for _, id := range order {
+		group := groups[id]
+		summary := group.summary
+		if group.hit[1] > 0 {
+			rate := float64(group.hit[0]) / float64(group.hit[1])
+			summary.CacheHitRate = &rate
+		}
+		if query.Detail {
+			if len(group.speeds) > 0 {
+				summary.Speed = &agents.SpeedSummary{Calls: uint64(len(group.speeds)), MedianTokensPerSecond: medianOf(group.speeds)}
+			}
+			if len(group.firsts) > 0 {
+				var sum float64
+				for _, first := range group.firsts {
+					sum += first
+				}
+				summary.FirstToken = &agents.FirstTokenSummary{Calls: uint64(len(group.firsts)), AverageMs: sum / float64(len(group.firsts))}
+			}
+		}
+		stats.Summaries = append(stats.Summaries, summary)
+		if query.GroupBy == "model" {
+			stats.Speeds = append(stats.Speeds, agents.SpeedRank{Model: id.key.Model, Calls: summary.Calls, MedianTokensPerSecond: 60 + float64(len(id.key.Model))})
+		}
+	}
+	// Core reads the allowance with every stats answer.
+	stats.RateLimits = f.limits
+	return stats, nil
+}
+
+func value(count *uint64) uint64 {
+	if count == nil {
+		return 0
+	}
+	return *count
+}
+
+func (f *fakeSource) Calls(_ context.Context, query agents.CallsQuery) (agents.CallList, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.callsQueries = append(f.callsQueries, query)
+	if err := f.failure("Calls"); err != nil {
+		return agents.CallList{}, err
+	}
+	var rows []agents.CallRow
+	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	list := agents.CallList{Total: uint64(len(rows)), Calls: []agents.CallRow{}}
+	if query.Offset < len(rows) {
+		list.Calls = rows[query.Offset:min(len(rows), query.Offset+query.Limit)]
+	}
+	return list, nil
+}

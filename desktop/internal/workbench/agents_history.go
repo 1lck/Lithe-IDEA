@@ -77,14 +77,12 @@ const (
 	agentSinceMonth
 )
 
-// agentHistoryPopup is the header menu or popover of the History tab that is open.
+// agentHistoryPopup is the popover of the History tab that is open.
 type agentHistoryPopup int
 
 const (
 	agentPopupNone agentHistoryPopup = iota
-	agentPopupHost
 	agentPopupFilter
-	agentPopupOrder
 )
 
 // agentHistory is the History tab: the recorded sessions of the agents the user lets Lithe
@@ -100,8 +98,6 @@ type agentHistory struct {
 	// hidden are the agent keys the filter leaves out.
 	hidden map[string]bool
 	since  agentHistorySince
-	// compact hides the previews.
-	compact bool
 
 	loading bool
 	loaded  bool
@@ -127,11 +123,8 @@ type agentHistory struct {
 	refreshing  bool
 	refreshedAt time.Time
 	syncs       []agentSyncResult
-	// statusOpen shows what the last refresh read of each agent.
-	statusOpen bool
 
 	collapsed map[string]bool
-	expanded  map[string]bool
 	// menu is the agentSessionKey of the row whose menu is open.
 	menu  string
 	popup agentHistoryPopup
@@ -188,9 +181,17 @@ func (h *agentHistory) shownOrder() agentHistoryOrder {
 	return h.order
 }
 
-// filtersActive is how many of the filter's choices narrow the list, for the badge on its button.
+// filtersActive is how many of the filter's choices differ from the default, for the badge on
+// its button: the scope, the agents, the time and the order all sit in the filter. The order
+// counted is the one the rows are in, the search results' own while they show.
 func (h *agentHistory) filtersActive() int {
 	n := 0
+	if h.scope != agentScopeWorkspace {
+		n++
+	}
+	if h.shownOrder() != agentOrderLatest {
+		n++
+	}
 	if len(h.hidden) > 0 {
 		n++
 	}
@@ -257,18 +258,6 @@ func (h *agentHistory) toggleGroup(cwd string) {
 		h.collapsed[cwd] = true
 	}
 	h.rebuildRows()
-}
-
-// toggleExpanded opens or closes a session's details.
-func (h *agentHistory) toggleExpanded(key string) {
-	if h.expanded == nil {
-		h.expanded = map[string]bool{}
-	}
-	if h.expanded[key] {
-		delete(h.expanded, key)
-	} else {
-		h.expanded[key] = true
-	}
 }
 
 // agentHistoryRequest is what one load asks Core for, taken on the window thread.
@@ -411,6 +400,19 @@ func (a *App) chooseAgentHistoryOrder(p *project, order agentHistoryOrder) {
 		h.order = order
 		a.loadAgentHistory(p)
 	}
+}
+
+// resetAgentHistoryFilter puts every choice of the filter back to its default, the order of
+// search results as well as the list's, and lists the sessions again.
+func (a *App) resetAgentHistoryFilter(p *project) {
+	h := &a.agentsView.history
+	h.hidden, h.since, h.scope, h.order = nil, agentSinceAny, agentScopeWorkspace, agentOrderLatest
+	if h.searchOrder != agentOrderLatest {
+		h.searchOrder = agentOrderLatest
+		h.sortSearch()
+		h.rebuildRows()
+	}
+	a.loadAgentHistory(p)
 }
 
 // loadMoreAgentHistory lists the next page of sessions after the loaded ones.

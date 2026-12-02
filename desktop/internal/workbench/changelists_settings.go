@@ -36,7 +36,7 @@ func (a *App) syncChangeListSettings(p *project) {
 		p.commit.files.invalidate()
 	}
 	if hidden && !p.lists.hidden {
-		p.lists.selected, p.lists.anchor = nil, ""
+		p.lists.clearSelection()
 	}
 	p.lists.hidden = hidden
 }

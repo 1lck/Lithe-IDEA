@@ -3,6 +3,7 @@ package workbench
 import (
 	"math"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -14,27 +15,52 @@ const (
 	minWindowHeight     = 600
 )
 
-// windowGeometry is the floating content size (in logical pixels) and maximized state of the
-// workbench window. When maximized is true, width and height stay the restored floating size.
+// windowGeometry is the floating content size (in logical pixels), the place on screen and the
+// maximized state of the workbench window. When maximized is true, width, height and origin
+// stay the restored floating bounds. origin counts only when placed is set; it is kept by value
+// so geometries compare with ==.
 type windowGeometry struct {
 	width     int
 	height    int
+	origin    windowplace.Origin
+	placed    bool
 	maximized bool
 }
 
-// openingWindowGeometry resolves the size and maximized state a workbench window opens with
-// from saved settings: missing or non-positive dimensions fall back to the default size, and
+// savedOrigin is the origin as settings keep it: nil while the window has none.
+func (g windowGeometry) savedOrigin() *windowplace.Origin {
+	if !g.placed {
+		return nil
+	}
+	origin := g.origin
+	return &origin
+}
+
+// point is where the window opens, nil for where the system puts it.
+func (g windowGeometry) point() *gfx.Point {
+	if !g.placed {
+		return nil
+	}
+	return g.origin.Point()
+}
+
+// openingWindowGeometry resolves the size, place and maximized state a workbench window opens
+// with from saved settings: an origin no screen can have is dropped for the system's placement; missing or non-positive dimensions fall back to the default size, and
 // dimensions below the minimum are raised to minWindowWidth × minWindowHeight.
 func openingWindowGeometry(saved settings) windowGeometry {
 	width, height := saved.WindowWidth, saved.WindowHeight
 	if width <= 0 || height <= 0 {
 		width, height = defaultWindowWidth, defaultWindowHeight
 	}
-	return windowGeometry{
+	geo := windowGeometry{
 		width:     max(width, minWindowWidth),
 		height:    max(height, minWindowHeight),
 		maximized: saved.WindowMaximized,
 	}
+	if saved.WindowOrigin.Point() != nil {
+		geo.origin, geo.placed = *saved.WindowOrigin, true
+	}
+	return geo
 }
 
 // windowGeometryState tracks the live geometry of one workbench window across its project
@@ -54,12 +80,12 @@ func newWindowGeometryState(saved settings) windowGeometryState {
 	return windowGeometryState{
 		current:   initial,
 		saved:     initial,
-		persisted: (saved.WindowWidth > 0 && saved.WindowHeight > 0) || saved.WindowMaximized,
+		persisted: (saved.WindowWidth > 0 && saved.WindowHeight > 0) || saved.WindowMaximized || saved.WindowOrigin != nil,
 	}
 }
 
-// framed records the floating content size reported by Viva's OnFrameChange. Viva suppresses
-// frame reports while the window is fullscreen, maximized, or minimized.
+// framed records the floating content size and place reported by Viva's OnFrameChange. Viva
+// suppresses frame reports while the window is fullscreen, maximized, or minimized.
 func (g *windowGeometryState) framed(frame gfx.Rect) {
 	width := int(math.Round(float64(frame.Width)))
 	height := int(math.Round(float64(frame.Height)))
@@ -68,6 +94,9 @@ func (g *windowGeometryState) framed(frame gfx.Rect) {
 	}
 	g.current.width = width
 	g.current.height = height
+	if origin := windowplace.FromFrame(frame); origin.Point() != nil {
+		g.current.origin, g.current.placed = origin, true
+	}
 }
 
 // setMaximized records the maximized state reported by Viva's OnMaximize.
@@ -88,6 +117,7 @@ func (s *windowSessions) applyWindowGeometry(dst *settings) (windowGeometry, boo
 	dst.WindowWidth = geo.width
 	dst.WindowHeight = geo.height
 	dst.WindowMaximized = geo.maximized
+	dst.WindowOrigin = geo.savedOrigin()
 	s.geometry.requested = true
 	s.geometry.lastSave = geo
 	return geo, true
@@ -105,10 +135,11 @@ func (s *windowSessions) noteSavedWindowGeometry(geo windowGeometry) {
 		tab.settings.WindowWidth = geo.width
 		tab.settings.WindowHeight = geo.height
 		tab.settings.WindowMaximized = geo.maximized
+		tab.settings.WindowOrigin = geo.savedOrigin()
 	}
 }
 
-// saveWindowGeometry persists the window's final size and maximized state when they changed
+// saveWindowGeometry persists the window's final size, place and maximized state when they changed
 // since the last save.
 func (s *windowSessions) saveWindowGeometry() {
 	if s == nil {

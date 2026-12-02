@@ -519,7 +519,8 @@ func TestRainbowCandidatesReuseMovedCoreResult(t *testing.T) {
 
 func TestRainbowDegradationLogsOnlyWhenReasonsChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "many.go")
-	source := "package sample\n" + strings.Repeat("var _ = []int{}\n", 5_001)
+	// A visible long line reports a deterministic degradation without timing-dependent matching.
+	source := "package sample\nvar _ = \"" + strings.Repeat("x", 20_001) + "\"\n"
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -539,15 +540,13 @@ func TestRainbowDegradationLogsOnlyWhenReasonsChange(t *testing.T) {
 		defer log.mu.Unlock()
 		n := 0
 		for _, event := range log.events {
-			if event.event == backgroundFailedEvent && event.fields["operation"] == "editor_rainbow_bracket_limit" {
+			if event.event == backgroundFailedEvent && event.fields["operation"] == "editor_rainbow_line_too_long" {
 				n++
 			}
 		}
 		return n
 	}
-	if got := count(); got != 1 {
-		t.Fatalf("initial bracket degradation logs = %d, want 1", got)
-	}
+	h.await("visible line degradation logged", func() bool { return count() == 1 })
 	for range 3 {
 		d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{}, Text: " "}})
 		h.app.scheduleColorDecorations(p, d, 0)
@@ -562,9 +561,7 @@ func TestRainbowDegradationLogsOnlyWhenReasonsChange(t *testing.T) {
 	d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{}, Text: source}})
 	h.app.scheduleColorDecorations(p, d, 0)
 	h.settle()
-	if got := count(); got != 2 {
-		t.Fatalf("degradation recurring after recovery logs = %d, want 2", got)
-	}
+	h.await("degradation recurring after recovery logged", func() bool { return count() == 2 })
 }
 
 func TestRainbowDegradationTracksReasonSet(t *testing.T) {
@@ -598,4 +595,23 @@ func lightThemeStore(t *testing.T) *store.Store {
 		t.Fatal(err)
 	}
 	return prefs
+}
+
+func TestViewportBracketGroupsDoNotPairAcrossGaps(t *testing.T) {
+	candidates := syntax.CandidateSnapshot{
+		Brackets:      []syntax.Bracket{{Offset: 1, Bracket: "{"}, {Offset: 1000, Bracket: "}"}},
+		BracketGroups: []int{0, 1},
+	}
+	got, err := resolveRainbowCandidates(t.Context(), candidates, true, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.result.matches) != 0 {
+		t.Fatalf("paired across unvisited code: %v", got.result.matches)
+	}
+	candidates.BracketGroups = nil
+	joined, err := resolveRainbowCandidates(t.Context(), candidates, true, false, got)
+	if err != nil || len(joined.result.matches) != 2 {
+		t.Fatalf("changed group boundaries reused an obsolete answer: %v %v", joined, err)
+	}
 }

@@ -177,7 +177,7 @@ func TestSearchAndDebugOnAStripeDoTheirWork(t *testing.T) {
 	h.moveChromeTo(itemTitleSearch, zoneLeftTop)
 	h.moveChromeTo(itemTitleDebug, zoneLeftTop)
 
-	keys := h.app.settings.Keymap.Label("search.everywhere")
+	keys := h.app.settings.Keymap.Label(h.app.text, "search.everywhere")
 	tip := i18n.SharedFormat(h.app.language(), "desktop.tools.withShortcut", map[string]string{"name": h.app.text.Title.Search, "keys": keys})
 	search := h.button(itemTitleSearch)
 	at := center(search)

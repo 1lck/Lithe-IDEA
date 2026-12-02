@@ -159,6 +159,14 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 			return err
 		}
 	}
+	if _, ok := workbench.(nativeTestHost); ok {
+		if err := s.HostServices.Register(methodTestsStart, s.handleTestsStart); err != nil {
+			return err
+		}
+		if err := s.HostServices.Register(methodTestsResults, s.handleTestsResults); err != nil {
+			return err
+		}
+	}
 	if err := s.registerEditorActions(); err != nil {
 		return err
 	}

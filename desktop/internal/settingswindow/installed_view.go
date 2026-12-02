@@ -311,6 +311,15 @@ func (w *window) marketEntry(id string) (core.MarketplacePlugin, bool) {
 	return m.snapshot.Index.Plugins[index], true
 }
 
+// installedPluginIcon draws an installed plugin's icon: the SVG its index listing names, once
+// read, and otherwise the initials avatar. The package carries no icon of its own (the manifest
+// has no such field), so a plugin the index does not list, or lists without an icon, and every
+// plugin while the index is unread or failed, keeps the avatar.
+func (w *window) installedPluginIcon(c ui.C, fact PluginFacts, size float32) {
+	entry, _ := w.marketEntry(fact.ID)
+	w.pluginIcon(c, entry.Icon, fact.ID, installedName(fact), size)
+}
+
 // installedUpdate is the listing that updates an installed plugin, and whether there is one.
 func (w *window) installedUpdate(fact PluginFacts) (core.MarketplacePlugin, bool) {
 	entry, ok := w.marketEntry(fact.ID)
@@ -440,7 +449,7 @@ func (w *window) installedList(c ui.C, language i18n.Language, facts []PluginFac
 			row.Element.Background(w.pal.selectionIdle)
 		}
 		row.Element.Children(func() {
-			w.marketAvatar(row.C, fact.ID, installedName(fact), 32)
+			w.installedPluginIcon(row.C, fact, 32)
 			ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(row.C, installedName(fact)).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
 				ui.Text(row.C, installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
@@ -536,7 +545,7 @@ func (w *window) installedDetail(c ui.C, language i18n.Language, fact PluginFact
 // actions; a narrow detail puts the actions under the rest.
 func (w *window) installedHeader(c ui.C, language i18n.Language, fact PluginFacts) {
 	identity := func() {
-		w.marketAvatar(c, fact.ID, installedName(fact), 48)
+		w.installedPluginIcon(c, fact, 48)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(c, installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
@@ -1021,6 +1030,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionDebugAttach")
 	case "debug.start":
 		return i18n.Shared(language, "desktop.marketplace.permissionDebugStart")
+	case "tests.start":
+		return i18n.Shared(language, "desktop.marketplace.permissionTestsStart")
 	case "run.start":
 		return i18n.Shared(language, "desktop.marketplace.permissionRunStart")
 	case "terminal.create":
@@ -1166,6 +1177,9 @@ func (w *window) installedProgram(c ui.C, language i18n.Language, fact PluginFac
 			if disclose.Clicked() {
 				if open {
 					delete(w.installed.programsOpen, key)
+					if text := w.installed.programTexts[key]; text != nil && text.highlighter != nil {
+						text.highlighter.Close()
+					}
 					delete(w.installed.programTexts, key)
 				} else {
 					if w.installed.programsOpen == nil {
@@ -1234,9 +1248,10 @@ func (w *window) installedProgram(c ui.C, language i18n.Language, fact PluginFac
 // programText is an opened program declaration: its lines, the editor's JSON tokens of each,
 // and the read-only text that shows them, which can be selected and copied.
 type programText struct {
-	lines  textview.Strings
-	tokens [][]syntax.Token
-	view   textview.View
+	lines       textview.Strings
+	tokens      [][]syntax.Token
+	view        textview.View
+	highlighter *syntax.Highlighter
 }
 
 // declarationGrammar is the editor's JSON grammar, the one the declarations are colored with.
@@ -1260,11 +1275,8 @@ func (w *window) declarationText(key, declaration string) *programText {
 	}
 	text.tokens = make([][]syntax.Token, len(text.lines))
 	if grammar := declarationGrammar(); grammar != nil {
-		highlighter := syntax.NewHighlighter(grammar, source, syntax.HighlighterOptions{})
-		for i := range text.lines {
-			text.tokens[i] = highlighter.Line(nil, i)
-		}
-		highlighter.Close()
+		text.highlighter = syntax.NewHighlighter(grammar, source, syntax.HighlighterOptions{OnChange: func(_, _ int) { w.inv.Invalidate() }})
+		text.highlighter.Prepare(0, len(text.lines)-1)
 	}
 	if w.installed.programTexts == nil {
 		w.installed.programTexts = map[string]*programText{}
@@ -1290,6 +1302,9 @@ func (w *window) declarationTheme() *syntax.Theme {
 func (t *programText) spans(theme *syntax.Theme, plain gfx.Color, n int, line string, dst []textview.Span) []textview.Span {
 	if n < 0 || n >= len(t.tokens) {
 		return dst
+	}
+	if t.highlighter != nil {
+		t.tokens[n] = t.highlighter.Line(t.tokens[n][:0], n)
 	}
 	tokens, text := t.tokens[n], theme.Default().Foreground
 	for i, token := range tokens {

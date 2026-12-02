@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -107,6 +108,8 @@ func TestVisualCompletionPopup(t *testing.T) {
 		{"completion", "dark", "en-US", 350, 0},
 		{"completion-center", "light", "en-US", 900, 10},
 		{"completion-signature", "dark", "zh-Hans", 900, 19},
+		{"completion-lightbulb", "light", "en-US", 900, 10},
+		{"completion-lightbulb", "dark", "zh-Hans", 900, 10},
 	} {
 		name := scene.name + "-" + scene.theme + "-" + scene.language
 		t.Run(name, func(t *testing.T) {
@@ -127,6 +130,16 @@ func TestVisualCompletionPopup(t *testing.T) {
 				return session.Driver(), session.Close, nil
 			})
 			f := openSemanticFixture(t, h, kernel)
+			if scene.name == "completion-lightbulb" {
+				f.server.features = map[string]bool{featureCodeActions: true}
+				f.h.app.storeRawPluginDiagnostics(f.server.session.PluginID, f.d.path, []core.PluginDiagnostic{{
+					Range: core.PluginDiagnosticRange{
+						Start: core.PluginDiagnosticPosition{Line: scene.caretLine, UTF16Column: 0},
+						End:   core.PluginDiagnosticPosition{Line: scene.caretLine, UTF16Column: 4},
+					},
+					Message: "syntax error",
+				}})
+			}
 			if scene.caretLine == 0 {
 				f.openFunctionCompletions(t)
 				if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
@@ -707,5 +720,63 @@ func TestVisualRowMenuPastTheName(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestVisualModifierSymbolHover(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, scene := range []struct {
+		theme, language string
+	}{
+		{"light", "en-US"},
+		{"dark", "zh-Hans"},
+	} {
+		t.Run(scene.theme+"-"+scene.language, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, map[string]string{"theme": scene.theme}); err != nil {
+				t.Fatal(err)
+			}
+			kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+			var session *headless.Session
+			h := newHarnessWithDriver(t, Options{Kernel: kernel, Store: prefs, Languages: []string{scene.language}}, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 900, 600
+				var err error
+				session, err = headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				return session.Driver(), session.Close, nil
+			})
+			f := openSemanticFixture(t, h, kernel)
+			f.h.app.semantics.hoverDelay = 60 * time.Second
+			source := "package org.example;\n\npublic class Main {\n\tpublic static void main(String[] args) {\n\t\tSystem.out.println(\"Hello\");\n\t}\n}\n"
+			if err := os.WriteFile(f.d.path, []byte(source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !f.d.view.Reload(editorview.Prepare([]byte(source))) {
+				t.Fatal("failed to reload document content")
+			}
+			f.h.settle()
+			x, y, _ := editorPointAt(t, f.h, f.d.view, 2, 14) // "Main"
+			f.d.view.GoToNavigation(0, 0, false)
+			f.h.settle()
+			modKey := linkModifierTestKey()
+			if err := f.h.driver.KeyDown(modKey, ""); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.h.driver.KeyUp(modKey, "") }()
+			if err := f.h.driver.Move(x, y); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Screenshot(filepath.Join(out, "modifier-symbol-hover-"+scene.theme+"-"+scene.language+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

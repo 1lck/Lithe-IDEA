@@ -311,17 +311,6 @@ node scripts/i18n/generate-i18n.mjs --check
   Economy mode rates are as low as 5% of official pricing. <a href="https://pateway.ai/?ch=68i69k">Sign up for trial credits</a>, earn free credits in periodic campaigns, and receive mutual referral bonuses of up to $150 USD.
 </p>
 
-<p align="center">
-  <a href="https://apinebula.ai/ref/8dhC67x0">
-    <img src="./docs/assets/sponsors/apinebula-banner.jpg" width="720" alt="APINEBULA">
-  </a>
-</p>
-<p align="center">
-  Thanks to APINEBULA for sponsoring this project!<br>
-  APINEBULA, an enterprise AI platform under Galaxy Video Bureau, provides access to Claude, GPT, Gemini, and other leading models through one API, with prices starting at 10% of standard rates. It supports high concurrency, formal contracts, corporate bank transfers, and invoicing for AI coding, agent development, and business integrations.<br>
-  <a href="https://apinebula.ai/ref/8dhC67x0">Register through this link</a> and enter promo code <strong>Lithe</strong> on your first top-up to get 10% off.
-</p>
-
 <a href="mailto:2188718831@qq.com">Want to be featured below?</a>
 
 <table>
@@ -393,6 +382,20 @@ node scripts/i18n/generate-i18n.mjs --check
     </td>
     <td>
       <a href="https://codezsy.com/register?aff=fDyA"><strong>CodeZ</strong></a> provides stable relay access to GPT-family models for integrating model APIs into tools and projects. Thank you to CodeZ for supporting Lithe!
+    </td>
+  </tr>
+  <tr>
+    <td width="112" align="center">
+      <a href="https://www.qiniu.com/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sponsors/qiniu-light.png">
+          <img src="./docs/assets/sponsors/qiniu-light.png" width="64" alt="Qiniu Cloud">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://www.qiniu.com/"><strong>Qiniu Cloud</strong></a> is a one-stop neutral audio/video cloud and AI infrastructure provider offering object storage, CDN acceleration, cloud servers, and LLM inference services, supporting Lithe’s continuous development and distribution in China through its <a href="https://www.qiniu.com/ai-open-source-support">AI Open Source Support Program</a>. Thank you to Qiniu Cloud for supporting Lithe!
     </td>
   </tr>
 </table>

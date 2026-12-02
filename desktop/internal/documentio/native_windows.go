@@ -3,9 +3,11 @@
 package documentio
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -50,6 +52,18 @@ func openDocument(path string) (*os.File, os.FileInfo, fileIdentity, error) {
 func copyMetadata(*os.File, *os.File, os.FileInfo) error { return nil }
 
 var replaceFileW = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReplaceFileW")
+
+// A reader can briefly deny replacement. Both errors leave the two names intact.
+// Retry the whole check-and-replace operation, with at most 70 ms of backoff.
+func retryDocumentReplacement(replace func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := replace()
+		if attempt == 3 || (!errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_UNABLE_TO_REMOVE_REPLACED)) {
+			return err
+		}
+		time.Sleep((10 * time.Millisecond) << attempt)
+	}
+}
 
 func replaceDocument(stage, target string) error {
 	from, err := windows.UTF16PtrFromString(stage)

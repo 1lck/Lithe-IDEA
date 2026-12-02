@@ -197,6 +197,10 @@ func (v *View) SetScrollOffset(x, y float32) {
 // LineHeight is the height of a row in the last paint, in pixels; 0 before the first paint.
 func (v *View) LineHeight() float32 { return v.lineH }
 
+// TextLeft is the window x where the text column begins in the last paint, after the gutter;
+// 0 before the first paint.
+func (v *View) TextLeft() float32 { return v.textLeft }
+
 // LineTop is the window y of the top of line's first row, at the last paint's place and the
 // current scroll. A line at or past the line count is the bottom of the last line.
 func (v *View) LineTop(line int) float32 {

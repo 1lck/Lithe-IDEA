@@ -409,6 +409,53 @@ func readSessionPage(ctx context.Context, kernel *agents.Client, agent, path str
 	return page
 }
 
+const (
+	agentRecordReadsPerLoad = 8
+	agentRecordMaxPage      = 16 << 20
+)
+
+type agentRecordPages struct {
+	messages         []agents.RecordedMessage
+	next             uint64
+	changed, tooLong bool
+	err              error
+}
+
+// readRecordSpans reads a session file from next on, span bytes at a time, until a read holds a
+// message, the reads reach size or agentRecordReadsPerLoad reads were made. A read that lies
+// inside one line is asked again four times larger, up to agentRecordMaxPage.
+func readRecordSpans(ctx context.Context, kernel *agents.Client, agent, path string, next, size, span uint64) agentRecordPages {
+	pages := agentRecordPages{next: next}
+	page := span
+	for range agentRecordReadsPerLoad {
+		if pages.next >= size || len(pages.messages) > 0 {
+			break
+		}
+		end := min(pages.next+page, size)
+		result, err := kernel.Read(ctx, agent, path, agents.ByteRange{Start: pages.next, End: end})
+		if err != nil {
+			pages.err = err
+			return pages
+		}
+		if result.Changed {
+			pages.changed = true
+			return pages
+		}
+		if result.End <= pages.next {
+			if end >= size || page >= agentRecordMaxPage {
+				pages.tooLong = true
+				return pages
+			}
+			page = min(page*4, agentRecordMaxPage)
+			continue
+		}
+		page = span
+		pages.next = min(result.End, end)
+		pages.messages = append(pages.messages, result.Messages...)
+	}
+	return pages
+}
+
 // sessionCursor is the opaque cursor of a page of one session starting at offset. It is signed
 // with the connection's key, so only cursors this connection answered are accepted back.
 func (conn *ideAPIConnection) sessionCursor(agent, sessionID string, offset uint64) string {
