@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -19,15 +17,13 @@ import (
 
 // This file draws the History tab (agents_history.go keeps its state): the heading with the
 // filter and refresh buttons, the search field, a line while a refresh runs or after it failed,
-// and the sessions grouped by directory, each with its title and its agent, size and age; a search
-// result also shows the line it matched. The filter holds the scope, the agents, the time and the
+// and the sessions grouped by directory, each with a title and one secondary line: the agent and age
+// or, while searching, the matching text. The filter holds the scope, the agents, the time and the
 // order, so the list starts right under the search.
 
 const (
 	// agentHistoryPadX is the left and right inset of the tab's rows.
 	agentHistoryPadX = 12
-	// agentHistoryMetaIcon is the size of the agent's icon in a session row.
-	agentHistoryMetaIcon = 14
 	// agentHistoryEndSpace is the blank space after the list's last row.
 	agentHistoryEndSpace = 16
 	// agentHistoryBadgeSize is the size of the filter button's count badge.
@@ -36,14 +32,7 @@ const (
 	agentPreviewLineFactor = 1.45
 	// agentPreviewPrefixGap is the gap after a preview's speaker.
 	agentPreviewPrefixGap = 4
-	// agentHistoryNameMin keeps the first letters of an agent's name in a narrow meta line.
-	agentHistoryNameMin = 34
-	// agentHistoryModelMin is the least of a session's model the meta line shows; with less room
-	// the model drops out of the line, which the session's details still show.
-	agentHistoryModelMin = 56
-	// agentHistoryMetaGap separates the parts of the meta line.
-	agentHistoryMetaGap = 5
-	// agentPreviewTextAlpha dims a preview's words below a title's, above the meta line's.
+	// agentPreviewTextAlpha dims a preview below the title.
 	agentPreviewTextAlpha = 0.78
 )
 
@@ -444,8 +433,7 @@ func (a *App) agentHistoryGroupRow(row ui.ListRow, item agentHistoryRow, home st
 	}
 }
 
-// agentHistorySessionRow declares a session: its title with the menu button, the line a search
-// found in it, and its agent, size, age and model; a click opens it to read and go on with.
+// agentHistorySessionRow shows a title and one secondary line. Search uses that line for the match.
 func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.RecordedSession, lang i18n.Language, inRail bool) {
 	h := &a.agentsView.history
 	metrics := a.theme.Metrics
@@ -454,12 +442,22 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 	if title == "" {
 		title = session.SessionID
 	}
+	var name string
+	if !h.searching() {
+		name = a.agentDisplayName(session.Agent)
+		now := time.Now()
+		detail := strings.Join(slices.DeleteFunc([]string{name, agentSessionStats(lang, session, now), session.Model}, func(s string) bool { return s == "" }), " · ")
+		row.Element.Tooltip(detail)
+		if session.UpdatedAtMs > 0 {
+			name += " · " + agentRelativeTime(lang, now, time.UnixMilli(session.UpdatedAtMs))
+		}
+	}
 	line := a.colors.Line
-	row.Element.FillWidth().PadSides(9, agentHistoryPadX-4, 10, agentHistoryPadX).DrawOver(func(ctx *ui.DrawContext) {
+	row.Element.FillWidth().PadSides(4, agentHistoryPadX-4, 4, agentHistoryPadX).DrawOver(func(ctx *ui.DrawContext) {
 		r := ctx.Rect
 		ctx.Canvas.Fill(gfx.Rect{X: r.X, Y: r.Y + r.Height - 1, Width: r.Width, Height: 1}, line)
 	}).Children(func() {
-		ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+		ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Row(row.C).FillWidth().Gap(2).Items(ui.Center).Children(func() {
 				ui.Text(row.C, title).FontSize(metrics.FontSizeM).Weight(gfx.WeightSemibold).Color(a.colors.Text).
 					Ellipsis().Grow(1).Shrink(1).MinWidth(0)
@@ -475,8 +473,9 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 			})
 			if h.searching() {
 				a.agentHistoryPreview(row.C.Part("preview"), session, lang)
+			} else {
+				ui.Text(row.C.Part("meta"), name).FontSize(metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().FillWidth()
 			}
-			a.agentHistoryMeta(row.C.Part("meta"), session, lang)
 		})
 	})
 	if row.Element.Clicked() {
@@ -564,8 +563,7 @@ func (a *App) copyAgentHistoryText(text string) {
 	a.performed("agents.history.copy", surfaceButton)
 }
 
-// agentHistoryPreview declares two lines of a session's preview, its speaker in bold first, the
-// search's query marked in it; the lines stay empty while the preview is read.
+// agentHistoryPreview keeps the speaker and highlighted match on one line.
 func (a *App) agentHistoryPreview(c ui.C, session agents.RecordedSession, lang i18n.Language) {
 	h := &a.agentsView.history
 	key, ok := h.previewKeyOf(session)
@@ -586,12 +584,9 @@ func (a *App) agentHistoryPreview(c ui.C, session agents.RecordedSession, lang i
 			"role": agentRecordRole(lang, agents.RecordedMessage{Role: preview.role, ToolName: preview.toolName}),
 		})
 	}
-	query := ""
-	if h.searching() {
-		query = h.searched
-	}
+	query := h.searched
 	text, strong, plain, mark := preview.text, a.colors.Text, a.colors.Text.WithAlpha(agentPreviewTextAlpha), a.colors.Selection
-	ui.Row(c).FillWidth().Height(2 * lineHeight).Label(strings.TrimSpace(prefix + " " + preview.text)).Draw(func(ctx *ui.DrawContext) {
+	ui.Row(c).FillWidth().Height(lineHeight).Label(strings.TrimSpace(prefix + " " + preview.text)).Draw(func(ctx *ui.DrawContext) {
 		if text == "" {
 			return
 		}
@@ -599,17 +594,11 @@ func (a *App) agentHistoryPreview(c ui.C, session agents.RecordedSession, lang i
 		bold := gfx.TextStyle{Size: size, Weight: gfx.WeightSemibold, Color: strong}
 		regular := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: plain}
 		prefixWidth := canvas.TextWidthWeight(prefix, size, bold.Weight) + agentPreviewPrefixGap
-		first, rest := agentPreviewLines(canvas, prefixWidth, r.Width, text, size)
 		top := gfx.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: lineHeight}
-		canvas.Label(prefix, top, bold)
+		canvas.LabelEllipsis(prefix, top, bold)
 		top.X, top.Width = top.X+prefixWidth, max(0, top.Width-prefixWidth)
-		if query != "" {
-			canvas.LabelHighlighted(first, top, regular, gfx.AlignLeft, query, mark)
-		} else {
-			canvas.Label(first, top, regular)
-		}
-		if rest != "" {
-			canvas.LabelEllipsis(rest, gfx.Rect{X: r.X, Y: r.Y + lineHeight, Width: r.Width, Height: lineHeight}, regular)
+		if top.Width > 0 {
+			canvas.LabelHighlighted(canvas.FitLine(text, size, regular.Weight, top.Width), top, regular, gfx.AlignLeft, query, mark)
 		}
 	})
 }
@@ -617,135 +606,6 @@ func (a *App) agentHistoryPreview(c ui.C, session agents.RecordedSession, lang i
 // agentPreviewLineHeight is the height of a preview line in a font size.
 func agentPreviewLineHeight(size float32) float32 {
 	return float32(int(size*agentPreviewLineFactor + 0.99))
-}
-
-// agentTextMeasure measures a line of text, as gfx.Canvas does.
-type agentTextMeasure interface {
-	TextWidthWeight(value string, size, weight float32) float32
-	TextOffsetAt(value string, size, weight, x float32) int
-}
-
-// agentPreviewLines splits a preview into its first line, after a speaker prefixWidth wide, and
-// the rest, which the second line shows cut with an ellipsis. The first line breaks after the
-// last space that fits when the cut would split a word of a script that spaces its words, and
-// anywhere in one that does not (Chinese, Japanese).
-func agentPreviewLines(measure agentTextMeasure, prefixWidth, width float32, text string, size float32) (string, string) {
-	room := width - prefixWidth
-	if room <= 0 {
-		return "", text
-	}
-	if measure.TextWidthWeight(text, size, gfx.WeightRegular) <= room {
-		return text, ""
-	}
-	cut := measure.TextOffsetAt(text, size, gfx.WeightRegular, room)
-	for cut > 0 && measure.TextWidthWeight(text[:cut], size, gfx.WeightRegular) > room {
-		_, n := utf8.DecodeLastRuneInString(text[:cut])
-		cut -= n
-	}
-	if cut <= 0 {
-		return "", text
-	}
-	before, _ := utf8.DecodeLastRuneInString(text[:cut])
-	after, _ := utf8.DecodeRuneInString(text[cut:])
-	if agentWordRune(before) && agentWordRune(after) {
-		if space := strings.LastIndexByte(text[:cut], ' '); space > 0 {
-			cut = space
-		}
-	}
-	return strings.TrimRight(text[:cut], " "), strings.TrimLeft(text[cut:], " ")
-}
-
-// agentWordRune reports whether r belongs to a word that spaces separate: a letter or digit of
-// a script other than Han, Hiragana, Katakana and Hangul, which break between any characters.
-func agentWordRune(r rune) bool {
-	if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-		return false
-	}
-	return !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
-}
-
-// agentHistoryMeta declares a session's agent with its icon, and how many messages and subagent
-// threads it holds, how long ago it was last active and its model. The line draws its words
-// itself so a narrow panel takes their room in a fixed order (agentMetaWidths); a part it cuts
-// shows in full under the pointer.
-func (a *App) agentHistoryMeta(c ui.C, session agents.RecordedSession, lang i18n.Language) {
-	small := a.theme.Metrics.FontSizeS
-	name, stats, model := a.agentDisplayName(session.Agent), agentSessionStats(lang, session, time.Now()), ""
-	if session.Model != "" {
-		model = "· " + session.Model
-	}
-	label := strings.Join(slices.DeleteFunc([]string{name, stats, session.Model}, func(s string) bool { return s == "" }), " · ")
-	strong, plain := a.colors.Text, a.colors.Subtle
-	ui.Row(c).FillWidth().Gap(agentHistoryMetaGap).Items(ui.Center).Children(func() {
-		ui.Icon(c, a.agentIcon(session.Agent)).Size(agentHistoryMetaIcon, agentHistoryMetaIcon).Color(a.colors.Subtle).Shrink(0)
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Height(agentPreviewLineHeight(small)).Label(label).Draw(func(ctx *ui.DrawContext) {
-			canvas, r := ctx.Canvas, ctx.Rect
-			styles := [3]gfx.TextStyle{
-				{Size: small, Weight: gfx.WeightMedium, Color: strong},
-				{Size: small, Weight: gfx.WeightRegular, Color: plain},
-				{Size: small, Weight: gfx.WeightRegular, Color: plain},
-			}
-			parts := [3]string{name, stats, model}
-			var natural [3]float32
-			for i, part := range parts {
-				if part != "" {
-					natural[i] = canvas.TextWidthWeight(part, small, styles[i].Weight)
-				}
-			}
-			widths := agentMetaWidths(r.Width, agentHistoryMetaGap, agentHistoryNameMin, agentHistoryModelMin, natural)
-			// A part drawn cut ends at its ellipsis: the next starts a gap after it, and may use
-			// the room the cut left.
-			x, slack := r.X, float32(0)
-			for i, part := range parts {
-				if widths[i] <= 0 {
-					continue
-				}
-				width := min(natural[i], widths[i]+slack)
-				canvas.LabelEllipsis(part, gfx.Rect{X: x, Y: r.Y, Width: width, Height: r.Height}, styles[i])
-				used := canvas.TextWidthWeight(canvas.FitLine(part, small, styles[i].Weight, width), small, styles[i].Weight)
-				x, slack = x+used+agentHistoryMetaGap, max(0, width-used)
-			}
-		})
-	})
-}
-
-// agentMetaWidths shares room among a meta line's agent name, counts and age, and model, given
-// their natural widths and gap apart (a part with no width is left out). A line too narrow for
-// all of them takes the name down to nameMin first, then the model, which drops out rather
-// than show less than modelMin, then the counts and age, and last the rest of the name.
-func agentMetaWidths(room, gap, nameMin, modelMin float32, natural [3]float32) [3]float32 {
-	w := natural
-	var used, parts float32
-	for _, width := range w {
-		if width > 0 {
-			used += width
-			parts++
-		}
-	}
-	if parts > 1 {
-		used += gap * (parts - 1)
-	}
-	over := used - room
-	if over <= 0 {
-		return w
-	}
-	cut := min(over, max(0, w[0]-nameMin))
-	w[0], over = w[0]-cut, over-cut
-	if over > 0 && w[2] > 0 {
-		if w[2]-over >= modelMin {
-			w[2], over = w[2]-over, 0
-		} else {
-			w[2], over = 0, over-w[2]-gap
-		}
-	}
-	if over > 0 {
-		cut = min(over, w[1])
-		w[1], over = w[1]-cut, over-cut
-	}
-	if over > 0 {
-		w[0] = max(0, w[0]-over)
-	}
-	return w
 }
 
 // agentSessionStats is a session's message and subagent counts and how long ago it was active.
