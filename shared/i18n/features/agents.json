@@ -1019,46 +1019,6 @@
       }
     },
     {
-      "id": "desktop.agents.history.messages",
-      "description": "Message count of a recorded session (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.messagesOne",
-      "description": "Message count of a recorded session (one)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.subagents",
-      "description": "Subagent thread count of a recorded session (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.subagentsOne",
-      "description": "Subagent thread count of a recorded session (one)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
       "id": "desktop.agents.history.orderUpdated",
       "description": "History order: latest activity first",
       "platforms": [
@@ -2581,10 +2541,6 @@
       "desktop.agents.history.refreshAgentFailed": "{agent}: could not refresh: {reason}",
       "desktop.agents.history.sessions": "{count} sessions",
       "desktop.agents.history.results": "{count} results",
-      "desktop.agents.history.messages": "{count} messages",
-      "desktop.agents.history.messagesOne": "{count} message",
-      "desktop.agents.history.subagents": "{count} subagents",
-      "desktop.agents.history.subagentsOne": "{count} subagent",
       "desktop.agents.history.orderUpdated": "Last updated",
       "desktop.agents.history.orderStarted": "Recently started",
       "desktop.agents.history.orderMatched": "Newest match",
@@ -2900,10 +2856,6 @@
       "desktop.agents.history.refreshAgentFailed": "{agent}：未能刷新：{reason}",
       "desktop.agents.history.sessions": "{count} 个会话",
       "desktop.agents.history.results": "{count} 个结果",
-      "desktop.agents.history.messages": "{count} 条消息",
-      "desktop.agents.history.messagesOne": "{count} 条消息",
-      "desktop.agents.history.subagents": "{count} 个子代理",
-      "desktop.agents.history.subagentsOne": "{count} 个子代理",
       "desktop.agents.history.orderUpdated": "最后更新",
       "desktop.agents.history.orderStarted": "最近开始",
       "desktop.agents.history.orderMatched": "最新匹配",

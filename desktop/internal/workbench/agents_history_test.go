@@ -253,22 +253,6 @@ func TestAgentRelativeTime(t *testing.T) {
 	}
 }
 
-// A row's stats count its messages and subagents and say when it was last active.
-func TestAgentSessionStats(t *testing.T) {
-	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	session := agents.RecordedSession{MessageCount: 1, SubagentCount: 3, UpdatedAtMs: now.Add(-2 * time.Hour).UnixMilli()}
-	if got := agentSessionStats(i18n.English, session, now); got != "1 message · 3 subagents · 2 hours ago" {
-		t.Fatalf("stats = %q", got)
-	}
-	session.SubagentCount = 0
-	if got := agentSessionStats(i18n.Chinese, session, now); got != "1 条消息 · 2 小时前" {
-		t.Fatalf("stats = %q", got)
-	}
-	if got := agentSessionStats(i18n.English, agents.RecordedSession{}, now); got != "" {
-		t.Fatalf("empty stats = %q", got)
-	}
-}
-
 // A directory heading reads as its last two components, ~ for home, and its tooltip never shows
 // the home directory's path.
 func TestAgentGroupLabelAndHomePath(t *testing.T) {
@@ -301,6 +285,8 @@ func TestAgentGroupLabelAndHomePath(t *testing.T) {
 func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 	h, _, first := liveAgentConversations(t, 1)
 	first.Title = "First record"
+	first.UpdatedAtMs = time.Now().Add(-2 * time.Hour).UnixMilli()
+	first.MessageCount, first.SubagentCount, first.Model = 1284, 3, "unused-model-in-list"
 	first.LastMessageRange = &agents.ByteRange{Start: 0, End: 20}
 	second := first
 	second.Title, second.SessionID, second.Path = "Second record", "recorded-2", "/s2.jsonl"
@@ -322,6 +308,15 @@ func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 		return b.Y - a.Y
 	}
 	normal := spacing()
+	name := h.app.agentDisplayName(first.Agent)
+	if h.labelBounds(name).Width == 0 || h.labelBounds("2 hours ago").Width == 0 {
+		t.Fatal("the ordinary history row must show the agent name and activity time")
+	}
+	for _, label := range h.driver.Snapshot().Labels {
+		if strings.Contains(label.Value, first.Model) || strings.Contains(label.Value, "1284 messages") || strings.Contains(label.Value, "3 subagents") {
+			t.Fatalf("unexpected history detail %q", label.Value)
+		}
+	}
 	v.history.query, v.history.searched = "src", "src"
 	// The preview uses a slightly larger font than the ordinary agent label.
 	if search := spacing(); search > normal+h.app.theme.Metrics.FontSizeS/2 {

@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -442,16 +441,6 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 	if title == "" {
 		title = session.SessionID
 	}
-	var name string
-	if !h.searching() {
-		name = a.agentDisplayName(session.Agent)
-		now := time.Now()
-		detail := strings.Join(slices.DeleteFunc([]string{name, agentSessionStats(lang, session, now), session.Model}, func(s string) bool { return s == "" }), " · ")
-		row.Element.Tooltip(detail)
-		if session.UpdatedAtMs > 0 {
-			name += " · " + agentRelativeTime(lang, now, time.UnixMilli(session.UpdatedAtMs))
-		}
-	}
 	line := a.colors.Line
 	row.Element.FillWidth().PadSides(4, agentHistoryPadX-4, 4, agentHistoryPadX).DrawOver(func(ctx *ui.DrawContext) {
 		r := ctx.Rect
@@ -474,7 +463,15 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 			if h.searching() {
 				a.agentHistoryPreview(row.C.Part("preview"), session, lang)
 			} else {
-				ui.Text(row.C.Part("meta"), name).FontSize(metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().FillWidth()
+				ui.Row(row.C.Part("meta")).FillWidth().Gap(5).Items(ui.Center).Children(func() {
+					ui.Icon(row.C, a.agentIcon(session.Agent)).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
+					ui.Text(row.C, a.agentDisplayName(session.Agent)).FontSize(metrics.FontSizeS).Weight(gfx.WeightSemibold).
+						Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					if session.UpdatedAtMs > 0 {
+						age := agentRelativeTime(lang, time.Now(), time.UnixMilli(session.UpdatedAtMs))
+						ui.Text(row.C, age).FontSize(metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+					}
+				})
 			}
 		})
 	})
@@ -608,28 +605,11 @@ func agentPreviewLineHeight(size float32) float32 {
 	return float32(int(size*agentPreviewLineFactor + 0.99))
 }
 
-// agentSessionStats is a session's message and subagent counts and how long ago it was active.
-func agentSessionStats(lang i18n.Language, session agents.RecordedSession, now time.Time) string {
-	var parts []string
-	if session.MessageCount > 0 {
-		parts = append(parts, agentCount(lang, agentCountMessages, session.MessageCount))
-	}
-	if session.SubagentCount > 0 {
-		parts = append(parts, agentCount(lang, agentCountSubagents, session.SubagentCount))
-	}
-	if session.UpdatedAtMs > 0 {
-		parts = append(parts, agentRelativeTime(lang, now, time.UnixMilli(session.UpdatedAtMs)))
-	}
-	return strings.Join(parts, " · ")
-}
-
 // agentCounted is what a count in the history counts.
 type agentCounted uint8
 
 const (
-	agentCountMessages agentCounted = iota
-	agentCountSubagents
-	agentCountMinutesAgo
+	agentCountMinutesAgo agentCounted = iota
 	agentCountHoursAgo
 	agentCountDaysAgo
 )
@@ -638,14 +618,6 @@ const (
 func agentCount(lang i18n.Language, what agentCounted, count uint64) string {
 	n, one := strconv.FormatUint(count, 10), count == 1
 	switch {
-	case what == agentCountMessages && one:
-		return i18n.SharedFormat(lang, "desktop.agents.history.messagesOne", map[string]string{"count": n})
-	case what == agentCountMessages:
-		return i18n.SharedFormat(lang, "desktop.agents.history.messages", map[string]string{"count": n})
-	case what == agentCountSubagents && one:
-		return i18n.SharedFormat(lang, "desktop.agents.history.subagentsOne", map[string]string{"count": n})
-	case what == agentCountSubagents:
-		return i18n.SharedFormat(lang, "desktop.agents.history.subagents", map[string]string{"count": n})
 	case what == agentCountMinutesAgo && one:
 		return i18n.SharedFormat(lang, "desktop.agents.history.minutesAgoOne", map[string]string{"count": n})
 	case what == agentCountMinutesAgo:
