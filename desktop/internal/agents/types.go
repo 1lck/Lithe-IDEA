@@ -592,3 +592,34 @@ type RateSnapshot struct {
 	PluginID string       `json:"pluginID"`
 	AgentID  string       `json:"agentID"`
 }
+
+// UnmarshalJSON decodes one Core session event. Event is one flat struct for every kind, and
+// "steering" and "questions" mean different things by kind: an interactionState event carries
+// the pending steering input and the open question requests, an interactionCapabilities event
+// carries two booleans, and a questionRequested event carries the questions of one request.
+// Only interactionState fills Steering and Questions; decoding the others into those fields
+// would fail the whole waitEvents batch, and the same batch is read again on every retry.
+// Note: .agents/notes/implemented/bug-fix/2026-12-02-agent-event-fields-decoded-by-kind.md
+func (e *Event) UnmarshalJSON(data []byte) error {
+	type fields Event
+	decoded := struct {
+		*fields
+		Steering  json.RawMessage `json:"steering"`
+		Questions json.RawMessage `json:"questions"`
+	}{fields: (*fields)(e)}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if e.Kind != "interactionState" {
+		return nil
+	}
+	if len(decoded.Steering) > 0 {
+		if err := json.Unmarshal(decoded.Steering, &e.Steering); err != nil {
+			return err
+		}
+	}
+	if len(decoded.Questions) > 0 {
+		return json.Unmarshal(decoded.Questions, &e.Questions)
+	}
+	return nil
+}
