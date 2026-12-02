@@ -2907,7 +2907,7 @@
       "desktop.agents.context.title": "上下文窗口",
       "desktop.agents.usedPercent": "已用 {percent}%",
       "desktop.agents.leftPercent": "剩余 {percent}%",
-      "desktop.agents.context.tokens": "令牌：{used} / {window}",
+      "desktop.agents.context.tokens": "Token：{used} / {window}",
       "desktop.agents.rate.title": "用量额度",
       "desktop.agents.rate.hours": "{count} 小时",
       "desktop.agents.rate.days": "{count} 天",

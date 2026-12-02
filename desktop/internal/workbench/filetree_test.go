@@ -683,8 +683,42 @@ func TestChangeListRowSelectionFollowsCore(t *testing.T) {
 		t.Fatalf("a Cmd click on a selected change left %v anchor %q", got, p.lists.anchor)
 	}
 	click(0, 0)
-	if len(p.lists.selected) != 0 || p.lists.anchor != "" {
-		t.Fatalf("a plain click left %v anchor %q", p.lists.selected, p.lists.anchor)
+	if got := selected(); !slices.Equal(got, []string{"a.go"}) || len(p.lists.marked) != 0 || p.lists.anchor != "" || p.lists.selected != "a.go" {
+		t.Fatalf("a plain click left selection %v marked %v anchor %q selected %q, want a.go alone", got, p.lists.marked, p.lists.anchor, p.lists.selected)
+	}
+}
+
+func TestRollbackChangesFollowTheChangeSelection(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := &project{}
+	p.git.status.Changes = []core.GitChange{{Path: "a.go"}, {Path: "b.go"}, {Path: "c.go"}}
+	click := func(at int, mods gfx.Modifiers) { h.app.clickChangeRow(p, p.git.status.Changes[at], mods) }
+	paths := func(changes []core.GitChange) []string {
+		out := make([]string, len(changes))
+		for i, change := range changes {
+			out[i] = change.Path
+		}
+		return out
+	}
+
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "b.go", "c.go"}) {
+		t.Fatalf("rollback without a selection targets %v, want every active change", got)
+	}
+	click(0, 0)
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go"}) {
+		t.Fatalf("rollback with a selected row targets %v, want a.go alone", got)
+	}
+	click(2, ui.Primary)
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "c.go"}) {
+		t.Fatalf("rollback with marked rows targets %v, want a.go and c.go", got)
+	}
+	p.git.status.Changes[1].Staged = true
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"b.go"}) {
+		t.Fatalf("rollback with a staged change targets %v, want the staged b.go", got)
+	}
+	p.git.status.Changes = []core.GitChange{{Path: "d.go"}}
+	if got := paths(p.rollbackChanges()); len(got) != 0 {
+		t.Fatalf("rollback with a stale selection targets %v, want no changes", got)
 	}
 }
 

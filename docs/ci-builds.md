@@ -247,7 +247,7 @@ LITHE_VISUAL_OUTPUT_DIR=/path/to/output scripts/desktop/desktop-go.sh test -tags
 切分支，都被占用才新建，判定方法见 `develop-lithe` Skill 的“检出与编译缓存复用”一节。
 Git worktree 只共享 Git 对象，不共享各自的 `.artifacts` 目录，仓库也不提供跨工作树复制资源的脚本（#2002 已删除）。
 Go 的构建缓存（`go env GOCACHE`）和模块缓存（`go env GOMODCACHE`）、`~/.cargo/registry` 都在用户目录，所有工作树共用同一份，
-不为工作树另设位置，也不复制或清空。新工作树第一次编译会重编 `desktop/` 下的包和 cgo 包（缓存键含包目录和带工作树路径的
+不为工作树另设位置，也不复制或清空。`scripts/desktop/desktop-go.sh` 每次运行前调用 `scripts/desktop/trim-go-build-cache.mjs`，在 Go 构建缓存里按最后使用时间保留 32 MiB 以上的条目，合计超过 16 GiB 时删除更旧的（一小时内用过的不删，每小时至多一次，CI 上不运行）；上次修剪时间记在缓存目录的 `lithe-large-entry-trim.txt`，它属于这份共用缓存，不复制。开发和测试构建默认带 `-ldflags=-w -gcflags=all=-dwarf=false`，开发版 Core 以 `CARGO_PROFILE_DEV_DEBUG=line-tables-only` 编译并写进 `identity.txt`；`LITHE_DESKTOP_GO_DEBUG=1` 恢复完整调试信息。决策见 `.agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md`。新工作树第一次编译会重编 `desktop/` 下的包和 cgo 包（缓存键含包目录和带工作树路径的
 cgo 参数），其余包命中缓存，模块不重新下载。
 新工作树第一次编译前，按 `develop-lithe` Skill 的“检出与编译缓存复用”一节判断能否从已有工作树复制
 `.artifacts/desktop/`（前提和实验结果见上文）；其他目录按本节各段的说明处理，写明不复制的就在本工作树重新生成。

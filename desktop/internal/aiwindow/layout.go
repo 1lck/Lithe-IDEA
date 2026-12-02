@@ -18,7 +18,7 @@ const (
 // The names layoutFile writes the page, the tabs and the period with, so a reordered or added
 // constant does not reopen the window on another one.
 var (
-	pageNames       = map[Page]string{PageSessions: "sessions", PageLibrary: "library", PageUsage: "usage"}
+	pageNames       = map[Page]string{PageSessions: "sessions", PageLibrary: "library", PageUsage: "usage", PageAgents: "agents", PageProviders: "providers"}
 	libraryTabNames = map[libraryTab]string{libraryInstructions: "instructions", libraryServers: "servers", librarySkills: "skills", libraryHooks: "hooks"}
 	usageTabNames   = map[usageTab]string{usageOverview: "overview", usageRequests: "requests", usageSessions: "sessions"}
 	// The custom period is left out: its days are the user's to pick again.

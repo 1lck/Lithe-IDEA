@@ -37,6 +37,38 @@ func (w *window) iconButton(c ui.C, icon gfx.Icon, label string, disabled bool) 
 	return button.Clicked()
 }
 
+// rowButton is an icon button at the end of a library row. It returns the button, so the row reads
+// its click and its state, and hides it while neither the pointer nor the keyboard is on the row.
+func (w *window) rowButton(c ui.C, icon gfx.Icon, label string, disabled bool) ui.Box {
+	p := &w.pal
+	button := ui.ButtonBase(c, label).Size(28, 28).Shrink(0).Radius(7).Center().Disabled(disabled).
+		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing()).
+		Tooltip(label)
+	color := p.ctlFg
+	if disabled {
+		color = p.faint
+	}
+	button.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).Color(color)
+	})
+	return button
+}
+
+// hoverRow gives row an identity that only takes the pointer, with no tab stop, so what reveal
+// declares in it can follow it: the row's state takes in what the row holds.
+func hoverRow(c ui.C, row ui.Box) ui.Box {
+	return row.HitWith(ui.ID(c), "", gfx.HitOptions{Presentational: true})
+}
+
+// reveal is the group of buttons at the end of row, which hoverRow gave an identity: it shows
+// while the pointer or the keyboard is on the row or anything in it, and keeps its room otherwise,
+// so the row does not move.
+func reveal(c ui.C, row ui.Box) ui.Box {
+	shown := ui.Look{}.Opacity(1)
+	return ui.Row(c).Shrink(0).Gap(8).Items(ui.Center).Opacity(0).
+		StateFrom(row).Hover(shown).Pressed(shown).Focused(shown)
+}
+
 // infoButton is the information glyph: resting the pointer on it shows help, so the explanation
 // is there for whoever wants it and takes no room otherwise. The tip opens to the left of the
 // glyph when there is no room on its right.
@@ -218,9 +250,10 @@ func (w *window) tagged(c ui.C, text string, tone tagTone, mono bool) ui.Box {
 	return box
 }
 
-// toggle is the switch of a row, bound to *value, which must stay at one address from paint to
-// paint: Viva knows the switch by it. On, its track is the accent with the knob at its end. A
-// click flips *value as the switch is declared, and toggle reports it.
+// toggle is the switch of a row, bound to *value, which may be a copy the caller writes back: c
+// names the switch with a Part, which Viva keeps whatever value it is bound to. On, its track is
+// the accent with the knob at its end. A click flips *value as the switch is declared, and toggle
+// reports it.
 func (w *window) toggle(c ui.C, value *bool, label string, disabled bool) bool {
 	p := &w.pal
 	on := *value
@@ -328,6 +361,64 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidSkillDirectory")
 	case "agentLibrary.unreadable":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.unreadable")
+	case "agentProviders.notDeclared":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.notDeclared")
+	case "agentProviders.invalidChange":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidChange")
+	case "agentProviders.unsupportedOperation":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unsupportedOperation")
+	case "agentProviders.invalidEndpoint":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidEndpoint")
+	case "agentProviders.unknownProvider":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownProvider")
+	case "agentProviders.builtInProvider":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.builtInProvider")
+	case "agentProviders.overridden":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.overridden")
+	case "agentProviders.providerExists":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.providerExists")
+	case "agentProviders.noEnabledState":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.noEnabledState")
+	case "agentProviders.unknownProfile":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownProfile")
+	case "agentProviders.readFailed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.readFailed")
+	case "agentProviders.invalidSnapshot":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidSnapshot")
+	case "agentProviders.editFailed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.editFailed")
+	case "agentProviders.invalidEdit":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidEdit")
+	case "agentProviders.backupFailed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.backupFailed")
+	case "agentProviders.noBackup":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.noBackup")
+	case "agentProviders.changedSinceApply":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.changedSinceApply")
+	case "agentProviders.restoreFailed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.restoreFailed")
+	case "agentProviders.invalidKey":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidKey")
+	case "agentProviders.activeProvider":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.activeProvider")
+	case "agentProviders.endpointExists":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.endpointExists")
+	case "agentProviders.noTarget":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.noTarget")
+	case "agentProviders.editNotApplied":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.editNotApplied")
+	case "agentLibrary.invalidFilter":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidFilter")
+	case "agentLibrary.backendUnavailable":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.backendUnavailable")
+	case "agentLibrary.unknownAgent":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.unknownAgent")
+	case "agentLibrary.userActionRequired":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.userActionRequired")
+	case "agentLibrary.fileTooLarge":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.fileTooLarge")
+	case "agentLibrary.writeFailed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.writeFailed")
 	}
 	return i18n.SharedFormat(w.lang, "desktop.aiWindow.error.failed", map[string]string{"code": code})
 }
@@ -406,6 +497,22 @@ func count(n uint64) string {
 		b.WriteString(s[i : i+3])
 	}
 	return b.String()
+}
+
+// plural is one when n is one, else many: the caller looks both texts up by their literal keys.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// requestsText is how many requests n is.
+func (w *window) requestsText(n uint64) string {
+	if n == 1 {
+		return i18n.Shared(w.lang, "desktop.aiWindow.agents.requestsOne")
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.requests", map[string]string{"count": count(n)})
 }
 
 // compact is a count shortened to three figures with k, M or B after it: 12.3k, 4.56M.

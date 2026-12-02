@@ -75,7 +75,7 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 			line, _ := d.view.CaretUTF16()
 			a.gitHunkMenu(c, p, d, sub, line)
 		}
-		a.gitCompareMenu(c, p, sub)
+		a.gitFileCompareMenu(c, p, sub, full)
 		if changed {
 			sub.Separator()
 			if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
@@ -101,8 +101,7 @@ func (a *App) gitHunkMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, l
 		if sub.Item(i18n.Shared(lang, "desktop.contextMenu.showGitChange")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
 			c.After(func() {
 				a.performed("git.gutter.peek", surfaceContextMenu)
-				d.gutter.peek, d.gutter.peekOpen = &h, true
-				a.invalidator.Invalidate()
+				a.openGitGutterPeek(p, d, h, line)
 			})
 		}
 		if sub.Item(i18n.Shared(lang, "desktop.git.gutter.stage")).Disabled(d.dirty()).Clicked() {
@@ -114,8 +113,28 @@ func (a *App) gitHunkMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, l
 	})
 }
 
-// gitCompareMenu declares the compare submenu: each local branch, and the working tree's
-// differences with it.
+// repositoryOwningFile is the repository that tracks the file at full: the deepest nested
+// repository containing it, or the project's own repository.
+func (p *project) repositoryOwningFile(full string) (id, root string, ok bool) {
+	if owner := p.nestedOwner(full); owner != "" {
+		repo, found := p.nested.repo(owner)
+		if !found {
+			return "", "", false
+		}
+		return repo.id, repo.root, true
+	}
+	if !p.git.isRepository() {
+		return "", "", false
+	}
+	root = p.git.repositoryRoot(p.root)
+	if _, inside := gitRelativePath(root, full); !inside {
+		return "", "", false
+	}
+	return p.ownID(), root, true
+}
+
+// gitCompareMenu declares the repository-wide compare submenu: each local branch of the log's
+// repository, and the working tree's differences with it.
 func (a *App) gitCompareMenu(c ui.C, p *project, sub *ui.MenuItems) {
 	lang := a.language()
 	var branches []core.GitReference
@@ -132,6 +151,45 @@ func (a *App) gitCompareMenu(c ui.C, p *project, sub *ui.MenuItems) {
 			ref := r
 			if branchMenu.Item(ref.ShortName).Clicked() {
 				c.After(func() { a.compareReferences(p, ref, nil) })
+			}
+		}
+	})
+}
+
+// gitFileCompareMenu declares the compare submenu of the file at full: each local branch of the
+// repository that tracks it, and the file's differences with that branch.
+func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, full string) {
+	lang := a.language()
+	repoID, root, ok := p.repositoryOwningFile(full)
+	if !ok {
+		return
+	}
+	rel, ok := gitRelativePath(root, full)
+	if !ok {
+		return
+	}
+	var references []core.GitReference
+	if repoID == p.logRepoID() {
+		references = p.log.refs.References
+	} else if cached, found := p.nested.references[repoID]; found && cached.err == nil {
+		for i := range cached.sections {
+			references = append(references, cached.sections[i].refs...)
+		}
+	}
+	var branches []core.GitReference
+	for _, r := range references {
+		if r.Kind == "local" && len(branches) < gitMenuBranches {
+			branches = append(branches, r)
+		}
+	}
+	if len(branches) == 0 {
+		return
+	}
+	sub.Sub(i18n.Shared(lang, "desktop.files.compareBranch"), func(branchMenu *ui.MenuItems) {
+		for _, r := range branches {
+			ref := r
+			if branchMenu.Item(ref.ShortName).Clicked() {
+				c.After(func() { a.compareReferencesAt(p, root, ref, nil, rel) })
 			}
 		}
 	})

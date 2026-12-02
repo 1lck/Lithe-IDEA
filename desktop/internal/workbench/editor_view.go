@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"math"
 	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -200,7 +201,6 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 		a.gutterMenuPainted(d, shown)
 		at := d.actionPanel.menuAt
 		ui.ContextMenuAt(c, box, &d.actionPanel.menuOpen, gfx.Point{X: at.X, Y: at.Y + at.Height}, a.editorActionLaneMenu(c, p, d))
-		a.gitGutterPeek(c, p, d, box)
 	} else if p := a.project; p != nil && d.virtual && d.view.DocBlockCount() > 0 {
 		shown := false
 		ui.ContextMenu(c, box, func(menu *ui.MenuItems) {
@@ -279,6 +279,9 @@ func (a *App) documentInput(p *project, d *document) {
 		previousArea := d.lastArea
 		d.lastArea = dc.Rect
 		v.Paint(dc.Canvas, dc.Rect, a.editorLook())
+		if newTop, ok := d.gutterPeekAnchorTop(); ok && (!d.gutter.peekAnchorValid || math.Abs(float64(newTop-d.gutter.peekAnchorTop)) > 0.5) {
+			a.invalidator.Invalidate()
+		}
 		a.syncViewportColorDecorations(p, d)
 		if prefs.InlayHints && previousArea != dc.Rect {
 			nextFirst, nextLast, ok := v.VisibleLineRange()
@@ -345,6 +348,9 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	if event.Kind == gfx.PointerDown {
 		d.lens = nil
 	}
+	if event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp {
+		defer func() { d.gutter.justDismissed = nil }()
+	}
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary {
 		if line, column, ok := d.view.PositionAt(event.X, event.Y); ok {
 			a.editor.copyReference.click = &referenceClick{documentID: d.id, line: line, column: column}
@@ -366,16 +372,19 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	if result, handled := a.inlayHintPointer(event, p, d, d.view); handled {
 		return result
 	}
-	if result, handled := a.documentLinkPointer(event, d); handled {
-		return result
+	linkResult, handled := a.documentLinkPointer(event, p, d, d.view)
+	if handled {
+		return linkResult
 	}
 	if result, handled := a.pluginSemanticsPointer(event, p, d, d.view); handled {
+		result.Repaint = result.Repaint || linkResult.Repaint
 		return result
 	}
 	result, handled := d.view.Pointer(event)
 	if handled {
 		a.syncSymbolHighlights(p, d)
 	}
+	result.Repaint = result.Repaint || linkResult.Repaint
 	return result
 }
 
@@ -530,6 +539,7 @@ func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 // of a splitter that has the keyboard, which a Page does not route to the splitter, and the
 // keys of the dialogs that move a selection of their own while a field has the keyboard.
 func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
+	a.clearGitGutterDismissed()
 	// A language popup closes on Escape and takes the arrows whatever has the keyboard, and a
 	// Search Everywhere that is open takes its arrows and Enter from its query field.
 	defer a.pluginSemanticsCaretSync()
@@ -649,6 +659,7 @@ func verticalWheel(event *gfx.ScrollEvent) {
 func (a *App) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind == gfx.PointerExit {
 		a.semantics.inlayHover = inlayHintHoverState{}
+		a.clearHoveredLink()
 		a.leaveSemanticHover()
 	}
 	return gfx.EventResult{}

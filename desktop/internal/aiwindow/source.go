@@ -18,21 +18,39 @@ type Source interface {
 	Calls(ctx context.Context, query agents.CallsQuery) (agents.CallList, error)
 	ListPage(ctx context.Context, query agents.ListQuery) (agents.SessionList, error)
 	SearchSessions(ctx context.Context, query agents.SearchQuery) ([]agents.FoundSession, error)
-	ReadLibrary(ctx context.Context) (agents.LibraryView, error)
+	ReadLibrary(ctx context.Context, query agents.LibraryQuery) (agents.LibraryView, error)
 	SaveLibrary(ctx context.Context, revision string, library agents.Library) (string, error)
 	ApplyLibrary(ctx context.Context, agent string, change agents.LibraryChange) (bool, error)
 	ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error)
 	RemoveSkill(ctx context.Context, name string) (uint64, error)
+	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
+	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (bool, error)
+	// RestoreProviders puts back the configuration Core backed up before Lithe changed the
+	// agent's; discardLaterChanges lets it replace changes made since.
+	RestoreProviders(ctx context.Context, agent string, discardLaterChanges bool) error
 }
 
 // Agent is an agent of the catalog as the window shows it: its key (<pluginID>/<agentID>), the
-// name and icons its plugin declares, and whether the main window can resume its sessions.
+// name and icons its plugin declares, what its plugin declares about it and what the user granted,
+// and whether the main window can resume its sessions.
 type Agent struct {
 	Key, PluginID, AgentID, Name string
 	// Icon is the icon on a light page, DarkIcon on a dark one; an empty icon falls back to the
 	// generic agent icon.
 	Icon, DarkIcon gfx.Icon
 	MayResume      bool
+	// Tool is the command-line tool the plugin names for the agent, empty when it names none.
+	Tool string
+	// Forms are the forms the agent runs in, such as "conversation" and "terminal", as its plugin
+	// declares them.
+	Forms []string
+	// MayRun says the user granted the plugin to run the agent, MayReadSessions to read its
+	// recorded sessions.
+	MayRun, MayReadSessions bool
+	// Updatable says the plugin declares how the agent's tool updates itself, which the main
+	// window runs in a terminal once the user confirms. It says nothing of whether a newer version
+	// exists: no plugin reports versions yet.
+	Updatable bool
 }
 
 // Resume asks the main window to resume a recorded session.
@@ -55,6 +73,10 @@ const (
 	PageLibrary
 	// PageUsage shows what the recorded requests used.
 	PageUsage
+	// PageAgents lists the agents of the catalog with what the host knows of each.
+	PageAgents
+	// PageProviders lists the model providers the recorded requests went to, with their models.
+	PageProviders
 	// PageLast opens the window on the page the last one was left on, and leaves an open
 	// window on the page it shows. It is what an entry point that names no page asks for.
 	PageLast

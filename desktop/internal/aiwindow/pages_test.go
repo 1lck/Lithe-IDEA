@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
 )
@@ -28,6 +30,87 @@ func pageScenarios() []pageScenario {
 			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
 		}},
 		{id: "sessions-agent", page: PageSessions, setUp: func(m *Model) { m.showAgent(alphaKey) }},
+		{id: "agents", page: PageAgents, captured: true},
+		{id: "providers", page: PageProviders, captured: true},
+		{id: "providers-open", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			m.providers.toggleProvider(usageKey(alphaKey, "test-provider"))
+			m.providers.toggleProvider(usageKey(alphaKey, "second-provider"))
+		}},
+		{id: "providers-provider-dialog", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			m.openProvider(alphaKey, "test-provider")
+		}},
+		{id: "providers-provider-new", page: PageProviders, setUp: func(m *Model) {
+			m.wait()
+			m.openProvider(alphaKey, "")
+			m.providers.edit.id, m.providers.edit.baseURL = "gateway", "https://user@example.test"
+			m.saveProvider()
+		}},
+		{id: "providers-model-dialog", page: PageProviders, setUp: func(m *Model) {
+			m.wait()
+			m.openValue(alphaKey, agents.ProviderOpSetModel)
+		}},
+		{id: "providers-provider-choice", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			m.openValue(alphaKey, agents.ProviderOpSetCurrent)
+		}},
+		{id: "providers-profile-choice", page: PageProviders, setUp: func(m *Model) {
+			m.wait()
+			m.openValue(alphaKey, agents.ProviderOpSetProfile)
+		}},
+		{id: "providers-confirm", page: PageProviders, setUp: func(m *Model) {
+			m.wait()
+			m.askRemoveProvider(alphaKey, "relay", "Relay")
+		}},
+		{id: "providers-notice", page: PageProviders, setUp: func(m *Model) {
+			m.providers.notice = "agentProviders.overridden"
+		}},
+		{id: "providers-agent-states", page: PageProviders, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			alpha, beta := source.providers.Agents[0], source.providers.Agents[1]
+			source.providers.Agents = []agents.ProvidersAgent{
+				{Agent: alpha.Agent, PluginID: alpha.PluginID, AgentID: alpha.AgentID, DisplayName: alpha.DisplayName, Files: alpha.Files, MayConfigure: true, Operations: alpha.Operations, ReadError: "agentProviders.readFailed"},
+				{Agent: beta.Agent, PluginID: beta.PluginID, AgentID: beta.AgentID, DisplayName: beta.DisplayName, Operations: beta.Operations},
+			}
+			source.mu.Unlock()
+			m.refresh()
+		}},
+		// Core keeps the configuration from before Lithe changed it: Alpha's as Lithe left it, Beta's
+		// changed again since.
+		{id: "providers-backup", page: PageProviders, captured: true, setUp: withBackups},
+		{id: "providers-restore-confirm", page: PageProviders, setUp: func(m *Model) {
+			withBackups(m)
+			m.wait()
+			m.askRestoreProviders(betaKey)
+		}},
+		{id: "agents-backup", page: PageAgents, captured: true, setUp: withBackups},
+		// The dialog of a provider with a key, and of one Lithe keeps with its model.
+		{id: "providers-key-dialog", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			m.openProvider(alphaKey, "relay")
+		}},
+		{id: "providers-key-cleared", page: PageProviders, setUp: func(m *Model) {
+			m.wait()
+			m.openProvider(alphaKey, "relay")
+			m.providers.edit.clearKey = true
+		}},
+		{id: "providers-saved-dialog", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			m.openProvider(betaKey, "backup-gateway")
+		}},
+		{id: "providers-none", page: PageProviders, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			source.providers = agents.ProvidersView{}
+			source.mu.Unlock()
+			m.refresh()
+		}},
+		// A failed read is logged, which the paint test refuses; the page shows the code it kept.
+		{id: "providers-read-failed", page: PageProviders, setUp: func(m *Model) {
+			m.providers.err = string(core.CodeProcessFailed)
+		}},
 		{id: "library-instructions", page: PageLibrary, captured: true},
 		{id: "library-instructions-new-set", page: PageLibrary, setUp: func(m *Model) { m.newSet() }},
 		{id: "library-confirm", page: PageLibrary, setUp: func(m *Model) {
@@ -41,6 +124,25 @@ func pageScenarios() []pageScenario {
 		{id: "library-server-new", page: PageLibrary, setUp: func(m *Model) {
 			m.showLibraryTab(libraryServers)
 			m.openServer("")
+		}},
+		{id: "library-servers-found", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.library.foundOpen[libraryServers] = true
+		}},
+		{id: "library-toast", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.written("Written to Alpha Agent")
+		}},
+		{id: "library-servers-filtered", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.library.filter.query, m.library.filter.typed = "s", "s"
+			m.library.filter.agent, m.library.filter.presence = alphaKey, agents.PresencePresent
+			m.sortLibrary(agents.SortByName)
+		}},
+		{id: "library-filter-none", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(librarySkills)
+			m.library.filter.query, m.library.filter.typed = "no-such-item", "no-such-item"
+			m.loadLibrary()
 		}},
 		{id: "library-skills", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(librarySkills) }},
 		{id: "library-hooks", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryHooks) }},
@@ -108,6 +210,20 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "usage-sessions", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageSessions) }},
 	}
+}
+
+// withBackups has Core keep a backup of both agents' configurations, Beta's changed again since.
+func withBackups(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	source.setBackup(alphaKey, func(backup **agents.ProviderBackup) {
+		*backup = &agents.ProviderBackup{SavedAtMs: ago(26 * time.Hour)}
+	})
+	source.setBackup(betaKey, func(backup **agents.ProviderBackup) {
+		*backup = &agents.ProviderBackup{SavedAtMs: ago(3 * time.Hour), ModifiedSince: true}
+	})
+	source.mu.Unlock()
+	m.refresh()
 }
 
 // openScenario builds the production window for one scenario in a language and appearance and

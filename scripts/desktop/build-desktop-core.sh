@@ -8,7 +8,7 @@
 #   lib/liblithe_core.a      the static library that cgo links
 #   bin/lithe-mcp[.exe]      the IDE API stdio helper the desktop client embeds when packaged
 #   native-static-libs.txt   the system libraries and frameworks rustc says the archive needs
-#   identity.txt             core revision, dirty flag, rustc, target and profile of the build
+#   identity.txt             core revision, dirty flag, rustc, target, profile and debug info of the build
 #
 # LITHE_CORE_RUST_DIR points the build at a local core checkout. LITHE_CORE_TARGET selects a Rust
 # target; Windows uses x86_64-pc-windows-gnu because cgo cannot link an MSVC .lib archive. The
@@ -453,7 +453,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
 # separately.
 # Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
-PINNED_CORE_REVISION="53ba69a85dd59407c9e5f615964c570d06b19702"
+# Core main at 32bd16c7 (#248): agentProviders.read/apply, agentLibrary.read filter and sort.
+# Core main at c967ea26 (#242, after #249 write-only provider keys / restore and #250 package
+# directory marks): git.comparison accepts exactPaths and literal pathspecs (including bare
+# repositories).
+# Core PR #247 includes main through c967ea26 and the Agent session projection.
+PINNED_CORE_REVISION="1255656eae47d5b42130efe25d23dac9d5eeab63"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
@@ -502,6 +507,13 @@ fi
 # tokio_macros and futures_macro. Build scripts and proc macros are never shipped, so they are
 # left unstripped; the static library is still built with the profile as the core defines it.
 export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP="${CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP:-false}"
+# The development Core keeps line tables (file and line for backtraces and profilers), not full
+# debug info: with full info the debug liblithe_core.a is about 850 MB, every checkout keeps a copy
+# and every Go link of it on macOS ran dsymutil over it. desktop-go.sh sets this to true for
+# LITHE_DESKTOP_GO_DEBUG=1, when a debugger needs variables. The value is part of identity.txt so
+# switching it restages the library. Reasons and measurements:
+# .agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
 
 HELPER_EXE=""
 if [[ "$RUST_TARGET" == *windows* ]]; then
@@ -517,6 +529,9 @@ format_identity() {
     printf 'rustc=%s\n' "$RUSTC_VERSION"
     printf 'target=%s\n' "$RUST_TARGET"
     printf 'profile=%s\n' "$PROFILE"
+    if [[ "$PROFILE" == "debug" ]]; then
+        printf 'dev-debuginfo=%s\n' "$CARGO_PROFILE_DEV_DEBUG"
+    fi
     if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
         printf 'winapi-import-libraries=mingw-system\n'
     fi
