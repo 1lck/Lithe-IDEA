@@ -53,8 +53,27 @@ func TestLoggingRoundTrip(t *testing.T) {
 	if len(result.Records) != 2 || result.Records[1].Event != "app.action.performed" || result.Records[1].Fields["action"] != "open_project" {
 		t.Fatalf("records = %+v", result.Records)
 	}
-	if result.Histogram == nil || len(result.Histogram.Buckets) == 0 || result.Channels["app"].Total != 2 {
+	if result.Histogram == nil || len(result.Histogram.Buckets) == 0 || result.Channels["app"].Total != 2 || result.Channels["app"].Matched != 2 {
 		t.Fatalf("histogram = %+v, channels = %+v", result.Histogram, result.Channels)
+	}
+	// Matched counts follow the level filter but not the channel selection, so the log window's
+	// channel list shows what an unselected channel would add.
+	none := []LogLevel{}
+	narrowed, err := c.QueryLogs(ctx, LogQuery{
+		Sources:         []LogSource{{RelativePath: batch.SessionPath + "/" + path.RelativePath, Text: text}},
+		ChannelPrefixes: []string{"vcs"},
+		Limit:           100,
+	})
+	if err != nil || len(narrowed.Records) != 0 || narrowed.Channels["app"].Matched != 2 {
+		t.Fatalf("QueryLogs outside the selection = %+v, %v", narrowed, err)
+	}
+	narrowed, err = c.QueryLogs(ctx, LogQuery{
+		Sources: []LogSource{{RelativePath: batch.SessionPath + "/" + path.RelativePath, Text: text}},
+		Levels:  &none,
+		Limit:   100,
+	})
+	if err != nil || narrowed.Channels["app"].Total != 2 || narrowed.Channels["app"].Matched != 0 {
+		t.Fatalf("QueryLogs with no level = %+v, %v", narrowed.Channels, err)
 	}
 
 	filter, err := c.ParseLogFilter(ctx, "level>=warn -event:lsp.trace.received")

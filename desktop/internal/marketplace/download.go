@@ -166,6 +166,34 @@ func (d *ArchiveDownloader) Download(ctx context.Context, selection core.Marketp
 // Total is negative when the server does not provide a content length.
 type ArchiveProgress struct{ Received, Total int64 }
 
+// DownloadMirrors fetches the archive using the ordered candidate URLs, reporting non-cancelled
+// errors before falling back to the next mirror URL.
+func (d *ArchiveDownloader) DownloadMirrors(ctx context.Context, selection core.MarketplaceAvailability, urls []string, onFallback func(error)) (*DownloadedArchive, error) {
+	if len(urls) == 0 {
+		return d.Download(ctx, selection)
+	}
+	var errs []error
+	for i, target := range urls {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		candidate := selection
+		candidate.DownloadURL = target
+		archive, err := d.Download(ctx, candidate)
+		if err == nil {
+			return archive, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if i+1 < len(urls) && onFallback != nil {
+			onFallback(err)
+		}
+	}
+	return nil, errors.Join(errs...)
+}
+
 // download fetches selection's archive, continuing from the bytes in from when
 // it holds the start of the same archive. It owns from, which it continues or
 // removes, and returns either the verified archive or, after a transfer that was

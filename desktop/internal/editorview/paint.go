@@ -93,7 +93,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 
 	canvas.Fill(area, look.Background)
 	cursor := gfx.PointerCursorText
-	if v.hoverFold {
+	if v.hoverFold || v.hovered != nil {
 		cursor = gfx.PointerCursorHand
 	}
 	canvas.HitWithOptions(v.cfg.HitID, area, v.cfg.Label, gfx.HitOptions{Role: gfx.RoleTerminal, Cursor: cursor})
@@ -339,7 +339,11 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	if len(points) > 0 && len(v.numbers) > 0 {
 		point = v.gutter.breakpointFrom(v.numbers[0].line)
 	}
-	for _, number := range v.numbers {
+	var sparse []string
+	if !v.presentation.HideLineNumbers && !v.decor.labelled {
+		sparse = v.numberText.sparseLabels(v.numbers)
+	}
+	for i, number := range v.numbers {
 		for point < len(points) && points[point].Line < number.line {
 			point++
 		}
@@ -350,7 +354,12 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if v.presentation.HideLineNumbers && !v.decor.labelled {
 			continue
 		}
-		label := v.lineLabel(number.line)
+		var label string
+		if sparse != nil {
+			label = sparse[i]
+		} else {
+			label = v.lineLabel(number.line)
+		}
 		n := len(label)
 		if n == 0 {
 			continue
@@ -414,7 +423,8 @@ const (
 	numberSpan = 3 * numberStep
 )
 
-// lineNumbers is the text of the line numbers in a window of lines, one after the other.
+// lineNumbers keeps a continuous window of gutter labels and, when needed, the visible
+// labels on either side of gaps too large for that window.
 type lineNumbers struct {
 	// from is the first line of the window, counted from 0.
 	from int
@@ -423,6 +433,66 @@ type lineNumbers struct {
 	text string
 	ends []int32
 	buf  []byte
+	// sparse holds labels by ascending line for viewports one window cannot cover: the lines
+	// in view now and recently, so scrolling back and forth formats nothing. spare is the
+	// buffer the next frame merges into, labels the current frame's label for each row and
+	// frame counts the frames that used sparse.
+	sparse []cachedLineNumber
+	spare  []cachedLineNumber
+	labels []string
+	frame  uint32
+}
+
+type cachedLineNumber struct {
+	line  int
+	label string
+	// frame is the last frame that showed line.
+	frame uint32
+}
+
+// sparseLabels supplies immutable labels, one per row, only when one aligned window cannot
+// hold the visible lines. A label is matched by line rather than by row, so lines that move
+// to other rows keep their strings. Lines out of view are kept while they fit in three times
+// the rows, then those not shown in this or the previous frame are dropped, which bounds the
+// cache by the viewport.
+func (n *lineNumbers) sparseLabels(rows []gutterNumber) []string {
+	if len(rows) == 0 || rows[len(rows)-1].line < rows[0].line-rows[0].line%numberStep+numberSpan {
+		// The continuous window covers this viewport.
+		n.sparse, n.spare, n.labels = nil, nil, nil
+		return nil
+	}
+	n.frame++
+	old, merged, labels := n.sparse, n.spare[:0], n.labels[:0]
+	j := 0
+	for _, row := range rows {
+		for j < len(old) && old[j].line < row.line {
+			merged = append(merged, old[j])
+			j++
+		}
+		entry := cachedLineNumber{line: row.line, frame: n.frame}
+		if j < len(old) && old[j].line == row.line {
+			entry.label = old[j].label
+			j++
+		} else {
+			entry.label = strconv.Itoa(row.line + 1)
+		}
+		merged = append(merged, entry)
+		labels = append(labels, entry.label)
+	}
+	merged = append(merged, old[j:]...)
+	if len(merged) > 3*len(rows) {
+		kept := merged[:0]
+		for _, entry := range merged {
+			if n.frame-entry.frame <= 1 {
+				kept = append(kept, entry)
+			}
+		}
+		clear(merged[len(kept):])
+		merged = kept
+	}
+	clear(old)
+	n.sparse, n.spare, n.labels = merged, old[:0], labels
+	return labels
 }
 
 // number is the number of line, counted from 0, as the gutter shows it: part of the window's
@@ -879,26 +949,21 @@ func (v *View) paintHoveredLink(canvas *gfx.Canvas, line, from, to, shift int, y
 	if link == nil || line < link.StartLine || line > link.EndLine {
 		return
 	}
-	hasHints := len(v.lineInlayHints(line)) > 0
 	var l lineRef
-	if hasHints {
+	if line == link.StartLine || line == link.EndLine {
 		l = v.ref(line)
 	}
 	start, end := 0, linkOpenEnd
 	if line == link.StartLine {
 		start = link.StartColumn
-		if hasHints {
-			if bOff, ok := v.ByteOffset(line, link.StartColumn); ok {
-				start = v.cellsAt(l, bOff-l.start)
-			}
+		if bOff, ok := v.ByteOffset(line, link.StartColumn); ok {
+			start = v.cellsAt(l, bOff-l.start)
 		}
 	}
 	if line == link.EndLine {
 		end = link.EndColumn
-		if hasHints {
-			if bOff, ok := v.ByteOffset(line, link.EndColumn); ok {
-				end = v.cellsAt(l, bOff-l.start)
-			}
+		if bOff, ok := v.ByteOffset(line, link.EndColumn); ok {
+			end = v.cellsAt(l, bOff-l.start)
 		}
 	}
 	start, end = max(start, from), min(end, to)

@@ -67,10 +67,11 @@ type Values struct {
 	Theme string
 	// MarketplaceWidth is a layout preference, applied on completed resize, not a draft setting.
 	MarketplaceWidth float32
-	// WindowWidth and WindowHeight are the size the window opens at, the one the user last
-	// gave it (Options.WindowResized); zero opens it at its default size. Like
-	// MarketplaceWidth they are a layout preference, not a draft setting.
-	WindowWidth, WindowHeight int
+	// Window is how the user left the last window (Options.WindowLeft), which a new one opens
+	// with: its size, its place, and the page Open shows; the zero value opens it at its
+	// default size where the system puts it, on its first page. Like MarketplaceWidth it is a
+	// layout preference, not a draft setting.
+	Window WindowState
 	// EditorTabRows is TabRowsMultiple when an editor group's tabs wrap onto more rows; empty
 	// keeps them in one row. EditorTabOverflow says what one row does with tabs that do not
 	// fit: TabOverflowSqueeze makes them narrower, and empty scrolls them sideways.
@@ -442,12 +443,12 @@ type Options struct {
 	MarketplaceRejected func(int)
 	// MarketplaceResized persists a completed splitter gesture or keyboard step.
 	MarketplaceResized func(float32)
-	// WindowResized keeps the size the user gave the window, for Values.WindowWidth and
-	// WindowHeight of the next one. It runs once, on the settings window's thread, when the
-	// window closes at a size other than the one it opened at, so it must hand the size to
-	// its owner. An owner that closes the window as it closes itself takes the size from
-	// Controller.ResizedWindow first, because this report comes after the close.
-	WindowResized func(width, height int)
+	// WindowLeft keeps how the user left the window, for Values.Window of the next one. It
+	// runs once, on the settings window's thread, when the window closes in a state other than
+	// the one it opened with, so it must hand the state to its owner. An owner that closes the
+	// window as it closes itself takes the state from Controller.LeftWindow first, because
+	// this report comes after the close.
+	WindowLeft func(WindowState)
 	// PluginState reports what the plugin page shows about one plugin. It is read
 	// while painting, so it must answer from memory rather than from disk. Nil
 	// treats every plugin as not installed and hides the plugin actions.
@@ -591,9 +592,10 @@ type Options struct {
 	// channel's feed, an empty address putting it back on the default. ShowUpdate opens the
 	// update dialog on the workbench window and brings that window forward, where the user
 	// downloads or skips the version. None of them waits.
-	SetUpdateChannel func(channel string, now, restore bool)
-	SetUpdateSource  func(channel, url string)
-	ShowUpdate       func()
+	SetUpdateChannel  func(channel string, now, restore bool)
+	SetUpdateSource   func(channel, url string)
+	SetDownloadSource func(source string)
+	ShowUpdate        func()
 	// OpenURL opens an HTTPS page in the system browser.
 	OpenURL func(string)
 	// SetHideProjectColors hands a change of Values.HideProjectColors to the settings
@@ -711,7 +713,7 @@ func (c *Controller) systemDark() bool {
 }
 
 // Open shows the settings window, opening it when none is open. A new window starts its
-// values from current, the settings in force; one that is already open is raised with its
+// values from current, the settings in force, and opens on the page the last one was left on; one that is already open is raised with its
 // values and page untouched, and current is ignored. It must run on a window thread of
 // application, as app.Application.OpenWindow requires.
 func (c *Controller) Open(application *app.Application, current Values) error {
@@ -803,7 +805,10 @@ func (c *Controller) open(application *app.Application, current Values, page pag
 
 	w := newWindow(c, current)
 	if page != noPage {
+		// An entry point that names a page opens on it rather than on the one the last window
+		// was left on.
 		w.sess.show(page)
+		w.dynamicPage, w.restoredPluginPage = "", false
 	}
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
@@ -830,18 +835,17 @@ func (c *Controller) Close() {
 	}
 }
 
-// ResizedWindow is the size the user gave the open window since it opened, with ok false
-// when no window is open or it still has the size it opened at. It is for an owner that
-// closes the window as it closes itself: Options.WindowResized reports the size only after
-// the close. It is safe from any goroutine.
-func (c *Controller) ResizedWindow() (width, height int, ok bool) {
+// LeftWindow is how the user has left the open window since it opened, with ok false when no
+// window is open or it is still in the state it opened with. It is for an owner that closes
+// the window as it closes itself: Options.WindowLeft reports the state only after the close.
+// It is safe from any goroutine.
+func (c *Controller) LeftWindow() (WindowState, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.current == nil {
-		return 0, 0, false
+		return WindowState{}, false
 	}
-	size, resized := c.current.resized()
-	return size.width, size.height, resized
+	return c.current.changedState()
 }
 
 // Invalidate repaints the open settings window after shared application state changes.

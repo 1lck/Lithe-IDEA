@@ -22,9 +22,13 @@ type UpdateStatus struct {
 	Local      bool
 	// Installed is the channel the build was packaged for, and Channel the one it updates
 	// from, which the user may have switched to; Sources is the feed of each channel.
-	Installed string
-	Channel   string
-	Sources   []UpdateSource
+	// DownloadSource is the configured download source ("", "github", or "cnb"), and
+	// ResolvedDownloadSource is the built-in origin active in automatic mode.
+	Installed              string
+	Channel                string
+	Sources                []UpdateSource
+	DownloadSource         string
+	ResolvedDownloadSource string
 	// Waiting is the release AutoBuild waits to go past on its way back to stable: stable
 	// offers a version only once one is newer than it. Empty unless the user switched to
 	// stable from AutoBuild to wait.
@@ -77,6 +81,14 @@ func (s UpdateStatus) busy() bool {
 	return s.Downloading || s.Applying || s.Installing
 }
 
+// effectiveDownloadSource returns the built-in download origin active for default feeds.
+func (s UpdateStatus) effectiveDownloadSource() string {
+	if mode := buildinfo.KnownDownloadSource(s.DownloadSource); mode != buildinfo.DownloadSourceAuto {
+		return mode
+	}
+	return buildinfo.KnownDownloadSource(s.ResolvedDownloadSource)
+}
+
 // source is the feed channel reads, its default when the status lists none.
 func (s UpdateStatus) source(channel string) UpdateSource {
 	for _, source := range s.Sources {
@@ -84,7 +96,7 @@ func (s UpdateStatus) source(channel string) UpdateSource {
 			return source
 		}
 	}
-	return UpdateSource{Channel: channel, URL: buildinfo.DefaultFeedURL(channel)}
+	return UpdateSource{Channel: channel, URL: buildinfo.FeedURLForSource(channel, s.effectiveDownloadSource())}
 }
 
 // UpdateSource is the feed one channel reads: URL, which Custom says the user set instead of
@@ -120,6 +132,37 @@ func channelEntry(language i18n.Language, channel, installed string) string {
 		})
 	}
 	return ChannelName(language, channel)
+}
+
+// downloadSourceName names an explicit built-in download origin.
+func downloadSourceName(language i18n.Language, origin string) string {
+	if origin == buildinfo.DownloadSourceCNB {
+		return i18n.Shared(language, "desktop.settings.updates.downloadSourceCNB")
+	}
+	return i18n.Shared(language, "desktop.settings.updates.downloadSourceGitHub")
+}
+
+// downloadSourceEntry formats a download source option, showing the resolved origin when
+// automatic mode is active (or Detecting / Not detected yet before a check completes).
+func downloadSourceEntry(language i18n.Language, mode string, status UpdateStatus) string {
+	switch buildinfo.KnownDownloadSource(mode) {
+	case buildinfo.DownloadSourceGitHub, buildinfo.DownloadSourceCNB:
+		return downloadSourceName(language, mode)
+	default:
+		resolved := buildinfo.KnownDownloadSource(status.ResolvedDownloadSource)
+		var label string
+		switch {
+		case resolved != buildinfo.DownloadSourceAuto:
+			label = downloadSourceName(language, resolved)
+		case status.Checking:
+			label = i18n.Shared(language, "desktop.settings.updates.downloadSourceDetecting")
+		default:
+			label = i18n.Shared(language, "desktop.settings.updates.downloadSourceUnresolved")
+		}
+		return i18n.SharedFormat(language, "desktop.settings.updates.downloadSourceAuto", map[string]string{
+			"source": label,
+		})
+	}
 }
 
 // feedRepository is how a feed is named to the user: owner/repository for a feed on GitHub,
@@ -234,6 +277,17 @@ func (w *window) updateChannelRows(c ui.C, language i18n.Language, status Update
 	p := &w.pal
 	d := &w.updates
 	busy := status.busy()
+	downloadSourceLabel := i18n.Shared(language, "desktop.settings.updates.downloadSource")
+	w.settingsRow(c, downloadSourceLabel, i18n.Shared(language, "desktop.settings.updates.downloadSourceHelp"), func() {
+		picked := buildinfo.KnownDownloadSource(status.DownloadSource)
+		name := func(mode string) string { return downloadSourceEntry(language, mode, status) }
+		if ui.Select(c.Part("download-source"), &picked, buildinfo.DownloadSources, name).Width(selectWidth).Label(downloadSourceLabel).
+			Disabled(busy).Changed() && picked != buildinfo.KnownDownloadSource(status.DownloadSource) {
+			if opts.SetDownloadSource != nil {
+				opts.SetDownloadSource(picked)
+			}
+		}
+	})
 	channelLabel := i18n.Shared(language, "desktop.settings.updates.channel")
 	w.settingsRow(c, channelLabel, i18n.Shared(language, "desktop.settings.updates.channelHelp"), func() {
 		channel := status.Channel
@@ -246,6 +300,7 @@ func (w *window) updateChannelRows(c ui.C, language i18n.Language, status Update
 	if busy {
 		ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.channelBusy")).FontSize(11).Color(p.subtle).PadY(2)
 	}
+	defaultFeed := buildinfo.FeedURLForSource(status.Channel, status.effectiveDownloadSource())
 	source := status.source(status.Channel)
 	d.loadSource(source)
 	sourceLabel := i18n.SharedFormat(language, "desktop.settings.updates.source", map[string]string{
@@ -255,13 +310,13 @@ func (w *window) updateChannelRows(c ui.C, language i18n.Language, status Update
 	valid := text == "" || ValidUpdateSource(text)
 	w.settingsRow(c, sourceLabel, i18n.Shared(language, "desktop.settings.updates.sourceHelp"), func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
-			ui.TextField(c.Part("source"), &d.source, sourceLabel, buildinfo.DefaultFeedURL(status.Channel)).
+			ui.TextField(c.Part("source"), &d.source, sourceLabel, defaultFeed).
 				Grow(1).MinWidth(0).Disabled(busy)
 			if ui.Button(c.Part("source-save"), i18n.Shared(language, "desktop.settings.updates.sourceSave")).Outline().Small().
 				Disabled(busy || !valid || text == source.URL).Clicked() && opts.SetUpdateSource != nil {
 				saved := text
 				if saved == "" {
-					saved = buildinfo.DefaultFeedURL(status.Channel)
+					saved = defaultFeed
 					d.source.SetText(saved)
 				}
 				d.sourceShown = saved
@@ -282,7 +337,7 @@ func (w *window) updateChannelRows(c ui.C, language i18n.Language, status Update
 			ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.sourceCustom")).FontSize(11).Color(p.subtle).Shrink(1).MinWidth(0)
 			if ui.Button(c.Part("source-reset"), i18n.Shared(language, "desktop.settings.updates.sourceReset")).
 				Link().XSmall().Disabled(busy).Clicked() && opts.SetUpdateSource != nil {
-				d.sourceShown = buildinfo.DefaultFeedURL(status.Channel)
+				d.sourceShown = defaultFeed
 				d.source.SetText(d.sourceShown)
 				opts.SetUpdateSource(status.Channel, "")
 			}

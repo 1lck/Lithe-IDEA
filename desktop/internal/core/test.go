@@ -129,6 +129,22 @@ func (c *Client) DecodeBuildTestResults(ctx context.Context, manifest json.RawMe
 	return *result.Results, nil
 }
 
+// DecodeInlineTestResults validates a standalone runner's canonical report in Core.
+func (c *Client) DecodeInlineTestResults(ctx context.Context, report json.RawMessage) (BuildTestResults, error) {
+	const command = "build.decodeInlineTestResults"
+	var result buildOutcome
+	if err := c.Execute(ctx, command, report, &result); err != nil {
+		return BuildTestResults{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildTestResults{}, err
+	}
+	if result.Results == nil {
+		return BuildTestResults{}, newParseError(command, "missing test results", "")
+	}
+	return *result.Results, nil
+}
+
 // BuildDiscoveredTest is one exact test discovered by a command or provider. Core accepted it only after the
 // ordinary test plan could run it, so Suite, Case, Project and Target go back into
 // BuildTestRequest unchanged. ID tells tests with equal names in sibling modules apart.

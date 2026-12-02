@@ -49,7 +49,7 @@ func (a *App) keymapCommands(p *project) []command {
 	enabledDebug := a.debugShortcutActions(p)
 	for _, action := range shortcuts.WorkbenchActions {
 		id := action.ID
-		entry := command{id: id, title: action.Title(a.text), shortcut: a.settings.Keymap.Label(id)}
+		entry := command{id: id, title: action.Title(a.text), shortcut: a.settings.Keymap.Label(a.text, id)}
 		switch {
 		case shortcuts.IsEditorAction(id):
 			entry.group = a.text.Commands.GroupEditor

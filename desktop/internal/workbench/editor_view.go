@@ -279,6 +279,7 @@ func (a *App) documentInput(p *project, d *document) {
 		previousArea := d.lastArea
 		d.lastArea = dc.Rect
 		v.Paint(dc.Canvas, dc.Rect, a.editorLook())
+		a.syncViewportColorDecorations(p, d)
 		if prefs.InlayHints && previousArea != dc.Rect {
 			nextFirst, nextLast, ok := v.VisibleLineRange()
 			if ok && (!measured || first != nextFirst || last != nextLast) {
@@ -365,16 +366,19 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	if result, handled := a.inlayHintPointer(event, p, d, d.view); handled {
 		return result
 	}
-	if result, handled := a.documentLinkPointer(event, d); handled {
-		return result
+	linkResult, handled := a.documentLinkPointer(event, p, d, d.view)
+	if handled {
+		return linkResult
 	}
 	if result, handled := a.pluginSemanticsPointer(event, p, d, d.view); handled {
+		result.Repaint = result.Repaint || linkResult.Repaint
 		return result
 	}
 	result, handled := d.view.Pointer(event)
 	if handled {
 		a.syncSymbolHighlights(p, d)
 	}
+	result.Repaint = result.Repaint || linkResult.Repaint
 	return result
 }
 
@@ -548,6 +552,11 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Release {
 		return gfx.EventResult{}
 	}
+	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+		if closed := a.closeAgentDrawerOnEscape(); closed {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
 	// Only the focused Build options viewport owns scrolling keys. Its fields keep their own navigation.
 	if p := a.project; p != nil && p.build.options.open && !event.Target.IsZero() && event.Target == p.build.options.scrollID && event.Modifiers == 0 {
 		return a.root.View.ScrollState(event.Target).Key(event, 0)
@@ -572,6 +581,9 @@ func (a *App) splitterKey(event gfx.KeyEvent) gfx.EventResult {
 		return r
 	}
 	if r := a.logView.splitKey(event); r.Handled {
+		return r
+	}
+	if r := a.agentsView.agentTabSplitKey(event); r.Handled {
 		return r
 	}
 	if p := a.project; p != nil {
@@ -640,6 +652,7 @@ func verticalWheel(event *gfx.ScrollEvent) {
 func (a *App) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind == gfx.PointerExit {
 		a.semantics.inlayHover = inlayHintHoverState{}
+		a.clearHoveredLink()
 		a.leaveSemanticHover()
 	}
 	return gfx.EventResult{}

@@ -17,6 +17,11 @@ const (
 	sessionIndent = 32
 	// searchWidth is the width of the search field.
 	searchWidth = 220
+	// sessionTokensWidth is the width of the column of a session's tokens, wide enough for the
+	// line of what they are made of in either language.
+	sessionTokensWidth = 210
+	// sessionCostWidth is the width of the column of a session's cost.
+	sessionCostWidth = 60
 )
 
 // sessionsPage is the Sessions page: the agents to show and the search over the folders the
@@ -237,15 +242,18 @@ func (w *window) folder(c ui.C, folder folderRow, foldable bool) {
 }
 
 // sessionRow is a session's row under its folder: its title, when it last ran, its model and
-// size, and a button that resumes it in the main window. A click on it opens its details.
+// size, the tokens and cost it used, and a button that resumes it in the main window. A click on
+// it opens its details.
 func (w *window) sessionRow(c ui.C, session agents.RecordedSession) {
 	p := &w.pal
 	s := &w.model.sessions
-	open := s.detail != nil && *s.detail == sessionRef{session.Agent, session.SessionID}
+	ref := sessionRef{session.Agent, session.SessionID}
+	open := s.detail != nil && *s.detail == ref
 	title := session.Title
 	if title == "" {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.usage.noPrompt")
 	}
+	usage, hasUsage := s.usage[ref]
 	ui.Row(c).FillWidth().Height(sessionRowHeight).Shrink(0).PadRight(12).Gap(8).Items(ui.Center).Children(func() {
 		row := ui.ButtonBase(c.Part("session"), title).Grow(1).Shrink(1).MinWidth(0).FillHeight().PadSides(0, 8, 0, sessionIndent).
 			Gap(10).Items(ui.Center).Radius(7).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
@@ -259,20 +267,49 @@ func (w *window) sessionRow(c ui.C, session agents.RecordedSession) {
 				ui.Text(c, title).FontSize(13).Color(color).Ellipsis()
 				ui.Text(c, w.sessionLine(session)).FontSize(11.5).Color(p.faint).Ellipsis()
 			})
+			w.sessionFigures(c, usage, hasUsage)
 		})
 		if row.Clicked() {
 			c.After(func() { w.model.toggleDetail(session) })
 		}
 		agent, known := w.model.agent(session.Agent)
 		if w.model.opts.Resume != nil && known && agent.MayResume {
-			if w.textButton(c.Part("resume"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.resume"), icons.ArrowRight, buttonAction, false) {
+			if w.textButton(c.Part("resume"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.resume"), icons.ArrowRight, buttonSoft, false) {
 				c.After(func() { w.model.resume(session) })
 			}
 		}
 	})
 	if open {
-		w.sessionDetail(c.Part("detail"), session)
+		w.sessionDetail(c.Part("detail"), session, usage, hasUsage)
 	}
+}
+
+// sessionFigures is the right side of a session's row: the tokens it used with what they are made
+// of, and the cost of its priced requests in green. Both columns keep their width when a session
+// has no figures, or before the sums come, so the rows stay in line.
+func (w *window) sessionFigures(c ui.C, usage agents.Summary, known bool) {
+	p := &w.pal
+	t := sums(usage.Tokens)
+	ui.Column(c).Width(sessionTokensWidth).Shrink(0).Gap(2).Items(ui.End).Children(func() {
+		if !known || t.total() == 0 {
+			return
+		}
+		ui.Text(c, compact(t.total())).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
+		ui.Text(c, w.tokensBreakdown(t)).FontSize(10.5).Color(p.muted).Ellipsis().TextEnd()
+	})
+	ui.Row(c).Width(sessionCostWidth).Shrink(0).Justify(ui.End).Children(func() {
+		if cost, ok := sessionCost(usage, known); ok {
+			ui.Text(c, cost).FontSize(12).Weight(gfx.WeightMedium).Color(p.green)
+		}
+	})
+}
+
+// sessionCost is the cost of a session's priced requests, false when it made none or has no sums.
+func sessionCost(usage agents.Summary, known bool) (string, bool) {
+	if !known || usage.Cost == nil || usage.Cost.PricedCalls == 0 {
+		return "", false
+	}
+	return usd(usage.Cost.USD), true
 }
 
 // sessionLine is the line under a session's title: when it last ran, the agent, the model, its
@@ -318,54 +355,73 @@ func (w *window) subagentsLabel(n uint64) string {
 	return i18n.SharedFormat(w.lang, "desktop.aiWindow.sessions.subagents", map[string]string{"count": count(n)})
 }
 
-// sessionDetail is what the list records of a session, under its row: when it ran, where, its
-// ID, the agent and its version, the model and its size, and a button to its requests.
-func (w *window) sessionDetail(c ui.C, session agents.RecordedSession) {
+// sessionDetail is what the list records of a session, in a panel under its row: when it ran,
+// where, the agent and its version, the model and its size, what it used, its ID, and a button to
+// its requests.
+func (w *window) sessionDetail(c ui.C, session agents.RecordedSession, usage agents.Summary, known bool) {
 	p := &w.pal
-	ui.Column(c).FillWidth().PadSides(4, 16, 14, sessionIndent+24).Gap(7).Children(func() {
-		line := func(label, value string) {
-			ui.Row(c).FillWidth().Gap(16).Items(ui.Center).Children(func() {
-				ui.Text(c, label).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
-				ui.Text(c, value).FontSize(12).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-			})
-		}
-		if session.StartedAtMs > 0 || session.UpdatedAtMs > 0 {
-			when := w.clock(session.UpdatedAtMs)
-			if session.StartedAtMs > 0 && session.StartedAtMs != session.UpdatedAtMs {
-				when = w.clock(session.StartedAtMs) + " – " + when
-			}
-			line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailTime"), when)
-		}
-		if session.Cwd != "" {
-			line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailFolder"), w.homePath(session.Cwd))
-		}
-		agent := w.agentName(session.Agent)
-		if session.AgentVersion != "" {
-			agent += " " + session.AgentVersion
-		}
-		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailAgent"), agent)
-		if session.Model != "" {
-			line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailModel"), session.Model)
-		}
-		if session.MessageCount > 0 {
-			line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailMessages"), count(session.MessageCount))
-		}
-		if session.SubagentCount > 0 {
-			line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSubagents"), count(session.SubagentCount))
-		}
+	ui.Column(c).FillWidth().PadSides(2, 12, 12, sessionIndent).Children(func() {
+		ui.Column(c).FillWidth().Background(p.card2).Radius(8).PadSides(12, 14, 12, 14).Gap(7).Children(func() {
+			w.sessionDetailLines(c, session, usage, known)
+		})
+	})
+}
+
+// sessionDetailLines are the lines of a session's panel.
+func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usage agents.Summary, known bool) {
+	p := &w.pal
+	lineIn := func(label, value string, color gfx.Color) {
 		ui.Row(c).FillWidth().Gap(16).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailID")).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+			ui.Text(c, label).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+			ui.Text(c, value).FontSize(12).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+		})
+	}
+	line := func(label, value string) { lineIn(label, value, p.fg) }
+	if session.StartedAtMs > 0 || session.UpdatedAtMs > 0 {
+		when := w.clock(session.UpdatedAtMs)
+		if session.StartedAtMs > 0 && session.StartedAtMs != session.UpdatedAtMs {
+			when = w.clock(session.StartedAtMs) + " – " + when
+		}
+		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailTime"), when)
+	}
+	if session.Cwd != "" {
+		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailFolder"), w.homePath(session.Cwd))
+	}
+	agent := w.agentName(session.Agent)
+	if session.AgentVersion != "" {
+		agent += " " + session.AgentVersion
+	}
+	line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailAgent"), agent)
+	if session.Model != "" {
+		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailModel"), session.Model)
+	}
+	if session.MessageCount > 0 {
+		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailMessages"), count(session.MessageCount))
+	}
+	if session.SubagentCount > 0 {
+		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSubagents"), count(session.SubagentCount))
+	}
+	if t := sums(usage.Tokens); known && t.total() > 0 {
+		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), compact(t.total())+" · "+w.tokensLine(t))
+		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.calls"), w.callsLine(usage.Calls, usage.FailedCalls, ""))
+		if cost, ok := sessionCost(usage, known); ok {
+			lineIn(i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), cost, p.green)
+		}
+	}
+	ui.Row(c).FillWidth().Gap(16).Items(ui.Center).Children(func() {
+		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailID")).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+		ui.Row(c).Shrink(1).MinWidth(0).Background(p.card).Radius(5).PadSides(2, 8, 2, 8).Children(func() {
 			ui.Text(c, session.SessionID).FontSize(12).Mono().Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-			id := session.SessionID
-			if w.iconButton(c.Part("copy"), icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.copy"), false) {
-				w.model.copy(id)
-			}
 		})
-		ui.Row(c).PadTop(2).Children(func() {
-			label := i18n.Shared(w.lang, "desktop.aiWindow.sessions.showRequests")
-			if w.textButton(c.Part("requests"), label, icons.ListFilter, buttonAction, false) {
-				c.After(func() { w.model.sessionRequests(session) })
-			}
-		})
+		id := session.SessionID
+		if w.iconButton(c.Part("copy"), icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.copy"), false) {
+			w.model.copy(id)
+		}
+	})
+	ui.Row(c).PadTop(2).Children(func() {
+		label := i18n.Shared(w.lang, "desktop.aiWindow.sessions.showRequests")
+		if w.textButton(c.Part("requests"), label, icons.ListFilter, buttonAction, false) {
+			c.After(func() { w.model.sessionRequests(session) })
+		}
 	})
 }

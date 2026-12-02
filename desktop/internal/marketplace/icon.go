@@ -10,9 +10,23 @@ import (
 
 // FetchIcon reads an icon URL from a Core-validated marketplace entry. The
 // rendering adapter supplies its byte limit and decodes the result off the UI
-// thread. The service keeps no disk cache and uses the index's HTTPS redirect
+// thread. FetchIcon always asks the network and uses the index's HTTPS redirect
 // policy; a page cancellation interrupts the request and closes its body.
+// ReadIcon wraps it with the disk cache.
 func (s *Service) FetchIcon(ctx context.Context, address string, maxBytes int64) (data []byte, err error) {
+	if s.prefersCNB() {
+		if cnbURL, ok := s.iconMirror(address); ok {
+			data, err = s.fetchIconURL(ctx, cnbURL, maxBytes)
+			if err == nil || ctx.Err() != nil {
+				return data, err
+			}
+			s.reportFallback(ctx, fmt.Errorf("read %s: %w", cnbURL, err))
+		}
+	}
+	return s.fetchIconURL(ctx, address, maxBytes)
+}
+
+func (s *Service) fetchIconURL(ctx context.Context, address string, maxBytes int64) (data []byte, err error) {
 	if maxBytes <= 0 {
 		return nil, fmt.Errorf("marketplace icon requires a positive read limit")
 	}

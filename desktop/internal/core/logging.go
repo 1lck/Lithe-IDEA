@@ -315,11 +315,13 @@ type LogRecord struct {
 	Fields     map[string]string `json:"fields"`
 }
 
-// LogChannelCount counts the records of one channel.
+// LogChannelCount counts the records of one channel. Total, Warn and Error see every decoded
+// record; Matched counts those passing every query filter except the channel selection.
 type LogChannelCount struct {
-	Total int `json:"total"`
-	Warn  int `json:"warn"`
-	Error int `json:"error"`
+	Total   int `json:"total"`
+	Matched int `json:"matched"`
+	Warn    int `json:"warn"`
+	Error   int `json:"error"`
 }
 
 // LogBucket is one histogram bucket.

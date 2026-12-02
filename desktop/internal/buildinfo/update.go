@@ -16,6 +16,17 @@ const (
 // Channels are the update channels, in the order the settings list them.
 var Channels = []string{ChannelStable, ChannelAutoBuild}
 
+// DownloadSource selects which built-in distribution host Lithe uses for desktop updates and the
+// community plugin store: automatic selection (empty), GitHub, or the CNB mirror.
+const (
+	DownloadSourceAuto   = ""
+	DownloadSourceGitHub = "github"
+	DownloadSourceCNB    = "cnb"
+)
+
+// DownloadSources are the download sources, in the order the settings list them.
+var DownloadSources = []string{DownloadSourceAuto, DownloadSourceGitHub, DownloadSourceCNB}
+
 var (
 	// Channel is the channel the build was packaged for: ChannelStable or ChannelAutoBuild.
 	Channel string
@@ -31,9 +42,13 @@ var (
 	// repository's desktop-update-feed release. A fork that signs its own feeds sets them.
 	StableFeedURL    = "https://github.com/1lck/Lithe-IDEA/releases/download/desktop-update-feed/stable.json"
 	AutoBuildFeedURL = "https://github.com/1lck/Lithe-IDEA/releases/download/desktop-update-feed/autobuild.json"
+	// CNBStableFeedURL and CNBAutoBuildFeedURL are the CNB mirror feeds signed with the same keys.
+	CNBStableFeedURL    = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/releases/download/desktop-update-feed/stable.json"
+	CNBAutoBuildFeedURL = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/releases/download/desktop-update-feed/autobuild.json"
 	// DownloadsURL is where a user downloads Lithe by hand, for an installation that cannot
-	// update itself.
-	DownloadsURL = "https://github.com/1lck/Lithe-IDEA/releases"
+	// update itself. CNBDownloadsURL is its CNB mirror counterpart.
+	DownloadsURL    = "https://github.com/1lck/Lithe-IDEA/releases"
+	CNBDownloadsURL = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/releases"
 )
 
 // UpdateApp is the identifier the feed and the installed application carry.
@@ -72,4 +87,36 @@ func DefaultFeedURL(channel string) string {
 		return AutoBuildFeedURL
 	}
 	return StableFeedURL
+}
+
+// KnownDownloadSource normalizes a stored download source preference, returning DownloadSourceAuto
+// when unknown or empty.
+func KnownDownloadSource(source string) string {
+	switch strings.ToLower(strings.TrimSpace(source)) {
+	case DownloadSourceGitHub:
+		return DownloadSourceGitHub
+	case DownloadSourceCNB:
+		return DownloadSourceCNB
+	default:
+		return DownloadSourceAuto
+	}
+}
+
+// FeedURLForSource returns the built-in feed URL of channel for the given download source.
+func FeedURLForSource(channel, source string) string {
+	if KnownDownloadSource(source) == DownloadSourceCNB {
+		if channel == ChannelAutoBuild {
+			return CNBAutoBuildFeedURL
+		}
+		return CNBStableFeedURL
+	}
+	return DefaultFeedURL(channel)
+}
+
+// DownloadsURLForSource returns the manual downloads page for the given download source.
+func DownloadsURLForSource(source string) string {
+	if KnownDownloadSource(source) == DownloadSourceCNB {
+		return CNBDownloadsURL
+	}
+	return DownloadsURL
 }

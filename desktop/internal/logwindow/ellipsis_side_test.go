@@ -23,7 +23,7 @@ func addChannel(m *Model, channel string) {
 	if channels == nil {
 		channels = map[string]core.LogChannelCount{}
 	}
-	channels[channel] = core.LogChannelCount{Total: 3}
+	channels[channel] = core.LogChannelCount{Total: 3, Matched: 3}
 	m.applyCollection(logstore.Query{}, logstore.Collection{
 		Directory: "/tmp/logs", CurrentSessionPath: "sessions/2026-11-08",
 		Result: core.LogQueryResult{Records: slices.Clone(m.records), Channels: channels, FoldMinimumRun: 3},

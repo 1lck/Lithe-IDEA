@@ -13,11 +13,12 @@ import (
 // updatesPage is the About page's update card of a build packaged for installed, showing
 // status as the test changes it, and recording what the card asked the updater to do.
 type updatesPage struct {
-	status   UpdateStatus
-	switches []string
-	sources  []string
-	shown    int
-	updates  int
+	status          UpdateStatus
+	switches        []string
+	sources         []string
+	downloadSources []string
+	shown           int
+	updates         int
 }
 
 func newUpdatesPage(t *testing.T, version string, status UpdateStatus) (*updatesPage, *windowDriver) {
@@ -28,7 +29,7 @@ func newUpdatesPage(t *testing.T, version string, status UpdateStatus) (*updates
 	}
 	p.status.Sources = nil
 	for _, channel := range buildinfo.Channels {
-		p.status.Sources = append(p.status.Sources, UpdateSource{Channel: channel, URL: buildinfo.DefaultFeedURL(channel)})
+		p.status.Sources = append(p.status.Sources, UpdateSource{Channel: channel, URL: buildinfo.FeedURLForSource(channel, p.status.effectiveDownloadSource())})
 	}
 	w := newWindow(NewController(Options{
 		Version:      version,
@@ -44,10 +45,20 @@ func newUpdatesPage(t *testing.T, version string, status UpdateStatus) (*updates
 			for i := range p.status.Sources {
 				if p.status.Sources[i].Channel == channel {
 					p.status.Sources[i].Custom = address != ""
-					p.status.Sources[i].URL = buildinfo.DefaultFeedURL(channel)
+					p.status.Sources[i].URL = buildinfo.FeedURLForSource(channel, p.status.effectiveDownloadSource())
 					if address != "" {
 						p.status.Sources[i].URL = address
 					}
+				}
+			}
+		},
+		SetDownloadSource: func(mode string) {
+			p.downloadSources = append(p.downloadSources, mode)
+			p.status.DownloadSource = mode
+			p.status.ResolvedDownloadSource = mode
+			for i := range p.status.Sources {
+				if !p.status.Sources[i].Custom {
+					p.status.Sources[i].URL = buildinfo.FeedURLForSource(p.status.Sources[i].Channel, p.status.effectiveDownloadSource())
 				}
 			}
 		},
@@ -213,5 +224,34 @@ func TestViewChangesOpensTheUpdateDialog(t *testing.T) {
 	d.pump()
 	if p.shown != 1 || p.updates != 0 {
 		t.Fatalf("View Changes opened the dialog %d times and downloaded %d times, want the dialog once", p.shown, p.updates)
+	}
+}
+
+// TestDownloadSourceShowsEffectiveValueAndSwitches verifies that Automatic always displays its
+// resolved source and switching to CNB updates the displayed default feed URL.
+func TestDownloadSourceShowsEffectiveValueAndSwitches(t *testing.T) {
+	p, d := newUpdatesPage(t, "0.7.0", UpdateStatus{
+		Configured:             true,
+		Installed:              buildinfo.ChannelStable,
+		UpToDate:               true,
+		ResolvedDownloadSource: buildinfo.DownloadSourceCNB,
+	})
+	autoCNB := i18n.SharedFormat(i18n.English, "desktop.settings.updates.downloadSourceAuto", map[string]string{
+		"source": i18n.Shared(i18n.English, "desktop.settings.updates.downloadSourceCNB"),
+	})
+	if !d.showsWrapped(autoCNB) {
+		t.Fatalf("expected Automatic label %q to appear", autoCNB)
+	}
+	d.click(i18n.Shared(i18n.English, "desktop.settings.updates.downloadSource"))
+	d.click(i18n.Shared(i18n.English, "desktop.settings.updates.downloadSourceCNB"))
+	d.pump()
+	if want := []string{buildinfo.DownloadSourceCNB}; !slices.Equal(p.downloadSources, want) {
+		t.Fatalf("downloadSources = %v, want %v", p.downloadSources, want)
+	}
+	if d.w.updates.source.Text() != buildinfo.CNBStableFeedURL {
+		t.Fatalf("feed field = %q, want %q", d.w.updates.source.Text(), buildinfo.CNBStableFeedURL)
+	}
+	if !d.text(i18n.SharedFormat(i18n.English, "desktop.settings.updates.sourceDefault", map[string]string{"repo": "cnb.cool"})) {
+		t.Fatal("expected default feed label to show cnb.cool")
 	}
 }

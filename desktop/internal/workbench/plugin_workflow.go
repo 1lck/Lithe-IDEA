@@ -610,7 +610,7 @@ func (a *App) pluginOutputRow(c ui.C, state *pluginWorkflowUI, output *pluginOut
 	}
 	row.Children(func() {
 		ui.Row(c.Part("indent")).Size(runTreeChevron, runTreeChevron).Shrink(0)
-		ui.Icon(c.Part("icon"), icons.FileText).Size(runTreeIcon, runTreeIcon).Shrink(0).Color(a.colors.Subtle)
+		ui.Icon(c, icons.FileText).Size(runTreeIcon, runTreeIcon).Shrink(0).Color(a.colors.Subtle)
 		name := ui.Text(c, output.name).Color(a.colors.Text).Ellipsis().Shrink(1)
 		if selected {
 			name.Weight(gfx.WeightBold)

@@ -16,7 +16,13 @@ type KeymapMessages struct {
 	Conflict func(keys, action string) string
 	// Unbindable says the pressed chord would take plain typing.
 	Unbindable string
-	Help       string
+	// MouseNeedsModifier says a middle or side mouse button was pressed alone, which stays
+	// with the built-in tab closing and navigation.
+	MouseNeedsModifier string
+	// MouseMiddle, MouseBack and MouseForward are the keycaps of the mouse buttons a shortcut
+	// may use; GestureMiddleClickTab is Close Tab's fixed gesture.
+	MouseMiddle, MouseBack, MouseForward, GestureMiddleClickTab string
+	Help                                                        string
 	// ToggleFullscreen is the View action; FullscreenFailed says the window refused it.
 	ToggleFullscreen string
 	FullscreenFailed func(reason string) string
@@ -52,9 +58,14 @@ func keymapMessages(language Language) KeymapMessages {
 		Conflict: func(keys, action string) string {
 			return SharedFormat(language, "desktop.keymap.conflict", map[string]string{"keys": keys, "action": action})
 		},
-		Unbindable:       Shared(language, "desktop.keymap.unbindable"),
-		Help:             Shared(language, "desktop.keymap.help"),
-		ToggleFullscreen: Shared(language, "desktop.keymap.toggleFullscreen"),
+		Unbindable:            Shared(language, "desktop.keymap.unbindable"),
+		MouseNeedsModifier:    Shared(language, "desktop.keymap.mouseNeedsModifier"),
+		MouseMiddle:           Shared(language, "desktop.keymap.mouseMiddle"),
+		MouseBack:             Shared(language, "desktop.keymap.mouseBack"),
+		MouseForward:          Shared(language, "desktop.keymap.mouseForward"),
+		GestureMiddleClickTab: Shared(language, "desktop.keymap.gestureMiddleClickTab"),
+		Help:                  Shared(language, "desktop.keymap.help"),
+		ToggleFullscreen:      Shared(language, "desktop.keymap.toggleFullscreen"),
 		FullscreenFailed: func(reason string) string {
 			return SharedFormat(language, "desktop.keymap.fullscreenFailed", map[string]string{"reason": reason})
 		},

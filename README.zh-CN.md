@@ -384,6 +384,20 @@ node scripts/i18n/generate-i18n.mjs --check
       <a href="https://codezsy.com/register?aff=fDyA"><strong>CodeZ</strong></a> 专注于 GPT 系列模型的稳定中转，为开发者集成模型 API 提供直接选择。感谢 CodeZ 对 Lithe 的支持！
     </td>
   </tr>
+  <tr>
+    <td width="112" align="center">
+      <a href="https://www.qiniu.com/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sponsors/qiniu-light.png">
+          <img src="./docs/assets/sponsors/qiniu-light.png" width="64" alt="七牛云">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://www.qiniu.com/"><strong>七牛云</strong></a> 作为一站式中立音视频云与 AI 服务商，提供对象存储、CDN 加速、云服务器及 AI 大模型推理等基础设施支持，并通过「<a href="https://www.qiniu.com/ai-open-source-support">AI 开源项目扶持计划</a>」赞助 Lithe 项目的持续迭代与国内分发。感谢七牛云对 Lithe 的支持！
+    </td>
+  </tr>
 </table>
 
 ### ⭐ 特别鸣谢

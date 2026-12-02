@@ -203,11 +203,7 @@ func TestAMissingAgentCLILeadsToItsPluginInPlugins(t *testing.T) {
 	conversation := sampleAgentConversation()
 	h := showAgentConversation(t, conversation)
 	agent := conversation.agent
-	h.app.agentsView.starting = true
 	h.app.finishConversationStart(h.app.project, agent, "", 0, false, false, fmt.Errorf("resolve: %w", &toolchain.UnavailableError{Tool: agent.Tool, Code: "toolchain.notFound"}))
-	if h.app.agentsView.starting {
-		t.Fatal("a failed start still shows as starting")
-	}
 	if len(h.app.notifications.list) == 0 {
 		t.Fatal("a missing CLI was not reported")
 	}

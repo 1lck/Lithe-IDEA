@@ -43,16 +43,27 @@ type Entry struct {
 	// Attachments are the paths of the files and folders a user prompt carries, in the user's
 	// order.
 	Attachments []string
+	// Supplement is confirmed input added during this turn, not the prompt that opened it.
+	Supplement bool
 	// Tool calls.
-	Status    string
-	ToolKind  string
-	Title     string
+	Status   string
+	ToolKind string
+	Title    string
+	// Command is the command line an execute call runs, when the backend sent it apart from
+	// Title, which then says what the command is for.
+	Command   string
 	Locations []ToolLocation
 	Output    string
+	// Diff is the latest change the tool call reported for one file, clipped to the entry
+	// bounds; nil when the backend sent none.
+	Diff *ToolDiff
 	// Notices: info, warning or error, and the backend's code or, for a turn that did not
 	// complete, its reason (cancelled, maxTokens, maxTurns, refused or failed).
 	Level string
 	Code  string
+	// AtMs is when a recorded message was written, zero for live entries and when the record
+	// does not say.
+	AtMs int64
 }
 
 // Permission is a permission request waiting for the user.
@@ -92,12 +103,13 @@ type Transcript struct {
 
 	Entries []Entry
 	// ActiveTurn is the turn in progress, zero when none.
-	ActiveTurn uint64
-	Pending    []Permission
-	Plan       []PlanEntry
-	Usage      *Usage
-	RateLimits []RateWindow
-	RatePlan   string
+	ActiveTurn  uint64
+	Interaction *InteractionState
+	Pending     []Permission
+	Plan        []PlanEntry
+	Usage       *Usage
+	RateLimits  []RateWindow
+	RatePlan    string
 	// ConfigOptions are the settings the user may change, as the backend last reported them.
 	ConfigOptions []ConfigOption
 	Exit          *Exit
@@ -109,6 +121,9 @@ type Transcript struct {
 	index  map[string]int
 	bytes  int
 	serial uint64
+	// recordLow and recordHigh are the first and last turns given to recorded messages
+	// (recorded.go), zero before any.
+	recordLow, recordHigh uint64
 }
 
 // NewTranscript is an empty transcript of a session.
@@ -149,7 +164,7 @@ func (t *Transcript) PromptAccepted(turn uint64) {
 	if at := t.waitingPrompt(); at >= 0 {
 		t.Entries[at].Turn = turn
 	}
-	if turn > t.ActiveTurn {
+	if t.Interaction == nil && turn > t.ActiveTurn {
 		t.ActiveTurn = turn
 	}
 }
@@ -180,6 +195,36 @@ func (t *Transcript) waitingPrompt() int {
 // Apply folds one event into the transcript.
 func (t *Transcript) Apply(event Event) {
 	switch event.Kind {
+	case "interactionState":
+		state := event.InteractionState
+		t.Interaction = &state
+		t.ActiveTurn = state.ActiveTurn
+	case "promptDispatched":
+		if input := event.Content; input != nil {
+			paths := make([]string, len(input.Attachments))
+			for i, attachment := range input.Attachments {
+				paths[i] = attachment.Path
+			}
+			t.push(Entry{Kind: EntryUser, Turn: event.Turn, ID: input.ID, Text: Clip(input.Text, MaxEntryBytes), Attachments: paths})
+		}
+	case "inputResolved":
+		if event.Accepted && event.Content != nil {
+			input := event.Content
+			paths := make([]string, len(input.Attachments))
+			for i, attachment := range input.Attachments {
+				paths[i] = attachment.Path
+			}
+			t.push(Entry{Kind: EntryUser, Turn: event.Turn, ID: input.ID, Text: Clip(input.Text, MaxEntryBytes), Attachments: paths, Supplement: true})
+		}
+	case "promptRetracted":
+		for i, entry := range t.Entries {
+			if entry.Kind == EntryUser && entry.ID == event.Input {
+				t.bytes -= entrySize(entry)
+				t.Entries = slices.Delete(t.Entries, i, i+1)
+				t.reindex()
+				break
+			}
+		}
 	case "started":
 		if event.PluginID != "" {
 			t.PluginID, t.AgentID = event.PluginID, event.AgentID
@@ -236,6 +281,7 @@ func (t *Transcript) Apply(event Event) {
 		t.ActiveTurn = 0
 		t.Pending = nil
 		t.ConfigOptions = nil
+		t.Interaction = nil
 	}
 }
 
@@ -267,11 +313,15 @@ func (t *Transcript) toolCall(event Event) {
 		entry.Status = event.Status
 		entry.ToolKind = firstNonEmpty(event.ToolKind, entry.ToolKind)
 		entry.Title = firstNonEmpty(Clip(event.Title, 1024), entry.Title)
+		entry.Command = firstNonEmpty(Clip(event.Command, MaxOutputBytes), entry.Command)
 		if len(event.Locations) > 0 {
 			entry.Locations = event.Locations
 		}
 		if event.Output != "" {
 			entry.Output = tail(event.Output, MaxOutputBytes)
+		}
+		if event.Diff != nil {
+			entry.Diff = clipToolDiff(event.Diff)
 		}
 		t.bytes += entrySize(*entry) - before
 		t.trim()
@@ -279,8 +329,8 @@ func (t *Transcript) toolCall(event Event) {
 	}
 	t.push(Entry{
 		Kind: EntryTool, Turn: event.Turn, ID: event.ToolCallID, Status: event.Status,
-		ToolKind: event.ToolKind, Title: Clip(event.Title, 1024), Locations: event.Locations,
-		Output: tail(event.Output, MaxOutputBytes),
+		ToolKind: event.ToolKind, Title: Clip(event.Title, 1024), Command: Clip(event.Command, MaxOutputBytes),
+		Locations: event.Locations, Output: tail(event.Output, MaxOutputBytes), Diff: clipToolDiff(event.Diff),
 	})
 	t.index[key] = len(t.Entries) - 1
 }
@@ -341,11 +391,31 @@ func (t *Transcript) reindex() {
 }
 
 func entrySize(entry Entry) int {
-	size := len(entry.Text) + len(entry.Title) + len(entry.Output) + 64
+	size := len(entry.Text) + len(entry.Title) + len(entry.Command) + len(entry.Output) + 64
 	for _, path := range entry.Attachments {
 		size += len(path) + 16
 	}
+	if diff := entry.Diff; diff != nil {
+		size += len(diff.Path) + len(diff.NewText) + 64
+		if diff.OldText != nil {
+			size += len(*diff.OldText)
+		}
+	}
 	return size
+}
+
+// clipToolDiff copies diff within the entry bounds, so the transcript never shares the event's
+// text and a huge edit cannot outgrow MaxEntryBytes per side. A nil diff stays nil.
+func clipToolDiff(diff *ToolDiff) *ToolDiff {
+	if diff == nil {
+		return nil
+	}
+	clipped := &ToolDiff{Path: Clip(diff.Path, 1024), NewText: Clip(diff.NewText, MaxEntryBytes)}
+	if diff.OldText != nil {
+		old := Clip(*diff.OldText, MaxEntryBytes)
+		clipped.OldText = &old
+	}
+	return clipped
 }
 
 func firstNonEmpty(values ...string) string {

@@ -468,6 +468,10 @@ func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i 
 		}
 		if t.doc != nil && t.doc.dirty() {
 			ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+		} else if t.agent != nil {
+			if dot, ok := a.agentTabDotColor(t.agent); ok {
+				ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+			}
 		}
 		cc := k.Part("close")
 		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -480,8 +484,11 @@ func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i 
 		})
 	})
 	ui.ContextMenu(c, chip, a.tabMenuItems(c, place.id, t, tabs))
+	// A middle click on a tab closes it, as in IntelliJ IDEA and the browsers. The gesture is
+	// built in: the keymap binds the middle button only with a modifier.
+	middle := chip.Shortcut(0, builtinMiddleButton)
 	switch {
-	case closeButton.Clicked():
+	case closeButton.Clicked() || middle:
 		c.After(func() { a.closeTab(t) })
 	case chip.Clicked():
 		c.After(func() { a.selectTab(t) })
@@ -518,7 +525,7 @@ func (a *App) closeTab(t shownTab) {
 	case t.lsp:
 		a.closeLSPLog(a.project)
 	case t.agent != nil:
-		a.closeAgentTab(a.project, t.agent)
+		a.closeAgentEditorTab(a.project, t.agent)
 	default:
 		a.requestCloseTerminal(a.project, t.term.id)
 	}
@@ -594,6 +601,10 @@ func (a *App) hiddenTabRow(c ui.C, t shownTab, selected bool) hiddenClick {
 		ui.Text(c, label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
 		if t.doc != nil && t.doc.dirty() {
 			ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+		} else if t.agent != nil {
+			if dot, ok := a.agentTabDotColor(t.agent); ok {
+				ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+			}
 		}
 		cc := c.Part("close")
 		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -605,8 +616,10 @@ func (a *App) hiddenTabRow(c ui.C, t shownTab, selected bool) hiddenClick {
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 	})
+	// A middle click on a row closes its tab, as on the tab itself.
+	middle := row.Shortcut(0, builtinMiddleButton)
 	switch {
-	case closeButton.Clicked():
+	case closeButton.Clicked() || middle:
 		return hiddenClose
 	case row.Clicked():
 		return hiddenSelect

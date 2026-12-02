@@ -1,8 +1,30 @@
 package settingswindow
 
+// Agent background alert modes configured under Settings › AI › Agents.
+const (
+	// AgentAlertsPanelOnly shows waiting status only inside the Agent rail and conversation switcher.
+	AgentAlertsPanelOnly = "panel"
+	// AgentAlertsIndicators also shows quiet status dots on Agent editor tabs and the sidebar stripe button.
+	AgentAlertsIndicators = "indicators"
+	// AgentAlertsToast also shows a deduplicated notification with a direct jump action when a non-visible
+	// conversation requests permission or asks a question.
+	AgentAlertsToast = "toast"
+)
+
+// NormalizeAgentAlertsMode maps empty or unknown persisted values to the default indicators mode.
+func NormalizeAgentAlertsMode(mode string) string {
+	switch mode {
+	case AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast:
+		return mode
+	default:
+		return AgentAlertsIndicators
+	}
+}
+
 // AgentSessionsState is what the Agents page shows: the plugins whose agents can read the
-// local session files their CLIs write, and whether the user lets Lithe read them. The
-// settings window reads it on its own thread; the workbench keeps it current.
+// local session files their CLIs write, whether the user lets Lithe read them, and how
+// background conversations signal when they need attention. The settings window reads it on
+// its own thread; the workbench keeps it current.
 type AgentSessionsState struct {
 	// Loaded is false until the workbench configured the agents once.
 	Loaded  bool
@@ -10,6 +32,9 @@ type AgentSessionsState struct {
 	// MCPSearch is the user's choice to let the MCP clients of an IDE connection search and
 	// read the sessions of the allowed plugins' agents.
 	MCPSearch bool
+	// AlertsMode controls how background Agent sessions notify the user when waiting for
+	// permission approval or an answer (AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast).
+	AlertsMode string
 	// Error is the last failure of saving a choice or forgetting a plugin's records.
 	Error string
 }
@@ -38,4 +63,7 @@ type AgentSessionsLoader interface {
 	// SetMCPSearch saves whether MCP clients may search local sessions; an open IDE connection
 	// reconnects to offer or withdraw the session tools.
 	SetMCPSearch(allowed bool)
+	// SetAlertsMode saves how background Agent conversations notify the user when waiting
+	// for permission approval or an answer.
+	SetAlertsMode(mode string)
 }

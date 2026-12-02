@@ -88,8 +88,119 @@ func TestSessionsListTheLatestSessionsByFolderWithEachAgentsCount(t *testing.T) 
 	if want := map[string]uint64{"": 6, alphaKey: 4, betaKey: 2}; !reflect.DeepEqual(m.sessions.counts, want) {
 		t.Fatalf("counts = %v, want %v", m.sessions.counts, want)
 	}
-	if len(source.statsQueries) != 0 || source.reads != 0 {
+	// The only sums it reads are the sessions' own, over all time and of every agent.
+	if len(source.statsQueries) != 1 || source.reads != 0 {
 		t.Fatalf("the Sessions page read other pages: %d stats, %d library reads", len(source.statsQueries), source.reads)
+	}
+	if q := source.statsQueries[0]; q.GroupBy != "session" || q.Agents != nil || q.SinceMs != 0 || q.SessionID != "" {
+		t.Fatalf("stats query = %+v", q)
+	}
+}
+
+// sessionUsageWant is what the sums of the synthetic requests say a session used: its tokens and
+// priced calls, counted here from the requests rather than from the fake's own sums.
+func sessionUsageWant(agent, id string) (tokens tokenSums, calls uint64, cost float64) {
+	for _, row := range newFakeSource().calls {
+		if row.Agent != agent || row.Call.SessionID != id {
+			continue
+		}
+		calls++
+		tokens.input += value(row.Call.Tokens.Input)
+		tokens.output += value(row.Call.Tokens.Output)
+		tokens.cacheRead += value(row.Call.Tokens.CacheRead)
+		tokens.cacheWrite += value(row.Call.Tokens.CacheWrite5m)
+		if row.Cost != nil {
+			cost += row.Cost.USD
+		}
+	}
+	return tokens, calls, cost
+}
+
+func TestSessionsKeepEachSessionsTokensAndCostForItsRow(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+
+	if len(m.sessions.usage) != len(testSessions()) {
+		t.Fatalf("%d sessions have sums, want %d", len(m.sessions.usage), len(testSessions()))
+	}
+	for _, session := range testSessions() {
+		got, ok := m.sessions.usage[sessionRef{session.Agent, session.SessionID}]
+		if !ok {
+			t.Fatalf("session %s has no sums", session.SessionID)
+		}
+		tokens, calls, cost := sessionUsageWant(session.Agent, session.SessionID)
+		if sums(got.Tokens) != tokens || got.Calls != calls {
+			t.Fatalf("session %s: tokens %+v and %d calls, want %+v and %d", session.SessionID, sums(got.Tokens), got.Calls, tokens, calls)
+		}
+		text, ok := sessionCost(got, true)
+		if !ok || text != usd(cost) {
+			t.Fatalf("session %s: cost %q (%v), want %q", session.SessionID, text, ok, usd(cost))
+		}
+	}
+}
+
+func TestSessionCostIsLeftOutWhenNothingWasPriced(t *testing.T) {
+	if text, ok := sessionCost(agents.Summary{}, false); ok {
+		t.Fatalf("a session without sums has the cost %q", text)
+	}
+	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{UnpricedCalls: 3}}, true); ok {
+		t.Fatalf("a session of unpriced calls has the cost %q", text)
+	}
+	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{USD: 40.629, PricedCalls: 2}}, true); !ok || text != "$40.63" {
+		t.Fatalf("cost = %q (%v)", text, ok)
+	}
+}
+
+func TestSessionsUsageFailureKeepsTheLastSumsAndTheListAndLogsItsCode(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageSessions)
+	before := len(m.sessions.usage)
+
+	source.fail["Stats"] = &core.Error{Command: "agentSessions.stats", Code: core.CodeProcessFailed, Message: "private detail"}
+	m.refresh()
+	settle(t, m)
+	if len(m.sessions.usage) != before || before == 0 {
+		t.Fatalf("a failed read left %d sums, had %d", len(m.sessions.usage), before)
+	}
+	// The sums are an addition to the list: the page does not show their failure as its own.
+	if m.sessions.err != "" || len(m.sessions.folders) != 4 {
+		t.Fatalf("the page shows error %q with %d folders", m.sessions.err, len(m.sessions.folders))
+	}
+	if len(log.failures) != 1 || log.failures[0] != [2]string{"agentSessions.stats", string(core.CodeProcessFailed)} {
+		t.Fatalf("logged failures = %v", log.failures)
+	}
+}
+
+func TestSessionsUsageAgentChangedDuringAReadShowsTheNewAgent(t *testing.T) {
+	source := newFakeSource()
+	gate := make(chan struct{})
+	source.hold["Stats"] = gate
+	m := newModel(testOptions(source, &hostLog{}), PageSessions, nil)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(gate)
+		}
+	}
+	t.Cleanup(func() {
+		release()
+		m.close()
+		m.running.Wait()
+	})
+
+	// The read of every agent is held while the user picks one, so its answer may come last.
+	m.start()
+	m.showAgent(betaKey)
+	release()
+	settle(t, m)
+	if len(m.sessions.usage) == 0 {
+		t.Fatal("no sums came")
+	}
+	for ref := range m.sessions.usage {
+		if ref.agent != betaKey {
+			t.Fatalf("the sums of %v are shown for %s", ref, betaKey)
+		}
 	}
 }
 
@@ -169,6 +280,10 @@ func TestSessionsOfOneAgent(t *testing.T) {
 	}
 	if len(m.sessions.folders) != 1 || m.sessions.folders[0].cwd != testHome+"/work/beacon" || m.sessions.folders[0].count != 2 {
 		t.Fatalf("folders = %+v", m.sessions.folders)
+	}
+	// Its sums are the agent's alone.
+	if last := source.statsQueries[len(source.statsQueries)-1]; last.GroupBy != "session" || !reflect.DeepEqual(last.Agents, []string{betaKey}) {
+		t.Fatalf("stats query = %+v", last)
 	}
 
 	// Showing the same agent again reads nothing.
@@ -317,43 +432,58 @@ func TestUsagePeriodsStartOnTheLocalCalendar(t *testing.T) {
 	}
 }
 
-func TestUsageOverviewSumsTheLastSevenDaysByAgentModelAndDay(t *testing.T) {
+// dayNumber is the day number a bar of the chart has for a calendar date: the days since 1970.
+func dayNumber(year int, month time.Month, day int) float32 {
+	return float32(time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Unix() / 86400)
+}
+
+// slotDate is the date of a bar of days, as month-day.
+func slotDate(s slot) string {
+	return time.Unix(int64(s.x)*86400, 0).UTC().Format("01-02")
+}
+
+func TestUsageOverviewSumsTheLastSevenDaysByModelAndDay(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
 
 	from := since(period7d, testNow)
 	var groups []string
 	for _, query := range source.statsQueries {
-		if query.SinceMs != from || query.UTCOffsetSeconds != 8*3600 {
+		if query.SinceMs != from || query.UTCOffsetSeconds != 8*3600 || !query.Detail {
 			t.Fatalf("stats query = %+v", query)
 		}
 		groups = append(groups, query.GroupBy)
 	}
-	if !reflect.DeepEqual(groups, []string{"agent", "model", "day"}) {
+	if !reflect.DeepEqual(groups, []string{"all", "model", "day"}) {
 		t.Fatalf("stats groups = %v", groups)
+	}
+	if split := source.statsQueries[2].SplitBy; split != "model" {
+		t.Fatalf("the days were split by %q", split)
 	}
 	o := m.usage.overview
 	calls, failed := callsSince(from)
-	if o.calls != calls || o.failed != failed || failed != 1 || !o.priced || o.cost <= 0 || !o.daily || o.since != from {
-		t.Fatalf("overview = %d calls, %d failed, priced %v, cost %v, daily %v", o.calls, o.failed, o.priced, o.cost, o.daily)
+	if o.calls != calls || o.failed != failed || failed != 1 || !o.priced || o.cost <= 0 || o.hourly || o.since != from {
+		t.Fatalf("overview = %d calls, %d failed, priced %v, cost %v, hourly %v", o.calls, o.failed, o.priced, o.cost, o.hourly)
 	}
-	// The agent with the most tokens comes first.
-	if len(o.byAgent) != 2 || o.byAgent[0].Key.Agent != betaKey || sums(o.byAgent[0].Tokens).total() < sums(o.byAgent[1].Tokens).total() {
-		t.Fatalf("agents = %+v", o.byAgent)
+	// The model with the most tokens comes first.
+	if len(o.groups) != 2 || sums(o.groups[0].summary.Tokens).total() < sums(o.groups[1].summary.Tokens).total() {
+		t.Fatalf("groups = %+v", o.groups)
 	}
-	if len(o.limits) != 1 || o.speeds["test-model-large"].Calls == 0 || o.speeds["test-model-small"].Calls == 0 {
-		t.Fatalf("limits %+v, speeds %+v", o.limits, o.speeds)
+	if len(o.limits) != 1 {
+		t.Fatalf("limits %+v", o.limits)
+	}
+	if s, f := o.total.Speed, o.total.FirstToken; s == nil || s.Calls == 0 || f == nil || f.Calls == 0 || f.AverageMs < 600 {
+		t.Fatalf("speed %+v, first token %+v", s, f)
 	}
 
-	bars := buckets(o.byDay, o.since, testNow)
 	var days, empty []string
-	for _, bar := range bars {
-		days = append(days, bar.start.Format("01-02"))
-		if bar.empty {
-			empty = append(empty, bar.start.Format("01-02"))
+	for _, bar := range o.slots {
+		days = append(days, slotDate(bar))
+		if len(bar.groups) == 0 {
+			empty = append(empty, slotDate(bar))
 		}
 	}
-	if len(bars) != 7 || days[0] != "11-23" || days[6] != "11-29" || !reflect.DeepEqual(empty, []string{"11-24", "11-26", "11-27"}) {
+	if len(o.slots) != 7 || days[0] != "11-23" || days[6] != "11-29" || !reflect.DeepEqual(empty, []string{"11-24", "11-26", "11-27"}) {
 		t.Fatalf("bars = %v, empty %v", days, empty)
 	}
 
@@ -371,7 +501,7 @@ func TestUsageOverviewSumsTheLastSevenDaysByAgentModelAndDay(t *testing.T) {
 	}
 }
 
-func TestUsageTodayReadsNoDays(t *testing.T) {
+func TestUsageTodayReadsTheHours(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
 
@@ -386,12 +516,13 @@ func TestUsageTodayReadsNoDays(t *testing.T) {
 		}
 		groups = append(groups, query.GroupBy)
 	}
-	if !reflect.DeepEqual(groups, []string{"agent", "model"}) {
+	if !reflect.DeepEqual(groups, []string{"all", "model", "hour"}) {
 		t.Fatalf("stats groups = %v", groups)
 	}
 	calls, _ := callsSince(from)
-	if o := m.usage.overview; o.daily || o.byDay != nil || o.calls != calls {
-		t.Fatalf("today = daily %v, %d days, %d calls (want %d)", o.daily, len(o.byDay), o.calls, calls)
+	// Midnight to the hour of 15:00 is sixteen bars, each an hour of the wall clock.
+	if o := m.usage.overview; !o.hourly || len(o.slots) != 16 || o.calls != calls {
+		t.Fatalf("today = hourly %v, %d bars, %d calls (want %d)", o.hourly, len(o.slots), o.calls, calls)
 	}
 }
 
@@ -420,8 +551,8 @@ func TestUsagePeriodChangedDuringAReadShowsTheNewPeriod(t *testing.T) {
 	release()
 	settle(t, m)
 	o := m.usage.overview
-	if o.since != since(periodToday, testNow) || o.daily || o.loading || !o.loaded {
-		t.Fatalf("overview is for since %v, daily %v, loading %v, loaded %v", time.UnixMilli(o.since).In(testNow.Location()), o.daily, o.loading, o.loaded)
+	if o.since != since(periodToday, testNow) || !o.hourly || o.loading || !o.loaded {
+		t.Fatalf("overview is for since %v, hourly %v, loading %v, loaded %v", time.UnixMilli(o.since).In(testNow.Location()), o.hourly, o.loading, o.loaded)
 	}
 	calls, _ := callsSince(since(periodToday, testNow))
 	if o.calls != calls {
@@ -489,25 +620,27 @@ func TestUsageSessionsSumEachSessionWithItsTitle(t *testing.T) {
 }
 
 func TestUsageWeeksPastSixtyDays(t *testing.T) {
-	byDay := []agents.Summary{
-		{Key: agents.GroupKey{Kind: "day", Date: "2026-08-31"}, Calls: 2, Tokens: agents.Tokens{Input: 100, Output: 10}},
-		{Key: agents.GroupKey{Kind: "day", Date: "2026-09-02"}, Calls: 1, Tokens: agents.Tokens{Input: 50, Output: 5}},
-		{Key: agents.GroupKey{Kind: "day", Date: "2026-11-29"}, Calls: 3, Tokens: agents.Tokens{Input: 30, Output: 3}},
+	split := agents.GroupKey{Kind: "model", Model: "m"}
+	id := groupID(split)
+	day := func(date string, calls uint64, input, output uint64) agents.Summary {
+		return agents.Summary{Key: agents.GroupKey{Kind: "day", Date: date}, Split: &split, Calls: calls, Tokens: agents.Tokens{Input: input, Output: output}}
 	}
-	bars := buckets(byDay, 0, testNow)
-	var calls uint64
+	rows := []agents.Summary{day("2026-08-31", 2, 100, 10), day("2026-09-02", 1, 50, 5), day("2026-11-29", 3, 30, 3)}
+	from := time.Date(2026, 8, 31, 0, 0, 0, 0, testNow.Location()).UnixMilli()
+	bars := layoutSlots(rows, false, from, 0, testNow, 8*3600)
+	var tokens uint64
 	for i, bar := range bars {
-		if !bar.week || bar.start.Weekday() != time.Monday {
+		if !bar.week {
 			t.Fatalf("bar %d = %+v", i, bar)
 		}
-		calls += bar.calls
+		tokens += sums(bar.groups[id].Tokens).total()
 	}
 	first, last := bars[0], bars[len(bars)-1]
-	if first.start.Format("2006-01-02") != "2026-08-31" || first.calls != 3 || first.out != 15 || first.empty {
+	if first.x != dayNumber(2026, time.August, 31) || first.groups[id].Tokens.Input != 150 || first.groups[id].Tokens.Output != 15 {
 		t.Fatalf("first week = %+v", first)
 	}
-	if last.start.Format("2006-01-02") != "2026-11-23" || last.calls != 3 || calls != 6 || !bars[1].empty {
-		t.Fatalf("last week = %+v, %d calls, second empty %v", last, calls, bars[1].empty)
+	if last.x != dayNumber(2026, time.November, 23) || last.groups[id].Tokens.Input != 30 || tokens != 198 || len(bars[1].groups) != 0 {
+		t.Fatalf("last week = %+v, %d tokens, second week %+v", last, tokens, bars[1])
 	}
 }
 
@@ -870,6 +1003,80 @@ func TestLibraryFailedChangeShowsItsCodeAndKeepsTheDraft(t *testing.T) {
 	}
 }
 
+// The All button of a row puts the item in every agent that may take it and lacks it; once every
+// one has it, it takes it out of all of them. A different item of the name and an agent that cannot
+// take the item are left alone.
+func TestLibraryAllPutsTheItemInEveryAgentOrTakesItOut(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageLibrary)
+	states := m.library.view.States
+
+	// docs-search is on in Alpha and off in Beta: All puts it in Beta.
+	servers := m.allChanges(categoryServers, "docs-search", states.MCPServers["docs-search"])
+	if m.allOn(categoryServers, states.MCPServers["docs-search"]) || !reflect.DeepEqual(servers, []agentChange{
+		{agent: betaKey, change: agents.LibraryChange{Category: "mcpServers", Op: "put", Name: "docs-search"}},
+	}) {
+		t.Fatalf("All of docs-search = %+v", servers)
+	}
+	// issue-tracker differs in Beta: only Alpha takes it.
+	if got := m.allChanges(categoryServers, "issue-tracker", states.MCPServers["issue-tracker"]); len(got) != 1 || got[0].agent != alphaKey {
+		t.Fatalf("All of issue-tracker = %+v", got)
+	}
+	// hook-1 is on in Alpha and Beta cannot run its event: All takes it out of Alpha.
+	hooks := m.allChanges(categoryHooks, "hook-1", states.Hooks["hook-1"])
+	if !m.allOn(categoryHooks, states.Hooks["hook-1"]) || len(hooks) != 1 || hooks[0].agent != alphaKey || hooks[0].change.Op != "remove" ||
+		hooks[0].change.Hook == nil || hooks[0].change.Hook.Command != "make fmt" {
+		t.Fatalf("All of hook-1 = %+v", hooks)
+	}
+	// triage is off in both: All links it into both.
+	triage := m.library.view.Skills[1]
+	skills := m.allChanges(categorySkills, triage.Name, triage.Agents)
+	if len(skills) != 2 || skills[0].change.Op != "link" || skills[1].change.Op != "link" {
+		t.Fatalf("All of triage = %+v", skills)
+	}
+
+	m.applyAll("triage", skills)
+	settle(t, m)
+	wantChanges(t, source, appliedChange{alphaKey, skills[0].change}, appliedChange{betaKey, skills[1].change})
+	wantActions(t, log, "aiWindow.library.applyAll")
+	if m.toaster.Len() != 1 {
+		t.Fatalf("%d toasts after the change was written, want 1", m.toaster.Len())
+	}
+}
+
+// The Agents page reads the requests of the last 30 days by agent, the library and the agents'
+// providers; the Providers page reads the requests by provider and by model and provider, both
+// split by agent, and not the providers again. Each reads once until it is refreshed.
+func TestAgentsAndProvidersPagesReadThirtyDays(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageAgents)
+	m.show(PageProviders)
+	settle(t, m)
+	m.show(PageAgents)
+	m.show(PageProviders)
+	settle(t, m)
+
+	sinceMs := since(period30d, testNow)
+	var groups []string
+	for _, query := range source.statsQueries {
+		if query.SinceMs != sinceMs {
+			t.Fatalf("a page read from %d, want the last 30 days from %d", query.SinceMs, sinceMs)
+		}
+		groups = append(groups, query.GroupBy+"/"+query.SplitBy)
+	}
+	// The Providers page's two reads run side by side, in either order.
+	slices.Sort(groups)
+	if !slices.Equal(groups, []string{"agent/", "modelProvider/agent", "provider/agent"}) || source.reads != 1 || source.providerReads != 1 {
+		t.Fatalf("stats queries by %v, %d library reads and %d provider reads", groups, source.reads, source.providerReads)
+	}
+
+	m.refresh()
+	settle(t, m)
+	if len(source.statsQueries) != 5 || source.providerReads != 2 {
+		t.Fatalf("refresh made %d stats queries and %d provider reads in all, want 5 and 2", len(source.statsQueries), source.providerReads)
+	}
+}
+
 // The model.
 
 func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
@@ -882,7 +1089,8 @@ func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
 	m.show(PageSessions)
 	m.show(PageUsage)
 	settle(t, m)
-	if source.reads != 1 || len(source.statsQueries) != 3 {
+	// The Sessions page reads its sums by session once, and the Usage page its three overview sums.
+	if source.reads != 1 || len(source.statsQueries) != 4 {
 		t.Fatalf("%d library reads and %d stats queries", source.reads, len(source.statsQueries))
 	}
 	sessionLists := 0
@@ -902,6 +1110,11 @@ func TestModelErrorCodes(t *testing.T) {
 		want string
 	}{
 		{&core.Error{Code: core.CodeRuntimeMissing, Message: "private"}, "runtime_missing"},
+		// Core names a refusal in the details of its error; the category alone would hide it.
+		{&core.Error{Code: core.CodeInvalidRequest, Details: "agentProviders.overridden", Message: "private"}, "agentProviders.overridden"},
+		{&core.Error{Code: core.CodeInvalidRequest, Details: "agentLibrary.fileChanged"}, "agentLibrary.fileChanged"},
+		// Details of any other shape are diagnostics and stay out.
+		{&core.Error{Code: core.CodeProcessFailed, Details: "exit status 2: /home/tester/.alpha"}, "process_failed"},
 		{fmt.Errorf("read: %w", context.DeadlineExceeded), "timeout"},
 		{errors.New("private detail"), "unknown"},
 	} {

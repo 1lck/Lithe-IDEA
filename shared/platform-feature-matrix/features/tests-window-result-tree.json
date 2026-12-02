@@ -1,0 +1,43 @@
+{
+  "id": "tests-window-result-tree",
+  "area": "运行与调试",
+  "group": "运行",
+  "capability": "测试工具窗口：一次测试运行的结果按套件分组成可折叠的树，并在选中的用例或套件旁显示 Core 解码出的详情。摘要行给出 Core 判定的结论和报告里的通过、失败、跳过与总数，下面是按这三类比例画的细条；工具栏列出重新运行、停止和运行全部测试；摘要行右侧可以隐藏已通过或已跳过的用例、按默认顺序、名称或耗时排序、全部展开或折叠。单击选中一行，双击或回车打开用例的源码位置（报告没有文件路径时用名称打开全局搜索）或折叠套件；右键菜单提供跳转到源码和重新运行该用例或套件。运行结束时自动选中并居中第一个失败的用例，用户自己选的用例在重新运行后保持。窗口宽时详情在右侧，窄时叠在结果树下面，分隔条都可以拖动",
+  "owner": "Run",
+  "notes": "Viva 共享实现，不依赖任何具体插件或测试框架。树只保存报告里的用例下标和每个套件的计数，最多读取 10 000 个用例，列表虚拟化只声明屏幕上的行。详情只显示 Core 从报告解码出的消息和文件位置，不自己解析标准输出、堆栈或差异，也不显示 Core 没有给出的耗时、总数或失败用例清单。筛选、排序、折叠和选择以套件与用例名称为键，重新运行时保留，所选用例不在新报告里时回到第一个失败。选择由用户或运行结束时的窗口决定，筛选或折叠隐藏所选用例时由其套件行代为高亮，详情不变。界面文案全部来自 shared/i18n/features/tests-window.json。",
+  "verification": "在 macOS 和 Windows 上用能产出多个套件、含通过、失败、报错和跳过用例的测试工程运行一次测试：确认运行结束后第一个失败的用例被选中并居中，详情显示失败消息和可点击的文件位置；单击只选中、双击打开源码；隐藏已通过和已跳过、三种排序、全部展开与折叠、折叠套件后再展开的行为符合描述；重新运行后筛选、折叠和用户选的用例保持；拖动分隔条，缩窄窗口或把工具窗口停靠到窄的区域，确认详情改到结果树下面且没有横向溢出；在浅色和深色主题、中文和英文下检查文案不被截断。自动化：tests_model_test.go（分组、筛选、排序、折叠和选择规则）、tests_test.go（运行、单击与双击、筛选与排序控件、宽窄布局）、tests_provider_test.go；tests_visual_test.go（构建标签 vivahead 和 lithevisual）截取失败、通过、运行中、筛选与排序、窄窗口五种状态的无头截图。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/tests_model.go",
+      "desktop/internal/workbench/tests_view.go",
+      "desktop/internal/workbench/tests_detail.go",
+      "desktop/internal/workbench/runpanels.go",
+      "desktop/internal/i18n/tests_messages.go",
+      "shared/i18n/features/tests-window.json",
+      "desktop/internal/workbench/tests_model_test.go",
+      "desktop/internal/workbench/tests_test.go",
+      "desktop/internal/workbench/tests_provider_test.go",
+      "desktop/internal/workbench/tests_visual_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/tests_model.go",
+      "desktop/internal/workbench/tests_view.go",
+      "desktop/internal/workbench/tests_detail.go",
+      "desktop/internal/workbench/runpanels.go",
+      "desktop/internal/i18n/tests_messages.go",
+      "shared/i18n/features/tests-window.json",
+      "desktop/internal/workbench/tests_model_test.go",
+      "desktop/internal/workbench/tests_test.go",
+      "desktop/internal/workbench/tests_provider_test.go",
+      "desktop/internal/workbench/tests_visual_test.go"
+    ]
+  }
+}

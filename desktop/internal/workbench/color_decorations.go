@@ -37,11 +37,15 @@ type documentColorDecorations struct {
 	// by a newer edit, request or withdrawal changes nothing.
 	generation uint64
 	// Bracket offsets are valid only for the view and revision the worker analyzed.
-	bracketView     *editorview.View
-	bracketRevision int
-	resolved        *resolvedRainbow
-	rainbowView     *editorview.View
-	rainbowReasons  []string
+	bracketView             *editorview.View
+	bracketRevision         int
+	resolved                *resolvedRainbow
+	rainbowView             *editorview.View
+	rainbowReasons          []string
+	analysisRevision        uint64
+	analysisView            *editorview.View
+	analysisPreview         *editorview.View
+	previewAnalysisRevision uint64
 }
 
 const (
@@ -114,6 +118,27 @@ func (a *App) scheduleColorDecorations(p *project, d *document, delay time.Durat
 	})
 }
 
+// syncViewportColorDecorations follows display requests after paint. Requests are
+// coalesced through the existing bounded timer, never by idle polling.
+func (a *App) syncViewportColorDecorations(p *project, d *document) {
+	if d == nil || d.view == nil || !builtinBracketMatchingServes(d) {
+		return
+	}
+	state := a.editor.colorDecorations.docs[d.id]
+	if state == nil {
+		return
+	}
+	preview := a.colorDecorationsPreview(d)
+	revision := d.view.HighlightAnalysisRevision()
+	if state.analysisView == d.view && state.analysisRevision == revision &&
+		state.analysisPreview == preview.view && state.previewAnalysisRevision == preview.analysisRevision {
+		return
+	}
+	state.analysisView, state.analysisRevision = d.view, revision
+	state.analysisPreview, state.previewAnalysisRevision = preview.view, preview.analysisRevision
+	a.scheduleColorDecorations(p, d, colorDecorationsDelay)
+}
+
 // colorDecorationsServed reports whether a provider serves the document as it is now. Only a
 // document within the snapshot limit is sent to providers, and the providers are looked up once
 // per path, language and change of the color providers, not on every keystroke.
@@ -137,7 +162,9 @@ func (a *App) requestColorDecorations(p *project, d *document, state *documentCo
 	state.cancel = cancel
 	generation := state.generation
 	view, text, revision := d.view, d.view.TextSnapshot(), d.view.Revision()
+	state.analysisView, state.analysisRevision = view, view.HighlightAnalysisRevision()
 	preview := a.colorDecorationsPreview(d)
+	state.analysisPreview, state.previewAnalysisRevision = preview.view, preview.analysisRevision
 	plugins, root, path, language, id := a.plugins, p.root, d.path, d.languageID, documentPublicID(d)
 	provided := state.provided && text.Len() <= pluginservice.DocumentSnapshotMaxBytes
 	prefs := a.editorPreferences
@@ -148,13 +175,14 @@ func (a *App) requestColorDecorations(p *project, d *document, state *documentCo
 	}
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
-		var rainbow builtinRainbow
+		var rainbow, previewRainbow builtinRainbow
 		var resolved *resolvedRainbow
 		var indentScopes editorview.PreparedIndentGuideScopes
 		var previewScopes editorview.PreparedIndentGuideScopes
 		var candidates syntax.CandidateSnapshot
 		candidatesReady := false
-		pairedPreview := preview.view != nil && !preview.text.Same(text) && preview.text.Equal(text)
+		pairedPreview := preview.view != nil && preview.text.Equal(text)
+		ownPreview := pairedPreview && preview.analysisRevision != 0
 		if grammar != nil {
 			var rainbowErr error
 			candidates, rainbowErr = view.RainbowCandidates(ctx, text)
@@ -173,7 +201,26 @@ func (a *App) requestColorDecorations(p *project, d *document, state *documentCo
 			}
 			indentScopes = editorview.PrepareIndentGuideScopes(text, rainbow.indentScopes)
 		}
-		if pairedPreview {
+		if ownPreview && grammar != nil {
+			local, err := preview.view.RainbowCandidates(ctx, preview.text)
+			if err == nil {
+				var resolvedPreview *resolvedRainbow
+				resolvedPreview, err = resolveRainbowCandidates(ctx, local, prefs.RainbowBrackets, prefs.RainbowVariables, nil)
+				if resolvedPreview != nil {
+					previewRainbow = resolvedPreview.result
+				}
+				for _, reason := range local.Reasons {
+					if !slices.Contains(candidates.Reasons, reason) {
+						candidates.Reasons = append(candidates.Reasons, reason)
+					}
+				}
+			}
+			if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+				a.backgroundFailedIn(ctx, "editor_rainbow_colors", err)
+			}
+			previewScopes = editorview.PrepareIndentGuideScopes(preview.text, previewRainbow.indentScopes)
+		} else if pairedPreview {
+			previewRainbow = rainbow
 			previewScopes = indentScopes.ForSnapshot(preview.text)
 		}
 		matches := rainbow.matches
@@ -182,7 +229,7 @@ func (a *App) requestColorDecorations(p *project, d *document, state *documentCo
 			a.post(func(a *App) {
 				a.finishBracketMatches(p, d, state, generation, view, revision, matches, indentScopes)
 				if pairedPreview && a.currentColorDecorationsPreview(p, d, state, generation, view, revision, preview) {
-					preview.view.SetBracketMatches(matches)
+					preview.view.SetBracketMatches(previewRainbow.matches)
 					preview.view.SetIndentGuideScopes(previewScopes)
 				}
 			})
@@ -209,7 +256,11 @@ func (a *App) requestColorDecorations(p *project, d *document, state *documentCo
 			rainbow.colors, prefs.RainbowLightColors, prefs.RainbowDarkColors,
 		)
 		var previewColors editorview.PreparedColorDecorations
-		if pairedPreview {
+		if ownPreview {
+			previewColors = editorview.PrepareColorDecorations(preview.text, spans).WithRainbowColors(
+				previewRainbow.colors, prefs.RainbowLightColors, prefs.RainbowDarkColors,
+			)
+		} else if pairedPreview {
 			previewColors = prepared.CloneFor(preview.text)
 		}
 		return func(a *App) {
@@ -224,7 +275,7 @@ func (a *App) requestColorDecorations(p *project, d *document, state *documentCo
 			}
 			a.finishColorDecorations(p, d, state, generation, view, revision, prepared, err)
 			if pairedPreview && a.currentColorDecorationsPreview(p, d, state, generation, view, revision, preview) {
-				preview.view.SetBracketMatches(matches)
+				preview.view.SetBracketMatches(previewRainbow.matches)
 				preview.view.SetIndentGuideScopes(previewScopes)
 				preview.view.SetPreparedColorDecorations(previewColors)
 			}
@@ -258,6 +309,7 @@ type builtinRainbow struct {
 // Unchanged candidates reuse the Core result even when unrelated text changes its revision.
 type resolvedRainbow struct {
 	brackets                      []syntax.Bracket
+	bracketGroups                 []int
 	variables                     []syntax.Variable
 	colorBrackets, colorVariables bool
 	result                        builtinRainbow
@@ -269,10 +321,10 @@ func resolveRainbowCandidates(ctx context.Context, candidates syntax.CandidateSn
 		variableTokens = nil
 	}
 	if previous != nil && previous.colorBrackets == colorBrackets && previous.colorVariables == colorVariables &&
-		slices.Equal(previous.brackets, bracketTokens) && slices.Equal(previous.variables, variableTokens) {
+		slices.Equal(previous.bracketGroups, candidates.BracketGroups) && slices.Equal(previous.brackets, bracketTokens) && slices.Equal(previous.variables, variableTokens) {
 		return previous, nil
 	}
-	if previous != nil && previous.colorBrackets == colorBrackets && previous.colorVariables == colorVariables {
+	if previous != nil && previous.colorBrackets == colorBrackets && previous.colorVariables == colorVariables && slices.Equal(previous.bracketGroups, candidates.BracketGroups) {
 		if moved := previous.reproject(bracketTokens, variableTokens); moved != nil {
 			return moved, nil
 		}
@@ -291,7 +343,22 @@ func resolveRainbowCandidates(ctx context.Context, candidates syntax.CandidateSn
 			brackets[i] = core.EditorRainbowBracket(token)
 		}
 		var result []core.EditorRainbowColor
-		result, bracketErr = client.ResolveEditorRainbowBrackets(ctx, brackets)
+		if len(candidates.BracketGroups) == 0 {
+			result, bracketErr = client.ResolveEditorRainbowBrackets(ctx, brackets)
+		} else {
+			for i, first := range candidates.BracketGroups {
+				last := len(brackets)
+				if i+1 < len(candidates.BracketGroups) {
+					last = candidates.BracketGroups[i+1]
+				}
+				if first < 0 || last < first || last > len(brackets) {
+					continue
+				}
+				group, err := client.ResolveEditorRainbowBrackets(ctx, brackets[first:last])
+				result = append(result, group...)
+				bracketErr = errors.Join(bracketErr, err)
+			}
+		}
 		if bracketErr == nil {
 			rainbow.indentScopes = []editorview.IndentGuideScope{}
 		}
@@ -325,7 +392,7 @@ func resolveRainbowCandidates(ctx context.Context, candidates syntax.CandidateSn
 			return cmp.Compare(left.Start, right.Start)
 		})
 	}
-	return &resolvedRainbow{brackets: bracketTokens, variables: variableTokens, colorBrackets: colorBrackets, colorVariables: colorVariables, result: rainbow}, errors.Join(bracketErr, variableErr)
+	return &resolvedRainbow{brackets: bracketTokens, bracketGroups: slices.Clone(candidates.BracketGroups), variables: variableTokens, colorBrackets: colorBrackets, colorVariables: colorVariables, result: rainbow}, errors.Join(bracketErr, variableErr)
 }
 
 // Pairing and colors belong to Core. When only UTF-8 positions move, project
@@ -386,7 +453,7 @@ func (previous *resolvedRainbow) reproject(brackets []syntax.Bracket, variables 
 	if previous.colorBrackets && previous.colorVariables {
 		slices.SortFunc(result.colors, func(a, b editorview.RainbowColor) int { return cmp.Compare(a.Start, b.Start) })
 	}
-	return &resolvedRainbow{brackets: brackets, variables: variables, colorBrackets: previous.colorBrackets, colorVariables: previous.colorVariables, result: result}
+	return &resolvedRainbow{brackets: brackets, bracketGroups: previous.bracketGroups, variables: variables, colorBrackets: previous.colorBrackets, colorVariables: previous.colorVariables, result: result}
 }
 
 func (a *App) finishBracketMatches(p *project, d *document, state *documentColorDecorations, generation uint64, view *editorview.View, revision int, matches []editorview.BracketMatch, indentScopes editorview.PreparedIndentGuideScopes) {
@@ -402,20 +469,21 @@ func (a *App) finishBracketMatches(p *project, d *document, state *documentColor
 // documentColorPreview captures the independently edited preview at request time. The worker
 // reads only its immutable text; the window rejects an answer after the preview changes or moves.
 type documentColorPreview struct {
-	view     *editorview.View
-	text     rope.Rope
-	revision int
+	view             *editorview.View
+	text             rope.Rope
+	revision         int
+	analysisRevision uint64
 }
 
 func (a *App) colorDecorationsPreview(d *document) documentColorPreview {
 	if preview := a.documentPreviewView(d); preview != nil {
-		return documentColorPreview{view: preview, text: preview.TextSnapshot(), revision: preview.Revision()}
+		return documentColorPreview{view: preview, text: preview.TextSnapshot(), revision: preview.Revision(), analysisRevision: preview.HighlightAnalysisRevision()}
 	}
 	return documentColorPreview{}
 }
 
 func (a *App) currentColorDecorationsPreview(p *project, d *document, state *documentColorDecorations, generation uint64, view *editorview.View, revision int, preview documentColorPreview) bool {
-	return preview.view != nil && !preview.text.Same(view.TextSnapshot()) &&
+	return preview.view != nil && preview.view.HighlightAnalysisRevision() == preview.analysisRevision &&
 		a.currentColorDecorationsRequest(p, d, state, generation, view) && view.Revision() == revision &&
 		a.documentPreviewView(d) == preview.view && preview.view.Revision() == preview.revision
 }

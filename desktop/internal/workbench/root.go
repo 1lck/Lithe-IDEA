@@ -70,6 +70,11 @@ func (a *App) sessionConfig() app.Config {
 		// Plugin web tool windows show their pages in views of the system's web engine.
 		Web: &a.sessions.web,
 	}
+	// The window opens where the user left the last one; one opened beside a window already
+	// open is placed by the system instead, not over it.
+	if !a.newWindow {
+		base.Origin = opening.point()
+	}
 	background := a.colors.Chrome
 	a.root = ui.NewPage(ui.PageConfig{
 		View: a.page, Tree: &tree, Root: "workbench",
@@ -88,7 +93,10 @@ func (a *App) sessionConfig() app.Config {
 	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
 		a.hoverTrackPointer(event)
 		a.trackEditorActionHover(event)
-		return pointer(event)
+		cleared := a.trackLinkHoverPointer(event)
+		result := pointer(event)
+		result.Repaint = result.Repaint || cleared
+		return result
 	}
 	wheel := config.OnScroll
 	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
@@ -148,6 +156,7 @@ func (a *App) endPaint() {
 	a.endPreviewFrame()
 	a.endPluginViews()
 	a.endAgentHistoryFrame()
+	a.endAgentRecordFrame()
 	a.endAgentChatFrame()
 }
 
@@ -167,8 +176,12 @@ func (a *App) page(c ui.C) {
 		// Declaration order alone cannot put app popups over native web views,
 		// which own the content layer. Viva also uses this band for native masks
 		// and pointer routing; its menus and dialogs stay above it.
+		// Overlay defaults to a column layout, so stack the overlay layers at (0, 0)
+		// to keep sibling popups (lightbulb, completion, hover) from pushing each other down.
 		ui.Overlay(c.Part("workbench-overlays"), ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: c.Bounds()}).Children(func() {
-			a.overlays(c)
+			ui.Stack(c).Fill().Children(func() {
+				a.overlays(c)
+			})
 		})
 		a.overlay.trappedFocus = !c.Canvas().TrappedFocusScope().IsZero()
 		ui.Toasts(c, &a.overlay.toaster)
@@ -229,20 +242,39 @@ func (a *App) workbench(c ui.C) {
 // command Find Action runs. Go to Line and the inline edit only act where they apply:
 // Go to Line not in a terminal, and outside macOS only in an editor; the inline edit only
 // in an editor. Close Tab closes the focused terminal's tab, else the editor group's.
+//
+// A mouse chord (a modifier with the middle or a side button) acts wherever the press lands,
+// so the editor actions and Back and Forward, whose keys belong to the focused editor, take
+// their mouse chords here: the editor actions act at the caret of the editor group's selected
+// file, as Find Action runs them. The plain side buttons are the built-in Back and Forward,
+// which the keymap does not bind.
 func (a *App) windowShortcuts(c ui.C) {
 	fired := ""
 	enabledDebug := a.debugShortcutActions(a.project)
 	for _, action := range shortcuts.All() {
-		if action.ID == shortcuts.OpenSelected || shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward {
-			continue // These keys belong to the control that has focus.
+		if action.ID == shortcuts.OpenSelected {
+			continue // The project tree and the search results bind it on their own elements.
 		}
+		// The keys of these belong to the control that has focus; their mouse chords act here.
+		mouseOnly := shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward
 		if shortcuts.IsDebugControl(action.ID) && (!slices.Contains(enabledDebug, action.ID) || a.focusedTerminal(c.Canvas().Focused()) != nil) {
 			continue
 		}
 		for _, chord := range a.settings.Keymap.Effective(action) {
+			if mouseOnly && !chord.IsMouse() {
+				continue
+			}
 			if ui.Shortcut(c, chord.Modifiers, chord.Name()) && a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) {
 				fired = action.ID
 			}
+		}
+	}
+	if a.project != nil {
+		if ui.Shortcut(c, 0, builtinBackButton) {
+			fired = shortcuts.NavigateBack
+		}
+		if ui.Shortcut(c, 0, builtinForwardButton) {
+			fired = shortcuts.NavigateForward
 		}
 	}
 	if fired == "" {
@@ -252,6 +284,14 @@ func (a *App) windowShortcuts(c ui.C) {
 	view, term := a.focusedDocument(focused), a.focusedTerminalTab(focused)
 	c.After(func() { a.runShortcut(fired, view, term) })
 }
+
+// The mouse buttons of the built-in gestures, as Viva names them. Alone they are reserved: the
+// keymap binds them only with a modifier (shortcuts.ReservedMouse).
+const (
+	builtinBackButton    = "mouse_back"
+	builtinForwardButton = "mouse_forward"
+	builtinMiddleButton  = "mouse_middle"
+)
 
 // elementShortcut reports whether one of the catalog action's effective chords was pressed while
 // the focus is on or in element: the action works on what that element selected, so the user's
@@ -308,6 +348,13 @@ func (a *App) runShortcut(id string, view *editorview.View, term *terminal) {
 	case shortcuts.GoToLine:
 		if p != nil {
 			a.openNavigation(p)
+		}
+		return
+	case shortcuts.NavigateBack, shortcuts.NavigateForward:
+		// Only the mouse reaches here, and it steps wherever it is pressed, not only in an editor.
+		if p != nil {
+			a.performed("command."+id, surfaceShortcut)
+			a.stepNavigation(p, id == shortcuts.NavigateForward)
 		}
 		return
 	}
