@@ -141,6 +141,7 @@ type gitComparisonPayload struct {
 	TargetGitReference *gitReferenceRequest `json:"targetGitReference,omitempty"`
 	IncludeUntracked   bool                 `json:"includeUntracked,omitempty"`
 	Pathspecs          []string             `json:"pathspecs,omitempty"`
+	ExactPaths         bool                 `json:"exactPaths,omitempty"`
 }
 
 // GitComparison lists the files that differ between base and target, or between base and the
@@ -150,7 +151,25 @@ type gitComparisonPayload struct {
 //
 // GitComparison starts git and blocks; call it from a background goroutine.
 func (c *Client) GitComparison(ctx context.Context, root string, base GitReference, target *GitReference, pathspecs ...string) ([]GitComparisonFile, error) {
-	payload := gitComparisonPayload{Root: root, IncludeUntracked: target == nil, Pathspecs: pathspecs}
+	return c.gitComparison(ctx, root, base, target, false, pathspecs)
+}
+
+// GitExactComparison behaves like GitComparison, except each entry in paths names an exact
+// repository-relative file path rather than a directory-descending pathspec. Core filters
+// matching changes natively so sibling directories sharing a file's name are excluded.
+//
+// GitExactComparison starts git and blocks; call it from a background goroutine.
+func (c *Client) GitExactComparison(ctx context.Context, root string, base GitReference, target *GitReference, paths ...string) ([]GitComparisonFile, error) {
+	return c.gitComparison(ctx, root, base, target, true, paths)
+}
+
+func (c *Client) gitComparison(ctx context.Context, root string, base GitReference, target *GitReference, exactPaths bool, pathspecs []string) ([]GitComparisonFile, error) {
+	payload := gitComparisonPayload{
+		Root:             root,
+		IncludeUntracked: target == nil,
+		Pathspecs:        pathspecs,
+		ExactPaths:       exactPaths,
+	}
 	payload.Reference, payload.GitReference, payload.TargetGitReference = comparisonReferences(base, target)
 	var response struct {
 		Files []GitComparisonFile `json:"files"`

@@ -2,6 +2,7 @@ package core
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -240,5 +241,50 @@ func TestGitComparisonListsAndDiffsTheDifferingFiles(t *testing.T) {
 	files, err = client.GitComparison(ctx, repo, GitReference{FullName: "HEAD", ShortName: "HEAD"}, nil)
 	if err != nil || len(files) != 1 || files[0].Path != "notes.txt" {
 		t.Fatalf("GitComparison(HEAD, working tree) = %+v, %v; want notes.txt", files, err)
+	}
+}
+
+func TestGitExactComparisonExcludesSiblingDirectoryAndHonorsPrecomposeUnicode(t *testing.T) {
+	repo := committedRepository(t)
+	client := NewClient()
+	ctx := testContext(t)
+	current := localBranch(runGit(t, repo, "rev-parse", "--abbrev-ref", "HEAD"))
+	topic := localBranch("topic")
+	runGit(t, repo, "checkout", "-q", "-b", "topic")
+	writeFile(t, filepath.Join(repo, "pkg"), "file v1\n")
+	writeFile(t, filepath.Join(repo, "dir", "nested.txt"), "nested v1\n")
+	runGit(t, repo, "add", "pkg", filepath.Join("dir", "nested.txt"))
+	runGit(t, repo, "commit", "-qm", "add pkg and dir/nested.txt")
+	runGit(t, repo, "checkout", "-q", current.ShortName)
+	writeFile(t, filepath.Join(repo, "pkg", "nested.txt"), "dir content\n")
+	writeFile(t, filepath.Join(repo, "dir", "nested.txt"), "nested v2\n")
+	runGit(t, repo, "add", filepath.Join("pkg", "nested.txt"))
+	runGit(t, repo, "commit", "-qm", "replace pkg with dir")
+
+	// Comparing with a plain pathspec for "dir" includes "dir/nested.txt", while exactPaths for
+	// "dir" excludes the directory contents and exactPaths for "pkg" keeps only the deleted file.
+	files, err := client.GitExactComparison(ctx, repo, current, &topic, "dir")
+	if err != nil || len(files) != 0 {
+		t.Fatalf("GitExactComparison(dir) = %+v, %v; want empty", files, err)
+	}
+	files, err = client.GitExactComparison(ctx, repo, current, &topic, "pkg")
+	if err != nil || len(files) != 1 || files[0].Path != "pkg" {
+		t.Fatalf("GitExactComparison(pkg) = %+v, %v; want pkg alone", files, err)
+	}
+
+	// Verify core.precomposeUnicode reconciles NFD queries against NFC tracked paths on macOS.
+	if runtime.GOOS == "darwin" {
+		nfcName := "Caf\u00e9.txt"
+		nfdName := "Cafe\u0301.txt"
+		runGit(t, repo, "config", "core.precomposeUnicode", "true")
+		writeFile(t, filepath.Join(repo, nfcName), "v1\n")
+		runGit(t, repo, "add", nfcName)
+		runGit(t, repo, "commit", "-qm", "add precomposed filename")
+		writeFile(t, filepath.Join(repo, nfcName), "v2\n")
+
+		files, err = client.GitExactComparison(ctx, repo, GitReference{FullName: "HEAD", ShortName: "HEAD"}, nil, nfdName)
+		if err != nil || len(files) != 1 || files[0].Status != "M" {
+			t.Fatalf("GitExactComparison(precomposeUnicode nfd query) = %+v, %v; want 1 modified file", files, err)
+		}
 	}
 }

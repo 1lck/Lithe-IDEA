@@ -454,11 +454,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # separately.
 # Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
 # Core main at 32bd16c7 (#248): agentProviders.read/apply, agentLibrary.read filter and sort.
-# Integration commit 331b1a36 merges Core PR #242 (git.comparison literal pathspecs,
-# including bare repositories) with Core Draft #249 at cd745c02 (write-only provider
-# keys and provider backup/restore), because main already depends on #249 while this
-# fix depends on #242. Replace it with a Core main commit once both are merged.
-PINNED_CORE_REVISION="331b1a362cfe6218d941a69371371fb3cd4cff80"
+# Core main at c967ea26 (#242, after #249 write-only provider keys / restore and #250 package
+# directory marks): git.comparison accepts exactPaths and literal pathspecs (including bare
+# repositories).
+PINNED_CORE_REVISION="c967ea26f5ff560f7873183a2a5cab8d284ad724"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
