@@ -366,16 +366,19 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	if result, handled := a.inlayHintPointer(event, p, d, d.view); handled {
 		return result
 	}
-	if result, handled := a.documentLinkPointer(event, d); handled {
-		return result
+	linkResult, handled := a.documentLinkPointer(event, p, d, d.view)
+	if handled {
+		return linkResult
 	}
 	if result, handled := a.pluginSemanticsPointer(event, p, d, d.view); handled {
+		result.Repaint = result.Repaint || linkResult.Repaint
 		return result
 	}
 	result, handled := d.view.Pointer(event)
 	if handled {
 		a.syncSymbolHighlights(p, d)
 	}
+	result.Repaint = result.Repaint || linkResult.Repaint
 	return result
 }
 
@@ -649,6 +652,7 @@ func verticalWheel(event *gfx.ScrollEvent) {
 func (a *App) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind == gfx.PointerExit {
 		a.semantics.inlayHover = inlayHintHoverState{}
+		a.clearHoveredLink()
 		a.leaveSemanticHover()
 	}
 	return gfx.EventResult{}

@@ -89,7 +89,11 @@ func (a *App) clearEditorActions(d *document) {
 	d.serverLinks = documentServerLinks{revision: d.serverLinks.revision, seen: d.serverLinks.seen, changedAt: d.serverLinks.changedAt}
 	d.links = nil
 	d.view.SetLinks(nil)
-	d.view.SetHoveredLink(nil)
+	if a.linkHover.view == d.view {
+		a.clearHoveredLink()
+	} else {
+		d.view.SetHoveredLink(nil)
+	}
 	if len(d.actions) == 0 {
 		return
 	}
