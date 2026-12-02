@@ -318,7 +318,7 @@ func TestAgentLibraryLeavesInstalledPackageUnchanged(t *testing.T) {
 	if err := library.ConfigureLibrary(ctx, config); err != nil {
 		t.Fatal(err)
 	}
-	view, err := library.ReadLibrary(ctx)
+	view, err := library.ReadLibrary(ctx, agents.LibraryQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestAgentLibraryLeavesInstalledPackageUnchanged(t *testing.T) {
 	if _, err := library.ImportSkill(ctx, agents.SkillImport{Directory: skill}); err != nil {
 		t.Fatal(err)
 	}
-	view, err = library.ReadLibrary(ctx)
+	view, err = library.ReadLibrary(ctx, agents.LibraryQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}

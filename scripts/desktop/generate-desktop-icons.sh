@@ -37,7 +37,7 @@ ICONS=(
     zoom-in zoom-out image-off folder-plus arrow-down-a-z link-2 link-2-off
     list-filter bot panels-top-left arrow-up-right shield terminal
     arrow-right panel-left zap list-checks gauge chart-no-axes-column book-open message-square
-    webhook folder-input
+    webhook folder-input user layers
 )
 
 RAW_URL="https://raw.githubusercontent.com/lucide-icons/lucide/$LUCIDE_VERSION"

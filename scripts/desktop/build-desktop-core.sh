@@ -453,11 +453,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
 # separately.
 # Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
-# Lithe-core-rust PR #242 at b0405313 (devin/2550-git-comparison-pathspec merged with
-# Core main 32bd16c7): git.comparison accepts optional literal pathspecs and applies them
-# to tracked and untracked comparison files, including normalized root and `./` pathspecs
-# from subdirectory and bare-repository roots.
-PINNED_CORE_REVISION="b0405313d030d4a9e4439c3b1568578db31bdce1"
+# Core main at 32bd16c7 (#248): agentProviders.read/apply, agentLibrary.read filter and sort.
+# Integration commit 331b1a36 merges Core PR #242 (git.comparison literal pathspecs,
+# including bare repositories) with Core Draft #249 at cd745c02 (write-only provider
+# keys and provider backup/restore), because main already depends on #249 while this
+# fix depends on #242. Replace it with a Core main commit once both are merged.
+PINNED_CORE_REVISION="331b1a362cfe6218d941a69371371fb3cd4cff80"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
