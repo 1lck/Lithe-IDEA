@@ -120,6 +120,11 @@ func (a *App) chromeGlyph(c ui.C, i int, layout glyphLayout, rest, hover gfx.Col
 	box.Children(func() {
 		ui.Icon(c, *a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
+		if a.chrome.catalog[i].id == itemAgents {
+			if dot, ok := a.agentStripeDotColor(open); ok {
+				ui.Row(c).Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(dot)
+			}
+		}
 	})
 	return box, box.Clicked()
 }

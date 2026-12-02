@@ -215,6 +215,7 @@ func (a *App) commands() []command {
 	add("search.everywhere", t.GroupSearch, t.SearchEverywhere, "", true, func() { a.openEverywhere(p) })
 	add("search.files", t.GroupSearch, t.FindInFiles, "", true, func() { a.openFindInFiles(p, false) })
 	add("search.replace", t.GroupSearch, t.ReplaceInFiles, "", true, func() { a.openFindInFiles(p, true) })
+	list = append(list, a.agentCommands(p)...)
 
 	addFrom("git.commit", t.GroupGit, t.Commit, true, func(surface actionSurface) { a.startCommit(p, false, surface) })
 	addFrom("git.commitPush", t.GroupGit, t.CommitAndPush, true, func(surface actionSurface) { a.startCommit(p, true, surface) })

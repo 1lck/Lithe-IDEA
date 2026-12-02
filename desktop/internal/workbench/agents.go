@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -88,14 +89,20 @@ type agentsState struct {
 	// recoveryAcks are retained until Core confirms the wait carrying them.
 	recoveryAcks []uint64
 
-	// resumePrompts are the messages typed under recorded sessions, by agentResumeKey, waiting
-	// for the conversation that resumes the session (agents_resume.go).
-	resumePrompts map[string]string
+	// resumePrompts and resumeAttachments are the message and attachments typed under recorded
+	// sessions, by agentResumeKey, waiting for the conversation that resumes the session
+	// (agents_resume.go).
+	resumePrompts     map[string]string
+	resumeAttachments map[string][]string
 	// warmKey is the agentResumeKey of the session a viewer resumed when its field took focus,
 	// before anything was sent (warmRecord); warmPending is set while that start runs. A session
 	// nothing was sent to is closed once its viewer closes (closeAbandonedWarmup).
 	warmKey     string
 	warmPending bool
+	// pendingContextPath and pendingContextRef are the file and line reference "Add to Agent"
+	// asked for before any conversation was open; the conversation it started takes them
+	// (agents_context.go). Neither is logged.
+	pendingContextPath, pendingContextRef string
 
 	tab     agentsTab
 	history agentHistory
@@ -105,6 +112,9 @@ type agentsState struct {
 	// highlights are the replies whose code blocks the paint found complete and uncolored,
 	// colored at the end of the paint (agents_markdown.go).
 	highlights []*agentMarkdown
+	// pendingDiffs are the file changes of tool calls the paint found not yet compared, compared
+	// in Core at the end of the paint (agents_diff.go).
+	pendingDiffs []agentDiffRequest
 	// nextTab is the last editor tab number given to a conversation (agents_tab.go).
 	nextTab int
 	// thumbs are what the attachment chips show of the paths attached
@@ -114,6 +124,16 @@ type agentsState struct {
 	// and changes beside its conversation; railTab is the rail's tab (agents_tab_view.go).
 	railHidden, inspectorOpen bool
 	railTab                   agentRailTab
+	// railWidth and inspectorWidth are the user-adjusted widths of a wide editor tab's rails;
+	// railSplit and inspectorSplit track their splitters (agents_tab_view.go).
+	railWidth, inspectorWidth float32
+	railSplit, inspectorSplit ui.SplitterState
+	tabBodyRect               gfx.Rect
+	tabBodyWidth              float32
+	tabInspectorDerived       float32
+	tabHasBody                bool
+	tabInspectorShown         bool
+	tabBodyDraw               func(*ui.DrawContext)
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
@@ -157,6 +177,9 @@ type agentConversation struct {
 	pasting     int
 	// busy is set while a prompt, a cancel or a close is on its way.
 	busy bool
+	// continuing is set while a stopped or recorded conversation is starting a resumed CLI
+	// session in place to deliver its next prompt.
+	continuing bool
 	// stopping and queueBusy are independent requests, so Stop stays available while input is sent.
 	stopping, queueBusy bool
 	// Question answers are view drafts keyed by the opaque request and question IDs.
@@ -164,6 +187,9 @@ type agentConversation struct {
 	questionAnswering string
 	// answering is the permission request whose answer is on its way.
 	answering string
+	// alertedRequests tracks permission and question request IDs already seen by the background
+	// alert notifier so each waiting request notifies at most once (agents_attention.go).
+	alertedRequests map[string]bool
 	// selections keeps the text selection of each entry drawn, by the entry's serial, so a
 	// selection stays put while the rows scroll and new events arrive.
 	selections map[uint64]*ui.TextSelectionState
@@ -176,6 +202,13 @@ type agentConversation struct {
 	// worked line, by turn: a completed turn shows its work until then.
 	expanded map[uint64]bool
 	folded   map[uint64]bool
+	// diffs are the Core comparisons of the file changes tool calls carry, by the entry's serial;
+	// expandedOutput are the tool calls whose whole output is shown, and expandedDiff the
+	// permission requests whose change preview the user showed (true) or hid (false), absent
+	// while it follows its size (agents_diff.go).
+	diffs          map[uint64]*agentEntryDiff
+	expandedOutput map[uint64]bool
+	expandedDiff   map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime
@@ -239,6 +272,9 @@ type agentConversation struct {
 	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
 	// (agents_tab_view.go).
 	drawer agentDrawer
+	// contextPicker is the prompt card's picker of workspace files to attach
+	// (agents_context.go).
+	contextPicker agentContextPickerState
 }
 
 // agentShownRow is a transcript row a paint declared and its element.
@@ -333,6 +369,21 @@ func (conversation *agentConversation) pruneSelections() {
 	for serial := range conversation.expanded {
 		if !serials[serial] {
 			delete(conversation.expanded, serial)
+		}
+	}
+	for serial := range conversation.diffs {
+		if !serials[serial] {
+			delete(conversation.diffs, serial)
+		}
+	}
+	for serial := range conversation.expandedOutput {
+		if !serials[serial] {
+			delete(conversation.expandedOutput, serial)
+		}
+	}
+	for serial := range conversation.expandedDiff {
+		if !serials[serial] {
+			delete(conversation.expandedDiff, serial)
 		}
 	}
 }
@@ -655,6 +706,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	}
 	v := &a.agentsView
 	if !a.canStartConversation(agent) {
+		v.pendingContextPath, v.pendingContextRef = "", ""
 		a.operationRejected("agents_start", "agent_unavailable")
 		a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 		return
@@ -672,7 +724,8 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 			// A session its viewer resumed in the background leaves the window showing what it
 			// showed, unless a message typed under the viewer waits for it.
 			v := &a.agentsView
-			_, waiting := v.resumePrompts[key]
+			_, waitingPrompt := v.resumePrompts[key]
+			waiting := waitingPrompt || len(v.resumeAttachments[key]) > 0
 			quiet := warm && !waiting
 			shown, tab := a.currentConversation(), v.tab
 			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
@@ -742,6 +795,7 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	v := &a.agentsView
 	v.starting = false
 	if err != nil {
+		v.pendingContextPath, v.pendingContextRef = "", ""
 		if errors.Is(err, context.Canceled) {
 			return
 		}
@@ -760,6 +814,7 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	}
 	v.current = len(v.conversations) - 1
 	v.tab = agentsTabChat
+	a.takePendingAgentContext(conversation)
 	switch {
 	case !v.cursorSet || !v.pumping:
 		v.cursor, v.cursorSet = probe, true
@@ -857,6 +912,7 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
+		a.notifyAgentBackgroundAttention(p)
 		a.readAgentTitles(p)
 	}
 	a.pumpAgentEvents(p)
@@ -902,6 +958,7 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		}
 		if !t.Live() {
 			conversation.questionDrafts = nil
+			conversation.alertedRequests = nil
 		}
 	}
 	// Merge normal replay and the durable recovery side channel in sequence
@@ -1209,6 +1266,7 @@ func (a *App) closeConversation(p *project, conversation *agentConversation) {
 	if conversation == nil {
 		return
 	}
+	a.closeAgentContextPicker(conversation)
 	a.closeAgentTab(p, conversation)
 	a.performed("agents.close", surfaceButton)
 	v := &a.agentsView
@@ -1252,6 +1310,7 @@ func (a *App) closeAgentSessions(p *project) {
 	}
 	var sessions []string
 	for _, conversation := range conversations {
+		a.closeAgentContextPicker(conversation)
 		if conversation.transcript.Live() {
 			sessions = append(sessions, conversation.transcript.Session)
 		}

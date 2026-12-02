@@ -54,6 +54,9 @@ type Entry struct {
 	Command   string
 	Locations []ToolLocation
 	Output    string
+	// Diff is the latest change the tool call reported for one file, clipped to the entry
+	// bounds; nil when the backend sent none.
+	Diff *ToolDiff
 	// Notices: info, warning or error, and the backend's code or, for a turn that did not
 	// complete, its reason (cancelled, maxTokens, maxTurns, refused or failed).
 	Level string
@@ -317,6 +320,9 @@ func (t *Transcript) toolCall(event Event) {
 		if event.Output != "" {
 			entry.Output = tail(event.Output, MaxOutputBytes)
 		}
+		if event.Diff != nil {
+			entry.Diff = clipToolDiff(event.Diff)
+		}
 		t.bytes += entrySize(*entry) - before
 		t.trim()
 		return
@@ -324,7 +330,7 @@ func (t *Transcript) toolCall(event Event) {
 	t.push(Entry{
 		Kind: EntryTool, Turn: event.Turn, ID: event.ToolCallID, Status: event.Status,
 		ToolKind: event.ToolKind, Title: Clip(event.Title, 1024), Command: Clip(event.Command, MaxOutputBytes),
-		Locations: event.Locations, Output: tail(event.Output, MaxOutputBytes),
+		Locations: event.Locations, Output: tail(event.Output, MaxOutputBytes), Diff: clipToolDiff(event.Diff),
 	})
 	t.index[key] = len(t.Entries) - 1
 }
@@ -389,7 +395,27 @@ func entrySize(entry Entry) int {
 	for _, path := range entry.Attachments {
 		size += len(path) + 16
 	}
+	if diff := entry.Diff; diff != nil {
+		size += len(diff.Path) + len(diff.NewText) + 64
+		if diff.OldText != nil {
+			size += len(*diff.OldText)
+		}
+	}
 	return size
+}
+
+// clipToolDiff copies diff within the entry bounds, so the transcript never shares the event's
+// text and a huge edit cannot outgrow MaxEntryBytes per side. A nil diff stays nil.
+func clipToolDiff(diff *ToolDiff) *ToolDiff {
+	if diff == nil {
+		return nil
+	}
+	clipped := &ToolDiff{Path: Clip(diff.Path, 1024), NewText: Clip(diff.NewText, MaxEntryBytes)}
+	if diff.OldText != nil {
+		old := Clip(*diff.OldText, MaxEntryBytes)
+		clipped.OldText = &old
+	}
+	return clipped
 }
 
 func firstNonEmpty(values ...string) string {

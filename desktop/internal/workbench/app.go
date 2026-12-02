@@ -568,6 +568,10 @@ type settings struct {
 	// search and read the sessions of the agents in AgentSessionConsent (ide_api_sessions.go).
 	// Absent is no.
 	AgentSessionsMCPSearch bool `json:"agentSessionsMcpSearch,omitempty"`
+	// AgentAlertsMode chooses how background Agent conversations notify the user when they
+	// wait for permission approval or an answer (settings_agents.go, agents_attention.go).
+	// Absent defaults to status indicators on tabs and the Agent sidebar stripe button.
+	AgentAlertsMode string `json:"agentAlertsMode,omitempty"`
 }
 
 const (

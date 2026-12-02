@@ -83,6 +83,9 @@ const (
 	agentCodeCopyMargin = 5
 	// agentCodeCopyInset keeps the right side of a code block's lines clear of its copy button.
 	agentCodeCopyInset = 20 + 2*agentCodeCopyMargin
+	// agentCodeActionsInset keeps the right side of a reply's code block lines clear of its
+	// Insert and Copy buttons.
+	agentCodeActionsInset = 2*24 + 2 + 2*agentCodeCopyMargin
 )
 
 // agentMarkdownKey is what a layout of a reply depends on.
@@ -91,6 +94,8 @@ type agentMarkdownKey struct {
 	face                    gfx.MonoFace
 	palette, revision       uint64
 	tokens                  bool
+	// bare changes the room the code blocks keep for their buttons.
+	bare bool
 }
 
 // agentMarkdownSizer gives a reply the width of its row and takes the height of its text there.
@@ -162,7 +167,6 @@ func (a *App) agentMarkdownOf(conversation *agentConversation, serial uint64, so
 func (a *App) newAgentMarkdown(conversation *agentConversation) *agentMarkdown {
 	md := &agentMarkdown{owner: conversation, link: -1}
 	md.sizer = agentMarkdownSizer{a: a, md: md}
-	md.style.CodeInset = agentCodeCopyInset
 	md.style.Highlight = func(info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
 		return a.markdownCodeRuns(md.tokens, "", info, line, dst)
 	}
@@ -198,10 +202,28 @@ func (a *App) agentMarkdownBlock(c ui.C, md *agentMarkdown, complete bool) {
 		control = ui.Control(c.Part("markdown"), md.label, &md.input).
 			HitWith(md.id, md.label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText}).
 			Draw(md.draw)
-		for i, code := range md.view.Codes() {
-			if a.agentActionButton(c.KeyInt(i), i18n.Shared(lang, "desktop.agents.copyCode"), icons.Copy, false, "", false) {
+		copyLabel := i18n.Shared(lang, "desktop.agents.copyCode")
+		if md.bare {
+			for i, code := range md.view.Codes() {
+				if a.agentActionButton(c.KeyInt(i), copyLabel, icons.Copy, false, "", false) {
+					text := code.Text
+					c.After(func() { a.copyAgentText(text) })
+				}
+			}
+		} else {
+			// Each block's buttons share one row, so the sizer still places one child per block.
+			insertLabel := i18n.Shared(lang, "desktop.agents.insertCode")
+			cannotInsert := !a.canInsertAgentCode(a.project)
+			for i, code := range md.view.Codes() {
 				text := code.Text
-				c.After(func() { a.copyAgentText(text) })
+				ui.Row(c.KeyInt(i)).Gap(2).Items(ui.Center).Children(func() {
+					if a.agentActionButton(c.Part("insert"), insertLabel, icons.ArrowDownToLine, false, "", cannotInsert) {
+						c.After(func() { a.insertAgentCodeIntoEditor(a.project, text) })
+					}
+					if a.agentActionButton(c.Part("copy"), copyLabel, icons.Copy, false, "", false) {
+						c.After(func() { a.copyAgentText(text) })
+					}
+				})
 			}
 		}
 	})
@@ -233,11 +255,18 @@ func (a *App) layoutAgentMarkdown(md *agentMarkdown) {
 	key := agentMarkdownKey{
 		width: md.width, size: size, lineHeight: float32(math.Round(float64(size) * spacing)),
 		face: a.fonts.editor.face, palette: palette.version, revision: md.revision, tokens: md.tokens != nil,
+		bare: md.bare,
 	}
 	if md.laid == key {
 		return
 	}
 	md.laid = key
+	// A bare block (a step's command) keeps only its Copy button; a reply's blocks keep Insert
+	// and Copy.
+	md.style.CodeInset = agentCodeActionsInset
+	if md.bare {
+		md.style.CodeInset = agentCodeCopyInset
+	}
 	md.style.Size = key.size
 	md.style.LineHeight = key.lineHeight
 	md.style.MonoFace = key.face
@@ -390,9 +419,9 @@ func (a *App) copyAgentText(text string) {
 }
 
 // endAgentChatFrame starts the work the conversation's paint asked for: coloring the code
-// blocks of the replies that are complete. The paint only notes them, as an After runs only
-// after a paint that delivers an event, and a reply that completes or scrolls into view comes
-// with none.
+// blocks of the replies that are complete, and comparing the file changes of the tool calls
+// shown (agents_diff.go). The paint only notes them, as an After runs only after a paint that
+// delivers an event, and a reply that completes or scrolls into view comes with none.
 func (a *App) endAgentChatFrame() {
 	v := &a.agentsView
 	queued := v.highlights
@@ -400,6 +429,7 @@ func (a *App) endAgentChatFrame() {
 	for _, md := range queued {
 		a.highlightAgentMarkdown(md)
 	}
+	a.flushAgentDiffs()
 }
 
 // highlightAgentMarkdown colors the reply's code blocks away from the window thread with the

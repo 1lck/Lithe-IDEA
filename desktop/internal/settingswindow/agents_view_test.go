@@ -17,6 +17,7 @@ type fakeAgentSessions struct {
 	state   AgentSessionsState
 	allowed []string
 	search  []bool
+	alerts  []string
 }
 
 func (f *fakeAgentSessions) State() AgentSessionsState {
@@ -49,10 +50,24 @@ func (f *fakeAgentSessions) SetMCPSearch(allowed bool) {
 	f.state.MCPSearch = allowed
 }
 
+func (f *fakeAgentSessions) SetAlertsMode(mode string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	normalized := NormalizeAgentAlertsMode(mode)
+	f.alerts = append(f.alerts, normalized)
+	f.state.AlertsMode = normalized
+}
+
 func (f *fakeAgentSessions) choices() ([]string, []bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.allowed), slices.Clone(f.search)
+}
+
+func (f *fakeAgentSessions) alertChoices() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.alerts)
 }
 
 // TestAgentsSwitchesApplyWhenFlipped covers the Agents page's switches: opening the page
@@ -89,5 +104,39 @@ func TestAgentsSwitchesApplyWhenFlipped(t *testing.T) {
 	}
 	if want := []bool{true}; !slices.Equal(searches, want) {
 		t.Fatalf("the search switch wrote %v, want %v", searches, want)
+	}
+	if alerts := loader.alertChoices(); len(alerts) != 0 {
+		t.Fatalf("toggling switches unexpectedly changed alerts mode: %v", alerts)
+	}
+}
+
+func TestAgentsAlertsModeSelectorUpdatesChoice(t *testing.T) {
+	loader := &fakeAgentSessions{state: AgentSessionsState{Loaded: true}}
+	w := newWindow(NewController(Options{Agents: loader}), Values{})
+	w.sess.page = pageAgents
+	d := openWindow(t, w)
+	lang := w.marketLanguage()
+	label := i18n.Shared(lang, "desktop.agents.settings.alertsLabel")
+	indicators := i18n.Shared(lang, "desktop.agents.settings.alertsIndicators")
+	toast := i18n.Shared(lang, "desktop.agents.settings.alertsToast")
+	panel := i18n.Shared(lang, "desktop.agents.settings.alertsPanel")
+
+	if !d.text(indicators) {
+		t.Fatalf("default alerts mode %q not shown", indicators)
+	}
+	if alerts := loader.alertChoices(); len(alerts) != 0 {
+		t.Fatalf("opening the page wrote alerts mode %v", alerts)
+	}
+
+	d.click(label)
+	d.click(toast)
+	d.until("toast alerts mode shown", func() bool { return d.text(toast) })
+
+	d.click(label)
+	d.click(panel)
+	d.until("panel-only alerts mode shown", func() bool { return d.text(panel) })
+
+	if got, want := loader.alertChoices(), []string{AgentAlertsToast, AgentAlertsPanelOnly}; !slices.Equal(got, want) {
+		t.Fatalf("alerts mode writes = %v, want %v", got, want)
 	}
 }
