@@ -125,7 +125,11 @@ func (w *window) figures(c ui.C, calls, tokens uint64, cost float64, priced bool
 		ui.Text(c, text).FontSize(size).Color(color).Width(width).Shrink(0).TextEnd().Ellipsis()
 	}
 	cell(w.requestsText(calls), 96, p.fg2)
-	cell(i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.tokens", map[string]string{"count": compact(tokens)}), 96, p.fg2)
+	tokensText := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.tokens", map[string]string{"count": compact(tokens)})
+	if tokens == 1 {
+		tokensText = i18n.Shared(w.lang, "desktop.aiWindow.providers.tokensOne")
+	}
+	cell(tokensText, 96, p.fg2)
 	price := "—"
 	if priced {
 		price = usd(cost)
