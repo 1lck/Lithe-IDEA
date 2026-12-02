@@ -325,6 +325,9 @@ func (a *App) runRollback(p *project) {
 		}
 		return func(a *App) {
 			p.review.rollback = rollbackState{}
+			if err == nil && p.ownCheckoutRoot(root) {
+				p.lists.discardSelection(changes)
+			}
 			a.checkoutWritten(p, root)
 			a.reloadDiffs(p, root)
 			if err != nil {

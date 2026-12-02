@@ -82,13 +82,16 @@ type changeListState struct {
 	// dialog is the dialog that is open, target the list it renames or removes, name its
 	// text field and nameError why Core refused the name.
 	dialog changeListDialog
-	// selected are the paths of the changes a Ctrl, Cmd or Shift click picked for a batch move;
-	// anchor is the path a Shift click extends from (changelists_select.go).
-	selected  map[string]bool
-	anchor    string
-	target    string
-	name      ui.Field
-	nameError string
+	// selected is the row a plain click chose; marked are the paths a Ctrl, Cmd or Shift click
+	// picked for a batch; batchTargets are Core's targets of those marks. anchor is the path a
+	// Shift click extends from (changelists_select.go).
+	selected     string
+	marked       map[string]bool
+	batchTargets []string
+	anchor       string
+	target       string
+	name         ui.Field
+	nameError    string
 	// move are the files a list being created takes once it exists.
 	move []core.ChangeListFile
 }
@@ -478,7 +481,7 @@ func (a *App) activateChangeList(p *project, id string) {
 
 // moveToChangeList moves changes to the list id.
 func (a *App) moveToChangeList(p *project, changes []core.GitChange, id string) {
-	p.lists.selected, p.lists.anchor = nil, ""
+	p.lists.clearSelection()
 	files := changeListFiles(p.git.repositoryRoot(p.root), changes)
 	a.changeListAction(p, "git.changelists.move", core.ChangeListAction{Type: "move", ID: id, Files: &files}, nil, nil)
 }

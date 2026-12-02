@@ -29,6 +29,24 @@ func newWorktreeRepository(t *testing.T) (string, string) {
 	return dir, resolved
 }
 
+func TestOwnCheckoutRootAcceptsTheCanonicalCurrentWorktree(t *testing.T) {
+	p := &project{root: filepath.Join(string(filepath.Separator), "link", "repo")}
+	p.git.status.RepositoryRoot = "."
+	p.worktrees.list = []core.GitWorktree{
+		{Path: filepath.Join(string(filepath.Separator), "real", "repo"), IsCurrent: true},
+		{Path: filepath.Join(string(filepath.Separator), "linked", "repo")},
+	}
+	if !p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "real", "repo")) {
+		t.Fatal("the canonical current worktree is not the project's checkout")
+	}
+	if !p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "link", "repo")) {
+		t.Fatal("the status repository root is not the project's checkout")
+	}
+	if p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "linked", "repo")) {
+		t.Fatal("a linked worktree is the project's checkout")
+	}
+}
+
 // openWorktrees opens dir and shows the Worktrees tab of the Git tool window until the
 // worktrees and their changes have been read.
 func (h *harness) openWorktrees(t *testing.T, dir string) *worktreeState {
@@ -441,6 +459,7 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 	}
 	h.app.closeDiffTab(p, d.id)
 
+	p.lists.selected = "changed.txt"
 	h.rightClickNamed("changed.txt")
 	h.clickNamed(i18n.Shared(lang, "git.rollback"))
 	h.settle()
@@ -451,6 +470,9 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 	h.awaitWorktreeChanges("the rollback", linked, func(c []core.GitChange) bool {
 		return len(c) == 1 && c[0].Path == "draft.txt"
 	})
+	if p.lists.selected != "changed.txt" {
+		t.Fatalf("the linked worktree rollback changed the Commit selection to %q", p.lists.selected)
+	}
 	for root, want := range map[string]string{linked: "first\n", dir: "second\n"} {
 		if got, err := os.ReadFile(filepath.Join(root, "changed.txt")); err != nil || string(got) != want {
 			t.Fatalf("changed.txt in %s = %q, %v; want %q", root, got, err, want)

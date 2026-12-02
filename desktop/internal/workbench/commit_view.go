@@ -108,8 +108,9 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 		if a.gitIconButton(c, t.Refresh, icons.RefreshCw, false, false) {
 			c.After(func() { a.refreshChanges(p) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || !review || len(changes) == 0) {
-			c.After(func() { a.openRollback(p, changes) })
+		rollback := p.rollbackChanges()
+		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || !review || len(rollback) == 0) {
+			c.After(func() { a.openRollback(p, rollback) })
 		}
 		label, icon := t.StageAll, icons.Plus
 		if allStaged(changes) {
@@ -193,7 +194,8 @@ func (a *App) drawCommitChanges(c ui.C, p *project) ui.Box {
 // drawCommitChange declares the row of one change of the project's repository, indent from the
 // left.
 func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent float32, showPath bool) {
-	toggled, opened, clicked, mods := a.drawChangeRow(c, change, p.commit.busy, p.lists.selected[change.Path], indent, showPath, func(rowC ui.C) func(*ui.MenuItems) {
+	rowSelected := p.lists.selected == change.Path || p.lists.marked[change.Path]
+	toggled, opened, clicked, mods := a.drawChangeRow(c, change, p.commit.busy, rowSelected, indent, showPath, func(rowC ui.C) func(*ui.MenuItems) {
 		return a.changeMenuItems(rowC, p, change)
 	})
 	if clicked && !toggled {
