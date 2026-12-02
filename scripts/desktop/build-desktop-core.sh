@@ -453,7 +453,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
 # separately.
 # Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
-PINNED_CORE_REVISION="5495f5e873dcae185df276074c59d35c9bc952bf"
+# Core main at 32bd16c7 (#248): agentProviders.read/apply, agentLibrary.read filter and sort, for
+# the AI window's Providers and Agents pages and the library filter.
+# Core Draft #249 at cd745c02 (on top of 32bd16c7): write-only provider keys, providers saved by
+# Lithe, backup before a change and agentProviders.restore. Replace it with the Core main commit
+# once #249 is merged.
+PINNED_CORE_REVISION="cd745c022bcb76b71ea8b4c798de63e2ad542695"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

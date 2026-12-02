@@ -1,0 +1,257 @@
+package agents
+
+import "context"
+
+// The operations of agentProviders.apply. A plugin lists the ones its agent supports in
+// ProvidersAgent.Operations; Core refuses any other.
+const (
+	ProviderOpAdd        = "addProvider"
+	ProviderOpUpdate     = "updateProvider"
+	ProviderOpRemove     = "removeProvider"
+	ProviderOpSetEnabled = "setProviderEnabled"
+	ProviderOpSetModel   = "setModel"
+	ProviderOpSetCurrent = "setProvider"
+	ProviderOpSetProfile = "setProfile"
+)
+
+// Who keeps an agent's list of providers.
+const (
+	ListKeptByCLI   = "cli"
+	ListKeptByLithe = "lithe"
+)
+
+// The layers a configured value comes from. A layer a host does not know is shown as no source,
+// never refused.
+const (
+	LayerUser        = "user"
+	LayerProfile     = "profile"
+	LayerDefault     = "default"
+	LayerEnvironment = "environment"
+)
+
+// ProvidersView is agentProviders.read's answer: one entry per agent that declares providers, in
+// catalog order.
+type ProvidersView struct {
+	Agents []ProvidersAgent `json:"agents"`
+}
+
+// ProvidersAgent is what an agent's plugin reported of the model, the providers, the profiles and
+// the account its CLI uses. Without MayConfigure the user has not granted agents.configuration
+// and only the fields up to Operations are filled in; ReadError is the code of a read that failed,
+// in place of everything after Files. No field holds a secret: a key, a header or a query
+// parameter is named, never given.
+type ProvidersAgent struct {
+	Agent        string   `json:"agent"`
+	PluginID     string   `json:"pluginID"`
+	AgentID      string   `json:"agentID"`
+	DisplayName  string   `json:"displayName"`
+	MayConfigure bool     `json:"mayConfigure"`
+	Operations   []string `json:"operations"`
+	// ListKeptBy says who keeps the list of providers: ListKeptByCLI when the CLI's configuration
+	// holds them all, ListKeptByLithe when it holds one custom endpoint in effect and Lithe keeps
+	// the list.
+	ListKeptBy string `json:"listKeptBy,omitempty"`
+	// Files are the declared configuration files Core resolved.
+	Files            []ProviderFile    `json:"files,omitempty"`
+	CLIVersion       string            `json:"cliVersion,omitempty"`
+	Model            *CurrentModel     `json:"model,omitempty"`
+	Provider         *CurrentProvider  `json:"provider,omitempty"`
+	Providers        []ModelProvider   `json:"providers,omitempty"`
+	Profiles         []ProviderProfile `json:"profiles,omitempty"`
+	Profile          *CurrentProfile   `json:"profile,omitempty"`
+	Account          *ProviderAccount  `json:"account,omitempty"`
+	EnvironmentNames []string          `json:"environmentNames,omitempty"`
+	Targets          *ProviderTargets  `json:"targets,omitempty"`
+	// Backup is set when Lithe changed the agent's configuration and Core keeps the one before.
+	Backup    *ProviderBackup `json:"backup,omitempty"`
+	ReadError string          `json:"readError,omitempty"`
+}
+
+// KeptByLithe says Lithe keeps the agent's list of providers: a provider then carries its model,
+// and an added one needs its endpoint.
+func (a ProvidersAgent) KeptByLithe() bool { return a.ListKeptBy == ListKeptByLithe }
+
+// Supports says the agent's plugin declares the operation op.
+func (a ProvidersAgent) Supports(op string) bool {
+	for _, declared := range a.Operations {
+		if declared == op {
+			return true
+		}
+	}
+	return false
+}
+
+// ProviderFile is a declared configuration file: its ID, its path and whether it exists.
+type ProviderFile struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
+}
+
+// ValueSource says where a configured value comes from: Layer is user, profile, default or
+// environment; Path is the file it is in, Variable the environment variable of the environment
+// layer, Profile the profile of the profile layer.
+type ValueSource struct {
+	Layer    string `json:"layer"`
+	File     string `json:"file,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Variable string `json:"variable,omitempty"`
+	Profile  string `json:"profile,omitempty"`
+}
+
+// CurrentModel is the model the CLI uses.
+type CurrentModel struct {
+	ID     string       `json:"id"`
+	Source *ValueSource `json:"source,omitempty"`
+}
+
+// CurrentProvider is the provider the CLI uses; Core fills Name from the providers when the
+// plugin left it out.
+type CurrentProvider struct {
+	ID     string       `json:"id"`
+	Name   string       `json:"name,omitempty"`
+	Source *ValueSource `json:"source,omitempty"`
+}
+
+// CurrentProfile is the profile the CLI uses.
+type CurrentProfile struct {
+	Name   string       `json:"name"`
+	Source *ValueSource `json:"source,omitempty"`
+}
+
+// The origins of a provider: in the CLI's configuration, or only in the list Lithe keeps, saved
+// and not in effect.
+const (
+	OriginConfiguration = "configuration"
+	OriginLithe         = "lithe"
+)
+
+// ModelProvider is a provider configured in the CLI or kept by Lithe. KeyVariable is the
+// environment variable its key is read from; KeySet says a key is set, never what it is;
+// HeaderNames and QueryParameterNames are names only. Enabled is nil when the CLI has no on/off
+// switch; a BuiltIn provider is shown and never changed. Saved says it is in the list Lithe keeps,
+// Origin where it is (OriginLithe: only in that list), Model the model kept with it.
+type ModelProvider struct {
+	ID                  string       `json:"id"`
+	Name                string       `json:"name"`
+	BaseURL             string       `json:"baseUrl,omitempty"`
+	Protocol            string       `json:"protocol,omitempty"`
+	KeyVariable         string       `json:"keyVariable,omitempty"`
+	KeySet              bool         `json:"keySet"`
+	HeaderNames         []string     `json:"headerNames,omitempty"`
+	QueryParameterNames []string     `json:"queryParameterNames,omitempty"`
+	Enabled             *bool        `json:"enabled,omitempty"`
+	BuiltIn             bool         `json:"builtIn"`
+	Saved               bool         `json:"saved"`
+	Origin              string       `json:"origin,omitempty"`
+	Model               string       `json:"model,omitempty"`
+	Source              *ValueSource `json:"source,omitempty"`
+}
+
+// ProviderProfile is a profile of the CLI: a named model and provider.
+type ProviderProfile struct {
+	Name     string       `json:"name"`
+	Model    string       `json:"model,omitempty"`
+	Provider string       `json:"provider,omitempty"`
+	Source   *ValueSource `json:"source,omitempty"`
+}
+
+// ProviderAccount is who is signed in, as one label the plugin chose.
+type ProviderAccount struct {
+	Label string `json:"label"`
+}
+
+// ProviderTargets names the declared file each kind of change goes to; a kind without one cannot
+// be changed.
+type ProviderTargets struct {
+	Providers string `json:"providers,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Provider  string `json:"provider,omitempty"`
+	Profile   string `json:"profile,omitempty"`
+}
+
+// ProviderChange is one change of agentProviders.apply, by Op: Provider for addProvider and
+// updateProvider, ID for removeProvider, setProviderEnabled and setProvider, Enabled for
+// setProviderEnabled, Model for setModel and Name for setProfile.
+//
+// Key is a key the user typed for addProvider or updateProvider. Core keeps it in the system's
+// secret store and writes it where the CLI reads it; it is never read back. ClearKey, for
+// updateProvider only, removes the key; without Key or ClearKey the key stays as it is, and the
+// two are never given together.
+type ProviderChange struct {
+	Op       string         `json:"op"`
+	Provider *ProviderInput `json:"provider,omitempty"`
+	Key      string         `json:"key,omitempty"`
+	ClearKey bool           `json:"clearKey,omitempty"`
+	ID       string         `json:"id,omitempty"`
+	Enabled  *bool          `json:"enabled,omitempty"`
+	Model    string         `json:"model,omitempty"`
+	Name     string         `json:"name,omitempty"`
+}
+
+// String names the change without its key, so that a key never reaches a log through %v.
+func (c ProviderChange) String() string {
+	if c.Provider != nil {
+		return c.Op + " " + c.Provider.ID
+	}
+	return c.Op + " " + c.ID
+}
+
+// GoString is String, for %#v.
+func (c ProviderChange) GoString() string { return c.String() }
+
+// ProviderInput is a provider as a change gives it; the plugin keeps the headers and query
+// parameters as they are. KeyVariable is the environment variable the CLI reads a key from, a
+// name and never a value. Model is the model kept with the provider, only for an agent whose list
+// Lithe keeps.
+type ProviderInput struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	BaseURL     string `json:"baseUrl,omitempty"`
+	Protocol    string `json:"protocol,omitempty"`
+	KeyVariable string `json:"keyVariable,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+	Model       string `json:"model,omitempty"`
+}
+
+// ProviderBackup says Lithe changed an agent's configuration and Core keeps the configuration as
+// it was before, which RestoreProviders puts back. SavedAtMs is when Core saved it, in Unix
+// milliseconds; ModifiedSince says the configuration changed again after Lithe wrote it. The host
+// never sees what the backup holds: Core keeps it in its platform data directory.
+type ProviderBackup struct {
+	SavedAtMs     int64 `json:"savedAtMs"`
+	ModifiedSince bool  `json:"modifiedSince"`
+}
+
+// ReadProviders reads the model, providers, profiles and account of every agent that declares
+// providers. It writes nothing.
+func (c *Client) ReadProviders(ctx context.Context) (ProvidersView, error) {
+	var out ProvidersView
+	err := c.core.Execute(ctx, "agentProviders.read", map[string]any{}, &out)
+	return out, err
+}
+
+// ApplyProviders makes one change the user chose to one agent's providers, model or profile, and
+// reports whether the agent's file changed. Core backs up the configuration as it was before
+// Lithe first changes it.
+func (c *Client) ApplyProviders(ctx context.Context, agent string, change ProviderChange) (bool, error) {
+	var out struct {
+		Changed bool `json:"changed"`
+	}
+	err := c.core.Execute(ctx, "agentProviders.apply", map[string]any{"agent": agent, "change": change}, &out)
+	return out.Changed, err
+}
+
+// RestoreProviders puts back the configuration Core backed up before Lithe changed the agent's.
+// When the configuration changed again since, Core refuses unless discardLaterChanges, and then
+// keeps the current configuration in another backup before it restores.
+func (c *Client) RestoreProviders(ctx context.Context, agent string, discardLaterChanges bool) error {
+	params := map[string]any{"agent": agent}
+	if discardLaterChanges {
+		params["discardLaterChanges"] = true
+	}
+	var out struct {
+		Restored bool `json:"restored"`
+	}
+	return c.core.Execute(ctx, "agentProviders.restore", params, &out)
+}

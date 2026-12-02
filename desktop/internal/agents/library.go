@@ -82,6 +82,42 @@ type LibraryView struct {
 	Skills   []LibrarySkill `json:"skills"`
 	States   LibraryStates  `json:"states"`
 	Agents   []LibraryAgent `json:"agents"`
+	// Matches are the items a filtered read kept, in the order it asked for; nil for a read
+	// without filters.
+	Matches *LibraryMatches `json:"matches,omitempty"`
+}
+
+// LibraryQuery filters and orders agentLibrary.read's matches. Query keeps the items whose name or
+// description (a hook's event, matcher and command too) contains it, ignoring case; Agent and
+// Presence, which come together, keep the items the agent has on (present) or not (missing); Sort
+// orders them by name or by agentCount, most agents first, and the zero value keeps the library's
+// order. The library itself is always answered whole.
+type LibraryQuery struct {
+	Query    string `json:"query,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	Presence string `json:"presence,omitempty"`
+	Sort     string `json:"sort,omitempty"`
+}
+
+// The presences and sorts of a LibraryQuery.
+const (
+	PresencePresent = "present"
+	PresenceMissing = "missing"
+	SortByName      = "name"
+	SortByAgents    = "agentCount"
+)
+
+// Filtered says the query asks Core for matches.
+func (q LibraryQuery) Filtered() bool {
+	return q.Query != "" || q.Agent != "" || q.Sort != ""
+}
+
+// LibraryMatches are the keys of the items a filtered read kept: servers by name, hooks by ID and
+// skills by name.
+type LibraryMatches struct {
+	MCPServers []string `json:"mcpServers"`
+	Hooks      []string `json:"hooks"`
+	Skills     []string `json:"skills"`
 }
 
 // LibrarySkill is one skill directory of the library and its state by agent key.
@@ -230,10 +266,11 @@ func (c *Client) ConfigureLibrary(ctx context.Context, config LibraryConfig) err
 	return c.core.Execute(ctx, "agentLibrary.configure", config, nil)
 }
 
-// ReadLibrary reads the library and what each configurable agent's files hold. It writes nothing.
-func (c *Client) ReadLibrary(ctx context.Context) (LibraryView, error) {
+// ReadLibrary reads the library and what each configurable agent's files hold, and, for a query
+// that filters, the items it keeps in its order. It writes nothing.
+func (c *Client) ReadLibrary(ctx context.Context, query LibraryQuery) (LibraryView, error) {
 	var out LibraryView
-	err := c.core.Execute(ctx, "agentLibrary.read", map[string]any{}, &out)
+	err := c.core.Execute(ctx, "agentLibrary.read", query, &out)
 	return out, err
 }
 

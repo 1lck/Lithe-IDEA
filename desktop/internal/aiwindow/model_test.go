@@ -1044,8 +1044,9 @@ func TestLibraryAllPutsTheItemInEveryAgentOrTakesItOut(t *testing.T) {
 	}
 }
 
-// The Agents page reads the requests of the last 30 days by agent, and the library; the Providers
-// page by model and provider. Each reads once until it is refreshed.
+// The Agents page reads the requests of the last 30 days by agent, the library and the agents'
+// providers; the Providers page reads the requests by provider and by model and provider, both
+// split by agent, and not the providers again. Each reads once until it is refreshed.
 func TestAgentsAndProvidersPagesReadThirtyDays(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageAgents)
@@ -1061,28 +1062,18 @@ func TestAgentsAndProvidersPagesReadThirtyDays(t *testing.T) {
 		if query.SinceMs != sinceMs {
 			t.Fatalf("a page read from %d, want the last 30 days from %d", query.SinceMs, sinceMs)
 		}
-		groups = append(groups, query.GroupBy)
+		groups = append(groups, query.GroupBy+"/"+query.SplitBy)
 	}
-	if !slices.Equal(groups, []string{"agent", "modelProvider"}) || source.reads != 1 {
-		t.Fatalf("stats queries by %v and %d library reads", groups, source.reads)
-	}
-
-	calls, _ := callsSince(sinceMs)
-	var summed uint64
-	for _, group := range providerGroups(m.providers.summaries) {
-		summed += group.calls
-		if len(group.models) == 0 {
-			t.Fatalf("provider %q has no models", group.name)
-		}
-	}
-	if summed != calls {
-		t.Fatalf("providers sum %d requests, want %d", summed, calls)
+	// The Providers page's two reads run side by side, in either order.
+	slices.Sort(groups)
+	if !slices.Equal(groups, []string{"agent/", "modelProvider/agent", "provider/agent"}) || source.reads != 1 || source.providerReads != 1 {
+		t.Fatalf("stats queries by %v, %d library reads and %d provider reads", groups, source.reads, source.providerReads)
 	}
 
 	m.refresh()
 	settle(t, m)
-	if len(source.statsQueries) != 3 {
-		t.Fatalf("refresh made %d stats queries in all, want 3", len(source.statsQueries))
+	if len(source.statsQueries) != 5 || source.providerReads != 2 {
+		t.Fatalf("refresh made %d stats queries and %d provider reads in all, want 5 and 2", len(source.statsQueries), source.providerReads)
 	}
 }
 
@@ -1119,6 +1110,11 @@ func TestModelErrorCodes(t *testing.T) {
 		want string
 	}{
 		{&core.Error{Code: core.CodeRuntimeMissing, Message: "private"}, "runtime_missing"},
+		// Core names a refusal in the details of its error; the category alone would hide it.
+		{&core.Error{Code: core.CodeInvalidRequest, Details: "agentProviders.overridden", Message: "private"}, "agentProviders.overridden"},
+		{&core.Error{Code: core.CodeInvalidRequest, Details: "agentLibrary.fileChanged"}, "agentLibrary.fileChanged"},
+		// Details of any other shape are diagnostics and stay out.
+		{&core.Error{Code: core.CodeProcessFailed, Details: "exit status 2: /home/tester/.alpha"}, "process_failed"},
 		{fmt.Errorf("read: %w", context.DeadlineExceeded), "timeout"},
 		{errors.New("private detail"), "unknown"},
 	} {

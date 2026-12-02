@@ -483,14 +483,13 @@ func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, 
 	if wide {
 		radius, padX, padY, size, share = agentCardRadius, 14, 9, 13.5, agentBubbleShareWide
 	}
-	// The row names its region so the copy button can show while the pointer is anywhere on it,
-	// the bubble's text included, which is a hit of its own. A group region leaves that text
-	// selectable, and names the prompt's speaker to assistive technology.
-	rowID := ui.ID(c.Part("card"))
-	pointed := agentPointerWithin(c, rowID)
-	ui.Row(c).FillWidth().PadSides(10, 0, 4, 0).Gap(4).Justify(ui.End).Items(ui.End).
-		HitWith(rowID, i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true}).Children(func() {
-		if entry.Text != "" && a.agentCopyButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copy"), i18n.Shared(lang, "desktop.agents.copyPrompt"), pointed) {
+	// The row names its region so the pointer on its blank area is on it; the copy button
+	// follows the row, whose state takes in what it holds, the bubble's text included. A group
+	// region leaves that text selectable, and names the prompt's speaker to assistive technology.
+	row := ui.Row(c).FillWidth().PadSides(10, 0, 4, 0).Gap(4).Justify(ui.End).Items(ui.End).
+		HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
+	row.Children(func() {
+		if entry.Text != "" && a.agentCopyButton(c.Part("copy"), row, i18n.Shared(lang, "desktop.agents.copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
 			text := entry.Text
 			c.After(func() { a.copyAgentText(text) })
 		}
@@ -509,39 +508,26 @@ func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, 
 }
 
 // agentCopyButton declares the quiet button of a card's head that copies it: a copy icon and
-// label, with help as its tooltip. It shows while shown is set, as while the pointer is on its
-// card, or while it is pressed or the keyboard has it; otherwise it stays in place, invisible.
-// It reports a click.
-func (a *App) agentCopyButton(c ui.C, label, help string, shown bool) bool {
+// label, with help as its tooltip. It shows while the pointer is anywhere on card, or while
+// the button is pressed or the keyboard has it; otherwise it stays in place, invisible. It
+// reports a click.
+func (a *App) agentCopyButton(c ui.C, card ui.Box, label, help string) bool {
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, help).Height(20).PadX(5).Gap(4).Radius(5).Shrink(0).Items(ui.Center).Tooltip(help).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	if state := button.State(); !shown && !state.Pressed && !state.FocusVisible {
-		button = button.Opacity(0)
-	}
-	hover := ui.Look{}.Color(a.colors.Text)
-	button.Children(func() {
-		ui.Icon(c, icons.Copy).Size(11, 11).Color(a.colors.Subtle).Shrink(0).StateFrom(button).Hover(hover)
-		ui.Text(c, label).FontSize(11).Color(a.colors.Subtle).StateFrom(button).Hover(hover)
+	shown := ui.Look{}.Opacity(1)
+	clicked := false
+	ui.Row(c.Part("reveal")).Shrink(0).Opacity(0).StateFrom(card).Hover(shown).Pressed(shown).Focus(shown).Children(func() {
+		button := ui.ButtonBase(c, help).Height(20).PadX(5).Gap(4).Radius(5).Shrink(0).Items(ui.Center).Tooltip(help).
+			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+		hover := ui.Look{}.Color(a.colors.Text)
+		button.Children(func() {
+			ui.Icon(c, icons.Copy).Size(11, 11).Color(a.colors.Subtle).Shrink(0).StateFrom(button).Hover(hover)
+			ui.Text(c, label).FontSize(11).Color(a.colors.Subtle).StateFrom(button).Hover(hover)
+		})
+		clicked = button.Clicked()
 	})
-	return button.Clicked()
-}
-
-// agentPointerWithin reports whether the pointer is over the region the last paint declared
-// for id, even where something inside it, which is hit on its own, is what it hovers.
-func agentPointerWithin(c ui.C, id gfx.ID) bool {
-	canvas, page := c.Canvas(), c.GetPage()
-	if canvas == nil || page == nil || !page.GetPointerIn() {
-		return false
-	}
-	bounds, ok := canvas.HitBounds(id)
-	if !ok {
-		return false
-	}
-	point := page.GetPointer()
-	return point.X >= bounds.X && point.Y >= bounds.Y && point.X < bounds.X+bounds.Width && point.Y < bounds.Y+bounds.Height
+	return clicked
 }
 
 // agentActionButton declares a small ghost button of icon, with label beside it when withLabel

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -62,6 +63,8 @@ type libraryModel struct {
 	// foundOpen says, by tab, that the items agents hold outside the library are listed in full
 	// under the banner that counts them.
 	foundOpen [libraryHooks + 1]bool
+	// filter narrows and orders the items of the servers, skills and hooks tabs.
+	filter libraryFilter
 
 	server  serverDialog
 	hook    hookDialog
@@ -200,13 +203,106 @@ func (m *Model) showLibraryTab(tab libraryTab) {
 	m.library.tab = tab
 }
 
-// loadLibrary reads the library, its skills, the states and the agents' files. A draft the user
-// edits is kept.
+// libraryFilter is what the user asked the item tabs to show: the text typed in the search field
+// (query as typed, typed the text the last read was asked for, delay counting the waits for the
+// last key), the agent whose items to keep with whether it has them (present) or not, and the
+// order. Core keeps and orders the items; the page shows its matches as they come.
+type libraryFilter struct {
+	query, typed string
+	delay        int
+	agent        string
+	presence     string
+	sort         string
+}
+
+// libraryQuery is the read the filter asks for: the text as last settled, the agent with its
+// presence, and the order.
+func (l *libraryModel) libraryQuery() agents.LibraryQuery {
+	f := &l.filter
+	query := agents.LibraryQuery{Query: strings.TrimSpace(f.typed), Sort: f.sort}
+	if f.agent != "" && f.presence != "" {
+		query.Agent, query.Presence = f.agent, f.presence
+	}
+	return query
+}
+
+// filtered says the shown items are Core's matches of a filter.
+func (l *libraryModel) filtered() bool { return l.view.Matches != nil }
+
+// typedLibraryQuery reads the library again for the text in the search field once the user has
+// stopped typing for searchDelay; an emptied field reads at once. The view calls it on every paint.
+func (m *Model) typedLibraryQuery() {
+	f := &m.library.filter
+	if f.query == f.typed {
+		return
+	}
+	f.delay++
+	mine := f.delay
+	if strings.TrimSpace(f.query) == "" {
+		f.typed = f.query
+		m.loadLibrary()
+		return
+	}
+	done := m.ctx.Done()
+	m.spawn(func() {
+		timer := time.NewTimer(searchDelay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-done:
+			return
+		}
+		m.post(func() {
+			if f.delay == mine {
+				f.typed = f.query
+				m.loadLibrary()
+			}
+		})
+	})
+}
+
+// filterLibrary keeps the items agent has (presence present) or lacks (missing); an empty agent
+// keeps every item. The library is read again at once.
+func (m *Model) filterLibrary(agent, presence string) {
+	f := &m.library.filter
+	if agent == "" {
+		presence = ""
+	}
+	if f.agent == agent && f.presence == presence {
+		return
+	}
+	f.agent, f.presence = agent, presence
+	m.loadLibrary()
+}
+
+// clearLibraryFilter drops the text and the agent filter, keeps the order, and reads the library
+// again at once.
+func (m *Model) clearLibraryFilter() {
+	f := &m.library.filter
+	f.query, f.typed, f.agent, f.presence = "", "", "", ""
+	f.delay++
+	m.loadLibrary()
+}
+
+// sortLibrary orders the items by sort (agents.SortByName, agents.SortByAgents, or "" for the
+// library's order) and reads the library again.
+func (m *Model) sortLibrary(sort string) {
+	if m.library.filter.sort == sort {
+		return
+	}
+	m.library.filter.sort = sort
+	m.loadLibrary()
+}
+
+// loadLibrary reads the library, its skills, the states and the agents' files, with the items the
+// filter keeps in its order. A draft the user edits is kept.
 func (m *Model) loadLibrary() {
 	l := &m.library
 	source := m.opts.Source
+	query := l.libraryQuery()
 	l.begin()
-	load(m, &l.seq, "agentLibrary.read", source.ReadLibrary, func(view agents.LibraryView, err error) {
+	read := func(ctx context.Context) (agents.LibraryView, error) { return source.ReadLibrary(ctx, query) }
+	load(m, &l.seq, "agentLibrary.read", read, func(view agents.LibraryView, err error) {
 		dirty := l.dirty()
 		l.finish(err)
 		if err != nil {

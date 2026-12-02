@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"context"
 	"errors"
+	"regexp"
 	"sync"
 	"time"
 
@@ -290,12 +291,20 @@ func (m *Model) agent(key string) (Agent, bool) {
 	return Agent{}, false
 }
 
-// errorCode is the stable code of a failure: Core's code, "timeout" for a call that ran out of
-// time, or "unknown".
+// refusalCode is the shape of a refusal code in an error's details: a command family and a code,
+// both camel case. Details of any other shape are diagnostics, which never reach the window.
+var refusalCode = regexp.MustCompile(`^[a-z][A-Za-z]*\.[a-z][A-Za-z]*$`)
+
+// errorCode is the stable code of a failure: Core's refusal code (agentLibrary.fileChanged,
+// agentProviders.overridden, …), which Core puts in the details of its error, else Core's category,
+// "timeout" for a call that ran out of time, or "unknown".
 func errorCode(err error) string {
 	var coreErr *core.Error
 	switch {
 	case errors.As(err, &coreErr):
+		if refusalCode.MatchString(coreErr.Details) {
+			return coreErr.Details
+		}
 		return string(coreErr.Code)
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
