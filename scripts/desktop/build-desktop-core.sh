@@ -458,7 +458,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # directory marks): git.comparison accepts exactPaths and literal pathspecs (including bare
 # repositories).
 # Core PR #247 includes main through c967ea26 and the Agent session projection.
-PINNED_CORE_REVISION="7978cbdc7a779209237ee4ddc44c5c9e773b7584"
+PINNED_CORE_REVISION="b67ed19e7c6e45db0173000b9cedde07ba073dd5"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

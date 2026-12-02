@@ -28,8 +28,7 @@ type agentRecord struct {
 	path                                            string
 	// continuing is set while the viewer's message resumes the session it will be sent to; the
 	// message stays in the field until the conversation takes it (agents_resume.go).
-	continuing      bool
-	resumeAfterPage actionSurface
+	continuing bool
 	// warmed is set once the viewer's field took focus and resumed the session in the background,
 	// so its settings can be read and changed before anything is sent; warming while that start
 	// runs (warmRecord).
@@ -381,10 +380,6 @@ func (a *App) recordOpen(record *agentRecord) bool {
 // it shows, keeping the entry that was first at the top of the list, a later one after it.
 func (a *App) applyRecordPage(record *agentRecord, page agents.RecordPage, before bool, err error) {
 	record.loading = false
-	if surface := record.resumeAfterPage; surface != "" {
-		record.resumeAfterPage = ""
-		defer a.continueConversation(a.project, record.conversation, surface)
-	}
 	if err != nil {
 		a.backgroundFailed("agents_record", err)
 		record.failure = a.agentFailure(err)

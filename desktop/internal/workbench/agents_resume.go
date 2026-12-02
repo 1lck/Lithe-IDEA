@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
@@ -120,7 +121,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 		return
 	}
 	if record := conversation.history; record != nil && record.loading {
-		record.resumeAfterPage = surface
+		conversation.resumeAfterPage = surface
 		return
 	}
 	a.performed("agents.history.continue", surface)
@@ -243,6 +244,8 @@ func (conversation *agentConversation) installResumedTranscript(next *agents.Tra
 			}
 		}
 	}
+	conversation.clearRecordTicket = 0
+	conversation.projectionRetryAt = time.Time{}
 	conversation.transcript = next
 	conversation.prunedCount = -1
 	conversation.timed = 0
@@ -555,6 +558,10 @@ func (a *App) sendReadyPrompts() {
 		return
 	}
 	for _, conversation := range a.agentsView.conversations {
+		if surface := conversation.resumeAfterPage; surface != "" && (conversation.history == nil || !conversation.history.loading) {
+			conversation.resumeAfterPage = ""
+			a.continueConversation(p, conversation, surface)
+		}
 		if conversation.sendWhenReady && conversation.canSendPrompt() {
 			conversation.sendWhenReady = false
 			a.sendPrompt(p, conversation, surfaceButton)

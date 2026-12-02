@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -138,7 +139,10 @@ func TestAgentHistoryHitOpensTheSessionsOwnTab(t *testing.T) {
 	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 		return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
 	}
+	// Continue while the first hit is loading, then replace that reader before its reply.
+	h.app.openHistoryHitInEditor(h.app.project, hit)
 	h.app.continueConversation(h.app.project, reader, surfaceButton)
+	h.app.openHistoryHitInEditor(h.app.project, hit)
 	h.settleUntil("the reader's session", func() bool { return fake.count("agents.prompt") == 1 && !reader.busy })
 	record := reader.history
 	if !reader.transcript.Live() || reader.isDormantHistory() || record == nil {
@@ -157,5 +161,62 @@ func TestAgentHistoryHitOpensTheSessionsOwnTab(t *testing.T) {
 	}
 	if matched == 0 || !record.keepPending || record.keep != matched || record.seek != nil {
 		t.Fatalf("keep = %d pending %v seek %v, want the running conversation scrolled to entry %d", record.keep, record.keepPending, record.seek, matched)
+	}
+}
+
+// The failing operation is selected per session, so both reads can execute in any order.
+type agentProjectionFault struct {
+	agentCore
+	op       string
+	attempts int
+}
+
+func (f *agentProjectionFault) Execute(ctx context.Context, command string, args, result any) error {
+	query := args.(map[string]any)
+	if query["session"] == "first" && query["op"] == f.op {
+		f.attempts++
+		if f.attempts == 1 {
+			return &core.Error{Details: "agentSessions.invalidPage"}
+		}
+	}
+	return f.agentCore.Execute(ctx, command, args, result)
+}
+
+func TestAgentProjectionFailureRetriesOnlyItsOwnSession(t *testing.T) {
+	for _, op := range []string{"clearHistory", "read"} {
+		t.Run(op, func(t *testing.T) {
+			a := &App{}
+			first := &agentConversation{transcript: agents.NewTranscript("first", "", "")}
+			healthy := &agentConversation{transcript: agents.NewTranscript("second", "", "")}
+			v := &a.agentsView
+			v.conversations = []*agentConversation{first, healthy}
+			if op == "clearHistory" {
+				first.transcript.Entries = []agents.Entry{{Recorded: true, Text: "private"}}
+				first.clearRecordTicket = 2
+				first.transcript.HideHistory(2)
+			}
+			fake := &agentProjectionFault{op: op}
+			fake.answers = map[string]string{"agents.projection": `{"revision":5,"ticket":2,"reset":true,"rows":[{"serial":1,"text":"live"}]}`}
+			kernel := agents.NewClient(fake)
+			now := time.Unix(100, 0)
+			step := func(at time.Time, next uint64) time.Duration {
+				versions, reads, timeout := v.projectionReads(at)
+				batch := agents.EventBatch{Next: next, Projections: map[string]agents.ProjectionBatch{}, Events: []agents.SessionEvent{{Session: "second", Sequence: next}}}
+				readAgentProjections(context.Background(), kernel, &batch, versions, reads)
+				a.finishAgentProjectionReads(&batch, reads, at)
+				applyAgentBatch(v, batch, at)
+				return timeout
+			}
+			step(now, 1)
+			if fake.attempts != 1 || len(first.transcript.Entries) != 0 || len(healthy.transcript.Entries) != 1 || v.cursor != 1 {
+				t.Fatal("the failed session blocked another projection or restored hidden rows")
+			}
+			if timeout := step(now, 2); timeout != agentRetryDelay || fake.attempts != 1 || healthy.seen != 2 || v.cursor != 2 {
+				t.Fatalf("other events or the retry delay were lost: timeout=%v attempts=%d", timeout, fake.attempts)
+			}
+			if timeout := step(now.Add(agentRetryDelay), 3); timeout != 0 || fake.attempts != 2 || first.clearRecordTicket != 0 || !first.projectionRetryAt.IsZero() || len(first.transcript.Entries) != 1 || first.transcript.Entries[0].Text != "live" {
+				t.Fatal("the session did not recover at its retry deadline")
+			}
+		})
 	}
 }

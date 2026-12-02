@@ -171,8 +171,12 @@ const (
 // agentConversation is one session the window started.
 type agentConversation struct {
 	recordTicket uint64
-	agent        agents.CatalogAgent
-	transcript   *agents.Transcript
+	// A failed view read retries independently. A withheld history ticket also requires a full snapshot.
+	clearRecordTicket uint64
+	projectionRetryAt time.Time
+	resumeAfterPage   actionSurface
+	agent             agents.CatalogAgent
+	transcript        *agents.Transcript
 	// seen is the sequence of the last event applied, so events read again after a rewind
 	// are applied once.
 	seen uint64
@@ -657,31 +661,17 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 			conversation.history = nil
 			conversation.recordTicket++
 			conversation.transcript.HideHistory(conversation.recordTicket)
-			session, ticket := conversation.transcript.Session, conversation.recordTicket
-			kernel := a.agentKernel
-			if kernel != nil && session != "" {
-				a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
-					if err := kernel.ClearRecord(ctx, session, ticket); err != nil {
-						a.backgroundFailedIn(ctx, "agents_events", err)
-						return nil
-					}
-					update, err := kernel.ReadProjection(ctx, session, 0)
-					if err != nil {
-						a.backgroundFailedIn(ctx, "agents_events", err)
-						return nil
-					}
-					return func(a *App) {
-						if conversation.recordTicket == ticket {
-							conversation.transcript.Install(update)
-						}
-					}
-				})
+			conversation.resumeAfterPage = ""
+			if conversation.transcript.Session != "" {
+				conversation.clearRecordTicket = conversation.recordTicket
+				conversation.projectionRetryAt = time.Time{}
 			}
 		}
 	}
 	a.syncAgentRecords(true)
 	if a.project != nil {
 		a.resumePendingAgent(a.project)
+		a.pumpAgentEvents(a.project)
 	}
 }
 
@@ -951,8 +941,114 @@ func (a *App) forgetConversation(p *project, conversation *agentConversation) {
 // liveConversations reports whether any conversation still runs.
 func (v *agentsState) liveConversations() bool {
 	return slices.ContainsFunc(v.conversations, func(conversation *agentConversation) bool {
-		return conversation.transcript.Live() || conversation.transcript.More || conversation.transcript.ExitSequence > v.cursor
+		return conversation.needsAgentRead(v.cursor)
 	})
+}
+
+func (c *agentConversation) needsAgentRead(cursor uint64) bool {
+	return c.transcript.Live() || c.transcript.More || c.transcript.ExitSequence > cursor || c.clearRecordTicket != 0 || !c.projectionRetryAt.IsZero()
+}
+
+// One pump takes a UI-thread snapshot of each session's unfinished work.
+type agentProjectionRead struct {
+	clear            uint64
+	pending, delayed bool
+	err              error
+}
+
+func (v *agentsState) projectionReads(now time.Time) (map[string]uint64, map[string]*agentProjectionRead, time.Duration) {
+	versions := map[string]uint64{}
+	reads := map[string]*agentProjectionRead{}
+	timeout := agentWaitTimeout
+	for _, c := range v.conversations {
+		if !c.needsAgentRead(v.cursor) {
+			continue
+		}
+		t := c.transcript
+		read := &agentProjectionRead{clear: c.clearRecordTicket, pending: t.More || c.clearRecordTicket != 0 || !c.projectionRetryAt.IsZero(), delayed: now.Before(c.projectionRetryAt)}
+		reads[t.Session] = read
+		versions[t.Session] = t.Revision
+		if read.delayed {
+			timeout = min(timeout, max(time.Millisecond, c.projectionRetryAt.Sub(now)))
+		} else if read.pending {
+			timeout = 0
+		}
+	}
+	if len(reads) == 0 {
+		timeout = 0
+	} // Flush restored drafts after the last CLI exits.
+	return versions, reads, timeout
+}
+
+// Read each changed session independently so an expired chunk cannot discard another
+// session's update, replay events, or recovery acknowledgements.
+func readAgentProjections(ctx context.Context, kernel *agents.Client, batch *agents.EventBatch, versions map[string]uint64, reads map[string]*agentProjectionRead) {
+	changed := map[string]bool{}
+	for _, e := range batch.Events {
+		changed[e.Session] = true
+	}
+	for id, read := range reads {
+		if read.delayed {
+			delete(batch.Projections, id)
+			continue
+		}
+		after := versions[id]
+		if !read.pending {
+			if _, inline := batch.Projections[id]; inline || (!changed[id] && !batch.Missed && after != 0) {
+				continue
+			}
+		}
+		delete(batch.Projections, id)
+		call, cancel := context.WithTimeout(ctx, agentCallTimeout)
+		if read.clear != 0 {
+			read.err = kernel.ClearRecord(call, id, read.clear)
+			after = 0
+		}
+		var update agents.ProjectionBatch
+		if read.err == nil {
+			update, read.err = kernel.ReadProjection(call, id, after)
+		}
+		cancel()
+		if read.err == nil {
+			batch.Projections[id] = update
+		}
+	}
+}
+
+// A newer revocation wins over an in-flight read. Keep the local privacy fence
+// until Core acknowledges the same ticket, including when a clear has to be retried.
+func (a *App) finishAgentProjectionReads(batch *agents.EventBatch, reads map[string]*agentProjectionRead, now time.Time) {
+	for id, read := range reads {
+		c := a.agentsView.conversation(id)
+		if c == nil || c.clearRecordTicket != read.clear {
+			delete(batch.Projections, id)
+			continue
+		}
+		if read.delayed {
+			continue
+		}
+		if read.err != nil {
+			var ce *core.Error
+			if errors.As(read.err, &ce) && ce.Details == "agents.unknownSession" {
+				c.clearRecordTicket = 0
+				c.projectionRetryAt = time.Time{}
+				c.transcript.More = false
+			} else {
+				a.backgroundFailed("agents_events", read.err)
+				c.projectionRetryAt = now.Add(agentRetryDelay)
+			}
+			continue
+		}
+		if update, ok := batch.Projections[id]; ok {
+			if read.clear != 0 && (len(update.Pages) == 0 || update.Pages[len(update.Pages)-1].Ticket < read.clear) {
+				delete(batch.Projections, id)
+				c.projectionRetryAt = now.Add(agentRetryDelay)
+				continue
+			}
+			c.clearRecordTicket = 0
+			c.projectionRetryAt = time.Time{}
+		}
+	}
 }
 
 // pumpAgentEvents reads the next events of the queue while a conversation runs. The read is
@@ -964,52 +1060,13 @@ func (a *App) pumpAgentEvents(p *project) {
 	}
 	v.pumping = true
 	kernel, after := a.agentKernel, v.cursor
-	versions := map[string]uint64{}
-	pending := map[string]bool{}
-	for _, c := range v.conversations {
-		if c.transcript.Live() || c.transcript.More || c.transcript.ExitSequence > v.cursor {
-			if c.transcript.More {
-				pending[c.transcript.Session] = true
-			}
-			versions[c.transcript.Session] = c.transcript.Revision
-		}
-	}
+	versions, reads, timeout := v.projectionReads(a.now())
 	acknowledge := slices.Clone(v.recoveryAcks)
-	timeout := agentWaitTimeout
-	if len(pending) > 0 {
-		timeout = 0
-	}
-	if !v.liveConversations() {
-		timeout = 0 // Flush restored drafts after the last CLI exits.
-	}
 	a.within(operation{}, func(a *App) {
 		a.background(p, 0, func(ctx context.Context) func(*App) {
 			batch, err := kernel.WaitProjected(ctx, after, timeout.Milliseconds(), agentEventLimit, acknowledge, versions)
 			if err == nil {
-
-				changed := map[string]bool{}
-				for _, e := range batch.Events {
-					changed[e.Session] = true
-				}
-				for session, version := range versions {
-					if _, inline := batch.Projections[session]; inline {
-						continue
-					}
-					if !pending[session] && !changed[session] && !batch.Missed && version != 0 {
-						continue
-					}
-					var update agents.ProjectionBatch
-					update, err = kernel.ReadProjection(ctx, session, version)
-					if err != nil {
-						var ce *core.Error
-						if errors.As(err, &ce) && ce.Details == "agents.unknownSession" {
-							err = nil
-							continue
-						}
-						break
-					}
-					batch.Projections[session] = update
-				}
+				readAgentProjections(ctx, kernel, &batch, versions, reads)
 			}
 			if err != nil && ctx.Err() == nil {
 				// The next read waits a moment, so a Core that keeps failing is not asked in a loop.
@@ -1025,6 +1082,7 @@ func (a *App) pumpAgentEvents(p *project) {
 			}
 			return func(a *App) {
 				if err == nil {
+					a.finishAgentProjectionReads(&batch, reads, a.now())
 					a.agentsView.recoveryAcks = slices.DeleteFunc(a.agentsView.recoveryAcks, func(sequence uint64) bool {
 						return slices.Contains(acknowledge, sequence)
 					})
@@ -1643,6 +1701,8 @@ func (a *App) agentFailure(err error) string {
 		return i18n.Shared(lang, "desktop.agents.reason.toolNotFound")
 	case "agents.backendUnavailable", "agents.launchFailed", "agents.launchTimeout":
 		return i18n.Shared(lang, "desktop.agents.reason.backendUnavailable")
+	case "agents.retryUnavailable":
+		return i18n.Shared(lang, "desktop.agents.reason.retryUnavailable")
 	case "agents.turnInProgress":
 		return i18n.Shared(lang, "desktop.agents.reason.turnInProgress")
 	case "agents.steeringUnavailable":
