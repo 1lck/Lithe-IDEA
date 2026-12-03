@@ -21,7 +21,7 @@ func usageCalendar(from, until int64, now time.Time) *agents.UsageCalendar {
 	}
 	end = end.AddDate(0, 0, 1)
 	previous := utcOffset(start)
-	calendar := &agents.UsageCalendar{TodayMs: midnightOf(now, now.Location()).UnixMilli(), InitialOffset: previous}
+	calendar := &agents.UsageCalendar{TodayMs: localDayStart(civilDate(now), now.Location()).UnixMilli(), InitialOffset: previous}
 	for at := start; at.Before(end); {
 		_, next := at.ZoneBounds()
 		if next.IsZero() || next.After(end) {

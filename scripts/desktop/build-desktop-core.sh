@@ -453,9 +453,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
 # separately.
 # Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
-# Core #251 adds the daily usage overview on top of main, including the Git path fixes
-# and session projection. Pin its merged Core main revision before leaving draft.
-PINNED_CORE_REVISION="0c390b3cd38b2936f8326ecf9fb98fa3d899a030"
+# Core #251 supplies usage overviews and includes main through 5dfe797 (qualified symbol
+# search, linked build roots and compact project trees). Pin its merged main revision before merge.
+PINNED_CORE_REVISION="5a88ef8115e3ea409235b6db248b4428489ed762"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

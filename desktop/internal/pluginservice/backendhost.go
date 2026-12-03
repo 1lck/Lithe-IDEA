@@ -369,13 +369,6 @@ func (h *BackendHost) NotifyResult(ctx context.Context, pluginID, grant, method 
 	return h.service.kernel.SendPluginHostNotification(ctx, session.Session.ID, method, params)
 }
 
-// NotifyAll sends a host notification to every running backend that holds the grant.
-func (h *BackendHost) NotifyAll(ctx context.Context, grant, method string, params json.RawMessage) {
-	for _, id := range h.RunningPlugins() {
-		h.Notify(ctx, id, grant, method, params)
-	}
-}
-
 // Call invokes one function of the plugin's backend, starting it first, and
 // waits for the answer. workspaceContext may be nil for a call that names none.
 func (h *BackendHost) Call(ctx context.Context, pluginID, function string, params, workspaceContext json.RawMessage, timeout time.Duration) (json.RawMessage, error) {

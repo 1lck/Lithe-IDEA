@@ -298,9 +298,9 @@ func (a *App) remoteWSLPage(c ui.C, language i18n.Language) {
 	})
 }
 
-// remoteWSLFooter declares the buttons under a distribution's page: Close, and Connect, which lists
-// its folders to choose one.
-func (a *App) remoteWSLFooter(c ui.C, language i18n.Language) {
+// remoteEnvironmentFooter declares the buttons under a distribution's or a container's page:
+// Close, and Connect, which lists its folders to choose one.
+func (a *App) remoteEnvironmentFooter(c ui.C, language i18n.Language) {
 	r := &a.remote
 	ui.Spacer(c)
 	if ui.Button(c.Part("close"), i18n.Shared(language, "desktop.remote.close")).Outline().Clicked() {

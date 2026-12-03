@@ -83,6 +83,47 @@ func springClock(ny *time.Location) *testClock {
 	return &testClock{at: time.Date(2026, 3, 9, 12, 0, 0, 0, ny)}
 }
 
+func TestUsageChartIncludesTheDayWhoseMidnightWasSkipped(t *testing.T) {
+	zone, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 9, 6, 12, 0, 0, 0, zone)
+	first := time.Date(2026, 8, 31, 0, 0, 0, 0, zone)
+	startToday := time.Date(2026, 9, 6, 4, 0, 0, 0, time.UTC)
+	source := dstSource(dstRow("before", first.Add(-time.Minute), 99), dstRow("first", first, 2), dstRow("today", now, 3))
+	m := clockedModel(t, source, &testClock{at: now}, &usageCache{})
+	o := m.usage.overview
+	if len(o.slots) != 7 || slotDate(o.slots[0]) != "08-31" || slotDate(o.slots[6]) != "09-06" {
+		t.Fatalf("seven-day chart should cover Aug 31 through Sep 6: %v", o.slots)
+	}
+	wantDays(t, o.slots, map[string]uint64{"08-31": 2, "09-06": 3})
+	if o.calls != 2 || o.totals.input != 5 || chartInput(o.slots) != o.totals.input {
+		t.Fatalf("chart input = %d, total input = %d, calls = %d", chartInput(o.slots), o.totals.input, o.calls)
+	}
+	query := source.statsQueries[0]
+	if query.SinceMs != first.UnixMilli() || query.Overview.TodayMs != startToday.UnixMilli() {
+		t.Fatalf("unexpected overview bounds: since=%d today=%d", query.SinceMs, query.Overview.TodayMs)
+	}
+	m.setCustomRange(now, now)
+	tomorrow := time.Date(2026, 9, 7, 0, 0, 0, 0, zone)
+	if from, until := m.bounds(tomorrow); from != startToday.UnixMilli() || until != tomorrow.UnixMilli() {
+		t.Fatalf("custom day bounds = [%d,%d), want the 23-hour local day", from, until)
+	}
+}
+
+func TestUsageTodayStartsAtTheFirstOfTwoMidnights(t *testing.T) {
+	zone, err := time.LoadLocation("America/Havana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, zone)
+	want := time.Date(2026, 11, 1, 4, 0, 0, 0, time.UTC)
+	if got := time.UnixMilli(since(periodToday, now)); !got.Equal(want) {
+		t.Fatalf("start of the 25-hour day = %v, want %v", got, want)
+	}
+}
+
 func TestUsageDaysOfAPeriodWithAClockChangeAreWholeLocalDays(t *testing.T) {
 	ny := newYork(t)
 	source := dstSource(springRows(ny)...)

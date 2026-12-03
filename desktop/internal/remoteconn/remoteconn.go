@@ -4,7 +4,7 @@
 // names (remote.connections), inside the platform user preference directory (Application Support
 // on macOS, LocalAppData on Windows). It is machine-local: it is never written to the app bundle,
 // the installation directory, a plugin package or a workspace, so it does not affect code signing
-// or Sparkle delta updates, and it is never copied across worktrees. It holds no secret: Core
+// or update patches, and it is never copied across worktrees. It holds no secret: Core
 // refuses entries that carry one, and private keys are kept as paths only (design S12, S15).
 // Reading creates nothing; an edit publishes the whole document atomically against the bytes it
 // was read from, and the caller reads the source again afterwards.

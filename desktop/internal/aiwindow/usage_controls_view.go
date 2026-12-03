@@ -90,8 +90,9 @@ func (w *window) rangeRow(c ui.C) {
 	u := &w.model.usage
 	ctl := &w.controls
 	if ctl.from == nil {
-		ctl.from = datepicker.New().Clock(w.model.now)
-		ctl.to = datepicker.New().Clock(w.model.now)
+		today := func() time.Time { return civilDate(w.model.now()) }
+		ctl.from = datepicker.New().Clock(today)
+		ctl.to = datepicker.New().Clock(today)
 	}
 	if !ctl.labeled || ctl.language != w.lang {
 		labels := w.calendarLabels()
@@ -105,8 +106,7 @@ func (w *window) rangeRow(c ui.C) {
 	if !ctl.seen.equal(u.custom) {
 		ctl.start, ctl.end, ctl.seen = u.custom.from, u.custom.to, u.custom
 	}
-	now := w.model.now()
-	today := midnightOf(now, now.Location())
+	today := civilDate(w.model.now())
 	ctl.from.Max(today)
 	ctl.to.Max(today)
 	p := &w.pal

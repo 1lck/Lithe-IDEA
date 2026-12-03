@@ -22,14 +22,14 @@ Windows 本地构建、测试、调试和交互验收默认使用本机虚拟机
 
 ## 已发布程序包的运行时只读边界
 
-已安装或已发布的 macOS app bundle，以及 Windows 安装目录中的打包资源，都是发行基线的一部分，运行时必须视为只读。Sparkle differential update（增量更新）按发布包的精确字节和哈希生成 delta；启动后往 `Contents/Resources`、bundle 内的插件、语言服务器、Eclipse/OSGi 状态、下载解压目录、日志、锁文件或索引写入，都会改变下一次更新所需的源基线，导致增量包校验失败并回退到完整包。
+已安装或已发布的 macOS app bundle，以及 Windows 安装目录中的打包资源，都是发行基线的一部分，运行时必须视为只读。增量更新的补丁由 `viva feed -patch-from` 按发布包的精确字节和哈希生成；启动后往 `Contents/Resources`、bundle 内的插件、语言服务器、Eclipse/OSGi 状态、下载解压目录、日志、锁文件或索引写入，都会改变下一次更新所需的源基线，导致增量补丁校验失败并回退到完整包。
 
 新增或修改运行时资源时，必须遵守以下动作：
 
 - 先区分构建/打包阶段和应用运行阶段。只有构建脚本可以生成或改写 bundle 内资源。
-- 运行时缓存、索引、OSGi/Eclipse 状态、下载物、解压物、插件状态、日志和锁文件，必须通过平台存储/缓存 adapter 放到 Caches、Application Support、临时目录或用户工作区；不得从 `Bundle.main.resourceURL`、`resource_dir()` 或安装目录推导可写目标。
+- 运行时缓存、索引、OSGi/Eclipse 状态、下载物、解压物、插件状态、日志和锁文件，必须通过平台存储/缓存 adapter 放到 Caches、Application Support、临时目录或用户工作区；不得从 `installedpackage.Root()`、`installedpackage.Executable()` 或安装目录推导可写目标。
 - 资源解析器可以从 bundle 读取固定输入，但写入前必须证明目标是平台可写目录；不要用“启动前清理 bundle”修复，因为进程崩溃、权限和并发更新都可能留下不同基线。
-- 每个新增资源路径都要在代码或 Agent Note 中说明生命周期、所有权、可写位置、是否会影响代码签名和 Sparkle delta，并为典型启动/工作流增加 bundle 文件清单或哈希不变的验证。
+- 每个新增资源路径都要在代码或 Agent Note 中说明生命周期、所有权、可写位置、是否会影响代码签名和增量补丁的基线，并为典型启动/工作流增加 bundle 文件清单或哈希不变的验证。
 - 代码审查和测试必须运行 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`；macOS 和 Windows 桌面端的生产资源解析路径都要覆盖。发现运行时写入发行目录时，先迁移到平台存储 adapter，再继续功能开发。
 
 ## 界面文案必须走统一 i18n 接口
@@ -38,13 +38,12 @@ Windows 本地构建、测试、调试和交互验收默认使用本机虚拟机
 都必须通过共享 i18n 生成，不得在代码里硬编码，也不得绕过接口。词条的唯一来源是 `shared/i18n/`，
 规则与操作见 `shared/i18n/README.md`，实现要求见 `develop-lithe` Skill 的“界面文案与 i18n”一节。
 
-- macOS：视图里的字面量交给 SwiftUI（`Text("…")` 等）；视图之外（错误、`NSAlert`、通知、`errorDescription`、
-  字符串参数）一律用 `L10n.string("…")`。禁止直接使用 `String(localized:)`、`NSLocalizedString`，
-  禁止用 `locale:` 代替语言选择（它只影响数字和日期格式）。
+- 桌面端（`desktop/`）的文案一律用 `desktop/internal/i18n` 的 `i18n.Shared(language, "…")` 读取，带参数的用
+  `i18n.SharedFormat`。不得在 Go 代码里写要显示的字面量，不得在 Go 里手写译文，也不得把一句话拆成几段分别翻译再拼接。
 - 新增文案时，同一次改动里在 `shared/i18n/` 补齐中英词条，运行 `node scripts/i18n/generate-i18n.mjs`，
-  提交生成结果；不要手改 `Localizable.strings` 或 `*.generated.*`。
+  提交生成结果；不要手改 `*.generated.*`。
 - 提交前必须运行 `node scripts/i18n/verify-app-language-localization.mjs` 和
-  `node scripts/i18n/generate-i18n.mjs --check`。检查失败时补词条或改用 `L10n`，
+  `node scripts/i18n/generate-i18n.mjs --check`。检查失败时补词条或改用 `i18n.Shared`，
   不得通过放宽脚本、扩大豁免名单或跳过检查来通过。
 - 上游诊断、用户内容、Agent 返回内容不是界面翻译，不要改写（见 `shared/i18n/README.md`）。
 
@@ -70,9 +69,9 @@ Windows 本地构建、测试、调试和交互验收默认使用本机虚拟机
 入口文件只保留这条提醒；规则和数值以 Skill 参考页为准，决策原因见
 `.agents/notes/implemented/testing/2026-11-09-viva-editor-performance-baseline.md`。
 
-## Viva 依赖由 Lithe-IDEA/viva 维护
+## Viva 依赖由 Lithe-IDEA/Lithe-viva 维护
 
-Viva 由 `desktop/go.mod` 的 `replace` 固定到 [Lithe-IDEA/viva](https://github.com/Lithe-IDEA/viva) `main` 上的一个 commit，发版只认这个 commit。
+Viva 由 `desktop/go.mod` 的 `replace` 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 上的一个 commit，发版只认这个 commit。`desktop/go.mod` 里写的仍是 fork 改名前的路径 `github.com/Lithe-IDEA/viva`，GitHub 会转到新地址。
 
 - Viva 的问题在 fork 修复，合进 fork `main` 后更新 `replace`；同一修复分支必须向上游 [vivaui/viva](https://github.com/vivaui/viva) 提 PR。不要在 Lithe 应用层为 Viva 缺陷写绕过代码。
 - fork `main` 同步上游只用 merge，同步 PR 用 merge commit 合入、不 squash；不 rebase、不 force push，保证已发布版本固定的 commit 始终可取。

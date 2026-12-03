@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -125,7 +126,6 @@ func (a *App) requestEverywhereSymbols(p *project) {
 	// The goroutine reads its own copy: the window thread keeps the list as answers arrive.
 	pendings := submitted
 	plugins := a.plugins
-	request := core.PluginSemanticRequest{Operation: pluginSemanticWorkspaceSymbols, Query: query}
 	a.background(p, 0, func(context.Context) func(*App) {
 		timer := time.NewTimer(everywhereSymbolDelay)
 		defer timer.Stop()
@@ -134,6 +134,20 @@ func (a *App) requestEverywhereSymbols(p *project) {
 		case <-ctx.Done():
 			return func(*App) {}
 		}
+		lspQuery := query
+		if split, err := core.NewClient().SymbolSearchQuery(ctx, query); err != nil {
+			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				errCopy := err
+				a.post(func(a *App) {
+					if st.generation == generation {
+						a.backgroundFailed("workspace_symbol_query", errCopy)
+					}
+				})
+			}
+		} else if split.Member != "" {
+			lspQuery = split.Member
+		}
+		request := core.PluginSemanticRequest{Operation: pluginSemanticWorkspaceSymbols, Query: lspQuery}
 		type started struct {
 			pending   *semanticPending
 			operation string
@@ -299,14 +313,24 @@ func (a *App) applyWorkspaceSymbols(pending *semanticPending, event core.Backend
 	candidates := make([]core.RankCandidate, 0, len(st.items))
 	for _, item := range st.items {
 		path, _ := everywhereSymbolPath(p, item.URI)
-		candidates = append(candidates, core.RankCandidate{Name: item.Name, Path: path})
+		candidates = append(candidates, core.RankCandidate{Name: item.Name, Path: path, Container: item.ContainerName})
 	}
 	items := append([]core.WorkspaceSymbol(nil), st.items...)
 	st.rankRevision++
 	rankRevision := st.rankRevision
 	query, generation, kernel := st.query, st.generation, a.kernel
 	a.background(p, searchTimeout, func(ctx context.Context) func(*App) {
-		order, err := kernel.RankNames(ctx, query, candidates)
+		var (
+			order []int
+			err   error
+		)
+		if ranker, ok := kernel.(interface {
+			RankSymbolNames(context.Context, string, []core.RankCandidate) ([]int, error)
+		}); ok {
+			order, err = ranker.RankSymbolNames(ctx, query, candidates)
+		} else {
+			order, err = kernel.RankNames(ctx, query, candidates)
+		}
 		return func(a *App) {
 			if st.generation != generation || st.rankRevision != rankRevision {
 				return

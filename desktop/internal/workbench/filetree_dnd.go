@@ -122,6 +122,7 @@ func (a *App) treePaste(p *project, n *treeNode) {
 	}
 	language := a.language()
 	var failed error
+	var relocatedMoves []buildRootMove
 	for _, rel := range clip.paths {
 		src := filepath.Join(p.root, filepath.FromSlash(rel))
 		name := filepath.Base(filepath.FromSlash(rel))
@@ -142,7 +143,9 @@ func (a *App) treePaste(p *project, n *treeNode) {
 			} else {
 				a.moveOpenDocuments(p, src, dst)
 				if dstRel, rerr := filepath.Rel(p.root, dst); rerr == nil {
-					a.relocateDirectoryRules(p, rel, filepath.ToSlash(dstRel))
+					dstSlash := filepath.ToSlash(dstRel)
+					a.relocateDirectoryRules(p, rel, dstSlash)
+					relocatedMoves = append(relocatedMoves, buildRootMove{from: rel, to: dstSlash})
 				}
 			}
 			continue
@@ -151,6 +154,9 @@ func (a *App) treePaste(p *project, n *treeNode) {
 		if err := copyTreeEntry(src, dst); err != nil {
 			failed = err
 		}
+	}
+	if len(relocatedMoves) > 0 {
+		a.relocateBuildLinkedRootsBatch(p, relocatedMoves)
 	}
 	if clip.cut {
 		p.tree.clip = treeClipboard{}

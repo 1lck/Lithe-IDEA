@@ -30,7 +30,7 @@ VIVA_VERSION="$(go -C "$ROOT_DIR/desktop" list -m -f '{{if .Replace}}{{.Replace.
 # This versioned host-tool cache is writable build state owned by the worktree; it remains until the
 # worktree or .artifacts/desktop/tools is removed. Viva uses it only while packaging or signing a
 # feed; it is never copied into the app bundle or installed app, so it cannot affect code signing or
-# Sparkle delta inputs.
+# the base of an update patch.
 if [[ -n "$VIVA_VERSION" ]]; then
     VIVA_BIN_DIR="$ROOT_DIR/.artifacts/desktop/tools/viva-$VIVA_VERSION"
 else

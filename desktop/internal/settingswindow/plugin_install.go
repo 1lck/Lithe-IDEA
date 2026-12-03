@@ -20,7 +20,12 @@ import (
 
 // PluginInstallFeedback is tied to the settings window that started the request.
 type PluginInstallFeedback struct {
+	// Context bounds the active install or review flow.
 	Context context.Context
+	// ReuseInstalledApproval allows a marketplace update from the same index URL
+	// whose permissions and program declarations match the currently installed
+	// version's approval to reuse that approval without prompting again.
+	ReuseInstalledApproval bool
 	// Progress and Preparing publish transport progress and the local I/O stage.
 	Progress  func(marketplace.ArchiveProgress)
 	Preparing func()
@@ -154,6 +159,7 @@ func (w *window) dismissPluginInstall() {
 		dialog.cancel()
 		w.install = nil
 	}
+	w.dismissUpdateAll()
 }
 
 func (w *window) pluginInstallModal(c ui.C) {
@@ -209,55 +215,9 @@ func (w *window) pluginInstallModal(c ui.C) {
 						ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.runtimeFailureHelp"))
 					}
 				case review != nil && !committing:
-					ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.reviewConsent"))
-					shown := *review
-					if len(review.programs) > 0 {
-						label := i18n.SharedFormat(language, "desktop.marketplace.programDetails", map[string]string{"count": strconv.Itoa(len(review.programs))})
-						if ui.Button(c, label).Outline().Clicked() {
-							dialog.expanded = !dialog.expanded
-						}
-						if !dialog.expanded {
-							shown.programs = nil
-						}
-					}
-					pluginInstallReviewBody(c, language, &dialog.details, &shown)
+					renderPluginInstallReviewConsent(c, language, &dialog.expanded, &dialog.details, review)
 				default:
-					label := i18n.Shared(language, "native.loading")
-					determinate := false
-					var fraction float32
-					switch {
-					case preparingRuntime:
-						label = RuntimeProgressText(language, *progress.runtime)
-						if progress.runtime.Phase == "downloading" && progress.runtime.Total > 0 {
-							determinate = true
-							fraction = float32(progress.runtime.Received) / float32(progress.runtime.Total)
-						}
-					case committing:
-						label = i18n.Shared(language, "settings.general.installing")
-					case progress != nil && progress.preparing:
-						label = i18n.Shared(language, "desktop.marketplace.verifying")
-					case progress != nil && progress.Total > 0:
-						label = i18n.SharedFormat(language, "desktop.marketplace.downloadProgress", map[string]string{
-							"received": fmt.Sprintf("%.1f", float64(progress.Received)/(1<<20)),
-							"total":    fmt.Sprintf("%.1f", float64(progress.Total)/(1<<20)),
-						})
-						determinate = true
-						fraction = float32(progress.Received) / float32(progress.Total)
-					case progress != nil:
-						label = i18n.SharedFormat(language, "desktop.marketplace.downloadReceived", map[string]string{
-							"received": fmt.Sprintf("%.1f", float64(progress.Received)/(1<<20)),
-						})
-					case dialog.marketplace:
-						label = i18n.Shared(language, "desktop.marketplace.connecting")
-					}
-					ui.Column(c).FillWidth().Gap(8).Children(func() {
-						ui.Text(c, label)
-						if determinate {
-							ui.Progress(c, fraction).FillWidth()
-						} else {
-							ui.Progress(c, 0).Indeterminate().FillWidth()
-						}
-					})
+					renderPluginInstallProgress(c, language, progress, committing, dialog.marketplace)
 				}
 			})
 		}, func() {
@@ -302,6 +262,60 @@ func (w *window) pluginInstallModal(c ui.C) {
 	case closed || cancelled:
 		c.After(w.dismissPluginInstall)
 	}
+}
+
+func renderPluginInstallProgress(c ui.C, language i18n.Language, progress *pluginInstallProgress, committing, fromMarketplace bool) {
+	label := i18n.Shared(language, "native.loading")
+	determinate := false
+	var fraction float32
+	switch {
+	case progress != nil && progress.runtime != nil:
+		label = RuntimeProgressText(language, *progress.runtime)
+		if progress.runtime.Phase == "downloading" && progress.runtime.Total > 0 {
+			determinate = true
+			fraction = float32(progress.runtime.Received) / float32(progress.runtime.Total)
+		}
+	case committing:
+		label = i18n.Shared(language, "settings.general.installing")
+	case progress != nil && progress.preparing:
+		label = i18n.Shared(language, "desktop.marketplace.verifying")
+	case progress != nil && progress.Total > 0:
+		label = i18n.SharedFormat(language, "desktop.marketplace.downloadProgress", map[string]string{
+			"received": fmt.Sprintf("%.1f", float64(progress.Received)/(1<<20)),
+			"total":    fmt.Sprintf("%.1f", float64(progress.Total)/(1<<20)),
+		})
+		determinate = true
+		fraction = float32(progress.Received) / float32(progress.Total)
+	case progress != nil:
+		label = i18n.SharedFormat(language, "desktop.marketplace.downloadReceived", map[string]string{
+			"received": fmt.Sprintf("%.1f", float64(progress.Received)/(1<<20)),
+		})
+	case fromMarketplace:
+		label = i18n.Shared(language, "desktop.marketplace.connecting")
+	}
+	ui.Column(c).FillWidth().Gap(8).Children(func() {
+		ui.Text(c, label)
+		if determinate {
+			ui.Progress(c, fraction).FillWidth()
+		} else {
+			ui.Progress(c, 0).Indeterminate().FillWidth()
+		}
+	})
+}
+
+func renderPluginInstallReviewConsent(c ui.C, language i18n.Language, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
+	ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.reviewConsent"))
+	shown := *review
+	if len(review.programs) > 0 {
+		label := i18n.SharedFormat(language, "desktop.marketplace.programDetails", map[string]string{"count": strconv.Itoa(len(review.programs))})
+		if ui.Button(c, label).Outline().Clicked() {
+			*expanded = !*expanded
+		}
+		if !*expanded {
+			shown.programs = nil
+		}
+	}
+	pluginInstallReviewBody(c, language, details, &shown)
 }
 
 // RuntimeProgressText formats preparation progress for installation and startup UI.

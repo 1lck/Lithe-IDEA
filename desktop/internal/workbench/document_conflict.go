@@ -17,13 +17,11 @@ import (
 // notice is declared where the group shows the file (see documentConflict).
 type conflictBanner struct{}
 
-// The sizes of the notice: the rules above and below, the padding, the gap between the message
-// and its actions, and the height of a line of text.
+// The sizes of the notice: the padding, the gap between the message and its actions, the icon,
+// and the most rows the message takes.
 const (
-	conflictRules   = 2
 	conflictPadY    = 10
 	conflictGap     = 8
-	conflictLine    = 18
 	conflictPadX    = 12
 	conflictIcon    = 16
 	conflictMaxRows = 3

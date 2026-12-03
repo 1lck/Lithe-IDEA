@@ -262,22 +262,18 @@ func daySlots(rows []agents.Summary, from, until int64, now time.Time) []slot {
 			first = row.Key.Date
 		}
 	}
-	midnight := func(at time.Time) time.Time {
-		y, mo, d := at.Date()
-		return time.Date(y, mo, d, 0, 0, 0, 0, location)
-	}
-	today := midnight(now)
+	today := civilDate(now)
 	start, last := today, today
 	switch {
 	case from > 0:
-		start = midnight(time.UnixMilli(from).In(location))
+		start = civilDate(time.UnixMilli(from).In(location))
 	case first != "":
-		if parsed, err := time.ParseInLocation("2006-01-02", first, location); err == nil {
+		if parsed, err := time.Parse(time.DateOnly, first); err == nil {
 			start = parsed
 		}
 	}
 	if until > 0 {
-		if end := midnight(time.UnixMilli(until - 1).In(location)); end.Before(last) {
+		if end := civilDate(time.UnixMilli(until - 1).In(location)); end.Before(last) {
 			last = end
 		}
 	}
@@ -290,8 +286,7 @@ func daySlots(rows []agents.Summary, from, until int64, now time.Time) []slot {
 		days = append(days, day{start: at, groups: groupsOf(byDate[at.Format("2006-01-02")])})
 	}
 	number := func(at time.Time) float32 {
-		y, mo, d := at.Date()
-		return float32(time.Date(y, mo, d, 0, 0, 0, 0, time.UTC).Unix() / 86400)
+		return float32(at.Unix() / 86400)
 	}
 	out := make([]slot, 0, len(days))
 	if len(days) <= weeklyAfterDays {

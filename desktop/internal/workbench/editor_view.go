@@ -98,6 +98,9 @@ func (a *App) editorGroup(c ui.C, id string) ui.Box {
 		if doc != nil && doc.conflicted {
 			a.documentConflict(c, doc)
 		}
+		if doc != nil && p.remote == nil && !p.safeMode() {
+			a.buildLinkBanner(c.Part("buildLink"), p, doc)
+		}
 		if doc != nil {
 			a.editorFindBar(c, p, doc)
 		}

@@ -17,7 +17,7 @@ import (
 // has the runtime write it to a file of this session, .crash/<session name> in the default log
 // directory. That directory is the platform's writable per-user location the store already owns
 // (see DefaultDir), never the application bundle or installation directory, so the file affects
-// neither the code signature nor the base of a Sparkle delta update.
+// neither the code signature nor the base of an update patch.
 //
 // The file is empty while the session runs, and Close removes it. A file an earlier process left
 // behind is therefore either the crash report the runtime wrote, or empty because the process

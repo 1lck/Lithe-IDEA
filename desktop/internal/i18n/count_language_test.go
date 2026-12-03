@@ -261,6 +261,8 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.branch.deleteManyFailed":                    true, // len(results) > 1
 		"desktop.branch.deleteManyTitle":                     true, // len(b.deleting) > 1
 		"desktop.branch.deletedMany":                         true, // len(results) > 1
+		"desktop.build.addProjectsBatch":                     true, // build_linked_roots.go: len(g.roots) > 1
+		"desktop.build.unlinkProjectsBatch":                  true, // build_linked_roots.go: len(g.roots) > 1
 		"desktop.buildSettings.debuggerCount":                true, // build_style.go: n == 1 -> debuggerCountOne
 		"desktop.buildSettings.directoryDebuggers":           true, // build_style.go: n == 1 -> directoryDebuggersOne
 		"desktop.buildSettings.directoryDebuggersCustomized": true, // build_style.go: n == 1 -> directoryDebuggersOneCustomized

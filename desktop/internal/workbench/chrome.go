@@ -63,7 +63,6 @@ const (
 	// chromeMenuRecents recent projects besides the open one.
 	chromeMenuWidth     = 320
 	chromeMenuMaxHeight = 520
-	chromeMenuRadius    = 8
 	chromeMenuOffset    = 4
 	chromeMenuRecents   = 10
 	// chromeMenuAvatar is the side of a project's badge in the menu, chromeMenuProject the

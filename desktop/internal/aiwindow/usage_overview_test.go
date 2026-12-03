@@ -86,7 +86,7 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 	// Nothing is recorded in the future: a range past today ends today, and runs on from now.
 	m.setCustomRange(novDay(27), novDay(30).AddDate(0, 0, 5))
 	settle(t, m)
-	if u.custom.from != novDay(27) || u.custom.to != novDay(29) {
+	if u.custom.from != civilDate(novDay(27)) || u.custom.to != civilDate(novDay(29)) {
 		t.Fatalf("custom = %v..%v", u.custom.from, u.custom.to)
 	}
 	if from, until := m.bounds(testNow); from != novDay(27).UnixMilli() || until != 0 {
@@ -94,7 +94,7 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 	}
 	m.setCustomRange(novDay(30), novDay(31))
 	settle(t, m)
-	if u.custom.from != novDay(29) || u.custom.to != novDay(29) {
+	if u.custom.from != civilDate(novDay(29)) || u.custom.to != civilDate(novDay(29)) {
 		t.Fatalf("a range after today = %v..%v", u.custom.from, u.custom.to)
 	}
 

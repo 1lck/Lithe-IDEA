@@ -13,7 +13,7 @@ import (
 // user preference directory. It is owned by this machine's user, created on the first decision
 // and only ever replaced whole, atomically, against the bytes it was read from. It is never written
 // to a host, a workspace, the app bundle or the installation directory, so it does not affect code
-// signing or Sparkle delta updates, and it is not copied across worktrees. Decisions are keyed by
+// signing or update patches, and it is not copied across worktrees. Decisions are keyed by
 // Core on the connection's target and the workspace's real path on the host, and never apply to
 // local workspaces.
 

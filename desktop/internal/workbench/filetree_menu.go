@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
@@ -170,6 +171,32 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 		if autoGit {
 			if on := p.indexing.gitIgnore; menu.Item(i18n.Shared(language, "indexing.autoGit")).Checked(on).Clicked() {
 				c.After(func() { a.setGitIgnoreIndexing(p, !on) })
+			}
+		}
+		if !n.dir && p.remote == nil && p.build.loaded {
+			if actions := p.build.fileLinkActions(n.path); len(actions) > 0 {
+				menu.Separator()
+				busy := p.build.loading || p.build.optionSaving
+				for _, act := range actions {
+					act := act
+					if act.unlink {
+						label := i18n.SharedFormat(language, "desktop.build.unlinkProject", map[string]string{"name": act.displayName})
+						if menu.Item(label).Disabled(busy).Clicked() {
+							c.After(func() {
+								a.performed("build.project.unlink", surfaceContextMenu)
+								a.editBuildLinkedRoot(p, act.systemID, act.displayName, act.root, core.BuildLinkedRootsActionUnlink)
+							})
+						}
+					} else {
+						label := i18n.SharedFormat(language, "desktop.build.addProject", map[string]string{"name": act.displayName})
+						if menu.Item(label).Icon(a.actionIcon(actionicons.Add)).Disabled(busy).Clicked() {
+							c.After(func() {
+								a.performed("build.project.link", surfaceContextMenu)
+								a.editBuildLinkedRoot(p, act.systemID, act.displayName, act.root, core.BuildLinkedRootsActionLink)
+							})
+						}
+					}
+				}
 			}
 		}
 	})
@@ -519,6 +546,7 @@ func (a *App) commitTreeMove(p *project, from, to string) {
 					a.renamedLocalHistory(p, source, entry.FullPath, before, historyByUser)
 					a.moveOpenDocuments(p, source, entry.FullPath)
 					a.relocateDirectoryRules(p, from, entry.Path)
+					a.relocateBuildLinkedRoots(p, from, entry.Path)
 					a.listTree(p, treeDir(p, source))
 					if !rename {
 						a.listTree(p, treeDir(p, entry.FullPath))
@@ -648,16 +676,16 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 		for _, item := range builtinRoles {
 			role := item.role
 			checked := hasMeta && entry.Role == role
-			if sub.Item(item.label).Icon(directoryIcon(item.icon, a.colors.Dark)).Checked(checked).Clicked() {
+			if sub.Item(item.label).Icon(fileicons.ForDirectoryIconName(item.icon, a.colors.Dark)).Checked(checked).Clicked() {
 				c.After(func() { a.setDirectoryRole(p, n.path, role) })
 			}
 		}
 		if canCancelExclusion {
-			if sub.Item(i18n.Shared(language, "indexing.cancelExclusion")).Icon(directoryIcon("excluded", a.colors.Dark)).Checked(true).Clicked() {
+			if sub.Item(i18n.Shared(language, "indexing.cancelExclusion")).Icon(fileicons.ForDirectoryIconName("excluded", a.colors.Dark)).Checked(true).Clicked() {
 				c.After(func() { a.excludeFromSearch(p, n.path, true) })
 			}
 		} else {
-			if sub.Item(i18n.Shared(language, "desktop.directoryMarks.role.excluded")).Icon(directoryIcon("excluded", a.colors.Dark)).Clicked() {
+			if sub.Item(i18n.Shared(language, "desktop.directoryMarks.role.excluded")).Icon(fileicons.ForDirectoryIconName("excluded", a.colors.Dark)).Clicked() {
 				c.After(func() { a.excludeFromSearch(p, n.path, false) })
 			}
 		}
@@ -680,7 +708,7 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 			for _, pt := range pluginTypes {
 				pluginTypeID := pt.ID
 				checked := hasMeta && entry.Role == pluginTypeID
-				if sub.Item(pt.Name).Icon(directoryIcon(pt.Icon, a.colors.Dark)).Checked(checked).Clicked() {
+				if sub.Item(pt.Name).Icon(fileicons.ForDirectoryIconName(pt.Icon, a.colors.Dark)).Checked(checked).Clicked() {
 					c.After(func() { a.setDirectoryRole(p, n.path, pluginTypeID) })
 				}
 			}

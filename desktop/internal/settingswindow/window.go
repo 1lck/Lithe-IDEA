@@ -34,8 +34,7 @@ const (
 	// chevronSlot is the room a group's chevron takes in front of a row, which is the column
 	// Viva's Tree gives its own chevrons; the rows that are not groups keep it empty so every
 	// tile lines up.
-	chevronSlot  = 24
-	chevronGlyph = 12
+	chevronSlot = 24
 	// tileSize is the rounded square in front of a top-level row, tileGlyph the white glyph
 	// in it, and tileGap the space between the tile and the title.
 	tileSize   = 20
@@ -114,6 +113,7 @@ type window struct {
 	market      *marketplaceState
 	marketIcons marketplaceIcons
 	install     *pluginInstallDialog
+	updateAll   *pluginUpdateAllDialog
 	// commands is the Installed tab's check of the commands plugins need and the dialog that
 	// installs them (command_install.go).
 	commands *commandInstalls
@@ -459,6 +459,7 @@ func (w *window) wake() {
 	if w.raised.Swap(false) {
 		w.marketRecheck = true
 	}
+	w.wakeUpdateAll()
 }
 
 // watchSystem makes the window repaint when the system switches between its light and dark

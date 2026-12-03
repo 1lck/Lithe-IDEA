@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,17 +186,27 @@ func TestAutoDownloadFallsBackToAlternateMirror(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Both mirrors list the same version, so the race keeps whichever answers first. GitHub's
+	// first check, the one in the race, answers only once the race has cancelled it: CNB always
+	// wins, and the download looks GitHub up again when CNB's archive fails.
+	var ghChecks atomic.Int32
 	sources := map[string]updateSource{
 		buildinfo.FeedURLForSource(buildinfo.ChannelStable, buildinfo.DownloadSourceCNB): &gatedUpdateSource{
 			feed:        updateFeed("0.8.0"),
 			downloadErr: errors.New("cnb download failed"),
 		},
 		buildinfo.DefaultFeedURL(buildinfo.ChannelStable): &gatedUpdateSource{
-			feed:    updateFeed("0.8.0"),
 			archive: ghArchive,
+			onCheck: func(ctx context.Context) (*appupdate.Feed, error) {
+				if ghChecks.Add(1) == 1 {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return updateFeed("0.8.0"), nil
+			},
 		},
 	}
-	h, logger := setupMirrorRaceHarness(t, buildinfo.ChannelStable, "0.7.0", 5*time.Second, sources)
+	h, logger := setupMirrorRaceHarness(t, buildinfo.ChannelStable, "0.7.0", -1, sources)
 	fakeInst := installFakes(t)
 
 	h.app.checkForUpdates(true)

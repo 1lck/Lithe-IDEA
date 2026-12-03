@@ -77,7 +77,7 @@ Lithe 的目标是 macOS 与 Windows 能力对齐。必须选下面一项：
 单平台 feat 必须提交跟进 Issue，不能只在本 PR 里口头说明“以后补”。Issue 用“功能建议”模板，
 “目标平台”选未实现的那一端，写清当前缺口和期望行为，流程见 `submit-lithe-issue` Skill。
 可共享的逻辑即使只有一端上线，也必须先在 Rust Core 实现并补齐共享契约和 fixture，
-不得先写在 Swift 或 TypeScript 里再“以后迁移”（见下方“逻辑归属”）。
+不得先写在 Go 平台层里再“以后迁移”（见下方“逻辑归属”）。
 -->
 
 ## 类型专属：fix
