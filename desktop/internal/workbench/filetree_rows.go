@@ -30,7 +30,7 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 	var walk func(*treeNode)
 	walk = func(n *treeNode) {
 		order = append(order, n)
-		nodes = append(nodes, core.ProjectTreeNode{Path: n.path, Depth: n.depth, Open: n.dir && n.expanded})
+		nodes = append(nodes, core.ProjectTreeNode{Path: n.path, Depth: n.depth, Open: n.dir && n.expanded, Folder: n.dir, Listed: n.listed, Alone: p.keepsOwnRow(n)})
 		for _, child := range n.children {
 			walk(child)
 		}
@@ -38,7 +38,7 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 	walk(t.root)
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
-	result, err := a.kernel.ProjectTreeRows(ctx, core.ProjectTreeQuery{Nodes: nodes, Selection: t.selection(), Top: top})
+	result, err := a.kernel.ProjectTreeRows(ctx, core.ProjectTreeQuery{Nodes: nodes, Selection: t.selection(), Top: top, Compact: a.compactFolders()})
 	if err != nil {
 		a.operationFailed("project_tree_rows", err)
 		a.notifyError(a.text.Errors.Core(err.Error()))
@@ -48,12 +48,19 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 	for _, i := range result.Rows {
 		t.rows = append(t.rows, order[i])
 	}
+	list, closed := t.adoptHeads(order, result)
 	t.adopt(result.Selection, result.Targets)
 	if result.TopRow != nil {
 		t.view.ScrollTo(*result.TopRow, ui.ListStart)
 	}
 	t.measureDirty = true
 	a.refreshDirectoryPresentation(p)
+	if closed {
+		a.pruneTreeWatches(p)
+	}
+	if len(list) > 0 {
+		a.listTree(p, list...)
+	}
 	return result.SelectionMoved
 }
 

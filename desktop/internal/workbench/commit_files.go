@@ -52,6 +52,9 @@ type commitFileRow struct {
 	kind                 commitRowKind
 	section, file, depth int
 	dir                  string
+	// label is what a folder row shows: its name, or the names of a compact chain joined by
+	// "/" (filetree_compact.go).
+	label string
 	// end is the first row after this header's descendants.
 	end int
 }
@@ -110,7 +113,7 @@ func (a *App) prepareCommitFiles(p *project) {
 		data.buildRows(nil)
 		return
 	}
-	kernel := a.kernel
+	kernel, compact := a.kernel, a.compactFolders()
 	f.cancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		groups := make([][]core.GitChangedFolder, len(data.sections))
 		var err error
@@ -123,7 +126,7 @@ func (a *App) prepareCommitFiles(p *project) {
 				// A summarized untracked directory is itself an actionable Git row.
 				paths[j] = strings.TrimSuffix(change.Path, "/")
 			}
-			if groups[i], err = kernel.GitChangedFileGroups(ctx, paths); err != nil {
+			if groups[i], err = kernel.GitChangedFolderTree(ctx, paths, compact); err != nil {
 				break
 			}
 		}
@@ -211,44 +214,45 @@ func (d *commitFileData) buildRows(groups [][]core.GitChangedFolder) {
 	}
 }
 
-// Core orders folders and their direct files. Insert the intermediate folder rows as
-// well, so collapsing src hides src/app even if src has no directly changed files.
-func (d *commitFileData) appendFolders(section int, groups []core.GitChangedFolder) {
-	type node struct {
-		dir      string
-		children []*node
-		files    []int
+// appendFolders lays out the folder tree Core listed (git.changedFileGroups with nest): every
+// folder above a changed file, intermediate ones too, so collapsing src hides src/app even if
+// src has no directly changed files, in order with the depth and label of its row. A folder's
+// own files follow the folders inside it, and the files at the top of the repository come last.
+func (d *commitFileData) appendFolders(section int, folders []core.GitChangedFolder) {
+	type open struct {
+		row, depth int
+		files      []int
 	}
-	root := &node{}
-	nodes := map[string]*node{"": root}
-	var folder func(string) *node
-	folder = func(dir string) *node {
-		if found := nodes[dir]; found != nil {
-			return found
-		}
-		parentPath, _ := path.Split(dir)
-		parent := folder(strings.TrimSuffix(parentPath, "/"))
-		n := &node{dir: dir}
-		parent.children = append(parent.children, n)
-		nodes[dir] = n
-		return n
-	}
-	for _, group := range groups {
-		folder(group.Path).files = group.Files
-	}
-	var appendChildren func(*node, int)
-	appendChildren = func(n *node, depth int) {
-		for _, child := range n.children {
-			i := len(d.rows)
-			d.rows = append(d.rows, commitFileRow{kind: commitFolder, section: section, dir: child.dir, depth: depth})
-			appendChildren(child, depth+1)
-			d.rows[i].end = len(d.rows)
-		}
-		for _, file := range n.files {
-			d.rows = append(d.rows, commitFileRow{kind: commitFileLeaf, section: section, file: file, depth: depth})
+	var stack []open
+	var top []int
+	// closeTo ends the open folders at depth or deeper: their files follow their folders.
+	closeTo := func(depth int) {
+		for len(stack) > 0 && stack[len(stack)-1].depth >= depth {
+			folder := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for _, file := range folder.files {
+				d.rows = append(d.rows, commitFileRow{kind: commitFileLeaf, section: section, file: file, depth: folder.depth + 1})
+			}
+			d.rows[folder.row].end = len(d.rows)
 		}
 	}
-	appendChildren(root, 0)
+	for _, folder := range folders {
+		if folder.Path == "" {
+			top = folder.Files
+			continue
+		}
+		closeTo(folder.Depth)
+		label := folder.Label
+		if label == "" {
+			label = path.Base(folder.Path)
+		}
+		stack = append(stack, open{row: len(d.rows), depth: folder.Depth, files: folder.Files})
+		d.rows = append(d.rows, commitFileRow{kind: commitFolder, section: section, dir: folder.Path, depth: folder.Depth, label: label})
+	}
+	closeTo(0)
+	for _, file := range top {
+		d.rows = append(d.rows, commitFileRow{kind: commitFileLeaf, section: section, file: file})
+	}
 }
 
 func (f *commitFiles) collect(p *project) {

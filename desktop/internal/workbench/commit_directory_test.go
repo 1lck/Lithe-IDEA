@@ -81,13 +81,14 @@ func TestCommitDirectoryView(t *testing.T) {
 		t.Fatalf("changed.txt did not regain its navigation position: %v", d.files)
 	}
 	h.clickNamed(h.shared("git.diff.previousFile"))
-	fold := i18n.SharedFormat(h.app.language(), "git.log.collapse", map[string]string{"name": "src"})
+	// src holds only app, so compact folders, on by default, show them on one row src/app.
+	fold := i18n.SharedFormat(h.app.language(), "git.log.collapse", map[string]string{"name": "src/app"})
 	h.clickNamed(fold)
 	if _, ok := h.findPageHit("src/app/main.go"); ok {
-		t.Fatal("collapsed src still shows main.go")
+		t.Fatal("collapsed src/app still shows main.go")
 	}
 	h.pageHit("tests/main.go")
-	h.clickNamed(i18n.SharedFormat(h.app.language(), "git.log.expand", map[string]string{"name": "src"}))
+	h.clickNamed(i18n.SharedFormat(h.app.language(), "git.log.expand", map[string]string{"name": "src/app"}))
 	h.clickNamed(h.app.text.Commit.UnstageFile("src/app/main.go"))
 	if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != "tests/main.go" {
 		t.Fatalf("staged paths after clicking the src file = %q", got)
@@ -104,6 +105,19 @@ func TestCommitDirectoryView(t *testing.T) {
 	if _, err := h.app.store.Load(settingsFile, &stored); err != nil || stored["gitChangesFolderView"] != true {
 		t.Fatalf("persisted directory view = %v, error = %v", stored["gitChangesFolderView"], err)
 	}
+	h.clickNamed(h.shared("git.viewOptions"))
+	h.clickNamed(h.shared("desktop.files.compactFolders"))
+	srcFold := i18n.SharedFormat(h.app.language(), "git.log.collapse", map[string]string{"name": "src"})
+	awaitDocumentState(t, h, func() bool { _, ok := h.findPageHit(srcFold); return ok })
+	h.pageHit(fold)
+	stored = nil
+	if _, err := h.app.store.Load(settingsFile, &stored); err != nil || stored["disableCompactFolders"] != true {
+		t.Fatalf("persisted compact folders off = %v, error = %v", stored["disableCompactFolders"], err)
+	}
+	h.clickNamed(h.shared("git.viewOptions"))
+	h.clickNamed(h.shared("desktop.files.compactFolders"))
+	awaitDocumentState(t, h, func() bool { _, ok := h.findPageHit(srcFold); return !ok })
+	h.pageHit(fold)
 	h.clickNamed(h.shared("git.viewOptions"))
 	h.clickNamed(h.shared("git.flatList"))
 	h.pageHit("tests/main.go")

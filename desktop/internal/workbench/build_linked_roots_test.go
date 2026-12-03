@@ -99,6 +99,27 @@ func projectTreeRowBounds(t *testing.T, h *harness, p *project, relPath string) 
 	return gfx.Rect{}
 }
 
+// buildWindowLabelBounds is where value is painted outside the project tree's rows, whose
+// compact folder rows can show the same path, such as nested/sub.
+func buildWindowLabelBounds(h *harness, p *project, value string) gfx.Rect {
+	snapshot := h.driver.Snapshot()
+	inTreeRow := func(b gfx.Rect) bool {
+		x, y := b.X+b.Width/2, b.Y+b.Height/2
+		for _, hit := range snapshot.Hits {
+			if _, ok := p.tree.rowRefs[hit.ID]; ok && x >= hit.Bounds.X && x < hit.Bounds.Right() && y >= hit.Bounds.Y && y < hit.Bounds.Bottom() {
+				return true
+			}
+		}
+		return false
+	}
+	for _, label := range snapshot.Labels {
+		if label.Value == value && !inTreeRow(label.Bounds) {
+			return label.Bounds
+		}
+	}
+	return gfx.Rect{}
+}
+
 func rightClickProjectTreePath(t *testing.T, h *harness, p *project, relPath string) {
 	t.Helper()
 	bounds := projectTreeRowBounds(t, h, p, relPath)
@@ -171,7 +192,7 @@ func TestBuildLinkedRootsAddAndUnlinkFromProjectTreeAndBuildWindow(t *testing.T)
 
 	// Right-clicking the linked instance group row in the Build window unlinks it.
 	h.settle()
-	detailBounds := h.labelBounds("nested/sub")
+	detailBounds := buildWindowLabelBounds(h, p, "nested/sub")
 	if detailBounds.Width == 0 || detailBounds.Height == 0 {
 		t.Fatal("linked instance detail label nested/sub not visible in Build window")
 	}

@@ -129,6 +129,14 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 			if menu.Item(i18n.Shared(lang, "git.flatList")).Chosen(!grouped).Clicked() && grouped {
 				c.After(func() { a.setCommitDirectoryView(false) })
 			}
+			menu.Separator()
+			compact := a.compactFolders()
+			if menu.Item(i18n.Shared(lang, "desktop.files.compactFolders")).Checked(compact).Disabled(!grouped).Clicked() {
+				c.After(func() {
+					a.performed("workspace.tree.compactFolders", surfaceMenu)
+					a.setCompactFolders(!compact)
+				})
+			}
 		})
 		ui.Spacer(c)
 		if branch := p.git.branch(); branch != "" {

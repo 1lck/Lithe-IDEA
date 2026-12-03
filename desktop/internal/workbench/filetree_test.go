@@ -1219,7 +1219,9 @@ func TestProjectTreeRootIsVisibleAndCollapsible(t *testing.T) {
 
 func TestProjectTreeStylesLoadedBuildModuleRoots(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ModuleWorkspace")
-	writeTreeFiles(t, root, "common/src/file.txt", "docs/guide.txt", "module-a/file.txt", "module-b/file.txt")
+	// common holds a file beside src, so it keeps a row of its own whether or not it is a
+	// module root and compact folders do not join it to src.
+	writeTreeFiles(t, root, "common/README.md", "common/src/file.txt", "docs/guide.txt", "module-a/file.txt", "module-b/file.txt")
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	p := h.openTree(t, root)
 	h.click(center(h.treeRowHit("common").Bounds))
