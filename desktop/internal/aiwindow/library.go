@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,11 @@ type libraryModel struct {
 	filter libraryFilter
 	// toasts are the toasts of changes that succeeded and wait for the next read of the library.
 	toasts []writtenToast
+	// pick is what the user selected on the item tabs, for the batch buttons.
+	pick libraryPick
+	// foundDetail says, by tab and group key, that an item agents hold outside the library shows
+	// each agent's own copy under its row.
+	foundDetail map[string]bool
 
 	server  serverDialog
 	hook    hookDialog
@@ -99,6 +105,8 @@ type serverDialog struct {
 	transport          int
 	command, args, url string
 	problem            string
+	// give are the keys of the agents a new server is also turned on for once it is saved.
+	give map[string]bool
 }
 
 // hookDialog edits a library hook: a new one, or the one of ID editing.
@@ -118,6 +126,7 @@ type confirmDialog struct {
 
 func (l *libraryModel) init() {
 	l.pending = map[string]int{}
+	l.foundDetail = map[string]bool{}
 	l.draft = draftOf(agents.LibraryInstructions{})
 }
 
@@ -319,6 +328,7 @@ func (m *Model) loadLibrary() {
 		l.finish(err)
 		if err == nil {
 			l.view = view
+			l.prunePick()
 			if !dirty {
 				l.draft = draftOf(view.Library.Instructions)
 			}
@@ -417,14 +427,24 @@ func (m *Model) apply(agent, item string, change agents.LibraryChange) {
 // button asks: put the item in every agent that lacks it, or take it out of all of them. The
 // first failure stops the rest; the library read after it shows where each agent stands.
 func (m *Model) applyAll(item string, changes []agentChange) {
+	m.applyMany([]string{item}, changes, "aiWindow.library.applyAll")
+}
+
+// applyMany makes the changes of several items, one after the other, with items marked busy. The
+// toast names each agent changed once; action is what the host's log records.
+func (m *Model) applyMany(items []string, changes []agentChange, action string) {
 	if len(changes) == 0 {
 		return
 	}
-	names := make([]string, len(changes))
-	for i, change := range changes {
-		names[i] = m.agentName(change.agent)
+	var names []string
+	seen := map[string]bool{}
+	for _, change := range changes {
+		if !seen[change.agent] {
+			seen[change.agent] = true
+			names = append(names, m.agentName(change.agent))
+		}
 	}
-	m.change("agentLibrary.apply", []string{item}, func(ctx context.Context, source Source) error {
+	m.change("agentLibrary.apply", items, func(ctx context.Context, source Source) error {
 		for _, change := range changes {
 			if _, err := source.ApplyLibrary(ctx, change.agent, change.change); err != nil {
 				return err
@@ -433,7 +453,7 @@ func (m *Model) applyAll(item string, changes []agentChange) {
 		return nil
 	}, func(err error) {
 		if err == nil {
-			m.record("aiWindow.library.applyAll")
+			m.record(action)
 			m.libraryWritten(i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{
 				"agents": strings.Join(names, i18n.Shared(m.lang(), "desktop.aiWindow.library.separator")),
 			}))
@@ -486,33 +506,43 @@ func (m *Model) allChanges(category itemCategory, name string, states map[string
 	if len(off) > 0 {
 		keys, put = off, true
 	}
-	var change agents.LibraryChange
-	switch category {
-	case categorySkills:
-		change = agents.LibraryChange{Category: "skills", Op: "unlink", Name: name}
-		if put {
-			change.Op = "link"
-		}
-	case categoryHooks:
-		change = agents.LibraryChange{Category: "hooks", Op: "put", ID: name}
-		if !put {
-			hook, ok := l.libraryHook(name)
-			if !ok {
-				return nil
-			}
-			change = agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}
-		}
-	default:
-		change = agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}
-		if put {
-			change.Op = "put"
-		}
+	change, ok := l.itemChange(category, name, put)
+	if !ok {
+		return nil
 	}
 	changes := make([]agentChange, len(keys))
 	for i, key := range keys {
 		changes[i] = agentChange{agent: key, change: change}
 	}
 	return changes
+}
+
+// itemChange is the change that puts the item of category named name (a hook's ID) in an agent's
+// files, or takes it out; ok is false for a hook the library no longer holds, which cannot be
+// taken out since its text is what the agent's file holds.
+func (l *libraryModel) itemChange(category itemCategory, name string, put bool) (agents.LibraryChange, bool) {
+	switch category {
+	case categorySkills:
+		change := agents.LibraryChange{Category: "skills", Op: "unlink", Name: name}
+		if put {
+			change.Op = "link"
+		}
+		return change, true
+	case categoryHooks:
+		if put {
+			return agents.LibraryChange{Category: "hooks", Op: "put", ID: name}, true
+		}
+		hook, ok := l.libraryHook(name)
+		if !ok {
+			return agents.LibraryChange{}, false
+		}
+		return agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}, true
+	}
+	change := agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}
+	if put {
+		change.Op = "put"
+	}
+	return change, true
 }
 
 // allOn says every usable agent has the item already, so the All button takes it out of them.
@@ -573,6 +603,7 @@ func agentsWith(states map[string]string, state string) []string {
 			keys = append(keys, key)
 		}
 	}
+	slices.Sort(keys)
 	return keys
 }
 
@@ -782,6 +813,11 @@ func (m *Model) saveServer() {
 	}
 	old := d.editing
 	on := agentsWith(l.view.States.MCPServers[old], agents.ItemOn)
+	// A new server goes into the agents the user ticked, as turning it on in the list would.
+	var give []string
+	if old == "" {
+		give = l.giveTargets(server.Name)
+	}
 	renamed := old != "" && old != server.Name
 	revision := l.view.Revision
 	d.open = false
@@ -799,6 +835,11 @@ func (m *Model) saveServer() {
 				return err
 			}
 		}
+		for _, key := range give {
+			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "put", Name: server.Name}); err != nil {
+				return err
+			}
+		}
 		return nil
 	}, func(err error) {
 		if err == nil {
@@ -811,20 +852,38 @@ func (m *Model) saveServer() {
 // removeServer takes the library's server of name out of the agents that have it, then out of the
 // library.
 func (m *Model) removeServer(name string) {
+	m.removeServers([]string{name}, "aiWindow.library.mcpServers.remove")
+}
+
+// removeServers takes the library's servers of names out of the agents that have them, then out of
+// the library, which one save does for all of them. action is what the host's log records.
+func (m *Model) removeServers(names []string, action string) {
 	l := &m.library
+	gone := make(map[string]bool, len(names))
+	for _, name := range names {
+		gone[name] = true
+	}
 	library := l.savedLibrary()
-	for i, server := range library.MCPServers {
-		if server.Name == name {
-			library.MCPServers = append(library.MCPServers[:i:i], library.MCPServers[i+1:]...)
-			break
+	kept := library.MCPServers[:0]
+	for _, server := range library.MCPServers {
+		if !gone[server.Name] {
+			kept = append(kept, server)
 		}
 	}
-	on := agentsWith(l.view.States.MCPServers[name], agents.ItemOn)
+	library.MCPServers = kept
+	var items []string
+	var removals []agentChange
+	for _, name := range names {
+		items = append(items, "server:"+name)
+		for _, key := range agentsWith(l.view.States.MCPServers[name], agents.ItemOn) {
+			removals = append(removals, agentChange{agent: key, change: agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}})
+		}
+	}
 	revision := l.view.Revision
 	l.server.open = false
-	m.change("agentLibrary.save", []string{"server:" + name}, func(ctx context.Context, source Source) error {
-		for _, key := range on {
-			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}); err != nil {
+	m.change("agentLibrary.save", items, func(ctx context.Context, source Source) error {
+		for _, removal := range removals {
+			if _, err := source.ApplyLibrary(ctx, removal.agent, removal.change); err != nil {
 				return err
 			}
 		}
@@ -832,7 +891,7 @@ func (m *Model) removeServer(name string) {
 		return err
 	}, func(err error) {
 		if err == nil {
-			m.record("aiWindow.library.mcpServers.remove")
+			m.record(action)
 			m.removedToast()
 		}
 	})
@@ -840,22 +899,44 @@ func (m *Model) removeServer(name string) {
 
 // bringServer copies a server an agent has into the library.
 func (m *Model) bringServer(found agents.AgentServer) {
+	m.bringServers([]agents.AgentServer{found}, "aiWindow.library.mcpServers.bringIn")
+}
+
+// bringServers copies the servers agents have into the library, which one save does for all of
+// them. A name the library already holds is left out. action is what the host's log records.
+func (m *Model) bringServers(found []agents.AgentServer, action string) {
 	l := &m.library
 	library := l.savedLibrary()
-	if len(library.MCPServers) >= maxLibraryItems {
+	taken := make(map[string]bool, len(library.MCPServers))
+	for _, server := range library.MCPServers {
+		taken[server.Name] = true
+	}
+	var items []string
+	for _, server := range found {
+		if taken[server.Name] {
+			continue
+		}
+		taken[server.Name] = true
+		items = append(items, "server:"+server.Name)
+		library.MCPServers = append(library.MCPServers, agents.LibraryServer{
+			Name: server.Name, Transport: server.Transport, Command: server.Command, Args: server.Args, URL: server.URL,
+		})
+	}
+	if len(items) == 0 {
+		return
+	}
+	if len(library.MCPServers) > maxLibraryItems {
 		l.notice = "agentLibrary.invalidLibrary"
 		return
 	}
-	library.MCPServers = append(library.MCPServers, agents.LibraryServer{
-		Name: found.Name, Transport: found.Transport, Command: found.Command, Args: found.Args, URL: found.URL,
-	})
+	items = append(items, tabBusyKey(libraryServers))
 	revision := l.view.Revision
-	m.change("agentLibrary.save", []string{"server:" + found.Name}, func(ctx context.Context, source Source) error {
+	m.change("agentLibrary.save", items, func(ctx context.Context, source Source) error {
 		_, err := source.SaveLibrary(ctx, revision, library)
 		return err
 	}, func(err error) {
 		if err == nil {
-			m.record("aiWindow.library.mcpServers.bringIn")
+			m.record(action)
 			m.savedToast()
 		}
 	})
@@ -983,24 +1064,44 @@ func (m *Model) saveHook() {
 // removeHook takes the library's hook of id out of the agents that run it, then out of the
 // library.
 func (m *Model) removeHook(id string) {
+	m.removeHooks([]string{id}, "aiWindow.library.hooks.remove")
+}
+
+// removeHooks takes the library's hooks of ids out of the agents that run them, then out of the
+// library, which one save does for all of them. An ID the library does not hold is left out.
+// action is what the host's log records.
+func (m *Model) removeHooks(ids []string, action string) {
 	l := &m.library
-	hook, ok := l.libraryHook(id)
-	if !ok {
+	gone := make(map[string]bool, len(ids))
+	var items []string
+	var removals []agentChange
+	for _, id := range ids {
+		hook, ok := l.libraryHook(id)
+		if !ok {
+			continue
+		}
+		gone[id] = true
+		items = append(items, "hook:"+id)
+		for _, key := range agentsWith(l.view.States.Hooks[id], agents.ItemOn) {
+			removals = append(removals, agentChange{agent: key, change: agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}})
+		}
+	}
+	if len(items) == 0 {
 		return
 	}
 	library := l.savedLibrary()
-	for i, other := range library.Hooks {
-		if other.ID == id {
-			library.Hooks = append(library.Hooks[:i:i], library.Hooks[i+1:]...)
-			break
+	kept := library.Hooks[:0]
+	for _, hook := range library.Hooks {
+		if !gone[hook.ID] {
+			kept = append(kept, hook)
 		}
 	}
-	on := agentsWith(l.view.States.Hooks[id], agents.ItemOn)
+	library.Hooks = kept
 	revision := l.view.Revision
 	l.hook.open = false
-	m.change("agentLibrary.save", []string{"hook:" + id}, func(ctx context.Context, source Source) error {
-		for _, key := range on {
-			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}); err != nil {
+	m.change("agentLibrary.save", items, func(ctx context.Context, source Source) error {
+		for _, removal := range removals {
+			if _, err := source.ApplyLibrary(ctx, removal.agent, removal.change); err != nil {
 				return err
 			}
 		}
@@ -1008,7 +1109,7 @@ func (m *Model) removeHook(id string) {
 		return err
 	}, func(err error) {
 		if err == nil {
-			m.record("aiWindow.library.hooks.remove")
+			m.record(action)
 			m.removedToast()
 		}
 	})
@@ -1028,23 +1129,39 @@ func (m *Model) toggleHook(id, agent, state string) {
 
 // bringHook copies a hook an agent has into the library.
 func (m *Model) bringHook(found agents.AgentHook) {
+	m.bringHooks([]agents.AgentHook{found}, "aiWindow.library.hooks.bringIn")
+}
+
+// bringHooks copies the hooks agents run into the library, which one save does for all of them.
+// action is what the host's log records.
+func (m *Model) bringHooks(found []agents.AgentHook, action string) {
 	l := &m.library
+	if len(found) == 0 {
+		return
+	}
 	library := l.savedLibrary()
-	if len(library.Hooks) >= maxLibraryItems {
+	if len(library.Hooks)+len(found) > maxLibraryItems {
 		l.notice = "agentLibrary.invalidLibrary"
 		return
 	}
-	id := newID("hook", l.hookIDs())
-	library.Hooks = append(library.Hooks, agents.LibraryHook{
-		ID: id, Event: found.Event, Matcher: found.Matcher, Command: found.Command, TimeoutSeconds: found.TimeoutSeconds,
-	})
+	taken := l.hookIDs()
+	items := make([]string, 0, len(found))
+	for _, hook := range found {
+		id := newID("hook", taken)
+		taken[id] = true
+		items = append(items, "hook:"+id)
+		library.Hooks = append(library.Hooks, agents.LibraryHook{
+			ID: id, Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds,
+		})
+	}
+	items = append(items, tabBusyKey(libraryHooks))
 	revision := l.view.Revision
-	m.change("agentLibrary.save", []string{"hook:" + id}, func(ctx context.Context, source Source) error {
+	m.change("agentLibrary.save", items, func(ctx context.Context, source Source) error {
 		_, err := source.SaveLibrary(ctx, revision, library)
 		return err
 	}, func(err error) {
 		if err == nil {
-			m.record("aiWindow.library.hooks.bringIn")
+			m.record(action)
 			m.savedToast()
 		}
 	})
@@ -1064,20 +1181,31 @@ func (m *Model) toggleSkill(name, agent, state string) {
 
 // importSkill copies a skill into the library: an agent's own, or a folder the user chooses.
 func (m *Model) importSkill(source agents.SkillImport) {
-	item := "skills"
-	if source.Name != "" {
-		item = "skill:" + source.Name
-	}
-	m.change("agentLibrary.importSkill", []string{item}, func(ctx context.Context, from Source) error {
-		_, err := from.ImportSkill(ctx, source)
-		if err == nil {
-			m.post(func() {
-				m.record("aiWindow.library.skills.import")
-				m.savedToast()
-			})
+	m.importSkills([]agents.SkillImport{source}, "aiWindow.library.skills.import")
+}
+
+// importSkills copies several skills into the library, one after the other; the first failure
+// stops the rest. action is what the host's log records.
+func (m *Model) importSkills(sources []agents.SkillImport, action string) {
+	items := []string{tabBusyKey(librarySkills)}
+	for _, source := range sources {
+		if source.Name != "" {
+			items = append(items, "skill:"+source.Name)
 		}
-		return err
-	}, nil)
+	}
+	m.change("agentLibrary.importSkill", items, func(ctx context.Context, from Source) error {
+		for _, source := range sources {
+			if _, err := from.ImportSkill(ctx, source); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func(err error) {
+		if err == nil {
+			m.record(action)
+			m.savedToast()
+		}
+	})
 }
 
 // chooseSkill asks the user for a skill's folder and imports it. It runs on the window thread,
@@ -1096,16 +1224,29 @@ func (m *Model) chooseSkill() {
 
 // removeSkill unlinks the library's skill of name from every agent and deletes it.
 func (m *Model) removeSkill(name string) {
-	m.change("agentLibrary.removeSkill", []string{"skill:" + name}, func(ctx context.Context, source Source) error {
-		_, err := source.RemoveSkill(ctx, name)
-		if err == nil {
-			m.post(func() {
-				m.record("aiWindow.library.skills.remove")
-				m.removedToast()
-			})
+	m.removeSkills([]string{name}, "aiWindow.library.skills.remove")
+}
+
+// removeSkills unlinks the library's skills of names from every agent and deletes them, one after
+// the other; the first failure stops the rest. action is what the host's log records.
+func (m *Model) removeSkills(names []string, action string) {
+	items := make([]string, len(names))
+	for i, name := range names {
+		items[i] = "skill:" + name
+	}
+	m.change("agentLibrary.removeSkill", items, func(ctx context.Context, source Source) error {
+		for _, name := range names {
+			if _, err := source.RemoveSkill(ctx, name); err != nil {
+				return err
+			}
 		}
-		return err
-	}, nil)
+		return nil
+	}, func(err error) {
+		if err == nil {
+			m.record(action)
+			m.removedToast()
+		}
+	})
 }
 
 // Names and fields.

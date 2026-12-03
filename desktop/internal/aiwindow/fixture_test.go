@@ -663,6 +663,7 @@ type hostLog struct {
 	actions  []string
 	resumes  []Resume
 	copied   []string
+	revealed []string
 }
 
 // testOptions are window options over source with the synthetic catalog and a fixed clock,
@@ -692,6 +693,12 @@ func testOptions(source Source, log *hostLog) WindowOptions {
 			log.mu.Lock()
 			defer log.mu.Unlock()
 			log.copied = append(log.copied, text)
+			return nil
+		},
+		Reveal: func(path string) error {
+			log.mu.Lock()
+			defer log.mu.Unlock()
+			log.revealed = append(log.revealed, path)
 			return nil
 		},
 		ChooseDirectory: func(string) (string, error) { return "", nil },

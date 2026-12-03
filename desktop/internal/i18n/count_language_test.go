@@ -287,6 +287,13 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"git.conflictedFiles":                                true, // git_history_view.go: conflicts == 1 -> git.conflictedFile
 		"git.log.filesCount":                                 true, // runtime_messages.go: count == 1 -> fileCountOne; difftab_view > 1
 		"git.worktreesCount":                                 true, // worktree_messages.go: count == 1 -> git.worktreeCount
+
+		// Library batch bar: the removal titles have a singular key for one selected item; the
+		// copies tag is only shown for more than one copy.
+		"desktop.aiWindow.library.found.copies":                   true,
+		"desktop.aiWindow.library.hooks.confirmRemoveManyTitle":   true,
+		"desktop.aiWindow.library.servers.confirmRemoveManyTitle": true,
+		"desktop.aiWindow.library.skills.confirmRemoveManyTitle":  true,
 	}
 
 	parenthesizedPlural := regexp.MustCompile(`[A-Za-z]\(s\)`)

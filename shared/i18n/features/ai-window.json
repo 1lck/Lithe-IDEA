@@ -756,6 +756,23 @@
       }
     },
     {
+      "id": "desktop.aiWindow.library.confirmRemoveManyText",
+      "description": "Confirmation text: several servers or hooks removed from the library are turned off in these agents",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.confirmRemoveManyTextNone",
+      "description": "Confirmation text: no agent uses the several servers or hooks removed from the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.confirmRemoveText",
       "description": "Text asking to remove a library server or hook that agents use; {agents} lists them",
       "platforms": [
@@ -821,11 +838,45 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.found.copies",
+      "description": "Tag of a found item that agents hold in several configurations",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.detail",
+      "description": "Tooltip of the button that shows each agent's own copy of a found item",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.detailHide",
+      "description": "Tooltip of the button that hides each agent's own copy of a found item",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.found.hide",
       "description": "Button of the found-in-agents banner that hides the list",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.holders",
+      "description": "Tooltip of the agent icons of a found item: the agents that hold it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.library.found.hooks",
@@ -840,6 +891,13 @@
     {
       "id": "desktop.aiWindow.library.found.hooksOne",
       "description": "Banner title: one hook found in agents but not in the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.importAll",
+      "description": "Button of the banner of items found in agents that adds every one of them to the library",
       "platforms": [
         "desktop"
       ]
@@ -909,6 +967,23 @@
     {
       "id": "desktop.aiWindow.library.hooks.command",
       "description": "Label of the hook command field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.confirmRemoveManyTitle",
+      "description": "Confirmation title: remove several hooks from the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.hooks.confirmRemoveOneTitle",
+      "description": "Confirmation title: remove one hook from the library, when one is selected",
       "platforms": [
         "desktop"
       ]
@@ -1121,6 +1196,20 @@
       }
     },
     {
+      "id": "desktop.aiWindow.library.instructions.discardText",
+      "description": "Confirmation text of the Discard button of the unsaved-instructions bar",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.discardTitle",
+      "description": "Confirmation title of the Discard button of the unsaved-instructions bar",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.instructions.emptySet",
       "description": "Preview of an instruction set with no text",
       "platforms": [
@@ -1161,6 +1250,27 @@
     {
       "id": "desktop.aiWindow.library.instructions.intro",
       "description": "Introduction of the instructions tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.leaveAction",
+      "description": "Button that closes the window and drops the unsaved instruction changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.leaveText",
+      "description": "Confirmation text when the window closes while the instructions have unsaved changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.leaveTitle",
+      "description": "Confirmation title when the window closes while the instructions have unsaved changes",
       "platforms": [
         "desktop"
       ]
@@ -1312,6 +1422,75 @@
       "parameters": {
         "agents": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.all",
+      "description": "Library: name of the checkbox that selects or clears every shown item",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.clear",
+      "description": "Library: button that clears the selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.count",
+      "description": "Library: how many items are selected, in the bar over the list",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.countOne",
+      "description": "Library: one item is selected, in the bar over the list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.import",
+      "description": "Library: batch button that adds the selected found items to the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.row",
+      "description": "Library: name of the checkbox that selects an item row",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.scope",
+      "description": "Library: tooltip of the menu that picks which agents the batch buttons change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.turnOff",
+      "description": "Library: batch button that turns the selected items off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.pick.turnOn",
+      "description": "Library: batch button that turns the selected items on",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.library.problem.args",
@@ -1471,6 +1650,23 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.servers.confirmRemoveManyTitle",
+      "description": "Confirmation title: remove several servers from the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.confirmRemoveOneTitle",
+      "description": "Confirmation title: remove one server from the library, when one is selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.servers.confirmRemoveTitle",
       "description": "Title asking to remove a server from the library; {name} is the server",
       "platforms": [
@@ -1555,6 +1751,37 @@
     {
       "id": "desktop.aiWindow.library.servers.envCountOne",
       "description": "Tag of a found MCP server that sets one environment variable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.give",
+      "description": "Add-server dialog: label of the choice of agents the new server is also turned on for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.giveClash",
+      "description": "Add-server dialog: tooltip of an agent that cannot take the new server because it holds one of the name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.giveNone",
+      "description": "Add-server dialog: shown when no agent can take a server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.giveNote",
+      "description": "Add-server dialog: help of the choice of agents the new server is also turned on for",
       "platforms": [
         "desktop"
       ]
@@ -1652,6 +1879,40 @@
     {
       "id": "desktop.aiWindow.library.skills",
       "description": "Library tab holding skills",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.confirmRemoveManyText",
+      "description": "Confirmation text: several skills are deleted from the library and unlinked from these agents",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.confirmRemoveManyTextNone",
+      "description": "Confirmation text: several skills are deleted from the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.confirmRemoveManyTitle",
+      "description": "Confirmation title: remove several skills from the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.confirmRemoveOneTitle",
+      "description": "Confirmation title: remove one skill from the library, when one is selected",
       "platforms": [
         "desktop"
       ]
@@ -4020,6 +4281,8 @@
       "desktop.aiWindow.library.chooseSkill": "Choose a Skill Folder",
       "desktop.aiWindow.library.confirmRemoveFromAgentText": "Lithe deletes it from the agent's own configuration file. The library doesn't change.",
       "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "Remove “{name}” from {agent}?",
+      "desktop.aiWindow.library.confirmRemoveManyText": "They are also turned off in {agents}.",
+      "desktop.aiWindow.library.confirmRemoveManyTextNone": "No agent uses them.",
       "desktop.aiWindow.library.confirmRemoveText": "It is also turned off in {agents}.",
       "desktop.aiWindow.library.confirmRemoveTextNone": "No agent uses it.",
       "desktop.aiWindow.library.filter.allAgents": "All agents",
@@ -4028,9 +4291,14 @@
       "desktop.aiWindow.library.filter.noMatches": "No items match the filter",
       "desktop.aiWindow.library.filter.present": "In {name}",
       "desktop.aiWindow.library.filter.search": "Search by name or content",
+      "desktop.aiWindow.library.found.copies": "{count} copies",
+      "desktop.aiWindow.library.found.detail": "Show each agent's copy",
+      "desktop.aiWindow.library.found.detailHide": "Hide each agent's copy",
       "desktop.aiWindow.library.found.hide": "Hide",
+      "desktop.aiWindow.library.found.holders": "In {agents}",
       "desktop.aiWindow.library.found.hooks": "{count} hooks found only in agents",
       "desktop.aiWindow.library.found.hooksOne": "1 hook found only in agents",
+      "desktop.aiWindow.library.found.importAll": "Add all",
       "desktop.aiWindow.library.found.servers": "{count} MCP servers found only in agents",
       "desktop.aiWindow.library.found.serversOne": "1 MCP server found only in agents",
       "desktop.aiWindow.library.found.show": "Show",
@@ -4040,6 +4308,8 @@
       "desktop.aiWindow.library.hooks.add": "Add Hook",
       "desktop.aiWindow.library.hooks.addTitle": "Add Hook",
       "desktop.aiWindow.library.hooks.command": "Command",
+      "desktop.aiWindow.library.hooks.confirmRemoveManyTitle": "Remove {count} hooks from the library?",
+      "desktop.aiWindow.library.hooks.confirmRemoveOneTitle": "Remove this hook from the library?",
       "desktop.aiWindow.library.hooks.confirmRemoveTitle": "Remove the {event} hook?",
       "desktop.aiWindow.library.hooks.edit": "Edit {event} hook",
       "desktop.aiWindow.library.hooks.editTitle": "Edit Hook",
@@ -4067,12 +4337,17 @@
       "desktop.aiWindow.library.instructions.bar.unsaved": "The instructions have unsaved changes",
       "desktop.aiWindow.library.instructions.confirmReplaceText": "{path} holds text Lithe didn't write. Replacing it overwrites that text.",
       "desktop.aiWindow.library.instructions.confirmReplaceTitle": "Replace {agent}'s instructions?",
+      "desktop.aiWindow.library.instructions.discardText": "The instructions go back to what was last saved.",
+      "desktop.aiWindow.library.instructions.discardTitle": "Discard the unsaved changes?",
       "desktop.aiWindow.library.instructions.emptySet": "No text yet",
       "desktop.aiWindow.library.instructions.emptyText": "Write instructions once and share them with every agent.",
       "desktop.aiWindow.library.instructions.emptyTitle": "No instruction sets",
       "desktop.aiWindow.library.instructions.follow": "Use the shared instructions for {agent}",
       "desktop.aiWindow.library.instructions.inUse": "In Use",
       "desktop.aiWindow.library.instructions.intro": "Instruction sets are text every agent reads when it starts work. One set is in use at a time.",
+      "desktop.aiWindow.library.instructions.leaveAction": "Discard and close",
+      "desktop.aiWindow.library.instructions.leaveText": "The instruction changes you haven't saved will be lost.",
+      "desktop.aiWindow.library.instructions.leaveTitle": "Close with unsaved changes?",
       "desktop.aiWindow.library.instructions.newSet": "New Set",
       "desktop.aiWindow.library.instructions.noAgents": "No agent has an instruction file.",
       "desktop.aiWindow.library.instructions.notSaved": "Not Saved",
@@ -4092,6 +4367,15 @@
       "desktop.aiWindow.library.newSetName": "Instructions {number}",
       "desktop.aiWindow.library.noAgents": "No installed agent plugin shares its configuration with Lithe.",
       "desktop.aiWindow.library.notGranted": "The plugins of {agents} need permission to change agent configuration. Allow it in the plugin permissions.",
+      "desktop.aiWindow.library.pick.all": "Select all",
+      "desktop.aiWindow.library.pick.clear": "Clear selection",
+      "desktop.aiWindow.library.pick.count": "{count} selected",
+      "desktop.aiWindow.library.pick.countOne": "1 selected",
+      "desktop.aiWindow.library.pick.import": "Add selected to Library",
+      "desktop.aiWindow.library.pick.row": "Select “{name}”",
+      "desktop.aiWindow.library.pick.scope": "Agents to change",
+      "desktop.aiWindow.library.pick.turnOff": "Turn off",
+      "desktop.aiWindow.library.pick.turnOn": "Turn on",
       "desktop.aiWindow.library.problem.args": "Up to 64 arguments, one per line.",
       "desktop.aiWindow.library.problem.command": "Enter the command that starts the server.",
       "desktop.aiWindow.library.problem.event": "An event name is 1–64 letters, digits or underscores.",
@@ -4114,6 +4398,8 @@
       "desktop.aiWindow.library.servers.args": "Arguments (one per line)",
       "desktop.aiWindow.library.servers.command": "Command",
       "desktop.aiWindow.library.servers.commandPlaceholder": "The program that starts the server",
+      "desktop.aiWindow.library.servers.confirmRemoveManyTitle": "Remove {count} servers from the library?",
+      "desktop.aiWindow.library.servers.confirmRemoveOneTitle": "Remove this server from the library?",
       "desktop.aiWindow.library.servers.confirmRemoveTitle": "Remove “{name}” from the library?",
       "desktop.aiWindow.library.servers.confirmReplaceText": "Lithe replaces {agent}'s own server with the library's. Its environment variables and headers are dropped.",
       "desktop.aiWindow.library.servers.confirmReplaceTitle": "Replace “{name}” in {agent}?",
@@ -4124,6 +4410,10 @@
       "desktop.aiWindow.library.servers.env": "Env: {names}",
       "desktop.aiWindow.library.servers.envCount": "{count} env vars",
       "desktop.aiWindow.library.servers.envCountOne": "1 env var",
+      "desktop.aiWindow.library.servers.give": "Also turn on for",
+      "desktop.aiWindow.library.servers.giveClash": "{agent} already holds a server of this name.",
+      "desktop.aiWindow.library.servers.giveNone": "No agent can take a server yet.",
+      "desktop.aiWindow.library.servers.giveNote": "After the server is saved, it is written into the configuration of each checked agent, as turning it on in the list does.",
       "desktop.aiWindow.library.servers.hasSecrets": "Has secrets",
       "desktop.aiWindow.library.servers.headers": "Headers: {names}",
       "desktop.aiWindow.library.servers.headersCount": "{count} headers",
@@ -4137,6 +4427,10 @@
       "desktop.aiWindow.library.servers.url": "URL",
       "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
       "desktop.aiWindow.library.skills": "Skills",
+      "desktop.aiWindow.library.skills.confirmRemoveManyText": "Their folders are deleted from the library and their links in {agents} are removed.",
+      "desktop.aiWindow.library.skills.confirmRemoveManyTextNone": "Their folders are deleted from the library.",
+      "desktop.aiWindow.library.skills.confirmRemoveManyTitle": "Remove {count} skills?",
+      "desktop.aiWindow.library.skills.confirmRemoveOneTitle": "Remove this skill?",
       "desktop.aiWindow.library.skills.confirmRemoveText": "Its folder is deleted from the library and its links in {agents} are removed.",
       "desktop.aiWindow.library.skills.confirmRemoveTextNone": "Its folder is deleted from the library.",
       "desktop.aiWindow.library.skills.confirmRemoveTitle": "Remove the “{name}” skill?",
@@ -4534,6 +4828,8 @@
       "desktop.aiWindow.library.chooseSkill": "选择 Skill 文件夹",
       "desktop.aiWindow.library.confirmRemoveFromAgentText": "会从 Agent 自己的配置文件中删除它，资源库不受影响。",
       "desktop.aiWindow.library.confirmRemoveFromAgentTitle": "从 {agent} 移除“{name}”？",
+      "desktop.aiWindow.library.confirmRemoveManyText": "它们也会在 {agents} 中停用。",
+      "desktop.aiWindow.library.confirmRemoveManyTextNone": "没有 Agent 在使用它们。",
       "desktop.aiWindow.library.confirmRemoveText": "它也会在 {agents} 中停用。",
       "desktop.aiWindow.library.confirmRemoveTextNone": "没有 Agent 在使用它。",
       "desktop.aiWindow.library.filter.allAgents": "全部 Agent",
@@ -4542,9 +4838,14 @@
       "desktop.aiWindow.library.filter.noMatches": "没有符合筛选的条目",
       "desktop.aiWindow.library.filter.present": "{name} 已放入",
       "desktop.aiWindow.library.filter.search": "按名称或内容搜索",
+      "desktop.aiWindow.library.found.copies": "{count} 份配置",
+      "desktop.aiWindow.library.found.detail": "展开各 Agent 的配置",
+      "desktop.aiWindow.library.found.detailHide": "收起各 Agent 的配置",
       "desktop.aiWindow.library.found.hide": "收起",
+      "desktop.aiWindow.library.found.holders": "存在于 {agents}",
       "desktop.aiWindow.library.found.hooks": "Agent 中有 {count} 个资源库没有的 Hook",
       "desktop.aiWindow.library.found.hooksOne": "Agent 中有 1 个资源库没有的 Hook",
+      "desktop.aiWindow.library.found.importAll": "全部导入",
       "desktop.aiWindow.library.found.servers": "Agent 中有 {count} 个资源库没有的 MCP 服务器",
       "desktop.aiWindow.library.found.serversOne": "Agent 中有 1 个资源库没有的 MCP 服务器",
       "desktop.aiWindow.library.found.show": "展开",
@@ -4554,6 +4855,8 @@
       "desktop.aiWindow.library.hooks.add": "添加 Hook",
       "desktop.aiWindow.library.hooks.addTitle": "添加 Hook",
       "desktop.aiWindow.library.hooks.command": "命令",
+      "desktop.aiWindow.library.hooks.confirmRemoveManyTitle": "从资源库移除 {count} 个 Hook？",
+      "desktop.aiWindow.library.hooks.confirmRemoveOneTitle": "从资源库移除这个 Hook？",
       "desktop.aiWindow.library.hooks.confirmRemoveTitle": "移除 {event} Hook？",
       "desktop.aiWindow.library.hooks.edit": "编辑 {event} Hook",
       "desktop.aiWindow.library.hooks.editTitle": "编辑 Hook",
@@ -4581,12 +4884,17 @@
       "desktop.aiWindow.library.instructions.bar.unsaved": "指令有未保存的修改",
       "desktop.aiWindow.library.instructions.confirmReplaceText": "{path} 中有不是 Lithe 写入的内容，替换后这些内容会被覆盖。",
       "desktop.aiWindow.library.instructions.confirmReplaceTitle": "替换 {agent} 的指令？",
+      "desktop.aiWindow.library.instructions.discardText": "指令会恢复为上次保存的内容。",
+      "desktop.aiWindow.library.instructions.discardTitle": "放弃未保存的修改？",
       "desktop.aiWindow.library.instructions.emptySet": "还没有内容",
       "desktop.aiWindow.library.instructions.emptyText": "写一份指令，供所有 Agent 共用。",
       "desktop.aiWindow.library.instructions.emptyTitle": "还没有指令集",
       "desktop.aiWindow.library.instructions.follow": "为 {agent} 使用共用指令",
       "desktop.aiWindow.library.instructions.inUse": "使用中",
       "desktop.aiWindow.library.instructions.intro": "指令集是每个 Agent 开始工作时读取的文字，同一时间只使用一组。",
+      "desktop.aiWindow.library.instructions.leaveAction": "放弃并关闭",
+      "desktop.aiWindow.library.instructions.leaveText": "没有保存的指令修改会丢失。",
+      "desktop.aiWindow.library.instructions.leaveTitle": "关闭并放弃未保存的修改？",
       "desktop.aiWindow.library.instructions.newSet": "新建指令集",
       "desktop.aiWindow.library.instructions.noAgents": "没有 Agent 提供指令文件。",
       "desktop.aiWindow.library.instructions.notSaved": "未保存",
@@ -4606,6 +4914,15 @@
       "desktop.aiWindow.library.newSetName": "指令 {number}",
       "desktop.aiWindow.library.noAgents": "没有已安装的 Agent 插件向 Lithe 提供配置。",
       "desktop.aiWindow.library.notGranted": "{agents} 的插件还没有获得修改 Agent 配置的授权，可在插件权限中允许。",
+      "desktop.aiWindow.library.pick.all": "全选",
+      "desktop.aiWindow.library.pick.clear": "取消选择",
+      "desktop.aiWindow.library.pick.count": "已选 {count} 项",
+      "desktop.aiWindow.library.pick.countOne": "已选 1 项",
+      "desktop.aiWindow.library.pick.import": "加入资源库",
+      "desktop.aiWindow.library.pick.row": "选择“{name}”",
+      "desktop.aiWindow.library.pick.scope": "要改动的 Agent",
+      "desktop.aiWindow.library.pick.turnOff": "停用",
+      "desktop.aiWindow.library.pick.turnOn": "启用",
       "desktop.aiWindow.library.problem.args": "最多 64 个参数，每行一个。",
       "desktop.aiWindow.library.problem.command": "请填写启动服务器的命令。",
       "desktop.aiWindow.library.problem.event": "事件名称须为 1–64 个英文字母、数字或下划线。",
@@ -4628,6 +4945,8 @@
       "desktop.aiWindow.library.servers.args": "参数（每行一个）",
       "desktop.aiWindow.library.servers.command": "命令",
       "desktop.aiWindow.library.servers.commandPlaceholder": "启动服务器的程序",
+      "desktop.aiWindow.library.servers.confirmRemoveManyTitle": "从资源库移除 {count} 个服务器？",
+      "desktop.aiWindow.library.servers.confirmRemoveOneTitle": "从资源库移除这个服务器？",
       "desktop.aiWindow.library.servers.confirmRemoveTitle": "从资源库移除“{name}”？",
       "desktop.aiWindow.library.servers.confirmReplaceText": "会用资源库中的服务器替换 {agent} 自己的同名服务器，原有的环境变量和请求头将被丢弃。",
       "desktop.aiWindow.library.servers.confirmReplaceTitle": "替换 {agent} 中的“{name}”？",
@@ -4638,6 +4957,10 @@
       "desktop.aiWindow.library.servers.env": "环境变量：{names}",
       "desktop.aiWindow.library.servers.envCount": "{count} 个环境变量",
       "desktop.aiWindow.library.servers.envCountOne": "1 个环境变量",
+      "desktop.aiWindow.library.servers.give": "同时启用到",
+      "desktop.aiWindow.library.servers.giveClash": "{agent} 已有同名服务器。",
+      "desktop.aiWindow.library.servers.giveNone": "暂时没有可写入服务器的 Agent。",
+      "desktop.aiWindow.library.servers.giveNote": "保存后，会把服务器写入每个勾选的 Agent 的配置，与在列表中逐个启用相同。",
       "desktop.aiWindow.library.servers.hasSecrets": "含密钥",
       "desktop.aiWindow.library.servers.headers": "请求头：{names}",
       "desktop.aiWindow.library.servers.headersCount": "{count} 个请求头",
@@ -4651,6 +4974,10 @@
       "desktop.aiWindow.library.servers.url": "URL",
       "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
       "desktop.aiWindow.library.skills": "Skills",
+      "desktop.aiWindow.library.skills.confirmRemoveManyText": "会从资源库删除它们的文件夹，并移除 {agents} 中指向它们的链接。",
+      "desktop.aiWindow.library.skills.confirmRemoveManyTextNone": "会从资源库删除它们的文件夹。",
+      "desktop.aiWindow.library.skills.confirmRemoveManyTitle": "移除 {count} 个 Skill？",
+      "desktop.aiWindow.library.skills.confirmRemoveOneTitle": "移除这个 Skill？",
       "desktop.aiWindow.library.skills.confirmRemoveText": "会从资源库删除它的文件夹，并移除 {agents} 中指向它的链接。",
       "desktop.aiWindow.library.skills.confirmRemoveTextNone": "会从资源库删除它的文件夹。",
       "desktop.aiWindow.library.skills.confirmRemoveTitle": "移除 Skill“{name}”？",

@@ -170,6 +170,41 @@ func pageScenarios() []pageScenario {
 			m.showLibraryTab(libraryHooks)
 			m.openHook("")
 		}},
+		// The items agents hold outside the library, one row each; their copies; and what is selected.
+		{id: "library-servers-picked", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.library.setPicked(libraryServers, "docs-search", true)
+			m.library.setPicked(libraryServers, "issue-tracker", true)
+		}},
+		{id: "library-servers-found-picked", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.library.foundOpen[libraryServers] = true
+			m.library.setFoundPicked(libraryServers, "notes", true)
+		}},
+		{id: "library-servers-found-copies", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.library.foundOpen[libraryServers] = true
+			m.library.foundDetail[foundDetailKey(libraryServers, "browser")] = true
+		}},
+		{id: "library-skills-found", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(librarySkills)
+			m.library.foundOpen[librarySkills] = true
+			m.library.foundDetail[foundDetailKey(librarySkills, "local-notes")] = true
+			m.library.setPicked(librarySkills, "triage", true)
+		}},
+		{id: "library-hooks-found", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryHooks)
+			m.library.foundOpen[libraryHooks] = true
+			m.library.setPicked(libraryHooks, "hook-1", true)
+		}},
+		{id: "library-instructions-leave", page: PageLibrary, setUp: func(m *Model) {
+			m.library.draft.sets[0].Text = "Changed"
+			m.closeAsked(func() {})
+		}},
+		{id: "library-instructions-discard", page: PageLibrary, setUp: func(m *Model) {
+			m.library.draft.sets[0].Text = "Changed"
+			m.askDiscard()
+		}},
 		{id: "usage-overview", page: PageUsage, captured: true},
 		{id: "usage-overview-reset", page: PageUsage, captured: true, setUp: func(m *Model) {
 			source := m.opts.Source.(*fakeSource)
