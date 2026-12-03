@@ -302,6 +302,11 @@ func TestVcsProviderWindowListsCommitsAndRollsBack(t *testing.T) {
 	if view.message.Text() != "" || !h.shows("r8") {
 		t.Fatalf("after the check-in the message is %q and the new revision is shown: %v", view.message.Text(), h.shows("r8"))
 	}
+	// The open diff of the committed file no longer shows the change it had before the check-in.
+	h.await("the diff of the committed file", func() bool {
+		diff := p.diffs.showing(workingCopy, "vcs:fakevcs", "src/main.txt")
+		return diff != nil && diff.file == nil && !diff.loading && diff.err == ""
+	})
 
 	// The conflict's context menu marks it resolved.
 	h.rightClickNamed("conflict.txt")
