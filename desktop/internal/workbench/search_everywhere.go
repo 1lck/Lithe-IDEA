@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -37,6 +38,7 @@ const (
 
 type everywhereView struct {
 	query       ui.Field
+	queryEditor *text.Editor
 	open, focus bool
 	scope       int
 	list        ui.ListState
@@ -71,10 +73,26 @@ type everywhereOptions struct {
 	matchCase, wholeWords, regex                     bool
 }
 
-// effectiveScope is the tab the query is for: a query that starts with "/" lists
-// commands whatever tab is selected.
-func (v *everywhereView) effectiveScope() int {
-	if strings.HasPrefix(v.query.Text(), "/") {
+// effectiveEverywhereScope returns the active Search Everywhere tab. On the All tab, a
+// query starting with "/" opens Actions when it is "/" or matches at least one command
+// without a second "/", so path queries like "/api/user/list" still search files and text.
+func (a *App) effectiveEverywhereScope() int {
+	v := &a.everywhereView
+	if v.scope != 0 {
+		return v.scope
+	}
+	query := v.query.Text()
+	if !strings.HasPrefix(query, "/") {
+		return v.scope
+	}
+	rest := query[1:]
+	if rest == "" {
+		return everywhereScopeActions
+	}
+	if strings.Contains(rest, "/") {
+		return v.scope
+	}
+	if len(matchCommands(a.commands(), rest)) > 0 {
 		return everywhereScopeActions
 	}
 	return v.scope
@@ -162,10 +180,10 @@ func (a *App) openEverywhere(p *project) {
 		a.focusEverywhere(p)
 		return
 	}
-	a.openEverywhereWithQuery(p, "")
+	a.openEverywhereWithQuery(p, selectedSingleLineQuery(p))
 }
 
-// openEverywhereWithQuery opens Search Everywhere with query prefilled and focused.
+// openEverywhereWithQuery opens Search Everywhere with query prefilled, selected, and focused.
 func (a *App) openEverywhereWithQuery(p *project, query string) {
 	if p == nil {
 		return
@@ -175,7 +193,12 @@ func (a *App) openEverywhereWithQuery(p *project, query string) {
 	if p.everywhereActionsOnly() {
 		a.everywhereView.scope = everywhereScopeActions
 	}
+	if a.everywhereView.queryEditor == nil {
+		a.everywhereView.queryEditor = text.NewEditor("")
+		a.everywhereView.query.Bind(a.everywhereView.queryEditor)
+	}
 	a.everywhereView.query.SetText(query)
+	a.everywhereView.queryEditor.SetSelection(text.Range{Start: 0, End: a.everywhereView.queryEditor.RuneCount()})
 	p.everywhere.selected = 0
 	a.focusEverywhere(p)
 }

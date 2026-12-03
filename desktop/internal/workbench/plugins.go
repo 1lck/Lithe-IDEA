@@ -82,13 +82,17 @@ func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswind
 		a.pluginDownloads = marketplace.NewArchiveSession(nil)
 	}
 	downloads := a.pluginDownloads
-	a.performed("plugin.install.marketplace", surfaceButton)
+	if feedback.ReuseInstalledApproval {
+		a.performed("plugin.update.all", surfaceButton)
+	} else {
+		a.performed("plugin.install.marketplace", surfaceButton)
+	}
 	a.preparePluginInstall(feedback, func(ctx context.Context) (plugininstall.Plan, error) {
 		downloader := marketplace.NewArchiveDownloader(nil)
 		var previous plugintrust.Record
 		if plugin.MarketplaceDeltasURL != "" {
 			var err error
-			previous, err = a.installedMarketplaceApproval(ctx, plugin.ID)
+			previous, _, err = a.installedMarketplaceApproval(ctx, plugin.ID)
 			if err != nil && ctx.Err() == nil {
 				a.backgroundFailedIn(ctx, "plugin_delta_base", err)
 			}
@@ -120,6 +124,15 @@ func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswind
 		})
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			a.recordPluginInstallCleanup(ctx, downloads.Forget(archive))
+		}
+		if err == nil && feedback.ReuseInstalledApproval && !plan.Decision.Reuse {
+			currentPrev, currentFound, prevErr := a.installedMarketplaceApproval(ctx, plugin.ID)
+			if prevErr != nil && ctx.Err() == nil {
+				a.backgroundFailedIn(ctx, "plugin_update_approval", prevErr)
+			} else if prevErr == nil && plugintrust.MayAutoUpdate(currentPrev, currentFound, plugin.MarketplaceIndexURL, plan.Review) {
+				plan.Decision.Reuse = true
+				plan.Decision.Reason = ""
+			}
 		}
 		return plan, err
 	})

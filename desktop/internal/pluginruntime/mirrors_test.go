@@ -235,6 +235,106 @@ func TestDownloadMirrorsFailoverWhenPrimaryIsTooSlow(t *testing.T) {
 	}
 }
 
+type delayedPayloadReader struct {
+	delay   time.Duration
+	payload []byte
+	offset  int
+	waited  bool
+}
+
+func (r *delayedPayloadReader) Read(p []byte) (int, error) {
+	if !r.waited {
+		r.waited = true
+		time.Sleep(r.delay)
+	}
+	if r.offset >= len(r.payload) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.payload[r.offset:])
+	r.offset += n
+	return n, nil
+}
+
+func (r *delayedPayloadReader) Close() error { return nil }
+
+func TestDownloadMirrorsRetriesSlowPrimaryWhenFallbackFails(t *testing.T) {
+	payload, digest := makeMirrorZip(t)
+	var mu sync.Mutex
+	var gets []string
+	slowAttempts := 0
+
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodHead {
+			if req.URL.Host == "missing.example.cn" {
+				time.Sleep(60 * time.Millisecond)
+			}
+			return okResponse(req, payload), nil
+		}
+		mu.Lock()
+		gets = append(gets, req.URL.Host)
+		attempt := 0
+		if req.URL.Host == "slow.example.com" {
+			slowAttempts++
+			attempt = slowAttempts
+		}
+		mu.Unlock()
+		if req.URL.Host == "missing.example.cn" {
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Status:     "404 Not Found",
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader("missing")),
+				Request:    req,
+			}, nil
+		}
+		if attempt == 1 {
+			return &http.Response{
+				StatusCode:    http.StatusOK,
+				Header:        make(http.Header),
+				Body:          blockingReader{ctx: req.Context()},
+				ContentLength: int64(len(payload)),
+				Request:       req,
+			}, nil
+		}
+		// Exceed mirrorSpeedGrace + mirrorSpeedWindow on retry to prove speed failover is disabled.
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Header:        make(http.Header),
+			Body:          &delayedPayloadReader{delay: 80 * time.Millisecond, payload: payload},
+			ContentLength: int64(len(payload)),
+			Request:       req,
+		}, nil
+	})}
+
+	oldGrace, oldTimeout := mirrorProbeGrace, mirrorProbeTimeout
+	oldSpeedGrace, oldSpeedWindow, oldMin := mirrorSpeedGrace, mirrorSpeedWindow, mirrorMinBytesPerSec
+	mirrorProbeGrace, mirrorProbeTimeout = 100*time.Millisecond, time.Second
+	mirrorSpeedGrace, mirrorSpeedWindow, mirrorMinBytesPerSec = 30*time.Millisecond, 30*time.Millisecond, 1024
+	defer func() {
+		mirrorProbeGrace, mirrorProbeTimeout = oldGrace, oldTimeout
+		mirrorSpeedGrace, mirrorSpeedWindow, mirrorMinBytesPerSec = oldSpeedGrace, oldSpeedWindow, oldMin
+	}()
+
+	mgr := Manager{Root: filepath.Join(t.TempDir(), "runtimes"), Downloader: marketplace.NewArchiveDownloader(client)}
+	artifact := Artifact{
+		ID: "engine", Version: "1.0.0", CacheKey: digest,
+		URL:         "https://slow.example.com/engine.zip",
+		Mirrors:     []string{"https://missing.example.cn/engine.zip"},
+		SHA256:      digest,
+		Archive:     "zip",
+		StripPrefix: "jdk",
+		Executable:  "bin/java",
+	}
+	if _, err := mgr.Prepare(context.Background(), artifact, func(context.Context, Installation) error { return nil }, nil); err != nil {
+		t.Fatalf("Prepare should retry slow primary when fallback fails, got: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(gets) != 3 || gets[0] != "slow.example.com" || gets[1] != "missing.example.cn" || gets[2] != "slow.example.com" {
+		t.Fatalf("GET order = %v, want [slow.example.com missing.example.cn slow.example.com]", gets)
+	}
+}
+
 func TestDownloadMirrorsHonorsParentCancellation(t *testing.T) {
 	_, digest := makeMirrorZip(t)
 	ctx, cancel := context.WithCancel(context.Background())

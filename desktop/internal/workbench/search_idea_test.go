@@ -383,6 +383,61 @@ func TestEverywhereQueriesLateReadyServerAndSeparatesItsTypes(t *testing.T) {
 	delete(h.app.pluginServers, "dev.lithe.test.symbols")
 }
 
+func TestEverywhereQualifiedSymbolQueriesMemberAndRanksWithContainer(t *testing.T) {
+	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	root := t.TempDir()
+	h.open(root)
+	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	p := h.app.project
+	server := &pluginServer{
+		session:    &pluginservice.LanguageSession{PluginID: "dev.lithe.test.symbols", Session: pluginbackend.Session{ID: "symbols"}},
+		project:    p,
+		buildReady: true,
+		state:      "ready",
+		features:   map[string]bool{featureWorkspaceSymbols: true},
+	}
+	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.symbols": server}
+	h.app.openEverywhere(p)
+	h.app.everywhereView.scope = 3
+	h.app.everywhereView.query.SetText("UserService#getUser")
+	h.settleChain()
+	h.await("qualified workspace symbols request", func() bool { return kernel.requestCount() == 1 })
+	if got := kernel.request(0).Query; got != "getUser" {
+		t.Fatalf("LSP workspace/symbol query = %q, want %q", got, "getUser")
+	}
+
+	userURI, err := core.NewClient().PluginDocumentURI(context.Background(), filepath.Join(p.root, "UserService.java"), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orderURI, err := core.NewClient().PluginDocumentURI(context.Background(), filepath.Join(p.root, "OrderService.java"), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := json.Marshal(map[string]any{
+		"symbols": []core.WorkspaceSymbol{
+			{Name: "getUser", ContainerName: "OrderService", Kind: 6, URI: orderURI},
+			{Name: "getUser", ContainerName: "UserService", Kind: 6, URI: userURI},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.applyPluginSemanticEvent(server, core.BackendEvent{Type: pluginSemanticCompleted, OperationID: "op-1", Method: pluginMethodWorkspaceSymbols, Result: result})
+	h.settleChain()
+	h.await("qualified symbol match", func() bool { return len(p.everywhere.matches) == 1 })
+	if p.everywhere.matches[0].Path != "UserService.java" {
+		t.Fatalf("matches = %+v, want UserService.java", p.everywhere.matches)
+	}
+	h.app.closeEverywhere(p)
+	delete(h.app.pluginServers, "dev.lithe.test.symbols")
+}
+
 func TestProjectSearchCompleteCountsRefreshAfterFileChanges(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.app.searchView.delay = 0

@@ -9,18 +9,17 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
-func (a *App) installedMarketplaceApproval(ctx context.Context, id string) (plugintrust.Record, error) {
+func (a *App) installedMarketplaceApproval(ctx context.Context, id string) (plugintrust.Record, bool, error) {
 	entries, err := a.plugins.CurrentInstalled(ctx)
 	if err != nil {
-		return plugintrust.Record{}, err
+		return plugintrust.Record{}, false, err
 	}
 	for _, entry := range entries {
 		if entry.Installed.ID == id {
-			record, _, err := a.plugins.Manager.Approval(id, entry.Installed.Version)
-			return record, err
+			return a.plugins.Manager.Approval(id, entry.Installed.Version)
 		}
 	}
-	return plugintrust.Record{}, nil
+	return plugintrust.Record{}, false, nil
 }
 
 func (a *App) downloadMarketplacePlugin(ctx context.Context, downloader *marketplace.ArchiveDownloader, plugin core.MarketplacePlugin, previous plugintrust.Record, full func() (*marketplace.DownloadedArchive, error), progress func(marketplace.ArchiveProgress)) (*marketplace.DownloadedArchive, error) {

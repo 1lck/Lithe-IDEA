@@ -33,7 +33,7 @@ func (a *App) everywherePopup(c ui.C) {
 		return
 	}
 	s := &p.everywhere
-	scope := v.effectiveScope()
+	scope := a.effectiveEverywhereScope()
 	if p.everywhereActionsOnly() {
 		scope = everywhereScopeActions
 	}
@@ -566,7 +566,7 @@ func (a *App) everywhereKey(p *project, event gfx.KeyEvent) gfx.EventResult {
 	if event.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
-	if p.everywhereActionsOnly() || v.effectiveScope() == everywhereScopeActions {
+	if p.everywhereActionsOnly() || a.effectiveEverywhereScope() == everywhereScopeActions {
 		switch event.Key {
 		case gfx.KeyUp:
 			v.actionSelected = max(0, v.actionSelected-1)
