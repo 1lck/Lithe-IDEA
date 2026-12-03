@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
@@ -675,16 +676,16 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 		for _, item := range builtinRoles {
 			role := item.role
 			checked := hasMeta && entry.Role == role
-			if sub.Item(item.label).Icon(directoryIcon(item.icon, a.colors.Dark)).Checked(checked).Clicked() {
+			if sub.Item(item.label).Icon(fileicons.ForDirectoryIconName(item.icon, a.colors.Dark)).Checked(checked).Clicked() {
 				c.After(func() { a.setDirectoryRole(p, n.path, role) })
 			}
 		}
 		if canCancelExclusion {
-			if sub.Item(i18n.Shared(language, "indexing.cancelExclusion")).Icon(directoryIcon("excluded", a.colors.Dark)).Checked(true).Clicked() {
+			if sub.Item(i18n.Shared(language, "indexing.cancelExclusion")).Icon(fileicons.ForDirectoryIconName("excluded", a.colors.Dark)).Checked(true).Clicked() {
 				c.After(func() { a.excludeFromSearch(p, n.path, true) })
 			}
 		} else {
-			if sub.Item(i18n.Shared(language, "desktop.directoryMarks.role.excluded")).Icon(directoryIcon("excluded", a.colors.Dark)).Clicked() {
+			if sub.Item(i18n.Shared(language, "desktop.directoryMarks.role.excluded")).Icon(fileicons.ForDirectoryIconName("excluded", a.colors.Dark)).Clicked() {
 				c.After(func() { a.excludeFromSearch(p, n.path, false) })
 			}
 		}
@@ -707,7 +708,7 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 			for _, pt := range pluginTypes {
 				pluginTypeID := pt.ID
 				checked := hasMeta && entry.Role == pluginTypeID
-				if sub.Item(pt.Name).Icon(directoryIcon(pt.Icon, a.colors.Dark)).Checked(checked).Clicked() {
+				if sub.Item(pt.Name).Icon(fileicons.ForDirectoryIconName(pt.Icon, a.colors.Dark)).Checked(checked).Clicked() {
 					c.After(func() { a.setDirectoryRole(p, n.path, pluginTypeID) })
 				}
 			}

@@ -2,8 +2,8 @@
 // is, and fails unless the installed package is byte for byte the same afterwards.
 //
 // The installed package (the macOS app bundle or the Windows installation folder) is part of the
-// release baseline: its exact bytes carry the code signature, and Sparkle builds each differential
-// update against them (see desktop/internal/installedpackage). A workflow may read it, but must not
+// release baseline: its exact bytes carry the code signature, and each release builds its update
+// patch against them (see desktop/internal/installedpackage). A workflow may read it, but must not
 // write, create, rename, remove or re-permission anything inside it; caches and state belong to the
 // user's cache and configuration directories.
 //

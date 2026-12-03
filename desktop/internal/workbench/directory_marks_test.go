@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -114,7 +115,7 @@ func TestDirectoryMetadataEndToEndWithCore(t *testing.T) {
 	a := &App{store: st}
 	p := &project{indexing: projectIndexing{rules: decoded}}
 	compiled := a.directoryIconFor(p, "icon.rocket")
-	if reflect.DeepEqual(compiled, directoryIcon("folder", false)) {
+	if reflect.DeepEqual(compiled, fileicons.ForDirectoryIconName("folder", false)) {
 		t.Fatal("expected compiled custom SVG icon rather than folder fallback")
 	}
 }

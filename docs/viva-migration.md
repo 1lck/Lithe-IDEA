@@ -204,7 +204,7 @@
 | `workbench-panes` | 分栏、面板与工具窗布局 | 必须迁移 | 实现/实现 | 部分 | editorgroups.go、dockdrag.go |
 | `workbench-settings-entry` | 从工作台 chrome 打开设置 | 必须迁移 | 实现/实现 | 部分 | chrome.go、settingswindow/ |
 | `workbench-tool-window-docking` | 工具窗口拖动、分组、排序与布局恢复 | 必须迁移 | 实现/部分 | 部分 | catalog.go 六区停靠、dockdrag.go、workbench-layout-v2.json |
-| `shared-action-button-style` | 普通文字动作按钮采用欢迎页完整几何与间距 | 必须迁移 | 实现/部分 | 部分 | sheet/、icons/（按钮几何未逐项核） |
+| `shared-action-button-style` | 普通文字动作按钮采用欢迎页完整几何与间距 | 必须迁移 | 实现/部分 | 部分 | icons/（按钮几何未逐项核） |
 | `workbench-islands-appearance` | IntelliJ Islands 外观 | 必须迁移 | 部分/实现 | 部分 | `workbench/theme.go` |
 | `workbench-project-color-gradient` | 用颜色区分项目 | 必须迁移 | 部分/实现 | 部分 | `workbench/identity.go` |
 | `workbench-activity-rail-window-edge` | 活动栏贴合窗口外沿 | 必须迁移 | 实现/实现 | 完成 | `workbench/chrome_view.go` |

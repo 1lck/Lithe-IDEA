@@ -34,8 +34,7 @@ const (
 	// chevronSlot is the room a group's chevron takes in front of a row, which is the column
 	// Viva's Tree gives its own chevrons; the rows that are not groups keep it empty so every
 	// tile lines up.
-	chevronSlot  = 24
-	chevronGlyph = 12
+	chevronSlot = 24
 	// tileSize is the rounded square in front of a top-level row, tileGlyph the white glyph
 	// in it, and tileGap the space between the tile and the title.
 	tileSize   = 20

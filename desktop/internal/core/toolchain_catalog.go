@@ -69,10 +69,6 @@ type ToolchainCatalogPublication struct {
 	Catalog  ToolchainCatalog `json:"catalog"`
 }
 
-func (c *Client) ReadToolchainCatalog(ctx context.Context, document *string, platform string) (ToolchainCatalogState, error) {
-	return c.ReadToolchainCatalogForWorkspace(ctx, document, platform, "")
-}
-
 func (c *Client) ReadToolchainCatalogForWorkspace(ctx context.Context, document *string, platform, workspaceRoot string) (ToolchainCatalogState, error) {
 	return settingsSurfaceResult[ToolchainCatalogState](ctx, c, "toolchains.catalogState", "state", struct {
 		Document      *string `json:"document"`

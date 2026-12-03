@@ -188,7 +188,7 @@ node scripts/agent-notes/build-agent-notes-board.mjs
 
 只在架构承重墙或高风险入口加一行反向引用，不给普通函数加引用：
 
-```swift
+```go
 // Note: 仓库所有权与共享边界见 .agents/notes/implemented/architecture/2026-11-08-viva-repository-ownership-and-sharing-boundaries.md
 ```
 
@@ -197,8 +197,7 @@ node scripts/agent-notes/build-agent-notes-board.mjs
 
 ## 迁移规则
 
-- `docs/architecture/` 中的架构决策迁入 `.agents/notes/` 后，删除原副本并
-  修复引用。
+- `docs/` 中的架构决策迁入 `.agents/notes/` 后，删除原副本并修复引用。
 - 使用教程、发布说明、视觉 QA、正式 schema 和共享契约不迁入 Note。
 - 长文档可以拆分；已经落地的事实进入 `implemented/`，未完成方案进入
   `proposed/`，被否但容易复犯的方案进入 `rejected/`。

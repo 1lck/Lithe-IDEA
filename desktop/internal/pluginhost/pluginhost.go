@@ -38,8 +38,6 @@ var (
 	ErrPackageSymlink = errors.New("plugin package path is a symbolic link")
 	// ErrNotExecutable reports a file that fails native executable validation.
 	ErrNotExecutable = errors.New("plugin program is not executable")
-	// ErrCapabilityNotDeclared reports a capability set this client cannot serve.
-	ErrCapabilityNotDeclared = errors.New("plugin capability is not implemented by this client")
 )
 
 // ManifestValidator is the part of the Core client this package needs. It is

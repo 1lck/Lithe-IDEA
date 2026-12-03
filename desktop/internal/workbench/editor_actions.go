@@ -713,11 +713,6 @@ func (a *App) runEditorActionAt(p *project, d *document, action pluginservice.Ed
 	})
 }
 
-// revealEditorLocations shows the locations a result named, anchored at the caret.
-func (a *App) revealEditorLocations(p *project, d *document, root string, locations []pluginservice.EditorLocation) {
-	a.revealEditorLocationsAt(p, d, root, locations, "", nil)
-}
-
 // revealEditorLocationsAt shows the locations a result named. One opens directly; several go to the
 // definition/implementation list anchored beside anchor (or the caret). Files and other URIs both
 // qualify: a URI the host cannot serve is dropped by the usable filter.

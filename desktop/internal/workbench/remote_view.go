@@ -26,8 +26,6 @@ const (
 	// remoteHeadingHeight is the height of a group's heading.
 	remoteRowHeight     = 44
 	remoteHeadingHeight = 26
-	// remoteSettingWidth is the width of the names in the overview's settings and host details.
-	remoteSettingWidth = 150
 	// remotePortWidth is the width of the port beside the host.
 	remotePortWidth = 210
 	// remoteSwatchSize is the size of a color choice.

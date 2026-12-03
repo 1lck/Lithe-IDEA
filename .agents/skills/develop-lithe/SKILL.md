@@ -109,7 +109,7 @@ macOS 旧客户端是视觉与行为对照基线；新客户端共用 Viva 界�
 
 强制要求：
 
-- 新功能的可共享逻辑必须先在 Core 实现，并补齐共享契约和 fixture，再接入平台层。即使功能只在一个平台上线，也不得先写在 Go、Swift 或 TypeScript 中“以后再迁移”。
+- 新功能的可共享逻辑必须先在 Core 实现，并补齐共享契约和 fixture，再接入平台层。即使功能只在一个平台上线，也不得先写在 Go 平台层中“以后再迁移”。
 - 修改平台层中已有的可共享逻辑时，必须把被修改的部分迁入 Core。确有理由本次不迁移（例如紧急修复）时，在 PR 说明中写明理由并提交 `refactor` Issue（第九节）；不得在平台层继续扩大这段逻辑。
 - 经过 Core 处理大数据时，跨边界传输按第四节只传增量、分页或可见窗口。
 
@@ -243,7 +243,7 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 **数据与线程**
 
 8. 同一份大数据（文件内容、搜索结果、日志、Git 历史、项目树）只由一层持有完整副本；其他层只持有可见窗口、摘要或标识。
-9. 跨 C ABI、Tauri IPC 和 WebView 消息边界时，只传输增量、分页结果或可见窗口，不得传输全量数据。
+9. 跨 C ABI、进程间协议和 WebView 消息边界时，只传输增量、分页结果或可见窗口，不得传输全量数据。
 10. 主线程不得执行文件读写、目录遍历、进程启动或探测，以及与数据总量成正比的解析、扫描和排序。这些工作在后台执行，必须可以取消，过期结果必须丢弃。Windows 适配见第六节“Windows 平台适配”。
 11. 诊断、进度、日志、文件变化等高频事件在发送端按批合并：每批只跨边界发送一次，接收端每批只更新一次状态。
 
@@ -251,8 +251,8 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 12. 热路径不得为了写法方便而分配堆内存，不得做与文档、列表或日志总长成正比的工作。需要的缓冲放在视图上复用；交给 Viva 画布的字符串必须不可变，不得用 `unsafe` 把复用的缓冲当作字符串。
 13. 一帧的开销只取决于可见范围（视口里的行数和列数），不取决于数据总量或单行长度。
-14. 滚动列表、树、表格、日志和长文本默认虚拟化：只创建视口及预取范围内的行，无论是 SwiftUI 视图还是 DOM 节点。细则和例外见[滚动内容与连续列表](references/scrolling-content.md)。
-15. 拖动、滚动等高频交互中的逐帧状态留在视图本地，不得发布到 `AppModel` 或业务根状态。细则见第二节列出的高频交互 Note。
+14. 滚动列表、树、表格、日志和长文本默认虚拟化：只创建视口及预取范围内的行，无论是 Viva 控件还是 WebView 页面中的 DOM 节点。细则和例外见[滚动内容与连续列表](references/scrolling-content.md)。
+15. 拖动、滚动等高频交互中的逐帧状态留在视图本地，不得发布到 workbench 的 `App` 等业务根状态。细则见第二节列出的高频交互 Note。
 
 **测量**
 
@@ -337,17 +337,17 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 插件提供的文字（清单中的标题和说明、插件界面、插件后端返回的消息）不属于宿主文案，不得写进 `shared/i18n/`。它们由插件自己翻译，宿主显示插件给出的本地化结果，规则见第三节“插件归属与宿主零依赖”规则 6。
 
-Viva 在 macOS、Windows 和 Linux 使用 `desktop/internal/i18n/` 的接口及生成字典；共享词条通过 `i18n.Shared` 读取，不能在 Go 字典手写译文。旧 Swift 和 Tauri 接口仅是历史客户端的参考。
+Viva 在 macOS、Windows 和 Linux 使用 `desktop/internal/i18n/` 的接口及生成字典；共享词条通过 `i18n.Shared` 读取，带参数的通过 `i18n.SharedFormat` 读取，不能在 Go 字典手写译文。
 
 共同规则：
 
 - Services、Core 和原生适配器不得拼接英文后直接显示；不得把一句话拆成几段分别翻译再拼接，必须使用带参数的词条。唯一的例外是调用方为测试或 Agent 显式注入自有语言包。
 - 新增或修改文案时，在同一次改动中完成：
-  1. 在 `shared/i18n/messages.json` 声明词条、macOS 原生 key 和参数。参数写成 `{name}` 并声明类型；macOS 原生调用传 32 位整数时，用 `macos.formats` 声明 `d`。
+  1. 在 `shared/i18n/messages.json`（或 `shared/i18n/features/<feature>.json`）声明词条和参数，平台只标记 `desktop`。参数写成 `{name}` 并声明类型。词库里旧客户端留下的 `macos`、`windows` 字段不再填写，见 `shared/i18n/README.md`。
   2. 在 `shared/i18n/locales/en-US.json` 和 `shared/i18n/locales/zh-CN.json` 补齐译文。
-  3. 运行 `node scripts/i18n/generate-i18n.mjs`，把生成结果一起提交；不得手改生成文件（`Localizable.strings`、`*.generated.*`）。
+  3. 运行 `node scripts/i18n/generate-i18n.mjs`，把生成结果一起提交；不得手改生成文件（`*.generated.*`）。
   4. 运行第十一节列出的三项 i18n 检查。
-- 检查失败时修改代码或补词条。不得放宽 `scripts/i18n/verify-app-language-localization.mjs`、扩大豁免名单、把文案藏进变量或改用 `Text(verbatim:)` 绕过检查。只有产品名、示例值、标识符等确实不翻译的内容可以豁免，并在 PR 说明中列出。
+- 检查失败时修改代码或补词条。不得放宽 `scripts/i18n/verify-app-language-localization.mjs`、扩大豁免名单，或把文案藏进变量、常量来绕过检查。只有产品名、示例值、标识符等确实不翻译的内容可以豁免，并在 PR 说明中列出。
 - 上游诊断、用户代码、Agent 返回内容和日志标识不属于界面文案，保持原文，不得翻译或改写。
 
 ### 滚动内容与连续列表
@@ -364,7 +364,7 @@ Viva 在 macOS、Windows 和 Linux 使用 `desktop/internal/i18n/` 的接口及�
 ### Go 与 Viva 桌面客户端
 
 - 使用 `gofmt` 和 `desktop/go.mod` 固定的依赖；测试和构建通过 `scripts/desktop/desktop-go.sh` 接入固定版本的 Core。优先复用已有 Core 编译缓存，不为了普通界面迭代反复触发全量 Rust 构建。
-- Viva 由 `desktop/go.mod` 的 `replace` 固定到 [Lithe-IDEA/viva](https://github.com/Lithe-IDEA/viva) `main` 上的一个 commit，发版只认这个 commit。规则和原因见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`：
+- Viva 由 `desktop/go.mod` 的 `replace` 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 上的一个 commit，发版只认这个 commit；`desktop/go.mod` 里写的仍是 fork 改名前的路径 `github.com/Lithe-IDEA/viva`，GitHub 会转到新地址。规则和原因见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`：
   - Viva 本身的缺陷或能力缺口在 fork 修复，不在 Lithe 应用层写绕过代码。修复从上游 `main` 切分支，合进 fork `main` 后更新 `replace`，同一分支向 vivaui/viva 提 PR。
   - fork `main` 同步上游只用 merge，不 rebase、不 force push；`replace` 只指向已在 fork `main` 上的 commit，不提交本地路径替换。
   - 脚本需要 Viva 命令行工具时，从 `desktop/go.mod` 解析出的源码目录构建，或在 `desktop/` 模块内用不带版本的 `go run github.com/vivaui/viva/cmd/viva`。不得使用 `go run`、`go install` 的 `@<版本>` 写法，它会忽略 `replace`。
@@ -431,9 +431,9 @@ Rust Core 的平台代码写法、平台测试放置、CI 主机声明和本地�
 
 ### 已安装程序包运行时只读
 
-macOS app bundle 和 Windows 安装目录是发行基线。Sparkle 增量更新按发布包的精确字节生成；运行时写入会改变基线，导致下次增量校验失败、回退到完整下载。
+macOS app bundle 和 Windows 安装目录是发行基线。增量更新的补丁由 `viva feed -patch-from` 按发布包的精确字节生成；运行时写入会改变基线，导致下次增量校验失败、回退到完整下载。
 
-- 缓存、索引、Eclipse/OSGi 状态、下载物、解压物、日志和锁文件，通过平台存储适配器放到缓存目录、Application Support、临时目录或用户工作区。不得从 `Bundle.main.resourceURL`、`resource_dir()` 或安装目录推导写入位置。
+- 缓存、索引、Eclipse/OSGi 状态、下载物、解压物、日志和锁文件，通过平台存储适配器放到缓存目录、Application Support、临时目录或用户工作区。不得从 `installedpackage.Root()`、`installedpackage.Executable()` 或安装目录推导写入位置。
 - Equinox 等会向自身所在目录写入的工具，必须在可写的缓存目录中使用输入副本；`-configuration` 的做法见 Java 插件的 [`crates/java-domain/src/lsp/languages/jdt_configuration.rs`](https://github.com/Lithe-IDEA/lithe-plugin-java/blob/main/crates/java-domain/src/lsp/languages/jdt_configuration.rs)。
 - 新增会往本机写文件的运行时工作流（安装嵌入程序、解压下载物、创建缓存或状态）时，在同一次改动里用 `desktop/internal/installedpackagetest` 写一个测试：测试函数第一句是 `if !installedpackagetest.Run(t) { return }`，后面走生产路径解析写入位置，并对写出的路径调用 `installedpackagetest.Outside`。然后把 `文件:测试名` 加进 `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh` 的 `installed_package_workflows` 清单，保持脚本通过。
 - 不得用“启动前清理 bundle”来修复运行时写入问题。
@@ -507,7 +507,7 @@ Lithe-core-rust 的 `rust/target`：
 ### 显式处理失败
 
 - 不得静默吞掉错误。在有足够上下文的层返回、转换或记录错误；丢弃错误的写法（Go 的 `_ =`、只有 `return`/`continue`/`break` 的 `if err != nil`；Rust Core 的 `.ok();`、`let _ =`）必须记录目录事件，或属于[日志接入](references/logging.md)第二节的例外并写豁免标记。
-- 跨 Rust、Swift、TypeScript、Tauri 或进程边界时，保留稳定的契约错误分类。
+- 跨 Rust、Go 或进程边界时，保留稳定的契约错误分类。
 - 面向用户的失败信息必须告诉用户可以怎么做，不得泄漏凭据、环境变量内容或不必要的内部细节。
 - 注释解释不明显的约束和取舍，不复述代码的执行过程。
 
@@ -606,7 +606,7 @@ git diff --name-only origin/main...HEAD
 ### 保持改动可审查
 
 - 保留已有的未提交工作；不得修改无关文件，不得夹带大范围格式化或依赖升级。
-- 不得提交 `.build/`、`.swiftpm/`、`target/`、`dist/`、`DerivedData/`、fixture 构建目录或本地 IDE 设置等产物。
+- 不得提交 `.artifacts/`、`target/`、`dist/`、fixture 构建目录或本地 IDE 设置等产物。
 - 未经任务明确要求，不得执行破坏性 Git 命令、创建提交、推送分支或修改发布元数据。
 - 行为、职责或兼容面发生变化时，更新所属的 Agent Note；只是重构实现、既有决策不变时，不改写 Note。
 - 本次启动的构建、测试、调试或预览应用，按 `AGENTS.md` 在结束后关闭；不得误关用户已有的实例。

@@ -113,14 +113,6 @@ func splitWSLUNC(windowsPath string) (distro, linux string, ok bool) {
 	return "", "", false
 }
 
-// IsWSLUNC reports whether windowsPath is inside some distribution's files.
-// Opening one can start the distribution, so it is not a path to test for
-// existence on the window thread.
-func IsWSLUNC(windowsPath string) bool {
-	_, _, ok := splitWSLUNC(windowsPath)
-	return ok
-}
-
 // wslUNCPath is the path inside distro of a Windows path that names a file in
 // it.
 func wslUNCPath(windowsPath, distro string) (string, bool) {
