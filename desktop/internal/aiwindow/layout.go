@@ -1,12 +1,15 @@
 package aiwindow
 
 import (
+	"math"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
+	"github.com/vivaui/viva/ui"
 )
 
 // layoutFile keeps, in the client's store, how the last window was left: where it was, its
-// size, the page it showed and the tabs of its pages. It is the window's own presentation
-// state, not a setting.
+// size, the page it showed, the tabs of its pages and the sidebar's width. It is the window's
+// own presentation state, not a setting.
 const layoutFile = "ai-window.json"
 
 // The operations a failure to read or write layoutFile is logged under.
@@ -32,6 +35,20 @@ type windowLayout struct {
 	LibraryTab string                `json:"libraryTab,omitempty"`
 	UsageTab   string                `json:"usageTab,omitempty"`
 	Period     string                `json:"period,omitempty"`
+	// SidebarWidth is how wide the user left the sidebar, and SidebarHidden whether they folded
+	// it away. A width of zero is the default one.
+	SidebarWidth  float32 `json:"sidebarWidth,omitempty"`
+	SidebarHidden bool    `json:"sidebarHidden,omitempty"`
+}
+
+// sidebarWidthKept is a sidebar width read from the file as the window may use it: one beyond
+// the limits of a drag is taken to the nearest, and a width that is not a number or is not set
+// is the default one, which is zero here.
+func sidebarWidthKept(width float32) float32 {
+	if width == 0 || math.IsNaN(float64(width)) || math.IsInf(float64(width), 0) {
+		return 0
+	}
+	return min(max(width, sidebarMinWidth), sidebarMaxWidth)
 }
 
 // named finds the constant name stands for in names.
@@ -62,6 +79,7 @@ func (m *Model) loadLayout() windowLayout {
 		return windowLayout{}
 	}
 	layout.Window.Sanitize()
+	layout.SidebarWidth = sidebarWidthKept(layout.SidebarWidth)
 	return layout
 }
 
@@ -102,11 +120,31 @@ func (m *Model) keptLayout(window windowplace.Placement) windowLayout {
 }
 
 // saveLayout writes how the window is left, once, as it closes.
-func (m *Model) saveLayout(window windowplace.Placement) {
+func (m *Model) saveLayout(layout windowLayout) {
 	if m.opts.Store == nil {
 		return
 	}
-	if err := m.opts.Store.Save(layoutFile, m.keptLayout(window)); err != nil {
+	if err := m.opts.Store.Save(layoutFile, layout); err != nil {
 		m.failed(opLayoutSave, err)
 	}
+}
+
+// restore gives a window the way the last one was left: the page and tabs, the place and size,
+// and the sidebar.
+func (w *window) restore(layout windowLayout) {
+	w.model.restoreLayout(layout)
+	w.placement = layout.Window
+	w.side = sidebarState{split: ui.SplitterState{Pos: layout.SidebarWidth}, hidden: layout.SidebarHidden}
+}
+
+// keep puts the sidebar into the layout the window is saving. The width is the one the sidebar
+// has, or comes back to, so a window closed with the sidebar folded away reopens with the width
+// the user had chosen. The default width is left out, so a window whose sidebar was never moved
+// follows the default of the release that opens it.
+func (s *sidebarState) keep(layout *windowLayout) {
+	layout.SidebarWidth = sidebarWidthKept(s.split.Pos)
+	if layout.SidebarWidth == sidebarWidth {
+		layout.SidebarWidth = 0
+	}
+	layout.SidebarHidden = s.hidden
 }

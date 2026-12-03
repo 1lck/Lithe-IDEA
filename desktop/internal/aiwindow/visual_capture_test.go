@@ -169,3 +169,64 @@ func TestVisualAIWindowUsageChartHover(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualAIWindowShell renders the window's sidebar over the Library, whose categories and
+// counts are the most the sidebar holds, in each state shellStates names, and with the pointer on
+// a page's row. Opt in like TestVisualAIWindow.
+func TestVisualAIWindowShell(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture the AI management window")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	states := append(shellStates[:len(shellStates):len(shellStates)], struct {
+		id     string
+		width  float32
+		hidden bool
+	}{"shell-hover", 0, false})
+	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, theme := range []string{"dark", "light"} {
+			for _, state := range states {
+				t.Run(state.id+"-"+theme+"-"+language.Code(), func(t *testing.T) {
+					w, log := openScenario(t, language, theme == "dark", PageLibrary)
+					w.side.split.Pos, w.side.hidden = state.width, state.hidden
+					session, err := headless.Open(w.config(), nil, headless.Options{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(session.Close)
+					settle(t, w.model)
+					w.model.showLibraryTab(librarySkills)
+					settle(t, w.model)
+					if err := session.Frame(); err != nil {
+						t.Fatal(err)
+					}
+					if state.id == "shell-hover" {
+						row, ok := session.Hit(i18n.Shared(language, "desktop.aiWindow.providers"))
+						if !ok {
+							t.Fatal("no row for the Providers page")
+						}
+						if err := session.Move(row.Bounds.X+row.Bounds.Width/2, row.Bounds.Y+row.Bounds.Height/2); err != nil {
+							t.Fatal(err)
+						}
+						if err := session.Frame(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := session.Rest(); err != nil {
+						t.Fatal(err)
+					}
+					if len(log.failures) != 0 {
+						t.Fatalf("calls failed: %v", log.failures)
+					}
+					name := "ai-window-" + state.id + "-" + theme + "-" + language.Code() + ".png"
+					if err := session.Screenshot(filepath.Join(out, name)); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
+		}
+	}
+}

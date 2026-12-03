@@ -2749,6 +2749,33 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.sidebarHide",
+      "description": "Tooltip and accessibility name of the button that folds the AI window's sidebar away; {shortcut} is the shortcut that does the same",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "shortcut": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sidebarResize",
+      "description": "Accessibility name of the divider the user drags to change the AI window's sidebar width",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sidebarShow",
+      "description": "Tooltip and accessibility name of the button that brings the AI window's sidebar back; {shortcut} is the shortcut that does the same",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "shortcut": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.title",
       "description": "Title of the AI management window, also the heading of its sidebar",
       "platforms": [
@@ -4254,6 +4281,9 @@
       "desktop.aiWindow.sessions.subagents": "{count} subagents",
       "desktop.aiWindow.sessions.subagentsOne": "1 subagent",
       "desktop.aiWindow.showMore": "Show More",
+      "desktop.aiWindow.sidebarHide": "Hide sidebar ({shortcut})",
+      "desktop.aiWindow.sidebarResize": "Sidebar width",
+      "desktop.aiWindow.sidebarShow": "Show sidebar ({shortcut})",
       "desktop.aiWindow.title": "AI Management",
       "desktop.aiWindow.toast.removed": "Removed",
       "desktop.aiWindow.toast.saved": "Saved",
@@ -4765,6 +4795,9 @@
       "desktop.aiWindow.sessions.subagents": "{count} 个子代理",
       "desktop.aiWindow.sessions.subagentsOne": "1 个子代理",
       "desktop.aiWindow.showMore": "显示更多",
+      "desktop.aiWindow.sidebarHide": "隐藏侧栏（{shortcut}）",
+      "desktop.aiWindow.sidebarResize": "侧栏宽度",
+      "desktop.aiWindow.sidebarShow": "显示侧栏（{shortcut}）",
       "desktop.aiWindow.title": "AI 管理",
       "desktop.aiWindow.toast.removed": "已移除",
       "desktop.aiWindow.toast.saved": "已保存",
