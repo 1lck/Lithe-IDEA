@@ -218,10 +218,17 @@ func (w *window) homeText(text string) string {
 	if home == "" || text == "" {
 		return text
 	}
+	if strings.Contains(home, `\`) {
+		text = replaceHomeInText(text, home, `\`)
+		return replaceHomeInText(text, strings.ReplaceAll(home, `\`, "/"), "/")
+	}
+	return replaceHomeInText(text, home, "/")
+}
+
+func replaceHomeInText(text, home, separator string) string {
 	if text == home {
 		return "~"
 	}
-	separator := string(filepath.Separator)
 	text = strings.ReplaceAll(text, home+separator, "~"+separator)
 	if rest, ok := strings.CutSuffix(text, " "+home); ok {
 		text = rest + " ~"
