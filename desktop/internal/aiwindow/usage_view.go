@@ -266,27 +266,18 @@ func (w *window) servedModel(row agents.CallRow) string {
 	return i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 }
 
-// requestsTab lists the period's requests: the filters, the totals of the same filters, a page
-// of the table and the pager.
+// requestsTab lists the requests the Usage filters keep over the page's stretch: the filters, the
+// bars of how many came in each hour or day, the totals of the same requests, a page of the table
+// and the pager.
 func (w *window) requestsTab(c ui.C) {
-	r := &w.model.usage.requests
-	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-		filters := []segment{
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAll")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterFailed")},
-		}
-		chosen := 0
-		if r.failedOnly {
-			chosen = 1
-		}
-		if i, ok := w.segmented(c.Part("filter"), filters, chosen); ok {
-			session := r.session
-			c.After(func() { w.model.showRequests(i == 1, session) })
-		}
-		if r.session != nil {
+	u := &w.model.usage
+	r := &u.requests
+	w.filterBar(c.Part("filters"))
+	if r.session != nil {
+		ui.Row(c.Part("sessionRow")).FillWidth().Height(26).Shrink(0).Items(ui.Center).Children(func() {
 			w.sessionChip(c.Part("session"), *r.session)
-		}
-	})
+		})
+	}
 	if r.err != "" {
 		w.errorBanner(c.Part("error"), r.err, w.model.loadRequests)
 	}
@@ -296,15 +287,26 @@ func (w *window) requestsTab(c ui.C) {
 		}
 		return
 	}
-	w.requestTotals(c, r)
 	if len(r.list.Calls) == 0 {
 		title := i18n.Shared(w.lang, "desktop.aiWindow.usage.noRequests")
-		if r.failedOnly {
+		text := ""
+		var action func()
+		switch {
+		case u.filter.outcome == outcomeFailed && u.filter.count() == 1 && u.focus == nil && r.session == nil:
 			title = i18n.Shared(w.lang, "desktop.aiWindow.usage.noFailedRequests")
+		case !u.filter.none() || u.focus != nil:
+			title, text = i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredText")
+			action = func() {
+				if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), gfx.Icon{}, buttonAction, false) {
+					c.After(w.model.clearNarrowing)
+				}
+			}
 		}
-		w.empty(c, title, "", nil)
+		w.empty(c, title, text, action)
 		return
 	}
+	w.requestsStrip(c, r)
+	w.requestTotals(c, r)
 	w.requestsTable(c, r.list.Calls)
 	if r.list.Total > requestsPage {
 		w.pager(c.Part("pager"), r)
@@ -321,7 +323,7 @@ func (w *window) sessionChip(c ui.C, session sessionFilter) {
 	ui.Row(c).Height(26).Shrink(1).MinWidth(0).MaxWidth(360).PadSides(0, 0, 0, 10).Gap(4).Radius(7).Background(p.accentSoft).Items(ui.Center).Children(func() {
 		ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.sessionFilter", map[string]string{"name": name})).
 			FontSize(12).Color(p.accent).Ellipsis().Shrink(1).MinWidth(0)
-		failedOnly := w.model.usage.requests.failedOnly
+		failedOnly := w.model.usage.filter.outcome == outcomeFailed
 		if w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.usage.clearSession"), false) {
 			c.After(func() { w.model.showRequests(failedOnly, nil) })
 		}
@@ -336,21 +338,30 @@ func shortID(id string) string {
 	return id
 }
 
-// requestTotals is the strip of totals over the table, for the filters the table shows.
+// requestTotals is the strip of totals over the table, as Core sums the requests the table shows: the
+// cache hit rate is Core's, over the requests that report their cache counts, and the requests
+// without a price are said next to the cost they are left out of.
 func (w *window) requestTotals(c ui.C, r *requestsModel) {
 	p := &w.pal
 	hit := "—"
-	if rate, ok := hitRate(r.totals); ok {
-		hit = percent(rate)
+	if r.hit != nil {
+		hit = percent(*r.hit)
 	}
 	cells := []kpi{
 		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.requests"), value: count(r.calls)},
 		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterFailed"), value: count(r.failed), alert: r.failed > 0},
-		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), value: compact(r.totals.total())},
+		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), value: compact(w.model.usage.tokens(r.totals))},
 		{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.columnHitRate"), value: hit},
 	}
-	if r.priced {
-		cells = append(cells, kpi{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), value: usd(r.cost)})
+	if r.priced || r.unpriced > 0 {
+		cost := kpi{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), value: "—"}
+		if r.priced {
+			cost.value = usd(r.cost)
+		}
+		if r.unpriced > 0 {
+			cost.sub = w.unpricedLine(r.unpriced)
+		}
+		cells = append(cells, cost)
 	}
 	w.card(c).Children(func() {
 		ui.Row(c).FillWidth().PadSides(10, 4, 10, 4).Children(func() {
@@ -362,6 +373,9 @@ func (w *window) requestTotals(c ui.C, r *requestsModel) {
 						color = p.red
 					}
 					ui.Text(c, cell.value).FontSize(22).Weight(gfx.WeightSemibold).Color(color).Ellipsis()
+					if cell.sub != "" {
+						ui.Text(c, cell.sub).FontSize(10.5).Color(p.amber).Ellipsis()
+					}
 				})
 			}
 		})
@@ -413,7 +427,7 @@ var columnSpecs = [...]columnSpec{
 	colCost:       {width: 66, end: true, drop: 1},
 	colFirstToken: {width: 90, end: true, drop: 4},
 	colDuration:   {width: 80, end: true},
-	colSpeed:      {width: 78, end: true, drop: 1},
+	colSpeed:      {width: 96, end: true, drop: 1},
 	colStatus:     {width: 104},
 }
 
@@ -826,7 +840,7 @@ func (w *window) usageSessionsTab(c ui.C) {
 					ui.Text(c, strings.Join(sub, " · ")).FontSize(11.5).Color(p.muted).Ellipsis()
 				})
 				ui.Column(c).Shrink(0).Gap(2).Items(ui.End).Children(func() {
-					ui.Text(c, compact(t.total())).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
+					ui.Text(c, compact(w.model.usage.tokens(t))).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
 					ui.Text(c, w.callsLine(row.Calls, row.FailedCalls, "")).FontSize(10.5).Color(p.muted)
 				})
 				if s.priced {

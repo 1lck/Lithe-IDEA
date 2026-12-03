@@ -314,7 +314,9 @@ type fakeSource struct {
 	// hold blocks a method's calls until the test closes its channel.
 	hold map[string]chan struct{}
 
-	statsQueries  []agents.StatsQuery
+	statsQueries []agents.StatsQuery
+	// speedQueries are the reads of the models' speeds, which follow the overview's read.
+	speedQueries  []agents.StatsQuery
 	callsQueries  []agents.CallsQuery
 	listQueries   []agents.ListQuery
 	searchQueries []agents.SearchQuery

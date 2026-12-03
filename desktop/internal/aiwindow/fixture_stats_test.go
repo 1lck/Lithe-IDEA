@@ -77,7 +77,13 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.statsQueries = append(f.statsQueries, query)
+	if query.Overview == nil && query.GroupBy == "all" {
+		// The models' speeds are a read of their own, after the overview's, so the reads the pages
+		// count are the others.
+		f.speedQueries = append(f.speedQueries, query)
+	} else {
+		f.statsQueries = append(f.statsQueries, query)
+	}
 	if err := f.failure("Stats"); err != nil {
 		return agents.Stats{}, err
 	}
@@ -98,6 +104,7 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 	type groupID struct{ key, split agents.GroupKey }
 	var order []groupID
 	groups := map[groupID]*statsGroup{}
+	speedsOf := map[string]*speedSamples{}
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
 		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
 			continue
@@ -138,15 +145,27 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 		summary.Tokens.Output += value(tokens.Output)
 		summary.Tokens.CacheRead += value(tokens.CacheRead)
 		summary.Tokens.CacheWrite5m += value(tokens.CacheWrite5m)
+		summary.Tokens.Reasoning += value(tokens.Reasoning)
 		if row.Cost != nil {
 			summary.Cost.USD += row.Cost.USD
 			summary.Cost.PricedCalls++
+		} else {
+			summary.Cost.UnpricedCalls++
 		}
 		summary.FirstStartedAt = min(summary.FirstStartedAt, row.Call.StartedAtMs)
 		summary.LastStartedAt = max(summary.LastStartedAt, row.Call.StartedAtMs)
 		group.hit = [2]uint64{group.hit[0] + value(tokens.CacheRead), group.hit[1] + value(tokens.CacheRead) + value(tokens.Input)}
 		if row.Speed != nil {
 			group.speeds = append(group.speeds, row.Speed.TokensPerSecond)
+			if name := rankedModel(row); name != "" && value(tokens.Output) >= minRankedOutput {
+				samples := speedsOf[name]
+				if samples == nil {
+					samples = &speedSamples{}
+					speedsOf[name] = samples
+				}
+				samples.values = append(samples.values, row.Speed.TokensPerSecond)
+				samples.lowerBound = samples.lowerBound || row.Speed.Kind == "atLeast"
+			}
 		}
 		if row.Call.FirstTokenMs != nil {
 			group.firsts = append(group.firsts, float64(*row.Call.FirstTokenMs))
@@ -173,13 +192,47 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 			}
 		}
 		stats.Summaries = append(stats.Summaries, summary)
-		if query.GroupBy == "model" {
-			stats.Speeds = append(stats.Speeds, agents.SpeedRank{Model: id.key.Model, Calls: summary.Calls, MedianTokensPerSecond: 60 + float64(len(id.key.Model))})
-		}
 	}
+	stats.Speeds = rankSpeeds(speedsOf)
 	// Core reads the allowance with every stats answer.
 	stats.RateLimits = f.limits
 	return stats
+}
+
+// minRankedOutput is how many output tokens a request needs to count in a model's speed: Core's
+// rule, so a very short answer does not rank a model.
+const minRankedOutput = 100
+
+// speedSamples are the speeds of the requests a model answered.
+type speedSamples struct {
+	values     []float64
+	lowerBound bool
+}
+
+// rankedModel is the model a request counts under: the one that answered, or the one asked for.
+func rankedModel(row agents.CallRow) string {
+	if row.Call.Model != "" {
+		return row.Call.Model
+	}
+	return row.Call.RequestedModel
+}
+
+// rankSpeeds are the models by median speed, the fastest first, as Core ranks them.
+func rankSpeeds(byModel map[string]*speedSamples) []agents.SpeedRank {
+	var ranks []agents.SpeedRank
+	for model, samples := range byModel {
+		ranks = append(ranks, agents.SpeedRank{
+			Model: model, Calls: uint64(len(samples.values)),
+			MedianTokensPerSecond: medianOf(samples.values), LowerBound: samples.lowerBound,
+		})
+	}
+	sort.Slice(ranks, func(i, j int) bool {
+		if ranks[i].MedianTokensPerSecond != ranks[j].MedianTokensPerSecond {
+			return ranks[i].MedianTokensPerSecond > ranks[j].MedianTokensPerSecond
+		}
+		return ranks[i].Model < ranks[j].Model
+	})
+	return ranks
 }
 
 func value(count *uint64) uint64 {
