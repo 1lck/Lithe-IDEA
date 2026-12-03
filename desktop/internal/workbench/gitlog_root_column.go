@@ -20,11 +20,9 @@ import (
 // repository of each commit.
 
 const (
-	// logRootStripWidth is the narrow strip; the first lane's node starts past it. logRootHitWidth is
-	// the width of the strip's click target, wider than the strip so a pointer finds it, and still
-	// short of the first lane's node.
+	// logRootStripWidth is the narrow strip and its click target; the first lane's node, a HEAD
+	// marker's ring included, starts past it, so a click on the node still chooses the commit.
 	logRootStripWidth = 3
-	logRootHitWidth   = 5
 	// logRootPad is the room on either side of a name in the wide column, logRootGap the room between
 	// the column and the graph, logRootRunGap the room between the blocks of two runs and
 	// logRootRadius the rounding of a block's ends. logRootMaxWidth is the widest the column grows: a
@@ -34,6 +32,11 @@ const (
 	logRootRunGap   = 2
 	logRootRadius   = 4
 	logRootMaxWidth = 160
+	// logRootMinWidth is the narrowest the wide column gets, room for a few letters of a name, and
+	// logRootSubjectMin the room it leaves a subject past the graph's six lanes: a row with less
+	// keeps the narrow strip, so names never take the place of the subjects.
+	logRootMinWidth   = 2*logRootPad + 24
+	logRootSubjectMin = 80
 	// logRootTintLight and logRootTintDark are how much of a repository's color its blocks mix into
 	// the list's background in the light and the dark theme, so its name reads in the text color.
 	logRootTintLight = 0.22
@@ -42,8 +45,11 @@ const (
 
 // logRootColumn is what the commit list knows of its root column in the paint being drawn.
 type logRootColumn struct {
-	// width is the width of the wide column's blocks, 0 while the column is narrow or not shown.
-	width float32
+	// width is the width of the wide column's blocks, 0 while the column is narrow or not shown. It
+	// is the width the names ask for, fitted to the room of the rows the list painted last; want is
+	// the width the names ask for and room the width of a row less its author and date columns at
+	// the last paint, 0 before the first.
+	width, want, room float32
 	// ids are the repositories the log walks, names their names and tips the tooltips of their cells,
 	// narrow then wide, made for the fonts fonts and the language; nameWidth is the widest name.
 	// single holds the ID of the one repository the log walks alone, so finding it allocates nothing.
@@ -66,8 +72,24 @@ func (r *logRootColumn) offset() float32 {
 	return r.width + logRootGap
 }
 
+// fit is the width of the wide column in a row whose width less its author and date columns is room:
+// the width the names ask for, narrowed to leave the graph's six lanes and logRootSubjectMin to the
+// subject, or 0 when even logRootMinWidth leaves them too little.
+func (r *logRootColumn) fit(room float32) float32 {
+	if r.want <= 0 {
+		return 0
+	}
+	graph := float32(math.Floor(float64(6*graphLaneSpacing+graphTextGap))) + 2
+	width := min(r.want, room-graph-logRootSubjectMin-logRootGap)
+	if width < logRootMinWidth {
+		return 0
+	}
+	return width
+}
+
 // name is the name of the repository with ID and the tooltip of its cell while the column is wide or
-// narrow.
+// narrow. While the names are asked for and the rows have no room for them, the strip's tooltip is
+// the repository's name.
 func (r *logRootColumn) name(p *project, id string) (name, tip string) {
 	i := slices.Index(r.ids, id)
 	if i < 0 {
@@ -75,8 +97,11 @@ func (r *logRootColumn) name(p *project, id string) (name, tip string) {
 		name = p.repositoryName(id)
 		return name, name
 	}
-	if r.width > 0 {
+	switch {
+	case r.width > 0:
 		return r.names[i], r.tips[i][1]
+	case r.want > 0:
+		return r.names[i], r.names[i]
 	}
 	return r.names[i], r.tips[i][0]
 }
@@ -86,8 +111,8 @@ func (r *logRootColumn) name(p *project, id string) (name, tip string) {
 // so a paint of the list measures nothing.
 func (a *App) syncLogRootColumn(canvas *gfx.Canvas, p *project) {
 	r := &a.logView.root
-	r.width = 0
-	if !p.workspaceMode() || !p.nested.showColors {
+	r.width, r.want = 0, 0
+	if !rootNamesOffered(p) {
 		return
 	}
 	ids := p.nested.chosen
@@ -114,20 +139,31 @@ func (a *App) syncLogRootColumn(canvas *gfx.Canvas, p *project) {
 		}
 	}
 	if p.log.rootNames {
-		r.width = min(float32(math.Ceil(float64(r.nameWidth)))+2*logRootPad, logRootMaxWidth)
+		r.want = min(float32(math.Ceil(float64(r.nameWidth)))+2*logRootPad, logRootMaxWidth)
+		r.width = r.want
+		if r.room > 0 {
+			r.width = r.fit(r.room)
+		}
 	}
+}
+
+// rootNamesOffered reports that the commit list has a root column whose names a click or the commit
+// menu shows and hides: in a folder with several repositories that the view shows in their colors.
+func rootNamesOffered(p *project) bool {
+	return p.workspaceMode() && p.nested.showColors
 }
 
 // drawLogRootCell declares the click target of a row's cell in the root column, whose commit is of
 // the repository repo: the narrow strip, or the row's part of the wide column. A click widens or
 // narrows the column; a secondary click opens the row's menu, as anywhere else on the row. The cells
-// take no Tab stop: the column's state is a view setting, not a choice of each row.
+// take no Tab stop: the column's state is a view setting, not a choice of each row, which the
+// keyboard reaches in the commit menu instead.
 func (a *App) drawLogRootCell(c ui.C, p *project, repo string, menu func(*ui.MenuItems)) {
 	r := &a.logView.root
 	if _, ok := p.repositorySlot(repo); !ok && r.width <= 0 || !p.workspaceMode() {
 		return
 	}
-	width := float32(logRootHitWidth)
+	width := float32(logRootStripWidth)
 	if r.width > 0 {
 		width = r.width
 	}

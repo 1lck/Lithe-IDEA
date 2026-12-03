@@ -102,6 +102,13 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 				a.beginRebaseFromHere(p, root, revision, "")
 			}
 		}).Icon(a.actionIcon(actionicons.Edit))
+		if rootNamesOffered(p) {
+			// The keyboard's way to the root column, whose cells take no Tab stop.
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "desktop.git.graph.rootNames")).Checked(p.log.rootNames).Clicked() {
+				p.log.rootNames = !p.log.rootNames
+			}
+		}
 	}
 }
 
