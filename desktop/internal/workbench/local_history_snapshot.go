@@ -94,3 +94,14 @@ func pullSnapshot(repository, upstream string) *core.HistorySnapshotVcs {
 func checkoutSnapshot(repository, target string, mode core.CheckoutMode) *core.HistorySnapshotVcs {
 	return &core.HistorySnapshotVcs{RepositoryRoot: repository, Target: target, WorkingChanges: mode != core.CheckoutPlain}
 }
+
+// createBranchSnapshot is what creating a branch from start in the repository at repository
+// changes: nothing when the new branch is not checked out, and otherwise what a plain checkout
+// of start changes, because Git checks the new branch out at start. A start without a full
+// name is the commit already checked out, which changes nothing.
+func createBranchSnapshot(repository string, start core.GitReference, checkout bool) *core.HistorySnapshotVcs {
+	if !checkout || start.FullName == "" {
+		return nil
+	}
+	return checkoutSnapshot(repository, start.FullName, core.CheckoutPlain)
+}

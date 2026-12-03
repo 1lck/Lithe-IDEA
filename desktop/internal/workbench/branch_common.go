@@ -389,6 +389,7 @@ func runCommonSteps(ctx context.Context, kernel Kernel, snapshot historySnapshot
 			stepCtx, cancel := context.WithTimeout(ctx, branchOperationTimeout)
 			switch w.operation {
 			case core.WorkspaceBranchCreate:
+				snapshot.take(stepCtx, "beforeVcsCheckout", nil, createBranchSnapshot(root, step.Reference, w.checkout))
 				err = kernel.GitCreateBranch(stepCtx, root, w.name, step.Reference, w.checkout)
 			default:
 				snapshot.take(stepCtx, "beforeVcsCheckout", nil, checkoutSnapshot(root, step.Reference.FullName, mode))

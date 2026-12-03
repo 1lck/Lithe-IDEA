@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -311,8 +310,13 @@ type historyComparer interface {
 
 // compareLocalHistory reads the text of snapshot entry and shows it in the window's Diff page
 // against the file's current text: the open editor's, unsaved edits included, else the file on
-// disk; a file that is gone compares as empty. Core compares the texts. The page shows every
-// line even when the two match, so the snapshot can still be read.
+// disk decoded as the editor opens it; a file that is gone compares as empty. Core compares the
+// texts. The page shows every line even when the two match, so the snapshot can still be read.
+//
+// Only a snapshot that cannot be read keeps Restore off. When the current text cannot be read —
+// a binary file, an encoding Core cannot decode, a file over the editor's limit — the snapshot
+// is compared with an empty text so it can still be read, and the window says why; when Core
+// cannot compare the texts either, the window says so and Restore still puts the snapshot back.
 func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	comparer, compares := a.kernel.(historyComparer)
@@ -331,6 +335,7 @@ func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
 		current, read = append([]byte(nil), data...), false
 	}
 	path, rel := h.path, h.rel
+	decoder, _ := a.kernel.(editorKernel)
 	t := a.localHistoryDiff(p)
 	t.show(core.GitChange{Path: rel, Status: "M", Worktree: true})
 	t.saved = &savedSource{before: a.localHistorySide(entry), after: a.text.History.CurrentVersion}
@@ -338,22 +343,11 @@ func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
 	gen := t.gen
 	h.failure = ""
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
-		file := core.GitDiffFile{Path: rel, Status: "M", Lines: []core.GitDiffLine{}, Rows: []core.GitDiffRow{}}
 		before, err := kernel.HistoryContent(ctx, storage, entry.ContentPath)
-		if err == nil && read {
-			current, err = os.ReadFile(path)
-			if errors.Is(err, os.ErrNotExist) {
-				current, err = nil, nil
-			}
-		}
+		var file *core.GitDiffFile
+		var sideErr error
 		if err == nil {
-			file.IsBinary = !utf8.Valid(current) || bytes.IndexByte(current, 0) >= 0
-		}
-		if err == nil && !file.IsBinary {
-			var compared core.GitDiffFile
-			if compared, err = comparer.CompareTexts(ctx, before, string(current)); err == nil {
-				file.Lines, file.Rows, file.Additions, file.Deletions = compared.Lines, compared.Rows, compared.Additions, compared.Deletions
-			}
+			file, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, path)
 		}
 		return func(a *App) {
 			// The user may have selected another snapshot or closed the window meanwhile.
@@ -369,14 +363,59 @@ func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
 				return
 			}
 			h.text, h.ready = before, true
+			if sideErr != nil {
+				a.operationFailed("local_history_compare", sideErr)
+				h.failure = a.text.History.Failed(sideErr.Error())
+			}
 			if !p.live(t, gen) {
 				return
 			}
-			t.saved.files = []core.GitDiffFile{file}
+			if file == nil {
+				t.loading = false
+				return
+			}
+			t.saved.files = []core.GitDiffFile{*file}
 			a.loadDiff(p, t)
 		}
 	})
 }
+
+// compareLocalHistoryTexts compares snapshot text before with the file's current text: current
+// when read is false, else the file at path decoded as the editor opens it, a file that is gone
+// being empty. When the current text cannot be read, before is compared with an empty text so the
+// snapshot can still be read, and the reason is returned. The file is nil, with the reason, only
+// when Core cannot compare the texts at all.
+func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string) (*core.GitDiffFile, error) {
+	var sideErr error
+	if read {
+		document, err := readDocumentEncodedLimit(ctx, decoder, localDocumentBytes, path, localHistoryCurrentLimit)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			current = nil
+		case err != nil:
+			current, sideErr = nil, err
+		default:
+			current = document.text
+		}
+	}
+	compared, err := comparer.CompareTexts(ctx, before, string(current))
+	if err != nil {
+		return nil, errors.Join(sideErr, err)
+	}
+	file := core.GitDiffFile{Path: rel, Status: "M", Lines: compared.Lines, Rows: compared.Rows,
+		Additions: compared.Additions, Deletions: compared.Deletions}
+	if file.Lines == nil {
+		file.Lines = []core.GitDiffLine{}
+	}
+	if file.Rows == nil {
+		file.Rows = []core.GitDiffRow{}
+	}
+	return &file, sideErr
+}
+
+// localHistoryCurrentLimit is the most of a closed file the window reads to compare with a
+// snapshot: the editor's own default limit, which is also the most Core compares.
+const localHistoryCurrentLimit = 16 << 20
 
 // localHistoryDiffKey is what the window's Diff page has in place of a commit: no other Diff tab
 // shows it, so the page is never taken for a tab of the editor area.

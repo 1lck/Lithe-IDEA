@@ -483,8 +483,10 @@ func (a *App) submitCreate(p *project) {
 		a.planCommon(p, commonWrite{operation: core.WorkspaceBranchCreate, reference: from, name: name, checkout: checkout})
 		return
 	}
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_branch_create", a.text.Branch.CreateFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, createBranchSnapshot(root, from, checkout))
 			return kernel.GitCreateBranch(ctx, root, name, from, checkout)
 		},
 		func(a *App, status core.GitStatus) { a.notifySuccess(a.text.Branch.Created(name)) })
