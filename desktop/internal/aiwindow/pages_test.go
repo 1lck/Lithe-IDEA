@@ -385,8 +385,14 @@ func withLibraryOnlyBackup(m *Model) {
 // starts its model; the caller opens a driver over its config and settles the scenario.
 func openScenario(t *testing.T, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
 	t.Helper()
+	return openScenarioOver(t, newFakeSource(), language, dark, page)
+}
+
+// openScenarioOver is openScenario over a source of the test's own.
+func openScenarioOver(t *testing.T, source Source, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
+	t.Helper()
 	log := &hostLog{}
-	opts := testOptions(newFakeSource(), log)
+	opts := testOptions(source, log)
 	opts.Language = func() i18n.Language { return language }
 	opts.Dark = func() bool { return dark }
 	w := &window{ctrl: NewController(opts)}

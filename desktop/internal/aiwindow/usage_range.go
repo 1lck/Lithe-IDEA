@@ -180,12 +180,20 @@ func (m *Model) setHours(hours int) {
 
 // toggleFocus narrows the page to the stretch of a bar of a chart, or takes the narrowing off when
 // there is one: a second click on the chart, on the bar or any other of it, is the click that
-// cancels. The stretch is cut to the shown period, which a week's bar may reach past.
+// cancels. The stretch is cut to the shown period, which a week's bar may reach past (focusFor).
 func (m *Model) toggleFocus(bar slot) {
 	if m.usage.focus != nil {
 		m.setFocus(nil)
 		return
 	}
+	if focus, ok := m.focusFor(bar); ok {
+		m.setFocus(focus)
+	}
+}
+
+// focusFor is the stretch a click on bar narrows the page to: the bar cut to the shown period. It
+// says false for a bar with nothing in the period.
+func (m *Model) focusFor(bar slot) (*usageFocus, bool) {
 	from, until := m.periodBounds(m.now())
 	if bar.from > from {
 		from = bar.from
@@ -194,13 +202,13 @@ func (m *Model) toggleFocus(bar slot) {
 		until = bar.until
 	}
 	if until > 0 && until <= from {
-		return
+		return nil, false
 	}
 	// A stretch that reaches the end of the period reaches now, like the period itself.
 	if until >= m.now().UnixMilli() {
 		until = 0
 	}
-	m.setFocus(&usageFocus{from: from, until: until})
+	return &usageFocus{from: from, until: until}, true
 }
 
 // setFocus narrows the page to focus, or shows the whole period again for nil. What the tabs show
