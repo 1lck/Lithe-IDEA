@@ -79,6 +79,46 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "agents", page: PageAgents, captured: true},
 		{id: "providers", page: PageProviders, captured: true},
+		// Alpha's disabled providers are folded; with more of them, an account to mask and Beta's
+		// allowance too, the page has what the fold, the mask and the allowance strips show.
+		{id: "providers-fold", page: PageProviders, captured: true, setUp: withMoreProviders},
+		{id: "providers-fold-open", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.toggleOff(alphaKey)
+		}},
+		{id: "providers-search", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.query = "gateway"
+		}},
+		{id: "providers-search-none", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.query = "no-such-provider"
+		}},
+		{id: "providers-mask", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.setMaskAccounts(true)
+		}},
+		{id: "providers-pick", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.toggleOff(alphaKey)
+			m.providers.tick(alphaKey, "spare", true)
+			m.providers.tick(alphaKey, "lab", true)
+			m.providers.tick(betaKey, "backup-gateway", true)
+		}},
+		{id: "providers-pick-confirm", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.toggleOff(alphaKey)
+			m.providers.tick(alphaKey, "spare", true)
+			m.providers.tick(alphaKey, "lab", true)
+			m.providers.tick(betaKey, "backup-gateway", true)
+			m.askRemoveTicked()
+		}},
+		// Beta's plugin does not declare removing providers: its boxes are dimmed.
+		{id: "providers-pick-unsupported", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			withoutRemoval(m)
+			m.providers.tick(alphaKey, "spare", true)
+		}},
 		{id: "providers-open", page: PageProviders, captured: true, setUp: func(m *Model) {
 			m.wait()
 			m.providers.toggleProvider(usageKey(alphaKey, "test-provider"))

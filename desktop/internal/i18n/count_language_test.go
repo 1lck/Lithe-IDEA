@@ -257,6 +257,8 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.aiWindow.library.found.skills":              true, // aiwindow/library_view.go: n == 1 -> found.skillsOne
 		"desktop.aiWindow.library.servers.headersCount":      true, // aiwindow/library_view.go: n == 1 -> headersCountOne
 		"desktop.aiWindow.providers.tokens":                  true, // aiwindow/providers_view.go: tokens == 1 -> tokensOne
+		"desktop.aiWindow.providers.batch.removed":           true, // aiwindow/providers_pick.go: n == 1 -> batch.removedOne
+		"desktop.aiWindow.providers.batch.removeTitle":       true, // aiwindow/providers_pick.go: n == 1 -> batch.removeTitleOne
 		"desktop.aiWindow.usage.cardSamples":                 true, // aiwindow/usage_overview_view.go: n == 1 -> cardSamplesOne
 		"desktop.branch.deleteManyFailed":                    true, // len(results) > 1
 		"desktop.branch.deleteManyTitle":                     true, // len(b.deleting) > 1

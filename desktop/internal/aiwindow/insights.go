@@ -13,6 +13,10 @@ import (
 type statsPage struct {
 	loadState
 	summaries []agents.Summary
+	// limits are the agents' latest allowance, which every answer of agentSessions.stats carries: the
+	// Providers page shows each agent's windows under its head, from the same source as the Usage
+	// page's allowance cards.
+	limits []agents.RateSnapshot
 }
 
 // loadStatsPage reads the requests of the last 30 days grouped by groupBy, and split by splitBy
@@ -27,7 +31,7 @@ func (m *Model) loadStatsPage(s *statsPage, groupBy, splitBy string) {
 	}, func(stats agents.Stats, err error) {
 		s.finish(err)
 		if err == nil {
-			s.summaries = stats.Summaries
+			s.summaries, s.limits = stats.Summaries, stats.RateLimits
 		}
 	})
 }
@@ -35,7 +39,7 @@ func (m *Model) loadStatsPage(s *statsPage, groupBy, splitBy string) {
 // forgetStats drops what s read, and the answer of a read still running: both are of records Core
 // forgot.
 func (s *statsPage) forgetStats() {
-	s.summaries = nil
+	s.summaries, s.limits = nil, nil
 	s.forget()
 }
 
