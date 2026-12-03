@@ -53,7 +53,8 @@ func (t *fileTree) clearModuleRoots() {
 }
 
 func (t *fileTree) moduleRootsChanged() {
-	t.measureDirty = true
+	// A module root keeps a row of its own, so compact rows are laid out again.
+	t.measureDirty, t.rowsDirty = true, true
 	if t.wake != nil {
 		t.wake()
 	}

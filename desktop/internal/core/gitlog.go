@@ -349,14 +349,22 @@ func (c *Client) GitReferenceTree(ctx context.Context, names []string, prioritiz
 
 // GitChangedFolder is one folder of changed files (git.changedFileGroups): Path from the top
 // of the repository, "" for the top itself, and Files, indices into the grouped paths of the
-// files directly in it, in name order.
+// files directly in it, in name order. Depth and Label are only set by GitChangedFolderTree:
+// how many folder rows the folder's row is under, and what the row shows.
 type GitChangedFolder struct {
 	Path  string `json:"path"`
 	Files []int  `json:"files"`
+	Depth int    `json:"depth,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 type changedFileGroupsRequest struct {
-	Paths []string `json:"paths"`
+	Paths []string               `json:"paths"`
+	Nest  *changedFileGroupsNest `json:"nest,omitempty"`
+}
+
+type changedFileGroupsNest struct {
+	Compact bool `json:"compact,omitempty"`
 }
 
 type changedFileGroupsResponse struct {
@@ -366,7 +374,19 @@ type changedFileGroupsResponse struct {
 // GitChangedFileGroups groups repository-relative paths by folder, folders and files in the
 // project tree's natural order. It runs no process.
 func (c *Client) GitChangedFileGroups(ctx context.Context, paths []string) ([]GitChangedFolder, error) {
-	request := changedFileGroupsRequest{Paths: nonNil(paths)}
+	return c.changedFileGroups(ctx, changedFileGroupsRequest{Paths: nonNil(paths)})
+}
+
+// GitChangedFolderTree groups paths as GitChangedFileGroups does and lists them as the folder
+// tree a folder view shows: the folders above them without files of their own come too, in the
+// same order, each with its Depth and Label. With compact, a folder other than the top that
+// holds no file and one folder shares that folder's row, whose Label joins the chain's names
+// with "/". It runs no process.
+func (c *Client) GitChangedFolderTree(ctx context.Context, paths []string, compact bool) ([]GitChangedFolder, error) {
+	return c.changedFileGroups(ctx, changedFileGroupsRequest{Paths: nonNil(paths), Nest: &changedFileGroupsNest{Compact: compact}})
+}
+
+func (c *Client) changedFileGroups(ctx context.Context, request changedFileGroupsRequest) ([]GitChangedFolder, error) {
 	var response changedFileGroupsResponse
 	if err := c.Execute(ctx, "git.changedFileGroups", request, &response); err != nil {
 		return nil, err

@@ -10,8 +10,9 @@ import (
 )
 
 // The buttons the Project tool window's header shows after its name: one brings the file the
-// editor shows into view in the tree, one reads the tree's folders from disk again, and two
-// open and close every folder. Locating and Expand All need listings the kernel reads away
+// editor shows into view in the tree, one reads the tree's folders from disk again, two
+// open and close every folder, and the last opens the view options, where compact folders are
+// turned on and off. Locating and Expand All need listings the kernel reads away
 // from the window thread, so they go on, a step at a time, as those listings arrive.
 
 // The header buttons of the Project tool window, in the order they are shown; treeActions.At
@@ -21,6 +22,7 @@ const (
 	treeActionRefresh
 	treeActionExpand
 	treeActionCollapse
+	treeActionOptions
 )
 
 // treeExpandAllLimit is the most folders one Expand All opens. Each folder it opens is one more
@@ -75,6 +77,19 @@ func (a *App) projectTreeActions(c ui.C, p *project) {
 				a.collapseProjectTree(p)
 			})
 		}
+		options, hit := a.toolIconButton(c.Part("options"), i18n.Shared(language, "desktop.files.viewOptions"), icons.Ellipsis, t.optionsOpen, false)
+		if hit {
+			t.optionsOpen = !t.optionsOpen
+		}
+		ui.Menu(c, options, &t.optionsOpen, func(menu *ui.MenuItems) {
+			compact := a.compactFolders()
+			if menu.Item(i18n.Shared(language, "desktop.files.compactFolders")).Checked(compact).Clicked() {
+				c.After(func() {
+					a.performed("workspace.tree.compactFolders", surfaceMenu)
+					a.setCompactFolders(!compact)
+				})
+			}
+		})
 	})
 }
 

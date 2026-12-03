@@ -195,6 +195,7 @@ type Kernel interface {
 	GitGraph(ctx context.Context, request core.GraphRequest) (core.Graph, error)
 	GitReferenceTree(ctx context.Context, names []string, prioritized map[string]bool) ([]core.ReferenceTreeNode, error)
 	GitChangedFileGroups(ctx context.Context, paths []string) ([]core.GitChangedFolder, error)
+	GitChangedFolderTree(ctx context.Context, paths []string, compact bool) ([]core.GitChangedFolder, error)
 	GitHistoryDates(ctx context.Context, entries []core.HistoryDateEntry, after, before *int64) ([]string, error)
 	ReduceEditorLayout(ctx context.Context, state core.EditorWorkbench, layout *core.EditorLayout, action core.EditorAction) (core.EditorLayoutResult, error)
 	EditorDropTargets(ctx context.Context, query core.EditorDropQuery) (core.EditorDropRules, error)
@@ -468,6 +469,10 @@ type settings struct {
 	HideChangeLists bool `json:"hideChangeLists,omitempty"`
 	// GitChangesFolderView groups the Commit window's files under collapsible directories.
 	GitChangesFolderView bool `json:"gitChangesFolderView,omitempty"`
+	// DisableCompactFolders gives every folder of the project tree and of the Commit window's
+	// directory view a row of its own; by default a folder that holds one folder and nothing
+	// else shares that folder's row (filetree_compact.go).
+	DisableCompactFolders bool `json:"disableCompactFolders,omitempty"`
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`
