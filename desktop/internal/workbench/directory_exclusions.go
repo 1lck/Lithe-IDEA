@@ -259,6 +259,8 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 	for _, n := range p.tree.rows {
 		if n != nil && n.path != "" {
 			paths = append(paths, n.path)
+			// The folders a compact row stands for are asked too: a marked one keeps its own row.
+			paths = append(paths, p.tree.chainAbove(n)...)
 		}
 	}
 	if len(paths) == 0 {
@@ -290,7 +292,11 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 				a.operationFailed("workspace_directory_presentation", err)
 				return
 			}
+			regroup := a.compactFolders() && ownRowsChanged(ix.presentation, res.Entries, paths)
 			ix.presentation = res.Entries
+			if regroup {
+				p.tree.rowsDirty = true
+			}
 			if p.tree.wake != nil {
 				p.tree.wake()
 			}

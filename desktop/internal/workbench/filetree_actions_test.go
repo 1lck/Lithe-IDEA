@@ -475,6 +475,8 @@ func treeActionLabel(h *harness, action int) string {
 		return i18n.Shared(language, "ui.refresh")
 	case treeActionExpand:
 		return i18n.Shared(language, "outline.expandAll")
+	case treeActionOptions:
+		return i18n.Shared(language, "desktop.files.viewOptions")
 	}
 	return i18n.Shared(language, "files.collapseAll")
 }

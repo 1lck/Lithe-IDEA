@@ -28,7 +28,7 @@ const treeChevron = 24
 
 // key, label and describe the rows of the tree to its Tree.
 func (t *fileTree) key(i int) int      { return t.rows[i].id }
-func (t *fileTree) label(i int) string { return t.rows[i].name }
+func (t *fileTree) label(i int) string { return t.rows[i].rowLabel() }
 
 func (t *fileTree) describe(i int) ui.TreeNode {
 	n := t.rows[i]
@@ -36,7 +36,7 @@ func (t *fileTree) describe(i int) ui.TreeNode {
 	if len(t.marked) == 0 && t.anchor == "" {
 		selected = n == t.selected
 	}
-	return ui.TreeNode{Depth: n.depth, Branch: n.dir && !n.empty, Expanded: n.dir && n.expanded, Selected: selected}
+	return ui.TreeNode{Depth: n.rowDepth(), Branch: n.dir && !n.empty, Expanded: n.dir && n.expanded, Selected: selected}
 }
 
 // projectTree declares the body of the Project tool window: the rows of the project's
@@ -218,7 +218,7 @@ func (a *App) measureTree(canvas *gfx.Canvas, t *fileTree) float32 {
 	width := float32(0)
 	for _, n := range t.rows {
 		// Every row starts after the room of a chevron, which a row without one keeps empty.
-		row := float32(n.depth*treelist.Indent) + treeChevron + treelist.Icon + treelist.Gap + canvas.TextWidthWeight(n.name, font, t.rowWeight(n)) + treelist.Trailing
+		row := float32(n.rowDepth()*treelist.Indent) + treeChevron + treelist.Icon + treelist.Gap + canvas.TextWidthWeight(n.rowLabel(), font, t.rowWeight(n)) + treelist.Trailing
 		width = max(width, row)
 	}
 	t.measureDirty, t.measureFont = false, font
@@ -265,7 +265,7 @@ func (a *App) drawTreeContent(c ui.C, p *project, row gfx.ID, n *treeNode) {
 				}
 			}
 		}
-		name := ui.Text(c, n.name).FontSize(treeFontSize).Weight(p.tree.rowWeight(n)).Color(textColor).Shrink(0)
+		name := ui.Text(c, n.rowLabel()).FontSize(treeFontSize).Weight(p.tree.rowWeight(n)).Color(textColor).Shrink(0)
 		if n.dir && !p.indexing.hideTags && hasMeta && entry.Tag != "" {
 			tagFg := a.colors.Subtle
 			tagBg := a.colors.Hover

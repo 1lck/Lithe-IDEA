@@ -1,0 +1,53 @@
+{
+  "id": "workspace-tree-compact-folders",
+  "area": "工作区",
+  "group": "工作区生命周期",
+  "capability": "项目树与 Commit 窗口目录树压缩中间文件夹：只含一个文件夹的文件夹与它合并成一行 a/b/c（对标 IDEA Compact Middle Packages、VS Code explorer.compactFolders），可在视图选项中开关",
+  "macos": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/filetree_compact.go",
+      "desktop/internal/workbench/filetree.go",
+      "desktop/internal/workbench/filetree_rows.go",
+      "desktop/internal/workbench/filetree_view.go",
+      "desktop/internal/workbench/filetree_actions.go",
+      "desktop/internal/workbench/commit_files.go",
+      "desktop/internal/workbench/commit_files_view.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/directory_exclusions.go",
+      "desktop/internal/workbench/build_modules.go",
+      "desktop/internal/core/project_tree.go",
+      "desktop/internal/core/gitlog.go",
+      "desktop/internal/workbench/filetree_compact_test.go",
+      "desktop/internal/workbench/commit_directory_test.go",
+      "desktop/internal/workbench/filetree_compact_visual_test.go",
+      "shared/i18n/features/compact-folders.json"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/filetree_compact.go",
+      "desktop/internal/workbench/filetree.go",
+      "desktop/internal/workbench/filetree_rows.go",
+      "desktop/internal/workbench/filetree_view.go",
+      "desktop/internal/workbench/filetree_actions.go",
+      "desktop/internal/workbench/commit_files.go",
+      "desktop/internal/workbench/commit_files_view.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/directory_exclusions.go",
+      "desktop/internal/workbench/build_modules.go",
+      "desktop/internal/core/project_tree.go",
+      "desktop/internal/core/gitlog.go",
+      "desktop/internal/workbench/filetree_compact_test.go",
+      "desktop/internal/workbench/commit_directory_test.go",
+      "desktop/internal/workbench/filetree_compact_visual_test.go",
+      "shared/i18n/features/compact-folders.json"
+    ]
+  },
+  "owner": "Workspace",
+  "verification": "项目树：打开只含一个文件夹的 a，b、c 依次读取后合并成一行“a/b/c”，缩进比上一级多一级、文件再多一级，a、b、c 都处于展开状态；点这一行的箭头整条链一起折叠、再点一起展开；项目工具窗口标题栏“…”（视图选项）里的“压缩中间文件夹”取消勾选后 a、b、c 分成三行并写入 disableCompactFolders，再勾选恢复。Commit 窗口：按目录分组时视图选项里同一个开关生效（平铺列表时置灰），src 只含 app 时显示一行 src/app，折叠后隐藏其中文件，导航与暂存不受影响；中间文件夹按 Core git.changedFileGroups（nest）给出的层级与标签排列。构建模块根 a/b 显示为 a、b、c 三行，模块卸载后恢复“a/b/c”；把 a/b/c 标记为源代码目录后显示“a/b”和“c”，改标 a 后显示“a”和只继承底色的“b/c”，去掉标记后恢复。TestProjectTreeCompactsMiddleFolders、TestProjectTreeKeepsMarkedFoldersOnTheirOwnRows、TestCommitTreeCompactsMiddleFolders、TestCommitDirectoryView 覆盖上述场景，Core 的 project-tree-rows-v1 fixture 覆盖链的判定、自成一行（alone）的文件夹、行首与缩进。无头截图（docs/assets/compact-folders）覆盖浅色/深色、中英文。macOS 与 Windows 原生整机验收仍为 pending。",
+  "notes": "#2641：哪些文件夹合并成一行、每行的行首文件夹和缩进都由 Core workspace.projectTree.rows 的 compact（heads、depths）计算，Commit 窗口的中间文件夹、层级和“a/b/c”标签由 Core git.changedFileGroups 的 nest 计算，宿主只按结果绘制。照 IntelliJ IDEA 的做法，构建模块根和自身带标记（源代码、排除等角色或颜色，来自用户、团队共享规则、插件、类型匹配或 Git）的文件夹以 alone 交给 Core，自成一行、不与上下文件夹合并；只继承上级底色的文件夹照常合并，所以源代码根里的包仍显示为 com/lithe。宿主为可见行及其链中间的文件夹解析目录标记，标记有无变化或模块根变化时重新排列。合并只在文件夹已经读取后发生，链随读取逐步延长，折叠的行不读磁盘；整条链共用行首文件夹的展开状态，所以文件监视随链一起增减。只用“/”连接，Java 包名的“.”显示属于语言插件，不在宿主里做。设置默认开启，取消勾选写入 disableCompactFolders，对所有标签页的项目树和 Commit 窗口同时生效。Git 日志的提交详情仍是平铺列表，不受影响。"
+}

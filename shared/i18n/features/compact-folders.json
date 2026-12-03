@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.files.viewOptions",
+      "description": "Project tool window header: tooltip and accessible name of the button that opens the tree's view options",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.compactFolders",
+      "description": "Project tree and Commit window view options: checkbox that shows a folder holding only one folder on that folder's row, as a/b/c",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.files.viewOptions": "View Options",
+      "desktop.files.compactFolders": "Compact Middle Folders"
+    },
+    "zh-CN": {
+      "desktop.files.viewOptions": "视图选项",
+      "desktop.files.compactFolders": "压缩中间文件夹"
+    }
+  }
+}

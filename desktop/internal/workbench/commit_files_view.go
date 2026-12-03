@@ -75,7 +75,10 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, r commitFileRow) {
 		key := f.data.folderKey(r)
 		collapse := i18n.SharedFormat(lang, "git.log.collapse", map[string]string{"name": r.dir})
 		expand := i18n.SharedFormat(lang, "git.log.expand", map[string]string{"name": r.dir})
-		name := path.Base(r.dir)
+		name, label := path.Base(r.dir), r.label
+		if label == "" {
+			label = name
+		}
 		ui.Row(c.Key(r.dir)).FillWidth().Items(ui.Center).Gap(changeTreeGap).PadSides(0, 8, 0, indent).Children(func() {
 			if a.drawChangeTreeFold(c, f.closed[key], collapse, expand) {
 				c.After(func() {
@@ -84,7 +87,7 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, r commitFileRow) {
 				})
 			}
 			ui.Icon(c, fileicons.ForDirectory(name, a.colors.Dark)).Size(14, 14).Color(a.colors.Subtle)
-			ui.Text(c, name).Ellipsis().Shrink(1)
+			ui.Text(c, label).Ellipsis().Shrink(1)
 		})
 	case commitFileLeaf:
 		change := section.changes[r.file]

@@ -31,6 +31,11 @@ type treeNode struct {
 	empty    bool
 	children []*treeNode
 	depth    int
+	// head is, for a row, the first folder of the compact chain the row ends, or the row
+	// itself; nil for a node that is no row. level is how deep the row is indented, which a
+	// chain above it makes less than depth (filetree_compact.go).
+	head  *treeNode
+	level int
 }
 
 // fileTree is the state of the Project tool window's tree of the project folder. The zero
@@ -116,6 +121,8 @@ type fileTree struct {
 	// expandReadsLeft belongs to one Expand All. Empty results never refund reads.
 	expandReadsLeft int
 	refreshing      bool
+	// optionsOpen says the menu of the header's view options is open.
+	optionsOpen bool
 	// prompt is the open New File, New Directory or Rename dialog of a row
 	// (see filetree_menu.go).
 	prompt treePrompt
@@ -300,6 +307,7 @@ func (a *App) pumpTreeListings(p *project) {
 						rootRead = true
 					} else if !n.listed {
 						n.expanded, t.rowsDirty = false, true
+						t.closeCompactHead(n)
 					}
 					continue
 				}
@@ -324,6 +332,7 @@ func (a *App) pumpTreeListings(p *project) {
 					} else {
 						// log-exempt: 预期的缺失：Core 的列表里没有这个目录，它已被外部删除或隐藏。
 						n.expanded, t.rowsDirty = false, true
+						t.closeCompactHead(n)
 					}
 				}
 			}
@@ -355,7 +364,7 @@ func (a *App) pumpTreeListings(p *project) {
 // toggleFolder expands a collapsed folder, listing it the first time, and collapses an
 // expanded one.
 func (a *App) toggleFolder(p *project, n *treeNode) {
-	if n.empty {
+	if n.empty || a.toggleCompactRow(p, n) {
 		return
 	}
 	if n.expanded {
