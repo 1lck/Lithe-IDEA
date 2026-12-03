@@ -326,6 +326,23 @@ func (w *window) installedUpdate(fact PluginFacts) (core.MarketplacePlugin, bool
 	return entry, ok && newerOffered(entry, fact.Version)
 }
 
+// installedUpdates returns all installed plugins (including disabled ones) that have
+// an available marketplace update, independent of the active search query or filter chip.
+func (w *window) installedUpdates(facts []PluginFacts) []updateAllItem {
+	var updates []updateAllItem
+	seen := make(map[string]bool, len(facts))
+	for _, fact := range facts {
+		if seen[fact.ID] {
+			continue
+		}
+		seen[fact.ID] = true
+		if entry, ok := w.installedUpdate(fact); ok {
+			updates = append(updates, updateAllItem{plugin: entry, currentVersion: fact.Version})
+		}
+	}
+	return updates
+}
+
 // installedSidebar is the Installed tab's list column: the search and the filter chips,
 // how many are installed and enabled, then the plugins.
 func (w *window) installedSidebar(c ui.C, language i18n.Language, facts []PluginFacts) {
@@ -350,9 +367,16 @@ func (w *window) installedSidebar(c ui.C, language i18n.Language, facts []Plugin
 			enabled++
 		}
 	}
-	ui.Row(c).FillWidth().Height(38).Shrink(0).PadX(14).Items(ui.Center).Children(func() {
+	updates := w.installedUpdates(facts)
+	ui.Row(c).FillWidth().Height(38).Shrink(0).PadX(14).Gap(8).Items(ui.Center).Children(func() {
 		summary := i18n.SharedFormat(language, "native.installedLldOfLldEnabled", map[string]string{"arg1": strconv.Itoa(enabled), "arg2": strconv.Itoa(len(facts))})
-		ui.Text(c, summary).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Ellipsis()
+		ui.Text(c, summary).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		if len(updates) > 0 && w.ctrl.opts.InstallPlugin != nil {
+			label := i18n.SharedFormat(language, "desktop.marketplace.updateAll", map[string]string{"count": strconv.Itoa(len(updates))})
+			if ui.Button(c, label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Clicked() {
+				w.startMarketplaceUpdateAll(updates)
+			}
+		}
 	})
 	if len(s.rows) == 0 {
 		ui.Column(c).FillWidth().Grow(1).Center().Gap(10).Children(func() {

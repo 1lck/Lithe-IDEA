@@ -36,6 +36,7 @@ func (w *window) view(c ui.C) {
 	})
 	w.keymapImportDialog(c)
 	w.pluginInstallModal(c)
+	w.pluginUpdateAllModal(c)
 	w.commandInstallModal(c)
 	w.declareWork(c)
 	w.endRegion()

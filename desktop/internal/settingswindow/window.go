@@ -114,6 +114,7 @@ type window struct {
 	market      *marketplaceState
 	marketIcons marketplaceIcons
 	install     *pluginInstallDialog
+	updateAll   *pluginUpdateAllDialog
 	// commands is the Installed tab's check of the commands plugins need and the dialog that
 	// installs them (command_install.go).
 	commands *commandInstalls
@@ -459,6 +460,7 @@ func (w *window) wake() {
 	if w.raised.Swap(false) {
 		w.marketRecheck = true
 	}
+	w.wakeUpdateAll()
 }
 
 // watchSystem makes the window repaint when the system switches between its light and dark
