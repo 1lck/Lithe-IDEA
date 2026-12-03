@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -25,8 +26,9 @@ const (
 	searchMaxResults   = 200
 	searchDebounce     = 250 * time.Millisecond
 	searchTimeout      = 30 * time.Second
-	searchEventLimit   = 4096
-	searchUpdateLimit  = 512
+	searchEventLimit      = 4096
+	searchUpdateLimit     = 512
+	searchSelectionMaxBytes = 4096
 )
 
 // The two ways a directory watch stops keeping the project tree or a search index up to date
@@ -54,6 +56,7 @@ type searchView struct {
 	includeIgnored                                   bool
 	includeGenerated, followSymlinks                 bool
 	query, mask                                      ui.Field
+	queryEditor                                      *text.Editor
 	optionsOpen, matchCase, wholeWords, regex, focus bool
 	// replace is the Replace in Files field, shown while replaceOpen.
 	replace     ui.Field
@@ -597,15 +600,36 @@ func searchMatchColumn(match core.WorkspaceSearchMatch) int {
 	return match.ContentMatchRanges[0].Start + 1
 }
 
+// selectedSingleLineQuery returns the active editor's single-line selection when
+// non-empty and within searchSelectionMaxBytes, or "".
+func selectedSingleLineQuery(p *project) string {
+	if p == nil {
+		return ""
+	}
+	d := p.selectedDocument(p.docs.group)
+	if d == nil {
+		return ""
+	}
+	text := d.view.SelectedText()
+	if text == "" || len(text) > searchSelectionMaxBytes || strings.ContainsAny(text, "\r\n") {
+		return ""
+	}
+	return text
+}
+
 // openFindInFiles shows the Find in Files tool window with the keyboard in its query, and
 // replace opens its Replace field too. A selection of one line in the editor becomes the
-// query, as in the IDE; otherwise the last query stays.
+// query, as in the IDE; otherwise the last query stays. Either way the query ends up
+// selected so typing replaces it.
 func (a *App) openFindInFiles(p *project, replace bool) {
-	if d := p.selectedDocument(p.docs.group); d != nil {
-		if text := d.view.SelectedText(); text != "" && !strings.ContainsAny(text, "\r\n") {
-			a.searchView.query.SetText(text)
-		}
+	if a.searchView.queryEditor == nil {
+		a.searchView.queryEditor = text.NewEditor(a.searchView.query.Text())
+		a.searchView.query.Bind(a.searchView.queryEditor)
 	}
+	if text := selectedSingleLineQuery(p); text != "" {
+		a.searchView.query.SetText(text)
+	}
+	a.searchView.queryEditor.SetSelection(text.Range{Start: 0, End: a.searchView.queryEditor.RuneCount()})
 	a.reduceChrome(core.SetChromeOpen(itemFind, true))
 	if replace {
 		a.searchView.replaceOpen = true

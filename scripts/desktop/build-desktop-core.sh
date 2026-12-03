@@ -458,7 +458,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # directory marks): git.comparison accepts exactPaths and literal pathspecs (including bare
 # repositories).
 # Core PR #247 includes main through c967ea26 and the Agent session projection.
-PINNED_CORE_REVISION="b67ed19e7c6e45db0173000b9cedde07ba073dd5"
+# Core PR #255 (b0009103) adds RankCandidate.container, qualifiedSymbols on workspace.rankNames,
+# and workspace.symbolQuery for qualified symbol search in Search Everywhere.
+PINNED_CORE_REVISION="b0009103b2a03edaee583161f010b5d1d6691b4d"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
