@@ -46,10 +46,10 @@ func TestCallsSendsTheFiltersAndKeepsUnrecordedCountsApart(t *testing.T) {
 }
 
 func TestLibraryCommandsCarryWhatCoreTakes(t *testing.T) {
-	const view = `{"revision":"r1","library":{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs-server","args":["--stdio"]}],"hooks":[{"id":"fmt","event":"PostToolUse","matcher":"Edit","command":"fmt"}],"instructions":{"sets":[{"id":"base","name":"Base","text":"Be brief."}],"active":"base","agents":{"dev.lithe.test.agent/sample":{"enabled":true,"extra":"More."}}}},"skills":[{"name":"review","agents":{"dev.lithe.test.agent/sample":"on"}}],"states":{"mcpServers":{"docs":{"dev.lithe.test.agent/sample":"conflict"}},"hooks":{"fmt":{"dev.lithe.test.agent/sample":"unsupported"}}},"agents":[{"agent":"dev.lithe.test.agent/sample","pluginID":"dev.lithe.test.agent","agentID":"sample","displayName":"Sample","mayConfigure":true,"editable":true,"backup":{"savedAtMs":1764633600000,"modifiedSince":true},"instructions":{"path":"/h/.sample/RULES.md","state":"other"},"skills":{"path":"/h/.sample/skills","items":[{"name":"own","kind":"own"}]},"mcpServers":[{"name":"remote","transport":"http","url":"https://example.test/mcp","headerNames":["Authorization"],"origin":"user","inLibrary":false}],"hookEvents":["PostToolUse"],"targets":{"mcpServers":true,"hooks":false}},{"agent":"dev.lithe.test.agent/plain","pluginID":"dev.lithe.test.agent","agentID":"plain","displayName":"Plain","mayConfigure":true,"editable":true,"instructions":{"path":"/h/.plain/RULES.md","state":"absent"}}]}`
+	const view = `{"revision":"r1","library":{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs-server","args":["--stdio"]}],"hooks":[{"id":"fmt","event":"PostToolUse","matcher":"Edit","command":"fmt"}],"instructions":{"sets":[{"id":"base","name":"Base","text":"Be brief.","on":true,"agents":["dev.lithe.test.agent/sample"]},{"id":"review","name":"Review","text":"Name the line."}],"agents":{"dev.lithe.test.agent/sample":{"enabled":true,"extra":"More."}}}},"skills":[{"name":"review","agents":{"dev.lithe.test.agent/sample":"on"}}],"states":{"mcpServers":{"docs":{"dev.lithe.test.agent/sample":"conflict"}},"hooks":{"fmt":{"dev.lithe.test.agent/sample":"unsupported"}}},"agents":[{"agent":"dev.lithe.test.agent/sample","pluginID":"dev.lithe.test.agent","agentID":"sample","displayName":"Sample","mayConfigure":true,"editable":true,"backup":{"savedAtMs":1764633600000,"modifiedSince":true},"instructions":{"path":"/h/.sample/RULES.md","state":"edited","ownLines":3},"skills":{"path":"/h/.sample/skills","items":[{"name":"own","kind":"own"}]},"mcpServers":[{"name":"remote","transport":"http","url":"https://example.test/mcp","headerNames":["Authorization"],"origin":"user","inLibrary":false}],"hookEvents":["PostToolUse"],"targets":{"mcpServers":true,"hooks":false}},{"agent":"dev.lithe.test.agent/plain","pluginID":"dev.lithe.test.agent","agentID":"plain","displayName":"Plain","mayConfigure":true,"editable":true,"instructions":{"path":"/h/.plain/RULES.md","state":"absent"}}]}`
 	core := &fakeCore{answers: map[string]string{
 		"agentLibrary.read":        view,
-		"agentLibrary.save":        `{"revision":"r2"}`,
+		"agentLibrary.save":        `{"revision":"r2","instructions":[{"agent":"dev.lithe.test.agent/sample","result":"written"},{"agent":"dev.lithe.test.agent/plain","result":"skipped","reason":"agentLibrary.otherInstructions"},{"agent":"dev.lithe.test.agent/third","result":"failed","reason":"agentLibrary.unreadable"}]}`,
 		"agentLibrary.apply":       `{"changed":true}`,
 		"agentLibrary.importSkill": `{"name":"own","files":3,"skipped":1}`,
 		"agentLibrary.removeSkill": `{"unlinked":2}`,
@@ -75,7 +75,7 @@ func TestLibraryCommandsCarryWhatCoreTakes(t *testing.T) {
 		t.Fatalf("a read without filters has matches: %+v", read.Matches)
 	}
 	agent := read.Agents[0]
-	if read.Revision != "r1" || read.States.MCPServers["docs"][agent.Agent] != ItemConflict || agent.Instructions.State != "other" ||
+	if read.Revision != "r1" || read.States.MCPServers["docs"][agent.Agent] != ItemConflict || agent.Instructions.State != InstructionsEdited || agent.Instructions.OwnLines != 3 ||
 		agent.MCPServers[0].HeaderNames[0] != "Authorization" || agent.Targets.Hooks || read.Skills[0].Agents[agent.Agent] != ItemOn {
 		t.Fatalf("view = %+v", read)
 	}
@@ -88,10 +88,31 @@ func TestLibraryCommandsCarryWhatCoreTakes(t *testing.T) {
 		t.Fatalf("plain's backup = %+v", plain.Backup)
 	}
 
-	// Core refuses a field it does not know, so a save sends back exactly the library it read.
-	revision, err := client.SaveLibrary(ctx, read.Revision, read.Library)
-	if err != nil || revision != "r2" {
-		t.Fatalf("save = %q, %v", revision, err)
+	// Every set keeps its own switch and the agents it gives its text to; the first set names one
+	// agent and the second none, which is every agent.
+	sets := read.Library.Instructions.Sets
+	if len(sets) != 2 || !sets[0].On || len(sets[0].Agents) != 1 || sets[0].Agents[0] != agent.Agent || sets[1].On || len(sets[1].Agents) != 0 {
+		t.Fatalf("sets = %+v", sets)
+	}
+
+	// Core refuses a field it does not know, so a save sends back exactly the library it read, and
+	// answers what it did to the instruction block of each agent that follows the library.
+	saved, err := client.SaveLibrary(ctx, read.Revision, read.Library)
+	if err != nil || saved.Revision != "r2" {
+		t.Fatalf("save = %+v, %v", saved, err)
+	}
+	wantSaved := []InstructionSync{
+		{Agent: "dev.lithe.test.agent/sample", Result: SyncWritten},
+		{Agent: "dev.lithe.test.agent/plain", Result: SyncSkipped, Reason: "agentLibrary.otherInstructions"},
+		{Agent: "dev.lithe.test.agent/third", Result: SyncFailed, Reason: "agentLibrary.unreadable"},
+	}
+	if len(saved.Instructions) != len(wantSaved) {
+		t.Fatalf("save answered %+v", saved.Instructions)
+	}
+	for i, want := range wantSaved {
+		if saved.Instructions[i] != want {
+			t.Fatalf("save answered %+v, want %+v", saved.Instructions[i], want)
+		}
 	}
 	var sent struct {
 		Revision string          `json:"revision"`
@@ -137,6 +158,56 @@ func TestLibraryCommandsCarryWhatCoreTakes(t *testing.T) {
 	}
 }
 
+func TestImportInstructionsSendsTheChangeAndKeepsTheAnswer(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{
+		"agentLibrary.apply": `{"changed":true,"revision":"r3","instructions":[{"agent":"dev.lithe.test.agent/sample","result":"written"},{"agent":"dev.lithe.test.agent/plain","result":"unchanged"}]}`,
+	}}
+	client := NewClient(core)
+	ctx := context.Background()
+
+	// With a name the text becomes a new set; the revision is the one the host read.
+	imported, err := client.ImportInstructions(ctx, "dev.lithe.test.agent/sample", InstructionsImport{ID: "set-3", Name: "My rules", Revision: "r2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"agent":"dev.lithe.test.agent/sample","change":{"category":"instructions","op":"import","id":"set-3","name":"My rules","revision":"r2"}}`; core.payloads[0] != want {
+		t.Fatalf("import payload = %s", core.payloads[0])
+	}
+	if !imported.Changed || imported.Revision != "r3" || len(imported.Instructions) != 2 ||
+		imported.Instructions[0].Result != SyncWritten || imported.Instructions[1].Result != SyncUnchanged {
+		t.Fatalf("import answered %+v", imported)
+	}
+
+	// Without a name the text goes at the end of the set the library holds, and replace goes over a
+	// block that was edited outside Lithe.
+	if _, err := client.ImportInstructions(ctx, "dev.lithe.test.agent/sample", InstructionsImport{ID: "set-1", Revision: "r3", Replace: true}); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"agent":"dev.lithe.test.agent/sample","change":{"category":"instructions","op":"import","id":"set-1","revision":"r3","replace":true}}`; core.payloads[1] != want {
+		t.Fatalf("import payload = %s", core.payloads[1])
+	}
+}
+
+func TestSavedSetKeepsItsSwitchOffAndItsAgentsOnTheWire(t *testing.T) {
+	// A set that is off and gives its text to every agent sends neither field: the library Core
+	// reads writes the same.
+	data, err := json.Marshal(InstructionSet{ID: "base", Name: "Base", Text: "Be brief."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"id":"base","name":"Base","text":"Be brief."}`; string(data) != want {
+		t.Fatalf("an off set = %s", data)
+	}
+	data, err = json.Marshal(LibraryInstructions{Sets: []InstructionSet{{ID: "base", Name: "Base", On: true, Agents: []string{"dev.lithe.test.agent/sample"}}}, Agents: map[string]AgentInstructions{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// There is no "active": Core refuses a library that still names one.
+	if want := `{"sets":[{"id":"base","name":"Base","text":"","on":true,"agents":["dev.lithe.test.agent/sample"]}],"agents":{}}`; string(data) != want {
+		t.Fatalf("instructions = %s", data)
+	}
+}
+
 func TestLibraryFilteredReadSendsTheQueryAndKeepsTheMatches(t *testing.T) {
 	core := &fakeCore{answers: map[string]string{
 		"agentLibrary.read": `{"revision":"r1","library":{"mcpServers":[],"hooks":[],"instructions":{"sets":[],"agents":{}}},"skills":[],"states":{"mcpServers":{},"hooks":{}},"agents":[],"matches":{"mcpServers":["b","a"],"hooks":[],"skills":["review"]}}`,
@@ -160,7 +231,7 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 	core := &fakeCore{answers: map[string]string{
 		"agentProviders.read":    view,
 		"agentProviders.apply":   `{"changed":true}`,
-		"agentProviders.restore": `{"restored":true}`,
+		"agentProviders.restore": `{"restored":true,"unfollowed":true}`,
 	}}
 	client := NewClient(core)
 	ctx := context.Background()
@@ -222,8 +293,14 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 	// A restore sends discardLaterChanges only when the later changes may go, so that a Core
 	// refuses one over changes the user did not see.
 	for _, discard := range []bool{false, true} {
-		if err := client.RestoreConfiguration(ctx, alpha.Agent, discard); err != nil {
+		restored, err := client.RestoreConfiguration(ctx, alpha.Agent, discard)
+		if err != nil {
 			t.Fatal(err)
+		}
+		// The answer says the restore put the instruction file back and the agent stopped following
+		// the library.
+		if !restored.Restored || !restored.Unfollowed {
+			t.Fatalf("restore answered %+v", restored)
 		}
 	}
 	n := len(core.payloads)
@@ -236,7 +313,7 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 
 	// An agent that declares no providers is restored by the same command: the payload names only
 	// the agent.
-	if err := client.RestoreConfiguration(ctx, "dev.lithe.test.agent/plain", false); err != nil {
+	if _, err := client.RestoreConfiguration(ctx, "dev.lithe.test.agent/plain", false); err != nil {
 		t.Fatal(err)
 	}
 	if want := `{"agent":"dev.lithe.test.agent/plain"}`; core.payloads[len(core.payloads)-1] != want {

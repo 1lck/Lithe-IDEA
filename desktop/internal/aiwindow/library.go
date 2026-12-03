@@ -32,6 +32,7 @@ const (
 const (
 	maxLibraryItems    = 256
 	maxInstructionSets = 64
+	maxSetAgents       = 256
 	maxServerArgs      = 64
 	maxNameRunes       = 128
 	maxFieldBytes      = 4 << 10
@@ -75,9 +76,14 @@ type libraryModel struct {
 	// each agent's own copy under its row.
 	foundDetail map[string]bool
 
-	server  serverDialog
-	hook    hookDialog
-	confirm confirmDialog
+	// synced is what Core did to each following agent's instruction block after the latest save or
+	// import; the Instructions tab lists it until the user puts it away or the next one replaces it.
+	synced []agents.InstructionSync
+
+	server    serverDialog
+	hook      hookDialog
+	importing importDialog
+	confirm   confirmDialog
 }
 
 // writtenToast is the toast of a change that waits for the next read of the library, which says
@@ -89,12 +95,25 @@ type writtenToast struct {
 	unbacked []string
 }
 
-// instructionsDraft is the instructions the user edits: the sets, the active one, and each
-// agent's switch and own text, kept where the fields that edit them can point.
+// instructionsDraft is the instructions the user edits: the sets, each with its switch and the
+// agents it applies to, and each agent's switch and own text, kept where the fields that edit them
+// can point.
 type instructionsDraft struct {
 	sets   []*agents.InstructionSet
-	active string
 	agents map[string]*agents.AgentInstructions
+}
+
+// importDialog moves the user's own text from an agent's instruction file into the library: into a
+// new set named name, or at the end of the saved set target.
+type importDialog struct {
+	open bool
+	// agent is the key of the agent whose file holds the text.
+	agent string
+	// existing says the text goes into the set target rather than a new one.
+	existing bool
+	name     string
+	target   string
+	problem  string
 }
 
 // serverDialog edits a library server: a new one, or the one named editing.
@@ -134,11 +153,11 @@ func (l *libraryModel) init() {
 func draftOf(saved agents.LibraryInstructions) instructionsDraft {
 	draft := instructionsDraft{
 		sets:   make([]*agents.InstructionSet, 0, len(saved.Sets)),
-		active: saved.Active,
 		agents: make(map[string]*agents.AgentInstructions, len(saved.Agents)),
 	}
 	for _, set := range saved.Sets {
 		copied := set
+		copied.Agents = slices.Clone(set.Agents)
 		draft.sets = append(draft.sets, &copied)
 	}
 	for key, settings := range saved.Agents {
@@ -148,16 +167,17 @@ func draftOf(saved agents.LibraryInstructions) instructionsDraft {
 	return draft
 }
 
-// instructions are the draft as the library saves it, the names without spaces at their ends.
+// instructions are the draft as the library saves it, the names without spaces at their ends and
+// each set's agents in key order, none being every agent.
 func (d instructionsDraft) instructions() agents.LibraryInstructions {
 	out := agents.LibraryInstructions{
 		Sets:   make([]agents.InstructionSet, 0, len(d.sets)),
-		Active: d.active,
 		Agents: make(map[string]agents.AgentInstructions, len(d.agents)),
 	}
 	for _, set := range d.sets {
 		saved := *set
 		saved.Name = strings.TrimSpace(saved.Name)
+		saved.Agents = sortedKeys(set.Agents)
 		out.Sets = append(out.Sets, saved)
 	}
 	for key, settings := range d.agents {
@@ -168,13 +188,30 @@ func (d instructionsDraft) instructions() agents.LibraryInstructions {
 	return out
 }
 
+// sortedKeys is a copy of keys in order, nil when there are none: how a set's agents are saved
+// and compared, so that the order the user ticked them in is not a change.
+func sortedKeys(keys []string) []string {
+	if len(keys) == 0 {
+		return nil
+	}
+	sorted := slices.Clone(keys)
+	slices.Sort(sorted)
+	return sorted
+}
+
+// sameSet says two sets hold the same name, text, switch and agents.
+func sameSet(a, b agents.InstructionSet) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.Text == b.Text && a.On == b.On &&
+		slices.Equal(sortedKeys(a.Agents), sortedKeys(b.Agents))
+}
+
 // same says the draft holds what saved holds.
 func (d instructionsDraft) same(saved agents.LibraryInstructions) bool {
-	if d.active != saved.Active || len(d.sets) != len(saved.Sets) {
+	if len(d.sets) != len(saved.Sets) {
 		return false
 	}
 	for i, set := range d.sets {
-		if *set != saved.Sets[i] {
+		if !sameSet(*set, saved.Sets[i]) {
 			return false
 		}
 	}
@@ -199,6 +236,24 @@ func (d *instructionsDraft) agent(key string) *agents.AgentInstructions {
 		d.agents[key] = settings
 	}
 	return settings
+}
+
+// takeUntouched takes the agents' entries of the instructions just read for the agents whose entry
+// the user has not edited, so that a change made elsewhere, such as a restore that stopped an agent
+// following the library, shows even while other edits wait to be saved. before is what the
+// instructions held when the draft was last in step with them.
+func (d *instructionsDraft) takeUntouched(before, now agents.LibraryInstructions) {
+	for key, settings := range d.agents {
+		if *settings == before.Agents[key] {
+			*settings = now.Agents[key]
+		}
+	}
+	for key, settings := range now.Agents {
+		if _, ok := d.agents[key]; !ok && before.Agents[key] == (agents.AgentInstructions{}) {
+			copied := settings
+			d.agents[key] = &copied
+		}
+	}
 }
 
 // dirty says the draft differs from the instructions last read.
@@ -325,12 +380,15 @@ func (m *Model) loadLibrary() {
 	read := func(ctx context.Context) (agents.LibraryView, error) { return source.ReadLibrary(ctx, query) }
 	load(m, &l.seq, "agentLibrary.read", read, func(view agents.LibraryView, err error) {
 		dirty := l.dirty()
+		before := l.view.Library.Instructions
 		l.finish(err)
 		if err == nil {
 			l.view = view
 			l.prunePick()
 			if !dirty {
 				l.draft = draftOf(view.Library.Instructions)
+			} else {
+				l.draft.takeUntouched(before, view.Library.Instructions)
 			}
 		}
 		m.showLibraryToasts(err == nil)
@@ -381,6 +439,13 @@ func (l *libraryModel) firstBackup(keys []string) bool {
 // read some of the files the change wrote, and the agents' backups are the same in both. A failure
 // shows its code over the page; done, when not nil, sees how the change ended.
 func (m *Model) change(operation string, items []string, work func(context.Context, Source) error, done func(error)) {
+	m.changeExpecting(operation, items, work, nil, done)
+}
+
+// changeExpecting is change for a change one refusal of which is an answer, not a failure: when
+// expected says so of the error, the failure is neither logged nor shown over the page, and done
+// sees the error to ask the user what to do.
+func (m *Model) changeExpecting(operation string, items []string, work func(context.Context, Source) error, expected func(error) bool, done func(error)) {
 	l := &m.library
 	for _, item := range items {
 		l.pending[item]++
@@ -389,7 +454,8 @@ func (m *Model) change(operation string, items []string, work func(context.Conte
 	parent, source := m.ctx, m.opts.Source
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(parent, callTimeout)
-		err := work(ctx, source)
+		saving := &savingSource{Source: source}
+		err := work(ctx, saving)
 		cancel()
 		m.post(func() {
 			for _, item := range items {
@@ -397,7 +463,12 @@ func (m *Model) change(operation string, items []string, work func(context.Conte
 					delete(l.pending, item)
 				}
 			}
-			if err != nil {
+			// Whichever change saved the library, Core brought the instruction blocks of the agents
+			// that follow it up to date, and what it did to each file is not to be dropped.
+			if len(saving.instructions) > 0 {
+				m.synced(saving.instructions)
+			}
+			if err != nil && (expected == nil || !expected(err)) {
 				m.failed(operation, err)
 				l.notice = errorCode(err)
 			}
@@ -408,6 +479,23 @@ func (m *Model) change(operation string, items []string, work func(context.Conte
 			m.rereadProviders()
 		})
 	})
+}
+
+// savingSource passes every call to the source and keeps what Core answered of the instruction
+// blocks when a call saved the library. Its calls run in one change's goroutine, which reads the
+// answer after them, so it needs no lock.
+type savingSource struct {
+	Source
+	instructions []agents.InstructionSync
+}
+
+// SaveLibrary saves the library and keeps what Core did to each agent's instruction block.
+func (s *savingSource) SaveLibrary(ctx context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
+	saved, err := s.Source.SaveLibrary(ctx, revision, library)
+	if err == nil {
+		s.instructions = saved.Instructions
+	}
+	return saved, err
 }
 
 // apply makes one change to one agent's files.
@@ -585,7 +673,6 @@ func (l *libraryModel) savedLibrary() agents.Library {
 		Hooks:      append([]agents.LibraryHook{}, saved.Hooks...),
 		Instructions: agents.LibraryInstructions{
 			Sets:   append([]agents.InstructionSet{}, saved.Instructions.Sets...),
-			Active: saved.Instructions.Active,
 			Agents: make(map[string]agents.AgentInstructions, len(saved.Instructions.Agents)),
 		},
 	}
@@ -609,9 +696,9 @@ func agentsWith(states map[string]string, state string) []string {
 
 // Instructions.
 
-// saveInstructions saves the draft and writes the instruction file of every agent that follows
-// the library and holds what Lithe wrote or nothing; a file with other text waits for the user
-// to replace it.
+// saveInstructions saves the draft. Core then writes the instruction block of every agent that
+// follows the library and answers what it did to each file, which the Instructions tab lists: the
+// window writes no file itself, so a file Core leaves alone or cannot write is told, not retried.
 func (m *Model) saveInstructions() {
 	l := &m.library
 	if l.saving || !l.dirty() {
@@ -623,28 +710,10 @@ func (m *Model) saveInstructions() {
 	library := l.savedLibrary()
 	library.Instructions = l.draft.instructions()
 	revision := l.view.Revision
-	var write []string
-	for _, agent := range l.view.Agents {
-		file := agent.Instructions
-		if !agent.MayConfigure || file == nil || !library.Instructions.Agents[agent.Agent].Enabled {
-			continue
-		}
-		switch file.State {
-		case "current", "written", "empty", "absent":
-			write = append(write, agent.Agent)
-		}
-	}
 	l.saving = true
 	m.change("agentLibrary.save", []string{"instructions"}, func(ctx context.Context, source Source) error {
-		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
-			return err
-		}
-		for _, key := range write {
-			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "instructions", Op: "write"}); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err := source.SaveLibrary(ctx, revision, library)
+		return err
 	}, func(err error) {
 		l.saving = false
 		if err == nil {
@@ -655,6 +724,21 @@ func (m *Model) saveInstructions() {
 		}
 	})
 }
+
+// synced keeps what Core did to the instruction blocks of the agents that follow the library after
+// a save or an import, to list it on the Instructions tab, and logs each write that failed by its
+// code: the tab shows its reason to the user.
+func (m *Model) synced(results []agents.InstructionSync) {
+	m.library.synced = slices.Clone(results)
+	for _, result := range results {
+		if result.Result == agents.SyncFailed {
+			m.failedCode("agentLibrary.instructions.write", result.Reason)
+		}
+	}
+}
+
+// dismissSynced puts away the list of what the latest save did to each agent's file.
+func (m *Model) dismissSynced() { m.library.synced = nil }
 
 // problemKey is the i18n key of what keeps the draft from being saved, "" when nothing does.
 func (d instructionsDraft) problemKey() string {
@@ -684,7 +768,7 @@ func (m *Model) discardInstructions() {
 	l.openSet, l.removingSet, l.problem = "", "", ""
 }
 
-// newSet adds an empty set to the draft and opens it; the first set is the active one.
+// newSet adds an empty set to the draft, on and for every agent, and opens it.
 func (m *Model) newSet() {
 	l := &m.library
 	if len(l.draft.sets) >= maxInstructionSets {
@@ -697,14 +781,11 @@ func (m *Model) newSet() {
 	}
 	id := newID("set", taken)
 	name := i18n.SharedFormat(m.lang(), "desktop.aiWindow.library.newSetName", map[string]string{"number": strconv.Itoa(len(l.draft.sets) + 1)})
-	l.draft.sets = append(l.draft.sets, &agents.InstructionSet{ID: id, Name: name})
-	if l.draft.active == "" {
-		l.draft.active = id
-	}
+	l.draft.sets = append(l.draft.sets, &agents.InstructionSet{ID: id, Name: name, On: true})
 	l.openSet, l.removingSet = id, ""
 }
 
-// removeSet takes a set out of the draft; when it was the active one, the first set left is.
+// removeSet takes a set out of the draft.
 func (m *Model) removeSet(id string) {
 	d := &m.library.draft
 	for i, set := range d.sets {
@@ -713,19 +794,140 @@ func (m *Model) removeSet(id string) {
 			break
 		}
 	}
-	if d.active == id {
-		d.active = ""
-		if len(d.sets) > 0 {
-			d.active = d.sets[0].ID
+	m.library.openSet, m.library.removingSet = "", ""
+}
+
+// toggleSetAgent adds the agent of key to the agents the draft's set id applies to, or takes it
+// out. Taking out the last one leaves the set with none, which is every agent.
+func (m *Model) toggleSetAgent(id, key string) {
+	for _, set := range m.library.draft.sets {
+		if set.ID != id {
+			continue
+		}
+		if i := slices.Index(set.Agents, key); i >= 0 {
+			set.Agents = slices.Delete(slices.Clone(set.Agents), i, i+1)
+		} else if len(set.Agents) < maxSetAgents {
+			set.Agents = append(slices.Clone(set.Agents), key)
+		}
+		return
+	}
+}
+
+// applyToAllAgents makes the draft's set id apply to every agent.
+func (m *Model) applyToAllAgents(id string) {
+	for _, set := range m.library.draft.sets {
+		if set.ID == id {
+			set.Agents = nil
 		}
 	}
-	m.library.openSet, m.library.removingSet = "", ""
 }
 
 // writeInstructions writes an agent's instruction file from the saved library; replace writes it
 // over text Lithe did not write.
 func (m *Model) writeInstructions(agent string, replace bool) {
 	m.apply(agent, "instructions:"+agent, agents.LibraryChange{Category: "instructions", Op: "write", Replace: replace})
+}
+
+// errOtherInstructions is the refusal of a write or an import over a block that was edited outside
+// Lithe, which only the user's confirmation goes over.
+const errOtherInstructions = "agentLibrary.otherInstructions"
+
+// askOverwriteInstructions asks before the agent's block, edited outside Lithe, is written over
+// with the library's instructions; the text it held then lives only in Core's backup.
+func (m *Model) askOverwriteInstructions(agent string) {
+	file := m.instructionFile(agent)
+	if file == nil {
+		return
+	}
+	lang := m.lang()
+	m.ask(i18n.SharedFormat(lang, "desktop.aiWindow.library.instructions.confirmReplaceTitle", map[string]string{"agent": m.agentName(agent)}),
+		i18n.SharedFormat(lang, "desktop.aiWindow.library.instructions.confirmReplaceText", map[string]string{"path": homePathOf(m.opts.Home, file.Path)}),
+		i18n.Shared(lang, "desktop.aiWindow.library.instructions.replace"), func() { m.writeInstructions(agent, true) })
+}
+
+// instructionFile is the instruction file the library last read gives the agent of key, or nil.
+func (m *Model) instructionFile(key string) *agents.AgentInstructionsFile {
+	if agent, ok := m.library.libraryAgent(key); ok {
+		return agent.Instructions
+	}
+	return nil
+}
+
+// openImport opens the dialog that moves the user's own text from the agent's instruction file
+// into the library. It offers a new set, named after the agent, and each set the library holds.
+func (m *Model) openImport(agent string) {
+	l := &m.library
+	d := importDialog{open: true, agent: agent}
+	d.name = i18n.SharedFormat(m.lang(), "desktop.aiWindow.library.instructions.import.setName", map[string]string{"agent": m.agentName(agent)})
+	if sets := l.view.Library.Instructions.Sets; len(sets) > 0 {
+		d.target = sets[0].ID
+	}
+	l.importing = d
+}
+
+// saveImport checks the dialog as Core would and moves the text.
+func (m *Model) saveImport() {
+	l := &m.library
+	d := &l.importing
+	saved := l.view.Library.Instructions.Sets
+	imp := agents.InstructionsImport{Revision: l.view.Revision}
+	switch {
+	case d.existing:
+		imp.ID = d.target
+		if !slices.ContainsFunc(saved, func(set agents.InstructionSet) bool { return set.ID == d.target }) {
+			d.problem = "desktop.aiWindow.library.problem.noSet"
+			return
+		}
+	case !validName(strings.TrimSpace(d.name)):
+		d.problem = "desktop.aiWindow.library.problem.name"
+		return
+	case len(saved) >= maxInstructionSets:
+		d.problem = "desktop.aiWindow.library.problem.full"
+		return
+	default:
+		taken := map[string]bool{}
+		for _, set := range saved {
+			taken[set.ID] = true
+		}
+		imp.ID, imp.Name = newID("set", taken), strings.TrimSpace(d.name)
+	}
+	agent := d.agent
+	d.open, d.problem = false, ""
+	m.importInstructions(agent, imp)
+}
+
+// importInstructions asks Core to move the user's own text in the agent's instruction file into
+// the library, then reads the library again: its revision changed, and the agent follows it now.
+// Core refuses over a block edited outside Lithe; that is an answer, so the user is asked and the
+// import is made again with replace.
+func (m *Model) importInstructions(agent string, imp agents.InstructionsImport) {
+	var imported agents.InstructionsImported
+	needsReplace := func(err error) bool { return !imp.Replace && errorCode(err) == errOtherInstructions }
+	m.changeExpecting("agentLibrary.apply", []string{"instructions:" + agent}, func(ctx context.Context, source Source) error {
+		var err error
+		imported, err = source.ImportInstructions(ctx, agent, imp)
+		return err
+	}, needsReplace, func(err error) {
+		switch {
+		case err == nil && !imported.Changed:
+			m.toaster.Show(i18n.SharedFormat(m.lang(), "desktop.aiWindow.library.instructions.import.nothing", map[string]string{"agent": m.agentName(agent)}), "", ui.ToastInfo)
+		case err == nil:
+			m.synced(imported.Instructions)
+			m.record("aiWindow.library.instructions.import")
+			m.libraryWritten(i18n.SharedFormat(m.lang(), "desktop.aiWindow.library.instructions.import.done", map[string]string{"agent": m.agentName(agent)}))
+		case needsReplace(err):
+			lang := m.lang()
+			path := ""
+			if file := m.instructionFile(agent); file != nil {
+				path = homePathOf(m.opts.Home, file.Path)
+			}
+			again := imp
+			again.Replace = true
+			m.ask(i18n.SharedFormat(lang, "desktop.aiWindow.library.instructions.import.replaceTitle", map[string]string{"agent": m.agentName(agent)}),
+				i18n.SharedFormat(lang, "desktop.aiWindow.library.instructions.import.replaceText", map[string]string{"path": path}),
+				i18n.Shared(lang, "desktop.aiWindow.library.instructions.import.replaceAction"), func() { m.importInstructions(agent, again) })
+		}
+	})
 }
 
 // MCP servers.

@@ -57,7 +57,7 @@ func withLibraryOnlyAgent(m *Model) {
 	}
 	view.Agents = append(slices.Clone(view.Agents), agents.LibraryAgent{
 		Agent: gammaKey, PluginID: testPlugin, AgentID: "gamma", DisplayName: "Gamma Agent", MayConfigure: true, Editable: true,
-		Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.gamma/GAMMA.md", State: "absent"},
+		Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.gamma/GAMMA.md", State: agents.InstructionsAbsent},
 		HookEvents:   []string{"PostToolUse"},
 		Targets:      &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
 	})
@@ -176,10 +176,10 @@ func testLibrary() agents.LibraryView {
 			},
 			Instructions: agents.LibraryInstructions{
 				Sets: []agents.InstructionSet{
-					{ID: "set-1", Name: "Team rules", Text: "Write the test before the fix.\nKeep each commit to one change.\nRun the checks before you push."},
-					{ID: "set-2", Name: "Reviews", Text: "Name the file and line of every finding."},
+					// Team rules is on for every agent; Reviews is off and would go to Alpha alone.
+					{ID: "set-1", Name: "Team rules", Text: "Write the test before the fix.\nKeep each commit to one change.\nRun the checks before you push.", On: true},
+					{ID: "set-2", Name: "Reviews", Text: "Name the file and line of every finding.", Agents: []string{alphaKey}},
 				},
-				Active: "set-1",
 				Agents: map[string]agents.AgentInstructions{alphaKey: {Enabled: true}},
 			},
 		},
@@ -199,7 +199,7 @@ func testLibrary() agents.LibraryView {
 		Agents: []agents.LibraryAgent{
 			{
 				Agent: alphaKey, PluginID: testPlugin, AgentID: "alpha", DisplayName: "Alpha Agent", MayConfigure: true, Editable: true,
-				Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.alpha/AGENTS.md", State: "current"},
+				Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.alpha/AGENTS.md", State: agents.InstructionsCurrent},
 				Skills: &agents.AgentSkills{Path: testHome + "/.alpha/skills", Items: []agents.AgentSkill{
 					{Name: "release-notes", Kind: "library", Description: "Drafts release notes from the merged changes"},
 					{Name: "team-style", Kind: "link", Description: "The team's style guide"},
@@ -219,7 +219,7 @@ func testLibrary() agents.LibraryView {
 			},
 			{
 				Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true, Editable: true,
-				Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.beta/BETA.md", State: "other"},
+				Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.beta/BETA.md", State: agents.InstructionsEdited, OwnLines: 3},
 				Skills:       &agents.AgentSkills{Path: testHome + "/.beta/skills"},
 				MCPServers:   betaServers,
 				Hooks: []agents.AgentHook{
@@ -333,6 +333,11 @@ type fakeSource struct {
 	// libraryQueries are the filters of the library's reads, in order.
 	libraryQueries []agents.LibraryQuery
 
+	// syncs is what the next save answers of each agent's instruction block; nil answers as Core
+	// does, by the state of the file. importSyncs is the same for an import.
+	syncs, importSyncs []agents.InstructionSync
+	instructionImports []appliedImport
+
 	providers agents.ProvidersView
 	// backups are what Core keeps of each agent's files by agent key: both views give an agent the
 	// same backup, whichever of the library and the providers changed its files.
@@ -340,6 +345,12 @@ type fakeSource struct {
 	providerReads   int
 	providerChanges []appliedProviderChange
 	restores        []restoredConfiguration
+}
+
+// appliedImport is one import of an agent's own instructions the window made.
+type appliedImport struct {
+	agent  string
+	source agents.InstructionsImport
 }
 
 // restoredConfiguration is one agentProviders.restore the window made.
@@ -483,6 +494,18 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 	view.Agents = slices.Clone(view.Agents)
 	for i := range view.Agents {
 		view.Agents[i].Backup = f.backups[view.Agents[i].Agent]
+		// The model keeps what it reads and compares it with what it reads next, as it does with an
+		// answer decoded afresh: the instruction file and the instructions are copies, not the
+		// fake's own, which a later write or restore changes in place.
+		if file := view.Agents[i].Instructions; file != nil {
+			copied := *file
+			view.Agents[i].Instructions = &copied
+		}
+	}
+	view.Library.Instructions.Agents = maps.Clone(f.library.Library.Instructions.Agents)
+	view.Library.Instructions.Sets = slices.Clone(f.library.Library.Instructions.Sets)
+	for i := range view.Library.Instructions.Sets {
+		view.Library.Instructions.Sets[i].Agents = slices.Clone(view.Library.Instructions.Sets[i].Agents)
 	}
 	if len(f.library.States.MCPServers) > 0 {
 		servers := make(map[string]map[string]string, len(f.library.States.MCPServers))
@@ -591,12 +614,12 @@ func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agen
 // RestoreConfiguration records the restore and, as Core does, refuses one over later changes unless
 // they may go, then drops the backup. Like Core it takes an agent the library lists, with or
 // without providers.
-func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, discardLaterChanges bool) error {
+func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restores = append(f.restores, restoredConfiguration{agent, discardLaterChanges})
 	if err := f.failure("RestoreConfiguration"); err != nil {
-		return err
+		return agents.ConfigRestored{}, err
 	}
 	var refused error
 	f.setBackup(agent, func(backup **agents.ConfigBackup) {
@@ -609,7 +632,18 @@ func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, disca
 			*backup = nil
 		}
 	})
-	return refused
+	if refused != nil {
+		return agents.ConfigRestored{}, refused
+	}
+	// A restore that puts an agent's instruction file back stops the agent following the library,
+	// as Core does, so the next read shows its switch off.
+	restored := agents.ConfigRestored{Restored: true}
+	if settings, ok := f.library.Library.Instructions.Agents[agent]; ok && settings.Enabled && libraryAgentOf(&f.library, agent) != nil {
+		settings.Enabled = false
+		f.library.Library.Instructions.Agents[agent] = settings
+		restored.Unfollowed = true
+	}
+	return restored, nil
 }
 
 // refusal is Core's refusal of a command with code in its details.
@@ -629,16 +663,52 @@ func (f *fakeSource) setBackup(key string, change func(**agents.ConfigBackup)) {
 	f.backups[key] = backup
 }
 
-func (f *fakeSource) SaveLibrary(_ context.Context, revision string, library agents.Library) (string, error) {
+func (f *fakeSource) SaveLibrary(_ context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saves = append(f.saves, savedLibrary{revision, library})
 	if err := f.failure("SaveLibrary"); err != nil {
-		return "", err
+		return agents.LibrarySaved{}, err
 	}
 	f.library.Library = library
 	f.library.Revision = "rev-" + string(rune('1'+len(f.saves)))
-	return f.library.Revision, nil
+	return agents.LibrarySaved{Revision: f.library.Revision, Instructions: f.followingSyncs(f.syncs)}, nil
+}
+
+// libraryAgentOf is the entry of the agent of key in the view, or nil.
+func libraryAgentOf(view *agents.LibraryView, key string) *agents.LibraryAgent {
+	for i := range view.Agents {
+		if view.Agents[i].Agent == key {
+			return &view.Agents[i]
+		}
+	}
+	return nil
+}
+
+// followingSyncs is what Core answers of the instruction block of each agent that follows the
+// library: given, when the test sets it, otherwise a write of every file Core may write (an edited
+// block is skipped) which brings it up to date. The caller holds the lock.
+func (f *fakeSource) followingSyncs(given []agents.InstructionSync) []agents.InstructionSync {
+	if given != nil {
+		return slices.Clone(given)
+	}
+	var out []agents.InstructionSync
+	for i := range f.library.Agents {
+		agent := &f.library.Agents[i]
+		if !agent.MayConfigure || agent.Instructions == nil || !f.library.Library.Instructions.Agents[agent.Agent].Enabled {
+			continue
+		}
+		switch agent.Instructions.State {
+		case agents.InstructionsEdited:
+			out = append(out, agents.InstructionSync{Agent: agent.Agent, Result: agents.SyncSkipped, Reason: "agentLibrary.otherInstructions"})
+		case agents.InstructionsCurrent:
+			out = append(out, agents.InstructionSync{Agent: agent.Agent, Result: agents.SyncUnchanged})
+		default:
+			agent.Instructions.State = agents.InstructionsCurrent
+			out = append(out, agents.InstructionSync{Agent: agent.Agent, Result: agents.SyncWritten})
+		}
+	}
+	return out
 }
 
 func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents.LibraryChange) (bool, error) {
@@ -647,6 +717,16 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 	f.changes = append(f.changes, appliedChange{agent, change})
 	if err := f.failure("ApplyLibrary"); err != nil {
 		return false, err
+	}
+	// Writing an agent's instruction block brings the file up to date, and Core leaves a block
+	// edited outside Lithe as it is unless the write replaces it.
+	if change.Category == "instructions" && change.Op == "write" {
+		if file := libraryAgentOf(&f.library, agent); file != nil && file.Instructions != nil {
+			if file.Instructions.State == agents.InstructionsEdited && !change.Replace {
+				return false, refusal("agentLibrary.otherInstructions")
+			}
+			file.Instructions.State = agents.InstructionsCurrent
+		}
 	}
 	// A server put in or taken out of the agent's file is on or off there when the library is read
 	// again.
@@ -668,6 +748,61 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 		})
 	}
 	return true, nil
+}
+
+// ImportInstructions moves the user's own text out of the agent's file as Core does: it refuses a
+// stale revision, an ID that is not what the import needs, and an edited block unless the import
+// replaces it; then it puts the text into the library, switches the set on for the agent, and has
+// the file hold only the block.
+func (f *fakeSource) ImportInstructions(_ context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.instructionImports = append(f.instructionImports, appliedImport{agent, source})
+	if err := f.failure("ImportInstructions"); err != nil {
+		return agents.InstructionsImported{}, err
+	}
+	file := libraryAgentOf(&f.library, agent)
+	if file == nil || file.Instructions == nil {
+		return agents.InstructionsImported{}, refusal("agentLibrary.noInstructions")
+	}
+	if source.Revision != f.library.Revision {
+		return agents.InstructionsImported{}, refusal("agentLibrary.revisionChanged")
+	}
+	instructions := &f.library.Library.Instructions
+	index := slices.IndexFunc(instructions.Sets, func(set agents.InstructionSet) bool { return set.ID == source.ID })
+	switch {
+	case source.Name != "" && index >= 0:
+		return agents.InstructionsImported{}, refusal("agentLibrary.setExists")
+	case source.Name == "" && index < 0:
+		return agents.InstructionsImported{}, refusal("agentLibrary.unknownItem")
+	case file.Instructions.State == agents.InstructionsEdited && !source.Replace:
+		return agents.InstructionsImported{}, refusal("agentLibrary.otherInstructions")
+	case file.Instructions.OwnLines == 0:
+		return agents.InstructionsImported{Revision: f.library.Revision}, nil
+	}
+	text := "Your own lines from " + agent
+	if index < 0 {
+		instructions.Sets = append(slices.Clone(instructions.Sets), agents.InstructionSet{ID: source.ID, Name: source.Name, Text: text, On: true, Agents: []string{agent}})
+	} else {
+		sets := slices.Clone(instructions.Sets)
+		sets[index].Text += "\n\n" + text
+		sets[index].On = true
+		if len(sets[index].Agents) > 0 && !slices.Contains(sets[index].Agents, agent) {
+			sets[index].Agents = append(slices.Clone(sets[index].Agents), agent)
+		}
+		instructions.Sets = sets
+	}
+	following := maps.Clone(instructions.Agents)
+	following[agent] = agents.AgentInstructions{Enabled: true, Extra: following[agent].Extra}
+	instructions.Agents = following
+	file.Instructions.OwnLines = 0
+	file.Instructions.State = agents.InstructionsCurrent
+	f.library.Revision = "rev-" + string(rune('1'+len(f.saves)+len(f.instructionImports)))
+	syncs := f.importSyncs
+	if syncs == nil {
+		syncs = []agents.InstructionSync{{Agent: agent, Result: agents.SyncWritten}}
+	}
+	return agents.InstructionsImported{Changed: true, Revision: f.library.Revision, Instructions: slices.Clone(syncs)}, nil
 }
 
 func (f *fakeSource) ImportSkill(_ context.Context, source agents.SkillImport) (agents.SkillImported, error) {

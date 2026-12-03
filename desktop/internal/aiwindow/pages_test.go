@@ -17,12 +17,15 @@ type pageScenario struct {
 	setUp func(m *Model)
 	// captured scenarios are the ones the visual capture saves as screenshots.
 	captured bool
+	// logged scenarios make a call fail on purpose, as a save that cannot write a file does: the
+	// failure is logged, and the scene shows what the window then says.
+	logged bool
 }
 
 // pageScenarios are every page, tab and dialog of the window: the visual capture saves the
 // captured ones, and TestEveryPagePaints paints all of them.
 func pageScenarios() []pageScenario {
-	return []pageScenario{
+	scenarios := []pageScenario{
 		// The folder of the latest session opens by itself.
 		{id: "sessions", page: PageSessions, captured: true},
 		{id: "sessions-detail", page: PageSessions, captured: true, setUp: func(m *Model) {
@@ -305,6 +308,7 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "usage-sessions", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageSessions) }},
 	}
+	return append(scenarios, instructionScenes()...)
 }
 
 // withBackups has Core keep a backup of both agents' configurations, Beta's changed again since.
@@ -378,7 +382,7 @@ func TestEveryPagePaints(t *testing.T) {
 				if err := driver.Paint(); err != nil {
 					t.Fatal(err)
 				}
-				if len(log.failures) != 0 {
+				if len(log.failures) != 0 && !scenario.logged {
 					t.Fatalf("calls failed: %v", log.failures)
 				}
 			})

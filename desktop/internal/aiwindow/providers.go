@@ -213,13 +213,27 @@ func (m *Model) askRestoreConfiguration(agent string) {
 // restoreConfiguration puts back the agent's files from Core's backup, then reads the providers
 // and the library again: the restore changes the instruction file's state and the MCP servers and
 // hooks the agent holds as much as its providers, and the agent has no backup any more.
+//
+// A restore that put the instruction file back also turned off the agent's following of the
+// library, so that the next save does not write the block into the restored file again. The toast
+// says so, and the library read after the restore shows the agent's switch off, also while other
+// instructions wait to be saved.
 func (m *Model) restoreConfiguration(agent string, discardLaterChanges bool) {
 	p := &m.providers
+	var restored agents.ConfigRestored
 	p.run(m, restoreItem(agent), "agentProviders.restore", func(ctx context.Context, source Source) error {
-		return source.RestoreConfiguration(ctx, agent, discardLaterChanges)
+		var err error
+		restored, err = source.RestoreConfiguration(ctx, agent, discardLaterChanges)
+		return err
 	}, func() {
 		m.record("aiWindow.providers.restore")
-		m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.providers.restored", map[string]string{"agent": m.agentName(agent)}))
+		lang := m.lang()
+		title := i18n.SharedFormat(lang, "desktop.aiWindow.providers.restored", map[string]string{"agent": m.agentName(agent)})
+		if !restored.Unfollowed {
+			m.written(title)
+			return
+		}
+		m.toaster.Show(title, i18n.Shared(lang, "desktop.aiWindow.providers.restoredUnfollowed"), ui.ToastSuccess)
 	})
 }
 
