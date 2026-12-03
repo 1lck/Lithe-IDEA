@@ -39,6 +39,10 @@ type windowLayout struct {
 	// it away. A width of zero is the default one.
 	SidebarWidth  float32 `json:"sidebarWidth,omitempty"`
 	SidebarHidden bool    `json:"sidebarHidden,omitempty"`
+	// AgentOrder is the keys of the agents in the order the user left the Agents page, and
+	// AgentsHidden the keys of those they hid from it. Both are empty until the user arranges them.
+	AgentOrder   []string `json:"agentOrder,omitempty"`
+	AgentsHidden []string `json:"agentsHidden,omitempty"`
 }
 
 // sidebarWidthKept is a sidebar width read from the file as the window may use it: one beyond
@@ -80,6 +84,7 @@ func (m *Model) loadLayout() windowLayout {
 	}
 	layout.Window.Sanitize()
 	layout.SidebarWidth = sidebarWidthKept(layout.SidebarWidth)
+	// What the page keeps of the arrangement is sanitized as it is taken in (see arrangementOf).
 	return layout
 }
 
@@ -101,6 +106,7 @@ func (m *Model) restoreLayout(layout windowLayout) {
 	if period, ok := named(usagePeriodNames, layout.Period); ok {
 		m.usage.period = period
 	}
+	m.agentsUI.arranged = arrangementOf(layout.AgentOrder, layout.AgentsHidden)
 }
 
 // keptLayout is how the window is left now, with its placement.
@@ -116,6 +122,7 @@ func (m *Model) keptLayout(window windowplace.Placement) windowLayout {
 		// A custom period reopens on the period the window opens with by default.
 		layout.Period = usagePeriodNames[period7d]
 	}
+	layout.AgentOrder, layout.AgentsHidden = m.agentsUI.arranged.kept()
 	return layout
 }
 

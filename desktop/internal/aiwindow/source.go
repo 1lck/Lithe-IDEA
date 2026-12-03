@@ -49,7 +49,7 @@ type Agent struct {
 	MayRun, MayReadSessions bool
 	// Updatable says the plugin declares how the agent's tool updates itself, which the main
 	// window runs in a terminal once the user confirms. It says nothing of whether a newer version
-	// exists: no plugin reports versions yet.
+	// exists.
 	Updatable bool
 }
 

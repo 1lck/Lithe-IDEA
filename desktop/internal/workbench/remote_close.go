@@ -48,15 +48,6 @@ func (a *App) remoteSecrets() remoteconn.Secrets {
 	return credentials.Default()
 }
 
-// shownWorkbench is the workbench the window shows: a notification of a tab that is closing goes
-// to the one shown in its place.
-func (a *App) shownWorkbench() *App {
-	if a.sessions != nil && a.sessions.active != nil {
-		return a.sessions.active
-	}
-	return a
-}
-
 // confirmRemoteClose decides the programs the host runs for the remote workspace p before its
 // project closes, then calls proceed. A local project, or a remote one without a session, goes on
 // at once. With no programs running, or a remembered "End", proceed runs and taking the project
@@ -175,7 +166,7 @@ func (a *App) keepRemoteAndClose(p *project, count int, proceed func()) {
 	if session == "" {
 		a.operationRejected("remote_keep_programs", "disconnected")
 		proceed()
-		a.shownWorkbench().notify(i18n.SharedFormat(a.language(), "desktop.remote.close.keepLost", map[string]string{"connection": name}))
+		a.shownTab().notify(i18n.SharedFormat(a.language(), "desktop.remote.close.keepLost", map[string]string{"connection": name}))
 		return
 	}
 	r.leaving = true
@@ -202,7 +193,7 @@ func (a *App) keepRemoteAndClose(p *project, count int, proceed func()) {
 			}
 			proceed()
 			language, counted := a.language(), strconv.Itoa(count)
-			shown := a.shownWorkbench()
+			shown := a.shownTab()
 			switch kept {
 			case remoteKept:
 				shown.notifyInfo(i18n.SharedFormat(language, "desktop.remote.close.kept", map[string]string{"connection": name, "count": counted}))
@@ -410,7 +401,7 @@ func (a *App) rememberRemoteClose(decided core.RemoteClosePrograms) {
 		}
 		return func(a *App) {
 			a.operationFailed("remote_close_remember", documentLogError(err))
-			a.shownWorkbench().notify(i18n.Shared(a.language(), "desktop.remote.close.rememberFailed"))
+			a.shownTab().notify(i18n.Shared(a.language(), "desktop.remote.close.rememberFailed"))
 		}
 	})
 }

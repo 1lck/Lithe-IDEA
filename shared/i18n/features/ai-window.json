@@ -9,16 +9,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.agents.account",
-      "description": "Agents page: the account the agent is signed in with",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "value": "string"
-      }
-    },
-    {
       "id": "desktop.aiWindow.agents.cli",
       "description": "Agents page: the version of the agent CLI",
       "platforms": [
@@ -69,13 +59,6 @@
       }
     },
     {
-      "id": "desktop.aiWindow.agents.installed",
-      "description": "Section title over the list of agents",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.agents.intro",
       "description": "Sentence under the Agents page title",
       "platforms": [
@@ -124,28 +107,11 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.agents.notConfigurable",
-      "description": "Agent row: the user has not allowed reading the agent's configuration",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.agents.period",
       "description": "Note beside a section title: the figures cover the last 30 days",
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.aiWindow.agents.provider",
-      "description": "Agents page: the model provider the agent CLI uses",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "value": "string"
-      }
     },
     {
       "id": "desktop.aiWindow.agents.readsSessions",
@@ -174,13 +140,6 @@
     {
       "id": "desktop.aiWindow.agents.unread",
       "description": "Agent row: reading the agent's configuration failed",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.agents.updatable",
-      "description": "Tag: the plugin declares how the agent updates itself",
       "platforms": [
         "desktop"
       ]
@@ -4182,28 +4141,23 @@
   "locales": {
     "en-US": {
       "desktop.aiWindow.agents": "Agents",
-      "desktop.aiWindow.agents.account": "Account {value}",
       "desktop.aiWindow.agents.cli": "CLI {value}",
       "desktop.aiWindow.agents.empty": "No agents",
-      "desktop.aiWindow.agents.emptyText": "Install an agent plugin, such as Codex or Claude Code, to see it here.",
+      "desktop.aiWindow.agents.emptyText": "Agents come from plugins. Install one, such as Codex or Claude Code, from the plugin marketplace and it shows up here.",
       "desktop.aiWindow.agents.form.conversation": "Conversation",
       "desktop.aiWindow.agents.form.terminal": "Terminal",
       "desktop.aiWindow.agents.inLibrary": "MCP servers {servers} · Skills {skills} · Hooks {hooks}",
-      "desktop.aiWindow.agents.installed": "Installed agents",
-      "desktop.aiWindow.agents.intro": "The agents your plugins add, what you allowed them, and how much of the library each one holds.",
+      "desktop.aiWindow.agents.intro": "The agents your plugins add: check each CLI's version and update it, and switch the model, provider and profile it uses.",
       "desktop.aiWindow.agents.lastUsed": "Last used {time}",
       "desktop.aiWindow.agents.mayNotRun": "Not allowed to run",
       "desktop.aiWindow.agents.mayRun": "Can run",
       "desktop.aiWindow.agents.model": "Model {value}",
       "desktop.aiWindow.agents.neverUsed": "No requests in 30 days",
-      "desktop.aiWindow.agents.notConfigurable": "Configuration access not granted",
       "desktop.aiWindow.agents.period": "Requests in the last 30 days",
-      "desktop.aiWindow.agents.provider": "Provider {value}",
       "desktop.aiWindow.agents.readsSessions": "Reads sessions",
       "desktop.aiWindow.agents.requests": "{count} requests",
       "desktop.aiWindow.agents.requestsOne": "1 request",
       "desktop.aiWindow.agents.unread": "Configuration could not be read",
-      "desktop.aiWindow.agents.updatable": "Self-updating",
       "desktop.aiWindow.cancel": "Cancel",
       "desktop.aiWindow.copy": "Copy",
       "desktop.aiWindow.dismiss": "Dismiss",
@@ -4729,28 +4683,23 @@
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
-      "desktop.aiWindow.agents.account": "账号 {value}",
       "desktop.aiWindow.agents.cli": "CLI {value}",
       "desktop.aiWindow.agents.empty": "没有 Agent",
-      "desktop.aiWindow.agents.emptyText": "安装 Agent 插件（例如 Codex 或 Claude Code）后会显示在这里。",
+      "desktop.aiWindow.agents.emptyText": "Agent 由插件提供。从插件市场安装一个（例如 Codex 或 Claude Code），它就会显示在这里。",
       "desktop.aiWindow.agents.form.conversation": "对话",
       "desktop.aiWindow.agents.form.terminal": "终端",
       "desktop.aiWindow.agents.inLibrary": "MCP 服务器 {servers} · Skills {skills} · Hooks {hooks}",
-      "desktop.aiWindow.agents.installed": "已安装的 Agent",
-      "desktop.aiWindow.agents.intro": "插件提供的 Agent、你授予它们的权限，以及各自已写入多少资源库条目。",
+      "desktop.aiWindow.agents.intro": "插件提供的 Agent：查看并更新各自的 CLI 版本，切换它们使用的模型、供应商和配置档。",
       "desktop.aiWindow.agents.lastUsed": "最近使用 {time}",
       "desktop.aiWindow.agents.mayNotRun": "未授权运行",
       "desktop.aiWindow.agents.mayRun": "可运行",
       "desktop.aiWindow.agents.model": "模型 {value}",
       "desktop.aiWindow.agents.neverUsed": "30 天内没有请求",
-      "desktop.aiWindow.agents.notConfigurable": "未授权读取配置",
       "desktop.aiWindow.agents.period": "请求数为最近 30 天",
-      "desktop.aiWindow.agents.provider": "供应商 {value}",
       "desktop.aiWindow.agents.readsSessions": "读取会话",
       "desktop.aiWindow.agents.requests": "{count} 次请求",
       "desktop.aiWindow.agents.requestsOne": "1 次请求",
       "desktop.aiWindow.agents.unread": "无法读取配置",
-      "desktop.aiWindow.agents.updatable": "可自更新",
       "desktop.aiWindow.cancel": "取消",
       "desktop.aiWindow.copy": "复制",
       "desktop.aiWindow.dismiss": "关闭",

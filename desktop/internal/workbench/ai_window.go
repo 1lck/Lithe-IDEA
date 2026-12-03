@@ -50,6 +50,15 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		Resume: func(resume aiwindow.Resume) {
 			a.post(func(a *App) { a.resumeFromAIWindow(resume) })
 		},
+		OpenTerminal: func(key string) {
+			a.post(func(a *App) { a.openAgentTerminalFromAIWindow(key) })
+		},
+		UpdateCLI: func(key string) {
+			a.post(func(a *App) { a.updateAgentFromAIWindow(key) })
+		},
+		OpenMarketplace: func() {
+			a.post(func(a *App) { a.openSettingsPage(surfaceButton, settingsMarketplace) })
+		},
 		Home:   home,
 		Now:    a.now,
 		Failed: a.aiWindowFailed,
@@ -122,10 +131,7 @@ func (a *App) publishAIWindowAgents() {
 // is open. A session with no folder resumes in the project shown.
 func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 	s := a.sessions
-	shown := a
-	if s != nil && s.active != nil {
-		shown = s.active
-	}
+	shown := a.shownTab()
 	if resume.Cwd == "" {
 		if shown.project == nil {
 			shown.operationRejected("agents_resume", "no_project")

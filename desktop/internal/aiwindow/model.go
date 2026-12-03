@@ -44,6 +44,8 @@ type Model struct {
 	library    libraryModel
 	agentsPage statsPage
 	providers  providersModel
+	// agentsUI is how the Agents page is arranged and what is open on it.
+	agentsUI agentsUI
 
 	// toaster holds the short notes that say a change was written, at the bottom of the window.
 	toaster ui.Toaster

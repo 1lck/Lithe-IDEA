@@ -45,6 +45,16 @@ type WindowOptions struct {
 	// Reveal shows a file or a directory in the system's file manager; nil is the system's. It can
 	// wait for the file manager, so the window calls it away from its own thread.
 	Reveal func(path string) error
+	// OpenTerminal asks the main window to open the CLI of the agent of key in a terminal of the
+	// project it shows; nil leaves "Open in terminal" out.
+	OpenTerminal func(agent string)
+	// UpdateCLI asks the main window to update the CLI of the agent of key, which asks the user to
+	// confirm before it runs the update command the agent's plugin declares; nil leaves the button
+	// out.
+	UpdateCLI func(agent string)
+	// OpenMarketplace opens the plugin marketplace, where agents come from; nil leaves the button
+	// of the empty Agents page out.
+	OpenMarketplace func()
 	// Home is the user's home directory, which paths show as ~.
 	Home string
 	// Now is the time now; nil is the clock.
@@ -99,6 +109,9 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 	if opts.Clipboard == nil {
 		opts.Clipboard = app.SetClipboardText
 	}
+	if opts.Reveal == nil {
+		opts.Reveal = app.RevealPath
+	}
 	if opts.ChooseDirectory == nil {
 		opts.ChooseDirectory = func(title string) (string, error) {
 			dir, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: title})
@@ -107,9 +120,6 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 			}
 			return dir, err
 		}
-	}
-	if opts.Reveal == nil {
-		opts.Reveal = app.RevealPath
 	}
 	if opts.SaveFile == nil {
 		opts.SaveFile = func(title, suggested string) (string, error) {

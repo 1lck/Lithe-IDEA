@@ -18,6 +18,8 @@ func TestAgentWithoutProvidersShowsItsBackupAndRestoresIt(t *testing.T) {
 	source := m.opts.Source.(*fakeSource)
 	withLibraryOnlyAgent(m)
 	settle(t, m)
+	// The backup line is in the agent's details.
+	m.toggleAgentDetail(gammaKey)
 	paint(t, driver)
 	if _, listed := m.providers.providersAgent(gammaKey); listed {
 		t.Fatal("the providers list the agent, which declares none")
@@ -240,6 +242,7 @@ func TestChangesRefreshTheOtherPagesBackup(t *testing.T) {
 	// The providers' change on the Agents page, which read both.
 	w, driver, _ := paintedWindow(t, PageAgents)
 	m := w.model
+	m.toggleAgentDetail(alphaKey)
 	m.setProviderEnabled(alphaKey, "relay", true)
 	settle(t, m)
 	paint(t, driver)

@@ -70,7 +70,17 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 尺寸对照 magpie 的 `app.css`：导航行高 30、圆角 7、字号 13、图标 16，左右内边距 8，图标和文字间距 9，行与行间距 1，侧栏内边距上 0、左右下 10；分组标题 11 号，上边距 14（第一组 2），下边距 4；资源库子项缩进 16，一条 1 宽的细线（上下各缩 3），子项行高 26、圆角 6、字号 12.5、图标 14、数量 11 号；选中的页面行是白色卡片加阴影，选中的子项是 6.5% 的前景色底；悬停时页面行出浅灰底并把文字提到正文色，按下时是 10% 的前景色底，子项悬停不加底、只把文字和图标提到正文色（选中的那一块是列表里唯一的形状）；图标平时是次要色，选中的行才用正文色；标题栏路径从 20 开始、间隔 7。
 
-**Agent 页（`agents_view.go`）。** 每个目录里的 Agent 一行：图标、名称、插件声明的命令行工具和插件 ID、标签（是否授权运行、对话或终端形态、是否读取会话、插件是否声明自更新），资源库里已写入它的 MCP 服务器、技能和 Hooks 数量（按 `agentLibrary.read` 返回的状态数 `on`），它自己的指令文件路径（用户主目录写成 `~`），以及最近 30 天的请求数和最近一次使用时间（`agentSessions.stats`，`groupBy: "agent"`）。CLI 版本、当前模型、当前供应商和登录账号来自 `agentProviders.read`（插件读 CLI 配置后报给 Core），插件没报的项不显示；宿主不按 Agent 名字去读 CLI 配置猜。magpie 的“接入开关”和“有新版本”Core 没有数据，这一版没做。
+**Agent 页（`agents_view.go` 及同目录的 `agents_*.go`，2026-12-03 改版）。** 页面顶部一句话说明用途，下面是一张卡片，所有 Agent 一行一个，行与行之间是细分隔线，行高最低 56（两行文字的高度，对照 magpie 的 `.row`）。卡片外没有“已安装的 Agent / 请求数为最近 30 天”这类标题。目录里一个 Agent 都没有时，只显示引导卡片：Agent 由插件提供，按钮“打开插件市场”走设置页的插件市场入口（`openSettingsPage`），不另做一条路。
+
+一行（折叠状态）只放：左边的 Agent 图标和名称，名称下面一行小字是状态点加“可运行 / 未授权运行”，后面用“·”接一句最关键的信息（读取失败时写读取失败，没授权读配置时写没授权，否则是插件报告的 CLI 版本，来自 `agentProviders.read`）；右边依次是“详情 ›”、模型 / 供应商 / 配置档三个字段（名称在上，控件 25 高）、“更新 CLI”按钮（插件声明了更新命令才有）。字段和按钮按整张列表的并集留位（`agentColumns`）：某个 Agent 没有的字段留空，所以每一行的“详情”和各字段都从同一个位置开始。形态标签、插件 ID、账号、资源库条数、指令文件路径、最近 30 天的请求数与最近使用、备份行和“恢复原配置”都不在行里，在详情里。参照里的“接入”开关和网关说明（Lithe 没有网关）、“方案”行（等 Core 提供数据）这一版不做；“插件中还有更多”也没做：宿主的 AI 管理窗口读不到插件市场数据，市场列表只在设置窗口的插件市场页里联网读取，Store 索引用 `requires.agents` 标出提供 Agent 的插件，以后可以由宿主读取后列出，现在没有这条数据通路。
+
+行内字段（`agents_fields.go`）只按插件在 `operations` 里声明的修改和 Core 给的取值决定画什么：声明了 `setModel` 就是输入框（回车或旁边的打勾按钮应用，内容没变不显示按钮）；声明了换供应商或配置档且有可选项就是弹出菜单（停用的、只在 Lithe 保存的在菜单里标注，配置档旁写它的模型）；没有声明但有当前值就显示成文字，值来自环境变量时文字用琥珀色并加 ⓘ 说明；既没有可选值又没有当前值的字段不画控件。**所有行内修改都经供应商页同一条 `saveValue` → `applyProvider` → `agentProviders.apply` 路径**（`agents_state.go` 的 `setAgentValue`），忙碌键、操作 ID、本地校验、错误码说明、写后重新读取和成功提示与供应商页完全一致，没有第二份实现；校验不通过的值就地在字段旁显示原因，不发请求。不做模型下拉列表、推理强度、最新版本提示和安装区。
+
+点一行，或点行尾的“详情 ›”，在行下展开详情（`agents_detail_view.go`），只显示 Core 已经返回的数据：Agent ID、插件、命令、CLI 版本、账号、当前模型 / 供应商 / 配置档及来源层、授权与形态标签、资源库条数、最近 30 天的请求 / 令牌 / 费用 / 最近使用、配置文件（每个已存在的文件旁有“显示”按钮，没创建的标“尚未创建”），最后是备份行：有备份时写“Lithe 已修改此配置 · 原配置备份于 …”和“恢复原配置”，仍是供应商页那一个 `backupLine`，没有第二份。再点一次收起，同一时间只展开一个。
+
+右键菜单（`agents_menu_view.go`）：上移、下移（到头置灰）、在终端中打开、显示配置文件、隐藏。能力都复用宿主已有的：“显示配置文件”调 `app.RevealPath`（在窗口线程之外执行，失败时记错误日志并弹提示）；“在终端中打开”和“更新 CLI”由 `workbench/ai_window_agents.go` 在当前显示的项目标签页里调用该标签页已有的 `openAgentTerminal` 与 `updateAgent`（后者自带确认），没有打开的项目时提示先打开项目，Agent 不存在时拒绝，都记 `operationRejected`。宿主没提供命令时菜单项不显示；该 Agent 未授权运行时“在终端中打开”置灰；找不到已存在的配置文件时“显示配置文件”不显示（先取第一个已存在的供应商配置文件，其次指令文件）。
+
+卡片底部（`agentsFooter`）：隐藏的 Agent 折叠成中间的“N 个已隐藏的 Agent”，点开后在列表下按行列出，每个有“显示”按钮；右下角“管理 Agent”进入批量模式。顺序和隐藏列表存在窗口布局文件 `ai-window.json`（`agentOrder`、`agentsHidden`），沿用 `layout.go` 的做法：没动过就不写、只在关闭时写一次（`agents_arrange.go`）。顺序里点名的 Agent 排前面，没点名的（例如之后装的插件）按目录顺序跟在后面；上移下移与相邻的、未隐藏的 Agent 交换位置，隐藏的保留自己的位置，重新显示时回到原处；目录里暂时没有的 Agent（插件停用）的键保留在文件里，上限 256 个，文件里的重复和空键读入时去掉。管理模式下每行一个勾选框和上移、下移按钮，可全选，批量隐藏或显示，完成后退出；卡片底部换成已选数量和这些按钮。隐藏只影响本窗口的列表，不改 Agent 和插件，也不向 Core 发任何请求。
 
 **供应商页（`providers_view.go`、`providers.go`，2026-12-02 接入 Core #248）。** 按 Agent 分组。每个 Agent 先是当前模型、当前供应商、配置档三行，各写来源层（用户配置、配置档、默认值、环境变量；Core 只报这四层，不认识的层不写来源，不报错），来源文件路径放在悬停提示里、用户主目录写成 `~`。插件没给出的值不显示，不补成默认值。下面是它的供应商：内置、停用、“已保存，未生效”标签，基础 URL、协议、模型、密钥状态（“密钥：已设置 / 未设置 / 环境变量 <名字>”）、请求头名称，以及最近 30 天发往它的请求、Token 和费用，点开列出各模型。请求的归属由 Core 汇总：`groupBy: "provider"` 与 `groupBy: "modelProvider"`，都按 `splitBy: "agent"` 拆分，窗口只按供应商 ID（其次名称）和 Agent 对上号，对不上的列在“仅在请求记录中”。撤销会话同意后，这两页的汇总和用量页一起丢弃并重读（`forgetStats`）。读取和修改都不带工作区参数：2026-12-02 曾按工作区计算并多列项目、托管等来源层，用户撤回，已全部删除（含词条）。
 
@@ -167,6 +177,14 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - **用网页画界面**：违反“插件和宿主界面原生优先”的约定，也要另做一套 i18n 和主题。没有采用。
 - **独立的只读历史窗口**：2026-11-30 的第一版把历史放在单独的行类型里，显示和实时对话不一样（工具调用和结果分成两行、没有“你”卡片和 Markdown 排版）。用户 2026-12-01 否决，改为折进同一份对话记录，用记录轮次编号和上限避免与实时轮次混淆、避免随文件大小无限增长。
 
+### Agent 页没做的（Viva 缺口，或这一版不做）
+
+- **拖动排序**：Viva 没有可重排列表或拖拽外观，应用层不另写拖动逻辑，所以顺序只能用右键菜单和管理模式里的上移、下移调整。
+- **子控件上的右键**：行内的输入框和菜单按钮会截走右键按下，在它们上面右键不会打开行菜单，只有行的其余部分和左侧摘要可以。这是 Viva 的事件分派方式，没有在应用层绕过。
+- **模型不能清空**：Core 拒绝空的模型名（`isValueName`），所以输入框只能改成另一个值；要清除请到配置文件里改。
+- **“更新 CLI”和“在终端中打开”要有项目标签页**：它们作用于某个项目标签页的工作区，窗口把当前显示的项目标签页带到前面再交给它；没有打开的项目时只提示。确认弹层由宿主已有的流程显示，不在 AI 管理窗口里另画一份。
+- **不做**：模型下拉列表、推理强度、最新版本提示和安装区；参照里的“接入”开关、网关说明、“方案”行和“插件中还有更多”（见上）。
+
 ## 后果
 
 - 收益：一份 Go 代码同时服务 macOS 和 Windows；界面能照原型还原；配置写回的冲突保护只在 Core 一处；插件只需声明 configuration，不再实现 `agentHub.*` 三个函数。
@@ -190,6 +208,8 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - `desktop/internal/aiwindow/shell_test.go`：窗口默认 212 宽、导航行高 30、行宽跟着侧栏走；拖动分隔条后页面让出相应的宽度，拖过头停在 168 和 320；分隔条是 8 宽的 slider 命中带；点收起按钮后分隔条和侧栏的行都不再声明、收起前后按钮在同一个位置、再点回到收起前的宽度，快捷键同样；主键加 S（资源库的保存）不会收起侧栏；关闭再打开恢复宽度和收起状态（收起时关闭也保留宽度）；默认宽度不写入文件、拖过的宽度写入；文件里没有记录、过窄、负数、过宽、极大、NaN 和无穷的宽度分别落到默认、最小、最小、最大、最大、默认、默认；`TestShellPaintsInEveryState` 在明暗两套配色下绘制默认、最窄、最宽和收起四种状态（带 `-tags dev` 的属性检查）。`layout_memory_test.go` 沿用同一个 `restore` 入口。
 - `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
+- `desktop/internal/aiwindow/agents_arrange_test.go`：没动过的排列不写盘；顺序里点名的 Agent 排前面、没点名的按目录顺序；上移下移跨过隐藏的 Agent、重新显示回到原位；目录里没有的 Agent 的键保留；隐藏与显示按实际改动数计数；读入时去重、去空键并限制数量。`agents_test.go`：字段按插件声明的操作和 Core 的取值决定画什么（没有可选值的字段不画控件）；行内修改走供应商页同一条路径（忙碌键、记录的操作 ID、非法值就地提示、被 Core 拒绝时显示错误码、不留状态）；输入模型后回车写入；菜单项的可用性（宿主命令有无、文件回退、未授权置灰）；排列经布局文件往返且不向 Core 发请求；管理模式的勾选、全选、批量隐藏与显示；点一行展开详情；“更新 CLI”按钮调用宿主；菜单动作；显示文件失败时记日志并弹提示；没有 Agent 时的引导卡片与“打开插件市场”；`TestRowsAreNarrowAndTheirFieldsLineUp` 核对四个 Agent 的行高不超过 60、各行字段的起点相同；`TestRowHoldsOnlyTheSummaryAndTheDetailsHoldTheRest` 核对行里只有状态与 CLI 版本、其余内容在详情里；`TestDetailsButtonOpensTheDetailsWithTheBackupLine` 核对备份行只在详情里；`TestCardFootFoldsTheHiddenAgents` 与 `TestManageModeOrdersTheAgents` 核对卡片底部的折叠和管理模式里的排序；`TestAgentsPagePaintsInEveryState` 在中英文、明暗配色下绘制 15 种状态（带 `-tags dev` 的属性检查）。`desktop/internal/workbench/ai_window_agents_test.go`：窗口的终端与更新命令调用宿主已有的 `openAgentTerminal`、`updateAgent`；没有项目标签页或 Agent 不存在时拒绝并提示；在当前显示的标签页里执行。`visual_agents_test.go`（需要 `-tags 'vivahead lithevisual'` 和 `LITHE_VISUAL_OUTPUT_DIR`）生成 Agent 页的截图，提交在 `docs/assets/ai-window-agents/`（含改前对照 `before-agents-*`，浅色深色、中英文）。
+
 ```bash
 scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow -count=1
 scripts/desktop/desktop-go.sh test ./internal/agents -count=1
@@ -198,4 +218,4 @@ scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestAIWindow' -cou
 
 ## 适用范围
 
-`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/workbench/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。
+`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/workbench/ai_window_agents.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/workbench/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。
