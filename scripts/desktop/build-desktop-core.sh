@@ -453,20 +453,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
 # separately.
 # Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
-# Core main at 32bd16c7 (#248): agentProviders.read/apply, agentLibrary.read filter and sort.
-# Core main at c967ea26 (#242, after #249 write-only provider keys / restore and #250 package
-# directory marks): git.comparison accepts exactPaths and literal pathspecs (including bare
-# repositories).
-# Core PR #247 includes main through c967ea26 and the Agent session projection.
-# Core PR #255 (b0009103) adds RankCandidate.container, qualifiedSymbols on workspace.rankNames,
-# and workspace.symbolQuery for qualified symbol search in Search Everywhere.
-# Core PR #256 (6001a3c5) adds linkedRoots, teamLinkedRoots, build.editLinkedRoots, and
-# build.relocateLinkedRoots for manually linked build roots.
-# Core main at 5dfe7970 (#257): workspace.projectTree.rows takes compact (heads, depths) and
-# git.changedFileGroups takes nest for compact middle folders.
-# Core PR #259 at 68ded47e (feat/2641-compact-alone, on top of main 5dfe7970): a project tree
-# node can be alone, a module root or marked folder that keeps a row of its own.
-PINNED_CORE_REVISION="68ded47e36ef5a7a859693b42317574c2e265946"
+# Core #251 includes the daily usage overview and main through #259, including the
+# project-tree rules for compact folders. Pin the merged #251 main revision before merging this PR.
+PINNED_CORE_REVISION="2f236ab8be26170fdea996dea25f242454cc05e3"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

@@ -204,40 +204,57 @@ func (u *usageModel) busy() bool {
 	return u.overview.loading
 }
 
-// since is where period starts at now: local midnight for today and the calendar days before it
-// for seven and thirty days, a day back for the last 24 hours, and the beginning for all.
+// civilDate keeps a displayed date in UTC so calendar arithmetic never crosses a clock change.
+func civilDate(at time.Time) time.Time {
+	y, m, d := at.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// localDayStart converts a civil date to its first actual instant in location.
+func localDayStart(date time.Time, location *time.Location) time.Time {
+	// Trying the preceding offset first selects the earlier midnight when it occurs twice.
+	prior := utcOffset(date.Add(-24 * time.Hour).In(location))
+	candidate := date.Add(-time.Duration(prior) * time.Second).In(location)
+	offset := utcOffset(candidate)
+	if offset == prior {
+		return candidate
+	}
+	midnight := date.Add(-time.Duration(offset) * time.Second).In(location)
+	start, _ := candidate.ZoneBounds()
+	if !start.IsZero() && midnight.Before(start) {
+		// Midnight falls in a gap. The day begins when the new offset takes effect.
+		return start
+	}
+	return midnight
+}
+
+// since returns the first instant in the selected period.
 func since(period usagePeriod, now time.Time) int64 {
-	y, mo, d := now.Date()
-	midnight := time.Date(y, mo, d, 0, 0, 0, 0, now.Location())
+	date := civilDate(now)
 	switch period {
 	case periodToday:
-		return midnight.UnixMilli()
+	case period7d:
+		date = date.AddDate(0, 0, -6)
+	case period30d:
+		date = date.AddDate(0, 0, -29)
 	case period24h:
 		return now.Add(-24 * time.Hour).UnixMilli()
-	case period7d:
-		return midnight.AddDate(0, 0, -6).UnixMilli()
-	case period30d:
-		return midnight.AddDate(0, 0, -29).UnixMilli()
+	default:
+		return 0
 	}
-	return 0
+	return localDayStart(date, now.Location()).UnixMilli()
 }
 
-// dateRange is the days of the custom period, both ends included, each at local midnight.
+// dateRange holds inclusive civil dates as UTC midnights, as used by the date pickers.
 type dateRange struct{ from, to time.Time }
-
-// midnightOf is the local midnight of the day at falls on, in location.
-func midnightOf(at time.Time, location *time.Location) time.Time {
-	y, mo, d := at.In(location).Date()
-	return time.Date(y, mo, d, 0, 0, 0, 0, location)
-}
 
 // defaultRange is the last seven days: where the custom period starts when it is first chosen.
 func defaultRange(now time.Time) dateRange {
-	today := midnightOf(now, now.Location())
+	today := civilDate(now)
 	return dateRange{from: today.AddDate(0, 0, -6), to: today}
 }
 
-// bounds are where the shown period starts and ends in Unix milliseconds, local midnights for a
+// bounds are where the shown period starts and ends in Unix milliseconds, the starts of local days for a
 // custom range. The end is exclusive; it is 0 for a period that reaches now, which keeps counting
 // what is recorded from now on.
 func (m *Model) bounds(now time.Time) (from, until int64) {
@@ -246,10 +263,10 @@ func (m *Model) bounds(now time.Time) (from, until int64) {
 		return since(u.period, now), 0
 	}
 	location := now.Location()
-	first := midnightOf(u.custom.from, location)
-	end := midnightOf(u.custom.to, location).AddDate(0, 0, 1)
+	first := localDayStart(u.custom.from, location)
+	end := localDayStart(u.custom.to.AddDate(0, 0, 1), location)
 	if end.Before(first) {
-		end = first.AddDate(0, 0, 1)
+		end = localDayStart(u.custom.from.AddDate(0, 0, 1), location)
 	}
 	if !end.After(now) {
 		return first.UnixMilli(), end.UnixMilli()
@@ -308,9 +325,8 @@ func (m *Model) ensureUsage() {
 	}
 }
 
-// loadUsage reads the shown tab again, and the days of the chart with it.
+// loadUsage reads the shown tab again.
 func (m *Model) loadUsage() {
-	m.cache.days.invalidate()
 	switch m.usage.tab {
 	case usageRequests:
 		m.loadRequests()
@@ -344,12 +360,11 @@ func (m *Model) setPeriod(period usagePeriod) {
 // turned around, and one that reaches past today ends today: nothing is recorded in the future.
 func (m *Model) setCustomRange(first, last time.Time) {
 	now := m.now()
-	location := now.Location()
-	first, last = midnightOf(first, location), midnightOf(last, location)
+	first, last = civilDate(first), civilDate(last)
 	if last.Before(first) {
 		first, last = last, first
 	}
-	today := midnightOf(now, location)
+	today := civilDate(now)
 	if first.After(today) {
 		first = today
 	}
@@ -457,8 +472,7 @@ func (m *Model) setRefreshInterval(every time.Duration) {
 }
 
 // autoRefresh reads the shown tab again when the Usage page is the one shown and no read of the
-// tab is running. Unlike the refresh button it keeps the days the cache holds: only today is read
-// again.
+// tab is running.
 func (m *Model) autoRefresh() {
 	if !m.started || m.page != PageUsage || m.usage.busy() {
 		return

@@ -16,9 +16,7 @@ func chartInput(slots []slot) uint64 {
 	return sum
 }
 
-// A filter on the requests that name no provider is not "no filter": the days kept for the one
-// must never be shown for the other, in either order.
-func TestUsageFilterOnNoProviderNeverReusesTheDaysOfNoFilter(t *testing.T) {
+func TestUsageOverviewFiltersCallsWithoutAProvider(t *testing.T) {
 	source := newFakeSource()
 	nameless := source.calls[0]
 	nameless.Call.Key, nameless.Call.Provider = "nameless", ""
@@ -38,18 +36,12 @@ func TestUsageFilterOnNoProviderNeverReusesTheDaysOfNoFilter(t *testing.T) {
 		t.Fatalf("with no filter the chart adds up to %d input, the total is %d", unfiltered, m.usage.overview.totals.input)
 	}
 
-	// The days of every request were kept; those of the nameless one are another read.
-	read := len(source.statsQueries)
 	m.setFilter(usageFilter{providers: []string{""}})
 	settle(t, m)
 	if o := m.usage.overview; o.calls != 1 || o.totals.input != 777 || chartInput(o.slots) != 777 {
 		t.Fatalf("on no provider: %d requests, %d input in total, %d in the chart; want 1, 777, 777", o.calls, o.totals.input, chartInput(o.slots))
 	}
-	if len(dayQueries(source, read)) == 0 {
-		t.Fatal("the days of the filter were taken from the days kept for no filter")
-	}
 
-	// And back: the days of the nameless one are not the days of every request either.
 	m.setFilter(usageFilter{})
 	settle(t, m)
 	if o := m.usage.overview; o.calls != allCalls || chartInput(o.slots) != unfiltered || chartInput(o.slots) != o.totals.input {

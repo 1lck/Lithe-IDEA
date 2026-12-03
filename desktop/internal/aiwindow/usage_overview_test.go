@@ -45,7 +45,7 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 	before := len(source.statsQueries)
 	m.setPeriod(periodCustom)
 	settle(t, m)
-	if !u.custom.equal(defaultRange(testNow)) || len(source.statsQueries) != before+3 {
+	if !u.custom.equal(defaultRange(testNow)) || len(source.statsQueries) != before+1 {
 		t.Fatalf("custom = %v..%v, %d reads", u.custom.from, u.custom.to, len(source.statsQueries)-before)
 	}
 	if _, kept := m.cache.overview.get(periodCustom, testNow); kept || m.plainOverview() {
@@ -86,7 +86,7 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 	// Nothing is recorded in the future: a range past today ends today, and runs on from now.
 	m.setCustomRange(novDay(27), novDay(30).AddDate(0, 0, 5))
 	settle(t, m)
-	if u.custom.from != novDay(27) || u.custom.to != novDay(29) {
+	if u.custom.from != civilDate(novDay(27)) || u.custom.to != civilDate(novDay(29)) {
 		t.Fatalf("custom = %v..%v", u.custom.from, u.custom.to)
 	}
 	if from, until := m.bounds(testNow); from != novDay(27).UnixMilli() || until != 0 {
@@ -94,7 +94,7 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 	}
 	m.setCustomRange(novDay(30), novDay(31))
 	settle(t, m)
-	if u.custom.from != novDay(29) || u.custom.to != novDay(29) {
+	if u.custom.from != civilDate(novDay(29)) || u.custom.to != civilDate(novDay(29)) {
 		t.Fatalf("a range after today = %v..%v", u.custom.from, u.custom.to)
 	}
 
@@ -151,7 +151,7 @@ func TestUsageFilterNarrowsEveryReadOfTheOverview(t *testing.T) {
 	m.setFilter(usageFilter{providers: []string{"second-provider"}, outcome: outcomeSucceeded, search: "  a-3 "})
 	settle(t, m)
 	queries := source.statsQueries[before:]
-	if len(queries) != 3 {
+	if len(queries) != 1 {
 		t.Fatalf("%d reads", len(queries))
 	}
 	for _, query := range queries {
@@ -219,7 +219,7 @@ func TestUsageSplitDividesTheGroupsAndTheBars(t *testing.T) {
 		m.setSplit(test.split)
 		settle(t, m)
 		queries := source.statsQueries[before:]
-		if len(queries) != 3 || queries[1].GroupBy != test.name || queries[2].GroupBy != "day" || queries[2].SplitBy != test.name {
+		if len(queries) != 1 || queries[0].Overview == nil || queries[0].GroupBy != "day" || queries[0].SplitBy != test.name {
 			t.Fatalf("%s: stats queries = %+v", test.name, queries)
 		}
 		o := m.usage.overview
@@ -264,7 +264,7 @@ func TestUsageSearchNarrowsOnceForTheLastTextTyped(t *testing.T) {
 	m.typedSearch()
 	settle(t, m)
 	queries := source.statsQueries[before:]
-	if len(queries) != 3 || queries[0].Search != "second-provider" {
+	if len(queries) != 1 || queries[0].Search != "second-provider" {
 		t.Fatalf("stats queries = %+v", queries)
 	}
 	want, _ := countCalls(since(period7d, testNow), 0, func(row agents.CallRow) bool { return row.Call.Provider == "second-provider" })
@@ -344,14 +344,14 @@ func TestUsageRefreshIntervalReadsTheShownTabByItself(t *testing.T) {
 	before := len(source.statsQueries)
 	m.autoRefresh()
 	settle(t, m)
-	if len(source.statsQueries) != before+3 {
+	if len(source.statsQueries) != before+1 {
 		t.Fatalf("a tick made %d reads", len(source.statsQueries)-before)
 	}
 	// It does nothing on another page.
 	m.page = PageSessions
 	m.autoRefresh()
 	settle(t, m)
-	if len(source.statsQueries) != before+3 {
+	if len(source.statsQueries) != before+1 {
 		t.Fatal("a tick read the Usage page while another page was shown")
 	}
 	m.page = PageUsage
@@ -372,7 +372,7 @@ func TestUsageRefreshIntervalReadsTheShownTabByItself(t *testing.T) {
 	m.autoRefresh()
 	release()
 	settle(t, m)
-	if len(source.statsQueries) != before+3 {
+	if len(source.statsQueries) != before+1 {
 		t.Fatalf("two ticks during a read made %d reads", len(source.statsQueries)-before)
 	}
 
@@ -426,7 +426,7 @@ func TestUsageRefreshTimerWakesTheWindowAndReadsAgain(t *testing.T) {
 	m.drain()
 	m.setRefreshInterval(0)
 	settle(t, m)
-	if len(source.statsQueries) < before+3 {
+	if len(source.statsQueries) < before+1 {
 		t.Fatalf("a tick made %d reads", len(source.statsQueries)-before)
 	}
 }
@@ -437,7 +437,7 @@ func TestUsageFilterValueHelpers(t *testing.T) {
 		t.Fatalf("empty filter = %+v", none)
 	}
 	blank := usageFilter{search: "   "}
-	if !blank.none() || blank.count() != 0 || blank.key() != none.key() {
+	if !blank.none() || blank.count() != 0 {
 		t.Fatal("a filter of spaces is not the empty one")
 	}
 	full := usageFilter{agents: []string{alphaKey}, models: []string{"m"}, providers: []string{"p"}, outcome: outcomeFailed, search: " word "}
@@ -447,34 +447,6 @@ func TestUsageFilterValueHelpers(t *testing.T) {
 	if got := (usageFilter{outcome: outcomeSucceeded}).failed(); got == nil || *got {
 		t.Fatalf("succeeded filter asks Core for failed = %v", got)
 	}
-	// Filters that differ in any part have keys that differ; the search's spaces do not count.
-	keys := map[string]string{}
-	for name, filter := range map[string]usageFilter{
-		"none":     none,
-		"agent":    {agents: []string{alphaKey}},
-		"model":    {models: []string{"m"}},
-		"provider": {providers: []string{"m"}},
-		"failed":   {outcome: outcomeFailed},
-		"ok":       {outcome: outcomeSucceeded},
-		"search":   {search: "m"},
-		// The one empty name (no provider, no model) is a filter, not the absence of one, and a
-		// name holding the old separator is one name.
-		"no provider":   {providers: []string{""}},
-		"no model":      {models: []string{""}},
-		"two empty":     {models: []string{"", ""}},
-		"split names":   {models: []string{"a", "b"}},
-		"joined names":  {models: []string{"a\x00b"}},
-		"model, no one": {models: []string{"m"}, providers: []string{""}},
-	} {
-		if other, taken := keys[filter.key()]; taken {
-			t.Fatalf("filters %q and %q have the same key", name, other)
-		}
-		keys[filter.key()] = name
-	}
-	if (usageFilter{search: " m "}).key() != (usageFilter{search: "m"}).key() {
-		t.Fatal("the spaces around a search changed the key")
-	}
-
 	// A query takes at most what Core accepts, cut on a character.
 	long := strings.Repeat("é", maxFilterBytes) // two bytes each
 	names := make([]string, maxFilterNames+5)

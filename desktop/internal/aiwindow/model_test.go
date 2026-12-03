@@ -454,10 +454,10 @@ func TestUsageOverviewSumsTheLastSevenDaysByModelAndDay(t *testing.T) {
 		}
 		groups = append(groups, query.GroupBy)
 	}
-	if !reflect.DeepEqual(groups, []string{"all", "model", "day"}) {
+	if !reflect.DeepEqual(groups, []string{"day"}) {
 		t.Fatalf("stats groups = %v", groups)
 	}
-	if split := source.statsQueries[2].SplitBy; split != "model" {
+	if split := source.statsQueries[0].SplitBy; split != "model" {
 		t.Fatalf("the days were split by %q", split)
 	}
 	o := m.usage.overview
@@ -496,7 +496,7 @@ func TestUsageOverviewSumsTheLastSevenDaysByModelAndDay(t *testing.T) {
 	}
 	m.refresh()
 	settle(t, m)
-	if len(source.statsQueries) != before+3 {
+	if len(source.statsQueries) != before+1 {
 		t.Fatalf("a refresh made %d stats queries", len(source.statsQueries)-before)
 	}
 }
@@ -516,7 +516,7 @@ func TestUsageTodayReadsTheHours(t *testing.T) {
 		}
 		groups = append(groups, query.GroupBy)
 	}
-	if !reflect.DeepEqual(groups, []string{"all", "model", "hour"}) {
+	if !reflect.DeepEqual(groups, []string{"hour"}) {
 		t.Fatalf("stats groups = %v", groups)
 	}
 	calls, _ := callsSince(from)
@@ -1089,8 +1089,8 @@ func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
 	m.show(PageSessions)
 	m.show(PageUsage)
 	settle(t, m)
-	// The Sessions page reads its sums by session once, and the Usage page its three overview sums.
-	if source.reads != 1 || len(source.statsQueries) != 4 {
+	// The Sessions page reads its sums by session once, and the Usage page its overview once.
+	if source.reads != 1 || len(source.statsQueries) != 2 {
 		t.Fatalf("%d library reads and %d stats queries", source.reads, len(source.statsQueries))
 	}
 	sessionLists := 0
