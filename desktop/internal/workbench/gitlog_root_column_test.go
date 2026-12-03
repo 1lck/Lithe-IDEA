@@ -195,7 +195,7 @@ func TestWorkspaceLogRootColumnWidensOnClick(t *testing.T) {
 	v := &h.app.logView
 	narrow := v.graphHover.rows[0].rect.X
 	strip := h.hitLabeled(i18n.SharedFormat(lang, "desktop.git.graph.showRootNames", map[string]string{"name": "beta"}))
-	if strip.Width > logRootHitWidth+.5 {
+	if strip.Width > logRootStripWidth+.5 {
 		t.Fatalf("the narrow strip's target is %g wide", strip.Width)
 	}
 	h.click(center(strip))
@@ -224,5 +224,70 @@ func TestWorkspaceLogRootColumnWidensOnClick(t *testing.T) {
 	h.settle()
 	if p.log.rootNames || v.root.width != 0 || v.graphHover.rows[0].rect.X != narrow {
 		t.Fatal("a click on the wide column does not narrow it back to the strip")
+	}
+	// The keyboard reaches the column in the commit menu, as the strip takes no Tab stop.
+	item := i18n.Shared(lang, "desktop.git.graph.rootNames")
+	for _, want := range []bool{true, false} {
+		h.rightClickAt(v.graphHover.rows[0].rect)
+		h.click(center(h.menuItemHit(item)))
+		h.settle()
+		if p.log.rootNames != want || (v.root.width > 0) != want {
+			t.Fatalf("the commit menu's %q leaves the names shown %v, want %v", item, p.log.rootNames, want)
+		}
+	}
+}
+
+// subjectWidth is the width of the rectangle the subject of the commit list's row index was painted
+// in, found by its text, 0 when the row painted no subject.
+func subjectWidth(canvas *gfx.Canvas, index int) float32 {
+	for _, text := range canvas.Texts() {
+		if text.Value == fmt.Sprintf("commit-%d", index) {
+			return text.Bounds.Width
+		}
+	}
+	return 0
+}
+
+// A list too narrow for names and subjects both keeps the narrow strip, which names the repository in
+// its tooltip, and widens into the column once it is wide enough again.
+func TestLogRootColumnLeavesTheSubjectsRoom(t *testing.T) {
+	a, page := rootColumnLog(t, 0, 1)
+	v := &a.logView
+	a.project.log.rootNames = true
+	var canvas gfx.Canvas
+	paint := func(width float32) {
+		canvas.Reset()
+		page.Paint(&canvas, gfx.Size{Width: width, Height: 2 * logRowHeight})
+	}
+	// 420 points leave a subject some room past the graph, short of the room the column also needs.
+	const narrow = 420
+	paint(narrow)
+	paint(narrow)
+	if v.root.width != 0 || v.root.offset() != 0 {
+		t.Fatalf("a list %d wide gives the column %g", narrow, v.root.width)
+	}
+	if subjectWidth(&canvas, 1) <= 0 {
+		t.Fatal("the narrow list paints no subject with the names asked for")
+	}
+	if v.graphHover.rows[0].inset == 0 {
+		t.Fatal("the narrow list paints no strip with the names asked for")
+	}
+	if !slices.ContainsFunc(canvas.Hits(), func(hit gfx.Hit) bool { return hit.Label == "beta" }) {
+		t.Fatal("the strip's tooltip does not name beta while the names have no room")
+	}
+
+	paint(720)
+	paint(720)
+	if v.root.width <= 0 {
+		t.Fatal("a list 720 wide does not widen the column")
+	}
+	if w := subjectWidth(&canvas, 1); w <= 0 {
+		t.Fatal("the wide column takes the subject's place")
+	}
+	// Narrowed again in one step, the paint fits the column at once, before the list is declared anew.
+	canvas.Reset()
+	page.Paint(&canvas, gfx.Size{Width: narrow, Height: 2 * logRowHeight})
+	if v.root.width != 0 || subjectWidth(&canvas, 1) <= 0 {
+		t.Fatalf("narrowed in one step the column is %g wide and the subject %g", v.root.width, subjectWidth(&canvas, 1))
 	}
 }
