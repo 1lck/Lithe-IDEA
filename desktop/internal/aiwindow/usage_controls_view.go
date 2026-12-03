@@ -10,6 +10,8 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/datepicker"
+	"github.com/vivaui/viva/ui/inputnumber"
+	"github.com/vivaui/viva/ui/timepicker"
 )
 
 const (
@@ -17,8 +19,9 @@ const (
 	menuWidth = 240
 	// menuListHeight is the tallest the list of a menu grows before it scrolls.
 	menuListHeight = 260
-	// dateFieldWidth is the width of a date field of the custom range.
-	dateFieldWidth = 132
+	// dateFieldWidth and timeFieldWidth are the width of a date field and of a time field of the
+	// custom range, and hoursFieldWidth of the field of the last hours.
+	dateFieldWidth, timeFieldWidth, hoursFieldWidth = 132, 92, 104
 	// filterSearchMin and filterSearchMax bound the width of the search field of the filters.
 	filterSearchMin, filterSearchMax = 160, 380
 )
@@ -38,23 +41,51 @@ const (
 )
 
 // usageControls is what the controls of the Usage page keep between two paints: the menu that is
-// open and the date fields of the custom range.
+// open and the date and time fields of the custom range.
 type usageControls struct {
 	menu usageMenu
-	// from and to are the date fields. They edit start and end, which follow the model's range
-	// until the user picks a day: seen is the range they were last made equal to.
-	from, to   *datepicker.DatePicker
-	start, end time.Time
-	seen       dateRange
-	// language is the language the date fields' words were set for, once labeled.
+	// from and to are the date fields, fromTime and toTime the time fields. They edit start, end,
+	// startAt and endAt, which follow the model's range until the user picks one: seen is the range
+	// they were last made equal to.
+	from, to         *datepicker.DatePicker
+	fromTime, toTime *timepicker.TimePicker
+	start, end       time.Time
+	startAt, endAt   timepicker.Value
+	seen             dateRange
+	// hours is the field of the last hours and hoursValue what it edits, which follows the model's
+	// hours until the user commits one: seenHours is the hours it was last made equal to.
+	hours      *inputnumber.InputNumber
+	hoursValue float64
+	seenHours  int
+	// language is the language the fields' words were set for, once labeled.
 	language i18n.Language
 	labeled  bool
 }
 
-// equal says two ranges cover the same days.
-func (r dateRange) equal(o dateRange) bool { return r.from.Equal(o.from) && r.to.Equal(o.to) }
+// usagePeriodOrder is the periods in the order the header lists them.
+var usagePeriodOrder = []usagePeriod{periodToday, period24h, period7d, period30d, periodAll, periodHours, periodCustom}
 
-// usageHead is the row of the tabs and the periods, and under them the days of a custom period.
+// periodLabel is the name of a period on the header's choice.
+func (w *window) periodLabel(period usagePeriod) string {
+	switch period {
+	case periodToday:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.periodToday")
+	case period24h:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.period24h")
+	case period7d:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.period7d")
+	case period30d:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.period30d")
+	case periodAll:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.periodAll")
+	case periodHours:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.periodHours")
+	}
+	return i18n.Shared(w.lang, "desktop.aiWindow.usage.periodCustom")
+}
+
+// usageHead is the row of the tabs and the periods, and under them the stretch of a custom period or
+// of the last hours.
 func (w *window) usageHead(c ui.C) {
 	u := &w.model.usage
 	ui.Row(c).FillWidth().Height(34).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
@@ -67,25 +98,38 @@ func (w *window) usageHead(c ui.C) {
 			c.After(func() { w.model.showUsageTab(usageTab(i)) })
 		}
 		ui.Spacer(c)
-		periods := []segment{
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodToday")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period24h")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period7d")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.period30d")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodAll")},
-			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.periodCustom")},
+		periods := make([]segment, len(usagePeriodOrder))
+		chosen := 0
+		for i, period := range usagePeriodOrder {
+			periods[i] = segment{label: w.periodLabel(period)}
+			if period == u.period {
+				chosen = i
+			}
 		}
-		if i, ok := w.segmented(c.Part("period"), periods, int(u.period)); ok {
-			c.After(func() { w.model.setPeriod(usagePeriod(i)) })
+		if i, ok := w.segmented(c.Part("period"), periods, chosen); ok {
+			c.After(func() { w.model.setPeriod(usagePeriodOrder[i]) })
 		}
 	})
-	if u.period == periodCustom {
+	switch u.period {
+	case periodCustom:
 		w.rangeRow(c.Part("range"))
+	case periodHours:
+		w.hoursRow(c.Part("hours"))
 	}
 }
 
-// rangeRow is the two date fields of the custom period. A day picked in either sums the days
-// from the first to the last.
+// minuteValue is a minute of the day as the time field holds it.
+func minuteValue(minute int) timepicker.Value {
+	return timepicker.Value{Hour: minute / 60, Minute: minute % 60, Valid: true}
+}
+
+// minuteOf is the minute of the day a time field holds, and whether it holds one.
+func minuteOf(v timepicker.Value) (int, bool) {
+	return v.Hour*60 + v.Minute, v.Valid
+}
+
+// rangeRow is the date and time fields of the custom period. A day or a time picked in any of them
+// sums the stretch from the first to the last.
 func (w *window) rangeRow(c ui.C) {
 	u := &w.model.usage
 	ctl := &w.controls
@@ -93,37 +137,83 @@ func (w *window) rangeRow(c ui.C) {
 		today := func() time.Time { return civilDate(w.model.now()) }
 		ctl.from = datepicker.New().Clock(today)
 		ctl.to = datepicker.New().Clock(today)
+		ctl.fromTime = timepicker.New()
+		ctl.toTime = timepicker.New()
 	}
 	if !ctl.labeled || ctl.language != w.lang {
 		labels := w.calendarLabels()
 		placeholder := i18n.Shared(w.lang, "desktop.aiWindow.usage.datePlaceholder")
 		ctl.from.Labels(labels).Placeholder(placeholder)
 		ctl.to.Labels(labels).Placeholder(placeholder)
+		hours, minutes := i18n.Shared(w.lang, "desktop.aiWindow.usage.timeHours"), i18n.Shared(w.lang, "desktop.aiWindow.usage.timeMinutes")
+		timeHint := i18n.Shared(w.lang, "desktop.aiWindow.usage.timePlaceholder")
+		ctl.fromTime.Units(hours, minutes, minutes).Placeholder(timeHint)
+		ctl.toTime.Units(hours, minutes, minutes).Placeholder(timeHint)
 		ctl.language, ctl.labeled = w.lang, true
 	}
-	// The fields edit their own copy of the days, so a pick is not overwritten before it is read;
+	// The fields edit their own copy of the range, so a pick is not overwritten before it is read;
 	// the copy follows the model again as soon as the model's range is not the one it was made from.
 	if !ctl.seen.equal(u.custom) {
 		ctl.start, ctl.end, ctl.seen = u.custom.from, u.custom.to, u.custom
+		ctl.startAt, ctl.endAt = minuteValue(u.custom.fromMin), minuteValue(u.custom.toMin)
 	}
 	today := civilDate(w.model.now())
 	ctl.from.Max(today)
 	ctl.to.Max(today)
 	p := &w.pal
-	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+	from, to := i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo")
+	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
 		ui.Spacer(c)
-		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom")).FontSize(12).Color(p.muted)
-		ctl.from.View(c.Part("from"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom"), &ctl.start).Width(dateFieldWidth)
-		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo")).FontSize(12).Color(p.muted)
-		ctl.to.View(c.Part("to"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo"), &ctl.end).Width(dateFieldWidth)
+		ui.Text(c, from).FontSize(12).Color(p.muted)
+		ctl.from.View(c.Part("from"), from, &ctl.start).Width(dateFieldWidth)
+		ctl.fromTime.View(c.Part("fromTime"), from, &ctl.startAt).Width(timeFieldWidth)
+		ui.Text(c, to).FontSize(12).Color(p.muted).PadSides(0, 0, 0, 4)
+		ctl.to.View(c.Part("to"), to, &ctl.end).Width(dateFieldWidth)
+		ctl.toTime.View(c.Part("toTime"), to, &ctl.endAt).Width(timeFieldWidth)
 	})
-	if !ctl.start.Equal(ctl.seen.from) || !ctl.end.Equal(ctl.seen.to) {
-		first, last := ctl.start, ctl.end
+	fromMin, fromOK := minuteOf(ctl.startAt)
+	toMin, toOK := minuteOf(ctl.endAt)
+	if !fromOK {
+		fromMin = ctl.seen.fromMin
+	}
+	if !toOK {
+		toMin = ctl.seen.toMin
+	}
+	edited := dateRange{from: ctl.start, to: ctl.end, fromMin: fromMin, toMin: toMin}
+	if !edited.equal(ctl.seen) {
 		c.After(func() {
-			// Whatever the model makes of the days, the fields follow it on the next paint.
+			// Whatever the model makes of the range, the fields follow it on the next paint.
 			ctl.seen = dateRange{}
-			w.model.setCustomRange(first, last)
+			w.model.setCustomWindow(edited.from, edited.to, edited.fromMin, edited.toMin)
 		})
+	}
+}
+
+// hoursRow is the field of the last hours: how many hours back the period reaches.
+func (w *window) hoursRow(c ui.C) {
+	u := &w.model.usage
+	ctl := &w.controls
+	if ctl.hours == nil {
+		ctl.hours = inputnumber.New().Min(minHours).Max(maxHours).Step(1).Precision(0)
+		ctl.seenHours = 0
+	}
+	if ctl.seenHours != u.hours {
+		ctl.hoursValue, ctl.seenHours = float64(u.hours), u.hours
+	}
+	p := &w.pal
+	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.hoursBack")
+	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+		ui.Spacer(c)
+		ui.Text(c, label).FontSize(12).Color(p.muted)
+		ctl.hours.View(c.Part("n"), label, &ctl.hoursValue).Width(hoursFieldWidth)
+	})
+	if ctl.hours.Changed() {
+		if hours := int(ctl.hoursValue); hours != u.hours {
+			c.After(func() {
+				ctl.seenHours = 0
+				w.model.setHours(hours)
+			})
+		}
 	}
 }
 
@@ -303,8 +393,9 @@ func withChosen(names, chosen []string) []string {
 	return slices.Concat(extra, names)
 }
 
-// filterBar is the two rows over the Overview: the search and the export of what it sums, and
-// under them the filters of agents, models, providers and outcome.
+// filterBar is the two rows over the Overview and the Requests tab: the search, the tokens' basis
+// and the export of what they sum, and under them the filters of agents, models, providers and
+// outcome, and the stretch a click on a bar narrowed the page to.
 func (w *window) filterBar(c ui.C) {
 	u := &w.model.usage
 	w.model.typedSearch()
@@ -312,6 +403,7 @@ func (w *window) filterBar(c ui.C) {
 		w.usageSearch(c)
 		ui.Spacer(c)
 		w.exportStatus(c)
+		w.basisControl(c.Part("basis"))
 		if w.model.opts.SaveFile != nil {
 			label := i18n.Shared(w.lang, "desktop.aiWindow.usage.export")
 			if w.textButton(c.Part("export"), label, icons.Download, buttonAction, u.export.phase == exportRunning) {
@@ -352,6 +444,7 @@ func (w *window) filterBar(c ui.C) {
 				c.After(w.model.clearFilters)
 			}
 		}
+		w.focusChip(c.Part("focus"))
 	})
 }
 

@@ -23,9 +23,13 @@ const (
 // requests do; a median speed and an average first-token time do not.
 func (m usageMetric) additive() bool { return m != metricSpeed && m != metricFirstToken }
 
-// value is what a summary counts for the metric, and whether it has anything to count: a group
-// with no call that has a speed has no speed, which the chart leaves as a gap and not as zero.
-func (m usageMetric) value(s agents.Summary) (float64, bool) {
+// value is what a summary counts for the metric, tokens with the cache's, and whether it has
+// anything to count: a group with no call that has a speed has no speed, which the chart leaves as
+// a gap and not as zero.
+func (m usageMetric) value(s agents.Summary) (float64, bool) { return m.valueOn(s, false) }
+
+// valueOn is value with the tokens counted without the cache's when excludeCache says so.
+func (m usageMetric) valueOn(s agents.Summary, excludeCache bool) (float64, bool) {
 	switch m {
 	case metricCost:
 		if s.Cost != nil && s.Cost.PricedCalls > 0 {
@@ -44,6 +48,9 @@ func (m usageMetric) value(s agents.Summary) (float64, bool) {
 			return s.FirstToken.AverageMs, true
 		}
 		return 0, false
+	}
+	if excludeCache {
+		return float64(sums(s.Tokens).uncached()), true
 	}
 	return float64(sums(s.Tokens).total()), true
 }
@@ -88,20 +95,40 @@ type groupRow struct {
 	summary agents.Summary
 }
 
-// rankGroups is summaries as rows, the one that used the most tokens first.
-func rankGroups(summaries []agents.Summary) []groupRow {
+// rankGroups is summaries as rows, the one that used the most tokens first, counting them without
+// the cache's when excludeCache says so.
+func rankGroups(summaries []agents.Summary, excludeCache bool) []groupRow {
 	rows := make([]groupRow, 0, len(summaries))
 	for _, summary := range summaries {
 		rows = append(rows, groupRow{id: groupID(summary.Key), key: summary.Key, summary: summary})
 	}
+	sortGroups(rows, excludeCache)
+	return rows
+}
+
+// sortGroups puts the group that used the most tokens first.
+func sortGroups(rows []groupRow, excludeCache bool) {
+	used := func(r groupRow) uint64 {
+		if excludeCache {
+			return sums(r.summary.Tokens).uncached()
+		}
+		return sums(r.summary.Tokens).total()
+	}
 	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := sums(rows[i].summary.Tokens).total(), sums(rows[j].summary.Tokens).total()
+		a, b := used(rows[i]), used(rows[j])
 		if a != b {
 			return a > b
 		}
 		return rows[i].id < rows[j].id
 	})
-	return rows
+}
+
+// withBasis is content with its groups ranked by what the page counts: the tokens with the cache's
+// or without. The answer is shared with the cache and is not changed; the groups are a copy.
+func (m *Model) withBasis(content overviewContent) overviewContent {
+	content.groups = append([]groupRow(nil), content.groups...)
+	sortGroups(content.groups, m.usage.excludeCache)
+	return content
 }
 
 // slot is a bar of the chart: an hour, a day or a week, with what each group used in it.
@@ -111,6 +138,9 @@ type slot struct {
 	x      float32
 	week   bool
 	groups map[string]agents.Summary
+	// from and until are the stretch of the bar in Unix milliseconds, for the click that narrows the
+	// page to it.
+	from, until int64
 }
 
 // overviewContent is the Overview tab's answer: the period's total, its groups for the list, its
@@ -134,6 +164,12 @@ type overviewContent struct {
 	cost          float64
 	priced        bool
 	compactions   uint64
+	// unpriced is how many requests have no price, which the cost leaves out.
+	unpriced uint64
+	// speeds rank the models by median output speed over the same requests, once Core answered them;
+	// speedsOK says it did.
+	speeds   []agents.SpeedRank
+	speedsOK bool
 }
 
 // rank is the position of the group in the list, or -1.
@@ -246,7 +282,7 @@ func hourSlots(rows []agents.Summary, from, until int64, now time.Time, offset i
 	}
 	var out []slot
 	for at := floor(from); at <= floor(end); at += hourMillis {
-		out = append(out, slot{x: float32((at + shift) / hourMillis), groups: groupsOf(byStart[at])})
+		out = append(out, slot{x: float32((at + shift) / hourMillis), groups: groupsOf(byStart[at]), from: at, until: at + hourMillis})
 	}
 	return out
 }
@@ -291,14 +327,20 @@ func daySlots(rows []agents.Summary, from, until int64, now time.Time) []slot {
 	out := make([]slot, 0, len(days))
 	if len(days) <= weeklyAfterDays {
 		for _, d := range days {
-			out = append(out, slot{x: number(d.start), groups: d.groups})
+			out = append(out, slot{
+				x: number(d.start), groups: d.groups,
+				from: localDayStart(d.start, location).UnixMilli(), until: localDayStart(d.start.AddDate(0, 0, 1), location).UnixMilli(),
+			})
 		}
 		return out
 	}
 	for _, d := range days {
 		monday := d.start.AddDate(0, 0, -((int(d.start.Weekday()) + 6) % 7))
 		if len(out) == 0 || out[len(out)-1].x != number(monday) {
-			out = append(out, slot{x: number(monday), week: true, groups: map[string]agents.Summary{}})
+			out = append(out, slot{
+				x: number(monday), week: true, groups: map[string]agents.Summary{},
+				from: localDayStart(monday, location).UnixMilli(), until: localDayStart(monday.AddDate(0, 0, 7), location).UnixMilli(),
+			})
 		}
 		week := out[len(out)-1].groups
 		for id, summary := range d.groups {
@@ -317,33 +359,73 @@ const defaultSplit = splitModel
 // the cache keeps: the one answer it holds for a period.
 func (m *Model) plainOverview() bool {
 	u := &m.usage
-	return u.period != periodCustom && u.filter.none() && u.split == defaultSplit
+	return u.period.cached() && u.focus == nil && u.filter.none() && u.split == defaultSplit
 }
 
-// loadOverview reads the totals, groups and chart from one Core snapshot.
+// usageOffset is the local offset from UTC for the days and hours of a stretch ending at until, in
+// Unix milliseconds, 0 for one that reaches now.
+func usageOffset(until int64, now time.Time) int {
+	if until > 0 {
+		return utcOffset(time.UnixMilli(until - 1).In(now.Location()))
+	}
+	return utcOffset(now)
+}
+
+// overviewQuery is the one snapshot Core answers with the total, the groups, the bars and the
+// allowance of the requests the filter keeps over from to until, narrowed to a session when there
+// is one.
+func overviewQuery(from, until int64, now time.Time, hourly bool, filter usageFilter, split usageSplit, session *sessionFilter) agents.StatsQuery {
+	group := "day"
+	if hourly {
+		group = "hour"
+	}
+	query := agents.StatsQuery{GroupBy: group, SplitBy: split.name(), SinceMs: from,
+		UntilMs: until, UTCOffsetSeconds: usageOffset(until, now), Detail: true, Overview: usageCalendar(from, until, now)}
+	filter.applyStats(&query)
+	if session != nil {
+		query.Agents, query.SessionID = []string{session.agent}, session.id
+	}
+	return query
+}
+
+// buildOverview is the content of an overview snapshot: Core's total as the cards show it, its
+// groups ranked by tokens, and its series laid out on the calendar.
+func buildOverview(answer agents.Stats, from, until int64, hourly bool, split usageSplit, now time.Time, offset int, excludeCache bool) overviewContent {
+	content := overviewContent{since: from, until: until, hourly: hourly, split: split}
+	if len(answer.Summaries) > 0 {
+		content.total = answer.Summaries[0]
+	}
+	content.groups = rankGroups(answer.Groups, excludeCache)
+	content.limits = answer.RateLimits
+	content.slots = layoutSlots(answer.Series, hourly, from, until, now, offset)
+	total := content.total
+	content.totals = sums(total.Tokens)
+	content.calls, content.failed, content.compactions = total.Calls, total.FailedCalls, total.CompactionCalls
+	if total.Cost != nil {
+		content.unpriced = total.Cost.UnpricedCalls
+		if total.Cost.PricedCalls > 0 {
+			content.cost, content.priced = total.Cost.USD, true
+		}
+	}
+	return content
+}
+
+// loadOverview reads the totals, groups and chart from one Core snapshot, and then the models'
+// speeds of the same requests.
 func (m *Model) loadOverview() {
 	u := &m.usage
 	o := &u.overview
 	now := m.now()
 	period := u.period
 	from, until := m.bounds(now)
-	offset := utcOffset(now)
-	if until > 0 {
-		offset = utcOffset(time.UnixMilli(until - 1).In(now.Location()))
-	}
+	offset := usageOffset(until, now)
 	filter, split := u.filter, u.split
 	hourly := m.hourly(now)
 	plain := m.plainOverview()
+	query := overviewQuery(from, until, now, hourly, filter, split, nil)
 	source := m.opts.Source
 	o.begin()
 	load(m, &o.seq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
-		group := "day"
-		if hourly {
-			group = "hour"
-		}
-		query := agents.StatsQuery{GroupBy: group, SplitBy: split.name(), SinceMs: from,
-			UntilMs: until, UTCOffsetSeconds: offset, Detail: true, Overview: usageCalendar(from, until, now)}
-		filter.applyStats(&query)
 		return source.Stats(ctx, query)
 	}, func(answer agents.Stats, err error) {
 		o.finish(err)
@@ -351,23 +433,33 @@ func (m *Model) loadOverview() {
 		if err != nil {
 			return
 		}
-		content := overviewContent{since: from, until: until, hourly: hourly, split: split}
-		if len(answer.Summaries) > 0 {
-			content.total = answer.Summaries[0]
-		}
-		content.groups = rankGroups(answer.Groups)
-		content.limits = answer.RateLimits
-		content.slots = layoutSlots(answer.Series, hourly, from, until, now, offset)
-		total := content.total
-		content.totals = sums(total.Tokens)
-		content.calls, content.failed, content.compactions = total.Calls, total.FailedCalls, total.CompactionCalls
-		if total.Cost != nil && total.Cost.PricedCalls > 0 {
-			content.cost, content.priced = total.Cost.USD, true
-		}
+		content := buildOverview(answer, from, until, hourly, split, now, offset, u.excludeCache)
 		o.overviewContent = content
 		o.version++
 		if plain {
 			m.cache.overview.put(period, now, content)
+		}
+		m.loadSpeeds(o.version, from, until, now, filter, plain, period)
+	})
+}
+
+// loadSpeeds reads the models' median output speed over the requests the filter keeps. Core answers
+// it with every read that is not an overview snapshot, so it is a read of its own, after the
+// overview's; it is dropped when the overview shown is not the one it follows.
+func (m *Model) loadSpeeds(version uint32, from, until int64, now time.Time, filter usageFilter, plain bool, period usagePeriod) {
+	o := &m.usage.overview
+	query := agents.StatsQuery{GroupBy: "all", SinceMs: from, UntilMs: until, UTCOffsetSeconds: usageOffset(until, now)}
+	filter.applyStats(&query)
+	source := m.opts.Source
+	load(m, &o.speedSeq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
+		return source.Stats(ctx, query)
+	}, func(answer agents.Stats, err error) {
+		if err != nil || o.version != version {
+			return
+		}
+		o.speeds, o.speedsOK = answer.Speeds, true
+		if plain {
+			m.cache.overview.put(period, o.at, o.overviewContent)
 		}
 	})
 }
@@ -398,11 +490,11 @@ func (m *Model) loadOptions() {
 	})
 }
 
-// setFilter sums only the requests the filter keeps. The answer on the tab is for the old filter,
-// so it is dropped and read again.
+// setFilter sums only the requests the filter keeps, on the Overview and the Requests tab. The
+// answers on the tabs are for the old filter, so they are dropped and read again.
 func (m *Model) setFilter(filter usageFilter) {
 	m.usage.filter = filter
-	m.overviewQueryChanged()
+	m.queryChanged()
 }
 
 // setSplit divides the usage by another dimension.
@@ -411,18 +503,38 @@ func (m *Model) setSplit(split usageSplit) {
 		return
 	}
 	m.usage.split = split
-	m.overviewQueryChanged()
+	m.queryChanged()
 }
 
-// overviewQueryChanged drops the answer of the Overview tab, which is for another query, and
-// reads again, showing what the cache kept when the query is the plain one.
-func (m *Model) overviewQueryChanged() {
-	o := &m.usage.overview
+// setExcludeCache counts the tokens without the cache's, or with them again. Nothing is read: the
+// answers hold both, and the groups are ranked again by the new count.
+func (m *Model) setExcludeCache(exclude bool) {
+	u := &m.usage
+	if u.excludeCache == exclude {
+		return
+	}
+	u.excludeCache = exclude
+	u.overview.overviewContent = m.withBasis(u.overview.overviewContent)
+	u.overview.version++
+	u.requests.version++
+}
+
+// queryChanged drops the answers of the Overview and the Requests tab, which are for another
+// query, and reads the shown one again, showing what the cache kept when the query is the plain one.
+func (m *Model) queryChanged() {
+	u := &m.usage
+	o := &u.overview
 	o.stale()
 	o.overviewContent = overviewContent{}
 	o.reset()
 	o.version++
-	if m.plainOverview() {
+	r := &u.requests
+	r.stale()
+	r.requestsContent = requestsContent{}
+	r.reset()
+	r.offset, r.detail = 0, nil
+	r.version++
+	if m.plainOverview() || m.plainRequests() {
 		m.restoreUsage(false)
 	}
 	m.ensureUsage()

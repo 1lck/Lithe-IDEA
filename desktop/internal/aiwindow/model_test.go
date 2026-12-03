@@ -379,7 +379,8 @@ func TestSessionsRequestsShowTheSessionOverAllTime(t *testing.T) {
 		t.Fatalf("calls queries = %+v, want %+v", source.callsQueries, want)
 	}
 	stats := source.statsQueries[len(source.statsQueries)-1]
-	if stats.GroupBy != "agent" || stats.SessionID != "a-2" || stats.SinceMs != 0 || !reflect.DeepEqual(stats.Agents, []string{alphaKey}) {
+	// The totals are one overview snapshot of the session, like the Overview's: Core's own sums.
+	if stats.Overview == nil || stats.GroupBy != "day" || stats.SessionID != "a-2" || stats.SinceMs != 0 || !reflect.DeepEqual(stats.Agents, []string{alphaKey}) {
 		t.Fatalf("stats query = %+v", stats)
 	}
 	if r := m.usage.requests; r.list.Total != 4 || r.calls != 4 || r.session == nil || r.session.title != "Fix the flaky watcher test" {

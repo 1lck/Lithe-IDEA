@@ -35,9 +35,9 @@ type periodCache[T any] struct {
 
 // get is the answer kept for period, if it was read on the same local day as now: the periods
 // count from the calendar, so an answer from yesterday would show yesterday's "today". The custom
-// period keeps nothing: its days are the user's to change.
+// period and the last hours keep nothing: their span is the user's to change.
 func (c *periodCache[T]) get(period usagePeriod, now time.Time) (periodEntry[T], bool) {
-	if period == periodCustom {
+	if !period.cached() {
 		return periodEntry[T]{}, false
 	}
 	c.mu.Lock()
@@ -51,7 +51,7 @@ func (c *periodCache[T]) get(period usagePeriod, now time.Time) (periodEntry[T],
 
 // put keeps content as period's answer, read at at.
 func (c *periodCache[T]) put(period usagePeriod, at time.Time, content T) {
-	if period == periodCustom {
+	if !period.cached() {
 		return
 	}
 	c.mu.Lock()

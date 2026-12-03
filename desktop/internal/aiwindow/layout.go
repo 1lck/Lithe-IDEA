@@ -25,7 +25,7 @@ var (
 	libraryTabNames = map[libraryTab]string{libraryInstructions: "instructions", libraryServers: "servers", librarySkills: "skills", libraryHooks: "hooks"}
 	usageTabNames   = map[usageTab]string{usageOverview: "overview", usageRequests: "requests", usageSessions: "sessions"}
 	// The custom period is left out: its days are the user's to pick again.
-	usagePeriodNames = map[usagePeriod]string{periodToday: "today", period24h: "24h", period7d: "7d", period30d: "30d", periodAll: "all"}
+	usagePeriodNames = map[usagePeriod]string{periodToday: "today", period24h: "24h", period7d: "7d", period30d: "30d", periodAll: "all", periodHours: "hours"}
 )
 
 // windowLayout is what layoutFile holds.
@@ -43,6 +43,8 @@ type windowLayout struct {
 	// AgentsHidden the keys of those they hid from it. Both are empty until the user arranges them.
 	AgentOrder   []string `json:"agentOrder,omitempty"`
 	AgentsHidden []string `json:"agentsHidden,omitempty"`
+	// usageLayout is the Usage page's own choices, see usage_layout.go.
+	usageLayout
 }
 
 // sidebarWidthKept is a sidebar width read from the file as the window may use it: one beyond
@@ -107,16 +109,18 @@ func (m *Model) restoreLayout(layout windowLayout) {
 		m.usage.period = period
 	}
 	m.agentsUI.arranged = arrangementOf(layout.AgentOrder, layout.AgentsHidden)
+	m.restoreUsageLayout(layout.usageLayout)
 }
 
 // keptLayout is how the window is left now, with its placement.
 func (m *Model) keptLayout(window windowplace.Placement) windowLayout {
 	layout := windowLayout{
-		Window:     window,
-		Page:       pageNames[m.page],
-		LibraryTab: libraryTabNames[m.library.tab],
-		UsageTab:   usageTabNames[m.usage.tab],
-		Period:     usagePeriodNames[m.usage.period],
+		Window:      window,
+		Page:        pageNames[m.page],
+		LibraryTab:  libraryTabNames[m.library.tab],
+		UsageTab:    usageTabNames[m.usage.tab],
+		Period:      usagePeriodNames[m.usage.period],
+		usageLayout: m.keptUsageLayout(),
 	}
 	if layout.Period == "" {
 		// A custom period reopens on the period the window opens with by default.

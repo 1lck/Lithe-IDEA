@@ -31,12 +31,25 @@ const (
 	period7d
 	period30d
 	periodAll
-	// periodCustom is the stretch of whole days the user picked with the date fields.
+	// periodCustom is the stretch the user picked with the date and time fields.
 	periodCustom
+	// periodHours is the last hours, as many as the user chose: usageModel.hours.
+	periodHours
+)
+
+// cached says the cache keeps an answer of the period: the periods that count from the calendar and
+// have no number or days of the user's own.
+func (p usagePeriod) cached() bool { return p < periodCustom }
+
+// The hours the "last hours" period reaches back: at least one, and no more than a month.
+const (
+	minHours     = 1
+	maxHours     = 720
+	defaultHours = 6
 )
 
 // periodCount is how many periods there are, for the cache that keeps an answer of each. The
-// custom period is never kept: its days are the user's to change.
+// custom period and the last hours are never kept: their span is the user's to change.
 const periodCount = int(periodCustom) + 1
 
 const (
@@ -109,10 +122,17 @@ func (s *loadState) stale() {
 type usageModel struct {
 	tab    usageTab
 	period usagePeriod
-	// custom is the range of periodCustom.
+	// custom is the range of periodCustom, hours how far back periodHours reaches.
 	custom dateRange
+	hours  int
+	// focus narrows the shown period to one bar of a chart, until it is clicked again or the period
+	// changes; nil shows the whole period.
+	focus *usageFocus
+	// excludeCache counts the tokens without the cache's, in every figure of the page that sums them.
+	excludeCache bool
 	// filter, metric, line and split are how the Overview narrows, plots and divides what it sums;
-	// they outlive a change of period.
+	// they outlive a change of period. The Requests tab narrows its table and its totals by the
+	// same filter.
 	filter usageFilter
 	metric usageMetric
 	line   bool
@@ -138,32 +158,57 @@ type overviewModel struct {
 	overviewContent
 	// version changes with the content, so the chart draws its labels afresh.
 	version uint32
+	// speedSeq counts the reads of the model speeds, which follow the overview's own read.
+	speedSeq int
 }
 
-// requestsModel is the Requests tab: the filters, the page shown, the totals of the same
-// filters, and the request whose details are open.
+// stale marks the answer as one for another query, and drops the model speeds that follow it.
+func (o *overviewModel) stale() {
+	o.loadState.stale()
+	o.speedSeq++
+}
+
+// forget drops the answer and the model speeds that follow it.
+func (o *overviewModel) forget() {
+	o.loadState.forget()
+	o.speedSeq++
+}
+
+// requestsModel is the Requests tab: the page shown, the totals of the same filters, the session
+// it is narrowed to, and the request whose details are open. The page of the Usage filters, the
+// range and the focus applies to it as to the Overview.
 type requestsModel struct {
 	loadState
 	requestsContent
-	failedOnly bool
-	session    *sessionFilter
-	offset     int
-	detail     *agents.CallRow
+	session *sessionFilter
+	offset  int
+	detail  *agents.CallRow
+	// version changes with the content, so the strip draws its labels afresh.
+	version uint32
 }
 
-// requestsContent is the page of requests shown and the totals of the filters it was read with.
+// requestsContent is the page of requests shown and the totals of the filters it was read with,
+// as Core sums them, and the requests of each hour or day for the strip over the table.
 type requestsContent struct {
-	list   agents.CallList
-	totals tokenSums
-	calls  uint64
-	failed uint64
-	cost   float64
-	priced bool
+	list     agents.CallList
+	totals   tokenSums
+	calls    uint64
+	failed   uint64
+	cost     float64
+	priced   bool
+	unpriced uint64
+	// hit is Core's cache hit rate of the requests that report their cache counts, nil when none do.
+	hit    *float64
+	slots  []slot
+	hourly bool
 }
 
-// plain says the tab shows the first page of every request of the period: the one page the cache
-// keeps.
-func (r *requestsModel) plain() bool { return !r.failedOnly && r.session == nil && r.offset == 0 }
+// plainRequests says the tab shows the first page of every request of the period: the one page
+// the cache keeps.
+func (m *Model) plainRequests() bool {
+	u := &m.usage
+	return u.filter.none() && u.focus == nil && u.requests.session == nil && u.requests.offset == 0
+}
 
 // sessionFilter keeps the requests of one session.
 type sessionFilter struct {
@@ -190,7 +235,17 @@ type sessionRef struct{ agent, id string }
 
 func (u *usageModel) init() {
 	u.period = period7d
+	u.hours = defaultHours
+	u.custom.toMin = lastMinute
 	u.sessions.shown = usageSessionsShown
+}
+
+// tokens is a sum of tokens as the page counts it: with the cache's, or without when the user asked.
+func (u *usageModel) tokens(t tokenSums) uint64 {
+	if u.excludeCache {
+		return t.uncached()
+	}
+	return t.total()
 }
 
 // busy says the shown tab is reading.
@@ -245,52 +300,6 @@ func since(period usagePeriod, now time.Time) int64 {
 	return localDayStart(date, now.Location()).UnixMilli()
 }
 
-// dateRange holds inclusive civil dates as UTC midnights, as used by the date pickers.
-type dateRange struct{ from, to time.Time }
-
-// defaultRange is the last seven days: where the custom period starts when it is first chosen.
-func defaultRange(now time.Time) dateRange {
-	today := civilDate(now)
-	return dateRange{from: today.AddDate(0, 0, -6), to: today}
-}
-
-// bounds are where the shown period starts and ends in Unix milliseconds, the starts of local days for a
-// custom range. The end is exclusive; it is 0 for a period that reaches now, which keeps counting
-// what is recorded from now on.
-func (m *Model) bounds(now time.Time) (from, until int64) {
-	u := &m.usage
-	if u.period != periodCustom {
-		return since(u.period, now), 0
-	}
-	location := now.Location()
-	first := localDayStart(u.custom.from, location)
-	end := localDayStart(u.custom.to.AddDate(0, 0, 1), location)
-	if end.Before(first) {
-		end = localDayStart(u.custom.from.AddDate(0, 0, 1), location)
-	}
-	if !end.After(now) {
-		return first.UnixMilli(), end.UnixMilli()
-	}
-	return first.UnixMilli(), 0
-}
-
-// hourly says the chart of the shown period has a bar for each hour: the last day, today, and a
-// custom range of at most two days.
-func (m *Model) hourly(now time.Time) bool {
-	u := &m.usage
-	switch u.period {
-	case periodToday, period24h:
-		return true
-	case periodCustom:
-		from, until := m.bounds(now)
-		if until == 0 {
-			until = now.UnixMilli()
-		}
-		return until-from <= 2*24*hourMillis+hourMillis
-	}
-	return false
-}
-
 // utcOffset is the local offset from UTC at now, which Core needs to count calendar days.
 func utcOffset(now time.Time) int {
 	_, offset := now.Zone()
@@ -340,43 +349,6 @@ func (m *Model) loadUsage() {
 // showUsageTab switches the Usage page to tab.
 func (m *Model) showUsageTab(tab usageTab) {
 	m.usage.tab = tab
-	m.ensureUsage()
-}
-
-// setPeriod sums another period: it shows what the cache kept for it at once, and reads again
-// when that is not fresh.
-func (m *Model) setPeriod(period usagePeriod) {
-	if m.usage.period == period {
-		return
-	}
-	if period == periodCustom && m.usage.custom.from.IsZero() {
-		m.usage.custom = defaultRange(m.now())
-	}
-	m.applyPeriod(period)
-	m.ensureUsage()
-}
-
-// setCustomRange sums the days from first to last, both included. A range that runs backwards is
-// turned around, and one that reaches past today ends today: nothing is recorded in the future.
-func (m *Model) setCustomRange(first, last time.Time) {
-	now := m.now()
-	first, last = civilDate(first), civilDate(last)
-	if last.Before(first) {
-		first, last = last, first
-	}
-	today := civilDate(now)
-	if first.After(today) {
-		first = today
-	}
-	if last.After(today) {
-		last = today
-	}
-	u := &m.usage
-	if u.period == periodCustom && u.custom.from.Equal(first) && u.custom.to.Equal(last) {
-		return
-	}
-	u.custom = dateRange{from: first, to: last}
-	m.applyPeriod(periodCustom)
 	m.ensureUsage()
 }
 
@@ -493,6 +465,7 @@ func (m *Model) autoRefresh() {
 func (m *Model) applyPeriod(period usagePeriod) {
 	u := &m.usage
 	u.period = period
+	u.focus = nil
 	u.overview.stale()
 	u.requests.stale()
 	u.sessions.stale()
@@ -511,7 +484,7 @@ func (m *Model) restoreUsage(clear bool) {
 	// The cache keeps the plain answer of each period only: one for another filter, split or range
 	// is never kept, so it is read again.
 	if entry, ok := m.cache.overview.get(u.period, now); ok && m.plainOverview() {
-		u.overview.overviewContent = entry.content
+		u.overview.overviewContent = m.withBasis(entry.content)
 		u.overview.version++
 		u.overview.settle(entry.at)
 	} else if clear {
@@ -532,9 +505,10 @@ func (m *Model) restoreUsage(clear bool) {
 // every request; with a filter or a later page there is nothing kept for it.
 func (m *Model) restoreRequests(clear bool) {
 	r := &m.usage.requests
-	if r.plain() {
+	if m.plainRequests() {
 		if entry, ok := m.cache.requests.get(m.usage.period, m.now()); ok {
 			r.requestsContent = entry.content
+			r.version++
 			r.settle(entry.at)
 			return
 		}
@@ -545,31 +519,31 @@ func (m *Model) restoreRequests(clear bool) {
 	}
 }
 
-// requestsAnswer is what the Requests tab reads in one go: the page and the sums of the same
-// filters.
+// requestsAnswer is what the Requests tab reads in one go: the page, and one snapshot of the
+// same filters over the same stretch, for the totals and the strip over the table.
 type requestsAnswer struct {
-	list   agents.CallList
-	totals agents.Stats
+	list  agents.CallList
+	stats agents.Stats
 }
 
-// loadRequests reads the shown page of the period's requests and the totals of the same
-// filters.
+// loadRequests reads the shown page of the requests the Usage filters keep over the page's stretch,
+// and what Core sums for the same requests.
 func (m *Model) loadRequests() {
-	r := &m.usage.requests
+	u := &m.usage
+	r := &u.requests
 	now := m.now()
-	period := m.usage.period
+	period := u.period
 	from, until := m.bounds(now)
-	keep := r.plain()
+	offset := usageOffset(until, now)
+	hourly := m.hourly(now)
+	keep := m.plainRequests()
+	filter, split, session := u.filter, u.split, r.session
 	calls := agents.CallsQuery{SinceMs: from, UntilMs: until, Offset: r.offset, Limit: requestsPage}
-	stats := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "agent", UTCOffsetSeconds: utcOffset(now)}
-	if r.failedOnly {
-		failed := true
-		calls.Failed = &failed
+	filter.applyCalls(&calls)
+	if session != nil {
+		calls.Agents, calls.SessionID = []string{session.agent}, session.id
 	}
-	if r.session != nil {
-		calls.Agents, calls.SessionID = []string{r.session.agent}, r.session.id
-		stats.Agents, stats.SessionID = calls.Agents, r.session.id
-	}
+	stats := overviewQuery(from, until, now, hourly, filter, split, session)
 	source := m.opts.Source
 	r.begin()
 	load(m, &r.seq, "agentSessions.calls", func(ctx context.Context) (requestsAnswer, error) {
@@ -578,7 +552,7 @@ func (m *Model) loadRequests() {
 		if answer.list, err = source.Calls(ctx, calls); err != nil {
 			return answer, err
 		}
-		answer.totals, err = source.Stats(ctx, stats)
+		answer.stats, err = source.Stats(ctx, stats)
 		return answer, err
 	}, func(answer requestsAnswer, err error) {
 		r.finish(err)
@@ -586,22 +560,46 @@ func (m *Model) loadRequests() {
 		if err != nil {
 			return
 		}
+		content := buildOverview(answer.stats, from, until, hourly, split, now, offset, u.excludeCache)
 		r.list = answer.list
-		r.totals, r.calls, r.failed, r.cost, r.priced = sumUp(answer.totals.Summaries)
+		r.setStats(content)
+		r.version++
 		if keep {
 			m.cache.requests.put(period, now, r.requestsContent)
 		}
 	})
 }
 
-// showRequests filters the requests, from the first page.
+// setStats takes the totals and the bars of an overview snapshot of the requests the tab shows.
+func (r *requestsContent) setStats(o overviewContent) {
+	r.totals, r.calls, r.failed, r.cost, r.priced, r.unpriced = o.totals, o.calls, o.failed, o.cost, o.priced, o.unpriced
+	r.hit = o.total.CacheHitRate
+	r.slots, r.hourly = o.slots, o.hourly
+}
+
+// showRequests shows the requests, from the first page, of one session when there is one, and of the
+// failed ones when failedOnly: the outcome of the Usage filters, which the tab shares. A request
+// list that is not asked for the failures drops a filter to them.
 func (m *Model) showRequests(failedOnly bool, session *sessionFilter) {
-	r := &m.usage.requests
-	r.failedOnly, r.session = failedOnly, session
+	u := &m.usage
+	r := &u.requests
+	filter := u.filter
+	switch {
+	case failedOnly:
+		filter.outcome = outcomeFailed
+	case filter.outcome == outcomeFailed:
+		filter.outcome = outcomeAny
+	}
+	r.session = session
 	r.offset, r.detail = 0, nil
+	u.tab = usageRequests
+	if filter.outcome != u.filter.outcome {
+		u.filter = filter
+		m.queryChanged()
+		return
+	}
 	r.stale()
 	m.restoreRequests(false)
-	m.usage.tab = usageRequests
 	m.ensureUsage()
 }
 
