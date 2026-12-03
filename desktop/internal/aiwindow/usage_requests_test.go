@@ -37,7 +37,9 @@ func TestUsageRequestsHitRateIsCores(t *testing.T) {
 	if r.hit == nil || *r.hit != 0.25 {
 		t.Fatalf("hit rate = %v, want Core's 0.25", r.hit)
 	}
-	if byTokens, ok := hitRate(r.totals); !ok || byTokens == 0.25 {
+	// Dividing the fixture's own sums must give another rate, or the test could not tell them apart.
+	sent := r.totals.input + r.totals.cacheRead + r.totals.cacheWrite
+	if byTokens := float64(r.totals.cacheRead) / float64(sent); sent == 0 || byTokens == 0.25 {
 		t.Fatalf("the fixture's own sums give %v: the test cannot tell Core's rate from a division", byTokens)
 	}
 

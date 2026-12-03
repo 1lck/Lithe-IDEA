@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.aiWindow.sessions.showMoreCount",
+      "description": "AI window Sessions page: button under a folder's sessions that shows the next sessions; {count} is how many it shows",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sessions.showMoreFolders",
+      "description": "AI window Sessions page: button under the folders that shows the next folders, more than one; {count} is how many it shows",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.sessions.showMoreFoldersOne",
+      "description": "AI window Sessions page: button under the folders that shows the one folder left",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.folderActions",
+      "description": "AI window Sessions page: tooltip and accessible name of the button on a folder's row that opens the folder's menu",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.copyPath",
+      "description": "AI window Sessions page: menu item that copies a folder's path to the clipboard",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.otherAgents",
+      "description": "AI window Sessions page: heading of the sessions of the other agents that also hold the searched words",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailFile",
+      "description": "AI window Sessions page: label of the file that holds a session's record; a click shows it in the file manager",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailSize",
+      "description": "AI window Sessions page: label of the size of a session's record",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailModels",
+      "description": "AI window Sessions page: label of the models a session called, with what each used",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.view",
+      "description": "AI window Sessions page: button that shows a recorded session's conversation in the main window's editor",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.consentTitle",
+      "description": "AI window Sessions page: title of the card that says no agent's sessions are shown until the user allows reading them",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.consentTitleMore",
+      "description": "AI window Sessions page: title of the card that lists the agents whose sessions are still not shown while others' are",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.viewNeedsProject",
+      "description": "Notice when the AI window asks to view a recorded session and no project is open to show it in",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.aiWindow.sessions.showMoreCount": "Show {count} More",
+      "desktop.aiWindow.sessions.showMoreFolders": "Show {count} More Folders",
+      "desktop.aiWindow.sessions.showMoreFoldersOne": "Show 1 More Folder",
+      "desktop.aiWindow.sessions.folderActions": "Folder Actions",
+      "desktop.aiWindow.sessions.copyPath": "Copy Path",
+      "desktop.aiWindow.sessions.otherAgents": "Other Agents",
+      "desktop.aiWindow.sessions.detailFile": "File",
+      "desktop.aiWindow.sessions.detailSize": "Size",
+      "desktop.aiWindow.sessions.detailModels": "Models",
+      "desktop.aiWindow.sessions.view": "View Session",
+      "desktop.aiWindow.sessions.consentTitle": "Show your agents' sessions?",
+      "desktop.aiWindow.sessions.consentTitleMore": "Show these agents' sessions too?",
+      "desktop.aiWindow.sessions.viewNeedsProject": "Open a project to view a session."
+    },
+    "zh-CN": {
+      "desktop.aiWindow.sessions.showMoreCount": "再显示 {count} 个",
+      "desktop.aiWindow.sessions.showMoreFolders": "再显示 {count} 个文件夹",
+      "desktop.aiWindow.sessions.showMoreFoldersOne": "再显示 1 个文件夹",
+      "desktop.aiWindow.sessions.folderActions": "文件夹操作",
+      "desktop.aiWindow.sessions.copyPath": "复制路径",
+      "desktop.aiWindow.sessions.otherAgents": "其他 Agent",
+      "desktop.aiWindow.sessions.detailFile": "文件",
+      "desktop.aiWindow.sessions.detailSize": "大小",
+      "desktop.aiWindow.sessions.detailModels": "模型",
+      "desktop.aiWindow.sessions.view": "查看会话",
+      "desktop.aiWindow.sessions.consentTitle": "显示你的 Agent 会话？",
+      "desktop.aiWindow.sessions.consentTitleMore": "也显示这些 Agent 的会话？",
+      "desktop.aiWindow.sessions.viewNeedsProject": "打开项目后才能查看会话。"
+    }
+  }
+}

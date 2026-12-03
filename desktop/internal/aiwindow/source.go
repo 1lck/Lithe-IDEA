@@ -47,6 +47,9 @@ type Agent struct {
 	// MayRun says the user granted the plugin to run the agent, MayReadSessions to read its
 	// recorded sessions.
 	MayRun, MayReadSessions bool
+	// ReadsSessions says the plugin declares it can read the agent's recorded sessions, which
+	// the user may not have allowed yet: the Sessions page asks for the consent of such an agent.
+	ReadsSessions bool
 	// Updatable says the plugin declares how the agent's tool updates itself, which the main
 	// window runs in a terminal once the user confirms. It says nothing of whether a newer version
 	// exists.

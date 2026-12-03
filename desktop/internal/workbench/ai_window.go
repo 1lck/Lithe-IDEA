@@ -59,6 +59,12 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		OpenMarketplace: func() {
 			a.post(func(a *App) { a.openSettingsPage(surfaceButton, settingsMarketplace) })
 		},
+		View: func(view aiwindow.View) {
+			a.post(func(a *App) { a.viewFromAIWindow(view) })
+		},
+		OpenSessionSettings: func() {
+			a.post(func(a *App) { a.openSessionSettingsFromAIWindow() })
+		},
 		Home:   home,
 		Now:    a.now,
 		Failed: a.aiWindowFailed,
@@ -116,6 +122,7 @@ func (a *App) publishAIWindowAgents() {
 			Forms:           append([]string(nil), agent.Forms...),
 			MayRun:          agent.MayRun,
 			MayReadSessions: agent.MayReadSessions,
+			ReadsSessions:   agent.ReadsSessions,
 			Updatable:       agent.Update != nil,
 		})
 	}
@@ -164,6 +171,39 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 		return
 	}
 	s.openTabWith(resume.Cwd, func(tab *App) { tab.pendingResume = pendingAgentResume{resume: resume} })
+}
+
+// viewFromAIWindow shows a recorded session's conversation, at the words a search found in it when
+// the window names the hit, in an editor tab of the tab that shows the session's folder, or of the
+// tab shown when none does: the History tab lists the sessions of every folder, so a conversation
+// does not need its own folder open. Without a project to open the tab in it is refused.
+func (a *App) viewFromAIWindow(view aiwindow.View) {
+	s, shown := a.sessions, a.shownTab()
+	tab := shown
+	if view.Session.Cwd != "" {
+		if open := s.showing(view.Session.Cwd); open != nil {
+			tab = open
+			s.activate(open)
+		}
+	}
+	if tab.project == nil {
+		shown.operationRejected("agents_view", "no_project")
+		shown.notify(i18n.Shared(shown.language(), "desktop.aiWindow.sessions.viewNeedsProject"))
+		return
+	}
+	tab.showMainWindow()
+	if view.Hit != nil {
+		tab.openHistoryHitInEditor(tab.project, *view.Hit)
+		return
+	}
+	tab.openHistoryInEditor(tab.project, view.Session)
+}
+
+// openSessionSettingsFromAIWindow opens the settings page where the user allows an agent's plugin
+// to read its sessions, which the Sessions page asks for, in the tab shown.
+func (a *App) openSessionSettingsFromAIWindow() {
+	shown := a.shownTab()
+	shown.openSettingsPage(surfaceButton, settingsAgents)
 }
 
 // resumePendingAgent resumes the session the AI management window asked for once project p is

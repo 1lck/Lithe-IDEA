@@ -363,3 +363,113 @@ func TestAgentLibraryLeavesInstalledPackageUnchanged(t *testing.T) {
 		t.Fatalf("the library holds %d entries, want its directory, the library file and the skill", written)
 	}
 }
+
+// The window publishes which agents' plugins can read their sessions, so the Sessions page asks
+// for the consent of those not yet allowed, and does not ask for an agent that reads none.
+func TestAIWindowPublishesWhichAgentsReadTheirSessions(t *testing.T) {
+	h, _, _, alpha, _ := aiWindowHarness(t)
+	h.open(alpha)
+	h.app.applyAgentCatalog(agentCatalogResult{configured: agents.Configured{Agents: []agents.CatalogAgent{
+		{PluginID: "dev.lithe.test.agent", AgentID: "allowed", DisplayName: "Allowed", ReadsSessions: true, MayReadSessions: true},
+		{PluginID: "dev.lithe.test.agent", AgentID: "waiting", DisplayName: "Waiting", ReadsSessions: true},
+		{PluginID: "dev.lithe.test.agent", AgentID: "none", DisplayName: "None"},
+	}}})
+	list := h.app.aiAgents.Load()
+	if list == nil || len(*list) != 3 {
+		t.Fatalf("agents = %+v, want the three configured", list)
+	}
+	allowed, waiting, none := (*list)[0], (*list)[1], (*list)[2]
+	if !allowed.ReadsSessions || !allowed.MayReadSessions {
+		t.Errorf("allowed = %+v, want an agent whose sessions are read", allowed)
+	}
+	if !waiting.ReadsSessions || waiting.MayReadSessions {
+		t.Errorf("waiting = %+v, want an agent that reads sessions once the user allows it", waiting)
+	}
+	if none.ReadsSessions || none.MayReadSessions {
+		t.Errorf("none = %+v, want an agent whose plugin reads no sessions", none)
+	}
+}
+
+// View opens the recorded session in an editor tab of the tab that shows its folder, and shows
+// that tab.
+func TestAIWindowViewsASessionInTheTabOfItsFolder(t *testing.T) {
+	h, _, logs, alpha, beta := aiWindowHarness(t)
+	h.open(alpha)
+	configureAIWindowAgents(h.app)
+	h.app.sessions.openTab(beta)
+	h.settleTabs()
+	other := h.app.sessions.active
+	if other == h.app {
+		t.Fatal("the new tab is not shown")
+	}
+
+	other.viewFromAIWindow(aiwindow.View{Session: agents.RecordedSession{
+		PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "recorded-1", Cwd: alpha,
+	}})
+	h.settleTabs()
+	if h.app.sessions.active != h.app {
+		t.Fatal("the tab of the session's folder was not shown")
+	}
+	if h.app.findSessionConversation("dev.lithe.test.agent", "sample", "recorded-1") == nil {
+		t.Fatal("the session has no tab in the tab of its folder")
+	}
+	if logs.actionCount("agents.history.view") != 1 || logs.actionCount("agents.history.viewHit") != 0 {
+		t.Fatalf("view logged %d times and viewHit %d, want 1 and 0", logs.actionCount("agents.history.view"), logs.actionCount("agents.history.viewHit"))
+	}
+}
+
+// A hit opens the conversation at the words the search found, and a session whose folder no tab
+// shows opens in the tab shown, without a new tab.
+func TestAIWindowViewsASearchHitInTheTabShown(t *testing.T) {
+	h, kernel, logs, alpha, beta := aiWindowHarness(t)
+	h.open(alpha)
+	configureAIWindowAgents(h.app)
+
+	hit := agents.SearchHit{
+		Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "recorded-2",
+		Path: filepath.Join(beta, "recorded-2.jsonl"), Range: agents.ByteRange{Start: 100, End: 140}, ReadBytes: 400,
+	}
+	h.app.viewFromAIWindow(aiwindow.View{Session: agents.RecordedSession{
+		PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "recorded-2", Cwd: beta,
+	}, Hit: &hit})
+	h.settleTabs()
+	if len(h.app.sessions.list) != 1 {
+		t.Fatalf("%d tabs, want the conversation shown in the tab that is open", len(h.app.sessions.list))
+	}
+	if h.app.findSessionConversation("dev.lithe.test.agent", "sample", "recorded-2") == nil {
+		t.Fatal("the hit's session has no tab")
+	}
+	if logs.actionCount("agents.history.viewHit") != 1 || logs.actionCount("agents.history.view") != 0 {
+		t.Fatalf("viewHit logged %d times and view %d, want 1 and 0", logs.actionCount("agents.history.viewHit"), logs.actionCount("agents.history.view"))
+	}
+	if got := kernel.sent("agentSessions.page"); len(got) == 0 {
+		t.Fatal("the conversation was not read from the hit")
+	}
+}
+
+// With no project there is no tab to open the conversation in: the request is refused, and says so.
+func TestAIWindowViewNeedsAProject(t *testing.T) {
+	h, _, logs, alpha, _ := aiWindowHarness(t)
+	configureAIWindowAgents(h.app)
+
+	h.app.viewFromAIWindow(aiwindow.View{Session: agents.RecordedSession{
+		PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "recorded-3", Cwd: alpha,
+	}})
+	h.settleTabs()
+	if h.app.project != nil || h.app.notice != i18n.Shared(h.app.language(), "desktop.aiWindow.sessions.viewNeedsProject") {
+		t.Fatalf("project %v, notice %q, want the view refused for want of a project", h.app.project, h.app.notice)
+	}
+	if logs.actionCount("agents.history.view") != 0 {
+		t.Fatal("a view with no project opened a conversation")
+	}
+}
+
+// The consent card's button opens the settings page of the agents in the tab shown.
+func TestAIWindowOpensTheSettingsWhereSessionsAreAllowed(t *testing.T) {
+	h, _, logs, alpha, _ := aiWindowHarness(t)
+	h.open(alpha)
+	h.app.openSessionSettingsFromAIWindow()
+	if n := logs.actionCount("settings.open"); n != 1 {
+		t.Fatalf("settings.open logged %d times, want once", n)
+	}
+}

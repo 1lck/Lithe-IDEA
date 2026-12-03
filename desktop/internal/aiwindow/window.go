@@ -34,6 +34,13 @@ type WindowOptions struct {
 	Agents func() []Agent
 	// Resume asks the main window to resume a recorded session; nil hides the Resume buttons.
 	Resume func(Resume)
+	// View asks the main window to show a recorded session's conversation in an editor tab, at
+	// the words a search found when the request names the hit; nil hides the View Session
+	// button and leaves the sessions of other agents that a search found no longer clickable.
+	View func(View)
+	// OpenSessionSettings opens the settings page where the user allows an agent's plugin to read
+	// its sessions; nil leaves the consent card with only its explanation.
+	OpenSessionSettings func()
 	// Clipboard puts text on the clipboard; nil is the system clipboard.
 	Clipboard func(string) error
 	// ChooseDirectory asks the user for a directory and returns "" when they cancel; nil is the

@@ -564,16 +564,6 @@ func usd(v float64) string {
 	return "$" + count(uint64(math.Round(v)))
 }
 
-// hitRate is the share of the prompt read from the cache, as Core computes it: cache reads over
-// everything sent, cache reads and writes included. It is false when nothing was sent.
-func hitRate(t tokenSums) (float64, bool) {
-	sent := t.input + t.cacheRead + t.cacheWrite
-	if sent == 0 {
-		return 0, false
-	}
-	return float64(t.cacheRead) / float64(sent), true
-}
-
 // tokenSums are the token counts the window adds up.
 type tokenSums struct {
 	input, output, cacheRead, cacheWrite, reasoning uint64
