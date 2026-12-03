@@ -111267,6 +111267,211 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.build.addProject",
+      "description": "Project tree context menu item to link a build marker file's directory as an independent instance of {name}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkProject",
+      "description": "Context menu item to unlink a manually added instance of {name} from the workspace",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkFailed",
+      "description": "Error notification shown when linking a {name} build root fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkFailed",
+      "description": "Error notification shown when unlinking a {name} build root fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.addBuildProject",
+      "description": "Button and tooltip label to pick a build file in the workspace and link it to the Build tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.chooseBuildFileTitle",
+      "description": "Native file picker dialog title when adding a build project manually",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.pickerFailed",
+      "description": "Error notification shown when opening the build project file picker fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.alreadyLinked",
+      "description": "Notice shown when a picked build file belongs to a build root that is already linked or loaded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.outsideWorkspace",
+      "description": "Notice shown when a picked build file lies outside the current workspace directory",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.unrecognizedBuildFile",
+      "description": "Notice shown when a picked file does not match any enabled build system marker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.addProjectsBatch",
+      "description": "Project tree batch context menu item to link multiple selected {name} marker directories",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkProjectsBatch",
+      "description": "Project tree batch context menu item to unlink multiple selected locally linked {name} directories",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.relocateLinkedRootsFailed",
+      "description": "Error notification shown when updating linked build project paths after moving folders fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkedProjects",
+      "description": "Section heading in the Build Options dialog listing manually linked build project roots",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.linkedRootLocal",
+      "description": "Source label for a manually linked build root stored in machine-local preferences",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.linkedRootTeam",
+      "description": "Source label for a manually linked build root defined in team Build options file {file}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkedRootTeamAndLocal",
+      "description": "Source label when a manually linked build root appears in both team file {file} and machine-local preferences",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkedRootMissing",
+      "description": "Status badge for a linked build root whose directory or marker file is currently missing on disk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.unlinkAction",
+      "description": "Compact button label in the Build Options dialog to unlink a locally linked build root",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.unlinkedFileBanner",
+      "description": "Editor top banner message shown when viewing an unlinked build marker {file} matching {name}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkedFileBannerMulti",
+      "description": "Editor top banner message shown when viewing an unlinked build marker {file} matching multiple build systems",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.build.dismissBanner",
+      "description": "Tooltip and accessible label for dismissing the editor top build-link banner",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.linkedProjectsHelp",
+      "description": "Tooltip of the info icon beside the Linked Projects heading in Build Options, explaining machine-local vs team-shared entries in {file}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
     }
   ]
 }

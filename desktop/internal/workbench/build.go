@@ -68,9 +68,19 @@ type buildState struct {
 	// status is the last result line of the current or latest execution.
 	status string
 
-	pluginIgnoredPaths []core.BuildPluginIgnoredPaths
-	instances          []buildInstance
+	pluginIgnoredPaths    []core.BuildPluginIgnoredPaths
+	systems               []core.BuildSystemSummary
+	linkedRoots           map[string][]string
+	localLinkedRoots      map[string][]string
+	teamLinkedRoots       map[string][]string
+	markerNames           map[string]struct{}
+	canonicalRoot         string
+	pendingLocalWrites    []func()
+	dispatchingLocalWrite bool
+	dismissedBannerPaths  map[string]bool
+	instances             []buildInstance
 	selected           int
+	pendingSelectID    string
 	projectID          string
 	targetID           string
 	taskID             string
@@ -829,13 +839,19 @@ func (a *App) loadBuildSystems(p *project) {
 	// with the instances below; a document that cannot be read fails the detection instead of emptying it.
 	docs, docsErr := a.readBuildOptionDocuments(a.operationContext(context.Background()), p.root)
 	language := a.language().Code()
+	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.Manager.Installed()
 		if err != nil {
-			return func(a *App) { a.finishBuildDetection(p, generation, nil, nil, err) }
+			return func(a *App) { a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, err) }
 		}
 		if docsErr != nil {
-			return func(a *App) { a.finishBuildDetection(p, generation, nil, nil, docsErr) }
+			return func(a *App) { a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, docsErr) }
+		}
+		if canonicalRoot == "" {
+			if resolved, rerr := filepath.EvalSymlinks(workspaceRoot); rerr == nil {
+				canonicalRoot = resolved
+			}
 		}
 		plugins, pluginErr := a.plugins.BuildPlugins(ctx, entries)
 		// The manifests carry their option text in the interface language from here on.
@@ -845,7 +861,7 @@ func (a *App) loadBuildSystems(p *project) {
 			plugin.Manifest = manifests[index]
 			byPlugin[plugin.PluginID] = plugin
 		}
-		detection, detectErr := detectBuildSystemsWithStoredOptions(ctx, kernel, p.root, manifests, docs)
+		detection, linkedRoots, localLinkedRoots, teamLinkedRoots, detectErr := detectBuildSystemsWithStoredOptions(ctx, kernel, workspaceRoot, manifests, docs)
 		instances := make([]buildInstance, 0, len(detection.Instances))
 		for _, detected := range detection.Instances {
 			plugin, ok := byPlugin[detected.PluginID]
@@ -874,23 +890,40 @@ func (a *App) loadBuildSystems(p *project) {
 			instances = append(instances, instance)
 		}
 		return func(a *App) {
-			a.finishBuildDetection(p, generation, instances, detection.PluginIgnoredPaths, errors.Join(pluginErr, detectErr))
+			a.finishBuildDetectionWith(p, generation, instances, detection.Systems, linkedRoots, localLinkedRoots, teamLinkedRoots, canonicalRoot, detection.PluginIgnoredPaths, errors.Join(pluginErr, detectErr))
 		}
 	})
 }
 
 func (a *App) finishBuildDetection(p *project, generation uint64, instances []buildInstance, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, err error) {
+	a.finishBuildDetectionWith(p, generation, instances, nil, nil, nil, nil, "", pluginIgnoredPaths, err)
+}
+
+func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances []buildInstance, systems []core.BuildSystemSummary, linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string, canonicalRoot string, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, err error) {
 	if a.project != p || p.build.generation != generation {
 		return
 	}
 	p.build.loading = false
-	if p.build.reloadPending {
+	reloading := p.build.reloadPending
+	if reloading {
 		p.build.reloadPending = false
 		defer a.loadBuildSystems(p)
 	} else {
 		defer a.settleTitleAction(p)
 	}
 	p.build.loaded = true
+	p.build.systems = systems
+	p.build.markerNames = buildMarkerNameSet(systems)
+	if canonicalRoot != "" && p.build.canonicalRoot == "" {
+		p.build.canonicalRoot = canonicalRoot
+	}
+	// If another reload is already queued after a local preference save, preserve the newer
+	// linked-root maps until that follow-up detection answers.
+	if !reloading {
+		p.build.linkedRoots = linkedRoots
+		p.build.localLinkedRoots = localLinkedRoots
+		p.build.teamLinkedRoots = teamLinkedRoots
+	}
 	p.build.pluginIgnoredPaths = pluginIgnoredPaths
 	p.build.instances = instances
 	p.tree.clearModuleRoots()
@@ -901,6 +934,16 @@ func (a *App) finishBuildDetection(p *project, generation uint64, instances []bu
 	}
 	a.publishWorkspaceBuildOptions(p)
 	p.revokeAllBuildTests()
+	if p.build.pendingSelectID != "" {
+		if idx := slices.IndexFunc(instances, func(inst buildInstance) bool { return inst.ID == p.build.pendingSelectID }); idx >= 0 {
+			p.build.selected = idx
+			p.build.projectID, p.build.targetID, p.build.taskID = "", "", ""
+			p.setBuildGroupOpen(idx, true)
+			p.build.pendingSelectID = ""
+		} else if !reloading {
+			p.build.pendingSelectID = ""
+		}
+	}
 	if p.build.selected >= len(instances) {
 		p.build.selected = 0
 	}

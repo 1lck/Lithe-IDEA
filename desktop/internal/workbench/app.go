@@ -80,6 +80,8 @@ type Kernel interface {
 	ResolveBuildOptions(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildResolveOptionsRequest) (core.BuildResolvedOptions, error)
 	EditStoredBuildOption(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildOptionEditRequest) (core.BuildOptionEdit, error)
 	EditBuildIgnoredPaths(ctx context.Context, request core.BuildIgnoredPathsEditRequest) (core.BuildIgnoredPathsEdit, error)
+	EditBuildLinkedRoots(ctx context.Context, request core.BuildLinkedRootsEditRequest) (core.BuildLinkedRootsEdit, error)
+	RelocateBuildLinkedRoots(ctx context.Context, request core.BuildLinkedRootsRelocateRequest) (core.BuildLinkedRootsRelocateResult, error)
 	IDEHostOpen(ctx context.Context, request core.IDEHostOpenRequest) (core.IDEHostOpenResult, error)
 	IDEHostPoll(ctx context.Context, hostID string) (core.IDEHostPollResult, error)
 	IDEHostRespond(ctx context.Context, hostID, requestID string, result any) (core.IDEHostRespondResult, error)

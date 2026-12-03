@@ -181,7 +181,7 @@ func (a *App) toggleBuildToolbarOption(p *project, instanceID, optionID string) 
 	b.optionSaving = true
 	change := buildOptionChange{optionID: optionID, value: !instance.optionOn(optionID)}
 	a.saveBuildOptionChanges(p, instance, []buildOptionChange{change}, nil, func(_ json.RawMessage, err error) {
-		p.build.optionSaving = false
+		a.finishBuildLocalWrite(p)
 		if err != nil {
 			a.operationFailed("build_toolbar_option", err)
 			a.notifyError(a.launchFailureText(err))

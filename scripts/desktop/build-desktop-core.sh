@@ -460,7 +460,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core PR #247 includes main through c967ea26 and the Agent session projection.
 # Core PR #255 (b0009103) adds RankCandidate.container, qualifiedSymbols on workspace.rankNames,
 # and workspace.symbolQuery for qualified symbol search in Search Everywhere.
-PINNED_CORE_REVISION="b0009103b2a03edaee583161f010b5d1d6691b4d"
+# Core PR #256 (6001a3c5) adds linkedRoots, teamLinkedRoots, build.editLinkedRoots, and
+# build.relocateLinkedRoots for manually linked build roots.
+PINNED_CORE_REVISION="6001a3c5bb00be9cdce3f0c8217d396086127483"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

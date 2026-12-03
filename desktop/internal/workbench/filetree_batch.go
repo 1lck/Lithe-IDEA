@@ -182,6 +182,9 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 	if menu.Item(i18n.SharedFormat(lang, "desktop.files.batchDelete", map[string]string{"count": count})).Icon(a.actionIcon(actionicons.Delete)).Clicked() {
 		c.After(func() { a.openTreeRemoval(p, paths) })
 	}
+	if p.remote == nil {
+		a.appendBatchBuildLinkMenu(c, p, menu, nodes)
+	}
 	changes := changesUnderNodes(p, nodes)
 	if len(changes) == 0 {
 		return

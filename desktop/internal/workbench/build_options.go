@@ -40,16 +40,17 @@ func (a *App) readBuildOptionDocuments(ctx context.Context, root string) (buildO
 
 // detectBuildSystemsWithStoredOptions resolves the stored documents and detects the instances with the merged
 // values. Only Core merges documents; this function maps the merged document onto the detection inputs.
-func detectBuildSystemsWithStoredOptions(ctx context.Context, kernel Kernel, root string, manifests []json.RawMessage, docs buildOptionDocuments) (core.BuildDetection, error) {
+func detectBuildSystemsWithStoredOptions(ctx context.Context, kernel Kernel, root string, manifests []json.RawMessage, docs buildOptionDocuments) (core.BuildDetection, map[string][]string, map[string][]string, map[string][]string, error) {
 	storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.team, docs.local)
 	if err != nil {
-		return core.BuildDetection{}, err
+		return core.BuildDetection{}, nil, nil, nil, err
 	}
 	inputs, err := buildDetectOptions(storage)
 	if err != nil {
-		return core.BuildDetection{}, err
+		return core.BuildDetection{}, nil, nil, nil, err
 	}
-	return kernel.DetectBuildSystemsWithOptions(ctx, root, manifests, inputs)
+	detection, err := kernel.DetectBuildSystemsWithOptions(ctx, root, manifests, inputs)
+	return detection, storage.LinkedRoots, storage.LocalLinkedRoots, storage.TeamLinkedRoots, err
 }
 
 // buildDetectOptions maps the merged document onto build.detect's inputs: each system's values, its instance
@@ -71,6 +72,7 @@ func buildDetectOptions(storage core.BuildStoredOptions) (core.BuildDetectOption
 		InstanceDefaults: map[string]map[string]json.RawMessage{},
 		EmptySelections:  storage.EmptySelections,
 		IgnoredPaths:     storage.IgnoredPaths.Patterns,
+		LinkedRoots:      storage.LinkedRoots,
 	}
 	for id, system := range document.Systems {
 		if len(system.Options) > 0 {
@@ -109,6 +111,11 @@ type buildOptionsEditor struct {
 	runtimesLoaded bool
 	// dropped are the saved options the build system no longer declares, with their saved values.
 	dropped []buildDroppedOption
+	// linkedRoots, localLinkedRoots, and teamLinkedRoots hold the stored manually linked build roots
+	// read when the dialog opened, so the Linked Projects section can show origin and unlink locally.
+	linkedRoots      map[string][]string
+	localLinkedRoots map[string][]string
+	teamLinkedRoots  map[string][]string
 }
 
 // buildIgnoredPathsEditor is the ignored-paths field of the dialog, one pattern a line, filled with the list
@@ -206,6 +213,7 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 				resolvedFields = resolved
 			}
 		}
+		var linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string
 		ignored, err := func() (core.BuildIgnoredPaths, error) {
 			docs, err := a.readBuildOptionDocuments(ctx, root)
 			if err != nil {
@@ -216,6 +224,11 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 				return edit.IgnoredPaths, err
 			}
 			storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.team, docs.local)
+			if err == nil {
+				linkedRoots = storage.LinkedRoots
+				localLinkedRoots = storage.LocalLinkedRoots
+				teamLinkedRoots = storage.TeamLinkedRoots
+			}
 			return storage.IgnoredPaths, err
 		}()
 		return func(a *App) {
@@ -237,6 +250,11 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 				loaded: true, text: strings.Join(ignored.Patterns, "\n"),
 				shown: ignored.Patterns, source: ignored.Source, inherit: inherit,
 			}
+			if !inherit {
+				e.linkedRoots = linkedRoots
+				e.localLinkedRoots = localLinkedRoots
+				e.teamLinkedRoots = teamLinkedRoots
+			}
 		}
 	})
 }
@@ -245,7 +263,7 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 // detects the instances again so they show what was read back.
 func (a *App) saveBuildOptions(p *project) {
 	e := &p.build.options
-	if !e.open || e.loading || e.saving || e.ignored.restoring {
+	if !e.open || e.loading || e.saving || e.ignored.restoring || p.build.optionSaving {
 		return
 	}
 	instance := p.buildInstanceByID(e.instance)
@@ -272,8 +290,10 @@ func (a *App) saveBuildOptions(p *project) {
 		e.ignored.lines = ignored.lines
 	}
 	e.saving, e.failure = true, ""
+	p.build.optionSaving = true
 	session := e.session
 	a.saveBuildOptionChanges(p, instance, changes, ignored, func(_ json.RawMessage, err error) {
+		a.finishBuildLocalWrite(p)
 		if e := &p.build.options; e.open && e.session == session {
 			e.saving = false
 			if err != nil {
@@ -429,6 +449,7 @@ func (a *App) buildOptionsDialog(c ui.C, p *project) {
 		body.HitWith(e.scrollID, title, gfx.HitOptions{Role: gfx.RoleGroup}).
 			Focus(ui.Look{}.Ring(2, a.theme.Ring)).Children(func() {
 			source, sourceLines = a.buildIgnoredPathsSection(c.Part("detection"), p, ready, body.ScrollState().ViewportWidth)
+			a.buildLinkedRootsSection(c.Part("linked-roots"), p, ready)
 			if e.instance != "" {
 				k := c.Part("instance")
 				ui.Row(k).FillWidth().Items(ui.Center).Gap(6).MarginTop(6).Children(func() {
@@ -463,7 +484,7 @@ func (a *App) buildOptionsDialog(c ui.C, p *project) {
 		if ui.Button(c, i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
 			c.After(func() { p.build.options = buildOptionsEditor{} })
 		}
-		if ui.Button(c, i18n.Shared(language, "ui.save")).Disabled(!ready || e.ignored.restoring).Clicked() {
+		if ui.Button(c, i18n.Shared(language, "ui.save")).Disabled(!ready || e.ignored.restoring || p.build.optionSaving).Clicked() {
 			c.After(func() {
 				a.performed("build.options.save", surfaceButton)
 				a.saveBuildOptions(p)
