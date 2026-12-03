@@ -728,7 +728,9 @@ func (a *App) buildLinkedRootsSection(c ui.C, p *project, ready bool) {
 		})
 		for _, item := range rows {
 			entry := item
-			row := c.Key(entry.systemID).Key(entry.root)
+			// One folder can be linked for several build systems: a row is the pair. A second Key
+			// would replace the first rather than add to it.
+			row := c.Key(entry.systemID + "\x00" + entry.root)
 			ui.Row(row).FillWidth().Items(ui.Center).Gap(8).PadSides(6, 8, 6, 8).Background(a.colors.Editor).Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Children(func() {
 				ui.Column(row.Part("label")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Row(row.Part("top")).FillWidth().Items(ui.Center).Gap(6).Children(func() {

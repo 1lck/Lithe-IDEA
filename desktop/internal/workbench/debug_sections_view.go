@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/treelist"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -281,9 +282,11 @@ func (a *App) debugExceptionsView(c ui.C, p *project) {
 		return
 	}
 	ui.Column(c).FillWidth().Gap(4).PadX(8).Children(func() {
+		// The filters are the adapter's own list, which nothing keeps free of repeats.
+		var keys rowkey.Keys
 		for _, filter := range d.capabilities.ExceptionBreakpointFilters {
 			enabled := d.exceptions.exceptionEnabled(filter)
-			if ui.Checkbox(c.Key(filter.Filter), &enabled, filter.Label).Clicked() {
+			if ui.Checkbox(c.Key(keys.Next(filter.Filter)), &enabled, filter.Label).Clicked() {
 				name, value := filter.Filter, enabled
 				c.After(func() { a.setDebugException(p, name, value) })
 			}
