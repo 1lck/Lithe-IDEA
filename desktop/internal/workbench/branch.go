@@ -250,7 +250,7 @@ func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation 
 	}
 	kernel, root := a.kernel, a.branchRoot(p)
 	updatesProject := root == p.git.repositoryRoot(p.root)
-	a.background(p, timeout, func(ctx context.Context) func(*App) {
+	a.backgroundHostWrite(p, timeout, func(ctx context.Context) func(*App) {
 		err := write(ctx, kernel, root)
 		var status core.GitStatus
 		var generation uint64

@@ -531,7 +531,7 @@ func (a *App) runHistoryReset(p *project) {
 	a.performed("git.log.reset", surfaceButton)
 	a.showGitConsole(reset.root)
 	snapshot := a.prepareHistorySnapshot(p)
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+	a.backgroundHostWrite(p, gitTimeout, func(ctx context.Context) func(*App) {
 		if reset.mode == core.GitResetHard {
 			// A hard reset overwrites the files that differ from the revision, uncommitted
 			// changes included; the others keep what they hold.

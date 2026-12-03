@@ -356,7 +356,7 @@ func (a *App) runCommon(p *project, w commonWrite, mode core.CheckoutMode) {
 		a.showGitConsole("")
 	}
 	kernel, snapshot := a.kernel, a.prepareHistorySnapshot(p)
-	a.background(p, 0, func(ctx context.Context) func(*App) {
+	a.backgroundHostWrite(p, 0, func(ctx context.Context) func(*App) {
 		w := runCommonSteps(ctx, kernel, snapshot, w, mode)
 		return func(a *App) {
 			b := &a.branch

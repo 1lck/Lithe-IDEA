@@ -148,7 +148,7 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 	s.busy, s.label, s.cancel = true, label, cancel
 	s.relay, s.progress, s.hasProgress = relay, core.GitProgress{}, false
 	kernel := a.kernel
-	a.background(p, syncTimeout, func(ctx context.Context) func(*App) {
+	a.backgroundHostWrite(p, syncTimeout, func(ctx context.Context) func(*App) {
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
 		defer context.AfterFunc(op, stop)()

@@ -226,6 +226,9 @@ type documentSet struct {
 	group    string
 	watches  map[string]*documentWatch
 	checking int
+	// hostWrites follows the operations of Lithe that write the open files on disk, so local
+	// history names who caused a reload (document_host_writes.go).
+	hostWrites documentHostWrites
 }
 
 // find is the document with id, and nil when there is none.
@@ -971,6 +974,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	d.find.dispose()
 	d.cancelAutoSave()
 	a.flushCheckpoint(p, d, false)
+	delete(p.docs.hostWrites.written, d.path)
 	member := documentMember(d.id)
 	g := p.terms.bench.GroupOf(member)
 	if g == nil {
