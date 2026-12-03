@@ -33,6 +33,9 @@ type Source interface {
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
 	// The answer says whether the agent stopped following the library's instructions.
 	RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error)
+	// ShowModels shows the listed models show names and hides the ones hide names in Lithe's
+	// pickers; Core keeps the switches and answers whether any changed.
+	ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error)
 }
 
 // Agent is an agent of the catalog as the window shows it: its key (<pluginID>/<agentID>), the

@@ -345,6 +345,8 @@ type fakeSource struct {
 	providerReads   int
 	providerChanges []appliedProviderChange
 	restores        []restoredConfiguration
+	// modelShows are the agentProviders.showModels the window made, in order.
+	modelShows []modelSwitch
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -357,6 +359,12 @@ type appliedImport struct {
 type restoredConfiguration struct {
 	agent               string
 	discardLaterChanges bool
+}
+
+// modelSwitch is one agentProviders.showModels the window made.
+type modelSwitch struct {
+	agent      string
+	show, hide []string
 }
 
 // appliedProviderChange is one agentProviders.apply the window made.
@@ -644,6 +652,51 @@ func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, disca
 		restored.Unfollowed = true
 	}
 	return restored, nil
+}
+
+// ShowModels records the call and, as Core does, keeps the switches: the next read gives each listed
+// model its Shown. A model the agent does not list is refused as agentProviders.unknownModel, an ID in
+// both lists or a call with neither as agentProviders.invalidChange.
+func (f *fakeSource) ShowModels(_ context.Context, agent string, show, hide []string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.modelShows = append(f.modelShows, modelSwitch{agent, slices.Clone(show), slices.Clone(hide)})
+	if err := f.failure("ShowModels"); err != nil {
+		return false, err
+	}
+	if len(show)+len(hide) == 0 {
+		return false, refusal("agentProviders.invalidChange")
+	}
+	for i := range f.providers.Agents {
+		if f.providers.Agents[i].Agent != agent {
+			continue
+		}
+		listed := slices.Clone(f.providers.Agents[i].Models)
+		changed := false
+		set := func(ids []string, shown bool) error {
+			for _, id := range ids {
+				at := slices.IndexFunc(listed, func(m agents.ListedModel) bool { return m.ID == id })
+				if at < 0 {
+					return refusal("agentProviders.unknownModel")
+				}
+				if slices.Contains(show, id) && slices.Contains(hide, id) {
+					return refusal("agentProviders.invalidChange")
+				}
+				changed = changed || listed[at].Shown != shown
+				listed[at].Shown = shown
+			}
+			return nil
+		}
+		if err := set(show, true); err != nil {
+			return false, err
+		}
+		if err := set(hide, false); err != nil {
+			return false, err
+		}
+		f.providers.Agents[i].Models = listed
+		return changed, nil
+	}
+	return false, refusal("agentLibrary.unknownAgent")
 }
 
 // refusal is Core's refusal of a command with code in its details.

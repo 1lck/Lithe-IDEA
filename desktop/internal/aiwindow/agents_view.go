@@ -15,6 +15,10 @@ const (
 	// agentRowHeight is the least height of an agent's row, which the skeleton stands in for: two
 	// lines of text, or a name over a field of 25.
 	agentRowHeight = 56
+	// agentNameMin is the least width the icon and name of a row keep in a narrow window: the fields
+	// shrink to their least width before the name does, so that a row with five fields still shows
+	// which agent it is.
+	agentNameMin = 120
 	// agentUpdateWidth is the width of the column that holds the button updating the CLI.
 	agentUpdateWidth = 108
 	// agentManageRowHeight is the height of a row in the mode that hides and orders several agents at
@@ -186,7 +190,7 @@ func (w *window) agentRow(c ui.C, agent Agent, cols agentColumns, summary agents
 		row := hoverRow(rowC, ui.Row(rowC).FillWidth().MinHeight(agentRowHeight).Shrink(0).PadSides(7, 12, 7, 10).Gap(8).Items(ui.Center))
 		row.Children(func() {
 			open := ui.ButtonBase(c.Part("open"), i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.open", map[string]string{"name": name})).
-				Basis(0).Grow(1).Shrink(1).MinWidth(0).Height(agentRowHeight - 14).PadX(6).Gap(12).Items(ui.Center).Radius(8).
+				Basis(0).Grow(1).Shrink(1).MinWidth(agentNameMin).Height(agentRowHeight - 14).PadX(6).Gap(12).Items(ui.Center).Radius(8).
 				Hover(ui.Look{}.Background(w.pal.card2)).Focus(w.focusRing())
 			open.Children(func() { w.agentSummary(c, agent, name, owner, reported) })
 			if open.Clicked() {

@@ -610,6 +610,9 @@ func (w *window) providersOverlays(c ui.C) {
 	if p.pick.open {
 		w.valueDialog(c.Part("value"))
 	}
+	if d := &w.model.agentsUI.models; d.open {
+		w.modelsDialog(c.Part("models"))
+	}
 	if w.model.library.confirm.open {
 		w.confirmDialog(c.Part("confirm"))
 	}
@@ -754,6 +757,8 @@ func (w *window) valueDialog(c ui.C) {
 				})
 			case agents.ProviderOpSetCurrent:
 				ui.Column(c.Part("choices")).FillWidth().Gap(1).Children(func() {
+					// The plugin names the providers; a name it gives twice must not make two rows of one name.
+					var keys rowkey.Keys
 					for _, provider := range owner.Providers {
 						id := provider.ID
 						name := provider.Name
@@ -766,16 +771,17 @@ func (w *window) valueDialog(c ui.C) {
 						} else if provider.Origin == agents.OriginLithe {
 							note = i18n.Shared(w.lang, "desktop.aiWindow.providers.savedOnly")
 						}
-						if w.menuRow(c.Key(id), name, d.value == id, nil, note) {
+						if w.menuRow(c.Key(keys.Next(id)), name, d.value == id, nil, note) {
 							c.After(func() { d.value = id })
 						}
 					}
 				})
 			default:
 				ui.Column(c.Part("choices")).FillWidth().Gap(1).Children(func() {
+					var keys rowkey.Keys
 					for _, profile := range owner.Profiles {
 						name := profile.Name
-						if w.menuRow(c.Key(name), name, d.value == name, nil, profile.Model) {
+						if w.menuRow(c.Key(keys.Next(name)), name, d.value == name, nil, profile.Model) {
 							c.After(func() { d.value = name })
 						}
 					}

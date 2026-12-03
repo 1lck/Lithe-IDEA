@@ -12,6 +12,13 @@ const (
 	ProviderOpSetModel   = "setModel"
 	ProviderOpSetCurrent = "setProvider"
 	ProviderOpSetProfile = "setProfile"
+	// ProviderOpSetEffort and ProviderOpSetSpeed set the reasoning effort and the speed the CLI
+	// uses; a plugin lists them only when its agent has them. ProviderOpSetModelMenu is the change
+	// Core makes to have the CLI's own model menu follow the shown models: a host never sends it,
+	// and its being listed says the agent's menu follows the switches of ShowModels.
+	ProviderOpSetEffort    = "setEffort"
+	ProviderOpSetSpeed     = "setSpeed"
+	ProviderOpSetModelMenu = "setModelMenu"
 )
 
 // Who keeps an agent's list of providers.
@@ -62,6 +69,16 @@ type ProvidersAgent struct {
 	Account          *ProviderAccount  `json:"account,omitempty"`
 	EnvironmentNames []string          `json:"environmentNames,omitempty"`
 	Targets          *ProviderTargets  `json:"targets,omitempty"`
+	// Models are the models the agent's plugin lists, each with whether Lithe's pickers show it;
+	// empty when the plugin lists none, and then the host has no list of its own to offer.
+	// Efforts and Speeds are the reasoning efforts and speeds the CLI offers, Effort and Speed the
+	// ones in use, ModelMenu the models in the CLI's own menu when the plugin reports one.
+	Models    []ListedModel  `json:"models,omitempty"`
+	Efforts   []ModelOption  `json:"efforts,omitempty"`
+	Speeds    []ModelOption  `json:"speeds,omitempty"`
+	Effort    *CurrentOption `json:"effort,omitempty"`
+	Speed     *CurrentOption `json:"speed,omitempty"`
+	ModelMenu []string       `json:"modelMenu,omitempty"`
 	// Backup is set when Lithe changed any file of the agent's configuration, through the providers
 	// or the library, and Core keeps them as they were; it is the one agentLibrary.read gives the
 	// same agent.
@@ -81,6 +98,38 @@ func (a ProvidersAgent) Supports(op string) bool {
 		}
 	}
 	return false
+}
+
+// ListedModel is a model the agent's plugin lists. Efforts and Speeds are the IDs of the efforts and
+// speeds the model takes, DefaultEffort and DefaultSpeed the ones it starts with; a model that lists
+// none of a kind takes none. ContextWindow is in tokens, zero when the plugin did not say. Shown is
+// whether Lithe's pickers show the model: a hidden one is only hidden there, the agent can still use
+// it.
+type ListedModel struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name,omitempty"`
+	Provider      string   `json:"provider,omitempty"`
+	Efforts       []string `json:"efforts,omitempty"`
+	DefaultEffort string   `json:"defaultEffort,omitempty"`
+	Speeds        []string `json:"speeds,omitempty"`
+	DefaultSpeed  string   `json:"defaultSpeed,omitempty"`
+	ContextWindow int64    `json:"contextWindow,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Shown         bool     `json:"shown"`
+}
+
+// ModelOption is a reasoning effort or a speed the CLI offers; Name is the plugin's label, the ID
+// when it left it out.
+type ModelOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// CurrentOption is the effort or the speed in use, and where it comes from. A source of the default
+// layer follows the model.
+type CurrentOption struct {
+	ID     string       `json:"id"`
+	Source *ValueSource `json:"source,omitempty"`
 }
 
 // ProviderFile is a declared configuration file: its ID, its path and whether it exists.
@@ -170,11 +219,16 @@ type ProviderTargets struct {
 	Model     string `json:"model,omitempty"`
 	Provider  string `json:"provider,omitempty"`
 	Profile   string `json:"profile,omitempty"`
+	// ModelMenu is the file the CLI's own model menu is in, for an agent whose plugin lists
+	// setModelMenu.
+	ModelMenu string `json:"modelMenu,omitempty"`
 }
 
 // ProviderChange is one change of agentProviders.apply, by Op: Provider for addProvider and
 // updateProvider, ID for removeProvider, setProviderEnabled and setProvider, Enabled for
-// setProviderEnabled, Model for setModel and Name for setProfile.
+// setProviderEnabled, Model for setModel and Name for setProfile. Effort and Speed are the
+// reasoning effort and speed of setEffort and setSpeed, and the ones a setModel sets with the
+// model, for an agent that lists both of those operations.
 //
 // Key is a key the user typed for addProvider or updateProvider. Core keeps it in the system's
 // secret store and writes it where the CLI reads it; it is never read back. ClearKey, for
@@ -189,6 +243,8 @@ type ProviderChange struct {
 	Enabled  *bool          `json:"enabled,omitempty"`
 	Model    string         `json:"model,omitempty"`
 	Name     string         `json:"name,omitempty"`
+	Effort   string         `json:"effort,omitempty"`
+	Speed    string         `json:"speed,omitempty"`
 }
 
 // String names the change without its key, so that a key never reaches a log through %v.
@@ -243,6 +299,25 @@ func (c *Client) ApplyProviders(ctx context.Context, agent string, change Provid
 		Changed bool `json:"changed"`
 	}
 	err := c.core.Execute(ctx, "agentProviders.apply", map[string]any{"agent": agent, "change": change}, &out)
+	return out.Changed, err
+}
+
+// ShowModels shows the listed models show names and hides the ones hide names in Lithe's pickers,
+// and reports whether any was not so already. Core keeps the switches, and has the CLI's own menu
+// follow them when the agent's plugin can. Core refuses a model the plugin does not list, an ID in
+// both lists and a call with neither.
+func (c *Client) ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error) {
+	params := map[string]any{"agent": agent}
+	if len(show) > 0 {
+		params["show"] = show
+	}
+	if len(hide) > 0 {
+		params["hide"] = hide
+	}
+	var out struct {
+		Changed bool `json:"changed"`
+	}
+	err := c.core.Execute(ctx, "agentProviders.showModels", params, &out)
 	return out.Changed, err
 }
 

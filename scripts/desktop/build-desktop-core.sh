@@ -462,9 +462,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # to, agentLibrary.save answers what each following agent's file got, agentLibrary.apply imports
 # the user's own text into the library, and agentProviders.restore answers whether the agent
 # stopped following the library.
-# Core main at 53649830 (#262 and #263, on top of #261): #262's session resume, export,
-# sub-agents and search snippets and #263's plugin-injected model lists are not used by the
-# desktop yet.
+# Core main at 53649830 (#262 and #263, on top of #261): #263's plugin-injected model lists,
+# effort and speed choices and model switches are used by the AI window's Agents page; #262's
+# session resume, export, sub-agents and search snippets are not used by the desktop yet.
 PINNED_CORE_REVISION="53649830a5d395076542772cd4f5db574769984e"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
