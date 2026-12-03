@@ -130,6 +130,9 @@ type Values struct {
 	// DisableAutoSave stops saving changed files a moment after typing stops; auto-save is
 	// on by default.
 	DisableAutoSave bool
+	// MarkdownNativePreview draws Markdown files natively rather than in the web page; the
+	// web page is the default.
+	MarkdownNativePreview bool
 	// ProcessTermination is the Process Termination page's part of Core's termination
 	// settings; the zero value keeps Core's defaults.
 	ProcessTermination ProcessTermination
@@ -630,6 +633,8 @@ type Options struct {
 	SetVimMode func(bool)
 	// SetDisableAutoSave hands a change of Values.DisableAutoSave to the settings owner.
 	SetDisableAutoSave func(bool)
+	// SetMarkdownNativePreview hands a change of Values.MarkdownNativePreview to the settings owner.
+	SetMarkdownNativePreview func(bool)
 	// ResetLayout puts the workbench's buttons back where the catalog puts them. It runs
 	// at once, on the settings window's thread, when the user presses the button, because
 	// pressing it is its own confirmation.

@@ -495,6 +495,9 @@ type settings struct {
 	// DisableAutoSave stops saving changed files a moment after typing stops
 	// (document_autosave.go); auto-save is on by default.
 	DisableAutoSave bool `json:"disableAutoSave,omitempty"`
+	// MarkdownNativePreview draws Markdown files with the native renderer instead of the web
+	// page of Core's HTML (markdown_web.go); the web page is the default.
+	MarkdownNativePreview bool `json:"markdownNativePreview,omitempty"`
 	// EditorTabRows and EditorTabOverflow say how an editor group lays out tabs that do not
 	// fit in one row, as settingswindow.Values does; see App.tabLayout.
 	EditorTabRows     string `json:"editorTabRows,omitempty"`
