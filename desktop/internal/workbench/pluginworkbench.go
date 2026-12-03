@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
@@ -47,6 +48,48 @@ func (w pluginWorkbench) EditorColorDecorationsChanged(root string) {
 		}
 		a.colorProvidersChanged(p)
 	})
+}
+
+// ImportRecentProjects merges dated entries into the application's recent
+// projects list through the same queue, store and publication the window's
+// own history uses. The merge is queued on the window thread; this method
+// waits for its result on the caller's goroutine, so the window thread stays
+// free to run the queued work and deliver the result.
+func (w pluginWorkbench) ImportRecentProjects(ctx context.Context, entries []pluginservice.RecentProjectEntry) (pluginservice.RecentProjectsImportResult, error) {
+	type outcome struct {
+		result core.RecentProjectsResult
+		err    error
+	}
+	done := make(chan outcome, 1)
+	w.app.post(func(a *App) {
+		if err := ctx.Err(); err != nil {
+			done <- outcome{err: err}
+			return
+		}
+		recent := make([]core.RecentProject, 0, len(entries))
+		for _, entry := range entries {
+			recent = append(recent, core.RecentProject{Path: entry.Path, LastOpenedAt: entry.LastOpenedAt})
+		}
+		a.queueRecent(core.ImportRecentEntries(recent), true, func(result core.RecentProjectsResult, err error) {
+			done <- outcome{result: result, err: err}
+		})
+	})
+	select {
+	case o := <-done:
+		if o.err != nil {
+			return pluginservice.RecentProjectsImportResult{}, o.err
+		}
+		added, removed := o.result.Added, o.result.Removed
+		if added == nil {
+			added = []string{}
+		}
+		if removed == nil {
+			removed = []string{}
+		}
+		return pluginservice.RecentProjectsImportResult{Added: added, Removed: removed}, nil
+	case <-ctx.Done():
+		return pluginservice.RecentProjectsImportResult{}, ctx.Err()
+	}
 }
 
 // onWindow runs fn on the window thread and waits for its result.

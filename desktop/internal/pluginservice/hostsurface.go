@@ -153,6 +153,26 @@ type Workbench interface {
 	Prompt(ctx context.Context, request PromptRequest) (*int, error)
 	// OpenExternal opens an http or https address in the system browser.
 	OpenExternal(ctx context.Context, address string) error
+	// ImportRecentProjects merges dated entries into the application's recent
+	// projects list, keeping the newer time of a path already listed, and
+	// answers the paths added and removed. The list is global to the
+	// application, not per workspace.
+	ImportRecentProjects(ctx context.Context, entries []RecentProjectEntry) (RecentProjectsImportResult, error)
+}
+
+// RecentProjectEntry is one dated project entry a migration plugin merges
+// into the recent projects list: a local path and when the source tool last
+// opened it, in Unix milliseconds.
+type RecentProjectEntry struct {
+	Path         string `json:"path"`
+	LastOpenedAt int64  `json:"lastOpenedAt"`
+}
+
+// RecentProjectsImportResult names the paths the merge newly retained and the
+// paths no longer retained after the merge and the capacity.
+type RecentProjectsImportResult struct {
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
 }
 
 // hostFailureOf converts a Workbench error into the failure the backend sees.

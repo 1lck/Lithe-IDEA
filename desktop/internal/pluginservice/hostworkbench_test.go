@@ -31,6 +31,19 @@ type fakeWorkbench struct {
 	sessions   []*fakeTerminal
 	virtual    []VirtualDocument
 	openResult OpenResult
+	imported   [][]RecentProjectEntry
+	importErr  error
+	importRes  RecentProjectsImportResult
+}
+
+func (w *fakeWorkbench) ImportRecentProjects(_ context.Context, entries []RecentProjectEntry) (RecentProjectsImportResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.importErr != nil {
+		return RecentProjectsImportResult{}, w.importErr
+	}
+	w.imported = append(w.imported, entries)
+	return w.importRes, nil
 }
 
 func (w *fakeWorkbench) Documents(context.Context, string) ([]DocumentSummary, error) {

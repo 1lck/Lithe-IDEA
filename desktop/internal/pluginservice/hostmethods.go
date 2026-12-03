@@ -51,6 +51,7 @@ func (s *Service) registerHostServices() error {
 		{methodBuildWatchConfiguration, s.handleBuildWatchConfiguration},
 		{methodGetContext, s.handleGetContext},
 		{methodGetFolders, s.handleGetFolders},
+		{methodRecentProjectsImport, s.handleImportRecentProjects},
 		{methodDisposeSub, s.handleDisposeSubscription},
 		{methodLSNotify, s.handleLanguageServerNotify},
 		{methodLSSetStatus, s.handleLanguageServerSetStatus},

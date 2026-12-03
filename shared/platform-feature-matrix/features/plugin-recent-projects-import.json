@@ -1,0 +1,31 @@
+{
+  "id": "plugin-recent-projects-import",
+  "area": "扩展",
+  "group": "插件宿主能力",
+  "capability": "宿主应答插件的 workspace/recentProjects.importEntries：把带时间的项目条目并入应用最近项目列表",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hostrecentprojects.go",
+      "desktop/internal/pluginservice/hostrecentprojects_test.go",
+      "desktop/internal/pluginservice/hostsurface.go",
+      "desktop/internal/workbench/pluginworkbench.go",
+      "desktop/internal/workbench/pluginworkbench_recent_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hostrecentprojects.go",
+      "desktop/internal/pluginservice/hostrecentprojects_test.go",
+      "desktop/internal/pluginservice/hostsurface.go",
+      "desktop/internal/workbench/pluginworkbench.go",
+      "desktop/internal/workbench/pluginworkbench_recent_test.go"
+    ]
+  },
+  "owner": "Extensions",
+  "verification": "声明 workspace.recentProjects.import 权限的合成插件后端调用 lithe/host/workspace/recentProjects.importEntries：宿主经窗口历史队列合并条目（已列出路径保留较新时间），保存 recent-projects.json 并发布到各窗口，回答 {added, removed}；未声明权限的会话得不到该方法授权，未知顶层字段在到达窗口前被拒绝，窗口存储失败以宿主失败码返回。TestImportRecentProjects* 与 TestPluginImportRecentProjects* 覆盖 handler、授权、合并、取消与欢迎页刷新；真实插件的端到端在插件仓库验证。依赖 Core PR Lithe-IDEA/Lithe-core-rust#269 合入并升级 PINNED_CORE_REVISION 后，旧 pin 的 Core 不转发该方法。",
+  "notes": "通用宿主扩展点，不含任何工具专属知识：来源格式解析在插件。合并/去重/容量复用 Core workspace.recentProjects.reduce 的 importEntries 与窗口既有历史存储链路（queueRecent、文件锁、跨窗口发布）。handler 在调用方 goroutine 等待窗口线程排队的合并结果，不阻塞窗口线程。契约与四语 SDK 在 Core 仓库维护（Core PR #269）。"
+}
