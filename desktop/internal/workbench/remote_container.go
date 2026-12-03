@@ -347,16 +347,3 @@ func (a *App) remoteContainerPage(c ui.C, language i18n.Language) {
 		})
 	})
 }
-
-// remoteContainerFooter declares the buttons under a container's page: Close, and Connect, which
-// lists its folders to choose one.
-func (a *App) remoteContainerFooter(c ui.C, language i18n.Language) {
-	r := &a.remote
-	ui.Spacer(c)
-	if ui.Button(c.Part("close"), i18n.Shared(language, "desktop.remote.close")).Outline().Clicked() {
-		c.After(a.closeRemote)
-	}
-	if ui.Button(c.Part("connect"), i18n.Shared(language, "desktop.remote.connect")).Disabled(!r.connectable()).Clicked() {
-		c.After(func() { a.connectRemote("") })
-	}
-}

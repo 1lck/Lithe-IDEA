@@ -79,11 +79,11 @@ type buildState struct {
 	dispatchingLocalWrite bool
 	dismissedBannerPaths  map[string]bool
 	instances             []buildInstance
-	selected           int
-	pendingSelectID    string
-	projectID          string
-	targetID           string
-	taskID             string
+	selected              int
+	pendingSelectID       string
+	projectID             string
+	targetID              string
+	taskID                string
 
 	// operation is the Build window's one task, model or IDE API build at a time; running are
 	// the applications and services that run, any number at once but one per run key
@@ -843,10 +843,14 @@ func (a *App) loadBuildSystems(p *project) {
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.Manager.Installed()
 		if err != nil {
-			return func(a *App) { a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, err) }
+			return func(a *App) {
+				a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, err)
+			}
 		}
 		if docsErr != nil {
-			return func(a *App) { a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, docsErr) }
+			return func(a *App) {
+				a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, docsErr)
+			}
 		}
 		if canonicalRoot == "" {
 			if resolved, rerr := filepath.EvalSymlinks(workspaceRoot); rerr == nil {

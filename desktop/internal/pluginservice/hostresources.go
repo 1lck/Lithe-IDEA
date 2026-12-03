@@ -116,11 +116,6 @@ func (r *hostResources) releaseContext(contextID string) {
 	r.releaseWhere(func(resource *hostResource) bool { return resource.contextID != "" && resource.contextID == contextID })
 }
 
-// releasePlugin releases everything one plugin holds, for disable and update.
-func (r *hostResources) releasePlugin(pluginID string) {
-	r.releaseWhere(func(resource *hostResource) bool { return resource.pluginID == pluginID })
-}
-
 type disposeParams struct {
 	SubscriptionID string `json:"subscriptionID"`
 }

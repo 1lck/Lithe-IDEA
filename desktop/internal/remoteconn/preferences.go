@@ -14,7 +14,7 @@ import (
 // They are machine-local and owned by this machine's user: created on the first change, holding
 // only the values the user changed, and only ever replaced whole, atomically, against the bytes
 // they were read from. They are never written to a host, a workspace, the app bundle or the
-// installation directory, so they do not affect code signing or Sparkle delta updates, and they
+// installation directory, so they do not affect code signing or update patches, and they
 // are not copied across worktrees. They hold no secret, only the SSH program's path, the
 // reconnect limit and what closing a window does to the host's programs.
 

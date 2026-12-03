@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"unicode"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -251,8 +252,9 @@ func ForDirectoryMark(mark DirectoryMark, dark bool) gfx.Icon {
 	return iconForKind(iconKind, dark)
 }
 
-// ForDirectoryIconName returns the vector icon for a Core-resolved directory icon name,
-// falling back to the ordinary folder icon when unknown.
+// ForDirectoryIconName returns the vector icon for a Core-resolved directory icon name: a
+// directory role's own folder icon, or the glyph of one of the icons a custom directory type
+// can choose. An unknown name is the ordinary folder icon.
 func ForDirectoryIconName(name string, dark bool) gfx.Icon {
 	switch name {
 	case "sources":
@@ -265,6 +267,18 @@ func ForDirectoryIconName(name string, dark bool) gfx.Icon {
 		return ForDirectoryMark(MarkModule, dark)
 	case "package":
 		return ForDirectoryMark(MarkPackage, dark)
+	case "tests":
+		return icons.Bug
+	case "generated", "gear":
+		return icons.Settings
+	case "star":
+		return icons.Sparkles
+	case "book":
+		return icons.FileText
+	case "archive":
+		return icons.Archive
+	case "database":
+		return icons.Server
 	default:
 		return iconForKind(kindFolder, dark)
 	}

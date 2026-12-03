@@ -19,9 +19,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -666,28 +664,6 @@ func (a *App) changeIndexingRules(p *project, reduce func(context.Context, json.
 			}
 		}
 	})
-}
-
-// directoryIcon maps a Core-resolved icon identifier to a vector icon.
-func directoryIcon(name string, dark bool) gfx.Icon {
-	switch name {
-	case "sources", "resources", "excluded", "module", "package":
-		return fileicons.ForDirectoryIconName(name, dark)
-	case "tests":
-		return icons.Bug
-	case "generated", "gear":
-		return icons.Settings
-	case "star":
-		return icons.Sparkles
-	case "book":
-		return icons.FileText
-	case "archive":
-		return icons.Archive
-	case "database":
-		return icons.Server
-	default:
-		return fileicons.ForDirectoryIconName("folder", dark)
-	}
 }
 
 // parseHexColor parses a #rrggbb string into a gfx.Color with the given alpha (0..255).

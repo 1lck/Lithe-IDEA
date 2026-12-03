@@ -22,12 +22,12 @@ var (
 )
 
 const (
-	searchResultHeight = 24
-	searchMaxResults   = 200
-	searchDebounce     = 250 * time.Millisecond
-	searchTimeout      = 30 * time.Second
-	searchEventLimit      = 4096
-	searchUpdateLimit     = 512
+	searchResultHeight      = 24
+	searchMaxResults        = 200
+	searchDebounce          = 250 * time.Millisecond
+	searchTimeout           = 30 * time.Second
+	searchEventLimit        = 4096
+	searchUpdateLimit       = 512
 	searchSelectionMaxBytes = 4096
 )
 

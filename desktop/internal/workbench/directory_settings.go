@@ -12,6 +12,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/vivaui/viva/gfx"
@@ -54,7 +55,7 @@ func (a *App) directoryIconFor(p *project, name string) gfx.Icon {
 			}
 		}
 	}
-	return directoryIcon(name, a.colors.Dark)
+	return fileicons.ForDirectoryIconName(name, a.colors.Dark)
 }
 
 // appDirectoryMarks bridges the settings window's Directory Marks & Colors page to the active

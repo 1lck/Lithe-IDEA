@@ -85,7 +85,7 @@ body:
     id: environment
     attributes:
       label: Environment / 环境信息
-      description: Include relevant JDK, Maven, JDT LS, Rust, WebView2, or Tauri versions. / 请填写相关的 JDK、Maven、JDT LS、Rust、WebView2 或 Tauri 版本。
+      description: Include relevant JDK, Maven, JDT LS, Rust, or WebView2 versions. / 请填写相关的 JDK、Maven、JDT LS、Rust 或 WebView2 版本。
       placeholder: |
         JDK:
         Maven:

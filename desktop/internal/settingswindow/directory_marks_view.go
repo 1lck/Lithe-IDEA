@@ -159,27 +159,6 @@ func builtinDirectoryTypes(language i18n.Language) []core.CustomDirectoryType {
 	}
 }
 
-func settingsDirVectorIcon(name string, dark bool) gfx.Icon {
-	switch name {
-	case "sources", "resources", "excluded", "module", "package":
-		return fileicons.ForDirectoryIconName(name, dark)
-	case "tests":
-		return icons.Bug
-	case "generated", "gear":
-		return icons.Settings
-	case "star":
-		return icons.Sparkles
-	case "book":
-		return icons.FileText
-	case "archive":
-		return icons.Archive
-	case "database":
-		return icons.Server
-	default:
-		return fileicons.ForDirectoryIconName("folder", dark)
-	}
-}
-
 func parseDirHexColor(hexStr string, alpha float32) (gfx.Color, bool) {
 	if len(hexStr) != 7 || hexStr[0] != '#' {
 		return gfx.Color{}, false
@@ -324,15 +303,6 @@ func (d *directoryMarksDraft) findSelectedType(language i18n.Language) (core.Cus
 	}
 	builtins := builtinDirectoryTypes(language)
 	return builtins[0], false
-}
-
-func (d *directoryMarksDraft) iconDisplayName(id string) string {
-	for _, ci := range d.working.CustomIcons {
-		if ci.ID == id {
-			return ci.Name
-		}
-	}
-	return id
 }
 
 func (d *directoryMarksDraft) isCustomIcon(id string) bool {
@@ -568,7 +538,7 @@ func (w *window) directoryMarksPage(c ui.C) {
 						iconColor = parsed
 					}
 					ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-						ui.Icon(c, settingsDirVectorIcon(selected.Icon, dark)).Size(18, 18).Color(iconColor).Shrink(0)
+						ui.Icon(c, fileicons.ForDirectoryIconName(selected.Icon, dark)).Size(18, 18).Color(iconColor).Shrink(0)
 						ui.Text(c, selected.Name).FontSize(13.5).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis().Shrink(1)
 						badgeLabel := i18n.Shared(language, "desktop.directoryMarks.settings.badgeBuiltin")
 						if isCustom {
@@ -769,7 +739,7 @@ func (w *window) dirTypeListRow(c ui.C, d *directoryMarksDraft, item core.Custom
 		d.syncTypeFields(language)
 	}
 	btn.Children(func() {
-		ui.Icon(c, settingsDirVectorIcon(item.Icon, dark)).Size(14, 14).Color(iconColor).Shrink(0)
+		ui.Icon(c, fileicons.ForDirectoryIconName(item.Icon, dark)).Size(14, 14).Color(iconColor).Shrink(0)
 		ui.Text(c, label).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 		if item.Tag != "" {
 			ui.Row(c).Shrink(0).PadSides(1, 5, 1, 5).Radius(3).Background(tagBg).Children(func() {
@@ -794,7 +764,7 @@ func (w *window) dirIconTile(c ui.C, iconName string, active bool, activeColor g
 		tint = activeColor
 	}
 	btn.Children(func() {
-		ui.Icon(c, settingsDirVectorIcon(iconName, dark)).Size(15, 15).Color(tint)
+		ui.Icon(c, fileicons.ForDirectoryIconName(iconName, dark)).Size(15, 15).Color(tint)
 	})
 }
 
@@ -822,7 +792,7 @@ func (w *window) dirLivePreview(c ui.C, ct core.CustomDirectoryType, dark bool) 
 			if hasColor {
 				icTint = accent
 			}
-			ui.Icon(c, settingsDirVectorIcon(ct.Icon, dark)).Size(14, 14).Color(icTint).Shrink(0)
+			ui.Icon(c, fileicons.ForDirectoryIconName(ct.Icon, dark)).Size(14, 14).Color(icTint).Shrink(0)
 			nameCol := w.pal.text
 			if ct.ExcludeIndexing {
 				nameCol = w.bp.faint
@@ -932,7 +902,7 @@ func (w *window) directoryIconPicker(c ui.C, d *directoryMarksDraft, ct *core.Cu
 						if active {
 							icTint = accent
 						}
-						ui.Icon(c, settingsDirVectorIcon(id, dark)).Size(13, 13).Color(icTint).Shrink(0)
+						ui.Icon(c, fileicons.ForDirectoryIconName(id, dark)).Size(13, 13).Color(icTint).Shrink(0)
 						ui.Text(c, opt.label).FontSize(11.5).Color(w.pal.text).Shrink(0)
 					})
 				}

@@ -252,14 +252,9 @@ func (conversation *agentConversation) installResumedTranscript(next *agents.Tra
 	conversation.expandedDiff = nil
 }
 
-// resumeSessionRecord routes a historical conversation to its recorded project, just as the
-// management window does. A record without a directory uses the project already shown.
-func (a *App) resumeSessionRecord(p *project, session agents.RecordedSession) {
-	a.resumeSessionRecordIn(p, session, false)
-}
-
-// resumeSessionRecordIn routes a historical conversation to its recorded project, opening it in
-// an editor tab when inEditor is set.
+// resumeSessionRecordIn routes a historical conversation to its recorded project, just as the
+// management window does, opening it in an editor tab when inEditor is set. A record without a
+// directory uses the project already shown.
 func (a *App) resumeSessionRecordIn(p *project, session agents.RecordedSession, inEditor bool) {
 	a.resumeSession(p, aiwindow.Resume{
 		PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID,
@@ -267,7 +262,7 @@ func (a *App) resumeSessionRecordIn(p *project, session agents.RecordedSession, 
 	})
 }
 
-// resumeSessionWith resumes session as resumeSessionRecord does, and sends prompt as the
+// resumeSessionWith resumes session as resumeSessionRecordIn does, and sends prompt as the
 // conversation's next turn once it takes one, unless prompt is empty.
 func (a *App) resumeSessionWith(p *project, session agents.RecordedSession, prompt string) {
 	a.resumeSession(p, aiwindow.Resume{PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID, Cwd: session.Cwd, Prompt: prompt})

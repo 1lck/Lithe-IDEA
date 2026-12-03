@@ -69,7 +69,7 @@ type commandRecord struct {
 //
 // The plugin root is in Application Support or %LOCALAPPDATA%, never in the app
 // bundle or the installation directory, so none of this changes the code
-// signature or the Sparkle delta base. Installations outlive plugin updates: an
+// signature or the base of an update patch. Installations outlive plugin updates: an
 // update replaces the package, not its state.
 type CommandStore struct {
 	// State is the plugin root's state directory, <root>/.state.

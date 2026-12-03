@@ -78,9 +78,6 @@ const (
 	visibleSemanticRows = 10
 	// maxHoverBytes bounds the hover text the window keeps and paints.
 	maxHoverBytes = 8 * 1024
-	// maxSemanticPending bounds outstanding semantic operations. One per
-	// operation kind is enough; a newer request cancels the older one.
-	maxSemanticPending = 3
 
 	semanticDefinitionWidth = float32(480)
 	semanticRowHeight       = float32(24)

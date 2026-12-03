@@ -18,11 +18,6 @@ import (
 // area with the message and the commit buttons. A review the plan asks for opens as a dialog
 // over the window. The state and the actions are in commit.go; commit_page.go hosts the page.
 
-const (
-	commitButtonRefresh = iota
-	commitButtonStageAll
-)
-
 // commitReviewHeight is the most the steps of a review take before they scroll.
 const commitReviewHeight = 320
 

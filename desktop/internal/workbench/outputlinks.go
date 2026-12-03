@@ -45,12 +45,6 @@ type outputLinkWant struct{ scope, line string }
 
 func outputLinkKey(scope, line string) string { return scope + "\x00" + line }
 
-// reloadOutputLinks drops the matchers and answers, for after the plugin set or a
-// run's plugin changed.
-func (p *project) reloadOutputLinks() {
-	p.links = outputLinkState{}
-}
-
 // outputLinksFor returns the links of one console line, or none while the
 // answer is still being asked for. It runs while the panel is drawn and never
 // blocks: a line without an answer is queued and the panel redraws when it

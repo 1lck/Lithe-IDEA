@@ -2,7 +2,7 @@
 // macOS app bundle or the Windows installation folder.
 //
 // That package is part of the release baseline. Its exact bytes carry the code signature, and
-// Sparkle builds each differential update against them, so a file written, created, moved or
+// each release builds its update patch against them, so a file written, created, moved or
 // removed there at run time breaks the signature and turns the next update into a full download.
 // Everything here is therefore read-only. Executable returns the running executable so another
 // client can be started from it; it is never a place to write. Caches, indexes, logs, downloads

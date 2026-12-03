@@ -34,7 +34,7 @@ const (
 //
 // Lifecycle and ownership: the Settings window's icon reads create and refresh the files; nothing
 // else reads them. They are never part of the installed package, so they change neither the code
-// signature nor a Sparkle delta, and the system or the user may delete the directory at any time:
+// signature nor the base of an update patch, and the system or the user may delete the directory at any time:
 // a missing file is just a cache miss. The zero value is a disabled cache.
 type IconCache struct {
 	directory string

@@ -589,10 +589,8 @@ func (a *App) remoteFooter(c ui.C, language i18n.Language) {
 	entry := r.entry(r.selected)
 	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
 		switch {
-		case r.wsl.selected != "":
-			a.remoteWSLFooter(c, language)
-		case r.containers.selected != nil:
-			a.remoteContainerFooter(c, language)
+		case r.wsl.selected != "", r.containers.selected != nil:
+			a.remoteEnvironmentFooter(c, language)
 		case r.editing:
 			a.remoteFormFooter(c, language, entry)
 		case entry != nil && r.confirmDelete:
