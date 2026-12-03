@@ -572,7 +572,7 @@ func TestEditorBannerForUnlinkedBuildFile(t *testing.T) {
 }
 
 func TestBackToBackFolderRenamesRelocateBothWithoutDropping(t *testing.T) {
-	h, p, _, _ := openLinkedRootsProject(t, "groupA/sub/fixture.build", "groupB/sub/fixture.build")
+	h, p, _, _ := openLinkedRootsProject(t, "fixture.build", "groupA/sub/fixture.build", "groupB/sub/fixture.build")
 	h.app.post(func(a *App) {
 		a.applyBuildLinkedRootEdits(p, []buildLinkEdit{
 			{systemID: "fixture-linked", displayName: "Fixture Build", root: "groupA/sub", action: core.BuildLinkedRootsActionLink},
@@ -580,7 +580,9 @@ func TestBackToBackFolderRenamesRelocateBothWithoutDropping(t *testing.T) {
 		}, nil)
 	})
 	awaitStateWithin(t, h, 10*time.Second, "two group roots linked", func() bool {
-		return !p.build.loading && !p.build.optionSaving && len(p.build.instances) == 2
+		return !p.build.loading && !p.build.optionSaving &&
+			slices.Equal(p.build.localLinkedRoots["fixture-linked"], []string{"groupA/sub", "groupB/sub"}) &&
+			len(p.build.instances) == 3
 	})
 
 	h.app.post(func(a *App) {
@@ -594,8 +596,8 @@ func TestBackToBackFolderRenamesRelocateBothWithoutDropping(t *testing.T) {
 		if !slices.Equal(p.build.localLinkedRoots["fixture-linked"], []string{"renamedA/sub", "renamedB/sub"}) {
 			return false
 		}
-		return len(p.build.instances) == 2 &&
-			p.build.instances[0].Root == "renamedA/sub" &&
-			p.build.instances[1].Root == "renamedB/sub"
+		return len(p.build.instances) == 3 &&
+			p.build.instances[1].Root == "renamedA/sub" &&
+			p.build.instances[2].Root == "renamedB/sub"
 	})
 }

@@ -408,8 +408,8 @@ func (a *App) applyBuildLinkedRootEdits(p *project, edits []buildLinkEdit, onDon
 			if err == nil {
 				err = a.storeBuildLocalOptions(workspaceRoot, local)
 			}
-			a.finishBuildLocalWrite(p)
 			if err != nil {
+				a.finishBuildLocalWrite(p)
 				a.reportLinkedRootFailure(failedName, failedAction, err)
 				if onDone != nil {
 					onDone(err)
@@ -439,6 +439,7 @@ func (a *App) applyBuildLinkedRootEdits(p *project, edits []buildLinkEdit, onDon
 			if onDone != nil {
 				onDone(nil)
 			}
+			a.finishBuildLocalWrite(p)
 		}
 	})
 }
@@ -528,8 +529,8 @@ func (a *App) relocateBuildLinkedRootsBatch(p *project, moves []buildRootMove) {
 			if relocateErr == nil && changed {
 				relocateErr = a.storeBuildLocalOptions(workspaceRoot, local)
 			}
-			a.finishBuildLocalWrite(p)
 			if relocateErr != nil {
+				a.finishBuildLocalWrite(p)
 				safeErr := documentLogError(relocateErr)
 				a.operationFailed("build_relocate_linked_roots", safeErr)
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.build.relocateLinkedRootsFailed", map[string]string{
@@ -537,14 +538,14 @@ func (a *App) relocateBuildLinkedRootsBatch(p *project, moves []buildRootMove) {
 				}))
 				return
 			}
-			if !changed {
-				return
+			if changed {
+				p.build.linkedRoots = merged
+				p.build.localLinkedRoots = localRoots
+				p.build.teamLinkedRoots = teamRoots
+				p.reloadBuildDependencies()
+				a.requestBuildReload(p)
 			}
-			p.build.linkedRoots = merged
-			p.build.localLinkedRoots = localRoots
-			p.build.teamLinkedRoots = teamRoots
-			p.reloadBuildDependencies()
-			a.requestBuildReload(p)
+			a.finishBuildLocalWrite(p)
 		}
 	})
 }
