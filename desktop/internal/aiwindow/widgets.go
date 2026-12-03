@@ -453,17 +453,8 @@ func (w *window) skeleton(c ui.C, count int, height float32) {
 	})
 }
 
-// agentName is the name of the catalog's agent of key, or the agent's ID when the catalog no
-// longer has it.
-func (w *window) agentName(key string) string {
-	if agent, ok := w.model.agent(key); ok && agent.Name != "" {
-		return agent.Name
-	}
-	if _, id, ok := strings.Cut(key, "/"); ok {
-		return id
-	}
-	return key
-}
+// agentName is the name of the agent of key, as Model.agentName finds it.
+func (w *window) agentName(key string) string { return w.model.agentName(key) }
 
 // agentIcon draws the icon of the agent of key at size, or the generic agent icon.
 func (w *window) agentIcon(c ui.C, key string, size float32) {

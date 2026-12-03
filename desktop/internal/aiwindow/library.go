@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/ui"
 )
 
 // libraryTab is a tab of the Library page.
@@ -65,10 +66,21 @@ type libraryModel struct {
 	foundOpen [libraryHooks + 1]bool
 	// filter narrows and orders the items of the servers, skills and hooks tabs.
 	filter libraryFilter
+	// toasts are the toasts of changes that succeeded and wait for the next read of the library.
+	toasts []writtenToast
 
 	server  serverDialog
 	hook    hookDialog
 	confirm confirmDialog
+}
+
+// writtenToast is the toast of a change that waits for the next read of the library, which says
+// whether the change was the first to touch the files of an agent. unbacked are the agents of the
+// library that had no backup when the change ended: one that has a backup in the next read was
+// changed for the first time, and the toast says its original is backed up.
+type writtenToast struct {
+	title    string
+	unbacked []string
 }
 
 // instructionsDraft is the instructions the user edits: the sets, the active one, and each
@@ -305,19 +317,59 @@ func (m *Model) loadLibrary() {
 	load(m, &l.seq, "agentLibrary.read", read, func(view agents.LibraryView, err error) {
 		dirty := l.dirty()
 		l.finish(err)
-		if err != nil {
-			return
+		if err == nil {
+			l.view = view
+			if !dirty {
+				l.draft = draftOf(view.Library.Instructions)
+			}
 		}
-		l.view = view
-		if !dirty {
-			l.draft = draftOf(view.Library.Instructions)
-		}
+		m.showLibraryToasts(err == nil)
 	})
 }
 
+// libraryWritten says, in a toast, that a change of the library or of agents' files was written.
+// The toast waits for the next read of the library: Core backs up an agent's files before the
+// first change to them, and the read tells which agents have a backup now.
+func (m *Model) libraryWritten(title string) {
+	l := &m.library
+	toast := writtenToast{title: title}
+	for _, agent := range l.view.Agents {
+		if agent.MayConfigure && agent.Backup == nil {
+			toast.unbacked = append(toast.unbacked, agent.Agent)
+		}
+	}
+	l.toasts = append(l.toasts, toast)
+}
+
+// showLibraryToasts shows the toasts that waited for a read of the library, which ended well when
+// read. A toast says the original is backed up when an agent without a backup before its change
+// has one in the library as read.
+func (m *Model) showLibraryToasts(read bool) {
+	l := &m.library
+	for _, toast := range l.toasts {
+		body := ""
+		if read && l.firstBackup(toast.unbacked) {
+			body = i18n.Shared(m.lang(), "desktop.aiWindow.providers.backedUp")
+		}
+		m.toaster.Show(toast.title, body, ui.ToastSuccess)
+	}
+	l.toasts = nil
+}
+
+// firstBackup says one of the agents of keys has a backup in the library as last read.
+func (l *libraryModel) firstBackup(keys []string) bool {
+	for _, key := range keys {
+		if agent, ok := l.libraryAgent(key); ok && agent.Backup != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // change runs work, a change of the library or of agents' files, in the background with items
-// marked busy, then reads the library again. A failure shows its code over the page; done, when
-// not nil, sees how the change ended.
+// marked busy, then reads the library again, and the providers when they were read: their plugins
+// read some of the files the change wrote, and the agents' backups are the same in both. A failure
+// shows its code over the page; done, when not nil, sees how the change ended.
 func (m *Model) change(operation string, items []string, work func(context.Context, Source) error, done func(error)) {
 	l := &m.library
 	for _, item := range items {
@@ -343,6 +395,7 @@ func (m *Model) change(operation string, items []string, work func(context.Conte
 				done(err)
 			}
 			m.loadLibrary()
+			m.rereadProviders()
 		})
 	})
 }
@@ -355,7 +408,7 @@ func (m *Model) apply(agent, item string, change agents.LibraryChange) {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.apply")
-			m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.libraryAgentName(agent)}))
+			m.libraryWritten(i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)}))
 		}
 	})
 }
@@ -369,7 +422,7 @@ func (m *Model) applyAll(item string, changes []agentChange) {
 	}
 	names := make([]string, len(changes))
 	for i, change := range changes {
-		names[i] = m.libraryAgentName(change.agent)
+		names[i] = m.agentName(change.agent)
 	}
 	m.change("agentLibrary.apply", []string{item}, func(ctx context.Context, source Source) error {
 		for _, change := range changes {
@@ -381,7 +434,7 @@ func (m *Model) applyAll(item string, changes []agentChange) {
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.applyAll")
-			m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{
+			m.libraryWritten(i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{
 				"agents": strings.Join(names, i18n.Shared(m.lang(), "desktop.aiWindow.library.separator")),
 			}))
 		}
@@ -478,29 +531,14 @@ func (m *Model) allOn(category itemCategory, states map[string]string) bool {
 	return some
 }
 
-// libraryAgentName is the name of the agent of key: the catalog's, else the one Core answered with
-// the library, else its ID.
-func (m *Model) libraryAgentName(key string) string {
-	if agent, ok := m.agent(key); ok && agent.Name != "" {
-		return agent.Name
-	}
-	if agent, ok := m.library.libraryAgent(key); ok && agent.DisplayName != "" {
-		return agent.DisplayName
-	}
-	if _, id, ok := strings.Cut(key, "/"); ok {
-		return id
-	}
-	return key
-}
-
 // savedToast says the library was saved.
 func (m *Model) savedToast() {
-	m.written(i18n.Shared(m.lang(), "desktop.aiWindow.toast.saved"))
+	m.libraryWritten(i18n.Shared(m.lang(), "desktop.aiWindow.toast.saved"))
 }
 
 // removedToast says an item left the library.
 func (m *Model) removedToast() {
-	m.written(i18n.Shared(m.lang(), "desktop.aiWindow.toast.removed"))
+	m.libraryWritten(i18n.Shared(m.lang(), "desktop.aiWindow.toast.removed"))
 }
 
 // ask opens the confirmation dialog, which runs run once the user confirms.

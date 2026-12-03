@@ -80,12 +80,20 @@ func pageScenarios() []pageScenario {
 		// Core keeps the configuration from before Lithe changed it: Alpha's as Lithe left it, Beta's
 		// changed again since.
 		{id: "providers-backup", page: PageProviders, captured: true, setUp: withBackups},
-		{id: "providers-restore-confirm", page: PageProviders, setUp: func(m *Model) {
+		{id: "providers-restore-confirm", page: PageProviders, captured: true, setUp: func(m *Model) {
 			withBackups(m)
 			m.wait()
-			m.askRestoreProviders(betaKey)
+			m.askRestoreConfiguration(betaKey)
 		}},
 		{id: "agents-backup", page: PageAgents, captured: true, setUp: withBackups},
+		// Gamma declares no providers, so only the library's read tells of its backup, which the
+		// Agents page shows with a restore all the same.
+		{id: "agents-backup-library-only", page: PageAgents, captured: true, setUp: withLibraryOnlyBackup},
+		{id: "agents-restore-library-only-confirm", page: PageAgents, captured: true, setUp: func(m *Model) {
+			withLibraryOnlyBackup(m)
+			m.wait()
+			m.askRestoreConfiguration(gammaKey)
+		}},
 		// The dialog of a provider with a key, and of one Lithe keeps with its model.
 		{id: "providers-key-dialog", page: PageProviders, captured: true, setUp: func(m *Model) {
 			m.wait()
@@ -132,6 +140,14 @@ func pageScenarios() []pageScenario {
 		{id: "library-toast", page: PageLibrary, setUp: func(m *Model) {
 			m.showLibraryTab(libraryServers)
 			m.written("Written to Alpha Agent")
+		}},
+		// The first change the library makes to Gamma's files: Core backs them up, and the toast
+		// says the original can be restored.
+		{id: "library-backed-up", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			withLibraryOnlyAgent(m)
+			m.wait()
+			m.apply(gammaKey, "server:docs-search", agents.LibraryChange{Category: "mcpServers", Op: "put", Name: "docs-search"})
 		}},
 		{id: "library-servers-filtered", page: PageLibrary, captured: true, setUp: func(m *Model) {
 			m.showLibraryTab(libraryServers)
@@ -216,11 +232,26 @@ func pageScenarios() []pageScenario {
 func withBackups(m *Model) {
 	source := m.opts.Source.(*fakeSource)
 	source.mu.Lock()
-	source.setBackup(alphaKey, func(backup **agents.ProviderBackup) {
-		*backup = &agents.ProviderBackup{SavedAtMs: ago(26 * time.Hour)}
+	source.setBackup(alphaKey, func(backup **agents.ConfigBackup) {
+		*backup = &agents.ConfigBackup{SavedAtMs: ago(26 * time.Hour)}
 	})
-	source.setBackup(betaKey, func(backup **agents.ProviderBackup) {
-		*backup = &agents.ProviderBackup{SavedAtMs: ago(3 * time.Hour), ModifiedSince: true}
+	source.setBackup(betaKey, func(backup **agents.ConfigBackup) {
+		*backup = &agents.ConfigBackup{SavedAtMs: ago(3 * time.Hour), ModifiedSince: true}
+	})
+	source.mu.Unlock()
+	m.refresh()
+}
+
+// withLibraryOnlyBackup is withBackups with Gamma, an agent without providers, whose files the
+// library changed a few hours ago.
+func withLibraryOnlyBackup(m *Model) {
+	withBackups(m)
+	m.wait()
+	withLibraryOnlyAgent(m)
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	source.setBackup(gammaKey, func(backup **agents.ConfigBackup) {
+		*backup = &agents.ConfigBackup{SavedAtMs: ago(5 * time.Hour)}
 	})
 	source.mu.Unlock()
 	m.refresh()

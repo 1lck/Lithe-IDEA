@@ -1869,7 +1869,7 @@
     },
     {
       "id": "desktop.aiWindow.providers.backedUp",
-      "description": "Toast body after the first change Lithe made to a configuration",
+      "description": "Toast body after the first change Lithe made to an agent's files, through the providers or the library",
       "platforms": [
         "desktop"
       ]
@@ -2357,14 +2357,14 @@
     },
     {
       "id": "desktop.aiWindow.providers.restoreText",
-      "description": "Confirmation text of a restore",
+      "description": "Confirmation text of a restore: names the files it puts back, the instruction file and the configuration that holds the MCP servers, hooks and providers",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.aiWindow.providers.restoreTextModified",
-      "description": "Confirmation text of a restore when the configuration changed again after Lithe wrote it",
+      "description": "Confirmation text of a restore when a backed-up file changed again after Lithe wrote it",
       "platforms": [
         "desktop"
       ]
@@ -4230,8 +4230,8 @@
       "desktop.aiWindow.providers.removeText": "It is removed from the configuration file of {agent}.",
       "desktop.aiWindow.providers.removeTitle": "Remove {name}?",
       "desktop.aiWindow.providers.restore": "Restore Original",
-      "desktop.aiWindow.providers.restoreText": "The configuration goes back to what it was before Lithe first changed it. The changes Lithe made are undone.",
-      "desktop.aiWindow.providers.restoreTextModified": "The configuration was changed again after Lithe changed it. Restoring replaces those changes with the original configuration; the current content is kept in another backup.",
+      "desktop.aiWindow.providers.restoreText": "The agent's instruction file, and the configuration that holds its MCP servers, hooks and providers, go back to what they were before Lithe first changed them. Everything Lithe wrote to them is undone.",
+      "desktop.aiWindow.providers.restoreTextModified": "Some of the agent's files were changed again after Lithe changed them. Restoring replaces those changes with the original files (the instruction file, and the configuration that holds its MCP servers, hooks and providers); the current content is kept in another backup.",
       "desktop.aiWindow.providers.restoreTitle": "Restore the original configuration of {agent}?",
       "desktop.aiWindow.providers.restored": "Restored the original configuration of {agent}",
       "desktop.aiWindow.providers.savedOnly": "Saved, not in effect",
@@ -4744,8 +4744,8 @@
       "desktop.aiWindow.providers.removeText": "将从 {agent} 的配置文件中移除。",
       "desktop.aiWindow.providers.removeTitle": "移除 {name}？",
       "desktop.aiWindow.providers.restore": "恢复原配置",
-      "desktop.aiWindow.providers.restoreText": "配置会回到 Lithe 第一次修改之前的样子，Lithe 做过的修改都会撤销。",
-      "desktop.aiWindow.providers.restoreTextModified": "配置在 Lithe 修改之后又被改过，恢复会用原配置替换它们（当前内容会另存一份备份）。",
+      "desktop.aiWindow.providers.restoreText": "Agent 的指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件，会恢复到 Lithe 第一次修改之前的样子，Lithe 写入的内容都会撤销。",
+      "desktop.aiWindow.providers.restoreTextModified": "Agent 的部分文件在 Lithe 修改之后又被改过。恢复会用原文件替换这些修改（指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件），当前内容会另存一份备份。",
       "desktop.aiWindow.providers.restoreTitle": "恢复 {agent} 的原配置？",
       "desktop.aiWindow.providers.restored": "已恢复 {agent} 的原配置",
       "desktop.aiWindow.providers.savedOnly": "已保存，未生效",

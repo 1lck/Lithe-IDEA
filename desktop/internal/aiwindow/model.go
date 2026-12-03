@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -289,6 +290,24 @@ func (m *Model) agent(key string) (Agent, bool) {
 		}
 	}
 	return Agent{}, false
+}
+
+// agentName is the name of the agent of key: the catalog's, else the one Core answered with the
+// library or the providers, else its ID.
+func (m *Model) agentName(key string) string {
+	if agent, ok := m.agent(key); ok && agent.Name != "" {
+		return agent.Name
+	}
+	if agent, ok := m.library.libraryAgent(key); ok && agent.DisplayName != "" {
+		return agent.DisplayName
+	}
+	if agent, ok := m.providers.providersAgent(key); ok && agent.DisplayName != "" {
+		return agent.DisplayName
+	}
+	if _, id, ok := strings.Cut(key, "/"); ok {
+		return id
+	}
+	return key
 }
 
 // refusalCode is the shape of a refusal code in an error's details: a command family and a code,

@@ -46,7 +46,7 @@ func TestCallsSendsTheFiltersAndKeepsUnrecordedCountsApart(t *testing.T) {
 }
 
 func TestLibraryCommandsCarryWhatCoreTakes(t *testing.T) {
-	const view = `{"revision":"r1","library":{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs-server","args":["--stdio"]}],"hooks":[{"id":"fmt","event":"PostToolUse","matcher":"Edit","command":"fmt"}],"instructions":{"sets":[{"id":"base","name":"Base","text":"Be brief."}],"active":"base","agents":{"dev.lithe.test.agent/sample":{"enabled":true,"extra":"More."}}}},"skills":[{"name":"review","agents":{"dev.lithe.test.agent/sample":"on"}}],"states":{"mcpServers":{"docs":{"dev.lithe.test.agent/sample":"conflict"}},"hooks":{"fmt":{"dev.lithe.test.agent/sample":"unsupported"}}},"agents":[{"agent":"dev.lithe.test.agent/sample","pluginID":"dev.lithe.test.agent","agentID":"sample","displayName":"Sample","mayConfigure":true,"editable":true,"instructions":{"path":"/h/.sample/RULES.md","state":"other"},"skills":{"path":"/h/.sample/skills","items":[{"name":"own","kind":"own"}]},"mcpServers":[{"name":"remote","transport":"http","url":"https://example.test/mcp","headerNames":["Authorization"],"origin":"user","inLibrary":false}],"hookEvents":["PostToolUse"],"targets":{"mcpServers":true,"hooks":false}}]}`
+	const view = `{"revision":"r1","library":{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs-server","args":["--stdio"]}],"hooks":[{"id":"fmt","event":"PostToolUse","matcher":"Edit","command":"fmt"}],"instructions":{"sets":[{"id":"base","name":"Base","text":"Be brief."}],"active":"base","agents":{"dev.lithe.test.agent/sample":{"enabled":true,"extra":"More."}}}},"skills":[{"name":"review","agents":{"dev.lithe.test.agent/sample":"on"}}],"states":{"mcpServers":{"docs":{"dev.lithe.test.agent/sample":"conflict"}},"hooks":{"fmt":{"dev.lithe.test.agent/sample":"unsupported"}}},"agents":[{"agent":"dev.lithe.test.agent/sample","pluginID":"dev.lithe.test.agent","agentID":"sample","displayName":"Sample","mayConfigure":true,"editable":true,"backup":{"savedAtMs":1764633600000,"modifiedSince":true},"instructions":{"path":"/h/.sample/RULES.md","state":"other"},"skills":{"path":"/h/.sample/skills","items":[{"name":"own","kind":"own"}]},"mcpServers":[{"name":"remote","transport":"http","url":"https://example.test/mcp","headerNames":["Authorization"],"origin":"user","inLibrary":false}],"hookEvents":["PostToolUse"],"targets":{"mcpServers":true,"hooks":false}},{"agent":"dev.lithe.test.agent/plain","pluginID":"dev.lithe.test.agent","agentID":"plain","displayName":"Plain","mayConfigure":true,"editable":true,"instructions":{"path":"/h/.plain/RULES.md","state":"absent"}}]}`
 	core := &fakeCore{answers: map[string]string{
 		"agentLibrary.read":        view,
 		"agentLibrary.save":        `{"revision":"r2"}`,
@@ -78,6 +78,14 @@ func TestLibraryCommandsCarryWhatCoreTakes(t *testing.T) {
 	if read.Revision != "r1" || read.States.MCPServers["docs"][agent.Agent] != ItemConflict || agent.Instructions.State != "other" ||
 		agent.MCPServers[0].HeaderNames[0] != "Authorization" || agent.Targets.Hooks || read.Skills[0].Agents[agent.Agent] != ItemOn {
 		t.Fatalf("view = %+v", read)
+	}
+	// An agent's backup is what Core keeps of the files the library and the providers changed; an
+	// agent whose files Lithe did not change has none.
+	if agent.Backup == nil || agent.Backup.SavedAtMs != 1764633600000 || !agent.Backup.ModifiedSince {
+		t.Fatalf("sample's backup = %+v", agent.Backup)
+	}
+	if plain := read.Agents[1]; plain.Backup != nil {
+		t.Fatalf("plain's backup = %+v", plain.Backup)
 	}
 
 	// Core refuses a field it does not know, so a save sends back exactly the library it read.
@@ -214,7 +222,7 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 	// A restore sends discardLaterChanges only when the later changes may go, so that a Core
 	// refuses one over changes the user did not see.
 	for _, discard := range []bool{false, true} {
-		if err := client.RestoreProviders(ctx, alpha.Agent, discard); err != nil {
+		if err := client.RestoreConfiguration(ctx, alpha.Agent, discard); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -224,6 +232,15 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 	}
 	if want := `{"agent":"dev.lithe.test.agent/alpha","discardLaterChanges":true}`; core.payloads[n-1] != want {
 		t.Fatalf("restore payload = %s, want %s", core.payloads[n-1], want)
+	}
+
+	// An agent that declares no providers is restored by the same command: the payload names only
+	// the agent.
+	if err := client.RestoreConfiguration(ctx, "dev.lithe.test.agent/plain", false); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"agent":"dev.lithe.test.agent/plain"}`; core.payloads[len(core.payloads)-1] != want {
+		t.Fatalf("restore payload = %s, want %s", core.payloads[len(core.payloads)-1], want)
 	}
 }
 

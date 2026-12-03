@@ -453,9 +453,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
 # separately.
 # Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
-# Core #251 includes the daily usage overview and main through #259, including the
-# project-tree rules for compact folders. Pin the merged #251 main revision before merging this PR.
-PINNED_CORE_REVISION="2f236ab8be26170fdea996dea25f242454cc05e3"
+# Core main at 362cb813 (#260, on top of #251 and #259): #251's final daily usage overview,
+# #259's project-tree rules for compact folders, and #260's backups before the library rewrites an
+# agent's MCP, hooks and instruction files, with agentLibrary.read carrying each agent's backup and
+# agentProviders.restore putting back every file Lithe changed, with or without providers.
+PINNED_CORE_REVISION="362cb813a4bb97b126b0a66fd073bcb52181e757"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

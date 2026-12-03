@@ -67,7 +67,7 @@ func (w *window) providersAgent(c ui.C, agent agents.ProvidersAgent) {
 		w.errorBanner(c.Part("readError"), agent.ReadError, m.readProviders)
 	default:
 		w.card(c.Part("current")).Children(func() {
-			if w.backupLine(c.Part("backup"), agent, 14) {
+			if w.backupLine(c.Part("backup"), agent.Agent, m.backupOf(agent.Agent), 14) {
 				w.rule(c.Part("r0"))
 			}
 			w.currentValues(c, agent)
@@ -76,17 +76,17 @@ func (w *window) providersAgent(c ui.C, agent agents.ProvidersAgent) {
 	}
 }
 
-// backupLine says Lithe changed the agent's configuration and Core keeps the one before, since
-// when, and whether the configuration changed again since; its button puts the one before back.
-// It shows nothing when Core keeps no backup, and says whether it showed the line. padX is the
-// room on either side: a card's on the Providers page, none in a row of the Agents page.
-func (w *window) backupLine(c ui.C, agent agents.ProvidersAgent, padX float32) bool {
-	backup := agent.Backup
+// backupLine says Lithe changed the files of the agent of key, as backup says Core keeps them: the
+// configuration of its providers, its instruction file, its MCP servers and its hooks. It says
+// since when, and whether a file changed again since; its button puts the files from before back.
+// It shows nothing when backup is nil, and says whether it showed the line. padX is the room on
+// either side: a card's on the Providers page, none in a row of the Agents page.
+func (w *window) backupLine(c ui.C, key string, backup *agents.ConfigBackup, padX float32) bool {
 	if backup == nil {
 		return false
 	}
 	p := &w.pal
-	busy := w.model.providers.busy(restoreItem(agent.Agent))
+	busy := w.model.providers.busy(restoreItem(key))
 	ui.Row(c).FillWidth().MinHeight(30).PadX(padX).Gap(8).Items(ui.Center).Children(func() {
 		ui.Icon(c, icons.History).Size(14, 14).Color(p.muted).Shrink(0)
 		text := i18n.Shared(w.lang, "desktop.aiWindow.providers.backup")
@@ -99,8 +99,7 @@ func (w *window) backupLine(c ui.C, agent agents.ProvidersAgent, padX float32) b
 		}
 		ui.Spacer(c)
 		if w.textButton(c.Part("restore"), i18n.Shared(w.lang, "desktop.aiWindow.providers.restore"), icons.RotateCcw, buttonGhost, busy) {
-			key := agent.Agent
-			c.After(func() { w.model.askRestoreProviders(key) })
+			c.After(func() { w.model.askRestoreConfiguration(key) })
 		}
 	})
 	return true
@@ -112,7 +111,7 @@ func (w *window) providersHead(c ui.C, agent agents.ProvidersAgent, ready bool) 
 	p := &w.pal
 	ui.Row(c).FillWidth().Height(34).Shrink(0).PadTop(8).Gap(8).Items(ui.Center).Children(func() {
 		w.agentIcon(c, agent.Agent, 16)
-		ui.Text(c, w.model.providersAgentName(agent.Agent)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+		ui.Text(c, w.model.agentName(agent.Agent)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 		if agent.CLIVersion != "" {
 			w.codeTag(c.Part("cli"), agent.CLIVersion, tagFaint)
 		}
@@ -549,7 +548,7 @@ func (w *window) unmatchedRow(c ui.C, agent string, usage providerUsage) {
 			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
 				if agent != "" {
 					w.agentIcon(c, agent, 12)
-					ui.Text(c, w.model.providersAgentName(agent)).FontSize(11.5).Color(pal.muted).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(c, w.model.agentName(agent)).FontSize(11.5).Color(pal.muted).Ellipsis().Shrink(1).MinWidth(0)
 				}
 			})
 		})
@@ -575,7 +574,7 @@ func (w *window) undeclaredAgents(c ui.C) {
 	var names []string
 	for _, agent := range m.agents() {
 		if _, ok := m.providers.providersAgent(agent.Key); !ok {
-			names = append(names, m.providersAgentName(agent.Key))
+			names = append(names, m.agentName(agent.Key))
 		}
 	}
 	if len(names) == 0 {
@@ -622,9 +621,9 @@ func (w *window) providerDialog(c ui.C) {
 	pal := &w.pal
 	m := w.model
 	d := &m.providers.edit
-	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.addTitle", map[string]string{"agent": m.providersAgentName(d.agent)})
+	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.addTitle", map[string]string{"agent": m.agentName(d.agent)})
 	if d.editing != "" {
-		title = i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.editTitle", map[string]string{"agent": m.providersAgentName(d.agent)})
+		title = i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.editTitle", map[string]string{"agent": m.agentName(d.agent)})
 	}
 	owner, _ := m.providers.providersAgent(d.agent)
 	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
@@ -724,7 +723,7 @@ func (w *window) valueDialog(c ui.C) {
 	m := w.model
 	d := &m.providers.pick
 	owner, _ := m.providers.providersAgent(d.agent)
-	agentName := m.providersAgentName(d.agent)
+	agentName := m.agentName(d.agent)
 	var title, target string
 	switch d.op {
 	case agents.ProviderOpSetModel:
