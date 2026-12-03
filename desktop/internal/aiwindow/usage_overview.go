@@ -262,22 +262,18 @@ func daySlots(rows []agents.Summary, from, until int64, now time.Time) []slot {
 			first = row.Key.Date
 		}
 	}
-	midnight := func(at time.Time) time.Time {
-		y, mo, d := at.Date()
-		return time.Date(y, mo, d, 0, 0, 0, 0, location)
-	}
-	today := midnight(now)
+	today := civilDate(now)
 	start, last := today, today
 	switch {
 	case from > 0:
-		start = midnight(time.UnixMilli(from).In(location))
+		start = civilDate(time.UnixMilli(from).In(location))
 	case first != "":
-		if parsed, err := time.ParseInLocation("2006-01-02", first, location); err == nil {
+		if parsed, err := time.Parse(time.DateOnly, first); err == nil {
 			start = parsed
 		}
 	}
 	if until > 0 {
-		if end := midnight(time.UnixMilli(until - 1).In(location)); end.Before(last) {
+		if end := civilDate(time.UnixMilli(until - 1).In(location)); end.Before(last) {
 			last = end
 		}
 	}
@@ -290,8 +286,7 @@ func daySlots(rows []agents.Summary, from, until int64, now time.Time) []slot {
 		days = append(days, day{start: at, groups: groupsOf(byDate[at.Format("2006-01-02")])})
 	}
 	number := func(at time.Time) float32 {
-		y, mo, d := at.Date()
-		return float32(time.Date(y, mo, d, 0, 0, 0, 0, time.UTC).Unix() / 86400)
+		return float32(at.Unix() / 86400)
 	}
 	out := make([]slot, 0, len(days))
 	if len(days) <= weeklyAfterDays {
@@ -315,15 +310,6 @@ func daySlots(rows []agents.Summary, from, until int64, now time.Time) []slot {
 	return out
 }
 
-// overviewAnswer is what the Overview tab reads in one go: the total with the allowance, the
-// groups, and for the chart the hours or the days the cache did not keep.
-type overviewAnswer struct {
-	all, list agents.Stats
-	// tail and head are the series read for the chart: from where the cache ends up to today, and
-	// before where it begins.
-	tail, head []agents.Summary
-}
-
 // defaultSplit is the split the Overview opens with, and the only one the cache keeps.
 const defaultSplit = splitModel
 
@@ -334,92 +320,44 @@ func (m *Model) plainOverview() bool {
 	return u.period != periodCustom && u.filter.none() && u.split == defaultSplit
 }
 
-// loadOverview reads the period's total, its groups and its series. The days that are over come
-// from the cache; only the days since the last read, and the days before it when the period
-// grew, are asked of Core.
+// loadOverview reads the totals, groups and chart from one Core snapshot.
 func (m *Model) loadOverview() {
 	u := &m.usage
 	o := &u.overview
 	now := m.now()
 	period := u.period
 	from, until := m.bounds(now)
-	// The hours of the chart are named by the wall clock at the end of the period, which for a range
-	// in the past is the clock it had then, not the one of today. The days of the chart are read a
-	// piece at a time, each with the offset of its own days (see readDays).
 	offset := utcOffset(now)
 	if until > 0 {
 		offset = utcOffset(time.UnixMilli(until - 1).In(now.Location()))
 	}
 	filter, split := u.filter, u.split
 	hourly := m.hourly(now)
-	cached := !hourly && period != periodCustom
-	shape := filter.key() + "\x02" + split.name()
 	plain := m.plainOverview()
-	var days dayRead
-	if !hourly {
-		days = m.cache.days.plan(shape, from, now)
-		if !cached {
-			days = dayRead{full: true, since: from, from: from}
-		}
-	}
 	source := m.opts.Source
 	o.begin()
-	load(m, &o.seq, "agentSessions.stats", func(ctx context.Context) (overviewAnswer, error) {
-		var answer overviewAnswer
-		var err error
-		base := agents.StatsQuery{SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset, Detail: true}
-		filter.applyStats(&base)
-		query := base
-		query.GroupBy = "all"
-		if answer.all, err = source.Stats(ctx, query); err != nil {
-			return answer, err
-		}
-		query.GroupBy = split.name()
-		if answer.list, err = source.Stats(ctx, query); err != nil {
-			return answer, err
-		}
-		query.SplitBy = split.name()
+	load(m, &o.seq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
+		group := "day"
 		if hourly {
-			query.GroupBy = "hour"
-			series, err := source.Stats(ctx, query)
-			answer.tail = series.Summaries
-			return answer, err
+			group = "hour"
 		}
-		// The days are read over the same requests the total counts, so with none there is nothing to
-		// read; with some, the records of the period begin at the first of them.
-		if len(answer.all.Summaries) == 0 || answer.all.Summaries[0].Calls == 0 {
-			return answer, nil
-		}
-		firstAt := answer.all.Summaries[0].FirstStartedAt
-		query.GroupBy = "day"
-		if answer.tail, err = readDays(ctx, source, query, days.since, until, firstAt, now); err != nil {
-			return answer, err
-		}
-		if days.headUntil != 0 {
-			if answer.head, err = readDays(ctx, source, query, days.headSince, days.headUntil, firstAt, now); err != nil {
-				return answer, err
-			}
-		}
-		return answer, nil
-	}, func(answer overviewAnswer, err error) {
+		query := agents.StatsQuery{GroupBy: group, SplitBy: split.name(), SinceMs: from,
+			UntilMs: until, UTCOffsetSeconds: offset, Detail: true, Overview: usageCalendar(from, until, now)}
+		filter.applyStats(&query)
+		return source.Stats(ctx, query)
+	}, func(answer agents.Stats, err error) {
 		o.finish(err)
 		o.at = now
 		if err != nil {
 			return
 		}
 		content := overviewContent{since: from, until: until, hourly: hourly, split: split}
-		if len(answer.all.Summaries) > 0 {
-			content.total = answer.all.Summaries[0]
+		if len(answer.Summaries) > 0 {
+			content.total = answer.Summaries[0]
 		}
-		content.groups = rankGroups(answer.list.Summaries)
-		content.limits = answer.all.RateLimits
-		series := answer.tail
-		if !hourly && cached {
-			series = m.cache.days.merge(days, now, answer.tail, answer.head)
-		} else if !hourly {
-			series = append(append([]agents.Summary(nil), answer.head...), answer.tail...)
-		}
-		content.slots = layoutSlots(series, hourly, from, until, now, offset)
+		content.groups = rankGroups(answer.Groups)
+		content.limits = answer.RateLimits
+		content.slots = layoutSlots(answer.Series, hourly, from, until, now, offset)
 		total := content.total
 		content.totals = sums(total.Tokens)
 		content.calls, content.failed, content.compactions = total.Calls, total.FailedCalls, total.CompactionCalls
