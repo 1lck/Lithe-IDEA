@@ -532,3 +532,40 @@ func TestEverywhereHangsFromTheTopAndClosesOnAPressOutside(t *testing.T) {
 		t.Fatal("a press outside did not close the search")
 	}
 }
+
+func TestEverywhereSlashPathSearchesContentInsteadOfActions(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.everywhereView.delay = 0
+	root := t.TempDir()
+	path := filepath.Join(root, "routes.go")
+	if err := os.WriteFile(path, []byte("const endpoint = \"/api/user/list\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openEverywhere(p)
+
+	h.app.everywhereView.query.SetText("/")
+	if got := h.app.effectiveEverywhereScope(); got != everywhereScopeActions {
+		t.Fatalf("effectiveEverywhereScope(\"/\") = %d, want %d", got, everywhereScopeActions)
+	}
+	h.app.everywhereView.query.SetText("/save")
+	if got := h.app.effectiveEverywhereScope(); got != everywhereScopeActions {
+		t.Fatalf("effectiveEverywhereScope(\"/save\") = %d, want %d", got, everywhereScopeActions)
+	}
+	h.app.everywhereView.scope = 5
+	if got := h.app.effectiveEverywhereScope(); got != 5 {
+		t.Fatalf("effectiveEverywhereScope(\"/save\") on Text tab = %d, want 5", got)
+	}
+
+	h.app.everywhereView.scope = 0
+	h.app.everywhereView.query.SetText("/api/user/list")
+	if got := h.app.effectiveEverywhereScope(); got != 0 {
+		t.Fatalf("effectiveEverywhereScope(\"/api/user/list\") = %d, want 0", got)
+	}
+	h.settleChain()
+	awaitDocumentState(t, h, func() bool { return !p.everywhere.loading && len(p.everywhere.matches) > 0 })
+	if p.everywhere.matches[0].Path != "routes.go" {
+		t.Fatalf("matches = %+v, want routes.go", p.everywhere.matches)
+	}
+}
