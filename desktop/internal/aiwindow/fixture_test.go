@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -457,6 +458,13 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 	view.Agents = slices.Clone(view.Agents)
 	for i := range view.Agents {
 		view.Agents[i].Backup = f.backups[view.Agents[i].Agent]
+	}
+	if len(f.library.States.MCPServers) > 0 {
+		servers := make(map[string]map[string]string, len(f.library.States.MCPServers))
+		for name, states := range f.library.States.MCPServers {
+			servers[name] = maps.Clone(states)
+		}
+		view.States.MCPServers = servers
 	}
 	if query.Filtered() {
 		view.Matches = libraryMatches(view, query)

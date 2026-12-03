@@ -1,6 +1,7 @@
 package aiwindow
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -171,7 +172,7 @@ func TestLibraryInstructionPathOfAMissingFileShowsItsDirectory(t *testing.T) {
 	}
 	clickHit(t, driver, hits[2])
 	settle(t, w.model)
-	if !slices.Equal(log.revealed, []string{testHome + "/.gamma"}) {
+	if !slices.Equal(log.revealed, []string{filepath.FromSlash(testHome + "/.gamma")}) {
 		t.Fatalf("revealed %v", log.revealed)
 	}
 }

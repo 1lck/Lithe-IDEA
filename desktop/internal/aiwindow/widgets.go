@@ -664,7 +664,8 @@ func (w *window) speed(tokensPerSecond float64, atLeast bool) string {
 }
 
 // homePath shows path with the user's home directory as ~, so the window never shows the
-// user's name in a path.
+// user's name in a path. On Windows, plugins and session records may report either native
+// backslashes or forward slashes, so both forms are shortened when home uses backslashes.
 func (w *window) homePath(path string) string {
 	home := w.ctrl.opts.Home
 	if home == "" || path == "" {
@@ -673,8 +674,21 @@ func (w *window) homePath(path string) string {
 	if path == home {
 		return "~"
 	}
-	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
-		return "~" + string(filepath.Separator) + rest
+	if strings.Contains(home, `\`) {
+		if rest, ok := strings.CutPrefix(path, home+`\`); ok {
+			return `~\` + rest
+		}
+		slashHome := strings.ReplaceAll(home, `\`, "/")
+		if path == slashHome {
+			return "~"
+		}
+		if rest, ok := strings.CutPrefix(path, slashHome+"/"); ok {
+			return "~/" + rest
+		}
+		return path
+	}
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok {
+		return "~/" + rest
 	}
 	return path
 }
