@@ -826,9 +826,57 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 				}
 			}
 			t.state.collectRows()
+			a.reloadVcsDiffs(p, t)
 		}
 	})
 }
+
+// reloadVcsDiffs reads again the Diff tabs of the target's working copy once its status is read,
+// as a commit, an update, a rollback or an edit elsewhere may have changed either side: a file
+// that is still a change is compared anew, and one without local changes any more shows that
+// it has no differences.
+func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
+	kernel, ok := a.vcsKernel()
+	if !ok {
+		return
+	}
+	for _, tab := range p.diffs.list {
+		if tab.root != t.root.Path || tab.commit != vcsDiffKey(t.window) || tab.saved == nil {
+			continue
+		}
+		tab.gen++
+		current := t.state.change(tab.change.Path)
+		if current == nil {
+			tab.closeEditors()
+			tab.saved.files = nil
+			tab.file, tab.plan, tab.layout, tab.loading, tab.err = nil, nil, nil, false, ""
+			continue
+		}
+		tab, gen, change := tab, tab.gen, *current
+		call := p.vcs.call(t.window, t.root, core.VcsBaseContent, map[string]any{"path": change.Path}, vcsReadTimeout)
+		sessions := p.vcs.runtime()
+		a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
+			file, _, err := a.readVcsDiff(ctx, p, sessions, kernel, call, change)
+			return func(a *App) {
+				if !p.live(tab, gen) {
+					return
+				}
+				if err != nil {
+					a.operationFailed("vcs_diff", documentLogError(err))
+					tab.err = a.vcsFailureText(err)
+					return
+				}
+				tab.change.Status = file.Status
+				tab.saved.files = []core.GitDiffFile{file}
+				a.loadDiff(p, tab)
+			}
+		})
+	}
+}
+
+// vcsDiffKey is what the Diff tabs of a window's changes keep in their commit, which tells them
+// from the tabs of Git and of other providers.
+func vcsDiffKey(window *vcsWindow) string { return "vcs:" + window.Vcs }
 
 // loadVcsHistory reads the next page of the working copy's revisions, the first when none is
 // loaded.
@@ -1026,7 +1074,7 @@ func (a *App) showVcsDiff(p *project, t vcsTarget, change core.VcsChange) {
 				after:  i18n.Shared(language, "native.workingCopy"),
 				files:  []core.GitDiffFile{file},
 			}
-			a.showDiff(p, t.root.Path, "vcs:"+t.window.Vcs, diff, []core.GitChange{diff}, diffOrigin{saved: saved})
+			a.showDiff(p, t.root.Path, vcsDiffKey(t.window), diff, []core.GitChange{diff}, diffOrigin{saved: saved})
 		}
 	})
 }
