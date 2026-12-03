@@ -51,14 +51,14 @@ func TestFirstChangeSaysTheOriginalIsBackedUp(t *testing.T) {
 	m := w.model
 	backedUp := i18n.Shared(i18n.English, "desktop.aiWindow.providers.backedUp")
 	restore := i18n.Shared(i18n.English, "desktop.aiWindow.providers.restore")
-	if m.providers.hasBackup(alphaKey) || paints(driver, restore) {
+	if m.hasBackup(alphaKey) || paints(driver, restore) {
 		t.Fatal("the page offers a restore before any change")
 	}
 
 	m.setProviderEnabled(alphaKey, "relay", true)
 	settle(t, m)
 	paint(t, driver)
-	if !m.providers.hasBackup(alphaKey) {
+	if !m.hasBackup(alphaKey) {
 		t.Fatal("Core's backup was not read after the first change")
 	}
 	if !paints(driver, backedUp) {
@@ -90,16 +90,16 @@ func TestRestoreAsksAndSendsWhetherLaterChangesGo(t *testing.T) {
 	source := newFakeSource()
 	m, log := startedModel(t, source, PageProviders)
 	source.mu.Lock()
-	source.setBackup(alphaKey, func(backup **agents.ProviderBackup) { *backup = &agents.ProviderBackup{SavedAtMs: ago(time.Hour)} })
-	source.setBackup(betaKey, func(backup **agents.ProviderBackup) {
-		*backup = &agents.ProviderBackup{SavedAtMs: ago(time.Hour), ModifiedSince: true}
+	source.setBackup(alphaKey, func(backup **agents.ConfigBackup) { *backup = &agents.ConfigBackup{SavedAtMs: ago(time.Hour)} })
+	source.setBackup(betaKey, func(backup **agents.ConfigBackup) {
+		*backup = &agents.ConfigBackup{SavedAtMs: ago(time.Hour), ModifiedSince: true}
 	})
 	source.mu.Unlock()
 	m.loadProviders(true)
 	settle(t, m)
 	reads := source.providerReads
 
-	m.askRestoreProviders(alphaKey)
+	m.askRestoreConfiguration(alphaKey)
 	if !m.library.confirm.open || m.library.confirm.text != i18n.Shared(i18n.English, "desktop.aiWindow.providers.restoreText") {
 		t.Fatalf("the restore asked %q", m.library.confirm.text)
 	}
@@ -111,30 +111,30 @@ func TestRestoreAsksAndSendsWhetherLaterChangesGo(t *testing.T) {
 	}
 	m.library.confirm.run()
 	settle(t, m)
-	if m.providers.hasBackup(alphaKey) || m.providers.notice != "" || source.providerReads != reads+1 {
-		t.Fatalf("the restore left backup %v, notice %q, %d reads", m.providers.hasBackup(alphaKey), m.providers.notice, source.providerReads-reads)
+	if m.hasBackup(alphaKey) || m.providers.notice != "" || source.providerReads != reads+1 {
+		t.Fatalf("the restore left backup %v, notice %q, %d reads", m.hasBackup(alphaKey), m.providers.notice, source.providerReads-reads)
 	}
 
 	// The configuration changed again after Lithe wrote it: the question says so and the restore
 	// lets Core replace those changes.
-	m.askRestoreProviders(betaKey)
+	m.askRestoreConfiguration(betaKey)
 	if m.library.confirm.text != i18n.Shared(i18n.English, "desktop.aiWindow.providers.restoreTextModified") {
 		t.Fatalf("the restore over later changes asked %q", m.library.confirm.text)
 	}
 	m.library.confirm.run()
 	settle(t, m)
-	if m.providers.hasBackup(betaKey) {
+	if m.hasBackup(betaKey) {
 		t.Fatal("the restore over later changes left the backup")
 	}
 
 	// Core refuses a restore; the page shows its code and reads the providers again.
 	source.mu.Lock()
-	source.setBackup(alphaKey, func(backup **agents.ProviderBackup) { *backup = &agents.ProviderBackup{} })
+	source.setBackup(alphaKey, func(backup **agents.ConfigBackup) { *backup = &agents.ConfigBackup{} })
 	source.mu.Unlock()
 	m.loadProviders(true)
 	settle(t, m)
-	source.fail["RestoreProviders"] = refusal("agentProviders.restoreFailed")
-	m.askRestoreProviders(alphaKey)
+	source.fail["RestoreConfiguration"] = refusal("agentProviders.restoreFailed")
+	m.askRestoreConfiguration(alphaKey)
 	m.library.confirm.run()
 	settle(t, m)
 	if m.providers.notice != "agentProviders.restoreFailed" || m.providers.busy(restoreItem(alphaKey)) {
@@ -144,7 +144,7 @@ func TestRestoreAsksAndSendsWhetherLaterChangesGo(t *testing.T) {
 	source.mu.Lock()
 	restores := slices.Clone(source.restores)
 	source.mu.Unlock()
-	want := []restoredProviders{{alphaKey, false}, {betaKey, true}, {alphaKey, false}}
+	want := []restoredConfiguration{{alphaKey, false}, {betaKey, true}, {alphaKey, false}}
 	if !reflect.DeepEqual(restores, want) {
 		t.Fatalf("restores = %+v, want %+v", restores, want)
 	}

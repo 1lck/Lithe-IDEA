@@ -135,11 +135,21 @@ func (m *Model) readProviders() {
 	})
 }
 
-// hasBackup says Core keeps a backup of the configuration of the agent of key, as last read.
-func (p *providersModel) hasBackup(key string) bool {
-	agent, ok := p.providersAgent(key)
-	return ok && agent.Backup != nil
+// backupOf is the backup Core keeps of the files Lithe changed of the agent of key, nil when it
+// keeps none. The library's read is the one to ask: its entry for an agent is there whether or not
+// the agent declares providers. The providers' read answers for an agent the library did not list.
+func (m *Model) backupOf(key string) *agents.ConfigBackup {
+	if agent, ok := m.library.libraryAgent(key); ok {
+		return agent.Backup
+	}
+	if agent, ok := m.providers.providersAgent(key); ok {
+		return agent.Backup
+	}
+	return nil
 }
+
+// hasBackup says Core keeps a backup of the agent of key's files, as last read.
+func (m *Model) hasBackup(key string) bool { return m.backupOf(key) != nil }
 
 // switchOn is what the switch of item shows: on, what the plugin read, except while a change of
 // item still runs, when it is what the change asks for.
@@ -169,8 +179,8 @@ func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) 
 		return err
 	}, func() {
 		m.record("aiWindow.providers." + change.Op)
-		title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.providersAgentName(agent)})
-		if p.hasBackup(agent) {
+		title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)})
+		if m.hasBackup(agent) {
 			m.written(title)
 			return
 		}
@@ -181,38 +191,41 @@ func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) 
 	})
 }
 
-// askRestoreProviders asks before it puts back the configuration Core backed up before Lithe
-// changed the agent's. When the configuration changed again since, the question says those
-// changes go, and the restore lets Core replace them; Core keeps them in another backup.
-func (m *Model) askRestoreProviders(agent string) {
-	owner, ok := m.providers.providersAgent(agent)
-	if !ok || owner.Backup == nil {
+// askRestoreConfiguration asks before it puts back the files Core backed up before Lithe changed
+// the agent's: the configuration of its providers, its instruction file, its MCP servers and its
+// hooks. When a file changed again since, the question says those changes go, and the restore lets
+// Core replace them; Core keeps them in another backup.
+func (m *Model) askRestoreConfiguration(agent string) {
+	backup := m.backupOf(agent)
+	if backup == nil {
 		return
 	}
 	lang := m.lang()
 	text := i18n.Shared(lang, "desktop.aiWindow.providers.restoreText")
-	discard := owner.Backup.ModifiedSince
+	discard := backup.ModifiedSince
 	if discard {
 		text = i18n.Shared(lang, "desktop.aiWindow.providers.restoreTextModified")
 	}
-	m.ask(i18n.SharedFormat(lang, "desktop.aiWindow.providers.restoreTitle", map[string]string{"agent": m.providersAgentName(agent)}), text,
-		i18n.Shared(lang, "desktop.aiWindow.providers.restore"), func() { m.restoreProviders(agent, discard) })
+	m.ask(i18n.SharedFormat(lang, "desktop.aiWindow.providers.restoreTitle", map[string]string{"agent": m.agentName(agent)}), text,
+		i18n.Shared(lang, "desktop.aiWindow.providers.restore"), func() { m.restoreConfiguration(agent, discard) })
 }
 
-// restoreProviders puts back the agent's configuration from Core's backup, then reads the
-// providers again.
-func (m *Model) restoreProviders(agent string, discardLaterChanges bool) {
+// restoreConfiguration puts back the agent's files from Core's backup, then reads the providers
+// and the library again: the restore changes the instruction file's state and the MCP servers and
+// hooks the agent holds as much as its providers, and the agent has no backup any more.
+func (m *Model) restoreConfiguration(agent string, discardLaterChanges bool) {
 	p := &m.providers
 	p.run(m, restoreItem(agent), "agentProviders.restore", func(ctx context.Context, source Source) error {
-		return source.RestoreProviders(ctx, agent, discardLaterChanges)
+		return source.RestoreConfiguration(ctx, agent, discardLaterChanges)
 	}, func() {
 		m.record("aiWindow.providers.restore")
-		m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.providers.restored", map[string]string{"agent": m.providersAgentName(agent)}))
+		m.written(i18n.SharedFormat(m.lang(), "desktop.aiWindow.providers.restored", map[string]string{"agent": m.agentName(agent)}))
 	})
 }
 
-// run makes a change in the background with item marked busy, then reads the providers again. A
-// failure shows its code over the page; done runs on success, on the window thread.
+// run makes a change in the background with item marked busy, then reads the providers again, and
+// the library when it was read: its agents carry the same backup, and a restore changes what they
+// hold. A failure shows its code over the page; done runs on success, on the window thread.
 func (p *providersModel) run(m *Model, item, operation string, change func(context.Context, Source) error, done func()) {
 	if p.pending == nil {
 		p.pending = map[string]int{}
@@ -236,24 +249,29 @@ func (p *providersModel) run(m *Model, item, operation string, change func(conte
 				done()
 			}
 			m.readProviders()
+			m.rereadLibrary()
 		})
 	})
 }
 
+// rereadLibrary reads the library again when it was read before; one not read yet is read when
+// its page first shows.
+func (m *Model) rereadLibrary() {
+	if l := &m.library; l.loaded || l.loading {
+		m.loadLibrary()
+	}
+}
+
+// rereadProviders reads the providers again when they were read before; the library's changes
+// write files the providers' plugins read too, and give the agent its backup.
+func (m *Model) rereadProviders() {
+	if p := &m.providers; p.loaded || p.loading {
+		m.readProviders()
+	}
+}
+
 // restoreItem names the restore of agent's configuration among the changes still running.
 func restoreItem(agent string) string { return agent + "\x00restore" }
-
-// providersAgentName is the name of the agent of key: the catalog's, else the one its plugin
-// reported.
-func (m *Model) providersAgentName(key string) string {
-	if agent, ok := m.agent(key); ok && agent.Name != "" {
-		return agent.Name
-	}
-	if agent, ok := m.providers.providersAgent(key); ok && agent.DisplayName != "" {
-		return agent.DisplayName
-	}
-	return key
-}
 
 // openProvider opens the provider dialog on the provider of agent whose ID is id, or on a new one
 // when id is empty.
@@ -349,7 +367,7 @@ func isKey(key string) bool {
 func (m *Model) askRemoveProvider(agent, id, name string) {
 	lang := m.lang()
 	m.ask(i18n.SharedFormat(lang, "desktop.aiWindow.providers.removeTitle", map[string]string{"name": name}),
-		i18n.SharedFormat(lang, "desktop.aiWindow.providers.removeText", map[string]string{"agent": m.providersAgentName(agent)}),
+		i18n.SharedFormat(lang, "desktop.aiWindow.providers.removeText", map[string]string{"agent": m.agentName(agent)}),
 		i18n.Shared(lang, "desktop.aiWindow.library.remove"), func() {
 			m.applyProvider(agent, providerItem(agent, id), agents.ProviderChange{Op: agents.ProviderOpRemove, ID: id})
 		})

@@ -33,6 +33,37 @@ func testAgents() []Agent {
 	}
 }
 
+// gammaKey is an agent that declares configuration and no providers: Core lists it in the
+// library read and not in the providers read.
+const gammaKey = testPlugin + "/gamma"
+
+// withLibraryOnlyAgent adds Gamma to the catalog and to the library the fake reads, with the MCP
+// servers and hooks its file can take and an instruction file, and reads again. The providers the
+// fake reads stay as they are, so they do not list it.
+func withLibraryOnlyAgent(m *Model) {
+	m.opts.Agents = func() []Agent {
+		return append(testAgents(), Agent{Key: gammaKey, PluginID: testPlugin, AgentID: "gamma", Name: "Gamma Agent",
+			Tool: "gamma", Forms: []string{"terminal"}, MayRun: true, MayReadSessions: true})
+	}
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	view := &source.library
+	for _, states := range view.States.MCPServers {
+		states[gammaKey] = agents.ItemOff
+	}
+	for _, states := range view.States.Hooks {
+		states[gammaKey] = agents.ItemOff
+	}
+	view.Agents = append(slices.Clone(view.Agents), agents.LibraryAgent{
+		Agent: gammaKey, PluginID: testPlugin, AgentID: "gamma", DisplayName: "Gamma Agent", MayConfigure: true, Editable: true,
+		Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.gamma/GAMMA.md", State: "absent"},
+		HookEvents:   []string{"PostToolUse"},
+		Targets:      &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
+	})
+	source.mu.Unlock()
+	m.refresh()
+}
+
 // ago is testNow less d, in milliseconds.
 func ago(d time.Duration) int64 { return testNow.Add(-d).UnixMilli() }
 
@@ -295,14 +326,17 @@ type fakeSource struct {
 	// libraryQueries are the filters of the library's reads, in order.
 	libraryQueries []agents.LibraryQuery
 
-	providers       agents.ProvidersView
+	providers agents.ProvidersView
+	// backups are what Core keeps of each agent's files by agent key: both views give an agent the
+	// same backup, whichever of the library and the providers changed its files.
+	backups         map[string]*agents.ConfigBackup
 	providerReads   int
 	providerChanges []appliedProviderChange
-	restores        []restoredProviders
+	restores        []restoredConfiguration
 }
 
-// restoredProviders is one agentProviders.restore the window made.
-type restoredProviders struct {
+// restoredConfiguration is one agentProviders.restore the window made.
+type restoredConfiguration struct {
 	agent               string
 	discardLaterChanges bool
 }
@@ -316,7 +350,7 @@ type appliedProviderChange struct {
 func newFakeSource() *fakeSource {
 	return &fakeSource{
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
-		fail: map[string]error{}, hold: map[string]chan struct{}{},
+		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
 	}
 }
 
@@ -418,6 +452,10 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 		return agents.LibraryView{}, err
 	}
 	view := f.library
+	view.Agents = slices.Clone(view.Agents)
+	for i := range view.Agents {
+		view.Agents[i].Backup = f.backups[view.Agents[i].Agent]
+	}
 	if query.Filtered() {
 		view.Matches = libraryMatches(view, query)
 	}
@@ -492,6 +530,9 @@ func (f *fakeSource) ReadProviders(_ context.Context) (agents.ProvidersView, err
 	}
 	view := f.providers
 	view.Agents = slices.Clone(view.Agents)
+	for i := range view.Agents {
+		view.Agents[i].Backup = f.backups[view.Agents[i].Agent]
+	}
 	return view, nil
 }
 
@@ -504,25 +545,26 @@ func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agen
 	if err := f.failure("ApplyProviders"); err != nil {
 		return false, err
 	}
-	f.setBackup(agent, func(backup **agents.ProviderBackup) {
+	f.setBackup(agent, func(backup **agents.ConfigBackup) {
 		if *backup == nil {
-			*backup = &agents.ProviderBackup{SavedAtMs: testNow.UnixMilli()}
+			*backup = &agents.ConfigBackup{SavedAtMs: testNow.UnixMilli()}
 		}
 	})
 	return true, nil
 }
 
-// RestoreProviders records the restore and, as Core does, refuses one over later changes unless
-// they may go, then drops the backup.
-func (f *fakeSource) RestoreProviders(_ context.Context, agent string, discardLaterChanges bool) error {
+// RestoreConfiguration records the restore and, as Core does, refuses one over later changes unless
+// they may go, then drops the backup. Like Core it takes an agent the library lists, with or
+// without providers.
+func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, discardLaterChanges bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.restores = append(f.restores, restoredProviders{agent, discardLaterChanges})
-	if err := f.failure("RestoreProviders"); err != nil {
+	f.restores = append(f.restores, restoredConfiguration{agent, discardLaterChanges})
+	if err := f.failure("RestoreConfiguration"); err != nil {
 		return err
 	}
 	var refused error
-	f.setBackup(agent, func(backup **agents.ProviderBackup) {
+	f.setBackup(agent, func(backup **agents.ConfigBackup) {
 		switch {
 		case *backup == nil:
 			refused = refusal("agentProviders.noBackup")
@@ -540,14 +582,16 @@ func refusal(code string) error {
 	return &core.Error{Code: core.CodeInvalidRequest, Details: code, Message: "private detail"}
 }
 
-// setBackup changes the backup of the agent of key in the providers the fake reads.
-func (f *fakeSource) setBackup(key string, change func(**agents.ProviderBackup)) {
-	f.providers.Agents = slices.Clone(f.providers.Agents)
-	for i := range f.providers.Agents {
-		if f.providers.Agents[i].Agent == key {
-			change(&f.providers.Agents[i].Backup)
-		}
+// setBackup changes the backup of the agent of key that both of the fake's views report. A change
+// that leaves nil drops it.
+func (f *fakeSource) setBackup(key string, change func(**agents.ConfigBackup)) {
+	backup := f.backups[key]
+	change(&backup)
+	if backup == nil {
+		delete(f.backups, key)
+		return
 	}
+	f.backups[key] = backup
 }
 
 func (f *fakeSource) SaveLibrary(_ context.Context, revision string, library agents.Library) (string, error) {
@@ -568,6 +612,25 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 	f.changes = append(f.changes, appliedChange{agent, change})
 	if err := f.failure("ApplyLibrary"); err != nil {
 		return false, err
+	}
+	// A server put in or taken out of the agent's file is on or off there when the library is read
+	// again.
+	if states, ok := f.library.States.MCPServers[change.Name]; ok && change.Category == "mcpServers" {
+		switch change.Op {
+		case "put":
+			states[agent] = agents.ItemOn
+		case "remove":
+			states[agent] = agents.ItemOff
+		}
+	}
+	// Core backs up the files an MCP server, a hook or the instructions change before the first
+	// change; a skill link replaces nothing of the agent's own, so it keeps nothing.
+	if change.Category != "skills" {
+		f.setBackup(agent, func(backup **agents.ConfigBackup) {
+			if *backup == nil {
+				*backup = &agents.ConfigBackup{SavedAtMs: testNow.UnixMilli()}
+			}
+		})
 	}
 	return true, nil
 }

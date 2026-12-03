@@ -62,9 +62,11 @@ type ProvidersAgent struct {
 	Account          *ProviderAccount  `json:"account,omitempty"`
 	EnvironmentNames []string          `json:"environmentNames,omitempty"`
 	Targets          *ProviderTargets  `json:"targets,omitempty"`
-	// Backup is set when Lithe changed the agent's configuration and Core keeps the one before.
-	Backup    *ProviderBackup `json:"backup,omitempty"`
-	ReadError string          `json:"readError,omitempty"`
+	// Backup is set when Lithe changed any file of the agent's configuration, through the providers
+	// or the library, and Core keeps them as they were; it is the one agentLibrary.read gives the
+	// same agent.
+	Backup    *ConfigBackup `json:"backup,omitempty"`
+	ReadError string        `json:"readError,omitempty"`
 }
 
 // KeptByLithe says Lithe keeps the agent's list of providers: a provider then carries its model,
@@ -214,11 +216,13 @@ type ProviderInput struct {
 	Model       string `json:"model,omitempty"`
 }
 
-// ProviderBackup says Lithe changed an agent's configuration and Core keeps the configuration as
-// it was before, which RestoreProviders puts back. SavedAtMs is when Core saved it, in Unix
-// milliseconds; ModifiedSince says the configuration changed again after Lithe wrote it. The host
-// never sees what the backup holds: Core keeps it in its platform data directory.
-type ProviderBackup struct {
+// ConfigBackup says Lithe changed an agent's files and Core keeps them as they were before: the
+// configuration files the providers and the library's MCP servers and hooks change, and the
+// instruction file the library writes. RestoreConfiguration puts them all back. SavedAtMs is when
+// Core saved the oldest of them, in Unix milliseconds; ModifiedSince says a backed-up file changed
+// again after Lithe wrote it. The host never sees what the backup holds: Core keeps it in its
+// platform data directory.
+type ConfigBackup struct {
 	SavedAtMs     int64 `json:"savedAtMs"`
 	ModifiedSince bool  `json:"modifiedSince"`
 }
@@ -242,10 +246,11 @@ func (c *Client) ApplyProviders(ctx context.Context, agent string, change Provid
 	return out.Changed, err
 }
 
-// RestoreProviders puts back the configuration Core backed up before Lithe changed the agent's.
-// When the configuration changed again since, Core refuses unless discardLaterChanges, and then
-// keeps the current configuration in another backup before it restores.
-func (c *Client) RestoreProviders(ctx context.Context, agent string, discardLaterChanges bool) error {
+// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's:
+// those of the providers and those of the library, for an agent with or without providers. When
+// a file changed again since, Core refuses unless discardLaterChanges, and then keeps the current
+// content in another backup before it restores. The library's skill links stay as they are.
+func (c *Client) RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) error {
 	params := map[string]any{"agent": agent}
 	if discardLaterChanges {
 		params["discardLaterChanges"] = true

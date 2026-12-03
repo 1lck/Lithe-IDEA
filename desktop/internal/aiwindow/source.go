@@ -25,9 +25,9 @@ type Source interface {
 	RemoveSkill(ctx context.Context, name string) (uint64, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
 	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (bool, error)
-	// RestoreProviders puts back the configuration Core backed up before Lithe changed the
-	// agent's; discardLaterChanges lets it replace changes made since.
-	RestoreProviders(ctx context.Context, agent string, discardLaterChanges bool) error
+	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
+	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
+	RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) error
 }
 
 // Agent is an agent of the catalog as the window shows it: its key (<pluginID>/<agentID>), the

@@ -76,9 +76,9 @@ func (w *window) agentRow(c ui.C, agent Agent, summary agents.Summary, used bool
 			}
 			ui.Text(c, origin).Mono().FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
 			w.agentRuntime(c.Part("runtime"), agent.Key)
-			if reported, ok := w.model.providers.providersAgent(agent.Key); ok && reported.ReadError == "" {
-				w.backupLine(c.Part("backup"), reported, 0)
-			}
+			// Core keeps a backup for any agent whose files Lithe changed, with or without providers,
+			// and whether or not its files read now: a restore is what puts a broken file back.
+			w.backupLine(c.Part("backup"), agent.Key, w.model.backupOf(agent.Key), 0)
 			w.agentConfiguration(c, agent.Key)
 		})
 		ui.Column(c).Shrink(0).Gap(4).Items(ui.End).Children(func() {

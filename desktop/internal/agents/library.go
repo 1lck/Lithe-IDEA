@@ -136,7 +136,9 @@ type LibraryStates struct {
 
 // LibraryAgent is one agent that declares configuration. Without MayConfigure the user has not
 // granted agents.configuration and nothing else is filled in. ReadError is the code of a read of
-// the agent's MCP servers and hooks that failed.
+// the agent's MCP servers and hooks that failed. Backup is set while Core keeps the files Lithe
+// changed as they were, whichever of the library and the providers changed them; it is the same
+// backup agentProviders.read gives an agent that declares providers.
 type LibraryAgent struct {
 	Agent          string                   `json:"agent"`
 	PluginID       string                   `json:"pluginID"`
@@ -145,6 +147,7 @@ type LibraryAgent struct {
 	Icon           *AgentIcon               `json:"icon,omitempty"`
 	MayConfigure   bool                     `json:"mayConfigure"`
 	Editable       bool                     `json:"editable"`
+	Backup         *ConfigBackup            `json:"backup,omitempty"`
 	Instructions   *AgentInstructionsFile   `json:"instructions,omitempty"`
 	Skills         *AgentSkills             `json:"skills,omitempty"`
 	MCPServers     []AgentServer            `json:"mcpServers,omitempty"`
