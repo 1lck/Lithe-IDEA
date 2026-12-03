@@ -376,6 +376,11 @@ Viva 在 macOS、Windows 和 Linux 使用 `desktop/internal/i18n/` 的接口及�
   - 一个窗口就是一个 Page。Viva main 已删除 `Page.Key/Pointer/Owns/Overlay`，不再支持把 Page 嵌进 Frame 窗口再由宿主转发输入。面板、工具窗口、弹窗写成组件函数（`func (a *App) xxxPanel(c ui.C)`，状态放在模型里），由窗口的 Page 调用；不要为面板单独建 `*ui.Page`，也不要写应用自己的输入路由或命中测试。工作台根窗口已经是一个 Page（`workbench/root.go`）：`pagehost.go` 与各面板单独的 `*ui.Page` 已删除，面板由 `shellMain` 和 `toolBody` 调用；编辑器与终端是 `ui.Control` 加 `ui.Handlers`，拖拽用 `ui.DragState`。详见 `.agents/notes/implemented/architecture/2026-11-10-workbench-root-page-and-viva-upgrade.md`。
   - 只有通过 `ui.View.Draw` 绘制的组件内部（如编辑器、终端渲染）可以保留 `ui.Frame`。
   - 逻辑（Core 调用、取消、过期结果隔离、状态转换）与绘制分文件，绘制层只读状态、声明元素和处理本次交互。
+- 同一个父容器里，兄弟元素的 `Key`/`KeyInt` 在一次绘制内必须唯一；重复时 Viva 在 dev 和 release 构建里都会 panic，窗口关闭或打不开。`Key`、`KeyInt`、`Part` 只给下一个元素命名，不建立作用域，只有容器的 `Children` 才建立作用域。规则和原因见 `.agents/notes/implemented/bug-fix/2026-12-04-viva-duplicate-row-keys.md`：
+  - 行名字只取本段代码保证唯一的值。数据来自插件声明的合并、调试适配器或语言服务器的上报、多个仓库或连接目标的并集、用户可编辑列表或远程接口时，用 `desktop/internal/rowkey` 的 `Keys.Next` 生成名字，不用列表下标代替。
+  - 一组数据的子行放进以该组命名的容器（`ui.Column(c.Key(group.ID)).Children(...)`）；同一个父容器里的多段 `KeyInt` 循环各自包进 `ui.Column(c.Part("…"))`，不用 `i*1000+j` 之类算术拼编号。
+  - 不带名字的分隔线先声明，再调用 `c.Key(...)` 给行命名。
+  - 列表数据可能重复时，补一个“同一条数据出现两次、两行都显示”的回归测试，用 `-tags dev` 运行。
 
 ### Rust
 
