@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -309,14 +310,32 @@ func (a *App) notifyRuntimePreparationStarted(preparation *pluginServerPreparati
 		"language": languageID,
 	})
 	actionLabel := i18n.Shared(language, "desktop.lsp.runtimePreparingAction")
-	target := a.shownTab()
+	owner := a
+	target := owner.shownTab()
 	target.notifyActions(
 		title,
 		detail,
 		ui.ToastInfo,
 		actionLabel,
 		func(app *App) {
-			app.openLSPStatusMenu(surfaceNotification)
+			if owner.project != preparation.project || preparation.cancelled.Load() {
+				return
+			}
+			owner.pluginServerMu.Lock()
+			active := owner.pluginServerPreparations[languageID] == preparation
+			owner.pluginServerMu.Unlock()
+			if !active {
+				return
+			}
+			if owner.sessions != nil {
+				if !slices.Contains(owner.sessions.list, owner) {
+					return
+				}
+				if owner != app {
+					owner.sessions.activate(owner)
+				}
+			}
+			owner.openLSPStatusMenu(surfaceNotification)
 		},
 		"",
 		nil,
@@ -331,7 +350,16 @@ func (a *App) dismissRuntimePreparationNotice(preparation *pluginServerPreparati
 	if preparation == nil || preparation.noticeToast == 0 || preparation.noticeTab == nil {
 		return
 	}
-	preparation.noticeTab.overlay.toaster.Close(preparation.noticeToast)
+	target := preparation.noticeTab
+	toastID := preparation.noticeToast
+	target.overlay.toaster.Close(toastID)
+	for index := range target.notifications.list {
+		if target.notifications.list[index].toast == toastID {
+			target.notifications.list[index].act = nil
+			target.notifications.list[index].actLabel = ""
+			break
+		}
+	}
 	preparation.noticeToast = 0
 	preparation.noticeTab = nil
 }

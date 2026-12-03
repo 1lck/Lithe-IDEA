@@ -55,12 +55,30 @@ func (m *Manager) downloadArchive(ctx context.Context, artifact Artifact, progre
 		urls = rankMirrors(ctx, m.Downloader.HTTPClient(), urls)
 	}
 	var lastErr error
+	var slowRetry []string
 	for index, location := range urls {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
 		hasFallback := index < len(urls)-1
 		download, cleanup, err := m.downloadFromMirror(ctx, artifact, location, hasFallback, progress)
+		if err == nil {
+			return download, cleanup, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if errors.Is(err, errMirrorTooSlow) {
+			slowRetry = append(slowRetry, location)
+		}
+	}
+	for _, location := range slowRetry {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		// All fallbacks failed; retry slow-cancelled mirrors without the speed cutoff.
+		download, cleanup, err := m.downloadFromMirror(ctx, artifact, location, false, progress)
 		if err == nil {
 			return download, cleanup, nil
 		}

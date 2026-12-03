@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
@@ -294,7 +295,8 @@ func TestRuntimePreparationDownloadNotifiesOnceOpensProgressAndDismissesOnFinish
 		t.Fatal("opened LSP status menu does not show current runtime download progress")
 	}
 
-	// Finishing preparation closes the floating toast while preserving notification history.
+	// Finishing preparation closes the floating toast while preserving notification history
+	// and clearing the expired action button.
 	a.finishPluginServerPreparation(attempt, "fixture", "dev.example.runtime", "1", nil, nil)
 	f.h.settle()
 	if a.overlay.toaster.Len() != 0 {
@@ -302,6 +304,9 @@ func TestRuntimePreparationDownloadNotifiesOnceOpensProgressAndDismissesOnFinish
 	}
 	if len(a.notifications.list) != 1 {
 		t.Fatalf("notification history length = %d, want 1", len(a.notifications.list))
+	}
+	if entry := a.notifications.list[0]; entry.act != nil || entry.actLabel != "" {
+		t.Fatalf("expired notification history kept action button: label=%q hasAct=%v", entry.actLabel, entry.act != nil)
 	}
 
 	// A late progress callback after cancellation must not emit another toast.
@@ -312,5 +317,127 @@ func TestRuntimePreparationDownloadNotifiesOnceOpensProgressAndDismissesOnFinish
 	f.h.settle()
 	if len(a.notifications.list) != 1 || a.overlay.toaster.Len() != 0 {
 		t.Fatalf("cancelled preparation emitted toast: notices=%d toasts=%d", len(a.notifications.list), a.overlay.toaster.Len())
+	}
+
+	// Cancelling an active preparation from the status menu also closes its toast and clears history action.
+	cancelledAttempt := &pluginServerPreparation{project: f.p, cancel: func() {}}
+	a.pluginServerPreparations = map[string]*pluginServerPreparation{"fixture2": cancelledAttempt}
+	a.pluginServerStarting = map[string]bool{"fixture2": true}
+	a.reportRuntimePreparationProgress(cancelledAttempt, "fixture2", downloading1)
+	f.h.settle()
+	if a.overlay.toaster.Len() != 1 || len(a.notifications.list) != 2 || a.notifications.list[0].act == nil {
+		t.Fatalf("active preparation toast not shown cleanly: toasts=%d notices=%d", a.overlay.toaster.Len(), len(a.notifications.list))
+	}
+	cancelledAttempt.stop()
+	a.dismissRuntimePreparationNotice(cancelledAttempt)
+	f.h.settle()
+	if a.overlay.toaster.Len() != 0 || len(a.notifications.list) != 2 {
+		t.Fatalf("menu cancel left toast open: toasts=%d notices=%d", a.overlay.toaster.Len(), len(a.notifications.list))
+	}
+	if entry := a.notifications.list[0]; entry.act != nil || entry.actLabel != "" {
+		t.Fatalf("cancelled notification history kept action button: label=%q hasAct=%v", entry.actLabel, entry.act != nil)
+	}
+}
+
+func TestRuntimePreparationStatusTakesPriorityOverProjectProblems(t *testing.T) {
+	f := newSemanticFixture(t)
+	a := f.h.app
+	a.pluginServers = nil
+
+	set := plugindiag.NewSet()
+	if err := set.Replace("/w/Other.fixture", []plugindiag.Diagnostic{
+		{FileKey: "/w/Other.fixture", Line: 1, Column: 0, EndLine: 1, EndColumn: 2, Severity: plugindiag.SeverityError, Message: "error"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.pluginDiagnostics = map[string]*plugindiag.Set{"dev.example.runtime": set}
+
+	wantProblems := a.text.Status.Problems(1)
+	if got := a.lspStatusText(); got != wantProblems {
+		t.Fatalf("baseline status = %q, want %q", got, wantProblems)
+	}
+
+	attempt := &pluginServerPreparation{project: f.p, cancel: func() {}}
+	a.pluginServerPreparations = map[string]*pluginServerPreparation{"fixture": attempt}
+	a.pluginServerStarting = map[string]bool{"fixture": true}
+
+	// While only checking without an active progress label, project problem count keeps precedence.
+	a.reportRuntimePreparationProgress(attempt, "fixture", pluginruntime.Progress{ID: "engine", Phase: "checking"})
+	f.h.settle()
+	if got := a.lspStatusText(); got != wantProblems {
+		t.Fatalf("checking status = %q, want %q", got, wantProblems)
+	}
+
+	downloading := pluginruntime.Progress{ID: "engine", Phase: "downloading", Received: 512, Total: 1024}
+	a.reportRuntimePreparationProgress(attempt, "fixture", downloading)
+	f.h.settle()
+	wantProgress := settingswindow.RuntimeProgressText(a.language(), downloading)
+	if got := a.lspStatusText(); got != wantProgress {
+		t.Fatalf("active download status = %q, want %q", got, wantProgress)
+	}
+
+	// When a running server already exists for the document, problem count retains precedence.
+	a.pluginServers = map[string]*pluginServer{"test": f.server}
+	if got := a.lspStatusText(); got != wantProblems {
+		t.Fatalf("status with running server = %q, want %q", got, wantProblems)
+	}
+}
+
+func TestRuntimePreparationToastSwitchesToOwningProjectTab(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	h.open(alpha)
+	owner := h.app
+	h.app.openProject(beta)
+	h.settleTabs()
+	other := owner.sessions.active
+	if other == owner {
+		t.Fatal("expected second project tab to become active")
+	}
+
+	attempt := &pluginServerPreparation{project: owner.project, cancel: func() {}}
+	owner.pluginServerPreparations = map[string]*pluginServerPreparation{"fixture": attempt}
+	owner.pluginServerStarting = map[string]bool{"fixture": true}
+
+	owner.reportRuntimePreparationProgress(attempt, "fixture", pluginruntime.Progress{
+		ID:       "engine",
+		Phase:    "downloading",
+		Received: 100,
+		Total:    400,
+	})
+	h.settleTabs()
+
+	if len(other.notifications.list) != 1 || other.notifications.list[0].act == nil {
+		t.Fatalf("visible tab did not receive actionable toast: notices=%d", len(other.notifications.list))
+	}
+
+	act := other.notifications.list[0].act
+	act(other)
+	h.settleTabs()
+
+	if owner.sessions.active != owner {
+		t.Fatalf("active project tab = %p, want owning tab %p", owner.sessions.active, owner)
+	}
+	if !owner.editor.lsp.menu {
+		t.Fatal("expected owning tab LSP status menu to open")
+	}
+
+	// Clicking a stale callback after preparation is cancelled must not switch tabs or open the menu.
+	owner.editor.lsp.menu = false
+	other.sessions.activate(other)
+	h.settleTabs()
+	attempt.stop()
+	owner.dismissRuntimePreparationNotice(attempt)
+	h.settleTabs()
+
+	if entry := other.notifications.list[0]; entry.act != nil || entry.actLabel != "" {
+		t.Fatalf("dismissed notification kept action button: label=%q hasAct=%v", entry.actLabel, entry.act != nil)
+	}
+	act(other)
+	h.settleTabs()
+	if owner.sessions.active != other {
+		t.Fatalf("stale action switched project tab after cancellation")
+	}
+	if owner.editor.lsp.menu {
+		t.Fatal("stale action opened LSP status menu after cancellation")
 	}
 }

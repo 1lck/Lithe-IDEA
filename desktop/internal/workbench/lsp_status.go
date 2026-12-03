@@ -195,16 +195,21 @@ func (a *App) lspStatusFailedServer() *failedPluginServer {
 // lspStatusText is the status bar's reading for the server of lspStatusServer: its state, or
 // the problems the servers reported. "" means no server serves the document.
 func (a *App) lspStatusText() string {
-	if total := a.pluginProblemCount(); total > 0 {
-		return a.text.Status.Problems(total)
-	}
-	if server := a.lspStatusServer(); server != nil {
-		return a.lspPhaseText(server)
-	}
-	if preparation := a.lspStatusPreparation(); preparation != nil {
+	server := a.lspStatusServer()
+	var preparation *pluginServerPreparation
+	if server == nil {
+		preparation = a.lspStatusPreparation()
 		if text := a.lspPreparationStatusText(preparation); text != "" {
 			return text
 		}
+	}
+	if total := a.pluginProblemCount(); total > 0 {
+		return a.text.Status.Problems(total)
+	}
+	if server != nil {
+		return a.lspPhaseText(server)
+	}
+	if preparation != nil {
 		return i18n.Shared(a.language(), "desktop.status.lspStarting")
 	}
 	if failed := a.lspStatusFailedServer(); failed != nil {
