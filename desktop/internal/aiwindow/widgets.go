@@ -223,6 +223,12 @@ func (w *window) codeTag(c ui.C, text string, tone tagTone) ui.Box {
 }
 
 func (w *window) tagged(c ui.C, text string, tone tagTone, mono bool) ui.Box {
+	return w.taggedAt(c, text, tone, mono, 20, 11)
+}
+
+// taggedAt is a tag of the given height whose text has the given size: the rows of the Library's
+// items set theirs smaller than a page's.
+func (w *window) taggedAt(c ui.C, text string, tone tagTone, mono bool, height, size float32) ui.Box {
 	p := &w.pal
 	ink, fill, dot := p.fg2, p.pill, false
 	switch tone {
@@ -237,12 +243,12 @@ func (w *window) tagged(c ui.C, text string, tone tagTone, mono bool) ui.Box {
 	case tagFaint:
 		ink = p.faint
 	}
-	box := ui.Row(c).Height(20).Shrink(0).PadX(7).Gap(5).Radius(6).Background(fill).Items(ui.Center)
+	box := ui.Row(c).Height(height).Shrink(0).PadX(7).Gap(5).Radius(6).Background(fill).Items(ui.Center)
 	box.Children(func() {
 		if dot {
 			ui.Row(c).Size(5, 5).Radius(2.5).Background(ink).Shrink(0)
 		}
-		label := ui.Text(c, text).FontSize(11).Color(ink)
+		label := ui.Text(c, text).FontSize(size).Color(ink)
 		if mono {
 			label.Mono()
 		}

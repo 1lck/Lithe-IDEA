@@ -1,0 +1,69 @@
+package aiwindow
+
+import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/gfx"
+)
+
+// threeAgentAgents is the catalog with Gamma (gammaKey) added, for the Library tests that need a
+// third agent (a stack of three switches, a server three agents hold), each agent with an icon of
+// its own.
+func threeAgentAgents() []Agent {
+	list := testAgents()
+	list = append(list, Agent{Key: gammaKey, PluginID: testPlugin, AgentID: "gamma", Name: "Gamma Agent", MayReadSessions: true})
+	for i, icon := range []struct{ light, dark gfx.Icon }{{icons.Sparkles, icons.Sparkles}, {icons.Terminal, icons.Terminal}, {icons.Cpu, icons.Cpu}} {
+		list[i].Icon, list[i].DarkIcon = icon.light, icon.dark
+	}
+	return list
+}
+
+// threeAgentLibrary is the library of the synthetic data with a third agent and more items: a
+// server the three agents hold in the same way (one found three times), one Beta and Gamma hold,
+// one only Alpha does, a second library hook and a third library server.
+func threeAgentLibrary() agents.LibraryView {
+	view := testLibrary()
+	view.Library.MCPServers = append(view.Library.MCPServers, agents.LibraryServer{Name: "web-fetch", Transport: "http", URL: "https://mcp.example.test/fetch"})
+	view.Library.Hooks = append(view.Library.Hooks, agents.LibraryHook{ID: "hook-2", Event: "PreToolUse", Matcher: "Bash", Command: "scripts/guard.sh", TimeoutSeconds: 10})
+	view.States.MCPServers["docs-search"][gammaKey] = agents.ItemOn
+	view.States.MCPServers["issue-tracker"][gammaKey] = agents.ItemOff
+	view.States.MCPServers["web-fetch"] = map[string]string{alphaKey: agents.ItemOn, betaKey: agents.ItemOn, gammaKey: agents.ItemOff}
+	view.States.Hooks["hook-1"][gammaKey] = agents.ItemOff
+	view.States.Hooks["hook-2"] = map[string]string{alphaKey: agents.ItemOff, betaKey: agents.ItemUnsupported, gammaKey: agents.ItemOn}
+	for i := range view.Skills {
+		view.Skills[i].Agents[gammaKey] = agents.ItemOff
+	}
+	view.Skills[0].Agents[gammaKey] = agents.ItemOn
+
+	// Beta and Gamma both hold the plain "browser" server Alpha's CLI plugin provides, and "notes";
+	// Alpha alone holds "files".
+	browser := agents.AgentServer{Name: "browser", Transport: "stdio", Command: "browser-mcp", Origin: agents.OriginUser}
+	beta := &view.Agents[1]
+	beta.MCPServers = append(append([]agents.AgentServer{}, beta.MCPServers...), browser)
+	alpha := &view.Agents[0]
+	alpha.MCPServers = append(append([]agents.AgentServer{}, alpha.MCPServers...), agents.AgentServer{Name: "files", Transport: "stdio", Command: "files-mcp", Args: []string{"--root", testHome + "/work"}, Origin: agents.OriginUser})
+	view.Agents = append(view.Agents, agents.LibraryAgent{
+		Agent: gammaKey, PluginID: testPlugin, AgentID: "gamma", DisplayName: "Gamma Agent", MayConfigure: true, Editable: true,
+		Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.gamma/GAMMA.md", State: "absent"},
+		Skills:       &agents.AgentSkills{Path: testHome + "/.gamma/skills", Items: []agents.AgentSkill{{Name: "local-notes", Kind: "own", Description: "Notes kept by hand"}}},
+		MCPServers: []agents.AgentServer{
+			{Name: "docs-search", Transport: "stdio", Command: "npx", Args: []string{"-y", "docs-search-server"}, Origin: agents.OriginUser, InLibrary: true},
+			browser,
+			{Name: "notes", Transport: "stdio", Command: "notes-mcp", Args: []string{"--read-only"}, Origin: agents.OriginUser},
+		},
+		Hooks: []agents.AgentHook{
+			{Event: "PreToolUse", Matcher: "Bash", Command: "scripts/guard.sh", TimeoutSeconds: 10, Origin: agents.OriginUser, InLibrary: true},
+			{Event: "Stop", Command: "notify-send done", Origin: agents.OriginUser},
+		},
+		HookEvents: []string{"PreToolUse", "PostToolUse", "Stop"},
+		Targets:    &agents.AgentConfigurationFiles{MCPServers: true, Hooks: true},
+	})
+	return view
+}
+
+// withThreeAgents gives the model's source the library of three agents and the catalog its three
+// agents, before the model starts.
+func withThreeAgents(m *Model) {
+	m.opts.Source.(*fakeSource).library = threeAgentLibrary()
+	m.opts.Agents = threeAgentAgents
+}

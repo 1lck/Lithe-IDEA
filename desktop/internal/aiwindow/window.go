@@ -42,6 +42,9 @@ type WindowOptions struct {
 	// SaveFile asks the user where to save a CSV file, suggesting its name, and returns "" when
 	// they cancel; nil is the system's save panel.
 	SaveFile func(title, suggested string) (string, error)
+	// Reveal shows a file or a directory in the system's file manager; nil is the system's. It can
+	// wait for the file manager, so the window calls it away from its own thread.
+	Reveal func(path string) error
 	// Home is the user's home directory, which paths show as ~.
 	Home string
 	// Now is the time now; nil is the clock.
@@ -104,6 +107,9 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 			}
 			return dir, err
 		}
+	}
+	if opts.Reveal == nil {
+		opts.Reveal = app.RevealPath
 	}
 	if opts.SaveFile == nil {
 		opts.SaveFile = func(title, suggested string) (string, error) {
@@ -304,6 +310,9 @@ func (w *window) config() app.Config {
 		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.fg, i18n.For(w.lang)) },
 		Invalidator:    &w.inv,
 		OnWake:         w.model.drain,
+		// The red button asks first when the instructions hold changes not saved. The ask runs on the
+		// window thread, where the model lives.
+		OnCloseRequest: func(allow func()) { w.model.post(func() { w.model.closeAsked(allow) }) },
 		OnClosed:       w.closed,
 		OnFrameChange:  w.placement.Framed,
 		OnMaximize:     func(maximized bool) { w.placement.Maximized = maximized },
@@ -354,7 +363,7 @@ func (w *window) view(c ui.C) {
 		m.start()
 	}
 	if ui.Shortcut(c, ui.Primary, "w") {
-		w.win.Close()
+		m.closeAsked(w.win.Close)
 	}
 	if ui.Shortcut(c, ui.Primary, "r") {
 		m.refresh()
@@ -655,6 +664,7 @@ func (w *window) content(c ui.C) {
 	})
 	if w.model.page == PageLibrary {
 		w.libraryBar(c)
+		w.libraryPickBar(c)
 	}
 }
 
