@@ -171,3 +171,38 @@ func TestPushCommitsDialogPushesInOrderAndSkipsWhatAFailedSubmoduleBlocks(t *tes
 		t.Fatal("the second push did not send both repositories")
 	}
 }
+
+// A commit can wait in two repositories of the workspace, such as two worktrees of one repository.
+// Each repository's commits are named among that repository's rows, so the same commit listed
+// under both keeps a row under each and the dialog keeps painting.
+func TestPushCommitsDialogListsTheSameCommitUnderTwoRepositories(t *testing.T) {
+	h := newHarness(t, gitKernel{core.NewClient()})
+	h.app.openProject(t.TempDir())
+	h.settle()
+	commit := showSharedCommitPush(h)
+
+	rows := 0
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == commit.Subject && !hit.IsLabel {
+			rows++
+		}
+	}
+	if rows != 2 {
+		t.Fatalf("rows of the shared commit = %d, want one under each repository", rows)
+	}
+}
+
+// showSharedCommitPush opens the Push Commits dialog of the open project on two repositories
+// that wait to push the same commit, as two worktrees of one repository can, and returns it.
+func showSharedCommitPush(h *harness) core.GitCommit {
+	commit := core.GitCommit{Hash: "0123456789abcdef0123456789abcdef01234567", ShortHash: "0123456", Subject: "Shared fixture commit"}
+	s := &h.app.project.review.workspacePush
+	s.open, s.reviewed = true, true
+	s.repos = []core.WorkspacePushRepository{
+		{ID: "first", State: core.WorkspacePushReady, Branch: "main", Preview: &core.GitPushPreview{Commits: []core.GitCommit{commit}}},
+		{ID: "second", State: core.WorkspacePushReady, Branch: "main", Preview: &core.GitPushPreview{Commits: []core.GitCommit{commit}}},
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	return commit
+}

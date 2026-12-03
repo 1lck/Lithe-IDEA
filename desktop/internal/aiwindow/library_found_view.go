@@ -7,6 +7,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -216,11 +217,11 @@ func (w *window) foundServerGroup(c ui.C, group foundGroup[heldServer]) {
 	}
 	w.foundGroupRow(c, libraryServers, group.key, serverIcon(first.Transport), group.key, tags,
 		w.serverLine(first.Transport, first.Command, first.Args, first.URL), true, holders, importable, trailing, func() {
-			keys := rowKeys{}
+			var keys rowkey.Keys
 			for _, held := range group.holders {
 				// An agent can hold two servers of one name, from its own file and from a CLI plugin.
 				base := held.agent.Agent + "\x00" + held.server.Origin + "\x00" + held.server.Provider
-				ui.Column(c.Key(keys.next(base))).FillWidth().Children(func() {
+				ui.Column(c.Key(keys.Next(base))).FillWidth().Children(func() {
 					w.rule(c)
 					w.foundServer(c, held.agent, held.server)
 				})
@@ -339,9 +340,9 @@ func (w *window) foundSkillGroup(c ui.C, group foundGroup[heldSkill]) {
 		}
 	}
 	w.foundGroupRow(c, librarySkills, group.key, icons.Sparkles, group.key, tags, description, false, holders, importable, trailing, func() {
-		keys := rowKeys{}
+		var keys rowkey.Keys
 		for _, held := range group.holders {
-			ui.Column(c.Key(keys.next(held.agent.Agent + "\x00" + held.skill.Kind))).FillWidth().Children(func() {
+			ui.Column(c.Key(keys.Next(held.agent.Agent + "\x00" + held.skill.Kind))).FillWidth().Children(func() {
 				w.rule(c)
 				skill, agent := held.skill, held.agent
 				w.foundRow(c, icons.Sparkles, skill.Name, skill.Description, false, agent, func() {

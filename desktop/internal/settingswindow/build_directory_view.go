@@ -152,11 +152,12 @@ func (w *window) directory(c ui.C, entries []directoryEntry) {
 	ui.Column(c.Part("directory")).FillWidth().MinWidth(0).Shrink(0).Pad(4).Radius(10).Border(1, b.line).Background(b.surface).Children(func() {
 		for i := range entries {
 			entry := &entries[i]
-			k := c.Key(entry.key)
 			if i > 0 {
-				// The prototype's .drow+.drow: a line between two rows, inside their margins.
-				ui.Row(k.Part("line")).FillWidth().Height(1).Shrink(0).Background(b.line)
+				// The prototype's .drow+.drow: a line between two rows, inside their margins. It is
+				// declared before the row's key, which it would otherwise replace.
+				ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
 			}
+			k := c.Key(entry.key)
 			row := ui.ButtonBase(k, entry.title).FillWidth().MinWidth(0).PadX(12).PadY(10).Gap(directoryRowGap).Radius(8).Items(ui.Center).
 				Hover(ui.Look{}.Background(b.hover))
 			if row.Clicked() {

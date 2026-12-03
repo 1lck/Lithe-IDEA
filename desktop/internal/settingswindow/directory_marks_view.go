@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -490,9 +491,12 @@ func (w *window) directoryMarksPage(c ui.C) {
 					ui.Row(c).FillWidth().Height(1).Background(w.pal.line)
 
 					ui.Column(c).FillWidth().Pad(8).Gap(2).Children(func() {
+						// The three groups share this column, and plugin types are gathered from every session
+						// of every plugin, so one type ID can be listed more than once.
+						var types rowkey.Keys
 						ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.groupBuiltin")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(4, 6, 4, 6)
 						for _, item := range builtins {
-							w.dirTypeListRow(c, d, item, language, dark)
+							w.dirTypeListRow(c, &types, d, item, language, dark)
 						}
 
 						ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.groupCustom")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(10, 6, 4, 6)
@@ -500,14 +504,14 @@ func (w *window) directoryMarksPage(c ui.C) {
 							ui.Wrap(c, i18n.Shared(language, "desktop.directoryMarks.settings.emptyTypes")).FontSize(11).Color(w.bp.faint).PadX(6)
 						} else {
 							for _, item := range d.working.CustomTypes {
-								w.dirTypeListRow(c, d, item, language, dark)
+								w.dirTypeListRow(c, &types, d, item, language, dark)
 							}
 						}
 
 						if len(d.working.PluginTypes) > 0 {
 							ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.groupPlugin")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(10, 6, 4, 6)
 							for _, pt := range d.working.PluginTypes {
-								w.dirTypeListRow(c, d, core.CustomDirectoryType{
+								w.dirTypeListRow(c, &types, d, core.CustomDirectoryType{
 									ID:              pt.ID,
 									Name:            pt.Name,
 									Tag:             pt.Tag,
@@ -713,7 +717,7 @@ func (w *window) directoryMarksPage(c ui.C) {
 	})
 }
 
-func (w *window) dirTypeListRow(c ui.C, d *directoryMarksDraft, item core.CustomDirectoryType, language i18n.Language, dark bool) {
+func (w *window) dirTypeListRow(c ui.C, keys *rowkey.Keys, d *directoryMarksDraft, item core.CustomDirectoryType, language i18n.Language, dark bool) {
 	selected := d.selectedID == item.ID
 	iconColor := w.bp.sub
 	tagFg := w.bp.sub
@@ -729,7 +733,7 @@ func (w *window) dirTypeListRow(c ui.C, d *directoryMarksDraft, item core.Custom
 	if strings.TrimSpace(label) == "" {
 		label = item.ID
 	}
-	btn := ui.ButtonBase(c.Key("type-row-"+item.ID), label).FillWidth().Height(28).PadX(8).Radius(5).Items(ui.Center).Gap(7)
+	btn := ui.ButtonBase(c.Key(keys.Next("type-row-"+item.ID)), label).FillWidth().Height(28).PadX(8).Radius(5).Items(ui.Center).Gap(7)
 	if selected {
 		btn = btn.Background(gfx.RGBA(53, 116, 240, 0.16))
 	}

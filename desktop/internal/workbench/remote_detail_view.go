@@ -258,10 +258,12 @@ func (a *App) remoteRecentSection(c ui.C, language i18n.Language, entry core.Sav
 		}
 		a.remoteBordered(c.Part("folders")).Children(func() {
 			for index, folder := range entry.RecentFolders {
-				k := c.KeyInt(index)
+				// The rule above a row is declared before the row's key: a name set and not yet
+				// taken is replaced by the next one, so naming the rule first left the row unkeyed.
 				if index > 0 {
-					ui.Row(k.Part("line")).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+					ui.Row(c).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
 				}
+				k := c.KeyInt(index)
 				disabled := !r.connectable()
 				row := ui.Row(k).FillWidth().Height(remoteRecentRowHeight).Items(ui.Center).Gap(8).PadX(10).
 					HitWith(ui.ID(k), folder, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Disabled: disabled}).
@@ -346,10 +348,11 @@ func (a *App) remoteHostGrid(c ui.C, language i18n.Language, host core.RemotePro
 	}
 	ui.Row(c).FillWidth().Radius(6).Stroke(1, a.colors.Line).Clip().Children(func() {
 		for index, item := range cells {
-			k := c.KeyInt(index)
+			// The rule is declared before the cell's key, which it would otherwise replace.
 			if index > 0 {
-				ui.Column(k.Part("line")).Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
+				ui.Column(c).Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
 			}
+			k := c.KeyInt(index)
 			value := item.value
 			if value == "" {
 				value = "—"

@@ -48,7 +48,12 @@ func (a *App) drawWorkspacePushDialog(c ui.C, p *project) {
 					Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Children(func() {
 					ui.Column(c).FillWidth().Pad(2).Children(func() {
 						for _, repo := range s.repos {
-							a.drawWorkspacePushRepository(c.Key(repo.ID), p, repo)
+							// A repository's row and its commits share a column named by the
+							// repository, so a commit waiting in two repositories, as two
+							// worktrees of one can have, is named once under each.
+							ui.Column(c.Key(repo.ID)).FillWidth().Children(func() {
+								a.drawWorkspacePushRepository(c, p, repo)
+							})
 						}
 					})
 				})

@@ -545,7 +545,9 @@ func (a *App) buildIgnoredPathsSection(c ui.C, p *project, ready bool, sourceWid
 		separator := i18n.Shared(language, "desktop.buildSettings.listSeparator")
 		var lines []string
 		for _, group := range p.build.pluginIgnoredPaths {
-			row := c.Key(group.PluginID).Key(group.BuildSystemID)
+			// Two plugins can give rules for build systems of the same ID: a rule is the pair. A
+			// second Key would replace the first rather than add to it.
+			row := c.Key(group.PluginID + "\x00" + group.BuildSystemID)
 			caption := i18n.SharedFormat(language, "desktop.build.ignoredPathsPlugin", map[string]string{
 				"system": group.DisplayName, "patterns": strings.Join(group.Patterns, separator),
 			})

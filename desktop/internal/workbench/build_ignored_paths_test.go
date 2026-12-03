@@ -371,6 +371,58 @@ func TestBuildOptionsKeepFocusAtScrollEdge(t *testing.T) {
 	}
 }
 
+// Two plugins can each give default ignored paths for a build system of the same ID. Their rules
+// are siblings in one paint, so the build system alone does not name a rule: each plugin's rule
+// shows, and the window keeps painting.
+func TestBuildOptionsShowTheRulesOfTwoPluginsForOneBuildSystem(t *testing.T) {
+	h, p := openIgnoredPathsProject(t, "", nil)
+	group := p.build.pluginIgnoredPaths[0]
+	group.PluginID = "dev.lithe.test.second-ignored-paths"
+	p.build.pluginIgnoredPaths = append(p.build.pluginIgnoredPaths, group)
+	h.clickNamed(h.shared("desktop.build.ignoredPaths"))
+	h.awaitIgnoredPathsLoaded(p)
+
+	language := h.app.language()
+	caption := i18n.SharedFormat(language, "desktop.build.ignoredPathsPlugin", map[string]string{
+		"system": group.DisplayName, "patterns": strings.Join(group.Patterns, i18n.Shared(language, "desktop.buildSettings.listSeparator")),
+	})
+	rules := map[gfx.ID]bool{}
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == caption && !hit.IsLabel {
+			rules[hit.ID] = true
+		}
+	}
+	if len(rules) != 2 {
+		t.Fatalf("rules for %q = %d, want one for each plugin", caption, len(rules))
+	}
+}
+
+// The same folder can be linked for two build systems. Their rows are siblings in the Linked
+// Projects section, so the folder alone does not name a row: each link keeps its own row and
+// Unlink, and the window keeps painting.
+func TestBuildOptionsListTheSameFolderLinkedForTwoBuildSystems(t *testing.T) {
+	h, p := openIgnoredPathsProject(t, "", nil)
+	h.clickNamed(h.shared("desktop.build.ignoredPaths"))
+	h.awaitIgnoredPathsLoaded(p)
+	p.build.options.localLinkedRoots = map[string][]string{
+		"dev-first":  {"shared/module"},
+		"dev-second": {"shared/module"},
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	h.scrollBuildOptionsToBottom()
+
+	unlink := map[gfx.ID]bool{}
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == h.shared("desktop.build.unlinkAction") && !hit.IsLabel {
+			unlink[hit.ID] = true
+		}
+	}
+	if len(unlink) != 2 {
+		t.Fatalf("Unlink buttons = %d, want one for each build system", len(unlink))
+	}
+}
+
 // A build system's options open with the ignored paths above them, here the team file's list. A pattern
 // Core refuses keeps the dialog open, names its line in the field and stores nothing.
 func TestBuildOptionsNameTheLineOfARefusedIgnoredPath(t *testing.T) {
