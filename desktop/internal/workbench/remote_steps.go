@@ -184,11 +184,12 @@ func (a *App) remoteStepsView(c ui.C, language i18n.Language, s *remoteSteps) {
 					if !s.shows(step) {
 						continue
 					}
-					k := c.KeyInt(int(step))
+					// The rule is declared before the step's key, which it would otherwise replace.
 					if !first {
-						ui.Row(k.Part("line")).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+						ui.Row(c).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
 					}
 					first = false
+					k := c.KeyInt(int(step))
 					a.remoteStepRow(k, language, s, step, reached, question)
 				}
 			})
