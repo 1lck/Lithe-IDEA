@@ -201,7 +201,10 @@ func (a *App) lspStatusText() string {
 	if server := a.lspStatusServer(); server != nil {
 		return a.lspPhaseText(server)
 	}
-	if a.lspStatusPreparation() != nil {
+	if preparation := a.lspStatusPreparation(); preparation != nil {
+		if text := a.lspPreparationStatusText(preparation); text != "" {
+			return text
+		}
 		return i18n.Shared(a.language(), "desktop.status.lspStarting")
 	}
 	if failed := a.lspStatusFailedServer(); failed != nil {
@@ -288,18 +291,69 @@ func (a *App) lspStatusColor() gfx.Color {
 	return a.colors.Warning
 }
 
+func isActiveRuntimePreparationPhase(phase string) bool {
+	switch phase {
+	case "downloading", "verifying", "extracting", "repairing":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *App) lspPreparationStatusText(preparation *pluginServerPreparation) string {
+	if preparation == nil {
+		return ""
+	}
+	progress := preparation.progress.Load()
+	if progress == nil || !isActiveRuntimePreparationPhase(progress.Phase) {
+		return ""
+	}
+	return settingswindow.RuntimeProgressText(a.language(), *progress)
+}
+
+func (a *App) openLSPStatusMenu(surface actionSurface) {
+	if a.project == nil {
+		return
+	}
+	a.performed("lsp.statusMenu.open", surface)
+	a.editor.lsp.menu = true
+	a.invalidator.Invalidate()
+}
+
 func (a *App) lspStatusPreparation() *pluginServerPreparation {
-	if p := a.project; p != nil {
-		if d := p.selectedDocument(p.docs.group); d != nil {
-			a.pluginServerMu.Lock()
-			preparation := a.pluginServerPreparations[d.languageID]
-			a.pluginServerMu.Unlock()
-			if preparation != nil && preparation.project == p {
-				return preparation
-			}
+	p := a.project
+	if p == nil {
+		return nil
+	}
+	if d := p.selectedDocument(p.docs.group); d != nil {
+		a.pluginServerMu.Lock()
+		preparation := a.pluginServerPreparations[d.languageID]
+		a.pluginServerMu.Unlock()
+		if preparation != nil && preparation.project == p {
+			return preparation
 		}
 	}
-	return nil
+	if a.lspStatusFailedServer() != nil {
+		return nil
+	}
+	a.pluginServerMu.Lock()
+	var activeLanguages []string
+	for languageID, preparation := range a.pluginServerPreparations {
+		if preparation == nil || preparation.project != p {
+			continue
+		}
+		if progress := preparation.progress.Load(); progress != nil && isActiveRuntimePreparationPhase(progress.Phase) {
+			activeLanguages = append(activeLanguages, languageID)
+		}
+	}
+	if len(activeLanguages) == 0 {
+		a.pluginServerMu.Unlock()
+		return nil
+	}
+	sort.Strings(activeLanguages)
+	preparation := a.pluginServerPreparations[activeLanguages[0]]
+	a.pluginServerMu.Unlock()
+	return preparation
 }
 
 type lspPreparation struct {
@@ -423,7 +477,11 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 			}
 			menu.Sub(preparation.languageID, func(sub *ui.MenuItems) {
 				if sub.Item(i18n.Shared(language, "desktop.marketplace.cancel")).Icon(icons.Square).Clicked() {
-					c.After(func() { preparation.attempt.stop() })
+					attempt := preparation.attempt
+					c.After(func() {
+						attempt.stop()
+						a.dismissRuntimePreparationNotice(attempt)
+					})
 				}
 			}).Icon(icons.LoaderCircle).Description(description)
 		}
