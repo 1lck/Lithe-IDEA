@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
@@ -88,9 +89,12 @@ type markdownPreviewState struct {
 	source string
 	// lineStarts are the byte offsets of the source's lines, for the scroll that follows them.
 	lineStarts []int
-	doc        markdown.Document
-	view       components.MarkdownView
-	headings   []markdownHeading
+	// parsed is Viva's parse of source, which keeps the byte range of each block; doc is what
+	// the page draws: parsed with the HTML of its common tags converted (markdownhtml).
+	parsed   markdown.Document
+	doc      markdown.Document
+	view     components.MarkdownView
+	headings []markdownHeading
 	// laidWidth and laidRevision say what the view was laid out for.
 	laidWidth    float32
 	laidRevision int
@@ -200,7 +204,8 @@ func (s *markdownPreviewState) sync(d *document) {
 	s.laidRevision = -1
 	if s.too {
 		s.source = ""
-		s.doc.Parse("")
+		s.parsed.Parse("")
+		markdownhtml.Apply(&s.doc, &s.parsed, "")
 		return
 	}
 	s.source = text.String()
@@ -210,7 +215,8 @@ func (s *markdownPreviewState) sync(d *document) {
 			s.lineStarts = append(s.lineStarts, i+1)
 		}
 	}
-	s.doc.Parse(s.source)
+	s.parsed.Parse(s.source)
+	markdownhtml.Apply(&s.doc, &s.parsed, s.source)
 	for i := range s.doc.Blocks {
 		b := &s.doc.Blocks[i]
 		if b.Kind != markdown.Heading {
@@ -326,7 +332,7 @@ func (a *App) markdownContentsButton(c ui.C, p *project, d *document) {
 		return
 	}
 	s := a.markdownState(p, d)
-	if s.web == nil && !a.previewWeb() {
+	if s.web == nil && !a.markdownWebEnabled() {
 		// The page Viva draws reads its headings from the source; the strip is declared before it.
 		s.sync(d)
 	}

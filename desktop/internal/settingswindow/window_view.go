@@ -667,6 +667,7 @@ func (w *window) generalPage(c ui.C) {
 			})
 		})
 		w.autoSaveCard(c)
+		w.markdownPreviewCard(c)
 		if w.ctrl.opts.SetLocalHistory != nil {
 			w.localHistoryCard(c)
 		}

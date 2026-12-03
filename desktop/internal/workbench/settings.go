@@ -244,6 +244,9 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		SetVimMode: func(value bool) {
 			a.post(func(a *App) { a.setVimMode(value) })
 		},
+		SetMarkdownNativePreview: func(value bool) {
+			a.post(func(a *App) { a.setMarkdownNativePreview(value) })
+		},
 		SetDisableAutoSave: func(value bool) {
 			a.post(func(a *App) {
 				if a.settings.DisableAutoSave != value {
@@ -580,6 +583,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			DisableAutoCompletion:    a.settings.DisableAutoCompletion,
 			VimMode:                  a.settings.VimMode,
 			DisableAutoSave:          a.settings.DisableAutoSave,
+			MarkdownNativePreview:    a.settings.MarkdownNativePreview,
 			ProcessTermination:       a.settings.ProcessTermination,
 			ConsoleEncoding:          a.settings.ConsoleEncoding,
 			SteppingFilters:          maps.Clone(a.settings.DebugSteppingFilters),

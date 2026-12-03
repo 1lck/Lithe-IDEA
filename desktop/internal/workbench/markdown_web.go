@@ -68,10 +68,28 @@ type (
 	}
 )
 
+// markdownWebEnabled reports whether Markdown files are drawn in the web page: the window has a
+// web engine and the user did not choose the native renderer (settings.json,
+// markdownNativePreview). Without it the page is Viva's own, which shows the Markdown only.
+func (a *App) markdownWebEnabled() bool {
+	return a.previewWeb() && !a.settings.MarkdownNativePreview
+}
+
+// setMarkdownNativePreview saves the user's choice of the native Markdown renderer. Open Markdown
+// tabs draw again at once, the page they showed being closed by markdownWebPage.
+func (a *App) setMarkdownNativePreview(value bool) {
+	if a.settings.MarkdownNativePreview == value {
+		return
+	}
+	a.settings.MarkdownNativePreview = value
+	a.saveSettings()
+	a.invalidator.Invalidate()
+}
+
 // markdownWebPage is the web page of d, opened the first time it is shown and again after it was
 // closed or the file renamed. It is nil while the page is native.
 func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) *markdownWeb {
-	if w := s.web; w != nil && !w.entry.closed && w.path == d.path {
+	if w := s.web; w != nil && !w.entry.closed && w.path == d.path && a.markdownWebEnabled() {
 		return w
 	}
 	line := 1.0
@@ -88,7 +106,7 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 		s.revision = -1
 	}
 	kernel, ok := a.kernel.(markdownKernel)
-	if !ok || !a.previewWeb() {
+	if !ok || !a.markdownWebEnabled() {
 		return nil
 	}
 	w := &markdownWeb{path: d.path, rendered: -1, rendering: -1, line: line}

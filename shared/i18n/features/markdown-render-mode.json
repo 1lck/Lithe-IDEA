@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "settings.editor.markdownPreview",
+      "description": "Title of the General page card that chooses how Markdown files are rendered",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownPreviewDescription",
+      "description": "Short description under the Markdown preview card title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownNativePreview",
+      "description": "Switch label: render Markdown files with the native renderer instead of the web page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownNativePreviewHelp",
+      "description": "Information about the native and web Markdown renderers and what each shows",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "settings.editor.markdownPreview": "Markdown Preview",
+      "settings.editor.markdownPreviewDescription": "Choose how Markdown files are rendered",
+      "settings.editor.markdownNativePreview": "Render Markdown natively",
+      "settings.editor.markdownNativePreviewHelp": "The web page shows everything a Markdown file holds, including raw HTML, inline SVG, math and diagrams. Native rendering is lighter and faster, and it shows Markdown only; HTML in the file is not drawn. Changes apply to open files at once."
+    },
+    "zh-CN": {
+      "settings.editor.markdownPreview": "Markdown 预览",
+      "settings.editor.markdownPreviewDescription": "选择 Markdown 文件的渲染方式",
+      "settings.editor.markdownNativePreview": "使用原生渲染 Markdown",
+      "settings.editor.markdownNativePreviewHelp": "网页渲染会显示 Markdown 文件中的全部内容，包括 HTML、内联 SVG、公式和图表。原生渲染更轻快，只显示 Markdown，文件中的 HTML 不会绘制。修改后已打开的文件立即生效。"
+    }
+  }
+}
