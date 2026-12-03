@@ -84,6 +84,13 @@ func TestAgentHistoryOpensInEditorTabAndContinuesInPlace(t *testing.T) {
 	if !dormant.transcript.Live() || dormant.tab != tabID || dormant.isDormantHistory() {
 		t.Fatalf("after continue: live=%v tab=%d (want %d) dormant=%v", dormant.transcript.Live(), dormant.tab, tabID, dormant.isDormantHistory())
 	}
+	var started agents.StartRequest
+	if requests := fake.sent("agents.start"); len(requests) != 1 || json.Unmarshal(requests[0], &started) != nil || started.PreviousView != "history-view" || started.Resume != session.SessionID {
+		t.Fatalf("resume did not carry the loaded history view: %s", requests)
+	}
+	if entries := dormant.transcript.Entries; len(entries) < 2 || entries[0].Text != "Earlier question" || entries[1].Text != "Earlier answer" {
+		t.Fatalf("resumed history: %+v", entries)
+	}
 	var sentPrompt struct {
 		Session     string                   `json:"session"`
 		Text        string                   `json:"text"`
@@ -126,8 +133,8 @@ func TestAgentSidebarKeepsSwitcherAndEditorSessionsOverviewWhenAllInTabs(t *test
 // an open narrow drawer without cancelling an active turn.
 func TestAgentTabSplittersClampAndEscapeClosesDrawer(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.AddPrompt("Work on feature")
-	conversation.transcript.PromptAccepted(1)
+	fixturePrompt(conversation.transcript, "Work on feature")
+	fixtureAccepted(conversation.transcript, 1)
 	h, fake := showAgentConversationWith(t, conversation)
 	p := h.app.project
 	h.app.openAgentTab(p, conversation)

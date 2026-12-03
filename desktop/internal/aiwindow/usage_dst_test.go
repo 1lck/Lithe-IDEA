@@ -2,7 +2,6 @@ package aiwindow
 
 import (
 	"encoding/json"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"os"
 	"reflect"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 // newYork is a place whose clock changes twice a year: the offset is -5 hours in winter and -4 in

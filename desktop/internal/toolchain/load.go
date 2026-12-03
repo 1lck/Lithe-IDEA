@@ -473,6 +473,11 @@ type preparedTool struct {
 // facts this function observed; a probe is run only for executables Core would
 // otherwise consider, and never for workspace executables unless projectCodeAllowed is true.
 func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, document json.RawMessage, planned core.ToolchainDiscoveryPlanTool, definition core.ToolchainToolDefinition, directory string, maxAncestors int, projectCodeAllowed bool, options Options, fixed *Fixed) (preparedTool, *core.ToolchainPin, string, error) {
+	if fixed != nil && fixed.Home != "" && fixed.Executable == "" && workspace.observe(fixed.Home).Kind == "file" {
+		if home, ok := executableLayoutHome(fixed.Home, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive); ok {
+			fixed = &Fixed{Home: home}
+		}
+	}
 	prepared := preparedTool{definition: definition, fixed: fixed}
 	if options.catalog != nil {
 		entry := options.catalog.Tools[planned.Tool]
@@ -803,31 +808,44 @@ func commandHomes(workspace *workspace, definition core.ToolchainToolDefinition)
 		if err != nil || executable == "" {
 			continue
 		}
-		for _, layout := range definition.ExecutableLayouts {
-			if !platformMatches(layout.Platforms, workspace.platform) {
-				continue
-			}
-			suffix := string(filepath.Separator) + filepath.FromSlash(layout.Path)
-			if len(executable) < len(suffix) {
-				continue
-			}
-			tail := executable[len(executable)-len(suffix):]
-			matched := tail == suffix
-			if !workspace.caseSensitive {
-				matched = strings.EqualFold(tail, suffix)
-			}
-			if !matched {
-				continue
-			}
-			home := executable[:len(executable)-len(suffix)]
-			if home == "" {
-				continue
-			}
+		if home, ok := executableLayoutHome(executable, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive); ok {
 			homes[command] = home
-			break
 		}
 	}
 	return homes
+}
+
+// executableLayoutHome maps an executable path back to the installation root
+// whose declared layout it matches. Settings accepts the executable path a user
+// enters, while Core continues to store and validate the home.
+func executableLayoutHome(executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool) {
+	executable = filepath.Clean(executable)
+	for _, layout := range layouts {
+		if !platformMatches(layout.Platforms, platform) {
+			continue
+		}
+		suffix := string(filepath.Separator) + filepath.FromSlash(layout.Path)
+		if len(executable) < len(suffix) {
+			continue
+		}
+		tail := executable[len(executable)-len(suffix):]
+		matched := tail == suffix
+		if !caseSensitive {
+			matched = strings.EqualFold(tail, suffix)
+		}
+		if !matched {
+			continue
+		}
+		home := executable[:len(executable)-len(suffix)]
+		if home == "" {
+			continue
+		}
+		if volume := filepath.VolumeName(home); volume != "" && home == volume {
+			return home + string(filepath.Separator), true
+		}
+		return filepath.Clean(home), true
+	}
+	return "", false
 }
 
 func valuesOf(values map[string]string) []string {

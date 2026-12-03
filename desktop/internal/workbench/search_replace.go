@@ -173,7 +173,7 @@ func (a *App) applyProjectReplace(p *project) {
 			p.replace = projectReplace{}
 			for _, outcome := range outcomes {
 				if outcome.err == nil && !outcome.skipped && outcome.before != nil {
-					a.recordLocalHistory(p, outcome.path, "beforeBatchReplace", historyTexts{before: outcome.before})
+					a.recordLocalHistory(p, outcome.path, "beforeBatchReplace", historyTexts{before: outcome.before}, historyByUser)
 				}
 			}
 			a.reportProjectReplace(outcomes)

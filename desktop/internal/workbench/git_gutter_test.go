@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // intp returns the address of one-based diff line n, as Core reports a side's line.
@@ -171,5 +172,178 @@ func TestGitGutterStepsThroughChangesAndWraps(t *testing.T) {
 	h.app.runShortcut("git.gutter.next", nil, nil)
 	if d.gutter.peekOpen || caretLine() != 8 {
 		t.Fatalf("a file without changes moved to line %d, peek open %v", caretLine(), d.gutter.peekOpen)
+	}
+}
+
+// TestGitGutterPeekAnchorsBelowChangedLine checks that clicking a gutter marker anchors the peek
+// popover directly below the changed line and aligned near the code column rather than floating
+// near the top-center of the editor, and widens enough to show the full original line.
+func TestGitGutterPeekAnchorsBelowChangedLine(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	path := filepath.Join(root, "version.go")
+	var lines []string
+	for i := 1; i <= 25; i++ {
+		if i == 14 {
+			lines = append(lines, "\tfor line := range strings.SplitSeq(vivaManifest, \"\\n\") {")
+		} else {
+			lines = append(lines, "\tlineContent := \"placeholder\"")
+		}
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, path)
+	h.settle()
+	d := p.docs.byPath(path)
+
+	origLine := "\tfor _, line := range strings.Split(vivaManifest, \"\\n\") {"
+	hunk := gitHunk{
+		kind: editorview.GutterModified,
+		change: core.GutterChange{
+			OriginalStart: 14,
+			OriginalEnd:   15,
+			ModifiedStart: 14,
+			ModifiedEnd:   15,
+			OriginalLines: []string{origLine},
+			ModifiedLines: []string{"\tfor line := range strings.SplitSeq(vivaManifest, \"\\n\") {"},
+		},
+	}
+	d.gutter.hunks = []gitHunk{hunk}
+	d.view.SetGutterDecorations([]editorview.GutterDecoration{hunk.decoration()})
+	h.redraw()
+
+	lineTop := d.view.LineTop(13)
+	lineBottom := d.view.LineTop(14)
+	if lineBottom <= lineTop {
+		t.Fatalf("expected painted line 14 geometry, got top=%v bottom=%v", lineTop, lineBottom)
+	}
+	h.click(gfx.Point{X: d.lastArea.X + 3, Y: lineTop + d.view.LineHeight()/2})
+	h.settle()
+
+	prevHit, ok := h.findPageHit(h.shared("desktop.git.gutter.previous"))
+	if !ok {
+		t.Fatal("gutter peek did not open after clicking the gutter marker")
+	}
+	if prevHit.Bounds.Y < lineBottom || prevHit.Bounds.Y >= lineBottom+24 {
+		t.Fatalf("peek toolbar Y=%v, want directly below line 14 (bottom=%v); editor top=%v",
+			prevHit.Bounds.Y, lineBottom, d.lastArea.Y)
+	}
+	if prevHit.Bounds.X > d.lastArea.X+120 {
+		t.Fatalf("peek toolbar X=%v is centered/far right of gutter (editor X=%v)", prevHit.Bounds.X, d.lastArea.X)
+	}
+	// Verify the full original line is rendered without ellipsis truncation.
+	wantExpanded := "    for _, line := range strings.Split(vivaManifest, \"\\n\") {"
+	var foundLabel bool
+	for _, lbl := range h.driver.Snapshot().Labels {
+		if strings.Contains(lbl.Value, "strings.Split(vivaManifest") {
+			foundLabel = true
+			if lbl.Value != wantExpanded && lbl.Value != origLine {
+				t.Fatalf("original line was truncated or mangled: %q", lbl.Value)
+			}
+			if lbl.Bounds.Width <= 300 {
+				t.Fatalf("original line label width=%v too narrow (<=300)", lbl.Bounds.Width)
+			}
+		}
+	}
+	if !foundLabel {
+		t.Fatal("did not find full original line label in peek popover")
+	}
+}
+
+// TestGitGutterPeekSwitchesTogglesAndFollowsStep checks clicking a second marker switches the
+// open peek directly to that marker, clicking the active marker toggles it closed, and stepping
+// or deletion markers anchor to the target line.
+func TestGitGutterPeekSwitchesTogglesAndFollowsStep(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	path := filepath.Join(root, "notes.txt")
+	if err := os.WriteFile(path, []byte(strings.Repeat("line\n", 30)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, path)
+	h.settle()
+	d := p.docs.byPath(path)
+
+	hunks := []gitHunk{
+		{
+			kind: editorview.GutterModified,
+			change: core.GutterChange{
+				OriginalStart: 4, OriginalEnd: 5,
+				ModifiedStart: 4, ModifiedEnd: 5,
+				OriginalLines: []string{"old-line-4"},
+			},
+		},
+		{
+			kind: editorview.GutterDeleted,
+			change: core.GutterChange{
+				OriginalStart: 18, OriginalEnd: 19,
+				ModifiedStart: 18, ModifiedEnd: 18,
+				OriginalLines: []string{"deleted-above-18"},
+			},
+		},
+	}
+	d.gutter.hunks = hunks
+	d.view.SetGutterDecorations([]editorview.GutterDecoration{hunks[0].decoration(), hunks[1].decoration()})
+	h.redraw()
+
+	// Click marker 1 (line 4, zero-based 3).
+	h.click(gfx.Point{X: d.lastArea.X + 3, Y: d.view.LineTop(3) + d.view.LineHeight()/2})
+	h.settle()
+	prev1, ok := h.findPageHit(h.shared("desktop.git.gutter.previous"))
+	if !ok {
+		t.Fatal("peek did not open on marker 1")
+	}
+	if prev1.Bounds.Y < d.view.LineTop(4) || prev1.Bounds.Y >= d.view.LineTop(4)+24 {
+		t.Fatalf("marker 1 peek Y=%v, want below line 4 bottom=%v", prev1.Bounds.Y, d.view.LineTop(4))
+	}
+
+	// Click marker 2 (deletion wedge at top of line 18, zero-based 17) while marker 1 is open.
+	h.click(gfx.Point{X: d.lastArea.X + 3, Y: d.view.LineTop(17) + 2})
+	h.settle()
+	if !d.gutter.peekOpen || d.gutter.peek == nil || d.gutter.peek.change.ModifiedStart != 18 {
+		t.Fatalf("clicking marker 2 did not switch peek to line 18: open=%v peek=%+v", d.gutter.peekOpen, d.gutter.peek)
+	}
+	prev2, ok := h.findPageHit(h.shared("desktop.git.gutter.previous"))
+	if !ok {
+		t.Fatal("marker 2 peek was dismissed when switching directly from marker 1")
+	}
+	delAnchorBottom := d.view.LineTop(17) + 2
+	if prev2.Bounds.Y < delAnchorBottom || prev2.Bounds.Y >= delAnchorBottom+24 {
+		t.Fatalf("deletion marker peek Y=%v, want below deletion wedge bottom=%v", prev2.Bounds.Y, delAnchorBottom)
+	}
+
+	// Click marker 2 again: toggles closed.
+	h.click(gfx.Point{X: d.lastArea.X + 3, Y: d.view.LineTop(17) + 2})
+	h.settle()
+	if d.gutter.peekOpen {
+		t.Fatal("clicking active gutter marker should toggle peek closed")
+	}
+	if _, ok := h.findPageHit(h.shared("desktop.git.gutter.previous")); ok {
+		t.Fatal("peek remained visible after toggle close")
+	}
+
+	// Step via shortcut back to marker 1: opens anchored below line 4.
+	h.app.runShortcut("git.gutter.next", nil, nil)
+	h.settle()
+	prevStep, ok := h.findPageHit(h.shared("desktop.git.gutter.previous"))
+	if !ok || prevStep.Bounds.Y < d.view.LineTop(4) || prevStep.Bounds.Y >= d.view.LineTop(4)+24 {
+		t.Fatalf("git.gutter.next peek ok=%v Y=%v, want below line 4 bottom=%v", ok, prevStep.Bounds.Y, d.view.LineTop(4))
+	}
+
+	// Clicking editor text dismisses the open peek, and clicking marker 1 again reopens it.
+	h.click(gfx.Point{X: d.view.TextLeft() + 20, Y: d.view.LineTop(0) + d.view.LineHeight()/2})
+	h.settle()
+	if d.gutter.peekOpen {
+		t.Fatal("clicking editor text should dismiss open gutter peek")
+	}
+	h.click(gfx.Point{X: d.lastArea.X + 3, Y: d.view.LineTop(3) + d.view.LineHeight()/2})
+	h.settle()
+	if !d.gutter.peekOpen {
+		t.Fatal("clicking marker 1 after dismissing via editor text should reopen peek")
 	}
 }

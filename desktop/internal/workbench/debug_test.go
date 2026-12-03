@@ -67,6 +67,11 @@ func debugHarness(t *testing.T) *harness {
 // debugHarnessWith is debugHarness with another manifest for the fixture package.
 func debugHarnessWith(t *testing.T, manifest string) *harness {
 	t.Helper()
+	return newHarnessWithOptions(t, debugFixtureOptions(t, manifest))
+}
+
+func debugFixtureOptions(t *testing.T, manifest string) Options {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -87,13 +92,13 @@ func debugHarnessWith(t *testing.T, manifest string) *harness {
 	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.debug-adapter", true); err != nil {
 		t.Fatal(err)
 	}
-	return newHarnessWithOptions(t, Options{
+	return Options{
 		Kernel:       &testKernel{Client: core.NewClient()},
 		PluginKernel: &testKernel{Client: core.NewClient()},
 		PluginRoot:   pluginRoot,
 		Store:        preferences,
 		Languages:    []string{"zh-Hans"},
-	})
+	}
 }
 
 func openDebugPanel(t *testing.T, h *harness, root string) *project {

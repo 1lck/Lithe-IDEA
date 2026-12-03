@@ -62,7 +62,10 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 			},
 		}},
 	}
-	h.app.applyAgentEvents(h.app.project, permBatch, nil)
+	deliver := func(batch agents.EventBatch) {
+		h.app.applyAgentEvents(h.app.project, fixtureProjections(&h.app.agentsView, batch), nil)
+	}
+	deliver(permBatch)
 	h.redraw()
 
 	if !h.app.agentsHasBackgroundAttention(first) {
@@ -79,14 +82,14 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 	}
 
 	// Delivering another batch while the same permission is still pending must not duplicate the toast.
-	h.app.applyAgentEvents(h.app.project, agents.EventBatch{
+	deliver(agents.EventBatch{
 		Next: 2,
 		Events: []agents.SessionEvent{{
 			Sequence: 2,
 			Session:  "agent-2",
 			Event:    agents.Event{Kind: "thoughtChunk", Text: "still waiting"},
 		}},
-	}, nil)
+	})
 	if len(h.app.notifications.list) != initialNotices+1 {
 		t.Fatalf("duplicate notification emitted: %d", len(h.app.notifications.list))
 	}
@@ -107,7 +110,7 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 
 	// A question arriving on the currently visible conversation must not emit a toast.
 	beforeVisible := len(h.app.notifications.list)
-	h.app.applyAgentEvents(h.app.project, agents.EventBatch{
+	deliver(agents.EventBatch{
 		Next: 3,
 		Events: []agents.SessionEvent{{
 			Sequence: 3,
@@ -121,7 +124,7 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 				},
 			},
 		}},
-	}, nil)
+	})
 	if len(h.app.notifications.list) != beforeVisible {
 		t.Fatal("visible conversation must not emit a background toast")
 	}
@@ -130,7 +133,7 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 	h.app.reduceChrome(core.ToggleChrome(itemAgents))
 	h.redraw()
 	beforeSidebar := len(h.app.notifications.list)
-	h.app.applyAgentEvents(h.app.project, agents.EventBatch{
+	deliver(agents.EventBatch{
 		Next: 4,
 		Events: []agents.SessionEvent{{
 			Sequence: 4,
@@ -144,7 +147,7 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 				},
 			},
 		}},
-	}, nil)
+	})
 	if len(h.app.notifications.list) != beforeSidebar+1 {
 		t.Fatalf("hidden sidebar question notifications = %d, want %d", len(h.app.notifications.list), beforeSidebar+1)
 	}
@@ -157,7 +160,7 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 
 func TestAgentInteractionSmartPrimaryEnterSendsSteerOrQueue(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.Apply(agents.Event{
+	fixtureEvent(conversation.transcript, agents.Event{
 		Kind: "interactionState",
 		InteractionState: agents.InteractionState{
 			ActiveTurn: 3,
@@ -181,7 +184,7 @@ func TestAgentInteractionSmartPrimaryEnterSendsSteerOrQueue(t *testing.T) {
 	}
 
 	// When steering is unavailable during a turn, primary+enter falls back to queueing.
-	conversation.transcript.Apply(agents.Event{
+	fixtureEvent(conversation.transcript, agents.Event{
 		Kind: "interactionState",
 		InteractionState: agents.InteractionState{
 			ActiveTurn: 3,

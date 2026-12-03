@@ -29,6 +29,9 @@ func (a *App) gestureTime() float64 { return a.now().Sub(gestureClock).Seconds()
 
 // onModifierTap advances the double-Shift gesture with one Shift tap.
 func (a *App) onModifierTap(event gfx.ModifierTapEvent) gfx.EventResult {
+	if linkModifierKey(event.Key) {
+		a.clearHoveredLink()
+	}
 	if event.Key != gfx.KeyShiftLeft && event.Key != gfx.KeyShiftRight {
 		a.resetModifierGesture()
 		return gfx.EventResult{}

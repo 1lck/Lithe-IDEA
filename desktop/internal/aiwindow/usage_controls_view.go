@@ -112,9 +112,9 @@ func (w *window) rangeRow(c ui.C) {
 	p := &w.pal
 	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
 		ui.Spacer(c)
-		ui.Text(c.Part("fromText"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom")).FontSize(12).Color(p.muted)
+		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom")).FontSize(12).Color(p.muted)
 		ctl.from.View(c.Part("from"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom"), &ctl.start).Width(dateFieldWidth)
-		ui.Text(c.Part("toText"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo")).FontSize(12).Color(p.muted)
+		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo")).FontSize(12).Color(p.muted)
 		ctl.to.View(c.Part("to"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo"), &ctl.end).Width(dateFieldWidth)
 	})
 	if !ctl.start.Equal(ctl.seen.from) || !ctl.end.Equal(ctl.seen.to) {
@@ -265,7 +265,7 @@ func (w *window) choiceMenu(c ui.C, choices []choice, chosen []string, status st
 			c.After(clear)
 		}
 		if status != "" {
-			ui.Text(c.Part("status"), status).FontSize(11.5).Color(p.muted).PadSides(6, 8, 6, 8)
+			ui.Text(c, status).FontSize(11.5).Color(p.muted).PadSides(6, 8, 6, 8)
 			return
 		}
 		ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(menuListHeight).Gap(1).Children(func() {
@@ -456,7 +456,7 @@ func (w *window) exportStatus(c ui.C) {
 	default:
 		return
 	}
-	ui.Text(c.Part("status"), text).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Text(c, text).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
 }
 
 // intervalName is how often the shown tab reads again by itself, in words.

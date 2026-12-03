@@ -56,6 +56,30 @@ func TestRollbackDialogRestoresTheChange(t *testing.T) {
 	}
 }
 
+func TestRollbackToolbarTargetsTheSelectedChange(t *testing.T) {
+	dir := newTwoChangeRepository(t)
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+
+	h.clickNamed("changed.txt")
+	h.clickNamed(i18n.Shared(h.app.language(), "git.rollback.title"))
+
+	changes := p.review.rollback.changes
+	if len(changes) != 1 || changes[0].Path != "changed.txt" {
+		t.Fatalf("the rollback targets %+v, want changed.txt alone", changes)
+	}
+
+	h.app.runRollback(p)
+	h.settle()
+	h.settle()
+	if got := gitRun(t, dir, "status", "--porcelain"); strings.Contains(got, "changed.txt") || !strings.Contains(got, "other.txt") || strings.Count(got, "\n") != 0 {
+		t.Fatalf("status after the rollback = %q, want other.txt alone", got)
+	}
+	if p.lists.selected != "" || len(p.lists.marked) != 0 || len(p.lists.batchTargets) != 0 {
+		t.Fatalf("the rolled back selection remains selected=%q marked=%v targets=%v", p.lists.selected, p.lists.marked, p.lists.batchTargets)
+	}
+}
+
 func TestBlameDialogListsEveryLine(t *testing.T) {
 	dir := newTestRepository(t)
 	h := newHarness(t, &gitKernel{Client: core.NewClient()})

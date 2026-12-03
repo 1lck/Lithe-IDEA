@@ -2,12 +2,16 @@ package workbench
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -30,8 +34,12 @@ type gitGutterState struct {
 	gen   int
 	hunks []gitHunk
 	// peek is the marker a click chose, and peekOpen says its popover is open.
-	peek     *gitHunk
-	peekOpen bool
+	peek            *gitHunk
+	peekOpen        bool
+	peekLine        int
+	peekAnchorTop   float32
+	peekAnchorValid bool
+	justDismissed   *gitHunk
 }
 
 // gitHunk is one change of a file: the change Core's gutter stage takes, and its kind.
@@ -241,16 +249,68 @@ func (a *App) setHideGitGutter(hide bool) {
 	}
 }
 
-// gitGutterClicked opens the popover of the marker a click chose. The popover is declared by the
-// file's control in the next paint.
+func sameGitHunk(a, b gitHunk) bool {
+	return a.kind == b.kind &&
+		a.change.ModifiedStart == b.change.ModifiedStart &&
+		a.change.ModifiedEnd == b.change.ModifiedEnd &&
+		a.change.OriginalStart == b.change.OriginalStart &&
+		a.change.OriginalEnd == b.change.OriginalEnd
+}
+
+func (a *App) closeOtherGitGutterPeeks(p *project, keep *document) {
+	if p == nil {
+		return
+	}
+	for _, doc := range p.docs.list {
+		if doc != keep && doc.gutter.peekOpen {
+			doc.gutter.peekOpen = false
+			doc.gutter.peek = nil
+			doc.gutter.peekAnchorValid = false
+			doc.gutter.justDismissed = nil
+		}
+	}
+}
+
+func (a *App) clearGitGutterDismissed() {
+	if a.project == nil {
+		return
+	}
+	for _, doc := range a.project.docs.list {
+		doc.gutter.justDismissed = nil
+	}
+}
+
+func (a *App) openGitGutterPeek(p *project, d *document, h gitHunk, line int) {
+	a.closeOtherGitGutterPeeks(p, d)
+	d.gutter.peek = &h
+	d.gutter.peekLine = line
+	d.gutter.peekOpen = true
+	d.gutter.peekAnchorValid = false
+	d.gutter.justDismissed = nil
+	a.invalidator.Invalidate()
+}
+
+// gitGutterClicked opens the popover of the marker a click chose, switches directly when a
+// different marker was clicked while one was already open, or closes it when the active marker
+// is clicked again. The popover is declared in the overlay layer anchored to the changed line.
 func (a *App) gitGutterClicked(d *document, click editorview.GutterClick) {
+	dismissed := d.gutter.justDismissed
+	d.gutter.justDismissed = nil
 	h, ok := gitHunkAt(d.gutter.hunks, click.Line, click.Kind)
 	if !ok {
 		return
 	}
-	d.gutter.peek = &h
-	d.gutter.peekOpen = true
-	a.invalidator.Invalidate()
+	if dismissed != nil && sameGitHunk(*dismissed, h) {
+		return
+	}
+	if d.gutter.peekOpen && d.gutter.peek != nil && sameGitHunk(*d.gutter.peek, h) {
+		d.gutter.peekOpen = false
+		d.gutter.peek = nil
+		d.gutter.peekAnchorValid = false
+		a.invalidator.Invalidate()
+		return
+	}
+	a.openGitGutterPeek(a.project, d, h, click.Line)
 }
 
 // stageGitGutter stages exactly one change, read from the saved file. Core refuses the change
@@ -267,6 +327,7 @@ func (a *App) stageGitGutter(p *project, d *document, h gitHunk) {
 		return
 	}
 	d.gutter.peekOpen, d.gutter.peek = false, nil
+	d.gutter.peekAnchorValid, d.gutter.justDismissed = false, nil
 	a.performed("git.gutter.stage", surfaceButton)
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		err := kernel.StageGutterChange(ctx, root, rel, h.change)
@@ -289,49 +350,208 @@ func (a *App) revertGitGutter(p *project, d *document, surface actionSurface) {
 		return
 	}
 	d.gutter.peekOpen, d.gutter.peek = false, nil
+	d.gutter.peekAnchorValid, d.gutter.justDismissed = false, nil
 	a.openDiff(p, core.GitChange{Path: rel, Status: "M", Worktree: true}, surface)
 }
 
-// gitGutterPeek declares the popover of a clicked marker: the text it replaced, and the stage and
-// revert actions. It hangs off the file's control.
-func (a *App) gitGutterPeek(c ui.C, p *project, d *document, anchor ui.Box) {
-	if d.gutter.peek == nil || p == nil || !d.gutter.peekOpen {
+func gitGutterAnchorSpan(d *document, h gitHunk) (top, bottom float32, ok bool) {
+	if d == nil || d.lastArea.Width <= 0 || d.lastArea.Height <= 0 {
+		return 0, 0, false
+	}
+	lineH := d.view.LineHeight()
+	if lineH <= 0 {
+		return 0, 0, false
+	}
+	dec := h.decoration()
+	if h.kind == editorview.GutterDeleted {
+		top = d.view.LineTop(dec.StartLine)
+		return top, top + 2, true
+	}
+	top = d.view.LineTop(dec.StartLine)
+	bottom = d.view.LineTop(dec.EndLine + 1)
+	if bottom <= top {
+		bottom = top + lineH
+	}
+	// Very tall hunks should anchor to the clicked line instead of forcing the popover off-screen.
+	if bottom-top > d.lastArea.Height*0.5 && d.gutter.peekLine >= dec.StartLine && d.gutter.peekLine <= dec.EndLine {
+		top = d.view.LineTop(d.gutter.peekLine)
+		bottom = max(d.view.LineTop(d.gutter.peekLine+1), top+lineH)
+	}
+	return top, bottom, true
+}
+
+func (d *document) gutterPeekAnchorTop() (float32, bool) {
+	if d == nil || !d.gutter.peekOpen || d.gutter.peek == nil {
+		return 0, false
+	}
+	top, _, ok := gitGutterAnchorSpan(d, *d.gutter.peek)
+	return top, ok
+}
+
+func gitGutterPeekAnchor(d *document, h gitHunk) (anchor gfx.Rect, rawTop float32, ok bool) {
+	top, bottom, ok := gitGutterAnchorSpan(d, h)
+	if !ok {
+		return gfx.Rect{}, 0, false
+	}
+	rawTop = top
+	area := d.lastArea
+	top = min(max(top, area.Y), area.Bottom()-1)
+	bottom = min(max(bottom, top+1), area.Bottom())
+	anchorX := area.X
+	if tl := d.view.TextLeft(); tl > area.X {
+		anchorX = max(area.X, tl-9)
+	}
+	return gfx.Rect{
+		X:      anchorX,
+		Y:      top,
+		Width:  max(area.Right()-anchorX, 1),
+		Height: bottom - top,
+	}, rawTop, true
+}
+
+func expandGutterTabs(line string, tabSize int) string {
+	if !strings.ContainsRune(line, '\t') {
+		return line
+	}
+	if tabSize <= 0 {
+		tabSize = 4
+	}
+	var b strings.Builder
+	b.Grow(len(line) + tabSize)
+	col := 0
+	for _, r := range line {
+		if r == '\t' {
+			spaces := tabSize - (col % tabSize)
+			for range spaces {
+				b.WriteByte(' ')
+			}
+			col += spaces
+			continue
+		}
+		b.WriteRune(r)
+		col++
+	}
+	return b.String()
+}
+
+// gitGutterPeekOverlay declares the popover of a clicked or stepped change marker in the
+// workbench overlay layer, anchored directly below (or flipped above) the changed lines and
+// aligned with the editor's code column.
+func (a *App) gitGutterPeekOverlay(c ui.C, p *project) {
+	if p == nil {
+		return
+	}
+	var d *document
+	for _, doc := range p.docs.list {
+		if doc.gutter.peekOpen && doc.gutter.peek != nil {
+			d = doc
+			break
+		}
+	}
+	if d == nil {
+		return
+	}
+	if p.selectedDocument(d.group) != d {
+		d.gutter.peekOpen = false
+		d.gutter.peek = nil
+		d.gutter.peekAnchorValid = false
+		d.gutter.justDismissed = nil
 		return
 	}
 	h := *d.gutter.peek
-	ui.Popover(c.Key("gutterpeek"), anchor, &d.gutter.peekOpen, ui.PopoverSpec{}, func() {
-		ui.Column(c).Gap(6).MinWidth(280).Children(func() {
-			ui.Text(c, i18n.Shared(a.language(), "desktop.git.gutter.before")).FontSize(12).Weight(gfx.WeightSemibold).Color(a.colors.Subtle)
-			const maxLines = 20
-			if len(h.change.OriginalLines) == 0 {
-				ui.Text(c, i18n.Shared(a.language(), "desktop.git.gutter.noEarlier")).FontSize(12).Color(a.colors.Subtle)
-			}
-			for i, line := range h.change.OriginalLines {
-				if i == maxLines {
-					break
-				}
-				ui.Text(c, line).Mono().FontSize(12).Color(a.colors.Text).Ellipsis()
-			}
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c.Key("previous"), i18n.Shared(a.language(), "desktop.git.gutter.previous")).Ghost().Clicked() {
+	anchorRect, rawTop, ok := gitGutterPeekAnchor(d, h)
+	if !ok {
+		return
+	}
+	d.gutter.peekAnchorTop = rawTop
+	d.gutter.peekAnchorValid = true
+
+	lang := a.language()
+	editorFont := a.editorFont()
+	codeFontSize := max(editorFont.Size, 12)
+	codeStyle := gfx.TextStyle{Size: codeFontSize, Mono: true, MonoFace: editorFont.Face}
+	tabSize, _ := d.view.IndentSettings()
+	const maxLines = 40
+	displayCount := min(len(h.change.OriginalLines), maxLines)
+	displayLines := make([]string, displayCount)
+	var maxLineWidth float32
+	for i := range displayCount {
+		line := expandGutterTabs(h.change.OriginalLines[i], tabSize)
+		displayLines[i] = line
+		maxLineWidth = max(maxLineWidth, c.Canvas().TextWidthStyle(line, codeStyle))
+	}
+	if len(displayLines) == 0 {
+		maxLineWidth = c.Canvas().TextWidth(i18n.Shared(lang, "desktop.git.gutter.noEarlier"), 12)
+	}
+
+	stageLabel := i18n.Shared(lang, "desktop.git.gutter.stage")
+	toolbarWidth := 3*shellHideSize + 3*4 + 8 + c.Canvas().TextWidth(stageLabel, a.theme.Metrics.FontSizeS) + 28
+	minWidth := max(float32(260), toolbarWidth)
+	availRight := c.Bounds().Right() - anchorRect.X - 8
+	maxWidth := min(max(availRight, minWidth), c.Bounds().Width-16)
+	maxWidth = min(maxWidth, 760)
+	width := min(max(float32(math.Ceil(float64(maxLineWidth)))+26, minWidth), maxWidth)
+
+	var anchor ui.Box
+	ui.Stack(c.Part("gutter-peek-anchor")).Fill().Children(func() {
+		anchor = ui.Row(c).Absolute().Left(anchorRect.X).Top(anchorRect.Y).Width(width).Height(anchorRect.Height)
+	})
+
+	spec := ui.PopoverSpec{
+		Side:             components.PopoverBottom,
+		Align:            ui.Start,
+		Offset:           2,
+		Width:            width,
+		Padding:          2,
+		Instant:          true,
+		KeepOpenOnAnchor: true,
+	}
+	ui.Popover(c.Key("gutterpeek"), anchor, &d.gutter.peekOpen, spec, func() {
+		ui.Column(c).FillWidth().Gap(0).Children(func() {
+			ui.Row(c).FillWidth().Items(ui.Center).Gap(4).PadX(4).PadY(3).Children(func() {
+				if a.gitIconButton(c.Key("previous"), i18n.Shared(lang, "desktop.git.gutter.previous"), icons.ArrowUp, false, len(d.gutter.hunks) <= 1) {
 					c.After(func() { a.gitGutterStep(d, -1) })
 				}
-				if ui.Button(c.Key("next"), i18n.Shared(a.language(), "desktop.git.gutter.next")).Ghost().Clicked() {
+				if a.gitIconButton(c.Key("next"), i18n.Shared(lang, "desktop.git.gutter.next"), icons.ArrowDown, false, len(d.gutter.hunks) <= 1) {
 					c.After(func() { a.gitGutterStep(d, 1) })
 				}
-			})
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c.Key("stage"), i18n.Shared(a.language(), "desktop.git.gutter.stage")).Disabled(d.dirty()).Clicked() {
+				if a.gitIconButton(c.Key("revert"), i18n.Shared(lang, "desktop.git.gutter.revert"), a.actionIcon(actionicons.Revert), false, false) {
+					c.After(func() { a.revertGitGutter(p, d, surfaceButton) })
+				}
+				stageBtn := ui.Button(c.Key("stage"), stageLabel).Small().Outline().Disabled(d.dirty())
+				if d.dirty() {
+					stageBtn = stageBtn.Tooltip(i18n.Shared(lang, "desktop.git.gutter.saveFirst"))
+				}
+				if stageBtn.Clicked() {
 					c.After(func() { a.stageGitGutter(p, d, h) })
 				}
-				if ui.Button(c.Key("revert"), i18n.Shared(a.language(), "desktop.git.gutter.revert")).Outline().Clicked() {
-					c.After(func() { a.revertGitGutter(p, d, surfaceButton) })
+			})
+			ui.Divider(c)
+			renderLines := func() {
+				if len(displayLines) == 0 {
+					ui.Text(c, i18n.Shared(lang, "desktop.git.gutter.noEarlier")).FontSize(12).Color(a.colors.Subtle)
+					return
+				}
+				for _, line := range displayLines {
+					ui.Text(c, line).MonoFace(editorFont.Face).FontSize(codeFontSize).Color(a.colors.Text).Ellipsis()
+				}
+			}
+			ui.Column(c).FillWidth().PadX(6).PadY(6).Gap(2).Background(a.colors.Ground).Radius(a.theme.Metrics.RadiusItem()).Children(func() {
+				if len(displayLines) > 10 {
+					ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(240).Children(func() {
+						ui.Column(c).FillWidth().Gap(2).Children(renderLines)
+					})
+				} else {
+					renderLines()
 				}
 			})
 		})
 	})
 	if !d.gutter.peekOpen {
+		dismissed := h
+		d.gutter.justDismissed = &dismissed
 		d.gutter.peek = nil
+		d.gutter.peekAnchorValid = false
 	}
 }
 
@@ -367,7 +587,5 @@ func (a *App) gitGutterStep(d *document, by int) {
 	}
 	h := hunks[i]
 	d.view.GoToLine(h.decoration().StartLine + 1)
-	d.gutter.peek = &h
-	d.gutter.peekOpen = true
-	a.invalidator.Invalidate()
+	a.openGitGutterPeek(a.project, d, h, h.decoration().StartLine)
 }

@@ -489,6 +489,37 @@ func TestCompletionPopupStaysClearOfCaret(t *testing.T) {
 	f.h.hitLabeled("candidate09")
 }
 
+func TestCompletionPopupAlignsWithCaretWhenLightbulbVisible(t *testing.T) {
+	f := newSemanticFixture(t)
+	if err := f.h.driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+	const caretLine = 5
+	f.server.features = map[string]bool{featureCodeActions: true}
+	f.h.app.storeRawPluginDiagnostics(f.server.session.PluginID, f.d.path, []core.PluginDiagnostic{{
+		Range: core.PluginDiagnosticRange{
+			Start: core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 0},
+			End:   core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 4},
+		},
+		Message: "syntax error",
+	}})
+	caret := f.placeCompletionCaret(t, caretLine)
+	f.requestCompletions(t,
+		core.PluginSemanticCompletionItem{Label: "append", Detail: "PrintStream.append(char c) : PrintStream"},
+		core.PluginSemanticCompletionItem{Label: "appendCodePoint", Detail: "PrintStream.appendCodePoint(int codePoint)"},
+	)
+	if _, ok := f.h.findPageHit(f.h.shared("desktop.semantics.codeActions")); !ok {
+		t.Fatal("expected code-action lightbulb hit on diagnostic caret line")
+	}
+	popup := f.h.hitLabeled(f.h.shared("desktop.semantics.completion"))
+	if popup.Y < caret.Bottom() || popup.Y > caret.Bottom()+8 {
+		t.Fatalf("completion popup %v misaligned vertically relative to caret %v", popup, caret)
+	}
+	if popup.X < caret.X-8 || popup.X > caret.X+8 {
+		t.Fatalf("completion popup %v misaligned horizontally relative to caret %v", popup, caret)
+	}
+}
+
 func TestCompletionPopupBoundsLongSignatureMeasurement(t *testing.T) {
 	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	canvas := &gfx.Canvas{}

@@ -93,7 +93,7 @@ func TestAgentSendEditorContextAttachesFileAndSelectionRange(t *testing.T) {
 // Undo takes back.
 func TestAgentInsertCodeBlockIntoEditorReplacesSelectionAndIsUndoable(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.Apply(agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1",
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1",
 		Text: "Use this:\n\n```go\nreturn total\n```\n"})
 	h := showAgentConversation(t, conversation)
 	p := h.app.project

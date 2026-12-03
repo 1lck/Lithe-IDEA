@@ -910,6 +910,7 @@ type App struct {
 	rawPluginDiagnostics map[string]map[string][]core.PluginDiagnostic
 	// semantics is the editor's pending and presented language answers.
 	semantics   pluginSemantics
+	linkHover   linkHoverState
 	contentOpen *contentOpenRequest
 	// editor holds the state of the editor features that are not part of the language
 	// semantics: back/forward history, the outline, references and so on (editor_features.go).

@@ -24,6 +24,13 @@
       }
     },
     {
+      "id": "desktop.git.graph.rootNames",
+      "description": "Check item of the Git Log commit menu in a folder with several repositories: shows or hides the column that names each commit's repository",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.git.graph.hideRootNames",
       "description": "Tooltip and accessible label of a Git Log row's cell in the column that names each commit's repository: a click narrows the column back to the color strip",
       "platforms": [
@@ -38,12 +45,14 @@
     "en-US": {
       "desktop.git.graph.jumpToCommit": "Jump to “{subject}” (by {author}, {date})",
       "desktop.git.graph.showRootNames": "{name}: click to show repository names",
-      "desktop.git.graph.hideRootNames": "{name}: click to hide repository names"
+      "desktop.git.graph.hideRootNames": "{name}: click to hide repository names",
+      "desktop.git.graph.rootNames": "Show Repository Names"
     },
     "zh-CN": {
       "desktop.git.graph.jumpToCommit": "跳转到“{subject}”（作者 {author}，{date}）",
       "desktop.git.graph.showRootNames": "{name}：点击显示仓库名",
-      "desktop.git.graph.hideRootNames": "{name}：点击隐藏仓库名"
+      "desktop.git.graph.hideRootNames": "{name}：点击隐藏仓库名",
+      "desktop.git.graph.rootNames": "显示仓库名"
     }
   }
 }

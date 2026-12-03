@@ -44,25 +44,13 @@ func clockedModel(t *testing.T, source *fakeSource, clock *testClock, cache *usa
 	return m
 }
 
-// freshDays are the bars of the chart a model with nothing kept reads for period at the clock's
-// time: what the cache has to give too.
+// freshDays returns the chart from a new model for the same period and clock.
 func freshDays(t *testing.T, source *fakeSource, clock *testClock, period usagePeriod) []slot {
 	t.Helper()
 	m := clockedModel(t, source, &testClock{at: clock.now()}, &usageCache{})
 	m.setPeriod(period)
 	settle(t, m)
 	return m.usage.overview.slots
-}
-
-// dayQueries are the queries by day the source answered after the first n queries.
-func dayQueries(source *fakeSource, after int) []agents.StatsQuery {
-	var days []agents.StatsQuery
-	for _, query := range source.statsQueries[after:] {
-		if query.GroupBy == "day" {
-			days = append(days, query)
-		}
-	}
-	return days
 }
 
 func TestPeriodCacheServesAnAnswerOnlyOnTheDayItWasRead(t *testing.T) {

@@ -315,12 +315,16 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 	// The deletion is confirmed before its documents are saved. Guard the roots for the whole
 	// preparation too; otherwise a file moved into one while saving would be deleted moments later.
 	p.tree.beginRemoval(paths)
+	snapshot := a.prepareHistorySnapshot(p)
 	a.saveDocumentsThenOrAbort(p, docs, func() {
 		a.closeOpenDocuments(p, docs)
 		// The confirmed batch is consumed before the write starts. Ending it here, rather
 		// than when the write returns, cannot erase a selection the user makes while it runs.
 		a.reduceTreeSelection(p, core.ClearRows())
-		a.background(p, 0, func(context.Context) func(*App) {
+		a.background(p, 0, func(ctx context.Context) func(*App) {
+			// The files are snapshotted after their editors saved them, so the history keeps
+			// what is deleted, and a deleted file can be restored from its folder's history.
+			snapshot.take(ctx, "beforeDelete", paths, nil)
 			failed := 0
 			var reason error
 			var removed []string

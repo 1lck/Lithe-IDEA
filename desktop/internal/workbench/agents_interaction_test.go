@@ -29,8 +29,8 @@ func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversation := sampleAgentConversation()
-	conversation.transcript.AddPrompt(fixture.InitialPrompt)
-	conversation.transcript.PromptAccepted(1)
+	fixturePrompt(conversation.transcript, fixture.InitialPrompt)
+	fixtureAccepted(conversation.transcript, 1)
 	state := &agentsState{conversations: []*agentConversation{conversation}}
 	var sequence uint64
 	for _, phase := range fixture.Phases {
@@ -40,8 +40,8 @@ func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
 			events = append(events, agents.SessionEvent{Sequence: sequence, Session: conversation.transcript.Session, Event: event})
 		}
 		batch := agents.EventBatch{Next: sequence, Events: events}
-		applyAgentBatch(state, batch, time.Time{})
-		applyAgentBatch(state, batch, time.Time{})
+		fixtureBatch(state, batch, time.Time{})
+		fixtureBatch(state, batch, time.Time{})
 		if !reflect.DeepEqual(conversation.transcript.Interaction, &phase.Interaction.InteractionState) {
 			t.Fatalf("interaction projection differs from Core: %#v", conversation.transcript.Interaction)
 		}
@@ -62,7 +62,7 @@ func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
 
 func TestAgentInteractionSendsSteeringAndQueueWithoutStartingAnotherTurn(t *testing.T) {
 	conversation := sampleAgentConversation()
-	conversation.transcript.Apply(agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{ActiveTurn: 4, CanSteer: true, CanQueue: true, CanStop: true}})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{ActiveTurn: 4, CanSteer: true, CanQueue: true, CanStop: true}})
 	conversation.prompt = "also check rounding"
 	h, kernel := showAgentConversationWith(t, conversation)
 	h.click(center(h.pageHit("Send now").Bounds))
@@ -102,8 +102,8 @@ func TestApplyAgentBatchRestoresRejectedInputOnceAndKeepsNewDraft(t *testing.T) 
 		{Sequence: 1, Session: "agent-1", Event: agents.Event{Kind: "inputResolved", Content: &agents.QueuedInput{Text: "refused input", Attachments: []agents.InputAttachment{{Path: "/work/old.txt"}}}}},
 		{Sequence: 2, Session: "agent-1", Event: agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{CanPrompt: true}}},
 	}}
-	applyAgentBatch(v, batch, time.Time{})
-	applyAgentBatch(v, batch, time.Time{})
+	fixtureBatch(v, batch, time.Time{})
+	fixtureBatch(v, batch, time.Time{})
 	if conversation.prompt != "refused input\n\nnew draft" || len(conversation.attachments) != 2 {
 		t.Fatalf("restored draft = %q, %v", conversation.prompt, conversation.attachments)
 	}
@@ -115,7 +115,7 @@ func TestApplyAgentBatchRestoresRejectedInputOnceAndKeepsNewDraft(t *testing.T) 
 func TestAgentInteractionQuestionAndQueueActionsPreserveAnswerDraft(t *testing.T) {
 	conversation := sampleAgentConversation()
 	request := agents.QuestionRequest{Turn: 1, Request: "q1", Questions: []agents.Question{{ID: "one", Title: "Scope", Text: "Which scope?", AllowText: true, Options: []agents.QuestionOption{{ID: "a", Label: "Current file"}, {ID: "b", Label: "Workspace"}}}}}
-	conversation.transcript.Apply(agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{ActiveTurn: 1, CanStop: true, Questions: []agents.QuestionRequest{request}, Queue: []agents.QueuedInput{{ID: "input-1", Text: "next task"}}, Paused: true}})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{ActiveTurn: 1, CanStop: true, Questions: []agents.QuestionRequest{request}, Queue: []agents.QueuedInput{{ID: "input-1", Text: "next task"}}, Paused: true}})
 	h, kernel := showAgentConversationWith(t, conversation)
 	h.click(center(h.pageHit("Workspace").Bounds))
 	conversation.questionDraft("q1", "one").Text = "include tests"
@@ -150,8 +150,8 @@ func TestApplyAgentBatchRecoversEvictedInputAfterTheCursorOnce(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"events":[],"next":20,"missed":true,"recoveries":[{"sequence":10,"session":"agent-1","event":{"kind":"inputResolved","input":"input-1","accepted":false,"content":{"id":"input-1","text":"rejected input","attachments":[]}}}]}`), &batch); err != nil {
 		t.Fatal(err)
 	}
-	applyAgentBatch(v, batch, time.Time{})
-	applyAgentBatch(v, batch, time.Time{})
+	fixtureBatch(v, batch, time.Time{})
+	fixtureBatch(v, batch, time.Time{})
 	if conversation.prompt != "rejected input\n\nnew draft" {
 		t.Fatalf("recovered draft = %q", conversation.prompt)
 	}
@@ -164,7 +164,7 @@ func TestAgentInteractionExitedSessionKeepsRecoveredDraftAccessible(t *testing.T
 	conversation := sampleAgentConversation()
 	conversation.prompt = "new draft"
 	v := &agentsState{conversations: []*agentConversation{conversation}}
-	applyAgentBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{
+	fixtureBatch(v, agents.EventBatch{Next: 2, Events: []agents.SessionEvent{
 		{Sequence: 1, Session: "agent-1", Event: agents.Event{Kind: "inputResolved", Content: &agents.QueuedInput{Text: "Only update test files", Attachments: []agents.InputAttachment{{Path: "/work/tests.txt"}}}}},
 		{Sequence: 2, Session: "agent-1", Event: agents.Event{Kind: "exited", Reason: "exited"}},
 	}}, time.Time{})

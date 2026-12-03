@@ -471,7 +471,7 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 	kind, title := "", request.Title
 	var places []agents.ToolLocation
 	var changing *agents.Entry
-	if call := t.ToolCall(request.ToolCallID); call != nil {
+	if call := t.ToolCall(request.Turn, request.ToolCallID); call != nil {
 		kind, places = call.ToolKind, call.Locations
 		if title == "" {
 			title = call.Title

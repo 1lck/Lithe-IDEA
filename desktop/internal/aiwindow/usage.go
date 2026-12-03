@@ -308,7 +308,7 @@ func (m *Model) ensureUsage() {
 	}
 }
 
-// loadUsage reads the shown tab again, and the days of the chart with it.
+// loadUsage reads the shown tab again.
 func (m *Model) loadUsage() {
 	switch m.usage.tab {
 	case usageRequests:
@@ -456,8 +456,7 @@ func (m *Model) setRefreshInterval(every time.Duration) {
 }
 
 // autoRefresh reads the shown tab again when the Usage page is the one shown and no read of the
-// tab is running. Unlike the refresh button it keeps the days the cache holds: only today is read
-// again.
+// tab is running.
 func (m *Model) autoRefresh() {
 	if !m.started || m.page != PageUsage || m.usage.busy() {
 		return

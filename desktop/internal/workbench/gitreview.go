@@ -49,7 +49,8 @@ type gitReviewKernel interface {
 	GitStashPop(ctx context.Context, root string, stash core.GitStash) error
 	GitStashDrop(ctx context.Context, root string, stash core.GitStash) error
 	GitStashDiff(ctx context.Context, root string, stash core.GitStash) ([]core.GitDiffFile, error)
-	GitComparison(ctx context.Context, root string, base core.GitReference, target *core.GitReference) ([]core.GitComparisonFile, error)
+	GitComparison(ctx context.Context, root string, base core.GitReference, target *core.GitReference, pathspecs ...string) ([]core.GitComparisonFile, error)
+	GitExactComparison(ctx context.Context, root string, base core.GitReference, target *core.GitReference, paths ...string) ([]core.GitComparisonFile, error)
 	GitPushPreviewOf(ctx context.Context, root string, branch core.GitReference, tags core.GitPushTags, target core.PushTargetChoice) (core.GitPushPreview, error)
 	GitPush(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice, force bool) error
 	DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]core.WorkspaceRepository, error)
@@ -318,13 +319,18 @@ func (a *App) runRollback(p *project) {
 	if r.console {
 		a.showGitConsole(itemCommit)
 	}
-	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+	snapshot, rolled := a.prepareHistorySnapshot(p), changedHistoryPaths(p.root, root, changes)
+	a.backgroundHostWrite(p, reviewTimeout, func(ctx context.Context) func(*App) {
+		snapshot.take(ctx, "beforeVcsRollback", rolled, nil)
 		steps, err := kernel.GitRollbackPrepare(ctx, root, changes, deleteAdded)
 		for i := 0; err == nil && i < len(steps); i++ {
 			err = kernel.GitRunRollbackStep(ctx, root, steps[i])
 		}
 		return func(a *App) {
 			p.review.rollback = rollbackState{}
+			if err == nil && p.ownCheckoutRoot(root) {
+				p.lists.discardSelection(changes)
+			}
 			a.checkoutWritten(p, root)
 			a.reloadDiffs(p, root)
 			if err != nil {

@@ -102,6 +102,8 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
 			continue
 		}
+		// Exercise the offset table sent by the desktop. Core verifies local-day bucketing
+		// against the shared calendar fixture and exact call records.
 		if query.GroupBy == "day" && query.Overview != nil {
 			offset := query.Overview.InitialOffset
 			for _, change := range query.Overview.Offsets {

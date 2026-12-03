@@ -439,8 +439,13 @@ func (a *App) paintLogRow(canvas *gfx.Canvas, rect gfx.Rect, index int) {
 	upstream := v.upstreams(l)
 	row := l.graph.Rows[index]
 	repo := a.project.logCommitRepo(row.CommitHash)
-	// The wide root column takes the left of the row; the graph and the texts start past it.
+	// The wide root column takes the left of the row, as wide as the row leaves it room; the graph
+	// and the texts start past it.
 	full := rect
+	if v.root.want > 0 {
+		v.root.room = rect.Width - metadataWidth
+		v.root.width = v.root.fit(v.root.room)
+	}
 	if offset := v.root.offset(); offset > 0 {
 		rect.X, rect.Width = rect.X+offset, max(0, rect.Width-offset)
 	}
