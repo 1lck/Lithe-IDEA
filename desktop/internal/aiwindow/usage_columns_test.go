@@ -51,9 +51,9 @@ func TestRequestColumnsDropTheLeastNeededFirst(t *testing.T) {
 		want []requestColumn
 	}{
 		{2000, all},
-		{1458, all},
-		{1457, without(colProvider, colFirstToken)},
-		{1198, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate)},
+		{1486, all},
+		{1485, without(colProvider, colFirstToken)},
+		{1226, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate)},
 		{1000, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colCacheWrite, colCacheRead)},
 		{800, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colCacheWrite, colCacheRead, colCost, colSpeed)},
 		// What never goes stays however narrow the room is.
@@ -132,6 +132,20 @@ func TestRequestsTableColumnsFollowTheSidebar(t *testing.T) {
 	folded := []requestColumn{colTime, colAgent, colServed, colInput, colOutput, colCacheWrite, colCacheRead, colCost, colDuration, colSpeed, colStatus}
 	if got := paintedColumns(w, driver); !reflect.DeepEqual(got, folded) {
 		t.Fatalf("with the sidebar folded away the table shows %v, want %v", got, folded)
+	}
+	// The cache columns are wide enough for their English headings, which are the longest.
+	if w.lang.Code() != "en" {
+		t.Fatalf("the window paints in %q, want English", w.lang.Code())
+	}
+	for _, column := range []requestColumn{colCacheWrite, colCacheRead} {
+		heading := strings.ToUpper(w.columnName(column))
+		whole := false
+		for _, text := range driver.Snapshot().Texts {
+			whole = whole || text.Value == heading
+		}
+		if !whole {
+			t.Errorf("the heading %q is cut short", heading)
+		}
 	}
 }
 
