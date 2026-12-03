@@ -6,6 +6,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -509,7 +510,7 @@ func (w *window) unmatchedProviders(c ui.C) {
 		i18n.Shared(w.lang, "desktop.aiWindow.agents.period"), nil)
 	w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.unmatchedText"))
 	w.card(c.Part("list")).Children(func() {
-		keys := rowKeys{}
+		var keys rowkey.Keys
 		for i, usage := range unmatched {
 			if i > 0 {
 				w.rule(c.KeyInt(i))
@@ -518,7 +519,7 @@ func (w *window) unmatchedProviders(c ui.C) {
 			if usage.summary.Split != nil {
 				agent = usage.summary.Split.Agent
 			}
-			ui.Column(c.Key(keys.next(usageKey(agent, usage.summary.Key.Provider)))).FillWidth().Children(func() {
+			ui.Column(c.Key(keys.Next(usageKey(agent, usage.summary.Key.Provider)))).FillWidth().Children(func() {
 				w.unmatchedRow(c, agent, usage)
 			})
 		}

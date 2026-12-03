@@ -1202,17 +1202,3 @@ func (w *window) confirmDialog(c ui.C) {
 		}
 	})
 }
-
-// rowKeys names the rows of one list for Key, which must be unique among siblings: a row by its
-// base, and a base already used by how many rows took it before, so the names stay put while
-// the list holds the same rows.
-type rowKeys map[string]int
-
-func (k rowKeys) next(base string) string {
-	n := k[base]
-	k[base] = n + 1
-	if n == 0 {
-		return base
-	}
-	return base + "\x00" + strconv.Itoa(n)
-}
