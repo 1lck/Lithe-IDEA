@@ -2,101 +2,302 @@ package aiwindow
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
-// agentRowHeight is the least height of an agent's row on the Agents page.
-const agentRowHeight = 76
+// The metrics of the Agents page's rows.
+const (
+	// agentRowHeight is the least height of an agent's row, which the skeleton stands in for: two
+	// lines of text, or a name over a field of 25.
+	agentRowHeight = 56
+	// agentUpdateWidth is the width of the column that holds the button updating the CLI.
+	agentUpdateWidth = 108
+	// agentManageRowHeight is the height of a row in the mode that hides and orders several agents at
+	// once.
+	agentManageRowHeight = 46
+	// agentFooterHeight is the height of the line at the card's foot.
+	agentFooterHeight = 38
+)
 
-// agentsPage lists the agents of the catalog: what their plugins declare, what the user granted,
-// how many of the library's items each holds and where its files are, and its requests of the
-// last 30 days, with the CLI version, model, provider and account its plugin reports.
+// agentsPage lists the agents of the catalog, in the order the user left them, in one card of narrow
+// rows: the icon, the name and, under it, whether the agent may run with the CLI version its plugin
+// reports, then the button that opens the details, the fields that change the model, the provider
+// and the profile, and the button that updates the CLI. A click on a row opens its details, a right
+// click its menu. Agents the user hid are folded under the list, and a mode at the card's foot hides
+// or orders several at once.
 func (w *window) agentsPage(c ui.C) {
 	m := w.model
 	s := &m.agentsPage
+	u := &m.agentsUI
 	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.intro"))
 	if s.err != "" {
 		w.errorBanner(c.Part("error"), s.err, func() { m.loadAgentsPage(true) })
 	}
 	if p := &m.providers; p.notice != "" {
-		// A restore started here that Core refused.
+		// A change of a field, or a restore, that Core refused.
 		w.noticeBanner(c.Part("notice"), p.notice, func() { p.notice = "" })
 	}
 	list := m.agents()
 	if len(list) == 0 {
-		w.empty(c.Part("empty"), i18n.Shared(w.lang, "desktop.aiWindow.agents.empty"),
-			i18n.Shared(w.lang, "desktop.aiWindow.agents.emptyText"), nil)
+		w.agentsGuide(c.Part("empty"))
 		return
 	}
 	if !s.answered && s.loading {
 		w.skeleton(c, len(list), agentRowHeight)
 		return
 	}
+	shown, hidden := m.arrangedAgents()
+	listed := shown
+	if u.managing {
+		// The mode lists every agent, the hidden ones where the user left them.
+		listed = u.arranged.arranged(list)
+	}
+	only := !u.managing && len(shown) == 0
+	if only {
+		w.empty(c.Part("allHidden"), i18n.Shared(w.lang, "desktop.aiWindow.agents.allHidden"),
+			i18n.Shared(w.lang, "desktop.aiWindow.agents.allHiddenText"), nil)
+	}
+	if u.managing {
+		ui.Wrap(c.Part("hint"), i18n.Shared(w.lang, "desktop.aiWindow.agents.manageHint")).FontSize(11.5).Color(w.pal.muted).
+			LineHeight(17).FillWidth().PadSides(0, 2, 2, 2)
+	}
 	stats := map[string]agents.Summary{}
 	for _, summary := range s.summaries {
 		stats[summary.Key.Agent] = summary
 	}
-	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.installed"),
-		i18n.Shared(w.lang, "desktop.aiWindow.agents.period"), nil)
+	cols := m.agentColumns(listed)
 	w.card(c.Part("list")).Children(func() {
-		for i, agent := range list {
+		for i, agent := range listed {
 			if i > 0 {
 				w.rule(c.KeyInt(i))
 			}
+			if u.managing {
+				w.agentManageRow(c.Key(agent.Key), agent, list)
+				continue
+			}
 			summary, used := stats[agent.Key]
-			w.agentRow(c.Key(agent.Key), agent, summary, used)
+			w.agentRow(c.Key(agent.Key), agent, cols, summary, used)
+		}
+		if !u.managing {
+			w.hiddenAgents(c.Part("hidden"), hidden, only)
+		}
+		w.rule(c.Part("footer-rule"))
+		w.agentsFooter(c.Part("footer"), list, hidden, only)
+	})
+}
+
+// agentsGuide is what the page shows when the catalog has no agent: agents come from plugins, and
+// a button opens the plugin marketplace.
+func (w *window) agentsGuide(c ui.C) {
+	var action func()
+	if w.model.opts.OpenMarketplace != nil {
+		action = func() {
+			if w.textButton(c.Part("marketplace"), i18n.Shared(w.lang, "desktop.agents.openMarketplace"), icons.ExternalLink, buttonPrimary, false) {
+				c.After(w.model.openMarketplace)
+			}
+		}
+	}
+	w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.empty"), i18n.Shared(w.lang, "desktop.aiWindow.agents.emptyText"), action)
+}
+
+// agentsFooter is the line at the card's foot. Outside the mode it has the fold of the hidden agents
+// in the middle, when there are any, and the button that turns the mode on at its end. In the mode it
+// has the buttons that act on the ticked agents.
+func (w *window) agentsFooter(c ui.C, list, hidden []Agent, only bool) {
+	m := w.model
+	u := &m.agentsUI
+	ui.Row(c).FillWidth().Height(agentFooterHeight).Shrink(0).PadX(10).Gap(8).Items(ui.Center).Children(func() {
+		if u.managing {
+			w.agentsTools(c.Part("tools"), list)
+			return
+		}
+		ui.Row(c.Part("lead")).Basis(0).Grow(1).Shrink(1)
+		if len(hidden) > 0 && !only {
+			w.hiddenToggle(c.Part("toggle"), len(hidden))
+		}
+		ui.Row(c.Part("trail")).Basis(0).Grow(1).Shrink(1).Justify(ui.End).Children(func() {
+			if w.textButton(c.Part("manage"), i18n.Shared(w.lang, "desktop.aiWindow.agents.manage"), icons.ListChecks, buttonGhost, false) {
+				c.After(func() { m.manageAgents(true) })
+			}
+		})
+	})
+}
+
+// agentsTools are the buttons of the mode that hides and orders several agents at once: how many are
+// ticked, the one that ticks them all, the ones that hide and show the ticked ones, and the one that
+// ends the mode.
+func (w *window) agentsTools(c ui.C, list []Agent) {
+	m := w.model
+	u := &m.agentsUI
+	ticked := m.tickedAgents()
+	canHide, canShow := false, false
+	for _, key := range ticked {
+		if u.arranged.hidden[key] {
+			canShow = true
+		} else {
+			canHide = true
+		}
+	}
+	ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.manageSelected", map[string]string{"count": strconv.Itoa(len(ticked))})).
+		FontSize(11.5).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+	all := len(ticked) < len(list)
+	label := i18n.Shared(w.lang, "desktop.aiWindow.agents.manageSelectAll")
+	if w.textButton(c.Part("all"), label, gfx.Icon{}, buttonGhost, !all) {
+		c.After(func() { m.tickAll(true) })
+	}
+	if w.textButton(c.Part("hide"), i18n.Shared(w.lang, "desktop.aiWindow.agents.manageHide"), icons.EyeOff, buttonAction, !canHide) {
+		c.After(func() { m.hideAgents(ticked, true) })
+	}
+	if w.textButton(c.Part("show"), i18n.Shared(w.lang, "desktop.aiWindow.agents.manageShow"), icons.Eye, buttonAction, !canShow) {
+		c.After(func() { m.hideAgents(ticked, false) })
+	}
+	if w.textButton(c.Part("done"), i18n.Shared(w.lang, "desktop.aiWindow.agents.manageDone"), gfx.Icon{}, buttonPrimary, false) {
+		c.After(func() { m.manageAgents(false) })
+	}
+}
+
+// agentTitle is the name an agent's row shows: its plugin's, else the agent's ID.
+func (w *window) agentTitle(agent Agent) string {
+	if agent.Name != "" {
+		return agent.Name
+	}
+	return w.agentName(agent.Key)
+}
+
+// agentRow is one agent of the Agents page, about two lines high. Its left part is one button that
+// opens the details: the icon, the name, and under it whether the agent may run and the CLI version.
+// Beside it are the button that opens the details too, the fields that set the model, the provider
+// and the profile, and the button that updates the CLI; each starts at the same place in every row.
+// The details come under the row.
+func (w *window) agentRow(c ui.C, agent Agent, cols agentColumns, summary agents.Summary, used bool) {
+	m := w.model
+	u := &m.agentsUI
+	owner, reported := m.providers.providersAgent(agent.Key)
+	actions := m.agentActions(agent)
+	name := w.agentTitle(agent)
+	opened := u.detail == agent.Key
+	ui.Column(c).FillWidth().Children(func() {
+		rowC := c.Part("row")
+		row := hoverRow(rowC, ui.Row(rowC).FillWidth().MinHeight(agentRowHeight).Shrink(0).PadSides(7, 12, 7, 10).Gap(8).Items(ui.Center))
+		row.Children(func() {
+			open := ui.ButtonBase(c.Part("open"), i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.open", map[string]string{"name": name})).
+				Basis(0).Grow(1).Shrink(1).MinWidth(0).Height(agentRowHeight - 14).PadX(6).Gap(12).Items(ui.Center).Radius(8).
+				Hover(ui.Look{}.Background(w.pal.card2)).Focus(w.focusRing())
+			open.Children(func() { w.agentSummary(c, agent, name, owner, reported) })
+			if open.Clicked() {
+				key := agent.Key
+				c.After(func() { m.toggleAgentDetail(key) })
+			}
+			// The button takes the pointer over most of the row, so it carries the menu too.
+			w.agentMenu(c.Part("menu-open"), open, agent, actions)
+			w.agentDetailsButton(c.Part("details"), agent, opened)
+			w.agentFields(c.Part("fields"), agent, owner, reported, cols)
+			if cols.update {
+				w.agentUpdate(c.Part("update"), agent, actions)
+			}
+		})
+		w.agentMenu(c.Part("menu"), row, agent, actions)
+		if opened {
+			w.agentDetail(c.Part("detail"), agent, owner, reported, actions, summary, used)
 		}
 	})
 }
 
-// agentRow is one agent of the Agents page.
-func (w *window) agentRow(c ui.C, agent Agent, summary agents.Summary, used bool) {
+// agentSummary is the part of a row that opens its details: the icon and, beside it, the name over
+// the line that says whether the agent may run.
+func (w *window) agentSummary(c ui.C, agent Agent, name string, owner agents.ProvidersAgent, reported bool) {
 	p := &w.pal
-	ui.Row(c).FillWidth().MinHeight(agentRowHeight).PadSides(14, 16, 14, 16).Gap(12).Items(ui.Start).Children(func() {
-		ui.Row(c).Size(40, 40).Shrink(0).Radius(10).Background(p.pill).Items(ui.Center).Justify(ui.Center).Children(func() {
-			w.agentIcon(c, agent.Key, 22)
-		})
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				name := agent.Name
-				if name == "" {
-					name = w.agentName(agent.Key)
-				}
-				ui.Text(c, name).FontSize(14).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-				w.agentTags(c, agent)
-			})
-			origin := agent.PluginID
-			if agent.Tool != "" {
-				origin = agent.Tool + " · " + agent.PluginID
-			}
-			ui.Text(c, origin).Mono().FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
-			w.agentRuntime(c.Part("runtime"), agent.Key)
-			// Core keeps a backup for any agent whose files Lithe changed, with or without providers,
-			// and whether or not its files read now: a restore is what puts a broken file back.
-			w.backupLine(c.Part("backup"), agent.Key, w.model.backupOf(agent.Key), 0)
-			w.agentConfiguration(c, agent.Key)
-		})
-		ui.Column(c).Shrink(0).Gap(4).Items(ui.End).Children(func() {
-			if !used || summary.Calls == 0 {
-				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.neverUsed")).FontSize(12).Color(p.faint)
-				return
-			}
-			ui.Text(c, w.requestsText(summary.Calls)).FontSize(13).
-				Weight(gfx.WeightSemibold).Color(p.fg)
-			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.lastUsed",
-				map[string]string{"time": w.relativeTime(summary.LastStartedAt)})).FontSize(11.5).Color(p.muted)
-		})
+	ui.Row(c.Part("icon")).Size(28, 28).Shrink(0).Items(ui.Center).Justify(ui.Center).Children(func() {
+		w.agentIcon(c, agent.Key, 22)
+	})
+	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+		ui.Text(c, name).FontSize(14).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().FillWidth()
+		w.agentStatus(c.Part("status"), agent, owner, reported)
 	})
 }
 
-// agentTags are the states of an agent its plugin declares and the user granted.
+// agentStatus is the line under an agent's name: a dot and whether it may run, then the one thing
+// worth knowing at a glance. That is that its configuration cannot be read, or that it was not
+// allowed to be, else the CLI version its plugin reports. The model has its own field beside.
+func (w *window) agentStatus(c ui.C, agent Agent, owner agents.ProvidersAgent, reported bool) {
+	p := &w.pal
+	dot, state := p.green, i18n.Shared(w.lang, "desktop.aiWindow.agents.mayRun")
+	if !agent.MayRun {
+		dot, state = p.amber, i18n.Shared(w.lang, "desktop.aiWindow.agents.mayNotRun")
+	}
+	text, tone := state, p.muted
+	if info, warn := w.agentFact(owner, reported); info != "" {
+		text = state + " · " + info
+		if warn {
+			tone = p.amber
+		}
+	}
+	ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+		ui.Row(c.Part("dot")).Size(6, 6).Shrink(0).Radius(3).Background(dot)
+		ui.Text(c, text).FontSize(11.5).Color(tone).Ellipsis().Grow(1).Shrink(1).MinWidth(0).Hit(ui.ID(c), text).Tooltip(text)
+	})
+}
+
+// agentFact is what the line under an agent's name says after whether it may run, and whether it is
+// a warning.
+func (w *window) agentFact(owner agents.ProvidersAgent, reported bool) (string, bool) {
+	switch {
+	case !reported:
+		return "", false
+	case owner.ReadError != "":
+		return i18n.Shared(w.lang, "desktop.aiWindow.agents.unread"), true
+	case !owner.MayConfigure:
+		return i18n.Shared(w.lang, "desktop.aiWindow.providers.notGranted"), false
+	case owner.CLIVersion != "":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.cli", map[string]string{"value": owner.CLIVersion}), false
+	}
+	return "", false
+}
+
+// agentDetailsButton is the words "Details" with an arrow at the row's end. It opens the details
+// under the row, or closes them, as a click on the row does.
+func (w *window) agentDetailsButton(c ui.C, agent Agent, opened bool) {
+	p := &w.pal
+	label := i18n.Shared(w.lang, "desktop.aiWindow.agents.details")
+	chevron := icons.ChevronRight
+	if opened {
+		chevron = icons.ChevronDown
+	}
+	button := ui.ButtonBase(c, label).Height(26).PadX(7).Gap(3).Radius(6).Shrink(0).Items(ui.Center).
+		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing())
+	button.Children(func() {
+		ui.Text(c, label).FontSize(12).Color(p.muted)
+		ui.Icon(c, chevron).Size(12, 12).Color(p.faint).Shrink(0)
+	})
+	if button.Clicked() {
+		key := agent.Key
+		c.After(func() { w.model.toggleAgentDetail(key) })
+	}
+}
+
+// agentUpdate is the column at a row's end that holds the button that updates the agent's CLI. The
+// column keeps its width in a row whose agent has no such button, so the rows stay in line.
+func (w *window) agentUpdate(c ui.C, agent Agent, actions agentActions) {
+	ui.Row(c).Width(agentUpdateWidth).Shrink(0).Justify(ui.End).Items(ui.Center).Children(func() {
+		if actions.update == actionAbsent {
+			return
+		}
+		if w.textButton(c.Part("button"), i18n.Shared(w.lang, "desktop.aiWindow.agents.updateCli"), icons.Download, buttonAction, actions.update == actionDisabled) {
+			key := agent.Key
+			c.After(func() { w.model.updateAgentCLI(key) })
+		}
+	})
+}
+
+// agentTags are the states of an agent its plugin declares and the user granted: whether it may
+// run, the forms it runs in, and whether it may read sessions. A tag that does not fit is cut.
 func (w *window) agentTags(c ui.C, agent Agent) {
-	ui.Row(c).Shrink(0).Gap(5).Items(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Gap(5).Items(ui.Center).Clip().Children(func() {
 		if agent.MayRun {
 			w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.mayRun"), tagGreen)
 		} else {
@@ -113,78 +314,6 @@ func (w *window) agentTags(c ui.C, agent Agent) {
 		}
 		if agent.MayReadSessions {
 			w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.readsSessions"), tagPlain)
-		}
-		if agent.Updatable {
-			w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.updatable"), tagPlain)
-		}
-	})
-}
-
-// agentRuntime is the line that says which CLI version, model, provider and account the agent of
-// key uses, of the parts its plugin reports; it shows nothing when it reports none.
-func (w *window) agentRuntime(c ui.C, key string) {
-	agent, ok := w.model.providers.providersAgent(key)
-	if !ok || agent.ReadError != "" {
-		return
-	}
-	var parts []string
-	if agent.CLIVersion != "" {
-		parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.cli", map[string]string{"value": agent.CLIVersion}))
-	}
-	if agent.Model != nil && agent.Model.ID != "" {
-		parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.model", map[string]string{"value": agent.Model.ID}))
-	}
-	if agent.Provider != nil {
-		if name := providerName(*agent.Provider); name != "" {
-			parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.provider", map[string]string{"value": name}))
-		}
-	}
-	if agent.Account != nil && agent.Account.Label != "" {
-		parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.account", map[string]string{"value": agent.Account.Label}))
-	}
-	if len(parts) == 0 {
-		return
-	}
-	text := strings.Join(parts, " · ")
-	ui.Text(c, text).FontSize(12).Color(w.pal.fg2).Ellipsis().FillWidth().Hit(ui.ID(c), text).Tooltip(text)
-}
-
-// agentConfiguration is the line that says how many of the library's items the agent of key
-// holds, and where its files are, from the library Core read.
-func (w *window) agentConfiguration(c ui.C, key string) {
-	p := &w.pal
-	l := &w.model.library
-	if !l.answered {
-		return
-	}
-	var agent *agents.LibraryAgent
-	for i := range l.view.Agents {
-		if l.view.Agents[i].Agent == key {
-			agent = &l.view.Agents[i]
-		}
-	}
-	text, tone := "", p.muted
-	switch {
-	case agent == nil:
-		return
-	case !agent.MayConfigure:
-		text, tone = i18n.Shared(w.lang, "desktop.aiWindow.agents.notConfigurable"), p.faint
-	case agent.ReadError != "":
-		text, tone = i18n.Shared(w.lang, "desktop.aiWindow.agents.unread"), p.amber
-	default:
-		servers, skills, hooks := libraryCounts(l.view, key)
-		text = i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.inLibrary", map[string]string{
-			"servers": strconv.Itoa(servers), "skills": strconv.Itoa(skills), "hooks": strconv.Itoa(hooks),
-		})
-	}
-	ui.Row(c).FillWidth().Gap(10).Items(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(12).Color(tone).Shrink(0)
-		if agent.MayConfigure {
-			if path := agentPath(*agent); path != "" {
-				path = w.homePath(path)
-				ui.Text(c, path).Mono().FontSize(11).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0).
-					Hit(ui.ID(c), path).Tooltip(path)
-			}
 		}
 	})
 }
@@ -208,16 +337,4 @@ func libraryCounts(view agents.LibraryView, key string) (servers, skills, hooks 
 		}
 	}
 	return servers, skills, hooks
-}
-
-// agentPath is a file of the agent's own configuration: its instruction file, else its skills
-// directory; empty when Core named neither.
-func agentPath(agent agents.LibraryAgent) string {
-	if agent.Instructions != nil && agent.Instructions.Path != "" {
-		return agent.Instructions.Path
-	}
-	if agent.Skills != nil {
-		return agent.Skills.Path
-	}
-	return ""
 }
