@@ -250,7 +250,7 @@ func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation 
 	}
 	kernel, root := a.kernel, a.branchRoot(p)
 	updatesProject := root == p.git.repositoryRoot(p.root)
-	a.background(p, timeout, func(ctx context.Context) func(*App) {
+	a.backgroundHostWrite(p, timeout, func(ctx context.Context) func(*App) {
 		err := write(ctx, kernel, root)
 		var status core.GitStatus
 		var generation uint64
@@ -320,8 +320,10 @@ func (a *App) checkoutBranch(p *project, r core.GitReference, surface actionSurf
 
 // checkoutWith checks out r in mode and reports the branch the repository is on after it.
 func (a *App) checkoutWith(p *project, r core.GitReference, mode core.CheckoutMode) {
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, r.FullName, mode))
 			return kernel.GitCheckout(ctx, root, r, mode)
 		},
 		func(a *App, status core.GitStatus) { a.noticeCheckedOut(r.ShortName, status) })
@@ -481,8 +483,10 @@ func (a *App) submitCreate(p *project) {
 		a.planCommon(p, commonWrite{operation: core.WorkspaceBranchCreate, reference: from, name: name, checkout: checkout})
 		return
 	}
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_branch_create", a.text.Branch.CreateFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, createBranchSnapshot(root, from, checkout))
 			return kernel.GitCreateBranch(ctx, root, name, from, checkout)
 		},
 		func(a *App, status core.GitStatus) { a.notifySuccess(a.text.Branch.Created(name)) })
@@ -519,8 +523,10 @@ func (a *App) submitRevision(p *project) {
 		return
 	}
 	a.performed("git.checkoutRevision", surfaceButton)
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
 		func(a *App, status core.GitStatus) { a.noticeCheckedOut(revision, status) })

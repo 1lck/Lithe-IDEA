@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
@@ -80,8 +81,9 @@ func (a *App) finishSaveWaiters(d *document, err error) {
 // pluginSave writes d's current text the way the user's Save does, with the edits made while a
 // save ran, and calls done when d is clean or the save failed. It never asks the user: an
 // untitled or virtual document, a disk conflict and an input-method composition are refused
-// before anything is written.
-func (a *App) pluginSave(p *project, d *document, done func(error)) {
+// before anything is written. plugin is the caller's identifier, which local history keeps as
+// the one who saved.
+func (a *App) pluginSave(p *project, d *document, plugin string, done func(error)) {
 	switch {
 	case d.virtual:
 		done(hostError(pluginservice.CodePreconditionFailed, "The document has no file to save."))
@@ -95,6 +97,7 @@ func (a *App) pluginSave(p *project, d *document, done func(error)) {
 		done(nil)
 	default:
 		d.saveWaiters = append(d.saveWaiters, func(err error) { done(pluginSaveError(err)) })
+		d.pluginSaver = plugin
 		if !d.saving {
 			a.saveDocumentMode(p, d.id, savePlugin)
 		}
@@ -119,24 +122,31 @@ func pluginSaveError(err error) error {
 	return hostError(pluginservice.CodeFailed, "The save failed: "+err.Error())
 }
 
-// pluginSaveAll saves docs one at a time and stops at the first failure.
-func (a *App) pluginSaveAll(p *project, docs []*document, done func(error)) {
+// pluginSaveAll saves docs one at a time, for plugin, and stops at the first failure.
+func (a *App) pluginSaveAll(p *project, docs []*document, plugin string, done func(error)) {
 	for len(docs) > 0 {
 		d := docs[0]
 		docs = docs[1:]
 		if a.project != p || p.docs.find(d.id) != d {
 			continue
 		}
-		a.pluginSave(p, d, func(err error) {
+		a.pluginSave(p, d, plugin, func(err error) {
 			if err != nil {
 				done(err)
 				return
 			}
-			a.pluginSaveAll(p, docs, done)
+			a.pluginSaveAll(p, docs, plugin, done)
 		})
 		return
 	}
 	done(nil)
+}
+
+// pluginCaller is the identifier of the plugin whose request ctx answers, or "" when it is not
+// known.
+func pluginCaller(ctx context.Context) string {
+	caller, _ := pluginhost.CallerFrom(ctx)
+	return caller.PluginID
 }
 
 func documentNotOpen() error {
@@ -160,7 +170,7 @@ func (w pluginWorkbench) SaveDocument(ctx context.Context, root, id string, expe
 				Message: "The document changed since the plugin read it.", Details: map[string]any{"currentVersion": current}})
 			return
 		}
-		a.pluginSave(p, d, func(err error) {
+		a.pluginSave(p, d, pluginCaller(ctx), func(err error) {
 			if err != nil {
 				finish(pluginservice.DocumentSummary{}, err)
 				return
@@ -286,7 +296,7 @@ func (w pluginWorkbench) CloseDocument(ctx context.Context, root, id string) err
 			closeTab()
 			return
 		}
-		a.pluginSave(p, d, func(err error) {
+		a.pluginSave(p, d, pluginCaller(ctx), func(err error) {
 			if err != nil {
 				end(err)
 				return
@@ -403,7 +413,7 @@ func (w pluginWorkbench) RenameEntry(ctx context.Context, root, from, to string)
 			return
 		}
 		a.resolveForPlugin(p, "plugin_file_rename", from, end, func(source core.WorkspaceEntry) {
-			a.pluginSaveAll(p, a.documentsUnder(p, source.FullPath), func(err error) {
+			a.pluginSaveAll(p, a.documentsUnder(p, source.FullPath), pluginCaller(ctx), func(err error) {
 				if err != nil {
 					end(err)
 					return
@@ -419,7 +429,7 @@ func (w pluginWorkbench) RenameEntry(ctx context.Context, root, from, to string)
 						end(err)
 						return
 					}
-					a.renamedLocalHistory(p, source.FullPath, target.FullPath, before)
+					a.renamedLocalHistory(p, source.FullPath, target.FullPath, before, historyByPlugin(pluginCaller(ctx)))
 					a.performed("workspace.file.rename", surfacePlugin)
 					a.moveOpenDocuments(p, source.FullPath, target.FullPath)
 					a.listTree(p, treeDir(p, source.FullPath), treeDir(p, target.FullPath))
@@ -470,7 +480,7 @@ func (w pluginWorkbench) TrashEntry(ctx context.Context, root, path string) erro
 		}
 		a.resolveForPlugin(p, "plugin_file_trash", path, end, func(entry core.WorkspaceEntry) {
 			docs := a.documentsUnder(p, entry.FullPath)
-			a.pluginSaveAll(p, docs, func(err error) {
+			a.pluginSaveAll(p, docs, pluginCaller(ctx), func(err error) {
 				if err != nil {
 					end(err)
 					return

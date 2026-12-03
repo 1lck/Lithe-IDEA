@@ -249,8 +249,10 @@ func (a *App) checkoutRevisionAt(p *project, root, revision string) {
 	}
 	a.adoptLogRepositoryAt(p, root)
 	a.performed("git.checkoutRevision", surfaceContextMenu)
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
 		func(a *App, status core.GitStatus) { a.noticeCheckedOut(shortHash(revision), status) })
@@ -528,7 +530,13 @@ func (a *App) runHistoryReset(p *project) {
 	h.reset.open, h.busy = false, true
 	a.performed("git.log.reset", surfaceButton)
 	a.showGitConsole(reset.root)
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+	snapshot := a.prepareHistorySnapshot(p)
+	a.backgroundHostWrite(p, gitTimeout, func(ctx context.Context) func(*App) {
+		if reset.mode == core.GitResetHard {
+			// A hard reset overwrites the files that differ from the revision, uncommitted
+			// changes included; the others keep what they hold.
+			snapshot.take(ctx, "beforeVcsReset", nil, &core.HistorySnapshotVcs{RepositoryRoot: reset.root, Target: reset.revision, WorkingChanges: true})
+		}
 		err := kernel.GitReset(ctx, reset.root, reset.revision, reset.mode)
 		return func(a *App) {
 			p.gitHistory.busy = false

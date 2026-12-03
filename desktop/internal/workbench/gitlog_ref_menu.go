@@ -334,8 +334,10 @@ func (a *App) runRefPull(p *project, in historyIntegrateState) {
 		}
 		a.loadGitOperation(p)
 	}
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, in.root, "git_pull", t.Updating(in.reference.ShortName), t.UpdateFailed,
 		func(ctx context.Context, _ Kernel, root string) (func(*App), error) {
+			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, in.reference.FullName))
 			return func(a *App) { a.notifySuccess(t.Updated(in.reference.ShortName)) }, pk.GitPullFrom(ctx, root, in.reference, strategy)
 		})
 }

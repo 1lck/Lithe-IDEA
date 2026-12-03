@@ -82,7 +82,7 @@ func (a *App) discardDeletedDocument(p *project, d *document) {
 	if p == nil || a.project != p || p.docs.find(d.id) != d || !d.conflicted || !d.conflictMissing || d.saving || d.checking || d.checkPending || d.resolvingConflict || d.view.IsComposing() {
 		return
 	}
-	a.recordLocalHistory(p, d.path, "unsavedDiscard", historyTexts{bufferText: d.view.TextSnapshot()})
+	a.recordLocalHistory(p, d.path, "unsavedDiscard", historyTexts{bufferText: d.view.TextSnapshot()}, historyByUser)
 	a.removeDocument(p, d)
 	if p.docs.find(d.id) == nil {
 		// removeDocument normally preserves unsaved text for recovery; explicit discard
@@ -174,8 +174,8 @@ func (a *App) loadDocumentDisk(p *project, d *document) {
 			}
 			buffer := d.view.TextSnapshot()
 			if d.view.ResolveWithDisk(content) {
-				a.recordLocalHistory(p, d.path, "unsavedDiscard", historyTexts{bufferText: buffer})
-				a.recordLocalHistory(p, d.path, "externalChange", historyTexts{after: diskText})
+				a.recordLocalHistory(p, d.path, "unsavedDiscard", historyTexts{bufferText: buffer}, historyByUser)
+				a.recordLocalHistory(p, d.path, "externalChange", historyTexts{after: diskText}, historyByExternalProgram)
 				if d.needsCodec() {
 					d.diskBytes = observed
 				}

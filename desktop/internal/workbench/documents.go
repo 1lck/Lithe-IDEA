@@ -108,7 +108,10 @@ type document struct {
 	closeWaiters []func(bool)
 	// saveWaiters are plugin saves waiting for the write in flight and any after it; each
 	// learns why a save failed (pluginfilechanges.go).
-	saveWaiters        []func(error)
+	saveWaiters []func(error)
+	// pluginSaver is the plugin whose documents/save asked for the latest plugin write; local
+	// history names it as the one who saved.
+	pluginSaver        string
 	checkWaiters       []func(bool)
 	checkFailed        bool
 	savedRevision      int
@@ -223,6 +226,9 @@ type documentSet struct {
 	group    string
 	watches  map[string]*documentWatch
 	checking int
+	// hostWrites follows the operations of Lithe that write the open files on disk, so local
+	// history names who caused a reload (document_host_writes.go).
+	hostWrites documentHostWrites
 }
 
 // find is the document with id, and nil when there is none.
@@ -676,6 +682,18 @@ const (
 	savePlugin
 )
 
+// saveActor is who local history says saved d in mode: the user, auto-save, or the plugin
+// that asked for it, or nil when that plugin is not known.
+func saveActor(d *document, mode saveMode) *core.HistoryActor {
+	switch mode {
+	case saveAuto:
+		return historyByAutoSave
+	case savePlugin:
+		return historyByPlugin(d.pluginSaver)
+	}
+	return historyByUser
+}
+
 // saveDocumentMode is saveDocument for whoever mode names.
 func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 	auto := mode == saveAuto
@@ -726,6 +744,7 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 	consent := d.linkConsent
 	d.linkConsent = nil
 	d.saving = true
+	actor := saveActor(d, mode)
 	remote := a.remoteDocuments(p)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		var err error
@@ -792,7 +811,7 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			d.view.MarkSaved(text)
 			a.flushCheckpoint(p, d, false)
 			a.reloadDiffsOfPath(p, path)
-			a.recordLocalHistory(p, path, "save", historyTexts{before: before, after: data})
+			a.recordLocalHistory(p, path, "save", historyTexts{before: before, after: data}, actor)
 			d.encodingChanged, d.previousEncoding = false, nil
 			if d.needsCodec() {
 				d.diskBytes = bytesOut
@@ -955,6 +974,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	d.find.dispose()
 	d.cancelAutoSave()
 	a.flushCheckpoint(p, d, false)
+	delete(p.docs.hostWrites.written, d.path)
 	member := documentMember(d.id)
 	g := p.terms.bench.GroupOf(member)
 	if g == nil {

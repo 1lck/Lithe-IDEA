@@ -11930,8 +11930,63 @@
       ]
     },
     {
-      "id": "desktop.history.previewLoading",
-      "description": "Local History dialog",
+      "id": "desktop.history.titleForFile",
+      "description": "Title of the Local History window of one file; file is the file name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.history.identical",
+      "description": "Banner of the Local History window when the selected snapshot matches the current text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.hide",
+      "description": "Link that hides the identical-contents banner of the Local History window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorUser",
+      "description": "Who caused a local history snapshot, shown beside its time: the user",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorAutoSave",
+      "description": "Who caused a local history snapshot, shown beside its time: the editor's auto-save",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorPlugin",
+      "description": "Who caused a local history snapshot, shown beside its time: a plugin; name is its display name or identifier",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.history.actorExternalProgram",
+      "description": "Who caused a local history snapshot, shown beside its time: a program outside Lithe changed the file on disk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorLithe",
+      "description": "Who caused a local history snapshot, shown beside its time: Lithe itself, such as the project baseline",
       "platforms": [
         "desktop"
       ]
@@ -11987,6 +12042,41 @@
     },
     {
       "id": "desktop.history.reasonUnsavedDiscard",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeExternalChange",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsUpdate",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsCheckout",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsReset",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsRollback",
       "description": "Local History snapshot reason",
       "platforms": [
         "desktop"

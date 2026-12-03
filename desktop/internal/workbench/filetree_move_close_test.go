@@ -115,7 +115,7 @@ func TestProjectCloseWaitsForTreeMove(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			entry, err := k.RecordHistory(ctx, root, storage, oldFile, "saved", snapshot, core.HistoryPolicy{})
+			entry, err := k.RecordHistory(ctx, root, storage, oldFile, "saved", snapshot, nil, core.HistoryPolicy{})
 			if err != nil || entry == nil {
 				t.Fatalf("recording the pre-existing snapshot: entry=%v err=%v", entry, err)
 			}

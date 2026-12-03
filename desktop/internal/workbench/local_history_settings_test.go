@@ -29,7 +29,7 @@ func TestLocalHistorySettingsReachCore(t *testing.T) {
 		LimitMegabytes: 5,
 	}
 	for _, name := range []string{"generated/a.txt", "b.tmp", "src/c.txt"} {
-		h.app.recordLocalHistory(p, filepath.Join(root, filepath.FromSlash(name)), "save", historyTexts{before: []byte("one\n"), after: []byte("two\n")})
+		h.app.recordLocalHistory(p, filepath.Join(root, filepath.FromSlash(name)), "save", historyTexts{before: []byte("one\n"), after: []byte("two\n")}, historyByUser)
 	}
 	h.settle()
 
