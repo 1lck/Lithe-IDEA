@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/ui"
 )
 
 // pluginServerPreparation owns one start, including an optional runtime repair.
@@ -24,9 +26,13 @@ type pluginServerPreparation struct {
 	cancel               context.CancelFunc
 	progress             atomic.Pointer[pluginruntime.Progress]
 	cancelled            atomic.Bool
+	notifiedDownload     atomic.Bool
 	pluginID             string
 	revision             uint64
 	retryWithoutProvider bool
+	// noticeToast and noticeTab are read and written only on the UI thread.
+	noticeToast ui.ToastID
+	noticeTab   *App
 }
 
 func (p *pluginServerPreparation) stop() {
@@ -240,8 +246,7 @@ func (a *App) requestPluginServer(languageID string, providersChanged bool) {
 	a.pluginServerMu.Unlock()
 	request := a.pluginBackendRequest()
 	request.RuntimeProgress = func(progress pluginruntime.Progress) {
-		preparation.progress.Store(&progress)
-		a.invalidator.Invalidate()
+		a.reportRuntimePreparationProgress(preparation, languageID, progress)
 	}
 	// This task must return even after a project change to dispose a late session.
 	// The preparation's context is nevertheless canceled with its project/window.
@@ -275,7 +280,92 @@ func (a *App) requestPluginServer(languageID string, providersChanged bool) {
 	})
 }
 
+func (a *App) reportRuntimePreparationProgress(preparation *pluginServerPreparation, languageID string, progress pluginruntime.Progress) {
+	if preparation == nil {
+		return
+	}
+	copy := progress
+	preparation.progress.Store(&copy)
+	a.invalidator.Invalidate()
+	if (progress.Phase == "downloading" || progress.Phase == "repairing") && preparation.notifiedDownload.CompareAndSwap(false, true) {
+		a.post(func(a *App) {
+			a.notifyRuntimePreparationStarted(preparation, languageID)
+		})
+	}
+}
+
+func (a *App) notifyRuntimePreparationStarted(preparation *pluginServerPreparation, languageID string) {
+	if preparation == nil || a.project != preparation.project || preparation.cancelled.Load() {
+		return
+	}
+	a.pluginServerMu.Lock()
+	current := a.pluginServerPreparations[languageID] == preparation
+	a.pluginServerMu.Unlock()
+	if !current {
+		return
+	}
+	language := a.language()
+	title := i18n.Shared(language, "desktop.lsp.runtimePreparingTitle")
+	detail := i18n.SharedFormat(language, "desktop.lsp.runtimePreparingDetail", map[string]string{
+		"language": languageID,
+	})
+	actionLabel := i18n.Shared(language, "desktop.lsp.runtimePreparingAction")
+	owner := a
+	target := owner.shownTab()
+	target.notifyActions(
+		title,
+		detail,
+		ui.ToastInfo,
+		actionLabel,
+		func(app *App) {
+			if owner.project != preparation.project || preparation.cancelled.Load() {
+				return
+			}
+			owner.pluginServerMu.Lock()
+			active := owner.pluginServerPreparations[languageID] == preparation
+			owner.pluginServerMu.Unlock()
+			if !active {
+				return
+			}
+			if owner.sessions != nil {
+				if !slices.Contains(owner.sessions.list, owner) {
+					return
+				}
+				if owner != app {
+					owner.sessions.activate(owner)
+				}
+			}
+			owner.openLSPStatusMenu(surfaceNotification)
+		},
+		"",
+		nil,
+	)
+	if len(target.notifications.list) > 0 {
+		preparation.noticeTab = target
+		preparation.noticeToast = target.notifications.list[0].toast
+	}
+}
+
+func (a *App) dismissRuntimePreparationNotice(preparation *pluginServerPreparation) {
+	if preparation == nil || preparation.noticeToast == 0 || preparation.noticeTab == nil {
+		return
+	}
+	target := preparation.noticeTab
+	toastID := preparation.noticeToast
+	target.overlay.toaster.Close(toastID)
+	for index := range target.notifications.list {
+		if target.notifications.list[index].toast == toastID {
+			target.notifications.list[index].act = nil
+			target.notifications.list[index].actLabel = ""
+			break
+		}
+	}
+	preparation.noticeToast = 0
+	preparation.noticeTab = nil
+}
+
 func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation, languageID, pluginID, version string, session *pluginservice.LanguageSession, err error) {
+	a.dismissRuntimePreparationNotice(preparation)
 	a.pluginServerMu.Lock()
 	current := a.pluginServerPreparations[languageID] == preparation
 	owner := pluginID
@@ -545,9 +635,11 @@ func (a *App) detachPluginServer(pluginID string) *pluginservice.LanguageSession
 		a.pluginServerChanges = make(map[string]uint64)
 	}
 	a.pluginServerChanges[pluginID] = a.pluginServerRevision
+	var stoppedPreparations []*pluginServerPreparation
 	for languageID, preparation := range a.pluginServerPreparations {
 		if preparation.pluginID == pluginID {
 			preparation.stop()
+			stoppedPreparations = append(stoppedPreparations, preparation)
 			delete(a.pluginServerPreparations, languageID)
 			delete(a.pluginServerStarting, languageID)
 		}
@@ -564,6 +656,9 @@ func (a *App) detachPluginServer(pluginID string) *pluginservice.LanguageSession
 	}
 	a.clearFailedPluginServerLocked(pluginID, "")
 	a.pluginServerMu.Unlock()
+	for _, preparation := range stoppedPreparations {
+		a.dismissRuntimePreparationNotice(preparation)
+	}
 	a.clearPluginDiagnostics(pluginID)
 	a.releasePluginDocuments(pluginID)
 	return session
@@ -610,8 +705,10 @@ func (a *App) closePluginBackends() {
 func (a *App) stopAllPluginServers() {
 	a.closePluginBackends()
 	a.pluginServerMu.Lock()
+	stoppedPreparations := make([]*pluginServerPreparation, 0, len(a.pluginServerPreparations))
 	for _, preparation := range a.pluginServerPreparations {
 		preparation.stop()
+		stoppedPreparations = append(stoppedPreparations, preparation)
 	}
 	a.pluginServerPreparations = nil
 	for id := range a.pluginServerRestarting {
@@ -627,6 +724,9 @@ func (a *App) stopAllPluginServers() {
 		a.pluginServerLanguages = nil
 		a.pluginServerStarting = nil
 		a.pluginServerMu.Unlock()
+		for _, preparation := range stoppedPreparations {
+			a.dismissRuntimePreparationNotice(preparation)
+		}
 		return
 	}
 	servers := make([]*pluginServer, 0, len(a.pluginServers))
@@ -638,6 +738,9 @@ func (a *App) stopAllPluginServers() {
 	a.pluginServerLanguages = nil
 	a.pluginServerStarting = nil
 	a.pluginServerMu.Unlock()
+	for _, preparation := range stoppedPreparations {
+		a.dismissRuntimePreparationNotice(preparation)
+	}
 	for _, server := range servers {
 		server.cancel()
 		a.stopPluginSession(server.session)
