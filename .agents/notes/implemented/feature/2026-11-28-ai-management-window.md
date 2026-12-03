@@ -64,6 +64,12 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 **页签改为侧栏。** 顶部的分段页签去掉了，所有页面放进左侧侧栏，按 magpie 分三组：“使用”（Agent、会话、资源库）、“模型”（供应商）、“观测”（用量）。选中的行是浮起的白色卡片。资源库下面缩进列出四个子项（指令、MCP 服务器、技能、Hooks），左侧一条细线，右侧是数量；资源库读到之前不显示数量。⌘1–⌘5 按侧栏顺序切换页面。标题栏的路径写成“使用 / 资源库 / 技能”。窗口记住的页面名多了 `agents` 和 `providers`。
 
+**侧栏可拖宽、可收起，行距对齐 magpie（2026-12-03，#2654）。** 侧栏默认 212 宽，拖动侧栏右边的分隔条在 168–320 之间调整（最小 168、最大 320 是 magpie 的数字；窗口最小宽 900，页面一侧至少留 480）。侧栏顶部是收起按钮和窗口名，窗口名放不下时整个藏起来（magpie 同样先藏名字，所以 macOS 上要侧栏宽过一定程度才看得到英文名）。收起后按钮还在窗口最左端的同一个位置，只是换到标题栏里；点它或按快捷键（macOS 是 ⌃⌘S，Windows 和 Linux 是 Ctrl+Shift+S）就回来，宽度还是收起前的。收起时页面占满整个窗口，侧栏的分隔条和所有行都不再声明，所以收起的侧栏不占绘制和命中。
+
+宽度和是否收起跟窗口位置、页面、页签一起存在 `ai-window.json`（`sidebarWidth`、`sidebarHidden`），只在窗口关闭时写一次，拖动过程不写。读出来的值落在 168–320 之外就钳到边界；不是数字（NaN、无穷）或没有记录就用默认宽度。用默认宽度关闭时不写宽度，这样以后调整默认值时，没动过侧栏的人跟着变。拖动用的是 Viva 的 `ui.Splitter`（和工作台、日志窗口的侧栏是同一个控件）：分隔条是 0.5 的细线加 8 宽的命中带，键盘聚焦后方向键每次 16。
+
+尺寸对照 magpie 的 `app.css`：导航行高 30、圆角 7、字号 13、图标 16，左右内边距 8，图标和文字间距 9，行与行间距 1，侧栏内边距上 0、左右下 10；分组标题 11 号，上边距 14（第一组 2），下边距 4；资源库子项缩进 16，一条 1 宽的细线（上下各缩 3），子项行高 26、圆角 6、字号 12.5、图标 14、数量 11 号；选中的页面行是白色卡片加阴影，选中的子项是 6.5% 的前景色底；悬停时页面行出浅灰底并把文字提到正文色，按下时是 10% 的前景色底，子项悬停不加底、只把文字和图标提到正文色（选中的那一块是列表里唯一的形状）；图标平时是次要色，选中的行才用正文色；标题栏路径从 20 开始、间隔 7。
+
 **Agent 页（`agents_view.go`）。** 每个目录里的 Agent 一行：图标、名称、插件声明的命令行工具和插件 ID、标签（是否授权运行、对话或终端形态、是否读取会话、插件是否声明自更新），资源库里已写入它的 MCP 服务器、技能和 Hooks 数量（按 `agentLibrary.read` 返回的状态数 `on`），它自己的指令文件路径（用户主目录写成 `~`），以及最近 30 天的请求数和最近一次使用时间（`agentSessions.stats`，`groupBy: "agent"`）。CLI 版本、当前模型、当前供应商和登录账号来自 `agentProviders.read`（插件读 CLI 配置后报给 Core），插件没报的项不显示；宿主不按 Agent 名字去读 CLI 配置猜。magpie 的“接入开关”和“有新版本”Core 没有数据，这一版没做。
 
 **供应商页（`providers_view.go`、`providers.go`，2026-12-02 接入 Core #248）。** 按 Agent 分组。每个 Agent 先是当前模型、当前供应商、配置档三行，各写来源层（用户配置、配置档、默认值、环境变量；Core 只报这四层，不认识的层不写来源，不报错），来源文件路径放在悬停提示里、用户主目录写成 `~`。插件没给出的值不显示，不补成默认值。下面是它的供应商：内置、停用、“已保存，未生效”标签，基础 URL、协议、模型、密钥状态（“密钥：已设置 / 未设置 / 环境变量 <名字>”）、请求头名称，以及最近 30 天发往它的请求、Token 和费用，点开列出各模型。请求的归属由 Core 汇总：`groupBy: "provider"` 与 `groupBy: "modelProvider"`，都按 `splitBy: "agent"` 拆分，窗口只按供应商 ID（其次名称）和 Agent 对上号，对不上的列在“仅在请求记录中”。撤销会话同意后，这两页的汇总和用量页一起丢弃并重读（`forgetStats`）。读取和修改都不带工作区参数：2026-12-02 曾按工作区计算并多列项目、托管等来源层，用户撤回，已全部删除（含词条）。
@@ -120,6 +126,15 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - 不要：在 `aiwindow` 里写 `if agent.PluginID == "io.github.lithe-idea.claude-code"` 去读 `~/.claude.json`。宿主不认识具体 Agent，读写 CLI 配置是插件后端和 Core 的事。
 - 不要：把 Agent Hub 的插件视图或网页嵌回这个窗口。设置窗口和 AI 管理窗口都不嵌网页。
 
+### 侧栏没做的（Viva 缺口，或 magpie 的做法在这里不适用）
+
+- **拖到比最小宽度再窄一大截就收起**：magpie 在指针超过 168 再往左 64 时收起侧栏。Viva 的 `Splitter` 只把位置钳在最小值，不告诉应用指针拖了多远；应用层要自己读指针，就是另写一套拖动逻辑，所以只留按钮和快捷键两个收起入口。
+- **收起和展开的 0.32 秒滑动**：magpie 用浏览器的视图过渡，让侧栏从窗口边缘滑入滑出、页面跟着挪。Viva 没有“停靠面板滑入滑出”的控件：`Presence` 为浮层设计，每帧要为整个侧栏存一份快照，而且第一次绘制就会滑入，窗口一打开侧栏就会动；`Animate` 只能逐帧改宽度，每帧重排整个页面。没有在应用层绕过，现在是立即切换。
+- **方向键步长**：Viva 固定 16（magpie 是 8，按住 Shift 是 32）。
+- **分隔条悬停和拖动时的亮线**：Viva 的 `Splitter` 悬停和按住时画 3 宽的强调色线，没有关闭的选项；magpie 的边线不变，旧 Note“可调整 UI 的交互与性能边界”也写着不增亮。这和工作台里其余的分隔条一样，是 Viva 的行为。
+- **分组标题的字距 0.04em 和收起按钮“左窗格半填充”的状态图**：Viva 的文字没有字距，图标是线条、没有半填充；按钮的名字和提示（含快捷键）说明当前动作。
+- **`--seg-edge` 阴影和 `--drift`、`--drift-soft`**：选中行用 Viva 预设的 `ShadowSM` 近似 `--seg-edge`；`--drift` 只用在“被网关接管的 Agent 配置漂移”的修复胶囊上，Lithe 没有这个功能。调色板没有加这三个。
+
 ## 考虑过的备选方案
 
 - **继续用 Agent Hub 插件视图**：插件视图画不出表格和图表，资源库写回要经跨插件函数在三个插件里各做一遍冲突保护。用户 2026-11-28 否决，插件已在 Lithe-IDEA/lithe-ai-plugins 删除。
@@ -145,7 +160,8 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - `desktop/internal/aiwindow/providers_test.go`：请求归到各 Agent 配置的供应商、对不上的单列且合计等于总请求数；对话框的本地检查与 Core 规则一致、编辑保留启用状态；每种修改各写一次并重新读取，被拒绝时显示错误码；读取失败可重试；四个来源层都有文案，未知层不写来源；资源库筛选把查询交给 Core 并按 `matches` 显示。`providers_key_test.go`：第一次修改的提示说明已备份、之后的提示不再说；恢复先确认，`modifiedSince` 时发 `discardLaterChanges`，被拒绝时显示错误码；密钥只发一次、去掉首尾空白、清除密钥、关闭对话框即忘记，换行、制表符和超过 1024 字节的密钥就地拒绝；`lithe` 模式带上模型；Core 拒绝之后屏幕文字、无障碍标签和日志里都没有合成密钥 `test-key-not-real`；密钥状态三种文案。合成数据覆盖 `cli`、`lithe` 两种列表保存方式、两种 `origin`、`keySet` 真和假。
 - `desktop/internal/workbench/ai_window_test.go`：所有标签页看到同一份 Agent 目录；没有 Agent 内核时不出现入口；三个入口都打开同一个窗口；“继续”在对应文件夹的标签页恢复，文件夹没打开时先打开项目；打不开时提示。`TestAgentLibraryLeavesInstalledPackageUnchanged` 从安装包副本运行真实 Core，保存一个服务器、导入一个 Skill，检查写入都在偏好目录下、安装包每个文件的字节不变；它登记在 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。
 - `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 53 个场景，含有备份的供应商页和 Agent 页、恢复确认、密钥对话框与清除密钥、`lithe` 模式下已保存供应商的对话框），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
-- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成 Agent 页、供应商页（含展开）、会话、资源库四页（含“仅在 Agent 中”展开）和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`；侧栏和新页面对照 magpie 的前后截图在 `docs/assets/ai-window-magpie-alignment/`；接入 Core #248 后的供应商页（含备份行、密钥对话框和已保存供应商）、Agent 页、资源库筛选和供应商对话框截图在 `docs/assets/ai-window-providers-data/`。
+- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成 Agent 页、供应商页（含展开）、会话、资源库四页（含“仅在 Agent 中”展开）和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`；侧栏和新页面对照 magpie 的前后截图在 `docs/assets/ai-window-magpie-alignment/`；侧栏可拖宽与收起（默认、最窄、最宽、收起、悬停，浅色深色、中英文）和改前对照在 `docs/assets/ai-window-shell/`，由 `TestVisualAIWindowShell` 生成；接入 Core #248 后的供应商页（含备份行、密钥对话框和已保存供应商）、Agent 页、资源库筛选和供应商对话框截图在 `docs/assets/ai-window-providers-data/`。
+- `desktop/internal/aiwindow/shell_test.go`：窗口默认 212 宽、导航行高 30、行宽跟着侧栏走；拖动分隔条后页面让出相应的宽度，拖过头停在 168 和 320；分隔条是 8 宽的 slider 命中带；点收起按钮后分隔条和侧栏的行都不再声明、收起前后按钮在同一个位置、再点回到收起前的宽度，快捷键同样；主键加 S（资源库的保存）不会收起侧栏；关闭再打开恢复宽度和收起状态（收起时关闭也保留宽度）；默认宽度不写入文件、拖过的宽度写入；文件里没有记录、过窄、负数、过宽、极大、NaN 和无穷的宽度分别落到默认、最小、最小、最大、最大、默认、默认；`TestShellPaintsInEveryState` 在明暗两套配色下绘制默认、最窄、最宽和收起四种状态（带 `-tags dev` 的属性检查）。`layout_memory_test.go` 沿用同一个 `restore` 入口。
 - `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
 ```bash

@@ -15,9 +15,7 @@ func openRemembering(t *testing.T, dir string, page Page) *window {
 	opts.Store = store.At(dir)
 	w := &window{ctrl: NewController(opts)}
 	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
-	layout := w.model.loadLayout()
-	w.model.restoreLayout(layout)
-	w.placement = layout.Window
+	w.restore(w.model.loadLayout())
 	return w
 }
 

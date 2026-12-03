@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"errors"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -9,12 +10,14 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -118,9 +121,7 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 	}
 	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
 	w.model.cache = c.usage
-	layout := w.model.loadLayout()
-	w.model.restoreLayout(layout)
-	w.placement = layout.Window
+	w.restore(w.model.loadLayout())
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -187,12 +188,20 @@ const (
 	// barHeight is the height of the sidebar's top and of the header, both of which move the
 	// window.
 	barHeight = 46
-	// sidebarWidth is the width of the sidebar.
-	sidebarWidth = 228
+	// sidebarWidth is the width a window's sidebar opens with, until the user drags the divider
+	// beside it between sidebarMinWidth and sidebarMaxWidth.
+	sidebarWidth                     = 212
+	sidebarMinWidth, sidebarMaxWidth = 168, 320
+	// pageMinWidth is the least width the header and the page keep beside the sidebar.
+	pageMinWidth = 480
+	// toggleSize is the side of the button that shows and hides the sidebar.
+	toggleSize = 26
+	// headerInset is the header's leading padding beside the sidebar, where the path starts.
+	headerInset = 20
 	// navRowHeight is the height of a page's row in the sidebar.
-	navRowHeight = 34
+	navRowHeight = 30
 	// navSubRowHeight is the height of a Library category's row under the Library's.
-	navSubRowHeight = 30
+	navSubRowHeight = 26
 	// contentMaxWidth is the widest the content of a page grows.
 	contentMaxWidth = 1200
 )
@@ -216,6 +225,60 @@ type window struct {
 	controls usageControls
 	// placement is where the window is and its size, saved with the layout when it closes.
 	placement windowplace.Placement
+	// side is how wide the sidebar is and whether it shows.
+	side sidebarState
+}
+
+// sidebarState is the sidebar's width and whether it is folded away. It is the window's own
+// presentation state: a drag changes it between paints and nothing is written until the window
+// closes with the rest of the layout (layoutFile).
+type sidebarState struct {
+	// split is the divider between the sidebar and the page; its Pos is the sidebar's width, which
+	// stays what the user chose while the sidebar is folded away, for when it comes back.
+	split ui.SplitterState
+	// hidden says the sidebar is folded away.
+	hidden bool
+	// labels are the button's two names, made once for the language they are in: the shortcut they
+	// carry does not change, and a paint does not format them again.
+	labels struct {
+		language   i18n.Language
+		made       bool
+		hide, show string
+	}
+}
+
+// sidebarChord is the shortcut that shows and hides the sidebar: Control-Command-S on macOS,
+// Control-Shift-S elsewhere.
+var sidebarChord = sync.OnceValue(func() keymap.Chord {
+	modifiers := gfx.ModifierControl | gfx.ModifierShift
+	if runtime.GOOS == "darwin" {
+		modifiers = gfx.ModifierControl | gfx.ModifierMeta
+	}
+	chord, ok := keymap.Parse(modifiers, "s")
+	if !ok {
+		panic("aiwindow: the sidebar's chord is not a valid one")
+	}
+	return chord
+})
+
+// toggleSidebar folds the sidebar away, or brings it back at the width it had.
+func (w *window) toggleSidebar() {
+	w.side.hidden = !w.side.hidden
+}
+
+// sidebarToggleLabel names what the sidebar button does now, with the shortcut that does the same.
+func (w *window) sidebarToggleLabel() string {
+	labels := &w.side.labels
+	if !labels.made || labels.language != w.lang {
+		keys := shortcuts.Keycaps(sidebarChord())
+		labels.language, labels.made = w.lang, true
+		labels.hide = i18n.SharedFormat(w.lang, "desktop.aiWindow.sidebarHide", map[string]string{"shortcut": keys})
+		labels.show = i18n.SharedFormat(w.lang, "desktop.aiWindow.sidebarShow", map[string]string{"shortcut": keys})
+	}
+	if w.side.hidden {
+		return labels.show
+	}
+	return labels.hide
 }
 
 // config is the native window's configuration: the page paints it and takes its input.
@@ -269,7 +332,9 @@ func (w *window) look() {
 
 // closed stops the model once the native window is gone.
 func (w *window) closed() {
-	w.model.saveLayout(w.placement)
+	layout := w.model.keptLayout(w.placement)
+	w.side.keep(&layout)
+	w.model.saveLayout(layout)
 	w.model.close()
 	c := w.ctrl
 	c.mu.Lock()
@@ -294,15 +359,24 @@ func (w *window) view(c ui.C) {
 	if ui.Shortcut(c, ui.Primary, "r") {
 		m.refresh()
 	}
+	if chord := sidebarChord(); ui.Shortcut(c, chord.Modifiers, chord.Name()) {
+		w.toggleSidebar()
+	}
 	// The primary key and a digit show the pages in the sidebar's order.
 	for i, page := range sidebarPages {
 		if ui.Shortcut(c, ui.Primary, string(rune('1'+i))) {
 			m.show(page)
 		}
 	}
+	// A window nobody restored a width into opens the sidebar at the default one.
+	if w.side.split.Pos == 0 {
+		w.side.split.Pos = sidebarWidth
+	}
 	ui.Row(c).Fill().Children(func() {
-		w.sidebar(c)
-		ui.Row(c).Width(0.5).FillHeight().Shrink(0).Background(w.pal.line)
+		if !w.side.hidden {
+			w.sidebar(c)
+			w.sidebarDivider(c)
+		}
 		ui.Column(c).Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
 			w.header(c)
 			w.content(c)
@@ -342,58 +416,98 @@ func (w *window) pageName(page Page) string {
 	return i18n.Shared(w.lang, "desktop.aiWindow.sessions")
 }
 
-// sidebar is the column of pages: the window's name beside the system's window buttons, then
-// the pages under their groups, the Library's categories indented under it.
+// sidebar is the column of pages: the button that folds it away and the window's name beside the
+// system's window buttons, then the pages under their groups, the Library's categories indented
+// under it. It is the pane the divider beside it measures.
 func (w *window) sidebar(c ui.C) {
 	p := &w.pal
 	leading, _ := c.TitlebarInsets()
-	ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(p.bg).Clip().Children(func() {
-		ui.Row(c).FillWidth().Height(barHeight).Shrink(0).PadLeft(max(14, leading+6)).Items(ui.Center).MovesWindow().Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.title")).FontSize(13.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis()
-		})
-		ui.Scroll(c.Part("pages")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().PadSides(0, 10, 12, 10).Gap(2).Children(func() {
-				w.navGroup(c, w.pageGroup(PageAgents))
+	ui.Column(c).Width(w.side.split.Pos).FillHeight().Shrink(0).Background(p.bg).Clip().Children(func() {
+		w.sidebarTop(c, max(14, leading+6))
+		ui.Scroll(c.Part("pages")).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().PadSides(0, 10, 10, 10).Gap(1).Children(func() {
+				w.navGroup(c, w.pageGroup(PageAgents), true)
 				w.navRow(c, PageAgents, icons.SquareTerminal)
 				w.navRow(c, PageSessions, icons.MessageSquare)
 				w.navRow(c, PageLibrary, icons.BookOpen)
 				w.librarySubItems(c.Part("library"))
-				w.navGroup(c, w.pageGroup(PageProviders))
+				w.navGroup(c, w.pageGroup(PageProviders), false)
 				w.navRow(c, PageProviders, icons.Cpu)
-				w.navGroup(c, w.pageGroup(PageUsage))
+				w.navGroup(c, w.pageGroup(PageUsage), false)
 				w.navRow(c, PageUsage, icons.ChartNoAxesColumn)
 			})
 		})
 	})
 }
 
-// navGroup is the label over a group of pages.
-func (w *window) navGroup(c ui.C, label string) {
-	ui.Row(c).FillWidth().Shrink(0).PadSides(14, 8, 5, 10).Children(func() {
-		ui.Text(c, label).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Ellipsis()
+// sidebarTop is the bar over the pages, level with the header: the button that folds the sidebar
+// away, then the window's name, which is left out when the sidebar is too narrow for all of it.
+// The button is in the same place whether the sidebar shows or not (header puts it there when
+// the sidebar is folded away).
+func (w *window) sidebarTop(c ui.C, left float32) {
+	p := &w.pal
+	const right, gap, size = 18, 8, 13.5
+	name := i18n.Shared(w.lang, "desktop.aiWindow.title")
+	room := w.side.split.Pos - left - toggleSize - gap - right
+	ui.Row(c).FillWidth().Height(barHeight).Shrink(0).PadSides(0, right, 0, left).Gap(gap).Items(ui.Center).MovesWindow().Children(func() {
+		w.sidebarToggle(c)
+		if c.Canvas().TextWidthWeight(name, size, gfx.WeightSemibold) <= room {
+			ui.Text(c, name).FontSize(size).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis()
+		}
+	})
+}
+
+// sidebarToggle is the button that folds the sidebar away or brings it back.
+func (w *window) sidebarToggle(c ui.C) {
+	if w.iconButton(c.Part("sidebar-toggle"), icons.PanelLeft, w.sidebarToggleLabel(), false) {
+		c.After(w.toggleSidebar)
+	}
+}
+
+// sidebarDivider is the divider the user drags to change the sidebar's width. It is a hairline
+// between the sidebar and the page with a wider strip to grab, and declared right after the
+// sidebar, the pane it measures. Viva keeps the width inside the limits, whatever the window's
+// width, and a width the window is too narrow for comes back when it grows.
+func (w *window) sidebarDivider(c ui.C) {
+	ui.Splitter(c, &w.side.split).SplitterThickness(0.5).Mins(sidebarMinWidth, pageMinWidth).Maxs(sidebarMaxWidth, 0).
+		Label(i18n.Shared(w.lang, "desktop.aiWindow.sidebarResize"))
+}
+
+// navGroup is the label over a group of pages; the first group sits close under the bar.
+func (w *window) navGroup(c ui.C, label string, first bool) {
+	top := float32(14)
+	if first {
+		top = 2
+	}
+	ui.Row(c).FillWidth().Shrink(0).PadSides(top, 8, 4, 8).Children(func() {
+		ui.Text(c, label).FontSize(11).Weight(gfx.WeightMedium).Color(w.pal.muted).Ellipsis()
 	})
 }
 
 // navRow is a page's row: the shown page sits raised on a white card, another lights up under
-// the pointer, and a click shows it.
+// the pointer and darkens as it is pressed, and a click shows it.
 func (w *window) navRow(c ui.C, page Page, icon gfx.Icon) {
 	p := &w.pal
 	label := w.pageName(page)
 	chosen := w.model.page == page
-	row := ui.ButtonBase(c.KeyInt(int(page)), label).FillWidth().Height(navRowHeight).Shrink(0).PadX(10).Gap(11).Radius(9).Items(ui.Center).Justify(ui.Start).
+	row := ui.ButtonBase(c.KeyInt(int(page)), label).FillWidth().Height(navRowHeight).Shrink(0).PadX(8).Gap(9).Radius(7).Items(ui.Center).Justify(ui.Start).
 		Focus(w.focusRing())
 	if chosen {
 		row = row.Background(p.card).Shadow(gfx.ShadowSM)
 	} else {
-		row = row.Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover))
+		row = row.Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.fg.WithAlpha(0.10)))
 	}
 	row.Children(func() {
-		color, weight := p.fg2, float32(0)
+		// The icon is quieter than the word until the row is the shown page.
+		iconColor, color, weight := p.muted, p.fg2, float32(0)
 		if chosen {
-			color, weight = p.fg, gfx.WeightMedium
+			iconColor, color, weight = p.fg, p.fg, gfx.WeightMedium
 		}
-		ui.Icon(c, icon).Size(17, 17).Color(color).Shrink(0)
-		ui.Text(c, label).FontSize(14.5).Weight(weight).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Icon(c, icon).Size(16, 16).Color(iconColor).Shrink(0)
+		text := ui.Text(c, label).FontSize(13).Weight(weight).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+		if !chosen {
+			text.StateFrom(row).Hover(ui.Look{}.Color(p.fg))
+		}
 	})
 	if row.Clicked() && !chosen {
 		c.After(func() { w.model.show(page) })
@@ -402,7 +516,8 @@ func (w *window) navRow(c ui.C, page Page, icon gfx.Icon) {
 
 // librarySubItems are the Library's categories under its row, indented beside a thin line, each
 // with how many items the library holds once it is read: a click shows the Library on it. The
-// shown one is lit gray while the Library is the shown page.
+// shown one lies on a faint ground while the Library is the shown page; a row under the pointer
+// only darkens its word, since the shown one is the only shape in the list.
 func (w *window) librarySubItems(c ui.C) {
 	p := &w.pal
 	l := &w.model.library
@@ -417,29 +532,31 @@ func (w *window) librarySubItems(c ui.C) {
 		{librarySkills, icons.Sparkles, len(l.view.Skills)},
 		{libraryHooks, icons.Webhook, len(l.view.Library.Hooks)},
 	}
-	ui.Row(c).FillWidth().Shrink(0).PadSides(2, 0, 4, 19).Children(func() {
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(p.line)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).PadLeft(8).Gap(1).Children(func() {
+	ui.Row(c).FillWidth().Shrink(0).PadSides(2, 0, 6, 16).Children(func() {
+		ui.Row(c).Width(1).FillHeight().Shrink(0).MarginY(3).Background(p.line)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).PadLeft(7).Gap(1).Children(func() {
 			for _, item := range items {
 				tab := item.tab
 				label := w.libraryTabName(tab)
 				chosen := w.model.page == PageLibrary && l.tab == tab
-				row := ui.ButtonBase(c.KeyInt(int(tab)), label).FillWidth().Height(navSubRowHeight).Shrink(0).PadX(9).Gap(9).Radius(7).
+				row := ui.ButtonBase(c.KeyInt(int(tab)), label).FillWidth().Height(navSubRowHeight).Shrink(0).PadSides(0, 10, 0, 8).Gap(6).Radius(6).
 					Items(ui.Center).Justify(ui.Start).Focus(w.focusRing())
 				if chosen {
-					row = row.Background(p.pill)
-				} else {
-					row = row.Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover))
+					row = row.Background(p.fg.WithAlpha(0.065))
 				}
 				row.Children(func() {
-					color, weight := p.fg2, float32(0)
+					iconColor, color, weight := p.muted, p.ctlFg, float32(0)
 					if chosen {
-						color, weight = p.fg, gfx.WeightMedium
+						iconColor, color, weight = p.fg, p.fg, gfx.WeightMedium
 					}
-					ui.Icon(c, item.icon).Size(15, 15).Color(color).Shrink(0)
-					ui.Text(c, label).FontSize(13.5).Weight(weight).Color(color).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+					glyph := ui.Icon(c, item.icon).Size(14, 14).Color(iconColor).Shrink(0)
+					text := ui.Text(c, label).FontSize(12.5).Weight(weight).Color(color).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+					if !chosen {
+						glyph.StateFrom(row).Hover(ui.Look{}.Color(p.fg))
+						text.StateFrom(row).Hover(ui.Look{}.Color(p.fg))
+					}
 					if l.answered && item.count > 0 {
-						ui.Text(c, strconv.Itoa(item.count)).FontSize(12).Color(p.muted).Shrink(0)
+						ui.Text(c, strconv.Itoa(item.count)).FontSize(11).Color(p.muted).Shrink(0)
 					}
 				})
 				if row.Clicked() && !chosen {
@@ -468,12 +585,22 @@ func (w *window) crumbs() []string {
 }
 
 // header is the bar over the page: the path to what it shows, and the button that reads it
-// again. It keeps clear of the window buttons Windows and Linux draw at its trailing end.
+// again. It keeps clear of the window buttons Windows and Linux draw at its trailing end. With
+// the sidebar folded away it is the top of the window, so it keeps clear of the ones macOS draws
+// at its leading end and holds the button that brings the sidebar back, where the sidebar's bar
+// held it.
 func (w *window) header(c ui.C) {
 	p := &w.pal
-	_, trailing := c.TitlebarInsets()
+	leading, trailing := c.TitlebarInsets()
+	left := float32(headerInset)
+	if w.side.hidden {
+		left = max(14, leading+6)
+	}
 	crumbs := w.crumbs()
-	ui.Row(c).FillWidth().Height(barHeight).Shrink(0).PadSides(0, 10+trailing, 0, 14).Gap(6).Items(ui.Center).MovesWindow().Children(func() {
+	ui.Row(c).FillWidth().Height(barHeight).Shrink(0).PadSides(0, 10+trailing, 0, left).Gap(7).Items(ui.Center).MovesWindow().Children(func() {
+		if w.side.hidden {
+			w.sidebarToggle(c)
+		}
 		for i, crumb := range crumbs {
 			if i > 0 {
 				ui.Text(c, "/").FontSize(13.5).Color(p.faint).Shrink(0)
