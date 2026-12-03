@@ -172,6 +172,32 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 				c.After(func() { a.setGitIgnoreIndexing(p, !on) })
 			}
 		}
+		if !n.dir && p.remote == nil && p.build.loaded {
+			if actions := p.build.fileLinkActions(n.path); len(actions) > 0 {
+				menu.Separator()
+				busy := p.build.loading || p.build.optionSaving
+				for _, act := range actions {
+					act := act
+					if act.unlink {
+						label := i18n.SharedFormat(language, "desktop.build.unlinkProject", map[string]string{"name": act.displayName})
+						if menu.Item(label).Disabled(busy).Clicked() {
+							c.After(func() {
+								a.performed("build.project.unlink", surfaceContextMenu)
+								a.editBuildLinkedRoot(p, act.systemID, act.displayName, act.root, core.BuildLinkedRootsActionUnlink)
+							})
+						}
+					} else {
+						label := i18n.SharedFormat(language, "desktop.build.addProject", map[string]string{"name": act.displayName})
+						if menu.Item(label).Icon(a.actionIcon(actionicons.Add)).Disabled(busy).Clicked() {
+							c.After(func() {
+								a.performed("build.project.link", surfaceContextMenu)
+								a.editBuildLinkedRoot(p, act.systemID, act.displayName, act.root, core.BuildLinkedRootsActionLink)
+							})
+						}
+					}
+				}
+			}
+		}
 	})
 }
 
@@ -519,6 +545,7 @@ func (a *App) commitTreeMove(p *project, from, to string) {
 					a.renamedLocalHistory(p, source, entry.FullPath, before, historyByUser)
 					a.moveOpenDocuments(p, source, entry.FullPath)
 					a.relocateDirectoryRules(p, from, entry.Path)
+					a.relocateBuildLinkedRoots(p, from, entry.Path)
 					a.listTree(p, treeDir(p, source))
 					if !rename {
 						a.listTree(p, treeDir(p, entry.FullPath))

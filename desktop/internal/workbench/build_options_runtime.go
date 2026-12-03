@@ -195,7 +195,7 @@ func storedBuildOptionValue(document json.RawMessage, system, root, id string) (
 func (a *App) clearDroppedBuildOptions(p *project) {
 	e := &p.build.options
 	instance := p.buildInstanceByID(e.instance)
-	if !e.open || e.saving || instance == nil {
+	if !e.open || e.saving || p.build.optionSaving || instance == nil {
 		return
 	}
 	var changes []buildOptionChange
@@ -210,8 +210,10 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 		return
 	}
 	e.saving, e.failure = true, ""
+	p.build.optionSaving = true
 	session, target := e.session, *instance
 	a.saveBuildOptionChanges(p, instance, changes, nil, func(_ json.RawMessage, err error) {
+		a.finishBuildLocalWrite(p)
 		e := &p.build.options
 		if !e.open || e.session != session {
 			return

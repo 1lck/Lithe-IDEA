@@ -15,6 +15,7 @@ type BuildInstance struct {
 	Root              string                     `json:"root"`
 	Markers           []string                   `json:"markers"`
 	ModelSource       string                     `json:"modelSource"`
+	Linked            bool                       `json:"linked,omitempty"`
 	Options           map[string]json.RawMessage `json:"options"`
 	DroppedOptions    []string                   `json:"droppedOptions"`
 	OptionFingerprint string                     `json:"optionFingerprint"`
@@ -43,11 +44,20 @@ type BuildPluginIgnoredPaths struct {
 	Patterns      []string `json:"patterns"`
 }
 
+// BuildSystemSummary describes one winning enabled build system and the marker file names it recognizes.
+type BuildSystemSummary struct {
+	PluginID      string   `json:"pluginID"`
+	BuildSystemID string   `json:"buildSystemID"`
+	DisplayName   string   `json:"displayName"`
+	Markers       []string `json:"markers"`
+}
+
 // BuildDetection is Core's complete answer to build.detect. Invalid manifests
 // are reported per entry rather than failing the whole detection.
 type BuildDetection struct {
 	PluginIgnoredPaths []BuildPluginIgnoredPaths `json:"pluginIgnoredPaths"`
 	Instances          []BuildInstance           `json:"instances"`
+	Systems            []BuildSystemSummary      `json:"systems"`
 	Rejected           []BuildDetectionRejection `json:"rejected"`
 	Shadowed           []BuildShadowed           `json:"shadowed"`
 }
@@ -362,7 +372,8 @@ func (c *Client) DetectBuildSystemsWithOptions(ctx context.Context, workspaceRoo
 		InstanceDefaults map[string]map[string]json.RawMessage            `json:"instanceDefaults,omitempty"`
 		EmptySelections  map[string]map[string][]string                   `json:"emptySelections,omitempty"`
 		IgnoredPaths     []string                                         `json:"ignoredPaths"`
-	}{workspaceRoot, plugins, options.Options, options.InstanceOptions, options.InstanceDefaults, options.EmptySelections, options.IgnoredPaths}, &result); err != nil {
+		LinkedRoots      map[string][]string                              `json:"linkedRoots,omitempty"`
+	}{workspaceRoot, plugins, options.Options, options.InstanceOptions, options.InstanceDefaults, options.EmptySelections, options.IgnoredPaths, options.LinkedRoots}, &result); err != nil {
 		return BuildDetection{}, err
 	}
 	if err := result.failure(command); err != nil {

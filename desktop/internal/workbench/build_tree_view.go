@@ -55,6 +55,14 @@ func (a *App) buildToolActions(c ui.C, p *project) {
 				a.reloadBuildSystems(p)
 			})
 		}
+		if p.remote == nil && len(b.systems) > 0 {
+			if _, hit := a.toolIconButton(c.Part("add"), i18n.Shared(language, "desktop.build.addBuildProject"), icons.Plus, false, b.loading || b.optionSaving || b.operation != nil); hit {
+				c.After(func() {
+					a.performed("build.linkedRoots.addDialog", surfaceButton)
+					a.chooseBuildProjectToLink(p)
+				})
+			}
+		}
 		foldable := len(b.instances) != 0 && p.buildFilterQuery() == ""
 		if _, hit := a.toolIconButton(c.Part("expand"), i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable); hit {
 			c.After(func() {
@@ -124,12 +132,22 @@ func (a *App) buildSystemsPane(c ui.C, p *project) {
 		return
 	case len(b.instances) == 0:
 		a.buildNotice(c, t.NoBuildSystems, "", func() {
-			if ui.Button(c, t.Refresh).Outline().Small().Clicked() {
-				c.After(func() {
-					a.performed("build.systems.reload", surfaceButton)
-					a.reloadBuildSystems(p)
-				})
-			}
+			ui.Row(c.Part("empty-actions")).Items(ui.Center).Gap(8).Children(func() {
+				if ui.Button(c, t.Refresh).Outline().Small().Clicked() {
+					c.After(func() {
+						a.performed("build.systems.reload", surfaceButton)
+						a.reloadBuildSystems(p)
+					})
+				}
+				if p.remote == nil && len(b.systems) > 0 {
+					if ui.Button(c.Part("add"), i18n.Shared(language, "desktop.build.addBuildProject")).Outline().Small().Disabled(b.loading || b.optionSaving).Clicked() {
+						c.After(func() {
+							a.performed("build.linkedRoots.addDialog", surfaceButton)
+							a.chooseBuildProjectToLink(p)
+						})
+					}
+				}
+			})
 		})
 		return
 	}
@@ -362,6 +380,18 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 		}
 		if root != "" {
 			a.buildProjectMenuItems(c, menu, p, instance, index, root)
+		}
+		if b.isLocallyLinked(instance.BuildSystemID, instance.Root) {
+			menu.Separator()
+			name := buildSystemName(instance)
+			label := i18n.SharedFormat(language, "desktop.build.unlinkProject", map[string]string{"name": name})
+			if menu.Item(label).Disabled(b.loading || b.optionSaving || b.operation != nil).Clicked() {
+				systemID, rootPath := instance.BuildSystemID, instance.Root
+				c.After(func() {
+					a.performed("build.project.unlink", surfaceContextMenu)
+					a.editBuildLinkedRoot(p, systemID, name, rootPath, core.BuildLinkedRootsActionUnlink)
+				})
+			}
 		}
 	})
 }

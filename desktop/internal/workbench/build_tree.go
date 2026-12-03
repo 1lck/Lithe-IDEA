@@ -564,7 +564,7 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 		fields, err := resolveInstanceOptionFields(ctx, kernel, captured, nil)
 		if err != nil {
 			return func(a *App) {
-				p.build.optionSaving = false
+				a.finishBuildLocalWrite(p)
 				a.notifyError(a.launchFailureText(err))
 			}
 		}
@@ -587,7 +587,7 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 			break
 		}
 		if !found {
-			return func(a *App) { p.build.optionSaving = false }
+			return func(a *App) { a.finishBuildLocalWrite(p) }
 		}
 		if next == nil {
 			next = []string{}
@@ -617,19 +617,21 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 		}
 		if err != nil {
 			return func(a *App) {
-				p.build.optionSaving = false
+				a.finishBuildLocalWrite(p)
 				a.notifyError(a.launchFailureText(err))
 			}
 		}
 		return func(a *App) {
-			p.build.optionSaving = false
 			if a.project != p {
+				a.finishBuildLocalWrite(p)
 				return
 			}
 			if err := a.storeBuildLocalOptions(root, edit.Local); err != nil {
+				a.finishBuildLocalWrite(p)
 				a.notifyError(a.launchFailureText(err))
 				return
 			}
+			a.finishBuildLocalWrite(p)
 			if len(states) != 0 && p.build.generation == generation {
 				for i := range p.build.instances {
 					target := &p.build.instances[i]

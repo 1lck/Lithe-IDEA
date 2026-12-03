@@ -282,3 +282,122 @@ func TestBuildOptionDefaultsAndExclusionsRoundTripThroughStorageAndTree(t *testi
 		t.Fatalf("restoring the default selection left local = %s", restored.Local)
 	}
 }
+
+func TestBuildLinkedRootsRoundTripAndDetection(t *testing.T) {
+	client, ctx := NewClient(), testContext(t)
+	root := t.TempDir()
+	for _, dir := range []string{".", "nested/sub"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, dir, "settings.gradle.kts"), []byte("rootProject.name = \"app\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/build-systems/build-command-output-file.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noTeam := json.RawMessage(`{"version":1,"systems":{}}`)
+	linked, err := client.EditBuildLinkedRoots(ctx, BuildLinkedRootsEditRequest{
+		Document:      noTeam,
+		Local:         emptyBuildLocal,
+		BuildSystemID: "gradle",
+		Root:          "nested/sub",
+		Action:        BuildLinkedRootsActionLink,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := linked.LocalLinkedRoots["gradle"]; !slices.Equal(got, []string{"nested/sub"}) {
+		t.Fatalf("localLinkedRoots = %v, want [nested/sub]", got)
+	}
+
+	storage, err := client.ResolveStoredBuildOptions(ctx, noTeam, linked.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(storage.TeamLinkedRoots) != 0 {
+		t.Fatalf("TeamLinkedRoots = %v, want empty", storage.TeamLinkedRoots)
+	}
+	teamOnly := json.RawMessage(`{"version":1,"systems":{},"linkedRoots":{"gradle":["team/mod"]}}`)
+	withTeam, err := client.ResolveStoredBuildOptions(ctx, teamOnly, linked.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withTeam.TeamLinkedRoots["gradle"]; !slices.Equal(got, []string{"team/mod"}) {
+		t.Fatalf("TeamLinkedRoots = %v, want [team/mod]", got)
+	}
+	detection, err := client.DetectBuildSystemsWithOptions(ctx, root, []json.RawMessage{manifest}, BuildDetectOptions{
+		IgnoredPaths: storage.IgnoredPaths.Patterns,
+		LinkedRoots:  storage.LinkedRoots,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detection.Instances) != 2 || detection.Instances[0].Root != "." || detection.Instances[1].Root != "nested/sub" || !detection.Instances[1].Linked {
+		t.Fatalf("detected instances = %+v, want . and linked nested/sub", detection.Instances)
+	}
+	if len(detection.Systems) != 1 || detection.Systems[0].BuildSystemID != "gradle" || !slices.Contains(detection.Systems[0].Markers, "settings.gradle.kts") {
+		t.Fatalf("detected systems = %+v, want gradle summary with markers", detection.Systems)
+	}
+
+	unlinked, err := client.EditBuildLinkedRoots(ctx, BuildLinkedRootsEditRequest{
+		Document:      noTeam,
+		Local:         linked.Local,
+		BuildSystemID: "gradle",
+		Root:          "nested/sub",
+		Action:        BuildLinkedRootsActionUnlink,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unlinked.LocalLinkedRoots) != 0 || len(unlinked.LinkedRoots) != 0 {
+		t.Fatalf("after unlink roots remained: %+v", unlinked)
+	}
+}
+
+func TestBuildLinkedRootsRelocate(t *testing.T) {
+	client, ctx := NewClient(), testContext(t)
+	noTeam := json.RawMessage(`{"version":1,"systems":{}}`)
+	linked, err := client.EditBuildLinkedRoots(ctx, BuildLinkedRootsEditRequest{
+		Document:      noTeam,
+		Local:         emptyBuildLocal,
+		BuildSystemID: "alpha",
+		Root:          "nested/group/sub",
+		Action:        BuildLinkedRootsActionLink,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noop, err := client.RelocateBuildLinkedRoots(ctx, BuildLinkedRootsRelocateRequest{
+		Document: noTeam,
+		Local:    linked.Local,
+		From:     "other/group",
+		To:       "moved/group",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noop.Changed {
+		t.Fatalf("expected no-op relocation for unrelated folder, got %+v", noop)
+	}
+
+	relocated, err := client.RelocateBuildLinkedRoots(ctx, BuildLinkedRootsRelocateRequest{
+		Document: noTeam,
+		Local:    linked.Local,
+		From:     "nested/group",
+		To:       "archive/renamed",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !relocated.Changed {
+		t.Fatalf("expected Changed=true for ancestor relocation, got %+v", relocated)
+	}
+	if got := relocated.LocalLinkedRoots["alpha"]; !slices.Equal(got, []string{"archive/renamed/sub"}) {
+		t.Fatalf("relocated LocalLinkedRoots = %v, want [archive/renamed/sub]", got)
+	}
+}
