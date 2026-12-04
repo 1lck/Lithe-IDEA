@@ -4014,6 +4014,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.columnPrompt",
+      "description": "Requests column: the start of the user's prompt that began the request's turn",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.columnCacheWrite",
       "description": "Requests column: tokens written to the cache",
       "platforms": [
@@ -4647,6 +4654,13 @@
     {
       "id": "desktop.aiWindow.usage.sessionRequests",
       "description": "Button that lists the requests of the request's session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.viewCall",
+      "description": "Button that shows the request's session in the main window, opened at the request",
       "platforms": [
         "desktop"
       ]
@@ -5426,7 +5440,7 @@
       "desktop.aiWindow.library.instructions.replace": "Overwrite",
       "desktop.aiWindow.library.instructions.scope": "Applies to",
       "desktop.aiWindow.library.instructions.scope.all": "All agents",
-      "desktop.aiWindow.library.instructions.scope.many": "{count} agents",
+      "desktop.aiWindow.library.instructions.scope.many": "Agents ({count})",
       "desktop.aiWindow.library.instructions.scope.note": "Choose the agents that get this set. With none chosen, every agent that follows the library gets it. Only agents that have an instruction file are listed.",
       "desktop.aiWindow.library.instructions.setName": "Name",
       "desktop.aiWindow.library.instructions.setText": "Instructions",
@@ -5716,6 +5730,7 @@
       "desktop.aiWindow.usage.clearFilters": "Clear filters",
       "desktop.aiWindow.usage.clearSession": "Show All Sessions",
       "desktop.aiWindow.usage.columnAgent": "Agent",
+      "desktop.aiWindow.usage.columnPrompt": "Prompt",
       "desktop.aiWindow.usage.columnCacheWrite": "Cache Write",
       "desktop.aiWindow.usage.columnDuration": "Duration",
       "desktop.aiWindow.usage.columnEffort": "Effort",
@@ -5801,6 +5816,7 @@
       "desktop.aiWindow.usage.searchPlaceholder": "Search models, sessions, folders",
       "desktop.aiWindow.usage.sessionFilter": "Session: {name}",
       "desktop.aiWindow.usage.sessionRequests": "Requests in This Session",
+      "desktop.aiWindow.usage.viewCall": "View in Session",
       "desktop.aiWindow.usage.sessions": "Sessions",
       "desktop.aiWindow.usage.shapeBar": "Bars",
       "desktop.aiWindow.usage.shapeLine": "Lines",
@@ -6395,6 +6411,7 @@
       "desktop.aiWindow.usage.clearFilters": "清除筛选",
       "desktop.aiWindow.usage.clearSession": "显示全部会话",
       "desktop.aiWindow.usage.columnAgent": "Agent",
+      "desktop.aiWindow.usage.columnPrompt": "提示",
       "desktop.aiWindow.usage.columnCacheWrite": "缓存写入",
       "desktop.aiWindow.usage.columnDuration": "耗时",
       "desktop.aiWindow.usage.columnEffort": "推理强度",
@@ -6480,6 +6497,7 @@
       "desktop.aiWindow.usage.searchPlaceholder": "搜索模型、会话、目录",
       "desktop.aiWindow.usage.sessionFilter": "会话：{name}",
       "desktop.aiWindow.usage.sessionRequests": "该会话的请求",
+      "desktop.aiWindow.usage.viewCall": "在会话中查看",
       "desktop.aiWindow.usage.sessions": "会话",
       "desktop.aiWindow.usage.shapeBar": "柱状",
       "desktop.aiWindow.usage.shapeLine": "折线",

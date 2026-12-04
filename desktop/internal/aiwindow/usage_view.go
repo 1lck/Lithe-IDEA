@@ -1,6 +1,7 @@
 package aiwindow
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -466,6 +467,7 @@ type requestColumn uint8
 const (
 	colTime requestColumn = iota
 	colAgent
+	colPrompt
 	colRequested
 	colProvider
 	colServed
@@ -483,29 +485,36 @@ const (
 )
 
 // columnSpec is how a column lays out: its width, whether its cells align to the end, and the
-// order it goes in when the window is too narrow for every column, 0 never going.
+// order it goes in when the window is too narrow for every column, the highest first and 0 never
+// going.
 type columnSpec struct {
 	width float32
 	end   bool
 	drop  int
 }
 
+// maxDrop is the highest drop of columnSpecs.
+const maxDrop = 6
+
+// The prompt goes after the speed and before the cost: at the width a window opens with, a request
+// says what it was about and what it cost.
 var columnSpecs = [...]columnSpec{
 	colTime:       {width: 106},
 	colAgent:      {width: 118},
-	colRequested:  {width: 128, drop: 3},
-	colProvider:   {width: 88, drop: 4},
+	colPrompt:     {width: 160, drop: 2},
+	colRequested:  {width: 128, drop: 5},
+	colProvider:   {width: 88, drop: 6},
 	colServed:     {width: 136},
-	colEffort:     {width: 64, drop: 3},
+	colEffort:     {width: 64, drop: 5},
 	colInput:      {width: 64, end: true},
 	colOutput:     {width: 64, end: true},
-	colCacheWrite: {width: 104, end: true, drop: 2},
-	colCacheRead:  {width: 104, end: true, drop: 2},
-	colHitRate:    {width: 74, end: true, drop: 3},
+	colCacheWrite: {width: 104, end: true, drop: 4},
+	colCacheRead:  {width: 104, end: true, drop: 4},
+	colHitRate:    {width: 74, end: true, drop: 5},
 	colCost:       {width: 66, end: true, drop: 1},
-	colFirstToken: {width: 90, end: true, drop: 4},
+	colFirstToken: {width: 90, end: true, drop: 6},
 	colDuration:   {width: 80, end: true},
-	colSpeed:      {width: 96, end: true, drop: 1},
+	colSpeed:      {width: 96, end: true, drop: 3},
 	colStatus:     {width: 104},
 }
 
@@ -521,6 +530,7 @@ func requestColumnsFor(rows []agents.CallRow, room float32) []requestColumn {
 	has := map[requestColumn]bool{}
 	for _, row := range rows {
 		call := row.Call
+		has[colPrompt] = has[colPrompt] || row.PromptPreview != ""
 		has[colRequested] = has[colRequested] || call.RequestedModel != ""
 		has[colProvider] = has[colProvider] || call.Provider != ""
 		has[colEffort] = has[colEffort] || call.Effort != ""
@@ -533,7 +543,7 @@ func requestColumnsFor(rows []agents.CallRow, room float32) []requestColumn {
 		has[colSpeed] = has[colSpeed] || row.Speed != nil
 	}
 	optional := map[requestColumn]bool{
-		colRequested: true, colProvider: true, colEffort: true, colCacheWrite: true, colCacheRead: true,
+		colPrompt: true, colRequested: true, colProvider: true, colEffort: true, colCacheWrite: true, colCacheRead: true,
 		colHitRate: true, colCost: true, colFirstToken: true, colSpeed: true,
 	}
 	var columns []requestColumn
@@ -545,7 +555,7 @@ func requestColumnsFor(rows []agents.CallRow, room float32) []requestColumn {
 		columns = append(columns, column)
 		width += columnSpecs[column].width
 	}
-	for drop := 4; drop > 0 && width > room; drop-- {
+	for drop := maxDrop; drop > 0 && width > room; drop-- {
 		kept := columns[:0]
 		for _, column := range columns {
 			if columnSpecs[column].drop == drop {
@@ -566,6 +576,8 @@ func (w *window) columnName(column requestColumn) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnTime")
 	case colAgent:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnAgent")
+	case colPrompt:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnPrompt")
 	case colRequested:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnRequested")
 	case colProvider:
@@ -600,10 +612,11 @@ func (w *window) columnName(column requestColumn) string {
 func (w *window) requestsTable(c ui.C, rows []agents.CallRow) {
 	p := &w.pal
 	columns := w.requestColumns(c, rows)
+	grows := growingColumn(columns)
 	w.card(c).Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).PadSides(7, 0, 6, 0).Items(ui.Center).Children(func() {
 			for _, column := range columns {
-				w.cell(c, column, func() {
+				w.cell(c, column, column == grows, func() {
 					ui.Text(c, strings.ToUpper(w.columnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).
 						Ellipsis().Shrink(1).MinWidth(0)
 				})
@@ -616,7 +629,7 @@ func (w *window) requestsTable(c ui.C, rows []agents.CallRow) {
 				Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
 			button.Children(func() {
 				for _, column := range columns {
-					w.cell(c, column, func() { w.requestCell(c, column, row) })
+					w.cell(c, column, column == grows, func() { w.requestCell(c, column, row) })
 				}
 			})
 			if button.Clicked() {
@@ -627,12 +640,21 @@ func (w *window) requestsTable(c ui.C, rows []agents.CallRow) {
 	})
 }
 
+// growingColumn is the column of the requests table that takes the room the others leave: the
+// prompt when the table shows it, otherwise the status.
+func growingColumn(columns []requestColumn) requestColumn {
+	if slices.Contains(columns, colPrompt) {
+		return colPrompt
+	}
+	return colStatus
+}
+
 // cell is a cell of the requests table in column: its width, padding and alignment around what
-// content declares. The status column takes the room that is left.
-func (w *window) cell(c ui.C, column requestColumn, content func()) {
+// content declares. The growing column takes the room that is left.
+func (w *window) cell(c ui.C, column requestColumn, grows bool, content func()) {
 	spec := columnSpecs[column]
 	box := ui.Row(c).PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
-	if column == colStatus {
+	if grows {
 		box = box.Grow(1).Shrink(1).Basis(spec.width)
 	} else {
 		box = box.Width(spec.width).Shrink(0)
@@ -666,6 +688,8 @@ func (w *window) requestCell(c ui.C, column requestColumn, row agents.CallRow) {
 	case colAgent:
 		w.agentIcon(c, row.Agent, 13)
 		text(w.agentName(row.Agent), p.fg)
+	case colPrompt:
+		text(row.PromptPreview, p.fg2)
 	case colRequested:
 		text(call.RequestedModel, p.fg2)
 	case colProvider:
@@ -798,6 +822,11 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 				c.After(func() { w.model.showRequests(false, session) })
 			}
 		}
+		if w.model.opts.View != nil && callLocatable(row) {
+			if w.textButton(c.Part("view"), i18n.Shared(w.lang, "desktop.aiWindow.usage.viewCall"), icons.MessageSquare, buttonAction, false) {
+				c.After(func() { w.model.viewCall(row) })
+			}
+		}
 	})
 	ui.Column(c).FillWidth().PadSides(14, 18, 14, 18).Gap(6).Background(p.card).Border(1, p.line).Radius(14).Children(func() {
 		item := func(key, value string) {
@@ -819,6 +848,7 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailSession"), call.SessionID)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailThread"), call.ThreadID)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailDirectory"), w.homePath(row.Cwd))
+		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnPrompt"), row.PromptPreview)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnRequested"), call.RequestedModel)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnServed"), call.Model)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnProvider"), call.Provider)

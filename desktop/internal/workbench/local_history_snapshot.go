@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"time"
 
@@ -14,8 +15,7 @@ import (
 // #2631). Core works out which files a Git operation changes; the host only names the
 // operation, so the batch shows as one event in a folder's local history.
 
-// localHistorySnapshotTimeout bounds one batch, so a slow disk never holds the operation that
-// follows it for long.
+// localHistorySnapshotTimeout bounds the disk work of one batch once earlier writes finish.
 const localHistorySnapshotTimeout = 20 * time.Second
 
 // historySnapshot snapshots, before an operation, the project-relative paths (folders give
@@ -50,9 +50,15 @@ func (a *App) prepareHistorySnapshot(p *project) historySnapshot {
 		if len(paths) == 0 && vcs == nil {
 			return
 		}
-		snapshotCtx, cancel := context.WithTimeout(ctx, localHistorySnapshotTimeout)
-		defer cancel()
-		if _, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, historyByUser, policy); err != nil {
+		run := reserveLocalHistoryWrite(storage)
+		err := run(ctx, func() error {
+			snapshotCtx, cancel := context.WithTimeout(ctx, localHistorySnapshotTimeout)
+			defer cancel()
+			_, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, historyByUser, policy)
+			return err
+		})
+		// log-exempt: 用户取消：项目关闭或删除操作已取消，不记为后台失败。
+		if err != nil && !errors.Is(err, context.Canceled) {
 			a.backgroundFailedIn(ctx, "local_history_snapshot", err)
 		}
 	}

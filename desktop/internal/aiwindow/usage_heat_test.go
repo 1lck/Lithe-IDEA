@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,20 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
+
+func TestHeatTooltipUsesTheSingularTokenCount(t *testing.T) {
+	var view heatView
+	heat := heatModel{days: map[string]heatDay{
+		"2026-11-23": {calls: 1, tokens: tokenSums{input: 1}},
+		"2026-11-24": {calls: 1, tokens: tokenSums{input: 2}},
+	}}
+	view.build(&window{lang: i18n.English}, &heat, testNow, false)
+	for _, want := range []string{"2026-11-23 · 1 token · 1 request", "2026-11-24 · 2 tokens · 1 request"} {
+		if !slices.Contains(view.tips, want) {
+			t.Errorf("missing heat tooltip %q", want)
+		}
+	}
+}
 
 // The days of the calendar are graded by the quartiles of the days that have something, and a few
 // days by their share of the busiest.

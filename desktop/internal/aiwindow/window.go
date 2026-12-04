@@ -391,7 +391,7 @@ func (w *window) view(c ui.C) {
 		m.refresh()
 	}
 	if chord := sidebarChord(); ui.Shortcut(c, chord.Modifiers, chord.Name()) {
-		w.toggleSidebar()
+		c.After(w.toggleSidebar)
 	}
 	// The primary key and a digit show the pages in the sidebar's order.
 	for i, page := range sidebarPages {
