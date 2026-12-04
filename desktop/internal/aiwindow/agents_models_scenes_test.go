@@ -85,6 +85,16 @@ func modelScenes() []pageScenario {
 		}},
 		{id: "models-effort-menu", page: PageAgents, setUp: picking(agents.ProviderOpSetEffort)},
 		{id: "models-speed-menu", page: PageAgents, setUp: picking(agents.ProviderOpSetSpeed)},
+		// The details open: in a narrow window they hold the controls of the profile, the speed and the
+		// effort, which the row has no room for, and here the effort's list is open under its control.
+		{id: "models-folded", page: PageAgents, setUp: func(m *Model) {
+			catalog(m)
+			m.agentsUI.detail = alphaKey
+		}},
+		{id: "models-folded-menu", page: PageAgents, setUp: func(m *Model) {
+			picking(agents.ProviderOpSetEffort)(m)
+			m.agentsUI.detail = alphaKey
+		}},
 		{id: "models-dialog", page: PageAgents, setUp: func(m *Model) {
 			catalog(m)
 			m.openModels(alphaKey)
