@@ -69,6 +69,18 @@ Windows 本地构建、测试、调试和交互验收默认使用本机虚拟机
 入口文件只保留这条提醒；规则和数值以 Skill 参考页为准，决策原因见
 `.agents/notes/implemented/testing/2026-11-09-viva-editor-performance-baseline.md`。
 
+## 工作台性能
+
+改动工作台窗口（`desktop/internal/workbench/**`）中影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码前，先阅读
+`.agents/skills/develop-lithe/references/workbench-performance.md`。
+
+- 在同一台机器上分别运行改动前和改动后的基线（`scripts/desktop/perf/workbench-bench.sh`），把对比写进 PR 说明。基线只在本地运行，不是 CI 必跑项。
+- 预算是目标，不是现状；超出预算只报告，不阻塞，但改动新引入的超预算结果必须在 PR 说明中逐项解释。
+- 不得上调预算、删除场景或缩小规模来让结果变好看。
+
+入口文件只保留这条提醒；规则和数值以 Skill 参考页为准，决策原因见
+`.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
+
 ## Viva 依赖由 Lithe-IDEA/Lithe-viva 维护
 
 Viva 由 `desktop/go.mod` 的 `replace` 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 上的一个 commit，发版只认这个 commit。`desktop/go.mod` 里写的仍是 fork 改名前的路径 `github.com/Lithe-IDEA/viva`，GitHub 会转到新地址。

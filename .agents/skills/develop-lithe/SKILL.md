@@ -49,6 +49,7 @@ description: 在 Lithe 仓库进行实现、重构、缺陷修复、审查、调
 | 界面、控件或视觉交互 | [原版视觉与交互基线](references/macos-ui.md)，以及其中与本次改动相关的 Note |
 | 滚动列表、树、表格、日志、长文本或分页列表 | [滚动内容与连续列表](references/scrolling-content.md) |
 | 编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）或它的性能基线 | [编辑器性能基线](references/editor-performance.md) |
+| 工作台中影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码，或工作台性能基线 | [工作台性能基线](references/workbench-performance.md) |
 | 升级 Viva、修复 Viva 缺陷，或改动使用 Viva 命令行工具的脚本 | `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md` |
 | 分隔条、可调整面板、连续拖动等高频交互 | `.agents/notes/implemented/architecture/2026-09-13-resizable-ui-performance-boundaries.md` |
 | 新增、修改或审查设置 | `.agents/notes/implemented/architecture/2026-10-25-settings-native-configuration-editing.md` 和本文件第五节 |
@@ -258,17 +259,19 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 16. 没有数据不得写性能结论。写“更快”“更省内存”时，必须附同一台空闲机器上改动前后的基准结果，用 `benchstat` 或 Viva 的 `perfhistory compare` 对比。测量期间不得同时编译或运行其他负载。
 17. 编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）有固定的基线、预算和硬性规则，见[编辑器性能基线](references/editor-performance.md)。
+18. 工作台窗口的启动、打开项目、项目树、搜索、控制台输出、Agent 流式输出和经窗口输入有固定的基线和预算，见[工作台性能基线](references/workbench-performance.md)。
 
 **依赖**
 
-18. 新增运行时（JVM、Node.js、额外的 WebView 等）或大型依赖前，必须在 PR 说明中给出它对启动时间、常驻内存和安装包体积的影响。
+19. 新增运行时（JVM、Node.js、额外的 WebView 等）或大型依赖前，必须在 PR 说明中给出它对启动时间、常驻内存和安装包体积的影响。
 
 ### 验证
 
 改动涉及启动、打开项目、输入、滚动、大文件、长输出或搜索时，在改动前后分别测量相同场景和规模，并在 PR 说明中给出方法、数据和限制。
 
 - 编辑器模块：按[编辑器性能基线](references/editor-performance.md)运行 `scripts/desktop/perf/editor-bench.sh`，附改动前后的对比。基线不是 CI 必跑项，改到编辑器模块的 PR 必须在本地运行。超出预算只报告不阻塞，但 PR 说明必须逐项解释改动新引入的超预算结果。
-- 其他场景：原 macOS 与 Windows 基线脚本随旧客户端移除，恢复等价基线前必须在 PR 说明中标明该项未验证。Viva 无头基准不能代替原生窗口、GPU 或常驻内存数据。
+- 工作台的启动、打开项目、项目树、搜索、控制台输出、Agent 流式输出和经窗口输入：按[工作台性能基线](references/workbench-performance.md)运行 `scripts/desktop/perf/workbench-bench.sh`，附改动前后的对比。规则与编辑器基线相同：不是 CI 必跑项，超出预算只报告不阻塞，新引入的超预算结果在 PR 说明中逐项解释。
+- 两套基线都测不到的内容：进程启动、原生窗口、GPU、常驻内存、真实 Git、语言服务器和插件进程。改动涉及它们时，在打包后的应用上测量；做不到时必须在 PR 说明中标明该项未验证。Viva 无头基准不能代替这些数据。
 - 不得通过上调预算、删除场景、缩小规模或改动基准文档的生成方式让结果变好看。
 
 ## 五、界面与交互
@@ -593,7 +596,7 @@ git diff --name-only origin/main...HEAD
 | 用户可见文案 | `node scripts/i18n/verify-app-language-localization.mjs`、`node scripts/i18n/generate-i18n.mjs --check`、`node --test --test-timeout=60000 scripts/i18n/test-i18n.mjs` |
 | UI 改动 | 第五节规定的受影响场景无头测试、实际截图和 PR 附图证据；需要原生验证的仍在目标平台完成 |
 | 缺陷修复 | 第八节的回归测试（修复前失败、修复后通过），以及下面对应行的检查 |
-| 启动、打开项目、输入、滚动、大文件、长输出或搜索 | 第四节“验证”中对应平台的性能基线，改动前后对比 |
+| 启动、打开项目、项目树、搜索、控制台输出、Agent 流式输出或经窗口输入 | 改动前后各运行一次 `scripts/desktop/perf/workbench-bench.sh run --count 6`，用 `workbench-bench.sh compare` 对比，把报告写进 PR 说明；见[工作台性能基线](references/workbench-performance.md)。基线测不到的部分按第四节“验证”处理 |
 | 编辑器模块 | 改动前后各运行一次 `scripts/desktop/perf/editor-bench.sh run --count 6`，用 `editor-bench.sh compare` 对比，把报告写进 PR 说明；见[编辑器性能基线](references/editor-performance.md) |
 | Agent Note 或架构决策迁移 | `./scripts/agent-notes/verify-agent-notes.sh` |
 | 日志事件、日志调用、界面警告或错误、会丢弃错误的代码 | 按共享日志契约检查目录与使用；旧日志生成和使用校验脚本已移除，等价检查恢复前标记门禁未完成 |
