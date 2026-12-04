@@ -43,15 +43,82 @@ type LibraryServer struct {
 }
 
 // LibraryHook is a hook of the library with an ID the host chose: lowercase letters, digits and
-// "-", 1 to 64 bytes. The fields the host does not edit, such as its name and description, are kept
-// as Core answered them.
+// "-", 1 to 64 bytes. Event is a portable event (it holds a "-", see PortableHookEvent) with one of
+// its matchers or none, or an event as one CLI names it with that CLI's matcher. Name and
+// Description are the user's own words, which only the library keeps. The fields the host does not
+// edit are kept as Core answered them.
 type LibraryHook struct {
 	ID             string `json:"id"`
+	Name           string `json:"name,omitempty"`
+	Description    string `json:"description,omitempty"`
 	Event          string `json:"event"`
 	Matcher        string `json:"matcher,omitempty"`
 	Command        string `json:"command"`
 	TimeoutSeconds uint32 `json:"timeoutSeconds,omitempty"`
 	rest           kept
+}
+
+// PortableHookEvent is an event Core knows in every CLI, such as turn-end, with the matchers that
+// narrow it, as agentLibrary.read lists them for the host to offer.
+type PortableHookEvent struct {
+	Event    string   `json:"event"`
+	Matchers []string `json:"matchers"`
+}
+
+// PortableHook is the portable event and matcher an agent's hook is, by its plugin's declaration.
+type PortableHook struct {
+	Event   string `json:"event"`
+	Matcher string `json:"matcher,omitempty"`
+}
+
+// HookSupport is what an agent's plugin declares its CLI calls the portable events it runs: by
+// portable event, the CLI's event and, by portable matcher, the CLI's matcher.
+type HookSupport struct {
+	Events map[string]HookEventName `json:"events"`
+}
+
+// HookEventName is one portable event as a CLI names it.
+type HookEventName struct {
+	Event    string            `json:"event"`
+	Matchers map[string]string `json:"matchers,omitempty"`
+}
+
+// ItemDetail is what agentLibrary.read says of a library item for one agent beyond its state:
+// Reason, the code a put would be refused with.
+type ItemDetail struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+// LibraryStateDetails are the details of the library's items by agent, keyed like LibraryStates,
+// with an entry only where there is something to say.
+type LibraryStateDetails struct {
+	Hooks map[string]map[string]ItemDetail `json:"hooks"`
+}
+
+// FoundHook is one hook agents run that the library does not hold, once however many agents run
+// it, in the library's terms: a copy that is a portable event is grouped under it, so the same hook
+// in two CLIs that name its event differently is one group. Copies are where each agent holds it;
+// Importable says the library can take it in, and Reason why not.
+type FoundHook struct {
+	Event          string      `json:"event"`
+	Matcher        string      `json:"matcher,omitempty"`
+	Command        string      `json:"command"`
+	TimeoutSeconds uint32      `json:"timeoutSeconds,omitempty"`
+	Copies         []FoundCopy `json:"copies"`
+	Importable     bool        `json:"importable"`
+	Reason         string      `json:"reason,omitempty"`
+}
+
+// FoundCopy is one agent's copy of a found item: the agent key and the copy's place in its
+// entry's list of the category.
+type FoundCopy struct {
+	Agent string `json:"agent"`
+	Index int    `json:"index"`
+}
+
+// LibraryFound is what agents hold outside the library, as agentLibrary.read groups it.
+type LibraryFound struct {
+	Hooks []FoundHook `json:"hooks"`
 }
 
 // The keys of a server that only one kind of transport takes: Core refuses environment variables
@@ -223,14 +290,18 @@ const (
 	ItemUnsupported = "unsupported"
 )
 
-// LibraryView is agentLibrary.read's answer: the library at Revision, its skills, each item's
-// state by agent key, and each agent that declares configuration with what its files hold.
+// LibraryView is agentLibrary.read's answer: the library at Revision, the portable hook events,
+// its skills, each item's state by agent key and what Core says of it, what agents hold outside the
+// library, and each agent that declares configuration with what its files hold.
 type LibraryView struct {
-	Revision string         `json:"revision"`
-	Library  Library        `json:"library"`
-	Skills   []LibrarySkill `json:"skills"`
-	States   LibraryStates  `json:"states"`
-	Agents   []LibraryAgent `json:"agents"`
+	Revision           string              `json:"revision"`
+	Library            Library             `json:"library"`
+	PortableHookEvents []PortableHookEvent `json:"portableHookEvents"`
+	Skills             []LibrarySkill      `json:"skills"`
+	States             LibraryStates       `json:"states"`
+	StateDetails       LibraryStateDetails `json:"stateDetails"`
+	Found              LibraryFound        `json:"found"`
+	Agents             []LibraryAgent      `json:"agents"`
 	// Matches are the items a filtered read kept, in the order it asked for; nil for a read
 	// without filters.
 	Matches *LibraryMatches `json:"matches,omitempty"`
@@ -296,6 +367,7 @@ type LibraryAgent struct {
 	Icon           *AgentIcon               `json:"icon,omitempty"`
 	MayConfigure   bool                     `json:"mayConfigure"`
 	Editable       bool                     `json:"editable"`
+	HookSupport    *HookSupport             `json:"hookSupport,omitempty"`
 	Backup         *ConfigBackup            `json:"backup,omitempty"`
 	Instructions   *AgentInstructionsFile   `json:"instructions,omitempty"`
 	Skills         *AgentSkills             `json:"skills,omitempty"`
@@ -398,15 +470,17 @@ type AgentServer struct {
 	InLibrary        bool     `json:"inLibrary"`
 }
 
-// AgentHook is a hook the agent's configuration holds.
+// AgentHook is a hook the agent's configuration holds, in its CLI's terms; Portable is the portable
+// event and matcher it is, when its plugin declares them.
 type AgentHook struct {
-	Event          string `json:"event"`
-	Matcher        string `json:"matcher,omitempty"`
-	Command        string `json:"command"`
-	TimeoutSeconds uint32 `json:"timeoutSeconds,omitempty"`
-	Origin         string `json:"origin"`
-	Provider       string `json:"provider,omitempty"`
-	InLibrary      bool   `json:"inLibrary"`
+	Event          string        `json:"event"`
+	Matcher        string        `json:"matcher,omitempty"`
+	Command        string        `json:"command"`
+	TimeoutSeconds uint32        `json:"timeoutSeconds,omitempty"`
+	Origin         string        `json:"origin"`
+	Provider       string        `json:"provider,omitempty"`
+	InLibrary      bool          `json:"inLibrary"`
+	Portable       *PortableHook `json:"portable,omitempty"`
 }
 
 // ProvidedSkill is a skill the CLI installed itself, which Lithe only shows.
@@ -431,8 +505,9 @@ const (
 
 // LibraryChange is one change to one agent's configuration. Category is mcpServers or hooks
 // (Op put or remove), skills (link or unlink) or instructions (write; ImportInstructions makes
-// the import). Name names the server or skill, ID the library hook to put, Hook the agent's hook
-// to remove; Replace writes instructions over a block Lithe did not write.
+// the import). Name names the server or skill. ID names the library hook to put, or to remove as
+// its put wrote it, which Core translates for the agent; Hook names a hook to remove as the agent's
+// entry holds it, in its CLI's terms. Replace writes instructions over a block Lithe did not write.
 type LibraryChange struct {
 	Category string    `json:"category"`
 	Op       string    `json:"op"`

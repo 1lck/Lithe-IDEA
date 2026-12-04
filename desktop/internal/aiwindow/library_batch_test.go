@@ -251,11 +251,10 @@ func TestLibraryBatchSkillsAndHooks(t *testing.T) {
 		t.Fatalf("link = %+v", changes)
 	}
 
-	// Hooks: Beta cannot run hooks, so it has no switch and no change; turning a hook off carries
-	// the hook's text, which is what the agent's file holds.
+	// Hooks: Beta cannot run hooks, so it has no switch and no change; turning a hook off names the
+	// library hook, which Core takes out as its put wrote it into the agent.
 	_, changes = m.batchChanges(libraryHooks, []string{"hook-1", "hook-2"}, false)
-	if len(changes) != 2 || changes[0].agent != alphaKey || changes[0].change.Op != "remove" || changes[0].change.Hook == nil ||
-		changes[0].change.Hook.Command != "make fmt" || changes[1].agent != gammaKey || changes[1].change.Hook.Command != "scripts/guard.sh" {
+	if want := []agentChange{{alphaKey, removeHookChange("hook-1")}, {gammaKey, removeHookChange("hook-2")}}; !reflect.DeepEqual(changes, want) {
 		t.Fatalf("hooks off = %+v", changes)
 	}
 	_, changes = m.batchChanges(libraryHooks, []string{"hook-1", "hook-2"}, true)

@@ -66,6 +66,16 @@ func librarySceneTests() []librarySceneTest {
 		}},
 		{id: "skills", tab: librarySkills},
 		{id: "hooks", tab: libraryHooks},
+		{id: "hooks-portable", tab: libraryHooks, setUp: func(m *Model) {
+			addPortableHook(m.opts.Source.(*fakeSource))
+			m.refresh()
+		}},
+		{id: "hook-dialog", tab: libraryHooks, setUp: func(m *Model) {
+			m.openHook("")
+			d := &m.library.hook
+			d.name, d.description = "Format edits", "Formats each file an edit writes"
+			d.event, d.matcher, d.command, d.timeout = "after-tool", "edit", "make fmt", "30"
+		}},
 	}
 }
 

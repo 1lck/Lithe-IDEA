@@ -387,7 +387,7 @@ func (w *window) foundHooks(c ui.C) {
 	}
 	names := make([]string, len(groups))
 	for i, group := range groups {
-		names[i] = group.holders[0].hook.Event
+		names[i] = w.hookEventText(group.holders[0].group.Event)
 	}
 	w.foundBanner(c.Part("found"), libraryHooks, names, func() {
 		for _, group := range groups {
@@ -402,19 +402,19 @@ func (w *window) foundHooks(c ui.C) {
 // foundHookGroup is the row of a hook by what it runs, and under it, when opened, each agent's copy.
 func (w *window) foundHookGroup(c ui.C, group foundGroup[heldHook]) {
 	l := &w.model.library
-	first := group.holders[0].hook
-	target, _ := l.hookImport(group)
+	first := group.holders[0].group
+	target, importable := l.hookImport(group)
 	holders := heldAgents(group, func(held heldHook) agents.LibraryAgent { return held.agent })
 	tags := func() {
-		w.hookTags(c, first.Matcher, first.TimeoutSeconds)
+		w.hookTags(c, first.Event, first.Matcher, first.TimeoutSeconds)
 		w.copiesTag(c, len(group.holders))
 	}
 	trailing := func() {
-		if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, l.libraryFull(libraryHooks) || l.busy(tabBusyKey(libraryHooks))) {
+		if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, !importable || l.busy(tabBusyKey(libraryHooks))) {
 			c.After(func() { w.model.bringHook(target) })
 		}
 	}
-	w.foundGroupRow(c, libraryHooks, group.key, icons.Webhook, first.Event, tags, w.homeText(first.Command), true, holders, true, trailing, func() {
+	w.foundGroupRow(c, libraryHooks, group.key, icons.Webhook, w.hookEventText(first.Event), tags, w.homeText(first.Command), true, holders, true, trailing, func() {
 		for _, held := range group.holders {
 			ui.Column(c.Key(held.agent.Agent + "\x00" + strconv.Itoa(held.at))).FillWidth().Children(func() {
 				w.rule(c)
@@ -428,7 +428,7 @@ func (w *window) foundHookGroup(c ui.C, group foundGroup[heldHook]) {
 func (w *window) foundHook(c ui.C, agent agents.LibraryAgent, hook agents.AgentHook) {
 	l := &w.model.library
 	w.foundRow(c, icons.Webhook, hook.Event, w.homeText(hook.Command), true, agent, func() {
-		w.hookTags(c, hook.Matcher, hook.TimeoutSeconds)
+		w.hookTags(c, hook.Event, hook.Matcher, hook.TimeoutSeconds)
 		if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, l.libraryFull(libraryHooks) || l.busy(tabBusyKey(libraryHooks))) {
 			c.After(func() { w.model.bringHook(hook) })
 		}
