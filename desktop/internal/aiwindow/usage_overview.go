@@ -180,6 +180,10 @@ type overviewContent struct {
 	sessionRanks []agents.Summary
 	titles       map[sessionRef]agents.RecordedSession
 	ranksOK      bool
+	// messages is how many messages the sessions hold over the stretch, which Core counts with the
+	// snapshot when the filter narrows by agent alone; messagesOK says it did.
+	messages   uint64
+	messagesOK bool
 	// perSession are Core's figures per session over the same requests, read with the folders; nil
 	// until then.
 	perSession *agents.SessionFigures
@@ -401,6 +405,15 @@ func overviewQuery(from, until int64, now time.Time, hourly bool, filter usageFi
 	return query
 }
 
+// sumMessages adds up the messages of every hour or day of an answer.
+func sumMessages(counts []agents.MessageCount) uint64 {
+	var total uint64
+	for _, c := range counts {
+		total += c.Messages
+	}
+	return total
+}
+
 // buildOverview is the content of an overview snapshot: Core's total as the cards show it, its
 // groups ranked by tokens, and its series laid out on the calendar.
 func buildOverview(answer agents.Stats, from, until int64, hourly bool, split usageSplit, now time.Time, offset int, excludeCache bool) overviewContent {
@@ -437,6 +450,7 @@ func (m *Model) loadOverview() {
 	plain := m.plainOverview()
 	query := overviewQuery(from, until, now, hourly, filter, split, nil)
 	query.Overview.Speeds = true
+	query.Messages = filter.byAgentOnly()
 	source := m.opts.Source
 	o.begin()
 	load(m, &o.seq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
@@ -449,6 +463,7 @@ func (m *Model) loadOverview() {
 		}
 		content := buildOverview(answer, from, until, hourly, split, now, offset, u.excludeCache)
 		content.speeds, content.speedsOK = answer.Speeds, true
+		content.messages, content.messagesOK = sumMessages(answer.Messages), query.Messages
 		o.overviewContent = content
 		o.version++
 		if plain {

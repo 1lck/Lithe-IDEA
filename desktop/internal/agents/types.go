@@ -585,6 +585,18 @@ type StatsQuery struct {
 	Search           string         `json:"search,omitempty"`
 	Detail           bool           `json:"detail,omitempty"`
 	Sessions         *SessionsQuery `json:"sessions,omitempty"`
+	// Messages asks a read by hour or day for how many messages the sessions hold in each. The
+	// agent, session and time filters apply to them; the filters of calls do not, as a message is
+	// not a call.
+	Messages bool `json:"messages,omitempty"`
+}
+
+// MessageCount is how many messages of the sessions fall in one hour or day, keyed like the
+// summaries of that grouping. A message is a searchable span the agent's plugin dated, counted once
+// even when a copied or subagent file holds it too.
+type MessageCount struct {
+	Key      GroupKey `json:"key"`
+	Messages uint64   `json:"messages"`
 }
 
 // SessionsQuery asks a stats read for its figures per session; Top is how many of the costliest
@@ -639,6 +651,7 @@ type Stats struct {
 	Summaries  []Summary       `json:"summaries"`
 	Speeds     []SpeedRank     `json:"speeds,omitempty"`
 	Sessions   *SessionFigures `json:"sessions,omitempty"`
+	Messages   []MessageCount  `json:"messages,omitempty"`
 	RateLimits []RateSnapshot  `json:"rateLimits"`
 }
 
