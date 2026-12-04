@@ -99,6 +99,10 @@ type libraryModel struct {
 	newSkill  skillDialog
 	skillEdit skillEditor
 	sources   skillSources
+	// check is the dialog of the check of a library server, and processes the one of the processes
+	// that run the library's stdio servers.
+	check     serverCheck
+	processes serverProcessList
 }
 
 // writtenToast is the toast of a change that waits for the next read of the library, which says

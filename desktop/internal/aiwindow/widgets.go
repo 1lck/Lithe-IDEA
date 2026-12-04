@@ -471,6 +471,22 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.fieldUnsupported")
 	case "agentLibrary.valueMissing":
 		return i18n.Shared(lang, "desktop.aiWindow.error.valueMissing")
+	case "agentLibrary.checkBusy":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.checkBusy")
+	case "agentLibrary.invalidServerEnvironment":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.invalidServerEnvironment")
+	case "agentLibrary.processesUnsupported":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.processesUnsupported")
+	case "agentLibrary.processTableUnreadable":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.processTableUnreadable")
+	case "agentLibrary.processGone":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.processGone")
+	case "agentLibrary.notServerProcess":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.notServerProcess")
+	case "agentLibrary.processEndRefused":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.processEndRefused")
+	case "agentLibrary.processEndTimedOut":
+		return i18n.Shared(lang, "desktop.aiWindow.error.servers.processEndTimedOut")
 	case "agentLibrary.serverOff":
 		return i18n.Shared(lang, "desktop.aiWindow.error.serverOff")
 	case "agentLibrary.serverExists":

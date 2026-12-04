@@ -296,6 +296,29 @@ func pageScenarios() []pageScenario {
 			m.loadLibrary()
 			m.askReinstallSkill("triage", true)
 		}},
+		// A check of a library server, one that failed, and the processes that run the servers.
+		{id: "servers-check", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			withDisabledTools(m, "docs-search", "reindex", "search_v1")
+			m.wait()
+			m.checkServer("docs-search")
+		}},
+		{id: "servers-check-failed", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			withCheck(m, exitedCheck())
+			m.wait()
+			m.checkServer("docs-search")
+		}},
+		{id: "servers-processes", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.cli.probes = map[string]CLIProbe{alphaKey: {Path: cliPath("alpha")}}
+			m.openServerProcesses()
+		}},
+		{id: "servers-process-end-confirm", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.openServerProcesses()
+			m.askEndServerProcess(testServerProcesses().Processes[0])
+		}},
 		{id: "library-hooks", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryHooks) }},
 		{id: "library-hook-dialog", page: PageLibrary, setUp: func(m *Model) {
 			m.showLibraryTab(libraryHooks)

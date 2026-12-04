@@ -38,6 +38,9 @@ type Source interface {
 	WriteSkill(ctx context.Context, name, revision, text string) (agents.SkillWritten, error)
 	CheckSkillSources(ctx context.Context, names []string) ([]agents.SkillSourceCheck, error)
 	ReinstallSkill(ctx context.Context, name string, discardEdits bool) (agents.SkillReinstalled, error)
+	CheckServer(ctx context.Context, name string, environment map[string]string, stderr bool) (agents.ServerCheck, error)
+	ServerProcesses(ctx context.Context, tools []agents.AgentTool) (agents.ServerProcesses, error)
+	EndServerProcess(ctx context.Context, processID uint32, startKey string) (int, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
 	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error)
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
