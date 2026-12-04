@@ -1,0 +1,229 @@
+package workbench
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+)
+
+// treeCostKernel is the real Core that also counts what the project tree asks of it.
+type treeCostKernel struct {
+	*testKernel
+	mu sync.Mutex
+	// layouts counts the times the rows were laid out, and presentations keeps the paths of
+	// every directory presentation asked for.
+	layouts       int
+	presentations [][]string
+}
+
+func (k *treeCostKernel) ProjectTreeRows(ctx context.Context, query core.ProjectTreeQuery) (core.ProjectTreeRows, error) {
+	k.mu.Lock()
+	k.layouts++
+	k.mu.Unlock()
+	return k.testKernel.ProjectTreeRows(ctx, query)
+}
+
+func (k *treeCostKernel) ResolveDirectoryPresentation(ctx context.Context, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded []string, caseInsensitive bool, paths []string) (core.DirectoryPresentationResult, error) {
+	k.mu.Lock()
+	k.presentations = append(k.presentations, slices.Sorted(slices.Values(paths)))
+	k.mu.Unlock()
+	return k.testKernel.ResolveDirectoryPresentation(ctx, rules, sharedRules, pluginTypes, pluginMarks, gitExcluded, caseInsensitive, paths)
+}
+
+func (k *treeCostKernel) counts() (layouts int, presentations [][]string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.layouts, slices.Clone(k.presentations)
+}
+
+// treeCostFixture opens a project with the files at paths and waits for its tree.
+func treeCostFixture(t *testing.T, paths ...string) (*harness, *treeCostKernel, *project) {
+	t.Helper()
+	root := t.TempDir()
+	writeTreeFiles(t, root, paths...)
+	kernel := &treeCostKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	p := h.openTree(t, root)
+	h.treeAtRest(p)
+	return h, kernel, p
+}
+
+// treeAtRest paints until the tree has listed and laid out everything it was asked to and no
+// background work is left.
+func (h *harness) treeAtRest(p *project) {
+	h.t.Helper()
+	h.await("the tree to come to rest", func() bool {
+		if err := h.driver.Paint(); err != nil {
+			h.t.Fatal(err)
+		}
+		return treeIdle(p) && !p.tree.rowsDirty && h.app.tasks.running.Count() == 0
+	})
+}
+
+func treeRowPaths(p *project) []string {
+	paths := make([]string, 0, len(p.tree.rows))
+	for _, n := range p.tree.rows {
+		paths = append(paths, n.path)
+	}
+	return paths
+}
+
+// Opening a folder the tree listed before lists it again, and a listing that says what the tree
+// already holds does not lay the rows out a second time.
+func TestOpeningAListedFolderAgainLaysTheRowsOutOnce(t *testing.T) {
+	h, kernel, p := treeCostFixture(t, "dir/a.txt", "dir/b.txt", "top.txt")
+	dir := p.tree.find("dir")
+	if dir == nil {
+		t.Fatal("the tree has no dir")
+	}
+	h.app.toggleFolder(p, dir)
+	h.treeAtRest(p)
+	want := []string{"", "dir", "dir/a.txt", "dir/b.txt", "top.txt"}
+	if got := treeRowPaths(p); !slices.Equal(got, want) {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+	h.app.toggleFolder(p, dir)
+	h.treeAtRest(p)
+	before, _ := kernel.counts()
+
+	h.app.toggleFolder(p, dir)
+	h.treeAtRest(p)
+	if got := treeRowPaths(p); !slices.Equal(got, want) {
+		t.Fatalf("rows after opening again = %q, want %q", got, want)
+	}
+	if after, _ := kernel.counts(); after != before+1 {
+		t.Fatalf("opening a listed folder again laid the rows out %d times, want 1", after-before)
+	}
+}
+
+// A folder whose content changed while it was closed shows the change when it is opened again.
+func TestOpeningAFolderThatChangedShowsItsNewContent(t *testing.T) {
+	h, _, p := treeCostFixture(t, "dir/a.txt", "top.txt")
+	dir := p.tree.find("dir")
+	h.app.toggleFolder(p, dir)
+	h.treeAtRest(p)
+	h.app.toggleFolder(p, dir)
+	h.treeAtRest(p)
+	writeTreeFiles(t, p.root, "dir/b.txt")
+	h.app.toggleFolder(p, dir)
+	want := []string{"", "dir", "dir/a.txt", "dir/b.txt", "top.txt"}
+	h.await("the new file's row", func() bool {
+		if err := h.driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		return slices.Equal(treeRowPaths(p), want)
+	})
+}
+
+// A click gives Core only the rows the click reads, and Core answers as it does when it is
+// given every row.
+func TestTreeClickGivesCoreOnlyTheRowsItReads(t *testing.T) {
+	h, kernel, p := treeCostFixture(t, "a/1.txt", "a/2.txt", "a/3.txt", "b/1.txt", "b/2.txt", "c.txt", "d.txt")
+	for _, name := range []string{"a", "b"} {
+		h.app.toggleFolder(p, p.tree.find(name))
+		h.treeAtRest(p)
+	}
+	// "b" is closed again, so b/1.txt and b/2.txt are loaded and do not show.
+	h.app.toggleFolder(p, p.tree.find("b"))
+	h.treeAtRest(p)
+	tree := &p.tree
+	all := treeRowPaths(p)
+	if want := []string{"", "a", "a/1.txt", "a/2.txt", "a/3.txt", "b", "c.txt", "d.txt"}; !slices.Equal(all, want) {
+		t.Fatalf("rows = %q, want %q", all, want)
+	}
+	selections := []core.RowSelection{
+		{},
+		{Selected: new("a/2.txt")},
+		{Selected: new("")},
+		{Selected: new("d.txt"), Marked: []string{"a/1.txt", "d.txt"}, Anchor: "a/1.txt"},
+		{Selected: new("a/3.txt"), Marked: []string{"a/3.txt", "c.txt"}, Anchor: "c.txt"},
+		// The anchor and a mark are inside the closed folder.
+		{Selected: new("c.txt"), Marked: []string{"b/1.txt", "c.txt"}, Anchor: "b/1.txt"},
+		// The selected row is inside the closed folder.
+		{Selected: new("b/2.txt")},
+	}
+	paths := append(slices.Clone(all), "b/1.txt", "gone.txt")
+	for _, selection := range selections {
+		for _, path := range paths {
+			for _, action := range []core.RowAction{core.ChooseRow(path), core.ToggleRow(path), core.ExtendRow(path), core.ClearRows()} {
+				read := tree.rowsRead(action, selection)
+				want, err := kernel.ReduceRowSelection(context.Background(), all, selection, action)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := kernel.ReduceRowSelection(context.Background(), read, selection, action)
+				if err != nil {
+					t.Fatal(err)
+				}
+				encoded, _ := json.Marshal(action)
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("%s on %+v with rows %q answers %+v, and with every row %+v", encoded, selection, read, got, want)
+				}
+				if kind, _ := action.Reads(selection); len(kind) == 1 && len(read) > 1 {
+					t.Errorf("%s reads %q, want one row at most", encoded, read)
+				}
+			}
+		}
+	}
+	// A plain click reads one row however many the tree shows.
+	if read := tree.rowsRead(core.ChooseRow("c.txt"), tree.selection()); !slices.Equal(read, []string{"c.txt"}) {
+		t.Fatalf("a plain click reads %q, want its own row", read)
+	}
+	// A Shift click reads the rows from the selected one to the clicked one.
+	if read := tree.rowsRead(core.ExtendRow("a/3.txt"), core.RowSelection{Selected: new("a/1.txt")}); !slices.Equal(read, []string{"a/1.txt", "a/2.txt", "a/3.txt"}) {
+		t.Fatalf("a Shift click reads %q, want the rows between", read)
+	}
+}
+
+// Opening a folder asks Core how the folder's rows are presented, not every row of the tree
+// again, and keeps what it knew; a change of the rules asks for every row.
+func TestOpeningAFolderResolvesThePresentationOfItsRowsOnly(t *testing.T) {
+	h, kernel, p := treeCostFixture(t, "dir/a.txt", "dir/b.txt", "other/c.txt", "top.txt")
+	_, asked := kernel.counts()
+	if len(asked) == 0 {
+		t.Fatal("the tree asked for no presentation when it opened")
+	}
+	first := len(asked)
+	h.app.toggleFolder(p, p.tree.find("dir"))
+	h.treeAtRest(p)
+	_, asked = kernel.counts()
+	if got, want := asked[first:], [][]string{{"dir/a.txt", "dir/b.txt"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("opening the folder asked for the presentation of %q, want %q", got, want)
+	}
+	for _, path := range []string{"dir", "dir/a.txt", "dir/b.txt", "other", "top.txt"} {
+		if _, ok := p.indexing.presentation[path]; !ok {
+			t.Errorf("the presentation of %q is not known", path)
+		}
+	}
+
+	// Closing and opening it again asks for nothing: every row has its answer.
+	h.app.toggleFolder(p, p.tree.find("dir"))
+	h.treeAtRest(p)
+	h.app.toggleFolder(p, p.tree.find("dir"))
+	h.treeAtRest(p)
+	if _, again := kernel.counts(); len(again) != len(asked) {
+		t.Fatalf("opening the folder again asked for the presentation of %q", again[len(asked):])
+	}
+
+	// A folder marked as a test root changes the rules, so every row is asked for and the mark
+	// shows.
+	_, rules, err := kernel.SetDirectoryRole(context.Background(), "other", "tests", false, p.indexing.rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.indexing.rules = rules
+	h.app.refreshDirectoryPresentation(p)
+	h.treeAtRest(p)
+	_, after := kernel.counts()
+	if got, want := after[len(asked):], [][]string{{"dir", "dir/a.txt", "dir/b.txt", "other", "top.txt"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the rules changed the tree asked for the presentation of %q, want %q", got, want)
+	}
+	if entry := p.indexing.presentation["other"]; entry.Role != "tests" {
+		t.Fatalf("the marked folder is presented as %+v, want a test root", entry)
+	}
+}

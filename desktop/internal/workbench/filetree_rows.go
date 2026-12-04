@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/ui"
@@ -44,8 +45,12 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		return false
 	}
+	for _, n := range order {
+		n.row = -1
+	}
 	t.rows = t.rows[:0]
 	for _, i := range result.Rows {
+		order[i].row = len(t.rows)
 		t.rows = append(t.rows, order[i])
 	}
 	list, closed := t.adoptHeads(order, result)
@@ -82,13 +87,11 @@ func (a *App) reduceTreeSelection(p *project, action core.RowAction) bool {
 	if t.rowsDirty {
 		a.refreshTreeRows(p, nil)
 	}
-	rows := make([]string, len(t.rows))
-	for i, n := range t.rows {
-		rows[i] = n.path
-	}
+	selection := t.selection()
+	rows := t.rowsRead(action, selection)
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
-	result, err := a.kernel.ReduceRowSelection(ctx, rows, t.selection(), action)
+	result, err := a.kernel.ReduceRowSelection(ctx, rows, selection, action)
 	if err != nil {
 		a.operationFailed("project_tree_selection", err)
 		a.notifyError(a.text.Errors.Core(err.Error()))
@@ -99,6 +102,39 @@ func (a *App) reduceTreeSelection(p *project, action core.RowAction) bool {
 	}
 	t.adopt(result.Selection, result.Targets)
 	return true
+}
+
+// rowsRead is the paths of the rows Core reads to apply action to selection, top to bottom: the
+// rows the action looks up that the tree shows, and for a Shift click every row between them.
+// A click then costs what it touches, not what the tree holds.
+func (t *fileTree) rowsRead(action core.RowAction, selection core.RowSelection) []string {
+	paths, between := action.Reads(selection)
+	low, high := len(t.rows), -1
+	shown := make([]int, 0, len(paths))
+	for _, path := range paths {
+		n := t.find(path)
+		if n == nil || n.row < 0 || n.row >= len(t.rows) || t.rows[n.row] != n || slices.Contains(shown, n.row) {
+			continue
+		}
+		shown = append(shown, n.row)
+		low, high = min(low, n.row), max(high, n.row)
+	}
+	if high < 0 {
+		return nil
+	}
+	if !between {
+		slices.Sort(shown)
+		rows := make([]string, len(shown))
+		for i, at := range shown {
+			rows[i] = t.rows[at].path
+		}
+		return rows
+	}
+	rows := make([]string, 0, high-low+1)
+	for _, n := range t.rows[low : high+1] {
+		rows = append(rows, n.path)
+	}
+	return rows
 }
 
 // selection is the tree's selection as Core takes it.
