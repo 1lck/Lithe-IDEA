@@ -108,6 +108,8 @@ Desktop CI 的 Build 命令发现截图由 `TestVisualBuildCommandDiscovery` 写
 
 Viva 编辑器性能基线 `scripts/desktop/perf/editor-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/editor-perf/`（`run-<UTC 时间戳>.txt`、`record-<UTC 时间戳>.txt` 及同名 `.md`，以及开发者用 `--out` 指定在该目录下的文件）。它们只属于这一次运行，受源码修订、机器、CPU、运行时负载、Go 工具链和大文档大小（默认 10 MiB，可用 `LITHE_EDITOR_PERF_LARGE_BYTES` 或 `--large-bytes` 修改）影响；没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；该基线不是 CI 必跑项，CI 不运行基准，也没有 artifact。随仓库提交的历史记录 `desktop/benchmarks/history/*.jsonl` 由 Git 跟踪，属于源码而不是下载或生成资源，各工作树从 Git 检出。这些文件都不进入安装包，也不会改变代码签名或增量更新。
 
+工作台性能基线 `scripts/desktop/perf/workbench-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/workbench-perf/`，文件命名与编辑器基线相同。基准运行时在 Go 测试的临时目录里生成项目夹具（最多两万个小文件），测试结束时由 Go 删除，不留在工作树。输出只属于这一次运行，受源码修订、固定的 Core 修订、机器、CPU、运行时负载和 Go 工具链影响，没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；该基线不是 CI 必跑项，CI 不运行基准，也没有 artifact。随仓库提交的历史记录 `desktop/benchmarks/workbench-history/*.jsonl` 由 Git 跟踪，属于源码。这些文件都不进入安装包，也不会改变代码签名或增量更新。
+
 Viva 的 Core 源码检出、Cargo 目标目录和暂存静态库位于当前工作树的
 `.artifacts/desktop/lithe-core-rust/` 与 `.artifacts/desktop/lithe-core/`。暂存身份记录包含
 修订、目标、profile 与编译器；Windows GNU 构建还固定设置上游 winapi 的

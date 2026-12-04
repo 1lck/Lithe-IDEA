@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Turns `go test -bench` output of the editor benchmarks into a Markdown report and judges each
-// result against the budgets in desktop/benchmarks/editor-budgets.json.
+// Turns `go test -bench` output of a performance baseline into a Markdown report and judges each
+// result against a budget file. It serves the editor baseline (desktop/benchmarks/editor-budgets.json)
+// and the workbench baseline (desktop/benchmarks/workbench-budgets.json).
 //
 // Usage:
-//   node scripts/desktop/perf/editor-perf-report.mjs --budgets FILE [--base FILE] CANDIDATE
+//   node scripts/desktop/perf/editor-perf-report.mjs --budgets FILE [--base FILE] [--title TEXT] CANDIDATE
 //
 // The report never fails the build: budget overruns are findings, so the exit code is 0 even when
 // every budget is exceeded. Exit 2 means a usage error, exit 1 means unreadable or malformed input.
@@ -13,6 +14,8 @@ import { pathToFileURL } from 'node:url';
 
 const SIZE_UNITS = { B: 1, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 };
 const SIZE_SEGMENT = /^(\d+)(B|KiB|MiB|GiB)$/;
+const COUNT_SEGMENT = /^(\d+)([a-z]+)$/;
+const DEFAULT_TITLE = 'Editor performance report';
 const GOMAXPROCS_SUFFIX = /-\d+$/;
 const NOT_JUDGED_CPU = 'not judged: CPU differs from the reference machine';
 const NEVER_FAILS_NOTE = 'This report never fails the build; overruns are findings to fix or to justify in the PR.';
@@ -102,6 +105,17 @@ export function parseSizeBytes(name) {
   const segment = name.slice(name.lastIndexOf('/') + 1);
   const match = SIZE_SEGMENT.exec(segment);
   return match === null ? null : Number(match[1]) * SIZE_UNITS[match[2]];
+}
+
+// Returns the scale named by the last path segment of a benchmark name, or null: the bytes of a
+// size (100KiB) or a count with its lower-case unit (20000files). label is how reports spell it,
+// and only scales of one unit compare with each other.
+export function parseScale(name) {
+  const bytes = parseSizeBytes(name);
+  if (bytes !== null) return { value: bytes, unit: 'bytes', label: formatSize(bytes) };
+  const segment = name.slice(name.lastIndexOf('/') + 1);
+  const match = COUNT_SEGMENT.exec(segment);
+  return match === null ? null : { value: Number(match[1]), unit: match[2], label: segment };
 }
 
 // Resolves a budget limit for a document of sizeBytes. A limit is a plain number or
@@ -266,21 +280,23 @@ function escapeCell(text) {
 // Evaluation
 // ---------------------------------------------------------------------------------------------
 
-// Finds the smallest-size sibling of a result: same name prefix, different last segment, size known.
-function smallestSibling(candidate, name) {
+// Finds the smallest-scale sibling of a result: same name prefix, different last segment, a scale
+// of the same unit.
+function smallestSibling(candidate, name, unit) {
   const prefix = name.slice(0, name.lastIndexOf('/'));
   let smallest = null;
   for (const [otherName, other] of candidate.results) {
     if (otherName.slice(0, otherName.lastIndexOf('/')) !== prefix) continue;
-    const size = parseSizeBytes(otherName);
-    if (size === null || other.nsPerOp === null) continue;
-    if (smallest === null || size < smallest.size) smallest = { size, nsPerOp: other.nsPerOp };
+    const scale = parseScale(otherName);
+    if (scale === null || scale.unit !== unit || other.nsPerOp === null) continue;
+    if (smallest === null || scale.value < smallest.value) smallest = { ...scale, nsPerOp: other.nsPerOp };
   }
   return smallest;
 }
 
 function evaluateResult(candidate, name, result, budget, timeJudged) {
   const sizeBytes = parseSizeBytes(name);
+  const scale = parseScale(name);
   const row = { name, result, sizeBytes, budget, status: 'none', findings: [], notes: [], timeNote: null, vsBase: null };
   if (budget === null) return row;
 
@@ -332,12 +348,12 @@ function evaluateResult(candidate, name, result, budget, timeJudged) {
     const limit = resolve(unit, metricLimit);
     if (limit !== null) upper(unit, value, limit, (number) => formatMetric(unit, number));
   }
-  if (budget.scaleMax !== undefined && sizeBytes !== null && result.nsPerOp !== null) {
-    const smallest = smallestSibling(candidate, name);
-    if (smallest !== null && smallest.size < sizeBytes && smallest.nsPerOp > 0) {
+  if (budget.scaleMax !== undefined && scale !== null && result.nsPerOp !== null) {
+    const smallest = smallestSibling(candidate, name, scale.unit);
+    if (smallest !== null && smallest.value < scale.value && smallest.nsPerOp > 0) {
       const ratio = result.nsPerOp / smallest.nsPerOp;
       judged += 1;
-      const text = `scale ${ratio.toFixed(2)}x vs ${formatSize(smallest.size)}`;
+      const text = `scale ${ratio.toFixed(2)}x vs ${smallest.label}`;
       if (ratio > budget.scaleMax) row.findings.push(`${text} > ${budget.scaleMax}x`);
       else row.notes.push(`${text} <= ${budget.scaleMax}x`);
     }
@@ -428,7 +444,7 @@ export function renderMarkdown(rows, context = {}) {
   const reference = context.referenceMachine ?? null;
   const timeJudged = cpuMatchesReference(context.machine, reference);
 
-  const lines = ['# Editor performance report', ''];
+  const lines = [`# ${context.title ?? DEFAULT_TITLE}`, ''];
   lines.push(`- Machine: ${describeMachine(context.machine)}`);
   lines.push(`- Reference machine: ${describeReference(reference)}`);
   lines.push(`- Time budgets: ${timeJudged ? 'judged (the CPU matches the reference machine)' : NOT_JUDGED_CPU}`);
@@ -474,10 +490,11 @@ export function renderMarkdown(rows, context = {}) {
 
 function usage() {
   return [
-    'Usage: editor-perf-report.mjs --budgets FILE [--base FILE] CANDIDATE',
+    'Usage: editor-perf-report.mjs --budgets FILE [--base FILE] [--title TEXT] CANDIDATE',
     '',
-    '  --budgets FILE  budget file (desktop/benchmarks/editor-budgets.json)',
+    '  --budgets FILE  budget file (desktop/benchmarks/editor-budgets.json or workbench-budgets.json)',
     '  --base FILE     earlier `go test -bench` output to show changes against',
+    `  --title TEXT    heading of the report (default: ${DEFAULT_TITLE})`,
     '  CANDIDATE       `go test -bench` output to report',
     '',
     'Prints a Markdown report. Budget overruns are findings and never change the exit code.',
@@ -486,12 +503,12 @@ function usage() {
 }
 
 function parseArgs(argv) {
-  const args = { budgets: null, base: null, candidate: null, help: false };
+  const args = { budgets: null, base: null, title: null, candidate: null, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
       args.help = true;
-    } else if (arg === '--budgets' || arg === '--base') {
+    } else if (arg === '--budgets' || arg === '--base' || arg === '--title') {
       const value = argv[index + 1];
       if (value === undefined) throw new UsageError(`${arg} requires a value`);
       args[arg.slice(2)] = value;
@@ -565,6 +582,7 @@ export function main(argv, streams = {}) {
       machine: candidate.machine,
       referenceMachine: budgets.referenceMachine,
       baseMachine: base ? base.machine : null,
+      title: args.title ?? undefined,
     })}\n`,
   );
   return 0;

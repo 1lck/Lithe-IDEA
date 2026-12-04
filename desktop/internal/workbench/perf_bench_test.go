@@ -1,0 +1,530 @@
+package workbench
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/editorperf"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui/textview"
+)
+
+// The workbench performance baseline: what the window does around the editor, measured through
+// the same headless driver and the real Core the behavioral tests use. Each benchmark is one
+// thing the user does and the frame that shows it. The names are
+// BenchmarkWorkbench<Scenario>/<variant>/<scale>; the scale is the last segment so the report
+// can compare a small and a large input of one scenario (scripts/desktop/perf/workbench-bench.sh,
+// budgets in desktop/benchmarks/workbench-budgets.json).
+//
+// What this does not measure: process start, loading the Core library and fonts, creating a
+// native window, the GPU, and Git, which the harness answers from memory. Those need the
+// packaged application.
+
+// perfScale is one input size of a scenario and the name the benchmark gives it.
+type perfScale struct {
+	count int
+	name  string
+}
+
+var (
+	perfProjectScales = []perfScale{{1000, "1000files"}, {20000, "20000files"}}
+	perfTreeScales    = []perfScale{{1000, "1000rows"}, {20000, "20000rows"}}
+)
+
+// perfHarness is an English window over the real Core.
+func perfHarness(b *testing.B) *harness {
+	b.Helper()
+	return newHarnessWithLanguages(b, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+}
+
+// perfPaint paints one frame, as the window does after a change no input caused. The driver's
+// input methods handle an event and repaint as a window does, so a benchmark that only sends
+// input does not call it.
+func perfPaint(b *testing.B, h *harness) {
+	b.Helper()
+	if err := h.driver.Paint(); err != nil {
+		b.Fatal(err)
+	}
+}
+
+// perfSourceProject writes a project of files Go files, fifty to a folder under src. Every
+// hundredth file has a line with alphaNeedle and the one after it a line with betaNeedle, so a
+// search for either finds one file in a hundred whatever the size of the project.
+func perfSourceProject(b *testing.B, files int) string {
+	b.Helper()
+	root := b.TempDir()
+	var dir string
+	for i := range files {
+		if i%50 == 0 {
+			dir = filepath.Join(root, "src", fmt.Sprintf("pkg%04d", i/50))
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				b.Fatal(err)
+			}
+		}
+		var text strings.Builder
+		fmt.Fprintf(&text, "package pkg%04d\n\n// File%05d holds one generated function.\nfunc File%05d(input int) int {\n", i/50, i, i)
+		for line := range 12 {
+			fmt.Fprintf(&text, "\tinput = input*%d + %d\n", line+3, i)
+		}
+		switch i % 100 {
+		case 0:
+			text.WriteString("\t// alphaNeedle marks this file\n")
+		case 1:
+			text.WriteString("\t// betaNeedle marks this file\n")
+		}
+		text.WriteString("\treturn input\n}\n")
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file%05d.go", i)), []byte(text.String()), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return root
+}
+
+// perfFlatProject writes a project with a folder "big" of rows empty files and a folder "pkg" of
+// a hundred, so the tree can hold rows loaded nodes while a small folder opens and closes.
+func perfFlatProject(b *testing.B, rows int) string {
+	b.Helper()
+	root := b.TempDir()
+	for _, folder := range []struct {
+		name  string
+		files int
+	}{{"big", rows}, {"pkg", 100}} {
+		dir := filepath.Join(root, folder.name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			b.Fatal(err)
+		}
+		for i := range folder.files {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file%05d.txt", i)), nil, 0o600); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	return root
+}
+
+// perfTreeReady reports whether the project's tree has listed everything it was asked to.
+func perfTreeReady(p *project) bool {
+	tree := &p.tree
+	return tree.root != nil && tree.root.listed && treeIdle(p) && !tree.rowsDirty &&
+		(!treeUsesRecursiveWatch() || p.search.watchReady)
+}
+
+// perfOpenTree opens the flat project with "big" expanded and returns its "pkg" folder.
+func perfOpenTree(b *testing.B, h *harness, rows int) (*project, *treeNode) {
+	b.Helper()
+	h.open(perfFlatProject(b, rows))
+	p := h.app.project
+	h.await("root listing", func() bool { return perfTreeReady(p) })
+	find := func(name string) *treeNode {
+		for _, child := range p.tree.root.children {
+			if child.name == name {
+				return child
+			}
+		}
+		b.Fatalf("the tree has no %q", name)
+		return nil
+	}
+	big := find("big")
+	h.app.toggleFolder(p, big)
+	h.await("big listing", func() bool {
+		perfPaint(b, h)
+		return big.listed && perfTreeReady(p)
+	})
+	if got := len(p.tree.rows); got < rows {
+		b.Fatalf("the tree shows %d rows, want at least %d", got, rows)
+	}
+	return p, find("pkg")
+}
+
+// BenchmarkWorkbenchStartup is the window's own share of a start: New, which reads the settings
+// and asks Core for the layout, and the first frame of the welcome screen.
+func BenchmarkWorkbenchStartup(b *testing.B) {
+	b.Run("welcome", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			b.StopTimer()
+			dir := b.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+				b.Fatal(err)
+			}
+			options := Options{
+				Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir), Languages: []string{"en-US"},
+				DisablePluginRecommendations: true, trustEveryWorkspace: true,
+				Now: func() time.Time { return time.Unix(1_700_000_000, 0) },
+			}
+			b.StartTimer()
+			window := New(options)
+			driver, err := app.NewDriver(window.Config(), nil)
+			b.StopTimer()
+			if err != nil {
+				b.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			if err := window.tasks.running.WaitContext(ctx); err != nil {
+				b.Fatalf("startup tasks: %v", err)
+			}
+			driver.Close()
+			if idle := window.settingsPublication.settingsSaveIdle(); idle != nil {
+				select {
+				case <-idle:
+				case <-ctx.Done():
+					b.Fatal("the settings save did not finish")
+				}
+			}
+			cancel()
+			b.StartTimer()
+		}
+	})
+}
+
+// BenchmarkWorkbenchOpenProject is from choosing a folder to the frame that shows its listed
+// root. The size of the project must not matter: nothing below the root is read to show it.
+func BenchmarkWorkbenchOpenProject(b *testing.B) {
+	for _, scale := range perfProjectScales {
+		b.Run("tree/"+scale.name, func(b *testing.B) {
+			root := perfSourceProject(b, scale.count)
+			h := perfHarness(b)
+			b.ReportAllocs()
+			for b.Loop() {
+				h.app.openProject(root)
+				h.await("root listing", func() bool { return h.app.project != nil && perfTreeReady(h.app.project) })
+				perfPaint(b, h)
+				b.StopTimer()
+				h.app.closeProject()
+				h.await("project closed", func() bool { return h.app.project == nil })
+				h.settle()
+				b.StartTimer()
+			}
+		})
+	}
+}
+
+// BenchmarkWorkbenchTreeExpand opens and closes a folder of a hundred files while the tree holds
+// many loaded rows: two user actions, each with the listing it waits for and its frame.
+func BenchmarkWorkbenchTreeExpand(b *testing.B) {
+	for _, scale := range perfTreeScales {
+		b.Run("folder100/"+scale.name, func(b *testing.B) {
+			h := perfHarness(b)
+			p, pkg := perfOpenTree(b, h, scale.count)
+			b.ReportAllocs()
+			for b.Loop() {
+				h.app.toggleFolder(p, pkg)
+				h.await("pkg listing", func() bool {
+					perfPaint(b, h)
+					return pkg.listed && perfTreeReady(p)
+				})
+				h.app.toggleFolder(p, pkg)
+				perfPaint(b, h)
+			}
+		})
+	}
+}
+
+// BenchmarkWorkbenchTreeSelect is a click on a file row and its frame, while the tree holds many
+// loaded rows.
+func BenchmarkWorkbenchTreeSelect(b *testing.B) {
+	for _, scale := range perfTreeScales {
+		b.Run("click/"+scale.name, func(b *testing.B) {
+			h := perfHarness(b)
+			p, _ := perfOpenTree(b, h, scale.count)
+			points := [2]gfx.Point{center(h.treeRowHit("file00001.txt").Bounds), center(h.treeRowHit("file00003.txt").Bounds)}
+			b.ReportAllocs()
+			i := 0
+			for ; b.Loop(); i++ {
+				h.sendClick(points[i%2])
+			}
+			if p.tree.selected == nil || !strings.HasPrefix(p.tree.selected.name, "file0000") {
+				b.Fatalf("the clicks selected %+v, want one of the clicked files", p.tree.selected)
+			}
+		})
+	}
+}
+
+// BenchmarkWorkbenchTreeScroll is one wheel step over the tree and its frame.
+func BenchmarkWorkbenchTreeScroll(b *testing.B) {
+	for _, scale := range perfTreeScales {
+		b.Run("wheel/"+scale.name, func(b *testing.B) {
+			h := perfHarness(b)
+			p, _ := perfOpenTree(b, h, scale.count)
+			at := center(h.treeRowHit("file00003.txt").Bounds)
+			b.ReportAllocs()
+			i := 0
+			for ; b.Loop(); i++ {
+				// Down for a while and back, so the view never rests against an end.
+				delta := float32(66)
+				if i%200 >= 100 {
+					delta = -delta
+				}
+				if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: delta, Precise: true}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			if first, _ := p.tree.view.Visible(); i >= 100 && first == 0 && i%200 != 0 {
+				b.Fatal("the wheel did not scroll the tree")
+			}
+		})
+	}
+}
+
+// BenchmarkWorkbenchSearch is Find in Files from the query to its first page of results. "warm"
+// searches an index that is ready, as every query after the first does; "cold" builds the index
+// first, as the first query in a project and a refresh do.
+func BenchmarkWorkbenchSearch(b *testing.B) {
+	queries := [2]searchQuery{{text: "alphaNeedle"}, {text: "betaNeedle"}}
+	for _, scale := range perfProjectScales {
+		open := func(b *testing.B) (*harness, *project) {
+			h := perfHarness(b)
+			h.app.searchView.delay = 0
+			h.open(perfSourceProject(b, scale.count))
+			p := h.app.project
+			h.app.updateProjectSearch(p, queries[1])
+			h.awaitWithin(60*time.Second, "first search", func() bool { return !p.search.loading && len(p.search.matches) > 0 })
+			return h, p
+		}
+		found := func(h *harness, p *project) {
+			h.awaitWithin(60*time.Second, "search results", func() bool { return !p.search.loading && len(p.search.matches) > 0 })
+		}
+		b.Run("warm/"+scale.name, func(b *testing.B) {
+			h, p := open(b)
+			b.ReportAllocs()
+			i := 0
+			for ; b.Loop(); i++ {
+				h.app.updateProjectSearch(p, queries[i%2])
+				found(h, p)
+				perfPaint(b, h)
+			}
+		})
+		b.Run("cold/"+scale.name, func(b *testing.B) {
+			h, p := open(b)
+			b.ReportAllocs()
+			for b.Loop() {
+				h.app.refreshProjectSearch(p)
+				found(h, p)
+				perfPaint(b, h)
+			}
+		})
+	}
+}
+
+// perfLogText is n bytes of log lines with colour escapes, as a build or a server prints them.
+func perfLogText(n int) string {
+	var text strings.Builder
+	for i := 0; text.Len() < n; i++ {
+		fmt.Fprintf(&text, "2026-12-04 10:%02d:%02d.%03d \x1b[32mINFO\x1b[0m [worker-%d] request %d handled by service.handler in %d ms\n",
+			i/60%60, i%60, i%1000, i%8, i, i%97)
+	}
+	return text.String()
+}
+
+// perfRunConsole shows a run in the Run window whose console already holds lines lines.
+func perfRunConsole(b *testing.B, lines int) (*harness, *runEntry, *outputDecoder) {
+	b.Helper()
+	h := perfHarness(b)
+	h.open(b.TempDir())
+	p := h.app.project
+	run := &runEntry{id: "run-1", label: "Serve", running: true, processRunning: true, output: newOutputBuffer(runOutputMaxLines, runOutputBytes)}
+	decoder := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy())
+	for run.output.count() < lines {
+		chunk, err := decoder.decode(perfLogText(64 << 10))
+		if err != nil {
+			b.Fatal(err)
+		}
+		run.output.apply(chunk)
+	}
+	p.build.runs = append(p.build.runs, run)
+	p.build.view = run.id
+	if !h.app.chrome.isOpen(catalogIndex[itemRun]) {
+		h.app.reduceChrome(core.SetChromeOpen(itemRun, true))
+	}
+	h.settle()
+	perfPaint(b, h)
+	return h, run, decoder
+}
+
+// BenchmarkWorkbenchOutputAppend is a running program printing: one chunk decoded by Core, added
+// to the console and painted. "line" is one line, the size an interactive program prints at a
+// time; "64KiB" is a full pipe read of a program that prints as fast as it can, and reports the
+// throughput. The console is empty or already at its line limit, where each new line drops one.
+func BenchmarkWorkbenchOutputAppend(b *testing.B) {
+	line := "2026-12-04 10:00:00.000 \x1b[32mINFO\x1b[0m [worker-1] request handled in 12 ms\n"
+	for _, chunk := range []struct{ name, text string }{{"line", line}, {"64KiB", perfLogText(64 << 10)}} {
+		for _, scale := range []perfScale{{0, "0lines"}, {runOutputMaxLines, fmt.Sprintf("%dlines", runOutputMaxLines)}} {
+			b.Run(chunk.name+"/"+scale.name, func(b *testing.B) {
+				h, run, decoder := perfRunConsole(b, scale.count)
+				b.ReportAllocs()
+				b.SetBytes(int64(len(chunk.text)))
+				for b.Loop() {
+					decoded, err := decoder.decode(chunk.text)
+					if err != nil {
+						b.Fatal(err)
+					}
+					h.app.applyRunOutput(run.id, decoded)
+					perfPaint(b, h)
+					if scale.count == 0 {
+						b.StopTimer()
+						run.output.clear()
+						b.StartTimer()
+					}
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkWorkbenchOutputScroll is one wheel step over a console at its line limit and its frame.
+func BenchmarkWorkbenchOutputScroll(b *testing.B) {
+	scale := fmt.Sprintf("%dlines", runOutputMaxLines)
+	b.Run("wheel/"+scale, func(b *testing.B) {
+		h, run, _ := perfRunConsole(b, runOutputMaxLines)
+		at, ok := run.console.PointOf(textview.Point{Line: run.output.start + run.output.count() - 2})
+		if !ok {
+			b.Fatal("the end of the console is not on screen")
+		}
+		b.ReportAllocs()
+		i := 0
+		for ; b.Loop(); i++ {
+			delta := float32(-66)
+			if i%200 >= 100 {
+				delta = -delta
+			}
+			if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: delta, Precise: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+// perfAgentConversation is a conversation of turns completed turns, each a prompt, a thought,
+// two tool calls and a reply, and a turn in progress whose reply is being written. It returns
+// the index of that reply.
+func perfAgentConversation(turns int) (*agentConversation, int) {
+	conversation := sampleAgentConversation()
+	t := conversation.transcript
+	reply := strings.Repeat("The total is summed per line item and rounded once at the end. ", 6)
+	for turn := uint64(1); turn <= uint64(turns)+1; turn++ {
+		fixturePrompt(t, fmt.Sprintf("Fix the cart total, part %d", turn))
+		fixtureAccepted(t, turn)
+		for _, event := range []agents.Event{
+			{Kind: "message", Turn: turn, Role: "thought", MessageID: fmt.Sprintf("think-%d", turn), Text: "Look at the sum"},
+			{Kind: "toolCall", Turn: turn, ToolCallID: fmt.Sprintf("read-%d", turn), ToolKind: "read", Status: "completed", Title: "Read cart.go"},
+			{Kind: "toolCall", Turn: turn, ToolCallID: fmt.Sprintf("test-%d", turn), ToolKind: "execute", Status: "completed", Title: "go test"},
+			{Kind: "message", Turn: turn, Role: "assistant", MessageID: fmt.Sprintf("reply-%d", turn), Text: reply},
+		} {
+			fixtureEvent(t, event)
+		}
+		if turn <= uint64(turns) {
+			fixtureEvent(t, agents.Event{Kind: "turnEnded", Turn: turn, Reason: "completed"})
+		}
+	}
+	return conversation, len(t.Entries) - 1
+}
+
+// BenchmarkWorkbenchAgentStream is one piece of a reply arriving and its frame, in a conversation
+// that follows its end: what repeats many times a second while an agent answers. The scale is
+// the number of earlier turns the conversation holds.
+func BenchmarkWorkbenchAgentStream(b *testing.B) {
+	const piece = "and the tests cover it. "
+	for _, scale := range []perfScale{{10, "10turns"}, {400, "400turns"}} {
+		b.Run("delta/"+scale.name, func(b *testing.B) {
+			conversation, last := perfAgentConversation(scale.count)
+			h := showAgentConversation(b, conversation)
+			v := &h.app.agentsView
+			t := conversation.transcript
+			base := t.Entries[last].Text
+			var batch agents.ProjectionBatch
+			template := fmt.Sprintf(`{"Pages":[{"Room":true,"Edits":[{"At":%d,"Append":%q}]}]}`, last, piece)
+			if err := json.Unmarshal([]byte(template), &batch); err != nil {
+				b.Fatal(err)
+			}
+			perfPaint(b, h)
+			b.ReportAllocs()
+			for b.Loop() {
+				batch.Base = t.Revision
+				batch.Pages[0].Revision = t.Revision + 1
+				applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{t.Session: batch}}, h.app.now())
+				perfPaint(b, h)
+				if len(t.Entries[last].Text) > len(base)+4096 {
+					// A reply that grew for the whole run would measure a different text every time.
+					b.StopTimer()
+					t.Entries[last].Text = base
+					b.StartTimer()
+				}
+			}
+			if !strings.HasPrefix(t.Entries[last].Text, base) || len(t.Entries[last].Text) == len(base) && b.N > 1 {
+				b.Fatal("the pieces did not reach the reply")
+			}
+		})
+	}
+}
+
+// perfTypeLine is the one-based line BenchmarkWorkbenchType types on.
+const perfTypeLine = 2000
+
+// BenchmarkWorkbenchType is a keystroke and its frame in a file opened through the window, so it
+// includes what the window does on every edit and the editor's own baseline leaves out. "plain"
+// is a file without breakpoints; "breakpoint" has one, which every edit moves with the text.
+func BenchmarkWorkbenchType(b *testing.B) {
+	for _, variant := range []string{"plain", "breakpoint"} {
+		for _, size := range editorperf.Sizes() {
+			b.Run(variant+"/"+size.Name, func(b *testing.B) {
+				text := editorperf.Text(editorperf.Go, size.Bytes)
+				root := b.TempDir()
+				path := filepath.Join(root, "main.go")
+				if err := os.WriteFile(path, text, 0o600); err != nil {
+					b.Fatal(err)
+				}
+				h := perfHarness(b)
+				// Auto-save writes the file a while after an edit, which would land in a later
+				// iteration at random.
+				h.app.settings.DisableAutoSave = true
+				h.open(root)
+				p := h.app.project
+				// The same line at every size: the small document is the start of the large one.
+				// It is far enough down that the text before it spans rope leaves, as in any
+				// file longer than a screen or two.
+				h.app.openFileAt(p, path, perfTypeLine)
+				h.awaitWithin(60*time.Second, "the file", func() bool {
+					d := p.docs.byPath(path)
+					return d != nil && d.view != nil && d.view.TextSnapshot().Len() == len(text)
+				})
+				d := p.docs.byPath(path)
+				if variant == "breakpoint" {
+					h.app.toggleBreakpointAt(p, d.path, 10)
+				}
+				if err := h.driver.Key(gfx.KeyEnd, 0); err != nil {
+					b.Fatal(err)
+				}
+				perfPaint(b, h)
+				b.ReportAllocs()
+				i := 0
+				for ; b.Loop(); i++ {
+					var err error
+					if i%2 == 0 {
+						err = h.driver.Type("x")
+					} else {
+						err = h.driver.Key(gfx.KeyBackspace, 0)
+					}
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+				if got, want := d.view.TextSnapshot().Len(), len(text)+i%2; got != want {
+					b.Fatalf("the document is %d bytes after typing, want %d", got, want)
+				}
+				if got := len(p.debug.breakpoints[d.path]); variant == "breakpoint" && got != 1 {
+					b.Fatalf("the file has %d breakpoints after typing, want the one it was given", got)
+				}
+			})
+		}
+	}
+}

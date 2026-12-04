@@ -220,7 +220,7 @@ func TestAgentToolWindowExistsOnlyInALocalWorkspace(t *testing.T) {
 }
 
 // showAgentConversation opens the Agent tool window of an English window showing conversation.
-func showAgentConversation(t *testing.T, conversation *agentConversation) *harness {
+func showAgentConversation(t testing.TB, conversation *agentConversation) *harness {
 	t.Helper()
 	h, _ := showAgentConversationWith(t, conversation)
 	return h
@@ -228,7 +228,7 @@ func showAgentConversation(t *testing.T, conversation *agentConversation) *harne
 
 // showAgentConversationWith is showAgentConversation answering from a Core that records what
 // the window asks.
-func showAgentConversationWith(t *testing.T, conversation *agentConversation) (*harness, *agentCore) {
+func showAgentConversationWith(t testing.TB, conversation *agentConversation) (*harness, *agentCore) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {

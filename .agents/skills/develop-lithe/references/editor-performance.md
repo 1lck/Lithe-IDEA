@@ -11,7 +11,7 @@
 | `desktop/internal/editor/**` | rope（文本存储）、syntax（染色调度）、textmate（语法分词）、regexp2（分词用的正则）、editorperf（基准文档生成） |
 | `desktop/internal/editorview/**` | 编辑器视图：绘制、输入、撤销、折行、小地图、滚动 |
 | `desktop/benchmarks/editor-budgets.json` | 每项基准的预算和理由 |
-| `scripts/desktop/perf/**` | 运行、记录、对比和报告脚本 |
+| `scripts/desktop/perf/**` | 运行、记录、对比和报告脚本；`perf-bench-lib.sh` 和 `editor-perf-report.mjs` 与[工作台性能基线](workbench-performance.md)共用 |
 
 ## 何时必须运行
 

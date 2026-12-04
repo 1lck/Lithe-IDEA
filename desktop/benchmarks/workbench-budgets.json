@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "referenceMachine": {
+    "label": "m4-mbp",
+    "kind": "physical",
+    "cpu": "Apple M4"
+  },
+  "budgets": [
+    {
+      "pattern": "^BenchmarkWorkbenchStartup/",
+      "why": "This is the window's own share of a start: reading the settings, asking Core for the layout and painting the first frame. Loading the process, the fonts and the GPU come on top of it, so it must stay within 50 ms for the whole start to feel immediate.",
+      "nsMax": 50000000
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchOpenProject/",
+      "why": "Opening a folder shows its listed root: one directory read and one frame, within 10 ms. Nothing below the root is read to show it, so the size of the project must not matter.",
+      "nsMax": 10000000,
+      "scaleMax": 1.5
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchTreeExpand/",
+      "why": "One iteration opens and closes a folder of a hundred files: two user actions, each of which must fit in a 120 Hz frame (8.3 ms) with its listing. The work is for the folder and the rows on screen, not for the rows the tree already holds.",
+      "nsMax": 16600000,
+      "scaleMax": 1.5
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchTreeSelect/",
+      "why": "A click on a row moves the selection and paints one frame. It must take at most 2 ms and not grow with the rows the tree holds.",
+      "nsMax": 2000000,
+      "scaleMax": 1.5
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchTreeScroll/",
+      "why": "A wheel step repaints the rows on screen on every frame of a scroll, so it follows the editor's limit for a frame: at most 1 ms, bounded allocation and independent of the rows the tree holds.",
+      "nsMax": 1000000,
+      "bytesMax": 65536,
+      "scaleMax": 1.5
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchSearch/warm/",
+      "why": "A query against an index that is ready must show its first page within 50 ms, so results follow the typing. Twenty times the files may cost at most four times as long: the index, not a scan of every file, answers the query.",
+      "nsMax": 50000000,
+      "scaleMax": 4
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchSearch/cold/",
+      "why": "The first query in a project and a refresh build the index first. Reading every file is work in proportion to the project, so the time may grow with it, but the first page must still arrive within 1 s for twenty thousand files.",
+      "nsMax": 1000000000,
+      "scaleMax": 25
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchOutputAppend/line/",
+      "why": "A program printing a line at a time repaints the console for each one: at most 1 ms a line, bounded allocation, and no slower once the console is at its line limit and every new line drops an old one.",
+      "nsMax": 1000000,
+      "bytesMax": 65536,
+      "scaleMax": 1.5
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchOutputAppend/64KiB/",
+      "why": "A program printing as fast as it can fills a 64 KiB pipe read at a time. Decoding one, adding it and painting must fit in a 120 Hz frame (8.3 ms), which is 7.9 MB/s, so the console keeps up with a build without dropping frames.",
+      "nsMax": 8300000,
+      "scaleMax": 1.5
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchOutputScroll/",
+      "why": "A wheel step over the console repaints the lines on screen: at most 1 ms and bounded allocation, as for every scrolled list.",
+      "nsMax": 1000000,
+      "bytesMax": 65536
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchAgentStream/",
+      "why": "A reply arrives in many small pieces a second, each repainting the conversation. A piece and its frame must take at most 1 ms with bounded allocation, and must not grow with the turns the conversation already holds.",
+      "nsMax": 1000000,
+      "bytesMax": 131072,
+      "scaleMax": 1.5
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchType/",
+      "why": "A keystroke in a file opened through the window, with everything the window does on an edit, has the editor's own budget: 1 ms with its frame, bounded allocation and independent of the document's size, with or without breakpoints in the file.",
+      "nsMax": 1000000,
+      "bytesMax": 131072,
+      "scaleMax": 2
+    }
+  ]
+}
