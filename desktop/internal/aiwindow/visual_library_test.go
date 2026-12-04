@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -43,6 +44,35 @@ func librarySceneTests() []librarySceneTest {
 			d := &m.library.server
 			d.name, d.command, d.args = "memory", "memory-mcp", "--store\n~/work/.memory"
 			d.give = map[string]bool{alphaKey: true, gammaKey: true}
+		}},
+		{id: "servers-fields", tab: libraryServers, setUp: func(m *Model) {
+			addServerFields(m.opts.Source.(*fakeSource))
+			m.refresh()
+		}},
+		{id: "server-fields-dialog", tab: libraryServers, setUp: func(m *Model) {
+			addServerFields(m.opts.Source.(*fakeSource))
+			m.refresh()
+			m.wait()
+			m.openServer("docs-search")
+			d := &m.library.server
+			d.environment = append(d.environment, variableDraft{name: "DOCS_REGION", value: "eu-west"})
+			d.callTimeout = "60"
+		}},
+		{id: "server-fields-dialog-end", tab: libraryServers, setUp: func(m *Model) {
+			addServerFields(m.opts.Source.(*fakeSource))
+			m.refresh()
+			m.wait()
+			m.openServer("docs-search")
+		}, point: func(t *testing.T, session *headless.Session, language i18n.Language, w *window) {
+			// The wheel over the dialog's fields brings the note, the tools and the timeouts into view.
+			for range 4 {
+				if err := session.Scroll(gfx.ScrollEvent{X: windowWidth / 2, Y: windowHeight / 2, DeltaY: 200}); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}},
 		{id: "servers-found", tab: libraryServers, setUp: func(m *Model) {
 			m.library.foundOpen[libraryServers] = true

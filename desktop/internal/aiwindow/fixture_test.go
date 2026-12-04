@@ -209,6 +209,10 @@ func testLibrary() agents.LibraryView {
 					{Name: "local-notes", Kind: "own", Description: "Notes kept by hand"},
 				}},
 				MCPServers: alphaServers,
+				// Alpha keeps every field of a server; Beta keeps variables alone, so it cannot keep a
+				// server switched off.
+				ServerSupport: &agents.ServerSupport{Transports: []string{"stdio", "http", "sse"},
+					Fields: []string{"environment", "headers", "enabled", "disabledTools", "startupTimeout", "callTimeout"}},
 				Hooks: []agents.AgentHook{
 					{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30, Origin: agents.OriginUser, InLibrary: true},
 				},
@@ -222,9 +226,10 @@ func testLibrary() agents.LibraryView {
 			},
 			{
 				Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true, Editable: true,
-				Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.beta/BETA.md", State: agents.InstructionsEdited, OwnLines: 3},
-				Skills:       &agents.AgentSkills{Path: testHome + "/.beta/skills"},
-				MCPServers:   betaServers,
+				Instructions:  &agents.AgentInstructionsFile{Path: testHome + "/.beta/BETA.md", State: agents.InstructionsEdited, OwnLines: 3},
+				Skills:        &agents.AgentSkills{Path: testHome + "/.beta/skills"},
+				MCPServers:    betaServers,
+				ServerSupport: &agents.ServerSupport{Transports: []string{"stdio", "http"}, Fields: []string{"environment", "headers"}},
 				Hooks: []agents.AgentHook{
 					{Event: "Stop", Command: "notify-send done", Origin: agents.OriginUser},
 				},
@@ -895,6 +900,19 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 				return false, refusal("agentLibrary.otherInstructions")
 			}
 			file.Instructions.State = agents.InstructionsCurrent
+		}
+	}
+	// Core refuses to put a server switched off into an agent that cannot keep it so, and one with a
+	// variable without a value into any agent.
+	if change.Category == "mcpServers" && change.Op == "put" {
+		at := slices.IndexFunc(f.library.Library.MCPServers, func(server agents.LibraryServer) bool { return server.Name == change.Name })
+		held := libraryAgentOf(&f.library, agent)
+		switch {
+		case at < 0:
+		case f.library.Library.MCPServers[at].ValuesMissing():
+			return false, refusal("agentLibrary.valueMissing")
+		case f.library.Library.MCPServers[at].Off() && (held == nil || !held.ServerSupport.Keeps("enabled")):
+			return false, refusal("agentLibrary.serverOff")
 		}
 	}
 	// A server put in or taken out of the agent's file is on or off there when the library is read

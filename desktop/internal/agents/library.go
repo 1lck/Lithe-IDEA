@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -27,19 +28,64 @@ type Library struct {
 	rest         kept
 }
 
-// LibraryServer is an MCP server of the library. Transport is stdio (Command and Args) or http or
-// sse (URL). The fields the host does not edit, among them the environment variables and headers,
-// whose values a read never gives, are kept as Core answered them: a save that names a variable
-// without its value keeps the value the library holds. RenamedFrom, only in a save, is the name the
-// server had in the library the save was read at, so a renamed server keeps its values.
+// LibraryServer is an MCP server of the library. Transport is stdio (Command, Args and Environment)
+// or http or sse (URL and Headers). The values of the variables are secrets a read never gives: it
+// answers each as its name and whether the library holds a value, and a save that names a variable
+// without a value keeps the value the library holds for that name. RenamedFrom, only in a save, is
+// the name the server had in the library the save was read at, so a renamed server keeps its
+// values. Enabled is nil for a server switched on. PausedAgents, only while the server is off, are
+// the agents the host took it out of when it switched it off, because they cannot keep a server
+// switched off. Note, the icon and PausedAgents are the library's own and never reach an agent. The
+// fields the host does not edit, such as the icon, are kept as Core answered them.
 type LibraryServer struct {
-	Name        string   `json:"name"`
-	Transport   string   `json:"transport"`
-	Command     string   `json:"command,omitempty"`
-	Args        []string `json:"args,omitempty"`
-	URL         string   `json:"url,omitempty"`
-	RenamedFrom string   `json:"renamedFrom,omitempty"`
-	rest        kept
+	Name                  string           `json:"name"`
+	Transport             string           `json:"transport"`
+	Command               string           `json:"command,omitempty"`
+	Args                  []string         `json:"args,omitempty"`
+	URL                   string           `json:"url,omitempty"`
+	Environment           []ServerVariable `json:"environment,omitempty"`
+	Headers               []ServerVariable `json:"headers,omitempty"`
+	Note                  string           `json:"note,omitempty"`
+	Enabled               *bool            `json:"enabled,omitempty"`
+	PausedAgents          []string         `json:"pausedAgents,omitempty"`
+	DisabledTools         []string         `json:"disabledTools,omitempty"`
+	StartupTimeoutSeconds uint32           `json:"startupTimeoutSeconds,omitempty"`
+	CallTimeoutSeconds    uint32           `json:"callTimeoutSeconds,omitempty"`
+	RenamedFrom           string           `json:"renamedFrom,omitempty"`
+	rest                  kept
+}
+
+// ServerVariable is an environment variable or a header of a server. A read gives ValueSet, whether
+// a value is held, and never the value; a save gives Value to set one, or nothing to keep the value
+// held for the name.
+type ServerVariable struct {
+	Name     string  `json:"name"`
+	Value    *string `json:"value,omitempty"`
+	ValueSet bool    `json:"valueSet,omitempty"`
+}
+
+// Off says the server is switched off.
+func (s LibraryServer) Off() bool {
+	return s.Enabled != nil && !*s.Enabled
+}
+
+// Variables are the server's environment variables for stdio, its headers otherwise.
+func (s LibraryServer) Variables() []ServerVariable {
+	if s.Transport == "stdio" {
+		return s.Environment
+	}
+	return s.Headers
+}
+
+// ValuesMissing says a variable of the server has no value, so no agent takes it until one is
+// given.
+func (s LibraryServer) ValuesMissing() bool {
+	for _, variable := range s.Variables() {
+		if !variable.ValueSet && variable.Value == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // LibraryHook is a hook of the library with an ID the host chose: lowercase letters, digits and
@@ -86,13 +132,15 @@ type HookEventName struct {
 // ItemDetail is what agentLibrary.read says of a library item for one agent beyond its state:
 // Reason, the code a put would be refused with.
 type ItemDetail struct {
-	Reason string `json:"reason,omitempty"`
+	Reason            string   `json:"reason,omitempty"`
+	UnsupportedFields []string `json:"unsupportedFields,omitempty"`
 }
 
 // LibraryStateDetails are the details of the library's items by agent, keyed like LibraryStates,
 // with an entry only where there is something to say.
 type LibraryStateDetails struct {
-	Hooks map[string]map[string]ItemDetail `json:"hooks"`
+	MCPServers map[string]map[string]ItemDetail `json:"mcpServers"`
+	Hooks      map[string]map[string]ItemDetail `json:"hooks"`
 }
 
 // FoundHook is one hook agents run that the library does not hold, once however many agents run
@@ -148,26 +196,14 @@ type LibraryFound struct {
 	Hooks      []FoundHook   `json:"hooks"`
 }
 
-// The keys of a server that only one kind of transport takes: Core refuses environment variables
-// on a server that is not stdio and headers on one that is.
-const (
-	serverEnvironment = "environment"
-	serverHeaders     = "headers"
-)
-
-// Edit is the server as the host edited it: edit's name, transport, command, arguments and URL,
-// with every other field s holds kept. A server that changes its name is saved with RenamedFrom, so
-// Core keeps the values of its variables. One that moves between stdio and http or sse drops the
-// variables its new transport cannot take: the environment for http and sse, the headers for stdio.
+// Edit is the server as the host edited it: edit's fields, with the switch, the paused agents and
+// every field the host does not edit kept from s. A server that changes its name is saved with
+// RenamedFrom, so Core keeps the values of its variables.
 func (s LibraryServer) Edit(edit LibraryServer) LibraryServer {
 	edit.rest = s.rest.copy()
+	edit.Enabled, edit.PausedAgents = s.Enabled, s.PausedAgents
 	if edit.Name != s.Name {
 		edit.RenamedFrom = s.Name
-	}
-	if edit.Transport == "stdio" {
-		delete(edit.rest, serverHeaders)
-	} else {
-		delete(edit.rest, serverEnvironment)
 	}
 	return edit
 }
@@ -395,6 +431,7 @@ type LibraryAgent struct {
 	MayConfigure   bool                     `json:"mayConfigure"`
 	Editable       bool                     `json:"editable"`
 	HookSupport    *HookSupport             `json:"hookSupport,omitempty"`
+	ServerSupport  *ServerSupport           `json:"mcpServerSupport,omitempty"`
 	Backup         *ConfigBackup            `json:"backup,omitempty"`
 	Instructions   *AgentInstructionsFile   `json:"instructions,omitempty"`
 	Skills         *AgentSkills             `json:"skills,omitempty"`
@@ -482,19 +519,48 @@ type AgentSkill struct {
 }
 
 // AgentServer is an MCP server the agent's configuration holds. Origin is user (the user's own
-// configuration, which the plugin can edit) or agent (installed by the CLI itself, by Provider);
-// environment variables and headers come as names, never values.
+// configuration, which the plugin can edit) or agent (installed by the CLI itself, by Provider).
+// Environment variables and headers come as Environment and Headers, whether the plugin reported a
+// value for each and never the value, or, from a plugin that reports no values, as names alone.
 type AgentServer struct {
-	Name             string   `json:"name"`
-	Transport        string   `json:"transport"`
-	Command          string   `json:"command,omitempty"`
-	Args             []string `json:"args,omitempty"`
-	URL              string   `json:"url,omitempty"`
-	EnvironmentNames []string `json:"environmentNames,omitempty"`
-	HeaderNames      []string `json:"headerNames,omitempty"`
-	Origin           string   `json:"origin"`
-	Provider         string   `json:"provider,omitempty"`
-	InLibrary        bool     `json:"inLibrary"`
+	Name             string           `json:"name"`
+	Transport        string           `json:"transport"`
+	Command          string           `json:"command,omitempty"`
+	Args             []string         `json:"args,omitempty"`
+	URL              string           `json:"url,omitempty"`
+	Environment      []ServerVariable `json:"environment,omitempty"`
+	Headers          []ServerVariable `json:"headers,omitempty"`
+	EnvironmentNames []string         `json:"environmentNames,omitempty"`
+	HeaderNames      []string         `json:"headerNames,omitempty"`
+	Origin           string           `json:"origin"`
+	Provider         string           `json:"provider,omitempty"`
+	InLibrary        bool             `json:"inLibrary"`
+}
+
+// VariableNames are the names of the server's environment variables and of its headers, however
+// its plugin reported them.
+func (s AgentServer) VariableNames() (environment, headers []string) {
+	environment, headers = s.EnvironmentNames, s.HeaderNames
+	for _, variable := range s.Environment {
+		environment = append(environment, variable.Name)
+	}
+	for _, variable := range s.Headers {
+		headers = append(headers, variable.Name)
+	}
+	return environment, headers
+}
+
+// ServerSupport is what an agent's MCP servers can hold, as its plugin declares it: the transports
+// its CLI connects with and the fields it keeps beyond name, transport, command, arguments and URL
+// (environment, headers, enabled, disabledTools, startupTimeout, callTimeout).
+type ServerSupport struct {
+	Transports []string `json:"transports"`
+	Fields     []string `json:"fields"`
+}
+
+// Keeps says the agent keeps the server field, as ServerSupport names it.
+func (s *ServerSupport) Keeps(field string) bool {
+	return s != nil && slices.Contains(s.Fields, field)
 }
 
 // AgentHook is a hook the agent's configuration holds, in its CLI's terms; Portable is the portable

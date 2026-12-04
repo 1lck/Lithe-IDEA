@@ -286,12 +286,13 @@ func (w *window) foundServer(c ui.C, held heldServer, importable bool) {
 		}
 		// The names of the variables and headers can be many and long: the tag counts them, and its
 		// tooltip names them.
-		if names := server.EnvironmentNames; len(names) > 0 {
+		environment, headers := server.VariableNames()
+		if names := environment; len(names) > 0 {
 			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.envCountOne"),
 				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.envCount", map[string]string{"count": strconv.Itoa(len(names))}))
 			w.tipTag(c.Part("env"), text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.env", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)
 		}
-		if names := server.HeaderNames; len(names) > 0 {
+		if names := headers; len(names) > 0 {
 			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headersCountOne"),
 				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headersCount", map[string]string{"count": strconv.Itoa(len(names))}))
 			w.tipTag(c.Part("headers"), text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headers", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)

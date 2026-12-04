@@ -42,6 +42,11 @@ const (
 	maxEventBytes      = 64
 	maxHookNameRunes   = 128
 	maxDescriptionRune = 1024
+	maxServerVariables = 64
+	maxVariableName    = 128
+	maxVariableValue   = 32 << 10
+	maxDisabledTools   = 256
+	maxServerTimeout   = 86_400
 )
 
 // The transports of a library server, in the order the dialog offers them.
@@ -125,9 +130,33 @@ type serverDialog struct {
 	name               string
 	transport          int
 	command, args, url string
-	problem            string
+	// environment and headers are the variables of a stdio server and of an http or sse one; only
+	// those of the transport chosen are saved. A value left blank keeps the one the library holds
+	// for the name, which held says.
+	environment, headers []variableDraft
+	held                 map[string]bool
+	// note is the user's own note; disabledTools the tools agents leave out, one per line; the
+	// timeouts whole seconds or blank.
+	note, disabledTools         string
+	startupTimeout, callTimeout string
+	problem                     string
 	// give are the keys of the agents a new server is also turned on for once it is saved.
 	give map[string]bool
+}
+
+// variableDraft is an environment variable or a header as the dialog edits it: a value typed in
+// replaces the one held; a blank one keeps it.
+type variableDraft struct {
+	name, value string
+}
+
+// heldKey is the key of a variable in serverDialog.held: a header's name ignoring ASCII case, as
+// Core matches it.
+func heldKey(header bool, name string) string {
+	if header {
+		return "header:" + strings.ToLower(name)
+	}
+	return "env:" + name
 }
 
 // hookDialog edits a library hook: a new one, or the one of ID editing.
@@ -936,20 +965,46 @@ func (m *Model) importInstructions(agent string, imp agents.InstructionsImport) 
 
 // openServer opens the server dialog on the library's server of name, or on a new server for "".
 func (m *Model) openServer(name string) {
-	d := serverDialog{open: true, editing: name}
+	d := serverDialog{open: true, editing: name, held: map[string]bool{}}
 	for _, server := range m.library.view.Library.MCPServers {
 		if server.Name != name {
 			continue
 		}
-		d.name, d.command, d.url = server.Name, server.Command, server.URL
+		d.name, d.command, d.url, d.note = server.Name, server.Command, server.URL, server.Note
 		d.args = strings.Join(server.Args, "\n")
+		d.disabledTools = strings.Join(server.DisabledTools, "\n")
+		d.startupTimeout, d.callTimeout = secondsText(server.StartupTimeoutSeconds), secondsText(server.CallTimeoutSeconds)
 		for i, transport := range serverTransports {
 			if transport == server.Transport {
 				d.transport = i
 			}
 		}
+		for _, variable := range server.Environment {
+			d.environment = append(d.environment, variableDraft{name: variable.Name})
+			d.held[heldKey(false, variable.Name)] = variable.ValueSet
+		}
+		for _, variable := range server.Headers {
+			d.headers = append(d.headers, variableDraft{name: variable.Name})
+			d.held[heldKey(true, variable.Name)] = variable.ValueSet
+		}
 	}
 	m.library.server = d
+}
+
+// secondsText is a timeout as the dialog edits it: blank for none.
+func secondsText(seconds uint32) string {
+	if seconds == 0 {
+		return ""
+	}
+	return strconv.FormatUint(uint64(seconds), 10)
+}
+
+// variables are the dialog's variables of the transport chosen.
+func (d *serverDialog) variables() *[]variableDraft {
+	if serverTransports[d.transport] == "stdio" {
+		return &d.environment
+	}
+	return &d.headers
 }
 
 // libraryServer is the server the dialog describes, or the i18n key of why it is not one.
@@ -976,16 +1031,113 @@ func (d *serverDialog) libraryServer() (agents.LibraryServer, string) {
 				return server, "desktop.aiWindow.library.problem.tooLong"
 			}
 		}
-		return server, ""
+	} else {
+		server.URL = strings.TrimSpace(d.url)
+		if !strings.HasPrefix(server.URL, "http://") && !strings.HasPrefix(server.URL, "https://") {
+			return server, "desktop.aiWindow.library.problem.url"
+		}
+		if !validField(server.URL) {
+			return server, "desktop.aiWindow.library.problem.tooLong"
+		}
 	}
-	server.URL = strings.TrimSpace(d.url)
-	if !strings.HasPrefix(server.URL, "http://") && !strings.HasPrefix(server.URL, "https://") {
-		return server, "desktop.aiWindow.library.problem.url"
+	variables, problem := d.serverVariables(server.Transport != "stdio")
+	if problem != "" {
+		return server, problem
 	}
-	if !validField(server.URL) {
-		return server, "desktop.aiWindow.library.problem.tooLong"
+	if server.Transport == "stdio" {
+		server.Environment = variables
+	} else {
+		server.Headers = variables
+	}
+	if server.Note = strings.TrimSpace(d.note); utf8.RuneCountInString(server.Note) > maxDescriptionRune || strings.ContainsRune(server.Note, 0) {
+		return server, "desktop.aiWindow.library.problem.note"
+	}
+	for _, line := range strings.Split(d.disabledTools, "\n") {
+		tool := strings.TrimSpace(line)
+		if tool == "" || slices.Contains(server.DisabledTools, tool) {
+			continue
+		}
+		if !validName(tool) || len(server.DisabledTools) >= maxDisabledTools {
+			return server, "desktop.aiWindow.library.problem.disabledTools"
+		}
+		server.DisabledTools = append(server.DisabledTools, tool)
+	}
+	var ok bool
+	if server.StartupTimeoutSeconds, ok = timeoutSeconds(d.startupTimeout); !ok {
+		return server, "desktop.aiWindow.library.problem.timeout"
+	}
+	if server.CallTimeoutSeconds, ok = timeoutSeconds(d.callTimeout); !ok {
+		return server, "desktop.aiWindow.library.problem.timeout"
 	}
 	return server, ""
+}
+
+// serverVariables are the dialog's variables of a server's transport as a save gives them: a value
+// typed in replaces the one held, and a variable without one keeps the value the library holds for
+// its name. A row left blank is dropped.
+func (d *serverDialog) serverVariables(header bool) ([]agents.ServerVariable, string) {
+	drafts := d.environment
+	if header {
+		drafts = d.headers
+	}
+	var out []agents.ServerVariable
+	seen := map[string]bool{}
+	for _, draft := range drafts {
+		name := strings.TrimSpace(draft.name)
+		if name == "" && draft.value == "" {
+			continue
+		}
+		if !validVariableName(name) {
+			return nil, "desktop.aiWindow.library.problem.variableName"
+		}
+		key := heldKey(header, name)
+		if seen[key] {
+			return nil, "desktop.aiWindow.library.problem.variableTaken"
+		}
+		seen[key] = true
+		// A variable whose value stays says so as the read did; Core keeps the held value either way.
+		variable := agents.ServerVariable{Name: name, ValueSet: d.held[key]}
+		if draft.value != "" {
+			if len(draft.value) > maxVariableValue || strings.ContainsRune(draft.value, 0) || (header && strings.ContainsAny(draft.value, "\r\n")) {
+				return nil, "desktop.aiWindow.library.problem.variableValue"
+			}
+			value := draft.value
+			variable.Value, variable.ValueSet = &value, false
+		}
+		out = append(out, variable)
+	}
+	if len(out) > maxServerVariables {
+		return nil, "desktop.aiWindow.library.problem.variables"
+	}
+	return out, ""
+}
+
+// validVariableName says name is the name of an environment variable or a header: 1 to 128 ASCII
+// letters, digits, "_" and "-".
+func validVariableName(name string) bool {
+	if name == "" || len(name) > maxVariableName {
+		return false
+	}
+	for _, r := range name {
+		if r > unicode.MaxASCII || !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// timeoutSeconds is a timeout the user typed: none when blank, otherwise whole seconds from 1 to
+// 86400.
+func timeoutSeconds(text string) (uint32, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0, true
+	}
+	seconds, err := strconv.ParseUint(text, 10, 32)
+	if err != nil || seconds < 1 || seconds > maxServerTimeout {
+		return 0, false
+	}
+	return uint32(seconds), true
 }
 
 // saveServer saves the dialog's server in the library and puts it again in the agents that had
@@ -1100,6 +1252,86 @@ func (m *Model) removeServers(names []string, action string) {
 			m.removedToast()
 		}
 	})
+}
+
+// switchServer switches the library's server of name on or off and brings the agents that hold
+// it along. Off, an agent that keeps the switch of a server gets it switched off; one that cannot
+// keep a server switched off loses it and is noted in the server's paused agents. On, the server
+// goes back into those agents and into the ones that hold it switched off. The library is saved
+// first, so a failure part way leaves it saved and the next read shows each agent as it is.
+func (m *Model) switchServer(name string, on bool) {
+	l := &m.library
+	library := l.savedLibrary()
+	at := slices.IndexFunc(library.MCPServers, func(server agents.LibraryServer) bool { return server.Name == name })
+	if at < 0 || library.MCPServers[at].Off() != on {
+		return
+	}
+	server := library.MCPServers[at]
+	held := agentsWith(l.view.States.MCPServers[name], agents.ItemOn)
+	var puts, removes []string
+	if on {
+		server.Enabled, puts = nil, held
+		for _, key := range server.PausedAgents {
+			if libraryAgentKnown(l.view.Agents, key) && !slices.Contains(puts, key) {
+				puts = append(puts, key)
+			}
+		}
+		server.PausedAgents = nil
+	} else {
+		off := false
+		server.Enabled = &off
+		for _, key := range held {
+			if agent := libraryAgentByKey(l.view.Agents, key); agent != nil && agent.ServerSupport.Keeps("enabled") {
+				puts = append(puts, key)
+			} else {
+				removes = append(removes, key)
+			}
+		}
+		server.PausedAgents = removes
+	}
+	library.MCPServers = slices.Clone(library.MCPServers)
+	library.MCPServers[at] = server
+	revision := l.view.Revision
+	action := "aiWindow.library.mcpServers.switchOff"
+	if on {
+		action = "aiWindow.library.mcpServers.switchOn"
+	}
+	m.change("agentLibrary.save", []string{"server:" + name}, func(ctx context.Context, source Source) error {
+		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
+			return err
+		}
+		for _, key := range removes {
+			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}); err != nil {
+				return err
+			}
+		}
+		for _, key := range puts {
+			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "put", Name: name}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func(err error) {
+		if err == nil {
+			m.record(action)
+			m.savedToast()
+		}
+	})
+}
+
+// libraryAgentByKey is the library's entry of the agent of key, or nil.
+func libraryAgentByKey(all []agents.LibraryAgent, key string) *agents.LibraryAgent {
+	for i := range all {
+		if all[i].Agent == key {
+			return &all[i]
+		}
+	}
+	return nil
+}
+
+// libraryAgentKnown says the library lists the agent of key.
+func libraryAgentKnown(all []agents.LibraryAgent, key string) bool {
+	return libraryAgentByKey(all, key) != nil
 }
 
 // bringServer copies the agent's server of name into the library, values included.
