@@ -472,7 +472,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # desktop yet.
 # Core main at b6957ad6 (#279, on top of f3795c8b): the session cache writes each call again,
 # which #267 and #276 together broke for every scan; the AI window's Agents page uses #274's plans.
-PINNED_CORE_REVISION="b6957ad613cb4afe49190cd6e033f01cce2b2558"
+# Core main at ff281f4f (#281, on top of b6957ad6): agentLibrary.serverProcesses no longer hides
+# what Core's own process started, so the AI window lists and ends the MCP servers of the agents
+# Lithe runs, whose Core runs in Lithe's process.
+PINNED_CORE_REVISION="ff281f4ff506d2cd2f7ed70244100e066671dfa0"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
