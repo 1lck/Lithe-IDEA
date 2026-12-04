@@ -193,72 +193,116 @@ func (w *window) foundServers(c ui.C) {
 }
 
 // foundServerGroup is the row of a server by name, and under it, when opened, each agent's copy.
+// Core says whether the library can take it in and from which agent's copy, values included, or
+// why not.
 func (w *window) foundServerGroup(c ui.C, group foundGroup[heldServer]) {
 	l := &w.model.library
-	first := group.holders[0].server
-	target, importable := l.serverImport(group)
+	first, found := group.holders[0].server, group.holders[0].group
+	source, importable := l.serverImport(group)
 	holders := heldAgents(group, func(held heldServer) agents.LibraryAgent { return held.agent })
 	tags := func() {
 		w.rowTag(c, w.transportName(first.Transport), tagFaint)
 		w.copiesTag(c, len(group.holders))
+		if found.Variants > 1 {
+			w.rowTag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.variants", map[string]string{"count": strconv.Itoa(found.Variants)}), tagFaint)
+		}
 	}
 	trailing := func() {
-		switch {
-		case importable:
-			busy := l.libraryFull(libraryServers) || l.busy("server:"+group.key) || l.busy(tabBusyKey(libraryServers))
-			if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, busy) {
-				c.After(func() { w.model.bringServer(target) })
-			}
-		case l.libraryHasServer(group.key):
-			w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.nameTaken"), tagFaint)
-		default:
-			w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.hasSecrets"), tagWarn)
+		if !importable {
+			w.foundReason(c.Part("reason"), found.Reason)
+			return
+		}
+		if found.ValuesMissing {
+			w.tipTag(c.Part("missing"), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissing"),
+				i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissingTip"), tagWarn)
+		}
+		busy := l.busy("server:"+group.key) || l.busy(tabBusyKey(libraryServers))
+		if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, busy) {
+			c.After(func() { w.model.bringServer(source.agent, source.name) })
 		}
 	}
 	w.foundGroupRow(c, libraryServers, group.key, serverIcon(first.Transport), group.key, tags,
 		w.serverLine(first.Transport, first.Command, first.Args, first.URL), true, holders, importable, trailing, func() {
 			var keys rowkey.Keys
-			for _, held := range group.holders {
+			taken := importedCopies(group)
+			for i, held := range group.holders {
 				// An agent can hold two servers of one name, from its own file and from a CLI plugin.
 				base := held.agent.Agent + "\x00" + held.server.Origin + "\x00" + held.server.Provider
 				ui.Column(c.Key(keys.Next(base))).FillWidth().Children(func() {
 					w.rule(c)
-					w.foundServer(c, held.agent, held.server)
+					w.foundServer(c, held, importable && taken[i])
 				})
 			}
 		})
 }
 
-// foundServer is the row of a server an agent holds that the library does not.
-func (w *window) foundServer(c ui.C, agent agents.LibraryAgent, server agents.AgentServer) {
+// importedCopies are the places in a group of the copies an import from their agent takes: of each
+// agent's copies, its first own one, or else its first. Core takes the agent's own copy before one
+// a CLI plugin brings, so only the copy it takes offers the import.
+func importedCopies(group foundGroup[heldServer]) map[int]bool {
+	taken := map[int]bool{}
+	chosen := map[string]int{}
+	for i, held := range group.holders {
+		at, seen := chosen[held.agent.Agent]
+		own := held.server.Origin != agents.OriginAgent
+		if !seen || own && group.holders[at].server.Origin == agents.OriginAgent {
+			chosen[held.agent.Agent] = i
+		}
+	}
+	for _, i := range chosen {
+		taken[i] = true
+	}
+	return taken
+}
+
+// foundReason is why the library cannot take a found item in, as a tag: a name it holds already,
+// a full library, or, in its tooltip, any other code Core gives.
+func (w *window) foundReason(c ui.C, reason string) {
+	switch reason {
+	case "agentLibrary.serverExists":
+		w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.nameTaken"), tagFaint)
+	case "agentLibrary.libraryFull":
+		w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.found.libraryFull"), tagFaint)
+	default:
+		w.tipTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.found.notImportable"), w.failureText(reason), tagWarn)
+	}
+}
+
+// tipTag is a tag whose tooltip says more.
+func (w *window) tipTag(c ui.C, text, tip string, tone tagTone) {
+	w.rowTag(c, text, tone).Hit(ui.ID(c), tip).Tooltip(tip)
+}
+
+// foundServer is the row of one agent's copy of a server the library does not hold: which of the
+// group's distinct copies it is, whether it differs from the library's server of its name, and,
+// when importable, an import of this copy from its agent.
+func (w *window) foundServer(c ui.C, held heldServer, importable bool) {
 	l := &w.model.library
+	agent, server := held.agent, held.server
 	line := w.serverLine(server.Transport, server.Command, server.Args, server.URL)
 	w.foundRow(c, serverIcon(server.Transport), server.Name, line, true, agent, func() {
+		if held.group.Variants > 1 {
+			w.rowTag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.variant", map[string]string{"number": strconv.Itoa(held.copy.Variant + 1)}), tagFaint)
+		}
 		// The names of the variables and headers can be many and long: the tag counts them, and its
 		// tooltip names them.
 		if names := server.EnvironmentNames; len(names) > 0 {
 			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.envCountOne"),
 				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.envCount", map[string]string{"count": strconv.Itoa(len(names))}))
-			tip := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.env", map[string]string{"names": strings.Join(names, ", ")})
-			env := c.Part("env")
-			w.rowTag(env, text, tagFaint).Hit(ui.ID(env), tip).Tooltip(tip)
+			w.tipTag(c.Part("env"), text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.env", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)
 		}
 		if names := server.HeaderNames; len(names) > 0 {
 			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headersCountOne"),
 				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headersCount", map[string]string{"count": strconv.Itoa(len(names))}))
-			tip := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headers", map[string]string{"names": strings.Join(names, ", ")})
-			headers := c.Part("headers")
-			w.rowTag(headers, text, tagFaint).Hit(ui.ID(headers), tip).Tooltip(tip)
+			w.tipTag(c.Part("headers"), text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headers", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)
 		}
-		switch {
-		case len(server.EnvironmentNames) > 0 || len(server.HeaderNames) > 0:
-			w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.hasSecrets"), tagWarn)
-		case l.libraryHasServer(server.Name):
-			w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.nameTaken"), tagFaint)
-		default:
+		if held.copy.DiffersFromLibrary {
+			w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.differsFromLibrary"), tagWarn)
+		}
+		if importable {
 			if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction,
-				l.libraryFull(libraryServers) || l.busy("server:"+server.Name) || l.busy(tabBusyKey(libraryServers))) {
-				c.After(func() { w.model.bringServer(server) })
+				l.busy("server:"+server.Name) || l.busy(tabBusyKey(libraryServers))) {
+				c.After(func() { w.model.bringServer(agent.Agent, server.Name) })
 			}
 		}
 		if server.Origin == agents.OriginAgent {
@@ -387,7 +431,7 @@ func (w *window) foundHooks(c ui.C) {
 	}
 	names := make([]string, len(groups))
 	for i, group := range groups {
-		names[i] = group.holders[0].hook.Event
+		names[i] = w.hookEventText(group.holders[0].group.Event)
 	}
 	w.foundBanner(c.Part("found"), libraryHooks, names, func() {
 		for _, group := range groups {
@@ -402,19 +446,19 @@ func (w *window) foundHooks(c ui.C) {
 // foundHookGroup is the row of a hook by what it runs, and under it, when opened, each agent's copy.
 func (w *window) foundHookGroup(c ui.C, group foundGroup[heldHook]) {
 	l := &w.model.library
-	first := group.holders[0].hook
-	target, _ := l.hookImport(group)
+	first := group.holders[0].group
+	target, importable := l.hookImport(group)
 	holders := heldAgents(group, func(held heldHook) agents.LibraryAgent { return held.agent })
 	tags := func() {
-		w.hookTags(c, first.Matcher, first.TimeoutSeconds)
+		w.hookTags(c, first.Event, first.Matcher, first.TimeoutSeconds)
 		w.copiesTag(c, len(group.holders))
 	}
 	trailing := func() {
-		if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, l.libraryFull(libraryHooks) || l.busy(tabBusyKey(libraryHooks))) {
+		if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, !importable || l.busy(tabBusyKey(libraryHooks))) {
 			c.After(func() { w.model.bringHook(target) })
 		}
 	}
-	w.foundGroupRow(c, libraryHooks, group.key, icons.Webhook, first.Event, tags, w.homeText(first.Command), true, holders, true, trailing, func() {
+	w.foundGroupRow(c, libraryHooks, group.key, icons.Webhook, w.hookEventText(first.Event), tags, w.homeText(first.Command), true, holders, true, trailing, func() {
 		for _, held := range group.holders {
 			ui.Column(c.Key(held.agent.Agent + "\x00" + strconv.Itoa(held.at))).FillWidth().Children(func() {
 				w.rule(c)
@@ -428,7 +472,7 @@ func (w *window) foundHookGroup(c ui.C, group foundGroup[heldHook]) {
 func (w *window) foundHook(c ui.C, agent agents.LibraryAgent, hook agents.AgentHook) {
 	l := &w.model.library
 	w.foundRow(c, icons.Webhook, hook.Event, w.homeText(hook.Command), true, agent, func() {
-		w.hookTags(c, hook.Matcher, hook.TimeoutSeconds)
+		w.hookTags(c, hook.Event, hook.Matcher, hook.TimeoutSeconds)
 		if w.textButton(c.Part("bring"), i18n.Shared(w.lang, "desktop.aiWindow.library.bringIn"), gfx.Icon{}, buttonAction, l.libraryFull(libraryHooks) || l.busy(tabBusyKey(libraryHooks))) {
 			c.After(func() { w.model.bringHook(hook) })
 		}

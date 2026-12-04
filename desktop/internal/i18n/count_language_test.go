@@ -260,6 +260,10 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.aiWindow.providers.batch.removed":           true, // aiwindow/providers_pick.go: n == 1 -> batch.removedOne
 		"desktop.aiWindow.providers.batch.removeTitle":       true, // aiwindow/providers_pick.go: n == 1 -> batch.removeTitleOne
 		"desktop.aiWindow.usage.cardSamples":                 true, // aiwindow/usage_overview_view.go: n == 1 -> cardSamplesOne
+		"desktop.aiWindow.usage.heatTipDay":                  true, // aiwindow/usage_heat_view.go: tokens == 1 -> heatTipDayOne
+		"desktop.aiWindow.usage.tokensCount":                 true, // aiwindow/usage_ranks_view.go: n == 1 -> tokensCountOne
+		"desktop.aiWindow.agents.update.titleAll":            true, // aiwindow/cli_view.go: one item -> update.titleOne
+		"desktop.aiWindow.library.instructions.scope.many":   true, // aiwindow/library_view.go: only more than two agents
 		"desktop.branch.deleteManyFailed":                    true, // len(results) > 1
 		"desktop.branch.deleteManyTitle":                     true, // len(b.deleting) > 1
 		"desktop.branch.deletedMany":                         true, // len(results) > 1
@@ -291,8 +295,9 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"git.worktreesCount":                                 true, // worktree_messages.go: count == 1 -> git.worktreeCount
 
 		// Library batch bar: the removal titles have a singular key for one selected item; the
-		// copies tag is only shown for more than one copy.
+		// copies tag is only shown for more than one copy, the versions tag for more than one version.
 		"desktop.aiWindow.library.found.copies":                   true,
+		"desktop.aiWindow.library.found.variants":                 true,
 		"desktop.aiWindow.library.hooks.confirmRemoveManyTitle":   true,
 		"desktop.aiWindow.library.servers.confirmRemoveManyTitle": true,
 		"desktop.aiWindow.library.skills.confirmRemoveManyTitle":  true,

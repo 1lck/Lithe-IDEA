@@ -25,10 +25,13 @@ type Source interface {
 	ApplyLibrary(ctx context.Context, agent string, change agents.LibraryChange) (bool, error)
 	// ImportInstructions moves the user's own text in the agent's instruction file into the library.
 	ImportInstructions(ctx context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error)
+	// ImportItem copies the agent's item name of category, an MCP server with the values of its
+	// variables, into the library at revision, and answers the library's revision after it.
+	ImportItem(ctx context.Context, agent, category, name, revision string) (agents.ItemImported, error)
 	ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error)
 	RemoveSkill(ctx context.Context, name string) (uint64, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
-	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (bool, error)
+	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error)
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
 	// The answer says whether the agent stopped following the library's instructions.

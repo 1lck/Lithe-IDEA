@@ -1,6 +1,11 @@
 package agents
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+)
 
 // LibraryConfig is agentLibrary.configure's payload: a directory of the platform's application
 // data that Core owns for the library, the user's home, and the values of the catalog's
@@ -11,33 +16,268 @@ type LibraryConfig struct {
 	Environment map[string]string `json:"environment,omitempty"`
 }
 
-// Library is what the user keeps once and turns on for each agent. Core refuses fields it does
-// not know, so the host saves exactly what it read with its own edits.
+// Library is what the user keeps once and turns on for each agent. A save replaces the whole
+// library, and a list or field it leaves out is removed, so the host saves what it read with its own
+// edits: the lists and fields it does not edit (subagents, commands, rules and environment) are
+// kept as Core answered them and given back unchanged.
 type Library struct {
 	MCPServers   []LibraryServer     `json:"mcpServers"`
 	Hooks        []LibraryHook       `json:"hooks"`
 	Instructions LibraryInstructions `json:"instructions"`
+	rest         kept
 }
 
 // LibraryServer is an MCP server of the library. Transport is stdio (Command and Args) or http or
-// sse (URL). A server with environment variables or headers is never kept: their values are
-// secrets Lithe does not store.
+// sse (URL). The fields the host does not edit, among them the environment variables and headers,
+// whose values a read never gives, are kept as Core answered them: a save that names a variable
+// without its value keeps the value the library holds. RenamedFrom, only in a save, is the name the
+// server had in the library the save was read at, so a renamed server keeps its values.
 type LibraryServer struct {
-	Name      string   `json:"name"`
-	Transport string   `json:"transport"`
-	Command   string   `json:"command,omitempty"`
-	Args      []string `json:"args,omitempty"`
-	URL       string   `json:"url,omitempty"`
+	Name        string   `json:"name"`
+	Transport   string   `json:"transport"`
+	Command     string   `json:"command,omitempty"`
+	Args        []string `json:"args,omitempty"`
+	URL         string   `json:"url,omitempty"`
+	RenamedFrom string   `json:"renamedFrom,omitempty"`
+	rest        kept
 }
 
 // LibraryHook is a hook of the library with an ID the host chose: lowercase letters, digits and
-// "-", 1 to 64 bytes.
+// "-", 1 to 64 bytes. Event is a portable event (it holds a "-", see PortableHookEvent) with one of
+// its matchers or none, or an event as one CLI names it with that CLI's matcher. Name and
+// Description are the user's own words, which only the library keeps. The fields the host does not
+// edit are kept as Core answered them.
 type LibraryHook struct {
 	ID             string `json:"id"`
+	Name           string `json:"name,omitempty"`
+	Description    string `json:"description,omitempty"`
 	Event          string `json:"event"`
 	Matcher        string `json:"matcher,omitempty"`
 	Command        string `json:"command"`
 	TimeoutSeconds uint32 `json:"timeoutSeconds,omitempty"`
+	rest           kept
+}
+
+// PortableHookEvent is an event Core knows in every CLI, such as turn-end, with the matchers that
+// narrow it, as agentLibrary.read lists them for the host to offer.
+type PortableHookEvent struct {
+	Event    string   `json:"event"`
+	Matchers []string `json:"matchers"`
+}
+
+// PortableHook is the portable event and matcher an agent's hook is, by its plugin's declaration.
+type PortableHook struct {
+	Event   string `json:"event"`
+	Matcher string `json:"matcher,omitempty"`
+}
+
+// HookSupport is what an agent's plugin declares its CLI calls the portable events it runs: by
+// portable event, the CLI's event and, by portable matcher, the CLI's matcher.
+type HookSupport struct {
+	Events map[string]HookEventName `json:"events"`
+}
+
+// HookEventName is one portable event as a CLI names it.
+type HookEventName struct {
+	Event    string            `json:"event"`
+	Matchers map[string]string `json:"matchers,omitempty"`
+}
+
+// ItemDetail is what agentLibrary.read says of a library item for one agent beyond its state:
+// Reason, the code a put would be refused with.
+type ItemDetail struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+// LibraryStateDetails are the details of the library's items by agent, keyed like LibraryStates,
+// with an entry only where there is something to say.
+type LibraryStateDetails struct {
+	Hooks map[string]map[string]ItemDetail `json:"hooks"`
+}
+
+// FoundHook is one hook agents run that the library does not hold, once however many agents run
+// it, in the library's terms: a copy that is a portable event is grouped under it, so the same hook
+// in two CLIs that name its event differently is one group. Copies are where each agent holds it;
+// Importable says the library can take it in, and Reason why not.
+type FoundHook struct {
+	Event          string      `json:"event"`
+	Matcher        string      `json:"matcher,omitempty"`
+	Command        string      `json:"command"`
+	TimeoutSeconds uint32      `json:"timeoutSeconds,omitempty"`
+	Copies         []FoundCopy `json:"copies"`
+	Importable     bool        `json:"importable"`
+	Reason         string      `json:"reason,omitempty"`
+}
+
+// FoundCopy is one agent's copy of a found item: the agent key and the copy's place in its
+// entry's list of the category.
+type FoundCopy struct {
+	Agent string `json:"agent"`
+	Index int    `json:"index"`
+}
+
+// FoundServer is one MCP server agents hold that the library does not, by name, however many
+// agents hold it. Copies are where each agent holds it, Variants how many of them differ, and
+// InLibrary whether the library holds a server of the name, which every copy then differs from.
+// Importable says Core can take the group in, from the agent ImportFrom, or Reason why not;
+// ValuesMissing says the copy an import takes lacks the value of a variable.
+type FoundServer struct {
+	Name          string            `json:"name"`
+	Copies        []FoundServerCopy `json:"copies"`
+	Variants      int               `json:"variants"`
+	InLibrary     bool              `json:"inLibrary"`
+	Importable    bool              `json:"importable"`
+	ImportFrom    string            `json:"importFrom,omitempty"`
+	ValuesMissing bool              `json:"valuesMissing,omitempty"`
+	Reason        string            `json:"reason,omitempty"`
+}
+
+// FoundServerCopy is one agent's copy of a found server: its place among the agent's servers, the
+// number of its distinct copy in the group, and, when the library holds a server of the name,
+// whether it differs from it.
+type FoundServerCopy struct {
+	Agent              string `json:"agent"`
+	Index              int    `json:"index"`
+	Variant            int    `json:"variant"`
+	DiffersFromLibrary bool   `json:"differsFromLibrary,omitempty"`
+}
+
+// LibraryFound is what agents hold outside the library, as agentLibrary.read groups it.
+type LibraryFound struct {
+	MCPServers []FoundServer `json:"mcpServers"`
+	Hooks      []FoundHook   `json:"hooks"`
+}
+
+// The keys of a server that only one kind of transport takes: Core refuses environment variables
+// on a server that is not stdio and headers on one that is.
+const (
+	serverEnvironment = "environment"
+	serverHeaders     = "headers"
+)
+
+// Edit is the server as the host edited it: edit's name, transport, command, arguments and URL,
+// with every other field s holds kept. A server that changes its name is saved with RenamedFrom, so
+// Core keeps the values of its variables. One that moves between stdio and http or sse drops the
+// variables its new transport cannot take: the environment for http and sse, the headers for stdio.
+func (s LibraryServer) Edit(edit LibraryServer) LibraryServer {
+	edit.rest = s.rest.copy()
+	if edit.Name != s.Name {
+		edit.RenamedFrom = s.Name
+	}
+	if edit.Transport == "stdio" {
+		delete(edit.rest, serverHeaders)
+	} else {
+		delete(edit.rest, serverEnvironment)
+	}
+	return edit
+}
+
+// Edit is the hook as the host edited it: edit's event, matcher, command and timeout, with every
+// other field h holds kept.
+func (h LibraryHook) Edit(edit LibraryHook) LibraryHook {
+	edit.rest = h.rest.copy()
+	return edit
+}
+
+// kept are the keys of a library object the host does not edit, as Core answered them.
+type kept map[string]json.RawMessage
+
+func (k kept) copy() kept {
+	if len(k) == 0 {
+		return nil
+	}
+	out := make(kept, len(k))
+	for key, value := range k {
+		out[key] = value
+	}
+	return out
+}
+
+// decodeKeeping decodes data into fields, a pointer to a struct, and answers the keys of data that
+// no field of the struct names.
+func decodeKeeping(data []byte, fields any) (kept, error) {
+	if err := json.Unmarshal(data, fields); err != nil {
+		return nil, err
+	}
+	var all kept
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	t := reflect.TypeOf(fields).Elem()
+	for i := 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		delete(all, name)
+	}
+	if len(all) == 0 {
+		return nil, nil
+	}
+	return all, nil
+}
+
+// encodeKeeping encodes fields with the kept keys that the fields do not write.
+func encodeKeeping(fields any, rest kept) ([]byte, error) {
+	data, err := json.Marshal(fields)
+	if err != nil || len(rest) == 0 {
+		return data, err
+	}
+	var all kept
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	for key, value := range rest {
+		if _, ok := all[key]; !ok {
+			all[key] = value
+		}
+	}
+	return json.Marshal(all)
+}
+
+type libraryFields Library
+
+func (l *Library) UnmarshalJSON(data []byte) error {
+	var fields libraryFields
+	rest, err := decodeKeeping(data, &fields)
+	if err == nil {
+		*l = Library(fields)
+		l.rest = rest
+	}
+	return err
+}
+
+func (l Library) MarshalJSON() ([]byte, error) {
+	return encodeKeeping(libraryFields(l), l.rest)
+}
+
+type serverFields LibraryServer
+
+func (s *LibraryServer) UnmarshalJSON(data []byte) error {
+	var fields serverFields
+	rest, err := decodeKeeping(data, &fields)
+	if err == nil {
+		*s = LibraryServer(fields)
+		s.rest = rest
+	}
+	return err
+}
+
+func (s LibraryServer) MarshalJSON() ([]byte, error) {
+	return encodeKeeping(serverFields(s), s.rest)
+}
+
+type hookFields LibraryHook
+
+func (h *LibraryHook) UnmarshalJSON(data []byte) error {
+	var fields hookFields
+	rest, err := decodeKeeping(data, &fields)
+	if err == nil {
+		*h = LibraryHook(fields)
+		h.rest = rest
+	}
+	return err
+}
+
+func (h LibraryHook) MarshalJSON() ([]byte, error) {
+	return encodeKeeping(hookFields(h), h.rest)
 }
 
 // LibraryInstructions are the shared instruction sets and, by agent key (<pluginID>/<agentID>),
@@ -77,14 +317,18 @@ const (
 	ItemUnsupported = "unsupported"
 )
 
-// LibraryView is agentLibrary.read's answer: the library at Revision, its skills, each item's
-// state by agent key, and each agent that declares configuration with what its files hold.
+// LibraryView is agentLibrary.read's answer: the library at Revision, the portable hook events,
+// its skills, each item's state by agent key and what Core says of it, what agents hold outside the
+// library, and each agent that declares configuration with what its files hold.
 type LibraryView struct {
-	Revision string         `json:"revision"`
-	Library  Library        `json:"library"`
-	Skills   []LibrarySkill `json:"skills"`
-	States   LibraryStates  `json:"states"`
-	Agents   []LibraryAgent `json:"agents"`
+	Revision           string              `json:"revision"`
+	Library            Library             `json:"library"`
+	PortableHookEvents []PortableHookEvent `json:"portableHookEvents"`
+	Skills             []LibrarySkill      `json:"skills"`
+	States             LibraryStates       `json:"states"`
+	StateDetails       LibraryStateDetails `json:"stateDetails"`
+	Found              LibraryFound        `json:"found"`
+	Agents             []LibraryAgent      `json:"agents"`
 	// Matches are the items a filtered read kept, in the order it asked for; nil for a read
 	// without filters.
 	Matches *LibraryMatches `json:"matches,omitempty"`
@@ -150,6 +394,7 @@ type LibraryAgent struct {
 	Icon           *AgentIcon               `json:"icon,omitempty"`
 	MayConfigure   bool                     `json:"mayConfigure"`
 	Editable       bool                     `json:"editable"`
+	HookSupport    *HookSupport             `json:"hookSupport,omitempty"`
 	Backup         *ConfigBackup            `json:"backup,omitempty"`
 	Instructions   *AgentInstructionsFile   `json:"instructions,omitempty"`
 	Skills         *AgentSkills             `json:"skills,omitempty"`
@@ -252,15 +497,17 @@ type AgentServer struct {
 	InLibrary        bool     `json:"inLibrary"`
 }
 
-// AgentHook is a hook the agent's configuration holds.
+// AgentHook is a hook the agent's configuration holds, in its CLI's terms; Portable is the portable
+// event and matcher it is, when its plugin declares them.
 type AgentHook struct {
-	Event          string `json:"event"`
-	Matcher        string `json:"matcher,omitempty"`
-	Command        string `json:"command"`
-	TimeoutSeconds uint32 `json:"timeoutSeconds,omitempty"`
-	Origin         string `json:"origin"`
-	Provider       string `json:"provider,omitempty"`
-	InLibrary      bool   `json:"inLibrary"`
+	Event          string        `json:"event"`
+	Matcher        string        `json:"matcher,omitempty"`
+	Command        string        `json:"command"`
+	TimeoutSeconds uint32        `json:"timeoutSeconds,omitempty"`
+	Origin         string        `json:"origin"`
+	Provider       string        `json:"provider,omitempty"`
+	InLibrary      bool          `json:"inLibrary"`
+	Portable       *PortableHook `json:"portable,omitempty"`
 }
 
 // ProvidedSkill is a skill the CLI installed itself, which Lithe only shows.
@@ -285,8 +532,9 @@ const (
 
 // LibraryChange is one change to one agent's configuration. Category is mcpServers or hooks
 // (Op put or remove), skills (link or unlink) or instructions (write; ImportInstructions makes
-// the import). Name names the server or skill, ID the library hook to put, Hook the agent's hook
-// to remove; Replace writes instructions over a block Lithe did not write.
+// the import). Name names the server or skill. ID names the library hook to put, or to remove as
+// its put wrote it, which Core translates for the agent; Hook names a hook to remove as the agent's
+// entry holds it, in its CLI's terms. Replace writes instructions over a block Lithe did not write.
 type LibraryChange struct {
 	Category string    `json:"category"`
 	Op       string    `json:"op"`
@@ -294,6 +542,7 @@ type LibraryChange struct {
 	ID       string    `json:"id,omitempty"`
 	Hook     *HookSpec `json:"hook,omitempty"`
 	Replace  bool      `json:"replace,omitempty"`
+	Revision string    `json:"revision,omitempty"`
 }
 
 // HookSpec names a hook by what it runs, as an agent's configuration holds it.
@@ -350,6 +599,24 @@ func (c *Client) ApplyLibrary(ctx context.Context, agent string, change LibraryC
 	}
 	err := c.core.Execute(ctx, "agentLibrary.apply", map[string]any{"agent": agent, "change": change}, &out)
 	return out.Changed, err
+}
+
+// ItemImported is what an import of an agent's item did: Changed says the library took it, and
+// Revision is the library's revision after it, which the next change of the library names.
+type ItemImported struct {
+	Changed  bool   `json:"changed"`
+	Revision string `json:"revision"`
+}
+
+// ImportItem copies the agent's item name of category (an MCP server, with the values of its
+// variables) into the library at revision, the revision the host last read; the agent's files
+// stay as they are. Core refuses with agentLibrary.revisionChanged when the library moved on, and
+// agentLibrary.serverExists when it holds an item of the name.
+func (c *Client) ImportItem(ctx context.Context, agent, category, name, revision string) (ItemImported, error) {
+	var out ItemImported
+	change := LibraryChange{Category: category, Op: "import", Name: name, Revision: revision}
+	err := c.core.Execute(ctx, "agentLibrary.apply", map[string]any{"agent": agent, "change": change}, &out)
+	return out, err
 }
 
 // ImportSkill copies a skill into the library.

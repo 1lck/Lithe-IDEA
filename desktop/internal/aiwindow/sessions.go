@@ -130,8 +130,7 @@ func (m *Model) reloadSessions() {
 		}
 		s.list = list
 		s.folders = folders(list)
-		// A jump from Usage may already have opened the requested folder while the list loaded.
-		if first && s.open == nil {
+		if first {
 			m.openLatestFolder()
 		}
 		for cwd, folder := range s.open {
@@ -255,8 +254,12 @@ func (m *Model) toggleFolder(cwd string) {
 
 // openLatestFolder opens the folder of the latest session, the one the user most likely came
 // for, when the list first shows: the others stay folded so a long list stays short. The folder of
-// sessions that ran in no directory is not one, since it has no pages to read.
+// sessions that ran in no directory is not one, since it has no pages to read. A folder opened
+// before the list came, as a session shown from the Usage page opens its own, stays the only one.
 func (m *Model) openLatestFolder() {
+	if len(m.sessions.open) > 0 {
+		return
+	}
 	for _, folder := range m.sessions.folders {
 		if folder.cwd != "" {
 			m.toggleFolder(folder.cwd)

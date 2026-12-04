@@ -40,6 +40,8 @@ const (
 	maxExtraBytes      = 64 << 10
 	maxHookTimeout     = 86_400
 	maxEventBytes      = 64
+	maxHookNameRunes   = 128
+	maxDescriptionRune = 1024
 )
 
 // The transports of a library server, in the order the dialog offers them.
@@ -132,6 +134,7 @@ type serverDialog struct {
 type hookDialog struct {
 	open                             bool
 	editing                          string
+	name, description                string
 	event, matcher, command, timeout string
 	problem                          string
 }
@@ -620,11 +623,10 @@ func (l *libraryModel) itemChange(category itemCategory, name string, put bool) 
 		if put {
 			return agents.LibraryChange{Category: "hooks", Op: "put", ID: name}, true
 		}
-		hook, ok := l.libraryHook(name)
-		if !ok {
+		if _, ok := l.libraryHook(name); !ok {
 			return agents.LibraryChange{}, false
 		}
-		return agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}, true
+		return removeHookChange(name), true
 	}
 	change := agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}
 	if put {
@@ -665,16 +667,16 @@ func (m *Model) ask(title, text, action string, run func()) {
 }
 
 // savedLibrary is a copy of the library last read that a change edits and saves: its lists are
-// its own, and none is nil, as Core expects.
+// its own, and none is nil, as Core expects. What the window does not edit stays as it was read, so
+// the save keeps it.
 func (l *libraryModel) savedLibrary() agents.Library {
 	saved := l.view.Library
-	library := agents.Library{
-		MCPServers: append([]agents.LibraryServer{}, saved.MCPServers...),
-		Hooks:      append([]agents.LibraryHook{}, saved.Hooks...),
-		Instructions: agents.LibraryInstructions{
-			Sets:   append([]agents.InstructionSet{}, saved.Instructions.Sets...),
-			Agents: make(map[string]agents.AgentInstructions, len(saved.Instructions.Agents)),
-		},
+	library := saved
+	library.MCPServers = append([]agents.LibraryServer{}, saved.MCPServers...)
+	library.Hooks = append([]agents.LibraryHook{}, saved.Hooks...)
+	library.Instructions = agents.LibraryInstructions{
+		Sets:   append([]agents.InstructionSet{}, saved.Instructions.Sets...),
+		Agents: make(map[string]agents.AgentInstructions, len(saved.Instructions.Agents)),
 	}
 	for key, settings := range saved.Instructions.Agents {
 		library.Instructions.Agents[key] = settings
@@ -1009,6 +1011,7 @@ func (m *Model) saveServer() {
 		return
 	}
 	if at >= 0 {
+		server = library.MCPServers[at].Edit(server)
 		library.MCPServers[at] = server
 	} else {
 		library.MCPServers = append(library.MCPServers, server)
@@ -1099,43 +1102,33 @@ func (m *Model) removeServers(names []string, action string) {
 	})
 }
 
-// bringServer copies a server an agent has into the library.
-func (m *Model) bringServer(found agents.AgentServer) {
-	m.bringServers([]agents.AgentServer{found}, "aiWindow.library.mcpServers.bringIn")
+// bringServer copies the agent's server of name into the library, values included.
+func (m *Model) bringServer(agent, name string) {
+	m.bringServers([]serverSource{{agent, name}}, "aiWindow.library.mcpServers.bringIn")
 }
 
-// bringServers copies the servers agents have into the library, which one save does for all of
-// them. A name the library already holds is left out. action is what the host's log records.
-func (m *Model) bringServers(found []agents.AgentServer, action string) {
+// bringServers has Core copy the agents' servers into the library, values included, one after the
+// other: each import names the revision the one before it left, and the first failure stops the
+// rest. action is what the host's log records.
+func (m *Model) bringServers(found []serverSource, action string) {
 	l := &m.library
-	library := l.savedLibrary()
-	taken := make(map[string]bool, len(library.MCPServers))
-	for _, server := range library.MCPServers {
-		taken[server.Name] = true
+	if len(found) == 0 {
+		return
 	}
-	var items []string
+	items := []string{tabBusyKey(libraryServers)}
 	for _, server := range found {
-		if taken[server.Name] {
-			continue
-		}
-		taken[server.Name] = true
-		items = append(items, "server:"+server.Name)
-		library.MCPServers = append(library.MCPServers, agents.LibraryServer{
-			Name: server.Name, Transport: server.Transport, Command: server.Command, Args: server.Args, URL: server.URL,
-		})
+		items = append(items, "server:"+server.name)
 	}
-	if len(items) == 0 {
-		return
-	}
-	if len(library.MCPServers) > maxLibraryItems {
-		l.notice = "agentLibrary.invalidLibrary"
-		return
-	}
-	items = append(items, tabBusyKey(libraryServers))
 	revision := l.view.Revision
-	m.change("agentLibrary.save", items, func(ctx context.Context, source Source) error {
-		_, err := source.SaveLibrary(ctx, revision, library)
-		return err
+	m.change("agentLibrary.apply", items, func(ctx context.Context, source Source) error {
+		for _, server := range found {
+			imported, err := source.ImportItem(ctx, server.agent, "mcpServers", server.name, revision)
+			if err != nil {
+				return err
+			}
+			revision = imported.Revision
+		}
+		return nil
 	}, func(err error) {
 		if err == nil {
 			m.record(action)
@@ -1153,6 +1146,7 @@ func (m *Model) openHook(id string) {
 		if hook.ID != id {
 			continue
 		}
+		d.name, d.description = hook.Name, hook.Description
 		d.event, d.matcher, d.command = hook.Event, hook.Matcher, hook.Command
 		if hook.TimeoutSeconds > 0 {
 			d.timeout = strconv.FormatUint(uint64(hook.TimeoutSeconds), 10)
@@ -1162,9 +1156,23 @@ func (m *Model) openHook(id string) {
 }
 
 // libraryHook is the hook the dialog describes with id, or the i18n key of why it is not one.
-func (d *hookDialog) libraryHook(id string) (agents.LibraryHook, string) {
-	hook := agents.LibraryHook{ID: id, Event: strings.TrimSpace(d.event), Matcher: strings.TrimSpace(d.matcher), Command: strings.TrimSpace(d.command)}
-	if !validEvent(hook.Event) {
+// A portable event takes only the matchers portable lists for it, or none.
+func (d *hookDialog) libraryHook(id string, portable []agents.PortableHookEvent) (agents.LibraryHook, string) {
+	hook := agents.LibraryHook{
+		ID: id, Name: strings.TrimSpace(d.name), Description: strings.TrimSpace(d.description),
+		Event: strings.TrimSpace(d.event), Matcher: strings.TrimSpace(d.matcher), Command: strings.TrimSpace(d.command),
+	}
+	if !validHookName(hook.Name) {
+		return hook, "desktop.aiWindow.library.problem.hookName"
+	}
+	if utf8.RuneCountInString(hook.Description) > maxDescriptionRune || strings.ContainsRune(hook.Description, 0) {
+		return hook, "desktop.aiWindow.library.problem.description"
+	}
+	if event, ok := portableEvent(portable, hook.Event); ok {
+		if hook.Matcher != "" && !slices.Contains(event.Matchers, hook.Matcher) {
+			return hook, "desktop.aiWindow.library.problem.matcher"
+		}
+	} else if !validEvent(hook.Event) {
 		return hook, "desktop.aiWindow.library.problem.event"
 	}
 	if hook.Command == "" {
@@ -1183,9 +1191,32 @@ func (d *hookDialog) libraryHook(id string) (agents.LibraryHook, string) {
 	return hook, ""
 }
 
-// hookSpec names a library hook as an agent's configuration holds it.
-func hookSpec(hook agents.LibraryHook) *agents.HookSpec {
-	return &agents.HookSpec{Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds}
+// writtenSame says two library hooks write the same into an agent: the same event, matcher,
+// command and timeout. Their names and descriptions stay in the library.
+func writtenSame(a, b agents.LibraryHook) bool {
+	return a.Event == b.Event && a.Matcher == b.Matcher && a.Command == b.Command && a.TimeoutSeconds == b.TimeoutSeconds
+}
+
+// removeHookChange takes the library's hook of id out of an agent as its put wrote it there: Core
+// translates a portable event into the agent's CLI's terms.
+func removeHookChange(id string) agents.LibraryChange {
+	return agents.LibraryChange{Category: "hooks", Op: "remove", ID: id}
+}
+
+// portableEvent is the portable event of name, and whether name is one.
+func portableEvent(portable []agents.PortableHookEvent, name string) (agents.PortableHookEvent, bool) {
+	for _, event := range portable {
+		if event.Event == name {
+			return event, true
+		}
+	}
+	return agents.PortableHookEvent{}, false
+}
+
+// validHookName says name is a hook's name Core takes: none, or 1 to 128 characters without a
+// control character; the dialog trims the spaces at its ends.
+func validHookName(name string) bool {
+	return utf8.RuneCountInString(name) <= maxHookNameRunes && strings.IndexFunc(name, unicode.IsControl) < 0
 }
 
 // libraryHook is the library's hook of id, and whether there is one.
@@ -1216,7 +1247,7 @@ func (m *Model) saveHook() {
 	if id == "" {
 		id = newID("hook", l.hookIDs())
 	}
-	hook, problem := d.libraryHook(id)
+	hook, problem := d.libraryHook(id, l.view.PortableHookEvents)
 	library := l.savedLibrary()
 	at := -1
 	for i, other := range library.Hooks {
@@ -1230,9 +1261,13 @@ func (m *Model) saveHook() {
 	if d.problem = problem; problem != "" {
 		return
 	}
-	var old *agents.HookSpec
+	// An edit that changes what the hook writes takes the old one out of the agents that run it
+	// before the save, while Core still translates it as it was written, and puts the new one in
+	// after. A save that fails then puts the old one back, which the library still holds.
+	rewrite := false
 	if at >= 0 {
-		old = hookSpec(library.Hooks[at])
+		rewrite = !writtenSame(library.Hooks[at], hook)
+		hook = library.Hooks[at].Edit(hook)
 		library.Hooks[at] = hook
 	} else {
 		library.Hooks = append(library.Hooks, hook)
@@ -1240,17 +1275,24 @@ func (m *Model) saveHook() {
 	on := agentsWith(l.view.States.Hooks[id], agents.ItemOn)
 	revision := l.view.Revision
 	d.open = false
+	put := agents.LibraryChange{Category: "hooks", Op: "put", ID: id}
 	m.change("agentLibrary.save", []string{"hook:" + id}, func(ctx context.Context, source Source) error {
+		var taken []string
+		if rewrite {
+			for _, key := range on {
+				if _, err := source.ApplyLibrary(ctx, key, removeHookChange(id)); err != nil {
+					putBack(ctx, source, taken, put)
+					return err
+				}
+				taken = append(taken, key)
+			}
+		}
 		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
+			putBack(ctx, source, taken, put)
 			return err
 		}
 		for _, key := range on {
-			if old != nil && *old != *hookSpec(hook) {
-				if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "hooks", Op: "remove", Hook: old}); err != nil {
-					return err
-				}
-			}
-			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "hooks", Op: "put", ID: id}); err != nil {
+			if _, err := source.ApplyLibrary(ctx, key, put); err != nil {
 				return err
 			}
 		}
@@ -1261,6 +1303,15 @@ func (m *Model) saveHook() {
 			m.savedToast()
 		}
 	})
+}
+
+// putBack puts a library hook back into the agents an edit took it out of, after the edit failed.
+// The edit's error is the one shown: a put that fails too leaves the agent's switch off, which the
+// read that follows shows.
+func putBack(ctx context.Context, source Source, keys []string, put agents.LibraryChange) {
+	for _, key := range keys {
+		_, _ = source.ApplyLibrary(ctx, key, put)
+	}
 }
 
 // removeHook takes the library's hook of id out of the agents that run it, then out of the
@@ -1278,14 +1329,13 @@ func (m *Model) removeHooks(ids []string, action string) {
 	var items []string
 	var removals []agentChange
 	for _, id := range ids {
-		hook, ok := l.libraryHook(id)
-		if !ok {
+		if _, ok := l.libraryHook(id); !ok {
 			continue
 		}
 		gone[id] = true
 		items = append(items, "hook:"+id)
 		for _, key := range agentsWith(l.view.States.Hooks[id], agents.ItemOn) {
-			removals = append(removals, agentChange{agent: key, change: agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}})
+			removals = append(removals, agentChange{agent: key, change: removeHookChange(id)})
 		}
 	}
 	if len(items) == 0 {
@@ -1321,8 +1371,8 @@ func (m *Model) removeHooks(ids []string, action string) {
 func (m *Model) toggleHook(id, agent, state string) {
 	switch state {
 	case agents.ItemOn:
-		if hook, ok := m.library.libraryHook(id); ok {
-			m.apply(agent, "hook:"+id, agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)})
+		if _, ok := m.library.libraryHook(id); ok {
+			m.apply(agent, "hook:"+id, removeHookChange(id))
 		}
 	case agents.ItemOff:
 		m.apply(agent, "hook:"+id, agents.LibraryChange{Category: "hooks", Op: "put", ID: id})
@@ -1334,8 +1384,9 @@ func (m *Model) bringHook(found agents.AgentHook) {
 	m.bringHooks([]agents.AgentHook{found}, "aiWindow.library.hooks.bringIn")
 }
 
-// bringHooks copies the hooks agents run into the library, which one save does for all of them.
-// action is what the host's log records.
+// bringHooks copies the hooks agents run into the library, which one save does for all of them: a
+// hook that is a portable event goes in as that event, so that it can be put into every agent that
+// runs it. action is what the host's log records.
 func (m *Model) bringHooks(found []agents.AgentHook, action string) {
 	l := &m.library
 	if len(found) == 0 {
@@ -1352,8 +1403,12 @@ func (m *Model) bringHooks(found []agents.AgentHook, action string) {
 		id := newID("hook", taken)
 		taken[id] = true
 		items = append(items, "hook:"+id)
+		event, matcher := hook.Event, hook.Matcher
+		if hook.Portable != nil {
+			event, matcher = hook.Portable.Event, hook.Portable.Matcher
+		}
 		library.Hooks = append(library.Hooks, agents.LibraryHook{
-			ID: id, Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds,
+			ID: id, Event: event, Matcher: matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds,
 		})
 	}
 	items = append(items, tabBusyKey(libraryHooks))

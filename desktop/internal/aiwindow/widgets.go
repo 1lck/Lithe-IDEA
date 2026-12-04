@@ -326,6 +326,10 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.notEditable")
 	case "agentLibrary.unsupportedEvent":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.unsupportedEvent")
+	case "agentLibrary.hooksNotDeclared":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.hooksNotDeclared")
+	case "agentLibrary.unsupportedMatcher":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.unsupportedMatcher")
 	case "agentLibrary.invalidLibrary":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidLibrary")
 	case "agentLibrary.instructionsOff":

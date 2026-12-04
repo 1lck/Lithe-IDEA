@@ -272,11 +272,22 @@ func awaitRunConfigsAfter(t *testing.T, h *harness, p *project, since uint64) {
 	})
 }
 
-// shows reports whether a label in the current frame contains value.
+// shows reports whether a label in the current frame contains value, or the lines of a wrapped
+// text do: a toast's title that is wider than the toast wraps into one label per line, each set
+// under the one before at the same left edge.
 func (h *harness) shows(value string) bool {
-	for _, label := range h.driver.Snapshot().Labels {
+	labels := h.driver.Snapshot().Labels
+	for i, label := range labels {
 		if strings.Contains(label.Value, value) {
 			return true
+		}
+		joined, spaced := label.Value, label.Value
+		for j := i + 1; j < len(labels) && labels[j].Bounds.X == labels[j-1].Bounds.X && labels[j].Bounds.Y > labels[j-1].Bounds.Y; j++ {
+			joined += labels[j].Value
+			spaced += " " + labels[j].Value
+			if strings.Contains(joined, value) || strings.Contains(spaced, value) {
+				return true
+			}
 		}
 	}
 	return false

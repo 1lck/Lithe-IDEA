@@ -188,11 +188,14 @@ func (p *providersModel) toggleProvider(key string) {
 // configuration before is kept. A failure shows its code over the page.
 func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) {
 	p := &m.providers
+	var applied agents.ProvidersApplied
 	p.run(m, item, "agentProviders.apply", func(ctx context.Context, source Source) error {
-		_, err := source.ApplyProviders(ctx, agent, change)
+		var err error
+		applied, err = source.ApplyProviders(ctx, agent, change)
 		return err
 	}, func() {
 		m.record("aiWindow.providers." + change.Op)
+		m.showReplaced(agent, applied.Replaced)
 		title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)})
 		if m.hasBackup(agent) {
 			m.written(title)
@@ -203,6 +206,34 @@ func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) 
 		}
 		p.toasts[agent] = title
 	})
+}
+
+// showReplaced says in a toast the effort or the speed, or both in one, that Core changed along with
+// a change of the agent's model, because the new model does not take the ones in use: from the one
+// in use to the new model's default, by the names the agent gives them.
+func (m *Model) showReplaced(agent string, replaced *agents.ProvidersReplaced) {
+	if replaced == nil {
+		return
+	}
+	owner, _ := m.providers.providersAgent(agent)
+	lang, name := m.lang(), m.agentName(agent)
+	if effort, speed := replaced.Effort, replaced.Speed; effort != nil && speed != nil {
+		m.toaster.Show(i18n.SharedFormat(lang, "desktop.aiWindow.providers.replaced.both", map[string]string{
+			"agent": name, "effortFrom": optionName(owner.Efforts, effort.From), "effortTo": optionName(owner.Efforts, effort.To),
+			"speedFrom": optionName(owner.Speeds, speed.From), "speedTo": optionName(owner.Speeds, speed.To),
+		}), "", ui.ToastInfo)
+		return
+	}
+	if value := replaced.Effort; value != nil {
+		m.toaster.Show(i18n.SharedFormat(lang, "desktop.aiWindow.providers.replaced.effort", map[string]string{
+			"agent": name, "from": optionName(owner.Efforts, value.From), "to": optionName(owner.Efforts, value.To),
+		}), "", ui.ToastInfo)
+	}
+	if value := replaced.Speed; value != nil {
+		m.toaster.Show(i18n.SharedFormat(lang, "desktop.aiWindow.providers.replaced.speed", map[string]string{
+			"agent": name, "from": optionName(owner.Speeds, value.From), "to": optionName(owner.Speeds, value.To),
+		}), "", ui.ToastInfo)
+	}
 }
 
 // askRestoreConfiguration asks before it puts back the files Core backed up before Lithe changed
@@ -440,8 +471,8 @@ func (m *Model) openValue(agent, op string) {
 }
 
 // saveValue sets the model, the effort, the speed, the provider or the profile the value dialog holds.
-// A new model is sent with the effort and speed it takes where the ones in use are not among them
-// (see carriedOptions).
+// A new model goes alone: Core gives it the default effort and speed it takes where the ones in use
+// are not among them, and the toasts of showReplaced say so.
 func (m *Model) saveValue() {
 	d := &m.providers.pick
 	value := strings.TrimSpace(d.value)
@@ -453,9 +484,6 @@ func (m *Model) saveValue() {
 			return
 		}
 		change.Model = value
-		if owner, ok := m.providers.providersAgent(d.agent); ok {
-			change.Effort, change.Speed = carriedOptions(owner, value)
-		}
 	case agents.ProviderOpSetEffort, agents.ProviderOpSetSpeed:
 		if !isValueName(value) {
 			d.problem = "desktop.aiWindow.providers.problem.choose"

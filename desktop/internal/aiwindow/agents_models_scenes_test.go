@@ -102,5 +102,13 @@ func modelScenes() []pageScenario {
 			catalog(m)
 			m.toggleAgentDetail(alphaKey)
 		}},
+		// A change of the model that Core answered with the effort and the speed it replaced.
+		{id: "models-replaced", page: PageAgents, setUp: func(m *Model) {
+			catalog(m)
+			m.showReplaced(alphaKey, &agents.ProvidersReplaced{
+				Effort: &agents.OptionReplaced{From: "max", To: "high"},
+				Speed:  &agents.OptionReplaced{From: "fast", To: "standard"},
+			})
+		}},
 	}
 }

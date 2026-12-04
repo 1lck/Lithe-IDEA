@@ -186,39 +186,6 @@ func optionSpec(owner agents.ProvidersAgent, op string) agentFieldSpec {
 	return spec
 }
 
-// carriedOptions are the effort and the speed a change of the model to id carries, for the new model
-// to take them: where the one in use is not among those the new model lists, the new model's own
-// default, so that Core does not refuse the pair. Nothing is carried for a kind the agent has no
-// change for, for a model the plugin does not list, for a model that lists none of the kind, for a
-// value that follows the model (the default layer) or is set by the environment, and when the new
-// model names no default; Core then decides, and its refusal is shown.
-func carriedOptions(owner agents.ProvidersAgent, id string) (effort, speed string) {
-	next, ok := listedModel(owner, id)
-	if !ok {
-		return "", ""
-	}
-	if owner.Supports(agents.ProviderOpSetEffort) {
-		effort = carriedOption(owner.Effort, next.Efforts, next.DefaultEffort)
-	}
-	if owner.Supports(agents.ProviderOpSetSpeed) {
-		speed = carriedOption(owner.Speed, next.Speeds, next.DefaultSpeed)
-	}
-	return effort, speed
-}
-
-// carriedOption is fallback when the value in use is one the new model does not take, else empty.
-func carriedOption(current *agents.CurrentOption, takes []string, fallback string) string {
-	switch {
-	case current == nil || len(takes) == 0 || slices.Contains(takes, current.ID):
-		return ""
-	case current.Source != nil && (current.Source.Layer == agents.LayerDefault || current.Source.Layer == agents.LayerEnvironment):
-		return ""
-	case !slices.Contains(takes, fallback):
-		return ""
-	}
-	return fallback
-}
-
 // modelsDialog is the dialog that shows or hides the models of one agent in Lithe's pickers.
 type modelsDialog struct {
 	open  bool

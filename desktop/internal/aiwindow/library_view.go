@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -326,7 +327,8 @@ func chipShown(category itemCategory, agent agents.LibraryAgent) bool {
 }
 
 // chipTip is what an agent's switch says in its tooltip, and whether a click changes something.
-func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state string) (string, bool) {
+// reason is the code Core gives for an item the agent cannot take, which a hook's tip says in words.
+func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state, reason string) (string, bool) {
 	name := w.libraryName(agent)
 	unread := agent.ReadError != "" || (category == categorySkills && agent.Skills != nil && agent.Skills.Error != "")
 	known := state == agents.ItemOn || state == agents.ItemOff || state == agents.ItemConflict || state == agents.ItemUnsupported
@@ -343,6 +345,10 @@ func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverConflict", map[string]string{"agent": name}), true
 	case state == agents.ItemConflict:
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.skillConflict", map[string]string{"agent": name}), false
+	case category == categoryHooks && reason == "agentLibrary.hooksNotDeclared":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.hookNotDeclared", map[string]string{"agent": name}), false
+	case category == categoryHooks && reason == "agentLibrary.unsupportedMatcher":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.hookUnsupportedMatcher", map[string]string{"agent": name}), false
 	case category == categoryHooks:
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.hookUnsupported", map[string]string{"agent": name}), false
 	}
@@ -1119,10 +1125,13 @@ func (w *window) hooksTab(c ui.C) {
 	w.foundHooks(c)
 }
 
-// hookTags are the tags after a hook's event: its matcher and its timeout.
-func (w *window) hookTags(c ui.C, matcher string, timeoutSeconds uint32) {
-	if matcher != "" {
-		w.rowCodeTag(c, matcher, tagPlain)
+// hookTags are the tags after a hook's event: its matcher, a portable one in words, and its
+// timeout.
+func (w *window) hookTags(c ui.C, event, matcher string, timeoutSeconds uint32) {
+	if text, portable := w.hookMatcherText(event, matcher); text != "" && portable {
+		w.rowTag(c, text, tagPlain)
+	} else if text != "" {
+		w.rowCodeTag(c, text, tagPlain)
 	}
 	if timeoutSeconds > 0 {
 		w.rowTag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.timeoutTag", map[string]string{"seconds": strconv.FormatUint(uint64(timeoutSeconds), 10)}), tagFaint)
@@ -1137,12 +1146,24 @@ func (w *window) hookRow(c ui.C, hook agents.LibraryHook) {
 	item := "hook:" + id
 	row := hoverRow(c, ui.Row(c).FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
 	row.Children(func() {
-		w.pickBox(c, libraryHooks, id, hook.Event, false)
-		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.edit", map[string]string{"event": hook.Event})
-		open := w.itemOpen(c.Part("open"), hook.Event)
+		title := w.hookTitle(hook)
+		w.pickBox(c, libraryHooks, id, title, false)
+		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.edit", map[string]string{"event": title})
+		open := w.itemOpen(c.Part("open"), title)
 		open.Children(func() {
 			w.itemGlyph(c, icons.Webhook)
-			w.itemText(c, hook.Event, func() { w.hookTags(c, hook.Matcher, hook.TimeoutSeconds) }, w.homeText(hook.Command), true)
+			// A hook with a name shows its event as a tag, and its description, when it has one, in
+			// place of its command.
+			sub, mono := w.homeText(hook.Command), true
+			if hook.Description != "" {
+				sub, mono = firstLine(hook.Description), false
+			}
+			w.itemText(c, title, func() {
+				if hook.Name != "" {
+					w.hookEventTag(c, hook.Event)
+				}
+				w.hookTags(c, hook.Event, hook.Matcher, hook.TimeoutSeconds)
+			}, sub, mono)
 		})
 		w.chips(c.Part("agents"), categoryHooks, id, item, l.view.States.Hooks[id], func(agent, state string) {
 			w.model.toggleHook(id, agent, state)
@@ -1169,8 +1190,69 @@ func (w *window) askRemoveHook(id string) {
 		return
 	}
 	on := w.agentLabels(agentsWith(l.view.States.Hooks[id], agents.ItemOn))
-	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.confirmRemoveTitle", map[string]string{"event": hook.Event})
+	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.confirmRemoveTitle", map[string]string{"event": w.hookTitle(hook)})
 	w.model.ask(title, w.removeText(on), i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), func() { w.model.removeHook(id) })
+}
+
+// hookTitle is what a library hook's row is called: its name, or else its event.
+func (w *window) hookTitle(hook agents.LibraryHook) string {
+	if hook.Name != "" {
+		return hook.Name
+	}
+	return w.hookEventText(hook.Event)
+}
+
+// hookEventTag is a hook's event as a tag: a portable event in words, a CLI's own event as code.
+func (w *window) hookEventTag(c ui.C, event string) {
+	if text := w.hookEventText(event); text != event {
+		w.rowTag(c, text, tagFaint)
+		return
+	}
+	w.rowCodeTag(c, event, tagFaint)
+}
+
+// hookEventText is a hook's event as the window shows it: a portable event, which every CLI runs
+// under a name of its own, in words; a CLI's own event, and a portable event this host has no
+// words for, by its name.
+func (w *window) hookEventText(event string) string {
+	switch event {
+	case "turn-end":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.turnEnd")
+	case "after-tool":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.afterTool")
+	case "before-tool":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.beforeTool")
+	case "prompt-submit":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.promptSubmit")
+	case "session-start":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.sessionStart")
+	}
+	return event
+}
+
+// hookMatcherText is a hook's matcher as the window shows it, and whether it is a portable event's
+// matcher in words; a CLI's matcher is shown as it is.
+func (w *window) hookMatcherText(event, matcher string) (string, bool) {
+	if matcher == "" || w.hookEventText(event) == event {
+		return matcher, false
+	}
+	switch matcher {
+	case "shell":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.shell"), true
+	case "edit":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.edit"), true
+	case "startup":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.startup"), true
+	case "resume":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.resume"), true
+	case "clear":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.clear"), true
+	case "compact":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.compact"), true
+	case "fork":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.fork"), true
+	}
+	return matcher, false
 }
 
 // hookEvents are the events the agents the page may change run hooks for, sorted.
@@ -1192,21 +1274,75 @@ func (w *window) hookEvents() []string {
 	return events
 }
 
-// eventRows packs event names into rows no wider than width, by the width a name's button takes
-// at the dialog's size; Viva lays rows out without wrapping them.
-func eventRows(events []string, width float32) [][]string {
-	var rows [][]string
+// hookChoice is one button under a field of the hook dialog: the value a click puts in the field and
+// the text it shows, an event's or a matcher's name as code when mono.
+type hookChoice struct {
+	value, label string
+	mono         bool
+}
+
+// choiceRows packs choices into rows no wider than width, by the width a choice's button takes at
+// the dialog's size; Viva lays rows out without wrapping them.
+func choiceRows(choices []hookChoice, width float32) [][]hookChoice {
+	var rows [][]hookChoice
 	var used float32
-	for _, event := range events {
-		size := 6.5*float32(len(event)) + 18
+	for _, ch := range choices {
+		size := float32(18)
+		for _, r := range ch.label {
+			if r < utf8.RuneSelf {
+				size += 6.5
+			} else {
+				size += 11.5
+			}
+		}
 		if len(rows) == 0 || used+size > width {
 			rows = append(rows, nil)
 			used = 0
 		}
-		rows[len(rows)-1] = append(rows[len(rows)-1], event)
+		rows[len(rows)-1] = append(rows[len(rows)-1], ch)
 		used += size + 4
 	}
 	return rows
+}
+
+// choiceButtons are the rows of choices under a field of the hook dialog; a click puts its value in
+// field. The choice field holds is lit.
+func (w *window) choiceButtons(c ui.C, choices []hookChoice, field *string) {
+	ui.Column(c).FillWidth().Gap(4).PadTop(2).Children(func() {
+		for r, row := range choiceRows(choices, eventsWidth) {
+			ui.Row(c.KeyInt(r)).Gap(4).Items(ui.Center).Children(func() {
+				for i, ch := range row {
+					if w.eventButton(c.KeyInt(i), ch, strings.TrimSpace(*field) == ch.value) {
+						c.After(func() { *field = ch.value })
+					}
+				}
+			})
+		}
+	})
+}
+
+// hookEventChoices are the events the hook dialog offers: the portable events Core knows, in words,
+// which each agent runs under its CLI's name, then the events the agents' CLIs name themselves.
+func (w *window) hookEventChoices() []hookChoice {
+	var choices []hookChoice
+	for _, event := range w.model.library.view.PortableHookEvents {
+		choices = append(choices, hookChoice{value: event.Event, label: w.hookEventText(event.Event), mono: w.hookEventText(event.Event) == event.Event})
+	}
+	for _, event := range w.hookEvents() {
+		choices = append(choices, hookChoice{value: event, label: event, mono: true})
+	}
+	return choices
+}
+
+// hookMatcherChoices are the matchers a portable event takes, in words, after the choice of none,
+// which runs the hook for every tool or start.
+func (w *window) hookMatcherChoices(event agents.PortableHookEvent) []hookChoice {
+	choices := []hookChoice{{value: "", label: i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherAny")}}
+	for _, matcher := range event.Matchers {
+		text, words := w.hookMatcherText(event.Event, matcher)
+		choices = append(choices, hookChoice{value: matcher, label: text, mono: !words})
+	}
+	return choices
 }
 
 // Dialogs.
@@ -1305,30 +1441,41 @@ func (w *window) hookDialog(c ui.C) {
 	if d.editing != "" {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.editTitle")
 	}
-	events := w.hookEvents()
+	events := w.hookEventChoices()
+	portable, isPortable := portableEvent(l.view.PortableHookEvents, strings.TrimSpace(d.event))
+	if matcher := strings.TrimSpace(d.matcher); isPortable && matcher != "" && !slices.Contains(portable.Matchers, matcher) {
+		// A matcher of another event, or a CLI's, does not narrow this one: the choice starts at none.
+		c.After(func() { d.matcher = "" })
+	}
 	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
 		ui.Column(c).FillWidth().Gap(12).Children(func() {
+			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.name")
+			w.field(c, nameLabel, func() {
+				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.namePlaceholder")).FillWidth()
+			})
+			descriptionLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.description")
+			w.field(c, descriptionLabel, func() {
+				ui.TextArea(c.Part("description"), &d.description, descriptionLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.descriptionPlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			})
 			eventLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.event")
 			w.field(c, eventLabel, func() {
 				ui.TextField(c.Part("event"), &d.event, eventLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.eventPlaceholder")).FillWidth().Mono()
-				if len(events) == 0 {
-					return
+				if len(events) > 0 {
+					w.choiceButtons(c.Part("events"), events, &d.event)
 				}
-				ui.Column(c).FillWidth().Gap(4).PadTop(2).Children(func() {
-					for r, row := range eventRows(events, eventsWidth) {
-						ui.Row(c.KeyInt(r)).Gap(4).Items(ui.Center).Children(func() {
-							for i, event := range row {
-								if w.eventButton(c.KeyInt(i), event, strings.TrimSpace(d.event) == event) {
-									c.After(func() { d.event = event })
-								}
-							}
-						})
-					}
-				})
 			})
 			matcherLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher")
 			w.field(c, matcherLabel, func() {
-				ui.TextField(c.Part("matcher"), &d.matcher, matcherLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherPlaceholder")).FillWidth().Mono()
+				// A portable event takes only the matchers Core knows for it, which each agent's plugin
+				// translates; one without matchers runs for every turn or prompt.
+				switch {
+				case isPortable && len(portable.Matchers) > 0:
+					w.choiceButtons(c.Part("matchers"), w.hookMatcherChoices(portable), &d.matcher)
+				case isPortable:
+					ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherNone")).FontSize(12).Color(w.pal.muted)
+				default:
+					ui.TextField(c.Part("matcher"), &d.matcher, matcherLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherPlaceholder")).FillWidth().Mono()
+				}
 			})
 			commandLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.command")
 			w.field(c, commandLabel, func() {
@@ -1361,11 +1508,11 @@ func (w *window) hookDialog(c ui.C) {
 	})
 }
 
-// eventButton is an event's name under the hook dialog's event field: a click puts it in the
-// field. The event the field holds is lit.
-func (w *window) eventButton(c ui.C, event string, chosen bool) bool {
+// eventButton is a choice under a field of the hook dialog: a click puts its value in the field.
+// The choice the field holds is lit.
+func (w *window) eventButton(c ui.C, ch hookChoice, chosen bool) bool {
 	p := &w.pal
-	button := ui.ButtonBase(c, event).Height(22).Shrink(0).PadX(7).Radius(6).Items(ui.Center).Focus(w.focusRing())
+	button := ui.ButtonBase(c, ch.label).Height(22).Shrink(0).PadX(7).Radius(6).Items(ui.Center).Focus(w.focusRing())
 	ink := p.fg2
 	if chosen {
 		ink = p.accent
@@ -1374,7 +1521,10 @@ func (w *window) eventButton(c ui.C, event string, chosen bool) bool {
 		button = button.Background(p.pill).Hover(ui.Look{}.Background(p.pillHover))
 	}
 	button.Children(func() {
-		ui.Text(c, event).Mono().FontSize(11).Color(ink)
+		text := ui.Text(c, ch.label).FontSize(11.5).Color(ink)
+		if ch.mono {
+			text.Mono().FontSize(11)
+		}
 	})
 	return button.Clicked()
 }
