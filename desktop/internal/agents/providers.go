@@ -291,15 +291,35 @@ func (c *Client) ReadProviders(ctx context.Context) (ProvidersView, error) {
 	return out, err
 }
 
-// ApplyProviders makes one change the user chose to one agent's providers, model or profile, and
-// reports whether the agent's file changed. Core backs up the configuration as it was before
-// Lithe first changes it.
-func (c *Client) ApplyProviders(ctx context.Context, agent string, change ProviderChange) (bool, error) {
-	var out struct {
-		Changed bool `json:"changed"`
-	}
+// ProvidersApplied is agentProviders.apply's answer: whether the agent's file changed and, for a
+// change of the model, the effort and the speed Core changed along with it.
+type ProvidersApplied struct {
+	Changed  bool               `json:"changed"`
+	Replaced *ProvidersReplaced `json:"replaced,omitempty"`
+}
+
+// ProvidersReplaced are the values a change of the model changed too: the effort or the speed in
+// use, which the new model does not take, became the new model's default. A kind Core left alone
+// is nil.
+type ProvidersReplaced struct {
+	Effort *OptionReplaced `json:"effort,omitempty"`
+	Speed  *OptionReplaced `json:"speed,omitempty"`
+}
+
+// OptionReplaced is one value Core replaced, by ID: the one in use and the new model's default.
+type OptionReplaced struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// ApplyProviders makes one change the user chose to one agent's providers, model or profile. Core
+// backs up the configuration as it was before Lithe first changes it. A change of the model sends
+// the model alone: Core gives it the new model's default effort and speed where the ones in use are
+// not among those the new model takes, and says so in the answer.
+func (c *Client) ApplyProviders(ctx context.Context, agent string, change ProviderChange) (ProvidersApplied, error) {
+	var out ProvidersApplied
 	err := c.core.Execute(ctx, "agentProviders.apply", map[string]any{"agent": agent, "change": change}, &out)
-	return out.Changed, err
+	return out, err
 }
 
 // ShowModels shows the listed models show names and hides the ones hide names in Lithe's pickers,

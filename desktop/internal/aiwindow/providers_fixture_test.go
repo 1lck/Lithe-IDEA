@@ -63,7 +63,7 @@ type removingSource struct {
 	calls  int
 }
 
-func (s *removingSource) ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (bool, error) {
+func (s *removingSource) ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error) {
 	s.mu.Lock()
 	s.calls++
 	refused := s.calls == s.failOn
@@ -72,11 +72,11 @@ func (s *removingSource) ApplyProviders(ctx context.Context, agent string, chang
 	}
 	s.mu.Unlock()
 	if refused {
-		return false, s.err
+		return agents.ProvidersApplied{}, s.err
 	}
-	changed, err := s.fakeSource.ApplyProviders(ctx, agent, change)
+	applied, err := s.fakeSource.ApplyProviders(ctx, agent, change)
 	if err != nil || change.Op != agents.ProviderOpRemove {
-		return changed, err
+		return applied, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -86,5 +86,5 @@ func (s *removingSource) ApplyProviders(ctx context.Context, agent string, chang
 				func(provider agents.ModelProvider) bool { return provider.ID == change.ID })
 		}
 	}
-	return changed, nil
+	return applied, nil
 }

@@ -19,6 +19,10 @@ type catalogFixture struct {
 		Change json.RawMessage `json:"change"`
 		Code   string          `json:"code"`
 	} `json:"refusals"`
+	Replacements []struct {
+		Change json.RawMessage `json:"change"`
+		Result json.RawMessage `json:"result"`
+	} `json:"replacements"`
 }
 
 func readCatalogFixture(t *testing.T) catalogFixture {
@@ -95,6 +99,36 @@ func TestEveryRefusalOfTheContractsFixtureFitsAChange(t *testing.T) {
 				t.Fatalf("%s did not survive: %s", refusal.Change, again)
 			}
 		}
+	}
+}
+
+// The answers of the contract's changes of the model decode with what Core replaced along with it:
+// the effort in use the new model does not take became its default, and a change that names an
+// effort the new model takes replaced nothing.
+func TestApplyProvidersDecodesWhatTheContractsChangeOfModelReplaced(t *testing.T) {
+	fixture := readCatalogFixture(t)
+	if len(fixture.Replacements) != 2 {
+		t.Fatalf("%d replacements in the fixture", len(fixture.Replacements))
+	}
+	var answers []ProvidersApplied
+	for _, replacement := range fixture.Replacements {
+		core := &fakeCore{answers: map[string]string{"agentProviders.apply": string(replacement.Result)}}
+		var change ProviderChange
+		if err := json.Unmarshal(replacement.Change, &change); err != nil {
+			t.Fatal(err)
+		}
+		applied, err := NewClient(core).ApplyProviders(context.Background(), "dev.lithe.test.agent/alpha", change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answers = append(answers, applied)
+	}
+	if first := answers[0]; !first.Changed || first.Replaced == nil || first.Replaced.Speed != nil ||
+		first.Replaced.Effort == nil || *first.Replaced.Effort != (OptionReplaced{From: "high", To: "low"}) {
+		t.Fatalf("the first change answered %+v", first)
+	}
+	if second := answers[1]; !second.Changed || second.Replaced != nil {
+		t.Fatalf("the second change answered %+v", second)
 	}
 }
 
