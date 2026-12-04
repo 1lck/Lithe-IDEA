@@ -399,3 +399,40 @@ func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
 		t.Fatalf("edited hook = %v", got)
 	}
 }
+
+// An import of an agent's server names it and the revision the host read, and keeps the revision
+// Core answers; a read keeps the found servers as Core groups them.
+func TestImportItemSendsTheChangeAndTheReadKeepsTheFoundServers(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{
+		"agentLibrary.apply": `{"changed":true,"revision":"r4"}`,
+		"agentLibrary.read": `{"revision":"r4","library":{"mcpServers":[],"hooks":[],"instructions":{"sets":[],"agents":{}}},"skills":[],"states":{},"agents":[],` +
+			`"found":{"mcpServers":[{"name":"docs","copies":[{"agent":"dev.lithe.test.agent/sample","index":2,"variant":0},` +
+			`{"agent":"dev.lithe.test.agent/plain","index":0,"variant":1,"differsFromLibrary":true}],"variants":2,"inLibrary":false,` +
+			`"importable":true,"importFrom":"dev.lithe.test.agent/sample","valuesMissing":true}],"hooks":[]}}`,
+	}}
+	client := NewClient(core)
+	ctx := context.Background()
+
+	imported, err := client.ImportItem(ctx, "dev.lithe.test.agent/sample", "mcpServers", "docs", "r3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"agent":"dev.lithe.test.agent/sample","change":{"category":"mcpServers","op":"import","name":"docs","revision":"r3"}}`; core.payloads[0] != want {
+		t.Fatalf("import payload = %s", core.payloads[0])
+	}
+	if imported != (ItemImported{Changed: true, Revision: "r4"}) {
+		t.Fatalf("import answered %+v", imported)
+	}
+
+	view, err := client.ReadLibrary(ctx, LibraryQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []FoundServer{{
+		Name: "docs", Variants: 2, Importable: true, ImportFrom: "dev.lithe.test.agent/sample", ValuesMissing: true,
+		Copies: []FoundServerCopy{{Agent: "dev.lithe.test.agent/sample", Index: 2}, {Agent: "dev.lithe.test.agent/plain", Variant: 1, DiffersFromLibrary: true}},
+	}}
+	if !reflect.DeepEqual(view.Found.MCPServers, want) {
+		t.Fatalf("found servers = %+v", view.Found.MCPServers)
+	}
+}

@@ -2157,13 +2157,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.library.servers.hasSecrets",
-      "description": "Tag of an agent's server whose environment variables or headers the library does not keep",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.library.servers.headers",
       "description": "Tag naming the headers of an agent's server; {names} lists the names only",
       "platforms": [
@@ -4627,6 +4620,61 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.variants",
+      "description": "Tag of a found item whose copies in agents are not all the same: how many distinct versions there are",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.variant",
+      "description": "Tag of one agent's copy of a found item: which of the item's distinct versions it is",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "number": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.libraryFull",
+      "description": "Tag of a found item the library cannot take in because it holds as many items as it can",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.notImportable",
+      "description": "Tag of a found item the library cannot take in; its tooltip says why",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.valuesMissing",
+      "description": "Tag of a found server whose copy an import takes lacks the value of an environment variable or header",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.valuesMissingTip",
+      "description": "Tooltip of the values-missing tag of a found server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.differsFromLibrary",
+      "description": "Tag of an agent's server that has the name of a library server but differs from it",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -4754,11 +4802,15 @@
       "desktop.aiWindow.library.found.hooks": "{count} hooks found only in agents",
       "desktop.aiWindow.library.found.hooksOne": "1 hook found only in agents",
       "desktop.aiWindow.library.found.importAll": "Add all",
+      "desktop.aiWindow.library.found.libraryFull": "Library full",
+      "desktop.aiWindow.library.found.notImportable": "Can't add",
       "desktop.aiWindow.library.found.servers": "{count} MCP servers found only in agents",
       "desktop.aiWindow.library.found.serversOne": "1 MCP server found only in agents",
       "desktop.aiWindow.library.found.show": "Show",
       "desktop.aiWindow.library.found.skills": "{count} skills found only in agents",
       "desktop.aiWindow.library.found.skillsOne": "1 skill found only in agents",
+      "desktop.aiWindow.library.found.variant": "Version {number}",
+      "desktop.aiWindow.library.found.variants": "{count} versions",
       "desktop.aiWindow.library.hooks": "Hooks",
       "desktop.aiWindow.library.hooks.add": "Add Hook",
       "desktop.aiWindow.library.hooks.addTitle": "Add Hook",
@@ -4902,6 +4954,7 @@
       "desktop.aiWindow.library.servers.confirmRemoveTitle": "Remove “{name}” from the library?",
       "desktop.aiWindow.library.servers.confirmReplaceText": "Lithe replaces {agent}'s own server with the library's. Its environment variables and headers are dropped.",
       "desktop.aiWindow.library.servers.confirmReplaceTitle": "Replace “{name}” in {agent}?",
+      "desktop.aiWindow.library.servers.differsFromLibrary": "Differs from library",
       "desktop.aiWindow.library.servers.edit": "Edit {name}",
       "desktop.aiWindow.library.servers.editTitle": "Edit MCP Server",
       "desktop.aiWindow.library.servers.emptyText": "Add an MCP server once and turn it on for any agent.",
@@ -4913,7 +4966,6 @@
       "desktop.aiWindow.library.servers.giveClash": "{agent} already holds a server of this name.",
       "desktop.aiWindow.library.servers.giveNone": "No agent can take a server yet.",
       "desktop.aiWindow.library.servers.giveNote": "After the server is saved, it is written into the configuration of each checked agent, as turning it on in the list does.",
-      "desktop.aiWindow.library.servers.hasSecrets": "Has secrets",
       "desktop.aiWindow.library.servers.headers": "Headers: {names}",
       "desktop.aiWindow.library.servers.headersCount": "{count} headers",
       "desktop.aiWindow.library.servers.headersCountOne": "1 header",
@@ -4925,6 +4977,8 @@
       "desktop.aiWindow.library.servers.secretsNote": "The library doesn't keep environment variables or headers. Keep secrets in each agent's own configuration.",
       "desktop.aiWindow.library.servers.url": "URL",
       "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
+      "desktop.aiWindow.library.servers.valuesMissing": "Values missing",
+      "desktop.aiWindow.library.servers.valuesMissingTip": "The agent's file doesn't hold the value of every variable or header. The server comes into the library without them; give them before you turn it on for an agent.",
       "desktop.aiWindow.library.skills": "Skills",
       "desktop.aiWindow.library.skills.confirmRemoveManyText": "Their folders are deleted from the library and their links in {agents} are removed.",
       "desktop.aiWindow.library.skills.confirmRemoveManyTextNone": "Their folders are deleted from the library.",
@@ -5359,11 +5413,15 @@
       "desktop.aiWindow.library.found.hooks": "Agent 中有 {count} 个资源库没有的 Hook",
       "desktop.aiWindow.library.found.hooksOne": "Agent 中有 1 个资源库没有的 Hook",
       "desktop.aiWindow.library.found.importAll": "全部导入",
+      "desktop.aiWindow.library.found.libraryFull": "资源库已满",
+      "desktop.aiWindow.library.found.notImportable": "不能加入",
       "desktop.aiWindow.library.found.servers": "Agent 中有 {count} 个资源库没有的 MCP 服务器",
       "desktop.aiWindow.library.found.serversOne": "Agent 中有 1 个资源库没有的 MCP 服务器",
       "desktop.aiWindow.library.found.show": "展开",
       "desktop.aiWindow.library.found.skills": "Agent 中有 {count} 个资源库没有的 Skills",
       "desktop.aiWindow.library.found.skillsOne": "Agent 中有 1 个资源库没有的 Skills",
+      "desktop.aiWindow.library.found.variant": "配置 {number}",
+      "desktop.aiWindow.library.found.variants": "{count} 种配置",
       "desktop.aiWindow.library.hooks": "Hooks",
       "desktop.aiWindow.library.hooks.add": "添加 Hook",
       "desktop.aiWindow.library.hooks.addTitle": "添加 Hook",
@@ -5507,6 +5565,7 @@
       "desktop.aiWindow.library.servers.confirmRemoveTitle": "从资源库移除“{name}”？",
       "desktop.aiWindow.library.servers.confirmReplaceText": "会用资源库中的服务器替换 {agent} 自己的同名服务器，原有的环境变量和请求头将被丢弃。",
       "desktop.aiWindow.library.servers.confirmReplaceTitle": "替换 {agent} 中的“{name}”？",
+      "desktop.aiWindow.library.servers.differsFromLibrary": "与资源库不同",
       "desktop.aiWindow.library.servers.edit": "编辑 {name}",
       "desktop.aiWindow.library.servers.editTitle": "编辑 MCP 服务器",
       "desktop.aiWindow.library.servers.emptyText": "添加一次 MCP 服务器，即可为任意 Agent 启用。",
@@ -5518,7 +5577,6 @@
       "desktop.aiWindow.library.servers.giveClash": "{agent} 已有同名服务器。",
       "desktop.aiWindow.library.servers.giveNone": "暂时没有可写入服务器的 Agent。",
       "desktop.aiWindow.library.servers.giveNote": "保存后，会把服务器写入每个勾选的 Agent 的配置，与在列表中逐个启用相同。",
-      "desktop.aiWindow.library.servers.hasSecrets": "含密钥",
       "desktop.aiWindow.library.servers.headers": "请求头：{names}",
       "desktop.aiWindow.library.servers.headersCount": "{count} 个请求头",
       "desktop.aiWindow.library.servers.headersCountOne": "1 个请求头",
@@ -5530,6 +5588,8 @@
       "desktop.aiWindow.library.servers.secretsNote": "资源库不保存环境变量和请求头，密钥请留在各 Agent 自己的配置中。",
       "desktop.aiWindow.library.servers.url": "URL",
       "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
+      "desktop.aiWindow.library.servers.valuesMissing": "缺少值",
+      "desktop.aiWindow.library.servers.valuesMissingTip": "Agent 的配置文件里没有每个环境变量或请求头的值。服务器加入资源库后缺这几个值，为 Agent 启用前要先补上。",
       "desktop.aiWindow.library.skills": "Skills",
       "desktop.aiWindow.library.skills.confirmRemoveManyText": "会从资源库删除它们的文件夹，并移除 {agents} 中指向它们的链接。",
       "desktop.aiWindow.library.skills.confirmRemoveManyTextNone": "会从资源库删除它们的文件夹。",

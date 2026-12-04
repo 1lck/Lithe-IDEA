@@ -116,9 +116,36 @@ type FoundCopy struct {
 	Index int    `json:"index"`
 }
 
+// FoundServer is one MCP server agents hold that the library does not, by name, however many
+// agents hold it. Copies are where each agent holds it, Variants how many of them differ, and
+// InLibrary whether the library holds a server of the name, which every copy then differs from.
+// Importable says Core can take the group in, from the agent ImportFrom, or Reason why not;
+// ValuesMissing says the copy an import takes lacks the value of a variable.
+type FoundServer struct {
+	Name          string            `json:"name"`
+	Copies        []FoundServerCopy `json:"copies"`
+	Variants      int               `json:"variants"`
+	InLibrary     bool              `json:"inLibrary"`
+	Importable    bool              `json:"importable"`
+	ImportFrom    string            `json:"importFrom,omitempty"`
+	ValuesMissing bool              `json:"valuesMissing,omitempty"`
+	Reason        string            `json:"reason,omitempty"`
+}
+
+// FoundServerCopy is one agent's copy of a found server: its place among the agent's servers, the
+// number of its distinct copy in the group, and, when the library holds a server of the name,
+// whether it differs from it.
+type FoundServerCopy struct {
+	Agent              string `json:"agent"`
+	Index              int    `json:"index"`
+	Variant            int    `json:"variant"`
+	DiffersFromLibrary bool   `json:"differsFromLibrary,omitempty"`
+}
+
 // LibraryFound is what agents hold outside the library, as agentLibrary.read groups it.
 type LibraryFound struct {
-	Hooks []FoundHook `json:"hooks"`
+	MCPServers []FoundServer `json:"mcpServers"`
+	Hooks      []FoundHook   `json:"hooks"`
 }
 
 // The keys of a server that only one kind of transport takes: Core refuses environment variables
@@ -515,6 +542,7 @@ type LibraryChange struct {
 	ID       string    `json:"id,omitempty"`
 	Hook     *HookSpec `json:"hook,omitempty"`
 	Replace  bool      `json:"replace,omitempty"`
+	Revision string    `json:"revision,omitempty"`
 }
 
 // HookSpec names a hook by what it runs, as an agent's configuration holds it.
@@ -571,6 +599,24 @@ func (c *Client) ApplyLibrary(ctx context.Context, agent string, change LibraryC
 	}
 	err := c.core.Execute(ctx, "agentLibrary.apply", map[string]any{"agent": agent, "change": change}, &out)
 	return out.Changed, err
+}
+
+// ItemImported is what an import of an agent's item did: Changed says the library took it, and
+// Revision is the library's revision after it, which the next change of the library names.
+type ItemImported struct {
+	Changed  bool   `json:"changed"`
+	Revision string `json:"revision"`
+}
+
+// ImportItem copies the agent's item name of category (an MCP server, with the values of its
+// variables) into the library at revision, the revision the host last read; the agent's files
+// stay as they are. Core refuses with agentLibrary.revisionChanged when the library moved on, and
+// agentLibrary.serverExists when it holds an item of the name.
+func (c *Client) ImportItem(ctx context.Context, agent, category, name, revision string) (ItemImported, error) {
+	var out ItemImported
+	change := LibraryChange{Category: category, Op: "import", Name: name, Revision: revision}
+	err := c.core.Execute(ctx, "agentLibrary.apply", map[string]any{"agent": agent, "change": change}, &out)
+	return out, err
 }
 
 // ImportSkill copies a skill into the library.

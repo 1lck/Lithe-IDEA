@@ -33,10 +33,13 @@ func groupFound[T any](rows []T, key func(T) string) []foundGroup[T] {
 	return groups
 }
 
-// heldServer is a server an agent's configuration holds that the library does not.
+// heldServer is a server an agent's configuration holds that the library does not, with the copy
+// Core lists it as and the found group Core put it in.
 type heldServer struct {
 	agent  agents.LibraryAgent
 	server agents.AgentServer
+	copy   agents.FoundServerCopy
+	group  *agents.FoundServer
 }
 
 // heldHook is a hook an agent runs that the library does not hold; at is its place among the
@@ -55,18 +58,25 @@ type heldSkill struct {
 	skill agents.AgentSkill
 }
 
-// foundServerGroups are the servers agents hold that the library does not, one group for each
-// name.
+// foundServerGroups are the servers agents hold that the library does not, as Core groups them in
+// found: one group for each name. A copy whose agent or place the read does not list is left out.
 func (l *libraryModel) foundServerGroups() []foundGroup[heldServer] {
-	var rows []heldServer
-	for _, agent := range l.view.Agents {
-		for _, server := range agent.MCPServers {
-			if !server.InLibrary {
-				rows = append(rows, heldServer{agent, server})
+	var groups []foundGroup[heldServer]
+	for i := range l.view.Found.MCPServers {
+		found := &l.view.Found.MCPServers[i]
+		group := foundGroup[heldServer]{key: found.Name}
+		for _, copy := range found.Copies {
+			agent, ok := l.libraryAgent(copy.Agent)
+			if !ok || copy.Index < 0 || copy.Index >= len(agent.MCPServers) {
+				continue
 			}
+			group.holders = append(group.holders, heldServer{agent, agent.MCPServers[copy.Index], copy, found})
+		}
+		if len(group.holders) > 0 {
+			groups = append(groups, group)
 		}
 	}
-	return groupFound(rows, func(row heldServer) string { return row.server.Name })
+	return groups
 }
 
 // hookGroupKey names a found hook by what it runs, in the library's terms: Core groups the agents
@@ -117,29 +127,19 @@ func (l *libraryModel) foundSkillGroups() []foundGroup[heldSkill] {
 	return groupFound(append(rows, provided...), func(row heldSkill) string { return row.skill.Name })
 }
 
-// libraryHasServer says the library keeps a server of name.
-func (l *libraryModel) libraryHasServer(name string) bool {
-	for _, server := range l.view.Library.MCPServers {
-		if server.Name == name {
-			return true
-		}
-	}
-	return false
+// serverSource is a server an import takes into the library: the agent's server of name, which
+// Core copies with the values of its variables.
+type serverSource struct {
+	agent, name string
 }
 
-// serverImport is the copy of a found server the library takes in: the first one that holds no
-// environment variables or headers, which the library does not keep. ok is false when the library
-// holds a server of the name or every copy holds some.
-func (l *libraryModel) serverImport(group foundGroup[heldServer]) (agents.AgentServer, bool) {
-	if l.libraryHasServer(group.key) {
-		return agents.AgentServer{}, false
+// serverImport is where Core takes a found server into the library from, and whether it can: the
+// agent Core names, whose copy it chose.
+func (l *libraryModel) serverImport(group foundGroup[heldServer]) (serverSource, bool) {
+	if len(group.holders) == 0 || !group.holders[0].group.Importable || group.holders[0].group.ImportFrom == "" {
+		return serverSource{}, false
 	}
-	for _, held := range group.holders {
-		if len(held.server.EnvironmentNames) == 0 && len(held.server.HeaderNames) == 0 {
-			return held.server, true
-		}
-	}
-	return agents.AgentServer{}, false
+	return serverSource{agent: group.holders[0].group.ImportFrom, name: group.key}, true
 }
 
 // hookImport is the hook a found group brings into the library, in the library's terms, and
@@ -220,7 +220,7 @@ func (m *Model) importFound(tab libraryTab, keys []string) {
 	const action = "aiWindow.library.batch.bringIn"
 	switch tab {
 	case libraryServers:
-		var servers []agents.AgentServer
+		var servers []serverSource
 		for _, group := range l.foundServerGroups() {
 			if server, ok := l.serverImport(group); ok && (want == nil || want[group.key]) {
 				servers = append(servers, server)
