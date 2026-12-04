@@ -5839,6 +5839,386 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.new",
+      "description": "Skills tab: button that makes a new library skill",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.newTitle",
+      "description": "New skill dialog: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.name",
+      "description": "New skill dialog: label of the skill name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.namePlaceholder",
+      "description": "New skill dialog: placeholder of the skill name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.nameHint",
+      "description": "New skill dialog: hint under the skill name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.description",
+      "description": "New skill dialog: label of the skill description field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.descriptionPlaceholder",
+      "description": "New skill dialog: placeholder of the skill description field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.body",
+      "description": "New skill dialog: label of the skill instructions field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.bodyPlaceholder",
+      "description": "New skill dialog: placeholder of the skill instructions field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.create",
+      "description": "New skill dialog: button that makes the skill",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.created",
+      "description": "Toast title after a library skill was made",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.problem.name",
+      "description": "New skill dialog: problem shown when the name is empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.problem.description",
+      "description": "New skill dialog: problem shown when the description is empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.edit",
+      "description": "Skills tab: accessible label of the button that edits a skill",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.editTitle",
+      "description": "Skill editor: title",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.editText",
+      "description": "Skill editor: text over the editor",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.file",
+      "description": "Skill editor: accessible label of the SKILL.md text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.reading",
+      "description": "Skill editor: shown while the skill is read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.saved",
+      "description": "Toast title after a skill’s SKILL.md was saved",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.reread",
+      "description": "Skill editor: button that reads the file again, dropping the edits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.problem.changed",
+      "description": "Skill editor: the file changed after it was read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.otherFiles",
+      "description": "Skill editor: heading of the skill’s files other than SKILL.md",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.moreFiles",
+      "description": "Skill editor: count of the skill’s other files not listed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.manyFiles",
+      "description": "Skill editor: the skill has more files than Lithe lists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.copiedFrom",
+      "description": "Skill editor: where a skill was copied from and when",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string",
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.sizeBytes",
+      "description": "Skill editor: a file size in bytes",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.sizeKiB",
+      "description": "Skill editor: a file size in KiB",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.sizeMiB",
+      "description": "Skill editor: a file size in MiB",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.fromFolder",
+      "description": "Skills tab: tag of a skill copied in from a folder; the folder shows on hover",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.sourceChanged",
+      "description": "Skills tab: tag of a skill whose folder changed since it was copied",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.sourceUnavailable",
+      "description": "Skills tab: tag of a skill whose folder cannot be read; why shows on hover",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.edited",
+      "description": "Skills tab: tag of a skill edited in the library since it was copied",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.checkSources",
+      "description": "Skills tab: button that compares skills with the folders they came from",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.checkingSources",
+      "description": "Skills tab: the check folders button while the folders are read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.reinstall",
+      "description": "Skills tab: button that copies a skill again from its folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.reinstallTitle",
+      "description": "Confirmation title before a skill edited in the library is copied again from its folder",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.reinstallEditedText",
+      "description": "Confirmation text before a skill edited in the library is copied again from its folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.reinstalled",
+      "description": "Toast title after a skill was copied again from its folder",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.skills.reinstalledSame",
+      "description": "Toast title when a skill copied again from its folder was already the same",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.skillNameTaken",
+      "description": "Error: another entry of the library’s skills folder has the name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.invalidSkillDescription",
+      "description": "Error: a skill description was refused",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.invalidSkillFile",
+      "description": "Error: a SKILL.md text was refused",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.skillNameMismatch",
+      "description": "Error: the name in a SKILL.md front matter is not the skill’s",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.skillEdited",
+      "description": "Error: the library’s copy of a skill changed since it was copied",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.noSource",
+      "description": "Error: a skill was not copied in from a folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.sourceMissing",
+      "description": "Error: the folder a skill came from is no longer a folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.specialFile",
+      "description": "Error: a skill folder holds a special file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.backupFailed",
+      "description": "Error: a file could not be backed up, so it was not changed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.skills.invalidImport",
+      "description": "Error: an import named neither an agent’s skill nor a folder",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -6599,7 +6979,56 @@
       "desktop.aiWindow.error.plans.ownItem": "The agent has its own item of this name",
       "desktop.aiWindow.error.plans.secretLike": "It looks like a key",
       "desktop.aiWindow.error.readFailed": "Lithe could not read the agent’s configuration.",
-      "desktop.aiWindow.error.applyFailed": "The change failed."
+      "desktop.aiWindow.error.applyFailed": "The change failed.",
+      "desktop.aiWindow.library.skills.new": "New Skill",
+      "desktop.aiWindow.library.skills.newTitle": "New Skill",
+      "desktop.aiWindow.library.skills.name": "Name",
+      "desktop.aiWindow.library.skills.namePlaceholder": "release-notes",
+      "desktop.aiWindow.library.skills.nameHint": "The name of the skill’s folder and the name agents see: letters, digits, “.”, “_” and “-”.",
+      "desktop.aiWindow.library.skills.description": "Description",
+      "desktop.aiWindow.library.skills.descriptionPlaceholder": "When agents should use this skill, in one line",
+      "desktop.aiWindow.library.skills.body": "Instructions",
+      "desktop.aiWindow.library.skills.bodyPlaceholder": "Markdown the agent follows when it uses the skill. Left empty, the skill starts with a heading of its name.",
+      "desktop.aiWindow.library.skills.create": "Create",
+      "desktop.aiWindow.library.skills.created": "Created skill “{name}”",
+      "desktop.aiWindow.library.skills.problem.name": "Enter a name for the skill.",
+      "desktop.aiWindow.library.skills.problem.description": "Enter a description: agents read it to know when to use the skill.",
+      "desktop.aiWindow.library.skills.edit": "Edit skill {name}",
+      "desktop.aiWindow.library.skills.editTitle": "Edit “{name}”",
+      "desktop.aiWindow.library.skills.editText": "This is the skill’s whole SKILL.md. The front matter between the --- lines keeps the skill’s name and a one-line description; Lithe backs the file up before it saves.",
+      "desktop.aiWindow.library.skills.file": "SKILL.md",
+      "desktop.aiWindow.library.skills.reading": "Reading the skill…",
+      "desktop.aiWindow.library.skills.saved": "Saved skill “{name}”",
+      "desktop.aiWindow.library.skills.reread": "Read Again",
+      "desktop.aiWindow.library.skills.problem.changed": "SKILL.md changed after you opened it. Read it again to edit what it holds now; your edits here are dropped.",
+      "desktop.aiWindow.library.skills.otherFiles": "Other files, left as they are",
+      "desktop.aiWindow.library.skills.moreFiles": "And {count} more",
+      "desktop.aiWindow.library.skills.manyFiles": "And more files than Lithe lists",
+      "desktop.aiWindow.library.skills.copiedFrom": "Copied from {path}, {time}.",
+      "desktop.aiWindow.library.skills.sizeBytes": "{count} B",
+      "desktop.aiWindow.library.skills.sizeKiB": "{count} KiB",
+      "desktop.aiWindow.library.skills.sizeMiB": "{count} MiB",
+      "desktop.aiWindow.library.skills.fromFolder": "From folder",
+      "desktop.aiWindow.library.skills.sourceChanged": "Folder changed",
+      "desktop.aiWindow.library.skills.sourceUnavailable": "Folder unavailable",
+      "desktop.aiWindow.library.skills.edited": "Edited",
+      "desktop.aiWindow.library.skills.checkSources": "Check Folders",
+      "desktop.aiWindow.library.skills.checkingSources": "Checking…",
+      "desktop.aiWindow.library.skills.reinstall": "Copy Again from Folder",
+      "desktop.aiWindow.library.skills.reinstallTitle": "Copy “{name}” again from its folder?",
+      "desktop.aiWindow.library.skills.reinstallEditedText": "The skill was edited in the library after it was copied. Copying it again replaces those edits with the folder’s files; Lithe keeps the replaced copy with the skill’s backups.",
+      "desktop.aiWindow.library.skills.reinstalled": "Copied “{name}” again from its folder",
+      "desktop.aiWindow.library.skills.reinstalledSame": "“{name}” already matches its folder",
+      "desktop.aiWindow.error.skills.skillNameTaken": "Another file or folder in the library’s skills folder has this name.",
+      "desktop.aiWindow.error.skills.invalidSkillDescription": "A skill’s description is one line of at most 1024 characters, without control characters.",
+      "desktop.aiWindow.error.skills.invalidSkillFile": "SKILL.md must be UTF-8 text without NUL that starts with front matter between two --- lines.",
+      "desktop.aiWindow.error.skills.skillNameMismatch": "The name in the front matter must stay the skill’s name.",
+      "desktop.aiWindow.error.skills.skillEdited": "The skill was edited in the library after it was copied from its folder.",
+      "desktop.aiWindow.error.skills.noSource": "The skill was not copied in from a folder.",
+      "desktop.aiWindow.error.skills.sourceMissing": "The folder the skill was copied from is no longer there.",
+      "desktop.aiWindow.error.skills.specialFile": "The skill folder holds a device, socket, pipe or other entry that is not a file, folder or link.",
+      "desktop.aiWindow.error.skills.backupFailed": "Lithe couldn’t back up the file, so it didn’t change it.",
+      "desktop.aiWindow.error.skills.invalidImport": "Import a skill from an agent’s skill or from a folder."
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -7358,7 +7787,56 @@
       "desktop.aiWindow.error.plans.ownItem": "Agent 自己有同名的项",
       "desktop.aiWindow.error.plans.secretLike": "看起来像密钥",
       "desktop.aiWindow.error.readFailed": "无法读取 Agent 的配置。",
-      "desktop.aiWindow.error.applyFailed": "修改失败。"
+      "desktop.aiWindow.error.applyFailed": "修改失败。",
+      "desktop.aiWindow.library.skills.new": "新建 Skill",
+      "desktop.aiWindow.library.skills.newTitle": "新建 Skill",
+      "desktop.aiWindow.library.skills.name": "名称",
+      "desktop.aiWindow.library.skills.namePlaceholder": "release-notes",
+      "desktop.aiWindow.library.skills.nameHint": "既是 Skill 文件夹的名称，也是 Agent 看到的名称：英文字母、数字、“.”、“_”和“-”。",
+      "desktop.aiWindow.library.skills.description": "描述",
+      "desktop.aiWindow.library.skills.descriptionPlaceholder": "一句话说明 Agent 什么时候该用这个 Skill",
+      "desktop.aiWindow.library.skills.body": "指令",
+      "desktop.aiWindow.library.skills.bodyPlaceholder": "Agent 使用这个 Skill 时遵循的 Markdown。留空时，Skill 以它的名称作为标题开头。",
+      "desktop.aiWindow.library.skills.create": "创建",
+      "desktop.aiWindow.library.skills.created": "已创建 Skill“{name}”",
+      "desktop.aiWindow.library.skills.problem.name": "请输入 Skill 名称。",
+      "desktop.aiWindow.library.skills.problem.description": "请输入描述：Agent 靠它判断什么时候使用这个 Skill。",
+      "desktop.aiWindow.library.skills.edit": "编辑 Skill {name}",
+      "desktop.aiWindow.library.skills.editTitle": "编辑“{name}”",
+      "desktop.aiWindow.library.skills.editText": "这是 Skill 的完整 SKILL.md。两行 --- 之间的头部要保留 Skill 的名称和一行描述；保存前 Lithe 会先备份这个文件。",
+      "desktop.aiWindow.library.skills.file": "SKILL.md",
+      "desktop.aiWindow.library.skills.reading": "正在读取 Skill…",
+      "desktop.aiWindow.library.skills.saved": "已保存 Skill“{name}”",
+      "desktop.aiWindow.library.skills.reread": "重新读取",
+      "desktop.aiWindow.library.skills.problem.changed": "打开之后 SKILL.md 被改过。重新读取后再编辑现在的内容；这里的修改会丢弃。",
+      "desktop.aiWindow.library.skills.otherFiles": "其他文件（不会改动）",
+      "desktop.aiWindow.library.skills.moreFiles": "还有 {count} 个",
+      "desktop.aiWindow.library.skills.manyFiles": "还有更多文件，Lithe 没有全部列出",
+      "desktop.aiWindow.library.skills.copiedFrom": "{time}从 {path} 复制。",
+      "desktop.aiWindow.library.skills.sizeBytes": "{count} B",
+      "desktop.aiWindow.library.skills.sizeKiB": "{count} KiB",
+      "desktop.aiWindow.library.skills.sizeMiB": "{count} MiB",
+      "desktop.aiWindow.library.skills.fromFolder": "来自文件夹",
+      "desktop.aiWindow.library.skills.sourceChanged": "文件夹有更新",
+      "desktop.aiWindow.library.skills.sourceUnavailable": "文件夹不可用",
+      "desktop.aiWindow.library.skills.edited": "已修改",
+      "desktop.aiWindow.library.skills.checkSources": "检查文件夹",
+      "desktop.aiWindow.library.skills.checkingSources": "正在检查…",
+      "desktop.aiWindow.library.skills.reinstall": "从文件夹重新复制",
+      "desktop.aiWindow.library.skills.reinstallTitle": "从文件夹重新复制“{name}”？",
+      "desktop.aiWindow.library.skills.reinstallEditedText": "这个 Skill 复制进来之后在资源库里改过。重新复制会用文件夹里的文件替换这些修改；被替换的副本会留在这个 Skill 的备份里。",
+      "desktop.aiWindow.library.skills.reinstalled": "已从文件夹重新复制“{name}”",
+      "desktop.aiWindow.library.skills.reinstalledSame": "“{name}”已经和文件夹一致",
+      "desktop.aiWindow.error.skills.skillNameTaken": "资源库的 Skills 文件夹里已有同名的文件或文件夹。",
+      "desktop.aiWindow.error.skills.invalidSkillDescription": "Skill 描述须为一行，最多 1024 个字符，不能含控制字符。",
+      "desktop.aiWindow.error.skills.invalidSkillFile": "SKILL.md 须为不含 NUL 的 UTF-8 文本，并以两行 --- 之间的头部开头。",
+      "desktop.aiWindow.error.skills.skillNameMismatch": "头部里的 name 必须保持为这个 Skill 的名称。",
+      "desktop.aiWindow.error.skills.skillEdited": "这个 Skill 从文件夹复制进来之后在资源库里改过。",
+      "desktop.aiWindow.error.skills.noSource": "这个 Skill 不是从文件夹复制进来的。",
+      "desktop.aiWindow.error.skills.sourceMissing": "复制这个 Skill 的文件夹已经不在了。",
+      "desktop.aiWindow.error.skills.specialFile": "Skill 文件夹里有设备、套接字、管道或其他不是文件、文件夹或链接的项目。",
+      "desktop.aiWindow.error.skills.backupFailed": "无法备份这个文件，所以没有修改它。",
+      "desktop.aiWindow.error.skills.invalidImport": "只能从 Agent 的 Skill 或一个文件夹导入 Skill。"
     }
   }
 }

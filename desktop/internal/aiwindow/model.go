@@ -169,6 +169,7 @@ func (m *Model) refresh() {
 	case PageSessions:
 		m.reloadSessions()
 	case PageLibrary:
+		m.library.sources.stale = true
 		m.loadLibrary()
 	case PageAgents:
 		m.loadAgentsPage(true)

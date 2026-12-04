@@ -408,6 +408,9 @@ type LibrarySkill struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description,omitempty"`
 	Agents      map[string]string `json:"agents"`
+	// Source is the folder the skill was copied in from; nil for a skill made in the library or
+	// copied from an agent.
+	Source *SkillSource `json:"source,omitempty"`
 }
 
 // LibraryStates are the states of the library's servers, by name, and hooks, by ID, each by

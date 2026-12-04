@@ -475,6 +475,8 @@ type fakeSource struct {
 
 	// plansFake is what Core keeps and answers of the plans.
 	plansFake plansFake
+	// skillsFake is what Core keeps and answers of the library skills' files and folders.
+	skillsFake skillsFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -505,7 +507,7 @@ func newFakeSource() *fakeSource {
 	return &fakeSource{
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
-		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(),
+		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(), skillsFake: testSkills(),
 	}
 }
 

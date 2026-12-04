@@ -367,6 +367,26 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.invalidSkillName")
 	case "agentLibrary.skillTooLarge":
 		return i18n.Shared(lang, "desktop.aiWindow.error.skillTooLarge")
+	case "agentLibrary.skillNameTaken":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.skillNameTaken")
+	case "agentLibrary.invalidSkillDescription":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.invalidSkillDescription")
+	case "agentLibrary.invalidSkillFile":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.invalidSkillFile")
+	case "agentLibrary.skillNameMismatch":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.skillNameMismatch")
+	case "agentLibrary.skillEdited":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.skillEdited")
+	case "agentLibrary.noSource":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.noSource")
+	case "agentLibrary.sourceMissing":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.sourceMissing")
+	case "agentLibrary.specialFile":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.specialFile")
+	case "agentLibrary.backupFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.backupFailed")
+	case "agentLibrary.invalidImport":
+		return i18n.Shared(lang, "desktop.aiWindow.error.skills.invalidImport")
 	case "agentLibrary.brokenLink":
 		return i18n.Shared(lang, "desktop.aiWindow.error.brokenLink")
 	case "agentLibrary.fileChanged":
