@@ -300,7 +300,7 @@ func (p *providersModel) runMany(m *Model, items []string, operation string, cha
 		p.pending[item]++
 	}
 	p.notice = ""
-	parent, source := m.ctx, m.opts.Source
+	parent, source := userAction(m.ctx, operation), m.opts.Source
 	// Each change of the batch has the time one call has.
 	timeout := callTimeout * time.Duration(max(len(items), 1))
 	m.spawn(func() {
