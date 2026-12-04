@@ -91,6 +91,9 @@
 - 逐帧缓存：行的起止位置按行号缓存 1024 项（`longline.go` 的 `spanCache`，一帧内同一行被绘制、命中测试、小地图多次查询）；
   小地图在只有高亮变化时只重做高亮线程报告的那些行（`minimap.go` 的 `changedLines`），不再每帧重建全部色块；
   分词缓存一次申请整个行范围（`syntax/cache.go` 的 `requestRange`），不逐行挪动条目。
+- 小地图的色块画进一张设备像素位图（`minimap_bitmap.go`），一帧只提交一个图元，不再是几千个矩形。色块边缘按 `gfx.Canvas.Fill`
+  的同一规则对齐到整设备像素，所以像素与矩形画法一致；内容不变的帧复用同一版本的位图，不重新上传。位图用两块缓冲轮换，
+  因为窗口可能还持有上一帧。
 - 超长行只分词行首 20,000 字节，其余默认色，行尾状态不向后传递；为取得起始状态而回放前面的行时跳过超长行。
 
 ### 正确做法
@@ -193,8 +196,10 @@
 
 - 折行文档按键：10 MiB 从 379 µs 降到 31 µs，不再随行数增长。含大折叠的 10 MiB 文档绘制和滚动从 620 µs 降到 33–40 µs，且不再分配。
 - 折行文档刚打开或刚改宽度时，滚动条长度要等后台计数完成才稳定（1 GiB 约 0.7 秒），这期间视口内容和顶部行是准确的。
-- 甩动时一帧的三分之二花在小地图上：Viva 的显示列表要逐个比对几千个色块。把小地图画进一张缓存位图可以降到一个图元，
-  但会改变像素呈现，需要明暗主题截图验收，未在这次做（#2691）。
+- 小地图改成位图后，同一时段交替运行新旧两种画法四轮（整窗口基准，10 MiB）：甩动一帧 1.10 / 1.38 / 2.89 / 1.40 ms 对
+  2.57 / 1.87 / 3.91 / 2.04 ms，每轮都是位图更快；滚轮一帧四轮里三轮更快。测量时机器上有其他任务（负载 9–12），
+  绝对值偏高，只能看成对的相对关系。像素一致性有两层验证：单元测试在 1×–3× 六种缩放下把位图与矩形逐像素比较；
+  无头光栅化的真实截图在 1×、1.5×、2× 和明暗主题下，两种画法最多相差 1 级色阶（1/255）。
 - 在 0.7 秒内连续绘制两万帧的基准里，1 GiB 折行文档大约每打开 100 次出现一次 25 ms 以上的帧；锁和垃圾回收的全停顿已排除，
   原因未定（#2691）。
 - 其他编码的大文档读写速度受 Core 限制：`text.decode`、`text.encode` 走 JSON 载荷，GBK 等编码的汉字编码器本身也慢。
@@ -205,7 +210,18 @@
 - 大文档的阈值规则和 Markdown 切点扫描目前写在 Go 平台层，属于应进 Core 的可共享逻辑，迁移另行跟踪。
 - 重新评估的触发条件：Core 提供分片文档接口后，查找、按段切分与编码转换、阈值判定应迁入 Core。
 
+## 界面截图
+
+无头光栅化（2×），GBK 编码、2 MiB 的 Go 文件以大文档打开，`TestVisualLargeDocument` 生成：
+
+![打开时，浅色](../../../../docs/assets/large-documents/large-document-opened-light.png)
+![滚到第 30000 行，浅色](../../../../docs/assets/large-documents/large-document-middle-light.png)
+![打开时，深色](../../../../docs/assets/large-documents/large-document-opened-dark.png)
+![滚到第 30000 行，深色](../../../../docs/assets/large-documents/large-document-middle-dark.png)
+
 ## 验证
+
+- `LITHE_VISUAL_OUTPUT_DIR=<目录> ./scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual ./internal/workbench -run '^TestVisualLargeDocument$'`：生成上面的截图。
 
 - `./scripts/desktop/desktop-go.sh test ./internal/editor/rope/ ./internal/documentio/ ./internal/editorview/ ./internal/editor/syntax/ -count=1`
 - `./scripts/desktop/desktop-go.sh test ./internal/workbench/ -run 'Large|Markdown|Preview|Outline' -count=1`
@@ -218,7 +234,7 @@
 - `desktop/internal/workbench/large_documents.go`、`large_document_encoding.go`、`encoding.go`、`documents.go`、`document_observation.go`
 - `desktop/internal/workbench/markdown_window.go`、`markdown_preview.go`、`markdown_web.go`
 - `desktop/internal/webpreview/assets/markdown.js`
-- `desktop/internal/editorview/wrap_index.go`、`wrap.go`、`wrap_rows_job.go`、`fold.go`、`longline.go`、`minimap.go`、`paint.go`、`view.go`
+- `desktop/internal/editorview/wrap_index.go`、`wrap.go`、`wrap_rows_job.go`、`fold.go`、`longline.go`、`minimap.go`、`minimap_bitmap.go`、`paint.go`、`view.go`
 - `desktop/internal/editorview/worst_frame_bench_test.go`、`desktop/internal/workbench/large_documents_bench_test.go`、
   `large_document_window_bench_test.go`、`large_document_encoding_bench_test.go`
 - `desktop/internal/editor/syntax/highlighter.go`、`cache.go`
