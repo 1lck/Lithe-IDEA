@@ -52,7 +52,7 @@ func TestUsageCustomRangeFollowsTheTimesOfTheDay(t *testing.T) {
 		t.Fatalf("until = %d, want %d", until, want)
 	}
 	source := m.opts.Source.(*fakeSource)
-	query := source.statsQueries[len(source.statsQueries)-1]
+	query := source.overviewReads()[len(source.overviewReads())-1]
 	if query.SinceMs != from || query.UntilMs != until || !query.Detail || query.Overview == nil {
 		t.Fatalf("overview query = %+v, want the range [%d, %d)", query, from, until)
 	}
@@ -164,7 +164,7 @@ func TestUsageLastHoursReachBackFromNow(t *testing.T) {
 	if want := testNow.Add(-6 * time.Hour).UnixMilli(); from != want || until != 0 {
 		t.Fatalf("last 6 hours = [%d, %d), want [%d, 0)", from, until, want)
 	}
-	query := source.statsQueries[len(source.statsQueries)-1]
+	query := source.overviewReads()[len(source.overviewReads())-1]
 	if query.SinceMs != from || query.UntilMs != 0 || query.GroupBy != "hour" {
 		t.Fatalf("overview query = %+v", query)
 	}
@@ -226,7 +226,7 @@ func TestUsageFocusNarrowsToABarAndCancels(t *testing.T) {
 	if u.focus == nil || u.focus.from != day.from || u.focus.until != day.until {
 		t.Fatalf("focus = %+v, want [%d, %d)", u.focus, day.from, day.until)
 	}
-	query := source.statsQueries[len(source.statsQueries)-1]
+	query := source.overviewReads()[len(source.overviewReads())-1]
 	if query.SinceMs != day.from || query.UntilMs != day.until || query.GroupBy != "hour" {
 		t.Fatalf("overview query = %+v, want the day by hour", query)
 	}

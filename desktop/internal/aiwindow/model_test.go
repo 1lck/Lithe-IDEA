@@ -465,7 +465,7 @@ func TestUsageOverviewSumsTheLastSevenDaysByModelAndDay(t *testing.T) {
 
 	from := since(period7d, testNow)
 	var groups []string
-	for _, query := range source.statsQueries {
+	for _, query := range source.overviewReads() {
 		if query.SinceMs != from || query.UTCOffsetSeconds != 8*3600 || !query.Detail {
 			t.Fatalf("stats query = %+v", query)
 		}
@@ -474,7 +474,7 @@ func TestUsageOverviewSumsTheLastSevenDaysByModelAndDay(t *testing.T) {
 	if !reflect.DeepEqual(groups, []string{"day"}) {
 		t.Fatalf("stats groups = %v", groups)
 	}
-	if split := source.statsQueries[0].SplitBy; split != "model" {
+	if split := source.overviewReads()[0].SplitBy; split != "model" {
 		t.Fatalf("the days were split by %q", split)
 	}
 	o := m.usage.overview
@@ -505,16 +505,16 @@ func TestUsageOverviewSumsTheLastSevenDaysByModelAndDay(t *testing.T) {
 	}
 
 	// Showing the page again reads nothing; a refresh reads again.
-	before := len(source.statsQueries)
+	before := len(source.overviewReads())
 	m.show(PageUsage)
 	settle(t, m)
-	if len(source.statsQueries) != before {
+	if len(source.overviewReads()) != before {
 		t.Fatal("showing the page again read again")
 	}
 	m.refresh()
 	settle(t, m)
-	if len(source.statsQueries) != before+1 {
-		t.Fatalf("a refresh made %d stats queries", len(source.statsQueries)-before)
+	if len(source.overviewReads()) != before+1 {
+		t.Fatalf("a refresh made %d stats queries", len(source.overviewReads())-before)
 	}
 }
 
@@ -522,12 +522,12 @@ func TestUsageTodayReadsTheHours(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
 
-	before := len(source.statsQueries)
+	before := len(source.overviewReads())
 	m.setPeriod(periodToday)
 	settle(t, m)
 	from := since(periodToday, testNow)
 	var groups []string
-	for _, query := range source.statsQueries[before:] {
+	for _, query := range source.overviewReads()[before:] {
 		if query.SinceMs != from {
 			t.Fatalf("stats query = %+v", query)
 		}
@@ -1184,8 +1184,10 @@ func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
 	m.show(PageSessions)
 	m.show(PageUsage)
 	settle(t, m)
-	// The Sessions page reads its sums by session once, and the Usage page its overview once.
-	if source.reads != 1 || len(source.statsQueries) != 2 {
+	// The Sessions page reads its sums by session once, and the Usage page its overview once and, to rank
+	// its sessions, the sums by session over the same requests once. The calendar and the sums by folder
+	// are counted apart.
+	if source.reads != 1 || len(source.statsQueries) != 3 {
 		t.Fatalf("%d library reads and %d stats queries", source.reads, len(source.statsQueries))
 	}
 	sessionLists := 0

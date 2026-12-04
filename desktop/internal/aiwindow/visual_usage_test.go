@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/headless"
@@ -32,14 +33,19 @@ func openUsageSession(t *testing.T, language i18n.Language, dark bool) (*window,
 const (
 	tallWindow         = 1000
 	tallRequestsWindow = 1250
+	// The Overview with the calendar and the rankings under its chart is the longest page.
+	tallLowerWindow = 2400
 )
 
 // shoot paints the window until it rests and saves it as name in dir.
 func shoot(t *testing.T, session *headless.Session, dir, name string) {
 	t.Helper()
 	height := tallWindow
-	if strings.Contains(name, "requests") {
+	switch {
+	case strings.Contains(name, "requests"):
 		height = tallRequestsWindow
+	case strings.Contains(name, "lower-"):
+		height = tallLowerWindow
 	}
 	if err := session.Resize(windowWidth, height); err != nil {
 		t.Fatal(err)
@@ -62,6 +68,11 @@ func TestUsageClicksFilterThroughTheWindow(t *testing.T) {
 	w, session, _ := openUsageSession(t, i18n.English, false)
 	richUsage(w.model)
 	settle(t, w.model)
+	// A window tall enough for the whole Overview, so every control to click is on screen: the row of
+	// choices over the allowance cards moved the list of models down out of the first screen.
+	if err := session.Resize(windowWidth, tallWindow); err != nil {
+		t.Fatal(err)
+	}
 	if err := session.Frame(); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +159,92 @@ func TestUsageClicksFilterThroughTheWindow(t *testing.T) {
 	settle(t, w.model)
 	if u.focus == nil {
 		t.Fatal("a click on a bar of the strip did not narrow the page")
+	}
+}
+
+// clickAndSettle clicks the control named label in the production window and lets the model take in
+// what the click started.
+func clickAndSettle(t *testing.T, w *window, session *headless.Session, label string) {
+	t.Helper()
+	if err := session.ClickLabel(label); err != nil {
+		t.Fatalf("click %q: %v", label, err)
+	}
+	settle(t, w.model)
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUsageLowerControlsThroughTheWindow clicks the controls the second half of the Overview added, in
+// the production window: a day of the calendar, a folder and a session of the rankings, the choices over
+// the allowance cards and the view of the groups.
+func TestUsageLowerControlsThroughTheWindow(t *testing.T) {
+	w, session, _ := openUsageSession(t, i18n.English, false)
+	lowerUsage(w.model)
+	settle(t, w.model)
+	if err := session.Resize(windowWidth, tallLowerWindow); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	m := w.model
+	u := &m.usage
+
+	// A day of the calendar: the tooltip of its square names the button.
+	day := civilDate(testNow.AddDate(0, 0, -4))
+	heat := &w.overview.heat
+	label := ""
+	for i, tip := 0, 0; i < len(heat.weeks); i++ {
+		for _, cell := range heat.weeks[i].cells {
+			if cell.key == day.Format(time.DateOnly) {
+				label = "button:" + heat.tips[tip]
+			}
+			tip++
+		}
+	}
+	if label == "" {
+		t.Fatalf("no square for %s in the calendar", day.Format(time.DateOnly))
+	}
+	clickAndSettle(t, w, session, label)
+	if u.focus == nil {
+		t.Fatal("a click on a day of the calendar did not narrow the page")
+	}
+	clickAndSettle(t, w, session, label)
+	if u.focus != nil {
+		t.Fatalf("a second click on the day kept the focus %+v", u.focus)
+	}
+
+	// A folder of the ranking narrows the page to it, and the same click shows everything again.
+	cwd := testHome + "/work/atlas"
+	clickAndSettle(t, w, session, "button:atlas")
+	if !u.projectOpen(cwd) {
+		t.Fatalf("a click on a folder left the search %q", u.filter.search)
+	}
+	clickAndSettle(t, w, session, "button:atlas")
+	if u.projectOpen(cwd) {
+		t.Fatalf("a second click on the folder kept the search %q", u.filter.search)
+	}
+
+	// The choices over the allowance cards and the list of groups.
+	clickAndSettle(t, w, session, "button:By window")
+	clickAndSettle(t, w, session, "button:Most used")
+	if u.quota != (quotaOptions{group: quotaByWindow, sort: quotaSortUsed}) {
+		t.Fatalf("the allowance choices are %+v", u.quota)
+	}
+	clickAndSettle(t, w, session, "button:Table")
+	if u.breakdown != breakdownTable {
+		t.Fatalf("the list of groups is %v", u.breakdown)
+	}
+	clickAndSettle(t, w, session, "button:Cards")
+	if u.breakdown != breakdownCards {
+		t.Fatalf("the list of groups is %v after the click on cards", u.breakdown)
+	}
+
+	// A session of the ranking is shown on the Sessions page.
+	clickAndSettle(t, w, session, "button:Fix the flaky watcher test")
+	if m.page != PageSessions || m.sessions.detail == nil || m.sessions.detail.id != "a-2" {
+		t.Fatalf("a click on a session left page %v and details %+v", m.page, m.sessions.detail)
 	}
 }
 

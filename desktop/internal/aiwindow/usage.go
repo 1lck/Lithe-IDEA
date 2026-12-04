@@ -150,6 +150,12 @@ type usageModel struct {
 	overview     overviewModel
 	requests     requestsModel
 	sessions     usageSessionsModel
+	// heat is the activity calendar under the Overview's chart.
+	heat heatModel
+	// quota is how the allowance cards are arranged and breakdown how the list of groups is shown;
+	// both outlive the window (usage_layout.go).
+	quota     quotaOptions
+	breakdown breakdownMode
 }
 
 // overviewModel is the Overview tab: the state of its read and its answer.
@@ -158,20 +164,24 @@ type overviewModel struct {
 	overviewContent
 	// version changes with the content, so the chart draws its labels afresh.
 	version uint32
-	// speedSeq counts the reads of the model speeds, which follow the overview's own read.
-	speedSeq int
+	// speedSeq counts the reads of the model speeds, and ranksSeq those of the folders and sessions
+	// ranked under the chart; both follow the overview's own read.
+	speedSeq, ranksSeq int
 }
 
-// stale marks the answer as one for another query, and drops the model speeds that follow it.
+// stale marks the answer as one for another query, and drops the model speeds and the rankings that
+// follow it.
 func (o *overviewModel) stale() {
 	o.loadState.stale()
 	o.speedSeq++
+	o.ranksSeq++
 }
 
-// forget drops the answer and the model speeds that follow it.
+// forget drops the answer and the model speeds and rankings that follow it.
 func (o *overviewModel) forget() {
 	o.loadState.forget()
 	o.speedSeq++
+	o.ranksSeq++
 }
 
 // requestsModel is the Requests tab: the page shown, the totals of the same filters, the session
@@ -215,8 +225,9 @@ type sessionFilter struct {
 	agent, id, title string
 }
 
-// usageSessionsModel is the Sessions tab: the period's sessions with what each used, latest
-// first, and what the session list records of them.
+// usageSessionsModel is the Sessions tab: the sessions of the requests the page shows, over the
+// period and under its filters, with what each used, latest first, and what the session list
+// records of them.
 type usageSessionsModel struct {
 	loadState
 	usageSessionsContent
@@ -331,6 +342,7 @@ func (m *Model) ensureUsage() {
 		if m.needsRead(&u.overview.loadState) {
 			m.loadOverview()
 		}
+		m.ensureHeat()
 	}
 }
 
@@ -343,6 +355,7 @@ func (m *Model) loadUsage() {
 		m.loadUsageSessions()
 	default:
 		m.loadOverview()
+		m.loadHeat()
 	}
 }
 
@@ -456,6 +469,7 @@ func (m *Model) autoRefresh() {
 		m.loadUsageSessions()
 	default:
 		m.loadOverview()
+		m.loadHeat()
 	}
 }
 
@@ -491,7 +505,7 @@ func (m *Model) restoreUsage(clear bool) {
 		u.overview.overviewContent = overviewContent{}
 		u.overview.reset()
 	}
-	if entry, ok := m.cache.sessions.get(u.period, now); ok {
+	if entry, ok := m.cache.sessions.get(u.period, now); ok && m.plainSessions() {
 		u.sessions.usageSessionsContent = entry.content
 		u.sessions.settle(entry.at)
 	} else if clear {
@@ -617,13 +631,24 @@ type usageSessionsAnswer struct {
 	list  agents.SessionList
 }
 
-// loadUsageSessions reads the period's sums by session and the recorded sessions they name.
+// plainSessions says the Sessions tab shows every session of a period that the cache keeps: no
+// filter, no search and no stretch a bar narrowed the page to. The cache holds that one answer for a
+// period and never one for a filter.
+func (m *Model) plainSessions() bool {
+	u := &m.usage
+	return u.period.cached() && u.focus == nil && u.filter.none()
+}
+
+// loadUsageSessions reads the sums by session of the requests the page shows, over the period or the
+// stretch a bar narrowed it to, under the filters of the page, and the recorded sessions they name.
 func (m *Model) loadUsageSessions() {
 	s := &m.usage.sessions
 	now := m.now()
 	period := m.usage.period
+	plain := m.plainSessions()
 	from, until := m.bounds(now)
 	stats := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "session", UTCOffsetSeconds: utcOffset(now)}
+	m.usage.filter.applyStats(&stats)
 	list := agents.ListQuery{ActiveSinceMs: from, Titles: true, Limit: maxListPage}
 	source := m.opts.Source
 	s.begin()
@@ -649,7 +674,9 @@ func (m *Model) loadUsageSessions() {
 			s.sessions[sessionRef{session.Agent, session.SessionID}] = session
 		}
 		_, _, _, _, s.priced = sumUp(rows)
-		m.cache.sessions.put(period, now, s.usageSessionsContent)
+		if plain {
+			m.cache.sessions.put(period, now, s.usageSessionsContent)
+		}
 	})
 }
 
