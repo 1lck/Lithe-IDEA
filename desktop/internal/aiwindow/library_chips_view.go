@@ -46,6 +46,9 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 					tip, usable = w.serverChipTip(agent, state, l.view.StateDetails.MCPServers[name][agent.Agent])
 				case categoryHooks:
 					tip, usable = w.chipTip(category, agent, state, l.view.StateDetails.Hooks[name][agent.Agent].Reason)
+				case categorySubagents, categoryCommands, categoryRules:
+					documents, _ := categoryDocuments(category)
+					tip, usable = w.documentChipTip(documents, agent, state, l.view.StateDetails.Documents(documents)[name][agent.Agent])
 				default:
 					tip, usable = w.chipTip(category, agent, state, "")
 				}

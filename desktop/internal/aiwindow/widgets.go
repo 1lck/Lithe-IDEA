@@ -343,6 +343,10 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.notSkill")
 	case "agentLibrary.notInAgent":
 		return i18n.Shared(lang, "desktop.aiWindow.error.notInAgent")
+	case "agentLibrary.itemExists":
+		return i18n.Shared(lang, "desktop.aiWindow.error.itemExists")
+	case "agentLibrary.fileTaken":
+		return i18n.Shared(lang, "desktop.aiWindow.error.fileTaken")
 	case "agentLibrary.agentSkillExists":
 		return i18n.Shared(lang, "desktop.aiWindow.error.agentSkillExists")
 	case "agentLibrary.noTarget":

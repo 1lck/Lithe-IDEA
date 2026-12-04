@@ -328,6 +328,36 @@ var Bot = gfx.Icon{
 	},
 }
 
+// bot-message-square is a compiled vector icon.
+var BotMessageSquare = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(12.0, 6.0),
+		gfx.LineTo(12.0, 2.0),
+		gfx.LineTo(8.0, 2.0),
+		gfx.MoveTo(8.0, 18.0),
+		gfx.LineTo(4.0, 22.0),
+		gfx.LineTo(4.0, 8.0),
+		gfx.CubicTo(4.0, 6.89543, 4.89543, 6.0, 6.0, 6.0),
+		gfx.LineTo(18.0, 6.0),
+		gfx.CubicTo(19.1046, 6.0, 20.0, 6.89543, 20.0, 8.0),
+		gfx.LineTo(20.0, 16.0),
+		gfx.CubicTo(20.0, 17.1046, 19.1046, 18.0, 18.0, 18.0),
+		gfx.ClosePath(),
+		gfx.MoveTo(2.0, 12.0),
+		gfx.LineTo(4.0, 12.0),
+		gfx.MoveTo(9.0, 11.0),
+		gfx.LineTo(9.0, 13.0),
+		gfx.MoveTo(15.0, 11.0),
+		gfx.LineTo(15.0, 13.0),
+		gfx.MoveTo(20.0, 12.0),
+		gfx.LineTo(22.0, 12.0),
+	},
+}
+
 // braces is a compiled vector icon.
 var Braces = gfx.Icon{
 	ViewBox: 24.0,
@@ -1959,6 +1989,40 @@ var RotateCcw = gfx.Icon{
 	},
 }
 
+// scroll-text is a compiled vector icon.
+var ScrollText = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(15.0, 12.0),
+		gfx.LineTo(10.0, 12.0),
+		gfx.MoveTo(15.0, 8.0),
+		gfx.LineTo(10.0, 8.0),
+		gfx.MoveTo(19.0, 17.0),
+		gfx.LineTo(19.0, 5.0),
+		gfx.CubicTo(19.0, 3.89543, 18.1046, 3.0, 17.0, 3.0),
+		gfx.LineTo(4.0, 3.0),
+		gfx.MoveTo(8.0, 21.0),
+		gfx.LineTo(20.0, 21.0),
+		gfx.CubicTo(21.1046, 21.0, 22.0, 20.1046, 22.0, 19.0),
+		gfx.LineTo(22.0, 18.0),
+		gfx.CubicTo(22.0, 17.4477, 21.5523, 17.0, 21.0, 17.0),
+		gfx.LineTo(11.0, 17.0),
+		gfx.CubicTo(10.4477, 17.0, 10.0, 17.4477, 10.0, 18.0),
+		gfx.LineTo(10.0, 19.0),
+		gfx.CubicTo(10.0, 20.1046, 9.10457, 21.0, 8.0, 21.0),
+		gfx.CubicTo(6.89543, 21.0, 6.0, 20.1046, 6.0, 19.0),
+		gfx.LineTo(6.0, 5.0),
+		gfx.CubicTo(6.0, 3.89543, 5.10457, 3.0, 4.0, 3.0),
+		gfx.CubicTo(2.89543, 3.0, 2.0, 3.89543, 2.0, 5.0),
+		gfx.LineTo(2.0, 7.0),
+		gfx.CubicTo(2.0, 7.55228, 2.44772, 8.0, 3.0, 8.0),
+		gfx.LineTo(6.0, 8.0),
+	},
+}
+
 // search is a compiled vector icon.
 var Search = gfx.Icon{
 	ViewBox: 24.0,
@@ -2175,6 +2239,27 @@ var Square = gfx.Icon{
 		gfx.LineTo(3.0, 5.0),
 		gfx.CubicTo(3.0, 3.89543, 3.89543, 3.0, 5.0, 3.0),
 		gfx.ClosePath(),
+	},
+}
+
+// square-slash is a compiled vector icon.
+var SquareSlash = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(19.0, 3.0),
+		gfx.CubicTo(20.1046, 3.0, 21.0, 3.89543, 21.0, 5.0),
+		gfx.LineTo(21.0, 19.0),
+		gfx.CubicTo(21.0, 20.1046, 20.1046, 21.0, 19.0, 21.0),
+		gfx.LineTo(5.0, 21.0),
+		gfx.CubicTo(3.89543, 21.0, 3.0, 20.1046, 3.0, 19.0),
+		gfx.LineTo(3.0, 5.0),
+		gfx.CubicTo(3.0, 3.89543, 3.89543, 3.0, 5.0, 3.0),
+		gfx.ClosePath(),
+		gfx.MoveTo(9.0, 15.0),
+		gfx.LineTo(15.0, 9.0),
 	},
 }
 

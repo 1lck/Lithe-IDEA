@@ -22,8 +22,11 @@ const (
 // constant does not reopen the window on another one.
 var (
 	pageNames       = map[Page]string{PageSessions: "sessions", PageLibrary: "library", PageUsage: "usage", PageAgents: "agents", PageProviders: "providers"}
-	libraryTabNames = map[libraryTab]string{libraryInstructions: "instructions", libraryServers: "servers", librarySkills: "skills", libraryHooks: "hooks"}
-	usageTabNames   = map[usageTab]string{usageOverview: "overview", usageRequests: "requests", usageSessions: "sessions"}
+	libraryTabNames = map[libraryTab]string{
+		libraryInstructions: "instructions", libraryServers: "servers", librarySkills: "skills", libraryHooks: "hooks",
+		librarySubagents: "subagents", libraryCommands: "commands", libraryRules: "rules",
+	}
+	usageTabNames = map[usageTab]string{usageOverview: "overview", usageRequests: "requests", usageSessions: "sessions"}
 	// The custom period is left out: its days are the user's to pick again.
 	usagePeriodNames = map[usagePeriod]string{periodToday: "today", period24h: "24h", period7d: "7d", period30d: "30d", periodAll: "all", periodHours: "hours"}
 )

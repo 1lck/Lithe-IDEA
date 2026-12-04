@@ -6755,6 +6755,719 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.error.itemExists",
+      "description": "Failure: the library already has an item of this kind and name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.fileTaken",
+      "description": "Failure: the agent's folder has a file of the document's name that is not that document",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents",
+      "description": "Library: tab and sidebar item of subagents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands",
+      "description": "Library: tab and sidebar item of slash commands",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules",
+      "description": "Library: tab and sidebar item of rules",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.intro",
+      "description": "Subagents tab: what subagents are",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.intro",
+      "description": "Commands tab: what slash commands are",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.intro",
+      "description": "Rules tab: what rules are",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.add",
+      "description": "Subagents tab: button that adds a subagent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.add",
+      "description": "Commands tab: button that adds a command",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.add",
+      "description": "Rules tab: button that adds a rule",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.emptyTitle",
+      "description": "Subagents tab: the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.emptyText",
+      "description": "Subagents tab: what to do when the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.emptyTitle",
+      "description": "Commands tab: the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.emptyText",
+      "description": "Commands tab: what to do when the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.emptyTitle",
+      "description": "Rules tab: the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.emptyText",
+      "description": "Rules tab: what to do when the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.addTitle",
+      "description": "Subagent dialog: title when adding",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.editTitle",
+      "description": "Subagent dialog: title when editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.addTitle",
+      "description": "Command dialog: title when adding",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.editTitle",
+      "description": "Command dialog: title when editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.addTitle",
+      "description": "Rule dialog: title when adding",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.editTitle",
+      "description": "Rule dialog: title when editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.confirmRemoveTitle",
+      "description": "Subagents tab: asks before a subagent leaves the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.confirmRemoveTitle",
+      "description": "Commands tab: asks before a command leaves the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.confirmRemoveTitle",
+      "description": "Rules tab: asks before a rule leaves the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.confirmRemoveOneTitle",
+      "description": "Subagents tab: asks before the one selected subagent leaves the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.confirmRemoveManyTitle",
+      "description": "Subagents tab: asks before the selected subagents leave the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.confirmRemoveOneTitle",
+      "description": "Commands tab: asks before the one selected command leaves the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.confirmRemoveManyTitle",
+      "description": "Commands tab: asks before the selected commands leave the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.confirmRemoveOneTitle",
+      "description": "Rules tab: asks before the one selected rule leaves the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.confirmRemoveManyTitle",
+      "description": "Rules tab: asks before the selected rules leave the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.namePlaceholder",
+      "description": "Subagent dialog: example name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.namePlaceholder",
+      "description": "Command dialog: example name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.namePlaceholder",
+      "description": "Rule dialog: example name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.descriptionPlaceholder",
+      "description": "Subagent dialog: what the description is for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.descriptionPlaceholder",
+      "description": "Command dialog: what the description is for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.body",
+      "description": "Subagent dialog: label of the subagent's prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.body",
+      "description": "Command dialog: label of the command's text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.body",
+      "description": "Rule dialog: label of the rule's text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.bodyPlaceholder",
+      "description": "Subagent dialog: what the prompt holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.commands.bodyPlaceholder",
+      "description": "Command dialog: what the command text holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.bodyPlaceholder",
+      "description": "Rule dialog: what the rule holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.toolsCountOne",
+      "description": "Subagent row: the subagent may use one tool",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.subagents.toolsCount",
+      "description": "Subagent row: how many tools the subagent may use",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.pathsCountOne",
+      "description": "Rule row: the rule applies to one path pattern",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.rules.pathsCount",
+      "description": "Rule row: how many path patterns the rule applies to",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.subagentsOne",
+      "description": "Subagents tab: one subagent agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.subagents",
+      "description": "Subagents tab: how many subagents agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.commandsOne",
+      "description": "Commands tab: one command agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.commands",
+      "description": "Commands tab: how many commands agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.rulesOne",
+      "description": "Rules tab: one rule agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.rules",
+      "description": "Rules tab: how many rules agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.edit",
+      "description": "Document row: accessible label of the row and its pencil, which edit the document",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.name",
+      "description": "Document dialog: label of the name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.nameHelp",
+      "description": "Document dialog: under the name, what a name may be",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.description",
+      "description": "Document dialog: label of the description",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.descriptionOptional",
+      "description": "Command dialog: label of the optional description",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.model",
+      "description": "Document dialog: label of the model field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.modelHelp",
+      "description": "Document dialog: what the model field holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.effort",
+      "description": "Subagent dialog: label of the reasoning effort field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.effortHelp",
+      "description": "Subagent dialog: what the effort field holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.defaultPlaceholder",
+      "description": "Document dialog: a blank field uses the agent's own setting",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.tools",
+      "description": "Subagent dialog: label of the tools the subagent may use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.toolsHelp",
+      "description": "Subagent dialog: what the tools field does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.skills",
+      "description": "Subagent dialog: label of the skills the subagent loads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.skillsHelp",
+      "description": "Subagent dialog: what the skills field does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.mcpServers",
+      "description": "Subagent dialog: label of the MCP servers the subagent uses",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.mcpServersHelp",
+      "description": "Subagent dialog: what the MCP servers field does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.argumentHint",
+      "description": "Command dialog: label of the hint of the command's arguments",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.argumentHintHelp",
+      "description": "Command dialog: what the argument hint is",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.argumentHintPlaceholder",
+      "description": "Command dialog: example argument hint",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.paths",
+      "description": "Rule dialog: label of the paths the rule applies to",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.pathsHelp",
+      "description": "Rule dialog: what the paths field does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.listPlaceholder",
+      "description": "Document dialog: a list field takes one entry per line",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.fieldsNote",
+      "description": "Document dialog: note under the fields",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.problem.name",
+      "description": "Document dialog: the name is not one a document may have",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.problem.nameTaken",
+      "description": "Document dialog: another document of the tab has the name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.problem.descriptionRequired",
+      "description": "Subagent dialog: a subagent needs a description",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.problem.description",
+      "description": "Document dialog: the description is too long",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.problem.body",
+      "description": "Document dialog: the text is empty or too long",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.problem.field",
+      "description": "Document dialog: a field breaks a rule",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.problem.full",
+      "description": "Document dialog: the tab's category is full",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.confirmReplaceTitle",
+      "description": "Document row: asks before the library's document replaces the agent's",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.confirmReplaceText",
+      "description": "Document row: what replacing the agent's document does",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.confirmRemoveFromAgentText",
+      "description": "Found documents: what removing the agent's own document does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.nameTakenTip",
+      "description": "Found documents: tooltip of a document whose name the library holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.documents.unreadable",
+      "description": "Document tabs: Lithe could not list an agent's folder of the category",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.documentConflict",
+      "description": "Document row: the agent holds its own version, which a click replaces",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.documentNoTarget",
+      "description": "Document row: the agent keeps no folder of this kind",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.documentField",
+      "description": "Document row: the agent cannot limit the tools or paths the document lists",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.documentFileTaken",
+      "description": "Document row: a file of the name in the agent's folder is not this document",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.documentUnsupported",
+      "description": "Document row: the agent cannot take the document",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
     }
   ],
   "locales": {
@@ -7422,7 +8135,7 @@
       "desktop.aiWindow.library.problem.pastedNone": "Check a server to add.",
       "desktop.aiWindow.library.problem.pastedRows": "A checked server's name breaks the rules for names or is taken. Rename it or uncheck it.",
       "desktop.aiWindow.error.transportUnsupported": "The agent doesn't connect to MCP servers this way.",
-      "desktop.aiWindow.error.fieldUnsupported": "The agent doesn't keep environment variables or headers, which this server needs.",
+      "desktop.aiWindow.error.fieldUnsupported": "The agent doesn't keep a field this item needs, such as a server's environment variables or headers, or a subagent's tools or a rule's paths.",
       "desktop.aiWindow.error.valueMissing": "A variable or header of the server has no value. Edit the server to give it.",
       "desktop.aiWindow.error.serverOff": "The server is off, and this agent can't keep a server switched off.",
       "desktop.aiWindow.error.serverExists": "The library already has a server with this name.",
@@ -7633,7 +8346,100 @@
       "desktop.aiWindow.error.servers.notServerProcess": "The process no longer runs a server of the library, so Lithe left it running.",
       "desktop.aiWindow.error.servers.processEndRefused": "The system didn’t let Lithe end the process, which may belong to another user.",
       "desktop.aiWindow.error.servers.processEndTimedOut": "The process was still running when Lithe stopped waiting for it to end.",
-      "desktop.aiWindow.library.processes.endTextTreeOne": "The process it started ends too. The agent that started it loses the server until it starts it again."
+      "desktop.aiWindow.library.processes.endTextTreeOne": "The process it started ends too. The agent that started it loses the server until it starts it again.",
+      "desktop.aiWindow.error.itemExists": "The library already has an item of this kind with this name.",
+      "desktop.aiWindow.error.fileTaken": "The agent's folder already has a file of this name that isn't this document.",
+      "desktop.aiWindow.library.subagents": "Subagents",
+      "desktop.aiWindow.library.commands": "Commands",
+      "desktop.aiWindow.library.rules": "Rules",
+      "desktop.aiWindow.library.subagents.intro": "A subagent is a helper with its own prompt and tools that an agent hands a task to, picking it by its description. Keep it here once, then turn it on for each agent; Lithe writes it into the agent's subagents folder in its CLI's own format.",
+      "desktop.aiWindow.library.commands.intro": "A slash command is a prompt you run by typing /name in an agent. Keep it here once, then turn it on for each agent; Lithe writes it into the agent's commands folder in its CLI's own format.",
+      "desktop.aiWindow.library.rules.intro": "A rule is guidance an agent follows, for every file or only the paths it names. Keep it here once, then turn it on for each agent; Lithe writes it into the agent's rules folder in its CLI's own format.",
+      "desktop.aiWindow.library.subagents.add": "New Subagent",
+      "desktop.aiWindow.library.commands.add": "New Command",
+      "desktop.aiWindow.library.rules.add": "New Rule",
+      "desktop.aiWindow.library.subagents.emptyTitle": "No subagents in the library",
+      "desktop.aiWindow.library.subagents.emptyText": "Write a subagent once and give it to every agent that should be able to call on it.",
+      "desktop.aiWindow.library.commands.emptyTitle": "No commands in the library",
+      "desktop.aiWindow.library.commands.emptyText": "Write a prompt you use often as a command, and run it with /name in every agent.",
+      "desktop.aiWindow.library.rules.emptyTitle": "No rules in the library",
+      "desktop.aiWindow.library.rules.emptyText": "Write a rule once, such as a code style, and every agent you turn it on for follows it.",
+      "desktop.aiWindow.library.subagents.addTitle": "New Subagent",
+      "desktop.aiWindow.library.subagents.editTitle": "Edit Subagent",
+      "desktop.aiWindow.library.commands.addTitle": "New Command",
+      "desktop.aiWindow.library.commands.editTitle": "Edit Command",
+      "desktop.aiWindow.library.rules.addTitle": "New Rule",
+      "desktop.aiWindow.library.rules.editTitle": "Edit Rule",
+      "desktop.aiWindow.library.subagents.confirmRemoveTitle": "Remove the subagent “{name}”?",
+      "desktop.aiWindow.library.commands.confirmRemoveTitle": "Remove the command “{name}”?",
+      "desktop.aiWindow.library.rules.confirmRemoveTitle": "Remove the rule “{name}”?",
+      "desktop.aiWindow.library.subagents.confirmRemoveOneTitle": "Remove this subagent from the library?",
+      "desktop.aiWindow.library.subagents.confirmRemoveManyTitle": "Remove {count} subagents from the library?",
+      "desktop.aiWindow.library.commands.confirmRemoveOneTitle": "Remove this command from the library?",
+      "desktop.aiWindow.library.commands.confirmRemoveManyTitle": "Remove {count} commands from the library?",
+      "desktop.aiWindow.library.rules.confirmRemoveOneTitle": "Remove this rule from the library?",
+      "desktop.aiWindow.library.rules.confirmRemoveManyTitle": "Remove {count} rules from the library?",
+      "desktop.aiWindow.library.subagents.namePlaceholder": "code-reviewer",
+      "desktop.aiWindow.library.commands.namePlaceholder": "review-pr",
+      "desktop.aiWindow.library.rules.namePlaceholder": "go-style",
+      "desktop.aiWindow.library.subagents.descriptionPlaceholder": "When an agent should hand a task to this subagent",
+      "desktop.aiWindow.library.commands.descriptionPlaceholder": "What the command does, shown in the agent's command list",
+      "desktop.aiWindow.library.subagents.body": "Prompt",
+      "desktop.aiWindow.library.commands.body": "Command Text",
+      "desktop.aiWindow.library.rules.body": "Rule",
+      "desktop.aiWindow.library.subagents.bodyPlaceholder": "Who the subagent is, what it does and how it reports back",
+      "desktop.aiWindow.library.commands.bodyPlaceholder": "The prompt the command sends; the CLI fills in arguments as it does for its own commands",
+      "desktop.aiWindow.library.rules.bodyPlaceholder": "What the agent should always do, or never do",
+      "desktop.aiWindow.library.subagents.toolsCountOne": "1 tool",
+      "desktop.aiWindow.library.subagents.toolsCount": "{count} tools",
+      "desktop.aiWindow.library.rules.pathsCountOne": "1 path",
+      "desktop.aiWindow.library.rules.pathsCount": "{count} paths",
+      "desktop.aiWindow.library.found.subagentsOne": "1 subagent found only in agents",
+      "desktop.aiWindow.library.found.subagents": "{count} subagents found only in agents",
+      "desktop.aiWindow.library.found.commandsOne": "1 command found only in agents",
+      "desktop.aiWindow.library.found.commands": "{count} commands found only in agents",
+      "desktop.aiWindow.library.found.rulesOne": "1 rule found only in agents",
+      "desktop.aiWindow.library.found.rules": "{count} rules found only in agents",
+      "desktop.aiWindow.library.documents.edit": "Edit {name}",
+      "desktop.aiWindow.library.documents.name": "Name",
+      "desktop.aiWindow.library.documents.nameHelp": "Lowercase letters, digits, - and _, up to 64. It also names the file in each agent.",
+      "desktop.aiWindow.library.documents.description": "Description",
+      "desktop.aiWindow.library.documents.descriptionOptional": "Description (optional)",
+      "desktop.aiWindow.library.documents.model": "Model",
+      "desktop.aiWindow.library.documents.modelHelp": "The model to run it with, as the agent's CLI names it, such as sonnet. Blank uses the agent's own.",
+      "desktop.aiWindow.library.documents.effort": "Reasoning Effort",
+      "desktop.aiWindow.library.documents.effortHelp": "How hard the model thinks, as the agent's CLI names it, such as high. Blank uses the agent's own.",
+      "desktop.aiWindow.library.documents.defaultPlaceholder": "Agent's default",
+      "desktop.aiWindow.library.documents.tools": "Tools",
+      "desktop.aiWindow.library.documents.toolsHelp": "One per line, as the agent's CLI names them. Blank lets the subagent use every tool. A subagent that lists tools goes only into agents whose CLI can limit them, so it never gets more than you allowed.",
+      "desktop.aiWindow.library.documents.skills": "Skills",
+      "desktop.aiWindow.library.documents.skillsHelp": "One per line: the skills the subagent loads. An agent whose CLI doesn't keep this gets the subagent without it.",
+      "desktop.aiWindow.library.documents.mcpServers": "MCP Servers",
+      "desktop.aiWindow.library.documents.mcpServersHelp": "One per line: the MCP servers the subagent may use, by their names in the agent. An agent whose CLI doesn't keep this gets the subagent without it.",
+      "desktop.aiWindow.library.documents.argumentHint": "Argument Hint",
+      "desktop.aiWindow.library.documents.argumentHintHelp": "What to type after the command, shown as you type it. An agent whose CLI doesn't keep this gets the command without it.",
+      "desktop.aiWindow.library.documents.argumentHintPlaceholder": "<branch>",
+      "desktop.aiWindow.library.documents.paths": "Paths",
+      "desktop.aiWindow.library.documents.pathsHelp": "One pattern per line, such as src/**/*.ts. Blank applies the rule to every file. A rule that lists paths goes only into agents whose CLI can limit it to them, so it never applies more widely than you said.",
+      "desktop.aiWindow.library.documents.listPlaceholder": "One per line",
+      "desktop.aiWindow.library.documents.fieldsNote": "Lithe passes each field to the agent's CLI as you typed it. A field an agent doesn't keep is left out of what it gets; its switch on the row says so.",
+      "desktop.aiWindow.library.documents.problem.name": "Use 1–64 lowercase letters, digits, - and _, starting and ending with a letter or digit. Names Windows keeps for devices, such as con, can't be used.",
+      "desktop.aiWindow.library.documents.problem.nameTaken": "The library already has one with this name.",
+      "desktop.aiWindow.library.documents.problem.descriptionRequired": "Describe when to use the subagent: agents pick a subagent by its description.",
+      "desktop.aiWindow.library.documents.problem.description": "The description holds at most 8,192 characters.",
+      "desktop.aiWindow.library.documents.problem.body": "The text can't be empty and holds at most 128 KB.",
+      "desktop.aiWindow.library.documents.problem.field": "Each field and each line of a list is at most 512 characters on one line, and a list holds at most 64 entries.",
+      "desktop.aiWindow.library.documents.problem.full": "The library holds at most 256 of each kind.",
+      "desktop.aiWindow.library.documents.confirmReplaceTitle": "Replace “{name}” in {agent}?",
+      "desktop.aiWindow.library.documents.confirmReplaceText": "{agent} has its own version, or it was changed outside Lithe. Lithe backs up the file, then writes the library's version into it.",
+      "desktop.aiWindow.library.documents.confirmRemoveFromAgentText": "Lithe backs up the agent's file that holds it, then deletes it. The library doesn't change.",
+      "desktop.aiWindow.library.documents.nameTakenTip": "The library has one with this name. Turn it on for this agent to replace the agent's version.",
+      "desktop.aiWindow.library.documents.unreadable": "Lithe couldn't read {agent}'s folder {path}.",
+      "desktop.aiWindow.library.chip.documentConflict": "{agent} has its own version, or it was changed outside Lithe. Click to replace it.",
+      "desktop.aiWindow.library.chip.documentNoTarget": "{agent} has no folder for these.",
+      "desktop.aiWindow.library.chip.documentField": "{agent} can't limit tools or paths, which this one lists, so Lithe doesn't write it there.",
+      "desktop.aiWindow.library.chip.documentFileTaken": "{agent}'s folder already has a file of this name that isn't this.",
+      "desktop.aiWindow.library.chip.documentUnsupported": "{agent} can't take this."
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -8299,7 +9105,7 @@
       "desktop.aiWindow.library.problem.pastedNone": "勾选要添加的服务器。",
       "desktop.aiWindow.library.problem.pastedRows": "勾选的服务器里有名称不合规或已被使用的，改名或取消勾选。",
       "desktop.aiWindow.error.transportUnsupported": "这个 Agent 不支持这种连接方式的 MCP 服务器。",
-      "desktop.aiWindow.error.fieldUnsupported": "这个 Agent 不保存环境变量或请求头，而这个服务器需要它们。",
+      "desktop.aiWindow.error.fieldUnsupported": "这个 Agent 不保存这一项需要的字段，例如服务器的环境变量或请求头、子代理的工具或规则的路径。",
       "desktop.aiWindow.error.valueMissing": "服务器有环境变量或请求头没有值，请编辑服务器补上。",
       "desktop.aiWindow.error.serverOff": "服务器已关闭，这个 Agent 不能保留关闭状态的服务器。",
       "desktop.aiWindow.error.serverExists": "资源库里已有同名服务器。",
@@ -8510,7 +9316,100 @@
       "desktop.aiWindow.error.servers.notServerProcess": "这个进程已不再运行资源库的服务器，Lithe 没有结束它。",
       "desktop.aiWindow.error.servers.processEndRefused": "系统不允许 Lithe 结束这个进程，它可能属于其他用户。",
       "desktop.aiWindow.error.servers.processEndTimedOut": "Lithe 停止等待时，这个进程仍在运行。",
-      "desktop.aiWindow.library.processes.endTextTreeOne": "它启动的 1 个进程也会结束。启动它的 Agent 会失去这个服务器，直到再次启动。"
+      "desktop.aiWindow.library.processes.endTextTreeOne": "它启动的 1 个进程也会结束。启动它的 Agent 会失去这个服务器，直到再次启动。",
+      "desktop.aiWindow.error.itemExists": "资源库里已有同类同名的条目。",
+      "desktop.aiWindow.error.fileTaken": "Agent 的文件夹里已有同名文件，但它不是这份内容。",
+      "desktop.aiWindow.library.subagents": "子代理",
+      "desktop.aiWindow.library.commands": "命令",
+      "desktop.aiWindow.library.rules": "规则",
+      "desktop.aiWindow.library.subagents.intro": "子代理是带有自己提示词和工具的助手，Agent 会根据描述把任务交给它。在这里保存一份，再为每个 Agent 启用；Lithe 会按各 CLI 自己的格式把它写进 Agent 的子代理文件夹。",
+      "desktop.aiWindow.library.commands.intro": "斜杠命令是在 Agent 里输入 /名称 就会运行的提示词。在这里保存一份，再为每个 Agent 启用；Lithe 会按各 CLI 自己的格式把它写进 Agent 的命令文件夹。",
+      "desktop.aiWindow.library.rules.intro": "规则是 Agent 要遵守的约定，可以对所有文件生效，也可以只对指定路径生效。在这里保存一份，再为每个 Agent 启用；Lithe 会按各 CLI 自己的格式把它写进 Agent 的规则文件夹。",
+      "desktop.aiWindow.library.subagents.add": "新建子代理",
+      "desktop.aiWindow.library.commands.add": "新建命令",
+      "desktop.aiWindow.library.rules.add": "新建规则",
+      "desktop.aiWindow.library.subagents.emptyTitle": "资源库中还没有子代理",
+      "desktop.aiWindow.library.subagents.emptyText": "写好一个子代理，交给所有需要调用它的 Agent。",
+      "desktop.aiWindow.library.commands.emptyTitle": "资源库中还没有命令",
+      "desktop.aiWindow.library.commands.emptyText": "把常用的提示词写成命令，在每个 Agent 里用 /名称 运行。",
+      "desktop.aiWindow.library.rules.emptyTitle": "资源库中还没有规则",
+      "desktop.aiWindow.library.rules.emptyText": "写好一条规则（例如代码风格），为哪些 Agent 启用，哪些 Agent 就会遵守。",
+      "desktop.aiWindow.library.subagents.addTitle": "新建子代理",
+      "desktop.aiWindow.library.subagents.editTitle": "编辑子代理",
+      "desktop.aiWindow.library.commands.addTitle": "新建命令",
+      "desktop.aiWindow.library.commands.editTitle": "编辑命令",
+      "desktop.aiWindow.library.rules.addTitle": "新建规则",
+      "desktop.aiWindow.library.rules.editTitle": "编辑规则",
+      "desktop.aiWindow.library.subagents.confirmRemoveTitle": "移除子代理“{name}”？",
+      "desktop.aiWindow.library.commands.confirmRemoveTitle": "移除命令“{name}”？",
+      "desktop.aiWindow.library.rules.confirmRemoveTitle": "移除规则“{name}”？",
+      "desktop.aiWindow.library.subagents.confirmRemoveOneTitle": "从资源库移除这个子代理？",
+      "desktop.aiWindow.library.subagents.confirmRemoveManyTitle": "从资源库移除 {count} 个子代理？",
+      "desktop.aiWindow.library.commands.confirmRemoveOneTitle": "从资源库移除这个命令？",
+      "desktop.aiWindow.library.commands.confirmRemoveManyTitle": "从资源库移除 {count} 个命令？",
+      "desktop.aiWindow.library.rules.confirmRemoveOneTitle": "从资源库移除这条规则？",
+      "desktop.aiWindow.library.rules.confirmRemoveManyTitle": "从资源库移除 {count} 条规则？",
+      "desktop.aiWindow.library.subagents.namePlaceholder": "code-reviewer",
+      "desktop.aiWindow.library.commands.namePlaceholder": "review-pr",
+      "desktop.aiWindow.library.rules.namePlaceholder": "go-style",
+      "desktop.aiWindow.library.subagents.descriptionPlaceholder": "Agent 在什么情况下应该把任务交给这个子代理",
+      "desktop.aiWindow.library.commands.descriptionPlaceholder": "命令的作用，会显示在 Agent 的命令列表里",
+      "desktop.aiWindow.library.subagents.body": "提示词",
+      "desktop.aiWindow.library.commands.body": "命令内容",
+      "desktop.aiWindow.library.rules.body": "规则内容",
+      "desktop.aiWindow.library.subagents.bodyPlaceholder": "子代理的角色、要做的事，以及如何汇报结果",
+      "desktop.aiWindow.library.commands.bodyPlaceholder": "命令发送的提示词；参数按 CLI 自己命令的写法填写",
+      "desktop.aiWindow.library.rules.bodyPlaceholder": "Agent 应该始终做什么，或者绝不做什么",
+      "desktop.aiWindow.library.subagents.toolsCountOne": "1 个工具",
+      "desktop.aiWindow.library.subagents.toolsCount": "{count} 个工具",
+      "desktop.aiWindow.library.rules.pathsCountOne": "1 个路径",
+      "desktop.aiWindow.library.rules.pathsCount": "{count} 个路径",
+      "desktop.aiWindow.library.found.subagentsOne": "Agent 中有 1 个资源库没有的子代理",
+      "desktop.aiWindow.library.found.subagents": "Agent 中有 {count} 个资源库没有的子代理",
+      "desktop.aiWindow.library.found.commandsOne": "Agent 中有 1 个资源库没有的命令",
+      "desktop.aiWindow.library.found.commands": "Agent 中有 {count} 个资源库没有的命令",
+      "desktop.aiWindow.library.found.rulesOne": "Agent 中有 1 条资源库没有的规则",
+      "desktop.aiWindow.library.found.rules": "Agent 中有 {count} 条资源库没有的规则",
+      "desktop.aiWindow.library.documents.edit": "编辑 {name}",
+      "desktop.aiWindow.library.documents.name": "名称",
+      "desktop.aiWindow.library.documents.nameHelp": "小写字母、数字、- 和 _，最多 64 个；也是它在各 Agent 中的文件名。",
+      "desktop.aiWindow.library.documents.description": "描述",
+      "desktop.aiWindow.library.documents.descriptionOptional": "描述（可选）",
+      "desktop.aiWindow.library.documents.model": "模型",
+      "desktop.aiWindow.library.documents.modelHelp": "运行它所用的模型，按 Agent CLI 的叫法填写，例如 sonnet。留空则使用 Agent 当前的模型。",
+      "desktop.aiWindow.library.documents.effort": "推理强度",
+      "desktop.aiWindow.library.documents.effortHelp": "模型思考的程度，按 Agent CLI 的叫法填写，例如 high。留空则使用 Agent 当前的设置。",
+      "desktop.aiWindow.library.documents.defaultPlaceholder": "Agent 默认",
+      "desktop.aiWindow.library.documents.tools": "工具",
+      "desktop.aiWindow.library.documents.toolsHelp": "每行一个，按 Agent CLI 的叫法填写。留空表示子代理可以使用全部工具。列出工具的子代理只会写入能限制工具的 Agent，保证它不会拿到超出你允许范围的工具。",
+      "desktop.aiWindow.library.documents.skills": "Skills",
+      "desktop.aiWindow.library.documents.skillsHelp": "每行一个，子代理会加载的 Skill。CLI 不支持这一项的 Agent 会收到不含它的子代理。",
+      "desktop.aiWindow.library.documents.mcpServers": "MCP 服务器",
+      "desktop.aiWindow.library.documents.mcpServersHelp": "每行一个，子代理可以使用的 MCP 服务器，填它们在 Agent 中的名称。CLI 不支持这一项的 Agent 会收到不含它的子代理。",
+      "desktop.aiWindow.library.documents.argumentHint": "参数提示",
+      "desktop.aiWindow.library.documents.argumentHintHelp": "输入命令时显示的参数提示。CLI 不支持这一项的 Agent 会收到不含它的命令。",
+      "desktop.aiWindow.library.documents.argumentHintPlaceholder": "<branch>",
+      "desktop.aiWindow.library.documents.paths": "路径",
+      "desktop.aiWindow.library.documents.pathsHelp": "每行一个模式，例如 src/**/*.ts。留空表示规则对所有文件生效。列出路径的规则只会写入能按路径限制的 Agent，保证它不会超出你指定的范围。",
+      "desktop.aiWindow.library.documents.listPlaceholder": "每行一个",
+      "desktop.aiWindow.library.documents.fieldsNote": "Lithe 会把每个字段按原样交给 Agent 的 CLI。Agent 不支持的字段不会写入，行上该 Agent 的开关会注明。",
+      "desktop.aiWindow.library.documents.problem.name": "请使用 1–64 个小写字母、数字、- 和 _，以字母或数字开头和结尾；con 等 Windows 保留的设备名不能使用。",
+      "desktop.aiWindow.library.documents.problem.nameTaken": "资源库里已有同名的一项。",
+      "desktop.aiWindow.library.documents.problem.descriptionRequired": "请写明何时使用这个子代理：Agent 根据描述挑选子代理。",
+      "desktop.aiWindow.library.documents.problem.description": "描述最多 8,192 个字符。",
+      "desktop.aiWindow.library.documents.problem.body": "内容不能为空，最多 128 KB。",
+      "desktop.aiWindow.library.documents.problem.field": "每个字段和列表中的每一行最多 512 个字符且只能有一行，列表最多 64 项。",
+      "desktop.aiWindow.library.documents.problem.full": "资源库中每类最多 256 项。",
+      "desktop.aiWindow.library.documents.confirmReplaceTitle": "替换 {agent} 中的“{name}”？",
+      "desktop.aiWindow.library.documents.confirmReplaceText": "{agent} 中的是它自己的版本，或者在 Lithe 之外被修改过。Lithe 会先备份文件，再写入资源库中的版本。",
+      "desktop.aiWindow.library.documents.confirmRemoveFromAgentText": "Lithe 会先备份 Agent 中保存它的文件，再删除。资源库不受影响。",
+      "desktop.aiWindow.library.documents.nameTakenTip": "资源库里已有同名的一项。为这个 Agent 启用它即可替换 Agent 中的版本。",
+      "desktop.aiWindow.library.documents.unreadable": "无法读取 {agent} 的文件夹 {path}。",
+      "desktop.aiWindow.library.chip.documentConflict": "{agent} 中是它自己的版本，或在 Lithe 之外被修改过，点击替换。",
+      "desktop.aiWindow.library.chip.documentNoTarget": "{agent} 没有存放这类内容的文件夹。",
+      "desktop.aiWindow.library.chip.documentField": "{agent} 不能限制工具或路径，而这一项列出了它们，所以不会写入。",
+      "desktop.aiWindow.library.chip.documentFileTaken": "{agent} 的文件夹里已有同名文件，但不是这一项。",
+      "desktop.aiWindow.library.chip.documentUnsupported": "{agent} 不能使用这一项。"
     }
   }
 }

@@ -355,6 +355,28 @@ func pageScenarios() []pageScenario {
 			m.library.foundOpen[libraryHooks] = true
 			m.library.setPicked(libraryHooks, "hook-1", true)
 		}},
+		// Subagents, commands and rules: each tab, a subagent's dialog, and the subagents agents hold
+		// outside the library with one's copies open.
+		{id: "library-subagents", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(librarySubagents) }},
+		{id: "library-subagent-dialog", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySubagents)
+			m.openDocument(agents.CategorySubagents, "code-reviewer")
+		}},
+		{id: "library-subagents-found", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySubagents)
+			m.library.foundOpen[librarySubagents] = true
+			m.library.foundDetail[foundDetailKey(librarySubagents, "db-migrator")] = true
+		}},
+		{id: "library-commands", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryCommands) }},
+		{id: "library-command-new", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryCommands)
+			m.openDocument(agents.CategoryCommands, "")
+		}},
+		{id: "library-rules", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryRules) }},
+		{id: "library-rule-dialog", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryRules)
+			m.openDocument(agents.CategoryRules, "go-style")
+		}},
 		{id: "library-instructions-leave", page: PageLibrary, setUp: func(m *Model) {
 			m.library.draft.sets[0].Text = "Changed"
 			m.closeAsked(func() {})

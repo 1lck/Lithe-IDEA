@@ -55,6 +55,9 @@ const (
 	categoryServers itemCategory = iota
 	categoryHooks
 	categorySkills
+	categorySubagents
+	categoryCommands
+	categoryRules
 )
 
 // libraryTabName is the name of a tab of the Library page.
@@ -66,6 +69,9 @@ func (w *window) libraryTabName(tab libraryTab) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.skills")
 	case libraryHooks:
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks")
+	}
+	if documents, ok := tabDocuments(tab); ok {
+		return documentsName(w.lang, documents)
 	}
 	return i18n.Shared(w.lang, "desktop.aiWindow.library.instructions")
 }
@@ -91,12 +97,15 @@ func (w *window) libraryPage(c ui.C) {
 	} else {
 		w.agentNotes(c)
 	}
-	switch l.tab {
-	case libraryServers:
+	documents, isDocuments := tabDocuments(l.tab)
+	switch {
+	case isDocuments:
+		w.documentsTab(c, documents)
+	case l.tab == libraryServers:
 		w.serversTab(c)
-	case librarySkills:
+	case l.tab == librarySkills:
 		w.skillsTab(c)
-	case libraryHooks:
+	case l.tab == libraryHooks:
 		w.hooksTab(c)
 	default:
 		w.instructionsTab(c)
@@ -345,6 +354,9 @@ func chipShown(category itemCategory, agent agents.LibraryAgent) bool {
 		return agent.Skills != nil
 	case category == categoryHooks:
 		return agent.Targets != nil && agent.Targets.Hooks
+	}
+	if documents, ok := categoryDocuments(category); ok {
+		return agent.Documents(documents) != nil
 	}
 	return agent.Targets != nil && agent.Targets.MCPServers
 }
@@ -1495,6 +1507,9 @@ func (w *window) libraryOverlays(c ui.C) {
 	}
 	if l.check.open {
 		w.serverCheckDialog(c.Part("check"))
+	}
+	if l.document.open {
+		w.documentDialog(c.Part("document"))
 	}
 	if l.processes.open {
 		w.serverProcessesDialog(c.Part("processes"))
