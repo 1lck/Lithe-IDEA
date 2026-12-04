@@ -25,10 +25,24 @@ type Source interface {
 	ApplyLibrary(ctx context.Context, agent string, change agents.LibraryChange) (bool, error)
 	// ImportInstructions moves the user's own text in the agent's instruction file into the library.
 	ImportInstructions(ctx context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error)
+	// ImportItem copies the agent's item name of category, an MCP server with the values of its
+	// variables, into the library at revision, and answers the library's revision after it.
+	ImportItem(ctx context.Context, agent, category, name, revision string) (agents.ItemImported, error)
+	// ParseServers reads the MCP servers a text the user pasted describes, values included, and
+	// saves nothing.
+	ParseServers(ctx context.Context, text string) (agents.ParsedServers, error)
 	ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error)
 	RemoveSkill(ctx context.Context, name string) (uint64, error)
+	CreateSkill(ctx context.Context, name, description, body string) (agents.SkillCreated, error)
+	ReadSkill(ctx context.Context, name string) (agents.SkillText, error)
+	WriteSkill(ctx context.Context, name, revision, text string) (agents.SkillWritten, error)
+	CheckSkillSources(ctx context.Context, names []string) ([]agents.SkillSourceCheck, error)
+	ReinstallSkill(ctx context.Context, name string, discardEdits bool) (agents.SkillReinstalled, error)
+	CheckServer(ctx context.Context, name string, environment map[string]string, stderr bool) (agents.ServerCheck, error)
+	ServerProcesses(ctx context.Context, tools []agents.AgentTool) (agents.ServerProcesses, error)
+	EndServerProcess(ctx context.Context, processID uint32, startKey string) (int, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
-	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (bool, error)
+	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error)
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
 	// The answer says whether the agent stopped following the library's instructions.
@@ -40,6 +54,18 @@ type Source interface {
 	// reported; check says whether Core asks the plugins (agents.CheckCached, CheckIfStale or
 	// CheckNow). Only a context carrying the origin of a user action may send CheckNow.
 	CLIVersions(ctx context.Context, check string, queries []agents.CLIVersionQuery) (agents.CLIVersions, error)
+	// ListPlans reads the plans the user saved, and PlansInUse which of them the agents are as
+	// now; PreviewPlan answers what applying one would change. They write nothing.
+	ListPlans(ctx context.Context) (agents.Plans, error)
+	PlansInUse(ctx context.Context) (agents.PlansInUse, error)
+	PreviewPlan(ctx context.Context, plan string) (agents.PlanPreview, error)
+	// CapturePlan, RenamePlan, DeletePlan and ApplyPlan change the plans or the agents; Core takes
+	// them only from a context carrying the origin of the user's action, and the first three only
+	// while the plans are still at revision.
+	CapturePlan(ctx context.Context, revision, name, plan string) (agents.PlanCaptured, error)
+	RenamePlan(ctx context.Context, revision, plan, name string) (agents.Plans, error)
+	DeletePlan(ctx context.Context, revision, plan string) (agents.Plans, error)
+	ApplyPlan(ctx context.Context, plan, token string) (agents.PlanApplyResult, error)
 }
 
 // Agent is an agent of the catalog as the window shows it: its key (<pluginID>/<agentID>), the

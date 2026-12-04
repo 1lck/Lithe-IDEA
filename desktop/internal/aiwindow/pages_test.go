@@ -172,6 +172,21 @@ func pageScenarios() []pageScenario {
 			m.wait()
 			m.askRestoreConfiguration(betaKey)
 		}},
+		// The plans under the agents, Focus open with what it keeps; a new plan being named; the
+		// dialog that asks before Focus is applied, with what it would change; and no plan yet.
+		{id: "plans", page: PageAgents, captured: true, setUp: func(m *Model) { m.togglePlan(focusPlan) }},
+		{id: "plans-naming", page: PageAgents, captured: true, setUp: func(m *Model) {
+			m.startNaming()
+			m.plans.name = "Deep work"
+		}},
+		{id: "plans-apply", page: PageAgents, captured: true, setUp: func(m *Model) { m.previewPlan(focusPlan) }},
+		{id: "plans-empty", page: PageAgents, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			source.plansFake.plans.Plans = nil
+			source.mu.Unlock()
+			m.loadPlans()
+		}},
 		{id: "agents-backup", page: PageAgents, captured: true, setUp: withBackups},
 		// Gamma declares no providers, so only the library's read tells of its backup, which the
 		// Agents page shows with a restore all the same.
@@ -248,6 +263,62 @@ func pageScenarios() []pageScenario {
 			m.loadLibrary()
 		}},
 		{id: "library-skills", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(librarySkills) }},
+		// Skills copied from folders: release-notes' folder changed, triage's is gone and its copy
+		// was edited; the dialog that makes a skill; the editor of a SKILL.md, then the same editor
+		// once the file changed outside Lithe; and the question before an edited copy goes.
+		{id: "skills-sources", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			withSkillSources(m)
+			m.showLibraryTab(librarySkills)
+			m.loadLibrary()
+		}},
+		{id: "skills-new", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySkills)
+			m.openNewSkill()
+			m.library.newSkill.name, m.library.newSkill.description = "changelog", "Writes the changelog of a release from the merged changes"
+			m.library.newSkill.body = "# Changelog\n\nGroup the changes by area, one line each."
+		}},
+		{id: "skills-edit", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			withSkillSources(m)
+			m.showLibraryTab(librarySkills)
+			m.loadLibrary()
+			m.openSkill("release-notes")
+		}},
+		{id: "skills-edit-changed", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySkills)
+			m.openSkill("triage")
+			m.wait()
+			m.library.skillEdit.text += "Close duplicates.\n"
+			m.library.skillEdit.problem = "agentLibrary.revisionChanged"
+		}},
+		{id: "skills-reinstall-confirm", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			withSkillSources(m)
+			m.showLibraryTab(librarySkills)
+			m.loadLibrary()
+			m.askReinstallSkill("triage", true)
+		}},
+		// A check of a library server, one that failed, and the processes that run the servers.
+		{id: "servers-check", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			withDisabledTools(m, "docs-search", "reindex", "search_v1")
+			m.wait()
+			m.checkServer("docs-search")
+		}},
+		{id: "servers-check-failed", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			withCheck(m, exitedCheck())
+			m.wait()
+			m.checkServer("docs-search")
+		}},
+		{id: "servers-processes", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.cli.probes = map[string]CLIProbe{alphaKey: {Path: cliPath("alpha")}}
+			m.openServerProcesses()
+		}},
+		{id: "servers-process-end-confirm", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+			m.openServerProcesses()
+			m.askEndServerProcess(testServerProcesses().Processes[0])
+		}},
 		{id: "library-hooks", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryHooks) }},
 		{id: "library-hook-dialog", page: PageLibrary, setUp: func(m *Model) {
 			m.showLibraryTab(libraryHooks)
@@ -283,6 +354,28 @@ func pageScenarios() []pageScenario {
 			m.showLibraryTab(libraryHooks)
 			m.library.foundOpen[libraryHooks] = true
 			m.library.setPicked(libraryHooks, "hook-1", true)
+		}},
+		// Subagents, commands and rules: each tab, a subagent's dialog, and the subagents agents hold
+		// outside the library with one's copies open.
+		{id: "library-subagents", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(librarySubagents) }},
+		{id: "library-subagent-dialog", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySubagents)
+			m.openDocument(agents.CategorySubagents, "code-reviewer")
+		}},
+		{id: "library-subagents-found", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySubagents)
+			m.library.foundOpen[librarySubagents] = true
+			m.library.foundDetail[foundDetailKey(librarySubagents, "db-migrator")] = true
+		}},
+		{id: "library-commands", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryCommands) }},
+		{id: "library-command-new", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryCommands)
+			m.openDocument(agents.CategoryCommands, "")
+		}},
+		{id: "library-rules", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryRules) }},
+		{id: "library-rule-dialog", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryRules)
+			m.openDocument(agents.CategoryRules, "go-style")
 		}},
 		{id: "library-instructions-leave", page: PageLibrary, setUp: func(m *Model) {
 			m.library.draft.sets[0].Text = "Changed"

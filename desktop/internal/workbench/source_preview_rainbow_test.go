@@ -8,15 +8,34 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
+// These tests exercise presentation and viewport changes. A small grammar supplies their
+// variable tokens without depending on the bundled Go grammar fitting the per-line time budget.
+func openPreviewTestDocument(t *testing.T, h *harness, path string) *document {
+	t.Helper()
+	failed, _ := h.app.syntaxRegistry().SetPluginLanguages([]syntax.PluginLanguage{{
+		ID: "preview-test", Extensions: []string{"preview"},
+		Grammar: []byte(`{"scopeName":"source.preview-test","patterns":[{"match":"\\b(value|local)\\b","name":"variable.other.preview"}]}`),
+	}})
+	if len(failed) != 0 {
+		t.Fatal(failed)
+	}
+	h.app.openStandaloneFile(path)
+	h.await("source preview document opened", func() bool {
+		return h.app.project != nil && h.app.project.docs.byPath(path) != nil
+	})
+	return h.app.project.docs.byPath(path)
+}
+
 func rainbowPreviewFixture(t *testing.T) (*harness, *document, *sourcePreview) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "preview.go")
+	path := filepath.Join(t.TempDir(), "sample.preview")
 	if err := os.WriteFile(path, []byte("package sample\nfunc use(value int) int {\n    local := value + 1\n    return local + value\n}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -32,14 +51,7 @@ func rainbowPreviewFixture(t *testing.T) (*harness, *document, *sourcePreview) {
 	options := DesktopOptions(core.NewClient(), prefs, "test")
 	options.OpenFile = path
 	h := newHarnessWithOptions(t, options)
-	h.app.openStandaloneFile(path)
-	h.await("source preview document opened", func() bool {
-		return h.app.project != nil && h.app.project.docs.byPath(path) != nil
-	})
-	d := h.app.project.docs.byPath(path)
-	h.await("document rainbow colors installed", func() bool {
-		return viewTextInForeground(d.view, 0xDD7831) == "valuevaluevalue"
-	})
+	d := openPreviewTestDocument(t, h, path)
 	sp := &h.app.problems.preview
 	sp.path, sp.line = path, 1
 	h.app.bindSourcePreview(h.app.project, sp, d)
@@ -47,8 +59,20 @@ func rainbowPreviewFixture(t *testing.T) (*harness, *document, *sourcePreview) {
 	return h, d, sp
 }
 
+func awaitPreviewVariableColors(h *harness, d *document, sp *sourcePreview) {
+	h.t.Helper()
+	h.await("rainbow variable colors in the document and preview", func() bool {
+		documentText := viewTextInForeground(d.view, 0xDD7831)
+		previewText := viewTextInForeground(sp.view, 0xDD7831)
+		// These direct paints requested both viewports. Submit them as the two production views do.
+		h.app.syncViewportColorDecorations(h.app.project, d)
+		return documentText == "valuevaluevalue" && previewText == documentText
+	})
+}
+
 func TestEditableSourcePreviewKeepsRainbowColorsThroughEditsAndDisable(t *testing.T) {
 	h, d, sp := rainbowPreviewFixture(t)
+	awaitPreviewVariableColors(h, d, sp)
 	assertColors := func() {
 		t.Helper()
 		if got := viewTextInForeground(sp.view, 0xDD7831); got != "valuevaluevalue" {
@@ -126,6 +150,7 @@ func TestSourcePreviewUsesEditorIndentGuidePresentation(t *testing.T) {
 
 func TestSourcePreviewDropsUnsupportedBracketIndexBeforeProviderAnswer(t *testing.T) {
 	h, d, sp := rainbowPreviewFixture(t)
+	awaitPreviewVariableColors(h, d, sp)
 	text := sp.view.TextSnapshot()
 	source, _ := text.Substring(0, text.Len())
 	opener := strings.Index(source, "() {")
@@ -169,7 +194,7 @@ func TestSourcePreviewDropsUnsupportedBracketIndexBeforeProviderAnswer(t *testin
 }
 
 func TestSourcePreviewRainbowFollowsIndependentViewport(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "viewport.go")
+	path := filepath.Join(t.TempDir(), "viewport.preview")
 	source := "package sample\n" + strings.Repeat("\n", 3000) + "func far() { println(42) }\n"
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
@@ -185,11 +210,7 @@ func TestSourcePreviewRainbowFollowsIndependentViewport(t *testing.T) {
 	options := DesktopOptions(core.NewClient(), prefs, "test")
 	options.OpenFile = path
 	h := newHarnessWithOptions(t, options)
-	h.app.openStandaloneFile(path)
-	h.await("viewport document open", func() bool {
-		return h.app.project != nil && h.app.project.docs.byPath(path) != nil
-	})
-	d := h.app.project.docs.byPath(path)
+	d := openPreviewTestDocument(t, h, path)
 	sp := &h.app.problems.preview
 	sp.path, sp.line = path, 3002
 	h.app.bindSourcePreview(h.app.project, sp, d)

@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -118,6 +119,15 @@ func testCalls() []agents.CallRow {
 				CacheHitRate: &hit,
 				Speed:        &agents.CallSpeed{Kind: "measured", TokensPerSecond: float64(output) / (float64(duration-first) / 1000)},
 			}
+			// Each request names its lines in the session file as Core's cache read it, and the prompt
+			// that began its turn, which every request of the session but the last shares; the
+			// session without a folder has no prompt its plugin reports.
+			row.ReadBytes, row.Generation = 64_000, int64(9100+i)
+			row.Call.Range = agents.ByteRange{Start: uint64(20_000 - n*4_000), End: uint64(23_000 - n*4_000)}
+			if session.Cwd != "" {
+				prompt := agents.ByteRange{Start: 4_000, End: 4_600}
+				row.Call.PromptRange, row.PromptPreview = &prompt, session.Title
+			}
 			if i == 2 && n == 1 {
 				row.Call.ErrorCategory = "rateLimited"
 				row.Call.Tokens.Output = nil
@@ -165,8 +175,9 @@ func testLibrary() agents.LibraryView {
 		{Name: "issue-tracker", Transport: "http", URL: "https://mcp.example.test/other", HeaderNames: []string{"Authorization"}, Origin: agents.OriginUser},
 		{Name: "notes", Transport: "stdio", Command: "notes-mcp", Args: []string{"--read-only"}, Origin: agents.OriginUser},
 	}
-	return agents.LibraryView{
-		Revision: "rev-1",
+	view := agents.LibraryView{
+		Revision:           "rev-1",
+		PortableHookEvents: testPortableHookEvents(),
 		Library: agents.Library{
 			MCPServers: []agents.LibraryServer{
 				{Name: "docs-search", Transport: "stdio", Command: "npx", Args: []string{"-y", "docs-search-server"}},
@@ -207,6 +218,10 @@ func testLibrary() agents.LibraryView {
 					{Name: "local-notes", Kind: "own", Description: "Notes kept by hand"},
 				}},
 				MCPServers: alphaServers,
+				// Alpha keeps every field of a server; Beta keeps variables alone, so it cannot keep a
+				// server switched off.
+				ServerSupport: &agents.ServerSupport{Transports: []string{"stdio", "http", "sse"},
+					Fields: []string{"environment", "headers", "enabled", "disabledTools", "startupTimeout", "callTimeout"}},
 				Hooks: []agents.AgentHook{
 					{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30, Origin: agents.OriginUser, InLibrary: true},
 				},
@@ -220,9 +235,10 @@ func testLibrary() agents.LibraryView {
 			},
 			{
 				Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true, Editable: true,
-				Instructions: &agents.AgentInstructionsFile{Path: testHome + "/.beta/BETA.md", State: agents.InstructionsEdited, OwnLines: 3},
-				Skills:       &agents.AgentSkills{Path: testHome + "/.beta/skills"},
-				MCPServers:   betaServers,
+				Instructions:  &agents.AgentInstructionsFile{Path: testHome + "/.beta/BETA.md", State: agents.InstructionsEdited, OwnLines: 3},
+				Skills:        &agents.AgentSkills{Path: testHome + "/.beta/skills"},
+				MCPServers:    betaServers,
+				ServerSupport: &agents.ServerSupport{Transports: []string{"stdio", "http"}, Fields: []string{"environment", "headers"}},
 				Hooks: []agents.AgentHook{
 					{Event: "Stop", Command: "notify-send done", Origin: agents.OriginUser},
 				},
@@ -230,6 +246,101 @@ func testLibrary() agents.LibraryView {
 			},
 		},
 	}
+	addTestDocuments(&view)
+	return view
+}
+
+// testPortableHookEvents are the portable hook events as Core lists them, with their matchers.
+func testPortableHookEvents() []agents.PortableHookEvent {
+	return []agents.PortableHookEvent{
+		{Event: "turn-end", Matchers: []string{}},
+		{Event: "after-tool", Matchers: []string{"shell", "edit"}},
+		{Event: "before-tool", Matchers: []string{"shell", "edit"}},
+		{Event: "prompt-submit", Matchers: []string{}},
+		{Event: "session-start", Matchers: []string{"startup", "resume", "clear", "compact", "fork"}},
+	}
+}
+
+// foundServersOf groups the servers view's agents hold outside the library as Core's found does:
+// by name, the copies that differ in transport, command, arguments, URL or the names of their
+// variables as distinct versions. A group whose name the library holds is not importable; any
+// other imports from the agent of its first copy that is the user's own, or else its first.
+func foundServersOf(view agents.LibraryView) []agents.FoundServer {
+	var groups []agents.FoundServer
+	at := map[string]int{}
+	versions := map[string][]string{}
+	inLibrary, fromUser := map[string]bool{}, map[string]bool{}
+	for _, server := range view.Library.MCPServers {
+		inLibrary[server.Name] = true
+	}
+	for _, agent := range view.Agents {
+		for index, server := range agent.MCPServers {
+			if server.InLibrary {
+				continue
+			}
+			i, ok := at[server.Name]
+			if !ok {
+				i = len(groups)
+				at[server.Name] = i
+				group := agents.FoundServer{Name: server.Name, InLibrary: inLibrary[server.Name]}
+				switch {
+				case group.InLibrary:
+					group.Reason = "agentLibrary.serverExists"
+				case len(view.Library.MCPServers) >= maxLibraryItems:
+					group.Reason = "agentLibrary.libraryFull"
+				default:
+					group.Importable = true
+				}
+				groups = append(groups, group)
+			}
+			group := &groups[i]
+			version := strings.Join([]string{server.Transport, server.Command, strings.Join(server.Args, "\x00"), server.URL,
+				strings.Join(server.EnvironmentNames, "\x00"), strings.Join(server.HeaderNames, "\x00")}, "\x01")
+			variant := slices.Index(versions[server.Name], version)
+			if variant < 0 {
+				variant = len(versions[server.Name])
+				versions[server.Name] = append(versions[server.Name], version)
+			}
+			group.Variants = len(versions[server.Name])
+			group.Copies = append(group.Copies, agents.FoundServerCopy{Agent: agent.Agent, Index: index, Variant: variant, DiffersFromLibrary: group.InLibrary})
+			if user := server.Origin == agents.OriginUser; group.Importable && (group.ImportFrom == "" || user && !fromUser[server.Name]) {
+				group.ImportFrom, fromUser[server.Name] = agent.Agent, user
+			}
+		}
+	}
+	return groups
+}
+
+// foundHooksOf groups the hooks view's agents run outside the library as Core's found does: by
+// event, matcher, command and timeout in the library's terms, a copy that is a portable event
+// under it, each group importable while the library has room.
+func foundHooksOf(view agents.LibraryView) []agents.FoundHook {
+	var groups []agents.FoundHook
+	at := map[string]int{}
+	for _, agent := range view.Agents {
+		for index, hook := range agent.Hooks {
+			if hook.InLibrary {
+				continue
+			}
+			group := agents.FoundHook{Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds}
+			if hook.Portable != nil {
+				group.Event, group.Matcher = hook.Portable.Event, hook.Portable.Matcher
+			}
+			key := hookGroupKey(group)
+			i, ok := at[key]
+			if !ok {
+				i = len(groups)
+				at[key] = i
+				group.Importable = len(view.Library.Hooks) < maxLibraryItems
+				if !group.Importable {
+					group.Reason = "agentLibrary.libraryFull"
+				}
+				groups = append(groups, group)
+			}
+			groups[i].Copies = append(groups[i].Copies, agents.FoundCopy{Agent: agent.Agent, Index: index})
+		}
+	}
+	return groups
 }
 
 // testProviders are the agents' model providers of the synthetic data. Alpha's CLI configuration
@@ -332,9 +443,15 @@ type fakeSource struct {
 	searchQueries []agents.SearchQuery
 	reads         int
 	saves         []savedLibrary
+	// modelReplaced is what a change of the model answers Core replaced along with it; nil is nothing.
+	modelReplaced *agents.ProvidersReplaced
 	changes       []appliedChange
 	imports       []agents.SkillImport
+	itemImports   int
 	removedSkills []string
+	// parsed is what a read of pasted text answers, and pastes the texts read, in order.
+	parsed agents.ParsedServers
+	pastes []string
 	// libraryQueries are the filters of the library's reads, in order.
 	libraryQueries []agents.LibraryQuery
 
@@ -357,6 +474,13 @@ type fakeSource struct {
 	// agents.cliVersions the window made, in order.
 	versionSpecs map[string]versionSpec
 	versionReads []versionRead
+
+	// plansFake is what Core keeps and answers of the plans.
+	plansFake plansFake
+	// skillsFake is what Core keeps and answers of the library skills' files and folders.
+	skillsFake skillsFake
+	// serversFake is what Core finds checking the library's servers and the processes that run them.
+	serversFake serversFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -387,7 +511,7 @@ func newFakeSource() *fakeSource {
 	return &fakeSource{
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
-		versionSpecs: map[string]versionSpec{},
+		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(), skillsFake: testSkills(), serversFake: newServersFake(),
 	}
 }
 
@@ -520,7 +644,17 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 			copied := *file
 			view.Agents[i].Instructions = &copied
 		}
+		for _, documents := range []**agents.AgentDocuments{&view.Agents[i].Subagents, &view.Agents[i].Commands, &view.Agents[i].Rules} {
+			if *documents != nil {
+				copied := **documents
+				copied.Items = slices.Clone(copied.Items)
+				*documents = &copied
+			}
+		}
 	}
+	view.States.Subagents = cloneDocumentStates(f.library.States.Subagents)
+	view.States.Commands = cloneDocumentStates(f.library.States.Commands)
+	view.States.Rules = cloneDocumentStates(f.library.States.Rules)
 	view.Library.Instructions.Agents = maps.Clone(f.library.Library.Instructions.Agents)
 	view.Library.Instructions.Sets = slices.Clone(f.library.Library.Instructions.Sets)
 	for i := range view.Library.Instructions.Sets {
@@ -533,6 +667,11 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 		}
 		view.States.MCPServers = servers
 	}
+	view.Found.MCPServers = foundServersOf(view)
+	view.Found.Hooks = foundHooksOf(view)
+	view.Found.Subagents = foundDocumentsOf(view, agents.CategorySubagents)
+	view.Found.Commands = foundDocumentsOf(view, agents.CategoryCommands)
+	view.Found.Rules = foundDocumentsOf(view, agents.CategoryRules)
 	if query.Filtered() {
 		view.Matches = libraryMatches(view, query)
 	}
@@ -574,7 +713,7 @@ func libraryMatches(view agents.LibraryView, query agents.LibraryQuery) *agents.
 		}
 		return keys
 	}
-	matches := &agents.LibraryMatches{MCPServers: []string{}, Hooks: []string{}, Skills: []string{}}
+	matches := &agents.LibraryMatches{MCPServers: []string{}, Hooks: []string{}, Skills: []string{}, Subagents: []string{}, Commands: []string{}, Rules: []string{}}
 	for _, server := range view.Library.MCPServers {
 		if keep(view.States.MCPServers[server.Name], server.Name) {
 			matches.MCPServers = append(matches.MCPServers, server.Name)
@@ -595,6 +734,24 @@ func libraryMatches(view agents.LibraryView, query agents.LibraryQuery) *agents.
 	order(matches.MCPServers, func(key string) map[string]string { return view.States.MCPServers[key] })
 	order(matches.Hooks, func(key string) map[string]string { return view.States.Hooks[key] })
 	order(matches.Skills, func(key string) map[string]string { return skills[key] })
+	for _, category := range agents.DocumentCategories {
+		states := view.States.Documents(category)
+		var keys []string
+		for _, document := range view.Library.Documents(category) {
+			if keep(states[document.Name], document.Name, document.Description) {
+				keys = append(keys, document.Name)
+			}
+		}
+		keys = order(append([]string{}, keys...), func(key string) map[string]string { return states[key] })
+		switch category {
+		case agents.CategorySubagents:
+			matches.Subagents = keys
+		case agents.CategoryCommands:
+			matches.Commands = keys
+		case agents.CategoryRules:
+			matches.Rules = keys
+		}
+	}
 	return matches
 }
 
@@ -614,26 +771,37 @@ func (f *fakeSource) ReadProviders(_ context.Context) (agents.ProvidersView, err
 }
 
 // ApplyProviders records the change and, as Core does, backs up the agent's configuration the
-// first time it changes.
-func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agents.ProviderChange) (bool, error) {
+// first time it changes. A change of the model answers modelReplaced, the values Core would change
+// along with it.
+func (f *fakeSource) ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.ProvidersApplied{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.providerChanges = append(f.providerChanges, appliedProviderChange{agent, change})
 	if err := f.failure("ApplyProviders"); err != nil {
-		return false, err
+		return agents.ProvidersApplied{}, err
 	}
 	f.setBackup(agent, func(backup **agents.ConfigBackup) {
 		if *backup == nil {
 			*backup = &agents.ConfigBackup{SavedAtMs: testNow.UnixMilli()}
 		}
 	})
-	return true, nil
+	applied := agents.ProvidersApplied{Changed: true}
+	if change.Op == agents.ProviderOpSetModel {
+		applied.Replaced = f.modelReplaced
+	}
+	return applied, nil
 }
 
 // RestoreConfiguration records the restore and, as Core does, refuses one over later changes unless
 // they may go, then drops the backup. Like Core it takes an agent the library lists, with or
 // without providers.
-func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error) {
+func (f *fakeSource) RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.ConfigRestored{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restores = append(f.restores, restoredConfiguration{agent, discardLaterChanges})
@@ -668,7 +836,10 @@ func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, disca
 // ShowModels records the call and, as Core does, keeps the switches: the next read gives each listed
 // model its Shown. A model the agent does not list is refused as agentProviders.unknownModel, an ID in
 // both lists or a call with neither as agentProviders.invalidChange.
-func (f *fakeSource) ShowModels(_ context.Context, agent string, show, hide []string) (bool, error) {
+func (f *fakeSource) ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error) {
+	if err := userOnly(ctx); err != nil {
+		return false, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.modelShows = append(f.modelShows, modelSwitch{agent, slices.Clone(show), slices.Clone(hide)})
@@ -710,6 +881,15 @@ func (f *fakeSource) ShowModels(_ context.Context, agent string, show, hide []st
 	return false, refusal("agentLibrary.unknownAgent")
 }
 
+// userOnly refuses, as Core does, a change whose request is not of the user's own action: Core
+// changes the library, an agent's files and its providers only for origin.source=user.
+func userOnly(ctx context.Context) error {
+	if core.OriginOf(ctx).Operation == "" {
+		return &core.Error{Code: core.CodePermissionDenied, Details: "agentLibrary.userActionRequired", Message: "private detail"}
+	}
+	return nil
+}
+
 // refusal is Core's refusal of a command with code in its details.
 func refusal(code string) error {
 	return &core.Error{Code: core.CodeInvalidRequest, Details: code, Message: "private detail"}
@@ -727,7 +907,10 @@ func (f *fakeSource) setBackup(key string, change func(**agents.ConfigBackup)) {
 	f.backups[key] = backup
 }
 
-func (f *fakeSource) SaveLibrary(_ context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
+func (f *fakeSource) SaveLibrary(ctx context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.LibrarySaved{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saves = append(f.saves, savedLibrary{revision, library})
@@ -775,7 +958,10 @@ func (f *fakeSource) followingSyncs(given []agents.InstructionSync) []agents.Ins
 	return out
 }
 
-func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents.LibraryChange) (bool, error) {
+func (f *fakeSource) ApplyLibrary(ctx context.Context, agent string, change agents.LibraryChange) (bool, error) {
+	if err := userOnly(ctx); err != nil {
+		return false, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.changes = append(f.changes, appliedChange{agent, change})
@@ -790,6 +976,29 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 				return false, refusal("agentLibrary.otherInstructions")
 			}
 			file.Instructions.State = agents.InstructionsCurrent
+		}
+	}
+	// Core refuses to put a server into an agent that does not connect with its transport, one
+	// switched off into an agent that cannot keep it so, and one with a variable without a value
+	// into any agent.
+	if change.Category == "mcpServers" && change.Op == "put" {
+		at := slices.IndexFunc(f.library.Library.MCPServers, func(server agents.LibraryServer) bool { return server.Name == change.Name })
+		held := libraryAgentOf(&f.library, agent)
+		switch {
+		case at < 0:
+		case held != nil && held.ServerSupport != nil && len(held.ServerSupport.Transports) > 0 &&
+			!slices.Contains(held.ServerSupport.Transports, f.library.Library.MCPServers[at].Transport):
+			return false, refusal("agentLibrary.transportUnsupported")
+		case f.library.Library.MCPServers[at].ValuesMissing():
+			return false, refusal("agentLibrary.valueMissing")
+		case f.library.Library.MCPServers[at].Off() && (held == nil || !held.ServerSupport.Keeps("enabled")):
+			return false, refusal("agentLibrary.serverOff")
+		}
+	}
+	// A document is written into the agent's directory, or its files are deleted.
+	if slices.Contains(agents.DocumentCategories[:], change.Category) {
+		if err := f.applyDocument(agent, change); err != nil {
+			return false, err
 		}
 	}
 	// A server put in or taken out of the agent's file is on or off there when the library is read
@@ -814,11 +1023,89 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 	return true, nil
 }
 
+// ParseServers answers the servers the test set, as Core reads a pasted text; a text above 256 KiB
+// is refused as Core refuses it.
+func (f *fakeSource) ParseServers(ctx context.Context, text string) (agents.ParsedServers, error) {
+	f.mu.Lock()
+	f.pastes = append(f.pastes, text)
+	f.mu.Unlock()
+	if err := f.held(ctx, "ParseServers"); err != nil {
+		return agents.ParsedServers{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.failure("ParseServers"); err != nil {
+		return agents.ParsedServers{}, err
+	}
+	if len(text) > 256*1024 {
+		return agents.ParsedServers{}, refusal("agentLibrary.textTooLarge")
+	}
+	return f.parsed, nil
+}
+
+// ImportItem copies the agent's server name into the library as Core does: it refuses a stale
+// revision, a name the library holds and a server the agent does not hold, and answers the
+// library's next revision. The agent's copy is the library's server then, which the next read shows.
+func (f *fakeSource) ImportItem(ctx context.Context, agent, category, name, revision string) (agents.ItemImported, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.ItemImported{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changes = append(f.changes, appliedChange{agent, agents.LibraryChange{Category: category, Op: "import", Name: name, Revision: revision}})
+	if err := f.failure("ImportItem"); err != nil {
+		return agents.ItemImported{}, err
+	}
+	if slices.Contains(agents.DocumentCategories[:], category) {
+		return f.importDocument(agent, category, name, revision)
+	}
+	if revision != f.library.Revision {
+		return agents.ItemImported{}, refusal("agentLibrary.revisionChanged")
+	}
+	for _, server := range f.library.Library.MCPServers {
+		if server.Name == name {
+			return agents.ItemImported{}, refusal("agentLibrary.serverExists")
+		}
+	}
+	if len(f.library.Library.MCPServers) >= maxLibraryItems {
+		return agents.ItemImported{}, refusal("agentLibrary.libraryFull")
+	}
+	held := libraryAgentOf(&f.library, agent)
+	if held == nil {
+		return agents.ItemImported{}, refusal("agentLibrary.notInAgent")
+	}
+	at := slices.IndexFunc(held.MCPServers, func(server agents.AgentServer) bool { return server.Name == name })
+	if at < 0 {
+		return agents.ItemImported{}, refusal("agentLibrary.notInAgent")
+	}
+	copied := held.MCPServers[at]
+	f.library.Library.MCPServers = append(slices.Clone(f.library.Library.MCPServers), agents.LibraryServer{
+		Name: copied.Name, Transport: copied.Transport, Command: copied.Command, Args: copied.Args, URL: copied.URL,
+	})
+	held.MCPServers = slices.Clone(held.MCPServers)
+	held.MCPServers[at].InLibrary = true
+	states := map[string]string{}
+	for _, other := range f.library.Agents {
+		states[other.Agent] = agents.ItemOff
+	}
+	states[agent] = agents.ItemOn
+	if f.library.States.MCPServers == nil {
+		f.library.States.MCPServers = map[string]map[string]string{}
+	}
+	f.library.States.MCPServers[name] = states
+	f.itemImports++
+	f.library.Revision = fmt.Sprintf("rev-import-%d", f.itemImports)
+	return agents.ItemImported{Changed: true, Revision: f.library.Revision}, nil
+}
+
 // ImportInstructions moves the user's own text out of the agent's file as Core does: it refuses a
 // stale revision, an ID that is not what the import needs, and an edited block unless the import
 // replaces it; then it puts the text into the library, switches the set on for the agent, and has
 // the file hold only the block.
-func (f *fakeSource) ImportInstructions(_ context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error) {
+func (f *fakeSource) ImportInstructions(ctx context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.InstructionsImported{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.instructionImports = append(f.instructionImports, appliedImport{agent, source})
@@ -869,7 +1156,10 @@ func (f *fakeSource) ImportInstructions(_ context.Context, agent string, source 
 	return agents.InstructionsImported{Changed: true, Revision: f.library.Revision, Instructions: slices.Clone(syncs)}, nil
 }
 
-func (f *fakeSource) ImportSkill(_ context.Context, source agents.SkillImport) (agents.SkillImported, error) {
+func (f *fakeSource) ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.SkillImported{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.imports = append(f.imports, source)
@@ -879,7 +1169,10 @@ func (f *fakeSource) ImportSkill(_ context.Context, source agents.SkillImport) (
 	return f.imported, nil
 }
 
-func (f *fakeSource) RemoveSkill(_ context.Context, name string) (uint64, error) {
+func (f *fakeSource) RemoveSkill(ctx context.Context, name string) (uint64, error) {
+	if err := userOnly(ctx); err != nil {
+		return 0, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.removedSkills = append(f.removedSkills, name)

@@ -61,6 +61,10 @@ type WindowOptions struct {
 	// CheckLatest says whether the Agents page asks for the newest CLI versions when it opens, which
 	// is the user's setting; nil asks. Called on the window thread.
 	CheckLatest func() bool
+	// ServerEnvironment is what a check of a library stdio server adds beneath the server's own
+	// variables, such as the login shell's PATH, so the check finds the programs an agent started
+	// from Lithe finds; nil adds nothing. Called away from the window thread.
+	ServerEnvironment func() map[string]string
 	// OpenURL opens an https address in the default browser, away from the window's thread; nil
 	// leaves the release notes and install page links out.
 	OpenURL func(address string) error
@@ -391,7 +395,7 @@ func (w *window) view(c ui.C) {
 		m.refresh()
 	}
 	if chord := sidebarChord(); ui.Shortcut(c, chord.Modifiers, chord.Name()) {
-		w.toggleSidebar()
+		c.After(w.toggleSidebar)
 	}
 	// The primary key and a digit show the pages in the sidebar's order.
 	for i, page := range sidebarPages {
@@ -562,6 +566,9 @@ func (w *window) librarySubItems(c ui.C) {
 		{libraryServers, icons.Server, len(l.view.Library.MCPServers)},
 		{librarySkills, icons.Sparkles, len(l.view.Skills)},
 		{libraryHooks, icons.Webhook, len(l.view.Library.Hooks)},
+		{librarySubagents, icons.BotMessageSquare, len(l.view.Library.Subagents)},
+		{libraryCommands, icons.SquareSlash, len(l.view.Library.Commands)},
+		{libraryRules, icons.ScrollText, len(l.view.Library.Rules)},
 	}
 	ui.Row(c).FillWidth().Shrink(0).PadSides(2, 0, 6, 16).Children(func() {
 		ui.Row(c).Width(1).FillHeight().Shrink(0).MarginY(3).Background(p.line)
@@ -704,6 +711,9 @@ func (w *window) overlays(c ui.C) {
 		w.providersOverlays(c)
 		if w.model.page == PageAgents {
 			w.cliOverlays(c)
+			if w.model.plans.apply.open {
+				w.planApplyDialog(c.Part("planApply"))
+			}
 		}
 	}
 }

@@ -48,6 +48,8 @@ type Model struct {
 	agentsUI agentsUI
 	// cli is what the page knows of the agents' CLIs: their versions, updates and installation.
 	cli cliModel
+	// plans are the plans the Agents page lists under the agents.
+	plans plansModel
 	// maskAccounts says an account is shown with only its first and last characters. The switch
 	// is on the Providers page; the preference is the window's, kept in layoutFile, and every page
 	// that shows an account follows it.
@@ -167,6 +169,7 @@ func (m *Model) refresh() {
 	case PageSessions:
 		m.reloadSessions()
 	case PageLibrary:
+		m.library.sources.stale = true
 		m.loadLibrary()
 	case PageAgents:
 		m.loadAgentsPage(true)
@@ -327,6 +330,15 @@ func (m *Model) agentName(key string) string {
 		return id
 	}
 	return key
+}
+
+// userAction is ctx for the requests of a change the user made, operation the change: Core
+// changes the library, an agent's files or its providers only for a request of the user's own
+// action (origin.source=user) and refuses any other with agentLibrary.userActionRequired, and it
+// records the requests of one action under one operation. Every change the window makes starts
+// from the user's click or confirmation; the window's reads stay without an origin.
+func userAction(ctx context.Context, operation string) context.Context {
+	return core.WithOrigin(ctx, core.Origin{Operation: core.NewOperation(), Trigger: "aiWindow." + operation})
 }
 
 // refusalCode is the shape of a refusal code in an error's details: a command family and a code,

@@ -191,7 +191,7 @@ func TestVisualAIWindowShell(t *testing.T) {
 			for _, state := range states {
 				t.Run(state.id+"-"+theme+"-"+language.Code(), func(t *testing.T) {
 					w, log := openScenario(t, language, theme == "dark", PageLibrary)
-					w.side.split.Pos, w.side.hidden = state.width, state.hidden
+					w.side.split.Pos = state.width
 					session, err := headless.Open(w.config(), nil, headless.Options{})
 					if err != nil {
 						t.Fatal(err)
@@ -202,6 +202,18 @@ func TestVisualAIWindowShell(t *testing.T) {
 					settle(t, w.model)
 					if err := session.Frame(); err != nil {
 						t.Fatal(err)
+					}
+					if state.hidden {
+						chord := sidebarChord()
+						if err := session.Driver().Chord(chord.Modifiers, chord.Name()); err != nil {
+							t.Fatal(err)
+						}
+						if err := session.Frame(); err != nil {
+							t.Fatal(err)
+						}
+						if !w.side.hidden {
+							t.Fatal("the sidebar is still visible after its shortcut")
+						}
 					}
 					if state.id == "shell-hover" {
 						row, ok := session.Hit(i18n.Shared(language, "desktop.aiWindow.providers"))

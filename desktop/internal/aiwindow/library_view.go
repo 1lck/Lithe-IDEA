@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -40,6 +41,9 @@ const (
 	// dialogWidth is the width of the server and hook dialogs, confirmWidth of a confirmation.
 	dialogWidth  = 520
 	confirmWidth = 420
+	// serverDialogBodyHeight is the most the server dialog's fields take before they scroll, so its
+	// title and buttons fit the window at its smallest height.
+	serverDialogBodyHeight = 380
 	// eventsWidth is the widest a row of the hook dialog's event names grows.
 	eventsWidth = 470
 )
@@ -51,6 +55,9 @@ const (
 	categoryServers itemCategory = iota
 	categoryHooks
 	categorySkills
+	categorySubagents
+	categoryCommands
+	categoryRules
 )
 
 // libraryTabName is the name of a tab of the Library page.
@@ -62,6 +69,9 @@ func (w *window) libraryTabName(tab libraryTab) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.skills")
 	case libraryHooks:
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks")
+	}
+	if documents, ok := tabDocuments(tab); ok {
+		return documentsName(w.lang, documents)
 	}
 	return i18n.Shared(w.lang, "desktop.aiWindow.library.instructions")
 }
@@ -87,12 +97,15 @@ func (w *window) libraryPage(c ui.C) {
 	} else {
 		w.agentNotes(c)
 	}
-	switch l.tab {
-	case libraryServers:
+	documents, isDocuments := tabDocuments(l.tab)
+	switch {
+	case isDocuments:
+		w.documentsTab(c, documents)
+	case l.tab == libraryServers:
 		w.serversTab(c)
-	case librarySkills:
+	case l.tab == librarySkills:
 		w.skillsTab(c)
-	case libraryHooks:
+	case l.tab == libraryHooks:
 		w.hooksTab(c)
 	default:
 		w.instructionsTab(c)
@@ -266,6 +279,26 @@ func (w *window) problemText(key string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.timeout")
 	case "desktop.aiWindow.library.problem.noSet":
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.noSet")
+	case "desktop.aiWindow.library.problem.variableName":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variableName")
+	case "desktop.aiWindow.library.problem.variableTaken":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variableTaken")
+	case "desktop.aiWindow.library.problem.variables":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variables")
+	case "desktop.aiWindow.library.problem.variableValue":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variableValue")
+	case "desktop.aiWindow.library.problem.note":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.note")
+	case "desktop.aiWindow.library.problem.disabledTools":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.disabledTools")
+	case "desktop.aiWindow.library.problem.pasteEmpty":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pasteEmpty")
+	case "desktop.aiWindow.library.problem.pasteTooLarge":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pasteTooLarge")
+	case "desktop.aiWindow.library.problem.pastedRows":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pastedRows")
+	case "desktop.aiWindow.library.problem.pastedNone":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pastedNone")
 	}
 	return ""
 }
@@ -322,11 +355,15 @@ func chipShown(category itemCategory, agent agents.LibraryAgent) bool {
 	case category == categoryHooks:
 		return agent.Targets != nil && agent.Targets.Hooks
 	}
+	if documents, ok := categoryDocuments(category); ok {
+		return agent.Documents(documents) != nil
+	}
 	return agent.Targets != nil && agent.Targets.MCPServers
 }
 
 // chipTip is what an agent's switch says in its tooltip, and whether a click changes something.
-func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state string) (string, bool) {
+// reason is the code Core gives for an item the agent cannot take, which a hook's tip says in words.
+func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state, reason string) (string, bool) {
 	name := w.libraryName(agent)
 	unread := agent.ReadError != "" || (category == categorySkills && agent.Skills != nil && agent.Skills.Error != "")
 	known := state == agents.ItemOn || state == agents.ItemOff || state == agents.ItemConflict || state == agents.ItemUnsupported
@@ -343,10 +380,67 @@ func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverConflict", map[string]string{"agent": name}), true
 	case state == agents.ItemConflict:
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.skillConflict", map[string]string{"agent": name}), false
+	case category == categoryHooks && reason == "agentLibrary.hooksNotDeclared":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.hookNotDeclared", map[string]string{"agent": name}), false
+	case category == categoryHooks && reason == "agentLibrary.unsupportedMatcher":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.hookUnsupportedMatcher", map[string]string{"agent": name}), false
 	case category == categoryHooks:
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.hookUnsupported", map[string]string{"agent": name}), false
 	}
-	return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverUnsupported", map[string]string{"agent": name}), false
+	return w.serverBlockedTip(name, reason), false
+}
+
+// serverBlockedTip says why the library's server cannot go into an agent, by the reason Core gives.
+func (w *window) serverBlockedTip(agent, reason string) string {
+	switch reason {
+	case "agentLibrary.transportUnsupported":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverTransport", map[string]string{"agent": agent})
+	case "agentLibrary.fieldUnsupported":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverField", map[string]string{"agent": agent})
+	case "agentLibrary.valueMissing":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverValueMissing", map[string]string{"agent": agent})
+	case "agentLibrary.serverOff":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverOff", map[string]string{"agent": agent})
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverUnsupported", map[string]string{"agent": agent})
+}
+
+// serverChipTip is an agent's switch on a server's row: what chipTip says, why a server of the
+// name the agent holds cannot be replaced, and the fields of the server the agent does not keep.
+func (w *window) serverChipTip(agent agents.LibraryAgent, state string, detail agents.ItemDetail) (string, bool) {
+	tip, usable := w.chipTip(categoryServers, agent, state, detail.Reason)
+	if state == agents.ItemConflict && detail.Reason != "" {
+		tip, usable = w.serverBlockedTip(w.libraryName(agent), detail.Reason), false
+	}
+	if len(detail.UnsupportedFields) > 0 && agent.ReadError == "" {
+		tip += "\n" + i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverFieldsLeft", map[string]string{"fields": w.serverFieldNames(detail.UnsupportedFields)})
+	}
+	return tip, usable
+}
+
+// serverFieldNames names the server fields of a plugin's configuration.mcpServers.fields, in their
+// order; a field Lithe has no words for is named as Core gives it.
+func (w *window) serverFieldNames(fields []string) string {
+	names := make([]string, 0, len(fields))
+	for _, field := range fields {
+		switch field {
+		case "environment":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesEnvironment"))
+		case "headers":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesHeaders"))
+		case "enabled":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.fieldEnabled"))
+		case "disabledTools":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledTools"))
+		case "startupTimeout":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeout"))
+		case "callTimeout":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeout"))
+		default:
+			names = append(names, field)
+		}
+	}
+	return strings.Join(names, i18n.Shared(w.lang, "desktop.aiWindow.library.separator"))
 }
 
 // MCP servers.
@@ -369,7 +463,17 @@ func (w *window) serversTab(c ui.C) {
 	} else {
 		shown := l.shownServers()
 		w.libraryFilterBar(c)
-		w.itemsHead(c, libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), add)
+		// The processes of the servers Core starts on this computer, whoever started them.
+		actions := func() {
+			if l.hasStdioServer() {
+				label := i18n.Shared(w.lang, "desktop.aiWindow.library.processes.open")
+				if w.textButton(c.Part("processes"), label, icons.Cpu, buttonGhost, false) {
+					c.After(w.model.openServerProcesses)
+				}
+			}
+			add()
+		}
+		w.itemsHead(c, libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), actions)
 		if len(shown) == 0 {
 			w.noMatches(c)
 		} else {
@@ -409,17 +513,40 @@ func (w *window) serverRow(c ui.C, server agents.LibraryServer) {
 		open := w.itemOpen(c.Part("open"), name)
 		open.Children(func() {
 			w.itemGlyph(c, serverIcon(server.Transport))
-			w.itemText(c, name, func() { w.rowTag(c, w.transportName(server.Transport), tagFaint) },
-				w.serverLine(server.Transport, server.Command, server.Args, server.URL), true)
+			// The user's note says what the server is for better than its command line does.
+			sub, mono := w.serverLine(server.Transport, server.Command, server.Args, server.URL), true
+			if server.Note != "" {
+				sub, mono = firstLine(server.Note), false
+			}
+			w.itemText(c, name, func() {
+				w.rowTag(c, w.transportName(server.Transport), tagFaint)
+				if server.Off() {
+					w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.off"), tagFaint)
+				}
+				if server.ValuesMissing() {
+					w.tipTag(c.Part("missing"), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissing"),
+						i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissingInLibrary"), tagWarn)
+				}
+			}, sub, mono)
 		})
+		on := !server.Off()
+		switchLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.switch", map[string]string{"name": name})
+		if w.toggle(c.Part("switch"), &on, switchLabel, l.busy(item)) {
+			c.After(func() { w.model.switchServer(name, on) })
+		}
 		w.chips(c.Part("agents"), categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
 			w.serverChip(name, agent, state)
 		})
-		var edit, remove ui.Box
+		var check, edit, remove ui.Box
 		reveal(c.Part("actions"), row).Children(func() {
+			checkLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.button", map[string]string{"name": name})
+			check = w.rowButton(c.Part("check"), icons.Zap, checkLabel, l.busy(item))
 			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
 			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
 		})
+		if check.Clicked() {
+			c.After(func() { w.model.checkServer(name) })
+		}
 		if open.Clicked() || edit.Clicked() {
 			c.After(func() { w.model.openServer(name) })
 		}
@@ -1014,11 +1141,7 @@ func (w *window) skillsTab(c ui.C) {
 	l := &w.model.library
 	skills := l.view.Skills
 	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.intro"))
-	add := func() {
-		if w.textButton(c.Part("import"), i18n.Shared(w.lang, "desktop.aiWindow.library.skills.import"), icons.FolderInput, buttonAction, l.busy("skills")) {
-			c.After(w.model.chooseSkill)
-		}
-	}
+	add := func() { w.skillsActions(c) }
 	if len(skills) == 0 {
 		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyText"), add)
@@ -1026,6 +1149,9 @@ func (w *window) skillsTab(c ui.C) {
 		shown := l.shownSkills()
 		w.libraryFilterBar(c)
 		w.itemsHead(c, librarySkills, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(skills), l.filtered()), add)
+		if l.sources.err != "" {
+			w.errorBanner(c.Part("sourcesError"), l.sources.err, w.model.recheckSkillSources)
+		}
 		if len(shown) == 0 {
 			w.noMatches(c)
 		} else {
@@ -1044,29 +1170,48 @@ func (w *window) skillsTab(c ui.C) {
 	w.foundSkills(c)
 }
 
-// skillRow is a library skill's row: its name and description, its agents' switches, which link
-// it into the agents' skills or unlink it, and the bin that deletes it, which shows while the
+// skillRow is a library skill's row: a click on it or its pencil edits its SKILL.md, its agents'
+// switches link it into the agents' skills or unlink it, and the bin deletes it. A skill copied
+// from a folder says so, and what the check of the folder found: a folder that changed offers to
+// copy the skill again, as does a copy edited in the library since. The buttons show while the
 // pointer or the keyboard is on the row.
 func (w *window) skillRow(c ui.C, skill agents.LibrarySkill) {
 	l := &w.model.library
 	name := skill.Name
 	item := "skill:" + name
+	check, checked := l.sources.checked[name]
+	reinstall := skill.Source != nil && checked && (check.State == agents.SkillSourceChanged || check.State == agents.SkillSourceUnchanged && check.Edited)
 	row := hoverRow(c, ui.Row(c).FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
 	row.Children(func() {
 		w.pickBox(c, librarySkills, name, name, false)
-		w.itemGlyph(c, icons.Sparkles)
-		description := skill.Description
-		if description == "" {
-			description = i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")
-		}
-		w.itemText(c, name, nil, description, false)
+		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.skills.edit", map[string]string{"name": name})
+		open := w.itemOpen(c.Part("open"), label)
+		open.Children(func() {
+			w.itemGlyph(c, icons.Sparkles)
+			description := skill.Description
+			if description == "" {
+				description = i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")
+			}
+			w.itemText(c, name, func() { w.skillSourceTags(c.Part("source"), skill) }, description, false)
+		})
 		w.chips(c.Part("agents"), categorySkills, name, item, skill.Agents, func(agent, state string) {
 			w.model.toggleSkill(name, agent, state)
 		})
-		var remove ui.Box
+		var edit, again, remove ui.Box
 		reveal(c.Part("actions"), row).Children(func() {
+			if reinstall {
+				again = w.rowButton(c.Part("reinstall"), icons.RefreshCw, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reinstall"), l.busy(item))
+			}
+			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
 			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
 		})
+		if open.Clicked() || edit.Clicked() {
+			c.After(func() { w.model.openSkill(name) })
+		}
+		if reinstall && again.Clicked() {
+			edited := check.Edited
+			c.After(func() { w.model.askReinstallSkill(name, edited) })
+		}
 		if remove.Clicked() {
 			on := w.agentLabels(agentsWith(skill.Agents, agents.ItemOn))
 			c.After(func() {
@@ -1119,10 +1264,13 @@ func (w *window) hooksTab(c ui.C) {
 	w.foundHooks(c)
 }
 
-// hookTags are the tags after a hook's event: its matcher and its timeout.
-func (w *window) hookTags(c ui.C, matcher string, timeoutSeconds uint32) {
-	if matcher != "" {
-		w.rowCodeTag(c, matcher, tagPlain)
+// hookTags are the tags after a hook's event: its matcher, a portable one in words, and its
+// timeout.
+func (w *window) hookTags(c ui.C, event, matcher string, timeoutSeconds uint32) {
+	if text, portable := w.hookMatcherText(event, matcher); text != "" && portable {
+		w.rowTag(c, text, tagPlain)
+	} else if text != "" {
+		w.rowCodeTag(c, text, tagPlain)
 	}
 	if timeoutSeconds > 0 {
 		w.rowTag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.timeoutTag", map[string]string{"seconds": strconv.FormatUint(uint64(timeoutSeconds), 10)}), tagFaint)
@@ -1137,12 +1285,24 @@ func (w *window) hookRow(c ui.C, hook agents.LibraryHook) {
 	item := "hook:" + id
 	row := hoverRow(c, ui.Row(c).FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
 	row.Children(func() {
-		w.pickBox(c, libraryHooks, id, hook.Event, false)
-		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.edit", map[string]string{"event": hook.Event})
-		open := w.itemOpen(c.Part("open"), hook.Event)
+		title := w.hookTitle(hook)
+		w.pickBox(c, libraryHooks, id, title, false)
+		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.edit", map[string]string{"event": title})
+		open := w.itemOpen(c.Part("open"), title)
 		open.Children(func() {
 			w.itemGlyph(c, icons.Webhook)
-			w.itemText(c, hook.Event, func() { w.hookTags(c, hook.Matcher, hook.TimeoutSeconds) }, w.homeText(hook.Command), true)
+			// A hook with a name shows its event as a tag, and its description, when it has one, in
+			// place of its command.
+			sub, mono := w.homeText(hook.Command), true
+			if hook.Description != "" {
+				sub, mono = firstLine(hook.Description), false
+			}
+			w.itemText(c, title, func() {
+				if hook.Name != "" {
+					w.hookEventTag(c, hook.Event)
+				}
+				w.hookTags(c, hook.Event, hook.Matcher, hook.TimeoutSeconds)
+			}, sub, mono)
 		})
 		w.chips(c.Part("agents"), categoryHooks, id, item, l.view.States.Hooks[id], func(agent, state string) {
 			w.model.toggleHook(id, agent, state)
@@ -1169,8 +1329,69 @@ func (w *window) askRemoveHook(id string) {
 		return
 	}
 	on := w.agentLabels(agentsWith(l.view.States.Hooks[id], agents.ItemOn))
-	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.confirmRemoveTitle", map[string]string{"event": hook.Event})
+	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.confirmRemoveTitle", map[string]string{"event": w.hookTitle(hook)})
 	w.model.ask(title, w.removeText(on), i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), func() { w.model.removeHook(id) })
+}
+
+// hookTitle is what a library hook's row is called: its name, or else its event.
+func (w *window) hookTitle(hook agents.LibraryHook) string {
+	if hook.Name != "" {
+		return hook.Name
+	}
+	return w.hookEventText(hook.Event)
+}
+
+// hookEventTag is a hook's event as a tag: a portable event in words, a CLI's own event as code.
+func (w *window) hookEventTag(c ui.C, event string) {
+	if text := w.hookEventText(event); text != event {
+		w.rowTag(c, text, tagFaint)
+		return
+	}
+	w.rowCodeTag(c, event, tagFaint)
+}
+
+// hookEventText is a hook's event as the window shows it: a portable event, which every CLI runs
+// under a name of its own, in words; a CLI's own event, and a portable event this host has no
+// words for, by its name.
+func (w *window) hookEventText(event string) string {
+	switch event {
+	case "turn-end":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.turnEnd")
+	case "after-tool":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.afterTool")
+	case "before-tool":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.beforeTool")
+	case "prompt-submit":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.promptSubmit")
+	case "session-start":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.portable.sessionStart")
+	}
+	return event
+}
+
+// hookMatcherText is a hook's matcher as the window shows it, and whether it is a portable event's
+// matcher in words; a CLI's matcher is shown as it is.
+func (w *window) hookMatcherText(event, matcher string) (string, bool) {
+	if matcher == "" || w.hookEventText(event) == event {
+		return matcher, false
+	}
+	switch matcher {
+	case "shell":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.shell"), true
+	case "edit":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.edit"), true
+	case "startup":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.startup"), true
+	case "resume":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.resume"), true
+	case "clear":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.clear"), true
+	case "compact":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.compact"), true
+	case "fork":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher.fork"), true
+	}
+	return matcher, false
 }
 
 // hookEvents are the events the agents the page may change run hooks for, sorted.
@@ -1192,21 +1413,75 @@ func (w *window) hookEvents() []string {
 	return events
 }
 
-// eventRows packs event names into rows no wider than width, by the width a name's button takes
-// at the dialog's size; Viva lays rows out without wrapping them.
-func eventRows(events []string, width float32) [][]string {
-	var rows [][]string
+// hookChoice is one button under a field of the hook dialog: the value a click puts in the field and
+// the text it shows, an event's or a matcher's name as code when mono.
+type hookChoice struct {
+	value, label string
+	mono         bool
+}
+
+// choiceRows packs choices into rows no wider than width, by the width a choice's button takes at
+// the dialog's size; Viva lays rows out without wrapping them.
+func choiceRows(choices []hookChoice, width float32) [][]hookChoice {
+	var rows [][]hookChoice
 	var used float32
-	for _, event := range events {
-		size := 6.5*float32(len(event)) + 18
+	for _, ch := range choices {
+		size := float32(18)
+		for _, r := range ch.label {
+			if r < utf8.RuneSelf {
+				size += 6.5
+			} else {
+				size += 11.5
+			}
+		}
 		if len(rows) == 0 || used+size > width {
 			rows = append(rows, nil)
 			used = 0
 		}
-		rows[len(rows)-1] = append(rows[len(rows)-1], event)
+		rows[len(rows)-1] = append(rows[len(rows)-1], ch)
 		used += size + 4
 	}
 	return rows
+}
+
+// choiceButtons are the rows of choices under a field of the hook dialog; a click puts its value in
+// field. The choice field holds is lit.
+func (w *window) choiceButtons(c ui.C, choices []hookChoice, field *string) {
+	ui.Column(c).FillWidth().Gap(4).PadTop(2).Children(func() {
+		for r, row := range choiceRows(choices, eventsWidth) {
+			ui.Row(c.KeyInt(r)).Gap(4).Items(ui.Center).Children(func() {
+				for i, ch := range row {
+					if w.eventButton(c.KeyInt(i), ch, strings.TrimSpace(*field) == ch.value) {
+						c.After(func() { *field = ch.value })
+					}
+				}
+			})
+		}
+	})
+}
+
+// hookEventChoices are the events the hook dialog offers: the portable events Core knows, in words,
+// which each agent runs under its CLI's name, then the events the agents' CLIs name themselves.
+func (w *window) hookEventChoices() []hookChoice {
+	var choices []hookChoice
+	for _, event := range w.model.library.view.PortableHookEvents {
+		choices = append(choices, hookChoice{value: event.Event, label: w.hookEventText(event.Event), mono: w.hookEventText(event.Event) == event.Event})
+	}
+	for _, event := range w.hookEvents() {
+		choices = append(choices, hookChoice{value: event, label: event, mono: true})
+	}
+	return choices
+}
+
+// hookMatcherChoices are the matchers a portable event takes, in words, after the choice of none,
+// which runs the hook for every tool or start.
+func (w *window) hookMatcherChoices(event agents.PortableHookEvent) []hookChoice {
+	choices := []hookChoice{{value: "", label: i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherAny")}}
+	for _, matcher := range event.Matchers {
+		text, words := w.hookMatcherText(event.Event, matcher)
+		choices = append(choices, hookChoice{value: matcher, label: text, mono: !words})
+	}
+	return choices
 }
 
 // Dialogs.
@@ -1224,6 +1499,21 @@ func (w *window) libraryOverlays(c ui.C) {
 	if l.importing.open {
 		w.importDialog(c.Part("import"))
 	}
+	if l.newSkill.open {
+		w.newSkillDialog(c.Part("newSkill"))
+	}
+	if l.skillEdit.open {
+		w.skillEditorDialog(c.Part("skillEdit"))
+	}
+	if l.check.open {
+		w.serverCheckDialog(c.Part("check"))
+	}
+	if l.document.open {
+		w.documentDialog(c.Part("document"))
+	}
+	if l.processes.open {
+		w.serverProcessesDialog(c.Part("processes"))
+	}
 	if l.confirm.open {
 		w.confirmDialog(c.Part("confirm"))
 	}
@@ -1239,7 +1529,30 @@ func (w *window) serverDialog(c ui.C) {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.editTitle")
 	}
 	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
+		// A server has more fields than a dialog of the window's smallest height shows: they scroll
+		// under the title, and the buttons stay in view.
+		ui.Scroll(c.Part("body")).Scrollbars().FillWidth().MaxHeight(serverDialogBodyHeight).PadRight(10).Gap(12).Children(func() {
+			// A new server is typed into the form or read from a configuration the user pastes.
+			if d.editing == "" {
+				views := []segment{
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.library.servers.viewForm"), icon: icons.Pencil},
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.library.servers.viewPaste"), icon: icons.Braces},
+				}
+				chosen := 0
+				if d.pasting {
+					chosen = 1
+				}
+				if picked, changed := w.segmented(c.Part("view"), views, chosen); changed {
+					c.After(func() { d.showPaste(picked == 1) })
+				}
+			}
+			if d.pasting {
+				w.pasteBody(c.Part("paste"))
+				return
+			}
+			if d.filled {
+				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.filled")).FontSize(12).Color(p.accent).FillWidth()
+			}
 			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.name")
 			w.field(c, nameLabel, func() {
 				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.namePlaceholder")).FillWidth().Mono()
@@ -1253,14 +1566,15 @@ func (w *window) serverDialog(c ui.C) {
 					c.After(func() { d.transport = picked })
 				}
 			})
-			if serverTransports[d.transport] == "stdio" {
+			stdio := serverTransports[d.transport] == "stdio"
+			if stdio {
 				commandLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.command")
 				w.field(c, commandLabel, func() {
 					ui.TextField(c.Part("command"), &d.command, commandLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.commandPlaceholder")).FillWidth().Mono()
 				})
 				argsLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.args")
 				w.field(c, argsLabel, func() {
-					ui.TextArea(c.Part("args"), &d.args, argsLabel, "").FillWidth().Height(90).FontSize(12.5)
+					ui.TextArea(c.Part("args"), &d.args, argsLabel, "").FillWidth().Height(64).FontSize(12.5)
 				})
 			} else {
 				urlLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.url")
@@ -1268,10 +1582,34 @@ func (w *window) serverDialog(c ui.C) {
 					ui.TextField(c.Part("url"), &d.url, urlLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.urlPlaceholder")).FillWidth().Mono()
 				})
 			}
+			w.variablesField(c.Part("variables"), d, !stdio)
+			noteLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.note")
+			w.field(c, noteLabel, func() {
+				ui.TextArea(c.Part("note"), &d.note, noteLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.notePlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			})
+			toolsLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledTools")
+			w.helpField(c, toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsHelp"), func() {
+				ui.TextArea(c.Part("disabledTools"), &d.disabledTools, toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsPlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			})
+			ui.Row(c).FillWidth().Gap(12).Children(func() {
+				startupLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeout")
+				callLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeout")
+				placeholder := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.timeoutPlaceholder")
+				ui.Column(c.Part("startup")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					w.helpField(c, startupLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeoutHelp"), func() {
+						ui.TextField(c.Part("startupTimeout"), &d.startupTimeout, startupLabel, placeholder).FillWidth()
+					})
+				})
+				ui.Column(c.Part("call")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					w.helpField(c, callLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeoutHelp"), func() {
+						ui.TextField(c.Part("callTimeout"), &d.callTimeout, callLabel, placeholder).FillWidth()
+					})
+				})
+			})
 			if d.editing == "" {
 				w.giveField(c.Part("give"))
 			}
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.secretsNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
+			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
 			if d.problem != "" {
 				ui.Wrap(c, w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
 			}
@@ -1289,8 +1627,69 @@ func (w *window) serverDialog(c ui.C) {
 		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
 			c.After(func() { d.open = false })
 		}
-		if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
-			c.After(w.model.saveServer)
+		switch {
+		case d.pasting && len(d.found) > 0:
+			picked := len(d.pastedNames())
+			add := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.addPasted", map[string]string{"count": strconv.Itoa(picked)})
+			if w.textButton(c.Part("add"), add, gfx.Icon{}, buttonPrimary, picked == 0) {
+				c.After(w.model.addPasted)
+			}
+		case d.pasting:
+			label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.read")
+			if d.reading {
+				label = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.reading")
+			}
+			if w.textButton(c.Part("read"), label, gfx.Icon{}, buttonPrimary, d.reading) {
+				c.After(w.model.readPasted)
+			}
+		default:
+			if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
+				c.After(w.model.saveServer)
+			}
+		}
+	})
+}
+
+// variablesField edits the environment variables of a stdio server, or the headers of an http or
+// sse one: a name and a value on each line. The value is typed as a password and never shown; a
+// variable whose value the library holds says so in its blank field, which keeps the value.
+func (w *window) variablesField(c ui.C, d *serverDialog, header bool) {
+	p := &w.pal
+	label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesEnvironment")
+	add := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.addVariable")
+	namePlaceholder := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variableName")
+	if header {
+		label = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesHeaders")
+		add = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.addHeader")
+		namePlaceholder = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headerName")
+	}
+	variables := d.variables()
+	ui.Column(c).FillWidth().Gap(5).Children(func() {
+		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2).Grow(1)
+			if w.textButton(c.Part("add"), add, icons.Plus, buttonGhost, len(*variables) >= maxServerVariables) {
+				c.After(func() { *variables = append(*variables, variableDraft{}) })
+			}
+		})
+		if len(*variables) == 0 {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.noVariables")).FontSize(12).Color(p.faint)
+			return
+		}
+		for i := range *variables {
+			variable := &(*variables)[i]
+			ui.Row(c.KeyInt(i)).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				ui.TextField(c.Part("name"), &variable.name, namePlaceholder, namePlaceholder).Width(170).Shrink(0).Mono()
+				valueLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variableValue")
+				placeholder := valueLabel
+				if d.held[heldKey(header, strings.TrimSpace(variable.name))] {
+					placeholder = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valueKept")
+				}
+				ui.TextField(c.Part("value"), &variable.value, valueLabel, placeholder).Secure().Grow(1).MinWidth(0)
+				at := i
+				if w.iconButton(c.Part("remove"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.removeVariable"), false) {
+					c.After(func() { *variables = slices.Delete(*variables, at, at+1) })
+				}
+			})
 		}
 	})
 }
@@ -1305,30 +1704,41 @@ func (w *window) hookDialog(c ui.C) {
 	if d.editing != "" {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.editTitle")
 	}
-	events := w.hookEvents()
+	events := w.hookEventChoices()
+	portable, isPortable := portableEvent(l.view.PortableHookEvents, strings.TrimSpace(d.event))
+	if matcher := strings.TrimSpace(d.matcher); isPortable && matcher != "" && !slices.Contains(portable.Matchers, matcher) {
+		// A matcher of another event, or a CLI's, does not narrow this one: the choice starts at none.
+		c.After(func() { d.matcher = "" })
+	}
 	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
 		ui.Column(c).FillWidth().Gap(12).Children(func() {
+			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.name")
+			w.field(c, nameLabel, func() {
+				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.namePlaceholder")).FillWidth()
+			})
+			descriptionLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.description")
+			w.field(c, descriptionLabel, func() {
+				ui.TextArea(c.Part("description"), &d.description, descriptionLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.descriptionPlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			})
 			eventLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.event")
 			w.field(c, eventLabel, func() {
 				ui.TextField(c.Part("event"), &d.event, eventLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.eventPlaceholder")).FillWidth().Mono()
-				if len(events) == 0 {
-					return
+				if len(events) > 0 {
+					w.choiceButtons(c.Part("events"), events, &d.event)
 				}
-				ui.Column(c).FillWidth().Gap(4).PadTop(2).Children(func() {
-					for r, row := range eventRows(events, eventsWidth) {
-						ui.Row(c.KeyInt(r)).Gap(4).Items(ui.Center).Children(func() {
-							for i, event := range row {
-								if w.eventButton(c.KeyInt(i), event, strings.TrimSpace(d.event) == event) {
-									c.After(func() { d.event = event })
-								}
-							}
-						})
-					}
-				})
 			})
 			matcherLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher")
 			w.field(c, matcherLabel, func() {
-				ui.TextField(c.Part("matcher"), &d.matcher, matcherLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherPlaceholder")).FillWidth().Mono()
+				// A portable event takes only the matchers Core knows for it, which each agent's plugin
+				// translates; one without matchers runs for every turn or prompt.
+				switch {
+				case isPortable && len(portable.Matchers) > 0:
+					w.choiceButtons(c.Part("matchers"), w.hookMatcherChoices(portable), &d.matcher)
+				case isPortable:
+					ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherNone")).FontSize(12).Color(w.pal.muted)
+				default:
+					ui.TextField(c.Part("matcher"), &d.matcher, matcherLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherPlaceholder")).FillWidth().Mono()
+				}
 			})
 			commandLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.command")
 			w.field(c, commandLabel, func() {
@@ -1361,11 +1771,11 @@ func (w *window) hookDialog(c ui.C) {
 	})
 }
 
-// eventButton is an event's name under the hook dialog's event field: a click puts it in the
-// field. The event the field holds is lit.
-func (w *window) eventButton(c ui.C, event string, chosen bool) bool {
+// eventButton is a choice under a field of the hook dialog: a click puts its value in the field.
+// The choice the field holds is lit.
+func (w *window) eventButton(c ui.C, ch hookChoice, chosen bool) bool {
 	p := &w.pal
-	button := ui.ButtonBase(c, event).Height(22).Shrink(0).PadX(7).Radius(6).Items(ui.Center).Focus(w.focusRing())
+	button := ui.ButtonBase(c, ch.label).Height(22).Shrink(0).PadX(7).Radius(6).Items(ui.Center).Focus(w.focusRing())
 	ink := p.fg2
 	if chosen {
 		ink = p.accent
@@ -1374,7 +1784,10 @@ func (w *window) eventButton(c ui.C, event string, chosen bool) bool {
 		button = button.Background(p.pill).Hover(ui.Look{}.Background(p.pillHover))
 	}
 	button.Children(func() {
-		ui.Text(c, event).Mono().FontSize(11).Color(ink)
+		text := ui.Text(c, ch.label).FontSize(11.5).Color(ink)
+		if ch.mono {
+			text.Mono().FontSize(11)
+		}
 	})
 	return button.Clicked()
 }

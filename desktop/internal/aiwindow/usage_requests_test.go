@@ -106,7 +106,7 @@ func TestUsageFilterNarrowsTheRequestsTab(t *testing.T) {
 	succeeded := false
 	wantCalls := agents.CallsQuery{
 		SinceMs: since(period7d, testNow), Limit: requestsPage, Agents: []string{alphaKey}, Models: []string{"test-model-large"},
-		Providers: []string{"test-provider"}, Failed: &succeeded, Search: "atlas",
+		Providers: []string{"test-provider"}, Failed: &succeeded, Search: "atlas", Previews: true,
 	}
 	if !reflect.DeepEqual(calls, wantCalls) {
 		t.Fatalf("calls query = %+v, want %+v", calls, wantCalls)

@@ -49,10 +49,9 @@ func TestLibraryFoundItemsAreOneGroupForAllTheAgentsThatHoldThem(t *testing.T) {
 		t.Fatalf("notes is held %d times, want 2", got)
 	}
 
-	// The library takes the first copy without variables or headers; it already holds a server of
-	// the name issue-tracker.
-	browser, ok := l.serverImport(servers[0])
-	if !ok || browser.Command != "browser-mcp" || browser.Origin != agents.OriginAgent {
+	// Core takes the user's own copy, which Alpha holds after its CLI plugin's; the library already
+	// holds a server of the name issue-tracker.
+	if browser, ok := l.serverImport(servers[0]); !ok || browser != (serverSource{alphaKey, "browser"}) {
 		t.Fatalf("browser import = %+v, %v", browser, ok)
 	}
 	if _, ok := l.serverImport(servers[2]); ok {
@@ -84,35 +83,12 @@ func TestLibraryFoundItemsAreOneGroupForAllTheAgentsThatHoldThem(t *testing.T) {
 	}
 }
 
-// The library takes no variables and no headers: a server that has some is not a group the library
-// can take in, unless another agent holds a copy without.
-func TestLibraryFoundServerWithSecretsIsNotImportable(t *testing.T) {
-	m, _, _ := threeAgentModel(t)
-	l := &m.library
-	beta := &l.view.Agents[1]
-	beta.MCPServers = append([]agents.AgentServer{{Name: "vault", Transport: "http", URL: "https://mcp.example.test/vault", HeaderNames: []string{"Authorization"}}}, beta.MCPServers...)
-
-	for _, group := range l.foundServerGroups() {
-		if group.key != "vault" {
-			continue
-		}
-		if _, ok := l.serverImport(group); ok {
-			t.Fatal("a server with headers is importable")
-		}
-		group.holders = append(group.holders, heldServer{agent: l.view.Agents[2], server: agents.AgentServer{Name: "vault", Transport: "http", URL: "https://mcp.example.test/vault"}})
-		if server, ok := l.serverImport(group); !ok || len(server.HeaderNames) != 0 {
-			t.Fatalf("the copy without headers is not taken: %+v, %v", server, ok)
-		}
-		return
-	}
-	t.Fatal("no group for vault")
-}
-
-func TestLibraryImportFoundCopiesTheGroupsInOneSave(t *testing.T) {
+func TestLibraryImportFoundCopiesTheGroupsIntoTheLibrary(t *testing.T) {
 	m, source, log := threeAgentModel(t)
 	l := &m.library
 
-	// Servers: the two selected, by their first importable copy, in one save of the library.
+	// Servers: Core imports the two selected from the agents it names, values included, one after
+	// the other, each at the revision the one before it left.
 	l.setFoundPicked(libraryServers, "files", true)
 	l.setFoundPicked(libraryServers, "notes", true)
 	m.importFound(libraryServers, []string{"files", "notes"})
@@ -120,19 +96,26 @@ func TestLibraryImportFoundCopiesTheGroupsInOneSave(t *testing.T) {
 		t.Fatalf("busy %v, %d selected", l.pending, l.pickCount(libraryServers))
 	}
 	settle(t, m)
-	if len(source.saves) != 1 || source.saves[0].revision != "rev-1" {
-		t.Fatalf("saves = %+v", source.saves)
-	}
-	servers := source.saves[0].library.MCPServers
+	wantChanges(t, source,
+		appliedChange{alphaKey, agents.LibraryChange{Category: "mcpServers", Op: "import", Name: "files", Revision: "rev-1"}},
+		appliedChange{betaKey, agents.LibraryChange{Category: "mcpServers", Op: "import", Name: "notes", Revision: "rev-import-1"}},
+	)
+	servers := source.library.Library.MCPServers
 	if len(servers) != 5 || servers[3].Name != "files" || !reflect.DeepEqual(servers[3].Args, []string{"--root", testHome + "/work"}) ||
-		servers[4].Name != "notes" || servers[4].Command != "notes-mcp" {
-		t.Fatalf("saved servers = %+v", servers)
+		servers[4].Name != "notes" || servers[4].Command != "notes-mcp" || len(source.saves) != 0 {
+		t.Fatalf("library servers = %+v, %d saves", servers, len(source.saves))
+	}
+	if keys := l.importableKeys(libraryServers); !slices.Equal(keys, []string{"browser"}) {
+		t.Fatalf("still importable = %v", keys)
 	}
 
 	// Nil keys name every group the library can take in; the hook gets a new ID.
 	m.importFound(libraryHooks, nil)
 	settle(t, m)
-	hooks := source.saves[1].library.Hooks
+	if source.saves[0].revision != "rev-import-2" {
+		t.Fatalf("the hooks were saved at %q", source.saves[0].revision)
+	}
+	hooks := source.saves[0].library.Hooks
 	if len(hooks) != 3 || hooks[2].ID != "hook-3" || hooks[2].Event != "Stop" || hooks[2].Command != "notify-send done" {
 		t.Fatalf("saved hooks = %+v", hooks)
 	}
@@ -145,17 +128,25 @@ func TestLibraryImportFoundCopiesTheGroupsInOneSave(t *testing.T) {
 	wantActions(t, log, "aiWindow.library.batch.bringIn", "aiWindow.library.batch.bringIn", "aiWindow.library.batch.bringIn")
 }
 
-func TestLibraryImportFoundStopsWhenTheLibraryWouldOverflow(t *testing.T) {
-	m, source, _ := threeAgentModel(t)
-	l := &m.library
-	for i := len(l.view.Library.MCPServers); i < maxLibraryItems-1; i++ {
-		l.view.Library.MCPServers = append(l.view.Library.MCPServers, agents.LibraryServer{Name: "filler-" + string(rune('a'+i%26)) + string(rune('a'+i/26)), Transport: "http", URL: "https://x.test"})
+// The imports stop at the first Core refuses: here the library is full after the first.
+func TestLibraryImportFoundStopsAtTheFirstRefusal(t *testing.T) {
+	source := newFakeSource()
+	source.library = threeAgentLibrary()
+	for i := len(source.library.Library.MCPServers); i < maxLibraryItems-1; i++ {
+		source.library.Library.MCPServers = append(source.library.Library.MCPServers,
+			agents.LibraryServer{Name: "filler-" + string(rune('a'+i%26)) + string(rune('a'+i/26)), Transport: "http", URL: "https://x.test"})
 	}
+	m, log := startedModel(t, source, PageLibrary)
+	l := &m.library
 	m.importFound(libraryServers, nil)
 	settle(t, m)
-	if len(source.saves) != 0 || l.notice != "agentLibrary.invalidLibrary" {
-		t.Fatalf("%d saves, notice %q", len(source.saves), l.notice)
+	if len(source.changes) != 2 || len(source.library.Library.MCPServers) != maxLibraryItems || l.notice != "agentLibrary.libraryFull" {
+		t.Fatalf("changes %+v, %d servers, notice %q", source.changes, len(source.library.Library.MCPServers), l.notice)
 	}
+	if want := [][2]string{{"agentLibrary.apply", "agentLibrary.libraryFull"}}; !reflect.DeepEqual(log.failures, want) {
+		t.Fatalf("failures = %v", log.failures)
+	}
+	wantActions(t, log)
 }
 
 // The turn on and turn off buttons of the batch bar change every selected item for every agent of
@@ -251,11 +242,10 @@ func TestLibraryBatchSkillsAndHooks(t *testing.T) {
 		t.Fatalf("link = %+v", changes)
 	}
 
-	// Hooks: Beta cannot run hooks, so it has no switch and no change; turning a hook off carries
-	// the hook's text, which is what the agent's file holds.
+	// Hooks: Beta cannot run hooks, so it has no switch and no change; turning a hook off names the
+	// library hook, which Core takes out as its put wrote it into the agent.
 	_, changes = m.batchChanges(libraryHooks, []string{"hook-1", "hook-2"}, false)
-	if len(changes) != 2 || changes[0].agent != alphaKey || changes[0].change.Op != "remove" || changes[0].change.Hook == nil ||
-		changes[0].change.Hook.Command != "make fmt" || changes[1].agent != gammaKey || changes[1].change.Hook.Command != "scripts/guard.sh" {
+	if want := []agentChange{{alphaKey, removeHookChange("hook-1")}, {gammaKey, removeHookChange("hook-2")}}; !reflect.DeepEqual(changes, want) {
 		t.Fatalf("hooks off = %+v", changes)
 	}
 	_, changes = m.batchChanges(libraryHooks, []string{"hook-1", "hook-2"}, true)

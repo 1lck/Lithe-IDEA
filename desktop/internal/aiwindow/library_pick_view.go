@@ -1,6 +1,8 @@
 package aiwindow
 
 import (
+	"slices"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -226,8 +228,8 @@ func (w *window) giveField(c ui.C) {
 		ui.Flow(c.Part("agents")).FillWidth().Gap(6).LineGap(6).Children(func() {
 			for i, agent := range shown {
 				key := agent.Agent
-				tip, usable := w.chipTip(categoryServers, agent, agents.ItemOff)
-				if usable && holdsServer(agent, d.name) {
+				tip, usable := w.chipTip(categoryServers, agent, agents.ItemOff, "")
+				if usable && slices.ContainsFunc(d.giveNames(), func(name string) bool { return holdsServer(agent, name) }) {
 					tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.giveClash", map[string]string{"agent": w.libraryName(agent)})
 					usable = false
 				}

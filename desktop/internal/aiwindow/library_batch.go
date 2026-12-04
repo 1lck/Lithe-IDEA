@@ -9,7 +9,7 @@ import (
 // library, and the groups of items agents hold outside it. Each tab keeps its own selection, and
 // the two kinds never hold anything together, so a batch button always means one thing.
 type libraryPick struct {
-	rows, found [libraryHooks + 1]map[string]bool
+	rows, found [libraryTabCount]map[string]bool
 	// scope is the key of the agent the turn on and turn off buttons change; "" is every agent.
 	scope string
 }
@@ -21,12 +21,21 @@ func tabCategory(tab libraryTab) itemCategory {
 		return categorySkills
 	case libraryHooks:
 		return categoryHooks
+	case librarySubagents:
+		return categorySubagents
+	case libraryCommands:
+		return categoryCommands
+	case libraryRules:
+		return categoryRules
 	}
 	return categoryServers
 }
 
 // itemKey is the name a change of the item of tab named key marks busy.
 func itemKey(tab libraryTab, key string) string {
+	if documents, ok := tabDocuments(tab); ok {
+		return documentItem(documents, key)
+	}
 	switch tab {
 	case librarySkills:
 		return "skill:" + key
@@ -39,6 +48,9 @@ func itemKey(tab libraryTab, key string) string {
 // tabBusyKey is the name a change that touches several items of the tab at once marks busy, which
 // the buttons that import found items wait for.
 func tabBusyKey(tab libraryTab) string {
+	if documents, ok := tabDocuments(tab); ok {
+		return documents
+	}
 	switch tab {
 	case librarySkills:
 		return "skills"
@@ -91,12 +103,21 @@ func (l *libraryModel) shownKeys(tab libraryTab) []string {
 		for _, hook := range l.shownHooks() {
 			keys = append(keys, hook.ID)
 		}
+	default:
+		if documents, ok := tabDocuments(tab); ok {
+			for _, document := range l.shownDocuments(documents) {
+				keys = append(keys, document.Name)
+			}
+		}
 	}
 	return keys
 }
 
 // itemStates are the states by agent of the item of tab named key.
 func (l *libraryModel) itemStates(tab libraryTab, key string) map[string]string {
+	if documents, ok := tabDocuments(tab); ok {
+		return l.view.States.Documents(documents)[key]
+	}
 	switch tab {
 	case librarySkills:
 		for _, skill := range l.view.Skills {
@@ -187,7 +208,7 @@ func (l *libraryModel) pickedKeys(tab libraryTab) []string {
 // prunePick drops what the library as last read no longer shows: an item that was removed or that
 // the filter now hides, a group of found items that was imported, and an agent that is gone.
 func (l *libraryModel) prunePick() {
-	for tab := libraryServers; tab <= libraryHooks; tab++ {
+	for tab := libraryServers; tab < libraryTabCount; tab++ {
 		if len(l.pick.rows[tab]) > 0 {
 			shown := map[string]bool{}
 			for _, key := range l.shownKeys(tab) {
@@ -270,10 +291,13 @@ func (m *Model) batchBusy(tab libraryTab) bool {
 // them, which the confirmation asked for. The selection goes with them.
 func (m *Model) batchRemove(tab libraryTab, keys []string) {
 	const action = "aiWindow.library.batch.remove"
-	switch tab {
-	case librarySkills:
+	documents, isDocuments := tabDocuments(tab)
+	switch {
+	case isDocuments:
+		m.removeDocuments(documents, keys, action)
+	case tab == librarySkills:
 		m.removeSkills(keys, action)
-	case libraryHooks:
+	case tab == libraryHooks:
 		m.removeHooks(keys, action)
 	default:
 		m.removeServers(keys, action)
@@ -313,6 +337,18 @@ func (w *window) batchRemoveAsk(tab libraryTab, keys []string) {
 	case libraryHooks:
 		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.confirmRemoveOneTitle"),
 			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.confirmRemoveManyTitle", map[string]string{"count": many}))
+		text = w.removeManyText(names)
+	case librarySubagents:
+		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.subagents.confirmRemoveOneTitle"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.subagents.confirmRemoveManyTitle", map[string]string{"count": many}))
+		text = w.removeManyText(names)
+	case libraryCommands:
+		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.commands.confirmRemoveOneTitle"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.commands.confirmRemoveManyTitle", map[string]string{"count": many}))
+		text = w.removeManyText(names)
+	case libraryRules:
+		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.rules.confirmRemoveOneTitle"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.rules.confirmRemoveManyTitle", map[string]string{"count": many}))
 		text = w.removeManyText(names)
 	default:
 		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.confirmRemoveOneTitle"),

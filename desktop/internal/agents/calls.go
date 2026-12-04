@@ -23,6 +23,9 @@ type CallsQuery struct {
 	Search    string   `json:"search,omitempty"`
 	Offset    int      `json:"offset"`
 	Limit     int      `json:"limit"`
+	// Previews asks Core for the start of each call's prompt, which it reads through the agent's
+	// plugin: only for the page the table shows, never for an export.
+	Previews bool `json:"previews,omitempty"`
 }
 
 // CallList is one page of agentSessions.calls, most recent first; Total counts every call the
@@ -45,6 +48,14 @@ type CallRow struct {
 	Cost         *CallCost  `json:"cost,omitempty"`
 	CacheHitRate *float64   `json:"cacheHitRate,omitempty"`
 	Speed        *CallSpeed `json:"speed,omitempty"`
+	// ReadBytes and Generation are those of Path, which may be a subagent file of the session: how
+	// much of it the cache has read, and the cache's reading of it, which Page takes back to show
+	// the call in its session.
+	ReadBytes  uint64 `json:"readBytes,omitempty"`
+	Generation int64  `json:"generation,omitempty"`
+	// PromptPreview is the start of the prompt that opened the call's turn, on one line, when the
+	// query asked for previews and Core could read it; Core keeps no copy of it.
+	PromptPreview string `json:"promptPreview,omitempty"`
 }
 
 // CallRecord is a request as the agent's session file records it. Counts and timings the file
@@ -66,6 +77,11 @@ type CallRecord struct {
 	RequestID      string     `json:"requestID,omitempty"`
 	// ErrorCategory is a short category of the failure, such as rateLimited; never the message.
 	ErrorCategory string `json:"errorCategory,omitempty"`
+	// Range is where the call's own lines are in Path. PromptRange, when the plugin reports it, is
+	// where the user's prompt that opened the call's turn is in the same file, possibly before
+	// earlier calls of the turn.
+	Range       ByteRange  `json:"range"`
+	PromptRange *ByteRange `json:"promptRange,omitempty"`
 }
 
 // CallTokens are a request's token counts; nil is a count the session file does not give.

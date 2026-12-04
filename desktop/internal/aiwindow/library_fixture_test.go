@@ -1,6 +1,8 @@
 package aiwindow
 
 import (
+	"slices"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -66,4 +68,69 @@ func threeAgentLibrary() agents.LibraryView {
 func withThreeAgents(m *Model) {
 	m.opts.Source.(*fakeSource).library = threeAgentLibrary()
 	m.opts.Agents = threeAgentAgents
+}
+
+// addPortableHook gives the library of three agents a named hook of a portable event, which Alpha and
+// Gamma run under their CLIs' names of it and Beta cannot run, its plugin declaring no hooks. Gamma's
+// own copy of it is the library's now, and Beta's switch of the guard says it has no file for hooks.
+func addPortableHook(source *fakeSource) {
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	view := &source.library
+	view.Library.Hooks = append(slices.Clone(view.Library.Hooks), agents.LibraryHook{
+		ID: "hook-3", Name: "Notify when done", Description: "Sends a desktop notice at the end of each turn",
+		Event: "turn-end", Command: "notify-send done",
+	})
+	view.States.Hooks["hook-3"] = map[string]string{alphaKey: agents.ItemOff, betaKey: agents.ItemUnsupported, gammaKey: agents.ItemOn}
+	view.StateDetails.Hooks = map[string]map[string]agents.ItemDetail{
+		"hook-2": {betaKey: {Reason: "agentLibrary.noTarget"}},
+		"hook-3": {betaKey: {Reason: "agentLibrary.hooksNotDeclared"}},
+	}
+	support := &agents.HookSupport{Events: map[string]agents.HookEventName{
+		"turn-end":    {Event: "Stop"},
+		"after-tool":  {Event: "PostToolUse", Matchers: map[string]string{"shell": "Bash", "edit": "Edit|Write"}},
+		"before-tool": {Event: "PreToolUse", Matchers: map[string]string{"shell": "Bash", "edit": "Edit|Write"}},
+	}}
+	view.Agents = slices.Clone(view.Agents)
+	for i := range view.Agents {
+		agent := &view.Agents[i]
+		if agent.Agent == betaKey {
+			continue
+		}
+		agent.HookSupport = support
+		if agent.Agent == gammaKey {
+			agent.Hooks = slices.Clone(agent.Hooks)
+			agent.Hooks[1].InLibrary = true
+			agent.Hooks[1].Portable = &agents.PortableHook{Event: "turn-end"}
+		}
+	}
+}
+
+// addServerFields gives the servers of the library of three agents the fields beyond their command
+// and URL: docs-search a variable whose value the library holds, a note, a disabled tool and a
+// startup timeout, which Beta does not keep; issue-tracker a header without a value, so no agent
+// takes it; web-fetch switched off, which Alpha keeps and Beta, taken out and paused, and Gamma
+// cannot.
+func addServerFields(source *fakeSource) {
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	view := &source.library
+	off := false
+	servers := slices.Clone(view.Library.MCPServers)
+	servers[0].Environment = []agents.ServerVariable{{Name: "DOCS_TOKEN", ValueSet: true}}
+	servers[0].Note = "Searches the team docs and the API reference"
+	servers[0].DisabledTools = []string{"write_page"}
+	servers[0].StartupTimeoutSeconds = 20
+	servers[1].Headers = []agents.ServerVariable{{Name: "Authorization"}}
+	servers[2].Enabled, servers[2].PausedAgents = &off, []string{betaKey}
+	view.Library.MCPServers = servers
+	view.States.MCPServers["issue-tracker"] = map[string]string{alphaKey: agents.ItemUnsupported, betaKey: agents.ItemConflict, gammaKey: agents.ItemUnsupported}
+	view.States.MCPServers["web-fetch"] = map[string]string{alphaKey: agents.ItemOn, betaKey: agents.ItemUnsupported, gammaKey: agents.ItemUnsupported}
+	view.StateDetails.MCPServers = map[string]map[string]agents.ItemDetail{
+		"docs-search": {betaKey: {UnsupportedFields: []string{"disabledTools", "startupTimeout"}}},
+		"issue-tracker": {
+			alphaKey: {Reason: "agentLibrary.valueMissing"}, betaKey: {Reason: "agentLibrary.valueMissing"}, gammaKey: {Reason: "agentLibrary.valueMissing"},
+		},
+		"web-fetch": {betaKey: {Reason: "agentLibrary.serverOff"}, gammaKey: {Reason: "agentLibrary.serverOff"}},
+	}
 }

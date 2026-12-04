@@ -26,6 +26,13 @@ const (
 	librarySkills
 	// libraryHooks keeps hooks and turns them on for each agent.
 	libraryHooks
+	// librarySubagents, libraryCommands and libraryRules keep the documents of their category and
+	// write them into each agent.
+	librarySubagents
+	libraryCommands
+	libraryRules
+	// libraryTabCount is how many tabs there are.
+	libraryTabCount
 )
 
 // The library's limits, as agentLibrary.save checks them.
@@ -40,6 +47,13 @@ const (
 	maxExtraBytes      = 64 << 10
 	maxHookTimeout     = 86_400
 	maxEventBytes      = 64
+	maxHookNameRunes   = 128
+	maxDescriptionRune = 1024
+	maxServerVariables = 64
+	maxVariableName    = 128
+	maxVariableValue   = 32 << 10
+	maxDisabledTools   = 256
+	maxServerTimeout   = 86_400
 )
 
 // The transports of a library server, in the order the dialog offers them.
@@ -65,7 +79,7 @@ type libraryModel struct {
 	pending map[string]int
 	// foundOpen says, by tab, that the items agents hold outside the library are listed in full
 	// under the banner that counts them.
-	foundOpen [libraryHooks + 1]bool
+	foundOpen [libraryTabCount]bool
 	// filter narrows and orders the items of the servers, skills and hooks tabs.
 	filter libraryFilter
 	// toasts are the toasts of changes that succeeded and wait for the next read of the library.
@@ -80,10 +94,24 @@ type libraryModel struct {
 	// import; the Instructions tab lists it until the user puts it away or the next one replaces it.
 	synced []agents.InstructionSync
 
-	server    serverDialog
+	server serverDialog
+	// pasteRun counts the reads of pasted text; a read whose count is no longer the latest, as when
+	// the dialog closed or read another text meanwhile, is dropped.
+	pasteRun  int
 	hook      hookDialog
 	importing importDialog
 	confirm   confirmDialog
+	// newSkill makes a library skill, skillEdit edits one's SKILL.md, and sources is what the
+	// check of the folders skills were copied from found.
+	newSkill  skillDialog
+	skillEdit skillEditor
+	sources   skillSources
+	// check is the dialog of the check of a library server, and processes the one of the processes
+	// that run the library's stdio servers.
+	check     serverCheck
+	processes serverProcessList
+	// document is the dialog of a subagent, a command or a rule.
+	document documentDialog
 }
 
 // writtenToast is the toast of a change that waits for the next read of the library, which says
@@ -91,8 +119,8 @@ type libraryModel struct {
 // library that had no backup when the change ended: one that has a backup in the next read was
 // changed for the first time, and the toast says its original is backed up.
 type writtenToast struct {
-	title    string
-	unbacked []string
+	title, note string
+	unbacked    []string
 }
 
 // instructionsDraft is the instructions the user edits: the sets, each with its switch and the
@@ -123,15 +151,50 @@ type serverDialog struct {
 	name               string
 	transport          int
 	command, args, url string
-	problem            string
+	// environment and headers are the variables of a stdio server and of an http or sse one; only
+	// those of the transport chosen are saved. A value left blank keeps the one the library holds
+	// for the name, which held says.
+	environment, headers []variableDraft
+	held                 map[string]bool
+	// note is the user's own note; disabledTools the tools agents leave out, one per line; the
+	// timeouts whole seconds or blank.
+	note, disabledTools         string
+	startupTimeout, callTimeout string
+	problem                     string
 	// give are the keys of the agents a new server is also turned on for once it is saved.
 	give map[string]bool
+
+	// pasting says the dialog of a new server shows the text the user pastes, pasted, rather than
+	// the form; reading says Core is reading it. found are the servers Core read when it read more
+	// than one, problems what it could not read, and failure the code of a read that failed.
+	// filled says the form holds the one server Core read, for the user to check.
+	pasting, reading, filled bool
+	pasted                   string
+	found                    []pastedServer
+	problems                 []agents.ParseProblem
+	failure                  string
+}
+
+// variableDraft is an environment variable or a header as the dialog edits it: a value typed in
+// replaces the one held; a blank one keeps it.
+type variableDraft struct {
+	name, value string
+}
+
+// heldKey is the key of a variable in serverDialog.held: a header's name ignoring ASCII case, as
+// Core matches it.
+func heldKey(header bool, name string) string {
+	if header {
+		return "header:" + strings.ToLower(name)
+	}
+	return "env:" + name
 }
 
 // hookDialog edits a library hook: a new one, or the one of ID editing.
 type hookDialog struct {
 	open                             bool
 	editing                          string
+	name, description                string
 	event, matcher, command, timeout string
 	problem                          string
 }
@@ -277,6 +340,9 @@ func (l *libraryModel) libraryAgent(key string) (agents.LibraryAgent, bool) {
 // showLibraryTab switches the Library page to tab.
 func (m *Model) showLibraryTab(tab libraryTab) {
 	m.library.tab = tab
+	if tab == librarySkills {
+		m.recheckSkillSources()
+	}
 }
 
 // libraryFilter is what the user asked the item tabs to show: the text typed in the search field
@@ -392,6 +458,9 @@ func (m *Model) loadLibrary() {
 			}
 		}
 		m.showLibraryToasts(err == nil)
+		if err == nil {
+			m.checkSkillSourcesIfShown()
+		}
 	})
 }
 
@@ -399,8 +468,13 @@ func (m *Model) loadLibrary() {
 // The toast waits for the next read of the library: Core backs up an agent's files before the
 // first change to them, and the read tells which agents have a backup now.
 func (m *Model) libraryWritten(title string) {
+	m.libraryWrittenNote(title, "")
+}
+
+// libraryWrittenNote is libraryWritten for a change with a note, which the toast shows first.
+func (m *Model) libraryWrittenNote(title, note string) {
 	l := &m.library
-	toast := writtenToast{title: title}
+	toast := writtenToast{title: title, note: note}
 	for _, agent := range l.view.Agents {
 		if agent.MayConfigure && agent.Backup == nil {
 			toast.unbacked = append(toast.unbacked, agent.Agent)
@@ -415,9 +489,12 @@ func (m *Model) libraryWritten(title string) {
 func (m *Model) showLibraryToasts(read bool) {
 	l := &m.library
 	for _, toast := range l.toasts {
-		body := ""
+		body := toast.note
 		if read && l.firstBackup(toast.unbacked) {
-			body = i18n.Shared(m.lang(), "desktop.aiWindow.providers.backedUp")
+			if body != "" {
+				body += "\n"
+			}
+			body += i18n.Shared(m.lang(), "desktop.aiWindow.providers.backedUp")
 		}
 		m.toaster.Show(toast.title, body, ui.ToastSuccess)
 	}
@@ -451,7 +528,7 @@ func (m *Model) changeExpecting(operation string, items []string, work func(cont
 		l.pending[item]++
 	}
 	l.notice = ""
-	parent, source := m.ctx, m.opts.Source
+	parent, source := userAction(m.ctx, operation), m.opts.Source
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(parent, callTimeout)
 		saving := &savingSource{Source: source}
@@ -477,6 +554,7 @@ func (m *Model) changeExpecting(operation string, items []string, work func(cont
 			}
 			m.loadLibrary()
 			m.rereadProviders()
+			m.rereadPlans()
 		})
 	})
 }
@@ -570,6 +648,9 @@ func allUsable(category itemCategory, agent agents.LibraryAgent, state string) b
 	} else if !agent.Editable {
 		return false
 	}
+	if documents, ok := categoryDocuments(category); ok && !documentsUsable(documents, agent) {
+		return false
+	}
 	return state == agents.ItemOn || state == agents.ItemOff
 }
 
@@ -609,6 +690,13 @@ func (m *Model) allChanges(category itemCategory, name string, states map[string
 // files, or takes it out; ok is false for a hook the library no longer holds, which cannot be
 // taken out since its text is what the agent's file holds.
 func (l *libraryModel) itemChange(category itemCategory, name string, put bool) (agents.LibraryChange, bool) {
+	if documents, ok := categoryDocuments(category); ok {
+		change := agents.LibraryChange{Category: documents, Op: "remove", Name: name}
+		if put {
+			change.Op = "put"
+		}
+		return change, true
+	}
 	switch category {
 	case categorySkills:
 		change := agents.LibraryChange{Category: "skills", Op: "unlink", Name: name}
@@ -620,11 +708,10 @@ func (l *libraryModel) itemChange(category itemCategory, name string, put bool) 
 		if put {
 			return agents.LibraryChange{Category: "hooks", Op: "put", ID: name}, true
 		}
-		hook, ok := l.libraryHook(name)
-		if !ok {
+		if _, ok := l.libraryHook(name); !ok {
 			return agents.LibraryChange{}, false
 		}
-		return agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}, true
+		return removeHookChange(name), true
 	}
 	change := agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}
 	if put {
@@ -665,19 +752,22 @@ func (m *Model) ask(title, text, action string, run func()) {
 }
 
 // savedLibrary is a copy of the library last read that a change edits and saves: its lists are
-// its own, and none is nil, as Core expects.
+// its own, and none is nil, as Core expects. What the window does not edit stays as it was read, so
+// the save keeps it.
 func (l *libraryModel) savedLibrary() agents.Library {
 	saved := l.view.Library
-	library := agents.Library{
-		MCPServers: append([]agents.LibraryServer{}, saved.MCPServers...),
-		Hooks:      append([]agents.LibraryHook{}, saved.Hooks...),
-		Instructions: agents.LibraryInstructions{
-			Sets:   append([]agents.InstructionSet{}, saved.Instructions.Sets...),
-			Agents: make(map[string]agents.AgentInstructions, len(saved.Instructions.Agents)),
-		},
+	library := saved
+	library.MCPServers = append([]agents.LibraryServer{}, saved.MCPServers...)
+	library.Hooks = append([]agents.LibraryHook{}, saved.Hooks...)
+	library.Instructions = agents.LibraryInstructions{
+		Sets:   append([]agents.InstructionSet{}, saved.Instructions.Sets...),
+		Agents: make(map[string]agents.AgentInstructions, len(saved.Instructions.Agents)),
 	}
 	for key, settings := range saved.Instructions.Agents {
 		library.Instructions.Agents[key] = settings
+	}
+	for _, category := range agents.DocumentCategories {
+		library.SetDocuments(category, slices.Clone(saved.Documents(category)))
 	}
 	return library
 }
@@ -934,20 +1024,47 @@ func (m *Model) importInstructions(agent string, imp agents.InstructionsImport) 
 
 // openServer opens the server dialog on the library's server of name, or on a new server for "".
 func (m *Model) openServer(name string) {
-	d := serverDialog{open: true, editing: name}
+	d := serverDialog{open: true, editing: name, held: map[string]bool{}}
+	m.library.pasteRun++
 	for _, server := range m.library.view.Library.MCPServers {
 		if server.Name != name {
 			continue
 		}
-		d.name, d.command, d.url = server.Name, server.Command, server.URL
+		d.name, d.command, d.url, d.note = server.Name, server.Command, server.URL, server.Note
 		d.args = strings.Join(server.Args, "\n")
+		d.disabledTools = strings.Join(server.DisabledTools, "\n")
+		d.startupTimeout, d.callTimeout = secondsText(server.StartupTimeoutSeconds), secondsText(server.CallTimeoutSeconds)
 		for i, transport := range serverTransports {
 			if transport == server.Transport {
 				d.transport = i
 			}
 		}
+		for _, variable := range server.Environment {
+			d.environment = append(d.environment, variableDraft{name: variable.Name})
+			d.held[heldKey(false, variable.Name)] = variable.ValueSet
+		}
+		for _, variable := range server.Headers {
+			d.headers = append(d.headers, variableDraft{name: variable.Name})
+			d.held[heldKey(true, variable.Name)] = variable.ValueSet
+		}
 	}
 	m.library.server = d
+}
+
+// secondsText is a timeout as the dialog edits it: blank for none.
+func secondsText(seconds uint32) string {
+	if seconds == 0 {
+		return ""
+	}
+	return strconv.FormatUint(uint64(seconds), 10)
+}
+
+// variables are the dialog's variables of the transport chosen.
+func (d *serverDialog) variables() *[]variableDraft {
+	if serverTransports[d.transport] == "stdio" {
+		return &d.environment
+	}
+	return &d.headers
 }
 
 // libraryServer is the server the dialog describes, or the i18n key of why it is not one.
@@ -974,16 +1091,113 @@ func (d *serverDialog) libraryServer() (agents.LibraryServer, string) {
 				return server, "desktop.aiWindow.library.problem.tooLong"
 			}
 		}
-		return server, ""
+	} else {
+		server.URL = strings.TrimSpace(d.url)
+		if !strings.HasPrefix(server.URL, "http://") && !strings.HasPrefix(server.URL, "https://") {
+			return server, "desktop.aiWindow.library.problem.url"
+		}
+		if !validField(server.URL) {
+			return server, "desktop.aiWindow.library.problem.tooLong"
+		}
 	}
-	server.URL = strings.TrimSpace(d.url)
-	if !strings.HasPrefix(server.URL, "http://") && !strings.HasPrefix(server.URL, "https://") {
-		return server, "desktop.aiWindow.library.problem.url"
+	variables, problem := d.serverVariables(server.Transport != "stdio")
+	if problem != "" {
+		return server, problem
 	}
-	if !validField(server.URL) {
-		return server, "desktop.aiWindow.library.problem.tooLong"
+	if server.Transport == "stdio" {
+		server.Environment = variables
+	} else {
+		server.Headers = variables
+	}
+	if server.Note = strings.TrimSpace(d.note); utf8.RuneCountInString(server.Note) > maxDescriptionRune || strings.ContainsRune(server.Note, 0) {
+		return server, "desktop.aiWindow.library.problem.note"
+	}
+	for _, line := range strings.Split(d.disabledTools, "\n") {
+		tool := strings.TrimSpace(line)
+		if tool == "" || slices.Contains(server.DisabledTools, tool) {
+			continue
+		}
+		if !validName(tool) || len(server.DisabledTools) >= maxDisabledTools {
+			return server, "desktop.aiWindow.library.problem.disabledTools"
+		}
+		server.DisabledTools = append(server.DisabledTools, tool)
+	}
+	var ok bool
+	if server.StartupTimeoutSeconds, ok = timeoutSeconds(d.startupTimeout); !ok {
+		return server, "desktop.aiWindow.library.problem.timeout"
+	}
+	if server.CallTimeoutSeconds, ok = timeoutSeconds(d.callTimeout); !ok {
+		return server, "desktop.aiWindow.library.problem.timeout"
 	}
 	return server, ""
+}
+
+// serverVariables are the dialog's variables of a server's transport as a save gives them: a value
+// typed in replaces the one held, and a variable without one keeps the value the library holds for
+// its name. A row left blank is dropped.
+func (d *serverDialog) serverVariables(header bool) ([]agents.ServerVariable, string) {
+	drafts := d.environment
+	if header {
+		drafts = d.headers
+	}
+	var out []agents.ServerVariable
+	seen := map[string]bool{}
+	for _, draft := range drafts {
+		name := strings.TrimSpace(draft.name)
+		if name == "" && draft.value == "" {
+			continue
+		}
+		if !validVariableName(name) {
+			return nil, "desktop.aiWindow.library.problem.variableName"
+		}
+		key := heldKey(header, name)
+		if seen[key] {
+			return nil, "desktop.aiWindow.library.problem.variableTaken"
+		}
+		seen[key] = true
+		// A variable whose value stays says so as the read did; Core keeps the held value either way.
+		variable := agents.ServerVariable{Name: name, ValueSet: d.held[key]}
+		if draft.value != "" {
+			if len(draft.value) > maxVariableValue || strings.ContainsRune(draft.value, 0) || (header && strings.ContainsAny(draft.value, "\r\n")) {
+				return nil, "desktop.aiWindow.library.problem.variableValue"
+			}
+			value := draft.value
+			variable.Value, variable.ValueSet = &value, false
+		}
+		out = append(out, variable)
+	}
+	if len(out) > maxServerVariables {
+		return nil, "desktop.aiWindow.library.problem.variables"
+	}
+	return out, ""
+}
+
+// validVariableName says name is the name of an environment variable or a header: 1 to 128 ASCII
+// letters, digits, "_" and "-".
+func validVariableName(name string) bool {
+	if name == "" || len(name) > maxVariableName {
+		return false
+	}
+	for _, r := range name {
+		if r > unicode.MaxASCII || !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// timeoutSeconds is a timeout the user typed: none when blank, otherwise whole seconds from 1 to
+// 86400.
+func timeoutSeconds(text string) (uint32, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0, true
+	}
+	seconds, err := strconv.ParseUint(text, 10, 32)
+	if err != nil || seconds < 1 || seconds > maxServerTimeout {
+		return 0, false
+	}
+	return uint32(seconds), true
 }
 
 // saveServer saves the dialog's server in the library and puts it again in the agents that had
@@ -1009,6 +1223,7 @@ func (m *Model) saveServer() {
 		return
 	}
 	if at >= 0 {
+		server = library.MCPServers[at].Edit(server)
 		library.MCPServers[at] = server
 	} else {
 		library.MCPServers = append(library.MCPServers, server)
@@ -1023,6 +1238,7 @@ func (m *Model) saveServer() {
 	renamed := old != "" && old != server.Name
 	revision := l.view.Revision
 	d.open = false
+	var blocked []string
 	m.change("agentLibrary.save", []string{"server:" + old, "server:" + server.Name}, func(ctx context.Context, source Source) error {
 		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
 			return err
@@ -1038,15 +1254,19 @@ func (m *Model) saveServer() {
 			}
 		}
 		for _, key := range give {
-			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "put", Name: server.Name}); err != nil {
+			refused, err := giveServer(ctx, source, key, server.Name)
+			if err != nil {
 				return err
+			}
+			if refused {
+				blocked = append(blocked, key)
 			}
 		}
 		return nil
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.mcpServers.save")
-			m.savedToast()
+			m.libraryWrittenNote(i18n.Shared(m.lang(), "desktop.aiWindow.toast.saved"), m.blockedNote(blocked))
 		}
 	})
 }
@@ -1099,43 +1319,113 @@ func (m *Model) removeServers(names []string, action string) {
 	})
 }
 
-// bringServer copies a server an agent has into the library.
-func (m *Model) bringServer(found agents.AgentServer) {
-	m.bringServers([]agents.AgentServer{found}, "aiWindow.library.mcpServers.bringIn")
-}
-
-// bringServers copies the servers agents have into the library, which one save does for all of
-// them. A name the library already holds is left out. action is what the host's log records.
-func (m *Model) bringServers(found []agents.AgentServer, action string) {
+// switchServer switches the library's server of name on or off and brings the agents that hold
+// it along. Off, an agent that keeps the switch of a server gets it switched off; one that cannot
+// keep a server switched off loses it and is noted in the server's paused agents. On, the server
+// goes back into those agents and into the ones that hold it switched off. The library is saved
+// first, so a failure part way leaves it saved and the next read shows each agent as it is.
+func (m *Model) switchServer(name string, on bool) {
 	l := &m.library
 	library := l.savedLibrary()
-	taken := make(map[string]bool, len(library.MCPServers))
-	for _, server := range library.MCPServers {
-		taken[server.Name] = true
+	at := slices.IndexFunc(library.MCPServers, func(server agents.LibraryServer) bool { return server.Name == name })
+	if at < 0 || library.MCPServers[at].Off() != on {
+		return
 	}
-	var items []string
-	for _, server := range found {
-		if taken[server.Name] {
-			continue
+	server := library.MCPServers[at]
+	held := agentsWith(l.view.States.MCPServers[name], agents.ItemOn)
+	var puts, removes []string
+	if on {
+		server.Enabled, puts = nil, held
+		for _, key := range server.PausedAgents {
+			if libraryAgentKnown(l.view.Agents, key) && !slices.Contains(puts, key) {
+				puts = append(puts, key)
+			}
 		}
-		taken[server.Name] = true
-		items = append(items, "server:"+server.Name)
-		library.MCPServers = append(library.MCPServers, agents.LibraryServer{
-			Name: server.Name, Transport: server.Transport, Command: server.Command, Args: server.Args, URL: server.URL,
-		})
+		server.PausedAgents = nil
+	} else {
+		off := false
+		server.Enabled = &off
+		for _, key := range held {
+			if agent := libraryAgentByKey(l.view.Agents, key); agent != nil && agent.ServerSupport.Keeps("enabled") {
+				puts = append(puts, key)
+			} else {
+				removes = append(removes, key)
+			}
+		}
+		server.PausedAgents = removes
 	}
-	if len(items) == 0 {
-		return
-	}
-	if len(library.MCPServers) > maxLibraryItems {
-		l.notice = "agentLibrary.invalidLibrary"
-		return
-	}
-	items = append(items, tabBusyKey(libraryServers))
+	library.MCPServers = slices.Clone(library.MCPServers)
+	library.MCPServers[at] = server
 	revision := l.view.Revision
-	m.change("agentLibrary.save", items, func(ctx context.Context, source Source) error {
-		_, err := source.SaveLibrary(ctx, revision, library)
-		return err
+	action := "aiWindow.library.mcpServers.switchOff"
+	if on {
+		action = "aiWindow.library.mcpServers.switchOn"
+	}
+	m.change("agentLibrary.save", []string{"server:" + name}, func(ctx context.Context, source Source) error {
+		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
+			return err
+		}
+		for _, key := range removes {
+			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: name}); err != nil {
+				return err
+			}
+		}
+		for _, key := range puts {
+			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "put", Name: name}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func(err error) {
+		if err == nil {
+			m.record(action)
+			m.savedToast()
+		}
+	})
+}
+
+// libraryAgentByKey is the library's entry of the agent of key, or nil.
+func libraryAgentByKey(all []agents.LibraryAgent, key string) *agents.LibraryAgent {
+	for i := range all {
+		if all[i].Agent == key {
+			return &all[i]
+		}
+	}
+	return nil
+}
+
+// libraryAgentKnown says the library lists the agent of key.
+func libraryAgentKnown(all []agents.LibraryAgent, key string) bool {
+	return libraryAgentByKey(all, key) != nil
+}
+
+// bringServer copies the agent's server of name into the library, values included.
+func (m *Model) bringServer(agent, name string) {
+	m.bringServers([]serverSource{{agent, name}}, "aiWindow.library.mcpServers.bringIn")
+}
+
+// bringServers has Core copy the agents' servers into the library, values included, one after the
+// other: each import names the revision the one before it left, and the first failure stops the
+// rest. action is what the host's log records.
+func (m *Model) bringServers(found []serverSource, action string) {
+	l := &m.library
+	if len(found) == 0 {
+		return
+	}
+	items := []string{tabBusyKey(libraryServers)}
+	for _, server := range found {
+		items = append(items, "server:"+server.name)
+	}
+	revision := l.view.Revision
+	m.change("agentLibrary.apply", items, func(ctx context.Context, source Source) error {
+		for _, server := range found {
+			imported, err := source.ImportItem(ctx, server.agent, "mcpServers", server.name, revision)
+			if err != nil {
+				return err
+			}
+			revision = imported.Revision
+		}
+		return nil
 	}, func(err error) {
 		if err == nil {
 			m.record(action)
@@ -1153,6 +1443,7 @@ func (m *Model) openHook(id string) {
 		if hook.ID != id {
 			continue
 		}
+		d.name, d.description = hook.Name, hook.Description
 		d.event, d.matcher, d.command = hook.Event, hook.Matcher, hook.Command
 		if hook.TimeoutSeconds > 0 {
 			d.timeout = strconv.FormatUint(uint64(hook.TimeoutSeconds), 10)
@@ -1162,9 +1453,23 @@ func (m *Model) openHook(id string) {
 }
 
 // libraryHook is the hook the dialog describes with id, or the i18n key of why it is not one.
-func (d *hookDialog) libraryHook(id string) (agents.LibraryHook, string) {
-	hook := agents.LibraryHook{ID: id, Event: strings.TrimSpace(d.event), Matcher: strings.TrimSpace(d.matcher), Command: strings.TrimSpace(d.command)}
-	if !validEvent(hook.Event) {
+// A portable event takes only the matchers portable lists for it, or none.
+func (d *hookDialog) libraryHook(id string, portable []agents.PortableHookEvent) (agents.LibraryHook, string) {
+	hook := agents.LibraryHook{
+		ID: id, Name: strings.TrimSpace(d.name), Description: strings.TrimSpace(d.description),
+		Event: strings.TrimSpace(d.event), Matcher: strings.TrimSpace(d.matcher), Command: strings.TrimSpace(d.command),
+	}
+	if !validHookName(hook.Name) {
+		return hook, "desktop.aiWindow.library.problem.hookName"
+	}
+	if utf8.RuneCountInString(hook.Description) > maxDescriptionRune || strings.ContainsRune(hook.Description, 0) {
+		return hook, "desktop.aiWindow.library.problem.description"
+	}
+	if event, ok := portableEvent(portable, hook.Event); ok {
+		if hook.Matcher != "" && !slices.Contains(event.Matchers, hook.Matcher) {
+			return hook, "desktop.aiWindow.library.problem.matcher"
+		}
+	} else if !validEvent(hook.Event) {
 		return hook, "desktop.aiWindow.library.problem.event"
 	}
 	if hook.Command == "" {
@@ -1183,9 +1488,32 @@ func (d *hookDialog) libraryHook(id string) (agents.LibraryHook, string) {
 	return hook, ""
 }
 
-// hookSpec names a library hook as an agent's configuration holds it.
-func hookSpec(hook agents.LibraryHook) *agents.HookSpec {
-	return &agents.HookSpec{Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds}
+// writtenSame says two library hooks write the same into an agent: the same event, matcher,
+// command and timeout. Their names and descriptions stay in the library.
+func writtenSame(a, b agents.LibraryHook) bool {
+	return a.Event == b.Event && a.Matcher == b.Matcher && a.Command == b.Command && a.TimeoutSeconds == b.TimeoutSeconds
+}
+
+// removeHookChange takes the library's hook of id out of an agent as its put wrote it there: Core
+// translates a portable event into the agent's CLI's terms.
+func removeHookChange(id string) agents.LibraryChange {
+	return agents.LibraryChange{Category: "hooks", Op: "remove", ID: id}
+}
+
+// portableEvent is the portable event of name, and whether name is one.
+func portableEvent(portable []agents.PortableHookEvent, name string) (agents.PortableHookEvent, bool) {
+	for _, event := range portable {
+		if event.Event == name {
+			return event, true
+		}
+	}
+	return agents.PortableHookEvent{}, false
+}
+
+// validHookName says name is a hook's name Core takes: none, or 1 to 128 characters without a
+// control character; the dialog trims the spaces at its ends.
+func validHookName(name string) bool {
+	return utf8.RuneCountInString(name) <= maxHookNameRunes && strings.IndexFunc(name, unicode.IsControl) < 0
 }
 
 // libraryHook is the library's hook of id, and whether there is one.
@@ -1216,7 +1544,7 @@ func (m *Model) saveHook() {
 	if id == "" {
 		id = newID("hook", l.hookIDs())
 	}
-	hook, problem := d.libraryHook(id)
+	hook, problem := d.libraryHook(id, l.view.PortableHookEvents)
 	library := l.savedLibrary()
 	at := -1
 	for i, other := range library.Hooks {
@@ -1230,9 +1558,13 @@ func (m *Model) saveHook() {
 	if d.problem = problem; problem != "" {
 		return
 	}
-	var old *agents.HookSpec
+	// An edit that changes what the hook writes takes the old one out of the agents that run it
+	// before the save, while Core still translates it as it was written, and puts the new one in
+	// after. A save that fails then puts the old one back, which the library still holds.
+	rewrite := false
 	if at >= 0 {
-		old = hookSpec(library.Hooks[at])
+		rewrite = !writtenSame(library.Hooks[at], hook)
+		hook = library.Hooks[at].Edit(hook)
 		library.Hooks[at] = hook
 	} else {
 		library.Hooks = append(library.Hooks, hook)
@@ -1240,17 +1572,24 @@ func (m *Model) saveHook() {
 	on := agentsWith(l.view.States.Hooks[id], agents.ItemOn)
 	revision := l.view.Revision
 	d.open = false
+	put := agents.LibraryChange{Category: "hooks", Op: "put", ID: id}
 	m.change("agentLibrary.save", []string{"hook:" + id}, func(ctx context.Context, source Source) error {
+		var taken []string
+		if rewrite {
+			for _, key := range on {
+				if _, err := source.ApplyLibrary(ctx, key, removeHookChange(id)); err != nil {
+					putBack(ctx, source, taken, put)
+					return err
+				}
+				taken = append(taken, key)
+			}
+		}
 		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
+			putBack(ctx, source, taken, put)
 			return err
 		}
 		for _, key := range on {
-			if old != nil && *old != *hookSpec(hook) {
-				if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "hooks", Op: "remove", Hook: old}); err != nil {
-					return err
-				}
-			}
-			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "hooks", Op: "put", ID: id}); err != nil {
+			if _, err := source.ApplyLibrary(ctx, key, put); err != nil {
 				return err
 			}
 		}
@@ -1261,6 +1600,15 @@ func (m *Model) saveHook() {
 			m.savedToast()
 		}
 	})
+}
+
+// putBack puts a library hook back into the agents an edit took it out of, after the edit failed.
+// The edit's error is the one shown: a put that fails too leaves the agent's switch off, which the
+// read that follows shows.
+func putBack(ctx context.Context, source Source, keys []string, put agents.LibraryChange) {
+	for _, key := range keys {
+		_, _ = source.ApplyLibrary(ctx, key, put)
+	}
 }
 
 // removeHook takes the library's hook of id out of the agents that run it, then out of the
@@ -1278,14 +1626,13 @@ func (m *Model) removeHooks(ids []string, action string) {
 	var items []string
 	var removals []agentChange
 	for _, id := range ids {
-		hook, ok := l.libraryHook(id)
-		if !ok {
+		if _, ok := l.libraryHook(id); !ok {
 			continue
 		}
 		gone[id] = true
 		items = append(items, "hook:"+id)
 		for _, key := range agentsWith(l.view.States.Hooks[id], agents.ItemOn) {
-			removals = append(removals, agentChange{agent: key, change: agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)}})
+			removals = append(removals, agentChange{agent: key, change: removeHookChange(id)})
 		}
 	}
 	if len(items) == 0 {
@@ -1321,8 +1668,8 @@ func (m *Model) removeHooks(ids []string, action string) {
 func (m *Model) toggleHook(id, agent, state string) {
 	switch state {
 	case agents.ItemOn:
-		if hook, ok := m.library.libraryHook(id); ok {
-			m.apply(agent, "hook:"+id, agents.LibraryChange{Category: "hooks", Op: "remove", Hook: hookSpec(hook)})
+		if _, ok := m.library.libraryHook(id); ok {
+			m.apply(agent, "hook:"+id, removeHookChange(id))
 		}
 	case agents.ItemOff:
 		m.apply(agent, "hook:"+id, agents.LibraryChange{Category: "hooks", Op: "put", ID: id})
@@ -1334,8 +1681,9 @@ func (m *Model) bringHook(found agents.AgentHook) {
 	m.bringHooks([]agents.AgentHook{found}, "aiWindow.library.hooks.bringIn")
 }
 
-// bringHooks copies the hooks agents run into the library, which one save does for all of them.
-// action is what the host's log records.
+// bringHooks copies the hooks agents run into the library, which one save does for all of them: a
+// hook that is a portable event goes in as that event, so that it can be put into every agent that
+// runs it. action is what the host's log records.
 func (m *Model) bringHooks(found []agents.AgentHook, action string) {
 	l := &m.library
 	if len(found) == 0 {
@@ -1352,8 +1700,12 @@ func (m *Model) bringHooks(found []agents.AgentHook, action string) {
 		id := newID("hook", taken)
 		taken[id] = true
 		items = append(items, "hook:"+id)
+		event, matcher := hook.Event, hook.Matcher
+		if hook.Portable != nil {
+			event, matcher = hook.Portable.Event, hook.Portable.Matcher
+		}
 		library.Hooks = append(library.Hooks, agents.LibraryHook{
-			ID: id, Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds,
+			ID: id, Event: event, Matcher: matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds,
 		})
 	}
 	items = append(items, tabBusyKey(libraryHooks))

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -277,9 +279,9 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 		{ProviderChange{Op: ProviderOpSetProfile, Name: "fast"}, `{"op":"setProfile","name":"fast"}`},
 	}
 	for i, tc := range changes {
-		changed, err := client.ApplyProviders(ctx, alpha.Agent, tc.change)
-		if err != nil || !changed {
-			t.Fatalf("apply %s = %v, %v", tc.change.Op, changed, err)
+		applied, err := client.ApplyProviders(ctx, alpha.Agent, tc.change)
+		if err != nil || !applied.Changed || applied.Replaced != nil {
+			t.Fatalf("apply %s = %+v, %v", tc.change.Op, applied, err)
 		}
 		if want := `{"agent":"dev.lithe.test.agent/alpha","change":` + tc.want + `}`; core.payloads[i+1] != want {
 			t.Fatalf("apply payload = %s, want %s", core.payloads[i+1], want)
@@ -333,4 +335,130 @@ func sameJSON(t *testing.T, a, b json.RawMessage) bool {
 	l, _ := json.Marshal(left)
 	r, _ := json.Marshal(right)
 	return string(l) == string(r)
+}
+
+// valueOf decodes data as Core reads it.
+func valueOf(t *testing.T, data string) any {
+	t.Helper()
+	var value any
+	if err := json.Unmarshal([]byte(data), &value); err != nil {
+		t.Fatalf("%v: %s", err, data)
+	}
+	return value
+}
+
+// encoded is what value sends.
+func encoded(t *testing.T, value any) any {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return valueOf(t, string(data))
+}
+
+// A library read and saved again gives back every field, the ones the host does not edit too: a
+// save replaces the whole library, so a field left out would be removed.
+func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
+	const read = `{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs","environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20},{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","valueSet":true}]}],"hooks":[{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","matcher":"Edit","command":"fmt","tags":["format"]}],"instructions":{"sets":[],"agents":{}},"subagents":[{"name":"reviewer","description":"Reviews a diff","body":"Review.","fields":{"model":"fast","tools":["Read","Grep"],"color":"blue"},"pinned":true}],"commands":[{"name":"ship","body":"Ship."}],"rules":[{"name":"go-style","body":"Use gofmt.","fields":{"paths":["**/*.go"]}}],"environment":[{"name":"SHARED","valueSet":true}]}`
+	var library Library
+	if err := json.Unmarshal([]byte(read), &library); err != nil {
+		t.Fatal(err)
+	}
+	if got := encoded(t, library); !reflect.DeepEqual(got, valueOf(t, read)) {
+		t.Fatalf("saved again = %v", got)
+	}
+
+	// The host edits every field of a server but its switch, its paused agents and what it does not
+	// know of: an edit gives them all, so a field it leaves out is cleared, and the switch and the
+	// paused agents stay. A renamed server names the name it had, so Core keeps its values.
+	docs := library.MCPServers[0]
+	renamed := docs.Edit(LibraryServer{Name: "search", Transport: "stdio", Command: "docs", Args: []string{"--fast"},
+		Environment: []ServerVariable{{Name: "DOCS_TOKEN", ValueSet: true}}, Note: "Searches the docs"})
+	want := `{"name":"search","renamedFrom":"docs","transport":"stdio","command":"docs","args":["--fast"],"environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"]}`
+	if got := encoded(t, renamed); !reflect.DeepEqual(got, valueOf(t, want)) {
+		t.Fatalf("renamed = %v", got)
+	}
+	// A new value goes as the value, without valueSet.
+	value := "secret"
+	moved := library.MCPServers[1].Edit(LibraryServer{Name: "remote", Transport: "http", URL: "https://example.test/mcp",
+		Headers: []ServerVariable{{Name: "Authorization", Value: &value}}, CallTimeoutSeconds: 30})
+	want = `{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","value":"secret"}],"callTimeoutSeconds":30}`
+	if got := encoded(t, moved); !reflect.DeepEqual(got, valueOf(t, want)) {
+		t.Fatalf("new header value = %v", got)
+	}
+	if !docs.Off() || library.MCPServers[1].Off() || docs.ValuesMissing() {
+		t.Fatalf("off = %v, %v; values missing = %v", docs.Off(), library.MCPServers[1].Off(), docs.ValuesMissing())
+	}
+	if !(LibraryServer{Transport: "http", Headers: []ServerVariable{{Name: "Authorization"}}}).ValuesMissing() {
+		t.Fatal("a header without a value is not missing its value")
+	}
+	// The edits change copies: the library still holds what it read.
+	if got := encoded(t, library); !reflect.DeepEqual(got, valueOf(t, read)) {
+		t.Fatalf("an edit changed the library: %v", got)
+	}
+
+	// A hook's name and description are the window's to edit, so a cleared description stays
+	// cleared; what the window does not know of stays.
+	hook := library.Hooks[0].Edit(LibraryHook{ID: "fmt", Name: "Format all", Event: "PostToolUse", Command: "fmt --all"})
+	if got := encoded(t, hook); !reflect.DeepEqual(got, valueOf(t, `{"id":"fmt","name":"Format all","event":"PostToolUse","command":"fmt --all","tags":["format"]}`)) {
+		t.Fatalf("edited hook = %v", got)
+	}
+
+	// A document's name, description, body and fields are the window's to edit; a field or key it
+	// does not know of stays, and a document left without fields gives none.
+	reviewer := library.Subagents[0].Edit(LibraryDocument{Name: "reviewer", Description: "Reviews diffs", Body: "Review it.", Fields: DocumentFields{Model: "fast"}})
+	if got := encoded(t, reviewer); !reflect.DeepEqual(got, valueOf(t, `{"name":"reviewer","description":"Reviews diffs","body":"Review it.","fields":{"model":"fast","color":"blue"},"pinned":true}`)) {
+		t.Fatalf("edited subagent = %v", got)
+	}
+	rule := library.Rules[0].Edit(LibraryDocument{Name: "go-style", Body: "Use gofmt and vet."})
+	if got := encoded(t, rule); !reflect.DeepEqual(got, valueOf(t, `{"name":"go-style","body":"Use gofmt and vet."}`)) {
+		t.Fatalf("edited rule = %v", got)
+	}
+	if got := library.Documents(CategoryRules); len(got) != 1 || !slices.Equal(got[0].Fields.Paths, []string{"**/*.go"}) {
+		t.Fatalf("rules = %+v", got)
+	}
+}
+
+// An import of an agent's server names it and the revision the host read, and keeps the revision
+// Core answers; a read keeps the found servers as Core groups them.
+func TestImportItemSendsTheChangeAndTheReadKeepsTheFoundServers(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{
+		"agentLibrary.apply": `{"changed":true,"revision":"r4"}`,
+		"agentLibrary.read": `{"revision":"r4","library":{"mcpServers":[],"hooks":[],"instructions":{"sets":[],"agents":{}}},"skills":[],"states":{},"agents":[],` +
+			`"found":{"mcpServers":[{"name":"docs","copies":[{"agent":"dev.lithe.test.agent/sample","index":2,"variant":0},` +
+			`{"agent":"dev.lithe.test.agent/plain","index":0,"variant":1,"differsFromLibrary":true}],"variants":2,"inLibrary":false,` +
+			`"importable":true,"importFrom":"dev.lithe.test.agent/sample","valuesMissing":true}],"hooks":[],` +
+			`"commands":[{"name":"ship","copies":[{"agent":"dev.lithe.test.agent/sample","index":0,"variant":0}],"variants":1,"inLibrary":true,"importable":false,"reason":"agentLibrary.itemExists"}]}}`,
+	}}
+	client := NewClient(core)
+	ctx := context.Background()
+
+	imported, err := client.ImportItem(ctx, "dev.lithe.test.agent/sample", "mcpServers", "docs", "r3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"agent":"dev.lithe.test.agent/sample","change":{"category":"mcpServers","op":"import","name":"docs","revision":"r3"}}`; core.payloads[0] != want {
+		t.Fatalf("import payload = %s", core.payloads[0])
+	}
+	if imported != (ItemImported{Changed: true, Revision: "r4"}) {
+		t.Fatalf("import answered %+v", imported)
+	}
+
+	view, err := client.ReadLibrary(ctx, LibraryQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []FoundServer{{
+		Name: "docs", Variants: 2, Importable: true, ImportFrom: "dev.lithe.test.agent/sample", ValuesMissing: true,
+		Copies: []FoundServerCopy{{Agent: "dev.lithe.test.agent/sample", Index: 2}, {Agent: "dev.lithe.test.agent/plain", Variant: 1, DiffersFromLibrary: true}},
+	}}
+	if !reflect.DeepEqual(view.Found.MCPServers, want) {
+		t.Fatalf("found servers = %+v", view.Found.MCPServers)
+	}
+	commands := []FoundDocument{{Name: "ship", Variants: 1, InLibrary: true, Reason: "agentLibrary.itemExists",
+		Copies: []FoundDocumentCopy{{Agent: "dev.lithe.test.agent/sample"}}}}
+	if got := view.Found.Documents(CategoryCommands); !reflect.DeepEqual(got, commands) {
+		t.Fatalf("found commands = %+v", got)
+	}
 }

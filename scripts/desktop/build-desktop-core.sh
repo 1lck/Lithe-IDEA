@@ -470,7 +470,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # version, "update all" and the installation area; the library's MCP server fields, skills,
 # hooks, categories, plans, server checks, usage insights and call locating are not used by the
 # desktop yet.
-PINNED_CORE_REVISION="f3795c8b3eeab22915200467b559ce611ddfe305"
+# Core main at b6957ad6 (#279, on top of f3795c8b): the session cache writes each call again,
+# which #267 and #276 together broke for every scan; the AI window's Agents page uses #274's plans.
+PINNED_CORE_REVISION="b6957ad613cb4afe49190cd6e033f01cce2b2558"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
