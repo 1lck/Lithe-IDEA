@@ -1,6 +1,11 @@
 package agents
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+)
 
 // LibraryConfig is agentLibrary.configure's payload: a directory of the platform's application
 // data that Core owns for the library, the user's home, and the values of the catalog's
@@ -11,33 +16,174 @@ type LibraryConfig struct {
 	Environment map[string]string `json:"environment,omitempty"`
 }
 
-// Library is what the user keeps once and turns on for each agent. Core refuses fields it does
-// not know, so the host saves exactly what it read with its own edits.
+// Library is what the user keeps once and turns on for each agent. A save replaces the whole
+// library, and a list or field it leaves out is removed, so the host saves what it read with its own
+// edits: the lists and fields it does not edit (subagents, commands, rules and environment) are
+// kept as Core answered them and given back unchanged.
 type Library struct {
 	MCPServers   []LibraryServer     `json:"mcpServers"`
 	Hooks        []LibraryHook       `json:"hooks"`
 	Instructions LibraryInstructions `json:"instructions"`
+	rest         kept
 }
 
 // LibraryServer is an MCP server of the library. Transport is stdio (Command and Args) or http or
-// sse (URL). A server with environment variables or headers is never kept: their values are
-// secrets Lithe does not store.
+// sse (URL). The fields the host does not edit, among them the environment variables and headers,
+// whose values a read never gives, are kept as Core answered them: a save that names a variable
+// without its value keeps the value the library holds. RenamedFrom, only in a save, is the name the
+// server had in the library the save was read at, so a renamed server keeps its values.
 type LibraryServer struct {
-	Name      string   `json:"name"`
-	Transport string   `json:"transport"`
-	Command   string   `json:"command,omitempty"`
-	Args      []string `json:"args,omitempty"`
-	URL       string   `json:"url,omitempty"`
+	Name        string   `json:"name"`
+	Transport   string   `json:"transport"`
+	Command     string   `json:"command,omitempty"`
+	Args        []string `json:"args,omitempty"`
+	URL         string   `json:"url,omitempty"`
+	RenamedFrom string   `json:"renamedFrom,omitempty"`
+	rest        kept
 }
 
 // LibraryHook is a hook of the library with an ID the host chose: lowercase letters, digits and
-// "-", 1 to 64 bytes.
+// "-", 1 to 64 bytes. The fields the host does not edit, such as its name and description, are kept
+// as Core answered them.
 type LibraryHook struct {
 	ID             string `json:"id"`
 	Event          string `json:"event"`
 	Matcher        string `json:"matcher,omitempty"`
 	Command        string `json:"command"`
 	TimeoutSeconds uint32 `json:"timeoutSeconds,omitempty"`
+	rest           kept
+}
+
+// The keys of a server that only one kind of transport takes: Core refuses environment variables
+// on a server that is not stdio and headers on one that is.
+const (
+	serverEnvironment = "environment"
+	serverHeaders     = "headers"
+)
+
+// Edit is the server as the host edited it: edit's name, transport, command, arguments and URL,
+// with every other field s holds kept. A server that changes its name is saved with RenamedFrom, so
+// Core keeps the values of its variables. One that moves between stdio and http or sse drops the
+// variables its new transport cannot take: the environment for http and sse, the headers for stdio.
+func (s LibraryServer) Edit(edit LibraryServer) LibraryServer {
+	edit.rest = s.rest.copy()
+	if edit.Name != s.Name {
+		edit.RenamedFrom = s.Name
+	}
+	if edit.Transport == "stdio" {
+		delete(edit.rest, serverHeaders)
+	} else {
+		delete(edit.rest, serverEnvironment)
+	}
+	return edit
+}
+
+// Edit is the hook as the host edited it: edit's event, matcher, command and timeout, with every
+// other field h holds kept.
+func (h LibraryHook) Edit(edit LibraryHook) LibraryHook {
+	edit.rest = h.rest.copy()
+	return edit
+}
+
+// kept are the keys of a library object the host does not edit, as Core answered them.
+type kept map[string]json.RawMessage
+
+func (k kept) copy() kept {
+	if len(k) == 0 {
+		return nil
+	}
+	out := make(kept, len(k))
+	for key, value := range k {
+		out[key] = value
+	}
+	return out
+}
+
+// decodeKeeping decodes data into fields, a pointer to a struct, and answers the keys of data that
+// no field of the struct names.
+func decodeKeeping(data []byte, fields any) (kept, error) {
+	if err := json.Unmarshal(data, fields); err != nil {
+		return nil, err
+	}
+	var all kept
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	t := reflect.TypeOf(fields).Elem()
+	for i := 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		delete(all, name)
+	}
+	if len(all) == 0 {
+		return nil, nil
+	}
+	return all, nil
+}
+
+// encodeKeeping encodes fields with the kept keys that the fields do not write.
+func encodeKeeping(fields any, rest kept) ([]byte, error) {
+	data, err := json.Marshal(fields)
+	if err != nil || len(rest) == 0 {
+		return data, err
+	}
+	var all kept
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	for key, value := range rest {
+		if _, ok := all[key]; !ok {
+			all[key] = value
+		}
+	}
+	return json.Marshal(all)
+}
+
+type libraryFields Library
+
+func (l *Library) UnmarshalJSON(data []byte) error {
+	var fields libraryFields
+	rest, err := decodeKeeping(data, &fields)
+	if err == nil {
+		*l = Library(fields)
+		l.rest = rest
+	}
+	return err
+}
+
+func (l Library) MarshalJSON() ([]byte, error) {
+	return encodeKeeping(libraryFields(l), l.rest)
+}
+
+type serverFields LibraryServer
+
+func (s *LibraryServer) UnmarshalJSON(data []byte) error {
+	var fields serverFields
+	rest, err := decodeKeeping(data, &fields)
+	if err == nil {
+		*s = LibraryServer(fields)
+		s.rest = rest
+	}
+	return err
+}
+
+func (s LibraryServer) MarshalJSON() ([]byte, error) {
+	return encodeKeeping(serverFields(s), s.rest)
+}
+
+type hookFields LibraryHook
+
+func (h *LibraryHook) UnmarshalJSON(data []byte) error {
+	var fields hookFields
+	rest, err := decodeKeeping(data, &fields)
+	if err == nil {
+		*h = LibraryHook(fields)
+		h.rest = rest
+	}
+	return err
+}
+
+func (h LibraryHook) MarshalJSON() ([]byte, error) {
+	return encodeKeeping(hookFields(h), h.rest)
 }
 
 // LibraryInstructions are the shared instruction sets and, by agent key (<pluginID>/<agentID>),

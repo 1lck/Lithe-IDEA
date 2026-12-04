@@ -4584,7 +4584,7 @@
       "desktop.aiWindow.library.instructions.import.replaceTitle": "Overwrite the edited block in {agent}'s file?",
       "desktop.aiWindow.library.instructions.import.set": "Set",
       "desktop.aiWindow.library.instructions.import.setName": "Instructions from {agent}",
-      "desktop.aiWindow.library.instructions.import.text": "Your own text in {path} moves into the library, and the file keeps only Lithe's block.",
+      "desktop.aiWindow.library.instructions.import.text": "Lithe moves your own text in {path} into the library, and the file keeps only Lithe's block.",
       "desktop.aiWindow.library.instructions.import.title": "Merge {agent}'s own instructions into the library",
       "desktop.aiWindow.library.instructions.intro": "Instruction sets are text agents read when they start work. Each set has its own switch and can be limited to some agents; the sets that apply to an agent are joined in order.",
       "desktop.aiWindow.library.instructions.leaveAction": "Discard and close",

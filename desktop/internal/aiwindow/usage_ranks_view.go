@@ -180,7 +180,10 @@ func (w *window) sessionRankRow(c ui.C, rank int, s agents.Summary, o *overviewM
 	if hasPrice(s) {
 		cost = usd(s.Cost.USD)
 	}
-	tokens := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.tokensCount", map[string]string{"count": compact(tokensOf(s, u.excludeCache))})
+	tokens := i18n.Shared(w.lang, "desktop.aiWindow.usage.tokensCountOne")
+	if n := tokensOf(s, u.excludeCache); n != 1 {
+		tokens = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.tokensCount", map[string]string{"count": compact(n)})
+	}
 	row := ui.ButtonBase(c, title).FillWidth().Shrink(0).PadSides(9, 14, 9, 14).Gap(8).Items(ui.Center).
 		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
 		Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.topSessionsRowTip"))

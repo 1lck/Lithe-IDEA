@@ -970,7 +970,7 @@ func TestLibraryNewHook(t *testing.T) {
 	m.saveHook()
 	settle(t, m)
 	hooks := source.saves[0].library.Hooks
-	if len(hooks) != 2 || hooks[1] != (agents.LibraryHook{ID: "hook-2", Event: "Stop", Command: "notify done", TimeoutSeconds: 45}) {
+	if len(hooks) != 2 || !reflect.DeepEqual(hooks[1], agents.LibraryHook{ID: "hook-2", Event: "Stop", Command: "notify done", TimeoutSeconds: 45}) {
 		t.Fatalf("saved hooks = %+v", hooks)
 	}
 	wantChanges(t, source)
