@@ -21,6 +21,8 @@ Core #264 之前，资源库只存名称、连接方式、命令、参数和 URL
 - 第一步一律是保存资源库：保存失败时不动任何 Agent；后面某个 Agent 失败就停下，资源库已是新状态，下一次读取按 Core 的状态显示每个 Agent。
 - 胶囊提示按 `stateDetails.mcpServers[name][agent]` 的 `reason` 区分连接方式不支持、不保存变量、缺少值、服务器已关闭；`unsupportedFields` 在提示第二行列出该 Agent 不保存的字段。不能替换的冲突（`conflict` 带 `reason`）不可点击。
 - 对话框里的格式检查（变量名、重复、数量、值长度、备注长度、工具名、超时范围）与 Core 的规则一致，只为在字段旁直接说明问题；保存时 Core 仍会检查并拒绝。
+- 粘贴配置添加服务器时，宿主不解析 JSON：文本交给 Core 的 `agentLibrary.parseServers`，按它读出的服务器和问题显示。只读到一个且没有问题时填进表单（值作为输入的值），由用户检查后保存；读到多个时列出来勾选，一次保存。
+- 新服务器写进勾选的 Agent 时，Core 以 `transportUnsupported`、`fieldUnsupported`、`valueMissing` 或 `serverOff` 拒绝的 Agent 跳过，其余 Agent 继续，提示里点名跳过的 Agent。宿主不预先判断哪个 Agent 能用：新服务器保存前 Core 还没有它的状态，判断规则只在 Core。
 
 正确做法：
 
@@ -65,3 +67,6 @@ source.SaveLibrary(ctx, revision, library)
 - `desktop/internal/aiwindow/library_view.go`
 - `desktop/internal/aiwindow/library_chips_view.go`
 - `desktop/internal/aiwindow/library_server_fields_test.go`
+- `desktop/internal/aiwindow/library_paste.go`
+- `desktop/internal/aiwindow/library_paste_view.go`
+- `desktop/internal/aiwindow/library_paste_test.go`

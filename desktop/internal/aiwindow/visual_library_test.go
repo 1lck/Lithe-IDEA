@@ -74,6 +74,57 @@ func librarySceneTests() []librarySceneTest {
 				}
 			}
 		}},
+		{id: "server-paste", tab: libraryServers, setUp: func(m *Model) {
+			m.openServer("")
+			d := &m.library.server
+			d.showPaste(true)
+			d.pasted = visualPastedText
+		}},
+		{id: "server-paste-found", tab: libraryServers, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			token := "example-token"
+			source.parsed = agents.ParsedServers{
+				Servers: []agents.LibraryServer{
+					{Name: "memory", Transport: "stdio", Command: "npx", Args: []string{"-y", "@example/memory-mcp"},
+						Environment: []agents.ServerVariable{{Name: "MEMORY_DIR", Value: &token}}},
+					{Name: "wiki", Transport: "http", URL: "https://wiki.example.test/mcp",
+						Headers: []agents.ServerVariable{{Name: "Authorization", Value: &token}}},
+					{Name: "docs-search", Transport: "stdio", Command: "docs"},
+				},
+				Problems: []agents.ParseProblem{{Reason: "noCommandOrUrl", Path: "/mcpServers/broken"}},
+			}
+			m.openServer("")
+			d := &m.library.server
+			d.showPaste(true)
+			d.pasted = visualPastedText
+			m.readPasted()
+			m.wait()
+			d.give = map[string]bool{alphaKey: true}
+		}, point: func(t *testing.T, session *headless.Session, language i18n.Language, w *window) {
+			// The wheel over the dialog brings the servers read into view under the text.
+			for range 2 {
+				if err := session.Scroll(gfx.ScrollEvent{X: windowWidth / 2, Y: windowHeight / 2, DeltaY: 200}); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+		{id: "server-paste-filled", tab: libraryServers, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			token := "example-token"
+			source.parsed = agents.ParsedServers{Servers: []agents.LibraryServer{{
+				Name: "memory", Transport: "stdio", Command: "npx", Args: []string{"-y", "@example/memory-mcp"},
+				Environment: []agents.ServerVariable{{Name: "MEMORY_DIR", Value: &token}},
+			}}}
+			m.openServer("")
+			d := &m.library.server
+			d.showPaste(true)
+			d.pasted = visualPastedText
+			m.readPasted()
+			m.wait()
+		}},
 		{id: "servers-found", tab: libraryServers, setUp: func(m *Model) {
 			m.library.foundOpen[libraryServers] = true
 			m.library.foundDetail[foundDetailKey(libraryServers, "browser")] = true
@@ -163,3 +214,18 @@ func TestVisualLibrary(t *testing.T) {
 }
 
 var _ = agents.ItemOn
+
+// visualPastedText is a configuration as a user copies it from an agent's settings.
+const visualPastedText = `{
+  "mcpServers": {
+    "memory": {
+      "command": "npx",
+      "args": ["-y", "@example/memory-mcp"],
+      "env": { "MEMORY_DIR": "~/work/.memory" }
+    },
+    "wiki": {
+      "url": "https://wiki.example.test/mcp",
+      "headers": { "Authorization": "Bearer example-token" }
+    }
+  }
+}`

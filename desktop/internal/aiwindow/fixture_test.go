@@ -438,6 +438,9 @@ type fakeSource struct {
 	imports       []agents.SkillImport
 	itemImports   int
 	removedSkills []string
+	// parsed is what a read of pasted text answers, and pastes the texts read, in order.
+	parsed agents.ParsedServers
+	pastes []string
 	// libraryQueries are the filters of the library's reads, in order.
 	libraryQueries []agents.LibraryQuery
 
@@ -902,13 +905,17 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 			file.Instructions.State = agents.InstructionsCurrent
 		}
 	}
-	// Core refuses to put a server switched off into an agent that cannot keep it so, and one with a
-	// variable without a value into any agent.
+	// Core refuses to put a server into an agent that does not connect with its transport, one
+	// switched off into an agent that cannot keep it so, and one with a variable without a value
+	// into any agent.
 	if change.Category == "mcpServers" && change.Op == "put" {
 		at := slices.IndexFunc(f.library.Library.MCPServers, func(server agents.LibraryServer) bool { return server.Name == change.Name })
 		held := libraryAgentOf(&f.library, agent)
 		switch {
 		case at < 0:
+		case held != nil && held.ServerSupport != nil && len(held.ServerSupport.Transports) > 0 &&
+			!slices.Contains(held.ServerSupport.Transports, f.library.Library.MCPServers[at].Transport):
+			return false, refusal("agentLibrary.transportUnsupported")
 		case f.library.Library.MCPServers[at].ValuesMissing():
 			return false, refusal("agentLibrary.valueMissing")
 		case f.library.Library.MCPServers[at].Off() && (held == nil || !held.ServerSupport.Keeps("enabled")):
@@ -935,6 +942,26 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 		})
 	}
 	return true, nil
+}
+
+// ParseServers answers the servers the test set, as Core reads a pasted text; a text above 256 KiB
+// is refused as Core refuses it.
+func (f *fakeSource) ParseServers(ctx context.Context, text string) (agents.ParsedServers, error) {
+	f.mu.Lock()
+	f.pastes = append(f.pastes, text)
+	f.mu.Unlock()
+	if err := f.held(ctx, "ParseServers"); err != nil {
+		return agents.ParsedServers{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.failure("ParseServers"); err != nil {
+		return agents.ParsedServers{}, err
+	}
+	if len(text) > 256*1024 {
+		return agents.ParsedServers{}, refusal("agentLibrary.textTooLarge")
+	}
+	return f.parsed, nil
 }
 
 // ImportItem copies the agent's server name into the library as Core does: it refuses a stale
