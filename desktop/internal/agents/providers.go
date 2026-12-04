@@ -246,17 +246,25 @@ func (c *Client) ApplyProviders(ctx context.Context, agent string, change Provid
 	return out.Changed, err
 }
 
+// ConfigRestored is agentProviders.restore's answer. Unfollowed says the restore put the
+// instruction file back and so turned off the agent's following of the library: the agent
+// followed it until then, and a later save does not write the block into the restored file again.
+type ConfigRestored struct {
+	Restored   bool `json:"restored"`
+	Unfollowed bool `json:"unfollowed"`
+}
+
 // RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's:
 // those of the providers and those of the library, for an agent with or without providers. When
 // a file changed again since, Core refuses unless discardLaterChanges, and then keeps the current
-// content in another backup before it restores. The library's skill links stay as they are.
-func (c *Client) RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) error {
+// content in another backup before it restores. The library's skill links stay as they are. The
+// answer says whether the agent stopped following the library's instructions.
+func (c *Client) RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (ConfigRestored, error) {
 	params := map[string]any{"agent": agent}
 	if discardLaterChanges {
 		params["discardLaterChanges"] = true
 	}
-	var out struct {
-		Restored bool `json:"restored"`
-	}
-	return c.core.Execute(ctx, "agentProviders.restore", params, &out)
+	var out ConfigRestored
+	err := c.core.Execute(ctx, "agentProviders.restore", params, &out)
+	return out, err
 }

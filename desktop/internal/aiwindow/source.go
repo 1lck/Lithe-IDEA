@@ -19,15 +19,20 @@ type Source interface {
 	ListPage(ctx context.Context, query agents.ListQuery) (agents.SessionList, error)
 	SearchSessions(ctx context.Context, query agents.SearchQuery) ([]agents.FoundSession, error)
 	ReadLibrary(ctx context.Context, query agents.LibraryQuery) (agents.LibraryView, error)
-	SaveLibrary(ctx context.Context, revision string, library agents.Library) (string, error)
+	// SaveLibrary replaces the library; Core then writes the instruction block of every agent that
+	// follows it and answers what it did to each file.
+	SaveLibrary(ctx context.Context, revision string, library agents.Library) (agents.LibrarySaved, error)
 	ApplyLibrary(ctx context.Context, agent string, change agents.LibraryChange) (bool, error)
+	// ImportInstructions moves the user's own text in the agent's instruction file into the library.
+	ImportInstructions(ctx context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error)
 	ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error)
 	RemoveSkill(ctx context.Context, name string) (uint64, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
 	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (bool, error)
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
-	RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) error
+	// The answer says whether the agent stopped following the library's instructions.
+	RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error)
 }
 
 // Agent is an agent of the catalog as the window shows it: its key (<pluginID>/<agentID>), the

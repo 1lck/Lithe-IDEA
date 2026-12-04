@@ -347,6 +347,10 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.unknownItem")
 	case "agentLibrary.otherInstructions":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.otherInstructions")
+	case "agentLibrary.setExists":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.setExists")
+	case "agentLibrary.invalidChange":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidChange")
 	case "agentLibrary.skillExists":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.skillExists")
 	case "agentLibrary.notOwnSkill":
@@ -656,8 +660,10 @@ func (w *window) speed(tokensPerSecond float64, atLeast bool) string {
 // homePath shows path with the user's home directory as ~, so the window never shows the
 // user's name in a path. On Windows, plugins and session records may report either native
 // backslashes or forward slashes, so both forms are shortened when home uses backslashes.
-func (w *window) homePath(path string) string {
-	home := w.ctrl.opts.Home
+func (w *window) homePath(path string) string { return homePathOf(w.ctrl.opts.Home, path) }
+
+// homePathOf shows path with the directory home as ~, as homePath does.
+func homePathOf(home, path string) string {
 	if home == "" || path == "" {
 		return path
 	}

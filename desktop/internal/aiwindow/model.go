@@ -241,6 +241,14 @@ func (m *Model) failed(operation string, err error) {
 	}
 }
 
+// failedCode reports a failure that came as a code in an answer of Core's, not as an error: the
+// write of an agent's instruction file that a saved library asked for and that failed.
+func (m *Model) failedCode(operation, code string) {
+	if m.opts.Failed != nil {
+		m.opts.Failed(operation, code)
+	}
+}
+
 // copy puts text on the clipboard; a failure goes to the host's log by its code.
 func (m *Model) copy(text string) {
 	if m.opts.Clipboard == nil {

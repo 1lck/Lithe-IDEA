@@ -153,7 +153,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 第一次修改后的提示多一句“原配置已备份，可随时恢复”，供应商页和资源库页共用同一个词条（`desktop.aiWindow.providers.backedUp`）。资源库页的做法：每次写入成功不立刻弹提示，而是记下当时没有备份的 Agent，等写入之后的那次资源库读取回来，其中某个 Agent 现在有备份了，就在提示里带上这句（这样一次改动涉及几个 Agent、改的是服务器、Hooks 还是指令，都不必逐个追踪；技能链接不产生备份，所以不会说）；读取失败时提示照常显示，不说备份。恢复前先确认，确认文字写明会一起恢复指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件；`modifiedSince` 为真（备份之后文件又被别人改过）时，确认文字说明这些修改会丢掉，并发送 `discardLaterChanges: true`，否则不发这个字段，Core 会拒绝（`changedSinceApply`）。恢复经 `agentProviders.restore` 完成（Core 对任何声明了 `configuration` 的已授权 Agent 接受它，旧 Core 对没有 `providers` 的 Agent 以 `notDeclared` 拒绝），无论成败都重新读取；错误码 `noBackup`、`restoreFailed` 等在页面顶部说明。
 
-恢复之后，下一次保存资源库会把指令文件重新写回去：Core 恢复前忘了它最后写入的内容，写回需要重新确认替换，这一点由 Core 的下一个包处理，桌面端不加绕过。
+恢复把指令文件放回去的同时，Core 会把这个 Agent 的“跟随资源库”关掉，免得下一次保存又把块写进刚恢复的文件（Core #261）；`agentProviders.restore` 的回答是 `{restored, unfollowed}`。`unfollowed` 为真时，提示里多一句“它不再使用资源库的指令，需要时请在“资源库 / 指令”里重新打开”，恢复之后的资源库重新读取会让这个 Agent 的开关显示为关，没动过这个开关的草稿也跟着变（草稿里别的未保存修改保留）。细节见下文“指令只写标记块”。
 
 正确做法：页面要的每个值都让插件经 Core 报出来，宿主按字段画；不要这样做：在宿主里按 Agent 名字拼 `~/.codex/config.toml` 的路径去读，或者把 Core 没有返回的值补成默认值；不要在桌面端读密钥、读备份内容，或在启动时写任何配置文件。
 
@@ -181,6 +181,21 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 **没有做的。** “资源库文件夹”按钮：Core 的 `agentLibrary.read` 不返回资源库目录，宿主不自己拼路径，所以没做；Core 返回后再加。服务器的环境变量、请求头、备注、开关和超时字段、健康检查、Skill 的创建与安装、新分类都不在这次范围。
 
+### 指令只写标记块，保存后由 Core 同步（Core #261，2026-12-04，#2654）
+
+**问题。** 之前指令集“同一时间只用一组”，Core 把整个指令文件写成那一组的内容，用户自己写在文件里的话只能靠“确认后替换”保住；保存之后由桌面端按状态挑出 Agent、逐个发 `apply write`。这样桌面端替 Core 做了本该由 Core 做的判断，也把用户的内容放在了随时会被覆盖的位置。
+
+**决定。**
+
+- **只写标记块。** Core 只写文件里的 `<!-- lithe:begin … -->` 到 `<!-- lithe:end -->` 之间的块，块外的每一行逐字节保留（只有紧挨着块的空行会合成一个）；文件里没有块时，块追加在用户的内容之后，空一行。桌面端不认识这些标记，也不读指令文件，只显示 Core 报的状态。
+- **多组指令按规则拼成一个块。** 每组指令有 `on` 和可选的 `agents`（空表示全部 Agent）；`active` 没有了，带 `active` 保存会被 Core 以 `agentLibrary.invalidLibrary` 拒绝。一个 Agent 得到的指令，是每一组“已打开、并且给了这个 Agent”的文字，按 `sets` 顺序，再接上这个 Agent 自己的附加指令（`extra`）；有文字的部分之间空一行，整体以一个换行结束，都没有文字就是空。拼接规则只在 Core，桌面端不重复实现，界面上只说明“作用于同一个 Agent 的几组指令按顺序拼在一起”。
+- **保存之后由 Core 同步。** `agentLibrary.save` 在保存资源库之后，由 Core 给每个跟随资源库（`enabled`）的 Agent 写块，回答 `{revision, instructions: [{agent, result, reason?}]}`，`result` 是 `written`、`unchanged`、`skipped`、`failed`，一个 Agent 的结果不影响别的 Agent，资源库照常保存。桌面端不再按状态挑 Agent、逐个写，而是把这份回答逐个显示在页面里（“上次保存的写入结果”）：跳过和失败带原因，原因用 `desktop.aiWindow.error.*` 的文案说明，用户可以关掉这一块。服务器、Hooks 页的保存也会触发同样的同步，它们的回答同样显示、同样把失败记日志（`agentLibrary.instructions.write`，只记错误码）；实现上是 `changeExpecting` 用一个只多记一件事的 `Source` 包装器拿到回答，不改每个调用点。
+- **每个 Agent 的文件状态与动作。** 状态是 `absent`、`noBlock`、`current`、`stale`、`edited`、`tooLarge`、`unreadable`，另有 `ownLines`（用户自己写的行数，`tooLarge`、`unreadable` 不带）。动作：块过期（`stale`）、没有块（`noBlock`）或文件还不存在（`absent`）且这个 Agent 跟随资源库时给“写入”（`apply write`，不带 `replace`）；`edited` 给“覆盖”，先确认，确认后带 `replace: true` 写，被覆盖的块原来的内容只留在 Core 的备份里；`ownLines > 0` 给“并入资源库”；`tooLarge`、`unreadable` 不给任何动作，只用状态标签和旁边的 ⓘ 解释原因。有未保存的修改时这几个按钮置灰，因为它们按已保存的资源库写。`absent` 也给“写入”是一个超出清单的小决定：文件被删掉之后，不必先改动再保存才能把块写回来；资源库没有内容可写时结果以 Core 的回答为准，桌面端不替它判断。
+- **并入资源库。** 用户自己写在 Agent 指令文件里的内容，可以移进资源库，文件里只剩 Lithe 的块。命令是 `apply {category:"instructions", op:"import", id, name?, revision, replace?}`：带 `name` 是新建一组（`id` 由桌面端生成，新组默认打开、只给这个 Agent），不带 `name` 是接在已有的某一组后面（Core 不会重复添加已经在里面的文字，并且把这一组打开、把这个 Agent 加进它的 `agents`）；两种都会让这个 Agent 开始跟随资源库。对话框在发请求前先做 Core 会拒绝的本地检查（名称不合法、已有 64 组、选的组不存在）。Core 的每个拒绝码都映射成说明文字（`revisionChanged`、`setExists`、`unknownItem`、`invalidChange`、`invalidLibrary`、`otherInstructions`、`fileTooLarge`，以及 `unreadable`、`backupFailed`），没有一个落到“失败：错误码”的兜底文案里。`otherInstructions` 是 Core 的回答而不是故障：块被人改过时，并入会先问用户，确认后带 `replace: true` 再发一次，不记失败日志；已经带了 `replace` 还被拒，才按失败处理。无论成败都重新读取资源库，因为修订号变了。文件里没有用户自己的内容时 Core 回答 `changed: false`，桌面端只提示“没有你自己的内容”，不重读。
+- **恢复之后不再跟随。** 见上文“修改前备份”：恢复回答带 `unfollowed`，桌面端显示提示并重新读取资源库，让这个 Agent 的开关显示为关。
+
+**不要这样做。** 在桌面端按状态判断“该不该写”、自己拼多组指令、读指令文件找标记、对 `skipped`/`failed` 只弹一句总的失败而不说是哪个 Agent 和原因；把 `otherInstructions` 当故障记日志；并入后不重读而继续拿旧修订号发请求；为兼容不带 `on` 的旧资源库在桌面端留 `active` 的读写（旧文件由 Core 读，`read` 从不回答 `active`）。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
@@ -201,7 +216,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 - 资源库目录是平台偏好目录下的 `agent-library`（macOS 在 Application Support，Windows 在 AppData），由 Core 拥有，第一次保存时才创建。宿主只把路径、用户主目录和 Agent 配置路径要用的环境变量交给 Core（`agentLibraryConfig`），配置本身不写任何文件。它不在应用包或安装目录里，不影响代码签名和 Sparkle 增量更新。
 - 打开页面只读取（`agentLibrary.read`）。添加、编辑、删除、按 Agent 启用或停用都是用户操作，写入后重新读取显示。保存带读取时的修订号，文件在这之间被改过，Core 拒绝写入，窗口提示重新读取。
-- 指令集同一时间只用一组，写进每个 Agent 自己的指令文件；文件里有不是 Lithe 写入的内容时，先确认再替换。没保存的修改在重新读取时保留在草稿里。
+- 每组指令有自己的开关，可以只给部分 Agent；Lithe 只写每个 Agent 指令文件里自己的那一个块，块外的内容不动（见“指令只写标记块”）。没保存的修改在重新读取时保留在草稿里。
 - MCP 服务器和 Hooks 在资源库里加一次，再在每个 Agent 的胶囊上启用。胶囊直接说明为什么不能点：同名冲突、Agent 不支持这种连接方式或事件、插件不能修改、插件没有获得授权、配置读不出来。
 - 环境变量和请求头只显示名称，资源库不保存它们的值，界面提示密钥留在各 Agent 自己的配置里。
 
@@ -254,7 +269,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 ## 验证
 
-- `desktop/internal/aiwindow/model_test.go`：会话按文件夹分组、按 Agent 筛选、搜索只对最后一次输入运行、“继续”只记 Agent；会话页只多发一次按会话分组的全时段统计，每个会话的令牌、调用数和费用与请求记录逐条相加的结果一致，没有定价的会话不显示费用，统计失败保留上次结果并按错误码记日志，读取中途切换 Agent 只显示新 Agent 的用量；用量时段从本地日历算起、读取中途换时段显示新时段、请求分页与只看失败；资源库重新读取保留草稿、只替换 Lithe 可以替换的指令文件、服务器改名和 Hook 编辑同步到已启用的 Agent、删除前先从 Agent 移除、Skill 导入与删除、失败时显示错误码并保留草稿；窗口关闭后丢弃迟到的回答。
+- `desktop/internal/aiwindow/model_test.go`：会话按文件夹分组、按 Agent 筛选、搜索只对最后一次输入运行、“继续”只记 Agent；会话页只多发一次按会话分组的全时段统计，每个会话的令牌、调用数和费用与请求记录逐条相加的结果一致，没有定价的会话不显示费用，统计失败保留上次结果并按错误码记日志，读取中途切换 Agent 只显示新 Agent 的用量；用量时段从本地日历算起、读取中途换时段显示新时段、请求分页与只看失败；资源库重新读取保留草稿（没改过的 Agent 开关跟着新读到的值）、服务器改名和 Hook 编辑同步到已启用的 Agent、删除前先从 Agent 移除、Skill 导入与删除、失败时显示错误码并保留草稿；窗口关闭后丢弃迟到的回答。
 - `desktop/internal/aiwindow/sessions_test.go`：字节大小与模型文字格式、按模型拆分的用量相加后与总数一致、第一次读到列表只展开最近一个文件夹、文件夹与每个文件夹按 100 分页、不足两个字不搜、搜索只调用一次 Core 并保留每个命中的范围、其他 Agent 区（含未授权的 Agent 不搜、搜索失败只记错误码不影响主结果）、过期搜索的回答被丢弃、搜索结果里的会话详情和其他 Agent 的行带着命中查看，清掉搜索后从头查看、在文件管理器中显示、打开设置、授权卡片的判断与显示、Enter 搜索与 Esc 清空（经 Viva 驱动）、文件夹菜单复制与显示路径、窄列表隐藏令牌列、有无菜单的文件夹行时间对齐。`sessions_visual_test.go`（`vivahead lithevisual`）截窗口最小宽度（900）的详情与搜索结果。
 - `desktop/internal/workbench/ai_window_test.go` 另验证：窗口发布每个 Agent 是否读取会话；“查看会话”在显示其文件夹的标签页里打开并切到它；带命中时从命中处读取（读取 `agentSessions.page`）、记录的是 `viewHit`；没有标签页显示该文件夹时在当前标签页打开；没有项目时被拒绝并提示；授权卡片的按钮打开设置。
 - 会话页补齐的前后截图在 `docs/assets/ai-window-sessions/`（`before-*` 是改动前）：列表、详情、按模型的表、搜索结果（含“其他 Agent”区，没有片段）、文件夹菜单、授权卡片和窗口最窄 900 的详情与搜索（浅色）。改动前的图在新侧栏基线上重新截。
@@ -264,10 +279,11 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - `desktop/internal/agents/library_test.go`：资源库读取解出每个 Agent 的 `backup`（没有改过文件的 Agent 没有）；对没有供应商的 Agent，恢复命令的载荷也只带 Agent；资源库和 Skill 命令只发 Core 接受的字段；资源库筛选的查询与 `matches`；供应商读取解出 `listKeptBy`、`keySet`、`saved`、`origin`、`model` 和 `backup`；修改的载荷（带密钥、带模型、`clearKey`），格式化 `ProviderChange` 不含密钥；恢复只在要丢弃之后的修改时发 `discardLaterChanges`；逐条请求的查询带上筛选条件，没有记录的令牌数和 0 分开。
 - `desktop/internal/aiwindow/providers_test.go`：请求归到各 Agent 配置的供应商、对不上的单列且合计等于总请求数；对话框的本地检查与 Core 规则一致、编辑保留启用状态；每种修改各写一次并重新读取，被拒绝时显示错误码；读取失败可重试；四个来源层都有文案，未知层不写来源；资源库筛选把查询交给 Core 并按 `matches` 显示。`providers_key_test.go`：第一次修改的提示说明已备份、之后的提示不再说；恢复先确认，`modifiedSince` 时发 `discardLaterChanges`，被拒绝时显示错误码；`backups_test.go`：没有供应商、只有资源库的 Agent 在资源库修改后显示备份行，点恢复先确认、只发这个 Agent，恢复后资源库和供应商都重读、备份行消失；`modifiedSince` 时用专门的确认文字并发送 `discardLaterChanges`；被拒绝时显示错误码、两边仍重读；备份先取资源库的条目、资源库没有这个 Agent 才取供应商的；资源库页第一次写入某个 Agent 的文件（MCP、Hooks、指令）说原配置已备份，之后的写入和不产生备份的技能链接不说，写入后的读取失败时提示照常显示、不说备份；供应商修改后资源库重读、资源库修改后供应商重读，两页的备份行都跟上；密钥只发一次、去掉首尾空白、清除密钥、关闭对话框即忘记，换行、制表符和超过 1024 字节的密钥就地拒绝；`lithe` 模式带上模型；Core 拒绝之后屏幕文字、无障碍标签和日志里都没有合成密钥 `test-key-not-real`；密钥状态三种文案。合成数据覆盖 `cli`、`lithe` 两种列表保存方式、两种 `origin`、`keySet` 真和假。
 - `desktop/internal/workbench/ai_window_test.go`：所有标签页看到同一份 Agent 目录；没有 Agent 内核时不出现入口；三个入口都打开同一个窗口；“继续”在对应文件夹的标签页恢复，文件夹没打开时先打开项目；打不开时提示。`TestAgentLibraryLeavesInstalledPackageUnchanged` 从安装包副本运行真实 Core，保存一个服务器、导入一个 Skill，检查写入都在偏好目录下、安装包每个文件的字节不变；它登记在 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。
-- `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 63 个场景，含有备份的供应商页和 Agent 页、没有供应商的 Agent 的备份行与恢复确认、资源库页写入后的提示、恢复确认、密钥对话框与清除密钥、`lithe` 模式下已保存供应商的对话框），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
+- `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 76 个场景，含有备份的供应商页和 Agent 页、没有供应商的 Agent 的备份行与恢复确认、资源库页写入后的提示、恢复确认、密钥对话框与清除密钥、`lithe` 模式下已保存供应商的对话框），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
 - `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成 Agent 页、供应商页（含展开）、会话、资源库四页（含“仅在 Agent 中”展开）和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`；侧栏和新页面对照 magpie 的前后截图在 `docs/assets/ai-window-magpie-alignment/`；侧栏可拖宽与收起（默认、最窄、最宽、收起、悬停，浅色深色、中英文）和改前对照在 `docs/assets/ai-window-shell/`，由 `TestVisualAIWindowShell` 生成；接入 Core #248 后的供应商页（含备份行、密钥对话框和已保存供应商）、Agent 页、资源库筛选和供应商对话框截图在 `docs/assets/ai-window-providers-data/`；没有供应商的 Agent 显示备份行、恢复确认（含 `modifiedSince` 的文字）和资源库页第一次写入后的“原配置已备份”提示（浅色深色、中英文）在 `docs/assets/ai-window-backups/`。
 - `desktop/internal/aiwindow/library_batch_test.go`、`library_view_test.go`、`library_fixture_test.go`：同名条目跨 Agent 合并成一行（服务器、Hooks、Skills 各一份），带环境变量的副本不被加入、资源库已有同名项时不能加入，“全部导入”一次写入；多选后批量启用、停用只改还没到目标状态的 Agent，限定某个 Agent 时只改它，第一个失败就停；批量移除先确认并先从各 Agent 移除；重新读取后选择自动去掉不存在的项；新服务器按勾选的 Agent 各发一次 `put`，已有同名的 Agent 被跳过；有未保存修改时关闭窗口和放弃都先确认；点路径调用注入的 Reveal 并且不打开行，文件不存在时改为所在目录。驱动测试核对胶囊叠放时的间距和悬停展开后的间距、行勾选框与操作栏的“启用”真的发出写入。
 - `desktop/internal/aiwindow/visual_library_test.go`（`-tags 'vivahead lithevisual'`）：服务器页（含悬停展开）、添加服务器对话框、仅在 Agent 中（含展开各 Agent 的副本）、多选操作栏、选中的仅在 Agent 中、作用 Agent 菜单、Skills、Hooks，测试生成浅色/深色、中英文共 36 张；提交在 `docs/assets/ai-window-library/` 的是每个场景的浅色中文和深色英文两张（18 张），改前对照（`before-` 开头）只留浅色中文；`TestEveryPagePaints` 新增 7 个场景（明暗各绘制一次）。
+- `desktop/internal/aiwindow/library_instructions_test.go`：每种文件状态给出的按钮（写入、覆盖、并入资源库各自出现的条件，`tooLarge`、`unreadable` 没有按钮，不跟随的 Agent 不给写入和覆盖）和状态标签；写入不先确认、不带 `replace`，覆盖先确认、确认后带 `replace: true`；一次保存之后，每个跟随资源库的 Agent 的结果（写入、跳过、失败及原因）列在页面上，用户可以关掉，失败写日志而不弹成故障；服务器页的保存回答里写失败的 Agent 同样列出并记日志；每组指令的开关和作用范围显示、开关只改草稿；并入的两种形式（新建一组用名字，接到已有一组只发 ID）与读回、本地检查、每个拒绝码有自己的文案并重读、`otherInstructions` 先问再带 `replace` 重发、没有可并入的内容时的提示；恢复回答 `unfollowed` 时的提示和资源库重读（草稿里别的修改保留）。`library_instructions_scenes_test.go` 是这些状态的场景表，`TestEveryPagePaints` 绘制它们，`visual_instructions_test.go`（`-tags 'vivahead lithevisual'`）生成截图，提交在 `docs/assets/ai-window-instructions/`（每个场景浅色中文和深色英文两张，`before-` 开头的是改前的指令页）。`desktop/internal/agents/library_test.go` 另覆盖 `on`、`agents` 的读写与线上格式、保存回答、恢复回答和并入请求的载荷。
 - `desktop/internal/aiwindow/shell_test.go`：窗口默认 212 宽、导航行高 30、行宽跟着侧栏走；拖动分隔条后页面让出相应的宽度，拖过头停在 168 和 320；分隔条是 8 宽的 slider 命中带；点收起按钮后分隔条和侧栏的行都不再声明、收起前后按钮在同一个位置、再点回到收起前的宽度，快捷键同样；主键加 S（资源库的保存）不会收起侧栏；关闭再打开恢复宽度和收起状态（收起时关闭也保留宽度）；默认宽度不写入文件、拖过的宽度写入；文件里没有记录、过窄、负数、过宽、极大、NaN 和无穷的宽度分别落到默认、最小、最小、最大、最大、默认、默认；`TestShellPaintsInEveryState` 在明暗两套配色下绘制默认、最窄、最宽和收起四种状态（带 `-tags dev` 的属性检查）。`layout_memory_test.go` 沿用同一个 `restore` 入口。
 - `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
