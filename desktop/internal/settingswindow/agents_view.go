@@ -63,6 +63,13 @@ func (w *window) agentsPage(c ui.C) {
 				}
 			})
 		})
+		w.card(c, i18n.Shared(lang, "desktop.agents.settings.versionsTitle"), i18n.Shared(lang, "desktop.agents.settings.versionsHelp"), func() {
+			// The switch writes the click into on only once Changed is read.
+			on := st.VersionCheck
+			if ui.Switch(c.Key("versionCheck"), &on, i18n.Shared(lang, "desktop.agents.settings.versionsSwitch")).Changed() {
+				c.After(func() { loader.SetVersionCheck(on) })
+			}
+		})
 		if st.Error != "" {
 			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.settings.failed", map[string]string{"reason": st.Error})).FontSize(12).Color(p.muted)
 		}

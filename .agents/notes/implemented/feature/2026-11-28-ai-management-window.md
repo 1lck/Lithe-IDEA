@@ -127,13 +127,13 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 **Agent 页（`agents_view.go` 及同目录的 `agents_*.go`，2026-12-03 改版）。** 页面顶部一句话说明用途，下面是一张卡片，所有 Agent 一行一个，行与行之间是细分隔线，行高最低 56（两行文字的高度，对照 magpie 的 `.row`）。卡片外没有“已安装的 Agent / 请求数为最近 30 天”这类标题。目录里一个 Agent 都没有时，只显示引导卡片：Agent 由插件提供，按钮“打开插件市场”走设置页的插件市场入口（`openSettingsPage`），不另做一条路。
 
-一行（折叠状态）只放：左边的 Agent 图标和名称，名称下面一行小字是状态点加“可运行 / 未授权运行”，后面用“·”接一句最关键的信息（读取失败时写读取失败，没授权读配置时写没授权，否则是插件报告的 CLI 版本，来自 `agentProviders.read`）；右边依次是“详情 ›”、模型 / 供应商 / 配置档三个字段（名称在上，控件 25 高）、“更新 CLI”按钮（插件声明了更新命令才有）。字段和按钮按整张列表的并集留位（`agentColumns`）：某个 Agent 没有的字段留空，所以每一行的“详情”和各字段都从同一个位置开始。形态标签、插件 ID、账号、资源库条数、指令文件路径、最近 30 天的请求数与最近使用、备份行和“恢复原配置”都不在行里，在详情里。参照里的“接入”开关和网关说明（Lithe 没有网关）、“方案”行（等 Core 提供数据）这一版不做；“插件中还有更多”也没做：宿主的 AI 管理窗口读不到插件市场数据，市场列表只在设置窗口的插件市场页里联网读取，Store 索引用 `requires.agents` 标出提供 Agent 的插件，以后可以由宿主读取后列出，现在没有这条数据通路。
+一行（折叠状态）只放：左边的 Agent 图标和名称，名称下面一行小字是状态点加“可运行 / 未授权运行”，后面用“·”接一句最关键的信息（读取失败时写读取失败，没授权读配置时写没授权，否则是 CLI 版本和它的更新状态：已装版本来自宿主的工具解析，宿主没解析到时退回插件报告的版本，来自 `agentProviders.read`；更新状态见“最新版本与安装”）；右边依次是“详情 ›”、模型 / 供应商 / 配置档三个字段（名称在上，控件 25 高）、有更新时的发行说明链接和“更新 CLI”按钮，或找不到 CLI 时的“安装”按钮。字段和按钮按整张列表的并集留位（`agentColumns`）：某个 Agent 没有的字段留空，所以每一行的“详情”和各字段都从同一个位置开始。形态标签、插件 ID、账号、资源库条数、指令文件路径、最近 30 天的请求数与最近使用、备份行和“恢复原配置”都不在行里，在详情里。参照里的“接入”开关和网关说明（Lithe 没有网关）、“方案”行（等 Core 提供数据）这一版不做；“插件中还有更多”也没做：宿主的 AI 管理窗口读不到插件市场数据，市场列表只在设置窗口的插件市场页里联网读取，Store 索引用 `requires.agents` 标出提供 Agent 的插件，以后可以由宿主读取后列出，现在没有这条数据通路。
 
-行内字段（`agents_fields.go`）只按插件在 `operations` 里声明的修改和 Core 给的取值决定画什么：声明了 `setModel` 就是输入框（回车或旁边的打勾按钮应用，内容没变不显示按钮）；声明了换供应商或配置档且有可选项就是弹出菜单（停用的、只在 Lithe 保存的在菜单里标注，配置档旁写它的模型）；没有声明但有当前值就显示成文字，值来自环境变量时文字用琥珀色并加 ⓘ 说明；既没有可选值又没有当前值的字段不画控件。**所有行内修改都经供应商页同一条 `saveValue` → `applyProvider` → `agentProviders.apply` 路径**（`agents_state.go` 的 `setAgentValue`），忙碌键、操作 ID、本地校验、错误码说明、写后重新读取和成功提示与供应商页完全一致，没有第二份实现；校验不通过的值就地在字段旁显示原因，不发请求。不做模型下拉列表、推理强度、最新版本提示和安装区。
+行内字段（`agents_fields.go`）只按插件在 `operations` 里声明的修改和 Core 给的取值决定画什么：声明了 `setModel` 就是输入框（回车或旁边的打勾按钮应用，内容没变不显示按钮）；声明了换供应商或配置档且有可选项就是弹出菜单（停用的、只在 Lithe 保存的在菜单里标注，配置档旁写它的模型）；没有声明但有当前值就显示成文字，值来自环境变量时文字用琥珀色并加 ⓘ 说明；既没有可选值又没有当前值的字段不画控件。**所有行内修改都经供应商页同一条 `saveValue` → `applyProvider` → `agentProviders.apply` 路径**（`agents_state.go` 的 `setAgentValue`），忙碌键、操作 ID、本地校验、错误码说明、写后重新读取和成功提示与供应商页完全一致，没有第二份实现；校验不通过的值就地在字段旁显示原因，不发请求。模型下拉列表和推理强度、速度见“模型清单由插件经 Core 提供”，最新版本提示和安装区见“最新版本与安装”。
 
 点一行，或点行尾的“详情 ›”，在行下展开详情（`agents_detail_view.go`），只显示 Core 已经返回的数据：Agent ID、插件、命令、CLI 版本、账号、当前模型 / 供应商 / 配置档及来源层、授权与形态标签、资源库条数、最近 30 天的请求 / 令牌 / 费用 / 最近使用、配置文件（每个已存在的文件旁有“显示”按钮，没创建的标“尚未创建”），最后是备份行：有备份时写“Lithe 已修改此配置 · 原配置备份于 …”和“恢复原配置”，仍是供应商页那一个 `backupLine`，没有第二份。再点一次收起，同一时间只展开一个。
 
-右键菜单（`agents_menu_view.go`）：上移、下移（到头置灰）、在终端中打开、显示配置文件、隐藏。能力都复用宿主已有的：“显示配置文件”调 `app.RevealPath`（在窗口线程之外执行，失败时记错误日志并弹提示）；“在终端中打开”和“更新 CLI”由 `workbench/ai_window_agents.go` 在当前显示的项目标签页里调用该标签页已有的 `openAgentTerminal` 与 `updateAgent`（后者自带确认），没有打开的项目时提示先打开项目，Agent 不存在时拒绝，都记 `operationRejected`。宿主没提供命令时菜单项不显示；该 Agent 未授权运行时“在终端中打开”置灰；找不到已存在的配置文件时“显示配置文件”不显示（先取第一个已存在的供应商配置文件，其次指令文件）。
+右键菜单（`agents_menu_view.go`）：上移、下移（到头置灰）、在终端中打开、显示配置文件、隐藏。能力都复用宿主已有的：“显示配置文件”调 `app.RevealPath`（在窗口线程之外执行，失败时记错误日志并弹提示）；“在终端中打开”由 `workbench/ai_window_agents.go` 在当前显示的项目标签页里调用该标签页已有的 `openAgentTerminal`，没有打开的项目时提示先打开项目，Agent 不存在时拒绝，都记 `operationRejected`。更新和安装不在这里：它们不需要项目标签页，见“最新版本与安装”。宿主没提供命令时菜单项不显示；该 Agent 未授权运行时“在终端中打开”置灰；找不到已存在的配置文件时“显示配置文件”不显示（先取第一个已存在的供应商配置文件，其次指令文件）。
 
 卡片底部（`agentsFooter`）：隐藏的 Agent 折叠成中间的“N 个已隐藏的 Agent”，点开后在列表下按行列出，每个有“显示”按钮；右下角“管理 Agent”进入批量模式。顺序和隐藏列表存在窗口布局文件 `ai-window.json`（`agentOrder`、`agentsHidden`），沿用 `layout.go` 的做法：没动过就不写、只在关闭时写一次（`agents_arrange.go`）。顺序里点名的 Agent 排前面，没点名的（例如之后装的插件）按目录顺序跟在后面；上移下移与相邻的、未隐藏的 Agent 交换位置，隐藏的保留自己的位置，重新显示时回到原处；目录里暂时没有的 Agent（插件停用）的键保留在文件里，上限 256 个，文件里的重复和空键读入时去掉。管理模式下每行一个勾选框和上移、下移按钮，可全选，批量隐藏或显示，完成后退出；卡片底部换成已选数量和这些按钮。隐藏只影响本窗口的列表，不改 Agent 和插件，也不向 Core 发任何请求。
 
@@ -153,7 +153,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 第一次修改后的提示多一句“原配置已备份，可随时恢复”，供应商页和资源库页共用同一个词条（`desktop.aiWindow.providers.backedUp`）。资源库页的做法：每次写入成功不立刻弹提示，而是记下当时没有备份的 Agent，等写入之后的那次资源库读取回来，其中某个 Agent 现在有备份了，就在提示里带上这句（这样一次改动涉及几个 Agent、改的是服务器、Hooks 还是指令，都不必逐个追踪；技能链接不产生备份，所以不会说）；读取失败时提示照常显示，不说备份。恢复前先确认，确认文字写明会一起恢复指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件；`modifiedSince` 为真（备份之后文件又被别人改过）时，确认文字说明这些修改会丢掉，并发送 `discardLaterChanges: true`，否则不发这个字段，Core 会拒绝（`changedSinceApply`）。恢复经 `agentProviders.restore` 完成（Core 对任何声明了 `configuration` 的已授权 Agent 接受它，旧 Core 对没有 `providers` 的 Agent 以 `notDeclared` 拒绝），无论成败都重新读取；错误码 `noBackup`、`restoreFailed` 等在页面顶部说明。
 
-恢复之后，下一次保存资源库会把指令文件重新写回去：Core 恢复前忘了它最后写入的内容，写回需要重新确认替换，这一点由 Core 的下一个包处理，桌面端不加绕过。
+恢复把指令文件放回去的同时，Core 会把这个 Agent 的“跟随资源库”关掉，免得下一次保存又把块写进刚恢复的文件（Core #261）；`agentProviders.restore` 的回答是 `{restored, unfollowed}`。`unfollowed` 为真时，提示里多一句“它不再使用资源库的指令，需要时请在“资源库 / 指令”里重新打开”，恢复之后的资源库重新读取会让这个 Agent 的开关显示为关，没动过这个开关的草稿也跟着变（草稿里别的未保存修改保留）。细节见下文“指令只写标记块”。
 
 正确做法：页面要的每个值都让插件经 Core 报出来，宿主按字段画；不要这样做：在宿主里按 Agent 名字拼 `~/.codex/config.toml` 的路径去读，或者把 Core 没有返回的值补成默认值；不要在桌面端读密钥、读备份内容，或在启动时写任何配置文件。
 
@@ -181,6 +181,82 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 **没有做的。** “资源库文件夹”按钮：Core 的 `agentLibrary.read` 不返回资源库目录，宿主不自己拼路径，所以没做；Core 返回后再加。服务器的环境变量、请求头、备注、开关和超时字段、健康检查、Skill 的创建与安装、新分类都不在这次范围。
 
+### 指令只写标记块，保存后由 Core 同步（Core #261，2026-12-04，#2654）
+
+**问题。** 之前指令集“同一时间只用一组”，Core 把整个指令文件写成那一组的内容，用户自己写在文件里的话只能靠“确认后替换”保住；保存之后由桌面端按状态挑出 Agent、逐个发 `apply write`。这样桌面端替 Core 做了本该由 Core 做的判断，也把用户的内容放在了随时会被覆盖的位置。
+
+**决定。**
+
+- **只写标记块。** Core 只写文件里的 `<!-- lithe:begin … -->` 到 `<!-- lithe:end -->` 之间的块，块外的每一行逐字节保留（只有紧挨着块的空行会合成一个）；文件里没有块时，块追加在用户的内容之后，空一行。桌面端不认识这些标记，也不读指令文件，只显示 Core 报的状态。
+- **多组指令按规则拼成一个块。** 每组指令有 `on` 和可选的 `agents`（空表示全部 Agent）；`active` 没有了，带 `active` 保存会被 Core 以 `agentLibrary.invalidLibrary` 拒绝。一个 Agent 得到的指令，是每一组“已打开、并且给了这个 Agent”的文字，按 `sets` 顺序，再接上这个 Agent 自己的附加指令（`extra`）；有文字的部分之间空一行，整体以一个换行结束，都没有文字就是空。拼接规则只在 Core，桌面端不重复实现，界面上只说明“作用于同一个 Agent 的几组指令按顺序拼在一起”。
+- **保存之后由 Core 同步。** `agentLibrary.save` 在保存资源库之后，由 Core 给每个跟随资源库（`enabled`）的 Agent 写块，回答 `{revision, instructions: [{agent, result, reason?}]}`，`result` 是 `written`、`unchanged`、`skipped`、`failed`，一个 Agent 的结果不影响别的 Agent，资源库照常保存。桌面端不再按状态挑 Agent、逐个写，而是把这份回答逐个显示在页面里（“上次保存的写入结果”）：跳过和失败带原因，原因用 `desktop.aiWindow.error.*` 的文案说明，用户可以关掉这一块。服务器、Hooks 页的保存也会触发同样的同步，它们的回答同样显示、同样把失败记日志（`agentLibrary.instructions.write`，只记错误码）；实现上是 `changeExpecting` 用一个只多记一件事的 `Source` 包装器拿到回答，不改每个调用点。
+- **每个 Agent 的文件状态与动作。** 状态是 `absent`、`noBlock`、`current`、`stale`、`edited`、`tooLarge`、`unreadable`，另有 `ownLines`（用户自己写的行数，`tooLarge`、`unreadable` 不带）。动作：块过期（`stale`）、没有块（`noBlock`）或文件还不存在（`absent`）且这个 Agent 跟随资源库时给“写入”（`apply write`，不带 `replace`）；`edited` 给“覆盖”，先确认，确认后带 `replace: true` 写，被覆盖的块原来的内容只留在 Core 的备份里；`ownLines > 0` 给“并入资源库”；`tooLarge`、`unreadable` 不给任何动作，只用状态标签和旁边的 ⓘ 解释原因。有未保存的修改时这几个按钮置灰，因为它们按已保存的资源库写。`absent` 也给“写入”是一个超出清单的小决定：文件被删掉之后，不必先改动再保存才能把块写回来；资源库没有内容可写时结果以 Core 的回答为准，桌面端不替它判断。
+- **并入资源库。** 用户自己写在 Agent 指令文件里的内容，可以移进资源库，文件里只剩 Lithe 的块。命令是 `apply {category:"instructions", op:"import", id, name?, revision, replace?}`：带 `name` 是新建一组（`id` 由桌面端生成，新组默认打开、只给这个 Agent），不带 `name` 是接在已有的某一组后面（Core 不会重复添加已经在里面的文字，并且把这一组打开、把这个 Agent 加进它的 `agents`）；两种都会让这个 Agent 开始跟随资源库。对话框在发请求前先做 Core 会拒绝的本地检查（名称不合法、已有 64 组、选的组不存在）。Core 的每个拒绝码都映射成说明文字（`revisionChanged`、`setExists`、`unknownItem`、`invalidChange`、`invalidLibrary`、`otherInstructions`、`fileTooLarge`，以及 `unreadable`、`backupFailed`），没有一个落到“失败：错误码”的兜底文案里。`otherInstructions` 是 Core 的回答而不是故障：块被人改过时，并入会先问用户，确认后带 `replace: true` 再发一次，不记失败日志；已经带了 `replace` 还被拒，才按失败处理。无论成败都重新读取资源库，因为修订号变了。文件里没有用户自己的内容时 Core 回答 `changed: false`，桌面端只提示“没有你自己的内容”，不重读。
+- **恢复之后不再跟随。** 见上文“修改前备份”：恢复回答带 `unfollowed`，桌面端显示提示并重新读取资源库，让这个 Agent 的开关显示为关。
+
+**不要这样做。** 在桌面端按状态判断“该不该写”、自己拼多组指令、读指令文件找标记、对 `skipped`/`failed` 只弹一句总的失败而不说是哪个 Agent 和原因；把 `otherInstructions` 当故障记日志；并入后不重读而继续拿旧修订号发请求；为兼容不带 `on` 的旧资源库在桌面端留 `active` 的读写（旧文件由 Core 读，`read` 从不回答 `active`）。
+
+### 模型清单由插件经 Core 提供，宿主只做选择（Core #263，2026-12-04，#2654）
+
+**问题。** Agent 页的模型是一个要手输的文本框，推理强度和速度没有入口。用户不知道这个 Agent 能用哪些模型，输错了也只能等 Core 拒绝；Agent 自己的模型菜单里该显示哪些模型，也没有地方设置。
+
+**决定。**
+
+- **清单只来自插件。** `agentProviders.read` 的每个 Agent 多带 `models`（模型 ID、名称、供应商、是否显示、上下文窗口、说明、可选的推理强度与速度、各自的默认值）、`efforts`、`speeds`（这个 CLI 提供的全部强度与速度）和当前的 `effort`、`speed`（带来源，与 `model` 同一种结构）。宿主不内置任何模型名单，不按 Agent 或插件名字分支，不读 Agent 的文件，不联网；插件没有注入清单时，`models` 为空。
+- **没有清单就保持原样。** `models` 为空时，模型仍是输入框，也没有强度和速度字段。宿主不为“没有清单”再造兜底名单，不兼容旧 Core 没有这些字段的情形（桌面构建固定的 Core 提交已包含 #263）。
+- **模型选择器。** 点模型字段打开一个约 490×420 的弹层：顶部搜索框（自动聚焦，按 ID、名称、供应商、说明里的每个词筛，不区分大小写，只缩小已经读到的清单，不向 Core 发请求），下面按供应商分组（组的顺序是插件列出各组第一个模型的顺序，没有供应商的模型归入“其他”），每行是模型名、说明和上下文大小，选中行带对勾，底部是“显示 N / M 个”和“管理模型…”。弹层里只列用户没有隐藏的模型；**正在使用的模型即使被隐藏也留在里面并标“已隐藏”**，用户总得看见自己在哪。插件列了清单、当前模型却不在清单里时，当前模型作为一行单列在“其他”下面，不假装它不存在。插件两次报告同一个模型 ID 时两行都显示（行键用 `rowKeys` 去重，不能让 Viva 的同级重复键在 `-tags dev` 下 panic）。
+- **推理强度和速度是行内菜单。** 字段只在插件声明了 `setEffort`、`setSpeed` 时才有控件，否则显示取值文字；没有清单时这两个字段本身不出现。菜单列出**当前模型**支持的取值：插件列了这个模型，就是它列的那些（没列任何就是空，菜单里没有选项）；插件没列这个模型，才用 CLI 提供的全部取值。当前取值不在模型支持的取值里时，字段仍显示正在使用的那个。
+- **换模型时带上新模型的默认值。** 用户选的新模型不支持当前的强度（或速度）时，同一个 `setModel` 请求里带上新模型自己的默认值，否则 Core 会以 `agentProviders.unsupportedCombination` 拒绝这一对。带默认值有边界：这一类（强度或速度）的修改操作必须是这个 Agent 声明过的；新模型必须是插件列出的；新模型必须列出这一类的取值；当前值如果来自默认层（跟随模型）或环境变量就不带，前者本来就跟着模型走，后者宿主改不了；新模型没有给默认值也不带，交给 Core 判断并把拒绝显示出来。“带什么”只是对 Core 回答的投影，是不是合法组合仍由 Core 检查。
+- **管理模型对话框。** 每个模型一个开关（“在选择器里显示 X”），顶部有“全部显示”；开关改动经 `agentProviders.showModels {agent, show?, hide?}` 提交，回答 `{changed}`，提交期间开关显示用户想要的值，结束后以重新读到的为准。插件声明了 `setModelMenu` 时，对话框里多一句说明“这个 Agent 自己的模型菜单也会跟随这些开关”（这件事由插件和 Core 做，宿主不写 Agent 的文件）。
+- **拒绝用文字说明。** Core #263 新增的四个错误码各有中英文说明：`agentProviders.unknownModel`、`unknownEffort`、`unknownSpeed`、`unsupportedCombination`。一个错误码一句话，不拼接。拒绝在页面上方以提示显示，管理模型对话框里的拒绝显示在对话框里；失败只记错误码与动作，不记模型名或取值。
+
+**Viva 的限制，没有在应用层绕过。** Viva 没有 Box 换行，也查不到容器宽度，所以窗口最窄（900）时一行放不下“模型 / 强度 / 速度 / 供应商 / 配置档”五个字段加“更新 CLI”：为了让名称和按钮完整，字段按各自内容给了较窄的宽度（模型 152、强度 80、速度 84、供应商 108、配置档 88，最小 60 和 54），超出的值被省略并带悬停提示，窗口拉宽后完整显示。弹层的默认内边距是主题的 16，要让搜索框和分组标题铺满，就把 `Padding` 设成 1、内容宽度减 2。已知的两个 Viva 缺陷同样没有在应用层补丁：页面里有 `ui.Container` 时一次快捷键会被投递两次（fork 的 Lithe-IDEA/Lithe-viva#90 待合入），提示条的标题过长会被截断（fork 里修）；模型选择器和管理模型对话框不依赖这两处。
+
+**不要这样做。** 在宿主里写模型名单、按 Agent 或插件名字挑模型；读 Agent 的配置文件来补清单；换模型时不管这一类是不是声明了修改操作就带默认值，或在宿主里判断“这一对合不合法”；把“管理模型”做成宿主自己存的隐藏名单（开关只经 `showModels`，由 Core 保存）；用一个字符串键在同一父级里画插件给的 ID 或名称。
+
+### 最新版本与安装（Core #268，2026-12-04，#2654）
+
+**问题。** Agent 页只显示 CLI 的当前版本。用户要到每个 Agent 的终端里试着更新才知道有没有新版；CLI 没装时只显示“未授权”或空白，没有入口；“更新 CLI”还要求当前有打开的项目标签页（它在项目的终端里运行）。
+
+**决定。**
+
+- **版本数据的分工。** 宿主的工具解析（和任何一次运行 Agent 用的同一个解析，项目根传空串，只走全局工具链层）给出每个 Agent 的 CLI 路径和已装版本（`aiWindowCLIs.Probe`）；插件经 Core 回答“最新版本”和更新命令，Core 比较两者（`agents.cliVersions`）。窗口不联网、不读 Agent 的文件、不自己比较版本：比较结果、`stale`、更新命令列表都来自 Core。
+- **打开页面检查一次。** 一个窗口第一次显示 Agent 页时，在后台线程发一次 `agents.cliVersions {check: "ifStale"}`；Core 只问最后一次答案缺失或已超过 6 小时的 Agent，上次检查失败不到 15 分钟的不再问，所以重新打开窗口也不会每次都联网。同一个窗口里切到别的页再回来、Agent 目录变了，只发 `check: "cached"`（不问任何插件）。窗口里的答案只放在内存里，关闭窗口就没有了；Core 在进程内存里另留一份（只在 Core 进程存活期间有效，不写盘），宿主不存、不写盘。Core 自己不定时检查，所以不打开这个页面就不会有任何联网。
+- **设置里可以关闭。** Lithe 自己的开关“打开 Agent 页时检查最新版本”在 设置 › AI › Agents（`AgentVersionCheckOff`，默认检查，所以旧设置文件不用迁移）。关闭后页面只发 `cached`，工具栏写“打开页面时检查最新版本已关闭，可在设置中打开。”，“检查更新”按钮仍然可用。它是 Lithe 自己的偏好，不是某个工具的配置，没有可读回的“原生来源”。每个项目标签页各有一份 `a.settings`，所以开关另有一个所有标签页共用的 `atomic.Bool`，窗口按它决定是否发 `ifStale`；标签页之间其余通用设置不同步是既有行为，这里没有去改它。
+- **每行怎么显示。** 状态点后面依次是“可运行 · CLI 1.4.0 · 可更新到 1.5.0”；已是最新写“已是最新”；最新版本来自早先的检查（`stale`）时行上写“较早的检查结果”、详情里标“较早检查”；没装写“未安装 CLI”；检查失败写“更新检查失败”，原因在详情的“更新检查”一行和悬停提示里，按 `checkFailed.code` 各写一句话（下面七个码）。有更新时才出现发行说明链接按钮，只接受 https 地址、交给默认浏览器（`OpenURL`，不用 `file://`，不跟随文件关联）。工具栏显示“最新版本检查于 N 分钟前”，“检查更新”按钮发 `check: "now"`，并带用户来源（`core.WithOrigin`，触发器 `aiWindow.agents.checkNow`），因为 Core 只接受用户本人触发的 `now`。
+- **只问能问的。** 查询只含声明了 `checksLatestVersion` 且宿主找到了 CLI 的 Agent，最多 `MaxVersionQueries` 个；Core 对任何一个畸形字段会拒绝整个请求，所以宿主先用 `ValidVersion`、`ValidToolPath` 校验，不合法的字段从查询里去掉，这个 Agent 仍然会被问。
+- **七个拒绝码各有一句话。** `agents.invalidVersionQuery`、`agents.userActionRequired`、`agents.unknownAgent`、`agents.runNotGranted`、`agents.backendUnavailable`、`agents.latestVersionFailed`、`agents.invalidLatestVersion`，中英文在 `shared/i18n/features/ai-window-cli.json`；整个请求被拒时显示在工具栏，单个 Agent 检查失败时显示在它的行和详情里。`TestEveryVersionCheckCodeHasItsOwnWords` 保证每个码都有词条，一个码一句话，不拼接；不认识的码显示码本身（比如宿主自己拼错请求才会出现的 `agents.invalidPayload`），不猜原因。日志只记 `agents.cliVersions` 和错误码，不记路径、版本或命令。
+- **“全部更新”和不依赖项目标签页的更新。** Core 列出 `updates`（每项有 `toolPath` 和 `arguments`）；有两个以上时工具栏出现“全部更新 (N)”，只有一个时行上的“更新 CLI”走同一个流程。点它先在 AI 管理窗口里弹出确认：列出每个 Agent 的版本变化和完整命令行（宿主解析出的 `toolPath` 加插件的 `arguments`），点“全部更新”才开始。更新由宿主监督的后台进程执行，**不开终端、不需要项目标签页**：
+  - 工具走全局工具链层（根为空串）解析，工作目录是用户主目录，环境是这个工具的安装环境（`applyToolchainSelection`），经 `buildprocess.Start` 启动并登记进程台账；每个命令有 10 分钟上限（`agentUpdateTimeout`）。
+  - 依次执行，一个失败不影响后面的；对话框里每个 Agent 显示等待、更新中、完成、失败（退出码或超时）、跳过，并滚动显示命令的输出行。关闭对话框会停止正在运行的命令并跳过剩下的。
+  - 没有标准输入：更新命令不能向用户提问。需要交互的更新，仍然用 Agent 工具窗口菜单里的“更新 CLI”（在项目终端里运行，需要项目标签页）；对话框里的说明和失败提示都这样告诉用户。
+  - 全部结束后重新探测每个 Agent 的版本，并用 `check: "cached"` 重新读 Core（不再问插件：Core 对同一个插件和工具记的最新版本没变，只有已装版本是新的）。窗口不自己判断“更新成功了”，以重新探测到的版本和 Core 的比较为准。
+  - 这条路径替换了原来的 `updateAgentFromAIWindow`（它要求当前显示的标签页有项目，并复用该标签页的确认流程）；右键菜单里的“在终端中打开”仍然需要项目标签页，不变。
+- **安装区。** 宿主找不到 CLI 时（`CLIProbe.Missing`，与“用户固定的安装已经不在”的 `Failed` 区分开，后者装一个也修不好），该 Agent 的行显示“安装”。目录里的 `install` 有两部分：`installers` 是插件声明的命令安装器 ID，`url` 是安装说明页。每个 `installers` 项都经 `plugins.commandInstallers.requirements/plan` 准备（和设置窗口的命令安装共用 `desktop/internal/commandinstall` 与 `settingsCommandInstalls`，没有第二份安装逻辑），对话框显示要运行的工具和命令行、安装位置的选择或下载的归档，用户确认后才运行，输出和进度显示在对话框里，成功后记录安装位置并重新解析工具、重新读版本；失败显示原因并可重试。`url` 用默认浏览器打开。没有 installers 也没有 url 时按钮不出现。宿主不认识任何具体安装器，名单和命令都来自插件。
+- **行名与重复数据。** 行、按钮、对话框里的列表都用 `rowkey.Keys.Next`；Core 或插件给出重复的 Agent 键、同名安装器、同一版本重复时，窗口仍然能绘制（`TestRepeatedDataStillPaints`）。
+
+**不要这样做。** 在宿主里按 Agent 或插件名字写版本来源、更新命令或安装命令；窗口自己联网或读文件查最新版本；窗口自己比较版本号；每次进入页面都发 `ifStale`，或在窗口外的地方定时发（Core 约定只有打开页面和用户点击才问）；`now` 不带用户来源；把更新交给“当前显示的项目标签页”，没有项目时就不能更新；把更新命令的输出、路径或版本写进日志；往应用包或安装目录写任何东西（更新命令是 CLI 自己的，安装器写的是用户存储里的托管前缀或工具自己的目录，应用包保持只读）；对叶子元素（Text、Wrap、Icon、Spacer）加 `Part` 或 `Key`（Viva 在 dev 构建下会 panic，名字只给容器和控件）；把一个错误码写成两种含义的文案。
+
+**限制。** 窗口 900 宽时，状态文字会被省略（悬停提示里是全文）；更新命令没有标准输入；窗口里的最新版本只在窗口存活期间存在，Core 重启后要再问一次插件。Core 的契约写的是“在各自终端里依次运行更新”，这里按 AI 管理窗口没有项目标签页的前提，改成宿主监督的后台进程，命令、参数和来源仍然全部来自 Core 的 `updates`。
+
+### 供应商页的搜索、批量移除、停用折叠与额度（2026-12-04，#2654）
+
+供应商页按资源库、Agent 页的做法重做。数据仍然只经 `aiwindow.Source` 读写 Core，宿主对具体 Agent 与插件零分支，所有判断只看 Core 返回的 `operations`、内置标记和当前供应商。
+
+**搜索。** 页头第一行是搜索框，对已读到的快照按供应商名称、ID、基础 URL、模型、请求里用过的模型和所属 Agent 名过滤；多个词要全部命中，不区分大小写。没有匹配的 Agent 整块隐藏，全无结果时显示空状态和关键词，框里的按钮清空。搜索只在 Go 里比较已读到的文字，不向 Core 发请求；只有请求记录、没有 Agent 配置的供应商也按供应商名、Agent 名和模型过滤。搜索时不折叠已停用的供应商，当前模型、供应商、配置档卡片也先收起，避免和过滤后的列表混在一起。
+
+**账号遮罩。** 页头右侧的开关把各 Agent 头部和 Agent 页详情里的账号显示成首尾各留几个字符（长度的四分之一，至少 1、至多 3 个，按字符不按字节），三个字符及以下只显示“•••”。它只改显示，不改 Core 里的数据；密钥本来就只写入、不读回、不显示，开关不涉及密钥。选择存在窗口布局文件的 `maskAccounts`，默认关，关时不写入，和侧栏宽度一样只在窗口关闭时写一次。
+
+**批量移除。** 每个供应商行最前面是勾选框，列表头是三态全选。选中后底部浮起操作栏（数量、移除、清除），样式与资源库的一致。移除先确认，确认文字按 Agent 列出将移除的供应商，并说明逐个移除、其中一个失败时其余保持不变；确认后经 `agentProviders.apply` 逐个发 `removeProvider`，一次后台任务，第一个失败就停：前面的已经移除，后面的不发，显示 Core 的拒绝错误码，勾选留下以便重试。不能勾选的供应商：Core 会拒绝移除的“正在使用”，CLI 内置的，以及插件没有声明 `removeProvider` 或没有授权修改的 Agent 的全部供应商；勾选框置灰，悬停提示说明原因。折叠起来的或被搜索排除的供应商不被全选勾上，也不会被移除，它们的勾选保留在内部，重新读取后已不存在或已变成不可移除的才被丢弃。这一类“按 Core 返回的标志禁用并说明原因”的做法不是对某个 Agent 的特判，是对 `operations` 与错误码的通用处理。日志动作是 `aiWindow.providers.removeProviders`，只记数量和错误码。
+
+**停用折叠。** 每个 Agent 已停用的供应商（`enabled` 为 false 且不是正在使用的那个）折叠成一行“N 个已停用”，默认收起，点开逐行列出；正在使用的供应商即使停用也留在主列表，因为它仍然生效；没有停用项的 Agent 没有这一行。折叠状态只在窗口里，不写文件。
+
+**额度。** 每个有额度数据的 Agent，头部下方按窗口显示额度，窗口名、已用百分比、进度条与重置时间由用量页同一个 `limitWindow` 绘制；计划名和说明 ⓘ 放在头部。数据来自 `agentSessions.stats` 答复里的 `rateLimits`，供应商页按供应商读请求时就已带着它，所以不增加任何请求，也不是自己算的；没有快照、或快照里没有窗口的 Agent 不显示。额度快照只在 Lithe 里运行 Agent 或解析会话文件时更新，可能已过期，用量页的“已重置”规则同样适用。这一版没有主动刷新额度（不读 OAuth 令牌或钥匙串），也没有测试连接、拉取模型列表、预设目录、请求头编辑和网关、订阅池、多密钥轮换，这些要么需要 Core 与插件先提供数据，要么不在范围内。
+
+**样式。** 行与 Agent 页一致：窄行、细分隔线、统一的图标块；有无模型展开箭头的行，操作按钮在同一列；展开的模型名与供应商名左对齐（只有请求记录的供应商行，名称更靠边，模型保持原来的缩进）。
+
+**生命周期。** 没有新增运行时资源路径：不写 app bundle 或安装目录，不新增缓存、下载物、状态或锁文件，只在窗口布局文件里多了一个布尔值，由已有的布局存储在偏好目录下读写，因此不影响代码签名和增量补丁基线。已知 Viva 问题（快捷键经 `ui.Container` 重复投递，fork PR Lithe-IDEA/Lithe-viva#90）影响的是快捷键，不是这一页的行为，没有在应用层绕过。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
@@ -201,7 +277,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 - 资源库目录是平台偏好目录下的 `agent-library`（macOS 在 Application Support，Windows 在 AppData），由 Core 拥有，第一次保存时才创建。宿主只把路径、用户主目录和 Agent 配置路径要用的环境变量交给 Core（`agentLibraryConfig`），配置本身不写任何文件。它不在应用包或安装目录里，不影响代码签名和 Sparkle 增量更新。
 - 打开页面只读取（`agentLibrary.read`）。添加、编辑、删除、按 Agent 启用或停用都是用户操作，写入后重新读取显示。保存带读取时的修订号，文件在这之间被改过，Core 拒绝写入，窗口提示重新读取。
-- 指令集同一时间只用一组，写进每个 Agent 自己的指令文件；文件里有不是 Lithe 写入的内容时，先确认再替换。没保存的修改在重新读取时保留在草稿里。
+- 每组指令有自己的开关，可以只给部分 Agent；Lithe 只写每个 Agent 指令文件里自己的那一个块，块外的内容不动（见“指令只写标记块”）。没保存的修改在重新读取时保留在草稿里。
 - MCP 服务器和 Hooks 在资源库里加一次，再在每个 Agent 的胶囊上启用。胶囊直接说明为什么不能点：同名冲突、Agent 不支持这种连接方式或事件、插件不能修改、插件没有获得授权、配置读不出来。
 - 环境变量和请求头只显示名称，资源库不保存它们的值，界面提示密钥留在各 Agent 自己的配置里。
 
@@ -238,8 +314,9 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - **拖动排序**：Viva 没有可重排列表或拖拽外观，应用层不另写拖动逻辑，所以顺序只能用右键菜单和管理模式里的上移、下移调整。
 - **子控件上的右键**：行内的输入框和菜单按钮会截走右键按下，在它们上面右键不会打开行菜单，只有行的其余部分和左侧摘要可以。这是 Viva 的事件分派方式，没有在应用层绕过。
 - **模型不能清空**：Core 拒绝空的模型名（`isValueName`），所以输入框只能改成另一个值；要清除请到配置文件里改。
-- **“更新 CLI”和“在终端中打开”要有项目标签页**：它们作用于某个项目标签页的工作区，窗口把当前显示的项目标签页带到前面再交给它；没有打开的项目时只提示。确认弹层由宿主已有的流程显示，不在 AI 管理窗口里另画一份。
-- **不做**：模型下拉列表、推理强度、最新版本提示和安装区；参照里的“接入”开关、网关说明、“方案”行和“插件中还有更多”（见上）。
+- **“在终端中打开”要有项目标签页**：它作用于某个项目标签页的工作区，窗口把当前显示的项目标签页带到前面再交给它；没有打开的项目时只提示。“更新 CLI”和安装不需要项目标签页，由窗口自己确认并在后台运行（见“最新版本与安装”）；需要交互的更新仍用 Agent 工具窗口里的“更新 CLI”。
+- **模型清单见上文“模型清单由插件经 Core 提供”**：插件没有注入清单时，模型仍是输入框、没有强度和速度字段；窗口 900 宽时一行里的字段值会被省略（Viva 没有换行和容器宽度查询）；模型选择器里不能清空模型，也不显示最新模型或联网查到的模型。
+- **不做**：参照里的“接入”开关、网关说明、“方案”行和“插件中还有更多”（见上）。
 
 ## 后果
 
@@ -254,7 +331,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 ## 验证
 
-- `desktop/internal/aiwindow/model_test.go`：会话按文件夹分组、按 Agent 筛选、搜索只对最后一次输入运行、“继续”只记 Agent；会话页只多发一次按会话分组的全时段统计，每个会话的令牌、调用数和费用与请求记录逐条相加的结果一致，没有定价的会话不显示费用，统计失败保留上次结果并按错误码记日志，读取中途切换 Agent 只显示新 Agent 的用量；用量时段从本地日历算起、读取中途换时段显示新时段、请求分页与只看失败；资源库重新读取保留草稿、只替换 Lithe 可以替换的指令文件、服务器改名和 Hook 编辑同步到已启用的 Agent、删除前先从 Agent 移除、Skill 导入与删除、失败时显示错误码并保留草稿；窗口关闭后丢弃迟到的回答。
+- `desktop/internal/aiwindow/model_test.go`：会话按文件夹分组、按 Agent 筛选、搜索只对最后一次输入运行、“继续”只记 Agent；会话页只多发一次按会话分组的全时段统计，每个会话的令牌、调用数和费用与请求记录逐条相加的结果一致，没有定价的会话不显示费用，统计失败保留上次结果并按错误码记日志，读取中途切换 Agent 只显示新 Agent 的用量；用量时段从本地日历算起、读取中途换时段显示新时段、请求分页与只看失败；资源库重新读取保留草稿（没改过的 Agent 开关跟着新读到的值）、服务器改名和 Hook 编辑同步到已启用的 Agent、删除前先从 Agent 移除、Skill 导入与删除、失败时显示错误码并保留草稿；窗口关闭后丢弃迟到的回答。
 - `desktop/internal/aiwindow/sessions_test.go`：字节大小与模型文字格式、按模型拆分的用量相加后与总数一致、第一次读到列表只展开最近一个文件夹、文件夹与每个文件夹按 100 分页、不足两个字不搜、搜索只调用一次 Core 并保留每个命中的范围、其他 Agent 区（含未授权的 Agent 不搜、搜索失败只记错误码不影响主结果）、过期搜索的回答被丢弃、搜索结果里的会话详情和其他 Agent 的行带着命中查看，清掉搜索后从头查看、在文件管理器中显示、打开设置、授权卡片的判断与显示、Enter 搜索与 Esc 清空（经 Viva 驱动）、文件夹菜单复制与显示路径、窄列表隐藏令牌列、有无菜单的文件夹行时间对齐。`sessions_visual_test.go`（`vivahead lithevisual`）截窗口最小宽度（900）的详情与搜索结果。
 - `desktop/internal/workbench/ai_window_test.go` 另验证：窗口发布每个 Agent 是否读取会话；“查看会话”在显示其文件夹的标签页里打开并切到它；带命中时从命中处读取（读取 `agentSessions.page`）、记录的是 `viewHit`；没有标签页显示该文件夹时在当前标签页打开；没有项目时被拒绝并提示；授权卡片的按钮打开设置。
 - 会话页补齐的前后截图在 `docs/assets/ai-window-sessions/`（`before-*` 是改动前）：列表、详情、按模型的表、搜索结果（含“其他 Agent”区，没有片段）、文件夹菜单、授权卡片和窗口最窄 900 的详情与搜索（浅色）。改动前的图在新侧栏基线上重新截。
@@ -263,22 +340,28 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - `desktop/internal/aiwindow/usage_scenarios_test.go` 的 `TestUsageScenariosPaint`（必须带 `-tags dev`）在明暗配色下绘制 7 个用量场景（含推理卡、没定价、速度排行、近 N 小时、自定义时分、聚焦、请求页筛选）。`visual_usage_test.go`（构建标签 `vivahead lithevisual`）的 `TestUsageClicksFilterThroughTheWindow` 在真实窗口里点列表行、图表柱和请求页柱，确认筛选与聚焦生效并可取消；`TestVisualUsage` 生成截图，输出到 `docs/assets/ai-window-usage/`，浅色深色、中英文各一份：`before-` 开头是改前（视口大小），`after-` 开头是改后（窗口按页面拉高，所以比改前的图高）。
 - `desktop/internal/agents/library_test.go`：资源库读取解出每个 Agent 的 `backup`（没有改过文件的 Agent 没有）；对没有供应商的 Agent，恢复命令的载荷也只带 Agent；资源库和 Skill 命令只发 Core 接受的字段；资源库筛选的查询与 `matches`；供应商读取解出 `listKeptBy`、`keySet`、`saved`、`origin`、`model` 和 `backup`；修改的载荷（带密钥、带模型、`clearKey`），格式化 `ProviderChange` 不含密钥；恢复只在要丢弃之后的修改时发 `discardLaterChanges`；逐条请求的查询带上筛选条件，没有记录的令牌数和 0 分开。
 - `desktop/internal/aiwindow/providers_test.go`：请求归到各 Agent 配置的供应商、对不上的单列且合计等于总请求数；对话框的本地检查与 Core 规则一致、编辑保留启用状态；每种修改各写一次并重新读取，被拒绝时显示错误码；读取失败可重试；四个来源层都有文案，未知层不写来源；资源库筛选把查询交给 Core 并按 `matches` 显示。`providers_key_test.go`：第一次修改的提示说明已备份、之后的提示不再说；恢复先确认，`modifiedSince` 时发 `discardLaterChanges`，被拒绝时显示错误码；`backups_test.go`：没有供应商、只有资源库的 Agent 在资源库修改后显示备份行，点恢复先确认、只发这个 Agent，恢复后资源库和供应商都重读、备份行消失；`modifiedSince` 时用专门的确认文字并发送 `discardLaterChanges`；被拒绝时显示错误码、两边仍重读；备份先取资源库的条目、资源库没有这个 Agent 才取供应商的；资源库页第一次写入某个 Agent 的文件（MCP、Hooks、指令）说原配置已备份，之后的写入和不产生备份的技能链接不说，写入后的读取失败时提示照常显示、不说备份；供应商修改后资源库重读、资源库修改后供应商重读，两页的备份行都跟上；密钥只发一次、去掉首尾空白、清除密钥、关闭对话框即忘记，换行、制表符和超过 1024 字节的密钥就地拒绝；`lithe` 模式带上模型；Core 拒绝之后屏幕文字、无障碍标签和日志里都没有合成密钥 `test-key-not-real`；密钥状态三种文案。合成数据覆盖 `cli`、`lithe` 两种列表保存方式、两种 `origin`、`keySet` 真和假。
+- `desktop/internal/aiwindow/providers_search_test.go`、`providers_pick_test.go`、`providers_fold_test.go`、`providers_fixture_test.go`：搜索按名称、ID、地址、模型、请求里的模型和 Agent 名过滤、多词要全部命中、不向 Core 发请求，在搜索框里输入与清除，无结果的空状态；账号遮罩的算法（按字符、三个字符及以下全遮）、开关遮住页面里的账号、遮罩随布局文件往返且默认不写；只有 Core 允许移除的供应商能被勾选（正在使用、内置、插件没有声明移除、没有授权、正在改动的都不能），勾选随折叠、搜索和重新读取修剪；确认文字、确认后按页面顺序逐个移除、一个动作、一个提示；第一个失败就停（前面的已移除、后面的不发、错误码显示、失败按错误码记日志、没有成功提示、勾选保留）；勾选框、列表头三态全选与操作栏的点击经真实窗口驱动；停用折叠的数量、使用中的停用供应商留在主列表、折叠按钮；额度有数据与没有数据、没有窗口的快照不显示、不多发任何请求、读取失败时不显示。假来源 `removingSource` 照 Core 的做法真的移除供应商，并可让指定的一次调用被拒绝。
 - `desktop/internal/workbench/ai_window_test.go`：所有标签页看到同一份 Agent 目录；没有 Agent 内核时不出现入口；三个入口都打开同一个窗口；“继续”在对应文件夹的标签页恢复，文件夹没打开时先打开项目；打不开时提示。`TestAgentLibraryLeavesInstalledPackageUnchanged` 从安装包副本运行真实 Core，保存一个服务器、导入一个 Skill，检查写入都在偏好目录下、安装包每个文件的字节不变；它登记在 `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。
-- `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 63 个场景，含有备份的供应商页和 Agent 页、没有供应商的 Agent 的备份行与恢复确认、资源库页写入后的提示、恢复确认、密钥对话框与清除密钥、`lithe` 模式下已保存供应商的对话框），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
-- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成 Agent 页、供应商页（含展开）、会话、资源库四页（含“仅在 Agent 中”展开）和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`；侧栏和新页面对照 magpie 的前后截图在 `docs/assets/ai-window-magpie-alignment/`；侧栏可拖宽与收起（默认、最窄、最宽、收起、悬停，浅色深色、中英文）和改前对照在 `docs/assets/ai-window-shell/`，由 `TestVisualAIWindowShell` 生成；接入 Core #248 后的供应商页（含备份行、密钥对话框和已保存供应商）、Agent 页、资源库筛选和供应商对话框截图在 `docs/assets/ai-window-providers-data/`；没有供应商的 Agent 显示备份行、恢复确认（含 `modifiedSince` 的文字）和资源库页第一次写入后的“原配置已备份”提示（浅色深色、中英文）在 `docs/assets/ai-window-backups/`。
+- `desktop/internal/aiwindow/pages_test.go` 的 `TestEveryPagePaints` 在明暗两套配色下绘制每一页、每个页签和每个对话框（共 84 个场景，含有备份的供应商页和 Agent 页、没有供应商的 Agent 的备份行与恢复确认、资源库页写入后的提示、恢复确认、密钥对话框与清除密钥、`lithe` 模式下已保存供应商的对话框），用不需要 GPU 的软件驱动。它必须带 `-tags dev` 运行：只有 dev 构建做 Viva 的属性检查，给元素用了它不支持的属性（比如 Textarea 上的 Mono）在 `make run` 里会直接 panic。`scripts/desktop/check.sh` 的 `DEV_TESTED` 和 `make test` 已包含 aiwindow 以及其他所有引用 `viva/ui` 的包。
+- `desktop/internal/aiwindow/visual_capture_test.go` 复用同一份场景表，生成 Agent 页、供应商页（含展开；供应商页改版的场景由 `visual_providers_test.go` 在 1480 高的窗口里生成，提交在 `docs/assets/ai-window-providers/`，`before-` 为改前、`after-` 为改后，浅色中文和深色英文）、会话、资源库四页（含“仅在 Agent 中”展开）和用量各页（含各指标、折线、拆分、今天、自定义范围、筛选与空结果）的中英文、明暗截图，输出到 `LITHE_VISUAL_OUTPUT_DIR`；同文件的 `TestVisualAIWindowUsagePopups` 截模型筛选菜单和日历弹层，`TestVisualAIWindowUsageChartHover` 截图表悬停提示。截图提交在 `docs/assets/ai-usage-polish/`；侧栏和新页面对照 magpie 的前后截图在 `docs/assets/ai-window-magpie-alignment/`；侧栏可拖宽与收起（默认、最窄、最宽、收起、悬停，浅色深色、中英文）和改前对照在 `docs/assets/ai-window-shell/`，由 `TestVisualAIWindowShell` 生成；接入 Core #248 后的供应商页（含备份行、密钥对话框和已保存供应商）、Agent 页、资源库筛选和供应商对话框截图在 `docs/assets/ai-window-providers-data/`；没有供应商的 Agent 显示备份行、恢复确认（含 `modifiedSince` 的文字）和资源库页第一次写入后的“原配置已备份”提示（浅色深色、中英文）在 `docs/assets/ai-window-backups/`。
 - `desktop/internal/aiwindow/library_batch_test.go`、`library_view_test.go`、`library_fixture_test.go`：同名条目跨 Agent 合并成一行（服务器、Hooks、Skills 各一份），带环境变量的副本不被加入、资源库已有同名项时不能加入，“全部导入”一次写入；多选后批量启用、停用只改还没到目标状态的 Agent，限定某个 Agent 时只改它，第一个失败就停；批量移除先确认并先从各 Agent 移除；重新读取后选择自动去掉不存在的项；新服务器按勾选的 Agent 各发一次 `put`，已有同名的 Agent 被跳过；有未保存修改时关闭窗口和放弃都先确认；点路径调用注入的 Reveal 并且不打开行，文件不存在时改为所在目录。驱动测试核对胶囊叠放时的间距和悬停展开后的间距、行勾选框与操作栏的“启用”真的发出写入。
 - `desktop/internal/aiwindow/visual_library_test.go`（`-tags 'vivahead lithevisual'`）：服务器页（含悬停展开）、添加服务器对话框、仅在 Agent 中（含展开各 Agent 的副本）、多选操作栏、选中的仅在 Agent 中、作用 Agent 菜单、Skills、Hooks，测试生成浅色/深色、中英文共 36 张；提交在 `docs/assets/ai-window-library/` 的是每个场景的浅色中文和深色英文两张（18 张），改前对照（`before-` 开头）只留浅色中文；`TestEveryPagePaints` 新增 7 个场景（明暗各绘制一次）。
+- `desktop/internal/aiwindow/library_instructions_test.go`：每种文件状态给出的按钮（写入、覆盖、并入资源库各自出现的条件，`tooLarge`、`unreadable` 没有按钮，不跟随的 Agent 不给写入和覆盖）和状态标签；写入不先确认、不带 `replace`，覆盖先确认、确认后带 `replace: true`；一次保存之后，每个跟随资源库的 Agent 的结果（写入、跳过、失败及原因）列在页面上，用户可以关掉，失败写日志而不弹成故障；服务器页的保存回答里写失败的 Agent 同样列出并记日志；每组指令的开关和作用范围显示、开关只改草稿；并入的两种形式（新建一组用名字，接到已有一组只发 ID）与读回、本地检查、每个拒绝码有自己的文案并重读、`otherInstructions` 先问再带 `replace` 重发、没有可并入的内容时的提示；恢复回答 `unfollowed` 时的提示和资源库重读（草稿里别的修改保留）。`library_instructions_scenes_test.go` 是这些状态的场景表，`TestEveryPagePaints` 绘制它们，`visual_instructions_test.go`（`-tags 'vivahead lithevisual'`）生成截图，提交在 `docs/assets/ai-window-instructions/`（每个场景浅色中文和深色英文两张，`before-` 开头的是改前的指令页）。`desktop/internal/agents/library_test.go` 另覆盖 `on`、`agents` 的读写与线上格式、保存回答、恢复回答和并入请求的载荷。
 - `desktop/internal/aiwindow/shell_test.go`：窗口默认 212 宽、导航行高 30、行宽跟着侧栏走；拖动分隔条后页面让出相应的宽度，拖过头停在 168 和 320；分隔条是 8 宽的 slider 命中带；点收起按钮后分隔条和侧栏的行都不再声明、收起前后按钮在同一个位置、再点回到收起前的宽度，快捷键同样；主键加 S（资源库的保存）不会收起侧栏；关闭再打开恢复宽度和收起状态（收起时关闭也保留宽度）；默认宽度不写入文件、拖过的宽度写入；文件里没有记录、过窄、负数、过宽、极大、NaN 和无穷的宽度分别落到默认、最小、最小、最大、最大、默认、默认；`TestShellPaintsInEveryState` 在明暗两套配色下绘制默认、最窄、最宽和收起四种状态（带 `-tags dev` 的属性检查）。`layout_memory_test.go` 沿用同一个 `restore` 入口。
 - `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
 - `desktop/internal/aiwindow/agents_arrange_test.go`：没动过的排列不写盘；顺序里点名的 Agent 排前面、没点名的按目录顺序；上移下移跨过隐藏的 Agent、重新显示回到原位；目录里没有的 Agent 的键保留；隐藏与显示按实际改动数计数；读入时去重、去空键并限制数量。`agents_test.go`：字段按插件声明的操作和 Core 的取值决定画什么（没有可选值的字段不画控件）；行内修改走供应商页同一条路径（忙碌键、记录的操作 ID、非法值就地提示、被 Core 拒绝时显示错误码、不留状态）；输入模型后回车写入；菜单项的可用性（宿主命令有无、文件回退、未授权置灰）；排列经布局文件往返且不向 Core 发请求；管理模式的勾选、全选、批量隐藏与显示；点一行展开详情；“更新 CLI”按钮调用宿主；菜单动作；显示文件失败时记日志并弹提示；没有 Agent 时的引导卡片与“打开插件市场”；`TestRowsAreNarrowAndTheirFieldsLineUp` 核对四个 Agent 的行高不超过 60、各行字段的起点相同；`TestRowHoldsOnlyTheSummaryAndTheDetailsHoldTheRest` 核对行里只有状态与 CLI 版本、其余内容在详情里；`TestDetailsButtonOpensTheDetailsWithTheBackupLine` 核对备份行只在详情里；`TestCardFootFoldsTheHiddenAgents` 与 `TestManageModeOrdersTheAgents` 核对卡片底部的折叠和管理模式里的排序；`TestAgentsPagePaintsInEveryState` 在中英文、明暗配色下绘制 15 种状态（带 `-tags dev` 的属性检查）。`desktop/internal/workbench/ai_window_agents_test.go`：窗口的终端与更新命令调用宿主已有的 `openAgentTerminal`、`updateAgent`；没有项目标签页或 Agent 不存在时拒绝并提示；在当前显示的标签页里执行。`visual_agents_test.go`（需要 `-tags 'vivahead lithevisual'` 和 `LITHE_VISUAL_OUTPUT_DIR`）生成 Agent 页的截图，提交在 `docs/assets/ai-window-agents/`（含改前对照 `before-agents-*`，浅色深色、中英文）。
+- `desktop/internal/agents/models_test.go`：用 Core 契约 fixture（`fixtures/agents/model-catalog.json`，经 `contractfixture.Path` 读取）解出每个 Agent 的模型清单、强度、速度和当前值；Core 的拒绝码对得上要修改的字段；`ShowModels` 只发 Core 接受的字段。`desktop/internal/aiwindow/agents_models_test.go`：没有清单时模型保持输入框且没有强度、速度字段；强度和速度只在插件声明了修改操作时有控件；清单按供应商分组、搜索、隐藏的当前模型仍列出并带标记、当前模型不在清单里时单列；换模型时只在这一类修改操作已声明、新模型列出了这一类取值、当前值不来自默认层和环境变量、新模型给了默认值时才带默认值，否则不带；强度与速度的修改各发一次；四个新错误码在中英文里各有说明；显示与隐藏经 Core、全部显示一次提交；选择器打开后列出显示中的模型，选一个发出带默认值的 `setModel`；强度菜单只列当前模型支持的取值；管理对话框的开关和“全部显示”、被拒绝时在对话框里显示；插件两次报告同一个模型 ID 时两行都列出且不 panic（`-tags dev`）。`agents_models_scenes_test.go` 是 12 个场景（行、固定选项、选择器、搜索、无匹配、隐藏的当前模型、强度与速度菜单、对话框、对话框中的拒绝、页面上的拒绝、详情），登记在 `pageScenarios()`，`TestEveryPagePaints` 在明暗两套配色下绘制。`visual_models_test.go`（`-tags 'vivahead lithevisual'`）生成浅色中文和深色英文各一张、再加 900 宽下的三张窄窗口截图，提交在 `docs/assets/ai-window-models/`，`before-` 开头是改前。
+
+- `desktop/internal/agents/versions_test.go`：`ValidVersion`、`ValidToolPath` 与 Core 的规则一致；`agents.cliVersions` 的载荷只含 Core 接受的字段；回答解出 `latest`、`stale`、`comparison`、`checkFailed` 与 `updates`；七个拒绝码对得上。`desktop/internal/aiwindow/cli_test.go`：打开页面只发一次 `ifStale`，之后和目录变化只发 `cached`；设置关闭后不发 `ifStale`；“检查更新”发 `now` 且带用户来源；每行的显示状态（有更新、已是最新、较早的检查结果、没装、检查失败）和详情里的最新版本与失败原因；发行说明链接只接受 https 并交给默认浏览器；“全部更新”先确认、再按顺序一个个运行并重新探测、读 `cached`；一个失败不影响后面的；关闭对话框停止正在运行的命令并跳过剩下的；行上的“更新 CLI”走同一流程；安装区对每个 installers 项和 url 各给一个入口、失败显示原因并可重试、没有可运行的东西时说明；重复的 Agent 键与安装器名仍能绘制（`-tags dev`）；七个拒绝码在中英文里各有一句话且不重复，未知码显示码本身；整个请求被拒时显示在工具栏并记日志；畸形的版本或路径从查询里去掉。`cli_scenes_test.go` 是 11 个场景（总览、有更新的详情、已是最新、检查失败、请求被拒、检查关闭、全部更新确认、更新结束、安装区、安装对话框、安装失败），`TestCLIScenesPaint` 在明暗配色下绘制；`visual_cli_test.go`（`-tags 'vivahead lithevisual'`）生成浅色中文和深色英文各一张，其中三个场景再加 900 宽的窄窗口截图，提交在 `docs/assets/ai-window-cli-versions/`，`before-` 开头是改前。`desktop/internal/workbench/ai_window_cli_test.go`：宿主为没有项目的窗口解析工具并读到版本、区分没装与解析失败、窗口关闭后不保留答案；更新命令在用户主目录里用工具的安装环境运行、逐行回报输出，退出码、超时和停止各自如实回报；安装沿用设置窗口的安装器；目录里的更新与安装声明带到窗口；设置开关决定窗口是否发 `ifStale` 并写入设置文件。`desktop/internal/commandinstall` 与 `settingswindow/command_install_test.go`：命令安装的提供、下载和目标选择抽到共用包后行为不变。
 
 ```bash
 scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow -count=1
 scripts/desktop/desktop-go.sh test ./internal/agents -count=1
-scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestAIWindow' -count=1
+scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestAIWindow|TestAgent' -count=1
+scripts/desktop/desktop-go.sh test ./internal/settingswindow ./internal/commandinstall -count=1
 ```
 
 ## 适用范围
 
-`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/workbench/ai_window_agents.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/workbench/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。
+`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/workbench/ai_window_agents.go`、`desktop/internal/workbench/ai_window_cli.go`、`desktop/internal/commandinstall/`、`desktop/internal/agents/versions.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/workbench/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。

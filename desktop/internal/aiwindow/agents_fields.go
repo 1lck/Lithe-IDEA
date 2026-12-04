@@ -6,14 +6,17 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 )
 
-// fieldKind is how a row's model, provider or profile is shown.
+// fieldKind is how a row's model, effort, speed, provider or profile is shown.
 type fieldKind uint8
 
 const (
-	// fieldText is typed: the model, which Core takes as any name.
+	// fieldText is typed: the model of an agent whose plugin lists none, which Core takes as any name.
 	fieldText fieldKind = iota
-	// fieldMenu is chosen among the values the plugin reported: the provider and the profile.
+	// fieldMenu is chosen among the values the plugin reported: the effort, the speed, the provider
+	// and the profile.
 	fieldMenu
+	// fieldPicker is the model of an agent whose plugin lists its models, chosen in the picker.
+	fieldPicker
 	// fieldFixed is shown and cannot be changed here: the plugin does not declare the change, it has
 	// nothing to choose among, or an environment variable sets the value.
 	fieldFixed
@@ -30,8 +33,8 @@ type valueChoice struct {
 	model string
 }
 
-// agentFieldSpec is one of the fields a row carries: the model, the provider or the profile the
-// agent's CLI uses, as its plugin reported them.
+// agentFieldSpec is one of the fields a row carries: the model, its effort and speed, the provider
+// or the profile the agent's CLI uses, as its plugin reported them.
 type agentFieldSpec struct {
 	// op is the operation that sets the value: it names the field and the change.
 	op   string
@@ -47,11 +50,12 @@ type agentFieldSpec struct {
 }
 
 // agentFieldSpecs decides which fields the row of an agent carries, and how each is shown. A field
-// whose plugin declares its change and that has something to set is a control: the model is typed,
-// the provider and the profile are chosen among those the plugin listed. A value with nothing to
-// choose among, or whose change the plugin does not declare, is shown without a control; one that is
-// not set and cannot be set leaves its field out. An agent whose configuration is not granted or
-// could not be read has none.
+// whose plugin declares its change and that has something to set is a control: the model is chosen in
+// the picker when the plugin lists models and typed when it lists none, the effort, the speed, the
+// provider and the profile are chosen among those the plugin listed. A value with nothing to choose
+// among, or whose change the plugin does not declare, is shown without a control; one that is not set
+// and cannot be set leaves its field out. An agent whose configuration is not granted or could not be
+// read has none.
 func agentFieldSpecs(owner agents.ProvidersAgent) []agentFieldSpec {
 	if !owner.MayConfigure || owner.ReadError != "" {
 		return nil
@@ -59,8 +63,11 @@ func agentFieldSpecs(owner agents.ProvidersAgent) []agentFieldSpec {
 	var specs []agentFieldSpec
 
 	model := agentFieldSpec{op: agents.ProviderOpSetModel, kind: fieldText}
+	if modelListed(owner) {
+		model.kind = fieldPicker
+	}
 	if owner.Model != nil {
-		model.value, model.source = owner.Model.ID, owner.Model.Source
+		model.value, model.source, model.chosen = owner.Model.ID, owner.Model.Source, owner.Model.ID
 	}
 	if owner.Supports(agents.ProviderOpSetModel) {
 		specs = append(specs, model.settled())
@@ -68,6 +75,11 @@ func agentFieldSpecs(owner agents.ProvidersAgent) []agentFieldSpec {
 		model.kind = fieldFixed
 		specs = append(specs, model.settled())
 	}
+
+	// The effort and the speed of the model: a menu of those the model in use takes when the plugin
+	// declares the change, else just the value in use.
+	specs = appendMenu(specs, owner, optionSpec(owner, agents.ProviderOpSetEffort))
+	specs = appendMenu(specs, owner, optionSpec(owner, agents.ProviderOpSetSpeed))
 
 	provider := agentFieldSpec{op: agents.ProviderOpSetCurrent, kind: fieldMenu}
 	if owner.Provider != nil {
@@ -102,7 +114,7 @@ func (s agentFieldSpec) settled() agentFieldSpec {
 	return s
 }
 
-// appendMenu adds a provider or profile field: a menu when its change is declared and there is
+// appendMenu adds an effort, speed, provider or profile field: a menu when its change is declared and there is
 // something to choose, else fixed text when it has a value, else nothing.
 func appendMenu(specs []agentFieldSpec, owner agents.ProvidersAgent, field agentFieldSpec) []agentFieldSpec {
 	switch {
@@ -116,12 +128,12 @@ func appendMenu(specs []agentFieldSpec, owner agents.ProvidersAgent, field agent
 }
 
 // agentColumns are the columns the rows of the list share, so that a column starts at the same place
-// in every row: the fields some agent in the list carries, in the order model, provider, profile, and
-// whether some agent has the button that updates its CLI. An agent without a field leaves its place
-// empty.
+// in every row: the fields some agent in the list carries, in the order model, effort, speed, provider,
+// profile, whether some agent has the button that updates its CLI or installs it, and whether some has
+// the release notes of a newer version to open. An agent without a field leaves its place empty.
 type agentColumns struct {
-	fields []string
-	update bool
+	fields        []string
+	update, notes bool
 }
 
 // fieldOrder is where the field that op sets stands among the fields of a row.
@@ -129,19 +141,21 @@ func fieldOrder(op string) int {
 	switch op {
 	case agents.ProviderOpSetModel:
 		return 0
-	case agents.ProviderOpSetCurrent:
+	case agents.ProviderOpSetEffort:
 		return 1
+	case agents.ProviderOpSetSpeed:
+		return 2
+	case agents.ProviderOpSetCurrent:
+		return 3
 	}
-	return 2
+	return 4
 }
 
 // agentColumns decides the columns of the rows of list.
 func (m *Model) agentColumns(list []Agent) agentColumns {
 	var cols agentColumns
+	cols.update, cols.notes = m.cliColumns(list)
 	for _, agent := range list {
-		if m.agentActions(agent).update != actionAbsent {
-			cols.update = true
-		}
 		owner, ok := m.providers.providersAgent(agent.Key)
 		if !ok {
 			continue

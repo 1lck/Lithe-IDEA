@@ -46,6 +46,12 @@ type Model struct {
 	providers  providersModel
 	// agentsUI is how the Agents page is arranged and what is open on it.
 	agentsUI agentsUI
+	// cli is what the page knows of the agents' CLIs: their versions, updates and installation.
+	cli cliModel
+	// maskAccounts says an account is shown with only its first and last characters. The switch
+	// is on the Providers page; the preference is the window's, kept in layoutFile, and every page
+	// that shows an account follows it.
+	maskAccounts bool
 
 	// toaster holds the short notes that say a change was written, at the bottom of the window.
 	toaster ui.Toaster
@@ -238,6 +244,14 @@ func load[T any](m *Model, seq *int, operation string, fetch func(context.Contex
 func (m *Model) failed(operation string, err error) {
 	if m.opts.Failed != nil && !errors.Is(err, context.Canceled) {
 		m.opts.Failed(operation, errorCode(err))
+	}
+}
+
+// failedCode reports a failure that came as a code in an answer of Core's, not as an error: the
+// write of an agent's instruction file that a saved library asked for and that failed.
+func (m *Model) failedCode(operation, code string) {
+	if m.opts.Failed != nil {
+		m.opts.Failed(operation, code)
 	}
 }
 

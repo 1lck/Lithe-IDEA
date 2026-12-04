@@ -40,20 +40,23 @@ type LibraryHook struct {
 	TimeoutSeconds uint32 `json:"timeoutSeconds,omitempty"`
 }
 
-// LibraryInstructions are the shared instruction sets, the active one, and by agent key
-// (<pluginID>/<agentID>) whether the agent's instruction file follows the library and the text
-// only that agent gets after the shared set.
+// LibraryInstructions are the shared instruction sets and, by agent key (<pluginID>/<agentID>),
+// whether the agent's instruction file follows the library and the text only that agent gets after
+// the sets. Core refuses a library that still names an active set: every set has its own switch.
 type LibraryInstructions struct {
 	Sets   []InstructionSet             `json:"sets"`
-	Active string                       `json:"active,omitempty"`
 	Agents map[string]AgentInstructions `json:"agents"`
 }
 
-// InstructionSet is one named instruction text.
+// InstructionSet is one named instruction text with its own switch. A set that is On gives its
+// text to the agents in Agents, or to every agent that follows the library when Agents is empty.
+// Agents are agent keys (<pluginID>/<agentID>); one that names no agent of the catalog now is kept.
 type InstructionSet struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Text string `json:"text"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Text   string   `json:"text"`
+	On     bool     `json:"on,omitempty"`
+	Agents []string `json:"agents,omitempty"`
 }
 
 // AgentInstructions is one agent's part of the instructions.
@@ -158,12 +161,64 @@ type LibraryAgent struct {
 	ReadError      string                   `json:"readError,omitempty"`
 }
 
+// The states of an agent's instruction file compared with the instructions the library gives the
+// agent. Core writes only its own block in the file and leaves every other line to the user.
+const (
+	// InstructionsAbsent says nothing is at the path.
+	InstructionsAbsent = "absent"
+	// InstructionsNoBlock says the file holds no block while the agent's instructions are not
+	// empty, or it holds a stray marker line.
+	InstructionsNoBlock = "noBlock"
+	// InstructionsCurrent says the file holds one block with the agent's instructions.
+	InstructionsCurrent = "current"
+	// InstructionsStale says the block holds what Lithe wrote, or the agent's instructions, but
+	// the library changed since or the file holds a second block or a stray.
+	InstructionsStale = "stale"
+	// InstructionsEdited says the block holds text Lithe did not write.
+	InstructionsEdited = "edited"
+	// InstructionsTooLarge says the file is larger than Core reads.
+	InstructionsTooLarge = "tooLarge"
+	// InstructionsUnreadable says Core cannot read the file, or it is not UTF-8.
+	InstructionsUnreadable = "unreadable"
+)
+
 // AgentInstructionsFile is the agent's instruction file and what it holds compared with the
-// library: current, written (Lithe wrote it and the library changed since), other (text Lithe did
-// not write), empty, absent, tooLarge or unreadable.
+// library, by one of the Instructions states. OwnLines counts the lines of the user's own text
+// outside Lithe's block, given whenever the file could be read; the host can move that text into
+// the library.
 type AgentInstructionsFile struct {
-	Path  string `json:"path"`
-	State string `json:"state"`
+	Path     string `json:"path"`
+	State    string `json:"state"`
+	OwnLines uint64 `json:"ownLines,omitempty"`
+}
+
+// The results of bringing an agent's instruction block up to date.
+const (
+	// SyncWritten says the file changed.
+	SyncWritten = "written"
+	// SyncUnchanged says the file already held the block.
+	SyncUnchanged = "unchanged"
+	// SyncSkipped says Core left the file alone on purpose; Reason says why.
+	SyncSkipped = "skipped"
+	// SyncFailed says the write failed; Reason is the refusal code.
+	SyncFailed = "failed"
+)
+
+// InstructionSync is what Core did to one agent's instruction block after a save or an import:
+// Result is a Sync result and Reason, for a skipped or failed one, a code such as
+// agentLibrary.otherInstructions or agentLibrary.unreadable. An agent that does not follow the
+// library is not listed.
+type InstructionSync struct {
+	Agent  string `json:"agent"`
+	Result string `json:"result"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// LibrarySaved is agentLibrary.save's answer: the new revision and what became of the instruction
+// block of each agent that follows the library. The library is saved whatever happens to a file.
+type LibrarySaved struct {
+	Revision     string            `json:"revision"`
+	Instructions []InstructionSync `json:"instructions"`
 }
 
 // AgentSkills is the agent's skills directory. Kind of each item is library (a link into the
@@ -229,9 +284,9 @@ const (
 )
 
 // LibraryChange is one change to one agent's configuration. Category is mcpServers or hooks
-// (Op put or remove), skills (link or unlink) or instructions (write). Name names the server or
-// skill, ID the library hook to put, Hook the agent's hook to remove; Replace writes instructions
-// over text Lithe did not write.
+// (Op put or remove), skills (link or unlink) or instructions (write; ImportInstructions makes
+// the import). Name names the server or skill, ID the library hook to put, Hook the agent's hook
+// to remove; Replace writes instructions over a block Lithe did not write.
 type LibraryChange struct {
 	Category string    `json:"category"`
 	Op       string    `json:"op"`
@@ -277,14 +332,14 @@ func (c *Client) ReadLibrary(ctx context.Context, query LibraryQuery) (LibraryVi
 	return out, err
 }
 
-// SaveLibrary replaces the library with the user's edits if it is still at revision, and returns
-// the new revision. Core refuses with agentLibrary.revisionChanged when it changed since the read.
-func (c *Client) SaveLibrary(ctx context.Context, revision string, library Library) (string, error) {
-	var out struct {
-		Revision string `json:"revision"`
-	}
+// SaveLibrary replaces the library with the user's edits if it is still at revision. Core refuses
+// with agentLibrary.revisionChanged when it changed since the read. Once saved, Core brings the
+// instruction block of every agent that follows the library up to date and answers what it did to
+// each file, so the host writes no file itself.
+func (c *Client) SaveLibrary(ctx context.Context, revision string, library Library) (LibrarySaved, error) {
+	var out LibrarySaved
 	err := c.core.Execute(ctx, "agentLibrary.save", map[string]any{"revision": revision, "library": library}, &out)
-	return out.Revision, err
+	return out, err
 }
 
 // ApplyLibrary makes one change the user chose to one agent's configuration and reports whether
@@ -311,4 +366,42 @@ func (c *Client) RemoveSkill(ctx context.Context, name string) (uint64, error) {
 	}
 	err := c.core.Execute(ctx, "agentLibrary.removeSkill", map[string]any{"name": name}, &out)
 	return out.Unlinked, err
+}
+
+// InstructionsImport moves the user's own text out of an agent's instruction file into the
+// library, at Revision, the library revision the host last read. With Name the text becomes a new
+// set ID, on and for this agent alone; without it the text goes at the end of the set ID, which
+// the library holds. Replace lets the import go over a block Lithe did not write, whose text is
+// then kept only in the backup.
+type InstructionsImport struct {
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
+	Revision string `json:"revision"`
+	Replace  bool   `json:"replace,omitempty"`
+}
+
+// InstructionsImported is what an import did: Changed says the library took the text, Revision is
+// the library's revision after it, and Instructions what became of the block of this agent and of
+// every other agent that follows the library.
+type InstructionsImported struct {
+	Changed      bool              `json:"changed"`
+	Revision     string            `json:"revision"`
+	Instructions []InstructionSync `json:"instructions"`
+}
+
+// instructionsImportChange is the change of an import: the instructions category with Op import.
+type instructionsImportChange struct {
+	Category string `json:"category"`
+	Op       string `json:"op"`
+	InstructionsImport
+}
+
+// ImportInstructions moves the user's own text in the agent's instruction file into the library.
+// Core refuses with agentLibrary.otherInstructions when the block was edited outside Lithe, which
+// only an import with Replace goes over.
+func (c *Client) ImportInstructions(ctx context.Context, agent string, source InstructionsImport) (InstructionsImported, error) {
+	var out InstructionsImported
+	change := instructionsImportChange{Category: "instructions", Op: "import", InstructionsImport: source}
+	err := c.core.Execute(ctx, "agentLibrary.apply", map[string]any{"agent": agent, "change": change}, &out)
+	return out, err
 }

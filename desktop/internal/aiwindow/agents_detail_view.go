@@ -30,14 +30,27 @@ func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 		if agent.Tool != "" {
 			w.detailLine(c.Part("command"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.command"), func() { w.detailMono(c, agent.Tool) })
 		}
-		if ok && owner.CLIVersion != "" {
-			w.detailLine(c.Part("cli"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.cli"), func() { w.detailMono(c, owner.CLIVersion) })
+		// The version the host read from the CLI it resolved, which the row and the newest-version
+		// check compare; the plugin's report only when the host read none.
+		cliVersion := ""
+		if probe, probed := m.cli.probe(agent.Key); probed {
+			cliVersion = probe.Version
 		}
+		if cliVersion == "" && ok {
+			cliVersion = owner.CLIVersion
+		}
+		if cliVersion != "" {
+			w.detailLine(c.Part("cli"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.cli"), func() { w.detailMono(c, cliVersion) })
+		}
+		w.cliDetails(c, agent)
 		if ok && owner.Account != nil && owner.Account.Label != "" {
-			w.detailLine(c.Part("account"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.account"), func() { w.detailText(c, owner.Account.Label) })
+			w.detailLine(c.Part("account"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.account"), func() { w.detailText(c, w.model.accountText(owner.Account.Label)) })
 		}
 		if ok {
 			w.detailValues(c.Part("values"), owner)
+		}
+		if ok && modelListed(owner) {
+			w.detailModels(c.Part("models"), agent, owner)
 		}
 		w.detailLine(c.Part("allowed"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.permissions"), func() { w.agentTags(c, agent) })
 		if lib := m.libraryAgentOf(agent.Key); lib != nil && lib.MayConfigure && lib.ReadError == "" {
@@ -87,8 +100,8 @@ func (w *window) detailText(c ui.C, value string) {
 	ui.Wrap(c, value).FontSize(12).Color(w.pal.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 }
 
-// detailValues are the model, the provider and the profile the CLI uses, each with where it comes
-// from: the file, the profile, the CLI's default or the environment variable.
+// detailValues are the model, its effort and speed, the provider and the profile the CLI uses, each
+// with where it comes from: the file, the profile, the CLI's default or the environment variable.
 func (w *window) detailValues(c ui.C, owner agents.ProvidersAgent) {
 	p := &w.pal
 	for _, spec := range agentFieldSpecs(owner) {

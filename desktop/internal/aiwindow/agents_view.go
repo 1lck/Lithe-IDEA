@@ -15,6 +15,10 @@ const (
 	// agentRowHeight is the least height of an agent's row, which the skeleton stands in for: two
 	// lines of text, or a name over a field of 25.
 	agentRowHeight = 56
+	// agentNameMin is the least width the icon and name of a row keep in a narrow window: the fields
+	// shrink to their least width before the name does, so that a row with five fields still shows
+	// which agent it is.
+	agentNameMin = 120
 	// agentUpdateWidth is the width of the column that holds the button updating the CLI.
 	agentUpdateWidth = 108
 	// agentManageRowHeight is the height of a row in the mode that hides and orders several agents at
@@ -63,7 +67,7 @@ func (w *window) agentsPage(c ui.C) {
 			i18n.Shared(w.lang, "desktop.aiWindow.agents.allHiddenText"), nil)
 	}
 	if u.managing {
-		ui.Wrap(c.Part("hint"), i18n.Shared(w.lang, "desktop.aiWindow.agents.manageHint")).FontSize(11.5).Color(w.pal.muted).
+		ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.manageHint")).FontSize(11.5).Color(w.pal.muted).
 			LineHeight(17).FillWidth().PadSides(0, 2, 2, 2)
 	}
 	stats := map[string]agents.Summary{}
@@ -71,6 +75,9 @@ func (w *window) agentsPage(c ui.C) {
 		stats[summary.Key.Agent] = summary
 	}
 	cols := m.agentColumns(listed)
+	if !u.managing && m.cliToolbarShown(shown) {
+		w.cliToolbar(c.Part("versions"))
+	}
 	w.card(c.Part("list")).Children(func() {
 		for i, agent := range listed {
 			if i > 0 {
@@ -186,7 +193,7 @@ func (w *window) agentRow(c ui.C, agent Agent, cols agentColumns, summary agents
 		row := hoverRow(rowC, ui.Row(rowC).FillWidth().MinHeight(agentRowHeight).Shrink(0).PadSides(7, 12, 7, 10).Gap(8).Items(ui.Center))
 		row.Children(func() {
 			open := ui.ButtonBase(c.Part("open"), i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.open", map[string]string{"name": name})).
-				Basis(0).Grow(1).Shrink(1).MinWidth(0).Height(agentRowHeight - 14).PadX(6).Gap(12).Items(ui.Center).Radius(8).
+				Basis(0).Grow(1).Shrink(1).MinWidth(agentNameMin).Height(agentRowHeight - 14).PadX(6).Gap(12).Items(ui.Center).Radius(8).
 				Hover(ui.Look{}.Background(w.pal.card2)).Focus(w.focusRing())
 			open.Children(func() { w.agentSummary(c, agent, name, owner, reported) })
 			if open.Clicked() {
@@ -197,8 +204,8 @@ func (w *window) agentRow(c ui.C, agent Agent, cols agentColumns, summary agents
 			w.agentMenu(c.Part("menu-open"), open, agent, actions)
 			w.agentDetailsButton(c.Part("details"), agent, opened)
 			w.agentFields(c.Part("fields"), agent, owner, reported, cols)
-			if cols.update {
-				w.agentUpdate(c.Part("update"), agent, actions)
+			if cols.update || cols.notes {
+				w.agentCLIButton(c.Part("update"), agent, actions, cols)
 			}
 		})
 		w.agentMenu(c.Part("menu"), row, agent, actions)
@@ -221,9 +228,9 @@ func (w *window) agentSummary(c ui.C, agent Agent, name string, owner agents.Pro
 	})
 }
 
-// agentStatus is the line under an agent's name: a dot and whether it may run, then the one thing
-// worth knowing at a glance. That is that its configuration cannot be read, or that it was not
-// allowed to be, else the CLI version its plugin reports. The model has its own field beside.
+// agentStatus is the line under an agent's name: a dot and whether it may run, then what is worth
+// knowing at a glance: that its configuration cannot be read, or that it was not allowed to be, and
+// its CLI, with the newest version when Core compared them. The model has its own field beside.
 func (w *window) agentStatus(c ui.C, agent Agent, owner agents.ProvidersAgent, reported bool) {
 	p := &w.pal
 	dot, state := p.green, i18n.Shared(w.lang, "desktop.aiWindow.agents.mayRun")
@@ -231,10 +238,13 @@ func (w *window) agentStatus(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 		dot, state = p.amber, i18n.Shared(w.lang, "desktop.aiWindow.agents.mayNotRun")
 	}
 	text, tone := state, p.muted
-	if info, warn := w.agentFact(owner, reported); info != "" {
+	if info, loud := joinFacts(w.agentFacts(agent, owner, reported)); info != "" {
 		text = state + " · " + info
-		if warn {
+		switch loud {
+		case factWarn:
 			tone = p.amber
+		case factNews:
+			tone = p.accent
 		}
 	}
 	ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
@@ -243,20 +253,17 @@ func (w *window) agentStatus(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 	})
 }
 
-// agentFact is what the line under an agent's name says after whether it may run, and whether it is
-// a warning.
-func (w *window) agentFact(owner agents.ProvidersAgent, reported bool) (string, bool) {
+// agentFacts are what the line under an agent's name says after whether it may run: that its
+// configuration cannot be read or was not allowed to be, then what is known of its CLI.
+func (w *window) agentFacts(agent Agent, owner agents.ProvidersAgent, reported bool) []cliFact {
+	var facts []cliFact
 	switch {
-	case !reported:
-		return "", false
-	case owner.ReadError != "":
-		return i18n.Shared(w.lang, "desktop.aiWindow.agents.unread"), true
-	case !owner.MayConfigure:
-		return i18n.Shared(w.lang, "desktop.aiWindow.providers.notGranted"), false
-	case owner.CLIVersion != "":
-		return i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.cli", map[string]string{"value": owner.CLIVersion}), false
+	case reported && owner.ReadError != "":
+		facts = append(facts, cliFact{i18n.Shared(w.lang, "desktop.aiWindow.agents.unread"), factWarn})
+	case reported && !owner.MayConfigure:
+		facts = append(facts, cliFact{i18n.Shared(w.lang, "desktop.aiWindow.providers.notGranted"), factPlain})
 	}
-	return "", false
+	return append(facts, w.cliFacts(agent)...)
 }
 
 // agentDetailsButton is the words "Details" with an arrow at the row's end. It opens the details
@@ -278,20 +285,6 @@ func (w *window) agentDetailsButton(c ui.C, agent Agent, opened bool) {
 		key := agent.Key
 		c.After(func() { w.model.toggleAgentDetail(key) })
 	}
-}
-
-// agentUpdate is the column at a row's end that holds the button that updates the agent's CLI. The
-// column keeps its width in a row whose agent has no such button, so the rows stay in line.
-func (w *window) agentUpdate(c ui.C, agent Agent, actions agentActions) {
-	ui.Row(c).Width(agentUpdateWidth).Shrink(0).Justify(ui.End).Items(ui.Center).Children(func() {
-		if actions.update == actionAbsent {
-			return
-		}
-		if w.textButton(c.Part("button"), i18n.Shared(w.lang, "desktop.aiWindow.agents.updateCli"), icons.Download, buttonAction, actions.update == actionDisabled) {
-			key := agent.Key
-			c.After(func() { w.model.updateAgentCLI(key) })
-		}
-	})
 }
 
 // agentTags are the states of an agent its plugin declares and the user granted: whether it may

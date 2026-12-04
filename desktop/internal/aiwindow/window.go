@@ -55,10 +55,15 @@ type WindowOptions struct {
 	// OpenTerminal asks the main window to open the CLI of the agent of key in a terminal of the
 	// project it shows; nil leaves "Open in terminal" out.
 	OpenTerminal func(agent string)
-	// UpdateCLI asks the main window to update the CLI of the agent of key, which asks the user to
-	// confirm before it runs the update command the agent's plugin declares; nil leaves the button
-	// out.
-	UpdateCLI func(agent string)
+	// CLIs finds the agents' CLIs, updates them and installs a missing one, for no project; nil
+	// leaves the CLI versions, the update buttons and the install area out.
+	CLIs CLIHost
+	// CheckLatest says whether the Agents page asks for the newest CLI versions when it opens, which
+	// is the user's setting; nil asks. Called on the window thread.
+	CheckLatest func() bool
+	// OpenURL opens an https address in the default browser, away from the window's thread; nil
+	// leaves the release notes and install page links out.
+	OpenURL func(address string) error
 	// OpenMarketplace opens the plugin marketplace, where agents come from; nil leaves the button
 	// of the empty Agents page out.
 	OpenMarketplace func()
@@ -658,7 +663,7 @@ func (w *window) content(c ui.C) {
 	}
 	// The Library page keeps room under its last row for the bar that saves its instructions.
 	bottom := float32(40)
-	if w.model.page == PageLibrary {
+	if w.model.page == PageLibrary || (w.model.page == PageProviders && len(w.model.providers.ticked) > 0) {
 		bottom = 80
 	}
 	ui.Scroll(c.KeyInt(key)).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
@@ -679,9 +684,12 @@ func (w *window) content(c ui.C) {
 			})
 		})
 	})
-	if w.model.page == PageLibrary {
+	switch w.model.page {
+	case PageLibrary:
 		w.libraryBar(c)
 		w.libraryPickBar(c)
+	case PageProviders:
+		w.providersPickBar(c)
 	}
 }
 
@@ -694,6 +702,9 @@ func (w *window) overlays(c ui.C) {
 		// The Agents page restores an agent's configuration as the Providers page does, behind the
 		// same confirmation.
 		w.providersOverlays(c)
+		if w.model.page == PageAgents {
+			w.cliOverlays(c)
+		}
 	}
 }
 

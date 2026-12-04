@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/components"
@@ -347,6 +348,10 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.unknownItem")
 	case "agentLibrary.otherInstructions":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.otherInstructions")
+	case "agentLibrary.setExists":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.setExists")
+	case "agentLibrary.invalidChange":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidChange")
 	case "agentLibrary.skillExists":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.skillExists")
 	case "agentLibrary.notOwnSkill":
@@ -387,6 +392,14 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.noEnabledState")
 	case "agentProviders.unknownProfile":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownProfile")
+	case "agentProviders.unknownModel":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownModel")
+	case "agentProviders.unknownEffort":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownEffort")
+	case "agentProviders.unknownSpeed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownSpeed")
+	case "agentProviders.unsupportedCombination":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unsupportedCombination")
 	case "agentProviders.readFailed":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.readFailed")
 	case "agentProviders.invalidSnapshot":
@@ -425,6 +438,20 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.fileTooLarge")
 	case "agentLibrary.writeFailed":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.writeFailed")
+	case agents.CodeInvalidVersionQuery:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.invalidVersionQuery")
+	case agents.CodeUserActionRequired:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.userActionRequired")
+	case agents.CodeUnknownAgent:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.unknownAgent")
+	case agents.CodeRunNotGranted:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.runNotGranted")
+	case agents.CodeBackendUnavailable:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.backendUnavailable")
+	case agents.CodeLatestVersionFailed:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.latestVersionFailed")
+	case agents.CodeInvalidLatest:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.invalidLatestVersion")
 	}
 	return i18n.SharedFormat(w.lang, "desktop.aiWindow.error.failed", map[string]string{"code": code})
 }
@@ -656,8 +683,10 @@ func (w *window) speed(tokensPerSecond float64, atLeast bool) string {
 // homePath shows path with the user's home directory as ~, so the window never shows the
 // user's name in a path. On Windows, plugins and session records may report either native
 // backslashes or forward slashes, so both forms are shortened when home uses backslashes.
-func (w *window) homePath(path string) string {
-	home := w.ctrl.opts.Home
+func (w *window) homePath(path string) string { return homePathOf(w.ctrl.opts.Home, path) }
+
+// homePathOf shows path with the directory home as ~, as homePath does.
+func homePathOf(home, path string) string {
 	if home == "" || path == "" {
 		return path
 	}

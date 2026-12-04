@@ -19,8 +19,13 @@ type agentsUI struct {
 	// fields are the model fields of the rows, by fieldKey: what is typed and what it was last made
 	// equal to.
 	fields map[string]*agentField
-	// picking is the fieldKey of the provider or profile field whose menu is open.
+	// picking is the fieldKey of the model, effort, speed, provider or profile field whose menu is
+	// open.
 	picking string
+	// picker is the open model picker's search and list, made new each time it opens; models is the
+	// dialog that shows or hides an agent's models.
+	picker modelPicker
+	models modelsDialog
 	// unrolled says the hidden agents are listed under the list.
 	unrolled bool
 	// managing says the page is in the mode that hides or shows several agents at once, and
@@ -87,8 +92,9 @@ type agentActions struct {
 }
 
 // agentActions decides what agent's row offers. Moving needs a shown agent to change places with;
-// the terminal and the update need the host's command, and the agent's form or update command; the
-// configuration file needs one Core says exists. A command the host did not give is left out, not
+// the terminal needs the host's command and the agent's terminal form; the update needs the host's
+// update runner, the agent's update command and a CLI the host found (a missing one is installed, not
+// updated); the configuration file needs one Core says exists. A command the host did not give is left out, not
 // shown dead.
 func (m *Model) agentActions(agent Agent) agentActions {
 	a := agentActions{
@@ -101,7 +107,7 @@ func (m *Model) agentActions(agent Agent) agentActions {
 			a.terminal = actionDisabled
 		}
 	}
-	if m.opts.UpdateCLI != nil && agent.Updatable {
+	if m.opts.CLIs != nil && agent.Updatable && !m.cliMissing(agent.Key) {
 		a.update = actionEnabled
 		if !agent.MayRun {
 			a.update = actionDisabled
@@ -258,12 +264,10 @@ func (m *Model) openAgentTerminal(key string) {
 	}
 }
 
-// updateAgentCLI asks the main window to update the agent's CLI, which asks the user to confirm
-// before it runs the update command its plugin declares.
+// updateAgentCLI opens the dialog that asks the user to confirm before the update command the agent's
+// plugin declares runs. The command runs in the background, with no terminal and no project.
 func (m *Model) updateAgentCLI(key string) {
-	if m.opts.UpdateCLI != nil {
-		m.opts.UpdateCLI(key)
-	}
+	m.askUpdate([]string{key})
 }
 
 // openMarketplace asks the main application to open the plugin marketplace.

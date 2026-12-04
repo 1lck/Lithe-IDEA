@@ -228,7 +228,7 @@ func (w *window) speedCard(c ui.C, o *overviewModel) {
 		})
 		if len(o.speeds) == 0 {
 			w.rule(c.Part("rule"))
-			ui.Text(c.Part("none"), i18n.Shared(w.lang, "desktop.aiWindow.usage.cardNoData")).FontSize(11.5).Color(p.muted).PadSides(9, 14, 11, 14)
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.cardNoData")).FontSize(11.5).Color(p.muted).PadSides(9, 14, 11, 14)
 			return
 		}
 		fastest := 0.0

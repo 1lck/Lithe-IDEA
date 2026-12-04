@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -263,6 +264,8 @@ func (w *window) problemText(key string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.hookCommand")
 	case "desktop.aiWindow.library.problem.timeout":
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.timeout")
+	case "desktop.aiWindow.library.problem.noSet":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.noSet")
 	}
 	return ""
 }
@@ -476,8 +479,9 @@ func (w *window) removeText(agentNames string) string {
 
 // Instructions.
 
-// instructionsTab edits the shared instruction sets, then lists the agents with an instruction
-// file, each with whether it follows the library and the text only it gets.
+// instructionsTab edits the shared instruction sets, each with its own switch and the agents it
+// applies to, lists what the latest save did to each agent's file, then lists the agents with an
+// instruction file, each with whether it follows the library and the text only it gets.
 func (w *window) instructionsTab(c ui.C) {
 	l := &w.model.library
 	d := &l.draft
@@ -504,6 +508,10 @@ func (w *window) instructionsTab(c ui.C) {
 				})
 			}
 		})
+	}
+
+	if len(l.synced) > 0 {
+		w.syncedList(c.Part("synced"))
 	}
 
 	var following []agents.LibraryAgent
@@ -534,52 +542,49 @@ func (w *window) instructionsTab(c ui.C) {
 func (l *libraryModel) setChanged(set *agents.InstructionSet) bool {
 	for _, saved := range l.view.Library.Instructions.Sets {
 		if saved.ID == set.ID {
-			return saved != *set
+			return !sameSet(saved, *set)
 		}
 	}
 	return true
 }
 
-// setRow is an instruction set's row: the radio that makes it the one agents get, its name over
-// its first line, and, open, its editor.
+// scopeText is what a set's row says of the agents it applies to, and the tag's tone: every agent
+// in faint, otherwise their names, or their number once there are more than two.
+func (w *window) scopeText(set *agents.InstructionSet) (string, tagTone) {
+	switch len(set.Agents) {
+	case 0:
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope.all"), tagFaint
+	case 1, 2:
+		names := make([]string, len(set.Agents))
+		for i, key := range sortedKeys(set.Agents) {
+			names[i] = w.agentLabel(key)
+		}
+		return strings.Join(names, i18n.Shared(w.lang, "desktop.aiWindow.library.separator")), tagPlain
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.scope.many", map[string]string{"count": strconv.Itoa(len(set.Agents))}), tagPlain
+}
+
+// setRow is an instruction set's row: its switch, its name over its first line with the agents it
+// applies to, and, open, its editor.
 func (w *window) setRow(c ui.C, set *agents.InstructionSet) {
 	p := &w.pal
 	l := &w.model.library
-	d := &l.draft
 	id := set.ID
-	active := d.active == id
 	open := l.openSet == id
 	name := strings.TrimSpace(set.Name)
 	if name == "" {
 		name = i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.untitled")
 	}
-	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 10).Gap(6).Items(ui.Center).Children(func() {
-		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.use", map[string]string{"name": name})
-		radio := ui.ButtonBase(c.Part("use"), label).Size(30, 30).Shrink(0).Radius(8).Center().Tooltip(label).
-			Hover(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).Disabled(l.saving)
-		radio.Children(func() {
-			ring := p.line
-			if active {
-				ring = p.accent
-			}
-			ui.Row(c).Size(16, 16).Shrink(0).Radius(8).Border(1.5, ring).Center().Children(func() {
-				if active {
-					ui.Row(c).Size(8, 8).Radius(4).Background(p.accent)
-				}
-			})
-		})
-		if radio.Clicked() && !active {
-			c.After(func() { d.active = id })
-		}
+	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 16).Gap(10).Items(ui.Center).Children(func() {
+		w.toggle(c.Part("on"), &set.On, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.turnOn", map[string]string{"name": name}), l.saving)
 		row := ui.ButtonBase(c.Part("open"), name).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(10).
 			Items(ui.Center).Radius(8).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
 		row.Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
 					ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					if active {
-						w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.inUse"), tagAccent)
-					}
+					scope, tone := w.scopeText(set)
+					w.tag(c, scope, tone)
 					if l.setChanged(set) {
 						w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.notSaved"), tagWarn)
 					}
@@ -612,8 +617,8 @@ func (w *window) setRow(c ui.C, set *agents.InstructionSet) {
 	}
 }
 
-// setEditor edits an open set: its name, its text, and the buttons that make it the one in use
-// and remove it, the removal asking once more in place.
+// setEditor edits an open set: its name, its text, the agents it applies to, and the button that
+// removes it, which asks once more in place.
 func (w *window) setEditor(c ui.C, set *agents.InstructionSet) {
 	p := &w.pal
 	l := &w.model.library
@@ -628,12 +633,8 @@ func (w *window) setEditor(c ui.C, set *agents.InstructionSet) {
 			ui.TextArea(c.Part("text"), &set.Text, textLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setTextPlaceholder")).
 				FillWidth().Height(220).FontSize(12.5)
 		})
+		w.scopeField(c.Part("scope"), set)
 		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			if l.draft.active != id {
-				if w.textButton(c.Part("activate"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.activate"), gfx.Icon{}, buttonAction, l.saving) {
-					c.After(func() { l.draft.active = id })
-				}
-			}
 			ui.Spacer(c)
 			if l.removingSet != id {
 				if w.textButton(c.Part("remove"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSet"), icons.Trash2, buttonDanger, l.saving) {
@@ -652,9 +653,119 @@ func (w *window) setEditor(c ui.C, set *agents.InstructionSet) {
 	})
 }
 
+// choiceButton is one choice among a few, set in a wrapping row: its words after an icon when it
+// has one, lit while chosen. It reports a click.
+func (w *window) choiceButton(c ui.C, icon gfx.Icon, label string, chosen, disabled bool) bool {
+	p := &w.pal
+	button := ui.ButtonBase(c, label).Height(28).Shrink(0).PadX(9).Gap(6).Radius(7).Items(ui.Center).
+		Focus(w.focusRing()).Disabled(disabled)
+	ink := p.fg2
+	if chosen {
+		ink = p.accent
+		button = button.Background(p.accentSoft).Border(1, p.accent)
+	} else {
+		button = button.Background(p.card).Border(1, p.line).Hover(ui.Look{}.Background(p.pill))
+	}
+	if disabled {
+		button = button.Opacity(0.5)
+	}
+	button.Children(func() {
+		if hasIcon(icon) {
+			ui.Icon(c, icon).Size(14, 14).Color(ink).Shrink(0)
+		}
+		ui.Text(c, label).FontSize(12).Color(ink)
+		if chosen {
+			ui.Icon(c, icons.Check).Size(12, 12).Color(ink).Shrink(0)
+		}
+	})
+	return button.Clicked()
+}
+
+// scopeField is the choice of the agents an open set applies to: All agents, lit while the set
+// names none, and one button for each agent with an instruction file, lit while the set names it.
+// A set also keeps an agent the catalog does not have now, so that the user can take it out.
+func (w *window) scopeField(c ui.C, set *agents.InstructionSet) {
+	p := &w.pal
+	l := &w.model.library
+	id := set.ID
+	var keys []string
+	for _, agent := range l.view.Agents {
+		if agent.Instructions != nil {
+			keys = append(keys, agent.Agent)
+		}
+	}
+	for _, key := range set.Agents {
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	ui.Column(c).FillWidth().Gap(5).Children(func() {
+		ui.Row(c.Part("head")).FillWidth().Gap(4).Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope")).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
+			w.infoButton(c.Part("note"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope.note"))
+		})
+		ui.Flow(c.Part("agents")).FillWidth().Gap(6).LineGap(6).Children(func() {
+			all := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope.all")
+			if w.choiceButton(c.Part("all"), gfx.Icon{}, all, len(set.Agents) == 0, l.saving) {
+				c.After(func() { w.model.applyToAllAgents(id) })
+			}
+			for i, key := range keys {
+				chosen := slices.Contains(set.Agents, key)
+				if w.choiceButton(c.KeyInt(i), w.agentGlyph(key), w.agentLabel(key), chosen, l.saving) {
+					c.After(func() { w.model.toggleSetAgent(id, key) })
+				}
+			}
+		})
+	})
+}
+
+// syncedList lists what Core did to the instruction block of each agent that follows the library
+// after the latest save or import: written, unchanged, skipped on purpose or failed, with why for
+// the last two. Core lists only the agents that follow the library.
+func (w *window) syncedList(c ui.C) {
+	p := &w.pal
+	l := &w.model.library
+	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.synced"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.syncedNote"), func() {
+		if w.iconButton(c.Part("dismiss"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.dismiss"), false) {
+			c.After(w.model.dismissSynced)
+		}
+	})
+	w.card(c).Children(func() {
+		for i, result := range l.synced {
+			ui.Column(c.KeyInt(i)).FillWidth().Children(func() {
+				if i > 0 {
+					w.rule(c)
+				}
+				ui.Row(c).FillWidth().MinHeight(42).PadSides(8, 14, 8, 16).Gap(10).Items(ui.Center).Children(func() {
+					ui.Icon(c, w.agentGlyph(result.Agent)).Size(16, 16).Color(p.fg2).Shrink(0)
+					ui.Text(c, w.agentLabel(result.Agent)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+					w.syncTag(c, result.Result)
+					if result.Reason != "" {
+						ui.Wrap(c, w.failureText(result.Reason)).FontSize(12).Color(p.muted).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
+					}
+				})
+			})
+		}
+	})
+}
+
+// syncTag is the tag of what Core did to an agent's instruction block.
+func (w *window) syncTag(c ui.C, result string) {
+	switch result {
+	case agents.SyncWritten:
+		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.written"), tagGreen)
+	case agents.SyncUnchanged:
+		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.unchanged"), tagFaint)
+	case agents.SyncSkipped:
+		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.skipped"), tagWarn)
+	case agents.SyncFailed:
+		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.failed"), tagRed)
+	}
+}
+
 // instructionAgent is an agent's row under the sets: its instruction file and the file's state,
-// the button that writes the file when it lags the library, the switch that has it follow the
-// library, and, open, the text only it gets.
+// what the state allows (write or overwrite the block, move the user's own text into the library),
+// the switch that has it follow the library, and, open, the text only it gets.
 func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
 	p := &w.pal
 	l := &w.model.library
@@ -674,17 +785,16 @@ func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
 					ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					w.fileState(c, file.State)
+					w.fileState(c.Part("state"), file.State)
+					if file.OwnLines > 0 {
+						w.tag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.ownLines", map[string]string{"count": strconv.FormatUint(file.OwnLines, 10)}), tagPlain)
+						w.infoButton(c.Part("ownNote"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.ownLines.note"))
+					}
 				})
 				w.pathLink(c.Part("path"), file)
 			})
-			chevron := icons.ChevronRight
-			if open {
-				chevron = icons.ChevronDown
-			}
-			ui.Icon(c, chevron).Size(14, 14).Color(p.faint).Shrink(0)
 		})
-		if row.Clicked() {
+		toggleOpen := func() {
 			c.After(func() {
 				if l.openAgent == key {
 					l.openAgent = ""
@@ -693,26 +803,40 @@ func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
 				}
 			})
 		}
+		if row.Clicked() {
+			toggleOpen()
+		}
 		if saved.Enabled {
 			switch file.State {
-			case "written", "empty", "absent":
+			case agents.InstructionsAbsent, agents.InstructionsNoBlock, agents.InstructionsStale:
 				if w.textButton(c.Part("write"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.write"), icons.Download, buttonAction, busy || l.dirty()) {
 					c.After(func() { w.model.writeInstructions(key, false) })
 				}
-			case "other":
+			case agents.InstructionsEdited:
 				if w.textButton(c.Part("replace"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.replace"), icons.Download, buttonAction, busy || l.dirty()) {
-					path := w.homePath(file.Path)
-					c.After(func() {
-						w.model.ask(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.confirmReplaceTitle", map[string]string{"agent": name}),
-							i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.confirmReplaceText", map[string]string{"path": path}),
-							i18n.Shared(w.lang, "desktop.aiWindow.library.replace"),
-							func() { w.model.writeInstructions(key, true) })
-					})
+					c.After(func() { w.model.askOverwriteInstructions(key) })
 				}
+			}
+		}
+		if file.OwnLines > 0 {
+			if w.textButton(c.Part("import"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), icons.Layers, buttonAction, busy || l.dirty()) {
+				c.After(func() { w.model.openImport(key) })
 			}
 		}
 		follow := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.follow", map[string]string{"agent": name})
 		w.toggle(c.Part("follow"), &settings.Enabled, follow, busy)
+		// The chevron ends the row, after the buttons that differ from agent to agent, so that the
+		// chevrons of the rows stand in one column, as the switches do.
+		chevron, label := icons.ChevronRight, i18n.Shared(w.lang, "desktop.aiWindow.library.found.show")
+		if open {
+			chevron, label = icons.ChevronDown, i18n.Shared(w.lang, "desktop.aiWindow.library.found.hide")
+		}
+		more := ui.ButtonBase(c.Part("more"), label).Size(24, 24).Shrink(0).Items(ui.Center).Justify(ui.Center).Radius(6).Tooltip(label).
+			Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
+		more.Children(func() { ui.Icon(c, chevron).Size(14, 14).Color(p.faint) })
+		if more.Clicked() {
+			toggleOpen()
+		}
 	})
 	if open {
 		ui.Column(c.Part("own")).FillWidth().PadSides(0, 14, 14, openIndent).Gap(8).Children(func() {
@@ -729,11 +853,11 @@ func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
 func (w *window) pathLink(c ui.C, file *agents.AgentInstructionsFile) {
 	p := &w.pal
 	target := file.Path
-	if file.State == "absent" {
+	if file.State == agents.InstructionsAbsent {
 		target = filepath.Dir(target)
 	}
 	label := w.revealLabel()
-	link := ui.ButtonBase(c, label).FillWidth().Height(16).Items(ui.Center).Radius(4).Tooltip(label).Focus(w.focusRing())
+	link := ui.ButtonBase(c, label).FillWidth().Height(16).Items(ui.Center).Justify(ui.Start).Radius(4).Tooltip(label).Focus(w.focusRing())
 	link.Children(func() {
 		text := ui.Text(c, w.homePath(file.Path)).Mono().FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
 		text.StateFrom(link).Hover(ui.Look{}.Color(p.fg2))
@@ -755,24 +879,95 @@ func (w *window) revealLabel() string {
 	return i18n.Shared(w.lang, "desktop.welcome.menuReveal")
 }
 
-// fileState is the tag of an instruction file's state.
+// fileState is the tag of an instruction file's state, with the explanation of the states that
+// leave the user something to do or something to know in the information glyph after it.
 func (w *window) fileState(c ui.C, state string) {
-	switch state {
-	case "absent":
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.state.absent"), tagFaint)
-	case "empty":
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.state.empty"), tagFaint)
-	case "current":
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.state.current"), tagGreen)
-	case "written":
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.state.written"), tagAccent)
-	case "other":
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.state.other"), tagWarn)
-	case "tooLarge":
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.state.tooLarge"), tagWarn)
-	case "unreadable":
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.state.unreadable"), tagRed)
+	tag := func(label, note string, tone tagTone) {
+		w.tag(c, label, tone)
+		if note != "" {
+			w.infoButton(c.Part("note"), note)
+		}
 	}
+	switch state {
+	case agents.InstructionsAbsent:
+		tag(i18n.Shared(w.lang, "desktop.aiWindow.library.state.absent"), "", tagFaint)
+	case agents.InstructionsNoBlock:
+		tag(i18n.Shared(w.lang, "desktop.aiWindow.library.state.noBlock"), i18n.Shared(w.lang, "desktop.aiWindow.library.state.noBlock.note"), tagAccent)
+	case agents.InstructionsCurrent:
+		tag(i18n.Shared(w.lang, "desktop.aiWindow.library.state.current"), "", tagGreen)
+	case agents.InstructionsStale:
+		tag(i18n.Shared(w.lang, "desktop.aiWindow.library.state.stale"), i18n.Shared(w.lang, "desktop.aiWindow.library.state.stale.note"), tagAccent)
+	case agents.InstructionsEdited:
+		tag(i18n.Shared(w.lang, "desktop.aiWindow.library.state.edited"), i18n.Shared(w.lang, "desktop.aiWindow.library.state.edited.note"), tagWarn)
+	case agents.InstructionsTooLarge:
+		tag(i18n.Shared(w.lang, "desktop.aiWindow.library.state.tooLarge"), i18n.Shared(w.lang, "desktop.aiWindow.library.state.tooLarge.note"), tagWarn)
+	case agents.InstructionsUnreadable:
+		tag(i18n.Shared(w.lang, "desktop.aiWindow.library.state.unreadable"), i18n.Shared(w.lang, "desktop.aiWindow.library.state.unreadable.note"), tagRed)
+	}
+}
+
+// importDialog moves the user's own text out of an agent's instruction file into the library: a
+// new set, named here, or the end of a set the library holds. The file keeps only Lithe's block.
+func (w *window) importDialog(c ui.C) {
+	l := &w.model.library
+	d := &l.importing
+	p := &w.pal
+	file := w.model.instructionFile(d.agent)
+	path := ""
+	if file != nil {
+		path = w.homePath(file.Path)
+	}
+	saved := l.view.Library.Instructions.Sets
+	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.import.title", map[string]string{"agent": w.agentName(d.agent)})
+	description := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.import.text", map[string]string{"path": path})
+	ui.Modal(c, &d.open, title, ui.ModalSpec{Description: description, Width: dialogWidth}, func() {
+		ui.Column(c).FillWidth().Gap(12).Children(func() {
+			if len(saved) > 0 {
+				options := []segment{
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import.new")},
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import.existing")},
+				}
+				into := 0
+				if d.existing {
+					into = 1
+				}
+				if picked, changed := w.segmented(c.Part("into"), options, into); changed {
+					c.After(func() { d.existing, d.problem = picked == 1, "" })
+				}
+			}
+			if !d.existing || len(saved) == 0 {
+				nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setName")
+				w.field(c, nameLabel, func() {
+					ui.TextField(c.Part("name"), &d.name, nameLabel, "").FillWidth()
+				})
+			} else {
+				w.field(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import.set"), func() {
+					ui.Flow(c.Part("sets")).FillWidth().Gap(6).LineGap(6).Children(func() {
+						for i, set := range saved {
+							id := set.ID
+							name := strings.TrimSpace(set.Name)
+							if name == "" {
+								name = i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.untitled")
+							}
+							if w.choiceButton(c.KeyInt(i), gfx.Icon{}, name, d.target == id, false) {
+								c.After(func() { d.target, d.problem = id, "" })
+							}
+						}
+					})
+				})
+			}
+			if d.problem != "" {
+				ui.Wrap(c, w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
+			}
+		})
+	}, func() {
+		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			c.After(func() { d.open = false })
+		}
+		if w.textButton(c.Part("import"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), gfx.Icon{}, buttonPrimary, false) {
+			c.After(w.model.saveImport)
+		}
+	})
 }
 
 // libraryBar floats over the bottom of the Library page while the instructions hold changes not
@@ -1016,7 +1211,8 @@ func eventRows(events []string, width float32) [][]string {
 
 // Dialogs.
 
-// libraryOverlays are the Library page's dialogs: a server's, a hook's and the confirmation.
+// libraryOverlays are the Library page's dialogs: a server's, a hook's, the one that moves the
+// user's own instructions into the library, and the confirmation.
 func (w *window) libraryOverlays(c ui.C) {
 	l := &w.model.library
 	if l.server.open {
@@ -1024,6 +1220,9 @@ func (w *window) libraryOverlays(c ui.C) {
 	}
 	if l.hook.open {
 		w.hookDialog(c.Part("hook"))
+	}
+	if l.importing.open {
+		w.importDialog(c.Part("import"))
 	}
 	if l.confirm.open {
 		w.confirmDialog(c.Part("confirm"))

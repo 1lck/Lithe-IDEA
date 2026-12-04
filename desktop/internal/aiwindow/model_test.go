@@ -667,8 +667,8 @@ func TestLibraryKeepsTheDraftTheUserEditsWhenItReadsAgain(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageLibrary)
 	l := &m.library
-	if source.reads != 1 || l.dirty() || len(l.draft.sets) != 2 || l.draft.active != "set-1" {
-		t.Fatalf("after the first read: %d reads, dirty %v, %d sets, active %q", source.reads, l.dirty(), len(l.draft.sets), l.draft.active)
+	if source.reads != 1 || l.dirty() || len(l.draft.sets) != 2 || !l.draft.sets[0].On || l.draft.sets[1].On {
+		t.Fatalf("after the first read: %d reads, dirty %v, %d sets", source.reads, l.dirty(), len(l.draft.sets))
 	}
 	if len(source.statsQueries) != 0 || len(source.listQueries) != 0 {
 		t.Fatal("the Library page read other pages")
@@ -687,13 +687,16 @@ func TestLibraryKeepsTheDraftTheUserEditsWhenItReadsAgain(t *testing.T) {
 	}
 }
 
-func TestLibrarySaveInstructionsWritesOnlyTheFilesLitheMayReplace(t *testing.T) {
+// A save sends the draft and writes no file of its own: Core writes the block of each agent that
+// follows the library and answers what it did, which the Instructions tab lists. Beta's block was
+// edited outside Lithe, so Core skips it with the reason.
+func TestLibrarySaveInstructionsShowsWhatCoreDidToEachFile(t *testing.T) {
 	source := newFakeSource()
 	m, log := startedModel(t, source, PageLibrary)
 	l := &m.library
 
 	l.draft.sets[0].Text = "Write the test first."
-	l.draft.agent(betaKey).Enabled = true // Beta's file holds text Lithe did not write.
+	l.draft.agent(betaKey).Enabled = true // Beta's block holds text Lithe did not write.
 	m.saveInstructions()
 	if !l.saving {
 		t.Fatal("save did not start")
@@ -709,10 +712,19 @@ func TestLibrarySaveInstructionsWritesOnlyTheFilesLitheMayReplace(t *testing.T) 
 	if !reflect.DeepEqual(source.saves[0].library.MCPServers, testLibrary().Library.MCPServers) {
 		t.Fatal("saving the instructions changed the servers")
 	}
-	wantChanges(t, source, appliedChange{alphaKey, agents.LibraryChange{Category: "instructions", Op: "write"}})
+	// The window does not write the files: it asked for no change of an agent's file.
+	wantChanges(t, source)
 	wantActions(t, log, "aiWindow.library.instructions.save")
-	if l.saving || l.dirty() || l.view.Revision != "rev-2" || l.notice != "" {
-		t.Fatalf("after the save: saving %v, dirty %v, revision %q, notice %q", l.saving, l.dirty(), l.view.Revision, l.notice)
+	want := []agents.InstructionSync{
+		{Agent: alphaKey, Result: agents.SyncUnchanged},
+		{Agent: betaKey, Result: agents.SyncSkipped, Reason: "agentLibrary.otherInstructions"},
+	}
+	if !slices.Equal(l.synced, want) {
+		t.Fatalf("synced = %+v, want %+v", l.synced, want)
+	}
+	// A skipped file is an answer, not a failure: nothing is logged or shown over the page.
+	if l.saving || l.dirty() || l.view.Revision != "rev-2" || l.notice != "" || len(log.failures) != 0 {
+		t.Fatalf("after the save: saving %v, dirty %v, revision %q, notice %q, failures %v", l.saving, l.dirty(), l.view.Revision, l.notice, log.failures)
 	}
 
 	// Nothing changed: Save does nothing.
@@ -721,6 +733,71 @@ func TestLibrarySaveInstructionsWritesOnlyTheFilesLitheMayReplace(t *testing.T) 
 	if len(source.saves) != 1 {
 		t.Fatal("a save without changes wrote the library")
 	}
+
+	// The list is put away, and the next save replaces it.
+	m.dismissSynced()
+	if len(l.synced) != 0 {
+		t.Fatalf("synced after dismissing = %+v", l.synced)
+	}
+}
+
+// A file Core could not write is a failure the user is told of: the answer holds its refusal code,
+// which goes to the host's log by code alone, and the library stays saved.
+func TestLibrarySaveInstructionsLogsTheFilesCoreCouldNotWrite(t *testing.T) {
+	source := newFakeSource()
+	source.syncs = []agents.InstructionSync{
+		{Agent: alphaKey, Result: agents.SyncFailed, Reason: "agentLibrary.unreadable"},
+		{Agent: betaKey, Result: agents.SyncWritten},
+		{Agent: gammaKey, Result: agents.SyncSkipped, Reason: "agentLibrary.notGranted"},
+	}
+	m, log := startedModel(t, source, PageLibrary)
+	l := &m.library
+
+	l.draft.sets[1].On = true
+	m.saveInstructions()
+	settle(t, m)
+	if l.dirty() || l.view.Revision != "rev-2" || len(l.synced) != 3 {
+		t.Fatalf("after the save: dirty %v, revision %q, synced %+v", l.dirty(), l.view.Revision, l.synced)
+	}
+	if want := [][2]string{{"agentLibrary.instructions.write", "agentLibrary.unreadable"}}; !reflect.DeepEqual(log.failures, want) {
+		t.Fatalf("failures = %v, want %v", log.failures, want)
+	}
+}
+
+// Every set has its own switch and the agents it applies to; a draft saves both, and the order the
+// agents were ticked in is not a change.
+func TestLibraryInstructionSetsKeepTheirSwitchAndAgents(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageLibrary)
+	l := &m.library
+	if reads := l.view.Library.Instructions.Sets; !reads[0].On || len(reads[0].Agents) != 0 || reads[1].On || !slices.Equal(reads[1].Agents, []string{alphaKey}) {
+		t.Fatalf("sets as read = %+v", reads)
+	}
+
+	// Taking the one agent out leaves none, which is every agent; ticking two keeps them in order.
+	m.toggleSetAgent("set-2", alphaKey)
+	if len(l.draft.sets[1].Agents) != 0 || !l.dirty() {
+		t.Fatalf("set-2's agents = %v, dirty %v", l.draft.sets[1].Agents, l.dirty())
+	}
+	m.toggleSetAgent("set-2", betaKey)
+	m.toggleSetAgent("set-2", alphaKey)
+	if got := l.draft.instructions().Sets[1].Agents; !slices.Equal(got, []string{alphaKey, betaKey}) {
+		t.Fatalf("saved agents = %v", got)
+	}
+	m.applyToAllAgents("set-2")
+	m.toggleSetAgent("set-2", alphaKey)
+	if l.dirty() {
+		t.Fatal("going back to the saved agents is still a change")
+	}
+	l.draft.sets[1].Agents = []string{alphaKey}
+	l.draft.sets[0].On = false
+	l.draft.sets[1].On = true
+	m.saveInstructions()
+	settle(t, m)
+	saved := source.saves[0].library.Instructions.Sets
+	if saved[0].On || !saved[1].On || !slices.Equal(saved[1].Agents, []string{alphaKey}) || len(saved[0].Agents) != 0 {
+		t.Fatalf("saved sets = %+v", saved)
+	}
 }
 
 func TestLibraryInstructionSets(t *testing.T) {
@@ -728,13 +805,14 @@ func TestLibraryInstructionSets(t *testing.T) {
 	m, _ := startedModel(t, source, PageLibrary)
 	l := &m.library
 
+	// A new set is on for every agent.
 	m.newSet()
-	if len(l.draft.sets) != 3 || l.draft.sets[2].ID != "set-3" || l.draft.sets[2].Name != "Instructions 3" || l.openSet != "set-3" || l.draft.active != "set-1" {
-		t.Fatalf("new set = %+v, open %q, active %q", l.draft.sets[2], l.openSet, l.draft.active)
+	if set := l.draft.sets[2]; len(l.draft.sets) != 3 || set.ID != "set-3" || set.Name != "Instructions 3" || !set.On || len(set.Agents) != 0 || l.openSet != "set-3" {
+		t.Fatalf("new set = %+v, open %q", l.draft.sets[2], l.openSet)
 	}
 	m.removeSet("set-1")
-	if len(l.draft.sets) != 2 || l.draft.active != "set-2" || l.openSet != "" {
-		t.Fatalf("after removing the active set: %d sets, active %q", len(l.draft.sets), l.draft.active)
+	if len(l.draft.sets) != 2 || l.draft.sets[0].ID != "set-2" || l.openSet != "" {
+		t.Fatalf("after removing a set: %d sets", len(l.draft.sets))
 	}
 
 	// A name of spaces keeps the draft from being saved.

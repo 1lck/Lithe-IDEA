@@ -45,6 +45,10 @@ type windowLayout struct {
 	AgentsHidden []string `json:"agentsHidden,omitempty"`
 	// usageLayout is the Usage page's own choices, see usage_layout.go.
 	usageLayout
+	// MaskAccounts says the user turned on the Providers page's switch that shows only the first
+	// and last characters of an account. It is a preference of what the window shows: off is the
+	// default and is not written.
+	MaskAccounts bool `json:"maskAccounts,omitempty"`
 }
 
 // sidebarWidthKept is a sidebar width read from the file as the window may use it: one beyond
@@ -110,17 +114,20 @@ func (m *Model) restoreLayout(layout windowLayout) {
 	}
 	m.agentsUI.arranged = arrangementOf(layout.AgentOrder, layout.AgentsHidden)
 	m.restoreUsageLayout(layout.usageLayout)
+	m.maskAccounts = layout.MaskAccounts
 }
 
 // keptLayout is how the window is left now, with its placement.
 func (m *Model) keptLayout(window windowplace.Placement) windowLayout {
 	layout := windowLayout{
-		Window:      window,
-		Page:        pageNames[m.page],
-		LibraryTab:  libraryTabNames[m.library.tab],
-		UsageTab:    usageTabNames[m.usage.tab],
-		Period:      usagePeriodNames[m.usage.period],
-		usageLayout: m.keptUsageLayout(),
+		Window:     window,
+		Page:       pageNames[m.page],
+		LibraryTab: libraryTabNames[m.library.tab],
+		UsageTab:   usageTabNames[m.usage.tab],
+		Period:     usagePeriodNames[m.usage.period],
+		// MaskAccounts is false, and so left out of the file, until the user turns the switch on.
+		MaskAccounts: m.maskAccounts,
+		usageLayout:  m.keptUsageLayout(),
 	}
 	if layout.Period == "" {
 		// A custom period reopens on the period the window opens with by default.

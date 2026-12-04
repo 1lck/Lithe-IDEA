@@ -17,12 +17,15 @@ type pageScenario struct {
 	setUp func(m *Model)
 	// captured scenarios are the ones the visual capture saves as screenshots.
 	captured bool
+	// logged scenarios make a call fail on purpose, as a save that cannot write a file does: the
+	// failure is logged, and the scene shows what the window then says.
+	logged bool
 }
 
 // pageScenarios are every page, tab and dialog of the window: the visual capture saves the
 // captured ones, and TestEveryPagePaints paints all of them.
 func pageScenarios() []pageScenario {
-	return []pageScenario{
+	scenarios := []pageScenario{
 		// The folder of the latest session opens by itself.
 		{id: "sessions", page: PageSessions, captured: true},
 		{id: "sessions-detail", page: PageSessions, captured: true, setUp: func(m *Model) {
@@ -76,6 +79,46 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "agents", page: PageAgents, captured: true},
 		{id: "providers", page: PageProviders, captured: true},
+		// Alpha's disabled providers are folded; with more of them, an account to mask and Beta's
+		// allowance too, the page has what the fold, the mask and the allowance strips show.
+		{id: "providers-fold", page: PageProviders, captured: true, setUp: withMoreProviders},
+		{id: "providers-fold-open", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.toggleOff(alphaKey)
+		}},
+		{id: "providers-search", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.query = "gateway"
+		}},
+		{id: "providers-search-none", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.query = "no-such-provider"
+		}},
+		{id: "providers-mask", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.setMaskAccounts(true)
+		}},
+		{id: "providers-pick", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.toggleOff(alphaKey)
+			m.providers.tick(alphaKey, "spare", true)
+			m.providers.tick(alphaKey, "lab", true)
+			m.providers.tick(betaKey, "backup-gateway", true)
+		}},
+		{id: "providers-pick-confirm", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			m.providers.toggleOff(alphaKey)
+			m.providers.tick(alphaKey, "spare", true)
+			m.providers.tick(alphaKey, "lab", true)
+			m.providers.tick(betaKey, "backup-gateway", true)
+			m.askRemoveTicked()
+		}},
+		// Beta's plugin does not declare removing providers: its boxes are dimmed.
+		{id: "providers-pick-unsupported", page: PageProviders, captured: true, setUp: func(m *Model) {
+			withMoreProviders(m)
+			withoutRemoval(m)
+			m.providers.tick(alphaKey, "spare", true)
+		}},
 		{id: "providers-open", page: PageProviders, captured: true, setUp: func(m *Model) {
 			m.wait()
 			m.providers.toggleProvider(usageKey(alphaKey, "test-provider"))
@@ -305,6 +348,8 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "usage-sessions", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageSessions) }},
 	}
+	scenarios = append(scenarios, instructionScenes()...)
+	return append(scenarios, modelScenes()...)
 }
 
 // withBackups has Core keep a backup of both agents' configurations, Beta's changed again since.
@@ -378,7 +423,7 @@ func TestEveryPagePaints(t *testing.T) {
 				if err := driver.Paint(); err != nil {
 					t.Fatal(err)
 				}
-				if len(log.failures) != 0 {
+				if len(log.failures) != 0 && !scenario.logged {
 					t.Fatalf("calls failed: %v", log.failures)
 				}
 			})

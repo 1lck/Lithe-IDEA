@@ -35,6 +35,9 @@ type AgentSessionsState struct {
 	// AlertsMode controls how background Agent sessions notify the user when waiting for
 	// permission approval or an answer (AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast).
 	AlertsMode string
+	// VersionCheck says the AI management window asks the agents' plugins for the newest
+	// version of each CLI when its Agents page opens. It is on until the user turns it off.
+	VersionCheck bool
 	// Error is the last failure of saving a choice or forgetting a plugin's records.
 	Error string
 }
@@ -66,4 +69,7 @@ type AgentSessionsLoader interface {
 	// SetAlertsMode saves how background Agent conversations notify the user when waiting
 	// for permission approval or an answer.
 	SetAlertsMode(mode string)
+	// SetVersionCheck saves whether the AI management window checks the newest CLI versions
+	// when its Agents page opens; the page then shows what Core kept of an earlier check.
+	SetVersionCheck(on bool)
 }

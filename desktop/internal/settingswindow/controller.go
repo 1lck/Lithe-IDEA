@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileassociations"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
@@ -347,48 +348,15 @@ type MissingCommand struct {
 	Tool string
 }
 
-// CommandInstallOffer is what the install dialog shows before the user confirms.
-type CommandInstallOffer struct {
-	Installer string
-	// Commands are the commands the installation provides.
-	Commands []string
-	// Tool is the tool definition that runs it, and Executable the program resolved for it;
-	// both empty for a download.
-	Tool, Executable string
-	// Download is the archive a download installer fetches; nil for a tool installer.
-	Download *CommandInstallDownload
-	// MayUseNetwork says the installation may download.
-	MayUseNetwork bool
-	// Timeout is how long the installation may run.
-	Timeout time.Duration
-	// Targets are the places the user may install into, managed first. A download has only
-	// managed, without a command line.
-	Targets []CommandInstallTarget
-}
+// CommandInstallOffer is what the install dialog shows before the user confirms; it is shared
+// with the other windows that install a missing command.
+type CommandInstallOffer = commandinstall.Offer
 
 // CommandInstallDownload is the archive a download installer fetches for this host.
-type CommandInstallDownload struct {
-	// Version is the pinned upstream version.
-	Version string
-	// URL is where the archive is fetched from, and Mirrors the fallbacks for the same bytes.
-	URL     string
-	Mirrors []string
-	// SHA256 is the digest the archive must have; anything else is discarded unextracted.
-	SHA256 string
-}
+type CommandInstallDownload = commandinstall.Download
 
 // CommandInstallTarget is one place an installation can put its commands.
-type CommandInstallTarget struct {
-	// Target is core.CommandInstallManaged or core.CommandInstallToolDefault.
-	Target string
-	// CommandLine is the program and its arguments as they will run, and Environment the
-	// variables set for it, each NAME=value.
-	CommandLine string
-	Environment []string
-	// Directory is where the commands will land; empty when the tool's probes named no
-	// directory, which leaves the target unusable since the host could not find the commands.
-	Directory string
-}
+type CommandInstallTarget = commandinstall.Target
 
 // SearchPreferencesSource owns a read-only opening and explicit guarded Save with read-back.
 type SearchPreferencesSource interface {

@@ -232,6 +232,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.error.invalidChange",
+      "description": "Refusal: the library change is not one Core knows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.error.invalidFilter",
       "description": "Error: Core refused the library filter",
       "platforms": [
@@ -463,6 +470,20 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.error.providers.unknownEffort",
+      "description": "Error: the agent does not offer the reasoning effort",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.providers.unknownModel",
+      "description": "Error: the agent plugin does not list the model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.error.providers.unknownProfile",
       "description": "Error: the profile does not exist",
       "platforms": [
@@ -477,6 +498,20 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.error.providers.unknownSpeed",
+      "description": "Error: the agent does not offer the speed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.providers.unsupportedCombination",
+      "description": "Error: the model does not take the reasoning effort or the speed that would be set with it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.error.providers.unsupportedOperation",
       "description": "Error: the agent plugin does not support the change",
       "platforms": [
@@ -486,6 +521,13 @@
     {
       "id": "desktop.aiWindow.error.revisionChanged",
       "description": "Saving the library failed: it changed after it was read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.setExists",
+      "description": "Refusal: a merge asked for a new instruction set whose ID the library already has",
       "platforms": [
         "desktop"
       ]
@@ -1086,13 +1128,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.library.instructions.activate",
-      "description": "Button that puts the open instruction set in use",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.library.instructions.agents",
       "description": "Section heading of the agents' instruction files",
       "platforms": [
@@ -1200,11 +1235,109 @@
       }
     },
     {
-      "id": "desktop.aiWindow.library.instructions.inUse",
-      "description": "Tag of the instruction set in use",
+      "id": "desktop.aiWindow.library.instructions.import",
+      "description": "Button and dialog action that move the user's own instructions from an agent's file into the library",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.done",
+      "description": "Toast after an agent's own instructions were merged into the library; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.existing",
+      "description": "Choice in the merge dialog: add the text to a set the library holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.new",
+      "description": "Choice in the merge dialog: make the text a new instruction set",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.nothing",
+      "description": "Toast when an agent's file holds no text of the user to merge; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.replaceAction",
+      "description": "Button that merges and overwrites the edited block",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.replaceText",
+      "description": "Text asking to overwrite an edited block while merging; {path} is the file, home shown as ~",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.replaceTitle",
+      "description": "Title asking to overwrite an edited block while merging; {agent} names the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.set",
+      "description": "Label of the choice of the instruction set the text is added to",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.setName",
+      "description": "Suggested name of the set a merge creates; {agent} names the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.text",
+      "description": "Text of the merge dialog; {path} is the instruction file, home shown as ~",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.import.title",
+      "description": "Title of the dialog that merges an agent's own instructions into the library; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.library.instructions.intro",
@@ -1276,6 +1409,23 @@
       }
     },
     {
+      "id": "desktop.aiWindow.library.instructions.ownLines",
+      "description": "Tag of an instruction file that holds text of the user outside Lithe's block; {count} is the number of lines",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.ownLines.note",
+      "description": "Explanation of the tag that counts the user's own lines in an instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.instructions.ownPlaceholder",
       "description": "Placeholder of the text added only for one agent",
       "platforms": [
@@ -1299,6 +1449,37 @@
     {
       "id": "desktop.aiWindow.library.instructions.replace",
       "description": "Button that overwrites an agent's instruction file holding other text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.scope",
+      "description": "Label of the choice of agents an instruction set applies to",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.scope.all",
+      "description": "Choice and tag: the instruction set applies to every agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.scope.many",
+      "description": "Tag of an instruction set limited to more than two agents; {count} is their number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.scope.note",
+      "description": "Explanation of the choice of agents an instruction set applies to",
       "platforms": [
         "desktop"
       ]
@@ -1332,21 +1513,63 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.library.instructions.untitled",
-      "description": "Name shown for an instruction set without a name",
+      "id": "desktop.aiWindow.library.instructions.sync.failed",
+      "description": "Tag: writing the agent's instruction file failed",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.aiWindow.library.instructions.use",
-      "description": "Accessibility label of the choice that puts a set in use; {name} is the set",
+      "id": "desktop.aiWindow.library.instructions.sync.skipped",
+      "description": "Tag: Lithe left the agent's instruction file alone on purpose",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.sync.unchanged",
+      "description": "Tag: the agent's instruction block already held the instructions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.sync.written",
+      "description": "Tag: the agent's instruction block was written",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.synced",
+      "description": "Heading of the list of what the latest save did to each agent's instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.syncedNote",
+      "description": "Note beside the heading of what the latest save did to each file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.turnOn",
+      "description": "Accessible name of the switch that turns an instruction set on or off; {name} is the set",
       "platforms": [
         "desktop"
       ],
       "parameters": {
         "name": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.library.instructions.untitled",
+      "description": "Name shown for an instruction set without a name",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.library.instructions.write",
@@ -1503,6 +1726,13 @@
     {
       "id": "desktop.aiWindow.library.problem.nameTaken",
       "description": "Validation: the library already has a server with that name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.noSet",
+      "description": "Problem: the merge dialog has no set of the library chosen",
       "platforms": [
         "desktop"
       ]
@@ -1998,15 +2228,43 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.library.state.empty",
-      "description": "Tag of an agent instruction file holding only whitespace",
+      "id": "desktop.aiWindow.library.state.edited",
+      "description": "Tag of an instruction file whose Lithe block holds text Lithe did not write",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.aiWindow.library.state.other",
-      "description": "Tag of an agent instruction file holding text Lithe did not write",
+      "id": "desktop.aiWindow.library.state.edited.note",
+      "description": "Explanation of the edited state of an instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.noBlock",
+      "description": "Tag of an instruction file that holds no Lithe block yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.noBlock.note",
+      "description": "Explanation of the not-written state of an instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.stale",
+      "description": "Tag of an instruction file whose Lithe block lags the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.state.stale.note",
+      "description": "Explanation of the out-of-date state of an instruction file",
       "platforms": [
         "desktop"
       ]
@@ -2019,6 +2277,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.state.tooLarge.note",
+      "description": "Explanation of the too-large state of an instruction file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.state.unreadable",
       "description": "Tag of an agent instruction file Lithe could not read",
       "platforms": [
@@ -2026,8 +2291,8 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.library.state.written",
-      "description": "Tag of an agent instruction file holding what Lithe last wrote, since changed in the library",
+      "id": "desktop.aiWindow.library.state.unreadable.note",
+      "description": "Explanation of the unreadable state of an instruction file",
       "platforms": [
         "desktop"
       ]
@@ -2608,6 +2873,13 @@
       "parameters": {
         "agent": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.providers.restoredUnfollowed",
+      "description": "Body of the toast after a restore that also stopped the agent following the library's instructions",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.aiWindow.providers.savedOnly",
@@ -4168,8 +4440,9 @@
       "desktop.aiWindow.error.exportChanged": "The records kept changing while exporting, so no file was saved. Try again.",
       "desktop.aiWindow.error.failed": "Something went wrong ({code}).",
       "desktop.aiWindow.error.fileChanged": "The file changed while Lithe was writing it. Try again.",
-      "desktop.aiWindow.error.fileTooLarge": "The agent file is too large to read.",
+      "desktop.aiWindow.error.fileTooLarge": "The agent file is too large for Lithe to read or write.",
       "desktop.aiWindow.error.instructionsOff": "This agent doesn't follow the shared instructions. Turn them on first.",
+      "desktop.aiWindow.error.invalidChange": "Lithe asked for a change the library doesn't support.",
       "desktop.aiWindow.error.invalidFilter": "The filter is not valid.",
       "desktop.aiWindow.error.invalidLibrary": "The library breaks one of its rules and wasn't saved.",
       "desktop.aiWindow.error.invalidSkillDirectory": "Choose the skill by the full path of its folder.",
@@ -4184,7 +4457,7 @@
       "desktop.aiWindow.error.notLibraryLink": "This entry isn't a link into the library.",
       "desktop.aiWindow.error.notOwnSkill": "This skill is a link, not the agent's own folder.",
       "desktop.aiWindow.error.notSkill": "The folder has no readable SKILL.md.",
-      "desktop.aiWindow.error.otherInstructions": "The file holds text Lithe didn't write. Use Replace File to overwrite it.",
+      "desktop.aiWindow.error.otherInstructions": "The block in this file was edited outside Lithe, so Lithe left it as it is. Use Overwrite to replace it.",
       "desktop.aiWindow.error.providers.activeProvider": "This provider is in effect. Switch to another provider before you remove it.",
       "desktop.aiWindow.error.providers.backupFailed": "The original configuration could not be backed up, so nothing was changed.",
       "desktop.aiWindow.error.providers.builtInProvider": "A built-in provider cannot be changed.",
@@ -4203,10 +4476,15 @@
       "desktop.aiWindow.error.providers.providerExists": "A provider with this ID already exists.",
       "desktop.aiWindow.error.providers.readFailed": "The agent configuration could not be read.",
       "desktop.aiWindow.error.providers.restoreFailed": "The original configuration could not be restored.",
+      "desktop.aiWindow.error.providers.unknownEffort": "The agent does not offer this reasoning effort.",
+      "desktop.aiWindow.error.providers.unknownModel": "The agent plugin does not list this model.",
       "desktop.aiWindow.error.providers.unknownProfile": "The profile does not exist.",
       "desktop.aiWindow.error.providers.unknownProvider": "The provider does not exist.",
+      "desktop.aiWindow.error.providers.unknownSpeed": "The agent does not offer this speed.",
+      "desktop.aiWindow.error.providers.unsupportedCombination": "The model does not support this reasoning effort or speed. Choose one it supports.",
       "desktop.aiWindow.error.providers.unsupportedOperation": "The agent plugin does not support this change.",
       "desktop.aiWindow.error.revisionChanged": "The library changed after it was read. Save again once it reloads.",
+      "desktop.aiWindow.error.setExists": "The library already has an instruction set with this ID. Try again.",
       "desktop.aiWindow.error.skillExists": "The library already has a skill with this name.",
       "desktop.aiWindow.error.skillTooLarge": "The skill is too large: over 1024 files, 16 MiB or 16 folder levels.",
       "desktop.aiWindow.error.timeout": "The request timed out.",
@@ -4282,23 +4560,33 @@
       "desktop.aiWindow.library.installedBy": "Installed by {provider}",
       "desktop.aiWindow.library.installedByAgent": "Installed by the agent",
       "desktop.aiWindow.library.instructions": "Instructions",
-      "desktop.aiWindow.library.instructions.activate": "Use This Set",
       "desktop.aiWindow.library.instructions.agents": "Agents",
-      "desktop.aiWindow.library.instructions.agentsNote": "Each agent writes the set in use into its own instruction file",
+      "desktop.aiWindow.library.instructions.agentsNote": "Lithe writes only its own block in each file; the rest of the file stays yours",
       "desktop.aiWindow.library.instructions.bar.discard": "Discard",
       "desktop.aiWindow.library.instructions.bar.save": "Save",
       "desktop.aiWindow.library.instructions.bar.saving": "Saving…",
       "desktop.aiWindow.library.instructions.bar.unsaved": "The instructions have unsaved changes",
-      "desktop.aiWindow.library.instructions.confirmReplaceText": "{path} holds text Lithe didn't write. Replacing it overwrites that text.",
-      "desktop.aiWindow.library.instructions.confirmReplaceTitle": "Replace {agent}'s instructions?",
+      "desktop.aiWindow.library.instructions.confirmReplaceText": "The block in {path} was edited outside Lithe. Overwriting replaces it with the library's instructions; the text the block held is kept only in the backup.",
+      "desktop.aiWindow.library.instructions.confirmReplaceTitle": "Overwrite the edited block in {agent}'s file?",
       "desktop.aiWindow.library.instructions.discardText": "The instructions go back to what was last saved.",
       "desktop.aiWindow.library.instructions.discardTitle": "Discard the unsaved changes?",
       "desktop.aiWindow.library.instructions.emptySet": "No text yet",
       "desktop.aiWindow.library.instructions.emptyText": "Write instructions once and share them with every agent.",
       "desktop.aiWindow.library.instructions.emptyTitle": "No instruction sets",
       "desktop.aiWindow.library.instructions.follow": "Use the shared instructions for {agent}",
-      "desktop.aiWindow.library.instructions.inUse": "In Use",
-      "desktop.aiWindow.library.instructions.intro": "Instruction sets are text every agent reads when it starts work. One set is in use at a time.",
+      "desktop.aiWindow.library.instructions.import": "Merge into Library",
+      "desktop.aiWindow.library.instructions.import.done": "Merged {agent}'s text into the library",
+      "desktop.aiWindow.library.instructions.import.existing": "Add to a set",
+      "desktop.aiWindow.library.instructions.import.new": "New set",
+      "desktop.aiWindow.library.instructions.import.nothing": "No text of your own in {agent}'s file",
+      "desktop.aiWindow.library.instructions.import.replaceAction": "Overwrite and Merge",
+      "desktop.aiWindow.library.instructions.import.replaceText": "The block in {path} was edited outside Lithe. Merging overwrites it with the library's instructions; the text the block held is kept only in the backup.",
+      "desktop.aiWindow.library.instructions.import.replaceTitle": "Overwrite the edited block in {agent}'s file?",
+      "desktop.aiWindow.library.instructions.import.set": "Set",
+      "desktop.aiWindow.library.instructions.import.setName": "Instructions from {agent}",
+      "desktop.aiWindow.library.instructions.import.text": "Your own text in {path} moves into the library, and the file keeps only Lithe's block.",
+      "desktop.aiWindow.library.instructions.import.title": "Merge {agent}'s own instructions into the library",
+      "desktop.aiWindow.library.instructions.intro": "Instruction sets are text agents read when they start work. Each set has its own switch and can be limited to some agents; the sets that apply to an agent are joined in order.",
       "desktop.aiWindow.library.instructions.leaveAction": "Discard and close",
       "desktop.aiWindow.library.instructions.leaveText": "The instruction changes you haven't saved will be lost.",
       "desktop.aiWindow.library.instructions.leaveTitle": "Close with unsaved changes?",
@@ -4307,17 +4595,29 @@
       "desktop.aiWindow.library.instructions.notSaved": "Not Saved",
       "desktop.aiWindow.library.instructions.note": "Save with {shortcut}",
       "desktop.aiWindow.library.instructions.own": "Only for {agent}",
+      "desktop.aiWindow.library.instructions.ownLines": "Your lines: {count}",
+      "desktop.aiWindow.library.instructions.ownLines.note": "The file also holds text of your own outside Lithe's block. Merge it into the library to keep a single copy; the file then holds only Lithe's block.",
       "desktop.aiWindow.library.instructions.ownPlaceholder": "Added after the shared instructions",
       "desktop.aiWindow.library.instructions.removeSet": "Remove Set",
       "desktop.aiWindow.library.instructions.removeSetAsk": "Remove this set?",
-      "desktop.aiWindow.library.instructions.replace": "Replace File",
+      "desktop.aiWindow.library.instructions.replace": "Overwrite",
+      "desktop.aiWindow.library.instructions.scope": "Applies to",
+      "desktop.aiWindow.library.instructions.scope.all": "All agents",
+      "desktop.aiWindow.library.instructions.scope.many": "{count} agents",
+      "desktop.aiWindow.library.instructions.scope.note": "Choose the agents that get this set. With none chosen, every agent that follows the library gets it. Only agents that have an instruction file are listed.",
       "desktop.aiWindow.library.instructions.setName": "Name",
       "desktop.aiWindow.library.instructions.setText": "Instructions",
       "desktop.aiWindow.library.instructions.setTextPlaceholder": "Write the instructions in Markdown",
       "desktop.aiWindow.library.instructions.shared": "Shared Instructions",
+      "desktop.aiWindow.library.instructions.sync.failed": "Failed",
+      "desktop.aiWindow.library.instructions.sync.skipped": "Skipped",
+      "desktop.aiWindow.library.instructions.sync.unchanged": "Unchanged",
+      "desktop.aiWindow.library.instructions.sync.written": "Written",
+      "desktop.aiWindow.library.instructions.synced": "Latest Save",
+      "desktop.aiWindow.library.instructions.syncedNote": "What Lithe did to each agent's file",
+      "desktop.aiWindow.library.instructions.turnOn": "Turn {name} on or off",
       "desktop.aiWindow.library.instructions.untitled": "Untitled",
-      "desktop.aiWindow.library.instructions.use": "Use {name}",
-      "desktop.aiWindow.library.instructions.write": "Write File",
+      "desktop.aiWindow.library.instructions.write": "Write",
       "desktop.aiWindow.library.newSetName": "Instructions {number}",
       "desktop.aiWindow.library.noAgents": "No installed agent plugin shares its configuration with Lithe.",
       "desktop.aiWindow.library.notGranted": "The plugins of {agents} need permission to change agent configuration. Allow it in the plugin permissions.",
@@ -4338,6 +4638,7 @@
       "desktop.aiWindow.library.problem.hookCommand": "Enter the command the hook runs.",
       "desktop.aiWindow.library.problem.name": "A name is 1–128 characters, with no spaces at either end.",
       "desktop.aiWindow.library.problem.nameTaken": "The library already has a server with this name.",
+      "desktop.aiWindow.library.problem.noSet": "Pick a set that is in the library.",
       "desktop.aiWindow.library.problem.setText": "An instruction set can be at most 256 KiB.",
       "desktop.aiWindow.library.problem.timeout": "Enter whole seconds from 1 to 86400.",
       "desktop.aiWindow.library.problem.tooLong": "Each command, argument, URL or matcher is at most 4 KiB.",
@@ -4401,11 +4702,16 @@
       "desktop.aiWindow.library.sort.name": "Name",
       "desktop.aiWindow.library.state.absent": "No file",
       "desktop.aiWindow.library.state.current": "Up to date",
-      "desktop.aiWindow.library.state.empty": "Empty",
-      "desktop.aiWindow.library.state.other": "Other text",
+      "desktop.aiWindow.library.state.edited": "Block edited",
+      "desktop.aiWindow.library.state.edited.note": "Someone edited the text inside Lithe's block. Overwrite replaces it with the library's instructions; the old text is kept only in the backup.",
+      "desktop.aiWindow.library.state.noBlock": "Not written",
+      "desktop.aiWindow.library.state.noBlock.note": "The file has no Lithe block yet. Write adds one after your own text and leaves every other line as it is.",
+      "desktop.aiWindow.library.state.stale": "Out of date",
+      "desktop.aiWindow.library.state.stale.note": "Lithe's block is older than the library, or the file holds a second block or a stray marker line. Write brings it up to date and leaves your own text as it is.",
       "desktop.aiWindow.library.state.tooLarge": "Too large",
+      "desktop.aiWindow.library.state.tooLarge.note": "The file is larger than 1 MiB, so Lithe leaves it alone.",
       "desktop.aiWindow.library.state.unreadable": "Unreadable",
-      "desktop.aiWindow.library.state.written": "Out of date",
+      "desktop.aiWindow.library.state.unreadable.note": "Lithe can't read the file, or it isn't UTF-8 text, so Lithe leaves it alone.",
       "desktop.aiWindow.library.transport.http": "HTTP",
       "desktop.aiWindow.library.transport.sse": "SSE",
       "desktop.aiWindow.library.transport.stdio": "Command (stdio)",
@@ -4478,10 +4784,11 @@
       "desktop.aiWindow.providers.removeText": "It is removed from the configuration file of {agent}.",
       "desktop.aiWindow.providers.removeTitle": "Remove {name}?",
       "desktop.aiWindow.providers.restore": "Restore Original",
-      "desktop.aiWindow.providers.restoreText": "The agent's instruction file, and the configuration that holds its MCP servers, hooks and providers, go back to what they were before Lithe first changed them. Everything Lithe wrote to them is undone.",
-      "desktop.aiWindow.providers.restoreTextModified": "Some of the agent's files were changed again after Lithe changed them. Restoring replaces those changes with the original files (the instruction file, and the configuration that holds its MCP servers, hooks and providers); the current content is kept in another backup.",
+      "desktop.aiWindow.providers.restoreText": "The agent's instruction file, and the configuration that holds its MCP servers, hooks and providers, go back to what they were before Lithe first changed them. Everything Lithe wrote to them is undone. An agent that used the library's instructions stops following them, so the next save doesn't write them back.",
+      "desktop.aiWindow.providers.restoreTextModified": "Some of the agent's files were changed again after Lithe changed them. Restoring replaces those changes with the original files (the instruction file, and the configuration that holds its MCP servers, hooks and providers); the current content is kept in another backup. An agent that used the library's instructions stops following them.",
       "desktop.aiWindow.providers.restoreTitle": "Restore the original configuration of {agent}?",
-      "desktop.aiWindow.providers.restored": "Restored the original configuration of {agent}",
+      "desktop.aiWindow.providers.restored": "Restored {agent}'s configuration",
+      "desktop.aiWindow.providers.restoredUnfollowed": "It no longer follows the library's instructions. Turn that on again in Library / Instructions.",
       "desktop.aiWindow.providers.savedOnly": "Saved, not in effect",
       "desktop.aiWindow.providers.savedOnlyHelp": "Lithe keeps this provider in its list. The CLI configuration does not hold it now; choose it as the provider to write it there.",
       "desktop.aiWindow.providers.secretNote": "A key is never shown again once saved, here or in the logs.",
@@ -4710,8 +5017,9 @@
       "desktop.aiWindow.error.exportChanged": "导出期间记录一直在变化，没有保存文件。请重试。",
       "desktop.aiWindow.error.failed": "操作失败（{code}）。",
       "desktop.aiWindow.error.fileChanged": "写入期间文件被其他程序修改，请重试。",
-      "desktop.aiWindow.error.fileTooLarge": "Agent 的文件太大，无法读取。",
+      "desktop.aiWindow.error.fileTooLarge": "Agent 的文件太大，Lithe 无法读取或写入。",
       "desktop.aiWindow.error.instructionsOff": "这个 Agent 没有使用共用指令，请先打开。",
+      "desktop.aiWindow.error.invalidChange": "Lithe 请求了资源库不支持的修改。",
       "desktop.aiWindow.error.invalidFilter": "筛选条件无效。",
       "desktop.aiWindow.error.invalidLibrary": "资源库内容不符合规则，未保存。",
       "desktop.aiWindow.error.invalidSkillDirectory": "请按完整路径选择 Skill 所在的文件夹。",
@@ -4726,7 +5034,7 @@
       "desktop.aiWindow.error.notLibraryLink": "这一项不是指向资源库的链接。",
       "desktop.aiWindow.error.notOwnSkill": "这个 Skill 是链接，不是 Agent 自己的文件夹。",
       "desktop.aiWindow.error.notSkill": "文件夹里没有可读取的 SKILL.md。",
-      "desktop.aiWindow.error.otherInstructions": "文件里有不是 Lithe 写入的内容，需要用“替换文件”覆盖。",
+      "desktop.aiWindow.error.otherInstructions": "这个文件里 Lithe 的块被人改过，Lithe 没有改动它。需要时用“覆盖”替换。",
       "desktop.aiWindow.error.providers.activeProvider": "这个供应商正在生效，请先切换到别的供应商再删除。",
       "desktop.aiWindow.error.providers.backupFailed": "无法备份原配置，所以没有做任何修改。",
       "desktop.aiWindow.error.providers.builtInProvider": "内置供应商不能修改。",
@@ -4745,10 +5053,15 @@
       "desktop.aiWindow.error.providers.providerExists": "已有同一 ID 的供应商。",
       "desktop.aiWindow.error.providers.readFailed": "无法读取 Agent 的配置。",
       "desktop.aiWindow.error.providers.restoreFailed": "无法恢复原配置。",
+      "desktop.aiWindow.error.providers.unknownEffort": "这个 Agent 没有这档推理强度。",
+      "desktop.aiWindow.error.providers.unknownModel": "Agent 插件没有列出这个模型。",
       "desktop.aiWindow.error.providers.unknownProfile": "没有这个配置档。",
       "desktop.aiWindow.error.providers.unknownProvider": "没有这个供应商。",
+      "desktop.aiWindow.error.providers.unknownSpeed": "这个 Agent 没有这档速度。",
+      "desktop.aiWindow.error.providers.unsupportedCombination": "这个模型不支持所选的推理强度或速度。请换成它支持的值。",
       "desktop.aiWindow.error.providers.unsupportedOperation": "Agent 插件不支持这项修改。",
       "desktop.aiWindow.error.revisionChanged": "读取后资源库已被修改，重新载入后请再次保存。",
+      "desktop.aiWindow.error.setExists": "资源库里已有这个编号的指令集，请再试一次。",
       "desktop.aiWindow.error.skillExists": "资源库里已有同名 Skill。",
       "desktop.aiWindow.error.skillTooLarge": "Skill 过大：超过 1024 个文件、16 MiB 或 16 层文件夹。",
       "desktop.aiWindow.error.timeout": "请求超时。",
@@ -4824,23 +5137,33 @@
       "desktop.aiWindow.library.installedBy": "由 {provider} 安装",
       "desktop.aiWindow.library.installedByAgent": "由 Agent 安装",
       "desktop.aiWindow.library.instructions": "指令",
-      "desktop.aiWindow.library.instructions.activate": "使用这组指令",
       "desktop.aiWindow.library.instructions.agents": "Agent",
-      "desktop.aiWindow.library.instructions.agentsNote": "每个 Agent 把正在使用的指令写入自己的指令文件",
+      "desktop.aiWindow.library.instructions.agentsNote": "Lithe 只写入每个文件里属于自己的块，其余内容归你",
       "desktop.aiWindow.library.instructions.bar.discard": "放弃",
       "desktop.aiWindow.library.instructions.bar.save": "保存",
       "desktop.aiWindow.library.instructions.bar.saving": "正在保存…",
       "desktop.aiWindow.library.instructions.bar.unsaved": "指令有未保存的修改",
-      "desktop.aiWindow.library.instructions.confirmReplaceText": "{path} 中有不是 Lithe 写入的内容，替换后这些内容会被覆盖。",
-      "desktop.aiWindow.library.instructions.confirmReplaceTitle": "替换 {agent} 的指令？",
+      "desktop.aiWindow.library.instructions.confirmReplaceText": "{path} 中 Lithe 的块被人改过。覆盖会换成资源库的指令，块里原来的内容只保留在备份中。",
+      "desktop.aiWindow.library.instructions.confirmReplaceTitle": "覆盖 {agent} 文件里被改过的块？",
       "desktop.aiWindow.library.instructions.discardText": "指令会恢复为上次保存的内容。",
       "desktop.aiWindow.library.instructions.discardTitle": "放弃未保存的修改？",
       "desktop.aiWindow.library.instructions.emptySet": "还没有内容",
       "desktop.aiWindow.library.instructions.emptyText": "写一份指令，供所有 Agent 共用。",
       "desktop.aiWindow.library.instructions.emptyTitle": "还没有指令集",
       "desktop.aiWindow.library.instructions.follow": "为 {agent} 使用共用指令",
-      "desktop.aiWindow.library.instructions.inUse": "使用中",
-      "desktop.aiWindow.library.instructions.intro": "指令集是每个 Agent 开始工作时读取的文字，同一时间只使用一组。",
+      "desktop.aiWindow.library.instructions.import": "并入资源库",
+      "desktop.aiWindow.library.instructions.import.done": "已把 {agent} 自己的指令并入资源库",
+      "desktop.aiWindow.library.instructions.import.existing": "追加到已有一套",
+      "desktop.aiWindow.library.instructions.import.new": "新建一套",
+      "desktop.aiWindow.library.instructions.import.nothing": "{agent} 的文件里没有你自己的内容",
+      "desktop.aiWindow.library.instructions.import.replaceAction": "覆盖后并入",
+      "desktop.aiWindow.library.instructions.import.replaceText": "{path} 中 Lithe 的块被人改过。并入会用资源库的指令覆盖它，块里原来的内容只保留在备份中。",
+      "desktop.aiWindow.library.instructions.import.replaceTitle": "覆盖 {agent} 文件里被改过的块？",
+      "desktop.aiWindow.library.instructions.import.set": "指令集",
+      "desktop.aiWindow.library.instructions.import.setName": "{agent} 的指令",
+      "desktop.aiWindow.library.instructions.import.text": "{path} 中你自己写的内容会移入资源库，文件里只保留 Lithe 的块。",
+      "desktop.aiWindow.library.instructions.import.title": "把 {agent} 自己的指令并入资源库",
+      "desktop.aiWindow.library.instructions.intro": "指令集是 Agent 开始工作时读取的文字。每组指令有自己的开关，也可以只给部分 Agent；作用于同一个 Agent 的几组指令按顺序拼在一起。",
       "desktop.aiWindow.library.instructions.leaveAction": "放弃并关闭",
       "desktop.aiWindow.library.instructions.leaveText": "没有保存的指令修改会丢失。",
       "desktop.aiWindow.library.instructions.leaveTitle": "关闭并放弃未保存的修改？",
@@ -4849,17 +5172,29 @@
       "desktop.aiWindow.library.instructions.notSaved": "未保存",
       "desktop.aiWindow.library.instructions.note": "按 {shortcut} 保存",
       "desktop.aiWindow.library.instructions.own": "仅给 {agent} 的指令",
+      "desktop.aiWindow.library.instructions.ownLines": "自有内容 {count} 行",
+      "desktop.aiWindow.library.instructions.ownLines.note": "文件里在 Lithe 的块之外还有你自己写的内容。并入资源库后只保留一份，文件里只剩 Lithe 的块。",
       "desktop.aiWindow.library.instructions.ownPlaceholder": "附加在共用指令之后",
       "desktop.aiWindow.library.instructions.removeSet": "删除指令集",
       "desktop.aiWindow.library.instructions.removeSetAsk": "删除这组指令？",
-      "desktop.aiWindow.library.instructions.replace": "替换文件",
+      "desktop.aiWindow.library.instructions.replace": "覆盖",
+      "desktop.aiWindow.library.instructions.scope": "作用的 Agent",
+      "desktop.aiWindow.library.instructions.scope.all": "全部 Agent",
+      "desktop.aiWindow.library.instructions.scope.many": "{count} 个 Agent",
+      "desktop.aiWindow.library.instructions.scope.note": "选择会收到这组指令的 Agent。一个都不选时，所有使用共用指令的 Agent 都会收到。这里只列出有指令文件的 Agent。",
       "desktop.aiWindow.library.instructions.setName": "名称",
       "desktop.aiWindow.library.instructions.setText": "指令内容",
       "desktop.aiWindow.library.instructions.setTextPlaceholder": "用 Markdown 编写指令",
       "desktop.aiWindow.library.instructions.shared": "共用指令",
+      "desktop.aiWindow.library.instructions.sync.failed": "写入失败",
+      "desktop.aiWindow.library.instructions.sync.skipped": "已跳过",
+      "desktop.aiWindow.library.instructions.sync.unchanged": "没有变化",
+      "desktop.aiWindow.library.instructions.sync.written": "已写入",
+      "desktop.aiWindow.library.instructions.synced": "上次保存的写入结果",
+      "desktop.aiWindow.library.instructions.syncedNote": "Lithe 对每个 Agent 文件的处理",
+      "desktop.aiWindow.library.instructions.turnOn": "开启或关闭 {name}",
       "desktop.aiWindow.library.instructions.untitled": "未命名",
-      "desktop.aiWindow.library.instructions.use": "使用 {name}",
-      "desktop.aiWindow.library.instructions.write": "写入文件",
+      "desktop.aiWindow.library.instructions.write": "写入",
       "desktop.aiWindow.library.newSetName": "指令 {number}",
       "desktop.aiWindow.library.noAgents": "没有已安装的 Agent 插件向 Lithe 提供配置。",
       "desktop.aiWindow.library.notGranted": "{agents} 的插件还没有获得修改 Agent 配置的授权，可在插件权限中允许。",
@@ -4880,6 +5215,7 @@
       "desktop.aiWindow.library.problem.hookCommand": "请填写 Hook 要运行的命令。",
       "desktop.aiWindow.library.problem.name": "名称须为 1–128 个字符，首尾不能有空格。",
       "desktop.aiWindow.library.problem.nameTaken": "资源库里已有同名服务器。",
+      "desktop.aiWindow.library.problem.noSet": "请选一个资源库里已有的指令集。",
       "desktop.aiWindow.library.problem.setText": "一组指令最多 256 KiB。",
       "desktop.aiWindow.library.problem.timeout": "请填写 1 到 86400 之间的整数秒。",
       "desktop.aiWindow.library.problem.tooLong": "命令、参数、URL 和匹配条件各最多 4 KiB。",
@@ -4943,11 +5279,16 @@
       "desktop.aiWindow.library.sort.name": "名称",
       "desktop.aiWindow.library.state.absent": "没有文件",
       "desktop.aiWindow.library.state.current": "已是最新",
-      "desktop.aiWindow.library.state.empty": "空文件",
-      "desktop.aiWindow.library.state.other": "有其他内容",
+      "desktop.aiWindow.library.state.edited": "块被改过",
+      "desktop.aiWindow.library.state.edited.note": "Lithe 的块里的内容被人改过。覆盖会换成资源库的指令，原来的内容只保留在备份中。",
+      "desktop.aiWindow.library.state.noBlock": "尚未写入",
+      "desktop.aiWindow.library.state.noBlock.note": "文件里还没有 Lithe 的块。写入会把块加在你自己的内容之后，其他行保持原样。",
+      "desktop.aiWindow.library.state.stale": "需要更新",
+      "desktop.aiWindow.library.state.stale.note": "Lithe 的块比资源库旧，或者文件里有第二个块、多余的标记行。写入会把它更新，你自己的内容保持原样。",
       "desktop.aiWindow.library.state.tooLarge": "文件过大",
+      "desktop.aiWindow.library.state.tooLarge.note": "文件超过 1 MiB，Lithe 不会改动它。",
       "desktop.aiWindow.library.state.unreadable": "无法读取",
-      "desktop.aiWindow.library.state.written": "需要更新",
+      "desktop.aiWindow.library.state.unreadable.note": "Lithe 无法读取这个文件，或者它不是 UTF-8 文本，Lithe 不会改动它。",
       "desktop.aiWindow.library.transport.http": "HTTP",
       "desktop.aiWindow.library.transport.sse": "SSE",
       "desktop.aiWindow.library.transport.stdio": "命令（stdio）",
@@ -5020,10 +5361,11 @@
       "desktop.aiWindow.providers.removeText": "将从 {agent} 的配置文件中移除。",
       "desktop.aiWindow.providers.removeTitle": "移除 {name}？",
       "desktop.aiWindow.providers.restore": "恢复原配置",
-      "desktop.aiWindow.providers.restoreText": "Agent 的指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件，会恢复到 Lithe 第一次修改之前的样子，Lithe 写入的内容都会撤销。",
-      "desktop.aiWindow.providers.restoreTextModified": "Agent 的部分文件在 Lithe 修改之后又被改过。恢复会用原文件替换这些修改（指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件），当前内容会另存一份备份。",
+      "desktop.aiWindow.providers.restoreText": "Agent 的指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件，会恢复到 Lithe 第一次修改之前的样子，Lithe 写入的内容都会撤销。原来使用资源库指令的 Agent 会停止使用，下次保存不会再把它们写回去。",
+      "desktop.aiWindow.providers.restoreTextModified": "Agent 的部分文件在 Lithe 修改之后又被改过。恢复会用原文件替换这些修改（指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件），当前内容会另存一份备份。原来使用资源库指令的 Agent 会停止使用。",
       "desktop.aiWindow.providers.restoreTitle": "恢复 {agent} 的原配置？",
       "desktop.aiWindow.providers.restored": "已恢复 {agent} 的原配置",
+      "desktop.aiWindow.providers.restoredUnfollowed": "它不再使用资源库的指令，需要时请在“资源库 / 指令”里重新打开。",
       "desktop.aiWindow.providers.savedOnly": "已保存，未生效",
       "desktop.aiWindow.providers.savedOnlyHelp": "Lithe 在它保存的列表里留着这个供应商，CLI 配置里现在没有它；把它选为当前供应商就会写进 CLI 配置。",
       "desktop.aiWindow.providers.secretNote": "密钥保存后不会再显示，界面和日志里都不会出现。",

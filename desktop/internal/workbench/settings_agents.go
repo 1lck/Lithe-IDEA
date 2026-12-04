@@ -36,6 +36,8 @@ func (a *App) publishAgentSettings() {
 		Loaded:     v.configured,
 		MCPSearch:  a.settings.AgentSessionsMCPSearch,
 		AlertsMode: settingswindow.NormalizeAgentAlertsMode(a.settings.AgentAlertsMode),
+		// The check is on until the user turns it off, so it needs no setting to start.
+		VersionCheck: !a.settings.AgentVersionCheckOff,
 	}
 	for _, plugin := range v.plugins {
 		if !slices.Contains(plugin.Permissions, agents.PermissionReadSessions) {
@@ -174,6 +176,35 @@ func (s agentSessionSettings) SetMCPSearch(allowed bool) {
 // SetAlertsMode hands the background alert mode choice to the window thread.
 func (s agentSessionSettings) SetAlertsMode(mode string) {
 	s.a.post(func(a *App) { a.setAgentAlertsMode(mode) })
+}
+
+// SetVersionCheck hands the choice of the newest-version check to the window thread.
+func (s agentSessionSettings) SetVersionCheck(on bool) {
+	s.a.post(func(a *App) { a.setAgentVersionCheck(on) })
+}
+
+// setAgentVersionCheck saves whether the AI management window's Agents page asks the agents'
+// plugins for the newest version of each CLI when it opens. A page already open keeps what it
+// read; the next opening follows the choice.
+func (a *App) setAgentVersionCheck(on bool) {
+	if a.settings.AgentVersionCheckOff == !on {
+		return
+	}
+	action := "agents.versionCheck.disable"
+	if on {
+		action = "agents.versionCheck.enable"
+	}
+	a.performed(action, surfaceButton)
+	// Each tab saves the whole of its own settings, so the choice goes to every tab: a later
+	// save from another tab would otherwise write the old value back.
+	for _, tab := range a.everyTab() {
+		tab.settings.AgentVersionCheckOff = !on
+	}
+	if a.agentVersionCheckOff != nil {
+		a.agentVersionCheckOff.Store(!on)
+	}
+	a.saveSettings()
+	a.publishAgentSettings()
 }
 
 // setAgentAlertsMode saves how background Agent conversations alert the user when they wait

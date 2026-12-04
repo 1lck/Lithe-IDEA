@@ -13,6 +13,10 @@ import (
 type statsPage struct {
 	loadState
 	summaries []agents.Summary
+	// limits are the agents' latest allowance, which every answer of agentSessions.stats carries: the
+	// Providers page shows each agent's windows under its head, from the same source as the Usage
+	// page's allowance cards.
+	limits []agents.RateSnapshot
 }
 
 // loadStatsPage reads the requests of the last 30 days grouped by groupBy, and split by splitBy
@@ -27,7 +31,7 @@ func (m *Model) loadStatsPage(s *statsPage, groupBy, splitBy string) {
 	}, func(stats agents.Stats, err error) {
 		s.finish(err)
 		if err == nil {
-			s.summaries = stats.Summaries
+			s.summaries, s.limits = stats.Summaries, stats.RateLimits
 		}
 	})
 }
@@ -35,13 +39,14 @@ func (m *Model) loadStatsPage(s *statsPage, groupBy, splitBy string) {
 // forgetStats drops what s read, and the answer of a read still running: both are of records Core
 // forgot.
 func (s *statsPage) forgetStats() {
-	s.summaries = nil
+	s.summaries, s.limits = nil, nil
 	s.forget()
 }
 
 // loadAgentsPage reads what the Agents page shows: the requests by agent; the library, whose items
-// each agent has on and whose files it keeps; and the agents' providers, with their CLI version,
-// model and account. Each is read unless it is read already.
+// each agent has on and whose files it keeps; the agents' providers, with their model and account; and
+// the agents' CLIs, with their versions. Each is read unless it is read already. Opening the page
+// sends the check for the newest CLI versions once, and reading again only reads what Core keeps.
 func (m *Model) loadAgentsPage(again bool) {
 	if again || (!m.agentsPage.loaded && !m.agentsPage.loading) {
 		m.loadStatsPage(&m.agentsPage, "agent", "")
@@ -51,5 +56,10 @@ func (m *Model) loadAgentsPage(again bool) {
 	}
 	if again || (!m.providers.loaded && !m.providers.loading) {
 		m.readProviders()
+	}
+	if again {
+		m.rereadCLIs()
+	} else {
+		m.syncCLIs()
 	}
 }
