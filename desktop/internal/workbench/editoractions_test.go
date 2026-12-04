@@ -260,6 +260,8 @@ type navActionKernel struct {
 	languageEvents chan core.BackendEvent
 	collectFn      func(json.RawMessage) json.RawMessage
 	collected      json.RawMessage
+	codeLensFn     func(json.RawMessage) json.RawMessage
+	documentLinkFn func(json.RawMessage) json.RawMessage
 	invokeProgress json.RawMessage
 	invokeFn       func(params json.RawMessage) json.RawMessage
 }
@@ -281,7 +283,7 @@ func (k *navActionKernel) WaitBackendEvents(ctx context.Context, session string,
 	k.initialize.Do(func() {
 		initial = []core.BackendEvent{
 			{Type: "stateChanged", State: "ready"},
-			{Type: "functionsChanged", Result: json.RawMessage(`{"functions":["nav.collect","nav.invoke"]}`)},
+			{Type: "functionsChanged", Result: json.RawMessage(`{"functions":["nav.collect","nav.invoke","nav.lens","nav.link"]}`)},
 		}
 	})
 	if initial != nil {
@@ -303,6 +305,16 @@ func (k *navActionKernel) InvokePluginFunctionInContext(ctx context.Context, _, 
 		result = k.collected
 		if k.collectFn != nil {
 			result = k.collectFn(argument)
+		}
+	case "nav.lens":
+		result = json.RawMessage(`[]`)
+		if k.codeLensFn != nil {
+			result = k.codeLensFn(argument)
+		}
+	case "nav.link":
+		result = json.RawMessage(`[]`)
+		if k.documentLinkFn != nil {
+			result = k.documentLinkFn(argument)
 		}
 	case "nav.invoke":
 		if k.invokeProgress != nil {
@@ -373,7 +385,7 @@ func editorActionFixture(t *testing.T, collected json.RawMessage, invokeFn func(
 		"schemaVersion":0,"id":"dev.lithe.test.nav","displayName":"Nav fixture",
 		"version":"1.0.0","pluginAPIVersion":0,"requires":{"backend":0},
 		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
-		"permissions":["backend.launch","editor.actions","documents.read","tests.start"],
+		"permissions":["backend.launch","editor.actions","editor.providers","documents.read","tests.start"],
 		"activationEvents":["onWorkspaceOpen"],
 		"backend":{"launch":{"kind":"packaged","path":"fixture.exe"}}
 	}`
@@ -563,6 +575,132 @@ func TestEditorActionsUsePublicDocumentIdentity(t *testing.T) {
 	h.app.clearEditorActions(d)
 	h.app.runCurrentFileEditorAction(p, d, titleActionRun, nil)
 	checkInvocation("toolbar", "")
+}
+
+func TestEditorProvidersAndOutsidePathUsePublicDocumentIdentity(t *testing.T) {
+	const filename = "Main.java"
+	const text = "class Main {}\n"
+	lensArgs := make(chan json.RawMessage, 1)
+	linkArgs := make(chan json.RawMessage, 1)
+	collectArgs := make(chan json.RawMessage, 2)
+	h, kernel := openNavActionHarness(t, json.RawMessage(`{"actions":[]}`), nil)
+	kernel.collectFn = func(argument json.RawMessage) json.RawMessage {
+		select {
+		case collectArgs <- argument:
+		default:
+		}
+		return json.RawMessage(`{"actions":[]}`)
+	}
+	kernel.codeLensFn = func(argument json.RawMessage) json.RawMessage {
+		select {
+		case lensArgs <- argument:
+		default:
+		}
+		return json.RawMessage(`[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":5}},"command":{"title":"Run Main","command":"nav.invoke","arguments":[{"source":"lens"}]}}]`)
+	}
+	kernel.documentLinkFn = func(argument json.RawMessage) json.RawMessage {
+		select {
+		case linkArgs <- argument:
+		default:
+		}
+		return json.RawMessage(`[]`)
+	}
+
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{filename: text})
+	outsideDir := t.TempDir()
+	outsidePath := filepath.Join(outsideDir, "Outside.java")
+	if err := os.WriteFile(outsidePath, []byte("class Outside {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, filepath.Join(root, filename))
+	h.app.openFile(p, outsidePath)
+	h.settle()
+	d := documentNamed(p, filename)
+	outside := documentNamed(p, "Outside.java")
+	if d == nil || outside == nil {
+		t.Fatal("test documents were not opened")
+	}
+
+	registerFixtureEditorActions(t, h, kernel, p)
+	h.settle()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	workspace := h.app.plugins.Contexts.Open(p.root)
+	backend, err := h.app.plugins.Host.EnsureBackend(ctx, navFixturePluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: navFixturePluginID, SessionID: backend.Session.ID})
+	providerReg, err := json.Marshal(map[string]any{
+		"context":  workspace.ContextRef,
+		"id":       "nav-providers",
+		"selector": map[string]any{"fileExtensions": []string{"java"}},
+		"providers": map[string]any{
+			"codeLens":     map[string]any{"function": "nav.lens"},
+			"documentLink": map[string]any{"function": "nav.link"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, failure := h.app.plugins.HostServices.Respond(caller, pluginhost.MethodPrefix+"editor/registerProviders", providerReg); failure != nil {
+		t.Fatalf("registerProviders failed: %+v", failure)
+	}
+	t.Cleanup(func() {
+		for _, doc := range []*document{d, outside} {
+			if doc.actionTimer != nil {
+				doc.actionTimer.Stop()
+			}
+		}
+	})
+
+	h.app.collectEditorActions(p, d)
+	h.await("codeLens and documentLink called", func() bool {
+		return len(lensArgs) > 0 && len(linkArgs) > 0 && len(collectArgs) > 0
+	})
+	<-collectArgs
+
+	window := pluginWorkbench{app: h.app}
+	for name, ch := range map[string]chan json.RawMessage{"codeLens": lensArgs, "documentLink": linkArgs} {
+		var payload struct {
+			Document struct {
+				DocumentID string `json:"documentID"`
+				Version    int    `json:"version"`
+			} `json:"document"`
+		}
+		if err := json.Unmarshal(<-ch, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Document.DocumentID != documentPublicID(d) {
+			t.Errorf("%s received documentID %q, want %q", name, payload.Document.DocumentID, documentPublicID(d))
+		}
+		snapshot, content, err := callOnWindow2(h, name+" snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
+			return window.Snapshot(ctx, p.root, payload.Document.DocumentID, 1024)
+		})
+		if err != nil || content != text || payload.Document.Version != snapshot.Version {
+			t.Errorf("%s snapshot(%q) = (%+v, %q, %v), want text %q at version %d",
+				name, payload.Document.DocumentID, snapshot, content, err, text, payload.Document.Version)
+		}
+	}
+
+	h.app.collectEditorActions(p, outside)
+	h.await("outside CollectEditorActions", func() bool { return len(collectArgs) > 0 })
+	var outsideReq struct {
+		Document struct {
+			DocumentID string  `json:"documentID"`
+			Path       *string `json:"path"`
+		} `json:"document"`
+	}
+	if err := json.Unmarshal(<-collectArgs, &outsideReq); err != nil {
+		t.Fatal(err)
+	}
+	if outsideReq.Document.DocumentID != documentPublicID(outside) || outsideReq.Document.Path != nil {
+		t.Errorf("outside CollectEditorActions received %+v, want documentID=%q and path=nil",
+			outsideReq.Document, documentPublicID(outside))
+	}
 }
 
 func findGutterIconCell(t *testing.T, d *document, lineIndex, wantSlot int) gfx.Rect {

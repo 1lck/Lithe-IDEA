@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -104,7 +103,7 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 	if d == nil {
 		t.Fatal("source was not opened")
 	}
-	docID = strconv.Itoa(d.id)
+	docID = documentPublicID(d)
 	ref = h.app.plugins.Contexts.Open(root).ContextRef
 	installCollectedNavActions(t, h, kernel, p, d)
 	cell := findGutterIconCell(t, d, 1, 0)

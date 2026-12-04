@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -115,17 +114,17 @@ func (a *App) collectEditorActions(p *project, d *document) {
 	}
 	data, _ := d.view.Text()
 	d.actionCollection++
-	text, version, id, path, root, language := string(data), d.view.Revision(), strconv.Itoa(d.id), d.path, p.root, d.languageID
+	text, version, path, root, language := string(data), d.view.Revision(), d.path, p.root, d.languageID
 	plugins := a.plugins
 	documentID := documentPublicID(d)
 	snapshot := editorActionSnapshot{documentID: d.id, version: version, collection: d.actionCollection}
 	a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
 		actions, err := plugins.CollectEditorActions(ctx, root, path, documentID, version, text)
 		// Code lenses come from the provider of the same document, as actions do, and join them.
-		lenses, lensErr := plugins.PluginCodeLenses(ctx, root, path, language, id, version)
+		lenses, lensErr := plugins.PluginCodeLenses(ctx, root, path, language, documentID, version)
 		actions = append(actions, lenses...)
 		// Document links come from the same document's providers and are shown on hover.
-		links, linkErr := plugins.PluginDocumentLinks(ctx, root, path, language, id, version)
+		links, linkErr := plugins.PluginDocumentLinks(ctx, root, path, language, documentID, version)
 		err = errors.Join(err, lensErr, linkErr)
 		return func(a *App) { a.presentEditorActions(p, snapshot, actions, links, err) }
 	})
