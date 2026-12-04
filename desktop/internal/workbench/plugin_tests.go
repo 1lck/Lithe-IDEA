@@ -151,7 +151,7 @@ func (a *App) completePluginTest(p *project, outcome string) {
 			for _, id := range docs {
 				d := p.publicDocument(id)
 				if d == nil {
-					// Editor actions use the numeric document handle supplied during collection.
+					// Accept numeric handles from older editor action collectors.
 					if n, err := strconv.Atoi(id); err == nil {
 						d = p.docs.find(n)
 					}

@@ -83,7 +83,7 @@ func exerciseRunnerMarkers(t *testing.T, build func(Options) *harness, capture f
 		}
 		return json.RawMessage(`{}`)
 	})
-	kernel.collectFn = func() json.RawMessage {
+	kernel.collectFn = func(json.RawMessage) json.RawMessage {
 		return json.RawMessage(fmt.Sprintf(`{"actions":[{"id":"case","range":{"start":{"line":2,"column":1},"end":{"line":2,"column":9}},"title":"Run adds item","icon":%q,"invoke":{"functionID":"nav.invoke","params":{}}},{"id":"neighbor","range":{"start":{"line":3,"column":1},"end":{"line":3,"column":9}},"title":"Run empty cart","icon":"test-skipped","invoke":{"functionID":"nav.invoke","params":{}}}]}`, marker.Load().(string)))
 	}
 	kernel.invokeProgress = json.RawMessage(`{"message":"检查 café"}`)

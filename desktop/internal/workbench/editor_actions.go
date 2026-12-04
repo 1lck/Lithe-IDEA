@@ -117,9 +117,10 @@ func (a *App) collectEditorActions(p *project, d *document) {
 	d.actionCollection++
 	text, version, id, path, root, language := string(data), d.view.Revision(), strconv.Itoa(d.id), d.path, p.root, d.languageID
 	plugins := a.plugins
+	documentID := documentPublicID(d)
 	snapshot := editorActionSnapshot{documentID: d.id, version: version, collection: d.actionCollection}
 	a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
-		actions, err := plugins.CollectEditorActions(ctx, root, path, id, version, text)
+		actions, err := plugins.CollectEditorActions(ctx, root, path, documentID, version, text)
 		// Code lenses come from the provider of the same document, as actions do, and join them.
 		lenses, lensErr := plugins.PluginCodeLenses(ctx, root, path, language, id, version)
 		actions = append(actions, lenses...)
@@ -574,9 +575,9 @@ func (a *App) runCurrentFileEditorAction(p *project, d *document, mode titleActi
 		path, revision := d.path, d.view.Revision()
 		data, _ := d.view.Text()
 		text := string(data)
-		id := strconv.Itoa(d.id)
+		documentID := documentPublicID(d)
 		a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
-			actions, err := plugins.CollectEditorActions(ctx, p.root, path, id, revision, text)
+			actions, err := plugins.CollectEditorActions(ctx, p.root, path, documentID, revision, text)
 			return func(a *App) {
 				p.runConfigs.findingEntrypoint = false
 				if p.selectedDocument(p.docs.group) != d || d.path != path || d.view.Revision() != revision {

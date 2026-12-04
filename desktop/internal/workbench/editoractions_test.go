@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -259,7 +258,7 @@ type navActionKernel struct {
 	readyOnce      sync.Once
 	replies        chan core.BackendEvent
 	languageEvents chan core.BackendEvent
-	collectFn      func() json.RawMessage
+	collectFn      func(json.RawMessage) json.RawMessage
 	collected      json.RawMessage
 	invokeProgress json.RawMessage
 	invokeFn       func(params json.RawMessage) json.RawMessage
@@ -303,7 +302,7 @@ func (k *navActionKernel) InvokePluginFunctionInContext(ctx context.Context, _, 
 	case "nav.collect":
 		result = k.collected
 		if k.collectFn != nil {
-			result = k.collectFn()
+			result = k.collectFn(argument)
 		}
 	case "nav.invoke":
 		if k.invokeProgress != nil {
@@ -402,7 +401,7 @@ func navActionFixtureURI(t *testing.T, path string) string {
 	return uri
 }
 
-func installCollectedNavActions(t *testing.T, h *harness, kernel *navActionKernel, p *project, d *document) {
+func registerFixtureEditorActions(t *testing.T, h *harness, kernel *navActionKernel, p *project) {
 	t.Helper()
 	if err := h.app.plugins.Manager.SetEnabled(navFixturePluginID, true); err != nil {
 		t.Fatal(err)
@@ -432,8 +431,15 @@ func installCollectedNavActions(t *testing.T, h *harness, kernel *navActionKerne
 	if _, failure := h.app.plugins.HostServices.Respond(caller, pluginhost.MethodPrefix+"editor/registerActions", registration); failure != nil {
 		t.Fatalf("registerActions failed: %+v", failure)
 	}
+}
+
+func installCollectedNavActions(t *testing.T, h *harness, kernel *navActionKernel, p *project, d *document) {
+	t.Helper()
+	registerFixtureEditorActions(t, h, kernel, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
 	text, _ := d.view.Text()
-	actions, err := h.app.plugins.CollectEditorActions(ctx, p.root, d.path, strconv.Itoa(d.id), d.view.Revision(), string(text))
+	actions, err := h.app.plugins.CollectEditorActions(ctx, p.root, d.path, documentPublicID(d), d.view.Revision(), string(text))
 	if err != nil {
 		t.Fatalf("CollectEditorActions: %v", err)
 	}
@@ -454,6 +460,109 @@ func installCollectedNavActions(t *testing.T, h *harness, kernel *navActionKerne
 		}
 	})
 	h.settle()
+}
+
+func TestEditorActionsUsePublicDocumentIdentity(t *testing.T) {
+	const filename = "src with spaces/Main.java"
+	const text = "class Main {}\n"
+	collected := make(chan json.RawMessage, 1)
+	invoked := make(chan json.RawMessage, 1)
+	h, kernel := openNavActionHarness(t, json.RawMessage(`{
+		"actions": [{
+			"id": "run",
+			"range": {"start":{"line":1,"column":1},"end":{"line":1,"column":6}},
+			"title": "Run",
+			"icon": "run",
+			"invoke": {"functionID":"nav.invoke"},
+			"alternatives": [{"id":"debug","title":"Debug","icon":"debug","invoke":{"functionID":"nav.invoke"}}]
+		}]
+	}`), func(argument json.RawMessage) json.RawMessage {
+		select {
+		case invoked <- argument:
+		default:
+		}
+		return json.RawMessage(`{}`)
+	})
+	kernel.collectFn = func(argument json.RawMessage) json.RawMessage {
+		select {
+		case collected <- argument:
+		default:
+		}
+		return kernel.collected
+	}
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{filename: text})
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, filepath.Join(root, filepath.FromSlash(filename)))
+	h.settle()
+	d := documentNamed(p, "Main.java")
+	if d == nil {
+		t.Fatal("source document was not opened")
+	}
+
+	registerFixtureEditorActions(t, h, kernel, p)
+	h.settle()
+	if d.actionTimer != nil {
+		d.actionTimer.Stop()
+	}
+	t.Cleanup(func() {
+		if d.actionTimer != nil {
+			d.actionTimer.Stop()
+		}
+	})
+	checkInvocation := func(entry, alternative string) {
+		t.Helper()
+		h.await(entry+" invokes the plugin", func() bool { return len(invoked) > 0 })
+		var click struct {
+			DocumentID      string `json:"documentID"`
+			ExpectedVersion int    `json:"expectedVersion"`
+			AlternativeID   string `json:"alternativeID"`
+		}
+		if err := json.Unmarshal(<-invoked, &click); err != nil {
+			t.Fatal(err)
+		}
+		if click.AlternativeID != alternative {
+			t.Errorf("%s invoked alternative %q, want %q", entry, click.AlternativeID, alternative)
+		}
+		window := pluginWorkbench{app: h.app}
+		snapshot, content, err := callOnWindow2(h, entry+" document snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
+			return window.Snapshot(ctx, p.root, click.DocumentID, 1024)
+		})
+		if err != nil || content != text || click.ExpectedVersion != snapshot.Version {
+			t.Errorf("%s could not read the invoked document %q at version %d: snapshot=%+v, content=%q, err=%v",
+				entry, click.DocumentID, click.ExpectedVersion, snapshot, content, err)
+		}
+		var collection struct {
+			Document struct {
+				DocumentID string `json:"documentID"`
+				Version    int    `json:"version"`
+				Path       string `json:"path"`
+			} `json:"document"`
+			Text string `json:"text"`
+		}
+		select {
+		case argument := <-collected:
+			if err := json.Unmarshal(argument, &collection); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatalf("%s invoked the plugin without collecting actions", entry)
+		}
+		if collection.Document.Path != filename || collection.Document.DocumentID != click.DocumentID ||
+			collection.Document.Version != click.ExpectedVersion || collection.Text != text {
+			t.Errorf("%s collector received %+v, want workspace path %q and the same document, version and text as the click",
+				entry, collection, filename)
+		}
+	}
+
+	h.app.collectEditorActions(p, d)
+	h.await("gutter action", func() bool { return len(d.actions) == 1 })
+	h.app.runEditorAction(p, d, d.actions[0], 0)
+	checkInvocation("gutter", "debug")
+	h.app.clearEditorActions(d)
+	h.app.runCurrentFileEditorAction(p, d, titleActionRun, nil)
+	checkInvocation("toolbar", "")
 }
 
 func findGutterIconCell(t *testing.T, d *document, lineIndex, wantSlot int) gfx.Rect {
