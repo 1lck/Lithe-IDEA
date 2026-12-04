@@ -265,16 +265,22 @@ func TestAFailedEditOfAHookPutsItBackIntoItsAgents(t *testing.T) {
 	}
 }
 
-// foundSource answers the library with the found hooks Core groups, in place of the fake's own
-// grouping.
+// foundSource answers the library with the found servers and hooks Core groups, in place of the
+// fake's own grouping, for each one that is not nil.
 type foundSource struct {
 	*fakeSource
-	hooks []agents.FoundHook
+	servers []agents.FoundServer
+	hooks   []agents.FoundHook
 }
 
 func (s *foundSource) ReadLibrary(ctx context.Context, query agents.LibraryQuery) (agents.LibraryView, error) {
 	view, err := s.fakeSource.ReadLibrary(ctx, query)
-	view.Found.Hooks = s.hooks
+	if s.servers != nil {
+		view.Found.MCPServers = s.servers
+	}
+	if s.hooks != nil {
+		view.Found.Hooks = s.hooks
+	}
 	return view, err
 }
 

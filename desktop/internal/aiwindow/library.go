@@ -1102,43 +1102,33 @@ func (m *Model) removeServers(names []string, action string) {
 	})
 }
 
-// bringServer copies a server an agent has into the library.
-func (m *Model) bringServer(found agents.AgentServer) {
-	m.bringServers([]agents.AgentServer{found}, "aiWindow.library.mcpServers.bringIn")
+// bringServer copies the agent's server of name into the library, values included.
+func (m *Model) bringServer(agent, name string) {
+	m.bringServers([]serverSource{{agent, name}}, "aiWindow.library.mcpServers.bringIn")
 }
 
-// bringServers copies the servers agents have into the library, which one save does for all of
-// them. A name the library already holds is left out. action is what the host's log records.
-func (m *Model) bringServers(found []agents.AgentServer, action string) {
+// bringServers has Core copy the agents' servers into the library, values included, one after the
+// other: each import names the revision the one before it left, and the first failure stops the
+// rest. action is what the host's log records.
+func (m *Model) bringServers(found []serverSource, action string) {
 	l := &m.library
-	library := l.savedLibrary()
-	taken := make(map[string]bool, len(library.MCPServers))
-	for _, server := range library.MCPServers {
-		taken[server.Name] = true
+	if len(found) == 0 {
+		return
 	}
-	var items []string
+	items := []string{tabBusyKey(libraryServers)}
 	for _, server := range found {
-		if taken[server.Name] {
-			continue
-		}
-		taken[server.Name] = true
-		items = append(items, "server:"+server.Name)
-		library.MCPServers = append(library.MCPServers, agents.LibraryServer{
-			Name: server.Name, Transport: server.Transport, Command: server.Command, Args: server.Args, URL: server.URL,
-		})
+		items = append(items, "server:"+server.name)
 	}
-	if len(items) == 0 {
-		return
-	}
-	if len(library.MCPServers) > maxLibraryItems {
-		l.notice = "agentLibrary.invalidLibrary"
-		return
-	}
-	items = append(items, tabBusyKey(libraryServers))
 	revision := l.view.Revision
-	m.change("agentLibrary.save", items, func(ctx context.Context, source Source) error {
-		_, err := source.SaveLibrary(ctx, revision, library)
-		return err
+	m.change("agentLibrary.apply", items, func(ctx context.Context, source Source) error {
+		for _, server := range found {
+			imported, err := source.ImportItem(ctx, server.agent, "mcpServers", server.name, revision)
+			if err != nil {
+				return err
+			}
+			revision = imported.Revision
+		}
+		return nil
 	}, func(err error) {
 		if err == nil {
 			m.record(action)

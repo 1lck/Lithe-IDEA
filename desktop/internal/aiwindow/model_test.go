@@ -909,10 +909,15 @@ func TestLibraryRemoveAndBringInServers(t *testing.T) {
 		t.Fatalf("saved servers = %+v", servers)
 	}
 
-	beta, _ := m.library.libraryAgent(betaKey)
-	m.bringServer(beta.MCPServers[1])
+	// Core copies the agent's server into the library, values included, at the revision the save
+	// before it left.
+	m.bringServer(betaKey, "notes")
 	settle(t, m)
-	servers := source.saves[1].library.MCPServers
+	wantChanges(t, source,
+		appliedChange{alphaKey, agents.LibraryChange{Category: "mcpServers", Op: "remove", Name: "docs-search"}},
+		appliedChange{betaKey, agents.LibraryChange{Category: "mcpServers", Op: "import", Name: "notes", Revision: "rev-2"}},
+	)
+	servers := source.library.Library.MCPServers
 	if len(servers) != 2 || servers[1].Name != "notes" || servers[1].Command != "notes-mcp" || !reflect.DeepEqual(servers[1].Args, []string{"--read-only"}) {
 		t.Fatalf("brought in = %+v", servers)
 	}

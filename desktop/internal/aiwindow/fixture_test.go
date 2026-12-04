@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -244,6 +245,56 @@ func testPortableHookEvents() []agents.PortableHookEvent {
 	}
 }
 
+// foundServersOf groups the servers view's agents hold outside the library as Core's found does:
+// by name, the copies that differ in transport, command, arguments, URL or the names of their
+// variables as distinct versions. A group whose name the library holds is not importable; any
+// other imports from the agent of its first copy that is the user's own, or else its first.
+func foundServersOf(view agents.LibraryView) []agents.FoundServer {
+	var groups []agents.FoundServer
+	at := map[string]int{}
+	versions := map[string][]string{}
+	inLibrary, fromUser := map[string]bool{}, map[string]bool{}
+	for _, server := range view.Library.MCPServers {
+		inLibrary[server.Name] = true
+	}
+	for _, agent := range view.Agents {
+		for index, server := range agent.MCPServers {
+			if server.InLibrary {
+				continue
+			}
+			i, ok := at[server.Name]
+			if !ok {
+				i = len(groups)
+				at[server.Name] = i
+				group := agents.FoundServer{Name: server.Name, InLibrary: inLibrary[server.Name]}
+				switch {
+				case group.InLibrary:
+					group.Reason = "agentLibrary.serverExists"
+				case len(view.Library.MCPServers) >= maxLibraryItems:
+					group.Reason = "agentLibrary.libraryFull"
+				default:
+					group.Importable = true
+				}
+				groups = append(groups, group)
+			}
+			group := &groups[i]
+			version := strings.Join([]string{server.Transport, server.Command, strings.Join(server.Args, "\x00"), server.URL,
+				strings.Join(server.EnvironmentNames, "\x00"), strings.Join(server.HeaderNames, "\x00")}, "\x01")
+			variant := slices.Index(versions[server.Name], version)
+			if variant < 0 {
+				variant = len(versions[server.Name])
+				versions[server.Name] = append(versions[server.Name], version)
+			}
+			group.Variants = len(versions[server.Name])
+			group.Copies = append(group.Copies, agents.FoundServerCopy{Agent: agent.Agent, Index: index, Variant: variant, DiffersFromLibrary: group.InLibrary})
+			if user := server.Origin == agents.OriginUser; group.Importable && (group.ImportFrom == "" || user && !fromUser[server.Name]) {
+				group.ImportFrom, fromUser[server.Name] = agent.Agent, user
+			}
+		}
+	}
+	return groups
+}
+
 // foundHooksOf groups the hooks view's agents run outside the library as Core's found does: by
 // event, matcher, command and timeout in the library's terms, a copy that is a portable event
 // under it, each group importable while the library has room.
@@ -380,6 +431,7 @@ type fakeSource struct {
 	modelReplaced *agents.ProvidersReplaced
 	changes       []appliedChange
 	imports       []agents.SkillImport
+	itemImports   int
 	removedSkills []string
 	// libraryQueries are the filters of the library's reads, in order.
 	libraryQueries []agents.LibraryQuery
@@ -579,6 +631,7 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 		}
 		view.States.MCPServers = servers
 	}
+	view.Found.MCPServers = foundServersOf(view)
 	view.Found.Hooks = foundHooksOf(view)
 	if query.Filtered() {
 		view.Matches = libraryMatches(view, query)
@@ -864,6 +917,55 @@ func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents
 		})
 	}
 	return true, nil
+}
+
+// ImportItem copies the agent's server name into the library as Core does: it refuses a stale
+// revision, a name the library holds and a server the agent does not hold, and answers the
+// library's next revision. The agent's copy is the library's server then, which the next read shows.
+func (f *fakeSource) ImportItem(_ context.Context, agent, category, name, revision string) (agents.ItemImported, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changes = append(f.changes, appliedChange{agent, agents.LibraryChange{Category: category, Op: "import", Name: name, Revision: revision}})
+	if err := f.failure("ImportItem"); err != nil {
+		return agents.ItemImported{}, err
+	}
+	if revision != f.library.Revision {
+		return agents.ItemImported{}, refusal("agentLibrary.revisionChanged")
+	}
+	for _, server := range f.library.Library.MCPServers {
+		if server.Name == name {
+			return agents.ItemImported{}, refusal("agentLibrary.serverExists")
+		}
+	}
+	if len(f.library.Library.MCPServers) >= maxLibraryItems {
+		return agents.ItemImported{}, refusal("agentLibrary.libraryFull")
+	}
+	held := libraryAgentOf(&f.library, agent)
+	if held == nil {
+		return agents.ItemImported{}, refusal("agentLibrary.notInAgent")
+	}
+	at := slices.IndexFunc(held.MCPServers, func(server agents.AgentServer) bool { return server.Name == name })
+	if at < 0 {
+		return agents.ItemImported{}, refusal("agentLibrary.notInAgent")
+	}
+	copied := held.MCPServers[at]
+	f.library.Library.MCPServers = append(slices.Clone(f.library.Library.MCPServers), agents.LibraryServer{
+		Name: copied.Name, Transport: copied.Transport, Command: copied.Command, Args: copied.Args, URL: copied.URL,
+	})
+	held.MCPServers = slices.Clone(held.MCPServers)
+	held.MCPServers[at].InLibrary = true
+	states := map[string]string{}
+	for _, other := range f.library.Agents {
+		states[other.Agent] = agents.ItemOff
+	}
+	states[agent] = agents.ItemOn
+	if f.library.States.MCPServers == nil {
+		f.library.States.MCPServers = map[string]map[string]string{}
+	}
+	f.library.States.MCPServers[name] = states
+	f.itemImports++
+	f.library.Revision = fmt.Sprintf("rev-import-%d", f.itemImports)
+	return agents.ItemImported{Changed: true, Revision: f.library.Revision}, nil
 }
 
 // ImportInstructions moves the user's own text out of the agent's file as Core does: it refuses a

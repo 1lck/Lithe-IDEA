@@ -295,8 +295,9 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"git.worktreesCount":                                 true, // worktree_messages.go: count == 1 -> git.worktreeCount
 
 		// Library batch bar: the removal titles have a singular key for one selected item; the
-		// copies tag is only shown for more than one copy.
+		// copies tag is only shown for more than one copy, the versions tag for more than one version.
 		"desktop.aiWindow.library.found.copies":                   true,
+		"desktop.aiWindow.library.found.variants":                 true,
 		"desktop.aiWindow.library.hooks.confirmRemoveManyTitle":   true,
 		"desktop.aiWindow.library.servers.confirmRemoveManyTitle": true,
 		"desktop.aiWindow.library.skills.confirmRemoveManyTitle":  true,
