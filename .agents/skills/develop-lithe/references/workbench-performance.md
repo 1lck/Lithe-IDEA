@@ -19,7 +19,7 @@
 | `BenchmarkWorkbenchOutputAppend/64KiB` | 同上，一次收到 64 KiB | 同上 |
 | `BenchmarkWorkbenchOutputScroll/wheel` | 在已满的控制台上滚动一步并画一帧 | 4000 行 |
 | `BenchmarkWorkbenchAgentStream/delta` | Agent 回复的一个片段到达并画一帧 | 对话已有 10、400 轮 |
-| `BenchmarkWorkbenchType/plain`、`/breakpoint` | 在经窗口打开的文件里按一次键并画一帧；后者的文件里有一个断点 | 100 KiB、10 MiB |
+| `BenchmarkWorkbenchType/plain`、`/breakpoint`、`/breakpointBelow`、`/breakpointEnd` | 在经窗口打开的文件里按一次键并画一帧。后三项的文件里有一个断点，分别在输入行上方、下方 10 行和文件最后一行 | 100 KiB、10 MiB |
 
 基线测不到以下内容，涉及它们的结论必须另行在打包后的应用上测量，并在 PR 说明中标明：
 
