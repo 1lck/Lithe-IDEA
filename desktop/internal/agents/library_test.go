@@ -368,24 +368,29 @@ func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
 		t.Fatalf("saved again = %v", got)
 	}
 
-	// A renamed server keeps its fields and names the name it had; the host's own fields are the
-	// edit's, so a cleared one stays cleared.
+	// The host edits every field of a server but its switch, its paused agents and what it does not
+	// know of: an edit gives them all, so a field it leaves out is cleared, and the switch and the
+	// paused agents stay. A renamed server names the name it had, so Core keeps its values.
 	docs := library.MCPServers[0]
-	renamed := docs.Edit(LibraryServer{Name: "search", Transport: "stdio", Command: "docs", Args: []string{"--fast"}})
-	want := `{"name":"search","renamedFrom":"docs","transport":"stdio","command":"docs","args":["--fast"],"environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20}`
+	renamed := docs.Edit(LibraryServer{Name: "search", Transport: "stdio", Command: "docs", Args: []string{"--fast"},
+		Environment: []ServerVariable{{Name: "DOCS_TOKEN", ValueSet: true}}, Note: "Searches the docs"})
+	want := `{"name":"search","renamedFrom":"docs","transport":"stdio","command":"docs","args":["--fast"],"environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"]}`
 	if got := encoded(t, renamed); !reflect.DeepEqual(got, valueOf(t, want)) {
 		t.Fatalf("renamed = %v", got)
 	}
-	// A server that moves to http drops the environment, which only stdio takes, and one that moves
-	// to stdio drops the headers.
-	moved := docs.Edit(LibraryServer{Name: "docs", Transport: "http", URL: "https://example.test/docs"})
-	want = `{"name":"docs","transport":"http","url":"https://example.test/docs","note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20}`
+	// A new value goes as the value, without valueSet.
+	value := "secret"
+	moved := library.MCPServers[1].Edit(LibraryServer{Name: "remote", Transport: "http", URL: "https://example.test/mcp",
+		Headers: []ServerVariable{{Name: "Authorization", Value: &value}}, CallTimeoutSeconds: 30})
+	want = `{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","value":"secret"}],"callTimeoutSeconds":30}`
 	if got := encoded(t, moved); !reflect.DeepEqual(got, valueOf(t, want)) {
-		t.Fatalf("moved to http = %v", got)
+		t.Fatalf("new header value = %v", got)
 	}
-	moved = library.MCPServers[1].Edit(LibraryServer{Name: "remote", Transport: "stdio", Command: "remote"})
-	if got := encoded(t, moved); !reflect.DeepEqual(got, valueOf(t, `{"name":"remote","transport":"stdio","command":"remote"}`)) {
-		t.Fatalf("moved to stdio = %v", got)
+	if !docs.Off() || library.MCPServers[1].Off() || docs.ValuesMissing() {
+		t.Fatalf("off = %v, %v; values missing = %v", docs.Off(), library.MCPServers[1].Off(), docs.ValuesMissing())
+	}
+	if !(LibraryServer{Transport: "http", Headers: []ServerVariable{{Name: "Authorization"}}}).ValuesMissing() {
+		t.Fatal("a header without a value is not missing its value")
 	}
 	// The edits change copies: the library still holds what it read.
 	if got := encoded(t, library); !reflect.DeepEqual(got, valueOf(t, read)) {

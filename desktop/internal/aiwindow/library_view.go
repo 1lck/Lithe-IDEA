@@ -41,6 +41,9 @@ const (
 	// dialogWidth is the width of the server and hook dialogs, confirmWidth of a confirmation.
 	dialogWidth  = 520
 	confirmWidth = 420
+	// serverDialogBodyHeight is the most the server dialog's fields take before they scroll, so its
+	// title and buttons fit the window at its smallest height.
+	serverDialogBodyHeight = 380
 	// eventsWidth is the widest a row of the hook dialog's event names grows.
 	eventsWidth = 470
 )
@@ -267,6 +270,18 @@ func (w *window) problemText(key string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.timeout")
 	case "desktop.aiWindow.library.problem.noSet":
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.noSet")
+	case "desktop.aiWindow.library.problem.variableName":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variableName")
+	case "desktop.aiWindow.library.problem.variableTaken":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variableTaken")
+	case "desktop.aiWindow.library.problem.variables":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variables")
+	case "desktop.aiWindow.library.problem.variableValue":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.variableValue")
+	case "desktop.aiWindow.library.problem.note":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.note")
+	case "desktop.aiWindow.library.problem.disabledTools":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.disabledTools")
 	}
 	return ""
 }
@@ -352,7 +367,60 @@ func (w *window) chipTip(category itemCategory, agent agents.LibraryAgent, state
 	case category == categoryHooks:
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.hookUnsupported", map[string]string{"agent": name}), false
 	}
-	return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverUnsupported", map[string]string{"agent": name}), false
+	return w.serverBlockedTip(name, reason), false
+}
+
+// serverBlockedTip says why the library's server cannot go into an agent, by the reason Core gives.
+func (w *window) serverBlockedTip(agent, reason string) string {
+	switch reason {
+	case "agentLibrary.transportUnsupported":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverTransport", map[string]string{"agent": agent})
+	case "agentLibrary.fieldUnsupported":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverField", map[string]string{"agent": agent})
+	case "agentLibrary.valueMissing":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverValueMissing", map[string]string{"agent": agent})
+	case "agentLibrary.serverOff":
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverOff", map[string]string{"agent": agent})
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverUnsupported", map[string]string{"agent": agent})
+}
+
+// serverChipTip is an agent's switch on a server's row: what chipTip says, why a server of the
+// name the agent holds cannot be replaced, and the fields of the server the agent does not keep.
+func (w *window) serverChipTip(agent agents.LibraryAgent, state string, detail agents.ItemDetail) (string, bool) {
+	tip, usable := w.chipTip(categoryServers, agent, state, detail.Reason)
+	if state == agents.ItemConflict && detail.Reason != "" {
+		tip, usable = w.serverBlockedTip(w.libraryName(agent), detail.Reason), false
+	}
+	if len(detail.UnsupportedFields) > 0 && agent.ReadError == "" {
+		tip += "\n" + i18n.SharedFormat(w.lang, "desktop.aiWindow.library.chip.serverFieldsLeft", map[string]string{"fields": w.serverFieldNames(detail.UnsupportedFields)})
+	}
+	return tip, usable
+}
+
+// serverFieldNames names the server fields of a plugin's configuration.mcpServers.fields, in their
+// order; a field Lithe has no words for is named as Core gives it.
+func (w *window) serverFieldNames(fields []string) string {
+	names := make([]string, 0, len(fields))
+	for _, field := range fields {
+		switch field {
+		case "environment":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesEnvironment"))
+		case "headers":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesHeaders"))
+		case "enabled":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.fieldEnabled"))
+		case "disabledTools":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledTools"))
+		case "startupTimeout":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeout"))
+		case "callTimeout":
+			names = append(names, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeout"))
+		default:
+			names = append(names, field)
+		}
+	}
+	return strings.Join(names, i18n.Shared(w.lang, "desktop.aiWindow.library.separator"))
 }
 
 // MCP servers.
@@ -415,9 +483,27 @@ func (w *window) serverRow(c ui.C, server agents.LibraryServer) {
 		open := w.itemOpen(c.Part("open"), name)
 		open.Children(func() {
 			w.itemGlyph(c, serverIcon(server.Transport))
-			w.itemText(c, name, func() { w.rowTag(c, w.transportName(server.Transport), tagFaint) },
-				w.serverLine(server.Transport, server.Command, server.Args, server.URL), true)
+			// The user's note says what the server is for better than its command line does.
+			sub, mono := w.serverLine(server.Transport, server.Command, server.Args, server.URL), true
+			if server.Note != "" {
+				sub, mono = firstLine(server.Note), false
+			}
+			w.itemText(c, name, func() {
+				w.rowTag(c, w.transportName(server.Transport), tagFaint)
+				if server.Off() {
+					w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.off"), tagFaint)
+				}
+				if server.ValuesMissing() {
+					w.tipTag(c.Part("missing"), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissing"),
+						i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissingInLibrary"), tagWarn)
+				}
+			}, sub, mono)
 		})
+		on := !server.Off()
+		switchLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.switch", map[string]string{"name": name})
+		if w.toggle(c.Part("switch"), &on, switchLabel, l.busy(item)) {
+			c.After(func() { w.model.switchServer(name, on) })
+		}
 		w.chips(c.Part("agents"), categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
 			w.serverChip(name, agent, state)
 		})
@@ -1375,7 +1461,9 @@ func (w *window) serverDialog(c ui.C) {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.editTitle")
 	}
 	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
+		// A server has more fields than a dialog of the window's smallest height shows: they scroll
+		// under the title, and the buttons stay in view.
+		ui.Scroll(c.Part("body")).Scrollbars().FillWidth().MaxHeight(serverDialogBodyHeight).PadRight(10).Gap(12).Children(func() {
 			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.name")
 			w.field(c, nameLabel, func() {
 				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.namePlaceholder")).FillWidth().Mono()
@@ -1389,14 +1477,15 @@ func (w *window) serverDialog(c ui.C) {
 					c.After(func() { d.transport = picked })
 				}
 			})
-			if serverTransports[d.transport] == "stdio" {
+			stdio := serverTransports[d.transport] == "stdio"
+			if stdio {
 				commandLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.command")
 				w.field(c, commandLabel, func() {
 					ui.TextField(c.Part("command"), &d.command, commandLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.commandPlaceholder")).FillWidth().Mono()
 				})
 				argsLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.args")
 				w.field(c, argsLabel, func() {
-					ui.TextArea(c.Part("args"), &d.args, argsLabel, "").FillWidth().Height(90).FontSize(12.5)
+					ui.TextArea(c.Part("args"), &d.args, argsLabel, "").FillWidth().Height(64).FontSize(12.5)
 				})
 			} else {
 				urlLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.url")
@@ -1404,10 +1493,34 @@ func (w *window) serverDialog(c ui.C) {
 					ui.TextField(c.Part("url"), &d.url, urlLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.urlPlaceholder")).FillWidth().Mono()
 				})
 			}
+			w.variablesField(c.Part("variables"), d, !stdio)
+			noteLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.note")
+			w.field(c, noteLabel, func() {
+				ui.TextArea(c.Part("note"), &d.note, noteLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.notePlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			})
+			toolsLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledTools")
+			w.helpField(c, toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsHelp"), func() {
+				ui.TextArea(c.Part("disabledTools"), &d.disabledTools, toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsPlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			})
+			ui.Row(c).FillWidth().Gap(12).Children(func() {
+				startupLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeout")
+				callLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeout")
+				placeholder := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.timeoutPlaceholder")
+				ui.Column(c.Part("startup")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					w.helpField(c, startupLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeoutHelp"), func() {
+						ui.TextField(c.Part("startupTimeout"), &d.startupTimeout, startupLabel, placeholder).FillWidth()
+					})
+				})
+				ui.Column(c.Part("call")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					w.helpField(c, callLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeoutHelp"), func() {
+						ui.TextField(c.Part("callTimeout"), &d.callTimeout, callLabel, placeholder).FillWidth()
+					})
+				})
+			})
 			if d.editing == "" {
 				w.giveField(c.Part("give"))
 			}
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.secretsNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
+			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
 			if d.problem != "" {
 				ui.Wrap(c, w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
 			}
@@ -1427,6 +1540,50 @@ func (w *window) serverDialog(c ui.C) {
 		}
 		if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
 			c.After(w.model.saveServer)
+		}
+	})
+}
+
+// variablesField edits the environment variables of a stdio server, or the headers of an http or
+// sse one: a name and a value on each line. The value is typed as a password and never shown; a
+// variable whose value the library holds says so in its blank field, which keeps the value.
+func (w *window) variablesField(c ui.C, d *serverDialog, header bool) {
+	p := &w.pal
+	label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesEnvironment")
+	add := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.addVariable")
+	namePlaceholder := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variableName")
+	if header {
+		label = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesHeaders")
+		add = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.addHeader")
+		namePlaceholder = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headerName")
+	}
+	variables := d.variables()
+	ui.Column(c).FillWidth().Gap(5).Children(func() {
+		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2).Grow(1)
+			if w.textButton(c.Part("add"), add, icons.Plus, buttonGhost, len(*variables) >= maxServerVariables) {
+				c.After(func() { *variables = append(*variables, variableDraft{}) })
+			}
+		})
+		if len(*variables) == 0 {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.noVariables")).FontSize(12).Color(p.faint)
+			return
+		}
+		for i := range *variables {
+			variable := &(*variables)[i]
+			ui.Row(c.KeyInt(i)).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				ui.TextField(c.Part("name"), &variable.name, namePlaceholder, namePlaceholder).Width(170).Shrink(0).Mono()
+				valueLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variableValue")
+				placeholder := valueLabel
+				if d.held[heldKey(header, strings.TrimSpace(variable.name))] {
+					placeholder = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valueKept")
+				}
+				ui.TextField(c.Part("value"), &variable.value, valueLabel, placeholder).Secure().Grow(1).MinWidth(0)
+				at := i
+				if w.iconButton(c.Part("remove"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.removeVariable"), false) {
+					c.After(func() { *variables = slices.Delete(*variables, at, at+1) })
+				}
+			})
 		}
 	})
 }

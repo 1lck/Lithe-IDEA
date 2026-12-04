@@ -105,3 +105,32 @@ func addPortableHook(source *fakeSource) {
 		}
 	}
 }
+
+// addServerFields gives the servers of the library of three agents the fields beyond their command
+// and URL: docs-search a variable whose value the library holds, a note, a disabled tool and a
+// startup timeout, which Beta does not keep; issue-tracker a header without a value, so no agent
+// takes it; web-fetch switched off, which Alpha keeps and Beta, taken out and paused, and Gamma
+// cannot.
+func addServerFields(source *fakeSource) {
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	view := &source.library
+	off := false
+	servers := slices.Clone(view.Library.MCPServers)
+	servers[0].Environment = []agents.ServerVariable{{Name: "DOCS_TOKEN", ValueSet: true}}
+	servers[0].Note = "Searches the team docs and the API reference"
+	servers[0].DisabledTools = []string{"write_page"}
+	servers[0].StartupTimeoutSeconds = 20
+	servers[1].Headers = []agents.ServerVariable{{Name: "Authorization"}}
+	servers[2].Enabled, servers[2].PausedAgents = &off, []string{betaKey}
+	view.Library.MCPServers = servers
+	view.States.MCPServers["issue-tracker"] = map[string]string{alphaKey: agents.ItemUnsupported, betaKey: agents.ItemConflict, gammaKey: agents.ItemUnsupported}
+	view.States.MCPServers["web-fetch"] = map[string]string{alphaKey: agents.ItemOn, betaKey: agents.ItemUnsupported, gammaKey: agents.ItemUnsupported}
+	view.StateDetails.MCPServers = map[string]map[string]agents.ItemDetail{
+		"docs-search": {betaKey: {UnsupportedFields: []string{"disabledTools", "startupTimeout"}}},
+		"issue-tracker": {
+			alphaKey: {Reason: "agentLibrary.valueMissing"}, betaKey: {Reason: "agentLibrary.valueMissing"}, gammaKey: {Reason: "agentLibrary.valueMissing"},
+		},
+		"web-fetch": {betaKey: {Reason: "agentLibrary.serverOff"}, gammaKey: {Reason: "agentLibrary.serverOff"}},
+	}
+}

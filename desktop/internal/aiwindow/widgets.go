@@ -442,6 +442,20 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.fileTooLarge")
 	case "agentLibrary.writeFailed":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.writeFailed")
+	case "agentLibrary.transportUnsupported":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.transportUnsupported")
+	case "agentLibrary.fieldUnsupported":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.fieldUnsupported")
+	case "agentLibrary.valueMissing":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.valueMissing")
+	case "agentLibrary.serverOff":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.serverOff")
+	case "agentLibrary.serverExists":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.serverExists")
+	case "agentLibrary.libraryFull":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.libraryFull")
+	case "agentLibrary.libraryTooLarge":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.libraryTooLarge")
 	case agents.CodeInvalidVersionQuery:
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.invalidVersionQuery")
 	case agents.CodeUserActionRequired:
