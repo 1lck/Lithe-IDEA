@@ -70,6 +70,9 @@ func usageScenarios() []pageScenario {
 				}
 			}
 		}},
+		{id: "usage-session-jump", page: PageUsage, captured: true, setUp: func(m *Model) {
+			m.showSession(sessionRef{alphaKey, "a-1"}, testHome+"/work/atlas")
+		}},
 		{id: "usage-sessions-filtered", page: PageUsage, captured: true, setUp: func(m *Model) {
 			richUsage(m)
 			m.showUsageTab(usageSessions)

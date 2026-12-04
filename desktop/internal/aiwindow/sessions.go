@@ -130,7 +130,8 @@ func (m *Model) reloadSessions() {
 		}
 		s.list = list
 		s.folders = folders(list)
-		if first {
+		// A jump from Usage may already have opened the requested folder while the list loaded.
+		if first && s.open == nil {
 			m.openLatestFolder()
 		}
 		for cwd, folder := range s.open {
