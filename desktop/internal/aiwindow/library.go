@@ -94,6 +94,11 @@ type libraryModel struct {
 	hook      hookDialog
 	importing importDialog
 	confirm   confirmDialog
+	// newSkill makes a library skill, skillEdit edits one's SKILL.md, and sources is what the
+	// check of the folders skills were copied from found.
+	newSkill  skillDialog
+	skillEdit skillEditor
+	sources   skillSources
 }
 
 // writtenToast is the toast of a change that waits for the next read of the library, which says
@@ -322,6 +327,9 @@ func (l *libraryModel) libraryAgent(key string) (agents.LibraryAgent, bool) {
 // showLibraryTab switches the Library page to tab.
 func (m *Model) showLibraryTab(tab libraryTab) {
 	m.library.tab = tab
+	if tab == librarySkills {
+		m.recheckSkillSources()
+	}
 }
 
 // libraryFilter is what the user asked the item tabs to show: the text typed in the search field
@@ -437,6 +445,9 @@ func (m *Model) loadLibrary() {
 			}
 		}
 		m.showLibraryToasts(err == nil)
+		if err == nil {
+			m.checkSkillSourcesIfShown()
+		}
 	})
 }
 

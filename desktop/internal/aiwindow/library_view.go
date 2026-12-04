@@ -1114,11 +1114,7 @@ func (w *window) skillsTab(c ui.C) {
 	l := &w.model.library
 	skills := l.view.Skills
 	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.intro"))
-	add := func() {
-		if w.textButton(c.Part("import"), i18n.Shared(w.lang, "desktop.aiWindow.library.skills.import"), icons.FolderInput, buttonAction, l.busy("skills")) {
-			c.After(w.model.chooseSkill)
-		}
-	}
+	add := func() { w.skillsActions(c) }
 	if len(skills) == 0 {
 		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyText"), add)
@@ -1126,6 +1122,9 @@ func (w *window) skillsTab(c ui.C) {
 		shown := l.shownSkills()
 		w.libraryFilterBar(c)
 		w.itemsHead(c, librarySkills, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(skills), l.filtered()), add)
+		if l.sources.err != "" {
+			w.errorBanner(c.Part("sourcesError"), l.sources.err, w.model.recheckSkillSources)
+		}
 		if len(shown) == 0 {
 			w.noMatches(c)
 		} else {
@@ -1144,29 +1143,48 @@ func (w *window) skillsTab(c ui.C) {
 	w.foundSkills(c)
 }
 
-// skillRow is a library skill's row: its name and description, its agents' switches, which link
-// it into the agents' skills or unlink it, and the bin that deletes it, which shows while the
+// skillRow is a library skill's row: a click on it or its pencil edits its SKILL.md, its agents'
+// switches link it into the agents' skills or unlink it, and the bin deletes it. A skill copied
+// from a folder says so, and what the check of the folder found: a folder that changed offers to
+// copy the skill again, as does a copy edited in the library since. The buttons show while the
 // pointer or the keyboard is on the row.
 func (w *window) skillRow(c ui.C, skill agents.LibrarySkill) {
 	l := &w.model.library
 	name := skill.Name
 	item := "skill:" + name
+	check, checked := l.sources.checked[name]
+	reinstall := skill.Source != nil && checked && (check.State == agents.SkillSourceChanged || check.State == agents.SkillSourceUnchanged && check.Edited)
 	row := hoverRow(c, ui.Row(c).FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
 	row.Children(func() {
 		w.pickBox(c, librarySkills, name, name, false)
-		w.itemGlyph(c, icons.Sparkles)
-		description := skill.Description
-		if description == "" {
-			description = i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")
-		}
-		w.itemText(c, name, nil, description, false)
+		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.skills.edit", map[string]string{"name": name})
+		open := w.itemOpen(c.Part("open"), label)
+		open.Children(func() {
+			w.itemGlyph(c, icons.Sparkles)
+			description := skill.Description
+			if description == "" {
+				description = i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")
+			}
+			w.itemText(c, name, func() { w.skillSourceTags(c.Part("source"), skill) }, description, false)
+		})
 		w.chips(c.Part("agents"), categorySkills, name, item, skill.Agents, func(agent, state string) {
 			w.model.toggleSkill(name, agent, state)
 		})
-		var remove ui.Box
+		var edit, again, remove ui.Box
 		reveal(c.Part("actions"), row).Children(func() {
+			if reinstall {
+				again = w.rowButton(c.Part("reinstall"), icons.RefreshCw, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reinstall"), l.busy(item))
+			}
+			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
 			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
 		})
+		if open.Clicked() || edit.Clicked() {
+			c.After(func() { w.model.openSkill(name) })
+		}
+		if reinstall && again.Clicked() {
+			edited := check.Edited
+			c.After(func() { w.model.askReinstallSkill(name, edited) })
+		}
 		if remove.Clicked() {
 			on := w.agentLabels(agentsWith(skill.Agents, agents.ItemOn))
 			c.After(func() {
@@ -1453,6 +1471,12 @@ func (w *window) libraryOverlays(c ui.C) {
 	}
 	if l.importing.open {
 		w.importDialog(c.Part("import"))
+	}
+	if l.newSkill.open {
+		w.newSkillDialog(c.Part("newSkill"))
+	}
+	if l.skillEdit.open {
+		w.skillEditorDialog(c.Part("skillEdit"))
 	}
 	if l.confirm.open {
 		w.confirmDialog(c.Part("confirm"))

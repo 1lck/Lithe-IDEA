@@ -263,6 +263,39 @@ func pageScenarios() []pageScenario {
 			m.loadLibrary()
 		}},
 		{id: "library-skills", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(librarySkills) }},
+		// Skills copied from folders: release-notes' folder changed, triage's is gone and its copy
+		// was edited; the dialog that makes a skill; the editor of a SKILL.md, then the same editor
+		// once the file changed outside Lithe; and the question before an edited copy goes.
+		{id: "skills-sources", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			withSkillSources(m)
+			m.showLibraryTab(librarySkills)
+			m.loadLibrary()
+		}},
+		{id: "skills-new", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySkills)
+			m.openNewSkill()
+			m.library.newSkill.name, m.library.newSkill.description = "changelog", "Writes the changelog of a release from the merged changes"
+			m.library.newSkill.body = "# Changelog\n\nGroup the changes by area, one line each."
+		}},
+		{id: "skills-edit", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			withSkillSources(m)
+			m.showLibraryTab(librarySkills)
+			m.loadLibrary()
+			m.openSkill("release-notes")
+		}},
+		{id: "skills-edit-changed", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(librarySkills)
+			m.openSkill("triage")
+			m.wait()
+			m.library.skillEdit.text += "Close duplicates.\n"
+			m.library.skillEdit.problem = "agentLibrary.revisionChanged"
+		}},
+		{id: "skills-reinstall-confirm", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			withSkillSources(m)
+			m.showLibraryTab(librarySkills)
+			m.loadLibrary()
+			m.askReinstallSkill("triage", true)
+		}},
 		{id: "library-hooks", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryHooks) }},
 		{id: "library-hook-dialog", page: PageLibrary, setUp: func(m *Model) {
 			m.showLibraryTab(libraryHooks)
