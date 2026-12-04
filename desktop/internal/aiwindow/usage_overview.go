@@ -168,8 +168,8 @@ type overviewContent struct {
 	compactions   uint64
 	// unpriced is how many requests have no price, which the cost leaves out.
 	unpriced uint64
-	// speeds rank the models by median output speed over the same requests, once Core answered them;
-	// speedsOK says it did.
+	// speeds rank the models by median output speed over the same requests, which Core answers with
+	// the Overview's snapshot; speedsOK says it did.
 	speeds   []agents.SpeedRank
 	speedsOK bool
 	// projects and sessionRanks are the folders the requests ran in and the sessions they belong to,
@@ -180,6 +180,9 @@ type overviewContent struct {
 	sessionRanks []agents.Summary
 	titles       map[sessionRef]agents.RecordedSession
 	ranksOK      bool
+	// perSession are Core's figures per session over the same requests, read with the folders; nil
+	// until then.
+	perSession *agents.SessionFigures
 }
 
 // rank is the position of the group in the list, or -1.
@@ -420,8 +423,8 @@ func buildOverview(answer agents.Stats, from, until int64, hourly bool, split us
 	return content
 }
 
-// loadOverview reads the totals, groups and chart from one Core snapshot, and then the models'
-// speeds of the same requests.
+// loadOverview reads the totals, groups, chart and the models' speeds from one Core snapshot, and
+// then the folders and sessions ranked under the chart.
 func (m *Model) loadOverview() {
 	u := &m.usage
 	o := &u.overview
@@ -433,6 +436,7 @@ func (m *Model) loadOverview() {
 	hourly := m.hourly(now)
 	plain := m.plainOverview()
 	query := overviewQuery(from, until, now, hourly, filter, split, nil)
+	query.Overview.Speeds = true
 	source := m.opts.Source
 	o.begin()
 	load(m, &o.seq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
@@ -444,34 +448,13 @@ func (m *Model) loadOverview() {
 			return
 		}
 		content := buildOverview(answer, from, until, hourly, split, now, offset, u.excludeCache)
+		content.speeds, content.speedsOK = answer.Speeds, true
 		o.overviewContent = content
 		o.version++
 		if plain {
 			m.cache.overview.put(period, now, content)
 		}
-		m.loadSpeeds(o.version, from, until, now, filter, plain, period)
 		m.loadRanks(o.version, from, until, now, filter, plain, period)
-	})
-}
-
-// loadSpeeds reads the models' median output speed over the requests the filter keeps. Core answers
-// it with every read that is not an overview snapshot, so it is a read of its own, after the
-// overview's; it is dropped when the overview shown is not the one it follows.
-func (m *Model) loadSpeeds(version uint32, from, until int64, now time.Time, filter usageFilter, plain bool, period usagePeriod) {
-	o := &m.usage.overview
-	query := agents.StatsQuery{GroupBy: "all", SinceMs: from, UntilMs: until, UTCOffsetSeconds: usageOffset(until, now)}
-	filter.applyStats(&query)
-	source := m.opts.Source
-	load(m, &o.speedSeq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
-		return source.Stats(ctx, query)
-	}, func(answer agents.Stats, err error) {
-		if err != nil || o.version != version {
-			return
-		}
-		o.speeds, o.speedsOK = answer.Speeds, true
-		if plain {
-			m.cache.overview.put(period, o.at, o.overviewContent)
-		}
 	})
 }
 

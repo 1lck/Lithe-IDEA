@@ -3,7 +3,6 @@ package aiwindow
 import (
 	"context"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -12,13 +11,14 @@ import (
 // maxRankRows is how many rows a ranking card of the Overview shows.
 const maxRankRows = 5
 
-// ranksAnswer is what the cards that rank the folders and the sessions read in one go: Core's sums by
-// folder and by session over the requests the page shows, and the sessions the list records over the
-// stretch, for the titles and folders of the sessions the sums name.
+// ranksAnswer is what the cards under the chart read in one go: Core's sums by folder and by session
+// over the requests the page shows, its figures per session of the same requests, and the sessions
+// the list records over the stretch, for the titles and folders of the sessions the sums name.
 type ranksAnswer struct {
-	projects []agents.Summary
-	sessions []agents.Summary
-	list     agents.SessionList
+	projects   []agents.Summary
+	sessions   []agents.Summary
+	perSession *agents.SessionFigures
+	list       agents.SessionList
 }
 
 // tokensOf is the tokens a summary counts as the page counts them: with the cache's, or without.
@@ -68,13 +68,15 @@ func rankSessions(rows []agents.Summary, excludeCache bool) []agents.Summary {
 }
 
 // loadRanks reads the folders and the sessions that used the most over the requests the filter keeps
-// in the stretch of the overview shown. Core sums them with every grouping but returns every group,
-// so the cards rank what comes back and show the first few. It is a read of its own, after the
-// overview's, and is dropped when the overview shown is not the one it follows.
+// in the stretch of the overview shown, and the figures per session of the same requests, which come
+// with the folders' sums. Core sums them with every grouping but returns every group, so the cards
+// rank what comes back and show the first few. It is a read of its own, after the overview's, and is
+// dropped when the overview shown is not the one it follows.
 func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filter usageFilter, plain bool, period usagePeriod) {
 	o := &m.usage.overview
 	offset := usageOffset(until, now)
-	projects := agents.StatsQuery{GroupBy: "cwd", SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset}
+	projects := agents.StatsQuery{GroupBy: "cwd", SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset,
+		Sessions: &agents.SessionsQuery{}}
 	sessions := agents.StatsQuery{GroupBy: "session", SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset}
 	filter.applyStats(&projects)
 	filter.applyStats(&sessions)
@@ -86,7 +88,7 @@ func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filt
 		if err != nil {
 			return answer, err
 		}
-		answer.projects = stats.Summaries
+		answer.projects, answer.perSession = stats.Summaries, stats.Sessions
 		if stats, err = source.Stats(ctx, sessions); err != nil {
 			return answer, err
 		}
@@ -100,6 +102,7 @@ func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filt
 		excludeCache := m.usage.excludeCache
 		o.projects = rankProjects(answer.projects, excludeCache)
 		o.sessionRanks = rankSessions(answer.sessions, excludeCache)
+		o.perSession = answer.perSession
 		o.titles = make(map[sessionRef]agents.RecordedSession, len(answer.list.Sessions))
 		for _, session := range answer.list.Sessions {
 			o.titles[sessionRef{session.Agent, session.SessionID}] = session
@@ -112,27 +115,24 @@ func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filt
 }
 
 // toggleProject narrows the page to the requests that ran in a folder, or takes the narrowing off
-// when the page is narrowed to it already. Core has no filter by folder, but its search keeps the
-// requests whose directory holds the words of the text, so the folder's path is searched for: the
-// search field shows the path, and a folder that holds the path as a part of another keeps those
-// requests too.
+// when the page is narrowed to it already. Core compares the folder as the whole path, so a folder
+// inside it is not kept.
 func (m *Model) toggleProject(cwd string) {
-	u := &m.usage
 	if cwd == "" {
 		return
 	}
-	text := cwd
-	if strings.TrimSpace(u.filter.search) == cwd {
-		text = ""
+	filter := m.usage.filter
+	if filter.cwd == cwd {
+		filter.cwd = ""
+	} else {
+		filter.cwd = cwd
 	}
-	u.searchText, u.searchTyped = text, text
-	u.searchSeq++
-	m.applySearch(text)
+	m.setFilter(filter)
 }
 
-// projectOpen says the page is narrowed to the folder by its path.
+// projectOpen says the page is narrowed to the folder.
 func (u *usageModel) projectOpen(cwd string) bool {
-	return cwd != "" && strings.TrimSpace(u.filter.search) == cwd
+	return cwd != "" && u.filter.cwd == cwd
 }
 
 // showSession shows a session on the Sessions page through that page's own entries: its agent,

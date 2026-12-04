@@ -250,22 +250,25 @@ func TestUsageReasoningCardIsThereOnlyWithData(t *testing.T) {
 	}
 }
 
-// The models' speeds are Core's ranking over the same requests the page shows: a read of their own
-// that follows the overview, with the filter and the stretch of the page, and shown only for the answer
-// it was read with.
-func TestUsageModelSpeedsAreCoresRankingOfTheSameRequests(t *testing.T) {
+// The models' speeds are Core's ranking over the same requests the page shows: the overview's own
+// snapshot asks for them, with the filter and the stretch of the page, so no read of their own follows
+// it.
+func TestUsageModelSpeedsComeWithTheOverviewSnapshot(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
 	o := &m.usage.overview
 	if !o.speedsOK || len(o.speeds) == 0 {
 		t.Fatalf("no speeds on the overview: %+v", o.speeds)
 	}
-	if len(source.speedQueries) != 1 {
-		t.Fatalf("%d speed reads after one overview read", len(source.speedQueries))
+	for _, query := range source.overviewReads() {
+		if query.GroupBy == "all" {
+			t.Fatalf("a read of its own for the speeds: %+v", query)
+		}
 	}
-	query := source.speedQueries[0]
-	if query.GroupBy != "all" || query.Overview != nil || query.SinceMs != since(period7d, testNow) {
-		t.Fatalf("speed query = %+v", query)
+	reads := source.overviewReads()
+	query := reads[len(reads)-1]
+	if query.Overview == nil || !query.Overview.Speeds || query.SinceMs != since(period7d, testNow) {
+		t.Fatalf("overview query = %+v", query)
 	}
 	for i := 1; i < len(o.speeds); i++ {
 		if o.speeds[i].MedianTokensPerSecond > o.speeds[i-1].MedianTokensPerSecond {
@@ -275,46 +278,16 @@ func TestUsageModelSpeedsAreCoresRankingOfTheSameRequests(t *testing.T) {
 
 	m.setFilter(usageFilter{models: []string{"test-model-small"}, outcome: outcomeSucceeded})
 	settle(t, m)
-	query = source.speedQueries[len(source.speedQueries)-1]
-	if !reflect.DeepEqual(query.Models, []string{"test-model-small"}) || query.Failed == nil || *query.Failed {
-		t.Fatalf("speed query under the filter = %+v", query)
-	}
 	if o := m.usage.overview; len(o.speeds) != 1 || o.speeds[0].Model != "test-model-small" {
 		t.Fatalf("speeds under the filter = %+v", o.speeds)
 	}
 
-	// A change of period while a read is on its way drops the answer of the old one: the speeds shown are
-	// those of the stretch the overview shows.
-	hold := make(chan struct{})
-	source.mu.Lock()
-	source.hold["Stats"] = hold
-	source.mu.Unlock()
-	m.setPeriod(periodToday)
-	m.setFilter(usageFilter{})
-	close(hold)
+	// The Requests tab sums the same snapshot without the speeds, which it does not show.
+	m.showUsageTab(usageRequests)
 	settle(t, m)
-	if o := m.usage.overview; !o.speedsOK || len(o.speeds) == 0 {
-		t.Fatalf("speeds after the period changed = %+v", o.speeds)
-	}
-	if o := m.usage.overview; o.since != since(periodToday, testNow) {
-		t.Fatalf("overview since %d", o.since)
-	}
-}
-
-// A read of the speeds that fails leaves the overview as it is: no ranking, no failure banner.
-func TestUsageSpeedsThatFailLeaveTheOverviewAlone(t *testing.T) {
-	source := newFakeSource()
-	m, log := startedModel(t, source, PageUsage)
-	source.mu.Lock()
-	source.fail["Stats"] = refusal("agentSessions.failed")
-	source.mu.Unlock()
-	m.loadSpeeds(m.usage.overview.version, 0, 0, testNow, usageFilter{}, false, period7d)
-	settle(t, m)
-	if o := m.usage.overview; o.err != "" || !o.answered {
-		t.Fatalf("overview after a failed speed read: %+v", o.loadState)
-	}
-	if len(log.failures) == 0 {
-		t.Fatal("the failed read was not logged")
+	reads = source.overviewReads()
+	if query := reads[len(reads)-1]; query.Overview == nil || query.Overview.Speeds {
+		t.Fatalf("requests tab query = %+v", query)
 	}
 }
 
@@ -323,10 +296,10 @@ func TestUsageSpeedsThatFailLeaveTheOverviewAlone(t *testing.T) {
 func TestUsageTokensWithoutTheCache(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
-	reads := len(source.statsQueries) + len(source.speedQueries)
+	reads := len(source.statsQueries) + len(source.rankQueries)
 	o := m.usage.overview
 	m.setExcludeCache(true)
-	if len(source.statsQueries)+len(source.speedQueries) != reads {
+	if len(source.statsQueries)+len(source.rankQueries) != reads {
 		t.Fatal("changing the basis read again")
 	}
 	u := &m.usage

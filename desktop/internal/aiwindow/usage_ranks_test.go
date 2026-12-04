@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
 )
 
 // summaryOf is a summary for the ranking tests: tokens in all, and a cost when priced.
@@ -187,9 +189,10 @@ func TestOverviewRanksOfAnOldOverviewAreDropped(t *testing.T) {
 	}
 }
 
-// A click on a folder narrows the page to the requests that ran in it by searching for its path, and
-// the same click again shows them all.
-func TestToggleProjectNarrowsBySearchingForTheFolder(t *testing.T) {
+// A click on a folder narrows the page to the requests that ran in it through Core's folder filter,
+// which every read of the page carries and the search field does not show, and the same click again
+// shows them all.
+func TestToggleProjectNarrowsByTheFolder(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
 	u := &m.usage
@@ -199,26 +202,73 @@ func TestToggleProjectNarrowsBySearchingForTheFolder(t *testing.T) {
 
 	m.toggleProject(cwd)
 	settle(t, m)
-	want, _ := countCalls(from, 0, func(row agents.CallRow) bool { return strings.Contains(row.Cwd, cwd) })
-	if u.filter.search != cwd || u.searchText != cwd || !u.projectOpen(cwd) || u.overview.calls != want || want == 0 || want >= every {
-		t.Fatalf("search %q, text %q, open %v, %d requests (want %d of %d)", u.filter.search, u.searchText, u.projectOpen(cwd), u.overview.calls, want, every)
+	want, _ := countCalls(from, 0, func(row agents.CallRow) bool { return row.Cwd == cwd })
+	if u.filter.cwd != cwd || u.filter.search != "" || u.searchText != "" || !u.projectOpen(cwd) || u.overview.calls != want || want == 0 || want >= every {
+		t.Fatalf("folder %q, search %q, open %v, %d requests (want %d of %d)", u.filter.cwd, u.filter.search, u.projectOpen(cwd), u.overview.calls, want, every)
+	}
+	reads := source.overviewReads()
+	if last := reads[len(reads)-1]; !reflect.DeepEqual(last.Cwds, []string{cwd}) || last.Search != "" {
+		t.Fatalf("overview query under the folder = %+v", last)
+	}
+	if last := source.rankQueries[len(source.rankQueries)-1]; !reflect.DeepEqual(last.Cwds, []string{cwd}) {
+		t.Fatalf("the folder did not reach the folders' read: %+v", last)
 	}
 	if u.projectOpen(testHome + "/work/beacon") {
 		t.Fatal("another folder is shown as the one the page is narrowed to")
 	}
+	if u.filter.count() != 1 {
+		t.Fatalf("the folder counts as %d parts of the filter", u.filter.count())
+	}
 
 	m.toggleProject(cwd)
 	settle(t, m)
-	if u.filter.search != "" || u.searchText != "" || u.projectOpen(cwd) || u.overview.calls != every {
-		t.Fatalf("a second click left search %q and %d requests (want %d)", u.filter.search, u.overview.calls, every)
+	if u.filter.cwd != "" || u.projectOpen(cwd) || u.overview.calls != every {
+		t.Fatalf("a second click left folder %q and %d requests (want %d)", u.filter.cwd, u.overview.calls, every)
+	}
+
+	// Clearing the filters takes the folder off too.
+	m.toggleProject(cwd)
+	settle(t, m)
+	m.clearFilters()
+	settle(t, m)
+	if u.filter.cwd != "" || u.overview.calls != every {
+		t.Fatalf("clearing the filters left folder %q", u.filter.cwd)
 	}
 
 	// Requests that ran in no folder have none to narrow to.
-	reads := len(source.overviewReads())
+	count := len(source.overviewReads())
 	m.toggleProject("")
 	settle(t, m)
-	if u.filter.search != "" || len(source.overviewReads()) != reads {
-		t.Fatalf("a click on no folder changed the page: search %q, %d reads", u.filter.search, len(source.overviewReads())-reads)
+	if u.filter.cwd != "" || len(source.overviewReads()) != count {
+		t.Fatalf("a click on no folder changed the page: folder %q, %d reads", u.filter.cwd, len(source.overviewReads())-count)
+	}
+}
+
+// The figures per session come with the folders' read, over the same requests the page shows, and
+// follow its filter.
+func TestOverviewFiguresPerSessionFollowThePage(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageUsage)
+	o := &m.usage.overview
+	from := since(period7d, testNow)
+	sessions := map[sessionRef]bool{}
+	for _, row := range testCalls() {
+		if row.Call.StartedAtMs >= from {
+			sessions[sessionRef{row.Agent, row.Call.SessionID}] = true
+		}
+	}
+	last := source.rankQueries[len(source.rankQueries)-1]
+	if last.Sessions == nil || last.Sessions.Top != 0 {
+		t.Fatalf("the folders' read did not ask for the figures per session: %+v", last)
+	}
+	if o.perSession == nil || o.perSession.Count != uint64(len(sessions)) || o.perSession.Calls == nil || o.perSession.Calls.Max < o.perSession.Calls.P50 {
+		t.Fatalf("figures per session = %+v, want %d sessions", o.perSession, len(sessions))
+	}
+
+	m.setFilter(usageFilter{providers: []string{"second-provider"}})
+	settle(t, m)
+	if o.perSession == nil || o.perSession.Count != 1 {
+		t.Fatalf("figures per session under the filter = %+v", o.perSession)
 	}
 }
 
@@ -250,5 +300,60 @@ func TestShowSessionLocatesItOnTheSessionsPage(t *testing.T) {
 	settle(t, m)
 	if s.detail == nil || s.detail.id != "a-4" || s.open[""] != nil {
 		t.Fatalf("detail %+v, folder of none open %v", s.detail, s.open[""] != nil)
+	}
+}
+
+// paintsText says the driver's last frame paints a text that holds part.
+func paintsText(driver *app.Driver, part string) bool {
+	for _, painted := range driver.Snapshot().Texts {
+		if strings.Contains(painted.Value, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// The Overview shows what Core counts apart: the cancelled requests beside the failed ones, the tool
+// calls the responses asked for, the folder the page is narrowed to as a chip that takes it off, and
+// the card of figures per session.
+func TestOverviewShowsCancelledToolCallsFolderAndPerSession(t *testing.T) {
+	w, driver, _ := paintedWindow(t, PageUsage)
+	paint(t, driver)
+	o := &w.model.usage.overview
+	if o.total.CancelledCalls != 1 || o.total.ToolUses == 0 {
+		t.Fatalf("total = %d cancelled, %d tool calls", o.total.CancelledCalls, o.total.ToolUses)
+	}
+	lang := i18n.English
+	if !paintsText(driver, "1 cancelled") {
+		t.Fatal("the requests card does not count the cancelled request")
+	}
+	if countTexts(driver, strings.ToUpper(i18n.Shared(lang, "desktop.aiWindow.usage.toolUses"))) != 1 || !paintsText(driver, count(o.total.ToolUses)) {
+		t.Fatal("no card of the tool calls")
+	}
+
+	cwd := testHome + "/work/atlas"
+	w.model.toggleProject(cwd)
+	settle(t, w.model)
+	paint(t, driver)
+	paint(t, driver)
+	chip := i18n.SharedFormat(lang, "desktop.aiWindow.usage.projectChip", map[string]string{"folder": "atlas"})
+	if countTexts(driver, chip) != 1 {
+		t.Fatalf("no chip %q for the folder", chip)
+	}
+	clickNamed(t, driver, i18n.Shared(lang, "desktop.aiWindow.usage.projectClear"))
+	paint(t, driver)
+	settle(t, w.model)
+	paint(t, driver)
+	if w.model.usage.filter.cwd != "" || countTexts(driver, chip) != 0 {
+		t.Fatalf("the chip's button left folder %q", w.model.usage.filter.cwd)
+	}
+}
+
+// A count of requests per session keeps one decimal under 10, where a mean is rarely whole.
+func TestPerSessionCountKeepsADecimalForSmallMeans(t *testing.T) {
+	for v, want := range map[float64]string{0: "0", 3: "3", 3.24: "3.2", 9.96: "10", 12.4: "12", -1: "0"} {
+		if got := perSessionCount(v); got != want {
+			t.Errorf("perSessionCount(%v) = %q, want %q", v, got, want)
+		}
 	}
 }

@@ -98,6 +98,7 @@ func (w *window) overviewTab(c ui.C) {
 	w.breakdownSection(c.Part("breakdown"), o)
 	w.heatCard(c.Part("heat"), &u.heat)
 	w.rankCards(c.Part("ranks"), o)
+	w.perSessionCard(c.Part("perSession"), o)
 }
 
 // breakdownSection is the chart of the metric and the groups it divides into. The groups are a narrow
@@ -243,23 +244,31 @@ func (w *window) reasoningCard(o *overviewModel) (statCard, bool) {
 
 // statCards are the cards over the chart, four to a row: the tokens, how much of the prompt the
 // cache served, the requests and how many of them succeeded, the cost and the requests without a
-// price, the speed and the first-token time of the requests that report them, and the reasoning
-// tokens when some request reports them.
+// price, the speed and the first-token time of the requests that report them, the reasoning tokens
+// when some request reports them, and the tool calls the responses asked for when some agent records
+// them. The requests' card counts the cancelled ones apart when there are some.
 func (w *window) statCards(c ui.C, o *overviewModel) {
 	p := &w.pal
 	total := o.total
 	cards := make([]statCard, 0, 2*statCardColumns)
 	cards = append(cards, w.tokensCard(o), w.cacheCard(o))
-	succeeded := o.calls - min(o.failed, o.calls)
+	// A cancelled request is neither a failed nor a successful one.
+	cancelled := total.CancelledCalls
+	succeeded := o.calls - min(o.failed+cancelled, o.calls)
 	success := "—"
 	if o.calls > 0 {
 		success = percent(float64(succeeded) / float64(o.calls))
 	}
-	cards = append(cards, statCard{
+	requests := statCard{
 		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.requests"), value: count(o.calls),
 		sub:      i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardRequestsSub", map[string]string{"failed": count(o.failed), "rate": success}),
 		subAlert: o.failed > 0,
-	})
+	}
+	if cancelled > 0 {
+		requests.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardRequestsSubCancelled",
+			map[string]string{"failed": count(o.failed), "cancelled": count(cancelled), "rate": success})
+	}
+	cards = append(cards, requests)
 	cards = append(cards, w.costCard(o))
 	speed := statCard{
 		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.metricSpeed"), value: "—",
@@ -281,6 +290,12 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 	cards = append(cards, first)
 	if card, ok := w.reasoningCard(o); ok {
 		cards = append(cards, card)
+	}
+	if uses := total.ToolUses; uses > 0 {
+		cards = append(cards, statCard{
+			label: i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUses"), value: count(uses),
+			sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUsesSub"),
+		})
 	}
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
 		for start := 0; start < len(cards); start += statCardColumns {

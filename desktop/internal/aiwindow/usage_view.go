@@ -761,13 +761,16 @@ func (w *window) durationColor(ms uint64) gfx.Color {
 	return w.pal.red
 }
 
-// status is a request's outcome: a dot and succeeded, or failed with its category.
+// status is a request's outcome: a dot and succeeded, cancelled, or failed with its category.
 func (w *window) status(c ui.C, row agents.CallRow) {
 	p := &w.pal
 	color, label, weight := p.green, i18n.Shared(w.lang, "desktop.aiWindow.usage.succeeded"), float32(0)
-	if row.Failed() {
+	switch {
+	case row.Failed():
 		color, weight = p.red, gfx.WeightSemibold
 		label = i18n.Shared(w.lang, "desktop.aiWindow.usage.failed") + " · " + row.Call.ErrorCategory
+	case row.Cancelled():
+		color, label = p.amber, i18n.Shared(w.lang, "desktop.aiWindow.usage.cancelled")
 	}
 	ui.Row(c).Size(6, 6).Radius(3).Background(color).Shrink(0)
 	ink := p.fg2
@@ -883,9 +886,15 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 		if call.Compaction {
 			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailCompaction"), i18n.Shared(w.lang, "desktop.aiWindow.usage.detailCompactionYes"))
 		}
+		if call.ToolUses != nil {
+			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUses"), count(*call.ToolUses))
+		}
 		status := i18n.Shared(w.lang, "desktop.aiWindow.usage.succeeded")
-		if row.Failed() {
+		switch {
+		case row.Failed():
 			status = i18n.Shared(w.lang, "desktop.aiWindow.usage.failed") + " · " + call.ErrorCategory
+		case row.Cancelled():
+			status = i18n.Shared(w.lang, "desktop.aiWindow.usage.cancelled")
 		}
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnStatus"), status)
 		if call.RequestID != "" {

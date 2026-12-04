@@ -104,12 +104,9 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
-	case query.Overview == nil && query.GroupBy == "all":
-		// The models' speeds are a read of their own, after the overview's, so the reads the pages
-		// count are the others.
-		f.speedQueries = append(f.speedQueries, query)
 	case isHeatQuery(query):
-		// So is the activity calendar's, which has its own filter and the last year to read.
+		// The activity calendar's read has its own filter and the last year to read, so the reads
+		// the pages count are the others.
 		f.heatQueries = append(f.heatQueries, query)
 	case query.Overview == nil && query.GroupBy == "cwd":
 		// And the sums by folder that rank the projects.
@@ -121,7 +118,9 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 		return agents.Stats{}, err
 	}
 	if query.Overview == nil {
-		return f.statsProjection(query), nil
+		stats := f.statsProjection(query)
+		stats.Sessions = f.sessionFigures(query)
+		return stats, nil
 	}
 	series := f.statsProjection(query)
 	query.GroupBy, query.SplitBy = query.SplitBy, ""
@@ -129,7 +128,88 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	query.GroupBy = "all"
 	all := f.statsProjection(query)
 	all.Series, all.Groups = series.Summaries, groups.Summaries
+	// Core ranks the models of an overview only when it is asked to.
+	if !query.Overview.Speeds {
+		all.Speeds = nil
+	}
+	all.Sessions = f.sessionFigures(query)
 	return all, nil
+}
+
+// inCwds says a request ran in one of the folders, or that there are none to keep: Core compares the
+// whole path.
+func inCwds(row agents.CallRow, cwds []string) bool {
+	return len(cwds) == 0 || contains(cwds, row.Cwd)
+}
+
+// sessionFigures are the figures per session of the requests a query keeps, as Core works them out:
+// nearest-rank quantiles over the sessions that have each figure. It is nil when the query does not
+// ask for them.
+func (f *fakeSource) sessionFigures(query agents.StatsQuery) *agents.SessionFigures {
+	if query.Sessions == nil {
+		return nil
+	}
+	type tally struct {
+		calls, tokens, uncached uint64
+		cost                    float64
+		priced                  bool
+		first, last             int64
+	}
+	var order []sessionRef
+	sessions := map[sessionRef]*tally{}
+	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) {
+			continue
+		}
+		ref := sessionRef{row.Agent, row.Call.SessionID}
+		t := sessions[ref]
+		if t == nil {
+			t = &tally{first: row.Call.StartedAtMs}
+			sessions[ref] = t
+			order = append(order, ref)
+		}
+		tokens := row.Call.Tokens
+		t.calls++
+		t.uncached += value(tokens.Input) + value(tokens.Output)
+		t.tokens += value(tokens.Input) + value(tokens.Output) + value(tokens.CacheRead) + value(tokens.CacheWrite5m) + value(tokens.CacheWrite1h)
+		if row.Cost != nil {
+			t.cost += row.Cost.USD
+			t.priced = true
+		}
+		end := row.Call.StartedAtMs
+		if row.Call.DurationMs != nil {
+			end += int64(*row.Call.DurationMs)
+		}
+		t.first, t.last = min(t.first, row.Call.StartedAtMs), max(t.last, end)
+	}
+	figures := &agents.SessionFigures{Count: uint64(len(order)), Costliest: []agents.SessionTotals{}}
+	var calls, tokens, uncached, cost, duration []float64
+	for _, ref := range order {
+		t := sessions[ref]
+		calls, tokens, uncached = append(calls, float64(t.calls)), append(tokens, float64(t.tokens)), append(uncached, float64(t.uncached))
+		duration = append(duration, float64(t.last-t.first))
+		if t.priced {
+			cost = append(cost, t.cost)
+		}
+	}
+	figures.Calls, figures.Tokens, figures.UncachedTokens = quantilesOf(calls), quantilesOf(tokens), quantilesOf(uncached)
+	figures.CostUSD, figures.DurationMs = quantilesOf(cost), quantilesOf(duration)
+	return figures
+}
+
+// quantilesOf are the nearest-rank quantiles of values, which it sorts, or nil for none.
+func quantilesOf(values []float64) *agents.Quantiles {
+	if len(values) == 0 {
+		return nil
+	}
+	sort.Float64s(values)
+	n := len(values)
+	at := func(percent int) float64 { return values[max((percent*n+99)/100, 1)-1] }
+	var sum float64
+	for _, v := range values {
+		sum += v
+	}
+	return &agents.Quantiles{Sessions: uint64(n), Mean: sum / float64(n), P50: at(50), P90: at(90), P99: at(99), Max: values[n-1]}
 }
 
 func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
@@ -139,7 +219,7 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 	groups := map[groupID]*statsGroup{}
 	speedsOf := map[string]*speedSamples{}
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
-		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) {
 			continue
 		}
 		// Exercise the offset table sent by the desktop. Core verifies local-day bucketing
@@ -173,6 +253,10 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 		if row.Failed() {
 			summary.FailedCalls++
 		}
+		if row.Cancelled() {
+			summary.CancelledCalls++
+		}
+		summary.ToolUses += value(row.Call.ToolUses)
 		tokens := row.Call.Tokens
 		summary.Tokens.Input += value(tokens.Input)
 		summary.Tokens.Output += value(tokens.Output)
@@ -284,7 +368,7 @@ func (f *fakeSource) Calls(_ context.Context, query agents.CallsQuery) (agents.C
 	}
 	var rows []agents.CallRow
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
-		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) {
 			continue
 		}
 		// Core reads a prompt's start only when the query asks for it.

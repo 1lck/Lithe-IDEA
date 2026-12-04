@@ -164,23 +164,20 @@ type overviewModel struct {
 	overviewContent
 	// version changes with the content, so the chart draws its labels afresh.
 	version uint32
-	// speedSeq counts the reads of the model speeds, and ranksSeq those of the folders and sessions
-	// ranked under the chart; both follow the overview's own read.
-	speedSeq, ranksSeq int
+	// ranksSeq counts the reads of the folders and sessions ranked under the chart, which follow the
+	// overview's own read.
+	ranksSeq int
 }
 
-// stale marks the answer as one for another query, and drops the model speeds and the rankings that
-// follow it.
+// stale marks the answer as one for another query, and drops the rankings that follow it.
 func (o *overviewModel) stale() {
 	o.loadState.stale()
-	o.speedSeq++
 	o.ranksSeq++
 }
 
-// forget drops the answer and the model speeds and rankings that follow it.
+// forget drops the answer and the rankings that follow it.
 func (o *overviewModel) forget() {
 	o.loadState.forget()
-	o.speedSeq++
 	o.ranksSeq++
 }
 

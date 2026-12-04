@@ -128,6 +128,12 @@ func testCalls() []agents.CallRow {
 				prompt := agents.ByteRange{Start: 4_000, End: 4_600}
 				row.Call.PromptRange, row.PromptPreview = &prompt, session.Title
 			}
+			// The responses ask for a few tool calls, and one request was stopped before it finished.
+			uses := uint64(n%3 + i%2)
+			row.Call.ToolUses = &uses
+			if i == 1 && n == 0 {
+				row.Call.Cancelled = true
+			}
 			if i == 2 && n == 1 {
 				row.Call.ErrorCategory = "rateLimited"
 				row.Call.Tokens.Output = nil
@@ -433,8 +439,6 @@ type fakeSource struct {
 	searchHook func(ctx context.Context, query agents.SearchQuery) error
 
 	statsQueries []agents.StatsQuery
-	// speedQueries are the reads of the models' speeds, which follow the overview's read.
-	speedQueries []agents.StatsQuery
 	// heatQueries are the reads of the activity calendar, and rankQueries those of the sums by folder
 	// that rank the projects: both follow the overview's read as well.
 	heatQueries   []agents.StatsQuery

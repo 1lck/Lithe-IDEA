@@ -546,6 +546,9 @@ type UsageCalendar struct {
 	TodayMs       int64            `json:"todayMs"`
 	InitialOffset int              `json:"initialOffset"`
 	Offsets       []CalendarOffset `json:"offsets,omitempty"`
+	// Speeds asks the snapshot to rank the models of the same calls by median output speed too, in
+	// Stats.Speeds, so no second read is needed for them.
+	Speeds bool `json:"speeds,omitempty"`
 }
 
 // CalendarOffset begins a new UTC offset at an absolute time.
@@ -562,8 +565,9 @@ type CalendarOffset struct {
 // Models and Providers keep the calls of those names; the empty name stands for the calls that
 // name none. Failed keeps only failed calls when true and only successful ones when false. Search
 // keeps the calls whose model, provider, agent, session or directory contains every word of it.
-// Detail adds each group's median output speed and average first-token time. HourAnchorMs aligns
-// the hours of GroupBy "hour".
+// Cwds keeps the calls that ran in one of those directories, compared as the whole path. Detail adds
+// each group's median output speed and average first-token time. HourAnchorMs aligns the hours of
+// GroupBy "hour". Sessions asks for the figures per session of the same calls, in Stats.Sessions.
 type StatsQuery struct {
 	Overview         *UsageCalendar `json:"overview,omitempty"`
 	Agents           []string       `json:"agents,omitempty"`
@@ -576,19 +580,66 @@ type StatsQuery struct {
 	HourAnchorMs     int64          `json:"hourAnchorMs,omitempty"`
 	Models           []string       `json:"models,omitempty"`
 	Providers        []string       `json:"providers,omitempty"`
+	Cwds             []string       `json:"cwds,omitempty"`
 	Failed           *bool          `json:"failed,omitempty"`
 	Search           string         `json:"search,omitempty"`
 	Detail           bool           `json:"detail,omitempty"`
+	Sessions         *SessionsQuery `json:"sessions,omitempty"`
+}
+
+// SessionsQuery asks a stats read for its figures per session; Top is how many of the costliest
+// sessions to list, 0 for none.
+type SessionsQuery struct {
+	Top int `json:"top"`
+}
+
+// SessionFigures are the figures per session of the calls a stats read kept: how many sessions they
+// belong to, and the quantiles over those sessions of each session's calls, tokens with and without
+// the cache's, cost and duration (from its first call's start to its last call's end). A session
+// counts only its calls in the range. A figure no session has is nil; CostUSD covers only the
+// sessions with a priced call.
+type SessionFigures struct {
+	Count          uint64          `json:"count"`
+	Calls          *Quantiles      `json:"calls,omitempty"`
+	Tokens         *Quantiles      `json:"tokens,omitempty"`
+	UncachedTokens *Quantiles      `json:"uncachedTokens,omitempty"`
+	CostUSD        *Quantiles      `json:"costUSD,omitempty"`
+	DurationMs     *Quantiles      `json:"durationMs,omitempty"`
+	Costliest      []SessionTotals `json:"costliest"`
+}
+
+// Quantiles are the nearest-rank quantiles of one figure over Sessions sessions: each is a value a
+// real session has.
+type Quantiles struct {
+	Sessions uint64  `json:"sessions"`
+	Mean     float64 `json:"mean"`
+	P50      float64 `json:"p50"`
+	P90      float64 `json:"p90"`
+	P99      float64 `json:"p99"`
+	Max      float64 `json:"max"`
+}
+
+// SessionTotals is one session's calls in the range, added up.
+type SessionTotals struct {
+	Agent          string     `json:"agent"`
+	SessionID      string     `json:"sessionID"`
+	Cwd            string     `json:"cwd,omitempty"`
+	Calls          uint64     `json:"calls"`
+	Tokens         Tokens     `json:"tokens"`
+	Cost           *CostTotal `json:"cost,omitempty"`
+	FirstStartedAt int64      `json:"firstStartedAtMs"`
+	LastEndedAt    int64      `json:"lastEndedAtMs"`
 }
 
 // Stats is agentSessions.stats' answer. Speeds ranks the models of the same calls by median
 // output speed, fastest first.
 type Stats struct {
-	Groups     []Summary      `json:"groups,omitempty"`
-	Series     []Summary      `json:"series,omitempty"`
-	Summaries  []Summary      `json:"summaries"`
-	Speeds     []SpeedRank    `json:"speeds,omitempty"`
-	RateLimits []RateSnapshot `json:"rateLimits"`
+	Groups     []Summary       `json:"groups,omitempty"`
+	Series     []Summary       `json:"series,omitempty"`
+	Summaries  []Summary       `json:"summaries"`
+	Speeds     []SpeedRank     `json:"speeds,omitempty"`
+	Sessions   *SessionFigures `json:"sessions,omitempty"`
+	RateLimits []RateSnapshot  `json:"rateLimits"`
 }
 
 // SpeedRank is one model's median output speed over the calls a stats query kept. LowerBound
@@ -604,16 +655,20 @@ type SpeedRank struct {
 // groups; Speed and FirstToken are there for a query that asked for detail, when a call of the group
 // has them.
 type Summary struct {
-	Key             GroupKey   `json:"key"`
-	Split           *GroupKey  `json:"split,omitempty"`
-	Calls           uint64     `json:"calls"`
-	FailedCalls     uint64     `json:"failedCalls"`
-	CompactionCalls uint64     `json:"compactionCalls"`
-	Tokens          Tokens     `json:"tokens"`
-	CacheHitRate    *float64   `json:"cacheHitRate,omitempty"`
-	Cost            *CostTotal `json:"cost,omitempty"`
-	FirstStartedAt  int64      `json:"firstStartedAtMs"`
-	LastStartedAt   int64      `json:"lastStartedAtMs"`
+	Key             GroupKey  `json:"key"`
+	Split           *GroupKey `json:"split,omitempty"`
+	Calls           uint64    `json:"calls"`
+	FailedCalls     uint64    `json:"failedCalls"`
+	CompactionCalls uint64    `json:"compactionCalls"`
+	// CancelledCalls stopped before they finished; they are not among the failed ones. ToolUses is
+	// the tool calls the responses asked for, over the calls whose agent records it.
+	CancelledCalls uint64     `json:"cancelledCalls"`
+	ToolUses       uint64     `json:"toolUses"`
+	Tokens         Tokens     `json:"tokens"`
+	CacheHitRate   *float64   `json:"cacheHitRate,omitempty"`
+	Cost           *CostTotal `json:"cost,omitempty"`
+	FirstStartedAt int64      `json:"firstStartedAtMs"`
+	LastStartedAt  int64      `json:"lastStartedAtMs"`
 	// Speed is the median output speed of the group's calls that have one, over those with enough
 	// output to rank.
 	Speed *SpeedSummary `json:"speed,omitempty"`
