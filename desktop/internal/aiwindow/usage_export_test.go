@@ -173,6 +173,10 @@ func TestUsageExportReadsEveryPageCoreHolds(t *testing.T) {
 	var offsets []int
 	for _, query := range source.callsQueries {
 		offsets = append(offsets, query.Offset)
+		// An export never has Core read the prompts through the plugins.
+		if query.Previews {
+			t.Fatalf("an export page asked for previews: %+v", query)
+		}
 	}
 	if e := m.usage.export; e.phase != exportSaved || e.rows != 1203 || e.total != 1203 || !reflect.DeepEqual(offsets, []int{0, 500, 1000}) {
 		t.Fatalf("export = %+v, pages at %v", e, offsets)

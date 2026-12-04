@@ -552,7 +552,9 @@ func (m *Model) loadRequests() {
 	hourly := m.hourly(now)
 	keep := m.plainRequests()
 	filter, split, session := u.filter, u.split, r.session
-	calls := agents.CallsQuery{SinceMs: from, UntilMs: until, Offset: r.offset, Limit: requestsPage}
+	// The page the table shows carries the start of each request's prompt; Core reads it through the
+	// agent's plugin and keeps no copy, and the cache below keeps it only in memory.
+	calls := agents.CallsQuery{SinceMs: from, UntilMs: until, Offset: r.offset, Limit: requestsPage, Previews: true}
 	filter.applyCalls(&calls)
 	if session != nil {
 		calls.Agents, calls.SessionID = []string{session.agent}, session.id
@@ -615,6 +617,37 @@ func (m *Model) showRequests(failedOnly bool, session *sessionFilter) {
 	r.stale()
 	m.restoreRequests(false)
 	m.ensureUsage()
+}
+
+// viewCall asks the main window to show the session of a request, opened at the prompt that began
+// the request's turn when the plugin reports where it is, otherwise at the request itself. The
+// conversation reads the request's file as Core's cache last read it, which may be a subagent's.
+func (m *Model) viewCall(row agents.CallRow) {
+	if m.opts.View == nil || !callLocatable(row) {
+		return
+	}
+	call := row.Call
+	at := call.Range
+	if call.PromptRange != nil {
+		at = *call.PromptRange
+	}
+	session := agents.RecordedSession{
+		Agent: row.Agent, SessionID: call.SessionID, Path: row.Path, ReadBytes: row.ReadBytes, Generation: row.Generation,
+		Cwd: row.Cwd, PluginID: row.PluginID, AgentID: row.AgentID,
+	}
+	hit := agents.SearchHit{
+		Agent: row.Agent, Path: row.Path, SessionID: call.SessionID, AtMs: call.StartedAtMs, Range: at,
+		PluginID: row.PluginID, AgentID: row.AgentID, ReadBytes: row.ReadBytes, Generation: row.Generation,
+	}
+	m.opts.View(View{Session: session, Hit: &hit})
+	m.record("aiWindow.usage.viewCall")
+}
+
+// callLocatable says a request names where it is in its session: its session, its file and its
+// lines. Any generation is one, zero included: Core draws it at random.
+func callLocatable(row agents.CallRow) bool {
+	call := row.Call
+	return call.SessionID != "" && row.Path != "" && call.Range.End > call.Range.Start
 }
 
 // pageRequests moves to the page that starts at offset.
