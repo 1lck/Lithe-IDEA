@@ -507,6 +507,10 @@ type settings struct {
 	// least recently used). See tab_limit.go.
 	EditorTabLimit  *int   `json:"editorTabLimit,omitempty"`
 	EditorTabPolicy string `json:"editorTabPolicy,omitempty"`
+	// RecentProjectCapacity is the most unpinned projects the welcome screen
+	// keeps; nil is Core's default of 20. A plugin's recentProjects.setCapacity
+	// writes it, and every recent-projects reduction uses it (recent_store.go).
+	RecentProjectCapacity *int `json:"recentProjectCapacity,omitempty"`
 	// TerminalShell is the executable a new terminal runs, as settingswindow.Values says;
 	// empty runs the user's default shell (localshell.DefaultShell).
 	TerminalShell string `json:"terminalShell,omitempty"`

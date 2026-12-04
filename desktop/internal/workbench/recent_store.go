@@ -37,7 +37,7 @@ type recentSnapshot struct {
 func (a *App) loadRecent() {
 	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
 	defer cancel()
-	result, stage, err := reduceStoredRecent(ctx, a.store, a.kernel, core.NormalizeRecent(), false)
+	result, stage, err := reduceStoredRecent(ctx, a.store, a.kernel, core.NormalizeRecent(), false, a.recentCapacity())
 	var view recentSnapshot
 	if err == nil {
 		view = checkRecentDirectories(result)
@@ -47,6 +47,30 @@ func (a *App) loadRecent() {
 
 func (a *App) changeRecent(action core.RecentAction, done func(core.RecentProjectsResult, error)) {
 	a.queueRecent(action, true, done)
+}
+
+// recentCapacity is the persisted unpinned retention limit; 0 lets Core apply
+// its default of 20.
+func (a *App) recentCapacity() int {
+	if a.settings.RecentProjectCapacity == nil {
+		return 0
+	}
+	return *a.settings.RecentProjectCapacity
+}
+
+// previewRecent computes an action over the latest stored list without saving,
+// publishing or touching the window's in-memory list. It backs the dryRun of a
+// plugin edit or capacity change.
+func (a *App) previewRecent(action core.RecentAction, capacity int, done func(core.RecentProjectsResult, error)) {
+	prefs, kernel := a.store, a.kernel
+	a.background(nil, recentUpdateTimeout, func(ctx context.Context) func(*App) {
+		result, _, err := reduceStoredRecent(ctx, prefs, kernel, action, false, capacity)
+		return func(a *App) {
+			if done != nil {
+				done(result, err)
+			}
+		}
+	})
 }
 
 func (a *App) refreshRecent() {
@@ -91,6 +115,7 @@ func (a *App) queueRecent(action core.RecentAction, save bool, done func(core.Re
 	writes.next++
 	sequence := writes.next
 	prefs, kernel := a.store, a.kernel
+	capacity := a.recentCapacity()
 	var publication *editorPreferencesPublication
 	if sub := a.settingsSubscription; sub != nil {
 		publication = sub.editorPreferences
@@ -113,7 +138,7 @@ func (a *App) queueRecent(action core.RecentAction, save bool, done func(core.Re
 				}
 			}
 		}
-		result, stage, err := reduceStoredRecent(ctx, prefs, kernel, action, save)
+		result, stage, err := reduceStoredRecent(ctx, prefs, kernel, action, save, capacity)
 		var view recentSnapshot
 		if err == nil {
 			if save && publication != nil {
@@ -147,7 +172,7 @@ func checkRecentDirectories(result core.RecentProjectsResult) recentSnapshot {
 	return view
 }
 
-func reduceStoredRecent(ctx context.Context, prefs *store.Store, kernel Kernel, action core.RecentAction, save bool) (result core.RecentProjectsResult, stage string, err error) {
+func reduceStoredRecent(ctx context.Context, prefs *store.Store, kernel Kernel, action core.RecentAction, save bool, capacity int) (result core.RecentProjectsResult, stage string, err error) {
 	if save {
 		if err := os.MkdirAll(prefs.Dir(), 0o700); err != nil {
 			return result, "workspace_recent_save", err
@@ -185,7 +210,7 @@ func reduceStoredRecent(ctx context.Context, prefs *store.Store, kernel Kernel, 
 		}
 		return result, "recent_projects", err
 	}
-	result, err = kernel.ReduceRecentProjects(ctx, entries, action, 0)
+	result, err = kernel.ReduceRecentProjects(ctx, entries, action, capacity)
 	if err != nil {
 		return result, "workspace_recent_reduce", err
 	}

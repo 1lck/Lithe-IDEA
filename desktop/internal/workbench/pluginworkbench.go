@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -50,46 +51,93 @@ func (w pluginWorkbench) EditorColorDecorationsChanged(root string) {
 	})
 }
 
-// ImportRecentProjects merges dated entries into the application's recent
-// projects list through the same queue, store and publication the window's
-// own history uses. The merge is queued on the window thread; this method
-// waits for its result on the caller's goroutine, so the window thread stays
-// free to run the queued work and deliver the result.
-func (w pluginWorkbench) ImportRecentProjects(ctx context.Context, entries []pluginservice.RecentProjectEntry) (pluginservice.RecentProjectsImportResult, error) {
-	type outcome struct {
-		result core.RecentProjectsResult
-		err    error
-	}
-	done := make(chan outcome, 1)
-	w.app.post(func(a *App) {
-		if err := ctx.Err(); err != nil {
-			done <- outcome{err: err}
+// defaultRecentProjectCapacity is Core's unpinned retention default, the value
+// recentProjects.list reports as defaultCapacity and setCapacity restores.
+const defaultRecentProjectCapacity = 20
+
+// RecentProjectsList reads the window's current recent projects list and
+// retention capacity. A remote entry carries only its display name, never the
+// connection route. It runs on the window thread and returns at once.
+func (w pluginWorkbench) RecentProjectsList(ctx context.Context) (pluginservice.RecentProjectsListResult, error) {
+	return onWindowAsync(w.app, ctx, func(a *App, finish func(pluginservice.RecentProjectsListResult, error)) {
+		capacity := a.recentCapacity()
+		if capacity == 0 {
+			capacity = defaultRecentProjectCapacity
+		}
+		entries := make([]pluginservice.RecentProjectView, 0, len(a.recent))
+		for _, entry := range a.recent {
+			view := pluginservice.RecentProjectView{
+				Path:         entry.Path,
+				LastOpenedAt: entry.LastOpenedAt,
+				Pinned:       entry.Pinned,
+				Tags:         nonNilStrings(entry.Tags),
+			}
+			if entry.Remote != nil {
+				view.Remote = &pluginservice.RecentProjectRemote{Name: entry.Remote.Name}
+			}
+			entries = append(entries, view)
+		}
+		finish(pluginservice.RecentProjectsListResult{
+			Capacity:        capacity,
+			DefaultCapacity: defaultRecentProjectCapacity,
+			Entries:         entries,
+		}, nil)
+	})
+}
+
+// RecentProjectsEdit applies a plugin's batch through the same queue, store and
+// publication the window's own history uses; dryRun computes over the latest
+// stored list without saving, publishing or touching the in-memory list. Work
+// already queued is not undone by a cancellation: the caller gets the cancel
+// error, but a started merge still lands and reaches the other windows.
+func (w pluginWorkbench) RecentProjectsEdit(ctx context.Context, operations json.RawMessage, dryRun bool) (pluginservice.RecentProjectsChangeResult, error) {
+	return onWindowAsync(w.app, ctx, func(a *App, finish func(pluginservice.RecentProjectsChangeResult, error)) {
+		action := core.EditRecentProjects(operations)
+		deliver := func(result core.RecentProjectsResult, err error) {
+			finish(pluginservice.RecentProjectsChangeResult{
+				Added:   nonNilStrings(result.Added),
+				Removed: nonNilStrings(result.Removed),
+			}, err)
+		}
+		if dryRun {
+			a.previewRecent(action, a.recentCapacity(), deliver)
 			return
 		}
-		recent := make([]core.RecentProject, 0, len(entries))
-		for _, entry := range entries {
-			recent = append(recent, core.RecentProject{Path: entry.Path, LastOpenedAt: entry.LastOpenedAt})
-		}
-		a.queueRecent(core.ImportRecentEntries(recent), true, func(result core.RecentProjectsResult, err error) {
-			done <- outcome{result: result, err: err}
-		})
+		a.queueRecent(action, true, deliver)
 	})
-	select {
-	case o := <-done:
-		if o.err != nil {
-			return pluginservice.RecentProjectsImportResult{}, o.err
+}
+
+// RecentProjectsSetCapacity persists the unpinned retention limit and trims the
+// list to it; dryRun computes the trim without saving or publishing. The change
+// reaches every window through the settings and recent-history publications.
+// Work already queued is not undone by a cancellation.
+func (w pluginWorkbench) RecentProjectsSetCapacity(ctx context.Context, capacity int, dryRun bool) (pluginservice.RecentProjectsCapacityResult, error) {
+	return onWindowAsync(w.app, ctx, func(a *App, finish func(pluginservice.RecentProjectsCapacityResult, error)) {
+		deliver := func(result core.RecentProjectsResult, err error) {
+			finish(pluginservice.RecentProjectsCapacityResult{
+				Capacity: capacity,
+				Removed:  nonNilStrings(result.Removed),
+			}, err)
 		}
-		added, removed := o.result.Added, o.result.Removed
-		if added == nil {
-			added = []string{}
+		if dryRun {
+			a.previewRecent(core.NormalizeRecent(), capacity, deliver)
+			return
 		}
-		if removed == nil {
-			removed = []string{}
+		if capacity == defaultRecentProjectCapacity {
+			a.settings.RecentProjectCapacity = nil
+		} else {
+			a.settings.RecentProjectCapacity = &capacity
 		}
-		return pluginservice.RecentProjectsImportResult{Added: added, Removed: removed}, nil
-	case <-ctx.Done():
-		return pluginservice.RecentProjectsImportResult{}, ctx.Err()
+		a.queueSettingsSave()
+		a.queueRecent(core.NormalizeRecent(), true, deliver)
+	})
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
 	}
+	return values
 }
 
 // onWindow runs fn on the window thread and waits for its result.
