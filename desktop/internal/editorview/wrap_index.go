@@ -28,6 +28,9 @@ type wrapIndex struct {
 	// lines and rows are the totals; stale is how many blocks are stale.
 	lines, rows int
 	stale       int
+	// looked is how many lines are in blocks whose lines were looked at, which are the lines
+	// the index keeps a lineWrap of.
+	looked int
 	// next is where the search for a stale block goes on.
 	next int
 }
@@ -63,27 +66,53 @@ func (x *wrapIndex) pending() int { return x.stale }
 
 // bytes is about how much memory the index takes at most.
 func (x *wrapIndex) bytes() int {
-	return x.lines*12 + cap(x.blocks)*48 + cap(x.tree)*16
+	return x.looked*12 + cap(x.blocks)*48 + cap(x.tree)*16
 }
 
 // reset empties the index.
 func (x *wrapIndex) reset() {
 	clear(x.blocks)
 	x.blocks, x.tree = x.blocks[:0], x.tree[:0]
-	x.top, x.lines, x.rows, x.stale, x.next = 0, 0, 0, 0, 0
+	x.top, x.lines, x.rows, x.stale, x.next, x.looked = 0, 0, 0, 0, 0, 0
 }
 
 // init makes the index one of lines lines, none of them looked at yet. stale says they may take
 // other than a row each, so that their rows are to be counted.
+//
+// It runs in a frame, for a document of any size, so it writes each block and each entry of the
+// tree once: blocks that all hold wrapBlockSize lines of a row each, but for the last, have
+// sums that need no adding up.
 func (x *wrapIndex) init(lines int, stale bool) {
 	x.reset()
-	x.blocks = appendFresh(slices.Grow(x.blocks, (lines+wrapBlockSize-1)/wrapBlockSize), lines)
-	if !stale {
-		for i := range x.blocks {
-			x.blocks[i].stale = false
-		}
+	n := (lines + wrapBlockSize - 1) / wrapBlockSize
+	if n == 0 {
+		x.rebuild()
+		return
 	}
-	x.rebuild()
+	x.blocks = slices.Grow(x.blocks, n)[:n]
+	for i := range x.blocks {
+		x.blocks[i] = wrapBlock{n: wrapBlockSize, rows: wrapBlockSize, stale: stale}
+	}
+	// The last block holds what is left, and only its own entry of the tree reaches it.
+	short := n*wrapBlockSize - lines
+	x.blocks[n-1].n -= short
+	x.blocks[n-1].rows -= short
+	x.tree = slices.Grow(x.tree, n+1)[:n+1]
+	x.tree[0] = wrapSum{}
+	for i := 1; i <= n; i++ {
+		sum := (i & -i) * wrapBlockSize
+		x.tree[i] = wrapSum{lines: sum, rows: sum}
+	}
+	x.tree[n].lines -= short
+	x.tree[n].rows -= short
+	x.lines, x.rows = lines, lines
+	if stale {
+		x.stale = n
+	}
+	x.top = 1
+	for x.top*2 <= n {
+		x.top *= 2
+	}
 }
 
 // markStaleLines says the rows of the lines from first to last are not counted for the view as
@@ -127,9 +156,10 @@ func (x *wrapIndex) rebuild() {
 	n := len(x.blocks)
 	x.tree = slices.Grow(x.tree[:0], n+1)[:n+1]
 	clear(x.tree)
-	x.lines, x.rows, x.stale = 0, 0, 0
+	x.lines, x.rows, x.stale, x.looked = 0, 0, 0, 0
 	for i := 1; i <= n; i++ {
 		b := &x.blocks[i-1]
+		x.looked += len(b.lines)
 		x.lines += b.n
 		x.rows += b.rows
 		if b.stale {
@@ -276,6 +306,7 @@ func (x *wrapIndex) count(block int, count func(lines []lineWrap, fresh bool)) {
 	fresh := b.lines == nil
 	if fresh {
 		b.lines = make([]lineWrap, b.n)
+		x.looked += b.n
 	}
 	count(b.lines, fresh)
 	rows := 0
@@ -314,6 +345,7 @@ func (x *wrapIndex) replace(first, removed int, fresh []lineWrap) {
 			change += int(w.rows)
 		}
 		b.lines = slices.Replace(b.lines, offset, offset+removed, fresh...)
+		x.looked += len(fresh) - removed
 		b.n = len(b.lines)
 		b.rows += change
 		x.add(block, len(fresh)-removed, change)

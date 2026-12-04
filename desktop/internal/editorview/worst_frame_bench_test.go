@@ -9,6 +9,46 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+// BenchmarkEditorViewWrapSettle opens a wrapped document and paints frame after frame until the
+// rows of every line are counted, which is when the scrollbar stops changing its length. ns/op
+// is how long that takes with frames painted back to back, "frames" how many there were and
+// "worst-ns" the slowest of them. A document of many lines is counted on workers (rowsJob), so
+// the time is that of the workers and the frames between are those that wait for them.
+func BenchmarkEditorViewWrapSettle(b *testing.B) {
+	area := gfx.Rect{Width: 1200, Height: 800}
+	for _, size := range editorperf.Sizes() {
+		b.Run(size.Name, func(b *testing.B) {
+			cfg := benchConfig(b, editorperf.Markdown, editorperf.Text(editorperf.Markdown, size.Bytes), true)
+			canvas := new(gfx.Canvas)
+			var worst time.Duration
+			frames := 0
+			text := cfg.Content.Snapshot()
+			for b.Loop() {
+				// Every view opens a content prepared for it, as a document does in the window:
+				// the content comes with the index of its rows (rowsSeed).
+				b.StopTimer()
+				cfg.Content = PrepareText(text)
+				b.StartTimer()
+				v := New(cfg)
+				v.SetWrap(true)
+				for first := true; first || v.wraps.pending() > 0; first = false {
+					start := time.Now()
+					canvas.Reset()
+					v.reveal = false
+					v.Paint(canvas, area, benchLook)
+					worst = max(worst, time.Since(start))
+					frames++
+				}
+				b.StopTimer()
+				v.Close()
+				b.StartTimer()
+			}
+			b.ReportMetric(float64(worst), "worst-ns")
+			b.ReportMetric(float64(frames)/float64(b.N), "frames")
+		})
+	}
+}
+
 // BenchmarkEditorViewWorstFrame times single frames, not their average: a view that paints in
 // forty microseconds on average and takes a quarter of a second once, when the window's edge is
 // dragged, stutters, and ns/op does not show it. Each case is something the user does that once
@@ -70,7 +110,10 @@ func BenchmarkEditorViewWorstFrame(b *testing.B) {
 			b.Run(c.name+"/"+size.Name, func(b *testing.B) {
 				cfg := benchConfig(b, c.kind, editorperf.Text(c.kind, size.Bytes), true)
 				canvas := new(gfx.Canvas)
+				text := cfg.Content.Snapshot()
 				open := func() *View {
+					// A content prepared for this view, as a document's is in the window.
+					cfg.Content = PrepareText(text)
 					v := New(cfg)
 					if c.wrap {
 						v.SetWrap(true)

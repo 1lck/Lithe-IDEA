@@ -33,7 +33,13 @@ func checkWrapIndex(t *testing.T, x *wrapIndex, want []lineWrap) {
 	if l, _, _ := x.lineAt(row + 5); l != len(want)-1 {
 		t.Fatalf("a row past the last is on line %d, want %d", l, len(want)-1)
 	}
-	lines := 0
+	lines, looked := 0, 0
+	for _, b := range x.blocks {
+		looked += len(b.lines)
+	}
+	if x.looked != looked {
+		t.Fatalf("the index takes %d lines for looked at, and %d are", x.looked, looked)
+	}
 	for i, b := range x.blocks {
 		if b.n == 0 || b.n > wrapBlockSize || (b.lines != nil && len(b.lines) != b.n) {
 			t.Fatalf("block %d holds %d lines, %d of them looked at", i, b.n, len(b.lines))
@@ -187,5 +193,28 @@ func TestWrapIndexDeletionsDoNotLeaveSmallBlocks(t *testing.T) {
 	checkWrapIndex(t, &x, want)
 	if len(x.blocks) > 4*len(want)/(wrapBlockSize/4)+1 {
 		t.Fatalf("%d lines are in %d blocks", len(want), len(x.blocks))
+	}
+}
+
+// An index made without stale blocks is the one made block by block: a row a line, every sum
+// of the tree what adding up the blocks gives.
+func TestWrapIndexIsMadeWithTheSumsOfItsBlocks(t *testing.T) {
+	for _, size := range append(wrapIndexSizes, 0, 64*wrapBlockSize, 64*wrapBlockSize+7, 1<<20+1) {
+		for _, stale := range []bool{false, true} {
+			var x wrapIndex
+			x.init(size, stale)
+			made := slices.Clone(x.tree)
+			top, pending := x.top, x.pending()
+			x.rebuild()
+			if !slices.Equal(made, x.tree) || top != x.top || pending != x.pending() {
+				t.Fatalf("%d lines, stale %v: the index was made with other sums than its blocks add up to", size, stale)
+			}
+			if want := (size + wrapBlockSize - 1) / wrapBlockSize; stale && pending != want || !stale && pending != 0 {
+				t.Fatalf("%d lines, stale %v: %d blocks are stale", size, stale, pending)
+			}
+			if x.len() != size || x.rowCount() != size || x.rowsBefore(size/2) != size/2 {
+				t.Fatalf("%d lines: the index holds %d lines of %d rows", size, x.len(), x.rowCount())
+			}
+		}
 	}
 }

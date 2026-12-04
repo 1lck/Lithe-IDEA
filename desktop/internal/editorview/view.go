@@ -218,8 +218,14 @@ type View struct {
 	wraps    wrapIndex
 	// settleRead is how much text the paint under way broke into rows for lines out of view.
 	settleRead int
-	rowCache   map[int][]wrapRow
-	rowBuf     []wrapRow
+	// wrapsMade says the index was made since a frame last counted rows out of view.
+	wrapsMade bool
+	// rowsJob counts the rows of a large wrapped document on workers; nil while none does.
+	// rowsCalm is how many frames went by since the last one was dropped (wrap_rows_job.go).
+	rowsJob  *rowsJob
+	rowsCalm int
+	rowCache map[int][]wrapRow
+	rowBuf   []wrapRow
 
 	// minimap says the window wants the minimap shown; a view too narrow for it leaves it out.
 	// See minimap.go.
@@ -320,6 +326,7 @@ func New(cfg Config) *View {
 	cfg.Content = Content{}
 	text := content.text
 	v := &View{cfg: cfg, text: text, saved: text, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	content.rows.take(v)
 	if v.indentUnit == "" {
 		// A zero Content is an empty document, which Prepare was not asked to measure.
 		v.indentUnit = indentUnit(text)
@@ -403,7 +410,10 @@ func (v *View) SetMarkers(markers []Marker) {
 }
 
 // Close stops the view's background highlighter.
-func (v *View) Close() { v.hl.Close() }
+func (v *View) Close() {
+	v.dropRowsJob()
+	v.hl.Close()
+}
 
 // SetSyntax replaces the view's syntax grammar and restarts highlighting on the current text.
 func (v *View) SetSyntax(s *syntax.Syntax) {
@@ -455,6 +465,8 @@ type Content struct {
 	text   rope.Rope
 	indent string
 	widest int
+	// rows is an index of the text's rows for the view that opens it; nil for a short text.
+	rows *rowsSeed
 	// base is the text the change was measured against, when it was prepared with one. change
 	// is the replacement that turns base into text, as OnEdit reports it; changed is false when
 	// the two are the same bytes.
@@ -473,7 +485,7 @@ func Prepare(data []byte) Content {
 // PrepareText is Prepare for a text that is a rope already, as one built while a large file was
 // read a part at a time (rope.Builder): the text is measured but never copied.
 func PrepareText(text rope.Rope) Content {
-	return Content{text: text, indent: indentUnit(text), widest: widestOf(text)}
+	return Content{text: text, indent: indentUnit(text), widest: widestOf(text), rows: seedRows(text)}
 }
 
 // measureShare is the least text one goroutine measures when the widest line of a whole text

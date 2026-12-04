@@ -219,6 +219,7 @@ func (v *View) setWrapColsNoScroll(cols int) {
 		return
 	}
 	v.wrapCols = cols
+	v.dropRowsJob()
 	clear(v.rowCache)
 	if !v.mapped() {
 		v.wraps.reset()
@@ -257,7 +258,9 @@ func (v *View) ensureRows() {
 	if v.wraps.len() != v.text.LineCount() {
 		// Without wrapping a line takes a row, which is what the index takes a line it has not
 		// looked at for: only the lines a fold hides are to be counted.
+		v.dropRowsJob()
 		v.wraps.init(v.text.LineCount(), v.wrapCols > 0)
+		v.wrapsMade = true
 		if v.wrapCols == 0 {
 			for _, span := range v.fold.hidden {
 				v.wraps.markStaleLines(span.first, span.last)
@@ -296,10 +299,31 @@ func (v *View) countBlock(block, first int) {
 }
 
 // countFresh sets what the view keeps about the lines from first on, which it has not looked at
-// before. It reads them once, a leaf at a time: a line is taken to fit the view when its bytes
-// and its tabs cannot take more cells than the view has, and measured otherwise.
+// before.
 func (v *View) countFresh(first int, lines []lineWrap) {
-	text := v.text
+	c := rowCounter{text: v.text, cols: v.wrapCols, fold: &v.fold, buf: v.rowBuf}
+	c.fresh(first, lines)
+	v.rowBuf = c.buf
+	v.settleRead += c.read
+}
+
+// rowCounter counts the rows of lines of a text at cols columns. It keeps nothing of a view, so
+// that a worker can count with one while the view paints (rowsJob).
+type rowCounter struct {
+	text rope.Rope
+	cols int
+	// fold hides lines, which then take no row; nil hides none.
+	fold *foldState
+	buf  []wrapRow
+	// read is how much text was broken into rows.
+	read int
+}
+
+// fresh sets what is kept about the lines from first on. It reads them once, a leaf at a time:
+// a line is taken to fit the view when its bytes and its tabs cannot take more cells than the
+// view has, and measured otherwise.
+func (c *rowCounter) fresh(first int, lines []lineWrap) {
+	text := c.text
 	at := text.LineStart(first)
 	i, lineStart, tabs, split := 0, at, 0, false
 	// ended takes in line i, which ends before byte end; whole is the line when no leaf ends in
@@ -310,9 +334,9 @@ func (v *View) countFresh(first int, lines []lineWrap) {
 		bound := size + (tabSize-1)*tabs
 		*w = lineWrap{cells: int32(min(bound, 1<<30)), rows: 1}
 		switch {
-		case v.fold.hides(line):
+		case c.fold != nil && c.fold.hides(line):
 			w.rows = 0
-		case v.wrapCols > 0 && bound > v.wrapCols:
+		case c.cols > 0 && bound > c.cols:
 			cells := 0
 			if split {
 				cells = rangeCells(text, lineStart, end, 0)
@@ -320,10 +344,10 @@ func (v *View) countFresh(first int, lines []lineWrap) {
 				cells = addCells(whole, 0)
 			}
 			w.cells, w.exact = int32(min(cells, 1<<30)), true
-			if cells > v.wrapCols {
-				v.rowBuf = wrapRange(v.rowBuf[:0], text, lineStart, end, v.wrapCols)
-				w.rows = int32(len(v.rowBuf))
-				v.settleRead += size
+			if cells > c.cols {
+				c.buf = wrapRange(c.buf[:0], text, lineStart, end, c.cols)
+				w.rows = int32(len(c.buf))
+				c.read += size
 			}
 		}
 		i++
@@ -382,9 +406,17 @@ func (v *View) settleRows(canvas *gfx.Canvas) {
 			break
 		}
 	}
-	// The others, as far as the frame's share goes.
+	// The others, as far as the frame's share goes. The frame that made the index paid for
+	// that already and counts none of them.
 	v.settleRead = 0
-	for lines := 0; lines < wrapSettleLines && v.settleRead < wrapSettleBytes; {
+	share := wrapSettleLines
+	if v.wrapsMade {
+		v.wrapsMade, share = false, 0
+	}
+	if v.settleWithJob() {
+		share = 0
+	}
+	for lines := 0; lines < share && v.settleRead < wrapSettleBytes; {
 		block, first, ok := x.nextStale()
 		if !ok {
 			break
@@ -406,6 +438,7 @@ func (v *View) settleRows(canvas *gfx.Canvas) {
 // spliceRows follows an edit that turned lines first to oldLast into lines first to newLast:
 // it lays out the new lines and keeps the counts of all the others.
 func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
+	v.dropRowsJob()
 	collapsed := len(v.fold.collapsed)
 	v.shiftFolds(first, oldLast, newLast)
 	foldsChanged := len(v.fold.collapsed) != collapsed
@@ -460,6 +493,7 @@ func (v *View) forgetRows() {
 	v.dropFolds()
 	v.ClearDocBlocks()
 	clear(v.rowCache)
+	v.dropRowsJob()
 	v.wraps.reset()
 }
 
