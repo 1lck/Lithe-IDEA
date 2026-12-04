@@ -329,6 +329,15 @@ func (m *Model) agentName(key string) string {
 	return key
 }
 
+// userAction is ctx for the requests of a change the user made, operation the change: Core
+// changes the library, an agent's files or its providers only for a request of the user's own
+// action (origin.source=user) and refuses any other with agentLibrary.userActionRequired, and it
+// records the requests of one action under one operation. Every change the window makes starts
+// from the user's click or confirmation; the window's reads stay without an origin.
+func userAction(ctx context.Context, operation string) context.Context {
+	return core.WithOrigin(ctx, core.Origin{Operation: core.NewOperation(), Trigger: "aiWindow." + operation})
+}
+
 // refusalCode is the shape of a refusal code in an error's details: a command family and a code,
 // both camel case. Details of any other shape are diagnostics, which never reach the window.
 var refusalCode = regexp.MustCompile(`^[a-z][A-Za-z]*\.[a-z][A-Za-z]*$`)

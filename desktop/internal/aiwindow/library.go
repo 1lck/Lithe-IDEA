@@ -504,7 +504,7 @@ func (m *Model) changeExpecting(operation string, items []string, work func(cont
 		l.pending[item]++
 	}
 	l.notice = ""
-	parent, source := m.ctx, m.opts.Source
+	parent, source := userAction(m.ctx, operation), m.opts.Source
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(parent, callTimeout)
 		saving := &savingSource{Source: source}

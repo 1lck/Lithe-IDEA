@@ -733,7 +733,10 @@ func (f *fakeSource) ReadProviders(_ context.Context) (agents.ProvidersView, err
 // ApplyProviders records the change and, as Core does, backs up the agent's configuration the
 // first time it changes. A change of the model answers modelReplaced, the values Core would change
 // along with it.
-func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error) {
+func (f *fakeSource) ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.ProvidersApplied{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.providerChanges = append(f.providerChanges, appliedProviderChange{agent, change})
@@ -755,7 +758,10 @@ func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agen
 // RestoreConfiguration records the restore and, as Core does, refuses one over later changes unless
 // they may go, then drops the backup. Like Core it takes an agent the library lists, with or
 // without providers.
-func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error) {
+func (f *fakeSource) RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.ConfigRestored{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restores = append(f.restores, restoredConfiguration{agent, discardLaterChanges})
@@ -790,7 +796,10 @@ func (f *fakeSource) RestoreConfiguration(_ context.Context, agent string, disca
 // ShowModels records the call and, as Core does, keeps the switches: the next read gives each listed
 // model its Shown. A model the agent does not list is refused as agentProviders.unknownModel, an ID in
 // both lists or a call with neither as agentProviders.invalidChange.
-func (f *fakeSource) ShowModels(_ context.Context, agent string, show, hide []string) (bool, error) {
+func (f *fakeSource) ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error) {
+	if err := userOnly(ctx); err != nil {
+		return false, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.modelShows = append(f.modelShows, modelSwitch{agent, slices.Clone(show), slices.Clone(hide)})
@@ -832,6 +841,15 @@ func (f *fakeSource) ShowModels(_ context.Context, agent string, show, hide []st
 	return false, refusal("agentLibrary.unknownAgent")
 }
 
+// userOnly refuses, as Core does, a change whose request is not of the user's own action: Core
+// changes the library, an agent's files and its providers only for origin.source=user.
+func userOnly(ctx context.Context) error {
+	if core.OriginOf(ctx).Operation == "" {
+		return &core.Error{Code: core.CodePermissionDenied, Details: "agentLibrary.userActionRequired", Message: "private detail"}
+	}
+	return nil
+}
+
 // refusal is Core's refusal of a command with code in its details.
 func refusal(code string) error {
 	return &core.Error{Code: core.CodeInvalidRequest, Details: code, Message: "private detail"}
@@ -849,7 +867,10 @@ func (f *fakeSource) setBackup(key string, change func(**agents.ConfigBackup)) {
 	f.backups[key] = backup
 }
 
-func (f *fakeSource) SaveLibrary(_ context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
+func (f *fakeSource) SaveLibrary(ctx context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.LibrarySaved{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saves = append(f.saves, savedLibrary{revision, library})
@@ -897,7 +918,10 @@ func (f *fakeSource) followingSyncs(given []agents.InstructionSync) []agents.Ins
 	return out
 }
 
-func (f *fakeSource) ApplyLibrary(_ context.Context, agent string, change agents.LibraryChange) (bool, error) {
+func (f *fakeSource) ApplyLibrary(ctx context.Context, agent string, change agents.LibraryChange) (bool, error) {
+	if err := userOnly(ctx); err != nil {
+		return false, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.changes = append(f.changes, appliedChange{agent, change})
@@ -976,7 +1000,10 @@ func (f *fakeSource) ParseServers(ctx context.Context, text string) (agents.Pars
 // ImportItem copies the agent's server name into the library as Core does: it refuses a stale
 // revision, a name the library holds and a server the agent does not hold, and answers the
 // library's next revision. The agent's copy is the library's server then, which the next read shows.
-func (f *fakeSource) ImportItem(_ context.Context, agent, category, name, revision string) (agents.ItemImported, error) {
+func (f *fakeSource) ImportItem(ctx context.Context, agent, category, name, revision string) (agents.ItemImported, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.ItemImported{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.changes = append(f.changes, appliedChange{agent, agents.LibraryChange{Category: category, Op: "import", Name: name, Revision: revision}})
@@ -1026,7 +1053,10 @@ func (f *fakeSource) ImportItem(_ context.Context, agent, category, name, revisi
 // stale revision, an ID that is not what the import needs, and an edited block unless the import
 // replaces it; then it puts the text into the library, switches the set on for the agent, and has
 // the file hold only the block.
-func (f *fakeSource) ImportInstructions(_ context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error) {
+func (f *fakeSource) ImportInstructions(ctx context.Context, agent string, source agents.InstructionsImport) (agents.InstructionsImported, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.InstructionsImported{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.instructionImports = append(f.instructionImports, appliedImport{agent, source})
@@ -1077,7 +1107,10 @@ func (f *fakeSource) ImportInstructions(_ context.Context, agent string, source 
 	return agents.InstructionsImported{Changed: true, Revision: f.library.Revision, Instructions: slices.Clone(syncs)}, nil
 }
 
-func (f *fakeSource) ImportSkill(_ context.Context, source agents.SkillImport) (agents.SkillImported, error) {
+func (f *fakeSource) ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error) {
+	if err := userOnly(ctx); err != nil {
+		return agents.SkillImported{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.imports = append(f.imports, source)
@@ -1087,7 +1120,10 @@ func (f *fakeSource) ImportSkill(_ context.Context, source agents.SkillImport) (
 	return f.imported, nil
 }
 
-func (f *fakeSource) RemoveSkill(_ context.Context, name string) (uint64, error) {
+func (f *fakeSource) RemoveSkill(ctx context.Context, name string) (uint64, error) {
+	if err := userOnly(ctx); err != nil {
+		return 0, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.removedSkills = append(f.removedSkills, name)
