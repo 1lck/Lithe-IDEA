@@ -689,18 +689,58 @@ func build(text string) *node {
 	if len(text) == 0 {
 		return nil
 	}
-	var leaves []*node
-	for len(text) > maxLeaf {
-		var at int
-		if len(text) <= 2*maxLeaf {
-			at = splitPoint(text)
-		} else {
-			at = cutPoint(text)
-		}
+	leaves, rest := cutLeaves(nil, text)
+	return buildLevels(lastLeaves(leaves, rest))
+}
+
+// cutLeaves appends to leaves the leaves of the start of text and returns them with the rest of
+// text, which is at most 2*maxLeaf bytes: how the rest is cut depends on whether more text
+// follows it.
+func cutLeaves(leaves []*node, text string) ([]*node, string) {
+	for len(text) > 2*maxLeaf {
+		at := cutPoint(text)
 		leaves = append(leaves, newLeaf(text[:at]))
 		text = text[at:]
 	}
-	leaves = append(leaves, newLeaf(text))
+	return leaves, text
+}
+
+// lastLeaves appends to leaves the leaves of rest, the end of a text, which is at most 2*maxLeaf
+// bytes. A rest too short to be a leaf beside others is joined with the leaf before it, so
+// leaves must not share its memory with a slice that is still in use.
+func lastLeaves(leaves []*node, rest string) []*node {
+	if len(rest) < minLeaf && len(leaves) > 0 {
+		last := leaves[len(leaves)-1]
+		var joined strings.Builder
+		joined.Grow(last.length + len(rest))
+		joined.WriteString(last.text)
+		joined.WriteString(rest)
+		leaves, rest = leaves[:len(leaves)-1], joined.String()
+	}
+	if len(rest) > 2*maxLeaf-utf8.UTFMax {
+		// Two leaves of so long a rest must each be all but full, which leaves no choice of
+		// where to cut and may split a character; a first leaf cut as any other leaves room.
+		at := cutPoint(rest)
+		leaves = append(leaves, newLeaf(rest[:at]))
+		rest = rest[at:]
+	}
+	switch {
+	case len(rest) == 0:
+	case len(rest) <= maxLeaf:
+		leaves = append(leaves, newLeaf(rest))
+	default:
+		at := splitPoint(rest)
+		leaves = append(leaves, newLeaf(rest[:at]), newLeaf(rest[at:]))
+	}
+	return leaves
+}
+
+// buildLevels returns a balanced tree over leaves, in order, or nil when there are none. It
+// does not change leaves.
+func buildLevels(leaves []*node) *node {
+	if len(leaves) == 0 {
+		return nil
+	}
 	for len(leaves) > 1 {
 		parents := (len(leaves) + maxChildren - 1) / maxChildren
 		level := make([]*node, 0, parents)

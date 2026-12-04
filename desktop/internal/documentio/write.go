@@ -2,7 +2,6 @@
 package documentio
 
 import (
-	"bytes"
 	"errors"
 	"hash/fnv"
 	"io"
@@ -52,10 +51,19 @@ func writeLock(path string) *sync.Mutex {
 // On Unix the staged file has private permissions because the removed file's metadata
 // can no longer be recovered reliably. On Windows it inherits the directory's ACL.
 func WriteMissing(path string, data []byte) (err error) {
+	return writeMissing(path, Bytes(data), maxBytes)
+}
+
+// WriteMissingText is WriteMissing for content that is not held as one slice, within limit.
+func WriteMissingText(path string, data Text, limit int64) error {
+	return writeMissing(path, data, limit)
+}
+
+func writeMissing(path string, data Text, limit int64) (err error) {
 	lock := writeLock(path)
 	lock.Lock()
 	defer lock.Unlock()
-	if len(data) > maxBytes {
+	if limit < 0 || int64(data.Len()) > limit {
 		return ErrTooLarge
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -74,7 +82,7 @@ func WriteMissing(path string, data []byte) (err error) {
 			err = errors.Join(err, removeErr)
 		}
 	}()
-	if _, err = staged.Write(data); err != nil {
+	if err = writeText(staged, data); err != nil {
 		return err
 	}
 	if err = staged.Sync(); err != nil {
@@ -154,7 +162,7 @@ func WriteGuarded(path string, data, expected []byte) error {
 // nil refuses one, HardLinkReplacePath saves this path as its own file and
 // HardLinkUpdateShared writes the shared file in place.
 func WriteGuardedLinked(path string, data, expected []byte, consent *HardLinkConsent) error {
-	return writeGuardedLimit(path, data, expected, consent, maxBytes)
+	return writeGuarded(path, Bytes(data), Bytes(expected), consent, maxBytes)
 }
 
 // WriteGuardedLimit preserves native conflict and metadata protection for a Core-selected budget.
@@ -162,10 +170,20 @@ func WriteGuardedLimit(path string, data, expected []byte, limit int64) error {
 	if limit < 0 || limit > maxNativeBytes {
 		return ErrTooLarge
 	}
-	return writeGuardedLimit(path, data, expected, nil, limit)
+	return writeGuarded(path, Bytes(data), Bytes(expected), nil, limit)
 }
 
-func writeGuardedLimit(path string, data, expected []byte, consent *HardLinkConsent, limit int64) (err error) {
+// WriteGuardedText is WriteGuardedLinked for content that is not held as one slice. The file is
+// compared with expected and written from data through fixed buffers, so a save needs no memory
+// in proportion to the document and limit is bounded only by the caller's budget.
+func WriteGuardedText(path string, data Text, expected Baseline, consent *HardLinkConsent, limit int64) error {
+	if limit < 0 {
+		return ErrTooLarge
+	}
+	return writeGuarded(path, data, expected, consent, limit)
+}
+
+func writeGuarded(path string, data Text, expected Baseline, consent *HardLinkConsent, limit int64) (err error) {
 	lock := writeLock(path)
 	lock.Lock()
 	defer lock.Unlock()
@@ -177,21 +195,21 @@ func writeGuardedLimit(path string, data, expected []byte, consent *HardLinkCons
 		return err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	current, err := io.ReadAll(io.LimitReader(source, limit+1))
+	if info.Size() > limit || int64(data.Len()) > limit {
+		return ErrTooLarge
+	}
+	same, err := holds(source, info.Size(), expected, limit)
 	if err != nil {
 		return err
 	}
-	if int64(len(current)) > limit || int64(len(data)) > limit {
-		return ErrTooLarge
-	}
-	if !bytes.Equal(current, expected) {
+	if !same {
 		return ErrConflict
 	}
 	if err = checkLinks(identity, consent); err != nil {
 		return err
 	}
 	if consent != nil && consent.Mode == HardLinkUpdateShared {
-		return writeShared(path, source, identity, data, expected)
+		return writeShared(path, source, identity, data, expected, limit)
 	}
 	staged, err := os.CreateTemp(filepath.Dir(path), ".lithe-document-*")
 	if err != nil {
@@ -209,7 +227,7 @@ func writeGuardedLimit(path string, data, expected []byte, consent *HardLinkCons
 	if err = copyMetadata(source, staged, info); err != nil {
 		return err
 	}
-	if _, err = staged.Write(data); err != nil {
+	if err = writeText(staged, data); err != nil {
 		return err
 	}
 	if err = staged.Sync(); err != nil {
@@ -228,7 +246,7 @@ func writeGuardedLimit(path string, data, expected []byte, consent *HardLinkCons
 	})
 }
 
-func checkReplacementTarget(path string, original os.FileInfo, expected []byte, consent *HardLinkConsent, limit int64) error {
+func checkReplacementTarget(path string, original os.FileInfo, expected Baseline, consent *HardLinkConsent, limit int64) error {
 	latest, latestInfo, latestIdentity, err := openDocument(path)
 	if os.IsNotExist(err) {
 		return ErrConflict
@@ -236,12 +254,12 @@ func checkReplacementTarget(path string, original os.FileInfo, expected []byte, 
 	if err != nil {
 		return err
 	}
-	latestBytes, readErr := io.ReadAll(io.LimitReader(latest, limit+1))
+	same, readErr := holds(latest, latestInfo.Size(), expected, limit)
 	closeErr := latest.Close()
 	if err = errors.Join(readErr, closeErr); err != nil {
 		return err
 	}
-	if !os.SameFile(original, latestInfo) || !bytes.Equal(expected, latestBytes) {
+	if !os.SameFile(original, latestInfo) || !same {
 		return ErrConflict
 	}
 	return checkLinks(latestIdentity, consent)
@@ -251,7 +269,7 @@ func checkReplacementTarget(path string, original os.FileInfo, expected []byte, 
 // after checking again, under an advisory lock, that it is the agreed file and still holds
 // expected. A failure part way is ErrInPlaceWriteFailed: nothing is rolled back over what
 // another writer may have done.
-func writeShared(path string, source *os.File, identity fileIdentity, data, expected []byte) error {
+func writeShared(path string, source *os.File, identity fileIdentity, data Text, expected Baseline, limit int64) error {
 	unlock, err := lockShared(source)
 	if err != nil {
 		return err
@@ -275,20 +293,24 @@ func writeShared(path string, source *os.File, identity fileIdentity, data, expe
 	if _, err = source.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	latestBytes, err := io.ReadAll(io.LimitReader(source, maxBytes+1))
+	info, err := source.Stat()
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(expected, latestBytes) {
+	same, err := holds(source, info.Size(), expected, limit)
+	if err != nil {
+		return err
+	}
+	if !same {
 		return ErrConflict
 	}
 	if _, err = source.Seek(0, io.SeekStart); err != nil {
 		return errors.Join(ErrInPlaceWriteFailed, err)
 	}
-	if _, err = source.Write(data); err != nil {
+	if err = writeText(source, data); err != nil {
 		return errors.Join(ErrInPlaceWriteFailed, err)
 	}
-	if err = source.Truncate(int64(len(data))); err != nil {
+	if err = source.Truncate(int64(data.Len())); err != nil {
 		return errors.Join(ErrInPlaceWriteFailed, err)
 	}
 	if err = source.Sync(); err != nil {
