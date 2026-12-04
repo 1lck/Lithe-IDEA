@@ -477,6 +477,8 @@ type fakeSource struct {
 	plansFake plansFake
 	// skillsFake is what Core keeps and answers of the library skills' files and folders.
 	skillsFake skillsFake
+	// serversFake is what Core finds checking the library's servers and the processes that run them.
+	serversFake serversFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -507,7 +509,7 @@ func newFakeSource() *fakeSource {
 	return &fakeSource{
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
-		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(), skillsFake: testSkills(),
+		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(), skillsFake: testSkills(), serversFake: newServersFake(),
 	}
 }
 

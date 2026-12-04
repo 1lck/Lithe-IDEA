@@ -61,6 +61,10 @@ type WindowOptions struct {
 	// CheckLatest says whether the Agents page asks for the newest CLI versions when it opens, which
 	// is the user's setting; nil asks. Called on the window thread.
 	CheckLatest func() bool
+	// ServerEnvironment is what a check of a library stdio server adds beneath the server's own
+	// variables, such as the login shell's PATH, so the check finds the programs an agent started
+	// from Lithe finds; nil adds nothing. Called away from the window thread.
+	ServerEnvironment func() map[string]string
 	// OpenURL opens an https address in the default browser, away from the window's thread; nil
 	// leaves the release notes and install page links out.
 	OpenURL func(address string) error

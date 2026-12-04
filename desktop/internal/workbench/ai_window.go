@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 )
 
@@ -56,7 +57,10 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		// The CLIs need no project: the window resolves, updates and installs them itself.
 		CLIs:        aiWindowCLIs{app: a},
 		CheckLatest: func() bool { return a.agentVersionCheckOff == nil || !a.agentVersionCheckOff.Load() },
-		OpenURL:     openURL,
+		// A check starts a library server the way an agent Lithe started does, with the login
+		// shell's PATH, so it finds the same programs.
+		ServerEnvironment: aiWindowServerEnvironment,
+		OpenURL:           openURL,
 		OpenMarketplace: func() {
 			a.post(func(a *App) { a.openSettingsPage(surfaceButton, settingsMarketplace) })
 		},
@@ -72,6 +76,17 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		Record: a.aiWindowRecorded,
 		Store:  a.store,
 	})
+}
+
+// aiWindowServerEnvironment is what a check of a library stdio server adds beneath its own
+// variables: the login shell's PATH, when there is one. The shell's other variables may hold
+// secrets the server has no need of, so they stay out. A PATH longer than Core takes (32 KiB) is
+// left out too: the server then gets the one Core inherited, which starts with the same entries.
+func aiWindowServerEnvironment() map[string]string {
+	if path := loginenv.Path(); path != "" && len(path) <= 32*1024 {
+		return map[string]string{"PATH": path}
+	}
+	return nil
 }
 
 // openAIWindow shows the AI management window on page. The window opens from the queue drained

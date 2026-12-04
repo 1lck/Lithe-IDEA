@@ -451,7 +451,17 @@ func (w *window) serversTab(c ui.C) {
 	} else {
 		shown := l.shownServers()
 		w.libraryFilterBar(c)
-		w.itemsHead(c, libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), add)
+		// The processes of the servers Core starts on this computer, whoever started them.
+		actions := func() {
+			if l.hasStdioServer() {
+				label := i18n.Shared(w.lang, "desktop.aiWindow.library.processes.open")
+				if w.textButton(c.Part("processes"), label, icons.Cpu, buttonGhost, false) {
+					c.After(w.model.openServerProcesses)
+				}
+			}
+			add()
+		}
+		w.itemsHead(c, libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), actions)
 		if len(shown) == 0 {
 			w.noMatches(c)
 		} else {
@@ -515,11 +525,16 @@ func (w *window) serverRow(c ui.C, server agents.LibraryServer) {
 		w.chips(c.Part("agents"), categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
 			w.serverChip(name, agent, state)
 		})
-		var edit, remove ui.Box
+		var check, edit, remove ui.Box
 		reveal(c.Part("actions"), row).Children(func() {
+			checkLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.button", map[string]string{"name": name})
+			check = w.rowButton(c.Part("check"), icons.Zap, checkLabel, l.busy(item))
 			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
 			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
 		})
+		if check.Clicked() {
+			c.After(func() { w.model.checkServer(name) })
+		}
 		if open.Clicked() || edit.Clicked() {
 			c.After(func() { w.model.openServer(name) })
 		}
@@ -1477,6 +1492,12 @@ func (w *window) libraryOverlays(c ui.C) {
 	}
 	if l.skillEdit.open {
 		w.skillEditorDialog(c.Part("skillEdit"))
+	}
+	if l.check.open {
+		w.serverCheckDialog(c.Part("check"))
+	}
+	if l.processes.open {
+		w.serverProcessesDialog(c.Part("processes"))
 	}
 	if l.confirm.open {
 		w.confirmDialog(c.Part("confirm"))

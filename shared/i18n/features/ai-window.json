@@ -6219,6 +6219,542 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.library.close",
+      "description": "Library dialogs: button that closes a dialog that changes nothing by itself",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.button",
+      "description": "MCP servers tab: accessible label of the row button that checks a server",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.title",
+      "description": "Server check dialog: title",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.running",
+      "description": "Server check dialog: shown while the check runs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.again",
+      "description": "Server check dialog: button that checks the server again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.saveTools",
+      "description": "Server check dialog: button that saves the tools turned on or off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.editServer",
+      "description": "Server check dialog: button that opens the server’s dialog to give a missing value",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.serverInfo",
+      "description": "Server check dialog: label of the name and version the server gave itself",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.protocol",
+      "description": "Server check dialog: label of the MCP protocol version the server answered with",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.step",
+      "description": "Server check dialog: label of where a failed check stopped",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.cleanupFailed",
+      "description": "Server check dialog: some of the server’s processes could not be ended",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.okOne",
+      "description": "Server check dialog: the server answered and listed one tool",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.ok",
+      "description": "Server check dialog: the server answered and listed this many tools",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.notFound",
+      "description": "Server check dialog: the server’s program was not found",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.startRefused",
+      "description": "Server check dialog: the system did not start the server’s program",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.exitedCode",
+      "description": "Server check dialog: the server exited with this code before it answered",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.exited",
+      "description": "Server check dialog: the server exited before it answered",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.unreachable",
+      "description": "Server check dialog: nothing answered at the server’s address",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.timedOut",
+      "description": "Server check dialog: the server did not answer within its timeouts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.handshakeFailed",
+      "description": "Server check dialog: the server refused MCP initialize",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.protocolError",
+      "description": "Server check dialog: the server answered with something that is not MCP",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.httpStatus",
+      "description": "Server check dialog: the HTTP status the server answered with, after the sentence",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "status": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.rpcCode",
+      "description": "Server check dialog: the JSON-RPC error code the server answered with, after the sentence",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.remoteAddress",
+      "description": "Server check dialog: Lithe checks only servers on this computer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.secureConnection",
+      "description": "Server check dialog: Lithe does not check https servers on this computer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.failed",
+      "description": "Server check dialog: the check failed in a way Lithe does not know",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.step.start",
+      "description": "Server check dialog: the check stopped starting the server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.step.connect",
+      "description": "Server check dialog: the check stopped connecting to the server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.step.endpoint",
+      "description": "Server check dialog: the check stopped waiting for an sse server’s endpoint",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.step.initialize",
+      "description": "Server check dialog: the check stopped at MCP initialize",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.step.toolsList",
+      "description": "Server check dialog: the check stopped listing the server’s tools",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.tools",
+      "description": "Server check dialog: heading of the tools the server listed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.toolsNote",
+      "description": "Server check dialog: note beside the tools heading",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.noTools",
+      "description": "Server check dialog: the server listed no tools",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.toolsTruncated",
+      "description": "Server check dialog: the server listed more tools than are shown",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "shown": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.unlisted",
+      "description": "Server check dialog: tools agents leave out that the server no longer lists",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "names": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.dropUnlisted",
+      "description": "Server check dialog: button that forgets the turned-off tools the server no longer lists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.toolSwitch",
+      "description": "Server check dialog: accessible label of the switch that lets agents use a tool",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.stderr",
+      "description": "Server check dialog: heading of what the server wrote to its standard error",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.stderrNote",
+      "description": "Server check dialog: note on the server’s standard error",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.stderrTruncated",
+      "description": "Server check dialog: note on the server’s standard error when part was left out",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.open",
+      "description": "MCP servers tab: button that lists the processes running library servers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.title",
+      "description": "Server processes dialog: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.text",
+      "description": "Server processes dialog: text over the list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.none",
+      "description": "Server processes dialog: no process runs a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.truncated",
+      "description": "Server processes dialog: more processes run than are listed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.end",
+      "description": "Server processes dialog: button that ends a process",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.ending",
+      "description": "Server processes dialog: shown on the button while a process is ended",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.factSeparator",
+      "description": "Server processes dialog: separator between the facts of a process",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.id",
+      "description": "Server processes dialog: a process’s ID",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "id": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.started",
+      "description": "Server processes dialog: when a process started",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.childrenOne",
+      "description": "Server processes dialog: a process started one other process",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.children",
+      "description": "Server processes dialog: how many processes a process started",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.parentNamed",
+      "description": "Server processes dialog: the program that started a process and its ID",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "id": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.parent",
+      "description": "Server processes dialog: the ID of the process that started a process",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "id": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.endTitle",
+      "description": "Confirmation title before ending a server process",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "id": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.endText",
+      "description": "Confirmation text before ending a server process that started nothing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.endTextTree",
+      "description": "Confirmation text before ending a server process and the processes it started",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.endedOne",
+      "description": "Toast title after one process was ended",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.ended",
+      "description": "Toast title after processes were ended",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.checkBusy",
+      "description": "Error: the server is being checked, or four checks run",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.invalidServerEnvironment",
+      "description": "Error: Core refused the variables Lithe added to a server check",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.processesUnsupported",
+      "description": "Error: Lithe cannot list processes on this system",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.processTableUnreadable",
+      "description": "Error: the system’s process table could not be read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.processGone",
+      "description": "Error: the process ended before Lithe ended it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.notServerProcess",
+      "description": "Error: the process no longer runs a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.processEndRefused",
+      "description": "Error: the system did not let Lithe end the process",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.servers.processEndTimedOut",
+      "description": "Error: the process still ran when Lithe stopped waiting",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.processes.endTextTreeOne",
+      "description": "Confirmation text before ending a server process and the one process it started",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -7028,7 +7564,76 @@
       "desktop.aiWindow.error.skills.sourceMissing": "The folder the skill was copied from is no longer there.",
       "desktop.aiWindow.error.skills.specialFile": "The skill folder holds a device, socket, pipe or other entry that is not a file, folder or link.",
       "desktop.aiWindow.error.skills.backupFailed": "Lithe couldn’t back up the file, so it didn’t change it.",
-      "desktop.aiWindow.error.skills.invalidImport": "Import a skill from an agent’s skill or from a folder."
+      "desktop.aiWindow.error.skills.invalidImport": "Import a skill from an agent’s skill or from a folder.",
+      "desktop.aiWindow.library.close": "Close",
+      "desktop.aiWindow.library.check.button": "Check server {name}",
+      "desktop.aiWindow.library.check.title": "Check “{name}”",
+      "desktop.aiWindow.library.check.running": "Starting the server or connecting to it the way an agent does, then listing its tools…",
+      "desktop.aiWindow.library.check.again": "Check Again",
+      "desktop.aiWindow.library.check.saveTools": "Save Tools",
+      "desktop.aiWindow.library.check.editServer": "Edit Server",
+      "desktop.aiWindow.library.check.serverInfo": "Server",
+      "desktop.aiWindow.library.check.protocol": "Protocol",
+      "desktop.aiWindow.library.check.step": "Stopped at",
+      "desktop.aiWindow.library.check.cleanupFailed": "Lithe couldn’t end all of the server’s processes; some may still be running.",
+      "desktop.aiWindow.library.check.okOne": "Agents can reach this server. It lists 1 tool.",
+      "desktop.aiWindow.library.check.ok": "Agents can reach this server. It lists {count} tools.",
+      "desktop.aiWindow.library.check.notFound": "The server’s command was not found. Check the command, or install the program it runs.",
+      "desktop.aiWindow.library.check.startRefused": "The system refused to start the server’s command.",
+      "desktop.aiWindow.library.check.exitedCode": "The server exited with code {code} before it answered.",
+      "desktop.aiWindow.library.check.exited": "The server exited before it answered.",
+      "desktop.aiWindow.library.check.unreachable": "Nothing answered at the server’s address.",
+      "desktop.aiWindow.library.check.timedOut": "The server didn’t answer in time. A server that starts slowly may need a longer startup timeout.",
+      "desktop.aiWindow.library.check.handshakeFailed": "The server refused to start an MCP session.",
+      "desktop.aiWindow.library.check.protocolError": "The server’s answer isn’t MCP.",
+      "desktop.aiWindow.library.check.httpStatus": "(HTTP {status})",
+      "desktop.aiWindow.library.check.rpcCode": "(JSON-RPC error {code})",
+      "desktop.aiWindow.library.check.remoteAddress": "Lithe checks only servers on this computer (localhost); this one wasn’t contacted.",
+      "desktop.aiWindow.library.check.secureConnection": "Lithe doesn’t check https servers on this computer; this one wasn’t contacted.",
+      "desktop.aiWindow.library.check.failed": "The check failed.",
+      "desktop.aiWindow.library.check.step.start": "Starting the server",
+      "desktop.aiWindow.library.check.step.connect": "Connecting",
+      "desktop.aiWindow.library.check.step.endpoint": "Waiting for the SSE endpoint",
+      "desktop.aiWindow.library.check.step.initialize": "Starting the MCP session",
+      "desktop.aiWindow.library.check.step.toolsList": "Listing tools",
+      "desktop.aiWindow.library.check.tools": "Tools",
+      "desktop.aiWindow.library.check.toolsNote": "Turn off the tools agents should leave out.",
+      "desktop.aiWindow.library.check.noTools": "The server lists no tools.",
+      "desktop.aiWindow.library.check.toolsTruncated": "Some of the server’s tools aren’t listed here ({shown} of {count}).",
+      "desktop.aiWindow.library.check.unlisted": "Turned off but no longer listed by the server: {names}",
+      "desktop.aiWindow.library.check.dropUnlisted": "Forget Them",
+      "desktop.aiWindow.library.check.toolSwitch": "Let agents use {name}",
+      "desktop.aiWindow.library.check.stderr": "Server Output",
+      "desktop.aiWindow.library.check.stderrNote": "The end of its standard error; values Lithe passed it are hidden.",
+      "desktop.aiWindow.library.check.stderrTruncated": "The last lines of its standard error; values Lithe passed it are hidden.",
+      "desktop.aiWindow.library.processes.open": "Processes",
+      "desktop.aiWindow.library.processes.title": "Server Processes",
+      "desktop.aiWindow.library.processes.text": "Processes on this computer that run servers of the library, whoever started them. Ending one also ends the processes it started; the agent that started it loses the server until it starts it again.",
+      "desktop.aiWindow.library.processes.none": "No process runs a server of the library now.",
+      "desktop.aiWindow.library.processes.truncated": "More processes run than are listed here.",
+      "desktop.aiWindow.library.processes.end": "End",
+      "desktop.aiWindow.library.processes.ending": "Ending…",
+      "desktop.aiWindow.library.processes.factSeparator": " · ",
+      "desktop.aiWindow.library.processes.id": "PID {id}",
+      "desktop.aiWindow.library.processes.started": "started {time}",
+      "desktop.aiWindow.library.processes.childrenOne": "1 child process",
+      "desktop.aiWindow.library.processes.children": "{count} child processes",
+      "desktop.aiWindow.library.processes.parentNamed": "started by {name} ({id})",
+      "desktop.aiWindow.library.processes.parent": "started by process {id}",
+      "desktop.aiWindow.library.processes.endTitle": "End process {id}?",
+      "desktop.aiWindow.library.processes.endText": "The agent that started it loses the server until it starts it again.",
+      "desktop.aiWindow.library.processes.endTextTree": "The {count} processes it started end too. The agent that started it loses the server until it starts it again.",
+      "desktop.aiWindow.library.processes.endedOne": "Ended 1 process",
+      "desktop.aiWindow.library.processes.ended": "Ended {count} processes",
+      "desktop.aiWindow.error.servers.checkBusy": "This server is already being checked, or four checks are running. Try again when they end.",
+      "desktop.aiWindow.error.servers.invalidServerEnvironment": "Lithe passed the server variables that Core can’t use.",
+      "desktop.aiWindow.error.servers.processesUnsupported": "Lithe can’t list processes on this system.",
+      "desktop.aiWindow.error.servers.processTableUnreadable": "Lithe couldn’t read the system’s list of processes.",
+      "desktop.aiWindow.error.servers.processGone": "The process had already ended.",
+      "desktop.aiWindow.error.servers.notServerProcess": "The process no longer runs a server of the library, so Lithe left it running.",
+      "desktop.aiWindow.error.servers.processEndRefused": "The system didn’t let Lithe end the process, which may belong to another user.",
+      "desktop.aiWindow.error.servers.processEndTimedOut": "The process was still running when Lithe stopped waiting for it to end.",
+      "desktop.aiWindow.library.processes.endTextTreeOne": "The process it started ends too. The agent that started it loses the server until it starts it again."
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -7836,7 +8441,76 @@
       "desktop.aiWindow.error.skills.sourceMissing": "复制这个 Skill 的文件夹已经不在了。",
       "desktop.aiWindow.error.skills.specialFile": "Skill 文件夹里有设备、套接字、管道或其他不是文件、文件夹或链接的项目。",
       "desktop.aiWindow.error.skills.backupFailed": "无法备份这个文件，所以没有修改它。",
-      "desktop.aiWindow.error.skills.invalidImport": "只能从 Agent 的 Skill 或一个文件夹导入 Skill。"
+      "desktop.aiWindow.error.skills.invalidImport": "只能从 Agent 的 Skill 或一个文件夹导入 Skill。",
+      "desktop.aiWindow.library.close": "关闭",
+      "desktop.aiWindow.library.check.button": "检查服务器 {name}",
+      "desktop.aiWindow.library.check.title": "检查“{name}”",
+      "desktop.aiWindow.library.check.running": "正在像 Agent 那样启动或连接服务器，然后列出它的工具…",
+      "desktop.aiWindow.library.check.again": "重新检查",
+      "desktop.aiWindow.library.check.saveTools": "保存工具设置",
+      "desktop.aiWindow.library.check.editServer": "编辑服务器",
+      "desktop.aiWindow.library.check.serverInfo": "服务器",
+      "desktop.aiWindow.library.check.protocol": "协议版本",
+      "desktop.aiWindow.library.check.step": "停在",
+      "desktop.aiWindow.library.check.cleanupFailed": "Lithe 没能结束服务器的全部进程，可能还有进程在运行。",
+      "desktop.aiWindow.library.check.okOne": "Agent 可以连上这个服务器，它提供 1 个工具。",
+      "desktop.aiWindow.library.check.ok": "Agent 可以连上这个服务器，它提供 {count} 个工具。",
+      "desktop.aiWindow.library.check.notFound": "找不到服务器的命令。请检查命令，或安装它运行的程序。",
+      "desktop.aiWindow.library.check.startRefused": "系统拒绝启动服务器的命令。",
+      "desktop.aiWindow.library.check.exitedCode": "服务器在应答前退出，退出码 {code}。",
+      "desktop.aiWindow.library.check.exited": "服务器在应答前退出。",
+      "desktop.aiWindow.library.check.unreachable": "服务器地址没有应答。",
+      "desktop.aiWindow.library.check.timedOut": "服务器没有及时应答。启动较慢的服务器可能需要更长的启动超时。",
+      "desktop.aiWindow.library.check.handshakeFailed": "服务器拒绝建立 MCP 会话。",
+      "desktop.aiWindow.library.check.protocolError": "服务器的应答不是 MCP。",
+      "desktop.aiWindow.library.check.httpStatus": "（HTTP {status}）",
+      "desktop.aiWindow.library.check.rpcCode": "（JSON-RPC 错误 {code}）",
+      "desktop.aiWindow.library.check.remoteAddress": "Lithe 只检查本机（localhost）上的服务器，没有连接这个服务器。",
+      "desktop.aiWindow.library.check.secureConnection": "Lithe 不检查本机上的 https 服务器，没有连接这个服务器。",
+      "desktop.aiWindow.library.check.failed": "检查失败。",
+      "desktop.aiWindow.library.check.step.start": "启动服务器",
+      "desktop.aiWindow.library.check.step.connect": "连接",
+      "desktop.aiWindow.library.check.step.endpoint": "等待 SSE 端点",
+      "desktop.aiWindow.library.check.step.initialize": "建立 MCP 会话",
+      "desktop.aiWindow.library.check.step.toolsList": "列出工具",
+      "desktop.aiWindow.library.check.tools": "工具",
+      "desktop.aiWindow.library.check.toolsNote": "关闭 Agent 不该使用的工具。",
+      "desktop.aiWindow.library.check.noTools": "服务器没有提供工具。",
+      "desktop.aiWindow.library.check.toolsTruncated": "服务器的工具没有全部列出（{shown} / {count}）。",
+      "desktop.aiWindow.library.check.unlisted": "已关闭但服务器不再提供：{names}",
+      "desktop.aiWindow.library.check.dropUnlisted": "移除这些",
+      "desktop.aiWindow.library.check.toolSwitch": "允许 Agent 使用 {name}",
+      "desktop.aiWindow.library.check.stderr": "服务器输出",
+      "desktop.aiWindow.library.check.stderrNote": "标准错误输出的末尾；Lithe 传给它的值已隐藏。",
+      "desktop.aiWindow.library.check.stderrTruncated": "标准错误输出的最后几行；Lithe 传给它的值已隐藏。",
+      "desktop.aiWindow.library.processes.open": "进程",
+      "desktop.aiWindow.library.processes.title": "服务器进程",
+      "desktop.aiWindow.library.processes.text": "本机上运行资源库服务器的进程，不论由谁启动。结束一个进程会同时结束它启动的进程；启动它的 Agent 会失去这个服务器，直到再次启动。",
+      "desktop.aiWindow.library.processes.none": "现在没有进程在运行资源库的服务器。",
+      "desktop.aiWindow.library.processes.truncated": "运行中的进程比这里列出的更多。",
+      "desktop.aiWindow.library.processes.end": "结束",
+      "desktop.aiWindow.library.processes.ending": "正在结束…",
+      "desktop.aiWindow.library.processes.factSeparator": " · ",
+      "desktop.aiWindow.library.processes.id": "PID {id}",
+      "desktop.aiWindow.library.processes.started": "{time}启动",
+      "desktop.aiWindow.library.processes.childrenOne": "1 个子进程",
+      "desktop.aiWindow.library.processes.children": "{count} 个子进程",
+      "desktop.aiWindow.library.processes.parentNamed": "由 {name}（{id}）启动",
+      "desktop.aiWindow.library.processes.parent": "由进程 {id} 启动",
+      "desktop.aiWindow.library.processes.endTitle": "结束进程 {id}？",
+      "desktop.aiWindow.library.processes.endText": "启动它的 Agent 会失去这个服务器，直到再次启动。",
+      "desktop.aiWindow.library.processes.endTextTree": "它启动的 {count} 个进程也会结束。启动它的 Agent 会失去这个服务器，直到再次启动。",
+      "desktop.aiWindow.library.processes.endedOne": "已结束 1 个进程",
+      "desktop.aiWindow.library.processes.ended": "已结束 {count} 个进程",
+      "desktop.aiWindow.error.servers.checkBusy": "这个服务器正在检查，或已有 4 个检查在运行。请等它们结束后再试。",
+      "desktop.aiWindow.error.servers.invalidServerEnvironment": "Lithe 传给服务器的环境变量无法使用。",
+      "desktop.aiWindow.error.servers.processesUnsupported": "Lithe 无法在这个系统上列出进程。",
+      "desktop.aiWindow.error.servers.processTableUnreadable": "Lithe 无法读取系统的进程列表。",
+      "desktop.aiWindow.error.servers.processGone": "这个进程已经结束了。",
+      "desktop.aiWindow.error.servers.notServerProcess": "这个进程已不再运行资源库的服务器，Lithe 没有结束它。",
+      "desktop.aiWindow.error.servers.processEndRefused": "系统不允许 Lithe 结束这个进程，它可能属于其他用户。",
+      "desktop.aiWindow.error.servers.processEndTimedOut": "Lithe 停止等待时，这个进程仍在运行。",
+      "desktop.aiWindow.library.processes.endTextTreeOne": "它启动的 1 个进程也会结束。启动它的 Agent 会失去这个服务器，直到再次启动。"
     }
   }
 }

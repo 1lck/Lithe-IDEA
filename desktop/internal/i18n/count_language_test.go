@@ -301,6 +301,12 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.aiWindow.library.hooks.confirmRemoveManyTitle":   true,
 		"desktop.aiWindow.library.servers.confirmRemoveManyTitle": true,
 		"desktop.aiWindow.library.skills.confirmRemoveManyTitle":  true,
+
+		// Server checks and processes: a singular key for one tool, one process ended and one
+		// process started (servers_check.go, servers_check_view.go).
+		"desktop.aiWindow.library.check.ok":              true,
+		"desktop.aiWindow.library.processes.ended":       true,
+		"desktop.aiWindow.library.processes.endTextTree": true,
 	}
 
 	parenthesizedPlural := regexp.MustCompile(`[A-Za-z]\(s\)`)
