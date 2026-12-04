@@ -45,7 +45,7 @@ func (a *App) initRecovery() {
 	a.recovery = &recoveryWriter{pending: map[string]checkpoint{}, store: draftstore.New(a.store.Dir(), limits), limit: limits.MaxDocuments}
 }
 func (a *App) checkpointDocument(p *project, d *document) {
-	if d.virtual || a.recovery == nil {
+	if d.virtual || d.large || a.recovery == nil {
 		return
 	}
 	if d.recoveryTimer != nil {
@@ -62,7 +62,8 @@ func (a *App) checkpointDocument(p *project, d *document) {
 	})
 }
 func (a *App) flushCheckpoint(p *project, d *document, remove bool) {
-	if d.virtual || a.recovery == nil {
+	// A large document keeps no draft: each one hashes its saved text and writes all of its own.
+	if d.virtual || d.large || a.recovery == nil {
 		return
 	}
 	if d.recoveryTimer != nil {

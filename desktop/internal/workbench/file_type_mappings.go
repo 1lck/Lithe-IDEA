@@ -194,7 +194,8 @@ func (a *App) refreshOpenDocumentLanguages(p *project) {
 	}
 	var docs []docInput
 	for _, d := range p.docs.list {
-		if d.virtual || d.scratch || d.path == "" {
+		// A large document keeps the grammar it opened with and has no language to change.
+		if d.virtual || d.scratch || d.large || d.path == "" {
 			continue
 		}
 		docs = append(docs, docInput{id: d.id, path: d.path, snapshot: d.view.TextSnapshot()})

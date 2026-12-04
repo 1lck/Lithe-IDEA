@@ -56,7 +56,7 @@ type svgPreviewState struct {
 
 // isSVGDocument reports whether d is an SVG file, by its name.
 func isSVGDocument(d *document) bool {
-	return d != nil && !d.virtual && strings.EqualFold(filepath.Ext(d.path), ".svg")
+	return d != nil && !d.virtual && !d.large && strings.EqualFold(filepath.Ext(d.path), ".svg")
 }
 
 // svgState is d's picture state, made the first time it is shown.

@@ -17,7 +17,8 @@ import (
 
 // scheduleAutoSave keeps one owned timer for the actual delay resolved by Core.
 func (a *App) scheduleAutoSave(p *project, d *document) {
-	if a.settings.DisableAutoSave || d.virtual || d.scratch {
+	// A large document is saved only when asked: each save writes and reads back all of it.
+	if a.settings.DisableAutoSave || d.virtual || d.scratch || d.large {
 		return
 	}
 	d.cancelAutoSave()

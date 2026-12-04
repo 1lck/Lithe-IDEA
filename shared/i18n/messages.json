@@ -9045,6 +9045,23 @@
       ]
     },
     {
+      "id": "desktop.editor.largeDocumentOpened",
+      "description": "Desktop editor: notice shown when a file over the whole-file budget opens as a large document with reduced features",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.editor.largeDocumentUnavailable",
+      "description": "Desktop editor: notice shown when a command is not available in a large document",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.editor.lineEditFailed",
       "description": "Banner shown when Core cannot apply a line operation",
       "platforms": [

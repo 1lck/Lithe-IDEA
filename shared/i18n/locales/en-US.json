@@ -966,6 +966,8 @@
     "desktop.editor.hiddenTabs": "Show Hidden Tabs",
     "desktop.editor.hideMinimap": "Hide Minimap",
     "desktop.editor.horizontalScrollbar": "Horizontal Scrollbar",
+    "desktop.editor.largeDocumentOpened": "{name} is a large file. It opens with syntax colors, editing and saving only; language features, find, history, auto-save and previews are off.",
+    "desktop.editor.largeDocumentUnavailable": "This is not available in a large file.",
     "desktop.editor.lineEditFailed": "Could not apply the line operation.",
     "desktop.editor.minimap": "Minimap",
     "desktop.editor.noLineComment": "This file type has no line comment.",

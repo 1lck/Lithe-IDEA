@@ -465,7 +465,12 @@ type Content struct {
 // Prepare makes the content of data, the bytes of a file as they were read. It takes time in
 // proportion to data, so it runs on a worker, not on the window thread.
 func Prepare(data []byte) Content {
-	text := rope.New(data)
+	return PrepareText(rope.New(data))
+}
+
+// PrepareText is Prepare for a text that is a rope already, as one built while a large file was
+// read a part at a time (rope.Builder): the text is measured but never copied.
+func PrepareText(text rope.Rope) Content {
 	return Content{text: text, indent: indentUnit(text), widest: widestLine(text, 0, text.LineCount()-1)}
 }
 
@@ -474,7 +479,17 @@ func Prepare(data []byte) Content {
 // change without reading the document. It runs on a worker with the snapshot base, which is
 // immutable, so the view may move on meanwhile; the content then only applies to base's text.
 func PrepareAgainst(base rope.Rope, data []byte) Content {
-	c := Prepare(data)
+	return PrepareTextAgainst(base, rope.New(data))
+}
+
+// PrepareTextAgainst is PrepareAgainst for a text that is a rope already.
+func PrepareTextAgainst(base, text rope.Rope) Content {
+	return PrepareText(text).Against(base)
+}
+
+// Against is c with the bytes that differ from base, the text a view holds, found as
+// PrepareAgainst finds them. It reads the two texts where they differ, so it runs on a worker.
+func (c Content) Against(base rope.Rope) Content {
 	start, baseEnd, end := rope.Diff(base, c.text)
 	c.base, c.hasBase = base, true
 	if start == baseEnd && start == end {

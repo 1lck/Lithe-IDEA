@@ -204,6 +204,10 @@ func (w pluginWorkbench) SaveDocumentAs(ctx context.Context, root, id, target st
 			// copy of its text, which its own save does not change.
 			fail(hostError(pluginservice.CodeBusy, "A save of the document is running."))
 			return
+		case d.large:
+			// Core creates the file from a text it is handed whole.
+			fail(hostError(pluginservice.CodeLimitExceeded, "The document is too large to save a copy of."))
+			return
 		}
 		before := d.view.TextSnapshot()
 		text := string(before.Bytes())

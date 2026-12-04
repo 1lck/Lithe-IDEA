@@ -177,7 +177,7 @@ func (a *App) gitGutterEnabled() bool { return !a.settings.HideGitGutter }
 // refreshGitGutter reads the markers of one open file in the background. The old markers stay
 // until the answer arrives; a failed read keeps them too.
 func (a *App) refreshGitGutter(p *project, d *document) {
-	if p == nil || d == nil || d.virtual || p.docs.find(d.id) != d {
+	if p == nil || d == nil || d.virtual || d.large || p.docs.find(d.id) != d {
 		return
 	}
 	if !a.gitGutterEnabled() {

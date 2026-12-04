@@ -130,3 +130,18 @@ func ReadStream(ctx context.Context, path string, limit int64, part func([]byte)
 		}
 	}
 }
+
+// Matches reports whether the regular file at path holds exactly expected, within limit. The
+// file is compared as it is read, so checking a large document for a change on disk copies
+// neither. A file over limit, or of another length, differs.
+func Matches(path string, expected Baseline, limit int64) (same bool, err error) {
+	source, info, err := openReadable(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	if info.Size() > limit {
+		return false, nil
+	}
+	return holds(source, info.Size(), expected, limit)
+}

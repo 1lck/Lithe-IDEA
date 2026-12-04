@@ -191,6 +191,10 @@ type document struct {
 	conflictBytes []byte
 	// used is when the document was last shown, on documentSet.clock (tab_limit.go).
 	used uint64
+	// large marks a file over the budget of the whole-file path, which is read, saved and
+	// checked a part at a time and keeps only the features that cost the same whatever the
+	// size of the text (large_documents.go).
+	large bool
 }
 
 func (d *document) dirty() bool { return d.view.Dirty() || d.recreateMissing || d.encodingChanged }
@@ -337,7 +341,20 @@ func (a *App) openFile(p *project, path string) {
 		var content editorview.Content
 		var grammar *syntax.Syntax
 		languageID := ""
-		if err == nil {
+		large := false
+		if errors.Is(err, errTooLarge) && !remote {
+			// A file over the budget is read a part at a time instead (large_documents.go). A
+			// host file is not: Core reads no more of one in a request.
+			content, err = readLargeDocument(ctx, path, largeDocumentMaxBytes)
+			large = err == nil
+		}
+		switch {
+		case err != nil:
+		case large:
+			// A large document has a grammar to colour it but no language: nothing that
+			// follows the language of a file is asked to read all of it.
+			_, grammar = a.resolveDocumentLanguage(ctx, registry, path, content.Snapshot())
+		default:
 			// The rope and the measure of the lines take time in proportion to the file, so
 			// they are made here and the window thread only shows them.
 			if restored.found {
@@ -371,10 +388,13 @@ func (a *App) openFile(p *project, path string) {
 				// The kernel opens the file there only while the layout shows the group.
 				p.docs.group = g
 			}
-			a.placeDocument(p, path, name, content, grammar, languageID)
+			a.placeDocumentOf(p, path, name, content, grammar, languageID, documentKind{large: large})
 			if d := p.docs.byPath(path); d != nil {
 				d.encoding, d.hasBOM, d.diskBytes = read.encoding, read.hasBOM, read.disk
 				a.applyRecoveredDocument(p, d, restored)
+				if large {
+					a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.editor.largeDocumentOpened", map[string]string{"name": name}))
+				}
 			}
 			// A plugin that serves this language starts its server the first time a
 			// file of it is opened, not when the project opens: a workspace of Go
@@ -556,6 +576,18 @@ func (a *App) placeDocument(p *project, path, name string, content editorview.Co
 // placeDocumentAs is placeDocument for a file or, with virtual, for the text a plugin
 // provided under a URI.
 func (a *App) placeDocumentAs(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, virtual bool) {
+	a.placeDocumentOf(p, path, name, content, grammar, languageID, documentKind{virtual: virtual})
+}
+
+// documentKind is what a document being placed is besides an ordinary file: the text a
+// plugin provided under a URI, or a large document (large_documents.go).
+type documentKind struct {
+	virtual, large bool
+}
+
+// placeDocumentOf is placeDocument for a document of kind.
+func (a *App) placeDocumentOf(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, kind documentKind) {
+	virtual := kind.virtual
 	if d := p.docs.byPath(path); d != nil {
 		a.selectDocument(p, d.id)
 		return
@@ -566,7 +598,7 @@ func (a *App) placeDocumentAs(p *project, path, name string, content editorview.
 		return
 	}
 	p.docs.next = id
-	d := &document{id: id, path: path, name: name, languageID: languageID, grammar: grammar, virtual: virtual, hostOutside: !virtual && p.remoteOutsideDocument(path)}
+	d := &document{id: id, path: path, name: name, languageID: languageID, grammar: grammar, virtual: virtual, large: kind.large, hostOutside: !virtual && p.remoteOutsideDocument(path)}
 	d.view = editorview.New(editorview.Config{
 		Label:   name,
 		Content: content,
@@ -727,9 +759,16 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 	if !d.dirty() {
 		return
 	}
-	data, text := d.view.Text()
-	expected := d.expectedDiskBytes()
-	before := append([]byte(nil), d.view.SavedBytes()...)
+	// A large document is written from its rope and compared with the disk as the file is
+	// read (large_documents.go); any other is written from a copy of its text.
+	large := d.large
+	text, saved := d.view.TextSnapshot(), d.view.SavedSnapshot()
+	var data, expected, before []byte
+	if !large {
+		data, _ = d.view.Text()
+		expected = d.expectedDiskBytes()
+		before = append([]byte(nil), d.view.SavedBytes()...)
+	}
 	path, name, revision := d.path, d.name, d.view.Revision()
 	write := a.documentWriter
 	if len(data) > 16<<20 {
@@ -749,7 +788,13 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		var err error
 		bytesOut := data
-		if bytesOut, err = a.encodeForSave(ctx, d, data); err == nil {
+		if large {
+			if missing {
+				err = documentio.WriteMissingText(path, text, largeDocumentMaxBytes)
+			} else {
+				err = documentio.WriteGuardedText(path, text, saved, consent, largeDocumentMaxBytes)
+			}
+		} else if bytesOut, err = a.encodeForSave(ctx, d, data); err == nil {
 			switch {
 			case remote != nil && missing:
 				err = remote.create(ctx, path, bytesOut)
@@ -811,7 +856,9 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			d.view.MarkSaved(text)
 			a.flushCheckpoint(p, d, false)
 			a.reloadDiffsOfPath(p, path)
-			a.recordLocalHistory(p, path, "save", historyTexts{before: before, after: data}, actor)
+			if !large {
+				a.recordLocalHistory(p, path, "save", historyTexts{before: before, after: data}, actor)
+			}
 			d.encodingChanged, d.previousEncoding = false, nil
 			if d.needsCodec() {
 				d.diskBytes = bytesOut
