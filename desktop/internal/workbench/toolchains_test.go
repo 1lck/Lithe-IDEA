@@ -3,9 +3,11 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -137,4 +139,113 @@ func writeFakeExecutable(name string) error {
 		return err
 	}
 	return os.WriteFile(name, []byte("#!/bin/sh\n"), 0o755)
+}
+
+func TestBuildRuntimeDependenciesUseTheSelectedInstallation(t *testing.T) {
+	kernel := &invocationKernel{testKernel: &testKernel{Client: core.NewClient()}, invocation: core.BuildInvocation{
+		Executables:         []core.BuildExecutableCandidate{{Kind: "toolchain", ToolchainID: "builder"}},
+		RuntimeDependencies: []core.BuildRuntimeRequirement{{ID: "vm", MinimumVersion: "9", Executables: []core.BuildExecutableCandidate{{Kind: "toolchain", ToolchainID: "vm"}}}},
+	}}
+	h := newHarness(t, kernel)
+	h.open(t.TempDir())
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	h.app.toolchainResolve = func(_ context.Context, _, directory, tool, minimum string) (core.ToolchainSelection, error) {
+		calls = append(calls, tool)
+		if tool == "vm" {
+			if directory != "." || minimum != "9" {
+				t.Fatalf("runtime selection retargeted: %s %s", directory, minimum)
+			}
+			return core.ToolchainSelection{Executable: executable, Environment: map[string]string{"FICTIONAL_VM_HOME": "/selected/vm"}, PathPrepend: []string{"/selected/vm/bin"}}, nil
+		}
+		return core.ToolchainSelection{Executable: executable}, nil
+	}
+	execution, err := h.app.resolveBuildExecutable(context.Background(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if execution.Environment["FICTIONAL_VM_HOME"] != "/selected/vm" {
+		t.Fatalf("selected runtime was ignored: %+v; resolutions %v", execution, calls)
+	}
+	if len(calls) != 2 || calls[0] != "vm" || calls[1] != "builder" {
+		t.Fatalf("runtime must be resolved before the build tool: %v", calls)
+	}
+}
+
+func TestBuildRuntimeRefusesAnInvalidPinBeforeFallback(t *testing.T) {
+	kernel := &invocationKernel{testKernel: &testKernel{Client: core.NewClient()}, invocation: core.BuildInvocation{
+		Executables:         []core.BuildExecutableCandidate{{Kind: "command", Command: "unused"}},
+		RuntimeDependencies: []core.BuildRuntimeRequirement{{ID: "vm", Executables: []core.BuildExecutableCandidate{{Kind: "toolchain", ToolchainID: "vm"}, {Kind: "command", Command: "go"}}}},
+	}}
+	h := newHarness(t, kernel)
+	h.open(t.TempDir())
+	refusal := &toolchain.UnavailableError{Tool: "vm", Code: "notFound", Terminal: true}
+	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+		return core.ToolchainSelection{}, refusal
+	}
+	_, err := h.app.resolveBuildExecutable(context.Background(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+	if !errors.Is(err, refusal) {
+		t.Fatalf("invalid pin fell through to another installation: %v", err)
+	}
+}
+
+func TestPartialToolchainCatalogRejectsCancellationAndKeepsValidPlugins(t *testing.T) {
+	valid := []json.RawMessage{json.RawMessage(`{"id":"dev.example.valid"}`)}
+	broken := errors.New("another enabled plugin manifest is unreadable")
+	for _, tc := range []struct {
+		name           string
+		manifests      []json.RawMessage
+		err            error
+		cancel         bool
+		wantCount      int
+		wantIncomplete bool
+		wantErr        error
+	}{
+		{name: "complete", manifests: valid, wantCount: 1},
+		{name: "partial", manifests: valid, err: broken, wantCount: 1, wantIncomplete: true},
+		{name: "all missing", err: broken, wantErr: broken},
+		{name: "canceled partial", manifests: valid, err: broken, cancel: true, wantErr: context.Canceled},
+		{name: "canceled complete", manifests: valid, cancel: true, wantErr: context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			manifests, incomplete, err := partialToolchainCatalog(ctx, tc.manifests, tc.err)
+			if len(manifests) != tc.wantCount || incomplete != tc.wantIncomplete || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("manifests=%d incomplete=%v err=%v, want %d %v %v", len(manifests), incomplete, err, tc.wantCount, tc.wantIncomplete, tc.wantErr)
+			}
+		})
+	}
+}
+
+// A Windows plan that spells the variable Path still gets the toolchain's directories in
+// front of it, and the child receives one PATH, so the prefix cannot be dropped by
+// whichever spelling the environment merge keeps.
+func TestApplyToolchainSelectionPrependsToAWindowsPlanPath(t *testing.T) {
+	environment := applyToolchainSelectionOn(map[string]string{
+		"Path": `C:\Project\bin`,
+	}, core.ToolchainSelection{
+		Environment: map[string]string{"path": `C:\Ignored`},
+		PathPrepend: []string{`C:\SDK\bin`},
+	}, true)
+	var keys []string
+	for key := range environment {
+		if strings.EqualFold(key, "PATH") {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) != 1 || keys[0] != "PATH" {
+		t.Fatalf("PATH keys = %v, want only PATH", keys)
+	}
+	got := environment["PATH"]
+	sdk, project := strings.Index(got, `C:\SDK\bin`), strings.Index(got, `C:\Project\bin`)
+	if sdk != 0 || project < 0 || strings.Contains(got, `C:\Ignored`) {
+		t.Fatalf("PATH = %q, want the toolchain bin before the plan's Path", got)
+	}
 }

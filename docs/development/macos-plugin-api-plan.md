@@ -2,7 +2,54 @@
 
 状态：待实施计划。盘点日期：2026-10-28；2026-10-30 按 preview `e8c4e9fc9` 刷新（#1517、#1515 已合并）。2026-11-04 补充 Java 拆分对应条目的计划说明与 API-35 第一阶段，不新增 API 编号。
 
-## 当前实现进度（PR #1595）
+## 2026-11-25：新增 API-45（Agent）
+
+2026-11-25 用户批准新增编号 API-45，用于 Agent：插件声明用户自己安装的官方 CLI，以原生模式（插件后端翻译 CLI 自己的协议）或 ACP 模式（Core 通用客户端）连接；Core 负责本地会话记录的缓存、统计、全文搜索和 MCP 会话搜索。设计见 [Agent 原生调用与本地会话记录提案](../../.agents/notes/proposed/architecture/2026-11-25-agent-native-cli-and-local-session-records.md)，契约在 Core 实现 PR 中定稿。API-44（插件提供 Skill、Hook、MCP 候选）保持不变。
+
+## 2026-11-24：Viva 通用工作流 API 增量
+
+Core [#193](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/193) 已合入，
+[#194](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/194) 补齐原生执行前校验与默认值。
+桌面固定 Core main `c6cef0b`，包含这两项改动和 Core #187 增量更新。
+桌面端接入对应的输入、预览、只读对比、输出、进度、状态项、剪贴板、文件管理器和 HTTP。
+纯后端命令接入命令面板与已有快捷键目录，树支持主动刷新、展开懒加载和接近末尾自动分页。
+本次不改变任何系统 API 版本；下文 `ui:4`、协议 3 等是旧客户端的历史记录，
+当前协议与四种官方 SDK 只以 [Core 公共资料](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/shared/plugins)为准。
+
+以下清单按 API 编号升序，每个方法单独登记，用途使用中文；方法名保持协议原名。
+新增 19 个方法，并扩展已有的 HTML 预览和浏览器资源打开，共 21 项：
+
+| 原计划编号 | 方法 | 用途 |
+| --- | --- | --- |
+| API-03 | `statusBar/setItem` | 创建或更新本会话状态项，可运行本插件声明的命令 |
+| API-03 | `statusBar/removeItem` | 移除本会话的状态项 |
+| API-12 | `editor/showDiff` | 在只读对比标签中显示两份内联文本 |
+| API-13 | `views/refresh` | 使本会话当前可见视图失效并重新请求 |
+| API-16 | `preview/openMarkdown` | 预览 Markdown 资源或会话隔离的只读内联内容 |
+| API-16 | `preview/openHTML` | 预览 HTML 资源或只读内联内容，支持仅预览或编辑器与预览并排 |
+| API-16 | `browser/openExternal` | 用外部浏览器打开 HTTP(S) 地址或已保存的 HTML 文件 |
+| API-17 | `window/showQuickPick` | 显示可搜索、支持多选的原生选择面板 |
+| API-17 | `window/showInputBox` | 显示普通或密码输入，区分取消和接受空值 |
+| API-18 | `clipboard/readText` | 在独立授权后读取系统剪贴板文本 |
+| API-18 | `clipboard/writeText` | 在独立授权后写入系统剪贴板文本 |
+| API-18 | `workspace/reveal` | 在系统文件管理器中定位工作区资源 |
+| API-22 | `output/create` | 创建本会话拥有的有界输出通道 |
+| API-22 | `output/append` | 增量追加文本，按 Core 预算保留输出 |
+| API-22 | `output/clear` | 清空通道及当前显示的输出 |
+| API-22 | `output/show` | 在工作台输出面板显示指定通道 |
+| API-22 | `output/dispose` | 释放本会话的输出通道 |
+| API-22 | `progress/create` | 创建可选取消的后台进度并返回订阅 |
+| API-22 | `progress/report` | 增量更新消息或百分比，保留省略字段 |
+| API-22 | `progress/end` | 结束进度并释放对应订阅 |
+| API-38 | `network/request` | 发起可取消、有超时和字节上限的 HTTP(S) 请求 |
+
+共享参数校验、默认值、权限、过滤排序、分页停止规则与输出增量全部在 Core。
+Viva 只负责原生 I/O、控件呈现及插件/会话/上下文资源释放。
+本轮完成 macOS 定向回归、竞态检查和深浅主题/中英文无头截图；Windows 本轮不验收，
+矩阵保持 partial/pending。原生 WebView、系统剪贴板和文件管理器交互仍需各平台整机验收。
+Cookie 自动提取、身份验证会话、AI/MCP 授权和下载到文件不在本次范围内。
+
+## 历史实现进度（PR #1595）
 
 本轮已将原有三组宿主内部服务注册为协议 3 的公共方法；`ui:4` 提供不打开
 工具窗口的命令。逐方法授权、上下文 lease、编辑器返回 documentID/version、
@@ -13,7 +60,7 @@
 数据源、精确全文搜索匹配范围、文件修改/保存事务、可替换预览标签和 Windows
 适配。三个完整安装插件的 UI 验收尚未全部完成，不把分层集成测试等同于整机验收。
 
-## API-01–44 完成度总表（PR #1595）
+## API-01–45 完成度总表（基于 PR #1595，持续更新）
 
 这是**实现范围**，不是发布或全平台验收结论。已公开表示已注册到 Core 白名单及 macOS
 宿主分发、插件可按权限调用；仍需以 `getCapabilities` 判断当前宿主支持的方法。
@@ -25,29 +72,29 @@ Windows 不在本轮，平台矩阵的 partial/pending 保持真实。
 | --- | --- | --- |
 | API-01 | 已公开 | 能力发现、backend:2 激活、订阅 dispose；新装后端仍需重启 |
 | API-02 | 部分完成 | ui:4 无工具窗口的声明命令与 didRun；动态 register/有结果的 execute 未做 |
-| API-03 | 部分完成 | 既有命令 placements 可用；通用菜单、快捷键贡献、context.set/状态栏未做 |
+| API-03 | 部分完成 | 既有命令 placements 可用；Viva 已接入 statusBar/setItem 与 removeItem，按 Core 顺序呈现；通用菜单、快捷键贡献与 context.set 未做 |
 | API-04 | 部分完成 | didChangeContexts 与 watch 事件；文档/选区/活动编辑器语义事件未做 |
 | API-05 | 已公开 | listContexts/getContext/getFolders，context/generation 与 rootID |
-| API-06 | 已公开 | readDirectory/stat/readFile；公共读上限 128 KiB，内部上限不冒充协议能力 |
-| API-07 | 已公开 | watch + subscriptions/notify/dispose，context/session 回收与溢出重扫 |
-| API-08 | 部分完成 | findFiles/findText 分页与取消；只搜磁盘，精确匹配范围尚为 null |
+| API-06 | 已公开 | readDirectory/stat/readFile 已由 Rust Core 执行并接入 Viva 本地工作区；逐段拒绝符号链接/reparse point，目录有界分页，磁盘读取上限 128 KiB，支持文本/base64 与截断标记。macOS 定向验证通过；[Core #190](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/190) 已合入，默认 Core 固定 main `c6cef0b`；Windows 验收未做 |
+| API-07 | 已公开 | watch 已接入 Viva 原生事件，Core 负责范围、隐藏过滤、排序去重和溢出重扫；注册先发重扫，dispose/context/session 结束释放且停止通知；macOS 真实文件事件已验证；Windows 验收未做 |
+| API-08 | 已实现，精确范围未提供 | findFiles/findText 已由 Core 执行并接入 Viva；查询绑定游标、分页与 200 条总上限、取消、隐藏/索引过滤、no-follow 与磁盘编码处理；只搜磁盘，一行一条结果，range 如实为 null；macOS 定向验证通过 |
 | API-09 | 已公开 | documents/list/getSnapshot、editor/getActive/getSelections，含 dirty/版本/编码/EOL |
 | API-10 | 已公开 | applyEdits/replaceSelections/insertText；版本校验、IME/只读拒绝、一次 Undo |
-| API-11 | 未做 | 公共 save/saveAs/close 与工作区文件变更接口未接入 |
-| API-12 | 部分完成 | 已公开 `documents/registerContentProvider`（只读内容，≤1 MiB，每窗口每 scheme 一个，仅 macOS）；公共多文件 edit、showDiff 未接入 |
-| API-13 | 部分完成 | 既有 ui:3 原生 Tree/List/Form；通用独立后端数据源/懒加载未做 |
+| API-11 | 已公开 | Viva 桌面端：`documents/save\|saveAs\|close`（`documents.save`）走文档自己的保存，冲突、硬链接、未命名、组字返回错误码不弹窗；`workspace/create\|rename\|copy\|trash`（`workspace.files.write`）由 Core 严格检查参数并完成磁盘变更（不覆盖、不跟随最后一段），`create` 支持 `kind:"symlink"`，不新增读链接的权限；trash 进系统废纸篓，不提供永久删除；Windows 实机与整机验收未做 |
+| API-12 | 部分完成 | 已公开 `documents/registerContentProvider`（只读内容，≤1 MiB，每窗口每 scheme 一个，仅 macOS）；Viva 已接入 editor/showDiff 的只读内联文本对比；公共多文件 edit 未接入 |
+| API-13 | 部分完成 | 插件视图（ui 0）：工具窗口和设置区域的内容由插件后端返回节点树（宿主控件、树、画布），Core `plugins.ui.applyResult` 校验，桌面端用 Viva 原生绘制；设置区域的工具行可带 `choose`（ui 0 内的可选字段）成为该工具的选择器（工具链草稿，Viva 桌面端）；旧的 Tree/List/Form 已删除；Viva 已接入 views/refresh、hasChildren 展开懒加载与 cursor 自动分页，Core 决定停止条件；`views.reveal` 未做 |
 | API-14 | 部分完成 | 既有包内网页 bridge、状态/生命周期；通用双向页面消息未做 |
 | API-15 | 部分完成 | editor/open/reveal 返回 documentID/version；range 只起点光标，替换预览标签未做 |
-| API-16 | 已公开 | preview/openHTML 支持 split/previewOnly；browser/openExternal 支持 HTTP(S)/已保存 HTML |
-| API-17 | 部分完成 | 三类窗口消息和按钮/取消；通用 QuickPick/InputBox/授权文件句柄未做 |
-| API-18 | 未做 | 通用剪贴板与 revealInFinder API 未开放 |
-| API-19 | 部分完成 | 已有声明式设置 1/2；通用 settings.get/inspect/update/events 未做；Java 拆分计划（M1、D1）：Maven 插件按真实配置读取、回显、写回 settings |
+| API-16 | 已公开 | Viva 接入 preview/openMarkdown 与 openHTML（资源或只读内联文本，editorAndPreview/previewOnly）；browser/openExternal 支持 HTTP(S)/已保存 HTML，默认 requireSaved；原生 WebView 验收仍待完成 |
+| API-17 | 部分完成 | 三类窗口消息和按钮/取消；Viva 新增 showQuickPick（搜索/多选）和 showInputBox（含安全输入）；授权文件句柄未做 |
+| API-18 | 已接入，原生验收待完成 | clipboard/readText、writeText 与 workspace/reveal 走系统适配器；独立授权，Windows 本轮不验收 |
+| API-19 | 部分完成 | 已有声明式设置（settings 0）和设置区域 `settingRegions`（搜索关键词、绑定声明设置的插件视图）；通用 settings.get/inspect/update/events 未做；Java 拆分计划（M1、D1）：Maven 插件按真实配置读取、回显、写回 settings |
 | API-20 | 部分完成 | global/backend/workspace 可写目录与网页状态；语言服务器的按工作区状态目录按 `state.retention` 后台回收（Core 决定，仅 macOS，无用户可见重置入口）；统一 KV/配额/session API 未做 |
 | API-21 | 既有能力 | 协议 2 credentials/get/set/delete；权限与插件隔离不变 |
-| API-22 | 部分完成 | 既有函数进度与取消；语言服务器准备状态 `languageServer/setStatus`（仅百分比，无 actions，仅 macOS）；新增 `outputLinkMatchers:1`，插件声明的匹配器让 Run 与测试控制台出现链接（macOS）；独立 output channel、通用 log/progress API 未做 |
-| API-23 | 部分完成 | 已有进程声明与运行时解析；新增 `serverProcess:4` 的工具 ID 引用（清单 `requiresTools`）与后端发起的 `run/start`、`run/stop`、`run/didExit`（macOS，工具 ID 未找到或不可用时返回 -32025）；新增 `commandInstallers:0`：插件声明用哪个已注入工具安装 `systemCommand` 启动缺的命令，Core 校验并展开（`plugins.commandInstallers.requirements/plan/defaultDirectory`），宿主在能力卡片显示缺失与安装按钮，用户选择 Lithe 管理的目录或工具默认位置后运行并记录（权限 `commands.install`，Viva 桌面端）；通用 toolchains/process 服务未开放 |
+| API-22 | 部分完成 | 既有函数进度与取消；语言服务器准备状态 `languageServer/setStatus`（仅百分比，无 actions，仅 macOS）；新增 `outputLinkMatchers:1`，插件声明的匹配器让 Run 与测试控制台出现链接（macOS）；Viva 接入独立 output/create/append/clear/show/dispose 与 progress/create/report/end，复用有界输出视图与任务菜单，按上下文释放；结构化附件未做 |
+| API-23 | 部分完成 | 已有进程声明与运行时解析；新增 `serverProcess:4` 的工具 ID 引用（清单 `requiresTools`）与后端发起的 `run/start`、`run/stop`、`run/didExit`（macOS，工具 ID 未找到或不可用时返回 -32025）；新增 `commandInstallers:0`：插件声明用哪个已注入工具安装 `systemCommand` 启动缺的命令，Core 校验并展开（`plugins.commandInstallers.requirements/plan/defaultDirectory`），宿主在能力卡片显示缺失与安装按钮，用户选择 Lithe 管理的目录或工具默认位置后运行并记录（权限 `commands.install`，Viva 桌面端）；`commandInstallers:1` 增加下载安装器：插件为每个平台固定压缩包地址和 SHA-256，宿主确认后复用受管运行时的下载、校验、解压实现装进受管目录（Viva 桌面端）；通用 toolchains/process 服务未开放 |
 | API-24 | 部分完成 | 已公开插件自有原生终端 create/show/close/reopen/dispose/onExit（macOS、本机）；不开放 sendText/输出读取，Windows 待接入 |
-| API-25 | 部分完成 | 既有语言/LSP 贡献；`languages:2` 的清单与包内 JSON 语法/编辑配置，仅支持 Monarch；新增 `languageServers:3` 与 `serverProcess:3`：后端经 `languageServer/request\|notify\|setStatus` 使用自己的服务器、后端启动（`launch.kind:"backend"`），会话策略由 Core 执行（仅 macOS，远程后端启动未支持，见 Agent Note 2026-11-04-plugin-owned-language-server-sessions）；新增宿主方法 `lithe/host/editor/registerProviders`（权限 `editor.providers`，macOS，待运行验收）把 definition/hover/completion/codeLens/foldingRange/semanticTokens/documentLink 绑定到普通插件函数，语言服务器优先、插件只补充；符号、格式化、重命名、Code Action、签名帮助、内联提示和运行期传入 JSON 动态注册高亮未做，详见下方范围说明；Java 拆分计划（C-EDIT）：Spring、MyBatis 只补上游缺失的 Provider |
+| API-25 | 部分完成 | 既有语言/LSP 贡献；`languages:2` 的清单与包内 JSON 语法/编辑配置，仅支持 Monarch；新增 `languageServers:3` 与 `serverProcess:3`：后端经 `languageServer/request\|notify\|setStatus` 使用自己的服务器、后端启动（`launch.kind:"backend"`），会话策略由 Core 执行（仅 macOS，远程后端启动未支持，见 Agent Note 2026-11-04-plugin-owned-language-server-sessions）；新增宿主方法 `lithe/host/editor/registerProviders`（权限 `editor.providers`，macOS，待运行验收）把 definition/hover/completion/codeLens/foldingRange/semanticTokens/documentLink 绑定到普通插件函数，语言服务器优先、插件只补充；标准 LSP 的 Code Actions、签名帮助和内联提示由 Viva 编辑器呈现（#2128）。自定义插件 Provider 的符号、格式化、重命名、Code Action、签名帮助、内联提示及运行期 JSON 动态注册高亮仍待补齐；Java 拆分计划（C-EDIT）：Spring、MyBatis 只补上游缺失的 Provider |
 | API-26 | 未做 | 公共诊断 collection/events API 未开放；既有 LSP 诊断不等于该 API；`registerProviders` 不接受 `diagnostics` 类型（返回 unsupportedOption），推送式诊断集合另行设计；Java 拆分计划（C-EDIT）：推送式 collection，带文档版本 |
 | API-27 | 部分完成 | 独立 `editor/registerActions` 绑定普通函数与文档范围，不依赖 LSP/Build/Run；版本 2 增加行首多图标（run/run-all/debug/test 与 test-passed/test-failed/test-skipped 结果态、navigate-super/navigate-implementations 导航）、同一标记的 `alternatives`（至多 4 个）和点击结果的 `reveal`（宿主展示位置）；通用主题、片段、其他装饰未做；Java 拆分计划（C-EDIT）：图标、alternatives、reveal、CodeLens、运行与测试标记 |
 | API-28 | 未做 | 公共 custom editor 文档 owner/保存/撤销/恢复未开放 |
@@ -60,13 +107,14 @@ Windows 不在本轮，平台矩阵的 partial/pending 保持真实。
 | API-35 | 第一阶段进行中 | 第一阶段是 Java 拆分所需的 Core 中转插件函数调用（插件 1 → Core → 插件 2，C-IMPORT，进行中，不是安装依赖）；依赖/导出安装闭包、版本求解、远程 Provider 剩余接续未完成 |
 | API-36 | 未做 | WASM/WASI 非本轮前置，未引入运行时 |
 | API-37 | 部分完成 | getCapabilities 提供协议/方法/预算/后端执行位置；插件设置文字的包内语言文件 `l10n/<语言>.json` 已做（`pluginAPIVersion` 0 补充，Core #36；桌面端只读地从已安装包取文件，按界面语言重读且保留草稿）；其它插件文字的语言包与环境/主题事件未做；Java 拆分：界面语言走本项的环境信息，不在 workspace context 里加 locale |
-| API-38 | 未做 | 通用受管 fetch/download 未开放 |
+| API-38 | 部分完成 | network/request 已接入有界、可取消 HTTP(S)，无 Cookie jar、不自动跟随重定向；下载到文件与身份验证会话未做 |
 | API-39 | 未做 | 通用 authentication session/provider 未开放 |
 | API-40 | 部分完成 | 上下文携带 local/remote；新文件/编辑器服务对 remote 明确拒绝，非远程执行实现 |
 | API-41 | 部分完成 | onWorkspaceOpen/onCommand、后台两路、initialize 超时/有界通知；内容匹配与全局冷启预算未做 |
 | API-42 | 未做 | 内置 Git 公共 SCM 只读快照/events 未开放 |
 | API-43 | 未做 | 保存前事件/带超时编辑尚未开放 |
 | API-44 | 未做 | 插件贡献 Skills/Hooks/MCP 候选及独立授权评审未完成 |
+| API-45 | 部分完成 | 2026-11-25 新增：Agent 会话（原生模式与 ACP 模式）、CLI 更新、本地会话记录的统计与搜索。Core 契约 v0 与四种 SDK 在 Core #216，桌面端 Agent 工具窗口与会话授权设置已接入；对话文字复制、MCP 会话搜索开关和 CLI 安装入口未做 |
 
 ### API-25：JSON 配置的支持范围与局限
 
@@ -92,6 +140,10 @@ Windows 不在本轮，平台矩阵的 partial/pending 保持真实。
 决策边界见[独立插件编辑器 API](../../.agents/notes/implemented/architecture/2026-10-31-plugin-editor-extension-apis.md)，
 正式资源契约见[语法与编辑配置](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md#grammars-and-editor-configuration)。
 
+#### Viva 的首行语言识别
+
+上表保留 PR #1595 的盘点。Viva 支持通过 API-25 的静态语法入口为无后缀文件提供首行识别规则。沿用已有语法的插件可提供独立的首行元数据。语法文件格式与版本说明见 [Core 语法与编辑配置](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md#grammars-and-editor-configuration)。
+
 ### 当前公共调用面汇总
 
 所有宿主请求以 `lithe/host/` 为前缀；这里的点号是阅读简写，正式方法使用 `/`。
@@ -107,8 +159,12 @@ Windows 不在本轮，平台矩阵的 partial/pending 保持真实。
 | 文档/选区 | documents.list/getSnapshot；editor.getActive/getSelections | documents.read |
 | 版本化编辑 | editor.applyEdits/replaceSelections/insertText | editor.edit |
 | 打开/定位 | editor.open/reveal | editor.open |
-| 预览/浏览器 | preview.openHTML；browser.openExternal | preview.open；browser.open |
-| 窗口消息 | window.showInformation/showWarning/showError | window.messages |
+| 预览/浏览器 | preview.openMarkdown/openHTML；browser.openExternal | preview.open；browser.open |
+| 窗口消息与输入 | window.showInformation/showWarning/showError；window.showQuickPick/showInputBox | window.messages；window.input |
+| 剪贴板与定位 | clipboard.readText/writeText；workspace.reveal | clipboard.read；clipboard.write；workspace.reveal |
+| 输出、进度、状态 | output.create/append/clear/show/dispose；progress.create/report/end；statusBar.setItem/removeItem | output.write；window.progress；statusBar.write |
+| 视图刷新与对比 | views.refresh；editor.showDiff | views.refresh；editor.open |
+| HTTP | network.request | network.request |
 | 本插件凭据 | credentials.get/set/delete | credentials.store |
 
 宿主通知：workspace.didChangeContexts、subscriptions.notify、commands.didRun。
@@ -145,7 +201,7 @@ Windows 不在本轮，平台矩阵的 partial/pending 保持真实。
 | 表面 | 当前事实 | 仍需补齐 |
 | --- | --- | --- |
 | 清单与能力协商 | Mac 支持声明式 API level 1–4；`PluginManifest.hostCapabilities` 是宿主实际声明的版本表 [S1] | 每个新 API 同步完成 Core 校验、Mac 执行、权限、文档、旧版拒绝路径 |
-| 原生插件界面 | `ui:3` 已有 Tree/List/Form、工具栏、右键和本地动作，不只是静态文本 [S3] | 动态数据源目前绑定自身 `buildSystemID` 和唯一匹配实例；需通用后端来源、懒加载和分页 |
+| 原生插件界面 | 插件视图（ui 0）：插件后端的视图函数回答 open/close/click/change/select/activate/viewport/settings 事件，返回宿主控件、树和画布节点，宿主原生绘制 [S3] | 视图只在回答事件时变化，需插件主动推送；树需懒加载和分页 |
 | 命令 | `ui.commands` 打开自己的工具窗口；面板内动作可以调用函数 [S1/S3] | 不依赖窗口/构建系统的命令处理器，以及语义事件、上下文菜单、快捷键接入 |
 | 自有网页 | 包内页面可走白名单 Web bridge [S4] | 不是完整文件/编辑器 API；新能力必须分别授权，不能开放 AppModel、DOM 或任意脚本入口 |
 | 独立后端 | `backend:1` 是每插件一个应用级本机外部进程，只服务自己的网页；`${stateDir}` 可用，`${workspaceStateDir}` 被拒绝；后端会话未接入远程工作区注册表 [S2/S20] | 没有窗口的命令/事件插件不能直接复用该声明；需新版本上下文和激活模型，不能悄悄改 v1 的作用域 |
@@ -211,7 +267,7 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 
 | ID / 方向 | 候选能力与现状/所有者 | 权限、作用域与验收 | 阶段 |
 | --- | --- | --- | --- |
-| API-13 C/P/E | Tree/List/Form 通用数据源、`views.refresh/getChildren/reveal`、选择/激活/提交；已有 `ui:3` [S3] | UI 贡献权限；数据源不再被迫声明假构建系统。稳定节点 ID、懒加载、分页、错误保留旧数据；选中不等于执行，表单不逐按键调用后端 | M3 |
+| API-13 C/P/E | 插件主动推送、树的 `getChildren` 懒加载与分页、`views.reveal`；已有 ui 0 插件视图（节点树、画布、选择/激活/提交事件，视图函数属于插件自己的后端）[S3] | UI 贡献权限；稳定节点 ID、懒加载、分页、错误保留旧数据；选中不等于执行，表单不逐按键调用后端 | M3 |
 | API-14 C/H/E | 自有 Webview 的 `postMessage/onMessage`、显隐/销毁/状态；已有包内网页与 bridge [S4] | 只面向自己的页面；origin/主框架/页面 generation 验证、内容安全策略、消息/队列限额；关闭页面取消所属请求。不能控制编辑器 Webview 或别的插件页面 | M3 |
 | API-15 H | `editor.open/reveal`；复用 `workspace.openFile` 与文档 owner [S4/S5] | 文件打开/编辑器访问权限，明确窗口、预览标签与定位范围；已打开 dirty 文档不被磁盘内容替换，后台窗口不抢焦点 | M1：已有打开入口接续；M3：统一选项 |
 | API-16 H | `preview.openHTML`、`browser.openExternal`；已有内嵌 HTML 浏览器与系统打开 adapter [S9] | 分开授权本地预览和外部链接；内嵌可用当前缓冲区，外部本地文件读取磁盘，未保存时明确告知/请求保存。远程 URL 仅 http(s)，本地文件只接授权资源句柄，禁止任意 scheme/脚本注入 | M3 |
@@ -224,7 +280,7 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 
 | ID / 方向 | 候选能力与现状/所有者 | 权限、作用域与验收 | 阶段 |
 | --- | --- | --- | --- |
-| API-19 H/C/E | `settings.get/inspect/update/onDidChange`；已有 settings 1/2 和注册表 [S10] | 只读/写入分权；区分 Lithe 偏好与工具真实配置，显示来源/作用域/有效值。工具配置显式 Apply、冲突保护、写后重读，不建立无效影子设置 | M3；Java 拆分（M1、D1）：Maven 插件内实现 |
+| API-19 H/C/E | `settings.get/inspect/update/onDidChange`；已有 settings 0、`settingRegions` 和注册表 [S10] | 只读/写入分权；区分 Lithe 偏好与工具真实配置，显示来源/作用域/有效值。工具配置显式 Apply、冲突保护、写后重读，不建立无效影子设置 | M3；Java 拆分（M1、D1）：Maven 插件内实现 |
 | API-20 H | `storage.global/workspace/session`、包内只读资源；已有平台 state store [S2/S4] | 插件命名空间和配额；状态放平台可写位置，迁移/卸载策略明确。工作区状态不是 v1 应用级 `${stateDir}` 的别名，不写插件包/bundle | M0：作用域；M3：扩展接口；Java 拆分（C-LS）：仅新增 temporaryDirectory |
 | API-21 H | `secrets.get/set/delete`；已有函数协议 v2 credentials 服务 [S2] | 保持本插件隔离和现有凭据授权；不得读取 IDE/Agent/其他插件密钥，不将 secret 放日志、普通配置或状态。先补 SDK/文档一致性，不另造密码库 | M1 |
 | API-22 H/E | `output.createChannel/append/dispose`、`log`、`progress.withCancellation`；已有函数进度与输出生命周期 [S2/S11] | 插件/操作归属、日志脱敏与字节预算；取消/超时后不再更新 UI。只复用已有进度状态机，不把 stdout 协议流与业务日志混用。输出链接由 Core 匹配、宿主只上样式和转发点击，`resolve` 函数在点击时才调用 | M1：命令结果/进度；M3：独立输出；Java 拆分（C-LS）：setStatus |
@@ -251,6 +307,7 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 | API-36 运行时 | 可选 WASM Component/WASI 宿主；当前能力表无 WASM [S1] | 复用相同公共 API/权限；独立验证 WIT 版本、fuel/内存/时间预算、取消、沙盒可达性、签名、工具链和分发。不得预挂载整个 HOME/工作区或绕过主进程隔离 | 后续，非 M0–M4 前置 |
 | API-42 H/E | 内置 Git 只读快照：`scm.getRepositories/getHead/getStatus/onDidChange` 一类候选。现状：Git 在 `LitheGitModule`（`GitFeatureModel`、`package` 级 `GitOperations`），不在统一 VCS 层；`VcsProvidersFeatureModel` 只用 Git 根判断归属，IDE broker 无 Git 工具 [S21] | 只读仓库元数据授权；经小型适配器返回仓库根 ID、当前分支/HEAD、ahead/behind 和有页大小上限的变更路径，不暴露 `GitOperations`/`GitChange` 等内部类型，不含 diff 内容、凭据或带令牌的远程 URL。暂存、提交、切分支等写操作不在本项，等统一 VCS 提案第 10 节的 Git 接入决策。事件合并限流；远程工作区按 API-40 的 authority 返回 | M3 |
 | API-44 C | Agent 侧贡献：插件提供 Skill、Hook、MCP 服务器的候选清单。现状：Skills、Hooks、MCP 是用户管理的 Codex/Claude 原生配置，宿主只读取并编辑用户选定的来源，没有插件来源 [S22] | 插件只能提供可审阅的候选，不自动写入或启用；用户确认后才写入明确来源并重读结果。Hook 与 MCP 会执行命令，需单独授权、标注来源并可撤销；卸载插件不静默改动用户已导入的配置。不转交 IDE broker token 或 Agent 历史，与 API-34 一并做威胁建模 | 后续，独立安全评审 |
+| API-45 C/P/H/E | Agent：插件用工具定义声明官方 CLI，并声明原生模式（后端翻译 CLI 自己的协议）或 ACP 模式（Core 通用客户端）、更新方式和会话文件目录；后端解析会话文件，Core 负责缓存、统计、搜索和 MCP 会话搜索。现状：没有；旧的 ACP 适配器方案已在 #1799 删除 [S23] | 只运行用户装好、登录好的官方 CLI；CLI 进程由 Core 启动和回收，启动结果不得带环境变量；不读凭据、不改请求去向、不冒充客户端；只有用户发起的请求能开始会话；只在可信工作区启动，远程工作区按 API-40 拒绝。读会话目录需逐个 Agent 同意，缓存不存正文、可删可重建；MCP 会话搜索另需单独开关。插件只能读自己声明的目录，不转交给其他插件，与 API-34 一致 | 后续：Core 会话记录 → 契约 → 官方插件 → 界面 |
 
 ### 3.6 通用配套能力
 
@@ -281,7 +338,7 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 - 工作区外选择文件使用单独授权句柄；OS 绝对路径不作为可持久化公共资源 ID。远程/虚拟资源需要独立 scheme/authority 和访问策略；Mac 的远程工作区现在是本机空占位根加路由绑定，占位根路径不能当作资源 ID（API-40）。
 - 工作区信任：应用现在没有工作区信任概念，只有逐操作确认（例如 Web bridge 启动进程前的确认）。M0 需决定是否引入信任状态；决定前，激活或命令入口不能借“已激活”绕过逐操作确认。契约 README 里“workspace trust”的措辞也要随决定校正。
 - 进程分离、包签名和 capability grant 都不等于操作系统沙盒。原生后端本来可以使用自己的 OS 权限；文档必须区分“宿主代理拒绝访问”和“阻止恶意程序的一切文件/网络访问”。
-- 发布 app、插件包及包内语言服务器只读。状态、日志、索引、锁和下载物走平台 storage/cache adapter；新增资源同时遵循 worktree 资源清单规则，不在此计划新增资源目录。
+- 发布 app、插件包及包内语言服务器只读。状态、日志、索引、锁和下载物走平台 storage/cache adapter；新增资源同时在 `docs/ci-builds.md`“独立工作树的本地编译”一节说明，不在此计划新增资源目录。
 
 ### 4.3 异步、事件与资源预算
 
@@ -325,7 +382,7 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 | DOC-05 | `reference/commands-and-events.md` | handler/贡献/事件区别；菜单、快捷键、上下文键；事件过滤、初始快照和背压 | API-02–04，M1/M3 |
 | DOC-06 | `reference/workspace-and-files.md` | 目录分页/懒加载、读取/编码、watch、搜索、授权资源句柄、文件修改 | API-05–08/11，M3 |
 | DOC-07 | `reference/documents-and-editor.md` | dirty 与磁盘、版本/范围/UTF-16、选区、单次 undo、安全保存、保存前事件与超时、diff/只读/多文件限制 | API-09–12/15/43，M1–M3 |
-| DOC-08 | `guides/native-ui-and-webviews.md` | 原生 Tree/List/Form 与包内网页的选择；数据源、动作、页面消息、恢复/释放、限制 | API-13/14，M3 |
+| DOC-08 | `guides/native-ui-and-webviews.md` | 插件视图（宿主控件、树、画布）与包内网页的选择；事件、补丁、预算、失败与生命周期、页面消息、限制 | API-13/14，M3 |
 | DOC-09 | `guides/browser-and-preview.md` | 编辑器/内嵌 HTML/自有网页/外部浏览器四分法；未保存内容、网络及 bridge 隔离 | API-15/16，M3 |
 | DOC-10 | `reference/settings-storage-and-secrets.md` | 真实工具配置与偏好区别、scope、Apply/冲突、状态迁移/卸载、凭据授权 | API-19–21，M1/M3 |
 | DOC-11 | `reference/window-output-and-execution.md` | 通知/选择/进度/输出、剪贴板、toolchain/process/terminal 权限和所有权 | API-17/18/22–24，随对应阶段 |
@@ -343,7 +400,7 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 ### 5.3 Core 仓库的交付顺序
 
 1. 同一个 Core PR 修改 Core、`Lithe-core-rust/shared/plugins/contract/v1/`、fixtures 和真实能力表；宿主适配器（Mac adapter）在本仓库另提 PR，固定到该 Core PR 合入后的 commit。API 计划文档不代替 schema/契约，也不先放开未实现字段。
-2. 涉及后端协议变更，合并前在 Core 仓库根运行 `node shared/plugins/scripts/sdk-e2e.mjs`（测试当前工作树的 Core）；覆盖 Node/Java 既有示例，修改 Rust SDK 时也覆盖 Rust 后端场景。
+2. 涉及后端协议变更，合并前在 Core 仓库根运行 `node shared/plugins/scripts/sdk-e2e.mjs`（测试当前工作树的 Core），覆盖所有官方 SDK（Rust、Go、Node、Java）的示例后端。
 3. 契约、`capabilities.rs`、`plugin_function.rs` 的改动，和[协议更新记录](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/reference/protocol-changelog.md)、[API 总表](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/reference/api-catalog.md)的登记，在同一个 Core PR 里完成；没有合并后的同步步骤。
 4. SDK、指南、示例和兼容性矩阵在同一个 Core PR 里配套提交，锁定实际已支持宿主；正式 release（Core 仓库的 `sdk-*` 标签）与哈希校验成功后再把该能力标成“已发布”。不能把正在开发的 main 当稳定 SDK 下载入口。
 5. 本仓库不保存 SDK；桌面端测试读取正在链接的那个 Core 检出里的契约（`desktop/internal/contractfixture`），CI 不隐式依赖浮动 main。本次纯计划未改契约/协议，因此不触发 Core PR 登记或 SDK 发版。
@@ -393,7 +450,7 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 | --- | --- |
 | S1 | [插件契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md)、[Core 能力](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/plugin-model/src/capabilities.rs)、[清单校验与激活事件](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/rust/crates/plugin-manifest/src)、[清单 schema](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/plugin-manifest.schema.json)、Mac 能力表 |
 | S2 | [backend 1](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/plugin-backend/src/lib.rs)、[函数协议](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/rust/crates/plugin-rpc/src)、Mac 后端会话、宿主凭据服务 |
-| S3 | 原生 UI 功能、[Core UI 校验](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/plugin-native-ui/src/lib.rs)、[已实现原生 UI Note](../../.agents/notes/implemented/feature/2026-10-21-declarative-native-plugin-ui.md) |
+| S3 | 插件视图渲染（`desktop/internal/pluginview/`）、[Core 视图校验](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/plugin-ui/src/lib.rs)、[插件视图 Note](../../.agents/notes/implemented/architecture/2026-11-12-plugin-authored-settings-content.md) |
 | S4 | Web bridge、包内内容、页面生命周期、状态存储 |
 | S5 | 文档功能、LSP 编辑入口、Monaco model、diff review |
 | S6 | 文件端口、Mac 文件适配、目录变更、工程功能 |
@@ -413,3 +470,4 @@ Mac 当前声明的能力版本为：`backend:1`、`buildModelInputs:1`、`build
 | S20 | [远程工作区路由 Note](../../.agents/notes/implemented/architecture/2026-10-24-remote-workspace-routing.md)、占位根、绑定与路由、远程插件启动、[远程主机提案](../../.agents/notes/proposed/architecture/2026-10-24-remote-development-workspace-host.md)、[SSH 调试提案](../../.agents/notes/proposed/architecture/2026-10-27-remote-debug-adapter-over-ssh.md) |
 | S21 | Git 功能、Git 服务端口、[统一 VCS 提案](../../.agents/notes/proposed/architecture/2026-10-22-unified-vcs-provider-model.md) |
 | S22 | Skills、Hooks、MCP 注册、MCP 服务器库、[Skill 管理 Note](../../.agents/notes/archived/feature/2026-10-20-agent-skill-management.md)、[Hooks Note](../../.agents/notes/archived/feature/2026-10-24-agent-hooks.md)、[MCP 服务器库 Note](../../.agents/notes/archived/feature/2026-10-17-mcp-server-library.md) |
+| S23 | [Agent 原生调用与本地会话记录提案](../../.agents/notes/proposed/architecture/2026-11-25-agent-native-cli-and-local-session-records.md)、[已删除的旧 Agent 对话](../../.agents/notes/implemented/feature/2026-11-12-viva-agent-conversation-removed.md) |

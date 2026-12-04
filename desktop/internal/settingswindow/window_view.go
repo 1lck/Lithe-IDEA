@@ -1,11 +1,12 @@
 package settingswindow
 
 import (
+	"strings"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -18,6 +19,8 @@ var searchID = gfx.Item(1)
 // the footer. It only reads the model, declares what is on screen and writes the values the
 // controls were given; what the user did is applied where the control is declared.
 func (w *window) view(c ui.C) {
+	w.checkRestoredPluginPage()
+	defer w.notePage()
 	// The language list and the help open over the page, on a layer of their own.
 	ui.PopupLayer(c, 1)
 	w.keys(c)
@@ -32,26 +35,36 @@ func (w *window) view(c ui.C) {
 		w.footer(c)
 	})
 	w.keymapImportDialog(c)
-	w.pluginInstallModal(c.Part("plugin-install"))
-	w.commandInstallModal(c.Part("command-install"))
+	w.pluginInstallModal(c)
+	w.pluginUpdateAllModal(c)
+	w.commandInstallModal(c)
 	w.declareWork(c)
+	w.endRegion()
 }
 
 // keys gives Escape its meaning of Cancel, or of emptying the search while the search has
 // the text, and Enter its meaning of OK while no control holds the focus. An open list or
 // help takes Escape first, as it claims a deeper focus scope; Enter on a control is the
 // control's. The platform's Find focuses the search and its Close key closes the window.
+// While the Keymap page records a shortcut, every chord is the recording's: none of these
+// is declared, and Escape stops the recording.
 func (w *window) keys(c ui.C) {
 	canvas := c.Canvas()
 	escape := ui.ID(c)
 	canvas.SetEscapeTarget(escape)
+	recording := w.keymap.recording != ""
 	if canvas.Clicked(escape) {
-		switch decideKey(keyEscape, keyContext{searching: canvas.Focused() == searchID, queryEmpty: w.searchField.Text() == ""}) {
+		switch decideKey(keyEscape, keyContext{searching: canvas.Focused() == searchID, queryEmpty: w.searchField.Text() == "", recording: recording}) {
 		case actionCancel:
 			w.cancel()
 		case actionClearSearch:
 			w.searchField.SetText("")
+		case actionEndRecording:
+			w.keymap.recording, w.keymap.message = "", ""
 		}
+	}
+	if recording {
+		return
 	}
 	if canvas.Focused().IsZero() && ui.Shortcut(c, 0, "enter") {
 		w.accept()
@@ -66,7 +79,7 @@ func (w *window) keys(c ui.C) {
 
 // title keeps the native window title beside the system controls.
 func (w *window) title(c ui.C) {
-	leading, trailing := app.TitlebarInsets()
+	leading, trailing := c.TitlebarInsets()
 	ui.Stack(c).FillWidth().Height(titleHeight).Shrink(0).Background(w.pal.titleBar).MovesWindow().Children(func() {
 		ui.Row(c).Fill().PadSides(0, max(8, trailing), 0, max(80, leading+10)).Items(ui.Center).Children(func() {
 			ui.Text(c, w.text.Settings.Title).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
@@ -74,13 +87,15 @@ func (w *window) title(c ui.C) {
 	})
 }
 
-// sidebar is the column at the leading side: the search field above the list of pages.
+// sidebar is the column at the leading side: the search field above the list of pages. A
+// page name it cuts short shows in full to its right, over the page beside it.
 func (w *window) sidebar(c ui.C) {
 	p := &w.pal
 	settings := &w.text.Settings
-	ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(p.sidebar).Clip().Children(func() {
+	ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(p.sidebar).Clip().
+		EllipsisTooltipOn(ui.TooltipRight).Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).PadSides(10, 10, 8, 10).Children(func() {
-			search := ui.TextFieldID(c, searchID, &w.searchField, settings.Search, settings.Search).Icon(icons.Search).FillWidth().Height(searchHeight)
+			search := ui.TextField(c, &w.searchField, settings.Search, settings.Search, ui.WithID(searchID)).Icon(icons.Search).FillWidth().Height(searchHeight)
 			if w.searchField.Text() != "" {
 				search = search.Action(icons.X, i18n.Shared(w.marketLanguage(), "desktop.logs.clearSearch"))
 				if search.ActionClicked() {
@@ -100,8 +115,9 @@ func (w *window) sidebar(c ui.C) {
 			}
 		}
 		if len(w.rows) == 0 {
-			ui.Row(c).FillWidth().Shrink(0).PadX(16).PadY(8).Children(func() {
-				ui.Wrap(c, settings.NoMatches).FontSize(12).Color(p.muted)
+			// The prototype's empty search: one sentence in the middle of the column's width.
+			ui.Row(c).FillWidth().Shrink(0).PadSides(30, 10, 30, 10).Justify(ui.Center).Children(func() {
+				ui.Wrap(c, settings.NoMatches).FontSize(buildSmall).Color(w.bp.faint).TextCenter()
 			})
 			return
 		}
@@ -110,18 +126,58 @@ func (w *window) sidebar(c ui.C) {
 			w.toggleRow(w.rows[i])
 		}
 		if i, ok := w.nav.Chosen(); ok && i < len(w.rows) {
-			if r := w.rows[i]; r.group {
-				w.toggleRow(r)
-			} else {
-				w.selectSettingsPage(r.page, r.dynamic)
-			}
+			w.chooseRow(w.rows[i])
 		}
 	})
 }
 
+// chooseRow opens what row r stands for. A group without a page of its own folds; one with a
+// page, which Version Control, Build and Languages & Frameworks are and plugins' pages make
+// any entry they are under, opens it, and a group that owns its page lists its pages as it opens. A kind's row opens the kind's page. A search ends once its row
+// is chosen, with the rows above the page opened so the page's row is on the screen.
+func (w *window) chooseRow(r row) {
+	if w.chooseSearchRow(r) {
+		return
+	}
+	searching := w.query != ""
+	switch {
+	case r.kind != "":
+		w.openKind(r.kind)
+	case r.group && isGroup(r.page) && !ownsPage(r.page) && r.dynamic == "":
+		w.toggleRow(r)
+		return
+	default:
+		if ownsPage(r.page) {
+			w.sess.open[r.page] = true
+		}
+		w.selectSettingsPage(r.page, r.dynamic)
+	}
+	if searching {
+		w.revealPage(r)
+		w.clearSearch()
+	}
+}
+
+// revealPage opens every row above the page row r opens.
+func (w *window) revealPage(r row) {
+	for page := parents[r.page]; page != noPage; page = parents[page] {
+		w.sess.open[page] = true
+	}
+	if r.dynamic != "" {
+		w.sess.open[r.page] = true
+	}
+}
+
+// clearSearch empties the sidebar's search, so it lists every page again.
+func (w *window) clearSearch() {
+	w.searchField.SetText("")
+	w.query = ""
+	w.rowsValid = false
+}
+
 // toggleRow expands or collapses the group of row r. While searching every group is open.
 func (w *window) toggleRow(r row) {
-	toggleGroup(&w.sess.open, r.page, w.query != "")
+	toggleGroup(&w.sess.open, r.page, r.group, w.query != "")
 }
 
 // rowTitle is the words of a sidebar row: a contributed page's own title, else its page's.
@@ -132,16 +188,34 @@ func (w *window) rowTitle(r row) string {
 	return titleOf(&w.text.Settings, r.page)
 }
 
-// navNode describes row i of the sidebar to its Tree.
+// navNode describes row i of the sidebar to its Tree. A search lists its rows flat, under
+// the titles of its sections, which are not rows one can choose.
 func (w *window) navNode(i int) ui.TreeNode {
 	if i < 0 || i >= len(w.rows) {
 		return ui.TreeNode{}
 	}
 	r := w.rows[i]
-	return ui.TreeNode{
-		Depth: int(r.level), Branch: r.group, Expanded: r.expanded,
-		Selected: !r.group && r.page == w.sess.page && r.dynamic == w.dynamicPage,
+	if r.special == rowSection {
+		return ui.TreeNode{Disabled: true, Height: sectionHeight}
 	}
+	if w.query != "" {
+		return ui.TreeNode{Selected: w.rowSelected(r)}
+	}
+	return ui.TreeNode{Depth: int(r.level), Branch: r.group, Expanded: r.expanded, Selected: w.rowSelected(r)}
+}
+
+// rowSelected says whether row r stands for the page on the screen. A kind's row is chosen
+// while its page shows one of its pages, Build's while Build's own page does.
+func (w *window) rowSelected(r row) bool {
+	switch {
+	case r.special != rowPage:
+		return false
+	case r.kind != "":
+		return w.shownKind() == r.kind
+	case r.group && isGroup(r.page) && !ownsPage(r.page):
+		return false
+	}
+	return r.page == w.sess.page && r.dynamic == w.dynamicPage
 }
 
 // navKey names row i by the page it opens, so a row keeps its focus as the search lists
@@ -157,21 +231,68 @@ func (w *window) navLabel(i int) string {
 	if i < 0 || i >= len(w.rows) {
 		return ""
 	}
-	return w.rowTitle(w.rows[i])
+	return w.rowLabel(w.rows[i])
 }
 
-// navContent declares what row i holds after its chevron: the page's tile on the top level
-// and its title.
+// rowLabel is the words row r reads as: a search's page after where it lives, the row that
+// lists what a search leaves out by its count, else the row's title.
+func (w *window) rowLabel(r row) string {
+	language := w.marketLanguage()
+	switch {
+	case r.special == rowAllTools:
+		return i18n.SharedFormat(language, "desktop.buildSettings.searchAllTools", map[string]string{"count": formatCount(r.overflow)})
+	case r.special == rowPage && r.path != "":
+		return r.path + " › " + w.rowTitle(r)
+	}
+	return w.rowTitle(r)
+}
+
+// navContent declares what row i holds after its chevron: the page's tile on the top level,
+// its title, then what the prototype ends it with: a count of problems, a mark of drafts, a
+// kind's count of pages or where a search's match lives.
 func (w *window) navContent(c ui.C, i int) {
 	if i < 0 || i >= len(w.rows) {
 		return
 	}
 	r := w.rows[i]
+	b := &w.bp
+	switch {
+	case r.special == rowSection:
+		ui.Row(c).Grow(1).FillHeight().MinWidth(0).PadSides(10, 0, 3, 0).Items(ui.End).Children(func() {
+			ui.Text(c, r.title).FontSize(buildTiny).Weight(gfx.WeightSemibold).Color(b.faint).Ellipsis()
+		})
+		return
+	case r.special == rowAllTools:
+		ui.Text(c, w.rowLabel(r)).FontSize(buildSmall).Color(b.accent).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		return
+	case w.query != "":
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
+			if r.special == rowTool {
+				dot(c, 8, b.statusColor(r.status))
+			}
+			label := w.rowTitle(r)
+			if r.special == rowPage {
+				label = w.rowLabel(r)
+			}
+			ui.Text(c, label).FontSize(13).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+			if r.special != rowPage && r.path != "" {
+				ui.Spacer(c)
+				ui.Text(c, r.path).FontSize(buildTiny).Color(b.faint).PadLeft(6).Shrink(1).MinWidth(0).Ellipsis()
+			}
+		})
+		return
+	}
 	title := func() {
-		ui.Text(c, w.rowTitle(r)).FontSize(13).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		ui.Text(c, w.rowTitle(r)).FontSize(13).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+		ui.Spacer(c)
+		w.navTrailing(c, r)
 	}
 	if r.level != 0 {
-		title()
+		pad := childIndent - float32(r.level)*levelIndent
+		if r.group {
+			pad -= chevronSlot
+		}
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).PadLeft(pad).Gap(6).Items(ui.Center).Children(title)
 		return
 	}
 	// The tile and the title are in a row of their own, which spaces them by tileGap rather
@@ -186,15 +307,60 @@ func (w *window) navContent(c ui.C, i int) {
 		ui.Row(c).Size(tileSize, tileSize).Shrink(0).Radius(tileRadius).Background(t.color).Center().Children(func() {
 			ui.Icon(c, t.icon).Size(tileGlyph, tileGlyph).Color(w.pal.white)
 		})
-		title()
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Children(title)
 	})
+}
+
+// navTrailing ends a row as the prototype does: Build folded and the Toolchains page count the
+// tools with a problem, the Debuggers, Trusted Locations and Remote Workspace pages mark drafts and
+// a kind counts its pages.
+func (w *window) navTrailing(c ui.C, r row) {
+	if r.dynamic != "" {
+		return
+	}
+	switch {
+	case r.kind != "":
+		ui.Text(c, formatCount(r.count)).FontSize(buildTiny).Color(w.bp.faint).Shrink(0)
+	case r.page == pageBuild && !r.expanded, r.page == pageToolchains:
+		if problems := w.toolchainProblems(); problems > 0 {
+			w.badge(c, problems, false)
+		}
+	case r.page == pageDebuggers:
+		if len(w.steppingPending()) > 0 {
+			dot(c, 7, w.bp.accent)
+		}
+	case r.page == pageTrustedLocations:
+		if w.toolchains.locations.drafts() > 0 || w.toolchains.remote.drafts() > 0 {
+			dot(c, 7, w.bp.accent)
+		}
+	case r.page == pageRemoteWorkspace:
+		if w.toolchains.prefs.drafts() > 0 {
+			dot(c, 7, w.bp.accent)
+		}
+	}
+}
+
+// toolchainProblems is how many tools of the scope the Toolchains page shows have a problem,
+// once Core projected the list.
+func (w *window) toolchainProblems() int {
+	if t := w.toolchains; t.available() && t.view.ready {
+		return t.view.view.Counts.Problems
+	}
+	return 0
 }
 
 // content is the page beside the sidebar: the breadcrumb above the page itself.
 func (w *window) content(c ui.C) {
+	if w.sess.page != pagePlugins {
+		w.marketIcons.reset(0)
+	}
 	if w.sess.page != pagePlugins && w.market.status == marketLoading {
-		// Leaving the page stops wanting the fetch, which cancels it.
+		// Leaving the page stops wanting the fetch, which cancels it. A background refresh
+		// goes on: its result replaces plugins the page already shows.
 		w.market.close()
+	}
+	if w.sess.page != pagePlugins && w.marketShown {
+		w.marketShown, w.marketRecheck = false, true
 	}
 	if w.sess.page != pageAbout {
 		w.about = aboutState{}
@@ -205,6 +371,10 @@ func (w *window) content(c ui.C) {
 			return
 		}
 		w.breadcrumb(c)
+		if kind := w.shownKind(); kind != "" {
+			w.buildKindPage(c.Part("kind"), kind)
+			return
+		}
 		if w.dynamicPage != "" {
 			w.dynamicSettingsPage(c)
 			return
@@ -214,26 +384,46 @@ func (w *window) content(c ui.C) {
 			w.generalPage(c)
 		case w.sess.page == pageEditor:
 			w.editorPage(c)
+		case w.sess.page == pageFileTypeMappings:
+			w.fileTypeMappingsPage(c)
+		case w.sess.page == pageDirectoryMarks:
+			w.directoryMarksPage(c)
 		case w.sess.page == pageFonts:
 			w.fontsPage(c)
-		case w.sess.page == pageBuild && (w.ctrl.opts.Toolchains != nil || w.stepping.available()):
+		case w.sess.page == pageBuild:
+			w.buildPage(c.Part("build"))
+		case w.sess.page == pageLanguages:
+			w.languagesPage(c.Part("languages"))
+		case w.sess.page == pageToolchains:
 			w.toolchainsPage(c)
+		case w.sess.page == pageDebuggers:
+			w.debuggersPage(c)
+		case w.sess.page == pageConsole:
+			w.consolePage(c)
+		case w.sess.page == pageTrustedLocations && (w.toolchains.locations.available() || w.toolchains.remote.available()):
+			w.trustedLocationsPage(c)
+		case w.sess.page == pageRemoteWorkspace && w.toolchains.prefs.available():
+			w.remoteWorkspacePage(c)
 		case w.sess.page == pageTerminal && w.ctrl.opts.TerminalShells != nil:
 			w.terminalPage(c)
+		case w.sess.page == pageSearch:
+			w.searchPage(c)
 		case w.sess.page == pageAIGeneration:
 			w.generationPage(c)
 		case w.sess.page == pageVersionControl:
-			w.versionControlPage(c)
+			w.versionControlPage(c.Part("versionControl"))
+		case w.sess.page == pageGit:
+			w.gitPage(c)
 		case w.sess.page == pageNetwork && w.ctrl.opts.SetNetwork != nil:
 			w.networkPage(c)
-		case w.sess.page == pageUpdates && w.ctrl.opts.UpdateStatus != nil:
-			w.updatesPage(c)
 		case w.sess.page == pageKeymap:
 			w.keymapPage(c)
 		case w.sess.page == pageProcessTermination:
 			w.processTerminationPage(c)
 		case w.sess.page == pageIDEAPI && w.ctrl.opts.IDEAPI != nil:
 			w.ideAPIPage(c)
+		case w.sess.page == pageAgents && w.ctrl.opts.Agents != nil:
+			w.agentsPage(c)
 		case w.sess.page == pageAbout:
 			w.aboutPage(c)
 		default:
@@ -242,27 +432,72 @@ func (w *window) content(c ui.C) {
 	})
 }
 
-// breadcrumb names where the open page is: its group, then the page. The last title is
-// the page itself and is set apart by its weight; a page on the top level has only that.
+// breadcrumb is the prototype's .crumb: where the open page is, its group first and the page
+// last in the weight of the text. A title before the last that has a page of its own opens it:
+// Build, Execution, Deployment and Languages & Frameworks their directories.
 func (w *window) breadcrumb(c ui.C) {
-	p := &w.pal
-	w.crumbs = appendBreadcrumb(w.crumbs[:0], &w.text.Settings, w.sess.page)
-	if page := w.dynamic.selected(w.dynamicPage); page != nil {
-		w.crumbs = append(w.crumbs, page.Title)
-	}
-	ui.Row(c).FillWidth().Height(46).Shrink(0).PadX(18).Gap(6).Items(ui.Center).Background(p.card).Children(func() {
-		for i, crumb := range w.crumbs {
+	b := &w.bp
+	w.crumbs = w.appendCrumbs(w.crumbs[:0])
+	var chosen *crumb
+	ui.Row(c).FillWidth().Height(crumbHeight).Shrink(0).PadX(18).Gap(8).Items(ui.Center).Background(b.surface).Children(func() {
+		// Keys belong on interactive containers, not leaf Text elements.
+		for i := range w.crumbs {
+			crumb := &w.crumbs[i]
 			if i > 0 {
-				ui.Icon(c, icons.ChevronRight).Size(chevronGlyph, chevronGlyph).Color(p.subtle).Shrink(0)
+				ui.Text(c, "›").FontSize(buildFont).Color(b.faint).Shrink(0)
 			}
-			if i == len(w.crumbs)-1 {
-				ui.Text(c, crumb).FontSize(13).Weight(gfx.WeightSemibold).Color(p.text).Ellipsis()
-			} else {
-				ui.Text(c, crumb).FontSize(13).Color(p.muted).Ellipsis()
+			last := i == len(w.crumbs)-1
+			switch {
+			case last:
+				ui.Text(c, crumb.title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).MinWidth(0).Ellipsis()
+			case crumb.link:
+				button := ui.ButtonBase(c.KeyInt(i), crumb.title).Shrink(1).MinWidth(0).Items(ui.Center)
+				if button.Clicked() {
+					chosen = crumb
+				}
+				button.Children(func() {
+					ui.Text(c, crumb.title).FontSize(buildFont).Color(b.sub).Shrink(1).MinWidth(0).Ellipsis().
+						StateFrom(button).Hover(ui.Look{}.Color(b.accent))
+				})
+			default:
+				ui.Text(c, crumb.title).FontSize(buildFont).Color(b.sub).Shrink(1).MinWidth(0).Ellipsis()
 			}
 		}
 	})
-	ui.Row(c).FillWidth().Height(1).Shrink(0).Background(p.line)
+	ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
+	if chosen != nil {
+		w.chooseCrumb(*chosen)
+	}
+}
+
+// appendCrumbs appends the titles that lead to the open page to dst: the page's group and the
+// page. A plugin's page under Build, Execution, Deployment shows on its kind's page, which the
+// breadcrumb names as the Toolchains and Debuggers pages are named; one under another entry
+// is named after it.
+func (w *window) appendCrumbs(dst []crumb) []crumb {
+	dst = appendBreadcrumb(dst, &w.text.Settings, w.sess.page)
+	parent := &dst[len(dst)-1]
+	if w.dynamicPage == "" {
+		return dst
+	}
+	page := w.dynamic.selected(w.dynamicPage)
+	if page == nil {
+		return dst
+	}
+	parent.link = ownsPage(parent.page)
+	title := page.Title
+	if kind := w.shownKind(); kind != "" {
+		title = kindTitle(w.marketLanguage(), kind)
+	}
+	return append(dst, crumb{title: title, page: w.sess.page})
+}
+
+// chooseCrumb opens the page a title of the breadcrumb stands for.
+func (w *window) chooseCrumb(crumb crumb) {
+	if ownsPage(crumb.page) {
+		w.sess.open[crumb.page] = true
+	}
+	w.selectSettingsPage(crumb.page, "")
 }
 
 // unavailablePage is the body of a page the new desktop client does not offer yet: an icon
@@ -309,21 +544,16 @@ func (w *window) settingsRow(c ui.C, title, help string, body func()) {
 	})
 }
 
-// infoButton is the information glyph: hovering it shows help in a tip, and pressing it
-// pins the help open in a popover until a press elsewhere or Escape. Both open to the right
-// of the glyph, beside the label it ends, so they cover neither the label nor the rows
-// under it; without room there they open on the left.
+// infoButton is the information glyph. Resting the pointer on it shows help in the client's
+// shared tip, as every ⓘ in the workbench does; pressing it opens nothing else, so the help
+// never turns into a second, differently drawn card. The tip opens to the right of the
+// glyph, beside the label it ends, so it covers neither the label nor the rows under it;
+// without room there it opens on the left. Assistive technology reads the help as the
+// glyph's description.
 func (w *window) infoButton(c ui.C, help string) {
 	ui.Row(c).Size(18, 18).Shrink(0).Center().Children(func() {
-		open := ui.State[bool](c, "info")
-		button := ui.Button(c, i18n.Shared(w.marketLanguage(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+		ui.Button(c, i18n.Shared(w.marketLanguage(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 			Tooltip(help).TooltipOn(ui.TooltipRight)
-		if button.Clicked() {
-			*open = !*open
-		}
-		ui.PopoverWith(c, button, ui.PopoverSpec{Side: components.PopoverRight, Align: ui.Start}, open, func() {
-			ui.Wrap(c, help).FontSize(12).Color(w.pal.text).MaxWidth(320).Pad(8)
-		})
 	})
 }
 
@@ -369,9 +599,11 @@ func (w *window) generalPage(c ui.C) {
 	w.themePick = w.sess.values.Theme
 	w.languagePick = languageCode(languageIndex(w.sess.values.Language))
 	w.pageScroll(c, pageGeneral, func() {
+		w.cliCard(c)
+		w.associationsCard(c)
 		w.card(c, settings.Appearance, settings.AppearanceHelp, func() {
 			choice := func() {
-				ui.Choice(c, &w.themePick, themeValues[:], w.themeLabel).Width(420).Shrink(1).MinWidth(0).Label(settings.AppearanceMode)
+				ui.Choice(c, &w.themePick, themeValues[:], w.themeLabel).Width(420).Shrink(1).MinWidth(0)
 			}
 			narrow := w.extent-2*contentPad-2*cardPad < 460
 			if narrow {
@@ -435,6 +667,7 @@ func (w *window) generalPage(c ui.C) {
 			})
 		})
 		w.autoSaveCard(c)
+		w.markdownPreviewCard(c)
 		if w.ctrl.opts.SetLocalHistory != nil {
 			w.localHistoryCard(c)
 		}
@@ -486,6 +719,7 @@ func (w *window) editorPage(c ui.C) {
 			})
 		})
 		w.editorPresentationCard(c)
+		w.editorRainbowCard(c.Part("rainbow-settings"))
 		w.tabLimitCard(c)
 		semantic := !values.DisableSemanticHighlight
 		w.card(c, settings.EditorSemantic, settings.EditorSemanticHelp, func() {
@@ -503,12 +737,15 @@ func (w *window) editorPage(c ui.C) {
 	}
 }
 
-// footer is the bar along the bottom: Restore Defaults at the leading end, Cancel and OK
-// at the trailing one.
+// footer is the bar along the bottom, after docs/design/build-execution-settings.html:
+// Restore Defaults at the leading end, then what Apply would write, then Cancel, Apply and OK.
 func (w *window) footer(c ui.C) {
 	settings := &w.text.Settings
-	ui.Row(c).FillWidth().Height(footerHeight).Shrink(0).Background(w.pal.card).PadX(footerPad).Gap(8).Items(ui.Center).Children(func() {
-		if ui.Button(c, settings.RestoreDefaults).Outline().Clicked() {
+	language := w.marketLanguage()
+	applying := w.apply.active()
+	count, targets := w.buildDrafts(language)
+	ui.Row(c).FillWidth().Height(footerHeight).Shrink(0).Background(w.bp.surface).PadX(footerPad).Gap(8).Items(ui.Center).Children(func() {
+		if w.button(c.Part("restore"), buttonPlain, settings.RestoreDefaults, applying) {
 			// Reset is explicit even when an unknown stored value is displayed as the
 			// system default. Forward it so the owner's real setting is cleared.
 			w.setLanguage("", true)
@@ -516,19 +753,56 @@ func (w *window) footer(c ui.C) {
 			w.setTabRows("", true)
 			w.setTabOverflow("", true)
 			w.setDisableSemanticHighlight(false, true)
+			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
 			w.resetEditorPresentation()
 			w.setProcessTermination(ProcessTermination{}, true)
+			w.setConsoleEncoding("", true)
 			w.resetSteppingFilters()
 			w.setTerminalShell("", true)
+			w.setTerminalBehavior(TerminalBehavior{}, true)
+			w.setTerminalScrollback(DefaultScrollback, true)
+			w.setTerminalCursor(CursorShapeBlock, CursorThicknessNormal, true)
 			w.setFonts(fontprefs.Default(), true)
+			w.setGitConsole(core.GitConsolePreferences{}, true)
+			w.setGitLogLimits(DefaultGitLogLimit, DefaultGitLogMergedLimit)
 		}
-		ui.Spacer(c)
-		if ui.Button(c, settings.Cancel).Outline().Clicked() {
+		w.footerMessage(c.Part("message"), language, applying, count, targets)
+		if w.button(c.Part("cancel"), buttonPlain, settings.Cancel, applying) {
 			w.cancel()
 		}
-		if ui.Button(c, settings.OK).Clicked() {
+		// Apply writes the Build pages' drafts. Other pages apply their own cards, so the
+		// footer offers it only on a Build page or while Build drafts wait.
+		onBuild := w.sess.page == pageBuild || parents[w.sess.page] == pageBuild
+		if (onBuild || count > 0 || applying) && w.button(c.Part("apply"), buttonPlain, i18n.Shared(language, "desktop.buildSettings.apply"), count == 0 || applying) {
+			w.startApply(false)
+		}
+		if w.button(c.Part("ok"), buttonPrimary, settings.OK, false) {
 			w.accept()
+		}
+	})
+}
+
+// footerMessage is the footer's words between its buttons: that an apply is out, why the last
+// one stopped, or how many edits Apply would write and where.
+func (w *window) footerMessage(c ui.C, language i18n.Language, applying bool, count int, targets []string) {
+	b := &w.bp
+	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
+		switch {
+		case applying:
+			ui.Text(c, i18n.Shared(language, "desktop.buildSettings.applying")).FontSize(buildSmall).Color(b.sub).Ellipsis()
+		case w.apply.failed != nil:
+			ui.Icon(c, icons.CircleX).Size(13, 13).Color(b.err).Shrink(0)
+			ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.applyFailed", map[string]string{"reason": toolchainFailureMessage(language, w.apply.failed)})).
+				FontSize(buildSmall).Color(b.err).Shrink(1).Ellipsis()
+		case count > 0:
+			dot(c, 7, b.accent)
+			ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.pending", map[string]string{"count": formatCount(count)})).
+				FontSize(buildSmall).Weight(gfx.WeightMedium).Color(b.text).Shrink(0)
+			separator := i18n.Shared(language, "desktop.buildSettings.listSeparator")
+			ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.writes", map[string]string{"targets": strings.Join(targets, separator)})).
+				FontSize(buildSmall).Color(b.sub).Shrink(1).Ellipsis()
+			w.infoButton(c.Part("help"), i18n.Shared(language, "desktop.buildSettings.applyHelp"))
 		}
 	})
 }

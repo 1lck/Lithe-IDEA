@@ -36,7 +36,7 @@ func runKinds(b *testing.B, sizes []editorperf.Size, fn func(b *testing.B, kind 
 		for _, size := range sizes {
 			b.Run(string(kind)+"/"+size.Name, func(b *testing.B) {
 				s := testSyntax(b, kind.Language())
-				warmGrammar(s, kind)
+				warmGrammar(b, s, kind)
 				text := rope.New(editorperf.Text(kind, size.Bytes))
 				b.ReportAllocs()
 				fn(b, kind, s, text)
@@ -47,10 +47,11 @@ func runKinds(b *testing.B, sizes []editorperf.Size, fn func(b *testing.B, kind 
 
 // warmGrammar colors the first screen of a small document of kind with s on a throwaway
 // highlighter, so the patterns that screen reaches are compiled before anything is timed.
-func warmGrammar(s *Syntax, kind editorperf.Kind) {
+func warmGrammar(b *testing.B, s *Syntax, kind editorperf.Kind) {
 	text := rope.New(editorperf.Text(kind, editorperf.SmallBytes))
-	h := testHighlighter(s, text, 0, nil)
+	h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1}, false)
 	paintViewport(h, nil, 0)
+	drainViewport(b, h)
 	h.Close()
 }
 
@@ -64,6 +65,17 @@ func paintViewport(h *Highlighter, dst []Token, first int) []Token {
 		sink += len(dst)
 	}
 	return dst
+}
+
+// drainViewport completes requested display work. Live highlighters stop when it is done.
+func drainViewport(b *testing.B, h *Highlighter) {
+	b.Helper()
+	for steps := 0; h.cache.pending != 0; steps++ {
+		if steps > h.cache.capacity {
+			b.Fatal("display requests did not converge")
+		}
+		h.step()
+	}
 }
 
 // typeAt is the i-th keystroke of a benchmark: an even one types a letter at offset at of text
@@ -89,7 +101,9 @@ func BenchmarkEditorSyntaxViewportCold(b *testing.B) {
 		mid := text.LineCount() / 2
 		dst := make([]Token, 0, 256)
 		for b.Loop() {
-			h := testHighlighter(s, text, 0, nil)
+			h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1}, false)
+			dst = paintViewport(h, dst, mid)
+			drainViewport(b, h)
 			dst = paintViewport(h, dst, mid)
 			h.Close()
 		}
@@ -102,9 +116,11 @@ func BenchmarkEditorSyntaxViewportCold(b *testing.B) {
 func BenchmarkEditorSyntaxViewportWarm(b *testing.B) {
 	runKinds(b, editorperf.Sizes(), func(b *testing.B, kind editorperf.Kind, s *Syntax, text rope.Rope) {
 		mid := text.LineCount() / 2
-		h := testHighlighter(s, text, 0, nil)
+		h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1}, false)
 		b.Cleanup(h.Close)
 		dst := paintViewport(h, make([]Token, 0, 256), mid)
+		drainViewport(b, h)
+		dst = paintViewport(h, dst, mid)
 		for b.Loop() {
 			dst = paintViewport(h, dst, mid)
 		}
@@ -116,9 +132,8 @@ func BenchmarkEditorSyntaxViewportWarm(b *testing.B) {
 // and the repaint of the 60 lines. It is the work the window thread does before the next frame,
 // so it decides whether typing feels instant, and it must not depend on the document's size.
 //
-// The background pass has finished before the first keystroke, as it has by the time anyone
-// types in a file they opened seconds ago; otherwise no checkpoint would reach the edited line
-// and each keystroke would tokenize it from a guessed state, which is not what typing costs.
+// The requested screen has finished before the first keystroke, so nearby start states are
+// available. The live highlighter does not scan the rest of the file.
 //
 // Every size edits the same line: the one in the middle of the small document, which each larger
 // document begins with. One keystroke costs what tokenizing its line costs, and that varies with
@@ -132,10 +147,12 @@ func BenchmarkEditorSyntaxTypeInLine(b *testing.B) {
 		mid := rope.New(editorperf.Text(kind, editorperf.SmallBytes)).LineCount() / 2
 		length := text.Len()
 		at := text.LineEnd(mid + viewportLines/2)
-		h := testHighlighter(s, text, 0, nil)
+		h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1}, false)
 		b.Cleanup(h.Close)
 		drain(b, h)
 		dst := paintViewport(h, make([]Token, 0, 256), mid)
+		drainViewport(b, h)
+		dst = paintViewport(h, dst, mid)
 		i := 0
 		for ; b.Loop(); i++ {
 			text = typeAt(h, text, at, i)
@@ -150,21 +167,19 @@ func BenchmarkEditorSyntaxTypeInLine(b *testing.B) {
 
 // BenchmarkEditorSyntaxTypeCatchUp measures the background work an ordinary keystroke causes:
 // one iteration is one keystroke on a line in the middle of the viewport, alternately a letter
-// typed and deleted, followed by the bringing up to date of the checkpoints after it. The work
-// must stop after the edited segment, where the tokenizer's state matches what it was, instead
-// of tokenizing the rest of the file again, so it must not depend on the document's size.
-//
-// The background pass has finished before the first keystroke, as it has by the time anyone
-// types in a file they opened seconds ago.
+// typed and deleted, followed by bringing the requested viewport up to date. It must stop
+// there instead of tokenizing the rest of the file, independently of the document's size.
+// The requested screen has finished before the first keystroke.
 func BenchmarkEditorSyntaxTypeCatchUp(b *testing.B) {
 	runKinds(b, editorperf.Sizes(), func(b *testing.B, kind editorperf.Kind, s *Syntax, text rope.Rope) {
 		mid := text.LineCount() / 2
 		length := text.Len()
 		at := text.LineEnd(mid + viewportLines/2)
-		h := testHighlighter(s, text, 0, nil)
+		h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1}, false)
 		b.Cleanup(h.Close)
 		drain(b, h)
 		paintViewport(h, nil, mid)
+		drain(b, h)
 		i := 0
 		for ; b.Loop(); i++ {
 			text = typeAt(h, text, at, i)
@@ -177,15 +192,14 @@ func BenchmarkEditorSyntaxTypeCatchUp(b *testing.B) {
 	})
 }
 
-// BenchmarkEditorSyntaxFullPass measures the background pass that follows opening a file: one
-// iteration tokenizes the whole small document once, from a new highlighter, until every
-// checkpoint is known. Its throughput is what the pass costs per byte; a file 100 times as
-// large takes 100 times as long to finish coloring.
+// BenchmarkEditorSyntaxFullPass measures an explicitly requested sequential snapshot, not
+// live file opening. One iteration tokenizes the whole small document until every checkpoint
+// is known; its throughput measures the tokenizer's cost per byte.
 func BenchmarkEditorSyntaxFullPass(b *testing.B) {
 	runKinds(b, []editorperf.Size{editorperf.Small()}, func(b *testing.B, kind editorperf.Kind, s *Syntax, text rope.Rope) {
 		b.SetBytes(int64(text.Len()))
 		for b.Loop() {
-			h := testHighlighter(s, text, 0, nil)
+			h := newSnapshotHighlighter(s, text, HighlighterOptions{LineLimit: -1})
 			sink += drain(b, h)
 			h.Close()
 		}
@@ -208,7 +222,9 @@ func BenchmarkEditorSyntaxFirstUse(b *testing.B) {
 				if s == nil {
 					b.Fatalf("no syntax for %s", language)
 				}
-				h := testHighlighter(s, text, 0, nil)
+				h := newHighlighter(s, text, HighlighterOptions{LineLimit: -1}, false)
+				dst = paintViewport(h, dst, 0)
+				drainViewport(b, h)
 				dst = paintViewport(h, dst, 0)
 				h.Close()
 			}

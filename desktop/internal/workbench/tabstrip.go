@@ -91,6 +91,8 @@ type shownTab struct {
 	view *viewerTab
 	// lsp is the LSP Logs tab (lsp_status.go).
 	lsp bool
+	// agent is the conversation an Agent tab shows (agents_tab.go).
+	agent *agentConversation
 }
 
 // member is the name the group lists the tab's terminal, file or diff under.
@@ -104,6 +106,8 @@ func (s shownTab) member() string {
 		return viewerMember(s.view.id)
 	case s.lsp:
 		return lspLogMember
+	case s.agent != nil:
+		return agentMember(s.agent.tab)
 	}
 	return terminalMember(s.term.id)
 }
@@ -205,6 +209,10 @@ func (a *App) groupTabs(group string) ([]shownTab, string) {
 			}
 		} else if member == lspLogMember {
 			shown = append(shown, shownTab{lsp: true})
+		} else if id, ok := memberAgent(member); ok {
+			if conversation := a.agentsView.tabConversation(id); conversation != nil {
+				shown = append(shown, shownTab{agent: conversation})
+			}
 		}
 	}
 	return shown, g.Selected
@@ -229,6 +237,10 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 	}
 	if s.lsp {
 		return tabChrome + canvas.TextWidth(a.tabLabel(s), size)
+	}
+	if s.agent != nil {
+		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
+		return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
 	}
 	width := tabChrome + canvas.TextWidth(a.terminalTitle(s.term), size)
 	return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
@@ -444,11 +456,11 @@ func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i 
 	}
 	var closeButton ui.Box
 	chip.Children(func() {
-		ui.Icon(k, icon).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		ui.Icon(c, icon).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
 		if a.project.terms.bench.Group(place.id).IsPinned(member) {
-			ui.Icon(k.Part("pin"), icons.Pin).Size(terminalCloseIcon, terminalCloseIcon).Shrink(0).Color(a.colors.Subtle)
+			ui.Icon(c, icons.Pin).Size(terminalCloseIcon, terminalCloseIcon).Shrink(0).Color(a.colors.Subtle)
 		}
-		text := ui.Text(k, label).Ellipsis().Grow(1)
+		text := ui.Text(c, label).Ellipsis().Grow(1)
 		if selected {
 			text.Color(a.colors.Text)
 		} else {
@@ -456,6 +468,10 @@ func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i 
 		}
 		if t.doc != nil && t.doc.dirty() {
 			ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+		} else if t.agent != nil {
+			if dot, ok := a.agentTabDotColor(t.agent); ok {
+				ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+			}
 		}
 		cc := k.Part("close")
 		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -467,9 +483,12 @@ func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i 
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 	})
-	ui.ContextMenu(k.Part("menu"), chip, a.tabMenuItems(c, place.id, t, tabs))
+	ui.ContextMenu(c, chip, a.tabMenuItems(c, place.id, t, tabs))
+	// A middle click on a tab closes it, as in IntelliJ IDEA and the browsers. The gesture is
+	// built in: the keymap binds the middle button only with a modifier.
+	middle := chip.Shortcut(0, builtinMiddleButton)
 	switch {
-	case closeButton.Clicked():
+	case closeButton.Clicked() || middle:
 		c.After(func() { a.closeTab(t) })
 	case chip.Clicked():
 		c.After(func() { a.selectTab(t) })
@@ -487,6 +506,8 @@ func (a *App) selectTab(t shownTab) {
 		a.selectViewer(a.project, t.view.id)
 	case t.lsp:
 		a.selectLSPLog(a.project)
+	case t.agent != nil:
+		a.selectAgentTab(a.project, t.agent.tab)
 	default:
 		a.selectTerminal(a.project, t.term.id)
 	}
@@ -503,6 +524,8 @@ func (a *App) closeTab(t shownTab) {
 		a.closeViewer(a.project, t.view.id)
 	case t.lsp:
 		a.closeLSPLog(a.project)
+	case t.agent != nil:
+		a.closeAgentEditorTab(a.project, t.agent)
 	default:
 		a.requestCloseTerminal(a.project, t.term.id)
 	}
@@ -521,7 +544,7 @@ func (a *App) hiddenTabsButton(c ui.C, place *groupPlace, s *tabStrip, tabs []sh
 	wasOpen := s.menu
 	if s.menu {
 		spec := ui.PopoverSpec{Align: ui.End, Offset: chromeMenuOffset, Width: tabMenuWidth, ConsumeOutsidePress: true}
-		ui.PopoverWith(c, button, spec, &s.menu, func() {
+		ui.Popover(c, button, &s.menu, spec, func() {
 			ui.Scroll(c.Part("hidden")).Scrollbars().FillWidth().MaxHeight(tabMenuMaxHeight).Gap(chromeMenuItems).Children(func() {
 				for _, member := range s.hidden {
 					i := slices.IndexFunc(tabs, func(t shownTab) bool { return t.member() == member })
@@ -578,6 +601,10 @@ func (a *App) hiddenTabRow(c ui.C, t shownTab, selected bool) hiddenClick {
 		ui.Text(c, label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
 		if t.doc != nil && t.doc.dirty() {
 			ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+		} else if t.agent != nil {
+			if dot, ok := a.agentTabDotColor(t.agent); ok {
+				ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+			}
 		}
 		cc := c.Part("close")
 		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -589,8 +616,10 @@ func (a *App) hiddenTabRow(c ui.C, t shownTab, selected bool) hiddenClick {
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 	})
+	// A middle click on a row closes its tab, as on the tab itself.
+	middle := row.Shortcut(0, builtinMiddleButton)
 	switch {
-	case closeButton.Clicked():
+	case closeButton.Clicked() || middle:
 		return hiddenClose
 	case row.Clicked():
 		return hiddenSelect
@@ -609,6 +638,8 @@ func (a *App) tabLabel(t shownTab) string {
 		return t.view.name
 	case t.lsp:
 		return i18n.Shared(a.language(), "logs.language.tabTitle")
+	case t.agent != nil:
+		return agentConversationTitle(t.agent)
 	}
 	return a.terminalTitle(t.term)
 }
@@ -626,6 +657,8 @@ func (a *App) tabIcon(t shownTab) gfx.Icon {
 		return icons.File
 	case t.lsp:
 		return icons.FileText
+	case t.agent != nil:
+		return a.agentIcon(t.agent.agent.Key())
 	}
 	return icons.SquareTerminal
 }

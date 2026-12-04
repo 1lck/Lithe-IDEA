@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 // The editor's own language requests: the outline's document symbols and the semantic
@@ -16,6 +17,7 @@ const (
 	// pluginSemanticDocumentSymbols and pluginSemanticTokens are the operations of the
 	// outline and the semantic colors; their methods are what Core reports on completion.
 	pluginSemanticDocumentSymbols = "documentSymbols"
+	pluginSemanticCopyReference   = "copyReferenceSymbols"
 	pluginSemanticTokens          = "semanticTokens"
 	pluginMethodDocumentSymbols   = "textDocument/documentSymbol"
 	pluginMethodSemanticTokens    = "textDocument/semanticTokens/full"
@@ -26,6 +28,7 @@ const (
 	// The features a server is offered with, as Core's featuresChanged event names them.
 	featureDocumentSymbols = "documentSymbols"
 	featureSemanticTokens  = "semanticTokens"
+	featureExecuteCommand  = "executeCommand"
 )
 
 // editorServer is the ready language server of d that offers feature, and false when there
@@ -56,6 +59,9 @@ func (a *App) submitEditorRequest(kind semanticKind, p *project, d *document, se
 	}
 	a.semantics.pending = append(a.semantics.pending, pending)
 	request.Operation, request.URI = string(kind), d.sync.uri
+	if kind == pluginSemanticCopyReference {
+		request.Operation = pluginSemanticDocumentSymbols
+	}
 	a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
 		operation, err := a.plugins.RequestLanguageSession(ctx, server.session, request)
 		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
@@ -74,14 +80,44 @@ func (a *App) applyEditorEvent(pending *semanticPending, event core.BackendEvent
 	switch pending.kind {
 	case pluginSemanticDocumentSymbols:
 		a.applyOutline(pending, event, failed)
+	case pluginSemanticCopyReference:
+		a.applyReferenceSymbols(pending, event, failed)
 	case pluginSemanticTokens:
 		a.applySemanticTokens(pending, event, failed)
 	case pluginSemanticFoldingRanges:
 		a.applyFoldRanges(pending, event, failed)
 	case pluginSemanticDocumentLinks:
 		a.applyServerDocumentLinks(pending, event, failed)
+	case pluginSemanticDocumentHighlight:
+		a.applySymbolHighlights(pending, event, failed)
 	case pluginSemanticWorkspaceSymbols:
 		a.applyWorkspaceSymbols(pending, event, failed)
+	case pluginSemanticInlayHints:
+		a.applyServerInlayHints(pending, event, failed)
+	case pluginSemanticResolveInlayHint:
+		a.applyResolvedInlayHint(pending, event, failed)
+	case pluginSemanticSignatureHelp:
+		if !failed {
+			a.applySemanticSignatureHelp(pending, event)
+		}
+	case pluginSemanticCodeActions:
+		if failed {
+			a.closeSemanticCodeActions()
+			a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
+		} else {
+			a.applySemanticCodeActions(pending, event)
+		}
+	case pluginSemanticResolveCodeAction:
+		if failed {
+			a.closeSemanticCodeActions()
+			a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
+		} else {
+			a.applySemanticResolveCodeAction(pending, event)
+		}
+	case pluginSemanticExecuteCommand:
+		if failed {
+			a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
+		}
 	default:
 		return false
 	}

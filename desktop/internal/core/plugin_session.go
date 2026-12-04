@@ -3,21 +3,26 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"runtime"
 )
 
 // PluginBackendStart is the host-resolved process and workspace. The host must
 // only supply programs and grants from an approved, verified plugin package.
 type PluginBackendStart struct {
-	ProviderID       string            `json:"providerId"`
-	PluginID         string            `json:"pluginId"`
-	Role             string            `json:"role,omitempty"`
-	ExecutablePath   string            `json:"executablePath"`
-	Arguments        []string          `json:"arguments,omitempty"`
-	Environment      map[string]string `json:"environment,omitempty"`
-	RootURI          any               `json:"rootUri"`
-	WorkingDirectory string            `json:"workingDirectory"`
-	HostServices     []string          `json:"hostServices,omitempty"`
+	ProviderID         string            `json:"providerId"`
+	PluginID           string            `json:"pluginId"`
+	Role               string            `json:"role,omitempty"`
+	ExecutablePath     string            `json:"executablePath"`
+	Arguments          []string          `json:"arguments,omitempty"`
+	Environment        map[string]string `json:"environment,omitempty"`
+	RootURI            any               `json:"rootUri"`
+	WorkingDirectory   string            `json:"workingDirectory"`
+	HostServices       []string          `json:"hostServices,omitempty"`
+	ToolchainProviders []string          `json:"toolchainProviders,omitempty"`
+	// FunctionRelayEnabled isolates preparation sessions from both incoming and
+	// outgoing cross-plugin calls. Omitted preserves ordinary backend behavior.
+	FunctionRelayEnabled *bool `json:"functionRelayEnabled,omitempty"`
 	// HostOptions are the options of the granted services, which Core reports to the
 	// backend through lithe/host/getCapabilities.
 	HostOptions            *PluginHostOptions `json:"hostOptions,omitempty"`
@@ -56,9 +61,10 @@ var EditorHost = EditorHostOptions{
 	ActionIcons: []string{
 		"run", "run-all", "debug", "test", "test-passed", "test-failed", "test-skipped",
 		"navigate-super", "navigate-implementations",
+		"navigate-implemented", "navigate-implementing", "navigate-overridden", "navigate-overriding",
 	},
 	ActionSourceBytes: 1024 * 1024,
-	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "semanticTokens", "documentLink"},
+	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "semanticTokens", "colorDecorations", "documentLink"},
 }
 
 // EditorActionDecodeVersion is the plugins.editorActions.decode request version EditorHost is
@@ -85,15 +91,17 @@ type PluginBackendPlan struct {
 	// Owner identifies the validated package that produced this launch plan.
 	Owner  *PluginSettingsOwner `json:"owner,omitempty"`
 	Launch struct {
-		Kind             string   `json:"kind"`
-		Path             string   `json:"path"`
-		Commands         []string `json:"commands"`
-		Tool             string   `json:"tool"`
-		Entry            string   `json:"entry"`
-		PackagedRuntime  string   `json:"packagedRuntime"`
-		MinimumVersion   string   `json:"minimumVersion"`
-		RuntimeArguments []string `json:"runtimeArguments"`
-		VersionArguments []string `json:"versionArguments"`
+		Kind     string   `json:"kind"`
+		Path     string   `json:"path"`
+		Commands []string `json:"commands"`
+		// ConfiguredExecutable comes from the global file setting of a system-command debug adapter.
+		ConfiguredExecutable string   `json:"configuredExecutable"`
+		Tool                 string   `json:"tool"`
+		Entry                string   `json:"entry"`
+		PackagedRuntime      string   `json:"packagedRuntime"`
+		MinimumVersion       string   `json:"minimumVersion"`
+		RuntimeArguments     []string `json:"runtimeArguments"`
+		VersionArguments     []string `json:"versionArguments"`
 		// Function and TimeoutMilliseconds describe a backend-resolved launch
 		// (kind "backend"): the first step calls this plugin function.
 		Function            string `json:"function"`
@@ -146,6 +154,24 @@ type PluginBackendDirectories struct {
 	Architecture            string                     `json:"architecture"`
 	Settings                map[string]json.RawMessage `json:"settings,omitempty"`
 	ProjectSettings         map[string]json.RawMessage `json:"projectSettings,omitempty"`
+	// ProjectCodeAllowed is whether the user trusts the workspace. Core plans no language
+	// server, build provider process or VCS provider that would run project code without it,
+	// and refuses them with LaunchUntrustedWorkspace. A plugin backend and a debug adapter of
+	// its own process are not refused; an adapter hosted in a language server is that
+	// server's launch, refused as the server is.
+	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
+}
+
+// LaunchUntrustedWorkspace is the code Core refuses a launch plan with when the process
+// would run project code and the workspace is not trusted. The host leaves the process
+// stopped and starts it once the user trusts the workspace.
+const LaunchUntrustedWorkspace = "plugin.launch.untrustedWorkspace"
+
+// IsLaunchUntrustedWorkspace reports whether err is Core's refusal of a launch for want of
+// workspace trust.
+func IsLaunchUntrustedWorkspace(err error) bool {
+	var rejection *MarketplaceRejection
+	return errors.As(err, &rejection) && rejection.Code == LaunchUntrustedWorkspace
 }
 
 // PluginArchitecture is this host's CPU in the plugin contract's names, which
@@ -172,6 +198,8 @@ type PluginEditorLanguage struct {
 	FileNames      []string        `json:"fileNames"`
 	Grammar        *PluginGrammar  `json:"grammar"`
 	Configuration  json.RawMessage `json:"configuration"`
+	// FirstLineMatch comes from standalone metadata and leaves the current grammar intact.
+	FirstLineMatch string `json:"firstLineMatch,omitempty"`
 }
 
 // PluginGrammar is a validated TextMate source, retained byte for byte.
@@ -179,6 +207,8 @@ type PluginGrammar struct {
 	Kind      string `json:"kind"`
 	ScopeName string `json:"scopeName"`
 	Source    string `json:"source"`
+	// FirstLineMatch is the optional language detection hint accepted by Core.
+	FirstLineMatch string `json:"firstLineMatch,omitempty"`
 }
 
 // DecodePluginGrammar asks Core to validate static editor resources. The
@@ -325,6 +355,13 @@ type CompletionOptions struct {
 	AllCommitCharacters []string `json:"allCommitCharacters"`
 }
 
+// SignatureHelpOptions is the signature-help trigger and retrigger characters a language
+// server session declares, as Core reports them on a featuresChanged event.
+type SignatureHelpOptions struct {
+	TriggerCharacters   []string `json:"triggerCharacters"`
+	RetriggerCharacters []string `json:"retriggerCharacters"`
+}
+
 type BackendEvent struct {
 	Type         string          `json:"type"`
 	Channel      string          `json:"channel"`
@@ -350,7 +387,9 @@ type BackendEvent struct {
 	Capabilities []string        `json:"capabilities"`
 	// CompletionOptions is set on featuresChanged while completion is offered.
 	CompletionOptions *CompletionOptions `json:"completionOptions"`
-	ServerInfo        json.RawMessage    `json:"serverInfo"`
+	// SignatureHelpOptions is set on featuresChanged while signatureHelp is offered.
+	SignatureHelpOptions *SignatureHelpOptions `json:"signatureHelpOptions"`
+	ServerInfo           json.RawMessage       `json:"serverInfo"`
 }
 
 type pluginFunctionReference struct {
@@ -379,6 +418,17 @@ func (c *Client) RespondPluginHostRequest(ctx context.Context, session, requestI
 		Result    json.RawMessage    `json:"result,omitempty"`
 		Error     *PluginHostFailure `json:"error,omitempty"`
 	}{session, requestID, result, failure}, nil)
+}
+
+// RespondWorkspaceApplyEdit answers one server-initiated workspaceApplyEdit event.
+func (c *Client) RespondWorkspaceApplyEdit(ctx context.Context, session, applyEditID string, applied bool, failureReason string) error {
+	body := struct {
+		SessionID     string `json:"sessionId"`
+		ApplyEditID   string `json:"applyEditId"`
+		Applied       bool   `json:"applied"`
+		FailureReason string `json:"failureReason,omitempty"`
+	}{session, applyEditID, applied, failureReason}
+	return c.Execute(ctx, "lsp.applyEditResponse", body, nil)
 }
 
 // StartPluginBackend starts a Core-owned process; initialization completes via

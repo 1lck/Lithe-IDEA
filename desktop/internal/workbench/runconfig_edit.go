@@ -14,38 +14,37 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
-// The run configuration layers the editor writes, relative to the workspace root. Core
-// reads the same files when it resolves; it never writes them.
-const (
-	runConfigLocalFile   = ".lithe/run/local.json"
-	runConfigProjectFile = ".lithe/run/configurations.json"
-	// runConfigMaximumBytes bounds the layer document the host captures and publishes.
-	runConfigMaximumBytes = 4 << 20
-)
-
-// runConfigEditor is the open editor of one configuration's options. It starts from
-// the effective values Core resolved, and saving writes them into the chosen layer
-// file, so the next resolve shows what took effect. Every field is bound to a widget
-// by address and lives here, not in a paint's locals.
+// runConfigEditor is the editor of one build provider run's options in the Run/Debug
+// Configurations dialog (runconfig_dialog.go). It starts from the effective values Core
+// resolved, and saving writes them into the chosen layer file, so the next resolve shows what
+// took effect. Every field is bound to a widget by address and lives here, not in a paint's
+// locals.
 type runConfigEditor struct {
+	// open is cleared when the dialog drops the editor; answers still out are then ignored.
 	open bool
-	// generation rejects the answer of an editor that was closed or reopened since.
-	generation  uint64
+	// generation rejects the answer of an editor that was dropped since.
+	generation uint64
+	// baseline is the editor's fingerprint when it was read or last saved; see dirty.
+	baseline    string
 	id, name    string
 	arguments   string
 	directory   string
 	environment string
 	// scope is "local" or "project": which layer file the edit is saved into.
-	scope   string
-	loading bool
-	saving  bool
-	failure string
+	// generated says the configuration is an unsaved generated entry, so explicitly
+	// picking its Save-to scope marks the editor dirty even if it keeps "local".
+	scope        string
+	generated    bool
+	explicitSave bool
+	loading      bool
+	saving       bool
+	failure      string
 	// provider says the configuration is a build provider run, whose choices are edited
 	// too. runtimeArguments is one argument per line; entrypoint is the provider's entry.
 	provider         bool
 	runtimeArguments string
 	entrypoint       string
-	// options are the build option overrides, kept as they were: this editor does not edit them.
+	// options are the build option overrides saved for this configuration.
 	options map[string]json.RawMessage
 	// tools are the tool choices by qualified tool ID, with the kind of each choice ("home" or
 	// "executable") and the path the editor shows. A cleared path sends null for that tool.
@@ -56,6 +55,14 @@ type runConfigEditor struct {
 	// the picker's selection, 0 for none.
 	installs []runConfigInstall
 	pick     int
+	// beforeLaunch is the steps that start first, as the editor shows them (runconfig_steps.go),
+	// nil until Core read the list (`runConfig.beforeLaunchField`); savedBeforeLaunch is the
+	// list it opened with, so a save that did not change it leaves the layers as they are.
+	// beforeLaunchCandidates and beforeLaunchTasks are what a step may run.
+	beforeLaunch           *runConfigSteps
+	savedBeforeLaunch      []core.RunBeforeLaunchEntry
+	beforeLaunchCandidates []core.RunConfigurationName
+	beforeLaunchTasks      []core.RunTaskKind
 }
 
 // runConfigInstall is one discovered installation a tool choice can be set to.
@@ -104,131 +111,265 @@ func providerRunEditorState(configuration core.RunConfiguration) (runConfigEdito
 	return state, true
 }
 
-// openRunConfigEditor opens the editor on configuration id. The argument field fills
-// once Core formatted the saved vector as reversible editor text.
-func (a *App) openRunConfigEditor(p *project, id string) {
+// openRunConfigEditor reads the editor of configuration id, nil when it is not listed. The
+// argument field fills once Core formatted the saved vector as reversible editor text.
+func (a *App) openRunConfigEditor(p *project, id string) *runConfigEditor {
 	configuration := p.runConfigs.configuration(id)
 	if configuration == nil {
-		return
+		return nil
 	}
-	e := &p.runConfigs.editor
-	e.generation++
-	generation := e.generation
-	*e = runConfigEditor{
-		open: true, generation: generation, id: id, name: configuration.Name,
+	e := &runConfigEditor{
+		open: true, generation: 1, id: id, name: configuration.Name,
 		directory: configuration.Cwd, environment: environmentText(configuration.Env),
-		scope: "local", loading: true,
+		scope: "local", generated: configuration.Source == "generated", loading: true,
 	}
+	var buildInstance *buildInstance
+	var optionSnapshot map[string]json.RawMessage
 	if provider, ok := providerRunEditorState(*configuration); ok {
 		e.provider, e.runtimeArguments, e.entrypoint, e.options, e.tools = true, provider.runtimeArguments, provider.entrypoint, provider.options, provider.tools
 		if reference, ok := configuration.BuildReference(); ok {
 			e.optionFields = p.runOptionFields(reference, e.options)
+			if index := p.buildInstanceIndex(reference); index >= 0 {
+				captured := p.build.instances[index]
+				buildInstance = &captured
+				optionSnapshot = make(map[string]json.RawMessage, len(e.options))
+				for key, value := range e.options {
+					optionSnapshot[key] = slices.Clone(value)
+				}
+			}
 		}
-		a.loadRunConfigInstalls(p, generation)
+		a.loadRunConfigInstalls(p, e, e.generation)
 	}
-	args, kernel := slices.Clone(configuration.Args), a.kernel
+	generation := e.generation
+	args, kernel, root := slices.Clone(configuration.Args), a.kernel, p.root
+	kinds, language := p.runConfigs.kinds(), a.language().Code()
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		texts, err := kernel.RunArgumentText(ctx, [][]string{args})
 		if err == nil && len(texts) != 1 {
 			err = errors.New("runConfig.argumentText returned no text")
 		}
+		var steps core.RunBeforeLaunchField
+		if err == nil {
+			read := a.runTypeRead(ctx, kernel, kinds, language)
+			steps, err = kernel.BeforeLaunchField(ctx, root, id, read.plugins)
+			if err == nil {
+				a.readRunTaskIcons(ctx, read, steps.Tasks)
+			}
+		}
+		var resolvedFields []runOptionField
+		if err == nil && buildInstance != nil {
+			fields, resolveErr := resolveInstanceOptionFields(ctx, kernel, *buildInstance, optionSnapshot)
+			if resolveErr != nil {
+				a.backgroundFailedIn(ctx, "build_options_resolve", resolveErr)
+			} else {
+				resolvedFields = fields
+			}
+		}
 		return func(a *App) {
-			e := &p.runConfigs.editor
 			if !e.open || e.generation != generation {
 				return
 			}
 			e.loading = false
-			if err != nil {
+			if err == nil {
+				e.arguments = texts[0]
+				e.beforeLaunch = newRunConfigSteps(slices.Clone(steps.Value))
+				if e.beforeLaunch.items == nil {
+					e.beforeLaunch.items = []core.RunBeforeLaunchEntry{}
+				}
+				e.savedBeforeLaunch = slices.Clone(e.beforeLaunch.items)
+				e.beforeLaunchCandidates, e.beforeLaunchTasks = steps.Candidates, steps.Tasks
+			} else {
 				e.failure = i18n.SharedFormat(a.language(), "desktop.runConfig.saveFailed", map[string]string{"reason": err.Error()})
-				return
 			}
-			e.arguments = texts[0]
+			if len(resolvedFields) != 0 {
+				e.optionFields = resolvedFields
+			}
+			e.baseline = e.fingerprint()
 		}
 	})
+	return e
 }
 
-func (a *App) closeRunConfigEditor(p *project) {
-	e := &p.runConfigs.editor
+// close drops the editor; answers still out are ignored.
+func (e *runConfigEditor) close() {
 	e.generation++
 	e.open, e.loading, e.saving = false, false, false
 }
 
-// saveRunConfigEditor has Core apply the edit to the chosen layer and publishes the
-// document it returns, then resolves the configurations again.
-func (a *App) saveRunConfigEditor(p *project) {
-	e := &p.runConfigs.editor
-	if !e.open || e.loading || e.saving {
+// ready says the editor is read and not being saved.
+func (e *runConfigEditor) ready() bool {
+	return e.open && !e.loading && !e.saving
+}
+
+// fingerprint is every value the editor saves, so a change shows as a different one.
+func (e *runConfigEditor) fingerprint() string {
+	var steps []any
+	if e.beforeLaunch != nil {
+		for _, entry := range e.beforeLaunch.items {
+			steps = append(steps, runConfigStepSaved(entry))
+		}
+	}
+	values := []any{e.arguments, e.directory, e.environment, e.scope, e.runtimeArguments, e.entrypoint, steps}
+	for _, tool := range e.tools {
+		values = append(values, tool.id, tool.kind, tool.path)
+	}
+	for _, field := range e.optionFields {
+		values = append(values, field.flag, field.text, field.picks)
+	}
+	raw, _ := json.Marshal(values)
+	return string(raw)
+}
+
+// dirty says a value changed since the editor was read or last saved, or an
+// unsaved generated configuration had its save scope explicitly chosen.
+func (e *runConfigEditor) dirty() bool {
+	return e.ready() && (e.explicitSave || e.fingerprint() != e.baseline)
+}
+
+// saveRunConfigEditor has Core apply the edit to the chosen layer and applies the file changes
+// it returns; done gets whether it saved. A failure stays in the editor. The caller resolves
+// the configurations again.
+func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok bool)) {
+	if !e.ready() {
+		done(false)
 		return
 	}
 	environment, line := parseEnvironment(e.environment)
 	if line > 0 {
 		e.failure = i18n.SharedFormat(a.language(), "desktop.runConfig.environmentInvalid", map[string]string{"line": strconv.Itoa(line)})
+		done(false)
 		return
 	}
-	e.saving, e.failure = true, ""
-	generation := e.generation
 	edit := core.RunOptionsEdit{
 		Root: p.root, Scope: e.scope, ConfigurationID: e.id,
 		WorkingDirectory: strings.TrimSpace(e.directory), Arguments: e.arguments, Environment: environment,
 	}
-	if e.provider {
-		applyRunOptionFields(e)
-		raw, err := providerRunOptionsJSON(e)
-		if err != nil {
-			e.failure = i18n.SharedFormat(a.language(), "desktop.runConfig.saveFailed", map[string]string{"reason": err.Error()})
-			return
-		}
-		edit.ProviderRunOptions = raw
+	steps := e.savedBeforeLaunch
+	if e.beforeLaunch != nil && !sameRunConfigSteps(e.beforeLaunch.items, e.savedBeforeLaunch) {
+		steps = slices.Clone(e.beforeLaunch.items)
+		edit.BeforeLaunch = &steps
 	}
-	kernel := a.kernel
-	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		err := saveRunConfigOptions(ctx, kernel, edit)
-		return func(a *App) {
-			e := &p.runConfigs.editor
-			if !e.open || e.generation != generation {
-				return
-			}
-			e.saving = false
-			if err != nil {
-				reason := err.Error()
-				if errors.Is(err, configfile.ErrConflict) {
-					e.failure = i18n.Shared(a.language(), "desktop.runConfig.conflict")
-					return
+	kinds, language := p.runConfigs.kinds(), a.language().Code()
+	var multiSelectEdits map[string][]string
+	var multiSelectInstance *buildInstance
+	var originalOptions map[string]json.RawMessage
+	var editorSnapshot runConfigEditor
+	if e.provider {
+		for _, field := range e.optionFields {
+			if selected, changed := changedSelectedChoices(field); changed {
+				if multiSelectEdits == nil {
+					multiSelectEdits = map[string][]string{}
 				}
-				e.failure = i18n.SharedFormat(a.language(), "desktop.runConfig.saveFailed", map[string]string{"reason": reason})
+				multiSelectEdits[field.id] = selected
+			}
+		}
+		if len(multiSelectEdits) != 0 {
+			if configuration := p.runConfigs.configuration(e.id); configuration != nil {
+				if reference, ok := configuration.BuildReference(); ok {
+					if index := p.buildInstanceIndex(reference); index >= 0 {
+						captured := p.build.instances[index]
+						multiSelectInstance = &captured
+					}
+				}
+			}
+		}
+		editorSnapshot = *e
+		originalOptions = maps.Clone(e.options)
+		editorSnapshot.options = maps.Clone(e.options)
+		editorSnapshot.tools = slices.Clone(e.tools)
+		applyRunOptionFields(&editorSnapshot)
+	}
+	e.saving, e.failure = true, ""
+	generation, kernel := e.generation, a.kernel
+	finish := func(err error) func(*App) {
+		return func(a *App) {
+			current := e.open && e.generation == generation
+			if current {
+				e.saving = false
+			}
+			if err != nil {
+				if current {
+					e.failure = a.runConfigSaveFailure(err)
+				}
+				done(false)
 				return
 			}
-			a.closeRunConfigEditor(p)
-			a.refreshRunConfigurations(p)
+			if current {
+				e.options = editorSnapshot.options
+				for i := range e.optionFields {
+					field := &e.optionFields[i]
+					field.initFlag, field.initText, field.initPick = field.flag, field.text, slices.Clone(field.picks)
+				}
+				e.generated, e.explicitSave = false, false
+				e.baseline, e.savedBeforeLaunch = e.fingerprint(), slices.Clone(steps)
+			}
+			done(true)
 		}
+	}
+	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		if len(multiSelectEdits) != 0 && multiSelectInstance != nil {
+			request := core.BuildResolveOptionsRequest{
+				// Core compares the new checkbox set against the original values
+				// to preserve choices activated implicitly by the build tool.
+				Options:          originalOptions,
+				SelectedChoices:  multiSelectEdits,
+				InheritedOptions: multiSelectInstance.optionEditorState().Options,
+			}
+			if multiSelectInstance.modelLoaded {
+				request.ModelValues = multiSelectInstance.Model.OptionValues
+				request.ModelDefaults = multiSelectInstance.Model.OptionDefaults
+				request.ModelExcludePrefixes = multiSelectInstance.Model.OptionExcludePrefixes
+				request.ModelSelection = multiSelectInstance.Model.OptionSelection
+			}
+			resolved, err := kernel.ResolveBuildOptions(ctx, multiSelectInstance.Manifest, multiSelectInstance.BuildSystemID, request)
+			if err != nil {
+				return finish(err)
+			}
+			if editorSnapshot.options == nil {
+				editorSnapshot.options = map[string]json.RawMessage{}
+			}
+			for _, option := range resolved.Options {
+				if _, edited := multiSelectEdits[option.ID]; !edited {
+					continue
+				}
+				if option.Source == "user" {
+					editorSnapshot.options[option.ID] = option.Value
+				} else {
+					delete(editorSnapshot.options, option.ID)
+				}
+			}
+		}
+		if editorSnapshot.provider {
+			raw, err := providerRunOptionsJSON(&editorSnapshot)
+			if err != nil {
+				return finish(err)
+			}
+			edit.ProviderRunOptions = raw
+		}
+		if edit.BeforeLaunch != nil {
+			edit.RunTypePlugins = a.runTypePlugins(ctx, kernel, kinds, language)
+		}
+		return finish(a.saveRunConfigOptions(ctx, edit))
 	})
 }
 
-// saveRunConfigOptions captures the scope's layer file, has Core edit it and publishes
-// the result only if the file still holds the captured bytes. The local layer is
-// handed to Core as captured, so the edit applies to exactly what is replaced.
-func saveRunConfigOptions(ctx context.Context, kernel Kernel, edit core.RunOptionsEdit) error {
-	name := runConfigProjectFile
-	if edit.Scope == "local" {
-		name = runConfigLocalFile
-	}
-	file, err := configfile.Capture(ctx, edit.Root, name, runConfigMaximumBytes)
+// saveRunConfigOptions has Core compute the file changes of the edit and applies them as one
+// transaction, only while every file still holds the bytes Core read.
+func (a *App) saveRunConfigOptions(ctx context.Context, edit core.RunOptionsEdit) error {
+	edit.Plugins = a.runConfigPlugins(ctx)
+	changes, err := a.kernel.UpdateRunConfigurationOptions(ctx, edit)
 	if err != nil {
 		return err
 	}
-	if edit.Scope == "local" && file.Exists() {
-		local := file.Bytes()
-		if !json.Valid(local) {
-			return errors.New(name + ": invalid JSON")
-		}
-		edit.LocalDocument = local
+	return applyRunConfigChanges(ctx, edit.Root, changes)
+}
+
+// runConfigSaveFailure words a failed save: another edit that came first, or the reason.
+func (a *App) runConfigSaveFailure(err error) string {
+	if errors.Is(err, configfile.ErrConflict) {
+		return i18n.Shared(a.language(), "desktop.runConfig.conflict")
 	}
-	document, err := kernel.UpdateRunConfigurationOptions(ctx, edit)
-	if err != nil {
-		return err
-	}
-	_, err = file.Replace(ctx, []byte(document), nil)
-	return err
+	return i18n.SharedFormat(a.language(), "desktop.runConfig.saveFailed", map[string]string{"reason": err.Error()})
 }
 
 // environmentText is the editor text of an environment: one KEY=VALUE line per
@@ -288,7 +429,7 @@ func providerRunOptionsJSON(e *runConfigEditor) (json.RawMessage, error) {
 
 // loadRunConfigInstalls reads the toolchain discovery the settings page reads, so the editor can offer
 // the discovered installations. The answer is applied only while the same editor is open.
-func (a *App) loadRunConfigInstalls(p *project, generation uint64) {
+func (a *App) loadRunConfigInstalls(p *project, e *runConfigEditor, generation uint64) {
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		snapshot, err := settingsToolchains{app: a}.Load(ctx)
 		var installs []runConfigInstall
@@ -304,7 +445,6 @@ func (a *App) loadRunConfigInstalls(p *project, generation uint64) {
 			}
 		}
 		return func(a *App) {
-			e := &p.runConfigs.editor
 			if !e.open || e.generation != generation || err != nil {
 				return
 			}

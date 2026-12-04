@@ -53,7 +53,7 @@ func (a *App) treeDragAccept(source, target gfx.ID) bool {
 	if dst.path == src.path || path.Dir(src.path) == dst.path || strings.HasPrefix(dst.path, src.path+"/") {
 		return false
 	}
-	return true
+	return !p.tree.removalConflicts(src.path, dst.path)
 }
 
 // treeDragDrop moves the dragged item into the folder it was dropped on.
@@ -74,30 +74,21 @@ func (a *App) treeDragDrop(source, target gfx.ID) {
 // moveTreeItem moves the item at rel into the folder dir (project-relative). The open files below
 // it are saved first and follow the new path; a name the folder already has is refused.
 func (a *App) moveTreeItem(p *project, rel, dir string) {
-	language := a.language()
-	oldFull := filepath.Join(p.root, filepath.FromSlash(rel))
-	newFull := filepath.Join(p.root, filepath.FromSlash(dir), filepath.Base(filepath.FromSlash(rel)))
+	if p.remote != nil {
+		a.remoteMoveTreeItem(p, rel, dir)
+		return
+	}
+	if a.rejectRemovalWrite(p, "project_tree_move", rel, dir) {
+		return
+	}
+	to := path.Join(dir, path.Base(rel))
+	newFull := filepath.Join(p.root, filepath.FromSlash(to))
 	if _, err := os.Lstat(newFull); err == nil {
-		a.notify(i18n.Shared(language, "desktop.files.nameExists"))
+		a.operationRejected("project_tree_move", "entry_exists")
+		a.notify(i18n.Shared(a.language(), "desktop.files.nameExists"))
 		return
 	}
-	if err := wslpath.CheckMove(oldFull, newFull); err != nil {
-		a.operationRejected("project_tree_move", "cross_wsl_boundary")
-		a.notifyError(i18n.Shared(language, "desktop.files.crossBoundaryMove"))
-		return
-	}
-	docs := a.documentsUnder(p, oldFull)
-	a.saveDocumentsThen(p, docs, func() {
-		if err := os.Rename(oldFull, newFull); err != nil {
-			a.operationFailed("project_tree_move", documentLogError(err))
-			a.notifyError(i18n.SharedFormat(language, "desktop.files.moveFailed", map[string]string{"reason": treeErrorReason(err)}))
-			return
-		}
-		a.moveOpenDocuments(p, oldFull, newFull)
-		a.listTree(p, path.Dir(rel))
-		a.listTree(p, dir)
-		a.loadGit(p)
-	})
+	a.commitTreeMove(p, rel, to)
 }
 
 // treeCut and treeCopy put the item of n on the tree clipboard.
@@ -119,13 +110,19 @@ func (a *App) treeClipboardHas(p *project) bool {
 // treePaste puts the clipboard items into the folder n (or the folder of n when it is a file).
 // A cut item moves; a copied item is copied under a free name in the folder.
 func (a *App) treePaste(p *project, n *treeNode) {
-	language := a.language()
-	dir := n.path
-	if !n.dir {
-		dir = path.Dir(n.path)
+	if p.remote != nil {
+		a.remoteTreePaste(p, n)
+		return
 	}
+	dir := treeFolderOf(n)
 	clip := p.tree.clip
+	writePaths := append([]string{dir}, clip.paths...)
+	if a.rejectRemovalWrite(p, "project_tree_paste", writePaths...) {
+		return
+	}
+	language := a.language()
 	var failed error
+	var relocatedMoves []buildRootMove
 	for _, rel := range clip.paths {
 		src := filepath.Join(p.root, filepath.FromSlash(rel))
 		name := filepath.Base(filepath.FromSlash(rel))
@@ -143,6 +140,13 @@ func (a *App) treePaste(p *project, n *treeNode) {
 			}
 			if err := os.Rename(src, dst); err != nil {
 				failed = err
+			} else {
+				a.moveOpenDocuments(p, src, dst)
+				if dstRel, rerr := filepath.Rel(p.root, dst); rerr == nil {
+					dstSlash := filepath.ToSlash(dstRel)
+					a.relocateDirectoryRules(p, rel, dstSlash)
+					relocatedMoves = append(relocatedMoves, buildRootMove{from: rel, to: dstSlash})
+				}
 			}
 			continue
 		}
@@ -150,6 +154,9 @@ func (a *App) treePaste(p *project, n *treeNode) {
 		if err := copyTreeEntry(src, dst); err != nil {
 			failed = err
 		}
+	}
+	if len(relocatedMoves) > 0 {
+		a.relocateBuildLinkedRootsBatch(p, relocatedMoves)
 	}
 	if clip.cut {
 		p.tree.clip = treeClipboard{}

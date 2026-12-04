@@ -38,7 +38,7 @@ var ErrNotSignedIn = errors.New("github: not signed in")
 // Planner is the part of Rust Core the transport uses. *core.Client implements it.
 type Planner interface {
 	GitHubRequestPlan(ctx context.Context, request core.GitHubRequest) (core.GitHubPlan, error)
-	GitHubNormalizeResponse(ctx context.Context, operation string, status int, body string) (json.RawMessage, error)
+	GitHubNormalizeResponse(ctx context.Context, operation string, tagPrefix *string, status int, body string) (json.RawMessage, error)
 }
 
 // Client sends GitHub requests planned by Core.
@@ -74,7 +74,7 @@ func (c *Client) Do(ctx context.Context, request core.GitHubRequest, token strin
 	if err != nil {
 		return nil, err
 	}
-	return c.planner.GitHubNormalizeResponse(ctx, request.Operation, status, body)
+	return c.planner.GitHubNormalizeResponse(ctx, request.Operation, request.TagPrefix, status, body)
 }
 
 // send performs one planned request and returns its status and its bounded body.

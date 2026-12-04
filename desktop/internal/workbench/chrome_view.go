@@ -1,14 +1,13 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-	"runtime"
 	"slices"
 )
 
@@ -40,6 +39,10 @@ func (a *App) chromeBox(row ui.Box, id gfx.ID, i int, open bool, value string, i
 		tooltip = a.text.Status.FPSTooltip
 	}
 	options := gfx.HitOptions{Role: gfx.RoleButton, Hint: a.text.Tools.DragHint, Selected: open, Value: value}
+	if it.id == itemToolWindows {
+		// The "…" button opens the list of the hidden buttons beside it.
+		options.Expandable, options.Expanded = true, a.hiddenListOpen
+	}
 	if tooltip != "" {
 		// Viva hands a tooltip to assistive technology as the hint, so the drag hint, which
 		// that would replace, is announced as the description instead.
@@ -56,8 +59,10 @@ func (a *App) chromeBox(row ui.Box, id gfx.ID, i int, open bool, value string, i
 		row = row.Tooltip(tooltip)
 	}
 	if open {
+		// The open look is the one of the buttons around it: a title bar button that sits on a
+		// stripe opens like the stripe's buttons.
 		fill := a.colors.Active
-		if it.zone.surface() == surfaceStripes {
+		if a.chrome.zoneOf(i).surface() == surfaceStripes {
 			fill = a.theme.Primary
 		}
 		row = row.Background(fill)
@@ -78,7 +83,7 @@ func (a *App) chromeTooltip(i int, label string) string {
 	if id == "" {
 		return label
 	}
-	keys := a.settings.Keymap.Label(id)
+	keys := a.settings.Keymap.Label(a.text, id)
 	if keys == "" {
 		return label
 	}
@@ -113,8 +118,13 @@ func (a *App) chromeGlyph(c ui.C, i int, layout glyphLayout, rest, hover gfx.Col
 	box := a.chromeBox(ui.Row(k).Size(layout.side, layout.side).Shrink(0).Center(), ui.ID(k), i, open, "", true).
 		TooltipOn(layout.tooltip)
 	box.Children(func() {
-		ui.Icon(k, *a.chrome.catalog[i].icon).Size(layout.icon, layout.icon).Color(rest).
+		ui.Icon(c, *a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
+		if a.chrome.catalog[i].id == itemAgents {
+			if dot, ok := a.agentStripeDotColor(open); ok {
+				ui.Row(c).Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(dot)
+			}
+		}
 	})
 	return box, box.Clicked()
 }
@@ -124,12 +134,9 @@ func (a *App) chromeGlyph(c ui.C, i int, layout glyphLayout, rest, hover gfx.Col
 // controls in it take their own presses.
 func (a *App) titleBar(c ui.C) {
 	// The system's window buttons sit at one end of the strip, so the content keeps clear of
-	// them.
-	leading, trailing := app.TitlebarInsets()
-	if a.fullscreen && runtime.GOOS == "darwin" {
-		// macOS hides the traffic lights in fullscreen; the strip starts at the edge.
-		leading = 0
-	}
+	// them. The window answers for itself: zero in full screen, where macOS hides the
+	// traffic lights, and under a system titlebar.
+	leading, trailing := c.TitlebarInsets()
 	clicked := -1
 	ui.Row(c).FillWidth().Height(titleBarHeight).Shrink(0).Background(a.chromeFill()).
 		Items(ui.Center).Gap(chromeGap).PadSides(0, trailing+chromeEdge, 0, leading+chromeEdge).
@@ -138,6 +145,7 @@ func (a *App) titleBar(c ui.C) {
 		if !a.title.menuOpen {
 			// The open menu takes the place of the project and branch controls, the way the old
 			// Windows menu bar turned into the open menu's title.
+			a.remoteStatus(c)
 			a.chromeProject(c)
 			a.chromeBranch(c)
 		}
@@ -150,6 +158,9 @@ func (a *App) titleBar(c ui.C) {
 			}
 		})
 		a.chrome.placeZone(zoneTitle, zone)
+		// The update arrow is not one of the arranged buttons: it shows only while a version
+		// waits, at the very end, where Motty has it.
+		a.updateArrow(c)
 		// The line is out of the flow so that the buttons are centered in the whole bar.
 		ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(a.colors.Line)
 	})
@@ -188,8 +199,8 @@ func (a *App) chromeProject(c ui.C) {
 	}
 	button.Children(func() {
 		projectAvatar(k, row.identity, chromeAvatarTitle)
-		ui.Text(k, a.project.name).Bold().Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeProjectMax)
-		ui.Icon(k, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
+		ui.Text(c, a.project.name).Bold().Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeProjectMax)
+		ui.Icon(c, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
 	})
 	clicked := button.Clicked()
 	if a.title.projectOpen {
@@ -201,7 +212,8 @@ func (a *App) chromeProject(c ui.C) {
 }
 
 // chromeTitleButton declares the title bar button of catalog item i and reports a click on
-// it. The settings button's menu hangs off it.
+// it. The settings button's menu hangs off it. The buttons that may also sit on the stripes
+// get a context menu that moves them there (titleButtonMenu).
 func (a *App) chromeTitleButton(c ui.C, i int) bool {
 	switch a.chrome.catalog[i].id {
 	case itemRunConfig:
@@ -209,9 +221,9 @@ func (a *App) chromeTitleButton(c ui.C, i int) bool {
 		wasOpen := a.title.runConfigOpen
 		box := a.chromeBox(ui.Row(k).Height(chromeIconButton).Shrink(0).Items(ui.Center).Gap(chromeGap).PadX(chromeEdge), ui.ID(k), i, wasOpen, "", false)
 		box.Children(func() {
-			ui.Icon(k, *a.chrome.catalog[i].icon).Size(chromeIconSize, chromeIconSize).Color(a.colors.Subtle)
-			ui.Text(k, a.titleRunLabel()).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeProjectMax)
-			ui.Icon(k, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
+			ui.Icon(c, *a.chrome.catalog[i].icon).Size(chromeIconSize, chromeIconSize).Color(a.colors.Subtle)
+			ui.Text(c, a.titleRunLabel()).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeProjectMax)
+			ui.Icon(c, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
 		})
 		clicked := box.Clicked()
 		if wasOpen {
@@ -222,24 +234,51 @@ func (a *App) chromeTitleButton(c ui.C, i int) bool {
 		}
 		return false
 	case itemTitleRun:
-		// Run is the one button that keeps its color at rest: green says what it does.
-		_, clicked := a.chromeGlyph(c, i, titleGlyph, a.colors.Success, a.colors.Success, false)
+		// Run is the one button that keeps its color at rest: green says what it does. It
+		// greys while the chosen configuration cannot run here, such as a batch script off
+		// Windows; a press still says why.
+		color := a.colors.Success
+		if configuration := a.project.titleConfiguration(); configuration != nil && configuration.Unavailable() {
+			color = a.colors.Subtle
+		}
+		_, clicked := a.chromeGlyph(c, i, titleGlyph, color, color, false)
 		return clicked
 	case itemTitleSettings:
 		box, clicked := a.chromeGlyph(c, i, titleGlyph, a.colors.Text, a.colors.Text, a.title.gearOpen)
 		wasOpen := a.title.gearOpen
 		if wasOpen {
-			a.gearMenu(c, box)
+			a.gearMenu(c, box, false)
 		}
 		if clicked && !wasOpen {
-			a.title.gearOpen = true
-			a.title.projectOpen, a.title.runConfigOpen = false, false
-			c.After(a.closeBranches)
+			a.openGear(c)
 		}
+		a.titleButtonMenu(c, i, box)
 		return false
 	}
-	_, clicked := a.chromeGlyph(c, i, titleGlyph, a.colors.Text, a.colors.Text, false)
+	box, clicked := a.chromeGlyph(c, i, titleGlyph, a.colors.Text, a.colors.Text, false)
+	a.titleButtonMenu(c, i, box)
 	return clicked
+}
+
+// openGear opens the settings button's menu and closes the other title bar menus, which
+// would stay open under it otherwise.
+func (a *App) openGear(c ui.C) {
+	a.closeRemoteHostMenu()
+	a.title.gearOpen = true
+	a.title.projectOpen, a.title.runConfigOpen = false, false
+	c.After(a.closeBranches)
+}
+
+// titleButtonMenu gives box, the title bar button of catalog item i, a context menu that
+// moves it to the end of a stripe zone when the item may also sit on the stripes: the
+// keyboard and pointer alternative to dragging it there, as the stripe buttons have.
+func (a *App) titleButtonMenu(c ui.C, i int, box ui.Box) {
+	if !a.chrome.catalog[i].stripes {
+		return
+	}
+	ui.ContextMenu(c, box, func(menu *ui.MenuItems) {
+		a.stripeMoveMenu(c, menu, i, zoneTitle)
+	})
 }
 
 // stripe is the column of tool buttons at one side of the workbench. Each stripe stacks its
@@ -252,24 +291,24 @@ func (a *App) chromeTitleButton(c ui.C, i int) bool {
 // empty zone remains visible and can be hit. No separator is needed between the top and
 // split groups: the flexible space makes their placement clear.
 //
-// While the user has hidden a button, the left stripe has a "…" button under its top group
-// that lists the hidden ones (hiddenToolWindows).
+// While the user has hidden a button, one of the zones has the "…" button that lists the
+// hidden ones (hiddenToolWindowsButton); it starts after the left stripe's top group and moves
+// like the other buttons.
 func (a *App) stripe(c ui.C, left bool) {
 	top, split, end := zoneLeftTop, zoneLeftBottom, zoneBottomLeft
 	if !left {
 		top, split, end = zoneRightTop, zoneRightBottom, zoneBottomRight
 	}
 	dragging := a.draggingToolButton()
+	if len(a.chrome.hidden) == 0 {
+		// The last hidden button came back, and the list went with the "…" button.
+		a.hiddenListOpen = false
+	}
 	// As in the title bar, a click is acted on once the stripe is declared.
 	clicked := -1
 	ui.Column(c).Width(stripeWidth).FillHeight().Shrink(0).Background(a.chromeFill()).Pad(chromeToolInset).Children(func() {
 		if i := a.stripeZone(c, top, left, dragging); i >= 0 {
 			clicked = i
-		}
-		if left {
-			// The "…" button follows the top group a gap below, as one more of its buttons;
-			// while a button is dragged the group is a button high even when empty.
-			a.hiddenToolWindows(c, dragging || len(a.chrome.items[top]) > 0)
 		}
 		ui.Spacer(c)
 		if i := a.stripeZone(c, split, left, dragging); i >= 0 {
@@ -306,11 +345,21 @@ func (a *App) stripeZone(c ui.C, z zone, left, dragging bool) int {
 	}
 	column = column.Children(func() {
 		for _, i := range a.chrome.items[z] {
-			// The background button opens a popover, not a tool window.
+			if a.chrome.catalog[i].id == itemToolWindows {
+				box := a.hiddenToolWindowsButton(c, i, z, layout)
+				ui.ContextMenu(c, box, a.stripeButtonMenu(c, i, z))
+				continue
+			}
+			// The background button opens a popover, not a tool window, and the settings
+			// button, when the user moved it onto a stripe, its menu.
 			background := a.chrome.catalog[i].id == itemBackground
+			settings := a.chrome.catalog[i].id == itemTitleSettings
 			open := a.chrome.isOpen(i)
-			if background {
+			switch {
+			case background:
 				open = a.backdropOpen
+			case settings:
+				open = a.title.gearOpen
 			}
 			rest := a.colors.Subtle
 			if open {
@@ -332,94 +381,86 @@ func (a *App) stripeZone(c ui.C, z zone, left, dragging bool) int {
 					a.performed("workspace.background.open", surfaceButton)
 					a.backdropOpen = true
 				}
+			case settings:
+				// The menu opens beside the button, over the workbench, rather than under it.
+				if open {
+					a.gearMenu(c, box, true)
+				}
+				if hit && !open {
+					a.openGear(c)
+				}
 			case hit:
 				clicked = i
 			}
-			ui.ContextMenu(c.Part("menu").KeyInt(i), box, a.stripeButtonMenu(c, i, z))
+			ui.ContextMenu(c, box, a.stripeButtonMenu(c, i, z))
 		}
 	})
 	a.chrome.placeZone(z, column)
 	return clicked
 }
 
-// hiddenToolWindows declares the "…" button under the left stripe's top group and, while it is
-// open, the list of the stripe buttons the user hid, as the earlier client and IDEA put them
-// there. The button is there only while a button is hidden, so a hidden button can always be
-// found again. While the tool window of a hidden button is open, the "…" button takes the open
-// look of a stripe button, because that window has no button of its own to show it. The
-// button is laid out as a stripe button (stripeGlyph), below is whether the top group has
-// buttons above it, and as they do it names itself in a tip, except while its list is open
-// beside it on the same side.
-func (a *App) hiddenToolWindows(c ui.C, below bool) {
-	if len(a.chrome.hidden) == 0 {
-		// The last hidden button came back, and the list went with its button.
-		a.hiddenListOpen = false
-		return
-	}
-	k := c.Part("hiddenToolWindows")
+// hiddenToolWindowsButton declares the "…" button, catalog item i shown in zone z and laid out
+// by layout, and, while it is open, the list of the stripe buttons the user hid beside it.
+// The button is shown only while a button is hidden (chromeState.apply), so a hidden button
+// can always be found again. While the tool window of a hidden button is open, the button takes
+// the open look of a stripe button, because that window has no button of its own to show it.
+// It names itself in a tip, except while its list is open beside it on the same side. It
+// returns the button, for its context menu.
+func (a *App) hiddenToolWindowsButton(c ui.C, i int, z zone, layout glyphLayout) ui.Box {
+	k := c.KeyInt(i)
 	listOpen := a.hiddenListOpen
 	shown := a.chrome.hiddenOpen()
-	layout := stripeGlyph(true)
-	name := i18n.Shared(a.language(), "native.toolWindows")
-	button := ui.Row(k).Size(layout.side, layout.side).Shrink(0).Center().
-		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), name, gfx.HitOptions{
-			Role:       gfx.RoleButton,
-			Cursor:     gfx.PointerCursorHand,
-			Selected:   shown,
-			Expandable: true,
-			Expanded:   listOpen,
-		}).
-		Pressed(ui.Look{}.Background(a.colors.Active))
-	if below {
-		button = button.MarginTop(chromeToolGap)
-	}
-	if !listOpen {
-		button = button.Tooltip(name).TooltipOn(layout.tooltip)
-	}
+	button := a.chromeBox(ui.Row(k).Size(layout.side, layout.side).Shrink(0).Center(), ui.ID(k), i, shown, "", !listOpen).
+		TooltipOn(layout.tooltip)
 	rest, hover := a.colors.Subtle, a.colors.Text
 	switch {
 	case shown:
-		button = button.Background(a.theme.Primary)
 		rest, hover = a.theme.PrimaryForeground, a.theme.PrimaryForeground
 	case listOpen:
-		button = button.Background(a.colors.Active)
-	default:
-		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
+		button = button.Background(a.colors.Active).Hover(ui.Look{}.Background(a.colors.Active))
 	}
 	button.Children(func() {
-		ui.Icon(k, *hiddenToolWindowsIcon).Size(layout.icon, layout.icon).Color(rest).
+		ui.Icon(c, *a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(button).Hover(ui.Look{}.Color(hover))
 	})
 	clicked := button.Clicked()
 	if listOpen {
-		a.hiddenToolWindowList(c, button)
+		a.hiddenToolWindowList(c, button, z)
 	}
 	// As the background button: the press on the button that dismisses the open list must not
 	// open it again.
 	if clicked && !listOpen {
 		a.hiddenListOpen = true
 	}
+	return button
 }
 
 // hiddenToolWindowList declares the list of the hidden stripe buttons beside anchor, the "…"
-// button, in layout order. A click on a row puts the button back where it was and opens what
-// it opens, as a click on the button would; Unhide in the row's context menu only puts the
-// button back and leaves the list open on the others.
-func (a *App) hiddenToolWindowList(c ui.C, anchor ui.Box) {
+// button in zone z, in layout order. The list opens on the stripe's inner side, over the
+// workbench; it hangs down from a button in a top group and rises from one in the groups at the
+// stripe's end, so it stays clear of the window's edge. A click on a row puts the button back
+// where it was and opens what it opens, as a click on the button would; Unhide in the row's
+// context menu only puts the button back and leaves the list open on the others.
+func (a *App) hiddenToolWindowList(c ui.C, anchor ui.Box, z zone) {
 	language := a.language()
 	unhide := i18n.Shared(language, "mac.workbench.unhide")
 	shown, restored := -1, -1
 	open := true
 	spec := ui.PopoverSpec{Side: components.PopoverRight, Align: ui.Start, Offset: chromeMenuOffset, Width: hiddenListWidth, ConsumeOutsidePress: true}
-	ui.PopoverWith(c, anchor, spec, &open, func() {
+	if side, _ := stripeForZone(z); side == stripeRight {
+		spec.Side = components.PopoverLeft
+	}
+	if z != zoneLeftTop && z != zoneRightTop {
+		spec.Align = ui.End
+	}
+	ui.Popover(c, anchor, &open, spec, func() {
 		ui.Column(c).FillWidth().Gap(chromeMenuItems).Children(func() {
 			for _, i := range a.chrome.hidden {
 				row, clicked := a.hiddenToolWindowRow(c.KeyInt(i), i)
 				if clicked {
 					shown = i
 				}
-				ui.ContextMenu(c.Part("unhide").KeyInt(i), row, func(menu *ui.MenuItems) {
+				ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
 					if menu.Item(unhide).Clicked() {
 						restored = i
 					}
@@ -460,12 +501,12 @@ func (a *App) hiddenToolWindowRow(c ui.C, i int) (ui.Box, bool) {
 		row = a.chromeHover(row)
 	}
 	row.Children(func() {
-		if it.icon != nil {
-			ui.Icon(c, *it.icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
+		if icon := a.chromeItemIcon(i); icon != nil {
+			ui.Icon(c, *icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
 		}
 		ui.Text(c, label).Grow(1).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis()
 		if it.panel {
-			if keys := a.settings.Keymap.Label(toolCommandPrefix + it.id); keys != "" {
+			if keys := a.settings.Keymap.Label(a.text, toolCommandPrefix+it.id); keys != "" {
 				ui.Text(c, keys).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 			}
 		}
@@ -473,16 +514,17 @@ func (a *App) hiddenToolWindowRow(c ui.C, i int) (ui.Box, bool) {
 	return row, row.Clicked()
 }
 
-// statusBar is the strip across the bottom of the workbench: the project on the left, and at
-// the trailing end the readouts the user can arrange.
+// statusBar is the strip across the bottom of the workbench: remote ports and the navigation
+// path of the item the user is on at the leading end
+// (status_path_view.go), and at the trailing end the readouts the user can arrange. Text it
+// cuts short shows in full above the bar, the only room along the window's bottom edge.
 func (a *App) statusBar(c ui.C) {
 	clicked := -1
 	ui.Row(c).FillWidth().Height(statusBarHeight).Shrink(0).Background(a.chromeFill()).
-		Items(ui.Center).PadX(chromeEdge).Children(func() {
-		k := c.Part("path")
-		ui.Text(k, a.project.name).Grow(1).Ellipsis().FontSize(a.theme.Metrics.FontSizeS).LineHeight(chromeLineHeight).
-			Color(a.colors.Subtle).
-			HitWith(ui.ID(k), a.text.Status.Path, gfx.HitOptions{Role: gfx.RoleStatus, Value: a.project.name, SkipFocus: true})
+		Items(ui.Center).PadX(chromeEdge).EllipsisTooltipOn(ui.TooltipTop).Children(func() {
+		a.remotePortsStatusItem(c)
+		a.statusPathView(c)
+		a.pluginWorkflowStatus(c)
 		zone := ui.Row(c).Items(ui.Center).Gap(chromeStatusGap).Children(func() {
 			for _, i := range a.chrome.items[zoneStatus] {
 				if !a.vimStatusShown(i) {
@@ -514,9 +556,9 @@ func (a *App) chromeStatusItem(c ui.C, i int) bool {
 			if doc := a.selectedEditorDocument(); doc != nil && doc.view.ReadOnly() {
 				icon = icons.Lock
 			}
-			ui.Icon(k, icon).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
+			ui.Icon(c, icon).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
 		case itemHealth:
-			ui.Icon(k, *a.chrome.catalog[i].icon).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Success)
+			ui.Icon(c, *a.chrome.catalog[i].icon).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Success)
 		case itemMemory:
 			a.memoryStatusItem(k)
 		case itemLSP:
@@ -544,7 +586,7 @@ func (a *App) chromeStatusLabel(c ui.C, text string) {
 // chromeBranch declares the checked-out branch as the button that opens the branch popup, and
 // shows nothing when the project is not a repository. The popup hangs off the button.
 func (a *App) chromeBranch(c ui.C) {
-	name := a.project.git.branch()
+	name := a.project.titleBranch()
 	if name == "" {
 		if a.branch.open {
 			// The project stopped being a repository, so the popup has no branch to hang off.
@@ -570,9 +612,9 @@ func (a *App) chromeBranch(c ui.C) {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
 	button.Children(func() {
-		ui.Icon(k, icons.GitBranch).Size(chromeIconSize, chromeIconSize).Color(a.colors.Subtle)
-		ui.Text(k, name).Color(a.colors.Subtle).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeBranchMax)
-		ui.Icon(k, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
+		ui.Icon(c, icons.GitBranch).Size(chromeIconSize, chromeIconSize).Color(a.colors.Subtle)
+		ui.Text(c, name).Color(a.colors.Subtle).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeBranchMax)
+		ui.Icon(c, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
 	})
 	clicked := button.Clicked()
 	if open {
@@ -592,19 +634,24 @@ func (a *App) chromeBranch(c ui.C) {
 func (a *App) projectMenu(c ui.C, anchor ui.Box) {
 	var buf [chromeMenuRecents]int
 	recents := a.menuRecents(&buf)
-	var created, chosen, cloned, current, closing bool
-	picked := -1
+	var created, chosen, cloned, remote, current, closing bool
+	picked, removed := -1, -1
 	spec := ui.PopoverSpec{Align: ui.Start, Offset: chromeMenuOffset, Width: chromeMenuWidth, ConsumeOutsidePress: true}
 	open := true
-	ui.PopoverWith(c, anchor, spec, &open, func() {
+	ui.Popover(c, anchor, &open, spec, func() {
 		ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(chromeMenuMaxHeight).Gap(chromeMenuItems).Children(func() {
 			created = a.menuAction(c.Part("new"), icons.Plus, a.text.Title.NewProjectItem)
 			chosen = a.menuAction(c.Part("open"), icons.FolderOpen, a.text.Title.OpenItem)
 			cloned = a.menuAction(c.Part("clone"), icons.Download, a.text.Title.CloneItem)
+			remote = a.menuAction(c.Part("remote"), icons.Server, i18n.Shared(a.language(), "desktop.remote.menuItem"))
 
 			a.menuDivider(c)
 			a.menuTitle(c, a.text.Title.OpenProjects)
 			openRow := a.welcome.row(a.project.root, len(a.recent))
+			if r := a.project.remote; r != nil {
+				// The placeholder names no folder of this computer, so the row shows the host's.
+				openRow.name, openRow.path = a.project.name, r.remoteLocation()
+			}
 			current, closing = a.projectMenuRow(c.Part("current"), openRow, a.project.git.branch(), true, false)
 
 			a.menuDivider(c)
@@ -615,11 +662,15 @@ func (a *App) projectMenu(c ui.C, anchor ui.Box) {
 				})
 			}
 			for _, i := range recents {
-				path := a.recent[i].Path
-				row := a.welcome.row(path, len(a.recent))
+				entry := a.recent[i]
+				path := entry.Path
+				row := a.welcome.entryRow(entry, len(a.recent))
 				missing := a.missing[path]
 				// A folder that is gone cannot be opened, so its row is shown and not offered.
-				if hit, _ := a.projectMenuRow(c.Key(path), row, a.title.branches[path], false, missing); hit && !missing {
+				hit, remove := a.projectMenuRow(c.Key(path), row, a.title.branches[path], false, missing)
+				if remove {
+					removed = i
+				} else if hit && !missing {
 					picked = i
 				}
 			}
@@ -635,16 +686,25 @@ func (a *App) projectMenu(c ui.C, anchor ui.Box) {
 	case cloned:
 		a.title.projectOpen = false
 		c.After(func() { a.openClone(surfaceMenu) })
+	case remote:
+		a.title.projectOpen = false
+		c.After(func() { a.openRemote(surfaceMenu) })
 	case closing:
 		a.title.projectOpen = false
 		a.performed("workspace.close", surfaceMenu)
 		a.post(func(a *App) { a.closeProject() })
+	case removed >= 0:
+		path := a.recent[removed].Path
+		c.After(func() {
+			a.performed("workspace.recent.remove", surfaceMenu)
+			a.changeRecent(core.RemoveRecent(path), nil)
+		})
 	case picked >= 0:
 		// The path is taken now: opening a project replaces the recent list the index is into.
 		path := a.recent[picked].Path
 		a.title.projectOpen = false
 		a.performed("workspace.project.switch", surfaceMenu)
-		a.post(func(a *App) { a.openProject(path) })
+		a.post(func(a *App) { a.openRecent(path) })
 	case current, !open:
 		// The open project is already open, so choosing it only closes the menu.
 		a.title.projectOpen = false
@@ -679,13 +739,14 @@ func (a *App) menuTitle(c ui.C, label string) {
 }
 
 // projectMenuRow declares one project of the menu: its badge, its name, its folder and, when
-// it is a repository, its branch. It reports a click on the row and, for the open project, a
-// click on the button at its end that closes the project. The open project is marked as
+// it is a repository, its branch. The trailing X closes the current project or removes
+// a recent record; removing a record never opens or deletes its folder. The open project is marked as
 // selected. A project whose folder is gone is faded and inert.
 func (a *App) projectMenuRow(c ui.C, row welcomeRow, branch string, current, missing bool) (clicked, closed bool) {
 	options := gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand, Description: row.path, Selected: current}
 	if missing {
-		options.Cursor, options.Disabled, options.Hint = gfx.PointerCursorDefault, true, a.text.Welcome.Missing
+		// Keep the row enabled so its independent remove button remains reachable.
+		options.Cursor, options.Hint = gfx.PointerCursorDefault, a.text.Welcome.Missing
 	}
 	item := ui.Row(c).FillWidth().MinHeight(chromeMenuProject).Shrink(0).Items(ui.Center).Gap(chromeMenuGap).PadX(chromeEdge).PadY(chromeMenuRowPad).
 		Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(c), row.name, options)
@@ -709,33 +770,38 @@ func (a *App) projectMenuRow(c ui.C, row welcomeRow, branch string, current, mis
 				})
 			}
 		})
+		label := a.text.Welcome.MenuRemove
 		if current {
-			closed = a.menuClose(c)
+			label = a.text.Title.CloseProject
 		}
+		closed = a.menuProjectDismiss(c, label)
 	})
-	return item.Clicked(), closed
+	return item.Clicked() && !closed && !missing, closed
 }
 
-// menuClose declares the button at the end of the open project's row that closes the
-// project, and reports a click on it.
-func (a *App) menuClose(c ui.C) bool {
+// menuProjectDismiss presents the action appropriate to this section of the menu.
+func (a *App) menuProjectDismiss(c ui.C, label string) bool {
 	k := c.Part("close")
 	button := a.chromeHover(ui.Row(k).Size(chromeMenuClosing, chromeMenuClosing).Shrink(0).Center().
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), a.text.Title.CloseProject, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}))
+		HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand})).Tooltip(label)
 	button.Children(func() {
-		ui.Icon(k, icons.X).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle).
+		ui.Icon(c, icons.X).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
 	return button.Clicked()
 }
 
-// gearMenu declares the settings button's menu, as the macOS title bar's gear shows it, under
-// anchor, the button the user can move.
-func (a *App) gearMenu(c ui.C, anchor ui.Box) {
+// gearMenu declares the settings button's menu, as the macOS title bar's gear shows it, at
+// anchor, the button the user can move: under it in the title bar, beside it (beside) on a
+// stripe, where it opens towards the workbench.
+func (a *App) gearMenu(c ui.C, anchor ui.Box, beside bool) {
 	open := true
 	ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
 		menu.WidthRange(gearMenuWidth, gearMenuWidth)
+		if beside {
+			menu.Beside()
+		}
 		if menu.Item(a.text.Title.Preferences).Keys(ui.Primary, ",").Clicked() {
 			c.After(func() { a.openSettings(surfaceMenu) })
 		}
@@ -744,6 +810,12 @@ func (a *App) gearMenu(c ui.C, anchor ui.Box) {
 		}
 		if menu.Item(a.text.Title.LogsAndDiagnostics).Keys(ui.Primary|ui.Shift, "l").Clicked() {
 			c.After(a.openLogs)
+		}
+		if a.aiWindow != nil && menu.Item(i18n.Shared(a.language(), "desktop.agents.manage")).Clicked() {
+			c.After(func() {
+				a.performed("agents.manage", surfaceMenu)
+				a.openAIWindow(aiwindow.PageLast)
+			})
 		}
 		a.legacyImportMenuItem(c, menu)
 		a.credentialImportItem(c, menu)
@@ -759,6 +831,27 @@ func (a *App) gearMenu(c ui.C, anchor ui.Box) {
 	if !open {
 		a.title.gearOpen = false
 	}
+}
+
+// stripeMoveMenu adds the "Move to" submenu to menu: it moves the button of catalog item i,
+// which sits in zone at, to the end of one of the other stripe zones.
+func (a *App) stripeMoveMenu(c ui.C, menu *ui.MenuItems, i int, at zone) {
+	language := a.language()
+	id := a.chrome.catalog[i].id
+	menu.Sub(i18n.Shared(language, "desktop.tools.moveTo"), func(sub *ui.MenuItems) {
+		for z := zoneLeftTop; z <= zoneBottomRight; z++ {
+			if z == at {
+				continue
+			}
+			target := zoneNames[z]
+			if sub.Item(stripeZoneMoveText(language, z)).Clicked() {
+				c.After(func() {
+					a.performed("workbench.toolWindow.move", surfaceContextMenu)
+					a.reduceChrome(core.MoveChrome(id, target, ""))
+				})
+			}
+		}
+	})
 }
 
 // stripeZoneMoveText is the "Move to" entry of a stripe button's menu for zone z.
@@ -781,8 +874,10 @@ func stripeZoneMoveText(lang i18n.Language, z zone) string {
 
 // stripeButtonMenu is the context menu of the stripe button of catalog item i, which sits
 // in zone at: hiding its open tool window, hiding the button itself, which the "…" button
-// under the left stripe's top group then lists, and moving it to the end of another stripe
-// zone, the keyboard and pointer alternative to dragging it.
+// then lists, and moving it to the end of another stripe zone, the keyboard and pointer
+// alternative to dragging it. The "…" button cannot be hidden, since it is the way back to
+// the hidden buttons, so its menu only moves it. Nor can a title bar button the user moved
+// onto a stripe; its menu moves it back to the title bar instead.
 func (a *App) stripeButtonMenu(c ui.C, i int, at zone) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		language := a.language()
@@ -796,27 +891,24 @@ func (a *App) stripeButtonMenu(c ui.C, i int, at zone) func(*ui.MenuItems) {
 				})
 			}
 		}
-		if menu.Item(i18n.Shared(language, "native.hideEntry")).Clicked() {
-			c.After(func() {
-				a.performed("workbench.toolWindow.hideEntry", surfaceContextMenu)
-				a.hideEntry(i)
-			})
-		}
-		menu.Separator()
-		menu.Sub(i18n.Shared(language, "desktop.tools.moveTo"), func(sub *ui.MenuItems) {
-			for z := zoneLeftTop; z <= zoneBottomRight; z++ {
-				if z == at {
-					continue
-				}
-				target := zoneNames[z]
-				if sub.Item(stripeZoneMoveText(language, z)).Clicked() {
-					c.After(func() {
-						a.performed("workbench.toolWindow.move", surfaceContextMenu)
-						a.reduceChrome(core.MoveChrome(id, target, ""))
-					})
-				}
+		if id != itemToolWindows && a.chrome.catalog[i].zone.surface() == surfaceStripes {
+			if menu.Item(i18n.Shared(language, "native.hideEntry")).Clicked() {
+				c.After(func() {
+					a.performed("workbench.toolWindow.hideEntry", surfaceContextMenu)
+					a.hideEntry(i)
+				})
 			}
-		})
+			menu.Separator()
+		}
+		if a.chrome.catalog[i].stripes {
+			if menu.Item(i18n.Shared(language, "desktop.tools.moveToTitleBar")).Clicked() {
+				c.After(func() {
+					a.performed("workbench.toolWindow.move", surfaceContextMenu)
+					a.reduceChrome(core.MoveChrome(id, zoneNames[zoneTitle], ""))
+				})
+			}
+		}
+		a.stripeMoveMenu(c, menu, i, at)
 		// Move Earlier and Move Later swap the button with its neighbour in its own zone: the
 		// button goes in front of the one before it, or in front of the one after the next.
 		items := a.chrome.items[at]

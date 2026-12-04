@@ -99,8 +99,9 @@ func TestBuildLoadKeepsWorkingWhenDetectionReportsAnInvalidManifest(t *testing.T
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
 	p := h.app.project
+	setDetected(p, nil)
 	p.build.loading = true
-	h.app.finishBuildDetection(p, p.build.generation, []buildInstance{{BuildInstance: instance}}, context.Canceled)
+	h.app.finishBuildDetection(p, p.build.generation, []buildInstance{{BuildInstance: instance}}, nil, context.Canceled)
 	if p.build.failed != "" {
 		t.Fatalf("a warning hid the detected instance: %q", p.build.failed)
 	}
@@ -109,36 +110,11 @@ func TestBuildLoadKeepsWorkingWhenDetectionReportsAnInvalidManifest(t *testing.T
 	}
 }
 
-// The window asks only for dependencies of a scope the build system declares (Core refuses any
-// other with plugin.build.invalidSelection), names two instances of one system by their roots, and
-// lists command tasks beside provider ones.
-func TestBuildWindowPresentsDeclaredScopesRootsAndCommandTasks(t *testing.T) {
+// The window names two instances of one system by their roots.
+func TestBuildWindowNamesInstancesByTheirRoots(t *testing.T) {
 	instance := &buildInstance{
 		BuildInstance: core.BuildInstance{BuildSystemID: "go", Root: "."},
-		System: pluginservice.BuildSystemDeclaration{
-			DisplayName:  "Go Modules",
-			Dependencies: &pluginservice.BuildDependenciesDeclaration{Scopes: []string{"project"}},
-			Tasks: []pluginservice.BuildTaskDeclaration{
-				{ID: "build", Source: "command", Category: []string{"Build"}},
-				{ID: "goal", Source: "provider", Group: "other"},
-				{ID: "model", FromModel: true},
-			},
-		},
-		Model: core.BuildModel{Projects: []core.BuildProject{{ID: "root", Path: "."}, {ID: "lib", Path: "lib"}}},
-	}
-	if _, ok := buildDependencyProject(instance, ""); ok {
-		t.Fatal("a build declaring only the project scope was asked for workspace dependencies")
-	}
-	if project, ok := buildDependencyProject(instance, "lib"); !ok || project != "lib" {
-		t.Fatalf("chosen project = %q, %v", project, ok)
-	}
-	instance.Model.Projects = instance.Model.Projects[:1]
-	if project, ok := buildDependencyProject(instance, ""); !ok || project != "root" {
-		t.Fatalf("the only project = %q, %v", project, ok)
-	}
-	instance.System.Dependencies = nil
-	if _, ok := buildDependencyProject(instance, "root"); ok {
-		t.Fatal("a build declaring no dependencies was asked for them")
+		System:        pluginservice.BuildSystemDeclaration{DisplayName: "Go Modules"},
 	}
 	if name, root := buildSystemName(instance), buildRootDetail(instance); name != "Go Modules" || root != "" {
 		t.Fatalf("workspace root group = %q, %q", name, root)
@@ -147,11 +123,36 @@ func TestBuildWindowPresentsDeclaredScopesRootsAndCommandTasks(t *testing.T) {
 	if name, root := buildSystemName(instance), buildRootDetail(instance); name != "Go Modules" || root != ".claude/worktrees/x/desktop" {
 		t.Fatalf("nested root group = %q, %q", name, root)
 	}
-	tasks := declaredTasks(instance)
-	if len(tasks) != 2 || tasks[0].ID != "build" || tasks[1].ID != "goal" {
-		t.Fatalf("declared tasks = %+v", tasks)
+}
+
+func TestBuildPanelShowsDeclaredTasksWithoutLoadingAModel(t *testing.T) {
+	h, p := openIgnoredPathsProject(t, "", nil)
+	p.setAllBuildGroups(true)
+	checkTasks := func() {
+		t.Helper()
+		taskCount := 0
+		for _, row := range laidOutBuildRows(t, h, p) {
+			if row.model || row.warning {
+				t.Fatalf("declarative build system showed a model warning: %q", row.label)
+			}
+			if row.kind == buildRowTask && row.label == "Fixture Task" {
+				taskCount++
+			}
+		}
+		if taskCount != 2 {
+			t.Fatalf("found %d workspace task rows, want one for each of 2 detected instances", taskCount)
+		}
+		if count := buildSyncSessions(p); count != 0 {
+			t.Fatalf("opening the declared task tree started %d model-load sessions", count)
+		}
 	}
-	if detail := buildTaskDetail(&tasks[0]); detail != "Build" {
-		t.Fatalf("category detail = %q", detail)
-	}
+	checkTasks()
+
+	h.app.reloadBuildModel(p, 0)
+	h.settle()
+	checkTasks()
+
+	h.app.reloadPluginBuildModels(p, "dev.lithe.test.ignored-paths")
+	h.settle()
+	checkTasks()
 }

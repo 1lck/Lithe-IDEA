@@ -3,15 +3,21 @@
 package localshell
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/gfx"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // Run the test binary inside ConPTY as a raw VT reader, like a Node TTY.
@@ -127,6 +133,35 @@ func TestConPTYExitEndsTheShellWithItsStatus(t *testing.T) {
 	}
 }
 
+// A terminal's shell is in the process ledger while it runs, so a shell an earlier run of the app
+// left behind can be offered for ending at start-up; it leaves the ledger when it ends.
+func TestConPTYShellIsRecordedWhileItRuns(t *testing.T) {
+	preferences := t.TempDir()
+	t.Cleanup(func() { processledger.Activate("") })
+	ledger := processledger.Activate(preferences)
+	shell, _ := startWindows(t, Config{})
+	records, err := ledger.Leftovers()
+	if err != nil || len(records) != 1 || records[0].Kind != processledger.KindTerminal ||
+		!strings.EqualFold(filepath.Base(records[0].Command), "cmd.exe") {
+		t.Fatalf("leftovers = %+v, %v; want the shell as a terminal", records, err)
+	}
+	shell.Write([]byte("exit 0\r\n"))
+	select {
+	case <-shell.Done():
+	case <-time.After(15 * time.Second):
+		t.Fatal("the shell did not end")
+	}
+	// An ended process is never a leftover, so the file itself shows that the record was removed.
+	data, err := os.ReadFile(filepath.Join(preferences, processledger.LedgerFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded []processledger.Record
+	if err := json.Unmarshal(data, &recorded); err != nil || len(recorded) != 0 {
+		t.Fatalf("the ended shell is still recorded: %s, %v", data, err)
+	}
+}
+
 func TestConPTYCloseEndsARunningProgram(t *testing.T) {
 	shell, wakes := startWindows(t, Config{})
 	shell.Write([]byte("ping -n 60 127.0.0.1\r\n"))
@@ -137,6 +172,68 @@ func TestConPTYCloseEndsARunningProgram(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("closing did not end the shell")
 	}
+}
+
+// A process created with CREATE_NEW_PROCESS_GROUP, or by one that ignores
+// Ctrl+C, passes that state on to its children. A terminal started that way
+// must still let Ctrl+C reach the program on the pseudo console.
+func TestConPTYCtrlCInterruptsAProgramInAnInheritedCtrlCDisabledGroup(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(executable, "-test.run=^TestConPTYCtrlCChild$", "-test.timeout=60s")
+	command.Env = append(os.Environ(), "LITHE_TEST_CTRL_C_CHILD=1")
+	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the child failed: %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), "CTRL-C-CHILD-OK") {
+		t.Fatalf("the child did not finish its check:\n%s", output)
+	}
+}
+
+func TestConPTYCtrlCChild(t *testing.T) {
+	if os.Getenv("LITHE_TEST_CTRL_C_CHILD") != "1" {
+		t.Skip("ConPTY child only")
+	}
+	shell, wakes := startWindows(t, Config{})
+	shell.Write([]byte("ping -n 60 127.0.0.1\r\n"))
+	untilWindows(t, shell, wakes, "TTL=")
+	// The child test only proves the point if the program keeps running until
+	// the interrupt arrives; 60 pings outlast the waits below.
+	shell.Write([]byte{3})
+	shell.Write([]byte("echo ctrlc-%OS%\r\n"))
+	untilWindows(t, shell, wakes, "ctrlc-Windows_NT")
+	fmt.Println("CTRL-C-CHILD-OK")
+}
+
+// A variable the user sets after the IDE started, as an installer does when it adds its
+// folder to Path, reaches the next local shell the way it reaches a terminal opened from
+// the desktop.
+func TestConPTYShellSeesUserVariablesSetAfterTheIDEStarted(t *testing.T) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("LITHE_TEST_RELOAD_%d", os.Getpid())
+	value := fmt.Sprintf("reloaded-%d", os.Getpid())
+	if err := key.SetStringValue(name, value); err != nil {
+		key.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = key.DeleteValue(name)
+		key.Close()
+	})
+	if _, inherited := os.LookupEnv(name); inherited {
+		t.Fatal("the test process already has the variable")
+	}
+	shell, wakes := startWindows(t, Config{})
+	// The echoed command line holds the name, never the value.
+	shell.Write([]byte("echo [%" + name + "%]\r\n"))
+	untilWindows(t, shell, wakes, "["+value+"]")
 }
 
 func TestConPTYStartsInTheRequestedDirectory(t *testing.T) {

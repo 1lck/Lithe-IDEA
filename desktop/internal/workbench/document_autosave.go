@@ -17,7 +17,8 @@ import (
 
 // scheduleAutoSave keeps one owned timer for the actual delay resolved by Core.
 func (a *App) scheduleAutoSave(p *project, d *document) {
-	if a.settings.DisableAutoSave || d.virtual || d.scratch {
+	// A large document is saved only when asked: each save writes and reads back all of it.
+	if a.settings.DisableAutoSave || d.virtual || d.scratch || d.large {
 		return
 	}
 	d.cancelAutoSave()
@@ -33,7 +34,7 @@ func (a *App) scheduleAutoSave(p *project, d *document) {
 				a.scheduleAutoSave(p, d)
 				return
 			}
-			a.saveDocumentMode(p, d.id, true)
+			a.saveDocumentMode(p, d.id, saveAuto)
 		})
 	})
 }
@@ -42,16 +43,17 @@ func (a *App) scheduleAutoSave(p *project, d *document) {
 // without waiting for the auto-save delay. A file an input method is still composing waits
 // for its own auto-save.
 func (a *App) onFocusLost() gfx.EventResult {
+	cleared := a.clearHoveredLink()
 	p := a.project
 	if p == nil || a.settings.DisableAutoSave {
-		return gfx.EventResult{}
+		return gfx.EventResult{Repaint: cleared}
 	}
 	for _, d := range p.docs.list {
 		if d.scratch || d.virtual || !d.dirty() || d.view.IsComposing() {
 			continue
 		}
 		d.cancelAutoSave()
-		a.saveDocumentMode(p, d.id, true)
+		a.saveDocumentMode(p, d.id, saveAuto)
 	}
 	return gfx.EventResult{Repaint: true}
 }
@@ -65,11 +67,8 @@ func (a *App) noteEditorFocus(focused gfx.ID) {
 		return
 	}
 	current := 0
-	for _, d := range p.docs.list {
-		if d.view.Owns(focused) {
-			current = d.id
-			break
-		}
+	if d := p.documentOwning(focused); d != nil {
+		current = d.id
 	}
 	left := a.editorFocus
 	a.editorFocus = current
@@ -80,7 +79,7 @@ func (a *App) noteEditorFocus(focused gfx.ID) {
 		d.cancelAutoSave()
 		a.post(func(a *App) {
 			if a.project == p && p.docs.find(d.id) == d {
-				a.saveDocumentMode(p, d.id, true)
+				a.saveDocumentMode(p, d.id, saveAuto)
 			}
 		})
 	}

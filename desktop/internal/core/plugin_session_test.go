@@ -239,13 +239,16 @@ func TestPluginBackendHelper(t *testing.T) {
 	}
 }
 
-func TestPluginBackendCoreSessionInvokesFunctionAndCleansUp(t *testing.T) {
-	client, ctx := NewClient(), testContext(t)
+// startFixtureBackend starts this test binary's helper subprocess as the contract fixture's
+// backend through Core and registers its cleanup. destroyed tells the cleanup that the test
+// already destroyed the session itself.
+func startFixtureBackend(ctx context.Context, t *testing.T, client *Client) (started PluginBackendStarted, root string, destroyed func()) {
+	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
+	root = t.TempDir()
 	fixture, err := os.ReadFile(contractfixture.Path("fixtures/backend/backend.plugin.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -272,7 +275,7 @@ func TestPluginBackendCoreSessionInvokesFunctionAndCleansUp(t *testing.T) {
 	if plan.Launch.Kind != "packaged" || plan.Launch.Path != filepath.Base(executable) {
 		t.Fatalf("unexpected launch plan: %+v", plan)
 	}
-	started, err := client.StartPluginBackend(ctx, PluginBackendStart{
+	started, err = client.StartPluginBackend(ctx, PluginBackendStart{
 		ProviderID: "test-backend", PluginID: "dev.lithe.fixture.backend", ExecutablePath: filepath.Join(filepath.Dir(executable), plan.Launch.Path),
 		Arguments: plan.Arguments, Environment: map[string]string{"LITHE_TEST_PLUGIN_BACKEND": "1"},
 		HostServices: []string{"credentials"},
@@ -293,6 +296,13 @@ func TestPluginBackendCoreSessionInvokesFunctionAndCleansUp(t *testing.T) {
 			t.Errorf("stop and destroy backend: %v", err)
 		}
 	})
+	return started, root, func() { cleaned = true }
+}
+
+func TestPluginBackendCoreSessionInvokesFunctionAndCleansUp(t *testing.T) {
+	client, ctx := NewClient(), testContext(t)
+	started, root, destroyed := startFixtureBackend(ctx, t, client)
+	var err error
 	if started.SessionID == "" || started.ProcessID == nil {
 		t.Fatalf("invalid start response: %+v", started)
 	}
@@ -399,9 +409,58 @@ func TestPluginBackendCoreSessionInvokesFunctionAndCleansUp(t *testing.T) {
 	if err := stopTestPluginBackend(ctx, client, started.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	cleaned = true
+	destroyed()
 	if _, err := client.WaitBackendEvents(ctx, started.SessionID, 1); err == nil {
 		t.Fatal("destroyed session is still accessible")
+	}
+}
+
+// Core's event wait sleeps until an event is queued or its idle bound passes; the caller's
+// context ending does not wake it. A stop request queues the session's lifecycle event, which
+// is why the host requests the stop before it cancels a serve loop that is blocked in the wait.
+// This pins that contract against the linked Core: if a stop stopped waking the wait, quitting
+// would again wait out a part of the idle bound for every plugin backend.
+func TestPluginBackendStopRequestWakesABlockedEventWait(t *testing.T) {
+	client, ctx := NewClient(), testContext(t)
+	started, _, _ := startFixtureBackend(ctx, t, client)
+	for ready := false; !ready; {
+		events, err := client.WaitBackendEvents(ctx, started.SessionID, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			ready = ready || event.Type == "stateChanged" && event.State == "ready"
+		}
+	}
+	// The wait starts with nothing queued and an idle bound far past this test's deadline, so
+	// it can return only because the stop request queued an event. Whether the wait or the
+	// request reaches Core first does not matter: queued events are kept until read.
+	type waited struct {
+		events []BackendEvent
+		err    error
+	}
+	result := make(chan waited, 1)
+	go func() {
+		events, err := client.WaitBackendEvents(ctx, started.SessionID, 60_000)
+		result <- waited{events, err}
+	}()
+	if err := client.StopPluginBackend(ctx, started.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-result:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		woken := false
+		for _, event := range got.events {
+			woken = woken || event.Type == "stateChanged"
+		}
+		if !woken {
+			t.Fatalf("the wait returned without a lifecycle event: %+v", got.events)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stop request did not wake the blocked event wait")
 	}
 }
 
@@ -444,7 +503,7 @@ func TestRuntimeToolPlanKeepsAnEntryForNativeInstantiation(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	plan, err := NewClient().PlanPluginLanguageServer(testContext(t), manifest, "script", PluginBackendDirectories{PluginDirectory: root, StateDirectory: t.TempDir(), Architecture: PluginArchitecture()})
+	plan, err := NewClient().PlanPluginLanguageServer(testContext(t), manifest, "script", PluginBackendDirectories{PluginDirectory: root, StateDirectory: t.TempDir(), Architecture: PluginArchitecture(), ProjectCodeAllowed: true})
 	if err != nil {
 		t.Fatal(err)
 	}

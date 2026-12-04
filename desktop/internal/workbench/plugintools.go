@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolicons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -39,40 +40,32 @@ func placementZone(placement string) zone {
 	return zoneBottomLeft
 }
 
-// pluginToolIcon is the host icon a window declared by ID, or the generic tool window icon for
-// an ID the host does not map. The IDs are the public ones the manifest contract lists. As for
-// the built-in windows, an ID IntelliJ has a tool window icon for shows that icon, and the
-// others a Lucide icon at its weight.
+// pluginToolIcon is the host icon a window declared by ID (pluginview.HostIcon), or the generic
+// tool window icon for an ID the host does not map. As for the built-in windows, an ID IntelliJ
+// has a tool window icon for shows that icon, and the others a Lucide icon at its weight.
 func pluginToolIcon(host string) *gfx.Icon {
-	switch host {
-	case "database", "services":
-		return &toolicons.Services
-	case "terminal":
-		return &toolicons.Terminal
-	case "search":
-		return &toolicons.Find
-	case "refresh":
-		return stripeLucide(icons.RefreshCw)
-	case "reset":
-		return stripeLucide(icons.Undo2)
-	case "run":
-		return &toolicons.Run
-	case "debug":
-		return &toolicons.Debug
-	case "settings":
-		return stripeLucide(icons.Settings)
-	case "add":
-		return stripeLucide(icons.Plus)
-	case "remove":
-		return stripeLucide(icons.Minus)
-	case "git":
-		return &toolicons.Vcs
-	case "problems":
-		return &toolicons.Problems
-	case "plugin":
-		return stripeLucide(icons.Sparkles)
+	icon, ok := pluginview.HostIcon(host)
+	if !ok {
+		icon = icons.LayoutGrid
 	}
-	return stripeLucide(icons.LayoutGrid)
+	if icon.Stroke > 0 {
+		return stripeLucide(icon)
+	}
+	return &icon
+}
+
+// chromeItemIcon uses package icons already read by the plugin reload worker.
+// Resolving the theme here keeps dark variants and template tinting in step
+// with the containing control without reading files while painting.
+func (a *App) chromeItemIcon(i int) *gfx.Icon {
+	it := &a.chrome.catalog[i]
+	if tool := it.tool; tool != nil && tool.Icon.Path != "" {
+		if found, ok := a.pluginIcons.Lookup(tool.PluginID, tool.Icon); ok {
+			icon := found.For(a.colors.Dark)
+			return &icon
+		}
+	}
+	return it.icon
 }
 
 // pluginItems is the built-in catalog followed by an item for each plugin tool window, then
@@ -126,7 +119,7 @@ func samePluginItem(a, b *item) bool {
 func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 	return a.PluginID == b.PluginID && a.PluginName == b.PluginName && a.Package == b.Package &&
 		a.ID == b.ID && a.Title == b.Title && a.Placement == b.Placement && a.Order == b.Order &&
-		a.Text == b.Text && a.Web == b.Web && bytes.Equal(a.Manifest, b.Manifest)
+		a.Text == b.Text && a.Web == b.Web && a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
 }
 
 // setPluginTools makes the tool windows and version control providers of the enabled plugins

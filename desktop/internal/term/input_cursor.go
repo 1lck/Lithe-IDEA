@@ -10,12 +10,62 @@ package term
 // from a huge buffer cannot turn a click into a flood.
 const maxInputMove = 4096
 
+// markPromptStart records the cursor at OSC 133 A as the start of the shell's
+// prompt. The shell's line editor redraws the prompt after a resize from the
+// rows it last drew it on, so reflowing those rows would make it draw a second
+// copy; a resize leaves the prompt and input alone while this is set. Only the
+// owning shell's marker counts, and a cursor with a pending wrap has no settled
+// position yet. A shell that has not reported a command start is not trusted
+// either: without OSC 133 C nothing ends the prompt before a command writes, and
+// a resize would then keep the command's output aside as the prompt and clear
+// it at the next print.
+func (t *Terminal) markPromptStart(own bool) {
+	t.promptActive, t.promptDrawing, t.promptWrote, t.promptStale = false, false, false, false
+	t.dropPromptRows()
+	if !own || !t.commandMarks || t.onAlt || t.pend {
+		return
+	}
+	t.promptLine = t.scrolled + uint64(t.cy) + 1
+	t.promptStart = t.cx
+	t.promptDrawing = true
+	t.promptActive = true
+}
+
+// notePromptWrite records the column where the prompt's own text begins on its
+// first row. OSC 133 A is printed from PROMPT_COMMAND/precmd before PS1 is
+// expanded, so a prefix inside PS1 — such as the first-prompt line clear
+// (\r\e[2K) after SSH injection, or a prompt that returns to column zero — moves
+// the cursor left before any character of the prompt is written.
+func (t *Terminal) notePromptWrite() {
+	if !t.promptDrawing || t.onAlt || int(t.promptLine)-1-int(t.scrolled) != t.cy {
+		return
+	}
+	if !t.promptWrote || t.cx < t.promptStart {
+		t.promptStart = t.cx
+		t.promptWrote = true
+	}
+}
+
+// notePromptColumn follows leftward cursor motion on the prompt's first row
+// before any prompt text is written, so an empty or newline-leading PS1 after
+// \r\e[2K still records column zero rather than the pre-clear cursor column.
+func (t *Terminal) notePromptColumn() {
+	if t.promptDrawing && !t.promptWrote && !t.onAlt && !t.pend &&
+		int(t.promptLine)-1-int(t.scrolled) == t.cy && t.cx < t.promptStart {
+		t.promptStart = t.cx
+	}
+}
+
 // markInputStart records the cursor at OSC 133 B as the start of the input. Only
 // the owning shell's marker counts: a program that echoes the sequence must not
 // be taken for a prompt. A cursor with a pending wrap has no settled position
 // yet, so it records nothing.
 func (t *Terminal) markInputStart(own bool) {
 	t.inputStartSet = false
+	if own {
+		t.notePromptColumn()
+		t.promptDrawing = false
+	}
 	if !own || t.onAlt || t.pend {
 		return
 	}

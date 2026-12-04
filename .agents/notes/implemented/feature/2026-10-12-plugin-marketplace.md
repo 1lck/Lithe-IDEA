@@ -17,7 +17,10 @@
 - **语言。** 索引的 `description` 使用英文作为默认文本，`localizedDescriptions` 按语言标签提供翻译；界面按 Lithe 设置的语言选择，找不到时显示默认文本。
 - **官方源只接受签名包，第三方源只接受不签名的包。** 第三方源不能声明 `dev.lithe.*` 命名空间；官方已知插件的签名要求由宿主固定，包不能自行降级。
 - **安装前必须确认。** 市场包的流程是：下载，与索引的 SHA-256 比对（不匹配则不解压），检查声明与包内容，Core 审查，用户确认，安装。确认时展示全部权限与程序，不能只展示差异。
+- **市场图标使用索引声明的 SVG。** 列表与详情按原色显示，复用桌面端已有的 Viva SVG 编译器，不为市场增加第二套渲染器。无资源、加载中、下载或编译失败时使用原有缩写头像，失败在后台边界记录一次。只为可见条目读取，同一地址共用结果；“已安装”标签用同一份索引条目的 `icon` 画列表行和详情头部，与市场标签共用同一份内存缓存，索引没有该条目的本地包保留缩写头像。内存缓存离开插件页或关闭窗口时释放；SVG 原始字节另存在 `<os.UserCacheDir()>/Lithe/PluginIcons/`（以图标地址的 SHA-256 命名，24 小时内直接使用，下载失败才回退过期副本，最多 512 项和 16 MiB，原子写入，只保存通过大小与编译校验的字节），重启后不必重新下载，不写发行包。PNG 和编译器不支持的 SVG 当前仍降级。
+- **图标来源不改契约。** 已安装页只使用索引里该插件的图标声明，不新增清单字段，也不让 Core 读取包内图标；这样不需要新的能力版本，也不会让离线本地包凭空获得网络读取。包内声明图标（清单字段）需要 Core 契约变更，另行设计。
 - **资源上限。** 下载时边收边计数，超过 512 MiB 立即中止；索引超过 5 MiB 也会被拒绝。ZIP 解压前检查中央目录声明的展开大小与文件数，解压过程中也要实测，因为压缩包可以谎报大小。
+- **下载不限总时长，断开后续传。** 下载连续一分钟没有收到数据时以超时结束（`ErrArchiveStalled`，界面显示“操作超时”），整体不限时长，审查窗口可以随时取消；只有解包与检查（`Installer.Prepare`）保留 5 分钟上限。下载断开或被取消时，设置窗口的 `ArchiveSession` 保留已收到的字节，同一归档（下载地址和 SHA-256 都相同）的下次下载用 `Range` 只请求剩下的部分。服务器不支持或回答的范围不对时从头下载；续上的归档与索引摘要不符时拒绝并删掉保留的字节，下一次从头下载。会话在磁盘上最多留一份文件：上次校验通过的归档，或被切断的传输；下载别的归档或关闭设置窗口时删掉。
 - **安装记录保存来源与内容摘要。** 市场来源与磁盘来源分别记录，内容摘要绑定本次批准的字节，不证明发布者身份。同 ID 的本地插件不会因为市场出现同名条目而被市场接管。
 - **社区源预置但信任相同。** 预置的社区源与用户手动添加的第三方源信任相同：插件标为“社区”，安装前必须确认；用户删除后不会被自动加回。
 
@@ -26,27 +29,37 @@
 - **官方插件随 Lithe 发版。** 未采用。插件与宿主已经解耦，绑定在一起会让无关改动触发重新发布。
 - **社区插件也由 Lithe 签名。** 未采用。需要审核流程与签名基础设施，成本过高；现阶段使用固定 SHA-256、安装确认和内容摘要复查。
 - **允许任意 HTTPS 下载地址。** 未采用。来源仓库无法与下载物对应。
+- **为市场再引入一套完整 SVG/位图渲染依赖。** 未采用。本次只接通现有 SVG 能力，保持安装包和运行时依赖不变；复杂 SVG 与 PNG 需要以后在 Viva 统一支持。
 - **把索引校验写在界面层。** 未采用。不同平台需要同样的规则，应只在 Core 写一次。
 
 ## 后果
 
 - 新插件只要进入某个索引，宿主不需要改代码。
 - 索引是社区维护的数据，它的收录与版本追踪规则写在 Lithe Store 的仓库中，主仓库只保存源地址。
-- 当前 Viva 桌面端可以读取并展示经 Core 校验的市场列表与详情；下载器（`desktop/internal/marketplace/download.go`）已实现校验与大小限制，但还没有生产调用者，解压、签名验证、安装审批和安装尚未接通，因此市场界面不能作为插件安装已经完成的证据。
+- 当前 Viva 桌面端可以读取并展示经 Core 校验的市场列表与详情；设置窗口的安装流程（`desktop/internal/workbench/plugins.go`）经 `ArchiveSession` 调用下载器，再交给 `plugininstall` 解包、审查和安装，安装后的启用与卸载见 [Viva 确认安装即启用插件](../bug-fix/2026-11-13-viva-plugin-install-enables-and-uninstall-cleans-state.md)。
 - 磁盘包可以离线安装，但没有仓库更新来源，替换时需要用户重新选择包并确认。
 
 ## 验证
 
 - `scripts/desktop/desktop-go.sh test ./internal/core ./internal/marketplace ./internal/settingswindow -count=1`：覆盖市场索引、来源与详情。
-- `scripts/desktop/desktop-go.sh test -race ./internal/marketplace -count=3`：覆盖下载校验、超限、重定向、取消后的清理。
+- `scripts/desktop/desktop-go.sh test -race ./internal/marketplace -count=3`：覆盖下载校验、超限、重定向、取消后的清理、断开后续传、服务器不支持范围时从头下载、保留的字节有误时拒绝、无数据超时与不限总时长。
+- `scripts/desktop/desktop-go.sh test ./internal/workbench -run TestMarketplaceDownloadIsNotBoundedByThePreparationTime -count=1`：下载请求不带解包的时间上限。
+- `scripts/desktop/desktop-go.sh test ./internal/pluginicons ./internal/marketplace ./internal/settingswindow -run "Test(CompileSVG|FetchIcon|MarketplaceSVG)" -count=1`：覆盖 SVG 原色、降级、共享读取、失败缓存、限额与离页取消。带 `vivahead lithevisual` 标签的 `TestVisualMarketplaceSVG` 生成中英文和明暗主题的加载前后截图；它是离线合成条目，不代表真实市场或原生窗口验收。
+- `scripts/desktop/desktop-go.sh test -race ./internal/marketplace ./internal/settingswindow -run "Test(ReadIcon|IconCache|Installed)" -count=1`：覆盖已安装标签使用索引图标且行与头部共用一次读取、两个标签共用缓存、离开插件页释放，以及磁盘缓存的命中、过期刷新、离线回退、取消、拒绝不落盘、损坏丢弃、容量淘汰和遗留临时文件。带 `vivahead lithevisual` 标签的 `TestVisualInstalledPluginIcons` 生成已安装标签的中英文、明暗主题截图，同样是离线合成数据，不代表原生窗口验收。
 - `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`：检查资源路径不写入发行目录。
 - 索引与来源的共享夹具（`TestMarketplaceIndexFixture`、`TestMarketplaceValidatesCommunityStore`）位于 `desktop/internal/core/marketplace_test.go`。
 
 ## 适用范围
 
 - `desktop/internal/core/marketplace.go`
+- `desktop/internal/marketplace/archive_session.go`
 - `desktop/internal/marketplace/download.go`
 - `desktop/internal/marketplace/service.go`
+- `desktop/internal/marketplace/icon.go`
+- `desktop/internal/marketplace/icon_cache.go`
+- `desktop/internal/settingswindow/marketplace_icons.go`
 - `desktop/internal/settingswindow/marketplace_view.go`
+- `desktop/internal/settingswindow/installed_view.go`
+- `desktop/internal/workbench/plugins.go`
 - `shared/platform-feature-matrix/features/plugin-marketplace.json`
 - 索引契约的权威来源：[Lithe-core-rust `shared/plugins/contract/v1/`](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/shared/plugins/contract/v1)

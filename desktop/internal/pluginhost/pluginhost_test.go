@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -58,22 +59,54 @@ func TestValidateRefusesBrokenValidator(t *testing.T) {
 func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 	declared := Declared()
 	want := []string{
-		"backend", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
-		"languageServers", "languages", "outputLinkMatchers", "pluginFunctions",
-		"projectGenerators", "settings", "toolDefinitions", "ui", "vcsProviders",
+		"agents", "backend", "beforeLaunchTasks", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
+		"languageServers", "languages", "managedRuntimes", "outputLinkMatchers", "pluginFunctions",
+		"projectGenerators", "runConfigurationTypes", "settings", "sourceSettings", "toolDefinitions", "toolchainProviders", "ui",
+		"vcsProviders",
 	}
 	if len(declared) != len(want) {
 		t.Fatalf("declared = %v", declared)
 	}
 	for _, name := range want {
-		if versions := declared[name]; len(versions) != 1 || versions[0] != 0 {
-			t.Fatalf("%s = %v, want [0]", name, versions)
+		wanted := []int{0}
+		// The settings window renders the module sidebars, sections and entry
+		// lists that version 1 adds.
+		if name == "sourceSettings" {
+			wanted = []int{0, 1}
+		}
+		// Version 1 adds test discovery, and version 2 adds registry attach for provider applications.
+		if name == "buildSystems" {
+			wanted = []int{0, 1, 2}
+		}
+		// Run on Current File starts the entrypoint runs version 1 adds.
+		if name == "buildProviders" {
+			wanted = []int{0, 1}
+		}
+		// The Toolchains page groups tools by the category and audience version 1
+		// adds.
+		if name == "toolDefinitions" {
+			wanted = []int{0, 1}
+		}
+		// Managed runtime artifacts can use the mirror URLs version 1 adds.
+		if name == "managedRuntimes" {
+			wanted = []int{0, 1}
+		}
+		// Plugin management installs the pinned archive downloads version 1 adds.
+		if name == "commandInstallers" {
+			wanted = []int{0, 1}
+		}
+		// Safe mode starts the servers that declare the executesProjectCode version 1 adds as false.
+		if name == "languageServers" {
+			wanted = []int{0, 1}
+		}
+		if versions := declared[name]; !slices.Equal(versions, wanted) {
+			t.Fatalf("%s = %v, want %v", name, versions, wanted)
 		}
 	}
 	// Capabilities nothing here serves stay absent so their plugins are not
 	// offered for installation.
 	for _, name := range []string{
-		"buildModelInputs", "executionProviders", "keymapImportProviders", "packageTrust", "toolchainProviders",
+		"buildModelInputs", "executionProviders", "keymapImportProviders", "packageTrust",
 	} {
 		if _, ok := declared[name]; ok {
 			t.Fatalf("%s was declared", name)
@@ -142,7 +175,7 @@ func TestResolvePackagePathRefusesUnsafeNames(t *testing.T) {
 
 func TestResolvePackagePathRefusesMissingFile(t *testing.T) {
 	root := writePackage(t, map[string]string{"plugin.json": "{}"})
-	if _, err := ResolvePackagePath(root, "bin/absent"); !errors.Is(err, ErrPackagePath) {
+	if _, err := ResolvePackagePath(root, "bin/absent"); !errors.Is(err, ErrPackagePath) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("err = %v", err)
 	}
 }

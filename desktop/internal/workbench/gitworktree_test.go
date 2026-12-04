@@ -29,6 +29,24 @@ func newWorktreeRepository(t *testing.T) (string, string) {
 	return dir, resolved
 }
 
+func TestOwnCheckoutRootAcceptsTheCanonicalCurrentWorktree(t *testing.T) {
+	p := &project{root: filepath.Join(string(filepath.Separator), "link", "repo")}
+	p.git.status.RepositoryRoot = "."
+	p.worktrees.list = []core.GitWorktree{
+		{Path: filepath.Join(string(filepath.Separator), "real", "repo"), IsCurrent: true},
+		{Path: filepath.Join(string(filepath.Separator), "linked", "repo")},
+	}
+	if !p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "real", "repo")) {
+		t.Fatal("the canonical current worktree is not the project's checkout")
+	}
+	if !p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "link", "repo")) {
+		t.Fatal("the status repository root is not the project's checkout")
+	}
+	if p.ownCheckoutRoot(filepath.Join(string(filepath.Separator), "linked", "repo")) {
+		t.Fatal("a linked worktree is the project's checkout")
+	}
+}
+
 // openWorktrees opens dir and shows the Worktrees tab of the Git tool window until the
 // worktrees and their changes have been read.
 func (h *harness) openWorktrees(t *testing.T, dir string) *worktreeState {
@@ -441,6 +459,7 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 	}
 	h.app.closeDiffTab(p, d.id)
 
+	p.lists.selected = "changed.txt"
 	h.rightClickNamed("changed.txt")
 	h.clickNamed(i18n.Shared(lang, "git.rollback"))
 	h.settle()
@@ -451,6 +470,9 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 	h.awaitWorktreeChanges("the rollback", linked, func(c []core.GitChange) bool {
 		return len(c) == 1 && c[0].Path == "draft.txt"
 	})
+	if p.lists.selected != "changed.txt" {
+		t.Fatalf("the linked worktree rollback changed the Commit selection to %q", p.lists.selected)
+	}
 	for root, want := range map[string]string{linked: "first\n", dir: "second\n"} {
 		if got, err := os.ReadFile(filepath.Join(root, "changed.txt")); err != nil || string(got) != want {
 			t.Fatalf("changed.txt in %s = %q, %v; want %q", root, got, err, want)
@@ -517,7 +539,7 @@ func TestWorktreeChangesCommitInTheirCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, gitKernel{core.NewClient()})
-	w := h.openWorktrees(t, dir)
+	h.openWorktrees(t, dir)
 	p, commit := h.app.project, h.app.text.Commit
 	p.commit.editor.Insert("The project's draft")
 	h.selectWorktreeAt(t, linked)
@@ -535,10 +557,11 @@ func TestWorktreeChangesCommitInTheirCheckout(t *testing.T) {
 	if !p.canCommitWorktree(linked, target.state) {
 		t.Fatalf("the commit is off with draft.txt staged and the message %q", target.state.message())
 	}
-	h.clickNamed(commit.Commit)
-	h.awaitWorktreeWrite("the commit", w, func() bool {
-		return !target.state.busy && gitRun(t, linked, "log", "-1", "--format=%s") == "Linked work"
-	})
+	h.sendNamed(commit.Commit)
+	h.awaitWithin(gitTimeout, "the linked checkout's commit", func() bool { return !target.state.busy })
+	if got := gitRun(t, linked, "log", "-1", "--format=%s"); got != "Linked work" {
+		t.Fatalf("last commit of the linked checkout = %q, want Linked work", got)
+	}
 	h.awaitWorktreeChanges("the clean checkout", linked, func(c []core.GitChange) bool { return len(c) == 0 })
 	if got := gitRun(t, dir, "log", "-1", "--format=%s"); got != "initial" {
 		t.Fatalf("the project's checkout moved to %q", got)
@@ -582,13 +605,20 @@ func TestWorktreeChangesShareTheProjectsCommit(t *testing.T) {
 	target := p.worktreeCommit(linked)
 	target.state.editor.Insert("Publish linked work")
 	h.settle()
-	h.clickNamed(commit.CommitAndPush)
-	h.await("the review", func() bool { return !target.state.busy && target.state.review != nil })
-	if got := gitRun(t, linked, "log", "-1", "--format=%s"); got != "initial" {
-		t.Fatalf("the commit ran before its review was confirmed: %q", got)
+	h.sendNamed(commit.CommitAndPush)
+	push := &p.review.workspacePush
+	h.awaitWithin(reviewTimeout, "the Push Commits dialog", func() bool { return !target.state.busy && push.open && push.reviewed })
+	if got := gitRun(t, linked, "log", "-1", "--format=%s"); got != "Publish linked work" {
+		t.Fatalf("last commit of the linked checkout = %q, want the one Commit and Push made", got)
 	}
-	h.clickNamed(commit.Cancel)
-	if target.state.review != nil {
-		t.Fatal("cancel left the linked checkout's review open")
+	if got := gitRun(t, primary, "log", "-1", "--format=%s"); got == "Publish linked work" {
+		t.Fatal("the linked checkout's commit landed in the project's checkout")
+	}
+	if len(push.bindings) != 1 || push.rootOf(commitRepositoryID) != linked {
+		t.Fatalf("the Push Commits dialog reviews %+v, want the linked checkout", push.bindings)
+	}
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.gitReview.cancel"))
+	if push.open {
+		t.Fatal("cancel left the Push Commits dialog open")
 	}
 }

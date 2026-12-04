@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/treelist"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -47,6 +48,94 @@ type failingTreeListingKernel struct {
 	armed atomic.Bool
 }
 
+// nativeIOBudgetTreeKernel models an adapter that needs more than a pure computation's
+// budget, without making the test wait for disk or a real timeout.
+type nativeIOBudgetTreeKernel struct {
+	*testKernel
+}
+
+func (k *nativeIOBudgetTreeKernel) ListDirectories(ctx context.Context, root string, paths []string) ([]core.DirectoryListing, error) {
+	deadline, bounded := ctx.Deadline()
+	if !bounded || time.Until(deadline) < 3*time.Second || time.Until(deadline) > time.Minute {
+		return nil, context.DeadlineExceeded
+	}
+	return k.Client.ListDirectories(ctx, root, paths)
+}
+
+func TestProjectTreeDirectoryReadsAllowNativeIO(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "visible.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &nativeIOBudgetTreeKernel{testKernel: &testKernel{Client: core.NewClient()}})
+	h.open(root)
+	p := h.app.project
+	awaitDocumentState(t, h, func() bool { return !p.tree.reading })
+	if p.tree.failed != "" || p.tree.find("visible.txt") == nil {
+		t.Fatalf("directory I/O did not populate the project tree: %q", p.tree.failed)
+	}
+}
+
+type cancelledTreeListingKernel struct {
+	*testKernel
+	armed   atomic.Bool
+	started chan struct{}
+	stopped chan struct{}
+	release chan struct{}
+}
+
+func (k *cancelledTreeListingKernel) ListDirectories(ctx context.Context, root string, paths []string) ([]core.DirectoryListing, error) {
+	if !k.armed.Load() {
+		return k.Client.ListDirectories(ctx, root, paths)
+	}
+	close(k.started)
+	defer close(k.stopped)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-k.release:
+		return nil, context.Canceled
+	}
+}
+
+func TestProjectTreeDirectoryReadCancelsWhenProjectCloses(t *testing.T) {
+	kernel := &cancelledTreeListingKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		started:    make(chan struct{}),
+		stopped:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	h := newHarness(t, kernel)
+	t.Cleanup(func() { close(kernel.release) })
+	p := h.openTree(t, t.TempDir())
+	// A recursive native watch can queue another root read after openTree's first
+	// listing. Wait for that read to finish on the window thread before arming
+	// the blocked request. Otherwise listTree only enqueues the request while
+	// this test waits for started without pumping the preceding result.
+	h.await("initial project tree listings", func() bool { return treeIdle(p) })
+	h.app.closeTree(p)
+	kernel.armed.Store(true)
+	h.app.listTree(p, "")
+	deadline := time.NewTimer(8 * time.Second)
+	defer deadline.Stop()
+	select {
+	case <-kernel.started:
+	case <-deadline.C:
+		t.Fatal("directory read did not start")
+	}
+	h.app.closeProject()
+	h.await("project close", func() bool { return h.app.project == nil })
+	select {
+	case <-kernel.stopped:
+	case <-deadline.C:
+		t.Fatal("closing the project did not cancel the directory read")
+	}
+	h.settle()
+	if h.app.project != nil {
+		t.Fatal("a closed project's listing restored the project")
+	}
+}
+
 func (k *failingTreeListingKernel) ListDirectories(ctx context.Context, root string, paths []string) ([]core.DirectoryListing, error) {
 	if k.armed.Load() {
 		return nil, errors.New("directory listing failed")
@@ -66,23 +155,34 @@ func (l *treeRecordingLog) Emit(level core.LogLevel, event, op string, fields ma
 	l.events = append(l.events, core.LogEvent{Level: level, Event: event, Fields: fields})
 }
 
-func TestProjectTreeBatchFailureLogsOnce(t *testing.T) {
+// Registering the recursive watcher refreshes the root and invalidates cached empty
+// folders. Finish that refresh before probing a child or changing its contents.
+func (h *harness) openWatchedTree(t *testing.T, root string) *project {
+	t.Helper()
+	p := h.openTree(t, root)
+	h.await("watch registration and initial tree listings", func() bool {
+		return (!treeUsesRecursiveWatch() || p.search.watchReady) && treeIdle(p)
+	})
+	return p
+}
+
+func openTreeForListingFailures(t *testing.T) (*harness, *project, *failingTreeListingKernel, *treeRecordingLog) {
+	t.Helper()
 	root := t.TempDir()
-	for _, name := range []string{"a", "b"} {
-		if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeTreeFiles(t, root, "a/one.txt", "b/two.txt")
 	kernel := &failingTreeListingKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	h := newHarness(t, kernel)
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	logger := &treeRecordingLog{}
 	h.app.logSink = logger
+	return h, p, kernel, logger
+}
+
+func TestProjectTreeBatchFailureLogsOnce(t *testing.T) {
+	h, p, kernel, logger := openTreeForListingFailures(t)
 	kernel.armed.Store(true)
 	h.app.listTree(p, "a", "b")
-	awaitDocumentState(t, h, func() bool { return !p.tree.reading && !p.tree.find("a").loading && !p.tree.find("b").loading })
+	h.await("failed child listing", func() bool { return treeIdle(p) })
 	logger.mu.Lock()
 	defer logger.mu.Unlock()
 	// Folders that cannot be listed just close again, which the window shows by no notice: the
@@ -100,31 +200,17 @@ func treeFailureCount(logger *treeRecordingLog) int {
 }
 
 func TestProjectTreeRepeatedFailureLogsOnceUntilItListsAgain(t *testing.T) {
-	root := t.TempDir()
-	for _, name := range []string{"a", "b"} {
-		if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	kernel := &failingTreeListingKernel{testKernel: &testKernel{Client: core.NewClient()}}
-	h := newHarness(t, kernel)
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
-	logger := &treeRecordingLog{}
-	h.app.logSink = logger
-	settled := func() bool {
-		return !p.tree.reading && !p.tree.find("a").loading && !p.tree.find("b").loading
-	}
+	h, p, kernel, logger := openTreeForListingFailures(t)
+	settled := func() bool { return treeIdle(p) }
 
 	kernel.armed.Store(true)
 	h.app.listTree(p, "a", "b")
-	awaitDocumentState(t, h, settled)
+	h.await("first failed listing", settled)
 	// One user action can need more than one request, because a frame that paints
 	// while the first is in flight adds more paths. Every one of them failing is
 	// still the same problem to the user.
 	h.app.listTree(p, "a", "b")
-	awaitDocumentState(t, h, settled)
+	h.await("repeated failed listing", settled)
 	if count := treeFailureCount(logger); count != 1 {
 		t.Fatalf("repeated failures logged %d events: %+v", count, logger.events)
 	}
@@ -132,10 +218,12 @@ func TestProjectTreeRepeatedFailureLogsOnceUntilItListsAgain(t *testing.T) {
 	// Once the tree lists again, a later failure is a new problem.
 	kernel.armed.Store(false)
 	h.app.listTree(p, "a", "b")
-	awaitDocumentState(t, h, settled)
+	h.await("successful listings of both children", func() bool {
+		return settled() && p.tree.find("a/one.txt") != nil && p.tree.find("b/two.txt") != nil
+	})
 	kernel.armed.Store(true)
 	h.app.listTree(p, "a", "b")
-	awaitDocumentState(t, h, settled)
+	h.await("new failed listing after recovery", settled)
 	if count := treeFailureCount(logger); count != 2 {
 		t.Fatalf("a failure after a successful listing logged %d events in total", count)
 	}
@@ -177,7 +265,7 @@ func TestProjectTreeUsesCoreToFilterHiddenEvents(t *testing.T) {
 	p.tree.recursiveWatch = true
 	p.search.watch = &documentWatch{}
 	before := k.listings.Load()
-	h.app.applyTreeRecursiveWatch(p, false, true, nil, app.DirectoryChanges{Names: []string{"node_modules/tool/generated.js"}})
+	h.app.applyTreeRecursiveWatch(p, false, true, nil, app.DirectoryChanges{Names: []string{".worktrees/copy/generated.js"}})
 	select {
 	case <-k.filtered:
 	case <-time.After(8 * time.Second):
@@ -399,7 +487,7 @@ func TestProjectTreeRefreshPreservesSurvivingState(t *testing.T) {
 	// replace lists a folder again and lays the rows out as Core says, as a listing does.
 	replace := func(n *treeNode, nodes []core.WorkspaceNode) {
 		t.Helper()
-		tree.replaceChildren(n, nodes)
+		p.replaceChildren(n, nodes)
 		if !tree.rowsDirty {
 			t.Fatal("a listing left the rows as they were")
 		}
@@ -490,8 +578,81 @@ func TestProjectTreeBatchSelectionFollowsCore(t *testing.T) {
 	h.app.treeModifiedClick(p, p.tree.find("b.txt"), ui.Primary)
 	stubTreeTrash(t)
 	h.app.removeTreeItems(p, paths(p.tree.batchTargets()), false)
+	h.settleChain()
 	if len(p.tree.marked) != 0 || len(p.tree.targets) != 0 {
 		t.Fatalf("the end of a batch left marks %v targets %v", p.tree.marked, p.tree.targets)
+	}
+}
+
+func TestProjectTreePrimaryClickPreservesAndTogglesSelection(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "a.txt", "b.txt", "c.txt")
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := h.openTree(t, root)
+	h.click(center(h.treeRowHit("a.txt").Bounds))
+	h.settleChain()
+	key := gfx.KeyControlLeft
+	if primaryModifier() == gfx.ModifierMeta {
+		key = gfx.KeyMetaLeft
+	}
+	if err := h.driver.KeyDown(key, ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.driver.KeyUp(key, "") })
+	h.click(center(h.treeRowHit("b.txt").Bounds))
+	h.settleChain()
+	if !p.tree.marked["a.txt"] || !p.tree.marked["b.txt"] {
+		t.Fatalf("primary click lost the previous selection: %v", p.tree.marked)
+	}
+	for i, n := range p.tree.rows {
+		if (n.path == "a.txt" || n.path == "b.txt") && !p.tree.describe(i).Selected {
+			t.Fatalf("marked row %s is not painted selected", n.path)
+		}
+	}
+	h.click(center(h.treeRowHit("a.txt").Bounds))
+	h.settleChain()
+	if p.tree.marked["a.txt"] || !p.tree.marked["b.txt"] {
+		t.Fatalf("primary click did not toggle one row: %v", p.tree.marked)
+	}
+	if err := h.driver.KeyUp(key, ""); err != nil {
+		t.Fatal(err)
+	}
+	h.click(center(h.treeRowHit("c.txt").Bounds))
+	h.settleChain()
+	if len(p.tree.marked) != 0 || p.tree.selected != p.tree.find("c.txt") {
+		t.Fatalf("plain click left selection: %v", p.tree.marked)
+	}
+}
+
+// TestProjectTreeShowsUnixNamesWithBackslashes is #2009: on macOS and Linux a backslash is part
+// of a file name, as in the folder `D:\logs` that Spring Boot creates for a Windows-style
+// `logging.file.path`. Core used to report it as `D:/logs`, two levels deep, so the rows of the
+// tree failed with "A project tree node is not in the folder above it" and the tree stayed empty.
+func TestProjectTreeShowsUnixNamesWithBackslashes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a backslash separates the folders of a path on Windows")
+	}
+	root := t.TempDir()
+	writeTreeFiles(t, root, `D:\logs/spring.log`, `D:\logs\app.log`)
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := h.openTree(t, root)
+	folder := p.tree.find(`D:\logs`)
+	if folder == nil {
+		t.Fatalf("the root lists no folder named D:\\logs; notifications %q", noticeTexts(h.app))
+	}
+	h.app.toggleFolder(p, folder)
+	awaitDocumentState(t, h, func() bool { return folder.listed && p.tree.find(`D:\logs/spring.log`) != nil })
+	h.settle()
+
+	var rows []string
+	for _, row := range p.tree.rows {
+		rows = append(rows, row.path)
+	}
+	if want := []string{"", `D:\logs`, `D:\logs/spring.log`, `D:\logs\app.log`}; !slices.Equal(rows, want) {
+		t.Fatalf("rows = %q, want %q", rows, want)
+	}
+	if notices := noticeTexts(h.app); len(notices) != 0 {
+		t.Fatalf("the tree reported %q", notices)
 	}
 }
 
@@ -522,20 +683,55 @@ func TestChangeListRowSelectionFollowsCore(t *testing.T) {
 		t.Fatalf("a Cmd click on a selected change left %v anchor %q", got, p.lists.anchor)
 	}
 	click(0, 0)
-	if len(p.lists.selected) != 0 || p.lists.anchor != "" {
-		t.Fatalf("a plain click left %v anchor %q", p.lists.selected, p.lists.anchor)
+	if got := selected(); !slices.Equal(got, []string{"a.go"}) || len(p.lists.marked) != 0 || p.lists.anchor != "" || p.lists.selected != "a.go" {
+		t.Fatalf("a plain click left selection %v marked %v anchor %q selected %q, want a.go alone", got, p.lists.marked, p.lists.anchor, p.lists.selected)
+	}
+}
+
+func TestRollbackChangesFollowTheChangeSelection(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := &project{}
+	p.git.status.Changes = []core.GitChange{{Path: "a.go"}, {Path: "b.go"}, {Path: "c.go"}}
+	click := func(at int, mods gfx.Modifiers) { h.app.clickChangeRow(p, p.git.status.Changes[at], mods) }
+	paths := func(changes []core.GitChange) []string {
+		out := make([]string, len(changes))
+		for i, change := range changes {
+			out[i] = change.Path
+		}
+		return out
+	}
+
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "b.go", "c.go"}) {
+		t.Fatalf("rollback without a selection targets %v, want every active change", got)
+	}
+	click(0, 0)
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go"}) {
+		t.Fatalf("rollback with a selected row targets %v, want a.go alone", got)
+	}
+	click(2, ui.Primary)
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "c.go"}) {
+		t.Fatalf("rollback with marked rows targets %v, want a.go and c.go", got)
+	}
+	p.git.status.Changes[1].Staged = true
+	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"b.go"}) {
+		t.Fatalf("rollback with a staged change targets %v, want the staged b.go", got)
+	}
+	p.git.status.Changes = []core.GitChange{{Path: "d.go"}}
+	if got := paths(p.rollbackChanges()); len(got) != 0 {
+		t.Fatalf("rollback with a stale selection targets %v, want no changes", got)
 	}
 }
 
 func TestProjectTreePathIndexDropsReplacedSubtree(t *testing.T) {
-	tree := fileTree{root: &treeNode{dir: true, expanded: true}}
-	tree.replaceChildren(tree.root, []core.WorkspaceNode{{Path: "src", Name: "src", IsDirectory: true}})
+	p := &project{tree: fileTree{root: &treeNode{dir: true, expanded: true}}}
+	tree := &p.tree
+	p.replaceChildren(tree.root, []core.WorkspaceNode{{Path: "src", Name: "src", IsDirectory: true}})
 	folder := tree.root.children[0]
-	tree.replaceChildren(folder, []core.WorkspaceNode{{Path: "src/main.go", Name: "main.go"}})
+	p.replaceChildren(folder, []core.WorkspaceNode{{Path: "src/main.go", Name: "main.go"}})
 	if tree.find("src/main.go") == nil {
 		t.Fatal("loaded child was not indexed")
 	}
-	tree.replaceChildren(tree.root, []core.WorkspaceNode{{Path: "src", Name: "src"}})
+	p.replaceChildren(tree.root, []core.WorkspaceNode{{Path: "src", Name: "src"}})
 	if tree.find("src/main.go") != nil || tree.find("src") == nil || tree.find("src").dir {
 		t.Fatal("replacing a directory left its old subtree in the path index")
 	}
@@ -603,19 +799,94 @@ func TestProjectTreeFollowsExternalDirectoryChanges(t *testing.T) {
 	}
 }
 
+func TestProjectTreeRefreshesCollapsedEmptyLinkOnTargetEvent(t *testing.T) {
+	alias := &treeNode{path: "alias", dir: true, listed: true, empty: true, linked: true}
+	p := &project{remote: &remoteProject{}}
+	p.tree.root = &treeNode{dir: true, expanded: true, children: []*treeNode{alias}}
+	p.tree.reading = true // Inspect the next batch before any filesystem I/O.
+	a := &App{}
+	a.applyFilteredTreeEvents(p, []string{"target/new.txt"})
+	if alias.empty || alias.listed || p.tree.pending["alias"] != nil {
+		t.Fatal("target change should make the alias expandable without reading it")
+	}
+}
+
+func TestProjectTreeResyncInvalidatesCollapsedEmptyWithoutReading(t *testing.T) {
+	child := &treeNode{path: "outer/inner", dir: true, listed: true, empty: true}
+	outer := &treeNode{path: "outer", dir: true, listed: true, children: []*treeNode{child}}
+	p := &project{remote: &remoteProject{}}
+	p.tree.root = &treeNode{dir: true, expanded: true, children: []*treeNode{outer}}
+	p.tree.reading = true
+	(&App{}).resyncTreeListings(p)
+	if child.listed || child.empty || len(p.tree.pending) != 1 || p.tree.pending[""] != p.tree.root {
+		t.Fatal("resync should queue only the open root and invalidate its empty child")
+	}
+}
+
+func TestProjectTreeSameNameReplacement(t *testing.T) {
+	for _, loading := range []bool{false, true} {
+		child := &treeNode{path: "cache", dir: true, listed: true, empty: true, loading: loading}
+		p := &project{remote: &remoteProject{}}
+		p.tree.root = &treeNode{dir: true, expanded: true, children: []*treeNode{child}}
+		p.tree.reading = true
+		a := &App{}
+		a.applyFilteredTreeEvents(p, []string{"cache"})
+		if p.tree.pending[""] != p.tree.root {
+			t.Fatal("the parent must still check for a rename or deletion")
+		}
+		if loading {
+			if p.tree.pending["cache"] != child || child.revision == 0 {
+				t.Fatal("the replaced directory's in-flight listing was not superseded")
+			}
+		} else {
+			if child.empty || p.tree.pending["cache"] != nil {
+				t.Fatal("replacement should enable disclosure without an eager read")
+			}
+			a.toggleFolder(p, child)
+			if p.tree.pending["cache"] != child {
+				t.Fatal("click did not request the replacement's contents")
+			}
+		}
+	}
+}
+
+func TestProjectTreeRemoteWatchCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		watch     *remoteWatch
+		keepEmpty bool
+	}{
+		{"healthy", &remoteWatch{watching: true}, true},
+		{"partial", &remoteWatch{watching: true, partial: true}, false},
+		{"disconnected", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			child := &treeNode{path: "empty", dir: true, listed: true, empty: true}
+			p := &project{remote: &remoteProject{watch: tc.watch}}
+			p.tree.root = &treeNode{dir: true, expanded: true, children: []*treeNode{child}}
+			p.replaceChildren(p.tree.root, []core.WorkspaceNode{
+				{Path: "empty", IsDirectory: true}, {Path: "new-sibling.txt"},
+			})
+			if child.empty != tc.keepEmpty || child.listed != tc.keepEmpty {
+				t.Fatalf("after sibling change: empty=%t listed=%t, want %t", child.empty, child.listed, tc.keepEmpty)
+			}
+		})
+	}
+}
+
 func TestProjectTreeEmptyFolderBecomesExpandable(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "empty"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("empty")
-	if folder == nil || !folder.empty {
-		t.Fatal("Core did not report the initially empty directory")
+	if folder == nil || folder.listed || folder.empty {
+		t.Fatal("the parent listing should leave its child unchecked")
 	}
+	h.app.toggleFolder(p, folder)
+	awaitDocumentState(t, h, func() bool { return folder.listed && folder.empty && !folder.expanded })
 	if err := os.WriteFile(filepath.Join(root, "empty", "created.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -635,13 +906,13 @@ func TestProjectTreeManyEmptyDirectoriesShareRecursiveWatch(t *testing.T) {
 		}
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("folder-139")
-	if folder == nil || !folder.empty {
-		t.Fatal("expected an empty directory")
+	if folder == nil || folder.listed {
+		t.Fatal("expected an unloaded directory")
 	}
+	h.app.toggleFolder(p, folder)
+	awaitDocumentState(t, h, func() bool { return folder.empty })
 	if err := os.WriteFile(filepath.Join(root, "folder-139", "new.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -665,9 +936,7 @@ func TestProjectTreeCollapsedDirectoryBecomesEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(root)
-	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	p := h.openWatchedTree(t, root)
 	folder := p.tree.find("collapsed")
 	if folder == nil || folder.empty || folder.expanded {
 		t.Fatal("expected a collapsed nonempty directory")
@@ -675,6 +944,7 @@ func TestProjectTreeCollapsedDirectoryBecomesEmpty(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
+	h.app.toggleFolder(p, folder)
 	awaitDocumentState(t, h, func() bool { return folder.empty })
 }
 
@@ -725,12 +995,32 @@ func TestProjectTreeCanRetryAfterRootDisappears(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(root)
 	p := h.app.project
-	awaitDocumentState(t, h, func() bool { return p.tree.find("first.txt") != nil })
+	h.await("the initial tree listing", func() bool {
+		return p.tree.find("first.txt") != nil && !p.tree.reading
+	})
+	// Drive the invalidation through the watcher boundary. This case checks
+	// relisting and Retry while the root really is missing, independent of native
+	// delivery timing (the external change tests exercise that separately).
+	h.app.closeTree(p)
+	watch := &lostSearchWatch{}
+	slot := &documentWatch{}
+	slot.finish(watch, nil)
+	if treeUsesRecursiveWatch() {
+		p.tree.recursiveWatch = true
+		replaceSearchWatchForTest(p, slot)
+	} else {
+		p.tree.watches = map[string]*documentWatch{"": slot}
+	}
 	if err := os.RemoveAll(root); err != nil {
 		t.Fatal(err)
 	}
-	awaitDocumentState(t, h, func() bool { return p.tree.failed != "" })
-	if len(p.tree.watches) != 0 {
+	if treeUsesRecursiveWatch() {
+		h.app.drainProjectSearchWatch(p, slot)
+	} else {
+		h.app.drainTreeWatch(p, "", slot)
+	}
+	h.await("the unavailable project root", func() bool { return p.tree.failed != "" })
+	if !watch.closed || p.tree.recursiveWatch || len(p.tree.watches) != 0 {
 		t.Fatal("an unavailable project root retained directory watches")
 	}
 	if err := os.Mkdir(root, 0o700); err != nil {
@@ -740,7 +1030,9 @@ func TestProjectTreeCanRetryAfterRootDisappears(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.clickShared("ui.retry")
-	awaitDocumentState(t, h, func() bool { return p.tree.failed == "" && p.tree.find("restored.txt") != nil })
+	h.await("the restored project root", func() bool {
+		return p.tree.failed == "" && p.tree.find("restored.txt") != nil
+	})
 }
 
 func TestProjectTreeWatchLimitReportsDegradedUpdates(t *testing.T) {
@@ -925,6 +1217,91 @@ func TestProjectTreeRootIsVisibleAndCollapsible(t *testing.T) {
 	}
 }
 
+func TestProjectTreeStylesLoadedBuildModuleRoots(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "ModuleWorkspace")
+	// common holds a file beside src, so it keeps a row of its own whether or not it is a
+	// module root and compact folders do not join it to src.
+	writeTreeFiles(t, root, "common/README.md", "common/src/file.txt", "docs/guide.txt", "module-a/file.txt", "module-b/file.txt")
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := h.openTree(t, root)
+	h.click(center(h.treeRowHit("common").Bounds))
+
+	checkRow := func(name string, weight float32, wantBadge bool) {
+		t.Helper()
+		row := h.treeRowHit(name).Bounds
+		snapshot := h.driver.Snapshot()
+		for _, label := range snapshot.Labels {
+			if label.Value != name || label.Bounds.Y < row.Y || label.Bounds.Y >= row.Y+row.Height {
+				continue
+			}
+			badge := slices.ContainsFunc(snapshot.Primitives, func(primitive app.Primitive) bool {
+				if primitive.Kind != app.TrianglePrimitive {
+					return false
+				}
+				color := primitive.Color
+				point := primitive.Points[0]
+				return color.Blue > color.Red+0.25 && color.Blue > color.Green+0.2 &&
+					point.X >= label.Bounds.X-treelist.Icon-treelist.Gap && point.X < label.Bounds.X &&
+					point.Y >= row.Y && point.Y < row.Y+row.Height
+			})
+			if label.Weight != weight || badge != wantBadge {
+				t.Errorf("%s: weight=%g, blue badge=%v, want weight=%g, blue badge=%v", name, label.Weight, badge, weight, wantBadge)
+			}
+			return
+		}
+		t.Fatalf("no label for %q in the Project tree", name)
+	}
+	model := func(paths ...string) core.BuildModel {
+		var result core.BuildModel
+		for _, path := range paths {
+			result.Projects = append(result.Projects, core.BuildProject{ID: path, Name: filepath.Base(path), Path: path})
+		}
+		return result
+	}
+
+	checkRow("ModuleWorkspace", gfx.WeightSemibold, false)
+	checkRow("common", gfx.WeightRegular, false)
+	a := h.app
+	const pluginID = "dev.lithe.test.module-roots"
+	// The second model is in flight. Deliver its result separately below.
+	a.finishBuildDetection(p, p.build.generation, []buildInstance{
+		{BuildInstance: core.BuildInstance{ID: "first"}, Model: model(".", "common"), modelLoaded: true},
+		{BuildInstance: core.BuildInstance{ID: "second", ModelSource: "command"}, PluginID: pluginID, modelLoading: true},
+	}, nil, nil)
+	h.settle()
+	checkRow("ModuleWorkspace", gfx.WeightBold, true)
+	checkRow("common", gfx.WeightBold, true)
+	checkRow("module-a", gfx.WeightRegular, false)
+
+	a.finishBuildModel(p, "second", model("common", "module-a"), nil)
+	h.settle()
+	checkRow("module-a", gfx.WeightBold, true)
+	checkRow("module-b", gfx.WeightRegular, false)
+	checkRow("docs", gfx.WeightRegular, false)
+	checkRow("src", gfx.WeightRegular, false)
+
+	// Settings invalidate this unselected instance without loading a replacement yet.
+	a.reloadPluginBuildModels(p, pluginID)
+	h.settle()
+	checkRow("common", gfx.WeightBold, true)
+	checkRow("module-a", gfx.WeightRegular, false)
+
+	a.finishBuildModel(p, "second", model("module-b"), nil)
+	h.settle()
+	checkRow("common", gfx.WeightBold, true)
+	checkRow("module-a", gfx.WeightRegular, false)
+	checkRow("module-b", gfx.WeightBold, true)
+	checkRow("src", gfx.WeightRegular, false)
+
+	a.invalidateBuild(p)
+	if err := h.driver.Advance(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	checkRow("ModuleWorkspace", gfx.WeightSemibold, false)
+	checkRow("common", gfx.WeightRegular, false)
+	checkRow("module-b", gfx.WeightRegular, false)
+}
+
 func TestProjectTreeEmptyRootRemainsVisible(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
@@ -1017,9 +1394,7 @@ func TestProjectTreeKeyboardKeepsSelectionVisible(t *testing.T) {
 	if err := h.driver.Click(point.X, point.Y); err != nil {
 		t.Fatal(err)
 	}
-	if !first.empty {
-		t.Fatal("empty directory was not identified by Core")
-	}
+	awaitDocumentState(t, h, func() bool { return first.listed && first.empty })
 	if err := h.driver.Key(gfx.KeyRight, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -1047,6 +1422,57 @@ func TestProjectTreeKeyboardKeepsSelectionVisible(t *testing.T) {
 	}
 	if p.tree.view.ScrollX() <= 0 {
 		t.Fatal("long name could not be reached by horizontal scrolling")
+	}
+}
+
+// The wheel over the open project menu stays in the menu: the project tree under the menu
+// scrolls neither down nor sideways (Viva keeps a wheel over a popover in its panel and does
+// not hand it to the window's OnScroll, which scrolls the tree sideways).
+func TestProjectMenuWheelLeavesTheTreeUnderItAlone(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 60; i++ {
+		name := fmt.Sprintf("folder-%02d", i)
+		if i == 0 {
+			name += strings.Repeat("x", 160)
+		}
+		if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(root)
+	p := h.app.project
+	awaitDocumentState(t, h, func() bool { return p.tree.root != nil && p.tree.root.listed })
+	if err := h.driver.Advance(20 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	h.app.post(func(a *App) { a.openProjectMenu() })
+	h.settle()
+	// The title of the recent projects is low in the menu, where the menu covers the tree.
+	var title gfx.Rect
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Value == h.app.text.Title.RecentProjects {
+			title = label.Bounds
+		}
+	}
+	at := center(title)
+	if area := p.tree.area; title.Width <= 0 || at.X < area.X || at.X >= area.Right() || at.Y < area.Y || at.Y >= area.Bottom() {
+		t.Fatalf("the menu title at %v is not over the tree at %v", title, p.tree.area)
+	}
+	top, _ := p.tree.view.Visible()
+	for _, event := range []gfx.ScrollEvent{
+		{X: at.X, Y: at.Y, DeltaY: 40 * treelist.RowHeight, Precise: true},
+		{X: at.X, Y: at.Y, DeltaX: 400, Precise: true},
+	} {
+		if err := h.driver.Scroll(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if now, _ := p.tree.view.Visible(); now != top || p.tree.view.ScrollX() != 0 {
+		t.Fatalf("the wheel over the menu scrolled the tree: first row %d -> %d, sideways %v", top, now, p.tree.view.ScrollX())
+	}
+	if !h.app.title.projectOpen {
+		t.Fatal("the wheel closed the project menu")
 	}
 }
 
@@ -1115,6 +1541,31 @@ func TestProjectTreeSelectionFollowsTheKeyboardFocus(t *testing.T) {
 	}
 	if p.tree.selected == nil || p.tree.selected.name != "c" {
 		t.Fatalf("after another down arrow the selection is %+v, want c", p.tree.selected)
+	}
+}
+
+func TestProjectTreeKeepsSelectionWhenFocusClearsBeforeNewRowsPaint(t *testing.T) {
+	root := t.TempDir()
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	tree := &h.openTree(t, root).tree
+	tree.selected = tree.root
+	tree.focused = tree.view.RowID(0)
+	if tree.focused.IsZero() {
+		t.Fatal("the painted root has no row ID")
+	}
+
+	// A directory listing has added a row to the model, but Viva has yet to paint it.
+	tree.rows = append(tree.rows, &treeNode{id: 1, name: "kept.go", path: "kept.go", depth: 1})
+	if !tree.view.RowID(1).IsZero() {
+		t.Fatal("the new row already has a row ID")
+	}
+
+	h.app.syncTreeSelection(new(gfx.Canvas), tree)
+	if tree.selected != tree.root || tree.view.Selected() != 0 {
+		t.Fatalf("clearing focus selected %+v (row %d), want the root", tree.selected, tree.view.Selected())
+	}
+	if !tree.focused.IsZero() {
+		t.Fatal("cleared focus was not recorded")
 	}
 }
 

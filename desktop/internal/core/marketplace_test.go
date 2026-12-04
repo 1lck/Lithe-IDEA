@@ -2,10 +2,13 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 // readMarketFixture uses the shared fixtures of the pinned Core contract.
@@ -24,9 +27,13 @@ func TestMarketplaceSourceFixture(t *testing.T) {
 	var fixture struct {
 		Cases []struct {
 			Input    string `json:"input"`
+			Commit   string `json:"commit"`
 			Expected struct {
-				IndexURL    string `json:"indexURL"`
-				DisplayName string `json:"displayName"`
+				IndexURL           string               `json:"indexURL"`
+				RecommendationsURL string               `json:"recommendationsURL"`
+				DisplayName        string               `json:"displayName"`
+				Revision           *MarketplaceRevision `json:"revision"`
+				Pinned             *MarketplacePinned   `json:"pinned"`
 			} `json:"expected"`
 			ExpectedCode string `json:"expectedCode"`
 		} `json:"cases"`
@@ -34,8 +41,14 @@ func TestMarketplaceSourceFixture(t *testing.T) {
 	readMarketFixture(t, "marketplace/source-urls.json", &fixture)
 	client := NewClient()
 	for _, item := range fixture.Cases {
-		t.Run(item.Input, func(t *testing.T) {
-			source, err := client.ResolveMarketplaceSource(testContext(t), item.Input)
+		t.Run(item.Input+"@"+item.Commit, func(t *testing.T) {
+			var source MarketplaceSource
+			var err error
+			if item.Commit != "" {
+				source, err = client.PinMarketplaceSource(testContext(t), item.Input, item.Commit)
+			} else {
+				source, err = client.ResolveMarketplaceSource(testContext(t), item.Input)
+			}
 			if item.ExpectedCode != "" {
 				rejection, ok := err.(*MarketplaceRejection)
 				if !ok || rejection.Code != item.ExpectedCode {
@@ -43,7 +56,12 @@ func TestMarketplaceSourceFixture(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || source.IndexURL != item.Expected.IndexURL || source.DisplayName != item.Expected.DisplayName {
+			if err != nil ||
+				source.IndexURL != item.Expected.IndexURL ||
+				source.RecommendationsURL != item.Expected.RecommendationsURL ||
+				source.DisplayName != item.Expected.DisplayName ||
+				!reflect.DeepEqual(source.Revision, item.Expected.Revision) ||
+				!reflect.DeepEqual(source.Pinned, item.Expected.Pinned) {
 				t.Fatalf("source = %#v, error = %v", source, err)
 			}
 		})
@@ -66,6 +84,8 @@ func TestMarketplaceIndexFixture(t *testing.T) {
 						Status string `json:"status"`
 						Code   string `json:"code"`
 					} `json:"availability"`
+					// ReleaseTagPrefix is checked where a case states it; null is stated too.
+					ReleaseTagPrefix json.RawMessage `json:"releaseTagPrefix"`
 				} `json:"plugins"`
 				Rejected []struct {
 					ID   string `json:"id"`
@@ -89,6 +109,15 @@ func TestMarketplaceIndexFixture(t *testing.T) {
 				got := result.Plugins[i]
 				if got.ID != expected.ID || got.Availability.Status != expected.Availability.Status || got.Availability.Code != expected.Availability.Code {
 					t.Errorf("plugin[%d] = %#v, want %#v", i, got, expected)
+				}
+				if expected.ReleaseTagPrefix != nil {
+					var want *string
+					if err := json.Unmarshal(expected.ReleaseTagPrefix, &want); err != nil {
+						t.Fatal(err)
+					}
+					if (want == nil) != (got.ReleaseTagPrefix == nil) || (want != nil && *want != *got.ReleaseTagPrefix) {
+						t.Errorf("plugin[%d] %s releaseTagPrefix = %v, want %s", i, got.ID, got.ReleaseTagPrefix, expected.ReleaseTagPrefix)
+					}
 				}
 			}
 			for i, expected := range item.Expected.Rejected {
@@ -134,5 +163,68 @@ func TestMarketplaceValidatesCommunityStore(t *testing.T) {
 		if entry.Availability.Status != "unsupported" {
 			t.Fatalf("%s must not be offered without the host capabilities it requires: %#v", entry.ID, entry.Availability)
 		}
+	}
+}
+
+func TestMarketplaceRecommendationFixture(t *testing.T) {
+	var index json.RawMessage
+	readMarketFixture(t, "marketplace/index.json", &index)
+	var recommendations json.RawMessage
+	readMarketFixture(t, "marketplace/recommendations.json", &recommendations)
+	var fixture struct {
+		Cases []struct {
+			Name               string                `json:"name"`
+			SourceKind         MarketplaceSourceKind `json:"sourceKind"`
+			Platform           string                `json:"platform"`
+			HostCapabilities   map[string][]int      `json:"hostCapabilities"`
+			WorkspaceFiles     []string              `json:"workspaceFiles"`
+			InstalledPluginIDs []string              `json:"installedPluginIDs"`
+			DismissedPluginIDs []string              `json:"dismissedPluginIDs"`
+			ExpectedPlugins    []struct {
+				ID                string   `json:"id"`
+				MatchedMarkers    []string `json:"matchedMarkers"`
+				MatchedExtensions []string `json:"matchedExtensions"`
+			} `json:"expectedPlugins"`
+		} `json:"cases"`
+	}
+	readMarketFixture(t, "marketplace/recommendations-cases.json", &fixture)
+	client := NewClient()
+	const indexURL = "https://example.com/lithe-plugin-index.json"
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			result, err := client.RecommendMarketplacePlugins(
+				testContext(t),
+				tc.Platform,
+				tc.WorkspaceFiles,
+				[]MarketplaceRecommendationCatalog{{
+					Index:           index,
+					SourceKind:      tc.SourceKind,
+					IndexURL:        indexURL,
+					Recommendations: recommendations,
+				}},
+				tc.HostCapabilities,
+				tc.InstalledPluginIDs,
+				tc.DismissedPluginIDs,
+			)
+			if err != nil {
+				t.Fatalf("RecommendMarketplacePlugins: %v", err)
+			}
+			if len(result.Rejected) != 0 {
+				t.Fatalf("rejected = %#v, want empty", result.Rejected)
+			}
+			if len(result.Plugins) != len(tc.ExpectedPlugins) {
+				t.Fatalf("plugins = %#v, want %d entries", result.Plugins, len(tc.ExpectedPlugins))
+			}
+			for i, got := range result.Plugins {
+				want := tc.ExpectedPlugins[i]
+				if got.Plugin.ID != want.ID ||
+					!slices.Equal(got.MatchedMarkers, want.MatchedMarkers) ||
+					!slices.Equal(got.MatchedExtensions, want.MatchedExtensions) ||
+					got.MarketplaceIndexURL != indexURL ||
+					got.Plugin.MarketplaceIndexURL != indexURL {
+					t.Fatalf("plugin[%d] = %#v, want %#v", i, got, want)
+				}
+			}
+		})
 	}
 }

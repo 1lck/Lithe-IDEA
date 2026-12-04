@@ -16,16 +16,20 @@ type BuildDetectOptions struct {
 	InstanceDefaults map[string]map[string]json.RawMessage            `json:"instanceDefaults,omitempty"`
 	EmptySelections  map[string]map[string][]string                   `json:"emptySelections,omitempty"`
 	IgnoredPaths     []string                                         `json:"ignoredPaths"`
+	LinkedRoots      map[string][]string                              `json:"linkedRoots,omitempty"`
 }
 
 // BuildStoredOptions is the checked merge of the team document and the platform-local document that
 // build.resolveStoredOptions returns. Document is the merged document, Local the validated local one, and
 // IgnoredPaths the list build detection uses with the layer it came from.
 type BuildStoredOptions struct {
-	Document        json.RawMessage                `json:"document"`
-	Local           json.RawMessage                `json:"local"`
-	EmptySelections map[string]map[string][]string `json:"emptySelections"`
-	IgnoredPaths    BuildIgnoredPaths              `json:"ignoredPaths"`
+	Document         json.RawMessage                `json:"document"`
+	Local            json.RawMessage                `json:"local"`
+	EmptySelections  map[string]map[string][]string `json:"emptySelections"`
+	IgnoredPaths     BuildIgnoredPaths              `json:"ignoredPaths"`
+	LinkedRoots      map[string][]string            `json:"linkedRoots"`
+	LocalLinkedRoots map[string][]string            `json:"localLinkedRoots"`
+	TeamLinkedRoots  map[string][]string            `json:"teamLinkedRoots"`
 }
 
 // The layers an ignored-path list comes from: the local document, the team document, or neither, when
@@ -53,27 +57,122 @@ type BuildIgnoredPathsEditRequest struct {
 	Inherit  bool
 }
 
+// BuildLinkedRootsEditRequest adds or removes one manually linked root in the local document.
+const (
+	BuildLinkedRootsActionLink   = "link"
+	BuildLinkedRootsActionUnlink = "unlink"
+)
+
+// BuildLinkedRootsEditRequest updates the machine-local linked roots for one build system.
+type BuildLinkedRootsEditRequest struct {
+	Document      json.RawMessage
+	Local         json.RawMessage
+	BuildSystemID string
+	Root          string
+	Action        string
+}
+
+// BuildLinkedRootsEdit is the local document after a linked-root edit and the resulting root maps.
+type BuildLinkedRootsEdit struct {
+	Local            json.RawMessage     `json:"local"`
+	LinkedRoots      map[string][]string `json:"linkedRoots"`
+	LocalLinkedRoots map[string][]string `json:"localLinkedRoots"`
+	TeamLinkedRoots  map[string][]string `json:"teamLinkedRoots"`
+}
+
+// BuildLinkedRootsRelocateRequest asks Core to rewrite machine-local linked roots under From to To.
+type BuildLinkedRootsRelocateRequest struct {
+	Document json.RawMessage
+	Local    json.RawMessage
+	From     string
+	To       string
+}
+
+// BuildLinkedRootsRelocateResult reports whether any local linked root moved and returns the updated maps.
+type BuildLinkedRootsRelocateResult struct {
+	Changed          bool                `json:"changed"`
+	Local            json.RawMessage     `json:"local"`
+	LinkedRoots      map[string][]string `json:"linkedRoots"`
+	LocalLinkedRoots map[string][]string `json:"localLinkedRoots"`
+	TeamLinkedRoots  map[string][]string `json:"teamLinkedRoots"`
+}
+
 // BuildIgnoredPathsEdit is the local document after an ignored-path edit and the list that applies with it.
 type BuildIgnoredPathsEdit struct {
 	Local        json.RawMessage   `json:"local"`
 	IgnoredPaths BuildIgnoredPaths `json:"ignoredPaths"`
 }
 
-// BuildOptionEditRequest changes one declared local preference of an instance. A nil Value removes the local
-// override, so the team or declaration value applies again. A list is sent as given, an empty list being the
-// explicit empty selection.
+// BuildOptionEditRequest changes one declared local preference of an instance. A nil Value (when
+// HasSelectedChoices is false) removes the local override, so the team or declaration value applies
+// again. When HasSelectedChoices is true, Core encodes SelectedChoices against the model's defaults
+// and exclusion prefix, clearing the local override when no team override exists and the checked
+// choices equal the defaults.
 type BuildOptionEditRequest struct {
-	Document json.RawMessage
-	Local    json.RawMessage
-	Root     string
-	OptionID string
-	Value    any
+	Document             json.RawMessage
+	Local                json.RawMessage
+	Root                 string
+	OptionID             string
+	Value                any
+	SelectedChoices      []string
+	HasSelectedChoices   bool
+	ModelValues          map[string][]string
+	ModelDefaults        map[string][]string
+	ModelExcludePrefixes map[string]string
+	ModelSelection       *BuildModelOptionSelection
 }
 
 // BuildOptionEdit is the local document after an edit and the effective options Core checked against it.
 type BuildOptionEdit struct {
 	Local   json.RawMessage `json:"local"`
 	Options json.RawMessage `json:"options"`
+}
+
+// BuildResolveOptionsRequest asks Core (build.resolveOptions) for a build system's declared options,
+// their effective values, and the choices the UI should offer. SelectedChoices, when given, encodes
+// the positive choices checked in an option editor into Options before resolution.
+type BuildResolveOptionsRequest struct {
+	Options              map[string]json.RawMessage `json:"options,omitempty"`
+	InheritedOptions     map[string]json.RawMessage `json:"inheritedOptions,omitempty"`
+	SelectedChoices      map[string][]string        `json:"selectedChoices,omitempty"`
+	ModelValues          map[string][]string        `json:"modelValues,omitempty"`
+	ModelDefaults        map[string][]string        `json:"modelDefaults,omitempty"`
+	ModelExcludePrefixes map[string]string          `json:"modelExcludePrefixes,omitempty"`
+	ModelSelection       *BuildModelOptionSelection `json:"modelSelection,omitempty"`
+}
+
+// BuildResolvedOptions is Core's answer to build.resolveOptions.
+type BuildResolvedOptions struct {
+	Options     []BuildResolvedOption `json:"options"`
+	Dropped     []string              `json:"dropped"`
+	Fingerprint string                `json:"fingerprint"`
+}
+
+// BuildResolvedOption is one declared build option as Core resolved it for display and editing.
+type BuildResolvedOption struct {
+	ID              string                `json:"id"`
+	DisplayName     string                `json:"displayName"`
+	Kind            string                `json:"kind"`
+	Scope           string                `json:"scope,omitempty"`
+	Value           json.RawMessage       `json:"value"`
+	SelectedChoices []string              `json:"selectedChoices"`
+	Source          string                `json:"source"`
+	Choices         []BuildResolvedChoice `json:"choices"`
+	AllowCustom     bool                  `json:"allowCustom"`
+	// Description is what the option does, from the manifest, for the ⓘ next to it.
+	Description string `json:"description,omitempty"`
+	// ImplicitValue is what the build tool uses for an unset text, file or directory option, as the loaded
+	// model reported it (Maven's user settings file). It is shown only; Core passes nothing for it.
+	ImplicitValue string `json:"implicitValue,omitempty"`
+}
+
+// BuildResolvedChoice is one choice of a single-select or multi-select build option.
+type BuildResolvedChoice struct {
+	Value         string `json:"value"`
+	Title         string `json:"title"`
+	FromModel     bool   `json:"fromModel"`
+	Custom        bool   `json:"custom"`
+	DefaultActive bool   `json:"defaultActive"`
 }
 
 // ResolveStoredBuildOptions checks the team document and the local document against each other. It reads
@@ -96,28 +195,64 @@ func (c *Client) ResolveStoredBuildOptions(ctx context.Context, document, local 
 	return *result.Storage, nil
 }
 
+// ResolveBuildOptions resolves the declared options of a build system against stored values and
+// optional model facts (build.resolveOptions).
+func (c *Client) ResolveBuildOptions(ctx context.Context, manifest json.RawMessage, buildSystemID string, request BuildResolveOptionsRequest) (BuildResolvedOptions, error) {
+	const command = "build.resolveOptions"
+	var result buildOutcome
+	if err := c.Execute(ctx, command, struct {
+		Manifest      json.RawMessage            `json:"manifest"`
+		BuildSystemID string                     `json:"buildSystemID"`
+		Request       BuildResolveOptionsRequest `json:"request"`
+	}{manifest, buildSystemID, request}, &result); err != nil {
+		return BuildResolvedOptions{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildResolvedOptions{}, err
+	}
+	if result.Options == nil {
+		return BuildResolvedOptions{}, newParseError(command, "build.resolveOptions returned no options", "")
+	}
+	return *result.Options, nil
+}
+
 // EditStoredBuildOption applies one option edit to the local document of an instance, in the standard
 // manifest and build-system envelope. The host writes edit.Local itself, atomically, and reads it back.
 func (c *Client) EditStoredBuildOption(ctx context.Context, manifest json.RawMessage, buildSystemID string, request BuildOptionEditRequest) (BuildOptionEdit, error) {
 	const command = "build.editStoredOption"
+	payload := map[string]any{
+		"document": request.Document,
+		"local":    request.Local,
+		"root":     request.Root,
+		"optionID": request.OptionID,
+	}
+	if request.HasSelectedChoices {
+		selected := request.SelectedChoices
+		if selected == nil {
+			selected = []string{}
+		}
+		payload["selectedChoices"] = selected
+	} else {
+		payload["value"] = request.Value
+	}
+	if request.ModelValues != nil {
+		payload["modelValues"] = request.ModelValues
+	}
+	if request.ModelDefaults != nil {
+		payload["modelDefaults"] = request.ModelDefaults
+	}
+	if request.ModelExcludePrefixes != nil {
+		payload["modelExcludePrefixes"] = request.ModelExcludePrefixes
+	}
+	if request.ModelSelection != nil {
+		payload["modelSelection"] = request.ModelSelection
+	}
 	var result buildOutcome
 	if err := c.Execute(ctx, command, struct {
 		Manifest      json.RawMessage `json:"manifest"`
 		BuildSystemID string          `json:"buildSystemID"`
-		Request       struct {
-			Document json.RawMessage `json:"document"`
-			Local    json.RawMessage `json:"local"`
-			Root     string          `json:"root"`
-			OptionID string          `json:"optionID"`
-			Value    any             `json:"value"`
-		} `json:"request"`
-	}{manifest, buildSystemID, struct {
-		Document json.RawMessage `json:"document"`
-		Local    json.RawMessage `json:"local"`
-		Root     string          `json:"root"`
-		OptionID string          `json:"optionID"`
-		Value    any             `json:"value"`
-	}{request.Document, request.Local, request.Root, request.OptionID, request.Value}}, &result); err != nil {
+		Request       map[string]any  `json:"request"`
+	}{manifest, buildSystemID, payload}, &result); err != nil {
 		return BuildOptionEdit{}, err
 	}
 	if err := result.failure(command); err != nil {
@@ -159,4 +294,101 @@ func (c *Client) EditBuildIgnoredPaths(ctx context.Context, request BuildIgnored
 		return BuildIgnoredPathsEdit{}, newParseError(command, "build.editIgnoredPaths returned no edit", "")
 	}
 	return *result.Edit, nil
+}
+
+// EditBuildLinkedRoots adds or removes one normalized workspace-relative root under BuildSystemID
+// in the machine-local preferences. The team document is read-only.
+func (c *Client) EditBuildLinkedRoots(ctx context.Context, request BuildLinkedRootsEditRequest) (BuildLinkedRootsEdit, error) {
+	const command = "build.editLinkedRoots"
+	var result struct {
+		buildOutcome
+		Edit *BuildLinkedRootsEdit `json:"edit"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Document      json.RawMessage `json:"document"`
+		Local         json.RawMessage `json:"local"`
+		BuildSystemID string          `json:"buildSystemID"`
+		Root          string          `json:"root"`
+		Action        string          `json:"action"`
+	}{request.Document, request.Local, request.BuildSystemID, request.Root, request.Action}, &result); err != nil {
+		return BuildLinkedRootsEdit{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildLinkedRootsEdit{}, err
+	}
+	if result.Edit == nil {
+		return BuildLinkedRootsEdit{}, newParseError(command, "build.editLinkedRoots returned no edit", "")
+	}
+	return *result.Edit, nil
+}
+
+// RelocateBuildLinkedRoots rewrites any machine-local linked root at or beneath From to To
+// after a workspace directory rename or move. The team document is read-only.
+func (c *Client) RelocateBuildLinkedRoots(ctx context.Context, request BuildLinkedRootsRelocateRequest) (BuildLinkedRootsRelocateResult, error) {
+	const command = "build.relocateLinkedRoots"
+	var result struct {
+		buildOutcome
+		Relocation *BuildLinkedRootsRelocateResult `json:"relocation"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Document json.RawMessage `json:"document"`
+		Local    json.RawMessage `json:"local"`
+		From     string          `json:"from"`
+		To       string          `json:"to"`
+	}{request.Document, request.Local, request.From, request.To}, &result); err != nil {
+		return BuildLinkedRootsRelocateResult{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildLinkedRootsRelocateResult{}, err
+	}
+	if result.Relocation == nil {
+		return BuildLinkedRootsRelocateResult{}, newParseError(command, "build.relocateLinkedRoots returned no relocation", "")
+	}
+	return *result.Relocation, nil
+}
+
+// ResolveStoredInstanceOptions returns the declared effective options for one
+// build root using Core's team/local preference resolution.
+func (c *Client) ResolveStoredInstanceOptions(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage) (json.RawMessage, error) {
+	return c.storedInstanceOptions(ctx, manifest, systemID, root, team, local, false)
+}
+
+// BuildInstanceOptionState is detection's view of the saved values for one root.
+type BuildInstanceOptionState struct {
+	Options           map[string]json.RawMessage `json:"options"`
+	DroppedOptions    []string                   `json:"droppedOptions"`
+	OptionFingerprint string                     `json:"optionFingerprint"`
+}
+
+// ReadBuildInstanceOptionState updates a live instance without scanning or running its build tool.
+func (c *Client) ReadBuildInstanceOptionState(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage) (BuildInstanceOptionState, error) {
+	var state BuildInstanceOptionState
+	data, err := c.storedInstanceOptions(ctx, manifest, systemID, root, team, local, true)
+	if err == nil {
+		err = json.Unmarshal(data, &state)
+	}
+	return state, err
+}
+
+func (c *Client) storedInstanceOptions(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage, state bool) (json.RawMessage, error) {
+	const command = "build.resolveStoredInstanceOptions"
+	var result struct {
+		buildOutcome
+		Values json.RawMessage `json:"options"`
+	}
+	payload := map[string]any{
+		"manifest":      manifest,
+		"buildSystemID": systemID,
+		"request":       map[string]any{"root": root, "document": team, "local": local, "instanceState": state},
+	}
+	if err := c.Execute(ctx, command, payload, &result); err != nil {
+		return nil, err
+	}
+	if err := result.failure(command); err != nil {
+		return nil, err
+	}
+	if len(result.Values) == 0 {
+		return nil, newParseError(command, "build.resolveStoredInstanceOptions returned no options", "")
+	}
+	return result.Values, nil
 }

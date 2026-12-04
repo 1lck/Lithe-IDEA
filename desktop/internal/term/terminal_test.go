@@ -114,6 +114,50 @@ func TestEraseInLineAndDisplay(t *testing.T) {
 	expectText(t, term, "")
 }
 
+// A full-screen program on the main screen clears the screen before it draws
+// over it (top does this at startup). The cleared screen stays reachable in the
+// scrollback, as it does in Windows Terminal, VTE, Terminal.app and iTerm2, so
+// running such a program does not leave the session with nothing to go back to.
+func TestEraseDisplayKeepsTheClearedScreenInScrollback(t *testing.T) {
+	term := New(10, 4, 100)
+	feed(term, "one\r\ntwo\r\n\r\n$ ")
+	feed(term, "\x1b[H\x1b[2J")
+	expectText(t, term, "")
+	if got := term.Scrollback(); got != 4 {
+		t.Fatalf("scrollback = %d, want the four cleared rows", got)
+	}
+	if !term.Scroll(4) {
+		t.Fatal("the cleared screen is not reachable with the wheel")
+	}
+	for y, want := range []string{"one", "two", "", "$"} {
+		if got := term.RowText(y); got != want {
+			t.Errorf("history row %d = %q, want %q", y, got, want)
+		}
+	}
+}
+
+func TestEraseDisplayDoesNotKeepTheBlankRowsBelowTheContent(t *testing.T) {
+	term := New(10, 6, 100)
+	feed(term, "one")
+	feed(term, "\x1b[H\x1b[2J")
+	if got := term.Scrollback(); got != 1 {
+		t.Fatalf("scrollback = %d, want only the row that held content", got)
+	}
+}
+
+func TestEraseDisplayOnTheAlternateScreenLeavesTheScrollbackAlone(t *testing.T) {
+	term := New(10, 4, 100)
+	feed(term, "one\r\ntwo\r\nthree\r\nfour\r\nfive")
+	history := term.Scrollback()
+	feed(term, "\x1b[?1049hfull screen\x1b[2J")
+	if got := term.Scrollback(); got != history {
+		t.Fatalf("scrollback = %d after clearing the alternate screen, want %d", got, history)
+	}
+	expectText(t, term, "")
+	feed(term, "\x1b[?1049l")
+	expectText(t, term, "two\nthree\nfour\nfive")
+}
+
 func TestErasePaintsTheCurrentBackground(t *testing.T) {
 	term := newTerm(6, 2)
 	feed(term, "\x1b[44m\x1b[2K")
@@ -548,6 +592,10 @@ func TestRepliesToQueries(t *testing.T) {
 	feed(term, "\x1b[?1h\x1b[?1$p")
 	feed(term, "\x1b]10;?\x07\x1b]11;?\x1b\\")
 	feed(term, "\x1b[>q\x1b[18t")
+	// The pixel reports need a measured cell; once the owner sets one the
+	// text area and the cell are answered, and the reports follow the grid.
+	term.SetCellPixels(10, 21)
+	feed(term, "\x1b[16t\x1b[14t\x1b[15t\x1b[19t")
 	want := []string{
 		"\x1b[0n",
 		"\x1b[3;7R",
@@ -557,15 +605,35 @@ func TestRepliesToQueries(t *testing.T) {
 		"\x1b[?1;1$y",
 		"\x1b]10;rgb:aaaa/bbbb/cccc\x1b\\", "\x1b]11;rgb:0101/0202/0303\x1b\\",
 		"\x1bP>|motty\x1b\\", "\x1b[8;24;80t",
+		"\x1b[6;21;10t", "\x1b[4;504;800t", "\x1b[5;504;800t", "\x1b[9;24;80t",
 	}
 	if strings.Join(replies, "|") != strings.Join(want, "|") {
 		t.Fatalf("replies:\n%q\nwant:\n%q", replies, want)
 	}
 
-	// Without defaults installed the color queries stay unanswered.
+	// Without defaults installed the color queries stay unanswered, and
+	// without a measured cell the pixel reports do too: a program keeps its
+	// own fallback rather than an answer the terminal cannot stand behind.
 	bare := newTerm(10, 2)
 	bare.SetReply(func([]byte) { t.Error("unexpected reply") })
 	feed(bare, "\x1b]11;?\x07")
+	feed(bare, "\x1b[14t\x1b[15t\x1b[16t")
+}
+
+// The size reports are answered from the grid and the cell as they are when a
+// program asks, so a resize or a font change shows up in the next answer.
+func TestSizeReportsFollowTheGridAndTheCell(t *testing.T) {
+	term := newTerm(80, 24)
+	var replies []string
+	term.SetReply(func(b []byte) { replies = append(replies, string(b)) })
+	term.SetCellPixels(8, 16)
+	term.Resize(100, 30)
+	term.SetCellPixels(10, 21)
+	feed(term, "\x1b[16t\x1b[14t")
+	want := []string{"\x1b[6;21;10t", "\x1b[4;630;1000t"}
+	if strings.Join(replies, "|") != strings.Join(want, "|") {
+		t.Fatalf("replies: %q, want %q", replies, want)
+	}
 }
 
 func TestCursorPositionReportInOriginMode(t *testing.T) {
@@ -1002,6 +1070,30 @@ func TestTokenAtIsTheRunOfTextUnderACellWithoutWrappingPunctuation(t *testing.T)
 	}
 }
 
+func TestUnderlinedTextAtIsTheUnderlinedRunInOneColourAcrossWraps(t *testing.T) {
+	screen := New(20, 4, 0)
+	// An underlined name with spaces and wide characters, soft-wrapped onto the
+	// next row, then text in the same colour that is not underlined, then an
+	// underlined word in another colour right after it.
+	screen.Write([]byte("Done: \x1b[4;34mWorld Models 总结.md\x1b[24m。\x1b[4;31mnext\x1b[0m\r\n"))
+	for _, test := range []struct {
+		row, column int
+		want        string
+	}{
+		{0, 6, "World Models 总结.md"},  // its first cell
+		{0, 12, "World Models 总结.md"}, // the space inside it
+		{1, 0, "World Models 总结.md"},  // past the wrap
+		{0, 0, ""},                    // not underlined
+	} {
+		if got := screen.UnderlinedTextAt(Position{Row: test.row, Column: test.column}); got != test.want {
+			t.Errorf("UnderlinedTextAt(%d, %d) = %q, want %q", test.row, test.column, got, test.want)
+		}
+	}
+	if got := screen.UnderlinedTextAt(Position{Row: 1, Column: 10}); got != "next" {
+		t.Errorf("a run in another colour = %q", got)
+	}
+}
+
 func TestALongPlainASCIITextRunKeepsItsCellsAndColor(t *testing.T) {
 	term := New(200, 3, 0)
 	text := strings.Repeat("x", 150)
@@ -1015,5 +1107,85 @@ func TestALongPlainASCIITextRunKeepsItsCellsAndColor(t *testing.T) {
 	}
 	if cursor := term.Cursor(); cursor.X != len(text) || cursor.Y != 0 {
 		t.Fatalf("cursor = %+v", cursor)
+	}
+}
+
+func TestBufferGenerationChangesOnlyWhenLineNumbersNameOtherText(t *testing.T) {
+	terminal := New(20, 3, 10)
+	generation := terminal.BufferGeneration()
+	kept := func(step string) {
+		t.Helper()
+		if got := terminal.BufferGeneration(); got != generation {
+			t.Fatalf("%s changed the buffer generation", step)
+		}
+	}
+	changed := func(step string) {
+		t.Helper()
+		got := terminal.BufferGeneration()
+		if got == generation {
+			t.Fatalf("%s kept the buffer generation", step)
+		}
+		generation = got
+	}
+	feed(terminal, "one\r\ntwo\r\nthree\r\nfour\r\n")
+	kept("output that scrolls into the history")
+	feed(terminal, "\x1b[2J\x1b[3J")
+	kept("erasing the screen and the history in place")
+	terminal.ClearScrollback()
+	kept("clearing the history")
+	feed(terminal, "\x1b[?1049h")
+	changed("entering the alternate screen")
+	feed(terminal, "\x1b[?1049h")
+	kept("entering the alternate screen it is on")
+	if terminal.ClearScreen() {
+		t.Fatal("ClearScreen cleared the alternate screen")
+	}
+	kept("a clear the alternate screen refused")
+	feed(terminal, "\x1b[?1049l")
+	changed("leaving the alternate screen")
+	if !terminal.ClearScreen() {
+		t.Fatal("ClearScreen refused the main screen")
+	}
+	changed("ClearScreen")
+	feed(terminal, "\x1bc")
+	changed("a reset")
+}
+
+func TestRetainedFromFollowsTheOldestLineTheBufferKeeps(t *testing.T) {
+	terminal := New(20, 3, 2)
+	oldest := func() uint64 {
+		t.Helper()
+		line, ok := terminal.RetainedFrom()
+		if !ok {
+			t.Fatal("RetainedFrom found no lines in a buffer with a screen")
+		}
+		// The alternate screen keeps no history, so its oldest line is its top row;
+		// BufferPoint numbers the main screen's buffer only.
+		want := terminal.BufferPoint(BufferPosition{}).Line
+		if terminal.Modes().AltScreen {
+			want = terminal.PointAt(Position{}).Line
+		}
+		if line != want {
+			t.Fatalf("RetainedFrom = %d, want the first buffer line %d", line, want)
+		}
+		return line
+	}
+	start := oldest()
+	// Four line feeds on three rows push two lines into a history that holds two.
+	feed(terminal, "a\r\nb\r\nc\r\nd\r\n")
+	if got := oldest(); got != start {
+		t.Fatalf("RetainedFrom moved to %d while the history still held every line from %d", got, start)
+	}
+	feed(terminal, "e\r\n")
+	if got := oldest(); got != start+1 {
+		t.Fatalf("RetainedFrom = %d after the history dropped one line, want %d", got, start+1)
+	}
+	first := Point{Line: start + 1}
+	if got := terminal.SelectedRange(first, Point{Line: start + 1, Column: 19}); got != "b" {
+		t.Fatalf("oldest kept line = %q, want %q", got, "b")
+	}
+	feed(terminal, "\x1b[?1049h")
+	if got := oldest(); got <= start+1 {
+		t.Fatalf("RetainedFrom = %d on the alternate screen, want it past the main screen's history", got)
 	}
 }

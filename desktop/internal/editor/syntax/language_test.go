@@ -135,6 +135,8 @@ func TestBundledGrammars(t *testing.T) {
 			t.Errorf("Syntax for %s compiled twice", language.ID)
 		}
 		h := testHighlighter(s, rope.FromString("# x\n"), 0, nil)
+		h.Prepare(0, 0)
+		drain(t, h)
 		if len(h.Line(nil, 0)) == 0 {
 			t.Errorf("%s: no tokens", language.ID)
 		}
@@ -183,6 +185,8 @@ func TestPluginLanguages(t *testing.T) {
 		t.Fatal("no Syntax for the plugin language")
 	}
 	h := testHighlighter(s, rope.FromString("foo bar # c"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	want := []Token{{0, Intern("keyword")}, {3, 0}, {8, Intern("comment.line")}}
 	if got := h.Line(nil, 0); !slices.Equal(got, want) {
 		t.Fatalf("plugin grammar tokens %v, want %v", got, want)
@@ -215,6 +219,8 @@ func TestPluginLanguages(t *testing.T) {
 	override := PluginLanguage{ID: "java", Grammar: []byte(strings.Replace(demoGrammar, "source.demo", "source.java", 1))}
 	r.SetPluginLanguages([]PluginLanguage{override})
 	h = testHighlighter(r.Syntax("java"), rope.FromString("foo"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	if got := h.Line(nil, 0); !slices.Equal(got, []Token{{0, Intern("keyword")}}) {
 		t.Fatalf("plugin Java grammar tokens %v", got)
 	}
@@ -223,11 +229,37 @@ func TestPluginLanguages(t *testing.T) {
 		t.Fatalf("removed %v, want java", removed)
 	}
 	h = testHighlighter(r.Syntax("java"), rope.FromString("class A {}"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	if got := h.Line(nil, 0); len(got) == 0 || got[0].Name != Intern("keyword.java") {
 		t.Fatalf("bundled Java grammar not restored: tokens %v", got)
 	}
 	if _, ok := r.ForPath("a.demo"); ok {
 		t.Fatal("a removed plugin language still matches files")
+	}
+}
+
+func TestLanguageLookupHelpersAndKnownIDs(t *testing.T) {
+	r := NewRegistry()
+	if lang, ok := r.BundledForPath("Cargo.toml"); !ok || lang.ID != "toml" {
+		t.Fatalf("BundledForPath(Cargo.toml) = %v, %v", lang, ok)
+	}
+	if _, ok := r.PluginForPath("Cargo.toml"); ok {
+		t.Fatal("PluginForPath(Cargo.toml) unexpectedly matched without plugins")
+	}
+	r.SetPluginLanguages([]PluginLanguage{{ID: "customlang", Extensions: []string{".cust"}}})
+	if lang, ok := r.PluginForPath("foo.cust"); !ok || lang.ID != "customlang" {
+		t.Fatalf("PluginForPath(foo.cust) = %v, %v", lang, ok)
+	}
+	if s := r.SyntaxForLanguage("toml", "uv.lock"); s == nil || s.Language().ID != "toml" {
+		t.Fatalf("SyntaxForLanguage(toml, uv.lock) = %v", s)
+	}
+	if c := r.CommentsForLanguage("toml", "uv.lock"); c.Line != "#" {
+		t.Fatalf("CommentsForLanguage(toml, uv.lock) = %+v", c)
+	}
+	ids := r.KnownLanguageIDs()
+	if !slices.Contains(ids, "toml") || !slices.Contains(ids, "customlang") || !slices.IsSorted(ids) {
+		t.Fatalf("KnownLanguageIDs missing expected entries or unsorted: %v", ids)
 	}
 }
 
@@ -289,10 +321,10 @@ func TestLanguageTokenNames(t *testing.T) {
 			"value": "string.yaml.plain", `"s"`: "string.yaml", "1\n": "number.yaml", "true": "keyword.yaml",
 			"&x": "namespace.yaml", "*x": "namespace.yaml", "!!str": "tag.yaml", "# c": "comment.yaml", "- i": "operators.yaml",
 		}},
-		{"markdown", "---\ntitle: x\n---\n# Head\n> quote\n- item `code` **b** *i* [text](http://x)\n```go\nfunc main() {}\n```\n", map[string]string{
+		{"markdown", "---\ntitle: x\n---\n# Head\n> quote\n- item `code` **b** *i* [text](http://x)\n```go\nfunc main() {}\n```\n```objc\n@interface A\n@end\n```\n", map[string]string{
 			"title": "type.yaml", "# ": "keyword.md", "Head": "keyword.md.heading", "> ": "comment.md", "- ": "keyword.md",
 			"`code`": "variable.md", "**b**": "strong", "*i*": "emphasis", "text": "md.link", "http": "string.link.md",
-			"```go": "string.md", "func": "keyword",
+			"```go": "string.md", "func": "keyword", "@interface": "keyword",
 		}},
 		{"ini", "; c\n[section]\nkey = \"v\"\n", map[string]string{
 			"; c": "comment.ini", "[": "metatag.ini", "section": "metatag.ini", "key": "key.ini", "=": "delimiter.ini", `"v"`: "string.ini",
@@ -316,7 +348,43 @@ func TestLanguageTokenNames(t *testing.T) {
 			"fn": "keyword", "let": "keyword", "1;": "number", "= 1": "delimiter", "::": "delimiter",
 		}},
 		{"cpp", "#include <x>\nint main() { return not 0 && sizeof(int); }\n", map[string]string{
-			"int": "keyword", "return": "keyword", "0 ": "number", "not": "keyword", "&&": "delimiter", "sizeof": "keyword",
+			"#include": "keyword", "int": "keyword", "return": "keyword", "0 ": "number", "not": "keyword", "&&": "delimiter",
+			"sizeof": "keyword",
+		}},
+		{"python", "class A(Base):\n    def f(self):\n        return self is not None and r'\\d+'\n", map[string]string{
+			"class": "keyword", "Base": "type.identifier", "def": "keyword", "self": "variable", "is": "keyword", "not": "keyword",
+			"and": "keyword", "r'": "regexp", "+'": "regexp",
+		}},
+		{"shell", "N=\"${1:-x}\"\necho \"$N\" | grep 'a' && exit 2\n", map[string]string{
+			"N=": "variable", "${1": "variable", ":-": "delimiter", "echo": "function", "$N": "variable", "|": "delimiter",
+			"'a'": "string", "&&": "delimiter", "2\n": "number",
+		}},
+		{"kotlin", "fun f(x: Int) = \"n: ${x.inc()} $x\"\n", map[string]string{
+			"fun": "keyword", "Int": "type.identifier", "\"n": "string", "${": "delimiter", "x.inc()": "", "} ": "delimiter",
+			"$x": "variable",
+		}},
+		{"groovy", "class T extends Base {\n  def r = /a\\d+/\n  def s = \"${x.y}\"\n}\n", map[string]string{
+			"class": "keyword", "Base": "type.identifier", "/a": "regexp", "+/": "regexp", "${": "delimiter", "x.y": "",
+		}},
+		{"php", "<p title=\"<?= $t ?>\">&amp;<?php if ($b instanceof C) echo 'x'; ?></p>\n", map[string]string{
+			"<p": "delimiter.html", "p ": "tag.html", "title": "attribute.name.html", "\"<": "attribute.value.html",
+			"<?=": "metatag.php", "$t": "variable", "?>": "metatag.php", "&amp;": "string.escape.html", "<?php": "metatag.php",
+			"if": "keyword", "instanceof": "keyword", "'x'": "string", "</": "delimiter.html",
+		}},
+		{"ruby", "class P < Base\n  attr_reader :name\n  @x = \"#{y}\" =~ /a/ && nil\nend\n", map[string]string{
+			"class": "keyword", "Base": "type.identifier", ":name": "keyword", "@x": "variable", "#{": "delimiter",
+			"y}": "", "/a/": "regexp", "&&": "delimiter", "nil": "keyword",
+		}},
+		{"powershell", "if ($_ -gt 1 -and $true) { Write-Host \"a $b\" }\n", map[string]string{
+			"if": "keyword", "$_": "variable", "-gt": "delimiter", "-and": "delimiter", "$true": "keyword",
+			"Write-Host": "function", "\"a": "string", "$b": "variable",
+		}},
+		{"objective-c", "#import <x.h>\n@interface P : NSObject\n@end\n", map[string]string{
+			"#import": "keyword", "<x.h>": "string", "@interface": "keyword", "P ": "type.identifier",
+			"NSObject": "type.identifier", "@end": "keyword",
+		}},
+		{"csharp", "var s = $\"a {x}\" + @\"b\";\nif (o is string) {}\n", map[string]string{
+			"var": "keyword", "$\"a": "string", "{x": "delimiter", "x}": "variable", "@\"b\"": "string", "is": "keyword",
 		}},
 	} {
 		t.Run(c.language, func(t *testing.T) {
@@ -360,10 +428,11 @@ func TestIncludedGrammarsLoadWhenReached(t *testing.T) {
 func TestPluginLanguageWithoutGrammarKeepsBundledColors(t *testing.T) {
 	r := NewRegistry()
 	family := PluginLanguage{ID: "clangd", Extensions: []string{"c", "h", "cpp", "m", "unknownext"}}
-	if failed, _ := r.SetPluginLanguages([]PluginLanguage{family}); len(failed) != 0 {
+	dart := PluginLanguage{ID: "dartls", Extensions: []string{"dart"}}
+	if failed, _ := r.SetPluginLanguages([]PluginLanguage{family, dart}); len(failed) != 0 {
 		t.Fatalf("failed %v", failed)
 	}
-	for path, want := range map[string]string{"src/main.c": "c", `inc\Util.H`: "c", "app.cpp": "cpp"} {
+	for path, want := range map[string]string{"src/main.c": "c", `inc\Util.H`: "c", "app.cpp": "cpp", "view.m": "objective-c"} {
 		language, ok := r.ForPath(path)
 		if !ok || language.ID != "clangd" {
 			t.Fatalf("ForPath(%q) = %+v, %v, want the plugin's clangd", path, language, ok)
@@ -374,12 +443,14 @@ func TestPluginLanguageWithoutGrammarKeepsBundledColors(t *testing.T) {
 		}
 	}
 	h := testHighlighter(r.SyntaxForPath("main.c"), rope.FromString("int main(void) { return 0; }"), 0, nil)
+	h.Prepare(0, 0)
+	drain(t, h)
 	if got := h.Line(nil, 0); len(got) == 0 || got[0].Name == 0 {
 		t.Fatalf("main.c under the plugin language is not colored: tokens %v", got)
 	}
 	// Neither a bundled language without a grammar nor a name no bundled language takes is
 	// colored.
-	for _, path := range []string{"view.m", "file.unknownext"} {
+	for _, path := range []string{"main.dart", "file.unknownext"} {
 		if s := r.SyntaxForPath(path); s != nil {
 			t.Fatalf("SyntaxForPath(%q) = %v, want none", path, s)
 		}
@@ -392,5 +463,49 @@ func TestPluginLanguageWithoutGrammarKeepsBundledColors(t *testing.T) {
 	}
 	if s := r.SyntaxForPath(""); s != nil {
 		t.Fatalf("SyntaxForPath of an empty path = %v", s)
+	}
+}
+
+func TestCommentsForPath(t *testing.T) {
+	r := NewRegistry()
+	// Every file the line comment toggle took while Core kept its own table keeps its token.
+	for token, names := range map[string][]string{
+		"//": {"a.c", "a.h", "a.cpp", "a.cc", "a.cxx", "a.hpp", "a.hxx", "a.kt", "build.kts", "a.swift", "a.js",
+			"a.jsx", "a.mjs", "a.cjs", "a.ts", "a.tsx", "main.go", "lib.rs", "a.cs", "a.php", "a.dart", "a.scala",
+			"a.groovy", "a.m", "a.mm", "a.zig"},
+		"#": {"a.py", "a.rb", "a.sh", "a.bash", "a.zsh", "a.yml", "a.yaml", "Cargo.toml", "a.ini", "setup.cfg",
+			"nginx.conf", "app.properties", ".env", "prod.env", "a.r", "a.rmd", "a.pl", "a.ex"},
+		"--": {"a.sql", "a.lua", "Main.hs"},
+	} {
+		for _, name := range names {
+			if got := r.CommentsForPath("src/" + name).Line; got != token {
+				t.Errorf("CommentsForPath(%q).Line = %q, want %q", name, got, token)
+			}
+		}
+	}
+	// A language with block comments only, or a file no language takes, has no line token.
+	for _, path := range []string{"README.md", "site.css", "unknown.zzz", ""} {
+		if got := r.CommentsForPath(path).Line; got != "" {
+			t.Errorf("CommentsForPath(%q).Line = %q, want none", path, got)
+		}
+	}
+
+	own := strings.Replace(demoGrammar, "source.demo", "source.own", 1)
+	if failed, _ := r.SetPluginLanguages([]PluginLanguage{
+		// A plugin declares its language's comments.
+		{ID: "demo", Extensions: []string{"demo"}, Grammar: []byte(demoGrammar), Comments: Comments{Line: ";;"}},
+		// A plugin language for a bundled one inherits the comments it does not set.
+		{ID: "go", Extensions: []string{"go"}},
+		// A plugin language that only names files keeps the bundled language's comments.
+		{ID: "clangd", Extensions: []string{"c", "lua"}},
+		// A plugin language with a grammar of its own has only the comments it declares.
+		{ID: "own", Extensions: []string{"py"}, Grammar: []byte(own)},
+	}); len(failed) != 0 {
+		t.Fatalf("failed %v", failed)
+	}
+	for path, want := range map[string]string{"a.demo": ";;", "main.go": "//", "main.c": "//", "init.lua": "--", "a.py": ""} {
+		if got := r.CommentsForPath(path).Line; got != want {
+			t.Errorf("with plugins, CommentsForPath(%q).Line = %q, want %q", path, got, want)
+		}
 	}
 }

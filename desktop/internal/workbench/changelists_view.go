@@ -79,35 +79,6 @@ func (a *App) drawChangeListBar(c ui.C, p *project) {
 	}
 }
 
-// drawChangeListSections declares the changes grouped by list, every list in order with its
-// own checkbox that stages or unstages its changes, the active one marked.
-func (a *App) drawChangeListSections(c ui.C, p *project) {
-	l, t := &p.lists, a.text.Commit
-	suffix := i18n.Shared(a.language(), "git.changelists.activeSuffix")
-	busy := p.commit.busy || !p.listsReady()
-	ui.Scroll(c).Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
-		for _, list := range l.state.Lists {
-			changes := p.listChanges(list.ID)
-			title := a.changeListName(list)
-			if list.ID == l.activeID() {
-				title += suffix
-			}
-			sc := c.Key("changelist/" + list.ID)
-			ui.Row(sc).Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-				all := allStaged(changes)
-				if ui.Checkbox(sc, &all, "").Label(title).Disabled(busy || !hasToggleable(changes)).Clicked() {
-					sc.After(func() { a.stageChanges(p, changes, surfaceButton) })
-				}
-				ui.Text(sc, title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
-				ui.Text(sc, t.Files(fileCount(changes))).Muted().Shrink(0)
-			})
-			for _, change := range changes {
-				a.drawCommitChange(c, p, change)
-			}
-		}
-	})
-}
-
 // changeListMenuItems adds the "Move to ChangeList" submenu of change to menu: every other
 // list, then a new list that takes it.
 func (a *App) changeListMenuItems(c ui.C, p *project, change core.GitChange, menu *ui.MenuItems) {
@@ -151,7 +122,7 @@ func (a *App) drawChangeListDialog(c ui.C, p *project) {
 		label := i18n.Shared(lang, "native.name")
 		ready := !l.running && l.name.Text() != ""
 		open, submitted := true, false
-		closed := ui.ModalWith(c, &open, title, ui.ModalSpec{Width: 380}, func() {
+		closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: 380}, func() {
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
 				submitted = ui.TextField(c, &l.name, label, label).FillWidth().AutoFocus().Submitted()
 				if l.nameError != "" {
@@ -178,7 +149,7 @@ func (a *App) drawChangeListDialog(c ui.C, p *project) {
 			Description: i18n.Shared(lang, "native.filesReturnToTheDefaultChangeListAndMayBeIncludedByStageAllTheirGitStagingStateIsUnchanged"),
 			Width:       420,
 		}
-		closed := ui.ModalWith(c, &open, i18n.Shared(lang, "native.deleteChangeList.variant2"), spec, func() {
+		closed := ui.Modal(c, &open, i18n.Shared(lang, "native.deleteChangeList.variant2"), spec, func() {
 			ui.Text(c, a.changeListNameByID(p, l.target)).Weight(gfx.WeightMedium)
 		}, func() {
 			if ui.Button(c, cancel).Outline().Clicked() {

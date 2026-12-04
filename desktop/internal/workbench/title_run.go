@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -51,14 +52,19 @@ func (p *project) runConfigsSettled() bool {
 	return true
 }
 
+// hiddenRunConfigurations says how many saved configurations the list leaves out because no
+// build plugin starts them.
+func hiddenRunConfigurations(language i18n.Language, count int) string {
+	return i18n.SharedFormat(language, "desktop.title.hiddenRunConfigurations", map[string]string{"count": strconv.Itoa(count)})
+}
+
 // loadTitleRunConfigs reads what the title bar lists. Detection runs once; after it every
-// detected instance loads its model, since each offers its own runs, where the Build window
-// only loads the instance it shows.
+// detected instance loads its model, since each offers its own runs. The project calls it as
+// soon as it opens, so the title bar lists them without a press first.
 func (a *App) loadTitleRunConfigs(p *project) {
 	if p == nil {
 		return
 	}
-	p.runConfigs.wanted = true
 	if !p.build.loaded {
 		a.loadBuildSystems(p)
 		return
@@ -73,6 +79,7 @@ func (a *App) loadTitleRunConfigs(p *project) {
 // openRunConfigMenu opens the run configuration menu, closes the other menus of the title bar
 // and starts reading the configurations the menu lists.
 func (a *App) openRunConfigMenu() {
+	a.closeRemoteHostMenu()
 	a.title.runConfigOpen = true
 	a.title.projectOpen, a.title.gearOpen = false, false
 	a.closeBranches()
@@ -96,16 +103,18 @@ func (a *App) chooseTitleConfiguration(p *project, id string) {
 	p.runConfigs.selected = id
 }
 
-// editRunConfigurations opens the Run window, which lists the configurations, and the editor
-// of the one the title bar runs.
+// editRunConfigurations opens the Run/Debug Configurations dialog with the configuration the
+// title bar runs selected, or nothing selected when it runs Current File, so the user can
+// create one there.
 func (a *App) editRunConfigurations(p *project) {
 	if p == nil {
 		return
 	}
-	a.openToolWindow(itemRun)
+	id := ""
 	if configuration := p.titleConfiguration(); configuration != nil {
-		a.openRunConfigEditor(p, configuration.ID)
+		id = configuration.ID
 	}
+	a.openRunConfigDialog(p, id)
 }
 
 // openToolWindow shows tool window id, leaving it open when it already is.
@@ -126,13 +135,14 @@ func (a *App) titleRun(p *project) {
 	a.titleStart(p, titleActionRun)
 }
 
-// titleDebug is a press on the title bar's Debug button: it opens the Debug window and debugs
-// the chosen configuration, or the current file under the selected adapter.
+// titleDebug is a press on the Debug button, in the title bar or on the stripe the user moved
+// it to: it opens the Debug window and debugs the chosen configuration, or the current file
+// under the selected adapter.
 func (a *App) titleDebug(p *project) {
 	if p == nil {
 		return
 	}
-	a.performed("title.debug", surfaceToolbar)
+	a.performed("title.debug", a.chromeSurface(catalogIndex[itemTitleDebug]))
 	a.openToolWindow(itemDebug)
 	a.titleStart(p, titleActionDebug)
 }
@@ -141,6 +151,11 @@ func (a *App) titleDebug(p *project) {
 // while the configurations are read, and an answer that settles them while they are asked for
 // performs it; otherwise Core decides what the press does now.
 func (a *App) titleStart(p *project, action titleAction) {
+	// A remote workspace's project runs on its host, where Run starts a built-in configuration
+	// (remote_run.go); Debug and the current file's run do not reach it yet.
+	if (action == titleActionDebug || p.runConfigs.currentFile) && a.refuseRemote(p, "title_run") {
+		return
+	}
 	if !p.runConfigs.currentFile {
 		p.runConfigs.pending = action
 		a.loadTitleRunConfigs(p)
@@ -173,14 +188,38 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 		facts.Action = "debug"
 	}
 	configuration := p.titleConfiguration()
+	if p.remote != nil && configuration != nil && !configuration.IsProcess() && !configuration.Unavailable() {
+		// A remote workspace detects no build system and runs no plugin, so only a built-in
+		// configuration starts there; the others say why instead of a missing target.
+		p.runConfigs.pending = titleActionNone
+		a.operationRejected("title_run", "remote_workspace")
+		a.notifyError(i18n.Shared(a.language(), "desktop.run.remote.unsupported"))
+		return
+	}
 	var reference core.RunProviderReference
 	index := -1
 	if configuration != nil {
 		facts.Configuration = &core.TitleConfiguration{Kind: "unsupported"}
 		var ok bool
-		if reference, ok = configuration.BuildReference(); ok {
-			index = p.buildInstanceIndex(reference)
-			facts.Configuration = p.titleConfigurationFacts(index, reference)
+		switch {
+		case configuration.Unavailable():
+			facts.Configuration = &core.TitleConfiguration{Kind: "unavailable"}
+		case configuration.IsProcess():
+			facts.Configuration = &core.TitleConfiguration{Kind: "process"}
+		default:
+			// A kind a plugin declares starts like a built-in run once its build system is
+			// detected, without a model.
+			if key, declared := configuration.RunTypeReference(); declared {
+				facts.Configuration = &core.TitleConfiguration{Kind: "process"}
+				if !p.hasRunTypeInstance(key) {
+					facts.Configuration = &core.TitleConfiguration{Kind: "instanceMissing"}
+				}
+				break
+			}
+			if reference, ok = configuration.BuildReference(); ok {
+				index = p.buildInstanceIndex(reference)
+				facts.Configuration = p.titleConfigurationFacts(index, reference)
+			}
 		}
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, kernelCallTimeout)
@@ -200,6 +239,9 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 		a.loadBuildModel(p, index)
 	case "currentFile":
 		a.performCurrentFileAction(p, action)
+	case "unavailable":
+		a.operationRejected("title_run", "unavailable")
+		a.notifyError(a.runConfigUnavailableText(*configuration))
 	case "unsupported":
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.title.configurationNotStartable", map[string]string{"name": configuration.Name}))
 	case "targetMissing":
@@ -210,10 +252,14 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 		a.operationFailed("title_run", errors.New(failure))
 		a.notifyError(failure)
 	case "run":
-		if _, err := a.startRunConfiguration(p, configuration.ID); errors.Is(err, errBuildBusy) {
-			a.notifyInfo(i18n.Shared(a.language(), "desktop.title.runBusy"))
-		}
+		a.runConfiguration(p, configuration.ID)
 	case "debug":
+		// A run that names a public debug type starts suspended so the registered
+		// adapter can attach. A run that names a native adapter prepares a launch.
+		if run, ok := buildRunDeclaration(p.build.instances[index].System, reference.Run); ok && run.DebugAdapter == "" && run.DebugConfigurationType != "" {
+			a.debugRunConfiguration(p, configuration.ID, run.DebugConfigurationType)
+			return
+		}
 		a.debugProviderTarget(p, index, reference.ProjectID, reference.TargetID, reference.Run)
 	case "notDebuggable":
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.title.notDebuggable", map[string]string{"name": configuration.Name}))
@@ -233,16 +279,6 @@ func (p *project) titleConfigurationFacts(index int, reference core.RunProviderR
 		return &core.TitleConfiguration{Kind: "modelNotLoaded", Failed: &failed}
 	}
 	run, ok := buildRunDeclaration(instance.System, reference.Run)
-	debuggable := ok && run.DebugAdapter != ""
+	debuggable := ok && run.Debuggable()
 	return &core.TitleConfiguration{Kind: "modelLoaded", Debuggable: &debuggable}
-}
-
-// performCurrentFileAction is Run or Debug on Current File. The Debug window starts the open
-// file under its selected adapter; nothing runs the current file outside a configuration.
-func (a *App) performCurrentFileAction(p *project, action titleAction) {
-	if action == titleActionDebug {
-		a.whenDebugAdaptersLoaded(p, func() { a.startDebug(p) })
-		return
-	}
-	a.notifyInfo(i18n.Shared(a.language(), "desktop.title.currentFileNotRunnable"))
 }

@@ -9,10 +9,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -143,12 +145,12 @@ func fixtureWorkspace(t *testing.T) (root, source string) {
 // language server hosts one. It records each connection so a test can see who
 // closed it.
 type adapterServer struct {
-	listener net.Listener
-	root     string
-	mu       sync.Mutex
-	conns    []net.Conn
-	closed   chan struct{}
-	silent   bool
+	listener           net.Listener
+	root               string
+	mu                 sync.Mutex
+	conns              []net.Conn
+	closed             chan struct{}
+	initializeReceived chan struct{}
 }
 
 func serveHostedAdapter(t *testing.T, root string, silent bool) *adapterServer {
@@ -157,7 +159,12 @@ func serveHostedAdapter(t *testing.T, root string, silent bool) *adapterServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &adapterServer{listener: listener, root: root, closed: make(chan struct{}, 4), silent: silent}
+	server := &adapterServer{listener: listener, root: root, closed: make(chan struct{}, 4)}
+	var silentInitialize func()
+	if silent {
+		server.initializeReceived = make(chan struct{})
+		silentInitialize = sync.OnceFunc(func() { close(server.initializeReceived) })
+	}
 	t.Cleanup(func() {
 		_ = listener.Close()
 		server.mu.Lock()
@@ -178,16 +185,7 @@ func serveHostedAdapter(t *testing.T, root string, silent bool) *adapterServer {
 			go func() {
 				defer func() { server.closed <- struct{}{} }()
 				defer conn.Close()
-				if server.silent {
-					// Accepts and says nothing: the adapter that never answers initialize.
-					buffer := make([]byte, 4096)
-					for {
-						if _, err := conn.Read(buffer); err != nil {
-							return
-						}
-					}
-				}
-				serveFixtureAdapter(conn, conn, root)
+				serveFixtureAdapter(conn, conn, root, silentInitialize)
 			}()
 		}
 	}()
@@ -348,12 +346,33 @@ func TestDebugTCPEndpointFailureIsShownAndStartsNothing(t *testing.T) {
 	}
 }
 
+// TestDebugHostedAdapterInSafeModeStartsNothing: an adapter hosted in a language server that
+// runs project code is that server's launch, so safe mode refuses it before the server is
+// asked for a port, and says why in the user's language rather than in Core's words (#2208).
+func TestDebugHostedAdapterInSafeModeStartsNothing(t *testing.T) {
+	h := debugPluginHarness(t, "dev.lithe.test.debug-hosted", debugHostedManifest, false)
+	root, _ := fixtureWorkspace(t)
+	var asked atomic.Bool
+	h.app.debugHostedPort = func(context.Context, *project, debugAdapter) (int, error) {
+		asked.Store(true)
+		return 0, errors.New("the port was asked for")
+	}
+	p := openHostedPanel(t, h, root)
+	h.app.applyProjectTrust(p, false)
+	h.settle()
+	h.clickNamed(h.app.text.Debug.Start)
+	awaitStateWithin(t, h, 20*time.Second, "the failure", func() bool { return p.debug.failure != "" })
+	if want := i18n.Shared(h.app.language(), "desktop.trust.launchSafeMode"); p.debug.failure != want || p.debug.activeSession() != nil || asked.Load() {
+		t.Fatalf("failure = %q, session = %v, port asked = %v; want %q and nothing started", p.debug.failure, p.debug.activeSession(), asked.Load(), want)
+	}
+}
+
 func TestDebugTCPAdapterThatNeverInitializesTimesOut(t *testing.T) {
 	h := debugPluginHarness(t, "dev.lithe.test.debug-hosted", debugHostedManifest, false)
 	root, _ := fixtureWorkspace(t)
 	server := serveHostedAdapter(t, root, true)
 	h.app.debugHostedPort = func(context.Context, *project, debugAdapter) (int, error) { return server.port(), nil }
-	h.app.debugInitializeWindow = 300 * time.Millisecond
+	h.app.debugInitializeTrigger = server.initializeReceived
 	p := openHostedPanel(t, h, root)
 	h.clickNamed(h.app.text.Debug.Start)
 	awaitStateWithin(t, h, 20*time.Second, "the timeout", func() bool { return p.debug.failure != "" })
@@ -500,5 +519,40 @@ func TestSteppingAdaptersListsDeclaredDefaults(t *testing.T) {
 	if len(adapters) != 1 || adapters[0].ID != "hosted-dap" || adapters[0].Name != "Hosted DAP" ||
 		!adapters[0].Defaults.SkipSynthetics || len(adapters[0].Defaults.ClassNameFilters) != 1 {
 		t.Fatalf("adapters = %+v", adapters)
+	}
+}
+
+// A language server can register workspace/executeCommand after it is ready, as JDT LS does,
+// and Core refuses the command until then. The debug port is asked for only once the server
+// offers the feature, and a server that never offers it ends the wait with a reason.
+func TestHostedDebugWaitsForTheServerToOfferCommands(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	server := &pluginServer{features: map[string]bool{featureDocumentSymbols: true}}
+	done := make(chan error, 1)
+	go func() {
+		done <- h.app.waitPluginServerFeature(context.Background(), server, featureExecuteCommand, time.Minute)
+	}()
+	for range 4 {
+		h.settle()
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the wait ended before the server offered commands: %v", err)
+	default:
+	}
+	// Core's featuresChanged event after the server registered its commands.
+	h.app.post(func(*App) {
+		server.features = map[string]bool{featureDocumentSymbols: true, featureExecuteCommand: true}
+	})
+	if err := awaitValueWithin(t, h, 30*time.Second, done, "the wait after the registration"); err != nil {
+		t.Fatalf("the wait failed after the server offered commands: %v", err)
+	}
+
+	never := &pluginServer{}
+	go func() {
+		done <- h.app.waitPluginServerFeature(context.Background(), never, featureExecuteCommand, 200*time.Millisecond)
+	}()
+	if err := awaitValueWithin(t, h, 30*time.Second, done, "the bounded wait"); !errors.Is(err, errPluginServerFeatureMissing) {
+		t.Fatalf("the wait on a server without commands = %v, want errPluginServerFeatureMissing", err)
 	}
 }

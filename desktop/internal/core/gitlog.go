@@ -54,6 +54,13 @@ type GitHistoryPage struct {
 	// NextCursor continues the walk with GitHistoryPage; empty when the page reaches the end.
 	NextCursor string `json:"nextCursor,omitempty"`
 	HasMore    bool   `json:"hasMore"`
+	// ResumeToken lets Core verify the loaded prefix if NextCursor expires.
+	ResumeToken string `json:"resumeToken,omitempty"`
+	// HistoryChanged tells the caller to reload its view instead of appending this page.
+	HistoryChanged bool `json:"historyChanged,omitempty"`
+	// LimitReached says the walk stopped at the most commits its first page asked for while
+	// the history goes on; HasMore is then false.
+	LimitReached bool `json:"limitReached,omitempty"`
 }
 
 // GitCommitFile is one path a commit changed.
@@ -85,6 +92,10 @@ type gitHistoryPageRequest struct {
 	Order     string `json:"order"`
 	Cursor    string `json:"cursor,omitempty"`
 	Limit     int    `json:"limit"`
+	// MaxCommits is the most commits the walk reads in all; zero leaves it to the kernel.
+	MaxCommits  int    `json:"maxCommits,omitempty"`
+	TrackResume bool   `json:"trackResume,omitempty"`
+	ResumeToken string `json:"resumeToken,omitempty"`
 }
 
 type gitCursorRequest struct {
@@ -119,12 +130,20 @@ func (c *Client) GitReferences(ctx context.Context, root string) (GitReferences,
 // The walk starts at reference, a full or short reference name, or at every reference
 // when reference is empty. A non-empty cursor continues the walk of an earlier page and
 // must be asked with the same reference; the kernel drops a cursor that was idle for two
-// minutes and keeps at most eight, so a stale cursor fails and the history is reloaded.
+// minutes and keeps at most eight. To opt in to recovery, supply one resumeToken:
+// empty on the first request, then the token returned with the current cursor.
 // A walk that is not continued to its end should be released with CloseGitHistoryCursor.
 //
+// maxCommits, 1 to 100,000, is the most commits the walk reads in all, fixed by its first
+// page; zero is the kernel's 5,000 on a first page and the walk's own bound on a later one.
+// The page that stops at the bound while the history goes on says LimitReached.
+//
 // GitHistoryPage starts git and blocks; call it from a background goroutine.
-func (c *Client) GitHistoryPage(ctx context.Context, root, reference, cursor string, limit int) (GitHistoryPage, error) {
-	request := gitHistoryPageRequest{Root: root, Reference: reference, Order: "date", Cursor: cursor, Limit: limit}
+func (c *Client) GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (GitHistoryPage, error) {
+	request := gitHistoryPageRequest{Root: root, Reference: reference, Order: "date", Cursor: cursor, Limit: limit, MaxCommits: maxCommits}
+	if len(resumeToken) != 0 {
+		request.TrackResume, request.ResumeToken = cursor == "", resumeToken[0]
+	}
 	var page GitHistoryPage
 	if err := c.Execute(ctx, "git.historyPage", request, &page); err != nil {
 		return GitHistoryPage{}, err
@@ -191,6 +210,10 @@ type GraphRequest struct {
 	// CurrentBranch is the branch whose commits get the current-branch background, empty
 	// for none.
 	CurrentBranch string `json:"currentBranch,omitempty"`
+	// CheckedOutHeads gives the current-branch background to the commits of every checked-out
+	// branch instead, for a list that merges several repositories: each repository's own
+	// current branch. It cannot be combined with CurrentBranch.
+	CheckedOutHeads bool `json:"-"`
 }
 
 type graphRequestWire struct {
@@ -200,6 +223,7 @@ type graphRequestWire struct {
 	VisibleHashes     []string      `json:"visibleHashes"`
 	DisplayMode       string        `json:"displayMode"`
 	CurrentBranch     string        `json:"currentBranch,omitempty"`
+	CheckedOutHeads   bool          `json:"checkedOutHeads,omitempty"`
 }
 
 // GraphEdge is one edge from a row's commit to a parent.
@@ -224,6 +248,7 @@ type GraphLabel struct {
 // AdjacentPosition in the row above (Direction "up") or below ("down").
 type GraphElement struct {
 	ID               string `json:"id"`
+	HoverChain       int    `json:"hoverChain,omitempty"`
 	Position         int    `json:"position"`
 	AdjacentPosition int    `json:"adjacentPosition"`
 	Direction        string `json:"direction"`
@@ -239,6 +264,7 @@ type GraphElement struct {
 // GraphRow is the layout of one visible commit.
 type GraphRow struct {
 	CommitHash    string         `json:"commitHash"`
+	HoverChain    int            `json:"hoverChain,omitempty"`
 	Lane          int            `json:"lane"`
 	LaneCount     int            `json:"laneCount"`
 	ColorID       int32          `json:"colorId"`
@@ -255,7 +281,8 @@ type Graph struct {
 	// visible rows are.
 	RecommendedLaneCount int  `json:"recommendedLaneCount"`
 	HasMissingParents    bool `json:"hasMissingParents"`
-	// CurrentBranchHashes are the commits of the current branch.
+	// CurrentBranchHashes are the commits of the current branch, or of every checked-out branch
+	// for CheckedOutHeads.
 	CurrentBranchHashes []string `json:"currentBranchHashes"`
 }
 
@@ -272,6 +299,7 @@ func (c *Client) GitGraph(ctx context.Context, request GraphRequest) (Graph, err
 		VisibleHashes:     request.VisibleHashes,
 		DisplayMode:       mode,
 		CurrentBranch:     request.CurrentBranch,
+		CheckedOutHeads:   request.CheckedOutHeads,
 	}
 	var graph Graph
 	if err := c.Execute(ctx, "git.graphProjection", wire, &graph); err != nil {
@@ -321,14 +349,22 @@ func (c *Client) GitReferenceTree(ctx context.Context, names []string, prioritiz
 
 // GitChangedFolder is one folder of changed files (git.changedFileGroups): Path from the top
 // of the repository, "" for the top itself, and Files, indices into the grouped paths of the
-// files directly in it, in name order.
+// files directly in it, in name order. Depth and Label are only set by GitChangedFolderTree:
+// how many folder rows the folder's row is under, and what the row shows.
 type GitChangedFolder struct {
 	Path  string `json:"path"`
 	Files []int  `json:"files"`
+	Depth int    `json:"depth,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 type changedFileGroupsRequest struct {
-	Paths []string `json:"paths"`
+	Paths []string               `json:"paths"`
+	Nest  *changedFileGroupsNest `json:"nest,omitempty"`
+}
+
+type changedFileGroupsNest struct {
+	Compact bool `json:"compact,omitempty"`
 }
 
 type changedFileGroupsResponse struct {
@@ -338,7 +374,19 @@ type changedFileGroupsResponse struct {
 // GitChangedFileGroups groups repository-relative paths by folder, folders and files in the
 // project tree's natural order. It runs no process.
 func (c *Client) GitChangedFileGroups(ctx context.Context, paths []string) ([]GitChangedFolder, error) {
-	request := changedFileGroupsRequest{Paths: nonNil(paths)}
+	return c.changedFileGroups(ctx, changedFileGroupsRequest{Paths: nonNil(paths)})
+}
+
+// GitChangedFolderTree groups paths as GitChangedFileGroups does and lists them as the folder
+// tree a folder view shows: the folders above them without files of their own come too, in the
+// same order, each with its Depth and Label. With compact, a folder other than the top that
+// holds no file and one folder shares that folder's row, whose Label joins the chain's names
+// with "/". It runs no process.
+func (c *Client) GitChangedFolderTree(ctx context.Context, paths []string, compact bool) ([]GitChangedFolder, error) {
+	return c.changedFileGroups(ctx, changedFileGroupsRequest{Paths: nonNil(paths), Nest: &changedFileGroupsNest{Compact: compact}})
+}
+
+func (c *Client) changedFileGroups(ctx context.Context, request changedFileGroupsRequest) ([]GitChangedFolder, error) {
 	var response changedFileGroupsResponse
 	if err := c.Execute(ctx, "git.changedFileGroups", request, &response); err != nil {
 		return nil, err

@@ -15,6 +15,7 @@ type BuildInstance struct {
 	Root              string                     `json:"root"`
 	Markers           []string                   `json:"markers"`
 	ModelSource       string                     `json:"modelSource"`
+	Linked            bool                       `json:"linked,omitempty"`
 	Options           map[string]json.RawMessage `json:"options"`
 	DroppedOptions    []string                   `json:"droppedOptions"`
 	OptionFingerprint string                     `json:"optionFingerprint"`
@@ -35,12 +36,30 @@ type BuildShadowed struct {
 	By            string `json:"by"`
 }
 
+// BuildPluginIgnoredPaths names the plugin defaults that apply to one build system.
+type BuildPluginIgnoredPaths struct {
+	PluginID      string   `json:"pluginID"`
+	BuildSystemID string   `json:"buildSystemID"`
+	DisplayName   string   `json:"displayName"`
+	Patterns      []string `json:"patterns"`
+}
+
+// BuildSystemSummary describes one winning enabled build system and the marker file names it recognizes.
+type BuildSystemSummary struct {
+	PluginID      string   `json:"pluginID"`
+	BuildSystemID string   `json:"buildSystemID"`
+	DisplayName   string   `json:"displayName"`
+	Markers       []string `json:"markers"`
+}
+
 // BuildDetection is Core's complete answer to build.detect. Invalid manifests
 // are reported per entry rather than failing the whole detection.
 type BuildDetection struct {
-	Instances []BuildInstance           `json:"instances"`
-	Rejected  []BuildDetectionRejection `json:"rejected"`
-	Shadowed  []BuildShadowed           `json:"shadowed"`
+	PluginIgnoredPaths []BuildPluginIgnoredPaths `json:"pluginIgnoredPaths"`
+	Instances          []BuildInstance           `json:"instances"`
+	Systems            []BuildSystemSummary      `json:"systems"`
+	Rejected           []BuildDetectionRejection `json:"rejected"`
+	Shadowed           []BuildShadowed           `json:"shadowed"`
 }
 
 // BuildSelection is one project, target, or model task selected from a decoded
@@ -70,9 +89,9 @@ type BuildExecutableCandidate struct {
 // BuildRuntimeRequirement is a runtime the build tool needs, with the probe
 // Core expects the host to run when it must check the version.
 type BuildRuntimeRequirement struct {
+	PathVariable   string                     `json:"pathVariable,omitempty"`
 	ID             string                     `json:"id"`
 	DisplayName    string                     `json:"displayName"`
-	HostManaged    bool                       `json:"hostManaged"`
 	MinimumVersion string                     `json:"minimumVersion,omitempty"`
 	Executables    []BuildExecutableCandidate `json:"executables"`
 	Version        *BuildVersionProbe         `json:"version,omitempty"`
@@ -123,9 +142,20 @@ type BuildPlanRequest struct {
 	Refresh                 bool                       `json:"refresh,omitempty"`
 	Tool                    *BuildTool                 `json:"tool,omitempty"`
 	WorkspaceRoot           string                     `json:"workspaceRoot,omitempty"`
-	// LaunchOptions are a run configuration's choices (buildProviders 10).
+	// OptionOverrides are the saved per-run build options, layered by Core.
+	OptionOverrides map[string]json.RawMessage `json:"optionOverrides,omitempty"`
+	// LaunchOptions are a run configuration's choices.
 	LaunchOptions *RunLaunchOptions `json:"launchOptions,omitempty"`
+	// File is the workspace-relative source file build.runEntrypointsPlan asks about.
+	File string `json:"file,omitempty"`
+	// ProjectCodeAllowed is the workspace's trust; without it Core refuses a plan that runs
+	// project code with BuildUntrustedWorkspace.
+	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
 }
+
+// BuildUntrustedWorkspace is the code Core refuses a plan with when it would run project
+// code in a workspace the user has not trusted.
+const BuildUntrustedWorkspace = "plugin.build.untrustedWorkspace"
 
 // BuildProviderRequest is the typed request a provider-backed plan names.
 type BuildProviderRequest struct {
@@ -199,21 +229,41 @@ type BuildTask struct {
 // BuildModel is the normalized model build.decodeModel returns. Run entries
 // are command entries only; a provider run is prepared on demand.
 type BuildModel struct {
-	Projects     []BuildProject      `json:"projects"`
-	Targets      []BuildTarget       `json:"targets"`
-	Tasks        []BuildTask         `json:"tasks"`
-	ContentRoots []json.RawMessage   `json:"contentRoots"`
-	OptionValues map[string][]string `json:"optionValues"`
-	Run          []BuildRunEntry     `json:"run"`
+	Projects              []BuildProject             `json:"projects"`
+	Targets               []BuildTarget              `json:"targets"`
+	Tasks                 []BuildTask                `json:"tasks"`
+	ContentRoots          []json.RawMessage          `json:"contentRoots"`
+	OptionValues          map[string][]string        `json:"optionValues"`
+	OptionDefaults        map[string][]string        `json:"optionDefaults,omitempty"`
+	OptionExcludePrefixes map[string]string          `json:"optionExcludePrefixes,omitempty"`
+	OptionSelection       *BuildModelOptionSelection `json:"optionSelection,omitempty"`
+	Run                   []BuildRunEntry            `json:"run"`
 }
 
-// BuildRunEntry is a command Run entry Core derived from a decoded model: one
-// command run declaration applied to a model target or task, with its command
-// line expanded at the options the model was read with. Provider runs have no
-// entry; they are prepared on demand.
+// BuildModelOptionSelection contains choices observed by the tool for one build configuration.
+type BuildModelOptionSelection struct {
+	Fingerprint       string              `json:"fingerprint"`
+	ActiveChoices     map[string][]string `json:"activeChoices"`
+	InvocationChoices map[string][]string `json:"invocationChoices,omitempty"`
+}
+
+// RunTypeReference identifies a declared run configuration type together with
+// its field values, as emitted by build.decodeModel (`runConfigurationTypes` 0)
+// and stored under `extensions.build` on `build.run-type` configurations.
+type RunTypeReference struct {
+	PluginID      string                     `json:"pluginID"`
+	BuildSystemID string                     `json:"buildSystemID"`
+	Type          string                     `json:"type"`
+	Values        map[string]json.RawMessage `json:"values,omitempty"`
+}
+
+// BuildRunEntry is a Run entry Core derived from a decoded model: either a
+// command entry with expanded Arguments, or a generated `build.run-type` entry
+// carrying RunType. Provider runs have no entry; they are prepared on demand.
 type BuildRunEntry struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Provider  string `json:"provider,omitempty"`
 	Execution string `json:"execution"`
 	// Arguments follow the build tool, which the host resolves as for a task.
 	Arguments []string `json:"args"`
@@ -221,6 +271,8 @@ type BuildRunEntry struct {
 	WorkingDirectory string               `json:"cwd"`
 	Environment      map[string]string    `json:"env"`
 	BuildSystem      BuildRunEntryBinding `json:"buildSystem"`
+	// RunType is populated when a run declaration targets a runConfigurationType.
+	RunType *RunTypeReference `json:"runType,omitempty"`
 }
 
 // BuildRunEntryBinding names the model item a Run entry was derived from:
@@ -244,6 +296,7 @@ type BuildLaunch struct {
 	Arguments        []string          `json:"arguments"`
 	WorkingDirectory string            `json:"workingDirectory"`
 	Environment      map[string]string `json:"environment"`
+	OutputEncoding   string            `json:"outputEncoding,omitempty"`
 }
 
 // BuildDecodeRunRequest validates the raw result of lithe/build/prepareRun.
@@ -270,11 +323,16 @@ type buildOutcome struct {
 	// Dependencies is the answer of build.decodeDependencies.
 	Dependencies *BuildDependencyTree `json:"dependencies"`
 	// Storage and Edit answer build.resolveStoredOptions and build.editStoredOption; build.editIgnoredPaths
-	// decodes its own edit.
-	Storage *BuildStoredOptions `json:"storage"`
-	Edit    *BuildOptionEdit    `json:"edit"`
+	// decodes its own edit, and Options answers build.resolveOptions.
+	Storage *BuildStoredOptions   `json:"storage"`
+	Edit    *BuildOptionEdit      `json:"edit"`
+	Options *BuildResolvedOptions `json:"options"`
 	// Discovery answers build.decodeTestDiscovery.
 	Discovery *BuildTestDiscovery `json:"discovery"`
+	// Tree answers build.modelTree.
+	Tree *BuildModelTree `json:"tree"`
+	// Entrypoints answers build.decodeRunEntrypoints.
+	Entrypoints *BuildRunEntrypoints `json:"entrypoints"`
 }
 
 func (o buildOutcome) failure(command string) error {
@@ -314,7 +372,8 @@ func (c *Client) DetectBuildSystemsWithOptions(ctx context.Context, workspaceRoo
 		InstanceDefaults map[string]map[string]json.RawMessage            `json:"instanceDefaults,omitempty"`
 		EmptySelections  map[string]map[string][]string                   `json:"emptySelections,omitempty"`
 		IgnoredPaths     []string                                         `json:"ignoredPaths"`
-	}{workspaceRoot, plugins, options.Options, options.InstanceOptions, options.InstanceDefaults, options.EmptySelections, options.IgnoredPaths}, &result); err != nil {
+		LinkedRoots      map[string][]string                              `json:"linkedRoots,omitempty"`
+	}{workspaceRoot, plugins, options.Options, options.InstanceOptions, options.InstanceDefaults, options.EmptySelections, options.IgnoredPaths, options.LinkedRoots}, &result); err != nil {
 		return BuildDetection{}, err
 	}
 	if err := result.failure(command); err != nil {
@@ -324,6 +383,39 @@ func (c *Client) DetectBuildSystemsWithOptions(ctx context.Context, workspaceRoo
 		return BuildDetection{}, newParseError(command, "build.detect returned no detection", "")
 	}
 	return *result.Detection, nil
+}
+
+// BuildOptionPlugin is one enabled build plugin of a build.localizeOptions request: its manifest and, once
+// read, the translation files Core named, by package-relative path.
+type BuildOptionPlugin struct {
+	Manifest      json.RawMessage   `json:"manifest"`
+	Localizations map[string]string `json:"localizations,omitempty"`
+}
+
+// BuildOptionTexts is Core's answer to build.localizeOptions: one manifest per plugin, in request order, with
+// the option text translated when a file applied, and one translation report per plugin that declares a build
+// option.
+type BuildOptionTexts struct {
+	Manifests     []json.RawMessage     `json:"manifests"`
+	Localizations []RunTypeLocalization `json:"localizations"`
+}
+
+// LocalizeBuildOptions asks Core for the build plugins' manifests with their option text in language. Sent
+// without localizations, the reports name the files to read; sent again with them, the manifests are
+// translated.
+func (c *Client) LocalizeBuildOptions(ctx context.Context, language string, plugins []BuildOptionPlugin) (BuildOptionTexts, error) {
+	const command = "build.localizeOptions"
+	var result BuildOptionTexts
+	if err := c.Execute(ctx, command, struct {
+		Language string              `json:"language,omitempty"`
+		Plugins  []BuildOptionPlugin `json:"plugins"`
+	}{language, plugins}, &result); err != nil {
+		return BuildOptionTexts{}, err
+	}
+	if len(result.Manifests) != len(plugins) {
+		return BuildOptionTexts{}, newParseError(command, "build.localizeOptions returned a manifest count that does not match the request", "")
+	}
+	return result, nil
 }
 
 // BuildInvocationRequest supplies native facts and the actual global plugin layer.
@@ -426,6 +518,84 @@ func (c *Client) planBuild(ctx context.Context, command string, manifest json.Ra
 	return *result.Plan, nil
 }
 
+// RunTypeInstance is one detected instance of a build system as
+// `build.runConfigurationPlan` takes it: its workspace-relative root and stored options.
+type RunTypeInstance struct {
+	Root    string                     `json:"root"`
+	Options map[string]json.RawMessage `json:"options,omitempty"`
+}
+
+// RunConfigurationPlanRequest asks for the launch of saved configuration
+// ConfigurationID of a kind the build system declares. Core runs it with the
+// instance whose root holds the configuration's working directory.
+type RunConfigurationPlanRequest struct {
+	ConfigurationID         string            `json:"configurationId"`
+	Instances               []RunTypeInstance `json:"instances"`
+	PluginDirectory         string            `json:"pluginDirectory,omitempty"`
+	WorkspaceStateDirectory string            `json:"workspaceStateDirectory,omitempty"`
+	// ProjectCodeAllowed is the workspace's trust, as in BuildPlanRequest.
+	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
+}
+
+// PlanRunConfiguration plans a saved configuration of a plugin-declared run kind
+// (`build.runConfigurationPlan`): the command plan of the chosen instance, whose
+// Root names it, with the configuration's environment already in Environment.
+func (c *Client) PlanRunConfiguration(ctx context.Context, manifest json.RawMessage, buildSystemID, workspaceRoot string, request RunConfigurationPlanRequest) (BuildPlan, error) {
+	const command = "build.runConfigurationPlan"
+	var result buildOutcome
+	if err := c.Execute(ctx, command, struct {
+		Manifest      json.RawMessage             `json:"manifest"`
+		BuildSystemID string                      `json:"buildSystemID"`
+		WorkspaceRoot string                      `json:"workspaceRoot"`
+		Request       RunConfigurationPlanRequest `json:"request"`
+	}{manifest, buildSystemID, workspaceRoot, request}, &result); err != nil {
+		return BuildPlan{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildPlan{}, err
+	}
+	if result.Plan == nil {
+		return BuildPlan{}, newParseError(command, "run configuration plan returned no plan", "")
+	}
+	return *result.Plan, nil
+}
+
+// BeforeLaunchTaskPlanRequest asks for the command of a plugin task step, with
+// Task and WorkingDirectory as `runConfig.beforeLaunch` returned the step. Core
+// runs it with the instance whose root holds the working directory.
+type BeforeLaunchTaskPlanRequest struct {
+	Task                    RunTaskReference  `json:"task"`
+	WorkingDirectory        string            `json:"workingDirectory"`
+	Instances               []RunTypeInstance `json:"instances"`
+	PluginDirectory         string            `json:"pluginDirectory,omitempty"`
+	WorkspaceStateDirectory string            `json:"workspaceStateDirectory,omitempty"`
+	// ProjectCodeAllowed is the workspace's trust, as in BuildPlanRequest.
+	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
+}
+
+// PlanBeforeLaunchTask plans a task step of a Before Launch list
+// (`build.beforeLaunchTaskPlan`): the command plan of the chosen instance, whose
+// Root names it, run to completion at the step's working directory.
+func (c *Client) PlanBeforeLaunchTask(ctx context.Context, manifest json.RawMessage, buildSystemID, workspaceRoot string, request BeforeLaunchTaskPlanRequest) (BuildPlan, error) {
+	const command = "build.beforeLaunchTaskPlan"
+	var result buildOutcome
+	if err := c.Execute(ctx, command, struct {
+		Manifest      json.RawMessage             `json:"manifest"`
+		BuildSystemID string                      `json:"buildSystemID"`
+		WorkspaceRoot string                      `json:"workspaceRoot"`
+		Request       BeforeLaunchTaskPlanRequest `json:"request"`
+	}{manifest, buildSystemID, workspaceRoot, request}, &result); err != nil {
+		return BuildPlan{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildPlan{}, err
+	}
+	if result.Plan == nil {
+		return BuildPlan{}, newParseError(command, "before-launch task plan returned no plan", "")
+	}
+	return *result.Plan, nil
+}
+
 // DecodeBuildModel turns static/command output or a provider result into the
 // normalized model.
 func (c *Client) DecodeBuildModel(ctx context.Context, manifest json.RawMessage, buildSystemID string, request BuildDecodeModelRequest) (BuildModel, error) {
@@ -445,6 +615,96 @@ func (c *Client) DecodeBuildModel(ctx context.Context, manifest json.RawMessage,
 		return BuildModel{}, newParseError(command, "build model returned no model", "")
 	}
 	return *result.Model, nil
+}
+
+// BuildModelTreeRequest asks for the tree of one loaded model (build.modelTree): its projects
+// nested by parent, each with its tasks in folders, its dependencies and its targets. Query
+// narrows the tree to the nodes it matches; GroupHeadings labels the folder of each task group
+// in the user's language, and the query matches those labels too.
+type BuildModelTreeRequest struct {
+	Model         BuildModelTreeInput        `json:"model"`
+	Options       map[string]json.RawMessage `json:"options,omitempty"`
+	Query         string                     `json:"query,omitempty"`
+	GroupHeadings map[string]string          `json:"groupHeadings,omitempty"`
+}
+
+// BuildModelTreeInput is the part of a decoded model the tree reads.
+type BuildModelTreeInput struct {
+	Projects              []BuildProject             `json:"projects"`
+	Targets               []BuildTarget              `json:"targets"`
+	Tasks                 []BuildTask                `json:"tasks"`
+	OptionValues          map[string][]string        `json:"optionValues,omitempty"`
+	OptionDefaults        map[string][]string        `json:"optionDefaults,omitempty"`
+	OptionExcludePrefixes map[string]string          `json:"optionExcludePrefixes,omitempty"`
+	OptionSelection       *BuildModelOptionSelection `json:"optionSelection,omitempty"`
+}
+
+// BuildModelTree is the Build tool window's tree of one instance. Project is the instance's
+// only root project, whose contents Nodes holds beside the instance's own; with several root
+// projects or none it is nil and Nodes holds the instance's nodes, then the root projects.
+// Truncated says Core cut a tree too large to show whole.
+type BuildModelTree struct {
+	Project   *BuildTreeNode  `json:"project"`
+	Nodes     []BuildTreeNode `json:"nodes"`
+	Truncated bool            `json:"truncated"`
+}
+
+// The kinds of a BuildTreeNode.
+const (
+	BuildTreeOption       = "option"
+	BuildTreeOptionChoice = "optionChoice"
+	BuildTreeProject      = "project"
+	BuildTreeFolder       = "folder"
+	BuildTreeTask         = "task"
+	BuildTreeTargets      = "targets"
+	BuildTreeTarget       = "target"
+	BuildTreeDependencies = "dependencies"
+	BuildTreeTests        = "tests"
+)
+
+// BuildTreeNode is one node of a BuildModelTree. Key is unique in the instance and stable
+// across reloads and filters. ProjectID and TargetID are what a task runs on, empty for the
+// whole instance; TaskID is a declared or a model task. OptionID and OptionValue name the
+// option and choice an option or optionChoice node shows, with Checked and DefaultActive on
+// each choice. Group names the task group a folder stands for, empty for a category folder.
+// Matched marks a node the query matches itself. Targets, dependencies and tests nodes have no
+// label: the host names them.
+type BuildTreeNode struct {
+	Kind          string          `json:"kind"`
+	Key           string          `json:"key"`
+	Label         string          `json:"label"`
+	Detail        string          `json:"detail"`
+	Tooltip       string          `json:"tooltip"`
+	Group         string          `json:"group"`
+	ProjectID     string          `json:"projectID"`
+	TargetID      string          `json:"targetID"`
+	TaskID        string          `json:"taskID"`
+	OptionID      string          `json:"optionID"`
+	OptionValue   string          `json:"optionValue"`
+	Checked       bool            `json:"checked"`
+	DefaultActive bool            `json:"defaultActive"`
+	Matched       bool            `json:"matched"`
+	Children      []BuildTreeNode `json:"children"`
+}
+
+// BuildModelTree lays out the tree of one loaded model for the Build tool window.
+func (c *Client) BuildModelTree(ctx context.Context, manifest json.RawMessage, buildSystemID string, request BuildModelTreeRequest) (BuildModelTree, error) {
+	const command = "build.modelTree"
+	var result buildOutcome
+	if err := c.Execute(ctx, command, struct {
+		Manifest      json.RawMessage       `json:"manifest"`
+		BuildSystemID string                `json:"buildSystemID"`
+		Request       BuildModelTreeRequest `json:"request"`
+	}{manifest, buildSystemID, request}, &result); err != nil {
+		return BuildModelTree{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildModelTree{}, err
+	}
+	if result.Tree == nil {
+		return BuildModelTree{}, newParseError(command, "build model tree returned no tree", "")
+	}
+	return *result.Tree, nil
 }
 
 // BuildDecodeDebugRequest validates the raw result of a provider's debug preparation. Run is

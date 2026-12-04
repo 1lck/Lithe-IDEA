@@ -16,6 +16,10 @@ func (a *App) openChange(p *project, change core.GitChange, surface actionSurfac
 		a.openUntracked(p, change.Path)
 		return
 	}
+	if files := p.commitDiffFiles(change); files != nil {
+		a.openWorkingDiff(p, p.git.repositoryRoot(p.root), change, files, true, surface)
+		return
+	}
 	a.openDiff(p, change, surface)
 }
 
@@ -24,7 +28,7 @@ func (a *App) openChange(p *project, change core.GitChange, surface actionSurfac
 func (a *App) changeMenuItems(c ui.C, p *project, change core.GitChange) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 320)
-		if sel := p.selectedChanges(); len(sel) > 1 && p.lists.selected[change.Path] && !p.lists.hidden {
+		if sel := p.selectedChanges(); len(sel) > 1 && p.lists.marked[change.Path] && !p.lists.hidden {
 			a.changeListBatchMenu(c, p, sel, menu)
 			return
 		}
@@ -47,7 +51,7 @@ func (a *App) changeMenuItems(c ui.C, p *project, change core.GitChange) func(*u
 				c.After(func() { a.openUntracked(p, change.Path) })
 			}
 		} else if menu.Item(i18n.Shared(lang, "git.showDiff")).Clicked() {
-			c.After(func() { a.openDiff(p, change, surfaceContextMenu) })
+			c.After(func() { a.openChange(p, change, surfaceContextMenu) })
 		}
 		tracked := !change.Untracked && change.Status != "??" && !strings.HasSuffix(change.Status, "A") && !strings.HasPrefix(change.Status, "A")
 		if !folder && tracked && menu.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
@@ -81,7 +85,8 @@ func (a *App) changeMenuItems(c ui.C, p *project, change core.GitChange) func(*u
 			c.After(func() { a.openTreeRemoval(p, []string{rel}) })
 		}
 		menu.Separator()
-		if !deleted && menu.Item(revealLabel(lang)).Clicked() {
+		// The placeholder path of a remote workspace's file is nothing the file manager can show.
+		if !deleted && p.remote == nil && menu.Item(revealLabel(lang)).Clicked() {
 			c.After(func() {
 				a.performed("git.change.reveal", surfaceContextMenu)
 				a.revealPath(full)

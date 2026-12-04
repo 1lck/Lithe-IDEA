@@ -44,12 +44,6 @@ func Parse(path string) (Location, bool) {
 	return Location{}, false
 }
 
-// IsWSL reports that path is in a WSL form.
-func IsWSL(path string) bool {
-	_, ok := Parse(path)
-	return ok
-}
-
 // location validates the distribution name and cleans the Linux path.
 func location(distro, linux string) (Location, bool) {
 	distro = strings.TrimSpace(distro)
@@ -77,11 +71,6 @@ func cleanLinux(linux string) string {
 		return "/"
 	}
 	return "/" + strings.Join(parts, "/")
-}
-
-// WSLURI is the wsl:// form of the location.
-func (l Location) WSLURI() string {
-	return Scheme + l.Distro + l.Linux
 }
 
 // UNC is the \\wsl.localhost form of the location, which Windows opens for the distribution.

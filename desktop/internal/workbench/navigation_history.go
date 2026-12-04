@@ -3,10 +3,10 @@ package workbench
 import (
 	"context"
 	"os"
+	"path/filepath"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/gfx"
 )
 
 // Back and forward through the places the caret jumped from.
@@ -93,7 +93,9 @@ func (a *App) stepNavigation(p *project, forward bool) {
 		return
 	}
 	// A destination that no longer exists keeps the history as it was, so the entry is not lost.
-	if _, err := os.Stat(destination.Document); err != nil {
+	// A remote workspace's file is on the host, not at its placeholder path: opening it reads the
+	// host and tells the user when the file is gone.
+	if _, err := os.Stat(destination.Document); err != nil && p.remote == nil {
 		a.operationRejected("editor_navigation_history", "destination_unavailable")
 		a.notifyError(i18n.Shared(a.language(), "desktop.navigation.historyUnavailable"))
 		return
@@ -104,7 +106,8 @@ func (a *App) stepNavigation(p *project, forward bool) {
 
 // openStepDestination opens a history destination without recording it as a jump.
 func (a *App) openStepDestination(p *project, destination core.NavigationLocation) {
-	if d := p.docs.byPath(destination.Document); d != nil {
+	path := filepath.Clean(destination.Document)
+	if d := p.docs.byPath(path); d != nil {
 		a.selectDocument(p, d.id)
 		d.view.GoToNavigation(destination.Line, destination.Column, false)
 		return
@@ -112,23 +115,6 @@ func (a *App) openStepDestination(p *project, destination core.NavigationLocatio
 	if p.docs.locations == nil {
 		p.docs.locations = make(map[string]documentLocation)
 	}
-	p.docs.locations[destination.Document] = documentLocation{line: destination.Line + 1, column: destination.Column, columnSet: true}
-	a.openFile(p, destination.Document)
-}
-
-// navigationHistoryShortcut handles Control-Alt-Left and Control-Alt-Right, the chords of the
-// previous clients on both platforms.
-func (a *App) navigationHistoryShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || (event.Key != gfx.KeyLeft && event.Key != gfx.KeyRight) {
-		return gfx.EventResult{}
-	}
-	if event.Modifiers != gfx.ModifierControl|gfx.ModifierAlt {
-		return gfx.EventResult{}
-	}
-	p := a.project
-	if p == nil || a.focusedTerminal(event.Target) != nil {
-		return gfx.EventResult{}
-	}
-	a.stepNavigation(p, event.Key == gfx.KeyRight)
-	return gfx.EventResult{Handled: true, Repaint: true}
+	p.docs.locations[path] = documentLocation{line: destination.Line + 1, column: destination.Column, columnSet: true}
+	a.openFile(p, path)
 }

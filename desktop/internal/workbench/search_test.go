@@ -18,6 +18,8 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
 )
 
 func TestProjectSearchOpensMatchingLine(t *testing.T) {
@@ -48,6 +50,67 @@ func TestProjectSearchOpensMatchingLine(t *testing.T) {
 	}
 }
 
+// Find in Files lists the lines that contain the query, as the IDE's does: file names
+// that contain it are not results, so many of them cannot use up the result cap.
+func TestProjectSearchListsContentLinesWhenManyFileNamesMatch(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.searchView.delay = 0
+	root := t.TempDir()
+	for i := range searchMaxResults + 50 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("handler%03d.go", i)), []byte("package main\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "content.txt"), []byte("first\ncall handler here\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.updateProjectSearch(p, searchQuery{text: "handler"})
+	awaitDocumentState(t, h, func() bool { return !p.search.loading && (p.search.failed || len(p.search.matches) > 0) })
+	if p.search.failed || len(p.search.matches) != 1 {
+		t.Fatalf("got %d results, want only the content line", len(p.search.matches))
+	}
+	match := p.search.matches[0]
+	if match.Kind != "content" || match.Path != "content.txt" || match.Line == nil || *match.Line != 2 {
+		t.Fatalf("result = %+v, want content.txt line 2", match)
+	}
+}
+
+// Find in Files searches every file the editor opens as text: a GBK file, and a CRLF line whose
+// end `$` matches. A result opens at the match, so Core and the editor decode the file alike.
+func TestProjectSearchFindsLinesInEveryFileTheEditorOpens(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.searchView.delay = 0
+	root := t.TempDir()
+	// "中文 gbkNeedle417" in GBK, where U+4E2D is D6 D0 and U+6587 is CE C4.
+	gbk := filepath.Join(root, "gbk.txt")
+	if err := os.WriteFile(gbk, append([]byte{0xD6, 0xD0, 0xCE, 0xC4, ' '}, "gbkNeedle417\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "crlf.txt"), []byte("first\r\ncrlfNeedle417\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.updateProjectSearch(p, searchQuery{text: "Needle417$", regex: true})
+	awaitDocumentState(t, h, func() bool { return !p.search.loading && (p.search.failed || len(p.search.matches) > 0) })
+	found := map[string]core.WorkspaceSearchMatch{}
+	for _, match := range p.search.matches {
+		found[match.Path] = match
+	}
+	crlf, gbkMatch := found["crlf.txt"], found["gbk.txt"]
+	if p.search.failed || len(found) != 2 || crlf.Line == nil || *crlf.Line != 2 || gbkMatch.Line == nil || *gbkMatch.Line != 1 {
+		t.Fatalf("results = %+v, want crlf.txt line 2 and gbk.txt line 1", p.search.matches)
+	}
+	h.app.openSearchResult(p, gbkMatch)
+	awaitDocumentState(t, h, func() bool { return p.docs.byPath(gbk) != nil })
+	// The match starts after the two Han characters, the space and "gbk": 10 UTF-8 bytes.
+	if line, column := p.docs.byPath(gbk).view.Caret(); line != 0 || column != 10 {
+		t.Fatalf("opened at %d:%d, want 0:10 (zero-based, in bytes)", line, column)
+	}
+}
+
 type delayedSearchKernel struct {
 	*testKernel
 	started chan string
@@ -55,12 +118,12 @@ type delayedSearchKernel struct {
 }
 
 func (k *delayedSearchKernel) InvalidateWorkspaceSearch(context.Context, string) error { return nil }
-func (k *delayedSearchKernel) SearchWorkspace(_ context.Context, request core.WorkspaceSearchRequest) ([]core.WorkspaceSearchMatch, error) {
+func (k *delayedSearchKernel) SearchWorkspacePage(_ context.Context, request core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error) {
 	k.started <- request.Query
 	if request.Query == "first" {
 		<-k.release
 	}
-	return []core.WorkspaceSearchMatch{{Path: request.Query}}, nil
+	return core.WorkspaceSearchPage{Matches: []core.WorkspaceSearchMatch{{Path: request.Query}}}, nil
 }
 
 func TestProjectSearchCancelsAndSerializesSupersededQueries(t *testing.T) {
@@ -223,8 +286,8 @@ func (k *cleanupSearchKernel) InvalidateWorkspaceSearch(context.Context, string)
 	k.invalidations.Add(1)
 	return nil
 }
-func (k *cleanupSearchKernel) SearchWorkspace(context.Context, core.WorkspaceSearchRequest) ([]core.WorkspaceSearchMatch, error) {
-	return nil, nil
+func (k *cleanupSearchKernel) SearchWorkspacePage(context.Context, core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error) {
+	return core.WorkspaceSearchPage{}, nil
 }
 
 func TestProjectSearchDropsIndexWhenProjectCloses(t *testing.T) {
@@ -393,10 +456,10 @@ type closeSearchKernel struct {
 	release chan struct{}
 }
 
-func (k *closeSearchKernel) SearchWorkspace(context.Context, core.WorkspaceSearchRequest) ([]core.WorkspaceSearchMatch, error) {
+func (k *closeSearchKernel) SearchWorkspacePage(context.Context, core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error) {
 	close(k.started)
 	<-k.release
-	return nil, nil
+	return core.WorkspaceSearchPage{}, nil
 }
 
 func TestProjectSearchCloseWaitsForInflightIndexBeforeCleanup(t *testing.T) {
@@ -430,7 +493,7 @@ func TestProjectSearchCloseWaitsForInflightIndexBeforeCleanup(t *testing.T) {
 	}
 }
 
-func TestProjectSearchVirtualizesAndDisclosesResultLimit(t *testing.T) {
+func TestProjectSearchVirtualizesLoadedGroups(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
 	h.click(center(h.button(itemFind)))
@@ -441,10 +504,8 @@ func TestProjectSearchVirtualizesAndDisclosesResultLimit(t *testing.T) {
 	for i := range p.search.matches {
 		p.search.matches[i] = core.WorkspaceSearchMatch{Path: fmt.Sprintf("file-%03d.txt", i), Preview: "sample"}
 	}
-	h.app.invalidator.Invalidate()
-	if err := h.driver.Pump(); err != nil {
-		t.Fatal(err)
-	}
+	h.app.projectSearchPresentation(p)
+	h.settle()
 	countRows := func() int {
 		n := 0
 		for _, hit := range h.driver.Snapshot().Hits {
@@ -454,25 +515,37 @@ func TestProjectSearchVirtualizesAndDisclosesResultLimit(t *testing.T) {
 		}
 		return n
 	}
-	if got := countRows(); got < 1 || got > 20 {
-		t.Fatalf("visible rows = %d", got)
+	first, last := h.app.searchView.list.Visible()
+	if got := countRows(); got < 1 || got > last-first+1 || got >= len(p.search.presentation.Rows) {
+		t.Fatalf("visible rows = %d, visible range = %d..%d, total = %d", got, first, last, len(p.search.presentation.Rows))
+	}
+	if _, visible := h.findPageHit("file-199.txt"); visible {
+		t.Fatal("offscreen file heading was painted")
 	}
 	at := center(h.pageHit("file-000.txt").Bounds)
 	if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: 20000, Precise: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := countRows(); got > 20 {
-		t.Fatalf("scrolled rows = %d", got)
+	h.settleChain()
+	first, last = h.app.searchView.list.Visible()
+	if got := countRows(); first == 0 || got < 1 || got > last-first+1 || got >= len(p.search.presentation.Rows) {
+		t.Fatalf("scrolled rows = %d, visible range = %d..%d", got, first, last)
 	}
-	want := i18n.Shared(h.app.language(), "desktop.search.first200")
-	found := false
-	for _, label := range h.driver.Snapshot().Labels {
-		if len(label.Value) > 8 && strings.HasPrefix(want, label.Value) {
-			found = true
-		}
+	if h.shows(i18n.Shared(h.app.language(), "desktop.search.first200")) {
+		t.Fatal("obsolete total cap shown")
 	}
-	if !found {
-		t.Fatal("result limit is not disclosed")
+	// ScrollTo must reveal the first result in the very frame it is requested.
+	// Before this request the first group is virtualized outside the viewport.
+	if _, visible := h.findPageHit("file-000.txt"); visible {
+		t.Fatal("scrolling to the last search results did not hide the first group")
+	}
+	h.app.searchView.list.ScrollTo(0, ui.ListStart)
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if hit, visible := h.findPageHit("file-000.txt"); !visible || hit.Bounds.Height <= 0 {
+		t.Fatal("search results stayed blank at the old scroll offset until another frame")
 	}
 }
 
@@ -575,6 +648,9 @@ func TestProjectSearchF4OpensTheSelectedMatchAndKeepsItsPlace(t *testing.T) {
 		}
 	}
 	labels := map[string]bool{}
+	for _, row := range p.search.presentation.Rows {
+		labels[row.Path] = true
+	}
 	for _, match := range p.search.matches {
 		labels[searchMatchLabel(match)] = true
 	}
@@ -608,19 +684,67 @@ func TestProjectSearchF4OpensTheSelectedMatchAndKeepsItsPlace(t *testing.T) {
 		}
 	}
 
-	focusRow(1)
+	focusRow(3)
 	press(gfx.KeyF4)
 	opensAt(p.search.matches[1], 1)
-	if got := h.app.searchView.list.Selected(); got != 1 {
-		t.Fatalf("the result list selects row %d after F4, want the opened match (1)", got)
+	if got := h.app.searchView.list.Selected(); got != 3 {
+		t.Fatalf("the result list selects row %d after F4, want the opened match (3)", got)
 	}
 
 	h.app.settings.Keymap = h.app.settings.Keymap.With(shortcuts.OpenSelected, []keymap.Chord{chordF7(t)})
-	focusRow(0)
+	focusRow(1)
 	press(gfx.KeyF4)
 	if n := countPerformed(log, "workspace.search.openResult"); n != 1 {
 		t.Fatalf("F4 opened a match while Open Selected File is on F7 (%d opens)", n)
 	}
 	press(gfx.KeyF7)
 	opensAt(p.search.matches[0], 2)
+}
+
+func TestFindInFilesPrefillsAndSelectsSingleLineEditorSelection(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	if err := os.WriteFile(path, []byte("alpha beta\ngamma\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, path)
+	h.settle()
+	d := p.selectedDocument(p.docs.group)
+	if d == nil {
+		t.Fatal("expected active document")
+	}
+
+	// Opening from the stripe can populate query before queryEditor is bound; a later
+	// openFindInFiles without a selection must keep and select that text.
+	h.app.searchView.query.SetText("previous")
+	d.view.SetSelection(0, 0)
+	h.app.openFindInFiles(p, false)
+	if got := h.app.searchView.query.Text(); got != "previous" {
+		t.Fatalf("Find in Files query after stripe text = %q, want %q", got, "previous")
+	}
+	if got, want := h.app.searchView.queryEditor.Selection(), (text.Range{Start: 0, End: len("previous")}); got != want {
+		t.Fatalf("Find in Files query selection = %+v, want %+v", got, want)
+	}
+
+	d.view.SetSelection(0, len("alpha"))
+	h.app.openFindInFiles(p, false)
+	if got := h.app.searchView.query.Text(); got != "alpha" {
+		t.Fatalf("Find in Files query = %q, want %q", got, "alpha")
+	}
+	if got, want := h.app.searchView.queryEditor.Selection(), (text.Range{Start: 0, End: len("alpha")}); got != want {
+		t.Fatalf("Find in Files query selection = %+v, want %+v", got, want)
+	}
+
+	// Multi-line selection keeps the previous query and still selects it.
+	d.view.SetSelection(0, len("alpha beta\ngamma"))
+	h.app.openFindInFiles(p, false)
+	if got := h.app.searchView.query.Text(); got != "alpha" {
+		t.Fatalf("Find in Files query after multi-line selection = %q, want %q", got, "alpha")
+	}
+	if got, want := h.app.searchView.queryEditor.Selection(), (text.Range{Start: 0, End: len("alpha")}); got != want {
+		t.Fatalf("Find in Files query selection after reopen = %+v, want %+v", got, want)
+	}
 }

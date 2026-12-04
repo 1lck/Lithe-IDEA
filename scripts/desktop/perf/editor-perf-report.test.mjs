@@ -11,6 +11,7 @@ import {
   main,
   parseBenchOutput,
   parseBudgets,
+  parseScale,
   parseSizeBytes,
   renderMarkdown,
   validateBudgets,
@@ -18,6 +19,7 @@ import {
 
 const SCRIPT = fileURLToPath(new URL('./editor-perf-report.mjs', import.meta.url));
 const SHIPPED_BUDGETS = new URL('../../../desktop/benchmarks/editor-budgets.json', import.meta.url);
+const SHIPPED_WORKBENCH_BUDGETS = new URL('../../../desktop/benchmarks/workbench-budgets.json', import.meta.url);
 const REFERENCE_CPU = 'Apple M4';
 const OTHER_CPU = 'Intel(R) Xeon(R) Platinum';
 const NOT_JUDGED_CPU = 'not judged: CPU differs from the reference machine';
@@ -220,6 +222,30 @@ test('scaleMax compares each size with the smallest size of the same benchmark',
   assert.deepEqual(rows.get('BenchmarkEditorViewPaint/java/10MiB').findings, ['scale 10.00x vs 100KiB > 1.5x']);
 });
 
+test('parseScale reads a size or a count with its unit', () => {
+  assert.deepEqual(parseScale('BenchmarkEditorViewPaint/go/10MiB'), { value: 10 * 1024 ** 2, unit: 'bytes', label: '10MiB' });
+  assert.deepEqual(parseScale('BenchmarkWorkbenchTreeSelect/click/20000rows'), { value: 20000, unit: 'rows', label: '20000rows' });
+  assert.deepEqual(parseScale('BenchmarkWorkbenchOutputAppend/line/0lines'), { value: 0, unit: 'lines', label: '0lines' });
+  for (const name of ['BenchmarkWorkbenchStartup/welcome', 'BenchmarkX/20000', 'BenchmarkX/20000Rows', 'BenchmarkX/rows']) {
+    assert.equal(parseScale(name), null, name);
+  }
+});
+
+test('scaleMax compares counts of one unit and leaves other units alone', () => {
+  const budgets = budgetsOf({ pattern: '^BenchmarkWorkbenchTreeSelect/', scaleMax: 1.5 });
+  const small = 'BenchmarkWorkbenchTreeSelect/click/1000rows';
+  const large = 'BenchmarkWorkbenchTreeSelect/click/20000rows';
+  const other = 'BenchmarkWorkbenchTreeSelect/click/50files';
+  const candidate = candidateOf(REFERENCE_CPU, { [small]: result(1000), [large]: result(4000), [other]: result(10) });
+
+  const rows = new Map(evaluate(candidate, budgets).map((row) => [row.name, row]));
+
+  assert.equal(rows.get(small).status, 'unjudged');
+  assert.deepEqual(rows.get(large).findings, ['scale 4.00x vs 1000rows > 1.5x']);
+  // The only result counted in files has no smaller sibling of its unit.
+  assert.equal(rows.get(other).status, 'unjudged');
+});
+
 test('scaleMax flags a result that grows with the document', () => {
   const budgets = budgetsOf({ pattern: '^BenchmarkEditorViewPaint/', scaleMax: 1.5 });
   const candidate = candidateOf(REFERENCE_CPU, { [SMALL]: result(1000), [LARGE]: result(2000) });
@@ -388,6 +414,37 @@ test('the shipped budget file is valid and no budget shadows a later one', () =>
   });
   const [paint] = evaluate(candidateOf(REFERENCE_CPU, { [SMALL]: result(1000) }), budgets);
   assert.equal(paint.budget.scaleMax, 1.5);
+});
+
+test('the shipped workbench budget file is valid, unshadowed and covers every scenario', () => {
+  const budgets = parseBudgets(readFileSync(SHIPPED_WORKBENCH_BUDGETS, 'utf8'));
+  const patterns = budgets.budgets.map((budget) => budget.pattern);
+
+  assert.equal(new Set(patterns).size, patterns.length, 'patterns must be unique');
+  budgets.budgets.forEach((budget, index) => {
+    assert.match(budget.pattern, /^\^BenchmarkWorkbench[A-Za-z]+\/([A-Za-z0-9]+\/)?$/);
+    const sample = `${budget.pattern.slice(1)}${budget.pattern.split('/').length > 2 ? '' : 'variant/'}1000rows`;
+    const first = budgets.budgets.findIndex((other) => new RegExp(other.pattern).test(sample));
+    assert.equal(first, index, `${budget.pattern} is shadowed by ${patterns[first]}`);
+  });
+  for (const scenario of ['Startup', 'OpenProject', 'TreeExpand', 'TreeSelect', 'TreeScroll', 'Search', 'OutputAppend', 'OutputScroll', 'AgentStream', 'Type']) {
+    assert.ok(patterns.some((pattern) => pattern.startsWith(`^BenchmarkWorkbench${scenario}/`)), `${scenario} has no budget`);
+  }
+});
+
+test('the command line titles the report as asked', (t) => {
+  const dir = tempDir(t);
+  const budgets = join(dir, 'budgets.json');
+  const candidate = join(dir, 'candidate.txt');
+  writeFileSync(budgets, JSON.stringify(budgetsOf({ pattern: '^BenchmarkWorkbenchTreeSelect/', nsMax: 2000 })));
+  writeFileSync(candidate, benchHeader(REFERENCE_CPU) + benchLine('BenchmarkWorkbenchTreeSelect/click/1000rows', 1000, 0, 0));
+
+  const titled = runCli(['--budgets', budgets, '--title', 'Workbench performance report', candidate]);
+  const untitled = runCli(['--budgets', budgets, candidate]);
+
+  assert.equal(titled.status, 0, titled.stderr);
+  assert.match(titled.stdout, /^# Workbench performance report\n/);
+  assert.match(untitled.stdout, /^# Editor performance report\n/);
 });
 
 test('main returns 2 for a usage error and 0 for help', () => {

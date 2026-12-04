@@ -30,11 +30,42 @@ const outputLinkManifest = `{
 func (h *harness) startRunConsole(root, text string) {
 	h.t.Helper()
 	h.app.applyRunEvent(pluginservice.RunEvent{Type: pluginservice.RunStarted, RunID: "run-test", PluginID: "dev.lithe.test.output-links", Label: "Test run", Workspace: root})
-	chunk, err := newOutputDecoder(h.app.kernel).decode(text)
+	chunk, err := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy()).decode(text)
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	h.app.applyRunOutput("run-test", chunk)
+}
+
+// A wrapping console breaks its lines again only when the revision changed, so every change to
+// what the buffer shows must change it: an open line that grows keeps the row count, and a
+// trim keeps it too once the buffer is full.
+func TestOutputBufferRevisionChangesWithEveryChangeItShows(t *testing.T) {
+	b := newOutputBuffer(2, 1<<20)
+	seen := map[uint64]bool{b.revision: true}
+	step := func(what string, change func()) {
+		t.Helper()
+		change()
+		if seen[b.revision] {
+			t.Fatalf("%s left the revision at %d, which it had before", what, b.revision)
+		}
+		seen[b.revision] = true
+	}
+	step("an open line", func() { b.apply(outputChunk{open: styledLine{text: "par"}}) })
+	step("the open line growing", func() { b.apply(outputChunk{open: styledLine{text: "partial"}}) })
+	step("two finished lines", func() {
+		b.apply(outputChunk{lines: []styledLine{{text: "one"}, {text: "two"}}})
+	})
+	count := b.count()
+	step("a line that pushes the oldest out", func() { b.apply(outputChunk{lines: []styledLine{{text: "three"}}}) })
+	if b.count() != count || b.row(0).text != "two" {
+		t.Fatalf("rows = %d from %q, want %d from \"two\"", b.count(), b.row(0).text, count)
+	}
+	step("sealing the open line", func() {
+		b.apply(outputChunk{open: styledLine{text: "tail"}})
+		b.seal()
+	})
+	step("clearing", b.clear)
 }
 
 func TestOutputSegmentsCutAtStyleAndLinkBoundaries(t *testing.T) {
@@ -137,5 +168,35 @@ func TestOutputLinkToAMissingFileOnlyNotifies(t *testing.T) {
 	}
 	if len(p.docs.list) != 0 {
 		t.Fatal("a link to a missing file opened a document")
+	}
+}
+
+// A web address a run prints opens in the browser when clicked, with no plugin
+// declaring a matcher (#1822): Core links addresses itself, so the window asks it
+// even without plugins. The trailing period is not part of the address.
+func TestRunOutputWebAddressOpensInTheBrowser(t *testing.T) {
+	var opened []string
+	previous := openURL
+	openURL = func(url string) error {
+		opened = append(opened, url)
+		return nil
+	}
+	t.Cleanup(func() { openURL = previous })
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	h.open(root)
+	h.app.reduceChrome(core.ToggleChrome(itemRun))
+	p := h.app.project
+	h.startRunConsole(root, "boot ok\nTomcat started on http://localhost:8080/.\n")
+	for range 6 {
+		h.settle()
+	}
+	if links := p.links.links[outputLinkKey(outputScopeRun, "boot ok")]; len(links) != 0 {
+		t.Fatalf("a line without an address has links %+v", links)
+	}
+	h.clickNamed("http://localhost:8080/")
+	h.settle()
+	if len(opened) != 1 || opened[0] != "http://localhost:8080/" {
+		t.Fatalf("opened %q, want the address", opened)
 	}
 }

@@ -13,6 +13,9 @@ type PreparedEdit struct {
 	dirty                bool
 	change               Edit
 	caret, widest        int
+	// start, end and newEnd are the bytes of before the edits replace and where they end in
+	// after, as rope.Diff measured them on the worker.
+	start, end, newEnd int
 }
 
 // PrepareEdits must run off the UI thread. A bulk replacement builds its rope and
@@ -42,7 +45,8 @@ func PrepareEdits(before, saved rope.Rope, edits []TextEdit) (PreparedEdit, erro
 		prepared.after = before
 		return prepared, nil
 	}
-	prepared.widest = widestLine(after, 0, after.LineCount()-1)
+	prepared.start, prepared.end, prepared.newEnd = start, end, newEnd
+	prepared.widest = widestOf(after)
 	text, _ := after.Substring(start, newEnd)
 	prepared.change.Text = strings.Clone(text)
 	prepared.change.StartLine, prepared.change.StartColumn = SnapshotUTF16(before, start)
@@ -54,6 +58,9 @@ func PrepareEdits(before, saved rope.Rope, edits []TextEdit) (PreparedEdit, erro
 	}
 	return prepared, nil
 }
+
+// Snapshot returns the replacement text prepared on the worker.
+func (p PreparedEdit) Snapshot() rope.Rope { return p.after }
 
 // ApplyPreparedEdit keeps saved contents and undo history while replacing the native
 // buffer. A stale result, composing input or a read-only view changes nothing.
@@ -70,11 +77,13 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	}
 	v.redo = v.redo[:0]
 	v.extra = nil
+	v.ClearInlayHints()
 	v.text = prepared.after
 	v.widest = prepared.widest
 	v.revision++
 	v.clearCursorHistory()
 	v.hl.SetText(v.text)
+	v.shiftColors(prepared.start, prepared.end, prepared.newEnd)
 	v.forgetRows()
 	v.anchor, v.caret = prepared.caret, prepared.caret
 	v.lastKind, v.goal = editOther, -1

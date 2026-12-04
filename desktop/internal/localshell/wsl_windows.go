@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 // wslExecutable is the wsl.exe that runs distributions, or empty when this
@@ -37,7 +39,7 @@ func InstalledWSL(ctx context.Context) []Choice {
 	command := exec.CommandContext(ctx, exe, "--list", "--quiet")
 	// Ask for UTF-8, which newer WSL honors; older output is UTF-16 and decoded.
 	command.Env = append(os.Environ(), "WSL_UTF8=1")
-	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	output, err := command.Output()
 	if err != nil {
 		return nil
@@ -46,13 +48,14 @@ func InstalledWSL(ctx context.Context) []Choice {
 }
 
 // prepareWSL turns a request for a WSL distribution into the wsl.exe command
-// that starts it: the program, and the Config to run it with.
-func prepareWSL(config Config, distro string) (string, Config, error) {
+// that starts it: the program, and the Config to run it with. inheritedWSLENV is the
+// WSLENV the shell's environment already has.
+func prepareWSL(config Config, distro, inheritedWSLENV string) (string, Config, error) {
 	exe := wslExecutable()
 	if exe == "" {
 		return "", config, errors.New("localshell: WSL is not installed")
 	}
-	program, args, env := wslLaunch(exe, config, distro, os.Getenv("WSLENV"))
+	program, args, env := wslLaunch(exe, config, distro, inheritedWSLENV)
 	config.Args = args
 	config.Env = append(append([]string(nil), config.Env...), env...)
 	// wsl.exe takes the folder as --cd or from the script; the Windows folder

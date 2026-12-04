@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,7 +19,9 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/ui"
 )
@@ -246,7 +249,13 @@ func (a *App) attachDebugForRun(ctx context.Context, request pluginservice.RunDe
 						target:  &core.DebugTargetFacts{Kind: "connection", Host: request.Host, Port: request.Port},
 						stopRun: request.StopRun,
 					})
-					result <- outcome{id: p.debug.activeSession().id}
+					session := p.debug.activeSession()
+					if session == nil {
+						result <- outcome{err: errors.New("the debug session did not start")}
+						return
+					}
+					a.openToolWindow(itemDebug)
+					result <- outcome{id: session.id}
 					return
 				}
 			}
@@ -460,7 +469,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	if start.parent != nil {
 		parentSessionID = start.parent.id
 	}
-	stateRoot := filepath.Join(pluginRoot, ".state", adapter.PluginID, adapter.Version)
+	stateRoot := pluginpkg.VersionStateRoot(pluginRoot, adapter.PluginID, adapter.Version)
 	// Only a stdio adapter is written through its standard input; the other
 	// transports are written through their TCP stream.
 	var stdinReader *os.File
@@ -517,7 +526,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 		// Assigned only by startup; cleanup reads it after startupDone closes.
 		session.stateDirectory = stateDirectory
 		preparationContext, cancelPreparation := context.WithTimeout(ctx, debugOperationTimeout)
-		prepared, err := a.prepareDebugLaunch(preparationContext, start, session.stateDirectory, p.root, targetPath, generation, targetUnavailable)
+		prepared, err := a.prepareDebugLaunch(preparationContext, start, session.stateDirectory, p, targetPath, generation, targetUnavailable)
 		if err != nil {
 			// Only the adapter's own launch is the plugin's start; a debuggee that cannot be
 			// found or a remote endpoint waiting for the user is not. The preparation's
@@ -576,9 +585,6 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			// Likewise it covers the wait for the adapter to print its endpoint,
 			// which Core's default discovery limit bounds.
 			window += time.Duration(policy.Limits.DiscoveryMilliseconds) * time.Millisecond
-		}
-		if override := a.debugInitializeWindow; override > 0 {
-			window = override
 		}
 		a.watchDebugInitialize(p, session, window)
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
@@ -643,7 +649,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 // Core owns the length of the window (the transport policy's initialization
 // deadline); the host only runs the clock.
 func (a *App) watchDebugInitialize(p *project, session *debugSession, window time.Duration) {
-	timer := time.AfterFunc(window, func() {
+	timeout := func() {
 		// The window is the start's deadline: an adapter start that has no result by now
 		// timed out. A start that already ended keeps its result.
 		a.recordDebugStart(session.ctx, session, core.StageTimeout, context.DeadlineExceeded)
@@ -658,7 +664,19 @@ func (a *App) watchDebugInitialize(p *project, session *debugSession, window tim
 				a.finishDebugError(p, session, errors.New(a.text.Debug.TimedOut))
 			}
 		})
-	})
+	}
+	if a.debugInitializeTrigger != nil {
+		trigger := a.debugInitializeTrigger
+		go func() {
+			select {
+			case <-trigger:
+				timeout()
+			case <-session.ctx.Done():
+			}
+		}()
+		return
+	}
+	timer := time.AfterFunc(window, timeout)
 	// The timer must not outlive the session: Stop and shutdown cancel its context.
 	context.AfterFunc(session.ctx, func() { timer.Stop() })
 }
@@ -701,6 +719,14 @@ func (a *App) startAdapterProcess(ctx context.Context, p *project, session *debu
 		_ = stdin.Close()
 	}
 	if err != nil {
+		if prepared.UsesConfiguredExecutable {
+			var pathError *os.PathError
+			var execError *exec.Error
+			if (errors.As(err, &pathError) && pathError.Path == spec.Executable) ||
+				(errors.As(err, &execError) && execError.Name == spec.Executable) {
+				return &debugAdapterExecutableError{cause: err}
+			}
+		}
 		return err
 	}
 	session.process.Store(process)
@@ -868,6 +894,11 @@ func (a *App) discoverHostedPort(ctx context.Context, p *project, adapter debugA
 	if err != nil {
 		return 0, err
 	}
+	// A server may offer its commands only after it is ready, by registering them (JDT LS
+	// does): Core refuses the command until then.
+	if err := a.waitPluginServerFeature(ctx, server, featureExecuteCommand, pluginServerStartTimeout); err != nil {
+		return 0, err
+	}
 	// Core's discovery timer bounds the whole wait; the command itself only
 	// needs a ceiling so a stuck server cannot outlive the stream.
 	answer, err := a.plugins.ExecuteLanguageCommand(ctx, server.session, endpoint.Command, nil, pluginServerStartTimeout)
@@ -894,6 +925,7 @@ func (a *App) waitReadyPluginServer(ctx context.Context, p *project, pluginID, l
 		a.pluginServerMu.Lock()
 		server := a.pluginServers[pluginID]
 		starting := a.pluginServerStarting[languageID]
+		failed := a.pluginServerFailed[languageID]
 		a.pluginServerMu.Unlock()
 		switch {
 		case server != nil && server.project == p && server.isReady():
@@ -901,7 +933,15 @@ func (a *App) waitReadyPluginServer(ctx context.Context, p *project, pluginID, l
 		case server == nil && !starting:
 			idle++
 			if idle >= 3 {
-				return nil, fmt.Errorf("the %s language server of %s is not running", languageID, pluginID)
+				detail := ""
+				if failed != nil && failed.project == p {
+					detail = failed.message
+				}
+				return nil, &pluginbackend.SessionUnavailableError{
+					PluginID:   pluginID,
+					LanguageID: languageID,
+					Detail:     detail,
+				}
 			}
 		default:
 			idle = 0
@@ -911,6 +951,41 @@ func (a *App) waitReadyPluginServer(ctx context.Context, p *project, pluginID, l
 			return nil, ctx.Err()
 		case <-deadline.C:
 			return nil, errors.New("the language server did not become ready in time")
+		case <-ticker.C:
+		}
+	}
+}
+
+// errPluginServerFeatureMissing is a ready language server that did not offer a feature the
+// host needs within the wait.
+var errPluginServerFeatureMissing = errors.New("the language server does not offer the feature")
+
+// waitPluginServerFeature waits until the ready server offers feature, as Core's
+// featuresChanged event reports it, or at most timeout. The features belong to the window
+// thread, so each look is posted there.
+func (a *App) waitPluginServerFeature(ctx context.Context, server *pluginServer, feature string, timeout time.Duration) error {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(debugHostedPollInterval)
+	defer ticker.Stop()
+	for {
+		offered := make(chan bool, 1)
+		a.post(func(a *App) { offered <- server.features[feature] })
+		select {
+		case ok := <-offered:
+			if ok {
+				return nil
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return fmt.Errorf("%w: %s", errPluginServerFeatureMissing, feature)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return fmt.Errorf("%w: %s", errPluginServerFeatureMissing, feature)
 		case <-ticker.C:
 		}
 	}

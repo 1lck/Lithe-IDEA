@@ -2,9 +2,14 @@ package toolchain
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -18,8 +23,10 @@ var loadSequence atomic.Uint64
 // UnavailableError reports that Core refused to select an installation. Code is
 // a stable Core reason; callers localize it rather than parsing the text.
 type UnavailableError struct {
-	Tool string
-	Code string
+	// Terminal preserves Core's refusal of a fixed or pinned installation.
+	Terminal bool
+	Tool     string
+	Code     string
 }
 
 func (e *UnavailableError) Error() string {
@@ -41,10 +48,35 @@ func RegistryInput(manifests []json.RawMessage) (json.RawMessage, error) {
 	}{plugins})
 }
 
+// PluginNames maps each manifest's plugin ID to its display name. Manifests
+// without either field are left out; the caller then shows the plugin ID.
+func PluginNames(manifests []json.RawMessage) map[string]string {
+	names := make(map[string]string, len(manifests))
+	for _, manifest := range manifests {
+		var identity struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"displayName"`
+		}
+		if json.Unmarshal(manifest, &identity) != nil || identity.ID == "" || identity.DisplayName == "" {
+			continue
+		}
+		names[identity.ID] = identity.DisplayName
+	}
+	return names
+}
+
 // Load reads one project directory: declared scans, native evidence, bounded
 // probes, Core's candidate report and the effective layer for every definition.
 // It writes nothing.
 func Load(ctx context.Context, kernel Kernel, root, directory string, manifests []json.RawMessage, options Options) (Snapshot, error) {
+	snapshot, err := load(ctx, kernel, root, directory, manifests, options)
+	if errors.Is(err, errProviderGenerationChanged) {
+		return load(ctx, kernel, root, directory, manifests, options)
+	}
+	return snapshot, err
+}
+
+func load(ctx context.Context, kernel Kernel, root, directory string, manifests []json.RawMessage, options Options) (Snapshot, error) {
 	if kernel == nil {
 		return Snapshot{}, fmt.Errorf("toolchain: no Core client")
 	}
@@ -52,7 +84,19 @@ func Load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 	if err != nil {
 		return Snapshot{}, err
 	}
-	rootIdentity, err := directoryIdentity(ctx, workspace.root)
+	catalog, catalogErr := captureCatalog(ctx, kernel, options.GlobalRoot, workspace.root, workspace.platform)
+	if catalogErr != nil {
+		return Snapshot{}, catalogErr
+	}
+	projectCodeAllowed := !options.Global && options.ProjectCodeAllowed
+	if catalog != nil {
+		options.catalog = &catalog.state.Document
+		projectCodeAllowed = !options.Global && catalog.state.ProjectCodeAllowed
+	}
+	var rootIdentity os.FileInfo
+	if !options.Global {
+		rootIdentity, err = directoryIdentity(ctx, workspace.root)
+	}
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -64,28 +108,45 @@ func Load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 	if err != nil {
 		return Snapshot{}, err
 	}
+	if options.Providers != nil {
+		options.providerVersions, err = providerVersions(manifests)
+		if err != nil {
+			return Snapshot{}, err
+		}
+	}
 	plan, err := kernel.ToolchainDiscoveryPlanOf(ctx, registryRequest, workspace.platform)
 	if err != nil {
 		return Snapshot{}, err
 	}
+	pluginNames := PluginNames(manifests)
 	definitions := make(map[string]core.ToolchainToolDefinition, len(registry.Definitions))
 	for _, entry := range registry.Definitions {
 		definitions[entry.Definition.ID] = entry.Definition
 	}
-	captured, err := capturePinSource(ctx, kernel, workspace.root)
+	captured := pinSource{document: json.RawMessage(`{"version":1,"toolchains":{}}`)}
+	if !options.Global {
+		captured, err = capturePinSource(ctx, kernel, workspace.root)
+	}
 	if err != nil {
 		return Snapshot{}, err
 	}
 	snapshot := Snapshot{
-		Root:         workspace.root,
-		rootIdentity: rootIdentity,
-		Directory:    directory,
-		Conflicts:    registry.Conflicts,
-		Baseline:     captured.file.Bytes(),
-		source:       captured,
+		Global:             options.Global,
+		ProjectCodeAllowed: projectCodeAllowed,
+		catalog:            catalog,
+		Root:               workspace.root,
+		rootIdentity:       rootIdentity,
+		Directory:          directory,
+		Conflicts:          registry.Conflicts,
+		Baseline:           captured.file.Bytes(),
+		source:             captured,
 	}
 	sequence := loadSequence.Add(1)
+	var rounds []*providerRound
 	for index, planned := range plan.Tools {
+		if len(options.DiscoveryTools) > 0 && !matchesAnyRequestedTool(planned.Tool, planned.PluginID, planned.PluginIDs, options.DiscoveryTools) {
+			continue
+		}
 		if ctx.Err() != nil {
 			return Snapshot{}, ctx.Err()
 		}
@@ -93,53 +154,239 @@ func Load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 		if !ok {
 			continue
 		}
-		prepared, pin, source, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, options, nil)
+		prepared, pin, source, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, nil)
 		if err != nil {
 			return Snapshot{}, err
 		}
-		resolution, err := resolveTool(ctx, kernel, workspace, registryRequest, prepared, captured.document, directory,
-			options.MinimumVersion, fmt.Sprintf("settings-%d-%d", sequence, index))
+		resolution, err := resolveTool(ctx, kernel, workspace, registryRequest, &prepared, captured.document, directory,
+			options.MinimumVersion, projectCodeAllowed, fmt.Sprintf("settings-%d-%d", sequence, index))
 		if err != nil {
 			return Snapshot{}, err
+		}
+		var declaredPluginNames []string
+		if len(planned.PluginIDs) > 0 {
+			declaredPluginNames = make([]string, len(planned.PluginIDs))
+			for i, id := range planned.PluginIDs {
+				if display := pluginNames[id]; display != "" {
+					declaredPluginNames[i] = display
+				} else {
+					declaredPluginNames[i] = id
+				}
+			}
+		}
+		managedOwner := options.ManagedTools[planned.Tool]
+		managed := managedOwner != "" && (managedOwner == planned.PluginID || slices.Contains(planned.PluginIDs, managedOwner))
+		managedPluginID := ""
+		if managed {
+			managedPluginID = managedOwner
 		}
 		tool := Tool{
-			ID:                         planned.Tool,
-			DisplayName:                definition.DisplayName,
-			PluginID:                   planned.PluginID,
-			Providers:                  planned.Providers,
-			Shell:                      prepared.candidates.Shell,
-			Installations:              prepared.candidates.Installations,
-			Skipped:                    prepared.candidates.Skipped,
-			Trace:                      resolution.Trace,
-			Unmet:                      resolution.Unmet,
-			Conflicts:                  resolution.Conflicts,
-			ProviderQueriesUnsupported: len(planned.Providers) > 0,
+			ID:                     planned.Tool,
+			DisplayName:            definition.DisplayName,
+			PluginID:               planned.PluginID,
+			PluginIDs:              append([]string(nil), planned.PluginIDs...),
+			PluginName:             pluginNames[planned.PluginID],
+			PluginNames:            declaredPluginNames,
+			Category:               definition.Category,
+			Audience:               definition.Audience,
+			ManagedRuntime:         managed,
+			ManagedRuntimePluginID: managedPluginID,
+			ManagedRuntimeHomes:    uniqueSorted(prepared.managedHomes),
+			Providers:              planned.Providers,
+			Shell:                  prepared.candidates.Shell,
+			Installations:          prepared.candidates.Installations,
+			Skipped:                prepared.candidates.Skipped,
+			Trace:                  resolution.Trace,
+			Unmet:                  resolution.Unmet,
+			Conflicts:              resolution.Conflicts,
 		}
 		if pin != nil {
 			tool.Pin = pin
 			tool.PinSource = source
 		}
-		if prepared.candidates.Selected != nil {
-			tool.AutomaticHome = *prepared.candidates.Selected
+		if options.catalog != nil {
+			tool.CustomHomes = append([]string(nil), options.catalog.Tools[planned.Tool].Homes...)
+		}
+		if options.Global && prepared.globalDefault != nil {
+			home := prepared.globalDefault.Home
+			tool.Pin = &core.ToolchainPin{Home: home, Provider: "host:default"}
+			tool.PinSource = "global"
+		}
+		// Automatic uses the runtime resolver too: the discovery report's
+		// selected installation omits environment and command candidates.
+		automatic := resolution
+		if options.Global && prepared.globalDefault != nil {
+			automaticPrepared := prepared
+			automaticPrepared.globalDefault = nil
+			automatic, err = resolveTool(ctx, kernel, workspace, registryRequest, &automaticPrepared, captured.document, directory, options.MinimumVersion, projectCodeAllowed, fmt.Sprintf("settings-auto-global-%d-%d", sequence, index))
+			if err != nil {
+				return Snapshot{}, err
+			}
+		}
+		if pin != nil {
+			document, err := kernel.EditToolchainPins(ctx, captured.document, directory, []core.ToolchainPinEdit{{Tool: planned.Tool}})
+			if err != nil {
+				return Snapshot{}, err
+			}
+			automatic, err = resolveTool(ctx, kernel, workspace, registryRequest, &prepared, document, directory,
+				options.MinimumVersion, projectCodeAllowed, fmt.Sprintf("settings-auto-%d-%d", sequence, index))
+			if err != nil {
+				return Snapshot{}, err
+			}
+		}
+		projectCandidates := automatic.ProjectCandidates
+		if len(projectCandidates) == 0 {
+			projectCandidates = resolution.ProjectCandidates
+		}
+		if len(projectCandidates) == 0 {
+			projectCandidates = prepared.candidates.Project
+		}
+		tool.Project = projectCandidates
+		if automatic.Outcome.Kind == "resolved" && automatic.Outcome.Selection != nil {
+			tool.AutomaticHome = automatic.Outcome.Selection.Executable
+			if automatic.Outcome.Selection.Home != nil {
+				tool.AutomaticHome = *automatic.Outcome.Selection.Home
+			}
+			tool.Automatic = automatic.Outcome.Selection
+		} else {
+			tool.AutomaticReason = "notFound"
+			if automatic.Outcome.Reason != nil && automatic.Outcome.Reason.Code != "" {
+				tool.AutomaticReason = automatic.Outcome.Reason.Code
+			}
 		}
 		if resolution.Outcome.Kind == "resolved" {
 			tool.Effective = resolution.Outcome.Selection
+		} else {
+			tool.Reason = "notFound"
+			if resolution.Outcome.Reason != nil && resolution.Outcome.Reason.Code != "" {
+				tool.Reason = resolution.Outcome.Reason.Code
+			}
+		}
+		snapshot.Tools = append(snapshot.Tools, tool)
+		if prepared.providerRound != nil {
+			rounds = append(rounds, prepared.providerRound)
+		}
+	}
+	for _, round := range rounds {
+		if err := options.Providers.check(ctx, round, options.ProviderScope); err != nil {
+			return Snapshot{}, err
+		}
+	}
+	if len(options.DiscoveryTools) == 0 {
+		appendManagedDependencies(&snapshot, pluginNames, options.ManagedDependencies)
+	}
+	return snapshot, nil
+}
+
+func appendManagedDependencies(snapshot *Snapshot, pluginNames map[string]string, deps []ManagedDependency) {
+	if len(deps) == 0 {
+		return
+	}
+	usedIDs := make(map[string]bool, len(snapshot.Tools)+len(snapshot.Conflicts))
+	for _, tool := range snapshot.Tools {
+		if tool.ID != "" {
+			usedIDs[tool.ID] = true
+		}
+	}
+	for _, conflict := range snapshot.Conflicts {
+		if conflict.Tool != "" {
+			usedIDs[conflict.Tool] = true
+		}
+	}
+	for _, dep := range deps {
+		if dep.PluginID == "" || dep.ID == "" {
+			continue
+		}
+		toolID := managedDependencyToolID(dep.PluginID, dep.ID)
+		if usedIDs[toolID] {
+			continue
+		}
+		usedIDs[toolID] = true
+		pluginName := dep.PluginName
+		if pluginName == "" {
+			pluginName = pluginNames[dep.PluginID]
+		}
+		tool := Tool{
+			ID:                     toolID,
+			DisplayName:            dep.ID,
+			PluginID:               dep.PluginID,
+			PluginName:             pluginName,
+			Category:               "runtime",
+			Audience:               "plugin",
+			ManagedRuntime:         true,
+			ManagedRuntimePluginID: dep.PluginID,
+			ManagedOnly:            true,
+		}
+		if dep.Ready && dep.Home != "" {
+			home := dep.Home
+			if canonical, err := canonicalPath(dep.Home); err == nil && canonical != "" {
+				home = canonical
+			}
+			sel := &core.ToolchainSelection{
+				Home:       &home,
+				Executable: home,
+				Version:    dep.Version,
+				Provider:   "host:managed",
+				Layer:      "automatic",
+			}
+			tool.ManagedRuntimeHomes = []string{home}
+			tool.Effective = sel
+			tool.Automatic = sel
+			tool.AutomaticHome = home
+			tool.Installations = []core.ToolchainInstallation{{
+				Home:     home,
+				Version:  dep.Version,
+				Provider: "host:managed",
+			}}
+		} else {
+			tool.Reason = "notFound"
+			tool.AutomaticReason = "notFound"
 		}
 		snapshot.Tools = append(snapshot.Tools, tool)
 	}
-	return snapshot, nil
+}
+
+func managedDependencyToolID(pluginID, depID string) string {
+	id := pluginID + ":" + depID
+	if len(id) <= 192 {
+		return id
+	}
+	sum := sha256.Sum256([]byte(pluginID))
+	prefix := hex.EncodeToString(sum[:8])
+	candidate := prefix + ":" + depID
+	if len(candidate) <= 192 {
+		return candidate
+	}
+	return candidate[:192]
 }
 
 // Resolve selects one installation for one consumer operation. It reads the same
 // facts and Core entry points as the settings page, so a displayed value and a
 // launched executable cannot come from two rule sets.
 func Resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumVersion string, fixed *Fixed, manifests []json.RawMessage, options Options) (Selection, error) {
+	selection, err := resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
+	if errors.Is(err, errProviderGenerationChanged) {
+		return resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
+	}
+	return selection, err
+}
+
+func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumVersion string, fixed *Fixed, manifests []json.RawMessage, options Options) (Selection, error) {
 	if kernel == nil {
 		return Selection{}, fmt.Errorf("toolchain: no Core client")
 	}
 	workspace, err := newWorkspace(root, options)
 	if err != nil {
 		return Selection{}, err
+	}
+	catalog, catalogErr := captureCatalog(ctx, kernel, options.GlobalRoot, workspace.root, workspace.platform)
+	if catalogErr != nil {
+		return Selection{}, catalogErr
+	}
+	projectCodeAllowed := !options.Global && options.ProjectCodeAllowed
+	if catalog != nil {
+		options.catalog = &catalog.state.Document
+		projectCodeAllowed = !options.Global && catalog.state.ProjectCodeAllowed
 	}
 	registryRequest, err := RegistryInput(manifests)
 	if err != nil {
@@ -149,6 +396,12 @@ func Resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 	if err != nil {
 		return Selection{}, err
 	}
+	if options.Providers != nil {
+		options.providerVersions, err = providerVersions(manifests)
+		if err != nil {
+			return Selection{}, err
+		}
+	}
 	plan, err := kernel.ToolchainDiscoveryPlanOf(ctx, registryRequest, workspace.platform)
 	if err != nil {
 		return Selection{}, err
@@ -157,7 +410,10 @@ func Resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 	for _, entry := range registry.Definitions {
 		definitions[entry.Definition.ID] = entry.Definition
 	}
-	captured, err := capturePinSource(ctx, kernel, workspace.root)
+	captured := pinSource{document: json.RawMessage(`{"version":1,"toolchains":{}}`)}
+	if !options.Global {
+		captured, err = capturePinSource(ctx, kernel, workspace.root)
+	}
 	if err != nil {
 		return Selection{}, err
 	}
@@ -169,21 +425,29 @@ func Resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 		if !ok {
 			continue
 		}
-		prepared, _, _, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, options, fixed)
+		// A runtime operation with an explicit pin or fixed choice does not query
+		// providers that cannot affect the choice.
+		options.skipPinnedProviders = true
+		prepared, _, _, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, fixed)
 		if err != nil {
 			return Selection{}, err
 		}
-		resolution, err := resolveTool(ctx, kernel, workspace, registryRequest, prepared, captured.document, directory, minimumVersion,
+		resolution, err := resolveTool(ctx, kernel, workspace, registryRequest, &prepared, captured.document, directory, minimumVersion, projectCodeAllowed,
 			fmt.Sprintf("run-%d", loadSequence.Add(1)))
 		if err != nil {
 			return Selection{}, err
+		}
+		if prepared.providerRound != nil {
+			if err := options.Providers.check(ctx, prepared.providerRound, options.ProviderScope); err != nil {
+				return Selection{}, err
+			}
 		}
 		if resolution.Outcome.Kind != "resolved" || resolution.Outcome.Selection == nil {
 			code := "notFound"
 			if resolution.Outcome.Reason != nil && resolution.Outcome.Reason.Code != "" {
 				code = resolution.Outcome.Reason.Code
 			}
-			return Selection{}, &UnavailableError{Tool: tool, Code: code}
+			return Selection{}, &UnavailableError{Tool: tool, Code: code, Terminal: resolution.Outcome.Kind == "terminalFailure"}
 		}
 		return *resolution.Outcome.Selection, nil
 	}
@@ -191,11 +455,15 @@ func Resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 }
 
 type preparedTool struct {
+	providerRound *providerRound
+	queries       []core.ToolchainQuery
+	globalDefault *core.ToolchainGlobalDefault
 	definition    core.ToolchainToolDefinition
 	candidates    core.ToolchainCandidates
 	facts         []core.ToolchainFileFact
 	probes        []core.ToolchainProbe
 	installations []core.ToolchainSystemInstallation
+	managedHomes  []string
 	environment   map[string]string
 	commandHomes  map[string]string
 	fixed         *Fixed
@@ -203,9 +471,20 @@ type preparedTool struct {
 
 // prepareTool performs the declared native reads for one tool. Core only sees
 // facts this function observed; a probe is run only for executables Core would
-// otherwise consider.
-func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, document json.RawMessage, planned core.ToolchainDiscoveryPlanTool, definition core.ToolchainToolDefinition, directory string, options Options, fixed *Fixed) (preparedTool, *core.ToolchainPin, string, error) {
+// otherwise consider, and never for workspace executables unless projectCodeAllowed is true.
+func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, document json.RawMessage, planned core.ToolchainDiscoveryPlanTool, definition core.ToolchainToolDefinition, directory string, maxAncestors int, projectCodeAllowed bool, options Options, fixed *Fixed) (preparedTool, *core.ToolchainPin, string, error) {
+	if fixed != nil && fixed.Home != "" && fixed.Executable == "" && workspace.observe(fixed.Home).Kind == "file" {
+		if home, ok := executableLayoutHome(fixed.Home, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive); ok {
+			fixed = &Fixed{Home: home}
+		}
+	}
 	prepared := preparedTool{definition: definition, fixed: fixed}
+	if options.catalog != nil {
+		entry := options.catalog.Tools[planned.Tool]
+		if entry.DefaultHome != nil {
+			prepared.globalDefault = &core.ToolchainGlobalDefault{Home: *entry.DefaultHome}
+		}
+	}
 	pinResolution, err := kernel.ResolveToolchainPins(ctx, document, directory, planned.Tool)
 	if err != nil {
 		return prepared, nil, "", err
@@ -214,6 +493,18 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 	if err != nil {
 		return prepared, nil, "", err
 	}
+	if options.catalog != nil {
+		homes = append(homes, options.catalog.Tools[planned.Tool].Homes...)
+	}
+	if owner := options.ManagedTools[planned.Tool]; owner == "" || owner == planned.PluginID || slices.Contains(planned.PluginIDs, owner) {
+		for _, managed := range options.ManagedHomes[planned.Tool] {
+			if canonical, err := canonicalPath(managed); err == nil && !workspace.isWorkspaceCode(canonical) {
+				homes = append(homes, canonical)
+				prepared.managedHomes = append(prepared.managedHomes, canonical)
+			}
+		}
+	}
+	homes = uniqueSorted(homes)
 	for _, home := range homes {
 		prepared.installations = append(prepared.installations, core.ToolchainSystemInstallation{Tool: planned.Tool, Home: home})
 	}
@@ -250,56 +541,62 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 		}
 	}
 	workspace.observe(workspace.root)
+	for _, root := range workspace.workspaceRoots {
+		workspace.observe(root)
+	}
+	if !options.Global && workspace.root != "" {
+		observeProjectFiles(workspace, directory, maxAncestors, planned)
+	}
 	prepared.commandHomes = commandHomes(workspace, definition)
 	for _, home := range uniqueSorted(evidenceHomes) {
-		workspace.observe(home)
-		for _, layout := range definition.ExecutableLayouts {
-			if !platformMatches(layout.Platforms, workspace.platform) {
-				continue
-			}
-			workspace.observe(filepath.Join(home, filepath.FromSlash(layout.Path)))
-		}
-		for _, template := range definition.PathPrepend {
-			if name, ok := prependPath(home, template); ok {
-				workspace.observe(name)
-			}
-		}
+		workspace.observeToolHome(home, definition)
 	}
 	for _, home := range uniqueSorted(valuesOf(prepared.commandHomes)) {
-		workspace.observe(home)
-		for _, layout := range definition.ExecutableLayouts {
-			if !platformMatches(layout.Platforms, workspace.platform) {
-				continue
-			}
-			workspace.observe(filepath.Join(home, filepath.FromSlash(layout.Path)))
-		}
-		for _, template := range definition.PathPrepend {
-			if name, ok := prependPath(home, template); ok {
-				workspace.observe(name)
-			}
+		workspace.observeToolHome(home, definition)
+	}
+	if prepared.fixed != nil && prepared.fixed.Executable != "" {
+		fact := workspace.observe(prepared.fixed.Executable)
+		if fact.Kind != "missing" && fact.CanonicalPath != "" && fact.CanonicalPath != fact.Path {
+			workspace.observe(fact.CanonicalPath)
 		}
 	}
-	if prepared.fixed != nil {
-		workspace.observe(prepared.fixed.Executable)
+	var providerInstallations []core.ToolchainProviderInstallation
+	if options.Providers != nil && len(planned.Providers) > 0 && fixed == nil && !(pin != nil && options.skipPinnedProviders) {
+		prepared.providerRound, prepared.queries, providerInstallations, err = options.Providers.capture(ctx, workspace, registry, directory, planned, definition, options.ProviderScope, options.providerVersions)
+		if err != nil {
+			return prepared, nil, "", err
+		}
 	}
 	prepared.facts = workspace.all()
 
 	request := core.ToolchainCandidatesRequest{
-		Registry:            registry,
-		Tool:                planned.Tool,
-		Platform:            workspace.platform,
-		WorkspaceRoot:       workspace.root,
-		Filesystem:          prepared.facts,
-		MinimumVersion:      options.MinimumVersion,
-		SystemInstallations: prepared.installations,
-		Environment:         prepared.environment,
-		Fixed:               prepared.fixed,
+		Global:                options.Global,
+		Registry:              registry,
+		Tool:                  planned.Tool,
+		Platform:              workspace.platform,
+		WorkspaceRoot:         workspace.root,
+		WorkspaceRoots:        workspace.workspaceRoots,
+		Filesystem:            prepared.facts,
+		MinimumVersion:        options.MinimumVersion,
+		SystemInstallations:   prepared.installations,
+		ProviderInstallations: providerInstallations,
+		Environment:           prepared.environment,
+		CommandHomes:          prepared.commandHomes,
+		Fixed:                 prepared.fixed,
+		ProjectCodeAllowed:    projectCodeAllowed,
 	}
 	candidates, err := kernel.ToolchainCandidatesOf(ctx, request)
 	if err != nil {
 		return prepared, nil, "", err
 	}
 	var probeTargets []string
+	if projectCodeAllowed {
+		for _, row := range candidates.Project {
+			if row.Executable != "" {
+				probeTargets = append(probeTargets, row.Executable)
+			}
+		}
+	}
 	for _, row := range candidates.Shell {
 		if row.Executable != "" {
 			probeTargets = append(probeTargets, row.Executable)
@@ -325,7 +622,7 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 			probeTargets = append(probeTargets, executable)
 		}
 	}
-	prepared.probes = workspace.probeAll(ctx, definition, probeTargets)
+	prepared.probes = workspace.probeAll(ctx, definition, probeTargets, projectCodeAllowed)
 	if ctx.Err() != nil {
 		return prepared, nil, "", ctx.Err()
 	}
@@ -343,8 +640,12 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 }
 
 // resolveTool runs Core's four-layer resolution over the prepared evidence.
-func resolveTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, prepared preparedTool, document json.RawMessage, directory, minimumVersion, operationID string) (core.ToolchainResolution, error) {
+// When projectCodeAllowed is true and a subdirectory project candidate was not
+// yet probed by the root candidates pass, it runs one bounded follow-up probe.
+func resolveTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, prepared *preparedTool, document json.RawMessage, directory, minimumVersion string, projectCodeAllowed bool, operationID string) (core.ToolchainResolution, error) {
 	request := core.ToolchainResolveRequest{
+		Global:              workspace.root == "",
+		GlobalDefault:       prepared.globalDefault,
 		Registry:            registry,
 		Tool:                prepared.definition.ID,
 		Directory:           directory,
@@ -352,16 +653,137 @@ func resolveTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 		Local:               document,
 		Platform:            workspace.platform,
 		WorkspaceRoot:       workspace.root,
+		WorkspaceRoots:      workspace.workspaceRoots,
 		Filesystem:          prepared.facts,
 		MinimumVersion:      minimumVersion,
 		Probes:              prepared.probes,
 		SystemInstallations: prepared.installations,
 		Environment:         prepared.environment,
 		CommandHomes:        prepared.commandHomes,
+		ProjectCodeAllowed:  projectCodeAllowed,
 		Generation:          loadSequence.Add(1),
 		Fixed:               prepared.fixed,
 	}
+	if prepared.providerRound != nil {
+		request.Generation = prepared.providerRound.generation
+		request.Context = prepared.providerRound.context
+		request.Queries = prepared.queries
+	}
+	resolution, err := kernel.ResolveToolchain(ctx, request)
+	if err != nil || !projectCodeAllowed {
+		return resolution, err
+	}
+	probed := make(map[string]bool, len(prepared.probes))
+	probeKey := func(name string) string {
+		cleaned := filepath.Clean(name)
+		if !workspace.caseSensitive {
+			return strings.ToLower(cleaned)
+		}
+		return cleaned
+	}
+	for _, probe := range prepared.probes {
+		probed[probeKey(probe.Executable)] = true
+	}
+	var missing []string
+	for _, candidate := range resolution.ProjectCandidates {
+		if candidate.Executable != "" && candidate.Reason == "probeFailed" && !probed[probeKey(candidate.Executable)] {
+			missing = append(missing, candidate.Executable)
+		}
+	}
+	if len(missing) == 0 {
+		return resolution, nil
+	}
+	extra := workspace.probeAll(ctx, prepared.definition, missing, projectCodeAllowed)
+	if ctx.Err() != nil {
+		return resolution, ctx.Err()
+	}
+	for _, probe := range extra {
+		key := probeKey(probe.Executable)
+		if !probed[key] {
+			probed[key] = true
+			prepared.probes = append(prepared.probes, probe)
+		}
+	}
+	request.Probes = prepared.probes
+	request.OperationID = operationID + "-project"
 	return kernel.ResolveToolchain(ctx, request)
+}
+
+func observeProjectFiles(workspace *workspace, directory string, maxAncestors int, planned core.ToolchainDiscoveryPlanTool) {
+	if workspace.root == "" {
+		return
+	}
+	for _, ancestor := range directoryAncestors(directory, maxAncestors) {
+		if !isSafeRelativeAnchor(ancestor) {
+			continue
+		}
+		anchor := workspace.root
+		if ancestor != "." {
+			anchor = filepath.Join(workspace.root, filepath.FromSlash(ancestor))
+		}
+		workspace.observeChain(workspace.root, anchor)
+		for _, projectFile := range planned.ProjectFiles {
+			if !isSafeRelativeAnchor(projectFile.Path) {
+				continue
+			}
+			workspace.observeChain(anchor, filepath.Join(anchor, filepath.FromSlash(projectFile.Path)))
+			if projectFile.Home != "" && isSafeRelativeAnchor(projectFile.Home) {
+				nativeHome := anchor
+				if projectFile.Home != "." {
+					nativeHome = filepath.Join(anchor, filepath.FromSlash(projectFile.Home))
+				}
+				workspace.observeChain(anchor, nativeHome)
+				for _, template := range planned.PathPrepend {
+					if prepend, ok := prependPath(nativeHome, template); ok {
+						workspace.observeChain(nativeHome, prepend)
+					}
+				}
+			}
+			for _, required := range projectFile.Requires {
+				if isSafeRelativeAnchor(required) {
+					workspace.observeChain(anchor, filepath.Join(anchor, filepath.FromSlash(required)))
+				}
+			}
+		}
+	}
+}
+
+func directoryAncestors(directory string, maxAncestors int) []string {
+	if maxAncestors <= 0 {
+		maxAncestors = 64
+	}
+	current := filepath.ToSlash(directory)
+	if current == "" {
+		current = "."
+	}
+	result := []string{current}
+	for current != "." && len(result) < maxAncestors {
+		if idx := strings.LastIndexByte(current, '/'); idx >= 0 {
+			current = current[:idx]
+			if current == "" {
+				current = "."
+			}
+		} else {
+			current = "."
+		}
+		result = append(result, current)
+	}
+	return result
+}
+
+func isSafeRelativeAnchor(value string) bool {
+	if value == "." {
+		return true
+	}
+	if value == "" || strings.ContainsAny(value, "\\:") {
+		return false
+	}
+	for _, part := range strings.Split(value, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // declaredEnvironment passes only the home variables the definition declares.
@@ -386,23 +808,44 @@ func commandHomes(workspace *workspace, definition core.ToolchainToolDefinition)
 		if err != nil || executable == "" {
 			continue
 		}
-		for _, layout := range definition.ExecutableLayouts {
-			if !platformMatches(layout.Platforms, workspace.platform) {
-				continue
-			}
-			suffix := string(filepath.Separator) + filepath.FromSlash(layout.Path)
-			if !strings.HasSuffix(executable, suffix) {
-				continue
-			}
-			home := strings.TrimSuffix(executable, suffix)
-			if home == "" {
-				continue
-			}
+		if home, ok := executableLayoutHome(executable, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive); ok {
 			homes[command] = home
-			break
 		}
 	}
 	return homes
+}
+
+// executableLayoutHome maps an executable path back to the installation root
+// whose declared layout it matches. Settings accepts the executable path a user
+// enters, while Core continues to store and validate the home.
+func executableLayoutHome(executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool) {
+	executable = filepath.Clean(executable)
+	for _, layout := range layouts {
+		if !platformMatches(layout.Platforms, platform) {
+			continue
+		}
+		suffix := string(filepath.Separator) + filepath.FromSlash(layout.Path)
+		if len(executable) < len(suffix) {
+			continue
+		}
+		tail := executable[len(executable)-len(suffix):]
+		matched := tail == suffix
+		if !caseSensitive {
+			matched = strings.EqualFold(tail, suffix)
+		}
+		if !matched {
+			continue
+		}
+		home := executable[:len(executable)-len(suffix)]
+		if home == "" {
+			continue
+		}
+		if volume := filepath.VolumeName(home); volume != "" && home == volume {
+			return home + string(filepath.Separator), true
+		}
+		return filepath.Clean(home), true
+	}
+	return "", false
 }
 
 func valuesOf(values map[string]string) []string {

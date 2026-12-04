@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -57,6 +58,87 @@ func fixtureOptions(home, vmHome string, outputs map[string]string) Options {
 			return output, 0, nil
 		},
 		Lookup: func(string) (string, error) { return "", errors.New("no command") },
+	}
+}
+
+// An environment installation is an automatic choice even when no discovery
+// scan found it. The page must describe the same selection the runtime uses.
+func TestAutomaticHomeIncludesTheResolvedEnvironment(t *testing.T) {
+	root, home, vmHome := t.TempDir(), t.TempDir(), t.TempDir()
+	vm := filepath.Join(vmHome, "jre", "bin", "vm")
+	writeExecutable(t, vm)
+	vm = canonical(t, vm)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{readManifest(t, "runtime.plugin.json")},
+		fixtureOptions(home, vmHome, map[string]string{vm: "vm 7.1\n"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 || snapshot.Tools[0].Effective == nil {
+		t.Fatalf("no effective runtime: %+v", snapshot.Tools)
+	}
+	if snapshot.Tools[0].Effective.Home == nil {
+		t.Fatal("the resolved installation has no home")
+	}
+	if got, want := snapshot.Tools[0].AutomaticHome, *snapshot.Tools[0].Effective.Home; got != want {
+		t.Fatalf("automatic home = %q, runtime home = %q", got, want)
+	}
+}
+
+// A home reached only through the PATH or a declared variable is one the runtime
+// runs, so it must be an installation a picker can offer even when no discovery
+// scan covers it (#2032: a JDK on the Windows PATH, where the plugin declares no scan).
+func TestShellHomesAreInstallationsWithoutADiscoveryScan(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	pathHome, variableHome := t.TempDir(), t.TempDir()
+	onPath := filepath.Join(pathHome, "jre", "bin", "vm")
+	writeExecutable(t, onPath)
+	onPath = canonical(t, onPath)
+	byVariable := filepath.Join(variableHome, "jre", "bin", "vm")
+	writeExecutable(t, byVariable)
+	byVariable = canonical(t, byVariable)
+	options := fixtureOptions(home, variableHome, map[string]string{onPath: "vm 8.0\n", byVariable: "vm 7.1\n"})
+	options.Lookup = func(command string) (string, error) {
+		if command != "fictional-vm" {
+			return "", errors.New("no command")
+		}
+		return onPath, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{readManifest(t, "runtime.plugin.json")}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v", snapshot.Tools)
+	}
+	tool := snapshot.Tools[0]
+	got := map[string]string{}
+	for _, installation := range tool.Installations {
+		got[filepath.Clean(installation.Home)] = installation.Version + " " + installation.Provider
+	}
+	want := map[string]string{
+		filepath.Dir(filepath.Dir(filepath.Dir(onPath))):     "8.0 host:shell",
+		filepath.Dir(filepath.Dir(filepath.Dir(byVariable))): "7.1 host:shell",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("installations = %+v, want %v", tool.Installations, want)
+	}
+	for home, entry := range want {
+		if got[home] != entry {
+			t.Fatalf("installation %s = %q, want %q (all: %+v)", home, got[home], entry, tool.Installations)
+		}
+	}
+	commands := 0
+	for _, shell := range tool.Shell {
+		if shell.Command == "fictional-vm" {
+			commands++
+		}
+	}
+	if commands != 1 {
+		t.Fatalf("shell rows = %+v, want one for the PATH command", tool.Shell)
 	}
 }
 
@@ -203,6 +285,193 @@ func TestConflictingShortIDsHaveNoOwner(t *testing.T) {
 	}
 }
 
+func TestIdenticalShortIDDefinitionsAggregateIntoOneSharedTool(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	compilerHome := filepath.Join(home, "tools", "compiler-1.0")
+	execPath := filepath.Join(compilerHome, "bin", "cc")
+	writeExecutable(t, execPath)
+	canonicalExec := canonical(t, execPath)
+	manifestA := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.lithe.test.first","displayName":"First AI","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"fictional-cc"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"Compiler (\\d+(?:\\.\\d+)*)"},
+			"commands":["fictional-cc"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	manifestB := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.lithe.test.second","displayName":"Second AI","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"fictional-cc"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"Compiler (\\d+(?:\\.\\d+)*)"},
+			"commands":["fictional-cc"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	opts := fixtureOptions(home, "", map[string]string{canonicalExec: "Compiler 3.2.1\n"})
+	opts.Lookup = func(command string) (string, error) {
+		if command == "fictional-cc" {
+			return canonicalExec, nil
+		}
+		return "", errors.New("not found")
+	}
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifestB, manifestA}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Conflicts) != 0 {
+		t.Fatalf("unexpected conflicts = %+v", snapshot.Conflicts)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v, want 1 aggregated tool", snapshot.Tools)
+	}
+	tool := snapshot.Tools[0]
+	if tool.ID != "pkgmgr" || tool.Category != "package" {
+		t.Fatalf("tool = %+v", tool)
+	}
+	if len(tool.PluginIDs) != 2 || tool.PluginIDs[0] != "dev.lithe.test.first" || tool.PluginIDs[1] != "dev.lithe.test.second" {
+		t.Fatalf("PluginIDs = %+v", tool.PluginIDs)
+	}
+	if len(tool.PluginNames) != 2 || tool.PluginNames[0] != "First AI" || tool.PluginNames[1] != "Second AI" {
+		t.Fatalf("PluginNames = %+v", tool.PluginNames)
+	}
+	if tool.Effective == nil || tool.Effective.Version != "3.2.1" {
+		t.Fatalf("Effective = %+v", tool.Effective)
+	}
+}
+
+func TestSharedToolSecondaryManagedRuntimeOwnerAndDiscoveryAlias(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	manifestA := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.example.alpha","displayName":"Alpha","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.example","displayName":"Example","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"pkgmgr"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"PkgMgr (\\d+(?:\\.\\d+)*)"},
+			"commands":["pkgmgr"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	manifestB := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.example.beta","displayName":"Beta","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":1},
+		"vendor":{"id":"dev.example","displayName":"Example","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"pkgmgr","displayName":"Package Manager","category":"package",
+			"executableLayouts":[{"path":"bin/cc"}],
+			"executables":[{"id":"shell","kind":"command","command":"pkgmgr"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"PkgMgr (\\d+(?:\\.\\d+)*)"},
+			"commands":["pkgmgr"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	opts := fixtureOptions(home, "", nil)
+	opts.ManagedTools = map[string]string{"pkgmgr": "dev.example.beta"}
+	opts.DiscoveryTools = []string{"dev.example.beta:pkgmgr"}
+	opts.ManagedDependencies = []ManagedDependency{{PluginID: "dev.example.gamma", ID: "helper"}}
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifestB, manifestA}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v, want 1 filtered shared tool", snapshot.Tools)
+	}
+	tool := snapshot.Tools[0]
+	if tool.PluginID != "dev.example.alpha" {
+		t.Fatalf("PluginID = %q, want dev.example.alpha", tool.PluginID)
+	}
+	if len(tool.PluginIDs) != 2 || tool.PluginIDs[0] != "dev.example.alpha" || tool.PluginIDs[1] != "dev.example.beta" {
+		t.Fatalf("PluginIDs = %+v", tool.PluginIDs)
+	}
+	if !tool.ManagedRuntime || tool.ManagedRuntimePluginID != "dev.example.beta" {
+		t.Fatalf("ManagedRuntime=%v ManagedRuntimePluginID=%q, want true dev.example.beta", tool.ManagedRuntime, tool.ManagedRuntimePluginID)
+	}
+	if !tool.MatchesID("pkgmgr") || !tool.MatchesID("dev.example.alpha:pkgmgr") || !tool.MatchesID("dev.example.beta:pkgmgr") {
+		t.Fatalf("MatchesID failed for shared aliases on %+v", tool.PluginIDs)
+	}
+	if tool.MatchesID("dev.example.other:pkgmgr") {
+		t.Fatal("MatchesID accepted unrelated plugin qualifier")
+	}
+
+	opts.DiscoveryTools = nil
+	fullSnapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifestB, manifestA}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fullSnapshot.Tools) != 2 || !fullSnapshot.Tools[1].ManagedOnly || fullSnapshot.Tools[1].ManagedRuntimePluginID != "dev.example.gamma" {
+		t.Fatalf("ManagedOnly tool = %+v, want ManagedRuntimePluginID=dev.example.gamma", fullSnapshot.Tools)
+	}
+}
+
+func TestEmptyScannedDirectoryDoesNotReportUnsafePath(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	// Create the scanned directory `.local` without any executable inside it.
+	if err := os.MkdirAll(filepath.Join(home, ".local"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := json.RawMessage(`{
+		"schemaVersion":0,"id":"dev.lithe.test.empty-scan","displayName":"Empty Scan","version":"1.0.0","pluginAPIVersion":0,
+		"requires":{"toolDefinitions":0},
+		"vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+		"permissions":[],
+		"toolDefinitions":[{
+			"id":"dev.lithe.test.empty-scan:cli","displayName":"CLI",
+			"executableLayouts":[{"path":"bin/cli"}],
+			"executables":[{"id":"shell","kind":"command","command":"fictional-cli"},{"id":"detected","kind":"toolchain","scope":"installed"}],
+			"version":{"arguments":["--version"],"pattern":"CLI (\\d+(?:\\.\\d+)*)"},
+			"discovery":[{"root":{"kind":"home"},"pattern":".local"}],
+			"commands":["fictional-cli"],
+			"launch":["${executable}","${arguments}"]
+		}]
+	}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	opts := Options{
+		GlobalRoot:  t.TempDir(),
+		Platform:    PlatformName(runtime.GOOS),
+		Home:        home,
+		Environment: map[string]string{},
+		Lookup:      func(string) (string, error) { return "", errors.New("not found") },
+		Probe:       func(context.Context, string, []string) (string, int, error) { return "", 1, nil },
+	}
+	snapshot, err := Load(ctx, core.NewClient(), root, ".", []json.RawMessage{manifest}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v", snapshot.Tools)
+	}
+	if snapshot.Tools[0].Reason != "notFound" || snapshot.Tools[0].AutomaticReason != "notFound" {
+		t.Fatalf("reasons = (%q, %q), want notFound", snapshot.Tools[0].Reason, snapshot.Tools[0].AutomaticReason)
+	}
+	if len(snapshot.Tools[0].Skipped) != 0 {
+		t.Fatalf("empty scan left skipped entries: %+v", snapshot.Tools[0].Skipped)
+	}
+}
+
 func TestSavePinPreservesUnrelatedEntriesAndDetectsConflicts(t *testing.T) {
 	root := t.TempDir()
 	home := t.TempDir()
@@ -254,7 +523,7 @@ func TestSavePinPreservesUnrelatedEntriesAndDetectsConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !containsLine(string(ignore), "/toolchains/local.json") {
+	if !containsLine(string(ignore), "/.gitignore") || !containsLine(string(ignore), "/toolchains/local.json") {
 		t.Fatalf("ignore file = %q", ignore)
 	}
 	// A stale baseline must not overwrite the file another editor changed.
@@ -531,4 +800,69 @@ type savedPinFixture struct {
 
 func documentPath(root string) string {
 	return filepath.Join(root, ".lithe", "toolchains", "local.json")
+}
+
+func TestExecutableLayoutHome(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "sdk")
+	exe := filepath.Join(home, "bin", "tool")
+	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool", Platforms: []string{PlatformName(runtime.GOOS)}}}
+	got, ok := executableLayoutHome(exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux")
+	if !ok || got != home {
+		t.Fatalf("executableLayoutHome(%q) = %q, %v; want %q, true", exe, got, ok, home)
+	}
+	if _, ok := executableLayoutHome(filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true); ok {
+		t.Fatal("unexpected layout match for non-matching path")
+	}
+	if runtime.GOOS != "windows" {
+		if _, ok := executableLayoutHome("/bin/tool", layouts, PlatformName(runtime.GOOS), true); ok {
+			t.Fatal("unexpected layout match with empty home prefix")
+		}
+	}
+}
+
+func TestFixedUnixExecutableInputResolvesInstallationHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("covered by TestFixedExecutableInputResolvesInstallationHome on Windows")
+	}
+	home := filepath.Join(t.TempDir(), "Fictional Tool")
+	executable := filepath.Join(home, "bin", "fictional-tool")
+	if err := os.MkdirAll(filepath.Dir(executable), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\necho 11.12.1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	platform := PlatformName(runtime.GOOS)
+	manifest := json.RawMessage(fmt.Sprintf(`{
+  "schemaVersion":0,"id":"dev.lithe.test.fixed-unix-tool","displayName":"Fixed Unix Tool",
+  "version":"1.0.0","pluginAPIVersion":0,"requires":{"toolDefinitions":0},
+  "vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+  "permissions":[],"toolDefinitions":[{
+    "id":"fictional-tool","displayName":"Fictional Tool",
+    "executableLayouts":[{"path":"bin/fictional-tool","platforms":[%q]}],
+    "executables":[
+      {"id":"shell","kind":"command","command":"fictional-tool"},
+      {"id":"detected","kind":"toolchain","scope":"installed"}
+    ],
+    "version":{"arguments":["--version"],"pattern":"(\\d+(?:\\.\\d+)*)"},
+    "commands":["fictional-tool"],
+    "launch":["${executable}","${arguments}"]
+  }]
+}`, platform))
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	selection, err := Resolve(ctx, core.NewClient(), t.TempDir(), ".", "fictional-tool", "", &Fixed{Home: executable}, []json.RawMessage{manifest}, Options{
+		Platform:   platform,
+		Home:       t.TempDir(),
+		GlobalRoot: filepath.Join(t.TempDir(), "Lithe data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selection.Home == nil || canonical(t, home) != filepath.Clean(*selection.Home) {
+		t.Fatalf("home = %v, want %s", selection.Home, canonical(t, home))
+	}
+	if selection.Version != "11.12.1" {
+		t.Fatalf("version = %q, want 11.12.1", selection.Version)
+	}
 }

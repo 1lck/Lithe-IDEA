@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -14,6 +15,7 @@ import (
 // treeNode is a file or a folder of the project tree. A folder's children are listed by the
 // kernel the first time it is expanded.
 type treeNode struct {
+	linked bool
 	// id identifies the node's row; it is never reused.
 	id int
 	// path is relative to the project root with "/" separators; empty for the root.
@@ -29,6 +31,11 @@ type treeNode struct {
 	empty    bool
 	children []*treeNode
 	depth    int
+	// head is, for a row, the first folder of the compact chain the row ends, or the row
+	// itself; nil for a node that is no row. level is how deep the row is indented, which a
+	// chain above it makes less than depth (filetree_compact.go).
+	head  *treeNode
+	level int
 }
 
 // fileTree is the state of the Project tool window's tree of the project folder. The zero
@@ -39,6 +46,9 @@ type fileTree struct {
 	byPath map[string]*treeNode
 	// selected is the node whose row is highlighted, which the arrow keys move.
 	selected *treeNode
+	// focused remembers focus already observed so pointer focus cannot replace the selection
+	// before Core applies the click's modifiers.
+	focused gfx.ID
 	// marked are the paths a Ctrl or Shift click selected for a batch; anchor is the path a
 	// Shift click extends from, and targets what a batch acts on, as Core last said
 	// (filetree_batch.go).
@@ -46,8 +56,12 @@ type fileTree struct {
 	anchor  string
 	targets []string
 	// removal is the Delete dialog, open while the user chooses between the trash and deleting
-	// for good (filetree_batch.go).
-	removal treeRemoval
+	// for good (filetree_batch.go). removing guards the roots of confirmed deletions.
+	removal  treeRemoval
+	removing map[string]int
+	// Project close waits for filesystem and metadata writes, not refreshes or reads.
+	pendingWrites int
+	writeWaiters  []func()
 	// rowRefs maps the identity of each row the last paint declared (view.RowID, which the row's
 	// name labels) to its node, so a drag or drop finds the paths it names (filetree_dnd.go);
 	// clip is the cut or copied items.
@@ -63,6 +77,8 @@ type fileTree struct {
 	rows      []*treeNode
 	rowsDirty bool
 	view      ui.TreeState
+	// moduleRoots counts how many loaded build projects claim each relative path.
+	moduleRoots map[string]int
 	// area is where the tree was laid out in the last paint, read by its draw hook.
 	area     gfx.Rect
 	areaDraw func(*ui.DrawContext)
@@ -70,8 +86,8 @@ type fileTree struct {
 	focusNode *treeNode
 	// wake asks for a paint.
 	wake func()
-	// measureDirty says the rows were laid out again since the width of the widest row was
-	// measured, and measureFont the font size it was measured with.
+	// measureDirty says the rows or their weights changed since the width of the widest row
+	// was measured, and measureFont is the font size it was measured with.
 	measureDirty bool
 	measureFont  float32
 	// pending and reading coalesce native events into one bounded Core request.
@@ -102,7 +118,11 @@ type fileTree struct {
 	// listings again.
 	expandingAll bool
 	expandSeen   map[int]bool
-	refreshing   bool
+	// expandReadsLeft belongs to one Expand All. Empty results never refund reads.
+	expandReadsLeft int
+	refreshing      bool
+	// optionsOpen says the menu of the header's view options is open.
+	optionsOpen bool
 	// prompt is the open New File, New Directory or Rename dialog of a row
 	// (see filetree_menu.go).
 	prompt treePrompt
@@ -145,7 +165,8 @@ func (t *fileTree) forgetNode(n *treeNode) {
 
 // replaceChildren keeps the identities and loaded descendants of entries that still exist.
 // The rows are laid out again after it, which moves a selection whose node went away.
-func (t *fileTree) replaceChildren(parent *treeNode, entries []core.WorkspaceNode) {
+func (p *project) replaceChildren(parent *treeNode, entries []core.WorkspaceNode) {
+	t := &p.tree
 	old := make(map[string]*treeNode, len(parent.children))
 	for _, child := range parent.children {
 		old[child.path] = child
@@ -160,13 +181,17 @@ func (t *fileTree) replaceChildren(parent *treeNode, entries []core.WorkspaceNod
 			}
 			child = t.node(entry, parent.depth+1)
 		} else {
-			child.name, child.empty = entry.Name, entry.Leaf
-			if child.empty {
+			child.name = entry.Name
+			if entry.Leaf {
+				child.empty = true
 				child.listed = true
 				for _, descendant := range child.children {
 					t.forgetNode(descendant)
 				}
 				child.children = nil
+			} else if child.empty && !child.expanded && !t.recursiveWatch && t.watches[child.path] == nil && !p.remoteWatching() {
+				// A collapsed directory without a watch may have changed since its last read.
+				child.empty, child.listed = false, false
 			}
 		}
 		if t.byPath != nil {
@@ -208,6 +233,10 @@ func (a *App) listTree(p *project, paths ...string) {
 
 const treeListingBatch = 64
 
+// Directory reads include native I/O and Git ignore queries, unlike the pure Core
+// computations guarded by kernelCallTimeout. Project closure still cancels each read.
+const treeListingTimeout = 30 * time.Second
+
 // pumpTreeListings keeps only one bounded request in flight. A notification
 // during a read advances its node's revision, so that read cannot publish stale
 // children; the queued replacement will use the latest disk state.
@@ -237,7 +266,7 @@ func (a *App) pumpTreeListings(p *project) {
 		return
 	}
 	t.reading = true
-	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+	a.background(p, treeListingTimeout, func(ctx context.Context) func(*App) {
 		listings, err := a.kernel.ListDirectories(ctx, p.root, paths)
 		return func(a *App) {
 			t.reading = false
@@ -247,6 +276,9 @@ func (a *App) pumpTreeListings(p *project) {
 			}
 			top := treeTopPath(t)
 			loggedFailure := t.failureReported
+			// rootRead is set when the root was listed in this batch, and rootListed when it
+			// could be.
+			rootRead, rootListed := false, false
 			byPath := make(map[string]core.DirectoryListing, len(listings))
 			for _, listing := range listings {
 				byPath[listing.Path] = listing
@@ -272,24 +304,35 @@ func (a *App) pumpTreeListings(p *project) {
 					}
 					if n == t.root {
 						t.failed = i18n.Shared(a.language(), "desktop.project.rootUnavailable")
+						rootRead = true
 					} else if !n.listed {
 						n.expanded, t.rowsDirty = false, true
+						t.closeCompactHead(n)
 					}
 					continue
 				}
 				if listing, ok := byPath[path]; ok {
-					t.replaceChildren(n, listing.Children)
+					n.linked = listing.Linked
+					p.replaceChildren(n, listing.Children)
+					if n != t.root && !n.listed && len(n.children) == 0 {
+						n.expanded = false
+						// A deferred probe found no rows to open. Another folder can use its slot.
+						delete(t.expandSeen, n.id)
+					}
 					n.listed, n.empty = true, len(n.children) == 0
 					if n == t.root {
 						t.failed = ""
+						rootRead, rootListed = true, true
 					}
 				} else {
 					if n == t.root {
 						a.operationFailed("project_tree_list", errors.New("workspace root unavailable"))
 						t.failed = i18n.Shared(a.language(), "desktop.project.rootUnavailable")
+						rootRead = true
 					} else {
 						// log-exempt: 预期的缺失：Core 的列表里没有这个目录，它已被外部删除或隐藏。
 						n.expanded, t.rowsDirty = false, true
+						t.closeCompactHead(n)
 					}
 				}
 			}
@@ -309,6 +352,9 @@ func (a *App) pumpTreeListings(p *project) {
 					}
 				}
 			}
+			if rootRead {
+				a.remoteTreeRootRead(p, rootListed)
+			}
 			a.pumpTreeListings(p)
 			a.continueTreeActions(p)
 		}
@@ -318,7 +364,7 @@ func (a *App) pumpTreeListings(p *project) {
 // toggleFolder expands a collapsed folder, listing it the first time, and collapses an
 // expanded one.
 func (a *App) toggleFolder(p *project, n *treeNode) {
-	if n.empty {
+	if n.empty || a.toggleCompactRow(p, n) {
 		return
 	}
 	if n.expanded {

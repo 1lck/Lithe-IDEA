@@ -151,28 +151,44 @@ Agent Notes 不是只写给 AI 的提示词，也不是源码的镜像。团队�
 
 ## 看板与发布
 
-看板不是第二份文档，而是由当前 `.agents/notes/` 生成的只读视图。需要本地
-查看时运行：
+工程看板是由当前 `.agents/notes/` 和 GitHub 上的 PR、Issue 生成的只读视图，
+不保存第二份决策内容。决策原因见
+`.agents/notes/implemented/process/2026-11-28-engineering-board-prs-issues-and-release-snapshots.md`。
+
+本地查看实时状态（打开的 PR 的评审、CI、冲突每 10 分钟刷新，保存 Note 立即重建）：
 
 ```bash
-node scripts/agent-notes/build-agent-notes-board.mjs --init .artifacts/agent-notes-board.html "Lithe 工程决策看板"
+node scripts/agent-notes/serve-agent-notes-board.mjs --open
 ```
 
-需要生成包含完整 Note 正文的静态页面时运行：
+生成与 Pages 相同的静态站点（默认输出 `.artifacts/agent-notes-board/site`；
+`--offline` 只用已有缓存，不访问 GitHub）：
 
 ```bash
-node scripts/agent-notes/build-agent-notes-board.mjs \
-  --bundle .agents/notes .artifacts/agent-notes-board/index.html "Lithe 工程决策看板"
+node scripts/agent-notes/build-agent-notes-board.mjs
 ```
 
-`.github/workflows/deploy-agent-notes-board.yml` 会在 `main` 分支提交时
-先校验 Note，再重新生成 Pages artifact；不要提交生成的 `index.html`。
+读取 GitHub 时依次使用 `GITHUB_TOKEN`、`GH_TOKEN` 和 `gh auth token` 中
+找到的第一个令牌。没有令牌时，本地服务只显示 Note 和已有缓存并在页面上提示；
+构建脚本直接失败（`--offline` 除外），避免生成没有 PR 和 Issue 的站点。
+
+`.github/workflows/deploy-agent-notes-board.yml` 在 `Desktop Release` 成功后发布 Pages，
+也可以手动运行；它还每 6 小时（`23 */6 * * *`）定时运行一次，由
+`scripts/ci/deploy-agent-notes-board/board-changed.mjs` 先判断上次成功运行以来 main
+有没有新提交、关注的仓库有没有 PR 或 Issue 更新，没有变化就跳过生成。发布的页面右上角的
+“更新快照”在新标签页打开这个工作流的页面，再跟随新运行、在发布完成后载入新快照；工作流
+改名时同步修改 `BOARD_CONFIG.pagesWorkflow`。不要为了更快看到变化缩短定时间隔或去掉
+变化判断，也不要把令牌放进页面。工作流把 GitHub 缓存保存在数据分支
+`engineering-board-cache` 上，下次运行先恢复它，只读取变化的记录；读写由
+`scripts/ci/deploy-agent-notes-board/board-cache.sh` 完成。不要手动修改或合并这个分支，
+也不要把生成的站点或 `.artifacts/agent-notes-board/cache/` 下的缓存提交到 `main`。
+删除数据分支后，下一次运行全量读取并重新创建它。
 
 ## 代码入口绑定
 
 只在架构承重墙或高风险入口加一行反向引用，不给普通函数加引用：
 
-```swift
+```go
 // Note: 仓库所有权与共享边界见 .agents/notes/implemented/architecture/2026-11-08-viva-repository-ownership-and-sharing-boundaries.md
 ```
 
@@ -181,8 +197,7 @@ node scripts/agent-notes/build-agent-notes-board.mjs \
 
 ## 迁移规则
 
-- `docs/architecture/` 中的架构决策迁入 `.agents/notes/` 后，删除原副本并
-  修复引用。
+- `docs/` 中的架构决策迁入 `.agents/notes/` 后，删除原副本并修复引用。
 - 使用教程、发布说明、视觉 QA、正式 schema 和共享契约不迁入 Note。
 - 长文档可以拆分；已经落地的事实进入 `implemented/`，未完成方案进入
   `proposed/`，被否但容易复犯的方案进入 `rejected/`。

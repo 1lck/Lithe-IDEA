@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
@@ -91,6 +92,7 @@ func look(choice themeChoice) (gfx.Theme, palette) {
 // applyLook settles the window's theme and palette and then picks the selection color the
 // focus calls for, so every paint and every look change agree on it.
 func (a *App) applyLook(choice themeChoice) {
+	prevDark := a.colors.Dark
 	a.theme, a.colors = look(choice)
 	if a.backdropShown() {
 		// The panels and the editor area let the background image through. The theme keeps its
@@ -98,16 +100,23 @@ func (a *App) applyLook(choice themeChoice) {
 		a.colors.Panel, a.colors.Editor = gfx.Color{}, gfx.Color{}
 	}
 	a.applySelectionFocus()
+	if a.colors.Dark != prevDark {
+		a.refreshEditorActionIcons()
+	}
 }
 
 // applySelectionFocus greys the selection of every list while another window has the
 // keyboard and restores it when this one comes back, the way IDEA dims an unfocused tree.
+// Viva fills a selected tree row, and the row under the pointer in a menu or a sidebar, with
+// the theme's Accent, so Accent takes the same color as Selection: the selected row shows in
+// IDEA's selection blue instead of the faint grey Viva defaults to.
 func (a *App) applySelectionFocus() {
+	selection := a.colors.Selection
 	if a.windowInactive {
-		a.theme.Selection = a.colors.SelectionIdle
-		return
+		selection = a.colors.SelectionIdle
 	}
-	a.theme.Selection = a.colors.Selection
+	a.theme.Selection = selection
+	a.theme.Accent = selection
 }
 
 func lightLook() (gfx.Theme, palette) {
@@ -153,18 +162,13 @@ func lightLook() (gfx.Theme, palette) {
 	theme.Primary = accent
 	theme.PrimaryForeground = gfx.RGB24(0xFFFFFF)
 	theme.Selection = p.Selection
+	theme.Accent = p.Selection
 	theme.Ring = accent
 	theme.Success = p.Success
 	theme.Metrics = theme.Metrics.WithDensity(gfx.DensityCompact)
 	theme.Metrics.FontSizeS = 12
 	theme.Transition.Duration = 0
-	// Hover tips keep IDEA's own surface: a four point corner, a one point border and the
-	// two theme colors, instead of the inverted body the shared default draws.
-	theme.Tooltip = gfx.TooltipStyle{
-		Radius: 4, PadX: 12, PadY: 8, FontSize: 13,
-		Background: gfx.RGB24(0xFFFFFF), Text: gfx.RGB24(0x000000),
-		Border: gfx.RGB24(0xD1D3D9), BorderSize: 1,
-	}
+	theme.Tooltip = uistyle.Tooltip(false)
 	return theme, p
 }
 
@@ -213,16 +217,13 @@ func darkLook() (gfx.Theme, palette) {
 	theme.Primary = accent
 	theme.PrimaryForeground = gfx.RGB24(0xFFFFFF)
 	theme.Selection = p.Selection
+	theme.Accent = p.Selection
 	theme.Ring = p.Accent
 	theme.Success = p.Success
 	theme.Metrics = theme.Metrics.WithDensity(gfx.DensityCompact)
 	theme.Metrics.FontSizeS = 12
 	theme.Transition.Duration = 0
-	theme.Tooltip = gfx.TooltipStyle{
-		Radius: 4, PadX: 12, PadY: 8, FontSize: 13,
-		Background: gfx.RGB24(0x33353B), Text: gfx.RGB24(0xD1D3D9),
-		Border: gfx.RGB24(0x33353B), BorderSize: 1,
-	}
+	theme.Tooltip = uistyle.Tooltip(true)
 	return theme, p
 }
 

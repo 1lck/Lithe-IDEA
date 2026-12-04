@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,11 +44,16 @@ var ideAPIServedTools = []string{
 // serves one call at a time.
 const ideAPILaunchWait = 5 * time.Second
 
-// ideAPIToolExposure is the Core selection matching ideAPIServedTools. No argument
-// narrowing is requested, so every served tool keeps its canonical schema.
-func ideAPIToolExposure() []core.IDEToolExposure {
-	exposure := make([]core.IDEToolExposure, 0, len(ideAPIServedTools))
-	for _, name := range ideAPIServedTools {
+// ideAPIToolExposure is the Core selection matching ideAPIServedTools, followed by the session
+// tools when sessions is set (ide_api_sessions.go). No argument narrowing is requested, so
+// every served tool keeps its canonical schema.
+func ideAPIToolExposure(sessions bool) []core.IDEToolExposure {
+	names := ideAPIServedTools
+	if sessions {
+		names = append(slices.Clone(names), ideAPISessionTools...)
+	}
+	exposure := make([]core.IDEToolExposure, 0, len(names))
+	for _, name := range names {
 		exposure = append(exposure, core.IDEToolExposure{Name: name})
 	}
 	return exposure
@@ -218,10 +224,14 @@ func (p *project) ideAPIOperationText(operation *ideAPIOperation) string {
 func (a *App) ideAPIDispatch(ctx context.Context, conn *ideAPIConnection, name string, arguments json.RawMessage) any {
 	switch name {
 	case "lithe_project_inspect":
+		tools := make([]string, len(conn.exposure))
+		for index, tool := range conn.exposure {
+			tools[index] = tool.Name
+		}
 		return map[string]any{
 			"workspaceKey": conn.workspaceKey,
 			"permissions":  conn.permissions,
-			"tools":        ideAPIServedTools,
+			"tools":        tools,
 		}
 	case "lithe_build_inspect":
 		return a.ideAPIOnProject(ctx, conn, func(p *project) any { return ideAPIBuildInspect(p) })
@@ -321,6 +331,31 @@ func (a *App) ideAPIDispatch(ctx context.Context, conn *ideAPIConnection, name s
 		return a.ideAPIOnProject(ctx, conn, func(p *project) any {
 			return a.ideAPIOperationStop(p, args.OperationID)
 		})
+	case "lithe_sessions_search":
+		var args struct {
+			Query string `json:"query"`
+			Agent string `json:"agent"`
+		}
+		if err := ideAPIDecodeArguments(arguments, &args); err != nil || strings.TrimSpace(args.Query) == "" {
+			return ideAPIFailure("INVALID_ARGUMENTS", "query is required")
+		}
+		started := time.Now()
+		result, results := a.ideAPISessionsSearch(ctx, conn, args.Query, args.Agent)
+		a.ideAPISessionsLogged(ctx, "lithe_sessions_search", results, started)
+		return result
+	case "lithe_sessions_read":
+		var args struct {
+			SessionID string `json:"sessionID"`
+			Agent     string `json:"agent"`
+			Cursor    string `json:"cursor"`
+		}
+		if err := ideAPIDecodeArguments(arguments, &args); err != nil || args.SessionID == "" {
+			return ideAPIFailure("INVALID_ARGUMENTS", "sessionID is required")
+		}
+		started := time.Now()
+		result, results := a.ideAPISessionsRead(ctx, conn, args.SessionID, args.Agent, args.Cursor)
+		a.ideAPISessionsLogged(ctx, "lithe_sessions_read", results, started)
+		return result
 	}
 	return ideAPIFailure("NOT_SUPPORTED", "This client does not serve this tool")
 }
@@ -339,6 +374,12 @@ func ideAPIDecodeArguments(arguments json.RawMessage, target any) error {
 func (a *App) ideAPIOnProject(ctx context.Context, conn *ideAPIConnection, fn func(*project) any) any {
 	answer := make(chan any, 1)
 	a.post(func(a *App) {
+		// The window may wake after dispatch timed out or the connection was revoked.
+		deadline, bounded := ctx.Deadline()
+		if ctx.Err() != nil || (bounded && !time.Now().Before(deadline)) {
+			answer <- ideAPITimeout()
+			return
+		}
 		p := a.project
 		if p == nil || filepath.Clean(p.root) != filepath.Clean(conn.workspaceKey) {
 			answer <- ideAPIFailure("WORKSPACE_CLOSED", "The connected project is not open")
@@ -438,19 +479,25 @@ func (a *App) ideAPIOperationOutput(ctx context.Context, conn *ideAPIConnection,
 // ideAPISnapshot marks an operation snapshot apart from a failure, which has the same map type.
 type ideAPISnapshot map[string]any
 
-// ideAPIOperationStop asks the execution id names to stop. Only the window's current execution
-// can be active, so a stop never reaches another one; an execution that already ended, or is
-// already stopping, is answered with its state unchanged.
+// ideAPIOperationStop asks the execution id names to stop: the Build window's operation or one
+// of the runs. An execution that already ended, or is already stopping, is answered with its
+// state unchanged.
 func (a *App) ideAPIOperationStop(p *project, id string) any {
 	operation, failure := p.ideAPIOperationByID(id)
 	if failure != nil {
 		return failure
 	}
 	if !operation.terminal() && operation.State != "stopping" {
-		if p.build.operation == nil || p.build.operation.ide != operation {
+		live := p.build.latest()
+		for _, op := range append([]*buildOperation{p.build.operation}, p.build.running...) {
+			if op != nil && op.ide == operation {
+				live = op
+			}
+		}
+		if live == nil || live.ide != operation {
 			return ideAPIFailure("OPERATION_EXPIRED", "The operation is no longer the window's execution")
 		}
-		a.stopBuildOperation(p)
+		a.stopOperation(p, live)
 	}
 	return map[string]any{"operationID": operation.ID, "state": operation.State}
 }
@@ -516,10 +563,7 @@ func ideAPIBuildInspect(p *project) any {
 	if instance := p.selectedBuildInstance(); instance != nil {
 		selected["instanceID"] = instance.ID
 	}
-	running := false
-	if p.build.operation != nil {
-		running = true
-	}
+	running := p.build.active()
 	return map[string]any{
 		"instances": instances,
 		"selected":  selected,

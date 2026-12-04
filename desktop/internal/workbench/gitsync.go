@@ -148,21 +148,23 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 	s.busy, s.label, s.cancel = true, label, cancel
 	s.relay, s.progress, s.hasProgress = relay, core.GitProgress{}, false
 	kernel := a.kernel
-	a.background(p, syncTimeout, func(ctx context.Context) func(*App) {
+	a.backgroundHostWrite(p, syncTimeout, func(ctx context.Context) func(*App) {
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
 		defer context.AfterFunc(op, stop)()
 		ctx = core.WithGitProgress(ctx, func(progress core.GitProgress) { a.postSyncProgress(p, relay, progress) })
-		done, err := work(ctx, kernel, root)
+		// Every sync is one the user started, so its transfer may ask for credentials.
+		done, err := work(a.gitAuthentication(ctx), kernel, root)
 		readCtx, readCancel := context.WithTimeout(p.ctx, gitTimeout)
 		defer readCancel()
-		status, statusErr := kernel.GitStatus(core.AutomaticRefresh(readCtx), p.root)
+		generation := p.gitStatusGeneration.Add(1)
+		status, statusErr := kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(readCtx), core.GitQueryReload), p.root)
 		return func(a *App) {
 			s := &p.log.sync
 			s.busy, s.cancel, s.relay, s.hasProgress = false, nil, nil, false
 			cancel()
-			if statusErr == nil {
-				a.setGit(p, gitState{loaded: true, status: status})
+			if statusErr == nil && a.setGit(p, gitState{loaded: true, status: status}, generation) {
+				a.gitStatusPublished(p)
 			}
 			if p.log.started {
 				a.loadLog(p)
@@ -295,7 +297,11 @@ func (a *App) submitFetchOptions(p *project) {
 // updateCurrentBranch fetches, then brings the branch checked out in the repository the log
 // walks up to its upstream, see updateCurrentBranchAt.
 func (a *App) updateCurrentBranch(p *project, surface actionSurface) {
-	a.updateCurrentBranchAt(p, p.logRepositoryRoot(), p.log.current, surface)
+	branch := p.log.current
+	if branch == "" {
+		branch = p.git.branch()
+	}
+	a.updateCurrentBranchAt(p, p.logRepositoryRoot(), branch, surface)
 }
 
 // updateCurrentBranchAt fetches, then brings branch, the one checked out in the repository at
@@ -307,6 +313,7 @@ func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface act
 	}
 	a.performed("git.updateBranch", surface)
 	t := a.text.Sync
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, root, "git_update_branch", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			if err := kernel.GitFetch(ctx, root, nil); err != nil {
@@ -331,6 +338,7 @@ func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface act
 			if strategy == "" {
 				strategy = core.GitPullFastForward
 			}
+			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, pre.Upstream))
 			return func(a *App) { a.notifySuccess(a.text.Sync.Updated(branch)) }, kernel.GitPull(ctx, root, strategy)
 		})
 }
@@ -385,6 +393,7 @@ func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 	s.dialog = syncDialogNone
 	t := a.text.Sync
 	a.performed("git.pull", surfaceButton)
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, s.root, "git_pull", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			done := func(a *App) {
@@ -394,6 +403,7 @@ func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 					a.notifySuccess(a.text.Sync.Merged(branch))
 				}
 			}
+			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, "@{upstream}"))
 			return done, kernel.GitPull(ctx, root, strategy)
 		})
 }

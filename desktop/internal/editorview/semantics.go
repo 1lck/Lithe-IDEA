@@ -1,11 +1,12 @@
 package editorview
 
 import (
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
+	"math"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -19,6 +20,112 @@ func (v *View) PositionAt(x, y float32) (line, column int, ok bool) {
 	offset := v.offsetAt(x, y)
 	line = v.text.LineOf(offset)
 	return line, v.utf16Units(v.text.LineStart(line), offset), true
+}
+
+// CharAt is the zero-based line and UTF-16 column of the character whose
+// glyph cell contains the window point (x, y). Unlike PositionAt, it returns
+// false when the point is outside the text area, on the gutter, on a virtual
+// inlay hint or doc block, past the end of a line, or below the last line.
+func (v *View) CharAt(x, y float32) (line, column int, ok bool) {
+	if !v.painted || v.cellW <= 0 || v.lineH <= 0 {
+		return 0, 0, false
+	}
+	if x < v.textLeft || x >= v.textRight || y < v.area.Y || y >= v.area.Y+v.area.Height {
+		return 0, 0, false
+	}
+	row := int(math.Floor(float64((y - v.area.Y + v.scroll) / v.lineH)))
+	if row < 0 || row >= v.rowCount() {
+		return 0, 0, false
+	}
+	dr := v.displayRowAt(row)
+	if dr.kind == displayDocBlock {
+		return 0, 0, false
+	}
+	cells := (x - v.textLeft + v.scrollX) / v.cellW
+	if cells < 0 {
+		return 0, 0, false
+	}
+	l := v.ref(dr.line)
+	rows := v.rowsOf(l)
+	if len(rows) == 0 {
+		return 0, 0, false
+	}
+	sub := min(max(dr.sub, 0), len(rows)-1)
+	from := rows[sub].at
+	to := l.size
+	if sub+1 < len(rows) {
+		to = rows[sub+1].at
+	}
+	byteCol, hit := v.charColumnInRow(l, from, to, rows[sub].cells, float32(rows[sub].cells)+cells)
+	if !hit {
+		return 0, 0, false
+	}
+	return dr.line, v.utf16Units(l.start, l.start+byteCol), true
+}
+
+func (v *View) charColumnInRow(l lineRef, from, to, startCells int, targetCells float32) (int, bool) {
+	if !l.long {
+		if hints := v.lineInlayHints(l.line); len(hints) > 0 {
+			for _, hint := range hints {
+				if hint.byteCol < from || hint.cell < startCells {
+					continue
+				}
+				if hint.byteCol >= to {
+					break
+				}
+				if targetCells < float32(hint.cell) {
+					return charColumnInSlice(l.text, from, hint.byteCol, startCells, targetCells)
+				}
+				if targetCells < float32(hint.cell+hint.cells) {
+					return 0, false
+				}
+				from, startCells = hint.byteCol, hint.cell+hint.cells
+			}
+		}
+		return charColumnInSlice(l.text, from, to, startCells, targetCells)
+	}
+	at, sum := from, startCells
+	if stop := v.stopAt(l, to-1, int(max(targetCells, 0))); stop.at > from {
+		at, sum = stop.at, stop.cells
+	}
+	col, hit := 0, false
+	v.text.Chunks(l.start+at, l.start+to, func(chunk string) bool {
+		for i := 0; i < len(chunk); {
+			r, size := rune(chunk[i]), 1
+			if r >= utf8.RuneSelf {
+				r, size = utf8.DecodeRuneInString(chunk[i:])
+			}
+			if r == '\r' && at == l.size-1 {
+				return false
+			}
+			w := runeCells(r, sum)
+			if targetCells >= float32(sum) && targetCells < float32(sum+w) {
+				col, hit = at, true
+				return false
+			}
+			sum += w
+			at += size
+			i += size
+		}
+		return true
+	})
+	return col, hit
+}
+
+func charColumnInSlice(text string, from, to, startCells int, targetCells float32) (int, bool) {
+	at := startCells
+	for i, r := range text[from:to] {
+		i += from
+		if r == '\r' && i == len(text)-1 {
+			return 0, false
+		}
+		w := runeCells(r, at)
+		if targetCells >= float32(at) && targetCells < float32(at+w) {
+			return i, true
+		}
+		at += w
+	}
+	return 0, false
 }
 
 // CaretRect is the caret's cell in window coordinates, for placing a popup next

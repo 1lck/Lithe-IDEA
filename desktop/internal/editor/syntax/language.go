@@ -21,19 +21,36 @@ var grammarFiles embed.FS
 // with grammars of their own (API-25).
 var bundledGrammars = map[string]string{
 	"source.c":                  "grammars/c.tmLanguage.json",
+	"source.cmake":              "grammars/cmake.tmLanguage.json",
 	"source.cpp":                "grammars/cpp.tmLanguage.json",
 	"source.cpp.embedded.macro": "grammars/cpp.embedded.macro.tmLanguage.json",
+	"source.cs":                 "grammars/csharp.tmLanguage.json",
 	"source.css":                "grammars/css.tmLanguage.json",
+	"source.dockerfile":         "grammars/docker.tmLanguage.json",
 	"source.dotenv":             "grammars/dotenv.tmLanguage.json",
 	"source.go":                 "grammars/go.tmLanguage.json",
+	"source.graphql":            "grammars/graphql.tmLanguage.json",
+	"source.groovy":             "grammars/groovy.tmLanguage.json",
 	"source.ini":                "grammars/ini.tmLanguage.json",
 	"source.java":               "grammars/java.tmLanguage.json",
 	"source.js":                 "grammars/JavaScript.tmLanguage.json",
 	"source.js.jsx":             "grammars/JavaScriptReact.tmLanguage.json",
 	"source.json":               "grammars/JSON.tmLanguage.json",
 	"source.json.comments":      "grammars/JSONC.tmLanguage.json",
+	"source.kotlin":             "grammars/kotlin.tmLanguage.json",
+	"source.lua":                "grammars/lua.tmLanguage.json",
 	"source.makefile":           "grammars/make.tmLanguage.json",
+	"source.objc":               "grammars/objective-c.tmLanguage.json",
+	"source.objcpp":             "grammars/objective-c++.tmLanguage.json",
+	"source.php":                "grammars/php.tmLanguage.json",
+	"source.powershell":         "grammars/powershell.tmLanguage.json",
+	"source.proto":              "grammars/proto3.tmLanguage.json",
+	"source.python":             "grammars/MagicPython.tmLanguage.json",
+	"source.ruby":               "grammars/ruby.tmLanguage.json",
 	"source.rust":               "grammars/rust.tmLanguage.json",
+	"source.shell":              "grammars/shell-unix-bash.tmLanguage.json",
+	"source.sql":                "grammars/sql.tmLanguage.json",
+	"source.swift":              "grammars/swift.tmLanguage.json",
 	"source.toml":               "grammars/toml.tmLanguage.json",
 	"source.ts":                 "grammars/TypeScript.tmLanguage.json",
 	"source.tsx":                "grammars/TypeScriptReact.tmLanguage.json",
@@ -43,8 +60,11 @@ var bundledGrammars = map[string]string{
 	"source.yaml.1.2":           "grammars/yaml-1.2.tmLanguage.json",
 	"source.yaml.1.3":           "grammars/yaml-1.3.tmLanguage.json",
 	"source.yaml.embedded":      "grammars/yaml-embedded.tmLanguage.json",
+	"source.zig":                "grammars/zig.tmLanguage.json",
 	"text.html.basic":           "grammars/html.tmLanguage.json",
+	"text.html.derivative":      "grammars/html-derivative.tmLanguage.json",
 	"text.html.markdown":        "grammars/markdown.tmLanguage.json",
+	"text.html.php":             "grammars/php-html.tmLanguage.json",
 	"text.xml":                  "grammars/xml.tmLanguage.json",
 }
 
@@ -82,6 +102,14 @@ type Comments struct {
 	Block Pair
 }
 
+// DocCommentDialects declares the documentation comment dialects a language's
+// grammar classifies for block (/** ... */ or /*! ... */) and line (/// or //!)
+// documentation comments. Empty strings leave that comment form as raw source.
+type DocCommentDialects struct {
+	Block string
+	Line  string
+}
+
 // Language is what the editor knows about one language: the files that are in it, the grammar
 // that tokenizes it and how its tokens are named, and the delimiters editing commands use.
 // A Language is not changed once a Registry holds it.
@@ -99,8 +127,11 @@ type Language struct {
 	// Rules name the grammar's tokens; nil means DefaultRules.
 	Rules       []Rule
 	Comments    Comments
+	DocComments DocCommentDialects
 	Brackets    []Pair
 	AutoClosing []Pair
+	// Candidates declares how this grammar names identifiers beyond generic variable scopes.
+	Candidates *CandidateRules
 }
 
 func (l *Language) rules() []Rule {
@@ -114,6 +145,8 @@ func (l *Language) rules() []Rule {
 // language its ID resolves to, if any, when they are set; the rest are inherited.
 type PluginLanguage struct {
 	ID string
+	// FirstLineMatch is the plugin's Core-validated pattern for an unknown extensionless file.
+	FirstLineMatch string
 	// Extensions are file name suffixes, with or without their dot, in any case.
 	Extensions []string
 	// FileNames are base names, in any case.
@@ -123,6 +156,7 @@ type PluginLanguage struct {
 	Grammar     []byte
 	Rules       []Rule
 	Comments    Comments
+	DocComments DocCommentDialects
 	Brackets    []Pair
 	AutoClosing []Pair
 }
@@ -147,6 +181,15 @@ func (s *Syntax) Language() *Language { return s.language }
 // Grammar is the compiled grammar.
 func (s *Syntax) Grammar() *textmate.Grammar { return s.grammar }
 
+// DocComments returns the documentation comment dialects declared for the
+// Syntax's language, or zero when documentation rendering is not enabled.
+func (s *Syntax) DocComments() DocCommentDialects {
+	if s == nil || s.language == nil {
+		return DocCommentDialects{}
+	}
+	return s.language.DocComments
+}
+
 // Registry holds the bundled languages and those plugins contribute, picks the language of a
 // file, and compiles the Syntax of a language once. It is safe for concurrent use.
 type Registry struct {
@@ -164,6 +207,25 @@ type Registry struct {
 	// the languages that embed it.
 	classifiers map[string]*classifier
 	version     uint64
+}
+
+// FirstLineCandidate is one enabled language's pattern, ready for the Core matcher.
+type FirstLineCandidate struct {
+	LanguageID     string `json:"languageID"`
+	FirstLineMatch string `json:"firstLineMatch"`
+}
+
+// FirstLineCandidates returns candidates in the same registration order as ForPath.
+func (r *Registry) FirstLineCandidates() []FirstLineCandidate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var candidates []FirstLineCandidate
+	for _, id := range r.pluginOrder {
+		if pattern := r.plugins[id].source.FirstLineMatch; pattern != "" {
+			candidates = append(candidates, FirstLineCandidate{LanguageID: id, FirstLineMatch: pattern})
+		}
+	}
+	return candidates
 }
 
 type pluginEntry struct {
@@ -274,6 +336,98 @@ func (r *Registry) ForPath(path string) (*Language, bool) {
 	return nil, false
 }
 
+// PluginForPath returns the plugin-contributed language that matches path by exact name
+// or longest extension, without consulting bundled associations.
+func (r *Registry) PluginForPath(path string) (*Language, bool) {
+	name := fileName(path)
+	if name == "" {
+		return nil, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if language := r.pluginForName(name); language != nil {
+		return language, true
+	}
+	return nil, false
+}
+
+// BundledForPath returns the bundled language (with any matching plugin override) for path
+// by exact name, name prefix, or longest extension.
+func (r *Registry) BundledForPath(path string) (*Language, bool) {
+	name := fileName(path)
+	if name == "" {
+		return nil, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if language := bundledForName(name); language != nil {
+		return r.resolveBundledLocked(language), true
+	}
+	return nil, false
+}
+
+// SyntaxForLanguage returns the compiled Syntax for language id, or falls back to the
+// bundled syntax selected by fallbackPath when id names a grammarless plugin language.
+func (r *Registry) SyntaxForLanguage(id, fallbackPath string) *Syntax {
+	if id != "" {
+		if s := r.Syntax(id); s != nil {
+			return s
+		}
+	}
+	if fallbackPath != "" {
+		if bundled := bundledForName(fileName(fallbackPath)); bundled != nil {
+			return r.Syntax(bundled.ID)
+		}
+	}
+	return nil
+}
+
+// CommentsForLanguage returns the comment delimiters for language id, or falls back to the
+// bundled language selected by fallbackPath when id has neither comments nor a grammar.
+func (r *Registry) CommentsForLanguage(id, fallbackPath string) Comments {
+	if id != "" {
+		if language, ok := r.Language(id); ok {
+			if language.Comments != (Comments{}) || language.Scope != "" {
+				return language.Comments
+			}
+		}
+	}
+	if fallbackPath != "" {
+		if bundled := bundledForName(fileName(fallbackPath)); bundled != nil {
+			return bundled.Comments
+		}
+	}
+	return Comments{}
+}
+
+// KnownLanguageIDs returns the sorted, deduplicated list of bundled and plugin language IDs.
+func (r *Registry) KnownLanguageIDs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	seen := make(map[string]struct{}, len(bundledLanguages)+len(r.plugins))
+	ids := make([]string, 0, len(bundledLanguages)+len(r.plugins))
+	for _, language := range bundledLanguages {
+		if language.ID == "" {
+			continue
+		}
+		if _, ok := seen[language.ID]; !ok {
+			seen[language.ID] = struct{}{}
+			ids = append(ids, language.ID)
+		}
+	}
+	for _, id := range r.pluginOrder {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 // SyntaxForPath returns the Syntax that colors a file by its name, as ForPath names it: the
 // grammar of the language ForPath gives the file, or nil when there is none.
 //
@@ -293,6 +447,27 @@ func (r *Registry) SyntaxForPath(path string) *Syntax {
 		return r.Syntax(bundled.ID)
 	}
 	return nil
+}
+
+// CommentsForPath returns the comment delimiters of a file by its name: those of the language
+// ForPath gives the file, zero when no language takes it. The registry is the only source of
+// comment delimiters; a plugin declares its language's through configuration.lineComment and
+// blockComment.
+//
+// A plugin language that names files for its servers and debuggers and brings neither a
+// grammar nor comments of its own keeps the comments of the bundled language its name
+// selects, as SyntaxForPath keeps that language's colors.
+func (r *Registry) CommentsForPath(path string) Comments {
+	language, ok := r.ForPath(path)
+	if !ok {
+		return Comments{}
+	}
+	if language.Comments == (Comments{}) && language.Scope == "" {
+		if bundled := bundledForName(fileName(path)); bundled != nil {
+			return bundled.Comments
+		}
+	}
+	return language.Comments
 }
 
 // fileName returns the lowercased last element of a path with "/" or "\" as separators.
@@ -546,6 +721,9 @@ func (r *Registry) addPluginLocked(source PluginLanguage) (*Language, error) {
 	}
 	if source.Comments != (Comments{}) {
 		language.Comments = source.Comments
+	}
+	if source.DocComments != (DocCommentDialects{}) {
+		language.DocComments = source.DocComments
 	}
 	if source.Brackets != nil {
 		language.Brackets = slices.Clone(source.Brackets)

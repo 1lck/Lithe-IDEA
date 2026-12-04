@@ -11,14 +11,15 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/treelist"
 	"github.com/vivaui/viva/ui"
 )
 
-// The Build tool window lists the dependencies of the chosen project (of the whole build when
-// none is chosen) under its projects. The build plugin says how to get them: Core plans the
+// The Build tool window lists each project's dependencies under its node, and the whole
+// build's under the group, for the scopes the build system declares (Core places the nodes,
+// build.modelTree). The build plugin says how to get them: Core plans the
 // command or the provider request (build.dependencyPlan) and decodes the answer into a
 // bounded tree (build.decodeDependencies); the window only runs, shows and navigates. A
 // dependency row opens and closes its children; a double click opens the project's build file.
@@ -36,6 +37,9 @@ type buildDependencies struct {
 	tree    core.BuildDependencyTree
 	// open are the rows shown opened, by their path of indexes ("0/3/1").
 	open map[string]bool
+	// cachedRows caches the flattened visible rows until open or tree changes.
+	cachedRows []buildDependencyRow
+	rowsDirty  bool
 	// generation rejects a load a reload replaced.
 	generation uint64
 }
@@ -52,39 +56,11 @@ func (a *App) dependenciesOf(p *project, instance *buildInstance, projectID stri
 	key := buildDependencyKey(instance.ID, projectID)
 	deps := p.build.dependencies[key]
 	if deps == nil {
-		deps = &buildDependencies{open: map[string]bool{}}
+		deps = &buildDependencies{open: map[string]bool{}, rowsDirty: true}
 		p.build.dependencies[key] = deps
 		a.loadBuildDependencies(p, instance, projectID, deps, false)
 	}
 	return deps
-}
-
-// buildDependencyProject is the project whose dependencies the window lists, and whether it lists
-// any: the chosen project, or the whole build when none is chosen. Core refuses a scope the build
-// system does not declare (plugin.build.invalidSelection), so an undeclared scope lists nothing;
-// with no project chosen and only the project scope declared, a model of one project lists its own.
-func buildDependencyProject(instance *buildInstance, chosen string) (string, bool) {
-	declared := instance.System.Dependencies
-	if declared == nil {
-		return "", false
-	}
-	declares := func(scope string) bool {
-		for _, s := range declared.Scopes {
-			if s == scope {
-				return true
-			}
-		}
-		return false
-	}
-	switch {
-	case chosen != "" && declares("project"):
-		return chosen, true
-	case chosen == "" && declares("workspace"):
-		return "", true
-	case chosen == "" && declares("project") && len(instance.Model.Projects) == 1:
-		return instance.Model.Projects[0].ID, true
-	}
-	return "", false
 }
 
 // reloadBuildDependencies forgets every loaded tree, for a reloaded model.
@@ -123,18 +99,19 @@ func (a *App) loadBuildDependencies(p *project, instance *buildInstance, project
 			deps.loading = false
 			if err != nil {
 				a.operationFailed("build_dependencies", err)
-				deps.failed = err.Error()
+				deps.failed = a.launchFailureText(err)
 				return
 			}
 			deps.tree = tree
+			deps.rowsDirty = true
 		}
 	})
 }
 
-// buildDependencyTree plans, runs and decodes one dependency request. A command plan has no
-// plugin process to log it, so the host records it as the plugin's lithe/build/dependencies
-// operation, at the stages buildCommandStage describes; a provider request is the plugin's own
-// to log, and so is a provider system's failure before its plan says it is a command.
+// buildDependencyTree plans, runs and decodes one dependency request, by the source the
+// dependency declaration names. A command plan has no plugin process to log it, so the host
+// records it as the plugin's lithe/build/dependencies operation, at the stages
+// buildCommandStage describes; a provider request is the plugin's own to log.
 func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buildInstance, kernel buildDependencyKernel, selection *core.BuildSelection, refresh bool) (core.BuildDependencyTree, error) {
 	attempt := core.StartPluginAttempt(instance.PluginID, core.OperationBuildDependencies, core.OriginOf(ctx).Operation)
 	defer attempt.Abandon()
@@ -142,20 +119,23 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 		a.plugins.EndAttempt(ctx, attempt, stage, err)
 		return core.BuildDependencyTree{}, err
 	}
+	// The declaration's source decides: a system with a provider process may still read its
+	// tree with a command, which needs the host's output file and the host's operation record.
+	provider := instance.System.Dependencies != nil && instance.System.Dependencies.Source == "provider"
 	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
 	if err != nil {
-		if instance.System.Provider {
+		if provider {
 			return core.BuildDependencyTree{}, err
 		}
 		return fail(core.StageResolve, err)
 	}
 	// The package directory expands ${pluginDir} in a dependency command.
-	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, WorkspaceRoot: p.root, Project: selection}
+	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, WorkspaceRoot: p.root, Project: selection, ProjectCodeAllowed: p.trust.allowed()}
 	decode := core.BuildDecodeDependenciesRequest{WorkspaceRoot: p.root, Root: instance.Root}
 	if selection != nil {
 		decode.Project = selection.Path
 	}
-	if instance.System.Provider {
+	if provider {
 		if execution.Executable != "" {
 			request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 		}
@@ -165,7 +145,7 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 			return core.BuildDependencyTree{}, err
 		}
 		if plan.Provider == nil {
-			return a.commandDependencies(ctx, p, instance, kernel, attempt, plan, execution, decode, "")
+			return core.BuildDependencyTree{}, errors.New("the build system answered with a command plan")
 		}
 		client, err := a.buildProvider(ctx, p, instance)
 		if err != nil {
@@ -210,11 +190,13 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 // command's attempt with the result.
 func (a *App) commandDependencies(ctx context.Context, p *project, instance buildInstance, kernel buildDependencyKernel, attempt *core.PluginAttempt, plan core.BuildPlan, execution buildExecution, decode core.BuildDecodeDependenciesRequest, outputFile string) (core.BuildDependencyTree, error) {
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
-	output, runErr := captureBuildProcess(ctx, execution.Executable, plan.Arguments, workingDirectory, applyToolchainSelection(plan.Environment, execution.selection()))
-	if plan.Output == "outputFile" && outputFile != "" {
+	toFile := plan.Output == "outputFile" && outputFile != ""
+	output, runErr := captureBuildProcess(ctx, execution.Executable, plan.Arguments, workingDirectory, applyToolchainSelection(plan.Environment, execution.selection()), !toFile, nil)
+	runErr = withBuildOutput(runErr, output.combined)
+	if toFile {
 		decode.OutputFile = outputFile
 	} else {
-		decode.Output = output
+		decode.Output = output.stdout
 	}
 	tree, err := kernel.DecodeBuildDependencies(ctx, instance.Manifest, instance.BuildSystemID, decode)
 	if err != nil {
@@ -226,28 +208,43 @@ func (a *App) commandDependencies(ctx context.Context, p *project, instance buil
 	return tree, runErr
 }
 
-// buildDependencyRow is one shown row of a tree: its node, depth and path of indexes.
+// buildDependencyRow is one shown row of a tree: its node, depth, preformatted label and path of indexes.
 type buildDependencyRow struct {
 	node  *core.BuildDependency
 	depth int
 	path  string
+	label string
 }
 
-// shownDependencyRows lists the rows of the opened part of the tree, in order.
+// shownRows lists the rows of the opened part of the tree, in order, reusing a cached slice
+// until the open set or loaded tree changes.
 func (deps *buildDependencies) shownRows() []buildDependencyRow {
-	var rows []buildDependencyRow
+	if !deps.rowsDirty && deps.cachedRows != nil {
+		return deps.cachedRows
+	}
+	rows := deps.cachedRows[:0]
 	var walk func(nodes []core.BuildDependency, depth int, prefix string)
 	walk = func(nodes []core.BuildDependency, depth int, prefix string) {
 		for i := range nodes {
 			path := prefix + strconv.Itoa(i)
-			rows = append(rows, buildDependencyRow{node: &nodes[i], depth: depth, path: path})
+			rows = append(rows, buildDependencyRow{
+				node:  &nodes[i],
+				depth: depth,
+				path:  path,
+				label: dependencyLabel(&nodes[i]),
+			})
 			if deps.open[path] {
 				walk(nodes[i].Children, depth+1, path+"/")
 			}
 		}
 	}
 	walk(deps.tree.Dependencies, 0, "")
-	return rows
+	if rows == nil {
+		rows = []buildDependencyRow{}
+	}
+	deps.cachedRows = rows
+	deps.rowsDirty = false
+	return deps.cachedRows
 }
 
 // dependencyLabel is a dependency as group:name:version.
@@ -317,10 +314,9 @@ func buildMarkers(manifest json.RawMessage, buildSystemID string) []string {
 	return nil
 }
 
-// buildDependencyRows are the rows of a Dependencies section of the build tree, at level, for
-// projectID of the instance at index: the tree, or a line saying it loads, failed or is empty.
-// Asking for them starts the load of a tree not loaded yet.
-func (a *App) buildDependencyRows(p *project, index int, projectID string, level int) []buildRow {
+// appendBuildDependencyRows appends the rows of a Dependencies section of the build tree at
+// level for projectID of the instance at index, reusing cached dependency rows when unchanged.
+func (a *App) appendBuildDependencyRows(rows []buildRow, p *project, index int, projectID string, level int) []buildRow {
 	instance := &p.build.instances[index]
 	language := a.language()
 	deps := a.dependenciesOf(p, instance, projectID)
@@ -328,19 +324,17 @@ func (a *App) buildDependencyRows(p *project, index int, projectID string, level
 	switch {
 	case deps.loading:
 		status.label, status.loading = i18n.Shared(language, "native.loadingDependencies.variant2"), true
-		return []buildRow{status}
+		return append(rows, status)
 	case deps.failed != "":
 		status.label, status.warning = i18n.Shared(language, "native.couldNotLoadDependencies")+": "+deps.failed, true
-		return []buildRow{status}
+		return append(rows, status)
 	case len(deps.tree.Dependencies) == 0:
 		status.label = i18n.Shared(language, "native.noDependencies")
-		return []buildRow{status}
+		return append(rows, status)
 	}
-	shown := deps.shownRows()
-	rows := make([]buildRow, 0, len(shown))
-	for _, row := range shown {
+	for _, row := range deps.shownRows() {
 		rows = append(rows, buildRow{
-			kind: buildRowDependency, label: dependencyLabel(row.node), detail: row.node.Scope, instance: index,
+			kind: buildRowDependency, label: row.label, detail: row.node.Scope, instance: index,
 			level: level + row.depth, path: row.path, leaf: len(row.node.Children) == 0, project: projectID,
 		})
 	}
@@ -354,7 +348,7 @@ func (a *App) buildDependencyRow(row ui.ListRow, p *project, instance *buildInst
 	deps := a.dependenciesOf(p, instance, spec.project)
 	element := a.buildTreeRowElement(row, spec)
 	toggled := a.buildArrow(c, spec.label, !spec.leaf, deps.open[spec.path])
-	ui.Icon(c, icons.Archive).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+	ui.Icon(c, fileicons.ForBuildNode(fileicons.BuildDependency, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
 	ui.Text(c, spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
 		ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Shrink(0)
@@ -365,7 +359,10 @@ func (a *App) buildDependencyRow(row ui.ListRow, p *project, instance *buildInst
 		c.After(func() { a.openBuildFile(p, instance, spec.project) })
 	case !spec.leaf && (toggled || element.Clicked()):
 		path := spec.path
-		c.After(func() { deps.open[path] = !deps.open[path] })
+		c.After(func() {
+			deps.open[path] = !deps.open[path]
+			deps.rowsDirty = true
+		})
 	}
 	a.buildDependencyMenu(c, element, p, instance, spec.project)
 }

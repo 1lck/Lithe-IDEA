@@ -1,9 +1,13 @@
 package textmate
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate/internal/regexp2"
 )
 
 // ScopeStack is the scopes a token is in, outermost first, as a persistent list: each stack
@@ -223,19 +227,23 @@ type text struct {
 }
 
 // cached is the last search of one compiled pattern: the groups it found, as
-// regexp2.FindRunesSpans reports them, or none when matched is false. The slice keeps its
+// regexp2.FindRunesSpans reports them, or none when spans is empty. The slice keeps its
 // capacity from search to search.
 type cached struct {
-	stamp   uint64
-	from    int
-	matched bool
-	spans   []int
+	stamp uint64
+	from  int
+	// before bounds the proven no-match range; a wider search must run again.
+	before int
+	spans  []int
 }
 
 // Tokenizer tokenizes lines with one grammar. It keeps the search results of the line it is
 // on, so it is not safe for concurrent use; each goroutine needs its own.
 type Tokenizer struct {
-	g *Grammar
+	g           *Grammar
+	ctx         context.Context
+	deadline    time.Time
+	interrupted bool
 	// stamp is the stamp of the line being tokenized.
 	stamp   uint64
 	runes   []rune
@@ -248,6 +256,15 @@ type Tokenizer struct {
 	groups []span
 	// line is the text of the line, kept here so that it is not allocated per line.
 	line text
+
+	// injectedAt is the scope stack injected was computed for: whether each of the grammar's
+	// injections applies there.
+	injectedAt *ScopeStack
+	injected   []bool
+	// ruleMatch and injectionMatch hold the groups of the current rule's best match and the
+	// injections' while both are searched, since a later search may reuse the cache slot a
+	// match is in.
+	ruleMatch, injectionMatch []int
 }
 
 // rawToken is a token with its start in runes.
@@ -268,6 +285,17 @@ func (t *Tokenizer) Grammar() *Grammar { return t.g }
 // taken that long; stopped is then set, the tokens cover the line only up to where it
 // stopped, and the state is not one a following line may start in.
 func (t *Tokenizer) TokenizeLine(dst []Token, line []byte, prev *StateStack, limit time.Duration) (tokens []Token, end *StateStack, stopped bool) {
+	return t.TokenizeLineContext(context.Background(), dst, line, prev, limit)
+}
+
+// TokenizeLineContext cancels obsolete snapshots inside individual matcher searches and
+// shares the line deadline with capture retokenization.
+func (t *Tokenizer) TokenizeLineContext(ctx context.Context, dst []Token, line []byte, prev *StateStack, limit time.Duration) (tokens []Token, end *StateStack, stopped bool) {
+	t.ctx, t.deadline, t.interrupted = ctx, time.Time{}, false
+	if limit > 0 {
+		t.deadline = time.Now().Add(limit)
+	}
+	defer func() { t.ctx = nil }()
 	first := prev == nil
 	if first {
 		prev = t.g.initial
@@ -283,12 +311,9 @@ func (t *Tokenizer) TokenizeLine(dst []Token, line []byte, prev *StateStack, lim
 	t.tokens, t.lastEnd = t.tokens[:0], 0
 	t.groups = t.groups[:0]
 
-	var deadline time.Time
-	if limit > 0 {
-		deadline = time.Now().Add(limit)
-	}
 	t.line = text{runes: t.runes, stamp: t.stamp}
-	end, stopped = t.tokenizeText(&t.line, first, 0, prev, true, deadline)
+	end, stopped = t.tokenizeText(&t.line, first, 0, prev, true, t.deadline)
+	stopped = stopped || t.interrupted
 
 	length := len(t.runes)
 	if n := len(t.tokens); n > 0 && t.tokens[n-1].start == length-1 {
@@ -324,10 +349,13 @@ func (t *Tokenizer) tokenizeText(s *text, first bool, pos int, stack *StateStack
 		stack, pos, first, anchor = t.checkWhileConditions(s, first, pos, stack)
 	}
 	for {
-		if !deadline.IsZero() && time.Now().After(deadline) {
+		if t.interrupted || t.ctx != nil && t.ctx.Err() != nil || !deadline.IsZero() && time.Now().After(deadline) {
 			return stack, true
 		}
-		id, caps := t.matchRule(s, first, pos, stack, anchor)
+		id, caps := t.matchRuleOrInjections(s, first, pos, stack, anchor)
+		if t.interrupted {
+			return stack, true
+		}
 		if caps == nil {
 			t.produce(stack.content, length)
 			return stack, false
@@ -415,11 +443,12 @@ func (t *Tokenizer) checkWhileConditions(s *text, first bool, pos int, stack *St
 		if node.hasEndRule {
 			p = r.resolvedPattern(r.while, node.endRule)
 		}
-		_, caps := t.search(s, pos, first, pos == anchor, nil, entry{rule: whileRuleID, pat: p}, false)
-		if caps == nil {
+		_, m := t.search(s, pos, first, pos == anchor, nil, entry{rule: whileRuleID, pat: p}, false)
+		if m == nil {
 			stack = node.parent
 			break
 		}
+		caps := t.keep(m)
 		t.produce(node.content, caps[0].start)
 		t.captures(s, first, node, r.whileCaptures, caps)
 		t.produce(node.content, caps[0].end)
@@ -432,9 +461,82 @@ func (t *Tokenizer) checkWhileConditions(s *text, first bool, pos int, stack *St
 	return stack, pos, first, anchor
 }
 
+// matchRuleOrInjections is vscode-textmate's matchRuleOrInjections: it finds the match the
+// innermost rule of stack makes in s from pos, and the match the injections whose selectors
+// match the scopes there make, and returns the rule the winner starts and its groups. The
+// injections' match wins when it starts earlier, or at the same start when its selector part
+// is written "L:".
+func (t *Tokenizer) matchRuleOrInjections(s *text, first bool, pos int, stack *StateStack, anchor int) (int, []span) {
+	id, m := t.matchRule(s, first, pos, stack, anchor)
+	if len(t.g.injections) == 0 {
+		if m == nil {
+			return 0, nil
+		}
+		return id, t.keep(m)
+	}
+	if m != nil {
+		t.ruleMatch = append(t.ruleMatch[:0], m...)
+		m = t.ruleMatch
+	}
+	injected, im, left := t.matchInjections(s, first, pos, stack, anchor)
+	if im != nil && (m == nil || im[0] < m[0] || left && im[0] == m[0]) {
+		return injected, t.keep(im)
+	}
+	if m == nil {
+		return 0, nil
+	}
+	return id, t.keep(m)
+}
+
+// matchInjections is vscode-textmate's matchInjections: of the injections whose selectors
+// match the scopes stack has, in priority order, the first to find the leftmost match in s
+// from pos. It returns the rule the match starts, the match as search reports it, and whether
+// the injection's priority is "L:".
+//
+// An injection written as a begin/end rule is searched with its patterns but not its end.
+// vscode-textmate searches that end too and takes a match of it for the end of whatever rule
+// is open, which at the grammar's root fails; no grammar is known to rely on it.
+func (t *Tokenizer) matchInjections(s *text, first bool, pos int, stack *StateStack, anchor int) (int, []int, bool) {
+	applies := t.injectionsAt(stack.content)
+	var best []int
+	bestRule, bestPriority := 0, 0
+	for i, inj := range t.g.injections {
+		if !applies[i] {
+			continue
+		}
+		id, m := t.search(s, pos, first, pos == anchor, t.g.rule(inj.rule).scanner(t.g), entry{}, false)
+		if m == nil || best != nil && m[0] >= best[0] {
+			// Injections are in priority order, so the earlier one wins at the same start.
+			continue
+		}
+		t.injectionMatch = append(t.injectionMatch[:0], m...)
+		best, bestRule, bestPriority = t.injectionMatch, id, inj.priority
+		if best[0] == pos {
+			break
+		}
+	}
+	return bestRule, best, bestPriority == -1
+}
+
+// injectionsAt says, for each of the grammar's injections, whether its selector matches
+// scopes. The answer is kept for the last stack asked about, which the positions of a line
+// mostly share.
+func (t *Tokenizer) injectionsAt(scopes *ScopeStack) []bool {
+	if t.injected != nil && t.injectedAt == scopes {
+		return t.injected
+	}
+	t.injected = t.injected[:0]
+	for _, inj := range t.g.injections {
+		t.injected = append(t.injected, inj.selector.matches(scopes))
+	}
+	t.injectedAt = scopes
+	return t.injected
+}
+
 // matchRule finds the leftmost match in s from pos among the patterns of the innermost rule
-// of stack, its end pattern included, and returns the rule it starts and its groups.
-func (t *Tokenizer) matchRule(s *text, first bool, pos int, stack *StateStack, anchor int) (int, []span) {
+// of stack, its end pattern included, and returns the rule it starts and the match as search
+// reports it.
+func (t *Tokenizer) matchRule(s *text, first bool, pos int, stack *StateStack, anchor int) (int, []int) {
 	r := t.g.rule(stack.rule)
 	entries := r.scanner(t.g)
 	if r.kind != beginEndRule {
@@ -449,13 +551,23 @@ func (t *Tokenizer) matchRule(s *text, first bool, pos int, stack *StateStack, a
 
 // search finds the leftmost match in s from pos among entries and end, if end has a pattern,
 // which comes first unless endLast is set. Of matches that start at the same place the first
-// in that order wins. It returns the winning entry's rule and the match's groups, or nil
-// groups when nothing matches.
-func (t *Tokenizer) search(s *text, pos int, allowA, allowG bool, entries []entry, end entry, endLast bool) (int, []span) {
+// in that order wins. It returns the winning entry's rule and the match as find reports it,
+// or nil when nothing matches; the match belongs to the cache, so keep copies its groups out
+// before the next search.
+func (t *Tokenizer) search(s *text, pos int, allowA, allowG bool, entries []entry, end entry, endLast bool) (int, []int) {
 	var best []int
 	bestRule := 0
 	try := func(e entry) bool {
-		m := t.find(s, pos, e.pat, allowA, allowG)
+		if t.interrupted {
+			return true
+		}
+		before := len(s.runes) + 1
+		// Earlier entries win ties, so a later entry only needs an earlier start. The
+		// matcher still reads the complete line for captures and lookarounds.
+		if best != nil {
+			before = best[0]
+		}
+		m := t.find(s, pos, e.pat, allowA, allowG, before)
 		if m == nil {
 			return false
 		}
@@ -477,7 +589,7 @@ func (t *Tokenizer) search(s *text, pos int, allowA, allowG bool, entries []entr
 	if best == nil {
 		return 0, nil
 	}
-	return bestRule, t.keep(best)
+	return bestRule, best
 }
 
 // find searches s from pos with one pattern, answering from the cache where an earlier
@@ -485,7 +597,7 @@ func (t *Tokenizer) search(s *text, pos int, allowA, allowG bool, entries []entr
 //
 // It returns the match as regexp2.FindRunesSpans reports it, nil when there is none. The
 // slice belongs to the cache and changes with the next search of the same pattern.
-func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool) []int {
+func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool, before int) []int {
 	re, slot := p.compiled(allowA, allowG)
 	if re == nil {
 		return nil
@@ -494,23 +606,30 @@ func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool) []in
 		t.cache = append(t.cache, make([]cached, len(t.cache)+64)...)
 	}
 	c := &t.cache[slot]
-	// A search from an earlier position of the same text still answers this one when it found
-	// nothing or found something at or after pos. \G depends on where the search starts, so
-	// patterns that may match it are searched again.
+	// A search from an earlier position answers this one when its no-match range covers
+	// this bound, or its first match is still at or after pos. \G depends on where the
+	// search starts, so patterns that may match it are searched again.
 	if c.stamp == s.stamp && c.from <= pos && !(p.hasG && allowG) {
-		if !c.matched {
+		if len(c.spans) == 0 && c.before >= before {
 			return nil
 		}
-		if c.spans[0] >= pos {
-			return c.spans
+		if len(c.spans) != 0 && c.spans[0] >= pos {
+			if c.spans[0] < before {
+				return c.spans
+			}
+			return nil
 		}
 	}
-	spans, matched, err := re.FindRunesSpans(c.spans, s.runes, pos)
+	spans, matched, searchedBefore, err := re.FindRunesSpansBeforeContext(t.ctx, t.deadline, c.spans, s.runes, pos, before)
 	if err != nil {
-		// A search that passed its backtrack limit matches nothing.
-		matched = false
+		// A capped pattern is incomplete, never a proven no-match cached for later
+		// searches. Other rules still run; only cancellation/deadline stops the line.
+		if !errors.Is(err, regexp2.ErrBacktrackLimit) {
+			t.interrupted = true
+		}
+		return nil
 	}
-	c.stamp, c.from, c.matched, c.spans = s.stamp, pos, matched, spans
+	c.stamp, c.from, c.before, c.spans = s.stamp, pos, searchedBefore, spans
 	if !matched {
 		return nil
 	}
@@ -575,7 +694,7 @@ func (t *Tokenizer) captures(s *text, first bool, stack *StateStack, rules []*ca
 			content := t.g.pushScopes(names, capture.contentName.resolve(s.runes, caps))
 			nested := stack.push(capture.retokenize, c.start, -1, false, names, content, t.stamp)
 			sub := &text{runes: s.runes[:c.end:c.end], stamp: stamps.Add(1)}
-			t.tokenizeText(sub, first && c.start == 0, c.start, nested, false, time.Time{})
+			t.tokenizeText(sub, first && c.start == 0, c.start, nested, false, t.deadline)
 			continue
 		}
 		if scope := capture.name.resolve(s.runes, caps); scope != "" {

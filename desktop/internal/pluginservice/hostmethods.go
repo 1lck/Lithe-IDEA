@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
 // Host service grants and methods this client answers. A launch plan lists
@@ -46,6 +47,8 @@ func (s *Service) registerHostServices() error {
 		handler pluginhost.Handler
 	}{
 		{methodListContexts, s.handleListContexts},
+		{methodBuildGetOptions, s.handleBuildGetOptions},
+		{methodBuildWatchConfiguration, s.handleBuildWatchConfiguration},
 		{methodGetContext, s.handleGetContext},
 		{methodGetFolders, s.handleGetFolders},
 		{methodDisposeSub, s.handleDisposeSubscription},
@@ -76,7 +79,7 @@ func (s *Service) registerHostServices() error {
 	if err := s.HostServices.Register(methodDebugStart, s.Runs.handleDebugStart); err != nil {
 		return err
 	}
-	for _, grant := range []string{grantWorkspace, grantFunctions} {
+	for _, grant := range append([]string{grantWorkspace, grantFunctions}, agentHostMethods...) {
 		if err := s.HostServices.GrantService(grant); err != nil {
 			return err
 		}
@@ -128,7 +131,7 @@ func (s *Service) contextJSON(pluginID string, workspace WorkspaceContext) conte
 // plugin package and the application bundle. It is created on first use here and
 // nowhere else, so listing contexts leaves no directories behind.
 func (s *Service) contextState(pluginID string, workspace WorkspaceContext) (string, error) {
-	directory := filepath.Join(s.Root, pluginStateDirectory, pluginID, "backend", "workspaces", WorkspaceKey(workspace.Path))
+	directory := filepath.Join(pluginpkg.StateRoot(s.Root, pluginID), "backend", "workspaces", WorkspaceKey(workspace.Path))
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return "", err
 	}

@@ -13,15 +13,16 @@ const (
 	lineIconWidth = float32(16)
 	lineIconInset = float32(2)
 	// lineIconSize caps an icon's side, so a tall line still shows a small one.
-	lineIconSize = float32(12)
+	lineIconSize = float32(13)
 )
 
 // LineIcon is an icon drawn in the gutter of one zero-based line, in the zero-based slot (column)
 // of the icon area. A slot should be used densely: slots 0 to n-1 with no gap.
 type LineIcon struct {
-	Line int
-	Slot int
-	Icon gfx.Icon
+	Line  int
+	Slot  int
+	Icon  gfx.Icon
+	Color gfx.Color
 }
 
 // SetLineIcons replaces the icons of the gutter. The first icon of a line and slot wins; the slice is
@@ -54,16 +55,52 @@ func (v *View) lineIconColumn() float32 {
 
 // paintLineIcons draws the icons of the lines firstLine to lastLine, centered in their rows.
 func (v *View) paintLineIcons(canvas *gfx.Canvas, area gfx.Rect, look Look, firstLine, lastLine int) {
-	color := look.Subtle
 	side := min(v.lineH-2, lineIconSize)
 	for _, icon := range v.gutter.icons {
-		if icon.Line < firstLine || icon.Line > lastLine || icon.Line >= v.text.LineCount() {
+		if icon.Line < firstLine || icon.Line > lastLine || icon.Line >= v.text.LineCount() || v.fold.hides(icon.Line) || v.docBlockHidesLine(icon.Line) {
 			continue
+		}
+		color := icon.Color
+		if color.Alpha == 0 {
+			color = look.Subtle
 		}
 		top := area.Y + float32(v.lineRow(icon.Line))*v.lineH - v.scroll
 		x := v.iconX + float32(icon.Slot)*lineIconWidth
 		canvas.DrawIcon(icon.Icon, gfx.Rect{X: x, Y: top + (v.lineH-side)/2, Width: side, Height: side}, color)
 	}
+}
+
+// LineIconAt returns the zero-based line, slot and cell bounds of the gutter icon under window
+// coordinates (x, y), if any. It allocates nothing and requires the view to have been painted.
+func (v *View) LineIconAt(x, y float32) (line, slot int, cell gfx.Rect, ok bool) {
+	g := &v.gutter
+	if !v.painted || len(g.icons) == 0 || x < v.iconX || y < v.area.Y || y >= v.area.Y+v.area.Height {
+		return 0, 0, gfx.Rect{}, false
+	}
+	offset := x - v.iconX
+	slot = int(offset / lineIconWidth)
+	if slot < 0 || slot >= g.slots || offset-float32(slot)*lineIconWidth >= lineIconWidth-lineIconInset {
+		return 0, 0, gfx.Rect{}, false
+	}
+	rows := v.rowCount()
+	if rows <= 0 {
+		return 0, 0, gfx.Rect{}, false
+	}
+	row := int((y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row = min(max(row, 0), rows-1)
+	line, _ = v.rowLine(row)
+	// paintLineIcons draws each icon only on a wrapped line's first visual row.
+	if row != v.lineRow(line) {
+		return 0, 0, gfx.Rect{}, false
+	}
+	for _, icon := range g.icons {
+		if icon.Line == line && icon.Slot == slot {
+			top := v.area.Y + float32(v.lineRow(line))*v.lineH - v.scroll
+			cell = gfx.Rect{X: v.iconX + float32(slot)*lineIconWidth, Y: top, Width: lineIconWidth, Height: v.lineH}
+			return line, slot, cell, true
+		}
+	}
+	return 0, 0, gfx.Rect{}, false
 }
 
 // lineIconPointer takes a press on a line icon. It reports whether the press was consumed.
@@ -72,23 +109,10 @@ func (v *View) lineIconPointer(event gfx.PointerEvent) bool {
 	if g.onIcon == nil || len(g.icons) == 0 || event.Button != gfx.PointerButtonPrimary {
 		return false
 	}
-	if event.X < v.iconX {
+	line, slot, cell, ok := v.LineIconAt(event.X, event.Y)
+	if !ok {
 		return false
 	}
-	offset := event.X - v.iconX
-	slot := int(offset / lineIconWidth)
-	if slot >= g.slots || offset-float32(slot)*lineIconWidth >= lineIconWidth-lineIconInset {
-		return false
-	}
-	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
-	row = min(max(row, 0), v.rowCount()-1)
-	line, _ := v.rowLine(row)
-	for _, icon := range g.icons {
-		if icon.Line == line && icon.Slot == slot {
-			top := v.area.Y + float32(v.lineRow(line))*v.lineH - v.scroll
-			g.onIcon(line, slot, gfx.Rect{X: v.iconX + float32(slot)*lineIconWidth, Y: top, Width: lineIconWidth, Height: v.lineH})
-			return true
-		}
-	}
-	return false
+	g.onIcon(line, slot, cell)
+	return true
 }

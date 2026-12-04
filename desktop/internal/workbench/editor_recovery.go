@@ -45,7 +45,7 @@ func (a *App) initRecovery() {
 	a.recovery = &recoveryWriter{pending: map[string]checkpoint{}, store: draftstore.New(a.store.Dir(), limits), limit: limits.MaxDocuments}
 }
 func (a *App) checkpointDocument(p *project, d *document) {
-	if d.virtual || a.recovery == nil {
+	if d.virtual || d.large || a.recovery == nil {
 		return
 	}
 	if d.recoveryTimer != nil {
@@ -62,7 +62,8 @@ func (a *App) checkpointDocument(p *project, d *document) {
 	})
 }
 func (a *App) flushCheckpoint(p *project, d *document, remove bool) {
-	if d.virtual || a.recovery == nil {
+	// A large document keeps no draft: each one hashes its saved text and writes all of its own.
+	if d.virtual || d.large || a.recovery == nil {
 		return
 	}
 	if d.recoveryTimer != nil {
@@ -99,7 +100,7 @@ func (a *App) enqueueCheckpoint(job checkpoint) {
 	}
 	writer.running = true
 	writer.mu.Unlock()
-	a.background(nil, 0, func(context.Context) func(*App) {
+	a.background(nil, 0, func(ctx context.Context) func(*App) {
 		for {
 			writer.mu.Lock()
 			var next checkpoint
@@ -132,7 +133,9 @@ func (a *App) enqueueCheckpoint(job checkpoint) {
 				}
 			}
 			if err != nil {
-				a.post(func(a *App) { a.recoveryFailed(err) })
+				// The shutdown checkpoint may finish after the window stops draining.
+				a.operationFailedIn(ctx, "editor_recovery", documentLogError(err))
+				a.post(func(a *App) { a.notifyError(i18n.Shared(a.language(), "desktop.drafts.failed")) })
 			}
 			if next.after != nil {
 				a.post(next.after)

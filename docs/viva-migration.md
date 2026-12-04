@@ -27,17 +27,19 @@
 | 不纳入 | 2 |
 | 合计 | 254 |
 
-必须迁移 152 项的 Viva 现状：
+必须迁移 153 项的 Viva 现状（2026-11-22 按主表重新计数）：
 
 | 现状 | 数量 |
 | --- | --- |
-| 完成 | 42 |
-| 部分 | 106 |
-| 未开始 | 5 |
+| 完成 | 40 |
+| 部分 | 111 |
+| 未开始 | 2 |
 
 2026-11-12 起 Agent 对话整体放弃，原先唯一“完成”的 `agent-minimal-conversation` 随之移入“放弃”。
 
 2026-11-12 按功能矩阵 JSON 与代码重新核对一遍现状列：“完成”是两端（平台专属行只看对应平台）在 JSON 里都为 implemented，即代码已接通，原生窗口验收仍为 pending；“部分”含 JSON 为 partial 的行与按代码改判的行；说明列原写“无 desktop/ 证据”的行改写为主要实现文件，具体缺口见对应 JSON 的 notes。仍未开始的 5 项：远程开发两项、构建 Provider 原生配置与只读模型输入，以及依赖 webview、按用户决定暂缓的 `embedded-viewers`。
+
+2026-11-22 按主表重新计数：上表原来的 42、106、5 与主表各行不一致，现按主表现状列计数。远程开发两项（`remote-development-workspace`、`remote-workspace`）随 #2231 R0–R2 合入，改为“部分”，缺口是远程工作区里的插件任务、构建工具、插件运行和调试（#2231 R3/R4），远程 Mac 按 #2231 D2 不做；`embedded-viewers` 在主表中已是“部分”。仍未开始的 2 项是构建 Provider 原生配置与只读模型输入。
 
 ## 主表（254 项，按 area 分组）
 
@@ -182,8 +184,8 @@
 | `workspace-open-switch` | 打开工作区与切换项目 | 必须迁移 | 实现/实现 | 部分 | — |
 | `workspace-tabs-projects` | 多项目与多标签 | 必须迁移 | 实现/实现 | 部分 | editorgroups.go、tabstrip.go；仅单项目（workspace-open-switch） |
 | `workspace-tree-batch-files` | 项目树独立多选、范围选择及批量拖动移动、复制、重复和移到废纸篓 | 必须迁移 | 实现/缺 | 部分 | `workbench/filetree_menu.go` |
-| `remote-development-workspace` | 在 SSH 主机、容器和远程 Mac 上打开并开发项目 | 必须迁移 | 部分/缺 | 未开始 | 无 desktop/ 证据 |
-| `remote-workspace` | 远程连接与远程路径工作区 | 必须迁移 | 部分/实现 | 未开始 | 无 desktop/ 证据 |
+| `remote-development-workspace` | 在 SSH 主机、容器和远程 Mac 上打开并开发项目 | 必须迁移 | 部分/缺 | 部分 | `workbench/remote*.go`、`core/remote_session.go`、`remoteserver/`；SSH、WSL、容器与 devcontainer.json 已接通（#2231 R0–R2），远程 Mac 按 #2231 D2 不做，插件任务、构建工具、插件运行和调试属于 R3/R4 |
+| `remote-workspace` | 远程连接与远程路径工作区 | 必须迁移 | 部分/实现 | 部分 | `workbench/remote_workspace.go`、`remote_terminal.go`、`remote_run.go`、`remote_ports.go`、`remote_close.go`；文件、终端、搜索、Git、运行、端口、关闭确认与断线重连已接通，缺口同上一行 |
 | `plugin-project-generators` | 新建项目窗口按 IDEA 的布局列出“新建项目”和“生成器”两组条目 | 必须迁移 | 实现/缺 | 部分 | C04 |
 | `dependency-browser` | 项目依赖与模块浏览 | 必须迁移 | 实现/实现 | 部分 | — |
 | `file-explorer` | 项目文件树与资源打开 | 必须迁移 | 实现/实现 | 部分 | — |
@@ -202,7 +204,7 @@
 | `workbench-panes` | 分栏、面板与工具窗布局 | 必须迁移 | 实现/实现 | 部分 | editorgroups.go、dockdrag.go |
 | `workbench-settings-entry` | 从工作台 chrome 打开设置 | 必须迁移 | 实现/实现 | 部分 | chrome.go、settingswindow/ |
 | `workbench-tool-window-docking` | 工具窗口拖动、分组、排序与布局恢复 | 必须迁移 | 实现/部分 | 部分 | catalog.go 六区停靠、dockdrag.go、workbench-layout-v2.json |
-| `shared-action-button-style` | 普通文字动作按钮采用欢迎页完整几何与间距 | 必须迁移 | 实现/部分 | 部分 | sheet/、icons/（按钮几何未逐项核） |
+| `shared-action-button-style` | 普通文字动作按钮采用欢迎页完整几何与间距 | 必须迁移 | 实现/部分 | 部分 | icons/（按钮几何未逐项核） |
 | `workbench-islands-appearance` | IntelliJ Islands 外观 | 必须迁移 | 部分/实现 | 部分 | `workbench/theme.go` |
 | `workbench-project-color-gradient` | 用颜色区分项目 | 必须迁移 | 部分/实现 | 部分 | `workbench/identity.go` |
 | `workbench-activity-rail-window-edge` | 活动栏贴合窗口外沿 | 必须迁移 | 实现/实现 | 完成 | `workbench/chrome_view.go` |
@@ -301,15 +303,15 @@
 | `git-line-history` | 行级修改历史 | 必须迁移 | 缺/实现 | 部分 | `core/git_blame.go` |
 | `git-local-changelists` | 本地 ChangeList | 必须迁移 | 实现/实现 | 部分 | changelists.go、changelists_view.go、core/changelists.go；多选/目录批量移动未做 |
 | `git-metadata-observation` | Git 元数据变化观察与刷新 | 必须迁移 | 实现/实现 | 部分 | `workbench/git_observation.go` |
-| `git-multi-repository-change-groups` | 多仓库变更折叠分组 | 必须迁移 | 实现/实现 | 部分 | `core/changelists.go` |
-| `git-multi-repository-references` | 多仓库引用面板 | 必须迁移 | 实现/实现 | 部分 | — |
+| `git-multi-repository-change-groups` | 多仓库变更折叠分组 | 必须迁移 | 实现/实现 | 部分 | core/workspace.go、nested_repos.go、nested_repos_view.go：提交窗口按 Core 的 GroupWorkspaceChanges 按仓库折叠分组，顶部复选框按 Core 的 StageAll 计划暂存全部仓库，状态栏统计所有仓库的更改数；文件夹本身不是 Git 仓库时同样分组 |
+| `git-multi-repository-references` | 多仓库引用面板 | 必须迁移 | 实现/实现 | 部分 | branch_view.go、gitlog_popover_view.go、gitgraph.go：分支入口按 IDEA 样式逐行列出仓库，点一行在旁边展开该仓库的分支面板，写操作只作用于该仓库；Git Log 行左侧是仓库颜色条，路径筛选器下方“仓库根目录”切换日志的仓库（截图见 `docs/assets/workspace-repositories/`）；仓库列表下方是 Common Local / Remote Branches，检出和新建分支作用于所有仓库，部分仓库失败时可回滚（branch_common.go）；勾选多个仓库时日志按提交时间混排（gitlog_multi.go）；共同分支上的合并、删除、推送等其他操作和跨仓库 Update / Push 未做 |
 | `git-rebase-stash` | Rebase 与 Stash | 必须迁移 | 实现/实现 | 部分 | stash.go、stash_view.go：Commit 工具窗口暂存页可查看、应用、弹出、删除与新建 stash；拉取分叉时可选变基（gitsync.go）；独立 Rebase（含交互式）未找到 |
 | `git-repository-discovery` | 仓库自动发现排除隐藏目录与构建缓存 | 必须迁移 | 实现/实现 | 部分 | core/repository_colors.go、gitmetadata/ |
 | `git-status-colors-idea-alignment` | Windows 默认主题 Git 状态配色与 IDEA 对齐（修改/… | 必须迁移 | 专属/实现 | 部分 | theme.go 新增 GitModified/GitModifiedStaged/GitRenamed/GitAdded/GitFileDeleted/GitUntracked 与 Gutter* 令牌（IDEA expUI 明暗值）；commit_view.go、gitlog_details_view.go 统一走 palette.gitStatusColor，删除文件改灰、未跟踪改暖红、暂存修改用浅蓝；documents.go 的 gutter 改用浅色令牌。未做：项目文件树与 Git Log 文件树尚未按状态着色（filetree 缺少状态字段） |
 | `git-status-commit` | 状态、暂存与提交 | 必须迁移 | 实现/实现 | 完成 | commit.go、commit_view.go、core/gitcommit.go；“提交选项”可加 Sign-off、指定作者（必须是 `Name <email>`，否则 Core 以 `git_commit_author_invalid` 拒绝，作者在提交成功后清空）；Git 控制台（gitconsole.go、core/gitconsole.go）除自动刷新、监听这类后台命令外记录全部 Git 命令，含读取状态的内部查询，查询的答案型非零退出显示为预期；Commit 工具窗口、Diff 标签和分支弹窗发起的写操作会切到控制台页，Log 与工作树页的不切换 |
 | `git-submodule-commit-plan` | 子模块先提交与推送、自动更新父引用、计划变化再次确认 | 必须迁移 | 实现/实现 | 部分 | `core/gitcommit.go` |
-| `git-workspace-commit-retry` | 失败后只重试未完成的提交或推送步骤 | 必须迁移 | 实现/实现 | 部分 | commit.go `retryCommit`：本项目仓库的提交失败后可重试剩余步骤，先显示复核；多仓库批量提交未接（见 `git-workspace-staged-commit`） |
-| `git-workspace-staged-commit` | 按文件所属仓库批量提交及推送，保留每仓库结果 | 必须迁移 | 实现/实现 | 部分 | `core/gitcommit.go` |
+| `git-workspace-commit-retry` | 失败后只重试未完成的提交或推送步骤 | 必须迁移 | 实现/实现 | 部分 | commit.go `retryCommit`：提交失败后可重试剩余步骤，先显示复核；多仓库批量提交的重试只带失败那次计划过的仓库，由 Core 绑定（见 `git-workspace-staged-commit`） |
+| `git-workspace-staged-commit` | 按文件所属仓库批量提交及推送，保留每仓库结果 | 必须迁移 | 实现/实现 | 部分 | core/gitcommit.go、commit_nested.go：提交窗口把 Core 发现的仓库列表随请求交回，由 Core 绑定嵌套仓库，文件夹本身不是 Git 仓库时只提交嵌套仓库，每仓库保留结果；推送与中途停止待实机验证 |
 | `git-worktrees` | Worktree 管理 | 必须迁移 | 实现/实现 | 部分 | gitworktree.go、gitworktree_view.go、core/gitworktree.go；在新窗口打开、悬停信息、设置页未做 |
 | `vcs-subversion-and-plugin-providers` | 统一 VCS 模型与插件 VCS Provider | 插件提供 | 部分/缺 | 部分 | C06 扩展点：vcsProviders；vcs.go、vcs_view.go、core/vcs.go：每个 Provider 一个工具窗口，状态、提交、回滚、更新、标记解决、清理、历史、只读 Diff；Annotate、单文件历史、gutter、元数据监听、fileOperations、项目树状态未做 |
 
@@ -405,7 +407,7 @@
 | `plugin-debug-start-and-adapter-features` | 插件后端发起调试并声明适配器行为 | 必须迁移 | 实现/缺 | 部分 | C01,C02 无 desktop/ 证据 |
 | `viva-debug-session` | Viva 调试面板使用插件声明的 stdio 调试适配器 | 必须迁移 | 本分支新增 | 部分 | C02,C12 |
 | `process-termination-policy` | 退出前逐个确认仍在运行程序的终端和 Agent 后台任务（Agent… | 必须迁移 | 部分/缺 | 部分 | C07 `workbench/process_exit.go`、`workbench/startup_sweep.go`、`settingswindow/process_termination_view.go` |
-| `run-processes-end-with-ide` | 退出 IDE 时结束它启动的全部运行、终端、服务、测试、语言服务器和… | 必须迁移 | 实现/部分 | 部分 | `workbench/startup_sweep.go`、`processledger/processledger.go`（启动清扫仅 macOS） |
+| `run-processes-end-with-ide` | 退出 IDE 时结束它启动的全部运行、终端、服务、测试、语言服务器和… | 必须迁移 | 实现/部分 | 部分 | `workbench/startup_sweep.go`、`processledger/processledger.go`（两端都做启动清扫，崩溃当下不清理） |
 | `run-output-snapshot` | 运行输出快照 | 必须迁移 | 缺/实现 | 完成 | `workbench/runs.go` |
 | `login-shell-environment` | 从 Finder / Dock 启动时继承登录 shell 的环境 | 平台专属 | 实现/专属 | 完成 | `loginenv/loginenv_unix.go`、`cmd/lithe/main.go` |
 | `run-discovery` | 入口点与运行配置发现 | 必须迁移 | 实现/实现 | 部分 | `core/run_discovery.go` |
@@ -453,6 +455,8 @@
 MCP 管理随 Agent 对话失去消费者后，本轮整块删除，后续重新设计。Rust Core 删除 `mcp` 模块与 `mcp.parseConfiguration`、`mcp.parseRegistry`、`mcp.featuredRegistry`、`mcp.planWrite`、`mcp.toolPolicy`、`mcp.commandLine`、`mcp.librarySnapshot`、`mcp.validateDraft`、`mcp.batchPlan` 九个命令，以及 `rust/fixtures/mcp` 与 `rust/contracts/mcp-registry-page.json`。本仓库删除 `shared/fixtures/mcp`、`shared/contracts/mcp-registry-page.json`、67 条仅旧客户端使用的 MCP 词条与两个能力记录（`mcp-registry-discovery`、`mcp-server-library`），服务器库 Note 移入 `.agents/notes/archived/`。
 
 保留 `ide-mcp-connection`：Lithe 对外提供的 IDE API MCP 服务端（`lithe-mcp`、`Lithe-core-rust/rust/fixtures/ide-api/mcp-protocol.json`）不依赖被删的配置管理能力。
+
+在独立的 Lithe-core-rust 检出中，选择测试修订 `c875bc6f8ad77f3e589044bd7d4b32bf11202ff4` 或包含该测试的后续版本，然后在 Core 根目录运行 `cargo test --locked --manifest-path rust/Cargo.toml -p lithe-ide-host --features mcp --test mcp_protocol`。三个 stdio 会话分别验证旧版初始化、新版直接发现及新版初始化后发现，按连接公开的工具清单核对 `tools/list`，并检查 `ttlMs` 和 `cacheScope`。[Core 协议回归测试](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/c875bc6f8ad77f3e589044bd7d4b32bf11202ff4/rust/crates/ide-host/tests/mcp_protocol.rs)
 
 ## 不做：社区论坛（2026-11-13 用户决定）
 
@@ -558,11 +562,11 @@ MCP 管理随 Agent 对话失去消费者后，本轮整块删除，后续重新
 | 凭据：GitHub / 代理 / 数据库 / 远程 / 插件 | Keychain service：`app.lithe.desktop.github`（键 `oauth-token`）、`app.lithe.desktop.proxy`（键 `proxy.password`）、`app.lithe.desktop.database`、`app.lithe.desktop.remote`、`app.lithe.desktop.plugin-credentials`（按 pluginID 追加） | Windows 凭据管理器（keyring crate）：service 为应用标识 `app.lithe.windows`，用户名为调用方键（如 `ai-provider-token/<id>`） | macOS `MacServiceContainer.swift`、`MacKeychainSecureStore.swift`、`MacPluginCredentialStore.swift`；Windows `secure_storage.rs` | 插件凭据：`desktop/internal/credentials`，service `app.lithe.viva.plugin-credentials.<插件ID>`（macOS 钥匙串，Windows 凭据管理器，Linux Secret Service）；GitHub、代理、数据库、远程凭据：未找到 | 插件凭据已实现导入：用户在设置齿轮菜单确认后，列出旧 `app.lithe.desktop.plugin-credentials.<插件ID>`（及 `.dev`）下的项，逐项读取（系统可能请求允许访问），只填补新位置没有的值，旧项不改不删；平时 `get`/`delete` 不碰旧项。旧 Windows 没有插件凭据。其余凭据随对应功能实现同样的可选导入；不得导出明文 JSON |
 | 凭据：AI/Agent | Keychain 键 `lithe.<来源>.imported.apiKey`；回退文件 `Application Support/Lithe/ai-secrets.json`（`MacLocalSecretStore.swift`）；Agent 数据目录 `Application Support/Lithe`（`AgentAccounts/<agent>/` 订阅账号，`agents/<id>` 适配器安装） | Tauri store `settings.json` 的 `agentPanel`；凭据在凭据管理器；Rust agent-host 数据目录 | macOS `AppModel+AgentAccounts.swift`、`AppModel+AgentConversation.swift`；Windows `agent_provider_settings.rs`、`ai-token-service.ts` | Core `agent.*` 接口接收调用方传入的 dataDirectory，Viva 传入的默认目录未找到；Agent 会话历史由 Codex/Claude CLI 自己保存，Viva 通过 `listSessions` 读取 | 订阅账号目录是官方 CLI 的独立配置目录，建议原路径只读复用；密钥按上一行处理 |
 | 数据库连接（旧内置模块） | UserDefaults `database.profiles.v1`、`database.connection-folders.v1`、`database.sql-history.v1`；迁移标记 `lithe.databasePluginMigration.v1` | 未找到 | `MacDatabasePluginMigration.swift` | 不适用（数据库由 Lithe Store 社区插件提供） | 由数据库插件负责导入；宿主不自动读取旧键与旧钥匙串，旧值只经用户触发的导入取得（插件凭据导入见“凭据：GitHub / 代理 / 数据库 / 远程 / 插件”行） |
-| 远程工作区 | `Application Support/Lithe/RemoteWorkspaces/<连接>/<路径哈希>/`；连接 `connections.json` | 未找到 | `MacRemoteWorkspaceRoots.swift` | 未找到 | 随远程功能迁移时再定 |
+| 远程工作区 | `Application Support/Lithe/RemoteWorkspaces/<连接>/<路径哈希>/`；连接 `connections.json` | 未找到 | `MacRemoteWorkspaceRoots.swift` | 偏好根目录下的 `remote/connections.json`、`remote/preferences.json`、`remote/ports.json` 与 `toolchains/remote-trust.json`（路径和大小上限由 Core 给出，`remoteconn/`）；关闭时保留的会话键存系统密钥存储（`remoteconn/kept.go`）；本机占位根在用户缓存目录 `Lithe/remote-workspaces` 下（`remoteplaceholder/`） | 未导入旧版 `connections.json`：远程开发窗口的导入只读 Motty 与 `~/.ssh/config`（`workbench/remote_import.go`）；旧 `RemoteWorkspaces/` 下的本机根不复用 |
 | 未保存文档恢复 | 专用恢复存储未找到 | 未找到（`buffer.store.ts` 仅内存/localStorage 处理，未定位具体键） | — | 未找到 | 在新客户端设计恢复记录；不能丢旧未保存正文，但旧侧没有可迁移文件 |
 | 本地历史 | `Application Support/Lithe/LocalHistory`（`MacLocalHistoryAdapters.swift`，Rust Core 存取） | 未找到（`shelf_storage.rs` 的 `app_data_dir/git-shelves/<身份>` 是 Git Shelf，不是本地历史） | `RustLocalHistoryOperations.swift` | 未找到 | 保留旧目录只读，Viva 实现本地历史后按工作区相对身份导入 |
 | Git Shelf | `Application Support/Lithe/` 下版本化 JSON（`ShelveService.swift`） | `%APPDATA%\app.lithe.windows\git-shelves\<身份>` | 同左；Windows `shelf_storage.rs` | 未找到 | 随 Shelf 功能迁移 |
-| 运行配置 / 工具链 | 工作区内 `.lithe/run/configurations.json`、`.lithe/run/local.json`、`.lithe/toolchains/local.json`；macOS 另有 UserDefaults 键 `buildSystemPluginID`、`buildSystemID` | 同工作区文件 | Rust Core `execution/configuration.rs`；macOS `MacRunConfigurationStore.swift` | 工作区文件无需迁移；Viva 的 `toolchain/pins.go` 写 `.lithe/toolchains/local.json`；运行配置编辑入口未找到 | 工作区文件两端共用，不动；UserDefaults 键只在需要时转为新偏好 |
+| 运行配置 / 工具链 | 工作区内 `.lithe/run/configurations.json`、`.lithe/run/local.json`（Viva 改存 `.lithe/run/configurations.yaml`、`local.yaml` 与插件运行的 `.lithe/run/plugin/<插件>.toml`、`<插件>.local.toml`；没有对应 YAML 时仍读取旧 JSON，第一次编辑该层时写 YAML 并删除 JSON）、`.lithe/toolchains/local.json`；macOS 另有 UserDefaults 键 `buildSystemPluginID`、`buildSystemID` | 同工作区文件 | Rust Core `execution/configuration.rs`；macOS `MacRunConfigurationStore.swift` | 工作区文件无需迁移；Viva 的 `toolchain/pins.go` 写 `.lithe/toolchains/local.json`；运行配置由 Run 窗口与标题栏的“编辑运行配置…”编辑（`workbench/runconfig_edit.go`、`runconfig_form.go`） | 工具链文件两端共用，不动。Viva 第一次编辑某一层运行配置后，该层的旧 JSON 被删除，旧客户端（已停更）就读不到这一层；UserDefaults 键只在需要时转为新偏好 |
 | 日志目录 | `~/Library/Logs/Lithe`（Dev 多一层 `app.lithe.desktop.dev/`）；自定义目录偏好存于旧偏好 | `%LOCALAPPDATA%\app.lithe.windows\logs`；自定义目录在 `%APPDATA%\app.lithe.windows\lithe-log-settings.json` | macOS `MacLogDirectoryProvider.swift`；Windows `logging.rs` | macOS `~/Library/Logs/Lithe Desktop`；Windows `%LOCALAPPDATA%\Lithe Desktop\Logs`；目录偏好 `Lithe Desktop/logging.json`（`logstore/`） | 日志不迁移；自定义目录也不导入：旧客户端仍在使用该目录，共用会混写两个产品的日志，用户可在日志窗口另选 |
 | Windows WebView 缓存 | — | `%LOCALAPPDATA%\app.lithe.windows\EBWebView\`（含 localStorage leveldb） | `profile_migration.rs` 已有读取 `EBWebView/Default/Local Storage/leveldb` 的先例 | 不适用 | 迁移期间需关闭旧应用后只读快照；上表标注 localStorage 的项目都经此读取 |
 

@@ -21,10 +21,10 @@
 
 | 部分 | 语言 | 来源 |
 | --- | --- | --- |
-| 界面与平台适配（`desktop/`） | Go + [Viva](https://github.com/vivaui/viva)，经 [Lithe-IDEA/viva](https://github.com/Lithe-IDEA/viva) 固定到 commit（见 `desktop/go.mod` 的 `replace`） | 本仓库 |
+| 界面与平台适配（`desktop/`） | Go + [Viva](https://github.com/vivaui/viva)，经 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) 固定到 commit（见 `desktop/go.mod` 的 `replace`） | 本仓库 |
 | 共享内核 `liblithe_core.a` 和 IDE API 辅助程序 `lithe-mcp` | Rust | [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust)，修订固定在 `scripts/desktop/build-desktop-core.sh` 的 `PINNED_CORE_REVISION` |
 
-Viva 由 `desktop/go.mod` 的 `replace` 固定到 Lithe-IDEA/viva 的 commit，修复先进 fork 再向上游提 PR，规则见 [Viva fork 维护与 commit 固定](../../.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md)。
+Viva 由 `desktop/go.mod` 的 `replace` 固定到 Lithe-IDEA/Lithe-viva 的 commit，修复先进 fork 再向上游提 PR，规则见 [Viva fork 维护与 commit 固定](../../.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md)。
 
 Go 通过 cgo 静态链接 Rust 内核，所以**不能直接运行 `go build` 或 `go test`**，否则会因为找不到 `lithe_core.h` 或 `liblithe_core.a` 而失败。所有 Go 命令都要经过 `desktop/Makefile` 或 `scripts/desktop/desktop-go.sh`，它们会：
 
@@ -47,21 +47,21 @@ Go 通过 cgo 静态链接 Rust 内核，所以**不能直接运行 `go build` �
 | 工具 | 版本要求 | 用途 |
 | --- | --- | --- |
 | Git | 任意较新版本 | 克隆本仓库和 Lithe-core-rust |
-| Go | **1.27.3**（`desktop/go.mod` 的 `toolchain` 行） | 编译桌面客户端 |
+| Go | **1.27.4**（`desktop/go.mod` 的 `toolchain` 行） | 编译桌面客户端 |
 | Rust | **1.100.0**（仓库根目录 `rust-toolchain.toml` 固定），通过 rustup 安装 | 编译 Rust 内核 |
 | C 编译器 | 见各平台章节 | cgo 编译和链接 |
 | GNU make 和 Bash | — | 运行 `desktop/Makefile` 和 `scripts/desktop/*.sh` |
 | Node.js | 20.11 或更新，推荐当前 LTS | 只用于 i18n 和脚本检查，构建和运行客户端不需要 |
 
-关于 Go 版本：不同 Go 版本的 `gofmt` 输出不同（1.27 对齐长 map 键的方式与 1.26 不一样），CI 用 `go.mod` 里的 1.27.3 检查格式。请安装 **Go 1.27.3**，并确认 `go` 和 `gofmt` 来自同一个安装：
+关于 Go 版本：不同 Go 版本的 `gofmt` 输出不同（1.27 对齐长 map 键的方式与 1.26 不一样），CI 用 `go.mod` 里的 1.27.4 检查格式。请安装 **Go 1.27.4**，并确认 `go` 和 `gofmt` 来自同一个安装：
 
 ```bash
 cd desktop
-go version          # 应输出 go1.27.3
+go version          # 应输出 go1.27.4
 command -v go gofmt # 两者应在同一个目录
 ```
 
-本机装的是更旧的 Go 时，`go` 命令会按 `toolchain` 行自动下载 1.27.3，但 `make fmt` 直接调用的 `gofmt` 仍是旧版本；装的是更新的 Go 时，`go` 不会降级。这两种情况都会导致本地格式化结果和 CI 不一致。
+本机装的是更旧的 Go 时，`go` 命令会按 `toolchain` 行自动下载 1.27.4，但 `make fmt` 直接调用的 `gofmt` 仍是旧版本；装的是更新的 Go 时，`go` 不会降级。这两种情况都会导致本地格式化结果和 CI 不一致。
 
 关于 Rust 版本：仓库根目录的 `rust-toolchain.toml` 固定 Rust 版本，与 CI 和 Lithe-core-rust 一致。
 
@@ -79,7 +79,7 @@ command -v go gofmt # 两者应在同一个目录
 # Xcode 命令行工具：提供 clang、make、git，以及 Rust 内核构建时 bindgen 需要的 libclang
 xcode-select --install
 
-# Go 和 Node.js（以 Homebrew 为例；也可以从 https://go.dev/dl/ 下载 go1.27.3 安装包）
+# Go 和 Node.js（以 Homebrew 为例；也可以从 https://go.dev/dl/ 下载 go1.27.4 安装包）
 brew install go node
 
 # Rust（官方安装脚本）
@@ -99,7 +99,6 @@ clang --version && make --version | head -1 && go version && rustc --version && 
 ```bash
 git clone https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
-git switch preview
 
 make -C desktop run
 ```
@@ -122,8 +121,8 @@ Rust 内核在 Windows 上必须编成 `x86_64-pc-windows-gnu` 目标，因为 c
 # Git for Windows（提供 Git Bash）
 winget install --id Git.Git -e
 
-# Go：从 https://go.dev/dl/ 下载 go1.27.3.windows-amd64.msi 安装。
-# winget 安装的是最新版，可能高于 1.27.3，见第二节“关于 Go 版本”。
+# Go：从 https://go.dev/dl/ 下载 go1.27.4.windows-amd64.msi 安装。
+# winget 安装的是最新版，可能高于 1.27.4，见第二节“关于 Go 版本”。
 
 # rustup；首次运行 rustup-init 时按提示安装 Visual Studio 生成工具
 winget install --id Rustlang.Rustup -e
@@ -144,7 +143,7 @@ choco install mingw -y
 打开一个新的 Git Bash 检查：
 
 ```bash
-go version                       # go1.27.3 windows/amd64
+go version                       # go1.27.4 windows/amd64
 rustc -vV | grep host            # host: x86_64-pc-windows-msvc
 gcc --version
 mingw32-make --version
@@ -166,7 +165,6 @@ export PATH="/c/<上一步输出的目录>:$PATH"
 ```bash
 git clone -c core.autocrlf=false https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
-git switch preview
 
 # 在仓库目录里安装 rust-toolchain.toml 固定的 Rust 版本，并给它添加 GNU 目标
 rustup toolchain install
@@ -222,11 +220,11 @@ Ubuntu 24.04 及更新版本中 `libglib2.0-0` 已改名为 `libglib2.0-0t64`，
 
 ### 2. 安装 Go、Rust 和 Node.js
 
-发行版仓库里的 Go 通常不是 1.27.3，建议使用官方压缩包（arm64 机器把 `amd64` 换成 `arm64`）：
+发行版仓库里的 Go 通常不是 1.27.4，建议使用官方压缩包（arm64 机器把 `amd64` 换成 `arm64`）：
 
 ```bash
-curl -LO https://go.dev/dl/go1.27.3.linux-amd64.tar.gz
-sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.3.linux-amd64.tar.gz
+curl -LO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.4.linux-amd64.tar.gz
 echo 'export PATH=/usr/local/go/bin:$PATH' >> ~/.bashrc
 
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -243,7 +241,6 @@ gcc --version && make --version | head -1 && go version && rustc --version && no
 ```bash
 git clone https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
-git switch preview
 
 make -C desktop run
 ```
@@ -313,8 +310,8 @@ Linux 的偏好目录和插件目录按 `$XDG_CONFIG_HOME` 解析，表中是未
 
 ## 八、在多个 worktree 中开发
 
-- 每个 worktree 有自己的 `.artifacts/desktop/`（Rust 内核检出、Cargo 输出和暂存库）。这些构建状态在 `scripts/resources/worktree-resources.json` 中登记为 `viva-core-build-state`，**不允许跨 worktree 复制**，所以每个新 worktree 第一次构建都要完整编译一次 Rust 内核。不要手工复制或共享 `.artifacts/`。
-- Cargo 的 crate 下载缓存（`~/.cargo/registry`）和 Go 的模块缓存是全局共享的，新 worktree 不会重复下载依赖。
+- 每个 worktree 有自己的 `.artifacts/desktop/`（Rust 内核检出、Cargo 输出和暂存库），新 worktree 第一次构建要完整编译一次 Rust 内核。两个 worktree 的 Core 固定版本、Viva 版本、平台和工具链都相同时，可以在 macOS 用 `cp -cR <已有 worktree>/.artifacts/desktop <新 worktree>/.artifacts/` 克隆一份再构建，构建脚本只重编 Core 自己的 crate；不要用链接或让两个 worktree 共用同一个目录。
+- Cargo 的 crate 下载缓存（`~/.cargo/registry`）、Go 的模块缓存和构建缓存是所有 worktree 共用的全局缓存，新 worktree 不会重复下载依赖。不要为某个 worktree 另设 `GOCACHE`、`GOMODCACHE` 或 `CARGO_HOME`，也不要清空它们。新 worktree 第一次编译仍会重编 `desktop/` 下的包和 cgo 包，这是正常现象。
 - 详细说明见 [`docs/ci-builds.md` 的“独立工作树的本地编译”](../ci-builds.md#独立工作树的本地编译)。
 
 ## 九、提交前检查
@@ -329,6 +326,7 @@ node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果�
 ```
 
 - 新增或修改界面文案时，先在 `shared/i18n/` 补齐中英词条，再运行 `node scripts/i18n/generate-i18n.mjs`，规则见 [`shared/i18n/README.md`](../../shared/i18n/README.md)。
+- 改动工作台窗口中影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时，按 [工作台性能基线](../../.agents/skills/develop-lithe/references/workbench-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/workbench-bench.sh`。
 - 改动编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）时，按 [编辑器性能基线](../../.agents/skills/develop-lithe/references/editor-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/editor-bench.sh run`，把对比写进 PR 说明。
 - PR 默认以 Draft 提交，Draft 只运行 Linux 检查；本地验证通过、可以评审时再用 `gh pr ready` 触发完整 CI。
 
@@ -348,7 +346,7 @@ node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果�
 
 **`make fmt-check` 在本地通过、CI 失败，或反过来**
 
-本地 `gofmt` 不是 1.27.3，见第二节“关于 Go 版本”。
+本地 `gofmt` 不是 1.27.4，见第二节“关于 Go 版本”。
 
 **首次构建长时间停在 `git clone` / `git fetch`，或下载依赖很慢**
 

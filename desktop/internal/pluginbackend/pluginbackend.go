@@ -41,7 +41,8 @@ var (
 	// ErrNoSession reports work asked of a session that was never opened.
 	ErrNoSession = errors.New("plugin backend session is not open")
 	// ErrRequest reports a start request this host will not run.
-	ErrRequest = errors.New("plugin backend start request is not usable")
+	ErrRequest             = errors.New("plugin backend start request is not usable")
+	errHostResponseAborted = errors.New("plugin host request did not finish")
 )
 
 // SharedProviderError reports a provider that reuses a language-server session.
@@ -54,6 +55,26 @@ type SharedProviderError struct {
 
 func (e *SharedProviderError) Error() string {
 	return fmt.Sprintf("build provider %s shares the %s language-server session", e.BuildSystemID, e.LanguageID)
+}
+
+// SessionUnavailableError reports that a plugin server is not running and
+// preserves any startup or exit diagnostic recorded for the user.
+type SessionUnavailableError struct {
+	PluginID   string
+	LanguageID string
+	Detail     string
+}
+
+func (e *SessionUnavailableError) Error() string {
+	base := fmt.Sprintf("the %s language server of %s is not running", e.LanguageID, e.PluginID)
+	if e.Detail != "" {
+		return base + ": " + e.Detail
+	}
+	return base
+}
+
+func (e *SessionUnavailableError) Unwrap() error {
+	return ErrNoSession
 }
 
 // Kernel is the part of the Core client this package uses. *core.Client
@@ -99,6 +120,8 @@ type StartRequest struct {
 	// VcsProviderID selects a VCS provider the same way. It is empty for the
 	// other roles.
 	VcsProviderID string
+	// ToolchainProviders are the provider IDs from the approved backend manifest.
+	ToolchainProviders []string
 	// Role is the Core session role. Empty keeps the historical backend role;
 	// a build provider names "build" and a VCS provider "vcs".
 	Role string
@@ -114,9 +137,22 @@ type StartRequest struct {
 	Settings map[string]json.RawMessage
 	// ProjectSettings is the separately captured project override layer.
 	ProjectSettings map[string]json.RawMessage
+	// ProjectCodeAllowed is whether the user trusts the workspace. Without it Core plans no
+	// language server, build provider process or VCS provider that would run project code
+	// (core.LaunchUntrustedWorkspace).
+	ProjectCodeAllowed bool
 	// Environment is added to the provider process environment. It is for host
 	// integration tests and host-owned facts, never plugin-controlled secrets.
 	Environment map[string]string
+	// ManagedTools are per-launch installations verified by the managed runtime resolver.
+	// They are never stored as global defaults or used by a different plugin/session.
+	ManagedTools map[string]ToolExecutable
+	// BeforeResolveTool lets a launch owner capture the sources that determine
+	// the selected installation. It runs only before host toolchain resolution.
+	BeforeResolveTool func(context.Context) error
+	// Preparation starts a private resolver without workspace services or the
+	// cross-plugin function relay. Only direct host invocations may reach it.
+	Preparation bool
 	// RootURI and WorkingDirectory are the workspace the backend serves.
 	RootURI          any
 	WorkingDirectory string
@@ -279,6 +315,7 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		Architecture:            request.Architecture,
 		Settings:                request.Settings,
 		ProjectSettings:         request.ProjectSettings,
+		ProjectCodeAllowed:      request.ProjectCodeAllowed,
 	}
 	var plan core.PluginBackendPlan
 	var err error
@@ -321,6 +358,9 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		return Session{}, err
 	}
 	granted := pluginhost.GrantServices(plan.Backend.HostServices, r.services)
+	if request.Preparation {
+		granted = nil
+	}
 	// A packaged launch runs the program the package ships; a runtime launch runs the
 	// packaged runtime, which VerifyLaunch put in Runtime; a system-command launch
 	// names a bare command the host resolves itself.
@@ -351,6 +391,11 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		if r.toolEntries == nil {
 			return Session{}, fmt.Errorf("%w: this host cannot instantiate tool entries", ErrRequest)
 		}
+		if executable == "" && request.BeforeResolveTool != nil {
+			if err := request.BeforeResolveTool(ctx); err != nil {
+				return Session{}, err
+			}
+		}
 		tool, err := r.toolEntries(ctx, request.PluginID, request.WorkingDirectory, ToolEntryLaunch{
 			Tool: plan.Launch.Tool, Executable: executable, Entry: resolved.Entry,
 			MinimumVersion: plan.Launch.MinimumVersion, RuntimeArguments: plan.Launch.RuntimeArguments, Arguments: plan.Arguments,
@@ -362,12 +407,21 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	}
 	// A bare tool launch uses the selected installation and the opaque args.
 	if executable == "" && plan.Launch.Kind == pluginhost.LaunchTool {
-		if r.tools == nil {
-			return Session{}, fmt.Errorf("%w: this host cannot resolve tool launches", ErrRequest)
-		}
-		tool, err := r.tools(ctx, request.PluginID, request.WorkingDirectory, plan.Launch.Tool)
-		if err != nil {
-			return Session{}, err
+		tool, managed := request.ManagedTools[plan.Launch.Tool]
+		if !managed {
+			if r.tools == nil {
+				return Session{}, fmt.Errorf("%w: this host cannot resolve tool launches", ErrRequest)
+			}
+			if request.BeforeResolveTool != nil {
+				if err := request.BeforeResolveTool(ctx); err != nil {
+					return Session{}, err
+				}
+			}
+			var err error
+			tool, err = r.tools(ctx, request.PluginID, request.WorkingDirectory, plan.Launch.Tool)
+			if err != nil {
+				return Session{}, err
+			}
 		}
 		executable, toolEnvironment = tool.Path, tool.Environment
 	}
@@ -389,6 +443,7 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		RootURI:                request.RootURI,
 		WorkingDirectory:       request.WorkingDirectory,
 		HostServices:           granted,
+		ToolchainProviders:     request.ToolchainProviders,
 		HostOptions:            hostOptions(granted),
 		InitializationOptions:  plan.InitializationOptions,
 		WorkspaceConfiguration: plan.WorkspaceConfiguration,
@@ -397,6 +452,10 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	}
 	if start.InitializeTimeoutMilliseconds == 0 && r.initializeTimeout > 0 {
 		start.InitializeTimeoutMilliseconds = int(r.initializeTimeout / time.Millisecond)
+	}
+	if request.Preparation {
+		enabled := false
+		start.FunctionRelayEnabled = &enabled
 	}
 	var started core.PluginBackendStarted
 	if request.LanguageID != "" {
@@ -445,11 +504,37 @@ func mergeEnvironment(plan, host map[string]string) map[string]string {
 // shutdown request fails, because Core keeps owning the session until it is
 // disposed.
 func (r *Runner) Stop(ctx context.Context, session Session) error {
+	_, err := r.StopAndDispose(ctx, session)
+	return err
+}
+
+// RequestStop asks Core to begin shutting the session down without disposing it.
+//
+// A caller that ends a session served by Serve calls this before cancelling the serve
+// context. Core's event wait sleeps until an event is queued or its idle bound passes, and
+// cancelling the caller's context does not wake it, so a cancelled Serve would sit in the wait
+// for up to eventWaitMilliseconds. The stop request queues the lifecycle event that wakes the
+// wait at once. It is idempotent: the StopAndDispose that follows repeats it and reports any
+// failure, so a caller may ignore the error here.
+func (r *Runner) RequestStop(ctx context.Context, session Session) error {
 	if r == nil || r.kernel == nil {
 		return errors.New("pluginbackend: no kernel")
 	}
 	if session.ID == "" {
 		return ErrNoSession
+	}
+	return r.kernel.StopPluginBackend(ctx, session.ID)
+}
+
+// StopAndDispose also reports whether Core released the session. A graceful
+// shutdown can fail while disposal succeeds; file owners must not retry an
+// already-destroyed session or mistake that diagnostic for a live process.
+func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, error) {
+	if r == nil || r.kernel == nil {
+		return false, errors.New("pluginbackend: no kernel")
+	}
+	if session.ID == "" {
+		return false, ErrNoSession
 	}
 	r.untrackTrace(session.ID)
 	stopErr := r.kernel.StopPluginBackend(ctx, session.ID)
@@ -472,7 +557,7 @@ func (r *Runner) Stop(ctx context.Context, session Session) error {
 			r.forwardLog(event)
 		}
 	}
-	return errors.Join(stopErr, destroyErr)
+	return destroyErr == nil, errors.Join(stopErr, destroyErr)
 }
 
 // EventDiagnostics is the runtime event carrying a language server's diagnostics
@@ -650,6 +735,10 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 	if method == "" {
 		method = payload.Service
 	}
+	ctx, settle := pluginhost.TrackResponse(ctx)
+	// Release dependent calls even if dispatch or the wire reply panics.
+	receiptErr := errHostResponseAborted
+	defer func() { settle(receiptErr) }()
 	result, failure := r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
 	var hostFailure *core.PluginHostFailure
 	if failure != nil {
@@ -659,7 +748,12 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 			Details: failure.Details,
 		}
 	}
-	return r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
+	err := r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
+	receiptErr = err
+	if receiptErr == nil && failure != nil {
+		receiptErr = errors.New(failure.Code)
+	}
+	return err
 }
 
 // Request submits one semantic request to a session and returns Core's operation

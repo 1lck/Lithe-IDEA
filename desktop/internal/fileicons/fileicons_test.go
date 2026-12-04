@@ -41,14 +41,34 @@ func TestFileKind(t *testing.T) {
 		{"main.go", kindGoSource},
 		{"Makefile", kindMakefile},
 		{"rules.mk", kindMakefile},
+		{"order.lua", kindLua},
+		{"main.zig", kindZig},
+		{"build.zig.zon", kindZig},
+		{"order.proto", kindProtobuf},
+		{"schema.graphql", kindGraphQL},
+		{"query.gql", kindGraphQL},
+		{"CMakeLists.txt", kindCMake},
+		{"toolchain.cmake", kindCMake},
+		{"notes.txt", kindText},
 		{".gitignore", kindGitignore},
 		{".editorconfig", kindEditorConfig},
-		{"build.gradle.kts", kindKotlin},
+		{"build.gradle", kindGradle},
+		{"settings.gradle", kindGradle},
+		{"build.gradle.kts", kindGradle},
+		{"settings.gradle.kts", kindGradle},
+		{"INIT.GRADLE.KTS", kindGradle},
+		{"script.kts", kindKotlin},
+		{"build.gradle.tokens", kindUnknown},
 		{"notes", kindUnknown},
 		{".bashrc", kindUnknown},
 		{"file.", kindUnknown},
 		{"App.TSX", kindJavaScript},
 		{"archive.tar.gz", kindBinary},
+		{"deploy.sh", kindShell},
+		{"deploy.ps1", kindPowerShell},
+		{"deploy.cmd", kindBatch},
+		{"DEPLOY.BAT", kindBatch},
+		{"tool.exe", kindExecutable},
 	}
 
 	for _, test := range tests {
@@ -60,15 +80,26 @@ func TestFileKind(t *testing.T) {
 	}
 }
 
-// TestDirectoryKind covers excluded directory names and regular directories.
+// useHiddenDirectoryNames sets names for one test and clears them after it.
+func useHiddenDirectoryNames(t *testing.T, names ...string) {
+	t.Helper()
+	SetHiddenDirectoryNames(names)
+	t.Cleanup(func() { SetHiddenDirectoryNames(nil) })
+}
+
+// TestDirectoryKind covers the configured hidden folder names, matched ignoring ASCII case,
+// and regular directories, which no built-in name list turns into excluded folders.
 func TestDirectoryKind(t *testing.T) {
+	useHiddenDirectoryNames(t, "fixture-out", ".Fixture-Cache")
 	tests := []struct {
 		name string
 		want kind
 	}{
-		{"node_modules", kindExcludedFolder},
-		{"Target", kindExcludedFolder},
-		{".idea", kindExcludedFolder},
+		{"fixture-out", kindExcludedFolder},
+		{"Fixture-Out", kindExcludedFolder},
+		{".fixture-cache", kindExcludedFolder},
+		{"target", kindFolder},
+		{"node_modules", kindFolder},
 		{"src", kindFolder},
 		{"META-INF", kindFolder},
 	}
@@ -79,6 +110,30 @@ func TestDirectoryKind(t *testing.T) {
 				t.Errorf("directoryKind(%q) = %d, want %d", test.name, got, test.want)
 			}
 		})
+	}
+}
+
+// TestSetHiddenDirectoryNamesReportsChanges covers the change report the workbench re-lists its
+// trees on: the same names in another order, case or with repeats are no change, while new names
+// and clearing them are.
+func TestSetHiddenDirectoryNamesReportsChanges(t *testing.T) {
+	SetHiddenDirectoryNames(nil)
+	t.Cleanup(func() { SetHiddenDirectoryNames(nil) })
+	steps := []struct {
+		names   []string
+		changed bool
+	}{
+		{nil, false},
+		{[]string{}, false},
+		{[]string{"fixture-out", ".fixture-cache"}, true},
+		{[]string{".Fixture-Cache", "FIXTURE-OUT", "fixture-out"}, false},
+		{[]string{"fixture-out"}, true},
+		{nil, true},
+	}
+	for index, step := range steps {
+		if got := SetHiddenDirectoryNames(step.names); got != step.changed {
+			t.Fatalf("step %d: SetHiddenDirectoryNames(%q) = %v, want %v", index, step.names, got, step.changed)
+		}
 	}
 }
 
@@ -142,6 +197,10 @@ func TestForFileUsesDarkVariant(t *testing.T) {
 		{"a.json", false, &Json},
 		{"main.go", true, &Go},
 		{"main.go", false, &Go},
+		{"build.gradle", false, &Gradle},
+		{"build.gradle", true, &GradleDark},
+		{"build.gradle.kts", false, &Gradle},
+		{"build.gradle.kts", true, &GradleDark},
 	}
 	for _, c := range cases {
 		// The returned icon is a copy that shares the generated icon's layers.
@@ -179,6 +238,7 @@ func TestForDirectoryMark(t *testing.T) {
 }
 
 func TestForSourceDirectory(t *testing.T) {
+	useHiddenDirectoryNames(t, "fixture-out")
 	cases := []struct {
 		label     string
 		directory string
@@ -194,8 +254,8 @@ func TestForSourceDirectory(t *testing.T) {
 		{"my-lib", "my-lib", &Folder, &FolderDark},
 		{"a.b", "a.b", &Folder, &FolderDark},
 		{"empty", "", &Folder, &FolderDark},
-		{"build", "build", &ExcludeRoot, &ExcludeRootDark},
-		{"target", "target", &ExcludeRoot, &ExcludeRootDark},
+		{"hidden", "fixture-out", &ExcludeRoot, &ExcludeRootDark},
+		{"target", "target", &Package, &PackageDark},
 	}
 	for _, test := range cases {
 		t.Run(test.label, func(t *testing.T) {
@@ -265,6 +325,33 @@ func TestForBreakpoint(t *testing.T) {
 			requireGeneratedIcon(t, ForBreakpoint(test.enabled, test.verified, test.muted, false), test.lightIcon)
 			requireGeneratedIcon(t, ForBreakpoint(test.enabled, test.verified, test.muted, true), test.darkIcon)
 		})
+	}
+}
+
+// TestForBuildNode checks that every Build tool window row kind gets its own layered IntelliJ
+// icon in both looks, and that an unknown kind falls back to the task folder's.
+func TestForBuildNode(t *testing.T) {
+	cases := []struct {
+		node      BuildNode
+		lightIcon *gfx.Icon
+		darkIcon  *gfx.Icon
+	}{
+		{BuildProject, &Module, &ModuleDark},
+		{BuildTaskFolder, &TaskGroup, &TaskGroupDark},
+		{BuildTask, &Task, &TaskDark},
+		{BuildTargets, &Folder, &FolderDark},
+		{BuildTarget, &Artifact, &ArtifactDark},
+		{BuildDependencies, &LibraryFolder, &LibraryFolderDark},
+		{BuildDependency, &Library, &LibraryDark},
+		{BuildTests, &TestGroup, &TestGroupDark},
+		{buildNodeCount, &TaskGroup, &TaskGroupDark},
+	}
+	if len(cases) != int(buildNodeCount)+1 {
+		t.Fatalf("cases cover %d kinds; want all %d and an unknown one", len(cases), buildNodeCount)
+	}
+	for _, test := range cases {
+		requireGeneratedIcon(t, ForBuildNode(test.node, false), test.lightIcon)
+		requireGeneratedIcon(t, ForBuildNode(test.node, true), test.darkIcon)
 	}
 }
 

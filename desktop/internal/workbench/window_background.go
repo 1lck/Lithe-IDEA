@@ -27,7 +27,13 @@ type storedWindowBackground struct {
 func (a *App) startupBackground() app.Color {
 	if a.store != nil {
 		var stored storedWindowBackground
-		if found, err := a.store.Load(windowBackgroundFile, &stored); err == nil && found && stored.Alpha > 0 {
+		found, err := a.store.Load(windowBackgroundFile, &stored)
+		if err == nil && found {
+			err = a.store.Unread(windowBackgroundFile)
+		}
+		if err != nil {
+			a.storedStateFailed("window_background", err)
+		} else if found && stored.Alpha > 0 {
 			return app.Color{Red: float64(stored.Red), Green: float64(stored.Green), Blue: float64(stored.Blue), Alpha: float64(stored.Alpha)}
 		}
 	}
@@ -36,13 +42,15 @@ func (a *App) startupBackground() app.Color {
 }
 
 // rememberWindowBackground stores color as the background of the next launch when it differs from
-// the one stored last. A failed write is not reported: the next launch simply uses the default.
+// the last attempted color. Even on failure, retry only when the color changes, not every frame.
 func (a *App) rememberWindowBackground(color gfx.Color) {
 	if a.store == nil || color == a.savedBackground {
 		return
 	}
 	a.savedBackground = color
-	_ = a.store.Save(windowBackgroundFile, storedWindowBackground{Red: color.Red, Green: color.Green, Blue: color.Blue, Alpha: color.Alpha})
+	if err := a.store.Save(windowBackgroundFile, storedWindowBackground{Red: color.Red, Green: color.Green, Blue: color.Blue, Alpha: color.Alpha}); err != nil {
+		a.backgroundFailed("window_background_save", documentLogError(err))
+	}
 }
 
 // appColor converts a toolkit color to the window configuration's color.

@@ -19,27 +19,46 @@ import (
 type pageID uint8
 
 const (
-	// pageAppearance is the group "Appearance & Behavior"; the seven pages after it belong to it.
+	// pageAppearance is the group "Appearance & Behavior"; the six pages after it belong to it.
 	pageAppearance pageID = iota
 	pageGeneral
-	pageUpdates
 	pageNetwork
 	pageEditor
+	pageFileTypeMappings
+	pageDirectoryMarks
 	pageFonts
 	pageKeymap
 	pageProcessTermination
-	// The pages on the top level of the sidebar.
+	// pagePlugins is a page on the top level of the sidebar.
 	pagePlugins
+	// pageVersionControl is the group "Version Control", which also has a page of its own:
+	// the directory of its pages. The Git page after it belongs to it.
 	pageVersionControl
+	pageGit
+	// pageBuild is the group "Build, Execution, Deployment", which also has a page of its
+	// own: the directory of its pages and what needs attention. The two pages after it
+	// belong to it, and so does a row for each kind of page plugins contribute to it, build
+	// systems and compilers, which opens that kind's pages as Toolchains and Debuggers list
+	// theirs.
 	pageBuild
+	pageToolchains
+	pageDebuggers
+	// pageLanguages is "Languages & Frameworks", a top-level page with no static pages
+	// under it: the pages plugins contribute to it make it a group, and its own page is the
+	// directory of them.
 	pageLanguages
-	// pageTools is the group "Tools"; the page after it belongs to it.
+	// pageTools is the group "Tools"; the five pages after it belong to it.
 	pageTools
 	pageTerminal
-	// pageAI is the group "AI"; the two pages after it belong to it.
+	pageSearch
+	pageConsole
+	pageTrustedLocations
+	pageRemoteWorkspace
+	// pageAI is the group "AI"; the three pages after it belong to it.
 	pageAI
 	pageAIGeneration
 	pageIDEAPI
+	pageAgents
 	// pageAbout is the last entry of the top level: the application itself, its version,
 	// its updates and where its community is, rather than a setting of a tool.
 	pageAbout
@@ -54,21 +73,30 @@ const (
 var parents = [pageCount]pageID{
 	pageAppearance:         noPage,
 	pageGeneral:            pageAppearance,
-	pageUpdates:            pageAppearance,
 	pageNetwork:            pageAppearance,
 	pageEditor:             pageAppearance,
+	pageFileTypeMappings:   pageAppearance,
+	pageDirectoryMarks:     pageAppearance,
 	pageFonts:              pageAppearance,
 	pageKeymap:             pageAppearance,
 	pageProcessTermination: pageAppearance,
 	pagePlugins:            noPage,
 	pageVersionControl:     noPage,
+	pageGit:                pageVersionControl,
 	pageBuild:              noPage,
+	pageToolchains:         pageBuild,
+	pageDebuggers:          pageBuild,
 	pageLanguages:          noPage,
 	pageTools:              noPage,
 	pageTerminal:           pageTools,
+	pageSearch:             pageTools,
+	pageConsole:            pageTools,
+	pageTrustedLocations:   pageTools,
+	pageRemoteWorkspace:    pageTools,
 	pageAI:                 noPage,
 	pageAIGeneration:       pageAI,
 	pageIDEAPI:             pageAI,
+	pageAgents:             pageAI,
 	pageAbout:              noPage,
 }
 
@@ -93,6 +121,15 @@ func isGroup(id pageID) bool {
 	return false
 }
 
+// ownsPage says whether the group id also opens a page of its own when its row is
+// chosen, instead of only expanding and collapsing: Version Control, Build, Execution,
+// Deployment and Languages & Frameworks open the directory of their pages
+// (version_control_view.go, build_directory_view.go, languages_view.go), which the
+// breadcrumb above one of those pages links to as well.
+func ownsPage(id pageID) bool {
+	return id == pageVersionControl || id == pageBuild || id == pageLanguages
+}
+
 // titleOf is the name of an entry in the language of messages.
 func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 	switch id {
@@ -100,12 +137,14 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.AppearanceBehavior
 	case pageGeneral:
 		return messages.General
-	case pageUpdates:
-		return messages.Updates
 	case pageNetwork:
 		return messages.Network
 	case pageEditor:
 		return messages.Editor
+	case pageFileTypeMappings:
+		return messages.FileTypeMappings
+	case pageDirectoryMarks:
+		return messages.DirectoryMarks
 	case pageFonts:
 		return messages.Fonts
 	case pageKeymap:
@@ -116,20 +155,36 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.Plugins
 	case pageVersionControl:
 		return messages.VersionControl
+	case pageGit:
+		return messages.Git
 	case pageBuild:
 		return messages.Build
+	case pageToolchains:
+		return messages.Toolchains
+	case pageDebuggers:
+		return messages.Debuggers
+	case pageConsole:
+		return messages.Console
+	case pageTrustedLocations:
+		return messages.TrustedLocations
+	case pageRemoteWorkspace:
+		return messages.RemoteWorkspace
 	case pageLanguages:
 		return messages.Languages
 	case pageTools:
 		return messages.Tools
 	case pageTerminal:
 		return messages.Terminal
+	case pageSearch:
+		return messages.SearchPage
 	case pageAI:
 		return messages.AI
 	case pageAIGeneration:
 		return messages.AIGeneration
 	case pageIDEAPI:
 		return messages.IDEAPI
+	case pageAgents:
+		return messages.Agents
 	case pageAbout:
 		return messages.About
 	}
@@ -147,7 +202,53 @@ type row struct {
 	// group says the row is a group, which has a chevron and expands instead of
 	// opening a page; expanded says its pages are listed under it.
 	group, expanded bool
+	// kind is the kind of plugin pages under Build, Execution, Deployment the row opens, and
+	// count how many pages of it there are.
+	kind  string
+	count int
+	// overflow is how many tools the search matched on the row that lists every one of them.
+	overflow int
+	// path is where a search match lives, its ancestors' titles joined by " › ",
+	// shown after its title. A string keeps a row comparable.
+	path string
+	// special is what a row of the search's sections stands for other than a page: a
+	// section's title, a tool of the Toolchains page, a debugger, or the row that lists
+	// every matching tool. ref is the tool's or the debugger's ID, status the tool's state.
+	special     rowKind
+	ref, status string
 }
+
+// rowKind is what a sidebar row stands for besides a page.
+type rowKind uint8
+
+const (
+	rowPage rowKind = iota
+	rowSection
+	rowTool
+	rowAdapter
+	rowAllTools
+)
+
+// The search's sections: the settings pages, the tools of the Toolchains page and the
+// debuggers, in that order.
+const (
+	sectionPages = iota
+	sectionTools
+	sectionDebuggers
+)
+
+// The keys of the rows that are not a page of the table nor a plugin's page. They are past
+// any count of plugin pages and stay inside the list's non-negative 31-bit keys.
+const (
+	// kindHit is the row of a kind of plugin pages, by the kind's place in buildKinds.
+	kindHit = 1 << 28
+	// sectionHit is a section's title; allToolsHit the row listing every matching tool.
+	sectionHit  = kindHit + 64
+	allToolsHit = sectionHit + 16
+	// toolHit and adapterHit are the rows of a tool and a debugger, by their place.
+	toolHit    = 1 << 29
+	adapterHit = toolHit + 1<<20
+)
 
 // foldQuery turns what the user typed into what titles are compared with: without the
 // spaces around it and in lower case, so a search ignores case. An empty result lists
@@ -200,21 +301,93 @@ func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]
 	return dst
 }
 
+// crumb is one title of the breadcrumb and the page choosing it opens. link is set on a title
+// before the last that has a page of its own to open.
+type crumb struct {
+	title string
+	page  pageID
+	link  bool
+}
+
 // appendBreadcrumb appends the titles that lead to id to dst and returns it: the group and
-// then the page for a page inside a group, and the title alone for any other entry.
-func appendBreadcrumb(dst []string, messages *i18n.SettingsMessages, id pageID) []string {
+// then the page for a page inside a group, and the title alone for any other entry. The group
+// links to its page when it has one.
+func appendBreadcrumb(dst []crumb, messages *i18n.SettingsMessages, id pageID) []crumb {
 	if parent := parents[id]; parent != noPage {
-		dst = append(dst, titleOf(messages, parent))
+		dst = append(dst, crumb{title: titleOf(messages, parent), page: parent, link: ownsPage(parent)})
 	}
-	return append(dst, titleOf(messages, id))
+	return append(dst, crumb{title: titleOf(messages, id), page: id})
+}
+
+// contributedParent is the entry a plugin's settings page of kind is listed under: build
+// systems and compilers under Build, Execution, Deployment, and every other kind under
+// Languages & Frameworks.
+func contributedParent(kind string) pageID {
+	if kind == "buildSystem" || kind == "compiler" {
+		return pageBuild
+	}
+	return pageLanguages
+}
+
+// buildKinds are the kinds of plugin pages under Build, Execution, Deployment, in the
+// order the sidebar and the Build page list them. Each kind has one row in the sidebar,
+// whatever the count of its pages, and its page lists them (build_kind_view.go).
+var buildKinds = [...]string{"buildSystem", "compiler"}
+
+// kindIndex is the place of kind in buildKinds, or -1 for another kind.
+func kindIndex(kind string) int {
+	for index, k := range buildKinds {
+		if k == kind {
+			return index
+		}
+	}
+	return -1
+}
+
+// kindTitle names a kind of plugin pages: its row's title and its page's.
+func kindTitle(language i18n.Language, kind string) string {
+	if kind == "compiler" {
+		return i18n.Shared(language, "desktop.buildSettings.kindCompiler")
+	}
+	return i18n.Shared(language, "desktop.buildSettings.kindBuildSystem")
+}
+
+// pageKeywords are the words besides its title a search finds a page by.
+func pageKeywords(language i18n.Language, id pageID) string {
+	switch id {
+	case pageGeneral:
+		return i18n.Shared(language, "desktop.cli.title")
+	case pageEditor:
+		return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
+			i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +
+			i18n.Shared(language, "desktop.editorPrefs.rainbowVariables") + " " +
+			i18n.Shared(language, "desktop.editorPrefs.indentGuides") + " " +
+			i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides")
+	case pageFileTypeMappings:
+		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
+	case pageBuild:
+		return i18n.Shared(language, "desktop.buildSettings.keywordsBuild")
+	case pageToolchains:
+		return i18n.Shared(language, "desktop.buildSettings.keywordsToolchains")
+	case pageDebuggers:
+		return i18n.Shared(language, "desktop.buildSettings.keywordsDebuggers")
+	case pageConsole:
+		return i18n.Shared(language, "desktop.consoleSettings.keywords")
+	case pageTrustedLocations:
+		return i18n.Shared(language, "desktop.trustedLocations.keywords")
+	case pageRemoteWorkspace:
+		return i18n.Shared(language, "desktop.remoteSettings.keywords")
+	}
+	return ""
 }
 
 // toggleGroup expands a collapsed group and collapses an expanded one. It does nothing
 // while a search is under way, because the search has expanded every group it lists and
 // the row would otherwise appear to ignore the click, nor for an entry that is not a
-// group.
-func toggleGroup(open *[pageCount]bool, id pageID, searching bool) {
-	if searching || id >= pageCount || !isGroup(id) {
+// group. group says whether id is one now: an entry with pages of its own in the table
+// above, or an entry plugins have put their settings pages under.
+func toggleGroup(open *[pageCount]bool, id pageID, group, searching bool) {
+	if searching || id >= pageCount || !group {
 		return
 	}
 	open[id] = !open[id]
@@ -359,7 +532,7 @@ func newSession(current Values) *session {
 // screen. An entry that is a group or does not exist is left alone: a group has no page of
 // its own.
 func (s *session) show(page pageID) {
-	if page >= pageCount || isGroup(page) {
+	if page >= pageCount || (isGroup(page) && !ownsPage(page)) {
 		return
 	}
 	s.page = page
@@ -396,6 +569,9 @@ const (
 	actionCancel
 	// actionClearSearch empties the search field and keeps the window open.
 	actionClearSearch
+	// actionEndRecording stops recording a shortcut on the Keymap page and keeps the window
+	// open.
+	actionEndRecording
 )
 
 // keyContext is what decides what Enter and Escape mean at the moment.
@@ -408,23 +584,30 @@ type keyContext struct {
 	// ownsEnter says the focused control acts on Enter itself: a button presses, a group
 	// row expands and a choice picks. Enter must do that and not also press OK.
 	ownsEnter bool
+	// recording says the Keymap page is recording a shortcut. Enter is a key it may record,
+	// and Escape stops the recording before it could close the window.
+	recording bool
 }
 
 // decideKey says what the window does for key in ctx. Enter is OK and Escape is Cancel,
 // as in the dialogs of an IDE; the exceptions are the cases where another control needs
 // the key. In the search field Enter belongs to the field, and Escape first empties the
-// field and only closes the window when there is nothing left to empty.
+// field and only closes the window when there is nothing left to empty. While a shortcut
+// is being recorded, Escape stops the recording and Enter is the recording's.
 func decideKey(key keyKind, ctx keyContext) keyAction {
 	if ctx.selectOpen {
 		return actionNone
 	}
 	switch key {
 	case keyEnter:
-		if ctx.searching || ctx.ownsEnter {
+		if ctx.searching || ctx.ownsEnter || ctx.recording {
 			return actionNone
 		}
 		return actionAccept
 	case keyEscape:
+		if ctx.recording {
+			return actionEndRecording
+		}
 		if ctx.searching && !ctx.queryEmpty {
 			return actionClearSearch
 		}
@@ -434,7 +617,7 @@ func decideKey(key keyKind, ctx keyContext) keyAction {
 }
 
 func (r row) hitIndex() int {
-	if r.dynamic != "" {
+	if r.dynamic != "" || r.kind != "" || r.special != rowPage {
 		return r.hit
 	}
 	return int(r.page)

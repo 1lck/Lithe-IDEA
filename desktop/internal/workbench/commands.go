@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -63,16 +64,19 @@ func (a *App) commands() []command {
 	var list []command
 	keys := a.settings.Keymap
 	add := func(id, group, title, _ string, enabled bool, run func()) {
-		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(id), enabled: enabled, run: run})
+		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(a.text, id), enabled: enabled, run: run})
 	}
 	// addFrom adds a command whose action records itself with the surface it is handed.
 	addFrom := func(id, group, title string, enabled bool, run func(actionSurface)) {
-		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(id), enabled: enabled, runFrom: run})
+		list = append(list, command{id: id, group: group, title: title, shortcut: keys.Label(a.text, id), enabled: enabled, runFrom: run})
 	}
 
 	addFrom("settings.open", t.GroupApp, t.Settings, true, a.openSettings)
 	addFrom("plugins.open", t.GroupApp, t.Plugins, true, a.openPluginSettings)
 	add("logs.open", t.GroupApp, t.Logs, "", true, a.openLogs)
+	if a.aiWindow != nil {
+		add("agents.manage", t.GroupApp, i18n.Shared(a.language(), "desktop.agents.manage"), "", true, func() { a.openAIWindow(aiwindow.PageLast) })
+	}
 	addFrom("legacy.import", t.GroupApp, t.ImportLegacy, true, a.readLegacyImport)
 	add("theme.system", t.GroupView, t.ThemeSystem, "", a.settings.Theme != themeSystem, func() { a.setTheme(themeSystem) })
 	add("theme.light", t.GroupView, t.ThemeLight, "", a.settings.Theme != themeLight, func() { a.setTheme(themeLight) })
@@ -87,11 +91,14 @@ func (a *App) commands() []command {
 	add("language.zh", t.GroupView, t.LanguageChinese, "", a.settings.Language != "zh-Hans", func() { a.setLanguage("zh-Hans") })
 	add("editor.vimMode", t.GroupEditor, t.ToggleVim, "", true, func() { a.setVimMode(!a.settings.VimMode) })
 
+	if a.documentOnly {
+		add("document.open", t.GroupEditor, i18n.Shared(a.language(), "desktop.singleFile.openFile"), "", true, a.chooseStandaloneFile)
+	}
 	addFrom("project.open", t.GroupProject, t.OpenProject, true, a.chooseProject)
 	addFrom("project.new", t.GroupProject, t.NewProject, true, a.openNewProject)
 	addFrom("project.clone", t.GroupProject, t.Clone, true, a.openClone)
 	if p == nil {
-		return sortCommands(list)
+		return a.sessionCommands(sortCommands(list))
 	}
 	add("editor.newScratch", t.GroupEditor, a.text.Commands.NewScratch, "", true, func() { a.newScratch(p) })
 	add("editor.scratchFiles", t.GroupEditor, a.text.Commands.ScratchFiles, "", true, a.openScratchList)
@@ -120,7 +127,7 @@ func (a *App) commands() []command {
 			command := text
 			add("terminal.runSelection", t.GroupTerminal, i18n.Shared(a.language(), "desktop.terminal.runSelection"), "", true, func() {
 				if term := a.newTerminal(p, ""); term != nil {
-					a.openTerminals(p)
+					a.openToolWindow(itemTerminal)
 					a.sendTerminalCommand(term, command)
 				}
 			})
@@ -137,6 +144,12 @@ func (a *App) commands() []command {
 		add("editor.unfold", t.GroupEditor, t.Unfold, "", true, func() { a.foldCommand(d, func(v *editorview.View) { v.UnfoldAtCaret() }) })
 		add("editor.foldAll", t.GroupEditor, t.FoldAll, "", true, func() { a.foldCommand(d, (*editorview.View).FoldAll) })
 		add("editor.unfoldAll", t.GroupEditor, t.UnfoldAll, "", true, func() { a.foldCommand(d, (*editorview.View).UnfoldAll) })
+		hasDocs := d.view.DocBlockCount() > 0
+		caretLine, _ := d.view.CaretUTF16()
+		_, _, onDoc := d.view.DocBlockAtLine(caretLine)
+		add("editor.toggleRenderedDocComment", t.GroupEditor, i18n.Shared(a.language(), "desktop.editor.toggleRenderedDocComment"), "", onDoc, func() { a.toggleDocCommentAtCaret(d) })
+		add("editor.renderAllDocComments", t.GroupEditor, i18n.Shared(a.language(), "desktop.editor.renderAllDocComments"), "", hasDocs && d.view.CanRenderAllDocBlocks(), func() { a.setAllDocCommentsRendered(d, true) })
+		add("editor.editAllDocComments", t.GroupEditor, i18n.Shared(a.language(), "desktop.editor.editAllDocComments"), "", hasDocs && d.view.RequestedDocBlockCount() > 0, func() { a.setAllDocCommentsRendered(d, false) })
 	}
 	// The carets of the selected document: occurrences and clones of the primary caret (multicaret.go).
 	if d := p.selectedDocument(p.docs.group); d != nil {
@@ -161,12 +174,16 @@ func (a *App) commands() []command {
 
 	// Every tool window, plugin ones included, can be shown by name.
 	for index, it := range a.chrome.catalog {
-		if !it.panel {
+		if !it.panel || !a.chrome.present(index) {
 			continue
 		}
 		id := it.id
 		open := a.chrome.isOpen(index)
 		add(toolCommandPrefix+id, t.GroupToolWindows, t.ShowTool(it.label(a.text)), "", !open, func() {
+			if a.documentOnly && id == itemTerminal {
+				a.toggleStandaloneTerminal()
+				return
+			}
 			a.reduceChrome(core.SetChromeOpen(id, true))
 		})
 	}
@@ -174,6 +191,11 @@ func (a *App) commands() []command {
 	// A plugin command opens one of its plugin's tool windows; only commands offered in the palette.
 	for _, command := range a.pluginCommands {
 		if !pluginCommandOffered(command) {
+			continue
+		}
+		if command.ToolWindowID == "" {
+			command := command
+			add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() { a.runPluginCommand(p, command.PluginID, command.ID) })
 			continue
 		}
 		windowID := pluginItemPrefix + command.ToolWindowID
@@ -193,11 +215,15 @@ func (a *App) commands() []command {
 	add("search.everywhere", t.GroupSearch, t.SearchEverywhere, "", true, func() { a.openEverywhere(p) })
 	add("search.files", t.GroupSearch, t.FindInFiles, "", true, func() { a.openFindInFiles(p, false) })
 	add("search.replace", t.GroupSearch, t.ReplaceInFiles, "", true, func() { a.openFindInFiles(p, true) })
+	list = append(list, a.agentCommands(p)...)
 
 	addFrom("git.commit", t.GroupGit, t.Commit, true, func(surface actionSurface) { a.startCommit(p, false, surface) })
 	addFrom("git.commitPush", t.GroupGit, t.CommitAndPush, true, func(surface actionSurface) { a.startCommit(p, true, surface) })
 	add("git.branches", t.GroupGit, t.Branches, "", true, a.openBranches)
-	add("git.pull", t.GroupGit, a.text.Sync.Pull.MenuItem, "", p.git.isRepository(), func() { a.openPullDialog(p) })
+	add("git.pull", t.GroupGit, a.text.Sync.Pull.MenuItem, "", p.hasRepository(), func() { a.openPullDialog(p) })
+	addFrom("git.push", t.GroupGit, t.Push, p.hasRepository(), func(surface actionSurface) { a.openPush(p, surface) })
+	addFrom("git.fetch", t.GroupGit, t.Fetch, p.hasRepository(), func(surface actionSurface) { a.fetchAll(p, surface) })
+	addFrom("git.updateBranch", t.GroupGit, t.UpdateBranch, p.hasRepository() && (p.log.current != "" || p.git.branch() != ""), func(surface actionSurface) { a.updateCurrentBranch(p, surface) })
 	if d := p.selectedDocument(p.docs.group); d != nil && !d.virtual {
 		addFrom("git.lineHistory", t.GroupGit, i18n.Shared(a.language(), "desktop.editorMenu.lineHistory"), p.git.isRepository(), func(surface actionSurface) { a.startLineHistory(p, d, surface) })
 	}
@@ -206,9 +232,10 @@ func (a *App) commands() []command {
 	add("run.selected", t.GroupRun, t.Run, "", true, func() { a.runSelectedBuildTask(p) })
 	add("debug.start", t.GroupRun, t.Debug, "", true, func() { a.startDebug(p) })
 	add("debug.toggleBreakpoint", t.GroupRun, t.ToggleBreakpoint, "", true, func() { a.toggleBreakpoint(p) })
+	list = append(list, a.keymapCommands(p)...)
 
 	add("terminal.new", t.GroupTerminal, t.NewTerminal, "", true, func() { a.openToolTerminal("") })
-	return sortCommands(list)
+	return a.sessionCommands(sortCommands(list))
 }
 
 // sortCommands orders the catalog by group, then title, so the list reads the

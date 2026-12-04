@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,59 @@ import (
 type pluginArchiveTransport func(*http.Request) (*http.Response, error)
 
 func (f pluginArchiveTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestRefreshPluginStateKeepsInstalledFactsAndReportsMetadataFailures(t *testing.T) {
+	const id, version = "dev.lithe.test.broken-facts", "1.0.0"
+	preferences := newPluginSnapshotStore(t)
+	root := t.TempDir()
+	install := func(id, manifest string) pluginpkg.Installed {
+		t.Helper()
+		staging, err := pluginpkg.NewStaging(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(staging, pluginpkg.ManifestFile), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		installed, err := pluginpkg.Install(root, id, version, staging)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return installed
+	}
+	installed := install(id, "{")
+	healthy := install("dev.lithe.test.healthy-facts", `{"displayName":"Fixture"}`)
+	if err := os.WriteFile(filepath.Join(preferences.Dir(), "plugin-approvals.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &treeRecordingLog{}
+	h := newHarnessWithOptions(t, Options{Kernel: kernel, PluginKernel: kernel, PluginRoot: root, Store: preferences, Logs: logger, LogKernel: kernel})
+	h.settle()
+	h.app.refreshPluginState()
+	h.settle()
+
+	facts := h.app.pluginFacts.Load()
+	if facts == nil || len(*facts) != 2 {
+		t.Fatalf("installed facts = %v, want the degraded and healthy rows", facts)
+	}
+	if item := (*facts)[0]; item.ID != id || item.Version != version || item.Path != installed.Path || item.Name != "" || item.Source != "" {
+		t.Fatalf("installed row = %+v, want basic package facts", item)
+	}
+	if item := (*facts)[1]; item.ID != healthy.ID || item.Name != "Fixture" {
+		t.Fatalf("installed row = %+v, want the readable manifest despite the approval failure", item)
+	}
+	var diagnostics []string
+	for _, event := range loggedEvents(logger, backgroundFailedEvent) {
+		if event.Fields["operation"] == "plugin_list" {
+			diagnostics = append(diagnostics, event.Fields["error"].(string))
+		}
+	}
+	if len(diagnostics) != 1 || strings.Count(diagnostics[0], "read plugin approvals") != 1 ||
+		!strings.Contains(diagnostics[0], "decode installed manifest") || !strings.Contains(diagnostics[0], id) {
+		t.Fatalf("inventory diagnostics = %v, want one event with both causes", diagnostics)
+	}
+}
 
 func TestMarketplaceRetryReusesBytesAndStillRejectsTampering(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
@@ -133,6 +187,43 @@ func TestMarketplaceRetryReusesBytesAndStillRejectsTampering(t *testing.T) {
 	h.app.wait()
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("settings close retained the archive: %v", err)
+	}
+}
+
+// TestMarketplaceDownloadIsNotBoundedByThePreparationTime installs a marketplace plugin and
+// looks at the request that downloads it: the request carries no deadline, so a large archive
+// on a slow connection that keeps delivering is not cut off part way. Closing the review
+// window ends the download, and the downloader ends one that goes silent.
+func TestMarketplaceDownloadIsNotBoundedByThePreparationTime(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	service, err := pluginservice.Open(core.NewClient(), h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	var deadlines []bool
+	client := &http.Client{Transport: pluginArchiveTransport(func(request *http.Request) (*http.Response, error) {
+		_, has := request.Context().Deadline()
+		deadlines = append(deadlines, has)
+		return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), Request: request}, nil
+	})}
+	downloads := marketplace.NewArchiveSession(marketplace.NewArchiveDownloader(client))
+	h.app.pluginDownloads = downloads
+	t.Cleanup(func() {
+		if err := downloads.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failed := false
+	plugin := core.MarketplacePlugin{ID: "dev.lithe.test.download", Availability: core.MarketplaceAvailability{
+		Status: "available", DownloadURL: "https://plugins.example.test/archive.zip", Version: "1.0.0", SHA256: hex.EncodeToString(make([]byte, sha256.Size)),
+	}}
+	h.app.installPlugin(plugin, settingswindow.PluginInstallFeedback{Context: ctx, Finish: func(f bool) { failed = f }})
+	h.app.wait()
+	if len(deadlines) != 1 || deadlines[0] || !failed {
+		t.Fatalf("the download requests carried deadlines %v and failed = %v, want one request with none", deadlines, failed)
 	}
 }
 
@@ -261,20 +352,36 @@ func TestConfirmedInstallIsEnabledAndUninstallRemovesItsState(t *testing.T) {
 // Removing an adapter's package must wait for the native process, not just the
 // plugin backend: on Windows the executable cannot be removed while it runs.
 func TestUninstallWaitsForTheDebugAdapter(t *testing.T) {
-	h := debugHarness(t)
+	logger := &treeRecordingLog{}
+	options := debugFixtureOptions(t, debugFixtureManifest)
+	options.Logs = logger
+	h := newHarnessWithOptions(t, options)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p := openDebugPanel(t, h, root)
+	// Publishing the installed plugins also starts a fresh read of the adapter package.
+	pluginID := p.debug.adapters[0].PluginID
+	h.app.refreshPluginState()
+	awaitStateWithin(t, h, debugAdapterExitWait, "the installed adapter list to finish refreshing", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[pluginID].Installed && p.debug.loaded && !p.debug.loading
+	})
 	h.app.startDebug(p)
 	session := p.debug.activeSession()
 	awaitStateWithin(t, h, debugAdapterExitWait, "the adapter's ready event", func() bool { return p.debug.state == "paused" })
-	h.app.refreshPluginState()
-	h.settle()
 	h.app.uninstallPlugin(session.adapter.PluginID)
 	awaitStateWithin(t, h, debugAdapterExitWait, "the adapter package's removal", func() bool {
+		for _, event := range loggedEvents(logger, operationFailedEvent) {
+			if event.Fields["operation"] == "plugin_uninstall" {
+				t.Fatalf("uninstalling the adapter: %v", event.Fields["error"])
+			}
+		}
 		_, err := os.Stat(session.adapter.Directory)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
 		return errors.Is(err, os.ErrNotExist)
 	})
 	select {
@@ -335,7 +442,7 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 					})
 				} else if err == nil {
 					started, err = runtime.session(ctx, h.app.plugins.Backend, h.app.plugins.Root, root, uri,
-						vcsWindow{PluginID: id, Version: "1.0.0", Directory: directory, Manifest: json.RawMessage(manifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, h.app.pluginLogDirectory)
+						vcsWindow{PluginID: id, Version: "1.0.0", Directory: directory, Manifest: json.RawMessage(manifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory)
 				}
 				return func(*App) {
 					if err != nil {
@@ -378,7 +485,7 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
 				_, err := p.vcs.runtime().session(ctx, h.app.plugins.Backend, h.app.plugins.Root, root, "",
-					vcsWindow{PluginID: id, Version: "1.0.0"}, core.PluginSettingsState{}, h.app.pluginLogDirectory)
+					vcsWindow{PluginID: id, Version: "1.0.0"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory)
 				if !errors.Is(err, buildprovider.ErrClosed) {
 					t.Fatalf("catalog refresh reopened a removed plugin: %v", err)
 				}
@@ -495,7 +602,7 @@ func TestEnableReopensVcsAfterCatalogRefresh(t *testing.T) {
 		uri, err := h.app.kernel.PluginDocumentURI(ctx, root, "auto")
 		if err == nil {
 			_, err = sessions.session(ctx, h.app.plugins.Backend, h.app.plugins.Root, root, uri,
-				vcsWindow{PluginID: id, Version: "1.0.0", Directory: filepath.Join(h.app.plugins.Root, id, "1.0.0"), Manifest: json.RawMessage(vcsFixtureManifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, h.app.pluginLogDirectory)
+				vcsWindow{PluginID: id, Version: "1.0.0", Directory: filepath.Join(h.app.plugins.Root, id, "1.0.0"), Manifest: json.RawMessage(vcsFixtureManifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory)
 		}
 		return func(*App) {
 			if err != nil {

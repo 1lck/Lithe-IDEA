@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,6 +69,10 @@ func TestProviderTestRunner(t *testing.T) {
 	// discovered tests (build_tests_test.go).
 	_, statErr := os.Stat("discovery.marker")
 	discovery := statErr == nil
+	// entrypoints.marker selects the entrypoint fixture (title_run_entrypoints_test.go): the
+	// provider negotiates litheBuild 1 and finds an entrypoint in src/Main.java only.
+	_, statErr = os.Stat("entrypoints.marker")
+	entrypoints := statErr == nil
 	reader := bufio.NewReader(os.Stdin)
 	write := func(value any) {
 		body, err := json.Marshal(value)
@@ -130,7 +135,28 @@ func TestProviderTestRunner(t *testing.T) {
 		}
 		switch request.Method {
 		case "initialize":
+			// initialize.marker selects the settings fixture (build_provider_restart_test.go): each
+			// start records the initializationOptions it got, one line per process.
+			if _, err := os.Stat("initialize.marker"); err == nil {
+				var params struct {
+					Options json.RawMessage `json:"initializationOptions"`
+				}
+				if err := json.Unmarshal(request.Params, &params); err != nil {
+					os.Exit(12)
+				}
+				record, err := os.OpenFile("initialize.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+				if err != nil {
+					os.Exit(13)
+				}
+				_, writeErr := record.Write(append(params.Options, '\n'))
+				if closeErr := record.Close(); writeErr != nil || closeErr != nil {
+					os.Exit(14)
+				}
+			}
 			experimental := map[string]any{"litheBuild": map[string]any{"version": 0}}
+			if entrypoints {
+				experimental["litheBuild"] = map[string]any{"version": 1}
+			}
 			if _, err := os.Stat("settings-action.marker"); err == nil {
 				experimental["litheFunctions"] = map[string]any{"version": 0, "functions": []any{map[string]any{"id": "snapshot.refresh"}}}
 			}
@@ -217,6 +243,68 @@ func TestProviderTestRunner(t *testing.T) {
 					},
 				},
 			})
+		case "lithe/build/runEntrypoints":
+			var params struct {
+				File string `json:"file"`
+			}
+			if err := json.Unmarshal(request.Params, &params); err != nil {
+				os.Exit(11)
+			}
+			found := []any{}
+			if params.File == "src/Main.java" {
+				found = append(found, map[string]any{"run": "main", "name": "Main", "entrypoint": "example.Main", "project": map[string]any{"name": "fixture", "path": "."}})
+			}
+			reply(request.ID, map[string]any{"format": "litheRunEntrypoints", "version": 0, "entrypoints": found})
+		case "lithe/build/prepareRun":
+			var params struct {
+				LaunchOptions preparedDebug `json:"launchOptions"`
+			}
+			if err := json.Unmarshal(request.Params, &params); err != nil {
+				os.Exit(10)
+			}
+			if entrypoints && params.LaunchOptions.Debug == nil {
+				if err := os.WriteFile("prepare-run.json", request.Params, 0o600); err != nil {
+					os.Exit(9)
+				}
+				reply(request.ID, map[string]any{
+					"executable":       map[string]any{"kind": "command", "value": "fixture-service"},
+					"arguments":        []string{"-test.run=^TestFixtureEntrypointRunner$"},
+					"workingDirectory": ".",
+					"environment":      map[string]string{fixtureEntrypointVariable: "1"},
+				})
+				continue
+			}
+			// The provider records what the host asked for and answers with a process that listens
+			// on the debug port the host chose, as a runtime suspended for a debugger does.
+			_, serviceErr := os.Stat("service.marker")
+			if params.LaunchOptions.Debug != nil || serviceErr == nil {
+				if err := os.WriteFile("prepare-run.json", request.Params, 0o600); err != nil {
+					os.Exit(9)
+				}
+				port := 0
+				if params.LaunchOptions.Debug != nil {
+					port = params.LaunchOptions.Debug.Target.Port
+				}
+				directory := "lib"
+				if entrypoints {
+					directory = "."
+				}
+				reply(request.ID, map[string]any{
+					"executable":       map[string]any{"kind": "command", "value": "fixture-service"},
+					"arguments":        []string{"-test.run=^TestFixtureServiceRunner$"},
+					"workingDirectory": directory,
+					"environment":      map[string]string{fixtureServicePortVariable: strconv.Itoa(port)},
+				})
+				continue
+			}
+			// A provider builds before it answers: it streams the build's output, here the
+			// compile error that makes the preparation fail.
+			notify("lithe/build/progress", map[string]any{
+				"operationID": request.ID,
+				"message":     "compiling libapp",
+				"output":      "[ERROR] lib/App.java:[3,1] class, interface, enum, or record expected\n",
+			})
+			fail(request.ID, -32603, "The build failed.")
 		case "shutdown":
 			reply(request.ID, nil)
 		case "exit":
@@ -322,16 +410,10 @@ func TestTestsPanelProviderRunPublishesDecodedResults(t *testing.T) {
 	if !h.shows("ProviderSuite") || !h.shows("providerFails") || !h.shows("provider failure") {
 		t.Fatal("the result tree does not show the provider's decoded suite, case and message")
 	}
-	row := -1
-	for index, spec := range p.tests.rows {
-		if !spec.header && p.tests.results.Tests[spec.index].Case == "providerFails" {
-			row = index
-		}
-	}
-	if row < 0 {
+	if testCaseRow(p, "providerFails") < 0 {
 		t.Fatal("the provider's failing case has no row")
 	}
-	h.clickNamed(p.tests.results.Tests[p.tests.rows[row].index].Case)
+	h.doubleClickNamed("providerFails")
 	opened := filepath.Join(root, "tests", "provider_test.go")
 	if p.docs.byPath(opened) == nil {
 		t.Fatalf("the provider failure did not open %s", opened)
@@ -388,5 +470,102 @@ func TestTestsPanelProviderCloseProjectStops(t *testing.T) {
 	h.settle()
 	if p.tests.running {
 		t.Fatal("closing the project left the provider run marked running")
+	}
+}
+
+// providerRunManifest is the provider fixture with an application run of the targets tagged app.
+var providerRunManifest = strings.Replace(providerTestsManifest, `"model": {"source": "provider"},`,
+	`"model": {"source": "provider"},
+    "run": [{"id": "application", "source": "provider", "fromTargets": {"tags": ["app"]}, "execution": "application"}],`, 1)
+
+// providerRunWorkspace is a workspace the provider fixture detects, with the fixture's build
+// tool on PATH: the host resolves the provider's build tool before it starts the provider, and
+// the fixture provider never runs it.
+func providerRunWorkspace(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, marker := range []string{"fixture.marker", "discovery.marker"} {
+		if err := os.WriteFile(filepath.Join(root, marker), []byte("fixture\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "lib"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	tool := filepath.Join(bin, "fixture-tool")
+	if runtime.GOOS == "windows" {
+		tool += ".exe"
+		t.Setenv("PATHEXT", ".EXE")
+	}
+	if err := writeFakeExecutable(tool); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	return root
+}
+
+// Opening a project lists the runs its build plugins declare, and the title bar shows the one
+// it starts, without the user opening the run menu or pressing Run first. The host used to
+// detect the build systems only on such a press, so a project opened on Current File with an
+// empty run list and its application was never found.
+func TestOpeningAProjectListsItsDeclaredRuns(t *testing.T) {
+	h := providerTestsHarnessWith(t, providerRunManifest)
+	h.open(providerRunWorkspace(t))
+	p := h.app.project
+	awaitStateWithin(t, h, time.Minute, "the declared run in the title bar", func() bool {
+		return p.titleConfiguration() != nil
+	})
+	configuration := p.titleConfiguration()
+	reference, ok := configuration.BuildReference()
+	if !ok || reference.Run != "application" || reference.PluginID != "dev.lithe.test.provider-tests" {
+		t.Fatalf("the title bar runs %+v, want the provider's application run", configuration)
+	}
+	if label := h.app.titleRunLabel(); label != configuration.Name {
+		t.Fatalf("the title bar reads %q, want %q", label, configuration.Name)
+	}
+}
+
+// What a provider prints while it prepares a run, such as the compile error that ends the
+// preparation, is the run's console output: the user reads it there when the run fails. The
+// host used to wait for the answer without reading the progress, so the console stayed empty.
+func TestProviderRunPreparationShowsItsBuildOutput(t *testing.T) {
+	h := providerTestsHarnessWith(t, providerRunManifest)
+	h.open(providerRunWorkspace(t))
+	p := h.app.project
+	h.app.post(func(a *App) { a.loadBuildSystems(p) })
+	awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+		return len(p.build.instances) == 1 && (p.build.instances[0].modelLoaded || p.build.instances[0].modelError != "")
+	})
+	instance := &p.build.instances[0]
+	if instance.modelError != "" {
+		t.Fatalf("the provider model failed: %s", instance.modelError)
+	}
+	targetID := ""
+	for _, target := range instance.Model.Targets {
+		if target.Name == "libapp" {
+			targetID = target.ID
+		}
+	}
+	if targetID == "" {
+		t.Fatalf("no libapp target in %+v", instance.Model.Targets)
+	}
+	var op *buildOperation
+	h.app.post(func(a *App) {
+		a.runBuildTarget(p, targetID, "application")
+		op = p.build.latest()
+	})
+	awaitStateWithin(t, h, time.Minute, "the run operation", func() bool { return op != nil })
+	awaitStateWithin(t, h, time.Minute, "the failed preparation", func() bool { return !p.build.active() })
+	if console := op.session.output.all(); !strings.Contains(console, "class, interface, enum, or record expected") {
+		t.Fatalf("the run console = %q, want the provider's build output", console)
+	}
+	if op.session.outcome != runFailed {
+		t.Fatalf("a failed preparation ended as %d, want failed", op.session.outcome)
+	}
+	// The provider's own message is what the run says: Core keeps a provider's JSON-RPC error
+	// under its generic serverError message and passes the provider's text apart (#2143).
+	if op.session.summary != "The build failed." {
+		t.Fatalf("the run summary = %q, want the provider's message", op.session.summary)
 	}
 }

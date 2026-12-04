@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/ui"
 )
@@ -175,6 +176,17 @@ type vcsRootView struct {
 	historyFailure string
 	// revision is the index of the selected revision, -1 for none.
 	revision int
+}
+
+// clearFailures forgets why each working copy's changes and history failed, so the window reads
+// them again: trusting the project lifts errVcsSafeMode, which an operation that raced the
+// revoking of trust may have left.
+func (s *vcsState) clearFailures() {
+	for _, view := range s.views {
+		for _, root := range view.roots {
+			root.failure, root.historyFailure = "", ""
+		}
+	}
 }
 
 // vcsRow is one row of the list of changes: a section's title, with change -1, or a change of
@@ -357,6 +369,12 @@ var errVcsNotNegotiated = errors.New("the provider session did not negotiate its
 // errVcsToolMissing is a provider whose client none of its commands finds.
 var errVcsToolMissing = errors.New("the version control client of the provider was not found")
 
+// errVcsSafeMode is an operation of a project the user has not trusted. A provider runs a version
+// control client, and the working copy's configuration can name programs that client runs, so no
+// operation runs until the project is trusted, not even on a session started before trust was
+// revoked (#2208).
+var errVcsSafeMode = errors.New("the project is in safe mode")
+
 // live is the running session of key, nil when there is none.
 func (r *vcsRuntime) live(key string) *buildprovider.Client {
 	r.mu.Lock()
@@ -372,7 +390,7 @@ func (r *vcsRuntime) live(key string) *buildprovider.Client {
 // outside the lock, so detaching on the window thread never waits for a start; a start that lost
 // to another one or to detaching is stopped again. logDirectory gives the process's ${logDir}, and
 // is asked only when a process starts.
-func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, pluginRoot, root, rootURI string, window vcsWindow, settings core.PluginSettingsState, logDirectory func(context.Context, string) string) (client *buildprovider.Client, err error) {
+func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, pluginRoot, root, rootURI string, window vcsWindow, settings core.PluginSettingsState, projectCodeAllowed bool, logDirectory func(context.Context, string) string) (client *buildprovider.Client, err error) {
 	ctx, finish, err := r.launches.begin(ctx, window.PluginID)
 	if err != nil {
 		return nil, err
@@ -388,7 +406,7 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 	if client != nil && !client.Closed() {
 		return client, nil
 	}
-	state := filepath.Join(pluginRoot, ".state", window.PluginID, window.Version, "vcs", workspaceDigest(root))
+	state := filepath.Join(pluginpkg.VersionStateRoot(pluginRoot, window.PluginID, window.Version), "vcs", workspaceDigest(root))
 	workspaceState := filepath.Join(state, "workspace")
 	temporaryDirectory := filepath.Join(state, "tmp")
 	for _, directory := range []string{state, workspaceState, temporaryDirectory} {
@@ -412,6 +430,7 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 		ProjectSettings:         settings.ProjectSettings,
 		RootURI:                 rootURI,
 		WorkingDirectory:        root,
+		ProjectCodeAllowed:      projectCodeAllowed,
 	})
 	if err != nil {
 		return nil, err
@@ -644,6 +663,9 @@ func (a *App) runVcs(ctx context.Context, p *project, sessions *vcsRuntime, call
 	if !ok || a.plugins == nil || a.plugins.Backend == nil {
 		return nil, nil, errVcsNotNegotiated
 	}
+	if !p.trust.allowed() {
+		return nil, nil, errVcsSafeMode
+	}
 	client := sessions.live(call.window.PluginID + "\x00" + call.window.Vcs)
 	if client == nil {
 		settings, err := a.loadPluginPreferenceSources(ctx, call.window.Manifest, p.root)
@@ -654,7 +676,7 @@ func (a *App) runVcs(ctx context.Context, p *project, sessions *vcsRuntime, call
 		if err != nil {
 			return nil, nil, err
 		}
-		if client, err = sessions.session(ctx, a.plugins.Backend, a.plugins.Root, p.root, rootURI, call.window, settings.State, a.pluginLogDirectory); err != nil {
+		if client, err = sessions.session(ctx, a.plugins.Backend, a.plugins.Root, p.root, rootURI, call.window, settings.State, p.trust.allowed(), a.pluginLogDirectory); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -725,6 +747,8 @@ func (a *App) vcsFailureText(err error) string {
 		return message
 	}
 	switch {
+	case errors.Is(err, errVcsSafeMode), core.IsLaunchUntrustedWorkspace(err):
+		return i18n.Shared(language, "desktop.trust.vcsSafeMode")
 	case errors.Is(err, errVcsToolMissing):
 		return i18n.Shared(language, "native.theVersionControlClientCouldNotBeRunCheckThatItIsInstalled")
 	case errors.Is(err, errVcsNotNegotiated):
@@ -802,9 +826,57 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 				}
 			}
 			t.state.collectRows()
+			a.reloadVcsDiffs(p, t)
 		}
 	})
 }
+
+// reloadVcsDiffs reads again the Diff tabs of the target's working copy once its status is read,
+// as a commit, an update, a rollback or an edit elsewhere may have changed either side: a file
+// that is still a change is compared anew, and one without local changes any more shows that
+// it has no differences.
+func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
+	kernel, ok := a.vcsKernel()
+	if !ok {
+		return
+	}
+	for _, tab := range p.diffs.list {
+		if tab.root != t.root.Path || tab.commit != vcsDiffKey(t.window) || tab.saved == nil {
+			continue
+		}
+		tab.gen++
+		current := t.state.change(tab.change.Path)
+		if current == nil {
+			tab.closeEditors()
+			tab.saved.files = nil
+			tab.file, tab.plan, tab.layout, tab.loading, tab.err = nil, nil, nil, false, ""
+			continue
+		}
+		tab, gen, change := tab, tab.gen, *current
+		call := p.vcs.call(t.window, t.root, core.VcsBaseContent, map[string]any{"path": change.Path}, vcsReadTimeout)
+		sessions := p.vcs.runtime()
+		a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
+			file, _, err := a.readVcsDiff(ctx, p, sessions, kernel, call, change)
+			return func(a *App) {
+				if !p.live(tab, gen) {
+					return
+				}
+				if err != nil {
+					a.operationFailed("vcs_diff", documentLogError(err))
+					tab.err = a.vcsFailureText(err)
+					return
+				}
+				tab.change.Status = file.Status
+				tab.saved.files = []core.GitDiffFile{file}
+				a.loadDiff(p, tab)
+			}
+		})
+	}
+}
+
+// vcsDiffKey is what the Diff tabs of a window's changes keep in their commit, which tells them
+// from the tabs of Git and of other providers.
+func vcsDiffKey(window *vcsWindow) string { return "vcs:" + window.Vcs }
 
 // loadVcsHistory reads the next page of the working copy's revisions, the first when none is
 // loaded.
@@ -1002,7 +1074,7 @@ func (a *App) showVcsDiff(p *project, t vcsTarget, change core.VcsChange) {
 				after:  i18n.Shared(language, "native.workingCopy"),
 				files:  []core.GitDiffFile{file},
 			}
-			a.showDiff(p, t.root.Path, "vcs:"+t.window.Vcs, diff, []core.GitChange{diff}, diffOrigin{saved: saved})
+			a.showDiff(p, t.root.Path, vcsDiffKey(t.window), diff, []core.GitChange{diff}, diffOrigin{saved: saved})
 		}
 	})
 }

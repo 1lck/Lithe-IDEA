@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -25,69 +26,31 @@ import (
 // local list, else the team's, else its default of every dot-named directory (build.resolveStoredOptions),
 // and replaces or removes the local list (build.editIgnoredPaths).
 
-// buildTeamOptionsFile is the team Build options document, relative to the project root.
-const buildTeamOptionsFile = ".lithe/build/options.json"
+const buildTeamOptionsFile = buildprefs.TeamFile
+const buildLocalOptionsFile = buildprefs.LocalFile
 
-// buildLocalOptionsFile is the data-store file of the local documents, keyed by project root.
-const buildLocalOptionsFile = "build-local-options.json"
-
-// buildOptionsMaximumBytes bounds the team document the host reads.
-const buildOptionsMaximumBytes = 1 << 20
-
-// emptyBuildOptionDocument and emptyBuildLocalDocument are what a project without stored options reads as.
-var (
-	emptyBuildOptionDocument = json.RawMessage(`{"version":1,"systems":{}}`)
-	emptyBuildLocalDocument  = json.RawMessage(`{"version":1,"document":{"version":1,"systems":{}}}`)
-)
-
-// buildOptionDocuments are the team and local documents of one project as they are stored.
 type buildOptionDocuments struct {
 	team, local json.RawMessage
 }
 
-// readBuildOptionDocuments reads the team document from the project and the local document from the data
-// store. A document that exists but is not valid JSON is an error, not an empty document.
 func (a *App) readBuildOptionDocuments(ctx context.Context, root string) (buildOptionDocuments, error) {
-	docs := buildOptionDocuments{team: emptyBuildOptionDocument, local: emptyBuildLocalDocument}
-	snapshot, err := configfile.Capture(ctx, root, buildTeamOptionsFile, buildOptionsMaximumBytes)
-	if err != nil {
-		return docs, err
-	}
-	if snapshot.Exists() {
-		team := snapshot.Bytes()
-		if !json.Valid(team) {
-			return docs, errors.New(buildTeamOptionsFile + ": invalid JSON")
-		}
-		docs.team = team
-	}
-	if a.store == nil {
-		return docs, nil
-	}
-	all := map[string]json.RawMessage{}
-	found, err := a.store.Load(buildLocalOptionsFile, &all)
-	if err != nil {
-		return docs, err
-	}
-	if found {
-		if local, ok := all[root]; ok && len(local) > 0 {
-			docs.local = local
-		}
-	}
-	return docs, nil
+	docs, err := buildprefs.Read(ctx, a.store, root)
+	return buildOptionDocuments{team: docs.Team, local: docs.Local}, err
 }
 
 // detectBuildSystemsWithStoredOptions resolves the stored documents and detects the instances with the merged
 // values. Only Core merges documents; this function maps the merged document onto the detection inputs.
-func detectBuildSystemsWithStoredOptions(ctx context.Context, kernel Kernel, root string, manifests []json.RawMessage, docs buildOptionDocuments) (core.BuildDetection, error) {
+func detectBuildSystemsWithStoredOptions(ctx context.Context, kernel Kernel, root string, manifests []json.RawMessage, docs buildOptionDocuments) (core.BuildDetection, map[string][]string, map[string][]string, map[string][]string, error) {
 	storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.team, docs.local)
 	if err != nil {
-		return core.BuildDetection{}, err
+		return core.BuildDetection{}, nil, nil, nil, err
 	}
 	inputs, err := buildDetectOptions(storage)
 	if err != nil {
-		return core.BuildDetection{}, err
+		return core.BuildDetection{}, nil, nil, nil, err
 	}
-	return kernel.DetectBuildSystemsWithOptions(ctx, root, manifests, inputs)
+	detection, err := kernel.DetectBuildSystemsWithOptions(ctx, root, manifests, inputs)
+	return detection, storage.LinkedRoots, storage.LocalLinkedRoots, storage.TeamLinkedRoots, err
 }
 
 // buildDetectOptions maps the merged document onto build.detect's inputs: each system's values, its instance
@@ -109,6 +72,7 @@ func buildDetectOptions(storage core.BuildStoredOptions) (core.BuildDetectOption
 		InstanceDefaults: map[string]map[string]json.RawMessage{},
 		EmptySelections:  storage.EmptySelections,
 		IgnoredPaths:     storage.IgnoredPaths.Patterns,
+		LinkedRoots:      storage.LinkedRoots,
 	}
 	for id, system := range document.Systems {
 		if len(system.Options) > 0 {
@@ -129,6 +93,7 @@ func buildDetectOptions(storage core.BuildStoredOptions) (core.BuildDetectOption
 // instance, empty when the dialog was opened from the window's header. session tells this opening of the
 // dialog from earlier ones, so an answer that arrives after it was closed or opened again is dropped.
 type buildOptionsEditor struct {
+	scrollID gfx.ID
 	open     bool
 	session  int
 	instance string
@@ -136,8 +101,21 @@ type buildOptionsEditor struct {
 	name, root string
 	fields     []runOptionField
 	ignored    buildIgnoredPathsEditor
-	saving     bool
-	failure    string
+	// loading keeps the initial read from replacing fields that the user has started to edit.
+	loading bool
+	saving  bool
+	failure string
+	// runtimes are the Runtime section's rows, read in the background when the dialog opens on an
+	// instance; runtimesLoaded says they arrived.
+	runtimes       []buildRuntimeView
+	runtimesLoaded bool
+	// dropped are the saved options the build system no longer declares, with their saved values.
+	dropped []buildDroppedOption
+	// linkedRoots, localLinkedRoots, and teamLinkedRoots hold the stored manually linked build roots
+	// read when the dialog opened, so the Linked Projects section can show origin and unlink locally.
+	linkedRoots      map[string][]string
+	localLinkedRoots map[string][]string
+	teamLinkedRoots  map[string][]string
 }
 
 // buildIgnoredPathsEditor is the ignored-paths field of the dialog, one pattern a line, filled with the list
@@ -199,13 +177,16 @@ func ignoredPathLines(text string) (patterns []string, lines []int) {
 // on that instance's effective option values. The ignored paths are read from the stored documents now.
 func (a *App) openBuildOptions(p *project, instance *buildInstance) {
 	p.build.optionsSessions++
-	editor := buildOptionsEditor{open: true, session: p.build.optionsSessions}
+	editor := buildOptionsEditor{open: true, session: p.build.optionsSessions, loading: true}
 	if instance != nil {
 		editor.instance, editor.name, editor.root = instance.ID, buildSystemName(instance), buildRootDetail(instance)
-		editor.fields = declaredOptionFields(instance.Manifest, instance.BuildSystemID, instance.Options)
+		editor.fields = declaredOptionFields(instance.Manifest, instance.BuildSystemID, instance.optionEditorState().Options)
 	}
 	p.build.options = editor
 	a.readBuildIgnoredPaths(p, false)
+	if instance != nil {
+		a.readBuildInstanceDetails(p, *instance, droppedBuildOptionIDs(instance, editor.fields))
+	}
 }
 
 // readBuildIgnoredPaths fills the ignored-paths field with the list Core picks from the stored documents or,
@@ -215,7 +196,24 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 	e := &p.build.options
 	e.ignored.restoring = inherit
 	kernel, root, session := a.kernel, p.root, e.session
+	var captured *buildInstance
+	if !inherit && e.instance != "" {
+		if instance := p.buildInstanceByID(e.instance); instance != nil {
+			copyInstance := *instance
+			captured = &copyInstance
+		}
+	}
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		var resolvedFields []runOptionField
+		if captured != nil {
+			resolved, err := resolveInstanceOptionFields(ctx, kernel, *captured, nil)
+			if err != nil {
+				a.backgroundFailedIn(ctx, "build_options_resolve", err)
+			} else {
+				resolvedFields = resolved
+			}
+		}
+		var linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string
 		ignored, err := func() (core.BuildIgnoredPaths, error) {
 			docs, err := a.readBuildOptionDocuments(ctx, root)
 			if err != nil {
@@ -226,6 +224,11 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 				return edit.IgnoredPaths, err
 			}
 			storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.team, docs.local)
+			if err == nil {
+				linkedRoots = storage.LinkedRoots
+				localLinkedRoots = storage.LocalLinkedRoots
+				teamLinkedRoots = storage.TeamLinkedRoots
+			}
 			return storage.IgnoredPaths, err
 		}()
 		return func(a *App) {
@@ -233,7 +236,11 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 			if !e.open || e.session != session {
 				return
 			}
+			e.loading = false
 			e.ignored.restoring = false
+			if len(resolvedFields) != 0 {
+				e.fields = resolvedFields
+			}
 			if err != nil {
 				e.failure = err.Error()
 				return
@@ -243,6 +250,11 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 				loaded: true, text: strings.Join(ignored.Patterns, "\n"),
 				shown: ignored.Patterns, source: ignored.Source, inherit: inherit,
 			}
+			if !inherit {
+				e.linkedRoots = linkedRoots
+				e.localLinkedRoots = localLinkedRoots
+				e.teamLinkedRoots = teamLinkedRoots
+			}
 		}
 	})
 }
@@ -251,13 +263,19 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 // detects the instances again so they show what was read back.
 func (a *App) saveBuildOptions(p *project) {
 	e := &p.build.options
-	if !e.open || e.saving {
+	if !e.open || e.loading || e.saving || e.ignored.restoring || p.build.optionSaving {
 		return
 	}
 	instance := p.buildInstanceByID(e.instance)
 	var changes []buildOptionChange
 	if instance != nil {
 		for _, field := range e.fields {
+			if selected, changed := changedSelectedChoices(field); changed {
+				changes = append(changes, buildOptionChange{
+					optionID: field.id, selectedChoices: selected, hasSelectedChoices: true,
+				})
+				continue
+			}
 			if value, changed := changedOptionValue(field); changed {
 				changes = append(changes, buildOptionChange{optionID: field.id, value: value})
 			}
@@ -272,8 +290,10 @@ func (a *App) saveBuildOptions(p *project) {
 		e.ignored.lines = ignored.lines
 	}
 	e.saving, e.failure = true, ""
+	p.build.optionSaving = true
 	session := e.session
 	a.saveBuildOptionChanges(p, instance, changes, ignored, func(_ json.RawMessage, err error) {
+		a.finishBuildLocalWrite(p)
 		if e := &p.build.options; e.open && e.session == session {
 			e.saving = false
 			if err != nil {
@@ -300,10 +320,13 @@ func buildOptionsFailure(language i18n.Language, err error, lines []int) string 
 	return i18n.Shared(language, "desktop.build.invalidIgnoredPaths")
 }
 
-// buildOptionChange is one option the user set; a nil value removes the local override.
+// buildOptionChange is one option the user set; a nil value (without hasSelectedChoices) removes the local
+// override, while hasSelectedChoices sends the checked choice list for Core to encode against defaults.
 type buildOptionChange struct {
-	optionID string
-	value    any
+	optionID           string
+	value              any
+	selectedChoices    []string
+	hasSelectedChoices bool
 }
 
 // saveBuildOptionChanges applies changes to one instance's options, and the ignored-path change when it is
@@ -326,9 +349,22 @@ func (a *App) saveBuildOptionChanges(p *project, instance *buildInstance, change
 		local := docs.local
 		var options json.RawMessage
 		for _, change := range changes {
-			edit, err := kernel.EditStoredBuildOption(ctx, target.Manifest, target.BuildSystemID, core.BuildOptionEditRequest{
-				Document: docs.team, Local: local, Root: target.Root, OptionID: change.optionID, Value: change.value,
-			})
+			req := core.BuildOptionEditRequest{
+				Document:           docs.team,
+				Local:              local,
+				Root:               target.Root,
+				OptionID:           change.optionID,
+				Value:              change.value,
+				SelectedChoices:    change.selectedChoices,
+				HasSelectedChoices: change.hasSelectedChoices,
+			}
+			if target.modelLoaded {
+				req.ModelValues = target.Model.OptionValues
+				req.ModelDefaults = target.Model.OptionDefaults
+				req.ModelExcludePrefixes = target.Model.OptionExcludePrefixes
+				req.ModelSelection = target.Model.OptionSelection
+			}
+			edit, err := kernel.EditStoredBuildOption(ctx, target.Manifest, target.BuildSystemID, req)
 			if err != nil {
 				return func(a *App) { done(nil, err) }
 			}
@@ -349,6 +385,7 @@ func (a *App) saveBuildOptionChanges(p *project, instance *buildInstance, change
 				return
 			}
 			done(options, nil)
+			p.reloadBuildDependencies()
 			a.requestBuildReload(p)
 		}
 	})
@@ -370,7 +407,7 @@ func (a *App) storeBuildLocalOptions(root string, local json.RawMessage) error {
 	if _, err := a.store.Load(buildLocalOptionsFile, &all); err != nil {
 		return err
 	}
-	if slices.Equal(local, emptyBuildLocalDocument) {
+	if slices.Equal(local, buildprefs.EmptyLocal) {
 		delete(all, root)
 	} else {
 		all[root] = local
@@ -396,35 +433,58 @@ func (a *App) buildOptionsDialog(c ui.C, p *project) {
 		return
 	}
 	language := a.language()
-	ready := !e.saving
+	ready := !e.loading && !e.saving
 	open := true
-	closed := ui.ModalWith(c, &open, i18n.Shared(language, "desktop.build.optionsTitle"), ui.ModalSpec{Width: 460}, func() {
-		ui.Column(c.Part("build-options")).FillWidth().Gap(10).Children(func() {
-			a.buildIgnoredPathsSection(c.Part("detection"), p, ready)
+	// Opened on an instance the dialog is that build system's options, as the instance's button
+	// says; from the toolbar it is only the scope of detection.
+	title := i18n.Shared(language, "desktop.build.ignoredPaths")
+	if e.instance != "" {
+		title = i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": e.name})
+	}
+	closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: 460, Height: 480}, func() {
+		var source string
+		var sourceLines int
+		body := ui.Scroll(c.Part("build-options")).Scrollbars().FillWidth().Grow(1).MinHeight(0).Gap(10)
+		e.scrollID = body.ScrollState().ID
+		body.HitWith(e.scrollID, title, gfx.HitOptions{Role: gfx.RoleGroup}).
+			Focus(ui.Look{}.Ring(2, a.theme.Ring)).Children(func() {
+			source, sourceLines = a.buildIgnoredPathsSection(c.Part("detection"), p, ready, body.ScrollState().ViewportWidth)
+			a.buildLinkedRootsSection(c.Part("linked-roots"), p, ready)
 			if e.instance != "" {
 				k := c.Part("instance")
 				ui.Row(k).FillWidth().Items(ui.Center).Gap(6).MarginTop(6).Children(func() {
 					a.buildOptionsHeading(k, e.name)
 					if e.root != "" {
-						ui.Text(k, e.root).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(c, e.root).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
-				if len(e.fields) == 0 {
-					ui.Wrap(k, i18n.Shared(language, "desktop.build.noOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				if len(e.fields) == 0 && !e.loading {
+					ui.Wrap(c, i18n.Shared(language, "desktop.build.noOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 				}
 				for index := range e.fields {
 					a.drawRunOptionField(k.KeyInt(index), language, &e.fields[index], ready)
 				}
+				a.buildRuntimeSection(c, language, e)
+				a.buildDroppedOptionsSection(c, language, p, ready)
 			}
-			if e.failure != "" {
-				ui.Paragraph(c, e.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+			if e.loading {
+				ui.Text(c, i18n.Shared(language, "native.loading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
 		})
+		if sourceLines > 0 {
+			fontSize := a.theme.Metrics.FontSizeS
+			lineHeight := fontSize + 7
+			ui.Wrap(c, source).FillWidth().Height(float32(sourceLines) * lineHeight).LineHeight(lineHeight).
+				Shrink(0).MarginTop(6).FontSize(fontSize).Color(a.colors.Text)
+		}
+		if e.failure != "" {
+			ui.Paragraph(c, e.failure, 4).Shrink(0).MarginTop(10).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+		}
 	}, func() {
 		if ui.Button(c, i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
 			c.After(func() { p.build.options = buildOptionsEditor{} })
 		}
-		if ui.Button(c, i18n.Shared(language, "ui.save")).Disabled(!ready || e.ignored.restoring).Clicked() {
+		if ui.Button(c, i18n.Shared(language, "ui.save")).Disabled(!ready || e.ignored.restoring || p.build.optionSaving).Clicked() {
 			c.After(func() {
 				a.performed("build.options.save", surfaceButton)
 				a.saveBuildOptions(p)
@@ -447,37 +507,60 @@ func (a *App) buildOptionsHeading(c ui.C, title string) {
 
 // buildIgnoredPathsSection declares the Detection section of the dialog: the ignored paths, one pattern a
 // line, with an ⓘ on how they are written, the layer the shown list comes from, and Restore Default while it
-// comes from this machine.
-func (a *App) buildIgnoredPathsSection(c ui.C, p *project, ready bool) {
+// comes from this machine. The source area reserves enough lines for any plugin so focusing a rule
+// at the edge of the viewport cannot push it out of the tab order.
+func (a *App) buildIgnoredPathsSection(c ui.C, p *project, ready bool, sourceWidth float32) (focusedSource string, sourceLines int) {
 	g, language := &p.build.options.ignored, a.language()
 	label := i18n.Shared(language, "desktop.build.ignoredPaths")
-	a.buildOptionsHeading(c, i18n.Shared(language, "desktop.build.detection"))
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(4).Children(func() {
-		ui.Text(c, label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Shrink(0)
-		ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
-			Tooltip(i18n.Shared(language, "desktop.build.ignoredPathsHelp")).TooltipOn(ui.TooltipRight)
-		ui.Spacer(c)
-		if g.source == core.BuildIgnoredPathsLocal && !g.inherit {
-			if ui.Button(c.Part("restore"), i18n.Shared(language, "native.restoreDefault")).Ghost().Small().Disabled(!ready || g.restoring).Clicked() {
-				c.After(func() {
-					a.performed("build.ignoredPaths.restoreDefault", surfaceButton)
-					a.readBuildIgnoredPaths(p, true)
-				})
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		a.buildOptionsHeading(c, i18n.Shared(language, "desktop.build.detection"))
+		ui.Row(c).FillWidth().Items(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Shrink(0)
+			ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+				Tooltip(i18n.Shared(language, "desktop.build.ignoredPathsHelp")).TooltipOn(ui.TooltipRight)
+			ui.Spacer(c)
+			if g.source == core.BuildIgnoredPathsLocal && !g.inherit {
+				if ui.Button(c.Part("restore"), i18n.Shared(language, "native.restoreDefault")).Ghost().Small().Disabled(!ready || g.restoring).Clicked() {
+					c.After(func() {
+						a.performed("build.ignoredPaths.restoreDefault", surfaceButton)
+						a.readBuildIgnoredPaths(p, true)
+					})
+				}
+			}
+		})
+		ui.TextArea(c.Part("patterns"), &g.text, label, "").FillWidth().Height(72).Disabled(!ready || !g.loaded || g.restoring)
+		if !g.loaded {
+			return
+		}
+		var source string
+		switch g.source {
+		case core.BuildIgnoredPathsLocal:
+			source = i18n.Shared(language, "desktop.build.ignoredPathsLocal")
+		case core.BuildIgnoredPathsTeam:
+			source = i18n.SharedFormat(language, "desktop.build.ignoredPathsTeam", map[string]string{"file": buildTeamOptionsFile})
+		default:
+			source = i18n.Shared(language, "desktop.build.ignoredPathsDefault")
+		}
+		ui.Wrap(c, source).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		separator := i18n.Shared(language, "desktop.buildSettings.listSeparator")
+		var lines []string
+		for _, group := range p.build.pluginIgnoredPaths {
+			// Two plugins can give rules for build systems of the same ID: a rule is the pair. A
+			// second Key would replace the first rather than add to it.
+			row := c.Key(group.PluginID + "\x00" + group.BuildSystemID)
+			caption := i18n.SharedFormat(language, "desktop.build.ignoredPathsPlugin", map[string]string{
+				"system": group.DisplayName, "patterns": strings.Join(group.Patterns, separator),
+			})
+			rule := ui.Wrap(row, caption).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
+				HitWith(ui.ID(row), caption, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(group.PluginID).
+				Focus(ui.Look{}.Ring(2, a.theme.Ring))
+			provider := i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": group.PluginID})
+			lines = c.Canvas().WrapLines(lines[:0], provider, a.theme.Metrics.FontSizeS, gfx.WeightRegular, sourceWidth, math.MaxInt32)
+			sourceLines = max(sourceLines, 1, len(lines))
+			if rule.State().Focused {
+				focusedSource = provider
 			}
 		}
 	})
-	ui.TextArea(c.Part("patterns"), &g.text, label, "").FillWidth().Height(72).Disabled(!ready || !g.loaded || g.restoring)
-	if !g.loaded {
-		return
-	}
-	var source string
-	switch g.source {
-	case core.BuildIgnoredPathsLocal:
-		source = i18n.Shared(language, "desktop.build.ignoredPathsLocal")
-	case core.BuildIgnoredPathsTeam:
-		source = i18n.SharedFormat(language, "desktop.build.ignoredPathsTeam", map[string]string{"file": buildTeamOptionsFile})
-	default:
-		source = i18n.Shared(language, "desktop.build.ignoredPathsDefault")
-	}
-	ui.Wrap(c, source).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+	return focusedSource, sourceLines
 }

@@ -15,8 +15,11 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/projectgen"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -69,15 +72,184 @@ func (h *harness) openNewProjectSheet() {
 	h.await("the generator catalog", func() bool { return h.app.newProject.catalogLoaded })
 }
 
-var generatorFixtures = contractfixture.Path("fixtures/project-generators")
+// generatorFixtures is a function, not a package variable: this test binary also runs as the
+// AskPass helper, whose environment Core cuts to what ssh needs, and package initialisation runs
+// before TestMain can see that mode.
+func generatorFixtures() string {
+	return contractfixture.Path("fixtures/project-generators")
+}
 
-func fixtureGeneratorPlugin(t *testing.T) pluginservice.GeneratorPlugin {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(generatorFixtures, "project-generator.plugin.json"))
+const (
+	generatorToolPlugin    = "dev.lithe.test.generator-tools"
+	generatorToolWanted    = "fixture-wanted"
+	generatorToolUnrelated = "fixture-unrelated"
+)
+
+type generatorToolKernel struct{ *testKernel }
+
+func (k generatorToolKernel) ToolchainCandidatesOf(_ context.Context, request core.ToolchainCandidatesRequest) (core.ToolchainCandidates, error) {
+	if request.Tool == generatorToolUnrelated {
+		return core.ToolchainCandidates{}, errors.New("unrelated tool discovery failed")
+	}
+	return core.ToolchainCandidates{Installations: []core.ToolchainInstallation{{Home: "fixture-home", Version: "1.0"}}}, nil
+}
+
+func TestNewProjectOnlyDiscoversToolsRequestedByTheForm(t *testing.T) {
+	client := core.NewClient()
+	preferences, pluginRoot := store.At(t.TempDir()), t.TempDir()
+	service, err := pluginservice.Open(client, preferences, pluginRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := filepath.Abs(generatorFixtures)
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	fixture, err := os.ReadFile("../toolchain/testdata/compiler.plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]json.RawMessage
+	if err := json.Unmarshal(fixture, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest["id"], err = json.Marshal(generatorToolPlugin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(manifest["toolDefinitions"], &tools); err != nil {
+		t.Fatal(err)
+	}
+	var template map[string]json.RawMessage
+	if err := json.Unmarshal(tools[0], &template); err != nil {
+		t.Fatal(err)
+	}
+	delete(template, "discovery")
+	delete(template, "homeLayouts")
+	tools = nil
+	for _, id := range []string{generatorToolWanted, generatorToolUnrelated} {
+		template["id"], err = json.Marshal(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		definition, err := json.Marshal(template)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tools = append(tools, definition)
+	}
+	manifest["toolDefinitions"], err = json.Marshal(tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(pluginRoot, generatorToolPlugin, "1.0.0")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pluginstate.New(preferences).SetEnabled(generatorToolPlugin, true); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{kernel: generatorToolKernel{&testKernel{Client: client}}, store: preferences, plugins: service}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, name := range []string{generatorToolWanted, generatorToolPlugin + ":" + generatorToolWanted} {
+		lists, err := a.loadProjectTools(ctx, []string{name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if installations := lists[name].Installations; len(installations) != 1 || installations[0].Home != "fixture-home" {
+			t.Errorf("tool %s installations = %+v", name, installations)
+		}
+	}
+}
+
+func TestNewProjectToolDiscoveryMatchesSecondarySharedPluginAlias(t *testing.T) {
+	client := core.NewClient()
+	preferences, pluginRoot := store.At(t.TempDir()), t.TempDir()
+	service, err := pluginservice.Open(client, preferences, pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	fixture, err := os.ReadFile("../toolchain/testdata/compiler.plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseManifest map[string]json.RawMessage
+	if err := json.Unmarshal(fixture, &baseManifest); err != nil {
+		t.Fatal(err)
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(baseManifest["toolDefinitions"], &tools); err != nil {
+		t.Fatal(err)
+	}
+	var template map[string]json.RawMessage
+	if err := json.Unmarshal(tools[0], &template); err != nil {
+		t.Fatal(err)
+	}
+	delete(template, "discovery")
+	delete(template, "homeLayouts")
+	template["id"], err = json.Marshal(generatorToolWanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, err := json.Marshal(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedTools, err := json.Marshal([]json.RawMessage{definition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseManifest["toolDefinitions"] = sharedTools
+
+	for _, id := range []string{"dev.example.alpha", "dev.example.beta"} {
+		baseManifest["id"], err = json.Marshal(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(baseManifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(pluginRoot, id, "1.0.0")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := pluginstate.New(preferences).SetEnabled(id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a := &App{kernel: generatorToolKernel{&testKernel{Client: client}}, store: preferences, plugins: service}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, name := range []string{generatorToolWanted, "dev.example.alpha:" + generatorToolWanted, "dev.example.beta:" + generatorToolWanted} {
+		lists, err := a.loadProjectTools(ctx, []string{name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if installations := lists[name].Installations; len(installations) != 1 || installations[0].Home != "fixture-home" {
+			t.Errorf("tool %s installations = %+v", name, installations)
+		}
+	}
+}
+
+func fixtureGeneratorPlugin(t *testing.T) pluginservice.GeneratorPlugin {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(generatorFixtures(), "project-generator.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := filepath.Abs(generatorFixtures())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +287,59 @@ func (h *harness) offerGenerators(plugins ...pluginservice.GeneratorPlugin) {
 	}
 }
 
+// The localized link must stay inside the sidebar even for the long English
+// sentence, and remain reachable and activatable by keyboard.
+func TestNewProjectMarketplaceLinkFitsSidebar(t *testing.T) {
+	for _, language := range []string{"en-US", "zh-Hans"} {
+		t.Run(language, func(t *testing.T) {
+			h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{language})
+			log := &treeRecordingLog{}
+			h.app.logSink = log
+			t.Cleanup(func() { h.app.logSink = nil })
+			h.clickNamed(h.app.text.Welcome.NewProject)
+			label := i18n.Shared(h.app.language(), "native.getMoreLanguagesAndFrameworksFromPlugins")
+			hit := h.pageHit(label)
+			if hit.Bounds.Width <= 0 || hit.Bounds.Width > 240 {
+				t.Fatalf("marketplace link bounds = %+v, want within the 240px sidebar", hit.Bounds)
+			}
+			if hit.Role != gfx.RoleButton || !hit.Focusable || hit.SkipTab {
+				t.Fatalf("marketplace link hit = %+v, want focusable RoleButton in Tab order", hit)
+			}
+			if !h.showsWrapped(label) {
+				t.Fatalf("the complete %s marketplace label is not visible", language)
+			}
+			reached := false
+			for range 12 {
+				if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
+					t.Fatal(err)
+				}
+				if h.driver.Snapshot().Focused == hit.ID {
+					reached = true
+					break
+				}
+			}
+			if !reached {
+				t.Fatalf("Tab did not reach marketplace link %q (focused=%q)", label, h.focusedName())
+			}
+			if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+				t.Fatal(err)
+			}
+			log.mu.Lock()
+			defer log.mu.Unlock()
+			opened := false
+			for _, event := range log.events {
+				if event.Event == "app.action.performed" && event.Fields["action"] == "settings.open" {
+					opened = true
+					break
+				}
+			}
+			if !opened {
+				t.Fatal("Enter on focused marketplace link did not invoke plugin settings")
+			}
+		})
+	}
+}
+
 func TestWelcomeCreatesEmptyProjectWithGitThroughCore(t *testing.T) {
 	parent := t.TempDir()
 	h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
@@ -122,7 +347,7 @@ func TestWelcomeCreatesEmptyProjectWithGitThroughCore(t *testing.T) {
 	if !h.app.newProject.open || !h.shows("Empty Project") {
 		t.Fatal("the welcome action did not open New Project")
 	}
-	if !h.shows("Get more languages and frameworks from plugins…") {
+	if !h.showsWrapped("Get more languages and frameworks from plugins…") {
 		t.Fatal("the marketplace entry is missing its localized label")
 	}
 	h.app.newProject.parent = parent
@@ -394,7 +619,7 @@ func TestNewProjectSheetKeepsFocusAndBlocksSurfaceClicks(t *testing.T) {
 			t.Fatal(err)
 		}
 		focus := h.focusedName()
-		if focus == h.app.text.Welcome.NewProject || focus == h.app.text.Welcome.Open || focus == i18n.Shared(h.app.language(), "desktop.clone.more") {
+		if focus == h.app.text.Welcome.NewProject || focus == h.app.text.Welcome.Open || focus == h.app.text.Welcome.Clone || focus == i18n.Shared(h.app.language(), "desktop.remote.title") {
 			t.Fatalf("keyboard focus escaped the sheet to %q", focus)
 		}
 	}
@@ -932,11 +1157,11 @@ func TestNewProjectGeneratorKeepsTheCreatedDirectoryWhenGitFails(t *testing.T) {
 }
 
 func TestNewProjectToolFieldListsInstallationsAndPinsTheChoice(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(generatorFixtures, "project-generator-tool-field.plugin.json"))
+	data, err := os.ReadFile(filepath.Join(generatorFixtures(), "project-generator-tool-field.plugin.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, _ := filepath.Abs(generatorFixtures)
+	path, _ := filepath.Abs(generatorFixtures())
 	plugin := pluginservice.GeneratorPlugin{PluginID: "dev.lithe.fixture.project-generator-tool-field", Version: "1.0.0", Path: path, Enabled: true, Manifest: data}
 	parent := t.TempDir()
 	h := newGeneratorHarness(t, &testKernel{Client: core.NewClient()}, plugin)

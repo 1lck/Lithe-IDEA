@@ -3,14 +3,16 @@ package workbench
 import (
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/ui"
 )
 
 // The buttons the Project tool window's header shows after its name: one brings the file the
-// editor shows into view in the tree, one reads the tree's folders from disk again, and two
-// open and close every folder. Locating and Expand All need listings the kernel reads away
+// editor shows into view in the tree, one reads the tree's folders from disk again, two
+// open and close every folder, and the last opens the view options, where compact folders are
+// turned on and off. Locating and Expand All need listings the kernel reads away
 // from the window thread, so they go on, a step at a time, as those listings arrive.
 
 // The header buttons of the Project tool window, in the order they are shown; treeActions.At
@@ -20,12 +22,27 @@ const (
 	treeActionRefresh
 	treeActionExpand
 	treeActionCollapse
+	treeActionOptions
 )
 
 // treeExpandAllLimit is the most folders one Expand All opens. Each folder it opens is one more
 // listing and more rows on every frame, so in a project with more folders it opens the ones
 // nearest the root and says the rest stayed closed.
 const treeExpandAllLimit = 512
+
+// Allow one extra batch to find populated siblings after empty probes release slots.
+const treeExpandAllReadLimit = treeExpandAllLimit + treeListingBatch
+
+const (
+	treeExpansionLimitedEvent = "app.workspace.tree_expansion_limited"
+	treeExpansionLimitedLevel = core.LevelWarn
+	treeExpansionLimitField   = "limit"
+	treeExpansionReadsField   = "reads"
+)
+
+func treeExpansionLimitedFields(limit string, reads int) map[string]any {
+	return map[string]any{treeExpansionLimitField: limit, treeExpansionReadsField: reads}
+}
 
 // projectTreeActions declares the buttons of the Project tool window's header. They wait for
 // the root's listing, but refresh also asks again for a root that could not be listed.
@@ -60,6 +77,19 @@ func (a *App) projectTreeActions(c ui.C, p *project) {
 				a.collapseProjectTree(p)
 			})
 		}
+		options, hit := a.toolIconButton(c.Part("options"), i18n.Shared(language, "desktop.files.viewOptions"), icons.Ellipsis, t.optionsOpen, false)
+		if hit {
+			t.optionsOpen = !t.optionsOpen
+		}
+		ui.Menu(c, options, &t.optionsOpen, func(menu *ui.MenuItems) {
+			compact := a.compactFolders()
+			if menu.Item(i18n.Shared(language, "desktop.files.compactFolders")).Checked(compact).Clicked() {
+				c.After(func() {
+					a.performed("workspace.tree.compactFolders", surfaceMenu)
+					a.setCompactFolders(!compact)
+				})
+			}
+		})
 	})
 }
 
@@ -196,6 +226,7 @@ func (a *App) retryProjectTree(p *project) {
 func (a *App) expandProjectTree(p *project) {
 	t := &p.tree
 	t.expandingAll, t.expandSeen = true, make(map[int]bool)
+	t.expandReadsLeft = treeExpandAllReadLimit
 	a.stepTreeExpandAll(p)
 }
 
@@ -219,10 +250,11 @@ func (a *App) stepTreeExpandAll(p *project) {
 			if t.expandSeen[n.id] {
 				continue
 			}
-			if len(t.expandSeen) >= treeExpandAllLimit {
+			if t.expandReadsLeft == 0 || len(t.expandSeen) >= treeExpandAllLimit {
 				limited = true
-				continue
+				break
 			}
+			t.expandReadsLeft--
 			t.expandSeen[n.id] = true
 			n.expanded, t.rowsDirty = true, true
 			ask = append(ask, n.path)
@@ -234,12 +266,19 @@ func (a *App) stepTreeExpandAll(p *project) {
 	if len(ask) != 0 {
 		a.listTree(p, ask...)
 	}
-	switch {
-	case limited:
-		t.expandingAll, t.expandSeen = false, nil
+	// Outstanding listings may discover empty folders and release expansion slots.
+	if t.reading || len(t.pending) != 0 {
+		return
+	}
+	t.expandingAll, t.expandSeen = false, nil
+	if limited {
+		reason := "folder_limit"
+		if t.expandReadsLeft == 0 {
+			reason = "read_limit"
+		}
+		a.emit(treeExpansionLimitedLevel, treeExpansionLimitedEvent,
+			treeExpansionLimitedFields(reason, treeExpandAllReadLimit-t.expandReadsLeft))
 		a.notify(i18n.Shared(a.language(), "desktop.project.expandAllIncomplete"))
-	case len(ask) == 0 && !t.reading && len(t.pending) == 0:
-		t.expandingAll, t.expandSeen = false, nil
 	}
 }
 

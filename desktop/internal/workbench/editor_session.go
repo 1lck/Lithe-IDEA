@@ -77,7 +77,13 @@ type editorRestoreItem struct {
 
 // saveEditorSession records the editor of p for the next time the project opens. A project
 // with no file open forgets its session.
+//
+// A remote workspace has no session: its files do not open in the editor yet, and its root is a
+// placeholder that names no folder of this computer.
 func (a *App) saveEditorSession(p *project) {
+	if p.standalone || p.remote != nil {
+		return
+	}
 	all := map[string]savedEditorSession{}
 	if _, err := a.store.Load(editorSessionFile, &all); err != nil {
 		a.backgroundFailed("editor_session_load", documentLogError(err))
@@ -178,6 +184,12 @@ func (a *App) restoreEditorSession(p *project) {
 			a.backgroundFailed("editor_session_load", documentLogError(err))
 		}
 		return
+	}
+	if unread := a.store.Unread(editorSessionFile); unread != nil {
+		// A part a newer version stored in another shape restores as its default; the save in
+		// saveEditorSession writes it back until this version replaces it, so only this read
+		// logs it.
+		a.backgroundFailed("editor_session_load", documentLogError(unread))
 	}
 	session, ok := all[p.root]
 	if !ok || len(session.Groups) == 0 {

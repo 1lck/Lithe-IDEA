@@ -19,7 +19,10 @@ import (
 //
 // The page and the source scroll together by source line, as the native page does: the page
 // reports the line at its top as the user scrolls it and is told the line at the editor's top as
-// the editor scrolls, each without echoing the other's move. Links come back to the host, which
+// the editor scrolls, each without echoing the other's move. Of a file rendered a window at a
+// time (markdown_window.go) the page is given the HTML of the window and how many lines of the
+// file come before it, and counts its lines from there, so the lines it reports and is told are
+// the file's whatever window it shows. Links come back to the host, which
 // follows them as Core resolves them (followMarkdownLink), and the page's images are served as
 // Core resolves them. The source is rendered again after each change, one rendering at a time.
 //
@@ -40,6 +43,10 @@ type markdownWeb struct {
 	// the revision Core is rendering, -1 for none.
 	rendered, rendering int
 	html                string
+	// window is the window of the text html is of, the zero window for the whole text, and
+	// base how many lines of the file come before the first line of html.
+	window markdownWindow
+	base   int
 	// line is the source line at the page's top, from 1 and fractional.
 	line float64
 	// language is the language of the strings the page was given.
@@ -57,6 +64,8 @@ type (
 		Type     string `json:"type"`
 		Revision int    `json:"revision"`
 		HTML     string `json:"html"`
+		// Base is how many lines of the file come before the first line of HTML.
+		Base int `json:"base"`
 	}
 	markdownPageScroll struct {
 		Type string  `json:"type"`
@@ -68,10 +77,28 @@ type (
 	}
 )
 
+// markdownWebEnabled reports whether Markdown files are drawn in the web page: the window has a
+// web engine and the user did not choose the native renderer (settings.json,
+// markdownNativePreview). Without it the page is Viva's own, which shows the Markdown only.
+func (a *App) markdownWebEnabled() bool {
+	return a.previewWeb() && !a.settings.MarkdownNativePreview
+}
+
+// setMarkdownNativePreview saves the user's choice of the native Markdown renderer. Open Markdown
+// tabs draw again at once, the page they showed being closed by markdownWebPage.
+func (a *App) setMarkdownNativePreview(value bool) {
+	if a.settings.MarkdownNativePreview == value {
+		return
+	}
+	a.settings.MarkdownNativePreview = value
+	a.saveSettings()
+	a.invalidator.Invalidate()
+}
+
 // markdownWebPage is the web page of d, opened the first time it is shown and again after it was
 // closed or the file renamed. It is nil while the page is native.
 func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) *markdownWeb {
-	if w := s.web; w != nil && !w.entry.closed && w.path == d.path {
+	if w := s.web; w != nil && !w.entry.closed && w.path == d.path && a.markdownWebEnabled() {
 		return w
 	}
 	line := 1.0
@@ -88,12 +115,12 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 		s.revision = -1
 	}
 	kernel, ok := a.kernel.(markdownKernel)
-	if !ok || !a.previewWeb() {
+	if !ok || !a.markdownWebEnabled() {
 		return nil
 	}
 	w := &markdownWeb{path: d.path, rendered: -1, rendering: -1, line: line}
 	// The page asks for its images on goroutines of its own: what they need is copied here.
-	path, root := d.path, p.root
+	path, root := d.path, p.previewWorkspaceRoot()
 	entry := a.openPreviewPage(webpreview.Config{
 		Page: webpreview.MarkdownPage,
 		Resolve: func(ctx context.Context, reference string) (core.MarkdownReference, error) {
@@ -142,15 +169,23 @@ func (a *App) markdownWebBody(c ui.C, p *project, d *document, s *markdownPrevie
 }
 
 // renderMarkdownWeb asks Core for the HTML of d's text when it changed since the page was last
-// given HTML and no rendering is under way. A file over markdownPreviewMaxBytes is not rendered.
+// given HTML, or the window of it to show did, and no rendering is under way. Of a file over
+// markdownPreviewMaxBytes the window is rendered, once the text was read for its cuts.
 func (a *App) renderMarkdownWeb(p *project, d *document, s *markdownPreviewState, w *markdownWeb) {
 	revision := d.view.Revision()
-	if revision == w.rendered || w.rendering >= 0 {
+	var window markdownWindow
+	windowed := a.windowMarkdown(p, d, s)
+	if windowed {
+		if !s.win.picked {
+			return
+		}
+		window = s.win.window
+	}
+	if w.rendering >= 0 || (revision == w.rendered && window == w.window) {
 		return
 	}
-	text := d.view.TextSnapshot()
-	if s.too = text.Len() > markdownPreviewMaxBytes; s.too {
-		w.rendered, w.html = revision, ""
+	if s.too = window.to-window.from > markdownWindowMaxBytes; s.too {
+		w.rendered, w.window, w.html = revision, window, ""
 		s.headings = s.headings[:0]
 		return
 	}
@@ -158,7 +193,14 @@ func (a *App) renderMarkdownWeb(p *project, d *document, s *markdownPreviewState
 	if !ok {
 		return
 	}
-	source := text.String()
+	text := d.view.TextSnapshot()
+	var source string
+	if windowed {
+		source = window.source(text)
+	} else {
+		source = text.String()
+	}
+	base := window.lineBase()
 	w.rendering = revision
 	a.background(p, markdownRenderTimeout, func(ctx context.Context) func(*App) {
 		html, err := kernel.RenderMarkdown(ctx, source)
@@ -166,14 +208,14 @@ func (a *App) renderMarkdownWeb(p *project, d *document, s *markdownPreviewState
 			if s.web != w {
 				return
 			}
-			w.rendering, w.rendered = -1, revision
+			w.rendering, w.rendered, w.window = -1, revision, window
 			if err != nil {
 				// The page keeps the last HTML; the next change renders again.
 				a.backgroundFailed("markdown_render", err)
 				return
 			}
-			w.html = html
-			w.entry.view.Send(markdownPageRender{Type: "render", Revision: revision, HTML: html})
+			w.html, w.base = html, base
+			w.entry.view.Send(markdownPageRender{Type: "render", Revision: revision, HTML: html, Base: base})
 		}
 	})
 }
@@ -185,7 +227,7 @@ func (a *App) markdownWebMessage(p *project, d *document, s *markdownPreviewStat
 		// A page that loads, or loads again, is given everything it shows.
 		a.markdownWebSetup(w)
 		if w.html != "" {
-			w.entry.view.Send(markdownPageRender{Type: "render", Revision: w.rendered, HTML: w.html})
+			w.entry.view.Send(markdownPageRender{Type: "render", Revision: w.rendered, HTML: w.html, Base: w.base})
 		}
 		if d.pageMode == pageSplit {
 			if line, ok := editorSourceLine(d); ok {

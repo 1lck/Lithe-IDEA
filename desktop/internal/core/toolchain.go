@@ -14,6 +14,7 @@ type ToolchainPlugin struct {
 // ToolchainDefinitionEntry is one definition Core accepted for an enabled plugin.
 type ToolchainDefinitionEntry struct {
 	PluginID   string                  `json:"pluginID"`
+	PluginIDs  []string                `json:"pluginIDs,omitempty"`
 	Definition ToolchainToolDefinition `json:"definition"`
 }
 
@@ -54,8 +55,13 @@ type ToolchainRegistry struct {
 // ToolchainToolDefinition is the part of a tool definition the host reads. Core
 // remains the authority for validation and resolution.
 type ToolchainToolDefinition struct {
-	ID                string                      `json:"id"`
-	DisplayName       string                      `json:"displayName"`
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	// Category and Audience only place the tool on the settings page
+	// (toolDefinitions 1): runtime, build, package, debug, lint or other, and
+	// user or plugin.
+	Category          string                      `json:"category,omitempty"`
+	Audience          string                      `json:"audience,omitempty"`
 	ExecutableLayouts []ToolchainExecutableLayout `json:"executableLayouts"`
 	Executables       []ToolchainExecutable       `json:"executables"`
 	Version           ToolchainVersionRule        `json:"version"`
@@ -128,17 +134,29 @@ type ToolchainExport struct {
 	Value string `json:"value"`
 }
 
+// ToolchainDiscoveryPlanProjectFile is one platform-applicable projectFile
+// candidate Core asks the host to observe along the directory ancestor chain.
+type ToolchainDiscoveryPlanProjectFile struct {
+	ID          string   `json:"id,omitempty"`
+	ProjectKind string   `json:"projectKind"`
+	Path        string   `json:"path"`
+	Home        string   `json:"home,omitempty"`
+	Requires    []string `json:"requires"`
+}
+
 // ToolchainDiscoveryPlanTool is the declared scan and provider surface of one tool.
 type ToolchainDiscoveryPlanTool struct {
-	Tool              string                      `json:"tool"`
-	PluginID          string                      `json:"pluginID"`
-	Scans             []ToolchainDiscoveryScan    `json:"scans"`
-	Providers         []string                    `json:"providers"`
-	HomeLayouts       []ToolchainHomeLayout       `json:"homeLayouts"`
-	ExecutableLayouts []ToolchainExecutableLayout `json:"executableLayouts"`
-	Version           ToolchainVersionRule        `json:"version"`
-	PathPrepend       []string                    `json:"pathPrepend"`
-	Environment       []ToolchainEnvironmentHome  `json:"environment"`
+	Tool              string                              `json:"tool"`
+	PluginID          string                              `json:"pluginID"`
+	PluginIDs         []string                            `json:"pluginIDs,omitempty"`
+	Scans             []ToolchainDiscoveryScan            `json:"scans"`
+	Providers         []string                            `json:"providers"`
+	HomeLayouts       []ToolchainHomeLayout               `json:"homeLayouts"`
+	ExecutableLayouts []ToolchainExecutableLayout         `json:"executableLayouts"`
+	Version           ToolchainVersionRule                `json:"version"`
+	PathPrepend       []string                            `json:"pathPrepend"`
+	Environment       []ToolchainEnvironmentHome          `json:"environment"`
+	ProjectFiles      []ToolchainDiscoveryPlanProjectFile `json:"projectFiles"`
 }
 
 // ToolchainEnvironmentHome is one login-shell home variable a definition reads.
@@ -194,6 +212,7 @@ type ToolchainFixed struct {
 
 // ToolchainCandidatesRequest is one toolchains.candidates input.
 type ToolchainCandidatesRequest struct {
+	Global                  bool                            `json:"global,omitempty"`
 	Registry                json.RawMessage                 `json:"registry"`
 	Tool                    string                          `json:"tool"`
 	Platform                string                          `json:"platform"`
@@ -206,14 +225,19 @@ type ToolchainCandidatesRequest struct {
 	SystemInstallations     []ToolchainSystemInstallation   `json:"systemInstallations,omitempty"`
 	ProviderInstallations   []ToolchainProviderInstallation `json:"providerInstallations,omitempty"`
 	Environment             map[string]string               `json:"environment,omitempty"`
-	Fixed                   *ToolchainFixed                 `json:"fixed,omitempty"`
-	ProjectCodeAllowed      bool                            `json:"projectCodeAllowed,omitempty"`
+	// CommandHomes maps each declared command found on the PATH to its home, as for
+	// toolchains.resolve; Core lists those homes as shell candidates too.
+	CommandHomes       map[string]string `json:"commandHomes,omitempty"`
+	Fixed              *ToolchainFixed   `json:"fixed,omitempty"`
+	ProjectCodeAllowed bool              `json:"projectCodeAllowed,omitempty"`
 }
 
-// ToolchainShellCandidate is one login-shell home variable candidate.
+// ToolchainShellCandidate is one login-shell home: a declared variable's value, or
+// where a declared command was found on the PATH (Command set, Variable empty).
 type ToolchainShellCandidate struct {
 	CandidateID string  `json:"candidateID"`
-	Variable    string  `json:"variable"`
+	Variable    string  `json:"variable,omitempty"`
+	Command     string  `json:"command,omitempty"`
 	Home        string  `json:"home"`
 	Executable  string  `json:"executable,omitempty"`
 	Version     *string `json:"version,omitempty"`
@@ -237,9 +261,22 @@ type ToolchainSkippedInstallation struct {
 	Reason     string `json:"reason"`
 }
 
+// ToolchainProjectCandidate is one declared project-local environment or wrapper
+// candidate and its resolution or pending-trust state.
+type ToolchainProjectCandidate struct {
+	CandidateID string  `json:"candidateID"`
+	ProjectKind string  `json:"projectKind"`
+	Path        string  `json:"path"`
+	Home        string  `json:"home,omitempty"`
+	Executable  string  `json:"executable,omitempty"`
+	Version     *string `json:"version,omitempty"`
+	Reason      string  `json:"reason,omitempty"`
+}
+
 // ToolchainCandidates is what a settings page shows for one tool.
 type ToolchainCandidates struct {
 	Tool          string                         `json:"tool"`
+	Project       []ToolchainProjectCandidate    `json:"project"`
 	Shell         []ToolchainShellCandidate      `json:"shell"`
 	Installations []ToolchainInstallation        `json:"installations"`
 	Skipped       []ToolchainSkippedInstallation `json:"skipped"`
@@ -262,6 +299,7 @@ type ToolchainQuery struct {
 
 // ToolchainResolveRequest is one toolchains.resolve input.
 type ToolchainResolveRequest struct {
+	Global                  bool                          `json:"global,omitempty"`
 	Registry                json.RawMessage               `json:"registry"`
 	Tool                    string                        `json:"tool"`
 	Directory               string                        `json:"directory"`
@@ -329,13 +367,14 @@ type ToolchainResolutionTrace struct {
 
 // ToolchainResolution is the complete, deterministic resolution of one tool.
 type ToolchainResolution struct {
-	OperationID string                     `json:"operationID"`
-	Tool        string                     `json:"tool"`
-	Directory   string                     `json:"directory"`
-	Outcome     ToolchainOutcome           `json:"outcome"`
-	Trace       []ToolchainResolutionTrace `json:"trace"`
-	Unmet       []json.RawMessage          `json:"unmet"`
-	Conflicts   []json.RawMessage          `json:"conflicts"`
+	OperationID       string                      `json:"operationID"`
+	Tool              string                      `json:"tool"`
+	Directory         string                      `json:"directory"`
+	Outcome           ToolchainOutcome            `json:"outcome"`
+	ProjectCandidates []ToolchainProjectCandidate `json:"projectCandidates"`
+	Trace             []ToolchainResolutionTrace  `json:"trace"`
+	Unmet             []json.RawMessage           `json:"unmet"`
+	Conflicts         []json.RawMessage           `json:"conflicts"`
 }
 
 // ToolchainPin is one saved directory installation reference.
@@ -369,6 +408,7 @@ type toolchainOutcome struct {
 	Version     *ToolchainVersion       `json:"version"`
 	Preferences json.RawMessage         `json:"preferences"`
 	Edit        json.RawMessage         `json:"edit"`
+	View        *ToolchainSettingsView  `json:"view"`
 }
 
 func (o toolchainOutcome) failure(command string) error {
@@ -572,4 +612,107 @@ func (c *Client) EditToolchainPins(ctx context.Context, document json.RawMessage
 		return nil, newParseError(command, "toolchains.editPins returned no document", "")
 	}
 	return result.Edit.Document, nil
+}
+
+// ToolchainSettingsTool is one enabled tool's facts for the settings list.
+// Reason is the resolver's code when no installation applies; Terms are extra
+// searchable text such as versions and paths (at most 16).
+type ToolchainSettingsTool struct {
+	ID          string   `json:"id"`
+	DisplayName string   `json:"displayName"`
+	PluginID    string   `json:"pluginID"`
+	PluginName  string   `json:"pluginName,omitempty"`
+	Category    string   `json:"category,omitempty"`
+	Audience    string   `json:"audience,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+	Pinned      bool     `json:"pinned,omitempty"`
+	Changed     bool     `json:"changed,omitempty"`
+	Terms       []string `json:"terms,omitempty"`
+}
+
+// ToolchainSettingsQuery is what the user typed and chose above the list.
+// Filter is all, problems, pinned or changed; GroupBy is category, plugin or
+// none. Collapsed and Expanded hold the group keys the user folded or opened.
+type ToolchainSettingsQuery struct {
+	Text      string   `json:"text"`
+	Filter    string   `json:"filter"`
+	GroupBy   string   `json:"groupBy"`
+	Collapsed []string `json:"collapsed"`
+	Expanded  []string `json:"expanded"`
+}
+
+// ToolchainSettingsViewRequest asks Core for the settings list projection.
+type ToolchainSettingsViewRequest struct {
+	Tools      []ToolchainSettingsTool `json:"tools"`
+	Query      ToolchainSettingsQuery  `json:"query"`
+	IssueLimit int                     `json:"issueLimit,omitempty"`
+}
+
+// ToolchainSettingsRow is a group header (Kind "group") or a tool row (Kind
+// "tool", Index into the request's tools). Status is error, warning or ok.
+type ToolchainSettingsRow struct {
+	Kind      string `json:"kind"`
+	Key       string `json:"key,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Problems  int    `json:"problems,omitempty"`
+	Collapsed bool   `json:"collapsed,omitempty"`
+	Category  string `json:"category,omitempty"`
+	Audience  string `json:"audience,omitempty"`
+	PluginID  string `json:"pluginID,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Index     int    `json:"index"`
+	Status    string `json:"status,omitempty"`
+}
+
+// ToolchainSettingsIssue is one of the first problems over every tool. Group is the key of
+// the group the tool is listed under when the query groups.
+type ToolchainSettingsIssue struct {
+	Index  int    `json:"index"`
+	Status string `json:"status"`
+	Group  string `json:"group,omitempty"`
+}
+
+// ToolchainSettingsCounts always cover every tool, whatever the query.
+type ToolchainSettingsCounts struct {
+	Total    int `json:"total"`
+	Matched  int `json:"matched"`
+	Problems int `json:"problems"`
+	Errors   int `json:"errors"`
+	Warnings int `json:"warnings"`
+	Pinned   int `json:"pinned"`
+	Changed  int `json:"changed"`
+}
+
+// ToolchainSettingsView is Core's projection of the settings list: the rows to
+// show, the first problems and the counts.
+type ToolchainSettingsView struct {
+	Rows   []ToolchainSettingsRow   `json:"rows"`
+	Issues []ToolchainSettingsIssue `json:"issues"`
+	Counts ToolchainSettingsCounts  `json:"counts"`
+}
+
+// ToolchainSettingsViewOf classifies, filters, groups, folds and counts the
+// settings list. The host renders the rows and never re-sorts or classifies.
+func (c *Client) ToolchainSettingsViewOf(ctx context.Context, request ToolchainSettingsViewRequest) (ToolchainSettingsView, error) {
+	const command = "toolchains.settingsView"
+	if request.Tools == nil {
+		request.Tools = []ToolchainSettingsTool{}
+	}
+	if request.Query.Collapsed == nil {
+		request.Query.Collapsed = []string{}
+	}
+	if request.Query.Expanded == nil {
+		request.Query.Expanded = []string{}
+	}
+	var result toolchainOutcome
+	if err := c.Execute(ctx, command, request, &result); err != nil {
+		return ToolchainSettingsView{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return ToolchainSettingsView{}, err
+	}
+	if result.View == nil {
+		return ToolchainSettingsView{}, newParseError(command, "toolchains.settingsView returned no view", "")
+	}
+	return *result.View, nil
 }

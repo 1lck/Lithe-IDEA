@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"path/filepath"
+	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/app"
@@ -22,7 +23,8 @@ import (
 // belongs to the first workbench's plugin stack. The others open theirs without sweeping
 // interrupted installs or offering leftover processes (pluginservice.OpenAnother).
 //
-// Plugin web pages need the window's web host, which only the first workbench has.
+// The web host and its readiness belong to the window; every project uses the same host,
+// while plugin pages and editor previews keep their own project-scoped state and lifetime.
 
 // windowWake asks the window for a repaint through the invalidator the window was opened with.
 // Every workbench of the window holds the same one. The zero value, which a workbench made
@@ -43,16 +45,25 @@ type windowSessions struct {
 	list []*App
 	// active is the workbench the window shows.
 	active *App
+	// The pointer stays with the window when the active project tab changes.
+	graphPointer logGraphPointer
 	// retired are the workbenches whose tab closed. Run still waits for their work when the
 	// window closes.
 	retired []*App
 	// configs are the page configurations of the workbenches, made once for each.
 	configs map[*App]app.Config
+	// web is bound once to the native window. It outlives individual project tabs.
+	web app.WebHost
+	// webReady is set by that host on the window thread, also for tabs opened afterward.
+	webReady bool
 	// options make the workbench of a new tab.
 	options Options
 	// meter times the window thread for the status bar's frame readout (frame_meter.go). Every
 	// callback of the window starts in config, so that is where it is timed.
 	meter frameMeter
+	// geometry tracks the window's floating size and maximized state so the next window opens
+	// at the size the user left this one in (window_size.go).
+	geometry windowGeometryState
 }
 
 // Project tab metrics, as the earlier client drew them.
@@ -68,11 +79,20 @@ const (
 // newWindowSessions makes the sessions of the window whose first workbench is first.
 func newWindowSessions(first *App, options Options) *windowSessions {
 	options.OpenPath = ""
+	options.OpenFile = ""
+	// The first workbench alone takes handed launches; a tab's workbench has no inbox.
+	options.Launches = nil
 	options.first = first
-	return &windowSessions{
+	s := &windowSessions{
 		list: []*App{first}, active: first, configs: map[*App]app.Config{}, options: options,
-		meter: frameMeter{now: first.now},
+		meter:    frameMeter{now: first.now},
+		geometry: newWindowGeometryState(first.settings),
 	}
+	s.web.OnReady = func() {
+		s.webReady = true
+		s.active.invalidator.Invalidate()
+	}
+	return s
 }
 
 // config is the window's configuration. It takes the window's settings from the first
@@ -96,7 +116,15 @@ func (s *windowSessions) config() app.Config {
 		return nil
 	}
 	window.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
-		return timedEvent(meter, shown().OnPointer, event)
+		meter.begin(true)
+		defer meter.end()
+		active := s.active
+		// Observe motion within a list row without replacing Viva's row hit,
+		// which still owns selection, focus and the context menu.
+		repaint := active.trackLogGraphPointer(event)
+		result := s.of(active).OnPointer(event)
+		result.Repaint = result.Repaint || repaint
+		return result
 	}
 	window.OnKey = func(event gfx.KeyEvent) gfx.EventResult { return timedEvent(meter, shown().OnKey, event) }
 	window.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
@@ -154,8 +182,22 @@ func (s *windowSessions) config() app.Config {
 		// An automatic update check that came due while the window was in the background
 		// runs now.
 		if s.active != nil {
+			s.active.refreshRecent()
 			s.active.resumeUpdateCheck()
+			s.active.resumePluginAutoUpdates()
+			// Sessions a CLI wrote in a terminal meanwhile reach the usage views.
+			s.active.resumeAgentRecordSync()
 		}
+	}
+	window.OnFrameChange = func(frame gfx.Rect) {
+		meter.begin(true)
+		defer meter.end()
+		s.geometry.framed(frame)
+	}
+	window.OnMaximize = func(maximized bool) {
+		meter.begin(true)
+		defer meter.end()
+		s.geometry.setMaximized(maximized)
 	}
 	window.OnFullscreen = func(fullscreen bool) {
 		meter.begin(true)
@@ -170,6 +212,7 @@ func (s *windowSessions) config() app.Config {
 		s.closeAll(allow)
 	}
 	window.OnClosed = func() {
+		s.saveWindowGeometry()
 		for _, a := range s.list {
 			if closed := s.of(a).OnClosed; closed != nil {
 				closed()
@@ -177,6 +220,9 @@ func (s *windowSessions) config() app.Config {
 		}
 		if logs := s.list[0].logs; logs != nil {
 			logs.Close()
+		}
+		if ai := s.list[0].aiWindow; ai != nil {
+			ai.Close()
 		}
 	}
 	return window
@@ -216,7 +262,8 @@ func (s *windowSessions) showing(path string) *App {
 		return nil
 	}
 	for _, a := range s.list {
-		if a.project != nil && sameProjectRoot(path, a.project.root) {
+		// An editor-only tab's root is only the folder of its file, not a project open there.
+		if a.project != nil && !a.project.standalone && sameProjectRoot(path, a.project.root) {
 			return a
 		}
 	}
@@ -240,13 +287,35 @@ func (s *windowSessions) activate(a *App) {
 }
 
 // openTab opens path in a new workbench of the window, in a tab after the others, and shows it.
-func (s *windowSessions) openTab(path string) {
+func (s *windowSessions) openTab(path string) { s.openTabWith(path, nil) }
+
+// openTabWith opens path in a new tab as openTab does; prepare, when not nil, runs on the new
+// workbench before its project opens, so what it sets is there when the project is.
+func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	a := New(s.options)
 	s.list = append(s.list, a)
 	s.activate(a)
 	a.reloadPluginLanguages()
 	a.loadGitHubAccount()
+	if prepare != nil {
+		prepare(a)
+	}
 	a.openProjectHere(path)
+}
+
+// openRemoteTab opens the remote workspace target in a new workbench of the window, in a tab after
+// the others, and shows it. from is the workbench whose Remote Development window connected it:
+// every tab shares the kernel, so the new tab takes over the session from opened, and what tests
+// replaced in from.
+func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
+	a := New(s.options)
+	a.remoteBundle, a.remoteAnchor, a.remoteAfter = from.remoteBundle, from.remoteAnchor, from.remoteAfter
+	a.remoteSecretStore = from.remoteSecretStore
+	s.list = append(s.list, a)
+	s.activate(a)
+	a.reloadPluginLanguages()
+	a.loadGitHubAccount()
+	a.openRemoteProject(target)
 }
 
 // leave takes workbench a out of the strip once its project has closed, when the window has
@@ -274,7 +343,7 @@ func (s *windowSessions) leave(a *App) {
 	a.stopWatchingDiagnostics()
 	a.closeClone()
 	a.closeNewProject()
-	a.settingsWindow.Close()
+	a.closeSettingsWindow()
 	if a.root != nil {
 		a.root.Close()
 	}
@@ -289,7 +358,10 @@ func (s *windowSessions) closeAll(allow func()) {
 	a := s.active
 	a.requestCloseProject(func() {
 		if len(s.list) < 2 {
-			allow()
+			// Closing the settings window can itself enqueue its final size.
+			a.closeSettingsWindow()
+			s.saveWindowGeometry()
+			a.flushSettings(settingsFlushTimeout, allow)
 			return
 		}
 		s.leave(a)
@@ -332,7 +404,13 @@ func (a *App) projectTab(c ui.C, tab *App, i, size int) {
 		return
 	}
 	shown := tab == a.sessions.active
-	k := c.Key(p.root)
+	key := p.root
+	if p.standalone {
+		// An editor-only tab's root is only the folder of its file, which a project tab or
+		// another editor-only tab can share; its place in the strip is its own.
+		key = "document:" + strconv.Itoa(i)
+	}
+	k := c.Key(key)
 	chip := ui.Row(k).Height(projectTabHeight).MinWidth(projectTabMinWidth).MaxWidth(projectTabMaxWidth).Shrink(0).
 		Items(ui.Center).Gap(7).PadSides(0, 3, 0, 12).Radius(a.theme.Metrics.RadiusItem()).
 		HitWith(ui.ID(k), p.name, gfx.HitOptions{
@@ -347,17 +425,17 @@ func (a *App) projectTab(c ui.C, tab *App, i, size int) {
 	}
 	var closeButton ui.Box
 	chip.Children(func() {
-		ui.Icon(k, icons.Folder).Size(projectTabIcon, projectTabIcon).Shrink(0).Color(a.colors.Subtle)
-		name := ui.Text(k, p.name).Ellipsis().Shrink(0)
+		ui.Icon(c, icons.Folder).Size(projectTabIcon, projectTabIcon).Shrink(0).Color(a.colors.Subtle)
+		name := ui.Text(c, p.name).Ellipsis().Shrink(0)
 		if shown {
 			name.Color(a.colors.Text)
 		} else {
 			name.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 		}
 		if d := p.selectedDocument(p.terms.bench.FocusedGroup); d != nil && d.path != "" {
-			ui.Text(k.Part("file"), "· "+filepath.Base(d.path)).Color(a.colors.Subtle).Ellipsis()
+			ui.Text(c, "· "+filepath.Base(d.path)).Color(a.colors.Subtle).Ellipsis()
 		}
-		ui.Spacer(k)
+		ui.Spacer(c)
 		cc := k.Part("close")
 		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 			Radius(a.theme.Metrics.RadiusItem()).

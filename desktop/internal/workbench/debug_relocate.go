@@ -17,7 +17,7 @@ import (
 func (a *App) relocateDocumentBreakpoints(p *project, d *document, edit editorview.Edit) {
 	before := d.breakpointText
 	d.breakpointText = d.view.TextSnapshot()
-	if p == nil || a.project != p || d.path == "" || len(p.debug.breakpoints[d.path]) == 0 || before.Len() == 0 {
+	if p == nil || a.project != p || d.path == "" || d.large || len(p.debug.breakpoints[d.path]) == 0 || before.Len() == 0 {
 		return
 	}
 	startLine, endLine := edit.StartLine, edit.EndLine

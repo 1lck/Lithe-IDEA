@@ -2,6 +2,7 @@ package settingswindow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 // primaryModifier is the platform's command key.
@@ -28,6 +30,38 @@ func stopsWithin(t *testing.T, stopped <-chan struct{}, what string) {
 	case <-stopped:
 	case <-time.After(5 * time.Second):
 		t.Fatalf("%s did not stop", what)
+	}
+}
+
+// Plugin auto-update is opt-in. The settings gear must expose both states
+// without opening a download or requiring any installed plugin.
+func TestMarketplaceAutoUpdateMenuToggle(t *testing.T) {
+	var changed []bool
+	w := newWindow(NewController(Options{
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{}, nil
+		},
+		SetAutoUpdatePlugins: func(enabled bool) {
+			changed = append(changed, enabled)
+		},
+	}), Values{})
+	w.sess.page = pagePlugins
+	w.pluginTab = pluginTabMarketplace
+	d := openWindow(t, w)
+	words := func(key string) string { return i18n.Shared(i18n.English, key) }
+	d.click(words("desktop.pluginSettings.title"))
+	d.pump()
+	d.click(words("desktop.marketplace.enableAutoUpdates"))
+	d.pump()
+	if !w.sess.values.AutoUpdatePlugins || len(changed) != 1 || !changed[0] {
+		t.Fatalf("enabling auto-update: value=%v callbacks=%v", w.sess.values.AutoUpdatePlugins, changed)
+	}
+	d.click(words("desktop.pluginSettings.title"))
+	d.pump()
+	d.click(words("desktop.marketplace.disableAutoUpdates"))
+	d.pump()
+	if w.sess.values.AutoUpdatePlugins || len(changed) != 2 || changed[1] {
+		t.Fatalf("disabling auto-update: value=%v callbacks=%v", w.sess.values.AutoUpdatePlugins, changed)
 	}
 }
 
@@ -196,6 +230,42 @@ func TestMarketplaceWindowLoadsAndVirtualizes(t *testing.T) {
 	}
 	if hit, ok := d.pluginRows()[2]; !ok || !hit.Selected {
 		t.Fatal("selection was lost after scrolling away and back")
+	}
+}
+
+// ScrollTo must apply in the same frame that requests it; the former Viva
+// List bug could leave all requested rows beyond the old viewport until a
+// pointer move caused another paint (#1820).
+func TestMarketplaceScrollToTopPaintsTheFirstRowImmediately(t *testing.T) {
+	plugins := make([]core.MarketplacePlugin, 120)
+	for i := range plugins {
+		plugins[i] = core.MarketplacePlugin{
+			ID: fmt.Sprintf("plugin-%03d", i), Name: fmt.Sprintf("Plugin %d", i),
+			LatestVersion: "1.0",
+		}
+	}
+	w := newWindow(NewController(Options{
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: plugins}}, nil
+		},
+	}), Values{})
+	w.sess.page = pagePlugins
+	w.pluginTab = pluginTabMarketplace
+	d := openWindow(t, w)
+	d.until("the catalog", func() bool { return w.market.status == marketReady })
+	start := d.pluginRows()[1]
+	x, y := start.Bounds.X+start.Bounds.Width/2, start.Bounds.Y+start.Bounds.Height/2
+	if err := d.driver.Scroll(gfx.ScrollEvent{X: x, Y: y, DeltaY: 2000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, visible := d.pluginRows()[0]; visible {
+		t.Fatal("scrolling did not leave the initial viewport")
+	}
+	w.market.list.ScrollTo(0, ui.ListStart)
+	w.inv.Invalidate()
+	d.pump()
+	if row, ok := d.pluginRows()[0]; !ok || row.Bounds.Height <= 0 {
+		t.Fatal("scroll-to-top did not paint the first row on the requested frame")
 	}
 }
 
@@ -368,5 +438,72 @@ func TestMarketplaceDividerDragResizeAndRestore(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMarketplaceShowsFailureError(t *testing.T) {
+	t.Run("single source failure", func(t *testing.T) {
+		const reason = "dial tcp 192.0.2.1:443: i/o timeout"
+		w := newWindow(NewController(Options{
+			Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+				return marketplace.Snapshot{}, errors.New(reason)
+			},
+		}), Values{})
+		w.sess.page = pagePlugins
+		w.pluginTab = pluginTabMarketplace
+		d := openWindow(t, w)
+		d.until("marketplace failure", func() bool { return w.market.status == marketFailed })
+		if !d.textContaining(i18n.Shared(i18n.English, "native.pluginMarketplaceIsNotAvailable")) {
+			t.Fatal("unavailable heading missing")
+		}
+		if !d.textContaining(reason) {
+			t.Fatalf("failure reason %q was hidden from the marketplace view", reason)
+		}
+	})
+
+	t.Run("partial aggregate failure", func(t *testing.T) {
+		const reason = "network is unreachable"
+		w := newWindow(NewController(Options{
+			Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+				return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: "community", Name: "Community"}}}}, nil
+			},
+			MarketplaceOfficial: func(context.Context) (marketplace.Snapshot, error) {
+				return marketplace.Snapshot{}, errors.New(reason)
+			},
+		}), Values{})
+		w.sess.page = pagePlugins
+		w.pluginTab = pluginTabMarketplace
+		w.market.chooseSource(w.market.aggregateSource())
+		d := openWindow(t, w)
+		d.until("aggregate index", func() bool { return w.market.status == marketReady })
+		if !d.textContaining(i18n.Shared(i18n.English, "desktop.marketplace.officialSource")) {
+			t.Fatal("official source label missing from aggregate failure notice")
+		}
+		if !d.textContaining(reason) {
+			t.Fatalf("partial failure reason %q was hidden from the marketplace view", reason)
+		}
+	})
+}
+
+func TestOpenMarketplaceWithoutSearch(t *testing.T) {
+	query := ""
+	w := newWindow(NewController(Options{
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{}, nil
+		},
+	}), Values{MarketplaceQuery: &query})
+	w.sess.show(pagePlugins)
+	d := openWindow(t, w)
+	if w.pluginTab != pluginTabMarketplace || w.marketQuery != "" {
+		t.Fatalf("opened plugins tab = %v, query = %q, want unfiltered Marketplace", w.pluginTab, w.marketQuery)
+	}
+
+	w.pluginTab = pluginTabInstalled
+	w.marketQuery = "previous query"
+	w.requestQuery("")
+	w.requestPage(pagePlugins)
+	d.pump()
+	if w.pluginTab != pluginTabMarketplace || w.marketQuery != "" {
+		t.Fatalf("reopened plugins tab = %v, query = %q, want unfiltered Marketplace", w.pluginTab, w.marketQuery)
 	}
 }

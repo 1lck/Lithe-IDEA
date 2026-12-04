@@ -1,0 +1,819 @@
+package aiwindow
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/chart"
+)
+
+const (
+	// chartHeight is the height of the chart of the Overview, with its scale.
+	chartHeight = 236
+	// breakdownWideWidth is the width of the page from which the list of groups stands beside the
+	// chart; under it the list is under the chart.
+	breakdownWideWidth = 860
+	// breakdownListWidth is the width of the list beside the chart.
+	breakdownListWidth = 272
+	// denseDots is the most points of a line that are marked with a dot.
+	denseDots = 40
+)
+
+// overviewView is what the Overview keeps between two paints: the chart's series laid out for the
+// answer shown, the metric, the language and the appearance, with the charts' own hover state, and
+// whether the list shows every group.
+type overviewView struct {
+	key   chartKey
+	built bool
+	// version identifies the laid-out series, so the charts draw their labels afresh.
+	version uint32
+	bar     chart.BarChartView
+	area    chart.AreaChartView
+	series  []components.ChartSeries
+	x       []float32
+	values  [][]float32
+	// The formats of the scale, the dates and the tooltip's values.
+	xFormat, yFormat, valueFormat func(dst []byte, v float32) []byte
+	// expanded says the list shows every group, not the first few with the rest folded into one.
+	expanded bool
+	// clicks turns a click on a bar or a point of the chart into the narrowing of the page to it.
+	clicks barClicks
+	// strip is the bars over the Requests tab's table.
+	strip stripView
+	// heat is the activity calendar's squares laid out for the answer shown.
+	heat heatView
+}
+
+// chartKey is what the chart's series depend on. line is in it because the top of the scale, which
+// the cost's decimals follow, is the tallest stack for bars and the highest point for lines.
+type chartKey struct {
+	answer uint32
+	lang   i18n.Language
+	dark   bool
+	metric usageMetric
+	line   bool
+	// excludeCache says the tokens are counted without the cache's.
+	excludeCache bool
+}
+
+// overviewTab sums the period: the agents' allowance, the cards of totals, the chart of how the
+// metric moved and the list of the groups it divides into, under the filters.
+func (w *window) overviewTab(c ui.C) {
+	u := &w.model.usage
+	o := &u.overview
+	w.filterBar(c.Part("filters"))
+	if o.err != "" {
+		w.errorBanner(c.Part("error"), o.err, w.model.loadOverview)
+	}
+	if !o.answered {
+		if o.err == "" {
+			w.skeleton(c, 4, 64)
+		}
+		return
+	}
+	w.limitCards(c, o.limits)
+	if o.calls == 0 {
+		title, text := i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyText")
+		var action func()
+		if !u.filter.none() || u.focus != nil {
+			title, text = i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredText")
+			action = func() {
+				if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), gfx.Icon{}, buttonAction, false) {
+					c.After(w.model.clearNarrowing)
+				}
+			}
+		}
+		w.empty(c, title, text, action)
+		return
+	}
+	w.statCards(c.Part("cards"), o)
+	w.breakdownSection(c.Part("breakdown"), o)
+	w.heatCard(c.Part("heat"), &u.heat)
+	w.rankCards(c.Part("ranks"), o)
+	w.perSessionCard(c.Part("perSession"), o)
+}
+
+// breakdownSection is the chart of the metric and the groups it divides into. The groups are a narrow
+// list of cards beside the chart, or a table of their figures under it, as the choice over the list
+// says; the speeds of the models stand beside or under the groups either way.
+func (w *window) breakdownSection(c ui.C, o *overviewModel) {
+	wide := c.AtLeast(ui.Width(breakdownWideWidth))
+	table := w.model.usage.breakdown == breakdownTable
+	ui.Container(c).FillWidth().Children(func() {
+		switch {
+		case table && wide:
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				w.trendCard(c.Part("trend"), o, false)
+				ui.Row(c.Part("table")).FillWidth().Gap(10).Items(ui.Start).Children(func() {
+					w.breakdownTable(c.Part("list"), o, true)
+					if o.speedsOK {
+						ui.Column(c.Part("side")).Width(breakdownListWidth).Shrink(0).Children(func() {
+							w.speedCard(c.Part("speeds"), o)
+						})
+					}
+				})
+			})
+		case table:
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				w.trendCard(c.Part("trend"), o, false)
+				w.breakdownTable(c.Part("list"), o, false)
+				w.speedCard(c.Part("speeds"), o)
+			})
+		case wide:
+			ui.Row(c).FillWidth().Gap(10).Items(ui.Start).Children(func() {
+				w.trendCard(c.Part("trend"), o, true)
+				ui.Column(c.Part("side")).Width(breakdownListWidth).Shrink(0).Gap(10).Children(func() {
+					w.breakdownCard(c.Part("list"), o)
+					w.speedCard(c.Part("speeds"), o)
+				})
+			})
+		default:
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				w.trendCard(c.Part("trend"), o, false)
+				w.breakdownCard(c.Part("list"), o)
+				w.speedCard(c.Part("speeds"), o)
+			})
+		}
+	})
+}
+
+// kpi is a tile of totals: what it counts, the number and a line under it.
+type kpi struct {
+	label, value, sub string
+	// alert colors the number red: failures.
+	alert bool
+}
+
+// statCard is one card of the row of totals: what it counts, the number, an optional bar of a
+// share, and a line under it. subAlert reddens that line, subWarn makes it amber.
+type statCard struct {
+	label, value, sub string
+	bar               float64
+	hasBar            bool
+	subAlert, subWarn bool
+}
+
+// samples says how many requests a speed or first-token figure was measured over; one request
+// reads in the singular.
+func (w *window) samples(n uint64) string {
+	if n == 1 {
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.cardSamplesOne")
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardSamples", map[string]string{"count": count(n)})
+}
+
+// cacheCard is the card of how much of the prompt the cache served. The rate is Core's: it is over
+// the requests that report their cache counts. Dividing the sums of the whole period would count
+// the prompts of the requests that report none as misses.
+func (w *window) cacheCard(o *overviewModel) statCard {
+	card := statCard{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cardCacheHit"), value: "—",
+		sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.noCache"),
+	}
+	if rate := o.total.CacheHitRate; rate != nil {
+		card.value, card.bar, card.hasBar = percent(*rate), *rate, true
+		card.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardCacheRead", map[string]string{"count": compact(o.totals.cacheRead)})
+	}
+	return card
+}
+
+// statCardColumns is how many cards a row of the cards over the chart holds.
+const statCardColumns = 4
+
+// tokensCard is the card of the tokens, counted as the page counts them: with the cache's, or
+// without, then the input is the part of the prompt that was not cached.
+func (w *window) tokensCard(o *overviewModel) statCard {
+	t := o.totals
+	card := statCard{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens")}
+	if w.model.usage.excludeCache {
+		card.value = compact(t.uncached())
+		card.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.inOut", map[string]string{"input": compact(t.input), "output": compact(t.output)})
+		return card
+	}
+	card.value = compact(t.total())
+	card.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.inOut", map[string]string{"input": compact(t.prompt()), "output": compact(t.output)})
+	return card
+}
+
+// costCard is the card of the cost of the requests that have a price, and how many have none: those
+// are left out of it, so a total that counts fewer requests than the page says so.
+func (w *window) costCard(o *overviewModel) statCard {
+	card := statCard{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), value: "—",
+		sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.cardCostBasis"),
+	}
+	if o.priced {
+		card.value = usd(o.cost)
+	}
+	if o.unpriced > 0 {
+		card.sub, card.subWarn = w.unpricedLine(o.unpriced), true
+	}
+	return card
+}
+
+// unpricedLine says how many requests have no price.
+func (w *window) unpricedLine(n uint64) string {
+	if n == 1 {
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.cardUnpricedOne")
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardUnpriced", map[string]string{"count": count(n)})
+}
+
+// reasoningCard is the card of the tokens the models spent reasoning, which Core counts within the
+// output. It is only there when some request reports them.
+func (w *window) reasoningCard(o *overviewModel) (statCard, bool) {
+	reasoning := o.totals.reasoning
+	if reasoning == 0 {
+		return statCard{}, false
+	}
+	card := statCard{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.reasoning"), value: compact(reasoning)}
+	if output := o.totals.output; output > 0 {
+		share := min(float64(reasoning)/float64(output), 1)
+		card.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardReasoningSub", map[string]string{"rate": percent(share)})
+	}
+	return card, true
+}
+
+// statCards are the cards over the chart, four to a row: the tokens, how much of the prompt the
+// cache served, the requests and how many of them succeeded, the cost and the requests without a
+// price, the speed and the first-token time of the requests that report them, the reasoning tokens
+// when some request reports them, and the tool calls the responses asked for when some agent records
+// them. The requests' card counts the cancelled ones apart when there are some.
+func (w *window) statCards(c ui.C, o *overviewModel) {
+	p := &w.pal
+	total := o.total
+	cards := make([]statCard, 0, 2*statCardColumns)
+	cards = append(cards, w.tokensCard(o), w.cacheCard(o))
+	// A cancelled request is neither a failed nor a successful one.
+	cancelled := total.CancelledCalls
+	succeeded := o.calls - min(o.failed+cancelled, o.calls)
+	success := "—"
+	if o.calls > 0 {
+		success = percent(float64(succeeded) / float64(o.calls))
+	}
+	requests := statCard{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.requests"), value: count(o.calls),
+		sub:      i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardRequestsSub", map[string]string{"failed": count(o.failed), "rate": success}),
+		subAlert: o.failed > 0,
+	}
+	if cancelled > 0 {
+		requests.sub = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardRequestsSubCancelled",
+			map[string]string{"failed": count(o.failed), "cancelled": count(cancelled), "rate": success})
+	}
+	cards = append(cards, requests)
+	cards = append(cards, w.costCard(o))
+	speed := statCard{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.metricSpeed"), value: "—",
+		sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.cardNoData"),
+	}
+	if s := total.Speed; s != nil && s.Calls > 0 {
+		speed.value = w.speed(s.MedianTokensPerSecond, s.LowerBound)
+		speed.sub = w.samples(s.Calls)
+	}
+	cards = append(cards, speed)
+	first := statCard{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.metricFirstToken"), value: "—",
+		sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.cardNoData"),
+	}
+	if f := total.FirstToken; f != nil && f.Calls > 0 {
+		first.value = w.duration(uint64(max(f.AverageMs, 0)))
+		first.sub = w.samples(f.Calls)
+	}
+	cards = append(cards, first)
+	if card, ok := w.reasoningCard(o); ok {
+		cards = append(cards, card)
+	}
+	if uses := total.ToolUses; uses > 0 {
+		cards = append(cards, statCard{
+			label: i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUses"), value: count(uses),
+			sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUsesSub"),
+		})
+	}
+	ui.Column(c).FillWidth().Gap(8).Children(func() {
+		for start := 0; start < len(cards); start += statCardColumns {
+			row := cards[start:min(start+statCardColumns, len(cards))]
+			ui.Row(c.KeyInt(start)).FillWidth().Gap(8).Children(func() {
+				for i, card := range row {
+					ui.Column(c.KeyInt(start+i)).Grow(1).Basis(0).MinWidth(0).PadSides(11, 13, 11, 13).Gap(3).
+						Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+						ui.Text(c, strings.ToUpper(card.label)).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis()
+						ui.Text(c, card.value).FontSize(20).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis()
+						if card.hasBar {
+							w.shareBar(c.Part("bar"), card.bar, p.green, 4)
+						}
+						sub := p.muted
+						switch {
+						case card.subAlert:
+							sub = p.red
+						case card.subWarn:
+							sub = p.amber
+						}
+						ui.Text(c, card.sub).FontSize(11).Color(sub).Ellipsis()
+					})
+				}
+				// A row that is not full keeps the width of its cards.
+				for i := len(row); i < statCardColumns; i++ {
+					ui.Row(c.KeyInt(start + i)).Grow(1).Basis(0).MinWidth(0)
+				}
+			})
+		}
+	})
+}
+
+// metricName is the name of a metric of the chart.
+func (w *window) metricName(metric usageMetric) string {
+	switch metric {
+	case metricCost:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.cost")
+	case metricRequests:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.requests")
+	case metricSpeed:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.metricSpeed")
+	case metricFirstToken:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.metricFirstToken")
+	}
+	return i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens")
+}
+
+// splitName is the name of a dimension the usage is divided by.
+func (w *window) splitName(split usageSplit) string {
+	switch split {
+	case splitModelProvider:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.splitModelProvider")
+	case splitProvider:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.filterProvider")
+	case splitAgent:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAgent")
+	}
+	return i18n.Shared(w.lang, "desktop.aiWindow.usage.filterModel")
+}
+
+// groupName is the name of a group of the chart and the list: the model, the provider, both, or
+// the agent, by what the usage is divided by.
+func (w *window) groupName(key agents.GroupKey, split usageSplit) string {
+	model := key.Model
+	if model == "" {
+		model = i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
+	}
+	provider := key.Provider
+	if provider == "" {
+		provider = i18n.Shared(w.lang, "desktop.aiWindow.usage.noProvider")
+	}
+	switch split {
+	case splitAgent:
+		return w.agentName(key.Agent)
+	case splitProvider:
+		return provider
+	case splitModelProvider:
+		if key.Provider == "" {
+			return model
+		}
+		return model + " · " + provider
+	}
+	return model
+}
+
+// groupColor is the color of the i-th group of the chart and the list: one of the palette's, and
+// the last of them for every group past maxGroupColors, where the others are folded together.
+func (w *window) groupColor(i int) gfx.Color {
+	if i < maxGroupColors {
+		return w.pal.series(i)
+	}
+	return w.pal.chart[len(w.pal.chart)-1]
+}
+
+// plotted is what a group of a bar counts for the metric. A bar of a metric that adds up counts
+// nothing as zero; for one that does not, nothing is a gap, which is NaN.
+func plotted(metric usageMetric, s agents.Summary) float32 { return plottedOn(metric, s, false) }
+
+// plottedOn is plotted with the tokens counted without the cache's when excludeCache says so.
+func plottedOn(metric usageMetric, s agents.Summary, excludeCache bool) float32 {
+	value, ok := metric.valueOn(s, excludeCache)
+	if !ok {
+		if metric.additive() {
+			return 0
+		}
+		return float32(math.NaN())
+	}
+	return float32(value)
+}
+
+// granularityName says what a bar of the chart is: an hour, a day or a week.
+func (w *window) granularityName(o *overviewModel) string {
+	switch {
+	case o.hourly:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.granularityHour")
+	case len(o.slots) > 0 && o.slots[0].week:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.granularityWeek")
+	}
+	return i18n.Shared(w.lang, "desktop.aiWindow.usage.granularityDay")
+}
+
+// build lays the chart's series out for the answer and the metric: the first groups each as a
+// series of their own and the rest folded into one, a value for every bar.
+func (v *overviewView) build(w *window, o *overviewModel, metric usageMetric, line, excludeCache bool) {
+	top := o.groups[:min(len(o.groups), maxGroupColors)]
+	rest := o.groups[len(top):]
+	n := len(top)
+	if len(rest) > 0 {
+		n++
+	}
+	v.series, v.x = v.series[:0], v.x[:0]
+	for len(v.values) < n {
+		v.values = append(v.values, nil)
+	}
+	v.values = v.values[:n]
+	for i := range v.values {
+		v.values[i] = v.values[i][:0]
+	}
+	for i, group := range top {
+		v.series = append(v.series, components.ChartSeries{
+			Key: "g" + strconv.Itoa(i), Label: w.groupName(group.key, o.split), Color: w.groupColor(i),
+		})
+	}
+	if len(rest) > 0 {
+		v.series = append(v.series, components.ChartSeries{
+			Key: "other", Label: i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.otherGroups", map[string]string{"count": strconv.Itoa(len(rest))}),
+			Color: w.groupColor(maxGroupColors),
+		})
+	}
+	for _, s := range o.slots {
+		v.x = append(v.x, s.x)
+		for i, group := range top {
+			v.values[i] = append(v.values[i], plottedOn(metric, s.groups[group.id], excludeCache))
+		}
+		if len(rest) > 0 {
+			var merged agents.Summary
+			for _, group := range rest {
+				if row, ok := s.groups[group.id]; ok {
+					addSummary(&merged, row)
+				}
+			}
+			v.values[len(top)] = append(v.values[len(top)], plottedOn(metric, merged, excludeCache))
+		}
+	}
+	v.setFormats(w, o, metric, scaleTop(v.values, metric.additive() && !line))
+	v.version++
+	v.built = true
+}
+
+// scaleTop is the largest value the chart's scale has to reach: the tallest stack when the series
+// stack, and the highest point otherwise. A gap (NaN) counts for nothing.
+func scaleTop(values [][]float32, stacked bool) float64 {
+	var top float64
+	if len(values) == 0 {
+		return 0
+	}
+	for slot := range values[0] {
+		var sum float64
+		for _, series := range values {
+			if slot >= len(series) || math.IsNaN(float64(series[slot])) {
+				continue
+			}
+			if stacked {
+				sum += float64(series[slot])
+			} else {
+				top = max(top, float64(series[slot]))
+			}
+		}
+		top = max(top, sum)
+	}
+	return top
+}
+
+// costDecimals is how many decimals every tick of a cost scale reaching top is written with, so
+// they all have as many. The scale ticks at 1, 2 or 5 of a power of ten and no finer than a tenth
+// of its reach: from 20 dollars on that is whole dollars, and under it the cents, with one more
+// decimal for each power of ten the finest tick can fall below a cent.
+func costDecimals(top float64) int {
+	if top >= 20 {
+		return 0
+	}
+	if top <= 0 {
+		return 2
+	}
+	return min(max(2, -int(math.Floor(math.Log10(top/10)))), 6)
+}
+
+// setFormats chooses how the scale, the dates and the tooltip's values are written. top is the
+// largest value the scale reaches.
+func (v *overviewView) setFormats(w *window, o *overviewModel, metric usageMetric, top float64) {
+	whole := func(dst []byte, x float32) []byte { return append(dst, count(uint64(max(x, 0)))...) }
+	short := func(dst []byte, x float32) []byte { return append(dst, compact(uint64(max(x, 0)))...) }
+	switch metric {
+	case metricCost:
+		decimals := costDecimals(top)
+		v.yFormat = func(dst []byte, x float32) []byte {
+			return strconv.AppendFloat(append(dst, '$'), float64(max(x, 0)), 'f', decimals, 32)
+		}
+		v.valueFormat = func(dst []byte, x float32) []byte { return append(dst, usd(float64(max(x, 0)))...) }
+	case metricRequests:
+		v.yFormat, v.valueFormat = short, whole
+	case metricSpeed:
+		v.yFormat = func(dst []byte, x float32) []byte { return append(dst, figures(float64(max(x, 0)))...) }
+		v.valueFormat = func(dst []byte, x float32) []byte { return append(dst, w.speed(float64(max(x, 0)), false)...) }
+	case metricFirstToken:
+		duration := func(dst []byte, x float32) []byte { return append(dst, w.duration(uint64(max(x, 0)))...) }
+		v.yFormat, v.valueFormat = duration, duration
+	default:
+		v.yFormat, v.valueFormat = short, whole
+	}
+	switch {
+	case o.hourly && len(o.slots) > 24:
+		v.xFormat = func(dst []byte, hours float32) []byte {
+			return time.Unix(int64(hours)*3600, 0).UTC().AppendFormat(dst, "01-02 15:04")
+		}
+	case o.hourly:
+		v.xFormat = func(dst []byte, hours float32) []byte {
+			return time.Unix(int64(hours)*3600, 0).UTC().AppendFormat(dst, "15:04")
+		}
+	default:
+		v.xFormat = appendDate
+	}
+}
+
+// appendDate writes the date of a bar, given as days since 1970, as month and day.
+func appendDate(dst []byte, days float32) []byte {
+	return time.Unix(int64(days)*86400, 0).UTC().AppendFormat(dst, "01-02")
+}
+
+// trendCard is the chart of the metric over the period: the metric, bars or lines and the
+// dimension it is divided by chosen above it, a bar for each hour, day or week, a color for each
+// group.
+func (w *window) trendCard(c ui.C, o *overviewModel, wide bool) {
+	p := &w.pal
+	u := &w.model.usage
+	v := &w.overview
+	key := chartKey{answer: o.version, lang: w.lang, dark: p.dark, metric: u.metric, line: u.line, excludeCache: u.excludeCache}
+	if !v.built || v.key != key {
+		v.key = key
+		v.build(w, o, u.metric, u.line, u.excludeCache)
+	}
+	if v.bar.OnPointer == nil {
+		pick := func(index int) {
+			if slots := w.model.usage.overview.slots; index < len(slots) {
+				picked := slots[index]
+				w.model.post(func() { w.model.toggleFocus(picked) })
+			}
+		}
+		v.bar.OnPointer = v.clicks.handler(&v.bar.State, pick)
+		v.area.OnPointer = v.clicks.handler(&v.area.State, pick)
+	}
+	card := ui.Column(c).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12)
+	if wide {
+		card = card.Grow(1).Basis(0).MinWidth(0)
+	} else {
+		card = card.FillWidth()
+	}
+	card.Children(func() {
+		ui.Row(c.Part("metrics")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			metrics := []segment{
+				{label: w.metricName(metricTokens)},
+				{label: w.metricName(metricCost)},
+				{label: w.metricName(metricRequests)},
+				{label: w.metricName(metricSpeed)},
+				{label: w.metricName(metricFirstToken)},
+			}
+			if i, ok := w.segmented(c.Part("metric"), metrics, int(u.metric)); ok {
+				c.After(func() { u.metric = usageMetric(i) })
+			}
+			ui.Spacer(c)
+			ui.Text(c, w.granularityName(o)).FontSize(11.5).Color(p.muted).Shrink(0)
+			w.infoButton(c.Part("barHint"), i18n.Shared(w.lang, "desktop.aiWindow.usage.barHint"))
+			shapes := []segment{
+				{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.shapeBar")},
+				{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.shapeLine")},
+			}
+			chosen := 0
+			if u.line {
+				chosen = 1
+			}
+			if i, ok := w.segmented(c.Part("shape"), shapes, chosen); ok {
+				c.After(func() { u.line = i == 1 })
+			}
+		})
+		ui.Row(c.Part("splits")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.splitBy")).FontSize(11.5).Color(p.muted).Shrink(0)
+			splits := []segment{
+				{label: w.splitName(splitModel)},
+				{label: w.splitName(splitModelProvider)},
+				{label: w.splitName(splitProvider)},
+				{label: w.splitName(splitAgent)},
+			}
+			if i, ok := w.segmented(c.Part("split"), splits, int(o.split)); ok {
+				c.After(func() { w.model.setSplit(usageSplit(i)) })
+			}
+		})
+		w.plot(c, o, u.metric, u.line)
+	})
+}
+
+// plot draws the chart: stacked bars when the metric adds up and bars side by side when it does
+// not, or a line for each group.
+func (w *window) plot(c ui.C, o *overviewModel, metric usageMetric, line bool) {
+	v := &w.overview
+	if len(v.x) == 0 {
+		return
+	}
+	// The name tells the chart from the metric's own tab, which has the metric's name too.
+	label := w.metricName(metric) + " · " + w.granularityName(o)
+	xAxis := components.ChartAxis{Format: v.xFormat}
+	yAxis := components.ChartAxis{Format: v.yFormat}
+	if line {
+		v.area.Chart = components.AreaChart{
+			Series: v.series, X: v.x, Values: v.values, Fill: components.ChartFillNone, Dots: len(v.x) <= denseDots,
+			XAxis: xAxis, YAxis: yAxis, Grid: components.ChartGridHorizontal, ValueFormat: v.valueFormat,
+			Label: label, Version: v.version,
+		}
+		chart.View(c.Part("line"), label, &v.area).Height(chartHeight)
+		return
+	}
+	stack := components.ChartStackNone
+	if metric.additive() {
+		stack = components.ChartStackStacked
+	}
+	v.bar.Chart = components.BarChart{
+		Series: v.series, X: v.x, Values: v.values, Stack: stack, Radius: 3,
+		XAxis: xAxis, YAxis: yAxis, Grid: components.ChartGridHorizontal, ValueFormat: v.valueFormat,
+		Label: label, Version: v.version,
+	}
+	chart.Bar(c.Part("bars"), label, &v.bar).Height(chartHeight)
+}
+
+// listRow is a row of the list beside the chart: a group, or the groups folded into one. A row of
+// one group has its key, and a click on it narrows the page to the group.
+type listRow struct {
+	name    string
+	color   gfx.Color
+	summary agents.Summary
+	key     agents.GroupKey
+	single  bool
+}
+
+// rowName is what names the row among its siblings: the group's key, or "other" for the row of the
+// folded groups. Two groups of an answer may share a key, which rowkey.Keys then tells apart.
+func (r listRow) rowName() string {
+	if !r.single {
+		return "other"
+	}
+	return "group\x00" + groupID(r.key)
+}
+
+// breakdownCard is the list of the groups the usage is divided into, each in the color of its
+// bars: what it used, its share, its requests, its cost, its speed and its cache hits. The groups
+// past the first few fold into one row until the list is opened.
+func (w *window) breakdownCard(c ui.C, o *overviewModel) {
+	p := &w.pal
+	u := &w.model.usage
+	rows := w.breakdownRows(o)
+	grand := u.tokens(o.totals)
+	ui.Column(c).FillWidth().Background(p.card).Border(1, p.line).Radius(12).Clip().Children(func() {
+		w.breakdownHead(c.Part("head"), o)
+		var keys rowkey.Keys
+		for _, row := range rows {
+			w.rule(c)
+			w.breakdownRow(c.Key(keys.Next(row.rowName())), row, o.split, grand, o.priced)
+		}
+		w.breakdownMore(c.Part("more"), o)
+	})
+}
+
+// breakdownRows are the rows of the list of groups: the first groups, each in the color of its bars,
+// and the rest folded into one row until the list is opened.
+func (w *window) breakdownRows(o *overviewModel) []listRow {
+	v := &w.overview
+	shown, folded := o.groups, []groupRow(nil)
+	if !v.expanded && len(o.groups) > maxGroupColors {
+		shown, folded = o.groups[:maxGroupColors], o.groups[maxGroupColors:]
+	}
+	rows := make([]listRow, 0, len(shown)+1)
+	for i, group := range shown {
+		rows = append(rows, listRow{name: w.groupName(group.key, o.split), color: w.groupColor(i), summary: group.summary, key: group.key, single: true})
+	}
+	if len(folded) > 0 {
+		var merged agents.Summary
+		for _, group := range folded {
+			addSummary(&merged, group.summary)
+		}
+		rows = append(rows, listRow{
+			name:    i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.otherGroups", map[string]string{"count": strconv.Itoa(len(folded))}),
+			color:   w.groupColor(maxGroupColors),
+			summary: merged,
+		})
+	}
+	return rows
+}
+
+// breakdownHead is the line over the list of groups: the dimension they are of, how many there are,
+// and the choice of showing them as cards or as a table.
+func (w *window) breakdownHead(c ui.C, o *overviewModel) {
+	p := &w.pal
+	u := &w.model.usage
+	ui.Row(c).FillWidth().PadSides(8, 14, 6, 14).Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(c, w.splitName(o.split)).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, count(uint64(len(o.groups)))).FontSize(11.5).Color(p.faint).Shrink(0)
+		ui.Spacer(c)
+		modes := []segment{
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.breakdownCards")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.breakdownTable")},
+		}
+		if i, ok := w.segmented(c.Part("mode"), modes, int(u.breakdown)); ok {
+			c.After(func() { w.model.setBreakdownMode(breakdownMode(i)) })
+		}
+	})
+}
+
+// breakdownMore is the button under the list that shows every group, or folds them again. There is
+// none while the list has no more groups than it shows.
+func (w *window) breakdownMore(c ui.C, o *overviewModel) {
+	v := &w.overview
+	if len(o.groups) <= maxGroupColors {
+		return
+	}
+	w.rule(c.Part("rule"))
+	label := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.showAll", map[string]string{"count": strconv.Itoa(len(o.groups))})
+	if v.expanded {
+		label = i18n.Shared(w.lang, "desktop.aiWindow.usage.showLess")
+	}
+	ui.Row(c.Part("row")).FillWidth().Height(34).Items(ui.Center).Justify(ui.Center).Children(func() {
+		if w.textButton(c.Part("toggle"), label, gfx.Icon{}, buttonGhost, false) {
+			c.After(func() { v.expanded = !v.expanded })
+		}
+	})
+}
+
+// breakdownNotes are the speed and the cache hits a row of the list adds to its line of requests.
+// A row that folds several groups has no cache rate: Core's rate does not add up.
+func (w *window) breakdownNotes(s agents.Summary) []string {
+	var notes []string
+	if s.Speed != nil && s.Speed.Calls > 0 {
+		notes = append(notes, w.speed(s.Speed.MedianTokensPerSecond, s.Speed.LowerBound))
+	}
+	if s.CacheHitRate != nil {
+		notes = append(notes, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(*s.CacheHitRate)}))
+	}
+	return notes
+}
+
+// breakdownRow is one row of the list: the color of the group's bars and its name, the tokens, the
+// cost and the share, a bar of the share, and a line of its requests, speed and cache hits. A row
+// of one group narrows the page to it when clicked, and shows every group again when clicked
+// once more.
+func (w *window) breakdownRow(c ui.C, row listRow, split usageSplit, grand uint64, priced bool) {
+	p := &w.pal
+	u := &w.model.usage
+	s := row.summary
+	used := u.tokens(sums(s.Tokens))
+	share := 0.0
+	if grand > 0 {
+		share = float64(used) / float64(grand)
+	}
+	notes := w.breakdownNotes(s)
+	body := func() {
+		ui.Column(c.Part("body")).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Row(c.Part("line")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Row(c.Part("dot")).Size(8, 8).Shrink(0).Radius(2).Background(row.color)
+				ui.Text(c, row.name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(c, compact(used)).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+				if priced {
+					cost := "—"
+					if s.Cost != nil && s.Cost.PricedCalls > 0 {
+						cost = usd(s.Cost.USD)
+					}
+					ui.Text(c, cost).Width(50).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
+				}
+			})
+			ui.Row(c.Part("shareLine")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Row(c.Part("bar")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					w.shareBar(c.Part("share"), share, row.color, 4)
+				})
+				ui.Text(c, percent(share)).Width(34).Shrink(0).FontSize(11.5).Color(p.muted).TextEnd()
+			})
+			ui.Text(c, w.callsLine(s.Calls, s.FailedCalls, strings.Join(notes, " · "))).FontSize(10.5).Color(p.muted).Ellipsis()
+		})
+	}
+	if !row.single {
+		ui.Row(c).FillWidth().PadSides(9, 14, 9, 14).Children(body)
+		return
+	}
+	active := u.filter.holds(row.key, split)
+	button := ui.ButtonBase(c, row.name).FillWidth().PadSides(9, 14, 9, 14).Items(ui.Center).
+		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
+		Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
+	if active {
+		button = button.Background(p.accentSoft)
+	}
+	button.Children(body)
+	if button.Clicked() {
+		key := row.key
+		c.After(func() { w.model.toggleGroup(key, split) })
+	}
+}

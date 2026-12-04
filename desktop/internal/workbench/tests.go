@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
 const (
@@ -29,9 +30,10 @@ const (
 	// a chatty test tool cannot grow the window without limit.
 	testOutputMaxLines = 2000
 	testOutputBytes    = 2 << 20
-	// testMaxRows bounds the flattened result tree. Core already caps decoded
+	// testMaxRows bounds the cases the result tree groups. Core already caps decoded
 	// cases at 10 000; the tree keeps the same ceiling so a future Core change
-	// cannot make the window unbounded.
+	// cannot make the window unbounded. A suite adds one row to its cases, so the list
+	// never holds more rows than that ceiling plus one per suite.
 	testMaxRows = 10_000
 )
 
@@ -39,6 +41,11 @@ const (
 // and written on the window thread; the operation may be used from the
 // background goroutine but its own methods are synchronized.
 type testState struct {
+	// feedback holds the previous run's immutable snapshot until its backend finishes consuming it.
+	feedback bool
+	runID    string
+	cancel   context.CancelFunc
+	release  func()
 	running  bool
 	stopping bool
 	// failed is a run or decode failure shown in place of the summary.
@@ -51,8 +58,26 @@ type testState struct {
 	results    core.BuildTestResults
 	verdict    core.BuildTestVerdict
 	hasResults bool
-	// rows is the flattened result tree: a suite header or one case.
-	rows      []testRow
+	// groups are the suites of the results and rows the list's rows under the filters, the
+	// sort and the folds (see rebuildRows). Both are rebuilt when the results arrive and
+	// when the user changes a filter, the sort or a fold.
+	groups []testGroup
+	rows   []testRow
+	// collapsed holds the suites the user folded, by testGroupKey. hidePassed and hideSkipped
+	// are the filters and order the sort. They belong to the user, not to a run, so a rerun
+	// keeps them.
+	collapsed               map[string]bool
+	hidePassed, hideSkipped bool
+	order                   testSort
+	// pick is the suite or case selected, found again after a rerun by what the report calls
+	// it. selectedRow is its row in rows, or -1; selectedGroup and selectedCase are its suite
+	// and its case in results.Tests (-1 for a suite), whether or not the filters show them.
+	// reveal asks the list to scroll to the selected row at its next declaration.
+	pick                                     testPick
+	selectedRow, selectedGroup, selectedCase int
+	reveal                                   testReveal
+	// sortOpen shows the sort menu.
+	sortOpen  bool
 	operation *testOperation
 	// last is the selection of the latest run, which Rerun repeats; nil until a
 	// run started.
@@ -65,11 +90,13 @@ type testState struct {
 // the workspace, a project, a target, a suite or one case. Core checks the
 // scope against the declaration when it plans the run.
 type testSelection struct {
-	instanceID string
-	project    *core.BuildSelection
-	target     *core.BuildSelection
-	suite      string
-	caseName   string
+	runnerProject string
+	source        *pluginservice.NativeTestSource
+	instanceID    string
+	project       *core.BuildSelection
+	target        *core.BuildSelection
+	suite         string
+	caseName      string
 	// projects are the model's project directories, so Core also reads the
 	// reports a workspace run wrote under each of them.
 	projects []string
@@ -79,6 +106,9 @@ type testSelection struct {
 // target selection is project breadth, which Core distinguishes only from a
 // suite or case that matched nothing.
 func (s testSelection) scopeProject() string {
+	if s.runnerProject != "" {
+		return s.runnerProject
+	}
 	switch {
 	case s.project != nil:
 		return s.project.Name
@@ -97,7 +127,7 @@ func (s testSelection) scope() string {
 		return "suite"
 	case s.target != nil:
 		return "target"
-	case s.project != nil:
+	case s.project != nil || s.runnerProject != "":
 		return "project"
 	}
 	return "workspace"
@@ -114,15 +144,25 @@ func buildModelProjectPaths(model core.BuildModel) []string {
 	return paths
 }
 
-func (s *testState) reset() { *s = testState{} }
+func (s *testState) reset() { *s = testState{selectedRow: -1, selectedGroup: -1, selectedCase: -1} }
+
+// clearResults drops what a finished run showed, ahead of a new run or after an interrupted
+// one. The pick, the folds, the filters and the sort stay: a rerun finds them again.
+func (s *testState) clearResults() {
+	s.hasResults = false
+	s.results = core.BuildTestResults{}
+	s.groups = nil
+	s.rows = nil
+	s.selectedRow, s.selectedGroup, s.selectedCase = -1, -1, -1
+	s.reveal = testRevealNone
+	s.sortOpen = false
+}
 
 // testOperation is the one provider request or host process a test run owns.
 // stopped is set on the window thread and read by the run goroutine.
 type testOperation struct {
-	provider *buildprovider.Client
-	request  *buildprovider.Operation
-	process  *buildprocess.Process
-	stopped  atomic.Bool
+	process *buildprocess.Process
+	stopped atomic.Bool
 }
 
 // stop terminates the run's host process. A provider request is cancelled separately.
@@ -130,15 +170,6 @@ func (o *testOperation) stop() {
 	if o != nil {
 		o.process.Stop()
 	}
-}
-
-// testRow is one flat row of the result tree. suite rows have no case index.
-type testRow struct {
-	header bool
-	// project and suite name a header; index is a case in results.Tests.
-	project string
-	suite   string
-	index   int
 }
 
 // testInstance returns the first build instance whose declaration offers
@@ -176,8 +207,8 @@ func (a *App) runTests(p *project) {
 	a.startTests(p, testSelection{instanceID: instance.ID, projects: buildModelProjectPaths(instance.Model)})
 }
 
-// rerunTests repeats the latest run's selection, or runs the workspace when
-// nothing ran yet.
+// rerunTests repeats a standalone runner's original request, even after a row rerun.
+// Build tests repeat the latest selection, or run the workspace when nothing ran yet.
 func (a *App) rerunTests(p *project) {
 	if p == nil {
 		return
@@ -186,39 +217,92 @@ func (a *App) rerunTests(p *project) {
 		a.runTests(p)
 		return
 	}
-	a.startTests(p, *p.tests.last)
+	selection := *p.tests.last
+	if source := selection.source; source != nil && source.Runner != "" {
+		selection.runnerProject, selection.suite, selection.caseName = source.Project, source.Suite, source.Case
+	}
+	a.rerunTestSelection(p, selection)
+}
+
+// The build instance can outlive the session that requested the original run.
+// Only a panel rerun can fall back to the build without delivering a callback.
+func (a *App) rerunTestSelection(p *project, selection testSelection) {
+	if source := selection.source; source != nil && source.Runner == "" && !source.Live() {
+		selection.source = nil
+	}
+	a.startTests(p, selection)
 }
 
 // startTests plans and runs one test selection. Core owns the selection rules
 // and the result decoding; this function owns only the process, cancellation
 // and publication.
 func (a *App) startTests(p *project, selection testSelection) {
-	if p == nil || p.tests.running {
+	if p == nil || p.tests.running || (selection.source != nil && p.tests.feedback) {
 		return
 	}
-	instance := p.buildInstanceByID(selection.instanceID)
-	if instance == nil || instance.System.Test == nil {
-		a.notifyInfo(a.text.Tests.NoSystems)
+	if a.refuseRemote(p, "test_start") {
 		return
+	}
+	if p.safeMode() {
+		a.askToTrustProject(p, func() { a.startTests(p, selection) })
+		return
+	}
+	if selection.source != nil && !selection.source.Live() {
+		a.notifyInfo(a.text.Tests.SessionEnded)
+		return
+	}
+	var captured buildInstance
+	independent := selection.source != nil && selection.source.Runner != ""
+	if !independent {
+		instance := p.buildInstanceByID(selection.instanceID)
+		if instance == nil || instance.System.Test == nil {
+			a.notifyInfo(a.text.Tests.NoSystems)
+			return
+		}
+		captured = *instance
 	}
 	p.tests.generation++
 	generation := p.tests.generation
 	p.tests.running = true
 	p.tests.stopping = false
 	p.tests.failed = ""
-	p.tests.hasResults = false
-	p.tests.results = core.BuildTestResults{}
+	p.tests.clearResults()
 	p.tests.verdict = core.BuildTestVerdict{}
-	p.tests.rows = nil
 	p.tests.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
 	p.tests.status = a.text.Tests.Preparing
 	last := selection
 	p.tests.last = &last
-	captured := *instance
 	startedMillis := time.Now().UnixMilli()
 	a.performed("tests.run."+selection.scope(), surfaceButton)
+	runCtx, stop := context.WithCancel(p.ctx)
+	p.tests.cancel = stop
+	if selection.source != nil {
+		p.tests.runID, p.tests.release = selection.source.Retain(stop)
+		a.recordNativeTest(p.tests.runID, "accepted", "")
+	}
+	runID := p.tests.runID
+	if independent {
+		p.tests.status = a.text.Tests.Running
+	}
 	a.background(p, testRequestTimeout, func(ctx context.Context) func(*App) {
-		return a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+		ctx, cancel := context.WithCancel(ctx)
+		unlink := context.AfterFunc(runCtx, cancel)
+		defer unlink()
+		defer cancel()
+		if runCtx.Err() != nil {
+			cancel()
+		}
+		var publish func(*App)
+		if independent {
+			publish = a.executePluginRunner(ctx, p, selection, generation, runID)
+		} else {
+			publish = a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+		}
+		if ctx.Err() != nil {
+			reason := testContextTermination(ctx)
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, reason) }
+		}
+		return publish
 	})
 }
 
@@ -226,14 +310,15 @@ func (a *App) startTests(p *project, selection testSelection) {
 // the publication callback; Core calls happen here, never on the window thread.
 func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInstance, selection testSelection, generation uint64, startedMillis int64) func(*App) {
 	request := core.BuildTestRequest{
-		Root:          instance.Root,
-		Options:       instance.Options,
-		WorkspaceRoot: p.root,
-		Project:       selection.project,
-		Target:        selection.target,
-		Suite:         selection.suite,
-		Case:          selection.caseName,
-		Projects:      selection.projects,
+		Root:               instance.Root,
+		Options:            instance.Options,
+		WorkspaceRoot:      p.root,
+		Project:            selection.project,
+		Target:             selection.target,
+		Suite:              selection.suite,
+		Case:               selection.caseName,
+		Projects:           selection.projects,
+		ProjectCodeAllowed: p.trust.allowed(),
 	}
 	plan, err := a.kernel.PlanBuildTest(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if err != nil {
@@ -253,7 +338,7 @@ func (a *App) executeTestCommand(ctx context.Context, p *project, instance build
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	output := &testOutput{}
-	decoder := newOutputDecoder(a.kernel)
+	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
 	operation := &testOperation{}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	process, err := buildprocess.Start(ctx, buildprocess.Spec{
@@ -301,7 +386,6 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	testOp := &testOperation{}
-	testOp.provider, testOp.request = client, operation
 	a.post(func(a *App) {
 		if a.project != p || p.tests.generation != generation {
 			return
@@ -310,7 +394,7 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 		p.tests.status = a.text.Tests.Running
 	})
 	output := &testOutput{}
-	decoder := newOutputDecoder(a.kernel)
+	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
 	var providerResult json.RawMessage
 	for {
 		select {
@@ -331,6 +415,18 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 				})
 			}
 		case <-ctx.Done():
+			// The worker already owns the request, including the interval before the window
+			// has published the operation. Stop, context revocation and timeout all reach it here.
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), testStopTimeout)
+			defer cancel()
+			if err := client.Cancel(cleanup, operation); err != nil && !errors.Is(err, buildprovider.ErrClosed) {
+				a.backgroundFailedIn(cleanup, "tests.cancel", err)
+			}
+			select {
+			case <-operation.Done():
+			case <-cleanup.Done():
+				a.backgroundFailedIn(cleanup, "tests.cancel_wait", cleanup.Err())
+			}
 			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
 		}
 	}
@@ -443,7 +539,10 @@ func (a *App) finishTestRun(p *project, generation uint64, selection testSelecti
 	p.tests.verdict = verdict
 	p.tests.hasResults = true
 	p.tests.status = a.testVerdictStatus(verdict, results.Summary)
-	p.tests.rows = flattenTestRows(results)
+	p.tests.groups = groupTestResults(results)
+	p.tests.rebuildRows()
+	p.tests.settleSelection()
+	a.completePluginTest(p, verdict.Outcome)
 }
 
 // finishTestInterrupted publishes a cancelled or timed-out run without
@@ -462,9 +561,8 @@ func (a *App) finishTestInterrupted(p *project, generation uint64, selection tes
 	p.tests.running = false
 	p.tests.stopping = false
 	p.tests.verdict = verdict
-	p.tests.hasResults = false
-	p.tests.rows = nil
-	p.tests.results = core.BuildTestResults{}
+	p.tests.clearResults()
+	a.completePluginTest(p, verdict.Outcome)
 	if verdict.Outcome == "cancelled" {
 		p.tests.status = a.text.Tests.Cancelled
 	} else {
@@ -483,9 +581,11 @@ func (a *App) finishTestError(p *project, generation uint64, err error) {
 	p.tests.running = false
 	p.tests.stopping = false
 	if errors.Is(err, context.Canceled) {
+		a.completePluginTest(p, "cancelled")
 		p.tests.status = a.text.Tests.Cancelled
 		return
 	}
+	a.completePluginTest(p, "error")
 	p.tests.failed = a.text.Tests.ResultsUnavailable(err.Error())
 	p.tests.status = a.text.Tests.ResultsUnavailable(err.Error())
 	a.operationFailed("tests", err)
@@ -495,21 +595,21 @@ func (a *App) finishTestError(p *project, generation uint64, err error) {
 // event still clears the operation, so a replacement run cannot start until the
 // current one really ended.
 func (a *App) stopTests(p *project) {
-	if p == nil || p.tests.operation == nil {
+	if p == nil || !p.tests.running {
+		return
+	}
+	a.recordNativeTest(p.tests.runID, "stop_requested", "")
+	if p.tests.cancel != nil {
+		p.tests.cancel()
+	}
+	p.tests.stopping = true
+	p.tests.status = a.text.Tests.Stopping
+	if p.tests.operation == nil {
 		return
 	}
 	operation := p.tests.operation
 	operation.stopped.Store(true)
 	operation.stop()
-	p.tests.stopping = true
-	p.tests.status = a.text.Tests.Stopping
-	if operation.provider != nil && operation.request != nil {
-		client, request := operation.provider, operation.request
-		a.background(p, testStopTimeout, func(ctx context.Context) func(*App) {
-			_ = client.Cancel(ctx, request)
-			return nil
-		})
-	}
 }
 
 // stopTestsForProject ends a run and drops its state when the project closes.
@@ -521,6 +621,13 @@ func (a *App) stopTestsForProject(p *project) {
 		operation.stopped.Store(true)
 		operation.stop()
 	}
+	if p.tests.cancel != nil {
+		p.tests.cancel()
+	}
+	if p.tests.release != nil {
+		p.tests.release()
+	}
+	a.recordNativeTest(p.tests.runID, "finished", "cancelled")
 	p.tests.reset()
 }
 
@@ -543,28 +650,6 @@ func (a *App) testVerdictStatus(verdict core.BuildTestVerdict, summary core.Buil
 		return a.text.Tests.Cancelled
 	}
 	return a.text.Tests.Summary(summary.Passed, summary.Failed, summary.Skipped)
-}
-
-// flattenTestRows turns Core's ordered cases into grouped rows, bounded by the
-// same ceiling Core applies.
-func flattenTestRows(results core.BuildTestResults) []testRow {
-	rows := make([]testRow, 0, len(results.Tests)+8)
-	lastKey := ""
-	for index, test := range results.Tests {
-		if len(rows) >= testMaxRows {
-			break
-		}
-		key := test.Project + "\x00" + test.Suite
-		if key != lastKey {
-			rows = append(rows, testRow{header: true, project: test.Project, suite: test.Suite})
-			lastKey = key
-		}
-		if len(rows) >= testMaxRows {
-			break
-		}
-		rows = append(rows, testRow{index: index})
-	}
-	return rows
 }
 
 // streamTestOutput decodes text the test run of generation wrote, on the goroutine that read

@@ -102,10 +102,11 @@ func TestEditorContextMenuRunsLineOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
-	if !h.shows("Go to Definition") || !h.shows("Delete Line") {
+	if !h.shows("Go To") || !h.shows("Code") {
 		t.Fatalf("the context menu did not open: %v", h.driver.Snapshot().Labels)
 	}
 	doc.view.SetSelection(5, 5)
+	h.clickNamed("Code")
 	h.clickNamed("Delete Line")
 	h.settle()
 	if got := doc.view.TextSnapshot().String(); got != "one\nthree\n" {

@@ -4,6 +4,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 // The identities of the log page's fields, named in the page's own scope so that the
@@ -42,6 +43,15 @@ const (
 	logPopoverWidth  = 240
 	logPathWidth     = 320
 	logListMaxHeight = 320
+	// logBarPad is the padding at the ends of the commit list's filter bar and logBarGap the gap
+	// between its parts. logSearchMin is the least width of its text filter while view buttons are
+	// left in the bar: they go into the bar's overflow menu before the field gets narrower
+	// (logViewFit). Once they are all there, the field gives up room down to logSearchFloor before
+	// the filters' end is cut (logSearchWidth).
+	logBarPad      = 6
+	logBarGap      = 4
+	logSearchMin   = 120
+	logSearchFloor = 72
 	// logRowSlots is how many rows of the commit list can be on screen at once, and so how
 	// many draw callbacks the list keeps: a row uses the one of its index modulo the slots.
 	logRowSlots = 256
@@ -59,20 +69,12 @@ const (
 	logRefChipGap    = 4
 )
 
-// The author line of the commit details: the short hash, the author, the email and the
-// date. drawLogMeta lays the parts out in a Flow: parts stand logAuthorGap apart along a
-// line, and the lines they wrap onto logAuthorLineGap.
-const (
-	logAuthorGap     = 6
-	logAuthorLineGap = 2
-)
-
-// logMetaPart is one part of the author line of the commit details, drawn whole in color,
-// in the fixed-pitch font when mono is set.
+// logMetaPart is one part of the author line of the commit details, the bytes from to to
+// of the line, drawn in color.
 type logMetaPart struct {
-	text  string
-	mono  bool
-	color gfx.Color
+	text     string
+	from, to int
+	color    gfx.Color
 }
 
 // The filter chips of the commit list, for logView.chips.
@@ -100,16 +102,32 @@ type logView struct {
 
 	// bodyRect is where the commit list and the details were laid out in the last paint, read
 	// from the draw callback bodyDraw gave their box. hasBody says the box was declared.
-	bodyRect ui.Rect
-	bodyDraw func(*ui.DrawContext)
-	hasBody  bool
-	details  bool
+	bodyRect       ui.Rect
+	bodyDraw       func(*ui.DrawContext)
+	graphHoverDraw func(*ui.DrawContext)
+	hasBody        bool
+	details        bool
+
+	// barWidth is the width of the commit list's filter bar and filtersWidth that of its filters
+	// at their own width, as the last paint laid them out, read from the draw callbacks barDraw
+	// and filtersDraw gave their boxes. The view buttons that do not fit beside them go into the
+	// bar's overflow menu (logViewFit).
+	barWidth, filtersWidth float32
+	barDraw, filtersDraw   func(*ui.DrawContext)
 
 	// refs is the tree of the reference pane, refItems what its visible rows are and refSel
 	// the reference selected in it, as the paint being drawn has it.
 	refs     ui.TreeState
 	refItems []logRefRow
 	refSel   string
+	// refMarks are HEAD and the references a Cmd, Ctrl or Shift click marked in the pane, by key,
+	// which the Delete button and the menu delete together (branch_delete.go); refAnchor is the
+	// row a Shift click extends from. Core's workspace.rowSelection decides both. refScope is
+	// what they were marked in: when the log walks another repository or selects another
+	// reference by itself, the marks go (syncLogRefMarks).
+	refMarks  map[string]bool
+	refAnchor string
+	refScope  logRefScope
 	// refLabel names the rows of refs, made once because a method value made in each paint
 	// allocates.
 	refLabel func(int) string
@@ -119,23 +137,31 @@ type logView struct {
 	compareRoot   string
 	// commits is the commit list; slotRow is the row each draw slot paints and painters the
 	// callbacks that paint them.
-	commits  ui.ListState
-	slotRow  [logRowSlots]int
-	painters [logRowSlots]func(*ui.DrawContext)
+	commits    ui.ListState
+	slotRow    [logRowSlots]int
+	painters   [logRowSlots]func(*ui.DrawContext)
+	graphHover logGraphHover
+	// Arrow highlights refer to the commit projection being painted.
+	hoveredGraphArrow, focusedGraphArrow logGraphArrowHighlight
+	pressedGraphArrow                    logGraphArrowPress
 	// chosen is the commits chosen in the list, by logCommitKey of their hashes: Primary or
-	// Shift with a click chooses several, for the commit menu's actions on a range. keyRows is
-	// the rows the list's Key names, as the paint being drawn has them, and keys the key of
-	// every commit hash it has shown (hashKey).
-	chosen  ui.Selection
-	keyRows []core.GraphRow
-	keys    map[string]int
+	// Shift with a click chooses several. The list and its selection share the
+	// numeric keys of the repository and commit pairs they have shown.
+	chosen ui.Selection
+	keys   map[logCommitIdentity]int
 
 	// focus is the field to give the keyboard to in the next paint.
 	focus gfx.ID
 
-	// metaParts are the parts of the selected commit's author line; the array is kept so the
-	// next paint reuses it.
-	metaParts []logMetaPart
+	// detailText is the text of the selected commit's details, which the user selects and
+	// copies: its subject, its author line and its message. detailLines are its lines and
+	// detailHash the commit they are of, so choosing another commit drops the selection;
+	// metaParts are the parts of the author line. The arrays are kept so the next paint
+	// reuses them.
+	detailText  textview.View
+	detailLines textview.Strings
+	detailHash  string
+	metaParts   []logMetaPart
 
 	// file is the path of the selected changed file, and folder the path of the selected
 	// folder of the changed files; at most one of them is set.
@@ -152,22 +178,27 @@ type logView struct {
 	fileWidthOf   string
 	fileWidthFont float32
 
-	colors       map[int32]gfx.Color
-	colorsDark   bool
-	dates        map[string]string
-	upstream     map[string]string
-	upstreamFor  *logSection
-	upstreamRefs int
+	colors        map[int32]gfx.Color
+	colorsDark    bool
+	dates         map[string]string
+	arrowTips     logGraphArrowTips
+	arrowPainters logGraphArrowPainters
+	upstream      map[string]string
+	upstreamFor   *logSection
+	upstreamRefs  int
 	// dateWidth is the width of the date column, measured for fonts dateFonts.
 	dateWidth float32
 	dateFonts uint32
+	// root is the column at the left of the commit list that marks or names each commit's
+	// repository (gitlog_root_column.go).
+	root logRootColumn
 }
 
 func newLogView() logView {
 	v := logView{detailWidth: logDetailsWidth}
 	v.refSplit.Pos = logRefsWidth
 	v.filesSplit.Pos = logFilesHeight
-	v.refs.RowHeight, v.refs.Indent = logItemHeight, logIndent
+	v.refs.RowHeight = logItemHeight
 	return v
 }
 
@@ -178,12 +209,16 @@ func (v *logView) reset() {
 	}
 	v.file, v.folder = "", ""
 	v.dates = nil
+	v.arrowTips = logGraphArrowTips{}
+	v.pressedGraphArrow = logGraphArrowPress{}
 	v.upstream = nil
 	v.commits = ui.ListState{Label: v.commits.Label}
 	v.chosen.Clear()
-	v.keyRows, v.keys = nil, nil
+	v.keys = nil
 	v.files = ui.ListState{}
 	v.refs.ListState = ui.ListState{}
+	v.forgetLogRefMarks()
+	v.refScope = logRefScope{}
 	v.compareSource, v.compareRoot = nil, ""
 }
 
@@ -263,10 +298,10 @@ type logRefRow struct {
 	// (nil for HEAD, which stands for every reference).
 	short string
 	ref   *core.GitReference
-	// repo is the ID of the repository a group or one of its references belongs to.
+	// repo is the ID of the repository a node or a foreign reference belongs to.
 	repo string
 	open bool
-	// tint is the color of a repository group (nested_refs.go).
+	// tint is the color of a repository node (nested_refs.go).
 	tint gfx.Color
 }
 
@@ -278,8 +313,9 @@ const (
 	logRefSection
 	logRefFolder
 	logRefReference
-	// logRefRepository is the group of a repository other than the one the log walks; logRefForeign
-	// is one of its references, which a click makes the log walk.
+	// logRefRepository is the node of a repository in a folder with several; logRefForeign is a
+	// reference of a repository other than the one the log reads its references with, which a click
+	// walks in its repository.
 	logRefRepository
 	logRefForeign
 )

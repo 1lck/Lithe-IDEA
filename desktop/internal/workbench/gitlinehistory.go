@@ -56,7 +56,7 @@ func lineHistoryRange(d *document) (start, end int) {
 // project and opens the dialog with the answer.
 func (a *App) startLineHistory(p *project, d *document, surface actionSurface) {
 	kernel, ok := a.kernel.(lineHistoryKernel)
-	if !ok {
+	if !ok || a.refuseLarge(d) {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
@@ -124,9 +124,10 @@ func unmappedLinesOf(lines []core.LineHistoryUnmapped, kind string) string {
 }
 
 // gutterContextLine is called for a secondary press on line (zero-based) of the gutter of d. The
-// line history then traces that line: unless the press lands inside the selection, the caret moves
-// there, so the editor menu's Show Line History asks about it.
+// menu it opens is the gutter's menu of that line, and the line history then traces it: unless
+// the press lands inside the selection, the caret moves there, so Show Line History asks about it.
 func (a *App) gutterContextLine(d *document, line int) {
+	d.gutterMenu = &gutterMenuPress{line: line}
 	startLine, _, endLine, _, selected := d.view.SelectionUTF16()
 	if selected && line >= startLine && line <= endLine {
 		return

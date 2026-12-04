@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
 )
 
 const (
@@ -24,7 +27,8 @@ const (
 )
 
 // outputLinkState is one project's output link matchers and what Core answered
-// for the console lines shown so far. Core decides what is a link; this only
+// for the console lines shown so far. Core decides what is a link, the web
+// addresses a line prints too, so lines are matched without any plugin; this only
 // remembers the answers so a line is matched once, not on every frame.
 type outputLinkState struct {
 	sources []core.OutputLinkSource
@@ -41,12 +45,6 @@ type outputLinkWant struct{ scope, line string }
 
 func outputLinkKey(scope, line string) string { return scope + "\x00" + line }
 
-// reloadOutputLinks drops the matchers and answers, for after the plugin set or a
-// run's plugin changed.
-func (p *project) reloadOutputLinks() {
-	p.links = outputLinkState{}
-}
-
 // outputLinksFor returns the links of one console line, or none while the
 // answer is still being asked for. It runs while the panel is drawn and never
 // blocks: a line without an answer is queued and the panel redraws when it
@@ -59,7 +57,9 @@ func (a *App) outputLinksFor(p *project, scope, line string) []core.OutputLink {
 		}
 		return nil
 	}
-	if len(l.sources) == 0 || line == "" {
+	// Core links web addresses with no matcher, so a window without plugins asks too,
+	// but only for a line that could hold one.
+	if line == "" || len(l.sources) == 0 && !strings.Contains(line, "://") {
 		return nil
 	}
 	key := outputLinkKey(scope, line)
@@ -114,8 +114,18 @@ func (a *App) flushOutputLinks(p *project) {
 	}
 	l.wanted = nil
 	l.inFlight = true
+	// A window without plugins still asks for the web addresses, with an empty list Core
+	// accepts rather than null.
 	sources := l.sources
-	roots := []string{p.root}
+	if sources == nil {
+		sources = []core.OutputLinkSource{}
+	}
+	roots, platform := []string{p.root}, buildPlatform()
+	if p.remote != nil {
+		// A remote workspace's programs print host paths: Core matches them against the host
+		// folder, as paths of a Unix host (Linux and macOS name paths alike here).
+		roots, platform = []string{p.remote.binding.RemoteRoot()}, "linux"
+	}
 	kernel := a.kernel
 	a.background(p, outputLinkTimeout, func(ctx context.Context) func(*App) {
 		answers := make(map[string][]core.OutputLink)
@@ -125,7 +135,7 @@ func (a *App) flushOutputLinks(p *project) {
 			for start := 0; start < len(lines); start += outputLinkBatch {
 				batch := lines[start:min(start+outputLinkBatch, len(lines))]
 				links, err := kernel.MatchOutputLinks(ctx, core.OutputLinkRequest{
-					Scope: scope, Platform: buildPlatform(), WorkspaceRoots: roots, Sources: sources, Lines: batch,
+					Scope: scope, Platform: platform, WorkspaceRoots: roots, Sources: sources, Lines: batch,
 				})
 				if err != nil {
 					failure = err
@@ -166,17 +176,27 @@ func (a *App) flushOutputLinks(p *project) {
 	})
 }
 
-// openOutputLink opens what a clicked link points at. A location names candidate
-// files and opens the first that exists; a link that needs its plugin asks the
-// plugin's backend first. Both run off the window thread, and a file that does
-// not exist is a notice, not a navigation.
+// openOutputLink opens what a clicked link points at. A web address opens in the
+// browser. A location names candidate files and opens the first that exists; a
+// link that needs its plugin asks the plugin's backend first. Both run off the
+// window thread, and a file that does not exist is a notice, not a navigation.
 func (a *App) openOutputLink(p *project, link core.OutputLink) {
 	messages := a.text.Run
 	switch {
+	case link.URL != "":
+		a.performed("output.link.openURL", surfaceButton)
+		if err := openURL(link.URL); err != nil {
+			a.operationFailed("output_link_open_url", err)
+			a.notifyError(i18n.SharedFormat(a.language(), "desktop.editor.linkOpenFailed", map[string]string{"reason": err.Error()}))
+		}
 	case link.Location != nil:
 		location := *link.Location
+		find := firstExistingFile
+		if p.remote != nil {
+			find = p.remoteFileFinder(a.kernel)
+		}
 		a.background(p, outputLinkTimeout, func(ctx context.Context) func(*App) {
-			path := firstExistingFile(location.Paths)
+			path := find(ctx, location.Paths)
 			if path == "" {
 				return func(a *App) {
 					a.operationRejected("output_link_open", "target_missing")
@@ -185,6 +205,9 @@ func (a *App) openOutputLink(p *project, link core.OutputLink) {
 			}
 			return func(a *App) { a.openFileAtPosition(p, path, zeroBased(location.Line), zeroBased(location.Column)) }
 		})
+	case link.Resolve != nil && p.remote != nil:
+		// The plugin that resolves the link reads this computer's files, not the host's.
+		a.refuseRemote(p, "output_link_resolve")
 	case link.Resolve != nil && a.plugins != nil:
 		function, groups, pluginID := link.Resolve.Function, link.Resolve.Groups, link.PluginID
 		a.background(p, outputLinkTimeout, func(ctx context.Context) func(*App) {
@@ -201,7 +224,7 @@ func (a *App) openOutputLink(p *project, link core.OutputLink) {
 					a.notifyError(messages.LinkUnresolved)
 				}
 			}
-			path := firstExistingFile([]string{location.Path})
+			path := firstExistingFile(ctx, []string{location.Path})
 			if path == "" {
 				return func(a *App) {
 					a.operationRejected("output_link_open", "target_missing")
@@ -222,12 +245,37 @@ func zeroBased(position int) int {
 	return position - 1
 }
 
-// firstExistingFile returns the first candidate that is a regular file.
-func firstExistingFile(candidates []string) string {
+// firstExistingFile returns the first candidate that is a regular file of this computer.
+func firstExistingFile(_ context.Context, candidates []string) string {
 	for _, candidate := range candidates {
 		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
 			return candidate
 		}
 	}
 	return ""
+}
+
+// remoteFileFinder finds, for a remote workspace, the first candidate host path that is a file
+// on the host, and returns its path in the workspace's placeholder, which the editor opens
+// through the host (remoteplaceholder.LocalPath). A host that does not answer finds none. It is
+// taken on the window thread and runs off it.
+func (p *project) remoteFileFinder(kernel Kernel) func(context.Context, []string) string {
+	root, binding := p.root, p.remote.binding
+	remoteRoot := binding.RemoteRoot()
+	return func(ctx context.Context, candidates []string) string {
+		session := binding.SessionID()
+		if session == "" {
+			return ""
+		}
+		for _, candidate := range candidates {
+			local, ok := remoteplaceholder.LocalPath(root, remoteRoot, candidate)
+			if !ok {
+				continue
+			}
+			if metadata, err := kernel.RemoteStat(ctx, session, candidate); err == nil && metadata.Kind == core.RemoteFileKindFile {
+				return local
+			}
+		}
+		return ""
+	}
 }

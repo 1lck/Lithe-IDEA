@@ -1,10 +1,14 @@
 package pluginpkg
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackagetest"
 )
 
 // newStaging creates a staging directory that looks like an extracted package,
@@ -92,6 +96,29 @@ func TestInstallRefusesRelativePaths(t *testing.T) {
 	}
 	if _, err := Install(root, "example", "1.0.0", "relative/staging"); !errors.Is(err, ErrUnsafePath) {
 		t.Fatalf("relative staging: %v", err)
+	}
+}
+
+func TestStateRootsFollowRemovalLayout(t *testing.T) {
+	root := t.TempDir()
+	const id = "dev.lithe.test.sample"
+	const version = "1.2.3"
+	wantRoot := filepath.Join(root, StateDirectory, id)
+	if got := StateRoot(root, id); got != wantRoot {
+		t.Fatalf("StateRoot = %q, want %q", got, wantRoot)
+	}
+	wantVersion := filepath.Join(wantRoot, version)
+	if got := VersionStateRoot(root, id, version); got != wantVersion {
+		t.Fatalf("VersionStateRoot = %q, want %q", got, wantVersion)
+	}
+	if err := os.MkdirAll(wantVersion, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveState(root, id); err != nil {
+		t.Fatalf("RemoveState = %v", err)
+	}
+	if _, err := os.Stat(wantVersion); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("version state survived removal: %v", err)
 	}
 }
 
@@ -202,6 +229,37 @@ func TestSweepRemovesLeftoversAndKeepsInstalledPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	acquire := func() func() {
+		t.Helper()
+		release, err := ProtectStaging(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finish := func() {
+			t.Helper()
+			if release != nil {
+				if err := release(); err != nil {
+					t.Error(err)
+				}
+				release = nil
+			}
+		}
+		t.Cleanup(finish)
+		return finish
+	}
+	first, second := acquire(), acquire()
+	first()
+	if err := Sweep(root); err != nil {
+		t.Fatal(err)
+	}
+	for _, directory := range leftovers {
+		if _, err := os.Stat(filepath.Join(directory, "leftover")); err != nil {
+			t.Fatalf("sweep removed an in-use file: %v", err)
+		}
+	}
+	second()
 	if err := Sweep(root); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
@@ -217,10 +275,69 @@ func TestSweepRemovesLeftoversAndKeepsInstalledPackages(t *testing.T) {
 }
 
 func TestSweepAcceptsAnEmptyRoot(t *testing.T) {
-	if err := Sweep(t.TempDir()); err != nil {
+	root := t.TempDir()
+	if err := Sweep(root); err != nil {
 		t.Fatalf("sweep: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, stagingSweepLock)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("startup wrote a lock without any files to sweep: %v", err)
 	}
 	if err := Sweep("relative"); !errors.Is(err, ErrUnsafePath) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// Installing and removing a plugin package from a client installed the way a release is extracts
+// and keeps the package below the user's directories and leaves the installed package byte for
+// byte as it was. Run checks the package in the test process.
+func TestInstallLeavesTheInstalledPackageUnchanged(t *testing.T) {
+	if !installedpackagetest.Run(t) {
+		return
+	}
+	const id, version = "dev.lithe.test.sample", "1.0.0"
+	root, err := DefaultRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Sweep(root); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	release, err := ProtectStaging(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	installedpackagetest.Outside(t, filepath.Join(root, stagingSweepLock))
+	staging, err := NewStaging(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := writeArchive(t, []archiveEntry{
+		{name: ManifestFile, body: []byte("{}"), mode: 0o644},
+		{name: "backend/main.mjs", body: []byte("export {};"), mode: 0o644},
+	})
+	if _, err := Extract(archive, staging); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := Install(root, id, version, staging)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installedpackagetest.Outside(t, installed.Path)
+	installedpackagetest.Outside(t, StateRoot(root, id))
+	if _, err := os.Stat(filepath.Join(installed.Path, ManifestFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(root, id, version); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sweep(root); err != nil {
+		t.Fatal(err)
 	}
 }

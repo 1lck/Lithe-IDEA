@@ -8,7 +8,8 @@ import (
 // commitView is the window's state of the Commit tool window that is not the project's: the
 // splitter between the change list and the commit area, and what the last paint declared.
 type commitView struct {
-	split ui.SplitterState
+	viewOptionsOpen bool
+	split           ui.SplitterState
 	// areaHeight is the chosen height of the commit area; the change list takes what is
 	// left, so the commit area keeps its height when the tool window is resized.
 	areaHeight float32

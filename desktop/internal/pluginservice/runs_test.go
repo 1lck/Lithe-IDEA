@@ -67,12 +67,30 @@ func TestRunHelperProcess(t *testing.T) {
 			fmt.Printf("file %x\n", data)
 		}
 		os.Exit(0)
-	case "listen":
+	case "listen", "listen-once":
 		listener, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("LITHE_RUN_PORT"))
 		if err != nil {
 			os.Exit(2)
 		}
 		defer listener.Close()
+		if os.Getenv("LITHE_RUN_HELPER") == "listen-once" {
+			if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			connection, err := listener.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer connection.Close()
+			if err := connection.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			var handshake [1]byte
+			if _, err := connection.Read(handshake[:]); err != nil || handshake[0] != 'D' {
+				t.Fatalf("first debugger connection did not handshake: %v", err)
+			}
+			return
+		}
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
@@ -144,7 +162,9 @@ func (h *runHarness) params(t *testing.T, mode string, extra map[string]any) str
 		},
 	}
 	for key, value := range extra {
-		if key != "port" {
+		if key == "outputEncoding" {
+			params["process"].(map[string]any)[key] = value
+		} else if key != "port" {
 			params[key] = value
 		}
 	}
@@ -196,10 +216,10 @@ func exitedEvent(events []RunEvent) *RunEvent {
 
 func TestRunStartReportsOutputAndTheExitCode(t *testing.T) {
 	h := newRunHarness(t)
-	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "print", nil))
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "print", map[string]any{"outputEncoding": "cp936"}))
 	id := startedRunID(t, result, refusal)
 	events := h.await(t, "the run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
-	if events[0].Type != RunStarted || events[0].RunID != id || events[0].Label != "Run print" {
+	if events[0].Type != RunStarted || events[0].RunID != id || events[0].Label != "Run print" || events[0].OutputEncoding != "gbk" {
 		t.Fatalf("the first event = %+v, want the started run", events[0])
 	}
 	var output strings.Builder
@@ -461,6 +481,42 @@ func TestRunStartAttachesTheDebuggerOnceThePortOpens(t *testing.T) {
 	}
 }
 
+func TestRunDebuggeeFirstConnectionBelongsToTheAdapter(t *testing.T) {
+	h := newRunHarness(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h.service.Runs.Debug = func(ctx context.Context, request RunDebugRequest) (string, error) {
+		dialer := net.Dialer{Timeout: time.Second}
+		connection, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(request.Host, fmt.Sprint(request.Port)))
+		if err != nil {
+			return "", err
+		}
+		defer connection.Close()
+		if err := connection.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			return "", err
+		}
+		_, err = connection.Write([]byte{'D'})
+		return "debug-session", err
+	}
+	params := h.params(t, "listen-once", map[string]any{
+		"port":  port,
+		"debug": map[string]any{"configurationType": "script", "target": map[string]any{"kind": "connection", "port": port}},
+	})
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", params)
+	startedRunID(t, result, refusal)
+	events := h.await(t, "the fake debug handshake to finish", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+	exited := exitedEvent(events)
+	if exited.ExitCode == nil || *exited.ExitCode != 0 {
+		t.Fatalf("run never received the expected first debugger connection: %+v", events)
+	}
+}
+
 func TestRunDebugStopsTheRunWhenTheAdapterCannotAttach(t *testing.T) {
 	h := newRunHarness(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -497,16 +553,16 @@ func TestWaitForPortGivesUpWhenTheProcessEnds(t *testing.T) {
 	_ = listener.Close()
 	ended := make(chan struct{})
 	close(ended)
-	err = waitForPort(context.Background(), port, ended, time.Minute)
+	err = WaitForDebugPort(context.Background(), port, ended, time.Minute)
 	if err == nil || !strings.Contains(err.Error(), "ended") {
 		t.Fatalf("err = %v, want the process-ended failure", err)
 	}
-	if err := waitForPort(context.Background(), port, make(chan struct{}), 150*time.Millisecond); err == nil || !strings.Contains(err.Error(), "did not open") {
+	if err := WaitForDebugPort(context.Background(), port, make(chan struct{}), 150*time.Millisecond); err == nil || !strings.Contains(err.Error(), "did not open") {
 		t.Fatalf("err = %v, want the timeout", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := waitForPort(ctx, port, make(chan struct{}), time.Minute); err == nil {
+	if err := WaitForDebugPort(ctx, port, make(chan struct{}), time.Minute); err == nil {
 		t.Fatal("a cancelled wait succeeded")
 	}
 }

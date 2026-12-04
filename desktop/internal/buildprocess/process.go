@@ -10,10 +10,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,6 +64,11 @@ type Spec struct {
 	// adapter) can write frames after the process starts while cancellation
 	// still ends the whole tree.
 	Stdin io.Reader
+	// CommandLine, when set, is the exact Windows command line the process gets,
+	// Executable included, instead of one quoted from Arguments. Core plans it for
+	// a batch script run by cmd.exe, whose quoting rules differ from a program's.
+	// Start refuses it on other platforms, which have no command line.
+	CommandLine string
 }
 
 // Process is one running host-owned process. Wait must be called once to
@@ -78,9 +86,11 @@ type Process struct {
 	stopping atomic.Bool
 }
 
-// Start runs spec and reports every output chunk to observe. observe runs on a
-// reader goroutine and must return promptly. The process is killed when ctx
-// ends; Stop does the same explicitly.
+// Start runs spec and reports every output chunk to observe. A chunk is the bytes
+// the process wrote, in whatever encoding it chose, and may end inside a
+// character; Core decides the characters (core.Client.DecodeOutputStyle). observe
+// runs on a reader goroutine and must return promptly. The process is killed when
+// ctx ends; Stop does the same explicitly.
 //
 // The host owns explicit pipes rather than exec.Cmd.StdoutPipe so root exit and
 // pipe EOF are independent. Wait first reaps the root, then ends descendants
@@ -108,8 +118,11 @@ func Start(ctx context.Context, spec Spec, observe func(Stream, string)) (*Proce
 	command.Stdout = stdoutWrite
 	command.Stderr = stderrWrite
 	platform := &processPlatform{}
-	platform.configure(command)
-	if err := command.Start(); err != nil {
+	err = platform.configure(command, spec.CommandLine)
+	if err == nil {
+		err = command.Start()
+	}
+	if err != nil {
 		for _, file := range []*os.File{stdoutRead, stdoutWrite, stderrRead, stderrWrite} {
 			_ = file.Close()
 		}
@@ -290,24 +303,46 @@ func mergedEnvironment(extra map[string]string, directory string) []string {
 	if len(extra) == 0 && pwd == "" {
 		return base
 	}
-	merged := make(map[string]string, len(extra)+len(base)+1)
+	return mergeEnvironmentEntries(base, extra, pwd, runtime.GOOS == "windows")
+}
+
+// mergeEnvironmentEntries overlays pwd and extra onto base, replacing existing
+// entries in place. When caseInsensitive is true (Windows), keys like Path and
+// PATH match so extra overwrites base without leaving duplicate entries.
+func mergeEnvironmentEntries(base []string, extra map[string]string, pwd string, caseInsensitive bool) []string {
+	canonical := func(key string) string {
+		if caseInsensitive {
+			return strings.ToUpper(key)
+		}
+		return key
+	}
+	entries := make([]string, 0, len(base)+len(extra)+1)
+	positions := make(map[string]int, len(base)+len(extra)+1)
+	set := func(key, value string) {
+		canon := canonical(key)
+		entry := key + "=" + value
+		if index, exists := positions[canon]; exists {
+			entries[index] = entry
+			return
+		}
+		positions[canon] = len(entries)
+		entries = append(entries, entry)
+	}
 	for _, entry := range base {
 		key, value, ok := splitEnvironment(entry)
 		if ok {
-			merged[key] = value
+			set(key, value)
 		}
 	}
 	if pwd != "" {
-		merged["PWD"] = pwd
+		set("PWD", pwd)
 	}
-	for key, value := range extra {
-		merged[key] = value
+	if len(extra) > 0 {
+		for _, key := range slices.Sorted(maps.Keys(extra)) {
+			set(key, extra[key])
+		}
 	}
-	environment := make([]string, 0, len(merged))
-	for key, value := range merged {
-		environment = append(environment, key+"="+value)
-	}
-	return environment
+	return entries
 }
 
 // workingDirectoryVariable is the PWD a process started in directory needs, or

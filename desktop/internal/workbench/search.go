@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -21,12 +22,13 @@ var (
 )
 
 const (
-	searchResultHeight = 52
-	searchMaxResults   = 200
-	searchDebounce     = 250 * time.Millisecond
-	searchTimeout      = 30 * time.Second
-	searchEventLimit   = 4096
-	searchUpdateLimit  = 512
+	searchResultHeight      = 24
+	searchMaxResults        = 200
+	searchDebounce          = 250 * time.Millisecond
+	searchTimeout           = 30 * time.Second
+	searchEventLimit        = 4096
+	searchUpdateLimit       = 512
+	searchSelectionMaxBytes = 4096
 )
 
 // The two ways a directory watch stops keeping the project tree or a search index up to date
@@ -40,13 +42,21 @@ var (
 )
 
 type searchQuery struct {
-	text, mask                   string
-	matchCase, wholeWords, regex bool
+	text, mask, scope                string
+	matchCase, wholeWords, regex     bool
+	includeIgnored                   bool
+	includeGenerated, followSymlinks bool
 }
 
 // searchView contains only controls and options; results belong to a project.
 type searchView struct {
+	scopeMode                                        string
+	scopeModule                                      string
+	scope                                            ui.Field
+	includeIgnored                                   bool
+	includeGenerated, followSymlinks                 bool
 	query, mask                                      ui.Field
+	queryEditor                                      *text.Editor
 	optionsOpen, matchCase, wholeWords, regex, focus bool
 	// replace is the Replace in Files field, shown while replaceOpen.
 	replace     ui.Field
@@ -60,6 +70,10 @@ type searchView struct {
 func (v *searchView) reset() {
 	v.query.SetText("")
 	v.mask.SetText("")
+	v.scope.SetText("")
+	v.scopeMode, v.scopeModule = "project", ""
+	v.includeIgnored = false
+	v.includeGenerated, v.followSymlinks = false, false
 	v.replace.SetText("")
 	v.replaceOpen = false
 	v.optionsOpen, v.matchCase, v.wholeWords, v.regex, v.focus = false, false, false, false, false
@@ -67,24 +81,45 @@ func (v *searchView) reset() {
 }
 
 type projectSearch struct {
-	want             searchQuery
-	generation       uint64
-	cancel           context.CancelFunc
-	running, loading bool
-	indexUsed        bool
-	matches          []core.WorkspaceSearchMatch
-	failed           bool
-	watch            *documentWatch
-	watchAttached    bool
-	watchReady       bool
-	watchAvailable   bool
-	fullResync       bool
-	pending          []string
-	done             <-chan struct{}
+	counts                 *core.WorkspaceSearchCounts
+	countDone              <-chan struct{}
+	countFailed            bool
+	countRevision          uint64
+	countCancel            context.CancelFunc
+	request                core.WorkspaceSearchRequest
+	cursor                 *string
+	next                   bool
+	want                   searchQuery
+	generation             uint64
+	cancel                 context.CancelFunc
+	running, loading       bool
+	indexUsed              bool
+	matches                []core.WorkspaceSearchMatch
+	collapsed              map[string]bool
+	presentation           core.SearchPresentation
+	presentationGeneration uint64
+	failed                 bool
+	watch                  *documentWatch
+	watchAttached          bool
+	watchReady             bool
+	watchAvailable         bool
+	fullResync             bool
+	pending                []string
+	done                   <-chan struct{}
 }
 
 func (a *App) cancelProjectSearch(p *project) {
+	if p.search.countCancel != nil {
+		p.search.countCancel()
+		p.search.countCancel = nil
+	}
+	p.search.counts = nil
 	p.search.generation++
+	p.search.presentationGeneration++
+	p.search.request = core.WorkspaceSearchRequest{}
+	p.search.cursor = nil
+	p.search.matches = nil
+	p.search.presentation = core.SearchPresentation{}
 	p.search.want = searchQuery{}
 	p.search.loading = false
 	a.searchView.optionsOpen = false
@@ -114,8 +149,16 @@ func (a *App) startProjectSearchWatch(p *project) {
 	if p.everywhere.watchAttached {
 		p.everywhere.watchReady, p.everywhere.watchAvailable = false, false
 	}
-	a.tasks.running.Add(1)
 	wake := func() { a.post(func(a *App) { a.drainProjectSearchWatch(p, slot) }) }
+	if p.remote != nil {
+		// A remote workspace's folder is on the host, which the local watch cannot observe: the
+		// host watch feeds the index instead (remoteSearchChanged), and while it does not watch
+		// every query builds the index from the host again.
+		slot.finish(nil, nil)
+		wake()
+		return
+	}
+	a.tasks.running.Add(1)
 	go func() {
 		defer a.tasks.running.Done()
 		watch, err := app.WatchTree(p.root, nil, wake)
@@ -134,8 +177,9 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 		return
 	}
 	watch, ready, err := slot.state()
+	available := watch != nil || p.remoteWatching()
 	if ready {
-		s.watchReady, s.watchAvailable, s.fullResync = true, watch != nil, true
+		s.watchReady, s.watchAvailable, s.fullResync = true, available, true
 		if err != nil && s.watchAttached {
 			a.operationFailed("workspace_search_watch", err)
 			a.notifyError(i18n.Shared(a.language(), "desktop.search.watchUnavailable"))
@@ -160,33 +204,52 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			a.startProjectSearchWatch(p)
 			changed = true
 		} else if len(events.Names) > 0 {
-			if len(s.pending)+len(events.Names) > searchEventLimit {
-				a.backgroundFailed("workspace_search_incremental_update", errWatchEventLimit)
-				s.pending = nil
-				s.fullResync = true
-			} else if !s.fullResync {
-				s.pending = append(s.pending, events.Names...)
-			}
+			a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
 			changed = true
 		}
 	}
 	if p.everywhere.watchAttached {
-		a.applyEverywhereWatch(p, ready, watch != nil, err, events)
+		a.applyEverywhereWatch(p, ready, available, err, events)
 	}
 	if p.tree.recursiveWatch {
 		a.applyTreeRecursiveWatch(p, ready, watch != nil, err, events)
 	}
 	if changed {
-		s.generation++
-		if s.cancel != nil {
-			s.cancel()
-		}
-		if strings.TrimSpace(s.want.text) != "" {
-			s.loading = true
-		}
+		a.projectSearchOutdated(p)
 	}
 	if s.watchReady && !s.running && strings.TrimSpace(s.want.text) != "" {
 		a.runProjectSearch(p)
+	}
+}
+
+// queueSearchChanges adds names, changed paths relative to the folder, to a search's pending
+// changes, which update the index before its next query. More than searchEventLimit of them
+// build the index again instead (full), and none are kept while that is due.
+func (a *App) queueSearchChanges(pending *[]string, full *bool, names []string) {
+	if len(*pending)+len(names) > searchEventLimit {
+		a.backgroundFailed("workspace_search_incremental_update", errWatchEventLimit)
+		*pending, *full = nil, true
+	} else if !*full {
+		*pending = append(*pending, names...)
+	}
+}
+
+// projectSearchOutdated drops the Find in Files query and counts running after the folder
+// changed; the caller runs the query again.
+func (a *App) projectSearchOutdated(p *project) {
+	s := &p.search
+	if s.countCancel != nil {
+		s.countCancel()
+		s.countCancel = nil
+	}
+	s.counts = nil
+	s.countFailed = false
+	s.generation++
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if strings.TrimSpace(s.want.text) != "" {
+		s.loading = true
 	}
 }
 
@@ -198,8 +261,18 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 		return
 	}
 	s.want = query
+	if s.countCancel != nil {
+		s.countCancel()
+		s.countCancel = nil
+	}
+	s.counts = nil
+	s.countFailed = false
 	s.generation++
 	s.matches, s.failed = nil, false
+	s.cursor, s.next = nil, false
+	s.collapsed = make(map[string]bool)
+	s.presentation = core.SearchPresentation{}
+	s.presentationGeneration++
 	a.searchView.list.ScrollTo(0, ui.ListStart)
 	if s.cancel != nil {
 		s.cancel()
@@ -211,7 +284,9 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 	s.loading = true
 	wasAttached := s.watchAttached
 	s.watchAttached = true
-	if !wasAttached && s.watchReady && !s.watchAvailable && s.watch != nil {
+	// A remote workspace's search waits for no local watch; the host watch tells the user once
+	// when it cannot watch the folder (remoteWatchUnavailable).
+	if !wasAttached && s.watchReady && !s.watchAvailable && s.watch != nil && p.remote == nil {
 		_, _, err := s.watch.state()
 		if err != nil {
 			a.operationFailed("workspace_search_watch", err)
@@ -239,7 +314,7 @@ func (a *App) runProjectSearch(p *project) {
 		return
 	}
 	query, generation := s.want, s.generation
-	full, paths := s.fullResync || !s.watchAvailable, s.pending
+	full, paths := s.fullResync || !s.watchAvailable || p.remoteWatchMisses(query.includeGenerated), s.pending
 	s.fullResync, s.pending = false, nil
 	s.indexUsed = true
 	ctx, cancel := context.WithCancel(p.ctx)
@@ -251,6 +326,29 @@ func (a *App) runProjectSearch(p *project) {
 		delay = searchDebounce
 	}
 	kernel, root := a.kernel, p.root
+	previous := s.matches
+	collapsed := []string{}
+	for path, value := range s.collapsed {
+		if value {
+			collapsed = append(collapsed, path)
+		}
+	}
+	snapshots := captureSearchText(p)
+	request := s.request
+	next := s.next
+	s.next = false
+	if !next {
+		noFileResults := 0
+		request = core.WorkspaceSearchRequest{Root: root, Query: query.text, FileMask: query.mask,
+			CaseSensitive: query.matchCase, WholeWords: query.wholeWords, RegularExpression: query.regex,
+			MaxResults: searchMaxResults, MaxFileResults: &noFileResults, IncludeContentRanges: true,
+			PageSize: 50, MaxFileBytes: a.searchPreferences.MaxFileBytes,
+			ScopeExpression: query.scope, IncludeIgnored: query.includeIgnored,
+			IncludeGenerated: query.includeGenerated, FollowSymlinks: query.followSymlinks}
+		s.request = request
+	} else {
+		request.Cursor = s.cursor
+	}
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer close(finished)
 		defer cancel()
@@ -263,14 +361,119 @@ func (a *App) runProjectSearch(p *project) {
 				return func(a *App) { a.finishProjectSearch(p, generation, nil, ctx.Err(), full || len(paths) > 0) }
 			}
 		}
+		if !next {
+			request.TextOverrides = materializeSearchText(snapshots)
+		}
 		operation, done := context.WithTimeout(ctx, searchTimeout)
 		defer done()
-		err := synchronizeSearchIndex(operation, kernel, root, full, paths)
-		var matches []core.WorkspaceSearchMatch
-		if err == nil {
-			matches, err = kernel.SearchWorkspace(operation, core.WorkspaceSearchRequest{Root: root, Query: query.text, FileMask: query.mask, CaseSensitive: query.matchCase, WholeWords: query.wholeWords, RegularExpression: query.regex, MaxResults: searchMaxResults, IncludeContentRanges: true})
+		var err error
+		if !next {
+			err = synchronizeSearchIndex(operation, kernel, root, full, paths)
 		}
-		return func(a *App) { a.finishProjectSearch(p, generation, matches, err, full || len(paths) > 0) }
+		var matches []core.WorkspaceSearchMatch
+		var cursor *string
+		if err == nil {
+			page, pageErr := kernel.SearchWorkspacePage(operation, request)
+			matches, cursor, err = page.Matches, page.NextCursor, pageErr
+		}
+		if next && err == nil {
+			if cursor != nil && ((request.Cursor != nil && *cursor == *request.Cursor) || len(matches) == 0) {
+				err = errors.New("search page did not advance")
+			} else {
+				matches = append(previous, matches...)
+			}
+		}
+		var presentation core.SearchPresentation
+		if err == nil {
+			identities := make([]string, len(matches))
+			for i := range matches {
+				identities[i] = matches[i].Path
+			}
+			presentation, err = core.NewClient().SearchPresentation(operation, identities, collapsed)
+		}
+		return func(a *App) {
+			if generation == s.generation && err == nil {
+				s.cursor = cursor
+				s.request = request
+				s.request.Cursor = nil
+				s.presentation = presentation
+				s.presentationGeneration++
+			}
+			a.finishProjectSearch(p, generation, matches, err, full || len(paths) > 0)
+			if generation == s.generation && err == nil {
+				needsCounts := !next
+				for _, match := range matches[max(0, len(matches)-50):] {
+					if s.counts != nil {
+						if _, exists := s.counts.FileOccurrences[match.Path]; !exists {
+							needsCounts = true
+						}
+					}
+				}
+				if needsCounts {
+					a.countProjectSearch(p, request, generation)
+				}
+			}
+		}
+	})
+}
+
+func (a *App) loadMoreProjectSearch(p *project) {
+	s := &p.search
+	if s.running || s.failed || s.cursor == nil {
+		return
+	}
+	s.next = true
+	a.runProjectSearch(p)
+}
+
+// Count after publishing the first page so a complete scan cannot delay navigation.
+func (a *App) countProjectSearch(p *project, request core.WorkspaceSearchRequest, generation uint64) {
+	if p.search.countCancel != nil {
+		p.search.countCancel()
+	}
+	p.search.countRevision++
+	countRevision := p.search.countRevision
+	ctx, cancel := context.WithCancel(p.ctx)
+	p.search.countCancel = cancel
+	p.search.countFailed = false
+	finished := make(chan struct{})
+	p.search.countDone = finished
+	// Only loaded headings cross the bridge; totals still cover the full query.
+	seen := map[string]bool{}
+	for _, match := range p.search.matches[max(0, len(p.search.matches)-50):] {
+		if !seen[match.Path] {
+			request.CountPaths = append(request.CountPaths, match.Path)
+			seen[match.Path] = true
+		}
+	}
+	kernel := a.kernel
+	a.background(p, searchTimeout, func(deadline context.Context) func(*App) {
+		defer close(finished)
+		defer cancel()
+		stop := context.AfterFunc(deadline, cancel)
+		defer stop()
+		counts, err := kernel.CountWorkspaceSearch(ctx, request)
+		return func(a *App) {
+			if generation != p.search.generation || countRevision != p.search.countRevision {
+				return
+			}
+			p.search.countCancel = nil
+			if err != nil {
+				p.search.countFailed = true
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("workspace_search_count", p.logError(err))
+				}
+				return
+			}
+			if previous := p.search.counts; previous != nil {
+				for path, count := range previous.FileOccurrences {
+					if _, exists := counts.FileOccurrences[path]; !exists {
+						counts.FileOccurrences[path] = count
+					}
+				}
+			}
+			p.search.counts = &counts
+		}
 	})
 }
 
@@ -298,7 +501,14 @@ func synchronizeSearchIndex(ctx context.Context, kernel Kernel, root string, ful
 
 // releaseProjectSearch drops Core's index after the project closes so switching
 // among projects does not retain every workspace inventory for the whole session.
+// A remote workspace's session has ended by then, so this drops only the index of
+// its empty placeholder; the indexes Core keyed by the session stay until Core
+// drops them when a session closes (#2277).
 func (a *App) releaseProjectSearch(p *project) {
+	if p.search.countCancel != nil {
+		p.search.countCancel()
+		p.search.countCancel = nil
+	}
 	if p.search.watch != nil {
 		p.search.watch.close()
 		p.search.watch = nil
@@ -307,9 +517,10 @@ func (a *App) releaseProjectSearch(p *project) {
 		return
 	}
 	kernel, root, sink, finished, everywhereFinished := a.kernel, p.root, a.logSink, p.search.done, p.everywhere.done
+	countFinished := p.search.countDone
 	a.background(nil, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		var err error
-		for _, job := range []<-chan struct{}{finished, everywhereFinished} {
+		for _, job := range []<-chan struct{}{finished, everywhereFinished, countFinished} {
 			if job == nil || err != nil {
 				continue
 			}
@@ -337,7 +548,7 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 	}
 	if generation != s.generation {
 		if err != nil && !errors.Is(err, context.Canceled) {
-			a.backgroundFailed("workspace_search", err)
+			a.backgroundFailed("workspace_search", p.logError(err))
 		}
 		if s.watchReady && strings.TrimSpace(s.want.text) != "" {
 			a.runProjectSearch(p)
@@ -350,7 +561,7 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 			return
 		}
 		s.failed = true
-		a.operationFailed("workspace_search", err)
+		a.operationFailed("workspace_search", p.logError(err))
 		return
 	}
 	s.matches = matches
@@ -389,53 +600,36 @@ func searchMatchColumn(match core.WorkspaceSearchMatch) int {
 	return match.ContentMatchRanges[0].Start + 1
 }
 
-// searchPreviewLead is how many UTF-16 units of a line are kept in front of its first
-// match; a match further right is brought into view by cutting the start of the line.
-const searchPreviewLead = 32
-
-// searchPreviewLine is the preview of a content match with its highlights: the line
-// without its indentation, cut in front of a far match so the match is not lost to the
-// row's end.
-func searchPreviewLine(match core.WorkspaceSearchMatch) (string, []core.SearchNameRange) {
-	if match.SourceLine == nil {
-		return match.Preview, nil
+// selectedSingleLineQuery returns the active editor's single-line selection when
+// non-empty and within searchSelectionMaxBytes, or "".
+func selectedSingleLineQuery(p *project) string {
+	if p == nil {
+		return ""
 	}
-	line, ranges := trimHighlightedLine(*match.SourceLine, match.ContentMatchRanges)
-	if len(ranges) == 0 || ranges[0].Start <= searchPreviewLead {
-		return line, ranges
+	d := p.selectedDocument(p.docs.group)
+	if d == nil {
+		return ""
 	}
-	cut := ranges[0].Start - searchPreviewLead/2
-	// Walk to the byte offset of UTF-16 unit cut, not splitting a surrogate pair.
-	units, offset := 0, len(line)
-	for i, r := range line {
-		if units >= cut {
-			offset = i
-			break
-		}
-		units++
-		if r >= 0x10000 {
-			units++
-		}
+	text := d.view.SelectedText()
+	if text == "" || len(text) > searchSelectionMaxBytes || strings.ContainsAny(text, "\r\n") {
+		return ""
 	}
-	shifted := make([]core.SearchNameRange, 0, len(ranges))
-	for _, r := range ranges {
-		if r.Start >= units {
-			// One unit for the ellipsis put in front.
-			shifted = append(shifted, core.SearchNameRange{Start: r.Start - units + 1, Length: r.Length})
-		}
-	}
-	return "…" + line[offset:], shifted
+	return text
 }
 
 // openFindInFiles shows the Find in Files tool window with the keyboard in its query, and
 // replace opens its Replace field too. A selection of one line in the editor becomes the
-// query, as in the IDE; otherwise the last query stays.
+// query, as in the IDE; otherwise the last query stays. Either way the query ends up
+// selected so typing replaces it.
 func (a *App) openFindInFiles(p *project, replace bool) {
-	if d := p.selectedDocument(p.docs.group); d != nil {
-		if text := d.view.SelectedText(); text != "" && !strings.ContainsAny(text, "\r\n") {
-			a.searchView.query.SetText(text)
-		}
+	if a.searchView.queryEditor == nil {
+		a.searchView.queryEditor = text.NewEditor(a.searchView.query.Text())
+		a.searchView.query.Bind(a.searchView.queryEditor)
 	}
+	if text := selectedSingleLineQuery(p); text != "" {
+		a.searchView.query.SetText(text)
+	}
+	a.searchView.queryEditor.SetSelection(text.Range{Start: 0, End: a.searchView.queryEditor.RuneCount()})
 	a.reduceChrome(core.SetChromeOpen(itemFind, true))
 	if replace {
 		a.searchView.replaceOpen = true

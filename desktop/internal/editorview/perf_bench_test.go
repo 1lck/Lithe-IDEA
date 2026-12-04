@@ -9,9 +9,12 @@ package editorview
 // exact name: rename nothing here without renaming its history.
 
 import (
+	"context"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/editorperf"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
@@ -92,11 +95,6 @@ func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size edit
 	b.Helper()
 	v := New(benchConfig(b, kind, editorperf.Text(kind, size.Bytes), highlight))
 	b.Cleanup(v.Close)
-	// Close stops only the background checkpoint pass. The view still tokenizes what it paints and
-	// what it edits on the window thread, and that is what these benchmarks measure. The background
-	// pass is measured by the syntax package's FullPass and TypeCatchUp benchmarks, and running it
-	// beside these measurements would make them depend on scheduling.
-	v.hl.Close()
 	frame(v, canvas)
 	v.GoToLine(v.text.LineCount()/2 + 1)
 	for _, apply := range layout {
@@ -109,7 +107,26 @@ func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size edit
 	// in the middle, so that the lines the benchmarks mark, select and scroll over are in view.
 	v.scroll = max(v.scroll-benchArea.Height/2, 0)
 	frame(v, canvas)
+	// Warm the actual display tokens before stopping the worker. Close no longer
+	// tokenizes cache misses on the caller's thread.
+	ctx, cancel := context.WithTimeout(b.Context(), 30*time.Second)
+	defer cancel()
+	if err := v.hl.Wait(ctx); err != nil {
+		b.Fatal(err)
+	}
+	v.hl.Close()
+	frame(v, canvas)
+	settleFrames(v, canvas)
 	return v
+}
+
+// settleFrames paints v until the rows of every line of a wrapped text are counted, which a view
+// does over the frames after it opened or its width changed: a benchmark measures the frames
+// after those, unless it is the change of width it measures.
+func settleFrames(v *View, canvas *gfx.Canvas) {
+	for v.wraps.pending() > 0 {
+		frame(v, canvas)
+	}
 }
 
 // placeCaret puts the caret, with nothing selected, at offset.
@@ -139,13 +156,25 @@ type paintCase struct {
 
 var paintCases = []paintCase{
 	{name: "plain", kind: editorperf.Go},
+	{name: "large-fold", kind: editorperf.Go, arrange: func(v *View) {
+		v.GoToLine(1)
+		v.SetFoldRanges([]FoldRange{{1, min(1025, v.text.LineCount()-2)}})
+		if !v.ToggleFold(1) {
+			panic("large-fold fixture is too short")
+		}
+	}},
 	{name: "go", kind: editorperf.Go, highlight: true},
+	{name: "indent-guides", kind: editorperf.Go, highlight: true, arrange: benchIndentGuides},
 	{name: "java", kind: editorperf.Java, highlight: true},
 	{name: "wrap", kind: editorperf.Go, highlight: true, layout: func(v *View) { v.SetWrap(true) }},
 	{name: "minimap", kind: editorperf.Go, highlight: true, layout: func(v *View) { v.SetMinimap(true) }},
 	{name: "longline", kind: editorperf.JSON, highlight: true, arrange: func(v *View) {
 		// The visible columns are in the middle of the line, where neither end of it helps.
 		v.scrollX = v.maxScrollX() / 2
+	}},
+	{name: "longline-wrap", kind: editorperf.JSON, highlight: true, layout: func(v *View) { v.SetWrap(true) }, arrange: func(v *View) {
+		// Repainting near the end must not walk the wrapped rows above the viewport.
+		v.moveTo(v.text.Len(), false)
 	}},
 	{name: "cjk", kind: editorperf.Markdown, highlight: true},
 	{name: "mixed", kind: editorperf.Mixed},
@@ -165,6 +194,8 @@ var paintCases = []paintCase{
 		}
 		v.SetMarkers(markers)
 	}},
+	// Provider colors on the brackets around the viewport, as a rainbow-bracket plugin sets them.
+	{name: "colors", kind: editorperf.Go, highlight: true, arrange: rainbowBrackets},
 	{name: "gutter", kind: editorperf.Go, highlight: true, arrange: func(v *View) {
 		// What the Git integration sets: a change bar over every few lines of the viewport and
 		// an annotation on each line, as a file full of blame has. The decorations and the
@@ -182,6 +213,77 @@ var paintCases = []paintCase{
 	}},
 }
 
+// benchColorDecorations is the most provider colors Core sends for a document
+// (MAX_MERGED_COLOR_DECORATIONS of its plugin-editor crate).
+const benchColorDecorations = 10_000
+
+// benchIndentGuides installs block geometry around the viewport before timing,
+// as the color worker does for a completed snapshot.
+func benchIndentGuides(v *View) {
+	v.SetPresentation(Presentation{IndentGuides: true})
+	mid := v.text.LineOf(v.caret)
+	first, last := max(mid-128, 0), min(mid+128, v.text.LineCount()-1)
+	var scopes []IndentGuideScope
+	var stack []int
+	for line := first; line <= last; line++ {
+		start := v.text.LineStart(line)
+		text, _ := v.text.Substring(start, v.lineEnd(line))
+		for column, r := range text {
+			switch r {
+			case '{':
+				stack = append(stack, len(scopes))
+				scopes = append(scopes, IndentGuideScope{Open: start + column})
+			case '}':
+				if len(stack) > 0 {
+					i := stack[len(stack)-1]
+					stack = stack[:len(stack)-1]
+					scopes[i].Close = start + column
+				}
+			}
+		}
+	}
+	v.SetIndentGuideScopes(PrepareIndentGuideScopes(v.TextSnapshot(), scopes))
+	if len(v.indentGuideScopes) == 0 {
+		panic("indent-guides fixture has no block scopes")
+	}
+}
+
+// rainbowBrackets colors the brackets of the lines around the caret's, the most that Core sends,
+// cycling three colors as a rainbow-bracket plugin does by nesting depth. Half of them are after
+// the caret, so an edit there moves as many colors as a rainbow in a file that size moves.
+func rainbowBrackets(v *View) {
+	palette := []string{"#C00050", "#0050C0", "#50A000"}
+	mid := v.text.LineOf(v.caret)
+	var before, after []ColorDecoration
+	bracketsOf := func(line int) []ColorDecoration {
+		var brackets []ColorDecoration
+		text, _ := v.text.Substring(v.text.LineStart(line), v.lineEnd(line))
+		for column, r := range text {
+			if strings.ContainsRune("(){}[]", r) {
+				color := palette[(line+column)%len(palette)]
+				brackets = append(brackets, ColorDecoration{StartLine: line, StartCharacter: column, EndLine: line, EndCharacter: column + 1, Light: color, Dark: color})
+			}
+		}
+		return brackets
+	}
+	for up, down := mid-1, mid; len(before)+len(after) < benchColorDecorations && (up >= 0 || down < v.text.LineCount()); up, down = up-1, down+1 {
+		if down < v.text.LineCount() {
+			after = append(after, bracketsOf(down)...)
+		}
+		if up >= 0 {
+			before = append(bracketsOf(up), before...)
+		}
+	}
+	decorations := append(before, after...)
+	if len(decorations) > benchColorDecorations {
+		trim := len(decorations) - benchColorDecorations
+		decorations = decorations[trim/2 : len(decorations)-(trim-trim/2)]
+	}
+	if !v.SetPreparedColorDecorations(PrepareColorDecorations(v.TextSnapshot(), decorations)) {
+		panic("colors were rejected")
+	}
+}
+
 // BenchmarkEditorViewPaint is one frame of a view that nothing has changed since its last, as the
 // window paints it for the caret to blink. It is the floor of every other benchmark here: the work
 // of a frame that shows the same text, at a size of file, in a language and in a mode of the view.
@@ -195,6 +297,7 @@ func BenchmarkEditorViewPaint(b *testing.B) {
 				if c.arrange != nil {
 					c.arrange(v)
 					frame(v, canvas)
+					settleFrames(v, canvas)
 				}
 				for b.Loop() {
 					frame(v, canvas)
@@ -222,6 +325,12 @@ var typeCases = []typeCase{
 	// A minified file with the minimap shown and soft wrap on: the minimap lays out the long line
 	// again on every edit unless the view's rows of the line are kept.
 	{name: "longline-wrap-minimap", kind: editorperf.JSON, layout: func(v *View) { v.SetWrap(true); v.SetMinimap(true) }},
+	// Provider colors on the brackets around the caret: each keystroke moves the colors after it,
+	// so that they stay on their brackets until the provider answers for the new text.
+	{name: "colors", kind: editorperf.Go, layout: rainbowBrackets},
+	// Prose with soft wrap on, as a Markdown file is edited: the view keeps how many rows each
+	// line takes, and a keystroke must not walk the rows of every line to find where one starts.
+	{name: "wrap", kind: editorperf.Markdown, layout: func(v *View) { v.SetWrap(true) }},
 }
 
 // BenchmarkEditorViewType is a keystroke and the frame that shows it: a character typed at the end
@@ -366,26 +475,52 @@ func BenchmarkEditorViewPageMove(b *testing.B) {
 
 // BenchmarkEditorViewScroll is a trackpad scroll step of three lines down and then three lines up,
 // each with the frame that shows it: dragging two fingers over the text, which is a frame per
-// report of the trackpad.
+// report of the trackpad. In large-fold the top of the file is in view with a fold of a thousand
+// lines starting a few lines below it, so both positions show lines on each side of the fold.
 func BenchmarkEditorViewScroll(b *testing.B) {
-	for _, size := range editorperf.Sizes() {
-		b.Run("go/"+size.Name, func(b *testing.B) {
-			b.ReportAllocs()
-			canvas := new(gfx.Canvas)
-			v := benchView(b, canvas, editorperf.Go, size, true)
-			step := 3 * v.lineH
-			for i := 0; b.Loop(); i++ {
-				delta := step
-				if i%2 != 0 {
-					delta = -step
-				}
-				result, ok := v.Scroll(gfx.ScrollEvent{Target: v.cfg.HitID, DeltaY: delta, Precise: true})
-				if !ok || !result.Repaint {
-					b.Fatalf("iteration %d did not scroll the view: handled %v, repaint %v", i, ok, result.Repaint)
-				}
-				frame(v, canvas)
+	cases := []struct {
+		name    string
+		arrange func(v *View)
+	}{
+		{name: "go"},
+		{name: "large-fold", arrange: func(v *View) {
+			v.SetFoldRanges([]FoldRange{{8, min(1032, v.text.LineCount()-2)}})
+			if !v.ToggleFold(8) {
+				panic("large-fold fixture is too short")
 			}
-		})
+			v.scroll = 0
+		}},
+	}
+	for _, c := range cases {
+		for _, size := range editorperf.Sizes() {
+			b.Run(c.name+"/"+size.Name, func(b *testing.B) {
+				b.ReportAllocs()
+				canvas := new(gfx.Canvas)
+				v := benchView(b, canvas, editorperf.Go, size, true)
+				if c.arrange != nil {
+					c.arrange(v)
+					frame(v, canvas)
+					settleFrames(v, canvas)
+				}
+				benchScroll(b, v, canvas)
+			})
+		}
+	}
+}
+
+// benchScroll scrolls v three lines down and up on alternate iterations, with a frame after each.
+func benchScroll(b *testing.B, v *View, canvas *gfx.Canvas) {
+	step := 3 * v.lineH
+	for i := 0; b.Loop(); i++ {
+		delta := step
+		if i%2 != 0 {
+			delta = -step
+		}
+		result, ok := v.Scroll(gfx.ScrollEvent{Target: v.cfg.HitID, DeltaY: delta, Precise: true})
+		if !ok || !result.Repaint {
+			b.Fatalf("iteration %d did not scroll the view: handled %v, repaint %v", i, ok, result.Repaint)
+		}
+		frame(v, canvas)
 	}
 }
 
@@ -462,7 +597,8 @@ func BenchmarkEditorViewPrepareReload(b *testing.B) {
 
 // BenchmarkEditorViewRewrap is a wrapped editor painted at 1200 points wide and then at 900, as it is
 // while the user drags the window's edge: every resize changes the columns the text wraps at, so the
-// view breaks every line into rows again.
+// view counts the rows again of the lines it shows and of as many of the others as a frame has
+// time for.
 func BenchmarkEditorViewRewrap(b *testing.B) {
 	wide, narrow := gfx.Rect{Width: 1200, Height: 800}, gfx.Rect{Width: 900, Height: 800}
 	for _, size := range editorperf.Sizes() {

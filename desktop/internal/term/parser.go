@@ -61,6 +61,9 @@ func (t *Terminal) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	// Everything written from this buffer arrived together, so it shares one
+	// stamped time; see clockNow.
+	t.clockValid = false
 	for i := 0; i < len(p); {
 		if t.state == stGround && t.utf8n == 0 && t.charsets[t.gl] == charsetASCII {
 			// The run check stays ahead of the scan: behind it, the scan's
@@ -272,6 +275,7 @@ func (t *Terminal) control(b byte) {
 		t.pend = false
 		if t.cx > 0 {
 			t.cx--
+			t.notePromptColumn()
 		}
 	case 0x09: // HT
 		t.tabForward(1)
@@ -284,6 +288,7 @@ func (t *Terminal) control(b byte) {
 	case 0x0D: // CR
 		t.pend = false
 		t.cx = 0
+		t.notePromptColumn()
 	case 0x0E: // SO
 		t.gl = 1
 	case 0x0F: // SI
@@ -311,6 +316,7 @@ func (t *Terminal) tabBackward(n int) {
 		}
 		t.cx = max(x, 0)
 	}
+	t.notePromptColumn()
 }
 
 // escape handles the byte after ESC.
@@ -491,8 +497,6 @@ func (t *Terminal) endOSC() {
 	switch n {
 	case 0, 2:
 		t.setTitle(text)
-	case 7:
-		t.osc7(text)
 	case 8:
 		t.setHyperlink(text)
 	case 9:
@@ -512,39 +516,34 @@ func (t *Terminal) endOSC() {
 		value := string(text)
 		if value == "A"+suffix {
 			t.inputStartSet = false
+			t.markPromptStart(own)
 			if own {
 				t.ReclaimApplicationModes()
-			}
-			if t.promptStartFn != nil {
-				t.promptStartFn()
 			}
 		}
 		if value == "B"+suffix {
 			t.markInputStart(own)
-			if t.promptReadyFn != nil {
-				t.promptReadyFn()
-			}
 		}
 		if value == "C"+suffix {
 			t.inputStartSet = false
-			if t.commandStartFn != nil {
-				t.commandStartFn()
+			t.promptActive, t.promptDrawing, t.promptWrote, t.promptStale = false, false, false, false
+			t.dropPromptRows()
+			if own {
+				t.commandMarks = true
 			}
 		}
 		if strings.HasPrefix(value, "D;") && strings.HasSuffix(value, suffix) {
 			t.inputStartSet = false
+			t.promptActive, t.promptDrawing, t.promptWrote, t.promptStale = false, false, false, false
+			t.dropPromptRows()
 			status := strings.TrimSuffix(value[2:], suffix)
 			if code, err := strconv.Atoi(status); err == nil && code >= 0 && code <= 255 && strconv.Itoa(code) == status {
 				if own {
 					t.ReclaimApplicationModes()
 				}
-				if t.commandFinishedFn != nil {
-					t.commandFinishedFn(code)
-				}
 			}
 		}
 	case 777:
-		t.inputEnvironmentReport(text)
 		t.osc777(text)
 	case 10, 11:
 		if len(text) == 1 && text[0] == '?' && t.haveDefaults {

@@ -8,8 +8,12 @@
 package editorview
 
 import (
+	"context"
+	"math"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -48,8 +52,8 @@ type Config struct {
 	// Save asks the window to write the text out, for the save chord.
 	Save func()
 	// OnEdit reports every replacement made to the view, for a language
-	// server's versioned document synchronization. It runs on the view's thread
-	// and must not block.
+	// server's versioned document synchronization, except the text ShowContent
+	// puts in, which no one edited. It runs on the view's thread and must not block.
 	OnEdit func(Edit)
 	// MinimapID is the minimap's hit and MinimapToggleID the button beside it that hides and
 	// shows it; VerticalBarID and HorizontalBarID are the tracks of the scrollbars. The window
@@ -184,31 +188,47 @@ type View struct {
 	// caretLine is the cells of the line the last edit left the caret on, while that line has no
 	// tab; see lineCells.
 	caretLine lineCells
-	// markers are the diagnostics to underline, grouped by line. They are the view's only
+	// markers are diagnostics projected into display cells and grouped by line. They are the view's only
 	// knowledge of a language server: the text and the caret never depend on them.
 	markers map[int][]Marker
+	// Diagnostic glyphs are view-local and bounded; Viva reuses their immutable meshes.
+	markerWaves        map[markerWaveKey]gfx.Icon
+	markerWaveCommands int
 	// links are the document links the view can underline on hover; hovered is the one the pointer is
 	// over while the link modifier is held, or nil.
 	links   []Link
 	hovered *Link
+	// Inline hints are prepared from one revision. Runs are styled into
+	// scratch space before each draw without mutating worker results.
+	inlay     inlayState
+	inlayRuns []gfx.TextRun
 
-	hl    *syntax.Highlighter
-	theme *syntax.Theme
+	hl              *syntax.Highlighter
+	theme           *syntax.Theme
+	highlightRanges []syntax.LineRange
 	// themeDark and themeFG are what theme was built for.
 	themeDark bool
 	themeFG   gfx.Color
 
 	// wrap says soft wrapping is on, and wrapCols is the columns the last paint wrapped the text
-	// at, 0 when it did not. wraps keeps every line's rows at wrapCols and rowStart where each
-	// line's first row is, one more than the lines; rowsDirty says rowStart is behind wraps.
-	// rowCache keeps the rows of the lines painted lately. See wrap.go.
-	wrap      bool
-	wrapCols  int
-	wraps     []lineWrap
-	rowStart  []int32
-	rowsDirty bool
-	rowCache  map[int][]wrapRow
-	rowBuf    []wrapRow
+	// at, 0 when it did not. wraps keeps every line's rows at wrapCols and finds where each
+	// line's first row is; it is empty until the rows are asked for. rowCache keeps the rows of
+	// the lines painted lately. See wrap.go and wrap_index.go.
+	wrap     bool
+	wrapCols int
+	wraps    wrapIndex
+	// settleRead is how much text the paint under way broke into rows for lines out of view.
+	settleRead int
+	// lineSpans keeps where the lines the view read last begin and end (longline.go).
+	lineSpans spanCache
+	// wrapsMade says the index was made since a frame last counted rows out of view.
+	wrapsMade bool
+	// rowsJob counts the rows of a large wrapped document on workers; nil while none does.
+	// rowsCalm is how many frames went by since the last one was dropped (wrap_rows_job.go).
+	rowsJob  *rowsJob
+	rowsCalm int
+	rowCache map[int][]wrapRow
+	rowBuf   []wrapRow
 
 	// minimap says the window wants the minimap shown; a view too narrow for it leaves it out.
 	// See minimap.go.
@@ -216,12 +236,24 @@ type View struct {
 	mm      minimapState
 	// hlGen counts the highlighter's reports of lines colored anew, from its goroutine, so
 	// the minimap knows its colors are stale.
-	hlGen           atomic.Uint64
-	words           Messages
-	presentation    Presentation
-	whitespaceColor gfx.Color
-	searchRanges    []Range
-	searchRevision  int
+	hlGen atomic.Uint64
+	// hlLines is the lines those reports were about since the minimap last took them in.
+	hlLines             changedLines
+	words               Messages
+	presentation        Presentation
+	whitespaceColor     gfx.Color
+	searchRanges        []Range
+	searchRevision      int
+	indentGuideColors   []gfx.Color
+	indentGuideScopes   []indentScopeGuide
+	indentGuideRevision int
+	indentGuideActive   fallbackIndentGuide
+	symbolRanges        []Range
+	symbolRevision      int
+	symbolSelection     Range
+	bracketMatches      []BracketMatch
+	bracketRevision     int
+	clickedBracket      bracketClick
 
 	// font is the font the view draws with, normalized; see SetFont. The cell size and line height
 	// below are measured from it at each paint.
@@ -277,6 +309,8 @@ type View struct {
 	gutter gutterState
 	// fold is the code folding (fold.go).
 	fold foldState
+	// docs is native rendered doc comment blocks (docblocks.go).
+	docs docBlocksState
 	// iconX is where the per-line icon column starts and numbersRight where the line numbers'
 	// column ends, set when the view paints.
 	iconX        float32
@@ -297,13 +331,16 @@ func New(cfg Config) *View {
 	cfg.Content = Content{}
 	text := content.text
 	v := &View{cfg: cfg, text: text, saved: text, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	content.rows.take(v)
 	if v.indentUnit == "" {
 		// A zero Content is an empty document, which Prepare was not asked to measure.
 		v.indentUnit = indentUnit(text)
 	}
 	notify := cfg.Notify
 	v.hl = syntax.NewHighlighter(cfg.Syntax, text, syntax.HighlighterOptions{
+		CollectCandidates: true,
 		OnChange: func(first, last int) {
+			v.hlLines.add(first, last)
 			v.hlGen.Add(1)
 			if notify != nil {
 				notify()
@@ -323,6 +360,7 @@ func (v *View) Bind(hit gfx.ID, parts gfx.Scope) {
 	c.HitID = hit
 	c.MinimapID, c.MinimapToggleID = parts.At(0), parts.At(1)
 	c.VerticalBarID, c.HorizontalBarID = parts.At(2), parts.At(3)
+	v.docs.linkScope = parts
 }
 
 // Owns reports whether id is one of the view's hits: the text, the minimap, its button or a
@@ -332,7 +370,7 @@ func (v *View) Owns(id gfx.ID) bool {
 		return false
 	}
 	c := &v.cfg
-	return id == c.HitID || id == c.MinimapID || id == c.MinimapToggleID || id == c.VerticalBarID || id == c.HorizontalBarID
+	return id == c.HitID || id == c.MinimapID || id == c.MinimapToggleID || id == c.VerticalBarID || id == c.HorizontalBarID || v.docBlockOwnsHit(id)
 }
 
 // SetMessages hands the view the words for its parts, each frame, so a change of language
@@ -356,10 +394,11 @@ const (
 // Line, Start and End are zero-based, and End counts UTF-16 code units within the
 // line, which is the unit the language protocol reports.
 type Marker struct {
-	Line     int
-	Start    int
-	End      int
-	Severity MarkerSeverity
+	Line               int
+	Start              int
+	End                int
+	Severity           MarkerSeverity
+	byteStart, byteEnd int
 }
 
 // SetMarkers replaces the diagnostics the view underlines.
@@ -372,22 +411,42 @@ func (v *View) SetMarkers(markers []Marker) {
 		v.markers = nil
 		return
 	}
-	grouped := make(map[int][]Marker, len(markers))
-	for _, marker := range markers {
-		if marker.Line < 0 || marker.Start < 0 || marker.End <= marker.Start {
-			continue
-		}
-		grouped[marker.Line] = append(grouped[marker.Line], marker)
-	}
-	if len(grouped) == 0 {
-		v.markers = nil
-		return
-	}
-	v.markers = grouped
+	projected, _ := ProjectMarkers(context.Background(), v.text, markers)
+	v.markers = projected.lines
 }
 
 // Close stops the view's background highlighter.
-func (v *View) Close() { v.hl.Close() }
+func (v *View) Close() {
+	v.dropRowsJob()
+	v.hl.Close()
+}
+
+// SetSyntax replaces the view's syntax grammar and restarts highlighting on the current text.
+func (v *View) SetSyntax(s *syntax.Syntax) {
+	if v.hl != nil && v.hl.Syntax() == s {
+		return
+	}
+	if v.hl != nil {
+		v.hl.Close()
+	}
+	v.cfg.Syntax = s
+	notify := v.cfg.Notify
+	v.hl = syntax.NewHighlighter(s, v.text, syntax.HighlighterOptions{
+		CollectCandidates: true,
+		OnChange: func(first, last int) {
+			v.hlLines.add(first, last)
+			v.hlGen.Add(1)
+			if notify != nil {
+				notify()
+			}
+		},
+	})
+	v.hlLines.add(0, math.MaxInt)
+	v.hlGen.Add(1)
+	if notify != nil {
+		notify()
+	}
+}
 
 // IsComposing reports input method text that has not been committed to the document.
 func (v *View) IsComposing() bool { return v.preedit.Composing }
@@ -414,6 +473,8 @@ type Content struct {
 	text   rope.Rope
 	indent string
 	widest int
+	// rows is an index of the text's rows for the view that opens it; nil for a short text.
+	rows *rowsSeed
 	// base is the text the change was measured against, when it was prepared with one. change
 	// is the replacement that turns base into text, as OnEdit reports it; changed is false when
 	// the two are the same bytes.
@@ -426,8 +487,36 @@ type Content struct {
 // Prepare makes the content of data, the bytes of a file as they were read. It takes time in
 // proportion to data, so it runs on a worker, not on the window thread.
 func Prepare(data []byte) Content {
-	text := rope.New(data)
-	return Content{text: text, indent: indentUnit(text), widest: widestLine(text, 0, text.LineCount()-1)}
+	return PrepareText(rope.New(data))
+}
+
+// PrepareText is Prepare for a text that is a rope already, as one built while a large file was
+// read a part at a time (rope.Builder): the text is measured but never copied.
+func PrepareText(text rope.Rope) Content {
+	return Content{text: text, indent: indentUnit(text), widest: widestOf(text), rows: seedRows(text)}
+}
+
+// measureShare is the least text one goroutine measures when the widest line of a whole text
+// is found on several: a smaller text is measured on the calling goroutine alone.
+const measureShare = 4 << 20
+
+// widestOf is the most cells a line of text takes, as widestLine finds it. A large text is
+// measured on several goroutines, each a run of lines of its own: the rope never changes, so
+// they read it together. It runs on a worker, where a text is prepared.
+func widestOf(text rope.Rope) int {
+	lines := text.LineCount()
+	workers := min(runtime.GOMAXPROCS(0), lines, text.Len()/measureShare)
+	if workers < 2 {
+		return widestLine(text, 0, lines-1)
+	}
+	widths := make([]int, workers)
+	var running sync.WaitGroup
+	for i := range workers {
+		first, last := i*lines/workers, (i+1)*lines/workers-1
+		running.Go(func() { widths[i] = widestLine(text, first, last) })
+	}
+	running.Wait()
+	return slices.Max(widths)
 }
 
 // PrepareAgainst is Prepare for bytes that replace base, the text the view holds: it also finds
@@ -435,7 +524,17 @@ func Prepare(data []byte) Content {
 // change without reading the document. It runs on a worker with the snapshot base, which is
 // immutable, so the view may move on meanwhile; the content then only applies to base's text.
 func PrepareAgainst(base rope.Rope, data []byte) Content {
-	c := Prepare(data)
+	return PrepareTextAgainst(base, rope.New(data))
+}
+
+// PrepareTextAgainst is PrepareAgainst for a text that is a rope already.
+func PrepareTextAgainst(base, text rope.Rope) Content {
+	return PrepareText(text).Against(base)
+}
+
+// Against is c with the bytes that differ from base, the text a view holds, found as
+// PrepareAgainst finds them. It reads the two texts where they differ, so it runs on a worker.
+func (c Content) Against(base rope.Rope) Content {
 	start, baseEnd, end := rope.Diff(base, c.text)
 	c.base, c.hasBase = base, true
 	if start == baseEnd && start == end {
@@ -495,22 +594,36 @@ func (v *View) diskEdit(content Content) (Edit, bool) {
 }
 
 func (v *View) replaceFromDisk(content Content) bool {
+	return v.replaceContent(content, true)
+}
+
+// replaceContent makes content the view's text and its saved baseline. Content read from disk
+// changes the file the view edits: undo keeps the text it replaces and OnEdit hears the change.
+// Other content is text the host shows (ShowContent): the view drops its undo and redo history,
+// and OnEdit hears nothing, so a host that mirrors the view's edits does not get the text back.
+func (v *View) replaceContent(content Content, fromDisk bool) bool {
 	v.extra = nil
 	var change Edit
 	changed := false
-	if v.cfg.OnEdit != nil {
+	if fromDisk && v.cfg.OnEdit != nil {
 		change, changed = v.diskEdit(content)
 	}
-	v.undo = append(v.undo, v.snapshot())
-	if len(v.undo) > undoLimit {
-		v.undo = v.undo[len(v.undo)-undoLimit:]
+	if fromDisk {
+		v.undo = append(v.undo, v.snapshot())
+		if len(v.undo) > undoLimit {
+			v.undo = v.undo[len(v.undo)-undoLimit:]
+		}
+		v.redo = v.redo[:0]
+	} else {
+		v.undo, v.redo = nil, nil
 	}
-	v.redo = v.redo[:0]
+	v.ClearInlayHints()
 	v.text = content.text
 	v.saved = v.text
 	v.revision++
 	v.clearCursorHistory()
 	v.hl.SetText(v.text)
+	v.clearColors()
 	v.forgetRows()
 	boundary := func(at int) int {
 		at = min(max(at, 0), v.text.Len())
@@ -559,8 +672,10 @@ func (v *View) GoToLine(line int) bool {
 		return false
 	}
 	line = min(max(line, 1), v.text.LineCount())
+	v.expandDocBlockAtLine(line - 1)
 	v.anchor = v.text.LineStart(line - 1)
 	v.caret = v.anchor
+	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
 	return true
 }
@@ -573,6 +688,7 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 		return false
 	}
 	line = min(max(line, 0), v.text.LineCount()-1)
+	v.expandDocBlockAtLine(line)
 	start, end := v.text.LineStart(line), v.text.LineEnd(line)
 	v.anchor, v.caret = start, start
 	if wholeLine {
@@ -597,6 +713,7 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 		})
 		v.anchor = v.caret
 	}
+	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
 	return true
 }
@@ -892,6 +1009,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		column = v.caretUTF16Column - v.utf16Units(start, v.caretUTF16Offset) + utf16Length(text)
 	}
 	adjustedCells, adjusted := v.adjustCaretLine(firstLine, start, end, text)
+	v.ClearInlayHints()
 	v.text = v.text.Replace(start, end, []byte(text))
 	if len(v.vim.marks) > 0 {
 		v.vimShiftMarks(start, end, len(text))
@@ -902,6 +1020,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 	v.measureEdited(firstLine, newLast, adjusted, adjustedCells)
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, end, start+len(text))
+	v.shiftColors(start, end, start+len(text))
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
 	v.anchor, v.caret = start+len(text), start+len(text)
 	if cacheEdit {
@@ -991,12 +1110,14 @@ func (v *View) restore(s snapshot) {
 		change = v.editBetween(start, oldEnd, text)
 	}
 	firstLine, oldLast, oldCount := v.text.LineOf(start), v.text.LineOf(oldEnd), v.text.LineCount()
+	v.ClearInlayHints()
 	v.text = s.text
 	v.revision++
 	v.clearCursorHistory()
 	newLast := v.text.LineOf(newEnd)
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, oldEnd, newEnd)
+	v.shiftColors(start, oldEnd, newEnd)
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
 	v.anchor, v.caret = s.anchor, s.caret
 	v.extra = slices.Clone(s.extra)
@@ -1058,6 +1179,9 @@ func (v *View) moveTo(offset int, extend bool) {
 	if !extend {
 		v.anchor = v.caret
 	}
+	if len(v.docs.active) > 0 || v.docs.activeDirty {
+		v.expandDocBlockAtLine(v.text.LineOf(v.caret))
+	}
 	v.lastKind = editOther
 	v.moved()
 }
@@ -1065,6 +1189,7 @@ func (v *View) moveTo(offset int, extend bool) {
 // moved notes that the caret moved: it shows solid, the next paint scrolls to it, and up and
 // down aim at its new column. A vertical move puts the column it aims at back afterwards.
 func (v *View) moved() {
+	v.clickedBracket = bracketClick{}
 	v.reveal = true
 	v.blinkFrom = v.clock
 	v.goal = -1
@@ -1166,28 +1291,48 @@ func (v *View) wordRight(offset int) int {
 	return at
 }
 
-// wordAt is the word, the run of spaces or the punctuation around offset, for a double click.
+// wordAt is the word, run of spaces, or punctuation around offset.
 func (v *View) wordAt(offset int) (int, int) {
+	return v.wordRangeAt(offset, charClass)
+}
+
+// clickedWordAt selects a source-language identifier in one gesture. Text
+// grammars keep the normal word selection used by plain text.
+func (v *View) clickedWordAt(offset int) (int, int) {
+	language := v.hl.Syntax()
+	if language == nil || !strings.HasPrefix(language.Language().Scope, "source.") {
+		return v.wordAt(offset)
+	}
+	return v.wordRangeAt(offset, func(r rune) int {
+		class := charClass(r)
+		if class == 3 && syntax.IdentifierContinuation(r) {
+			return 2
+		}
+		return class
+	})
+}
+
+func (v *View) wordRangeAt(offset int, classify func(rune) int) (int, int) {
 	n := v.text.Len()
 	if n == 0 {
 		return 0, 0
 	}
 	at := offset
-	if at >= n || charClass(v.runeAt(at)) == 0 {
+	if at >= n || classify(v.runeAt(at)) == 0 {
 		if at == 0 {
 			return 0, 0
 		}
 		at = v.prevRune(at)
 	}
-	class := charClass(v.runeAt(at))
+	class := classify(v.runeAt(at))
 	if class == 0 {
 		return offset, offset
 	}
 	start, end := at, v.nextRune(at)
-	for start > 0 && charClass(v.runeAt(v.prevRune(start))) == class {
+	for start > 0 && classify(v.runeAt(v.prevRune(start))) == class {
 		start = v.prevRune(start)
 	}
-	for end < n && charClass(v.runeAt(end)) == class {
+	for end < n && classify(v.runeAt(end)) == class {
 		end = v.nextRune(end)
 	}
 	return start, end
@@ -1221,6 +1366,9 @@ func (v *View) verticalTarget(row int) int {
 		l, rows, k := v.caretPlace()
 		v.goal = v.cellsAt(l, v.caret-l.start) - rows[k].cells
 	}
-	line, sub := v.rowLine(row)
-	return v.text.LineStart(line) + v.columnOnRow(line, sub, float32(v.goal))
+	dr := v.displayRowAt(row)
+	if dr.kind == displayDocBlock {
+		return v.text.LineStart(dr.line)
+	}
+	return v.text.LineStart(dr.line) + v.columnOnRow(dr.line, dr.sub, float32(v.goal))
 }

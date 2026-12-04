@@ -131,6 +131,11 @@ Every file has a \`.sha256\` checksum file of the same name.
 - $WINDOWS_SIGNING_EN If Windows shows a SmartScreen prompt, confirm that the source is trusted, choose More info, then choose Run anyway.
 EOF
 
+if [[ -n "${AUTOBUILD_NOTES_OUT:-}" ]]; then
+    mkdir -p "$(dirname "$AUTOBUILD_NOTES_OUT")"
+    cp -- "$NOTES" "$AUTOBUILD_NOTES_OUT"
+fi
+
 if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
     # --target only applies when the tag does not exist yet; the ref update below moves an existing one.
     gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \

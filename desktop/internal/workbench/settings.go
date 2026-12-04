@@ -7,15 +7,18 @@ import (
 	"runtime"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileassociations"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 // newSettingsWindow makes the controller of the settings window. The settings are a window
@@ -23,7 +26,8 @@ import (
 // own thread (the language and the look of the frame last painted) and two ways back into
 // the workbench, both of which only queue the work for the workbench's window thread.
 func (a *App) newSettingsWindow() *settingswindow.Controller {
-	service := marketplace.New(a.kernel, nil)
+	// The same service reads the index and the icons: it learns the CNB icon mirrors from the index.
+	service := a.useMarketplaceIconCache(a.pinnedMarketplace())
 	var navigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
 	if kernel, ok := a.kernel.(interface {
 		SettingsNavigation(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
@@ -31,6 +35,18 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		navigation = kernel.SettingsNavigation
 	}
 	return settingswindow.NewController(settingswindow.Options{
+		CLI:              cli.New(),
+		CLIAction:        func(action string) { a.post(func(a *App) { a.performed("settings.cli."+action, surfaceButton) }) },
+		FileAssociations: fileassociations.New(),
+		AssociationAction: func(ctx context.Context, action string) context.Context {
+			return a.performedIn(ctx, "settings.fileAssociations."+action, surfaceButton)
+		},
+		AssociationError: func(ctx context.Context, err error) {
+			a.operationFailedIn(ctx, "file_associations", err)
+		},
+		SearchPreferences: appSearchPreferences{app: a},
+		DirectoryMarks:    appDirectoryMarks{app: a},
+		FileTypeMappings:  appFileTypeMappings{app: a},
 		PluginInstallsClosed: func() {
 			a.post(func(a *App) { a.closePluginDownloads() })
 		},
@@ -40,11 +56,11 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 			(settingsToolchains{app: a}).recordFailure(context.Background(), operation, err)
 		},
 		SettingsNavigation: navigation,
-		SettingsPages: func(ctx context.Context) ([]core.SettingsPage, error) {
+		SettingsPages: func(ctx context.Context, language i18n.Language) ([]core.SettingsPage, error) {
 			if a.plugins == nil {
 				return nil, nil
 			}
-			return a.plugins.SettingsPages(ctx)
+			return a.plugins.SettingsPages(ctx, language.Code())
 		},
 		MarketplaceRank: a.kernel.RankNames,
 		PluginRuntime:   a.pluginSettingsRuntime,
@@ -52,6 +68,9 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 			a.post(func(a *App) { a.restartSettingsPlugin(id, version, scope, workspace) })
 		},
 		MarketplaceInstalled: func(ctx context.Context) (marketplace.Snapshot, error) {
+			if a.plugins == nil {
+				return marketplace.Snapshot{}, nil
+			}
 			plugins, err := a.plugins.SettingsCatalog(ctx)
 			if err != nil {
 				if plugins == nil {
@@ -68,7 +87,23 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 			}
 			return service.Fetch(ctx, marketplace.CommunityRepositoryURL, core.MarketplaceThirdParty, runtime.GOOS+"-"+arch, pluginhost.Declared().Clone())
 		},
-		MarketplaceURL:         marketplace.CommunityRepositoryURL,
+		MarketplaceURL: marketplace.CommunityRepositoryURL,
+		// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
+		// stored and a stored one that no longer compiles is dropped and read again.
+		MarketplaceIcon: func(ctx context.Context, address string) (gfx.Icon, error) {
+			var icon gfx.Icon
+			_, err := service.ReadIcon(ctx, address, pluginicons.MaxFileBytes, func(data []byte) (err error) {
+				icon, err = pluginicons.CompileSVG(address, data)
+				return err
+			})
+			if err != nil {
+				return gfx.Icon{}, err
+			}
+			return icon, nil
+		},
+		MarketplaceIconError: func(err error) {
+			a.backgroundFailedIn(context.Background(), "plugin_marketplace_icon", err)
+		},
 		OfficialMarketplaceURL: marketplace.OfficialIndexURL,
 		MarketplaceOfficial: func(ctx context.Context) (marketplace.Snapshot, error) {
 			arch := runtime.GOARCH
@@ -88,6 +123,9 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		},
 		MarketplaceResized: func(width float32) {
 			a.post(func(a *App) { a.setMarketplaceWidth(width) })
+		},
+		WindowLeft: func(state settingswindow.WindowState) {
+			a.post(func(a *App) { a.setSettingsWindowState(state) })
 		},
 		// The plugin page paints from memory and hands every action back, so the
 		// window never installs, enables or removes anything on its own thread.
@@ -116,6 +154,9 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 			return ""
 		},
 		MarketplaceSources: append([]string(nil), a.settings.MarketplaceSources...),
+		SetAutoUpdatePlugins: func(on bool) {
+			a.post(func(a *App) { a.setPluginAutoUpdates(on) })
+		},
 		FetchMarketplaceSource: func(ctx context.Context, url string) (marketplace.Snapshot, error) {
 			arch := runtime.GOARCH
 			if arch == "amd64" {
@@ -135,6 +176,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		UninstallPlugin: func(id string) {
 			a.post(func(a *App) { a.uninstallPlugin(id) })
 		},
+		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
 		Language: func() i18n.Language {
 			if a.shared.text.Load() == i18n.For(i18n.Chinese) {
@@ -187,11 +229,23 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		SetHideParentReferences: func(value bool) {
 			a.post(func(a *App) { a.setHideParentReferences(value) })
 		},
+		SetGitLogLimits: func(single, merged int) {
+			a.post(func(a *App) { a.setGitLogLimits(single, merged) })
+		},
+		SetGitConsole: func(value core.GitConsolePreferences) {
+			a.post(func(a *App) { a.setGitConsolePreferences(value) })
+		},
 		SetDisableSemanticHighlight: func(value bool) {
 			a.post(func(a *App) { a.setDisableSemanticHighlight(value) })
 		},
+		SetDisableAutoCompletion: func(value bool) {
+			a.post(func(a *App) { a.setDisableAutoCompletion(value) })
+		},
 		SetVimMode: func(value bool) {
 			a.post(func(a *App) { a.setVimMode(value) })
+		},
+		SetMarkdownNativePreview: func(value bool) {
+			a.post(func(a *App) { a.setMarkdownNativePreview(value) })
 		},
 		SetDisableAutoSave: func(value bool) {
 			a.post(func(a *App) {
@@ -204,8 +258,11 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		SetProcessTermination: func(value settingswindow.ProcessTermination) {
 			a.post(func(a *App) { a.setProcessTermination(value) })
 		},
-		StopTime:                 a.stopTimeOption(),
-		SweepsLeftovers:          processledger.Supported,
+		StopTime: a.stopTimeOption(),
+		SetConsoleEncoding: func(value string) {
+			a.post(func(a *App) { a.setConsoleEncoding(value) })
+		},
+		ConsoleEncodings:         a.consoleEncodingsOption,
 		SteppingAdapters:         a.steppingAdapters,
 		NormalizeSteppingFilters: a.kernel.NormalizeSteppingFilters,
 		SetSteppingFilters: func(adapter string, filters *core.DebugSteppingFilters) {
@@ -227,6 +284,12 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		},
 		SetTerminalScrollback: func(lines int) {
 			a.post(func(a *App) { a.setTerminalScrollback(lines) })
+		},
+		SetTerminalCursor: func(shape, thickness string) {
+			a.post(func(a *App) { a.setTerminalCursor(shape, thickness) })
+		},
+		SetTerminalBehavior: func(behavior settingswindow.TerminalBehavior) {
+			a.post(func(a *App) { a.setTerminalBehavior(behavior) })
 		},
 		ResetLayout: func() {
 			a.post(func(a *App) { a.resetLayout() })
@@ -260,7 +323,13 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		UpdateNow:           func() { a.post(func(a *App) { a.updateNow() }) },
 		CancelUpdate:        func() { a.post(func(a *App) { a.cancelUpdate() }) },
 		SetAutoCheckUpdates: func(on bool) { a.post(func(a *App) { a.setAutoCheckUpdates(on) }) },
-		OpenURL:             func(address string) { a.post(func(a *App) { a.openSettingsLink(address) }) },
+		SetUpdateChannel: func(channel string, now, restore bool) {
+			a.post(func(a *App) { a.setUpdateChannel(channel, now, restore) })
+		},
+		SetUpdateSource:   func(channel, url string) { a.post(func(a *App) { a.setUpdateSource(channel, url) }) },
+		SetDownloadSource: func(source string) { a.post(func(a *App) { a.setDownloadSource(source) }) },
+		ShowUpdate:        func() { a.post(func(a *App) { a.showUpdateDialog(surfaceButton) }) },
+		OpenURL:           func(address string) { a.post(func(a *App) { a.openSettingsLink(address) }) },
 		SetNetwork: func(next settingswindow.NetworkSettings, password *string) {
 			a.post(func(a *App) { a.setNetwork(next, password) })
 		},
@@ -274,10 +343,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		LocalHistory: a.localHistorySettingsSource(),
 		SetEditorPreferences: func(stored core.EditorStoredPreferences, resolved core.EditorPreferences) {
 			a.post(func(a *App) {
-				a.settings.EditorPreferences = stored
-				a.editorPreferences = resolved
-				a.saveSettings()
-				a.invalidator.Invalidate()
+				a.setEditorPreferences(stored, resolved)
 			})
 		},
 		SetKeymapSchemes: func(value core.KeymapSchemeResult) {
@@ -304,6 +370,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		},
 		AIProviders: a.aiProviderStatuses,
 		IDEAPI:      a.ideAPISettingsLoader(),
+		Agents:      a.agentSessionsLoader(),
 	})
 }
 
@@ -318,6 +385,45 @@ func (a *App) setMarketplaceWidth(width float32) {
 		a.settings.MarketplaceWidth = width
 		a.saveSettings()
 	}
+}
+
+// settingsWindowState is how the user last left the settings window, which the next one opens
+// with.
+func (s *settings) settingsWindowState() settingswindow.WindowState {
+	return settingswindow.WindowState{
+		Width: s.SettingsWindowWidth, Height: s.SettingsWindowHeight, Origin: s.SettingsWindowOrigin,
+		Maximized: s.SettingsWindowMaximized, Page: s.SettingsWindowPage, PluginPage: s.SettingsWindowPluginPage,
+	}
+}
+
+// setSettingsWindowState keeps state in s.
+func (s *settings) setSettingsWindowState(state settingswindow.WindowState) {
+	s.SettingsWindowWidth, s.SettingsWindowHeight, s.SettingsWindowOrigin = state.Width, state.Height, state.Origin
+	s.SettingsWindowMaximized, s.SettingsWindowPage, s.SettingsWindowPluginPage = state.Maximized, state.Page, state.PluginPage
+}
+
+// setSettingsWindowState keeps how the user left the settings window, which the next one opens
+// with. Mirror it to every tab so whichever tab later opens the window or saves settings
+// uses it.
+func (a *App) setSettingsWindowState(state settingswindow.WindowState) {
+	if a.settings.settingsWindowState().Same(state) {
+		return
+	}
+	for _, tab := range a.sessions.everyOne() {
+		tab.settings.setSettingsWindowState(state)
+	}
+	a.settings.setSettingsWindowState(state)
+	a.enqueueSettingsSave(true, &state)
+}
+
+// closeSettingsWindow closes the open settings window as this workbench closes. It keeps how
+// the user left the window first, because the window reports it only once it has closed, to a
+// queue this workbench no longer drains.
+func (a *App) closeSettingsWindow() {
+	if state, ok := a.settingsWindow.LeftWindow(); ok {
+		a.setSettingsWindowState(state)
+	}
+	a.settingsWindow.Close()
 }
 
 // invalidateSettingsWindow repaints the open settings window after state one of its pages
@@ -345,7 +451,7 @@ func (a *App) openPluginSettings(surface actionSurface) {
 
 // openPluginSettingsSearch shows the plugin page with the marketplace search set to query.
 func (a *App) openPluginSettingsSearch(surface actionSurface, query string) {
-	a.openSettingsPageWith(surface, settingsPlugins, query)
+	a.openSettingsPageWith(surface, settingsMarketplace, query)
 }
 
 // openTerminalSettings shows the settings window on its Terminal page, where the shell new
@@ -366,16 +472,82 @@ const (
 	// settingsHome opens the window where it was left, or on its first page.
 	settingsHome settingsPage = iota
 	settingsPlugins
+	settingsMarketplace
 	settingsTerminal
 	// settingsAI is the AI page, where the providers a commit message is generated with are
 	// configured.
 	settingsAI
 	// settingsKeymap is the Keymap page, which the gear menu's Keymap item opens.
 	settingsKeymap
+	// settingsGit is the Git page under Version Control, which the settings buttons of the Git
+	// console and the Git Log open.
+	settingsGit
+	// settingsToolchainsPage is the Toolchains page, where a build's options dialog leads to the
+	// runtime its builds and launches use.
+	settingsToolchainsPage
+	// settingsDirectoryMarks is the Directory Marks & Colors page under Appearance & Behavior.
+	settingsDirectoryMarks
+	// settingsAgents is the Agents page under AI, where the user lets Lithe read the sessions
+	// of a plugin's agents; the Agent tool window's History tab leads there.
+	settingsAgents
+	// settingsInstalledPlugin is the Installed tab of the Plugins page on one plugin, whose ID is
+	// the query; a missing agent CLI leads there, where the plugin's command installer is offered.
+	settingsInstalledPlugin
 )
 
 func (a *App) openSettingsPage(surface actionSurface, page settingsPage) {
 	a.openSettingsPageWith(surface, page, "")
+}
+
+// openInstalledPluginSettings opens the Plugins page on the installed plugin pluginID, where its
+// missing commands and their installers are listed.
+func (a *App) openInstalledPluginSettings(surface actionSurface, pluginID string) {
+	a.openSettingsPageWith(surface, settingsInstalledPlugin, pluginID)
+}
+
+// publishWorkspaceBuildOptions refreshes settings links after detection or a project change.
+func (a *App) publishWorkspaceBuildOptions(p *project) {
+	if a.settingsWindow == nil {
+		return
+	}
+	a.settingsWindow.SetWorkspaceBuildOptions(a.workspaceBuildOptions(p))
+}
+
+func (a *App) workspaceBuildOptions(p *project) map[string][]settingswindow.WorkspaceBuildOptions {
+	if p == nil {
+		return nil
+	}
+	options := make(map[string][]settingswindow.WorkspaceBuildOptions)
+	for i := range p.build.instances {
+		instance := &p.build.instances[i]
+		if !instance.hasDeclaredOptions() {
+			continue
+		}
+		id, system, plugin := instance.ID, instance.BuildSystemID, instance.PluginID
+		options[system] = append(options[system], settingswindow.WorkspaceBuildOptions{
+			InstanceID: id, PluginID: plugin, Name: buildSystemName(instance), Root: buildRootDetail(instance),
+			Open: func() {
+				a.post(func(a *App) {
+					if a.project != p {
+						return
+					}
+					current := p.buildInstanceByID(id)
+					if current == nil || current.BuildSystemID != system || current.PluginID != plugin || !current.hasDeclaredOptions() {
+						return
+					}
+					// An open editor can contain unsaved changes. Bring it forward intact.
+					if !p.build.options.open {
+						a.performed("build.options.open", surfaceButton)
+						a.openBuildOptions(p, current)
+					}
+					if a.window != nil {
+						a.window.Show()
+					}
+				})
+			},
+		})
+	}
+	return options
 }
 
 // openSettingsPageWith is openSettingsPage with the marketplace search text the plugin page starts with.
@@ -387,7 +559,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 	if a.application == nil {
 		return
 	}
-	if page == settingsPlugins {
+	if page == settingsPlugins || page == settingsMarketplace || page == settingsInstalledPlugin {
 		a.reloadPluginLanguages()
 	}
 	a.post(func(a *App) {
@@ -396,38 +568,55 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		}
 		current := settingswindow.Values{
 			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
+			Window:        a.settings.settingsWindowState(),
 			EditorTabRows: a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
 			EditorTabLimit: settingswindow.TabLimitOf(a.settings.EditorTabLimit), EditorTabPolicy: a.settings.EditorTabPolicy,
 			TerminalShell: a.settings.TerminalShell, TerminalScrollback: a.terminalScrollback(),
+			TerminalCursorShape: settingswindow.NormalCursorShape(a.settings.TerminalCursorShape), TerminalCursorThickness: settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness),
+			TerminalBehavior:  a.settings.TerminalBehavior,
 			HideProjectColors: a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
 			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
+			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
+			GitConsole:               a.settings.GitConsole,
 			DisableSemanticHighlight: a.settings.DisableSemanticHighlight,
+			DisableAutoCompletion:    a.settings.DisableAutoCompletion,
 			VimMode:                  a.settings.VimMode,
 			DisableAutoSave:          a.settings.DisableAutoSave,
+			MarkdownNativePreview:    a.settings.MarkdownNativePreview,
 			ProcessTermination:       a.settings.ProcessTermination,
+			ConsoleEncoding:          a.settings.ConsoleEncoding,
 			SteppingFilters:          maps.Clone(a.settings.DebugSteppingFilters),
 			Fonts:                    fontprefs.Normalize(a.settings.Fonts),
 			Keymap:                   maps.Clone(a.settings.Keymap),
 			EditorPreferences:        a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
-			Network:          a.settings.Network,
-			LocalHistory:     a.settings.LocalHistory,
-			AutoCheckUpdates: a.autoCheckUpdates(),
+			Network:           a.settings.Network,
+			LocalHistory:      a.settings.LocalHistory,
+			AutoCheckUpdates:  a.autoCheckUpdates(),
+			AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
 		}
 		var err error
 		switch page {
 		case settingsPlugins:
-			if query != "" {
-				err = a.settingsWindow.OpenPluginsWithQuery(a.application, current, query)
-			} else {
-				err = a.settingsWindow.OpenPlugins(a.application, current)
-			}
+			err = a.settingsWindow.OpenPlugins(a.application, current)
+		case settingsMarketplace:
+			err = a.settingsWindow.OpenPluginsWithQuery(a.application, current, query)
 		case settingsTerminal:
 			err = a.settingsWindow.OpenTerminal(a.application, current)
 		case settingsKeymap:
 			err = a.settingsWindow.OpenKeymap(a.application, current)
 		case settingsAI:
 			err = a.settingsWindow.OpenAI(a.application, current)
+		case settingsGit:
+			err = a.settingsWindow.OpenGit(a.application, current)
+		case settingsToolchainsPage:
+			err = a.settingsWindow.OpenToolchains(a.application, current)
+		case settingsDirectoryMarks:
+			err = a.settingsWindow.OpenDirectoryMarks(a.application, current)
+		case settingsAgents:
+			err = a.settingsWindow.OpenAgents(a.application, current)
+		case settingsInstalledPlugin:
+			err = a.settingsWindow.OpenInstalledPlugin(a.application, current, query)
 		default:
 			err = a.settingsWindow.Open(a.application, current)
 		}

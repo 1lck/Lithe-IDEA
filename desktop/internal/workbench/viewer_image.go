@@ -6,6 +6,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/bgra"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -150,7 +151,7 @@ func (a *App) viewerZoom(c ui.C, zoom imageZoom, zoomTo func(zoomRequest)) {
 		Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active)).
 		Tooltip(i18n.Shared(language, "desktop.viewer.resetZoom"))
 	button.Children(func() {
-		ui.Text(k, percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(a.colors.Text)
+		ui.Text(c, percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(a.colors.Text)
 	})
 	if button.Clicked() {
 		zoomTo(zoomRequest{to: 1})
@@ -162,7 +163,12 @@ func (a *App) viewerZoom(c ui.C, zoom imageZoom, zoomTo func(zoomRequest)) {
 
 // viewerIconButton declares one icon button of the bar and reports whether it was clicked.
 func (a *App) viewerIconButton(c ui.C, label string, icon gfx.Icon) bool {
-	return ui.Button(c, label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Tooltip(label).Clicked()
+	return a.viewerIconButtonDisabled(c, label, icon, false)
+}
+
+// viewerIconButtonDisabled declares one icon button of the bar with an explicit disabled state.
+func (a *App) viewerIconButtonDisabled(c ui.C, label string, icon gfx.Icon, disabled bool) bool {
+	return ui.Button(c, label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Disabled(disabled).Tooltip(label).Clicked()
 }
 
 // imageFailure declares what stands for an image that could not be shown: a broken picture,
@@ -171,7 +177,7 @@ func (a *App) imageFailure(c ui.C, path string) {
 	ui.Column(c.Part("image-failed")).Fill().Center().Gap(10).PadX(20).Children(func() {
 		ui.Icon(c, icons.ImageOff).Size(28, 28).Color(a.colors.Subtle)
 		ui.Text(c, i18n.Shared(a.language(), "desktop.viewer.imageFailed")).FontSize(13).Color(a.colors.Text)
-		ui.Paragraph(c, path, 2).FontSize(11).TextCenter().Color(a.colors.Subtle)
+		ui.Paragraph(c, path, 2).FillWidth().FontSize(11).TextCenter().Color(a.colors.Subtle)
 	})
 }
 
@@ -393,7 +399,7 @@ func checkerBitmap(surface gfx.Color, scale float32, version uint32) gfx.Bitmap 
 			}
 		}
 	}
-	bitmap := bitmapOf(picture, checkerBitmapID)
+	bitmap := bgra.Bitmap(picture, checkerBitmapID)
 	bitmap.Version = version
 	return bitmap
 }

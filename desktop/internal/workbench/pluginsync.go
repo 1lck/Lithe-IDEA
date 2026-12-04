@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -80,17 +81,32 @@ func (a *App) documentEdited(p *project, d *document, edit editorview.Edit) {
 	a.scheduleEditorActions(p, d)
 	a.checkpointDocument(p, d)
 	a.markRecentlyEdited(p, d)
+	if a.project == p && !d.virtual {
+		if p.search.watchAttached && strings.TrimSpace(p.search.want.text) != "" {
+			query := p.search.want
+			p.search.want = searchQuery{}
+			a.updateProjectSearch(p, query)
+		}
+		if a.everywhereView.open {
+			p.everywhere.query = ""
+		}
+	}
 	if d.scratch {
 		return
 	}
 	a.scheduleAutoSave(p, d)
-	if a.plugins == nil || a.project != p || p.docs.byPath(d.path) != d {
+	if a.project != p || p.docs.byPath(d.path) != d {
+		return
+	}
+	a.scheduleColorDecorations(p, d, colorDecorationsDelay)
+	if a.plugins == nil {
 		return
 	}
 	// A definition or completion answer describes the text the trigger saw.
 	// Keeping it after an edit would apply or jump from stale positions.
 	a.pluginSemanticsEdited(d)
 	a.scheduleAutoCompletion(p, d, edit)
+	a.scheduleAutoSignatureHelp(p, d, edit)
 	s := &d.sync
 	if s.full || len(s.pending) >= maxPendingDocumentChanges {
 		s.full, s.pending = true, nil
@@ -111,7 +127,8 @@ func (a *App) documentEdited(p *project, d *document, edit editorview.Edit) {
 // document; edits that arrive meanwhile stay queued.
 func (a *App) startDocumentSync(p *project, d *document) {
 	s := &d.sync
-	if s.running || a.plugins == nil || a.project != p {
+	// A remote workspace starts no language server (#2231): its documents name placeholder paths.
+	if s.running || a.plugins == nil || a.project != p || p.remote != nil {
 		return
 	}
 	server, pluginID := a.documentSyncServer(d)
@@ -226,6 +243,8 @@ func (a *App) finishDocumentChange(p *project, d *document, generation uint64, r
 	if a.project != p || p.docs.byPath(d.path) != d || s.generation != generation {
 		return
 	}
+	server, _ := a.documentSyncServer(d)
+	defer a.resumeCodeActionCommand(server)
 	s.running = false
 	if err != nil {
 		a.reportDocumentSyncFailure("plugin_document_change", ctxErr, err)
@@ -290,6 +309,7 @@ func (a *App) closeDocumentInSession(p *project, d *document) {
 	server, pluginID := a.documentSyncServer(d)
 	uri, opened := s.uri, s.opened && s.pluginID == pluginID
 	s.reset()
+	a.resumeCodeActionCommand(server)
 	if !opened || server == nil || uri == "" {
 		return
 	}
@@ -310,10 +330,12 @@ func (a *App) releasePluginDocuments(pluginID string) {
 	if a.project == nil {
 		return
 	}
+	a.releaseSymbolHighlights(pluginID)
 	a.pluginSemanticsReset()
 	a.semanticTokensReleased(pluginID)
 	for _, d := range a.project.docs.list {
 		if d.sync.pluginID == pluginID {
+			a.clearDocumentInlayHints(d)
 			d.sync.reset()
 		}
 	}
@@ -325,9 +347,11 @@ func (a *App) releaseAllPluginDocuments() {
 	if a.project == nil {
 		return
 	}
+	a.clearSymbolHighlights()
 	a.pluginSemanticsReset()
 	a.semanticTokensReleased("")
 	for _, d := range a.project.docs.list {
+		a.clearDocumentInlayHints(d)
 		d.sync.reset()
 	}
 }

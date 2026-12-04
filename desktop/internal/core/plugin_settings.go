@@ -9,6 +9,7 @@ import (
 type PluginSettingPage struct {
 	LanguageID    string `json:"languageID,omitempty"`
 	BuildSystemID string `json:"buildSystemID,omitempty"`
+	CompilerID    string `json:"compilerID,omitempty"`
 }
 
 // PluginSettingOption is one value and its plugin-provided display title.
@@ -56,13 +57,20 @@ type PluginSettingRow struct {
 
 // PluginSettingAction invokes a declared function only after a user action.
 type PluginSettingAction struct {
-	ID          string             `json:"id"`
-	Title       string             `json:"title"`
-	Description string             `json:"description,omitempty"`
-	Page        *PluginSettingPage `json:"page,omitempty"`
-	Section     string             `json:"section,omitempty"`
-	Function    string             `json:"function"`
-	Confirm     bool               `json:"confirm"`
+	ID           string                         `json:"id"`
+	Title        string                         `json:"title"`
+	Description  string                         `json:"description,omitempty"`
+	Page         *PluginSettingPage             `json:"page,omitempty"`
+	Section      string                         `json:"section,omitempty"`
+	Function     string                         `json:"function"`
+	Confirm      bool                           `json:"confirm"`
+	SourceEditor *PluginSourceEditorDeclaration `json:"sourceEditor,omitempty"`
+}
+
+type PluginSourceEditorDeclaration struct {
+	BuildSystemID string `json:"buildSystemID,omitempty"`
+	LanguageID    string `json:"languageID,omitempty"`
+	EditFunction  string `json:"editFunction"`
 }
 
 // PluginSettingsStorage is Core's bounded read plan under native-owned roots.
@@ -129,6 +137,29 @@ type PluginSettingsState struct {
 	Storage         PluginSettingsStorage      `json:"storage"`
 	// Localization is present whenever the request named a language.
 	Localization *PluginSettingsLocalization `json:"localization,omitempty"`
+	// Region is the settings region the plugin placed on its own Settings tab, nil when it
+	// placed none there.
+	Region *PluginSettingsRegion `json:"region,omitempty"`
+}
+
+// PluginSettingsRegion is a plugin-owned part of one settings page (settingRegions, API-19):
+// search keywords that find the page and, when View is set, the plugin view (API-13) the
+// host draws between the page's header and its declared rows, which stay. Keywords are the
+// manifest's followed by those of the request's language.
+type PluginSettingsRegion struct {
+	ID       string   `json:"id"`
+	Keywords []string `json:"keywords"`
+	View     *struct {
+		Function string `json:"function"`
+	} `json:"view,omitempty"`
+}
+
+// ViewFunction is the region's view function, empty when the region only adds keywords.
+func (r *PluginSettingsRegion) ViewFunction() string {
+	if r == nil || r.View == nil {
+		return ""
+	}
+	return r.View.Function
 }
 
 // PluginSettingsLocalizationRequest names the interface language and, on the

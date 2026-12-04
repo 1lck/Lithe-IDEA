@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -70,6 +71,12 @@ const (
 	logPopoverPath
 	// logPopoverBranchSettings is the menu of the reference pane's settings.
 	logPopoverBranchSettings
+	// logPopoverViewMore is the overflow menu of the filter bar: the view buttons it has no room
+	// for.
+	logPopoverViewMore
+	// logPopoverRoots is the list of the repositories of the project folder under the name of the
+	// one the log walks, after the filter chips.
+	logPopoverRoots
 )
 
 // logSection is one section of the reference pane: the local branches, the remote ones
@@ -79,6 +86,14 @@ type logSection struct {
 	refs  []core.GitReference
 	nodes []core.ReferenceTreeNode
 }
+
+type logReveal uint8
+
+const (
+	logRevealNone logReveal = iota
+	logRevealSelection
+	logRevealWithFocus
+)
 
 // gitLogState is what the log tab of an open project knows. It belongs to the project,
 // so a project opened later starts from nothing.
@@ -103,21 +118,44 @@ type gitLogState struct {
 	referenceLabel string
 
 	commits []core.GitCommit
-	byHash  map[string]int
-	cursor  string
-	hasMore bool
+	// byHash finds a loaded commit by the key the graph knows it by: its hash, or the merged key
+	// while the log walks several repositories.
+	byHash      map[string]int
+	cursor      string
+	resumeToken string
+	cursorRoot  string
+	cursorOwner context.Context
+	hasMore     bool
+	// walks are the repositories the log walks while it walks several, origins where each of the
+	// commits comes from and pending the walks whose next page the list waits on; all nil while
+	// the log walks one repository (gitlog_multi.go).
+	walks   []logWalk
+	origins []logOrigin
+	pending []int
+	// A merged continuation can change row keys. Publish its identities only
+	// when the corresponding graph is ready.
+	stagedMerge *logMergedPage
 	// loadingMore and moreFailed are the state of the next page.
 	loadingMore bool
 	moreFailed  bool
+	readCancel  context.CancelFunc
+	// limitReached says the log read as many commits as the Git Log settings let it while the
+	// history goes on; the list ends there with a note offering the settings (gitlog_limits.go).
+	limitReached bool
 	// window is the wider history the graph's lanes and colors stay stable against.
-	window []core.GraphCommit
+	window       []core.GraphCommit
+	windowCancel context.CancelFunc
 
 	// graph is the kernel's layout of the commits the filters keep, and projGen counts
 	// the layouts asked for, so the newest one wins.
 	graph       core.Graph
 	projGen     int
 	projStop    chan struct{}
+	projFailed  bool
 	currentRows map[string]bool
+	// projectedRows maps a loaded commit index to its one-based visible row when
+	// filtering or the repository context changes the order. Nil uses the loaded index.
+	projectedRows []int32
 
 	// The filters as applied, and the files of the commits the path filter has seen.
 	text, user, path string
@@ -141,13 +179,16 @@ type gitLogState struct {
 	decorations    bool
 	expanded       bool
 	branchesHidden bool
+	// rootNames widens the color strip at the left of the commit list into the column that names
+	// each commit's repository (gitlog_root_column.go).
+	rootNames bool
 	// collapsed holds the sections and folders of the reference pane the user closed.
 	collapsed map[string]bool
 	// refSelected is the full name of the reference selected in the pane.
 	refSelected string
 	popover     logPopover
-	// reveal asks the next frame to scroll the selected commit into view.
-	reveal bool
+	// reveal scrolls the selected commit into view and can give its row keyboard focus.
+	reveal logReveal
 
 	// users is the sorted list of authors of the loaded commits, for the user filter;
 	// usersFor is the number of commits it was made from.
@@ -198,17 +239,34 @@ func (l *gitLogState) findReference(full string) (core.GitReference, bool) {
 	return core.GitReference{}, false
 }
 
+// refreshLog retries discovery when an open log has yet to learn the replacement session's repositories.
+func (a *App) refreshLog(p *project) {
+	if p.logReads.retired {
+		return
+	}
+	if p.awaitsRemoteLogRoots() {
+		a.loadGit(p)
+		return
+	}
+	a.loadLog(p)
+}
+
 // loadLog loads the log of p from the start: the references, the first page of history
 // and its graph, then the wider window the graph is kept stable against.
 func (a *App) loadLog(p *project) {
+	a.loadLogWithReferenceFailure(p, "")
+}
+
+func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.ErrorCode) {
+	if p.logReads.retired {
+		return
+	}
 	l := &p.log
 	if !l.started {
 		*l = newGitLogState()
 		l.started = true
 	}
-	if l.cursor != "" {
-		a.closeLogCursor(p, l.cursor)
-	}
+	a.releaseLogCursor(p)
 	l.gen++
 	gen := l.gen
 	// A projection still running for the old commits must not land on the new ones.
@@ -218,23 +276,39 @@ func (a *App) loadLog(p *project) {
 		l.projStop = nil
 	}
 	l.loading, l.err = true, nil
-	l.commits, l.byHash, l.cursor, l.hasMore = nil, nil, "", false
-	l.loadingMore, l.moreFailed, l.window = false, false, nil
-	l.graph, l.currentRows = core.Graph{}, nil
+	l.commits, l.byHash, l.cursor, l.resumeToken, l.cursorRoot, l.hasMore = nil, nil, "", "", "", false
+	l.walks, l.origins, l.pending = nil, nil, nil
+	l.stagedMerge = nil
+	l.loadingMore, l.moreFailed, l.limitReached, l.window = false, false, false, nil
+	l.graph, l.currentRows, l.projectedRows = core.Graph{}, nil, nil
+	l.projFailed = false
 	l.pathFiles = nil
 	// The upstreams the graph paints were read for the repository before this one.
 	a.logView.upstream, a.logView.upstreamFor = nil, nil
 	a.selectCommit(p, "")
+	if !p.logHasRepository() {
+		l.loading = false
+		l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
+		return
+	}
 	// The nested repositories' groups in the reference pane are read with the log (nested_refs.go).
 	a.loadNestedReferences(p)
+	if p.walksSeveral() {
+		a.loadLogRepos(p, gen)
+		return
+	}
 	kernel, root, reference := a.kernel, p.logRoot(), l.reference
-	expanded := l.expanded
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+	expanded, limit := l.expanded, a.gitLogLimit()
+	owner := p.ctx
+	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
 		refs, sections, current, err := readReferences(ctx, kernel, root)
+		if err == nil && reference != "" && reference != headReference.FullName && !hasReference(refs.References, reference) {
+			reference = ""
+		}
 		var page core.GitHistoryPage
 		var graph core.Graph
 		if err == nil {
-			page, err = kernel.GitHistoryPage(ctx, root, reference, "", logPageSize)
+			page, err = kernel.GitHistoryPage(ctx, root, reference, "", min(logPageSize, limit), limit, "")
 		}
 		if err == nil {
 			commits := graphCommits(page.Commits)
@@ -243,24 +317,39 @@ func (a *App) loadLog(p *project) {
 				Expanded: expanded, CurrentBranch: current,
 			})
 		}
-		return func(a *App) {
-			if l.gen != gen {
-				if page.NextCursor != "" {
-					a.closeLogCursor(p, page.NextCursor)
-				}
-				return
+		return logReadResult{logPageCursor(root, page.NextCursor), func(a *App) bool {
+			if a.project != p || l.gen != gen || owner.Err() != nil {
+				return false
 			}
+			l.stopGitLogRead()
 			l.loading = false
 			if err != nil {
 				// Once the walked repository cannot be read, the references shown before are not its own.
 				l.err = err
 				l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
-				return
+				return false
 			}
 			l.refs, l.sections, l.current = refs, sections, current
+			if reference == "" && l.reference != "" {
+				l.reference, l.referenceLabel = "", ""
+				const message = "The selected Git reference no longer exists. Reloaded all references."
+				var filterError error = errors.New(message)
+				if referenceFailure != "" {
+					filterError = &core.Error{Command: "git.historyPage", Code: referenceFailure, Message: message}
+				}
+				a.backgroundFailed("git_history_filtered_read", filterError)
+			}
+			if l.refSelected != "" && l.refSelected != headReference.FullName && !hasReference(refs.References, l.refSelected) {
+				l.refSelected = ""
+			}
+			if s := a.logView.compareSource; s != nil && a.logView.compareRoot == p.logRepositoryRoot() && !hasReference(refs.References, s.FullName) {
+				a.logView.compareSource = nil
+			}
 			l.commits = page.Commits
 			l.byHash = indexCommits(page.Commits)
-			l.cursor, l.hasMore = page.NextCursor, page.HasMore
+			l.cursor, l.hasMore, l.limitReached = page.NextCursor, page.HasMore, page.LimitReached
+			l.resumeToken = page.ResumeToken
+			l.cursorRoot = root
 			l.setGraph(graph)
 			if l.filtered() {
 				a.reproject(p, 0)
@@ -268,7 +357,8 @@ func (a *App) loadLog(p *project) {
 			if page.HasMore {
 				a.loadLogWindow(p, gen)
 			}
-		}
+			return true
+		}}
 	})
 }
 
@@ -314,80 +404,225 @@ func readReferences(ctx context.Context, kernel Kernel, root string) (core.GitRe
 	return refs, sections, current, nil
 }
 
-// loadLogWindow reads the wider history window and lays the graph out again against it.
+// loadLogWindow reads the wider history window, no wider than the log reads, and lays the
+// graph out again against it.
 func (a *App) loadLogWindow(p *project, gen int) {
 	kernel, root, reference := a.kernel, p.logRoot(), p.log.reference
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		page, err := kernel.GitHistoryPage(ctx, root, reference, "", logWindowSize)
-		if err == nil && page.NextCursor != "" {
-			_, _ = kernel.CloseGitHistoryCursor(ctx, root, page.NextCursor)
-		}
-		if err != nil {
-			return nil
+	size := min(logWindowSize, a.gitLogLimit())
+	p.log.windowCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
+		page, err := kernel.GitHistoryPage(ctx, root, reference, "", size, size)
+		if page.NextCursor != "" {
+			closeCursor := a.logCursorCloser(ctx, kernel)
+			closeCursor(root, page.NextCursor)
 		}
 		window := graphCommits(page.Commits)
-		return func(a *App) {
-			if p.log.gen != gen {
-				return
+		return logReadResult{publish: func(a *App) bool {
+			if a.project != p || p.log.gen != gen {
+				return false
+			}
+			p.log.windowCancel = nil
+			if err != nil {
+				return false
 			}
 			p.log.window = window
 			a.reproject(p, 0)
-		}
+			return true
+		}}
 	})
 }
 
-// loadMoreLog reads the next page of history when there is one and none is on its way.
+// loadMoreLog reads the next page once the current projection has been published.
 func (a *App) loadMoreLog(p *project) {
+	if p.logReads.retired {
+		return
+	}
 	l := &p.log
+	if l.projStop != nil || l.projFailed {
+		// Until the new rows land, the viewport still sees the old end of
+		// the list. Another page here would cancel and redo that projection.
+		return
+	}
+	if l.walks != nil {
+		a.loadMoreLogRepos(p)
+		return
+	}
 	if l.loading || !l.hasMore || l.loadingMore || l.moreFailed || l.cursor == "" {
 		return
 	}
 	l.loadingMore = true
 	gen := l.gen
 	kernel, root, reference, cursor := a.kernel, p.logRoot(), l.reference, l.cursor
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		page, err := kernel.GitHistoryPage(ctx, root, reference, cursor, logPageSize)
-		return func(a *App) {
-			if l.gen != gen {
-				return
+	loaded := l.commits
+	resumeToken, limit, owner := l.resumeToken, a.gitLogLimit(), p.ctx
+	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
+		closeCursor := a.logCursorCloser(ctx, kernel)
+		page, err := readGitLogPage(ctx, kernel, root, reference, cursor, logPageSize, limit, resumeToken, loaded, closeCursor)
+		var failure *core.Error
+		var referenceFailure core.ErrorCode
+		if resumeToken == "" && strings.HasPrefix(reference, "refs/") && errors.As(err, &failure) && failure.Code == core.CodeProcessFailed {
+			// A removed filter cannot be reopened by the old Core. Confirm it is
+			// absent before reloading, so other Git errors remain retryable.
+			if refs, refErr := kernel.GitReferences(ctx, root); refErr == nil && !hasReference(refs.References, reference) {
+				referenceFailure = failure.Code
+				err = errLogHistoryChanged
 			}
+		}
+		var byHash map[string]int
+		if err == nil {
+			// Readers of the old snapshot use only its immutable prefix.
+			loaded = append(loaded, page.Commits...)
+			byHash = indexCommits(loaded)
+		}
+		return logReadResult{logPageCursor(root, page.NextCursor), func(a *App) bool {
+			if a.project != p || l.gen != gen || owner.Err() != nil {
+				return false
+			}
+			l.stopGitLogRead()
 			l.loadingMore = false
+			if errors.Is(err, errLogHistoryChanged) {
+				a.loadLogWithReferenceFailure(p, referenceFailure)
+				return false
+			}
 			if err != nil {
 				l.moreFailed = true
-				return
+				return false
 			}
-			l.commits = slices.Concat(l.commits, page.Commits)
-			l.byHash = indexCommits(l.commits)
-			l.cursor, l.hasMore = page.NextCursor, page.HasMore
+			l.commits, l.byHash = loaded, byHash
+			l.cursor, l.hasMore, l.limitReached = page.NextCursor, page.HasMore, page.LimitReached
+			l.resumeToken = page.ResumeToken
 			a.reproject(p, 0)
-		}
+			return true
+		}}
 	})
 }
 
-// closeLogCursor releases a history walk the log no longer continues.
-func (a *App) closeLogCursor(p *project, cursor string) {
-	kernel, root := a.kernel, p.logRoot()
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		_, _ = kernel.CloseGitHistoryCursor(ctx, root, cursor)
-		return nil
-	})
+func (l *gitLogState) stopGitLogRead() {
+	if l.readCancel != nil {
+		l.readCancel()
+		l.readCancel = nil
+	}
+}
+
+var errLogHistoryChanged = errors.New("Git history changed while its cursor was idle")
+
+// readGitLogPage lets Core resume tracked walks. Until the desktop pin supports tokens,
+// reopen only the affected walk and check its loaded prefix using the old page API.
+func readGitLogPage(ctx context.Context, pager historyPager, root, reference, cursor string, pageSize, limit int, resumeToken string, loaded []core.GitCommit, closeCursor func(string, string)) (core.GitHistoryPage, error) {
+	page, err := pager.GitHistoryPage(ctx, root, reference, cursor, pageSize, 0, resumeToken)
+	if page.HistoryChanged {
+		return page, errLogHistoryChanged
+	}
+	var failure *core.Error
+	if cursor == "" || resumeToken != "" || !errors.As(err, &failure) ||
+		failure.Code != core.CodeInvalidRequest || failure.Details != cursor {
+		return page, err
+	}
+	return resumeLegacyGitLogPage(ctx, pager, root, reference, pageSize, limit, loaded, closeCursor)
+}
+
+func resumeLegacyGitLogPage(ctx context.Context, pager historyPager, root, reference string, pageSize, limit int, loaded []core.GitCommit, closeCursor func(string, string)) (core.GitHistoryPage, error) {
+	cursor := ""
+	defer func() {
+		if cursor != "" {
+			closeCursor(root, cursor)
+		}
+	}()
+	maxCommits := limit
+	for len(loaded) > 0 {
+		count := min(logWindowSize, len(loaded))
+		page, err := pager.GitHistoryPage(ctx, root, reference, cursor, count, maxCommits)
+		if err != nil {
+			return core.GitHistoryPage{}, err
+		}
+		cursor, maxCommits = page.NextCursor, 0
+		if !slices.EqualFunc(loaded[:count], page.Commits, func(wanted, seen core.GitCommit) bool {
+			return wanted.Hash == seen.Hash && wanted.Decorations == seen.Decorations &&
+				slices.Equal(wanted.ParentHashes, seen.ParentHashes)
+		}) {
+			return core.GitHistoryPage{}, errLogHistoryChanged
+		}
+		loaded = loaded[count:]
+		if !page.HasMore || cursor == "" {
+			if len(loaded) != 0 {
+				return core.GitHistoryPage{}, errLogHistoryChanged
+			}
+			return core.GitHistoryPage{LimitReached: page.LimitReached}, nil
+		}
+	}
+	page, err := pager.GitHistoryPage(ctx, root, reference, cursor, pageSize, maxCommits)
+	if err != nil {
+		return core.GitHistoryPage{}, err
+	}
+	cursor = ""
+	return page, nil
 }
 
 // setLogReference makes the log walk one reference, or every reference when full is
 // empty, and loads it again.
 func (a *App) setLogReference(p *project, full, short string) {
 	l := &p.log
-	if l.reference == full {
+	if p.logReads.retired || l.reference == full {
+		return
+	}
+	if p.walksSeveral() {
+		// A reference names a commit of one repository, so the log walks that reference in the
+		// repository whose references it lists rather than every repository together.
+		a.setLogRepo(p, p.logRepoID(), full, short)
 		return
 	}
 	l.reference, l.referenceLabel = full, short
 	a.loadLog(p)
 }
 
+// hasReference reports that refs lists a reference with full name.
+func hasReference(refs []core.GitReference, full string) bool {
+	return slices.ContainsFunc(refs, func(r core.GitReference) bool {
+		return r.FullName == full
+	})
+}
+
+// dropLogReference clears the log's walked, selected, or compared reference when it was deleted in root.
+func (a *App) dropLogReference(p *project, root, full string) {
+	if full == "" || root != p.logRepositoryRoot() {
+		return
+	}
+	l := &p.log
+	if l.reference == full {
+		l.reference, l.referenceLabel = "", ""
+	}
+	if l.refSelected == full {
+		l.refSelected = ""
+	}
+	if s := a.logView.compareSource; s != nil && a.logView.compareRoot == root && s.FullName == full {
+		a.logView.compareSource = nil
+	}
+}
+
+// renameLogReference moves the log's walked, selected, or compared reference to its new name in root.
+func (a *App) renameLogReference(p *project, root, oldFull, newFull, newShort string) {
+	if oldFull == "" || root != p.logRepositoryRoot() {
+		return
+	}
+	l := &p.log
+	if l.reference == oldFull {
+		l.reference, l.referenceLabel = newFull, newShort
+	}
+	if l.refSelected == oldFull {
+		l.refSelected = newFull
+	}
+	if s := a.logView.compareSource; s != nil && a.logView.compareRoot == root && s.FullName == oldFull {
+		s.FullName, s.ShortName = newFull, newShort
+	}
+}
+
 // logProjection is what one graph layout is made from, copied so the background work
 // reads nothing the window thread changes.
 type logProjection struct {
-	commits          []core.GitCommit
+	commits []core.GitCommit
+	// keys and roots are the merged keys and the repository roots of the commits while the log
+	// walks several repositories, nil while it walks one.
+	keys, roots      []string
+	origins          []logOrigin
 	window           []core.GraphCommit
 	remotes          []string
 	current          string
@@ -400,6 +635,9 @@ type logProjection struct {
 // reproject lays the graph out again for the loaded commits and the filters, after
 // delay. A newer call replaces one that has not answered yet.
 func (a *App) reproject(p *project, delay time.Duration) {
+	if p.logReads.retired {
+		return
+	}
 	l := &p.log
 	l.projGen++
 	gen := l.projGen
@@ -408,18 +646,30 @@ func (a *App) reproject(p *project, delay time.Duration) {
 	}
 	stop := make(chan struct{})
 	l.projStop = stop
+	commits, origins, byHash := l.commits, l.origins, l.byHash
+	staged := l.stagedMerge
+	if staged != nil {
+		commits, origins, byHash = staged.commits, staged.origins, staged.byHash
+	}
 	in := logProjection{
-		commits:  l.commits,
+		commits:  commits,
+		keys:     logKeys(origins),
+		roots:    logRoots(l.walks, origins),
+		origins:  origins,
 		window:   l.window,
-		remotes:  remoteNames(l.sections),
+		remotes:  l.logRemoteNames(),
 		current:  l.current,
 		expanded: l.expanded,
 		text:     strings.ToLower(l.text),
 		user:     l.user,
 		path:     strings.ToLower(l.path),
 	}
-	if len(in.window) < len(in.commits) {
+	if len(in.window) < len(in.commits) || in.origins != nil {
 		in.window = nil
+	}
+	if in.origins != nil {
+		// A branch name may be checked out in each of the repositories, so none is the current one.
+		in.current = ""
 	}
 	if l.date != logAnyTime {
 		in.after, in.before = logDateBounds(l.date, a.now())
@@ -439,25 +689,47 @@ func (a *App) reproject(p *project, delay time.Duration) {
 			case <-stop:
 				return nil
 			case <-ctx.Done():
-				return nil
+				return func(*App) {
+					if l.projGen == gen {
+						l.projStop = nil
+					}
+				}
 			}
 		}
 		ctx, cancel := untilStopped(ctx, stop)
 		defer cancel()
 		graph, files, err := in.run(ctx, kernel, root, dated)
+		var projectedRows []int32
+		if err == nil {
+			projectedRows = in.indexProjectedRows(graph.Rows, byHash)
+		}
 		return func(a *App) {
 			if l.projGen != gen {
 				return
 			}
+			l.projStop = nil
 			if files != nil {
 				l.pathFiles = files
 			}
 			if err != nil {
+				l.projFailed = true
 				a.operationFailed("git_log_project", err)
 				a.notifyError(a.text.Git.Failed(err.Error()))
 				return
 			}
+			if staged != nil {
+				if selected := l.selectedMergedKey(staged); selected != l.selected {
+					if selected == "" {
+						a.selectCommit(p, "")
+					} else {
+						l.selected = selected
+					}
+				}
+				l.publishMerged(staged)
+			}
 			l.setGraph(graph)
+			l.projectedRows = projectedRows
+			l.projFailed = false
 		}
 	})
 }
@@ -465,6 +737,12 @@ func (a *App) reproject(p *project, delay time.Duration) {
 // run filters the commits and asks the kernel for the layout of what is left. It
 // returns the files the path filter read, so the next run does not read them again.
 func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dated bool) (core.Graph, map[string][]core.GitCommitFile, error) {
+	rootAt := func(i int) string {
+		if in.roots != nil {
+			return in.roots[i]
+		}
+		return root
+	}
 	var visible []string
 	if in.text != "" || in.user != "" || in.path != "" || dated {
 		keep := make([]bool, len(in.commits))
@@ -478,17 +756,21 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 			}
 		}
 		if in.path != "" {
+			// The path filter reads the files of commit after commit, which the console
+			// records only when it records these reads.
+			filtering := core.WithQueryCategory(ctx, core.GitQueryLogPathFilter)
 			for i, c := range in.commits {
 				if !keep[i] {
 					continue
 				}
-				files, ok := in.pathFiles[c.Hash]
+				key := in.keyAt(i)
+				files, ok := in.pathFiles[key]
 				if !ok {
 					var err error
-					if files, err = kernel.GitCommitFiles(ctx, root, c.Hash); err != nil {
+					if files, err = kernel.GitCommitFiles(filtering, rootAt(i), c.Hash); err != nil {
 						return core.Graph{}, in.pathFiles, err
 					}
-					in.pathFiles[c.Hash] = files
+					in.pathFiles[key] = files
 				}
 				keep[i] = slices.ContainsFunc(files, func(f core.GitCommitFile) bool {
 					return strings.Contains(strings.ToLower(f.Path), in.path)
@@ -496,21 +778,28 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 			}
 		}
 		visible = make([]string, 0, len(in.commits))
-		for i, c := range in.commits {
+		for i := range in.commits {
 			if keep[i] {
-				visible = append(visible, c.Hash)
+				visible = append(visible, in.keyAt(i))
 			}
 		}
 	}
-	commits := graphCommits(in.commits)
+	commits := graphInput(in.commits, in.origins)
 	window := in.window
 	if window == nil {
 		window = commits
 	}
-	graph, err := kernel.GitGraph(ctx, core.GraphRequest{
+	request := core.GraphRequest{
 		Commits: commits, RemoteNames: in.remotes, RepositoryCommits: window,
-		VisibleHashes: visible, Expanded: in.expanded, CurrentBranch: in.current,
-	})
+		VisibleHashes: visible, Expanded: in.expanded,
+	}
+	if in.origins != nil {
+		// A merged list marks each repository's own current branch, as loadLogRepos does.
+		request.CheckedOutHeads = true
+	} else {
+		request.CurrentBranch = in.current
+	}
+	graph, err := kernel.GitGraph(ctx, request)
 	return graph, in.pathFiles, err
 }
 
@@ -519,9 +808,14 @@ func (in logProjection) keepDates(ctx context.Context, kernel Kernel, keep []boo
 	for start := 0; start < len(in.commits); start += logDateChunk {
 		end := min(start+logDateChunk, len(in.commits))
 		entries := make([]core.HistoryDateEntry, 0, end-start)
-		for _, c := range in.commits[start:end] {
+		for i := start; i < end; i++ {
+			c := in.commits[i]
+			id := c.Hash
+			if in.keys != nil {
+				id = in.keys[i]
+			}
 			entries = append(entries, core.HistoryDateEntry{
-				ID: c.Hash, Date: c.Date, UTCOffsetMinutes: c.DateUTCOffsetMinutes, FallbackUnixSeconds: c.DateUnixSeconds,
+				ID: id, Date: c.Date, UTCOffsetMinutes: c.DateUTCOffsetMinutes, FallbackUnixSeconds: c.DateUnixSeconds,
 			})
 		}
 		ids, err := kernel.GitHistoryDates(ctx, entries, in.after, in.before)
@@ -533,7 +827,11 @@ func (in logProjection) keepDates(ctx context.Context, kernel Kernel, keep []boo
 			match[id] = true
 		}
 		for i := start; i < end; i++ {
-			keep[i] = keep[i] && match[in.commits[i].Hash]
+			id := in.commits[i].Hash
+			if in.keys != nil {
+				id = in.keys[i]
+			}
+			keep[i] = keep[i] && match[id]
 		}
 	}
 	return nil
@@ -564,26 +862,65 @@ func logDateBounds(date logDate, now time.Time) (after, before *int64) {
 // setGraph keeps a layout and drops a selection the filters no longer show.
 func (l *gitLogState) setGraph(graph core.Graph) {
 	l.graph = graph
+	l.projectedRows = nil
 	l.currentRows = make(map[string]bool, len(graph.CurrentBranchHashes))
 	for _, h := range graph.CurrentBranchHashes {
 		l.currentRows[h] = true
 	}
 }
 
+func (in *logProjection) keyAt(i int) string {
+	if in.keys != nil {
+		return in.keys[i]
+	}
+	return in.commits[i].Hash
+}
+
+func (in *logProjection) indexProjectedRows(rows []core.GraphRow, byHash map[string]int) []int32 {
+	loaded := len(in.commits)
+	for row, entry := range rows {
+		if row >= loaded || entry.CommitHash != in.keyAt(row) {
+			indices := make([]int32, loaded)
+			for i, entry := range rows {
+				if index, ok := byHash[entry.CommitHash]; ok && index >= 0 && index < loaded {
+					indices[index] = int32(i + 1)
+				}
+			}
+			return indices
+		}
+	}
+	return nil
+}
+
+// visibleRow resolves a commit against the published graph. The hash check also
+// protects a lookup made while a new history page is being projected.
+func (l *gitLogState) visibleRow(hash string) int {
+	row, ok := l.byHash[hash]
+	if !ok || row < 0 {
+		return -1
+	}
+	if l.projectedRows != nil {
+		if row >= len(l.projectedRows) {
+			return -1
+		}
+		row = int(l.projectedRows[row]) - 1
+	}
+	if row < 0 || row >= len(l.graph.Rows) || l.graph.Rows[row].CommitHash != hash {
+		return -1
+	}
+	return row
+}
+
 // selectCommit selects the commit with hash, empty for none, and loads its files and
 // details once the selection has rested.
 func (a *App) selectCommit(p *project, hash string) {
 	l := &p.log
-	if hash != "" && l.selected == hash && l.filesState != logFilesFailed {
+	if p.logReads.retired || hash != "" && l.selected == hash && l.filesState != logFilesFailed {
 		return
 	}
 	l.selected = hash
-	l.selGen++
+	l.stopLogSelection()
 	gen := l.selGen
-	if l.selStop != nil {
-		close(l.selStop)
-		l.selStop = nil
-	}
 	l.files, l.folders, l.detail = nil, nil, nil
 	clear(l.closedFolders)
 	if hash == "" {
@@ -594,7 +931,11 @@ func (a *App) selectCommit(p *project, hash string) {
 	stop := make(chan struct{})
 	l.selStop = stop
 	delay := a.delays.files
-	kernel, root := a.kernel, p.logRoot()
+	kernel, root, key := a.kernel, p.logRoot(), hash
+	if l.origins != nil {
+		// The commit is read in its own repository, under its hash.
+		root, hash = p.logCommitAt(key)
+	}
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		if delay > 0 {
 			select {
@@ -630,6 +971,14 @@ func (a *App) selectCommit(p *project, hash string) {
 			}
 		}
 	})
+}
+
+func (l *gitLogState) stopLogSelection() {
+	l.selGen++
+	if l.selStop != nil {
+		close(l.selStop)
+		l.selStop = nil
+	}
 }
 
 // untilStopped is ctx, cancelled as well once stop is closed. A newer selection or filter
@@ -692,11 +1041,14 @@ func commitFilePaths(files []core.GitCommitFile) []string {
 // locateReference selects the newest loaded commit that the reference with short name
 // points at.
 func (a *App) locateReference(p *project, short string) {
+	if p.logReads.retired {
+		return
+	}
 	for _, row := range p.log.graph.Rows {
 		for _, label := range row.Labels {
 			if label.Title == short {
 				a.selectCommit(p, row.CommitHash)
-				p.log.reveal = true
+				p.log.reveal = logRevealSelection
 				return
 			}
 		}

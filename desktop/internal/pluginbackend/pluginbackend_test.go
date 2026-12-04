@@ -256,6 +256,32 @@ func TestStartRefusesAnUnverifiedProgram(t *testing.T) {
 	}
 }
 
+func TestPreparationSessionHasNoWorkspaceOrRelayAccess(t *testing.T) {
+	plan := packagedPlan()
+	plan.Backend.HostServices = []string{pluginhost.MethodPrefix + "workspace/stat"}
+	kernel := &fakeKernel{plan: plan, started: core.PluginBackendStarted{SessionID: "preflight"}}
+	runner := New(kernel, echoServices(t))
+	request := startRequest(backendPackage(t))
+	request.Preparation = true
+	session, err := runner.Start(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(session.Granted) != 0 || len(kernel.started_.HostServices) != 0 || kernel.started_.HostOptions != nil {
+		t.Fatalf("preparation inherited workspace grants: %+v", kernel.started_)
+	}
+	if kernel.started_.FunctionRelayEnabled == nil || *kernel.started_.FunctionRelayEnabled {
+		t.Fatal("preparation was not isolated from the cross-plugin relay")
+	}
+	request.Preparation = false
+	if _, err := runner.Start(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if kernel.started_.FunctionRelayEnabled != nil || len(kernel.started_.HostServices) != 1 {
+		t.Fatal("private preparation changed the next ordinary session's grants")
+	}
+}
+
 func TestStartRefusesAnUnusableRequest(t *testing.T) {
 	root := backendPackage(t)
 	kernel := &fakeKernel{plan: packagedPlan()}
@@ -310,6 +336,62 @@ func TestStopDisposesEvenWhenShutdownFails(t *testing.T) {
 func TestStopRefusesEmptySession(t *testing.T) {
 	if err := New(&fakeKernel{}, nil).Stop(context.Background(), Session{}); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A stop request only begins the shutdown: the session stays in Core so the serve loop can
+// still read its last events, and the later StopAndDispose is what releases it.
+func TestRequestStopStopsWithoutDisposing(t *testing.T) {
+	kernel := &fakeKernel{}
+	if err := New(kernel, nil).RequestStop(context.Background(), Session{ID: "session-1"}); err != nil {
+		t.Fatalf("request stop: %v", err)
+	}
+	if !kernel.stopped || kernel.destroyed {
+		t.Fatalf("stopped = %v, destroyed = %v", kernel.stopped, kernel.destroyed)
+	}
+}
+
+func TestRequestStopReportsTheShutdownFailure(t *testing.T) {
+	refusal := errors.New("shutdown refused")
+	err := New(&fakeKernel{stopErr: refusal}, nil).RequestStop(context.Background(), Session{ID: "session-1"})
+	if !errors.Is(err, refusal) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRequestStopRefusesAnUnopenedSession(t *testing.T) {
+	if err := New(&fakeKernel{}, nil).RequestStop(context.Background(), Session{}); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("empty session: err = %v", err)
+	}
+	if err := New(nil, nil).RequestStop(context.Background(), Session{ID: "session-1"}); err == nil {
+		t.Fatal("a runner without a kernel stopped something")
+	}
+}
+
+func TestAnswerSettlesReceiptWhenHandlerPanics(t *testing.T) {
+	services := pluginhost.NewServices()
+	method := pluginhost.MethodPrefix + "workspace/stat"
+	var receipt *pluginhost.ResponseReceipt
+	if err := services.Register(method, func(ctx context.Context, _ json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		receipt = pluginhost.ReceiptOf(ctx)
+		panic("interrupted handler")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if got := recover(); got != "interrupted handler" {
+				t.Fatalf("unexpected panic: %v", got)
+			}
+		}()
+		_ = New(&fakeKernel{}, services).answer(t.Context(), Session{ID: "session"}, core.BackendEvent{
+			Method: method, Result: json.RawMessage(`{"hostRequestID":"request"}`),
+		})
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := receipt.Wait(ctx); !errors.Is(err, errHostResponseAborted) {
+		t.Fatalf("receipt after panic: %v", err)
 	}
 }
 
@@ -689,6 +771,53 @@ func TestStartResolvesAToolThroughTheHostToolchain(t *testing.T) {
 	// The plan's environment wins over the selection's; the rest of the selection is kept.
 	if env := kernel.started_.Environment; env["JAVA_HOME"] != "/plan/jdk" || env["PATH"] != "/opt/jdk/bin" {
 		t.Fatalf("environment = %v", env)
+	}
+}
+
+func TestManagedToolSelectionBelongsOnlyToOneLaunch(t *testing.T) {
+	root := backendPackage(t)
+	var plan core.PluginBackendPlan
+	plan.Launch.Kind, plan.Launch.Tool = pluginhost.LaunchTool, "fixture-runtime"
+	kernel := &fakeKernel{plan: plan, started: core.PluginBackendStarted{SessionID: "managed-session"}}
+	runner := New(kernel, echoServices(t))
+	projectCalls := 0
+	runner.SetToolResolver(func(context.Context, string, string, string) (ToolExecutable, error) {
+		projectCalls++
+		return ToolExecutable{Path: "/project/compiler"}, nil
+	})
+	request := startRequest(root)
+	request.ManagedTools = map[string]ToolExecutable{"fixture-runtime": {Path: "/managed/runtime"}}
+	if _, err := runner.Start(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if kernel.started_.ExecutablePath != "/managed/runtime" || projectCalls != 0 || len(kernel.started_.Environment) != 0 {
+		t.Fatalf("managed selection was not isolated: %+v, calls=%d", kernel.started_, projectCalls)
+	}
+	if _, err := runner.Start(context.Background(), startRequest(root)); err != nil {
+		t.Fatal(err)
+	}
+	if kernel.started_.ExecutablePath != "/project/compiler" || projectCalls != 1 {
+		t.Fatalf("managed selection leaked into a subsequent launch: %+v", kernel.started_)
+	}
+}
+
+func TestSharedBuildProviderDoesNotResolveToolsInTheBuildRunner(t *testing.T) {
+	root := backendPackage(t)
+	plan := core.PluginBackendPlan{BuildProvider: &core.PluginBuildProviderPlan{
+		BuildSystemID: "fixture-build", LanguageServer: "fixture-language",
+	}}
+	plan.Launch.Kind, plan.Launch.Tool = pluginhost.LaunchTool, "fixture-runtime"
+	kernel := &fakeKernel{plan: plan}
+	runner := New(kernel, echoServices(t))
+	request := startRequest(root)
+	request.BuildSystemID = plan.BuildProvider.BuildSystemID
+	request.BeforeResolveTool = func(context.Context) error {
+		t.Fatal("a shared build provider tried to read a toolchain source")
+		return nil
+	}
+	var shared *SharedProviderError
+	if _, err := runner.Start(context.Background(), request); !errors.As(err, &shared) || shared.LanguageID != "fixture-language" {
+		t.Fatalf("start = %v, want the shared language server", err)
 	}
 }
 

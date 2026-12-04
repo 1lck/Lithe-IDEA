@@ -20,6 +20,7 @@ import (
 	"errors"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,8 +33,17 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/vivaui/viva/ui"
 )
+
+// maxSidebarWidth bounds a channel list width read from disk; the splitter keeps the list
+// narrower than the window as it lays out.
+const maxSidebarWidth = 4096
+
+func finite32(v float32) bool {
+	return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0)
+}
 
 // Source is the log store the window reads. *logstore.Store implements it.
 type Source interface {
@@ -85,6 +95,7 @@ const (
 
 // The operation field of operationFailed and backgroundFailed, one per kind of work.
 const (
+	opPreferencesLoad  = "logs_preferences_load"
 	opPreferencesSave  = "logs_preferences_save"
 	opQuery            = "logs_query"
 	opLive             = "logs_live"
@@ -156,6 +167,13 @@ type preferences struct {
 	Widths    map[string]float64 `json:"widths"`
 	Hidden    []string           `json:"hidden"`
 	Bookmarks []bookmark         `json:"bookmarks"`
+	// Window is where the window was, its size and whether it was maximized when it last
+	// closed; the next one opens the same way.
+	Window windowplace.Placement `json:"window"`
+	// SidebarWidth is the width the user gave the channel list, and DetailsRatio the share of
+	// the body the table above the details took; zero is the default.
+	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
+	DetailsRatio float32 `json:"detailsRatio,omitempty"`
 }
 
 func defaultPreferences() preferences {
@@ -193,6 +211,13 @@ func (p *preferences) sanitize() {
 	}
 	p.Widths = widths
 	p.TimeMode = min(2, max(0, p.TimeMode))
+	p.Window.Sanitize()
+	if !finite32(p.SidebarWidth) || p.SidebarWidth < sidebarMin || p.SidebarWidth > maxSidebarWidth {
+		p.SidebarWidth = 0
+	}
+	if !finite32(p.DetailsRatio) || p.DetailsRatio <= 0 || p.DetailsRatio >= 1 {
+		p.DetailsRatio = 0
+	}
 	if len(p.Bookmarks) > maxBookmarks {
 		p.Bookmarks = p.Bookmarks[:maxBookmarks]
 	}
@@ -327,6 +352,8 @@ type Model struct {
 	directory, currentSessionPath string
 	defaultDirectory              string
 	dropped, writeFailures        int
+	partialResults                bool
+	reportedInventoryFailure      bool
 	rejected                      int
 	latestRejection               logstore.Rejection
 	diagnosticRemaining           time.Duration
@@ -408,8 +435,15 @@ func NewModel(opts Options) *Model {
 	m.queryFx = ui.NewEffect[queryResult, int](m.runQuery)
 	if opts.Store != nil {
 		loaded := defaultPreferences()
-		if _, err := opts.Store.Load(prefsFile, &loaded); err == nil {
+		found, err := opts.Store.Load(prefsFile, &loaded)
+		if err == nil && found {
 			m.prefs = loaded
+			err = opts.Store.Unread(prefsFile)
+		}
+		if err != nil {
+			// Invalid saved preferences are replaced with defaults for this session.
+			// Store preserves the original bytes (and backs up corrupt JSON on save).
+			m.reportBackground(opPreferencesLoad, err)
 		}
 	}
 	m.prefs.sanitize()
@@ -635,6 +669,11 @@ func (m *Model) applyCollection(q logstore.Query, c logstore.Collection) {
 	m.directory = c.Directory
 	m.currentSessionPath = c.CurrentSessionPath
 	m.dropped, m.writeFailures = c.Dropped, c.WriteFailures
+	m.partialResults = c.Result.Truncated || c.Result.SkippedInvalidLines > 0
+	if c.InventoryIncomplete && !m.reportedInventoryFailure {
+		m.reportBackground(opQuery, errors.New("incomplete log session inventory"))
+	}
+	m.reportedInventoryFailure = c.InventoryIncomplete
 	m.setRejections(c.Rejected, c.Rejections)
 	m.setDiagnostics(c.DiagnosticCategory, c.DiagnosticRemaining)
 	m.latestSequences = maps.Clone(c.Result.SessionSequences)
@@ -807,6 +846,7 @@ type liveKey struct {
 
 // append adds the records of a live batch.
 func (m *Model) append(result core.LogQueryResult, summary *logstore.LiveSummary) {
+	m.partialResults = m.partialResults || result.Truncated || result.SkippedInvalidLines > 0
 	// A subscription first replays its recent lines; drop the ones the window holds.
 	var additions []core.LogRecord
 	if len(result.Records) > 0 {
@@ -863,7 +903,7 @@ func (m *Model) append(result core.LogQueryResult, summary *logstore.LiveSummary
 	if len(result.Records) == 0 || len(additions) > 0 {
 		for channel, count := range result.Channels {
 			old := m.channels[channel]
-			m.channels[channel] = core.LogChannelCount{Total: old.Total + count.Total, Warn: old.Warn + count.Warn, Error: old.Error + count.Error}
+			m.channels[channel] = core.LogChannelCount{Total: old.Total + count.Total, Matched: old.Matched + count.Matched, Warn: old.Warn + count.Warn, Error: old.Error + count.Error}
 		}
 	}
 	if summary != nil {
@@ -1148,6 +1188,7 @@ func (m *Model) clearDisplay() {
 	m.expandedRuns = map[string]bool{}
 	m.trace = nil
 	m.cleared = true
+	m.partialResults = false
 	m.newCount = 0
 	m.follows = true
 	if m.traceCancel != nil {
@@ -1514,8 +1555,47 @@ func (m *Model) fail(level core.LogLevel, event, operation string, err error) {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return
 	}
-	fields := core.LogErrorFields(err)
+	fields := core.LogErrorFields(errorWithoutPath(err))
 	fields["operation"] = operation
 	m.opts.Source.Emit(level, event, "", fields)
 	m.failed = true
+}
+
+func errorWithoutPath(err error) error {
+	if err == nil {
+		return nil
+	}
+	var pathErr *os.PathError
+	var linkErr *os.LinkError
+	if !errors.As(err, &pathErr) && !errors.As(err, &linkErr) {
+		return err
+	}
+	switch e := err.(type) {
+	case *os.PathError:
+		if e.Err == nil {
+			return errors.New(e.Op)
+		}
+		return errorWithoutPath(e.Err)
+	case *os.LinkError:
+		if e.Err == nil {
+			return errors.New(e.Op)
+		}
+		return errorWithoutPath(e.Err)
+	case interface{ Unwrap() []error }:
+		parts := e.Unwrap()
+		clean := make([]error, 0, len(parts))
+		for _, part := range parts {
+			if stripped := errorWithoutPath(part); stripped != nil {
+				clean = append(clean, stripped)
+			}
+		}
+		if len(clean) == 0 {
+			return nil
+		}
+		return errors.Join(clean...)
+	case interface{ Unwrap() error }:
+		return errorWithoutPath(e.Unwrap())
+	default:
+		return err
+	}
 }

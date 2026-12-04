@@ -17,6 +17,7 @@ type hostResource struct {
 	pluginID  string
 	sessionID string
 	contextID string
+	limited   bool
 	// dispose releases the resource. It runs once, without the registry lock.
 	dispose func()
 }
@@ -38,11 +39,28 @@ func newHostResources() *hostResources {
 
 // add records a resource and returns its subscription ID.
 func (r *hostResources) add(caller pluginhost.Caller, contextID string, dispose func()) string {
+	return r.addLimited(caller, contextID, dispose, 0)
+}
+
+// addLimited caps limited resources held by one backend session for callers that
+// allocate a native registration. A zero limit preserves uncapped callers.
+func (r *hostResources) addLimited(caller pluginhost.Caller, contextID string, dispose func(), limit int) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if limit > 0 {
+		count := 0
+		for _, resource := range r.byID {
+			if resource.limited && resource.sessionID == caller.SessionID {
+				count++
+			}
+		}
+		if count >= limit {
+			return ""
+		}
+	}
 	r.next++
 	id := "s-" + strconv.FormatUint(r.next, 10)
-	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, dispose: dispose}
+	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, limited: limit > 0, dispose: dispose}
 	return id
 }
 
@@ -59,6 +77,15 @@ func (r *hostResources) dispose(caller pluginhost.Caller, id string) {
 	r.mu.Unlock()
 	if resource.dispose != nil {
 		resource.dispose()
+	}
+}
+
+// forget drops a lease whose owner has already performed its cleanup.
+func (r *hostResources) forget(caller pluginhost.Caller, id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if resource := r.byID[id]; resource != nil && resource.pluginID == caller.PluginID && resource.sessionID == caller.SessionID {
+		delete(r.byID, id)
 	}
 }
 
@@ -87,11 +114,6 @@ func (r *hostResources) releaseSession(sessionID string) {
 // releaseContext releases everything made for a closed workspace context.
 func (r *hostResources) releaseContext(contextID string) {
 	r.releaseWhere(func(resource *hostResource) bool { return resource.contextID != "" && resource.contextID == contextID })
-}
-
-// releasePlugin releases everything one plugin holds, for disable and update.
-func (r *hostResources) releasePlugin(pluginID string) {
-	r.releaseWhere(func(resource *hostResource) bool { return resource.pluginID == pluginID })
 }
 
 type disposeParams struct {

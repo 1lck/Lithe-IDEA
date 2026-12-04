@@ -297,6 +297,36 @@ func (r Rope) LineEnd(line int) int {
 	return newlineOffset(r.root, line+1)
 }
 
+// LineSpan returns LineStart(line) and LineEnd(line). A line that begins and ends in one leaf,
+// as most do, is found by walking down the tree once and reading that leaf once, where the two
+// calls walk down twice and read the leaf from its start both times.
+func (r Rope) LineSpan(line int) (start, end int) {
+	if r.root == nil || line <= 0 || line >= r.root.newlines {
+		return r.LineStart(line), r.LineEnd(line)
+	}
+	// The break that ends the line before: the k-th of the tree.
+	n, k, offset := r.root, line, 0
+	for n.children != nil {
+		for _, child := range n.children {
+			if k <= child.newlines {
+				n = child
+				break
+			}
+			k -= child.newlines
+			offset += child.length
+		}
+	}
+	at := -1
+	for ; k > 0; k-- {
+		at += 1 + strings.IndexByte(n.text[at+1:], '\n')
+	}
+	start = offset + at + 1
+	if next := strings.IndexByte(n.text[at+1:], '\n'); next >= 0 {
+		return start, start + next
+	}
+	return start, r.LineEnd(line)
+}
+
 // LineOf returns the line that offset is on. The offset of a "\n" is on the line the break ends;
 // an offset past the end is on the last line.
 func (r Rope) LineOf(offset int) int {
@@ -689,18 +719,58 @@ func build(text string) *node {
 	if len(text) == 0 {
 		return nil
 	}
-	var leaves []*node
-	for len(text) > maxLeaf {
-		var at int
-		if len(text) <= 2*maxLeaf {
-			at = splitPoint(text)
-		} else {
-			at = cutPoint(text)
-		}
+	leaves, rest := cutLeaves(nil, text)
+	return buildLevels(lastLeaves(leaves, rest))
+}
+
+// cutLeaves appends to leaves the leaves of the start of text and returns them with the rest of
+// text, which is at most 2*maxLeaf bytes: how the rest is cut depends on whether more text
+// follows it.
+func cutLeaves(leaves []*node, text string) ([]*node, string) {
+	for len(text) > 2*maxLeaf {
+		at := cutPoint(text)
 		leaves = append(leaves, newLeaf(text[:at]))
 		text = text[at:]
 	}
-	leaves = append(leaves, newLeaf(text))
+	return leaves, text
+}
+
+// lastLeaves appends to leaves the leaves of rest, the end of a text, which is at most 2*maxLeaf
+// bytes. A rest too short to be a leaf beside others is joined with the leaf before it, so
+// leaves must not share its memory with a slice that is still in use.
+func lastLeaves(leaves []*node, rest string) []*node {
+	if len(rest) < minLeaf && len(leaves) > 0 {
+		last := leaves[len(leaves)-1]
+		var joined strings.Builder
+		joined.Grow(last.length + len(rest))
+		joined.WriteString(last.text)
+		joined.WriteString(rest)
+		leaves, rest = leaves[:len(leaves)-1], joined.String()
+	}
+	if len(rest) > 2*maxLeaf-utf8.UTFMax {
+		// Two leaves of so long a rest must each be all but full, which leaves no choice of
+		// where to cut and may split a character; a first leaf cut as any other leaves room.
+		at := cutPoint(rest)
+		leaves = append(leaves, newLeaf(rest[:at]))
+		rest = rest[at:]
+	}
+	switch {
+	case len(rest) == 0:
+	case len(rest) <= maxLeaf:
+		leaves = append(leaves, newLeaf(rest))
+	default:
+		at := splitPoint(rest)
+		leaves = append(leaves, newLeaf(rest[:at]), newLeaf(rest[at:]))
+	}
+	return leaves
+}
+
+// buildLevels returns a balanced tree over leaves, in order, or nil when there are none. It
+// does not change leaves.
+func buildLevels(leaves []*node) *node {
+	if len(leaves) == 0 {
+		return nil
+	}
 	for len(leaves) > 1 {
 		parents := (len(leaves) + maxChildren - 1) / maxChildren
 		level := make([]*node, 0, parents)

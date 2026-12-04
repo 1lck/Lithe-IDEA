@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
+	"github.com/vivaui/viva/gfx"
 )
 
 // Soft wrapping breaks a line wider than the view into rows that fit it, so nothing scrolls
@@ -19,6 +20,15 @@ import (
 // takes does not depend on the width, so it is kept, and a line that fits is one row without
 // reading it. Only the visible lines are broken into their rows while painting, and those rows
 // are kept until the text or the width changes.
+//
+// The rows of the lines are not all counted at once either. Counting reads every line that may
+// be wider than the view, which for a document of a million lines is many frames' worth of
+// work, and it used to be done in one: on the first paint, and again on each frame of a drag of
+// the window's edge. A paint now counts the lines it shows, and after them as many of the
+// others as wrapSettleLines and wrapSettleBytes allow (settleRows), asking for another frame
+// until none are left. Until then the lines not yet counted are taken for the rows they had, or
+// for one row each, which only the scrollbar shows. A document of at most wrapWholeLines lines
+// is counted whole as before, so what its rows are never depends on how often it was painted.
 
 // wrapRow is where a row of a line starts: at byte at of the line, cells columns into it.
 type wrapRow struct{ at, cells int }
@@ -39,6 +49,16 @@ type lineWrap struct {
 // rowCacheLimit bounds how many lines' rows the view keeps between paints; past it they are all
 // dropped and broken again as they are painted.
 const rowCacheLimit = 512
+
+const (
+	// wrapSettleLines is how many lines out of view a paint counts the rows of.
+	wrapSettleLines = 8192
+	// wrapSettleBytes is how much text of lines wider than the view a paint breaks into rows
+	// for the lines out of view.
+	wrapSettleBytes = 256 << 10
+	// wrapWholeLines is the most lines of a document that is counted whole at once.
+	wrapWholeLines = 2048
+)
 
 // SetWrap turns soft wrapping on or off. The next paint lays the text out anew and keeps the
 // line at the top of the view at the top.
@@ -140,7 +160,16 @@ func (v *View) rowsOf(l lineRef) []wrapRow {
 	if v.fold.hides(l.line) {
 		return nil
 	}
-	if !v.wrapping() || l.size*tabSize <= v.wrapCols {
+	if !v.wrapping() {
+		return oneRow
+	}
+	if !l.long && len(v.lineInlayHints(l.line)) > 0 {
+		if rows := v.inlay.wraps[l.line]; len(rows) != 0 {
+			return rows
+		}
+		return oneRow
+	}
+	if l.size*tabSize <= v.wrapCols {
 		return oneRow
 	}
 	if rows, ok := v.rowCache[l.line]; ok {
@@ -179,23 +208,32 @@ func (v *View) setWrapCols(cols int, wasLineH float32) {
 		// part is in the old row height, and the same share of a row in the new one.
 		part = (v.scroll - float32(row)*lineH) * (v.lineH / lineH)
 	}
-	v.wrapCols = cols
-	clear(v.rowCache)
-	if !v.mapped() {
-		v.wraps, v.rowStart = v.wraps[:0], v.rowStart[:0]
-	} else if len(v.wraps) == v.text.LineCount() {
-		for line := range v.wraps {
-			v.countRows(line)
-		}
-		v.rowsDirty = true
-	}
+	v.setWrapColsNoScroll(cols)
 	v.scroll = float32(v.lineRow(top))*v.lineH + part
 }
 
-// countRows works out how many rows line takes at the view's columns, reading the line only
-// when it may be wider than them, and without copying it.
-func (v *View) countRows(line int) {
-	w := &v.wraps[line]
+// setWrapColsNoScroll updates wrapCols, wraps, rowStart, and inlay rows without
+// modifying v.scroll; callers with active doc blocks anchor v.scroll separately.
+func (v *View) setWrapColsNoScroll(cols int) {
+	if cols == v.wrapCols {
+		return
+	}
+	v.wrapCols = cols
+	v.dropRowsJob()
+	clear(v.rowCache)
+	if !v.mapped() {
+		v.wraps.reset()
+	} else if v.wraps.len() == v.text.LineCount() {
+		v.wraps.markStale()
+		v.countSmall()
+	}
+	v.reflowInlayRows()
+	v.markDocBlocksActiveDirty()
+}
+
+// countRows works out how many rows line, which w is about, takes at the view's columns,
+// reading the line only when it may be wider than them, and without copying it.
+func (v *View) countRows(line int, w *lineWrap) {
 	if v.fold.hides(line) {
 		w.rows = 0
 		return
@@ -217,40 +255,190 @@ func (v *View) countRows(line int) {
 
 // ensureRows makes the rows of every line, and where each line's first row is, current.
 func (v *View) ensureRows() {
-	if len(v.wraps) != v.text.LineCount() {
-		v.wraps = v.wraps[:0]
-		size := 0
-		v.text.Chunks(0, v.text.Len(), func(chunk string) bool {
-			for {
-				i := strings.IndexByte(chunk, '\n')
-				if i < 0 {
-					size += len(chunk)
-					return true
-				}
-				v.wraps = append(v.wraps, lineWrap{cells: int32(min((size+i)*tabSize, 1<<30))})
-				size, chunk = 0, chunk[i+1:]
+	if v.wraps.len() != v.text.LineCount() {
+		// Without wrapping a line takes a row, which is what the index takes a line it has not
+		// looked at for: only the lines a fold hides are to be counted.
+		v.dropRowsJob()
+		v.wraps.init(v.text.LineCount(), v.wrapCols > 0)
+		v.wrapsMade = true
+		if v.wrapCols == 0 {
+			for _, span := range v.fold.hidden {
+				v.wraps.markStaleLines(span.first, span.last)
 			}
-		})
-		v.wraps = append(v.wraps, lineWrap{cells: int32(min(size*tabSize, 1<<30))})
-		for line := range v.wraps {
-			v.countRows(line)
 		}
-		v.rowsDirty = true
 	}
-	if v.rowsDirty {
-		v.rowStart = append(v.rowStart[:0], 0)
-		row := int32(0)
-		for _, w := range v.wraps {
-			row += w.rows
-			v.rowStart = append(v.rowStart, row)
+	v.countSmall()
+}
+
+// countSmall counts every line's rows now when that is little work, or when what the view shows
+// between the lines depends on all of them: the doc blocks are placed by the rows above them.
+func (v *View) countSmall() {
+	if v.wraps.pending() == 0 || (v.wraps.len() > wrapWholeLines && len(v.docs.blocks) == 0) {
+		return
+	}
+	for {
+		block, first, ok := v.wraps.nextStale()
+		if !ok {
+			return
 		}
-		v.rowsDirty = false
+		v.countBlock(block, first)
+	}
+}
+
+// countBlock counts the rows of the lines of block, the first of which is line first.
+func (v *View) countBlock(block, first int) {
+	v.wraps.count(block, func(lines []lineWrap, fresh bool) {
+		if fresh {
+			v.countFresh(first, lines)
+			return
+		}
+		for i := range lines {
+			v.countRows(first+i, &lines[i])
+		}
+	})
+}
+
+// countFresh sets what the view keeps about the lines from first on, which it has not looked at
+// before.
+func (v *View) countFresh(first int, lines []lineWrap) {
+	c := rowCounter{text: v.text, cols: v.wrapCols, fold: &v.fold, buf: v.rowBuf}
+	c.fresh(first, lines)
+	v.rowBuf = c.buf
+	v.settleRead += c.read
+}
+
+// rowCounter counts the rows of lines of a text at cols columns. It keeps nothing of a view, so
+// that a worker can count with one while the view paints (rowsJob).
+type rowCounter struct {
+	text rope.Rope
+	cols int
+	// fold hides lines, which then take no row; nil hides none.
+	fold *foldState
+	buf  []wrapRow
+	// read is how much text was broken into rows.
+	read int
+}
+
+// fresh sets what is kept about the lines from first on. It reads them once, a leaf at a time:
+// a line is taken to fit the view when its bytes and its tabs cannot take more cells than the
+// view has, and measured otherwise.
+func (c *rowCounter) fresh(first int, lines []lineWrap) {
+	text := c.text
+	at := text.LineStart(first)
+	i, lineStart, tabs, split := 0, at, 0, false
+	// ended takes in line i, which ends before byte end; whole is the line when no leaf ends in
+	// it, which split says.
+	ended := func(end int, whole string) {
+		w := &lines[i]
+		line, size := first+i, end-lineStart
+		bound := size + (tabSize-1)*tabs
+		*w = lineWrap{cells: int32(min(bound, 1<<30)), rows: 1}
+		switch {
+		case c.fold != nil && c.fold.hides(line):
+			w.rows = 0
+		case c.cols > 0 && bound > c.cols:
+			cells := 0
+			if split {
+				cells = rangeCells(text, lineStart, end, 0)
+			} else {
+				cells = addCells(whole, 0)
+			}
+			w.cells, w.exact = int32(min(cells, 1<<30)), true
+			if cells > c.cols {
+				c.buf = wrapRange(c.buf[:0], text, lineStart, end, c.cols)
+				w.rows = int32(len(c.buf))
+				c.read += size
+			}
+		}
+		i++
+		lineStart, tabs, split = end+1, 0, false
+	}
+	text.Chunks(at, text.Len(), func(chunk string) bool {
+		for base := 0; ; {
+			j := strings.IndexByte(chunk[base:], '\n')
+			if j < 0 {
+				tabs += strings.Count(chunk[base:], "\t")
+				split = split || lineStart < at+len(chunk)
+				break
+			}
+			part := chunk[base : base+j]
+			tabs += strings.Count(part, "\t")
+			ended(at+base+j, part)
+			base += j + 1
+			if i == len(lines) {
+				return false
+			}
+		}
+		at += len(chunk)
+		return true
+	})
+	if i < len(lines) {
+		// The last line of the text ends with the text.
+		split = true
+		ended(text.Len(), "")
+	}
+}
+
+// settleRows counts, before a paint, the rows of the lines the view shows, and of as many of the
+// other lines as a frame has time for, asking for another frame while some are left. The line at
+// the top of the view stays there whatever the lines above it turn out to take.
+func (v *View) settleRows(canvas *gfx.Canvas) {
+	if !v.mapped() {
+		return
+	}
+	v.ensureRows()
+	x := &v.wraps
+	if x.pending() == 0 {
+		return
+	}
+	row := int(v.scroll / v.lineH)
+	top, _ := v.baseRowLine(row)
+	was := x.rowsBefore(top)
+	// The lines in view: block after block from the top line's, until their rows fill the view.
+	need := int(v.area.Height/v.lineH) + 2
+	for line := top; line < x.len(); {
+		block, first, n := x.blockOf(line)
+		if x.isStale(block) {
+			v.countBlock(block, first)
+		}
+		line = first + n
+		if x.rowsBefore(line)-x.rowsBefore(top) >= need {
+			break
+		}
+	}
+	// The others, as far as the frame's share goes. The frame that made the index paid for
+	// that already and counts none of them.
+	v.settleRead = 0
+	share := wrapSettleLines
+	if v.wrapsMade {
+		v.wrapsMade, share = false, 0
+	}
+	if v.settleWithJob() {
+		share = 0
+	}
+	for lines := 0; lines < share && v.settleRead < wrapSettleBytes; {
+		block, first, ok := x.nextStale()
+		if !ok {
+			break
+		}
+		v.countBlock(block, first)
+		lines += wrapBlockSize
+	}
+	if now := x.rowsBefore(top); now != was {
+		v.scroll += float32(now-was) * v.lineH
+	}
+	if len(v.inlay.prepared.order) > 0 {
+		v.reflowInlayRows()
+	}
+	if x.pending() > 0 {
+		canvas.RequestFrame()
 	}
 }
 
 // spliceRows follows an edit that turned lines first to oldLast into lines first to newLast:
 // it lays out the new lines and keeps the counts of all the others.
 func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
+	v.dropRowsJob()
 	collapsed := len(v.fold.collapsed)
 	v.shiftFolds(first, oldLast, newLast)
 	foldsChanged := len(v.fold.collapsed) != collapsed
@@ -265,10 +453,11 @@ func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
 	}
 	if foldsChanged {
 		// A fold the edit opened changes the rows of lines outside it: lay them all out again.
-		v.wraps = v.wraps[:0]
+		v.wraps.reset()
 	}
-	if !v.mapped() || len(v.wraps) != oldCount {
-		v.wraps = v.wraps[:0]
+	if !v.mapped() || v.wraps.len() != oldCount {
+		v.wraps.reset()
+		v.shiftDocBlocks(first, oldLast, newLast)
 		return
 	}
 	fresh := make([]lineWrap, newLast-first+1)
@@ -280,17 +469,15 @@ func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
 			// The edit measured this line already, so it is not read again.
 			fresh[i] = lineWrap{cells: int32(min(c.cells, 1<<30)), exact: true}
 		}
-	}
-	v.wraps = slices.Replace(v.wraps, first, oldLast+1, fresh...)
-	for line := first; line <= newLast; line++ {
-		v.countRows(line)
+		v.countRows(line, &fresh[i])
 		// countRows wrapped the line into rowBuf when it wraps; keep those rows, so that the
 		// paint which follows does not wrap the line again.
-		if v.wraps[line].rows > 1 && v.wrapCols > 0 && !v.fold.hides(line) {
+		if fresh[i].rows > 1 && v.wrapCols > 0 && !v.fold.hides(line) {
 			v.cacheRows(line, v.rowBuf)
 		}
 	}
-	v.rowsDirty = true
+	v.wraps.replace(first, oldLast-first+1, fresh)
+	v.shiftDocBlocks(first, oldLast, newLast)
 }
 
 // cacheRows keeps rows as the rows of line, under the same bound on the cache as rowsOf.
@@ -304,39 +491,94 @@ func (v *View) cacheRows(line int, rows []wrapRow) {
 // forgetRows drops the layout, for a text that changed as a whole.
 func (v *View) forgetRows() {
 	v.dropFolds()
+	v.ClearDocBlocks()
 	clear(v.rowCache)
-	v.wraps = v.wraps[:0]
+	v.dropRowsJob()
+	v.wraps.reset()
 }
 
-// rowCount is how many rows the text takes.
-func (v *View) rowCount() int {
+// baseRowCount is how many base rows the text takes before doc block projection.
+func (v *View) baseRowCount() int {
 	if !v.mapped() {
 		return v.text.LineCount()
 	}
 	v.ensureRows()
-	return int(v.rowStart[len(v.rowStart)-1])
+	return v.rowStartForLine(v.wraps.len())
+}
+
+// rowCount is how many rows the text takes.
+func (v *View) rowCount() int {
+	if len(v.docs.active) > 0 || v.docs.activeDirty {
+		return v.docOverlayRowCount()
+	}
+	return v.baseRowCount()
+}
+
+func (v *View) rowStartForLine(line int) int {
+	if len(v.inlay.rowDeltas) == 0 {
+		return v.wraps.rowsBefore(line)
+	}
+	return v.wraps.rowsBefore(line) + v.inlayRowsBefore(line)
+}
+
+// baseLineRow is the first base row of line before doc block projection.
+func (v *View) baseLineRow(line int) int {
+	if !v.mapped() {
+		return min(max(line, 0), v.text.LineCount()-1)
+	}
+	v.ensureRows()
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1))
+}
+
+// baseLineRowEnd is the exclusive base row after line before doc block projection.
+func (v *View) baseLineRowEnd(line int) int {
+	if !v.mapped() {
+		return min(max(line, 0), v.text.LineCount()-1) + 1
+	}
+	v.ensureRows()
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1) + 1)
 }
 
 // lineRow is the first row of line.
 func (v *View) lineRow(line int) int {
+	if len(v.docs.active) > 0 || v.docs.activeDirty {
+		return v.docOverlayLineRow(line)
+	}
 	if !v.mapped() {
 		return line
 	}
 	v.ensureRows()
-	return int(v.rowStart[min(max(line, 0), len(v.wraps)-1)])
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1))
 }
 
-// rowLine is the line row is on and which of the line's rows it is. A row past the last is the
-// last line's.
-func (v *View) rowLine(row int) (int, int) {
+// baseRowLine is the line a base row is on and which of the line's rows it is.
+func (v *View) baseRowLine(row int) (int, int) {
 	if !v.mapped() {
 		line := min(max(row, 0), v.text.LineCount()-1)
 		return line, 0
 	}
 	v.ensureRows()
-	lines := len(v.wraps)
-	line := min(sort.Search(lines, func(i int) bool { return int(v.rowStart[i+1]) > row }), lines-1)
-	return line, min(max(row-int(v.rowStart[line]), 0), int(v.wraps[line].rows)-1)
+	lines := v.wraps.len()
+	if len(v.inlay.rowDeltas) == 0 {
+		line, start, rows := v.wraps.lineAt(row)
+		return line, min(max(row-start, 0), rows-1)
+	}
+	line := min(sort.Search(lines, func(i int) bool { return v.rowStartForLine(i+1) > row }), lines-1)
+	start := v.rowStartForLine(line)
+	return line, min(max(row-start, 0), v.rowStartForLine(line+1)-start-1)
+}
+
+// rowLine is the line row is on and which of the line's rows it is. A row past the last is the
+// last line's.
+func (v *View) rowLine(row int) (int, int) {
+	if len(v.docs.active) > 0 || v.docs.activeDirty {
+		dr := v.displayRowAt(row)
+		if dr.kind == displayDocBlock {
+			return dr.line, 0
+		}
+		return dr.line, dr.sub
+	}
+	return v.baseRowLine(row)
 }
 
 // caretPlace is the caret's line, the line's rows, and which row the caret is on.

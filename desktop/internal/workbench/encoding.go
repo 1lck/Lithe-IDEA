@@ -6,8 +6,8 @@ import (
 	"errors"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/encodingname"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
@@ -23,22 +23,6 @@ import (
 
 // utf8BOM leads a UTF-8 file with a byte order mark.
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
-
-// encodingLabels are the names shown for Core's encoding ids; they are the encodings' own
-// names, not translations.
-var encodingLabels = map[string]string{
-	"utf-8": "UTF-8", "utf-8-bom": "UTF-8 BOM", "utf-16le-bom": "UTF-16 LE BOM", "utf-16be-bom": "UTF-16 BE BOM",
-	"utf-16le": "UTF-16 LE", "utf-16be": "UTF-16 BE", "gbk": "GBK", "gb18030": "GB18030", "big5": "Big5",
-	"shift-jis": "Shift JIS", "euc-jp": "EUC-JP", "euc-kr": "EUC-KR", "windows-1250": "Windows-1250",
-	"windows-1251": "Windows-1251", "windows-1252": "Windows-1252", "koi8-r": "KOI8-R",
-}
-
-func encodingLabel(id string) string {
-	if label, ok := encodingLabels[id]; ok {
-		return label
-	}
-	return id
-}
 
 // encodingID is the document's encoding as Core names it.
 func (d *document) encodingID() string {
@@ -63,11 +47,22 @@ type documentRead struct {
 	disk     []byte
 }
 
-// readDocumentEncoded reads the file at path as the editor opens it. Plain UTF-8 reads as
-// before; a file with a UTF-8 byte order mark, UTF-16 or a legacy encoding is detected and
-// decoded by Core. A file Core cannot decode is refused for the reason readDocument gave.
-func readDocumentEncoded(ctx context.Context, kernel editorKernel, path string) (documentRead, error) {
-	data, err := readDocument(path)
+// readDocumentEncoded reads the file at path through read as the editor opens it, up to the
+// editor's default limit.
+func readDocumentEncoded(ctx context.Context, kernel editorKernel, read documentBytes, path string) (documentRead, error) {
+	return readDocumentEncodedLimit(ctx, kernel, read, path, 16<<20)
+}
+
+// readDocumentEncodedLimit reads up to limit bytes of the file at path through read as the
+// editor opens it. Plain UTF-8 reads as it is; a file with a UTF-8 byte order mark, UTF-16 or a
+// legacy encoding is detected and decoded by Core. A file Core cannot decode is refused for the
+// reason classifiedDocument gave.
+func readDocumentEncodedLimit(ctx context.Context, kernel editorKernel, read documentBytes, path string, limit int64) (documentRead, error) {
+	raw, err := read(ctx, path, limit)
+	if err != nil {
+		return documentRead{}, err
+	}
+	data, err := classifiedDocument(raw, nil)
 	if err == nil && !bytes.HasPrefix(data, utf8BOM) {
 		return documentRead{text: data}, nil
 	}
@@ -76,13 +71,6 @@ func readDocumentEncoded(ctx context.Context, kernel editorKernel, path string) 
 	}
 	if kernel == nil {
 		return documentRead{}, err
-	}
-	raw := data
-	if err != nil {
-		var readErr error
-		if raw, readErr = documentio.ReadFile(path); readErr != nil {
-			return documentRead{}, err
-		}
 	}
 	decoded, decodeErr := kernel.DecodeFileBytes(ctx, raw, "")
 	if decodeErr != nil {
@@ -98,10 +86,10 @@ func readDocumentEncoded(ctx context.Context, kernel editorKernel, path string) 
 // all of it: the window shows replacement characters for the bytes it lost.
 var errLossyDecode = errors.New("the file has bytes the chosen encoding cannot decode")
 
-// readDocumentAs reads the file at path decoded as encoding, which is the reopen path: a wrong
-// choice shows replacement characters and Lossy says so.
-func readDocumentAs(ctx context.Context, kernel editorKernel, path, encoding string) (documentRead, bool, error) {
-	raw, err := documentio.ReadFile(path)
+// readDocumentAs reads the file at path through read decoded as encoding, which is the reopen
+// path: a wrong choice shows replacement characters and Lossy says so.
+func readDocumentAs(ctx context.Context, kernel editorKernel, read documentBytes, path, encoding string) (documentRead, bool, error) {
+	raw, err := read(ctx, path, 16<<20)
 	if err != nil {
 		return documentRead{}, false, err
 	}
@@ -109,11 +97,11 @@ func readDocumentAs(ctx context.Context, kernel editorKernel, path, encoding str
 	if err != nil {
 		return documentRead{}, false, err
 	}
-	read := documentRead{text: []byte(decoded.Text), encoding: decoded.Encoding, hasBOM: decoded.HasBOM, disk: raw}
+	opened := documentRead{text: []byte(decoded.Text), encoding: decoded.Encoding, hasBOM: decoded.HasBOM, disk: raw}
 	if decoded.Encoding == "utf-8" && !decoded.HasBOM {
-		read.encoding, read.disk = "", nil
+		opened.encoding, opened.disk = "", nil
 	}
-	return read, decoded.Lossy, nil
+	return opened, decoded.Lossy, nil
 }
 
 // expectedDiskBytes is what the file must still hold for a guarded save.
@@ -148,7 +136,7 @@ func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
 		menu.Sub(i18n.Shared(language, "desktop.encoding.reopen"), func(sub *ui.MenuItems) {
 			sub.WidthRange(180, 180)
 			for _, id := range core.FileEncodings {
-				if sub.Item(encodingLabel(id)).Clicked() {
+				if sub.Item(encodingname.DisplayName(id)).Clicked() {
 					c.After(func() { a.reopenWithEncoding(p, d, id) })
 				}
 			}
@@ -156,7 +144,7 @@ func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
 		menu.Sub(i18n.Shared(language, "desktop.encoding.saveAs"), func(sub *ui.MenuItems) {
 			sub.WidthRange(180, 180)
 			for _, id := range core.FileEncodings {
-				if sub.Item(encodingLabel(id)).Clicked() {
+				if sub.Item(encodingname.DisplayName(id)).Clicked() {
 					c.After(func() { a.saveWithEncoding(p, d, id) })
 				}
 			}
@@ -180,10 +168,22 @@ func (a *App) reopenWithEncoding(p *project, d *document, encoding string) {
 	// Unchanged until the apply below, which checks the revision: the content is measured
 	// against this text on the worker.
 	base := d.view.TextSnapshot()
+	bytesOf := a.documentBytesOf(p)
+	large := d.large
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		read, lossy, err := readDocumentAs(ctx, kernel, d.path, encoding)
+		var read documentRead
+		var lossy bool
+		var err error
 		var content editorview.Content
-		if err == nil {
+		if large {
+			// Decoded a segment at a time into the rope (large_document_encoding.go).
+			var opened largeRead
+			opened, err = decodeLargeDocument(ctx, kernel, d.path, largeDocumentMaxBytes, encoding)
+			if err == nil {
+				read = documentRead{encoding: opened.encoding, hasBOM: opened.hasBOM, disk: opened.disk}
+				lossy, content = opened.lossy, opened.content.Against(base)
+			}
+		} else if read, lossy, err = readDocumentAs(ctx, kernel, bytesOf, d.path, encoding); err == nil {
 			content = editorview.PrepareAgainst(base, read.text)
 		}
 		return func(a *App) {
@@ -256,7 +256,7 @@ type encodingChoice struct {
 func (a *App) saveEncodingName(id int) string {
 	if p := a.project; p != nil {
 		if d := p.docs.find(id); d != nil {
-			return encodingLabel(d.encodingID())
+			return encodingname.DisplayName(d.encodingID())
 		}
 	}
 	return ""
@@ -270,9 +270,9 @@ func (d *document) revertEncodingChoice() {
 	d.previousEncoding, d.encodingChanged = nil, false
 }
 
-// readRawDocument reads a file's bytes without judging them as text, for a document whose
-// file is compared and decoded through Core.
-func readRawDocument(path string) ([]byte, error) { return documentio.ReadFile(path) }
+// rawDocumentLimit bounds the bytes of a file read without judging them as text, for a document
+// whose file is compared and decoded through Core (documentRawOf).
+const rawDocumentLimit = 64 << 20
 
 // decodeExternal is the editor text of bytes read from the file of a document: the bytes
 // themselves for plain UTF-8, or Core's decoding in the encoding the document was opened with.

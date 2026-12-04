@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,13 +11,15 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
 // testKernel answers the layout and recent project reducers with the real kernel and Git
-// status with the answer the test chose.
+// status with the answer the test chose. It lists no WSL distributions, as Core answers on a
+// system without WSL, so the window looks the same whichever distributions the test computer has.
 type testKernel struct {
 	*core.Client
 	status        core.GitStatus
@@ -25,6 +28,10 @@ type testKernel struct {
 
 func (k *testKernel) GitStatus(context.Context, string) (core.GitStatus, error) {
 	return k.status, nil
+}
+
+func (k *testKernel) RemoteListWSLDistributions(context.Context) (core.RemoteWSLDistributions, error) {
+	return core.RemoteWSLDistributions{}, nil
 }
 
 func (k *testKernel) ReduceChromeLayout(ctx context.Context, catalog []core.ChromeItem, state core.ChromeLayout, action core.ChromeAction) (core.ChromeLayout, bool, error) {
@@ -99,7 +106,15 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		}
 		return start.Add(h.driver.Now())
 	}
+	// Tests open their folders trusted, as IDEA's unit-test mode does; the trust flow's own tests
+	// clear it before they open one.
+	options.trustEveryWorkspace = true
+	if options.PluginRecommendationFetcher == nil && !options.DisablePluginRecommendations {
+		options.DisablePluginRecommendations = true
+	}
 	h.app = New(options)
+	// Kept host sessions are remembered in memory, never in this computer's secret store.
+	h.app.remoteSecretStore = &memorySecrets{}
 	h.config = h.app.Config()
 	driver, closeDriver, err := open(h.config)
 	if err != nil {
@@ -127,6 +142,16 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		// the serve loops; cancel them before waiting for every task.
 		h.app.stopAllPluginServers()
 		if p := h.app.project; p != nil {
+			// A running test, debug session or run makes closeProject ask for the
+			// exit confirmation, so finishCloseProject never stopped them. Release
+			// them the same way here: their cleanup tasks wait for each process to
+			// exit and leave the process ledger in the preference directory, and
+			// h.app.wait() below then waits for those tasks before TempDir removal.
+			h.app.stopTestsForProject(p)
+			h.app.stopDebugForProject(p)
+			h.app.stopRunsForProject(p)
+			h.app.stopBuild(p)
+			h.app.stopVcs(p)
 			p.cancel()
 			h.app.closeTree(p)
 			h.app.releaseProjectSearch(p)
@@ -134,8 +159,21 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 			h.app.closeTerminals(p)
 			h.app.project = nil
 		}
-		h.app.wait()
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := h.app.tasks.running.WaitContext(ctx); err != nil {
+			t.Errorf("cleanup: %v (%s)", err, h.taskState())
+		}
 		closeDriver()
+		// The headless driver closes directly. OnClosed can enqueue a final
+		// geometry save, which production waits for after its window loop.
+		if idle := h.app.settingsPublication.settingsSaveIdle(); idle != nil {
+			select {
+			case <-idle:
+			case <-ctx.Done():
+				t.Errorf("waiting for settings after driver close: %v", ctx.Err())
+			}
+		}
 	})
 	return h
 }
@@ -143,17 +181,55 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 // settle lets every background task finish and paints their results.
 func (h *harness) settle() {
 	h.t.Helper()
-	h.app.wait()
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	h.settleWithin(ctx)
+}
+
+func (h *harness) settleWithin(ctx context.Context) {
+	h.t.Helper()
+	if err := h.app.tasks.running.WaitContext(ctx); err != nil {
+		h.t.Fatalf("settling background tasks: %v (%s)", err, h.taskState())
+	}
 	if err := h.driver.Pump(); err != nil {
 		h.t.Fatalf("Pump: %v", err)
 	}
+}
+
+func (h *harness) taskState() string {
+	h.app.tasks.mu.Lock()
+	queued := len(h.app.tasks.pending)
+	h.app.tasks.mu.Unlock()
+	return fmt.Sprintf("running=%d queued=%d closing=%v branchBusy=%v", h.app.tasks.running.Count(), queued, h.app.closingProject, h.app.branch.busy)
+}
+
+// sendClick paints the immediate input result without waiting for unrelated background work.
+// Its caller must await the specific asynchronous state it asserts, when there is one.
+func (h *harness) sendClick(point gfx.Point) {
+	h.t.Helper()
+	if err := h.driver.Click(point.X, point.Y); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := h.driver.Pump(); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *harness) sendNamed(name string) {
+	h.t.Helper()
+	h.sendClick(center(h.pageHit(name).Bounds))
 }
 
 // await pumps frames until condition is true, or fails at the deadline. It
 // observes the driver's wake channel rather than sleeping.
 func (h *harness) await(what string, condition func() bool) {
 	h.t.Helper()
-	deadline := time.NewTimer(8 * time.Second)
+	h.awaitWithin(8*time.Second, what, condition)
+}
+
+func (h *harness) awaitWithin(limit time.Duration, what string, condition func() bool) {
+	h.t.Helper()
+	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
 	for {
 		if condition() {
@@ -165,7 +241,7 @@ func (h *harness) await(what string, condition func() bool) {
 				h.t.Fatalf("pump while waiting for %s: %v", what, err)
 			}
 		case <-deadline.C:
-			h.t.Fatalf("timed out waiting for %s", what)
+			h.t.Fatalf("timed out waiting for %s (%s)", what, h.taskState())
 		}
 	}
 }
@@ -177,12 +253,72 @@ func (h *harness) open(dir string) {
 	h.settle()
 }
 
-// shows reports whether a label in the current frame contains value.
+// setDetected gives p the instances a finished detection reports. Opening a project already
+// detects its build systems, which ends with the plugins unavailable in a harness without a
+// plugin service; a test that supplies its own instances replaces that answer. It runs on the
+// window thread.
+func setDetected(p *project, instances []buildInstance) {
+	p.build.instances, p.build.loaded, p.build.loading = instances, true, false
+	p.build.failed, p.build.status = "", ""
+}
+
+// awaitRunConfigsAfter waits until Core resolved p's configurations again after the read
+// numbered since, so the read a test asked for is the one it checks: opening the project
+// already read them once.
+func awaitRunConfigsAfter(t *testing.T, h *harness, p *project, since uint64) {
+	t.Helper()
+	awaitStateWithin(t, h, 10*time.Second, "the run configurations", func() bool {
+		return p.runConfigs.generation > since && !p.runConfigs.loading
+	})
+}
+
+// shows reports whether a label in the current frame contains value, or the lines of a wrapped
+// text do: a toast's title that is wider than the toast wraps into one label per line, each set
+// under the one before at the same left edge.
 func (h *harness) shows(value string) bool {
-	for _, label := range h.driver.Snapshot().Labels {
+	labels := h.driver.Snapshot().Labels
+	for i, label := range labels {
 		if strings.Contains(label.Value, value) {
 			return true
 		}
+		joined, spaced := label.Value, label.Value
+		for j := i + 1; j < len(labels) && labels[j].Bounds.X == labels[j-1].Bounds.X && labels[j].Bounds.Y > labels[j-1].Bounds.Y; j++ {
+			joined += labels[j].Value
+			spaced += " " + labels[j].Value
+			if strings.Contains(joined, value) || strings.Contains(spaced, value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// showsFitted is shows for a value a control may shorten to its width: a label holds value
+// whole, or holds the start of value followed by "…" and, once the pointer rests on it,
+// shows value in full in its tooltip. The pointer stays where it rested.
+func (h *harness) showsFitted(value string) bool {
+	h.t.Helper()
+	if h.shows(value) {
+		return true
+	}
+	for _, label := range h.driver.Snapshot().Labels {
+		head, cut := strings.CutSuffix(label.Value, "…")
+		if !cut || head == "" || !strings.HasPrefix(value, head) {
+			continue
+		}
+		at := center(label.Bounds)
+		if err := h.driver.Move(at.X, at.Y); err != nil {
+			h.t.Fatal(err)
+		}
+		if err := h.driver.Advance(time.Second); err != nil {
+			h.t.Fatal(err)
+		}
+		var tip strings.Builder
+		for _, line := range h.tooltips() {
+			tip.WriteString(line.Value)
+		}
+		squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
+		return squeeze(tip.String()) == squeeze(value)
 	}
 	return false
 }
@@ -232,14 +368,15 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	h.open(t.TempDir())
 
 	// The split zones above the bottom groups start empty: the buttons at the end of each
-	// stripe open in the bottom area instead.
+	// stripe open in the bottom area instead. References and Security start hidden, so the "…"
+	// button ends the top group.
 	want := map[zone][]string{
-		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind},
+		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemToolWindows},
 		zoneLeftBottom:  nil,
-		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemReferences, itemRun, itemTests, itemSecurity, itemDebug},
-		zoneRightTop:    {itemBuild, itemNotifications},
+		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
+		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},
 		zoneRightBottom: nil,
-		zoneBottomRight: {itemUpdates, itemBackground},
+		zoneBottomRight: {itemBackground},
 		zoneTitle:       {itemRunConfig, itemTitleRun, itemTitleDebug, itemTitleSearch, itemTitleSettings},
 		zoneStatus:      {itemCaret, itemLock, itemEncoding, itemIndent, itemEOL, itemLSP, itemVim, itemMemory, itemFPS, itemChanges, itemHealth},
 	}
@@ -277,7 +414,7 @@ func TestDragToolButtonToAnotherStripeZone(t *testing.T) {
 	h.drag(center(h.button(itemCommit)), gfx.Point{X: target.X + target.Width/2, Y: target.Y + target.Height - 2})
 	h.settle()
 
-	if got := h.zoneItems(zoneBottomRight); strings.Join(got, ",") != strings.Join([]string{itemUpdates, itemBackground, itemCommit}, ",") {
+	if got := h.zoneItems(zoneBottomRight); strings.Join(got, ",") != strings.Join([]string{itemBackground, itemCommit}, ",") {
 		t.Fatalf("bottom right zone = %v, want the commit button appended", got)
 	}
 	if got := h.zoneItems(zoneLeftTop); strings.Contains(strings.Join(got, ","), itemCommit) {
@@ -453,9 +590,9 @@ func TestDetachedStripeDragTargetsDockAreasAndOtherStripeButtons(t *testing.T) {
 			name: "bottom right half",
 			point: func(h *harness) gfx.Point {
 				area := h.app.dragDockAnchors(gfx.Size{Width: 1280, Height: 800})[dockAnchorBottom].area
-				return gfx.Point{X: area.X + 3*area.Width/4, Y: h.button(itemUpdates).Y + dragThreshold}
+				return gfx.Point{X: area.X + 3*area.Width/4, Y: h.button(itemBackground).Y + dragThreshold}
 			},
-			zone: zoneBottomRight, before: itemUpdates,
+			zone: zoneBottomRight, before: itemBackground,
 		},
 		{
 			name: "upper left area",
@@ -639,7 +776,7 @@ func TestShellColumnsSplitWhenBothTheirSlotsAreOpen(t *testing.T) {
 		l := newLayoutState()
 		open := closedSlots()
 		open[slotLeftTop], open[slotLeftBottom] = catalogIndex[itemProject], catalogIndex[itemCommit]
-		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemUpdates]
+		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemSecurity]
 		open[slotBottomLeft] = catalogIndex[itemGit]
 		p := l.arrange(window, open)
 
@@ -703,7 +840,7 @@ func TestShellColumnsSplitWhenBothTheirSlotsAreOpen(t *testing.T) {
 		l := newLayoutState()
 		open := closedSlots()
 		open[slotLeftTop], open[slotLeftBottom] = catalogIndex[itemProject], catalogIndex[itemCommit]
-		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemUpdates]
+		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemSecurity]
 		p := l.arrange(window, open)
 
 		l.split[shellSplitLeftColumn].Pos = p.leftUpperH + 100
@@ -872,6 +1009,7 @@ func TestMarketplaceWidthPersistsWithOtherSettings(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.app.setLanguage("zh-Hans")
 	h.app.setMarketplaceWidth(420)
+	h.settle()
 	var saved settings
 	found, err := h.store.Load(settingsFile, &saved)
 	if err != nil || !found {
@@ -879,6 +1017,38 @@ func TestMarketplaceWidthPersistsWithOtherSettings(t *testing.T) {
 	}
 	if saved.MarketplaceWidth != 420 || saved.Language != "zh-Hans" || saved.Theme != themeDark {
 		t.Fatalf("saved settings lost values: %+v", saved)
+	}
+}
+
+// TestSettingsWindowSizePersistsWithOtherSettings covers the size the user gave the settings
+// window: it is saved with the other settings, only when it changes, and the next workbench
+// reads it back for the settings window it opens.
+func TestSettingsWindowSizePersistsWithOtherSettings(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.setLanguage("zh-Hans")
+	h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1100, Height: 760})
+	h.settle()
+	var saved settings
+	found, err := h.store.Load(settingsFile, &saved)
+	if err != nil || !found {
+		t.Fatalf("load saved settings: found=%v err=%v", found, err)
+	}
+	if saved.SettingsWindowWidth != 1100 || saved.SettingsWindowHeight != 760 || saved.Language != "zh-Hans" || saved.Theme != themeDark {
+		t.Fatalf("saved settings lost values: %+v", saved)
+	}
+	if err := os.Remove(filepath.Join(h.store.Dir(), settingsFile)); err != nil {
+		t.Fatal(err)
+	}
+	h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1100, Height: 760})
+	h.settle()
+	if _, err := os.Stat(filepath.Join(h.store.Dir(), settingsFile)); !os.IsNotExist(err) {
+		t.Fatalf("an unchanged size saved the settings again: %v", err)
+	}
+	h.app.setSettingsWindowState(settingswindow.WindowState{Width: 1180, Height: 820})
+	h.settle()
+	reloaded := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: h.store, Languages: []string{"zh-Hans"}})
+	if got := reloaded.app.settings; got.SettingsWindowWidth != 1180 || got.SettingsWindowHeight != 820 {
+		t.Fatalf("reloaded settings window size = %dx%d, want 1180x820", got.SettingsWindowWidth, got.SettingsWindowHeight)
 	}
 }
 
@@ -913,6 +1083,7 @@ func TestSettingsChangesUpdateSharedStateAndPersist(t *testing.T) {
 	if h.app.shared.text.Load() != i18n.For(i18n.English) || h.app.shared.dark.Load() {
 		t.Fatal("shared window state did not reflect the selected language and appearance")
 	}
+	h.settle()
 	var saved settings
 	found, err := h.store.Load(settingsFile, &saved)
 	if err != nil || !found || saved.Language != "en" || saved.Theme != themeLight {

@@ -51,8 +51,10 @@ type diffSet struct {
 	// ignoreSpace reads the diffs ignoring whitespace, for the tabs opened after it is set.
 	ignoreSpace bool
 	// mirroring counts the edits the Diff tabs and the documents are mirroring into each other
-	// (difftab_edit.go); a mirrored edit is not mirrored back.
+	// (difftab_edit.go); a mirrored edit is not mirrored back. origin is the second view whose
+	// edit a document is taking, so the document's mirror passes over the view it came from.
 	mirroring int
+	origin    *editorview.View
 }
 
 // find is the tab with id, nil when there is none.
@@ -129,6 +131,9 @@ type diffTab struct {
 	// files are the changed files the tab steps through with its previous and next file
 	// buttons: the commit's files, or the checkout's changes when the tab opened.
 	files []core.GitChange
+	// treeOrder is the visible path order when the Commit tree opened this diff.
+	// files is its live subset; a path restored by a stash pop returns to its slot.
+	treeOrder []string
 	// split shows the two sides next to each other instead of the unified lines, and whole
 	// shows every unchanged line instead of folding the long runs of them.
 	split, whole bool
@@ -207,6 +212,8 @@ type diffEditor struct {
 type savedSource struct {
 	before, after string
 	files         []core.GitDiffFile
+	// title identifies inline text, which has no working-tree file to open.
+	title string
 }
 
 // diffComparison is the comparison a Diff tab shows a file of: base against target, or against
@@ -235,7 +242,12 @@ type diffOrigin struct {
 }
 
 // name is the title of the tab: the name of the file.
-func (t *diffTab) name() string { return path.Base(t.change.Path) }
+func (t *diffTab) name() string {
+	if t.saved != nil && t.saved.title != "" {
+		return t.saved.title
+	}
+	return path.Base(t.change.Path)
+}
 
 // readOnly says the tab's right side cannot be written: a commit's change, or the index.
 func (t *diffTab) readOnly() bool { return t.commit != "" || t.staged }
@@ -254,8 +266,19 @@ func (a *App) openDiff(p *project, change core.GitChange, surface actionSurface)
 // openDiffIn opens the Diff tab of a change of the checkout at root. The tab steps through the
 // checkout's other changes. surface is where the user asked.
 func (a *App) openDiffIn(p *project, root string, change core.GitChange, surface actionSurface) *diffTab {
-	t := a.showDiff(p, root, "", change, a.changeSiblings(p, root), diffOrigin{})
+	return a.openWorkingDiff(p, root, change, a.changeSiblings(p, root), false, surface)
+}
+
+func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, files []core.GitChange, treeOrder bool, surface actionSurface) *diffTab {
+	t := a.showDiff(p, root, "", change, files, diffOrigin{})
 	if t != nil {
+		t.treeOrder = nil
+		if treeOrder {
+			t.treeOrder = make([]string, len(files))
+			for i, file := range files {
+				t.treeOrder[i] = file.Path
+			}
+		}
 		a.performed("git.diff.open", surface)
 	}
 	return t
@@ -268,7 +291,7 @@ func (a *App) openCommitDiff(p *project, root, commit string, file core.GitCommi
 		return nil
 	}
 	var files []core.GitChange
-	if p.log.selected == commit {
+	if _, selected := p.logCommitAt(p.log.selected); p.log.selected != "" && selected == commit {
 		for _, f := range p.log.files {
 			files = append(files, core.GitChange{Path: f.Path, Status: f.Status})
 		}
@@ -438,6 +461,12 @@ func (p *project) live(t *diffTab, gen int) bool {
 // change, for a comparison's file and for a file the plan has no section for. A stash's or a
 // shelf's file was read with it, so it shows at once.
 func (a *App) loadDiff(p *project, t *diffTab) {
+	a.loadDiffAs(p, t, "")
+}
+
+// loadDiffAs is loadDiff with the console query category its reads are recorded under, one of
+// core's GitQuery categories, or empty for the diff reads Core recognizes by their commands.
+func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory) {
 	kernel, ok := a.reviewKernel()
 	if !ok {
 		return
@@ -460,6 +489,9 @@ func (a *App) loadDiff(p *project, t *diffTab) {
 	// ignores whitespace reads its file instead; its blocks cannot be staged meanwhile.
 	ignore := t.ignoreSpace
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+		if category != "" {
+			ctx = core.WithQueryCategory(ctx, category)
+		}
 		var (
 			file *core.GitDiffFile
 			plan *core.DiffBlockPlan
@@ -518,8 +550,11 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 	}
 	t.grammarPath, t.grammar = path, nil
 	registry := a.syntaxRegistry()
-	a.background(p, 0, func(context.Context) func(*App) {
-		grammar := registry.SyntaxForPath(path)
+	a.background(p, 0, func(ctx context.Context) func(*App) {
+		_, grammar, ok := a.resolvePathLanguage(ctx, registry, path)
+		if !ok {
+			grammar = registry.SyntaxForPath(path)
+		}
 		return func(a *App) {
 			if p.diffs.find(t.id) != t || t.grammarPath != path || grammar == nil {
 				return
@@ -544,10 +579,11 @@ func (a *App) readDiff(t *diffTab, file *core.GitDiffFile, plan *core.DiffBlockP
 
 // reloadDiffs reads again every tab that shows a change of the working tree or the index of the
 // checkout at root, a comparison with the working tree among them, after something wrote to it.
+// The console records these reads with the reloads that follow operations.
 func (a *App) reloadDiffs(p *project, root string) {
 	for _, t := range p.diffs.list {
 		if t.root == root && (t.commit == "" || (t.compare != nil && t.compare.target == nil)) {
-			a.loadDiff(p, t)
+			a.loadDiffAs(p, t, core.GitQueryReload)
 		}
 	}
 }
@@ -592,13 +628,21 @@ func (a *App) presentDiff(t *diffTab) {
 // diffSideEditor shows pane in e, or in a new editor when e is nil or was made with another
 // grammar; a new editor takes the scroll of the one it replaces.
 func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before bool) *diffEditor {
-	content := editorview.Prepare(pane.text)
 	// The right side of a working copy shows its document, which may hold edits the disk does not.
-	editable := !before && a.diffDocument(t) != nil
-	if editable {
-		content = a.diffDocument(t).view.CopyContent()
+	var doc *document
+	if !before {
+		doc = a.diffDocument(t)
 	}
-	if e != nil && e.grammar == t.grammar {
+	grammar := t.grammar
+	var content editorview.Content
+	if doc != nil {
+		grammar = doc.grammar
+		content = doc.view.CopyContent()
+	} else {
+		content = editorview.Prepare(pane.text)
+	}
+	editable := doc != nil
+	if e != nil && e.grammar == grammar {
 		e.view.ShowContent(content)
 		e.view.SetReadOnly(!editable)
 		e.decorated = nil
@@ -614,8 +658,8 @@ func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before b
 	if before {
 		label = left + " " + t.change.Path
 	}
-	e = &diffEditor{label: label, grammar: t.grammar, x: x, y: y}
-	cfg := editorview.Config{Label: label, Content: content, Syntax: t.grammar, Notify: a.invalidator.Invalidate}
+	e = &diffEditor{label: label, grammar: grammar, x: x, y: y}
+	cfg := editorview.Config{Label: label, Content: content, Syntax: grammar, Notify: a.invalidator.Invalidate}
 	if !before {
 		cfg.OnEdit = func(edit editorview.Edit) { a.diffEdited(t, edit) }
 		cfg.Save = func() {
@@ -819,11 +863,17 @@ func (t *diffTab) scrollToCurrent() {
 // setMode lays the tab out side by side or unified, folded or whole, and remembers the choice
 // for the next tab. The difference the user stood on stays in view.
 func (a *App) setDiffMode(p *project, t *diffTab, split, whole bool) {
+	p.diffs.split, p.diffs.whole = split, whole
+	a.layoutDiffMode(t, split, whole)
+}
+
+// layoutDiffMode lays tab t out side by side or unified, folded or whole, without remembering
+// the choice for other tabs. The difference the user stood on stays in view.
+func (a *App) layoutDiffMode(t *diffTab, split, whole bool) {
 	if t.whole != whole {
 		t.expanded = nil
 	}
 	t.split, t.whole = split, whole
-	p.diffs.split, p.diffs.whole = split, whole
 	a.rebuildDiff(t)
 	if t.current >= 0 {
 		t.scrollToCurrent()
@@ -845,6 +895,35 @@ func (t *diffTab) fileIndex() int {
 	return slices.IndexFunc(t.files, func(c core.GitChange) bool { return c.Path == t.change.Path })
 }
 
+// A Commit diff keeps its tree order, but cleaned files leave its navigation list.
+// Keep a cleaned current file as the cursor until the user steps away from it.
+func (p *project) refreshCommitDiffFiles() {
+	var fresh map[string]core.GitChange
+	for _, t := range p.diffs.list {
+		if t.treeOrder == nil {
+			continue
+		}
+		if fresh == nil {
+			fresh = make(map[string]core.GitChange, len(p.git.status.Changes))
+			for _, change := range p.git.status.Changes {
+				fresh[change.Path] = change
+			}
+		}
+		files := t.files[:0]
+		for _, path := range t.treeOrder {
+			if change, ok := fresh[path]; ok {
+				files = append(files, change)
+			} else if path == t.change.Path {
+				files = append(files, t.change)
+			}
+		}
+		if len(files) < len(t.files) {
+			clear(t.files[len(files):])
+		}
+		t.files = files
+	}
+}
+
 // stepFile shows the previous or the next of the files the tab steps through, for a negative or
 // a positive by. A change of the working tree is looked up again in the checkout's changes, so
 // the tab reads it as it is now.
@@ -858,10 +937,15 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 		return
 	}
 	change := t.files[next]
-	if t.commit == "" {
-		if fresh := a.changeSiblings(p, t.root); slices.ContainsFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path }) {
+	if t.treeOrder != nil {
+		if _, changed := p.git.changeAt(t.change.Path); p.git.err == nil && !changed {
+			t.files = slices.Delete(t.files, i, i+1)
+		}
+	} else if t.commit == "" {
+		fresh := a.changeSiblings(p, t.root)
+		if i := slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path }); i >= 0 {
+			change = fresh[i]
 			t.files = fresh
-			change = fresh[slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path })]
 		}
 	}
 	t.show(change)
@@ -871,6 +955,9 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 
 // openDiffFile opens the tab's file of the working tree in the editor.
 func (a *App) openDiffFile(p *project, t *diffTab) {
+	if t.saved != nil && t.saved.title != "" {
+		return
+	}
 	a.openFile(p, filepath.Join(t.root, filepath.FromSlash(t.change.Path)))
 }
 

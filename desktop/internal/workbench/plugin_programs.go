@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
 // pluginLaunches owns native starts until they either publish a process or finish
@@ -104,7 +105,7 @@ func takePluginClients(clients map[string]*buildprovider.Client, id string) []pl
 	return taken
 }
 
-func stopPluginClients(ctx context.Context, mu *sync.Mutex, clients []pluginClient, pending func(context.Context) error) error {
+func stopPluginClients(ctx context.Context, mu *sync.Mutex, clients []pluginClient) error {
 	var failures []error
 	for _, owned := range clients {
 		if err := owned.client.Close(ctx); err != nil {
@@ -117,16 +118,14 @@ func stopPluginClients(ctx context.Context, mu *sync.Mutex, clients []pluginClie
 		}
 		mu.Unlock()
 	}
-	failures = append(failures, pending(ctx))
 	return errors.Join(failures...)
 }
 
 func (r *buildRuntime) detachPlugin(id string) func(context.Context) error {
-	wait := r.launches.stop(id)
 	r.mu.Lock()
 	clients := append(takePluginClients(r.providers, id), takePluginClients(r.shared, id)...)
 	r.mu.Unlock()
-	return func(ctx context.Context) error { return stopPluginClients(ctx, &r.mu, clients, wait) }
+	return func(ctx context.Context) error { return stopPluginClients(ctx, &r.mu, clients) }
 }
 
 func (r *vcsRuntime) detachPlugin(id string) func(context.Context) error {
@@ -134,14 +133,15 @@ func (r *vcsRuntime) detachPlugin(id string) func(context.Context) error {
 	r.mu.Lock()
 	clients := takePluginClients(r.clients, id)
 	r.mu.Unlock()
-	return func(ctx context.Context) error { return stopPluginClients(ctx, &r.mu, clients, wait) }
+	return func(ctx context.Context) error { return errors.Join(stopPluginClients(ctx, &r.mu, clients), wait(ctx)) }
 }
 
 // detachPluginPrograms takes native handles on the UI thread, then returns the
-// bounded cleanup performed by Core's stopPrograms step. A hidden project tab
-// owns its own plugin stack and must finish using the same package too.
+// current tab's language server and the bounded cleanup for the other native
+// owners. The caller stops the current tab's service as part of its lifecycle action.
 // Note: 卸载约束见 .agents/notes/implemented/bug-fix/2026-11-13-viva-plugin-install-enables-and-uninstall-cleans-state.md。
-func (a *App) detachPluginPrograms(id string) func(context.Context) error {
+func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, func(context.Context) error) {
+	var currentServer *pluginservice.LanguageSession
 	var stops []func(context.Context) error
 	for _, tab := range a.everyTab() {
 		service := tab.plugins
@@ -149,7 +149,10 @@ func (a *App) detachPluginPrograms(id string) func(context.Context) error {
 			continue
 		}
 		server := tab.detachPluginServer(id)
+		stops = append(stops, tab.pluginDiscoveryLaunches.stop(id))
+		stops = append(stops, tab.buildProviderLaunches.stop(id))
 		if p := tab.project; p != nil {
+			p.revokePluginBuildTests(id)
 			stops = append(stops, p.buildSessions.detachPlugin(id))
 			stops = append(stops, p.vcs.runtime().detachPlugin(id))
 			var debugging []*debugSession
@@ -179,11 +182,27 @@ func (a *App) detachPluginPrograms(id string) func(context.Context) error {
 				return errors.Join(failures...)
 			})
 		}
+		// A provider can still own native files after retirement or project close.
+		// Take these after the active starts and sessions above have stopped.
 		stops = append(stops, func(ctx context.Context) error {
-			return service.StopDisplaced(ctx, id, server)
+			clients := tab.closingBuildProviders.snapshot(func(client *buildprovider.Client, _ context.Context) bool {
+				return client.Session().PluginID == id
+			})
+			var failures []error
+			for _, client := range clients {
+				failures = append(failures, tab.closingBuildProviders.close(ctx, client))
+			}
+			return errors.Join(failures...)
 		})
+		if tab == a {
+			currentServer = server
+		} else {
+			stops = append(stops, func(ctx context.Context) error {
+				return service.StopDisplaced(ctx, id, server)
+			})
+		}
 	}
-	return func(ctx context.Context) error {
+	return currentServer, func(ctx context.Context) error {
 		var failures []error
 		for _, stop := range stops {
 			failures = append(failures, stop(ctx))
@@ -196,11 +215,18 @@ func (a *App) detachPluginPrograms(id string) func(context.Context) error {
 // explicit enable. The old starts were awaited before the package changed.
 func (a *App) allowPluginPrograms(id string) {
 	for _, tab := range a.everyTab() {
+		if tab.plugins != nil {
+			if err := tab.plugins.AllowRuntimePreparation(id); err != nil {
+				tab.operationFailed("plugin_enable", err)
+				continue
+			}
+		}
 		tab.pluginServerMu.Lock()
 		delete(tab.pluginServerSuppressed, id)
 		tab.pluginServerMu.Unlock()
+		tab.pluginDiscoveryLaunches.allow(id)
+		tab.buildProviderLaunches.allow(id)
 		if p := tab.project; p != nil {
-			p.buildSessions.launches.allow(id)
 			if p.vcs.launches != nil {
 				p.vcs.launches.allow(id)
 			}

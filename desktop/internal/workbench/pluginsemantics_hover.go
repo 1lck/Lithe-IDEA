@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -126,7 +127,23 @@ func (a *App) newHoverPage(contents string, isMarkdown bool, language string) *h
 	if isMarkdown {
 		page.fallback = language
 	}
-	page.doc.Parse(page.source)
+	normalized := strings.ReplaceAll(contents, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	normalized = spreadHoverTabs(normalized)
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	ir, err := core.NewClient().RenderHoverDoc(ctx, []byte(normalized), isMarkdown, page.fallback)
+	if err != nil {
+		a.backgroundFailed("plugin_hover_render", err)
+		page.doc.Parse(page.source)
+	} else if ir.FallbackToSource {
+		page.doc.Parse(page.source)
+	} else {
+		lang := a.language()
+		populateMarkdownFromDocIR(&page.doc, ir, func(tagKind string) string {
+			return localizeDocTag(lang, tagKind)
+		})
+	}
 	page.style.Highlight = func(info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
 		return a.hoverCodeRuns(page, info, line, dst)
 	}
@@ -218,25 +235,25 @@ func hoverCodeLanguage(info, fallback string) string {
 	return fallback
 }
 
+// hoverCodeBlock is one syntax-highlightable code block extracted from a hover page's Document.
+type hoverCodeBlock struct {
+	language string
+	text     string
+}
+
 // highlightHover colors the page's code blocks away from the window thread with the editor's
 // grammars. The tokens reach the page only while it is still the open hover.
 func (a *App) highlightHover(p *project, page *hoverPage) {
 	if p == nil {
 		return
 	}
-	hasCode := false
-	for _, block := range page.doc.Blocks {
-		if block.Kind == markdown.Code && hoverCodeLanguage(block.Info, page.fallback) != "" {
-			hasCode = true
-			break
-		}
-	}
-	if !hasCode {
+	blocks := markdownCodeBlocks(&page.doc, page.fallback)
+	if len(blocks) == 0 {
 		return
 	}
-	registry, source, fallback := a.syntaxRegistry(), page.source, page.fallback
-	a.background(p, 0, func(context.Context) func(*App) {
-		tokens := hoverCodeTokens(registry, source, fallback)
+	registry := a.syntaxRegistry()
+	a.background(p, 0, func(ctx context.Context) func(*App) {
+		tokens := hoverCodeTokens(ctx, registry, blocks)
 		return func(a *App) {
 			if a.semantics.hover.page == page {
 				page.tokens = tokens
@@ -245,30 +262,48 @@ func (a *App) highlightHover(p *project, page *hoverPage) {
 	})
 }
 
-// hoverCodeTokens highlights every line of the fenced blocks of source whose language the
-// registry knows. A whole block is read through one highlighter, so a comment or string that
-// spans lines is colored as the editor colors it.
-func hoverCodeTokens(registry *syntax.Registry, source, fallback string) map[hoverCodeKey][]syntax.Token {
-	tokens := map[hoverCodeKey][]syntax.Token{}
-	var doc markdown.Document
-	doc.Parse(source)
-	for _, block := range doc.Blocks {
+// markdownCodeBlocks is the code blocks of doc in a language: the one their info string names,
+// or fallback for a block without one.
+func markdownCodeBlocks(doc *markdown.Document, fallback string) []hoverCodeBlock {
+	var blocks []hoverCodeBlock
+	for i := range doc.Blocks {
+		block := &doc.Blocks[i]
 		if block.Kind != markdown.Code {
 			continue
 		}
-		language := hoverCodeLanguage(block.Info, fallback)
-		if language == "" {
+		if language := hoverCodeLanguage(block.Info, fallback); language != "" {
+			blocks = append(blocks, hoverCodeBlock{language: language, text: block.Text})
+		}
+	}
+	return blocks
+}
+
+// hoverCodeTokens highlights every line of blocks whose language the registry knows.
+// A whole block is read through one highlighter, so a comment or string that spans
+// lines is colored as the editor colors it.
+func hoverCodeTokens(ctx context.Context, registry *syntax.Registry, blocks []hoverCodeBlock) map[hoverCodeKey][]syntax.Token {
+	tokens := map[hoverCodeKey][]syntax.Token{}
+	for _, block := range blocks {
+		if block.language == "" {
 			continue
 		}
-		grammar := registry.Syntax(language)
+		grammar := registry.Syntax(block.language)
 		if grammar == nil {
 			continue
 		}
-		text := rope.FromString(block.Text)
+		text := rope.FromString(block.text)
 		highlighter := syntax.NewHighlighter(grammar, text, syntax.HighlighterOptions{})
 		for i := 0; i < text.LineCount(); i++ {
+			if i%256 == 0 {
+				highlighter.Prepare(i, min(i+255, text.LineCount()-1))
+				if err := highlighter.Wait(ctx); err != nil {
+					// log-exempt: 用户取消：所属悬浮页、文档或会话已结束，不发布过期颜色。
+					highlighter.Close()
+					return tokens
+				}
+			}
 			line := text.Line(i)
-			key := hoverCodeKey{language: language, line: line}
+			key := hoverCodeKey{language: block.language, line: line}
 			if len(line) > semanticHoverMaxCodeLine {
 				continue
 			}
@@ -283,9 +318,16 @@ func hoverCodeTokens(registry *syntax.Registry, source, fallback string) map[hov
 }
 
 // hoverCodeRuns is the page's MarkdownStyle.Highlight: the colored stretches of one code line,
-// from the tokens the background found. A token in the plain text color is left plain.
+// from the tokens the background found.
 func (a *App) hoverCodeRuns(page *hoverPage, info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
-	tokens := page.tokens[hoverCodeKey{language: hoverCodeLanguage(info, page.fallback), line: line}]
+	return a.markdownCodeRuns(page.tokens, page.fallback, info, line, dst)
+}
+
+// markdownCodeRuns is a MarkdownStyle.Highlight over tokens found by hoverCodeTokens: the colored
+// stretches of one code line, in the hover palette's classes. A token in the plain text color is
+// left plain, and so is a line no token was found for.
+func (a *App) markdownCodeRuns(found map[hoverCodeKey][]syntax.Token, fallback, info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
+	tokens := found[hoverCodeKey{language: hoverCodeLanguage(info, fallback), line: line}]
 	if len(tokens) == 0 {
 		return dst
 	}
@@ -386,7 +428,7 @@ func (a *App) layoutHover(canvas *gfx.Canvas, page *hoverPage, maxWidth float32)
 	}
 	page.height = layout(width)
 	page.width = width
-	page.label = page.view.SelectedText(components.MarkdownSelection{Focus: page.view.TextLen()})
+	page.label = page.view.SelectedText(ui.TextRange{Focus: page.view.TextLen()})
 }
 
 // clamp keeps a scroll of the page inside it.
@@ -411,6 +453,10 @@ func (a *App) hoverPopup(c ui.C) {
 	a.layoutHover(canvas, page, maxWidth)
 	width := page.width + 2*semanticHoverPadX
 	height := min(page.height+2*semanticHoverPadY, semanticHoverMaxHeight)
+	if state.quickFix != nil {
+		width = max(width, 124)
+		height += 28
+	}
 	anchor := state.anchor
 	below := bounds.Y + bounds.Height - semanticHoverMargin - (anchor.Y + anchor.Height)
 	above := anchor.Y - bounds.Y - semanticHoverMargin
@@ -438,6 +484,21 @@ func (a *App) hoverPopup(c ui.C) {
 				id := ui.ID(c.Part(name))
 				ui.Control(c.Part(name), page.label, &page.input).Fill().Draw(page.draw).
 					HitWith(id, page.label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+				if state.quickFix != nil {
+					label := i18n.Shared(a.language(), "desktop.semantics.codeActionQuickFix")
+					key := c.Part("diagnostic-quick-fix")
+					button := ui.Row(key).FillWidth().Height(28).PadX(8).Items(ui.Center).
+						HitWith(ui.ID(key), label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+						Hover(ui.Look{}.Background(a.colors.Hover))
+					button.Children(func() { ui.Text(c, label).FontSize(12) })
+					if button.Clicked() {
+						docID, span, anchor := state.documentID, *state.quickFix, state.anchor
+						c.After(func() {
+							p, d := a.currentSemanticDocument(docID)
+							a.startPluginCodeActionsAtRange(p, d, span, anchor, []string{"quickfix"}, surfaceButton)
+						})
+					}
+				}
 			})
 	})
 }
@@ -471,6 +532,9 @@ func (a *App) paintHover(dc *ui.DrawContext, page *hoverPage) {
 // it (markdown.resolveReference); other links, such as a server's own document addresses, are
 // not followed. The hover belongs to no file, so it has no path to resolve a relative one.
 func (a *App) followHoverLink(destination string) {
+	if strings.HasPrefix(destination, "anchor:") || strings.HasPrefix(destination, "symbol:") {
+		return
+	}
 	kernel, ok := a.kernel.(markdownKernel)
 	if !ok {
 		return
@@ -540,9 +604,9 @@ func isHoverWordRune(r rune) bool {
 
 // hoverRowAnchor is the rectangle a pointer hover is placed under: the pointer's x across the
 // whole row it is on, so the popup starts right below the row and not over the next line.
-func hoverRowAnchor(d *document, x, y float32) gfx.Rect {
-	height := d.view.LineHeight()
-	if _, fraction, ok := d.view.LineRowAt(y); ok && height > 0 {
+func hoverRowAnchor(view *editorview.View, x, y float32) gfx.Rect {
+	height := view.LineHeight()
+	if _, fraction, ok := view.LineRowAt(y); ok && height > 0 {
 		return gfx.Rect{X: x, Y: y - fraction*height, Height: height}
 	}
 	return gfx.Rect{X: x, Y: y}
@@ -560,11 +624,26 @@ func (a *App) hoverCovers(d *document, line, column int) bool {
 // dropped so it cannot replace this one.
 func (a *App) holdSemanticHover() {
 	a.stopSemanticHoverHide()
+	a.dropHoverCandidate()
+	a.cancelSemanticKind(pluginSemanticHover)
+}
+
+// leaveSemanticHover ends the hover once the pointer has left the text, it was dismissed or the
+// text moved under the pointer: the popup closes, a hover already asked for is dropped and the
+// character the pointer rested on is forgotten, so resting there again asks again.
+func (a *App) leaveSemanticHover() {
+	a.closeSemanticHover()
+	a.cancelSemanticKind(pluginSemanticHover)
+	a.dropHoverCandidate()
+}
+
+// dropHoverCandidate stops the wait before asking for a hover and forgets the character it was
+// for. pointPluginHover does not ask again for the character it already waits on or asked for.
+func (a *App) dropHoverCandidate() {
 	if a.semantics.candidate.cancel != nil {
 		a.semantics.candidate.cancel()
 	}
 	a.semantics.candidate = hoverCandidate{}
-	a.cancelSemanticKind(pluginSemanticHover)
 }
 
 // releaseSemanticHover starts the delay after which a pointer hover the pointer left closes.
@@ -616,20 +695,26 @@ func (a *App) stopSemanticHoverHide() {
 	a.semantics.hideToken++
 }
 
-// hoverTrackPointer follows the pointer over the whole window for an open pointer hover: inside
-// the popup it holds the hover, over the editor the editor decides, and anywhere else the hover
-// starts to close. It runs before the pointer reaches the element under it.
+// hoverTrackPointer follows the pointer over the whole window: inside the popup of an open pointer
+// hover it holds the hover, over the editor the editor decides, and anywhere else the character
+// the pointer rested on is forgotten and an open pointer hover starts to close. It runs before
+// the pointer reaches the element under it, and is the only handler that sees the pointer go
+// from the editor to another element, which gives the editor no exit.
 func (a *App) hoverTrackPointer(event gfx.PointerEvent) {
-	hover := &a.semantics.hover
-	if event.Kind != gfx.PointerMove || !hover.open || !hover.fromPointer {
+	if event.Kind != gfx.PointerMove {
 		return
 	}
-	if pointInRect(hover.rect, event.X, event.Y) {
+	hover := &a.semantics.hover
+	pointerHover := hover.open && hover.fromPointer
+	if pointerHover && pointInRect(hover.rect, event.X, event.Y) {
 		a.holdSemanticHover()
 		return
 	}
 	if _, d := a.pluginSemanticHit(event.Target); d != nil {
 		return
 	}
-	a.releaseSemanticHover()
+	a.dropHoverCandidate()
+	if pointerHover {
+		a.releaseSemanticHover()
+	}
 }

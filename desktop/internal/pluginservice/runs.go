@@ -21,6 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
 )
 
 const (
@@ -28,9 +29,9 @@ const (
 	methodRunStop    = pluginhost.MethodPrefix + "run/stop"
 	notifyRunDidExit = pluginhost.MethodPrefix + "run/didExit"
 
-	// runDebugConnectTimeout bounds waiting for a debuggee to open the port the
-	// backend named. A runtime that never listens must not hold the run forever.
-	runDebugConnectTimeout = 30 * time.Second
+	// RunDebugConnectTimeout bounds waiting for a debuggee to open the port its
+	// run listens on. A runtime that never listens must not hold the run forever.
+	RunDebugConnectTimeout = 30 * time.Second
 	// runDebugPollInterval is how often the port is probed while waiting.
 	runDebugPollInterval = 100 * time.Millisecond
 	// runStopTimeout bounds waiting, beyond the stop time, for a stopped run's process tree to be reaped.
@@ -60,12 +61,16 @@ type RunEvent struct {
 	Label     string
 	Workspace string
 	Text      string
-	ExitCode  *int
-	Signal    string
+	// OutputEncoding is the process's declaration, set on RunStarted before any output.
+	OutputEncoding string
+	ExitCode       *int
+	Signal         string
 	// Rerun is set on RunStarted when the plugin supplied a rerun function.
 	Rerun *RunRerun
 	// PID is the run's root process on RunStarted, 0 when it has none (a debug launch).
 	PID int
+	// DebugPort is the loopback debugger port when started for connection debugging, 0 otherwise.
+	DebugPort int
 }
 
 // RunExecutable is a tool the host resolved for a run.
@@ -442,7 +447,10 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	r.runs[run.id] = run
 	r.wait.Add(1)
 	r.mu.Unlock()
-	event := RunEvent{Type: RunStarted, RunID: run.id, PluginID: run.pluginID, Label: start.Label, Workspace: workspace.Path, PID: run.pid}
+	event := RunEvent{Type: RunStarted, RunID: run.id, PluginID: run.pluginID, Label: start.Label, Workspace: workspace.Path, PID: run.pid, OutputEncoding: start.OutputEncoding}
+	if start.Debug != nil && start.Debug.Target.Kind == "connection" && start.Debug.Target.Port > 0 {
+		event.DebugPort = start.Debug.Target.Port
+	}
 	if start.Rerun != nil {
 		event.Rerun = &RunRerun{PluginID: run.pluginID, Function: start.Rerun.Function, Data: start.Rerun.Data, Workspace: workspace.Path}
 	}
@@ -578,7 +586,10 @@ func (r *Runs) attachDebugger(ctx context.Context, run *hostRun) {
 			r.stopRun(run, false)
 		}
 	}
-	if err := waitForPort(ctx, port, run.done, runDebugConnectTimeout); err != nil {
+	err := waitForDebugPort(ctx, port, run.done, RunDebugConnectTimeout, func(context.Context) (bool, error) {
+		return debuggeeListening(run.pid, uint16(port))
+	})
+	if err != nil {
 		fail(err)
 		return
 	}
@@ -598,28 +609,75 @@ func (r *Runs) attachDebugger(ctx context.Context, run *hostRun) {
 	run.debug.Store(&session)
 }
 
-// waitForPort polls a loopback port until something accepts, the run ends, or the
-// timeout passes.
-func waitForPort(ctx context.Context, port int, ended <-chan struct{}, timeout time.Duration) error {
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	ticker := time.NewTicker(runDebugPollInterval)
-	defer ticker.Stop()
+// ErrDebuggeeEnded and ErrDebugPortTimeout are why WaitForDebugPort gave up: the
+// debuggee's process ended, or its port did not open within the timeout.
+var (
+	ErrDebuggeeEnded    = errors.New("the process ended before its debug port opened")
+	ErrDebugPortTimeout = errors.New("the debug port did not open in time")
+)
+
+// WaitForDebugPort polls a debuggee's loopback port until something accepts, ended
+// is closed, or the timeout passes. The probe connects and closes without a
+// handshake; a runtime suspended for a debugger keeps listening after it.
+func WaitForDebugPort(ctx context.Context, port int, ended <-chan struct{}, timeout time.Duration) error {
 	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	for {
+	return waitForDebugPort(ctx, port, ended, timeout, func(ctx context.Context) (bool, error) {
 		dialer := net.Dialer{Timeout: time.Second}
 		connection, err := dialer.DialContext(ctx, "tcp", address)
-		if err == nil {
-			_ = connection.Close()
-			return nil
+		if err != nil {
+			// log-exempt: 预期的缺失：目标还没监听时继续等待，超时由调用方处理。
+			return false, nil
 		}
+		// log-exempt: best-effort 清理：探测连接没有要送达的数据。
+		_ = connection.Close()
+		return true, nil
+	})
+}
+
+// A connection probe can consume a debuggee's first handshake. For host-owned
+// runs, observe the listener through the OS and leave the first connection to DAP.
+func debuggeeListening(pid int, port uint16) (bool, error) {
+	processes, err := sysinfo.Processes(sysinfo.Options{})
+	if err != nil {
+		return false, err
+	}
+	sockets, err := sysinfo.ListeningSockets(sysinfo.ProcessTreeIDs(pid, processes))
+	if err != nil {
+		return false, err
+	}
+	for _, socket := range sockets {
+		if socket.Port == port {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func waitForDebugPort(ctx context.Context, port int, ended <-chan struct{}, timeout time.Duration, ready func(context.Context) (bool, error)) error {
+	probeContext, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ticker := time.NewTicker(runDebugPollInterval)
+	defer ticker.Stop()
+	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ended:
-			return errors.New("the process ended before its debug port opened")
-		case <-deadline.C:
-			return fmt.Errorf("the debug port %d did not open in time", port)
+			return ErrDebuggeeEnded
+		case <-probeContext.Done():
+			return fmt.Errorf("%w (port %d)", ErrDebugPortTimeout, port)
+		default:
+		}
+		listening, err := ready(probeContext)
+		if err != nil {
+			return err
+		}
+		if listening {
+			return nil
+		}
+		select {
+		case <-probeContext.Done():
+		case <-ended:
 		case <-ticker.C:
 		}
 	}

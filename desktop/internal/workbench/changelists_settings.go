@@ -1,7 +1,7 @@
 package workbench
 
-// This file applies the two Commit switches of the Version Control settings (matrix id
-// git-local-changelists). Hiding the ChangeLists lists the changes flat and lets every staged
+// This file applies the two Commit switches of the Git settings (matrix id
+// git-local-changelists). Hiding the ChangeLists removes their sections and lets every staged
 // change commit together; the lists and their assignments are kept on disk, so showing them again
 // restores them. Hiding the parent references option commits with the parent references updated,
 // as the option would when it is on.
@@ -32,8 +32,11 @@ func (a *App) setHideParentReferences(hide bool) {
 // selection the batch move would act on, since the lists it moves to are not shown.
 func (a *App) syncChangeListSettings(p *project) {
 	hidden := a.settings.HideChangeLists
+	if hidden != p.lists.hidden {
+		p.commit.files.invalidate()
+	}
 	if hidden && !p.lists.hidden {
-		p.lists.selected, p.lists.anchor = nil, ""
+		p.lists.clearSelection()
 	}
 	p.lists.hidden = hidden
 }

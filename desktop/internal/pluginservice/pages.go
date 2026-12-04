@@ -9,6 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
 // Plugin web pages (`ui` 2) reach a plugin's backend and keep a small state
@@ -40,7 +43,7 @@ func (s *Service) CallFromPage(ctx context.Context, pluginID, function string, p
 // bundle. The window ID is a digest, so it is one path component.
 func (s *Service) pageStatePath(pluginID, windowID, workspacePath string) string {
 	sum := sha256.Sum256([]byte(windowID))
-	return filepath.Join(s.Root, pluginStateDirectory, pluginID, "pages", "workspaces", WorkspaceKey(workspacePath), hex.EncodeToString(sum[:])[:24]+".json")
+	return filepath.Join(pluginpkg.StateRoot(s.Root, pluginID), "pages", "workspaces", WorkspaceKey(workspacePath), hex.EncodeToString(sum[:])[:24]+".json")
 }
 
 // PageState returns the stored state of a window, nil when there is none.
@@ -73,20 +76,5 @@ func (s *Service) SetPageState(pluginID, windowID, workspacePath string, state [
 	if len(state) > limit {
 		return ErrPageStateTooLarge
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".state-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temporary.Name())
-	if _, err := temporary.Write(state); err != nil {
-		temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporary.Name(), path)
+	return atomicfile.Write(path, state, 0o600)
 }

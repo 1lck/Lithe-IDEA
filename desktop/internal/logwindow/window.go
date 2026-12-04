@@ -112,6 +112,7 @@ func (c *Controller) Open(application *app.Application) error {
 		opts.System = sysinfo.Current
 	}
 	w.model = NewModel(opts)
+	w.restoreLayout()
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -176,8 +177,11 @@ func (c *Controller) Wait() {
 const (
 	// titleHeight is the height of the window's title bar.
 	titleHeight = 28
-	// sidebarWidth is the width of the channel list.
-	sidebarWidth = 212
+	// The channel list opens sidebarWidth wide and the user can drag the divider beside it,
+	// down to sidebarMin; the table keeps at least tableMinWidth.
+	sidebarWidth  = 212
+	sidebarMin    = 140
+	tableMinWidth = 320
 	// The details pane takes detailsShare of the body at first and the user can drag the
 	// splitter above it. The table keeps at least tableMin of the body, the details
 	// detailsMin.
@@ -226,6 +230,9 @@ type window struct {
 
 	// split is the divider between the table and the details.
 	split ui.SplitterState
+	// sideSplit is the divider between the channel list and the table; its Pos is the list's
+	// width.
+	sideSplit ui.SplitterState
 
 	table     tableState
 	sidebar   sidebarState
@@ -242,6 +249,7 @@ type toolbarMenus struct {
 func newWindow(c *Controller, model *Model) *window {
 	w := &window{ctrl: c, model: model, filterRevision: -1}
 	w.split = ui.SplitterState{Pos: 400, Ratio: 1 - detailsShare}
+	w.sideSplit = ui.SplitterState{Pos: sidebarWidth}
 	w.table.init(w)
 	w.histogram.init(w)
 	w.sidebar.init()
@@ -257,12 +265,13 @@ func (w *window) config() app.Config {
 		Background:  &w.background,
 		Invalidator: &w.inv,
 		BarStyle:    uistyle.Bars,
+		// Messages, fields and sidebar entries cut short with an ellipsis show their whole
+		// value when the pointer rests on them.
+		EllipsisTooltips: true,
 	})
-	config := w.page.Config(app.Config{
+	config := ui.Configure(w.page, app.Config{
 		Title:          w.ctrl.text().Logs.Logs,
 		Icon:           appicon.Window(),
-		Width:          1100,
-		Height:         720,
 		MinWidth:       900,
 		MinHeight:      500,
 		WindowMode:     app.WindowCustomTitlebar,
@@ -270,8 +279,11 @@ func (w *window) config() app.Config {
 		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.tx, w.ctrl.text()) },
 		Invalidator:    &w.inv,
 		OnWake:         w.model.drain,
+		OnFrameChange:  w.model.prefs.Window.Framed,
+		OnMaximize:     func(maximized bool) { w.model.prefs.Window.Maximized = maximized },
 		OnClosed:       w.closed,
 	})
+	w.model.prefs.Window.Apply(&config, 1100, 720)
 	// The language and the appearance can change between two paints: the palette and the
 	// theme that follows it are chosen again before the page reads them.
 	paint := config.Paint
@@ -296,6 +308,7 @@ func (w *window) look() {
 // closed stops the model once the native window is gone. The export sheet goes first, so
 // what it staged is removed.
 func (w *window) closed() {
+	w.keepLayout()
 	w.model.dismissExport()
 	w.model.close()
 	c := w.ctrl
@@ -307,6 +320,25 @@ func (w *window) closed() {
 	if c.opts.OnClosed != nil {
 		c.opts.OnClosed()
 	}
+}
+
+// restoreLayout gives the dividers the places the user left them in the last window.
+func (w *window) restoreLayout() {
+	if width := w.model.prefs.SidebarWidth; width > 0 {
+		w.sideSplit.Pos = width
+	}
+	if ratio := w.model.prefs.DetailsRatio; ratio > 0 {
+		w.split.Ratio = ratio
+	}
+}
+
+// keepLayout saves where the window was and where its dividers are, for the next window. The
+// placement was noted as the system reported it; it is written once, here.
+func (w *window) keepLayout() {
+	w.model.prefs.SidebarWidth = w.sideSplit.Pos
+	w.model.prefs.DetailsRatio = w.split.Ratio
+	w.model.prefs.sanitize()
+	w.model.persist()
 }
 
 // windowTheme maps the palette onto the theme the Viva controls paint with, so a field, a
@@ -324,6 +356,7 @@ func windowTheme(p palette) ui.Theme {
 	theme.Border, theme.Input, theme.Hover = p.line, p.bd, p.bg3
 	theme.Primary, theme.PrimaryForeground = p.blu, p.white
 	theme.Selection, theme.Ring, theme.Danger = p.hl, p.blu, p.red
+	theme.Tooltip = uistyle.Tooltip(p.dark)
 	return theme
 }
 
@@ -370,7 +403,7 @@ func (w *window) title(c ui.C) {
 	if w.model.directory != "" {
 		title = abbreviateHome(filepath.Join(w.model.directory, w.model.currentSessionPath))
 	}
-	leading, trailing := app.TitlebarInsets()
+	leading, trailing := c.TitlebarInsets()
 	ui.Stack(c).FillWidth().Height(titleHeight).Shrink(0).Background(w.pal.bg3).MovesWindow().Children(func() {
 		// The system's window buttons sit at the leading end, so the title keeps clear of
 		// them on that side and is centered in what is left.
@@ -445,14 +478,16 @@ func (w *window) loadError(c ui.C) {
 
 // body is the channel list beside the table, with the details under the table. ⌘C copies
 // the selected records while the keyboard focus is anywhere in it; in the toolbar it is the
-// filter field's.
+// filter field's. A channel name the list cuts short shows in full to its right, over the
+// table.
 func (w *window) body(c ui.C) {
 	body := ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0)
 	body.Children(func() {
-		ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).Children(func() {
+		ui.Column(c).Width(w.sideSplit.Pos).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).
+			EllipsisTooltipOn(ui.TooltipRight).Children(func() {
 			w.sidebarPanel(c)
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(w.pal.line)
+		ui.Splitter(c, &w.sideSplit).Mins(sidebarMin, tableMinWidth)
 		ui.Column(c).Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
 			ui.Stack(c).FillWidth().Height(w.split.Pos).Shrink(0).Clip().Children(func() {
 				w.tablePanel(c)
@@ -513,6 +548,9 @@ func (w *window) status(c ui.C) {
 			w.mono(c, label, 11.5, w.pal.white)
 		})
 		w.mono(c, w.text.Logs.VisibleCount(groupNumber(len(m.displayRows())), groupNumber(m.totalRecords()), strconv.Itoa(m.selectedLine())), 11.5, w.pal.white)
+		if m.partialResults {
+			w.mono(c, w.text.Logs.PartialResults, 11.5, w.pal.white)
+		}
 		ui.Spacer(c)
 		w.mono(c, w.text.Logs.Dropped(m.discarded+m.dropped), 11.5, w.pal.white)
 		w.mono(c, w.text.Logs.WriteFailures(m.writeFailures), 11.5, w.pal.white)
@@ -531,7 +569,7 @@ func (w *window) status(c ui.C) {
 // name of a filter to save.
 func (w *window) dialogs(c ui.C) {
 	logs := &w.text.Logs
-	ui.ModalWith(c, &w.clearOpen, logs.ClearTitle, ui.ModalSpec{Description: logs.ClearMessage, Width: 420}, nil, func() {
+	ui.Modal(c, &w.clearOpen, logs.ClearTitle, ui.ModalSpec{Description: logs.ClearMessage, Width: 420}, nil, func() {
 		if ui.Button(c, logs.Cancel).Outline().Clicked() {
 			w.clearOpen = false
 		}
@@ -540,7 +578,7 @@ func (w *window) dialogs(c ui.C) {
 			w.clearOpen = false
 		}
 	})
-	closed := ui.ModalWith(c, &w.bookmarkOpen, logs.NameForFilter, ui.ModalSpec{Width: 360}, func() {
+	closed := ui.Modal(c, &w.bookmarkOpen, logs.NameForFilter, ui.ModalSpec{Width: 360}, func() {
 		field := ui.TextField(c, &w.bookmarkName, logs.NameForFilter, logs.NameForFilter).FillWidth()
 		if field.Submitted() {
 			w.saveBookmark()

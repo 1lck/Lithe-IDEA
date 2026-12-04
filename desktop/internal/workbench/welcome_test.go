@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 func TestWelcomeTitleAndVersionMatchWindowChrome(t *testing.T) {
@@ -42,7 +44,7 @@ func TestWelcomeTitleAndVersionMatchWindowChrome(t *testing.T) {
 
 func TestWelcomeSearchAndSettingsRemainReachableAtWindowSizes(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
-	h.app.recent = []core.RecentProject{{Path: "/projects/alpha"}, {Path: "/projects/beta"}}
+	h.seedRecent([]core.RecentProject{{Path: "/projects/alpha"}, {Path: "/projects/beta"}})
 	if !h.shows("Welcome to Lithe") {
 		t.Fatal("the localized welcome window title is not shown")
 	}
@@ -120,8 +122,7 @@ func TestWelcomeProjectMenuRevealsExistingAndKeepsMissingEntryRemovable(t *testi
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	dir := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "missing")
-	h.app.recent = []core.RecentProject{{Path: dir}, {Path: missing}}
-	h.app.missing[missing] = true
+	h.seedRecent([]core.RecentProject{{Path: dir}, {Path: missing}})
 	if err := h.driver.Resize(900, 600); err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +145,7 @@ func TestWelcomeProjectMenuRevealsExistingAndKeepsMissingEntryRemovable(t *testi
 		}
 	}
 	h.clickNamed(h.app.text.Welcome.MenuRemove)
+	h.settle()
 	if len(h.app.recent) != 1 || h.app.recent[0].Path != dir {
 		t.Fatalf("remaining entries = %v", h.app.recent)
 	}
@@ -151,11 +153,14 @@ func TestWelcomeProjectMenuRevealsExistingAndKeepsMissingEntryRemovable(t *testi
 
 func TestWelcomeRevealFailureIsReportedAndLoggedWithoutThePath(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	// Keep the menu's last known directory state while the entry disappears on disk.
+	// A preferences refresh would hide Reveal before the click reaches its handler.
+	h.app.unsubscribeSettings()
 	path := filepath.Join(t.TempDir(), "private-project")
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	h.app.recent = []core.RecentProject{{Path: path}}
+	h.seedRecent([]core.RecentProject{{Path: path}})
 	if err := h.driver.Resize(900, 600); err != nil {
 		t.Fatal(err)
 	}
@@ -165,25 +170,27 @@ func TestWelcomeRevealFailureIsReportedAndLoggedWithoutThePath(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	h.clickNamed(h.app.welcomeRevealLabel())
-	h.settle()
-	if h.app.notice == "" {
-		t.Fatal("failed reveal did not show an error")
+	_, missing := os.Lstat(path)
+	if !os.IsNotExist(missing) {
+		t.Fatalf("expected the recent directory to be gone: %v", missing)
 	}
-	logger.mu.Lock()
-	defer logger.mu.Unlock()
-	var failure *core.LogEvent
-	for i := range logger.events {
-		if logger.events[i].Fields["operation"] == "workspace_reveal_recent" {
-			failure = &logger.events[i]
+	want := h.app.text.Errors.OpenFailed(missing.Error())
+	h.sendNamed(h.app.welcomeRevealLabel())
+	h.await("the Reveal menu action", func() bool { return logger.actionCount("workspace.recent.reveal") > 0 })
+	h.await("the error notification for the removed directory", func() bool {
+		return slices.ContainsFunc(h.app.notifications.list, func(n *notification) bool {
+			return n.kind == ui.ToastError && n.text == want
+		})
+	})
+	for _, event := range loggedEvents(logger, operationFailedEvent) {
+		if event.Fields["operation"] == "workspace_reveal_recent" {
+			if message, ok := event.Fields["error"].(string); !ok || message == "" || strings.Contains(message, path) {
+				t.Fatalf("expected a path-free reveal error: %#v", event.Fields)
+			}
+			return
 		}
 	}
-	if failure == nil {
-		t.Fatalf("failed reveal events = %#v", logger.events)
-	}
-	if message, ok := failure.Fields["error"].(string); !ok || strings.Contains(message, path) {
-		t.Fatalf("failed reveal log leaked the path: %#v", failure.Fields)
-	}
+	t.Fatal("the reveal failure was not logged")
 }
 
 // Opening a recent project whose folder is gone asks to take it off the list, as the old
@@ -191,8 +198,7 @@ func TestWelcomeRevealFailureIsReportedAndLoggedWithoutThePath(t *testing.T) {
 func TestWelcomeOpeningMissingProjectOffersToRemoveIt(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	path := filepath.Join(t.TempDir(), "private-missing-project")
-	h.app.recent = []core.RecentProject{{Path: path}}
-	h.app.missing[path] = true
+	h.seedRecent([]core.RecentProject{{Path: path}})
 	if err := h.driver.Resize(900, 600); err != nil {
 		t.Fatal(err)
 	}
@@ -240,6 +246,7 @@ func TestWelcomeRemoveKeepsRecentEntryWhenSavingFails(t *testing.T) {
 	h.app.logSink = logger
 	h.rightClickRow(path)
 	h.clickNamed(h.app.text.Welcome.MenuRemove)
+	h.settle()
 	if len(h.app.recent) != 1 || h.app.recent[0].Path != path || h.app.notice == "" {
 		t.Fatalf("failed save changed the visible recent list: %#v, notice %q", h.app.recent, h.app.notice)
 	}
@@ -259,7 +266,7 @@ func TestWelcomeRemoveKeepsRecentEntryWhenSavingFails(t *testing.T) {
 func TestWelcomeProjectMenuRemovesOnlyTheChosenRecentEntry(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	first, second := t.TempDir(), t.TempDir()
-	h.app.recent = []core.RecentProject{{Path: first}, {Path: second}}
+	h.seedRecent([]core.RecentProject{{Path: first}, {Path: second}})
 	if err := h.driver.Resize(900, 600); err != nil {
 		t.Fatal(err)
 	}
@@ -292,6 +299,7 @@ func TestWelcomeProjectMenuRemovesOnlyTheChosenRecentEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.clickNamed(h.app.text.Welcome.MenuRemove)
+	h.settle()
 	if len(h.app.recent) != 1 || h.app.recent[0].Path != first {
 		t.Fatalf("remaining entries = %v", h.app.recent)
 	}
@@ -307,7 +315,7 @@ func TestWelcomeProjectMenuRemovesOnlyTheChosenRecentEntry(t *testing.T) {
 func TestWelcomeProjectMenuIsKeyboardReachable(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	path := t.TempDir()
-	h.app.recent = []core.RecentProject{{Path: path}}
+	h.seedRecent([]core.RecentProject{{Path: path}})
 	if err := h.driver.Resize(900, 600); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +354,7 @@ func TestWelcomeProjectMenuIsKeyboardReachable(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{open, reveal, pin, remove} {
+	for _, want := range []string{open, reveal, pin, h.shared("desktop.welcome.editTags"), remove} {
 		if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -357,6 +365,7 @@ func TestWelcomeProjectMenuIsKeyboardReachable(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
+	h.settle()
 	if len(h.app.recent) != 0 {
 		t.Fatal("keyboard activation did not remove the recent entry")
 	}

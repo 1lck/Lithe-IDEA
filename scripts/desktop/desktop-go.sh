@@ -86,6 +86,21 @@ if [[ "${1:-}" == "--print-core-stage" && $# -ne 1 ]]; then
     printf '%s\n' "Usage: $0 --print-core-stage" >&2
     exit 2
 fi
+# Debug info. By default Go builds and links without DWARF and the development Core keeps only
+# line tables: on macOS every link ran dsymutil over the Core's debug info (about 22 s per link,
+# each test binary included), and the DWARF of internal/workbench compiled with its tests made each
+# of its build cache entries about 490 MB instead of 340 MB. Panics and backtraces keep file and
+# line. LITHE_DESKTOP_GO_DEBUG=1 keeps full debug info for Delve or LLDB; the Core is then rebuilt
+# with it. Reasons and measurements:
+# .agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md
+GO_DEBUG="${LITHE_DESKTOP_GO_DEBUG:-0}"
+if [[ "$GO_DEBUG" != "0" && "$GO_DEBUG" != "1" ]]; then
+    printf '%s\n' "LITHE_DESKTOP_GO_DEBUG must be 0 or 1, not $GO_DEBUG." >&2
+    exit 2
+fi
+if [[ "$GO_DEBUG" == "1" ]]; then
+    export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-true}"
+fi
 STAGE_DIR="$("$ROOT_DIR/scripts/desktop/build-desktop-core.sh" "$PROFILE_FLAG")"
 if [[ "${1:-}" == "--print-core-stage" ]]; then
     printf '%s\n' "$STAGE_DIR"
@@ -106,10 +121,21 @@ LITHE_PLUGIN_CONTRACT_DIR="$(native_path "$CORE_CHECKOUT/shared/plugins/contract
 export LITHE_PLUGIN_CONTRACT_DIR
 LITHE_CORE_FIXTURE_DIR="$(native_path "$CORE_CHECKOUT/rust/fixtures")"
 export LITHE_CORE_FIXTURE_DIR
-if [[ -x "$STAGE_DIR/bin/lithe-mcp" ]]; then
-    export LITHE_IDE_HELPER="$STAGE_DIR/bin/lithe-mcp"
-elif [[ -x "$STAGE_DIR/bin/lithe-mcp.exe" ]]; then
-    export LITHE_IDE_HELPER="$STAGE_DIR/bin/lithe-mcp.exe"
+HELPER="$STAGE_DIR/bin/lithe-mcp"
+if [[ "$GOOS" == "windows" ]]; then
+    HELPER+=".exe"
+fi
+if [[ -x "$HELPER" ]]; then
+    LITHE_IDE_HELPER="$(native_path "$HELPER")"
+    export LITHE_IDE_HELPER
+fi
+# A development run connects to hosts with the server scripts/desktop/build-remote-server.sh staged,
+# when it staged one; nothing here builds it. A packaged client ignores the variable and uses the
+# builds it embeds (internal/remoteserver). A value the caller exported is kept.
+REMOTE_SERVER_STAGE="$ROOT_DIR/.artifacts/desktop/remote-server"
+if [[ -z "${LITHE_REMOTE_SERVER_STAGE:-}" && -f "$REMOTE_SERVER_STAGE/remote-server-manifest.json" ]]; then
+    LITHE_REMOTE_SERVER_STAGE="$(native_path "$REMOTE_SERVER_STAGE")"
+    export LITHE_REMOTE_SERVER_STAGE
 fi
 
 export CGO_ENABLED=1
@@ -123,6 +149,13 @@ NATIVE_STATIC_LIBS="$(<"$STAGE_DIR/native-static-libs.txt")"
 NATIVE_SEARCH_FLAGS=""
 CORE_LINK_INPUTS=("$STAGE_DIR/lib/liblithe_core.a" "$STAGE_DIR/include/lithe_core.h" "$STAGE_DIR/native-static-libs.txt")
 if [[ "$GOOS" == "windows" ]]; then
+    # Include any Cargo import archives staged directly under $STAGE_DIR/lib/ (e.g. from Linux
+    # cross-compilation), and fall back to scanning Cargo's target build output when present.
+    for staged_archive in "$STAGE_DIR/lib"/*.a; do
+        [[ -f "$staged_archive" ]] || continue
+        [[ "$staged_archive" == "$STAGE_DIR/lib/liblithe_core.a" ]] && continue
+        CORE_LINK_INPUTS+=("$staged_archive")
+    done
     CARGO_HOST_TARGET="$(rustc -vV | sed -n 's/^host: //p')"
     CARGO_BUILD_ROOT="$ROOT_DIR/.artifacts/desktop/lithe-core-rust/target"
     if [[ "$LITHE_CORE_TARGET" != "$CARGO_HOST_TARGET" ]]; then
@@ -145,6 +178,7 @@ if [[ "$GOOS" == "windows" ]]; then
             used_dir=false
             for arg in "${NATIVE_ARGS[@]}"; do
                 case "$arg" in -l*) lib_name="${arg#-l}" ;; *) continue ;; esac
+                [[ -f "$STAGE_DIR/lib/lib$lib_name.a" ]] && continue
                 archive="$native_dir/lib$lib_name.a"
                 [[ -f "$archive" ]] || continue
                 for i in "${!FOUND_NAMES[@]}"; do
@@ -185,6 +219,15 @@ export CGO_CFLAGS
 CGO_LDFLAGS="${CGO_LDFLAGS:-} $(cgo_arg "-L$CGO_LIBRARY_DIR") -llithe_core $NATIVE_SEARCH_FLAGS $NATIVE_STATIC_LIBS"
 export CGO_LDFLAGS
 
+# The shared Go build cache keeps large entries under a budget; see trim-go-build-cache.mjs. A
+# missing Node.js or a failed trim never stops the command.
+if command -v node >/dev/null 2>&1 && [[ -f "$ROOT_DIR/scripts/desktop/trim-go-build-cache.mjs" ]]; then
+    GO_BUILD_CACHE="$(go env GOCACHE)"
+    if [[ -d "$GO_BUILD_CACHE" ]]; then
+        node "$ROOT_DIR/scripts/desktop/trim-go-build-cache.mjs" "$GO_BUILD_CACHE" || true
+    fi
+fi
+
 cd "$ROOT_DIR/desktop"
 if [[ "${1:-}" == "--exec" ]]; then
     if [[ $# -lt 2 ]]; then
@@ -193,5 +236,14 @@ if [[ "${1:-}" == "--exec" ]]; then
     fi
     shift
     exec "$@"
+fi
+# Only go commands run here get these defaults; --exec tools such as Viva's packager choose their
+# own flags. -ldflags or -gcflags already in GOFLAGS, or given on the command line, take precedence.
+if [[ "$GO_DEBUG" == "0" ]]; then
+    case " ${GOFLAGS:-} " in
+        *" -ldflags="* | *" -gcflags="*) ;;
+        *) GOFLAGS="${GOFLAGS:+$GOFLAGS }-ldflags=-w -gcflags=all=-dwarf=false" ;;
+    esac
+    export GOFLAGS
 fi
 exec go "$@"

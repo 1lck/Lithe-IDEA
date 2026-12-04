@@ -103,12 +103,8 @@ const gitChainSteps = 6
 // chained. Each settle waits for the running work, so the count is a bound, not a timer.
 func (h *harness) click(point gfx.Point) {
 	h.t.Helper()
-	if err := h.driver.Click(point.X, point.Y); err != nil {
-		h.t.Fatal(err)
-	}
-	for range gitChainSteps {
-		h.settle()
-	}
+	h.sendClick(point)
+	h.settleChain()
 }
 
 // topHit is the smallest rectangle the hit id was laid out in: a dialog's scrim shares its
@@ -191,29 +187,6 @@ func TestCommitButtonCommitsTheStagedChanges(t *testing.T) {
 	}
 	if len(p.git.status.Changes) != 0 {
 		t.Fatalf("changes after the commit = %+v, want none", p.git.status.Changes)
-	}
-}
-
-func TestCommitAndPushShowsTheReviewFirst(t *testing.T) {
-	dir := newTestRepository(t)
-	h := newHarness(t, &gitKernel{Client: core.NewClient()})
-	p := h.openCommit(dir)
-	h.stageAll(p)
-	p.commit.editor.Insert("Publish the change")
-	h.settle()
-
-	h.clickNamed(h.app.text.Commit.CommitAndPush)
-	h.settle()
-	if p.commit.review == nil {
-		t.Fatal("commit and push ran without showing the review")
-	}
-	if got := gitRun(t, dir, "log", "-1", "--format=%s"); got != "initial" {
-		t.Fatalf("last commit before the review was confirmed = %q, want initial", got)
-	}
-
-	h.clickNamed(h.app.text.Commit.Cancel)
-	if p.commit.review != nil {
-		t.Fatal("cancel left the review open")
 	}
 }
 
@@ -315,10 +288,11 @@ func TestCommitReviewNamesTheAuthorAndTheSignOff(t *testing.T) {
 	p.commit.signOff = true
 	h.settle()
 
-	h.clickNamed(h.app.text.Commit.CommitAndPush)
-	if p.commit.review == nil {
-		t.Fatal("commit and push ran without showing the review")
-	}
+	// Commit and Push asks in the Push Commits dialog afterwards; a retry is what always shows
+	// the review first.
+	target := p.projectCommit()
+	h.app.prepareCommit(p, target, h.app.commitRequest(target, false), true)
+	h.await("the review", func() bool { return !p.commit.busy && p.commit.review != nil })
 	text := h.app.text.Commit
 	if !h.shows(text.AuthorLine("Pair Author <pair@example.invalid>")) || !h.shows(text.SignOffNote) {
 		t.Fatal("the review does not name the author and the sign-off")
@@ -359,6 +333,7 @@ func TestCommitOptionsEditTheGenerationInstructions(t *testing.T) {
 	if got := h.app.aiCommitOptions().CustomInstructions; got != "Avoid long bodies" {
 		t.Fatalf("generation instructions = %q, want them trimmed", got)
 	}
+	h.settle()
 	var saved settings
 	if found, err := h.store.Load(settingsFile, &saved); err != nil || !found || saved.AIGeneration.CustomInstructions != " Avoid long bodies " {
 		t.Fatalf("saved instructions = %q (found %v, err %v)", saved.AIGeneration.CustomInstructions, found, err)

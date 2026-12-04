@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,9 +32,10 @@ type surfacesKey struct {
 // surfacesJob is what one run works from. The window thread publishes a new one when the
 // key changes and the run takes it once, so nothing the run reads is written again.
 type surfacesJob struct {
-	key    rowsKey
-	pages  []core.SettingsPage
-	loaded bool
+	language i18n.Language
+	key      rowsKey
+	pages    []core.SettingsPage
+	loaded   bool
 }
 
 // One page Effect owns catalog I/O and Core search. Rendering retains only the immutable
@@ -82,7 +84,11 @@ func (s *settingsSurfaces) request(key rowsKey) {
 	s.want = want
 	s.requested = true
 	s.jobMu.Lock()
-	s.job = surfacesJob{key: key, pages: s.pages, loaded: s.loaded}
+	language := i18n.English
+	if s.opts.Language != nil {
+		language = s.opts.Language()
+	}
+	s.job = surfacesJob{key: key, pages: s.pages, loaded: s.loaded, language: language}
 	s.jobMu.Unlock()
 }
 
@@ -98,7 +104,13 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 	result := surfacesResult{pages: job.pages}
 	if !job.loaded && opts.SettingsPages != nil {
 		var err error
-		result.pages, err = opts.SettingsPages(ctx)
+		result.pages, err = opts.SettingsPages(ctx, job.language)
+		for index := range result.pages {
+			page := &result.pages[index]
+			if page.Kind == "compiler" {
+				page.Title = i18n.SharedFormat(job.language, "desktop.sourceSettings.compilerTitle", map[string]string{"compiler": page.Title})
+			}
+		}
 		if err != nil {
 			result.err = err
 			// log-exempt: 用户取消：快速搜索或关闭窗口取代旧请求。
@@ -123,6 +135,12 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 	}
 	items := make([]core.SettingsNavigationItem, 0, int(pageCount)+len(result.pages))
 	lookup := make(map[string]row, int(pageCount)+len(result.pages))
+	// An entry plugins have put pages under is a group as well, which folds them away like
+	// the pages of any other group; it keeps the page of its own its row opens.
+	var contributed [pageCount]bool
+	for _, page := range result.pages {
+		contributed[contributedParent(page.Kind)] = true
+	}
 	for id := pageID(0); id < pageCount; id++ {
 		name := "static:" + strconv.Itoa(int(id))
 		var parent *string
@@ -130,17 +148,34 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 			value := "static:" + strconv.Itoa(int(parents[id]))
 			parent = &value
 		}
-		items = append(items, core.SettingsNavigationItem{ID: name, Title: titleOf(&key.text.Settings, id), Parent: parent, Group: isGroup(id), Expanded: key.open[id]})
+		items = append(items, core.SettingsNavigationItem{ID: name, Title: titleOf(&key.text.Settings, id), Parent: parent, Group: isGroup(id) || contributed[id], Expanded: key.open[id], Keywords: pageKeywords(job.language, id)})
 		lookup[name] = row{page: id}
 	}
-	for index, page := range result.pages {
-		parent := pageLanguages
-		if page.Kind == "buildSystem" {
-			parent = pageBuild
+	// The build system and compiler pages are each under one row of their kind, which opens
+	// the kind's page that lists them (build_kind_view.go). The row is a group that never
+	// expands, so its pages are in the sidebar only while a search matches them.
+	kinds := make(map[string]int)
+	for _, page := range result.pages {
+		kinds[page.Kind]++
+	}
+	buildID := "static:" + strconv.Itoa(int(pageBuild))
+	for index, kind := range buildKinds {
+		if kinds[kind] == 0 {
+			continue
 		}
+		name := "kind:" + kind
+		title := kindTitle(job.language, kind)
+		items = append(items, core.SettingsNavigationItem{ID: name, Title: title, Parent: &buildID, Group: true})
+		lookup[name] = row{page: pageBuild, kind: kind, title: title, hit: kindHit + index, count: kinds[kind]}
+	}
+	for index, page := range result.pages {
+		parent := contributedParent(page.Kind)
 		parentID := "static:" + strconv.Itoa(int(parent))
+		if kindIndex(page.Kind) >= 0 {
+			parentID = "kind:" + page.Kind
+		}
 		name := "page:" + page.Key
-		items = append(items, core.SettingsNavigationItem{ID: name, Title: page.Title, Parent: &parentID})
+		items = append(items, core.SettingsNavigationItem{ID: name, Title: page.Title, Parent: &parentID, Keywords: regionKeywords(page)})
 		lookup[name] = row{page: parent, dynamic: page.Key, title: page.Title, hit: int(pageCount) + index}
 	}
 	projected, err := opts.SettingsNavigation(ctx, items, key.query)
@@ -150,19 +185,66 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 		if !errors.Is(err, context.Canceled) {
 			reportSettingsError(opts, pluginSettingsOperation, err)
 		}
+	} else if key.query != "" {
+		result.rows = searchRows(projected, lookup)
 	} else {
 		for _, item := range projected {
 			r, ok := lookup[item.ID]
 			if !ok {
 				continue
 			}
-			r.group = item.Group
-			r.expanded = item.Expanded
+			// A kind's row opens its page, which lists the pages under it.
+			r.group = item.Group && r.kind == ""
+			r.expanded = item.Expanded && r.kind == ""
 			r.level = item.Level
 			result.rows = append(result.rows, r)
 		}
 	}
 	return result, nil
+}
+
+// regionKeywords are the words the settings regions of a plugin page's contributors add to
+// its search (settingRegions, API-19): Core lists each region's keywords, the manifest's and
+// those of the interface language.
+func regionKeywords(page core.SettingsPage) string {
+	var words []string
+	for _, contributor := range page.Contributors {
+		if contributor.Region != nil {
+			words = append(words, contributor.Region.Keywords...)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// searchRows lists a search's hits flat, as the prototype does: every page the search matched
+// or that is under a match, with the titles of its ancestors as its path. A group without a
+// page of its own is only a path, since its pages are listed. A plugin's page under a kind is
+// listed only when the search matched it: the kind's row stands for the others, which may be
+// thousands.
+func searchRows(projected []core.SettingsNavigationRow, lookup map[string]row) []row {
+	var rows []row
+	var matched []bool
+	for _, item := range projected {
+		level := int(item.Level)
+		matched = append(matched[:min(level, len(matched))], item.Matched)
+		inside := item.Matched
+		for _, above := range matched[:level] {
+			inside = inside || above
+		}
+		r, ok := lookup[item.ID]
+		if !ok || !inside {
+			continue
+		}
+		if r.dynamic == "" && r.kind == "" && isGroup(r.page) && !ownsPage(r.page) {
+			continue
+		}
+		if r.dynamic != "" && r.page == pageBuild && !item.Matched {
+			continue
+		}
+		r.path = strings.Join(item.Path, " › ")
+		rows = append(rows, r)
+	}
+	return rows
 }
 
 // take applies the finished request on the window thread at the start of a paint and
@@ -189,6 +271,17 @@ func (s *settingsSurfaces) declare(c ui.C) {
 	}
 }
 
+// kindCount is how many plugin pages of kind the catalog has.
+func (s *settingsSurfaces) kindCount(kind string) int {
+	count := 0
+	for index := range s.pages {
+		if s.pages[index].Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *settingsSurfaces) selected(key string) *core.SettingsPage {
 	if index, ok := s.pageIndices[key]; ok {
 		return &s.pages[index]
@@ -205,6 +298,10 @@ func (w *window) selectSettingsPage(page pageID, key string) {
 	}
 	w.pluginSettings.blur()
 	w.sess.show(page)
+	if key != "" {
+		// A plugin's page is listed under page, which is expanded so its row is on the screen.
+		w.sess.open[page] = true
+	}
 	w.dynamicPage = key
 	w.contributorID = ""
 }
@@ -250,9 +347,11 @@ func (w *window) selectPluginForm(id string) bool {
 }
 
 // dynamicSettingsPage is the settings page a plugin contributes to a language or a build
-// system: the contributors' chooser above the selected contributor's form. It scrolls, named
-// by the page so it starts at its top each time the page is opened, and the form grows to
-// the scroll's height.
+// system: the chosen contributor's form, under the chooser of the contributor while more than
+// one contributes. The page does not repeat what its row in the group's directory says, the
+// plugins that provide it and the state of a language's server. It scrolls, named by the page
+// so it starts at its top each time the page is opened, and the form grows to the scroll's
+// height.
 func (w *window) dynamicSettingsPage(c ui.C) {
 	page := w.dynamic.selected(w.dynamicPage)
 	ui.Scroll(c.Key(w.dynamicPage)).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Pad(contentPad).Gap(10).Children(func() {
@@ -267,12 +366,12 @@ func (w *window) dynamicSettingsPage(c ui.C) {
 		if w.contributionOf(page) < 0 {
 			w.contributorID = page.Contributors[0].PluginID
 		}
-		ids := w.dynamic.contributorIDs[page.Key]
-		ui.Select(c, &w.contributorID, ids, w.contributorLabel).FillWidth().Label(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.contributor"))
-		if page.Kind == "language" {
-			w.languageStatusCard(c, w.contributorID)
+		chooser := len(page.Contributors) > 1
+		if chooser {
+			ids := w.dynamic.contributorIDs[page.Key]
+			ui.Select(c, &w.contributorID, ids, w.contributorLabel).FillWidth().Label(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.contributor"))
 		}
-		w.pluginSettingsPanel(c, w.contributorID)
+		w.pluginSettingsPanel(c, w.contributorID, chooser)
 	})
 }
 

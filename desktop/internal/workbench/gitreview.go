@@ -49,7 +49,8 @@ type gitReviewKernel interface {
 	GitStashPop(ctx context.Context, root string, stash core.GitStash) error
 	GitStashDrop(ctx context.Context, root string, stash core.GitStash) error
 	GitStashDiff(ctx context.Context, root string, stash core.GitStash) ([]core.GitDiffFile, error)
-	GitComparison(ctx context.Context, root string, base core.GitReference, target *core.GitReference) ([]core.GitComparisonFile, error)
+	GitComparison(ctx context.Context, root string, base core.GitReference, target *core.GitReference, pathspecs ...string) ([]core.GitComparisonFile, error)
+	GitExactComparison(ctx context.Context, root string, base core.GitReference, target *core.GitReference, paths ...string) ([]core.GitComparisonFile, error)
 	GitPushPreviewOf(ctx context.Context, root string, branch core.GitReference, tags core.GitPushTags, target core.PushTargetChoice) (core.GitPushPreview, error)
 	GitPush(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice, force bool) error
 	DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]core.WorkspaceRepository, error)
@@ -69,6 +70,8 @@ type gitReview struct {
 	blame     blameState
 	untracked untrackedState
 	rollback  rollbackState
+	// workspacePush is the Push Commits dialog Commit and Push opens (gitpush_workspace.go).
+	workspacePush workspacePushState
 }
 
 // reviewReason is the line of err to show: Git's own first line when Core gave one.
@@ -101,7 +104,7 @@ type blameState struct {
 }
 
 // openBlame opens the annotations of a tracked file of the project, with the text read from
-// the saved file.
+// the saved file: on this computer, or on the host of a remote workspace.
 func (a *App) openBlame(p *project, relative string) {
 	kernel, ok := a.reviewKernel()
 	if !ok {
@@ -111,12 +114,16 @@ func (a *App) openBlame(p *project, relative string) {
 	*b = blameState{open: true, loading: true, gen: b.gen + 1, path: relative, list: b.list}
 	gen, root := b.gen, p.git.repositoryRoot(p.root)
 	disk := filepath.Join(root, filepath.FromSlash(relative))
+	readText := readBlameText
+	if host := a.remoteDocuments(p); host != nil {
+		readText = func(ctx context.Context, file string) ([]string, error) { return remoteBlameText(ctx, host, file) }
+	}
 	a.performed("git.blame.open", surfaceContextMenu)
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		lines, err := kernel.GitBlame(ctx, root, relative)
 		var text []string
 		if err == nil {
-			text, err = readBlameText(disk)
+			text, err = readText(ctx, disk)
 		}
 		return func(a *App) {
 			b := &p.review.blame
@@ -125,8 +132,12 @@ func (a *App) openBlame(p *project, relative string) {
 			}
 			b.loading = false
 			if err != nil {
-				b.err = i18n.SharedFormat(a.language(), "desktop.gitReview.blameFailed", map[string]string{"reason": reviewReason(err)})
-				a.operationFailed("git_blame", err)
+				reason, ok := a.remoteDocumentReason(err)
+				if !ok {
+					reason = reviewReason(err)
+				}
+				b.err = i18n.SharedFormat(a.language(), "desktop.gitReview.blameFailed", map[string]string{"reason": reason})
+				a.operationFailed("git_blame", p.logError(documentLogError(err)))
 				return
 			}
 			b.lines, b.text = lines, text
@@ -135,7 +146,7 @@ func (a *App) openBlame(p *project, relative string) {
 }
 
 // readBlameText reads the lines of the saved file the blame refers to, bounded in size.
-func readBlameText(file string) ([]string, error) {
+func readBlameText(_ context.Context, file string) ([]string, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err
@@ -146,7 +157,28 @@ func readBlameText(file string) ([]string, error) {
 	if err != nil && n == 0 {
 		return nil, nil
 	}
-	return strings.Split(strings.TrimSuffix(string(data[:n]), "\n"), "\n"), nil
+	return blameTextLines(data[:n]), nil
+}
+
+// remoteBlameText is readBlameText on the host of a remote workspace. A file larger than the
+// limit shows the annotations without its text, since the host sends a file whole or not at all.
+func remoteBlameText(ctx context.Context, host *remoteDocuments, file string) ([]string, error) {
+	data, err := host.read(ctx, file, blameFileLimit)
+	switch {
+	case errors.Is(err, errTooLarge):
+		// log-exempt: 预期的缺失：文件超过注解读取上限，注解照常显示，只是没有行内容。
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case len(data) == 0:
+		return nil, nil
+	}
+	return blameTextLines(data), nil
+}
+
+// blameTextLines splits the text of a blamed file into its lines.
+func blameTextLines(data []byte) []string {
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
 // blameDate is the date a blame line was authored on, in the viewer's time zone.
@@ -228,7 +260,7 @@ func (a *App) stageUntracked(p *project, change core.GitChange) {
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		err := kernel.GitStage(ctx, root, change.StagingPaths())
 		return func(a *App) {
-			a.loadGit(p)
+			a.reloadGit(p)
 			if err != nil {
 				a.reviewFailed("git_stage", err)
 				return
@@ -287,13 +319,18 @@ func (a *App) runRollback(p *project) {
 	if r.console {
 		a.showGitConsole(itemCommit)
 	}
-	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+	snapshot, rolled := a.prepareHistorySnapshot(p), changedHistoryPaths(p.root, root, changes)
+	a.backgroundHostWrite(p, reviewTimeout, func(ctx context.Context) func(*App) {
+		snapshot.take(ctx, "beforeVcsRollback", rolled, nil)
 		steps, err := kernel.GitRollbackPrepare(ctx, root, changes, deleteAdded)
 		for i := 0; err == nil && i < len(steps); i++ {
 			err = kernel.GitRunRollbackStep(ctx, root, steps[i])
 		}
 		return func(a *App) {
 			p.review.rollback = rollbackState{}
+			if err == nil && p.ownCheckoutRoot(root) {
+				p.lists.discardSelection(changes)
+			}
 			a.checkoutWritten(p, root)
 			a.reloadDiffs(p, root)
 			if err != nil {

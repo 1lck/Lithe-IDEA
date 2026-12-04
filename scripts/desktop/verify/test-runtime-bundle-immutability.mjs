@@ -5,6 +5,28 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
 
+// The workflows the script requires to keep an installed-package test.
+const installedPackageWorkflows = [
+  ["desktop/internal/workbench/remote_devcontainer_form_test.go", "TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged"],
+  ["desktop/internal/remoteserver/remoteserver_test.go", "TestResolveLeavesTheInstalledPackageUnchanged"],
+  ["desktop/internal/remoteplaceholder/remoteplaceholder_test.go", "TestEnsureLeavesTheInstalledPackageUnchanged"],
+  ["desktop/internal/idehelp/idehelp_test.go", "TestInstallLeavesTheInstalledPackageUnchanged"],
+  ["desktop/internal/localshell/conpty/conpty_test.go", "TestInstallLeavesTheInstalledPackageUnchanged"],
+  ["desktop/internal/pluginpkg/install_test.go", "TestInstallLeavesTheInstalledPackageUnchanged"],
+  ["desktop/internal/marketplace/delta_test.go", "TestMarketplaceDeltaLeavesInstalledPackageUnchanged"],
+  ["desktop/internal/marketplace/icon_cache_test.go", "TestIconCacheLeavesInstalledPackageUnchanged"],
+  ["desktop/internal/plugininstall/pending_test.go", "TestStageUpdateLeavesInstalledPackageUnchanged"],
+  ["desktop/internal/pluginservice/package_lifecycle_test.go", "TestUninstallWaitsForPackagePublicationInAnotherProcess"],
+  ["desktop/internal/workbench/editor_preferences_publication_test.go", "TestEditorPreferencesLeavesInstalledPackageUnchanged"],
+  ["desktop/internal/workbench/file_type_mappings_test.go", "TestFileTypeMappingsStayOutsideInstalledPackage"],
+  ["desktop/internal/workbench/welcome_recent_test.go", "TestRecentProjectsLeaveInstalledPackageUnchanged"],
+  ["desktop/internal/workbench/ai_window_test.go", "TestAgentLibraryLeavesInstalledPackageUnchanged"],
+];
+
+function workflowTest(name, body = "\tif !installedpackagetest.Run(t) {\n\t\treturn\n\t}\n") {
+  return `package sample\n\nfunc ${name}(t *testing.T) {\n${body}}\n`;
+}
+
 function fixture(t) {
   const root = mkdtempSync(resolve(tmpdir(), "lithe-bundle-check-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -23,7 +45,8 @@ function fixture(t) {
     mkdirSync(resolve(file, ".."), { recursive: true });
     writeFileSync(file, content);
   };
-  const run = () => spawnSync("zsh", [resolve(root, script)], { cwd: root, encoding: "utf8", timeout: 5000 });
+  for (const [name, testName] of installedPackageWorkflows) write(name, workflowTest(testName));
+  const run = () => spawnSync("zsh", [script], { cwd: root, encoding: "utf8", timeout: 5000 });
   return { root, write, run };
 }
 
@@ -54,11 +77,20 @@ test("ignores test-only executable lookups but rejects missing desktop sources",
   assert.notEqual(f.run().status, 0);
 });
 
-test("retains legacy macOS and Windows write checks when those sources exist", { timeout: 15000 }, (t) => {
+test("requires each listed workflow to keep its installed-package test", { timeout: 15000 }, (t) => {
   const f = fixture(t);
-  f.write("macos/Sources/bad.swift", "Bundle.main.resourceURL.write(data)\n");
+  const [file, name] = installedPackageWorkflows[0];
+  // The call sits in another function, so the listed test no longer runs through the copy.
+  f.write(file, `${workflowTest(name, "")}\nfunc other(t *testing.T) { installedpackagetest.Run(t) }\n`);
+  let result = f.run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, new RegExp(`must keep ${name}`));
+  f.write(file, workflowTest(`${name}Renamed`));
   assert.notEqual(f.run().status, 0);
-  f.write("macos/Sources/bad.swift", "Bundle.main.resourceURL\n");
-  f.write("windows/tauri/src-tauri/src/bad.rs", "resource_dir().write(data);\n");
-  assert.notEqual(f.run().status, 0);
+  rmSync(resolve(f.root, file));
+  result = f.run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, new RegExp(`must keep ${name}`));
+  f.write(file, workflowTest(name));
+  assert.equal(f.run().status, 0);
 });

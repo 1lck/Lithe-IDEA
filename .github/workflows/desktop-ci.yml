@@ -18,6 +18,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  # Use the release Core in CI too: Lithe-IDEA tests Go code against a pinned Core revision,
+  # so sharing the ~13 MiB staged release Core across CI, AutoBuild and Release eliminates the
+  # 700+ MiB debug staticlib, speeds up cgo linking, and pre-warms release caches for free.
+  LITHE_DESKTOP_CORE_PROFILE: release
+  CARGO_INCREMENTAL: 0
+
 jobs:
   pins:
     name: Verify pins
@@ -69,11 +76,17 @@ jobs:
         run: |
           bash -n scripts/desktop/check.sh
           bash -n scripts/desktop/build-desktop-core.sh
+          bash -n scripts/desktop/build-remote-server.sh
           bash -n scripts/desktop/desktop-go.sh
           bash -n scripts/desktop/package-desktop.sh
+          bash -n scripts/desktop/generate-file-associations.sh
+          bash -n scripts/desktop/build-viva-tool.sh
           bash -n scripts/desktop/perf/editor-bench.sh
+          bash -n scripts/desktop/perf/workbench-bench.sh
+          bash -n scripts/desktop/perf/perf-bench-lib.sh
           bash -n scripts/ci/desktop-release/package-release.sh
           bash -n scripts/ci/desktop-release/resolve-release-version.sh
+          bash -n scripts/ci/desktop-release/publish-update-feed.sh
           bash -n scripts/ci/desktop-autobuild/package-autobuild.sh
           bash -n scripts/ci/desktop-autobuild/publish-autobuild.sh
           zsh -n scripts/desktop/generate-desktop-icons.sh
@@ -84,11 +97,17 @@ jobs:
           shellcheck -S warning \
             scripts/desktop/check.sh \
             scripts/desktop/build-desktop-core.sh \
+            scripts/desktop/build-remote-server.sh \
             scripts/desktop/desktop-go.sh \
             scripts/desktop/package-desktop.sh \
+            scripts/desktop/generate-file-associations.sh \
+            scripts/desktop/build-viva-tool.sh \
             scripts/desktop/perf/editor-bench.sh \
+            scripts/desktop/perf/workbench-bench.sh \
+            scripts/desktop/perf/perf-bench-lib.sh \
             scripts/ci/desktop-release/package-release.sh \
             scripts/ci/desktop-release/resolve-release-version.sh \
+            scripts/ci/desktop-release/publish-update-feed.sh \
             scripts/ci/desktop-autobuild/package-autobuild.sh \
             scripts/ci/desktop-autobuild/publish-autobuild.sh
 
@@ -121,14 +140,19 @@ jobs:
           node --test \
             scripts/release/notes/test-validate-stable-release-notes.mjs \
             scripts/desktop/package-desktop.test.mjs \
+            scripts/desktop/trim-go-build-cache.test.mjs \
+            scripts/desktop/verify/verify-remote-server-artifacts.test.mjs \
             scripts/desktop/perf/editor-perf-report.test.mjs \
             scripts/ci/cancel-closed-pr-runs/cancel-closed-pr-runs.test.mjs \
-            scripts/ci/desktop-ci/verify-ci-gate.test.mjs
-          node --test --test-concurrency=1 scripts/ci/desktop-autobuild/package-autobuild.test.mjs scripts/ci/common/desktop-packages.test.mjs scripts/ci/desktop-release/package-release.test.mjs scripts/ci/desktop-release/resolve-release-version.test.mjs
+            scripts/ci/desktop-ci/verify-ci-gate.test.mjs \
+            scripts/install/linux.test.mjs
+          node --test --test-concurrency=1 scripts/ci/desktop-autobuild/package-autobuild.test.mjs scripts/ci/common/desktop-packages.test.mjs scripts/ci/desktop-release/package-release.test.mjs scripts/ci/desktop-release/resolve-release-version.test.mjs scripts/ci/desktop-release/publish-update-feed.test.mjs
 
   linux-test:
     name: Vet and test on Linux
-    runs-on: ubuntu-latest
+    # The image Desktop Release and AutoBuild package Linux amd64 on (glibc 2.35). The Core and the
+    # Go build cache this job saves on main are then the ones those workflows restore.
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
 
     steps:
@@ -145,34 +169,269 @@ jobs:
         id: rust
         uses: dtolnay/rust-toolchain@1.100.0
 
+      - name: Resolve pinned Core revision
+        id: core-pin
+        uses: ./.github/actions/resolve-desktop-core-pin
+
+      - name: Restore staged release Core
+        id: core-stage
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release
+          key: desktop-core-staged-x86_64-unknown-linux-gnu-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
+
       - name: Restore the core build
-        uses: actions/cache@v6
+        id: core-build
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             .artifacts/desktop/lithe-core-rust
-          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-x86_64-unknown-linux-gnu-debug-${{ hashFiles('scripts/desktop/build-desktop-core.sh') }}
+          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-x86_64-unknown-linux-gnu-${{ steps.core-pin.outputs.revision }}
           restore-keys: |
-            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-x86_64-unknown-linux-gnu-debug-
+            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-x86_64-unknown-linux-gnu-
+
+      - name: Ensure Core fixtures checkout
+        run: ./scripts/desktop/build-desktop-core.sh --checkout-only > /dev/null
+
+      - name: Stage release Core
+        run: ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+
+      # Save the staged Core as soon as it is built: a plain actions/cache saves only when the whole
+      # job succeeds, and a failing test must not throw away the Core that Desktop Release and
+      # AutoBuild restore for the pinned revision.
+      - name: Save staged release Core
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release
+          key: ${{ steps.core-stage.outputs.cache-primary-key }}
+
+      # The Cargo build lets the next Core revision rebuild only what changed. Only main keeps it: a
+      # pull request's later runs already restore the staged Core saved above, and a ~300 MB build
+      # directory per pull request would evict the caches main and releases read.
+      - name: Save the core build
+        if: github.event_name != 'pull_request' && steps.core-build.outcome == 'success' && steps.core-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            .artifacts/desktop/lithe-core-rust
+          key: ${{ steps.core-build.outputs.cache-primary-key }}
 
       - name: Verify Core cgo cache invalidation
         run: |
           mkdir -p .artifacts/test-stability
           node --test --test-reporter=junit --test-reporter-destination=.artifacts/test-stability/core-cache.junit.xml scripts/desktop/desktop-core-cache.test.mjs
 
+      - name: Install CJK fonts for visual evidence
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-match 'sans-serif:lang=zh-cn'
+
+      - name: Capture plugin workflow surfaces
+        id: plugin-workflow-visual
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/plugin-workflow-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench ./internal/settingswindow \
+            -run '^(TestVisualPluginWorkflow|TestVisualAgentPermissions|TestVisualNativeTestRunner)$' -count=1 -timeout=90s
+
+      - name: Upload plugin workflow screenshots
+        if: ${{ !cancelled() && steps.plugin-workflow-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-workflow-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/plugin-workflow-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Vet and test
         run: ./scripts/desktop/check.sh
 
-      - name: Upload native cache regression report
+      - name: Run command test discovery headless
+        id: build-command-discovery-visual
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/build-command-discovery-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -v -tags 'vivahead lithevisual' ./internal/workbench \
+            -run '^TestVisualBuildCommandDiscovery$' -count=1 -timeout=120s
+
+      - name: Upload command test discovery screenshots
+        if: ${{ !cancelled() && steps.build-command-discovery-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-command-discovery-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/build-command-discovery-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Run LSP editor headless tests
+        id: lsp-visual
+        # Capture evidence even when an unrelated test in the full suite fails.
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/lsp-editor-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -v -tags 'vivahead lithevisual' ./internal/workbench \
+            -run '^(TestLSP|TestCompletionPopup|TestVisual(LSPActions|CompletionPopup|HoverContentsContract)$)' -count=1 -timeout=120s
+
+      - name: Upload LSP editor screenshots
+        if: ${{ !cancelled() && steps.lsp-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lsp-editor-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/lsp-editor-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Capture Git graph screenshots
+        id: git-graph-visual
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/git-graph-visual
+        run: |
+          node .agents/skills/write-stable-tests/scripts/run-go-tests-with-timing.mjs \
+            --report .artifacts/test-stability/git-graph-visual.json --max-ms 15000 --suite-timeout-ms 240000 -- \
+            ./scripts/desktop/desktop-go.sh test -json -tags 'vivahead lithevisual' ./internal/workbench \
+            -run '^TestVisualGitGraph' -count=1 -timeout=120s
+          test -s "$LITHE_VISUAL_OUTPUT_DIR/git-log-path-hover-dark-1.25x.png"
+          test -s "$LITHE_VISUAL_OUTPUT_DIR/git-log-path-hover-fixture-dark-1.25x.png"
+
+      - name: Upload Git graph screenshots
+        if: ${{ !cancelled() && steps.git-graph-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: git-graph-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/git-graph-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Capture search screenshots
+        id: search-visual
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/search-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench ./internal/settingswindow \
+            -run '^TestVisualSearch(Results|Preferences|FirstLineLanguage)$' -count=1 -timeout=120s
+
+      - name: Upload search screenshots
+        if: ${{ !cancelled() && steps.search-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: search-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/search-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Capture toolchain provider settings
+        id: toolchain-provider-visual
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/toolchain-provider-visual
+        run: |
+          for language in en zh-Hans; do
+            LITHE_VISUAL_LANGUAGE="$language" LITHE_VISUAL_OUTPUT_DIR="$LITHE_VISUAL_OUTPUT_DIR/$language" \
+              ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow \
+                -run '^TestVisualSettings$/^m51-toolchain-provider-installation' -count=1 -timeout=120s
+          done
+
+      - name: Upload toolchain provider settings screenshots
+        if: ${{ !cancelled() && steps.toolchain-provider-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: toolchain-provider-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/toolchain-provider-visual/**/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Capture project tree focus regression
+        id: project-tree-visual
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/project-tree-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench \
+            -run '^TestVisualProjectTree(MissingFile|LargeDirectory|CoreRenameRefusal)$' -count=1 -timeout=120s
+
+      - name: Upload project tree screenshots
+        if: ${{ !cancelled() && steps.project-tree-visual.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: project-tree-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/project-tree-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Capture run performance screenshots
+        id: run-performance-visual
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/run-performance-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench \
+            -run '^TestVisualRunConsoleWrap$' -count=1 -timeout=120s
+
+      - name: Upload run performance screenshots
+        if: ${{ !cancelled() && steps.run-performance-visual.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: run-performance-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/run-performance-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Capture new project field descriptions
+        id: new-project-visual
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/new-project-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench \
+            -run '^TestVisualNewProjectFieldDescriptions$' -count=1 -timeout=120s
+
+      - name: Upload new project screenshots
+        if: ${{ !cancelled() && steps.new-project-visual.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: new-project-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/new-project-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload native verification reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: core-cache-${{ runner.os }}-${{ runner.arch }}
-          path: .artifacts/test-stability/core-cache.junit.xml
+          path: .artifacts/test-stability/
           if-no-files-found: warn
           retention-days: 14
+
+  # Builds the remote workspace server for linux amd64 and arm64 in one job, then smoke tests
+  # each on a runner of its own architecture. Desktop Release and Desktop AutoBuild call the same
+  # workflow and embed the artifact it uploads.
+  remote-server:
+    name: Remote server
+    uses: ./.github/workflows/desktop-remote-server.yml
 
   macos:
     name: Vet and test on macOS
@@ -196,19 +455,60 @@ jobs:
         id: rust
         uses: dtolnay/rust-toolchain@1.100.0
 
-      - name: Restore the core build
-        uses: actions/cache@v6
+      - name: Resolve pinned Core revision
+        id: core-pin
+        uses: ./.github/actions/resolve-desktop-core-pin
+
+      - name: Restore staged release Core
+        id: core-stage
+        uses: actions/cache/restore@v6
         with:
-          # The pinned revision lives in build-desktop-core.sh, so its hash keys the checkout and
-          # target directory; cargo rebuilds whatever a different toolchain invalidates.
+          path: .artifacts/desktop/lithe-core/aarch64-apple-darwin/release
+          key: desktop-core-staged-aarch64-apple-darwin-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
+
+      - name: Restore the core build
+        id: core-build
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             .artifacts/desktop/lithe-core-rust
-          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-debug-${{ hashFiles('scripts/desktop/build-desktop-core.sh') }}
+          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-release-aarch64-apple-darwin-${{ steps.core-pin.outputs.revision }}
           restore-keys: |
-            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-debug-
+            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-release-aarch64-apple-darwin-
+
+      - name: Ensure Core fixtures checkout
+        run: ./scripts/desktop/build-desktop-core.sh --checkout-only > /dev/null
+
+      - name: Stage release Core
+        run: ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+
+      # Save the staged Core as soon as it is built: a plain actions/cache saves only when the whole
+      # job succeeds, and a failing test must not throw away the Core that Desktop Release and
+      # AutoBuild restore for the pinned revision.
+      - name: Save staged release Core
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .artifacts/desktop/lithe-core/aarch64-apple-darwin/release
+          key: ${{ steps.core-stage.outputs.cache-primary-key }}
+
+      # The Cargo build lets the next Core revision rebuild only what changed. Only main keeps it: a
+      # pull request's later runs already restore the staged Core saved above, and a ~300 MB build
+      # directory per pull request would evict the caches main and releases read.
+      - name: Save the core build
+        if: github.event_name != 'pull_request' && steps.core-build.outcome == 'success' && steps.core-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            .artifacts/desktop/lithe-core-rust
+          key: ${{ steps.core-build.outputs.cache-primary-key }}
 
       - name: Verify Core cgo cache invalidation
         run: |
@@ -218,12 +518,43 @@ jobs:
       - name: Vet and test
         run: ./scripts/desktop/check.sh
 
-      - name: Upload native cache regression report
+      - name: Capture native settings and diagnostic screenshots
+        id: native-settings-visual
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/native-settings-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow ./internal/workbench -run '^(TestVisualNativeSettingsForm|TestVisualDiagnosticUnderline|TestVisualUpdatesPage|TestVisualUpdateDialog)$' -count=1 -timeout=120s
+          test_bash="$BASH"
+          if command -v cygpath >/dev/null 2>&1; then
+            test_bash="$(cygpath -w "$BASH")"
+            case "$test_bash" in
+              *.[Ee][Xx][Ee]) ;;
+              *) test_bash="$test_bash.exe" ;;
+            esac
+          fi
+          for language in en zh-Hans; do
+            LITHE_VISUAL_LANGUAGE="$language" LITHE_VISUAL_OUTPUT_DIR="$LITHE_VISUAL_OUTPUT_DIR/$language" \
+              node .agents/skills/write-stable-tests/scripts/run-go-tests-with-timing.mjs \
+                --report ".artifacts/test-stability/global-sdk-$language.json" --suite-timeout-ms 240000 -- \
+                "$test_bash" scripts/desktop/desktop-go.sh test -json -tags 'vivahead lithevisual' ./internal/settingswindow \
+                -run '^TestVisualSettings$/33-settings-toolchains' -count=1 -timeout=120s
+          done
+
+      - name: Upload native settings visual evidence
+        if: ${{ !cancelled() && steps.native-settings-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-settings-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/native-settings-visual/**/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload native verification reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: core-cache-${{ runner.os }}-${{ runner.arch }}
-          path: .artifacts/test-stability/core-cache.junit.xml
+          path: .artifacts/test-stability/
           if-no-files-found: warn
           retention-days: 14
 
@@ -253,32 +584,69 @@ jobs:
           targets: x86_64-pc-windows-gnu
 
       - name: Ensure MinGW-w64
-        run: |
-          if ! command -v gcc >/dev/null 2>&1; then
-            choco install mingw -y
-            gcc_path="$(find /c/ProgramData/chocolatey/lib/mingw /c/tools/mingw64 /c/mingw64 \
-              -type f -name gcc.exe -print -quit 2>/dev/null || true)"
-            if [[ -z "$gcc_path" ]]; then
-              printf '%s\n' 'MinGW-w64 installation did not provide gcc.exe.' >&2
-              exit 1
-            fi
-            mingw_bin="$(dirname "$gcc_path")"
-            export PATH="$mingw_bin:$PATH"
-            printf '%s\n' "$(cygpath -m "$mingw_bin")" >> "$GITHUB_PATH"
-          fi
-          gcc --version
+        uses: ./.github/actions/setup-desktop-windows-build-tools
+        with:
+          nsis: 'false'
+
+      - name: Resolve pinned Core revision
+        id: core-pin
+        uses: ./.github/actions/resolve-desktop-core-pin
+
+      # enableCrossOsArchive shares this cache with Desktop Release and AutoBuild, which cross-build
+      # the same staged Core on Linux. Either build is a Windows static library plus lithe-mcp.exe
+      # with the same identity.txt, and the Windows packaging job links it with this runner's MinGW.
+      - name: Restore staged release Core
+        id: core-stage
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release
+          key: desktop-core-staged-x86_64-pc-windows-gnu-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
+          enableCrossOsArchive: true
 
       - name: Restore the core build
-        uses: actions/cache@v6
+        id: core-build
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             .artifacts/desktop/lithe-core-rust
-          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-x86_64-pc-windows-gnu-debug-${{ hashFiles('scripts/desktop/build-desktop-core.sh') }}
+          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-release-x86_64-pc-windows-gnu-${{ steps.core-pin.outputs.revision }}
           restore-keys: |
-            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-x86_64-pc-windows-gnu-debug-
+            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-release-x86_64-pc-windows-gnu-
+
+      - name: Ensure Core fixtures checkout
+        run: ./scripts/desktop/build-desktop-core.sh --checkout-only > /dev/null
+
+      - name: Stage release Core
+        run: ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+
+      # Save the staged Core as soon as it is built: a plain actions/cache saves only when the whole
+      # job succeeds, and a failing test must not throw away the Core that Desktop Release and
+      # AutoBuild restore for the pinned revision.
+      - name: Save staged release Core
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release
+          key: ${{ steps.core-stage.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
+
+      # The Cargo build lets the next Core revision rebuild only what changed. Only main keeps it: a
+      # pull request's later runs already restore the staged Core saved above, and a ~300 MB build
+      # directory per pull request would evict the caches main and releases read.
+      - name: Save the core build
+        if: github.event_name != 'pull_request' && steps.core-build.outcome == 'success' && steps.core-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            .artifacts/desktop/lithe-core-rust
+          key: ${{ steps.core-build.outputs.cache-primary-key }}
 
       - name: Verify Core cgo cache invalidation
         run: |
@@ -288,18 +656,49 @@ jobs:
       - name: Vet and test
         run: ./scripts/desktop/check.sh
 
-      - name: Upload native cache regression report
+      - name: Capture native settings and diagnostic screenshots
+        id: native-settings-visual
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/native-settings-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow ./internal/workbench -run '^(TestVisualNativeSettingsForm|TestVisualDiagnosticUnderline|TestVisualUpdatesPage|TestVisualUpdateDialog)$' -count=1 -timeout=120s
+          test_bash="$BASH"
+          if command -v cygpath >/dev/null 2>&1; then
+            test_bash="$(cygpath -w "$BASH")"
+            case "$test_bash" in
+              *.[Ee][Xx][Ee]) ;;
+              *) test_bash="$test_bash.exe" ;;
+            esac
+          fi
+          for language in en zh-Hans; do
+            LITHE_VISUAL_LANGUAGE="$language" LITHE_VISUAL_OUTPUT_DIR="$LITHE_VISUAL_OUTPUT_DIR/$language" \
+              node .agents/skills/write-stable-tests/scripts/run-go-tests-with-timing.mjs \
+                --report ".artifacts/test-stability/global-sdk-$language.json" --suite-timeout-ms 240000 -- \
+                "$test_bash" scripts/desktop/desktop-go.sh test -json -tags 'vivahead lithevisual' ./internal/settingswindow \
+                -run '^TestVisualSettings$/33-settings-toolchains' -count=1 -timeout=120s
+          done
+
+      - name: Upload native settings visual evidence
+        if: ${{ !cancelled() && steps.native-settings-visual.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-settings-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/native-settings-visual/**/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload native verification reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: core-cache-${{ runner.os }}-${{ runner.arch }}
-          path: .artifacts/test-stability/core-cache.junit.xml
+          path: .artifacts/test-stability/
           if-no-files-found: warn
           retention-days: 14
 
   gate:
     name: Desktop CI gate
-    needs: [pins, linux, linux-test, macos, windows]
+    needs: [pins, linux, linux-test, remote-server, macos, windows]
     # Aggregate failures as well as successes; missing dependencies fail closed.
     if: always()
     runs-on: ubuntu-latest

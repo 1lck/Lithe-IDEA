@@ -18,6 +18,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/winpath"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -48,13 +49,24 @@ var (
 
 // document is a file open in a tab of the editor area.
 type document struct {
+	// Each replacement cancels diagnostic geometry still being prepared.
+	markerCancel      context.CancelFunc
+	markerGeneration  uint64
 	find              editorFind
 	scratch           bool
 	recoveredConflict bool
 	recoveryTimer     *time.Timer
 	autoSaveTimer     *time.Timer
+	inlay             documentInlayHints
+	lastArea          gfx.Rect
+	codeActionGutter  codeActionGutterState
 	// folds is the document's code folding requests (folding.go).
 	folds documentFolds
+	// docComments is the document's native rendered doc-comment state (doc_comments.go).
+	docComments documentDocComments
+	// gutterMenu is the secondary press on the gutter whose menu the editor menu shows, or nil
+	// for the editor's own menu (editor_menu.go).
+	gutterMenu *gutterMenuPress
 	// serverLinks are the links the language server reported for the text, and pluginLinks the
 	// plugin providers' (document_links.go); both are shown together.
 	serverLinks documentServerLinks
@@ -67,8 +79,18 @@ type document struct {
 	// title, and languageID the editor language a language server is selected
 	// by.
 	path, name string
-	languageID string
-	view       *editorview.View
+	// previewKind explicitly enables safe read-only plugin content previews.
+	previewKind string
+	languageID  string
+	// grammar is the syntax selected on open, including any bundled fallback.
+	// Views of this document share it for the lifetime of the open document.
+	grammar *syntax.Syntax
+	view    *editorview.View
+	// lens is a second view of the text that the user last typed or clicked in: the editable
+	// preview of the Problems tool window (source_preview.go). The language features follow its
+	// caret while it is set, so completion, hover and the rest work there as in the editor; nil
+	// when the document's own editor was the last to take a key or a press.
+	lens *editorview.View
 	// conflict is the notice shown while the file changed on disk under unsaved edits.
 	conflict conflictBanner
 	// sync is the document's state in its language-server session.
@@ -82,8 +104,14 @@ type document struct {
 	linkedAutoSaveOff bool
 	// autoSave counts the edits that scheduled an auto-save; a timer saves only when no
 	// later edit came.
-	autoSave           uint64
-	closeWaiters       []func(bool)
+	autoSave     uint64
+	closeWaiters []func(bool)
+	// saveWaiters are plugin saves waiting for the write in flight and any after it; each
+	// learns why a save failed (pluginfilechanges.go).
+	saveWaiters []func(error)
+	// pluginSaver is the plugin whose documents/save asked for the latest plugin write; local
+	// history names it as the one who saved.
+	pluginSaver        string
 	checkWaiters       []func(bool)
 	checkFailed        bool
 	savedRevision      int
@@ -122,10 +150,14 @@ type document struct {
 	// watched, saved or synchronized with a language server, and the host keeps no
 	// copy once it closes.
 	virtual bool
+	// hostOutside marks a remote workspace's file outside its host folder, which opens
+	// read-only and stays so (remote_host_files.go, S25).
+	hostOutside bool
 	// encoding is the id of the text encoding the file is read and written in; "" is plain
 	// UTF-8. hasBOM says a byte order mark leads the file. diskBytes are the bytes the file
 	// held when it was last read or written, kept only for a document whose bytes differ from
-	// its text (see encoding.go); encodingChanged says the user chose another encoding to save
+	// its text (see encoding.go); a large document keeps their length and hash there instead
+	// (large_document_encoding.go). encodingChanged says the user chose another encoding to save
 	// in, which makes an unedited document worth saving.
 	encoding        string
 	hasBOM          bool
@@ -143,6 +175,12 @@ type document struct {
 	// the ID the view reports them with.
 	links       []pluginservice.EditorLink
 	actionTimer *time.Timer
+	// actionRetries counts the collections retried after a timeout since the last trigger
+	// (editor_actions.go); it bounds how long a busy server is asked again.
+	actionRetries int
+	// actionsTimedOut says the last collection timed out while no editor group showed the
+	// document, so it was not retried; selecting the document collects it again.
+	actionsTimedOut bool
 	// actionAnnotated says the line annotations show code lens titles, so clearing them is needed.
 	actionAnnotated bool
 	// actionPanel holds the lanes of the action icons and the lane menu a press opened.
@@ -154,6 +192,10 @@ type document struct {
 	conflictBytes []byte
 	// used is when the document was last shown, on documentSet.clock (tab_limit.go).
 	used uint64
+	// large marks a file over the budget of the whole-file path, which is read, saved and
+	// checked a part at a time and keeps only the features that cost the same whatever the
+	// size of the text (large_documents.go).
+	large bool
 }
 
 func (d *document) dirty() bool { return d.view.Dirty() || d.recreateMissing || d.encodingChanged }
@@ -189,6 +231,9 @@ type documentSet struct {
 	group    string
 	watches  map[string]*documentWatch
 	checking int
+	// hostWrites follows the operations of Lithe that write the open files on disk, so local
+	// history names who caused a reload (document_host_writes.go).
+	hostWrites documentHostWrites
 }
 
 // find is the document with id, and nil when there is none.
@@ -250,11 +295,25 @@ func (a *App) syntaxRegistry() *syntax.Registry {
 // group. The file is read and its language's grammar loaded away from the window thread; a
 // file that cannot be read, is binary or is too large is not opened and the banner says why.
 func (a *App) openFile(p *project, path string) {
+	if path == "" {
+		return
+	}
+	path = filepath.Clean(path)
 	if d := p.docs.byPath(path); d != nil {
 		a.selectDocument(p, d.id)
 		return
 	}
-	if kind, ok := viewerKindOf(path); ok {
+	if p.remote != nil {
+		// A remote workspace edits the files of its host folder and shows other host files
+		// read-only (remote_host_files.go); the viewers still read this computer's files.
+		if _, ok := remoteplaceholder.HostPath(p.root, p.remote.binding.RemoteRoot(), path); !ok && a.refuseRemote(p, "open_file") {
+			return
+		}
+		if _, ok := viewerKindOf(path); ok && a.refuseRemote(p, "open_viewer") {
+			return
+		}
+	}
+	if kind, ok := viewerKindOf(path); ok && !p.standalone {
 		a.openViewer(p, path, kind)
 		return
 	}
@@ -268,8 +327,13 @@ func (a *App) openFile(p *project, path string) {
 	registry := a.syntaxRegistry()
 	name := filepath.Base(path)
 	kernel, _ := a.kernel.(editorKernel)
+	budget := int64(a.searchPreferences.MaxFileBytes)
+	bytesOf := a.documentBytesOf(p)
+	remote := p.remote != nil
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		read, err := readDocumentEncoded(ctx, kernel, path)
+		// A host file is read over the session (remote_documents.go); decoding, recovery and the
+		// language are payload-only Core commands, so they need no connection.
+		read, err := readDocumentEncodedLimit(ctx, kernel, bytesOf, path, budget)
 		restored := a.prepareRecoveredDocument(ctx, p, path, read.text, err)
 		if restored.found && restored.missing {
 			err = nil
@@ -278,7 +342,22 @@ func (a *App) openFile(p *project, path string) {
 		var content editorview.Content
 		var grammar *syntax.Syntax
 		languageID := ""
-		if err == nil {
+		large := false
+		if errors.Is(err, errTooLarge) && !remote {
+			// A file over the budget is read a part at a time instead (large_documents.go). A
+			// host file is not: Core reads no more of one in a request.
+			var opened largeRead
+			opened, err = openLargeDocument(ctx, kernel, path, largeDocumentMaxBytes)
+			content, large = opened.content, err == nil
+			read.encoding, read.hasBOM, read.disk = opened.encoding, opened.hasBOM, opened.disk
+		}
+		switch {
+		case err != nil:
+		case large:
+			// A large document has a grammar to colour it but no language: nothing that
+			// follows the language of a file is asked to read all of it.
+			_, grammar = a.resolveDocumentLanguage(ctx, registry, path, content.Snapshot())
+		default:
 			// The rope and the measure of the lines take time in proportion to the file, so
 			// they are made here and the window thread only shows them.
 			if restored.found {
@@ -286,18 +365,20 @@ func (a *App) openFile(p *project, path string) {
 			} else {
 				content = editorview.Prepare(data)
 			}
-			grammar = registry.SyntaxForPath(path)
-			if language, ok := registry.ForPath(path); ok {
-				languageID = language.ID
+			snapshot := content.Snapshot()
+			if restored.found {
+				snapshot = restored.prepared.Snapshot()
 			}
+			languageID, grammar = a.resolveDocumentLanguage(ctx, registry, path, snapshot)
 		}
 		return func(a *App) {
 			delete(p.docs.opening, path)
 			location := p.docs.locations[path]
 			delete(p.docs.locations, path)
 			defer a.openFinished(p, path, err)
-			if errors.Is(err, errNotText) {
-				// A binary file opens in the hex viewer rather than not at all.
+			if errors.Is(err, errNotText) && !p.standalone && !remote {
+				// A binary file opens in the hex viewer rather than not at all. The viewer reads
+				// this computer's files, so a remote workspace says the file is not text instead.
 				a.openViewer(p, path, viewerHex)
 				return
 			}
@@ -310,15 +391,19 @@ func (a *App) openFile(p *project, path string) {
 				// The kernel opens the file there only while the layout shows the group.
 				p.docs.group = g
 			}
-			a.placeDocument(p, path, name, content, grammar, languageID)
+			a.placeDocumentOf(p, path, name, content, grammar, languageID, documentKind{large: large})
 			if d := p.docs.byPath(path); d != nil {
 				d.encoding, d.hasBOM, d.diskBytes = read.encoding, read.hasBOM, read.disk
 				a.applyRecoveredDocument(p, d, restored)
+				if large {
+					a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.editor.largeDocumentOpened", map[string]string{"name": name}))
+				}
 			}
 			// A plugin that serves this language starts its server the first time a
 			// file of it is opened, not when the project opens: a workspace of Go
-			// files must not pay for a Java server.
-			if languageID != "" {
+			// files must not pay for a Java server. A remote workspace runs none on this
+			// computer, which would read the placeholder.
+			if languageID != "" && !remote {
 				a.startPluginServer(languageID)
 			}
 			if d := p.docs.byPath(path); d != nil {
@@ -337,6 +422,7 @@ func (a *App) openFileAt(p *project, path string, line int) {
 	if path == "" {
 		return
 	}
+	path = filepath.Clean(path)
 	if d := p.docs.byPath(path); d != nil {
 		a.selectDocument(p, d.id)
 		if line > 0 {
@@ -358,6 +444,7 @@ func (a *App) openFileAtPosition(p *project, path string, line, column int) {
 	if path == "" {
 		return
 	}
+	path = filepath.Clean(path)
 	a.recordNavigationJump(p, path, line, column)
 	if d := p.docs.byPath(path); d != nil {
 		a.selectDocument(p, d.id)
@@ -374,7 +461,13 @@ func (a *App) openFileAtPosition(p *project, path string, line, column int) {
 // readDocument reads an editor file and asks Core to classify its complete
 // contents, refusing binary controls or bytes that cannot be edited as UTF-8.
 func readDocument(path string) ([]byte, error) {
-	data, err := documentio.ReadFile(path)
+	return classifiedDocument(documentio.ReadFile(path))
+}
+
+// classifiedDocument is data, the complete contents of a file read with err, when Core
+// classifies it as editor text: binary controls and bytes that cannot be edited as UTF-8 are
+// refused.
+func classifiedDocument(data []byte, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -439,6 +532,12 @@ func documentOpenReason(err error) string {
 		return "not_regular"
 	case errors.Is(err, documentio.ErrSymbolicLink):
 		return "symbolic_link"
+	case errors.Is(err, errRemoteDisconnected):
+		return "remote_disconnected"
+	case errors.Is(err, errRemoteTimedOut):
+		return "remote_timed_out"
+	case errors.Is(err, errRemoteFileFailed):
+		return "remote_failed"
 	case errors.Is(err, fs.ErrNotExist):
 		return "not_found"
 	case errors.Is(err, fs.ErrPermission):
@@ -462,6 +561,9 @@ func (a *App) documentReason(err error) string {
 	case errors.Is(err, documentio.ErrSymbolicLink):
 		return i18n.Shared(a.language(), "document.fileAccess.openTheTargetFileDirectlySymbolicLinkEditingIsNotSupportedByThisFileAdapter")
 	}
+	if reason, ok := a.remoteDocumentReason(err); ok {
+		return reason
+	}
 	var pathErr *os.PathError
 	if errors.As(err, &pathErr) {
 		return pathErr.Err.Error()
@@ -477,6 +579,18 @@ func (a *App) placeDocument(p *project, path, name string, content editorview.Co
 // placeDocumentAs is placeDocument for a file or, with virtual, for the text a plugin
 // provided under a URI.
 func (a *App) placeDocumentAs(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, virtual bool) {
+	a.placeDocumentOf(p, path, name, content, grammar, languageID, documentKind{virtual: virtual})
+}
+
+// documentKind is what a document being placed is besides an ordinary file: the text a
+// plugin provided under a URI, or a large document (large_documents.go).
+type documentKind struct {
+	virtual, large bool
+}
+
+// placeDocumentOf is placeDocument for a document of kind.
+func (a *App) placeDocumentOf(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, kind documentKind) {
+	virtual := kind.virtual
 	if d := p.docs.byPath(path); d != nil {
 		a.selectDocument(p, d.id)
 		return
@@ -487,7 +601,7 @@ func (a *App) placeDocumentAs(p *project, path, name string, content editorview.
 		return
 	}
 	p.docs.next = id
-	d := &document{id: id, path: path, name: name, languageID: languageID, virtual: virtual}
+	d := &document{id: id, path: path, name: name, languageID: languageID, grammar: grammar, virtual: virtual, large: kind.large, hostOutside: !virtual && p.remoteOutsideDocument(path)}
 	d.view = editorview.New(editorview.Config{
 		Label:   name,
 		Content: content,
@@ -499,16 +613,20 @@ func (a *App) placeDocumentAs(p *project, path, name string, content editorview.
 			a.mirrorDocumentEdit(p, d, edit)
 		},
 	})
-	d.view.SetReadOnly(virtual)
+	d.view.SetReadOnly(virtual || d.hostOutside)
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
 	setupFolding(d)
+	a.setupDocComments(p, d)
 	d.breakpointText = d.view.TextSnapshot()
 	a.documentInput(p, d)
 	p.docs.list = append(p.docs.list, d)
 	a.refreshGitGutter(p, d)
 	a.refreshInlineBlame(p, d)
 	p.docs.group = group
-	if !virtual {
+	if !virtual && p.remote == nil {
+		// A remote document is checked when the host watch reports a change of its file
+		// (remote_watch.go), when it is saved, before it closes and after the connection opens
+		// again (remote_documents.go).
 		a.watchDocument(p, d)
 	}
 	a.focusDocument(id)
@@ -516,6 +634,7 @@ func (a *App) placeDocumentAs(p *project, path, name string, content editorview.
 	if !virtual {
 		a.startDocumentSync(p, d)
 		a.scheduleEditorActions(p, d)
+		a.scheduleColorDecorations(p, d, 0)
 	}
 	a.enforceTabLimit(p, d)
 	if !virtual {
@@ -554,6 +673,14 @@ func (a *App) selectDocument(p *project, id int) {
 	if a.semantics.documentID != 0 && a.semantics.documentID != id {
 		a.closePluginSemantics()
 	}
+	if d := a.semantics.symbolHighlights.key.document; d != nil && d.id != id {
+		a.clearSymbolHighlights()
+	}
+	for _, doc := range p.docs.list {
+		if doc.id != id {
+			a.clearEditorActionHover(doc)
+		}
+	}
 	if g.Selected != member && !a.reduceTerminals(p, p.terms.bench, core.ActivateEditor(g.ID, member)) {
 		return
 	}
@@ -561,7 +688,11 @@ func (a *App) selectDocument(p *project, id int) {
 	a.focusDocument(id)
 	p.touchDocument(id)
 	if d := p.docs.find(id); d != nil {
+		a.syncSymbolHighlights(p, d)
 		a.noteRecentFile(p, d, "opened")
+		if d.actionsTimedOut {
+			a.scheduleEditorActions(p, d)
+		}
 	}
 }
 
@@ -570,11 +701,37 @@ func (a *App) focusDocument(id int) { a.focus = focusTarget{doc: id} }
 
 // saveDocument serializes writes for a document. A repeated request is coalesced,
 // and close waiters resume only after the latest editor contents are persisted.
-func (a *App) saveDocument(p *project, id int) { a.saveDocumentMode(p, id, false) }
+func (a *App) saveDocument(p *project, id int) { a.saveDocumentMode(p, id, saveUser) }
 
-// saveDocumentMode is saveDocument for the user or, with auto, for auto-save, which never
-// overwrites a conflict, recreates a deleted file or asks about a hard link.
-func (a *App) saveDocumentMode(p *project, id int, auto bool) {
+// saveMode says who asked for a save.
+type saveMode int
+
+const (
+	// saveUser is the user's Save, which may ask how to write a hard-linked file.
+	saveUser saveMode = iota
+	// saveAuto is auto-save, which never overwrites a conflict, recreates a deleted file or
+	// asks about a hard link.
+	saveAuto
+	// savePlugin is a plugin's documents/save (pluginfilechanges.go). It never asks the user
+	// anything: its caller refused conflicts before, and a hard link fails it.
+	savePlugin
+)
+
+// saveActor is who local history says saved d in mode: the user, auto-save, or the plugin
+// that asked for it, or nil when that plugin is not known.
+func saveActor(d *document, mode saveMode) *core.HistoryActor {
+	switch mode {
+	case saveAuto:
+		return historyByAutoSave
+	case savePlugin:
+		return historyByPlugin(d.pluginSaver)
+	}
+	return historyByUser
+}
+
+// saveDocumentMode is saveDocument for whoever mode names.
+func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
+	auto := mode == saveAuto
 	d := p.docs.find(id)
 	if d == nil || d.virtual {
 		return
@@ -605,22 +762,83 @@ func (a *App) saveDocumentMode(p *project, id int, auto bool) {
 	if !d.dirty() {
 		return
 	}
-	data, text := d.view.Text()
-	expected := d.expectedDiskBytes()
-	before := append([]byte(nil), d.view.SavedBytes()...)
+	// A large document is written from its rope and compared with the disk as the file is
+	// read (large_documents.go); any other is written from a copy of its text.
+	large := d.large
+	text, saved := d.view.TextSnapshot(), d.view.SavedSnapshot()
+	var data, expected, before []byte
+	if !large {
+		data, _ = d.view.Text()
+		expected = d.expectedDiskBytes()
+		before = append([]byte(nil), d.view.SavedBytes()...)
+	}
 	path, name, revision := d.path, d.name, d.view.Revision()
+	// A large document that is not plain UTF-8 is encoded by Core as it is written, and its
+	// file is compared by its identity (large_document_encoding.go).
+	var encoded *encodedRope
+	var largeDisk *largeIdentity
+	if large {
+		largeDisk = largeIdentityOf(d.diskBytes)
+		if d.needsCodec() {
+			kernel, _ := a.kernel.(editorKernel)
+			encoded = &encodedRope{kernel: kernel, text: text, encoding: d.encodingID(), bom: d.hasBOM}
+		}
+	}
 	write := a.documentWriter
+	if len(data) > 16<<20 {
+		budget := int64(a.searchPreferences.MaximumFileBytes)
+		write = func(path string, data, expected []byte) error {
+			return documentio.WriteGuardedLimit(path, data, expected, budget)
+		}
+	}
 	writeLinked := a.documentLinkedWriter
 	create := a.documentCreator
 	missing := d.recreateMissing
 	consent := d.linkConsent
 	d.linkConsent = nil
 	d.saving = true
+	actor := saveActor(d, mode)
+	remote := a.remoteDocuments(p)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		var err error
 		bytesOut := data
-		if bytesOut, err = a.encodeForSave(ctx, d, data); err == nil {
+		if large {
+			var out documentio.Text = text
+			var held documentio.Baseline = saved
+			limit := int64(largeDocumentMaxBytes)
+			if largeDisk != nil {
+				held = largeDisk
+			}
+			if encoded != nil {
+				encoded.ctx = ctx
+				out = encoded
+				// The most the text can take, encoded.
+				limit = 2*limit + 4
+				switch {
+				case encoded.kernel == nil:
+					err = errors.New("encoding is not available")
+				case consent != nil && consent.Mode == documentio.HardLinkUpdateShared:
+					err = encoded.check()
+				}
+			}
 			switch {
+			case err != nil:
+			case missing:
+				err = documentio.WriteMissingText(path, out, limit)
+			default:
+				err = documentio.WriteGuardedText(path, out, held, consent, limit)
+			}
+			if err == nil && encoded != nil {
+				bytesOut = encoded.written.bytes()
+			}
+		} else if bytesOut, err = a.encodeForSave(ctx, d, data); err == nil {
+			switch {
+			case remote != nil && missing:
+				err = remote.create(ctx, path, bytesOut)
+			case remote != nil:
+				// The host replaces the file as its own, so a remote save never asks about
+				// hard links.
+				err = remote.save(ctx, path, bytesOut, expected)
 			case missing:
 				err = create(path, bytesOut)
 			case consent != nil:
@@ -634,8 +852,12 @@ func (a *App) saveDocumentMode(p *project, id int, auto bool) {
 			defer a.scheduleDocumentChecks(p)
 			if err != nil {
 				d.saveAgain = false
+				a.finishSaveWaiters(d, err)
 				var required *documentio.HardLinkRequired
 				if errors.As(err, &required) {
+					if mode == savePlugin && len(d.closeWaiters) == 0 {
+						return // Only the user may choose how a hard-linked file is written.
+					}
 					a.hardLinkSaveRequired(p, d, required.Identity, auto && len(d.closeWaiters) == 0)
 					return
 				}
@@ -650,7 +872,14 @@ func (a *App) saveDocumentMode(p *project, id int, auto bool) {
 					}
 					return
 				}
-				if errors.Is(err, documentio.ErrConflict) {
+				if missing {
+					// Restore the last observed deletion so a failed recreation still offers
+					// a way to discard the buffer. The fresh check updates that observation.
+					d.recreateMissing = false
+					d.conflicted, d.conflictMissing = true, true
+					d.conflictGeneration++
+				}
+				if missing || errors.Is(err, documentio.ErrConflict) {
 					d.checkPending = true
 				}
 				a.saveFailed(id, revision, name, err)
@@ -664,7 +893,9 @@ func (a *App) saveDocumentMode(p *project, id int, auto bool) {
 			d.view.MarkSaved(text)
 			a.flushCheckpoint(p, d, false)
 			a.reloadDiffsOfPath(p, path)
-			a.recordLocalHistory(p, path, "save", historyTexts{before: before, after: data})
+			if !large {
+				a.recordLocalHistory(p, path, "save", historyTexts{before: before, after: data}, actor)
+			}
 			d.encodingChanged, d.previousEncoding = false, nil
 			if d.needsCodec() {
 				d.diskBytes = bytesOut
@@ -680,6 +911,10 @@ func (a *App) saveDocumentMode(p *project, id int, auto bool) {
 			a.refreshGitGutter(p, d)
 			a.refreshInlineBlame(p, d)
 			a.reloadBuildForSavedFile(p, path)
+			if d.view.IsComposing() && d.dirty() && len(d.saveWaiters) > 0 {
+				// The text typed during the write is not settled; a plugin's save fails as busy.
+				a.finishSaveWaiters(d, errComposing)
+			}
 			if d.view.IsComposing() && len(d.closeWaiters) > 0 {
 				a.saveFailed(id, d.view.Revision(), name, errComposing)
 				waiters := d.closeWaiters
@@ -690,12 +925,18 @@ func (a *App) saveDocumentMode(p *project, id int, auto bool) {
 				}
 				return
 			}
-			if (d.saveAgain || len(d.closeWaiters) > 0) && d.dirty() {
+			if (d.saveAgain || len(d.closeWaiters) > 0 || len(d.saveWaiters) > 0) && d.dirty() {
+				// Only a plugin waiting keeps the next write a plugin's, which asks nothing.
+				next := saveUser
+				if !d.saveAgain && len(d.closeWaiters) == 0 {
+					next = savePlugin
+				}
 				d.saveAgain = false
-				a.saveDocument(p, id)
+				a.saveDocumentMode(p, id, next)
 				return
 			}
 			d.saveAgain = false
+			a.finishSaveWaiters(d, nil)
 			waiters := d.closeWaiters
 			d.closeWaiters = nil
 			for _, done := range waiters {
@@ -707,6 +948,10 @@ func (a *App) saveDocumentMode(p *project, id int, auto bool) {
 
 // saveBeforeClose waits asynchronously for any in-flight save and the latest edits.
 func (a *App) saveBeforeClose(p *project, d *document, done func(bool)) {
+	if d.virtual {
+		done(true)
+		return
+	}
 	if d.recoveredConflict {
 		done(false)
 		return
@@ -806,17 +1051,28 @@ func (a *App) closeDocument(p *project, id int) {
 // removeDocument takes a tab away without asking about its text. The caller has saved it or
 // decided that it is going away: deleting its file, for one.
 func (a *App) removeDocument(p *project, d *document) {
+	if a.semantics.symbolHighlights.key.document == d {
+		a.clearSymbolHighlights()
+	}
+	a.closePreviewsOfDocument(d)
 	d.find.dispose()
 	d.cancelAutoSave()
 	a.flushCheckpoint(p, d, false)
+	delete(p.docs.hostWrites.written, d.path)
 	member := documentMember(d.id)
 	g := p.terms.bench.GroupOf(member)
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
 			a.semanticTokensDropped(d)
-			d.view.Close()
+			a.dropColorDecorations(d)
+			a.clearDocumentInlayHints(d)
+			a.clearDocumentDocComments(d)
+			d.closeEditorView()
 			p.docs.list = slices.DeleteFunc(p.docs.list, func(x *document) bool { return x.id == d.id })
+			// The preview's language features may have opened it in a server.
+			a.closeDocumentInSession(p, d)
+			d.abortPendingChecks()
 		}
 		return
 	}
@@ -825,11 +1081,25 @@ func (a *App) removeDocument(p *project, d *document) {
 		return
 	}
 	a.semanticTokensDropped(d)
-	d.view.Close()
+	a.dropColorDecorations(d)
+	a.clearDocumentInlayHints(d)
+	a.clearDocumentDocComments(d)
+	d.closeEditorView()
 	p.docs.list = slices.DeleteFunc(p.docs.list, func(x *document) bool { return x.id == d.id })
 	a.unwatchDocument(p, d)
 	a.closeDocumentInSession(p, d)
 	a.focusSelected(p, group)
+	d.abortPendingChecks()
+}
+
+// Once the document is removed, a queued or in-flight disk check can no
+// longer deliver its result. Release its callers after teardown is complete.
+func (d *document) abortPendingChecks() {
+	waiters := d.checkWaiters
+	d.checkWaiters = nil
+	for _, done := range waiters {
+		done(false)
+	}
 }
 
 // saveProjectDocuments drains writes and verifies each current document before closing.
@@ -855,6 +1125,8 @@ func (a *App) saveProjectPass(p *project, verified map[int]int, done func(bool))
 	for _, d := range p.docs.list {
 		documents = append(documents, core.SaveBatchDocument{ID: documentMember(d.id), Dirty: !d.scratch && (d.dirty() || d.conflicted), ContentSynchronized: !d.view.IsComposing()})
 	}
+	// The save batch is planned from the documents' states alone, so it goes without a remote
+	// workspace's binding, which Core refuses for a request with no remote adapter.
 	ctx, cancel := context.WithTimeout(p.ctx, kernelCallTimeout)
 	plan, err := a.kernel.PlanDocumentSaveBatch(ctx, documents)
 	cancel()
@@ -874,6 +1146,9 @@ func (a *App) saveProjectPass(p *project, verified map[int]int, done func(bool))
 		}
 	} else {
 		for _, candidate := range p.docs.list {
+			if candidate.virtual {
+				continue
+			}
 			if revision, ok := verified[candidate.id]; !ok || revision != candidate.view.Revision() || candidate.checkPending || candidate.checking {
 				d = candidate
 				break
@@ -905,6 +1180,7 @@ func (a *App) saveProjectPass(p *project, verified map[int]int, done func(bool))
 
 // closeDocuments releases views after their saves have completed.
 func (a *App) closeDocuments(p *project) {
+	a.clearSymbolHighlights()
 	for _, watch := range p.docs.watches {
 		watch.close()
 	}
@@ -912,7 +1188,10 @@ func (a *App) closeDocuments(p *project) {
 		a.flushCheckpoint(p, d, false)
 		d.find.dispose()
 		d.cancelAutoSave()
-		d.view.Close()
+		a.dropColorDecorations(d)
+		a.clearDocumentInlayHints(d)
+		a.clearDocumentDocComments(d)
+		d.closeEditorView()
 	}
 	p.docs = documentSet{}
 }
@@ -990,4 +1269,22 @@ func (a *App) focusedDocument(id gfx.ID) *editorview.View {
 		}
 	}
 	return nil
+}
+
+// caretView is the view whose caret, selection and geometry the language features follow: the
+// preview the user last worked in, or the document's own editor. Both show the same text, so a
+// position or an offset is the same in either; the document's own view keeps the revision.
+func (d *document) caretView() *editorview.View {
+	if d.lens != nil {
+		return d.lens
+	}
+	return d.view
+}
+
+func (d *document) closeEditorView() {
+	if d.markerCancel != nil {
+		d.markerCancel()
+		d.markerCancel = nil
+	}
+	d.view.Close()
 }

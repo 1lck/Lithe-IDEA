@@ -7,6 +7,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -51,25 +52,41 @@ func TestParentsTableKeepsGroupsBesideTheirPages(t *testing.T) {
 	}
 }
 
-func TestOnlyAppearanceToolsAndAIAreGroups(t *testing.T) {
+func TestOnlyAppearanceVersionControlBuildToolsAndAIAreGroups(t *testing.T) {
 	for id := pageID(0); id < pageCount; id++ {
-		if got, want := isGroup(id), id == pageAppearance || id == pageTools || id == pageAI; got != want {
+		if got, want := isGroup(id), id == pageAppearance || id == pageVersionControl || id == pageBuild || id == pageTools || id == pageAI; got != want {
 			t.Errorf("isGroup(%d) = %v, want %v", id, got, want)
 		}
 	}
 }
 
-func TestTerminalIsTheOnePageOfTheToolsGroup(t *testing.T) {
-	if parents[pageTerminal] != pageTools {
-		t.Fatalf("the Terminal page is in group %d, want Tools", parents[pageTerminal])
+func TestToolsGroupHoldsTerminalSearchConsoleTrustedLocationsAndRemoteWorkspace(t *testing.T) {
+	want := []pageID{pageTerminal, pageSearch, pageConsole, pageTrustedLocations, pageRemoteWorkspace}
+	var got []pageID
+	for id := pageID(0); id < pageCount; id++ {
+		if parents[id] == pageTools {
+			got = append(got, id)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pages in Tools = %v, want Terminal, Search, Console, Trusted Locations and Remote Workspace %v", got, want)
 	}
 	if pageTerminal != pageTools+1 {
 		t.Fatal("the Terminal page does not directly follow its group, which appendVisible relies on")
 	}
+}
+
+func TestGitIsTheOnePageOfTheVersionControlGroup(t *testing.T) {
+	if pageGit != pageVersionControl+1 || parents[pageGit] != pageVersionControl {
+		t.Fatal("the Git page does not directly follow Version Control inside it, which appendVisible relies on")
+	}
 	for id := pageID(0); id < pageCount; id++ {
-		if id != pageTerminal && parents[id] == pageTools {
-			t.Errorf("page %d is also in Tools", id)
+		if id != pageGit && parents[id] == pageVersionControl {
+			t.Errorf("page %d is also in Version Control", id)
 		}
+	}
+	if !ownsPage(pageVersionControl) {
+		t.Fatal("Version Control does not open a page of its own, the directory of its pages")
 	}
 }
 
@@ -111,15 +128,16 @@ func TestDefaultSidebarListsTheTopLevelWithAppearanceExpanded(t *testing.T) {
 	want := []row{
 		{page: pageAppearance, group: true, expanded: true},
 		{page: pageGeneral, level: 1},
-		{page: pageUpdates, level: 1},
 		{page: pageNetwork, level: 1},
 		{page: pageEditor, level: 1},
+		{page: pageFileTypeMappings, level: 1},
+		{page: pageDirectoryMarks, level: 1},
 		{page: pageFonts, level: 1},
 		{page: pageKeymap, level: 1},
 		{page: pageProcessTermination, level: 1},
 		{page: pagePlugins},
-		{page: pageVersionControl},
-		{page: pageBuild},
+		{page: pageVersionControl, group: true},
+		{page: pageBuild, group: true},
 		{page: pageLanguages},
 		{page: pageTools, group: true},
 		{page: pageAI, group: true},
@@ -134,13 +152,13 @@ func TestCollapsedGroupHidesItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, "")
 	if len(rows) != 8 {
-		t.Fatalf("rows = %v, want the three groups and the five pages on the top level", rows)
+		t.Fatalf("rows = %v, want the five groups and the three pages on the top level", rows)
 	}
 	for _, r := range rows {
 		if r.level != 0 || r.expanded {
 			t.Fatalf("row %+v should be on the top level and not expanded", r)
 		}
-		if want := r.page == pageAppearance || r.page == pageTools || r.page == pageAI; r.group != want {
+		if want := r.page == pageAppearance || r.page == pageVersionControl || r.page == pageBuild || r.page == pageTools || r.page == pageAI; r.group != want {
 			t.Fatalf("row %+v: group = %v, want %v", r, r.group, want)
 		}
 	}
@@ -150,8 +168,8 @@ func TestExpandedToolsGroupListsTerminal(t *testing.T) {
 	open := initialOpen()
 	open[pageTools] = true
 	rows := appendVisible(nil, english(), &open, "")
-	if len(rows) != 16 {
-		t.Fatalf("rows = %v, want the 15 of the default sidebar and the Terminal page", rows)
+	if len(rows) != 21 {
+		t.Fatalf("rows = %v, want the 16 of the default sidebar and the five pages of Tools", rows)
 	}
 	for i, r := range rows {
 		if r.page != pageTools {
@@ -190,7 +208,7 @@ func TestSearchFindsTerminalInsideItsGroup(t *testing.T) {
 func TestSearchOnTheToolsGroupKeepsTerminal(t *testing.T) {
 	open := initialOpen()
 	rows := appendVisible(nil, english(), &open, foldQuery("tools"))
-	want := []pageID{pageTools, pageTerminal}
+	want := []pageID{pageTools, pageTerminal, pageSearch, pageConsole, pageTrustedLocations, pageRemoteWorkspace}
 	if got := pagesOf(rows); !slices.Equal(got, want) {
 		t.Fatalf("pages = %v, want %v", got, want)
 	}
@@ -213,7 +231,7 @@ func TestSearchKeepsTheGroupOfAMatchingPageExpanded(t *testing.T) {
 func TestSearchOnAGroupTitleKeepsAllItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, foldQuery("appearance"))
-	want := []pageID{pageAppearance, pageGeneral, pageUpdates, pageNetwork, pageEditor, pageFonts, pageKeymap, pageProcessTermination}
+	want := []pageID{pageAppearance, pageGeneral, pageNetwork, pageEditor, pageFileTypeMappings, pageDirectoryMarks, pageFonts, pageKeymap, pageProcessTermination}
 	if got := pagesOf(rows); !slices.Equal(got, want) {
 		t.Fatalf("pages = %v, want %v", got, want)
 	}
@@ -221,10 +239,10 @@ func TestSearchOnAGroupTitleKeepsAllItsPages(t *testing.T) {
 
 func TestSearchOnATopLevelPageListsOnlyIt(t *testing.T) {
 	open := initialOpen()
-	// The query is folded, so "  AI " finds the group, which names the whole group and
-	// keeps its pages.
-	rows := appendVisible(nil, english(), &open, foldQuery("  AI "))
-	if want := []row{{page: pageAI, group: true, expanded: true}, {page: pageAIGeneration, level: 1}, {page: pageIDEAPI, level: 1}}; !slices.Equal(rows, want) {
+	// The query is folded, so "  Generation " finds the page inside the AI group, and only
+	// it: no other page's title or keywords hold the words.
+	rows := appendVisible(nil, english(), &open, foldQuery("  Generation "))
+	if want := []row{{page: pageAI, group: true, expanded: true}, {page: pageAIGeneration, level: 1}}; !slices.Equal(rows, want) {
 		t.Fatalf("rows = %v, want %v", rows, want)
 	}
 }
@@ -233,8 +251,9 @@ func TestSearchIgnoresCase(t *testing.T) {
 	open := initialOpen()
 	lower := appendVisible(nil, english(), &open, foldQuery("version control"))
 	upper := appendVisible(nil, english(), &open, foldQuery("VERSION CONTROL"))
-	if !slices.Equal(lower, upper) || len(lower) != 1 || lower[0].page != pageVersionControl {
-		t.Fatalf("lower = %v, upper = %v, want only the version control page", lower, upper)
+	want := []row{{page: pageVersionControl, group: true, expanded: true}, {page: pageGit, level: 1}}
+	if !slices.Equal(lower, upper) || !slices.Equal(lower, want) {
+		t.Fatalf("lower = %v, upper = %v, want the Version Control group and its Git page %v", lower, upper, want)
 	}
 }
 
@@ -267,8 +286,8 @@ func TestAppendVisibleKeepsWhatIsAlreadyInDst(t *testing.T) {
 	open := initialOpen()
 	dst := []row{{page: pageAI}}
 	rows := appendVisible(dst, english(), &open, "")
-	if len(rows) != 16 || rows[0] != (row{page: pageAI}) {
-		t.Fatalf("rows = %v, want the old row followed by the 15 of the sidebar", rows)
+	if len(rows) != 17 || rows[0] != (row{page: pageAI}) {
+		t.Fatalf("rows = %v, want the old row followed by the 16 of the sidebar", rows)
 	}
 }
 
@@ -298,47 +317,78 @@ func TestBreadcrumb(t *testing.T) {
 		{pageTerminal, []string{"Tools", "Terminal"}},
 		{pageAbout, []string{"About"}},
 	}
+	titles := func(crumbs []crumb) []string {
+		out := make([]string, len(crumbs))
+		for i, crumb := range crumbs {
+			out[i] = crumb.title
+		}
+		return out
+	}
 	for _, tc := range cases {
-		if got := appendBreadcrumb(nil, english(), tc.page); !slices.Equal(got, tc.want) {
+		if got := titles(appendBreadcrumb(nil, english(), tc.page)); !slices.Equal(got, tc.want) {
 			t.Errorf("breadcrumb of %d = %q, want %q", tc.page, got, tc.want)
 		}
 	}
 	// It appends, so a buffer can be reused.
-	got := appendBreadcrumb([]string{"x"}, english(), pageTools)
-	if !slices.Equal(got, []string{"x", "Tools"}) {
-		t.Errorf("breadcrumb appended to a buffer = %q", got)
+	got := appendBreadcrumb([]crumb{{title: "x"}}, english(), pageTools)
+	if !slices.Equal(titles(got), []string{"x", "Tools"}) {
+		t.Errorf("breadcrumb appended to a buffer = %q", titles(got))
+	}
+	// Only a group with a page of its own links to it: Build opens its directory, Tools has
+	// no page of its own.
+	if build := appendBreadcrumb(nil, english(), pageToolchains); !build[0].link || build[0].page != pageBuild || build[1].link {
+		t.Errorf("Toolchains breadcrumb = %+v, want Build linked", build)
+	}
+	if tools := appendBreadcrumb(nil, english(), pageTerminal); tools[0].link {
+		t.Errorf("Terminal breadcrumb = %+v, want Tools not linked", tools)
+	}
+	if git := appendBreadcrumb(nil, english(), pageGit); !git[0].link || git[0].page != pageVersionControl || git[1].link || git[1].title != "Git" {
+		t.Errorf("Git breadcrumb = %+v, want Version Control linked, then Git", git)
 	}
 }
 
 func TestToggleGroup(t *testing.T) {
 	open := initialOpen()
-	toggleGroup(&open, pageAppearance, false)
+	toggleGroup(&open, pageAppearance, true, false)
 	if open[pageAppearance] {
 		t.Fatal("toggling an expanded group did not collapse it")
 	}
-	toggleGroup(&open, pageAppearance, false)
+	toggleGroup(&open, pageAppearance, true, false)
 	if !open[pageAppearance] {
 		t.Fatal("toggling a collapsed group did not expand it")
 	}
-	toggleGroup(&open, pageTools, false)
+	toggleGroup(&open, pageTools, true, false)
 	if !open[pageTools] {
 		t.Fatal("toggling the collapsed Tools group did not expand it")
 	}
-	toggleGroup(&open, pageTerminal, false)
+	toggleGroup(&open, pageTerminal, false, false)
 	if open[pageTerminal] {
 		t.Fatal("toggling the Terminal page, which is no group, changed the open groups")
+	}
+	// Plugins' pages make Build, Execution, Deployment a group, which folds like the others.
+	toggleGroup(&open, pageBuild, true, false)
+	if !open[pageBuild] {
+		t.Fatal("toggling Build, Execution, Deployment with plugins' pages under it did not expand it")
 	}
 }
 
 func TestToggleGroupDoesNothingWhileSearchingOrOffAGroup(t *testing.T) {
 	open := initialOpen()
 	before := open
-	toggleGroup(&open, pageAppearance, true)
-	toggleGroup(&open, pageGeneral, false)
-	toggleGroup(&open, pagePlugins, false)
-	toggleGroup(&open, noPage, false)
+	toggleGroup(&open, pageAppearance, true, true)
+	toggleGroup(&open, pageGeneral, false, false)
+	toggleGroup(&open, pagePlugins, false, false)
+	toggleGroup(&open, noPage, true, false)
 	if open != before {
 		t.Fatalf("open = %v, want it unchanged %v", open, before)
+	}
+}
+
+func TestContributedPagesGoUnderBuildOrLanguages(t *testing.T) {
+	for kind, want := range map[string]pageID{"buildSystem": pageBuild, "compiler": pageBuild, "languageServer": pageLanguages, "": pageLanguages} {
+		if got := contributedParent(kind); got != want {
+			t.Errorf("contributedParent(%q) = %d, want %d", kind, got, want)
+		}
 	}
 }
 
@@ -564,6 +614,9 @@ func TestDecideKey(t *testing.T) {
 		{"escape in an empty search field", keyEscape, keyContext{searching: true, queryEmpty: true}, actionCancel},
 		{"escape with a list open", keyEscape, keyContext{selectOpen: true}, actionNone},
 		{"escape with a list open over the search text", keyEscape, keyContext{selectOpen: true, searching: true}, actionNone},
+		{"enter while recording a shortcut", keyEnter, keyContext{recording: true}, actionNone},
+		{"escape while recording a shortcut", keyEscape, keyContext{recording: true}, actionEndRecording},
+		{"escape while recording over the search text", keyEscape, keyContext{recording: true, searching: true}, actionEndRecording},
 		{"another key", keyOther, keyContext{}, actionNone},
 		{"another key in the search field", keyOther, keyContext{searching: true}, actionNone},
 	}
@@ -607,6 +660,10 @@ func TestWindowThemeTakesThePalette(t *testing.T) {
 		theme := windowTheme(dark, p)
 		if theme.Background != p.window || theme.Foreground != p.text || theme.Primary != p.accent {
 			t.Errorf("dark=%v: the theme did not take the palette's surface, text and accent", dark)
+		}
+		// The tips are the client's shared tip, the same one the workbench draws.
+		if theme.Tooltip != uistyle.Tooltip(dark) {
+			t.Errorf("dark=%v: tips %+v, want the shared %+v", dark, theme.Tooltip, uistyle.Tooltip(dark))
 		}
 	}
 }

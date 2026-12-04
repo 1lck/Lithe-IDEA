@@ -81,6 +81,10 @@ var english = Messages{
 		LoadMore:       Shared(English, "git.log.loadMore"),
 		LoadingCommits: Shared(English, "git.log.loadingCommits"),
 		LoadMoreFailed: Shared(English, "desktop.git.loadMoreFailed"),
+		LimitReached: func(count int) string {
+			return SharedFormat(English, "desktop.git.log.limitReached", map[string]string{"count": strconv.Itoa(count)})
+		},
+		AdjustLimit:    Shared(English, "desktop.git.log.adjustLimit"),
 		SelectCommit:   Shared(English, "git.log.selectCommit"),
 		LoadingFiles:   Shared(English, "git.log.loadingChangedFiles"),
 		FilesFailed:    Shared(English, "desktop.git.filesFailed"),
@@ -304,11 +308,15 @@ var english = Messages{
 		FindPrevious:       Shared(English, "desktop.terminal.findPrevious"),
 		FindNext:           Shared(English, "desktop.terminal.findNext"),
 		FindClose:          Shared(English, "desktop.terminal.findClose"),
+		PasteImageTooLarge: Shared(English, "desktop.terminal.pasteImageTooLarge"),
 		FindCount: func(current, total string) string {
 			return SharedFormat(English, "desktop.terminal.findCount", map[string]string{"current": current, "total": total})
 		},
 		OpenLinkFailed: func(reason string) string {
 			return SharedFormat(English, "desktop.terminal.openLinkFailed", map[string]string{"reason": reason})
+		},
+		PasteImageFailed: func(reason string) string {
+			return SharedFormat(English, "desktop.terminal.pasteImageFailed", map[string]string{"reason": reason})
 		},
 		ShellMenu:       Shared(English, "native.newTerminalWithShell"),
 		DetectingShells: Shared(English, "terminal.detectingShells"),
@@ -448,6 +456,7 @@ var english = Messages{
 			return SharedFormat(English, "desktop.logs.operation", map[string]string{"op": op, "count": strconv.Itoa(count), "duration": duration})
 		},
 		Tailing:          Shared(English, "logs.window.tailing"),
+		PartialResults:   Shared(English, "desktop.logs.partialResults"),
 		PausedScrolledUp: Shared(English, "logs.window.pausedScrolledUp"),
 		VisibleCount: func(visible, total, line string) string {
 			return SharedFormat(English, "logs.window.visibleCount", map[string]string{"visible": visible, "total": total, "line": line})

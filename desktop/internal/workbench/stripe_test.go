@@ -48,7 +48,7 @@ func TestToolStripeButtonsHaveTheToolWindowBarSizes(t *testing.T) {
 		ids  []string
 	}{
 		{name: "left", side: stripeLeft, ids: []string{itemProject, itemCommit, itemStructure, itemFind}},
-		{name: "right", side: stripeRight, ids: []string{itemBuild, itemNotifications}},
+		{name: "right", side: stripeRight, ids: []string{itemBuild, itemAgents, itemNotifications}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stripe := stripes[tc.side]
@@ -81,7 +81,7 @@ func TestIconButtonsNameThemselvesInATipBesideThem(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
 
-	keys := h.app.settings.Keymap.Label("search.everywhere")
+	keys := h.app.settings.Keymap.Label(h.app.text, "search.everywhere")
 	if keys == "" {
 		t.Fatal("Search Everywhere has no default keys")
 	}

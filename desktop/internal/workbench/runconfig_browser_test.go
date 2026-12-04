@@ -19,7 +19,7 @@ func runBrowserInstances() []buildInstance {
 	engine.System.DisplayName = "Engine"
 	engine.System.Runs = append(engine.System.Runs, pluginservice.BuildRunDeclaration{ID: "serve", Name: "Serve", Execution: "service", Tags: []string{"app"}})
 	alpha := runConfigInstance("tools")
-	alpha.BuildInstance = core.BuildInstance{ID: "alpha@tools", PluginID: "dev.example.alpha", BuildSystemID: "alpha", Root: "tools"}
+	alpha.BuildInstance = core.BuildInstance{ID: "alpha@tools", PluginID: "dev.example.alpha", BuildSystemID: "alpha", Root: "tools", ModelSource: "provider"}
 	alpha.PluginID = "dev.example.alpha"
 	alpha.System.DisplayName = "Alpha"
 	return []buildInstance{engine, alpha}
@@ -45,8 +45,9 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 	if err := h.driver.Resize(1280, 1200); err != nil {
 		t.Fatal(err)
 	}
+	since := p.runConfigs.generation
 	h.app.post(func(a *App) {
-		p.build.instances, p.build.loaded = runBrowserInstances(), true
+		setDetected(p, runBrowserInstances())
 		a.refreshRunConfigurations(p)
 		if !a.chrome.isOpen(catalogIndex[itemBuild]) {
 			a.reduceChrome(core.SetChromeOpen(itemBuild, true))
@@ -54,7 +55,7 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 	})
 	s := &p.runConfigs
 	b := &s.browser
-	awaitStateWithin(t, h, 10*time.Second, "the run configurations", func() bool { return s.generation > 0 && !s.loading })
+	awaitRunConfigsAfter(t, h, p, since)
 	h.settle()
 	if s.failure != "" || len(s.list) != 3 {
 		t.Fatalf("configurations = %+v, failure %q", s.list, s.failure)
@@ -71,7 +72,7 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 	if got := s.scopes(); !slices.Equal(got, []string{"", runScopePinned, "service", "application"}) {
 		t.Fatalf("scopes %q, want every, pinned, then the service and application kinds", got)
 	}
-	if !h.shows(i18n.Shared(lang, "native.runConfigurations")) || !h.shows(h.app.runScopeLabel(s, "")) {
+	if !h.shows(i18n.Shared(lang, "native.runConfigurations")) || !h.showsFitted(h.app.runScopeLabel(s, "")) {
 		t.Fatal("the Build tool window does not show the configurations under the scope of all of them")
 	}
 	if h.app.runScopeLabel(s, "") != "All configurations (3)" || h.app.runScopeLabel(s, "application") != "Applications (2)" {
@@ -154,10 +155,17 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 		t.Fatalf("run request %+v, want the service run of the main target", request)
 	}
 	h.settle()
+	// The run's console comes forward in the Run window. Its tab is named as the
+	// configuration is, so the window is closed again before the row is pressed by name.
+	if !h.app.chrome.isOpen(catalogIndex[itemRun]) {
+		t.Fatal("the run did not bring the Run window forward")
+	}
+	h.app.post(func(a *App) { a.reduceChrome(core.ToggleChrome(itemRun)) })
+	h.settle()
 
 	// The row of the configuration that runs shows it running, and its button stops it.
-	operation := &buildOperation{configuration: serve}
-	h.app.post(func(*App) { p.build.operation = operation })
+	operation := &buildOperation{configuration: serve, key: configurationRunKey(serve)}
+	h.app.post(func(*App) { p.build.running = []*buildOperation{operation} })
 	h.settle()
 	if !h.shows(i18n.Shared(lang, "native.running")) {
 		t.Fatal("the running configuration's row does not say it runs")
@@ -167,7 +175,7 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 	if !operation.cancelled {
 		t.Fatal("the row's stop button did not stop the run")
 	}
-	h.app.post(func(*App) { p.build.operation = nil })
+	h.app.post(func(*App) { p.build.running = nil })
 	h.settle()
 
 	// Unpinning drops the project from the store.

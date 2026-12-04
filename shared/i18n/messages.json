@@ -6292,8 +6292,54 @@
       }
     },
     {
+      "id": "desktop.branch.checkoutFailedIn",
+      "description": "Branch popup of a folder with several repositories: a checkout of a common branch failed in one repository",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "repository": "string",
+        "reason": "string"
+      }
+    },
+    {
       "id": "desktop.branch.checkoutRevision",
       "description": "Desktop branch: CheckoutRevision",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.commonCheckedOut",
+      "description": "Branch popup of a folder with several repositories: every repository was switched to the common branch",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.commonCreated",
+      "description": "Branch popup of a folder with several repositories: the new branch was created in every repository",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.commonLocal",
+      "description": "Branch popup of a folder with several repositories: head of the local branches every repository has, as IntelliJ IDEA's Common Local Branches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.commonRemote",
+      "description": "Branch popup of a folder with several repositories: head of the remote branches every repository has, as IntelliJ IDEA's Common Remote Branches",
       "platforms": [
         "desktop"
       ]
@@ -6333,8 +6379,30 @@
       }
     },
     {
+      "id": "desktop.branch.createFailedIn",
+      "description": "Branch popup of a folder with several repositories: creating the new branch failed in one repository",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "repository": "string",
+        "reason": "string"
+      }
+    },
+    {
       "id": "desktop.branch.createFrom",
       "description": "Desktop branch: CreateFrom",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.createFromInAll",
+      "description": "New branch dialog opened on a common branch: the branch is created in every repository of the folder",
       "platforms": [
         "desktop"
       ],
@@ -6422,6 +6490,13 @@
       ]
     },
     {
+      "id": "desktop.branch.keepButton",
+      "description": "Rollback dialog of a branch action that succeeded in some repositories only: leaves them as they are",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.branch.loadFailed",
       "description": "Desktop branch: LoadFailed",
       "platforms": [
@@ -6439,6 +6514,16 @@
       ]
     },
     {
+      "id": "desktop.branch.localIn",
+      "description": "Branch popup of a folder with several repositories: head of the local branches of one repository, in its panel",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string"
+      }
+    },
+    {
       "id": "desktop.branch.newBranchFrom",
       "description": "Desktop branch: NewBranchFrom",
       "platforms": [
@@ -6454,6 +6539,26 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.branch.recentIn",
+      "description": "Branch popup of a folder with several repositories: head of the recently checked-out branches of one repository, in its panel",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.remoteIn",
+      "description": "Branch popup of a folder with several repositories: head of the remote branches of one repository, in its panel",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string"
+      }
     },
     {
       "id": "desktop.branch.rename",
@@ -6507,6 +6612,24 @@
       }
     },
     {
+      "id": "desktop.branch.repositoryPanel",
+      "description": "Accessible label of a repository row in the branch popup that opens its branches beside it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string",
+        "branch": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.repositorySeparator",
+      "description": "Separator between the repository names a branch message lists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.branch.revision",
       "description": "Desktop branch: Revision",
       "platforms": [
@@ -6526,6 +6649,61 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.branch.rollbackButton",
+      "description": "Rollback dialog of a branch action that succeeded in some repositories only: undoes it there",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.rollbackFailed",
+      "description": "Rolling back a branch action failed in one repository",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.rollbackImpossible",
+      "description": "Rollback dialog: the repositories that were on no branch before the action, which a rollback cannot return to",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repositories": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.rollbackPrompt",
+      "description": "Rollback dialog: the repositories where the branch action already succeeded",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repositories": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.rollbackTitle",
+      "description": "Title of the dialog of a branch action that succeeded in some repositories only",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.rolledBack",
+      "description": "Every repository a branch action had changed was rolled back",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repositories": "string"
+      }
     },
     {
       "id": "desktop.branch.rowMenu",
@@ -6550,6 +6728,16 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.branch.tagsIn",
+      "description": "Branch popup of a folder with several repositories: head of the tags of one repository, in its panel",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string"
+      }
     },
     {
       "id": "desktop.build.argumentsRequired",
@@ -6608,11 +6796,112 @@
       ]
     },
     {
+      "id": "desktop.build.instanceOptions",
+      "description": "Build window button and dialog title for one build system's own options. {name} is the build system, such as Maven",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
       "id": "desktop.build.noMatches",
       "description": "Build tool window text when no build system, project, target, task or test matches the filter",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.build.group.lifecycle",
+      "description": "Build tool window: heading of the folder that holds a project's lifecycle tasks (clean, compile, package and the like)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.group.build",
+      "description": "Build tool window: heading of the folder that holds a project's build tasks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.group.test",
+      "description": "Build tool window: heading of the folder that holds a project's test tasks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.group.run",
+      "description": "Build tool window: heading of the folder that holds a project's tasks that run the application",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.group.verification",
+      "description": "Build tool window: heading of the folder that holds a project's checks (lint, verify and the like)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.group.documentation",
+      "description": "Build tool window: heading of the folder that holds a project's documentation tasks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.group.other",
+      "description": "Build tool window: heading of the folder that holds the tasks of no other group",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.toggleOff",
+      "description": "State of a toolbar toggle that is off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.toggleOn",
+      "description": "State of a toolbar toggle that is on",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.toggleOption",
+      "description": "Tooltip of a toolbar toggle of a build option. {option} is the option's name, {state} is On or Off",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "option": "string",
+        "state": "string"
+      }
+    },
+    {
+      "id": "desktop.build.treeTruncated",
+      "description": "Build tool window line under a build system whose tree holds too many items to list them all",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.treeFailed",
+      "description": "Build tool window line when a loaded build model could not be laid out as a tree: {error}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "error": "string"
+      }
     },
     {
       "id": "desktop.build.emptyOutput",
@@ -6656,6 +6945,41 @@
       }
     },
     {
+      "id": "desktop.build.modelStopped",
+      "description": "The note in the Build window and the Run window session that a build model load the user stopped has ended.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.syncSession",
+      "description": "Run window tab title of a build model load (a project sync) of the build system {name}.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.syncSessionAt",
+      "description": "Run window tab title of a build model load (a project sync) of the build system {name} whose project root {root} is not the workspace root.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "root": "string"
+      }
+    },
+    {
+      "id": "desktop.build.showSyncOutput",
+      "description": "Hover hint of the Build window line that a build model loads; a click shows the load's output in the Run window.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.build.noBuildSystems",
       "description": "No provider-backed build system was detected.",
       "platforms": [
@@ -6670,6 +6994,54 @@
       ]
     },
     {
+      "id": "desktop.build.noConnectionDebugAdapter",
+      "description": "Debug pressed on a service run whose declared public debug type no enabled plugin's attach adapter answers to",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "type": "string"
+      }
+    },
+    {
+      "id": "desktop.build.ambiguousConnectionDebugAdapter",
+      "description": "Debug pressed on a service run whose declared public debug type several enabled attach adapters answer to; lists their display names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "type": "string",
+        "adapters": "string"
+      }
+    },
+    {
+      "id": "desktop.build.connectionDebugAdapterGone",
+      "description": "The attach adapter selected for a service run was disabled or replaced before the service was ready; the run is stopped",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.debugPortTimeout",
+      "description": "A service run started for debugging never opened its debug port in time; the run is stopped",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "seconds": "string"
+      }
+    },
+    {
+      "id": "desktop.build.debugSessionRunning",
+      "description": "Debug pressed on a service run while the project already has a debug session; a project debugs one session at a time",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.build.noOptions",
       "description": "Build options dialog message when the build system declares no options",
       "platforms": [
@@ -6677,29 +7049,8 @@
       ]
     },
     {
-      "id": "desktop.build.noProjects",
-      "description": "No projects in the build model",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.build.noTasks",
       "description": "No build tasks",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.build.options",
-      "description": "Build tool window button and menu item that open the Build options of one build system, beside the project-wide ones",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.build.optionsTitle",
-      "description": "Title of the Build options dialog and of the Build tool window header button that opens it",
       "platforms": [
         "desktop"
       ]
@@ -6731,6 +7082,17 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.build.ignoredPathsPlugin",
+      "description": "Read-only list of paths a build system ignores by default",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "system": "string",
+        "patterns": "string"
+      }
     },
     {
       "id": "desktop.build.ignoredPathsTeam",
@@ -6800,13 +7162,6 @@
     {
       "id": "desktop.build.projectMissing",
       "description": "The selected project is no longer in the build model. Refresh the build system.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.build.projects",
-      "description": "Projects",
       "platforms": [
         "desktop"
       ]
@@ -6885,13 +7240,6 @@
       ]
     },
     {
-      "id": "desktop.build.tasks",
-      "description": "Tasks",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.build.testDiscoveryFailed",
       "description": "The build system could not list its tests: {error}",
       "platforms": [
@@ -6963,13 +7311,6 @@
     {
       "id": "desktop.clone.invalidName",
       "description": "Desktop clone repository: invalidName",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.clone.more",
-      "description": "Desktop welcome: More project actions",
       "platforms": [
         "desktop"
       ]
@@ -7806,6 +8147,13 @@
     {
       "id": "desktop.debug.adapter",
       "description": "Debug adapter selection label",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.debug.adapterExecutableUnavailable",
+      "description": "Debug start failure when the configured adapter executable cannot run locally",
       "platforms": [
         "desktop"
       ]
@@ -8697,6 +9045,23 @@
       ]
     },
     {
+      "id": "desktop.editor.largeDocumentOpened",
+      "description": "Desktop editor: notice shown when a file over the whole-file budget opens as a large document with reduced features",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.editor.largeDocumentUnavailable",
+      "description": "Desktop editor: notice shown when a command is not available in a large document",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.editor.lineEditFailed",
       "description": "Banner shown when Core cannot apply a line operation",
       "platforms": [
@@ -8705,7 +9070,7 @@
     },
     {
       "id": "desktop.editor.linkOpenFailed",
-      "description": "Notification when the system cannot open a web or mail link from the editor; {reason} is the system's error",
+      "description": "Notification when the system cannot open a web or mail link from the editor or a web address in a Run or Test console; {reason} is the system's error",
       "platforms": [
         "desktop"
       ],
@@ -8882,6 +9247,23 @@
       ]
     },
     {
+      "id": "desktop.editorActions.starting",
+      "description": "Immediate info toast when invoking a plugin editor action",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "label": "string"
+      }
+    },
+    {
+      "id": "desktop.editorActions.tooltip",
+      "description": "Accessibility title of the editor gutter action tooltip.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.editorMenu.back",
       "description": "Editor context menu: back to the previous caret place",
       "platforms": [
@@ -8924,8 +9306,22 @@
       ]
     },
     {
+      "id": "desktop.editorMenu.goToImplementation",
+      "description": "Editor context menu: go to implementation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.editorMenu.goToLine",
       "description": "Editor context menu: go to a line and column",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorMenu.goToSuper",
+      "description": "Editor context menu: go to super declaration",
       "platforms": [
         "desktop"
       ]
@@ -9111,13 +9507,6 @@
     {
       "id": "desktop.everywhere.all",
       "description": "All sources tab in global search.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.everywhere.classes",
-      "description": "Classes tab in global search.",
       "platforms": [
         "desktop"
       ]
@@ -9411,6 +9800,13 @@
       ]
     },
     {
+      "id": "desktop.files.removalInProgress",
+      "description": "Notice when a project-tree write is refused because the item or its destination is already being deleted",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.files.moveToTrash",
       "description": "Delete dialog: the default button, which moves the items to the system trash",
       "platforms": [
@@ -9474,11 +9870,60 @@
       ]
     },
     {
-      "id": "desktop.files.openWith",
-      "description": "Project tree context menu item: open the file with an application the user picks",
+      "id": "desktop.files.openIn",
+      "description": "Project tree context menu submenu: open the row's file or folder in another place (Open With, the file manager, the terminal)",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.files.openInExplorer",
+      "description": "Open In item: show the row in the Windows File Explorer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.openInFinder",
+      "description": "Open In item: show the row in the macOS Finder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.openInTerminal",
+      "description": "Open In item: open a terminal in the row's folder, or the folder of the row's file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.openWith",
+      "description": "Submenu of Open In on a file: the applications the system offers for the file, as the system's own Open With menu lists them",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.openWithAppPath",
+      "description": "Open With item of an application whose name another offered application shares; {path} is where the application is",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.files.openWithDefault",
+      "description": "Open With item of the application the system opens the file with on a double click; {name} is what the system calls the application",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
     },
     {
       "id": "desktop.files.openWithFailed",
@@ -9489,6 +9934,30 @@
       "parameters": {
         "reason": "string"
       }
+    },
+    {
+      "id": "desktop.files.openWithFinding",
+      "description": "Disabled Open With item while the system is asked which applications open the file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.openWithGone",
+      "description": "Notice when the chosen application no longer opens this kind of file; {name} is the application",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.files.openWithOther",
+      "description": "Last Open With item: pick any application to open the file with",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.files.openWithTitle",
@@ -9780,15 +10249,25 @@
       }
     },
     {
-      "id": "desktop.git.console.hideQueries",
-      "description": "Desktop Git console: toolbar toggle that hides the read-only Git queries that succeeded, leaving the commands workflows ran.",
+      "id": "desktop.git.console.settings",
+      "description": "Desktop Git console: toolbar button that opens the Git settings page, which choose the queries the console records and how it draws them.",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.console.queryOutput",
-      "description": "Desktop Git console: stands for the folded output of a read-only Git query.",
+      "description": "Desktop Git console: stands for the folded output of a read-only Git query, count lines, count other than one.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.git.console.queryOutputOne",
+      "description": "Desktop Git console: stands for the folded output of a read-only Git query of a single line.",
       "platforms": [
         "desktop"
       ],
@@ -9996,6 +10475,175 @@
       ]
     },
     {
+      "id": "desktop.git.log.limitReached",
+      "description": "Git Log: the end of a log that read as many commits as its limit while the history goes on",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.git.log.adjustLimit",
+      "description": "Git Log: the button at the end of a log that reached its limit and opens the Git Log limits settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.title",
+      "description": "Push Commits dialog: the title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.description",
+      "description": "Push Commits dialog: the description read by assistive technology",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.defineRemote",
+      "description": "Push Commits dialog: shown instead of the destination of a repository without a remote",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.emptyRepository",
+      "description": "Push Commits dialog: shown for a repository whose branch has no commit yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.detachedHead",
+      "description": "Push Commits dialog: shown for a repository whose HEAD is detached",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.upToDate",
+      "description": "Push Commits dialog: shown for a branch its remote already has",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.readFailed",
+      "description": "Push Commits dialog: a repository Git could not read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.pushAll.pushTags",
+      "description": "Push Commits dialog: the checkbox that sends tags with the pushes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.tagsCurrentBranch",
+      "description": "Push Commits dialog: the tag choice that sends the tags of the pushed branch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.tagsAll",
+      "description": "Push Commits dialog: the tag choice that sends every tag",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.skipped",
+      "description": "Push Commits dialog: a repository not pushed because a submodule it records failed to push",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string"
+      }
+    },
+    {
+      "id": "desktop.git.pushAll.pushed",
+      "description": "Push Commits dialog: a repository the last push sent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.failed",
+      "description": "Push Commits dialog: a repository whose push failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.pushAll.someFailed",
+      "description": "Push Commits dialog: the notification when some repositories were not pushed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.push",
+      "description": "Push Commits dialog: the button that pushes the checked repositories",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.noCommitSelected",
+      "description": "Push Commits dialog: the file side before a commit is selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.loadingFiles",
+      "description": "Push Commits dialog: the file side while the files of the selected commit load",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.filesFailed",
+      "description": "Push Commits dialog: the file side when the files of the selected commit failed to load",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.pushAll.noChangedFiles",
+      "description": "Push Commits dialog: the file side of a commit without changed files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.pushAll.noRepositories",
+      "description": "Push Commits dialog: shown when no repository can be listed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.git.loading",
       "description": "Desktop Git: Loading",
       "platforms": [
@@ -10110,6 +10758,13 @@
       }
     },
     {
+      "id": "desktop.git.repo.choose",
+      "description": "Tooltip of the repository name after the Git Log's filter chips in a folder with several repositories: a click lists the repositories to walk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.git.repo.current",
       "description": "Header of the Git log's commit list: the repository the log walks",
       "platforms": [
@@ -10117,6 +10772,16 @@
       ],
       "parameters": {
         "name": "string"
+      }
+    },
+    {
+      "id": "desktop.git.repo.several",
+      "description": "Name after the Git Log's filter chips while the log walks several repositories of the folder together in one list",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
       }
     },
     {
@@ -10142,7 +10807,7 @@
     },
     {
       "id": "desktop.git.settings.changeLists",
-      "description": "Version Control settings switch: show the local ChangeLists of the Commit window",
+      "description": "Git settings switch: show the local ChangeLists of the Commit window",
       "platforms": [
         "desktop"
       ]
@@ -10170,7 +10835,7 @@
     },
     {
       "id": "desktop.git.settings.parentReferences",
-      "description": "Version Control settings switch: show the option that updates parent repositories' references",
+      "description": "Git settings switch: show the option that updates parent repositories' references",
       "platforms": [
         "desktop"
       ]
@@ -10178,6 +10843,268 @@
     {
       "id": "desktop.git.settings.parentReferencesHelp",
       "description": "Help under the Show Update Parent Repository References switch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.logLimits",
+      "description": "Git settings: title of the card that sets the most commits the Git Log reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.logLimitsHelp",
+      "description": "Help of the Git Log limits card in the Git settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.logLimitSingle",
+      "description": "Git Log limits card: the row that sets the most commits read of one repository",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.logLimitSingleHelp",
+      "description": "Help of the one-repository row of the Git Log limits card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.logLimitMerged",
+      "description": "Git Log limits card: the row that sets the most commits read of several repositories merged by date",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.logLimitMergedHelp",
+      "description": "Help of the several-repositories row of the Git Log limits card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.logLimitDefault",
+      "description": "Git Log limits card: a choice of the limit that is the default",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.git.settings.console.omitted",
+      "description": "Git settings: title of the card that chooses which internal Git queries the Git console leaves out",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.omittedHelp",
+      "description": "Help of the Git console omitted-queries card: what an omitted kind means, that omitting one removes its recorded successful queries, and what always shows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.references",
+      "description": "Git console switch: leave out the branch and reference reads that run in the background",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.referencesHelp",
+      "description": "Help of the Git console switch that leaves out background branch reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.reload",
+      "description": "Git console switch: leave out the reads that reload state after an operation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.reloadHelp",
+      "description": "Help of the Git console switch that leaves out reloads after operations",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.diffRefresh",
+      "description": "Git console switch: leave out the diff reads that follow saving a file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.diffRefreshHelp",
+      "description": "Help of the Git console switch that leaves out diff refreshes after saving",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.diff",
+      "description": "Git console switch: leave out diff reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.diffHelp",
+      "description": "Help of the Git console switch that leaves out diff reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.log",
+      "description": "Git console switch: leave out the reads of the Git log",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.logHelp",
+      "description": "Help of the Git console switch that leaves out the reads of the Git log",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.logPathFilter",
+      "description": "Git console switch: leave out the reads the log's path filter runs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.logPathFilterHelp",
+      "description": "Help of the Git console switch that leaves out the log's path filter reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.annotate",
+      "description": "Git console switch: leave out annotate (blame) and line history reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.annotateHelp",
+      "description": "Help of the Git console switch that leaves out annotate and line history reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.panels",
+      "description": "Git console switch: leave out the reads of Git lists and panels",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.panelsHelp",
+      "description": "Help of the Git console switch that leaves out the reads of Git lists and panels",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.checks",
+      "description": "Git console switch: leave out the queries an operation runs before and while it writes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.checksHelp",
+      "description": "Help of the Git console switch that leaves out the checks of operations",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.display",
+      "description": "Git settings: title of the card that chooses how the Git console draws its records",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.displayHelp",
+      "description": "Help of the Git console display card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.foldShortQueries",
+      "description": "Git console switch: fold a successful query's output of ten lines or fewer too, not only longer output",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.foldShortQueriesHelp",
+      "description": "Help of the Git console switch that folds short query output: when output folds, and that a deletion never folds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.completedNotice",
+      "description": "Git console switch: leave out the notice under a command that completed without output",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.completedNoticeHelp",
+      "description": "Help of the Git console switch that leaves out the no-output notice",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.temporaryConfig",
+      "description": "Git console switch: hide the temporary -c configuration Lithe passes to a command entirely",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.temporaryConfigHelp",
+      "description": "Help of the Git console switch that hides the temporary -c configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.repository",
+      "description": "Git console switch: leave the repository name out of each command line",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.console.repositoryHelp",
+      "description": "Help of the Git console switch that leaves the repository name out",
       "platforms": [
         "desktop"
       ]
@@ -10788,13 +11715,6 @@
       ]
     },
     {
-      "id": "desktop.github.notConfigured",
-      "description": "Shown when this build has no GitHub OAuth client",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.github.openFailed",
       "description": "Notice when the pull request page could not be opened in the browser",
       "platforms": [
@@ -10914,7 +11834,7 @@
     },
     {
       "id": "desktop.github.settingsTitle",
-      "description": "Title of the GitHub account card on the Version Control settings page",
+      "description": "Title of the GitHub account card on the Git settings page",
       "platforms": [
         "desktop"
       ]
@@ -11027,8 +11947,63 @@
       ]
     },
     {
-      "id": "desktop.history.previewLoading",
-      "description": "Local History dialog",
+      "id": "desktop.history.titleForFile",
+      "description": "Title of the Local History window of one file; file is the file name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.history.identical",
+      "description": "Banner of the Local History window when the selected snapshot matches the current text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.hide",
+      "description": "Link that hides the identical-contents banner of the Local History window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorUser",
+      "description": "Who caused a local history snapshot, shown beside its time: the user",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorAutoSave",
+      "description": "Who caused a local history snapshot, shown beside its time: the editor's auto-save",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorPlugin",
+      "description": "Who caused a local history snapshot, shown beside its time: a plugin; name is its display name or identifier",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.history.actorExternalProgram",
+      "description": "Who caused a local history snapshot, shown beside its time: a program outside Lithe changed the file on disk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.actorLithe",
+      "description": "Who caused a local history snapshot, shown beside its time: Lithe itself, such as the project baseline",
       "platforms": [
         "desktop"
       ]
@@ -11084,6 +12059,41 @@
     },
     {
       "id": "desktop.history.reasonUnsavedDiscard",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeExternalChange",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsUpdate",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsCheckout",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsReset",
+      "description": "Local History snapshot reason",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.reasonBeforeVcsRollback",
       "description": "Local History snapshot reason",
       "platforms": [
         "desktop"
@@ -11510,49 +12520,42 @@
     },
     {
       "id": "desktop.languageStatus.degraded",
-      "description": "Language server state card value when it runs with reduced features",
+      "description": "Language server state on a language row of the Languages & Frameworks directory when it runs with reduced features",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.languageStatus.failed",
-      "description": "Language server state card value when it failed",
+      "description": "Language server state on a language row of the Languages & Frameworks directory when it failed",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.languageStatus.none",
-      "description": "Language server state card value when no server runs",
+      "description": "Language server state on a language row of the Languages & Frameworks directory when no server runs",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.languageStatus.ready",
-      "description": "Language server state card value when it is ready",
+      "description": "Language server state on a language row of the Languages & Frameworks directory when it is ready",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.languageStatus.starting",
-      "description": "Language server state card value while it starts",
+      "description": "Language server state on a language row of the Languages & Frameworks directory while it starts",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.languageStatus.stopped",
-      "description": "Language server state card value when it stopped",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.languageStatus.title",
-      "description": "Label of the language server state card on a language settings page",
+      "description": "Language server state on a language row of the Languages & Frameworks directory when it stopped",
       "platforms": [
         "desktop"
       ]
@@ -11909,6 +12912,13 @@
       ]
     },
     {
+      "id": "desktop.logs.partialResults",
+      "description": "Log window status when a query returned only part of the matching logs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.logs.dropped",
       "description": "Desktop log window: Dropped",
       "platforms": [
@@ -12183,6 +13193,61 @@
     {
       "id": "desktop.markdown.tooLarge",
       "description": "Markdown preview text when the file is too large to render",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.autoUpdated",
+      "description": "Notice after automatic updates of previously approved marketplace plugins; restart is needed to activate them.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.marketplace.recommendedTitle",
+      "description": "Short notification title for workspace-matched marketplace plugin suggestions.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.recommendedPlugins",
+      "description": "Notification body listing workspace-matched marketplace plugins to install for the opened project.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugins": "string"
+      }
+    },
+    {
+      "id": "desktop.marketplace.recommendedAction",
+      "description": "Primary notification action button opening plugin settings for workspace plugin recommendations.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.recommendedDismiss",
+      "description": "Secondary notification action button dismissing future recommendations for the listed plugins.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.disableAutoUpdates",
+      "description": "Menu option to disable automatic updates of approved marketplace plugins.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.enableAutoUpdates",
+      "description": "Menu option to enable automatic updates of approved marketplace plugins.",
       "platforms": [
         "desktop"
       ]
@@ -12621,41 +13686,6 @@
       ]
     },
     {
-      "id": "desktop.nativePanel.empty",
-      "description": "Shown in a plugin native panel that declares no node",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.nativePanel.failed",
-      "description": "Notice when a plugin native panel action failed",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.nativePanel.multipleInstances",
-      "description": "Shown in a source-backed plugin panel when the workspace has several instances, so the root is ambiguous",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.nativePanel.noInstance",
-      "description": "Shown in a source-backed plugin panel when the workspace has no instance of the build system it reads",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.nativePanel.sourceFailed",
-      "description": "Shown when a source-backed plugin panel could not read its nodes",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.navigation.historyUnavailable",
       "description": "Banner shown when the location a back/forward step leads to no longer exists",
       "platforms": [
@@ -12684,13 +13714,6 @@
       ]
     },
     {
-      "id": "desktop.nested.commit",
-      "description": "Button on a nested repository's group: commit its staged changes with the message of the Commit tool window",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.nested.expand",
       "description": "Button on a nested repository's header in the Commit window: show its changes again",
       "platforms": [
@@ -12703,6 +13726,30 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.nested.roots",
+      "description": "Head of the repositories of the project folder in the Git Log's Paths filter and repository list; a box adds a repository to the log, a click on a name walks it alone",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.nested.rootsAll",
+      "description": "Button in the Git Log's repository list: walk every repository of the folder together in one list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.nested.rootToggle",
+      "description": "Accessible label of a repository's box in the Git Log's repository list: add the repository to the log or take it out",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
     },
     {
       "id": "desktop.newProject.advanced",
@@ -13823,14 +14870,18 @@
       ]
     },
     {
-      "id": "desktop.problems.groupBy",
-      "description": "Toolbar button that cycles the Problems grouping; {arg1} is the current grouping's name",
+      "id": "desktop.problems.groupHeading",
+      "description": "Heading over the grouping choices in the Problems View Options menu",
       "platforms": [
         "desktop"
-      ],
-      "parameters": {
-        "arg1": "string"
-      }
+      ]
+    },
+    {
+      "id": "desktop.problems.noOpenFile",
+      "description": "Message in the Problems tool window's File tab while no file is open in the editor",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.problems.previewEmpty",
@@ -13840,29 +14891,112 @@
       ]
     },
     {
+      "id": "desktop.problems.scope.file",
+      "description": "Problems tool window header tab that shows the current file's problems, while it has none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.scope.fileCount",
+      "description": "Problems tool window header tab that shows the current file's problems; {count} is how many it has",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.problems.scope.project",
+      "description": "Problems tool window header tab that shows the whole project's problems, while it has none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.scope.projectCount",
+      "description": "Problems tool window header tab that shows the whole project's problems; {count} is how many it has",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.problems.severity.error",
+      "description": "Problems tree node over the error diagnostics when grouped by severity",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.severity.hint",
+      "description": "Problems tree node over the hint diagnostics when grouped by severity",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.severity.information",
+      "description": "Problems tree node over the information diagnostics when grouped by severity",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.severity.unknown",
+      "description": "Problems tree node over the diagnostics with a missing or unknown severity when grouped by severity",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.severity.warning",
+      "description": "Problems tree node over the warning diagnostics when grouped by severity",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.problems.showErrors",
-      "description": "Checkbox in the Problems toolbar that shows error diagnostics",
+      "description": "Checked item in the Problems View Options menu that shows error diagnostics",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.showHeading",
+      "description": "Heading over the severity checkboxes in the Problems View Options menu",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.problems.showInfo",
-      "description": "Checkbox in the Problems toolbar that shows information and hint diagnostics",
+      "description": "Checked item in the Problems View Options menu that shows information and hint diagnostics",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.problems.showPreview",
-      "description": "Checkbox above the Problems list that shows a read-only source preview of the selected diagnostic beside the list",
+      "description": "Toggle button in the Problems tool window's action column that shows a read-only source preview of the selected diagnostic beside the tree",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.problems.showWarnings",
-      "description": "Checkbox in the Problems toolbar that shows warning diagnostics",
+      "description": "Checked item in the Problems View Options menu that shows warning diagnostics",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.problems.viewOptions",
+      "description": "Button in the Problems tool window's action column that opens the menu of severities shown and grouping",
       "platforms": [
         "desktop"
       ]
@@ -14232,8 +15366,84 @@
       ]
     },
     {
+      "id": "desktop.references.closeSearch",
+      "description": "References tool window header tab: button that closes the find-usages results",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.references.empty",
       "description": "References tool window text before any find-usages answer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.references.nextUsage",
+      "description": "References tool window toolbar: select and open the next usage",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.references.previewEmpty",
+      "description": "References tool window preview pane before a usage with a local file is selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.references.previousUsage",
+      "description": "References tool window toolbar: select and open the previous usage",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.references.resultCount",
+      "description": "References tool window: number of usages found, more than one",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.references.resultCountOne",
+      "description": "References tool window: exactly one usage found",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.references.showPreview",
+      "description": "References tool window toolbar: toggle the preview of the selected usage's file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.references.usageCount",
+      "description": "References tool window: number of usages in one file, more than one",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.references.usageCountOne",
+      "description": "References tool window: exactly one usage in a file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.references.usages",
+      "description": "References tool window: root node of the usages tree, and the header tab's name when no symbol is known",
       "platforms": [
         "desktop"
       ]
@@ -14317,6 +15527,20 @@
       ]
     },
     {
+      "id": "desktop.run.collapseDetails",
+      "description": "Disclosure button to collapse an execution's detail rows in the Run tool window tree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.detachTab",
+      "description": "Context menu action to move a grouped execution into its own tab in the Run tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.run.durationHours",
       "description": "How long an execution took, at least an hour. {hours} and {minutes} are whole numbers.",
       "platforms": [
@@ -14374,6 +15598,13 @@
       ]
     },
     {
+      "id": "desktop.run.expandDetails",
+      "description": "Disclosure button to expand an execution's detail rows in the Run tool window tree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.run.exited",
       "description": "Run finished. {code} is the exit code.",
       "platforms": [
@@ -14398,6 +15629,13 @@
       ]
     },
     {
+      "id": "desktop.run.mergeIntoGroup",
+      "description": "Context menu action to merge a detached execution tab back into its plugin group in the Run tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.run.performance.cpu",
       "description": "Latest CPU share of a running run's process tree, shown under its chart",
       "platforms": [
@@ -14415,6 +15653,47 @@
       ],
       "parameters": {
         "megabytes": "string"
+      }
+    },
+    {
+      "id": "desktop.run.ports.copy",
+      "description": "Context menu item on a listening port badge that copies its URL to the clipboard",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.ports.label",
+      "description": "Row label under the execution tree introducing the TCP ports a run process tree listens on",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.ports.more",
+      "description": "Badge showing how many additional listening ports are hidden after the primary port",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.run.ports.open",
+      "description": "Context menu item on a listening port badge that opens its URL in a browser",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.ports.openFailed",
+      "description": "Error toast shown when opening a listening port URL in the browser fails",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "url": "string"
       }
     },
     {
@@ -14509,16 +15788,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.runConfig.editTitle",
-      "description": "Title of the run configuration editor dialog; {name} is the configuration's name.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "name": "string"
-      }
     },
     {
       "id": "desktop.runConfig.entrypoint",
@@ -14676,6 +15945,1030 @@
     {
       "id": "desktop.runConfig.workingDirectoryPlaceholder",
       "description": "Placeholder of the working directory field: a path inside the workspace; empty keeps the run's default directory.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.typeShell",
+      "description": "Name of the built-in run configuration kind that runs a shell script.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.typePowerShell",
+      "description": "Name of the built-in run configuration kind that runs a PowerShell script.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.typeBatch",
+      "description": "Name of the built-in run configuration kind that runs a Windows batch (cmd) script.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.typeExecutable",
+      "description": "Name of the built-in run configuration kind that runs a program file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.builtInGroup",
+      "description": "Title of the run configuration list group that holds the built-in script and program runs.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.newConfiguration",
+      "description": "Button and menu item that creates a new run configuration; its menu lists the built-in kinds.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.emptyHint",
+      "description": "Line under the run configuration list header when the project has no run configuration yet.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldName",
+      "description": "Label of the name field of a built-in run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldStoreAsProjectFile",
+      "description": "Checkbox that saves a run configuration in the project's shared file instead of on this machine only.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.storeAsProjectFileHelp",
+      "description": "Tooltip of the store as project file checkbox: where the configuration is saved either way.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldAllowMultipleInstances",
+      "description": "Checkbox of a run configuration that lets it start again while it runs, beside the running instance.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.allowMultipleInstancesHelp",
+      "description": "Tooltip of the allow multiple instances checkbox: what starting a running configuration does either way.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldSource",
+      "description": "Label of the choice between running a script file and running script text.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.sourceFile",
+      "description": "Option of the script source choice: run a script file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.sourceText",
+      "description": "Option of the script source choice: run script text typed in the editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldScript",
+      "description": "Label of the script file path field of a script run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldText",
+      "description": "Label of the script text field of a script run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldScriptOptions",
+      "description": "Label of the field of the arguments passed to the script.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldInterpreter",
+      "description": "Label of the interpreter path field of a script run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.interpreterHelp",
+      "description": "Tooltip of the interpreter path field: Automatic uses the interpreter shown, a shell the terminal found can be picked, and Custom… takes a command name or path.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.interpreterAutomatic",
+      "description": "Entry of the interpreter list that uses the automatic interpreter, when Core names no automatic program to show.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.interpreterShell",
+      "description": "Entry of the interpreter list for an installed shell the terminal found. {name} is the shell's name, {path} its executable.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.interpreterCustom",
+      "description": "Entry of the interpreter list that shows a field for a command name or path of the user's own.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.interpreterCustomField",
+      "description": "Accessible name of the field shown under the interpreter list after Custom… is chosen, where the user enters a command name or path.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldInterpreterArguments",
+      "description": "Label of the field of the options passed to the interpreter before the script.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldExecutionPolicyBypass",
+      "description": "Checkbox of a PowerShell run that passes -ExecutionPolicy Bypass.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.noteWindowsOnly",
+      "description": "Tooltip of an option that only takes effect on Windows.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldProgram",
+      "description": "Label of the program path field of a program run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.automaticValue",
+      "description": "Placeholder of an empty field that uses an automatic value; value is that value.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.browse",
+      "description": "Button inside a path field that opens a file or folder chooser.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.variableName",
+      "description": "Placeholder of the name field of an environment variable row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.variableValue",
+      "description": "Placeholder of the value field of an environment variable row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.variableAdd",
+      "description": "Button that adds an environment variable row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.variableRemove",
+      "description": "Button that removes an environment variable row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.apply",
+      "description": "Button of the run configuration editor that saves without closing it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.ok",
+      "description": "Button of the run configuration editor that saves and closes it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorRequired",
+      "description": "Error under a required run configuration field left empty.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorConflict",
+      "description": "Error under the script source choice when both a script file and script text are set.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorNotAllowed",
+      "description": "Error under a run configuration field this kind or platform does not allow.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorTooLong",
+      "description": "Error under a run configuration field whose value is too long.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorInvalidCharacter",
+      "description": "Error under a run configuration field holding a character it cannot hold, such as a line break.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorInvalidPath",
+      "description": "Error under a run configuration path field that is not a valid path.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorNotFound",
+      "description": "Error under a run configuration path field whose file or folder does not exist.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorOutsideProject",
+      "description": "Error under the working directory field when it is outside the project.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorInvalidName",
+      "description": "Error under the environment variables when a variable name is not valid.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorDuplicate",
+      "description": "Error under the environment variables when two variables have the same name.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorOther",
+      "description": "Error under a run configuration field for a reason this version does not know; code is Core's code.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.confirmBody",
+      "description": "Body of the before-launch confirmation; name is the configuration that starts.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.confirmRun",
+      "description": "Button of the before-launch confirmation that runs the steps and remembers the choice.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.confirmTitle",
+      "description": "Title of the dialog asking whether to run the before-launch steps a project file names.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.exited",
+      "description": "Console line and error when a before-launch step exited with a code other than 0.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.failed",
+      "description": "Console line and error when a before-launch step could not start.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.cycle",
+      "description": "Error when before-launch steps refer back to each other.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.notAllowed",
+      "description": "Error when a before-launch step names a configuration that is not a process run.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.notFound",
+      "description": "Error when a before-launch step names a configuration that does not exist.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.other",
+      "description": "Error when before-launch steps cannot run for a reason this version does not know.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.tooLong",
+      "description": "Error when nested before-launch steps expand to more than the limit.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.unavailable",
+      "description": "Error when a before-launch step cannot run on this system.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.stepHeader",
+      "description": "Console line before one before-launch step starts.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "index": "string",
+        "count": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchAdd",
+      "description": "Button whose menu adds a before-launch task.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchMenuTitle",
+      "description": "Heading of the menu that adds a before-launch task, as in IntelliJ IDEA.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchRunAnother",
+      "description": "Item of the add-task menu that opens the list of run configurations that can start first.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchDown",
+      "description": "Button that moves a before-launch step down.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchEmpty",
+      "description": "Shown in the before-launch field when the configuration has no tasks.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchHelp",
+      "description": "Tip of the before-launch field of a run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchMissing",
+      "description": "A before-launch step whose configuration no longer exists; id is the configuration ID.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "id": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchNoCandidates",
+      "description": "Disabled item of the Run Another Configuration submenu when the project has no process run to use.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchRemove",
+      "description": "Button that removes a before-launch step.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchUp",
+      "description": "Button that moves a before-launch step up.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorUnavailable",
+      "description": "Error under a run configuration field naming a configuration that cannot run on this system.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.taskNotDeclared",
+      "description": "Error when a before-launch step names a plugin task no installed, enabled plugin declares; step is the configuration that lists it, task the task's kind.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string",
+        "task": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunch.refused.invalidTaskValues",
+      "description": "Error when the saved values of a before-launch plugin task do not fit its form; step is the configuration that lists it, task the task's kind.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "step": "string",
+        "task": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchEdit",
+      "description": "Button that opens the form of a before-launch plugin task to edit it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchTaskMissing",
+      "description": "A before-launch plugin task whose plugin is not installed or is turned off; name is the task's name or kind.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchRunStep",
+      "description": "Row of a before-launch step that runs another run configuration, as in IntelliJ IDEA; name is that configuration's name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.beforeLaunchChooseTitle",
+      "description": "Heading of the list that picks the run configuration a before-launch step runs, as in IntelliJ IDEA.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.taskAddTitle",
+      "description": "Title of the form that adds a plugin task to a run configuration's before-launch list; name is the task's kind.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.taskEditTitle",
+      "description": "Title of the form that edits a plugin task in a run configuration's before-launch list; name is the task's kind.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.taskCheckFailed",
+      "description": "Shown in a before-launch task form when the values could not be checked.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.errorInvalidValue",
+      "description": "Error under a run configuration field whose value does not fit the field, such as an option that is not offered.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorTaskNotDeclared",
+      "description": "Error under the before-launch field when a step names a plugin task no enabled plugin declares.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.errorInvalidTaskValues",
+      "description": "Error under the before-launch field when a plugin task's values do not fit its form.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldBeforeLaunch",
+      "description": "Title of the run configuration field listing the tasks that run before it: other run configurations and plugin tasks.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.formTooNew",
+      "description": "Shown in the run configuration editor when Core describes the form in a newer version than this app understands.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.programNotFound",
+      "description": "Run failure when the program or interpreter of a run is on no PATH directory; program is its name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "program": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.documentIgnored",
+      "description": "Item of the run configuration menu for a saved run configuration file that was not read, such as a plugin's TOML file that cannot be parsed; clicking it opens the file. file is the file's name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.deleteTitle",
+      "description": "Title of the dialog that confirms deleting a run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.deleteBody",
+      "description": "Body of the dialog that confirms deleting a run configuration; name is its name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.delete",
+      "description": "Menu item and button that delete a run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.deleteFailed",
+      "description": "Notification when deleting a run configuration fails; reason is the error.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.chooseFailed",
+      "description": "Notification when the file or folder chooser of a run configuration field could not open.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.unavailablePluginMissing",
+      "description": "Why a saved run configuration cannot run: the plugin it needs is not installed or enabled; plugin is its name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.unavailableRepositoryMismatch",
+      "description": "Why a saved run configuration cannot run: the installed plugin with its ID comes from another repository; plugin is its name, repository the recorded one.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string",
+        "repository": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.unavailableVersionUnsupported",
+      "description": "Why a saved run configuration cannot run: the installed plugin version does not meet its requirement; plugin is its name, requirement the version range.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string",
+        "requirement": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.unavailableMissingDirectory",
+      "description": "Why a saved run configuration cannot run: its working directory no longer exists; directory is the saved path.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "directory": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.unavailableInvalid",
+      "description": "Why a saved run configuration cannot run: its saved values are invalid; reason is Core's detail.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.unavailableOther",
+      "description": "Why a saved run configuration cannot run, for a reason this version does not know; reason is Core's detail.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.dialogTitle",
+      "description": "Title of the Run/Debug Configurations dialog, which lists the run configurations by kind and edits the selected one.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.newConfigurationEllipsis",
+      "description": "Menu item and button that open the Run/Debug Configurations dialog to create a run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.removeConfiguration",
+      "description": "Run/Debug Configurations dialog: toolbar button that removes the selected configuration when Apply or OK is pressed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.copyConfiguration",
+      "description": "Run/Debug Configurations dialog: toolbar button that creates a copy of the selected configuration, a plugin run included.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.copyName",
+      "description": "Run/Debug Configurations dialog: name of a copied configuration; {name} is the original's name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.emptyTree",
+      "description": "Run/Debug Configurations dialog: shown in place of the tree while the project has no run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.addNew",
+      "description": "Run/Debug Configurations dialog: link under the empty tree that opens the menu of kinds a new configuration can take; its keys follow it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.addNewConfiguration",
+      "description": "Run/Debug Configurations dialog: link in the editor pane while nothing is selected; opens the menu of kinds a new configuration can take.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.orSelectToEdit",
+      "description": "Run/Debug Configurations dialog: line under the Add New Run Configuration link while nothing is selected.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.newFolder",
+      "description": "Run/Debug Configurations dialog: toolbar button that makes a folder in the kind of the selection and selects it to be renamed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.newFolderName",
+      "description": "Run/Debug Configurations dialog: name of a folder the toolbar button makes; a number follows it when the kind already has one so named.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.sortAlphabetically",
+      "description": "Run/Debug Configurations dialog: toolbar toggle that lists the configurations by name; off, they keep the order they are dragged to.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.folderNameEmpty",
+      "description": "Run/Debug Configurations dialog: under the name field of a folder when it is empty.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.folderNameInvalid",
+      "description": "Run/Debug Configurations dialog: under the name field of a folder when the name is longer than 256 bytes or has control characters.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.folderNameTaken",
+      "description": "Run/Debug Configurations dialog: under the name field of a folder when another folder of the same kind has the name.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.folderHint",
+      "description": "Run/Debug Configurations dialog: under the name field of a selected folder, saying what a folder is and how it is saved.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.copyPendingHint",
+      "description": "Run/Debug Configurations dialog: under the name of a copy of a plugin run configuration, which is made on Apply or OK.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.copyFailed",
+      "description": "Run/Debug Configurations dialog: shown when Core could not copy a configuration; {reason} is Core's detail.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.arrangeFailed",
+      "description": "Run/Debug Configurations dialog: shown when the folders or the order of the list could not be saved; {reason} is Core's detail.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.unnamed",
+      "description": "Run/Debug Configurations dialog: tree label of a configuration without a name.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.windowsOnlyType",
+      "description": "Run/Debug Configurations dialog: note beside the batch script kind on macOS and Linux, which can create and edit it but not run it.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.typeNotRunnableHere",
+      "description": "Run/Debug Configurations dialog: note beside a built-in kind this platform cannot run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.unavailableBatchPlatform",
+      "description": "Why a batch script run configuration cannot run on macOS or Linux, shown over its editor, on its row and when Run is pressed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.unavailablePlatform",
+      "description": "Why a built-in run configuration cannot run on this platform; {type} is the kind's name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "type": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.notEditable",
+      "description": "Run/Debug Configurations dialog: shown for a plugin run configuration whose plugin is missing, disabled or the wrong version.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.scriptOptionsPlaceholder",
+      "description": "Placeholder of the script options field of a built-in script run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.interpreterArgumentsPlaceholder",
+      "description": "Placeholder of the interpreter options field of a built-in script run while it has no automatic value.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.programArgumentsPlaceholder",
+      "description": "Placeholder of the program arguments field of a built-in executable run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.scriptOptionsHelpShell",
+      "description": "Help tip of the script options field of a shell script run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.scriptOptionsHelpPowerShell",
+      "description": "Help tip of the script options field of a PowerShell script run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.scriptOptionsHelpBatch",
+      "description": "Help tip of the script options field of a batch script run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.interpreterArgumentsHelp",
+      "description": "Help tip of the interpreter options field of a built-in script run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.programArgumentsHelp",
+      "description": "Help tip of the program arguments field of a built-in executable run.",
       "platforms": [
         "desktop"
       ]
@@ -14875,8 +17168,22 @@
       ]
     },
     {
+      "id": "desktop.semantics.implementations",
+      "description": "Accessibility title of the implementation target list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.semantics.noDefinition",
       "description": "Banner shown when a definition request returns no openable target.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.noImplementations",
+      "description": "Banner shown when an implementation request returns no openable target.",
       "platforms": [
         "desktop"
       ]
@@ -14891,6 +17198,13 @@
     {
       "id": "desktop.semantics.noServer",
       "description": "Banner shown when a language command has no running language server for the file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.noSuperDeclaration",
+      "description": "Banner shown when a super-declaration request returns no openable target.",
       "platforms": [
         "desktop"
       ]
@@ -15144,6 +17458,34 @@
     },
     {
       "id": "desktop.settings.about.issuesHelp",
+      "description": "Desktop settings About page: version facts, community and project links.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.about.core",
+      "description": "Desktop settings About page: version facts, community and project links.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.about.coreHelp",
+      "description": "Desktop settings About page: version facts, community and project links.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.about.viva",
+      "description": "Desktop settings About page: version facts, community and project links.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.about.vivaHelp",
       "description": "Desktop settings About page: version facts, community and project links.",
       "platforms": [
         "desktop"
@@ -15566,7 +17908,7 @@
     },
     {
       "id": "desktop.settings.localHistory.builtInsHelp",
-      "description": "Settings > General > Local History: the built-in ignore rules are lines of the wildcard list; deleting one keeps its folder out of history, and deleting its \"!\" line turns it back on",
+      "description": "Settings > General > Local History: the default ignore rules, the folders hidden from the project tree (Lithe's own and those enabled plugins declare), are lines of the wildcard list; their files are never recorded even when a line is deleted, a deleted line shows as a \"!\" line, and deleting that line restores it",
       "platforms": [
         "desktop"
       ]
@@ -16078,6 +18420,111 @@
       ]
     },
     {
+      "id": "desktop.settings.terminal.behavior",
+      "description": "Terminal settings page, behavior card title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.clickMove",
+      "description": "Terminal settings page, behavior: click to move the cursor switch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.clickMoveHelp",
+      "description": "Terminal settings page, behavior: what click to move does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursor",
+      "description": "Terminal settings page, cursor: the card title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorHelp",
+      "description": "Terminal settings page, cursor: what the card sets",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorShape",
+      "description": "Terminal settings page, cursor: the label of the shape choice",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorShapeBlock",
+      "description": "Terminal settings page, cursor: the shape that fills the cell",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorShapeBar",
+      "description": "Terminal settings page, cursor: the thin vertical shape before the cell",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorShapeUnderline",
+      "description": "Terminal settings page, cursor: the shape under the cell",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorThickness",
+      "description": "Terminal settings page, cursor: the label of the thickness choice of the bar and underline",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorThin",
+      "description": "Terminal settings page, cursor: the thinnest bar and underline",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorNormal",
+      "description": "Terminal settings page, cursor: the default bar and underline thickness",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.cursorThick",
+      "description": "Terminal settings page, cursor: the thickest bar and underline",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.optionAsMeta",
+      "description": "Terminal settings page, behavior: macOS Option as Meta switch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.optionAsMetaHelp",
+      "description": "Terminal settings page, behavior: what Option as Meta does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.settings.terminal.scrollback",
       "description": "Terminal settings page, scrollback",
       "platforms": [
@@ -16115,6 +18562,20 @@
     {
       "id": "desktop.settings.terminal.scrollbackMore",
       "description": "Terminal settings page, scrollback",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.shellIntegration",
+      "description": "Terminal settings page, behavior: shell integration switch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.shellIntegrationHelp",
+      "description": "Terminal settings page, behavior: what shell integration does",
       "platforms": [
         "desktop"
       ]
@@ -16271,6 +18732,251 @@
       ]
     },
     {
+      "id": "desktop.settings.updates.local",
+      "description": "Settings > Updates for a local development build: it belongs to no channel and does not update.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.channel",
+      "description": "Settings > Updates row: the channel updates come from.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.channelHelp",
+      "description": "Settings > Updates help under the channel row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.channelFollowsBuild",
+      "description": "Settings > Updates channel list: the entry for the channel the installed build was packaged for, which updates follow while the user has not switched to the other. {channel} is that channel's name (desktop.updates.channel.*).",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "channel": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.channelBusy",
+      "description": "Settings > Updates help while an update downloads or installs, during which the channel and feeds cannot change.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSource",
+      "description": "Settings > Updates row: preferred download source for app updates and the community plugin store.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceHelp",
+      "description": "Settings > Updates tooltip explaining how the download source affects app updates and plugin store downloads.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceAuto",
+      "description": "Settings > Updates download source dropdown option for automatic mode showing the active resolved source.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "source": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceGitHub",
+      "description": "Settings > Updates download source dropdown option for GitHub.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceCNB",
+      "description": "Settings > Updates download source dropdown option for the CNB mirror.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceDetecting",
+      "description": "Resolved value shown inside Automatic ({source}) while a check is still detecting the faster source.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.downloadSourceUnresolved",
+      "description": "Resolved value shown inside Automatic ({source}) before any check has resolved a source.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.source",
+      "description": "Settings > Updates row: the feed one channel reads.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "channel": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.sourceDefault",
+      "description": "Settings > Updates: the channel reads its default feed, from the named repository.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.sourceCustom",
+      "description": "Settings > Updates: the channel reads a feed the user set, beside the button that restores the default.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.sourceHelp",
+      "description": "Settings > Updates help under the feed rows.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.sourceInvalid",
+      "description": "Settings > Updates when the feed address typed is not an https address.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.sourceSave",
+      "description": "Settings > Updates button that saves the feed address typed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.sourceReset",
+      "description": "Settings > Updates button that puts the channel back on its default feed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.waiting",
+      "description": "Settings > Updates after switching from AutoBuild back to stable, waiting for a stable release past the build.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.cross",
+      "description": "Settings > Updates when the release found is from the other channel the user switched to.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string",
+        "channel": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.skipped",
+      "description": "Settings > Updates when the available version is one the user skipped.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.toAutoBuild.title",
+      "description": "Title of the confirmation before switching from stable to AutoBuild.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.toAutoBuild.body",
+      "description": "Body of the confirmation before switching from stable to AutoBuild.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.toAutoBuild.confirm",
+      "description": "Button that confirms switching from stable to AutoBuild.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.toStable.title",
+      "description": "Title of the confirmation before switching from AutoBuild back to stable.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.toStable.body",
+      "description": "Body of the confirmation before switching from AutoBuild back to stable. {version} is the release the running AutoBuild builds towards.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.toStable.wait",
+      "description": "Button of the switch back to stable: wait for a stable release past the running build.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.toStable.now",
+      "description": "Button of the switch back to stable: install stable's latest release now.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.updates.restore",
+      "description": "Toggle in the channel switch confirmation: start the other channel's build with the settings saved when Lithe last left that channel.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "channel": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.updates.restoreHelp",
+      "description": "Help under the restore toggle of the channel switch confirmation.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.settings.updates.ready",
       "description": "Updates settings page and update notices.",
       "platforms": [
@@ -16314,6 +19020,61 @@
     {
       "id": "desktop.settings.updates.update",
       "description": "Updates settings page and update notices.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.add",
+      "description": "Generic source-backed settings form controls and status.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.allEntriesShown",
+      "description": "Generic source-backed settings form controls and status.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.close",
+      "description": "Generic source-backed settings form controls and status.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.compilerTitle",
+      "description": "Generic source-backed settings form controls and status.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "compiler": "string"
+      }
+    },
+    {
+      "id": "desktop.sourceSettings.inherit",
+      "description": "Generic source-backed settings form controls and status.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.sourceSettings.noValue",
+      "description": "Generic source-backed settings form controls and status.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.remove",
+      "description": "Generic source-backed settings form controls and status.",
       "platforms": [
         "desktop"
       ]
@@ -17253,6 +20014,23 @@
       }
     },
     {
+      "id": "desktop.terminal.pasteImageFailed",
+      "description": "Warning when a picture pasted into the terminal could not be saved as a file for the program to read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.terminal.pasteImageTooLarge",
+      "description": "Warning when the picture on the clipboard is too large to paste into the terminal",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.terminal.restartHint",
       "description": "Desktop terminal: RestartHint",
       "platforms": [
@@ -17335,6 +20113,13 @@
     {
       "id": "desktop.tests.noSystems",
       "description": "No build system in this workspace declares tests.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.tests.runnerSessionEnded",
+      "description": "Why a test cannot rerun after its plugin session ends.",
       "platforms": [
         "desktop"
       ]
@@ -17439,6 +20224,26 @@
       ]
     },
     {
+      "id": "desktop.title.buildModelFailed",
+      "description": "Desktop title bar: a detected build system failed to load its project model so its run configurations could not be discovered",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.title.buildModelSafeMode",
+      "description": "Desktop title bar: a detected build system is paused because the workspace is in safe mode",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
       "id": "desktop.title.cloneLater",
       "description": "Desktop title bar: CloneLater",
       "platforms": [
@@ -17457,10 +20262,20 @@
     },
     {
       "id": "desktop.title.currentFileNotRunnable",
-      "description": "Desktop title bar: Run pressed while Current File is chosen; nothing runs a file outside a run configuration",
+      "description": "Desktop title bar: Run pressed while Current File is chosen, but no file is open or no build plugin finds an entrypoint (such as a class with a main method) in the open file",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.title.hiddenRunConfigurations",
+      "description": "Desktop title bar: a short disabled line of the run configuration menu saying how many saved run configurations it leaves out because no build plugin starts them, such as entries an earlier version saved; Edit Configuration explains it in full",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "unsignedInteger"
+      }
     },
     {
       "id": "desktop.title.keymapLater",
@@ -17557,8 +20372,29 @@
       }
     },
     {
+      "id": "desktop.toolchains.custom",
+      "description": "Entry of a tool's directory list that shows a field for a directory discovery did not find.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.toolchains.description",
       "description": "Explains what the toolchain page shows and that Core decides the effective source.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.directory",
+      "description": "Desktop toolchain directory selection and validation.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.directoryHelp",
+      "description": "Desktop toolchain directory selection and validation.",
       "platforms": [
         "desktop"
       ]
@@ -17584,6 +20420,13 @@
         "version": "string",
         "provider": "string"
       }
+    },
+    {
+      "id": "desktop.toolchains.invalidDirectory",
+      "description": "Desktop toolchain directory selection and validation.",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.toolchains.loadFailed",
@@ -17717,6 +20560,13 @@
       }
     },
     {
+      "id": "desktop.toolchains.useDirectory",
+      "description": "Desktop toolchain directory selection and validation.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.tools.background",
       "description": "Desktop tools: Background",
       "platforms": [
@@ -17749,13 +20599,339 @@
       ]
     },
     {
+      "id": "desktop.trust.actionText",
+      "description": "Body of the question asked before running, building or testing a project in safe mode",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.banner",
+      "description": "Notice above the editor while the project is in safe mode",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.bannerLink",
+      "description": "Link in the safe mode notice that asks to trust the project",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.dontOpen",
+      "description": "Button that cancels opening an untrusted project",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.location",
+      "description": "Checkbox in the trust question that also trusts every project in the parent folder. {folder} is that folder",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "folder": "string"
+      }
+    },
+    {
+      "id": "desktop.trust.modelSafeMode",
+      "description": "Build window line in place of a model that is not loaded because the project is in safe mode",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.openText",
+      "description": "Body of the question asked before an untrusted project opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.openTitle",
+      "description": "Title of the question asked before a project Lithe has no trust decision for opens. {project} is the folder name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "project": "string"
+      }
+    },
+    {
+      "id": "desktop.trust.previewSafeMode",
+      "description": "Button that opens the project in safe mode without trusting it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.saveFailed",
+      "description": "Error shown when the trust decision could not be saved. {reason} is the cause",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.trust.stayInSafeMode",
+      "description": "Button that keeps the project in safe mode and cancels the action",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.title",
+      "description": "Title of the question asked before an action runs project code in a project opened in safe mode",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.trust.trustProject",
+      "description": "Button that trusts the project",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.updates.available",
-      "description": "Notice after the startup update check finds a newer version.",
+      "description": "Notice after an update check Lithe made by itself finds a newer version of the channel; its button opens the update dialog. The green arrow is the update button at the top right of the title bar.",
       "platforms": [
         "desktop"
       ],
       "parameters": {
         "version": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.viewChanges",
+      "description": "Button on the update notice and in Settings > Updates that opens the update dialog with the release notes.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.manual.managed",
+      "description": "Update dialog: the installation is managed by a package manager, so Lithe cannot replace itself.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.manual.notWritable",
+      "description": "Update dialog: Lithe has no permission to replace the application where it is installed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.channel.stable",
+      "description": "Name of the stable update channel: released versions.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.channel.autobuild",
+      "description": "Name of the AutoBuild update channel: a build of every merge to main. Product name, kept in English.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.arrow.available",
+      "description": "Tooltip and accessibility label of the green update arrow on the title bar when a version is available.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.arrow.downloading",
+      "description": "Tooltip and accessibility label of the update arrow while the version downloads.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string",
+        "percent": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.arrow.ready",
+      "description": "Tooltip and accessibility label of the update arrow once the version is downloaded and waits for a restart.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.dialog.title",
+      "description": "Title of the update dialog.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.dialog.titleReady",
+      "description": "Title of the update dialog once the version is downloaded and waits for a restart.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.dialog.current",
+      "description": "Update dialog subtitle: the running version and the channel updates come from.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string",
+        "channel": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.dialog.sizeDelta",
+      "description": "Update dialog: the download is a delta update of {size}; {full} is the full package it replaces.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "size": "string",
+        "full": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.dialog.sizeFull",
+      "description": "Update dialog: the download is the full package of {size}.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "size": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.dialog.cross",
+      "description": "Update dialog: the release is from the other channel the user switched to, so it is a full install, and settings stay shared.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "channel": "string"
+      }
+    },
+    {
+      "id": "desktop.updates.dialog.notesLoading",
+      "description": "Update dialog while the release notes load.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.dialog.noNotes",
+      "description": "Update dialog when the release has no notes Lithe could read.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.dialog.fullNotes",
+      "description": "Update dialog link to the release page with the full notes.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.dialog.skip",
+      "description": "Update dialog button: never offer this version again; a newer one is offered.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.dialog.later",
+      "description": "Update dialog button: close the dialog and keep the arrow on the title bar.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.dialog.download",
+      "description": "Update dialog button: download the version; Lithe asks before it restarts.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.dialog.restart",
+      "description": "Update dialog button once the version is downloaded: install it and restart Lithe.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.dialog.downloads",
+      "description": "Update dialog button for an installation that cannot replace itself: open the downloads page.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.unreadable.title",
+      "description": "Title of the startup warning for an unreadable application settings file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.unreadable.detail",
+      "description": "Explains the startup fallback and when the unreadable file will be backed up.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.backup.title",
+      "description": "Title of the notice after moving an unreadable application settings file aside.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.backup.detail",
+      "description": "Shows the actual backup location after moving the original file aside.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.unknownKept",
+      "description": "Notice at launch when settings.json holds settings this version does not recognize, such as ones a newer build or the other update channel wrote. They are ignored but kept in the file. {count} is how many, {keys} names up to five of them.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "keys": "string"
       }
     },
     {
@@ -17886,6 +21062,55 @@
     {
       "id": "desktop.welcome.emptyTitle",
       "description": "Desktop welcome: EmptyTitle",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.welcome.allTags",
+      "description": "Desktop welcome: allTags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.welcome.editTags",
+      "description": "Desktop welcome: editTags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.welcome.filterTags",
+      "description": "Desktop welcome: filterTags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.welcome.recoveredRecentHistory",
+      "description": "Desktop welcome: report that a fresh recent project list was started and the original history file was kept",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.welcome.recentSSHTargetChanged",
+      "description": "Explain why an older SSH recent project cannot reopen through the saved connection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.welcome.tagsChanged",
+      "description": "Explain a conflict while saving a recent project tag draft",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.welcome.tagsInput",
+      "description": "Desktop welcome: tagsInput",
       "platforms": [
         "desktop"
       ]
@@ -24286,8 +27511,7 @@
       "id": "git.diff.oneDifference",
       "description": "Windows UI: git.diff.oneDifference",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -24458,7 +27682,8 @@
       "id": "git.diff.stage",
       "description": "Windows UI: git.diff.stage",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -24546,7 +27771,8 @@
       "id": "git.diff.unstage",
       "description": "Windows UI: git.diff.unstage",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -25334,6 +28560,7 @@
       "id": "git.flatList",
       "description": "Windows UI: git.flatList",
       "platforms": [
+        "desktop",
         "windows"
       ]
     },
@@ -25362,6 +28589,7 @@
       "id": "git.groupByDirectory",
       "description": "Windows UI: git.groupByDirectory",
       "platforms": [
+        "desktop",
         "windows"
       ]
     },
@@ -26254,6 +29482,7 @@
       "id": "git.log.collapse",
       "description": "Windows UI: git.log.collapse",
       "platforms": [
+        "desktop",
         "windows"
       ],
       "parameters": {
@@ -26355,7 +29584,8 @@
       "id": "git.log.copyCommitMessage",
       "description": "Windows UI: git.log.copyCommitMessage",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -26482,6 +29712,7 @@
       "id": "git.log.expand",
       "description": "Windows UI: git.log.expand",
       "platforms": [
+        "desktop",
         "windows"
       ],
       "parameters": {
@@ -27103,9 +30334,10 @@
     },
     {
       "id": "git.log.toolbar.moreActions",
-      "description": "Windows UI: git.log.toolbar.moreActions",
+      "description": "Windows UI: git.log.toolbar.moreActions; Viva desktop: the overflow menu button of the Git Log filter bar, holding the view buttons it has no room for",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -30260,6 +33492,7 @@
       "id": "git.viewOptions",
       "description": "Windows UI: git.viewOptions",
       "platforms": [
+        "desktop",
         "windows"
       ]
     },
@@ -39088,7 +42321,8 @@
       "id": "menu.find",
       "description": "Windows UI: menu.find",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -48228,7 +51462,8 @@
       "id": "native.copyJSON",
       "description": "Native UI: Copy JSON",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Copy JSON",
@@ -53981,7 +57216,8 @@
       "id": "native.evaluateExpression",
       "description": "Native UI: Evaluate expression",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Evaluate expression",
@@ -60608,7 +63844,8 @@
       "id": "native.languageServerFailedToStart",
       "description": "Native UI: Language server failed to start.",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Language server failed to start.",
@@ -60619,7 +63856,8 @@
       "id": "native.languageServerFailedToStart.variant2",
       "description": "Native UI: Language server failed to start: %@",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Language server failed to start: %@",
@@ -65875,7 +69113,8 @@
       "id": "native.newBranch.variant2",
       "description": "Native UI: New Branch…",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "New Branch…",
@@ -73895,7 +77134,8 @@
       "id": "native.reloadFromDisk",
       "description": "Native UI: Reload from disk",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Reload from disk",
@@ -78840,18 +82080,6 @@
       "parameters": {
         "arg1": "string",
         "arg2": "string"
-      }
-    },
-    {
-      "id": "native.settingValuesOnlyFillThePlacesTheProgramTemplatesReserveForThemSoChangingASetta1ef53141a",
-      "description": "Native UI: Setting values only fill the places the program templates reserve for them, so changing a setting never changes the programs above.",
-      "platforms": [
-        "macos",
-        "desktop"
-      ],
-      "macos": {
-        "key": "Setting values only fill the places the program templates reserve for them, so changing a setting never changes the programs above.",
-        "arguments": []
       }
     },
     {
@@ -90217,7 +93445,8 @@
       "id": "native.updateLog",
       "description": "Native UI: Update log",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Update log",
@@ -95207,30 +98436,6 @@
       "platforms": [
         "windows"
       ]
-    },
-    {
-      "id": "run.incompleteProjectScanMessage",
-      "description": "Run: incomplete workspace scan warning",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
-      "macos": {
-        "key": "Some project folders could not be read. Existing run configurations were retained. Restore access, then regenerate configurations.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "run.incompleteProjectScanTitle",
-      "description": "Run: incomplete workspace scan warning",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
-      "macos": {
-        "key": "Project scan is incomplete",
-        "arguments": []
-      }
     },
     {
       "id": "run.infrastructure",
@@ -101644,8 +104849,7 @@
       "id": "settings.tabs.updates",
       "description": "Windows UI: settings.tabs.updates",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -105801,6 +109005,13 @@
       ]
     },
     {
+      "id": "desktop.tools.moveToTitleBar",
+      "description": "Context menu item of a title bar button the user moved onto a tool stripe: moves it back to the title bar.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.editorFind.find",
       "description": "IDE editor essentials: editorFind.find",
       "platforms": [
@@ -105943,6 +109154,178 @@
     {
       "id": "desktop.editorPrefs.whitespace",
       "description": "IDE editor essentials: editorPrefs.whitespace",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.inlayHints",
+      "description": "IDE editor essentials: editorPrefs.inlayHints",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.inlayHintsHelp",
+      "description": "IDE editor essentials: editorPrefs.inlayHintsHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.autoCompletion",
+      "description": "IDE editor essentials: automatic completion toggle",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.autoCompletionHelp",
+      "description": "IDE editor essentials: automatic completion toggle help",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorMenu.codeActions",
+      "description": "Editor context menu: open code actions popup",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorMenu.parameterInfo",
+      "description": "Editor context menu: invoke parameter signature help",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActions",
+      "description": "Code actions popup accessibility label and title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.noCodeActions",
+      "description": "Shown when the language server returns no code actions at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionQuickFix",
+      "description": "Group badge for quickfix code actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionRefactor",
+      "description": "Group badge for refactor code actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionSource",
+      "description": "Group badge for source code actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionOther",
+      "description": "Group badge for uncategorized code actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionPreferred",
+      "description": "Badge marking a preferred code action",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionFailed",
+      "description": "Error shown when applying a code action fails",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionRejected",
+      "description": "Error shown when a code action workspace edit targets outside or read-only files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.codeActionPartial",
+      "description": "Error shown when open documents changed before a code action finished applying",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.quickFixButton",
+      "description": "Diagnostic hover quick fix button label",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.signatureHelp",
+      "description": "Signature help floating card accessibility label",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.noSignatureHelp",
+      "description": "Shown when explicit signature help finds no active call signature",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.signatureOverload",
+      "description": "Overload counter in signature help",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "current": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.semantics.signaturePrevious",
+      "description": "Previous signature overload button label",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.signatureNext",
+      "description": "Next signature overload button label",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.inlayHintApply",
+      "description": "Button label to apply an inlay hint's attached text edits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.semantics.inlayHintTooltip",
+      "description": "Inlay hint tooltip popover accessibility label",
       "platforms": [
         "desktop"
       ]
@@ -106721,6 +110104,1391 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.sourceSettings.effective",
+      "description": "Generic native settings effective value presentation.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.sourceSettings.fileCount",
+      "description": "Generic native settings effective value presentation.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.sourceSettings.entryAdd",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.entryKind",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.sourceSettings.entryRemove",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.entryUp",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.entryDown",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.entryEmpty",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.chooseTitle",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.sourceSettings.chooseNone",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.cancel",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sourceSettings.modules",
+      "description": "Generic source-backed settings module list and entry list editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.global",
+      "description": "Machine-wide toolchain scope selector.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.globalHelp",
+      "description": "Explains global SDK registrations, project overrides and process restart requirements.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.project",
+      "description": "Current-project toolchain scope selector.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.optionChoiceDefault",
+      "description": "Detail shown beside a build option choice in the Build tree that is active by default.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.optionOverride",
+      "description": "Checkbox beside a build option's path or text field: unchecked shows the value the build tool uses, checked lets the user set their own (IntelliJ IDEA's Override).",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.runtimeHeading",
+      "description": "Heading of the section of a build system's options dialog that shows the build tool and the runtimes it runs on, as they resolve now.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.runtimeHelp",
+      "description": "Explains under the Runtime heading that builds and launches use one runtime, chosen in the Toolchains settings page.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.openToolchains",
+      "description": "Button in a build system's options dialog that opens the Toolchains settings page.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.sourceEnvironment",
+      "description": "Where a build's tool or runtime was found: the environment variable {variable} names its home directory.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "variable": "string"
+      }
+    },
+    {
+      "id": "desktop.build.sourcePath",
+      "description": "Where a build's tool or runtime was found: a command on the system PATH.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.sourceSetting",
+      "description": "Where a build's tool or runtime was found: the path set in the plugin's settings.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.sourceProjectFile",
+      "description": "Where a build's tool was found: a wrapper script inside the project.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.droppedOptions",
+      "description": "Notice in a build system's options dialog listing saved options the plugin no longer declares; their values are ignored.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.droppedInTeam",
+      "description": "Beside a dropped build option whose value is saved in the project's shared options file {file}, which only the project can change.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.build.clearDropped",
+      "description": "Button that removes this machine's saved values of the build options the plugin no longer declares.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.optionChoiceDefaultLabel",
+      "description": "Label of a default-active build option choice in an option editor: {title}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.build.toggleOptionChoice",
+      "description": "Accessibility label of a checkbox that toggles one choice of a build option in the Build tree: {option}, {choice}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "option": "string",
+        "choice": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.trustProject",
+      "description": "Switch that grants or revokes local permission to probe and run tool environments or wrappers inside the open project.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.trustProjectHelp",
+      "description": "Info popover explaining consequences, local machine storage scope, security boundary and process restart behavior of project toolchain trust.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.trustStatusTrusted",
+      "description": "Compact status label showing that project tool environments are trusted on this machine for the open workspace.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.trustStatusUntrusted",
+      "description": "Compact status label showing that project tool environments are not trusted for the open workspace.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.projectTrustRequiredNotice",
+      "description": "Actionable notice shown when one or more declared tools have project environments or wrappers blocked until the project is trusted.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.projectCandidateBlocked",
+      "description": "Row under a tool card naming a detected project-local environment or wrapper that will not be probed until the project is trusted. {path} is its native home or executable path.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.updatingTrust",
+      "description": "Shown while saving the workspace toolchain trust setting and reloading effective toolchains.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.reasonProjectTrustRequired",
+      "description": "Localized reason when a tool's resolution or automatic value is blocked until the user trusts project tool environments.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.reasonProbeFailed",
+      "description": "Localized reason when a candidate executable failed its bounded version check.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.reasonVersionUnsatisfied",
+      "description": "Localized reason when a candidate executable does not satisfy the minimum version.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.reasonNotExecutable",
+      "description": "Localized reason when a candidate file is not executable.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.reasonUnsafePath",
+      "description": "Localized reason when a candidate path is unsafe or leaves its allowed root.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.layerPinned",
+      "description": "Localized name of the pinned toolchain resolution layer.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.layerProject",
+      "description": "Localized name of the project toolchain resolution layer.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.layerGlobal",
+      "description": "Localized name of the global default toolchain resolution layer.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.layerAutomatic",
+      "description": "Localized name of the automatic toolchain resolution layer.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.everywhere.types",
+      "description": "Types tab in global search (classes, interfaces, structs and enums).",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.search.countIncomplete",
+      "description": "Workspace search complete-count status",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.search.counting",
+      "description": "Workspace search complete-count status",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.search.followSymlinks",
+      "description": "Desktop project search options and complete totals",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.search.includeGenerated",
+      "description": "Desktop project search options and complete totals",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.search.symlinkHelp",
+      "description": "Desktop project search options and complete totals",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.search.totalCount",
+      "description": "Desktop project search options and complete totals",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "files": "string"
+      }
+    },
+    {
+      "id": "desktop.pluginHost.backgroundTasks",
+      "description": "Native plugin workflow backgroundTasks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pluginHost.commandFailed",
+      "description": "Native plugin workflow commandFailed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pluginHost.diff",
+      "description": "Native plugin workflow diff",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pluginHost.inputLimit",
+      "description": "Native plugin workflow inputLimit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pluginHost.modified",
+      "description": "Native plugin workflow modified",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pluginHost.original",
+      "description": "Native plugin workflow original",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pluginHost.output",
+      "description": "Native plugin workflow output",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.menuTitle",
+      "description": "Directory context menu submenu title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.pageTitle",
+      "description": "Settings page title for directory marks and colors",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.role.sources",
+      "description": "Built-in directory role sources",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.role.tests",
+      "description": "Built-in directory role tests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.role.resources",
+      "description": "Built-in directory role resources",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.role.testResources",
+      "description": "Built-in directory role test resources",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.role.generated",
+      "description": "Built-in directory role generated",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.role.excluded",
+      "description": "Built-in directory role excluded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.quickColor",
+      "description": "Submenu for quick folder coloring",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.clearColor",
+      "description": "Clear custom folder color",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.color.blue",
+      "description": "Preset color blue",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.color.green",
+      "description": "Preset color green",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.color.amber",
+      "description": "Preset color amber",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.color.purple",
+      "description": "Preset color purple",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.color.teal",
+      "description": "Preset color teal",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.color.rose",
+      "description": "Preset color rose",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.color.slate",
+      "description": "Preset color slate",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.clearMark",
+      "description": "Remove explicit directory mark",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.restoreAuto",
+      "description": "Restore automatic directory mark showing effective fallback value",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.directoryMarks.openSettings",
+      "description": "Open directory marks and colors settings page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.sourcesTitle",
+      "description": "Settings section title for config file addresses and behavior",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.sourcesHelp",
+      "description": "Help tooltip for config file sources",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.localPath",
+      "description": "Label for local private config path",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.localPathHelp",
+      "description": "Help tooltip for local private config path",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.sharedPath",
+      "description": "Label for project shared config path",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.sharedPathHelp",
+      "description": "Help tooltip for project shared config path",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.enableShared",
+      "description": "Checkbox to enable project shared config",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.openFile",
+      "description": "Button to open config file in editor",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.displayBehavior",
+      "description": "Label for display and indexing behavior",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.displayBehaviorHelp",
+      "description": "Help tooltip for display and indexing toggles",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.showBgTint",
+      "description": "Toggle row background tinting in project tree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.showTags",
+      "description": "Toggle role tags beside folder names",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.gitIgnore",
+      "description": "Toggle automatic exclusion of gitignored directories",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typesTitle",
+      "description": "Settings section title for custom folder types",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typesHelp",
+      "description": "Help tooltip for custom folder types",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.newType",
+      "description": "Button to create a custom folder type",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.deleteType",
+      "description": "Button to delete selected custom folder type",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.emptyTypes",
+      "description": "Empty state when no custom folder types exist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeName",
+      "description": "Label for custom type name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeTag",
+      "description": "Label for custom type badge tag",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeIcon",
+      "description": "Label for custom type icon",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeColor",
+      "description": "Label for custom type hex color",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeGlob",
+      "description": "Label for custom type auto-match glob",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeGlobHelp",
+      "description": "Help tooltip for custom type auto-match glob",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.tintBg",
+      "description": "Checkbox for tinting row background",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.tintText",
+      "description": "Checkbox for tinting folder name text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.inheritBg",
+      "description": "Checkbox for inheriting background tint",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.excludeIndexing",
+      "description": "Checkbox for excluding custom type from indexing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.readOnlyHint",
+      "description": "Checkbox for marking custom type as generated/read-only",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.noWorkspace",
+      "description": "Empty state when no local project is open",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.failed",
+      "description": "Error when loading or saving directory marks config fails",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.unsavedDraft",
+      "description": "Status text when settings page has unsaved draft changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.discard",
+      "description": "Button to discard unsaved draft changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.chooseIcon",
+      "description": "Toggle searchable icon picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.closeIconPicker",
+      "description": "Close searchable icon picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.searchIcons",
+      "description": "Search placeholder for icon picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.iconFilterAll",
+      "description": "Filter all icons",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.iconFilterBuiltin",
+      "description": "Filter built-in icons",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.iconFilterCustom",
+      "description": "Filter custom icons",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.importIcon",
+      "description": "Add custom SVG icon button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.importIconPath",
+      "description": "Placeholder for SVG file path to import",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.importIconHelp",
+      "description": "Help tooltip for custom SVG icons",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.deleteIcon",
+      "description": "Delete selected custom icon button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.noMatchingIcons",
+      "description": "Empty state when icon search has no matches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeList",
+      "description": "Header of the left folder types list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.typeCount",
+      "description": "Count of folder types in the list",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.directoryMarks.settings.groupBuiltin",
+      "description": "Group header for built-in directory roles",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.groupCustom",
+      "description": "Group header for user custom directory modes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.groupPlugin",
+      "description": "Group header for plugin-contributed directory types",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.badgeBuiltin",
+      "description": "Badge for built-in directory role",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.badgeCustom",
+      "description": "Badge for user custom directory type",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.badgePlugin",
+      "description": "Badge for plugin-contributed directory type",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.localStoredBadge",
+      "description": "Status badge for local private config file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.livePreview",
+      "description": "Section label for live tree row preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.visualSemantics",
+      "description": "Label for visual and semantic behavior checkboxes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.settings.enabledShort",
+      "description": "Short label for enabled checkbox",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.directoryMarks.preset.archiveName",
+      "description": "Default removable custom directory type for archived read-only folders",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.pageTitle",
+      "description": "Settings sidebar title for file type mappings page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.keywords",
+      "description": "Settings sidebar search keywords for file type mappings page",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.help",
+      "description": "Info tooltip explaining file type mapping pattern syntax and precedence",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.scopeGlobal",
+      "description": "Segment label for global file type mappings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.scopeProject",
+      "description": "Segment label for project-level file type mappings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.sourcePath",
+      "description": "Label for configuration file path",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.noWorkspace",
+      "description": "Status message shown when no local workspace is open for project mappings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.patternPlaceholder",
+      "description": "Placeholder text for file pattern input field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.languageLabel",
+      "description": "Accessible label for target language selector",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.add",
+      "description": "Button label to add a file type mapping rule",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.remove",
+      "description": "Button label to remove a file type mapping rule",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.emptyCustom",
+      "description": "Empty state text when no custom mappings exist in the selected scope",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.save",
+      "description": "Button label to save file type mappings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.discard",
+      "description": "Button label to discard unsaved file type mapping edits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.refresh",
+      "description": "Button label to reload file type mappings from disk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.saved",
+      "description": "Status message after saving file type mappings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.loadFailed",
+      "description": "Error message when loading file type mappings fails",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.saveFailed",
+      "description": "Error message when saving file type mappings fails",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.conflict",
+      "description": "Error message when the mapping configuration file changed on disk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.invalidPattern",
+      "description": "Validation error for an invalid mapping pattern",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "scope": "string",
+        "pattern": "string"
+      }
+    },
+    {
+      "id": "desktop.fileTypeMappings.invalidLanguage",
+      "description": "Validation error for an invalid language identifier",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "scope": "string",
+        "language": "string"
+      }
+    },
+    {
+      "id": "desktop.fileTypeMappings.unknownLanguage",
+      "description": "Validation error for an unknown language identifier",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "scope": "string",
+        "language": "string"
+      }
+    },
+    {
+      "id": "desktop.fileTypeMappings.tooManyEntries",
+      "description": "Validation error when a mapping scope exceeds 256 entries",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "scope": "string"
+      }
+    },
+    {
+      "id": "desktop.fileTypeMappings.builtinsTitle",
+      "description": "Card title for read-only built-in file type mappings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileTypeMappings.overridden",
+      "description": "Badge text when a built-in mapping is overridden by a custom rule",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.addProject",
+      "description": "Project tree context menu item to link a build marker file's directory as an independent instance of {name}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkProject",
+      "description": "Context menu item to unlink a manually added instance of {name} from the workspace",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkFailed",
+      "description": "Error notification shown when linking a {name} build root fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkFailed",
+      "description": "Error notification shown when unlinking a {name} build root fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.addBuildProject",
+      "description": "Button and tooltip label to pick a build file in the workspace and link it to the Build tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.chooseBuildFileTitle",
+      "description": "Native file picker dialog title when adding a build project manually",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.pickerFailed",
+      "description": "Error notification shown when opening the build project file picker fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.alreadyLinked",
+      "description": "Notice shown when a picked build file belongs to a build root that is already linked or loaded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.outsideWorkspace",
+      "description": "Notice shown when a picked build file lies outside the current workspace directory",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.unrecognizedBuildFile",
+      "description": "Notice shown when a picked file does not match any enabled build system marker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.addProjectsBatch",
+      "description": "Project tree batch context menu item to link multiple selected {name} marker directories",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkProjectsBatch",
+      "description": "Project tree batch context menu item to unlink multiple selected locally linked {name} directories",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.relocateLinkedRootsFailed",
+      "description": "Error notification shown when updating linked build project paths after moving folders fails: {reason}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkedProjects",
+      "description": "Section heading in the Build Options dialog listing manually linked build project roots",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.linkedRootLocal",
+      "description": "Source label for a manually linked build root stored in machine-local preferences",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.linkedRootTeam",
+      "description": "Source label for a manually linked build root defined in team Build options file {file}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkedRootTeamAndLocal",
+      "description": "Source label when a manually linked build root appears in both team file {file} and machine-local preferences",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.build.linkedRootMissing",
+      "description": "Status badge for a linked build root whose directory or marker file is currently missing on disk",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.unlinkAction",
+      "description": "Compact button label in the Build Options dialog to unlink a locally linked build root",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.unlinkedFileBanner",
+      "description": "Editor top banner message shown when viewing an unlinked build marker {file} matching {name}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string",
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.build.unlinkedFileBannerMulti",
+      "description": "Editor top banner message shown when viewing an unlinked build marker {file} matching multiple build systems",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.build.dismissBanner",
+      "description": "Tooltip and accessible label for dismissing the editor top build-link banner",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.linkedProjectsHelp",
+      "description": "Tooltip of the info icon beside the Linked Projects heading in Build Options, explaining machine-local vs team-shared entries in {file}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
     }
   ]
 }

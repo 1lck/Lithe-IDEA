@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -70,17 +71,28 @@ func (w *window) marketSourceLabel(source int) string {
 // updates, descriptions and repositories in it.
 func (w *window) marketplacePage(c ui.C) {
 	m := w.market
+	w.marketShown = true
 	if m.status == marketIdle {
 		m.start()
+	} else if w.marketRecheck {
+		// Entering the page again or raising the window shows what the store has now, without
+		// hiding the plugins already shown while it is read.
+		m.refreshIfStale()
 	}
+	w.marketRecheck = false
 	language := w.marketLanguage()
 	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		w.pluginHeader(c, language)
 		ui.Row(c).FillWidth().Height(1).Shrink(0).Background(w.pal.line)
 		if w.pluginTab == pluginTabMarketplace {
+			if w.marketIcons.catalog != m.search.catalog {
+				w.marketIcons.reset(m.search.catalog)
+			}
 			w.marketSearch()
 			w.pluginColumns(c, language, func() { w.marketSidebar(c, language) }, func() { w.marketDetail(c, language) })
 		} else {
+			// The Installed tab draws the same index icons, so it keeps the store as it is: the
+			// store is keyed by URL and bounded, and leaving the plugin page releases it.
 			w.installedColumns(c, language)
 		}
 	})
@@ -134,7 +146,7 @@ func (w *window) pluginTabButton(c ui.C, tab int, label string) {
 		button = button.Hover(ui.Look{}.Background(w.pal.hover))
 	}
 	button.Children(func() {
-		ui.Text(k, label).FontSize(13).Color(color)
+		ui.Text(c, label).FontSize(13).Color(color)
 	})
 	if button.Clicked() {
 		w.pluginTab = tab
@@ -156,6 +168,22 @@ func (w *window) pluginMenu(c ui.C, language i18n.Language) {
 		}
 		if menu.Item(i18n.Shared(language, "native.refreshPluginRepositories")).Clicked() {
 			c.After(w.refreshMarket)
+		}
+		if w.ctrl.opts.SetAutoUpdatePlugins != nil {
+			menu.Separator()
+			if w.sess.values.AutoUpdatePlugins {
+				if menu.Item(i18n.Shared(language, "desktop.marketplace.disableAutoUpdates")).Clicked() {
+					c.After(func() {
+						w.sess.values.AutoUpdatePlugins = false
+						w.ctrl.opts.SetAutoUpdatePlugins(false)
+					})
+				}
+			} else if menu.Item(i18n.Shared(language, "desktop.marketplace.enableAutoUpdates")).Clicked() {
+				c.After(func() {
+					w.sess.values.AutoUpdatePlugins = true
+					w.ctrl.opts.SetAutoUpdatePlugins(true)
+				})
+			}
 		}
 		if w.ctrl.opts.InstallPluginFromFile != nil {
 			menu.Separator()
@@ -292,11 +320,17 @@ func (w *window) marketSidebar(c ui.C, language i18n.Language) {
 	})
 	for _, failure := range m.failures {
 		name := failure.name
-		if name == "" {
+		switch name {
+		case "":
 			name = i18n.Shared(language, "desktop.marketplace.communitySource")
+		case "official":
+			name = i18n.Shared(language, "desktop.marketplace.officialSource")
 		}
-		ui.Text(c, i18n.SharedFormat(language, "desktop.marketplace.sourceUnavailable", map[string]string{"source": name})).
-			FontSize(11).Color(w.pal.danger).Ellipsis().PadX(12).PadBottom(6)
+		message := i18n.SharedFormat(language, "desktop.marketplace.sourceUnavailable", map[string]string{"source": name})
+		if failure.err != nil {
+			message += ": " + failure.err.Error()
+		}
+		ui.Wrap(c, message).FontSize(11).Color(w.pal.danger).PadX(12).PadBottom(6)
 	}
 	ui.Row(c).FillWidth().Height(1).Shrink(0).Background(w.pal.line)
 	plugins := m.snapshot.Index.Plugins
@@ -307,6 +341,9 @@ func (w *window) marketSidebar(c ui.C, language i18n.Language) {
 	case m.status == marketFailed:
 		ui.Column(c).FillWidth().Grow(1).Center().Gap(8).Children(func() {
 			ui.Text(c, i18n.Shared(language, "native.pluginMarketplaceIsNotAvailable")).Color(w.pal.danger)
+			if m.err != nil {
+				ui.Wrap(c, m.err.Error()).FontSize(12).Color(w.pal.muted).PadX(16)
+			}
 			if ui.Button(c, i18n.Shared(language, "ui.retry")).Outline().Clicked() {
 				m.start()
 			}
@@ -365,7 +402,7 @@ func (w *window) marketList(c ui.C, language i18n.Language, plugins []core.Marke
 			row.Element.Background(w.pal.selectionIdle)
 		}
 		row.Element.Children(func() {
-			w.marketAvatar(row.C, plugin.ID, plugin.Name, 32)
+			w.marketPluginIcon(row.C, plugin, 32)
 			ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(row.C, plugin.Name).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
 				ui.Text(row.C, plugin.Author+" · "+offeredVersion(plugin)).FontSize(11).Color(w.pal.muted).Ellipsis()
@@ -425,20 +462,7 @@ func offeredVersion(plugin core.MarketplacePlugin) string {
 // installed one comes after it; an installed version the listing does not know of (a
 // package from disk, or one the index dropped) is never offered a replacement.
 func newerOffered(plugin core.MarketplacePlugin, installed string) bool {
-	offered := offeredVersion(plugin)
-	if plugin.Availability.Status != "available" || offered == "" || offered == installed {
-		return false
-	}
-	seenOffered := false
-	for _, version := range plugin.Versions {
-		switch version.Version {
-		case offered:
-			seenOffered = true
-		case installed:
-			return seenOffered
-		}
-	}
-	return false
+	return marketplace.NewerOffered(plugin, installed)
 }
 
 // marketRowAction is the right end of a marketplace row: Install, Update, or what the
@@ -473,7 +497,7 @@ func (w *window) marketDetail(c ui.C, language i18n.Language) {
 	ui.Scroll(c.Part("market-detail")).Scrollbars().Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).MinWidth(0).Pad(24).Gap(18).Children(func() {
 			ui.Row(c).FillWidth().Gap(14).Items(ui.Start).Children(func() {
-				w.marketAvatar(c, selected.ID, selected.Name, 48)
+				w.marketPluginIcon(c, selected, 48)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 					ui.Text(c, selected.Name).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Ellipsis()
 					ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
@@ -637,9 +661,27 @@ func (w *window) marketMetadata(c ui.C, label, value string) {
 	})
 }
 
-// marketAvatar is a plugin's icon: the native client uses a stable color per plugin ID and
-// the initials of its name until an index icon is available. Keep these presentation
-// metrics identical.
+// marketPluginIcon keeps the index SVG's fill colors and transparent background.
+// The same URL in a row and the detail shares a read and compiled icon.
+func (w *window) marketPluginIcon(c ui.C, plugin core.MarketplacePlugin, size float32) {
+	w.pluginIcon(c, plugin.Icon, plugin.ID, plugin.Name, size)
+}
+
+// pluginIcon draws the SVG at address when it has been read and compiled, and the initials
+// avatar of id and name until then, and when there is no address or the SVG is unusable. The
+// market tab and the Installed tab both use it, so one URL is read once between them.
+func (w *window) pluginIcon(c ui.C, address *string, id, name string, size float32) {
+	if address != nil {
+		if icon, ok := w.marketIcons.lookup(c, *address); ok {
+			ui.Icon(c, icon).Size(size, size).Shrink(0).Color(gfx.RGB24(0))
+			return
+		}
+	}
+	w.marketAvatar(c, id, name, size)
+}
+
+// marketAvatar is the fallback while an SVG is loading, absent or unreadable.
+// Its stable color and initials use the native client's presentation metrics.
 func (w *window) marketAvatar(c ui.C, id, name string, size float32) {
 	colors := [...][2]uint32{
 		{0xe08855, 0xe9806f}, {0xb08b14, 0xbb7f19}, {0xa1a359, 0x87aa59},

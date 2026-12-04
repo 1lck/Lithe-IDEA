@@ -16,9 +16,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
@@ -29,6 +31,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // ErrAssembly reports a stack that cannot be built.
@@ -42,7 +45,7 @@ type Kernel interface {
 	pluginbackend.Kernel
 	pluginsettings.Kernel
 	ReadInstalledPluginSettingsState(context.Context, json.RawMessage, string, string) (core.PluginSettingsState, error)
-	ValidatePluginNativeData(ctx context.Context, declaration, data json.RawMessage) (json.RawMessage, error)
+	ApplyPluginViewResult(ctx context.Context, manifest json.RawMessage, surface core.PluginViewSurface, view, result json.RawMessage) (json.RawMessage, bool, error)
 	SelectInstalledPluginVersions(context.Context, []core.InstalledPluginFact, bool) (core.InstalledPluginSelection, error)
 	pluginmanager.Kernel
 	ExpandPluginWorkspaceConfiguration(context.Context, json.RawMessage, string, map[string]json.RawMessage, map[string]json.RawMessage) (json.RawMessage, error)
@@ -62,6 +65,14 @@ type Kernel interface {
 
 // Service is the assembled plugin stack.
 type Service struct {
+	toolchainProviders *toolchain.ProviderClient
+	toolchainKernel    toolchainProviderKernel
+	// ToolchainIssue records discovery failures that left declared fallback sources usable.
+	ToolchainIssue func(context.Context, error)
+	// BuildConfigurationIssue records native failures opening or rebinding configuration watches.
+	BuildConfigurationIssue func(context.Context, error)
+	// WorkspaceWatchIssue records native failures establishing or maintaining a workspace stream.
+	WorkspaceWatchIssue func(context.Context, error)
 	// providers2 holds the editor provider registrations of the window (hostproviders.go).
 	providers2 *editorProviderBindings
 	// actions holds the editor action registrations of the window (hostactions.go).
@@ -94,6 +105,13 @@ type Service struct {
 	Host *BackendHost
 	// Contexts holds the workspace contexts plugin backends see.
 	Contexts *WorkspaceContexts
+	// ContextIssue records a failed relay refresh or workspace notification.
+	ContextIssue func(context.Context, error)
+	// contextsNotifyMu serializes relay refresh and didChangeContexts delivery
+	// with backend activation, and guards both revision trackers.
+	contextsNotifyMu        sync.Mutex
+	contextsNotified        map[string]workspaceNotificationRevision
+	contextsRefreshRevision uint64
 	// workbench is the window the document, editor, window and terminal services drive.
 	workbench Workbench
 	messages  *messageLimiter
@@ -105,12 +123,26 @@ type Service struct {
 	virtualHost VirtualDocumentHost
 	providers   *contentProviders
 	// resources are the subscriptions, providers and terminals backends hold.
-	resources *hostResources
+	resources   *hostResources
+	workflow    *workflowResources
+	viewRefresh viewRefreshRegistry
+	// Test result pages live only while the originating backend handles completion.
+	testPages    sync.Map
+	testSequence atomic.Uint64
 	// Runs owns the processes backends start through run/start.
 	Runs *Runs
 	// LanguageTool resolves an optional installation for a backend-resolved
 	// language server. A nil installation means the tool is unavailable.
 	LanguageTool func(context.Context, string, string) (*core.ToolchainSelection, error)
+	// RuntimeIssue records a damaged cache being repaired or a native cleanup failure.
+	// Production always wires the owning log boundary before preparing any runtime.
+	RuntimeIssue func(context.Context, error)
+	// RuntimeDownloader is the application's HTTPS transport for pinned dependency archives.
+	RuntimeDownloader *marketplace.ArchiveDownloader
+	runtimeLanguage   atomic.Pointer[string]
+	// runtimeBlocked closes preparation admission after disable/uninstall. The
+	// cross-window runtimePreparationCoordinator guards it and active preparations.
+	runtimeBlocked map[string]bool
 	// LogDirectory gives the ${logDir} of a process started for a plugin: the current log
 	// session's plugins/<id>/files directory, created by the window's log store. An empty
 	// answer, or a nil LogDirectory, means there is no local log store; the process then gets
@@ -121,11 +153,28 @@ type Service struct {
 	// and the attempt it describes already went its own way.
 	RecordFailed func(ctx context.Context, err error)
 	// kernel reads what only Core can validate, such as a plugin's grammar.
-	kernel Kernel
+	kernel      Kernel
+	preferences *store.Store
 	// lsMu guards the running plugin-owned language servers backends reach.
 	lsMu          sync.Mutex
 	lsSessions    map[languageKey]*LanguageSession
 	lsGenerations map[languageKey]uint64
+}
+
+// ActivatePendingUpdates moves fully approved packages into the installed inventory at startup.
+func (s *Service) ActivatePendingUpdates(ctx context.Context) error {
+	return s.Installer.ActivatePending(ctx, s.Root, s.BeginRuntimeInstallation, func(ctx context.Context, id string) (string, error) {
+		entries, err := s.CurrentInstalled(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, entry := range entries {
+			if entry.Installed.ID == id && entry.Enabled {
+				return entry.Installed.Version, nil
+			}
+		}
+		return "", nil
+	})
 }
 
 // Open assembles the stack over one plugin root and one set of preferences.
@@ -154,8 +203,8 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 	approvals := plugintrust.New(preferences)
 	state := pluginstate.New(preferences)
 	hostServices := pluginhost.NewServices()
-	// Nothing else removes what an interrupted install or uninstall left behind, and
-	// Open runs before any installation can start.
+	// Sweep collects interrupted installations when no other process is using
+	// the scratch directories for an installation or removal.
 	if first {
 		if err := pluginpkg.Sweep(root); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrAssembly, err)
@@ -170,24 +219,39 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		leftovers, _ = ledger.Leftovers()
 	}
 	service := &Service{
-		startupLeftovers: leftovers,
-		Root:             root,
-		Manager:          pluginmanager.New(kernel, root, approvals, state),
-		Installer:        plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
-		Backend:          pluginbackend.New(kernel, hostServices),
-		Commands:         &pluginhost.CommandStore{State: filepath.Join(root, pluginStateDirectory)},
-		Settings:         pluginsettings.New(kernel, preferences.Dir()),
-		HostServices:     hostServices,
-		Credentials:      credentials.Default(),
-		kernel:           kernel,
-		resources:        newHostResources(),
-		ledger:           ledger,
-		messages:         newMessageLimiter(),
+		startupLeftovers:  leftovers,
+		Root:              root,
+		Manager:           pluginmanager.New(kernel, root, approvals, state),
+		Installer:         plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
+		Backend:           pluginbackend.New(kernel, hostServices),
+		Commands:          &pluginhost.CommandStore{State: filepath.Join(root, pluginpkg.StateDirectory)},
+		Settings:          pluginsettings.New(kernel, preferences.Dir()),
+		HostServices:      hostServices,
+		Credentials:       credentials.Default(),
+		kernel:            kernel,
+		preferences:       preferences,
+		resources:         newHostResources(),
+		ledger:            ledger,
+		messages:          newMessageLimiter(),
+		RuntimeDownloader: marketplace.NewArchiveDownloader(nil),
 	}
 	service.Backend.SetCommandStore(service.Commands)
 	service.Host = newBackendHost(service)
+	if providerKernel, ok := kernel.(toolchainProviderKernel); ok {
+		service.toolchainKernel = providerKernel
+		service.toolchainProviders = &toolchain.ProviderClient{
+			Request:      service.queryToolchain,
+			FailureReply: providerKernel.ToolchainFailureReply,
+			Decode:       providerKernel.DecodeToolchainReply,
+			Failed: func(ctx context.Context, err error) {
+				if service.ToolchainIssue != nil {
+					service.ToolchainIssue(ctx, err)
+				}
+			},
+		}
+	}
 	service.Runs = newRuns(service)
-	service.Contexts = newWorkspaceContexts(filepath.Join(root, pluginStateDirectory))
+	service.Contexts = newWorkspaceContexts(filepath.Join(root, pluginpkg.StateDirectory))
 	service.Contexts.SetObserver(service.contextsChanged)
 	service.Contexts.SetClosedObserver(service.resources.releaseContext)
 	if err := service.registerHostServices(); err != nil {

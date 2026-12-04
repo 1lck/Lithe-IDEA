@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/ui"
@@ -34,12 +35,21 @@ const (
 	// branchDialogConflict asks what to do with the local changes a checkout would
 	// overwrite.
 	branchDialogConflict
-	// branchDialogDelete confirms deleting a local branch.
+	// branchDialogDelete confirms deleting local and remote branches (branch_delete.go).
 	branchDialogDelete
+	// branchDialogDeleteUnmerged offers review after Core refused ordinary deletion.
+	branchDialogDeleteUnmerged
+	// branchDialogForceDelete requires a second explicit destructive confirmation.
+	branchDialogForceDelete
+	// branchDialogDeleteResult keeps every batch outcome visible until dismissed.
+	branchDialogDeleteResult
 	// branchDialogTag asks for the name, target and message of a new tag.
 	branchDialogTag
 	// branchDialogTagDelete confirms deleting a tag.
 	branchDialogTagDelete
+	// branchDialogRollback offers to undo a branch action on a common branch that failed after
+	// it succeeded in some repositories (branch_common.go).
+	branchDialogRollback
 )
 
 // branchSession is the state of the branch popup while it is open and of the dialog it
@@ -51,7 +61,8 @@ type branchSession struct {
 	// one the log walks when the popup opened, or one the user picked in the popup. Empty for the
 	// project's own repository (branchRoot).
 	repo string
-	// repoOpen says the repository picker of the popup lists the repositories to pick from.
+	// repoOpen says the panel of the repository repo is open beside its row, in the popup of a
+	// project folder with several repositories (drawWorkspaceBranchPanel).
 	repoOpen bool
 	// gen counts the loads of the references; the answer of an older load is dropped.
 	gen int
@@ -87,6 +98,25 @@ type branchSession struct {
 	busy bool
 	// annotated says the new tag takes the typed message; otherwise it is lightweight.
 	annotated bool
+	// deleting are the local and remote branches the delete dialog deletes, in the order it lists
+	// them; deleteSkipped counts the marked references it leaves out (branch_delete.go).
+	deleting      []core.GitReference
+	deleteSkipped int
+	// deleteReport belongs to the operation. Its notification can reopen it after this
+	// dialog has been dismissed or replaced.
+	deleteReport     *branchDeleteReport
+	deleteFromNotice bool
+	deleteError      string
+	deleteList       ui.ListState
+	deleteResultList ui.ListState
+
+	// common are the branches every repository of a project folder with several has
+	// (branch_common.go).
+	common commonBranches
+	// across says the open dialog acts on a common branch in every repository: the new branch
+	// dialog, the conflict dialog and the rollback dialog. write is that action.
+	across bool
+	write  commonWrite
 }
 
 // branchOperationTimeout bounds one branch write and the status read after it.
@@ -99,32 +129,34 @@ var headReference = core.GitReference{FullName: "HEAD", ShortName: "HEAD"}
 // references of the open project.
 func (a *App) openBranches() {
 	p := a.project
-	if p == nil || !p.git.isRepository() {
+	if p == nil || !p.hasRepository() {
 		return
 	}
+	a.closeRemoteHostMenu()
 	a.title.projectOpen = false
 	a.title.gearOpen = false
 	a.title.runConfigOpen = false
 	b := &a.branch
 	b.open, b.menu, b.dialog = true, "", branchDialogNone
 	b.repo, b.repoOpen = p.logBranchRepo(), false
-	a.loadNestedReferences(p)
 	b.search.SetText("")
 	if b.collapsed == nil {
 		b.collapsed, b.expanded = map[string]bool{}, map[string]bool{}
 	}
 	a.loadBranches(p)
+	a.loadCommonBranches(p)
 }
 
 // closeBranches closes the popup and the row menu in it.
 func (a *App) closeBranches() {
-	a.branch.open, a.branch.menu = false, ""
+	a.branch.open, a.branch.repoOpen, a.branch.menu = false, false, ""
 }
 
 // leaveBranches closes the popup before a write or a dialog starts and records whether the
 // popup started it.
 func (a *App) leaveBranches() {
 	a.branch.fromPopup = a.branch.open
+	a.branch.across = false
 	a.closeBranches()
 }
 
@@ -169,12 +201,13 @@ func (a *App) branchRoot(p *project) string {
 	return p.git.repositoryRoot(p.root)
 }
 
-// selectBranchRepo makes the repository at root the one the popup lists and its dialogs act on,
-// "" or the project's own root for the project's own repository, and reads its references.
+// selectBranchRepo makes the repository at root the one the popup's repository panel lists and its
+// dialogs act on, "" or the project's own root for the project's own repository, and reads its
+// references.
 func (a *App) selectBranchRepo(p *project, root string) {
 	b := &a.branch
-	b.repoOpen, b.menu = false, ""
-	if root == p.git.repositoryRoot(p.root) {
+	b.menu = ""
+	if p.git.isRepository() && root == p.git.repositoryRoot(p.root) {
 		root = ""
 	}
 	if b.repo == root {
@@ -183,8 +216,19 @@ func (a *App) selectBranchRepo(p *project, root string) {
 	b.repo = root
 	b.refs, b.sections = core.GitReferences{}, [3]logSection{}
 	b.loaded, b.err = false, nil
-	a.loadNestedReferences(p)
 	a.loadBranches(p)
+}
+
+// toggleBranchRepo opens the panel of the repository at root beside its row, or closes it when it
+// is the one open.
+func (a *App) toggleBranchRepo(p *project, root string) {
+	b := &a.branch
+	if b.repoOpen && a.branchRoot(p) == root {
+		b.repoOpen, b.menu = false, ""
+		return
+	}
+	a.selectBranchRepo(p, root)
+	b.repoOpen = true
 }
 
 // runBranchWrite runs write against the repository of p in the background and reads the
@@ -192,17 +236,30 @@ func (a *App) selectBranchRepo(p *project, root string) {
 // user, and done reports its success once the status is in place.
 func (a *App) runBranchWrite(p *project, operation string, failed func(reason string) string,
 	write func(ctx context.Context, kernel Kernel, root string) error, done func(a *App, status core.GitStatus)) {
+	a.runBranchWriteWithin(p, branchOperationTimeout, operation, failed, write, done)
+}
+
+// runBranchWriteWithin is runBranchWrite bounded by timeout instead of branchOperationTimeout, for
+// a write that talks to a remote.
+func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation string, failed func(reason string) string,
+	write func(ctx context.Context, kernel Kernel, root string) error, done func(a *App, status core.GitStatus)) {
 	b := &a.branch
 	b.busy = true
 	if b.fromPopup {
 		a.showGitConsole("")
 	}
 	kernel, root := a.kernel, a.branchRoot(p)
-	a.background(p, branchOperationTimeout, func(ctx context.Context) func(*App) {
+	updatesProject := root == p.git.repositoryRoot(p.root)
+	a.backgroundHostWrite(p, timeout, func(ctx context.Context) func(*App) {
 		err := write(ctx, kernel, root)
 		var status core.GitStatus
+		var generation uint64
 		if err == nil {
-			status, err = kernel.GitStatus(core.AutomaticRefresh(ctx), root)
+			// Order the observation after the write, not when the operation was launched.
+			if updatesProject {
+				generation = p.gitStatusGeneration.Add(1)
+			}
+			status, err = kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), root)
 		}
 		return func(a *App) {
 			b := &a.branch
@@ -212,15 +269,20 @@ func (a *App) runBranchWrite(p *project, operation string, failed func(reason st
 				a.operationFailed(operation, err)
 				return
 			}
-			// The project's status describes its own repository only.
-			if root == p.git.repositoryRoot(p.root) {
-				a.setGit(p, gitState{loaded: true, status: status})
-			}
-			if p.log.started {
-				a.loadLog(p)
+			// The project's status describes its own repository only; a nested one's branch is read
+			// again with the repositories of the folder.
+			if p.git.isRepository() && root == p.git.repositoryRoot(p.root) {
+				if a.setGit(p, gitState{loaded: true, status: status}, generation) {
+					a.gitStatusPublished(p)
+				}
+			} else {
+				a.loadNestedRepos(p)
 			}
 			b.dialog = branchDialogNone
 			done(a, status)
+			if p.log.started {
+				a.loadLog(p)
+			}
 		}
 	})
 }
@@ -258,8 +320,10 @@ func (a *App) checkoutBranch(p *project, r core.GitReference, surface actionSurf
 
 // checkoutWith checks out r in mode and reports the branch the repository is on after it.
 func (a *App) checkoutWith(p *project, r core.GitReference, mode core.CheckoutMode) {
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, r.FullName, mode))
 			return kernel.GitCheckout(ctx, root, r, mode)
 		},
 		func(a *App, status core.GitStatus) { a.noticeCheckedOut(r.ShortName, status) })
@@ -275,10 +339,14 @@ func (a *App) noticeCheckedOut(name string, status core.GitStatus) {
 }
 
 // beginCreate opens the dialog that creates a branch from r.
-func (a *App) beginCreate(p *project, r core.GitReference) {
+func (a *App) beginCreate(p *project, r core.GitReference) { a.openCreate(p, r, false) }
+
+// openCreate opens the dialog that creates a branch from r, in every repository of the folder
+// when across is set and r is a common branch.
+func (a *App) openCreate(p *project, r core.GitReference, across bool) {
 	a.leaveBranches()
 	b := &a.branch
-	b.dialog, b.target, b.checkout = branchDialogCreate, r, true
+	b.dialog, b.target, b.checkout, b.across = branchDialogCreate, r, true, across
 	b.typed = ""
 	b.preview = a.previewBranchName(p, "", false)
 	b.name.SetText(b.preview.InitialName)
@@ -304,24 +372,25 @@ func (a *App) beginRevision() {
 	b.revision.SetText("")
 }
 
-// beginDelete opens the dialog that confirms deleting the local branch r.
-func (a *App) beginDelete(r core.GitReference) {
-	a.leaveBranches()
-	b := &a.branch
-	b.dialog, b.target = branchDialogDelete, r
-}
-
 // cancelBranchDialog closes the open dialog without doing what it asked.
 func (a *App) cancelBranchDialog() {
-	a.branch.dialog = branchDialogNone
+	if a.branch.dialog == branchDialogDelete || a.branch.dialog == branchDialogDeleteUnmerged || a.branch.dialog == branchDialogForceDelete || a.branch.dialog == branchDialogDeleteResult {
+		a.branch.deleteReport = nil
+		a.branch.deleteError = ""
+	}
+	a.branch.dialog, a.branch.across = branchDialogNone, false
 }
 
 // previewBranchName asks the kernel how the typed name is cleaned and whether it can be
 // created. The computation is pure and answers at once. The branch being renamed is left
-// out of the references, so that its own name is not a clash.
+// out of the references, so that its own name is not a clash. A branch created in every
+// repository must clash with none of their references.
 func (a *App) previewBranchName(p *project, raw string, require bool) core.BranchNamePreview {
 	b := &a.branch
 	refs := b.refs.References
+	if b.across {
+		refs = b.common.allReferences()
+	}
 	var from *core.GitReference
 	switch b.dialog {
 	case branchDialogCreate:
@@ -410,8 +479,14 @@ func (a *App) submitCreate(p *project) {
 	}
 	from, checkout := b.target, b.checkout
 	a.performed("git.branch.create", surfaceButton)
+	if b.across {
+		a.planCommon(p, commonWrite{operation: core.WorkspaceBranchCreate, reference: from, name: name, checkout: checkout})
+		return
+	}
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_branch_create", a.text.Branch.CreateFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, createBranchSnapshot(root, from, checkout))
 			return kernel.GitCreateBranch(ctx, root, name, from, checkout)
 		},
 		func(a *App, status core.GitStatus) { a.notifySuccess(a.text.Branch.Created(name)) })
@@ -428,12 +503,16 @@ func (a *App) submitRename(p *project) {
 		return
 	}
 	branch := b.target
+	root := a.branchRoot(p)
 	a.performed("git.branch.rename", surfaceButton)
 	a.runBranchWrite(p, "git_branch_rename", a.text.Branch.RenameFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
 			return kernel.GitRenameBranch(ctx, root, branch, name)
 		},
-		func(a *App, status core.GitStatus) { a.notifySuccess(a.text.Branch.Renamed(name)) })
+		func(a *App, status core.GitStatus) {
+			a.renameLogReference(p, root, branch.FullName, "refs/heads/"+name, name)
+			a.notifySuccess(a.text.Branch.Renamed(name))
+		})
 }
 
 // submitRevision checks out the typed revision detached.
@@ -444,41 +523,25 @@ func (a *App) submitRevision(p *project) {
 		return
 	}
 	a.performed("git.checkoutRevision", surfaceButton)
+	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
 		func(a *App, status core.GitStatus) { a.noticeCheckedOut(revision, status) })
 }
 
-// resolveConflict checks out the blocked target in mode, as the conflict dialog chose.
+// resolveConflict checks out the blocked target in mode, as the conflict dialog chose: in every
+// repository of the planned action when the dialog is about a common branch.
 func (a *App) resolveConflict(p *project, mode core.CheckoutMode) {
 	b := &a.branch
 	if b.busy {
 		return
 	}
-	a.checkoutWith(p, b.target, mode)
-}
-
-// confirmDelete deletes the branch the delete dialog is about.
-func (a *App) confirmDelete(p *project) {
-	b := &a.branch
-	if b.busy {
+	if b.across {
+		a.runCommon(p, b.write, mode)
 		return
 	}
-	branch := b.target
-	var deleted core.GitBranchDeletion
-	a.performed("git.branch.delete", surfaceButton)
-	a.runBranchWrite(p, "git_branch_delete", a.text.Branch.DeleteFailed,
-		func(ctx context.Context, kernel Kernel, root string) (err error) {
-			deleted, err = kernel.GitDeleteBranch(ctx, root, branch)
-			return err
-		},
-		func(a *App, status core.GitStatus) {
-			target := deleted.DeletedTarget
-			if len(target) > 10 {
-				target = target[:10]
-			}
-			a.notifySuccess(a.text.Branch.Deleted(deleted.Name, target))
-		})
+	a.checkoutWith(p, b.target, mode)
 }

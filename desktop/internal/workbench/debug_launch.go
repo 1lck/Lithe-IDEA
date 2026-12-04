@@ -23,6 +23,24 @@ type debugSettingsError struct{ cause error }
 func (e *debugSettingsError) Error() string { return e.cause.Error() }
 func (e *debugSettingsError) Unwrap() error { return e.cause }
 
+// debugAdapterExecutableError keeps the native cause for logging without including
+// the configured path in the log message or the localized debug failure.
+type debugAdapterExecutableError struct{ cause error }
+
+func (e *debugAdapterExecutableError) Error() string {
+	var pathError *os.PathError
+	if errors.As(e.cause, &pathError) {
+		return pathError.Err.Error()
+	}
+	var execError *exec.Error
+	if errors.As(e.cause, &execError) {
+		return execError.Err.Error()
+	}
+	return e.cause.Error()
+}
+
+func (e *debugAdapterExecutableError) Unwrap() error { return e.cause }
+
 // debugAdapterUnresolved marks a preparation failure of the adapter's own launch, as opposed
 // to the debuggee's: its settings, plan, program or state directories could not be resolved.
 // Only these end the plugin's adapter start. The text is the cause's.
@@ -35,10 +53,11 @@ func adapterUnresolved(err error) error { return &debugAdapterUnresolved{cause: 
 
 // preparedDebugLaunch contains only Core's plan and verified native executable paths.
 type preparedDebugLaunch struct {
-	Executable    string
-	Arguments     []string
-	Environment   map[string]string
-	Configuration core.DebugLaunchConfiguration
+	Executable               string
+	UsesConfiguredExecutable bool
+	Arguments                []string
+	Environment              map[string]string
+	Configuration            core.DebugLaunchConfiguration
 	// DisabledCapabilities, Features and Defaults are the adapter's declaration
 	// from the launch plan, handed to the debug engine with the session.
 	DisabledCapabilities []string
@@ -71,7 +90,7 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 		if _, err := pluginhost.ResolvePackagePaths(adapter.Directory, plan.RequiredPackagePaths); err != nil {
 			return "", nil, nil, err
 		}
-		manifests, err := a.toolchainManifests(ctx)
+		manifests, _, err := a.usableToolchainManifests(ctx, "toolchain_debug_discovery")
 		if err != nil {
 			return "", nil, nil, err
 		}
@@ -81,12 +100,12 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 			if err != nil {
 				return "", nil, nil, err
 			}
-			selected, err = toolchain.Resolve(ctx, a.kernel, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion, &toolchain.Fixed{Executable: runtime}, manifests, toolchain.Options{Platform: buildPlatform()})
+			selected, err = toolchain.Resolve(ctx, a.kernel, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion, &toolchain.Fixed{Executable: runtime}, manifests, toolchain.Options{Platform: buildPlatform(), GlobalRoot: a.globalToolchainRoot()})
 			if err != nil {
 				return "", nil, nil, err
 			}
 		} else {
-			selected, err = a.resolveToolchainSelection(ctx, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion)
+			selected, err = a.resolveToolchainSelectionFrom(ctx, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion, manifests)
 			if err != nil {
 				return "", nil, nil, err
 			}
@@ -118,10 +137,24 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 		}
 		executable = resolved.Executable
 		if plan.Launch.Kind == pluginhost.LaunchSystemCommand {
-			lookup := a.installedCommands().Lookup(adapter.PluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
-			executable, err = pluginhost.ResolveCommand(plan.Launch.Commands, lookup)
-			if err != nil {
-				return "", nil, nil, err
+			if path := plan.Launch.ConfiguredExecutable; path != "" {
+				if !filepath.IsAbs(path) {
+					return "", nil, nil, &debugAdapterExecutableError{cause: errors.New("configured executable path is not absolute on this platform")}
+				}
+				executable, err = exec.LookPath(path)
+				if err != nil {
+					return "", nil, nil, &debugAdapterExecutableError{cause: err}
+				}
+				// Windows can append a PATHEXT suffix even to an absolute path.
+				if executable != path {
+					return "", nil, nil, &debugAdapterExecutableError{cause: errors.New("configured executable lookup substituted a different extension")}
+				}
+			} else {
+				lookup := a.installedCommands().Lookup(adapter.PluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
+				executable, err = pluginhost.ResolveCommand(plan.Launch.Commands, lookup)
+				if err != nil {
+					return "", nil, nil, err
+				}
 			}
 		}
 	}
@@ -130,7 +163,9 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 
 // prepareDebugLaunch runs off the window thread. The Core owns template expansion
 // and DAP argument bindings; this adapter only verifies and opens native resources.
-func (a *App) prepareDebugLaunch(ctx context.Context, start debugStart, stateDirectory, root, targetPath string, generation uint64, unavailable string) (preparedDebugLaunch, error) {
+// It reads only p's root and its workspace trust, which is atomic.
+func (a *App) prepareDebugLaunch(ctx context.Context, start debugStart, stateDirectory string, p *project, targetPath string, generation uint64, unavailable string) (preparedDebugLaunch, error) {
+	root := p.root
 	adapter := start.adapter
 	hosted := adapter.Declaration.Transport == "tcpLanguageServer"
 	settings, err := a.loadPluginPreferenceSources(ctx, adapter.Manifest, root)
@@ -146,6 +181,9 @@ func (a *App) prepareDebugLaunch(ctx context.Context, start debugStart, stateDir
 		Architecture:            core.PluginArchitecture(),
 		Settings:                settings.State.Settings,
 		ProjectSettings:         settings.State.ProjectSettings,
+		// A hosted adapter's launch is its language server's, which Core refuses in an
+		// untrusted workspace when the server runs project code.
+		ProjectCodeAllowed: p.trust.allowed(),
 	}
 	plan, err := a.kernel.PlanPluginDebugAdapter(ctx, adapter.Manifest, adapter.Declaration.ID, directories)
 	if err != nil {
@@ -227,13 +265,31 @@ func (a *App) prepareDebugLaunch(ctx context.Context, start debugStart, stateDir
 	if planned.Connection != nil && planned.Connection.Remote && !start.confirmed {
 		return preparedDebugLaunch{}, &debugRemoteError{host: planned.Connection.Host, port: planned.Connection.Port}
 	}
-	for _, directory := range plan.RequiredDirectories {
-		relative, err := filepath.Rel(stateDirectory, directory)
-		if err != nil {
-			return preparedDebugLaunch{}, adapterUnresolved(err)
-		}
-		if relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+	for _, slot := range plan.RequiredDirectories {
+		var directory string
+		switch slot {
+		case "state":
+			directory = directories.StateDirectory
+		case "workspaceState":
+			directory = directories.WorkspaceStateDirectory
+		case "log":
+			directory = directories.LogDirectory
+		case "temporary":
+			directory = directories.TemporaryDirectory
+		default:
 			return preparedDebugLaunch{}, adapterUnresolved(errors.New(unavailable))
+		}
+		if directory == "" || !filepath.IsAbs(directory) {
+			return preparedDebugLaunch{}, adapterUnresolved(errors.New(unavailable))
+		}
+		if slot != "log" {
+			relative, err := filepath.Rel(stateDirectory, directory)
+			if err != nil {
+				return preparedDebugLaunch{}, adapterUnresolved(err)
+			}
+			if relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+				return preparedDebugLaunch{}, adapterUnresolved(errors.New(unavailable))
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return preparedDebugLaunch{}, err
@@ -243,10 +299,11 @@ func (a *App) prepareDebugLaunch(ctx context.Context, start debugStart, stateDir
 		}
 	}
 	prepared := preparedDebugLaunch{
-		Executable:    executable,
-		Arguments:     processArguments,
-		Environment:   environment,
-		Configuration: core.DebugLaunchConfiguration{Name: adapter.Declaration.DisplayName, Request: start.request, Arguments: planned.Arguments},
+		Executable:               executable,
+		UsesConfiguredExecutable: !hosted && plan.Launch.Kind == pluginhost.LaunchSystemCommand && plan.Launch.ConfiguredExecutable != "",
+		Arguments:                processArguments,
+		Environment:              environment,
+		Configuration:            core.DebugLaunchConfiguration{Name: adapter.Declaration.DisplayName, Request: start.request, Arguments: planned.Arguments},
 	}
 	if descriptor := plan.DebugAdapter; descriptor != nil {
 		prepared.DisabledCapabilities = descriptor.DisabledCapabilities

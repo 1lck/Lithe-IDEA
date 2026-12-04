@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -29,10 +30,33 @@ type processPlatform struct {
 	active bool
 }
 
-func (p *processPlatform) configure(command *exec.Cmd) {
+// configure creates the process suspended in a group of its own. commandLine, when set, is
+// passed as the process's whole command line unchanged (Spec.CommandLine).
+func (p *processPlatform) configure(command *exec.Cmd, commandLine string) error {
 	command.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED | windows.CREATE_NEW_PROCESS_GROUP,
 	}
+	if commandLine != "" {
+		command.SysProcAttr.CmdLine = commandLine
+		return nil
+	}
+	// A program that was not found keeps its lookup error for Start to report.
+	if command.Err != nil || !isBatchFile(command.Path) {
+		return nil
+	}
+	// A script runs through cmd.exe; the host starts cmd.exe itself with a line it built, so
+	// the script's path and arguments reach it as written (batch.go).
+	line, err := batchCommandLine(command.Path, command.Args[1:])
+	if err != nil {
+		return err
+	}
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	command.Path = filepath.Join(system, "cmd.exe")
+	command.SysProcAttr.CmdLine = line
+	return nil
 }
 
 func (p *processPlatform) adopt(process *os.Process) error {

@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -26,11 +27,10 @@ const everywhereScopeActions = 4
 // All tab lists (each can be filtered out).
 const everywhereScopeCount = 6
 
-var everywhereKinds = []string{"file", "type", "symbol"}
+var everywhereKinds = []string{"file", "type", "symbol", "content"}
 
 const (
 	everywherePageSize   = 50
-	everywhereMaxResults = 500
 	everywhereDebounce   = 180 * time.Millisecond
 	everywhereFileHeight = 24
 	everywhereTextHeight = 40
@@ -38,6 +38,7 @@ const (
 
 type everywhereView struct {
 	query       ui.Field
+	queryEditor *text.Editor
 	open, focus bool
 	scope       int
 	list        ui.ListState
@@ -61,19 +62,37 @@ type everywhereView struct {
 	hiddenKinds                  map[string]bool
 	matchCase, wholeWords, regex bool
 	// gesture is Core's double-Shift state (keymap.modifierGestureStep), opaque here.
-	gesture json.RawMessage
+	gesture                                          json.RawMessage
+	includeIgnored, includeGenerated, followSymlinks bool
 }
 
 // everywhereOptions is what besides the query and the tab decides a search.
 type everywhereOptions struct {
-	kinds                        string
-	matchCase, wholeWords, regex bool
+	includeIgnored, includeGenerated, followSymlinks bool
+	kinds                                            string
+	matchCase, wholeWords, regex                     bool
 }
 
-// effectiveScope is the tab the query is for: a query that starts with "/" lists
-// commands whatever tab is selected.
-func (v *everywhereView) effectiveScope() int {
-	if strings.HasPrefix(v.query.Text(), "/") {
+// effectiveEverywhereScope returns the active Search Everywhere tab. On the All tab, a
+// query starting with "/" opens Actions when it is "/" or matches at least one command
+// without a second "/", so path queries like "/api/user/list" still search files and text.
+func (a *App) effectiveEverywhereScope() int {
+	v := &a.everywhereView
+	if v.scope != 0 {
+		return v.scope
+	}
+	query := v.query.Text()
+	if !strings.HasPrefix(query, "/") {
+		return v.scope
+	}
+	rest := query[1:]
+	if rest == "" {
+		return everywhereScopeActions
+	}
+	if strings.Contains(rest, "/") {
+		return v.scope
+	}
+	if len(matchCommands(a.commands(), rest)) > 0 {
 		return everywhereScopeActions
 	}
 	return v.scope
@@ -108,7 +127,7 @@ func (v *everywhereView) resultKinds(scope int) []string {
 
 // options is the search options of a tab.
 func (v *everywhereView) options(scope int) everywhereOptions {
-	o := everywhereOptions{kinds: strings.Join(v.resultKinds(scope), ",")}
+	o := everywhereOptions{kinds: strings.Join(v.resultKinds(scope), ","), includeIgnored: v.includeIgnored, includeGenerated: v.includeGenerated, followSymlinks: v.followSymlinks}
 	if scope == 5 {
 		o.matchCase, o.wholeWords, o.regex = v.matchCase, v.wholeWords, v.regex
 	}
@@ -117,6 +136,9 @@ func (v *everywhereView) options(scope int) everywhereOptions {
 
 // filtered reports whether the current tab's filter differs from its default.
 func (v *everywhereView) filtered() bool {
+	if v.includeIgnored || v.includeGenerated || v.followSymlinks {
+		return true
+	}
 	if v.scope == 5 {
 		return v.matchCase || v.wholeWords || v.regex
 	}
@@ -147,14 +169,36 @@ type everywhereSearch struct {
 	pending                  []string
 }
 
+// everywhereActionsOnly reports whether Search Everywhere offers only actions in p: a file
+// opened on its own has no folder to search. A remote workspace searches the host's folder.
+func (p *project) everywhereActionsOnly() bool {
+	return p.standalone
+}
+
 func (a *App) openEverywhere(p *project) {
 	if a.everywhereView.open {
 		a.focusEverywhere(p)
 		return
 	}
+	a.openEverywhereWithQuery(p, selectedSingleLineQuery(p))
+}
+
+// openEverywhereWithQuery opens Search Everywhere with query prefilled, selected, and focused.
+func (a *App) openEverywhereWithQuery(p *project, query string) {
+	if p == nil {
+		return
+	}
 	a.everywhereView.open = true
 	a.everywhereView.scope = 0
-	a.everywhereView.query.SetText("")
+	if p.everywhereActionsOnly() {
+		a.everywhereView.scope = everywhereScopeActions
+	}
+	if a.everywhereView.queryEditor == nil {
+		a.everywhereView.queryEditor = text.NewEditor("")
+		a.everywhereView.query.Bind(a.everywhereView.queryEditor)
+	}
+	a.everywhereView.query.SetText(query)
+	a.everywhereView.queryEditor.SetSelection(text.Range{Start: 0, End: a.everywhereView.queryEditor.RuneCount()})
 	p.everywhere.selected = 0
 	a.focusEverywhere(p)
 }
@@ -174,6 +218,15 @@ func (a *App) closeEverywhere(p *project) {
 		return
 	}
 	s := &p.everywhere
+	a.cancelEverywhereSymbols(p)
+	st := &p.everywhereSymbols
+	st.discoveryRevision++
+	st.generation++
+	if st.discoveryCancel != nil {
+		st.discoveryCancel()
+		st.discoveryCancel = nil
+	}
+	st.discoveryStarted, st.discovering = false, false
 	s.generation++
 	s.query, s.loading, s.matches, s.cursor = "", false, nil, nil
 	if s.cancel != nil {
@@ -195,6 +248,9 @@ func (a *App) closeEverywhere(p *project) {
 
 func (a *App) updateEverywhere(p *project, query string, scope int) {
 	v, s := &a.everywhereView, &p.everywhere
+	if p.everywhereActionsOnly() {
+		scope = everywhereScopeActions
+	}
 	options := v.options(scope)
 	if s.query == query && s.scope == scope && s.options == options {
 		return
@@ -221,7 +277,9 @@ func (a *App) updateEverywhere(p *project, query string, scope int) {
 	s.request = core.EverywhereSearchRequest{Root: p.root, Query: query, PageSize: everywherePageSize, ResultKinds: kinds,
 		IncludeGeneratedFileNames: scope != 5, Context: &core.EverywhereSearchContext{OpenPaths: openPaths},
 		CaseSensitive: options.matchCase, WholeWords: options.wholeWords, RegularExpression: options.regex,
-		IncludeContentRanges: scope == 5}
+		IncludeContentRanges: scope == 5 || scope == 0, MaxFileBytes: a.searchPreferences.MaxFileBytes,
+		IncludeIgnored: options.includeIgnored, IncludeGenerated: options.includeGenerated, FollowSymlinks: options.followSymlinks,
+	}
 	s.loading = true
 	if !s.watchAttached {
 		a.startEverywhereWatch(p)
@@ -241,7 +299,8 @@ func (a *App) startEverywhereWatch(p *project) {
 		a.startProjectSearchWatch(p)
 	} else if p.search.watchReady {
 		s.watchReady, s.watchAvailable, s.fullResync = true, p.search.watchAvailable, true
-		if !s.watchAvailable {
+		// The host watch of a remote workspace tells the user itself (remoteWatchUnavailable).
+		if !s.watchAvailable && p.remote == nil {
 			_, _, err := p.search.watch.state()
 			if err != nil {
 				a.operationFailed("workspace_search_everywhere_watch", err)
@@ -271,25 +330,31 @@ func (a *App) applyEverywhereWatch(p *project, ready, available bool, err error,
 		s.pending = nil
 		changed = true
 	} else if len(events.Names) > 0 {
-		if len(s.pending)+len(events.Names) > searchEventLimit {
-			a.backgroundFailed("workspace_search_incremental_update", errWatchEventLimit)
-			s.pending, s.fullResync = nil, true
-		} else if !s.fullResync {
-			s.pending = append(s.pending, events.Names...)
-		}
+		a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
 		changed = true
 	}
 	if changed {
-		s.generation++
-		if s.cancel != nil {
-			s.cancel()
-		}
-		if strings.TrimSpace(s.query) != "" {
-			s.loading = true
-		}
+		a.everywhereOutdated(p)
 	}
 	if s.watchReady && !s.running && strings.TrimSpace(s.query) != "" {
 		a.runEverywhere(p, false)
+	}
+}
+
+// everywhereOutdated drops the Search Everywhere query running after the folder changed, and
+// looks for the folder's languages again; the caller runs the query again.
+func (a *App) everywhereOutdated(p *project) {
+	s := &p.everywhere
+	if !p.everywhereSymbols.discovering {
+		p.everywhereSymbols.discoveryStarted = false
+		a.discoverEverywhereLanguages(p)
+	}
+	s.generation++
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if strings.TrimSpace(s.query) != "" {
+		s.loading = true
 	}
 }
 
@@ -299,15 +364,16 @@ func (a *App) runEverywhere(p *project, next bool) {
 		return
 	}
 	request, generation := s.request, s.generation
+	snapshots := captureSearchText(p)
 	if next {
-		if s.cursor == nil || len(s.matches) >= everywhereMaxResults {
+		if s.cursor == nil {
 			return
 		}
 		request.Cursor = s.cursor
 	}
 	full, paths := false, []string(nil)
 	if !next {
-		full, paths = s.fullResync || !s.watchAvailable, s.pending
+		full, paths = s.fullResync || !s.watchAvailable || p.remoteWatchMisses(request.IncludeGenerated), s.pending
 		s.fullResync, s.pending = false, nil
 	}
 	p.search.indexUsed = true
@@ -335,6 +401,9 @@ func (a *App) runEverywhere(p *project, next bool) {
 				}
 			}
 		}
+		if !next {
+			request.TextOverrides = materializeSearchText(snapshots)
+		}
 		operation, done := context.WithTimeout(ctx, searchTimeout)
 		defer done()
 		var err error
@@ -345,7 +414,13 @@ func (a *App) runEverywhere(p *project, next bool) {
 		if err == nil {
 			page, err = kernel.SearchEverywherePage(operation, request)
 		}
-		return func(a *App) { a.finishEverywhere(p, generation, next, page, err, full || len(paths) > 0) }
+		return func(a *App) {
+			if generation == s.generation && err == nil {
+				s.request = request
+				s.request.Cursor = nil
+			}
+			a.finishEverywhere(p, generation, next, page, err, full || len(paths) > 0)
+		}
 	})
 }
 
@@ -357,7 +432,7 @@ func (a *App) finishEverywhere(p *project, generation uint64, next bool, page co
 	}
 	if generation != s.generation {
 		if err != nil && !errors.Is(err, context.Canceled) {
-			a.backgroundFailed("workspace_search_everywhere", err)
+			a.backgroundFailed("workspace_search_everywhere", p.logError(err))
 		}
 		if s.watchReady && a.everywhereView.open && strings.TrimSpace(s.query) != "" {
 			a.runEverywhere(p, false)
@@ -371,7 +446,7 @@ func (a *App) finishEverywhere(p *project, generation uint64, next bool, page co
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			s.failed = true
-			a.operationFailed("workspace_search_everywhere", err)
+			a.operationFailed("workspace_search_everywhere", p.logError(err))
 		}
 		return
 	}
@@ -410,9 +485,6 @@ func (a *App) finishEverywhere(p *project, generation uint64, next bool, page co
 		}
 	} else {
 		s.matches = page.Matches
-	}
-	if len(s.matches) > everywhereMaxResults {
-		s.matches = s.matches[:everywhereMaxResults]
 	}
 	s.cursor = page.NextCursor
 }

@@ -52,13 +52,12 @@ type Config struct {
 	Args []string
 	// Dir is the working directory. Empty means the user's home directory.
 	Dir string
-	// DirectoryToken enables prompt directory reports for supported local shells.
-	// Empty leaves the shell's startup and prompt untouched.
-	DirectoryToken string
-	// WSLScript is the sh program a WSL distribution runs to start its user's
-	// login shell with directory reports (Shell "wsl:<distribution>"). Empty
-	// starts the distribution's own login shell untouched.
-	WSLScript string
+	// PromptToken enables prompt and command reports (OSC 133), bound to the
+	// token, for the shells that support them: Bash and Zsh on Unix and in a WSL
+	// distribution, and the prompts alone of PowerShell and cmd.exe on Windows.
+	// It applies only when Args is nil. Empty leaves the shell's startup and
+	// prompt untouched.
+	PromptToken string
 	// Env is added to the environment the shell inherits.
 	Env []string
 	// Unset names variables removed from the inherited environment, before Env is
@@ -67,6 +66,11 @@ type Config struct {
 	// Notify is called after output arrives and when the shell ends, from any
 	// goroutine; it must not block.
 	Notify func()
+	// Degraded, when not nil, is told why the shell runs on a fallback, during
+	// Start and on its goroutine. On Windows it is the bundled ConPTY that could
+	// not be installed, loaded or create the console; the inbox ConPTY then hosts
+	// the shell, which re-renders the program's output.
+	Degraded func(error)
 }
 
 // backend is one platform's pseudo-terminal and the process on it.
@@ -78,12 +82,21 @@ type backend struct {
 	resize func(cols, rows int)
 	// wait blocks until the program has ended and returns its exit status.
 	wait func() (status int, err error)
-	// hangup asks the program to end; kill makes sure it does.
-	hangup, kill func()
+	// hangup asks the program to end; kill makes sure it does. inputReady
+	// reports that the terminal is in the shell line editor's input mode.
+	// interruptInput abandons that input, and closeAtInput invokes the shell's
+	// close key sequence once a fresh prompt has replaced it.
+	hangup, kill   func()
+	inputReady     func() bool
+	interruptInput func()
+	closeAtInput   func()
 	// busy reports that a program other than the shell runs in the terminal. It is
 	// called from any goroutine, also after the shell ended, and answers false when
 	// it cannot tell.
 	busy func() bool
+	// promptToken is the token of the prompt marks the shell prints when it was
+	// started with integration (see integration_scripts.go), else empty.
+	promptToken string
 }
 
 // ExitError is why a shell ended with a nonzero status. It has the same
@@ -117,6 +130,20 @@ type Shell struct {
 	curCols, curRows   int
 
 	kind shellkind.Kind
+
+	// marks follows the prompt marks of an integrated shell; nil without
+	// integration. Only the reader uses it.
+	marks *promptMarks
+	// lastMark is the letter of the latest prompt mark, zero before the first, and
+	// prompted says the shell has shown a prompt. promptShown, made by a Close that
+	// waits for the prompt, is closed when the shell shows it. All are guarded by mu.
+	lastMark    byte
+	prompted    bool
+	promptShown chan struct{}
+
+	// promptCount counts finished primary prompts. closeThroughInput waits for
+	// the one produced by interrupting the input that was active at close.
+	promptCount int
 }
 
 // Kind is the family of the shell this session runs, Unknown when the program is
@@ -140,6 +167,7 @@ func Start(config Config) (*Shell, error) {
 		input: make(chan []byte, 256), kind: kindOf(config),
 		resizeWake: make(chan struct{}, 1),
 		wantCols:   cols, wantRows: rows, curCols: cols, curRows: rows,
+		marks: newPromptMarks(b.promptToken),
 	}
 	shell.space = sync.NewCond(&shell.mu)
 	go shell.readLoop()
@@ -167,19 +195,28 @@ func kindOf(config Config) shellkind.Kind {
 }
 
 // readLoop moves the program's output into the buffer. It blocks while the
-// buffer is full, which stops reading the pty and so slows the program.
+// buffer is full, which stops reading the pty and so slows the program. Once the
+// shell is closed nobody drains it: the reader keeps reading, so that a shell
+// that settles before its hangup (see Close) can print its prompt, and drops
+// what it reads.
 func (shell *Shell) readLoop() {
 	defer close(shell.readDone)
 	buffer := make([]byte, 32<<10)
 	for {
 		n, err := shell.b.io.Read(buffer)
 		if n > 0 {
+			if shell.marks != nil {
+				shell.marks.feed(buffer[:n], shell.sawMark)
+			}
 			shell.mu.Lock()
-			for len(shell.data) >= maxPendingOutput && !shell.finished {
+			for len(shell.data) >= maxPendingOutput && !shell.finished && !shell.closed {
 				shell.space.Wait()
 			}
-			first := len(shell.data) == 0
-			shell.data = append(shell.data, buffer[:n]...)
+			first := false
+			if !shell.closed {
+				first = len(shell.data) == 0
+				shell.data = append(shell.data, buffer[:n]...)
+			}
 			shell.mu.Unlock()
 			if first {
 				shell.wake() // only the first chunk after a drain needs to wake the owner
@@ -254,6 +291,9 @@ func (shell *Shell) wait() {
 	case <-shell.readDone:
 	case <-time.After(readDrainGrace):
 	}
+	// Closing a Unix PTY early can make Bash read EOF before it handles SIGHUP.
+	// By now the shell has had its chance to forward SIGHUP to its jobs.
+	_ = shell.b.io.Close()
 	shell.mu.Lock()
 	shell.exitErr = err
 	shell.finished = true
@@ -367,6 +407,13 @@ func (shell *Shell) ExitStatus() int {
 }
 
 // Close hangs the shell up and releases its goroutines. It does not wait.
+//
+// The shell passes the hangup on to the jobs it would end, and leaves those the user
+// disowned. Bash does so only while it is interactive, and running PROMPT_COMMAND,
+// which the integration uses, it is not; a job Zsh is still starting misses it too.
+// A foreground program can also be part of PROMPT_COMMAND. Wait for the next
+// prompt of an integrated shell that has already shown one, bounded by
+// promptGrace. A shell without prompt information is hung up at once.
 func (shell *Shell) Close() {
 	shell.mu.Lock()
 	if shell.closed {
@@ -379,22 +426,180 @@ func (shell *Shell) Close() {
 	if shell.resizeWake != nil {
 		close(shell.resizeWake)
 	}
-	shell.mu.Unlock()
-	shell.b.hangup()
-	timer := time.AfterFunc(killGrace, shell.b.kill)
-	go func() {
-		<-shell.done
-		timer.Stop()
-	}()
-	_ = shell.b.io.Close()
-	shell.mu.Lock()
+	var shown chan struct{}
+	if shell.prompted && shell.lastMark != 'B' && !shell.finished {
+		shown = make(chan struct{})
+		shell.promptShown = shown
+	}
 	shell.finished = true
 	shell.mu.Unlock()
+	// A reader waiting for room drops what it holds and reads on.
 	shell.space.Broadcast()
+	if shown != nil {
+		go shell.hangUpAtPrompt(shown)
+	} else {
+		shell.hangUp()
+	}
 }
+
+// hangUpAtPrompt hangs up a closed shell once it shows its prompt, ends, or has had
+// promptGrace to get there.
+func (shell *Shell) hangUpAtPrompt(shown <-chan struct{}) {
+	timer := time.NewTimer(promptGrace)
+	defer timer.Stop()
+	select {
+	case <-shown:
+	case <-shell.done:
+		return
+	case <-timer.C:
+	}
+	shell.hangUp()
+}
+
+// hangUp asks the shell to end and kills it if it outlives killGrace. The
+// waiter releases the terminal after the process exits and output is drained.
+func (shell *Shell) hangUp() {
+	select {
+	case <-shell.done:
+		return
+	default:
+	}
+	shell.mu.Lock()
+	atPrompt := shell.lastMark == 'B'
+	shell.mu.Unlock()
+	controlled := atPrompt && shell.b.inputReady != nil
+	if controlled {
+		go shell.hangupWhenInputReady()
+	} else {
+		shell.b.hangup()
+	}
+	grace := killGrace
+	if controlled {
+		// The controlled close first waits for the input mode. Give
+		// that wait the same promptGrace a shell between commands already
+		// gets before the forced-exit deadline starts.
+		grace += 2 * promptGrace
+	}
+	kill := time.AfterFunc(grace, shell.b.kill)
+	go func() {
+		<-shell.done
+		kill.Stop()
+	}()
+}
+
+// hangupWhenInputReady waits the short input-mode transition after Bash draws
+// its prompt. Readline puts the terminal into noncanonical no-echo mode only
+// once it owns input, which is when the controlled close can safely discard the
+// input line. Without the transition the plain hangup remains the fallback.
+func (shell *Shell) hangupWhenInputReady() {
+	deadline := time.NewTimer(promptGrace)
+	defer deadline.Stop()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if shell.b.inputReady() {
+			shell.closeThroughInput()
+			return
+		}
+		select {
+		case <-shell.done:
+			return
+		case <-deadline.C:
+			shell.b.hangup()
+			return
+		case <-poll.C:
+		}
+	}
+}
+
+// closeThroughInput abandons whatever input Readline holds, including the
+// continuation of a multiline command, then waits for the fresh prompt before
+// invoking the close key sequence. The wait is ordered by inputReady: once the
+// shell is reading this input, no newer primary prompt can already be on its
+// way. If the interrupt has not changed that input state, retry it once
+// within the same deadline before falling back to a plain hangup.
+func (shell *Shell) closeThroughInput() {
+	shell.mu.Lock()
+	target := shell.promptCount + 1
+	shell.mu.Unlock()
+	shell.b.interruptInput()
+	deadline := time.NewTimer(promptGrace)
+	defer deadline.Stop()
+	retry := time.NewTimer(inputInterruptRetryDelay)
+	defer retry.Stop()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		shell.mu.Lock()
+		ready := shell.promptCount >= target
+		shell.mu.Unlock()
+		if ready {
+			shell.b.closeAtInput()
+			go shell.hangupAfterControlledClose()
+			return
+		}
+		select {
+		case <-shell.done:
+			return
+		case <-deadline.C:
+			shell.b.hangup()
+			return
+		case <-retry.C:
+			shell.mu.Lock()
+			samePrompt := shell.promptCount < target && shell.lastMark == 'B'
+			shell.mu.Unlock()
+			if samePrompt && shell.b.inputReady() {
+				shell.b.interruptInput()
+			}
+		case <-poll.C:
+		}
+	}
+}
+
+// hangupAfterControlledClose covers shells whose Readline cannot bind the
+// controlled close, or whose user startup replaced the binding. The close
+// command normally leaves long before this; when it did not, the shell is in
+// the same input state in which a plain hangup is the best remaining shutdown.
+func (shell *Shell) hangupAfterControlledClose() {
+	delay := time.NewTimer(controlledCloseFallbackDelay)
+	defer delay.Stop()
+	select {
+	case <-shell.done:
+	case <-delay.C:
+		shell.b.hangup()
+	}
+}
+
+// sawMark records a prompt mark the reader found in the output.
+func (shell *Shell) sawMark(kind byte) {
+	shell.mu.Lock()
+	defer shell.mu.Unlock()
+	shell.lastMark = kind
+	if kind != 'B' {
+		return
+	}
+	shell.promptCount++
+	shell.prompted = true
+	if shell.promptShown != nil {
+		close(shell.promptShown)
+		shell.promptShown = nil
+	}
+}
+
+// inputInterruptRetryDelay gives Bash time to advance from its current prompt
+// before the terminal retries an interrupt that had no observable effect.
+const inputInterruptRetryDelay = 100 * time.Millisecond
+
+// controlledCloseFallbackDelay lets a working close key binding finish before
+// the plain-hangup fallback is tried.
+const controlledCloseFallbackDelay = 100 * time.Millisecond
 
 // killGrace is how long a shell gets to leave after a hangup before it is killed.
 const killGrace = 500 * time.Millisecond
+
+// promptGrace is how long a closed shell between a command and its next prompt may
+// take to show the prompt before it is hung up.
+const promptGrace = time.Second
 
 // readDrainGrace is the longest the end of a shell waits for its last output.
 const readDrainGrace = 300 * time.Millisecond

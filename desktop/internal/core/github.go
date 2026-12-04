@@ -35,6 +35,12 @@ type GitHubRequest struct {
 	Assignees   []string    `json:"assignees,omitempty"`
 	// Commit is the commit a check read names, as a hexadecimal SHA of at least four digits.
 	Commit string `json:"commit,omitempty"`
+	// Ref is the branch, tag or HEAD whose newest commit latestCommit looks up.
+	Ref string `json:"ref,omitempty"`
+	// TagPrefix makes listReleases keep only the releases tagged this prefix followed by
+	// MAJOR.MINOR.PATCH (a marketplace entry's releaseTagPrefix); nil keeps every release. The
+	// same value goes to github.normalizeResponse, which does the filtering.
+	TagPrefix *string `json:"tagPrefix,omitempty"`
 }
 
 // GitHubPlan is the HTTP request Core planned: the host it goes to, the method, the path and the
@@ -58,14 +64,15 @@ func (c *Client) GitHubRequestPlan(ctx context.Context, request GitHubRequest) (
 }
 
 // GitHubNormalizeResponse turns the status and body of one response into the operation's normalized
-// value, or the standard Core error.
-func (c *Client) GitHubNormalizeResponse(ctx context.Context, operation string, status int, body string) (json.RawMessage, error) {
+// value, or the standard Core error. tagPrefix is the TagPrefix the request was planned with.
+func (c *Client) GitHubNormalizeResponse(ctx context.Context, operation string, tagPrefix *string, status int, body string) (json.RawMessage, error) {
 	var value json.RawMessage
 	payload := struct {
-		Operation string `json:"operation"`
-		Status    int    `json:"status"`
-		Body      string `json:"body"`
-	}{operation, status, body}
+		Operation string  `json:"operation"`
+		TagPrefix *string `json:"tagPrefix,omitempty"`
+		Status    int     `json:"status"`
+		Body      string  `json:"body"`
+	}{operation, tagPrefix, status, body}
 	if err := c.Execute(ctx, "github.normalizeResponse", payload, &value); err != nil {
 		return nil, err
 	}

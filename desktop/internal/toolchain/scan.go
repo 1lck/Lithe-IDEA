@@ -18,13 +18,15 @@ import (
 // workspace holds the native facts one load may read. It is confined to the
 // opened project root and the declared scan roots.
 type workspace struct {
-	root          string
-	home          string
-	platform      string
-	environment   map[string]string
-	lookup        LookupFunc
-	probe         ProbeFunc
-	caseSensitive bool
+	root           string
+	workspaceRoots []string
+	lexicalRoots   []string
+	home           string
+	platform       string
+	environment    map[string]string
+	lookup         LookupFunc
+	probe          ProbeFunc
+	caseSensitive  bool
 	// entries bounds every scan this load performs, as Core's plan declares.
 	entries int
 	facts   map[string]core.ToolchainFileFact
@@ -35,15 +37,34 @@ func newWorkspace(root string, options Options) (*workspace, error) {
 	if options.Platform == "" {
 		options.Platform = PlatformName(runtime.GOOS)
 	}
-	if root == "" || !filepath.IsAbs(root) {
-		return nil, errors.New("toolchain: the workspace root must be absolute")
+	canonicalRoot := ""
+	var err error
+	if !options.Global {
+		if root == "" || !filepath.IsAbs(root) {
+			return nil, errors.New("toolchain: the workspace root must be absolute")
+		}
+		canonicalRoot, err = canonicalPath(root)
+		if err != nil {
+			return nil, err
+		}
+		if info, err := os.Stat(canonicalRoot); err != nil || !info.IsDir() {
+			return nil, errors.New("toolchain: the workspace root is not a directory")
+		}
 	}
-	canonicalRoot, err := canonicalPath(root)
-	if err != nil {
-		return nil, err
-	}
-	if info, err := os.Stat(canonicalRoot); err != nil || !info.IsDir() {
-		return nil, errors.New("toolchain: the workspace root is not a directory")
+	var workspaceRoots, lexicalRoots []string
+	for _, root := range options.WorkspaceRoots {
+		if root == "" || !filepath.IsAbs(root) {
+			return nil, errors.New("toolchain: the workspace root must be absolute")
+		}
+		canonical, err := canonicalPath(root)
+		if err != nil {
+			return nil, err
+		}
+		if info, err := os.Stat(canonical); err != nil || !info.IsDir() {
+			return nil, errors.New("toolchain: the workspace root is not a directory")
+		}
+		workspaceRoots = append(workspaceRoots, canonical)
+		lexicalRoots = append(lexicalRoots, filepath.Clean(root))
 	}
 	home := options.Home
 	if home == "" {
@@ -64,15 +85,17 @@ func newWorkspace(root string, options Options) (*workspace, error) {
 		probe = defaultProbe
 	}
 	return &workspace{
-		root:          canonicalRoot,
-		home:          home,
-		platform:      options.Platform,
-		environment:   environment,
-		lookup:        lookup,
-		probe:         probe,
-		caseSensitive: options.Platform != "windows",
-		entries:       4096,
-		facts:         make(map[string]core.ToolchainFileFact),
+		root:           canonicalRoot,
+		workspaceRoots: uniqueSorted(workspaceRoots),
+		lexicalRoots:   uniqueSorted(lexicalRoots),
+		home:           home,
+		platform:       options.Platform,
+		environment:    environment,
+		lookup:         lookup,
+		probe:          probe,
+		caseSensitive:  options.Platform != "windows",
+		entries:        4096,
+		facts:          make(map[string]core.ToolchainFileFact),
 	}, nil
 }
 
@@ -91,6 +114,19 @@ func defaultLookup(command string) (string, error) {
 	return lookupPath(command)
 }
 
+// LookupCommand finds command on PATH and answers its canonical path, as discovery does when
+// Options.Lookup is unset. A caller that also looks elsewhere wraps it.
+func LookupCommand(command string) (string, error) {
+	return defaultLookup(command)
+}
+
+// CanonicalPath is the path discovery reports for an executable found outside PATH: absolute,
+// through every filesystem redirect, so it matches the definition's layouts the same way a PATH
+// hit does.
+func CanonicalPath(name string) (string, error) {
+	return canonicalPath(name)
+}
+
 var lookupPath = func(command string) (string, error) {
 	found, err := exec.LookPath(command)
 	if err != nil {
@@ -103,25 +139,23 @@ func executableMode(info os.FileInfo) bool {
 	return runtime.GOOS == "windows" || info.Mode().Perm()&0o111 != 0
 }
 
-// canonicalPath resolves every symbolic link. Missing paths keep the cleaned
-// absolute spelling, which is still enough evidence for Core to see "missing".
+// canonicalPath resolves an existing path through filesystem redirects.
 func canonicalPath(name string) (string, error) {
 	absolute, err := filepath.Abs(name)
 	if err != nil {
 		return "", err
 	}
-	resolved, err := filepath.EvalSymlinks(absolute)
-	if err == nil {
-		return resolved, nil
-	}
-	if errors.Is(err, os.ErrNotExist) {
-		return filepath.Clean(absolute), nil
-	}
-	return "", err
+	return resolveNativePath(absolute)
 }
 
 func (w *workspace) insideRoot(name string) bool {
-	root := w.root
+	return w.insidePath(w.root, name)
+}
+
+func (w *workspace) insidePath(root, name string) bool {
+	if root == "" {
+		return false
+	}
 	candidate := name
 	if !w.caseSensitive {
 		root = strings.ToLower(root)
@@ -134,9 +168,26 @@ func (w *workspace) insideRoot(name string) bool {
 	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
 }
 
+func (w *workspace) insideWorkspace(name string) bool {
+	if w.insideRoot(name) {
+		return true
+	}
+	for _, roots := range [][]string{w.workspaceRoots, w.lexicalRoots} {
+		for _, root := range roots {
+			if w.insidePath(root, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // observe records one native fact. Every fact is deduplicated by native identity
 // so Core never sees two contradictory rows for one path.
 func (w *workspace) observe(name string) core.ToolchainFileFact {
+	if name == "" {
+		return core.ToolchainFileFact{}
+	}
 	absolute, err := filepath.Abs(name)
 	if err != nil {
 		return core.ToolchainFileFact{}
@@ -150,24 +201,83 @@ func (w *workspace) observe(name string) core.ToolchainFileFact {
 		return fact
 	}
 	fact := core.ToolchainFileFact{Path: cleaned, CanonicalPath: cleaned, Kind: "missing"}
-	if info, statErr := os.Lstat(cleaned); statErr == nil {
-		if resolved, linkErr := filepath.EvalSymlinks(cleaned); linkErr == nil {
+	// Only publish a file or directory fact with a resolved path. Core uses it
+	// to check containment before authorizing an executable probe.
+	if resolved, err := resolveNativePath(cleaned); err == nil {
+		if info, err := os.Stat(resolved); err == nil {
 			fact.CanonicalPath = resolved
-			if target, targetErr := os.Stat(resolved); targetErr == nil {
-				info = target
+			switch {
+			case info.Mode().IsRegular():
+				fact.Kind = "file"
+				fact.Executable = executableMode(info)
+			case info.IsDir():
+				fact.Kind = "directory"
 			}
-		}
-		switch {
-		case info.Mode().IsRegular():
-			fact.Kind = "file"
-			fact.Executable = executableMode(info)
-		case info.IsDir():
-			fact.Kind = "directory"
 		}
 	}
 	w.facts[key] = fact
 	w.order = append(w.order, key)
 	return fact
+}
+
+// observeChain observes base, every path segment from base down to target, and
+// any resolved symbolic-link target so Core can verify both parent containment
+// and target executable identity.
+func (w *workspace) observeChain(base, target string) core.ToolchainFileFact {
+	if target == "" {
+		return core.ToolchainFileFact{}
+	}
+	observeOne := func(name string) core.ToolchainFileFact {
+		fact := w.observe(name)
+		if fact.Kind != "missing" && fact.CanonicalPath != "" && fact.CanonicalPath != fact.Path {
+			w.observe(fact.CanonicalPath)
+		}
+		return fact
+	}
+	if base == "" {
+		return observeOne(target)
+	}
+	cleanBase := filepath.Clean(base)
+	cleanTarget := filepath.Clean(target)
+	observeOne(cleanBase)
+	relative, err := filepath.Rel(cleanBase, cleanTarget)
+	if err != nil || relative == "." {
+		return observeOne(cleanTarget)
+	}
+	if relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return observeOne(cleanTarget)
+	}
+	current := cleanBase
+	var last core.ToolchainFileFact
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		current = filepath.Join(current, part)
+		last = observeOne(current)
+	}
+	return last
+}
+
+// isWorkspaceCode reports whether name or its resolved target lies inside the
+// opened workspace roots. Any resolution failure fails closed as workspace code.
+func (w *workspace) isWorkspaceCode(name string) bool {
+	if name == "" || (w.root == "" && len(w.workspaceRoots) == 0) {
+		return false
+	}
+	absolute, err := filepath.Abs(name)
+	if err != nil {
+		return true
+	}
+	cleaned := filepath.Clean(absolute)
+	if w.insideWorkspace(cleaned) {
+		return true
+	}
+	canonical, err := canonicalPath(cleaned)
+	if err != nil {
+		return true
+	}
+	return w.insideWorkspace(canonical)
 }
 
 // all returns the facts in a stable order, which keeps Core's input comparable
@@ -361,8 +471,9 @@ func prependPath(home, template string) (string, bool) {
 
 // probeAll runs the definition's version probe for every executable Core may
 // select. Probes are bounded in count, concurrency and time, and every process
-// is owned by this call.
-func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolDefinition, executables []string) []core.ToolchainProbe {
+// is owned by this call. Workspace executables are never probed unless
+// projectCodeAllowed is true.
+func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolDefinition, executables []string, projectCodeAllowed bool) []core.ToolchainProbe {
 	// Core returns native absolute paths with portable separators. Pins and
 	// filesystem discovery can name the same Windows file with backslashes or
 	// different case. Probe each native identity once; Core rejects duplicates.
@@ -370,6 +481,9 @@ func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolD
 	paths := make([]string, 0, len(executables))
 	for _, executable := range uniqueSorted(executables) {
 		cleaned := filepath.Clean(executable)
+		if !projectCodeAllowed && w.isWorkspaceCode(cleaned) {
+			continue
+		}
 		key := cleaned
 		if !w.caseSensitive {
 			key = strings.ToLower(key)

@@ -1,6 +1,7 @@
 package syntax
 
 import (
+	"context"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -59,7 +60,7 @@ func testHighlighter(s *Syntax, text rope.Rope, cacheLines int, changes *[][2]in
 	if changes != nil {
 		options.OnChange = func(first, last int) { *changes = append(*changes, [2]int{first, last}) }
 	}
-	return newHighlighter(s, text, options, false)
+	return newSnapshotHighlighter(s, text, options)
 }
 
 // drain runs the background work to its end and returns how many steps it took.
@@ -67,15 +68,17 @@ func drain(t testing.TB, h *Highlighter) int {
 	t.Helper()
 	limit := 16 + 4*h.text.LineCount()
 	steps := 0
-	for h.cp.firstDirty < len(h.cp.lines) {
-		if steps++; steps > limit {
-			t.Fatalf("checkpoints did not converge in %d steps", limit)
+	for {
+		if steps > limit {
+			t.Fatalf("highlighter did not converge in %d steps", limit)
 		}
-		h.step()
+		more := h.step()
+		steps++
+		if !more {
+			break
+		}
 	}
-	if h.step() {
-		t.Fatal("step reports more work with no dirty segment")
-	}
+
 	return steps
 }
 
@@ -83,6 +86,10 @@ func checkLines(t testing.TB, h *Highlighter, want [][]uint32, first, last int) 
 	t.Helper()
 	var dst []Token
 	for line := first; line <= last; line++ {
+		h.Prepare(line, line)
+		if !h.background {
+			drain(t, h)
+		}
 		dst = h.Line(dst[:0], line)
 		if got := pairs(dst); !slices.Equal(got, want[line]) {
 			t.Fatalf("line %d: tokens %v, want %v", line, got, want[line])
@@ -131,7 +138,7 @@ func TestHighlighterMatchesSequentialTokenization(t *testing.T) {
 			want := reference(s, text)
 			last := text.LineCount() - 1
 
-			// Reading from the top, as when scrolling down, is exact with no background work.
+			// Requested rows become exact once the worker has processed their range.
 			top := testHighlighter(s, text, 0, nil)
 			checkLines(t, top, want, 0, last)
 
@@ -160,6 +167,7 @@ func TestHighlighterCorrectsGuessedLines(t *testing.T) {
 	var changes [][2]int
 	h := testHighlighter(s, text, 0, &changes)
 	h.Prepare(250, 260)
+	h.step()
 	// The comment opens at the end of an indented line, which guessing does not look at, so
 	// the guess has the lines as code.
 	guessed := pairs(h.Line(nil, 250))
@@ -185,15 +193,16 @@ func TestHighlighterReportsChangedLines(t *testing.T) {
 	h := testHighlighter(s, text, 0, &changes)
 	drain(t, h)
 	h.Prepare(0, 80)
+	drain(t, h)
 
-	// Opening a comment on a line on screen recolors that line at once and the lines after it
+	// Opening a comment on a line on screen queues that line immediately and the lines after it
 	// in the background.
 	at := text.LineStart(5)
 	next := text.Insert(at, []byte("/*"))
 	h.Edit(next, at, at, at+2)
 	want := reference(s, next)
-	if got := pairs(h.Line(nil, 5)); !slices.Equal(got, want[5]) {
-		t.Fatalf("edited line 5: tokens %v, want %v", got, want[5])
+	if got := h.Line(nil, 5); len(got) == 0 {
+		t.Fatal("pending edited line is not readable")
 	}
 	before := make([][]uint32, 81)
 	for line := range before {
@@ -281,21 +290,46 @@ func TestHighlighterConvergesAfterRandomEdits(t *testing.T) {
 	}
 }
 
-func TestHighlighterTokensLongLineAsOne(t *testing.T) {
+// Of a line longer than maxLineBytes the start is colored and the rest is plain.
+func TestHighlighterColorsTheStartOfALongLine(t *testing.T) {
 	s := testSyntax(t, "java")
-	text := rope.FromString("/*\n" + strings.Repeat("a", maxLineBytes+1) + "\n*/ int x;\n")
+	comment := Intern("comment.block.java")
+	// The second long line has a character of two bytes across the limit.
+	text := rope.FromString("/*\n" + strings.Repeat("a", maxLineBytes+1) + "\na" + strings.Repeat("é", maxLineBytes) + "\n*/ int x;\n")
 	h := testHighlighter(s, text, 0, nil)
-	if got := h.Line(nil, 1); !slices.Equal(got, []Token{{0, 0}}) {
-		t.Fatalf("long line: tokens %v, want one plain token", got)
+	h.Prepare(0, 3)
+	drain(t, h)
+	if got := h.Line(nil, 1); !slices.Equal(got, []Token{{0, comment}, {maxLineBytes, 0}}) {
+		t.Fatalf("long line: tokens %v, want its start in the comment and the rest plain", got)
+	}
+	if got := h.Line(nil, 2); !slices.Equal(got, []Token{{0, comment}, {maxLineBytes - 1, 0}}) {
+		t.Fatalf("long line of wide characters: tokens %v, want the colors to end before the character across the limit", got)
 	}
 	// The line leaves the state as it found it: the comment it is in goes on after it.
-	got := h.Line(nil, 2)
-	if len(got) < 2 || got[0] != (Token{0, Intern("comment.block.java")}) {
-		t.Fatalf("line after the long line: tokens %v, want the comment to close first", got)
+	got := h.Line(nil, 3)
+	if len(got) < 2 || got[0] != (Token{0, comment}) {
+		t.Fatalf("line after the long lines: tokens %v, want the comment to close first", got)
 	}
-	// The long line was measured, not read: no line buffer of the highlighter grew to its size.
+
+	// What the start of a long line opens does not reach the next line: the string is not
+	// closed in the part that was read, and the line after it is code all the same.
+	code := rope.FromString("class A {\n\tint x = 1; String s = \"" + strings.Repeat("a", maxLineBytes) + "\";\n\tint y;\n}\n")
+	h = testHighlighter(s, code, 0, nil)
+	h.Prepare(0, 3)
 	drain(t, h)
-	if size := max(cap(h.ui.line), cap(h.worker.line)); size > maxLineBytes {
+	long := h.Line(nil, 1)
+	if len(long) < 4 || long[len(long)-1] != (Token{maxLineBytes, 0}) {
+		t.Fatalf("long line of code: tokens %v, want several and the rest plain", long)
+	}
+	short := testHighlighter(s, rope.FromString("class A {\n\tint y;\n}\n"), 0, nil)
+	short.Prepare(0, 2)
+	drain(t, short)
+	if next, same := h.Line(nil, 2), short.Line(nil, 1); len(same) < 2 || !slices.Equal(next, same) {
+		t.Fatalf("line after a long line that opens a string: tokens %v, want %v", next, same)
+	}
+	// Only the start of the long line was read: no line buffer of the highlighter grew to its size.
+	drain(t, h)
+	if size := max(cap(h.ui.line), cap(h.worker.line)); size > 2*maxLineBytes {
 		t.Fatalf("a tokenizer's line buffer holds %d bytes: the long line was copied", size)
 	}
 }
@@ -305,9 +339,8 @@ func TestHighlighterTokensLongLineAsOne(t *testing.T) {
 func TestHighlighterIndentReadsOnlyTheIndent(t *testing.T) {
 	long := "  " + strings.Repeat("a", 3*maxLineBytes)
 	text := rope.FromString("  \tx\n   \n\nx\n" + long + "\n" + strings.Repeat(" ", 5000) + "y")
-	h := newHighlighter(nil, text, HighlighterOptions{}, false)
 	for line, want := range []int{3, -1, -1, 0, 2, 5000} {
-		if got := h.indentLocked(line); got != want {
+		if got := indentOf(text, line); got != want {
 			t.Fatalf("indent of line %d = %d, want %d", line, got, want)
 		}
 	}
@@ -399,6 +432,11 @@ func TestHighlighterBackground(t *testing.T) {
 	if recolored == 0 {
 		t.Fatal("opening a comment recolored no line after it")
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := h.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
 	checkLines(t, h, want, 0, 60)
 }
 
@@ -406,6 +444,8 @@ func TestHighlighterSemanticOverlay(t *testing.T) {
 	s := testSyntax(t, "java")
 	text := rope.FromString(readSample(t, "Sample.java"))
 	h := testHighlighter(s, text, 0, nil)
+	drain(t, h)
+	h.Prepare(0, text.LineCount()-1)
 	drain(t, h)
 	lexical := make([][]Token, text.LineCount())
 	for line := range lexical {
@@ -509,6 +549,7 @@ func TestHighlighterLineDoesNotAllocate(t *testing.T) {
 	h := testHighlighter(s, text, 0, nil)
 	drain(t, h)
 	h.Prepare(0, 60)
+	drain(t, h)
 	dst := make([]Token, 0, 256)
 	paint := func() {
 		h.Prepare(0, 60)
@@ -535,6 +576,7 @@ func BenchmarkHighlighterLine(b *testing.B) {
 	h := testHighlighter(s, text, 0, nil)
 	drain(b, h)
 	h.Prepare(0, 60)
+	drain(b, h)
 	dst := make([]Token, 0, 256)
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
@@ -583,5 +625,32 @@ func BenchmarkHighlighterKeystroke(b *testing.B) {
 			drain(b, h)
 			b.StartTimer()
 		}
+	}
+}
+
+func TestHighlighterPrepareRangesPrioritizesVisibleLines(t *testing.T) {
+	text := rope.FromString(strings.Repeat("var value = 1\n", 4000))
+	h := testHighlighter(testSyntax(t, "go"), text, 16, nil)
+	defer h.Close()
+	visible := []LineRange{{3, 4}, {3500, 3502}}
+	prefetch := []LineRange{{0, 100}, {3490, 3600}}
+	prepare := func() { h.PrepareRanges(visible, prefetch) }
+	prepare()
+	if want := []LineRange{{0, 12}, {3500, 3502}}; !slices.Equal(h.cache.pins, want) {
+		t.Fatalf("prefetch displaced visible lines or spent capacity twice: %v", h.cache.pins)
+	}
+	drain(t, h)
+	for _, span := range visible {
+		for line := span.First; line <= span.Last; line++ {
+			if tokens := h.Line(nil, line); len(tokens) <= 1 {
+				t.Fatalf("visible line %d uncolored: %v", line, tokens)
+			}
+		}
+	}
+	if len(h.cache.entries) > h.cache.capacity {
+		t.Fatal("range requests exceeded cache capacity")
+	}
+	if allocs := testing.AllocsPerRun(20, prepare); allocs != 0 {
+		t.Fatalf("warm range preparation allocated %v times", allocs)
 	}
 }

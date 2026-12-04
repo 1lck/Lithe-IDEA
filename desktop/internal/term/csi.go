@@ -132,15 +132,18 @@ func (t *Terminal) csiStandard(final byte) {
 	case 'D':
 		t.pend = false
 		t.cx = max(t.cx-n, 0)
+		t.notePromptColumn()
 	case 'E':
 		t.moveVertical('B', n)
 		t.cx = 0
 	case 'F':
 		t.moveVertical('A', n)
 		t.cx = 0
+		t.notePromptColumn()
 	case 'G', '`':
 		t.pend = false
 		t.cx = min(n-1, t.cols-1)
+		t.notePromptColumn()
 	case 'a':
 		t.pend = false
 		t.cx = min(t.cx+n, t.cols-1)
@@ -211,14 +214,48 @@ func (t *Terminal) csiStandard(final byte) {
 			t.restoreCursor()
 		}
 	case 't':
-		if t.arg(0, 0) == 18 {
-			b := append(t.scratch[:0], "\x1b[8;"...)
-			b = strconv.AppendInt(b, int64(t.rows), 10)
-			b = append(b, ';')
-			b = strconv.AppendInt(b, int64(t.cols), 10)
-			b = append(b, 't')
-			t.send(b)
+		t.reportWindowSize()
+	}
+}
+
+// reportWindowSize answers the size reports of XTWINOPS (CSI Ps t) with the
+// window size, height first: "CSI <answer> ; height ; width t". Programs that
+// place images by the character cell — the kitty graphics protocol, yazi,
+// chafa — ask for the text area and the cell in pixels and fall back to a
+// guessed cell when the terminal stays silent, so a terminal that can measure
+// its font answers. The pixel reports stay unanswered until the owner has
+// measured the cell (SetCellPixels): a wrong cell stretches the program's
+// image, which is worse than the guess it would otherwise pick.
+func (t *Terminal) reportWindowSize() {
+	reply := func(answer byte, height, width int) {
+		b := append(t.scratch[:0], '\x1b', '[')
+		b = append(b, answer, ';')
+		b = strconv.AppendInt(b, int64(height), 10)
+		b = append(b, ';')
+		b = strconv.AppendInt(b, int64(width), 10)
+		b = append(b, 't')
+		t.send(b)
+	}
+	switch report := t.arg(0, 0); report {
+	case 18:
+		reply('8', t.rows, t.cols)
+	case 19:
+		// The screen holds no chrome of its own, so it is the text area.
+		reply('9', t.rows, t.cols)
+	case 14, 15:
+		if t.cellPixelsW <= 0 || t.cellPixelsH <= 0 {
+			return
 		}
+		answer := byte('4') // 14: the text area; 15: the screen, which is the same here
+		if report == 15 {
+			answer = '5'
+		}
+		reply(answer, t.rows*t.cellPixelsH, t.cols*t.cellPixelsW)
+	case 16:
+		if t.cellPixelsW <= 0 || t.cellPixelsH <= 0 {
+			return
+		}
+		reply('6', t.cellPixelsH, t.cellPixelsW)
 	}
 }
 
@@ -266,6 +303,7 @@ func (t *Terminal) moveTo(row, col int) {
 		t.cy = min(row-1, t.rows-1)
 	}
 	t.cx = min(col-1, t.cols-1)
+	t.notePromptColumn()
 }
 
 func (t *Terminal) setMargins() {
@@ -294,6 +332,15 @@ func (t *Terminal) eraseDisplay(mode int) {
 		}
 		t.eraseRange(lines[t.cy], 0, t.cx+1)
 	case 2:
+		// A full-screen program on the main screen clears the screen before it
+		// draws over it (top does this on startup). The desktop terminals users
+		// compare against — Windows Terminal, VTE, Terminal.app and iTerm2 — move
+		// the rows they wipe into the scrollback first, so the content before the
+		// program is still there with the wheel. xterm erases in place; following
+		// it would leave a session that ran top with no scrollback to go back to.
+		if !t.onAlt {
+			t.pushScreenToHistory()
+		}
 		for _, l := range lines {
 			t.eraseLine2(l)
 		}
@@ -431,6 +478,7 @@ func (t *Terminal) enterAlt(clearScreen bool) {
 	}
 	t.top, t.bot = 0, t.rows-1
 	t.pend = false
+	t.generation++
 	t.version++
 }
 
@@ -451,6 +499,7 @@ func (t *Terminal) leaveAlt(clearScreen bool) {
 	t.onAlt, t.scr, t.modes.AltScreen = false, &t.main, false
 	t.top, t.bot = 0, t.rows-1
 	t.pend = false
+	t.generation++
 	t.version++
 }
 
@@ -467,6 +516,15 @@ func (t *Terminal) softReset() {
 
 func (t *Terminal) setCursorStyle(n int) {
 	t.cursorSteady = n == 2 || n == 4 || n == 6
+	if n == 0 || !t.cursorFromProgram {
+		// 0 asks for the default cursor, which is the user's choice as in Windows Terminal,
+		// iTerm2 and kitty rather than xterm's blinking block: vim, and the vi mode of zsh and
+		// fish, send it on the way out to give back the cursor they found. When programs may
+		// not choose the shape, the user's shape stands but the steady/blink request still
+		// applies; leaving cursorStyled false keeps the shape following the user's choice.
+		t.cursor, t.cursorStyled = t.defaultCursor, false
+		return
+	}
 	t.cursorStyled = true
 	switch n {
 	case 3, 4:

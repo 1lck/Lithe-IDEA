@@ -54,6 +54,9 @@ type debugState struct {
 	loading         bool
 	adapters        []debugAdapter
 	selectedAdapter int
+	// adaptersStale is set when the plugins change while the adapters are read: that answer
+	// may predate the change, so they are read again before anyone uses them.
+	adaptersStale bool
 	// afterLoad are the starts waiting for the installed adapters, run once they are read.
 	afterLoad []func()
 	// preparing is set while a build provider prepares a program for debugging.
@@ -75,6 +78,8 @@ type debugState struct {
 	sessions   []*debugSession
 	current    int
 	generation uint64
+	// keymap caches one Core projection so painting does not cross the ABI per chord.
+	keymap debugKeymapProjection
 	// remote is the non-local attach the user has not yet confirmed.
 	remote *debugRemotePrompt
 	// pendingRemote is the start in flight, kept so a remote endpoint can be
@@ -249,7 +254,7 @@ type debugSession struct {
 	// Closing it interrupts a blocked write, so Stop and shutdown use that.
 	transportMu sync.Mutex
 	transport   io.WriteCloser
-	// writeTimeout bounds one write against a stalled adapter.
+	// writeTimeout bounds a stdio write against a stalled adapter.
 	writeTimeout time.Duration
 	// observing is set when a goroutine watches the stream or process end and
 	// will close exitObserved.
@@ -318,16 +323,20 @@ func (s *debugSession) writeFrames(frames []string) error {
 	if transport == nil {
 		return nil
 	}
-	// Closing the stream interrupts both a blocked write and a writer waiting
-	// behind it. A native file also avoids exec.Cmd's stdin-copy goroutine.
-	timeout := s.writeTimeout
-	if timeout <= 0 {
-		timeout = debugOperationTimeout
+	ctx := s.ctx
+	if pipe, ok := transport.(*os.File); ok {
+		// A stdio write can block in the OS. Hosted writes only enqueue frames.
+		// Their stream must stay open for the disconnect after session cancellation.
+		timeout := s.writeTimeout
+		if timeout <= 0 {
+			timeout = debugOperationTimeout
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+		stop := context.AfterFunc(ctx, func() { _ = pipe.Close() })
+		defer stop()
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, timeout)
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { _ = transport.Close() })
-	defer stop()
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -463,12 +472,43 @@ func (a *App) finishDebugAdapters(p *project, adapters []debugAdapter, err error
 		return
 	}
 	p.debug.loading = false
+	if p.debug.adaptersStale {
+		// The plugins changed during the read: read again, and keep the waiting starts for the
+		// answer that follows the change.
+		p.debug.adaptersStale = false
+		a.loadDebugAdapters(p)
+		return
+	}
 	p.debug.loaded = true
-	p.debug.adapters = adapters
+	// The selection stays on the same adapter when it is still installed.
+	selected := 0
+	if previous := p.debug.selectedAdapter; previous < len(p.debug.adapters) {
+		if index := slices.IndexFunc(adapters, func(adapter debugAdapter) bool { return sameDebugAdapter(adapter, p.debug.adapters[previous]) }); index >= 0 {
+			selected = index
+		}
+	}
+	p.debug.adapters, p.debug.selectedAdapter = adapters, selected
 	if err != nil && len(adapters) == 0 {
 		p.debug.failure = err.Error()
 	}
 	a.flushDebugAdapterWaiters(p)
+}
+
+// invalidateDebugAdapters reads the installed adapters again after the plugins changed:
+// installed, updated, enabled, disabled or removed. A list read before keeps adapters of
+// plugins that are disabled or gone and misses the ones just installed, so Debug would refuse
+// an adapter the user just enabled. A list never read is read when first needed.
+func (a *App) invalidateDebugAdapters(p *project) {
+	if p == nil {
+		return
+	}
+	switch {
+	case p.debug.loading:
+		p.debug.adaptersStale = true
+	case p.debug.loaded:
+		p.debug.loaded = false
+		a.loadDebugAdapters(p)
+	}
 }
 
 // whenDebugAdaptersLoaded runs start on the window thread once the installed adapters are
@@ -989,16 +1029,25 @@ func (a *App) finishDebugError(p *project, session *debugSession, err error) {
 		a.endDebugSession(p, session)
 		return
 	}
-	message := a.launchFailureText(err)
-	var settingsError *debugSettingsError
-	if errors.As(err, &settingsError) {
-		message = i18n.Shared(a.language(), "desktop.debug.settingsUnreadable")
-	}
+	message := a.debugFailureText(err)
 	a.operationFailed("debug", err)
 	a.endDebugSession(p, session)
 	p.debug.failure = message
 	if p.debug.activeSession() != nil {
 		p.debug.status = a.text.Debug.Failed
+	}
+}
+
+func (a *App) debugFailureText(err error) string {
+	var settingsError *debugSettingsError
+	var executableError *debugAdapterExecutableError
+	switch {
+	case errors.As(err, &settingsError):
+		return i18n.Shared(a.language(), "desktop.debug.settingsUnreadable")
+	case errors.As(err, &executableError):
+		return i18n.Shared(a.language(), "desktop.debug.adapterExecutableUnavailable")
+	default:
+		return a.launchFailureText(err)
 	}
 }
 

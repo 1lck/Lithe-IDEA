@@ -82,13 +82,16 @@ type changeListState struct {
 	// dialog is the dialog that is open, target the list it renames or removes, name its
 	// text field and nameError why Core refused the name.
 	dialog changeListDialog
-	// selected are the paths of the changes a Ctrl, Cmd or Shift click picked for a batch move;
-	// anchor is the path a Shift click extends from (changelists_select.go).
-	selected  map[string]bool
-	anchor    string
-	target    string
-	name      ui.Field
-	nameError string
+	// selected is the row a plain click chose; marked are the paths a Ctrl, Cmd or Shift click
+	// picked for a batch; batchTargets are Core's targets of those marks. anchor is the path a
+	// Shift click extends from (changelists_select.go).
+	selected     string
+	marked       map[string]bool
+	batchTargets []string
+	anchor       string
+	target       string
+	name         ui.Field
+	nameError    string
 	// move are the files a list being created takes once it exists.
 	move []core.ChangeListFile
 }
@@ -234,12 +237,25 @@ func reduceStoredChangeLists(ctx context.Context, s *store.Store, kernel changeL
 }
 
 // setGit shows a status the project read and works out again where its changes belong.
-func (a *App) setGit(p *project, g gitState) {
+func (a *App) setGit(p *project, g gitState, generation uint64) bool {
+	if generation != p.gitStatusGeneration.Load() {
+		// A stale failure still belongs in diagnostics, never in the current UI.
+		// log-exempt: 用户取消：被新输入或项目关闭取消的旧请求不是失败。
+		if g.err != nil && !errors.Is(g.err, context.Canceled) {
+			a.backgroundFailed("git_status", g.err)
+		}
+		return false
+	}
 	g.tree = newTreeStatus(p.root, g.status)
 	p.git = g
+	if g.err == nil {
+		p.refreshCommitDiffFiles()
+	}
+	p.commit.files.invalidate()
 	a.syncChangeListSettings(p)
 	p.lists.statusGen++
 	a.queueChangeLists(p, changeListJob{})
+	return true
 }
 
 // queueChangeLists runs job after the jobs already waiting. A placement waiting already
@@ -268,8 +284,10 @@ func (a *App) nextChangeListJob(p *project) {
 	kernel, ok := a.kernel.(changeListKernel)
 	if !ok || !p.git.isRepository() {
 		l.members, l.scope, l.projected = nil, nil, l.statusGen
-		if !ok {
-			l.read, l.state = true, defaultChangeLists()
+		if !ok || p.git.loaded && p.git.err == nil {
+			// A folder that is no repository has only the default list; its nested repositories
+			// commit without one.
+			l.read, l.failed, l.state = true, nil, defaultChangeLists()
 		}
 		if job.then != nil {
 			job.then(a, nil)
@@ -304,6 +322,9 @@ func (a *App) nextChangeListJob(p *project) {
 // action that failed leaves the lists as they were, and its caller reports it.
 func (a *App) applyChangeLists(p *project, root string, statusGen int, job changeListJob, answer changeListAnswer, err error) {
 	l := &p.lists
+	if l.inUse() || (!l.hidden && changeListsInUse(answer.state)) {
+		p.commit.files.invalidate()
+	}
 	if err != nil {
 		if job.action == nil {
 			l.failed, l.members, l.scope = err, nil, nil
@@ -460,7 +481,7 @@ func (a *App) activateChangeList(p *project, id string) {
 
 // moveToChangeList moves changes to the list id.
 func (a *App) moveToChangeList(p *project, changes []core.GitChange, id string) {
-	p.lists.selected, p.lists.anchor = nil, ""
+	p.lists.clearSelection()
 	files := changeListFiles(p.git.repositoryRoot(p.root), changes)
 	a.changeListAction(p, "git.changelists.move", core.ChangeListAction{Type: "move", ID: id, Files: &files}, nil, nil)
 }

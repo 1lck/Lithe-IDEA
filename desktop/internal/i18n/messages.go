@@ -69,7 +69,6 @@ type WelcomeMessages struct {
 	MenuPin    string
 	MenuUnpin  string
 	MenuRemove string
-	Pinned     string
 	// Missing marks a recent project whose folder no longer exists.
 	Missing string
 	// DropFolderOnly says that a dropped item was not a folder, so nothing opened.
@@ -119,6 +118,7 @@ type TitleMessages struct {
 
 // ToolMessages name the tool windows on the stripes.
 type ToolMessages struct {
+	Output        string
 	Project       string
 	Commit        string
 	Structure     string
@@ -129,12 +129,16 @@ type ToolMessages struct {
 	References    string
 	Run           string
 	Build         string
+	Agents        string
 	Tests         string
 	Security      string
 	Debug         string
 	Notifications string
-	Updates       string
 	Background    string
+	// Ports names the tool window of a remote workspace that lists the host's ports and forwards.
+	Ports string
+	// ToolWindows names the stripe button that lists the stripe buttons the user hid.
+	ToolWindows string
 	// DragHint tells assistive technology that a toolbar item can be dragged elsewhere.
 	DragHint string
 }
@@ -280,6 +284,10 @@ type GitMessages struct {
 	LoadMore       string
 	LoadingCommits string
 	LoadMoreFailed string
+	// LimitReached ends a log that read count commits, as many as the Git Log settings let it,
+	// while the history goes on; AdjustLimit opens those settings.
+	LimitReached func(count int) string
+	AdjustLimit  string
 
 	// The changed files and the commit details.
 	SelectCommit   string
@@ -498,6 +506,10 @@ type TerminalMessages struct {
 	FindCount                                         func(current, total string) string
 	// OpenLinkFailed tells that a clicked link could not be opened.
 	OpenLinkFailed func(reason string) string
+	// PasteImageFailed tells that the picture on the clipboard could not be saved for a
+	// paste, and PasteImageTooLarge that it was too large to read.
+	PasteImageFailed   func(reason string) string
+	PasteImageTooLarge string
 	// ShellMenu is the accessible name of the button beside NewTab that lists the
 	// installed shells. DetectingShells and NoShells stand in that list while it is being
 	// made and when it found none. ShellWithPath names an installation whose name another
@@ -558,19 +570,28 @@ type SettingsMessages struct {
 	// The sidebar's groups and the pages under them.
 	AppearanceBehavior string
 	General            string
-	Updates            string
 	Network            string
 	Editor             string
+	FileTypeMappings   string
 	Fonts              string
 	Keymap             string
+	DirectoryMarks     string
 	ProcessTermination string
 	Plugins            string
 	VersionControl     string
+	Git                string
 	Build              string
+	Toolchains         string
+	Debuggers          string
+	Console            string
+	TrustedLocations   string
+	RemoteWorkspace    string
 	Languages          string
 	Tools              string
+	SearchPage         string
 	AI                 string
 	IDEAPI             string
+	Agents             string
 	// PageLater is the body of a page the new desktop client does not offer yet.
 	PageLater string
 
@@ -728,16 +749,17 @@ type LogMessages struct {
 	RedactedNote   string
 	SourceLine     func(line int) string
 	NoOperation    string
-	// Operation heads the call chain, for example "Op c0ffee · 4 records · 12 ms".
+	// Operation heads the call chain, for example "Op c0ffee · Records: 4 · 12 ms".
 	Operation func(op string, count int, duration string) string
 
 	// The status bar.
 	Tailing          string
 	PausedScrolledUp string
 	// VisibleCount is the row count; the numbers come grouped, for example "1,204".
-	VisibleCount  func(visible, total, line string) string
-	Dropped       func(count int) string
-	WriteFailures func(count int) string
+	VisibleCount   func(visible, total, line string) string
+	PartialResults string
+	Dropped        func(count int) string
+	WriteFailures  func(count int) string
 	// Rejected counts the events the kernel refused and names the latest one; event and code
 	// are diagnostic identifiers and stay untranslated.
 	Rejected func(count int, event string, code int) string
