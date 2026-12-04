@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,7 +16,9 @@ import (
 // paints them. A frame that took long by the clock and little of the processor did not compute
 // for that long: its thread was waiting, for a processor the system gave to something else or
 // for a lock, or stopped by the collector. "mutex-wait-ns" is how long goroutines of the program
-// waited for locks while the watch ran, and "gc-pause-max-ns" the collector's longest stop. A frame that took long of the processor too is the view's own
+// waited for locks while the watch ran, "gc-pause-max-ns" the collector's longest stop, and
+// "sched-wait-over-1ms" and "sched-wait-over-5ms" how often a goroutine that could run waited
+// that long for the Go scheduler to run it. A frame that took long of the processor too is the view's own
 // work.
 //
 // The goroutine that paints is bound to its thread while the watch runs, so the thread's time
@@ -29,6 +32,19 @@ type frameWatch struct {
 	over5, over25   int
 	locks           float64
 	collections     int64
+	waits           []uint64
+}
+
+// schedulerWaits is how many times goroutines of the program have waited to run, by how long
+// they waited: the counts of the runtime's histogram and the bounds of its buckets, in seconds.
+func schedulerWaits() ([]uint64, []float64) {
+	sample := []metrics.Sample{{Name: "/sched/latencies:seconds"}}
+	metrics.Read(sample)
+	if sample[0].Value.Kind() != metrics.KindFloat64Histogram {
+		return nil, nil
+	}
+	histogram := sample[0].Value.Float64Histogram()
+	return slices.Clone(histogram.Counts), histogram.Buckets
 }
 
 // lockWait is how long goroutines have waited for locks since the program started, in seconds.
@@ -61,7 +77,8 @@ func watchFrames(b *testing.B) *frameWatch {
 	_, measured := threadCPU()
 	var collected debug.GCStats
 	debug.ReadGCStats(&collected)
-	return &frameWatch{measured: measured, locks: lockWait(), collections: collected.NumGC}
+	waits, _ := schedulerWaits()
+	return &frameWatch{measured: measured, locks: lockWait(), collections: collected.NumGC, waits: waits}
 }
 
 // begin is called before a frame is painted.
@@ -105,6 +122,23 @@ func (w *frameWatch) report(b *testing.B) {
 		pause = max(pause, p)
 	}
 	b.ReportMetric(float64(pause), "gc-pause-max-ns")
+	// A goroutine that can run and has no processor of the Go scheduler waits without being
+	// blocked and without using its thread: how many such waits of any goroutine were longer
+	// than a millisecond and than five while the watch ran.
+	if waits, bounds := schedulerWaits(); len(waits) == len(w.waits) && len(bounds) == len(waits)+1 {
+		over1, over5 := uint64(0), uint64(0)
+		for i, count := range waits {
+			// bounds[i] is the least wait counted in bucket i.
+			if bounds[i] >= 1e-3 {
+				over1 += count - w.waits[i]
+			}
+			if bounds[i] >= 5e-3 {
+				over5 += count - w.waits[i]
+			}
+		}
+		b.ReportMetric(float64(over1), "sched-wait-over-1ms")
+		b.ReportMetric(float64(over5), "sched-wait-over-5ms")
+	}
 	if w.measured {
 		b.ReportMetric(float64(w.worstCPU), "worst-cpu-ns")
 		b.ReportMetric(float64(w.maxCPU), "max-cpu-ns")
