@@ -472,6 +472,9 @@ type fakeSource struct {
 	// agents.cliVersions the window made, in order.
 	versionSpecs map[string]versionSpec
 	versionReads []versionRead
+
+	// plansFake is what Core keeps and answers of the plans.
+	plansFake plansFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -502,7 +505,7 @@ func newFakeSource() *fakeSource {
 	return &fakeSource{
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
-		versionSpecs: map[string]versionSpec{},
+		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(),
 	}
 }
 

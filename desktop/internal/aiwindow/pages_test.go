@@ -172,6 +172,21 @@ func pageScenarios() []pageScenario {
 			m.wait()
 			m.askRestoreConfiguration(betaKey)
 		}},
+		// The plans under the agents, Focus open with what it keeps; a new plan being named; the
+		// dialog that asks before Focus is applied, with what it would change; and no plan yet.
+		{id: "plans", page: PageAgents, captured: true, setUp: func(m *Model) { m.togglePlan(focusPlan) }},
+		{id: "plans-naming", page: PageAgents, captured: true, setUp: func(m *Model) {
+			m.startNaming()
+			m.plans.name = "Deep work"
+		}},
+		{id: "plans-apply", page: PageAgents, captured: true, setUp: func(m *Model) { m.previewPlan(focusPlan) }},
+		{id: "plans-empty", page: PageAgents, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			source.plansFake.plans.Plans = nil
+			source.mu.Unlock()
+			m.loadPlans()
+		}},
 		{id: "agents-backup", page: PageAgents, captured: true, setUp: withBackups},
 		// Gamma declares no providers, so only the library's read tells of its backup, which the
 		// Agents page shows with a restore all the same.

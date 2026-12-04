@@ -322,6 +322,7 @@ func (p *providersModel) runMany(m *Model, items []string, operation string, cha
 			}
 			m.readProviders()
 			m.rereadLibrary()
+			m.rereadPlans()
 		})
 	})
 }

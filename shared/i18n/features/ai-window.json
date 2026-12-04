@@ -5219,6 +5219,626 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.title",
+      "description": "Agents page: heading of the plans under the agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.help",
+      "description": "Agents page: tooltip of the information button beside the plans heading",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.save",
+      "description": "Agents page: button that saves the agents’ current settings as a new plan",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.empty",
+      "description": "Agents page: text of the plans card when there are no plans",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.name",
+      "description": "Agents page: accessible label of the plan name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.namePlaceholder",
+      "description": "Agents page: placeholder of the plan name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.nameHint",
+      "description": "Agents page: hint under the field that names a new plan",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.capture",
+      "description": "Agents page: button that saves a new plan under the typed name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.problem.name",
+      "description": "Agents page: problem shown when a plan name is empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.captured",
+      "description": "Toast title after a new plan was saved",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.overwritten",
+      "description": "Toast title after a plan was updated to the current settings",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.leftOut",
+      "description": "Toast body: why some settings were not kept in the plan",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reasons": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.deleted",
+      "description": "Toast title after a plan was deleted",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.chipInUse",
+      "description": "Agents page: accessible label and tooltip of the chip of the plan the agents are set as now",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.inUse",
+      "description": "Agents page: tag beside the name of the plan the agents are set as now",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.unread",
+      "description": "Agents page: note under the plans when some agents could not be read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.apply",
+      "description": "Agents page: button that applies a plan",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.applying",
+      "description": "Apply plan dialog: the apply button while the plan is applied",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.rename",
+      "description": "Agents page: button that renames a plan",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.renameSave",
+      "description": "Agents page: button that saves the new name of a plan",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.overwrite",
+      "description": "Agents page: button that replaces what a plan keeps with the agents’ current settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.overwriteArmed",
+      "description": "Agents page: the update button after its first click, asking for a second click",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.delete",
+      "description": "Agents page: button that deletes a plan",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.deleteArmed",
+      "description": "Agents page: the delete button after its first click, asking for a second click",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.close",
+      "description": "Agents page: button that closes what a plan keeps",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.withheld",
+      "description": "Agents page: warning in a plan with values Core set aside because they look like keys",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.nothingKept",
+      "description": "Agents page: text when a plan keeps no agent’s settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.field.effort",
+      "description": "Agents page: label of the reasoning effort a plan keeps",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.field.speed",
+      "description": "Agents page: label of the speed a plan keeps",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.field.models",
+      "description": "Agents page: label of the models a plan hides in the picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.field.sets",
+      "description": "Agents page: label of the library instruction sets a plan switches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.modelsAllShown",
+      "description": "Agents page: a plan shows every model in the picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.modelsHidden",
+      "description": "Agents page: how many models a plan hides in the picker",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.on",
+      "description": "Agents page: the library items a plan turns on",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "names": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.off",
+      "description": "Agents page: the library items a plan turns off",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "names": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.separator",
+      "description": "Separator between the parts of a plan line or of a toast about a plan",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.follows",
+      "description": "Agents page: the agent’s instruction file follows the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.notFollows",
+      "description": "Agents page: the agent’s instruction file does not follow the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.applyTitle",
+      "description": "Title of the dialog that applies a plan",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.applyText",
+      "description": "Apply plan dialog: text above the preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.applyAgain",
+      "description": "Apply plan dialog: the agents changed after the first preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.previewing",
+      "description": "Apply plan dialog: while Core compares the plan with the agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.noChanges",
+      "description": "Apply plan dialog: the agents are already set as the plan keeps them",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.state.changes",
+      "description": "Apply plan dialog: an agent the plan changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.state.unchanged",
+      "description": "Apply plan dialog: an agent the plan leaves as it is",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.state.skipped",
+      "description": "Apply plan dialog: an agent the plan skips, with why",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.state.unreadable",
+      "description": "Apply plan dialog: an agent Core could not read, with why",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.leftAlone",
+      "description": "Apply plan dialog: an item the plan keeps but leaves as it is, with why",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.item.mcpServer",
+      "description": "Apply plan dialog: an MCP server a change switches",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.item.hook",
+      "description": "Apply plan dialog: a hook a change switches",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.item.skill",
+      "description": "Apply plan dialog: a skill a change switches",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.item.modelShown",
+      "description": "Apply plan dialog: a model a change shows or hides in the picker",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.item.instructionSet",
+      "description": "Apply plan dialog: an instruction set a change switches",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.notSet",
+      "description": "Apply plan dialog: nothing is set before the change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.shown",
+      "description": "Apply plan dialog: the model shows in the picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.hidden",
+      "description": "Apply plan dialog: the model is hidden in the picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.switchOn",
+      "description": "Apply plan dialog: a library item or set is on",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.switchOff",
+      "description": "Apply plan dialog: a library item or set is off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.plans.setFor",
+      "description": "Apply plan dialog: an instruction set’s switch and the agents it applies to",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "state": "string",
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.applied",
+      "description": "Toast title after a plan was applied",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.appliedPartly",
+      "description": "Toast title after a plan was applied but some settings failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.appliedUnchanged",
+      "description": "Toast title after applying a plan changed nothing",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.failedAgent",
+      "description": "Toast body: why an agent kept a setting when a plan was applied",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.plans.replaced",
+      "description": "Toast body: Core replaced an effort or speed along with a model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.unknownPlan",
+      "description": "Refusal: the plan no longer exists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.revisionChanged",
+      "description": "Refusal: the plans changed elsewhere",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.invalidPlansFile",
+      "description": "Refusal: the plans file cannot be read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.invalidName",
+      "description": "Refusal: the plan name is not valid",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.secretLikeName",
+      "description": "Refusal: the plan name looks like a key",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.nameExists",
+      "description": "Refusal: another plan has the name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.tooManyPlans",
+      "description": "Refusal: there are already 64 plans",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.planTooLarge",
+      "description": "Refusal: the plan would keep more than Lithe allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.nothingToCapture",
+      "description": "Refusal: no agent has settings a plan can keep",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.stateChanged",
+      "description": "Refusal: the agents changed after the preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.ownItem",
+      "description": "Reason: the agent has its own item of the same name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.plans.secretLike",
+      "description": "Reason: the value looks like a key",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.readFailed",
+      "description": "Refusal: Core could not read the agent’s configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.applyFailed",
+      "description": "Refusal: a change of an agent’s configuration failed",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -5901,7 +6521,85 @@
       "desktop.aiWindow.library.paste.other": "{path}: could not be read.",
       "desktop.aiWindow.library.paste.root": "The text",
       "desktop.aiWindow.library.paste.syntax": "Not valid JSON at line {line}, column {column}.",
-      "desktop.aiWindow.library.paste.tooMany": "More than 256 servers; only the first 256 were read."
+      "desktop.aiWindow.library.paste.tooMany": "More than 256 servers; only the first 256 were read.",
+      "desktop.aiWindow.plans.title": "Plans",
+      "desktop.aiWindow.plans.help": "A plan keeps each agent’s model, reasoning effort, speed, provider and profile, the models its picker hides, and which library MCP servers, hooks, skills and instructions are on, so you can switch every agent back to them in one step. It keeps no keys, commands or instruction text.",
+      "desktop.aiWindow.plans.save": "Save current",
+      "desktop.aiWindow.plans.empty": "No plans yet. Save the agents’ current settings and library switches to switch back to them in one step.",
+      "desktop.aiWindow.plans.name": "Plan name",
+      "desktop.aiWindow.plans.namePlaceholder": "Name, such as Focus",
+      "desktop.aiWindow.plans.nameHint": "Lithe keeps what every agent has now. Values that look like keys are left out.",
+      "desktop.aiWindow.plans.capture": "Save",
+      "desktop.aiWindow.plans.problem.name": "Enter a name for the plan.",
+      "desktop.aiWindow.plans.captured": "Saved plan “{name}”",
+      "desktop.aiWindow.plans.overwritten": "Updated plan “{name}” to the current settings",
+      "desktop.aiWindow.plans.leftOut": "Some settings were left out: {reasons}",
+      "desktop.aiWindow.plans.deleted": "Deleted plan “{name}”",
+      "desktop.aiWindow.plans.chipInUse": "{name} (in use)",
+      "desktop.aiWindow.plans.inUse": "In use",
+      "desktop.aiWindow.plans.unread": "Lithe could not read the settings of {agents}, so a plan that covers them is not marked as in use.",
+      "desktop.aiWindow.plans.apply": "Apply",
+      "desktop.aiWindow.plans.applying": "Applying…",
+      "desktop.aiWindow.plans.rename": "Rename",
+      "desktop.aiWindow.plans.renameSave": "Save",
+      "desktop.aiWindow.plans.overwrite": "Update to current",
+      "desktop.aiWindow.plans.overwriteArmed": "Overwrite?",
+      "desktop.aiWindow.plans.delete": "Delete",
+      "desktop.aiWindow.plans.deleteArmed": "Delete?",
+      "desktop.aiWindow.plans.close": "Close",
+      "desktop.aiWindow.plans.withheld": "Values set aside because they look like keys: {count}. Lithe no longer uses them; update the plan to the current settings to clear this.",
+      "desktop.aiWindow.plans.nothingKept": "This plan keeps no agent’s settings.",
+      "desktop.aiWindow.plans.field.effort": "Reasoning effort",
+      "desktop.aiWindow.plans.field.speed": "Speed",
+      "desktop.aiWindow.plans.field.models": "Model list",
+      "desktop.aiWindow.plans.field.sets": "Instruction sets",
+      "desktop.aiWindow.plans.modelsAllShown": "Every model shown",
+      "desktop.aiWindow.plans.modelsHidden": "Hidden: {count}",
+      "desktop.aiWindow.plans.on": "On: {names}",
+      "desktop.aiWindow.plans.off": "Off: {names}",
+      "desktop.aiWindow.plans.separator": "; ",
+      "desktop.aiWindow.plans.follows": "Follows the library",
+      "desktop.aiWindow.plans.notFollows": "Does not follow the library",
+      "desktop.aiWindow.plans.applyTitle": "Apply plan “{name}”",
+      "desktop.aiWindow.plans.applyText": "Applying the plan makes these changes. Settings not listed stay as they are, and Lithe backs up each agent’s files before it changes them.",
+      "desktop.aiWindow.plans.applyAgain": "The agents’ settings changed after the preview. This is what applying the plan does now.",
+      "desktop.aiWindow.plans.previewing": "Comparing with the agents’ current settings…",
+      "desktop.aiWindow.plans.noChanges": "The agents are already set as this plan keeps them.",
+      "desktop.aiWindow.plans.state.changes": "Changes",
+      "desktop.aiWindow.plans.state.unchanged": "No changes",
+      "desktop.aiWindow.plans.state.skipped": "Skipped: {reason}",
+      "desktop.aiWindow.plans.state.unreadable": "Could not read: {reason}",
+      "desktop.aiWindow.plans.leftAlone": "Left as it is: {reason}",
+      "desktop.aiWindow.plans.item.mcpServer": "MCP server {name}",
+      "desktop.aiWindow.plans.item.hook": "Hook {name}",
+      "desktop.aiWindow.plans.item.skill": "Skill {name}",
+      "desktop.aiWindow.plans.item.modelShown": "Model {name} in the picker",
+      "desktop.aiWindow.plans.item.instructionSet": "Instruction set {name}",
+      "desktop.aiWindow.plans.notSet": "Not set",
+      "desktop.aiWindow.plans.shown": "Shown",
+      "desktop.aiWindow.plans.hidden": "Hidden",
+      "desktop.aiWindow.plans.switchOn": "On",
+      "desktop.aiWindow.plans.switchOff": "Off",
+      "desktop.aiWindow.plans.setFor": "{state} for {agents}",
+      "desktop.aiWindow.plans.applied": "Applied plan “{name}”",
+      "desktop.aiWindow.plans.appliedPartly": "Plan “{name}” was applied in part",
+      "desktop.aiWindow.plans.appliedUnchanged": "The agents already matched plan “{name}”",
+      "desktop.aiWindow.plans.failedAgent": "{agent}: {reason}",
+      "desktop.aiWindow.plans.replaced": "Where a model changed, its reasoning effort or speed became the new model’s default.",
+      "desktop.aiWindow.error.plans.unknownPlan": "The plan no longer exists.",
+      "desktop.aiWindow.error.plans.revisionChanged": "The plans changed elsewhere. Lithe read them again; try once more.",
+      "desktop.aiWindow.error.plans.invalidPlansFile": "The plans file cannot be read as plans. Lithe leaves it as it is.",
+      "desktop.aiWindow.error.plans.invalidName": "Use a name of 1–128 characters without spaces at either end or control characters.",
+      "desktop.aiWindow.error.plans.secretLikeName": "This name looks like a key or a token. Choose another name.",
+      "desktop.aiWindow.error.plans.nameExists": "Another plan already has this name.",
+      "desktop.aiWindow.error.plans.tooManyPlans": "Lithe keeps at most 64 plans. Delete one first.",
+      "desktop.aiWindow.error.plans.planTooLarge": "The agents’ settings are more than a plan can keep.",
+      "desktop.aiWindow.error.plans.nothingToCapture": "No agent has settings a plan can keep. Agents whose plugins declare configuration and are allowed to change it can be saved.",
+      "desktop.aiWindow.error.plans.stateChanged": "The agents changed after the preview.",
+      "desktop.aiWindow.error.plans.ownItem": "The agent has its own item of this name",
+      "desktop.aiWindow.error.plans.secretLike": "It looks like a key",
+      "desktop.aiWindow.error.readFailed": "Lithe could not read the agent’s configuration.",
+      "desktop.aiWindow.error.applyFailed": "The change failed."
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -6582,7 +7280,85 @@
       "desktop.aiWindow.library.paste.other": "{path}：读不了。",
       "desktop.aiWindow.library.paste.root": "文本",
       "desktop.aiWindow.library.paste.syntax": "第 {line} 行第 {column} 列不是合法的 JSON。",
-      "desktop.aiWindow.library.paste.tooMany": "服务器超过 256 个，只读了前 256 个。"
+      "desktop.aiWindow.library.paste.tooMany": "服务器超过 256 个，只读了前 256 个。",
+      "desktop.aiWindow.plans.title": "方案",
+      "desktop.aiWindow.plans.help": "方案保存每个 Agent 的模型、推理强度、速度、供应商和配置档，选择器里隐藏的模型，以及资源库的 MCP 服务器、Hooks、Skills 和指令对它的开关，之后一步把所有 Agent 切回这些设置。方案不保存密钥、命令和指令正文。",
+      "desktop.aiWindow.plans.save": "保存当前设置",
+      "desktop.aiWindow.plans.empty": "还没有方案。保存各 Agent 当前的设置和资源库开关，之后可以一步切换回来。",
+      "desktop.aiWindow.plans.name": "方案名称",
+      "desktop.aiWindow.plans.namePlaceholder": "名称，例如“专注”",
+      "desktop.aiWindow.plans.nameHint": "Lithe 会保存每个 Agent 现在的设置；看起来像密钥的值不会保存。",
+      "desktop.aiWindow.plans.capture": "保存",
+      "desktop.aiWindow.plans.problem.name": "请输入方案名称。",
+      "desktop.aiWindow.plans.captured": "已保存方案“{name}”",
+      "desktop.aiWindow.plans.overwritten": "已用当前设置更新方案“{name}”",
+      "desktop.aiWindow.plans.leftOut": "有些设置没有保存进方案：{reasons}",
+      "desktop.aiWindow.plans.deleted": "已删除方案“{name}”",
+      "desktop.aiWindow.plans.chipInUse": "{name}（正在使用）",
+      "desktop.aiWindow.plans.inUse": "正在使用",
+      "desktop.aiWindow.plans.unread": "无法读取 {agents} 的设置，所以包含它们的方案不会标为正在使用。",
+      "desktop.aiWindow.plans.apply": "应用",
+      "desktop.aiWindow.plans.applying": "正在应用…",
+      "desktop.aiWindow.plans.rename": "重命名",
+      "desktop.aiWindow.plans.renameSave": "保存",
+      "desktop.aiWindow.plans.overwrite": "用当前设置覆盖",
+      "desktop.aiWindow.plans.overwriteArmed": "确定覆盖？",
+      "desktop.aiWindow.plans.delete": "删除",
+      "desktop.aiWindow.plans.deleteArmed": "确定删除？",
+      "desktop.aiWindow.plans.close": "收起",
+      "desktop.aiWindow.plans.withheld": "这个方案里有 {count} 项看起来像密钥，Lithe 已不再使用。用当前设置覆盖一次可以清掉这条提示。",
+      "desktop.aiWindow.plans.nothingKept": "这个方案没有保存任何 Agent 的设置。",
+      "desktop.aiWindow.plans.field.effort": "推理强度",
+      "desktop.aiWindow.plans.field.speed": "速度",
+      "desktop.aiWindow.plans.field.models": "模型列表",
+      "desktop.aiWindow.plans.field.sets": "指令集",
+      "desktop.aiWindow.plans.modelsAllShown": "全部显示",
+      "desktop.aiWindow.plans.modelsHidden": "隐藏 {count} 个",
+      "desktop.aiWindow.plans.on": "开：{names}",
+      "desktop.aiWindow.plans.off": "关：{names}",
+      "desktop.aiWindow.plans.separator": "；",
+      "desktop.aiWindow.plans.follows": "跟随资源库",
+      "desktop.aiWindow.plans.notFollows": "不跟随资源库",
+      "desktop.aiWindow.plans.applyTitle": "应用方案“{name}”",
+      "desktop.aiWindow.plans.applyText": "应用方案会做下面这些修改。没有列出的设置保持不变；Lithe 修改每个 Agent 的文件前会先备份。",
+      "desktop.aiWindow.plans.applyAgain": "预览之后 Agent 的设置又变了，下面是现在应用方案会做的修改。",
+      "desktop.aiWindow.plans.previewing": "正在和各 Agent 现在的设置比较…",
+      "desktop.aiWindow.plans.noChanges": "各 Agent 现在的设置已经和这个方案一致。",
+      "desktop.aiWindow.plans.state.changes": "会修改",
+      "desktop.aiWindow.plans.state.unchanged": "无需修改",
+      "desktop.aiWindow.plans.state.skipped": "跳过：{reason}",
+      "desktop.aiWindow.plans.state.unreadable": "无法读取：{reason}",
+      "desktop.aiWindow.plans.leftAlone": "保持不变：{reason}",
+      "desktop.aiWindow.plans.item.mcpServer": "MCP 服务器 {name}",
+      "desktop.aiWindow.plans.item.hook": "Hook {name}",
+      "desktop.aiWindow.plans.item.skill": "Skill {name}",
+      "desktop.aiWindow.plans.item.modelShown": "选择器中的模型 {name}",
+      "desktop.aiWindow.plans.item.instructionSet": "指令集 {name}",
+      "desktop.aiWindow.plans.notSet": "未设置",
+      "desktop.aiWindow.plans.shown": "显示",
+      "desktop.aiWindow.plans.hidden": "隐藏",
+      "desktop.aiWindow.plans.switchOn": "开",
+      "desktop.aiWindow.plans.switchOff": "关",
+      "desktop.aiWindow.plans.setFor": "{state}，适用于 {agents}",
+      "desktop.aiWindow.plans.applied": "已应用方案“{name}”",
+      "desktop.aiWindow.plans.appliedPartly": "方案“{name}”只应用了一部分",
+      "desktop.aiWindow.plans.appliedUnchanged": "各 Agent 已经是方案“{name}”的设置",
+      "desktop.aiWindow.plans.failedAgent": "{agent}：{reason}",
+      "desktop.aiWindow.plans.replaced": "换了模型的 Agent，推理强度或速度改成了新模型的默认值。",
+      "desktop.aiWindow.error.plans.unknownPlan": "这个方案已经不存在。",
+      "desktop.aiWindow.error.plans.revisionChanged": "方案在别处被修改了，Lithe 已重新读取，请再试一次。",
+      "desktop.aiWindow.error.plans.invalidPlansFile": "方案文件无法读取，Lithe 不会改动它。",
+      "desktop.aiWindow.error.plans.invalidName": "名称需为 1–128 个字符，两端不能有空格，也不能含控制字符。",
+      "desktop.aiWindow.error.plans.secretLikeName": "这个名称看起来像密钥或令牌，请换一个名称。",
+      "desktop.aiWindow.error.plans.nameExists": "已经有同名的方案。",
+      "desktop.aiWindow.error.plans.tooManyPlans": "Lithe 最多保存 64 个方案，请先删除一个。",
+      "desktop.aiWindow.error.plans.planTooLarge": "各 Agent 的设置超过了一个方案能保存的上限。",
+      "desktop.aiWindow.error.plans.nothingToCapture": "没有可以保存进方案的设置。只有插件声明了配置并获得修改授权的 Agent 才能保存。",
+      "desktop.aiWindow.error.plans.stateChanged": "预览之后 Agent 的设置变了。",
+      "desktop.aiWindow.error.plans.ownItem": "Agent 自己有同名的项",
+      "desktop.aiWindow.error.plans.secretLike": "看起来像密钥",
+      "desktop.aiWindow.error.readFailed": "无法读取 Agent 的配置。",
+      "desktop.aiWindow.error.applyFailed": "修改失败。"
     }
   }
 }

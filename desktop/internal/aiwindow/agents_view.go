@@ -96,6 +96,9 @@ func (w *window) agentsPage(c ui.C) {
 		w.rule(c.Part("footer-rule"))
 		w.agentsFooter(c.Part("footer"), list, hidden, only)
 	})
+	if !u.managing {
+		w.plansSection(c.Part("plans"))
+	}
 }
 
 // agentsGuide is what the page shows when the catalog has no agent: agents come from plugins, and
