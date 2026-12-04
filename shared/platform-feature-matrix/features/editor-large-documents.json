@@ -1,0 +1,41 @@
+{
+  "id": "editor-large-documents",
+  "area": "编辑器",
+  "group": "文本编辑",
+  "capability": "超过整文件预算（默认 16 MiB）、不超过 2 GiB 的本地 UTF-8 文件以大文档模式打开：保留语法高亮、编辑、撤销和受保护的保存，关闭语言服务器等整篇功能",
+  "macos": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editor/rope/stream.go",
+      "desktop/internal/editor/rope/stream_test.go",
+      "desktop/internal/documentio/stream.go",
+      "desktop/internal/documentio/stream_test.go",
+      "desktop/internal/workbench/large_documents.go",
+      "desktop/internal/workbench/large_documents_test.go",
+      "desktop/internal/editorview/wrap_index.go",
+      "desktop/internal/editorview/wrap_index_test.go",
+      "desktop/internal/editor/syntax/highlighter.go",
+      "desktop/internal/editor/syntax/highlighter_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editor/rope/stream.go",
+      "desktop/internal/editor/rope/stream_test.go",
+      "desktop/internal/documentio/stream.go",
+      "desktop/internal/documentio/stream_test.go",
+      "desktop/internal/workbench/large_documents.go",
+      "desktop/internal/workbench/large_documents_test.go",
+      "desktop/internal/editorview/wrap_index.go",
+      "desktop/internal/editorview/wrap_index_test.go",
+      "desktop/internal/editor/syntax/highlighter.go",
+      "desktop/internal/editor/syntax/highlighter_test.go"
+    ]
+  },
+  "owner": "Editor",
+  "notes": "Viva：文件分片流式读入 rope，由 Core 的纯文本规则按分片并行分类；保存把 rope 流式写出，并先与磁盘内容流式比较，外部改过则不覆盖；外部修改检查同样流式比较后才重读。大文档只取语法、不取语言，因此不启动语言服务器，也没有大纲、诊断和补全；文件内查找、自动保存、恢复草稿、本地历史、Git 行标记与行内 blame、换行符转换、插件整篇编辑、HTML/SVG 预览关闭，打开时用通知说明。Markdown 预览按窗口渲染（见 markdown-rendering）。超过 20000 字节的行只对行首 20000 字节着色。状态为 partial 的原因：大文档不支持查找，带 BOM 或非 UTF-8 的大文件不打开，远程（SSH）工作区的大文件不打开。决策见 .agents/notes/implemented/feature/2026-12-04-large-document-mode-and-windowed-markdown.md。",
+  "verification": "自动回归：scripts/desktop/desktop-go.sh test ./internal/editor/rope ./internal/documentio ./internal/editorview ./internal/editor/syntax -count=1；scripts/desktop/desktop-go.sh test ./internal/workbench -run 'Large' -count=1。双端实机待验收：生成 1 GiB 的源码文件和日志文件，打开后确认出现大文件通知、有语法颜色、滚动到文件中部和末尾不卡顿、输入和撤销即时响应、保存后磁盘内容与编辑结果一致；在外部程序修改文件后保存应提示冲突且不覆盖；确认没有启动语言服务器进程，查找命令提示大文件不支持；打开带 BOM 的大文件应提示编码不支持。"
+}
