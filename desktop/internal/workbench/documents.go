@@ -156,7 +156,8 @@ type document struct {
 	// encoding is the id of the text encoding the file is read and written in; "" is plain
 	// UTF-8. hasBOM says a byte order mark leads the file. diskBytes are the bytes the file
 	// held when it was last read or written, kept only for a document whose bytes differ from
-	// its text (see encoding.go); encodingChanged says the user chose another encoding to save
+	// its text (see encoding.go); a large document keeps their length and hash there instead
+	// (large_document_encoding.go). encodingChanged says the user chose another encoding to save
 	// in, which makes an unedited document worth saving.
 	encoding        string
 	hasBOM          bool
@@ -345,8 +346,10 @@ func (a *App) openFile(p *project, path string) {
 		if errors.Is(err, errTooLarge) && !remote {
 			// A file over the budget is read a part at a time instead (large_documents.go). A
 			// host file is not: Core reads no more of one in a request.
-			content, err = readLargeDocument(ctx, path, largeDocumentMaxBytes)
-			large = err == nil
+			var opened largeRead
+			opened, err = openLargeDocument(ctx, kernel, path, largeDocumentMaxBytes)
+			content, large = opened.content, err == nil
+			read.encoding, read.hasBOM, read.disk = opened.encoding, opened.hasBOM, opened.disk
 		}
 		switch {
 		case err != nil:
@@ -770,6 +773,17 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 		before = append([]byte(nil), d.view.SavedBytes()...)
 	}
 	path, name, revision := d.path, d.name, d.view.Revision()
+	// A large document that is not plain UTF-8 is encoded by Core as it is written, and its
+	// file is compared by its identity (large_document_encoding.go).
+	var encoded *encodedRope
+	var largeDisk *largeIdentity
+	if large {
+		largeDisk = largeIdentityOf(d.diskBytes)
+		if d.needsCodec() {
+			kernel, _ := a.kernel.(editorKernel)
+			encoded = &encodedRope{kernel: kernel, text: text, encoding: d.encodingID(), bom: d.hasBOM}
+		}
+	}
 	write := a.documentWriter
 	if len(data) > 16<<20 {
 		budget := int64(a.searchPreferences.MaximumFileBytes)
@@ -789,10 +803,33 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 		var err error
 		bytesOut := data
 		if large {
-			if missing {
-				err = documentio.WriteMissingText(path, text, largeDocumentMaxBytes)
-			} else {
-				err = documentio.WriteGuardedText(path, text, saved, consent, largeDocumentMaxBytes)
+			var out documentio.Text = text
+			var held documentio.Baseline = saved
+			limit := int64(largeDocumentMaxBytes)
+			if largeDisk != nil {
+				held = largeDisk
+			}
+			if encoded != nil {
+				encoded.ctx = ctx
+				out = encoded
+				// The most the text can take, encoded.
+				limit = 2*limit + 4
+				switch {
+				case encoded.kernel == nil:
+					err = errors.New("encoding is not available")
+				case consent != nil && consent.Mode == documentio.HardLinkUpdateShared:
+					err = encoded.check()
+				}
+			}
+			switch {
+			case err != nil:
+			case missing:
+				err = documentio.WriteMissingText(path, out, limit)
+			default:
+				err = documentio.WriteGuardedText(path, out, held, consent, limit)
+			}
+			if err == nil && encoded != nil {
+				bytesOut = encoded.written.bytes()
 			}
 		} else if bytesOut, err = a.encodeForSave(ctx, d, data); err == nil {
 			switch {

@@ -29,8 +29,8 @@ import (
 // history, auto-save, Git markers, folding, the outline, the rendered page of a Markdown file
 // and find. It has no language for these to be selected by; its grammar still colours it.
 //
-// Only plain UTF-8 is read this way: detecting and converting another encoding is a Core
-// command that takes the whole file.
+// This file reads plain UTF-8, whose bytes are the text. A file in another encoding is decoded
+// by Core a segment at a time (large_document_encoding.go).
 
 // largeDocumentMaxBytes is the largest file that opens as a large document. The text is held
 // once in memory, with about four percent more for the tree over it.
@@ -193,16 +193,34 @@ func classifyDocumentPart(part string) error {
 // user chose to save though it was deleted (missing), is read again, and content is then its
 // text with the change from baseline. A file that is gone gives the system's error, as the
 // check of any other document does.
-func checkLargeDocument(ctx context.Context, path string, baseline rope.Rope, missing bool) (content editorview.Content, changed bool, err error) {
-	same, err := documentio.Matches(path, baseline, largeDocumentMaxBytes)
+//
+// disk is nil for plain UTF-8. Otherwise it is the identity of the file's bytes
+// (largeIdentity): the file is compared with that and decoded in encoding, and observed is
+// the identity of what was read.
+func checkLargeDocument(ctx context.Context, kernel editorKernel, path string, baseline rope.Rope, missing bool, encoding string, disk []byte) (content editorview.Content, changed bool, observed []byte, err error) {
+	var expected documentio.Baseline = baseline
+	if identity := largeIdentityOf(disk); identity != nil {
+		expected = identity
+	}
+	same, err := documentio.Matches(path, expected, largeDocumentMaxBytes)
 	if err != nil || same && !missing {
-		return editorview.Content{}, false, err
+		return editorview.Content{}, false, nil, err
+	}
+	if disk != nil {
+		if kernel == nil {
+			return editorview.Content{}, false, nil, errUnsupportedEncoding
+		}
+		read, err := decodeLargeDocument(ctx, kernel, path, largeDocumentMaxBytes, encoding)
+		if err != nil {
+			return editorview.Content{}, false, nil, err
+		}
+		return read.content.Against(baseline), true, read.disk, nil
 	}
 	read, err := readLargeDocument(ctx, path, largeDocumentMaxBytes)
 	if err != nil {
-		return editorview.Content{}, false, err
+		return editorview.Content{}, false, nil, err
 	}
-	return read.Against(baseline), true, nil
+	return read.Against(baseline), true, nil, nil
 }
 
 // refuseLarge reports whether d is a large document, which does not have the feature a

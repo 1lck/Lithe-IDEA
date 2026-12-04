@@ -169,10 +169,21 @@ func (a *App) reopenWithEncoding(p *project, d *document, encoding string) {
 	// against this text on the worker.
 	base := d.view.TextSnapshot()
 	bytesOf := a.documentBytesOf(p)
+	large := d.large
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		read, lossy, err := readDocumentAs(ctx, kernel, bytesOf, d.path, encoding)
+		var read documentRead
+		var lossy bool
+		var err error
 		var content editorview.Content
-		if err == nil {
+		if large {
+			// Decoded a segment at a time into the rope (large_document_encoding.go).
+			var opened largeRead
+			opened, err = decodeLargeDocument(ctx, kernel, d.path, largeDocumentMaxBytes, encoding)
+			if err == nil {
+				read = documentRead{encoding: opened.encoding, hasBOM: opened.hasBOM, disk: opened.disk}
+				lossy, content = opened.lossy, opened.content.Against(base)
+			}
+		} else if read, lossy, err = readDocumentAs(ctx, kernel, bytesOf, d.path, encoding); err == nil {
 			content = editorview.PrepareAgainst(base, read.text)
 		}
 		return func(a *App) {

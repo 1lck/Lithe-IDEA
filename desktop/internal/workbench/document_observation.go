@@ -213,9 +213,9 @@ func (a *App) scheduleDocumentChecks(p *project) {
 			if large {
 				// The file is compared with the text as it is read, and read again a part at a
 				// time only when it differs (large_documents.go).
-				content, changed, err := checkLargeDocument(ctx, path, baseline, missing)
+				content, changed, observed, err := checkLargeDocument(ctx, kernel, path, baseline, missing, encoding, disk)
 				return func(a *App) {
-					a.finishDocumentCheck(p, d, path, missing, baseline, content, changed, changed, err, nil)
+					a.finishDocumentCheck(p, d, path, missing, baseline, content, changed, changed, err, observed)
 				}
 			}
 			var data []byte
