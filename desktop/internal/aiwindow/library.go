@@ -665,16 +665,16 @@ func (m *Model) ask(title, text, action string, run func()) {
 }
 
 // savedLibrary is a copy of the library last read that a change edits and saves: its lists are
-// its own, and none is nil, as Core expects.
+// its own, and none is nil, as Core expects. What the window does not edit stays as it was read, so
+// the save keeps it.
 func (l *libraryModel) savedLibrary() agents.Library {
 	saved := l.view.Library
-	library := agents.Library{
-		MCPServers: append([]agents.LibraryServer{}, saved.MCPServers...),
-		Hooks:      append([]agents.LibraryHook{}, saved.Hooks...),
-		Instructions: agents.LibraryInstructions{
-			Sets:   append([]agents.InstructionSet{}, saved.Instructions.Sets...),
-			Agents: make(map[string]agents.AgentInstructions, len(saved.Instructions.Agents)),
-		},
+	library := saved
+	library.MCPServers = append([]agents.LibraryServer{}, saved.MCPServers...)
+	library.Hooks = append([]agents.LibraryHook{}, saved.Hooks...)
+	library.Instructions = agents.LibraryInstructions{
+		Sets:   append([]agents.InstructionSet{}, saved.Instructions.Sets...),
+		Agents: make(map[string]agents.AgentInstructions, len(saved.Instructions.Agents)),
 	}
 	for key, settings := range saved.Instructions.Agents {
 		library.Instructions.Agents[key] = settings
@@ -1009,6 +1009,7 @@ func (m *Model) saveServer() {
 		return
 	}
 	if at >= 0 {
+		server = library.MCPServers[at].Edit(server)
 		library.MCPServers[at] = server
 	} else {
 		library.MCPServers = append(library.MCPServers, server)
@@ -1233,6 +1234,7 @@ func (m *Model) saveHook() {
 	var old *agents.HookSpec
 	if at >= 0 {
 		old = hookSpec(library.Hooks[at])
+		hook = library.Hooks[at].Edit(hook)
 		library.Hooks[at] = hook
 	} else {
 		library.Hooks = append(library.Hooks, hook)

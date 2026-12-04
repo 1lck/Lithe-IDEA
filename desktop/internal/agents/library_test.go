@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -333,4 +334,66 @@ func sameJSON(t *testing.T, a, b json.RawMessage) bool {
 	l, _ := json.Marshal(left)
 	r, _ := json.Marshal(right)
 	return string(l) == string(r)
+}
+
+// valueOf decodes data as Core reads it.
+func valueOf(t *testing.T, data string) any {
+	t.Helper()
+	var value any
+	if err := json.Unmarshal([]byte(data), &value); err != nil {
+		t.Fatalf("%v: %s", err, data)
+	}
+	return value
+}
+
+// encoded is what value sends.
+func encoded(t *testing.T, value any) any {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return valueOf(t, string(data))
+}
+
+// A library read and saved again gives back every field, the ones the host does not edit too: a
+// save replaces the whole library, so a field left out would be removed.
+func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
+	const read = `{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs","environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20},{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","valueSet":true}]}],"hooks":[{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","matcher":"Edit","command":"fmt"}],"instructions":{"sets":[],"agents":{}},"subagents":[{"name":"reviewer","text":"Review."}],"commands":[{"name":"ship","text":"Ship."}],"environment":[{"name":"SHARED","valueSet":true}]}`
+	var library Library
+	if err := json.Unmarshal([]byte(read), &library); err != nil {
+		t.Fatal(err)
+	}
+	if got := encoded(t, library); !reflect.DeepEqual(got, valueOf(t, read)) {
+		t.Fatalf("saved again = %v", got)
+	}
+
+	// A renamed server keeps its fields and names the name it had; the host's own fields are the
+	// edit's, so a cleared one stays cleared.
+	docs := library.MCPServers[0]
+	renamed := docs.Edit(LibraryServer{Name: "search", Transport: "stdio", Command: "docs", Args: []string{"--fast"}})
+	want := `{"name":"search","renamedFrom":"docs","transport":"stdio","command":"docs","args":["--fast"],"environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20}`
+	if got := encoded(t, renamed); !reflect.DeepEqual(got, valueOf(t, want)) {
+		t.Fatalf("renamed = %v", got)
+	}
+	// A server that moves to http drops the environment, which only stdio takes, and one that moves
+	// to stdio drops the headers.
+	moved := docs.Edit(LibraryServer{Name: "docs", Transport: "http", URL: "https://example.test/docs"})
+	want = `{"name":"docs","transport":"http","url":"https://example.test/docs","note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20}`
+	if got := encoded(t, moved); !reflect.DeepEqual(got, valueOf(t, want)) {
+		t.Fatalf("moved to http = %v", got)
+	}
+	moved = library.MCPServers[1].Edit(LibraryServer{Name: "remote", Transport: "stdio", Command: "remote"})
+	if got := encoded(t, moved); !reflect.DeepEqual(got, valueOf(t, `{"name":"remote","transport":"stdio","command":"remote"}`)) {
+		t.Fatalf("moved to stdio = %v", got)
+	}
+	// The edits change copies: the library still holds what it read.
+	if got := encoded(t, library); !reflect.DeepEqual(got, valueOf(t, read)) {
+		t.Fatalf("an edit changed the library: %v", got)
+	}
+
+	hook := library.Hooks[0].Edit(LibraryHook{ID: "fmt", Event: "PostToolUse", Command: "fmt --all"})
+	if got := encoded(t, hook); !reflect.DeepEqual(got, valueOf(t, `{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","command":"fmt --all"}`)) {
+		t.Fatalf("edited hook = %v", got)
+	}
 }
