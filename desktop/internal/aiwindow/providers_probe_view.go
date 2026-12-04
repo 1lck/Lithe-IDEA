@@ -250,9 +250,6 @@ func (w *window) probedModels(c ui.C, d *providerDialog) {
 	models := d.probe.models
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		note := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.probe.models", map[string]string{"count": strconv.Itoa(len(models))})
-		if len(models) == 1 {
-			note = i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.modelsOne")
-		}
 		if d.keptByLithe && len(models) > 0 {
 			note += i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.modelsPick")
 		}

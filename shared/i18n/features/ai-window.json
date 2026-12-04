@@ -7783,20 +7783,13 @@
     },
     {
       "id": "desktop.aiWindow.providers.probe.models",
-      "description": "Provider dialog: how many models the provider serves, for a count other than one",
+      "description": "Provider dialog: how many models the provider serves; worded so that it reads right for any count",
       "platforms": [
         "desktop"
       ],
       "parameters": {
         "count": "string"
       }
-    },
-    {
-      "id": "desktop.aiWindow.providers.probe.modelsOne",
-      "description": "Provider dialog: the provider serves one model",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.aiWindow.providers.probe.modelsPick",
@@ -8912,8 +8905,7 @@
       "desktop.aiWindow.providers.probe.result.noKey": "The provider needs a key and there is none; nothing was sent",
       "desktop.aiWindow.providers.probe.result.unsupported": "The plugin cannot make this check for this provider; nothing was sent",
       "desktop.aiWindow.providers.probe.result.other": "Result: {category}",
-      "desktop.aiWindow.providers.probe.models": "The provider serves {count} models.",
-      "desktop.aiWindow.providers.probe.modelsOne": "The provider serves 1 model.",
+      "desktop.aiWindow.providers.probe.models": "Models the provider serves: {count}.",
       "desktop.aiWindow.providers.probe.modelsPick": " Click one to use it as the model.",
       "desktop.aiWindow.providers.probe.context": "{tokens} context",
       "desktop.aiWindow.providers.problem.headerName": "A header name is 1–128 letters, digits, _ or -, and none of the headers an HTTP client sets itself, such as Host, Connection or Content-Length.",
@@ -9940,8 +9932,7 @@
       "desktop.aiWindow.providers.probe.result.noKey": "这个供应商需要密钥，但还没有；没有发出请求",
       "desktop.aiWindow.providers.probe.result.unsupported": "插件不支持对这个供应商做这项检查；没有发出请求",
       "desktop.aiWindow.providers.probe.result.other": "结果：{category}",
-      "desktop.aiWindow.providers.probe.models": "供应商提供 {count} 个模型。",
-      "desktop.aiWindow.providers.probe.modelsOne": "供应商提供 1 个模型。",
+      "desktop.aiWindow.providers.probe.models": "供应商提供的模型：{count} 个。",
       "desktop.aiWindow.providers.probe.modelsPick": "点击可填入“模型”。",
       "desktop.aiWindow.providers.probe.context": "上下文 {tokens}",
       "desktop.aiWindow.providers.problem.headerName": "请求头名称须为 1–128 个英文字母、数字、_ 或 -，且不能是 Host、Connection、Content-Length 这类由 HTTP 客户端自己设置的请求头。",
