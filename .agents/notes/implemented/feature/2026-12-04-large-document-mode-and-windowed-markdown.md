@@ -178,11 +178,13 @@
 
 | 编码（文件大小） | 读入 | 保存时编码 |
 | --- | --- | --- |
-| GBK（0.93 GiB） | 15.4 s，64.5 MB/s | 112 s，8.8 MB/s |
-| UTF-16 LE 带 BOM（1.7 GiB） | 23.5 s，77.7 MB/s | 43.5 s，42 MB/s |
+| GBK（0.93 GiB） | 8.4 s，118 MB/s | 34 s，29 MB/s |
+| UTF-16 LE 带 BOM（1.7 GiB） | 7.9 s，230 MB/s | 8.4 s，217 MB/s |
 
-同样的文本以 UTF-8 读入约 3–4 秒、保存约 1–1.6 秒。差距全部在 Core 的调用里（CPU 剖析中 97% 是 cgo 调用）：
-不并行时 GBK 读入约 11 MB/s、保存约 1.9 MB/s。
+这是链接 release 构建的 Core（发布包的配置，`LITHE_DESKTOP_CORE_PROFILE=release`）的数字。测试默认链接未优化的 debug 构建，
+同一基准是 GBK 读入 15.4 秒、保存 112 秒，UTF-16 读入 23.5 秒、保存 43.5 秒，不能当作用户看到的速度。
+同样的文本以 UTF-8 读入约 3–4 秒、保存约 1–1.6 秒。差距全部在 Core 的调用里（CPU 剖析中 97% 是 cgo 调用）；
+不并行时（debug 构建）GBK 读入约 11 MB/s、保存约 1.9 MB/s。
 
 复现：`LITHE_EDITOR_PERF_LARGE_BYTES=1073741824 ./scripts/desktop/desktop-go.sh test ./internal/workbench/ -run '^$' -bench LargeDocument`，
 最慢帧把包换成 `./internal/editorview/`、基准换成 `EditorViewWorstFrame`。1 GiB 规模不在默认基线里，需要约 4 GB 空闲内存。
@@ -196,7 +198,7 @@
 - 在 0.7 秒内连续绘制两万帧的基准里，1 GiB 折行文档大约每打开 100 次出现一次 25 ms 以上的帧；锁和垃圾回收的全停顿已排除，
   原因未定（#2691）。
 - 其他编码的大文档读写速度受 Core 限制：`text.decode`、`text.encode` 走 JSON 载荷，GBK 等编码的汉字编码器本身也慢。
-  并行之后仍比 UTF-8 慢一到两个数量级；要再快需要 Core 提供不经 JSON 的分段编解码接口并启用快速汉字编码表（#2691）。
+  并行之后读入是 UTF-8 的两倍多时间，GBK 保存约慢二十倍；要再快需要 Core 提供不经 JSON 的分段编解码接口并启用快速汉字编码表（#2691）。
 - 超长行现在有颜色，所以含超长行的文档绘制从 1.3 µs 升到 4.5 µs、按键从 2.3 µs 升到 6.4 µs。
 - 编辑后的 Markdown 预览要等后台切点扫描完成才更新。
 - 大文档上没有查找、历史和语言功能。Core 的查找需要整篇载荷，分片查找要另行设计。
