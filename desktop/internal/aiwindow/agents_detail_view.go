@@ -30,9 +30,19 @@ func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 		if agent.Tool != "" {
 			w.detailLine(c.Part("command"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.command"), func() { w.detailMono(c, agent.Tool) })
 		}
-		if ok && owner.CLIVersion != "" {
-			w.detailLine(c.Part("cli"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.cli"), func() { w.detailMono(c, owner.CLIVersion) })
+		// The version the host read from the CLI it resolved, which the row and the newest-version
+		// check compare; the plugin's report only when the host read none.
+		cliVersion := ""
+		if probe, probed := m.cli.probe(agent.Key); probed {
+			cliVersion = probe.Version
 		}
+		if cliVersion == "" && ok {
+			cliVersion = owner.CLIVersion
+		}
+		if cliVersion != "" {
+			w.detailLine(c.Part("cli"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.cli"), func() { w.detailMono(c, cliVersion) })
+		}
+		w.cliDetails(c, agent)
 		if ok && owner.Account != nil && owner.Account.Label != "" {
 			w.detailLine(c.Part("account"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.account"), func() { w.detailText(c, owner.Account.Label) })
 		}

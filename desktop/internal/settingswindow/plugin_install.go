@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
@@ -320,23 +321,7 @@ func renderPluginInstallReviewConsent(c ui.C, language i18n.Language, expanded *
 
 // RuntimeProgressText formats preparation progress for installation and startup UI.
 func RuntimeProgressText(language i18n.Language, progress pluginruntime.Progress) string {
-	switch progress.Phase {
-	case "downloading":
-		if progress.Total <= 0 {
-			return i18n.SharedFormat(language, "desktop.marketplace.runtimeReceived", map[string]string{"dependency": progress.ID, "received": fmt.Sprintf("%.1f", float64(progress.Received)/(1<<20))})
-		}
-		return i18n.SharedFormat(language, "desktop.marketplace.runtimeDownloading", map[string]string{"dependency": progress.ID, "received": fmt.Sprintf("%.1f", float64(progress.Received)/(1<<20)), "total": fmt.Sprintf("%.1f", float64(progress.Total)/(1<<20))})
-	case "extracting":
-		return i18n.SharedFormat(language, "desktop.marketplace.runtimeExtracting", map[string]string{"dependency": progress.ID})
-	case "verifying":
-		return i18n.SharedFormat(language, "desktop.marketplace.runtimeVerifying", map[string]string{"dependency": progress.ID})
-	case "repairing":
-		return i18n.SharedFormat(language, "desktop.marketplace.runtimeRepairing", map[string]string{"dependency": progress.ID})
-	case "ready":
-		return i18n.SharedFormat(language, "desktop.marketplace.runtimeReady", map[string]string{"dependency": progress.ID})
-	default:
-		return i18n.SharedFormat(language, "desktop.marketplace.runtimeChecking", map[string]string{"dependency": progress.ID})
-	}
+	return commandinstall.ProgressText(language, progress)
 }
 
 func pluginInstallReviewBody(c ui.C, language i18n.Language, details *ui.ListState, review *pluginInstallReview) {

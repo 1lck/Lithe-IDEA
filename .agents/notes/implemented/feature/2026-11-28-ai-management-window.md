@@ -127,13 +127,13 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 **Agent 页（`agents_view.go` 及同目录的 `agents_*.go`，2026-12-03 改版）。** 页面顶部一句话说明用途，下面是一张卡片，所有 Agent 一行一个，行与行之间是细分隔线，行高最低 56（两行文字的高度，对照 magpie 的 `.row`）。卡片外没有“已安装的 Agent / 请求数为最近 30 天”这类标题。目录里一个 Agent 都没有时，只显示引导卡片：Agent 由插件提供，按钮“打开插件市场”走设置页的插件市场入口（`openSettingsPage`），不另做一条路。
 
-一行（折叠状态）只放：左边的 Agent 图标和名称，名称下面一行小字是状态点加“可运行 / 未授权运行”，后面用“·”接一句最关键的信息（读取失败时写读取失败，没授权读配置时写没授权，否则是插件报告的 CLI 版本，来自 `agentProviders.read`）；右边依次是“详情 ›”、模型 / 供应商 / 配置档三个字段（名称在上，控件 25 高）、“更新 CLI”按钮（插件声明了更新命令才有）。字段和按钮按整张列表的并集留位（`agentColumns`）：某个 Agent 没有的字段留空，所以每一行的“详情”和各字段都从同一个位置开始。形态标签、插件 ID、账号、资源库条数、指令文件路径、最近 30 天的请求数与最近使用、备份行和“恢复原配置”都不在行里，在详情里。参照里的“接入”开关和网关说明（Lithe 没有网关）、“方案”行（等 Core 提供数据）这一版不做；“插件中还有更多”也没做：宿主的 AI 管理窗口读不到插件市场数据，市场列表只在设置窗口的插件市场页里联网读取，Store 索引用 `requires.agents` 标出提供 Agent 的插件，以后可以由宿主读取后列出，现在没有这条数据通路。
+一行（折叠状态）只放：左边的 Agent 图标和名称，名称下面一行小字是状态点加“可运行 / 未授权运行”，后面用“·”接一句最关键的信息（读取失败时写读取失败，没授权读配置时写没授权，否则是 CLI 版本和它的更新状态：已装版本来自宿主的工具解析，宿主没解析到时退回插件报告的版本，来自 `agentProviders.read`；更新状态见“最新版本与安装”）；右边依次是“详情 ›”、模型 / 供应商 / 配置档三个字段（名称在上，控件 25 高）、有更新时的发行说明链接和“更新 CLI”按钮，或找不到 CLI 时的“安装”按钮。字段和按钮按整张列表的并集留位（`agentColumns`）：某个 Agent 没有的字段留空，所以每一行的“详情”和各字段都从同一个位置开始。形态标签、插件 ID、账号、资源库条数、指令文件路径、最近 30 天的请求数与最近使用、备份行和“恢复原配置”都不在行里，在详情里。参照里的“接入”开关和网关说明（Lithe 没有网关）、“方案”行（等 Core 提供数据）这一版不做；“插件中还有更多”也没做：宿主的 AI 管理窗口读不到插件市场数据，市场列表只在设置窗口的插件市场页里联网读取，Store 索引用 `requires.agents` 标出提供 Agent 的插件，以后可以由宿主读取后列出，现在没有这条数据通路。
 
-行内字段（`agents_fields.go`）只按插件在 `operations` 里声明的修改和 Core 给的取值决定画什么：声明了 `setModel` 就是输入框（回车或旁边的打勾按钮应用，内容没变不显示按钮）；声明了换供应商或配置档且有可选项就是弹出菜单（停用的、只在 Lithe 保存的在菜单里标注，配置档旁写它的模型）；没有声明但有当前值就显示成文字，值来自环境变量时文字用琥珀色并加 ⓘ 说明；既没有可选值又没有当前值的字段不画控件。**所有行内修改都经供应商页同一条 `saveValue` → `applyProvider` → `agentProviders.apply` 路径**（`agents_state.go` 的 `setAgentValue`），忙碌键、操作 ID、本地校验、错误码说明、写后重新读取和成功提示与供应商页完全一致，没有第二份实现；校验不通过的值就地在字段旁显示原因，不发请求。不做模型下拉列表、推理强度、最新版本提示和安装区。
+行内字段（`agents_fields.go`）只按插件在 `operations` 里声明的修改和 Core 给的取值决定画什么：声明了 `setModel` 就是输入框（回车或旁边的打勾按钮应用，内容没变不显示按钮）；声明了换供应商或配置档且有可选项就是弹出菜单（停用的、只在 Lithe 保存的在菜单里标注，配置档旁写它的模型）；没有声明但有当前值就显示成文字，值来自环境变量时文字用琥珀色并加 ⓘ 说明；既没有可选值又没有当前值的字段不画控件。**所有行内修改都经供应商页同一条 `saveValue` → `applyProvider` → `agentProviders.apply` 路径**（`agents_state.go` 的 `setAgentValue`），忙碌键、操作 ID、本地校验、错误码说明、写后重新读取和成功提示与供应商页完全一致，没有第二份实现；校验不通过的值就地在字段旁显示原因，不发请求。模型下拉列表和推理强度、速度见“模型清单由插件经 Core 提供”，最新版本提示和安装区见“最新版本与安装”。
 
 点一行，或点行尾的“详情 ›”，在行下展开详情（`agents_detail_view.go`），只显示 Core 已经返回的数据：Agent ID、插件、命令、CLI 版本、账号、当前模型 / 供应商 / 配置档及来源层、授权与形态标签、资源库条数、最近 30 天的请求 / 令牌 / 费用 / 最近使用、配置文件（每个已存在的文件旁有“显示”按钮，没创建的标“尚未创建”），最后是备份行：有备份时写“Lithe 已修改此配置 · 原配置备份于 …”和“恢复原配置”，仍是供应商页那一个 `backupLine`，没有第二份。再点一次收起，同一时间只展开一个。
 
-右键菜单（`agents_menu_view.go`）：上移、下移（到头置灰）、在终端中打开、显示配置文件、隐藏。能力都复用宿主已有的：“显示配置文件”调 `app.RevealPath`（在窗口线程之外执行，失败时记错误日志并弹提示）；“在终端中打开”和“更新 CLI”由 `workbench/ai_window_agents.go` 在当前显示的项目标签页里调用该标签页已有的 `openAgentTerminal` 与 `updateAgent`（后者自带确认），没有打开的项目时提示先打开项目，Agent 不存在时拒绝，都记 `operationRejected`。宿主没提供命令时菜单项不显示；该 Agent 未授权运行时“在终端中打开”置灰；找不到已存在的配置文件时“显示配置文件”不显示（先取第一个已存在的供应商配置文件，其次指令文件）。
+右键菜单（`agents_menu_view.go`）：上移、下移（到头置灰）、在终端中打开、显示配置文件、隐藏。能力都复用宿主已有的：“显示配置文件”调 `app.RevealPath`（在窗口线程之外执行，失败时记错误日志并弹提示）；“在终端中打开”由 `workbench/ai_window_agents.go` 在当前显示的项目标签页里调用该标签页已有的 `openAgentTerminal`，没有打开的项目时提示先打开项目，Agent 不存在时拒绝，都记 `operationRejected`。更新和安装不在这里：它们不需要项目标签页，见“最新版本与安装”。宿主没提供命令时菜单项不显示；该 Agent 未授权运行时“在终端中打开”置灰；找不到已存在的配置文件时“显示配置文件”不显示（先取第一个已存在的供应商配置文件，其次指令文件）。
 
 卡片底部（`agentsFooter`）：隐藏的 Agent 折叠成中间的“N 个已隐藏的 Agent”，点开后在列表下按行列出，每个有“显示”按钮；右下角“管理 Agent”进入批量模式。顺序和隐藏列表存在窗口布局文件 `ai-window.json`（`agentOrder`、`agentsHidden`），沿用 `layout.go` 的做法：没动过就不写、只在关闭时写一次（`agents_arrange.go`）。顺序里点名的 Agent 排前面，没点名的（例如之后装的插件）按目录顺序跟在后面；上移下移与相邻的、未隐藏的 Agent 交换位置，隐藏的保留自己的位置，重新显示时回到原处；目录里暂时没有的 Agent（插件停用）的键保留在文件里，上限 256 个，文件里的重复和空键读入时去掉。管理模式下每行一个勾选框和上移、下移按钮，可全选，批量隐藏或显示，完成后退出；卡片底部换成已选数量和这些按钮。隐藏只影响本窗口的列表，不改 Agent 和插件，也不向 Core 发任何请求。
 
@@ -214,6 +214,31 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 
 **不要这样做。** 在宿主里写模型名单、按 Agent 或插件名字挑模型；读 Agent 的配置文件来补清单；换模型时不管这一类是不是声明了修改操作就带默认值，或在宿主里判断“这一对合不合法”；把“管理模型”做成宿主自己存的隐藏名单（开关只经 `showModels`，由 Core 保存）；用一个字符串键在同一父级里画插件给的 ID 或名称。
 
+### 最新版本与安装（Core #268，2026-12-04，#2654）
+
+**问题。** Agent 页只显示 CLI 的当前版本。用户要到每个 Agent 的终端里试着更新才知道有没有新版；CLI 没装时只显示“未授权”或空白，没有入口；“更新 CLI”还要求当前有打开的项目标签页（它在项目的终端里运行）。
+
+**决定。**
+
+- **版本数据的分工。** 宿主的工具解析（和任何一次运行 Agent 用的同一个解析，项目根传空串，只走全局工具链层）给出每个 Agent 的 CLI 路径和已装版本（`aiWindowCLIs.Probe`）；插件经 Core 回答“最新版本”和更新命令，Core 比较两者（`agents.cliVersions`）。窗口不联网、不读 Agent 的文件、不自己比较版本：比较结果、`stale`、更新命令列表都来自 Core。
+- **打开页面检查一次。** 一个窗口第一次显示 Agent 页时，在后台线程发一次 `agents.cliVersions {check: "ifStale"}`；Core 只问最后一次答案缺失或已超过 6 小时的 Agent，上次检查失败不到 15 分钟的不再问，所以重新打开窗口也不会每次都联网。同一个窗口里切到别的页再回来、Agent 目录变了，只发 `check: "cached"`（不问任何插件）。窗口里的答案只放在内存里，关闭窗口就没有了；Core 在进程内存里另留一份（只在 Core 进程存活期间有效，不写盘），宿主不存、不写盘。Core 自己不定时检查，所以不打开这个页面就不会有任何联网。
+- **设置里可以关闭。** Lithe 自己的开关“打开 Agent 页时检查最新版本”在 设置 › AI › Agents（`AgentVersionCheckOff`，默认检查，所以旧设置文件不用迁移）。关闭后页面只发 `cached`，工具栏写“打开页面时检查最新版本已关闭，可在设置中打开。”，“检查更新”按钮仍然可用。它是 Lithe 自己的偏好，不是某个工具的配置，没有可读回的“原生来源”。每个项目标签页各有一份 `a.settings`，所以开关另有一个所有标签页共用的 `atomic.Bool`，窗口按它决定是否发 `ifStale`；标签页之间其余通用设置不同步是既有行为，这里没有去改它。
+- **每行怎么显示。** 状态点后面依次是“可运行 · CLI 1.4.0 · 可更新到 1.5.0”；已是最新写“已是最新”；最新版本来自早先的检查（`stale`）时行上写“较早的检查结果”、详情里标“较早检查”；没装写“未安装 CLI”；检查失败写“更新检查失败”，原因在详情的“更新检查”一行和悬停提示里，按 `checkFailed.code` 各写一句话（下面七个码）。有更新时才出现发行说明链接按钮，只接受 https 地址、交给默认浏览器（`OpenURL`，不用 `file://`，不跟随文件关联）。工具栏显示“最新版本检查于 N 分钟前”，“检查更新”按钮发 `check: "now"`，并带用户来源（`core.WithOrigin`，触发器 `aiWindow.agents.checkNow`），因为 Core 只接受用户本人触发的 `now`。
+- **只问能问的。** 查询只含声明了 `checksLatestVersion` 且宿主找到了 CLI 的 Agent，最多 `MaxVersionQueries` 个；Core 对任何一个畸形字段会拒绝整个请求，所以宿主先用 `ValidVersion`、`ValidToolPath` 校验，不合法的字段从查询里去掉，这个 Agent 仍然会被问。
+- **七个拒绝码各有一句话。** `agents.invalidVersionQuery`、`agents.userActionRequired`、`agents.unknownAgent`、`agents.runNotGranted`、`agents.backendUnavailable`、`agents.latestVersionFailed`、`agents.invalidLatestVersion`，中英文在 `shared/i18n/features/ai-window-cli.json`；整个请求被拒时显示在工具栏，单个 Agent 检查失败时显示在它的行和详情里。`TestEveryVersionCheckCodeHasItsOwnWords` 保证每个码都有词条，一个码一句话，不拼接；不认识的码显示码本身（比如宿主自己拼错请求才会出现的 `agents.invalidPayload`），不猜原因。日志只记 `agents.cliVersions` 和错误码，不记路径、版本或命令。
+- **“全部更新”和不依赖项目标签页的更新。** Core 列出 `updates`（每项有 `toolPath` 和 `arguments`）；有两个以上时工具栏出现“全部更新 (N)”，只有一个时行上的“更新 CLI”走同一个流程。点它先在 AI 管理窗口里弹出确认：列出每个 Agent 的版本变化和完整命令行（宿主解析出的 `toolPath` 加插件的 `arguments`），点“全部更新”才开始。更新由宿主监督的后台进程执行，**不开终端、不需要项目标签页**：
+  - 工具走全局工具链层（根为空串）解析，工作目录是用户主目录，环境是这个工具的安装环境（`applyToolchainSelection`），经 `buildprocess.Start` 启动并登记进程台账；每个命令有 10 分钟上限（`agentUpdateTimeout`）。
+  - 依次执行，一个失败不影响后面的；对话框里每个 Agent 显示等待、更新中、完成、失败（退出码或超时）、跳过，并滚动显示命令的输出行。关闭对话框会停止正在运行的命令并跳过剩下的。
+  - 没有标准输入：更新命令不能向用户提问。需要交互的更新，仍然用 Agent 工具窗口菜单里的“更新 CLI”（在项目终端里运行，需要项目标签页）；对话框里的说明和失败提示都这样告诉用户。
+  - 全部结束后重新探测每个 Agent 的版本，并用 `check: "cached"` 重新读 Core（不再问插件：Core 对同一个插件和工具记的最新版本没变，只有已装版本是新的）。窗口不自己判断“更新成功了”，以重新探测到的版本和 Core 的比较为准。
+  - 这条路径替换了原来的 `updateAgentFromAIWindow`（它要求当前显示的标签页有项目，并复用该标签页的确认流程）；右键菜单里的“在终端中打开”仍然需要项目标签页，不变。
+- **安装区。** 宿主找不到 CLI 时（`CLIProbe.Missing`，与“用户固定的安装已经不在”的 `Failed` 区分开，后者装一个也修不好），该 Agent 的行显示“安装”。目录里的 `install` 有两部分：`installers` 是插件声明的命令安装器 ID，`url` 是安装说明页。每个 `installers` 项都经 `plugins.commandInstallers.requirements/plan` 准备（和设置窗口的命令安装共用 `desktop/internal/commandinstall` 与 `settingsCommandInstalls`，没有第二份安装逻辑），对话框显示要运行的工具和命令行、安装位置的选择或下载的归档，用户确认后才运行，输出和进度显示在对话框里，成功后记录安装位置并重新解析工具、重新读版本；失败显示原因并可重试。`url` 用默认浏览器打开。没有 installers 也没有 url 时按钮不出现。宿主不认识任何具体安装器，名单和命令都来自插件。
+- **行名与重复数据。** 行、按钮、对话框里的列表都用 `rowkey.Keys.Next`；Core 或插件给出重复的 Agent 键、同名安装器、同一版本重复时，窗口仍然能绘制（`TestRepeatedDataStillPaints`）。
+
+**不要这样做。** 在宿主里按 Agent 或插件名字写版本来源、更新命令或安装命令；窗口自己联网或读文件查最新版本；窗口自己比较版本号；每次进入页面都发 `ifStale`，或在窗口外的地方定时发（Core 约定只有打开页面和用户点击才问）；`now` 不带用户来源；把更新交给“当前显示的项目标签页”，没有项目时就不能更新；把更新命令的输出、路径或版本写进日志；往应用包或安装目录写任何东西（更新命令是 CLI 自己的，安装器写的是用户存储里的托管前缀或工具自己的目录，应用包保持只读）；对叶子元素（Text、Wrap、Icon、Spacer）加 `Part` 或 `Key`（Viva 在 dev 构建下会 panic，名字只给容器和控件）；把一个错误码写成两种含义的文案。
+
+**限制。** 窗口 900 宽时，状态文字会被省略（悬停提示里是全文）；更新命令没有标准输入；窗口里的最新版本只在窗口存活期间存在，Core 重启后要再问一次插件。Core 的契约写的是“在各自终端里依次运行更新”，这里按 AI 管理窗口没有项目标签页的前提，改成宿主监督的后台进程，命令、参数和来源仍然全部来自 Core 的 `updates`。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
@@ -271,9 +296,9 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - **拖动排序**：Viva 没有可重排列表或拖拽外观，应用层不另写拖动逻辑，所以顺序只能用右键菜单和管理模式里的上移、下移调整。
 - **子控件上的右键**：行内的输入框和菜单按钮会截走右键按下，在它们上面右键不会打开行菜单，只有行的其余部分和左侧摘要可以。这是 Viva 的事件分派方式，没有在应用层绕过。
 - **模型不能清空**：Core 拒绝空的模型名（`isValueName`），所以输入框只能改成另一个值；要清除请到配置文件里改。
-- **“更新 CLI”和“在终端中打开”要有项目标签页**：它们作用于某个项目标签页的工作区，窗口把当前显示的项目标签页带到前面再交给它；没有打开的项目时只提示。确认弹层由宿主已有的流程显示，不在 AI 管理窗口里另画一份。
+- **“在终端中打开”要有项目标签页**：它作用于某个项目标签页的工作区，窗口把当前显示的项目标签页带到前面再交给它；没有打开的项目时只提示。“更新 CLI”和安装不需要项目标签页，由窗口自己确认并在后台运行（见“最新版本与安装”）；需要交互的更新仍用 Agent 工具窗口里的“更新 CLI”。
 - **模型清单见上文“模型清单由插件经 Core 提供”**：插件没有注入清单时，模型仍是输入框、没有强度和速度字段；窗口 900 宽时一行里的字段值会被省略（Viva 没有换行和容器宽度查询）；模型选择器里不能清空模型，也不显示最新模型或联网查到的模型。
-- **不做**：最新版本提示和安装区；参照里的“接入”开关、网关说明、“方案”行和“插件中还有更多”（见上）。
+- **不做**：参照里的“接入”开关、网关说明、“方案”行和“插件中还有更多”（见上）。
 
 ## 后果
 
@@ -309,12 +334,15 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - `desktop/internal/aiwindow/agents_arrange_test.go`：没动过的排列不写盘；顺序里点名的 Agent 排前面、没点名的按目录顺序；上移下移跨过隐藏的 Agent、重新显示回到原位；目录里没有的 Agent 的键保留；隐藏与显示按实际改动数计数；读入时去重、去空键并限制数量。`agents_test.go`：字段按插件声明的操作和 Core 的取值决定画什么（没有可选值的字段不画控件）；行内修改走供应商页同一条路径（忙碌键、记录的操作 ID、非法值就地提示、被 Core 拒绝时显示错误码、不留状态）；输入模型后回车写入；菜单项的可用性（宿主命令有无、文件回退、未授权置灰）；排列经布局文件往返且不向 Core 发请求；管理模式的勾选、全选、批量隐藏与显示；点一行展开详情；“更新 CLI”按钮调用宿主；菜单动作；显示文件失败时记日志并弹提示；没有 Agent 时的引导卡片与“打开插件市场”；`TestRowsAreNarrowAndTheirFieldsLineUp` 核对四个 Agent 的行高不超过 60、各行字段的起点相同；`TestRowHoldsOnlyTheSummaryAndTheDetailsHoldTheRest` 核对行里只有状态与 CLI 版本、其余内容在详情里；`TestDetailsButtonOpensTheDetailsWithTheBackupLine` 核对备份行只在详情里；`TestCardFootFoldsTheHiddenAgents` 与 `TestManageModeOrdersTheAgents` 核对卡片底部的折叠和管理模式里的排序；`TestAgentsPagePaintsInEveryState` 在中英文、明暗配色下绘制 15 种状态（带 `-tags dev` 的属性检查）。`desktop/internal/workbench/ai_window_agents_test.go`：窗口的终端与更新命令调用宿主已有的 `openAgentTerminal`、`updateAgent`；没有项目标签页或 Agent 不存在时拒绝并提示；在当前显示的标签页里执行。`visual_agents_test.go`（需要 `-tags 'vivahead lithevisual'` 和 `LITHE_VISUAL_OUTPUT_DIR`）生成 Agent 页的截图，提交在 `docs/assets/ai-window-agents/`（含改前对照 `before-agents-*`，浅色深色、中英文）。
 - `desktop/internal/agents/models_test.go`：用 Core 契约 fixture（`fixtures/agents/model-catalog.json`，经 `contractfixture.Path` 读取）解出每个 Agent 的模型清单、强度、速度和当前值；Core 的拒绝码对得上要修改的字段；`ShowModels` 只发 Core 接受的字段。`desktop/internal/aiwindow/agents_models_test.go`：没有清单时模型保持输入框且没有强度、速度字段；强度和速度只在插件声明了修改操作时有控件；清单按供应商分组、搜索、隐藏的当前模型仍列出并带标记、当前模型不在清单里时单列；换模型时只在这一类修改操作已声明、新模型列出了这一类取值、当前值不来自默认层和环境变量、新模型给了默认值时才带默认值，否则不带；强度与速度的修改各发一次；四个新错误码在中英文里各有说明；显示与隐藏经 Core、全部显示一次提交；选择器打开后列出显示中的模型，选一个发出带默认值的 `setModel`；强度菜单只列当前模型支持的取值；管理对话框的开关和“全部显示”、被拒绝时在对话框里显示；插件两次报告同一个模型 ID 时两行都列出且不 panic（`-tags dev`）。`agents_models_scenes_test.go` 是 12 个场景（行、固定选项、选择器、搜索、无匹配、隐藏的当前模型、强度与速度菜单、对话框、对话框中的拒绝、页面上的拒绝、详情），登记在 `pageScenarios()`，`TestEveryPagePaints` 在明暗两套配色下绘制。`visual_models_test.go`（`-tags 'vivahead lithevisual'`）生成浅色中文和深色英文各一张、再加 900 宽下的三张窄窗口截图，提交在 `docs/assets/ai-window-models/`，`before-` 开头是改前。
 
+- `desktop/internal/agents/versions_test.go`：`ValidVersion`、`ValidToolPath` 与 Core 的规则一致；`agents.cliVersions` 的载荷只含 Core 接受的字段；回答解出 `latest`、`stale`、`comparison`、`checkFailed` 与 `updates`；七个拒绝码对得上。`desktop/internal/aiwindow/cli_test.go`：打开页面只发一次 `ifStale`，之后和目录变化只发 `cached`；设置关闭后不发 `ifStale`；“检查更新”发 `now` 且带用户来源；每行的显示状态（有更新、已是最新、较早的检查结果、没装、检查失败）和详情里的最新版本与失败原因；发行说明链接只接受 https 并交给默认浏览器；“全部更新”先确认、再按顺序一个个运行并重新探测、读 `cached`；一个失败不影响后面的；关闭对话框停止正在运行的命令并跳过剩下的；行上的“更新 CLI”走同一流程；安装区对每个 installers 项和 url 各给一个入口、失败显示原因并可重试、没有可运行的东西时说明；重复的 Agent 键与安装器名仍能绘制（`-tags dev`）；七个拒绝码在中英文里各有一句话且不重复，未知码显示码本身；整个请求被拒时显示在工具栏并记日志；畸形的版本或路径从查询里去掉。`cli_scenes_test.go` 是 11 个场景（总览、有更新的详情、已是最新、检查失败、请求被拒、检查关闭、全部更新确认、更新结束、安装区、安装对话框、安装失败），`TestCLIScenesPaint` 在明暗配色下绘制；`visual_cli_test.go`（`-tags 'vivahead lithevisual'`）生成浅色中文和深色英文各一张，其中三个场景再加 900 宽的窄窗口截图，提交在 `docs/assets/ai-window-cli-versions/`，`before-` 开头是改前。`desktop/internal/workbench/ai_window_cli_test.go`：宿主为没有项目的窗口解析工具并读到版本、区分没装与解析失败、窗口关闭后不保留答案；更新命令在用户主目录里用工具的安装环境运行、逐行回报输出，退出码、超时和停止各自如实回报；安装沿用设置窗口的安装器；目录里的更新与安装声明带到窗口；设置开关决定窗口是否发 `ifStale` 并写入设置文件。`desktop/internal/commandinstall` 与 `settingswindow/command_install_test.go`：命令安装的提供、下载和目标选择抽到共用包后行为不变。
+
 ```bash
 scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow -count=1
 scripts/desktop/desktop-go.sh test ./internal/agents -count=1
-scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestAIWindow' -count=1
+scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestAIWindow|TestAgent' -count=1
+scripts/desktop/desktop-go.sh test ./internal/settingswindow ./internal/commandinstall -count=1
 ```
 
 ## 适用范围
 
-`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/workbench/ai_window_agents.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/workbench/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。
+`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/workbench/ai_window_agents.go`、`desktop/internal/workbench/ai_window_cli.go`、`desktop/internal/commandinstall/`、`desktop/internal/agents/versions.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/workbench/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。

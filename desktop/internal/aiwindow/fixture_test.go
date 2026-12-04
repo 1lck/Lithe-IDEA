@@ -29,7 +29,8 @@ var testNow = time.Date(2026, 11, 29, 15, 0, 0, 0, time.FixedZone("UTC+8", 8*360
 func testAgents() []Agent {
 	return []Agent{
 		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
-			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true},
+			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true,
+			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true},
 		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
@@ -347,6 +348,11 @@ type fakeSource struct {
 	restores        []restoredConfiguration
 	// modelShows are the agentProviders.showModels the window made, in order.
 	modelShows []modelSwitch
+
+	// versionSpecs are the newest versions the plugins report, by agent key; versionReads are the
+	// agents.cliVersions the window made, in order.
+	versionSpecs map[string]versionSpec
+	versionReads []versionRead
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -377,6 +383,7 @@ func newFakeSource() *fakeSource {
 	return &fakeSource{
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
+		versionSpecs: map[string]versionSpec{},
 	}
 }
 

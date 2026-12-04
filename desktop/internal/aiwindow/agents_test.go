@@ -20,11 +20,15 @@ import (
 type agentsHost struct {
 	mu          sync.Mutex
 	terminals   []string
-	updates     []string
 	revealed    []string
+	opened      []string
 	marketplace int
-	// revealErr is what the file manager answers.
-	revealErr error
+	// revealErr is what the file manager answers, openErr what the browser does.
+	revealErr, openErr error
+	// cli is the host's CLI commands; options makes the default one when a test gave none.
+	cli *fakeCLIs
+	// checkOff turns the check of the newest versions on opening off, as the setting does.
+	checkOff bool
 }
 
 // options give opts the commands the main window has, recording what they are asked.
@@ -34,10 +38,16 @@ func (h *agentsHost) options(opts *WindowOptions) {
 		defer h.mu.Unlock()
 		h.terminals = append(h.terminals, agent)
 	}
-	opts.UpdateCLI = func(agent string) {
+	if h.cli == nil {
+		h.cli = newFakeCLIs()
+	}
+	opts.CLIs = h.cli
+	opts.CheckLatest = func() bool { return !h.checkOff }
+	opts.OpenURL = func(address string) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		h.updates = append(h.updates, agent)
+		h.opened = append(h.opened, address)
+		return h.openErr
 	}
 	opts.OpenMarketplace = func() {
 		h.mu.Lock()
@@ -472,31 +482,6 @@ func TestClickingARowOpensItsDetails(t *testing.T) {
 	clickNamed(t, driver, name)
 	if paints(driver, agentsText("detail.id")) {
 		t.Fatal("a second click left the details open")
-	}
-}
-
-// The update button calls the host's command with the agent's key, and only agents whose plugin
-// declares how to update have one.
-func TestUpdateButtonAsksTheHostToUpdateTheAgent(t *testing.T) {
-	host := &agentsHost{}
-	_, driver, _ := agentsDriver(t, host)
-	buttons := 0
-	for _, hit := range driver.Snapshot().Hits {
-		if hit.Label == agentsText("updateCli") {
-			buttons++
-		}
-	}
-	if buttons != 1 {
-		t.Fatalf("%d update buttons, want one: only Alpha declares an update", buttons)
-	}
-	clickNamed(t, driver, agentsText("updateCli"))
-	if !slices.Equal(host.updates, []string{alphaKey}) {
-		t.Fatalf("the host was asked to update %v", host.updates)
-	}
-	// A window the host gave no command has no button.
-	_, bare, _ := agentsDriver(t, nil)
-	if hasHit(bare, agentsText("updateCli")) {
-		t.Fatal("the update button shows with no command behind it")
 	}
 }
 

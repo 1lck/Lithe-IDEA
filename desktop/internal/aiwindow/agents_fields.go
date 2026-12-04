@@ -129,11 +129,11 @@ func appendMenu(specs []agentFieldSpec, owner agents.ProvidersAgent, field agent
 
 // agentColumns are the columns the rows of the list share, so that a column starts at the same place
 // in every row: the fields some agent in the list carries, in the order model, effort, speed, provider,
-// profile, and whether some agent has the button that updates its CLI. An agent without a field leaves
-// its place empty.
+// profile, whether some agent has the button that updates its CLI or installs it, and whether some has
+// the release notes of a newer version to open. An agent without a field leaves its place empty.
 type agentColumns struct {
-	fields []string
-	update bool
+	fields        []string
+	update, notes bool
 }
 
 // fieldOrder is where the field that op sets stands among the fields of a row.
@@ -154,10 +154,8 @@ func fieldOrder(op string) int {
 // agentColumns decides the columns of the rows of list.
 func (m *Model) agentColumns(list []Agent) agentColumns {
 	var cols agentColumns
+	cols.update, cols.notes = m.cliColumns(list)
 	for _, agent := range list {
-		if m.agentActions(agent).update != actionAbsent {
-			cols.update = true
-		}
 		owner, ok := m.providers.providersAgent(agent.Key)
 		if !ok {
 			continue

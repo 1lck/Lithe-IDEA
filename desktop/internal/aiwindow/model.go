@@ -46,6 +46,8 @@ type Model struct {
 	providers  providersModel
 	// agentsUI is how the Agents page is arranged and what is open on it.
 	agentsUI agentsUI
+	// cli is what the page knows of the agents' CLIs: their versions, updates and installation.
+	cli cliModel
 
 	// toaster holds the short notes that say a change was written, at the bottom of the window.
 	toaster ui.Toaster

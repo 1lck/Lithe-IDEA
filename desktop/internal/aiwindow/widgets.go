@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/components"
@@ -437,6 +438,20 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.fileTooLarge")
 	case "agentLibrary.writeFailed":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.writeFailed")
+	case agents.CodeInvalidVersionQuery:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.invalidVersionQuery")
+	case agents.CodeUserActionRequired:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.userActionRequired")
+	case agents.CodeUnknownAgent:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.unknownAgent")
+	case agents.CodeRunNotGranted:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.runNotGranted")
+	case agents.CodeBackendUnavailable:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.backendUnavailable")
+	case agents.CodeLatestVersionFailed:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.latestVersionFailed")
+	case agents.CodeInvalidLatest:
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.invalidLatestVersion")
 	}
 	return i18n.SharedFormat(w.lang, "desktop.aiWindow.error.failed", map[string]string{"code": code})
 }

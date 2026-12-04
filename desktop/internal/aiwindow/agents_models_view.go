@@ -234,9 +234,9 @@ func (w *window) modelsDialog(c ui.C) {
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
 			// Two sentences, each its own text: the second only when the agent's own menu follows.
 			ui.Column(c.Part("texts")).FillWidth().Gap(2).Children(func() {
-				ui.Wrap(c.Part("text"), i18n.Shared(w.lang, "desktop.aiWindow.models.manageText")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
+				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.models.manageText")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 				if owner.Supports(agents.ProviderOpSetModelMenu) {
-					ui.Wrap(c.Part("follows"), i18n.Shared(w.lang, "desktop.aiWindow.models.menuFollows")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
+					ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.models.menuFollows")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 				}
 			})
 			if pr.notice != "" {
@@ -258,7 +258,7 @@ func (w *window) modelsDialog(c ui.C) {
 				if d.query != "" {
 					text = i18n.SharedFormat(w.lang, "desktop.aiWindow.models.noMatch", map[string]string{"query": d.query})
 				}
-				ui.Wrap(c.Part("none"), text).FontSize(12).Color(p.muted).LineHeight(18).FillWidth().PadSides(20, 0, 20, 0).TextCenter()
+				ui.Wrap(c, text).FontSize(12).Color(p.muted).LineHeight(18).FillWidth().PadSides(20, 0, 20, 0).TextCenter()
 				return
 			}
 			d.list.Header = func(i int) bool { return i >= 0 && i < len(rows) && rows[i].isHead }

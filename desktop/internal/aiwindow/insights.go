@@ -40,8 +40,9 @@ func (s *statsPage) forgetStats() {
 }
 
 // loadAgentsPage reads what the Agents page shows: the requests by agent; the library, whose items
-// each agent has on and whose files it keeps; and the agents' providers, with their CLI version,
-// model and account. Each is read unless it is read already.
+// each agent has on and whose files it keeps; the agents' providers, with their model and account; and
+// the agents' CLIs, with their versions. Each is read unless it is read already. Opening the page
+// sends the check for the newest CLI versions once, and reading again only reads what Core keeps.
 func (m *Model) loadAgentsPage(again bool) {
 	if again || (!m.agentsPage.loaded && !m.agentsPage.loading) {
 		m.loadStatsPage(&m.agentsPage, "agent", "")
@@ -51,5 +52,10 @@ func (m *Model) loadAgentsPage(again bool) {
 	}
 	if again || (!m.providers.loaded && !m.providers.loading) {
 		m.readProviders()
+	}
+	if again {
+		m.rereadCLIs()
+	} else {
+		m.syncCLIs()
 	}
 }

@@ -582,6 +582,12 @@ type settings struct {
 	// wait for permission approval or an answer (settings_agents.go, agents_attention.go).
 	// Absent defaults to status indicators on tabs and the Agent sidebar stripe button.
 	AgentAlertsMode string `json:"agentAlertsMode,omitempty"`
+	// AgentVersionCheckOff turns off asking the agents' plugins for the newest version of each
+	// CLI when the AI management window's Agents page opens (settings_agents.go,
+	// ai_window_cli.go). The page then shows only what Core kept of an earlier check. Absent
+	// means the check is on, so installing a plugin that knows its CLI's newest version needs
+	// no setting.
+	AgentVersionCheckOff bool `json:"agentVersionCheckOff,omitempty"`
 }
 
 const (
@@ -821,6 +827,10 @@ type App struct {
 	// Console policies are read by process goroutines; the catalog by the settings window.
 	consoleEncoding  atomic.Pointer[string]
 	consoleEncodings atomic.Pointer[settingswindow.ConsoleEncodings]
+	// agentVersionCheckOff mirrors settings.AgentVersionCheckOff for the AI management window's
+	// own thread, which asks on opening the Agents page. Every tab shares the first workbench's,
+	// since they share the window, so a choice made in any tab reaches it.
+	agentVersionCheckOff *atomic.Bool
 
 	settingsSubscription *settingsSubscription
 	settingsPublication  *editorPreferencesPublication
@@ -1119,6 +1129,12 @@ func New(options Options) *App {
 	queuedGeometry.apply(&a.settings)
 	consoleEncoding := a.settings.ConsoleEncoding
 	a.consoleEncoding.Store(&consoleEncoding)
+	if options.first != nil {
+		a.agentVersionCheckOff = options.first.agentVersionCheckOff
+	} else {
+		a.agentVersionCheckOff = new(atomic.Bool)
+		a.agentVersionCheckOff.Store(a.settings.AgentVersionCheckOff)
+	}
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.
 	settingsUnread := a.store.Unread(settingsFile)

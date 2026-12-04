@@ -34,18 +34,24 @@ type AgentIcon struct {
 
 // CatalogAgent is one configured agent.
 type CatalogAgent struct {
-	PluginID          string     `json:"pluginID"`
-	AgentID           string     `json:"agentID"`
-	DisplayName       string     `json:"displayName"`
-	Tool              string     `json:"tool"`
-	Icon              *AgentIcon `json:"icon,omitempty"`
-	Modes             []string   `json:"modes"`
-	Forms             []string   `json:"forms"`
-	ReadsSessions     bool       `json:"readsSessions"`
-	MayRun            bool       `json:"mayRun"`
-	MayReadSessions   bool       `json:"mayReadSessions"`
-	TerminalArguments []string   `json:"terminalArguments,omitempty"`
-	Update            *Update    `json:"update,omitempty"`
+	PluginID      string     `json:"pluginID"`
+	AgentID       string     `json:"agentID"`
+	DisplayName   string     `json:"displayName"`
+	Tool          string     `json:"tool"`
+	Icon          *AgentIcon `json:"icon,omitempty"`
+	Modes         []string   `json:"modes"`
+	Forms         []string   `json:"forms"`
+	ReadsSessions bool       `json:"readsSessions"`
+	// ChecksLatestVersion says the agent's plugin declares latestVersion, so agents.cliVersions
+	// can tell the newest CLI version.
+	ChecksLatestVersion bool     `json:"checksLatestVersion"`
+	MayRun              bool     `json:"mayRun"`
+	MayReadSessions     bool     `json:"mayReadSessions"`
+	TerminalArguments   []string `json:"terminalArguments,omitempty"`
+	Update              *Update  `json:"update,omitempty"`
+	// Install is what the host offers for a CLI it does not find; nil when the plugin offers
+	// nothing, so the host can only say the CLI is missing.
+	Install *Install `json:"install,omitempty"`
 	// SessionRootVariables names the environment variables the agent's session directories
 	// read; agentSessions.configure passes their values.
 	SessionRootVariables []string `json:"sessionRootVariables,omitempty"`
@@ -55,6 +61,15 @@ type CatalogAgent struct {
 // a terminal after the user confirms.
 type Update struct {
 	Arguments []string `json:"arguments"`
+}
+
+// Install is how a missing CLI gets installed: the IDs of the plugin's command installers, in
+// declaration order, that provide the agent's tool, and the page that explains installing it.
+// Each installer goes through plugins.commandInstallers.requirements and .plan; the page opens in
+// the browser.
+type Install struct {
+	Installers []string `json:"installers"`
+	URL        string   `json:"url,omitempty"`
 }
 
 // Key is the agent's record key, "<pluginID>/<agentID>".
