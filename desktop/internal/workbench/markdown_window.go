@@ -91,6 +91,21 @@ func fenceRun(line string) (char byte, length int, rest string) {
 	return char, end - indent, line[end:]
 }
 
+// mayStartFence reports whether fenceRun may find a fence at the start of line: whether its
+// first byte after at most three spaces is a fence's character.
+func mayStartFence(line []byte) bool {
+	for i := 0; i < len(line) && i < 4; i++ {
+		switch line[i] {
+		case ' ':
+		case '`', '~':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // follow takes in the next line of the text, without its line ending.
 func (f *markdownFence) follow(line string) {
 	char, length, rest := fenceRun(line)
@@ -129,7 +144,11 @@ func scanMarkdownCuts(ctx context.Context, text rope.Rope) (markdownCuts, error)
 	endLine := func(next int) {
 		// A line longer than its head is no fence's closing line, and it opens one only if the
 		// head does; neither is worth reading megabytes for.
-		fence.follow(string(head))
+		// Only a line that may start with a fence is copied to be read as one: the others, nearly
+		// all the lines of a file, cost no allocation.
+		if mayStartFence(head) {
+			fence.follow(string(head))
+		}
 		prevBlank, blank = blank, true
 		head = head[:0]
 		line++
