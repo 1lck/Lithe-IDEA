@@ -282,6 +282,14 @@ func (w *window) problemText(key string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.note")
 	case "desktop.aiWindow.library.problem.disabledTools":
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.disabledTools")
+	case "desktop.aiWindow.library.problem.pasteEmpty":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pasteEmpty")
+	case "desktop.aiWindow.library.problem.pasteTooLarge":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pasteTooLarge")
+	case "desktop.aiWindow.library.problem.pastedRows":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pastedRows")
+	case "desktop.aiWindow.library.problem.pastedNone":
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.problem.pastedNone")
 	}
 	return ""
 }
@@ -1464,6 +1472,27 @@ func (w *window) serverDialog(c ui.C) {
 		// A server has more fields than a dialog of the window's smallest height shows: they scroll
 		// under the title, and the buttons stay in view.
 		ui.Scroll(c.Part("body")).Scrollbars().FillWidth().MaxHeight(serverDialogBodyHeight).PadRight(10).Gap(12).Children(func() {
+			// A new server is typed into the form or read from a configuration the user pastes.
+			if d.editing == "" {
+				views := []segment{
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.library.servers.viewForm"), icon: icons.Pencil},
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.library.servers.viewPaste"), icon: icons.Braces},
+				}
+				chosen := 0
+				if d.pasting {
+					chosen = 1
+				}
+				if picked, changed := w.segmented(c.Part("view"), views, chosen); changed {
+					c.After(func() { d.showPaste(picked == 1) })
+				}
+			}
+			if d.pasting {
+				w.pasteBody(c.Part("paste"))
+				return
+			}
+			if d.filled {
+				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.filled")).FontSize(12).Color(p.accent).FillWidth()
+			}
 			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.name")
 			w.field(c, nameLabel, func() {
 				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.namePlaceholder")).FillWidth().Mono()
@@ -1538,8 +1567,25 @@ func (w *window) serverDialog(c ui.C) {
 		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
 			c.After(func() { d.open = false })
 		}
-		if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
-			c.After(w.model.saveServer)
+		switch {
+		case d.pasting && len(d.found) > 0:
+			picked := len(d.pastedNames())
+			add := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.addPasted", map[string]string{"count": strconv.Itoa(picked)})
+			if w.textButton(c.Part("add"), add, gfx.Icon{}, buttonPrimary, picked == 0) {
+				c.After(w.model.addPasted)
+			}
+		case d.pasting:
+			label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.read")
+			if d.reading {
+				label = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.reading")
+			}
+			if w.textButton(c.Part("read"), label, gfx.Icon{}, buttonPrimary, d.reading) {
+				c.After(w.model.readPasted)
+			}
+		default:
+			if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
+				c.After(w.model.saveServer)
+			}
 		}
 	})
 }

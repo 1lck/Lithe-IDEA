@@ -87,7 +87,10 @@ type libraryModel struct {
 	// import; the Instructions tab lists it until the user puts it away or the next one replaces it.
 	synced []agents.InstructionSync
 
-	server    serverDialog
+	server serverDialog
+	// pasteRun counts the reads of pasted text; a read whose count is no longer the latest, as when
+	// the dialog closed or read another text meanwhile, is dropped.
+	pasteRun  int
 	hook      hookDialog
 	importing importDialog
 	confirm   confirmDialog
@@ -98,8 +101,8 @@ type libraryModel struct {
 // library that had no backup when the change ended: one that has a backup in the next read was
 // changed for the first time, and the toast says its original is backed up.
 type writtenToast struct {
-	title    string
-	unbacked []string
+	title, note string
+	unbacked    []string
 }
 
 // instructionsDraft is the instructions the user edits: the sets, each with its switch and the
@@ -142,6 +145,16 @@ type serverDialog struct {
 	problem                     string
 	// give are the keys of the agents a new server is also turned on for once it is saved.
 	give map[string]bool
+
+	// pasting says the dialog of a new server shows the text the user pastes, pasted, rather than
+	// the form; reading says Core is reading it. found are the servers Core read when it read more
+	// than one, problems what it could not read, and failure the code of a read that failed.
+	// filled says the form holds the one server Core read, for the user to check.
+	pasting, reading, filled bool
+	pasted                   string
+	found                    []pastedServer
+	problems                 []agents.ParseProblem
+	failure                  string
 }
 
 // variableDraft is an environment variable or a header as the dialog edits it: a value typed in
@@ -431,8 +444,13 @@ func (m *Model) loadLibrary() {
 // The toast waits for the next read of the library: Core backs up an agent's files before the
 // first change to them, and the read tells which agents have a backup now.
 func (m *Model) libraryWritten(title string) {
+	m.libraryWrittenNote(title, "")
+}
+
+// libraryWrittenNote is libraryWritten for a change with a note, which the toast shows first.
+func (m *Model) libraryWrittenNote(title, note string) {
 	l := &m.library
-	toast := writtenToast{title: title}
+	toast := writtenToast{title: title, note: note}
 	for _, agent := range l.view.Agents {
 		if agent.MayConfigure && agent.Backup == nil {
 			toast.unbacked = append(toast.unbacked, agent.Agent)
@@ -447,9 +465,12 @@ func (m *Model) libraryWritten(title string) {
 func (m *Model) showLibraryToasts(read bool) {
 	l := &m.library
 	for _, toast := range l.toasts {
-		body := ""
+		body := toast.note
 		if read && l.firstBackup(toast.unbacked) {
-			body = i18n.Shared(m.lang(), "desktop.aiWindow.providers.backedUp")
+			if body != "" {
+				body += "\n"
+			}
+			body += i18n.Shared(m.lang(), "desktop.aiWindow.providers.backedUp")
 		}
 		m.toaster.Show(toast.title, body, ui.ToastSuccess)
 	}
@@ -966,6 +987,7 @@ func (m *Model) importInstructions(agent string, imp agents.InstructionsImport) 
 // openServer opens the server dialog on the library's server of name, or on a new server for "".
 func (m *Model) openServer(name string) {
 	d := serverDialog{open: true, editing: name, held: map[string]bool{}}
+	m.library.pasteRun++
 	for _, server := range m.library.view.Library.MCPServers {
 		if server.Name != name {
 			continue
@@ -1178,6 +1200,7 @@ func (m *Model) saveServer() {
 	renamed := old != "" && old != server.Name
 	revision := l.view.Revision
 	d.open = false
+	var blocked []string
 	m.change("agentLibrary.save", []string{"server:" + old, "server:" + server.Name}, func(ctx context.Context, source Source) error {
 		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
 			return err
@@ -1193,15 +1216,19 @@ func (m *Model) saveServer() {
 			}
 		}
 		for _, key := range give {
-			if _, err := source.ApplyLibrary(ctx, key, agents.LibraryChange{Category: "mcpServers", Op: "put", Name: server.Name}); err != nil {
+			refused, err := giveServer(ctx, source, key, server.Name)
+			if err != nil {
 				return err
+			}
+			if refused {
+				blocked = append(blocked, key)
 			}
 		}
 		return nil
 	}, func(err error) {
 		if err == nil {
 			m.record("aiWindow.library.mcpServers.save")
-			m.savedToast()
+			m.libraryWrittenNote(i18n.Shared(m.lang(), "desktop.aiWindow.toast.saved"), m.blockedNote(blocked))
 		}
 	})
 }

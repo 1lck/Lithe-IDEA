@@ -2088,6 +2088,34 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.problem.pasteEmpty",
+      "description": "Validation: the paste field is empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.pasteTooLarge",
+      "description": "Validation: the pasted text is above Core's limit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.pastedNone",
+      "description": "Validation: no server read from the pasted text is checked",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.pastedRows",
+      "description": "Validation: a checked server read from the pasted text has a name that breaks the rules or is taken",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.remove",
       "description": "Button and confirmation that removes an item",
       "platforms": [
@@ -4987,6 +5015,196 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.addPasted",
+      "description": "Add-server dialog: button that adds the checked servers read from the pasted text",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.filled",
+      "description": "Add-server dialog: note above the form filled in from a pasted configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.giveBlocked",
+      "description": "Toast body: agents ticked for a new server that cannot take it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pasteHelp",
+      "description": "Add-server dialog: what the paste field takes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pasteLabel",
+      "description": "Add-server dialog: label of the field the user pastes a configuration into",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pastePlaceholder",
+      "description": "Add-server dialog: placeholder of the paste field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pastedAdded",
+      "description": "Toast: servers read from a pasted configuration were added to the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pastedFound",
+      "description": "Add-server dialog: title of the list of servers read from the pasted text",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.read",
+      "description": "Add-server dialog: button that reads the servers of the pasted text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.reading",
+      "description": "Add-server dialog: the read button while Core reads the pasted text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.viewForm",
+      "description": "Add-server dialog: switch that shows the form",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.viewPaste",
+      "description": "Add-server dialog: switch that shows the field to paste an agent's configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.duplicateName",
+      "description": "Pasted text problem: an earlier entry has the same name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.end",
+      "description": "Pasted text problem: the JSON ends too early",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "line": "string",
+        "column": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.invalidField",
+      "description": "Pasted text problem: a field of an entry cannot be read or breaks a rule; field is named as the library names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string",
+        "field": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.invalidName",
+      "description": "Pasted text problem: an entry's name breaks the rules for names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.noCommandOrUrl",
+      "description": "Pasted text problem: an entry has neither a command nor a URL; path is the entry's JSON pointer",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.noServers",
+      "description": "Pasted text problem: the text holds no MCP servers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.other",
+      "description": "Pasted text problem Lithe has no words for",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.root",
+      "description": "Pasted text problems: how the whole text is named where a problem names a place",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.syntax",
+      "description": "Pasted text problem: the text is not JSON",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "line": "string",
+        "column": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.tooMany",
+      "description": "Pasted text problem: more servers than the library holds",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -5624,6 +5842,18 @@
       "desktop.aiWindow.library.servers.off": "Off",
       "desktop.aiWindow.library.servers.valuesMissingInLibrary": "A variable or header has no value, so no agent takes the server. Edit the server to give the value.",
       "desktop.aiWindow.library.servers.switch": "Turn {name} on or off",
+      "desktop.aiWindow.library.servers.addPasted": "Add ({count})",
+      "desktop.aiWindow.library.servers.filled": "Filled in from the pasted configuration. Check the fields, then save.",
+      "desktop.aiWindow.library.servers.giveBlocked": "Not put into {agents}: they cannot take it. Their switches on the server's row say why.",
+      "desktop.aiWindow.library.servers.pasteHelp": "Paste the MCP servers of an agent's configuration, such as the mcpServers of Claude Code or Cursor, or one server's JSON. Lithe reads the servers in it; the values of their variables go only into the library.",
+      "desktop.aiWindow.library.servers.pasteLabel": "Configuration",
+      "desktop.aiWindow.library.servers.pastePlaceholder": "Paste JSON here",
+      "desktop.aiWindow.library.servers.pastedAdded": "Servers added: {count}",
+      "desktop.aiWindow.library.servers.pastedFound": "Servers read: {count}",
+      "desktop.aiWindow.library.servers.read": "Read",
+      "desktop.aiWindow.library.servers.reading": "Reading…",
+      "desktop.aiWindow.library.servers.viewForm": "Fill in",
+      "desktop.aiWindow.library.servers.viewPaste": "Paste configuration",
       "desktop.aiWindow.library.chip.serverTransport": "{agent} can't connect to this kind of server.",
       "desktop.aiWindow.library.chip.serverField": "{agent} doesn't keep environment variables or headers, which this server needs.",
       "desktop.aiWindow.library.chip.serverValueMissing": "A variable or header of this server has no value. Give it before turning the server on for {agent}.",
@@ -5635,13 +5865,27 @@
       "desktop.aiWindow.library.problem.variableValue": "A value is at most 32 KiB, and a header's value is a single line.",
       "desktop.aiWindow.library.problem.note": "A note is at most 1024 characters.",
       "desktop.aiWindow.library.problem.disabledTools": "Up to 256 tool names, one per line, each 1–128 characters with no spaces at either end.",
+      "desktop.aiWindow.library.problem.pasteEmpty": "Paste a configuration first.",
+      "desktop.aiWindow.library.problem.pasteTooLarge": "The text is larger than 256 KiB.",
+      "desktop.aiWindow.library.problem.pastedNone": "Check a server to add.",
+      "desktop.aiWindow.library.problem.pastedRows": "A checked server's name breaks the rules for names or is taken. Rename it or uncheck it.",
       "desktop.aiWindow.error.transportUnsupported": "The agent doesn't connect to MCP servers this way.",
       "desktop.aiWindow.error.fieldUnsupported": "The agent doesn't keep environment variables or headers, which this server needs.",
       "desktop.aiWindow.error.valueMissing": "A variable or header of the server has no value. Edit the server to give it.",
       "desktop.aiWindow.error.serverOff": "The server is off, and this agent can't keep a server switched off.",
       "desktop.aiWindow.error.serverExists": "The library already has a server with this name.",
       "desktop.aiWindow.error.libraryFull": "The library is full: it holds at most 256 items of each kind.",
-      "desktop.aiWindow.error.libraryTooLarge": "The library would grow larger than Lithe can read. Remove something first."
+      "desktop.aiWindow.error.libraryTooLarge": "The library would grow larger than Lithe can read. Remove something first.",
+      "desktop.aiWindow.library.paste.duplicateName": "{path}: an earlier server has this name.",
+      "desktop.aiWindow.library.paste.end": "The JSON ends too early, at line {line}, column {column}.",
+      "desktop.aiWindow.library.paste.invalidField": "{path}: {field} cannot be read or breaks a rule.",
+      "desktop.aiWindow.library.paste.invalidName": "{path}: the name breaks the rules for names.",
+      "desktop.aiWindow.library.paste.noCommandOrUrl": "{path}: no command or URL.",
+      "desktop.aiWindow.library.paste.noServers": "No MCP servers found in the text.",
+      "desktop.aiWindow.library.paste.other": "{path}: could not be read.",
+      "desktop.aiWindow.library.paste.root": "The text",
+      "desktop.aiWindow.library.paste.syntax": "Not valid JSON at line {line}, column {column}.",
+      "desktop.aiWindow.library.paste.tooMany": "More than 256 servers; only the first 256 were read."
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -6277,6 +6521,18 @@
       "desktop.aiWindow.library.servers.off": "已关闭",
       "desktop.aiWindow.library.servers.valuesMissingInLibrary": "有环境变量或请求头没有值，Agent 不能使用这个服务器。编辑服务器补上值。",
       "desktop.aiWindow.library.servers.switch": "开启或关闭 {name}",
+      "desktop.aiWindow.library.servers.addPasted": "添加 {count} 个",
+      "desktop.aiWindow.library.servers.filled": "已按粘贴的配置填好，检查后保存。",
+      "desktop.aiWindow.library.servers.giveBlocked": "没有写入 {agents}：它们用不了这个服务器，原因见服务器行上的开关。",
+      "desktop.aiWindow.library.servers.pasteHelp": "粘贴 Agent 配置里的 MCP 服务器（例如 Claude Code、Cursor 的 mcpServers），或单个服务器的 JSON。Lithe 读出其中的服务器，变量的值只存进资源库。",
+      "desktop.aiWindow.library.servers.pasteLabel": "配置",
+      "desktop.aiWindow.library.servers.pastePlaceholder": "在这里粘贴 JSON",
+      "desktop.aiWindow.library.servers.pastedAdded": "已添加 {count} 个服务器",
+      "desktop.aiWindow.library.servers.pastedFound": "读到 {count} 个服务器",
+      "desktop.aiWindow.library.servers.read": "读取",
+      "desktop.aiWindow.library.servers.reading": "正在读取…",
+      "desktop.aiWindow.library.servers.viewForm": "填写",
+      "desktop.aiWindow.library.servers.viewPaste": "粘贴配置",
       "desktop.aiWindow.library.chip.serverTransport": "{agent} 不支持这种连接方式的服务器。",
       "desktop.aiWindow.library.chip.serverField": "{agent} 不保存环境变量或请求头，而这个服务器需要它们。",
       "desktop.aiWindow.library.chip.serverValueMissing": "这个服务器有环境变量或请求头没有值，补上后才能为 {agent} 启用。",
@@ -6288,13 +6544,27 @@
       "desktop.aiWindow.library.problem.variableValue": "值最多 32 KiB，请求头的值只能有一行。",
       "desktop.aiWindow.library.problem.note": "备注最多 1024 个字符。",
       "desktop.aiWindow.library.problem.disabledTools": "最多 256 个工具名，每行一个，每个 1–128 个字符，首尾不能有空格。",
+      "desktop.aiWindow.library.problem.pasteEmpty": "先粘贴配置。",
+      "desktop.aiWindow.library.problem.pasteTooLarge": "文本超过 256 KiB。",
+      "desktop.aiWindow.library.problem.pastedNone": "勾选要添加的服务器。",
+      "desktop.aiWindow.library.problem.pastedRows": "勾选的服务器里有名称不合规或已被使用的，改名或取消勾选。",
       "desktop.aiWindow.error.transportUnsupported": "这个 Agent 不支持这种连接方式的 MCP 服务器。",
       "desktop.aiWindow.error.fieldUnsupported": "这个 Agent 不保存环境变量或请求头，而这个服务器需要它们。",
       "desktop.aiWindow.error.valueMissing": "服务器有环境变量或请求头没有值，请编辑服务器补上。",
       "desktop.aiWindow.error.serverOff": "服务器已关闭，这个 Agent 不能保留关闭状态的服务器。",
       "desktop.aiWindow.error.serverExists": "资源库里已有同名服务器。",
       "desktop.aiWindow.error.libraryFull": "资源库已满：每类最多 256 项。",
-      "desktop.aiWindow.error.libraryTooLarge": "资源库会超过 Lithe 能读取的大小，请先移除一些内容。"
+      "desktop.aiWindow.error.libraryTooLarge": "资源库会超过 Lithe 能读取的大小，请先移除一些内容。",
+      "desktop.aiWindow.library.paste.duplicateName": "{path}：和前面的服务器重名。",
+      "desktop.aiWindow.library.paste.end": "JSON 在第 {line} 行第 {column} 列提前结束。",
+      "desktop.aiWindow.library.paste.invalidField": "{path}：{field} 读不了或不合规。",
+      "desktop.aiWindow.library.paste.invalidName": "{path}：名称不合规。",
+      "desktop.aiWindow.library.paste.noCommandOrUrl": "{path}：没有命令或 URL。",
+      "desktop.aiWindow.library.paste.noServers": "文本里没有找到 MCP 服务器。",
+      "desktop.aiWindow.library.paste.other": "{path}：读不了。",
+      "desktop.aiWindow.library.paste.root": "文本",
+      "desktop.aiWindow.library.paste.syntax": "第 {line} 行第 {column} 列不是合法的 JSON。",
+      "desktop.aiWindow.library.paste.tooMany": "服务器超过 256 个，只读了前 256 个。"
     }
   }
 }

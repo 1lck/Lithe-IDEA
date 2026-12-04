@@ -685,6 +685,36 @@ func (c *Client) ImportItem(ctx context.Context, agent, category, name, revision
 	return out, err
 }
 
+// ParsedServers is agentLibrary.parseServers' answer: the MCP servers a pasted text describes, in
+// the shape a save takes with the values of their variables and without a name when the text gives
+// none, and what Core could not read.
+type ParsedServers struct {
+	Servers  []LibraryServer `json:"servers"`
+	Problems []ParseProblem  `json:"problems"`
+}
+
+// ParseProblem is what Core could not read of a pasted text: Reason is one of syntax, end,
+// noServers, noCommandOrUrl, invalidName, duplicateName, invalidField and tooMany. Path is the JSON
+// pointer of the entry, Field the field as the library names it (such as "args[2]"), and Line and
+// Column, from 1, where a syntax problem is.
+type ParseProblem struct {
+	Reason string `json:"reason"`
+	Path   string `json:"path,omitempty"`
+	Field  string `json:"field,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Column int    `json:"column,omitempty"`
+}
+
+// ParseServers reads the MCP servers a text the user pasted describes, such as an agent's
+// configuration or one server's JSON, and saves nothing. The answer carries the values of the
+// servers' variables, which go nowhere but into a save. Core refuses a text above 256 KiB with
+// agentLibrary.textTooLarge.
+func (c *Client) ParseServers(ctx context.Context, text string) (ParsedServers, error) {
+	var out ParsedServers
+	err := c.core.Execute(ctx, "agentLibrary.parseServers", map[string]any{"text": text}, &out)
+	return out, err
+}
+
 // ImportSkill copies a skill into the library.
 func (c *Client) ImportSkill(ctx context.Context, source SkillImport) (SkillImported, error) {
 	var out SkillImported
