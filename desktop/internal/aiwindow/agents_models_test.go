@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -351,40 +352,64 @@ func TestModelEffortAndSpeedChangesGoToCore(t *testing.T) {
 	}
 }
 
-// What Core replaced along with a change of the model shows in a toast for each kind, by the names
-// the agent gives the values; a change that replaced nothing says nothing of it.
+// What Core replaced along with a change of the model shows in a toast, by the names the agent
+// gives the values: one value in its own words, both in one toast, so that neither hides behind
+// the other; a change that replaced nothing says nothing of it.
 func TestChangingTheModelSaysWhatCoreReplaced(t *testing.T) {
 	source := catalogSource(t, nil)
 	w, driver, _ := modelsDriver(t, source, i18n.English, false)
 	m := w.model
+	name := m.agentName(alphaKey)
 	said := func(key, from, to string) string {
-		return i18n.SharedFormat(i18n.English, key, map[string]string{"agent": m.agentName(alphaKey), "from": from, "to": to})
+		return i18n.SharedFormat(i18n.English, key, map[string]string{"agent": name, "from": from, "to": to})
 	}
 	effort := said("desktop.aiWindow.providers.replaced.effort", "High", "Low")
 	speed := said("desktop.aiWindow.providers.replaced.speed", "Fast", "Standard")
-
-	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "model-b"); problem != "" {
-		t.Fatalf("the model was refused: %s", problem)
+	both := i18n.SharedFormat(i18n.English, "desktop.aiWindow.providers.replaced.both", map[string]string{
+		"agent": name, "effortFrom": "High", "effortTo": "Low", "speedFrom": "Fast", "speedTo": "Standard",
+	})
+	change := func(model string, replaced *agents.ProvidersReplaced) {
+		t.Helper()
+		source.mu.Lock()
+		source.modelReplaced = replaced
+		source.mu.Unlock()
+		if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetModel, model); problem != "" {
+			t.Fatalf("the model was refused: %s", problem)
+		}
+		settle(t, m)
+		paint(t, driver)
 	}
-	settle(t, m)
-	paint(t, driver)
-	if paints(driver, effort) || paints(driver, speed) {
+	dismiss := func() {
+		t.Helper()
+		if err := driver.Advance(10 * time.Second); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+	}
+	effortReplaced := &agents.OptionReplaced{From: "high", To: "low"}
+	speedReplaced := &agents.OptionReplaced{From: "fast", To: "standard"}
+
+	change("model-b", nil)
+	if paints(driver, effort) || paints(driver, speed) || paints(driver, both) {
 		t.Fatal("a change that replaced nothing said it replaced a value")
 	}
+	dismiss()
 
-	source.mu.Lock()
-	source.modelReplaced = &agents.ProvidersReplaced{
-		Effort: &agents.OptionReplaced{From: "high", To: "low"},
-		Speed:  &agents.OptionReplaced{From: "fast", To: "standard"},
+	change("model-a", &agents.ProvidersReplaced{Effort: effortReplaced})
+	if !paints(driver, effort) || paints(driver, speed) || paints(driver, both) {
+		t.Fatalf("the toast did not say the effort alone: want %q", effort)
 	}
-	source.mu.Unlock()
-	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "model-a"); problem != "" {
-		t.Fatalf("the model was refused: %s", problem)
+	dismiss()
+
+	change("model-b", &agents.ProvidersReplaced{Speed: speedReplaced})
+	if !paints(driver, speed) || paints(driver, effort) || paints(driver, both) {
+		t.Fatalf("the toast did not say the speed alone: want %q", speed)
 	}
-	settle(t, m)
-	paint(t, driver)
-	if !paints(driver, effort) || !paints(driver, speed) {
-		t.Fatalf("the toasts did not say what Core replaced: want %q and %q", effort, speed)
+	dismiss()
+
+	change("model-a", &agents.ProvidersReplaced{Effort: effortReplaced, Speed: speedReplaced})
+	if !paints(driver, both) || paints(driver, effort) || paints(driver, speed) {
+		t.Fatalf("the toast did not say both in one: want %q", both)
 	}
 }
 

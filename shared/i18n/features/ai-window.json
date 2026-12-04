@@ -2360,6 +2360,20 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.providers.replaced.both",
+      "description": "Toast after a change of an agent's model: Core changed both the reasoning effort and the speed in use, which the new model does not take, to the new model's defaults; the parameters are effort and speed names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "effortFrom": "string",
+        "effortTo": "string",
+        "speedFrom": "string",
+        "speedTo": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.providers.replaced.effort",
       "description": "Toast after a change of an agent's model: Core changed the reasoning effort in use, which the new model does not take, to the new model's default; {from} and {to} are effort names",
       "platforms": [
@@ -4807,6 +4821,7 @@
       "desktop.aiWindow.providers.remove": "Remove provider",
       "desktop.aiWindow.providers.removeText": "It is removed from the configuration file of {agent}.",
       "desktop.aiWindow.providers.removeTitle": "Remove {name}?",
+      "desktop.aiWindow.providers.replaced.both": "{agent}: the new model does not take {effortFrom} or {speedFrom}, so reasoning effort changed to {effortTo} and speed to {speedTo}.",
       "desktop.aiWindow.providers.replaced.effort": "{agent}: reasoning effort changed from {from} to {to}, since the new model does not take {from}.",
       "desktop.aiWindow.providers.replaced.speed": "{agent}: speed changed from {from} to {to}, since the new model does not take {from}.",
       "desktop.aiWindow.providers.restore": "Restore Original",
@@ -5386,6 +5401,7 @@
       "desktop.aiWindow.providers.remove": "移除供应商",
       "desktop.aiWindow.providers.removeText": "将从 {agent} 的配置文件中移除。",
       "desktop.aiWindow.providers.removeTitle": "移除 {name}？",
+      "desktop.aiWindow.providers.replaced.both": "{agent}：新模型不支持 {effortFrom} 和 {speedFrom}，推理强度已改为 {effortTo}，速度已改为 {speedTo}。",
       "desktop.aiWindow.providers.replaced.effort": "{agent}：推理强度已从 {from} 改为 {to}，新模型不支持 {from}。",
       "desktop.aiWindow.providers.replaced.speed": "{agent}：速度已从 {from} 改为 {to}，新模型不支持 {from}。",
       "desktop.aiWindow.providers.restore": "恢复原配置",

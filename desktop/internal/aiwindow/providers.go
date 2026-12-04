@@ -208,27 +208,30 @@ func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) 
 	})
 }
 
-// showReplaced says, in a toast for each, the effort and the speed Core changed along with a change
-// of the agent's model, because the new model does not take the ones in use: from the one in use to
-// the new model's default, by the names the agent gives them.
+// showReplaced says in a toast the effort or the speed, or both in one, that Core changed along with
+// a change of the agent's model, because the new model does not take the ones in use: from the one
+// in use to the new model's default, by the names the agent gives them.
 func (m *Model) showReplaced(agent string, replaced *agents.ProvidersReplaced) {
 	if replaced == nil {
 		return
 	}
 	owner, _ := m.providers.providersAgent(agent)
-	for _, kind := range []struct {
-		value   *agents.OptionReplaced
-		options []agents.ModelOption
-		key     string
-	}{
-		{replaced.Effort, owner.Efforts, "desktop.aiWindow.providers.replaced.effort"},
-		{replaced.Speed, owner.Speeds, "desktop.aiWindow.providers.replaced.speed"},
-	} {
-		if kind.value == nil {
-			continue
-		}
-		m.toaster.Show(i18n.SharedFormat(m.lang(), kind.key, map[string]string{
-			"agent": m.agentName(agent), "from": optionName(kind.options, kind.value.From), "to": optionName(kind.options, kind.value.To),
+	lang, name := m.lang(), m.agentName(agent)
+	if effort, speed := replaced.Effort, replaced.Speed; effort != nil && speed != nil {
+		m.toaster.Show(i18n.SharedFormat(lang, "desktop.aiWindow.providers.replaced.both", map[string]string{
+			"agent": name, "effortFrom": optionName(owner.Efforts, effort.From), "effortTo": optionName(owner.Efforts, effort.To),
+			"speedFrom": optionName(owner.Speeds, speed.From), "speedTo": optionName(owner.Speeds, speed.To),
+		}), "", ui.ToastInfo)
+		return
+	}
+	if value := replaced.Effort; value != nil {
+		m.toaster.Show(i18n.SharedFormat(lang, "desktop.aiWindow.providers.replaced.effort", map[string]string{
+			"agent": name, "from": optionName(owner.Efforts, value.From), "to": optionName(owner.Efforts, value.To),
+		}), "", ui.ToastInfo)
+	}
+	if value := replaced.Speed; value != nil {
+		m.toaster.Show(i18n.SharedFormat(lang, "desktop.aiWindow.providers.replaced.speed", map[string]string{
+			"agent": name, "from": optionName(owner.Speeds, value.From), "to": optionName(owner.Speeds, value.To),
 		}), "", ui.ToastInfo)
 	}
 }
