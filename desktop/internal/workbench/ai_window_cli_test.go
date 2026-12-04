@@ -372,6 +372,14 @@ func TestAgentVersionCheckSettingGatesTheWindowAndIsSaved(t *testing.T) {
 	if _, err := h.store.Load(settingsFile, &saved); err != nil || !saved.AgentVersionCheckOff {
 		t.Fatalf("saved = %+v, err = %v, want the choice kept", saved, err)
 	}
+	// Each tab saves the whole of its settings, so another tab saving later keeps the choice only
+	// when the choice reached its settings too.
+	h.app.saveSettings()
+	h.settleTabs()
+	saved = settings{}
+	if _, err := h.store.Load(settingsFile, &saved); err != nil || !saved.AgentVersionCheckOff {
+		t.Fatalf("after another tab saved, saved = %+v, err = %v, want the choice kept", saved, err)
+	}
 
 	tab.setAgentVersionCheck(false)
 	if n := logs.actionCount("agents.versionCheck.disable"); n != 1 {

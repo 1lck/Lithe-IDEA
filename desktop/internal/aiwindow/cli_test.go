@@ -173,6 +173,8 @@ func TestRowsSayWhatTheVersionCheckFound(t *testing.T) {
 func TestDetailsGiveTheNewestVersionAndWhyACheckFailed(t *testing.T) {
 	h := openCLIWindow(t, i18n.English, false, func(h *cliHarness) {
 		h.source.versionSpecs[zetaKey] = versionSpec{latest: "4.0.0", stale: true, failed: agents.CodeInvalidLatest}
+		// The CLI was updated since its plugin reported 1.4.0.
+		h.cli.probes[alphaKey] = CLIProbe{Path: cliPath("alpha"), Version: "1.4.1"}
 	})
 	m := h.w.model
 	m.toggleAgentDetail(alphaKey)
@@ -187,6 +189,10 @@ func TestDetailsGiveTheNewestVersionAndWhyACheckFailed(t *testing.T) {
 	}
 	if paints(h.driver, cliTextWith("install.missing", map[string]string{"tool": "alpha"})) {
 		t.Fatal("the details of an agent with a CLI offer an install")
+	}
+	// The CLI version is the one the host read, which the newest one is compared with.
+	if !paintsLine(h.driver, cliText("detail.cli")) || !paintsLine(h.driver, "1.4.1") || paintsLine(h.driver, "1.4.0") {
+		t.Fatal("Alpha's details do not give the version the host read from its CLI")
 	}
 	m.toggleAgentDetail(zetaKey)
 	paint(t, h.driver)
@@ -642,4 +648,14 @@ func TestAMalformedVersionOrPathIsLeftOutOfTheQuery(t *testing.T) {
 	if fmt.Sprint(queries) != fmt.Sprint(want) {
 		t.Fatalf("queries = %+v, want %+v", queries, want)
 	}
+}
+
+// paintsLine says the last frame has a text that is exactly line.
+func paintsLine(driver *app.Driver, line string) bool {
+	for _, painted := range driver.Snapshot().Texts {
+		if painted.Value == line {
+			return true
+		}
+	}
+	return false
 }

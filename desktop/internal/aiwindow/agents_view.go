@@ -67,7 +67,7 @@ func (w *window) agentsPage(c ui.C) {
 			i18n.Shared(w.lang, "desktop.aiWindow.agents.allHiddenText"), nil)
 	}
 	if u.managing {
-		ui.Wrap(c.Part("hint"), i18n.Shared(w.lang, "desktop.aiWindow.agents.manageHint")).FontSize(11.5).Color(w.pal.muted).
+		ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.manageHint")).FontSize(11.5).Color(w.pal.muted).
 			LineHeight(17).FillWidth().PadSides(0, 2, 2, 2)
 	}
 	stats := map[string]agents.Summary{}
