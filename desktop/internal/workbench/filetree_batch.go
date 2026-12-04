@@ -328,6 +328,10 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 			// The files are snapshotted after their editors saved them, so the history keeps
 			// what is deleted, and a deleted file can be restored from its folder's history.
 			snapshot.take(ctx, "beforeDelete", paths, nil)
+			if ctx.Err() != nil {
+				// log-exempt: 用户取消：项目已取消这次操作，释放删除占用并保留文件。
+				return func(*App) { p.tree.endRemoval(paths) }
+			}
 			failed := 0
 			var reason error
 			var removed []string

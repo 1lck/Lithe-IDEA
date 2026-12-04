@@ -5440,7 +5440,7 @@
       "desktop.aiWindow.library.instructions.replace": "Overwrite",
       "desktop.aiWindow.library.instructions.scope": "Applies to",
       "desktop.aiWindow.library.instructions.scope.all": "All agents",
-      "desktop.aiWindow.library.instructions.scope.many": "{count} agents",
+      "desktop.aiWindow.library.instructions.scope.many": "Agents ({count})",
       "desktop.aiWindow.library.instructions.scope.note": "Choose the agents that get this set. With none chosen, every agent that follows the library gets it. Only agents that have an instruction file are listed.",
       "desktop.aiWindow.library.instructions.setName": "Name",
       "desktop.aiWindow.library.instructions.setText": "Instructions",

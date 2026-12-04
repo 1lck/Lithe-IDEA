@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 // cliText is one of the words the CLI parts of the Agents page say, in English.
@@ -459,7 +460,19 @@ func TestAFailedInstallShowsWhyAndRetries(t *testing.T) {
 	if m.cli.install == nil || m.cli.install.phase != installFailed {
 		t.Fatal("an offer that could not be prepared did not fail the dialog")
 	}
-	clickNamed(t, h.driver, i18n.Shared(i18n.English, "ui.close"))
+	// The Windows title bar also has a Close button. Click the one in Retry's dialog.
+	retry := hitNamed(t, h.driver, i18n.Shared(i18n.English, "desktop.aiWindow.retry"))
+	hits := h.driver.Snapshot().Hits
+	closeLabel := i18n.Shared(i18n.English, "ui.close")
+	index := slices.IndexFunc(hits, func(hit gfx.Hit) bool { return hit.Label == closeLabel && hit.Layer == retry.Layer })
+	if index < 0 {
+		t.Fatal("the failed installation dialog has no Close button")
+	}
+	bounds := hits[index].Bounds
+	if err := h.driver.Click(bounds.X+bounds.Width/2, bounds.Y+bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, h.driver)
 	if m.cli.install != nil {
 		t.Fatal("Close left the dialog open")
 	}
