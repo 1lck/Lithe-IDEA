@@ -98,8 +98,8 @@ func TestDocBlockDisplayRowMappingNoWrapNoEnsureRows(t *testing.T) {
 	}, map[uint64]markdown.Document{101: doc1, 202: doc2}, nil)
 
 	// Unwrapped & unfolded: must NEVER trigger ensureRows full-file scan!
-	if len(v.wraps) != 0 || len(v.rowStart) != 0 {
-		t.Fatalf("unwrapped active doc blocks triggered ensureRows: wraps=%d rowStart=%d", len(v.wraps), len(v.rowStart))
+	if v.wraps.len() != 0 {
+		t.Fatalf("unwrapped active doc blocks triggered ensureRows: wraps=%d", v.wraps.len())
 	}
 	if got := v.ActiveDocBlockCount(); got != 2 {
 		t.Fatalf("ActiveDocBlockCount() = %d, want 2", got)
@@ -149,8 +149,8 @@ func TestDocBlockDisplayRowMappingNoWrapNoEnsureRows(t *testing.T) {
 	// Still zero wraps/rowStart after all mapping queries and a second paint.
 	canvas.Reset()
 	v.Paint(canvas, v.area, Look{Dark: true})
-	if len(v.wraps) != 0 || len(v.rowStart) != 0 {
-		t.Fatalf("second paint triggered ensureRows: wraps=%d rowStart=%d", len(v.wraps), len(v.rowStart))
+	if v.wraps.len() != 0 {
+		t.Fatalf("second paint triggered ensureRows: wraps=%d", v.wraps.len())
 	}
 }
 

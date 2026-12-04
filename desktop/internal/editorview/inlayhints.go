@@ -250,7 +250,7 @@ func (v *View) reflowInlayRows() {
 			rows = wrapLineWithHints(nil, v.ref(line).text, data.hints, v.wrapCols)
 			v.inlay.wraps[line] = rows
 		}
-		if change := len(rows) - int(v.wraps[line].rows); change != 0 {
+		if change := len(rows) - int(v.wraps.at(line).rows); change != 0 {
 			total += change
 			v.inlay.rowDeltas = append(v.inlay.rowDeltas, inlayRowDelta{line: line, total: total})
 		}

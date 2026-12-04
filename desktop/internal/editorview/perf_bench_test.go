@@ -317,6 +317,9 @@ var typeCases = []typeCase{
 	// Provider colors on the brackets around the caret: each keystroke moves the colors after it,
 	// so that they stay on their brackets until the provider answers for the new text.
 	{name: "colors", kind: editorperf.Go, layout: rainbowBrackets},
+	// Prose with soft wrap on, as a Markdown file is edited: the view keeps how many rows each
+	// line takes, and a keystroke must not walk the rows of every line to find where one starts.
+	{name: "wrap", kind: editorperf.Markdown, layout: func(v *View) { v.SetWrap(true) }},
 }
 
 // BenchmarkEditorViewType is a keystroke and the frame that shows it: a character typed at the end

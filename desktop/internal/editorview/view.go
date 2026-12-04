@@ -210,16 +210,14 @@ type View struct {
 	themeFG   gfx.Color
 
 	// wrap says soft wrapping is on, and wrapCols is the columns the last paint wrapped the text
-	// at, 0 when it did not. wraps keeps every line's rows at wrapCols and rowStart where each
-	// line's first row is, one more than the lines; rowsDirty says rowStart is behind wraps.
-	// rowCache keeps the rows of the lines painted lately. See wrap.go.
-	wrap      bool
-	wrapCols  int
-	wraps     []lineWrap
-	rowStart  []int32
-	rowsDirty bool
-	rowCache  map[int][]wrapRow
-	rowBuf    []wrapRow
+	// at, 0 when it did not. wraps keeps every line's rows at wrapCols and finds where each
+	// line's first row is; it is empty until the rows are asked for. rowCache keeps the rows of
+	// the lines painted lately. See wrap.go and wrap_index.go.
+	wrap     bool
+	wrapCols int
+	wraps    wrapIndex
+	rowCache map[int][]wrapRow
+	rowBuf   []wrapRow
 
 	// minimap says the window wants the minimap shown; a view too narrow for it leaves it out.
 	// See minimap.go.

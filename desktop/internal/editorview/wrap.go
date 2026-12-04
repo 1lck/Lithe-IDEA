@@ -201,21 +201,17 @@ func (v *View) setWrapColsNoScroll(cols int) {
 	v.wrapCols = cols
 	clear(v.rowCache)
 	if !v.mapped() {
-		v.wraps, v.rowStart = v.wraps[:0], v.rowStart[:0]
-	} else if len(v.wraps) == v.text.LineCount() {
-		for line := range v.wraps {
-			v.countRows(line)
-		}
-		v.rowsDirty = true
+		v.wraps.reset()
+	} else if v.wraps.len() == v.text.LineCount() {
+		v.wraps.recount(v.countRows)
 	}
 	v.reflowInlayRows()
 	v.markDocBlocksActiveDirty()
 }
 
-// countRows works out how many rows line takes at the view's columns, reading the line only
-// when it may be wider than them, and without copying it.
-func (v *View) countRows(line int) {
-	w := &v.wraps[line]
+// countRows works out how many rows line, which w is about, takes at the view's columns,
+// reading the line only when it may be wider than them, and without copying it.
+func (v *View) countRows(line int, w *lineWrap) {
 	if v.fold.hides(line) {
 		w.rows = 0
 		return
@@ -237,35 +233,30 @@ func (v *View) countRows(line int) {
 
 // ensureRows makes the rows of every line, and where each line's first row is, current.
 func (v *View) ensureRows() {
-	if len(v.wraps) != v.text.LineCount() {
-		v.wraps = v.wraps[:0]
-		size := 0
-		v.text.Chunks(0, v.text.Len(), func(chunk string) bool {
-			for {
-				i := strings.IndexByte(chunk, '\n')
-				if i < 0 {
-					size += len(chunk)
-					return true
-				}
-				v.wraps = append(v.wraps, lineWrap{cells: int32(min((size+i)*tabSize, 1<<30))})
-				size, chunk = 0, chunk[i+1:]
+	if v.wraps.len() == v.text.LineCount() {
+		return
+	}
+	v.wraps.begin(v.text.LineCount())
+	line, size := 0, 0
+	push := func(size int) {
+		w := lineWrap{cells: int32(min(size*tabSize, 1<<30))}
+		v.countRows(line, &w)
+		v.wraps.push(w)
+		line++
+	}
+	v.text.Chunks(0, v.text.Len(), func(chunk string) bool {
+		for {
+			i := strings.IndexByte(chunk, '\n')
+			if i < 0 {
+				size += len(chunk)
+				return true
 			}
-		})
-		v.wraps = append(v.wraps, lineWrap{cells: int32(min(size*tabSize, 1<<30))})
-		for line := range v.wraps {
-			v.countRows(line)
+			push(size + i)
+			size, chunk = 0, chunk[i+1:]
 		}
-		v.rowsDirty = true
-	}
-	if v.rowsDirty {
-		v.rowStart = append(v.rowStart[:0], 0)
-		row := int32(0)
-		for _, w := range v.wraps {
-			row += w.rows
-			v.rowStart = append(v.rowStart, row)
-		}
-		v.rowsDirty = false
-	}
+	})
+	push(size)
+	v.wraps.seal()
 }
 
 // spliceRows follows an edit that turned lines first to oldLast into lines first to newLast:
@@ -285,10 +276,10 @@ func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
 	}
 	if foldsChanged {
 		// A fold the edit opened changes the rows of lines outside it: lay them all out again.
-		v.wraps = v.wraps[:0]
+		v.wraps.reset()
 	}
-	if !v.mapped() || len(v.wraps) != oldCount {
-		v.wraps = v.wraps[:0]
+	if !v.mapped() || v.wraps.len() != oldCount {
+		v.wraps.reset()
 		v.shiftDocBlocks(first, oldLast, newLast)
 		return
 	}
@@ -301,17 +292,14 @@ func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
 			// The edit measured this line already, so it is not read again.
 			fresh[i] = lineWrap{cells: int32(min(c.cells, 1<<30)), exact: true}
 		}
-	}
-	v.wraps = slices.Replace(v.wraps, first, oldLast+1, fresh...)
-	for line := first; line <= newLast; line++ {
-		v.countRows(line)
+		v.countRows(line, &fresh[i])
 		// countRows wrapped the line into rowBuf when it wraps; keep those rows, so that the
 		// paint which follows does not wrap the line again.
-		if v.wraps[line].rows > 1 && v.wrapCols > 0 && !v.fold.hides(line) {
+		if fresh[i].rows > 1 && v.wrapCols > 0 && !v.fold.hides(line) {
 			v.cacheRows(line, v.rowBuf)
 		}
 	}
-	v.rowsDirty = true
+	v.wraps.replace(first, oldLast-first+1, fresh)
 	v.shiftDocBlocks(first, oldLast, newLast)
 }
 
@@ -328,7 +316,7 @@ func (v *View) forgetRows() {
 	v.dropFolds()
 	v.ClearDocBlocks()
 	clear(v.rowCache)
-	v.wraps = v.wraps[:0]
+	v.wraps.reset()
 }
 
 // baseRowCount is how many base rows the text takes before doc block projection.
@@ -337,7 +325,7 @@ func (v *View) baseRowCount() int {
 		return v.text.LineCount()
 	}
 	v.ensureRows()
-	return v.rowStartForLine(len(v.wraps))
+	return v.rowStartForLine(v.wraps.len())
 }
 
 // rowCount is how many rows the text takes.
@@ -350,9 +338,9 @@ func (v *View) rowCount() int {
 
 func (v *View) rowStartForLine(line int) int {
 	if len(v.inlay.rowDeltas) == 0 {
-		return int(v.rowStart[line])
+		return v.wraps.rowsBefore(line)
 	}
-	return int(v.rowStart[line]) + v.inlayRowsBefore(line)
+	return v.wraps.rowsBefore(line) + v.inlayRowsBefore(line)
 }
 
 // baseLineRow is the first base row of line before doc block projection.
@@ -361,7 +349,7 @@ func (v *View) baseLineRow(line int) int {
 		return min(max(line, 0), v.text.LineCount()-1)
 	}
 	v.ensureRows()
-	return v.rowStartForLine(min(max(line, 0), len(v.wraps)-1))
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1))
 }
 
 // baseLineRowEnd is the exclusive base row after line before doc block projection.
@@ -370,7 +358,7 @@ func (v *View) baseLineRowEnd(line int) int {
 		return min(max(line, 0), v.text.LineCount()-1) + 1
 	}
 	v.ensureRows()
-	return v.rowStartForLine(min(max(line, 0), len(v.wraps)-1) + 1)
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1) + 1)
 }
 
 // lineRow is the first row of line.
@@ -382,7 +370,7 @@ func (v *View) lineRow(line int) int {
 		return line
 	}
 	v.ensureRows()
-	return v.rowStartForLine(min(max(line, 0), len(v.wraps)-1))
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1))
 }
 
 // baseRowLine is the line a base row is on and which of the line's rows it is.
@@ -392,10 +380,10 @@ func (v *View) baseRowLine(row int) (int, int) {
 		return line, 0
 	}
 	v.ensureRows()
-	lines := len(v.wraps)
+	lines := v.wraps.len()
 	if len(v.inlay.rowDeltas) == 0 {
-		line := min(sort.Search(lines, func(i int) bool { return int(v.rowStart[i+1]) > row }), lines-1)
-		return line, min(max(row-int(v.rowStart[line]), 0), int(v.wraps[line].rows)-1)
+		line, start, rows := v.wraps.lineAt(row)
+		return line, min(max(row-start, 0), rows-1)
 	}
 	line := min(sort.Search(lines, func(i int) bool { return v.rowStartForLine(i+1) > row }), lines-1)
 	start := v.rowStartForLine(line)

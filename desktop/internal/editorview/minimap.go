@@ -218,7 +218,7 @@ func (v *View) lineRowEnd(line int) int {
 		return line + 1
 	}
 	v.ensureRows()
-	return v.rowStartForLine(min(max(line, 0), len(v.wraps)-1) + 1)
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1) + 1)
 }
 
 // buildMinimap makes the bars of rows first to last at cols columns, unless the ones kept are

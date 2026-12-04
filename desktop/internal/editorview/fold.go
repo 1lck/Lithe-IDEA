@@ -248,15 +248,12 @@ func (v *View) refold() {
 	}
 	clear(v.rowCache)
 	if !v.mapped() {
-		v.wraps, v.rowStart = v.wraps[:0], v.rowStart[:0]
+		v.wraps.reset()
 		v.rebuildActiveDocBlocks()
 		return
 	}
-	if len(v.wraps) == v.text.LineCount() {
-		for line := range v.wraps {
-			v.countRows(line)
-		}
-		v.rowsDirty = true
+	if v.wraps.len() == v.text.LineCount() {
+		v.wraps.recount(v.countRows)
 	}
 	v.reflowInlayRows()
 	v.rebuildActiveDocBlocks()
