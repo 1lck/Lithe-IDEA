@@ -28,6 +28,9 @@ type Source interface {
 	// ImportItem copies the agent's item name of category, an MCP server with the values of its
 	// variables, into the library at revision, and answers the library's revision after it.
 	ImportItem(ctx context.Context, agent, category, name, revision string) (agents.ItemImported, error)
+	// ParseServers reads the MCP servers a text the user pasted describes, values included, and
+	// saves nothing.
+	ParseServers(ctx context.Context, text string) (agents.ParsedServers, error)
 	ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error)
 	RemoveSkill(ctx context.Context, name string) (uint64, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)

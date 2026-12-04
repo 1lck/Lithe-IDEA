@@ -610,6 +610,55 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.error.transportUnsupported",
+      "description": "Why a change of the library failed: Core refused it as agentLibrary.transportUnsupported",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.fieldUnsupported",
+      "description": "Why a change of the library failed: Core refused it as agentLibrary.fieldUnsupported",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.valueMissing",
+      "description": "Why a change of the library failed: Core refused it as agentLibrary.valueMissing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.serverOff",
+      "description": "Why a change of the library failed: Core refused it as agentLibrary.serverOff",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.serverExists",
+      "description": "Why a change of the library failed: Core refused it as agentLibrary.serverExists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.libraryFull",
+      "description": "Why a change of the library failed: Core refused it as agentLibrary.libraryFull",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.libraryTooLarge",
+      "description": "Why a change of the library failed: Core refused it as agentLibrary.libraryTooLarge",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.groupInsights",
       "description": "Sidebar group of the AI window holding Usage",
       "platforms": [
@@ -737,12 +786,62 @@
     },
     {
       "id": "desktop.aiWindow.library.chip.serverUnsupported",
+      "description": "Tip of an agent's switch when the agent cannot take the library's server for a reason Lithe has no words for; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.serverTransport",
       "description": "Tip of an agent's switch when the agent cannot connect to this kind of server; {agent} names it",
       "platforms": [
         "desktop"
       ],
       "parameters": {
         "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.serverField",
+      "description": "Tip of an agent's switch when the agent keeps no environment variables or headers, which the server needs; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.serverValueMissing",
+      "description": "Tip of an agent's switch when a variable or header of the server has no value; {agent} names the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.serverOff",
+      "description": "Tip of an agent's switch when the server is off and the agent cannot keep a server switched off; {agent} names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.serverFieldsLeft",
+      "description": "Second line of the tip of an agent's switch on a server: the fields of the server the agent does not keep, which are not written into it; {fields} lists them",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "fields": "string"
       }
     },
     {
@@ -1947,6 +2046,76 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.problem.variableName",
+      "description": "Problem in the server dialog: Variable and header names are 1–128 letters, digits, _ or -.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.variableTaken",
+      "description": "Problem in the server dialog: Two variables or headers have the same name.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.variables",
+      "description": "Problem in the server dialog: A server has at most 64 variables or headers.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.variableValue",
+      "description": "Problem in the server dialog: A value is at most 32 KiB, and a header's value is a single line.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.note",
+      "description": "Problem in the server dialog: A note is at most 1024 characters.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.disabledTools",
+      "description": "Problem in the server dialog: Up to 256 tool names, one per line, each 1–128 characters with no spaces at either end.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.pasteEmpty",
+      "description": "Validation: the paste field is empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.pasteTooLarge",
+      "description": "Validation: the pasted text is above Core's limit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.pastedNone",
+      "description": "Validation: no server read from the pasted text is checked",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.problem.pastedRows",
+      "description": "Validation: a checked server read from the pasted text has a name that breaks the rules or is taken",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.remove",
       "description": "Button and confirmation that removes an item",
       "platforms": [
@@ -2214,13 +2383,6 @@
     {
       "id": "desktop.aiWindow.library.servers.runsAs",
       "description": "Label of the choice of how agents connect to a server",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.library.servers.secretsNote",
-      "description": "Note in the server dialog that the library keeps no secrets",
       "platforms": [
         "desktop"
       ]
@@ -3852,6 +4014,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.columnPrompt",
+      "description": "Requests column: the start of the user's prompt that began the request's turn",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.columnCacheWrite",
       "description": "Requests column: tokens written to the cache",
       "platforms": [
@@ -4490,6 +4659,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.viewCall",
+      "description": "Button that shows the request's session in the main window, opened at the request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.sessions",
       "description": "Usage tab with the usage of each session",
       "platforms": [
@@ -4670,8 +4846,376 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.servers.variablesEnvironment",
+      "description": "Label of the environment variables of a stdio server in the server dialog, and their name in a list of fields",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.variablesHeaders",
+      "description": "Label of the HTTP headers of an http or sse server in the server dialog, and their name in a list of fields",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.addVariable",
+      "description": "Button in the server dialog that adds an environment variable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.addHeader",
+      "description": "Button in the server dialog that adds an HTTP header",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.variableName",
+      "description": "Placeholder and label of the name of an environment variable in the server dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.headerName",
+      "description": "Placeholder and label of the name of an HTTP header in the server dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.variableValue",
+      "description": "Placeholder and label of the value of a variable or header in the server dialog; the value is typed as a password",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.valueKept",
+      "description": "Placeholder of the value of a variable or header whose value the library already holds: leaving it blank keeps the value",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.removeVariable",
+      "description": "Label of the button that removes a variable or header from the server dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.noVariables",
+      "description": "Text under the variables or headers label of the server dialog when the server has none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.note",
+      "description": "Label of the note of a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.notePlaceholder",
+      "description": "Placeholder of the note of a library server, which only the library keeps",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.disabledTools",
+      "description": "Label of the tools of a server that agents leave out, and their name in a list of fields",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.disabledToolsHelp",
+      "description": "Help of the disabled tools of a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.disabledToolsPlaceholder",
+      "description": "Placeholder of the disabled tools of a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.startupTimeout",
+      "description": "Label of how long an agent waits for a server to start, and its name in a list of fields",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.startupTimeoutHelp",
+      "description": "Help of the startup timeout of a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.callTimeout",
+      "description": "Label of how long one call of a server's tools may take, and its name in a list of fields",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.callTimeoutHelp",
+      "description": "Help of the call timeout of a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.timeoutPlaceholder",
+      "description": "Placeholder of a timeout of a library server: left blank, the agent's own default applies",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.valuesNote",
+      "description": "Note in the server dialog on where the values of variables and headers are kept",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.fieldEnabled",
+      "description": "Name of a server's on/off switch in a list of the fields an agent does not keep",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.off",
+      "description": "Tag of a library server that is switched off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.valuesMissingInLibrary",
+      "description": "Tooltip of the values-missing tag of a library server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.switch",
+      "description": "Accessibility label of the switch that turns a library server on or off; {name} names the server",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.library.servers.differsFromLibrary",
       "description": "Tag of an agent's server that has the name of a library server but differs from it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.addPasted",
+      "description": "Add-server dialog: button that adds the checked servers read from the pasted text",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.filled",
+      "description": "Add-server dialog: note above the form filled in from a pasted configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.giveBlocked",
+      "description": "Toast body: agents ticked for a new server that cannot take it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agents": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pasteHelp",
+      "description": "Add-server dialog: what the paste field takes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pasteLabel",
+      "description": "Add-server dialog: label of the field the user pastes a configuration into",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pastePlaceholder",
+      "description": "Add-server dialog: placeholder of the paste field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pastedAdded",
+      "description": "Toast: servers read from a pasted configuration were added to the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.pastedFound",
+      "description": "Add-server dialog: title of the list of servers read from the pasted text",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.read",
+      "description": "Add-server dialog: button that reads the servers of the pasted text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.reading",
+      "description": "Add-server dialog: the read button while Core reads the pasted text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.viewForm",
+      "description": "Add-server dialog: switch that shows the form",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.servers.viewPaste",
+      "description": "Add-server dialog: switch that shows the field to paste an agent's configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.duplicateName",
+      "description": "Pasted text problem: an earlier entry has the same name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.end",
+      "description": "Pasted text problem: the JSON ends too early",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "line": "string",
+        "column": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.invalidField",
+      "description": "Pasted text problem: a field of an entry cannot be read or breaks a rule; field is named as the library names it",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string",
+        "field": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.invalidName",
+      "description": "Pasted text problem: an entry's name breaks the rules for names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.noCommandOrUrl",
+      "description": "Pasted text problem: an entry has neither a command nor a URL; path is the entry's JSON pointer",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.noServers",
+      "description": "Pasted text problem: the text holds no MCP servers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.other",
+      "description": "Pasted text problem Lithe has no words for",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.root",
+      "description": "Pasted text problems: how the whole text is named where a problem names a place",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.syntax",
+      "description": "Pasted text problem: the text is not JSON",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "line": "string",
+        "column": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.paste.tooMany",
+      "description": "Pasted text problem: more servers than the library holds",
       "platforms": [
         "desktop"
       ]
@@ -4778,7 +5322,7 @@
       "desktop.aiWindow.library.chip.off": "Off in {agent}. Click to turn on.",
       "desktop.aiWindow.library.chip.on": "On in {agent}. Click to turn off.",
       "desktop.aiWindow.library.chip.serverConflict": "{agent} has its own server with this name. Click to replace it.",
-      "desktop.aiWindow.library.chip.serverUnsupported": "{agent} can't connect to this kind of server.",
+      "desktop.aiWindow.library.chip.serverUnsupported": "{agent} can't take this server.",
       "desktop.aiWindow.library.chip.skillConflict": "{agent} has its own skill with this name.",
       "desktop.aiWindow.library.chip.unread": "Lithe couldn't read {agent}'s configuration.",
       "desktop.aiWindow.library.chooseSkill": "Choose a Skill Folder",
@@ -4974,7 +5518,6 @@
       "desktop.aiWindow.library.servers.namePlaceholder": "The name agents see",
       "desktop.aiWindow.library.servers.nameTaken": "Name in library",
       "desktop.aiWindow.library.servers.runsAs": "Connection",
-      "desktop.aiWindow.library.servers.secretsNote": "The library doesn't keep environment variables or headers. Keep secrets in each agent's own configuration.",
       "desktop.aiWindow.library.servers.url": "URL",
       "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
       "desktop.aiWindow.library.servers.valuesMissing": "Values missing",
@@ -5187,6 +5730,7 @@
       "desktop.aiWindow.usage.clearFilters": "Clear filters",
       "desktop.aiWindow.usage.clearSession": "Show All Sessions",
       "desktop.aiWindow.usage.columnAgent": "Agent",
+      "desktop.aiWindow.usage.columnPrompt": "Prompt",
       "desktop.aiWindow.usage.columnCacheWrite": "Cache Write",
       "desktop.aiWindow.usage.columnDuration": "Duration",
       "desktop.aiWindow.usage.columnEffort": "Effort",
@@ -5272,6 +5816,7 @@
       "desktop.aiWindow.usage.searchPlaceholder": "Search models, sessions, folders",
       "desktop.aiWindow.usage.sessionFilter": "Session: {name}",
       "desktop.aiWindow.usage.sessionRequests": "Requests in This Session",
+      "desktop.aiWindow.usage.viewCall": "View in Session",
       "desktop.aiWindow.usage.sessions": "Sessions",
       "desktop.aiWindow.usage.shapeBar": "Bars",
       "desktop.aiWindow.usage.shapeLine": "Lines",
@@ -5287,7 +5832,76 @@
       "desktop.aiWindow.usage.windowDays": "{count}-day window",
       "desktop.aiWindow.usage.windowHours": "{count}-hour window",
       "desktop.aiWindow.usage.windowMinutes": "{count}-minute window",
-      "desktop.aiWindow.usage.windowReset": "Reset"
+      "desktop.aiWindow.usage.windowReset": "Reset",
+      "desktop.aiWindow.library.servers.variablesEnvironment": "Environment variables",
+      "desktop.aiWindow.library.servers.variablesHeaders": "Headers",
+      "desktop.aiWindow.library.servers.addVariable": "Add Variable",
+      "desktop.aiWindow.library.servers.addHeader": "Add Header",
+      "desktop.aiWindow.library.servers.variableName": "Name",
+      "desktop.aiWindow.library.servers.headerName": "Header name",
+      "desktop.aiWindow.library.servers.variableValue": "Value",
+      "desktop.aiWindow.library.servers.valueKept": "Saved · leave blank to keep",
+      "desktop.aiWindow.library.servers.removeVariable": "Remove",
+      "desktop.aiWindow.library.servers.noVariables": "None",
+      "desktop.aiWindow.library.servers.note": "Note",
+      "desktop.aiWindow.library.servers.notePlaceholder": "What the server is for (kept in the library only)",
+      "desktop.aiWindow.library.servers.disabledTools": "Disabled tools",
+      "desktop.aiWindow.library.servers.disabledToolsHelp": "Tools of the server that agents leave out, one name per line. An agent that can't leave out single tools uses them all.",
+      "desktop.aiWindow.library.servers.disabledToolsPlaceholder": "One tool name per line",
+      "desktop.aiWindow.library.servers.startupTimeout": "Startup timeout",
+      "desktop.aiWindow.library.servers.startupTimeoutHelp": "How long an agent waits for the server to start, in seconds. Blank leaves it to the agent; an agent that has no such setting ignores it.",
+      "desktop.aiWindow.library.servers.callTimeout": "Call timeout",
+      "desktop.aiWindow.library.servers.callTimeoutHelp": "How long one call of the server's tools may take, in seconds. Blank leaves it to the agent; an agent that has no such setting ignores it.",
+      "desktop.aiWindow.library.servers.timeoutPlaceholder": "Agent default",
+      "desktop.aiWindow.library.servers.valuesNote": "The values of variables and headers are kept in the library's own file, which only your account can read, and are not shown again. Lithe writes them into an agent's configuration when you turn the server on for it.",
+      "desktop.aiWindow.library.servers.fieldEnabled": "On/off switch",
+      "desktop.aiWindow.library.servers.off": "Off",
+      "desktop.aiWindow.library.servers.valuesMissingInLibrary": "A variable or header has no value, so no agent takes the server. Edit the server to give the value.",
+      "desktop.aiWindow.library.servers.switch": "Turn {name} on or off",
+      "desktop.aiWindow.library.servers.addPasted": "Add ({count})",
+      "desktop.aiWindow.library.servers.filled": "Filled in from the pasted configuration. Check the fields, then save.",
+      "desktop.aiWindow.library.servers.giveBlocked": "Not put into {agents}: they cannot take it. Their switches on the server's row say why.",
+      "desktop.aiWindow.library.servers.pasteHelp": "Paste the MCP servers of an agent's configuration, such as the mcpServers of Claude Code or Cursor, or one server's JSON. Lithe reads the servers in it; the values of their variables go only into the library.",
+      "desktop.aiWindow.library.servers.pasteLabel": "Configuration",
+      "desktop.aiWindow.library.servers.pastePlaceholder": "Paste JSON here",
+      "desktop.aiWindow.library.servers.pastedAdded": "Servers added: {count}",
+      "desktop.aiWindow.library.servers.pastedFound": "Servers read: {count}",
+      "desktop.aiWindow.library.servers.read": "Read",
+      "desktop.aiWindow.library.servers.reading": "Reading…",
+      "desktop.aiWindow.library.servers.viewForm": "Fill in",
+      "desktop.aiWindow.library.servers.viewPaste": "Paste configuration",
+      "desktop.aiWindow.library.chip.serverTransport": "{agent} can't connect to this kind of server.",
+      "desktop.aiWindow.library.chip.serverField": "{agent} doesn't keep environment variables or headers, which this server needs.",
+      "desktop.aiWindow.library.chip.serverValueMissing": "A variable or header of this server has no value. Give it before turning the server on for {agent}.",
+      "desktop.aiWindow.library.chip.serverOff": "The server is off, and {agent} can't keep a server switched off. It goes back in when you switch the server on.",
+      "desktop.aiWindow.library.chip.serverFieldsLeft": "Not written into this agent: {fields}",
+      "desktop.aiWindow.library.problem.variableName": "Variable and header names are 1–128 letters, digits, _ or -.",
+      "desktop.aiWindow.library.problem.variableTaken": "Two variables or headers have the same name.",
+      "desktop.aiWindow.library.problem.variables": "A server has at most 64 variables or headers.",
+      "desktop.aiWindow.library.problem.variableValue": "A value is at most 32 KiB, and a header's value is a single line.",
+      "desktop.aiWindow.library.problem.note": "A note is at most 1024 characters.",
+      "desktop.aiWindow.library.problem.disabledTools": "Up to 256 tool names, one per line, each 1–128 characters with no spaces at either end.",
+      "desktop.aiWindow.library.problem.pasteEmpty": "Paste a configuration first.",
+      "desktop.aiWindow.library.problem.pasteTooLarge": "The text is larger than 256 KiB.",
+      "desktop.aiWindow.library.problem.pastedNone": "Check a server to add.",
+      "desktop.aiWindow.library.problem.pastedRows": "A checked server's name breaks the rules for names or is taken. Rename it or uncheck it.",
+      "desktop.aiWindow.error.transportUnsupported": "The agent doesn't connect to MCP servers this way.",
+      "desktop.aiWindow.error.fieldUnsupported": "The agent doesn't keep environment variables or headers, which this server needs.",
+      "desktop.aiWindow.error.valueMissing": "A variable or header of the server has no value. Edit the server to give it.",
+      "desktop.aiWindow.error.serverOff": "The server is off, and this agent can't keep a server switched off.",
+      "desktop.aiWindow.error.serverExists": "The library already has a server with this name.",
+      "desktop.aiWindow.error.libraryFull": "The library is full: it holds at most 256 items of each kind.",
+      "desktop.aiWindow.error.libraryTooLarge": "The library would grow larger than Lithe can read. Remove something first.",
+      "desktop.aiWindow.library.paste.duplicateName": "{path}: an earlier server has this name.",
+      "desktop.aiWindow.library.paste.end": "The JSON ends too early, at line {line}, column {column}.",
+      "desktop.aiWindow.library.paste.invalidField": "{path}: {field} cannot be read or breaks a rule.",
+      "desktop.aiWindow.library.paste.invalidName": "{path}: the name breaks the rules for names.",
+      "desktop.aiWindow.library.paste.noCommandOrUrl": "{path}: no command or URL.",
+      "desktop.aiWindow.library.paste.noServers": "No MCP servers found in the text.",
+      "desktop.aiWindow.library.paste.other": "{path}: could not be read.",
+      "desktop.aiWindow.library.paste.root": "The text",
+      "desktop.aiWindow.library.paste.syntax": "Not valid JSON at line {line}, column {column}.",
+      "desktop.aiWindow.library.paste.tooMany": "More than 256 servers; only the first 256 were read."
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -5389,7 +6003,7 @@
       "desktop.aiWindow.library.chip.off": "未在 {agent} 中启用，点击启用。",
       "desktop.aiWindow.library.chip.on": "已在 {agent} 中启用，点击停用。",
       "desktop.aiWindow.library.chip.serverConflict": "{agent} 已有同名服务器，点击替换。",
-      "desktop.aiWindow.library.chip.serverUnsupported": "{agent} 不支持这种连接方式的服务器。",
+      "desktop.aiWindow.library.chip.serverUnsupported": "{agent} 不能使用这个服务器。",
       "desktop.aiWindow.library.chip.skillConflict": "{agent} 已有同名的自有 Skill。",
       "desktop.aiWindow.library.chip.unread": "无法读取 {agent} 的配置。",
       "desktop.aiWindow.library.chooseSkill": "选择 Skill 文件夹",
@@ -5585,7 +6199,6 @@
       "desktop.aiWindow.library.servers.namePlaceholder": "Agent 看到的名称",
       "desktop.aiWindow.library.servers.nameTaken": "资源库中有同名项",
       "desktop.aiWindow.library.servers.runsAs": "连接方式",
-      "desktop.aiWindow.library.servers.secretsNote": "资源库不保存环境变量和请求头，密钥请留在各 Agent 自己的配置中。",
       "desktop.aiWindow.library.servers.url": "URL",
       "desktop.aiWindow.library.servers.urlPlaceholder": "https://",
       "desktop.aiWindow.library.servers.valuesMissing": "缺少值",
@@ -5798,6 +6411,7 @@
       "desktop.aiWindow.usage.clearFilters": "清除筛选",
       "desktop.aiWindow.usage.clearSession": "显示全部会话",
       "desktop.aiWindow.usage.columnAgent": "Agent",
+      "desktop.aiWindow.usage.columnPrompt": "提示",
       "desktop.aiWindow.usage.columnCacheWrite": "缓存写入",
       "desktop.aiWindow.usage.columnDuration": "耗时",
       "desktop.aiWindow.usage.columnEffort": "推理强度",
@@ -5883,6 +6497,7 @@
       "desktop.aiWindow.usage.searchPlaceholder": "搜索模型、会话、目录",
       "desktop.aiWindow.usage.sessionFilter": "会话：{name}",
       "desktop.aiWindow.usage.sessionRequests": "该会话的请求",
+      "desktop.aiWindow.usage.viewCall": "在会话中查看",
       "desktop.aiWindow.usage.sessions": "会话",
       "desktop.aiWindow.usage.shapeBar": "柱状",
       "desktop.aiWindow.usage.shapeLine": "折线",
@@ -5898,7 +6513,76 @@
       "desktop.aiWindow.usage.windowDays": "{count} 天窗口",
       "desktop.aiWindow.usage.windowHours": "{count} 小时窗口",
       "desktop.aiWindow.usage.windowMinutes": "{count} 分钟窗口",
-      "desktop.aiWindow.usage.windowReset": "已重置"
+      "desktop.aiWindow.usage.windowReset": "已重置",
+      "desktop.aiWindow.library.servers.variablesEnvironment": "环境变量",
+      "desktop.aiWindow.library.servers.variablesHeaders": "请求头",
+      "desktop.aiWindow.library.servers.addVariable": "添加变量",
+      "desktop.aiWindow.library.servers.addHeader": "添加请求头",
+      "desktop.aiWindow.library.servers.variableName": "变量名",
+      "desktop.aiWindow.library.servers.headerName": "请求头名称",
+      "desktop.aiWindow.library.servers.variableValue": "值",
+      "desktop.aiWindow.library.servers.valueKept": "已保存，留空则不变",
+      "desktop.aiWindow.library.servers.removeVariable": "移除",
+      "desktop.aiWindow.library.servers.noVariables": "无",
+      "desktop.aiWindow.library.servers.note": "备注",
+      "desktop.aiWindow.library.servers.notePlaceholder": "服务器的用途（只保存在资源库里）",
+      "desktop.aiWindow.library.servers.disabledTools": "禁用的工具",
+      "desktop.aiWindow.library.servers.disabledToolsHelp": "Agent 不使用的服务器工具，每行一个名称。不能单独关闭工具的 Agent 仍会使用全部工具。",
+      "desktop.aiWindow.library.servers.disabledToolsPlaceholder": "每行一个工具名",
+      "desktop.aiWindow.library.servers.startupTimeout": "启动超时",
+      "desktop.aiWindow.library.servers.startupTimeoutHelp": "Agent 等待服务器启动的最长时间（秒）。留空则由 Agent 决定；没有这个设置的 Agent 会忽略它。",
+      "desktop.aiWindow.library.servers.callTimeout": "调用超时",
+      "desktop.aiWindow.library.servers.callTimeoutHelp": "单次调用服务器工具的最长时间（秒）。留空则由 Agent 决定；没有这个设置的 Agent 会忽略它。",
+      "desktop.aiWindow.library.servers.timeoutPlaceholder": "Agent 默认值",
+      "desktop.aiWindow.library.servers.valuesNote": "环境变量和请求头的值保存在资源库自己的文件里（只有你的账户能读），保存后不再显示；为 Agent 启用服务器时，Lithe 会把它们写进该 Agent 的配置。",
+      "desktop.aiWindow.library.servers.fieldEnabled": "开关",
+      "desktop.aiWindow.library.servers.off": "已关闭",
+      "desktop.aiWindow.library.servers.valuesMissingInLibrary": "有环境变量或请求头没有值，Agent 不能使用这个服务器。编辑服务器补上值。",
+      "desktop.aiWindow.library.servers.switch": "开启或关闭 {name}",
+      "desktop.aiWindow.library.servers.addPasted": "添加 {count} 个",
+      "desktop.aiWindow.library.servers.filled": "已按粘贴的配置填好，检查后保存。",
+      "desktop.aiWindow.library.servers.giveBlocked": "没有写入 {agents}：它们用不了这个服务器，原因见服务器行上的开关。",
+      "desktop.aiWindow.library.servers.pasteHelp": "粘贴 Agent 配置里的 MCP 服务器（例如 Claude Code、Cursor 的 mcpServers），或单个服务器的 JSON。Lithe 读出其中的服务器，变量的值只存进资源库。",
+      "desktop.aiWindow.library.servers.pasteLabel": "配置",
+      "desktop.aiWindow.library.servers.pastePlaceholder": "在这里粘贴 JSON",
+      "desktop.aiWindow.library.servers.pastedAdded": "已添加 {count} 个服务器",
+      "desktop.aiWindow.library.servers.pastedFound": "读到 {count} 个服务器",
+      "desktop.aiWindow.library.servers.read": "读取",
+      "desktop.aiWindow.library.servers.reading": "正在读取…",
+      "desktop.aiWindow.library.servers.viewForm": "填写",
+      "desktop.aiWindow.library.servers.viewPaste": "粘贴配置",
+      "desktop.aiWindow.library.chip.serverTransport": "{agent} 不支持这种连接方式的服务器。",
+      "desktop.aiWindow.library.chip.serverField": "{agent} 不保存环境变量或请求头，而这个服务器需要它们。",
+      "desktop.aiWindow.library.chip.serverValueMissing": "这个服务器有环境变量或请求头没有值，补上后才能为 {agent} 启用。",
+      "desktop.aiWindow.library.chip.serverOff": "服务器已关闭，{agent} 不能保留关闭状态的服务器；重新开启服务器时会写回。",
+      "desktop.aiWindow.library.chip.serverFieldsLeft": "这个 Agent 不保存：{fields}",
+      "desktop.aiWindow.library.problem.variableName": "变量名和请求头名称须为 1–128 个英文字母、数字、_ 或 -。",
+      "desktop.aiWindow.library.problem.variableTaken": "有两个变量或请求头同名。",
+      "desktop.aiWindow.library.problem.variables": "一个服务器最多 64 个变量或请求头。",
+      "desktop.aiWindow.library.problem.variableValue": "值最多 32 KiB，请求头的值只能有一行。",
+      "desktop.aiWindow.library.problem.note": "备注最多 1024 个字符。",
+      "desktop.aiWindow.library.problem.disabledTools": "最多 256 个工具名，每行一个，每个 1–128 个字符，首尾不能有空格。",
+      "desktop.aiWindow.library.problem.pasteEmpty": "先粘贴配置。",
+      "desktop.aiWindow.library.problem.pasteTooLarge": "文本超过 256 KiB。",
+      "desktop.aiWindow.library.problem.pastedNone": "勾选要添加的服务器。",
+      "desktop.aiWindow.library.problem.pastedRows": "勾选的服务器里有名称不合规或已被使用的，改名或取消勾选。",
+      "desktop.aiWindow.error.transportUnsupported": "这个 Agent 不支持这种连接方式的 MCP 服务器。",
+      "desktop.aiWindow.error.fieldUnsupported": "这个 Agent 不保存环境变量或请求头，而这个服务器需要它们。",
+      "desktop.aiWindow.error.valueMissing": "服务器有环境变量或请求头没有值，请编辑服务器补上。",
+      "desktop.aiWindow.error.serverOff": "服务器已关闭，这个 Agent 不能保留关闭状态的服务器。",
+      "desktop.aiWindow.error.serverExists": "资源库里已有同名服务器。",
+      "desktop.aiWindow.error.libraryFull": "资源库已满：每类最多 256 项。",
+      "desktop.aiWindow.error.libraryTooLarge": "资源库会超过 Lithe 能读取的大小，请先移除一些内容。",
+      "desktop.aiWindow.library.paste.duplicateName": "{path}：和前面的服务器重名。",
+      "desktop.aiWindow.library.paste.end": "JSON 在第 {line} 行第 {column} 列提前结束。",
+      "desktop.aiWindow.library.paste.invalidField": "{path}：{field} 读不了或不合规。",
+      "desktop.aiWindow.library.paste.invalidName": "{path}：名称不合规。",
+      "desktop.aiWindow.library.paste.noCommandOrUrl": "{path}：没有命令或 URL。",
+      "desktop.aiWindow.library.paste.noServers": "文本里没有找到 MCP 服务器。",
+      "desktop.aiWindow.library.paste.other": "{path}：读不了。",
+      "desktop.aiWindow.library.paste.root": "文本",
+      "desktop.aiWindow.library.paste.syntax": "第 {line} 行第 {column} 列不是合法的 JSON。",
+      "desktop.aiWindow.library.paste.tooMany": "服务器超过 256 个，只读了前 256 个。"
     }
   }
 }

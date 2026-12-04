@@ -39,11 +39,16 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 		group.Children(func() {
 			for i, agent := range shown {
 				state := states[agent.Agent]
-				reason := ""
-				if category == categoryHooks {
-					reason = l.view.StateDetails.Hooks[name][agent.Agent].Reason
+				var tip string
+				var usable bool
+				switch category {
+				case categoryServers:
+					tip, usable = w.serverChipTip(agent, state, l.view.StateDetails.MCPServers[name][agent.Agent])
+				case categoryHooks:
+					tip, usable = w.chipTip(category, agent, state, l.view.StateDetails.Hooks[name][agent.Agent].Reason)
+				default:
+					tip, usable = w.chipTip(category, agent, state, "")
 				}
-				tip, usable := w.chipTip(category, agent, state, reason)
 				chip := w.chip(stack.KeyInt(i), agent.Agent, state, tip, !usable || l.busy(item))
 				chips = append(chips, chip)
 				if chip.Clicked() {
