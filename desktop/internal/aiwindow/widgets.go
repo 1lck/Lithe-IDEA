@@ -312,166 +312,197 @@ func (w *window) errorBanner(c ui.C, code string, retry func()) {
 }
 
 // failureText says in words why a call failed, from its code.
-func (w *window) failureText(code string) string {
+func (w *window) failureText(code string) string { return failureTextIn(w.lang, code) }
+
+// failureTextIn is failureText in lang, for the notes the model shows.
+func failureTextIn(lang i18n.Language, code string) string {
 	switch code {
 	case "timeout":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.timeout")
+		return i18n.Shared(lang, "desktop.aiWindow.error.timeout")
 	case "changed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.exportChanged")
+		return i18n.Shared(lang, "desktop.aiWindow.error.exportChanged")
 	case "agentLibrary.revisionChanged":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.revisionChanged")
+		return i18n.Shared(lang, "desktop.aiWindow.error.revisionChanged")
 	case "agentLibrary.notGranted":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.notGranted")
+		return i18n.Shared(lang, "desktop.aiWindow.error.notGranted")
 	case "agentLibrary.notEditable":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.notEditable")
+		return i18n.Shared(lang, "desktop.aiWindow.error.notEditable")
 	case "agentLibrary.unsupportedEvent":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.unsupportedEvent")
+		return i18n.Shared(lang, "desktop.aiWindow.error.unsupportedEvent")
 	case "agentLibrary.hooksNotDeclared":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.hooksNotDeclared")
+		return i18n.Shared(lang, "desktop.aiWindow.error.hooksNotDeclared")
 	case "agentLibrary.unsupportedMatcher":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.unsupportedMatcher")
+		return i18n.Shared(lang, "desktop.aiWindow.error.unsupportedMatcher")
 	case "agentLibrary.invalidLibrary":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidLibrary")
+		return i18n.Shared(lang, "desktop.aiWindow.error.invalidLibrary")
 	case "agentLibrary.instructionsOff":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.instructionsOff")
+		return i18n.Shared(lang, "desktop.aiWindow.error.instructionsOff")
 	case "agentLibrary.noInstructions":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.noInstructions")
+		return i18n.Shared(lang, "desktop.aiWindow.error.noInstructions")
 	case "agentLibrary.notSkill":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.notSkill")
+		return i18n.Shared(lang, "desktop.aiWindow.error.notSkill")
 	case "agentLibrary.notInAgent":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.notInAgent")
+		return i18n.Shared(lang, "desktop.aiWindow.error.notInAgent")
 	case "agentLibrary.agentSkillExists":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.agentSkillExists")
+		return i18n.Shared(lang, "desktop.aiWindow.error.agentSkillExists")
 	case "agentLibrary.noTarget":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.noTarget")
+		return i18n.Shared(lang, "desktop.aiWindow.error.noTarget")
 	case "agentLibrary.linkFailed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.linkFailed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.linkFailed")
 	case "agentLibrary.notLibraryLink":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.notLibraryLink")
+		return i18n.Shared(lang, "desktop.aiWindow.error.notLibraryLink")
 	case "agentLibrary.unknownItem":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.unknownItem")
+		return i18n.Shared(lang, "desktop.aiWindow.error.unknownItem")
 	case "agentLibrary.otherInstructions":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.otherInstructions")
+		return i18n.Shared(lang, "desktop.aiWindow.error.otherInstructions")
 	case "agentLibrary.setExists":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.setExists")
+		return i18n.Shared(lang, "desktop.aiWindow.error.setExists")
 	case "agentLibrary.invalidChange":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidChange")
+		return i18n.Shared(lang, "desktop.aiWindow.error.invalidChange")
 	case "agentLibrary.skillExists":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.skillExists")
+		return i18n.Shared(lang, "desktop.aiWindow.error.skillExists")
 	case "agentLibrary.notOwnSkill":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.notOwnSkill")
+		return i18n.Shared(lang, "desktop.aiWindow.error.notOwnSkill")
 	case "agentLibrary.invalidSkillName":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidSkillName")
+		return i18n.Shared(lang, "desktop.aiWindow.error.invalidSkillName")
 	case "agentLibrary.skillTooLarge":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.skillTooLarge")
+		return i18n.Shared(lang, "desktop.aiWindow.error.skillTooLarge")
 	case "agentLibrary.brokenLink":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.brokenLink")
+		return i18n.Shared(lang, "desktop.aiWindow.error.brokenLink")
 	case "agentLibrary.fileChanged":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.fileChanged")
+		return i18n.Shared(lang, "desktop.aiWindow.error.fileChanged")
 	case "agentLibrary.noSkills":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.noSkills")
+		return i18n.Shared(lang, "desktop.aiWindow.error.noSkills")
 	case "agentLibrary.editNotApplied":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.editNotApplied")
+		return i18n.Shared(lang, "desktop.aiWindow.error.editNotApplied")
 	case "agentLibrary.invalidSkillDirectory":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidSkillDirectory")
+		return i18n.Shared(lang, "desktop.aiWindow.error.invalidSkillDirectory")
 	case "agentLibrary.unreadable":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.unreadable")
+		return i18n.Shared(lang, "desktop.aiWindow.error.unreadable")
 	case "agentProviders.notDeclared":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.notDeclared")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.notDeclared")
 	case "agentProviders.invalidChange":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidChange")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidChange")
 	case "agentProviders.unsupportedOperation":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unsupportedOperation")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unsupportedOperation")
 	case "agentProviders.invalidEndpoint":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidEndpoint")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidEndpoint")
 	case "agentProviders.unknownProvider":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownProvider")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownProvider")
 	case "agentProviders.builtInProvider":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.builtInProvider")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.builtInProvider")
 	case "agentProviders.overridden":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.overridden")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.overridden")
 	case "agentProviders.providerExists":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.providerExists")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.providerExists")
 	case "agentProviders.noEnabledState":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.noEnabledState")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.noEnabledState")
 	case "agentProviders.unknownProfile":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownProfile")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownProfile")
 	case "agentProviders.unknownModel":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownModel")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownModel")
 	case "agentProviders.unknownEffort":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownEffort")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownEffort")
 	case "agentProviders.unknownSpeed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownSpeed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownSpeed")
 	case "agentProviders.unsupportedCombination":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unsupportedCombination")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unsupportedCombination")
 	case "agentProviders.readFailed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.readFailed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.readFailed")
 	case "agentProviders.invalidSnapshot":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidSnapshot")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidSnapshot")
 	case "agentProviders.editFailed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.editFailed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.editFailed")
 	case "agentProviders.invalidEdit":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidEdit")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidEdit")
 	case "agentProviders.backupFailed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.backupFailed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.backupFailed")
 	case "agentProviders.noBackup":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.noBackup")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.noBackup")
 	case "agentProviders.changedSinceApply":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.changedSinceApply")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.changedSinceApply")
 	case "agentProviders.restoreFailed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.restoreFailed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.restoreFailed")
 	case "agentProviders.invalidKey":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.invalidKey")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidKey")
 	case "agentProviders.activeProvider":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.activeProvider")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.activeProvider")
 	case "agentProviders.endpointExists":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.endpointExists")
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.endpointExists")
 	case "agentProviders.noTarget":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.noTarget")
+		return i18n.Shared(lang, "desktop.aiWindow.error.noTarget")
 	case "agentProviders.editNotApplied":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.editNotApplied")
+		return i18n.Shared(lang, "desktop.aiWindow.error.editNotApplied")
 	case "agentLibrary.invalidFilter":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.invalidFilter")
+		return i18n.Shared(lang, "desktop.aiWindow.error.invalidFilter")
 	case "agentLibrary.backendUnavailable":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.backendUnavailable")
+		return i18n.Shared(lang, "desktop.aiWindow.error.backendUnavailable")
 	case "agentLibrary.unknownAgent":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.unknownAgent")
+		return i18n.Shared(lang, "desktop.aiWindow.error.unknownAgent")
 	case "agentLibrary.userActionRequired":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.userActionRequired")
+		return i18n.Shared(lang, "desktop.aiWindow.error.userActionRequired")
 	case "agentLibrary.fileTooLarge":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.fileTooLarge")
+		return i18n.Shared(lang, "desktop.aiWindow.error.fileTooLarge")
 	case "agentLibrary.writeFailed":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.writeFailed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.writeFailed")
 	case "agentLibrary.transportUnsupported":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.transportUnsupported")
+		return i18n.Shared(lang, "desktop.aiWindow.error.transportUnsupported")
 	case "agentLibrary.fieldUnsupported":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.fieldUnsupported")
+		return i18n.Shared(lang, "desktop.aiWindow.error.fieldUnsupported")
 	case "agentLibrary.valueMissing":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.valueMissing")
+		return i18n.Shared(lang, "desktop.aiWindow.error.valueMissing")
 	case "agentLibrary.serverOff":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.serverOff")
+		return i18n.Shared(lang, "desktop.aiWindow.error.serverOff")
 	case "agentLibrary.serverExists":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.serverExists")
+		return i18n.Shared(lang, "desktop.aiWindow.error.serverExists")
 	case "agentLibrary.libraryFull":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.libraryFull")
+		return i18n.Shared(lang, "desktop.aiWindow.error.libraryFull")
 	case "agentLibrary.libraryTooLarge":
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.libraryTooLarge")
+		return i18n.Shared(lang, "desktop.aiWindow.error.libraryTooLarge")
 	case agents.CodeInvalidVersionQuery:
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.invalidVersionQuery")
+		return i18n.Shared(lang, "desktop.aiWindow.error.cli.invalidVersionQuery")
 	case agents.CodeUserActionRequired:
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.userActionRequired")
+		return i18n.Shared(lang, "desktop.aiWindow.error.cli.userActionRequired")
 	case agents.CodeUnknownAgent:
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.unknownAgent")
+		return i18n.Shared(lang, "desktop.aiWindow.error.cli.unknownAgent")
 	case agents.CodeRunNotGranted:
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.runNotGranted")
+		return i18n.Shared(lang, "desktop.aiWindow.error.cli.runNotGranted")
 	case agents.CodeBackendUnavailable:
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.backendUnavailable")
+		return i18n.Shared(lang, "desktop.aiWindow.error.cli.backendUnavailable")
 	case agents.CodeLatestVersionFailed:
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.latestVersionFailed")
+		return i18n.Shared(lang, "desktop.aiWindow.error.cli.latestVersionFailed")
 	case agents.CodeInvalidLatest:
-		return i18n.Shared(w.lang, "desktop.aiWindow.error.cli.invalidLatestVersion")
+		return i18n.Shared(lang, "desktop.aiWindow.error.cli.invalidLatestVersion")
+	case "agentPlans.unknownPlan":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.unknownPlan")
+	case "agentPlans.revisionChanged":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.revisionChanged")
+	case "agentPlans.invalidPlansFile":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.invalidPlansFile")
+	case "agentPlans.invalidName":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.invalidName")
+	case "agentPlans.secretLikeName":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.secretLikeName")
+	case "agentPlans.nameExists":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.nameExists")
+	case "agentPlans.tooManyPlans":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.tooManyPlans")
+	case "agentPlans.planTooLarge":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.planTooLarge")
+	case "agentPlans.nothingToCapture":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.nothingToCapture")
+	case "agentPlans.stateChanged":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.stateChanged")
+	case "agentPlans.ownItem":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.ownItem")
+	case "agentPlans.secretLike":
+		return i18n.Shared(lang, "desktop.aiWindow.error.plans.secretLike")
+	case "agentLibrary.readFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.readFailed")
+	case "agentLibrary.applyFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.applyFailed")
 	}
-	return i18n.SharedFormat(w.lang, "desktop.aiWindow.error.failed", map[string]string{"code": code})
+	return i18n.SharedFormat(lang, "desktop.aiWindow.error.failed", map[string]string{"code": code})
 }
 
 // sectionHead is the line over a list: its title, a note after it and, at its end, what trailing

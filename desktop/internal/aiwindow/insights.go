@@ -57,6 +57,9 @@ func (m *Model) loadAgentsPage(again bool) {
 	if again || (!m.providers.loaded && !m.providers.loading) {
 		m.readProviders()
 	}
+	if again || (!m.plans.loaded && !m.plans.loading) {
+		m.loadPlans()
+	}
 	if again {
 		m.rereadCLIs()
 	} else {

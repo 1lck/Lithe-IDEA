@@ -704,6 +704,9 @@ func (w *window) overlays(c ui.C) {
 		w.providersOverlays(c)
 		if w.model.page == PageAgents {
 			w.cliOverlays(c)
+			if w.model.plans.apply.open {
+				w.planApplyDialog(c.Part("planApply"))
+			}
 		}
 	}
 }

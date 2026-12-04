@@ -530,6 +530,7 @@ func (m *Model) changeExpecting(operation string, items []string, work func(cont
 			}
 			m.loadLibrary()
 			m.rereadProviders()
+			m.rereadPlans()
 		})
 	})
 }
