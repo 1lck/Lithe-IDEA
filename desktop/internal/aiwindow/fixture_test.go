@@ -119,6 +119,15 @@ func testCalls() []agents.CallRow {
 				CacheHitRate: &hit,
 				Speed:        &agents.CallSpeed{Kind: "measured", TokensPerSecond: float64(output) / (float64(duration-first) / 1000)},
 			}
+			// Each request names its lines in the session file as Core's cache read it, and the prompt
+			// that began its turn, which every request of the session but the last shares; the
+			// session without a folder has no prompt its plugin reports.
+			row.ReadBytes, row.Generation = 64_000, int64(9100+i)
+			row.Call.Range = agents.ByteRange{Start: uint64(20_000 - n*4_000), End: uint64(23_000 - n*4_000)}
+			if session.Cwd != "" {
+				prompt := agents.ByteRange{Start: 4_000, End: 4_600}
+				row.Call.PromptRange, row.PromptPreview = &prompt, session.Title
+			}
 			if i == 2 && n == 1 {
 				row.Call.ErrorCategory = "rateLimited"
 				row.Call.Tokens.Output = nil

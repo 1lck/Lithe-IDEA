@@ -391,7 +391,7 @@ func TestSessionsRequestsShowTheSessionOverAllTime(t *testing.T) {
 	if m.page != PageUsage || m.usage.tab != usageRequests || m.usage.period != periodAll {
 		t.Fatalf("page %d, tab %d, period %d", m.page, m.usage.tab, m.usage.period)
 	}
-	if want := []agents.CallsQuery{{Agents: []string{alphaKey}, SessionID: "a-2", Limit: requestsPage}}; !reflect.DeepEqual(source.callsQueries, want) {
+	if want := []agents.CallsQuery{{Agents: []string{alphaKey}, SessionID: "a-2", Limit: requestsPage, Previews: true}}; !reflect.DeepEqual(source.callsQueries, want) {
 		t.Fatalf("calls queries = %+v, want %+v", source.callsQueries, want)
 	}
 	stats := source.statsQueries[len(source.statsQueries)-1]
@@ -585,7 +585,7 @@ func TestUsageRequestsPageAndFilter(t *testing.T) {
 
 	m.showUsageTab(usageRequests)
 	settle(t, m)
-	if want := []agents.CallsQuery{{SinceMs: from, Limit: requestsPage}}; !reflect.DeepEqual(source.callsQueries, want) {
+	if want := []agents.CallsQuery{{SinceMs: from, Limit: requestsPage, Previews: true}}; !reflect.DeepEqual(source.callsQueries, want) {
 		t.Fatalf("calls queries = %+v, want %+v", source.callsQueries, want)
 	}
 	r := m.usage.requests

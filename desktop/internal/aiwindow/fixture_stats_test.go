@@ -287,6 +287,10 @@ func (f *fakeSource) Calls(_ context.Context, query agents.CallsQuery) (agents.C
 		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) {
 			continue
 		}
+		// Core reads a prompt's start only when the query asks for it.
+		if !query.Previews {
+			row.PromptPreview = ""
+		}
 		rows = append(rows, row)
 	}
 	list := agents.CallList{Total: uint64(len(rows)), Calls: []agents.CallRow{}}
