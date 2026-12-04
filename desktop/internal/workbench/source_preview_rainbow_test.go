@@ -37,9 +37,6 @@ func rainbowPreviewFixture(t *testing.T) (*harness, *document, *sourcePreview) {
 		return h.app.project != nil && h.app.project.docs.byPath(path) != nil
 	})
 	d := h.app.project.docs.byPath(path)
-	h.await("document rainbow colors installed", func() bool {
-		return viewTextInForeground(d.view, 0xDD7831) == "valuevaluevalue"
-	})
 	sp := &h.app.problems.preview
 	sp.path, sp.line = path, 1
 	h.app.bindSourcePreview(h.app.project, sp, d)
@@ -47,8 +44,20 @@ func rainbowPreviewFixture(t *testing.T) (*harness, *document, *sourcePreview) {
 	return h, d, sp
 }
 
+func awaitPreviewVariableColors(h *harness, d *document, sp *sourcePreview) {
+	h.t.Helper()
+	h.await("rainbow variable colors in the document and preview", func() bool {
+		documentText := viewTextInForeground(d.view, 0xDD7831)
+		previewText := viewTextInForeground(sp.view, 0xDD7831)
+		// These direct paints requested both viewports. Submit them as the two production views do.
+		h.app.syncViewportColorDecorations(h.app.project, d)
+		return documentText == "valuevaluevalue" && previewText == documentText
+	})
+}
+
 func TestEditableSourcePreviewKeepsRainbowColorsThroughEditsAndDisable(t *testing.T) {
 	h, d, sp := rainbowPreviewFixture(t)
+	awaitPreviewVariableColors(h, d, sp)
 	assertColors := func() {
 		t.Helper()
 		if got := viewTextInForeground(sp.view, 0xDD7831); got != "valuevaluevalue" {
@@ -126,6 +135,7 @@ func TestSourcePreviewUsesEditorIndentGuidePresentation(t *testing.T) {
 
 func TestSourcePreviewDropsUnsupportedBracketIndexBeforeProviderAnswer(t *testing.T) {
 	h, d, sp := rainbowPreviewFixture(t)
+	awaitPreviewVariableColors(h, d, sp)
 	text := sp.view.TextSnapshot()
 	source, _ := text.Substring(0, text.Len())
 	opener := strings.Index(source, "() {")
