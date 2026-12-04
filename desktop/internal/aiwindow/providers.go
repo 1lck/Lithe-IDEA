@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -41,6 +42,16 @@ type providersModel struct {
 	// wanted is what a change of a provider's switch still running asks for, by item (see
 	// providerItem): the switch shows it until the change ends.
 	wanted map[string]bool
+	// query is the text of the search field. The page keeps the providers whose name, ID, address,
+	// model or agent say every word of it; the snapshot it read stays as it is, and nothing is read
+	// again.
+	query string
+	// offOpen says, by the agent's key, that the fold of its disabled providers is open.
+	offOpen map[string]bool
+	// ticked holds the providers the user ticked to remove together. A provider that is ticked but
+	// is not on the page now (a fold closed over it, a search that left it out) is kept here and
+	// never counts, see tickedProviders.
+	ticked map[providerRef]bool
 
 	edit providerDialog
 	pick valueDialog
@@ -125,6 +136,7 @@ func (m *Model) readProviders() {
 		p.finish(err)
 		if err == nil {
 			p.view = view
+			p.prunePicked()
 		}
 		for agent, title := range p.toasts {
 			body := ""
@@ -243,20 +255,33 @@ func (m *Model) restoreConfiguration(agent string, discardLaterChanges bool) {
 // the library when it was read: its agents carry the same backup, and a restore changes what they
 // hold. A failure shows its code over the page; done runs on success, on the window thread.
 func (p *providersModel) run(m *Model, item, operation string, change func(context.Context, Source) error, done func()) {
+	p.runMany(m, []string{item}, operation, change, done)
+}
+
+// runMany is run for one change made of several, which mark each of items busy until it ends. change
+// makes them one after the other and stops at the first that fails, so the read that follows shows
+// where it stopped.
+func (p *providersModel) runMany(m *Model, items []string, operation string, change func(context.Context, Source) error, done func()) {
 	if p.pending == nil {
 		p.pending = map[string]int{}
 	}
-	p.pending[item]++
+	for _, item := range items {
+		p.pending[item]++
+	}
 	p.notice = ""
 	parent, source := m.ctx, m.opts.Source
+	// Each change of the batch has the time one call has.
+	timeout := callTimeout * time.Duration(max(len(items), 1))
 	m.spawn(func() {
-		ctx, cancel := context.WithTimeout(parent, callTimeout)
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		err := change(ctx, source)
 		cancel()
 		m.post(func() {
-			if p.pending[item]--; p.pending[item] <= 0 {
-				delete(p.pending, item)
-				delete(p.wanted, item)
+			for _, item := range items {
+				if p.pending[item]--; p.pending[item] <= 0 {
+					delete(p.pending, item)
+					delete(p.wanted, item)
+				}
 			}
 			if err != nil {
 				m.failed(operation, err)

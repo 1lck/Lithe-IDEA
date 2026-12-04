@@ -44,7 +44,7 @@ func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 		}
 		w.cliDetails(c, agent)
 		if ok && owner.Account != nil && owner.Account.Label != "" {
-			w.detailLine(c.Part("account"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.account"), func() { w.detailText(c, owner.Account.Label) })
+			w.detailLine(c.Part("account"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.account"), func() { w.detailText(c, w.model.accountText(owner.Account.Label)) })
 		}
 		if ok {
 			w.detailValues(c.Part("values"), owner)

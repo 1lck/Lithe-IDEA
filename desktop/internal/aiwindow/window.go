@@ -663,7 +663,7 @@ func (w *window) content(c ui.C) {
 	}
 	// The Library page keeps room under its last row for the bar that saves its instructions.
 	bottom := float32(40)
-	if w.model.page == PageLibrary {
+	if w.model.page == PageLibrary || (w.model.page == PageProviders && len(w.model.providers.ticked) > 0) {
 		bottom = 80
 	}
 	ui.Scroll(c.KeyInt(key)).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
@@ -684,9 +684,12 @@ func (w *window) content(c ui.C) {
 			})
 		})
 	})
-	if w.model.page == PageLibrary {
+	switch w.model.page {
+	case PageLibrary:
 		w.libraryBar(c)
 		w.libraryPickBar(c)
+	case PageProviders:
+		w.providersPickBar(c)
 	}
 }
 

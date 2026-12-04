@@ -48,6 +48,10 @@ type Model struct {
 	agentsUI agentsUI
 	// cli is what the page knows of the agents' CLIs: their versions, updates and installation.
 	cli cliModel
+	// maskAccounts says an account is shown with only its first and last characters. The switch
+	// is on the Providers page; the preference is the window's, kept in layoutFile, and every page
+	// that shows an account follows it.
+	maskAccounts bool
 
 	// toaster holds the short notes that say a change was written, at the bottom of the window.
 	toaster ui.Toaster

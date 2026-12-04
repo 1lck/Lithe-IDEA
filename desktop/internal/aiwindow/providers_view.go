@@ -12,21 +12,32 @@ import (
 )
 
 // The heights of the Providers page's rows: a current value's, a provider's at least, a model's
-// under a provider and a profile's.
+// under a provider, a profile's and the fold's of the disabled providers.
 const (
-	valueRowHeight    = 40
-	providerRowHeight = 58
-	modelRowHeight    = 36
-	profileRowHeight  = 34
+	valueRowHeight    = 36
+	providerRowHeight = 52
+	modelRowHeight    = 34
+	profileRowHeight  = 30
+	foldRowHeight     = 32
+	// providerNameInset is how far from a card's edge a provider's name starts: the row's padding, the
+	// box, the icon and the gaps between them. A model under it starts there too.
+	providerNameInset = 12 + pickSlot + 10 + 28 + 10
+	// modelInset is how far a model starts under a request group, whose name is closer to the edge.
+	modelInset = 56
 	// valueLabelWidth is the width of the names of the current values, so that the values line up.
 	valueLabelWidth = 72
+	// providerPickInset is how far from the list's edge the box that ticks a provider starts: a
+	// card's border and a row's padding, so the box of the list's head sits over the rows' boxes.
+	providerPickInset = 13
 )
 
 // providersPage shows, one agent after the other, the model, the provider and the profile its
-// CLI uses and where each comes from, the providers it configures with the requests of the last
-// 30 days that went to each, and its profiles; the requests that went to a provider no agent
-// configures follow. Each change the plugin declares is a button; Core checks it, writes the
-// agent's file and the page reads it back.
+// CLI uses and where each comes from, the allowance it last reported, the providers it configures
+// with the requests of the last 30 days that went to each, and its profiles; the requests that went
+// to a provider no agent configures follow. A field at the head narrows the providers, a switch
+// masks the accounts, and a box on each provider ticks it to remove several at once. Each change
+// the plugin declares is a button; Core checks it, writes the agent's file and the page reads it
+// back.
 func (w *window) providersPage(c ui.C) {
 	m := w.model
 	p := &m.providers
@@ -46,20 +57,39 @@ func (w *window) providersPage(c ui.C) {
 	if len(p.view.Agents) == 0 {
 		w.empty(c.Part("none"), i18n.Shared(w.lang, "desktop.aiWindow.providers.none"),
 			i18n.Shared(w.lang, "desktop.aiWindow.providers.noneText"), nil)
+	} else {
+		w.providersToolbar(c.Part("toolbar"))
+		if pickable := m.pickableProviders(); len(pickable) > 0 {
+			w.providersPickHead(c.Part("pick"), pickable)
+		}
 	}
-	for _, agent := range p.view.Agents {
-		ui.Column(c.Key(agent.Agent)).FillWidth().Gap(8).Children(func() { w.providersAgent(c, agent) })
+	lists := m.providerLists()
+	searching := strings.TrimSpace(p.query) != ""
+	if searching && len(lists) == 0 && len(m.unmatchedMatching()) == 0 {
+		w.empty(c.Part("noMatch"), i18n.Shared(w.lang, "desktop.aiWindow.providers.noMatch"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.noMatchText", map[string]string{"query": strings.TrimSpace(p.query)}), nil)
+	}
+	for _, list := range lists {
+		ui.Column(c.Key(list.agent.Agent)).FillWidth().Gap(8).Children(func() { w.providersAgent(c, list, searching) })
 	}
 	w.unmatchedProviders(c.Part("unmatched"))
-	w.undeclaredAgents(c)
+	if !searching {
+		w.undeclaredAgents(c)
+	}
 }
 
-// providersAgent is one agent's part of the Providers page: its head, then what its plugin
-// reported, or why there is nothing.
-func (w *window) providersAgent(c ui.C, agent agents.ProvidersAgent) {
+// providersAgent is one agent's part of the Providers page: its head, the allowance it reported,
+// then what its plugin reported, or why there is nothing. While a search narrows the page it holds
+// only the providers that match.
+func (w *window) providersAgent(c ui.C, list providerList, searching bool) {
 	m := w.model
+	agent := list.agent
 	ready := agent.MayConfigure && agent.ReadError == ""
-	w.providersHead(c.Part("head"), agent, ready)
+	snapshot, limited := m.providers.allowanceOf(agent.Agent)
+	w.providersHead(c.Part("head"), agent, ready, snapshot, limited)
+	if limited {
+		w.allowanceStrip(c.Part("allowance"), snapshot)
+	}
 	switch {
 	case !agent.MayConfigure:
 		w.empty(c.Part("notGranted"), i18n.Shared(w.lang, "desktop.aiWindow.providers.notGranted"),
@@ -67,14 +97,31 @@ func (w *window) providersAgent(c ui.C, agent agents.ProvidersAgent) {
 	case agent.ReadError != "":
 		w.errorBanner(c.Part("readError"), agent.ReadError, m.readProviders)
 	default:
-		w.card(c.Part("current")).Children(func() {
-			if w.backupLine(c.Part("backup"), agent.Agent, m.backupOf(agent.Agent), 14) {
-				w.rule(c.Part("r0"))
-			}
-			w.currentValues(c, agent)
-		})
-		w.providerList(c, agent)
+		if !searching {
+			w.card(c.Part("current")).Children(func() {
+				if w.backupLine(c.Part("backup"), agent.Agent, m.backupOf(agent.Agent), 14) {
+					w.rule(c.Part("r0"))
+				}
+				w.currentValues(c, agent)
+			})
+		}
+		w.providerList(c, list, searching)
 	}
+}
+
+// allowanceStrip is the allowance an agent last reported, under its head: each of its windows as the
+// Usage page's allowance card draws it, side by side in a card of their own.
+func (w *window) allowanceStrip(c ui.C, snapshot agents.RateSnapshot) {
+	now := w.model.now()
+	w.card(c).Children(func() {
+		ui.Row(c).FillWidth().PadSides(10, 14, 10, 14).Gap(22).Items(ui.Start).Children(func() {
+			for i, window := range snapshot.Windows {
+				ui.Column(c.KeyInt(i)).Grow(1).Basis(0).MinWidth(0).MaxWidth(320).Children(func() {
+					w.limitWindow(c, window, now)
+				})
+			}
+		})
+	})
 }
 
 // backupLine says Lithe changed the files of the agent of key, as backup says Core keeps them: the
@@ -106,20 +153,30 @@ func (w *window) backupLine(c ui.C, key string, backup *agents.ConfigBackup, pad
 	return true
 }
 
-// providersHead is the line over an agent: its icon and name, its CLI version, the account it
-// is signed in with and, when its plugin can add one, the button that adds a provider.
-func (w *window) providersHead(c ui.C, agent agents.ProvidersAgent, ready bool) {
+// providersHead is the line over an agent: its icon and name, its CLI version, the plan of the
+// allowance it reported, the account it is signed in with (masked while the user's switch is on)
+// and, when its plugin can add one, the button that adds a provider.
+func (w *window) providersHead(c ui.C, agent agents.ProvidersAgent, ready bool, snapshot agents.RateSnapshot, limited bool) {
 	p := &w.pal
-	ui.Row(c).FillWidth().Height(34).Shrink(0).PadTop(8).Gap(8).Items(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(32).Shrink(0).PadTop(6).Gap(8).Items(ui.Center).Children(func() {
 		w.agentIcon(c, agent.Agent, 16)
 		ui.Text(c, w.model.agentName(agent.Agent)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 		if agent.CLIVersion != "" {
 			w.codeTag(c.Part("cli"), agent.CLIVersion, tagFaint)
 		}
+		if limited {
+			if snapshot.Plan != "" {
+				w.tag(c.Part("plan"), snapshot.Plan, tagAccent)
+			}
+			if snapshot.AtMs > 0 {
+				w.infoButton(c.Part("allowanceInfo"), i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo",
+					map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
+			}
+		}
 		if agent.Account != nil && agent.Account.Label != "" {
 			ui.Row(c.Part("account")).Gap(4).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
 				ui.Icon(c, icons.User).Size(12, 12).Color(p.faint).Shrink(0)
-				ui.Text(c, agent.Account.Label).FontSize(11.5).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(c, w.model.accountText(agent.Account.Label)).FontSize(11.5).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
 			})
 		}
 		ui.Spacer(c)
@@ -245,12 +302,14 @@ func (w *window) profileRow(c ui.C, profile agents.ProviderProfile, current bool
 	})
 }
 
-// providerList is the agent's providers, each with the requests that went to it.
-func (w *window) providerList(c ui.C, agent agents.ProvidersAgent) {
-	if agent.KeptByLithe() {
+// providerList is the agent's providers, each with the requests that went to it, in one card of
+// narrow rows. The disabled ones are under a fold at its foot, closed until the user opens it.
+func (w *window) providerList(c ui.C, list providerList, searching bool) {
+	agent := list.agent
+	if agent.KeptByLithe() && !searching {
 		w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.keptByLithe"))
 	}
-	if len(agent.Providers) == 0 {
+	if len(list.shown) == 0 && len(list.folded) == 0 {
 		w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.noProviders"))
 		return
 	}
@@ -259,20 +318,81 @@ func (w *window) providerList(c ui.C, agent agents.ProvidersAgent) {
 		current = agent.Provider.ID
 	}
 	w.card(c.Part("providers")).Children(func() {
-		for i, provider := range agent.Providers {
-			if i > 0 {
-				w.rule(c.KeyInt(i))
+		first := true
+		row := func(provider agents.ModelProvider) {
+			if !first {
+				w.rule(c.Key("r:" + provider.ID))
 			}
+			first = false
 			ui.Column(c.Key(provider.ID)).FillWidth().Children(func() {
 				w.providerRow(c, agent, provider, provider.ID == current)
 			})
 		}
+		for _, provider := range list.shown {
+			row(provider)
+		}
+		if len(list.folded) == 0 {
+			return
+		}
+		if !first {
+			w.rule(c.Part("foldRule"))
+		}
+		w.offFold(c.Part("fold"), agent.Agent, len(list.folded), list.open)
+		if list.open {
+			for _, provider := range list.folded {
+				row(provider)
+			}
+		}
 	})
 }
 
-// providerRow is a provider of the agent: its name and state, its endpoint, protocol, key variable
-// and header names, the file it is in, the requests of the last 30 days that went to it and the
-// changes the plugin declares for it. A provider built into the CLI is never changed.
+// offFold is the fold of an agent's disabled providers at the foot of its card: how many there
+// are, and an arrow that points right while they are folded.
+func (w *window) offFold(c ui.C, agent string, n int, open bool) {
+	p := &w.pal
+	label := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.offCount", map[string]string{"count": count(uint64(n))})
+	chevron := icons.ChevronRight
+	if open {
+		chevron = icons.ChevronDown
+	}
+	toggle := ui.ButtonBase(c, label).FillWidth().Height(foldRowHeight).Shrink(0).PadX(14).Gap(8).Items(ui.Center).Justify(ui.Start).
+		Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
+	toggle.Children(func() {
+		ui.Icon(c, chevron).Size(13, 13).Color(p.faint).Shrink(0)
+		ui.Text(c, label).FontSize(12).Color(p.muted).Shrink(0)
+	})
+	if toggle.Clicked() {
+		c.After(func() { w.model.providers.toggleOff(agent) })
+	}
+}
+
+// providerPick is the box at the start of a provider's row that ticks it. A provider that cannot be
+// removed together with others has the box dimmed, with why in its tooltip: its plugin does not
+// declare removing providers, the CLI has it built in, or the agent uses it now.
+func (w *window) providerPick(c ui.C, agent agents.ProvidersAgent, provider agents.ModelProvider) {
+	m := w.model
+	p := &m.providers
+	pickable := p.pickable(agent, provider)
+	on := p.isTicked(agent.Agent, provider.ID)
+	label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.pick.row", map[string]string{"name": providerLabel(provider)})
+	slot := ui.Row(c.Part("pick")).Size(pickSlot, pickSlot).Shrink(0).Center()
+	if block := unremovable(agent, provider); block != noBlock {
+		tip := blockText(w.lang, block)
+		slot = slot.Hit(ui.ID(c), tip).Tooltip(tip)
+	}
+	slot.Children(func() {
+		box := ui.Checkbox(c.Part("box"), &on, "").Label(label).Disabled(!pickable)
+		if box.Changed() {
+			key, id, want := agent.Agent, provider.ID, on
+			c.After(func() { p.tick(key, id, want) })
+		}
+	})
+}
+
+// providerRow is a provider of the agent: the box that ticks it, its name and state, its endpoint,
+// protocol, key variable and header names, the requests of the last 30 days that went to it with the
+// file it is in, and the changes the plugin declares for it. A provider built into the CLI is never
+// changed.
 func (w *window) providerRow(c ui.C, agent agents.ProvidersAgent, provider agents.ModelProvider, current bool) {
 	pal := &w.pal
 	m := w.model
@@ -282,18 +402,15 @@ func (w *window) providerRow(c ui.C, agent agents.ProvidersAgent, provider agent
 	usage, used := p.usageOf(agent.Agent, provider)
 	key := usageKey(agent.Agent, provider.ID)
 	open := used && p.open[key]
-	ui.Row(c.Part("row")).FillWidth().MinHeight(providerRowHeight).PadSides(10, 14, 10, 14).Gap(12).Items(ui.Start).Children(func() {
-		ui.Row(c).Size(30, 30).Shrink(0).Radius(8).Background(pal.pill).Items(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Icon(c, icons.Cpu).Size(15, 15).Color(pal.muted)
+	ui.Row(c.Part("row")).FillWidth().MinHeight(providerRowHeight).PadSides(7, 10, 7, 12).Gap(10).Items(ui.Center).Children(func() {
+		w.providerPick(c, agent, provider)
+		ui.Row(c).Size(28, 28).Shrink(0).Radius(7).Background(pal.pill).Items(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Icon(c, icons.Cpu).Size(14, 14).Color(pal.muted)
 		})
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				name := provider.Name
-				if name == "" {
-					name = provider.ID
-				}
-				ui.Text(c, name).FontSize(13.5).Weight(gfx.WeightSemibold).Color(pal.fg).Ellipsis().Shrink(1).MinWidth(0)
-				if name != provider.ID {
+				ui.Text(c, providerLabel(provider)).FontSize(13.5).Weight(gfx.WeightMedium).Color(pal.fg).Ellipsis().Shrink(1).MinWidth(0)
+				if provider.Name != "" && provider.Name != provider.ID {
 					ui.Text(c, provider.ID).Mono().FontSize(11).Color(pal.faint).Ellipsis().Shrink(1).MinWidth(0)
 				}
 				if current {
@@ -313,11 +430,13 @@ func (w *window) providerRow(c ui.C, agent agents.ProvidersAgent, provider agent
 			if details := w.providerDetails(provider); details != "" {
 				ui.Text(c, details).Mono().FontSize(11.5).Color(pal.muted).Ellipsis().FillWidth().Hit(ui.ID(c), details).Tooltip(details)
 			}
-			if path := providerPath(agent, provider); path != "" {
-				path = w.homePath(path)
-				ui.Text(c, path).Mono().FontSize(11).Color(pal.faint).Ellipsis().FillWidth().Hit(ui.ID(c), path).Tooltip(path)
-			}
-			w.providerUsage(c.Part("usage"), usage, used)
+			ui.Row(c.Part("meta")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				w.providerUsage(c, usage, used)
+				if path := providerPath(agent, provider); path != "" {
+					path = w.homePath(path)
+					ui.Text(c, path).Mono().FontSize(11).Color(pal.faint).Ellipsis().Shrink(3).MinWidth(0).Hit(ui.ID(c), path).Tooltip(path)
+				}
+			})
 		})
 		w.providerActions(c.Part("actions"), agent, provider, busy)
 		if used && len(usage.models) > 0 {
@@ -328,10 +447,13 @@ func (w *window) providerRow(c ui.C, agent agents.ProvidersAgent, provider agent
 			if w.iconButton(c.Part("models"), chevron, i18n.Shared(w.lang, "desktop.aiWindow.providers.showModels"), false) {
 				c.After(func() { p.toggleProvider(key) })
 			}
+		} else {
+			// The room of the button, so the switch and the buttons before it line up from row to row.
+			ui.Row(c.Part("noModels")).Size(26, 26).Shrink(0)
 		}
 	})
 	if open {
-		w.modelRows(c.Part("modelRows"), usage.models)
+		w.modelRows(c.Part("modelRows"), usage.models, providerNameInset)
 	}
 }
 
@@ -426,10 +548,11 @@ func filePath(agent agents.ProvidersAgent, id string) string {
 func (w *window) providerUsage(c ui.C, usage providerUsage, used bool) {
 	p := &w.pal
 	if !used || usage.summary.Calls == 0 {
-		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.neverUsed")).FontSize(11.5).Color(p.faint)
+		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.agents.neverUsed")).FontSize(11.5).Color(p.faint).Shrink(0)
 		return
 	}
-	ui.Text(c, w.usageLine(usage.summary)).FontSize(11.5).Color(p.fg2).Ellipsis().FillWidth()
+	line := w.usageLine(usage.summary)
+	ui.Text(c, line).FontSize(11.5).Color(p.fg2).Ellipsis().Shrink(1).MinWidth(0).Hit(ui.ID(c), line).Tooltip(line)
 }
 
 // usageLine is the requests, the tokens, the cost and the last request of a sum, on one line.
@@ -451,18 +574,18 @@ func (w *window) tokensText(tokens uint64) string {
 	return i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.tokens", map[string]string{"count": compact(tokens)})
 }
 
-// modelRows are the models of a provider's requests.
-func (w *window) modelRows(c ui.C, models []agents.Summary) {
+// modelRows are the models of a provider's requests, their names inset from the edge of the card.
+func (w *window) modelRows(c ui.C, models []agents.Summary, inset float32) {
 	ui.Column(c).FillWidth().Background(w.pal.card2).Children(func() {
 		for i, model := range models {
 			w.rule(c.KeyInt(i))
-			w.modelRow(c.Key("m:"+model.Key.Model), model)
+			w.modelRow(c.Key("m:"+model.Key.Model), model, inset)
 		}
 	})
 }
 
 // modelRow is a model under its provider.
-func (w *window) modelRow(c ui.C, model agents.Summary) {
+func (w *window) modelRow(c ui.C, model agents.Summary, inset float32) {
 	p := &w.pal
 	name := model.Key.Model
 	if name == "" {
@@ -472,7 +595,7 @@ func (w *window) modelRow(c ui.C, model agents.Summary) {
 	if model.Cost != nil && model.Cost.PricedCalls > 0 {
 		cost, priced = model.Cost.USD, true
 	}
-	ui.Row(c).FillWidth().Height(modelRowHeight).PadSides(0, 14, 0, 56).Gap(12).Items(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(modelRowHeight).PadSides(0, 14, 0, inset).Gap(12).Items(ui.Center).Children(func() {
 		ui.Text(c, name).Mono().FontSize(12).Color(p.fg2).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 		w.figures(c, model.Calls, sums(model.Tokens).total(), cost, priced, model.LastStartedAt, 12)
 	})
@@ -502,7 +625,7 @@ func (w *window) unmatchedProviders(c ui.C) {
 	if p.byProvider.err != "" {
 		w.errorBanner(c.Part("error"), p.byProvider.err, func() { w.model.loadProviders(true) })
 	}
-	unmatched := p.unmatchedUsage()
+	unmatched := w.model.unmatchedMatching()
 	if len(unmatched) == 0 {
 		return
 	}
@@ -564,7 +687,7 @@ func (w *window) unmatchedRow(c ui.C, agent string, usage providerUsage) {
 		p.toggleProvider(key)
 	}
 	if open {
-		w.modelRows(c.Part("models"), usage.models)
+		w.modelRows(c.Part("models"), usage.models, modelInset)
 	}
 }
 
