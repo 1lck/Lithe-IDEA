@@ -7468,6 +7468,13 @@
       "parameters": {
         "agent": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.library.openFolder",
+      "description": "Library page: header button that shows the folder Lithe keeps the library in",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -8439,7 +8446,8 @@
       "desktop.aiWindow.library.chip.documentNoTarget": "{agent} has no folder for these.",
       "desktop.aiWindow.library.chip.documentField": "{agent} can't limit tools or paths, which this one lists, so Lithe doesn't write it there.",
       "desktop.aiWindow.library.chip.documentFileTaken": "{agent}'s folder already has a file of this name that isn't this.",
-      "desktop.aiWindow.library.chip.documentUnsupported": "{agent} can't take this."
+      "desktop.aiWindow.library.chip.documentUnsupported": "{agent} can't take this.",
+      "desktop.aiWindow.library.openFolder": "Show Library Folder"
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -9409,7 +9417,8 @@
       "desktop.aiWindow.library.chip.documentNoTarget": "{agent} 没有存放这类内容的文件夹。",
       "desktop.aiWindow.library.chip.documentField": "{agent} 不能限制工具或路径，而这一项列出了它们，所以不会写入。",
       "desktop.aiWindow.library.chip.documentFileTaken": "{agent} 的文件夹里已有同名文件，但不是这一项。",
-      "desktop.aiWindow.library.chip.documentUnsupported": "{agent} 不能使用这一项。"
+      "desktop.aiWindow.library.chip.documentUnsupported": "{agent} 不能使用这一项。",
+      "desktop.aiWindow.library.openFolder": "显示资源库文件夹"
     }
   }
 }

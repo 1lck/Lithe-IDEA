@@ -163,6 +163,20 @@ func TestLibraryInstructionPathShowsTheFileInTheFileManager(t *testing.T) {
 	}
 }
 
+// The header's folder button shows the directory Core keeps the library in.
+func TestTheLibraryFolderButtonShowsCoresDirectory(t *testing.T) {
+	w, driver, _, log := libraryWindow(t, libraryServers)
+	hits := hitsOf(driver, i18n.Shared(i18n.English, "desktop.aiWindow.library.openFolder"))
+	if len(hits) != 1 {
+		t.Fatalf("%d folder buttons, want 1", len(hits))
+	}
+	clickHit(t, driver, hits[0])
+	settle(t, w.model)
+	if !slices.Equal(log.revealed, []string{testHome + "/.lithe/agent-library"}) {
+		t.Fatalf("revealed %v", log.revealed)
+	}
+}
+
 // A file that is not there yet shows its directory.
 func TestLibraryInstructionPathOfAMissingFileShowsItsDirectory(t *testing.T) {
 	w, driver, _, log := libraryWindow(t, libraryInstructions)

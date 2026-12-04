@@ -651,8 +651,11 @@ func (w *window) header(c ui.C) {
 			}
 		}
 		ui.Spacer(c)
-		if w.model.page == PageUsage {
+		switch w.model.page {
+		case PageUsage:
 			w.usageHeaderTools(c.Part("usage"))
+		case PageLibrary:
+			w.libraryHeaderTools(c.Part("library"))
 		}
 		label := i18n.Shared(w.lang, "desktop.aiWindow.refresh")
 		if w.iconButton(c.Part("refresh"), icons.RefreshCw, label, w.model.busy()) {

@@ -366,6 +366,9 @@ const (
 // its skills, each item's state by agent key and what Core says of it, what agents hold outside the
 // library, and each agent that declares configuration with what its files hold.
 type LibraryView struct {
+	// Directory is where Core keeps the library: library.json, its skills and the backups of its
+	// changes, the directory the host configured it with.
+	Directory          string              `json:"directory"`
 	Revision           string              `json:"revision"`
 	Library            Library             `json:"library"`
 	PortableHookEvents []PortableHookEvent `json:"portableHookEvents"`
