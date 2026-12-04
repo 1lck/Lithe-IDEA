@@ -16,7 +16,8 @@
       "desktop/internal/workbench/document_observation.go",
       "desktop/internal/workbench/local_history_visual_test.go",
       "docs/assets/local-history-2631",
-      "desktop/internal/workbench/local_history_actor_test.go"
+      "desktop/internal/workbench/local_history_actor_test.go",
+      "desktop/internal/workbench/local_history_host_write_test.go"
     ]
   },
   "windows": {
@@ -30,10 +31,11 @@
       "desktop/internal/workbench/local_history_test.go",
       "desktop/internal/workbench/local_history_snapshot_test.go",
       "desktop/internal/workbench/document_observation.go",
-      "desktop/internal/workbench/local_history_actor_test.go"
+      "desktop/internal/workbench/local_history_actor_test.go",
+      "desktop/internal/workbench/local_history_host_write_test.go"
     ]
   },
   "owner": "Local History",
-  "verification": "Viva：desktop-go.sh test ./internal/workbench/ -run 'LocalHistory|DeletingFromTheTree|ReloadFromDisk|RollbackKeeps' 用真实 Core 覆盖：本地历史窗口默认选中最新快照，用编辑器的 Diff 页（只读、并排）与当前文本对比，两侧分别以快照时间/标签与“当前版本”命名，选中旧快照后行数与增删数来自 Core；已打开文件有未保存修改时以编辑器文本为当前侧；快照与当前文本相同时显示 0 处差异与“内容相同”提示，点“隐藏”后消失；关闭窗口释放 Diff 页且不进编辑区标签；项目树删除文件夹前以一批 beforeDelete 保存其中文件；已打开文件在磁盘上被修改并重新载入后，历史同时有修改前（beforeExternalChange）与修改后的文本；回滚前以 beforeVcsRollback 保存被回滚文件的文本。每条快照记录由谁造成（Core history.record/snapshotBatch 的 actor）：TestLocalHistoryNamesWhoCausedEachSnapshot 覆盖插件 documents/save（带插件 ID，有显示名时显示名称）、自动保存、用户保存、磁盘外部修改，并检查窗口列表与 Diff 左侧的文字。截图：-tags 'vivahead lithevisual' -run TestVisualLocalHistory（浅色/深色 × 中/英）。Core：history.snapshotBatch 的 Rust 测试与 fixture snapshot-batch-v1.json。原生窗口与 Windows 实机验收待做。",
+  "verification": "Viva：desktop-go.sh test ./internal/workbench/ -run 'LocalHistory|DeletingFromTheTree|ReloadFromDisk|RollbackKeeps' 用真实 Core 覆盖：本地历史窗口默认选中最新快照，用编辑器的 Diff 页（只读、并排）与当前文本对比，两侧分别以快照时间/标签与“当前版本”命名，选中旧快照后行数与增删数来自 Core；已打开文件有未保存修改时以编辑器文本为当前侧；快照与当前文本相同时显示 0 处差异与“内容相同”提示，点“隐藏”后消失；关闭窗口释放 Diff 页且不进编辑区标签；项目树删除文件夹前以一批 beforeDelete 保存其中文件；已打开文件在磁盘上被修改并重新载入后，历史同时有修改前（beforeExternalChange）与修改后的文本；回滚前以 beforeVcsRollback 保存被回滚文件的文本。每条快照记录由谁造成（Core history.record/snapshotBatch 的 actor）：TestLocalHistoryNamesWhoCausedEachSnapshot 覆盖插件 documents/save（带插件 ID，有显示名时显示名称）、自动保存、用户保存、磁盘外部修改，并检查窗口列表与 Diff 左侧的文字。连续重新加载同一文件时，检查修改后快照的内容和写入者。外部程序写入的中间版本和随后由用户操作写入的版本各自保留。截图：-tags 'vivahead lithevisual' -run TestVisualLocalHistory（浅色/深色 × 中/英）。Core：history.snapshotBatch 的 Rust 测试与 fixture snapshot-batch-v1.json。原生窗口与 Windows 实机验收待做。",
   "notes": "#2631 前三项。Git 更新（拉取/更新项目、日志分支菜单拉取）、签出（分支、修订、共同分支）、硬重置、回滚和项目树删除前，宿主调用 Core history.snapshotBatch 为受影响文件建一批快照（同一操作一个 operationId，内容自上次快照未变的文件不重复保存）；拉取的受影响文件由 Core 按上次 fetch 的上游与合并基础计算。编辑器因磁盘修改重新载入时，先记被替换的文本再记新文本。单文件“显示本地历史”对照 IDEA 改为左右布局：左侧快照列表（原因为标题、时间与标签在下），右侧复用编辑器 Diff 页与当前文本并排对比，带上一处/下一处差异、折叠未更改行、并排/统一切换和差异计数；可恢复、删除、加标签。每条快照注明由谁造成：你（保存、恢复、批量替换、重命名、删除、Git 操作）、自动保存、插件（按插件 ID，显示插件名）、外部程序（磁盘上被修改），旧快照不显示。远程工作区不提供。未做：文件夹/项目本地历史另行设计（Core history.directoryEvents 已在 Core 中，宿主暂不接入）；未打开文件的磁盘外部修改监听（#2631 第 4 项）。"
 }

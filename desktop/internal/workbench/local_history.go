@@ -139,8 +139,25 @@ func (a *App) localHistoryJob(p *project, work func(ctx context.Context, kernel 
 		return
 	}
 	p.tree.beginWrite()
-	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
-		err := work(ctx, kernel, root, storage, policy)
+	// Core skips consecutive identical texts. Finish one event's snapshots before the next
+	// event can record its before-text. Each job gets its own timeout once it reaches disk.
+	previous := p.historyWriteDone
+	done := make(chan struct{})
+	p.historyWriteDone = done
+	a.background(p, 0, func(ctx context.Context) func(*App) {
+		defer close(done)
+		if previous != nil {
+			select {
+			case <-previous:
+			case <-ctx.Done():
+			}
+		}
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		err := ctx.Err()
+		if err == nil {
+			err = work(ctx, kernel, root, storage, policy)
+		}
 		return func(a *App) {
 			defer p.tree.endWrite()
 			if err != nil {

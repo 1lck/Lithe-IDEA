@@ -15,9 +15,9 @@ import (
 )
 
 // awaitHistoryActors waits, within ten seconds, until the snapshots Core keeps for the
-// project-relative file rel under root hold each of texts, and returns who caused the newest
-// snapshot of each text.
-func awaitHistoryActors(t *testing.T, h *harness, root, rel string, texts ...string) map[string]*core.HistoryActor {
+// project-relative file rel hold each text, and returns the newest matching actors. An empty
+// reason matches every kind of snapshot.
+func awaitHistoryActors(t *testing.T, h *harness, root, rel, reason string, texts ...string) map[string]*core.HistoryActor {
 	t.Helper()
 	kernel := h.app.kernel.(localHistoryKernel)
 	storage, ok := h.app.localHistoryDirectory(root)
@@ -32,6 +32,9 @@ func awaitHistoryActors(t *testing.T, h *harness, root, rel string, texts ...str
 		for _, entry := range entries {
 			if err != nil {
 				break
+			}
+			if reason != "" && entry.Reason != reason {
+				continue
 			}
 			var text string
 			if text, err = kernel.HistoryContent(ctx, storage, entry.ContentPath); err == nil {
@@ -48,7 +51,7 @@ func awaitHistoryActors(t *testing.T, h *harness, root, rel string, texts ...str
 			return actors
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the history of %s holds %v, want %q", rel, actors, texts)
+			t.Fatalf("the history of %s (reason %q) holds %v, want %q", rel, reason, actors, texts)
 		}
 		h.settle()
 	}
@@ -72,18 +75,18 @@ func TestLocalHistoryNamesWhoCausedEachSnapshot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	awaitHistoryActors(t, h, root, "note.txt", "PLUGN")
+	awaitHistoryActors(t, h, root, "note.txt", "saved", "PLUGN")
 	pluginEdit(t, h, root, d, "AUTOS")
 	h.app.saveDocumentMode(p, d.id, saveAuto)
-	awaitHistoryActors(t, h, root, "note.txt", "AUTOS")
+	awaitHistoryActors(t, h, root, "note.txt", "saved", "AUTOS")
 	pluginEdit(t, h, root, d, "USERS")
 	h.app.saveDocument(p, d.id)
-	awaitHistoryActors(t, h, root, "note.txt", "USERS")
+	awaitHistoryActors(t, h, root, "note.txt", "saved", "USERS")
 	if err := os.WriteFile(d.path, []byte("external"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	awaitDocumentState(t, h, func() bool { data, _ := d.view.Text(); return string(data) == "external" })
-	actors := awaitHistoryActors(t, h, root, "note.txt", "PLUGN", "AUTOS", "USERS", "external")
+	actors := awaitHistoryActors(t, h, root, "note.txt", "", "PLUGN", "AUTOS", "USERS", "external")
 	want := map[string]core.HistoryActor{
 		"PLUGN":    {Kind: core.HistoryActorPlugin, ID: plugin},
 		"AUTOS":    {Kind: core.HistoryActorAutoSave},
