@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -123,6 +124,36 @@ func (a *App) renamedLocalHistory(p *project, oldPath, newPath string, before []
 	})
 }
 
+// History writes from the workbench and Clear from settings share an order per storage folder.
+// Each value is a completion signal for the last reservation. Idle folders retain no entry.
+var localHistoryWriteTails sync.Map // storage directory -> context.Context
+
+func reserveLocalHistoryWrite(storage string) func(context.Context, func() error) error {
+	done, complete := context.WithCancel(context.Background())
+	previous, queued := localHistoryWriteTails.Swap(storage, done)
+	finish := func() {
+		complete()
+		localHistoryWriteTails.CompareAndDelete(storage, done)
+	}
+	return func(ctx context.Context, write func() error) error {
+		if queued {
+			before := previous.(context.Context)
+			select {
+			case <-before.Done():
+			case <-ctx.Done():
+				// Return promptly, but keep later requests behind the earlier write.
+				context.AfterFunc(before, finish)
+				return ctx.Err()
+			}
+		}
+		defer finish()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return write()
+	}
+}
+
 // localHistoryJob runs one local history step for the project in the background and
 // logs its failure. The step records under the user's local history settings as they are
 // when it is asked for.
@@ -141,23 +172,13 @@ func (a *App) localHistoryJob(p *project, work func(ctx context.Context, kernel 
 	p.tree.beginWrite()
 	// Core skips consecutive identical texts. Finish one event's snapshots before the next
 	// event can record its before-text. Each job gets its own timeout once it reaches disk.
-	previous := p.historyWriteDone
-	done := make(chan struct{})
-	p.historyWriteDone = done
+	run := reserveLocalHistoryWrite(storage)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		defer close(done)
-		if previous != nil {
-			select {
-			case <-previous:
-			case <-ctx.Done():
-			}
-		}
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		err := ctx.Err()
-		if err == nil {
-			err = work(ctx, kernel, root, storage, policy)
-		}
+		err := run(ctx, func() error {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return work(ctx, kernel, root, storage, policy)
+		})
 		return func(a *App) {
 			defer p.tree.endWrite()
 			if err != nil {

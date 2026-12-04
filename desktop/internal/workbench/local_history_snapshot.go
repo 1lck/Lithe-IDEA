@@ -52,7 +52,12 @@ func (a *App) prepareHistorySnapshot(p *project) historySnapshot {
 		}
 		snapshotCtx, cancel := context.WithTimeout(ctx, localHistorySnapshotTimeout)
 		defer cancel()
-		if _, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, historyByUser, policy); err != nil {
+		run := reserveLocalHistoryWrite(storage)
+		err := run(snapshotCtx, func() error {
+			_, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, historyByUser, policy)
+			return err
+		})
+		if err != nil {
 			a.backgroundFailedIn(ctx, "local_history_snapshot", err)
 		}
 	}

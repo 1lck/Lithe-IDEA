@@ -8,11 +8,66 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
+
+func TestLocalHistoryClearKeepsOnlyWritesRequestedAfterIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &project{root: t.TempDir(), ctx: t.Context()}
+		k := &testKernel{Client: core.NewClient()}
+		a := &App{project: p, kernel: k, store: store.At(t.TempDir())}
+		a.toolchainRoot.Store(&p.root)
+		release := make(chan struct{})
+		a.localHistoryJob(p, func(ctx context.Context, kernel localHistoryKernel, root, storage string, policy core.HistoryPolicy) error {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			_, err := kernel.RecordHistory(ctx, root, storage, "old.txt", "saved", "old", historyByUser, policy)
+			return err
+		})
+		source := a.localHistorySettingsSource()
+		ctx, cancel := context.WithCancel(t.Context())
+		var cancelledErr error
+		go func() { cancelledErr = source.Clear(ctx) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if !errors.Is(cancelledErr, context.Canceled) {
+			t.Errorf("cancelled clear returned %v, want context.Canceled", cancelledErr)
+		}
+		var cleared bool
+		var clearErr error
+		go func() {
+			clearErr = source.Clear(t.Context())
+			cleared = true
+		}()
+		synctest.Wait()
+		if cleared {
+			t.Error("clear returned while an earlier history write was pending")
+		}
+		a.recordLocalHistory(p, filepath.Join(p.root, "new.txt"), "manual", historyTexts{after: []byte("new")}, historyByUser)
+		close(release)
+		synctest.Wait()
+		a.drain()
+		if !cleared || clearErr != nil {
+			t.Fatalf("clear completed = %v, err = %v", cleared, clearErr)
+		}
+		storage, _ := a.localHistoryDirectory(p.root)
+		for path, want := range map[string]int{"old.txt": 0, "new.txt": 1} {
+			entries, err := k.HistoryEntries(t.Context(), p.root, storage, path)
+			if err != nil || len(entries) != want {
+				t.Errorf("after clear, %s has %d entries, want %d: %v", path, len(entries), want, err)
+			}
+		}
+	})
+}
 
 // TestLocalHistorySettingsReachCore: the stored rules keep the files they match out of what is
 // recorded, and the settings window's source has Core say which rule leaves a path out, with

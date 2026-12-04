@@ -12,7 +12,7 @@
 
 ## 决策
 
-每个项目按入队顺序执行本地历史的记录和重命名任务。一个事件的快照全部处理完，再启动下一个任务。每个任务保留发起操作的身份和设置，开始执行时单独计时。Core 继续负责快照规划和相邻内容去重。
+写入顺序按快照存储目录登记。工作台记录、重命名、Git 或删除前的批量快照，以及设置窗口的清空操作共用这个顺序。清空成功时，更早提交的快照已删除，更晚提交的写入仍能保存。取消排队中的清空会立即返回，后续写入仍要等前一笔结束。Core 继续负责快照规划和相邻内容去重。
 
 ## 考虑过的备选方案
 
@@ -24,8 +24,8 @@
 
 ## 验证
 
-`scripts/desktop/desktop-go.sh test ./internal/workbench -run '^TestLocalHistory(WritesFinishInObservationOrder|TellsAnOperationsWriteFromAnotherPrograms)$' -count=12`。第一个用例暂停第一笔写入，检查后一笔是否等待。第二个用例实际改写文件，检查两次重新加载后的文本和写入者。
+`scripts/desktop/desktop-go.sh test ./internal/workbench -run '^TestLocalHistory(WritesFinishInObservationOrder|TellsAnOperationsWriteFromAnotherPrograms|ClearKeepsOnlyWritesRequestedAfterIt)$' -count=12`。第一个用例暂停第一笔写入，检查后一笔是否等待。第二个用例实际改写文件，检查两次重新加载后的文本和写入者。第三个用例在旧写入暂停时先取消一次清空，再确认一次清空，并核对最终只保留新写入。
 
 ## 适用范围
 
-`desktop/internal/workbench/local_history.go` 的后台记录和重命名任务，以及由 `desktop/internal/workbench/document_host_writes.go` 交给它们的磁盘变化。
+`desktop/internal/workbench/` 下的 `local_history.go`、`local_history_settings.go` 和 `local_history_snapshot.go`，以及由 `document_host_writes.go` 交给本地历史的磁盘变化。

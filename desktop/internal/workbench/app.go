@@ -631,9 +631,6 @@ type project struct {
 	// to the terminals that were moved there.
 	docs   documentSet
 	search projectSearch
-	// The window thread links history jobs in submission order. Each job closes its channel
-	// after writing, so the next job can start without waiting for another window callback.
-	historyWriteDone <-chan struct{}
 	// replace is Replace in Files: its preview and its application (search_replace.go).
 	replace    projectReplace
 	history    localHistoryState
