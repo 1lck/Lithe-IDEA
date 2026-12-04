@@ -176,6 +176,7 @@ func testLibrary() agents.LibraryView {
 		{Name: "notes", Transport: "stdio", Command: "notes-mcp", Args: []string{"--read-only"}, Origin: agents.OriginUser},
 	}
 	view := agents.LibraryView{
+		Directory:          testHome + "/.lithe/agent-library",
 		Revision:           "rev-1",
 		PortableHookEvents: testPortableHookEvents(),
 		Library: agents.Library{

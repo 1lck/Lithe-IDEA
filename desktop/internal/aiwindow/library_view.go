@@ -112,6 +112,20 @@ func (w *window) libraryPage(c ui.C) {
 	}
 }
 
+// libraryHeaderTools is the button that shows the library's own folder in the system's file
+// manager: the directory Core keeps library.json, the library's skills and the backups of its
+// changes in, as its read gives it.
+func (w *window) libraryHeaderTools(c ui.C) {
+	directory := w.model.library.view.Directory
+	if directory == "" || w.model.opts.Reveal == nil {
+		return
+	}
+	label := i18n.Shared(w.lang, "desktop.aiWindow.library.openFolder")
+	if w.iconButton(c.Part("folder"), icons.FolderOpen, label, false) {
+		c.After(func() { w.model.reveal(directory) })
+	}
+}
+
 // noticeBanner says why the latest change failed, by its code, with a button that puts it away.
 func (w *window) noticeBanner(c ui.C, code string, dismiss func()) {
 	p := &w.pal
