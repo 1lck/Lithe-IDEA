@@ -465,7 +465,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at 53649830 (#262 and #263, on top of #261): #263's plugin-injected model lists,
 # effort and speed choices and model switches are used by the AI window's Agents page; #262's
 # session resume, export, sub-agents and search snippets are not used by the desktop yet.
-PINNED_CORE_REVISION="53649830a5d395076542772cd4f5db574769984e"
+# Core main at f3795c8b (#264-#268, #270-#277): #268's agents.cliVersions, the catalog's
+# checksLatestVersion and install are used by the AI window's Agents page for the newest CLI
+# version, "update all" and the installation area; the library's MCP server fields, skills,
+# hooks, categories, plans, server checks, usage insights and call locating are not used by the
+# desktop yet.
+PINNED_CORE_REVISION="f3795c8b3eeab22915200467b559ce611ddfe305"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

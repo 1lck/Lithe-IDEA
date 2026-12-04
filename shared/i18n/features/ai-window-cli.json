@@ -1,0 +1,600 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.settings.versionsHelp",
+      "description": "Information about what the newest-version check asks and where, and what stays when it is off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.versionsSwitch",
+      "description": "Switch that turns the newest-version check of the AI management window's Agents page on or off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.versionsTitle",
+      "description": "Settings page card title for the Agent CLI version check",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.checkNow",
+      "description": "Agents page: button that asks every agent's plugin for its newest CLI version now",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.checked",
+      "description": "Agents page: toast after the check for newest CLI versions finished",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.checking",
+      "description": "Agents page: shown while the CLIs and their newest versions are being read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliCheckFailed",
+      "description": "Agents page: the last check of the newest CLI version failed; the reason is in the details and the tooltip",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliCurrent",
+      "description": "Agents page: the CLI is the newest version",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliLatest",
+      "description": "Agents page: the newest version of the CLI, when it is neither older nor newer by order",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "latest": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliMissing",
+      "description": "Agents page: the agent's CLI was not found on this computer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliNewer",
+      "description": "Agents page: the installed CLI is newer than the newest release the plugin reported",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "latest": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliStale",
+      "description": "Agents page: the newest version shown comes from an earlier check",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliUnresolved",
+      "description": "Agents page: the host could not tell where the agent's CLI is",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.cliUpdate",
+      "description": "Agents page: a newer CLI version is available",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "latest": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.detail.checkFailed",
+      "description": "Agent details: label of the reason the update check failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.detail.checkedAt",
+      "description": "Agent details: when the newest version was checked",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.detail.cliPath",
+      "description": "Agent details: label of the path of the CLI the host found",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.detail.install",
+      "description": "Agent details: label of the area that installs a missing CLI",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.detail.latest",
+      "description": "Agent details: label of the newest version of the CLI",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.detail.staleTag",
+      "description": "Agent details: tag on a newest version that comes from an earlier check",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.detail.updateTag",
+      "description": "Agent details: tag on a newest version that is newer than the installed one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.install",
+      "description": "Agents page: row button for an agent whose CLI is missing; opens its details with the install area",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.install.manual",
+      "description": "Agent details: the plugin offers no way to install the CLI",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.install.missing",
+      "description": "Agent details: the CLI was not found",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.install.page",
+      "description": "Agent details: button that opens the page that explains installing the CLI",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.install.run",
+      "description": "Agent details: button that installs the CLI with its only installer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.install.runWith",
+      "description": "Agent details: button that installs the CLI with one of several installers",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "installer": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.install.title",
+      "description": "Dialog title that installs an agent's CLI",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.openLinkFailed",
+      "description": "Toast: the page could not be opened in the default browser",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.releaseNotes",
+      "description": "Agents page: opens the release notes of the newest CLI version in the browser",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.confirm",
+      "description": "Update dialog: button that updates one CLI",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.confirmAll",
+      "description": "Update dialog: button that updates several CLIs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.done",
+      "description": "Update dialog: tag of a CLI that was updated",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.error",
+      "description": "Update dialog: an update failed for a reason the host reports",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.exited",
+      "description": "Update dialog: the update command ended with a failing exit code",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.failed",
+      "description": "Update dialog: tag of a CLI whose update failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.missing",
+      "description": "Update dialog: the CLI to update was not found",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.noInput",
+      "description": "Update dialog: the commands run in the background and cannot ask questions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.notStarted",
+      "description": "Update dialog: the update command could not be started",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.pending",
+      "description": "Update dialog: tag of a CLI waiting for its turn",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.prompt",
+      "description": "Update dialog: what the confirmation does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.running",
+      "description": "Update dialog: tag of a CLI being updated",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.skipped",
+      "description": "Update dialog: tag of a CLI whose update was stopped before it started",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.stopped",
+      "description": "Update dialog: the update command was stopped",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.timedOut",
+      "description": "Update dialog: the update command ran out of time",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.titleAll",
+      "description": "Update dialog title for several CLIs",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.titleOne",
+      "description": "Update dialog title for one CLI",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.update.versions",
+      "description": "Update dialog: the installed version and the one the CLI updates to",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "from": "string",
+        "to": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.updateAll",
+      "description": "Agents page: button that updates every CLI that is behind",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.versionsChecked",
+      "description": "Agents page: when the newest CLI versions were last checked",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.versionsFailed",
+      "description": "Agents page toolbar: Core refused the request for newest CLI versions, with the reason",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.agents.versionsNever",
+      "description": "Agents page: the newest CLI versions were not checked yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.agents.versionsOff",
+      "description": "Agents page: checking the newest CLI versions on opening is turned off in Settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.cli.backendUnavailable",
+      "description": "Error: the plugin's backend that looks up a newest version is not running",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.cli.invalidLatestVersion",
+      "description": "Error: the plugin returned a newest version Core cannot use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.cli.invalidVersionQuery",
+      "description": "Error: Core refused the request for newest CLI versions as malformed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.cli.latestVersionFailed",
+      "description": "Error: the plugin could not look up the newest version",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.cli.runNotGranted",
+      "description": "Error: the agent may not run, so its newest version is not looked up",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.cli.unknownAgent",
+      "description": "Error: Core does not know the agent asked about",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.cli.userActionRequired",
+      "description": "Error: Core accepts checking now only from the user's own action",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.settings.versionsHelp": "When the Agents page of the AI management window opens, Lithe asks each agent's plugin which version of its CLI is the newest, at most once in a few hours. The plugin may ask the CLI's release source over the network. When this is off, nothing is asked on opening; the page shows the last answer, and Check for updates still asks.",
+      "desktop.agents.settings.versionsSwitch": "Check for newer Agent CLI versions",
+      "desktop.agents.settings.versionsTitle": "Agent CLI updates",
+      "desktop.aiWindow.agents.checkNow": "Check for updates",
+      "desktop.aiWindow.agents.checked": "Checked the newest CLI versions",
+      "desktop.aiWindow.agents.checking": "Checking…",
+      "desktop.aiWindow.agents.cliCheckFailed": "Update check failed",
+      "desktop.aiWindow.agents.cliCurrent": "Up to date",
+      "desktop.aiWindow.agents.cliLatest": "Latest {latest}",
+      "desktop.aiWindow.agents.cliMissing": "CLI not installed",
+      "desktop.aiWindow.agents.cliNewer": "Ahead of {latest}",
+      "desktop.aiWindow.agents.cliStale": "earlier check",
+      "desktop.aiWindow.agents.cliUnresolved": "CLI could not be located",
+      "desktop.aiWindow.agents.cliUpdate": "Update available: {latest}",
+      "desktop.aiWindow.agents.detail.checkFailed": "Update check",
+      "desktop.aiWindow.agents.detail.checkedAt": "Checked {time}",
+      "desktop.aiWindow.agents.detail.cliPath": "CLI path",
+      "desktop.aiWindow.agents.detail.install": "Install",
+      "desktop.aiWindow.agents.detail.latest": "Latest version",
+      "desktop.aiWindow.agents.detail.staleTag": "Earlier check",
+      "desktop.aiWindow.agents.detail.updateTag": "Update available",
+      "desktop.aiWindow.agents.install": "Install",
+      "desktop.aiWindow.agents.install.manual": "Lithe cannot install this CLI. Install it yourself, then choose Check for updates to look for it again.",
+      "desktop.aiWindow.agents.install.missing": "{tool} was not found on this computer.",
+      "desktop.aiWindow.agents.install.page": "Open install page",
+      "desktop.aiWindow.agents.install.run": "Install",
+      "desktop.aiWindow.agents.install.runWith": "Install with {installer}",
+      "desktop.aiWindow.agents.install.title": "Install {agent}",
+      "desktop.aiWindow.agents.openLinkFailed": "Could not open the page in the browser",
+      "desktop.aiWindow.agents.releaseNotes": "Release notes",
+      "desktop.aiWindow.agents.update.confirm": "Update",
+      "desktop.aiWindow.agents.update.confirmAll": "Update all",
+      "desktop.aiWindow.agents.update.done": "Updated",
+      "desktop.aiWindow.agents.update.error": "Update failed: {reason}",
+      "desktop.aiWindow.agents.update.exited": "The update command exited with code {code}.",
+      "desktop.aiWindow.agents.update.failed": "Failed",
+      "desktop.aiWindow.agents.update.missing": "The CLI was not found, so the update did not start.",
+      "desktop.aiWindow.agents.update.noInput": "The commands run in the background and cannot ask you questions. If one fails, update that CLI from its agent's terminal instead.",
+      "desktop.aiWindow.agents.update.notStarted": "The update command could not start: {reason}",
+      "desktop.aiWindow.agents.update.pending": "Waiting",
+      "desktop.aiWindow.agents.update.prompt": "These CLIs are updated one after another with the commands their plugins declare.",
+      "desktop.aiWindow.agents.update.running": "Updating",
+      "desktop.aiWindow.agents.update.skipped": "Skipped",
+      "desktop.aiWindow.agents.update.stopped": "The update was stopped.",
+      "desktop.aiWindow.agents.update.timedOut": "The update command took too long and was stopped.",
+      "desktop.aiWindow.agents.update.titleAll": "Update {count} CLIs",
+      "desktop.aiWindow.agents.update.titleOne": "Update {agent}",
+      "desktop.aiWindow.agents.update.versions": "{from} → {to}",
+      "desktop.aiWindow.agents.updateAll": "Update all ({count})",
+      "desktop.aiWindow.agents.versionsChecked": "Newest versions checked {time}",
+      "desktop.aiWindow.agents.versionsFailed": "Update check failed: {reason}",
+      "desktop.aiWindow.agents.versionsNever": "Newest versions not checked yet",
+      "desktop.aiWindow.agents.versionsOff": "Checking the newest versions on opening is off. Turn it on in Settings.",
+      "desktop.aiWindow.error.cli.backendUnavailable": "The plugin's backend is not running, so the newest version could not be looked up.",
+      "desktop.aiWindow.error.cli.invalidLatestVersion": "The plugin returned a version number Core cannot use.",
+      "desktop.aiWindow.error.cli.invalidVersionQuery": "The request for the newest versions was not valid.",
+      "desktop.aiWindow.error.cli.latestVersionFailed": "The plugin could not look up the newest version.",
+      "desktop.aiWindow.error.cli.runNotGranted": "This agent is not allowed to run, so its newest version is not looked up.",
+      "desktop.aiWindow.error.cli.unknownAgent": "Core does not know this agent.",
+      "desktop.aiWindow.error.cli.userActionRequired": "Checking now has to start from your own click."
+    },
+    "zh-CN": {
+      "desktop.agents.settings.versionsHelp": "打开 AI 管理窗口的 Agents 页时，Lithe 会请每个 Agent 的插件查询它的 CLI 的最新版本，几个小时内最多问一次；插件可能会通过网络访问该 CLI 的发布源。关闭后，打开页面时不再查询，页面只显示上一次的结果，点“检查更新”仍会查询。",
+      "desktop.agents.settings.versionsSwitch": "打开 Agents 页时检查 Agent CLI 的新版本",
+      "desktop.agents.settings.versionsTitle": "Agent CLI 更新检查",
+      "desktop.aiWindow.agents.checkNow": "检查更新",
+      "desktop.aiWindow.agents.checked": "已检查最新版本",
+      "desktop.aiWindow.agents.checking": "正在检查…",
+      "desktop.aiWindow.agents.cliCheckFailed": "更新检查失败",
+      "desktop.aiWindow.agents.cliCurrent": "已是最新",
+      "desktop.aiWindow.agents.cliLatest": "最新版本 {latest}",
+      "desktop.aiWindow.agents.cliMissing": "未安装 CLI",
+      "desktop.aiWindow.agents.cliNewer": "高于最新版 {latest}",
+      "desktop.aiWindow.agents.cliStale": "较早的检查结果",
+      "desktop.aiWindow.agents.cliUnresolved": "无法定位 CLI",
+      "desktop.aiWindow.agents.cliUpdate": "可更新到 {latest}",
+      "desktop.aiWindow.agents.detail.checkFailed": "更新检查",
+      "desktop.aiWindow.agents.detail.checkedAt": "检查于 {time}",
+      "desktop.aiWindow.agents.detail.cliPath": "CLI 路径",
+      "desktop.aiWindow.agents.detail.install": "安装",
+      "desktop.aiWindow.agents.detail.latest": "最新版本",
+      "desktop.aiWindow.agents.detail.staleTag": "较早检查",
+      "desktop.aiWindow.agents.detail.updateTag": "有更新",
+      "desktop.aiWindow.agents.install": "安装",
+      "desktop.aiWindow.agents.install.manual": "Lithe 无法安装此 CLI。请自行安装，然后点“检查更新”重新查找。",
+      "desktop.aiWindow.agents.install.missing": "这台电脑上没有找到 {tool}。",
+      "desktop.aiWindow.agents.install.page": "打开安装页面",
+      "desktop.aiWindow.agents.install.run": "安装",
+      "desktop.aiWindow.agents.install.runWith": "用 {installer} 安装",
+      "desktop.aiWindow.agents.install.title": "安装 {agent}",
+      "desktop.aiWindow.agents.openLinkFailed": "无法在浏览器中打开该页面",
+      "desktop.aiWindow.agents.releaseNotes": "发布说明",
+      "desktop.aiWindow.agents.update.confirm": "更新",
+      "desktop.aiWindow.agents.update.confirmAll": "全部更新",
+      "desktop.aiWindow.agents.update.done": "已更新",
+      "desktop.aiWindow.agents.update.error": "更新失败：{reason}",
+      "desktop.aiWindow.agents.update.exited": "更新命令以退出码 {code} 结束。",
+      "desktop.aiWindow.agents.update.failed": "失败",
+      "desktop.aiWindow.agents.update.missing": "找不到 CLI，更新没有开始。",
+      "desktop.aiWindow.agents.update.noInput": "命令在后台运行，无法向你提问。如果某个更新失败，请改在该 Agent 的终端里更新。",
+      "desktop.aiWindow.agents.update.notStarted": "更新命令无法启动：{reason}",
+      "desktop.aiWindow.agents.update.pending": "等待中",
+      "desktop.aiWindow.agents.update.prompt": "将用各插件声明的命令，依次更新下列 CLI。",
+      "desktop.aiWindow.agents.update.running": "更新中",
+      "desktop.aiWindow.agents.update.skipped": "已跳过",
+      "desktop.aiWindow.agents.update.stopped": "更新已被停止。",
+      "desktop.aiWindow.agents.update.timedOut": "更新命令用时过长，已被停止。",
+      "desktop.aiWindow.agents.update.titleAll": "更新 {count} 个 CLI",
+      "desktop.aiWindow.agents.update.titleOne": "更新 {agent}",
+      "desktop.aiWindow.agents.update.versions": "{from} → {to}",
+      "desktop.aiWindow.agents.updateAll": "全部更新（{count}）",
+      "desktop.aiWindow.agents.versionsChecked": "最新版本检查于 {time}",
+      "desktop.aiWindow.agents.versionsFailed": "更新检查失败：{reason}",
+      "desktop.aiWindow.agents.versionsNever": "尚未检查最新版本",
+      "desktop.aiWindow.agents.versionsOff": "打开页面时检查最新版本已关闭，可在设置中打开。",
+      "desktop.aiWindow.error.cli.backendUnavailable": "插件的后端没有运行，无法查询最新版本。",
+      "desktop.aiWindow.error.cli.invalidLatestVersion": "插件返回了 Core 无法使用的版本号。",
+      "desktop.aiWindow.error.cli.invalidVersionQuery": "查询最新版本的请求无效。",
+      "desktop.aiWindow.error.cli.latestVersionFailed": "插件查询最新版本失败。",
+      "desktop.aiWindow.error.cli.runNotGranted": "该 Agent 未被授权运行，不会查询它的最新版本。",
+      "desktop.aiWindow.error.cli.unknownAgent": "Core 不认识这个 Agent。",
+      "desktop.aiWindow.error.cli.userActionRequired": "立即检查必须由你亲自点击触发。"
+    }
+  }
+}

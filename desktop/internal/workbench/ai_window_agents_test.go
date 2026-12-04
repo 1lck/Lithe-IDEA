@@ -23,10 +23,10 @@ func configureToolAgent(tab *App) {
 	tab.applyAgentCatalog(agentCatalogResult{configured: agents.Configured{Agents: []agents.CatalogAgent{aiWindowToolAgent}}})
 }
 
-// The Agents page's terminal and update run the workbench's own commands for the agent, the ones the
-// Agent tool window's menu runs: they are logged under the same action ids, and the update asks
-// before it runs.
-func TestAIWindowAgentCommandsRunTheWorkbenchsOwn(t *testing.T) {
+// The Agents page's terminal runs the workbench's own command for the agent, the one the Agent tool
+// window's menu runs: it is logged under the same action id. The update is not one of the
+// workbench's commands any more, which needs a project tab: the window runs it itself.
+func TestAIWindowAgentTerminalRunsTheWorkbenchsOwn(t *testing.T) {
 	h, _, logs, alpha, _ := aiWindowHarness(t)
 	h.open(alpha)
 	configureToolAgent(h.app)
@@ -37,20 +37,14 @@ func TestAIWindowAgentCommandsRunTheWorkbenchsOwn(t *testing.T) {
 	if n := logs.actionCount("agents.terminal"); n != 1 {
 		t.Fatalf("agents.terminal logged %d times, want once", n)
 	}
-	h.app.updateAgentFromAIWindow(key)
-	h.settleTabs()
-	if n := logs.actionCount("agents.update"); n != 1 {
-		t.Fatalf("agents.update logged %d times, want once", n)
-	}
-	// The update waits for the user's confirmation: nothing ran yet.
-	if n := logs.actionCount("agents.update.confirm"); n != 0 {
-		t.Fatalf("agents.update.confirm logged %d times before the user confirmed", n)
+	if n := logs.actionCount("agents.update"); n != 0 {
+		t.Fatalf("agents.update logged %d times, the Agents page must not use the tab's update", n)
 	}
 }
 
-// Both commands run in a project's folder: with no project open the window says so and nothing
+// The terminal runs in a project's folder: with no project open the window says so and nothing
 // runs, and an agent the shown tab's catalog does not list is refused.
-func TestAIWindowAgentCommandsNeedAProjectAndAnAgent(t *testing.T) {
+func TestAIWindowAgentTerminalNeedsAProjectAndAnAgent(t *testing.T) {
 	h, _, logs, alpha, _ := aiWindowHarness(t)
 	configureToolAgent(h.app)
 	key := aiWindowToolAgent.Key()
@@ -60,24 +54,17 @@ func TestAIWindowAgentCommandsNeedAProjectAndAnAgent(t *testing.T) {
 	if h.app.notice != i18n.Shared(h.app.language(), "desktop.agents.noProject") {
 		t.Fatalf("notice %q, want the one that says a project is needed", h.app.notice)
 	}
-	h.app.notice = ""
-	h.app.updateAgentFromAIWindow(key)
-	h.settleTabs()
-	if h.app.notice != i18n.Shared(h.app.language(), "desktop.agents.noProject") {
-		t.Fatalf("notice %q after the update, want the one that says a project is needed", h.app.notice)
-	}
 
 	h.open(alpha)
 	configureToolAgent(h.app)
 	h.app.openAgentTerminalFromAIWindow("dev.lithe.test.agent/unknown")
-	h.app.updateAgentFromAIWindow("dev.lithe.test.agent/unknown")
 	h.settleTabs()
-	if logs.actionCount("agents.terminal")+logs.actionCount("agents.update") != 0 {
-		t.Fatal("a command ran for an agent the catalog does not list, or without a project")
+	if logs.actionCount("agents.terminal") != 0 {
+		t.Fatal("the terminal ran for an agent the catalog does not list, or without a project")
 	}
 }
 
-// The commands run in the tab the user is on, not in the tab that made the window's controller.
+// The terminal runs in the tab the user is on, not in the tab that made the window's controller.
 func TestAIWindowAgentCommandsRunInTheShownTab(t *testing.T) {
 	h, _, logs, alpha, beta := aiWindowHarness(t)
 	h.open(alpha)

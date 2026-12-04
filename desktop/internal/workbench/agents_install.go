@@ -25,20 +25,26 @@ import (
 // resolveAgentTool resolves the tool of the agent of plugin pluginID for the workspace root, ""
 // for the global layers.
 func (a *App) resolveAgentTool(ctx context.Context, root, pluginID, tool string) (pluginservice.RunExecutable, error) {
-	if a.toolchainResolve != nil {
-		return a.resolveRunTool(ctx, root, tool)
-	}
-	manifests, _, err := a.usableToolchainManifests(ctx, "toolchain_agent_discovery")
-	if err != nil {
-		return pluginservice.RunExecutable{}, err
-	}
-	options := a.toolchainOptions(ctx, root, manifests)
-	options.Lookup = agentCommandLookup(a.installedCommands(), pluginID)
-	selection, err := toolchain.Resolve(ctx, a.kernel, root, ".", tool, "", nil, manifests, options)
+	selection, err := a.resolveAgentSelection(ctx, root, pluginID, tool)
 	if err != nil {
 		return pluginservice.RunExecutable{}, err
 	}
 	return pluginservice.RunExecutable{Path: selection.Executable, Environment: applyToolchainSelection(nil, selection)}, nil
+}
+
+// resolveAgentSelection is the installation resolveAgentTool runs, with what the resolution
+// learned about it, such as its version. The AI management window reads the version from it.
+func (a *App) resolveAgentSelection(ctx context.Context, root, pluginID, tool string) (core.ToolchainSelection, error) {
+	if a.toolchainResolve != nil {
+		return a.resolveToolchainSelection(ctx, root, ".", tool, "")
+	}
+	manifests, _, err := a.usableToolchainManifests(ctx, "toolchain_agent_discovery")
+	if err != nil {
+		return core.ToolchainSelection{}, err
+	}
+	options := a.toolchainOptions(ctx, root, manifests)
+	options.Lookup = agentCommandLookup(a.installedCommands(), pluginID)
+	return toolchain.Resolve(ctx, a.kernel, root, ".", tool, "", nil, manifests, options)
 }
 
 // agentCommandLookup is discovery's command lookup for the tool of an agent of plugin pluginID:

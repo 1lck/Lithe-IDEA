@@ -33,6 +33,7 @@ func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 		if ok && owner.CLIVersion != "" {
 			w.detailLine(c.Part("cli"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.cli"), func() { w.detailMono(c, owner.CLIVersion) })
 		}
+		w.cliDetails(c, agent)
 		if ok && owner.Account != nil && owner.Account.Label != "" {
 			w.detailLine(c.Part("account"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.account"), func() { w.detailText(c, owner.Account.Label) })
 		}

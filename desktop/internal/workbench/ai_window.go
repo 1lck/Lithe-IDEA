@@ -53,9 +53,10 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		OpenTerminal: func(key string) {
 			a.post(func(a *App) { a.openAgentTerminalFromAIWindow(key) })
 		},
-		UpdateCLI: func(key string) {
-			a.post(func(a *App) { a.updateAgentFromAIWindow(key) })
-		},
+		// The CLIs need no project: the window resolves, updates and installs them itself.
+		CLIs:        aiWindowCLIs{app: a},
+		CheckLatest: func() bool { return a.agentVersionCheckOff == nil || !a.agentVersionCheckOff.Load() },
+		OpenURL:     openURL,
 		OpenMarketplace: func() {
 			a.post(func(a *App) { a.openSettingsPage(surfaceButton, settingsMarketplace) })
 		},
@@ -108,7 +109,7 @@ func (a *App) publishAIWindowAgents() {
 	list := make([]aiwindow.Agent, 0, len(catalog))
 	for _, agent := range catalog {
 		light, dark := a.agentIcons(agent.Key())
-		list = append(list, aiwindow.Agent{
+		entry := aiwindow.Agent{
 			Key:       agent.Key(),
 			PluginID:  agent.PluginID,
 			AgentID:   agent.AgentID,
@@ -124,7 +125,18 @@ func (a *App) publishAIWindowAgents() {
 			MayReadSessions: agent.MayReadSessions,
 			ReadsSessions:   agent.ReadsSessions,
 			Updatable:       agent.Update != nil,
-		})
+			// How the CLI updates, whether the plugin can name its newest version and what it
+			// offers for a CLI that is missing, as the plugin declares them; the slices are copied
+			// for the same reason.
+			ChecksLatestVersion: agent.ChecksLatestVersion,
+		}
+		if agent.Update != nil {
+			entry.UpdateArguments = append([]string(nil), agent.Update.Arguments...)
+		}
+		if agent.Install != nil {
+			entry.Install = &aiwindow.Install{Installers: append([]string(nil), agent.Install.Installers...), URL: agent.Install.URL}
+		}
+		list = append(list, entry)
 	}
 	a.aiAgents.Store(&list)
 	if a.aiWindow != nil {

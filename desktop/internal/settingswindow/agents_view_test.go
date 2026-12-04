@@ -18,6 +18,7 @@ type fakeAgentSessions struct {
 	allowed []string
 	search  []bool
 	alerts  []string
+	checks  []bool
 }
 
 func (f *fakeAgentSessions) State() AgentSessionsState {
@@ -56,6 +57,19 @@ func (f *fakeAgentSessions) SetAlertsMode(mode string) {
 	normalized := NormalizeAgentAlertsMode(mode)
 	f.alerts = append(f.alerts, normalized)
 	f.state.AlertsMode = normalized
+}
+
+func (f *fakeAgentSessions) SetVersionCheck(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checks = append(f.checks, on)
+	f.state.VersionCheck = on
+}
+
+func (f *fakeAgentSessions) versionChoices() []bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.checks)
 }
 
 func (f *fakeAgentSessions) choices() ([]string, []bool) {
@@ -107,6 +121,31 @@ func TestAgentsSwitchesApplyWhenFlipped(t *testing.T) {
 	}
 	if alerts := loader.alertChoices(); len(alerts) != 0 {
 		t.Fatalf("toggling switches unexpectedly changed alerts mode: %v", alerts)
+	}
+}
+
+// TestAgentsVersionCheckSwitchFollowsTheSetting covers the switch for the AI management window's
+// newest-version check: it shows what the workbench holds, opening the page writes nothing, and a
+// click reaches the workbench once with the flipped value.
+func TestAgentsVersionCheckSwitchFollowsTheSetting(t *testing.T) {
+	loader := &fakeAgentSessions{state: AgentSessionsState{Loaded: true, VersionCheck: true}}
+	w := newWindow(NewController(Options{Agents: loader}), Values{})
+	w.sess.page = pageAgents
+	d := openWindow(t, w)
+	label := i18n.Shared(w.marketLanguage(), "desktop.agents.settings.versionsSwitch")
+
+	if hit := d.hit(label); hit.Role != gfx.RoleSwitch || !hit.Checked {
+		t.Fatalf("%q shows %+v, want a checked switch", label, hit)
+	}
+	if got := loader.versionChoices(); len(got) != 0 {
+		t.Fatalf("opening the page wrote %v", got)
+	}
+	d.click(label)
+	d.until("the check switched off", func() bool { return !d.hit(label).Checked })
+	d.click(label)
+	d.until("the check switched on", func() bool { return d.hit(label).Checked })
+	if got, want := loader.versionChoices(), []bool{false, true}; !slices.Equal(got, want) {
+		t.Fatalf("the switch wrote %v, want %v", got, want)
 	}
 }
 
