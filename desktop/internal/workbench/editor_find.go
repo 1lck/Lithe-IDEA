@@ -51,7 +51,8 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 		return
 	}
 	d := p.selectedDocument(p.docs.group)
-	if d == nil || d.view.IsComposing() {
+	if d == nil || d.view.IsComposing() || a.refuseLarge(d) {
+		// Core finds in a text it is handed whole, which a large document is not.
 		return
 	}
 	f := &d.find
@@ -134,7 +135,7 @@ func (a *App) refreshEditorFind(p *project, d *document) {
 // replacement expansion or whole-document layout happens on the window thread.
 func (a *App) runEditorFind(p *project, d *document, replacement *string, replaceStart *int) {
 	kernel, ok := a.kernel.(editorFindKernel)
-	if !ok {
+	if !ok || d.large {
 		return
 	}
 	f := &d.find

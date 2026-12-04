@@ -274,7 +274,8 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 		return
 	}
 	rel, inside := projectRelative(p.root, path)
-	if !inside {
+	if !inside || a.refuseLarge(p.docs.byPath(path)) {
+		// A large document records no history, and comparing takes a copy of its text.
 		return
 	}
 	root := p.root

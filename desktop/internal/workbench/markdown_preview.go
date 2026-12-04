@@ -31,8 +31,8 @@ import (
 // page natively from the source (package markdown and components.MarkdownView), which shows the
 // Markdown but not the HTML. Both read the text from the editor, so the page follows edits, and
 // both follow links and load images as Core resolves them (markdown.resolveReference). A file
-// over markdownPreviewMaxBytes is not rendered: rendering and laying out grow with the file and
-// the page redoes both on each change.
+// over markdownPreviewMaxBytes is rendered a window at a time (markdown_window.go): rendering and
+// laying out grow with the source and the page redoes both on each change.
 
 const (
 	markdownPreviewMaxBytes = 1 << 20
@@ -89,6 +89,17 @@ type markdownPreviewState struct {
 	source string
 	// lineStarts are the byte offsets of the source's lines, for the scroll that follows them.
 	lineStarts []int
+	// win is the window of a file rendered a window at a time (markdown_window.go). The fields
+	// after it are the native page's: windowed says source is the window shown and not the whole
+	// text, lineBase and byteBase how many lines and bytes of the file come before it.
+	win                markdownWindowing
+	windowed           bool
+	shown              markdownWindow
+	lineBase, byteBase int
+	// pendingLine is the line of the file, from 0, the page shows at its top once it has the
+	// window that holds it, -1 for none; keepOffset is the byte of the file it keeps at its top
+	// through the next layout, -1 for none.
+	pendingLine, keepOffset int
 	// parsed is Viva's parse of source, which keeps the byte range of each block; doc is what
 	// the page draws: parsed with the HTML of its common tags converted (markdownhtml).
 	parsed   markdown.Document
@@ -114,7 +125,7 @@ type markdownPreviewState struct {
 	editorScroll float32
 	led          bool
 	followOnce   bool
-	// too says the file is too large to render.
+	// too says the window to show is too large to render: the file has a line of megabytes.
 	too bool
 	// web is the web page while the page is one; the fields above it, but for the headings, the
 	// Contents list and the editor's scroll, are the native page's.
@@ -144,7 +155,8 @@ func (a *App) markdownState(p *project, d *document) *markdownPreviewState {
 	if d.markdown != nil {
 		return d.markdown
 	}
-	s := &markdownPreviewState{revision: -1, laidRevision: -1}
+	s := &markdownPreviewState{revision: -1, laidRevision: -1, pendingLine: -1, keepOffset: -1}
+	s.win.revision = -1
 	d.markdown = s
 	s.input = ui.Handlers{
 		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
@@ -184,21 +196,38 @@ func (a *App) markdownState(p *project, d *document) *markdownPreviewState {
 	return s
 }
 
-// sync parses the document's text again when it changed since the last frame.
+// sync parses the document's text again when it changed since the last frame, or the window of
+// it to show did (windowMarkdown, which is called first).
 func (s *markdownPreviewState) sync(d *document) {
 	revision := d.view.Revision()
-	if s.revision == revision && s.path == d.path {
+	text := d.view.TextSnapshot()
+	windowed := text.Len() > markdownPreviewMaxBytes
+	var window markdownWindow
+	if windowed {
+		if !s.win.picked {
+			// The text is being read for its cuts; the page stays as it is until it has a window.
+			return
+		}
+		window = s.win.window
+	}
+	if s.revision == revision && s.path == d.path && s.windowed == windowed && s.shown == window {
 		return
 	}
+	keep := -1
 	if s.path != d.path {
 		s.scroll = 0
 		s.contents = ui.ListState{}
 		s.images = nil
 		s.path = d.path
+	} else if windowed && s.windowed && s.laidRevision == s.revision {
+		// Another window, or the same one of an edited text, keeps the place of the page's top.
+		if offset, ok := s.view.SourceAtY(s.source, s.scroll); ok {
+			keep = s.byteBase + offset
+		}
 	}
-	s.revision = revision
-	text := d.view.TextSnapshot()
-	s.too = text.Len() > markdownPreviewMaxBytes
+	s.revision, s.windowed, s.shown, s.keepOffset = revision, windowed, window, keep
+	s.lineBase, s.byteBase = window.lineBase(), window.byteBase()
+	s.too = window.to-window.from > markdownWindowMaxBytes
 	s.headings = s.headings[:0]
 	s.lineStarts = s.lineStarts[:0]
 	s.laidRevision = -1
@@ -208,7 +237,11 @@ func (s *markdownPreviewState) sync(d *document) {
 		markdownhtml.Apply(&s.doc, &s.parsed, "")
 		return
 	}
-	s.source = text.String()
+	if windowed {
+		s.source = window.source(text)
+	} else {
+		s.source = text.String()
+	}
 	s.lineStarts = append(s.lineStarts, 0)
 	for i := 0; i < len(s.source); i++ {
 		if s.source[i] == '\n' {
@@ -228,7 +261,7 @@ func (s *markdownPreviewState) sync(d *document) {
 				title.WriteString(span.Text)
 			}
 		}
-		line := float64(sort.SearchInts(s.lineStarts, b.Start+1))
+		line := float64(sort.SearchInts(s.lineStarts, b.Start+1) + s.lineBase)
 		s.headings = append(s.headings, markdownHeading{level: b.Level, text: title.String(), start: b.Start, line: line})
 	}
 }
@@ -310,6 +343,7 @@ func (a *App) markdownPage(c ui.C, p *project, d *document) {
 		})
 		return
 	}
+	a.windowMarkdown(p, d, s)
 	s.sync(d)
 	if s.too {
 		a.panelMessage(c, i18n.Shared(language, "desktop.markdown.tooLarge"), a.colors.Subtle)
@@ -334,6 +368,7 @@ func (a *App) markdownContentsButton(c ui.C, p *project, d *document) {
 	s := a.markdownState(p, d)
 	if s.web == nil && !a.markdownWebEnabled() {
 		// The page Viva draws reads its headings from the source; the strip is declared before it.
+		a.windowMarkdown(p, d, s)
 		s.sync(d)
 	}
 	if s.too || len(s.headings) == 0 {
@@ -425,6 +460,11 @@ func (s *markdownPreviewState) showLine(d *document, line int) {
 		w.entry.view.Send(markdownPageScroll{Type: "scroll", Line: w.line})
 		return
 	}
+	if s.windowed {
+		// The line may be outside the window shown: the paint that has its window goes there.
+		s.pendingLine = line
+		return
+	}
 	s.scrollTo(d, d.view.TextSnapshot().LineStart(line))
 }
 
@@ -454,6 +494,18 @@ func (a *App) paintMarkdown(dc *ui.DrawContext, d *document, s *markdownPreviewS
 				s.scroll = y
 			}
 		}
+		if at := s.keepOffset - s.byteBase; s.keepOffset >= 0 && at >= 0 && at <= len(s.source) {
+			if y, ok := s.view.YAtSource(s.source, at); ok {
+				s.scroll = y
+			}
+		}
+		s.keepOffset = -1
+	}
+	if s.pendingLine >= 0 && (!s.windowed || (s.win.picked && s.shown == s.win.window)) {
+		if y, ok := s.view.YAtSource(s.source, s.lineStart(s.pendingLine-s.lineBase)); ok {
+			s.scroll = y
+		}
+		s.pendingLine = -1
 	}
 	if d.pageMode == pageSplit || s.followOnce {
 		s.followEditor(d.view, relaid || s.followOnce)
@@ -473,7 +525,8 @@ func (s *markdownPreviewState) clamp(y float32) float32 {
 	return min(max(y, 0), max(s.height-s.area.Height, 0))
 }
 
-// lineStart is the byte offset where source line i starts; past the last line it is the end.
+// lineStart is the byte offset in the source where its line i starts; past the last line it is
+// the end. Line i of the source is line lineBase+i of the file.
 func (s *markdownPreviewState) lineStart(i int) int {
 	if i < 0 {
 		return 0
@@ -484,8 +537,8 @@ func (s *markdownPreviewState) lineStart(i int) int {
 	return s.lineStarts[i]
 }
 
-// scrollTo puts the source offset at the top of the page and, beside the source, scrolls the
-// editor to the same line.
+// scrollTo puts the offset of the page's source at the top of the page and, beside the source,
+// scrolls the editor to the same line.
 func (s *markdownPreviewState) scrollTo(d *document, offset int) {
 	if y, ok := s.view.YAtSource(s.source, offset); ok {
 		s.scroll = s.clamp(y)
@@ -530,11 +583,11 @@ func (s *markdownPreviewState) pageOffsetForEditor(v *editorview.View) (float32,
 	if to > from {
 		fraction = min(max((top-from)/(to-from), 0), 1)
 	}
-	y0, ok := s.view.YAtSource(s.source, s.lineStart(line))
+	y0, ok := s.view.YAtSource(s.source, s.lineStart(line-s.lineBase))
 	if !ok {
 		return 0, false
 	}
-	y1, ok := s.view.YAtSource(s.source, s.lineStart(line+1))
+	y1, ok := s.view.YAtSource(s.source, s.lineStart(line-s.lineBase+1))
 	if !ok {
 		y1 = y0
 	}
@@ -559,6 +612,7 @@ func (s *markdownPreviewState) editorOffsetForPage(v *editorview.View) (float32,
 		fraction = min(max((s.scroll-y0)/(y1-y0), 0), 1)
 	}
 	origin := v.LineTop(0)
+	line += s.lineBase
 	from, to := v.LineTop(line)-origin, v.LineTop(line+1)-origin
 	return from + (to-from)*fraction, true
 }

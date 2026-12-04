@@ -50,7 +50,8 @@ func (a *App) loadSearchPreferences() {
 func captureSearchText(p *project) map[string]rope.Rope {
 	var snapshots map[string]rope.Rope
 	for _, doc := range p.docs.list {
-		if doc.virtual || doc.scratch || !doc.dirty() {
+		// A large document is over the search budget on disk, and so is its unsaved text.
+		if doc.virtual || doc.scratch || doc.large || !doc.dirty() {
 			continue
 		}
 		path, inside := projectRelative(p.root, doc.path)

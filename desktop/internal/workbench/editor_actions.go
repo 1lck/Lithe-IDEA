@@ -50,6 +50,10 @@ func editorActionRetryDelay(attempt int) time.Duration {
 // It starts a fresh retry budget: every trigger (an edit, a server becoming ready, a plugin
 // registering actions, selecting a document whose collection timed out) deserves its own retries.
 func (a *App) scheduleEditorActions(p *project, d *document) {
+	if d.large {
+		// Collecting sends the whole text to every provider.
+		return
+	}
 	d.actionRetries = 0
 	d.actionsTimedOut = false
 	a.clearEditorActions(d)
@@ -109,7 +113,7 @@ func (a *App) clearEditorActions(d *document) {
 func (a *App) collectEditorActions(p *project, d *document) {
 	// The plugins of a remote workspace do not run yet (#2231): its documents name placeholder
 	// paths, which have nothing on this computer.
-	if a.plugins == nil || d.virtual || d.path == "" || p.remote != nil {
+	if a.plugins == nil || d.virtual || d.large || d.path == "" || p.remote != nil {
 		return
 	}
 	data, _ := d.view.Text()

@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	// maxLineBytes is the longest line that is tokenized, VS Code's
-	// editor.maxTokenizationLineLength: a longer line is one token in the default style and
-	// leaves the state as it found it.
+	// maxLineBytes is how much of a line is tokenized, VS Code's
+	// editor.maxTokenizationLineLength. Of a longer line, such as the one line of a minified
+	// file, only that much of its start is colored: the rest is in the default style, and the
+	// line leaves the state as it found it, since where it stopped is no line's end.
 	maxLineBytes = 20000
 	// DefaultLineLimit is how long tokenizing one line may take before it stops, the previous
 	// editor's limit. The line keeps the tokens found so far and the next line starts in the
@@ -130,16 +131,22 @@ type lineTokenizer struct {
 // tokenize appends the tokens of line, starting in state, to t.out as start and Name pairs,
 // merging neighbors of the same name, and returns the state the line ends in.
 //
-// A line longer than maxLineBytes is measured, not read, so neither its copy nor a buffer the
-// size of it outlives the call.
+// Of a line longer than maxLineBytes only that much is read, so neither its copy nor a buffer
+// the size of it outlives the call.
 func (t *lineTokenizer) tokenize(text rope.Rope, line int, state *textmate.StateStack) *textmate.StateStack {
 	t.reason = ""
-	if text.LineEnd(line)-text.LineStart(line) > maxLineBytes {
-		t.reason = "line_too_long"
-		t.out = append(t.out, 0, 0)
-		return state
+	long := false
+	if start := text.LineStart(line); text.LineEnd(line)-start > maxLineBytes {
+		long = true
+		end := start + maxLineBytes
+		// Not through a character.
+		for end > start && text.ByteAt(end)&0xC0 == 0x80 {
+			end--
+		}
+		t.line = text.AppendRange(t.line[:0], start, end)
+	} else {
+		t.line = text.AppendLine(t.line[:0], line)
 	}
-	t.line = text.AppendLine(t.line[:0], line)
 	var tokens []textmate.Token
 	var end *textmate.StateStack
 	var stopped bool
@@ -166,7 +173,27 @@ func (t *lineTokenizer) tokenize(text rope.Rope, line int, state *textmate.State
 	if len(t.out) == first {
 		t.out = append(t.out, 0, 0)
 	}
+	if long {
+		// The rest of the line is plain, and the lines after it start as this one did.
+		if t.out[len(t.out)-1] != 0 {
+			t.out = append(t.out, uint32(len(t.line)), 0)
+		}
+		if t.reason == "" {
+			t.reason = "line_too_long"
+		}
+		end = state
+	}
 	return end
+}
+
+// replay is the state line ends in when it starts in state, for a caller that wants no tokens.
+// A line longer than maxLineBytes leaves the state as it found it and is not read.
+func (t *lineTokenizer) replay(text rope.Rope, line int, state *textmate.StateStack) *textmate.StateStack {
+	if text.LineEnd(line)-text.LineStart(line) > maxLineBytes {
+		return state
+	}
+	t.out = t.out[:0]
+	return t.tokenize(text, line, state)
 }
 
 // NewHighlighter returns a highlighter of text with syntax, or one that shows text plain when
@@ -384,9 +411,7 @@ func (h *Highlighter) PrepareRanges(visible, prefetch []LineRange) {
 	}
 	if h.syntax != nil && !h.closed {
 		for _, span := range h.cache.pins {
-			for line := span.First; line <= span.Last; line++ {
-				h.cache.request(line)
-			}
+			h.cache.requestRange(span.First, span.Last)
 		}
 		h.kickLocked()
 	}
@@ -508,8 +533,7 @@ func (h *Highlighter) startState(text rope.Rope, gen uint64, line int) *textmate
 		if h.ui.ctx != nil && h.ui.ctx.Err() != nil {
 			return state
 		}
-		h.ui.out = h.ui.out[:0]
-		state = h.ui.tokenize(text, l, state)
+		state = h.ui.replay(text, l, state)
 	}
 	return state
 }
@@ -537,8 +561,7 @@ func (h *Highlighter) guessState(text rope.Rope, line int) *textmate.StateStack 
 		if h.ui.ctx != nil && h.ui.ctx.Err() != nil {
 			return state
 		}
-		h.ui.out = h.ui.out[:0]
-		state = h.ui.tokenize(text, h.guess[i], state)
+		state = h.ui.replay(text, h.guess[i], state)
 	}
 	return state
 }

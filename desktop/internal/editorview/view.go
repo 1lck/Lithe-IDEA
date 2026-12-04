@@ -9,8 +9,11 @@ package editorview
 
 import (
 	"context"
+	"math"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -208,16 +211,24 @@ type View struct {
 	themeFG   gfx.Color
 
 	// wrap says soft wrapping is on, and wrapCols is the columns the last paint wrapped the text
-	// at, 0 when it did not. wraps keeps every line's rows at wrapCols and rowStart where each
-	// line's first row is, one more than the lines; rowsDirty says rowStart is behind wraps.
-	// rowCache keeps the rows of the lines painted lately. See wrap.go.
-	wrap      bool
-	wrapCols  int
-	wraps     []lineWrap
-	rowStart  []int32
-	rowsDirty bool
-	rowCache  map[int][]wrapRow
-	rowBuf    []wrapRow
+	// at, 0 when it did not. wraps keeps every line's rows at wrapCols and finds where each
+	// line's first row is; it is empty until the rows are asked for. rowCache keeps the rows of
+	// the lines painted lately. See wrap.go and wrap_index.go.
+	wrap     bool
+	wrapCols int
+	wraps    wrapIndex
+	// settleRead is how much text the paint under way broke into rows for lines out of view.
+	settleRead int
+	// lineSpans keeps where the lines the view read last begin and end (longline.go).
+	lineSpans spanCache
+	// wrapsMade says the index was made since a frame last counted rows out of view.
+	wrapsMade bool
+	// rowsJob counts the rows of a large wrapped document on workers; nil while none does.
+	// rowsCalm is how many frames went by since the last one was dropped (wrap_rows_job.go).
+	rowsJob  *rowsJob
+	rowsCalm int
+	rowCache map[int][]wrapRow
+	rowBuf   []wrapRow
 
 	// minimap says the window wants the minimap shown; a view too narrow for it leaves it out.
 	// See minimap.go.
@@ -225,7 +236,9 @@ type View struct {
 	mm      minimapState
 	// hlGen counts the highlighter's reports of lines colored anew, from its goroutine, so
 	// the minimap knows its colors are stale.
-	hlGen               atomic.Uint64
+	hlGen atomic.Uint64
+	// hlLines is the lines those reports were about since the minimap last took them in.
+	hlLines             changedLines
 	words               Messages
 	presentation        Presentation
 	whitespaceColor     gfx.Color
@@ -318,6 +331,7 @@ func New(cfg Config) *View {
 	cfg.Content = Content{}
 	text := content.text
 	v := &View{cfg: cfg, text: text, saved: text, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	content.rows.take(v)
 	if v.indentUnit == "" {
 		// A zero Content is an empty document, which Prepare was not asked to measure.
 		v.indentUnit = indentUnit(text)
@@ -326,6 +340,7 @@ func New(cfg Config) *View {
 	v.hl = syntax.NewHighlighter(cfg.Syntax, text, syntax.HighlighterOptions{
 		CollectCandidates: true,
 		OnChange: func(first, last int) {
+			v.hlLines.add(first, last)
 			v.hlGen.Add(1)
 			if notify != nil {
 				notify()
@@ -401,7 +416,10 @@ func (v *View) SetMarkers(markers []Marker) {
 }
 
 // Close stops the view's background highlighter.
-func (v *View) Close() { v.hl.Close() }
+func (v *View) Close() {
+	v.dropRowsJob()
+	v.hl.Close()
+}
 
 // SetSyntax replaces the view's syntax grammar and restarts highlighting on the current text.
 func (v *View) SetSyntax(s *syntax.Syntax) {
@@ -416,12 +434,14 @@ func (v *View) SetSyntax(s *syntax.Syntax) {
 	v.hl = syntax.NewHighlighter(s, v.text, syntax.HighlighterOptions{
 		CollectCandidates: true,
 		OnChange: func(first, last int) {
+			v.hlLines.add(first, last)
 			v.hlGen.Add(1)
 			if notify != nil {
 				notify()
 			}
 		},
 	})
+	v.hlLines.add(0, math.MaxInt)
 	v.hlGen.Add(1)
 	if notify != nil {
 		notify()
@@ -453,6 +473,8 @@ type Content struct {
 	text   rope.Rope
 	indent string
 	widest int
+	// rows is an index of the text's rows for the view that opens it; nil for a short text.
+	rows *rowsSeed
 	// base is the text the change was measured against, when it was prepared with one. change
 	// is the replacement that turns base into text, as OnEdit reports it; changed is false when
 	// the two are the same bytes.
@@ -465,8 +487,36 @@ type Content struct {
 // Prepare makes the content of data, the bytes of a file as they were read. It takes time in
 // proportion to data, so it runs on a worker, not on the window thread.
 func Prepare(data []byte) Content {
-	text := rope.New(data)
-	return Content{text: text, indent: indentUnit(text), widest: widestLine(text, 0, text.LineCount()-1)}
+	return PrepareText(rope.New(data))
+}
+
+// PrepareText is Prepare for a text that is a rope already, as one built while a large file was
+// read a part at a time (rope.Builder): the text is measured but never copied.
+func PrepareText(text rope.Rope) Content {
+	return Content{text: text, indent: indentUnit(text), widest: widestOf(text), rows: seedRows(text)}
+}
+
+// measureShare is the least text one goroutine measures when the widest line of a whole text
+// is found on several: a smaller text is measured on the calling goroutine alone.
+const measureShare = 4 << 20
+
+// widestOf is the most cells a line of text takes, as widestLine finds it. A large text is
+// measured on several goroutines, each a run of lines of its own: the rope never changes, so
+// they read it together. It runs on a worker, where a text is prepared.
+func widestOf(text rope.Rope) int {
+	lines := text.LineCount()
+	workers := min(runtime.GOMAXPROCS(0), lines, text.Len()/measureShare)
+	if workers < 2 {
+		return widestLine(text, 0, lines-1)
+	}
+	widths := make([]int, workers)
+	var running sync.WaitGroup
+	for i := range workers {
+		first, last := i*lines/workers, (i+1)*lines/workers-1
+		running.Go(func() { widths[i] = widestLine(text, first, last) })
+	}
+	running.Wait()
+	return slices.Max(widths)
 }
 
 // PrepareAgainst is Prepare for bytes that replace base, the text the view holds: it also finds
@@ -474,7 +524,17 @@ func Prepare(data []byte) Content {
 // change without reading the document. It runs on a worker with the snapshot base, which is
 // immutable, so the view may move on meanwhile; the content then only applies to base's text.
 func PrepareAgainst(base rope.Rope, data []byte) Content {
-	c := Prepare(data)
+	return PrepareTextAgainst(base, rope.New(data))
+}
+
+// PrepareTextAgainst is PrepareAgainst for a text that is a rope already.
+func PrepareTextAgainst(base, text rope.Rope) Content {
+	return PrepareText(text).Against(base)
+}
+
+// Against is c with the bytes that differ from base, the text a view holds, found as
+// PrepareAgainst finds them. It reads the two texts where they differ, so it runs on a worker.
+func (c Content) Against(base rope.Rope) Content {
 	start, baseEnd, end := rope.Diff(base, c.text)
 	c.base, c.hasBase = base, true
 	if start == baseEnd && start == end {

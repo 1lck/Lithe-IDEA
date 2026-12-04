@@ -3,6 +3,7 @@ package editorview
 import (
 	"math"
 	"sort"
+	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -218,7 +219,7 @@ func (v *View) lineRowEnd(line int) int {
 		return line + 1
 	}
 	v.ensureRows()
-	return v.rowStartForLine(min(max(line, 0), len(v.wraps)-1) + 1)
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1) + 1)
 }
 
 // buildMinimap makes the bars of rows first to last at cols columns, unless the ones kept are
@@ -237,10 +238,19 @@ func (v *View) buildMinimap(first, last, cols int) {
 	// same is the old key with the new rows: the bars kept are still right for their rows.
 	same := old
 	same.first, same.last = first, last
+	// colored is the lines the highlighter colored anew, when that is all that changed but for
+	// the rows: the bars of the other lines are kept then. Scrolling has the highlighter color
+	// the lines that came into view, a few with every frame, and making the bars of every row
+	// of the minimap for them is most of what such a frame would cost.
+	var colored lineRange
 	if same != key {
-		v.mm.marks = v.mm.marks[:0]
-		v.markRows(first, last, cols)
-		return
+		same.gen = key.gen
+		colored = v.hlLines.take()
+		if same != key || !colored.ok || v.hasActiveDocBlocks() {
+			v.mm.marks = v.mm.marks[:0]
+			v.markRows(first, last, cols)
+			return
+		}
 	}
 	kept := v.mm.marks[:0]
 	for _, m := range v.mm.marks {
@@ -255,6 +265,57 @@ func (v *View) buildMinimap(first, last, cols int) {
 	if last > old.last {
 		v.markRows(max(old.last+1, first), last, cols)
 	}
+	if !colored.ok || colored.first >= v.text.LineCount() {
+		return
+	}
+	// The rows of the lines colored anew, of those the minimap shows.
+	from := max(v.lineRow(colored.first), first)
+	to := last
+	if colored.last < v.text.LineCount()-1 {
+		to = min(v.lineRow(colored.last+1)-1, last)
+	}
+	if from > to {
+		return
+	}
+	kept = v.mm.marks[:0]
+	for _, m := range v.mm.marks {
+		if int(m.row) < from || int(m.row) > to {
+			kept = append(kept, m)
+		}
+	}
+	v.mm.marks = kept
+	v.markRows(from, to, cols)
+}
+
+// changedLines gathers the lines the highlighter reports, from its goroutine, until the view
+// takes them.
+type changedLines struct {
+	mu    sync.Mutex
+	lines lineRange
+}
+
+// lineRange is lines first to last; ok is false for no line.
+type lineRange struct {
+	first, last int
+	ok          bool
+}
+
+func (c *changedLines) add(first, last int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lines.ok {
+		first, last = min(first, c.lines.first), max(last, c.lines.last)
+	}
+	c.lines = lineRange{first: max(first, 0), last: last, ok: true}
+}
+
+// take is the lines added since the last take, which it forgets.
+func (c *changedLines) take() lineRange {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	lines := c.lines
+	c.lines = lineRange{}
+	return lines
 }
 
 // markRows adds the bars of rows first to last, at cols columns.

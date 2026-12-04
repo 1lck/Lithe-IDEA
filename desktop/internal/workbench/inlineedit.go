@@ -57,7 +57,7 @@ func (a *App) requestInlineEdit(p *project, view *editorview.View) {
 			doc = d
 		}
 	}
-	if doc == nil || doc.virtual {
+	if doc == nil || doc.virtual || a.refuseLarge(doc) {
 		return
 	}
 	t := a.text.AI.InlineEdit

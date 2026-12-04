@@ -34,7 +34,7 @@ func (a *App) toggleIndentation(d *document) {
 // edit. A document that is already consistent with the other style changes nothing, and a read-only
 // document is left alone.
 func (a *App) toggleLineEnding(d *document) {
-	if d == nil || d.virtual || d.view.ReadOnly() {
+	if d == nil || d.virtual || d.view.ReadOnly() || a.refuseLarge(d) {
 		return
 	}
 	text, _ := d.view.Text()

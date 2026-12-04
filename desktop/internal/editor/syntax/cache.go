@@ -223,6 +223,46 @@ func (c *tokenCache) request(line int) {
 	c.markPending(line)
 }
 
+// requestRange is request for every line from first to last. The entries are kept in the order
+// of their lines, so a line put in moves every entry after it: a view that comes to lines it
+// has not shown, as it does with every frame of a fling, asks for a screen of them at once, and
+// one by one they would move the entries a screen of times. Here they are moved once.
+func (c *tokenCache) requestRange(first, last int) {
+	if first > last {
+		return
+	}
+	i, _ := c.search(first)
+	j := i
+	for j < len(c.entries) && int(c.entries[j].line) <= last {
+		j++
+	}
+	missing := last - first + 1 - (j - i)
+	if missing <= 0 {
+		return
+	}
+	size := len(c.entries)
+	c.entries = slices.Grow(c.entries, missing)[:size+missing]
+	copy(c.entries[j+missing:], c.entries[j:size])
+	// From the last line back, so that an entry kept is written after it was read.
+	kept := j - 1
+	for at, line := j+missing-1, last; line >= first; at, line = at-1, line-1 {
+		if kept >= i && int(c.entries[kept].line) == line {
+			c.entries[at] = c.entries[kept]
+			kept--
+			continue
+		}
+		c.entries[at] = cacheEntry{line: int32(line), off: uint32(len(c.arena)), n: uint32(len(plainLine)), pending: true}
+		c.arena = append(c.arena, plainLine[:]...)
+		c.live += len(plainLine)
+		c.pending++
+		c.touch(at)
+	}
+	if len(c.entries) > c.capacity {
+		c.evict()
+	}
+	c.maybeCompact()
+}
+
 // markPending keeps a cached line readable while asking the worker to recompute it. It is
 // used after an edit: the old tokens are useful until the replacement arrives, but they must
 // not prevent the changed lexical state from reaching the display cache.

@@ -70,7 +70,7 @@ func isHTMLDocument(d *document) bool {
 	if d != nil && d.previewKind == "HTML" {
 		return true
 	}
-	if d == nil || d.virtual {
+	if d == nil || d.virtual || d.large {
 		return false
 	}
 	switch strings.ToLower(filepath.Ext(d.path)) {

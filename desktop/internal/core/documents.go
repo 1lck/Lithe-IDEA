@@ -18,7 +18,19 @@ const (
 // ClassifyDocumentText uses Core's shared whole-document policy without copying
 // the input into JSON. Core borrows data only until this synchronous call ends.
 func ClassifyDocumentText(data []byte) (DocumentTextKind, error) {
-	switch result := classifyTextBytes(data); result {
+	return documentTextKind(classifyTextBytes(data))
+}
+
+// ClassifyDocumentString is ClassifyDocumentText for text held as a string, which is not
+// copied either. Core's rule judges each character by itself, so a document may be classified
+// a part at a time, on any goroutine, as long as each part ends where a character ends.
+func ClassifyDocumentString(text string) (DocumentTextKind, error) {
+	return documentTextKind(classifyTextString(text))
+}
+
+// documentTextKind is the kind Core's classification result names.
+func documentTextKind(result int) (DocumentTextKind, error) {
+	switch result {
 	case -1:
 		return DocumentInvalidUTF8, nil
 	case 0:

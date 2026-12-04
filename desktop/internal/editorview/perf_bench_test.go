@@ -116,7 +116,17 @@ func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size edit
 	}
 	v.hl.Close()
 	frame(v, canvas)
+	settleFrames(v, canvas)
 	return v
+}
+
+// settleFrames paints v until the rows of every line of a wrapped text are counted, which a view
+// does over the frames after it opened or its width changed: a benchmark measures the frames
+// after those, unless it is the change of width it measures.
+func settleFrames(v *View, canvas *gfx.Canvas) {
+	for v.wraps.pending() > 0 {
+		frame(v, canvas)
+	}
 }
 
 // placeCaret puts the caret, with nothing selected, at offset.
@@ -287,6 +297,7 @@ func BenchmarkEditorViewPaint(b *testing.B) {
 				if c.arrange != nil {
 					c.arrange(v)
 					frame(v, canvas)
+					settleFrames(v, canvas)
 				}
 				for b.Loop() {
 					frame(v, canvas)
@@ -317,6 +328,9 @@ var typeCases = []typeCase{
 	// Provider colors on the brackets around the caret: each keystroke moves the colors after it,
 	// so that they stay on their brackets until the provider answers for the new text.
 	{name: "colors", kind: editorperf.Go, layout: rainbowBrackets},
+	// Prose with soft wrap on, as a Markdown file is edited: the view keeps how many rows each
+	// line takes, and a keystroke must not walk the rows of every line to find where one starts.
+	{name: "wrap", kind: editorperf.Markdown, layout: func(v *View) { v.SetWrap(true) }},
 }
 
 // BenchmarkEditorViewType is a keystroke and the frame that shows it: a character typed at the end
@@ -486,6 +500,7 @@ func BenchmarkEditorViewScroll(b *testing.B) {
 				if c.arrange != nil {
 					c.arrange(v)
 					frame(v, canvas)
+					settleFrames(v, canvas)
 				}
 				benchScroll(b, v, canvas)
 			})
@@ -582,7 +597,8 @@ func BenchmarkEditorViewPrepareReload(b *testing.B) {
 
 // BenchmarkEditorViewRewrap is a wrapped editor painted at 1200 points wide and then at 900, as it is
 // while the user drags the window's edge: every resize changes the columns the text wraps at, so the
-// view breaks every line into rows again.
+// view counts the rows again of the lines it shows and of as many of the others as a frame has
+// time for.
 func BenchmarkEditorViewRewrap(b *testing.B) {
 	wide, narrow := gfx.Rect{Width: 1200, Height: 800}, gfx.Rect{Width: 900, Height: 800}
 	for _, size := range editorperf.Sizes() {

@@ -289,8 +289,8 @@ func TestUndoAndRedoKeepTheRowsOfEveryLine(t *testing.T) {
 	_, cols := paintWrapped(t, v, gfx.Rect{Width: 300, Height: 600})
 	check := func(at string) {
 		t.Helper()
-		if len(v.wraps) != v.text.LineCount() {
-			t.Fatalf("%s: the layout has %d lines, want the text's %d: it was dropped, not followed", at, len(v.wraps), v.text.LineCount())
+		if v.wraps.len() != v.text.LineCount() {
+			t.Fatalf("%s: the layout has %d lines, want the text's %d: it was dropped, not followed", at, v.wraps.len(), v.text.LineCount())
 		}
 		v.ensureRows()
 		row := 0

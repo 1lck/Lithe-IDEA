@@ -1288,10 +1288,9 @@ func (v *View) docCacheBudgetBytes() int {
 	textLen := v.text.Len()
 	docTotalBudget := (2 << 20) + (3*textLen)/2
 
-	wrapBytes := cap(v.wraps)*int(unsafe.Sizeof(lineWrap{})) +
-		cap(v.rowStart)*int(unsafe.Sizeof(int32(0)))
+	wrapBytes := v.wraps.bytes()
 	auxBytes := v.joinedSize +
-		len(v.fold.hidden) +
+		len(v.fold.hidden)*int(unsafe.Sizeof(foldSpan{})) +
 		cap(v.mm.marks)*int(unsafe.Sizeof(minimapMark{})) +
 		cap(v.decor.colors)*int(unsafe.Sizeof(colorDecorationSpan{}))
 	// Conservative syntax/rope/buffer floor.

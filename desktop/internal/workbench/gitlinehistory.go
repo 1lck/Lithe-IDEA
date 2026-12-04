@@ -56,7 +56,7 @@ func lineHistoryRange(d *document) (start, end int) {
 // project and opens the dialog with the answer.
 func (a *App) startLineHistory(p *project, d *document, surface actionSurface) {
 	kernel, ok := a.kernel.(lineHistoryKernel)
-	if !ok {
+	if !ok || a.refuseLarge(d) {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)

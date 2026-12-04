@@ -50,7 +50,7 @@ type gitBlameSubjects struct {
 // refreshInlineBlame reads the blame of one open file in the background, when the setting is on.
 // Its previous lines stay until the answer arrives; a failed read keeps them too.
 func (a *App) refreshInlineBlame(p *project, d *document) {
-	if p == nil || d == nil || d.virtual || p.docs.find(d.id) != d {
+	if p == nil || d == nil || d.virtual || d.large || p.docs.find(d.id) != d {
 		return
 	}
 	if !a.settings.InlineGitBlame {
