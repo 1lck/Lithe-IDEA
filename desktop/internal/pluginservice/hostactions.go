@@ -300,8 +300,9 @@ func (s *Service) CollectEditorActions(ctx context.Context, root, path string, d
 			// collects the document again, so there is nothing to report here.
 			continue
 		}
+		// Match the workspace-relative path (or null) exposed by document snapshots.
 		argument := mustMarshal(map[string]any{
-			"document": map[string]any{"documentID": documentID, "version": version, "path": path},
+			"document": map[string]any{"documentID": documentID, "version": version, "path": relativePath(root, path)},
 			"text":     text,
 		})
 		answer, err := session.Call(batch, binding.function, argument, binding.reference, editorActionCollectTimeout)
