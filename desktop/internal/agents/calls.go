@@ -58,6 +58,18 @@ type CallRow struct {
 	// PromptPreview is the start of the prompt that opened the call's turn, on one line, when the
 	// query asked for previews and Core could read it; Core keeps no copy of it.
 	PromptPreview string `json:"promptPreview,omitempty"`
+	// Context is how full the call's context was, absent when the call reports no input.
+	Context *CallContext `json:"context,omitempty"`
+}
+
+// CallContext is how full a call's context was. Tokens is the prompt it sent: its input, cache
+// reads and cache writes. Window is the model's context window from the models the agent's plugin
+// last listed in this run of Core, and Share is Tokens over Window; both are absent when Core has
+// no window for the model.
+type CallContext struct {
+	Tokens uint64   `json:"tokens"`
+	Window *uint64  `json:"window,omitempty"`
+	Share  *float64 `json:"share,omitempty"`
 }
 
 // CallRecord is a request as the agent's session file records it. Counts and timings the file
