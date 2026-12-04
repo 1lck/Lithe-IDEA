@@ -130,7 +130,8 @@ func TestAReloadFromDiskKeepsTheTextBeforeIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitDocumentState(t, h, func() bool { data, _ := doc.view.Text(); return string(data) == "external\n" })
-	texts := awaitHistory(t, h, root, "document.txt", "beforeExternalChange")
+	// The background job records the old text first. Wait for its second snapshot.
+	texts := awaitHistory(t, h, root, "document.txt", "externalChange")
 	if texts["beforeExternalChange"] != "initial\n" || texts["externalChange"] != "external\n" {
 		t.Fatalf("snapshots around the change on disk hold %q", texts)
 	}
