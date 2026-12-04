@@ -516,7 +516,7 @@ func (a *App) configureAgents(ctx context.Context, snapshot pluginservice.Instal
 	configured, err := kernel.Configure(ctx, agentConfiguration(plugins, ticket.consent))
 	result := agentCatalogResult{configured: configured, plugins: plugins, err: errors.Join(readErr, err)}
 	if err == nil && slices.ContainsFunc(configured.Agents, func(agent agents.CatalogAgent) bool { return agent.ReadsSessions }) {
-		config, configErr := agentRecordsConfig(configured.Agents)
+		config, configErr := a.agentRecordsConfig(configured.Agents)
 		if configErr == nil {
 			_, configErr = kernel.ConfigureRecords(ctx, config)
 		}
@@ -539,22 +539,16 @@ func (a *App) configureAgents(ctx context.Context, snapshot pluginservice.Instal
 // Core owns and creates on the first save, the user's home, and the environment values the
 // agents' configuration paths may name. Naming the directory writes nothing.
 func (a *App) agentLibraryConfig(catalog []agents.CatalogAgent) (agents.LibraryConfig, error) {
-	base := ""
-	if a.store != nil {
-		base = a.store.Dir()
-	} else {
-		dir, err := os.UserConfigDir()
-		if err != nil {
-			return agents.LibraryConfig{}, err
-		}
-		base = filepath.Join(dir, store.Directory)
+	directory, err := a.agentDataDirectory("agent-library")
+	if err != nil {
+		return agents.LibraryConfig{}, err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return agents.LibraryConfig{}, err
 	}
 	return agents.LibraryConfig{
-		Directory:   filepath.Join(base, "agent-library"),
+		Directory:   directory,
 		UserHome:    home,
 		Environment: agentPathEnvironment(catalog),
 	}, nil
@@ -586,9 +580,9 @@ func agentConfiguration(plugins []pluginservice.AgentPlugin, consent agents.Cons
 }
 
 // agentRecordsConfig is the session record cache's configuration: a directory under the user's
-// cache directory, which Core owns, the user's home and the values of the environment
-// variables the agents' session directories name, from the login shell first.
-func agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, error) {
+// cache directory, which Core owns, the user's home, the values of the environment variables the
+// agents' session directories name, from the login shell first, and the usage data directory.
+func (a *App) agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, error) {
 	base, err := agentCacheBase()
 	if err != nil {
 		return agents.RecordsConfig{}, err
@@ -601,7 +595,28 @@ func agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, er
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return agents.RecordsConfig{}, err
 	}
-	return agents.RecordsConfig{CacheDirectory: directory, UserHome: home, Environment: agentPathEnvironment(catalog)}, nil
+	data, err := a.agentDataDirectory("agent-usage")
+	if err != nil {
+		return agents.RecordsConfig{}, err
+	}
+	return agents.RecordsConfig{CacheDirectory: directory, UserHome: home, Environment: agentPathEnvironment(catalog), DataDirectory: data}, nil
+}
+
+// agentDataDirectory is a directory of Core's beside the preferences, in the platform's application
+// data (Application Support on macOS, AppData on Windows), never in the installed package. The
+// usage data directory holds what the user sets for usage, prices, currency and alerts
+// (usage-settings.json), and the rate-limit history Core keeps from what the agents report
+// (rate-limit-history.json, 35 days at most). Core owns both files and creates the directory on
+// its first write; naming it writes nothing, and they stay when the records cache is dropped.
+func (a *App) agentDataDirectory(name string) (string, error) {
+	if a.store != nil {
+		return filepath.Join(a.store.Dir(), name), nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, store.Directory, name), nil
 }
 
 // agentPathEnvironment is the values of the environment variables the agents' session and

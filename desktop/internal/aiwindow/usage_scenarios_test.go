@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
 )
@@ -24,6 +25,21 @@ func lowerUsage(m *Model) {
 	yearOfUsage(source)
 	source.mu.Lock()
 	source.limits = manyAgentsLimits()
+	source.mu.Unlock()
+	richUsage(m)
+	m.wait()
+}
+
+// allowanceUsage is richUsage with the allowance of two agents carrying alerts: Alpha's five-hour
+// window has thresholds it has not reached, and Beta's has reached its 90% one.
+func allowanceUsage(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	limits := manyAgentsLimits()
+	limits[0].Windows[0].Alert = &agents.RateAlert{Thresholds: []uint8{50, 90}}
+	limits[1].Windows[0].Alert = &agents.RateAlert{Thresholds: []uint8{80, 90}, Reached: 90}
+	limits[1].Windows[1].Alert = &agents.RateAlert{Thresholds: []uint8{75}}
+	source.limits = limits
 	source.mu.Unlock()
 	richUsage(m)
 	m.wait()
@@ -108,6 +124,20 @@ func usageScenarios() []pageScenario {
 		{id: "lower-quota-by-agent-reset", page: PageUsage, captured: true, setUp: func(m *Model) {
 			lowerUsage(m)
 			m.setQuotaSort(quotaSortReset)
+		}},
+		{id: "usage-allowance-alerts", page: PageUsage, captured: true, setUp: allowanceUsage},
+		{id: "usage-allowance-alerts-dialog", page: PageUsage, captured: true, setUp: func(m *Model) {
+			allowanceUsage(m)
+			for _, snapshot := range m.usage.overview.limits {
+				if snapshot.AgentID == "alpha" {
+					m.openAlerts(snapshot)
+				}
+			}
+			m.usage.allowance.alerts.windows[1].text = "80, 95, 120"
+		}},
+		{id: "usage-allowance-history", page: PageUsage, captured: true, setUp: func(m *Model) {
+			allowanceUsage(m)
+			m.openHistory(alphaKey)
 		}},
 		{id: "lower-breakdown-table", page: PageUsage, captured: true, setUp: func(m *Model) {
 			lowerUsage(m)

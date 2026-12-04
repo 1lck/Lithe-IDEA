@@ -156,6 +156,9 @@ type usageModel struct {
 	// both outlive the window (usage_layout.go).
 	quota     quotaOptions
 	breakdown breakdownMode
+	// allowance is what the allowance cards do besides showing it: asking for it now, the alerts
+	// on its windows and the history of them.
+	allowance allowanceModel
 }
 
 // overviewModel is the Overview tab: the state of its read and its answer.

@@ -2,6 +2,165 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.aiWindow.error.usage.backendUnavailable",
+      "description": "Usage feature failed: the agent plugin's backend is not running",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidAlert",
+      "description": "Usage feature failed: the alert thresholds are out of bounds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidAnswer",
+      "description": "Usage feature failed: the plugin answered something Core does not take",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidRange",
+      "description": "Usage feature failed: the time range ends before it starts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.notConfigured",
+      "description": "Usage feature failed: Core has no data folder for usage settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.notDeclared",
+      "description": "Usage feature failed: the agent's plugin does not implement it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.notGranted",
+      "description": "Usage feature failed: the user has not let Lithe run the agent or read its sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.pluginFailed",
+      "description": "Usage feature failed: the plugin's function failed or timed out",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.saveFailed",
+      "description": "Usage feature failed: the usage settings file could not be written, and nothing changed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.unknownAgent",
+      "description": "Usage feature failed: the agent is not installed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.userActionRequired",
+      "description": "Usage feature failed: the change did not come from the user",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertReached",
+      "description": "Note under an allowance window whose use reached an alert threshold; {percent} is the whole percentage",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertSet",
+      "description": "Note under an allowance window listing the alert thresholds set on it, such as 50% · 90%",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "thresholds": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsHelp",
+      "description": "Help at the top of the allowance alerts dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsInvalid",
+      "description": "Error under a thresholds field whose text is not up to four whole percentages",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsNoWindows",
+      "description": "Text of the allowance alerts dialog when the agent reported no windows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsPlaceholder",
+      "description": "Placeholder of the thresholds field of an allowance window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsSaved",
+      "description": "Toast when the alerts on an agent's allowance windows were saved",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsTitle",
+      "description": "Title of the dialog that edits the alerts on an agent's allowance windows",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.allowanceAlerts",
+      "description": "Tooltip of the button on an allowance card that opens the alerts on its windows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.allowanceHistory",
+      "description": "Tooltip of the button on an allowance card that opens the history of its use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.barHint",
       "description": "Help of the bars of the usage charts: a click narrows the page to the bar",
       "platforms": [
@@ -106,6 +265,20 @@
     {
       "id": "desktop.aiWindow.usage.columnShare",
       "description": "Heading of the column of the share of the tokens in the table of groups",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.featureAlerts",
+      "description": "Name of the feature of allowance alerts, inside the not-supported toast",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.featureRefresh",
+      "description": "Name of the feature of reading the allowance now, inside the not-supported toast",
       "platforms": [
         "desktop"
       ]
@@ -280,11 +453,88 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.historyChart",
+      "description": "Accessible name of the chart of one allowance window's history",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "window": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyClose",
+      "description": "Button that closes the allowance history dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyEmpty",
+      "description": "Text of the allowance history dialog when no readings were kept in the last seven days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyHelp",
+      "description": "Help at the top of the allowance history dialog; the seven days are fixed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyLatest",
+      "description": "Line over a window's history chart: the share used at the latest reading and how long ago it was",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string",
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyLoading",
+      "description": "Text of the allowance history dialog while it reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historySeries",
+      "description": "Name of the series of an allowance history chart in its tooltip",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyTitle",
+      "description": "Title of the dialog of the history of an agent's allowance",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.usage.hoursBack",
       "description": "Label of the field that holds how many hours back the last-hours period reaches",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.notSupported",
+      "description": "Toast when the agent's plugin does not implement a usage feature; {feature} is one of the feature names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "feature": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.perSessionMax",
@@ -430,6 +680,23 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.refreshAllowance",
+      "description": "Tooltip of the button on an allowance card that asks the agent's plugin for the allowance now",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.refreshFailed",
+      "description": "Toast title when reading an agent's allowance now failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.usage.speedRankTip",
       "description": "Help of the list of models ranked by output speed",
       "platforms": [
@@ -526,6 +793,27 @@
   ],
   "locales": {
     "en-US": {
+      "desktop.aiWindow.error.usage.backendUnavailable": "The agent plugin's backend isn't running.",
+      "desktop.aiWindow.error.usage.invalidAlert": "The alerts aren't valid: up to four percentages from 1 to 100 per window, and at most eight windows per agent.",
+      "desktop.aiWindow.error.usage.invalidAnswer": "The agent plugin answered something Lithe can't read.",
+      "desktop.aiWindow.error.usage.invalidRange": "The time range ends before it starts.",
+      "desktop.aiWindow.error.usage.notConfigured": "The data folder for usage settings isn't ready.",
+      "desktop.aiWindow.error.usage.notDeclared": "This plugin doesn't support this feature.",
+      "desktop.aiWindow.error.usage.notGranted": "You haven't allowed Lithe to run this agent or read its sessions.",
+      "desktop.aiWindow.error.usage.pluginFailed": "The agent plugin failed or timed out.",
+      "desktop.aiWindow.error.usage.saveFailed": "The usage settings couldn't be saved, so nothing changed.",
+      "desktop.aiWindow.error.usage.unknownAgent": "This agent isn't installed; its plugin may have been removed.",
+      "desktop.aiWindow.error.usage.userActionRequired": "Only an action you start can do this.",
+      "desktop.aiWindow.usage.alertReached": "Reached the {percent}% alert",
+      "desktop.aiWindow.usage.alertSet": "Alerts at {thresholds}",
+      "desktop.aiWindow.usage.alertsHelp": "Enter up to four percentages from 1 to 100 for each window, separated by commas; leave a field empty for no alerts. Once the use reaches one, the allowance card marks the alert it reached.",
+      "desktop.aiWindow.usage.alertsInvalid": "Enter whole numbers from 1 to 100, at most four.",
+      "desktop.aiWindow.usage.alertsNoWindows": "The agent hasn't reported any allowance windows yet.",
+      "desktop.aiWindow.usage.alertsPlaceholder": "e.g. 50, 80, 90",
+      "desktop.aiWindow.usage.alertsSaved": "Saved the allowance alerts for {agent}",
+      "desktop.aiWindow.usage.alertsTitle": "Allowance alerts for {agent}",
+      "desktop.aiWindow.usage.allowanceAlerts": "Allowance alerts",
+      "desktop.aiWindow.usage.allowanceHistory": "Allowance history",
       "desktop.aiWindow.usage.barHint": "Click a bar to narrow the page to it. Click again to show the whole period.",
       "desktop.aiWindow.usage.basisLabel": "Tokens",
       "desktop.aiWindow.usage.basisTip": "Count tokens with the cache reads and writes, or only the input and output that were not cached. Every total, chart, list and table on this page follows it.",
@@ -540,6 +828,8 @@
       "desktop.aiWindow.usage.cardUnpriced": "{count} requests have no price",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 request has no price",
       "desktop.aiWindow.usage.columnShare": "Share",
+      "desktop.aiWindow.usage.featureAlerts": "allowance alerts",
+      "desktop.aiWindow.usage.featureRefresh": "refreshing the allowance",
       "desktop.aiWindow.usage.focusChip": "Narrowed to {range}",
       "desktop.aiWindow.usage.focusClear": "Show the whole period",
       "desktop.aiWindow.usage.heatLess": "Less",
@@ -562,7 +852,16 @@
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · No requests",
       "desktop.aiWindow.usage.heatTitle": "Activity",
+      "desktop.aiWindow.usage.historyChart": "Allowance used in the {window} window",
+      "desktop.aiWindow.usage.historyClose": "Close",
+      "desktop.aiWindow.usage.historyEmpty": "No allowance readings in the last seven days.",
+      "desktop.aiWindow.usage.historyHelp": "The allowance used at each reading over the last seven days. A reading is kept when the agent reports its allowance or you refresh it, at least five minutes apart within a cycle.",
+      "desktop.aiWindow.usage.historyLatest": "Latest {percent} · {time}",
+      "desktop.aiWindow.usage.historyLoading": "Reading the allowance history…",
+      "desktop.aiWindow.usage.historySeries": "Used",
+      "desktop.aiWindow.usage.historyTitle": "Allowance history of {agent}",
       "desktop.aiWindow.usage.hoursBack": "Last Hours",
+      "desktop.aiWindow.usage.notSupported": "{agent}'s plugin doesn't support {feature}",
       "desktop.aiWindow.usage.perSessionMax": "Max",
       "desktop.aiWindow.usage.perSessionMean": "Mean",
       "desktop.aiWindow.usage.perSessionMedian": "Median",
@@ -583,6 +882,8 @@
       "desktop.aiWindow.usage.quotaSortReset": "Resets first",
       "desktop.aiWindow.usage.quotaSortUsed": "Most used",
       "desktop.aiWindow.usage.quotaTitle": "Allowance",
+      "desktop.aiWindow.usage.refreshAllowance": "Refresh allowance",
+      "desktop.aiWindow.usage.refreshFailed": "Couldn't refresh {agent}'s allowance",
       "desktop.aiWindow.usage.speedRankTip": "The median output speed of each model over the requests shown. Requests with very little output are left out.",
       "desktop.aiWindow.usage.speedRankTitle": "Model speed",
       "desktop.aiWindow.usage.stripTitle": "Requests over time",
@@ -598,6 +899,27 @@
       "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions"
     },
     "zh-CN": {
+      "desktop.aiWindow.error.usage.backendUnavailable": "智能体插件的后端没有运行。",
+      "desktop.aiWindow.error.usage.invalidAlert": "提醒不符合要求：每个窗口最多 4 个 1 到 100 的百分比，每个智能体最多 8 个窗口。",
+      "desktop.aiWindow.error.usage.invalidAnswer": "智能体插件返回的内容无法识别。",
+      "desktop.aiWindow.error.usage.invalidRange": "时间范围的结束早于开始。",
+      "desktop.aiWindow.error.usage.notConfigured": "用量设置的数据目录还没有就绪。",
+      "desktop.aiWindow.error.usage.notDeclared": "该插件不支持这项功能。",
+      "desktop.aiWindow.error.usage.notGranted": "你还没有允许 Lithe 运行这个智能体或读取它的会话。",
+      "desktop.aiWindow.error.usage.pluginFailed": "智能体插件没能完成请求，或者超时了。",
+      "desktop.aiWindow.error.usage.saveFailed": "用量设置没能写入，没有任何改动。",
+      "desktop.aiWindow.error.usage.unknownAgent": "这个智能体没有安装，它的插件可能已被移除。",
+      "desktop.aiWindow.error.usage.userActionRequired": "这项操作只能由你在界面上发起。",
+      "desktop.aiWindow.usage.alertReached": "已到 {percent}% 提醒",
+      "desktop.aiWindow.usage.alertSet": "提醒 {thresholds}",
+      "desktop.aiWindow.usage.alertsHelp": "每个窗口最多填写 4 个 1 到 100 的百分比，用逗号分隔；留空表示不提醒。用量达到其中一个时，额度卡片会标出已到的提醒。",
+      "desktop.aiWindow.usage.alertsInvalid": "请填写 1 到 100 的整数，最多 4 个。",
+      "desktop.aiWindow.usage.alertsNoWindows": "这个智能体还没有汇报额度窗口。",
+      "desktop.aiWindow.usage.alertsPlaceholder": "例如 50, 80, 90",
+      "desktop.aiWindow.usage.alertsSaved": "已保存 {agent} 的额度提醒",
+      "desktop.aiWindow.usage.alertsTitle": "{agent} 的额度提醒",
+      "desktop.aiWindow.usage.allowanceAlerts": "额度提醒",
+      "desktop.aiWindow.usage.allowanceHistory": "额度历史",
       "desktop.aiWindow.usage.barHint": "点击柱子可把本页限定到该时段，再点一次恢复。",
       "desktop.aiWindow.usage.basisLabel": "Token 口径",
       "desktop.aiWindow.usage.basisTip": "按含缓存（输入、输出加缓存读写）或不含缓存（只算没有走缓存的输入和输出）统计 Token。本页所有合计、图表、列表和表格都跟随它。",
@@ -612,6 +934,8 @@
       "desktop.aiWindow.usage.cardUnpriced": "{count} 个请求没有价格",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 个请求没有价格",
       "desktop.aiWindow.usage.columnShare": "占比",
+      "desktop.aiWindow.usage.featureAlerts": "额度提醒",
+      "desktop.aiWindow.usage.featureRefresh": "刷新额度",
       "desktop.aiWindow.usage.focusChip": "已限定到 {range}",
       "desktop.aiWindow.usage.focusClear": "显示整个时间段",
       "desktop.aiWindow.usage.heatLess": "少",
@@ -634,7 +958,16 @@
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 Token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · 没有请求",
       "desktop.aiWindow.usage.heatTitle": "活跃度",
+      "desktop.aiWindow.usage.historyChart": "{window} 窗口的额度用量",
+      "desktop.aiWindow.usage.historyClose": "关闭",
+      "desktop.aiWindow.usage.historyEmpty": "最近 7 天还没有额度记录。",
+      "desktop.aiWindow.usage.historyHelp": "最近 7 天里记下的额度用量。智能体汇报额度或你刷新时记一次，同一周期内至少间隔 5 分钟。",
+      "desktop.aiWindow.usage.historyLatest": "最近一次 {percent} · {time}",
+      "desktop.aiWindow.usage.historyLoading": "正在读取额度历史…",
+      "desktop.aiWindow.usage.historySeries": "已用",
+      "desktop.aiWindow.usage.historyTitle": "{agent} 的额度历史",
       "desktop.aiWindow.usage.hoursBack": "最近小时数",
+      "desktop.aiWindow.usage.notSupported": "{agent} 的插件不支持{feature}",
       "desktop.aiWindow.usage.perSessionMax": "最大",
       "desktop.aiWindow.usage.perSessionMean": "平均",
       "desktop.aiWindow.usage.perSessionMedian": "中位数",
@@ -655,6 +988,8 @@
       "desktop.aiWindow.usage.quotaSortReset": "最先重置",
       "desktop.aiWindow.usage.quotaSortUsed": "已用最多",
       "desktop.aiWindow.usage.quotaTitle": "额度",
+      "desktop.aiWindow.usage.refreshAllowance": "刷新额度",
+      "desktop.aiWindow.usage.refreshFailed": "无法刷新 {agent} 的额度",
       "desktop.aiWindow.usage.speedRankTip": "各模型在当前请求中的输出速度中位数，输出很少的请求不计入。",
       "desktop.aiWindow.usage.speedRankTitle": "模型速度",
       "desktop.aiWindow.usage.stripTitle": "请求分布",

@@ -541,6 +541,28 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.readFailed")
 	case "agentLibrary.applyFailed":
 		return i18n.Shared(lang, "desktop.aiWindow.error.applyFailed")
+	case "agentUsage.notDeclared":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notDeclared")
+	case "agentUsage.notConfigured":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notConfigured")
+	case "agentUsage.unknownAgent":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.unknownAgent")
+	case "agentUsage.notGranted":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notGranted")
+	case "agentUsage.userActionRequired":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.userActionRequired")
+	case "agentUsage.backendUnavailable":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.backendUnavailable")
+	case "agentUsage.pluginFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.pluginFailed")
+	case "agentUsage.invalidAnswer":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidAnswer")
+	case "agentUsage.invalidAlert":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidAlert")
+	case "agentUsage.invalidRange":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidRange")
+	case "agentUsage.saveFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.saveFailed")
 	}
 	return i18n.SharedFormat(lang, "desktop.aiWindow.error.failed", map[string]string{"code": code})
 }

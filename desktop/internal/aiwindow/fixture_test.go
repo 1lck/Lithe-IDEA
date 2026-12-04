@@ -31,7 +31,8 @@ func testAgents() []Agent {
 	return []Agent{
 		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
 			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true,
-			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true},
+			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true,
+			Usage: agents.UsageFeatures{RateLimits: true, RateLimitAlerts: true}},
 		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
@@ -486,6 +487,8 @@ type fakeSource struct {
 	skillsFake skillsFake
 	// serversFake is what Core finds checking the library's servers and the processes that run them.
 	serversFake serversFake
+	// allowanceFake is what the plugins answer of the allowance now and the history Core kept of it.
+	allowanceFake allowanceFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -517,6 +520,7 @@ func newFakeSource() *fakeSource {
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
 		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(), skillsFake: testSkills(), serversFake: newServersFake(),
+		allowanceFake: newAllowanceFake(),
 	}
 }
 
