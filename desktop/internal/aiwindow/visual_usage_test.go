@@ -300,6 +300,19 @@ func TestVisualUsage(t *testing.T) {
 				settle(t, w.model)
 				shoot(t, session, out, "after-usage-clicked"+suffix)
 			})
+			t.Run("usage-currency-menu"+suffix, func(t *testing.T) {
+				w, session, _ := openUsageSession(t, language, theme == "dark")
+				currencyUsage(w.model)
+				settle(t, w.model)
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.ClickLabel("button:CNY"); err != nil {
+					t.Fatal(err)
+				}
+				settle(t, w.model)
+				shoot(t, session, out, "after-usage-currency-menu"+suffix)
+			})
 		}
 	}
 }

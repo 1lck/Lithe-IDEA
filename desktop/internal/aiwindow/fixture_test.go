@@ -32,7 +32,7 @@ func testAgents() []Agent {
 		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
 			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true,
 			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true,
-			Usage: agents.UsageFeatures{RateLimits: true, RateLimitAlerts: true}},
+			Usage: agents.UsageFeatures{RateLimits: true, RateLimitAlerts: true, CustomPrices: true}},
 		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
@@ -489,6 +489,8 @@ type fakeSource struct {
 	serversFake serversFake
 	// allowanceFake is what the plugins answer of the allowance now and the history Core kept of it.
 	allowanceFake allowanceFake
+	// pricingFake is what Core keeps of the currency, the exchange rates and the prices.
+	pricingFake pricingFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.

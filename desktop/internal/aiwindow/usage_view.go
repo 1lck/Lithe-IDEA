@@ -49,6 +49,9 @@ func (w *window) usageScrollKey() int {
 func (w *window) usagePage(c ui.C) {
 	u := &w.model.usage
 	w.allowanceDialogs(c.Part("allowanceDialogs"))
+	if w.model.pricing.prices.open {
+		w.pricesDialog(c.Part("prices"))
+	}
 	if u.tab == usageRequests && u.requests.detail != nil {
 		w.requestDetail(c, *u.requests.detail)
 		return
@@ -450,7 +453,7 @@ func (w *window) requestTotals(c ui.C, r *requestsModel) {
 	if r.priced || r.unpriced > 0 {
 		cost := kpi{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), value: "—"}
 		if r.priced {
-			cost.value = usd(r.cost)
+			cost.value = w.money(r.cost)
 		}
 		if r.unpriced > 0 {
 			cost.sub = w.unpricedLine(r.unpriced)
@@ -733,7 +736,7 @@ func (w *window) requestCell(c ui.C, column requestColumn, row agents.CallRow) {
 		}
 	case colCost:
 		if row.Cost != nil {
-			cost := usd(row.Cost.USD)
+			cost := w.money(row.Cost.USD)
 			if row.Cost.Approximate {
 				cost = "≈" + cost
 			}
@@ -883,7 +886,7 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnHitRate"), percent(*row.CacheHitRate))
 		}
 		if row.Cost != nil {
-			cost := usd(row.Cost.USD)
+			cost := w.money(row.Cost.USD)
 			if row.Cost.Approximate {
 				cost = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.costApproximate", map[string]string{"cost": cost})
 			}
@@ -995,7 +998,7 @@ func (w *window) usageSessionsTab(c ui.C) {
 				if s.priced {
 					cost := "—"
 					if row.Cost != nil && row.Cost.PricedCalls > 0 {
-						cost = usd(row.Cost.USD)
+						cost = w.money(row.Cost.USD)
 					}
 					ui.Text(c, cost).Width(64).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
 				}
