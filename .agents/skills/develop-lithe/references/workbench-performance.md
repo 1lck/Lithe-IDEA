@@ -60,7 +60,7 @@ scripts/desktop/perf/workbench-bench.sh run --bench '^BenchmarkWorkbenchTree' --
 ```
 
 - 默认 `--count 1 --benchtime 200ms`，用于迭代。写进 PR 的前后对比使用 `--count 6`。
-- 基准链接 Rust Core，脚本通过 `scripts/desktop/desktop-go.sh` 运行；固定的 Core 还没有编译时会先编译。
+- 基准链接 Rust Core 的 release 构建，也就是打包后的应用使用的那一份；脚本通过 `scripts/desktop/desktop-go.sh` 运行并设置 `LITHE_DESKTOP_CORE_PROFILE=release`，这份 Core 还没有编译时会先编译（第一次约几分钟）。不要用 `desktop-go.sh test -bench` 直接得到的数字与基线比较：它默认链接未优化的开发构建，经过 Core 的场景会慢数倍。
 - 运行期间不要编译或运行其他程序。同一批基准在 1 分钟负载约 13 的机器上，结果比负载约 5 时高出 1 到 2 倍。
 - 输出写在 `.artifacts/workbench-perf/`，只属于这次运行，不跨工作树复用。
 
