@@ -16,7 +16,7 @@ import (
 // as long as the benchmark runs. A frame of it takes microseconds, so one that takes
 // milliseconds was held up by something outside the view: the scheduler of the system, another
 // program, or the collector. "over-5ms" and "over-25ms" are how many such frames there were in
-// "seconds" of painting, and "worst-ns" the slowest.
+// "seconds" of painting; the rest is what a frameWatch reports.
 //
 // "idle" paints alone. "busy" paints while as many goroutines compute as count a large
 // document's rows (rowsJobWorkers), which tells the scheduler of the system from that of Go.
@@ -46,8 +46,8 @@ func BenchmarkEditorViewFrameJitter(b *testing.B) {
 					})
 				}
 			}
-			var worst, total time.Duration
-			over5, over25 := 0, 0
+			watch := watchFrames(b)
+			var total time.Duration
 			scroll := float32(0)
 			for b.Loop() {
 				scroll += 37
@@ -56,23 +56,13 @@ func BenchmarkEditorViewFrameJitter(b *testing.B) {
 				}
 				v.SetScrollOffset(0, scroll)
 				canvas.Reset()
-				start := time.Now()
+				watch.begin()
 				v.Paint(canvas, area, Look{})
-				took := time.Since(start)
-				total += took
-				worst = max(worst, took)
-				if took > 5*time.Millisecond {
-					over5++
-				}
-				if took > 25*time.Millisecond {
-					over25++
-				}
+				total += watch.end()
 			}
 			stop.Store(true)
 			workers.Wait()
-			b.ReportMetric(float64(worst), "worst-ns")
-			b.ReportMetric(float64(over5), "over-5ms")
-			b.ReportMetric(float64(over25), "over-25ms")
+			watch.report(b)
 			b.ReportMetric(total.Seconds(), "seconds")
 		})
 	}
