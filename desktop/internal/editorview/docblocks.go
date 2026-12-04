@@ -1290,7 +1290,7 @@ func (v *View) docCacheBudgetBytes() int {
 
 	wrapBytes := v.wraps.bytes()
 	auxBytes := v.joinedSize +
-		len(v.fold.hidden) +
+		len(v.fold.hidden)*int(unsafe.Sizeof(foldSpan{})) +
 		cap(v.mm.marks)*int(unsafe.Sizeof(minimapMark{})) +
 		cap(v.decor.colors)*int(unsafe.Sizeof(colorDecorationSpan{}))
 	// Conservative syntax/rope/buffer floor.

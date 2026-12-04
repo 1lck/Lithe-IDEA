@@ -216,8 +216,10 @@ type View struct {
 	wrap     bool
 	wrapCols int
 	wraps    wrapIndex
-	rowCache map[int][]wrapRow
-	rowBuf   []wrapRow
+	// settleRead is how much text the paint under way broke into rows for lines out of view.
+	settleRead int
+	rowCache   map[int][]wrapRow
+	rowBuf     []wrapRow
 
 	// minimap says the window wants the minimap shown; a view too narrow for it leaves it out.
 	// See minimap.go.

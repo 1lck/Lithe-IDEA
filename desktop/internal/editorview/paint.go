@@ -90,6 +90,8 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	}
 	v.applyCenter()
 	v.clampScroll()
+	v.settleRows(canvas)
+	v.clampScroll()
 
 	canvas.Fill(area, look.Background)
 	cursor := gfx.PointerCursorText
@@ -175,6 +177,12 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 			top += blockH
 			line = ab.endLine + 1
 			activeIdx++
+			continue
+		}
+		if v.fold.hides(line) {
+			// A folded line has no rows and no number, and is not looked up in the text: a fold
+			// of a thousand lines in view would otherwise cost a thousand lookups a frame.
+			line++
 			continue
 		}
 		l := v.ref(line)

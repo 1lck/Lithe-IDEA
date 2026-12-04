@@ -33,14 +33,19 @@ func checkWrapIndex(t *testing.T, x *wrapIndex, want []lineWrap) {
 	if l, _, _ := x.lineAt(row + 5); l != len(want)-1 {
 		t.Fatalf("a row past the last is on line %d, want %d", l, len(want)-1)
 	}
+	lines := 0
 	for i, b := range x.blocks {
-		if len(b.lines) == 0 || len(b.lines) > wrapBlockSize {
-			t.Fatalf("block %d holds %d lines", i, len(b.lines))
+		if b.n == 0 || b.n > wrapBlockSize || (b.lines != nil && len(b.lines) != b.n) {
+			t.Fatalf("block %d holds %d lines, %d of them looked at", i, b.n, len(b.lines))
 		}
+		if first := x.rowsBefore(lines); b.lines == nil && x.rowsBefore(lines+b.n)-first != b.n {
+			t.Fatalf("block %d, not looked at, does not take a row a line", i)
+		}
+		lines += b.n
 	}
 }
 
-// randomWraps is n lines of zero to three rows; the first takes a row, as an unfolded line does.
+// randomWraps is n lines of zero to three rows.
 func randomWraps(r *rand.Rand, n int) []lineWrap {
 	wraps := make([]lineWrap, n)
 	for i := range wraps {
@@ -49,40 +54,120 @@ func randomWraps(r *rand.Rand, n int) []lineWrap {
 	return wraps
 }
 
+// countAll counts every stale block of x as the lines of want say, and reports how many it
+// counted.
+func countAll(t *testing.T, x *wrapIndex, want []lineWrap) int {
+	t.Helper()
+	counted := 0
+	for x.pending() > 0 {
+		block, first, ok := x.nextStale()
+		if !ok {
+			t.Fatalf("%d blocks are stale and none was found", x.pending())
+		}
+		x.count(block, func(lines []lineWrap, fresh bool) { copy(lines, want[first:first+len(lines)]) })
+		if x.isStale(block) {
+			t.Fatalf("block %d is stale after it was counted", block)
+		}
+		counted++
+	}
+	if _, _, ok := x.nextStale(); ok {
+		t.Fatal("a stale block was found with none pending")
+	}
+	return counted
+}
+
+// randomEdit is a replacement of lines of a text of lines lines: mostly of a few lines, now and
+// then a deletion across blocks or a paste of many lines.
+func randomEdit(r *rand.Rand, lines int) (first, removed int, fresh []lineWrap) {
+	first = r.IntN(lines)
+	removed = 1 + r.IntN(min(lines-first, 3))
+	added := 1 + r.IntN(3)
+	switch r.IntN(12) {
+	case 0:
+		removed = 1 + r.IntN(min(lines-first, 3*wrapBlockSize))
+	case 1:
+		added = 1 + r.IntN(3*wrapBlockSize)
+	}
+	return first, removed, randomWraps(r, added)
+}
+
+var wrapIndexSizes = []int{1, 2, wrapBlockSize - 1, wrapBlockSize, wrapBlockSize + 1, 5 * wrapBlockSize, 3000}
+
 func TestWrapIndexFollowsEdits(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	for _, size := range []int{1, 2, wrapBlockSize - 1, wrapBlockSize, wrapBlockSize + 1, 5 * wrapBlockSize, 3000} {
+	for _, size := range wrapIndexSizes {
 		want := randomWraps(r, size)
-		want[0].rows = 1
 		var x wrapIndex
-		x.begin(len(want))
-		for _, w := range want {
-			x.push(w)
+		x.init(len(want), true)
+		// Before its lines are looked at, the index takes each for one row.
+		rows := make([]lineWrap, size)
+		for i := range rows {
+			rows[i].rows = 1
 		}
-		x.seal()
+		checkWrapIndex(t, &x, rows)
+		if blocks := countAll(t, &x, want); blocks != (size+wrapBlockSize-1)/wrapBlockSize {
+			t.Fatalf("%d lines were counted in %d blocks", size, blocks)
+		}
 		checkWrapIndex(t, &x, want)
 		for range 300 {
-			first := r.IntN(len(want))
-			removed := 1 + r.IntN(min(len(want)-first, 3))
-			added := 1 + r.IntN(3)
-			switch r.IntN(12) {
-			case 0: // A deletion across blocks.
-				removed = 1 + r.IntN(min(len(want)-first, 3*wrapBlockSize))
-			case 1: // A paste of many lines.
-				added = 1 + r.IntN(3*wrapBlockSize)
+			first, removed, fresh := randomEdit(r, len(want))
+			x.replace(first, removed, fresh)
+			want = slices.Replace(want, first, first+removed, fresh...)
+			checkWrapIndex(t, &x, want)
+			if x.pending() != 0 {
+				t.Fatalf("an edit of counted lines left %d blocks stale", x.pending())
 			}
-			fresh := randomWraps(r, added)
-			if first == 0 {
-				fresh[0].rows = 1
-			}
+		}
+		// Stale blocks answer with what they knew until they are counted again.
+		x.markStale()
+		if x.pending() != len(x.blocks) {
+			t.Fatalf("%d of %d blocks are stale", x.pending(), len(x.blocks))
+		}
+		checkWrapIndex(t, &x, want)
+		for range 50 {
+			first, removed, fresh := randomEdit(r, len(want))
 			x.replace(first, removed, fresh)
 			want = slices.Replace(want, first, first+removed, fresh...)
 			checkWrapIndex(t, &x, want)
 		}
-		x.recount(func(line int, w *lineWrap) { w.rows = int32(1 + line%3) })
 		for line := range want {
 			want[line].rows = int32(1 + line%3)
 		}
+		countAll(t, &x, want)
+		checkWrapIndex(t, &x, want)
+	}
+}
+
+// Edits of lines that were not looked at yet keep the line count right, and the lines are
+// counted as they are after the edits.
+func TestWrapIndexFollowsEditsOfLinesNotLookedAt(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	for _, size := range wrapIndexSizes {
+		want := randomWraps(r, size)
+		var x wrapIndex
+		x.init(len(want), true)
+		// Some blocks counted, the others not.
+		for i := range x.blocks {
+			if i%3 == 1 {
+				x.count(i, func(lines []lineWrap, fresh bool) { copy(lines, want[i*wrapBlockSize:]) })
+			}
+		}
+		for range 200 {
+			first, removed, fresh := randomEdit(r, len(want))
+			x.replace(first, removed, fresh)
+			want = slices.Replace(want, first, first+removed, fresh...)
+			if x.len() != len(want) {
+				t.Fatalf("len = %d, want %d", x.len(), len(want))
+			}
+			// A line of a counted block is the line the list has there.
+			for line := 0; line < len(want); line += 1 + r.IntN(40) {
+				block, offset, _ := x.locate(line)
+				if b := x.blocks[block]; b.lines != nil && b.lines[offset] != want[line] {
+					t.Fatalf("line %d is %+v, want %+v", line, b.lines[offset], want[line])
+				}
+			}
+		}
+		countAll(t, &x, want)
 		checkWrapIndex(t, &x, want)
 	}
 }
@@ -92,11 +177,8 @@ func TestWrapIndexDeletionsDoNotLeaveSmallBlocks(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	want := randomWraps(r, 200*wrapBlockSize)
 	var x wrapIndex
-	x.begin(len(want))
-	for _, w := range want {
-		x.push(w)
-	}
-	x.seal()
+	x.init(len(want), true)
+	countAll(t, &x, want)
 	for len(want) > 4*wrapBlockSize {
 		first := r.IntN(len(want) - 1)
 		x.replace(first, 2, want[first:first+1])
