@@ -28,7 +28,7 @@ type Source interface {
 	ImportSkill(ctx context.Context, source agents.SkillImport) (agents.SkillImported, error)
 	RemoveSkill(ctx context.Context, name string) (uint64, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
-	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (bool, error)
+	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error)
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
 	// The answer says whether the agent stopped following the library's instructions.

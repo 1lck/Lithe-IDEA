@@ -278,9 +278,9 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 		{ProviderChange{Op: ProviderOpSetProfile, Name: "fast"}, `{"op":"setProfile","name":"fast"}`},
 	}
 	for i, tc := range changes {
-		changed, err := client.ApplyProviders(ctx, alpha.Agent, tc.change)
-		if err != nil || !changed {
-			t.Fatalf("apply %s = %v, %v", tc.change.Op, changed, err)
+		applied, err := client.ApplyProviders(ctx, alpha.Agent, tc.change)
+		if err != nil || !applied.Changed || applied.Replaced != nil {
+			t.Fatalf("apply %s = %+v, %v", tc.change.Op, applied, err)
 		}
 		if want := `{"agent":"dev.lithe.test.agent/alpha","change":` + tc.want + `}`; core.payloads[i+1] != want {
 			t.Fatalf("apply payload = %s, want %s", core.payloads[i+1], want)

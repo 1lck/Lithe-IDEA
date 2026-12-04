@@ -332,6 +332,8 @@ type fakeSource struct {
 	searchQueries []agents.SearchQuery
 	reads         int
 	saves         []savedLibrary
+	// modelReplaced is what a change of the model answers Core replaced along with it; nil is nothing.
+	modelReplaced *agents.ProvidersReplaced
 	changes       []appliedChange
 	imports       []agents.SkillImport
 	removedSkills []string
@@ -614,20 +616,25 @@ func (f *fakeSource) ReadProviders(_ context.Context) (agents.ProvidersView, err
 }
 
 // ApplyProviders records the change and, as Core does, backs up the agent's configuration the
-// first time it changes.
-func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agents.ProviderChange) (bool, error) {
+// first time it changes. A change of the model answers modelReplaced, the values Core would change
+// along with it.
+func (f *fakeSource) ApplyProviders(_ context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.providerChanges = append(f.providerChanges, appliedProviderChange{agent, change})
 	if err := f.failure("ApplyProviders"); err != nil {
-		return false, err
+		return agents.ProvidersApplied{}, err
 	}
 	f.setBackup(agent, func(backup **agents.ConfigBackup) {
 		if *backup == nil {
 			*backup = &agents.ConfigBackup{SavedAtMs: testNow.UnixMilli()}
 		}
 	})
-	return true, nil
+	applied := agents.ProvidersApplied{Changed: true}
+	if change.Op == agents.ProviderOpSetModel {
+		applied.Replaced = f.modelReplaced
+	}
+	return applied, nil
 }
 
 // RestoreConfiguration records the restore and, as Core does, refuses one over later changes unless

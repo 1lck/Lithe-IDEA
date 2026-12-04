@@ -315,60 +315,8 @@ func TestModelRowsGroupFilterAndKeepTheCurrentModel(t *testing.T) {
 	}
 }
 
-// A change of model carries the new model's default effort and speed where the ones in use are not
-// among those it takes, and nothing otherwise, so that Core does not refuse the pair.
-func TestChangingTheModelCarriesDefaultsTheNewModelTakes(t *testing.T) {
-	alpha := catalogAgent(t)
-	// Effort high is not among Model B's low and medium: its default, low, goes with it. The speed in
-	// use follows the default layer, so it is not checked and nothing is carried for it.
-	if effort, speed := carriedOptions(alpha, "model-b"); effort != "low" || speed != "" {
-		t.Fatalf("model-a to model-b carries effort %q speed %q, want low and none", effort, speed)
-	}
-	// A speed set by the user that the new model does not take, and the new model names no default:
-	// nothing to carry, and Core's refusal is shown.
-	alpha.Speed = &agents.CurrentOption{ID: "fast", Source: &agents.ValueSource{Layer: agents.LayerUser}}
-	if _, speed := carriedOptions(alpha, "model-b"); speed != "" {
-		t.Fatalf("a speed with no default to carry was carried as %q", speed)
-	}
-	// With a default it is carried.
-	for i := range alpha.Models {
-		if alpha.Models[i].ID == "model-b" {
-			alpha.Models[i].DefaultSpeed = "standard"
-		}
-	}
-	if effort, speed := carriedOptions(alpha, "model-b"); effort != "low" || speed != "standard" {
-		t.Fatalf("carries effort %q speed %q, want low and standard", effort, speed)
-	}
-	// The effort in use is one the new model takes, or follows the model, or the environment sets it.
-	alpha.Effort = &agents.CurrentOption{ID: "medium", Source: &agents.ValueSource{Layer: agents.LayerUser}}
-	if effort, _ := carriedOptions(alpha, "model-b"); effort != "" {
-		t.Fatalf("an effort the new model takes was carried as %q", effort)
-	}
-	alpha.Effort = &agents.CurrentOption{ID: "high", Source: &agents.ValueSource{Layer: agents.LayerDefault}}
-	if effort, _ := carriedOptions(alpha, "model-b"); effort != "" {
-		t.Fatalf("an effort that follows the model was carried as %q", effort)
-	}
-	alpha.Effort = &agents.CurrentOption{ID: "high", Source: &agents.ValueSource{Layer: agents.LayerEnvironment, Variable: "EFFORT"}}
-	if effort, _ := carriedOptions(alpha, "model-b"); effort != "" {
-		t.Fatalf("an effort the environment sets was carried as %q", effort)
-	}
-	// A model the plugin does not list, and a model that lists no efforts, carry nothing.
-	alpha.Effort = &agents.CurrentOption{ID: "high", Source: &agents.ValueSource{Layer: agents.LayerUser}}
-	if effort, speed := carriedOptions(alpha, "model-unknown"); effort != "" || speed != "" {
-		t.Fatalf("an unlisted model carries %q %q", effort, speed)
-	}
-	if effort, _ := carriedOptions(alpha, "model-c"); effort != "" {
-		t.Fatalf("a model that lists no efforts carries %q", effort)
-	}
-	// An agent that declares no change of the effort carries none.
-	alpha.Operations = slices.DeleteFunc(slices.Clone(alpha.Operations), func(op string) bool { return op == agents.ProviderOpSetEffort })
-	if effort, _ := carriedOptions(alpha, "model-b"); effort != "" {
-		t.Fatalf("an agent with no setEffort carries %q", effort)
-	}
-}
-
-// The change the window sends for a model, an effort and a speed is the Providers page's, with the
-// carried defaults on the model's.
+// The change the window sends for a model, an effort and a speed is the Providers page's: a model
+// goes alone, and Core decides the effort and the speed it takes.
 func TestModelEffortAndSpeedChangesGoToCore(t *testing.T) {
 	source := catalogSource(t, nil)
 	m, log := startedModel(t, source, PageAgents)
@@ -386,7 +334,7 @@ func TestModelEffortAndSpeedChangesGoToCore(t *testing.T) {
 	}
 	settle(t, m)
 	want := []appliedProviderChange{
-		{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "model-b", Effort: "low"}},
+		{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "model-b"}},
 		{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetEffort, Effort: "medium"}},
 		{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetSpeed, Speed: "fast"}},
 	}
@@ -400,6 +348,43 @@ func TestModelEffortAndSpeedChangesGoToCore(t *testing.T) {
 	}
 	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetEffort, " "); problem != "desktop.aiWindow.providers.problem.choose" {
 		t.Fatalf("an empty effort gave problem %q", problem)
+	}
+}
+
+// What Core replaced along with a change of the model shows in a toast for each kind, by the names
+// the agent gives the values; a change that replaced nothing says nothing of it.
+func TestChangingTheModelSaysWhatCoreReplaced(t *testing.T) {
+	source := catalogSource(t, nil)
+	w, driver, _ := modelsDriver(t, source, i18n.English, false)
+	m := w.model
+	said := func(key, from, to string) string {
+		return i18n.SharedFormat(i18n.English, key, map[string]string{"agent": m.agentName(alphaKey), "from": from, "to": to})
+	}
+	effort := said("desktop.aiWindow.providers.replaced.effort", "High", "Low")
+	speed := said("desktop.aiWindow.providers.replaced.speed", "Fast", "Standard")
+
+	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "model-b"); problem != "" {
+		t.Fatalf("the model was refused: %s", problem)
+	}
+	settle(t, m)
+	paint(t, driver)
+	if paints(driver, effort) || paints(driver, speed) {
+		t.Fatal("a change that replaced nothing said it replaced a value")
+	}
+
+	source.mu.Lock()
+	source.modelReplaced = &agents.ProvidersReplaced{
+		Effort: &agents.OptionReplaced{From: "high", To: "low"},
+		Speed:  &agents.OptionReplaced{From: "fast", To: "standard"},
+	}
+	source.mu.Unlock()
+	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "model-a"); problem != "" {
+		t.Fatalf("the model was refused: %s", problem)
+	}
+	settle(t, m)
+	paint(t, driver)
+	if !paints(driver, effort) || !paints(driver, speed) {
+		t.Fatalf("the toasts did not say what Core replaced: want %q and %q", effort, speed)
 	}
 }
 
@@ -555,9 +540,9 @@ func TestModelPickerOpensAndListsTheShownModels(t *testing.T) {
 	}
 }
 
-// Choosing a model in the picker sets it through the Providers page's change, with the defaults the
-// new model takes, and closes the picker; choosing the model in use changes nothing.
-func TestChoosingAModelSendsItWithTheCarriedDefaults(t *testing.T) {
+// Choosing a model in the picker sets it through the Providers page's change, the model alone, and
+// closes the picker; choosing the model in use changes nothing.
+func TestChoosingAModelSendsItThroughTheProvidersChange(t *testing.T) {
 	source := catalogSource(t, nil)
 	w, driver, _ := modelsDriver(t, source, i18n.English, false)
 	pressed(t, driver, "Model")
@@ -573,7 +558,7 @@ func TestChoosingAModelSendsItWithTheCarriedDefaults(t *testing.T) {
 	pressed(t, driver, "Model")
 	pressed(t, driver, "Model B")
 	settle(t, w.model)
-	want := []appliedProviderChange{{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "model-b", Effort: "low"}}}
+	want := []appliedProviderChange{{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "model-b"}}}
 	if got := providerChangesOf(source); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Core was sent %+v, want %+v", got, want)
 	}
