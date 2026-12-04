@@ -411,9 +411,7 @@ func (h *Highlighter) PrepareRanges(visible, prefetch []LineRange) {
 	}
 	if h.syntax != nil && !h.closed {
 		for _, span := range h.cache.pins {
-			for line := span.First; line <= span.Last; line++ {
-				h.cache.request(line)
-			}
+			h.cache.requestRange(span.First, span.Last)
 		}
 		h.kickLocked()
 	}

@@ -297,6 +297,36 @@ func (r Rope) LineEnd(line int) int {
 	return newlineOffset(r.root, line+1)
 }
 
+// LineSpan returns LineStart(line) and LineEnd(line). A line that begins and ends in one leaf,
+// as most do, is found by walking down the tree once and reading that leaf once, where the two
+// calls walk down twice and read the leaf from its start both times.
+func (r Rope) LineSpan(line int) (start, end int) {
+	if r.root == nil || line <= 0 || line >= r.root.newlines {
+		return r.LineStart(line), r.LineEnd(line)
+	}
+	// The break that ends the line before: the k-th of the tree.
+	n, k, offset := r.root, line, 0
+	for n.children != nil {
+		for _, child := range n.children {
+			if k <= child.newlines {
+				n = child
+				break
+			}
+			k -= child.newlines
+			offset += child.length
+		}
+	}
+	at := -1
+	for ; k > 0; k-- {
+		at += 1 + strings.IndexByte(n.text[at+1:], '\n')
+	}
+	start = offset + at + 1
+	if next := strings.IndexByte(n.text[at+1:], '\n'); next >= 0 {
+		return start, start + next
+	}
+	return start, r.LineEnd(line)
+}
+
 // LineOf returns the line that offset is on. The offset of a "\n" is on the line the break ends;
 // an offset past the end is on the last line.
 func (r Rope) LineOf(offset int) int {

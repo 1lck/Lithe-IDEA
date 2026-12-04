@@ -9,6 +9,7 @@ package editorview
 
 import (
 	"context"
+	"math"
 	"runtime"
 	"slices"
 	"strings"
@@ -218,6 +219,8 @@ type View struct {
 	wraps    wrapIndex
 	// settleRead is how much text the paint under way broke into rows for lines out of view.
 	settleRead int
+	// lineSpans keeps where the lines the view read last begin and end (longline.go).
+	lineSpans spanCache
 	// wrapsMade says the index was made since a frame last counted rows out of view.
 	wrapsMade bool
 	// rowsJob counts the rows of a large wrapped document on workers; nil while none does.
@@ -233,7 +236,9 @@ type View struct {
 	mm      minimapState
 	// hlGen counts the highlighter's reports of lines colored anew, from its goroutine, so
 	// the minimap knows its colors are stale.
-	hlGen               atomic.Uint64
+	hlGen atomic.Uint64
+	// hlLines is the lines those reports were about since the minimap last took them in.
+	hlLines             changedLines
 	words               Messages
 	presentation        Presentation
 	whitespaceColor     gfx.Color
@@ -335,6 +340,7 @@ func New(cfg Config) *View {
 	v.hl = syntax.NewHighlighter(cfg.Syntax, text, syntax.HighlighterOptions{
 		CollectCandidates: true,
 		OnChange: func(first, last int) {
+			v.hlLines.add(first, last)
 			v.hlGen.Add(1)
 			if notify != nil {
 				notify()
@@ -428,12 +434,14 @@ func (v *View) SetSyntax(s *syntax.Syntax) {
 	v.hl = syntax.NewHighlighter(s, v.text, syntax.HighlighterOptions{
 		CollectCandidates: true,
 		OnChange: func(first, last int) {
+			v.hlLines.add(first, last)
 			v.hlGen.Add(1)
 			if notify != nil {
 				notify()
 			}
 		},
 	})
+	v.hlLines.add(0, math.MaxInt)
 	v.hlGen.Add(1)
 	if notify != nil {
 		notify()
