@@ -934,9 +934,8 @@ func TestLibraryEditedHookReplacesTheOldOneInTheAgentsThatRunIt(t *testing.T) {
 	l.hook.command = "make lint"
 	m.saveHook()
 	settle(t, m)
-	old := &agents.HookSpec{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30}
 	wantChanges(t, source,
-		appliedChange{alphaKey, agents.LibraryChange{Category: "hooks", Op: "remove", Hook: old}},
+		appliedChange{alphaKey, removeHookChange("hook-1")},
 		appliedChange{alphaKey, agents.LibraryChange{Category: "hooks", Op: "put", ID: "hook-1"}},
 	)
 	if hooks := source.saves[0].library.Hooks; len(hooks) != 1 || hooks[0].Command != "make lint" || hooks[0].ID != "hook-1" {
@@ -982,8 +981,7 @@ func TestLibraryRemoveHookTakesItOutOfTheAgentsFirst(t *testing.T) {
 
 	m.removeHook("hook-1")
 	settle(t, m)
-	wantChanges(t, source, appliedChange{alphaKey, agents.LibraryChange{Category: "hooks", Op: "remove",
-		Hook: &agents.HookSpec{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30}}})
+	wantChanges(t, source, appliedChange{alphaKey, removeHookChange("hook-1")})
 	if hooks := source.saves[0].library.Hooks; hooks == nil || len(hooks) != 0 {
 		t.Fatalf("saved hooks = %#v", hooks)
 	}
@@ -1012,7 +1010,7 @@ func TestLibrarySwitchesTurnItemsOnAndOffForOneAgent(t *testing.T) {
 		got[change.agent+" "+change.change.Category+" "+change.change.Op] = change.change
 	}
 	want := map[string]agents.LibraryChange{
-		alphaKey + " hooks remove":      {Category: "hooks", Op: "remove", Hook: &agents.HookSpec{Event: "PostToolUse", Matcher: "Edit|Write", Command: "make fmt", TimeoutSeconds: 30}},
+		alphaKey + " hooks remove":      removeHookChange("hook-1"),
 		betaKey + " skills link":        {Category: "skills", Op: "link", Name: "release-notes"},
 		alphaKey + " skills unlink":     {Category: "skills", Op: "unlink", Name: "release-notes"},
 		betaKey + " instructions write": {Category: "instructions", Op: "write", Replace: true},
@@ -1119,8 +1117,7 @@ func TestLibraryAllPutsTheItemInEveryAgentOrTakesItOut(t *testing.T) {
 	}
 	// hook-1 is on in Alpha and Beta cannot run its event: All takes it out of Alpha.
 	hooks := m.allChanges(categoryHooks, "hook-1", states.Hooks["hook-1"])
-	if !m.allOn(categoryHooks, states.Hooks["hook-1"]) || len(hooks) != 1 || hooks[0].agent != alphaKey || hooks[0].change.Op != "remove" ||
-		hooks[0].change.Hook == nil || hooks[0].change.Hook.Command != "make fmt" {
+	if !m.allOn(categoryHooks, states.Hooks["hook-1"]) || !reflect.DeepEqual(hooks, []agentChange{{alphaKey, removeHookChange("hook-1")}}) {
 		t.Fatalf("All of hook-1 = %+v", hooks)
 	}
 	// triage is off in both: All links it into both.

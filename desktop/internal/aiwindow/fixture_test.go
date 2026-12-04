@@ -166,7 +166,8 @@ func testLibrary() agents.LibraryView {
 		{Name: "notes", Transport: "stdio", Command: "notes-mcp", Args: []string{"--read-only"}, Origin: agents.OriginUser},
 	}
 	return agents.LibraryView{
-		Revision: "rev-1",
+		Revision:           "rev-1",
+		PortableHookEvents: testPortableHookEvents(),
 		Library: agents.Library{
 			MCPServers: []agents.LibraryServer{
 				{Name: "docs-search", Transport: "stdio", Command: "npx", Args: []string{"-y", "docs-search-server"}},
@@ -230,6 +231,49 @@ func testLibrary() agents.LibraryView {
 			},
 		},
 	}
+}
+
+// testPortableHookEvents are the portable hook events as Core lists them, with their matchers.
+func testPortableHookEvents() []agents.PortableHookEvent {
+	return []agents.PortableHookEvent{
+		{Event: "turn-end", Matchers: []string{}},
+		{Event: "after-tool", Matchers: []string{"shell", "edit"}},
+		{Event: "before-tool", Matchers: []string{"shell", "edit"}},
+		{Event: "prompt-submit", Matchers: []string{}},
+		{Event: "session-start", Matchers: []string{"startup", "resume", "clear", "compact", "fork"}},
+	}
+}
+
+// foundHooksOf groups the hooks view's agents run outside the library as Core's found does: by
+// event, matcher, command and timeout in the library's terms, a copy that is a portable event
+// under it, each group importable while the library has room.
+func foundHooksOf(view agents.LibraryView) []agents.FoundHook {
+	var groups []agents.FoundHook
+	at := map[string]int{}
+	for _, agent := range view.Agents {
+		for index, hook := range agent.Hooks {
+			if hook.InLibrary {
+				continue
+			}
+			group := agents.FoundHook{Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command, TimeoutSeconds: hook.TimeoutSeconds}
+			if hook.Portable != nil {
+				group.Event, group.Matcher = hook.Portable.Event, hook.Portable.Matcher
+			}
+			key := hookGroupKey(group)
+			i, ok := at[key]
+			if !ok {
+				i = len(groups)
+				at[key] = i
+				group.Importable = len(view.Library.Hooks) < maxLibraryItems
+				if !group.Importable {
+					group.Reason = "agentLibrary.libraryFull"
+				}
+				groups = append(groups, group)
+			}
+			groups[i].Copies = append(groups[i].Copies, agents.FoundCopy{Agent: agent.Agent, Index: index})
+		}
+	}
+	return groups
 }
 
 // testProviders are the agents' model providers of the synthetic data. Alpha's CLI configuration
@@ -535,6 +579,7 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 		}
 		view.States.MCPServers = servers
 	}
+	view.Found.Hooks = foundHooksOf(view)
 	if query.Filtered() {
 		view.Matches = libraryMatches(view, query)
 	}

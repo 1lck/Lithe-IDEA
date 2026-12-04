@@ -226,7 +226,7 @@ func (w *window) giveField(c ui.C) {
 		ui.Flow(c.Part("agents")).FillWidth().Gap(6).LineGap(6).Children(func() {
 			for i, agent := range shown {
 				key := agent.Agent
-				tip, usable := w.chipTip(categoryServers, agent, agents.ItemOff)
+				tip, usable := w.chipTip(categoryServers, agent, agents.ItemOff, "")
 				if usable && holdsServer(agent, d.name) {
 					tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.giveClash", map[string]string{"agent": w.libraryName(agent)})
 					usable = false

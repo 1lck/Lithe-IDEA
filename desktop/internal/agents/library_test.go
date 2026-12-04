@@ -359,7 +359,7 @@ func encoded(t *testing.T, value any) any {
 // A library read and saved again gives back every field, the ones the host does not edit too: a
 // save replaces the whole library, so a field left out would be removed.
 func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
-	const read = `{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs","environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20},{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","valueSet":true}]}],"hooks":[{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","matcher":"Edit","command":"fmt"}],"instructions":{"sets":[],"agents":{}},"subagents":[{"name":"reviewer","text":"Review."}],"commands":[{"name":"ship","text":"Ship."}],"environment":[{"name":"SHARED","valueSet":true}]}`
+	const read = `{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs","environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20},{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","valueSet":true}]}],"hooks":[{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","matcher":"Edit","command":"fmt","tags":["format"]}],"instructions":{"sets":[],"agents":{}},"subagents":[{"name":"reviewer","text":"Review."}],"commands":[{"name":"ship","text":"Ship."}],"environment":[{"name":"SHARED","valueSet":true}]}`
 	var library Library
 	if err := json.Unmarshal([]byte(read), &library); err != nil {
 		t.Fatal(err)
@@ -392,8 +392,10 @@ func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
 		t.Fatalf("an edit changed the library: %v", got)
 	}
 
-	hook := library.Hooks[0].Edit(LibraryHook{ID: "fmt", Event: "PostToolUse", Command: "fmt --all"})
-	if got := encoded(t, hook); !reflect.DeepEqual(got, valueOf(t, `{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","command":"fmt --all"}`)) {
+	// A hook's name and description are the window's to edit, so a cleared description stays
+	// cleared; what the window does not know of stays.
+	hook := library.Hooks[0].Edit(LibraryHook{ID: "fmt", Name: "Format all", Event: "PostToolUse", Command: "fmt --all"})
+	if got := encoded(t, hook); !reflect.DeepEqual(got, valueOf(t, `{"id":"fmt","name":"Format all","event":"PostToolUse","command":"fmt --all","tags":["format"]}`)) {
 		t.Fatalf("edited hook = %v", got)
 	}
 }

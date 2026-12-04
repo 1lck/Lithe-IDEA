@@ -40,11 +40,12 @@ type heldServer struct {
 }
 
 // heldHook is a hook an agent runs that the library does not hold; at is its place among the
-// agent's hooks.
+// agent's hooks, and group the found group Core put it in.
 type heldHook struct {
 	agent agents.LibraryAgent
 	hook  agents.AgentHook
 	at    int
+	group *agents.FoundHook
 }
 
 // heldSkill is a skill an agent has outside the library: its own, a link to elsewhere, or one its
@@ -68,24 +69,33 @@ func (l *libraryModel) foundServerGroups() []foundGroup[heldServer] {
 	return groupFound(rows, func(row heldServer) string { return row.server.Name })
 }
 
-// hookGroupKey names a hook by what it runs: two agents that run the same command on the same
-// event are one hook.
-func hookGroupKey(hook agents.AgentHook) string {
-	return strings.Join([]string{hook.Event, hook.Matcher, hook.Command, strconv.FormatUint(uint64(hook.TimeoutSeconds), 10)}, "\x00")
+// hookGroupKey names a found hook by what it runs, in the library's terms: Core groups the agents
+// that run the same command on the same event as one hook.
+func hookGroupKey(group agents.FoundHook) string {
+	return strings.Join([]string{group.Event, group.Matcher, group.Command, strconv.FormatUint(uint64(group.TimeoutSeconds), 10)}, "\x00")
 }
 
-// foundHookGroups are the hooks agents run that the library does not hold, one group for each
-// event, matcher, command and timeout.
+// foundHookGroups are the hooks agents run that the library does not hold, as Core groups them in
+// found: one group for each event, matcher, command and timeout in the library's terms, so the same
+// hook in two CLIs that name its event differently is one group. A copy whose agent or place the
+// read does not list is left out.
 func (l *libraryModel) foundHookGroups() []foundGroup[heldHook] {
-	var rows []heldHook
-	for _, agent := range l.view.Agents {
-		for i, hook := range agent.Hooks {
-			if !hook.InLibrary {
-				rows = append(rows, heldHook{agent, hook, i})
+	var groups []foundGroup[heldHook]
+	for i := range l.view.Found.Hooks {
+		found := &l.view.Found.Hooks[i]
+		group := foundGroup[heldHook]{key: hookGroupKey(*found)}
+		for _, copy := range found.Copies {
+			agent, ok := l.libraryAgent(copy.Agent)
+			if !ok || copy.Index < 0 || copy.Index >= len(agent.Hooks) {
+				continue
 			}
+			group.holders = append(group.holders, heldHook{agent, agent.Hooks[copy.Index], copy.Index, found})
+		}
+		if len(group.holders) > 0 {
+			groups = append(groups, group)
 		}
 	}
-	return groupFound(rows, func(row heldHook) string { return hookGroupKey(row.hook) })
+	return groups
 }
 
 // foundSkillGroups are the skills agents have outside the library, one group for each name: their
@@ -132,12 +142,14 @@ func (l *libraryModel) serverImport(group foundGroup[heldServer]) (agents.AgentS
 	return agents.AgentServer{}, false
 }
 
-// hookImport is the copy of a found hook the library takes in; every hook can be.
+// hookImport is the hook a found group brings into the library, in the library's terms, and
+// whether Core says the library can take it in.
 func (l *libraryModel) hookImport(group foundGroup[heldHook]) (agents.AgentHook, bool) {
-	if len(group.holders) == 0 {
+	if len(group.holders) == 0 || !group.holders[0].group.Importable {
 		return agents.AgentHook{}, false
 	}
-	return group.holders[0].hook, true
+	found := group.holders[0].group
+	return agents.AgentHook{Event: found.Event, Matcher: found.Matcher, Command: found.Command, TimeoutSeconds: found.TimeoutSeconds}, true
 }
 
 // skillImport is the agent's own copy of a found skill that the library takes in: the first one
