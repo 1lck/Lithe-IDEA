@@ -222,7 +222,7 @@
     },
     {
       "id": "desktop.aiWindow.usage.heatTipDay",
-      "description": "Tooltip of a day of the activity calendar; {date} is the date, {tokens} the tokens it used and {requests} how many requests it had",
+      "description": "Activity calendar tooltip with the date and localized token and request counts, including their units",
       "platforms": [
         "desktop"
       ],
@@ -376,16 +376,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.tokensCount",
-      "description": "A count of tokens in a line of a ranking card; {count} is the tokens, shortened",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
       "id": "desktop.aiWindow.usage.topSessionsRowTip",
       "description": "Tooltip of a row of the card of sessions",
       "platforms": [
@@ -439,7 +429,7 @@
       "desktop.aiWindow.usage.heatMore": "More",
       "desktop.aiWindow.usage.heatNote": "Tokens a day over the last 53 weeks",
       "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own.",
-      "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} tokens · {requests}",
+      "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · No requests",
       "desktop.aiWindow.usage.heatTitle": "Activity",
       "desktop.aiWindow.usage.hoursBack": "Last Hours",
@@ -460,7 +450,6 @@
       "desktop.aiWindow.usage.timeHours": "Hours",
       "desktop.aiWindow.usage.timeMinutes": "Minutes",
       "desktop.aiWindow.usage.timePlaceholder": "Time",
-      "desktop.aiWindow.usage.tokensCount": "{count} tokens",
       "desktop.aiWindow.usage.topSessionsRowTip": "Show it on the Sessions page",
       "desktop.aiWindow.usage.topSessionsTip": "Sessions ranked by cost; the ones with no price follow, ranked by tokens. Click one to show it on the Sessions page.",
       "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions"
@@ -496,7 +485,7 @@
       "desktop.aiWindow.usage.heatMore": "多",
       "desktop.aiWindow.usage.heatNote": "近 53 周每天的 Token 用量",
       "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。",
-      "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} Token · {requests}",
+      "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · 没有请求",
       "desktop.aiWindow.usage.heatTitle": "活跃度",
       "desktop.aiWindow.usage.hoursBack": "最近小时数",
@@ -517,7 +506,6 @@
       "desktop.aiWindow.usage.timeHours": "小时",
       "desktop.aiWindow.usage.timeMinutes": "分钟",
       "desktop.aiWindow.usage.timePlaceholder": "时间",
-      "desktop.aiWindow.usage.tokensCount": "{count} Token",
       "desktop.aiWindow.usage.topSessionsRowTip": "在会话页中显示",
       "desktop.aiWindow.usage.topSessionsTip": "会话按费用从高到低排名，没有价格的会话排在后面，按 Token 排名。点击后在会话页中显示该会话。",
       "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话"

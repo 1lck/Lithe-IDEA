@@ -518,7 +518,7 @@
       "desktop.aiWindow.agents.update.skipped": "Skipped",
       "desktop.aiWindow.agents.update.stopped": "The update was stopped.",
       "desktop.aiWindow.agents.update.timedOut": "The update command took too long and was stopped.",
-      "desktop.aiWindow.agents.update.titleAll": "Update {count} CLIs",
+      "desktop.aiWindow.agents.update.titleAll": "Update CLIs ({count})",
       "desktop.aiWindow.agents.update.titleOne": "Update {agent}",
       "desktop.aiWindow.agents.update.versions": "{from} → {to}",
       "desktop.aiWindow.agents.updateAll": "Update all ({count})",

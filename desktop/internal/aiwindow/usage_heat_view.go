@@ -60,7 +60,7 @@ func (v *heatView) build(w *window, h *heatModel, now time.Time, excludeCache bo
 				continue
 			}
 			v.tips = append(v.tips, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.heatTipDay", map[string]string{
-				"date": date, "tokens": compact(cell.day.value(excludeCache)), "requests": w.requestsText(cell.day.calls),
+				"date": date, "tokens": w.tokensText(cell.day.value(excludeCache)), "requests": w.requestsText(cell.day.calls),
 			}))
 		}
 	}
