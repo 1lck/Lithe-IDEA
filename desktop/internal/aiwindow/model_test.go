@@ -92,7 +92,7 @@ func TestSessionsListTheLatestSessionsByFolderWithEachAgentsCount(t *testing.T) 
 	if len(source.statsQueries) != 1 || source.reads != 0 {
 		t.Fatalf("the Sessions page read other pages: %d stats, %d library reads", len(source.statsQueries), source.reads)
 	}
-	if q := source.statsQueries[0]; q.GroupBy != "session" || q.Agents != nil || q.SinceMs != 0 || q.SessionID != "" {
+	if q := source.statsQueries[0]; q.GroupBy != "session" || q.SplitBy != "model" || q.Agents != nil || q.SinceMs != 0 || q.SessionID != "" {
 		t.Fatalf("stats query = %+v", q)
 	}
 }
@@ -129,10 +129,10 @@ func TestSessionsKeepEachSessionsTokensAndCostForItsRow(t *testing.T) {
 			t.Fatalf("session %s has no sums", session.SessionID)
 		}
 		tokens, calls, cost := sessionUsageWant(session.Agent, session.SessionID)
-		if sums(got.Tokens) != tokens || got.Calls != calls {
-			t.Fatalf("session %s: tokens %+v and %d calls, want %+v and %d", session.SessionID, sums(got.Tokens), got.Calls, tokens, calls)
+		if sums(got.total.Tokens) != tokens || got.total.Calls != calls {
+			t.Fatalf("session %s: tokens %+v and %d calls, want %+v and %d", session.SessionID, sums(got.total.Tokens), got.total.Calls, tokens, calls)
 		}
-		text, ok := sessionCost(got, true)
+		text, ok := sessionCost(got.total, true)
 		if !ok || text != usd(cost) {
 			t.Fatalf("session %s: cost %q (%v), want %q", session.SessionID, text, ok, usd(cost))
 		}
@@ -209,11 +209,14 @@ func TestSessionsFolderReadsItsOwnPagesAndFolds(t *testing.T) {
 	m, _ := startedModel(t, source, PageSessions)
 	atlas := testHome + "/work/atlas"
 
-	before := len(source.listQueries)
-	m.toggleFolder(atlas)
-	settle(t, m)
-	query := source.listQueries[before]
-	if query.Cwd != atlas || query.Offset != 0 || query.Limit != folderPage || query.Order != "updated" || !query.Titles {
+	// The folder of the latest session opens when the list first shows, and reads its own first page.
+	var query *agents.ListQuery
+	for i := range source.listQueries {
+		if source.listQueries[i].Cwd == atlas {
+			query = &source.listQueries[i]
+		}
+	}
+	if query == nil || query.Offset != 0 || query.Limit != folderPage || query.Order != "updated" || !query.Titles {
 		t.Fatalf("folder query = %+v", query)
 	}
 	if got := m.sessions.folderSessions(atlas); len(got) != 2 || got[0].SessionID != "a-1" || m.sessions.open[atlas].total != 2 {
@@ -230,7 +233,7 @@ func TestSessionsFolderReadsItsOwnPagesAndFolds(t *testing.T) {
 	}
 
 	// A refresh reads an open folder again.
-	before = len(source.listQueries)
+	before := len(source.listQueries)
 	m.refresh()
 	settle(t, m)
 	read := false
@@ -243,7 +246,19 @@ func TestSessionsFolderReadsItsOwnPagesAndFolds(t *testing.T) {
 
 	m.toggleFolder(atlas)
 	if _, open := m.sessions.open[atlas]; open {
-		t.Fatal("a second click did not fold the folder")
+		t.Fatal("a click did not fold the folder")
+	}
+	// A folder the user folded stays folded when the list is read again.
+	m.refresh()
+	settle(t, m)
+	if _, open := m.sessions.open[atlas]; open {
+		t.Fatal("a refresh opened the folder the user folded")
+	}
+	before = len(source.listQueries)
+	m.toggleFolder(atlas)
+	settle(t, m)
+	if query := source.listQueries[before]; query.Cwd != atlas || query.Offset != 0 {
+		t.Fatalf("reopening read %+v", query)
 	}
 
 	// Sessions that record no directory show what the list read; the list cannot filter them.
@@ -261,12 +276,13 @@ func TestSessionsFolderReadsItsOwnPagesAndFolds(t *testing.T) {
 func TestSessionsOfOneAgent(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageSessions)
-	m.toggleFolder(testHome + "/work/atlas")
+	m.toggleFolder(testHome + "/work/beacon")
 	settle(t, m)
 
 	m.showAgent(betaKey)
 	settle(t, m)
-	if m.sessions.open != nil {
+	// The folder the user opened is not kept; the folder of the agent's latest session is open.
+	if _, open := m.sessions.open[testHome+"/work/atlas"]; open || len(m.sessions.open) != 1 || m.sessions.open[testHome+"/work/beacon"] == nil {
 		t.Fatalf("another agent kept the open folders: %v", m.sessions.open)
 	}
 	var listed *agents.ListQuery

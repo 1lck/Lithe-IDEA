@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 )
@@ -13,12 +14,19 @@ const (
 	// sessionsListed is how many of the latest sessions the Sessions page reads at first; a
 	// folder that holds more reads its own pages when it opens.
 	sessionsListed = 200
-	// folderPage is how many sessions an open folder reads at a time.
-	folderPage = 50
+	// folderPage is how many sessions an open folder reads at a time, and so how many more its
+	// button shows.
+	folderPage = 100
+	// foldersPage is how many folders the list shows at first, and how many more its button shows.
+	foldersPage = 100
 	// sessionsSearched is the most hits a search reads.
 	sessionsSearched = 200
+	// otherAgentsShown is the most sessions of other agents a search lists.
+	otherAgentsShown = 20
 	// searchDelay is how long the search waits after the last key before it reads.
-	searchDelay = 250 * time.Millisecond
+	searchDelay = 200 * time.Millisecond
+	// searchMinRunes is the fewest letters a search reads for: one letter finds nearly every session.
+	searchMinRunes = 2
 )
 
 // sessionsModel is the state of the Sessions page: the agent shown, the latest sessions with the
@@ -30,19 +38,25 @@ type sessionsModel struct {
 	list  agents.SessionList
 	// folders are the folders of the agent's sessions, latest first.
 	folders []folderRow
+	// folderLimit is how many of the folders the list shows, foldersPage while it is 0.
+	folderLimit int
 	// open are the open folders by directory, with the pages they read.
 	open map[string]*folderState
 	// detail is the session whose details are open.
 	detail *sessionRef
+	// menu is the directory of the folder whose menu is open, when menuOpen.
+	menu     string
+	menuOpen bool
 
 	// counts are the agents' session counts by key, "" for all.
 	counts    map[string]uint64
 	countsSeq int
 
-	// usage is the tokens and cost of each session over all time, from one sum by session of
-	// the shown agent. A session that made no request has none, and so does every session until
-	// the sum comes; the rows and details show their figures when it is there.
-	usage    map[sessionRef]agents.Summary
+	// usage is the tokens and cost of each session over all time, with what each of its models
+	// used, from one sum by session and model of the shown agent. A session that made no request
+	// has none, and so does every session until the sum comes; the rows and details show their
+	// figures when it is there.
+	usage    map[sessionRef]sessionUsage
 	usageSeq int
 
 	// query is the search field's text; typed is the text the delay last started for, and
@@ -51,6 +65,28 @@ type sessionsModel struct {
 	delay                  int
 	search                 loadState
 	found                  []agents.RecordedSession
+	// hits are where the search found its words in each found session, which the session's
+	// details open the conversation at.
+	hits map[sessionRef]agents.SearchHit
+	// elsewhere are the sessions of the other agents that hold the words, which a search of one
+	// agent lists after its own results.
+	elsewhere []foundSession
+	// extrasSeq counts the searches, so what the other agents' search reads for an older one is
+	// dropped.
+	extrasSeq int
+}
+
+// sessionUsage is what one session used: all of it, and by model, the one that made the most
+// requests first.
+type sessionUsage struct {
+	total  agents.Summary
+	models []agents.Summary
+}
+
+// foundSession is a session a search of other agents found, and where the search found its words.
+type foundSession struct {
+	session agents.RecordedSession
+	hit     agents.SearchHit
 }
 
 // folderRow is one folder of the list: its directory, how many sessions ran in it, the latest
@@ -87,12 +123,16 @@ func (m *Model) reloadSessions() {
 	load(m, &s.seq, "agentSessions.list", func(ctx context.Context) (agents.SessionList, error) {
 		return source.ListPage(ctx, agents.ListQuery{Agents: keys, Order: "updated", Limit: sessionsListed, Titles: true})
 	}, func(list agents.SessionList, err error) {
+		first := !s.answered
 		s.finish(err)
 		if err != nil {
 			return
 		}
 		s.list = list
 		s.folders = folders(list)
+		if first {
+			m.openLatestFolder()
+		}
 		for cwd, folder := range s.open {
 			if folder.answered {
 				m.loadFolder(cwd, false)
@@ -106,12 +146,12 @@ func (m *Model) reloadSessions() {
 	}
 }
 
-// loadSessionUsage reads the shown agent's sums by session over all time, for the figures of a
-// session's row and details. A failed read leaves the figures out and the list as it is: they are
-// an addition to it, and the failure goes to the host's log by its code.
+// loadSessionUsage reads the shown agent's sums by session and model over all time, for the
+// figures of a session's row and details. A failed read leaves the figures out and the list as it
+// is: they are an addition to it, and the failure goes to the host's log by its code.
 func (m *Model) loadSessionUsage() {
 	s := &m.sessions
-	query := agents.StatsQuery{Agents: s.sessionAgents(), GroupBy: "session", UTCOffsetSeconds: utcOffset(m.now())}
+	query := agents.StatsQuery{Agents: s.sessionAgents(), GroupBy: "session", SplitBy: "model", UTCOffsetSeconds: utcOffset(m.now())}
 	source := m.opts.Source
 	load(m, &s.usageSeq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
 		return source.Stats(ctx, query)
@@ -119,12 +159,40 @@ func (m *Model) loadSessionUsage() {
 		if err != nil {
 			return
 		}
-		usage := make(map[sessionRef]agents.Summary, len(stats.Summaries))
-		for _, summary := range stats.Summaries {
-			usage[sessionRef{summary.Key.Agent, summary.Key.SessionID}] = summary
-		}
-		s.usage = usage
+		s.usage = sessionUsages(stats.Summaries)
 	})
+}
+
+// sessionUsages are the sums of a session-and-model answer by session: each session's models,
+// the one that made the most requests first, and the sum of them all.
+func sessionUsages(summaries []agents.Summary) map[sessionRef]sessionUsage {
+	usage := make(map[sessionRef]sessionUsage, len(summaries))
+	for _, summary := range summaries {
+		ref := sessionRef{summary.Key.Agent, summary.Key.SessionID}
+		one := usage[ref]
+		addSummary(&one.total, summary)
+		one.models = append(one.models, summary)
+		usage[ref] = one
+	}
+	for ref, one := range usage {
+		sort.SliceStable(one.models, func(i, j int) bool {
+			a, b := one.models[i], one.models[j]
+			if a.Calls != b.Calls {
+				return a.Calls > b.Calls
+			}
+			return modelOf(a) < modelOf(b)
+		})
+		usage[ref] = one
+	}
+	return usage
+}
+
+// modelOf is the model a session-and-model sum is of, "" for the requests that name none.
+func modelOf(summary agents.Summary) string {
+	if summary.Split == nil {
+		return ""
+	}
+	return summary.Split.Model
 }
 
 // loadCounts reads how many sessions each agent of the catalog recorded, and all of them.
@@ -164,8 +232,8 @@ func (m *Model) showAgent(key string) {
 		return
 	}
 	s.agent = key
-	s.open, s.detail = nil, nil
-	s.list, s.folders = agents.SessionList{}, nil
+	s.open, s.detail, s.menuOpen = nil, nil, false
+	s.list, s.folders, s.folderLimit = agents.SessionList{}, nil, 0
 	s.answered = false
 	m.reloadSessions()
 }
@@ -182,6 +250,33 @@ func (m *Model) toggleFolder(cwd string) {
 	}
 	s.open[cwd] = &folderState{}
 	m.loadFolder(cwd, false)
+}
+
+// openLatestFolder opens the folder of the latest session, the one the user most likely came
+// for, when the list first shows: the others stay folded so a long list stays short. The folder of
+// sessions that ran in no directory is not one, since it has no pages to read.
+func (m *Model) openLatestFolder() {
+	for _, folder := range m.sessions.folders {
+		if folder.cwd != "" {
+			m.toggleFolder(folder.cwd)
+			return
+		}
+	}
+}
+
+// shownFolders are the folders the list shows now: its first folderLimit.
+func (s *sessionsModel) shownFolders() []folderRow {
+	limit := s.folderLimit
+	if limit == 0 {
+		limit = foldersPage
+	}
+	return s.folders[:min(limit, len(s.folders))]
+}
+
+// showMoreFolders shows the next foldersPage folders of the list.
+func (m *Model) showMoreFolders() {
+	s := &m.sessions
+	s.folderLimit = len(s.shownFolders()) + foldersPage
 }
 
 // loadFolder reads the first page of an open folder's sessions or, with more, the page after
@@ -231,6 +326,16 @@ func (s *sessionsModel) folderSessions(cwd string) []agents.RecordedSession {
 	return sessions
 }
 
+// searchText is the words of the search field, white space folded to single spaces: "" when they
+// are fewer than searchMinRunes letters, which search nothing.
+func searchText(field string) string {
+	text := strings.Join(strings.Fields(field), " ")
+	if utf8.RuneCountInString(text) < searchMinRunes {
+		return ""
+	}
+	return text
+}
+
 // typedQuery starts the delay of a search when the field's text changed since the last paint;
 // the search runs once the user has stopped typing for searchDelay.
 func (m *Model) typedQuery() {
@@ -240,7 +345,7 @@ func (m *Model) typedQuery() {
 	}
 	s.typed = s.query
 	s.delay++
-	mine, query := s.delay, strings.TrimSpace(s.query)
+	mine, query := s.delay, searchText(s.query)
 	if query == "" {
 		m.searchSessions("")
 		return
@@ -262,18 +367,34 @@ func (m *Model) typedQuery() {
 	})
 }
 
-// searchSessions shows the sessions whose messages hold every word of query, "" for none.
+// searchNow searches for the field's words at once, as Enter asks, unless the results shown or
+// still coming are for them already.
+func (m *Model) searchNow() {
+	s := &m.sessions
+	s.typed = s.query
+	s.delay++
+	query := searchText(s.query)
+	if query == s.searched && s.search.err == "" {
+		return
+	}
+	m.searchSessions(query)
+}
+
+// searchSessions shows the sessions whose messages hold every word of query, "" for none, and a
+// search of one agent also looks for the words in the other agents' sessions.
 func (m *Model) searchSessions(query string) {
 	s := &m.sessions
 	s.searched = query
+	s.extrasSeq++
 	if query == "" {
 		s.search.seq++
 		s.search = loadState{seq: s.search.seq}
-		s.found = nil
+		s.found, s.hits, s.elsewhere = nil, nil, nil
 		return
 	}
 	search := agents.SearchQuery{Text: query, Agents: s.sessionAgents(), Limit: sessionsSearched}
 	source := m.opts.Source
+	mine := s.extrasSeq
 	s.search.begin()
 	load(m, &s.search.seq, "agentSessions.search", func(ctx context.Context) ([]agents.FoundSession, error) {
 		return source.SearchSessions(ctx, search)
@@ -283,9 +404,62 @@ func (m *Model) searchSessions(query string) {
 			return
 		}
 		s.found = s.found[:0]
+		s.hits = make(map[sessionRef]agents.SearchHit, len(found))
+		s.elsewhere = nil
 		for _, one := range found {
 			s.found = append(s.found, one.Session)
+			s.hits[sessionRef{one.Session.Agent, one.Session.SessionID}] = one.Hit
 		}
+		m.searchElsewhere(query, mine)
+	})
+}
+
+// searchIsCurrent says the search that started as number mine is the one shown, so what it
+// still reads belongs on the page.
+func (s *sessionsModel) searchIsCurrent(query string, mine int) bool {
+	return s.searched == query && s.extrasSeq == mine
+}
+
+// searchElsewhere looks for the words in the sessions of the agents other than the one shown,
+// when one is. The agents the user has not allowed Lithe to read are left out: Core reads none of
+// their sessions. The answer is an addition to the results: a failure is logged by its code and
+// leaves the area empty.
+func (m *Model) searchElsewhere(query string, mine int) {
+	s := &m.sessions
+	if s.agent == "" {
+		return
+	}
+	var others []string
+	for _, agent := range m.agents() {
+		if agent.Key != s.agent && agent.MayReadSessions {
+			others = append(others, agent.Key)
+		}
+	}
+	if len(others) == 0 {
+		return
+	}
+	source, parent := m.opts.Source, m.ctx
+	m.spawn(func() {
+		ctx, cancel := context.WithTimeout(parent, callTimeout)
+		found, err := source.SearchSessions(ctx, agents.SearchQuery{Text: query, Agents: others, Limit: otherAgentsShown})
+		cancel()
+		if parent.Err() != nil {
+			return
+		}
+		rows := make([]foundSession, 0, len(found))
+		for _, one := range found[:min(len(found), otherAgentsShown)] {
+			rows = append(rows, foundSession{session: one.Session, hit: one.Hit})
+		}
+		m.post(func() {
+			if !s.searchIsCurrent(query, mine) {
+				return
+			}
+			if err != nil {
+				m.failed("agentSessions.search", err)
+				return
+			}
+			s.elsewhere = rows
+		})
 	})
 }
 
@@ -326,6 +500,73 @@ func (m *Model) resume(session agents.RecordedSession) {
 	}
 	m.opts.Resume(Resume{PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID, Cwd: session.Cwd})
 	m.record("aiWindow.sessions.resume")
+}
+
+// View is a request to show a recorded session's conversation in the main window.
+type View struct {
+	Session agents.RecordedSession
+	// Hit is where a search found its words in the session, which the conversation opens at; nil
+	// opens it from its end.
+	Hit *agents.SearchHit
+}
+
+// view asks the main window to show session's conversation, at hit when the request names one.
+func (m *Model) view(session agents.RecordedSession, hit *agents.SearchHit) {
+	if m.opts.View == nil {
+		return
+	}
+	m.opts.View(View{Session: session, Hit: hit})
+	if hit != nil {
+		m.record("aiWindow.sessions.viewHit")
+		return
+	}
+	m.record("aiWindow.sessions.view")
+}
+
+// revealSession shows a session's file or folder in the system's file manager, away from the
+// window's thread as Reveal asks; a failure goes to the log by its code.
+func (m *Model) revealSession(path string) {
+	reveal := m.opts.Reveal
+	if reveal == nil || path == "" {
+		return
+	}
+	m.record("aiWindow.sessions.reveal")
+	m.spawn(func() {
+		if err := reveal(path); err != nil {
+			m.post(func() { m.failed("aiWindow.reveal", err) })
+		}
+	})
+}
+
+// openSessionSettings opens the settings page where the user allows reading an agent's sessions.
+func (m *Model) openSessionSettings() {
+	if m.opts.OpenSessionSettings == nil {
+		return
+	}
+	m.opts.OpenSessionSettings()
+	m.record("aiWindow.sessions.openSettings")
+}
+
+// consentAgents are the agents of the catalog whose plugins declare they can read sessions that the
+// user has not allowed to yet, within the agent shown. They are why a list may lack sessions.
+func (m *Model) consentAgents() []Agent {
+	var waiting []Agent
+	for _, agent := range m.agents() {
+		if agent.ReadsSessions && !agent.MayReadSessions && (m.sessions.agent == "" || m.sessions.agent == agent.Key) {
+			waiting = append(waiting, agent)
+		}
+	}
+	return waiting
+}
+
+// readable says the agents shown include one whose sessions the user allowed to read.
+func (m *Model) readable() bool {
+	for _, agent := range m.agents() {
+		if agent.MayReadSessions && (m.sessions.agent == "" || m.sessions.agent == agent.Key) {
+			return true
+		}
+	}
+	return false
 }
 
 // folders are the folders of a list, latest first: the groups Core counted and the folders of

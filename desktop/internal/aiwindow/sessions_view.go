@@ -2,10 +2,12 @@ package aiwindow
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -15,46 +17,96 @@ const (
 	sessionRowHeight = 44
 	// sessionIndent is how far a session's row sits in from its folder's.
 	sessionIndent = 32
-	// searchWidth is the width of the search field.
-	searchWidth = 220
+	// searchWidth is the width of the search field while the head has room for it, searchMinWidth
+	// the narrowest it shrinks to, and searchHeight its height.
+	searchWidth, searchMinWidth, searchHeight = 200, 110, 26
 	// sessionTokensWidth is the width of the column of a session's tokens, wide enough for the
 	// line of what they are made of in either language.
 	sessionTokensWidth = 210
 	// sessionCostWidth is the width of the column of a session's cost.
 	sessionCostWidth = 60
+	// sessionTokensFrom is how wide the list has to be, in points, for its rows to keep their column
+	// of tokens; under it they give it up so the title keeps the room.
+	sessionTokensFrom = 701
+	// sessionInlineFrom is how wide the list has to be for a row to hold its title, figures and
+	// buttons on one line; under it the title has the line to itself and the rest sits under it.
+	sessionInlineFrom = 601
 )
 
+// sessionLayout is how a row of the list sets itself out, by the width of the list.
+type sessionLayout struct {
+	// tokens says the list is wide enough for each row's column of tokens.
+	tokens bool
+	// inline says a row holds its figures and buttons on the title's line.
+	inline bool
+}
+
+// listLayout is the layout for the list in the container the call is made inside.
+func listLayout(c ui.C) sessionLayout {
+	return sessionLayout{tokens: c.AtLeast(ui.Width(sessionTokensFrom)), inline: c.AtLeast(ui.Width(sessionInlineFrom))}
+}
+
 // sessionsPage is the Sessions page: the agents to show and the search over the folders the
-// sessions ran in, or over the sessions a search found.
+// sessions ran in, or over the sessions a search found, with the consent card over them when an
+// agent's sessions are not allowed to be read.
 func (w *window) sessionsPage(c ui.C) {
 	s := &w.model.sessions
 	w.sessionsHead(c)
 	w.model.typedQuery()
-	if s.searched != "" {
-		w.foundSessions(c)
-		return
+	waiting := w.model.consentAgents()
+	if len(waiting) > 0 {
+		w.consentCard(c, waiting, w.model.readable())
 	}
-	if s.err != "" {
-		w.errorBanner(c.Part("error"), s.err, w.model.reloadSessions)
-	}
-	switch {
-	case !s.answered && s.loading:
-		w.skeleton(c, 4, sessionRowHeight)
-	case s.answered && len(s.folders) == 0:
-		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyTitle"),
-			i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyText"), nil)
-	case len(s.folders) > 0:
-		w.card(c).Children(func() {
-			for i, folder := range s.folders {
-				ui.Column(c.Key(folder.cwd)).FillWidth().Children(func() {
-					if i > 0 {
-						w.rule(c)
-					}
-					w.folder(c, folder, true)
-				})
+	// The list is a container, so its rows lay themselves out by its own width, which the sidebar and
+	// the window's padding leave less of than the window.
+	ui.Container(c.Part("tree")).FillWidth().Gap(10).Children(func() {
+		layout := listLayout(c)
+		if s.searched != "" {
+			w.foundSessions(c, layout)
+			return
+		}
+		if s.err != "" {
+			w.errorBanner(c.Part("error"), s.err, w.model.reloadSessions)
+		}
+		switch {
+		case !s.answered && s.loading:
+			w.skeleton(c, 4, sessionRowHeight)
+		case s.answered && len(s.folders) == 0:
+			// A consent card that waits for the user is the answer: "no sessions" would say there
+			// are none, when there are only none that Lithe may read.
+			if len(waiting) == 0 || w.model.readable() {
+				w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyTitle"),
+					i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyText"), nil)
 			}
-		})
-	}
+		case len(s.folders) > 0:
+			shown := s.shownFolders()
+			w.card(c).Children(func() {
+				// The folders come from the plugins' records: a folder reported twice is a second
+				// row, not two rows of one name.
+				var keys rowkey.Keys
+				for i, folder := range shown {
+					ui.Column(c.Key(keys.Next(folder.cwd))).FillWidth().Children(func() {
+						if i > 0 {
+							w.rule(c)
+						}
+						w.folder(c, folder, true, layout)
+					})
+				}
+				if rest := len(s.folders) - len(shown); rest > 0 {
+					w.rule(c)
+					ui.Row(c.Part("more")).FillWidth().Height(36).PadLeft(12).Items(ui.Center).Children(func() {
+						label := i18n.SharedFormat(w.lang, "desktop.aiWindow.sessions.showMoreFolders", map[string]string{"count": count(uint64(min(rest, foldersPage)))})
+						if rest == 1 {
+							label = i18n.Shared(w.lang, "desktop.aiWindow.sessions.showMoreFoldersOne")
+						}
+						if w.textButton(c.Part("button"), label, icons.ChevronDown, buttonGhost, false) {
+							c.After(w.model.showMoreFolders)
+						}
+					})
+				}
+			})
+		}
+	})
 }
 
 // sessionsHead is the row over the list: the agents with their session counts, and the search.
@@ -107,22 +159,36 @@ func (w *window) agentGlyph(key string) gfx.Icon {
 }
 
 // searchField is the field that searches the sessions' messages, with a button that clears it.
+// Enter searches at once and Escape clears the words, and only claims the key while there are some,
+// so it still reaches whatever it closed otherwise.
 func (w *window) searchField(c ui.C) {
 	p := &w.pal
 	s := &w.model.sessions
 	label := i18n.Shared(w.lang, "desktop.aiWindow.sessions.search")
-	ui.Row(c).Width(searchWidth).Height(28).Shrink(0).PadX(8).Gap(6).Radius(7).Background(p.card).Border(1, p.line).
-		Items(ui.Center).Children(func() {
+	ui.Row(c).Width(searchWidth).Height(searchHeight).Shrink(1).MinWidth(searchMinWidth).PadX(8).Gap(6).Radius(7).Background(p.card).
+		Border(1, p.line).Items(ui.Center).Children(func() {
 		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
-		ui.TextFieldBase(c.Part("search"), &s.query, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
+		ui.TextFieldBase(c.Part("search"), &s.query, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12).
+			OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				switch {
+				case event.Key == gfx.KeyEnter:
+					w.model.searchNow()
+					return gfx.EventResult{Handled: true, Repaint: true}
+				case event.Key == gfx.KeyEscape && s.query != "":
+					w.model.clearSearch()
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+				return gfx.EventResult{}
+			})
 		if s.query != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
 			c.After(w.model.clearSearch)
 		}
 	})
 }
 
-// foundSessions are the sessions a search found, under the folders they ran in.
-func (w *window) foundSessions(c ui.C) {
+// foundSessions are the sessions a search found, under the folders they ran in, and under them the
+// sessions of the other agents that hold the words.
+func (w *window) foundSessions(c ui.C, layout sessionLayout) {
 	s := &w.model.sessions
 	if s.search.err != "" {
 		query := s.searched
@@ -146,16 +212,85 @@ func (w *window) foundSessions(c ui.C) {
 					if i > 0 {
 						w.rule(c)
 					}
-					w.folder(c, folder, false)
+					w.folder(c, folder, false, layout)
 				})
 			}
 		})
 	}
+	w.otherAgents(c)
+}
+
+// otherAgents are the sessions of the other agents that hold the searched words, under the results
+// of the agent shown: a click on one shows its conversation at the words, so the user who looked in
+// the wrong agent still finds them.
+func (w *window) otherAgents(c ui.C) {
+	s := &w.model.sessions
+	if len(s.elsewhere) == 0 {
+		return
+	}
+	p := &w.pal
+	ui.Text(c.Part("elsewhere"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.otherAgents")).FontSize(12.5).Weight(gfx.WeightSemibold).
+		Color(p.fg).Shrink(0).PadTop(8)
+	w.card(c.Part("elsewhere-card")).Children(func() {
+		// Core may find one session more than once: each hit is its own row.
+		var keys rowkey.Keys
+		for i, one := range s.elsewhere {
+			ui.Column(c.Key(keys.Next(one.session.Agent + "\x00" + one.session.SessionID))).FillWidth().Children(func() {
+				if i > 0 {
+					w.rule(c)
+				}
+				w.otherAgentRow(c, one)
+			})
+		}
+	})
+}
+
+// otherAgentRow is a session of another agent: its title, which agent, when and where. A click
+// shows its conversation at where the search found the words.
+func (w *window) otherAgentRow(c ui.C, one foundSession) {
+	p := &w.pal
+	session := one.session
+	title := session.Title
+	if title == "" {
+		title = i18n.Shared(w.lang, "desktop.aiWindow.usage.noPrompt")
+	}
+	row := ui.ButtonBase(c.Part("session"), title).FillWidth().MinHeight(sessionRowHeight).Shrink(0).PadSides(7, 12, 7, 12).Gap(10).
+		Items(ui.Center).Focus(w.focusRing())
+	open := w.model.opts.View != nil
+	if open {
+		row = row.Hover(ui.Look{}.Background(p.card2))
+	} else {
+		row = row.Disabled(true)
+	}
+	row.Children(func() {
+		w.agentIcon(c, session.Agent, 16)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			color := p.fg
+			if session.Title == "" {
+				color = p.faint
+			}
+			ui.Text(c, title).FontSize(13).Color(color).Ellipsis()
+			var parts []string
+			parts = append(parts, w.agentName(session.Agent))
+			if session.UpdatedAtMs > 0 {
+				parts = append(parts, w.relativeTime(session.UpdatedAtMs))
+			}
+			if session.Cwd != "" {
+				parts = append(parts, w.homePath(session.Cwd))
+			}
+			ui.Text(c, strings.Join(parts, " · ")).FontSize(11.5).Color(p.faint).Ellipsis()
+		})
+	})
+	if open && row.Clicked() {
+		hit := one.hit
+		c.After(func() { w.model.view(session, &hit) })
+	}
 }
 
 // folder is a folder's row and, when it is open or shows a search's results, its sessions under
-// it. With foldable, a click on the row opens or folds it.
-func (w *window) folder(c ui.C, folder folderRow, foldable bool) {
+// it. With foldable, a click on the row opens or folds it, and its ⋯ button offers what can be done
+// with the folder.
+func (w *window) folder(c ui.C, folder folderRow, foldable bool, layout sessionLayout) {
 	p := &w.pal
 	s := &w.model.sessions
 	state, open := s.open[folder.cwd]
@@ -170,40 +305,50 @@ func (w *window) folder(c ui.C, folder folderRow, foldable bool) {
 	if folder.count == 1 {
 		sessionsLabel = i18n.Shared(w.lang, "desktop.aiWindow.sessions.countOne")
 	}
-	row := ui.ButtonBase(c.Part("folder"), name).FillWidth().Height(sessionRowHeight).Shrink(0).PadX(12).Gap(10).Items(ui.Center).
-		Focus(w.focusRing())
-	if foldable {
-		row = row.Hover(ui.Look{}.Background(p.card2))
-	} else {
-		row = row.Disabled(true)
-	}
-	row.Children(func() {
-		chevron := icons.ChevronRight
-		if open {
-			chevron = icons.ChevronDown
+	head := hoverRow(c.Part("head"), ui.Row(c).FillWidth().Height(sessionRowHeight).Shrink(0).Items(ui.Center))
+	head.Children(func() {
+		fold := ui.ButtonBase(c.Part("folder"), name).Grow(1).Shrink(1).MinWidth(0).FillHeight().PadX(12).Gap(10).Items(ui.Center).
+			Focus(w.focusRing())
+		if foldable {
+			fold = fold.Hover(ui.Look{}.Background(p.card2))
+		} else {
+			fold = fold.Disabled(true)
 		}
-		ui.Icon(c, chevron).Size(13, 13).Color(p.faint).Shrink(0)
-		ui.Icon(c, icons.Folder).Size(15, 15).Color(p.muted).Shrink(0)
-		ui.Column(c).Width(260).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis()
-			if folder.cwd != "" {
-				ui.Text(c, w.homePath(folder.cwd)).FontSize(11.5).Color(p.faint).Ellipsis()
+		fold.Children(func() {
+			chevron := icons.ChevronRight
+			if open {
+				chevron = icons.ChevronDown
 			}
+			ui.Icon(c, chevron).Size(13, 13).Color(p.faint).Shrink(0)
+			ui.Icon(c, icons.Folder).Size(15, 15).Color(p.muted).Shrink(0)
+			ui.Column(c).Width(260).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis()
+				if folder.cwd != "" && layout.inline {
+					ui.Text(c, w.homePath(folder.cwd)).FontSize(11.5).Color(p.faint).Ellipsis()
+				}
+			})
+			latest := folder.latest
+			if latest == "" {
+				latest = i18n.Shared(w.lang, "desktop.aiWindow.usage.noPrompt")
+			}
+			ui.Text(c, latest).FontSize(12).Color(p.muted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			ui.Column(c).Shrink(0).Gap(1).Items(ui.End).Children(func() {
+				ui.Text(c, w.relativeTime(folder.updatedAtMs)).FontSize(11.5).Color(p.muted)
+				ui.Text(c, sessionsLabel).FontSize(11).Color(p.faint)
+			})
 		})
-		latest := folder.latest
-		if latest == "" {
-			latest = i18n.Shared(w.lang, "desktop.aiWindow.usage.noPrompt")
+		if foldable && fold.Clicked() {
+			cwd := folder.cwd
+			c.After(func() { w.model.toggleFolder(cwd) })
 		}
-		ui.Text(c, latest).FontSize(12).Color(p.muted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-		ui.Column(c).Shrink(0).Gap(1).Items(ui.End).Children(func() {
-			ui.Text(c, w.relativeTime(folder.updatedAtMs)).FontSize(11.5).Color(p.muted)
-			ui.Text(c, sessionsLabel).FontSize(11).Color(p.faint)
-		})
+		if foldable && folder.cwd != "" {
+			w.folderMenu(c, head, folder.cwd)
+		} else if foldable {
+			// A folder with no path has no menu but keeps the button's room, so the times of all
+			// the folders line up.
+			ui.Row(c.Part("actions")).Size(folderMenuButton, folderMenuButton).Shrink(0)
+		}
 	})
-	if foldable && row.Clicked() {
-		cwd := folder.cwd
-		c.After(func() { w.model.toggleFolder(cwd) })
-	}
 	if !open {
 		return
 	}
@@ -227,13 +372,15 @@ func (w *window) folder(c ui.C, folder folderRow, foldable bool) {
 		for _, session := range sessions {
 			ui.Column(c.Key(session.Agent + "/" + session.SessionID)).FillWidth().Children(func() {
 				w.rule(c)
-				w.sessionRow(c, session)
+				w.sessionRow(c, session, layout)
 			})
 		}
 		if foldable && state != nil && state.answered && uint64(len(state.sessions)) < state.total {
 			cwd := folder.cwd
+			rest := state.total - uint64(len(state.sessions))
 			ui.Row(c).FillWidth().Height(36).PadLeft(sessionIndent).Items(ui.Center).Children(func() {
-				if w.textButton(c.Part("more"), i18n.Shared(w.lang, "desktop.aiWindow.showMore"), icons.ChevronDown, buttonGhost, state.loading) {
+				label := i18n.SharedFormat(w.lang, "desktop.aiWindow.sessions.showMoreCount", map[string]string{"count": count(min(rest, folderPage))})
+				if w.textButton(c.Part("more"), label, icons.ChevronDown, buttonGhost, state.loading) {
 					c.After(func() { w.model.loadFolder(cwd, true) })
 				}
 			})
@@ -241,10 +388,11 @@ func (w *window) folder(c ui.C, folder folderRow, foldable bool) {
 	})
 }
 
-// sessionRow is a session's row under its folder: its title, when it last ran, its model and
-// size, the tokens and cost it used, and a button that resumes it in the main window. A click on
-// it opens its details.
-func (w *window) sessionRow(c ui.C, session agents.RecordedSession) {
+// sessionRow is a session's row under its folder: its title, when it last ran, its models, messages
+// and size, the tokens and cost it used, and a button that resumes it in the main window. A click on
+// it opens its details. Under sessionTokensFrom the tokens go, and under sessionInlineFrom the
+// figures and the button sit under the title.
+func (w *window) sessionRow(c ui.C, session agents.RecordedSession, layout sessionLayout) {
 	p := &w.pal
 	s := &w.model.sessions
 	ref := sessionRef{session.Agent, session.SessionID}
@@ -254,6 +402,16 @@ func (w *window) sessionRow(c ui.C, session agents.RecordedSession) {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.usage.noPrompt")
 	}
 	usage, hasUsage := s.usage[ref]
+	agent, known := w.model.agent(session.Agent)
+	resumable := w.model.opts.Resume != nil && known && agent.MayResume
+	figures := func() {
+		w.sessionFigures(c, usage.total, hasUsage, layout)
+	}
+	resume := func() {
+		if resumable && w.textButton(c.Part("resume"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.resume"), icons.ArrowRight, buttonSoft, false) {
+			c.After(func() { w.model.resume(session) })
+		}
+	}
 	ui.Row(c).FillWidth().Height(sessionRowHeight).Shrink(0).PadRight(12).Gap(8).Items(ui.Center).Children(func() {
 		row := ui.ButtonBase(c.Part("session"), title).Grow(1).Shrink(1).MinWidth(0).FillHeight().PadSides(0, 8, 0, sessionIndent).
 			Gap(10).Items(ui.Center).Radius(7).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
@@ -265,41 +423,53 @@ func (w *window) sessionRow(c ui.C, session agents.RecordedSession) {
 					color = p.faint
 				}
 				ui.Text(c, title).FontSize(13).Color(color).Ellipsis()
-				ui.Text(c, w.sessionLine(session)).FontSize(11.5).Color(p.faint).Ellipsis()
+				ui.Text(c, w.sessionLine(session, usage, hasUsage)).FontSize(11.5).Color(p.faint).Ellipsis()
 			})
-			w.sessionFigures(c, usage, hasUsage)
+			if layout.inline {
+				figures()
+			}
 		})
 		if row.Clicked() {
 			c.After(func() { w.model.toggleDetail(session) })
 		}
-		agent, known := w.model.agent(session.Agent)
-		if w.model.opts.Resume != nil && known && agent.MayResume {
-			if w.textButton(c.Part("resume"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.resume"), icons.ArrowRight, buttonSoft, false) {
-				c.After(func() { w.model.resume(session) })
-			}
+		if layout.inline {
+			resume()
 		}
 	})
+	if !layout.inline && (hasUsage || resumable) {
+		ui.Row(c.Part("actions")).FillWidth().Height(30).Shrink(0).PadSides(0, 12, 4, sessionIndent).Gap(8).Items(ui.Center).Justify(ui.End).Children(func() {
+			figures()
+			resume()
+		})
+	}
 	if open {
 		w.sessionDetail(c.Part("detail"), session, usage, hasUsage)
 	}
 }
 
 // sessionFigures is the right side of a session's row: the tokens it used with what they are made
-// of, and the cost of its priced requests in green. Both columns keep their width when a session
-// has no figures, or before the sums come, so the rows stay in line.
-func (w *window) sessionFigures(c ui.C, usage agents.Summary, known bool) {
+// of while the list is wide enough, and the cost of its priced requests in green. The columns keep
+// their width when a session has no figures, or before the sums come, so the rows stay in line;
+// the cost column is only as wide as its words in a row that has no tokens beside it.
+func (w *window) sessionFigures(c ui.C, usage agents.Summary, known bool, layout sessionLayout) {
 	p := &w.pal
 	t := sums(usage.Tokens)
-	ui.Column(c).Width(sessionTokensWidth).Shrink(0).Gap(2).Items(ui.End).Children(func() {
-		if !known || t.total() == 0 {
-			return
-		}
-		ui.Text(c, compact(t.total())).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
-		ui.Text(c, w.tokensBreakdown(t)).FontSize(10.5).Color(p.muted).Ellipsis().TextEnd()
-	})
-	ui.Row(c).Width(sessionCostWidth).Shrink(0).Justify(ui.End).Children(func() {
-		if cost, ok := sessionCost(usage, known); ok {
-			ui.Text(c, cost).FontSize(12).Weight(gfx.WeightMedium).Color(p.green)
+	if layout.tokens {
+		ui.Column(c).Width(sessionTokensWidth).Shrink(0).Gap(2).Items(ui.End).Children(func() {
+			if !known || t.total() == 0 {
+				return
+			}
+			ui.Text(c, compact(t.total())).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
+			ui.Text(c, w.tokensBreakdown(t)).FontSize(10.5).Color(p.muted).Ellipsis().TextEnd()
+		})
+	}
+	cost := ui.Row(c).Shrink(0).Justify(ui.End)
+	if layout.tokens || !layout.inline {
+		cost = cost.Width(sessionCostWidth)
+	}
+	cost.Children(func() {
+		if text, ok := sessionCost(usage, known); ok {
+			ui.Text(c, text).FontSize(12).Weight(gfx.WeightMedium).Color(p.green)
 		}
 	})
 }
@@ -312,18 +482,18 @@ func sessionCost(usage agents.Summary, known bool) (string, bool) {
 	return usd(usage.Cost.USD), true
 }
 
-// sessionLine is the line under a session's title: when it last ran, the agent, the model, its
-// messages and subagents, and the start of its ID.
-func (w *window) sessionLine(session agents.RecordedSession) string {
-	parts := []string{w.relativeTime(session.UpdatedAtMs), w.agentName(session.Agent)}
-	if session.Model != "" {
-		parts = append(parts, session.Model)
-	}
+// sessionLine is the line under a session's title: when it last ran, the agent, its models, its
+// messages and subagents, the size of its record and the start of its ID.
+func (w *window) sessionLine(session agents.RecordedSession, usage sessionUsage, known bool) string {
+	parts := []string{w.relativeTime(session.UpdatedAtMs), w.agentName(session.Agent), modelsText(session, usage, known)}
 	if session.MessageCount > 0 {
 		parts = append(parts, w.messagesLabel(session.MessageCount))
 	}
 	if session.SubagentCount > 0 {
 		parts = append(parts, w.subagentsLabel(session.SubagentCount))
+	}
+	if session.ReadBytes > 0 {
+		parts = append(parts, byteSize(session.ReadBytes))
 	}
 	parts = append(parts, shortID(session.SessionID))
 	line := ""
@@ -356,9 +526,9 @@ func (w *window) subagentsLabel(n uint64) string {
 }
 
 // sessionDetail is what the list records of a session, in a panel under its row: when it ran,
-// where, the agent and its version, the model and its size, what it used, its ID, and a button to
-// its requests.
-func (w *window) sessionDetail(c ui.C, session agents.RecordedSession, usage agents.Summary, known bool) {
+// where, the agent and its version, the models and what each used, its ID and the file of its
+// record, and buttons to its conversation and its requests.
+func (w *window) sessionDetail(c ui.C, session agents.RecordedSession, usage sessionUsage, known bool) {
 	p := &w.pal
 	ui.Column(c).FillWidth().PadSides(2, 12, 12, sessionIndent).Children(func() {
 		ui.Column(c).FillWidth().Background(p.card2).Radius(8).PadSides(12, 14, 12, 14).Gap(7).Children(func() {
@@ -368,7 +538,7 @@ func (w *window) sessionDetail(c ui.C, session agents.RecordedSession, usage age
 }
 
 // sessionDetailLines are the lines of a session's panel.
-func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usage agents.Summary, known bool) {
+func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usage sessionUsage, known bool) {
 	p := &w.pal
 	lineIn := func(label, value string, color gfx.Color) {
 		ui.Row(c).FillWidth().Gap(16).Items(ui.Center).Children(func() {
@@ -392,7 +562,8 @@ func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usag
 		agent += " " + session.AgentVersion
 	}
 	line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailAgent"), agent)
-	if session.Model != "" {
+	models := known && len(usage.models) > 0
+	if session.Model != "" && !models {
 		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailModel"), session.Model)
 	}
 	if session.MessageCount > 0 {
@@ -401,12 +572,24 @@ func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usag
 	if session.SubagentCount > 0 {
 		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSubagents"), count(session.SubagentCount))
 	}
-	if t := sums(usage.Tokens); known && t.total() > 0 {
-		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), compact(t.total())+" · "+w.tokensLine(t))
-		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.calls"), w.callsLine(usage.Calls, usage.FailedCalls, ""))
-		if cost, ok := sessionCost(usage, known); ok {
+	total := usage.total
+	if t := sums(total.Tokens); known && t.total() > 0 {
+		tokens := compact(t.total()) + " · " + w.tokensBreakdown(t)
+		// The hit rate is Core's, which leaves out what Core cannot count, as the Usage page shows.
+		if rate := total.CacheHitRate; rate != nil {
+			tokens += " · " + i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(*rate)})
+		}
+		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), tokens)
+		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.calls"), w.callsLine(total.Calls, total.FailedCalls, ""))
+		if cost, ok := sessionCost(total, known); ok {
 			lineIn(i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), cost, p.green)
 		}
+	}
+	if models {
+		ui.Row(c.Part("models")).FillWidth().Gap(16).Items(ui.Start).Children(func() {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailModels")).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+			w.modelsTable(c, usage.models)
+		})
 	}
 	ui.Row(c).FillWidth().Gap(16).Items(ui.Center).Children(func() {
 		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailID")).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
@@ -418,7 +601,26 @@ func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usag
 			w.model.copy(id)
 		}
 	})
-	ui.Row(c).PadTop(2).Children(func() {
+	if session.Path != "" {
+		ui.Row(c.Part("file")).FillWidth().Gap(16).Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailFile")).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+			w.fileLine(c, session.Path)
+		})
+	}
+	if session.ReadBytes > 0 {
+		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSize"), byteSize(session.ReadBytes))
+	}
+	// A session a search found shows its conversation at where the search found the words.
+	var hit *agents.SearchHit
+	if found, ok := w.model.sessions.hits[sessionRef{session.Agent, session.SessionID}]; ok && w.model.sessions.searched != "" {
+		hit = &found
+	}
+	ui.Row(c).PadTop(2).Gap(8).Children(func() {
+		if w.model.opts.View != nil {
+			if w.textButton(c.Part("view"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.view"), icons.MessageSquare, buttonAction, false) {
+				c.After(func() { w.model.view(session, hit) })
+			}
+		}
 		label := i18n.Shared(w.lang, "desktop.aiWindow.sessions.showRequests")
 		if w.textButton(c.Part("requests"), label, icons.ListFilter, buttonAction, false) {
 			c.After(func() { w.model.sessionRequests(session) })

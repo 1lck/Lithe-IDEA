@@ -23,13 +23,57 @@ type pageScenario struct {
 // captured ones, and TestEveryPagePaints paints all of them.
 func pageScenarios() []pageScenario {
 	return []pageScenario{
-		{id: "sessions", page: PageSessions, captured: true, setUp: func(m *Model) { m.toggleFolder(testHome + "/work/atlas") }},
+		// The folder of the latest session opens by itself.
+		{id: "sessions", page: PageSessions, captured: true},
 		{id: "sessions-detail", page: PageSessions, captured: true, setUp: func(m *Model) {
-			m.toggleFolder(testHome + "/work/atlas")
+			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
+		}},
+		// A session that called three models: its row names the first two and how many more, and its
+		// details list each with what it used.
+		{id: "sessions-models", page: PageSessions, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			n := 0
+			for i := range source.calls {
+				if source.calls[i].Call.SessionID == "a-1" {
+					source.calls[i].Call.Model = []string{"test-model-large", "test-model-small", "test-model-mini"}[n%3]
+					n++
+				}
+			}
+			source.mu.Unlock()
+			m.refresh()
 			m.wait()
 			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
 		}},
 		{id: "sessions-agent", page: PageSessions, setUp: func(m *Model) { m.showAgent(alphaKey) }},
+		// A search of Alpha: its own sessions, and under them the sessions of Beta that hold the
+		// words too.
+		{id: "sessions-search", page: PageSessions, captured: true, setUp: func(m *Model) {
+			withSearchHits(m)
+			m.showAgent(alphaKey)
+			m.wait()
+			searchFor(m, "search index")
+		}},
+		{id: "sessions-search-all", page: PageSessions, setUp: func(m *Model) {
+			withSearchHits(m)
+			searchFor(m, "search index")
+		}},
+		{id: "sessions-search-none", page: PageSessions, setUp: func(m *Model) { searchFor(m, "no such words") }},
+		{id: "sessions-folder-menu", page: PageSessions, captured: true, setUp: func(m *Model) {
+			m.sessions.menu, m.sessions.menuOpen = testHome+"/work/atlas", true
+		}},
+		// Beta's plugin reads sessions but the user has not allowed it; and no agent allowed yet.
+		{id: "sessions-consent", page: PageSessions, captured: true, setUp: func(m *Model) {
+			withoutConsent(m, betaKey)
+		}},
+		{id: "sessions-consent-none", page: PageSessions, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			source.sessions = nil
+			source.mu.Unlock()
+			withoutConsent(m, alphaKey, betaKey)
+			m.refresh()
+		}},
 		{id: "agents", page: PageAgents, captured: true},
 		{id: "providers", page: PageProviders, captured: true},
 		{id: "providers-open", page: PageProviders, captured: true, setUp: func(m *Model) {

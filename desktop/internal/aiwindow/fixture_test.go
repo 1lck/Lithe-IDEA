@@ -78,6 +78,7 @@ func testSessions() []agents.RecordedSession {
 			Agent: agent, SessionID: id, Path: testHome + "/.records/" + agentID + "/" + id + ".jsonl",
 			Cwd: cwd, StartedAtMs: ago(started), UpdatedAtMs: ago(updated), PluginID: testPlugin, AgentID: agentID,
 			Title: title, Model: model, MessageCount: messages, SubagentCount: subagents, AgentVersion: "1.4.0",
+			ReadBytes: 6_000 + messages*4_300,
 		}
 	}
 	return []agents.RecordedSession{
@@ -314,6 +315,9 @@ type fakeSource struct {
 	fail     map[string]error
 	// hold blocks a method's calls until the test closes its channel.
 	hold map[string]chan struct{}
+	// searchHook, when set, runs at the start of every search and fails it with the error it
+	// returns, or holds it until the test says so.
+	searchHook func(ctx context.Context, query agents.SearchQuery) error
 
 	statsQueries []agents.StatsQuery
 	// speedQueries are the reads of the models' speeds, which follow the overview's read.
@@ -436,14 +440,35 @@ func (f *fakeSource) ListPage(_ context.Context, query agents.ListQuery) (agents
 	return list, nil
 }
 
-func (f *fakeSource) SearchSessions(_ context.Context, query agents.SearchQuery) ([]agents.FoundSession, error) {
+func (f *fakeSource) SearchSessions(ctx context.Context, query agents.SearchQuery) ([]agents.FoundSession, error) {
+	f.mu.Lock()
+	hook := f.searchHook
+	f.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, query); err != nil {
+			f.mu.Lock()
+			f.searchQueries = append(f.searchQueries, query)
+			f.mu.Unlock()
+			return nil, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.searchQueries = append(f.searchQueries, query)
 	if err := f.failure("SearchSessions"); err != nil {
 		return nil, err
 	}
-	return f.found, nil
+	var found []agents.FoundSession
+	for _, one := range f.found {
+		if len(query.Agents) > 0 && !contains(query.Agents, one.Session.Agent) {
+			continue
+		}
+		found = append(found, one)
+	}
+	if query.Limit > 0 && len(found) > query.Limit {
+		found = found[:query.Limit]
+	}
+	return found, nil
 }
 
 func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (agents.LibraryView, error) {
@@ -673,7 +698,9 @@ type hostLog struct {
 	actions  []string
 	resumes  []Resume
 	copied   []string
+	views    []View
 	revealed []string
+	settings int
 }
 
 // testOptions are window options over source with the synthetic catalog and a fixed clock,
@@ -698,6 +725,16 @@ func testOptions(source Source, log *hostLog) WindowOptions {
 			log.mu.Lock()
 			defer log.mu.Unlock()
 			log.resumes = append(log.resumes, resume)
+		},
+		View: func(view View) {
+			log.mu.Lock()
+			defer log.mu.Unlock()
+			log.views = append(log.views, view)
+		},
+		OpenSessionSettings: func() {
+			log.mu.Lock()
+			defer log.mu.Unlock()
+			log.settings++
 		},
 		Clipboard: func(text string) error {
 			log.mu.Lock()

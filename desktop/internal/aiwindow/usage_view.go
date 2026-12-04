@@ -245,15 +245,6 @@ func (w *window) tokensBreakdown(t tokenSums) string {
 	})
 }
 
-// tokensLine is tokensBreakdown and, when anything was sent, the cache hit rate.
-func (w *window) tokensLine(t tokenSums) string {
-	line := w.tokensBreakdown(t)
-	if rate, ok := hitRate(t); ok {
-		line += " · " + i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(rate)})
-	}
-	return line
-}
-
 // servedModel is the model that answered a request, the one asked for when none answered, or a
 // placeholder.
 func (w *window) servedModel(row agents.CallRow) string {
