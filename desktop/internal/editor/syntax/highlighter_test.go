@@ -290,23 +290,46 @@ func TestHighlighterConvergesAfterRandomEdits(t *testing.T) {
 	}
 }
 
-func TestHighlighterTokensLongLineAsOne(t *testing.T) {
+// Of a line longer than maxLineBytes the start is colored and the rest is plain.
+func TestHighlighterColorsTheStartOfALongLine(t *testing.T) {
 	s := testSyntax(t, "java")
-	text := rope.FromString("/*\n" + strings.Repeat("a", maxLineBytes+1) + "\n*/ int x;\n")
+	comment := Intern("comment.block.java")
+	// The second long line has a character of two bytes across the limit.
+	text := rope.FromString("/*\n" + strings.Repeat("a", maxLineBytes+1) + "\na" + strings.Repeat("é", maxLineBytes) + "\n*/ int x;\n")
 	h := testHighlighter(s, text, 0, nil)
-	h.Prepare(0, 2)
+	h.Prepare(0, 3)
 	drain(t, h)
-	if got := h.Line(nil, 1); !slices.Equal(got, []Token{{0, 0}}) {
-		t.Fatalf("long line: tokens %v, want one plain token", got)
+	if got := h.Line(nil, 1); !slices.Equal(got, []Token{{0, comment}, {maxLineBytes, 0}}) {
+		t.Fatalf("long line: tokens %v, want its start in the comment and the rest plain", got)
+	}
+	if got := h.Line(nil, 2); !slices.Equal(got, []Token{{0, comment}, {maxLineBytes - 1, 0}}) {
+		t.Fatalf("long line of wide characters: tokens %v, want the colors to end before the character across the limit", got)
 	}
 	// The line leaves the state as it found it: the comment it is in goes on after it.
-	got := h.Line(nil, 2)
-	if len(got) < 2 || got[0] != (Token{0, Intern("comment.block.java")}) {
-		t.Fatalf("line after the long line: tokens %v, want the comment to close first", got)
+	got := h.Line(nil, 3)
+	if len(got) < 2 || got[0] != (Token{0, comment}) {
+		t.Fatalf("line after the long lines: tokens %v, want the comment to close first", got)
 	}
-	// The long line was measured, not read: no line buffer of the highlighter grew to its size.
+
+	// What the start of a long line opens does not reach the next line: the string is not
+	// closed in the part that was read, and the line after it is code all the same.
+	code := rope.FromString("class A {\n\tint x = 1; String s = \"" + strings.Repeat("a", maxLineBytes) + "\";\n\tint y;\n}\n")
+	h = testHighlighter(s, code, 0, nil)
+	h.Prepare(0, 3)
 	drain(t, h)
-	if size := max(cap(h.ui.line), cap(h.worker.line)); size > maxLineBytes {
+	long := h.Line(nil, 1)
+	if len(long) < 4 || long[len(long)-1] != (Token{maxLineBytes, 0}) {
+		t.Fatalf("long line of code: tokens %v, want several and the rest plain", long)
+	}
+	short := testHighlighter(s, rope.FromString("class A {\n\tint y;\n}\n"), 0, nil)
+	short.Prepare(0, 2)
+	drain(t, short)
+	if next, same := h.Line(nil, 2), short.Line(nil, 1); len(same) < 2 || !slices.Equal(next, same) {
+		t.Fatalf("line after a long line that opens a string: tokens %v, want %v", next, same)
+	}
+	// Only the start of the long line was read: no line buffer of the highlighter grew to its size.
+	drain(t, h)
+	if size := max(cap(h.ui.line), cap(h.worker.line)); size > 2*maxLineBytes {
 		t.Fatalf("a tokenizer's line buffer holds %d bytes: the long line was copied", size)
 	}
 }

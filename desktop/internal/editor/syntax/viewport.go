@@ -82,8 +82,7 @@ func (h *Highlighter) viewportStartState(text rope.Rope, line int) *textmate.Sta
 		if h.ui.ctx.Err() != nil {
 			return state
 		}
-		h.ui.out = h.ui.out[:0]
-		state = h.ui.tokenize(text, before, state)
+		state = h.ui.replay(text, before, state)
 	}
 	return state
 }
