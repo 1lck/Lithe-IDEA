@@ -6,10 +6,54 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
+
+func TestLocalHistoryBatchHasItsFullTimeoutAfterWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &project{root: t.TempDir(), ctx: t.Context()}
+		writeTreeFiles(t, p.root, "keep.txt")
+		k := &testKernel{Client: core.NewClient()}
+		a := &App{project: p, kernel: k, store: store.At(t.TempDir())}
+		storage, _ := a.localHistoryDirectory(p.root)
+		earlier := reserveLocalHistoryWrite(storage)
+		snapshot := a.prepareHistorySnapshot(p)
+		go snapshot.take(t.Context(), "beforeDelete", []string{"keep.txt"}, nil)
+		synctest.Wait()
+		// Advance virtual time past the entire batch budget while the earlier write holds its turn.
+		time.Sleep(localHistorySnapshotTimeout + time.Second)
+		if err := earlier(t.Context(), func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		entries, err := k.HistoryEntries(t.Context(), p.root, storage, "keep.txt")
+		if err != nil || len(entries) != 1 || entries[0].Reason != "beforeDelete" {
+			t.Fatalf("queued batch recorded %+v, err %v", entries, err)
+		}
+	})
+}
+
+func TestLocalHistoryCancelledDeletionKeepsTheFile(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "keep.txt")
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := h.openTree(t, root)
+	storage, _ := h.app.localHistoryDirectory(root)
+	earlier := reserveLocalHistoryWrite(storage)
+	h.app.removeTreeItems(p, []string{"keep.txt"}, true)
+	p.cancel()
+	if err := earlier(t.Context(), func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if _, err := os.Stat(filepath.Join(root, "keep.txt")); err != nil {
+		t.Fatalf("file after cancelling deletion: %v", err)
+	}
+}
 
 // awaitHistory waits, within ten seconds, until the snapshots Core keeps for the project-relative
 // file rel under root have one taken for reason, and returns them with the text of each.

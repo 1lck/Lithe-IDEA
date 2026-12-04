@@ -22,9 +22,13 @@
 
 历史可以保留外部修改和用户操作各自的写入者。慢写入会推迟同一项目的后续历史任务，窗口线程仍可处理输入。关闭项目时会等已登记的写入完成。
 
+删除前的批量快照轮到写盘时才开始计算 20 秒限时。排队时取消整个删除操作会保留文件。
+
 ## 验证
 
 `scripts/desktop/desktop-go.sh test ./internal/workbench -run '^TestLocalHistory(WritesFinishInObservationOrder|TellsAnOperationsWriteFromAnotherPrograms|ClearKeepsOnlyWritesRequestedAfterIt)$' -count=12`。第一个用例暂停第一笔写入，检查后一笔是否等待。第二个用例实际改写文件，检查两次重新加载后的文本和写入者。第三个用例在旧写入暂停时先取消一次清空，再确认一次清空，并核对最终只保留新写入。
+
+`TestLocalHistoryBatchHasItsFullTimeoutAfterWaiting` 用虚拟时钟让删除前快照排队 21 秒，再放行并读取磁盘快照。`TestLocalHistoryCancelledDeletionKeepsTheFile` 检查取消排队中的永久删除后文件仍存在。
 
 ## 适用范围
 
