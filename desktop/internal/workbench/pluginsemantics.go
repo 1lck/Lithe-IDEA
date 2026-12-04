@@ -788,7 +788,7 @@ func (a *App) startProviderHover(p *project, d *document, line, column int, anch
 	if !a.plugins.HasHoverProvider(p.root, d.path, d.languageID) {
 		return
 	}
-	revision, id, path, language, root, plugins := d.view.Revision(), strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
+	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
 	a.cancelSemanticKind(pluginSemanticHover)
 	a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
 		contents, err := plugins.PluginHover(ctx, root, path, language, id, revision, line, column)
@@ -1271,7 +1271,7 @@ func (a *App) presentUsages(p *project, d *document, targets []core.PluginSemant
 // mergeProviderDefinitions asks the definition provider for its locations and lets Core merge them with
 // the language server's, the server's first. The merged list is presented as one answer.
 func (a *App) mergeProviderDefinitions(p *project, d *document, pending *semanticPending, server []core.PluginSemanticLocation) {
-	revision, id, path, language, root, plugins := pending.revision, strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
+	revision, id, path, language, root, plugins := pending.revision, documentPublicID(d), d.path, d.languageID, p.root, a.plugins
 	line, column, uri, requireCaret := pending.line, pending.column, d.sync.uri, pending.requireCaret
 	a.background(p, 25*time.Second, func(ctx context.Context) func(*App) {
 		provided, err := plugins.PluginDefinitions(ctx, root, path, language, id, revision, line, column)
@@ -1352,7 +1352,7 @@ func (a *App) startProviderDefinition(p *project, d *document, line, column int)
 	if !a.plugins.HasDefinitionProvider(p.root, d.path, d.languageID) {
 		return false
 	}
-	revision, id, path, language, root, plugins := d.view.Revision(), strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
+	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
 	a.background(p, 20*time.Second, func(ctx context.Context) func(*App) {
 		locations, err := plugins.PluginDefinitions(ctx, root, path, language, id, revision, line, column)
 		return func(a *App) {
@@ -1437,7 +1437,7 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 		a.semantics.pending = append(a.semantics.pending, standalone)
 	}
 	generation := a.semantics.autoGeneration
-	revision, id, path, language, root, plugins := d.view.Revision(), strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
+	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
 	cancel := a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
 		items, err := plugins.PluginCompletions(ctx, root, path, language, id, revision, line, column)
 		return func(a *App) {

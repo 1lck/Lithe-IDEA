@@ -48,6 +48,8 @@ Core 校验资源大小、状态和规则，并拒绝 include 环及展开后超
 
 后端先注册普通函数，再调用 `editor/registerProviders`（权限 `editor.providers`，同时需要 `documents.read`），给一个文件选择器（语言、扩展名、文件名，三者任一命中即可）绑定若干类型的函数：`definition`、`hover`、`completion`、`codeLens`、`foldingRange`、`semanticTokens`、`documentLink`。注册时只记录绑定；询问发生在之后的事件轮，插件通过文档快照读取预期版本的文本再回答。
 
+Viva 的回调应发送 `documentPublicID(d)` 生成的公开 ID。插件把收到的 `documentID` 原样交给 `documents/getSnapshot`，并核对快照版本即可读取包括未保存编辑在内的内容。编辑器内部的数字 ID 无法定位公开文档，路径也不能替代文档身份。测试完成回调仍按 Core 的 `tests/start` 契约接受旧编辑器动作的数字句柄字符串。
+
 宿主不认识任何语言，也不解释插件的数据：
 
 - Core 校验注册（选择器必须命中点什么、类型必须是宿主声明的、语义着色必须带 legend）并规范化每种答案的形状。补全只保留展示和编辑信息，丢弃 `data` 和 `command`，因此没有“解析补全”往返，也不会通过补全执行命令；CodeLens 只能带一个同插件的函数；文档链接目标必须是绝对 URL。
@@ -128,6 +130,8 @@ Core 只接收有序括号的位置与类型，返回配对的嵌套深度；候
 Provider 通道额外增加一个权限（`editor.providers`）、每次触发后的并发询问成本（由各类型的答题期限限制）和一套页面与宿主的不透明键协议；换来的是 Spring、MyBatis、Go、`.http` 等工具不必为了一个按钮或跳转实现整台语言服务器。
 
 ## 验证
+
+- `scripts/desktop/desktop-go.sh test -tags vivahead ./internal/workbench -run '^TestRegisteredProvidersCanReadCallbackDocument$'` 核对语义着色、悬浮、补全和两条定义路径的回调可以读取未保存缓冲区及其版本。
 
 - `scripts/desktop/desktop-go.sh test -tags vivahead ./internal/pluginservice ./internal/workbench ./internal/editorview -run 'TestColor|TestWorkspaceBackendReceives'`：合成提供者注册、Core 合并、撤回、后端重启、首次上下文通知、过期结果、主题与零分配绘制。
 - `scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual ./internal/workbench -run '^TestVisualColorDecorations$'`：设置 `LITHE_VISUAL_OUTPUT_DIR` 后生成明暗主题、中英文的实际工作台前后 PNG；这个合成来源场景不替代插件仓库的真实安装和日志验收。

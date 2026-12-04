@@ -151,8 +151,8 @@ func (a *App) completePluginTest(p *project, outcome string) {
 			for _, id := range docs {
 				d := p.publicDocument(id)
 				if d == nil {
-					// Compatibility fallback for older numeric handles until all editor/registerProviders
-					// callers switch to documentPublicID (#2696); remove once #2696 lands.
+					// The tests/start onFinish contract also accepts older editor-action handles
+					// returned as decimal strings.
 					if n, err := strconv.Atoi(id); err == nil {
 						d = p.docs.find(n)
 					}

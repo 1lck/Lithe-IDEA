@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,12 +12,20 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
 )
 
 const completionFixtureID = "dev.lithe.test.completion"
+
+type providerFixtureCall struct {
+	operation string
+	caller    pluginhost.Caller
+	params    json.RawMessage
+	workspace json.RawMessage
+}
 
 // completionProviderKernel supplies backend events without starting a process.
 // The real host registers the provider, calls its function and decodes its reply.
@@ -25,7 +34,7 @@ type completionProviderKernel struct {
 	initialize     sync.Once
 	ready          chan struct{}
 	readyOnce      sync.Once
-	requests       chan string
+	requests       chan providerFixtureCall
 	replies        chan core.BackendEvent
 	languageEvents chan core.BackendEvent
 }
@@ -62,9 +71,13 @@ func (k *completionProviderKernel) WaitBackendEvents(ctx context.Context, sessio
 	}
 }
 
-func (k *completionProviderKernel) InvokePluginFunctionInContext(ctx context.Context, _, operation, _, _ string, _, _ json.RawMessage, _ int) (string, error) {
+func (k *completionProviderKernel) InvokePluginFunctionInContext(ctx context.Context, session, operation, plugin, _ string, params, workspace json.RawMessage, _ int) (string, error) {
+	call := providerFixtureCall{
+		operation: operation, caller: pluginhost.Caller{PluginID: plugin, SessionID: session},
+		params: params, workspace: workspace,
+	}
 	select {
-	case k.requests <- operation:
+	case k.requests <- call:
 		return operation, nil
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -77,18 +90,34 @@ func (*completionProviderKernel) CancelPluginOperation(context.Context, string, 
 	return nil
 }
 
-func (k *completionProviderKernel) reply(operation string) {
-	k.replies <- core.BackendEvent{Type: "requestCompleted", OperationID: operation,
-		Result: json.RawMessage(`{"value":[{"label":"fixtureCandidate"}]}`)}
+func (k *completionProviderKernel) reply(call providerFixtureCall) {
+	k.replyValue(call, json.RawMessage(`[{"label":"fixtureCandidate"}]`))
+}
+
+func (k *completionProviderKernel) replyValue(call providerFixtureCall, value json.RawMessage) {
+	k.replies <- core.BackendEvent{Type: "requestCompleted", OperationID: call.operation,
+		Result: json.RawMessage(`{"value":` + string(value) + `}`)}
 }
 
 func newCompletionProviderFixture(t *testing.T) (*semanticFixture, *completionProviderKernel) {
+	t.Helper()
+	return newRegisteredProviderFixture(t, json.RawMessage(`{"completion":{"function":"fixture.complete"}}`))
+}
+
+func newRegisteredProviderFixture(t *testing.T, providers json.RawMessage) (*semanticFixture, *completionProviderKernel) {
+	t.Helper()
+	return newRegisteredProviderFixtureWithHarness(t, providers, func(kernel *semanticTestKernel) *harness {
+		return newHarness(t, kernel)
+	})
+}
+
+func newRegisteredProviderFixtureWithHarness(t *testing.T, providers json.RawMessage, makeHarness func(*semanticTestKernel) *harness) (*semanticFixture, *completionProviderKernel) {
 	t.Helper()
 	root := t.TempDir()
 	kernel := &completionProviderKernel{
 		semanticTestKernel: &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}},
 		ready:              make(chan struct{}),
-		requests:           make(chan string, 2),
+		requests:           make(chan providerFixtureCall, 2),
 		replies:            make(chan core.BackendEvent, 2),
 		languageEvents:     make(chan core.BackendEvent, 1),
 	}
@@ -109,7 +138,7 @@ func newCompletionProviderFixture(t *testing.T) (*semanticFixture, *completionPr
 	}
 	// The fake kernel owns execution, but the package still passes native executable validation.
 	copyTestBinary(t, filepath.Join(directory, "fixture.exe"))
-	h := newHarness(t, kernel.semanticTestKernel)
+	h := makeHarness(kernel.semanticTestKernel)
 	service, err := pluginservice.Open(kernel, h.store, root)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +171,7 @@ func newCompletionProviderFixture(t *testing.T) (*semanticFixture, *completionPr
 		Selector  json.RawMessage          `json:"selector"`
 		Providers json.RawMessage          `json:"providers"`
 	}{workspace.ContextRef, "fixture", json.RawMessage(`{"fileNames":["A.java"]}`),
-		json.RawMessage(`{"completion":{"function":"fixture.complete"}}`)})
+		providers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,11 +191,11 @@ func TestManualProviderCompletionDropsResultAfterCaretMove(t *testing.T) {
 	if err := f.h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
 		t.Fatal(err)
 	}
-	operation := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the completion provider request")
+	call := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the completion provider request")
 	if err := f.h.driver.Key(gfx.KeyLeft, 0); err != nil {
 		t.Fatal(err)
 	}
-	kernel.reply(operation)
+	kernel.reply(call)
 	f.h.settle()
 	if err := f.h.driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
@@ -193,8 +222,8 @@ func TestManualCompletionWaitsForStartingLanguageServer(t *testing.T) {
 	awaitStateWithin(t, f.h, 3*time.Second, "the language server completion request", func() bool {
 		return f.kernel.requestCount() == 1
 	})
-	operation := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the joined completion provider request")
-	kernel.reply(operation)
+	call := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the joined completion provider request")
+	kernel.reply(call)
 	f.deliver(t, "op-1", pluginMethodCompletion, completionResult(t, core.PluginSemanticCompletionItem{Label: "serverCandidate"}))
 	awaitStateWithin(t, f.h, 3*time.Second, "the merged completion popup", func() bool {
 		return f.h.shows("serverCandidate") && f.h.shows("fixtureCandidate")
@@ -209,8 +238,8 @@ func TestManualCompletionUsesProviderWhenDiscoveryFindsNoServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.finishPluginServerPreparation(preparation, language, "", "", nil, nil)
-	operation := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the standalone completion provider request")
-	kernel.reply(operation)
+	call := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the standalone completion provider request")
+	kernel.reply(call)
 	f.h.settle()
 	if !f.h.shows("fixtureCandidate") {
 		t.Fatal("the provider candidate did not appear after discovery found no server")
@@ -228,4 +257,111 @@ func beginCompletionLanguageDiscovery(f *semanticFixture) *pluginServerPreparati
 	app.pluginServerMu.Unlock()
 	f.d.sync.reset()
 	return preparation
+}
+
+func TestRegisteredProvidersCanReadCallbackDocument(t *testing.T) {
+	const edited = "unsaved\n"
+	for _, test := range []struct {
+		name      string
+		providers json.RawMessage
+		server    bool
+		request   func(*testing.T, *semanticFixture)
+	}{
+		{
+			name: "semanticTokens", server: true,
+			providers: json.RawMessage(`{"semanticTokens":{"function":"fixture.complete","legend":{"tokenTypes":["property"],"tokenModifiers":[]}}}`),
+		},
+		{
+			name: "hover", providers: json.RawMessage(`{"hover":{"function":"fixture.complete"}}`),
+			request: func(_ *testing.T, f *semanticFixture) {
+				f.h.app.startPluginHover(f.p, f.d, 0, 0, gfx.Rect{}, false, true)
+			},
+		},
+		{
+			name: "completion", providers: json.RawMessage(`{"completion":{"function":"fixture.complete"}}`),
+			request: func(_ *testing.T, f *semanticFixture) { f.h.app.startPluginCompletion(f.p, f.d, 0, 0) },
+		},
+		{
+			name: "standaloneDefinition", providers: json.RawMessage(`{"definition":{"function":"fixture.complete"}}`),
+			request: func(_ *testing.T, f *semanticFixture) { f.h.app.startPluginDefinition(f.p, f.d, 0, 0, true) },
+		},
+		{
+			name: "mergedDefinition", server: true,
+			providers: json.RawMessage(`{"definition":{"function":"fixture.complete"}}`),
+			request: func(t *testing.T, f *semanticFixture) {
+				f.h.app.startPluginDefinition(f.p, f.d, 0, 0, true)
+				f.waitForRequests(t, 1)
+				f.deliver(t, "op-1", pluginMethodDefinition, locationsResult(t, locationAt(f.d.path, 0, 2)))
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f, kernel := newRegisteredProviderFixture(t, test.providers)
+			app := f.h.app
+			app.setDisableAutoCompletion(true)
+			if !f.d.view.ApplyTextChange(editorview.PrepareTextChange(f.d.view.TextSnapshot(), edited, 0)) {
+				t.Fatal("could not edit the fixture document")
+			}
+			awaitStateWithin(t, f.h, 3*time.Second, "the edited document to synchronize", func() bool {
+				return app.semanticDocumentReady(f.d)
+			})
+			if !test.server {
+				app.pluginServerMu.Lock()
+				delete(app.pluginServerLanguages, f.d.languageID)
+				app.pluginServerMu.Unlock()
+			}
+			if test.request != nil {
+				test.request(t, f)
+			}
+			call := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the registered provider request")
+			checkProviderSnapshot(t, f, call, edited, true)
+			kernel.replyValue(call, json.RawMessage(`null`))
+			f.h.settle()
+		})
+	}
+}
+
+func checkProviderSnapshot(t *testing.T, f *semanticFixture, call providerFixtureCall, text string, dirty bool) {
+	t.Helper()
+	revision := f.d.view.Revision()
+	var payload struct {
+		Document struct {
+			ID      string `json:"documentID"`
+			Version int    `json:"version"`
+		} `json:"document"`
+	}
+	if err := json.Unmarshal(call.params, &payload); err != nil {
+		t.Fatal(err)
+	}
+	// Only send the document handle supplied by the invocation, in its original workspace.
+	request, err := json.Marshal(struct {
+		Context    json.RawMessage `json:"context"`
+		DocumentID string          `json:"documentID"`
+	}{call.workspace, payload.Document.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSnapshot, err := callOnWindow(f.h, "documents/getSnapshot", func(ctx context.Context) (json.RawMessage, error) {
+		caller := pluginhost.WithCaller(ctx, call.caller)
+		result, failure := f.h.app.plugins.HostServices.Respond(caller, pluginhost.MethodPrefix+"documents/getSnapshot", request)
+		if failure != nil {
+			return nil, fmt.Errorf("%s: %s", failure.Code, failure.Message)
+		}
+		return result, nil
+	})
+	if err != nil {
+		t.Fatalf("snapshot of callback document %q at revision %d: %v", payload.Document.ID, payload.Document.Version, err)
+	}
+	var snapshot struct {
+		Document pluginservice.DocumentSummary `json:"document"`
+		Text     string                        `json:"text"`
+	}
+	if err := json.Unmarshal(rawSnapshot, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Document.DocumentID != payload.Document.ID || snapshot.Document.Version != payload.Document.Version ||
+		payload.Document.Version != revision || snapshot.Document.IsDirty != dirty || snapshot.Text != text {
+		t.Fatalf("callback document %+v returned snapshot %+v with text %q, want text %q at revision %d (dirty=%v)",
+			payload.Document, snapshot.Document, snapshot.Text, text, revision, dirty)
+	}
 }
