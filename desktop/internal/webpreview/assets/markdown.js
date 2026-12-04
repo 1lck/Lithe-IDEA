@@ -5,7 +5,7 @@
 // outline floats at its top right: the headings as a tree that folds, with the section at the
 // page's top marked.
 //
-// Host to page: {type: 'setup', strings, theme}, {type: 'render', revision, html},
+// Host to page: {type: 'setup', strings, theme}, {type: 'render', revision, html, base},
 // {type: 'scroll', line}, {type: 'theme', theme}, {type: 'outline', open}.
 // Page to host: {type: 'ready'}, {type: 'rendered', revision, headings}, {type: 'scrolled', line},
 // {type: 'link', href}, {type: 'outline', open} when the user closed the outline in the page.
@@ -46,7 +46,10 @@
   let theme = 'light';
   let mermaidTheme = '';
   let renderToken = 0;
-  let shown = { revision: 0, html: '' };
+  let shown = { revision: 0, html: '', base: 0 };
+  // lineBase is how many lines of the file come before the first line of the HTML shown: the
+  // host renders a large file a window at a time. Every line outside sourceLines is the file's.
+  let lineBase = 0;
   let markmaps = [];
   // points maps source lines to page offsets: sorted by line, offsets never decrease. null when
   // the layout changed since it was built.
@@ -351,9 +354,9 @@
 
   // Rendering ------------------------------------------------------------------------------------
 
-  async function render(revision, html) {
+  async function render(revision, html, base) {
     const token = ++renderToken;
-    shown = { revision, html };
+    shown = { revision, html, base };
     const template = document.createElement('template');
     template.innerHTML = html || '';
     const root = template.content;
@@ -366,6 +369,7 @@
     markmaps = [];
     reuseImages(root);
     content.replaceChildren(root);
+    lineBase = base;
     renderMarkmaps();
     points = null;
     const list = headings();
@@ -376,7 +380,7 @@
 
   function sourceLines(element) {
     const match = /^(\d+):\d+-(\d+):\d+/.exec(element.getAttribute('data-sourcepos') || '');
-    return match ? [Number(match[1]), Number(match[2])] : null;
+    return match ? [Number(match[1]) + lineBase, Number(match[2]) + lineBase] : null;
   }
 
   function headings() {
@@ -409,7 +413,7 @@
       list.push({ line: lines[1] + 1, y: box.bottom + scrollY });
     }
     list.sort((a, b) => a.line - b.line || a.y - b.y);
-    points = [{ line: 1, y: margin }];
+    points = [{ line: lineBase + 1, y: margin }];
     for (const point of list) {
       if (point.y >= points[points.length - 1].y) points.push(point);
     }
@@ -878,12 +882,12 @@
           const before = theme;
           applyTheme(message.theme);
           if (theme !== before && content.querySelector('.mermaid-shell, .markmap-shell, .diagram-source-fallback')) {
-            render(shown.revision, shown.html);
+            render(shown.revision, shown.html, shown.base);
           }
           break;
         }
         case 'render':
-          render(Number(message.revision) || 0, String(message.html || ''));
+          render(Number(message.revision) || 0, String(message.html || ''), Math.max(0, Number(message.base) || 0));
           break;
         case 'scroll':
           topLine = Math.max(1, Number(message.line) || 1);
