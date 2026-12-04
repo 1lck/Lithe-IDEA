@@ -26,6 +26,13 @@ const (
 	librarySkills
 	// libraryHooks keeps hooks and turns them on for each agent.
 	libraryHooks
+	// librarySubagents, libraryCommands and libraryRules keep the documents of their category and
+	// write them into each agent.
+	librarySubagents
+	libraryCommands
+	libraryRules
+	// libraryTabCount is how many tabs there are.
+	libraryTabCount
 )
 
 // The library's limits, as agentLibrary.save checks them.
@@ -72,7 +79,7 @@ type libraryModel struct {
 	pending map[string]int
 	// foundOpen says, by tab, that the items agents hold outside the library are listed in full
 	// under the banner that counts them.
-	foundOpen [libraryHooks + 1]bool
+	foundOpen [libraryTabCount]bool
 	// filter narrows and orders the items of the servers, skills and hooks tabs.
 	filter libraryFilter
 	// toasts are the toasts of changes that succeeded and wait for the next read of the library.
@@ -103,6 +110,8 @@ type libraryModel struct {
 	// that run the library's stdio servers.
 	check     serverCheck
 	processes serverProcessList
+	// document is the dialog of a subagent, a command or a rule.
+	document documentDialog
 }
 
 // writtenToast is the toast of a change that waits for the next read of the library, which says
@@ -639,6 +648,9 @@ func allUsable(category itemCategory, agent agents.LibraryAgent, state string) b
 	} else if !agent.Editable {
 		return false
 	}
+	if documents, ok := categoryDocuments(category); ok && !documentsUsable(documents, agent) {
+		return false
+	}
 	return state == agents.ItemOn || state == agents.ItemOff
 }
 
@@ -678,6 +690,13 @@ func (m *Model) allChanges(category itemCategory, name string, states map[string
 // files, or takes it out; ok is false for a hook the library no longer holds, which cannot be
 // taken out since its text is what the agent's file holds.
 func (l *libraryModel) itemChange(category itemCategory, name string, put bool) (agents.LibraryChange, bool) {
+	if documents, ok := categoryDocuments(category); ok {
+		change := agents.LibraryChange{Category: documents, Op: "remove", Name: name}
+		if put {
+			change.Op = "put"
+		}
+		return change, true
+	}
 	switch category {
 	case categorySkills:
 		change := agents.LibraryChange{Category: "skills", Op: "unlink", Name: name}
@@ -746,6 +765,9 @@ func (l *libraryModel) savedLibrary() agents.Library {
 	}
 	for key, settings := range saved.Instructions.Agents {
 		library.Instructions.Agents[key] = settings
+	}
+	for _, category := range agents.DocumentCategories {
+		library.SetDocuments(category, slices.Clone(saved.Documents(category)))
 	}
 	return library
 }

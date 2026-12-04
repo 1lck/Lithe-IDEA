@@ -191,6 +191,14 @@ func (l *libraryModel) importableKeys(tab libraryTab) []string {
 				keys = append(keys, group.key)
 			}
 		}
+	default:
+		if documents, ok := tabDocuments(tab); ok {
+			for _, group := range l.foundDocumentGroups(documents) {
+				if _, ok := documentImport(group); ok {
+					keys = append(keys, group.key)
+				}
+			}
+		}
 	}
 	return keys
 }
@@ -202,6 +210,9 @@ func (l *libraryModel) libraryFull(tab libraryTab) bool {
 		return len(l.view.Library.MCPServers) >= maxLibraryItems
 	case libraryHooks:
 		return len(l.view.Library.Hooks) >= maxLibraryItems
+	}
+	if documents, ok := tabDocuments(tab); ok {
+		return len(l.view.Library.Documents(documents)) >= maxLibraryItems
 	}
 	return false
 }
@@ -244,6 +255,16 @@ func (m *Model) importFound(tab libraryTab, keys []string) {
 		}
 		if len(skills) > 0 {
 			m.importSkills(skills, action)
+		}
+	default:
+		if category, ok := tabDocuments(tab); ok {
+			var documents []documentSource
+			for _, group := range l.foundDocumentGroups(category) {
+				if document, ok := documentImport(group); ok && (want == nil || want[group.key]) {
+					documents = append(documents, document)
+				}
+			}
+			m.bringDocuments(category, documents, action)
 		}
 	}
 	l.pick.found[tab] = nil

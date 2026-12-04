@@ -175,7 +175,7 @@ func testLibrary() agents.LibraryView {
 		{Name: "issue-tracker", Transport: "http", URL: "https://mcp.example.test/other", HeaderNames: []string{"Authorization"}, Origin: agents.OriginUser},
 		{Name: "notes", Transport: "stdio", Command: "notes-mcp", Args: []string{"--read-only"}, Origin: agents.OriginUser},
 	}
-	return agents.LibraryView{
+	view := agents.LibraryView{
 		Revision:           "rev-1",
 		PortableHookEvents: testPortableHookEvents(),
 		Library: agents.Library{
@@ -246,6 +246,8 @@ func testLibrary() agents.LibraryView {
 			},
 		},
 	}
+	addTestDocuments(&view)
+	return view
 }
 
 // testPortableHookEvents are the portable hook events as Core lists them, with their matchers.
@@ -642,7 +644,17 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 			copied := *file
 			view.Agents[i].Instructions = &copied
 		}
+		for _, documents := range []**agents.AgentDocuments{&view.Agents[i].Subagents, &view.Agents[i].Commands, &view.Agents[i].Rules} {
+			if *documents != nil {
+				copied := **documents
+				copied.Items = slices.Clone(copied.Items)
+				*documents = &copied
+			}
+		}
 	}
+	view.States.Subagents = cloneDocumentStates(f.library.States.Subagents)
+	view.States.Commands = cloneDocumentStates(f.library.States.Commands)
+	view.States.Rules = cloneDocumentStates(f.library.States.Rules)
 	view.Library.Instructions.Agents = maps.Clone(f.library.Library.Instructions.Agents)
 	view.Library.Instructions.Sets = slices.Clone(f.library.Library.Instructions.Sets)
 	for i := range view.Library.Instructions.Sets {
@@ -657,6 +669,9 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 	}
 	view.Found.MCPServers = foundServersOf(view)
 	view.Found.Hooks = foundHooksOf(view)
+	view.Found.Subagents = foundDocumentsOf(view, agents.CategorySubagents)
+	view.Found.Commands = foundDocumentsOf(view, agents.CategoryCommands)
+	view.Found.Rules = foundDocumentsOf(view, agents.CategoryRules)
 	if query.Filtered() {
 		view.Matches = libraryMatches(view, query)
 	}
@@ -698,7 +713,7 @@ func libraryMatches(view agents.LibraryView, query agents.LibraryQuery) *agents.
 		}
 		return keys
 	}
-	matches := &agents.LibraryMatches{MCPServers: []string{}, Hooks: []string{}, Skills: []string{}}
+	matches := &agents.LibraryMatches{MCPServers: []string{}, Hooks: []string{}, Skills: []string{}, Subagents: []string{}, Commands: []string{}, Rules: []string{}}
 	for _, server := range view.Library.MCPServers {
 		if keep(view.States.MCPServers[server.Name], server.Name) {
 			matches.MCPServers = append(matches.MCPServers, server.Name)
@@ -719,6 +734,24 @@ func libraryMatches(view agents.LibraryView, query agents.LibraryQuery) *agents.
 	order(matches.MCPServers, func(key string) map[string]string { return view.States.MCPServers[key] })
 	order(matches.Hooks, func(key string) map[string]string { return view.States.Hooks[key] })
 	order(matches.Skills, func(key string) map[string]string { return skills[key] })
+	for _, category := range agents.DocumentCategories {
+		states := view.States.Documents(category)
+		var keys []string
+		for _, document := range view.Library.Documents(category) {
+			if keep(states[document.Name], document.Name, document.Description) {
+				keys = append(keys, document.Name)
+			}
+		}
+		keys = order(append([]string{}, keys...), func(key string) map[string]string { return states[key] })
+		switch category {
+		case agents.CategorySubagents:
+			matches.Subagents = keys
+		case agents.CategoryCommands:
+			matches.Commands = keys
+		case agents.CategoryRules:
+			matches.Rules = keys
+		}
+	}
 	return matches
 }
 
@@ -962,6 +995,12 @@ func (f *fakeSource) ApplyLibrary(ctx context.Context, agent string, change agen
 			return false, refusal("agentLibrary.serverOff")
 		}
 	}
+	// A document is written into the agent's directory, or its files are deleted.
+	if slices.Contains(agents.DocumentCategories[:], change.Category) {
+		if err := f.applyDocument(agent, change); err != nil {
+			return false, err
+		}
+	}
 	// A server put in or taken out of the agent's file is on or off there when the library is read
 	// again.
 	if states, ok := f.library.States.MCPServers[change.Name]; ok && change.Category == "mcpServers" {
@@ -1016,6 +1055,9 @@ func (f *fakeSource) ImportItem(ctx context.Context, agent, category, name, revi
 	f.changes = append(f.changes, appliedChange{agent, agents.LibraryChange{Category: category, Op: "import", Name: name, Revision: revision}})
 	if err := f.failure("ImportItem"); err != nil {
 		return agents.ItemImported{}, err
+	}
+	if slices.Contains(agents.DocumentCategories[:], category) {
+		return f.importDocument(agent, category, name, revision)
 	}
 	if revision != f.library.Revision {
 		return agents.ItemImported{}, refusal("agentLibrary.revisionChanged")

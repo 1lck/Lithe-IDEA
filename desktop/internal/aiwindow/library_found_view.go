@@ -31,6 +31,15 @@ func (w *window) foundBanner(c ui.C, tab libraryTab, names []string, rows func()
 	case libraryHooks:
 		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.hooksOne"),
 			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.hooks", map[string]string{"count": strconv.Itoa(n)}))
+	case librarySubagents:
+		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.subagentsOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.subagents", map[string]string{"count": strconv.Itoa(n)}))
+	case libraryCommands:
+		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.commandsOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.commands", map[string]string{"count": strconv.Itoa(n)}))
+	case libraryRules:
+		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.rulesOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.rules", map[string]string{"count": strconv.Itoa(n)}))
 	default:
 		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.serversOne"),
 			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.servers", map[string]string{"count": strconv.Itoa(n)}))

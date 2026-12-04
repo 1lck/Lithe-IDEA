@@ -19,12 +19,15 @@ type LibraryConfig struct {
 
 // Library is what the user keeps once and turns on for each agent. A save replaces the whole
 // library, and a list or field it leaves out is removed, so the host saves what it read with its own
-// edits: the lists and fields it does not edit (subagents, commands, rules and environment) are
-// kept as Core answered them and given back unchanged.
+// edits: the lists and fields it does not edit (environment) are kept as Core answered them and
+// given back unchanged. Subagents, Commands and Rules may be absent, which is empty.
 type Library struct {
 	MCPServers   []LibraryServer     `json:"mcpServers"`
 	Hooks        []LibraryHook       `json:"hooks"`
 	Instructions LibraryInstructions `json:"instructions"`
+	Subagents    []LibraryDocument   `json:"subagents,omitempty"`
+	Commands     []LibraryDocument   `json:"commands,omitempty"`
+	Rules        []LibraryDocument   `json:"rules,omitempty"`
 	rest         kept
 }
 
@@ -141,6 +144,9 @@ type ItemDetail struct {
 type LibraryStateDetails struct {
 	MCPServers map[string]map[string]ItemDetail `json:"mcpServers"`
 	Hooks      map[string]map[string]ItemDetail `json:"hooks"`
+	Subagents  map[string]map[string]ItemDetail `json:"subagents,omitempty"`
+	Commands   map[string]map[string]ItemDetail `json:"commands,omitempty"`
+	Rules      map[string]map[string]ItemDetail `json:"rules,omitempty"`
 }
 
 // FoundHook is one hook agents run that the library does not hold, once however many agents run
@@ -192,8 +198,11 @@ type FoundServerCopy struct {
 
 // LibraryFound is what agents hold outside the library, as agentLibrary.read groups it.
 type LibraryFound struct {
-	MCPServers []FoundServer `json:"mcpServers"`
-	Hooks      []FoundHook   `json:"hooks"`
+	MCPServers []FoundServer   `json:"mcpServers"`
+	Hooks      []FoundHook     `json:"hooks"`
+	Subagents  []FoundDocument `json:"subagents,omitempty"`
+	Commands   []FoundDocument `json:"commands,omitempty"`
+	Rules      []FoundDocument `json:"rules,omitempty"`
 }
 
 // Edit is the server as the host edited it: edit's fields, with the switch, the paused agents and
@@ -395,12 +404,15 @@ func (q LibraryQuery) Filtered() bool {
 	return q.Query != "" || q.Agent != "" || q.Sort != ""
 }
 
-// LibraryMatches are the keys of the items a filtered read kept: servers by name, hooks by ID and
-// skills by name.
+// LibraryMatches are the keys of the items a filtered read kept: servers by name, hooks by ID, and
+// skills and documents by name.
 type LibraryMatches struct {
 	MCPServers []string `json:"mcpServers"`
 	Hooks      []string `json:"hooks"`
 	Skills     []string `json:"skills"`
+	Subagents  []string `json:"subagents,omitempty"`
+	Commands   []string `json:"commands,omitempty"`
+	Rules      []string `json:"rules,omitempty"`
 }
 
 // LibrarySkill is one skill directory of the library and its state by agent key.
@@ -413,11 +425,14 @@ type LibrarySkill struct {
 	Source *SkillSource `json:"source,omitempty"`
 }
 
-// LibraryStates are the states of the library's servers, by name, and hooks, by ID, each by
-// agent key.
+// LibraryStates are the states of the library's servers, by name, hooks, by ID, and documents, by
+// name, each by agent key.
 type LibraryStates struct {
 	MCPServers map[string]map[string]string `json:"mcpServers"`
 	Hooks      map[string]map[string]string `json:"hooks"`
+	Subagents  map[string]map[string]string `json:"subagents,omitempty"`
+	Commands   map[string]map[string]string `json:"commands,omitempty"`
+	Rules      map[string]map[string]string `json:"rules,omitempty"`
 }
 
 // LibraryAgent is one agent that declares configuration. Without MayConfigure the user has not
@@ -444,6 +459,11 @@ type LibraryAgent struct {
 	ProvidedSkills []ProvidedSkill          `json:"providedSkills,omitempty"`
 	Targets        *AgentConfigurationFiles `json:"targets,omitempty"`
 	ReadError      string                   `json:"readError,omitempty"`
+	// Subagents, Commands and Rules are the agent's directories of the document categories its
+	// plugin declares and that resolve.
+	Subagents *AgentDocuments `json:"subagents,omitempty"`
+	Commands  *AgentDocuments `json:"commands,omitempty"`
+	Rules     *AgentDocuments `json:"rules,omitempty"`
 }
 
 // The states of an agent's instruction file compared with the instructions the library gives the
@@ -599,9 +619,9 @@ const (
 	OriginAgent = "agent"
 )
 
-// LibraryChange is one change to one agent's configuration. Category is mcpServers or hooks
-// (Op put or remove), skills (link or unlink) or instructions (write; ImportInstructions makes
-// the import). Name names the server or skill. ID names the library hook to put, or to remove as
+// LibraryChange is one change to one agent's configuration. Category is mcpServers, hooks or a
+// document category (Op put or remove), skills (link or unlink) or instructions (write;
+// ImportInstructions makes the import). Name names the server, skill or document. ID names the library hook to put, or to remove as
 // its put wrote it, which Core translates for the agent; Hook names a hook to remove as the agent's
 // entry holds it, in its CLI's terms. Replace writes instructions over a block Lithe did not write.
 type LibraryChange struct {
@@ -678,9 +698,10 @@ type ItemImported struct {
 }
 
 // ImportItem copies the agent's item name of category (an MCP server, with the values of its
-// variables) into the library at revision, the revision the host last read; the agent's files
-// stay as they are. Core refuses with agentLibrary.revisionChanged when the library moved on, and
-// agentLibrary.serverExists when it holds an item of the name.
+// variables, or a document of the user's own file) into the library at revision, the revision the
+// host last read; the agent's files stay as they are. Core refuses with
+// agentLibrary.revisionChanged when the library moved on, and agentLibrary.serverExists (a
+// server) or agentLibrary.itemExists (a document) when it holds an item of the name.
 func (c *Client) ImportItem(ctx context.Context, agent, category, name, revision string) (ItemImported, error) {
 	var out ItemImported
 	change := LibraryChange{Category: category, Op: "import", Name: name, Revision: revision}

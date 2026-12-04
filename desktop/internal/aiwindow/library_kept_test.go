@@ -26,7 +26,7 @@ func fieldsOf(t *testing.T, value any) map[string]any {
 func TestLibrarySaveKeepsWhatTheWindowDoesNotEdit(t *testing.T) {
 	source := newFakeSource()
 	library := fieldsOf(t, source.library.Library)
-	library["subagents"] = []any{map[string]any{"name": "reviewer", "text": "Review the change."}}
+	library["subagents"] = []any{map[string]any{"name": "reviewer", "description": "Reviews a change", "body": "Review the change.", "fields": map[string]any{"model": "fast"}}}
 	library["environment"] = []any{map[string]any{"name": "SHARED_TOKEN", "valueSet": true}}
 	server := library["mcpServers"].([]any)[0].(map[string]any)
 	server["note"] = "Searches the docs"
