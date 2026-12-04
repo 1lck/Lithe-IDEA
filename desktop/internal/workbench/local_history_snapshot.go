@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"time"
 
@@ -56,7 +57,8 @@ func (a *App) prepareHistorySnapshot(p *project) historySnapshot {
 			_, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, historyByUser, policy)
 			return err
 		})
-		if err != nil {
+		// log-exempt: 用户取消：项目关闭或删除操作已取消，不记为后台失败。
+		if err != nil && !errors.Is(err, context.Canceled) {
 			a.backgroundFailedIn(ctx, "local_history_snapshot", err)
 		}
 	}

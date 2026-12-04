@@ -181,7 +181,8 @@ func (a *App) localHistoryJob(p *project, work func(ctx context.Context, kernel 
 		})
 		return func(a *App) {
 			defer p.tree.endWrite()
-			if err != nil {
+			// log-exempt: 用户取消：项目关闭或取消排队中的历史写入，不记为后台失败。
+			if err != nil && !errors.Is(err, context.Canceled) {
 				a.backgroundFailed("local_history_record", err)
 			}
 		}
@@ -562,10 +563,18 @@ func (a *App) changeLocalHistory(p *project, change func(context.Context, localH
 	}
 	entry, label, path := h.entries[h.selected], h.label.Text(), h.path
 	h.busy = true
-	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
-		err := change(ctx, kernel, storage, entry, label)
+	run := reserveLocalHistoryWrite(storage)
+	a.background(p, 0, func(ctx context.Context) func(*App) {
+		err := run(ctx, func() error {
+			changeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return change(changeCtx, kernel, storage, entry, label)
+		})
 		return func(a *App) {
 			h.busy = false
+			if errors.Is(err, context.Canceled) {
+				return
+			}
 			if err != nil {
 				h.failure = a.text.History.Failed(err.Error())
 				return

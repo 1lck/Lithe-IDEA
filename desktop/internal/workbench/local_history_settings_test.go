@@ -69,6 +69,84 @@ func TestLocalHistoryClearKeepsOnlyWritesRequestedAfterIt(t *testing.T) {
 	})
 }
 
+func TestLocalHistoryRenameAndDeleteShareWriteOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &project{root: t.TempDir(), ctx: t.Context()}
+		k := &testKernel{Client: core.NewClient()}
+		a := &App{project: p, kernel: k, store: store.At(t.TempDir())}
+		storage, _ := a.localHistoryDirectory(p.root)
+		entry, err := k.RecordHistory(t.Context(), p.root, storage, "note.txt", "saved", "first", historyByUser, core.HistoryPolicy{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.history = localHistoryState{
+			path:     filepath.Join(p.root, "note.txt"),
+			rel:      "note.txt",
+			entries:  []core.HistoryEntry{*entry},
+			selected: 0,
+		}
+		p.history.label.SetText("v1")
+
+		release := make(chan struct{})
+		a.localHistoryJob(p, func(ctx context.Context, _ localHistoryKernel, _, _ string, _ core.HistoryPolicy) error {
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		synctest.Wait()
+
+		a.renameLocalHistory(p)
+		synctest.Wait()
+		entries, err := k.HistoryEntries(t.Context(), p.root, storage, "note.txt")
+		if err != nil || len(entries) != 1 || entries[0].Label != "" {
+			t.Fatalf("rename ran before earlier history write finished: entries=%+v, err=%v", entries, err)
+		}
+
+		close(release)
+		synctest.Wait()
+		a.drain()
+		if p.history.busy {
+			t.Fatal("history window remained busy after rename")
+		}
+		entries, err = k.HistoryEntries(t.Context(), p.root, storage, "note.txt")
+		if err != nil || len(entries) != 1 || entries[0].Label != "v1" {
+			t.Fatalf("after rename, entries=%+v, err=%v", entries, err)
+		}
+
+		releaseDelete := make(chan struct{})
+		a.localHistoryJob(p, func(ctx context.Context, _ localHistoryKernel, _, _ string, _ core.HistoryPolicy) error {
+			select {
+			case <-releaseDelete:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		synctest.Wait()
+
+		a.deleteLocalHistory(p)
+		synctest.Wait()
+		entries, err = k.HistoryEntries(t.Context(), p.root, storage, "note.txt")
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("delete ran before earlier history write finished: entries=%+v, err=%v", entries, err)
+		}
+
+		close(releaseDelete)
+		synctest.Wait()
+		a.drain()
+		if p.history.busy {
+			t.Fatal("history window remained busy after delete")
+		}
+		entries, err = k.HistoryEntries(t.Context(), p.root, storage, "note.txt")
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("after delete, entries=%+v, err=%v", entries, err)
+		}
+	})
+}
+
 // TestLocalHistorySettingsReachCore: the stored rules keep the files they match out of what is
 // recorded, and the settings window's source has Core say which rule leaves a path out, with
 // the line of the rule as typed, refuse a path outside the project, measure the project's

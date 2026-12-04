@@ -44,8 +44,15 @@ func TestLocalHistoryCancelledDeletionKeepsTheFile(t *testing.T) {
 	p := h.openTree(t, root)
 	storage, _ := h.app.localHistoryDirectory(root)
 	earlier := reserveLocalHistoryWrite(storage)
+	released := false
+	defer func() {
+		if !released {
+			_ = earlier(context.Background(), func() error { return nil })
+		}
+	}()
 	h.app.removeTreeItems(p, []string{"keep.txt"}, true)
 	p.cancel()
+	released = true
 	if err := earlier(t.Context(), func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
