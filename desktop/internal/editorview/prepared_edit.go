@@ -46,7 +46,7 @@ func PrepareEdits(before, saved rope.Rope, edits []TextEdit) (PreparedEdit, erro
 		return prepared, nil
 	}
 	prepared.start, prepared.end, prepared.newEnd = start, end, newEnd
-	prepared.widest = widestLine(after, 0, after.LineCount()-1)
+	prepared.widest = widestOf(after)
 	text, _ := after.Substring(start, newEnd)
 	prepared.change.Text = strings.Clone(text)
 	prepared.change.StartLine, prepared.change.StartColumn = SnapshotUTF16(before, start)

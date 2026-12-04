@@ -9,8 +9,10 @@ package editorview
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -471,7 +473,30 @@ func Prepare(data []byte) Content {
 // PrepareText is Prepare for a text that is a rope already, as one built while a large file was
 // read a part at a time (rope.Builder): the text is measured but never copied.
 func PrepareText(text rope.Rope) Content {
-	return Content{text: text, indent: indentUnit(text), widest: widestLine(text, 0, text.LineCount()-1)}
+	return Content{text: text, indent: indentUnit(text), widest: widestOf(text)}
+}
+
+// measureShare is the least text one goroutine measures when the widest line of a whole text
+// is found on several: a smaller text is measured on the calling goroutine alone.
+const measureShare = 4 << 20
+
+// widestOf is the most cells a line of text takes, as widestLine finds it. A large text is
+// measured on several goroutines, each a run of lines of its own: the rope never changes, so
+// they read it together. It runs on a worker, where a text is prepared.
+func widestOf(text rope.Rope) int {
+	lines := text.LineCount()
+	workers := min(runtime.GOMAXPROCS(0), lines, text.Len()/measureShare)
+	if workers < 2 {
+		return widestLine(text, 0, lines-1)
+	}
+	widths := make([]int, workers)
+	var running sync.WaitGroup
+	for i := range workers {
+		first, last := i*lines/workers, (i+1)*lines/workers-1
+		running.Go(func() { widths[i] = widestLine(text, first, last) })
+	}
+	running.Wait()
+	return slices.Max(widths)
 }
 
 // PrepareAgainst is Prepare for bytes that replace base, the text the view holds: it also finds

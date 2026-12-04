@@ -3,6 +3,8 @@ package workbench
 import (
 	"bytes"
 	"context"
+	"runtime"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -35,48 +37,59 @@ import (
 const largeDocumentMaxBytes = 2 << 30
 
 // readLargeDocument reads the file at path, of at most limit bytes, as a large document. Each
-// part is classified by Core as it arrives, with the same rule as a whole file: a part that is
-// not valid UTF-8 or holds binary controls stops the read with the error classifiedDocument
-// gives. It runs on a worker and stops when ctx is done.
+// part is classified by Core, with the same rule as a whole file: a part that is not valid
+// UTF-8 or holds binary controls stops the read with the error classifiedDocument gives. The
+// parts are classified on several goroutines while the next ones are read, since Core judges
+// each character by itself. It runs on a worker and stops when ctx is done.
 func readLargeDocument(ctx context.Context, path string, limit int64) (editorview.Content, error) {
 	var builder rope.Builder
+	classifier := newPartClassifier()
 	// carry is the start of a character the end of the last part cut.
 	var carry []byte
 	first := true
 	_, err := documentio.ReadStream(ctx, path, limit, func(part []byte) error {
+		if err := classifier.failure(); err != nil {
+			return err
+		}
 		if first {
 			first = false
 			if bytes.HasPrefix(part, utf8BOM) {
 				return errUnsupportedEncoding
 			}
 		}
-		builder.Append(string(part))
-		rest := part
+		// The rope keeps this copy of the part, and Core reads the same memory.
+		text := string(part)
+		builder.Append(text)
 		if len(carry) > 0 {
 			// The character the last part began is classified with the bytes that finish it.
-			need := min(leadLength(carry[0])-len(carry), len(rest))
-			carry = append(carry, rest[:need]...)
-			rest = rest[need:]
+			need := min(leadLength(carry[0])-len(carry), len(text))
+			carry = append(carry, text[:need]...)
+			text = text[need:]
 			if !utf8.FullRune(carry) {
 				return nil
 			}
-			if err := classifyDocumentPart(carry); err != nil {
+			if err := classifyDocumentPart(string(carry)); err != nil {
 				return err
 			}
 			carry = carry[:0]
 		}
-		end := len(rest)
-		for i := len(rest) - 1; i >= 0 && i >= len(rest)-(utf8.UTFMax-1); i-- {
-			if utf8.RuneStart(rest[i]) {
-				if !utf8.FullRune(rest[i:]) {
+		end := len(text)
+		for i := len(text) - 1; i >= 0 && i >= len(text)-(utf8.UTFMax-1); i-- {
+			if utf8.RuneStart(text[i]) {
+				if !utf8.FullRuneInString(text[i:]) {
 					end = i
 				}
 				break
 			}
 		}
-		carry = append(carry, rest[end:]...)
-		return classifyDocumentPart(rest[:end])
+		carry = append(carry, text[end:]...)
+		classifier.submit(text[:end])
+		return nil
 	})
+	// Every part handed over is judged before the answer, also when the read stopped early.
+	if classifyErr := classifier.wait(); classifyErr != nil {
+		err = classifyErr
+	}
 	if err != nil {
 		return editorview.Content{}, err
 	}
@@ -85,6 +98,61 @@ func readLargeDocument(ctx context.Context, path string, limit int64) (editorvie
 		return editorview.Content{}, errUnsupportedEncoding
 	}
 	return editorview.PrepareText(builder.Rope()), nil
+}
+
+// partClassifier classifies the parts of a file on as many goroutines as there are
+// processors, while the file is still being read. It reports the failure of the earliest part
+// that has one, so the answer does not depend on which goroutine finished first.
+type partClassifier struct {
+	// slots bounds the parts being classified at once; submit waits for one.
+	slots   chan struct{}
+	running sync.WaitGroup
+	mu      sync.Mutex
+	next    int
+	// failed is the index of the earliest part that failed with err, while err is set.
+	failed int
+	err    error
+}
+
+func newPartClassifier() *partClassifier {
+	return &partClassifier{slots: make(chan struct{}, runtime.GOMAXPROCS(0))}
+}
+
+// submit classifies part, which ends where a character ends, on another goroutine.
+func (c *partClassifier) submit(part string) {
+	if part == "" {
+		return
+	}
+	index := c.next
+	c.next++
+	c.slots <- struct{}{}
+	c.running.Add(1)
+	go func() {
+		defer func() {
+			<-c.slots
+			c.running.Done()
+		}()
+		if err := classifyDocumentPart(part); err != nil {
+			c.mu.Lock()
+			if c.err == nil || index < c.failed {
+				c.failed, c.err = index, err
+			}
+			c.mu.Unlock()
+		}
+	}()
+}
+
+// failure is the failure of a part classified so far, which stops the read early.
+func (c *partClassifier) failure() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
+// wait waits for the parts submitted and returns the failure of the earliest that has one.
+func (c *partClassifier) wait() error {
+	c.running.Wait()
+	return c.failure()
 }
 
 // leadLength is how many bytes the character that starts with lead takes in UTF-8, and 1 for
@@ -103,11 +171,11 @@ func leadLength(lead byte) int {
 
 // classifyDocumentPart is classifiedDocument for a part of a file that ends where a
 // character ends.
-func classifyDocumentPart(part []byte) error {
-	if len(part) == 0 {
+func classifyDocumentPart(part string) error {
+	if part == "" {
 		return nil
 	}
-	kind, err := core.ClassifyDocumentText(part)
+	kind, err := core.ClassifyDocumentString(part)
 	if err != nil {
 		return err
 	}
