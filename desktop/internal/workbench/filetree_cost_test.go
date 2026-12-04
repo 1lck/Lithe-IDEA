@@ -61,8 +61,22 @@ func (h *harness) treeAtRest(p *project) {
 		if err := h.driver.Paint(); err != nil {
 			h.t.Fatal(err)
 		}
-		return treeIdle(p) && !p.tree.rowsDirty && h.app.tasks.running.Count() == 0
+		if !h.tasksIdle() {
+			return false
+		}
+		// What the tasks that just ended answered is applied by the next turn of the window.
+		if err := h.driver.Pump(); err != nil {
+			h.t.Fatal(err)
+		}
+		return treeIdle(p) && !p.tree.rowsDirty && h.tasksIdle()
 	})
+}
+
+// tasksIdle reports whether no background task runs or waits to run.
+func (h *harness) tasksIdle() bool {
+	h.app.tasks.mu.Lock()
+	defer h.app.tasks.mu.Unlock()
+	return len(h.app.tasks.pending) == 0 && h.app.tasks.running.Count() == 0
 }
 
 func treeRowPaths(p *project) []string {
@@ -190,6 +204,13 @@ func TestOpeningAFolderResolvesThePresentationOfItsRowsOnly(t *testing.T) {
 	}
 	first := len(asked)
 	h.app.toggleFolder(p, p.tree.find("dir"))
+	h.await("the presentation of the folder's rows", func() bool {
+		if err := h.driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		_, known := p.indexing.presentation["dir/b.txt"]
+		return known
+	})
 	h.treeAtRest(p)
 	_, asked = kernel.counts()
 	if got, want := asked[first:], [][]string{{"dir/a.txt", "dir/b.txt"}}; !reflect.DeepEqual(got, want) {
@@ -218,7 +239,12 @@ func TestOpeningAFolderResolvesThePresentationOfItsRowsOnly(t *testing.T) {
 	}
 	p.indexing.rules = rules
 	h.app.refreshDirectoryPresentation(p)
-	h.treeAtRest(p)
+	h.await("the mark to show", func() bool {
+		if err := h.driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		return p.indexing.presentation["other"].Role == "tests"
+	})
 	_, after := kernel.counts()
 	if got, want := after[len(asked):], [][]string{{"dir", "dir/a.txt", "dir/b.txt", "other", "top.txt"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the rules changed the tree asked for the presentation of %q, want %q", got, want)

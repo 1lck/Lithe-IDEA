@@ -26,8 +26,9 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 		return false
 	}
 	t.rowsDirty = false
-	var order []*treeNode
-	var nodes []core.ProjectTreeNode
+	// As many as the last time, so the walk does not grow them step by step.
+	order := make([]*treeNode, 0, t.loaded)
+	nodes := make([]core.ProjectTreeNode, 0, t.loaded)
 	var walk func(*treeNode)
 	walk = func(n *treeNode) {
 		order = append(order, n)
@@ -37,6 +38,7 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 		}
 	}
 	walk(t.root)
+	t.loaded = len(order)
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	result, err := a.kernel.ProjectTreeRows(ctx, core.ProjectTreeQuery{Nodes: nodes, Selection: t.selection(), Top: top, Compact: a.compactFolders()})

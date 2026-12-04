@@ -88,6 +88,8 @@ type fileTree struct {
 	focusNode *treeNode
 	// wake asks for a paint.
 	wake func()
+	// loaded is how many nodes the tree had when its rows were last laid out.
+	loaded int
 	// measureDirty says the rows or their weights changed since the width of the widest row
 	// was measured, and measureFont is the font size it was measured with.
 	measureDirty bool

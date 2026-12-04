@@ -73,9 +73,9 @@ type projectIndexing struct {
 	// was resolved with. While they stay the same an entry stays true, since Core resolves
 	// each path by itself, so only paths without an entry are asked for.
 	presentationInputs string
-	customIconCache     map[string]gfx.Icon
-	pluginTypesByKey    map[string][]core.PluginDirectoryType
-	pluginMarksByKey    map[string][]core.PluginDirectoryMark
+	customIconCache    map[string]gfx.Icon
+	pluginTypesByKey   map[string][]core.PluginDirectoryType
+	pluginMarksByKey   map[string][]core.PluginDirectoryMark
 	// generation rejects an installation a newer one replaced; presGeneration does the same for presentation.
 	generation     uint64
 	presGeneration uint64
@@ -266,17 +266,6 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 		return
 	}
 	ix := &p.indexing
-	paths := make([]string, 0, len(p.tree.rows))
-	for _, n := range p.tree.rows {
-		if n != nil && n.path != "" {
-			paths = append(paths, n.path)
-			// The folders a compact row stands for are asked too: a marked one keeps its own row.
-			paths = append(paths, p.tree.chainAbove(n)...)
-		}
-	}
-	if len(paths) == 0 {
-		return
-	}
 	gitExcluded := make([]string, 0, len(ix.status.ExcludedDirectories))
 	for dir := range ix.status.ExcludedDirectories {
 		gitExcluded = append(gitExcluded, dir)
@@ -290,20 +279,40 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 	pluginTypes := p.pluginDirectoryTypes()
 	pluginMarks := p.pluginDirectoryMarks()
 	inputs := directoryPresentationInputs(rules, shared, pluginTypes, pluginMarks, gitExcluded)
-	afresh := inputs == "" || inputs != ix.presentationInputs || len(ix.presentation) > len(paths)+presentationSlack
-	if !afresh {
-		missing := paths[:0:0]
-		for _, path := range paths {
-			if _, known := ix.presentation[path]; !known {
-				missing = append(missing, path)
+	// collect returns the paths to ask for, every one or only those without an answer, and
+	// how many paths the rows have.
+	collect := func(every bool) (paths []string, total int) {
+		add := func(path string) {
+			total++
+			if !every {
+				if _, known := ix.presentation[path]; known {
+					return
+				}
+			}
+			paths = append(paths, path)
+		}
+		for _, n := range p.tree.rows {
+			if n != nil && n.path != "" {
+				add(n.path)
+				// The folders a compact row stands for are asked too: a marked one keeps
+				// its own row.
+				for _, above := range p.tree.chainAbove(n) {
+					add(above)
+				}
 			}
 		}
-		if len(missing) == 0 {
-			// Every row has its answer. A request in flight still holds: it asked under
-			// the same inputs.
-			return
-		}
-		paths = missing
+		return paths, total
+	}
+	afresh := inputs == "" || inputs != ix.presentationInputs
+	paths, total := collect(afresh)
+	if !afresh && len(ix.presentation) > total+presentationSlack {
+		afresh = true
+		paths, _ = collect(true)
+	}
+	if len(paths) == 0 {
+		// Every row has its answer. A request in flight still holds: it asked under the
+		// same inputs.
+		return
 	}
 	ix.presGeneration++
 	gen := ix.presGeneration
