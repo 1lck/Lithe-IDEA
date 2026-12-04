@@ -102,17 +102,8 @@ func (v *View) openLinkAt(event gfx.PointerEvent, position term.Position) bool {
 	return true
 }
 
-// IsFindChord reports the chord that opens a terminal's Find: Command-F on macOS,
-// Control-Shift-F elsewhere, where Control-F belongs to the shell.
-func IsFindChord(event gfx.KeyEvent) bool {
-	if event.Release || event.Key != gfx.KeyUnknown || (event.Text != "f" && event.Text != "F") {
-		return false
-	}
-	return event.Modifiers == ChordModifiers()
-}
-
-// ChordModifiers are the modifiers of the terminal's own chords, Copy, Paste and Find: Command
-// on macOS, and Control-Shift elsewhere, where Control alone belongs to the shell.
+// ChordModifiers are the terminal's Copy and Paste modifiers: Command on macOS
+// and Control-Shift elsewhere.
 func ChordModifiers() gfx.Modifiers {
 	if runtime.GOOS == "darwin" {
 		return gfx.ModifierMeta

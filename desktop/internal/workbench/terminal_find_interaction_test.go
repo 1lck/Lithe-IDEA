@@ -16,9 +16,15 @@ func TestTerminalFindCloseRestoresGridFocus(t *testing.T) {
 	term := terminal{id: 1, view: termview.New(termview.Config{}), input: ui.Handlers{Role: gfx.RoleTerminal}}
 	t.Cleanup(func() { term.view.Close() })
 	a.focusTerminal(term.id)
+	find := primaryModifier()
+	projectFind := find | gfx.ModifierShift
+	projectSearches := 0
 	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		if ui.Shortcut(c, termview.ChordModifiers(), "f") {
+		if ui.Shortcut(c, find, "f") {
 			t.Fatal("window shortcut stole Find from the focused terminal")
+		}
+		if ui.Shortcut(c, projectFind, "f") {
+			projectSearches++
 		}
 		a.terminalView(c, &term)
 	}})
@@ -27,7 +33,16 @@ func TestTerminalFindCloseRestoresGridFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(driver.Close)
-	if handled, err := driver.ShortcutChord(termview.ChordModifiers(), 'f'); err != nil || !handled {
+	if handled, err := driver.ShortcutChord(projectFind, 'f'); err != nil || !handled {
+		t.Fatalf("project search shortcut: handled=%v, err=%v", handled, err)
+	}
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if projectSearches != 1 || term.find.open {
+		t.Fatalf("project search ran %d times, terminal Find open=%v", projectSearches, term.find.open)
+	}
+	if handled, err := driver.ShortcutChord(find, 'f'); err != nil || !handled {
 		t.Fatalf("terminal Find shortcut: handled=%v, err=%v", handled, err)
 	}
 	if err := driver.Pump(); err != nil {

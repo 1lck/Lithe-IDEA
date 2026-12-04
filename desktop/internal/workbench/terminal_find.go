@@ -77,26 +77,12 @@ func (a *App) focusedTerminalTab(id gfx.ID) *terminal {
 	return nil
 }
 
-// findSelection snapshots the selection before a deferred command changes focus.
-func (t *terminal) findSelection() string {
-	if !t.find.open && t.view.HasSelection() {
-		return t.view.SelectionText()
+// openingSelection snapshots the initial query before a deferred command changes focus.
+func (f *terminalFind) openingSelection(view *termview.View) string {
+	if f.open {
+		return ""
 	}
-	return ""
-}
-
-// terminalFindShortcut opens the Find bar of the focused terminal on its chord.
-func (a *App) terminalFindShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if !termview.IsFindChord(event) {
-		return gfx.EventResult{}
-	}
-	t := a.focusedTerminalTab(event.Target)
-	if t == nil {
-		return gfx.EventResult{}
-	}
-	t.find.show(t.findSelection())
-	a.performed("terminal.find.open", surfaceShortcut)
-	return gfx.EventResult{Handled: true, Repaint: true}
+	return view.SelectionText()
 }
 
 // terminalFindBar declares the Find bar over a terminal while it is open: the query,
