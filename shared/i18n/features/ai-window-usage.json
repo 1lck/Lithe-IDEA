@@ -37,6 +37,20 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.breakdownCards",
+      "description": "Choice of showing the groups of the usage overview as a narrow list of cards",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.breakdownTable",
+      "description": "Choice of showing the groups of the usage overview as a table of their figures",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.cardCostBasis",
       "description": "Line under the cost card when every request has a price",
       "platforms": [
@@ -71,6 +85,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.columnShare",
+      "description": "Heading of the column of the share of the tokens in the table of groups",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.focusChip",
       "description": "Chip that says the usage page was narrowed to a day or hours; {range} is the date, or the date and the hours",
       "platforms": [
@@ -83,6 +104,147 @@
     {
       "id": "desktop.aiWindow.usage.focusClear",
       "description": "Tooltip of the button that takes the narrowing to a day or hours off",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatLess",
+      "description": "Legend of the activity calendar at the end of its lightest shade",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth1",
+      "description": "Name of month 1 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth10",
+      "description": "Name of month 10 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth11",
+      "description": "Name of month 11 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth12",
+      "description": "Name of month 12 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth2",
+      "description": "Name of month 2 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth3",
+      "description": "Name of month 3 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth4",
+      "description": "Name of month 4 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth5",
+      "description": "Name of month 5 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth6",
+      "description": "Name of month 6 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth7",
+      "description": "Name of month 7 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth8",
+      "description": "Name of month 8 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMonth9",
+      "description": "Name of month 9 over the activity calendar, short",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatMore",
+      "description": "Legend of the activity calendar at the end of its darkest shade",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatNote",
+      "description": "Note after the calendar title: what a square is",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatTip",
+      "description": "Help of the activity calendar: shading, and what a click on a day does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatTipDay",
+      "description": "Tooltip of a day of the activity calendar; {date} is the date, {tokens} the tokens it used and {requests} how many requests it had",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "date": "string",
+        "tokens": "string",
+        "requests": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatTipNone",
+      "description": "Tooltip of a day of the activity calendar that has no request; {date} is the date",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "date": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.heatTitle",
+      "description": "Title of the calendar of the activity of each day of the last year",
       "platforms": [
         "desktop"
       ]
@@ -104,6 +266,69 @@
     {
       "id": "desktop.aiWindow.usage.pickHint",
       "description": "Tooltip of a row of a usage list: a click narrows the page to it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.projectsTip",
+      "description": "Help of the card of folders: how they are ranked and what a click does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.projectsTitle",
+      "description": "Title of the card that ranks the folders by what they used",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.quotaGroupAgent",
+      "description": "Choice of laying the allowance cards out with a card for each agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.quotaGroupWindow",
+      "description": "Choice of laying the allowance cards out with a card for each window of each agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.quotaSortLabel",
+      "description": "Label of the choice of how the allowance cards are ordered",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.quotaSortReported",
+      "description": "Order of the allowance cards as the agents report them",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.quotaSortReset",
+      "description": "Order of the allowance cards with the window that resets soonest first",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.quotaSortUsed",
+      "description": "Order of the allowance cards with the window that has used the most first",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.quotaTitle",
+      "description": "Heading of the agents' allowance cards of the usage overview",
       "platforms": [
         "desktop"
       ]
@@ -149,6 +374,37 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.tokensCount",
+      "description": "A count of tokens in a line of a ranking card; {count} is the tokens, shortened",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.topSessionsRowTip",
+      "description": "Tooltip of a row of the card of sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.topSessionsTip",
+      "description": "Help of the card of sessions: how they are ranked and what a click does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.topSessionsTitle",
+      "description": "Title of the card that ranks the sessions by what they cost",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -158,21 +414,56 @@
       "desktop.aiWindow.usage.basisTip": "Count tokens with the cache reads and writes, or only the input and output that were not cached. Every total, chart, list and table on this page follows it.",
       "desktop.aiWindow.usage.basisWithCache": "With cache",
       "desktop.aiWindow.usage.basisWithoutCache": "Without cache",
+      "desktop.aiWindow.usage.breakdownCards": "Cards",
+      "desktop.aiWindow.usage.breakdownTable": "Table",
       "desktop.aiWindow.usage.cardCostBasis": "At API prices",
       "desktop.aiWindow.usage.cardReasoningSub": "{rate} of output",
       "desktop.aiWindow.usage.cardUnpriced": "{count} requests have no price",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 request has no price",
+      "desktop.aiWindow.usage.columnShare": "Share",
       "desktop.aiWindow.usage.focusChip": "Narrowed to {range}",
       "desktop.aiWindow.usage.focusClear": "Show the whole period",
+      "desktop.aiWindow.usage.heatLess": "Less",
+      "desktop.aiWindow.usage.heatMonth1": "Jan",
+      "desktop.aiWindow.usage.heatMonth10": "Oct",
+      "desktop.aiWindow.usage.heatMonth11": "Nov",
+      "desktop.aiWindow.usage.heatMonth12": "Dec",
+      "desktop.aiWindow.usage.heatMonth2": "Feb",
+      "desktop.aiWindow.usage.heatMonth3": "Mar",
+      "desktop.aiWindow.usage.heatMonth4": "Apr",
+      "desktop.aiWindow.usage.heatMonth5": "May",
+      "desktop.aiWindow.usage.heatMonth6": "Jun",
+      "desktop.aiWindow.usage.heatMonth7": "Jul",
+      "desktop.aiWindow.usage.heatMonth8": "Aug",
+      "desktop.aiWindow.usage.heatMonth9": "Sep",
+      "desktop.aiWindow.usage.heatMore": "More",
+      "desktop.aiWindow.usage.heatNote": "Tokens a day over the last 53 weeks",
+      "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own.",
+      "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} tokens · {requests}",
+      "desktop.aiWindow.usage.heatTipNone": "{date} · No requests",
+      "desktop.aiWindow.usage.heatTitle": "Activity",
       "desktop.aiWindow.usage.hoursBack": "Last Hours",
       "desktop.aiWindow.usage.periodHours": "Last N Hours",
       "desktop.aiWindow.usage.pickHint": "Click to narrow to this one. Click again to cancel.",
+      "desktop.aiWindow.usage.projectsTip": "Folders ranked by tokens. A click narrows the page to the requests that ran in a folder by searching for its path, so folders whose path starts with it are included too. Click again to cancel.",
+      "desktop.aiWindow.usage.projectsTitle": "Projects",
+      "desktop.aiWindow.usage.quotaGroupAgent": "By agent",
+      "desktop.aiWindow.usage.quotaGroupWindow": "By window",
+      "desktop.aiWindow.usage.quotaSortLabel": "Sort",
+      "desktop.aiWindow.usage.quotaSortReported": "As reported",
+      "desktop.aiWindow.usage.quotaSortReset": "Resets first",
+      "desktop.aiWindow.usage.quotaSortUsed": "Most used",
+      "desktop.aiWindow.usage.quotaTitle": "Allowance",
       "desktop.aiWindow.usage.speedRankTip": "The median output speed of each model over the requests shown. Requests with very little output are left out.",
       "desktop.aiWindow.usage.speedRankTitle": "Model speed",
       "desktop.aiWindow.usage.stripTitle": "Requests over time",
       "desktop.aiWindow.usage.timeHours": "Hours",
       "desktop.aiWindow.usage.timeMinutes": "Minutes",
-      "desktop.aiWindow.usage.timePlaceholder": "Time"
+      "desktop.aiWindow.usage.timePlaceholder": "Time",
+      "desktop.aiWindow.usage.tokensCount": "{count} tokens",
+      "desktop.aiWindow.usage.topSessionsRowTip": "Show it on the Sessions page",
+      "desktop.aiWindow.usage.topSessionsTip": "Sessions ranked by cost; the ones with no price follow, ranked by tokens. Click one to show it on the Sessions page.",
+      "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions"
     },
     "zh-CN": {
       "desktop.aiWindow.usage.barHint": "点击柱子可把本页限定到该时段，再点一次恢复。",
@@ -180,21 +471,56 @@
       "desktop.aiWindow.usage.basisTip": "按含缓存（输入、输出加缓存读写）或不含缓存（只算没有走缓存的输入和输出）统计 Token。本页所有合计、图表、列表和表格都跟随它。",
       "desktop.aiWindow.usage.basisWithCache": "含缓存",
       "desktop.aiWindow.usage.basisWithoutCache": "不含缓存",
+      "desktop.aiWindow.usage.breakdownCards": "卡片",
+      "desktop.aiWindow.usage.breakdownTable": "表格",
       "desktop.aiWindow.usage.cardCostBasis": "按 API 价格估算",
       "desktop.aiWindow.usage.cardReasoningSub": "占输出的 {rate}",
       "desktop.aiWindow.usage.cardUnpriced": "{count} 个请求没有价格",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 个请求没有价格",
+      "desktop.aiWindow.usage.columnShare": "占比",
       "desktop.aiWindow.usage.focusChip": "已限定到 {range}",
       "desktop.aiWindow.usage.focusClear": "显示整个时间段",
+      "desktop.aiWindow.usage.heatLess": "少",
+      "desktop.aiWindow.usage.heatMonth1": "1月",
+      "desktop.aiWindow.usage.heatMonth10": "10月",
+      "desktop.aiWindow.usage.heatMonth11": "11月",
+      "desktop.aiWindow.usage.heatMonth12": "12月",
+      "desktop.aiWindow.usage.heatMonth2": "2月",
+      "desktop.aiWindow.usage.heatMonth3": "3月",
+      "desktop.aiWindow.usage.heatMonth4": "4月",
+      "desktop.aiWindow.usage.heatMonth5": "5月",
+      "desktop.aiWindow.usage.heatMonth6": "6月",
+      "desktop.aiWindow.usage.heatMonth7": "7月",
+      "desktop.aiWindow.usage.heatMonth8": "8月",
+      "desktop.aiWindow.usage.heatMonth9": "9月",
+      "desktop.aiWindow.usage.heatMore": "多",
+      "desktop.aiWindow.usage.heatNote": "近 53 周每天的 Token 用量",
+      "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。",
+      "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} Token · {requests}",
+      "desktop.aiWindow.usage.heatTipNone": "{date} · 没有请求",
+      "desktop.aiWindow.usage.heatTitle": "活跃度",
       "desktop.aiWindow.usage.hoursBack": "最近小时数",
       "desktop.aiWindow.usage.periodHours": "近 N 小时",
       "desktop.aiWindow.usage.pickHint": "点击只看这一项，再点一次取消。",
+      "desktop.aiWindow.usage.projectsTip": "按 Token 用量排名的目录。点击后页面通过搜索该目录的路径来只看在其中发出的请求，所以路径以它开头的其他目录也会包含在内。再点一次取消。",
+      "desktop.aiWindow.usage.projectsTitle": "项目",
+      "desktop.aiWindow.usage.quotaGroupAgent": "按 Agent",
+      "desktop.aiWindow.usage.quotaGroupWindow": "按窗口",
+      "desktop.aiWindow.usage.quotaSortLabel": "排序",
+      "desktop.aiWindow.usage.quotaSortReported": "默认顺序",
+      "desktop.aiWindow.usage.quotaSortReset": "最先重置",
+      "desktop.aiWindow.usage.quotaSortUsed": "已用最多",
+      "desktop.aiWindow.usage.quotaTitle": "额度",
       "desktop.aiWindow.usage.speedRankTip": "各模型在当前请求中的输出速度中位数，输出很少的请求不计入。",
       "desktop.aiWindow.usage.speedRankTitle": "模型速度",
       "desktop.aiWindow.usage.stripTitle": "请求分布",
       "desktop.aiWindow.usage.timeHours": "小时",
       "desktop.aiWindow.usage.timeMinutes": "分钟",
-      "desktop.aiWindow.usage.timePlaceholder": "时间"
+      "desktop.aiWindow.usage.timePlaceholder": "时间",
+      "desktop.aiWindow.usage.tokensCount": "{count} Token",
+      "desktop.aiWindow.usage.topSessionsRowTip": "在会话页中显示",
+      "desktop.aiWindow.usage.topSessionsTip": "会话按费用从高到低排名，没有价格的会话排在后面，按 Token 排名。点击后在会话页中显示该会话。",
+      "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话"
     }
   }
 }

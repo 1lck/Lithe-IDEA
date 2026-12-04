@@ -17,6 +17,18 @@ func richUsage(m *Model) {
 	m.refresh()
 }
 
+// lowerUsage is richUsage over a year of history and the allowance of two agents, so the calendar has
+// days to shade, the cards of allowance have windows to arrange and the rankings have rows.
+func lowerUsage(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	yearOfUsage(source)
+	source.mu.Lock()
+	source.limits = manyAgentsLimits()
+	source.mu.Unlock()
+	richUsage(m)
+	m.wait()
+}
+
 // usageScenarios are the Usage page's states the second half of its work added, over the synthetic
 // data: the visual capture saves the captured ones and TestUsageScenariosPaint paints all of them.
 func usageScenarios() []pageScenario {
@@ -57,6 +69,52 @@ func usageScenarios() []pageScenario {
 					break
 				}
 			}
+		}},
+		{id: "usage-sessions-filtered", page: PageUsage, captured: true, setUp: func(m *Model) {
+			richUsage(m)
+			m.showUsageTab(usageSessions)
+			m.wait()
+			m.setFilter(usageFilter{models: []string{"test-model-small"}})
+		}},
+		{id: "usage-sessions-filtered-empty", page: PageUsage, captured: true, setUp: func(m *Model) {
+			richUsage(m)
+			m.showUsageTab(usageSessions)
+			m.wait()
+			m.setFilter(usageFilter{search: "no such text anywhere"})
+		}},
+		{id: "lower-heatmap", page: PageUsage, captured: true, setUp: lowerUsage},
+		{id: "lower-heatmap-day", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			// A day of the 7-day period that has requests: the page is narrowed to it as by a bar of the chart.
+			m.pickHeatDay(civilDate(testNow.AddDate(0, 0, -4)))
+		}},
+		{id: "lower-heatmap-custom-day", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			// A day outside the period: the page sums that day on its own.
+			m.pickHeatDay(civilDate(testNow.AddDate(0, 0, -20)))
+		}},
+		{id: "lower-project-narrowed", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			m.toggleProject(testHome + "/work/atlas")
+		}},
+		{id: "lower-quota-by-window", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			m.setQuotaGroup(quotaByWindow)
+			m.setQuotaSort(quotaSortUsed)
+		}},
+		{id: "lower-quota-by-agent-reset", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			m.setQuotaSort(quotaSortReset)
+		}},
+		{id: "lower-breakdown-table", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			m.setBreakdownMode(breakdownTable)
+		}},
+		{id: "lower-breakdown-table-no-cache", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			m.setBreakdownMode(breakdownTable)
+			m.setSplit(splitModelProvider)
+			m.setExcludeCache(true)
 		}},
 	}
 }

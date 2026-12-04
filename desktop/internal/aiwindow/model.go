@@ -194,6 +194,9 @@ func (m *Model) recordsForgotten() {
 	u.overview.forget()
 	u.sessions.forget()
 	u.requests.forget()
+	u.heat.forget()
+	u.heat.days = nil
+	u.heat.version++
 	// The open request, the page and the session it was narrowed to are of the forgotten records, and
 	// so are the names the filter's menus offer.
 	u.requests.detail, u.requests.offset, u.requests.session = nil, 0, nil

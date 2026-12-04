@@ -42,22 +42,22 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 
 	// Choosing the custom period first offers the days the 7-day period had, and reads them
 	// again: the cache keeps no answer for a range.
-	before := len(source.statsQueries)
+	before := len(source.overviewReads())
 	m.setPeriod(periodCustom)
 	settle(t, m)
-	if !u.custom.equal(defaultRange(testNow)) || len(source.statsQueries) != before+1 {
-		t.Fatalf("custom = %v..%v, %d reads", u.custom.from, u.custom.to, len(source.statsQueries)-before)
+	if !u.custom.equal(defaultRange(testNow)) || len(source.overviewReads()) != before+1 {
+		t.Fatalf("custom = %v..%v, %d reads", u.custom.from, u.custom.to, len(source.overviewReads())-before)
 	}
 	if _, kept := m.cache.overview.get(periodCustom, testNow); kept || m.plainOverview() {
 		t.Fatalf("the cache kept a custom range (%v) or the overview is plain (%v)", kept, m.plainOverview())
 	}
 
 	// Three days, both ends included: the end of the range is the start of the day after.
-	before = len(source.statsQueries)
+	before = len(source.overviewReads())
 	m.setCustomRange(novDay(24), novDay(26))
 	settle(t, m)
 	from, until := novDay(24).UnixMilli(), novDay(27).UnixMilli()
-	for _, query := range source.statsQueries[before:] {
+	for _, query := range source.overviewReads()[before:] {
 		if query.SinceMs != from || query.UntilMs != until || query.UTCOffsetSeconds != 8*3600 {
 			t.Fatalf("stats query = %+v", query)
 		}
@@ -76,11 +76,11 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 	}
 
 	// A range that runs backwards is the same range, and the same range reads nothing again.
-	before = len(source.statsQueries)
+	before = len(source.overviewReads())
 	m.setCustomRange(novDay(26), novDay(24))
 	settle(t, m)
-	if len(source.statsQueries) != before {
-		t.Fatalf("the same range, turned around, read %d times", len(source.statsQueries)-before)
+	if len(source.overviewReads()) != before {
+		t.Fatalf("the same range, turned around, read %d times", len(source.overviewReads())-before)
 	}
 
 	// Nothing is recorded in the future: a range past today ends today, and runs on from now.
@@ -99,12 +99,12 @@ func TestUsageCustomRangeSumsTheDaysChosenBothIncluded(t *testing.T) {
 	}
 
 	// Going back to a period of the cache shows what it kept, with no read.
-	before = len(source.statsQueries)
+	before = len(source.overviewReads())
 	m.setPeriod(period7d)
 	settle(t, m)
 	calls, _ = callsSince(since(period7d, testNow))
-	if len(source.statsQueries) != before || u.overview.calls != calls {
-		t.Fatalf("back to 7 days: %d reads, %d calls (want %d)", len(source.statsQueries)-before, u.overview.calls, calls)
+	if len(source.overviewReads()) != before || u.overview.calls != calls {
+		t.Fatalf("back to 7 days: %d reads, %d calls (want %d)", len(source.overviewReads())-before, u.overview.calls, calls)
 	}
 }
 
@@ -124,7 +124,7 @@ func TestUsageCustomRangeOfTwoDaysHasABarForEachHour(t *testing.T) {
 	if len(o.slots) != 24+16 {
 		t.Fatalf("%d bars", len(o.slots))
 	}
-	last := source.statsQueries[len(source.statsQueries)-1]
+	last := source.overviewReads()[len(source.overviewReads())-1]
 	if last.GroupBy != "hour" || last.SplitBy != "model" {
 		t.Fatalf("series query = %+v", last)
 	}
@@ -147,10 +147,10 @@ func TestUsageFilterNarrowsEveryReadOfTheOverview(t *testing.T) {
 	from := since(period7d, testNow)
 	every, _ := callsSince(from)
 
-	before := len(source.statsQueries)
+	before := len(source.overviewReads())
 	m.setFilter(usageFilter{providers: []string{"second-provider"}, outcome: outcomeSucceeded, search: "  a-3 "})
 	settle(t, m)
-	queries := source.statsQueries[before:]
+	queries := source.overviewReads()[before:]
 	if len(queries) != 1 {
 		t.Fatalf("%d reads", len(queries))
 	}
@@ -194,11 +194,11 @@ func TestUsageFilterNarrowsEveryReadOfTheOverview(t *testing.T) {
 	}
 
 	// Clearing the filters shows the plain answer from the cache, with no read.
-	before = len(source.statsQueries)
+	before = len(source.overviewReads())
 	m.clearFilters()
 	settle(t, m)
-	if !m.usage.filter.none() || len(source.statsQueries) != before || m.usage.overview.calls != every {
-		t.Fatalf("after clearing: filter %+v, %d reads, %d calls (want %d)", m.usage.filter, len(source.statsQueries)-before, m.usage.overview.calls, every)
+	if !m.usage.filter.none() || len(source.overviewReads()) != before || m.usage.overview.calls != every {
+		t.Fatalf("after clearing: filter %+v, %d reads, %d calls (want %d)", m.usage.filter, len(source.overviewReads())-before, m.usage.overview.calls, every)
 	}
 }
 
@@ -215,10 +215,10 @@ func TestUsageSplitDividesTheGroupsAndTheBars(t *testing.T) {
 		{splitModelProvider, "modelProvider", 3},
 		{splitAgent, "agent", 2},
 	} {
-		before := len(source.statsQueries)
+		before := len(source.overviewReads())
 		m.setSplit(test.split)
 		settle(t, m)
-		queries := source.statsQueries[before:]
+		queries := source.overviewReads()[before:]
 		if len(queries) != 1 || queries[0].Overview == nil || queries[0].GroupBy != "day" || queries[0].SplitBy != test.name {
 			t.Fatalf("%s: stats queries = %+v", test.name, queries)
 		}
@@ -242,12 +242,12 @@ func TestUsageSplitDividesTheGroupsAndTheBars(t *testing.T) {
 	}
 
 	// The cache keeps the plain split only: the usual one comes back at once, from the cache.
-	before := len(source.statsQueries)
+	before := len(source.overviewReads())
 	m.setSplit(splitModel)
 	settle(t, m)
 	calls, _ := callsSince(since(period7d, testNow))
-	if len(source.statsQueries) != before || m.usage.overview.calls != calls || m.usage.overview.split != splitModel {
-		t.Fatalf("back to models: %d reads, %d calls", len(source.statsQueries)-before, m.usage.overview.calls)
+	if len(source.overviewReads()) != before || m.usage.overview.calls != calls || m.usage.overview.split != splitModel {
+		t.Fatalf("back to models: %d reads, %d calls", len(source.overviewReads())-before, m.usage.overview.calls)
 	}
 }
 
@@ -256,14 +256,14 @@ func TestUsageSearchNarrowsOnceForTheLastTextTyped(t *testing.T) {
 	m, _ := startedModel(t, source, PageUsage)
 	u := &m.usage
 
-	before := len(source.statsQueries)
+	before := len(source.overviewReads())
 	u.searchText = "sec"
 	m.typedSearch()
 	u.searchText = "second-provider "
 	m.typedSearch()
 	m.typedSearch()
 	settle(t, m)
-	queries := source.statsQueries[before:]
+	queries := source.overviewReads()[before:]
 	if len(queries) != 1 || queries[0].Search != "second-provider" {
 		t.Fatalf("stats queries = %+v", queries)
 	}
@@ -273,13 +273,13 @@ func TestUsageSearchNarrowsOnceForTheLastTextTyped(t *testing.T) {
 	}
 
 	// An emptied field shows every request again at once, from the cache.
-	before = len(source.statsQueries)
+	before = len(source.overviewReads())
 	u.searchText = "  "
 	m.typedSearch()
 	settle(t, m)
 	every, _ := callsSince(since(period7d, testNow))
-	if !u.filter.none() || len(source.statsQueries) != before || u.overview.calls != every {
-		t.Fatalf("emptied: filter %+v, %d reads, %d calls (want %d)", u.filter, len(source.statsQueries)-before, u.overview.calls, every)
+	if !u.filter.none() || len(source.overviewReads()) != before || u.overview.calls != every {
+		t.Fatalf("emptied: filter %+v, %d reads, %d calls (want %d)", u.filter, len(source.overviewReads())-before, u.overview.calls, every)
 	}
 
 	// Clearing the filters empties the field with them.
@@ -341,17 +341,17 @@ func TestUsageRefreshIntervalReadsTheShownTabByItself(t *testing.T) {
 		t.Fatalf("interval %v, stop %v", u.refreshEvery, u.stopRefresh != nil)
 	}
 	// What a tick does: the shown tab reads again.
-	before := len(source.statsQueries)
+	before := len(source.overviewReads())
 	m.autoRefresh()
 	settle(t, m)
-	if len(source.statsQueries) != before+1 {
-		t.Fatalf("a tick made %d reads", len(source.statsQueries)-before)
+	if len(source.overviewReads()) != before+1 {
+		t.Fatalf("a tick made %d reads", len(source.overviewReads())-before)
 	}
 	// It does nothing on another page.
 	m.page = PageSessions
 	m.autoRefresh()
 	settle(t, m)
-	if len(source.statsQueries) != before+1 {
+	if len(source.overviewReads()) != before+1 {
 		t.Fatal("a tick read the Usage page while another page was shown")
 	}
 	m.page = PageUsage
@@ -367,13 +367,13 @@ func TestUsageRefreshIntervalReadsTheShownTabByItself(t *testing.T) {
 	}
 	t.Cleanup(release)
 	source.hold["Stats"] = gate
-	before = len(source.statsQueries)
+	before = len(source.overviewReads())
 	m.autoRefresh()
 	m.autoRefresh()
 	release()
 	settle(t, m)
-	if len(source.statsQueries) != before+1 {
-		t.Fatalf("two ticks during a read made %d reads", len(source.statsQueries)-before)
+	if len(source.overviewReads()) != before+1 {
+		t.Fatalf("two ticks during a read made %d reads", len(source.overviewReads())-before)
 	}
 
 	// Another interval replaces the timer, and 0 or less ends it.

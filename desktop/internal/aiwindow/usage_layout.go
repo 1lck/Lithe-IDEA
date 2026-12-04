@@ -17,7 +17,22 @@ type usageLayout struct {
 	// at.
 	RangeFromMinute *int `json:"usageRangeFromMinute,omitempty"`
 	RangeToMinute   *int `json:"usageRangeToMinute,omitempty"`
+	// QuotaGroup and QuotaSort are how the allowance cards are laid out and ordered, and
+	// BreakdownView is how the list of groups beside the chart is shown. Each is left out for the
+	// default, and a name this release does not know is read as the default.
+	QuotaGroup    string `json:"usageQuotaGroup,omitempty"`
+	QuotaSort     string `json:"usageQuotaSort,omitempty"`
+	BreakdownView string `json:"usageBreakdownView,omitempty"`
 }
+
+// The names layoutFile writes the allowance cards' arrangement and the breakdown's view with, so a
+// reordered or added constant does not reopen the page on another one. The defaults are not in the
+// maps: they are never written.
+var (
+	quotaGroupNames    = map[quotaGroup]string{quotaByWindow: "window"}
+	quotaSortNames     = map[quotaSort]string{quotaSortUsed: "used", quotaSortReset: "reset"}
+	breakdownModeNames = map[breakdownMode]string{breakdownTable: "table"}
+)
 
 // restoreUsageLayout gives the Usage page the choices the last window was left with. A value the
 // page does not offer is left at its default.
@@ -33,6 +48,17 @@ func (m *Model) restoreUsageLayout(layout usageLayout) {
 	if layout.RangeToMinute != nil {
 		u.custom.toMin = clampMinute(*layout.RangeToMinute)
 	}
+	u.quota = quotaOptions{}
+	if group, ok := named(quotaGroupNames, layout.QuotaGroup); ok {
+		u.quota.group = group
+	}
+	if by, ok := named(quotaSortNames, layout.QuotaSort); ok {
+		u.quota.sort = by
+	}
+	u.breakdown = breakdownCards
+	if mode, ok := named(breakdownModeNames, layout.BreakdownView); ok {
+		u.breakdown = mode
+	}
 	every := time.Duration(layout.RefreshSeconds) * time.Second
 	for _, choice := range refreshIntervals {
 		if choice > 0 && choice == every {
@@ -44,7 +70,11 @@ func (m *Model) restoreUsageLayout(layout usageLayout) {
 // keptUsageLayout is the choices of the Usage page now.
 func (m *Model) keptUsageLayout() usageLayout {
 	u := &m.usage
-	layout := usageLayout{ExcludeCache: u.excludeCache, RefreshSeconds: int(u.refreshEvery / time.Second)}
+	layout := usageLayout{
+		ExcludeCache: u.excludeCache, RefreshSeconds: int(u.refreshEvery / time.Second),
+		QuotaGroup: quotaGroupNames[u.quota.group], QuotaSort: quotaSortNames[u.quota.sort],
+		BreakdownView: breakdownModeNames[u.breakdown],
+	}
 	if u.hours != defaultHours {
 		layout.Hours = u.hours
 	}

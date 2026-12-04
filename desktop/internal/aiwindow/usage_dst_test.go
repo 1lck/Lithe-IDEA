@@ -130,10 +130,10 @@ func TestUsageDaysOfAPeriodWithAClockChangeAreWholeLocalDays(t *testing.T) {
 	m := clockedModel(t, source, springClock(ny), &usageCache{})
 
 	wantDays(t, m.usage.overview.slots, map[string]uint64{"03-03": 100, "03-08": 120, "03-09": 30})
-	if len(source.statsQueries) != 1 {
-		t.Fatalf("overview queries: %d", len(source.statsQueries))
+	if len(source.overviewReads()) != 1 {
+		t.Fatalf("overview queries: %d", len(source.overviewReads()))
 	}
-	calendar := source.statsQueries[0].Overview
+	calendar := source.overviewReads()[0].Overview
 	want := agents.CalendarOffset{AtMs: time.Date(2026, 3, 8, 7, 0, 0, 0, time.UTC).UnixMilli(), Seconds: -4 * 3600}
 	if calendar == nil || calendar.InitialOffset != -5*3600 || !reflect.DeepEqual(calendar.Offsets, []agents.CalendarOffset{want}) {
 		t.Fatalf("spring calendar: %+v", calendar)
@@ -236,7 +236,7 @@ func TestUsageCustomRangeAcrossAClockChangeCountsEveryRequestOnItsOwnDate(t *tes
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	if got := source.statsQueries[len(source.statsQueries)-1]; !reflect.DeepEqual(got, fixture.Query) {
+	if got := source.overviewReads()[len(source.overviewReads())-1]; !reflect.DeepEqual(got, fixture.Query) {
 		t.Fatalf("overview request = %+v, want shared fixture %+v", got, fixture.Query)
 	}
 

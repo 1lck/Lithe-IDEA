@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -65,31 +66,127 @@ func (w *window) usagePage(c ui.C) {
 // page, also when it is the only one.
 const limitCardsPerRow = 2
 
-// limitCards are the agents' latest allowance: for each agent that reports one, how much of
-// each window it has used and when the window resets.
-func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
-	reporting := make([]agents.RateSnapshot, 0, len(limits))
-	for _, snapshot := range limits {
-		if len(snapshot.Windows) > 0 {
-			reporting = append(reporting, snapshot)
-		}
+// windowCardsPerRow is how many cards of one window sit in a row when the allowance is laid out by
+// window: three on a wide page, two under it.
+func windowCardsPerRow(wide bool) int {
+	if wide {
+		return 3
 	}
-	if len(reporting) == 0 {
+	return 2
+}
+
+// limitCards are the agents' latest allowance: for each agent that reports one, how much of
+// each window it has used and when the window resets. The choices over the cards lay them out by
+// agent or by window and order them as the agents report, by how much is used, or by when they reset.
+func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
+	now := w.model.now()
+	q := w.model.usage.quota
+	cards := quotaCards(limits, q.sort, now)
+	if len(cards) == 0 {
 		return
 	}
-	now := w.model.now()
+	windows := 0
+	for _, snapshot := range cards {
+		windows += len(snapshot.Windows)
+	}
 	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		for start := 0; start < len(reporting); start += limitCardsPerRow {
-			row := reporting[start:min(start+limitCardsPerRow, len(reporting))]
-			ui.Row(c).FillWidth().Gap(10).Children(func() {
-				for i, snapshot := range row {
-					w.limitCard(c.KeyInt(start+i), snapshot, now)
+		// One window has nothing to arrange.
+		if windows > 1 {
+			w.quotaControls(c.Part("controls"))
+		}
+		if q.group == quotaByWindow {
+			w.windowCards(c.Part("windows"), quotaWindows(cards, q.sort, now), now)
+			return
+		}
+		// A card is named by its agent, which two snapshots of an answer may share.
+		var keys rowkey.Keys
+		for start := 0; start < len(cards); start += limitCardsPerRow {
+			row := cards[start:min(start+limitCardsPerRow, len(cards))]
+			ui.Row(c.KeyInt(start)).FillWidth().Gap(10).Children(func() {
+				for _, snapshot := range row {
+					w.limitCard(c.Key(keys.Next("agent\x00"+snapshot.PluginID+"/"+snapshot.AgentID)), snapshot, now)
 				}
 				// A row of one keeps the half width of a card.
 				for i := len(row); i < limitCardsPerRow; i++ {
-					ui.Row(c).Grow(1).Basis(0).MinWidth(0)
+					ui.Row(c.KeyInt(start + i)).Grow(1).Basis(0).MinWidth(0)
 				}
 			})
+		}
+	})
+}
+
+// quotaControls are the choices over the allowance cards: a card for each agent or for each window,
+// and the order of them.
+func (w *window) quotaControls(c ui.C) {
+	p := &w.pal
+	q := &w.model.usage.quota
+	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaTitle")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+		ui.Spacer(c)
+		groups := []segment{
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaGroupAgent")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaGroupWindow")},
+		}
+		if i, ok := w.segmented(c.Part("group"), groups, int(q.group)); ok {
+			c.After(func() { w.model.setQuotaGroup(quotaGroup(i)) })
+		}
+		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortLabel")).FontSize(11.5).Color(p.muted).Shrink(0)
+		sorts := []segment{
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortReported")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortUsed")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortReset")},
+		}
+		if i, ok := w.segmented(c.Part("sort"), sorts, int(q.sort)); ok {
+			c.After(func() { w.model.setQuotaSort(quotaSort(i)) })
+		}
+	})
+}
+
+// windowCards are the allowance as a card for each window, each with the agent that reports it.
+func (w *window) windowCards(c ui.C, windows []quotaWindow, now time.Time) {
+	perRow := windowCardsPerRow(c.AtLeast(ui.Width(breakdownWideWidth)))
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		// A card is named by its agent and window, which two windows of an answer may share: an agent
+		// that reports a window twice, or two snapshots of one agent.
+		var keys rowkey.Keys
+		for start := 0; start < len(windows); start += perRow {
+			row := windows[start:min(start+perRow, len(windows))]
+			ui.Row(c.KeyInt(start)).FillWidth().Gap(10).Children(func() {
+				for _, item := range row {
+					name := "window\x00" + item.snapshot.PluginID + "/" + item.snapshot.AgentID + "\x00" + item.window.ID
+					w.windowCard(c.Key(keys.Next(name)), item, now)
+				}
+				// A row that is not full keeps the width of its cards.
+				for i := len(row); i < perRow; i++ {
+					ui.Row(c.KeyInt(start + i)).Grow(1).Basis(0).MinWidth(0)
+				}
+			})
+		}
+	})
+}
+
+// windowCard is one window of an agent's allowance as a card of its own.
+func (w *window) windowCard(c ui.C, item quotaWindow, now time.Time) {
+	p := &w.pal
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+		w.limitHead(c.Part("head"), item.snapshot)
+		w.limitWindow(c.Part("window"), item.window, now)
+	})
+}
+
+// limitHead is the line over an agent's allowance: its name and plan, and when it reported.
+func (w *window) limitHead(c ui.C, snapshot agents.RateSnapshot) {
+	p := &w.pal
+	key := snapshot.PluginID + "/" + snapshot.AgentID
+	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		w.agentIcon(c, key, 16)
+		ui.Text(c, w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+		if snapshot.Plan != "" {
+			w.tag(c, snapshot.Plan, tagAccent)
+		}
+		ui.Spacer(c)
+		if snapshot.AtMs > 0 {
+			w.infoButton(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo", map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
 		}
 	})
 }
@@ -97,21 +194,11 @@ func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
 // limitCard is one agent's allowance: its name and plan, and each of its windows.
 func (w *window) limitCard(c ui.C, snapshot agents.RateSnapshot, now time.Time) {
 	p := &w.pal
-	key := snapshot.PluginID + "/" + snapshot.AgentID
 	ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			w.agentIcon(c, key, 16)
-			ui.Text(c, w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-			if snapshot.Plan != "" {
-				w.tag(c, snapshot.Plan, tagAccent)
-			}
-			ui.Spacer(c)
-			if snapshot.AtMs > 0 {
-				w.infoButton(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo", map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
-			}
-		})
+		w.limitHead(c.Part("head"), snapshot)
+		var keys rowkey.Keys
 		for _, window := range snapshot.Windows {
-			w.limitWindow(c, window, now)
+			w.limitWindow(c.Key(keys.Next("window\x00"+window.ID)), window, now)
 		}
 	})
 }
@@ -412,8 +499,8 @@ var columnSpecs = [...]columnSpec{
 	colEffort:     {width: 64, drop: 3},
 	colInput:      {width: 64, end: true},
 	colOutput:     {width: 64, end: true},
-	colCacheWrite: {width: 90, end: true, drop: 2},
-	colCacheRead:  {width: 90, end: true, drop: 2},
+	colCacheWrite: {width: 104, end: true, drop: 2},
+	colCacheRead:  {width: 104, end: true, drop: 2},
 	colHitRate:    {width: 74, end: true, drop: 3},
 	colCost:       {width: 66, end: true, drop: 1},
 	colFirstToken: {width: 90, end: true, drop: 4},
@@ -422,9 +509,15 @@ var columnSpecs = [...]columnSpec{
 	colStatus:     {width: 104},
 }
 
-// requestColumns are the columns the table shows: those any request of the page has a value in,
-// less the least needed ones when the window is too narrow for them.
+// requestColumns are the columns the table shows for the width the page has now: the window less
+// the sidebar as it is, dragged wider or folded away, as the table of groups takes it.
 func (w *window) requestColumns(c ui.C, rows []agents.CallRow) []requestColumn {
+	return requestColumnsFor(rows, w.pageWidth(c)-2)
+}
+
+// requestColumnsFor are the columns a table of rows shows in room: those any request of the page has
+// a value in, less the least needed ones when room is too narrow for them.
+func requestColumnsFor(rows []agents.CallRow, room float32) []requestColumn {
 	has := map[requestColumn]bool{}
 	for _, row := range rows {
 		call := row.Call
@@ -452,7 +545,6 @@ func (w *window) requestColumns(c ui.C, rows []agents.CallRow) []requestColumn {
 		columns = append(columns, column)
 		width += columnSpecs[column].width
 	}
-	room := min(c.Bounds().Width-sidebarWidth-46, contentMaxWidth) - 2
 	for drop := 4; drop > 0 && width > room; drop-- {
 		kept := columns[:0]
 		for _, column := range columns {
@@ -779,11 +871,13 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 	})
 }
 
-// usageSessionsTab lists the period's sessions, latest first, with what each used; a click
-// shows the session's requests.
+// usageSessionsTab lists the sessions of the requests the page shows, latest first, with what each
+// used, under the filter bar the other tabs have; a click shows the session's requests.
 func (w *window) usageSessionsTab(c ui.C) {
 	p := &w.pal
-	s := &w.model.usage.sessions
+	u := &w.model.usage
+	s := &u.sessions
+	w.filterBar(c.Part("filters"))
 	if s.err != "" {
 		w.errorBanner(c.Part("error"), s.err, w.model.loadUsageSessions)
 	}
@@ -794,7 +888,17 @@ func (w *window) usageSessionsTab(c ui.C) {
 		return
 	}
 	if len(s.rows) == 0 {
-		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyText"), nil)
+		title, text := i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyText")
+		var action func()
+		if !u.filter.none() || u.focus != nil {
+			title, text = i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredText")
+			action = func() {
+				if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), gfx.Icon{}, buttonAction, false) {
+					c.After(w.model.clearNarrowing)
+				}
+			}
+		}
+		w.empty(c, title, text, action)
 		return
 	}
 	shown := min(s.shown, len(s.rows))

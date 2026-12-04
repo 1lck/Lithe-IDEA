@@ -322,7 +322,11 @@ type fakeSource struct {
 
 	statsQueries []agents.StatsQuery
 	// speedQueries are the reads of the models' speeds, which follow the overview's read.
-	speedQueries  []agents.StatsQuery
+	speedQueries []agents.StatsQuery
+	// heatQueries are the reads of the activity calendar, and rankQueries those of the sums by folder
+	// that rank the projects: both follow the overview's read as well.
+	heatQueries   []agents.StatsQuery
+	rankQueries   []agents.StatsQuery
 	callsQueries  []agents.CallsQuery
 	listQueries   []agents.ListQuery
 	searchQueries []agents.SearchQuery

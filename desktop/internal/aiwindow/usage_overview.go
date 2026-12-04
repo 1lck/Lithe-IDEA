@@ -128,6 +128,8 @@ func sortGroups(rows []groupRow, excludeCache bool) {
 func (m *Model) withBasis(content overviewContent) overviewContent {
 	content.groups = append([]groupRow(nil), content.groups...)
 	sortGroups(content.groups, m.usage.excludeCache)
+	content.projects = rankProjects(content.projects, m.usage.excludeCache)
+	content.sessionRanks = rankSessions(content.sessionRanks, m.usage.excludeCache)
 	return content
 }
 
@@ -170,6 +172,14 @@ type overviewContent struct {
 	// speedsOK says it did.
 	speeds   []agents.SpeedRank
 	speedsOK bool
+	// projects and sessionRanks are the folders the requests ran in and the sessions they belong to,
+	// ranked: the folders by tokens and the sessions by cost, as the cards under the chart rank them;
+	// titles are the sessions the list records, for the names of the sessions ranked; ranksOK says
+	// Core answered them.
+	projects     []agents.Summary
+	sessionRanks []agents.Summary
+	titles       map[sessionRef]agents.RecordedSession
+	ranksOK      bool
 }
 
 // rank is the position of the group in the list, or -1.
@@ -440,6 +450,7 @@ func (m *Model) loadOverview() {
 			m.cache.overview.put(period, now, content)
 		}
 		m.loadSpeeds(o.version, from, until, now, filter, plain, period)
+		m.loadRanks(o.version, from, until, now, filter, plain, period)
 	})
 }
 
@@ -490,8 +501,8 @@ func (m *Model) loadOptions() {
 	})
 }
 
-// setFilter sums only the requests the filter keeps, on the Overview and the Requests tab. The
-// answers on the tabs are for the old filter, so they are dropped and read again.
+// setFilter sums only the requests the filter keeps, on the Overview, the Requests tab and the
+// Sessions tab. The answers on the tabs are for the old filter, so they are dropped and read again.
 func (m *Model) setFilter(filter usageFilter) {
 	m.usage.filter = filter
 	m.queryChanged()
@@ -519,10 +530,15 @@ func (m *Model) setExcludeCache(exclude bool) {
 	u.requests.version++
 }
 
-// queryChanged drops the answers of the Overview and the Requests tab, which are for another
-// query, and reads the shown one again, showing what the cache kept when the query is the plain one.
+// queryChanged drops the answers of the three tabs, which are for another query, and reads the shown
+// one again, showing what the cache kept when the query is the plain one.
 func (m *Model) queryChanged() {
 	u := &m.usage
+	ss := &u.sessions
+	ss.stale()
+	ss.usageSessionsContent = usageSessionsContent{}
+	ss.reset()
+	ss.shown = usageSessionsShown
 	o := &u.overview
 	o.stale()
 	o.overviewContent = overviewContent{}
@@ -534,7 +550,7 @@ func (m *Model) queryChanged() {
 	r.reset()
 	r.offset, r.detail = 0, nil
 	r.version++
-	if m.plainOverview() || m.plainRequests() {
+	if m.plainOverview() || m.plainRequests() || m.plainSessions() {
 		m.restoreUsage(false)
 	}
 	m.ensureUsage()

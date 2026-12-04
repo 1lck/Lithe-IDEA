@@ -28,6 +28,8 @@ func groupKeyOf(kind string, row agents.CallRow, zone *time.Location) agents.Gro
 		return agents.GroupKey{Kind: kind, StartMs: at.Truncate(time.Hour).UnixMilli()}
 	case "session":
 		return agents.GroupKey{Kind: kind, Agent: row.Agent, SessionID: row.Call.SessionID}
+	case "cwd":
+		return agents.GroupKey{Kind: kind, Cwd: row.Cwd}
 	}
 	return agents.GroupKey{Kind: "all"}
 }
@@ -71,17 +73,48 @@ type statsGroup struct {
 	firsts  []float64
 }
 
+// overviewReads are the stats queries the Overview itself makes: the sums by session that follow
+// them, to rank its sessions, are left out, as the reads of the calendar and of the projects are.
+func (f *fakeSource) overviewReads() []agents.StatsQuery {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var reads []agents.StatsQuery
+	for _, query := range f.statsQueries {
+		if query.Overview != nil || query.GroupBy != "session" {
+			reads = append(reads, query)
+		}
+	}
+	return reads
+}
+
+// isHeatQuery says a query is the activity calendar's read: the days split by agent, the first of
+// which is 52 weeks and up to six days before today.
+func isHeatQuery(query agents.StatsQuery) bool {
+	if query.Overview == nil || query.GroupBy != "day" || query.SplitBy != "agent" || !query.Detail {
+		return false
+	}
+	span := time.UnixMilli(query.Overview.TodayMs).Sub(time.UnixMilli(query.SinceMs))
+	return span >= 364*24*time.Hour-2*time.Hour && span <= 370*24*time.Hour+2*time.Hour
+}
+
 func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents.Stats, error) {
 	if err := f.held(ctx, "Stats"); err != nil {
 		return agents.Stats{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if query.Overview == nil && query.GroupBy == "all" {
+	switch {
+	case query.Overview == nil && query.GroupBy == "all":
 		// The models' speeds are a read of their own, after the overview's, so the reads the pages
 		// count are the others.
 		f.speedQueries = append(f.speedQueries, query)
-	} else {
+	case isHeatQuery(query):
+		// So is the activity calendar's, which has its own filter and the last year to read.
+		f.heatQueries = append(f.heatQueries, query)
+	case query.Overview == nil && query.GroupBy == "cwd":
+		// And the sums by folder that rank the projects.
+		f.rankQueries = append(f.rankQueries, query)
+	default:
 		f.statsQueries = append(f.statsQueries, query)
 	}
 	if err := f.failure("Stats"); err != nil {

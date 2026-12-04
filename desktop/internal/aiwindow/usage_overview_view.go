@@ -8,6 +8,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -47,6 +48,8 @@ type overviewView struct {
 	clicks barClicks
 	// strip is the bars over the Requests tab's table.
 	strip stripView
+	// heat is the activity calendar's squares laid out for the answer shown.
+	heat heatView
 }
 
 // chartKey is what the chart's series depend on. line is in it because the top of the scale, which
@@ -92,8 +95,38 @@ func (w *window) overviewTab(c ui.C) {
 		return
 	}
 	w.statCards(c.Part("cards"), o)
-	ui.Container(c.Part("breakdown")).FillWidth().Children(func() {
-		if c.AtLeast(ui.Width(breakdownWideWidth)) {
+	w.breakdownSection(c.Part("breakdown"), o)
+	w.heatCard(c.Part("heat"), &u.heat)
+	w.rankCards(c.Part("ranks"), o)
+}
+
+// breakdownSection is the chart of the metric and the groups it divides into. The groups are a narrow
+// list of cards beside the chart, or a table of their figures under it, as the choice over the list
+// says; the speeds of the models stand beside or under the groups either way.
+func (w *window) breakdownSection(c ui.C, o *overviewModel) {
+	wide := c.AtLeast(ui.Width(breakdownWideWidth))
+	table := w.model.usage.breakdown == breakdownTable
+	ui.Container(c).FillWidth().Children(func() {
+		switch {
+		case table && wide:
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				w.trendCard(c.Part("trend"), o, false)
+				ui.Row(c.Part("table")).FillWidth().Gap(10).Items(ui.Start).Children(func() {
+					w.breakdownTable(c.Part("list"), o, true)
+					if o.speedsOK {
+						ui.Column(c.Part("side")).Width(breakdownListWidth).Shrink(0).Children(func() {
+							w.speedCard(c.Part("speeds"), o)
+						})
+					}
+				})
+			})
+		case table:
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				w.trendCard(c.Part("trend"), o, false)
+				w.breakdownTable(c.Part("list"), o, false)
+				w.speedCard(c.Part("speeds"), o)
+			})
+		case wide:
 			ui.Row(c).FillWidth().Gap(10).Items(ui.Start).Children(func() {
 				w.trendCard(c.Part("trend"), o, true)
 				ui.Column(c.Part("side")).Width(breakdownListWidth).Shrink(0).Gap(10).Children(func() {
@@ -101,13 +134,13 @@ func (w *window) overviewTab(c ui.C) {
 					w.speedCard(c.Part("speeds"), o)
 				})
 			})
-			return
+		default:
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				w.trendCard(c.Part("trend"), o, false)
+				w.breakdownCard(c.Part("list"), o)
+				w.speedCard(c.Part("speeds"), o)
+			})
 		}
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			w.trendCard(c.Part("trend"), o, false)
-			w.breakdownCard(c.Part("list"), o)
-			w.speedCard(c.Part("speeds"), o)
-		})
 	})
 }
 
@@ -610,12 +643,37 @@ type listRow struct {
 	single  bool
 }
 
+// rowName is what names the row among its siblings: the group's key, or "other" for the row of the
+// folded groups. Two groups of an answer may share a key, which rowkey.Keys then tells apart.
+func (r listRow) rowName() string {
+	if !r.single {
+		return "other"
+	}
+	return "group\x00" + groupID(r.key)
+}
+
 // breakdownCard is the list of the groups the usage is divided into, each in the color of its
 // bars: what it used, its share, its requests, its cost, its speed and its cache hits. The groups
 // past the first few fold into one row until the list is opened.
 func (w *window) breakdownCard(c ui.C, o *overviewModel) {
 	p := &w.pal
 	u := &w.model.usage
+	rows := w.breakdownRows(o)
+	grand := u.tokens(o.totals)
+	ui.Column(c).FillWidth().Background(p.card).Border(1, p.line).Radius(12).Clip().Children(func() {
+		w.breakdownHead(c.Part("head"), o)
+		var keys rowkey.Keys
+		for _, row := range rows {
+			w.rule(c)
+			w.breakdownRow(c.Key(keys.Next(row.rowName())), row, o.split, grand, o.priced)
+		}
+		w.breakdownMore(c.Part("more"), o)
+	})
+}
+
+// breakdownRows are the rows of the list of groups: the first groups, each in the color of its bars,
+// and the rest folded into one row until the list is opened.
+func (w *window) breakdownRows(o *overviewModel) []listRow {
 	v := &w.overview
 	shown, folded := o.groups, []groupRow(nil)
 	if !v.expanded && len(o.groups) > maxGroupColors {
@@ -636,27 +694,43 @@ func (w *window) breakdownCard(c ui.C, o *overviewModel) {
 			summary: merged,
 		})
 	}
-	grand := u.tokens(o.totals)
-	ui.Column(c).FillWidth().Background(p.card).Border(1, p.line).Radius(12).Clip().Children(func() {
-		ui.Row(c.Part("head")).FillWidth().PadSides(11, 14, 6, 14).Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, w.splitName(o.split)).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Text(c, count(uint64(len(o.groups)))).FontSize(11.5).Color(p.faint).Shrink(0)
-		})
-		for i, row := range rows {
-			w.rule(c.KeyInt(i * 2))
-			w.breakdownRow(c.KeyInt(i*2+1), row, o.split, grand, o.priced)
+	return rows
+}
+
+// breakdownHead is the line over the list of groups: the dimension they are of, how many there are,
+// and the choice of showing them as cards or as a table.
+func (w *window) breakdownHead(c ui.C, o *overviewModel) {
+	p := &w.pal
+	u := &w.model.usage
+	ui.Row(c).FillWidth().PadSides(8, 14, 6, 14).Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(c, w.splitName(o.split)).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, count(uint64(len(o.groups)))).FontSize(11.5).Color(p.faint).Shrink(0)
+		ui.Spacer(c)
+		modes := []segment{
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.breakdownCards")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.breakdownTable")},
 		}
-		if len(o.groups) > maxGroupColors {
-			w.rule(c.Part("moreRule"))
-			label := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.showAll", map[string]string{"count": strconv.Itoa(len(o.groups))})
-			if v.expanded {
-				label = i18n.Shared(w.lang, "desktop.aiWindow.usage.showLess")
-			}
-			ui.Row(c.Part("more")).FillWidth().Height(34).Items(ui.Center).Justify(ui.Center).Children(func() {
-				if w.textButton(c.Part("toggle"), label, gfx.Icon{}, buttonGhost, false) {
-					c.After(func() { v.expanded = !v.expanded })
-				}
-			})
+		if i, ok := w.segmented(c.Part("mode"), modes, int(u.breakdown)); ok {
+			c.After(func() { w.model.setBreakdownMode(breakdownMode(i)) })
+		}
+	})
+}
+
+// breakdownMore is the button under the list that shows every group, or folds them again. There is
+// none while the list has no more groups than it shows.
+func (w *window) breakdownMore(c ui.C, o *overviewModel) {
+	v := &w.overview
+	if len(o.groups) <= maxGroupColors {
+		return
+	}
+	w.rule(c.Part("rule"))
+	label := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.showAll", map[string]string{"count": strconv.Itoa(len(o.groups))})
+	if v.expanded {
+		label = i18n.Shared(w.lang, "desktop.aiWindow.usage.showLess")
+	}
+	ui.Row(c.Part("row")).FillWidth().Height(34).Items(ui.Center).Justify(ui.Center).Children(func() {
+		if w.textButton(c.Part("toggle"), label, gfx.Icon{}, buttonGhost, false) {
+			c.After(func() { v.expanded = !v.expanded })
 		}
 	})
 }

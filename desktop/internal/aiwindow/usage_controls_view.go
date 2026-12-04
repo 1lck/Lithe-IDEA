@@ -393,7 +393,7 @@ func withChosen(names, chosen []string) []string {
 	return slices.Concat(extra, names)
 }
 
-// filterBar is the two rows over the Overview and the Requests tab: the search, the tokens' basis
+// filterBar is the two rows over the Overview, the Requests tab and the Sessions tab: the search, the tokens' basis
 // and the export of what they sum, and under them the filters of agents, models, providers and
 // outcome, and the stretch a click on a bar narrowed the page to.
 func (w *window) filterBar(c ui.C) {
