@@ -33,8 +33,9 @@ func openUsageSession(t *testing.T, language i18n.Language, dark bool) (*window,
 const (
 	tallWindow         = 1000
 	tallRequestsWindow = 1250
-	// The Overview with the calendar and the rankings under its chart is the longest page.
-	tallLowerWindow = 2400
+	// The Overview with the calendar, the rankings and the figures per session under its chart is the
+	// longest page.
+	tallLowerWindow = 2700
 )
 
 // shoot paints the window until it rests and saves it as name in dir.
@@ -219,11 +220,11 @@ func TestUsageLowerControlsThroughTheWindow(t *testing.T) {
 	cwd := testHome + "/work/atlas"
 	clickAndSettle(t, w, session, "button:atlas")
 	if !u.projectOpen(cwd) {
-		t.Fatalf("a click on a folder left the search %q", u.filter.search)
+		t.Fatalf("a click on a folder left the filter %+v", u.filter)
 	}
 	clickAndSettle(t, w, session, "button:atlas")
 	if u.projectOpen(cwd) {
-		t.Fatalf("a second click on the folder kept the search %q", u.filter.search)
+		t.Fatalf("a second click on the folder kept the filter %+v", u.filter)
 	}
 
 	// The choices over the allowance cards and the list of groups.

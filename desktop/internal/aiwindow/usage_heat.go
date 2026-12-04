@@ -53,7 +53,7 @@ type heatModel struct {
 // equal says two filters keep the same requests. A search that differs only by the space around it
 // is the same search.
 func (f usageFilter) equal(o usageFilter) bool {
-	return f.outcome == o.outcome && strings.TrimSpace(f.search) == strings.TrimSpace(o.search) &&
+	return f.outcome == o.outcome && f.cwd == o.cwd && strings.TrimSpace(f.search) == strings.TrimSpace(o.search) &&
 		slices.Equal(f.agents, o.agents) && slices.Equal(f.models, o.models) && slices.Equal(f.providers, o.providers)
 }
 

@@ -16,10 +16,12 @@ type CallsQuery struct {
 	Model     string   `json:"model,omitempty"`
 	Failed    *bool    `json:"failed,omitempty"`
 	// Models and Providers keep the calls of those names, the empty name standing for the calls
-	// that name none; Search keeps the calls that contain every word of it in their model,
-	// provider, agent, session or directory. Every filter given must hold.
+	// that name none; Cwds keeps the calls that ran in one of those directories, compared as the
+	// whole path; Search keeps the calls that contain every word of it in their model, provider,
+	// agent, session or directory. Every filter given must hold.
 	Models    []string `json:"models,omitempty"`
 	Providers []string `json:"providers,omitempty"`
+	Cwds      []string `json:"cwds,omitempty"`
 	Search    string   `json:"search,omitempty"`
 	Offset    int      `json:"offset"`
 	Limit     int      `json:"limit"`
@@ -77,6 +79,11 @@ type CallRecord struct {
 	RequestID      string     `json:"requestID,omitempty"`
 	// ErrorCategory is a short category of the failure, such as rateLimited; never the message.
 	ErrorCategory string `json:"errorCategory,omitempty"`
+	// Cancelled says the request stopped before it finished, by the user or the agent; a cancelled
+	// request is not a failed one. ToolUses is how many tool calls the response asked for, when the
+	// agent records it.
+	Cancelled bool    `json:"cancelled,omitempty"`
+	ToolUses  *uint64 `json:"toolUses,omitempty"`
 	// Range is where the call's own lines are in Path. PromptRange, when the plugin reports it, is
 	// where the user's prompt that opened the call's turn is in the same file, possibly before
 	// earlier calls of the turn.
@@ -125,6 +132,9 @@ type CallSpeed struct {
 
 // Failed says the request failed.
 func (r CallRow) Failed() bool { return r.Call.ErrorCategory != "" }
+
+// Cancelled says the request stopped before it finished; it is not a failed one.
+func (r CallRow) Cancelled() bool { return r.Call.Cancelled }
 
 // Calls lists one page of the recorded requests of the agents the user lets Lithe read, most
 // recent first.

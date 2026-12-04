@@ -51,6 +51,13 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.cancelled",
+      "description": "Status of a request that stopped before it finished, by the user or the agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.cardCostBasis",
       "description": "Line under the cost card when every request has a price",
       "platforms": [
@@ -64,6 +71,18 @@
         "desktop"
       ],
       "parameters": {
+        "rate": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardRequestsSubCancelled",
+      "description": "Line under the requests card when some requests were cancelled; {failed} and {cancelled} are counts, {rate} the share that succeeded",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "failed": "string",
+        "cancelled": "string",
         "rate": "string"
       }
     },
@@ -268,6 +287,55 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.perSessionMax",
+      "description": "Column of the per-session card: the largest value of a session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.perSessionMean",
+      "description": "Column of the per-session card: the mean over the sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.perSessionMedian",
+      "description": "Column of the per-session card: the median over the sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.perSessionP90",
+      "description": "Column of the per-session card: the 90th percentile over the sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.perSessionP99",
+      "description": "Column of the per-session card: the 99th percentile over the sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.perSessionTip",
+      "description": "Help of the per-session card: what its figures are and how they are counted",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.perSessionTitle",
+      "description": "Title of the usage card that compares the sessions of the requests shown",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.periodHours",
       "description": "Usage period tab that sums the last hours, as many as the user chose",
       "platforms": [
@@ -277,6 +345,23 @@
     {
       "id": "desktop.aiWindow.usage.pickHint",
       "description": "Tooltip of a row of a usage list: a click narrows the page to it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.projectChip",
+      "description": "Chip that says the usage page was narrowed to the requests of one folder; {folder} is the folder name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "folder": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.projectClear",
+      "description": "Button of the folder chip that shows the requests of every folder again",
       "platforms": [
         "desktop"
       ]
@@ -404,6 +489,20 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.toolUses",
+      "description": "Label of the usage card of the tool calls the responses asked for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.toolUsesSub",
+      "description": "Line under the tool calls card: what it counts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.topSessionsRowTip",
       "description": "Tooltip of a row of the card of sessions",
       "platforms": [
@@ -434,8 +533,10 @@
       "desktop.aiWindow.usage.basisWithoutCache": "Without cache",
       "desktop.aiWindow.usage.breakdownCards": "Cards",
       "desktop.aiWindow.usage.breakdownTable": "Table",
+      "desktop.aiWindow.usage.cancelled": "Cancelled",
       "desktop.aiWindow.usage.cardCostBasis": "At API prices",
       "desktop.aiWindow.usage.cardReasoningSub": "{rate} of output",
+      "desktop.aiWindow.usage.cardRequestsSubCancelled": "{failed} failed · {cancelled} cancelled · {rate} OK",
       "desktop.aiWindow.usage.cardUnpriced": "{count} requests have no price",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 request has no price",
       "desktop.aiWindow.usage.columnShare": "Share",
@@ -462,9 +563,18 @@
       "desktop.aiWindow.usage.heatTipNone": "{date} · No requests",
       "desktop.aiWindow.usage.heatTitle": "Activity",
       "desktop.aiWindow.usage.hoursBack": "Last Hours",
+      "desktop.aiWindow.usage.perSessionMax": "Max",
+      "desktop.aiWindow.usage.perSessionMean": "Mean",
+      "desktop.aiWindow.usage.perSessionMedian": "Median",
+      "desktop.aiWindow.usage.perSessionP90": "P90",
+      "desktop.aiWindow.usage.perSessionP99": "P99",
+      "desktop.aiWindow.usage.perSessionTip": "How the sessions of the requests shown compare: the mean, median, 90th and 99th percentiles and the largest of each session's requests, tokens, cost and duration. A session counts only its requests in the period, and its duration runs from the start of its first request to the end of its last. Cost covers only the sessions with a priced request.",
+      "desktop.aiWindow.usage.perSessionTitle": "Per session",
       "desktop.aiWindow.usage.periodHours": "Last N Hours",
       "desktop.aiWindow.usage.pickHint": "Click to narrow to this one. Click again to cancel.",
-      "desktop.aiWindow.usage.projectsTip": "Folders ranked by tokens. A click narrows the page to the requests that ran in a folder by searching for its path, so folders whose path starts with it are included too. Click again to cancel.",
+      "desktop.aiWindow.usage.projectChip": "Folder: {folder}",
+      "desktop.aiWindow.usage.projectClear": "Show every folder",
+      "desktop.aiWindow.usage.projectsTip": "Folders ranked by tokens. Click one to narrow the page to the requests that ran in it; folders inside it are not included. Click again to cancel.",
       "desktop.aiWindow.usage.projectsTitle": "Projects",
       "desktop.aiWindow.usage.quotaGroupAgent": "By agent",
       "desktop.aiWindow.usage.quotaGroupWindow": "By window",
@@ -481,6 +591,8 @@
       "desktop.aiWindow.usage.timePlaceholder": "Time",
       "desktop.aiWindow.usage.tokensCount": "{count} tokens",
       "desktop.aiWindow.usage.tokensCountOne": "1 token",
+      "desktop.aiWindow.usage.toolUses": "Tool calls",
+      "desktop.aiWindow.usage.toolUsesSub": "Asked for by the responses",
       "desktop.aiWindow.usage.topSessionsRowTip": "Show it on the Sessions page",
       "desktop.aiWindow.usage.topSessionsTip": "Sessions ranked by cost; the ones with no price follow, ranked by tokens. Click one to show it on the Sessions page.",
       "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions"
@@ -493,8 +605,10 @@
       "desktop.aiWindow.usage.basisWithoutCache": "不含缓存",
       "desktop.aiWindow.usage.breakdownCards": "卡片",
       "desktop.aiWindow.usage.breakdownTable": "表格",
+      "desktop.aiWindow.usage.cancelled": "已取消",
       "desktop.aiWindow.usage.cardCostBasis": "按 API 价格估算",
       "desktop.aiWindow.usage.cardReasoningSub": "占输出的 {rate}",
+      "desktop.aiWindow.usage.cardRequestsSubCancelled": "失败 {failed} · 取消 {cancelled} · 成功率 {rate}",
       "desktop.aiWindow.usage.cardUnpriced": "{count} 个请求没有价格",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 个请求没有价格",
       "desktop.aiWindow.usage.columnShare": "占比",
@@ -521,9 +635,18 @@
       "desktop.aiWindow.usage.heatTipNone": "{date} · 没有请求",
       "desktop.aiWindow.usage.heatTitle": "活跃度",
       "desktop.aiWindow.usage.hoursBack": "最近小时数",
+      "desktop.aiWindow.usage.perSessionMax": "最大",
+      "desktop.aiWindow.usage.perSessionMean": "平均",
+      "desktop.aiWindow.usage.perSessionMedian": "中位数",
+      "desktop.aiWindow.usage.perSessionP90": "P90",
+      "desktop.aiWindow.usage.perSessionP99": "P99",
+      "desktop.aiWindow.usage.perSessionTip": "比较当前请求所属的各个会话：每个会话的请求数、Token、费用和时长的平均值、中位数、90 和 99 百分位数以及最大值。会话只计入它在这段时间内的请求，时长从第一个请求开始算到最后一个请求结束。费用只统计有价格请求的会话。",
+      "desktop.aiWindow.usage.perSessionTitle": "单个会话",
       "desktop.aiWindow.usage.periodHours": "近 N 小时",
       "desktop.aiWindow.usage.pickHint": "点击只看这一项，再点一次取消。",
-      "desktop.aiWindow.usage.projectsTip": "按 Token 用量排名的目录。点击后页面通过搜索该目录的路径来只看在其中发出的请求，所以路径以它开头的其他目录也会包含在内。再点一次取消。",
+      "desktop.aiWindow.usage.projectChip": "目录：{folder}",
+      "desktop.aiWindow.usage.projectClear": "显示所有目录",
+      "desktop.aiWindow.usage.projectsTip": "按 Token 用量排名的目录。点击后页面只看在该目录中发出的请求，不包括它的子目录。再点一次取消。",
       "desktop.aiWindow.usage.projectsTitle": "项目",
       "desktop.aiWindow.usage.quotaGroupAgent": "按 Agent",
       "desktop.aiWindow.usage.quotaGroupWindow": "按窗口",
@@ -540,6 +663,8 @@
       "desktop.aiWindow.usage.timePlaceholder": "时间",
       "desktop.aiWindow.usage.tokensCount": "{count} Token",
       "desktop.aiWindow.usage.tokensCountOne": "1 Token",
+      "desktop.aiWindow.usage.toolUses": "工具调用",
+      "desktop.aiWindow.usage.toolUsesSub": "模型回复中发起的工具调用",
       "desktop.aiWindow.usage.topSessionsRowTip": "在会话页中显示",
       "desktop.aiWindow.usage.topSessionsTip": "会话按费用从高到低排名，没有价格的会话排在后面，按 Token 排名。点击后在会话页中显示该会话。",
       "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话"

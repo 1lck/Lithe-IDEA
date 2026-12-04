@@ -444,6 +444,7 @@ func (w *window) filterBar(c ui.C) {
 				c.After(w.model.clearFilters)
 			}
 		}
+		w.projectChip(c.Part("project"))
 		w.focusChip(c.Part("focus"))
 	})
 }
