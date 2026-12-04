@@ -470,6 +470,20 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.error.providers.unknownEffort",
+      "description": "Error: the agent does not offer the reasoning effort",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.providers.unknownModel",
+      "description": "Error: the agent plugin does not list the model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.error.providers.unknownProfile",
       "description": "Error: the profile does not exist",
       "platforms": [
@@ -479,6 +493,20 @@
     {
       "id": "desktop.aiWindow.error.providers.unknownProvider",
       "description": "Error: the provider does not exist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.providers.unknownSpeed",
+      "description": "Error: the agent does not offer the speed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.providers.unsupportedCombination",
+      "description": "Error: the model does not take the reasoning effort or the speed that would be set with it",
       "platforms": [
         "desktop"
       ]
@@ -4448,8 +4476,12 @@
       "desktop.aiWindow.error.providers.providerExists": "A provider with this ID already exists.",
       "desktop.aiWindow.error.providers.readFailed": "The agent configuration could not be read.",
       "desktop.aiWindow.error.providers.restoreFailed": "The original configuration could not be restored.",
+      "desktop.aiWindow.error.providers.unknownEffort": "The agent does not offer this reasoning effort.",
+      "desktop.aiWindow.error.providers.unknownModel": "The agent plugin does not list this model.",
       "desktop.aiWindow.error.providers.unknownProfile": "The profile does not exist.",
       "desktop.aiWindow.error.providers.unknownProvider": "The provider does not exist.",
+      "desktop.aiWindow.error.providers.unknownSpeed": "The agent does not offer this speed.",
+      "desktop.aiWindow.error.providers.unsupportedCombination": "The model does not support this reasoning effort or speed. Choose one it supports.",
       "desktop.aiWindow.error.providers.unsupportedOperation": "The agent plugin does not support this change.",
       "desktop.aiWindow.error.revisionChanged": "The library changed after it was read. Save again once it reloads.",
       "desktop.aiWindow.error.setExists": "The library already has an instruction set with this ID. Try again.",
@@ -5021,8 +5053,12 @@
       "desktop.aiWindow.error.providers.providerExists": "已有同一 ID 的供应商。",
       "desktop.aiWindow.error.providers.readFailed": "无法读取 Agent 的配置。",
       "desktop.aiWindow.error.providers.restoreFailed": "无法恢复原配置。",
+      "desktop.aiWindow.error.providers.unknownEffort": "这个 Agent 没有这档推理强度。",
+      "desktop.aiWindow.error.providers.unknownModel": "Agent 插件没有列出这个模型。",
       "desktop.aiWindow.error.providers.unknownProfile": "没有这个配置档。",
       "desktop.aiWindow.error.providers.unknownProvider": "没有这个供应商。",
+      "desktop.aiWindow.error.providers.unknownSpeed": "这个 Agent 没有这档速度。",
+      "desktop.aiWindow.error.providers.unsupportedCombination": "这个模型不支持所选的推理强度或速度。请换成它支持的值。",
       "desktop.aiWindow.error.providers.unsupportedOperation": "Agent 插件不支持这项修改。",
       "desktop.aiWindow.error.revisionChanged": "读取后资源库已被修改，重新载入后请再次保存。",
       "desktop.aiWindow.error.setExists": "资源库里已有这个编号的指令集，请再试一次。",

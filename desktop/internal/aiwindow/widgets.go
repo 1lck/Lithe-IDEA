@@ -391,6 +391,14 @@ func (w *window) failureText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.noEnabledState")
 	case "agentProviders.unknownProfile":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownProfile")
+	case "agentProviders.unknownModel":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownModel")
+	case "agentProviders.unknownEffort":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownEffort")
+	case "agentProviders.unknownSpeed":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unknownSpeed")
+	case "agentProviders.unsupportedCombination":
+		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.unsupportedCombination")
 	case "agentProviders.readFailed":
 		return i18n.Shared(w.lang, "desktop.aiWindow.error.providers.readFailed")
 	case "agentProviders.invalidSnapshot":

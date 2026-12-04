@@ -39,6 +39,9 @@ func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 		if ok {
 			w.detailValues(c.Part("values"), owner)
 		}
+		if ok && modelListed(owner) {
+			w.detailModels(c.Part("models"), agent, owner)
+		}
 		w.detailLine(c.Part("allowed"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.permissions"), func() { w.agentTags(c, agent) })
 		if lib := m.libraryAgentOf(agent.Key); lib != nil && lib.MayConfigure && lib.ReadError == "" {
 			servers, skills, hooks := libraryCounts(m.library.view, agent.Key)
@@ -87,8 +90,8 @@ func (w *window) detailText(c ui.C, value string) {
 	ui.Wrap(c, value).FontSize(12).Color(w.pal.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 }
 
-// detailValues are the model, the provider and the profile the CLI uses, each with where it comes
-// from: the file, the profile, the CLI's default or the environment variable.
+// detailValues are the model, its effort and speed, the provider and the profile the CLI uses, each
+// with where it comes from: the file, the profile, the CLI's default or the environment variable.
 func (w *window) detailValues(c ui.C, owner agents.ProvidersAgent) {
 	p := &w.pal
 	for _, spec := range agentFieldSpecs(owner) {

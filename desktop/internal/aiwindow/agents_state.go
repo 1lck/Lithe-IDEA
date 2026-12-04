@@ -19,8 +19,13 @@ type agentsUI struct {
 	// fields are the model fields of the rows, by fieldKey: what is typed and what it was last made
 	// equal to.
 	fields map[string]*agentField
-	// picking is the fieldKey of the provider or profile field whose menu is open.
+	// picking is the fieldKey of the model, effort, speed, provider or profile field whose menu is
+	// open.
 	picking string
+	// picker is the open model picker's search and list, made new each time it opens; models is the
+	// dialog that shows or hides an agent's models.
+	picker modelPicker
+	models modelsDialog
 	// unrolled says the hidden agents are listed under the list.
 	unrolled bool
 	// managing says the page is in the mode that hides or shows several agents at once, and

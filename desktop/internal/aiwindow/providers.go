@@ -69,11 +69,13 @@ type providerDialog struct {
 	problem string
 }
 
-// valueDialog sets the model, the provider or the profile an agent's CLI uses, by op.
+// valueDialog sets the model, its effort or speed, the provider or the profile an agent's CLI uses,
+// by op.
 type valueDialog struct {
 	open      bool
 	agent, op string
-	// value is the model typed, or the provider's ID or the profile's name chosen.
+	// value is the model typed or chosen, or the effort's or speed's ID, the provider's ID or the
+	// profile's name chosen.
 	value   string
 	problem string
 }
@@ -412,7 +414,9 @@ func (m *Model) openValue(agent, op string) {
 	m.providers.pick = d
 }
 
-// saveValue sets the model, the provider or the profile the value dialog holds.
+// saveValue sets the model, the effort, the speed, the provider or the profile the value dialog holds.
+// A new model is sent with the effort and speed it takes where the ones in use are not among them
+// (see carriedOptions).
 func (m *Model) saveValue() {
 	d := &m.providers.pick
 	value := strings.TrimSpace(d.value)
@@ -424,6 +428,19 @@ func (m *Model) saveValue() {
 			return
 		}
 		change.Model = value
+		if owner, ok := m.providers.providersAgent(d.agent); ok {
+			change.Effort, change.Speed = carriedOptions(owner, value)
+		}
+	case agents.ProviderOpSetEffort, agents.ProviderOpSetSpeed:
+		if !isValueName(value) {
+			d.problem = "desktop.aiWindow.providers.problem.choose"
+			return
+		}
+		if d.op == agents.ProviderOpSetEffort {
+			change.Effort = value
+		} else {
+			change.Speed = value
+		}
 	case agents.ProviderOpSetCurrent:
 		if !isProviderID(value) {
 			d.problem = "desktop.aiWindow.providers.problem.choose"

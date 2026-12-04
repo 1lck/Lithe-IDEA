@@ -308,7 +308,8 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "usage-sessions", page: PageUsage, captured: true, setUp: func(m *Model) { m.showUsageTab(usageSessions) }},
 	}
-	return append(scenarios, instructionScenes()...)
+	scenarios = append(scenarios, instructionScenes()...)
+	return append(scenarios, modelScenes()...)
 }
 
 // withBackups has Core keep a backup of both agents' configurations, Beta's changed again since.
