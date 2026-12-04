@@ -52,6 +52,8 @@ type terminal struct {
 	view  *termview.View
 	// find is the terminal's Find bar (terminal_find.go).
 	find terminalFind
+	// refocusGrid returns focus to the grid on its first frame after Find closes.
+	refocusGrid bool
 	// title replaces "Local (n)" on the tab; a plugin terminal sets it.
 	title string
 	// host is the connection's name when the terminal runs on a remote workspace's host, and

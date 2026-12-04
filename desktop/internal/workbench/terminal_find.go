@@ -77,6 +77,14 @@ func (a *App) focusedTerminalTab(id gfx.ID) *terminal {
 	return nil
 }
 
+// findSelection snapshots the selection before a deferred command changes focus.
+func (t *terminal) findSelection() string {
+	if !t.find.open && t.view.HasSelection() {
+		return t.view.SelectionText()
+	}
+	return ""
+}
+
 // terminalFindShortcut opens the Find bar of the focused terminal on its chord.
 func (a *App) terminalFindShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if !termview.IsFindChord(event) {
@@ -86,11 +94,7 @@ func (a *App) terminalFindShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if t == nil {
 		return gfx.EventResult{}
 	}
-	selection := ""
-	if !t.find.open && t.view.HasSelection() {
-		selection = t.view.SelectionText()
-	}
-	t.find.show(selection)
+	t.find.show(t.findSelection())
 	a.performed("terminal.find.open", surfaceShortcut)
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
@@ -144,6 +148,7 @@ func (a *App) closeTerminalFind(t *terminal) {
 	t.view.FindClear()
 	t.find = terminalFind{}
 	a.focusTerminal(t.id)
+	t.refocusGrid = true
 }
 
 // openTerminalLink opens a link clicked in a terminal: a web address in the system

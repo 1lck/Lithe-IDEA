@@ -6,6 +6,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -400,17 +401,31 @@ func (a *App) terminalView(c ui.C, t *terminal) {
 	if t.find.open {
 		ui.Column(c.Part(name + "-find")).Fill().Children(func() {
 			a.terminalFindBar(c, t)
-			box := ui.Control(c.Part(name), a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
-			box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
-			ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
-			a.terminalMenu(c, box, t)
+			a.terminalGrid(c, name, t)
 		})
 		return
 	}
+	a.terminalGrid(c, name, t)
+}
+
+// terminalGrid owns terminal input in either layout. A focused grid's Find chord
+// takes precedence over a page-wide binding such as Find in Files.
+func (a *App) terminalGrid(c ui.C, name string, t *terminal) {
 	box := ui.Control(c.Part(name), a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
+	if t.refocusGrid {
+		box.RequestFocus()
+		t.refocusGrid = false
+	}
 	// A project tree row dropped on the terminal pastes its path (terminal_drop.go).
 	box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
 	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
+	if box.Shortcut(termview.ChordModifiers(), "f") {
+		selection := t.findSelection()
+		c.After(func() {
+			t.find.show(selection)
+			a.performed("terminal.find.open", surfaceShortcut)
+		})
+	}
 	a.terminalMenu(c, box, t)
 }
 
