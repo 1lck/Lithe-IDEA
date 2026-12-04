@@ -57,6 +57,12 @@
 
 - 折行行数表改为 `wrapIndex`（`desktop/internal/editorview/wrap_index.go`）：每 128 行一块，块上建一棵同时累计行数和屏幕行数的树状数组。
   单块内的编辑是 O(log 块数)，跨块或写满一块时重切并重建树，代价是块数。
+- 屏幕行数按帧分摊计数（`wrap.go` 的 `settleRows`）：打开折行文档、改变宽度时不再一次读完全部行。每一帧先算视口内的块，
+  再算固定数量的其余块（`wrapSettleLines` 8192 行或 `wrapSettleBytes` 256 KiB，先到为准），还有剩余就再请求一帧。
+  没算过的行暂按一屏幕行计，只影响滚动条长度和滑块位置；视口顶部那一行在计数过程中保持不动。
+  不超过 `wrapWholeLines`（2048 行）的文档，以及带文档块（doc blocks）的文档仍一次算完，因为后者的位置取决于它上方全部行。
+- 折叠隐藏的行用有序区间（`foldSpan`）表示，查询是二分查找。开合折叠只把新旧区间涉及的块标为待重算；
+  不折行时全部折叠打开后仍保留行索引，下次关折叠不用为全部行重建，编辑时才丢弃。
 - 整篇行宽扫描（`widestOf`）按行区间并行。
 - 超长行只分词行首 20,000 字节，其余默认色，行尾状态不向后传递；为取得起始状态而回放前面的行时跳过超长行。
 
@@ -76,7 +82,7 @@
 ### 内存映射或按需分页读文件
 
 最有吸引力的地方是打开几乎不花时间，内存占用也小。没有采用，因为文件被别的程序改写或截断时，映射内容会在编辑中途变化，
-“磁盘与上次读到的内容比较”这条保存保护就失去了依据；Windows 上映射还会锁住文件。实测流式读入 1 GiB 约 2 秒，可以接受。
+“磁盘与上次读到的内容比较”这条保存保护就失去了依据；Windows 上映射还会锁住文件。实测流式读入 1 GiB 约 3–4 秒，可以接受。
 
 ### 把 Core 的整文件上限调到 GB 级
 
@@ -92,9 +98,52 @@
 
 ## 后果
 
-- 1 GiB 文件（Apple M4）：打开 1.7–2.0 秒，按键 34 µs，与磁盘比较约 90 ms，保存 0.9–2.0 秒且只额外分配 3 MiB。
-- 折行文档按键：10 MiB 从 379 µs 降到 32 µs，不再随行数增长。
-- 512 MiB、5280 万行的 Markdown 扫描切点 1.1 秒，在后台；取窗口 26 µs。编辑后的预览要等这次扫描完成才更新。
+### 1 GiB 实测（Apple M4、10 核、24 GB，2026-12-04）
+
+磁盘上的真实文件，`BenchmarkLargeDocument`（`desktop/internal/workbench/large_documents_bench_test.go`）：
+
+| 操作 | 耗时 | 额外分配 |
+| --- | --- | --- |
+| 流式读入 rope | 2.9–4.3 s | 常驻约 1.12 GB，比文本多约 4.5% |
+| 与磁盘内容比对（保存前、外部修改检测） | 99–147 ms | 1 MiB |
+| 保存 | 1.0–1.6 s | 3 MiB |
+| Markdown 切点扫描（后台，每个版本一次） | 0.65–0.82 s | 6 MiB |
+| 取 Markdown 窗口 | 30–40 µs | — |
+
+内存中的 1 GiB 文档（约 2000 万行），`scripts/desktop/perf/editor-bench.sh` 的编辑器基准：
+
+| 操作 | 耗时 |
+| --- | --- |
+| 按键 | 49–58 µs |
+| 回车 | 35–48 µs |
+| 撤销、重做 | 57 µs |
+| 移动光标 | 44–49 µs |
+| 粘贴 | 1.3 ms |
+| 绘制一帧 | 49–64 µs |
+| 滚动一帧 | 52 µs，0 次分配 |
+| 折行时按键 | 30 µs（改前 36.3 ms） |
+| 改变折行宽度后的一帧 | 0.36 ms（改前 240 ms） |
+
+单帧最慢耗时，`BenchmarkEditorViewWorstFrame`（`desktop/internal/editorview/worst_frame_bench_test.go`）。
+120 Hz 屏幕一帧是 8.3 ms：
+
+| 场景 | 1 GiB 最慢帧 | 10 MiB 最慢帧 |
+| --- | --- | --- |
+| 折行文档的第一帧 | 1.8–2.1 ms | 1.0–1.2 ms |
+| 拖动窗口边缘，每帧换一次折行宽度 | 1.4 ms | 1.2 ms |
+| 折行文档拖滚动条到任意位置 | 1.0 ms | 0.9–1.1 ms |
+| 不折行拖滚动条到任意位置 | 0.07 ms | 0.07 ms |
+| 开合一个一千行的折叠 | 平均 40 µs，p99 60 µs；打开文档后第一次 1.9–2.3 ms（改前每次 5.7–8 ms） | 0.12–0.19 ms |
+
+复现：`LITHE_EDITOR_PERF_LARGE_BYTES=1073741824 ./scripts/desktop/desktop-go.sh test ./internal/workbench/ -run '^$' -bench LargeDocument`，
+最慢帧把包换成 `./internal/editorview/`、基准换成 `EditorViewWorstFrame`。1 GiB 规模不在默认基线里，需要约 4 GB 空闲内存。
+
+### 其他后果
+
+- 折行文档按键：10 MiB 从 379 µs 降到 31 µs，不再随行数增长。含大折叠的 10 MiB 文档绘制和滚动从 620 µs 降到 33–40 µs，且不再分配。
+- 折行文档刚打开或刚改宽度时，滚动条长度要过若干帧才稳定（1 GiB 约几秒），这期间视口内容和顶部行是准确的。
+- 超长行现在有颜色，所以含超长行的文档绘制从 1.3 µs 升到 4.5 µs、按键从 2.3 µs 升到 6.4 µs。
+- 编辑后的 Markdown 预览要等后台切点扫描完成才更新。
 - 大文档上没有查找、历史和语言功能。Core 的查找需要整篇载荷，分片查找要另行设计。
 - 大文档的阈值规则和 Markdown 切点扫描目前写在 Go 平台层，属于应进 Core 的可共享逻辑，迁移另行跟踪。
 - 重新评估的触发条件：Core 提供分片文档接口后，查找、编码转换和阈值判定应迁入 Core。
@@ -112,6 +161,7 @@
 - `desktop/internal/workbench/large_documents.go`、`documents.go`、`document_observation.go`
 - `desktop/internal/workbench/markdown_window.go`、`markdown_preview.go`、`markdown_web.go`
 - `desktop/internal/webpreview/assets/markdown.js`
-- `desktop/internal/editorview/wrap_index.go`、`wrap.go`、`view.go`
+- `desktop/internal/editorview/wrap_index.go`、`wrap.go`、`fold.go`、`paint.go`、`view.go`
+- `desktop/internal/editorview/worst_frame_bench_test.go`、`desktop/internal/workbench/large_documents_bench_test.go`
 - `desktop/internal/editor/syntax/highlighter.go`
 - `shared/platform-feature-matrix/features/editor-large-documents.json`、`markdown-rendering.json`

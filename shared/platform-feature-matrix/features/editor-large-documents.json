@@ -15,6 +15,9 @@
       "desktop/internal/workbench/large_documents_test.go",
       "desktop/internal/editorview/wrap_index.go",
       "desktop/internal/editorview/wrap_index_test.go",
+      "desktop/internal/editorview/wrap_settle_test.go",
+      "desktop/internal/editorview/worst_frame_bench_test.go",
+      "desktop/internal/workbench/large_documents_bench_test.go",
       "desktop/internal/editor/syntax/highlighter.go",
       "desktop/internal/editor/syntax/highlighter_test.go"
     ]
@@ -31,6 +34,9 @@
       "desktop/internal/workbench/large_documents_test.go",
       "desktop/internal/editorview/wrap_index.go",
       "desktop/internal/editorview/wrap_index_test.go",
+      "desktop/internal/editorview/wrap_settle_test.go",
+      "desktop/internal/editorview/worst_frame_bench_test.go",
+      "desktop/internal/workbench/large_documents_bench_test.go",
       "desktop/internal/editor/syntax/highlighter.go",
       "desktop/internal/editor/syntax/highlighter_test.go"
     ]
