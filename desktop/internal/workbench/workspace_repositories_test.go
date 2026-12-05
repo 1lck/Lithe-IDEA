@@ -610,6 +610,22 @@ func TestWorkspaceSharedRulesChangeAndSafeModeGuard(t *testing.T) {
 			p.nested.grouped
 	})
 
+	// Deleting or renaming the whole .lithe directory may report only ".lithe"; shared rules
+	// should still reload and clear stale manual exclusions.
+	if err := os.RemoveAll(sharedDir); err != nil {
+		t.Fatal(err)
+	}
+	removeSlot := &documentWatch{}
+	removeSlot.finish(&batchSearchWatch{names: []string{".lithe"}}, nil)
+	removeSlot.state()
+	replaceSearchWatchForTest(p, removeSlot)
+	h.app.drainProjectSearchWatch(p, removeSlot)
+	h.settleUntil("test/sub1 restored after .lithe directory removal event", func() bool {
+		return p.indexing.status.ExcludedDirectories["test"] == "" &&
+			slices.Equal(nestedRepoIDs(p), []string{"visible", "test/sub1"}) &&
+			p.nested.grouped
+	})
+
 	// Opening an untrusted workspace installs indexing without running Git repository discovery.
 	hSafe := newHarness(t, &gitKernel{Client: core.NewClient()})
 	hSafe.app.openProjectWithTrust(parent, false)

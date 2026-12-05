@@ -320,7 +320,7 @@ func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
 		if base == ".gitignore" || (runtime.GOOS == "windows" && strings.EqualFold(base, ".gitignore")) {
 			gitIgnoreChanged = true
 		}
-		if sharedPath != "" && (cleaned == sharedPath || (runtime.GOOS == "windows" && strings.EqualFold(cleaned, sharedPath))) {
+		if sharedPath != "" && sharedRulesPathMatches(sharedPath, cleaned) {
 			sharedChanged = true
 		}
 	}
@@ -335,6 +335,20 @@ func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
 	if sharedChanged {
 		a.reloadSharedDirectoryRules(p)
 	}
+}
+
+// sharedRulesPathMatches reports whether changed matches sharedPath or one of its ancestor
+// directories (such as ".lithe" when the whole folder is renamed or removed).
+func sharedRulesPathMatches(sharedPath, changed string) bool {
+	if changed == "" || changed == "." || changed == "/" {
+		return false
+	}
+	prefix := changed + "/"
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(changed, sharedPath) ||
+			(len(sharedPath) > len(prefix) && strings.EqualFold(sharedPath[:len(prefix)], prefix))
+	}
+	return changed == sharedPath || strings.HasPrefix(sharedPath, prefix)
 }
 
 // presentationSlack is how many answers for paths the tree no longer shows the presentation may

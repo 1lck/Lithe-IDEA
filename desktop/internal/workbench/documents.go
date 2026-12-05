@@ -911,7 +911,7 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			a.refreshGitGutter(p, d)
 			a.refreshInlineBlame(p, d)
 			a.reloadBuildForSavedFile(p, path)
-			if rel, relErr := filepath.Rel(p.root, path); relErr == nil && !strings.HasPrefix(rel, "..") {
+			if rel, relErr := filepath.Rel(p.root, path); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				a.refreshIndexingForChangedFiles(p, []string{filepath.ToSlash(rel)})
 			}
 			if d.view.IsComposing() && d.dirty() && len(d.saveWaiters) > 0 {
