@@ -162,6 +162,9 @@ func TestProviderDialogEditsTheRequestHeaders(t *testing.T) {
 			[]agents.HeaderInput{{Name: "X-Team"}, {Name: "X-Region"}, {Name: "X-New", Value: "typed-new"}}},
 		// The name of a held header in another case still keeps its value.
 		{"a name in another case", func() { d.headers[0].name = "x-team"; d.headers = d.headers[:1] }, []agents.HeaderInput{{Name: "x-team"}}},
+		// Core's header names take dots, as its provider IDs do.
+		{"a name with dots", func() { d.headers = append(d.headers[:0], variableDraft{name: "X-Org.Id", value: "typed-org"}) },
+			[]agents.HeaderInput{{Name: "X-Org.Id", Value: "typed-org"}}},
 	} {
 		m.openProvider(alphaKey, "test-provider")
 		test.change()
@@ -184,6 +187,8 @@ func TestProviderDialogEditsTheRequestHeaders(t *testing.T) {
 		name, value, problem string
 	}{
 		{"bad name", "v", "desktop.aiWindow.providers.problem.headerName"},
+		{"X:Colon", "v", "desktop.aiWindow.providers.problem.headerName"},
+		{strings.Repeat("h", 129), "v", "desktop.aiWindow.providers.problem.headerName"},
 		{"", "v", "desktop.aiWindow.providers.problem.headerName"},
 		{"Host", "v", "desktop.aiWindow.providers.problem.headerName"},
 		{"content-length", "v", "desktop.aiWindow.providers.problem.headerName"},
