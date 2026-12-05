@@ -66,6 +66,7 @@ type usageFeature uint8
 const (
 	featureRefresh usageFeature = iota
 	featureAlerts
+	featurePrices
 )
 
 // supports says the agent's plugin implements the feature.
@@ -75,6 +76,8 @@ func (a Agent) supports(feature usageFeature) bool {
 		return a.Usage.RateLimits
 	case featureAlerts:
 		return a.Usage.RateLimitAlerts
+	case featurePrices:
+		return a.Usage.CustomPrices
 	}
 	return false
 }
@@ -82,8 +85,11 @@ func (a Agent) supports(feature usageFeature) bool {
 // unsupported tells the user the agent's plugin does not implement the feature.
 func (m *Model) unsupported(key string, feature usageFeature) {
 	name := i18n.Shared(m.lang(), "desktop.aiWindow.usage.featureRefresh")
-	if feature == featureAlerts {
+	switch feature {
+	case featureAlerts:
 		name = i18n.Shared(m.lang(), "desktop.aiWindow.usage.featureAlerts")
+	case featurePrices:
+		name = i18n.Shared(m.lang(), "desktop.aiWindow.usage.featurePrices")
 	}
 	m.toaster.Show(i18n.SharedFormat(m.lang(), "desktop.aiWindow.usage.notSupported", map[string]string{
 		"agent": m.agentName(key), "feature": name,

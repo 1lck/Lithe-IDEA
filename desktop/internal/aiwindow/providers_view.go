@@ -559,7 +559,7 @@ func (w *window) providerUsage(c ui.C, usage providerUsage, used bool) {
 func (w *window) usageLine(summary agents.Summary) string {
 	parts := []string{w.requestsText(summary.Calls), w.tokensText(sums(summary.Tokens).total())}
 	if summary.Cost != nil && summary.Cost.PricedCalls > 0 {
-		parts = append(parts, usd(summary.Cost.USD))
+		parts = append(parts, w.money(summary.Cost.USD))
 	}
 	parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.lastUsed",
 		map[string]string{"time": w.relativeTime(summary.LastStartedAt)}))
@@ -612,7 +612,7 @@ func (w *window) figures(c ui.C, calls, tokens uint64, cost float64, priced bool
 	cell(w.tokensText(tokens), 96, p.fg2)
 	price := "—"
 	if priced {
-		price = usd(cost)
+		price = w.money(cost)
 	}
 	cell(price, 72, p.fg2)
 	cell(w.relativeTime(last), 116, p.muted)
