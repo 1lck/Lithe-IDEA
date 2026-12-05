@@ -2,7 +2,7 @@
 
 状态：提议中
 
-> 依赖 Core PR [Lithe-IDEA/Lithe-core-rust#269](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/269)（三方法设计）。Core 合入并升级 `PINNED_CORE_REVISION` 后，本笔记再移入 `implemented/` 并标为已实现；当前旧 pin 的 Core 不转发这些方法，handler 实际不会被触发。
+> 依赖 Core PR [Lithe-IDEA/Lithe-core-rust#269](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/269)（三方法设计）。Core #269 已合入，桌面端 0.8.27 的发布准备把 `PINNED_CORE_REVISION` 升到包含它的 Core main `ea8bf0d7`，Core 从此转发这三个方法。验收标准里“合成插件后端经 Core 路由端到端通过”还没有测试覆盖（现有测试直接调用 handler），补上之后本笔记再移入 `implemented/` 并标为已实现。
 
 ## 先说结论
 
@@ -38,7 +38,7 @@
 
 ## 风险
 
-- 旧 pin 的 Core 不转发三方法，handler 永不触发；单测不经过 Core 路由故不受影响，但端到端必须等 pin 升级。
+- `ea8bf0d7` 之前的 Core 不转发三方法，handler 永不触发；固定版本已升到 `ea8bf0d7`，但单测不经过 Core 路由，经 Core 路由的端到端测试仍待补。
 - `setCapacity` 同时写 settings 与 recent 两个文件，两条发布独立；窗口重载顺序不影响最终一致（recent  watcher 与 settings watcher 各自刷新）。
 
 ## 适用范围
