@@ -20,16 +20,8 @@ func (w *window) providersToolbar(c ui.C) {
 // providersSearch is the field whose text narrows the providers the page lists, with a button that
 // clears it. It filters what the page read; it asks Core for nothing.
 func (w *window) providersSearch(c ui.C) {
-	p := &w.pal
-	query := &w.model.providers.query
-	label := i18n.Shared(w.lang, "desktop.aiWindow.providers.search")
-	ui.Row(c.Part("field")).Grow(1).Basis(0).MinWidth(filterSearchMin).MaxWidth(filterSearchMax+60).Height(28).PadX(8).Gap(6).
-		Radius(7).Background(p.card).Border(1, p.line).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
-		ui.TextFieldBase(c.Part("text"), query, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
-		if *query != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
-			c.After(func() { *query = "" })
-		}
+	w.searchBox(c, &w.model.providers.query, searchBoxSpec{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.providers.search"), minWidth: filterSearchMin, maxWidth: filterSearchMax + 60,
 	})
 }
 

@@ -36,6 +36,8 @@ type treeNode struct {
 	// chain above it makes less than depth (filetree_compact.go).
 	head  *treeNode
 	level int
+	// row is where the node is in the tree's rows, and -1 for a node that is no row.
+	row int
 }
 
 // fileTree is the state of the Project tool window's tree of the project folder. The zero
@@ -86,6 +88,8 @@ type fileTree struct {
 	focusNode *treeNode
 	// wake asks for a paint.
 	wake func()
+	// loaded is how many nodes the tree had when its rows were last laid out.
+	loaded int
 	// measureDirty says the rows or their weights changed since the width of the widest row
 	// was measured, and measureFont is the font size it was measured with.
 	measureDirty bool
@@ -164,15 +168,18 @@ func (t *fileTree) forgetNode(n *treeNode) {
 }
 
 // replaceChildren keeps the identities and loaded descendants of entries that still exist.
-// The rows are laid out again after it, which moves a selection whose node went away.
+// When the listing changed what the tree holds, the rows are laid out again after it, which
+// moves a selection whose node went away. A folder that is listed again as it was, as when it
+// is opened a second time, keeps its rows.
 func (p *project) replaceChildren(parent *treeNode, entries []core.WorkspaceNode) {
 	t := &p.tree
+	changed := len(entries) != len(parent.children)
 	old := make(map[string]*treeNode, len(parent.children))
 	for _, child := range parent.children {
 		old[child.path] = child
 	}
 	children := make([]*treeNode, 0, len(entries))
-	for _, entry := range entries {
+	for i, entry := range entries {
 		child := old[entry.Path]
 		delete(old, entry.Path)
 		if child == nil || child.dir != entry.IsDirectory {
@@ -180,9 +187,12 @@ func (p *project) replaceChildren(parent *treeNode, entries []core.WorkspaceNode
 				t.forgetNode(child)
 			}
 			child = t.node(entry, parent.depth+1)
+			changed = true
 		} else {
+			changed = changed || child.name != entry.Name || parent.children[i] != child
 			child.name = entry.Name
 			if entry.Leaf {
+				changed = changed || !child.empty || !child.listed || len(child.children) > 0
 				child.empty = true
 				child.listed = true
 				for _, descendant := range child.children {
@@ -192,6 +202,7 @@ func (p *project) replaceChildren(parent *treeNode, entries []core.WorkspaceNode
 			} else if child.empty && !child.expanded && !t.recursiveWatch && t.watches[child.path] == nil && !p.remoteWatching() {
 				// A collapsed directory without a watch may have changed since its last read.
 				child.empty, child.listed = false, false
+				changed = true
 			}
 		}
 		if t.byPath != nil {
@@ -201,9 +212,12 @@ func (p *project) replaceChildren(parent *treeNode, entries []core.WorkspaceNode
 	}
 	for _, removed := range old {
 		t.forgetNode(removed)
+		changed = true
 	}
 	parent.children = children
-	t.rowsDirty = true
+	if changed {
+		t.rowsDirty = true
+	}
 }
 
 // listTree asks the kernel for the children of the folders at paths, away from the window
@@ -319,7 +333,11 @@ func (a *App) pumpTreeListings(p *project) {
 						// A deferred probe found no rows to open. Another folder can use its slot.
 						delete(t.expandSeen, n.id)
 					}
-					n.listed, n.empty = true, len(n.children) == 0
+					if empty := len(n.children) == 0; !n.listed || n.empty != empty {
+						// The folder is listed for the first time, or shows a chevron it did
+						// not or the other way round.
+						n.listed, n.empty, t.rowsDirty = true, empty, true
+					}
 					if n == t.root {
 						t.failed = ""
 						rootRead, rootListed = true, true

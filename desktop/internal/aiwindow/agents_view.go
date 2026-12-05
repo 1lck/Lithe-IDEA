@@ -74,7 +74,8 @@ func (w *window) agentsPage(c ui.C) {
 	for _, summary := range s.summaries {
 		stats[summary.Key.Agent] = summary
 	}
-	cols := m.agentColumns(listed)
+	// A page too narrow for every field moves the profile, the speed and the effort into the details.
+	cols := m.agentColumns(listed).fit(w.pageWidth(c))
 	if !u.managing && m.cliToolbarShown(shown) {
 		w.cliToolbar(c.Part("versions"))
 	}
@@ -183,7 +184,7 @@ func (w *window) agentTitle(agent Agent) string {
 // opens the details: the icon, the name, and under it whether the agent may run and the CLI version.
 // Beside it are the button that opens the details too, the fields that set the model, the provider
 // and the profile, and the button that updates the CLI; each starts at the same place in every row.
-// The details come under the row.
+// The details come under the row, and hold the fields a narrow page has no room for in the row.
 func (w *window) agentRow(c ui.C, agent Agent, cols agentColumns, summary agents.Summary, used bool) {
 	m := w.model
 	u := &m.agentsUI
@@ -213,7 +214,7 @@ func (w *window) agentRow(c ui.C, agent Agent, cols agentColumns, summary agents
 		})
 		w.agentMenu(c.Part("menu"), row, agent, actions)
 		if opened {
-			w.agentDetail(c.Part("detail"), agent, owner, reported, actions, summary, used)
+			w.agentDetail(c.Part("detail"), agent, owner, reported, actions, summary, used, cols.folded)
 		}
 	})
 }

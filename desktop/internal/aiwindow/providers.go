@@ -52,14 +52,18 @@ type providersModel struct {
 	// is not on the page now (a fold closed over it, a search that left it out) is kept here and
 	// never counts, see tickedProviders.
 	ticked map[providerRef]bool
+	// testing holds the connection tests still running that the user started from a provider's
+	// row, by testItem.
+	testing map[string]bool
 
 	edit providerDialog
 	pick valueDialog
 }
 
 // providerDialog adds a provider to an agent or edits one. The key the user types lives here and
-// in the one change that sends it, nowhere else: it is dropped once the dialog is saved or closed,
-// and an edit never shows the key already set, only that there is one.
+// in the one change or probe that sends it, nowhere else: it is dropped once the dialog is saved
+// or closed, and an edit never shows the key already set, only that there is one. The values of
+// the request headers are kept the same way.
 type providerDialog struct {
 	open  bool
 	agent string
@@ -78,6 +82,20 @@ type providerDialog struct {
 	enabled *bool
 	// problem is the i18n key of what keeps the provider from being saved.
 	problem string
+	// choosing says the dialog of a new provider shows the presets the agent's plugin lists, to
+	// start from; preset is the ID of the one the fields were filled from.
+	choosing bool
+	preset   string
+	// editsHeaders says the agent's plugin saves a provider's request headers. headers are the
+	// ones the dialog edits, a value only where the user typed one; held are those the provider
+	// had when the dialog opened, by lower-case name, and optional the names a preset offered,
+	// which are not saved without a value.
+	editsHeaders bool
+	headers      []variableDraft
+	held         map[string]heldHeader
+	optional     map[string]bool
+	// probe is the latest list of models or connection test the user asked for.
+	probe providerProbe
 }
 
 // valueDialog sets the model, its effort or speed, the provider or the profile an agent's CLI uses,
@@ -350,17 +368,26 @@ func restoreItem(agent string) string { return agent + "\x00restore" }
 // when id is empty.
 func (m *Model) openProvider(agent, id string) {
 	d := providerDialog{open: true, agent: agent}
+	// An answer of a probe of the dialog before this one finds a later number and is dropped.
+	d.probe.seq = m.providers.edit.probe.seq + 1
 	owner, ok := m.providers.providersAgent(agent)
 	d.keptByLithe = ok && owner.KeptByLithe()
+	// Lithe keeps no header values for a provider it saves.
+	d.editsHeaders = ok && owner.EditsHeaders && !d.keptByLithe
 	if ok && id != "" {
 		for _, provider := range owner.Providers {
 			if provider.ID == id {
 				d.editing, d.id, d.name = id, provider.ID, provider.Name
 				d.baseURL, d.protocol, d.keyVariable, d.enabled = provider.BaseURL, provider.Protocol, provider.KeyVariable, provider.Enabled
 				d.model, d.keySet = provider.Model, provider.KeySet
+				if d.editsHeaders {
+					d.readHeaders(provider)
+				}
 			}
 		}
 	}
+	// A new provider starts from the presets when the plugin lists any.
+	d.choosing = d.editing == "" && len(owner.Presets) > 0
 	m.providers.edit = d
 }
 
@@ -383,7 +410,7 @@ func (m *Model) saveProvider() {
 		return
 	}
 	d.open = false
-	d.forgetKey()
+	d.forget()
 	m.applyProvider(d.agent, providerItem(d.agent, change.Provider.ID), change)
 }
 
@@ -426,6 +453,17 @@ func (d *providerDialog) change() (agents.ProviderChange, string) {
 		return change, "desktop.aiWindow.providers.problem.key"
 	case input.KeyVariable != "" && !isVariableName(input.KeyVariable):
 		return change, "desktop.aiWindow.providers.problem.keyVariable"
+	}
+	if d.editsHeaders {
+		headers, changed, problem := d.headerInputs()
+		if problem != "" {
+			return change, problem
+		}
+		// A change without headers keeps them all, so an edit that left them alone sends none, and
+		// a new provider without any has none to send.
+		if changed && (d.editing != "" || len(headers) > 0) {
+			change.Headers = &headers
+		}
 	}
 	return change, ""
 }
