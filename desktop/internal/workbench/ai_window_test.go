@@ -364,6 +364,54 @@ func TestAgentLibraryLeavesInstalledPackageUnchanged(t *testing.T) {
 	}
 }
 
+// The usage settings and rate-limit history Core keeps for the AI management window live beside the
+// preferences, and the session record cache under the cache directory: configuring them and saving
+// a usage setting while the client runs from its installed package writes only there, and the
+// package keeps every byte.
+func TestAgentUsageDataLeavesInstalledPackageUnchanged(t *testing.T) {
+	if !installedpackagetest.Run(t) {
+		return
+	}
+	preferences, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := (&App{store: preferences}).agentRecordsConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installedpackagetest.Outside(t, config.CacheDirectory)
+	installedpackagetest.Outside(t, config.DataDirectory)
+	if filepath.Dir(config.DataDirectory) != preferences.Dir() {
+		t.Fatalf("usage data directory %q, want one beside the preferences in %q", config.DataDirectory, preferences.Dir())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client := core.NewClient()
+	if _, err := agents.NewClient(client).ConfigureRecords(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	// Core saves a usage setting only for the user's own action; US dollars need no rate.
+	ctx = core.WithOrigin(ctx, core.Origin{Operation: core.NewOperation(), Trigger: "aiWindow.agentUsage.setCurrency"})
+	if err := client.Execute(ctx, "agentUsage.setCurrency", map[string]any{"currency": nil}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(config.DataDirectory, "usage-settings.json")); err != nil {
+		t.Fatalf("the usage settings were not saved in the data directory: %v", err)
+	}
+	for _, directory := range []string{config.DataDirectory, config.CacheDirectory} {
+		if err := filepath.WalkDir(directory, func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			installedpackagetest.Outside(t, path)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // The window publishes which agents' plugins can read their sessions, so the Sessions page asks
 // for the consent of those not yet allowed, and does not ask for an agent that reads none.
 func TestAIWindowPublishesWhichAgentsReadTheirSessions(t *testing.T) {

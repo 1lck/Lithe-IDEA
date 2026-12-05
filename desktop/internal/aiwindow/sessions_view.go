@@ -463,18 +463,18 @@ func (w *window) sessionFigures(c ui.C, usage agents.Summary, known bool, layout
 		cost = cost.Width(sessionCostWidth)
 	}
 	cost.Children(func() {
-		if text, ok := sessionCost(usage, known); ok {
+		if text, ok := sessionCost(usage, known, w.model.pricing.money()); ok {
 			ui.Text(c, text).FontSize(12).Weight(gfx.WeightMedium).Color(p.green)
 		}
 	})
 }
 
 // sessionCost is the cost of a session's priced requests, false when it made none or has no sums.
-func sessionCost(usage agents.Summary, known bool) (string, bool) {
+func sessionCost(usage agents.Summary, known bool, currency money) (string, bool) {
 	if !known || usage.Cost == nil || usage.Cost.PricedCalls == 0 {
 		return "", false
 	}
-	return usd(usage.Cost.USD), true
+	return currency.text(usage.Cost.USD), true
 }
 
 // sessionLine is the line under a session's title: when it last ran, the agent, its models, its
@@ -576,7 +576,7 @@ func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usag
 		}
 		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), tokens)
 		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.calls"), w.callsLine(total.Calls, total.FailedCalls, ""))
-		if cost, ok := sessionCost(total, known); ok {
+		if cost, ok := sessionCost(total, known, w.model.pricing.money()); ok {
 			lineIn(i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), cost, p.green)
 		}
 	}

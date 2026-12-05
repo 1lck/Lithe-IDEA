@@ -18,6 +18,8 @@ type heatDay struct {
 	calls  uint64
 	cost   float64
 	priced bool
+	// messages is how many messages the sessions hold that day, when Core counted them.
+	messages uint64
 }
 
 // value is what the calendar colors the day by: its tokens, counted as the page counts them.
@@ -46,6 +48,8 @@ type heatModel struct {
 	// ask is what the shown answer, or the read still running, is for.
 	ask  heatAsk
 	days map[string]heatDay
+	// messages says the answer counts the messages of each day: the filter narrows by agent alone.
+	messages bool
 	// version changes with the answer, so the grid is laid out again.
 	version uint32
 }
@@ -72,15 +76,24 @@ func heatQuery(now time.Time, filter usageFilter) agents.StatsQuery {
 	from := localDayStart(heatStart(now), now.Location()).UnixMilli()
 	query := agents.StatsQuery{
 		GroupBy: "day", SplitBy: splitAgent.name(), SinceMs: from, UTCOffsetSeconds: utcOffset(now),
-		Detail: true, Overview: usageCalendar(from, 0, now),
+		Detail: true, Overview: usageCalendar(from, 0, now), Messages: filter.byAgentOnly(),
 	}
 	filter.applyStats(&query)
 	return query
 }
 
-// heatDays adds the series of a read up by day: each day of the series has a row for each agent.
-func heatDays(series []agents.Summary) map[string]heatDay {
+// heatDays adds the series of a read up by day, each day of the series having a row for each agent,
+// with the messages of each day.
+func heatDays(series []agents.Summary, messages []agents.MessageCount) map[string]heatDay {
 	days := make(map[string]heatDay, len(series))
+	for _, count := range messages {
+		if count.Key.Date == "" {
+			continue
+		}
+		day := days[count.Key.Date]
+		day.messages += count.Messages
+		days[count.Key.Date] = day
+	}
 	for _, row := range series {
 		if row.Key.Date == "" {
 			continue
@@ -139,7 +152,8 @@ func (m *Model) loadHeat() {
 		if err != nil {
 			return
 		}
-		h.days = heatDays(answer.Series)
+		h.days = heatDays(answer.Series, answer.Messages)
+		h.messages = query.Messages
 		h.version++
 	})
 }

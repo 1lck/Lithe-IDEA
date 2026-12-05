@@ -38,6 +38,7 @@ const (
 	menuProviders
 	menuInterval
 	menuLibraryAgent
+	menuCurrency
 )
 
 // usageControls is what the controls of the Usage page keep between two paints: the menu that is
@@ -560,16 +561,21 @@ func (w *window) intervalName(every time.Duration) string {
 	return i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalOff")
 }
 
-// usageHeaderTools are what the Usage page adds to the header: the cost of the period and the menu
-// of how often the page reads again by itself. They sit before the refresh button.
+// usageHeaderTools are what the Usage page adds to the header: the cost of the period, the menu of
+// the currency costs are shown in, the button of the models' prices and the menu of how often the
+// page reads again by itself. They sit before the refresh button.
 func (w *window) usageHeaderTools(c ui.C) {
 	u := &w.model.usage
 	p := &w.pal
 	if u.tab == usageOverview && u.overview.answered && u.overview.priced {
 		ui.Row(c.Part("cost")).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
 			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.totalCost")).FontSize(12).Color(p.muted)
-			ui.Text(c, usd(u.overview.cost)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.green)
+			ui.Text(c, w.money(u.overview.cost)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.green)
 		})
+	}
+	w.currencyMenu(c.Part("currency"))
+	if w.iconButton(c.Part("prices"), icons.Tag, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"), false) {
+		c.After(w.model.openPrices)
 	}
 	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalLabel")
 	if u.refreshEvery > 0 {

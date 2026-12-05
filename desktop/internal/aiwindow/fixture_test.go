@@ -31,7 +31,8 @@ func testAgents() []Agent {
 	return []Agent{
 		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
 			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true,
-			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true},
+			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true,
+			Usage: agents.UsageFeatures{RateLimits: true, RateLimitAlerts: true, CustomPrices: true}},
 		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
@@ -127,6 +128,14 @@ func testCalls() []agents.CallRow {
 			if session.Cwd != "" {
 				prompt := agents.ByteRange{Start: 4_000, End: 4_600}
 				row.Call.PromptRange, row.PromptPreview = &prompt, session.Title
+			}
+			// Core tells how full each request's context was: the prompt it sent and, for the model
+			// whose window the plugin listed, the share of that window.
+			prompt := input + cached + uint64(300+n*40)
+			row.Context = &agents.CallContext{Tokens: prompt}
+			if session.Model == "test-model-large" {
+				window, share := uint64(200_000), float64(prompt)/200_000
+				row.Context.Window, row.Context.Share = &window, &share
 			}
 			// The responses ask for a few tool calls, and one request was stopped before it finished.
 			uses := uint64(n%3 + i%2)
@@ -493,6 +502,11 @@ type fakeSource struct {
 	serversFake serversFake
 	// environmentFake is what Core keeps of the environment variables' values.
 	environmentFake environmentFake
+
+	// allowanceFake is what the plugins answer of the allowance now and the history Core kept of it.
+	allowanceFake allowanceFake
+	// pricingFake is what Core keeps of the currency, the exchange rates and the prices.
+	pricingFake pricingFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -525,6 +539,8 @@ func newFakeSource() *fakeSource {
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
 		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(), skillsFake: testSkills(), serversFake: newServersFake(),
 		environmentFake: testEnvironment(),
+
+		allowanceFake: newAllowanceFake(),
 	}
 }
 

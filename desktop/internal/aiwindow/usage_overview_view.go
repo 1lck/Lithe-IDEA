@@ -48,6 +48,8 @@ type overviewView struct {
 	clicks barClicks
 	// strip is the bars over the Requests tab's table.
 	strip stripView
+	// context is the context curve over the table of one session's requests.
+	context contextView
 	// heat is the activity calendar's squares laid out for the answer shown.
 	heat heatView
 }
@@ -62,6 +64,8 @@ type chartKey struct {
 	line   bool
 	// excludeCache says the tokens are counted without the cache's.
 	excludeCache bool
+	// money is the currency a cost is plotted in.
+	money money
 }
 
 // overviewTab sums the period: the agents' allowance, the cards of totals, the chart of how the
@@ -185,8 +189,18 @@ func (w *window) cacheCard(o *overviewModel) statCard {
 	return card
 }
 
-// statCardColumns is how many cards a row of the cards over the chart holds.
+// statCardColumns is the most cards a row of the cards over the chart holds.
 const statCardColumns = 4
+
+// statColumns is how many cards each row holds: as few rows as statCardColumns allows, with the
+// cards spread evenly over them, so nine cards make three rows of three rather than leave one alone.
+func statColumns(cards int) int {
+	if cards <= statCardColumns {
+		return statCardColumns
+	}
+	rows := (cards + statCardColumns - 1) / statCardColumns
+	return (cards + rows - 1) / rows
+}
 
 // tokensCard is the card of the tokens, counted as the page counts them: with the cache's, or
 // without, then the input is the part of the prompt that was not cached.
@@ -211,7 +225,7 @@ func (w *window) costCard(o *overviewModel) statCard {
 		sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.cardCostBasis"),
 	}
 	if o.priced {
-		card.value = usd(o.cost)
+		card.value = w.money(o.cost)
 	}
 	if o.unpriced > 0 {
 		card.sub, card.subWarn = w.unpricedLine(o.unpriced), true
@@ -297,9 +311,16 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 			sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUsesSub"),
 		})
 	}
+	if o.messagesOK {
+		cards = append(cards, statCard{
+			label: i18n.Shared(w.lang, "desktop.aiWindow.usage.messages"), value: count(o.messages),
+			sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.messagesSub"),
+		})
+	}
+	columns := statColumns(len(cards))
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		for start := 0; start < len(cards); start += statCardColumns {
-			row := cards[start:min(start+statCardColumns, len(cards))]
+		for start := 0; start < len(cards); start += columns {
+			row := cards[start:min(start+columns, len(cards))]
 			ui.Row(c.KeyInt(start)).FillWidth().Gap(8).Children(func() {
 				for i, card := range row {
 					ui.Column(c.KeyInt(start+i)).Grow(1).Basis(0).MinWidth(0).PadSides(11, 13, 11, 13).Gap(3).
@@ -320,7 +341,7 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 					})
 				}
 				// A row that is not full keeps the width of its cards.
-				for i := len(row); i < statCardColumns; i++ {
+				for i := len(row); i < columns; i++ {
 					ui.Row(c.KeyInt(start + i)).Grow(1).Basis(0).MinWidth(0)
 				}
 			})
@@ -445,10 +466,18 @@ func (v *overviewView) build(w *window, o *overviewModel, metric usageMetric, li
 			Color: w.groupColor(maxGroupColors),
 		})
 	}
+	// A cost is plotted in the currency the user chose, so the scale ticks at round amounts of it.
+	plot := func(s agents.Summary) float32 {
+		value := plottedOn(metric, s, excludeCache)
+		if metric == metricCost {
+			value = float32(v.key.money.of(float64(value)))
+		}
+		return value
+	}
 	for _, s := range o.slots {
 		v.x = append(v.x, s.x)
 		for i, group := range top {
-			v.values[i] = append(v.values[i], plottedOn(metric, s.groups[group.id], excludeCache))
+			v.values[i] = append(v.values[i], plot(s.groups[group.id]))
 		}
 		if len(rest) > 0 {
 			var merged agents.Summary
@@ -457,7 +486,7 @@ func (v *overviewView) build(w *window, o *overviewModel, metric usageMetric, li
 					addSummary(&merged, row)
 				}
 			}
-			v.values[len(top)] = append(v.values[len(top)], plottedOn(metric, merged, excludeCache))
+			v.values[len(top)] = append(v.values[len(top)], plot(merged))
 		}
 	}
 	v.setFormats(w, o, metric, scaleTop(v.values, metric.additive() && !line))
@@ -510,11 +539,16 @@ func (v *overviewView) setFormats(w *window, o *overviewModel, metric usageMetri
 	short := func(dst []byte, x float32) []byte { return append(dst, compact(uint64(max(x, 0)))...) }
 	switch metric {
 	case metricCost:
-		decimals := costDecimals(top)
-		v.yFormat = func(dst []byte, x float32) []byte {
-			return strconv.AppendFloat(append(dst, '$'), float64(max(x, 0)), 'f', decimals, 32)
+		// The series are in the currency already: build converted them.
+		code := v.key.money.code
+		decimals, sign := costDecimals(top), currencySign(code)
+		if wholeCurrency(code) {
+			decimals = max(decimals-2, 0)
 		}
-		v.valueFormat = func(dst []byte, x float32) []byte { return append(dst, usd(float64(max(x, 0)))...) }
+		v.yFormat = func(dst []byte, x float32) []byte {
+			return strconv.AppendFloat(append(dst, sign...), float64(max(x, 0)), 'f', decimals, 32)
+		}
+		v.valueFormat = func(dst []byte, x float32) []byte { return append(dst, moneyText(float64(max(x, 0)), code)...) }
 	case metricRequests:
 		v.yFormat, v.valueFormat = short, whole
 	case metricSpeed:
@@ -552,7 +586,7 @@ func (w *window) trendCard(c ui.C, o *overviewModel, wide bool) {
 	p := &w.pal
 	u := &w.model.usage
 	v := &w.overview
-	key := chartKey{answer: o.version, lang: w.lang, dark: p.dark, metric: u.metric, line: u.line, excludeCache: u.excludeCache}
+	key := chartKey{answer: o.version, lang: w.lang, dark: p.dark, metric: u.metric, line: u.line, excludeCache: u.excludeCache, money: w.model.pricing.money()}
 	if !v.built || v.key != key {
 		v.key = key
 		v.build(w, o, u.metric, u.line, u.excludeCache)
@@ -786,7 +820,7 @@ func (w *window) breakdownRow(c ui.C, row listRow, split usageSplit, grand uint6
 				if priced {
 					cost := "—"
 					if s.Cost != nil && s.Cost.PricedCalls > 0 {
-						cost = usd(s.Cost.USD)
+						cost = w.money(s.Cost.USD)
 					}
 					ui.Text(c, cost).Width(50).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
 				}

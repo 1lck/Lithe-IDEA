@@ -145,6 +145,11 @@ func (a *App) publishAIWindowAgents() {
 			// for the same reason.
 			ChecksLatestVersion: agent.ChecksLatestVersion,
 		}
+		// The usage features the plugin implements: the allowance cards offer the others too and
+		// say the plugin does not support them.
+		if agent.Usage != nil {
+			entry.Usage = *agent.Usage
+		}
 		if agent.Update != nil {
 			entry.UpdateArguments = append([]string(nil), agent.Update.Arguments...)
 		}
