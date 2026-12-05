@@ -57,3 +57,24 @@ func TestExportSendsEveryLabel(t *testing.T) {
 		t.Fatalf("payload %s, answer %+v", core.payloads[0], got)
 	}
 }
+
+// Subagents names the session and reads each subagent with its usage and calls.
+func TestSubagentsReadsTheThreads(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agentSessions.subagents": `{"subagents":[{"threadID":"t1","kind":"reviewer",
+		"title":"Check","startedAtMs":5,"usage":{"key":{"kind":"all"},"calls":2,"failedCalls":0,"compactionCalls":0,"cancelledCalls":0,
+		"toolUses":0,"tokens":{"input":150,"output":20,"cacheRead":0,"cacheWrite5m":0,"cacheWrite1h":0,"reasoning":0},
+		"firstStartedAtMs":1,"lastStartedAtMs":2},"callsTruncated":false,"calls":[{"agent":"a/b","pluginID":"a","agentID":"b",
+		"path":"/x.jsonl","readBytes":4096,"generation":7,"call":{"key":"c1","sessionID":"s1","threadID":"t1","startedAtMs":1,
+		"tokens":{"input":100},"range":{"start":120,"end":380}}}]}],"subagentsTruncated":true}`}}
+	got, err := NewClient(core).Subagents(context.Background(), "a/b", "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"agent":"a/b","sessionID":"s1"}`; core.payloads[0] != want {
+		t.Fatalf("payload = %s", core.payloads[0])
+	}
+	if !got.Truncated || len(got.Subagents) != 1 || got.Subagents[0].Usage == nil || got.Subagents[0].Usage.Calls != 2 ||
+		len(got.Subagents[0].Calls) != 1 || got.Subagents[0].Calls[0].Call.Range.End != 380 || got.Subagents[0].Calls[0].Generation != 7 {
+		t.Fatalf("subagents = %+v", got)
+	}
+}

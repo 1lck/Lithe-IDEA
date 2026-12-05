@@ -546,6 +546,7 @@ func TestSessionsDetailsShowModelsFileAndOpenTheConversation(t *testing.T) {
 	m := w.model
 	session := testSession("a-1")
 	m.toggleDetail(session)
+	settle(t, m) // the panel reads the session's subagents before it holds still
 	paint(t, driver)
 	for _, want := range []string{
 		i18n.Shared(i18n.English, "desktop.aiWindow.sessions.detailModels"),

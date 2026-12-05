@@ -637,8 +637,16 @@ func (m *Model) showRequests(failedOnly bool, session *sessionFilter) {
 // the request's turn when the plugin reports where it is, otherwise at the request itself. The
 // conversation reads the request's file as Core's cache last read it, which may be a subagent's.
 func (m *Model) viewCall(row agents.CallRow) {
+	if m.showCall(row) {
+		m.record("aiWindow.usage.viewCall")
+	}
+}
+
+// showCall asks the main window to show the session of a request at the request, as viewCall
+// does, and says whether it asked.
+func (m *Model) showCall(row agents.CallRow) bool {
 	if m.opts.View == nil || !callLocatable(row) {
-		return
+		return false
 	}
 	call := row.Call
 	at := call.Range
@@ -654,7 +662,7 @@ func (m *Model) viewCall(row agents.CallRow) {
 		PluginID: row.PluginID, AgentID: row.AgentID, ReadBytes: row.ReadBytes, Generation: row.Generation,
 	}
 	m.opts.View(View{Session: session, Hit: &hit})
-	m.record("aiWindow.usage.viewCall")
+	return true
 }
 
 // callLocatable says a request names where it is in its session: its session, its file and its
