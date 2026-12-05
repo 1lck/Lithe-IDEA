@@ -24,7 +24,8 @@ func TestVisualModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	// narrow are the scenes captured again at the window's minimum width.
-	narrow := map[string]bool{"models-agents": true, "models-picker": true, "models-effort-menu": true}
+	// There the effort is in the details, so its list is captured from them.
+	narrow := map[string]bool{"models-agents": true, "models-picker": true, "models-folded": true, "models-folded-menu": true}
 	looks := []struct {
 		language i18n.Language
 		theme    string
