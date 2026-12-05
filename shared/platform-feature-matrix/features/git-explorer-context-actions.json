@@ -2,7 +2,7 @@
   "id": "git-explorer-context-actions",
   "area": "版本控制",
   "group": "Git",
-  "capability": "项目文件树右键 Git 操作：比对单文件工作区/暂存区 Diff、添加（暂存）当前文件、暂存当前文件并打开提交面板；目录右键打开所属仓库的变更面板",
+  "capability": "项目文件树及编辑器标签页右键 Git 操作：按文件所属仓库提供工作区或暂存区 Diff、暂存与取消暂存、暂存并打开提交、注解、文件历史、分支比较。原本可用的工作区自身仓库路径继续提供回滚。目录右键打开所属仓库的变更面板。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -13,7 +13,11 @@
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/filetree_view.go",
       "desktop/internal/workbench/git_gutter.go",
-      "desktop/internal/workbench/commit.go"
+      "desktop/internal/workbench/commit.go",
+      "desktop/internal/workbench/file_git_menu.go",
+      "desktop/internal/workbench/file_git_menu_context.go",
+      "desktop/internal/workbench/file_git_menu_test.go",
+      "desktop/internal/workbench/git_gutter_test.go"
     ]
   },
   "windows": {
@@ -26,11 +30,15 @@
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/filetree_view.go",
       "desktop/internal/workbench/git_gutter.go",
-      "desktop/internal/workbench/commit.go"
+      "desktop/internal/workbench/commit.go",
+      "desktop/internal/workbench/file_git_menu.go",
+      "desktop/internal/workbench/file_git_menu_context.go",
+      "desktop/internal/workbench/file_git_menu_test.go",
+      "desktop/internal/workbench/git_gutter_test.go"
     ]
   },
   "owner": "Git",
-  "verification": "在文件树对修改、未跟踪、已暂存文件右键：Show Diff/Show Git Diff 打开该文件的工作区或暂存区 Diff；Add 将该文件加入暂存区并更新状态；Stage and Open Commit…（暂存并打开提交）暂存该文件并打开源代码管理提交面板，注意面板提交范围为当前暂存区的全部内容。目录右键 Show Diff/Show Git Diff 切换到所属仓库的变更面板（macOS 为目录差异视图）。无变更的干净文件不显示 Git 菜单。多仓库工作区下打开嵌套仓库文件的 Diff 后修改该文件，刷新仍读所属仓库。 覆盖 MM/AM 部分暂存后 Add 与 Stage and Open Commit，以及首次打开和刷新 Diff 的比较基准一致性。",
+  "verification": "在非 Git 的外层目录打开两个同级仓库，两库都有同一相对路径的文件和各自独有的分支。覆盖 `..notes.go` 这类合法文件名，并校验仓库外路径仍被拒绝。Git 日志选中另一库时，打开目标文件右键菜单，验证对比分支、历史和暂存只使用文件所属仓库，外层普通文件无 Git 子菜单。让 A 的目录符号链接指向 B，从项目树及标签页验证 B 的独有分支、工作区 Diff 和只改动 B 的暂存。核对同级和嵌套仓库、目录链接及首次通过这些菜单打开的 Diff 不出现新增回滚动作，Diff 仍能按分块暂存。在普通 Git 项目中让一个无关子目录不可读，分别以规范路径、系统别名及显式目录链接打开。验证仓库扫描失败时两处文件菜单仍能为自身仓库打开原有回滚确认，未发现的嵌套仓库和撤回信任后的工作区没有 Git 动作。再验收既有提交面板和 Worktrees 回滚确认。以修改、未跟踪、MM/AM 部分暂存和已暂存文件检查各自可用的操作，并核对打开提交面板后显示所属仓库。目标平台原生菜单验收待完成。",
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -50,5 +58,5 @@
       "verificationStatus": "pending"
     }
   },
-  "notes": "Viva：项目树行右键菜单提供 Show Git Diff、Stage/Unstage（按 Core 的最后一次状态），以及新建文件/目录、重命名、删除、复制路径、在文件管理器中显示与刷新。目录右键的“打开所属仓库变更面板”和“Stage and Open Commit…”尚未实现；Agent 附件项并入同一菜单。"
+  "notes": "Viva #2569：Core 在文件所在主机解析实际 Git 仓库，菜单使用当前受信任工作区中经 Core 在文件所在主机独立确认的自身仓库，以及当前会话已发现的其他仓库。macOS Viva 无头验证覆盖同级、嵌套、单仓、跨仓库目录链接、工作区根别名和末级文件链接。"
 }

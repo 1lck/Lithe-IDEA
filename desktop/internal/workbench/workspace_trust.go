@@ -268,6 +268,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		return
 	}
 	if !trusted {
+		a.clearFileGitMenu()
 		a.closeGitObservation(p)
 		a.loadGit(p)
 		return

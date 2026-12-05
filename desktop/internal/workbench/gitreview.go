@@ -106,13 +106,17 @@ type blameState struct {
 // openBlame opens the annotations of a tracked file of the project, with the text read from
 // the saved file: on this computer, or on the host of a remote workspace.
 func (a *App) openBlame(p *project, relative string) {
+	a.openBlameIn(p, p.git.repositoryRoot(p.root), relative)
+}
+
+func (a *App) openBlameIn(p *project, root, relative string) {
 	kernel, ok := a.reviewKernel()
 	if !ok {
 		return
 	}
 	b := &p.review.blame
 	*b = blameState{open: true, loading: true, gen: b.gen + 1, path: relative, list: b.list}
-	gen, root := b.gen, p.git.repositoryRoot(p.root)
+	gen := b.gen
 	disk := filepath.Join(root, filepath.FromSlash(relative))
 	readText := readBlameText
 	if host := a.remoteDocuments(p); host != nil {

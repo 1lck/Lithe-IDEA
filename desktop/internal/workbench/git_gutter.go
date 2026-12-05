@@ -163,7 +163,11 @@ func gitRelativePath(root, file string) (string, bool) {
 
 // changeAt is the status change of one repository-relative path.
 func (g gitState) changeAt(path string) (core.GitChange, bool) {
-	for _, change := range g.status.Changes {
+	return gitChangeAt(g.status.Changes, path)
+}
+
+func gitChangeAt(changes []core.GitChange, path string) (core.GitChange, bool) {
+	for _, change := range changes {
 		if change.Path == path {
 			return change, true
 		}

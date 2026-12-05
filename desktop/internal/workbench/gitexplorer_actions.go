@@ -7,13 +7,17 @@ import "github.com/1lck/Lithe-IDEA/desktop/internal/core"
 // in the same step, and opening the Commit tool window from a folder, which shows the
 // repository the project's tree belongs to. The menu itself is declared in filetree_menu.go.
 
-// stageChangeAndShowCommit stages or unstages change as stageChange does, then opens the
-// Commit tool window that lists it. Nothing happens while a commit step or another staging
-// change is running, which stageChange would refuse anyway.
-func (a *App) stageChangeAndShowCommit(p *project, change core.GitChange) {
+// stageFileChange dispatches staging to the file's checkout and optionally shows its Commit group.
+func (a *App) stageFileChange(p *project, repoID, root string, change core.GitChange, showCommit bool) {
 	if p.commit.busy || !change.CanToggleStaging {
 		return
 	}
-	a.stageChange(p, change)
-	a.showChanges()
+	a.writeRepositoryStaging(p, root, stagesChange(change), change.StagingPaths())
+	if showCommit {
+		p.nested.focus = ""
+		if !p.isOwnID(repoID) {
+			p.nested.focus = repoID
+		}
+		a.showChanges()
+	}
 }

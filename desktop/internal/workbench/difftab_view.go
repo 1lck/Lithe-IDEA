@@ -577,7 +577,7 @@ func (a *App) drawDiffBlockControls(canvas *gfx.Canvas, t *diffTab, i int, f dif
 	}
 	canvas.RoundedBorder(box, look.Radius, 1, look.Border, fill)
 	components.PaintCheckboxMark(canvas, box, state, look.Mark)
-	if !block.CanRollback {
+	if t.hideRollback || !block.CanRollback {
 		return
 	}
 	undo := gfx.Rect{X: x0 + diffControlPad, Y: bt + inset, Width: diffControlSize, Height: diffControlSize}
@@ -606,7 +606,7 @@ func (a *App) diffGapClicked(p *project, t *diffTab, part int) {
 		if block.CanToggle {
 			a.toggleDiffBlock(p, t, *block)
 		}
-	case block.CanRollback:
+	case !t.hideRollback && block.CanRollback:
 		t.confirm = block.ID
 	}
 }

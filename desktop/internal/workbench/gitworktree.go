@@ -581,6 +581,9 @@ func (p *project) ownCheckoutRoot(root string) bool {
 	if root == p.git.repositoryRoot(p.root) {
 		return true
 	}
+	if own, ok := p.nested.own(); ok && filepath.FromSlash(own.Path) == root {
+		return true
+	}
 	for _, w := range p.worktrees.list {
 		if w.IsCurrent && w.Path == root {
 			return true

@@ -177,6 +177,8 @@ type diffTab struct {
 	revealed bool
 	// busy is set while a block is written.
 	busy bool
+	// hideRollback is set for a file-menu Diff that the original menu could not open.
+	hideRollback bool
 	// confirm is the block waiting for the user to confirm its rollback, "" for none.
 	confirm string
 	// note is a refusal to show: the plan went stale, or a rollback is unsafe.
@@ -273,6 +275,7 @@ func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, fi
 	t := a.showDiff(p, root, "", change, files, diffOrigin{})
 	if t != nil {
 		t.treeOrder = nil
+		t.hideRollback = false
 		if treeOrder {
 			t.treeOrder = make([]string, len(files))
 			for i, file := range files {
@@ -327,7 +330,7 @@ func (a *App) openStashDiff(p *project, root string, stash core.GitStash, path s
 // the summarized untracked directories.
 func (a *App) changeSiblings(p *project, root string) []core.GitChange {
 	var changes []core.GitChange
-	if root == p.git.repositoryRoot(p.root) {
+	if p.ownCheckoutRoot(root) {
 		changes = p.git.status.Changes
 	} else if w := p.worktrees.changes[root]; w != nil {
 		changes = w.changes
@@ -975,7 +978,7 @@ func (a *App) toggleDiffBlock(p *project, t *diffTab, block core.DiffBlock) {
 // as it is now.
 func (a *App) writeDiffBlock(p *project, t *diffTab, id string, action core.DiffBlockAction) {
 	kernel, ok := a.reviewKernel()
-	if !ok || t.busy || t.plan == nil {
+	if !ok || t.busy || t.plan == nil || (t.hideRollback && action == core.DiffBlockRollback) {
 		return
 	}
 	t.busy, t.confirm, t.note = true, "", ""

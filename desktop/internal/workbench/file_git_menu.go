@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"path/filepath"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
@@ -21,28 +20,41 @@ import (
 const gitMenuBranches = 30
 
 // fileGitMenu declares the Git submenu of the file at full. d is the file's editor when the menu is
-// the editor's, and nil otherwise. The file is found in the status by its path below the
-// repository root, so a project inside a repository finds its files too. It is a no-op outside
-// the project's repository.
+// the editor's, and nil otherwise. Menu items use the status and paths of the file's checkout.
 func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d *document) {
-	if !p.git.isRepository() {
+	session, ok := p.fileGitMenuSession()
+	if !ok || full == "" {
 		return
 	}
-	rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), full)
+	request := fileGitMenuRequest{project: p, path: full, open: menu.GetOpen(), session: session}
+	lookup := a.fileGitLookup
+	if lookup == nil || lookup.request != request {
+		c.After(func() { a.loadFileGitMenu(request) })
+		return
+	}
+	lookup.seen = true
+	repoID, root, rel, ok := p.repositoryForGitFile(lookup.file, lookup.ownRoot, session)
 	if !ok {
 		return
 	}
+	// Preserve the original project-checkout rollback scope. The resolved
+	// menu can also reach nested checkouts and paths unavailable to that menu.
+	projectFile := false
+	if p.isOwnID(repoID) {
+		legacyPath, inside := gitRelativePath(p.git.repositoryRoot(p.root), full)
+		projectFile = inside && legacyPath == rel
+	}
 	lang := a.language()
-	change, changed := p.git.changeAt(rel)
+	change, changed := gitChangeAt(p.changesOf(repoID), rel)
 	tracked := !changed || (!change.Untracked && change.Status != "??" && !strings.HasPrefix(change.Status, "A"))
 	menu.Sub(i18n.Shared(lang, "desktop.files.gitSubmenu"), func(sub *ui.MenuItems) {
 		sub.WidthRange(220, 300)
 		if changed {
-			stage := !change.Staged || change.Worktree
+			stage := stagesChange(change)
 			if change.CanToggleStaging && stage && sub.Item(i18n.Shared(lang, "desktop.files.stageAndCommit")).Icon(a.actionIcon(actionicons.Commit)).Clicked() {
 				c.After(func() {
 					a.performed("git.contextMenu.stageAndCommit", surfaceContextMenu)
-					a.stageChangeAndShowCommit(p, change)
+					a.stageFileChange(p, repoID, root, change, true)
 				})
 			}
 			if change.CanToggleStaging {
@@ -53,30 +65,37 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 				if sub.Item(item).Clicked() {
 					c.After(func() {
 						a.performed("git.contextMenu.stage", surfaceContextMenu)
-						a.stageChange(p, change)
+						a.stageFileChange(p, repoID, root, change, false)
 					})
 				}
 			}
 			if sub.Item(i18n.Shared(lang, "desktop.files.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-				c.After(func() { a.openDiff(p, change, surfaceContextMenu) })
+				c.After(func() {
+					if diff := a.openDiffIn(p, root, change, surfaceContextMenu); diff != nil {
+						diff.hideRollback = !projectFile
+					}
+				})
 			}
 			sub.Separator()
 		}
 		if tracked && sub.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
-			c.After(func() { a.openBlame(p, rel) })
+			c.After(func() { a.openBlameIn(p, root, rel) })
 		}
 		if sub.Item(i18n.Shared(lang, "desktop.files.showHistory")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-			c.After(func() { a.showFileHistory(p, rel) })
+			c.After(func() { a.showFileHistory(p, repoID, rel) })
 		}
 		if d != nil {
 			if sub.Item(i18n.Shared(lang, "desktop.editorMenu.lineHistory")).Clicked() {
-				c.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+				c.After(func() { a.startLineHistoryIn(p, d, root, rel, surfaceContextMenu) })
 			}
-			line, _ := d.view.CaretUTF16()
-			a.gitHunkMenu(c, p, d, sub, line)
+			// Gutter markers are populated from the project's own repository.
+			if projectFile {
+				line, _ := d.view.CaretUTF16()
+				a.gitHunkMenu(c, p, d, sub, line)
+			}
 		}
-		a.gitFileCompareMenu(c, p, sub, full)
-		if changed {
+		a.gitFileCompareMenu(c, p, sub, repoID, root, rel)
+		if changed && projectFile {
 			sub.Separator()
 			if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
 				c.After(func() { a.openRollback(p, []core.GitChange{change}) })
@@ -113,26 +132,6 @@ func (a *App) gitHunkMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, l
 	})
 }
 
-// repositoryOwningFile is the repository that tracks the file at full: the deepest nested
-// repository containing it, or the project's own repository.
-func (p *project) repositoryOwningFile(full string) (id, root string, ok bool) {
-	if owner := p.nestedOwner(full); owner != "" {
-		repo, found := p.nested.repo(owner)
-		if !found {
-			return "", "", false
-		}
-		return repo.id, repo.root, true
-	}
-	if !p.git.isRepository() {
-		return "", "", false
-	}
-	root = p.git.repositoryRoot(p.root)
-	if _, inside := gitRelativePath(root, full); !inside {
-		return "", "", false
-	}
-	return p.ownID(), root, true
-}
-
 // gitCompareMenu declares the repository-wide compare submenu: each local branch of the log's
 // repository, and the working tree's differences with it.
 func (a *App) gitCompareMenu(c ui.C, p *project, sub *ui.MenuItems) {
@@ -156,20 +155,11 @@ func (a *App) gitCompareMenu(c ui.C, p *project, sub *ui.MenuItems) {
 	})
 }
 
-// gitFileCompareMenu declares the compare submenu of the file at full: each local branch of the
-// repository that tracks it, and the file's differences with that branch.
-func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, full string) {
+// gitFileCompareMenu lists the local branches of the file's checkout.
+func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, repoID, root, rel string) {
 	lang := a.language()
-	repoID, root, ok := p.repositoryOwningFile(full)
-	if !ok {
-		return
-	}
-	rel, ok := gitRelativePath(root, full)
-	if !ok {
-		return
-	}
 	var references []core.GitReference
-	if repoID == p.logRepoID() {
+	if repoID == p.logRepoID() && !p.log.loading {
 		references = p.log.refs.References
 	} else if cached, found := p.nested.references[repoID]; found && cached.err == nil {
 		for i := range cached.sections {
@@ -195,13 +185,14 @@ func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, full str
 	})
 }
 
-// showFileHistory shows the Git tool window's Log tab narrowed to the commits that changed the file
-// at rel, which is relative to the repository root.
-func (a *App) showFileHistory(p *project, rel string) {
+// showFileHistory narrows the Git Log to the file in its repository. Repository selection
+// also leaves combined history, where the same relative path could name files in other roots.
+func (a *App) showFileHistory(p *project, repoID, rel string) {
 	a.performed("git.showFileHistory", surfaceContextMenu)
+	a.setLogRepo(p, repoID, "", "")
 	a.layout.gitTab = gitTabLog
 	if !a.chrome.isOpen(catalogIndex[itemGit]) {
 		a.reduceChrome(core.SetChromeOpen(itemGit, true))
 	}
-	a.showLogFileHistory(p, filepath.ToSlash(rel))
+	a.showLogFileHistory(p, rel)
 }

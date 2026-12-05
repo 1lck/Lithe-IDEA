@@ -86,3 +86,29 @@ func (c *Client) GitStatus(ctx context.Context, root string) (GitStatus, error) 
 	status.Changes = nonNil(status.Changes)
 	return status, nil
 }
+
+// GitRepositoryRoot returns the normalized root of the checkout containing root.
+// The result is empty outside Git. Call off the window thread.
+func (c *Client) GitRepositoryRoot(ctx context.Context, root string) (string, error) {
+	var repository string
+	err := c.Execute(ctx, "git.repositoryRoot", gitRootRequest{Root: root}, &repository)
+	return repository, err
+}
+
+// GitFileContext is a file's actual checkout and its slash-relative path within it.
+type GitFileContext struct {
+	Root string `json:"root"`
+	Path string `json:"path"`
+}
+
+// ResolveGitFileContext resolves a file on the owning host without following the last
+// path component. A nil result means Core found no repository. Call off the window thread.
+func (c *Client) ResolveGitFileContext(ctx context.Context, root, path string) (*GitFileContext, error) {
+	request := struct {
+		Root string `json:"root"`
+		Path string `json:"path"`
+	}{Root: root, Path: path}
+	var file *GitFileContext
+	err := c.Execute(ctx, "git.resolveFileContext", request, &file)
+	return file, err
+}

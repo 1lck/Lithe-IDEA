@@ -278,6 +278,7 @@ func (s *windowSessions) activate(a *App) {
 		return
 	}
 	s.active = a
+	left.clearFileGitMenu()
 	if lost := s.of(left).OnFocusLost; lost != nil {
 		lost()
 	}
