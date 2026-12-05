@@ -42,11 +42,8 @@ func (a *App) terminalMenu(c ui.C, box ui.Box, t *terminal) {
 			})
 		}
 		menu.Separator()
-		if menu.Item(i18n.Shared(lang, "menu.find")).Icon(a.actionIcon(actionicons.Search)).Keys(keys, "f").Clicked() {
-			selection := ""
-			if !t.find.open && t.view.HasSelection() {
-				selection = t.view.SelectionText()
-			}
+		if menu.Item(i18n.Shared(lang, "menu.find")).Icon(a.actionIcon(actionicons.Search)).Keys(primaryModifier(), "f").Clicked() {
+			selection := t.find.openingSelection(t.view)
 			c.After(func() {
 				a.performed("terminal.find.open", surfaceContextMenu)
 				t.find.show(selection)
