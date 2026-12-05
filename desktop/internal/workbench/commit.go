@@ -216,6 +216,33 @@ func (c *commitState) retryable() bool {
 	return c.attempt != nil && !c.attempt.Succeeded && c.attempt.CanRetry
 }
 
+// openCommit opens the Commit tool window on its Changes tab and focuses the commit
+// message field so the user can review changes and write a message.
+func (a *App) openCommit() {
+	a.showChanges()
+	a.commitView.focus = true
+	a.invalidator.Invalidate()
+}
+
+// commitPushOrOpen starts Commit and Push when the Commit tool window is already open on
+// its Changes tab with a message; otherwise it opens the Commit tool window and focuses the
+// message field instead of rejecting an unopened commit panel.
+func (a *App) commitPushOrOpen(p *project, surface actionSurface) {
+	if !a.chrome.isOpen(catalogIndex[itemCommit]) || a.layout.commitTab != commitTabChanges {
+		a.performed("git.showChanges", surface)
+		a.openCommit()
+		return
+	}
+	if p.commit.message() == "" {
+		a.performed("git.commitAndPush", surface)
+		a.commitView.focus = true
+		a.invalidator.Invalidate()
+		a.notify(a.text.Commit.EnterMessage)
+		return
+	}
+	a.startCommit(p, true, surface)
+}
+
 // startCommit plans a commit of the project's staged changes and runs it, through the review
 // when the plan or a push asks for one. surface is where the user asked.
 func (a *App) startCommit(p *project, push bool, surface actionSurface) {

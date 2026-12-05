@@ -1891,6 +1891,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.notice = ""
 		a.logView.reset()
 		a.worktreeView.reset()
+		a.commitView.focus = false
 		a.installIndexing(p, false)
 		a.loadGit(p)
 		a.startGitObservation(p)

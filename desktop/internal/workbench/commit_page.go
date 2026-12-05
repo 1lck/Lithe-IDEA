@@ -9,7 +9,10 @@ import (
 // splitter between the change list and the commit area, and what the last paint declared.
 type commitView struct {
 	viewOptionsOpen bool
-	split           ui.SplitterState
+	// focus moves the keyboard focus to the Commit tool window's message field on the next
+	// paint that draws it.
+	focus bool
+	split ui.SplitterState
 	// areaHeight is the chosen height of the commit area; the change list takes what is
 	// left, so the commit area keeps its height when the tool window is resized.
 	areaHeight float32

@@ -217,8 +217,8 @@ func (a *App) commands() []command {
 	add("search.replace", t.GroupSearch, t.ReplaceInFiles, "", true, func() { a.openFindInFiles(p, true) })
 	list = append(list, a.agentCommands(p)...)
 
-	addFrom("git.commit", t.GroupGit, t.Commit, true, func(surface actionSurface) { a.startCommit(p, false, surface) })
-	addFrom("git.commitPush", t.GroupGit, t.CommitAndPush, true, func(surface actionSurface) { a.startCommit(p, true, surface) })
+	add("git.commit", t.GroupGit, t.Commit, "", true, a.openCommit)
+	addFrom("git.commitPush", t.GroupGit, t.CommitAndPush, true, func(surface actionSurface) { a.commitPushOrOpen(p, surface) })
 	add("git.branches", t.GroupGit, t.Branches, "", true, a.openBranches)
 	add("git.pull", t.GroupGit, a.text.Sync.Pull.MenuItem, "", p.hasRepository(), func() { a.openPullDialog(p) })
 	addFrom("git.push", t.GroupGit, t.Push, p.hasRepository(), func(surface actionSurface) { a.openPush(p, surface) })
