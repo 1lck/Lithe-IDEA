@@ -408,8 +408,13 @@ func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 		})
 }
 
-// showChanges opens the Commit tool window, which lists the working tree changes.
+// showChanges opens the Commit tool window on its Changes tab, which lists the working
+// tree changes.
 func (a *App) showChanges() {
+	if a.layout.commitTab != commitTabChanges {
+		a.layout.commitTab = commitTabChanges
+		a.invalidator.Invalidate()
+	}
 	if !a.chrome.isOpen(catalogIndex[itemCommit]) {
 		a.reduceChrome(core.SetChromeOpen(itemCommit, true))
 	}

@@ -77,7 +77,7 @@ func (a *App) commitPageView(c ui.C) {
 		}
 		a.drawChangeListBar(c, p)
 		a.drawCommitBody(c, v, func() ui.Box { return a.drawCommitChanges(c, p) },
-			func() ui.Box { return a.drawCommitArea(c, p) })
+			func() ui.Box { return a.drawCommitAreaWithFocus(c, p, &v.focus) })
 	})
 	a.drawGeneratedMessageConfirm(c, p)
 	a.drawChangeListDialog(c, p)
@@ -151,12 +151,15 @@ func (a *App) drawCommitStatus(c ui.C, p *project) bool {
 	g := a.text.Git
 	switch {
 	case p.git.safeMode:
+		a.commitView.focus = false
 		a.safeModePanel(c, p, i18n.Shared(a.language(), "desktop.trust.gitSafeMode"))
 	case p.git.remoteAbove:
+		a.commitView.focus = false
 		a.gitEmpty(c, i18n.Shared(a.language(), "desktop.remote.workspace.gitAbove"))
 	case !p.git.loaded:
 		a.gitEmpty(c, g.Loading)
 	case p.git.err != nil:
+		a.commitView.focus = false
 		ui.Column(c).Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
 			ui.Paragraph(c, g.Failed(p.git.err.Error()), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
 			if ui.Button(c, g.Retry).Ghost().Clicked() {
@@ -164,6 +167,7 @@ func (a *App) drawCommitStatus(c ui.C, p *project) bool {
 			}
 		})
 	case !p.hasRepository():
+		a.commitView.focus = false
 		a.gitEmpty(c, g.NotRepository)
 	default:
 		return true
@@ -356,22 +360,31 @@ func fileCount(changes []core.GitChange) int {
 // drawCommitArea declares the commit area: amend and the staged count, the message, the
 // results of the last run, and the commit buttons.
 func (a *App) drawCommitArea(c ui.C, p *project) ui.Box {
+	return a.drawCommitAreaWithFocus(c, p, nil)
+}
+
+// drawCommitAreaWithFocus declares the project's commit area and, when focus is set, moves
+// keyboard focus to its message field once.
+func (a *App) drawCommitAreaWithFocus(c ui.C, p *project, focus *bool) ui.Box {
 	return a.drawCommitAreaOf(c, p, commitArea{
 		target: p.projectCommit(),
 		staged: p.activeStagedCount(),
 		ready:  p.canCommit,
 		lists:  true,
+		focus:  focus,
 	})
 }
 
 // commitArea is what a commit area commits: the checkout of target, with staged changes in
 // it and ready saying the buttons may start a commit. lists says it is the project's own
-// checkout, which is held to the active ChangeList and has its message generated.
+// checkout, which is held to the active ChangeList and has its message generated. focus, when
+// non-nil and true, requests focus on the message field and clears itself.
 type commitArea struct {
 	target commitTarget
 	staged int
 	ready  func() bool
 	lists  bool
+	focus  *bool
 }
 
 // drawCommitAreaOf declares the commit area of area: amend, the staged count, the message, how
@@ -389,6 +402,12 @@ func (a *App) drawCommitAreaOf(c ui.C, p *project, area commitArea) ui.Box {
 				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 		}
 		message := ui.TextArea(c, &cs.messageField, t.MessageLabel, t.MessagePlaceholder).FillWidth().Grow(1).Disabled(cs.busy)
+		if area.focus != nil && *area.focus {
+			*area.focus = false
+			if !cs.busy {
+				message.RequestFocus()
+			}
+		}
 		if message.Shortcut(ui.Primary, "enter") {
 			c.After(func() {
 				if area.ready() {
