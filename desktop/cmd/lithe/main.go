@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -60,6 +61,9 @@ func main() {
 		}
 		return
 	}
+	// This process shows a window, and the window cannot be made before the icon is decoded:
+	// the decoding starts here, so it runs while the rest of the start does.
+	appicon.Preload()
 	preferences, err := store.Open()
 	if err != nil {
 		fail(err)

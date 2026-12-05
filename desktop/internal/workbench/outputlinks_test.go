@@ -1,8 +1,10 @@
 package workbench
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -199,4 +201,47 @@ func TestRunOutputWebAddressOpensInTheBrowser(t *testing.T) {
 	if len(opened) != 1 || opened[0] != "http://localhost:8080/" {
 		t.Fatalf("opened %q, want the address", opened)
 	}
+}
+
+// The width a console scrolls sideways over is that of its widest line, whichever lines were
+// added, dropped at the limit or cleared since, and it is known without measuring the lines
+// again: a console at its limit drops a line with every line it gains.
+func TestOutputBufferWidestLineFollowsAddedAndDroppedLines(t *testing.T) {
+	b := newOutputBuffer(8, 200)
+	check := func(what string) {
+		t.Helper()
+		want := outputLineCells(b.open.text)
+		for index := range b.count() {
+			want = max(want, outputLineCells(b.row(index).text))
+		}
+		if got := b.widestCells(); got != want {
+			t.Fatalf("after %s the widest line is %d cells, want %d", what, got, want)
+		}
+		if len(b.widest) > len(b.lines) {
+			t.Fatalf("after %s %d widths are kept for %d lines", what, len(b.widest), len(b.lines))
+		}
+	}
+	check("nothing")
+	// Widths that rise, fall, repeat and tie, so the widest line is dropped while narrower,
+	// equal and wider ones remain; a wide rune and a tab count for more than one cell.
+	widths := []int{3, 9, 9, 2, 7, 7, 1, 0, 5, 12, 4, 4, 4, 4, 4, 4, 4, 4, 4, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 40, 40, 1}
+	for step, width := range widths {
+		line := styledLine{text: strings.Repeat("x", width)}
+		switch step % 5 {
+		case 1:
+			line.text = strings.Repeat("宽", width/2)
+		case 3:
+			line.text = "\t" + line.text
+		}
+		b.apply(outputChunk{lines: []styledLine{line}, open: styledLine{text: strings.Repeat("o", (step*7)%13)}})
+		check(fmt.Sprintf("line %d", step))
+	}
+	b.apply(outputChunk{lines: []styledLine{{text: "a"}, {text: strings.Repeat("y", 30)}, {text: "b"}}})
+	check("a chunk of three lines")
+	b.seal()
+	check("sealing")
+	b.clear()
+	check("clearing")
+	b.apply(outputChunk{lines: []styledLine{{text: "after"}}})
+	check("a line after clearing")
 }

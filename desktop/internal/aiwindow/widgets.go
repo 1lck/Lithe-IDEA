@@ -453,6 +453,20 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.activeProvider")
 	case "agentProviders.endpointExists":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.endpointExists")
+	case "agentProviders.invalidHeaders":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidHeaders")
+	case "agentProviders.unknownHeader":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownHeader")
+	case "agentProviders.unsupportedProbe":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unsupportedProbe")
+	case "agentProviders.invalidProbe":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbe")
+	case "agentProviders.noEndpoint":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.noEndpoint")
+	case "agentProviders.probeFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.probeFailed")
+	case "agentProviders.invalidProbeAnswer":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbeAnswer")
 	case "agentProviders.noTarget":
 		return i18n.Shared(lang, "desktop.aiWindow.error.noTarget")
 	case "agentProviders.editNotApplied":
