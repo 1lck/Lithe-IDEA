@@ -30,6 +30,8 @@ const (
 const probeTimeout = 40 * time.Second
 
 // clientHeaders are the headers an HTTP client sets itself, which Core refuses as a provider's.
+// Any other name of the provider ID rule (ASCII letters, digits, "-", "_" and ".", at most 128
+// bytes) is a header name Core takes.
 var clientHeaders = []string{
 	"host", "connection", "content-length", "transfer-encoding", "proxy-authorization",
 	"proxy-connection", "upgrade", "trailer", "te",
@@ -149,7 +151,7 @@ func (d *providerDialog) headerInputs() (headers []agents.HeaderInput, changed b
 			continue
 		}
 		key := strings.ToLower(name)
-		if !validVariableName(name) || slices.Contains(clientHeaders, key) {
+		if !isProviderID(name) || slices.Contains(clientHeaders, key) {
 			return nil, false, "desktop.aiWindow.providers.problem.headerName"
 		}
 		if seen[key] {
