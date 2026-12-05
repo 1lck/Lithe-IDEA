@@ -621,13 +621,15 @@ type CalendarOffset struct {
 }
 
 // StatsQuery is agentSessions.stats' payload. GroupBy is hour, day, agent, model, provider,
-// modelProvider, session, cwd or all (every call as one group, for the figures that do not add up
-// across groups). SplitBy, when set, splits each group further by agent, model, provider or
-// modelProvider and names the second key in Summary.Split.
+// modelProvider, purpose, session, cwd or all (every call as one group, for the figures that do not
+// add up across groups). SplitBy, when set, splits each group further by agent, model, provider,
+// modelProvider or purpose and names the second key in Summary.Split.
 //
-// Models and Providers keep the calls of those names; the empty name stands for the calls that
-// name none. Failed keeps only failed calls when true and only successful ones when false. Search
-// keeps the calls whose model, provider, agent, session or directory contains every word of it.
+// Models, Providers and Purposes keep the calls of those names; the empty name stands for the calls
+// that name none. A purpose is what the agent's plugin says a call was for, such as the main
+// conversation, a compaction or a subagent, in the plugin's own words. Failed keeps only failed calls when true and only successful ones when false. Search
+// keeps the calls whose model, provider, purpose, agent, session or directory contains every word
+// of it.
 // Cwds keeps the calls that ran in one of those directories, compared as the whole path. Detail adds
 // each group's median output speed and average first-token time. HourAnchorMs aligns the hours of
 // GroupBy "hour". Sessions asks for the figures per session of the same calls, in Stats.Sessions.
@@ -643,6 +645,7 @@ type StatsQuery struct {
 	HourAnchorMs     int64          `json:"hourAnchorMs,omitempty"`
 	Models           []string       `json:"models,omitempty"`
 	Providers        []string       `json:"providers,omitempty"`
+	Purposes         []string       `json:"purposes,omitempty"`
 	Cwds             []string       `json:"cwds,omitempty"`
 	Failed           *bool          `json:"failed,omitempty"`
 	Search           string         `json:"search,omitempty"`
@@ -778,6 +781,8 @@ type GroupKey struct {
 	Provider  string `json:"provider,omitempty"`
 	SessionID string `json:"sessionID,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
+	// Purpose is the purpose of a purpose key, empty for the calls that name none.
+	Purpose string `json:"purpose,omitempty"`
 	// Category is the folder category of a cwd key whose directory is not a project folder, as the
 	// session list's groups give it.
 	Category string `json:"category,omitempty"`
