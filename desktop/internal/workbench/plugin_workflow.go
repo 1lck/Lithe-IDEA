@@ -32,7 +32,7 @@ type pluginOutput struct {
 // clear empties the channel's console, dropping the line still being written too.
 func (o *pluginOutput) clear() {
 	o.buffer.clear()
-	o.buffer.open = styledLine{}
+	o.buffer.open, o.buffer.openCells = styledLine{}, 0
 	o.view = textview.View{}
 }
 
