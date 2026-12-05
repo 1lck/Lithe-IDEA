@@ -28,6 +28,6 @@
     ]
   },
   "owner": "Extensions",
-  "verification": "声明 workspace.recentProjects.read / .write 权限的合成插件后端调用三方法：list 返回列与当前/默认上限，远程项目只含 remote.name 不含连接字段；edit 整批原子作用于最新列表，dryRun 只算不存不发，upsert 保留较新时间与置顶/标签；setCapacity 调低裁剪未置顶、保留置顶，持久化上限并发布到各窗口、起始页立即刷新。三个 handler 都经窗口 queueRecent 历史链路（dryRun 经 previewRecent），不直写 recent-projects.json；窗口侧用 onWindowAsync，取消不撤销已入队工作。TestRecentProjects* 与 TestPluginRecentProjects* 覆盖 handler、方法级授权、远程脱敏、原子/dryRun、裁剪、取消。依赖 Core PR Lithe-IDEA/Lithe-core-rust#269 合入并升级 PINNED_CORE_REVISION；真实插件端到端在插件仓库验证。",
+  "verification": "声明 workspace.recentProjects.read / .write 权限的合成插件后端调用三方法：list 返回列与当前/默认上限，远程项目只含 remote.name 不含连接字段；edit 整批原子作用于最新列表，dryRun 只算不存不发，upsert 保留较新时间与置顶/标签；setCapacity 调低裁剪未置顶、保留置顶，持久化上限并发布到各窗口、起始页立即刷新。三个 handler 都经窗口 queueRecent 历史链路（dryRun 经 previewRecent），不直写 recent-projects.json；窗口侧用 onWindowAsync，取消不撤销已入队工作。TestRecentProjects* 与 TestPluginRecentProjects* 覆盖 handler、方法级授权、远程脱敏、原子/dryRun、裁剪、取消。Core PR Lithe-IDEA/Lithe-core-rust#269 已合入，PINNED_CORE_REVISION 自桌面端 0.8.27 起固定到包含它的 Core main ea8bf0d7，Core 转发三方法并接受 Edit 批量动作；上述测试直接调用 handler，经 Core 路由的合成插件端到端尚未覆盖，补上前两端验证状态保持 pending。真实插件端到端在插件仓库验证。",
   "notes": "通用宿主扩展点，不含工具专属知识：来源格式解析在插件。合并/去重/容量/较新时间保留复用 Core reducer（新增 Edit 批量动作）；宿主持久化保留上限（settings.RecentProjectCapacity，参照 EditorTabLimit），所有 reduce 调用用它替换写死的 0。读写分两个单独方法授权。契约与四语 SDK 在 Core 仓库维护（Core PR #269）。"
 }
