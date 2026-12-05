@@ -179,6 +179,8 @@ func (a *App) presentEditorActions(p *project, snapshot editorActionSnapshot, ac
 		d.actionRetries = 0
 		d.actionsTimedOut = false
 	}
+	d.actionPanel.menuOpen = false
+	a.clearEditorActionHover(d)
 	d.actions = actions
 	a.annotateEditorActions(d)
 	d.pluginLinks = links
@@ -489,7 +491,7 @@ func (a *App) editorActionHoverPointer(event gfx.PointerEvent, p *project, d *do
 }
 
 func (a *App) editorActionHoverPopup(c ui.C, p *project, d *document) {
-	if p == nil || d == nil || a.project != p || !d.actionPanel.hoverOpen || d.actionPanel.menuOpen || d.actionPanel.hoverText == "" {
+	if p == nil || d == nil || a.project != p || len(d.actions) == 0 || !d.actionPanel.hoverOpen || d.actionPanel.menuOpen || d.actionPanel.hoverText == "" {
 		return
 	}
 	anchor := d.actionPanel.hoverAt

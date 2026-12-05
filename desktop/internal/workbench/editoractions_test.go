@@ -1241,9 +1241,13 @@ func TestEditorActionsRemovedOnEditReplaceWithEmptyAfterDebounce(t *testing.T) {
 	if len(d.actions) != 1 {
 		t.Fatalf("edit wiped actions before debounced refresh completed: %+v", d.actions)
 	}
-	// Pressing a deleted line index during the debounce window must not crash.
+	// Pressing a deleted line index during the debounce window must not crash, and any
+	// hover/menu opened during the debounce window must close once the refresh completes.
 	h.app.post(func(a *App) {
 		a.pressEditorActionLane(d, 2, 0, gfx.Rect{})
+		d.actionPanel.hoverOpen = true
+		d.actionPanel.hoverText = "Run Main"
+		d.actionPanel.menuOpen = true
 	})
 	h.settle()
 
@@ -1255,6 +1259,9 @@ func TestEditorActionsRemovedOnEditReplaceWithEmptyAfterDebounce(t *testing.T) {
 	h.await("cleared editor actions presented", func() bool {
 		return len(d.actions) == 0 && len(d.actionPanel.lanes) == 0
 	})
+	if d.actionPanel.hoverOpen || d.actionPanel.menuOpen || d.actionPanel.hoverText != "" {
+		t.Fatalf("refreshed empty actions left stale hover/menu open: %+v", d.actionPanel)
+	}
 	if caret, ok := d.view.CaretRect(); ok {
 		y := caret.Y + caret.Height/2
 		for x := d.lastArea.X; x < caret.X; x += 2 {
