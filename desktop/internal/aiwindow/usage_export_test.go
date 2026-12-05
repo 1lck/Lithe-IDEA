@@ -308,8 +308,9 @@ func TestUsageExportCellsAreNeverFormulas(t *testing.T) {
 	row := testCalls()[0]
 	row.Call.Model, row.Call.RequestedModel = "", "=HYPERLINK(\"x\")"
 	row.Cwd, row.Call.SessionID = "-cwd", "@id"
+	row.Call.Purpose = "=cmd"
 	record := csvRecord(row)
-	if len(record) != len(exportCSVHeader) || record[column(t, "model")] != "'=HYPERLINK(\"x\")" ||
+	if len(record) != len(exportCSVHeader) || record[column(t, "model")] != "'=HYPERLINK(\"x\")" || record[column(t, "purpose")] != "'=cmd" ||
 		record[column(t, "cwd")] != "'-cwd" || record[column(t, "sessionID")] != "'@id" {
 		t.Fatalf("record = %q", record)
 	}
@@ -319,7 +320,7 @@ func TestUsageExportCellsAreNeverFormulas(t *testing.T) {
 	for name, want := range map[string]string{
 		"startedAt": "2023-11-14T22:13:20Z", "status": "ok", "inputTokens": "7", "outputTokens": "", "cacheReadTokens": "",
 		"cacheWriteTokens": "", "reasoningTokens": "", "costUSD": "", "cacheHitRate": "", "firstTokenMs": "", "durationMs": "",
-		"tokensPerSecond": "", "speedKind": "",
+		"tokensPerSecond": "", "speedKind": "", "purpose": "",
 	} {
 		if got := record[column(t, name)]; got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)

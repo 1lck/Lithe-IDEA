@@ -10,7 +10,7 @@ import (
 // A click on a row of a list narrows the page to the group the row is, by the dimensions the list
 // divides by and no others; a second click on it takes the narrowing off.
 func TestUsageClickOnAGroupNarrowsAndCancels(t *testing.T) {
-	key := agents.GroupKey{Agent: alphaKey, Model: "test-model-small", Provider: "test-provider"}
+	key := agents.GroupKey{Agent: alphaKey, Model: "test-model-small", Provider: "test-provider", Purpose: "main"}
 	for name, test := range map[string]struct {
 		split usageSplit
 		want  usageFilter
@@ -19,6 +19,7 @@ func TestUsageClickOnAGroupNarrowsAndCancels(t *testing.T) {
 		"by provider":           {splitProvider, usageFilter{providers: []string{"test-provider"}}},
 		"by model and provider": {splitModelProvider, usageFilter{models: []string{"test-model-small"}, providers: []string{"test-provider"}}},
 		"by agent":              {splitAgent, usageFilter{agents: []string{alphaKey}}},
+		"by purpose":            {splitPurpose, usageFilter{purposes: []string{"main"}}},
 	} {
 		m, _ := startedModel(t, newFakeSource(), PageUsage)
 		m.toggleGroup(key, test.split)

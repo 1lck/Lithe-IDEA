@@ -21,6 +21,8 @@ func groupKeyOf(kind string, row agents.CallRow, zone *time.Location) agents.Gro
 		return agents.GroupKey{Kind: kind, Provider: row.Call.Provider}
 	case "modelProvider":
 		return agents.GroupKey{Kind: kind, Model: row.Call.Model, Provider: row.Call.Provider}
+	case "purpose":
+		return agents.GroupKey{Kind: kind, Purpose: row.Call.Purpose}
 	case "day":
 		return agents.GroupKey{Kind: kind, Date: time.UnixMilli(row.Call.StartedAtMs).In(zone).Format("2006-01-02")}
 	case "hour":
@@ -46,13 +48,19 @@ func matches(row agents.CallRow, models, providers []string, failed *bool, searc
 	if failed != nil && row.Failed() != *failed {
 		return false
 	}
-	haystack := strings.ToLower(strings.Join([]string{row.Call.Model, row.Call.Provider, row.Agent, row.Call.SessionID, row.Cwd}, "\n"))
+	haystack := strings.ToLower(strings.Join([]string{row.Call.Model, row.Call.Provider, row.Call.Purpose, row.Agent, row.Call.SessionID, row.Cwd}, "\n"))
 	for _, word := range strings.Fields(strings.ToLower(search)) {
 		if !strings.Contains(haystack, word) {
 			return false
 		}
 	}
 	return true
+}
+
+// inPurposes says a request has one of purposes, the empty one standing for the requests that name
+// none; no purposes keeps every request.
+func inPurposes(row agents.CallRow, purposes []string) bool {
+	return len(purposes) == 0 || contains(purposes, row.Call.Purpose)
 }
 
 // medianOf is the middle of values, which it sorts.
@@ -179,7 +187,8 @@ func (f *fakeSource) sessionFigures(query agents.StatsQuery) *agents.SessionFigu
 	var order []sessionRef
 	sessions := map[sessionRef]*tally{}
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
-		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) ||
+			!inPurposes(row, query.Purposes) {
 			continue
 		}
 		ref := sessionRef{row.Agent, row.Call.SessionID}
@@ -240,7 +249,8 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 	groups := map[groupID]*statsGroup{}
 	speedsOf := map[string]*speedSamples{}
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
-		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) ||
+			!inPurposes(row, query.Purposes) {
 			continue
 		}
 		// Exercise the offset table sent by the desktop. Core verifies local-day bucketing
@@ -389,7 +399,8 @@ func (f *fakeSource) Calls(_ context.Context, query agents.CallsQuery) (agents.C
 	}
 	var rows []agents.CallRow
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
-		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) {
+		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) ||
+			!inPurposes(row, query.Purposes) {
 			continue
 		}
 		// Core reads a prompt's start only when the query asks for it.

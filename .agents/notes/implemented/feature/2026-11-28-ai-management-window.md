@@ -334,6 +334,21 @@ Core 以后多出一种分类时，目录照样进其他文件夹，只是没有
 
 **验证。** `sessions_test.go` 的 `TestSessionsOtherFoldersGoUnderTheProjectsFolded`（项目与其他文件夹的拆分和顺序、自动展开跳过更新的隐藏目录、展开状态跨 Agent 保留、搜索结果的标签）和 `TestSessionsOtherFoldersShowAHundredAtATime`；`agents_test.go` 的 `TestFolderCategoriesDecodeFromTheListAndTheStats`。截图场景 `sessions-other-folders`、`sessions-other-folders-open`（`TestVisualAIWindow`）和 `lower-project-other-folders`（`TestVisualUsage`），截图在 `docs/assets/ai-window-other-folders/`。
 
+### 用量按用途筛选和拆分（2026-12-05，#2654）
+
+Core 的调用记录可以带 `purpose`：插件说明这次请求是做什么的，取值由插件按 Agent 自己的叫法给出（1–256 个可见 ASCII 字符）。`agentSessions.stats` 和 `agentSessions.calls` 都接受 `purposes` 筛选（空字符串代表没标用途的请求），`stats` 的 `groupBy`/`splitBy` 接受 `"purpose"`，分组键是 `{kind:"purpose", purpose?}`。插件侧的取值：Codex 主对话 `main`、压缩 `compact`，子代理线程按它的来源报 `guardian`、`review`、`compact`、`memory_consolidation`，其余子代理报 `subagent`；Claude Code 主对话 `main`、子代理 `subagent`；Pi 主对话 `main`、压缩 `compact`（lithe-ai-plugins #30）。
+
+**怎么显示。**
+- 筛选行在“供应商”后面加“用途”菜单，和模型、供应商菜单一样多选，菜单里列出这段时间出现过的用途，用量多的在前。三个菜单的选项来自同一次读取：按 `modelProvider` 分组、按 `purpose` 拆分，`optionNames` 从拆分键里汇总用途，不为用途另读一次。
+- 图表的“拆分”加“用途”，列表每行是一个用途；点一行只筛这个用途，再点取消，和其他拆分一致（`usage_pick.go`）。
+- 请求详情多一行“用途”；导出 CSV 在最后加 `purpose` 列，前面各列位置不变，按列号读取的脚本不受影响。
+- 用途名称原样显示插件给的值，宿主不翻译、不改名，也不按取值写分支：它们是各 Agent 自己的叫法，和权限模式名一样由插件维护。没标用途的请求显示为“未标用途”。
+- 用途筛选不是“只按 Agent 筛选”，消息数卡片在用途筛选下照样不显示（消息不是请求，Core 只按 Agent、会话和时间统计消息）。
+
+账号（`account`）同样能筛选和拆分，但插件从会话文件里读不到请求用的是哪个账号，现在都不报，所以没有加账号菜单；等有插件能报出账号时再加。
+
+**验证。** `usage_purpose_test.go` 的 `TestUsagePurposeFilterNarrowsTheOverviewAndTheRequests`（菜单选项来自按用途拆分的读取、筛选进入概览和请求页的查询、空用途照样传给 Core）和 `TestUsageSplitByPurpose`；`usage_overview_test.go` 的拆分、筛选和 `optionNames` 用例，`usage_pick_test.go` 的按用途点选，`usage_export_test.go` 的 `purpose` 列。截图场景 `lower-usage-by-purpose`、`usage-requests-purpose`、`usage-request-detail-purpose`（`TestVisualUsage`），截图在 `docs/assets/ai-window-usage-purpose/`。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
