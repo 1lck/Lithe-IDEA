@@ -1215,7 +1215,8 @@ func TestImplementationShortcutAndModifierClickAndEmptyBanner(t *testing.T) {
 	}
 	awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(implA) != nil })
 
-	// Empty implementation result announces noImplementations.
+	// An empty implementation result asks for the declaration; with none either, it announces
+	// noImplementations.
 	f.h.app.selectDocument(f.p, f.d.id)
 	f.d.view.GoToNavigation(0, 1, false)
 	f.h.settle()
@@ -1224,6 +1225,11 @@ func TestImplementationShortcutAndModifierClickAndEmptyBanner(t *testing.T) {
 	}
 	f.waitForRequests(t, 2)
 	f.deliver(t, "op-2", pluginMethodImplementation, locationsResult(t))
+	f.waitForRequests(t, 3)
+	if got := f.kernel.request(2); got.Operation != pluginSemanticDefinition {
+		t.Fatalf("fallback operation = %q, want %q", got.Operation, pluginSemanticDefinition)
+	}
+	f.deliver(t, "op-3", pluginMethodDefinition, locationsResult(t))
 	awaitDocumentState(t, f.h, func() bool { return f.h.shows(f.h.shared("desktop.semantics.noImplementations")) })
 
 	// Primary+Alt+Click asks for implementation; Primary+Click still asks for definition.
@@ -1239,8 +1245,8 @@ func TestImplementationShortcutAndModifierClickAndEmptyBanner(t *testing.T) {
 		Y:         cell.Y + cell.Height/2,
 		Modifiers: primaryModifier() | gfx.ModifierAlt,
 	})
-	f.waitForRequests(t, 3)
-	if got := f.kernel.request(2); got.Operation != pluginSemanticImplementation {
+	f.waitForRequests(t, 4)
+	if got := f.kernel.request(3); got.Operation != pluginSemanticImplementation {
 		t.Fatalf("Primary+Alt+Click operation = %q, want %q", got.Operation, pluginSemanticImplementation)
 	}
 	f.h.app.documentPointer(f.p, f.d, gfx.PointerEvent{
@@ -1250,10 +1256,115 @@ func TestImplementationShortcutAndModifierClickAndEmptyBanner(t *testing.T) {
 		Y:         cell.Y + cell.Height/2,
 		Modifiers: primaryModifier(),
 	})
-	f.waitForRequests(t, 4)
-	if got := f.kernel.request(3); got.Operation != pluginSemanticDefinition {
+	f.waitForRequests(t, 5)
+	if got := f.kernel.request(4); got.Operation != pluginSemanticDefinition {
 		t.Fatalf("Primary+Click operation = %q, want %q", got.Operation, pluginSemanticDefinition)
 	}
+}
+
+// Go to Implementation whose answer would leave the caret where it was opens the symbol's
+// declaration instead: a class nobody extends, or a supertype named in the header of its only
+// implementation (class AA extends A, on A).
+func TestImplementationWithoutOtherPlaceOpensDeclaration(t *testing.T) {
+	start := func(t *testing.T, column int) (*semanticFixture, string) {
+		t.Helper()
+		f := newSemanticFixture(t)
+		f.server.features = map[string]bool{featureImplementation: true}
+		declaration := filepath.Join(f.p.root, "Base.java")
+		if err := os.WriteFile(declaration, []byte("class Base {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.d.view.GoToNavigation(0, column, false)
+		f.h.settle()
+		handled, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b')
+		if err != nil || !handled {
+			t.Fatalf("implementation shortcut handled=%v err=%v", handled, err)
+		}
+		f.waitForRequests(t, 1)
+		return f, declaration
+	}
+	awaitFallback := func(t *testing.T, f *semanticFixture) {
+		t.Helper()
+		f.waitForRequests(t, 2)
+		got := f.kernel.request(1)
+		if got.Operation != pluginSemanticDefinition || got.Position == nil || *got.Position != *f.kernel.request(0).Position {
+			t.Fatalf("fallback request = %+v, want a definition request at the gesture", got)
+		}
+	}
+	noImplementations := func(f *semanticFixture) bool {
+		return f.h.shows(f.h.shared("desktop.semantics.noImplementations"))
+	}
+
+	t.Run("no implementations", func(t *testing.T) {
+		f, declaration := start(t, 1)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitFallback(t, f)
+		f.deliver(t, "op-2", pluginMethodDefinition, locationsResult(t, locationAt(declaration, 0, 6)))
+		awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(declaration) != nil })
+		if noImplementations(f) {
+			t.Fatal("the declaration opened and the empty notice was shown as well")
+		}
+	})
+	t.Run("supertype in the header of its only implementation", func(t *testing.T) {
+		f, declaration := start(t, 3)
+		// The implementing declaration's name ends before the caret on the same line.
+		implementation := locationAt(f.d.path, 0, 0)
+		implementation.Range.End.UTF16Column = 1
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t, implementation))
+		awaitFallback(t, f)
+		f.deliver(t, "op-2", pluginMethodDefinition, locationsResult(t, locationAt(declaration, 0, 6)))
+		awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(declaration) != nil })
+	})
+	t.Run("an implementation elsewhere is opened without asking again", func(t *testing.T) {
+		f, declaration := start(t, 2)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t, locationAt(declaration, 0, 6)))
+		awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(declaration) != nil })
+		if got := f.kernel.requestCount(); got != 1 {
+			t.Fatalf("requests = %d, want only the implementation request", got)
+		}
+	})
+	t.Run("the declaration itself has nowhere to go", func(t *testing.T) {
+		f, _ := start(t, 1)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitFallback(t, f)
+		f.deliver(t, "op-2", pluginMethodDefinition, locationsResult(t, locationAt(f.d.path, 0, 1)))
+		awaitDocumentState(t, f.h, func() bool { return noImplementations(f) })
+		if got := f.kernel.requestCount(); got != 2 {
+			t.Fatalf("requests = %d, want no usages request after the fallback", got)
+		}
+	})
+	t.Run("a newer go to declaration is not replaced by the fallback", func(t *testing.T) {
+		f, _ := start(t, 1)
+		handled, err := f.h.driver.ShortcutChord(primaryModifier(), 'b')
+		if err != nil || !handled {
+			t.Fatalf("declaration shortcut handled=%v err=%v", handled, err)
+		}
+		f.waitForRequests(t, 2)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitDocumentState(t, f.h, func() bool { return noImplementations(f) })
+		if got := f.kernel.requestCount(); got != 2 {
+			t.Fatalf("requests = %d, want the user's declaration request left alone", got)
+		}
+	})
+	t.Run("a failed declaration request keeps the implementation answer", func(t *testing.T) {
+		f, _ := start(t, 1)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitFallback(t, f)
+		f.h.app.applyPluginSemanticEvent(f.server, core.BackendEvent{
+			Type:        pluginSemanticCompleted,
+			OperationID: "op-2",
+			Method:      pluginMethodDefinition,
+			Error:       json.RawMessage(`{"code":-32603}`),
+		})
+		f.h.app.invalidator.Invalidate()
+		if err := f.h.driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		awaitDocumentState(t, f.h, func() bool { return noImplementations(f) })
+		if f.h.shows(f.h.shared("desktop.semantics.operationFailed")) {
+			t.Fatal("the fallback's failure was reported as the gesture's")
+		}
+	})
 }
 
 func TestImplementationFallbackToGutterAndSuperShortcutAndContextMenu(t *testing.T) {
