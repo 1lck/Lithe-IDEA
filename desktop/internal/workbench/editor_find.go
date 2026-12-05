@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ type editorFind struct {
 	key                                    editorFindKey
 	computed                               bool
 	matches                                []core.EditorByteRange
+	controls                               []gfx.ID
 	current                                int
 	truncated                              bool
 	failure                                string
@@ -59,7 +61,8 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 	}
 	f := &d.find
 	start, end := d.view.Selection()
-	isCurrentMatch := f.open && !f.pending && f.current >= 0 && f.current < len(f.matches) &&
+	isCurrentMatch := f.open && f.computed && !f.pending && f.key.version == d.view.Revision() &&
+		f.current >= 0 && f.current < len(f.matches) &&
 		start == f.matches[f.current].Start && end == f.matches[f.current].End
 	if end > start && !isCurrentMatch {
 		f.scope = &core.EditorByteRange{Start: start, End: end}
@@ -70,7 +73,7 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 		}
 	}
 	f.query.Select(0, utf8.RuneCountInString(f.query.Text()))
-	f.open, f.replace, f.focus = true, replace, true
+	f.open, f.replace, f.focus, f.refocus = true, replace, true, false
 	f.computed = false
 	a.performed("editor.find.open", surface)
 	a.invalidator.Invalidate()
@@ -89,9 +92,23 @@ func (a *App) closeEditorFind(d *document) {
 	}
 	f.open, f.pending, f.computed = false, false, false
 	f.matches = nil
+	f.controls = nil
 	f.refocus = true
 	d.view.ClearSearchMatches()
 	a.focusDocument(d.id)
+}
+
+func (a *App) closeEditorFindOnEscape(target gfx.ID) bool {
+	if a.project == nil || target.IsZero() {
+		return false
+	}
+	for _, d := range a.project.docs.list {
+		if d.find.open && slices.Contains(d.find.controls, target) {
+			a.closeEditorFind(d)
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) refreshEditorFind(p *project, d *document) {
@@ -263,6 +280,7 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 		return
 	}
 	a.refreshEditorFind(p, d)
+	f.controls = f.controls[:0]
 
 	ui.Column(c.Part("find")).FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
 		ui.Row(c).FillWidth().Items(ui.Center).Gap(5).Children(func() {
@@ -294,14 +312,20 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 				current = f.current + 1
 			}
 			ui.Text(c, i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
-			if a.gitIconButton(c, i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0) {
+			if box, clicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0); clicked {
 				c.After(func() { a.stepEditorFind(d, -1) })
+			} else {
+				f.controls = append(f.controls, box.N().ID)
 			}
-			if a.gitIconButton(c, i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0) {
+			if box, clicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0); clicked {
 				c.After(func() { a.stepEditorFind(d, 1) })
+			} else {
+				f.controls = append(f.controls, box.N().ID)
 			}
-			if a.gitIconButton(c, i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false) {
+			if box, clicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false); clicked {
 				c.After(func() { a.closeEditorFind(d) })
+			} else {
+				f.controls = append(f.controls, box.N().ID)
 			}
 		})
 		ui.Row(c.Part("find-options")).FillWidth().Items(ui.Center).Gap(18).Children(func() {
@@ -311,7 +335,8 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 				value    *bool
 				disabled bool
 			}{{"case", i18n.Shared(a.language(), "desktop.editorFind.case"), &f.matchCase, false}, {"word", i18n.Shared(a.language(), "desktop.editorFind.word"), &f.word, false}, {"regex", i18n.Shared(a.language(), "desktop.editorFind.regex"), &f.regex, false}, {"selection", i18n.Shared(a.language(), "desktop.editorFind.selection"), &f.selection, f.scope == nil}} {
-				ui.Checkbox(c.Part(option.key), option.value, option.label).Disabled(option.disabled)
+				cb := ui.Checkbox(c.Part(option.key), option.value, option.label).Disabled(option.disabled)
+				f.controls = append(f.controls, cb.N().ID)
 			}
 		})
 		if f.replace {
@@ -327,7 +352,9 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 					return gfx.EventResult{}
 				})
 				disabled := d.view.ReadOnly() || d.view.IsComposing() || f.pending || len(f.matches) == 0 || f.failure != ""
-				if ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceOne")).Outline().Small().Disabled(disabled).Clicked() {
+				replaceOne := ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceOne")).Outline().Small().Disabled(disabled)
+				f.controls = append(f.controls, replaceOne.N().ID)
+				if replaceOne.Clicked() {
 					c.After(func() {
 						r := f.replacement.Text()
 						at := f.matches[f.current].Start
@@ -335,7 +362,9 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 						a.runEditorFind(p, d, &r, &at)
 					})
 				}
-				if ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated).Clicked() {
+				replaceAll := ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated)
+				f.controls = append(f.controls, replaceAll.N().ID)
+				if replaceAll.Clicked() {
 					c.After(func() {
 						r := f.replacement.Text()
 						a.performed("editor.find.replaceAll", surfaceButton)
@@ -367,4 +396,5 @@ func (f *editorFind) dispose() {
 	}
 	f.open = false
 	f.matches = nil
+	f.controls = nil
 }

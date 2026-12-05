@@ -423,6 +423,34 @@ func TestEditorFindReopenUpdatesQueryFromSelection(t *testing.T) {
 	if d.find.scope == nil || *d.find.scope != scope {
 		t.Fatalf("reopening replace on current match overwrote scope: %+v, want %+v", d.find.scope, scope)
 	}
+
+	// Editing the document at the same byte span before refreshEditorFind runs invalidates
+	// the cached match revision, so reopening Find must pick up the new text at that span.
+	d.find.selection = false
+	d.find.regex = false
+	d.find.query.SetText("alpha")
+	h.app.refreshEditorFind(p, d)
+	h.await("alpha match selected", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len("alpha")}, Text: "omega"}}); err != nil {
+		t.Fatal(err)
+	}
+	d.view.SetSelection(0, len("omega"))
+	h.app.openEditorFind(false, surfaceShortcut)
+	h.settleChain()
+	if got := d.find.query.Text(); got != "omega" {
+		t.Fatalf("same-span edit before refresh kept stale query %q, want %q", got, "omega")
+	}
+
+	// Same-frame close + reopen must clear pending refocus so focus stays on the query field.
+	h.app.closeEditorFind(d)
+	h.app.openEditorFind(false, surfaceShortcut)
+	h.settleChain()
+	if !d.find.open || d.find.refocus {
+		t.Fatalf("same-frame close+reopen state open=%v refocus=%v", d.find.open, d.find.refocus)
+	}
+	if got := h.focusedName(); got != h.shared("desktop.editorFind.find") {
+		t.Fatalf("focus after same-frame close+reopen = %q, want %q", got, h.shared("desktop.editorFind.find"))
+	}
 	_ = p
 }
 
@@ -446,6 +474,30 @@ func TestEditorFindEscapeClosesFromEditorAndReplacement(t *testing.T) {
 		}
 		if got := h.driver.Snapshot().Focused; got != d.hit {
 			t.Fatalf("focus after closing from replacement = %v, want editor %v", got, d.hit)
+		}
+	})
+
+	t.Run("find bar option checkbox", func(t *testing.T) {
+		h, _, d := essentialsDocument(t, "alpha beta\nalpha")
+		d.find.debounce = -1
+		if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		h.click(center(h.hitLabeled(h.shared("desktop.editorFind.case"))))
+		h.settleChain()
+		if got := h.focusedName(); got != h.shared("desktop.editorFind.case") {
+			t.Fatalf("focused control = %q, want %q", got, h.shared("desktop.editorFind.case"))
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if d.find.open {
+			t.Fatal("Escape on find option checkbox did not close find bar")
+		}
+		if got := h.driver.Snapshot().Focused; got != d.hit {
+			t.Fatalf("focus after closing from checkbox = %v, want editor %v", got, d.hit)
 		}
 	})
 
