@@ -1,6 +1,8 @@
 package aiwindow
 
 import (
+	"fmt"
+	"sort"
 	"testing"
 	"time"
 
@@ -60,6 +62,59 @@ func currencyUsage(m *Model) {
 	}
 	source.mu.Unlock()
 	m.loadPricing()
+	richUsage(m)
+	m.wait()
+}
+
+// longSession gives session a-1 a long main thread whose context grows until the agent compacts it,
+// then grows again, and a subagent's requests beside it, so the context curve has a shape to draw.
+func longSession(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	// The long thread takes the place of the session's few requests, from the first of them.
+	var first agents.CallRow
+	kept := source.calls[:0]
+	for _, row := range source.calls {
+		if row.Call.SessionID != "a-1" {
+			kept = append(kept, row)
+		} else {
+			first = row
+		}
+	}
+	source.calls = kept
+	window := uint64(200_000)
+	prompt := uint64(14_000)
+	for n := range 36 {
+		row := first
+		call := row.Call
+		call.Key, call.StartedAtMs = fmt.Sprintf("a-1-long-%02d", n), ago(110*time.Minute-time.Duration(n)*150*time.Second)
+		call.Compaction = n == 22
+		if n%7 == 3 {
+			call.ThreadID = "sub-1"
+		}
+		row.Call = call
+		switch {
+		case call.Compaction:
+			prompt = 26_000
+		case call.ThreadID == "":
+			prompt += uint64(4_200 + (n%5)*1_900)
+		}
+		tokens := prompt
+		if call.ThreadID != "" {
+			tokens = 9_000
+		}
+		// The prompt is the input, the cache reads and the cache writes, as Core adds them up.
+		input, written := *call.Tokens.Input, *call.Tokens.CacheWrite5m
+		cached := tokens - input - written
+		hit := float64(cached) / float64(cached+input)
+		row.Call.Tokens.CacheRead, row.CacheHitRate = &cached, &hit
+		row.Call.RequestID = "req-" + call.Key
+		share := float64(tokens) / float64(window)
+		row.Context = &agents.CallContext{Tokens: tokens, Window: &window, Share: &share}
+		source.calls = append(source.calls, row)
+	}
+	sort.SliceStable(source.calls, func(i, j int) bool { return source.calls[i].Call.StartedAtMs > source.calls[j].Call.StartedAtMs })
+	source.mu.Unlock()
 	richUsage(m)
 	m.wait()
 }
@@ -186,6 +241,17 @@ func usageScenarios() []pageScenario {
 		{id: "lower-breakdown-table", page: PageUsage, captured: true, setUp: func(m *Model) {
 			lowerUsage(m)
 			m.setBreakdownMode(breakdownTable)
+		}},
+		{id: "usage-session-context", page: PageUsage, captured: true, setUp: func(m *Model) {
+			longSession(m)
+			m.showRequests(false, &sessionFilter{agent: alphaKey, id: "a-1", title: "Speed up the search index"})
+		}},
+		{id: "usage-request-context", page: PageUsage, captured: true, setUp: func(m *Model) {
+			longSession(m)
+			m.showRequests(false, &sessionFilter{agent: alphaKey, id: "a-1", title: "Speed up the search index"})
+			m.wait()
+			row := m.usage.requests.list.Calls[0]
+			m.usage.requests.detail = &row
 		}},
 		{id: "lower-breakdown-table-no-cache", page: PageUsage, captured: true, setUp: func(m *Model) {
 			lowerUsage(m)

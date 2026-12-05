@@ -129,6 +129,14 @@ func testCalls() []agents.CallRow {
 				prompt := agents.ByteRange{Start: 4_000, End: 4_600}
 				row.Call.PromptRange, row.PromptPreview = &prompt, session.Title
 			}
+			// Core tells how full each request's context was: the prompt it sent and, for the model
+			// whose window the plugin listed, the share of that window.
+			prompt := input + cached + uint64(300+n*40)
+			row.Context = &agents.CallContext{Tokens: prompt}
+			if session.Model == "test-model-large" {
+				window, share := uint64(200_000), float64(prompt)/200_000
+				row.Context.Window, row.Context.Share = &window, &share
+			}
 			// The responses ask for a few tool calls, and one request was stopped before it finished.
 			uses := uint64(n%3 + i%2)
 			row.Call.ToolUses = &uses

@@ -1120,6 +1120,109 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextTitle",
+      "description": "Title of the context curve of one session over its request table",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextTip",
+      "description": "Help of the context curve: what it draws, what it leaves out and where the window comes from",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextSeries",
+      "description": "Name of the context curve's line in its tooltip: the tokens of a request's prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextPeak",
+      "description": "Context curve summary: the largest prompt of the session, when the model's window is unknown",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tokens": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextPeakShare",
+      "description": "Context curve summary: the largest prompt of the session and its share of the model's window",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tokens": "string",
+        "share": "string",
+        "window": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextLatest",
+      "description": "Context curve note: the session has more requests than one read lists, so only its latest are drawn",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailContext",
+      "description": "Request detail label: how full the request's context was",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextOfWindow",
+      "description": "Request detail value: the prompt's tokens, the model's window and the share",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tokens": "string",
+        "window": "string",
+        "share": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.messages",
+      "description": "Overview card: how many messages the sessions hold over the period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesSub",
+      "description": "Second line of the messages card: what counts as a message",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesOne",
+      "description": "A day's message count in the activity calendar's tooltip, when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesCount",
+      "description": "A day's message count in the activity calendar's tooltip",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
     }
   ],
   "locales": {
@@ -1189,7 +1292,7 @@
       "desktop.aiWindow.usage.heatMonth9": "Sep",
       "desktop.aiWindow.usage.heatMore": "More",
       "desktop.aiWindow.usage.heatNote": "Tokens a day over the last 53 weeks",
-      "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own.",
+      "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own. The tooltip also gives the day's messages, unless the page is narrowed by model, provider, outcome, folder or search: a message is not a request, so those filters do not apply to it.",
       "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} tokens · {requests}",
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · No requests",
@@ -1270,7 +1373,19 @@
       "desktop.aiWindow.usage.toolUsesSub": "Asked for by the responses",
       "desktop.aiWindow.usage.topSessionsRowTip": "Show it on the Sessions page",
       "desktop.aiWindow.usage.topSessionsTip": "Sessions ranked by cost; the ones with no price follow, ranked by tokens. Click one to show it on the Sessions page.",
-      "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions"
+      "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions",
+      "desktop.aiWindow.usage.contextTitle": "Context",
+      "desktop.aiWindow.usage.contextTip": "How many tokens each request of the session's main thread sent as its prompt (input, cache reads and cache writes), oldest first. A subagent's requests fill a context of their own and are not drawn. The scale reaches the model's context window when the agent's plugin has listed the model with one since Lithe started.",
+      "desktop.aiWindow.usage.contextSeries": "Prompt",
+      "desktop.aiWindow.usage.contextPeak": "Peak {tokens}",
+      "desktop.aiWindow.usage.contextPeakShare": "Peak {tokens} · {share} of {window}",
+      "desktop.aiWindow.usage.contextLatest": "Latest {count} requests",
+      "desktop.aiWindow.usage.detailContext": "Context",
+      "desktop.aiWindow.usage.contextOfWindow": "{tokens} of {window} ({share})",
+      "desktop.aiWindow.usage.messages": "Messages",
+      "desktop.aiWindow.usage.messagesSub": "Your prompts and the agents' replies",
+      "desktop.aiWindow.usage.messagesOne": "1 message",
+      "desktop.aiWindow.usage.messagesCount": "{count} messages"
     },
     "zh-CN": {
       "desktop.aiWindow.error.usage.backendUnavailable": "智能体插件的后端没有运行。",
@@ -1338,7 +1453,7 @@
       "desktop.aiWindow.usage.heatMonth9": "9月",
       "desktop.aiWindow.usage.heatMore": "多",
       "desktop.aiWindow.usage.heatNote": "近 53 周每天的 Token 用量",
-      "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。",
+      "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。页面没有按模型、供应商、结果、目录或搜索筛选时，悬停提示还会显示这一天的消息数；消息不属于某个请求，这些筛选对它不起作用。",
       "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} Token · {requests}",
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 Token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · 没有请求",
@@ -1419,7 +1534,19 @@
       "desktop.aiWindow.usage.toolUsesSub": "模型回复中发起的工具调用",
       "desktop.aiWindow.usage.topSessionsRowTip": "在会话页中显示",
       "desktop.aiWindow.usage.topSessionsTip": "会话按费用从高到低排名，没有价格的会话排在后面，按 Token 排名。点击后在会话页中显示该会话。",
-      "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话"
+      "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话",
+      "desktop.aiWindow.usage.contextTitle": "上下文占用",
+      "desktop.aiWindow.usage.contextTip": "会话主线程每次请求发出的提示有多少令牌（输入、缓存读取和缓存写入），按请求先后排列。子代理的请求有自己的上下文，不画在这里。Lithe 启动后 Agent 插件列出过带上下文窗口的模型时，刻度画到这个窗口。",
+      "desktop.aiWindow.usage.contextSeries": "提示",
+      "desktop.aiWindow.usage.contextPeak": "最高 {tokens}",
+      "desktop.aiWindow.usage.contextPeakShare": "最高 {tokens}，占窗口 {window} 的 {share}",
+      "desktop.aiWindow.usage.contextLatest": "最近 {count} 次请求",
+      "desktop.aiWindow.usage.detailContext": "上下文占用",
+      "desktop.aiWindow.usage.contextOfWindow": "{tokens} / {window}（{share}）",
+      "desktop.aiWindow.usage.messages": "消息",
+      "desktop.aiWindow.usage.messagesSub": "你的提示和 Agent 的回复",
+      "desktop.aiWindow.usage.messagesOne": "1 条消息",
+      "desktop.aiWindow.usage.messagesCount": "{count} 条消息"
     }
   }
 }

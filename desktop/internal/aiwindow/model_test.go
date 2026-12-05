@@ -391,7 +391,11 @@ func TestSessionsRequestsShowTheSessionOverAllTime(t *testing.T) {
 	if m.page != PageUsage || m.usage.tab != usageRequests || m.usage.period != periodAll {
 		t.Fatalf("page %d, tab %d, period %d", m.page, m.usage.tab, m.usage.period)
 	}
-	if want := []agents.CallsQuery{{Agents: []string{alphaKey}, SessionID: "a-2", Limit: requestsPage, Previews: true}}; !reflect.DeepEqual(source.callsQueries, want) {
+	// The page of the session's requests, and its latest requests for the context curve.
+	if want := []agents.CallsQuery{
+		{Agents: []string{alphaKey}, SessionID: "a-2", Limit: requestsPage, Previews: true},
+		{Agents: []string{alphaKey}, SessionID: "a-2", Limit: agents.MaxCallsPage},
+	}; !reflect.DeepEqual(source.callsQueries, want) {
 		t.Fatalf("calls queries = %+v, want %+v", source.callsQueries, want)
 	}
 	stats := source.statsQueries[len(source.statsQueries)-1]

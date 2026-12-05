@@ -402,6 +402,7 @@ func (w *window) requestsTab(c ui.C) {
 		w.empty(c, title, text, action)
 		return
 	}
+	w.contextCard(c, r)
 	w.requestsStrip(c, r)
 	w.requestTotals(c, r)
 	w.requestsTable(c, r.list.Calls)
@@ -875,6 +876,9 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnProvider"), call.Provider)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnEffort"), call.Effort)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailContextWindow"), call.ContextWindow)
+		if row.Context != nil {
+			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailContext"), w.contextText(*row.Context))
+		}
 		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnInput"), call.Tokens.Input)
 		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnOutput"), call.Tokens.Output)
 		if writes, ok := call.Tokens.CacheWrite(); ok {

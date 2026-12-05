@@ -45,6 +45,14 @@ func (f usageFilter) none() bool {
 		f.outcome == outcomeAny && f.cwd == "" && strings.TrimSpace(f.search) == ""
 }
 
+// byAgentOnly says the filter narrows the requests by agent or not at all. Core counts the messages
+// of the sessions by agent, session and time alone, since a message is not a request, so only then
+// do its counts belong beside the requests the page shows.
+func (f usageFilter) byAgentOnly() bool {
+	return len(f.models) == 0 && len(f.providers) == 0 && f.outcome == outcomeAny && f.cwd == "" &&
+		strings.TrimSpace(f.search) == ""
+}
+
 // count is how many of the filter's parts are set, for the button that clears them.
 func (f usageFilter) count() int {
 	n := 0
