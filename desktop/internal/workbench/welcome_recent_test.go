@@ -216,14 +216,14 @@ func TestRecentProjectsMigratesLegacyHistoryWithoutWritingIt(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	loaded, _, err := reduceStoredRecent(ctx, prefs, kernel, core.NormalizeRecent(), false)
+	loaded, _, err := reduceStoredRecent(ctx, prefs, kernel, core.NormalizeRecent(), false, 0)
 	if err != nil || len(loaded.Entries) != 1 || !loaded.Entries[0].Pinned {
 		t.Fatalf("load legacy history: %+v, %v", loaded.Entries, err)
 	}
 	if _, err := os.Stat(prefs.Path(recentFile)); !os.IsNotExist(err) {
 		t.Fatalf("reading legacy history created the v2 file or failed: %v", err)
 	}
-	_, _, err = reduceStoredRecent(ctx, prefs, kernel, core.SetRecentTags(project, []string{"Work"}), true)
+	_, _, err = reduceStoredRecent(ctx, prefs, kernel, core.SetRecentTags(project, []string{"Work"}), true, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,14 +234,14 @@ func TestRecentProjectsMigratesLegacyHistoryWithoutWritingIt(t *testing.T) {
 	if err := prefs.Save(legacyRecentFile, []core.RecentProject{{Path: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, _, err = reduceStoredRecent(ctx, prefs, kernel, core.NormalizeRecent(), false)
+	loaded, _, err = reduceStoredRecent(ctx, prefs, kernel, core.NormalizeRecent(), false, 0)
 	if err != nil || len(loaded.Entries) != 1 || loaded.Entries[0].Path != project || len(loaded.Entries[0].Tags) != 1 {
 		t.Fatalf("an old client overwrote v2 history: %+v, %v", loaded.Entries, err)
 	}
-	if _, _, err := reduceStoredRecent(ctx, prefs, kernel, core.RemoveRecent(project), true); err != nil {
+	if _, _, err := reduceStoredRecent(ctx, prefs, kernel, core.RemoveRecent(project), true, 0); err != nil {
 		t.Fatal(err)
 	}
-	loaded, _, err = reduceStoredRecent(ctx, prefs, kernel, core.NormalizeRecent(), false)
+	loaded, _, err = reduceStoredRecent(ctx, prefs, kernel, core.NormalizeRecent(), false, 0)
 	if err != nil || len(loaded.Entries) != 0 {
 		t.Fatalf("empty v2 history revived legacy entries: %+v, %v", loaded.Entries, err)
 	}
@@ -259,7 +259,7 @@ func TestRecentProjectsLeaveInstalledPackageUnchanged(t *testing.T) {
 	installedpackagetest.Outside(t, prefs.Path(recentLockFile))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	result, _, err := reduceStoredRecent(ctx, prefs, core.NewClient(), core.RecordRecent(t.TempDir(), time.Unix(1, 0)), true)
+	result, _, err := reduceStoredRecent(ctx, prefs, core.NewClient(), core.RecordRecent(t.TempDir(), time.Unix(1, 0)), true, 0)
 	if err != nil || len(result.Entries) != 1 {
 		t.Fatalf("write recent history: %+v, %v", result.Entries, err)
 	}
@@ -473,7 +473,7 @@ func TestRecentProjectsCanStartNewHistoryAfterDamagedLegacyJSON(t *testing.T) {
 	project := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	result, _, err := reduceStoredRecent(ctx, prefs, core.NewClient(), core.RecordRecent(project, time.Unix(1, 0)), true)
+	result, _, err := reduceStoredRecent(ctx, prefs, core.NewClient(), core.RecordRecent(project, time.Unix(1, 0)), true, 0)
 	if err != nil || len(result.Entries) != 1 || result.Entries[0].Path != project {
 		t.Fatalf("save new recent history: %+v, %v", result.Entries, err)
 	}

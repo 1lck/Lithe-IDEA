@@ -48,6 +48,10 @@ func (w *window) usageScrollKey() int {
 // usagePage is the Usage page: the tabs and the period over the shown tab.
 func (w *window) usagePage(c ui.C) {
 	u := &w.model.usage
+	w.allowanceDialogs(c.Part("allowanceDialogs"))
+	if w.model.pricing.prices.open {
+		w.pricesDialog(c.Part("prices"))
+	}
 	if u.tab == usageRequests && u.requests.detail != nil {
 		w.requestDetail(c, *u.requests.detail)
 		return
@@ -175,7 +179,8 @@ func (w *window) windowCard(c ui.C, item quotaWindow, now time.Time) {
 	})
 }
 
-// limitHead is the line over an agent's allowance: its name and plan, and when it reported.
+// limitHead is the line over an agent's allowance: its name and plan, the buttons that read it now,
+// set its alerts and show its history, and when it reported.
 func (w *window) limitHead(c ui.C, snapshot agents.RateSnapshot) {
 	p := &w.pal
 	key := snapshot.PluginID + "/" + snapshot.AgentID
@@ -186,6 +191,7 @@ func (w *window) limitHead(c ui.C, snapshot agents.RateSnapshot) {
 			w.tag(c, snapshot.Plan, tagAccent)
 		}
 		ui.Spacer(c)
+		w.limitActions(c.Part("actions"), snapshot)
 		if snapshot.AtMs > 0 {
 			w.infoButton(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo", map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
 		}
@@ -210,7 +216,8 @@ func windowHasReset(window agents.RateWindow, now time.Time) bool {
 	return window.ResetsAtMs > 0 && window.ResetsAtMs <= now.UnixMilli()
 }
 
-// limitWindow is one window of an allowance: its name, the share used as a bar, and the reset.
+// limitWindow is one window of an allowance: its name, the share used as a bar, the reset and the
+// alerts set on it.
 func (w *window) limitWindow(c ui.C, window agents.RateWindow, now time.Time) {
 	p := &w.pal
 	reset := windowHasReset(window, now)
@@ -235,20 +242,31 @@ func (w *window) limitWindow(c ui.C, window agents.RateWindow, now time.Time) {
 			ui.Text(c, value).FontSize(12).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
 		})
 		w.shareBar(c, used/100, tone, 6)
-		switch {
-		case reset:
-			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})).
-				FontSize(11).Color(p.muted).Ellipsis()
-		case window.ResetsAtMs > now.UnixMilli():
-			left := time.UnixMilli(window.ResetsAtMs).Sub(now)
-			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(left)})).
-				FontSize(11).Color(p.muted).Ellipsis()
+		alerted := window.Alert != nil && len(window.Alert.Thresholds) > 0
+		if !reset && window.ResetsAtMs <= now.UnixMilli() && !alerted {
+			return
 		}
+		ui.Row(c.Part("foot")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			switch {
+			case reset:
+				ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})).
+					FontSize(11).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+			case window.ResetsAtMs > now.UnixMilli():
+				left := time.UnixMilli(window.ResetsAtMs).Sub(now)
+				ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(left)})).
+					FontSize(11).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+			}
+			ui.Spacer(c)
+			w.alertNote(c.Part("alert"), window, reset)
+		})
 	})
 }
 
 // windowName is the name of an allowance window: the agent's own, or its length.
-func (w *window) windowName(window agents.RateWindow) string {
+func (w *window) windowName(window agents.RateWindow) string { return windowNameIn(w.lang, window) }
+
+// windowNameIn is windowName in lang, for the dialogs the model fills.
+func windowNameIn(lang i18n.Language, window agents.RateWindow) string {
 	if window.Label != "" {
 		return window.Label
 	}
@@ -257,11 +275,11 @@ func (w *window) windowName(window agents.RateWindow) string {
 	case minutes == 0:
 		return window.ID
 	case minutes%(24*60) == 0:
-		return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.windowDays", map[string]string{"count": strconv.FormatUint(minutes/(24*60), 10)})
+		return i18n.SharedFormat(lang, "desktop.aiWindow.usage.windowDays", map[string]string{"count": strconv.FormatUint(minutes/(24*60), 10)})
 	case minutes%60 == 0:
-		return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.windowHours", map[string]string{"count": strconv.FormatUint(minutes/60, 10)})
+		return i18n.SharedFormat(lang, "desktop.aiWindow.usage.windowHours", map[string]string{"count": strconv.FormatUint(minutes/60, 10)})
 	}
-	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.windowMinutes", map[string]string{"count": strconv.FormatUint(minutes, 10)})
+	return i18n.SharedFormat(lang, "desktop.aiWindow.usage.windowMinutes", map[string]string{"count": strconv.FormatUint(minutes, 10)})
 }
 
 // span is a stretch of time to come in days and hours, hours and minutes, or minutes.
@@ -384,6 +402,7 @@ func (w *window) requestsTab(c ui.C) {
 		w.empty(c, title, text, action)
 		return
 	}
+	w.contextCard(c, r)
 	w.requestsStrip(c, r)
 	w.requestTotals(c, r)
 	w.requestsTable(c, r.list.Calls)
@@ -435,7 +454,7 @@ func (w *window) requestTotals(c ui.C, r *requestsModel) {
 	if r.priced || r.unpriced > 0 {
 		cost := kpi{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), value: "—"}
 		if r.priced {
-			cost.value = usd(r.cost)
+			cost.value = w.money(r.cost)
 		}
 		if r.unpriced > 0 {
 			cost.sub = w.unpricedLine(r.unpriced)
@@ -718,7 +737,7 @@ func (w *window) requestCell(c ui.C, column requestColumn, row agents.CallRow) {
 		}
 	case colCost:
 		if row.Cost != nil {
-			cost := usd(row.Cost.USD)
+			cost := w.money(row.Cost.USD)
 			if row.Cost.Approximate {
 				cost = "≈" + cost
 			}
@@ -857,6 +876,9 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnProvider"), call.Provider)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnEffort"), call.Effort)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailContextWindow"), call.ContextWindow)
+		if row.Context != nil {
+			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailContext"), w.contextText(*row.Context))
+		}
 		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnInput"), call.Tokens.Input)
 		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnOutput"), call.Tokens.Output)
 		if writes, ok := call.Tokens.CacheWrite(); ok {
@@ -868,7 +890,7 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnHitRate"), percent(*row.CacheHitRate))
 		}
 		if row.Cost != nil {
-			cost := usd(row.Cost.USD)
+			cost := w.money(row.Cost.USD)
 			if row.Cost.Approximate {
 				cost = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.costApproximate", map[string]string{"cost": cost})
 			}
@@ -980,7 +1002,7 @@ func (w *window) usageSessionsTab(c ui.C) {
 				if s.priced {
 					cost := "—"
 					if row.Cost != nil && row.Cost.PricedCalls > 0 {
-						cost = usd(row.Cost.USD)
+						cost = w.money(row.Cost.USD)
 					}
 					ui.Text(c, cost).Width(64).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
 				}

@@ -27,6 +27,8 @@ func tabCategory(tab libraryTab) itemCategory {
 		return categoryCommands
 	case libraryRules:
 		return categoryRules
+	case libraryEnvironment:
+		return categoryEnvironment
 	}
 	return categoryServers
 }
@@ -41,6 +43,8 @@ func itemKey(tab libraryTab, key string) string {
 		return "skill:" + key
 	case libraryHooks:
 		return "hook:" + key
+	case libraryEnvironment:
+		return variableItem(key)
 	}
 	return "server:" + key
 }
@@ -56,6 +60,8 @@ func tabBusyKey(tab libraryTab) string {
 		return "skills"
 	case libraryHooks:
 		return "hooks"
+	case libraryEnvironment:
+		return "environment"
 	}
 	return "servers"
 }
@@ -103,6 +109,10 @@ func (l *libraryModel) shownKeys(tab libraryTab) []string {
 		for _, hook := range l.shownHooks() {
 			keys = append(keys, hook.ID)
 		}
+	case libraryEnvironment:
+		for _, variable := range l.shownVariables() {
+			keys = append(keys, variable.Name)
+		}
 	default:
 		if documents, ok := tabDocuments(tab); ok {
 			for _, document := range l.shownDocuments(documents) {
@@ -128,6 +138,8 @@ func (l *libraryModel) itemStates(tab libraryTab, key string) map[string]string 
 		return nil
 	case libraryHooks:
 		return l.view.States.Hooks[key]
+	case libraryEnvironment:
+		return l.view.States.Environment[key]
 	}
 	return l.view.States.MCPServers[key]
 }
@@ -299,6 +311,8 @@ func (m *Model) batchRemove(tab libraryTab, keys []string) {
 		m.removeSkills(keys, action)
 	case tab == libraryHooks:
 		m.removeHooks(keys, action)
+	case tab == libraryEnvironment:
+		m.removeVariables(keys, action)
 	default:
 		m.removeServers(keys, action)
 	}
@@ -349,6 +363,10 @@ func (w *window) batchRemoveAsk(tab libraryTab, keys []string) {
 	case libraryRules:
 		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.rules.confirmRemoveOneTitle"),
 			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.rules.confirmRemoveManyTitle", map[string]string{"count": many}))
+		text = w.removeManyText(names)
+	case libraryEnvironment:
+		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.environment.confirmRemoveOneTitle"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.environment.confirmRemoveManyTitle", map[string]string{"count": many}))
 		text = w.removeManyText(names)
 	default:
 		title = plural(len(keys), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.confirmRemoveOneTitle"),

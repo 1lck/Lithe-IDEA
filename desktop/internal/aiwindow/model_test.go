@@ -132,21 +132,21 @@ func TestSessionsKeepEachSessionsTokensAndCostForItsRow(t *testing.T) {
 		if sums(got.total.Tokens) != tokens || got.total.Calls != calls {
 			t.Fatalf("session %s: tokens %+v and %d calls, want %+v and %d", session.SessionID, sums(got.total.Tokens), got.total.Calls, tokens, calls)
 		}
-		text, ok := sessionCost(got.total, true)
-		if !ok || text != usd(cost) {
-			t.Fatalf("session %s: cost %q (%v), want %q", session.SessionID, text, ok, usd(cost))
+		text, ok := sessionCost(got.total, true, money{})
+		if !ok || text != moneyText(cost, "") {
+			t.Fatalf("session %s: cost %q (%v), want %q", session.SessionID, text, ok, moneyText(cost, ""))
 		}
 	}
 }
 
 func TestSessionCostIsLeftOutWhenNothingWasPriced(t *testing.T) {
-	if text, ok := sessionCost(agents.Summary{}, false); ok {
+	if text, ok := sessionCost(agents.Summary{}, false, money{}); ok {
 		t.Fatalf("a session without sums has the cost %q", text)
 	}
-	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{UnpricedCalls: 3}}, true); ok {
+	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{UnpricedCalls: 3}}, true, money{}); ok {
 		t.Fatalf("a session of unpriced calls has the cost %q", text)
 	}
-	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{USD: 40.629, PricedCalls: 2}}, true); !ok || text != "$40.63" {
+	if text, ok := sessionCost(agents.Summary{Cost: &agents.CostTotal{USD: 40.629, PricedCalls: 2}}, true, money{}); !ok || text != "$40.63" {
 		t.Fatalf("cost = %q (%v)", text, ok)
 	}
 }
@@ -391,7 +391,11 @@ func TestSessionsRequestsShowTheSessionOverAllTime(t *testing.T) {
 	if m.page != PageUsage || m.usage.tab != usageRequests || m.usage.period != periodAll {
 		t.Fatalf("page %d, tab %d, period %d", m.page, m.usage.tab, m.usage.period)
 	}
-	if want := []agents.CallsQuery{{Agents: []string{alphaKey}, SessionID: "a-2", Limit: requestsPage, Previews: true}}; !reflect.DeepEqual(source.callsQueries, want) {
+	// The page of the session's requests, and its latest requests for the context curve.
+	if want := []agents.CallsQuery{
+		{Agents: []string{alphaKey}, SessionID: "a-2", Limit: requestsPage, Previews: true},
+		{Agents: []string{alphaKey}, SessionID: "a-2", Limit: agents.MaxCallsPage},
+	}; !reflect.DeepEqual(source.callsQueries, want) {
 		t.Fatalf("calls queries = %+v, want %+v", source.callsQueries, want)
 	}
 	stats := source.statsQueries[len(source.statsQueries)-1]

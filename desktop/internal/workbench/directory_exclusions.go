@@ -69,9 +69,13 @@ type projectIndexing struct {
 	configFingerprint   string // SHA-256 hex of private rules file when last loaded or saved ("missing" if absent)
 	status              core.IndexingStatus
 	presentation        map[string]core.ResolvedDirectoryEntry
-	customIconCache     map[string]gfx.Icon
-	pluginTypesByKey    map[string][]core.PluginDirectoryType
-	pluginMarksByKey    map[string][]core.PluginDirectoryMark
+	// presentationInputs identifies the rules, plugin layers and Git exclusions presentation
+	// was resolved with. While they stay the same an entry stays true, since Core resolves
+	// each path by itself, so only paths without an entry are asked for.
+	presentationInputs string
+	customIconCache    map[string]gfx.Icon
+	pluginTypesByKey   map[string][]core.PluginDirectoryType
+	pluginMarksByKey   map[string][]core.PluginDirectoryMark
 	// generation rejects an installation a newer one replaced; presGeneration does the same for presentation.
 	generation     uint64
 	presGeneration uint64
@@ -244,8 +248,15 @@ func (a *App) installIndexing(p *project, refresh bool) {
 	})
 }
 
-// refreshDirectoryPresentation asks Core for the flat presentation map of all currently loaded
-// tree nodes so drawTreeContent can style each row in O(1) without per-frame work.
+// presentationSlack is how many entries of paths the tree no longer shows the presentation map
+// may keep before it is resolved afresh for the rows alone.
+const presentationSlack = 4096
+
+// refreshDirectoryPresentation asks Core how the rows of the tree are presented, so
+// drawTreeContent can style each row in O(1) without per-frame work. It runs after every change
+// of the tree's shape, so it asks only for the paths it has no answer for: opening a folder
+// asks for what the folder holds, not for every row of the tree. When the rules, the plugin
+// layers or the Git exclusions changed since the answers it has, it asks for every row.
 func (a *App) refreshDirectoryPresentation(p *project) {
 	if p == nil || p.remote != nil || p.ctx == nil {
 		return
@@ -255,23 +266,11 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 		return
 	}
 	ix := &p.indexing
-	paths := make([]string, 0, len(p.tree.rows))
-	for _, n := range p.tree.rows {
-		if n != nil && n.path != "" {
-			paths = append(paths, n.path)
-			// The folders a compact row stands for are asked too: a marked one keeps its own row.
-			paths = append(paths, p.tree.chainAbove(n)...)
-		}
-	}
-	if len(paths) == 0 {
-		return
-	}
 	gitExcluded := make([]string, 0, len(ix.status.ExcludedDirectories))
 	for dir := range ix.status.ExcludedDirectories {
 		gitExcluded = append(gitExcluded, dir)
 	}
-	ix.presGeneration++
-	gen := ix.presGeneration
+	slices.Sort(gitExcluded)
 	rules := ix.rules
 	var shared json.RawMessage
 	if ix.sharedConfigEnabled {
@@ -279,6 +278,44 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 	}
 	pluginTypes := p.pluginDirectoryTypes()
 	pluginMarks := p.pluginDirectoryMarks()
+	inputs := directoryPresentationInputs(rules, shared, pluginTypes, pluginMarks, gitExcluded)
+	// collect returns the paths to ask for, every one or only those without an answer, and
+	// how many paths the rows have.
+	collect := func(every bool) (paths []string, total int) {
+		add := func(path string) {
+			total++
+			if !every {
+				if _, known := ix.presentation[path]; known {
+					return
+				}
+			}
+			paths = append(paths, path)
+		}
+		for _, n := range p.tree.rows {
+			if n != nil && n.path != "" {
+				add(n.path)
+				// The folders a compact row stands for are asked too: a marked one keeps
+				// its own row.
+				for _, above := range p.tree.chainAbove(n) {
+					add(above)
+				}
+			}
+		}
+		return paths, total
+	}
+	afresh := inputs == "" || inputs != ix.presentationInputs
+	paths, total := collect(afresh)
+	if !afresh && len(ix.presentation) > total+presentationSlack {
+		afresh = true
+		paths, _ = collect(true)
+	}
+	if len(paths) == 0 {
+		// Every row has its answer. A request in flight still holds: it asked under the
+		// same inputs.
+		return
+	}
+	ix.presGeneration++
+	gen := ix.presGeneration
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, shared, pluginTypes, pluginMarks, gitExcluded, paths)
 		return func(a *App) {
@@ -293,7 +330,11 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 				return
 			}
 			regroup := a.compactFolders() && ownRowsChanged(ix.presentation, res.Entries, paths)
-			ix.presentation = res.Entries
+			if afresh || ix.presentation == nil {
+				ix.presentation, ix.presentationInputs = res.Entries, inputs
+			} else {
+				maps.Copy(ix.presentation, res.Entries)
+			}
 			if regroup {
 				p.tree.rowsDirty = true
 			}
@@ -302,6 +343,23 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 			}
 		}
 	})
+}
+
+// directoryPresentationInputs identifies what a directory presentation is resolved with, apart
+// from the paths: equal inputs give a path the same entry. It is empty when the inputs cannot
+// be told apart, and the presentation is then resolved afresh every time.
+func directoryPresentationInputs(rules, shared json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded []string) string {
+	encoded, err := json.Marshal(struct {
+		Rules, Shared json.RawMessage
+		Types         []core.PluginDirectoryType
+		Marks         []core.PluginDirectoryMark
+		GitExcluded   []string
+	}{rules, shared, pluginTypes, pluginMarks, gitExcluded})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
 }
 
 // releaseIndexing gives up the project's lease as it closes. It runs past the project's end.

@@ -55,6 +55,19 @@ type CatalogAgent struct {
 	// SessionRootVariables names the environment variables the agent's session directories
 	// read; agentSessions.configure passes their values.
 	SessionRootVariables []string `json:"sessionRootVariables,omitempty"`
+	// Usage is which usage features the agent's plugin implements; nil when it declares none.
+	Usage *UsageFeatures `json:"usage,omitempty"`
+}
+
+// UsageFeatures are the usage features an agent's plugin implements: asking the agent's service
+// for its rate limits now, exchange rates for the currency costs show in, prices the user sets for
+// its models, and alerts on its rate-limit windows. A command for one it leaves out refuses with
+// agentUsage.notDeclared.
+type UsageFeatures struct {
+	RateLimits      bool `json:"rateLimits"`
+	ExchangeRates   bool `json:"exchangeRates"`
+	CustomPrices    bool `json:"customPrices"`
+	RateLimitAlerts bool `json:"rateLimitAlerts"`
 }
 
 // Update is how the agent's CLI updates itself: the host runs the tool with these arguments in
@@ -372,6 +385,31 @@ type RateWindow struct {
 	UsedPercent   float64 `json:"usedPercent"`
 	WindowMinutes uint64  `json:"windowMinutes,omitempty"`
 	ResetsAtMs    int64   `json:"resetsAtMs,omitempty"`
+	// Alert is the user's alert on the window, nil without one.
+	Alert *RateAlert `json:"alert,omitempty"`
+}
+
+// RateAlert is an alert on a rate-limit window: its thresholds in percent, ascending, and the
+// highest of them the window's share has reached, 0 for none.
+type RateAlert struct {
+	Thresholds []uint8 `json:"thresholds"`
+	Reached    uint8   `json:"reached,omitempty"`
+}
+
+// RateHistory is the readings Core kept of one rate-limit window, oldest first.
+type RateHistory struct {
+	Window        string      `json:"window"`
+	Label         string      `json:"label,omitempty"`
+	WindowMinutes uint64      `json:"windowMinutes,omitempty"`
+	Points        []RatePoint `json:"points"`
+}
+
+// RatePoint is one reading of a rate-limit window: when, the share used and when the window resets.
+// Within one cycle readings are at least five minutes apart.
+type RatePoint struct {
+	AtMs        int64   `json:"atMs"`
+	UsedPercent float64 `json:"usedPercent"`
+	ResetsAtMs  int64   `json:"resetsAtMs,omitempty"`
 }
 
 // RecordsConfig is agentSessions.configure's payload.
@@ -382,6 +420,10 @@ type RecordsConfig struct {
 	// Environment holds the values of the catalog's sessionRootVariables.
 	Environment map[string]string `json:"environment"`
 	PricesFile  string            `json:"pricesFile,omitempty"`
+	// DataDirectory is an absolute directory of the platform's application data, never the cache
+	// directory, where Core keeps what the user sets for usage (prices, currency, alerts) and the
+	// rate-limit history; Core creates it on the first write.
+	DataDirectory string `json:"dataDirectory,omitempty"`
 }
 
 // RecordsConfigured is agentSessions.configure's answer.
@@ -585,6 +627,18 @@ type StatsQuery struct {
 	Search           string         `json:"search,omitempty"`
 	Detail           bool           `json:"detail,omitempty"`
 	Sessions         *SessionsQuery `json:"sessions,omitempty"`
+	// Messages asks a read by hour or day for how many messages the sessions hold in each. The
+	// agent, session and time filters apply to them; the filters of calls do not, as a message is
+	// not a call.
+	Messages bool `json:"messages,omitempty"`
+}
+
+// MessageCount is how many messages of the sessions fall in one hour or day, keyed like the
+// summaries of that grouping. A message is a searchable span the agent's plugin dated, counted once
+// even when a copied or subagent file holds it too.
+type MessageCount struct {
+	Key      GroupKey `json:"key"`
+	Messages uint64   `json:"messages"`
 }
 
 // SessionsQuery asks a stats read for its figures per session; Top is how many of the costliest
@@ -639,6 +693,7 @@ type Stats struct {
 	Summaries  []Summary       `json:"summaries"`
 	Speeds     []SpeedRank     `json:"speeds,omitempty"`
 	Sessions   *SessionFigures `json:"sessions,omitempty"`
+	Messages   []MessageCount  `json:"messages,omitempty"`
 	RateLimits []RateSnapshot  `json:"rateLimits"`
 }
 

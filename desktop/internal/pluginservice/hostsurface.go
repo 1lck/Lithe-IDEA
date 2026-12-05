@@ -153,6 +153,57 @@ type Workbench interface {
 	Prompt(ctx context.Context, request PromptRequest) (*int, error)
 	// OpenExternal opens an http or https address in the system browser.
 	OpenExternal(ctx context.Context, address string) error
+	// RecentProjectsList reads the application's recent projects list and
+	// retention capacity. A remote entry carries only its display name, no
+	// connection route. The list is global to the application, not per workspace.
+	RecentProjectsList(ctx context.Context) (RecentProjectsListResult, error)
+	// RecentProjectsEdit applies a batch of operations (upsert, remove,
+	// setPinned, setTags) atomically to the latest list. operations is the
+	// plugin's operations array, validated by Core. dryRun computes without
+	// saving or publishing. Work already queued is not undone by a cancellation.
+	RecentProjectsEdit(ctx context.Context, operations json.RawMessage, dryRun bool) (RecentProjectsChangeResult, error)
+	// RecentProjectsSetCapacity sets the unpinned retention capacity (1-200).
+	// dryRun computes without saving or publishing. Lowering trims the unpinned
+	// projects beyond the limit; pinned projects are unaffected. Work already
+	// queued is not undone by a cancellation.
+	RecentProjectsSetCapacity(ctx context.Context, capacity int, dryRun bool) (RecentProjectsCapacityResult, error)
+}
+
+// RecentProjectView is one entry of RecentProjectsListResult. A remote project
+// carries only its display name in Remote, never the connection route.
+type RecentProjectView struct {
+	Path         string               `json:"path"`
+	LastOpenedAt int64                `json:"lastOpenedAt"`
+	Pinned       bool                 `json:"pinned"`
+	Tags         []string             `json:"tags"`
+	Remote       *RecentProjectRemote `json:"remote,omitempty"`
+}
+
+// RecentProjectRemote is the display name of a remote project, the only remote
+// field recentProjects.list exposes.
+type RecentProjectRemote struct {
+	Name string `json:"name"`
+}
+
+// RecentProjectsListResult is the recent projects list and retention capacity.
+type RecentProjectsListResult struct {
+	Capacity        int                 `json:"capacity"`
+	DefaultCapacity int                 `json:"defaultCapacity"`
+	Entries         []RecentProjectView `json:"entries"`
+}
+
+// RecentProjectsChangeResult names the paths an edit newly retained and the
+// paths no longer retained after the batch and the capacity.
+type RecentProjectsChangeResult struct {
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+// RecentProjectsCapacityResult is the capacity a setCapacity applied and the
+// paths it trimmed.
+type RecentProjectsCapacityResult struct {
+	Capacity int      `json:"capacity"`
+	Removed  []string `json:"removed"`
 }
 
 // hostFailureOf converts a Workbench error into the failure the backend sees.

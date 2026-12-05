@@ -1,8 +1,12 @@
 package aiwindow
 
 import (
+	"fmt"
+	"sort"
 	"testing"
+	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
 )
@@ -26,6 +30,109 @@ func lowerUsage(m *Model) {
 	source.limits = manyAgentsLimits()
 	source.mu.Unlock()
 	richUsage(m)
+	m.wait()
+}
+
+// allowanceUsage is richUsage with the allowance of two agents carrying alerts: Alpha's five-hour
+// window has thresholds it has not reached, and Beta's has reached its 90% one.
+func allowanceUsage(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	limits := manyAgentsLimits()
+	limits[0].Windows[0].Alert = &agents.RateAlert{Thresholds: []uint8{50, 90}}
+	limits[1].Windows[0].Alert = &agents.RateAlert{Thresholds: []uint8{80, 90}, Reached: 90}
+	limits[1].Windows[1].Alert = &agents.RateAlert{Thresholds: []uint8{75}}
+	source.limits = limits
+	source.mu.Unlock()
+	richUsage(m)
+	m.wait()
+}
+
+// currencyUsage is richUsage shown in yuan, with the rates of three currencies Alpha's plugin
+// reported an hour ago.
+func currencyUsage(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	at := ago(time.Hour)
+	source.mu.Lock()
+	source.pricingFake.settings.Currency = "CNY"
+	source.pricingFake.settings.ExchangeRates = []agents.ExchangeRate{
+		{Currency: "CNY", PerUSD: 7.21, AtMs: at, PluginID: testPlugin, AgentID: "alpha"},
+		{Currency: "EUR", PerUSD: 0.95, AtMs: at, PluginID: testPlugin, AgentID: "alpha"},
+		{Currency: "JPY", PerUSD: 151.4, AtMs: at, PluginID: testPlugin, AgentID: "alpha"},
+	}
+	source.mu.Unlock()
+	m.loadPricing()
+	richUsage(m)
+	m.wait()
+}
+
+// longSession gives session a-1 a long main thread whose context grows until the agent compacts it,
+// then grows again, and a subagent's requests beside it, so the context curve has a shape to draw.
+func longSession(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	// The long thread takes the place of the session's few requests, from the first of them.
+	var first agents.CallRow
+	kept := source.calls[:0]
+	for _, row := range source.calls {
+		if row.Call.SessionID != "a-1" {
+			kept = append(kept, row)
+		} else {
+			first = row
+		}
+	}
+	source.calls = kept
+	window := uint64(200_000)
+	prompt := uint64(14_000)
+	for n := range 36 {
+		row := first
+		call := row.Call
+		call.Key, call.StartedAtMs = fmt.Sprintf("a-1-long-%02d", n), ago(110*time.Minute-time.Duration(n)*150*time.Second)
+		call.Compaction = n == 22
+		if n%7 == 3 {
+			call.ThreadID = "sub-1"
+		}
+		row.Call = call
+		switch {
+		case call.Compaction:
+			prompt = 26_000
+		case call.ThreadID == "":
+			prompt += uint64(4_200 + (n%5)*1_900)
+		}
+		tokens := prompt
+		if call.ThreadID != "" {
+			tokens = 9_000
+		}
+		// The prompt is the input, the cache reads and the cache writes, as Core adds them up.
+		input, written := *call.Tokens.Input, *call.Tokens.CacheWrite5m
+		cached := tokens - input - written
+		hit := float64(cached) / float64(cached+input)
+		row.Call.Tokens.CacheRead, row.CacheHitRate = &cached, &hit
+		row.Call.RequestID = "req-" + call.Key
+		share := float64(tokens) / float64(window)
+		row.Context = &agents.CallContext{Tokens: tokens, Window: &window, Share: &share}
+		source.calls = append(source.calls, row)
+	}
+	sort.SliceStable(source.calls, func(i, j int) bool { return source.calls[i].Call.StartedAtMs > source.calls[j].Call.StartedAtMs })
+	source.mu.Unlock()
+	richUsage(m)
+	m.wait()
+}
+
+// pricedUsage is richUsage with a price the user set for Alpha's large model, and the prices dialog
+// open on Alpha.
+func pricedUsage(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	cacheRead := 0.3
+	source.mu.Lock()
+	source.pricingFake.settings.Agents = []agents.AgentUsageSettings{{PluginID: testPlugin, AgentID: "alpha", Prices: []agents.ModelPrice{
+		{Model: "test-model-large", Price: agents.Price{Input: 3, Output: 15, CacheRead: &cacheRead}},
+	}}}
+	source.mu.Unlock()
+	m.loadPricing()
+	richUsage(m)
+	m.wait()
+	m.openPrices()
 	m.wait()
 }
 
@@ -109,9 +216,42 @@ func usageScenarios() []pageScenario {
 			lowerUsage(m)
 			m.setQuotaSort(quotaSortReset)
 		}},
+		{id: "usage-allowance-alerts", page: PageUsage, captured: true, setUp: allowanceUsage},
+		{id: "usage-allowance-alerts-dialog", page: PageUsage, captured: true, setUp: func(m *Model) {
+			allowanceUsage(m)
+			for _, snapshot := range m.usage.overview.limits {
+				if snapshot.AgentID == "alpha" {
+					m.openAlerts(snapshot)
+				}
+			}
+			m.usage.allowance.alerts.windows[1].text = "80, 95, 120"
+		}},
+		{id: "usage-allowance-history", page: PageUsage, captured: true, setUp: func(m *Model) {
+			allowanceUsage(m)
+			m.openHistory(alphaKey)
+		}},
+		{id: "usage-currency", page: PageUsage, captured: true, setUp: currencyUsage},
+		{id: "usage-prices-dialog", page: PageUsage, captured: true, setUp: pricedUsage},
+		{id: "usage-prices-form", page: PageUsage, captured: true, setUp: func(m *Model) {
+			pricedUsage(m)
+			m.editPrice("test-model-small")
+			e := m.pricing.prices.edit
+			e.fields[priceInput], e.fields[priceOutput], e.fields[priceCacheWrite] = "0.8", "4", "-1"
+		}},
 		{id: "lower-breakdown-table", page: PageUsage, captured: true, setUp: func(m *Model) {
 			lowerUsage(m)
 			m.setBreakdownMode(breakdownTable)
+		}},
+		{id: "usage-session-context", page: PageUsage, captured: true, setUp: func(m *Model) {
+			longSession(m)
+			m.showRequests(false, &sessionFilter{agent: alphaKey, id: "a-1", title: "Speed up the search index"})
+		}},
+		{id: "usage-request-context", page: PageUsage, captured: true, setUp: func(m *Model) {
+			longSession(m)
+			m.showRequests(false, &sessionFilter{agent: alphaKey, id: "a-1", title: "Speed up the search index"})
+			m.wait()
+			row := m.usage.requests.list.Calls[0]
+			m.usage.requests.detail = &row
 		}},
 		{id: "lower-breakdown-table-no-cache", page: PageUsage, captured: true, setUp: func(m *Model) {
 			lowerUsage(m)

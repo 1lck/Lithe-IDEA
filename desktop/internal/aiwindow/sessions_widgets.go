@@ -153,7 +153,7 @@ func (w *window) modelsTable(c ui.C, models []agents.Summary) {
 				ui.Text(c, w.tokensBreakdown(sums(summary.Tokens))).FontSize(11.5).Color(p.muted).Ellipsis().Width(modelTokensWidth).Shrink(1).MinWidth(0)
 				cost, ink := "—", p.faint
 				if summary.Cost != nil && summary.Cost.PricedCalls > 0 {
-					cost, ink = usd(summary.Cost.USD), p.green
+					cost, ink = w.money(summary.Cost.USD), p.green
 				}
 				ui.Text(c, cost).FontSize(12).Color(ink).Width(56).Shrink(0).TextEnd()
 			})

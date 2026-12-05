@@ -453,6 +453,20 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.activeProvider")
 	case "agentProviders.endpointExists":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.endpointExists")
+	case "agentProviders.invalidHeaders":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidHeaders")
+	case "agentProviders.unknownHeader":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownHeader")
+	case "agentProviders.unsupportedProbe":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unsupportedProbe")
+	case "agentProviders.invalidProbe":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbe")
+	case "agentProviders.noEndpoint":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.noEndpoint")
+	case "agentProviders.probeFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.probeFailed")
+	case "agentProviders.invalidProbeAnswer":
+		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbeAnswer")
 	case "agentProviders.noTarget":
 		return i18n.Shared(lang, "desktop.aiWindow.error.noTarget")
 	case "agentProviders.editNotApplied":
@@ -541,6 +555,34 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.readFailed")
 	case "agentLibrary.applyFailed":
 		return i18n.Shared(lang, "desktop.aiWindow.error.applyFailed")
+	case "agentUsage.notDeclared":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notDeclared")
+	case "agentUsage.notConfigured":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notConfigured")
+	case "agentUsage.unknownAgent":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.unknownAgent")
+	case "agentUsage.notGranted":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notGranted")
+	case "agentUsage.userActionRequired":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.userActionRequired")
+	case "agentUsage.backendUnavailable":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.backendUnavailable")
+	case "agentUsage.pluginFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.pluginFailed")
+	case "agentUsage.invalidAnswer":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidAnswer")
+	case "agentUsage.invalidAlert":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidAlert")
+	case "agentUsage.invalidRange":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidRange")
+	case "agentUsage.saveFailed":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.saveFailed")
+	case "agentUsage.invalidPrice":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidPrice")
+	case "agentUsage.invalidCurrency":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidCurrency")
+	case "agentUsage.noExchangeRate":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.noExchangeRate")
 	}
 	return i18n.SharedFormat(lang, "desktop.aiWindow.error.failed", map[string]string{"code": code})
 }
@@ -665,19 +707,6 @@ func percent(share float64) string {
 		return strconv.FormatFloat(math.Round(v*10)/10, 'f', -1, 64) + "%"
 	}
 	return strconv.FormatFloat(math.Round(v), 'f', 0, 64) + "%"
-}
-
-// usd is a cost in dollars: cents, or under a cent.
-func usd(v float64) string {
-	switch {
-	case v == 0:
-		return "$0"
-	case v < 0.01:
-		return "<$0.01"
-	case v < 100:
-		return "$" + strconv.FormatFloat(v, 'f', 2, 64)
-	}
-	return "$" + count(uint64(math.Round(v)))
 }
 
 // tokenSums are the token counts the window adds up.

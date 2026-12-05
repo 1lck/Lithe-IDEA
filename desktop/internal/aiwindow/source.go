@@ -43,6 +43,11 @@ type Source interface {
 	EndServerProcess(ctx context.Context, processID uint32, startKey string) (int, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
 	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error)
+	// FetchProviderModels and TestProviderConnection have the agent's plugin reach a provider over
+	// the network, to list the models it serves or to test the endpoint, the key and the model.
+	// Each is one request the user started; a failed connection is the answer's result.
+	FetchProviderModels(ctx context.Context, agent string, probe agents.ProviderProbe) (agents.ProbeAnswer, error)
+	TestProviderConnection(ctx context.Context, agent string, probe agents.ProviderProbe) (agents.ProbeAnswer, error)
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
 	// The answer says whether the agent stopped following the library's instructions.
@@ -66,6 +71,19 @@ type Source interface {
 	RenamePlan(ctx context.Context, revision, plan, name string) (agents.Plans, error)
 	DeletePlan(ctx context.Context, revision, plan string) (agents.Plans, error)
 	ApplyPlan(ctx context.Context, plan, token string) (agents.PlanApplyResult, error)
+	// RefreshRateLimits asks an agent's plugin for its allowance now and SetRateAlert sets the alert
+	// thresholds of one of its windows; Core takes both only from a context carrying the origin of
+	// the user's action. RateLimitHistory reads the readings Core kept of the agent's windows.
+	RefreshRateLimits(ctx context.Context, pluginID, agentID string) (agents.RateSnapshot, error)
+	SetRateAlert(ctx context.Context, pluginID, agentID, window string, thresholds []uint8) error
+	RateLimitHistory(ctx context.Context, pluginID, agentID string, sinceMs, untilMs int64) ([]agents.RateHistory, error)
+	// ReadUsage reads what the user set for usage: the currency, the exchange rates and the prices.
+	// SetPrice and SetCurrency change them, and RefreshExchangeRates asks an agent's plugin for
+	// rates; Core takes all three only for the user's action.
+	ReadUsage(ctx context.Context) (agents.UsageSettings, error)
+	SetPrice(ctx context.Context, pluginID, agentID, model string, price *agents.Price) error
+	SetCurrency(ctx context.Context, currency string) error
+	RefreshExchangeRates(ctx context.Context, pluginID, agentID string, currencies []string) ([]agents.ExchangeRate, error)
 }
 
 // Agent is an agent of the catalog as the window shows it: its key (<pluginID>/<agentID>), the
@@ -98,6 +116,9 @@ type Agent struct {
 	ChecksLatestVersion bool
 	// Install is what the plugin offers for a CLI the host does not find; nil when it offers nothing.
 	Install *Install
+	// Usage is which usage features the plugin implements, such as asking for the allowance now or
+	// alerts on its windows.
+	Usage agents.UsageFeatures
 }
 
 // Install is how a missing CLI gets installed: the IDs of the plugin's command installers that

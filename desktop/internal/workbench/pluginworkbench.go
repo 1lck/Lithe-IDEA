@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
@@ -47,6 +49,95 @@ func (w pluginWorkbench) EditorColorDecorationsChanged(root string) {
 		}
 		a.colorProvidersChanged(p)
 	})
+}
+
+// defaultRecentProjectCapacity is Core's unpinned retention default, the value
+// recentProjects.list reports as defaultCapacity and setCapacity restores.
+const defaultRecentProjectCapacity = 20
+
+// RecentProjectsList reads the window's current recent projects list and
+// retention capacity. A remote entry carries only its display name, never the
+// connection route. It runs on the window thread and returns at once.
+func (w pluginWorkbench) RecentProjectsList(ctx context.Context) (pluginservice.RecentProjectsListResult, error) {
+	return onWindowAsync(w.app, ctx, func(a *App, finish func(pluginservice.RecentProjectsListResult, error)) {
+		capacity := a.recentCapacity()
+		if capacity == 0 {
+			capacity = defaultRecentProjectCapacity
+		}
+		entries := make([]pluginservice.RecentProjectView, 0, len(a.recent))
+		for _, entry := range a.recent {
+			view := pluginservice.RecentProjectView{
+				Path:         entry.Path,
+				LastOpenedAt: entry.LastOpenedAt,
+				Pinned:       entry.Pinned,
+				Tags:         nonNilStrings(entry.Tags),
+			}
+			if entry.Remote != nil {
+				view.Remote = &pluginservice.RecentProjectRemote{Name: entry.Remote.Name}
+			}
+			entries = append(entries, view)
+		}
+		finish(pluginservice.RecentProjectsListResult{
+			Capacity:        capacity,
+			DefaultCapacity: defaultRecentProjectCapacity,
+			Entries:         entries,
+		}, nil)
+	})
+}
+
+// RecentProjectsEdit applies a plugin's batch through the same queue, store and
+// publication the window's own history uses; dryRun computes over the latest
+// stored list without saving, publishing or touching the in-memory list. Work
+// already queued is not undone by a cancellation: the caller gets the cancel
+// error, but a started merge still lands and reaches the other windows.
+func (w pluginWorkbench) RecentProjectsEdit(ctx context.Context, operations json.RawMessage, dryRun bool) (pluginservice.RecentProjectsChangeResult, error) {
+	return onWindowAsync(w.app, ctx, func(a *App, finish func(pluginservice.RecentProjectsChangeResult, error)) {
+		action := core.EditRecentProjects(operations)
+		deliver := func(result core.RecentProjectsResult, err error) {
+			finish(pluginservice.RecentProjectsChangeResult{
+				Added:   nonNilStrings(result.Added),
+				Removed: nonNilStrings(result.Removed),
+			}, err)
+		}
+		if dryRun {
+			a.previewRecent(action, a.recentCapacity(), deliver)
+			return
+		}
+		a.queueRecent(action, true, deliver)
+	})
+}
+
+// RecentProjectsSetCapacity persists the unpinned retention limit and trims the
+// list to it; dryRun computes the trim without saving or publishing. The change
+// reaches every window through the settings and recent-history publications.
+// Work already queued is not undone by a cancellation.
+func (w pluginWorkbench) RecentProjectsSetCapacity(ctx context.Context, capacity int, dryRun bool) (pluginservice.RecentProjectsCapacityResult, error) {
+	return onWindowAsync(w.app, ctx, func(a *App, finish func(pluginservice.RecentProjectsCapacityResult, error)) {
+		deliver := func(result core.RecentProjectsResult, err error) {
+			finish(pluginservice.RecentProjectsCapacityResult{
+				Capacity: capacity,
+				Removed:  nonNilStrings(result.Removed),
+			}, err)
+		}
+		if dryRun {
+			a.previewRecent(core.NormalizeRecent(), capacity, deliver)
+			return
+		}
+		if capacity == defaultRecentProjectCapacity {
+			a.settings.RecentProjectCapacity = nil
+		} else {
+			a.settings.RecentProjectCapacity = &capacity
+		}
+		a.queueSettingsSave()
+		a.queueRecent(core.NormalizeRecent(), true, deliver)
+	})
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }
 
 // onWindow runs fn on the window thread and waits for its result.

@@ -58,6 +58,7 @@ const (
 	categorySubagents
 	categoryCommands
 	categoryRules
+	categoryEnvironment
 )
 
 // libraryTabName is the name of a tab of the Library page.
@@ -69,6 +70,8 @@ func (w *window) libraryTabName(tab libraryTab) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.skills")
 	case libraryHooks:
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.hooks")
+	case libraryEnvironment:
+		return i18n.Shared(w.lang, "desktop.aiWindow.library.environment")
 	}
 	if documents, ok := tabDocuments(tab); ok {
 		return documentsName(w.lang, documents)
@@ -107,6 +110,8 @@ func (w *window) libraryPage(c ui.C) {
 		w.skillsTab(c)
 	case l.tab == libraryHooks:
 		w.hooksTab(c)
+	case l.tab == libraryEnvironment:
+		w.environmentTab(c)
 	default:
 		w.instructionsTab(c)
 	}
@@ -368,6 +373,8 @@ func chipShown(category itemCategory, agent agents.LibraryAgent) bool {
 		return agent.Skills != nil
 	case category == categoryHooks:
 		return agent.Targets != nil && agent.Targets.Hooks
+	case category == categoryEnvironment:
+		return variablesUsable(agent)
 	}
 	if documents, ok := categoryDocuments(category); ok {
 		return agent.Documents(documents) != nil
@@ -1524,6 +1531,9 @@ func (w *window) libraryOverlays(c ui.C) {
 	}
 	if l.document.open {
 		w.documentDialog(c.Part("document"))
+	}
+	if l.variable.open {
+		w.variableDialog(c.Part("variable"))
 	}
 	if l.processes.open {
 		w.serverProcessesDialog(c.Part("processes"))

@@ -31,7 +31,8 @@ func testAgents() []Agent {
 	return []Agent{
 		{Key: alphaKey, PluginID: testPlugin, AgentID: "alpha", Name: "Alpha Agent", MayResume: true, Tool: "alpha",
 			Forms: []string{"conversation", "terminal"}, MayRun: true, MayReadSessions: true, Updatable: true,
-			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true},
+			UpdateArguments: []string{"self-update"}, ChecksLatestVersion: true,
+			Usage: agents.UsageFeatures{RateLimits: true, RateLimitAlerts: true, CustomPrices: true}},
 		{Key: betaKey, PluginID: testPlugin, AgentID: "beta", Name: "Beta Agent", Forms: []string{"terminal"}, MayReadSessions: true},
 	}
 }
@@ -127,6 +128,14 @@ func testCalls() []agents.CallRow {
 			if session.Cwd != "" {
 				prompt := agents.ByteRange{Start: 4_000, End: 4_600}
 				row.Call.PromptRange, row.PromptPreview = &prompt, session.Title
+			}
+			// Core tells how full each request's context was: the prompt it sent and, for the model
+			// whose window the plugin listed, the share of that window.
+			prompt := input + cached + uint64(300+n*40)
+			row.Context = &agents.CallContext{Tokens: prompt}
+			if session.Model == "test-model-large" {
+				window, share := uint64(200_000), float64(prompt)/200_000
+				row.Context.Window, row.Context.Share = &window, &share
 			}
 			// The responses ask for a few tool calls, and one request was stopped before it finished.
 			uses := uint64(n%3 + i%2)
@@ -254,6 +263,7 @@ func testLibrary() agents.LibraryView {
 		},
 	}
 	addTestDocuments(&view)
+	addTestEnvironment(&view)
 	return view
 }
 
@@ -471,7 +481,11 @@ type fakeSource struct {
 	backups         map[string]*agents.ConfigBackup
 	providerReads   int
 	providerChanges []appliedProviderChange
-	restores        []restoredConfiguration
+	// probes are the probes of providers the window asked for, in order, and probeAnswer what each
+	// answers.
+	probes      []probedCall
+	probeAnswer agents.ProbeAnswer
+	restores    []restoredConfiguration
 	// modelShows are the agentProviders.showModels the window made, in order.
 	modelShows []modelSwitch
 
@@ -486,6 +500,13 @@ type fakeSource struct {
 	skillsFake skillsFake
 	// serversFake is what Core finds checking the library's servers and the processes that run them.
 	serversFake serversFake
+	// environmentFake is what Core keeps of the environment variables' values.
+	environmentFake environmentFake
+
+	// allowanceFake is what the plugins answer of the allowance now and the history Core kept of it.
+	allowanceFake allowanceFake
+	// pricingFake is what Core keeps of the currency, the exchange rates and the prices.
+	pricingFake pricingFake
 }
 
 // appliedImport is one import of an agent's own instructions the window made.
@@ -517,6 +538,9 @@ func newFakeSource() *fakeSource {
 		sessions: testSessions(), calls: testCalls(), limits: testLimits(), library: testLibrary(), providers: testProviders(),
 		fail: map[string]error{}, hold: map[string]chan struct{}{}, backups: map[string]*agents.ConfigBackup{},
 		versionSpecs: map[string]versionSpec{}, plansFake: testPlans(), skillsFake: testSkills(), serversFake: newServersFake(),
+		environmentFake: testEnvironment(),
+
+		allowanceFake: newAllowanceFake(),
 	}
 }
 
@@ -649,6 +673,11 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 			copied := *file
 			view.Agents[i].Instructions = &copied
 		}
+		view.Agents[i].Environment = slices.Clone(view.Agents[i].Environment)
+		if targets := view.Agents[i].Targets; targets != nil {
+			copied := *targets
+			view.Agents[i].Targets = &copied
+		}
 		for _, documents := range []**agents.AgentDocuments{&view.Agents[i].Subagents, &view.Agents[i].Commands, &view.Agents[i].Rules} {
 			if *documents != nil {
 				copied := **documents
@@ -660,6 +689,8 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 	view.States.Subagents = cloneDocumentStates(f.library.States.Subagents)
 	view.States.Commands = cloneDocumentStates(f.library.States.Commands)
 	view.States.Rules = cloneDocumentStates(f.library.States.Rules)
+	view.States.Environment = cloneDocumentStates(f.library.States.Environment)
+	view.Library.Environment = slices.Clone(f.library.Library.Environment)
 	view.Library.Instructions.Agents = maps.Clone(f.library.Library.Instructions.Agents)
 	view.Library.Instructions.Sets = slices.Clone(f.library.Library.Instructions.Sets)
 	for i := range view.Library.Instructions.Sets {
@@ -677,6 +708,7 @@ func (f *fakeSource) ReadLibrary(_ context.Context, query agents.LibraryQuery) (
 	view.Found.Subagents = foundDocumentsOf(view, agents.CategorySubagents)
 	view.Found.Commands = foundDocumentsOf(view, agents.CategoryCommands)
 	view.Found.Rules = foundDocumentsOf(view, agents.CategoryRules)
+	view.Found.Environment = f.foundVariablesOf(view)
 	if query.Filtered() {
 		view.Matches = libraryMatches(view, query)
 	}
@@ -718,7 +750,7 @@ func libraryMatches(view agents.LibraryView, query agents.LibraryQuery) *agents.
 		}
 		return keys
 	}
-	matches := &agents.LibraryMatches{MCPServers: []string{}, Hooks: []string{}, Skills: []string{}, Subagents: []string{}, Commands: []string{}, Rules: []string{}}
+	matches := &agents.LibraryMatches{MCPServers: []string{}, Hooks: []string{}, Skills: []string{}, Subagents: []string{}, Commands: []string{}, Rules: []string{}, Environment: []string{}}
 	for _, server := range view.Library.MCPServers {
 		if keep(view.States.MCPServers[server.Name], server.Name) {
 			matches.MCPServers = append(matches.MCPServers, server.Name)
@@ -757,6 +789,12 @@ func libraryMatches(view agents.LibraryView, query agents.LibraryQuery) *agents.
 			matches.Rules = keys
 		}
 	}
+	for _, variable := range view.Library.Environment {
+		if keep(view.States.Environment[variable.Name], variable.Name, variable.Note) {
+			matches.Environment = append(matches.Environment, variable.Name)
+		}
+	}
+	order(matches.Environment, func(key string) map[string]string { return view.States.Environment[key] })
 	return matches
 }
 
@@ -922,6 +960,7 @@ func (f *fakeSource) SaveLibrary(ctx context.Context, revision string, library a
 	if err := f.failure("SaveLibrary"); err != nil {
 		return agents.LibrarySaved{}, err
 	}
+	f.saveEnvironment(&library)
 	f.library.Library = library
 	f.library.Revision = "rev-" + string(rune('1'+len(f.saves)))
 	return agents.LibrarySaved{Revision: f.library.Revision, Instructions: f.followingSyncs(f.syncs)}, nil
@@ -1000,6 +1039,12 @@ func (f *fakeSource) ApplyLibrary(ctx context.Context, agent string, change agen
 			return false, refusal("agentLibrary.serverOff")
 		}
 	}
+	// A variable is written into the agent's file, or taken out of it.
+	if change.Category == agents.CategoryEnvironment {
+		if err := f.applyVariable(agent, change); err != nil {
+			return false, err
+		}
+	}
 	// A document is written into the agent's directory, or its files are deleted.
 	if slices.Contains(agents.DocumentCategories[:], change.Category) {
 		if err := f.applyDocument(agent, change); err != nil {
@@ -1063,6 +1108,9 @@ func (f *fakeSource) ImportItem(ctx context.Context, agent, category, name, revi
 	}
 	if slices.Contains(agents.DocumentCategories[:], category) {
 		return f.importDocument(agent, category, name, revision)
+	}
+	if category == agents.CategoryEnvironment {
+		return f.importVariable(agent, name, revision)
 	}
 	if revision != f.library.Revision {
 		return agents.ItemImported{}, refusal("agentLibrary.revisionChanged")
