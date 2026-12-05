@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -149,15 +148,8 @@ func (a *App) completePluginTest(p *project, outcome string) {
 				return
 			}
 			for _, id := range docs {
-				d := p.publicDocument(id)
-				if d == nil {
-					// Compatibility fallback for older numeric handles until all editor/registerProviders
-					// callers switch to documentPublicID (#2696); remove once #2696 lands.
-					if n, err := strconv.Atoi(id); err == nil {
-						d = p.docs.find(n)
-					}
-				}
-				if d != nil {
+				// Every callback names its document by documentPublicID, so a reply names it the same way.
+				if d := p.publicDocument(id); d != nil {
 					a.scheduleEditorActions(p, d)
 				}
 			}

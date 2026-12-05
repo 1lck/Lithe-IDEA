@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -84,7 +83,8 @@ func (a *App) scheduleSemanticTokens(p *project, d *document, delay time.Duratio
 			}
 		}
 		return func(a *App) {
-			if current, document := a.currentSemanticDocument(id); current == p && document != nil && a.tokensOf(document).generation == generation {
+			if current, document := a.currentSemanticDocument(id); current == p && document != nil &&
+				a.editor.tokens.docs[id] == t && t.generation == generation {
 				a.requestSemanticTokens(p, document)
 			}
 		}
@@ -95,6 +95,9 @@ func (a *App) scheduleSemanticTokens(p *project, d *document, delay time.Duratio
 // and the document is in step with it. A request that cannot start yet is tried again when the
 // document's synchronization finishes (see semanticTokensResume).
 func (a *App) requestSemanticTokens(p *project, d *document) {
+	if a.settings.DisableSemanticHighlight {
+		return
+	}
 	t := a.tokensOf(d)
 	revision := d.view.Revision()
 	if t.pending != nil && !a.editorRequestWaiting(t.pending) {
@@ -129,7 +132,7 @@ func (a *App) requestProviderTokens(p *project, d *document, revision int) {
 	t := a.tokensOf(d)
 	t.asked = revision
 	view, text := d.view, d.view.TextSnapshot()
-	id, path, language, root, plugins := strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
+	id, path, language, root, plugins := documentPublicID(d), d.path, d.languageID, p.root, a.plugins
 	a.background(p, 20*time.Second, func(ctx context.Context) func(*App) {
 		tokens, err := plugins.PluginSemanticTokens(ctx, root, path, language, id, revision)
 		// The tokens are converted here, on the worker, so the window thread only applies them.
@@ -146,7 +149,8 @@ func (a *App) requestProviderTokens(p *project, d *document, revision int) {
 			prepared = editorview.PrepareSemantic(text, legend, spans)
 		}
 		return func(a *App) {
-			if p.docs.find(d.id) != d || view.Revision() != revision {
+			// Turning colors off drops the document state, even if its text stays the same.
+			if a.editor.tokens.docs[d.id] != t || p.docs.find(d.id) != d || view.Revision() != revision {
 				return
 			}
 			if err != nil {
@@ -201,8 +205,12 @@ func (a *App) applySemanticTokens(pending *semanticPending, event core.BackendEv
 				Type: uint32(token.TokenType), Modifiers: token.TokenModifiers,
 			})
 		}
-		view.SetSemantic(text, legend, spans)
-		return nil
+		prepared := editorview.PrepareSemantic(text, legend, spans)
+		return func(a *App) {
+			if a.editor.tokens.docs[d.id] == t && view.Revision() == revision {
+				view.SetPreparedSemantic(prepared)
+			}
+		}
 	})
 	if t.asked != revision {
 		a.scheduleSemanticTokens(p, d, semanticTokensDelay)
@@ -213,7 +221,7 @@ func (a *App) applySemanticTokens(pending *semanticPending, event core.BackendEv
 // current text, once a synchronization finished or the server became ready.
 func (a *App) semanticTokensResume() {
 	p := a.project
-	if p == nil || a.plugins == nil {
+	if p == nil || a.plugins == nil || a.settings.DisableSemanticHighlight {
 		return
 	}
 	for _, d := range p.docs.list {
@@ -271,7 +279,7 @@ func (a *App) setDisableSemanticHighlight(disabled bool) {
 	}
 }
 
-// semanticTokensDropped forgets a closed document's state.
+// semanticTokensDropped retires the document's current coloring state.
 func (a *App) semanticTokensDropped(d *document) {
 	t := a.editor.tokens.docs[d.id]
 	if t == nil {
@@ -298,13 +306,7 @@ func (a *App) semanticTokensReleased(pluginID string) {
 			continue
 		}
 		d.view.ClearSemantic()
-		if t := a.editor.tokens.docs[d.id]; t != nil {
-			t.asked = -1
-			if t.cancel != nil {
-				t.cancel()
-				t.cancel = nil
-			}
-			t.pending = nil
-		}
+		// A prepared result from the released session may still be queued for paint.
+		a.semanticTokensDropped(d)
 	}
 }
