@@ -36,6 +36,7 @@ const (
 	menuAgents
 	menuModels
 	menuProviders
+	menuPurposes
 	menuInterval
 	menuLibraryAgent
 	menuCurrency
@@ -395,8 +396,8 @@ func withChosen(names, chosen []string) []string {
 }
 
 // filterBar is the two rows over the Overview, the Requests tab and the Sessions tab: the search, the tokens' basis
-// and the export of what they sum, and under them the filters of agents, models, providers and
-// outcome, and the stretch a click on a bar narrowed the page to.
+// and the export of what they sum, and under them the filters of agents, models, providers,
+// purposes and outcome, and the stretch a click on a bar narrowed the page to.
 func (w *window) filterBar(c ui.C) {
 	u := &w.model.usage
 	w.model.typedSearch()
@@ -428,6 +429,8 @@ func (w *window) filterBar(c ui.C) {
 				}
 				return name
 			}, u.options.providers)
+		w.namesFilter(c.Part("purposes"), menuPurposes, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterPurpose"), u.filter.purposes,
+			func(f *usageFilter, names []string) { f.purposes = names }, w.purposeName, u.options.purposes)
 		outcomes := []segment{
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAll")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterSucceeded")},
@@ -485,8 +488,8 @@ func (w *window) agentsFilter(c ui.C) {
 	})
 }
 
-// namesFilter is the button and the menu that keep the requests of some models, or some providers:
-// names the period used, most used first. set puts the names on the filter.
+// namesFilter is the button and the menu that keep the requests of some models, providers or
+// purposes: names the period used, most used first. set puts the names on the filter.
 func (w *window) namesFilter(c ui.C, which usageMenu, dimension string, chosen []string, set func(*usageFilter, []string), show func(string) string, names []string) {
 	u := &w.model.usage
 	w.dropdown(c, dropdownSpec{

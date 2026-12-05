@@ -15,6 +15,8 @@ func (f usageFilter) holds(key agents.GroupKey, split usageSplit) bool {
 		return only(f.agents, key.Agent)
 	case splitProvider:
 		return only(f.providers, key.Provider)
+	case splitPurpose:
+		return only(f.purposes, key.Purpose)
 	case splitModelProvider:
 		return only(f.models, key.Model) && only(f.providers, key.Provider)
 	}
@@ -29,6 +31,8 @@ func (f usageFilter) narrowedTo(key agents.GroupKey, split usageSplit) usageFilt
 		f.agents = []string{key.Agent}
 	case splitProvider:
 		f.providers = []string{key.Provider}
+	case splitPurpose:
+		f.purposes = []string{key.Purpose}
 	case splitModelProvider:
 		f.models, f.providers = []string{key.Model}, []string{key.Provider}
 	default:
@@ -45,6 +49,8 @@ func (f usageFilter) without(split usageSplit) usageFilter {
 		f.agents = nil
 	case splitProvider:
 		f.providers = nil
+	case splitPurpose:
+		f.purposes = nil
 	case splitModelProvider:
 		f.models, f.providers = nil, nil
 	default:

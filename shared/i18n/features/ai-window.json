@@ -8220,6 +8220,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.filterPurpose",
+      "description": "Filter, split and request detail name for what an agent's plugin says a request was for, such as the main conversation, a compaction or a subagent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noPurpose",
+      "description": "Name of the requests whose agent plugin names no purpose",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -9291,7 +9305,9 @@
       "desktop.aiWindow.sessions.otherFoldersTip": "Sessions that ran at the root of a disk, in a temporary folder or in a hidden folder of your home (such as a worktree under ~/.codex/worktrees) are kept here, folded, so the projects stay on top. Lithe tells them by their paths alone.",
       "desktop.aiWindow.folderCategory.root": "Root",
       "desktop.aiWindow.folderCategory.temporary": "Temporary",
-      "desktop.aiWindow.folderCategory.hidden": "Hidden"
+      "desktop.aiWindow.folderCategory.hidden": "Hidden",
+      "desktop.aiWindow.usage.filterPurpose": "Purpose",
+      "desktop.aiWindow.usage.noPurpose": "No purpose"
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -10361,7 +10377,9 @@
       "desktop.aiWindow.sessions.otherFoldersTip": "在磁盘根目录、临时目录或主目录下的隐藏目录（比如 ~/.codex/worktrees 里的工作树）中运行的会话收在这里，默认折叠，项目留在上面。Lithe 只按路径判断。",
       "desktop.aiWindow.folderCategory.root": "根目录",
       "desktop.aiWindow.folderCategory.temporary": "临时目录",
-      "desktop.aiWindow.folderCategory.hidden": "隐藏目录"
+      "desktop.aiWindow.folderCategory.hidden": "隐藏目录",
+      "desktop.aiWindow.usage.filterPurpose": "用途",
+      "desktop.aiWindow.usage.noPurpose": "未标用途"
     }
   }
 }
