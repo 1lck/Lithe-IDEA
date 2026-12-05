@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/draftstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -337,4 +338,257 @@ func TestEditorEssentialsOutsideProjectFileDoesNotFailRecentFiles(t *testing.T) 
 		t.Fatalf("unexpected recent files list: %+v", h.app.recentFiles.list)
 	}
 	h.app.recentFiles.open = false
+}
+
+func TestEditorFindReopenUpdatesQueryFromSelection(t *testing.T) {
+	longLine := strings.Repeat("x", searchSelectionMaxBytes+16)
+	h, p, d := essentialsDocument(t, "alpha beta gamma alpha\nline two\n"+longLine)
+	d.find.debounce = -1
+	d.view.SetSelection(0, len("alpha"))
+	if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("initial find matches", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	if !d.find.open || d.find.query.Text() != "alpha" {
+		t.Fatalf("initial find open=%v query=%q", d.find.open, d.find.query.Text())
+	}
+
+	// Reopening Find with a new single-line selection while the bar is already open must
+	// update the query, scope, matches, and focus/select the query field.
+	betaStart := len("alpha ")
+	betaEnd := betaStart + len("beta")
+	d.view.SetSelection(betaStart, betaEnd)
+	if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("updated find matches", func() bool { return !d.find.pending && d.find.query.Text() == "beta" && len(d.find.matches) == 1 })
+	if d.find.scope == nil || d.find.scope.Start != betaStart || d.find.scope.End != betaEnd {
+		t.Fatalf("updated scope = %+v, want %d..%d", d.find.scope, betaStart, betaEnd)
+	}
+	if got := h.focusedName(); got != h.shared("desktop.editorFind.find") {
+		t.Fatalf("focused control = %q, want %q", got, h.shared("desktop.editorFind.find"))
+	}
+	// Query text must be selected so typing replaces it immediately.
+	if err := h.driver.Type("gamma"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("typed replacement query matches", func() bool { return !d.find.pending && d.find.query.Text() == "gamma" && len(d.find.matches) == 1 })
+
+	// Multi-line selection updates scope for "In Selection", keeps the previous query, and selects it.
+	multiEnd := len("alpha beta gamma alpha\nline two")
+	d.view.SetSelection(0, multiEnd)
+	if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if d.find.query.Text() != "gamma" {
+		t.Fatalf("multi-line selection changed query to %q, want %q", d.find.query.Text(), "gamma")
+	}
+	if d.find.scope == nil || d.find.scope.Start != 0 || d.find.scope.End != multiEnd {
+		t.Fatalf("multi-line scope = %+v, want 0..%d", d.find.scope, multiEnd)
+	}
+
+	// Over-limit selection updates scope without replacing the query.
+	longStart := len("alpha beta gamma alpha\nline two\n")
+	longEnd := longStart + len(longLine)
+	d.view.SetSelection(longStart, longEnd)
+	if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if d.find.query.Text() != "gamma" {
+		t.Fatalf("over-limit selection changed query to %q, want %q", d.find.query.Text(), "gamma")
+	}
+	if d.find.scope == nil || d.find.scope.Start != longStart || d.find.scope.End != longEnd {
+		t.Fatalf("over-limit scope = %+v, want %d..%d", d.find.scope, longStart, longEnd)
+	}
+
+	// Switching to Replace when the editor selection is just the current find match must keep
+	// a non-literal query (e.g., regex) and any active selection scope intact.
+	d.find.regex = true
+	d.find.selection = true
+	scope := core.EditorByteRange{Start: 0, End: len("alpha beta")}
+	d.find.scope = &scope
+	d.find.query.SetText("a.*a")
+	h.app.refreshEditorFind(p, d)
+	h.await("regex match selected", func() bool { return !d.find.pending && len(d.find.matches) == 1 })
+	h.app.openEditorFind(true, surfaceShortcut)
+	h.settleChain()
+	if got := d.find.query.Text(); got != "a.*a" {
+		t.Fatalf("reopening replace on current match overwrote regex query: %q", got)
+	}
+	if d.find.scope == nil || *d.find.scope != scope {
+		t.Fatalf("reopening replace on current match overwrote scope: %+v, want %+v", d.find.scope, scope)
+	}
+	_ = p
+}
+
+func TestEditorFindEscapeClosesFromEditorAndReplacement(t *testing.T) {
+	t.Run("replacement field", func(t *testing.T) {
+		h, _, d := essentialsDocument(t, "alpha beta\nalpha")
+		d.find.debounce = -1
+		h.app.openEditorFind(true, surfaceShortcut)
+		h.settleChain()
+		h.click(center(h.hitLabeled(h.shared("desktop.editorFind.replace"))))
+		h.settleChain()
+		if got := h.focusedName(); got != h.shared("desktop.editorFind.replace") {
+			t.Fatalf("focused control = %q, want %q", got, h.shared("desktop.editorFind.replace"))
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if d.find.open {
+			t.Fatal("Escape in replacement field did not close find bar")
+		}
+		if got := h.driver.Snapshot().Focused; got != d.hit {
+			t.Fatalf("focus after closing from replacement = %v, want editor %v", got, d.hit)
+		}
+	})
+
+	t.Run("editor body", func(t *testing.T) {
+		h, _, d := essentialsDocument(t, "alpha beta\nalpha")
+		d.find.debounce = -1
+		if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		h.click(center(h.hit(d.hit)))
+		h.settleChain()
+		if got := h.driver.Snapshot().Focused; got != d.hit {
+			t.Fatalf("focused control = %v, want editor %v", got, d.hit)
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if d.find.open {
+			t.Fatal("Escape in editor body did not close find bar")
+		}
+		if got := h.driver.Snapshot().Focused; got != d.hit {
+			t.Fatalf("focus after closing from editor = %v, want editor %v", got, d.hit)
+		}
+	})
+
+	t.Run("multicaret clears extra carets before closing find", func(t *testing.T) {
+		h, _, d := essentialsDocument(t, "alpha\nalpha\nalpha")
+		d.find.debounce = -1
+		if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		h.click(center(h.hit(d.hit)))
+		h.settleChain()
+		d.view.SetSelection(0, 0)
+		d.view.CloneCaretBelow()
+		if !d.view.HasExtraCarets() {
+			t.Fatal("expected extra carets")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if d.view.HasExtraCarets() {
+			t.Fatal("first Escape did not clear extra carets")
+		}
+		if !d.find.open {
+			t.Fatal("first Escape closed find bar while clearing extra carets")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if d.find.open {
+			t.Fatal("second Escape did not close find bar")
+		}
+		if got := h.driver.Snapshot().Focused; got != d.hit {
+			t.Fatalf("focus after closing = %v, want editor %v", got, d.hit)
+		}
+	})
+
+	t.Run("vim modes exit before closing find", func(t *testing.T) {
+		h, _, d := essentialsDocument(t, "alpha\nbeta\n")
+		h.app.setVimMode(true)
+		d.find.debounce = -1
+		h.settleChain()
+		if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		h.click(center(h.hit(d.hit)))
+		h.settleChain()
+		words := h.app.editorMessages()
+
+		// Insert mode -> Normal mode, find stays open.
+		if err := h.driver.Type("i"); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if got := d.view.VimStatus(); got != words.VimInsert {
+			t.Fatalf("vim status = %q, want %q", got, words.VimInsert)
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if got := d.view.VimStatus(); got != words.VimNormal {
+			t.Fatalf("vim status after Escape = %q, want %q", got, words.VimNormal)
+		}
+		if !d.find.open {
+			t.Fatal("Escape exiting Vim Insert closed find bar prematurely")
+		}
+
+		// Visual mode -> Normal mode, find stays open.
+		if err := h.driver.Type("v"); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if got := d.view.VimStatus(); got != words.VimVisual {
+			t.Fatalf("vim status = %q, want %q", got, words.VimVisual)
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if got := d.view.VimStatus(); got != words.VimNormal {
+			t.Fatalf("vim status after Visual Escape = %q, want %q", got, words.VimNormal)
+		}
+		if !d.find.open {
+			t.Fatal("Escape exiting Vim Visual closed find bar prematurely")
+		}
+
+		// Search prompt -> Normal mode, find stays open.
+		if err := h.driver.Type("/"); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if got := d.view.VimStatus(); got != "/" {
+			t.Fatalf("vim status = %q, want /", got)
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if got := d.view.VimStatus(); got != words.VimNormal {
+			t.Fatalf("vim status after Search Escape = %q, want %q", got, words.VimNormal)
+		}
+		if !d.find.open {
+			t.Fatal("Escape exiting Vim Search closed find bar prematurely")
+		}
+
+		// Idle Normal mode -> Escape closes find bar and keeps focus on editor.
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if d.find.open {
+			t.Fatal("Escape in idle Vim Normal mode did not close find bar")
+		}
+		if got := h.driver.Snapshot().Focused; got != d.hit {
+			t.Fatalf("focus after closing in Vim Normal = %v, want editor %v", got, d.hit)
+		}
+	})
 }

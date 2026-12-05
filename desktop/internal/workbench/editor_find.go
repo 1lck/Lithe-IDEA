@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
@@ -24,19 +26,19 @@ type editorFindKey struct {
 // editorFind holds only one document's bar and the result for an exact text revision.
 // Matching and replacement planning belong to Core; text preparation runs on a worker.
 type editorFind struct {
-	open, replace, focus, pending     bool
-	query, replacement                ui.Field
-	matchCase, word, regex, selection bool
-	scope                             *core.EditorByteRange
-	key                               editorFindKey
-	computed                          bool
-	matches                           []core.EditorByteRange
-	current                           int
-	truncated                         bool
-	failure                           string
-	generation                        uint64
-	cancel                            context.CancelFunc
-	timer                             *time.Timer
+	open, replace, focus, refocus, pending bool
+	query, replacement                     ui.Field
+	matchCase, word, regex, selection      bool
+	scope                                  *core.EditorByteRange
+	key                                    editorFindKey
+	computed                               bool
+	matches                                []core.EditorByteRange
+	current                                int
+	truncated                              bool
+	failure                                string
+	generation                             uint64
+	cancel                                 context.CancelFunc
+	timer                                  *time.Timer
 	// A negative debounce lets tests drive completion without elapsed-time synchronization.
 	debounce time.Duration
 }
@@ -56,15 +58,18 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 		return
 	}
 	f := &d.find
-	if !f.open {
-		start, end := d.view.Selection()
-		if end > start {
-			f.scope = &core.EditorByteRange{Start: start, End: end}
-			if end-start <= 4096 {
-				f.query.SetText(d.view.SelectedText())
+	start, end := d.view.Selection()
+	isCurrentMatch := f.open && !f.pending && f.current >= 0 && f.current < len(f.matches) &&
+		start == f.matches[f.current].Start && end == f.matches[f.current].End
+	if end > start && !isCurrentMatch {
+		f.scope = &core.EditorByteRange{Start: start, End: end}
+		if end-start <= searchSelectionMaxBytes {
+			if selected := d.view.SelectedText(); !strings.ContainsAny(selected, "\r\n") {
+				f.query.SetText(selected)
 			}
 		}
 	}
+	f.query.Select(0, utf8.RuneCountInString(f.query.Text()))
 	f.open, f.replace, f.focus = true, replace, true
 	f.computed = false
 	a.performed("editor.find.open", surface)
@@ -84,6 +89,7 @@ func (a *App) closeEditorFind(d *document) {
 	}
 	f.open, f.pending, f.computed = false, false, false
 	f.matches = nil
+	f.refocus = true
 	d.view.ClearSearchMatches()
 	a.focusDocument(d.id)
 }
@@ -310,7 +316,16 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 		})
 		if f.replace {
 			ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.TextField(c.Part("replacement"), &f.replacement, i18n.Shared(a.language(), "desktop.editorFind.replace"), i18n.Shared(a.language(), "desktop.editorFind.replace")).Grow(1).MinWidth(70)
+				ui.TextField(c.Part("replacement"), &f.replacement, i18n.Shared(a.language(), "desktop.editorFind.replace"), i18n.Shared(a.language(), "desktop.editorFind.replace")).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+					if event.Release {
+						return gfx.EventResult{}
+					}
+					if event.Key == gfx.KeyEscape {
+						a.closeEditorFind(d)
+						return gfx.EventResult{Handled: true, Repaint: true}
+					}
+					return gfx.EventResult{}
+				})
 				disabled := d.view.ReadOnly() || d.view.IsComposing() || f.pending || len(f.matches) == 0 || f.failure != ""
 				if ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceOne")).Outline().Small().Disabled(disabled).Clicked() {
 					c.After(func() {
