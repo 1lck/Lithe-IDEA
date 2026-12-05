@@ -261,6 +261,20 @@
       ]
     },
     {
+      "id": "desktop.marketplace.permissionWorkspaceRecentProjectsRead",
+      "description": "Plugin permission list: what workspace.recentProjects.read allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionWorkspaceRecentProjectsWrite",
+      "description": "Plugin permission list: what workspace.recentProjects.write allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.marketplace.permissionNetworkRequest",
       "description": "Plugin permission list: what network.request allows",
       "platforms": [
@@ -342,6 +356,8 @@
       "desktop.marketplace.permissionClipboardWrite": "Write text to your system clipboard",
       "desktop.marketplace.permissionWorkspaceReveal": "Reveal workspace files in the file manager",
       "desktop.marketplace.permissionWorkspaceDirectoryMarks": "Mark folders in the project tree with folder types, and leave folders out of indexing and search",
+      "desktop.marketplace.permissionWorkspaceRecentProjectsRead": "Read the recent projects list on the Welcome page and how many projects it keeps",
+      "desktop.marketplace.permissionWorkspaceRecentProjectsWrite": "Add, remove, pin, and tag recent projects on the Welcome page, and change how many it keeps",
       "desktop.marketplace.permissionNetworkRequest": "Send HTTP requests with the host’s proxy and certificate settings",
       "desktop.marketplace.permissionAgentsRun": "Run the agent tool when you start a session or confirm an update",
       "desktop.marketplace.permissionAgentsNative": "Write input and report events for this plugin’s native agent sessions",
@@ -387,6 +403,8 @@
       "desktop.marketplace.permissionClipboardWrite": "向系统剪贴板写入文本",
       "desktop.marketplace.permissionWorkspaceReveal": "在文件管理器中显示工作区文件",
       "desktop.marketplace.permissionWorkspaceDirectoryMarks": "在项目树中为文件夹标记目录类型，并把文件夹排除在索引和搜索之外",
+      "desktop.marketplace.permissionWorkspaceRecentProjectsRead": "读取起始页的最近项目列表和保留数量",
+      "desktop.marketplace.permissionWorkspaceRecentProjectsWrite": "在起始页的最近项目中添加、移除、置顶和标记项目，并修改保留数量",
       "desktop.marketplace.permissionNetworkRequest": "使用宿主的代理和证书设置发送 HTTP 请求",
       "desktop.marketplace.permissionAgentsRun": "在你启动会话或确认更新后运行 Agent 工具",
       "desktop.marketplace.permissionAgentsNative": "向此插件的原生 Agent 会话写入输入并报告事件",
