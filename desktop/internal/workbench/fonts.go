@@ -28,6 +28,10 @@ type scopeFont struct {
 // appFonts holds the font of each scope.
 type appFonts struct {
 	editor, terminal, output scopeFont
+	// terminalResolved says terminal is worked out. It is worked out when the first terminal
+	// asks for it, not at the start: without a family chosen it depends on the fonts
+	// installed, and listing those takes a few hundred milliseconds.
+	terminalResolved bool
 }
 
 // resolveScopeFont is the font scope is drawn with in fonts. An empty family is the
@@ -91,12 +95,19 @@ func firstAvailableFamily(preferred, installed []string, bundled string) string 
 // applyFonts works out the font of each scope from the settings. The editors and the
 // terminals take theirs at their next paint (see editorFont and terminalFont), and the
 // output lists read a.fonts.output as they are declared.
+//
+// The terminal's font waits for the first terminal (see terminalFont). When the user chose no
+// family for it, the installed fonts it depends on are listed meanwhile, away from the window
+// thread, so the window's first frame does not wait for the list and the first terminal
+// seldom does.
 func (a *App) applyFonts() {
 	fonts := a.settings.Fonts
 	a.fonts = appFonts{
-		editor:   resolveScopeFont(fonts, fontprefs.Editor),
-		terminal: resolveScopeFont(fonts, fontprefs.Terminal),
-		output:   resolveScopeFont(fonts, fontprefs.Output),
+		editor: resolveScopeFont(fonts, fontprefs.Editor),
+		output: resolveScopeFont(fonts, fontprefs.Output),
+	}
+	if fontprefs.For(fonts, fontprefs.Terminal).Family == "" {
+		go preferredTerminalFamily()
 	}
 }
 
@@ -133,6 +144,9 @@ func (a *App) editorFont() editorview.Font {
 
 // terminalFont is what a terminal view is handed before each paint, like editorFont.
 func (a *App) terminalFont() termview.Font {
+	if !a.fonts.terminalResolved {
+		a.fonts.terminal, a.fonts.terminalResolved = resolveScopeFont(a.settings.Fonts, fontprefs.Terminal), true
+	}
 	f := a.fonts.terminal
 	return termview.Font{Face: f.face, Size: f.Size, LineSpacing: f.LineSpacing, Ligatures: f.Ligatures}
 }

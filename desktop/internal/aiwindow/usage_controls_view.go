@@ -453,17 +453,9 @@ func (w *window) filterBar(c ui.C) {
 // usageSearch is the field that narrows the Overview to the requests that hold every word typed
 // in it, with a button that clears it.
 func (w *window) usageSearch(c ui.C) {
-	p := &w.pal
-	u := &w.model.usage
-	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.searchPlaceholder")
-	ui.Row(c.Part("field")).Grow(1).Basis(0).MinWidth(filterSearchMin).MaxWidth(filterSearchMax).Height(28).PadX(8).Gap(6).
-		Radius(7).Background(p.card).Border(1, p.line).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
-		ui.TextFieldBase(c.Part("text"), &u.searchText, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
-		if u.searchText != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
-			// An emptied field shows every request again on the next paint, see typedSearch.
-			c.After(func() { u.searchText = "" })
-		}
+	// An emptied field shows every request again on the next paint, see typedSearch.
+	w.searchBox(c, &w.model.usage.searchText, searchBoxSpec{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.searchPlaceholder"), minWidth: filterSearchMin, maxWidth: filterSearchMax,
 	})
 }
 

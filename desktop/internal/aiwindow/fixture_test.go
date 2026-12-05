@@ -472,7 +472,11 @@ type fakeSource struct {
 	backups         map[string]*agents.ConfigBackup
 	providerReads   int
 	providerChanges []appliedProviderChange
-	restores        []restoredConfiguration
+	// probes are the probes of providers the window asked for, in order, and probeAnswer what each
+	// answers.
+	probes      []probedCall
+	probeAnswer agents.ProbeAnswer
+	restores    []restoredConfiguration
 	// modelShows are the agentProviders.showModels the window made, in order.
 	modelShows []modelSwitch
 

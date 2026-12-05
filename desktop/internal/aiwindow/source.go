@@ -43,6 +43,11 @@ type Source interface {
 	EndServerProcess(ctx context.Context, processID uint32, startKey string) (int, error)
 	ReadProviders(ctx context.Context) (agents.ProvidersView, error)
 	ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error)
+	// FetchProviderModels and TestProviderConnection have the agent's plugin reach a provider over
+	// the network, to list the models it serves or to test the endpoint, the key and the model.
+	// Each is one request the user started; a failed connection is the answer's result.
+	FetchProviderModels(ctx context.Context, agent string, probe agents.ProviderProbe) (agents.ProbeAnswer, error)
+	TestProviderConnection(ctx context.Context, agent string, probe agents.ProviderProbe) (agents.ProbeAnswer, error)
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
 	// The answer says whether the agent stopped following the library's instructions.

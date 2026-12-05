@@ -127,11 +127,18 @@ type outputBuffer struct {
 	start, sequence    int
 	maxLines, maxBytes int
 	revision           uint64
-	// maxCells caches the widest finished line's display cell count for horizontal scrolling
-	// in O(1) per frame; maxCellsDirty triggers a one-time recompute if the widest line is trimmed.
-	maxCells      int
-	maxCellsDirty bool
+	// widest tells how wide the widest finished line is, for horizontal scrolling, without
+	// measuring the lines again when one is added or dropped: a console at its limit drops a
+	// line with every line it gains. It holds, oldest first, each finished line that is wider
+	// than every line after it, so its first entry is the widest line and, once that line is
+	// dropped, the next entry is the widest of what remains. openCells is the width of the
+	// line still being written.
+	widest    []outputLineWidth
+	openCells int
 }
+
+// outputLineWidth is the display cell width of the finished line with one sequence number.
+type outputLineWidth struct{ sequence, cells int }
 
 func newOutputBuffer(maxLines, maxBytes int) outputBuffer {
 	return outputBuffer{maxLines: maxLines, maxBytes: maxBytes}
@@ -143,17 +150,21 @@ func (b *outputBuffer) apply(chunk outputChunk) {
 	for _, line := range chunk.lines {
 		b.lines = append(b.lines, line)
 		b.bytes += len(line.text) + 1
-		b.sequence++
-		if !b.maxCellsDirty {
-			if cells := outputLineCells(line.text); cells > b.maxCells {
-				b.maxCells = cells
-			}
+		// A line no wider than the new one is never the widest again: the new one outlasts it.
+		cells := outputLineCells(line.text)
+		for len(b.widest) > 0 && b.widest[len(b.widest)-1].cells <= cells {
+			b.widest = b.widest[:len(b.widest)-1]
 		}
+		b.widest = append(b.widest, outputLineWidth{sequence: b.sequence, cells: cells})
+		b.sequence++
+	}
+	if chunk.open.text != b.open.text {
+		b.openCells = outputLineCells(chunk.open.text)
 	}
 	b.open = chunk.open
 	for len(b.lines) > 0 && (len(b.lines) > b.maxLines || b.bytes > b.maxBytes) {
-		if !b.maxCellsDirty && outputLineCells(b.lines[0].text) >= b.maxCells {
-			b.maxCellsDirty = true
+		if b.widest[0].sequence == b.start {
+			b.widest = b.widest[1:]
 		}
 		b.bytes -= len(b.lines[0].text) + 1
 		b.lines[0] = styledLine{}
@@ -174,22 +185,16 @@ func (b *outputBuffer) seal() {
 // it; the sequence keeps counting.
 func (b *outputBuffer) clear() {
 	b.lines, b.bytes, b.start = nil, 0, b.sequence
-	b.maxCells, b.maxCellsDirty = 0, false
+	b.widest = nil
 	b.revision++
 }
 
 // widestCells returns the display cell width of the widest line currently in the buffer.
 func (b *outputBuffer) widestCells() int {
-	if b.maxCellsDirty {
-		widest := 0
-		for _, line := range b.lines {
-			if cells := outputLineCells(line.text); cells > widest {
-				widest = cells
-			}
-		}
-		b.maxCells, b.maxCellsDirty = widest, false
+	if len(b.widest) == 0 {
+		return b.openCells
 	}
-	return max(b.maxCells, outputLineCells(b.open.text))
+	return max(b.widest[0].cells, b.openCells)
 }
 
 // outputLineCells approximates the fixed-pitch cell width of one output line, accounting for
