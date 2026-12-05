@@ -19,6 +19,8 @@ type treeCostKernel struct {
 	// every directory presentation asked for.
 	layouts       int
 	presentations [][]string
+	// hold, when set, keeps every directory presentation unanswered until it is closed.
+	hold chan struct{}
 }
 
 func (k *treeCostKernel) ProjectTreeRows(ctx context.Context, query core.ProjectTreeQuery) (core.ProjectTreeRows, error) {
@@ -31,7 +33,15 @@ func (k *treeCostKernel) ProjectTreeRows(ctx context.Context, query core.Project
 func (k *treeCostKernel) ResolveDirectoryPresentation(ctx context.Context, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded []string, caseInsensitive bool, paths []string) (core.DirectoryPresentationResult, error) {
 	k.mu.Lock()
 	k.presentations = append(k.presentations, slices.Sorted(slices.Values(paths)))
+	hold := k.hold
 	k.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return core.DirectoryPresentationResult{}, ctx.Err()
+		}
+	}
 	return k.testKernel.ResolveDirectoryPresentation(ctx, rules, sharedRules, pluginTypes, pluginMarks, gitExcluded, caseInsensitive, paths)
 }
 
@@ -251,5 +261,48 @@ func TestOpeningAFolderResolvesThePresentationOfItsRowsOnly(t *testing.T) {
 	}
 	if entry := p.indexing.presentation["other"]; entry.Role != "tests" {
 		t.Fatalf("the marked folder is presented as %+v, want a test root", entry)
+	}
+}
+
+// The tree changes shape while a presentation is on its way: the answer still counts when it
+// comes, and the next request asks only for the rows that were not asked for. It used to
+// discard the answer and ask for every row it had none for again, each time the shape changed.
+func TestTreeChangesKeepThePresentationOnItsWay(t *testing.T) {
+	h, kernel, p := treeCostFixture(t, "dir/a.txt", "dir/b.txt", "other/c.txt", "top.txt")
+	_, asked := kernel.counts()
+	first := len(asked)
+	hold := make(chan struct{})
+	kernel.mu.Lock()
+	kernel.hold = hold
+	kernel.mu.Unlock()
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	requests := func(want int) {
+		t.Helper()
+		h.await("the presentation request", func() bool {
+			if err := h.driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
+			_, asked := kernel.counts()
+			return len(asked) == first+want
+		})
+	}
+	h.app.toggleFolder(p, p.tree.find("dir"))
+	requests(1)
+	h.app.toggleFolder(p, p.tree.find("other"))
+	requests(2)
+	// Closing and opening a folder whose rows are asked for asks for nothing.
+	h.app.toggleFolder(p, p.tree.find("dir"))
+	h.app.toggleFolder(p, p.tree.find("dir"))
+	release()
+	h.treeAtRest(p)
+	_, asked = kernel.counts()
+	if got, want := asked[first:], [][]string{{"dir/a.txt", "dir/b.txt"}, {"other/c.txt"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the tree asked for the presentation of %q, want %q", got, want)
+	}
+	for _, path := range []string{"dir/a.txt", "dir/b.txt", "other/c.txt"} {
+		if _, ok := p.indexing.presentation[path]; !ok {
+			t.Errorf("the presentation of %q is not known", path)
+		}
 	}
 }

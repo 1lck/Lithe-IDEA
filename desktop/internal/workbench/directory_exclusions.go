@@ -70,13 +70,22 @@ type projectIndexing struct {
 	status              core.IndexingStatus
 	presentation        map[string]core.ResolvedDirectoryEntry
 	// presentationInputs identifies the rules, plugin layers and Git exclusions presentation
-	// was resolved with. While they stay the same an entry stays true, since Core resolves
-	// each path by itself, so only paths without an entry are asked for.
+	// was last asked for with. While they stay the same an answer stays true, since Core
+	// resolves each path by itself, so only paths not asked for yet are asked for.
 	presentationInputs string
-	customIconCache    map[string]gfx.Icon
-	pluginTypesByKey   map[string][]core.PluginDirectoryType
-	pluginMarksByKey   map[string][]core.PluginDirectoryMark
-	// generation rejects an installation a newer one replaced; presGeneration does the same for presentation.
+	// presentationRequested is the paths asked for with presentationInputs, answered or on
+	// their way: the tree changes shape faster than a large request is answered, and a path is
+	// not asked for a second time while its answer is coming.
+	presentationRequested map[string]struct{}
+	// presentationIncoming collects the answers given with new inputs until the request for
+	// every row is answered, when it replaces presentation; nil when presentation is current.
+	// The rows keep their look until then rather than lose it for a moment.
+	presentationIncoming map[string]core.ResolvedDirectoryEntry
+	customIconCache      map[string]gfx.Icon
+	pluginTypesByKey     map[string][]core.PluginDirectoryType
+	pluginMarksByKey     map[string][]core.PluginDirectoryMark
+	// generation rejects an installation a newer one replaced; presGeneration rejects the
+	// presentation answers asked for with inputs that were replaced since.
 	generation     uint64
 	presGeneration uint64
 	warned         bool
@@ -248,15 +257,20 @@ func (a *App) installIndexing(p *project, refresh bool) {
 	})
 }
 
-// presentationSlack is how many entries of paths the tree no longer shows the presentation map
-// may keep before it is resolved afresh for the rows alone.
+// presentationSlack is how many answers for paths the tree no longer shows the presentation may
+// keep before it is resolved afresh for the rows alone.
 const presentationSlack = 4096
 
 // refreshDirectoryPresentation asks Core how the rows of the tree are presented, so
 // drawTreeContent can style each row in O(1) without per-frame work. It runs after every change
-// of the tree's shape, so it asks only for the paths it has no answer for: opening a folder
+// of the tree's shape, so it asks only for the paths it has not asked for: opening a folder
 // asks for what the folder holds, not for every row of the tree. When the rules, the plugin
-// layers or the Git exclusions changed since the answers it has, it asks for every row.
+// layers or the Git exclusions changed since it last asked, it asks for every row.
+//
+// An answer stays true while those inputs stay the same, whatever the tree did in the meantime,
+// so a later request does not discard an earlier one: with twenty thousand rows the tree
+// changes shape several times before the first request is answered, and discarding it each
+// time asked for every row again without ever getting an answer.
 func (a *App) refreshDirectoryPresentation(p *project) {
 	if p == nil || p.remote != nil || p.ctx == nil {
 		return
@@ -279,13 +293,13 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 	pluginTypes := p.pluginDirectoryTypes()
 	pluginMarks := p.pluginDirectoryMarks()
 	inputs := directoryPresentationInputs(rules, shared, pluginTypes, pluginMarks, gitExcluded)
-	// collect returns the paths to ask for, every one or only those without an answer, and
+	// collect returns the paths to ask for, every one or only those not asked for yet, and
 	// how many paths the rows have.
 	collect := func(every bool) (paths []string, total int) {
 		add := func(path string) {
 			total++
 			if !every {
-				if _, known := ix.presentation[path]; known {
+				if _, requested := ix.presentationRequested[path]; requested {
 					return
 				}
 			}
@@ -305,16 +319,24 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 	}
 	afresh := inputs == "" || inputs != ix.presentationInputs
 	paths, total := collect(afresh)
-	if !afresh && len(ix.presentation) > total+presentationSlack {
+	if !afresh && len(ix.presentationRequested) > total+presentationSlack {
 		afresh = true
 		paths, _ = collect(true)
 	}
 	if len(paths) == 0 {
-		// Every row has its answer. A request in flight still holds: it asked under the
-		// same inputs.
+		// Every row is asked for, and the answers on their way hold: they were asked for with
+		// the same inputs.
 		return
 	}
-	ix.presGeneration++
+	if afresh {
+		ix.presGeneration++
+		ix.presentationInputs = inputs
+		ix.presentationRequested = make(map[string]struct{}, len(paths))
+		ix.presentationIncoming = make(map[string]core.ResolvedDirectoryEntry, len(paths))
+	}
+	for _, path := range paths {
+		ix.presentationRequested[path] = struct{}{}
+	}
 	gen := ix.presGeneration
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, shared, pluginTypes, pluginMarks, gitExcluded, paths)
@@ -327,15 +349,36 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 			}
 			if err != nil {
 				a.operationFailed("workspace_directory_presentation", err)
+				// The paths have no answer, so the next change of the tree asks for them
+				// again: every row when this was the request for every row, whose answers
+				// the others of its inputs wait for.
+				if afresh {
+					ix.presGeneration++
+					ix.presentationInputs, ix.presentationRequested, ix.presentationIncoming = "", nil, nil
+				} else {
+					for _, path := range paths {
+						delete(ix.presentationRequested, path)
+					}
+				}
 				return
 			}
-			regroup := a.compactFolders() && ownRowsChanged(ix.presentation, res.Entries, paths)
-			if afresh || ix.presentation == nil {
-				ix.presentation, ix.presentationInputs = res.Entries, inputs
+			regroup := false
+			if ix.presentationIncoming != nil {
+				maps.Copy(ix.presentationIncoming, res.Entries)
+				if !afresh {
+					// The request for every row with these inputs is still on its way.
+					return
+				}
+				regroup = ownRowsChanged(ix.presentation, ix.presentationIncoming, slices.Collect(maps.Keys(ix.presentationRequested)))
+				ix.presentation, ix.presentationIncoming = ix.presentationIncoming, nil
 			} else {
+				regroup = ownRowsChanged(ix.presentation, res.Entries, paths)
+				if ix.presentation == nil {
+					ix.presentation = make(map[string]core.ResolvedDirectoryEntry, len(res.Entries))
+				}
 				maps.Copy(ix.presentation, res.Entries)
 			}
-			if regroup {
+			if regroup && a.compactFolders() {
 				p.tree.rowsDirty = true
 			}
 			if p.tree.wake != nil {
