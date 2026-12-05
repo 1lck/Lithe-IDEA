@@ -141,19 +141,7 @@ func (w *window) modelPicker(c ui.C, agent Agent, owner agents.ProvidersAgent, s
 // autoFocus takes the keyboard when the field appears, for the picker, where typing is the first
 // thing the user does.
 func (w *window) modelSearch(c ui.C, query *string, autoFocus bool) {
-	p := &w.pal
-	label := i18n.Shared(w.lang, "desktop.aiWindow.models.search")
-	ui.Row(c.Part("field")).Grow(1).Basis(0).MinWidth(0).Height(28).PadX(8).Gap(6).
-		Radius(7).Background(p.card).Border(1, p.line).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
-		field := ui.TextFieldBase(c.Part("text"), query, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
-		if autoFocus {
-			field.AutoFocus()
-		}
-		if *query != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
-			c.After(func() { *query = "" })
-		}
-	})
+	w.searchBox(c, query, searchBoxSpec{label: i18n.Shared(w.lang, "desktop.aiWindow.models.search"), autoFocus: autoFocus})
 }
 
 // modelHeading is the row that heads a provider's models. A heading stays at the top of the list
