@@ -48,17 +48,17 @@ Lithe 已在运行时，再执行 `lithe <路径>`、从访达或 Dock 再次启
 
 - 每次交接仍会先启动一个进程，让它跑完 Core `planLaunch` 和路径观察，然后退出。
 - 运行副本退出后，如果还有 `--new-window` 另开的进程在运行，下一次启动会成为新的运行副本，因为另开的进程从不认领。
-- Viva 有两项已知限制，记录在 Lithe-IDEA/Lithe-viva#84，Lithe 不在应用层绕过：
-  - Unix 上，`Close` 和清理残留 socket 都按路径删除文件，可能删掉另一个进程刚建好的 socket，产生两个运行副本。这只在两次启动几乎同时发生时出现。
-  - Windows 上，客户端不核对管道服务端的所有者。同一用户下先占用这个名字的其他程序会收到路径，并让这次启动丢失。
+- Viva 原先在 Lithe-IDEA/Lithe-viva#84 记录的跨进程认领问题（Unix 并发删除 socket 竞争、Windows 管道服务端未核对用户 SID）已由 `Lithe-IDEA/Lithe-viva#93`（commit `b686bea2`，上游 PR `vivaui/viva#560`）在 Viva 中修复，Lithe 通过升级 `desktop/go.mod` 的固定提交直接获得，未在应用层加绕过代码：
+  - Unix 上通过同目录 `<socket>.lock` 文件的 `flock` 串行化建锁、清理与关闭，并在删除 socket 前用 `os.SameFile` 核对 inode，避免误删新运行副本的 socket。
+  - Windows 上 `send` 无条件校验管道服务端进程的 user SID 与当前进程一致（`GetNamedPipeServerProcessId` / `OpenProcessToken` / `EqualSid`），不一致或查询失败时直接拒绝而不投递参数；Windows 侧实现已在 macOS 交叉编译验证，尚未在 Windows 真机运行。
 - Windows 上把窗口带到前台受系统前台锁限制，还没有原生验收。
 
 运行时资源：
 
 | 平台 | 认领位置 | 所有者与生命周期 | 是否写入发行目录 |
 | --- | --- | --- | --- |
-| macOS | 用户配置目录 `~/Library/Application Support/viva/` 下的 socket | 由 Viva 在认领时创建、`Close` 时删除；进程崩溃留下的 socket 由下一次启动清理 | 否：不进入 app bundle，不影响代码签名或 Sparkle 增量更新 |
-| Linux | `/run/user/<uid>/viva/` 下的 socket | 同上 | 否 |
+| macOS | 用户配置目录 `~/Library/Application Support/viva/` 下的 `.sock` 与 `.sock.lock` | `.sock` 由 Viva 在认领时创建、`Close` 时按 inode 核对后删除，崩溃残留由下次启动串行清理；`.sock.lock`（`0o600`）用于 `flock` 串行化并保留在用户目录 | 否：不进入 app bundle，不影响代码签名或 Sparkle 增量更新 |
+| Linux | `/run/user/<uid>/viva/` 下的 `.sock` 与 `.sock.lock` | 同上 | 否 |
 | Windows | 命名管道，没有文件 | 随进程存在和消失 | 否：不写入安装目录 |
 
 ## 验证
