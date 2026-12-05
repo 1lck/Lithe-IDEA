@@ -64,6 +64,10 @@ fi
 #   instructions and imports skills into the agent-library directory beside the
 #   preferences (workbench agentLibraryConfig), which Core owns and creates on
 #   the first save.
+# - Agent usage data (#2654): the usage settings (usage-settings.json) and the
+#   rate-limit history (rate-limit-history.json) Core keeps in the agent-usage
+#   directory beside the preferences (workbench agentDataDirectory), and the
+#   session record cache under the cache directory (agentRecordsConfig).
 # Fail closed if a listed test is missing or stops running through the copy.
 installed_package_workflows=(
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
@@ -80,6 +84,7 @@ installed_package_workflows=(
     desktop/internal/workbench/file_type_mappings_test.go:TestFileTypeMappingsStayOutsideInstalledPackage
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged
     desktop/internal/workbench/ai_window_test.go:TestAgentLibraryLeavesInstalledPackageUnchanged
+    desktop/internal/workbench/ai_window_test.go:TestAgentUsageDataLeavesInstalledPackageUnchanged
 )
 for workflow in $installed_package_workflows; do
     workflow_file=${workflow%%:*}
