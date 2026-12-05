@@ -103,7 +103,7 @@ func (a *App) closeEditorFindOnEscape(target gfx.ID) bool {
 		return false
 	}
 	for _, d := range a.project.docs.list {
-		if d.find.open && slices.Contains(d.find.controls, target) {
+		if d.find.open && a.project.selectedDocument(d.group) == d && slices.Contains(d.find.controls, target) {
 			a.closeEditorFind(d)
 			return true
 		}
@@ -282,7 +282,7 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 	a.refreshEditorFind(p, d)
 	f.controls = f.controls[:0]
 
-	ui.Column(c.Part("find")).FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
+	ui.Column(c.Part("find" + strconv.Itoa(d.id))).FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
 		ui.Row(c).FillWidth().Items(ui.Center).Gap(5).Children(func() {
 			queryID := ui.ID(c.Part("find-query"))
 			if f.focus {
@@ -312,20 +312,20 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 				current = f.current + 1
 			}
 			ui.Text(c, i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
-			if box, clicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0); clicked {
+			prev, prevClicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0)
+			f.controls = append(f.controls, prev.N().ID)
+			if prevClicked {
 				c.After(func() { a.stepEditorFind(d, -1) })
-			} else {
-				f.controls = append(f.controls, box.N().ID)
 			}
-			if box, clicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0); clicked {
+			next, nextClicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0)
+			f.controls = append(f.controls, next.N().ID)
+			if nextClicked {
 				c.After(func() { a.stepEditorFind(d, 1) })
-			} else {
-				f.controls = append(f.controls, box.N().ID)
 			}
-			if box, clicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false); clicked {
+			closeBtn, closeClicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false)
+			f.controls = append(f.controls, closeBtn.N().ID)
+			if closeClicked {
 				c.After(func() { a.closeEditorFind(d) })
-			} else {
-				f.controls = append(f.controls, box.N().ID)
 			}
 		})
 		ui.Row(c.Part("find-options")).FillWidth().Items(ui.Center).Gap(18).Children(func() {

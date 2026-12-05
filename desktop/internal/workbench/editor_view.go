@@ -102,6 +102,7 @@ func (a *App) editorGroup(c ui.C, id string) ui.Box {
 			a.buildLinkBanner(c.Part("buildLink"), p, doc)
 		}
 		if doc != nil {
+			doc.group = id
 			a.editorFindBar(c, p, doc)
 		}
 		ui.Column(c).Fill().Draw(place.bodyHook).Children(func() {

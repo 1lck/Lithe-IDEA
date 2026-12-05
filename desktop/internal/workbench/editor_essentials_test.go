@@ -501,6 +501,56 @@ func TestEditorFindEscapeClosesFromEditorAndReplacement(t *testing.T) {
 		}
 	})
 
+	t.Run("multi-tab same group closes only active tab find bar", func(t *testing.T) {
+		h, p, d1 := essentialsDocument(t, "alpha one")
+		d1.find.debounce = -1
+		if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if !d1.find.open {
+			t.Fatal("d1 find bar did not open")
+		}
+
+		secondPath := filepath.Join(p.root, "second.txt")
+		if err := os.WriteFile(secondPath, []byte("beta two"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.openFile(p, secondPath)
+		h.settleChain()
+		d2 := p.docs.byPath(secondPath)
+		if d2 == nil || p.selectedDocument(p.docs.group) != d2 {
+			t.Fatal("second tab did not become selected")
+		}
+		d2.find.debounce = -1
+		if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if !d2.find.open {
+			t.Fatal("d2 find bar did not open")
+		}
+
+		h.click(center(h.hitLabeled(h.shared("desktop.editorFind.case"))))
+		h.settleChain()
+		if got := h.focusedName(); got != h.shared("desktop.editorFind.case") {
+			t.Fatalf("focused control = %q, want %q", got, h.shared("desktop.editorFind.case"))
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		if d2.find.open {
+			t.Fatal("Escape did not close active tab d2 find bar")
+		}
+		if !d1.find.open {
+			t.Fatal("Escape closed inactive tab d1 find bar instead of active tab d2")
+		}
+		if got := h.driver.Snapshot().Focused; got != d2.hit {
+			t.Fatalf("focus after closing d2 find bar = %v, want d2 editor %v", got, d2.hit)
+		}
+	})
+
 	t.Run("editor body", func(t *testing.T) {
 		h, _, d := essentialsDocument(t, "alpha beta\nalpha")
 		d.find.debounce = -1
