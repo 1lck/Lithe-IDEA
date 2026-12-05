@@ -487,14 +487,18 @@ type fakeSource struct {
 	resumeQueries []resumeQuery
 	exportQueries []agents.ExportQuery
 	exported      *agents.Exported
-	sessions      []agents.RecordedSession
-	calls         []agents.CallRow
-	limits        []agents.RateSnapshot
-	found         []agents.FoundSession
-	library       agents.LibraryView
-	imported      agents.SkillImported
-	unlinked      uint64
-	fail          map[string]error
+	// subagentQueries are the sessions whose subagents were read, as agent NUL session ID;
+	// withSubagents makes a-1 report its two subagents, which no other test lays out.
+	subagentQueries []string
+	withSubagents   bool
+	sessions        []agents.RecordedSession
+	calls           []agents.CallRow
+	limits          []agents.RateSnapshot
+	found           []agents.FoundSession
+	library         agents.LibraryView
+	imported        agents.SkillImported
+	unlinked        uint64
+	fail            map[string]error
 	// hold blocks a method's calls until the test closes its channel.
 	hold map[string]chan struct{}
 	// searchHook, when set, runs at the start of every search and fails it with the error it

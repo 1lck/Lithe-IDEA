@@ -72,3 +72,34 @@ func (c *Client) Export(ctx context.Context, query ExportQuery) (Exported, error
 	err := c.core.Execute(ctx, "agentSessions.export", query, &out)
 	return out, err
 }
+
+// Subagent is one thread of a recorded session other than its main one, as the agent's plugin
+// reports it: what kind it is and its title when the plugin names them, when it started, what all
+// its calls used (nil when it made none), and its calls oldest first. CallsTruncated says some of
+// its calls are not listed.
+type Subagent struct {
+	ThreadID       string    `json:"threadID"`
+	ParentThreadID string    `json:"parentThreadID,omitempty"`
+	Kind           string    `json:"kind,omitempty"`
+	Title          string    `json:"title,omitempty"`
+	StartedAtMs    int64     `json:"startedAtMs,omitempty"`
+	UpdatedAtMs    int64     `json:"updatedAtMs,omitempty"`
+	Usage          *Summary  `json:"usage,omitempty"`
+	CallsTruncated bool      `json:"callsTruncated"`
+	Calls          []CallRow `json:"calls"`
+}
+
+// Subagents is agentSessions.subagents' answer: the session's subagents, earliest first, at most
+// 256; Truncated says more exist.
+type Subagents struct {
+	Subagents []Subagent `json:"subagents"`
+	Truncated bool       `json:"subagentsTruncated"`
+}
+
+// Subagents reads the subagents of a recorded session with what each used. A plugin that reports
+// no threads gives none, not an error.
+func (c *Client) Subagents(ctx context.Context, agent, sessionID string) (Subagents, error) {
+	var out Subagents
+	err := c.core.Execute(ctx, "agentSessions.subagents", map[string]any{"agent": agent, "sessionID": sessionID}, &out)
+	return out, err
+}

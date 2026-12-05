@@ -279,3 +279,75 @@ func TestExpectedNoCommand(t *testing.T) {
 		t.Fatal("expectedNoCommand misjudged a refusal")
 	}
 }
+
+// Subagents answers the subagents of the synthetic session a-1, which the list says has two: a
+// reviewer with a title whose first call is in its own file, and one the plugin names nothing for.
+func (f *fakeSource) Subagents(_ context.Context, agent, sessionID string) (agents.Subagents, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.subagentQueries = append(f.subagentQueries, agent+"\x00"+sessionID)
+	if err := f.failure("Subagents"); err != nil {
+		return agents.Subagents{}, err
+	}
+	if !f.withSubagents || agent != alphaKey || sessionID != "a-1" {
+		return agents.Subagents{Subagents: []agents.Subagent{}}, nil
+	}
+	session := testSession("a-1")
+	first := agents.CallRow{
+		Agent: agent, PluginID: session.PluginID, AgentID: session.AgentID, Path: testHome + "/.records/alpha/a-1/subagent-r1.jsonl",
+		Cwd: session.Cwd, ReadBytes: 9_000, Generation: 41,
+		Call: agents.CallRecord{Key: "r1-a", SessionID: "a-1", ThreadID: "r1", StartedAtMs: session.StartedAtMs + 60_000,
+			Model: "test-model-small", Range: agents.ByteRange{Start: 300, End: 900}},
+	}
+	return agents.Subagents{Subagents: []agents.Subagent{
+		{ThreadID: "r1", Kind: "reviewer", Title: "Check the diff of the index rebuild", StartedAtMs: first.Call.StartedAtMs,
+			Usage: &agents.Summary{Calls: 2, Tokens: agents.Tokens{Input: 1500, Output: 200}}, Calls: []agents.CallRow{first}},
+		{ThreadID: "t2", StartedAtMs: session.StartedAtMs + 600_000},
+	}}, nil
+}
+
+// Opening the panel of a session with subagents reads them, and a row opens the subagent's
+// conversation at its first call; a session without subagents asks for none.
+func TestSessionsPanelListsTheSubagents(t *testing.T) {
+	source := newFakeSource()
+	source.withSubagents = true
+	m, log := startedModel(t, source, PageSessions)
+	m.toggleDetail(sessionOf(t, "a-2"))
+	settle(t, m)
+	if len(source.subagentQueries) != 0 {
+		t.Fatalf("a session without subagents asked %v", source.subagentQueries)
+	}
+
+	m.toggleDetail(sessionOf(t, "a-1"))
+	settle(t, m)
+	sub := m.sessions.subagents
+	if !reflect.DeepEqual(source.subagentQueries, []string{alphaKey + "\x00a-1"}) || sub.ref != (sessionRef{alphaKey, "a-1"}) ||
+		len(sub.list.Subagents) != 2 || sub.list.Subagents[0].Kind != "reviewer" {
+		t.Fatalf("queries %q, subagents %+v", source.subagentQueries, sub)
+	}
+	m.viewSubagent(sub.list.Subagents[0])
+	if len(log.views) != 1 || log.views[0].Hit == nil || log.views[0].Hit.Path != testHome+"/.records/alpha/a-1/subagent-r1.jsonl" ||
+		log.views[0].Hit.Range != (agents.ByteRange{Start: 300, End: 900}) || log.views[0].Hit.Generation != 41 {
+		t.Fatalf("views = %+v", log.views)
+	}
+	wantActions(t, log, "aiWindow.sessions.viewSubagent")
+	// A subagent without calls has nowhere to open.
+	m.viewSubagent(sub.list.Subagents[1])
+	if len(log.views) != 1 {
+		t.Fatalf("a subagent without calls opened %+v", log.views)
+	}
+
+	// Closing the panel drops them; a failed read is logged by its code.
+	m.toggleDetail(sessionOf(t, "a-1"))
+	if len(m.sessions.subagents.list.Subagents) != 0 {
+		t.Fatal("closing the panel kept the subagents")
+	}
+	source.mu.Lock()
+	source.fail["Subagents"] = refusal("agentSessions.unknownSession")
+	source.mu.Unlock()
+	m.toggleDetail(sessionOf(t, "a-1"))
+	settle(t, m)
+	if m.sessions.subagents.err != "agentSessions.unknownSession" || len(log.failures) != 1 {
+		t.Fatalf("failed read = %+v, failures %v", m.sessions.subagents, log.failures)
+	}
+}

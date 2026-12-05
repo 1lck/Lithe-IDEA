@@ -263,3 +263,40 @@ func snippetParts(snippet string, matches [][2]int) []snippetPart {
 	}
 	return parts
 }
+
+// sessionSubagents are the subagents of the open session, which its panel lists.
+type sessionSubagents struct {
+	loadState
+	ref  sessionRef
+	list agents.Subagents
+}
+
+// loadSubagents reads the subagents of session when the list says it has any.
+func (m *Model) loadSubagents(session agents.RecordedSession) {
+	s := &m.sessions
+	seq := s.subagents.seq
+	s.subagents = sessionSubagents{ref: sessionRef{session.Agent, session.SessionID}}
+	s.subagents.seq = seq
+	if session.SubagentCount == 0 {
+		s.subagents.seq++
+		return
+	}
+	source := m.opts.Source
+	sub := &s.subagents
+	sub.begin()
+	load(m, &sub.seq, "agentSessions.subagents", func(ctx context.Context) (agents.Subagents, error) {
+		return source.Subagents(ctx, session.Agent, session.SessionID)
+	}, func(list agents.Subagents, err error) {
+		sub.finish(err)
+		if err == nil {
+			sub.list = list
+		}
+	})
+}
+
+// viewSubagent shows the conversation of a subagent at its first call.
+func (m *Model) viewSubagent(subagent agents.Subagent) {
+	if len(subagent.Calls) > 0 && m.showCall(subagent.Calls[0]) {
+		m.record("aiWindow.sessions.viewSubagent")
+	}
+}

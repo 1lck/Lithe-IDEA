@@ -23,6 +23,9 @@ type Source interface {
 	// anything.
 	ResumeCommand(ctx context.Context, agent, sessionID, toolPath string) (agents.ResumeCommand, error)
 	Export(ctx context.Context, query agents.ExportQuery) (agents.Exported, error)
+	// Subagents reads the threads of a recorded session other than its main one, with what each
+	// used and its calls.
+	Subagents(ctx context.Context, agent, sessionID string) (agents.Subagents, error)
 	ReadLibrary(ctx context.Context, query agents.LibraryQuery) (agents.LibraryView, error)
 	// SaveLibrary replaces the library; Core then writes the instruction block of every agent that
 	// follows it and answers what it did to each file.

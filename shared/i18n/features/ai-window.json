@@ -8367,6 +8367,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.subagentUntitled",
+      "description": "Name of a subagent whose plugin reads no title for it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.subagentsTruncated",
+      "description": "Note under a session's subagents when Core lists only the first 256",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -9459,7 +9473,9 @@
       "desktop.aiWindow.sessions.export.label.tool": "Tool",
       "desktop.aiWindow.sessions.export.label.failed": "failed",
       "desktop.aiWindow.sessions.export.label.earlierOmitted": "Earlier messages omitted",
-      "desktop.aiWindow.sessions.export.label.laterOmitted": "Later messages omitted"
+      "desktop.aiWindow.sessions.export.label.laterOmitted": "Later messages omitted",
+      "desktop.aiWindow.sessions.subagentUntitled": "Untitled subagent",
+      "desktop.aiWindow.sessions.subagentsTruncated": "Only the first 256 subagents are listed."
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -10550,7 +10566,9 @@
       "desktop.aiWindow.sessions.export.label.tool": "工具",
       "desktop.aiWindow.sessions.export.label.failed": "失败",
       "desktop.aiWindow.sessions.export.label.earlierOmitted": "更早的消息已省略",
-      "desktop.aiWindow.sessions.export.label.laterOmitted": "后面的消息已省略"
+      "desktop.aiWindow.sessions.export.label.laterOmitted": "后面的消息已省略",
+      "desktop.aiWindow.sessions.subagentUntitled": "未命名子代理",
+      "desktop.aiWindow.sessions.subagentsTruncated": "只列出了前 256 个子代理。"
     }
   }
 }
