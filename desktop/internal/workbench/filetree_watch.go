@@ -297,6 +297,16 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			if n := p.tree.find(path); n != nil {
 				a.watchTreeNode(p, n)
 			}
+		} else if len(changes.Names) > 0 {
+			rels := make([]string, len(changes.Names))
+			for i, name := range changes.Names {
+				if path == "" {
+					rels[i] = name
+				} else {
+					rels[i] = filepath.ToSlash(filepath.Join(path, name))
+				}
+			}
+			a.refreshIndexingForChangedFiles(p, rels)
 		}
 	}
 	if changed {

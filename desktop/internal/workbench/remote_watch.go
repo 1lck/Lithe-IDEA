@@ -250,6 +250,7 @@ func (a *App) applyRemoteChanges(p *project, hostPaths []string) {
 	}
 	a.remoteSearchChanged(p, names, false)
 	a.markRemoteDocuments(p, names)
+	a.refreshIndexingForChangedFiles(p, names)
 	t := &p.tree
 	if t.root == nil {
 		return

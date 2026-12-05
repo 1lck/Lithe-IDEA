@@ -9,6 +9,7 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/repository_discovery_test.go",
       "desktop/internal/core/workspace.go",
       "desktop/internal/core/workspace_directories.go",
       "desktop/internal/core/workspace_indexing.go",
@@ -16,6 +17,7 @@
       "desktop/internal/workbench/directory_exclusions.go",
       "desktop/internal/workbench/directory_settings.go",
       "desktop/internal/workbench/directory_marks_test.go",
+      "desktop/internal/workbench/workspace_repositories_test.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/filetree_view.go",
       "desktop/internal/settingswindow/directory_marks_view.go",
@@ -28,6 +30,7 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/repository_discovery_test.go",
       "desktop/internal/core/workspace.go",
       "desktop/internal/core/workspace_directories.go",
       "desktop/internal/core/workspace_indexing.go",
@@ -35,6 +38,7 @@
       "desktop/internal/workbench/directory_exclusions.go",
       "desktop/internal/workbench/directory_settings.go",
       "desktop/internal/workbench/directory_marks_test.go",
+      "desktop/internal/workbench/workspace_repositories_test.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/filetree_view.go",
       "desktop/internal/settingswindow/directory_marks_view.go",
@@ -43,7 +47,7 @@
       "desktop/internal/pluginservice/hostworkflow.go"
     ]
   },
-  "notes": "Viva：Core 维护工作区搜索索引（core/workspace.go 的 workspace.searchIndex.invalidate/update）与目录元数据/自定义文件夹类型/配色解析（workspace.reduceDirectoryAction、workspace.resolveDirectoryPresentation）；文件树通过右键「将目录标记为 ▸」二级菜单管理内置角色、自定义模式、快速上色与取消/恢复自动标记，统一在「外观与行为 › 目录标记与配色」设置页配置本地/共享文件地址、自定义类型与可搜索 SVG 图标库。 #1990：Viva 首次加载失败后保留可用的默认索引策略，但将本项目本次会话标记为 unreadable；此时禁止将空规则写回，避免覆盖旧配置。Store.Unread 返回的版本兼容形状冲突与完整 JSON 解析错误均记录一次目录告警。 #2480：插件经 workspace/setDirectoryTypes、workspace/setDirectoryMarks（权限 workspace.directoryMarks）登记目录类型与目录标记，按插件会话与上下文租约保存在内存，不落盘；Core 的 workspace.resolveDirectoryPresentation把它们作为位于共享规则与 glob 之间的插件层合并，同 ID 冲突时插件 ID 排序靠前者胜出。插件登记的排除会进入索引与搜索排除；没有 glob 时也照样生效。Core 拒绝整组插件层时宿主去掉插件层重解析一次并记录 workspace_directory_plugin_layers，用户与共享规则不受影响。#2481：桌面端把 Core 解析好的通配规则交给索引，不枚举目录。新建或改名的目录及单文件监听增量都按当前规则过滤，不要求打开项目树。用户或插件修改策略时仍保留原搜索表单并重新搜索。无头回归见 TestSearchAppliesDirectoryGlobAfterPolicyInstallation。 #2486：目录背景色改由 Viva 的 TreeState.RowBackground 按行整宽绘制（需要包含 Lithe-viva #72 的固定版本），不再给行内容包一层带圆角背景的 Row，同色子树的相邻行连成一片；带颜色的目录名称和图标直接用该颜色着色（有 Git 状态的行仍显示 Git 颜色），浅色主题下由 readableTreeTint 把颜色压暗到 80% 以保证可读；带颜色且图标为默认文件夹的目录显示普通文件夹图标；项目树右键菜单“快速上色”换成更饱和的 7 色，设置窗口的色板未改。",
+  "notes": "Viva：Core 维护工作区搜索索引（core/workspace.go 的 workspace.searchIndex.invalidate/update）与目录元数据/自定义文件夹类型/配色解析（workspace.reduceDirectoryAction、workspace.resolveDirectoryPresentation）；文件树通过右键「将目录标记为 ▸」二级菜单管理内置角色、自定义模式、快速上色与取消/恢复自动标记，统一在「外观与行为 › 目录标记与配色」设置页配置本地/共享文件地址、自定义类型与可搜索 SVG 图标库。 #1990：Viva 首次加载失败后保留可用的默认索引策略，但将本项目本次会话标记为 unreadable；此时禁止将空规则写回，避免覆盖旧配置。Store.Unread 返回的版本兼容形状冲突与完整 JSON 解析错误均记录一次目录告警。 #2480：插件经 workspace/setDirectoryTypes、workspace/setDirectoryMarks（权限 workspace.directoryMarks）登记目录类型与目录标记，按插件会话与上下文租约保存在内存，不落盘；Core 的 workspace.resolveDirectoryPresentation把它们作为位于共享规则与 glob 之间的插件层合并，同 ID 冲突时插件 ID 排序靠前者胜出。插件登记的排除会进入索引与搜索排除；没有 glob 时也照样生效。Core 拒绝整组插件层时宿主去掉插件层重解析一次并记录 workspace_directory_plugin_layers，用户与共享规则不受影响。#2481：桌面端把 Core 解析好的通配规则交给索引，不枚举目录。新建或改名的目录及单文件监听增量都按当前规则过滤，不要求打开项目树。用户或插件修改策略时仍保留原搜索表单并重新搜索。无头回归见 TestSearchAppliesDirectoryGlobAfterPolicyInstallation。 #2486：目录背景色改由 Viva 的 TreeState.RowBackground 按行整宽绘制（需要包含 Lithe-viva #72 的固定版本），不再给行内容包一层带圆角背景的 Row，同色子树的相邻行连成一片；带颜色的目录名称和图标直接用该颜色着色（有 Git 状态的行仍显示 Git 颜色），浅色主题下由 readableTreeTint 把颜色压暗到 80% 以保证可读；带颜色且图标为默认文件夹的目录显示普通文件夹图标；项目树右键菜单“快速上色”换成更饱和的 7 色，设置窗口的色板未改。 #1657（Lithe-core-rust #286 / Core ca8ad216）：workspace.repositories 默认剪枝 .gitignore 忽略目录与工作区已安装的手动排除目录（保留已跟踪 Git 子模块 160000、.worktrees 与工作区/外层仓库）；桌面端在 installIndexing 成功安装策略、切换 GitIgnore 开关、保存或监听到 .gitignore 或共享目录规则变更时重新执行 loadNestedRepos，使 Commit、分支弹窗与 Git Log 实时同步（安全模式下不触发 Git 发现）。macOS 无头回归（TestWorkspaceRepositoryDiscoveryAppliesIndexingExclusionsAndFixtures、TestWorkspaceParentGitignorePrunesIndependentSubReposKeepsSubmoduleAndChanges、TestWorkspaceDirectoryExclusionAndCancellationRefreshRepositories、TestWorkspaceGitIgnoreToggleAndFileChangeRefreshRepositories、TestWorkspaceSharedRulesChangeAndSafeModeGuard）通过；原生桌面与 Windows 验证仍为 pending。",
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

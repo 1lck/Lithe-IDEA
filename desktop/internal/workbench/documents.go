@@ -911,6 +911,9 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			a.refreshGitGutter(p, d)
 			a.refreshInlineBlame(p, d)
 			a.reloadBuildForSavedFile(p, path)
+			if rel, relErr := filepath.Rel(p.root, path); relErr == nil && !strings.HasPrefix(rel, "..") {
+				a.refreshIndexingForChangedFiles(p, []string{filepath.ToSlash(rel)})
+			}
 			if d.view.IsComposing() && d.dirty() && len(d.saveWaiters) > 0 {
 				// The text typed during the write is not settled; a plugin's save fails as busy.
 				a.finishSaveWaiters(d, errComposing)

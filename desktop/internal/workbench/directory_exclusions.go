@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -253,8 +254,87 @@ func (a *App) installIndexing(p *project, refresh bool) {
 				a.refreshProjectSearch(p)
 			}
 			a.refreshDirectoryPresentation(p)
+			if a.project == p && p.remote == nil && !p.safeMode() {
+				a.loadNestedRepos(p)
+			}
 		}
 	})
+}
+
+// reloadSharedDirectoryRules re-reads the workspace's team-shared directory rules file and
+// reinstalls the indexing policy when those rules changed.
+func (a *App) reloadSharedDirectoryRules(p *project) {
+	if p == nil || p.remote != nil || p.ctx == nil || !p.indexing.loaded || !p.indexing.sharedConfigEnabled {
+		return
+	}
+	root := p.root
+	sharedPath := p.indexing.sharedConfigPath
+	if sharedPath == "" {
+		sharedPath = defaultSharedDirectoryRulesPath
+	}
+	gen := p.indexing.generation
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		raw, exists, err := readSharedDirectoryRules(root, sharedPath)
+		return func(a *App) {
+			if p.indexing.generation != gen {
+				return
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_directory_policy", err)
+				return
+			}
+			if !exists {
+				raw = nil
+			}
+			if bytes.Equal(bytes.TrimSpace(p.indexing.sharedRules), bytes.TrimSpace(raw)) {
+				return
+			}
+			p.indexing.sharedRules = raw
+			a.installIndexing(p, true)
+		}
+	})
+}
+
+// refreshIndexingForChangedFiles refreshes indexing and Git repository discovery when a saved
+// or watched workspace-relative path modifies a .gitignore file or active shared directory rules.
+func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
+	if p == nil || p.ctx == nil || p.ctx.Err() != nil || len(relPaths) == 0 {
+		return
+	}
+	sharedPath := ""
+	if p.remote == nil && p.indexing.loaded && p.indexing.sharedConfigEnabled {
+		sharedPath = p.indexing.sharedConfigPath
+		if sharedPath == "" {
+			sharedPath = defaultSharedDirectoryRulesPath
+		}
+		sharedPath = path.Clean(filepath.ToSlash(sharedPath))
+	}
+	gitIgnoreChanged := false
+	sharedChanged := false
+	for _, raw := range relPaths {
+		cleaned := path.Clean(filepath.ToSlash(raw))
+		if cleaned == "." || cleaned == "" || cleaned == ".git" || strings.HasPrefix(cleaned, ".git/") {
+			continue
+		}
+		base := path.Base(cleaned)
+		if base == ".gitignore" || (runtime.GOOS == "windows" && strings.EqualFold(base, ".gitignore")) {
+			gitIgnoreChanged = true
+		}
+		if sharedPath != "" && (cleaned == sharedPath || (runtime.GOOS == "windows" && strings.EqualFold(cleaned, sharedPath))) {
+			sharedChanged = true
+		}
+	}
+	if gitIgnoreChanged {
+		if !p.safeMode() {
+			a.loadGit(p)
+		}
+		if p.remote == nil && !p.safeMode() && p.indexing.loaded {
+			a.installIndexing(p, true)
+		}
+	}
+	if sharedChanged {
+		a.reloadSharedDirectoryRules(p)
+	}
 }
 
 // presentationSlack is how many answers for paths the tree no longer shows the presentation may

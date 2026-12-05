@@ -205,6 +205,7 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			changed = true
 		} else if len(events.Names) > 0 {
 			a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
+			a.refreshIndexingForChangedFiles(p, events.Names)
 			changed = true
 		}
 	}

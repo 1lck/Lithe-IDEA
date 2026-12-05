@@ -475,11 +475,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at ff281f4f (#281, on top of b6957ad6): agentLibrary.serverProcesses no longer hides
 # what Core's own process started, so the AI window lists and ends the MCP servers of the agents
 # Lithe runs, whose Core runs in Lithe's process.
-# Core main at ea8bf0d7 (#282, on top of bc55bb40 #269): Core routes the plugin host methods
-# workspace/recentProjects.list, .edit and .setCapacity that the desktop answers, and accepts the
-# Edit batch action they send; projectTree.rows takes an optional within and content search reads
-# files on several threads, neither of which the desktop has to change for.
-PINNED_CORE_REVISION="ea8bf0d72832f9b56fb194818308004213a8f7d8"
+# Core main at ca8ad216 (#286, on top of #283-#285): workspace.repositories prunes
+# .gitignore-ignored and manually excluded directories (merging active workspace.configureIndexing
+# policies while keeping workspace roots, containing repos, tracked submodules, and .worktrees).
+PINNED_CORE_REVISION="ca8ad216337703ae32ad865734ad11fce7450fea"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
