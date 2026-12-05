@@ -319,6 +319,21 @@ Agent 行最多带五个字段（模型、推理强度、速度、供应商、�
 
 **验证。** `desktop/internal/aiwindow/agents_fold_test.go`（折叠规则的各档宽度；窄窗口下在详情里改配置档并回到宽窗口）；`TestVisualModels` 的 `models-agents-narrow`、`models-folded-narrow`、`models-folded-menu-narrow`，截图在 `docs/assets/ai-window-models/`。
 
+### 其他文件夹：根目录、临时目录和隐藏目录按 Core 的分类收起（2026-12-05，#2654）
+
+会话页原来把所有目录排在一起，`/tmp` 下的临时目录、`~/.codex/worktrees` 这类隐藏目录里的会话常常最新，就排在真实项目前面，打开页面时自动展开的“最近一个文件夹”也可能是它们。Core 在会话列表的分组（`SessionGroup.category`）和按 `cwd` 分组的统计键（`GroupKey.category`）里给出目录分类：`root`（磁盘或共享的根）、`temporary`（各平台的临时目录及其下面）、`hidden`（主目录下第一层以 `.` 开头），只按路径判断，规则和共享用例在 Core 契约的会话列表一节。
+
+**怎么显示。** 宿主不自己判断路径，只看 Core 给的分类：
+- `sessionsModel.setFolders` 把目录分成项目（没有分类）和其他文件夹（有分类），各自按最近活动排序。三份切片只经它赋值，不会各自漂移。
+- 项目照旧在第一张卡片里，每次显示 100 个；其他文件夹在下面单独一张卡片，标题行“其他文件夹 N”带 ⓘ 说明，默认折叠，展开后同样每次 100 个，每行在名字后面加一个标签（根目录、临时目录、隐藏目录）。展开状态在切换 Agent 时保留。
+- 自动展开只在项目里找最近的一个（`openLatestFolder` 遍历 `projects`），临时目录和隐藏目录再新也不会自动展开。
+- 搜索结果按目录分组时，列表里已知是其他文件夹的目录也带同样的标签（`foundFolders` 接收 `folderCategory`）；只有搜索找到、列表里没有的目录没有标签。
+- 用量页的项目卡按统计键的分类给行加同样的标签，不改排名、不另分组：用量按令牌数排名，临时目录用得多就应该排在前面。
+
+Core 以后多出一种分类时，目录照样进其他文件夹，只是没有标签，宿主不显示 Core 的原始取值。
+
+**验证。** `sessions_test.go` 的 `TestSessionsOtherFoldersGoUnderTheProjectsFolded`（项目与其他文件夹的拆分和顺序、自动展开跳过更新的隐藏目录、展开状态跨 Agent 保留、搜索结果的标签）和 `TestSessionsOtherFoldersShowAHundredAtATime`；`agents_test.go` 的 `TestFolderCategoriesDecodeFromTheListAndTheStats`。截图场景 `sessions-other-folders`、`sessions-other-folders-open`（`TestVisualAIWindow`）和 `lower-project-other-folders`（`TestVisualUsage`），截图在 `docs/assets/ai-window-other-folders/`。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
@@ -387,7 +402,7 @@ Agent 行最多带五个字段（模型、推理强度、速度、供应商、�
 - 代价：窗口的每个新能力都要先在 Core 加类型化方法，不能像插件视图那样由插件自己扩展。供应商页等到 Core #248 的 `agentProviders.*` 才能读写配置，密钥、备份与恢复等到 Core #249，资源库写入前的备份与对任何 Agent 的恢复等到 Core #260；桌面构建现在固定 Core main 的提交 362cb813（含 #251、#259、#260）。同理，窗口用到的四处 Viva 修复（密钥输入框擦除、容器状态含子元素、命名控件保留名字、`viva vet` 的 `named-leaf`）在 Lithe-IDEA/Lithe-viva#88；它合入前 `desktop/go.mod` 临时固定分支 `pin/lithe-ai-window-viva-gaps` 的提交 4ebb11c8（原固定提交 727a1c14 加这五个提交），合入后改固定 fork main 的提交。
 - 用量概览的“今天”和“24 小时”现在按小时分组显示，由 `agentSessions.stats` 的 `groupBy: "hour"` 提供（[Core #245](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/245)，#2513 的部分诉求）。桌面构建在 Core #245 合入前临时固定它的提交，合入后改固定 Core main 的提交。
 - 资源库里的四个多行输入框（指令集正文、Agent 自己的额外指令、服务器参数、Hook 命令）现在是比例字体：Viva 的 Textarea 不支持 Mono，dev 构建遇到会直接 panic。Viva 补上后再加回（#2515）。单行输入框和文字可以用 Mono；标签是 Row，Mono 要交给里面的 Text，所以 Hook 的 matcher 用 `codeTag`。
-- 会话页还缺的数据：命中片段与高亮（等 Core 在搜索结果里返回片段文字和命中区间）、“其他文件夹”分类（临时目录、根目录、隐藏目录）、记录里的“还有 N 个文件”（`FileCount`）、按标题或目录的前端过滤，都需要 Core 先给出类型化数据；默认展开“最近一个文件夹”因此不能跳过临时目录。选中的 Agent 很多或窗口低于最小宽度时，分段控件（不收缩）会把搜索框挤出可见区域，这是原有布局，不是本次引入。
+- 会话页还缺的数据：命中片段与高亮（等 Core 在搜索结果里返回片段文字和命中区间）、记录里的“还有 N 个文件”（`FileCount`）、按标题或目录的前端过滤，都需要 Core 先给出类型化数据。“其他文件夹”分类已按 Core 的 `category` 接上（见“其他文件夹”一节）。选中的 Agent 很多或窗口低于最小宽度时，分段控件（不收缩）会把搜索框挤出可见区域，这是原有布局，不是本次引入。
 - 会话页按列表宽度排版用的是 Viva 的容器查询（`ui.Container` 加 `AtLeast(ui.Width(n))`），因为侧栏现在可拖宽、可收起，列表宽度不能用窗口宽度推算。容器查询的答案和布局不一致时 Viva 会重绘一遍，而重绘时还没消耗的快捷键事件会被再投递一次：在无头驱动里，窗口的“显示/隐藏侧栏”快捷键（`shell_test.go` 的 `TestSidebarFoldsAwayAndComesBackWhereItWas`）在含容器查询的页面上会触发两次、结果等于没按，用量页在 main 上已有同样的现象，会话页加入容器后这个测试也随之失败。这是 Viva 的缺口，要在 Viva fork 修复并向上游提 PR，不在应用层绕过；真窗口里是否同样复现还没有验证。
 - 两端原生整机验收还没做，Windows 上的窗口尺寸、目录选择器和 Skill 链接需要实机确认。
 - 恢复和连续历史浏览需要配套 Core 的 `agentSessions.page`；命中按文件版本读取需要 `SearchHit.readBytes` 与 `generation`（[Core #240](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/240)、[Core #241](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/241)），桌面构建固定到包含它们的 Core 提交，本地也可用 `LITHE_CORE_RUST_DIR` 验证。源文件的单行上限和插件自己的单条文字预算仍生效，不宣称任意大小记录都能完整显示。

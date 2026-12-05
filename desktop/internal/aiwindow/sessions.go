@@ -36,10 +36,16 @@ type sessionsModel struct {
 	// agent is the key of the agent shown, "" for all.
 	agent string
 	list  agents.SessionList
-	// folders are the folders of the agent's sessions, latest first.
-	folders []folderRow
-	// folderLimit is how many of the folders the list shows, foldersPage while it is 0.
-	folderLimit int
+	// folders are the folders of the agent's sessions, latest first. projects are the ones Core
+	// gives no category and others the roots, temporary and hidden folders, which the list keeps
+	// apart under one folded row; setFolders keeps the three together.
+	folders, projects, others []folderRow
+	// folderLimit is how many of the projects the list shows, foldersPage while it is 0, and
+	// otherLimit the same for the other folders.
+	folderLimit, otherLimit int
+	// othersOpen says the user unfolded the other folders. It stays as the user left it when the
+	// agent shown changes.
+	othersOpen bool
 	// open are the open folders by directory, with the pages they read.
 	open map[string]*folderState
 	// detail is the session whose details are open.
@@ -90,12 +96,13 @@ type foundSession struct {
 }
 
 // folderRow is one folder of the list: its directory, how many sessions ran in it, the latest
-// of them and its title.
+// of them and its title, and the category Core gives a folder that is not a project's.
 type folderRow struct {
 	cwd         string
 	count       uint64
 	updatedAtMs int64
 	latest      string
+	category    string
 }
 
 // folderState is an open folder and the pages of its sessions it read.
@@ -129,7 +136,7 @@ func (m *Model) reloadSessions() {
 			return
 		}
 		s.list = list
-		s.folders = folders(list)
+		s.setFolders(folders(list))
 		if first {
 			m.openLatestFolder()
 		}
@@ -233,7 +240,8 @@ func (m *Model) showAgent(key string) {
 	}
 	s.agent = key
 	s.open, s.detail, s.menuOpen = nil, nil, false
-	s.list, s.folders, s.folderLimit = agents.SessionList{}, nil, 0
+	s.list, s.folderLimit, s.otherLimit = agents.SessionList{}, 0, 0
+	s.setFolders(nil)
 	s.answered = false
 	m.reloadSessions()
 }
@@ -252,15 +260,17 @@ func (m *Model) toggleFolder(cwd string) {
 	m.loadFolder(cwd, false)
 }
 
-// openLatestFolder opens the folder of the latest session, the one the user most likely came
+// openLatestFolder opens the project of the latest session, the one the user most likely came
 // for, when the list first shows: the others stay folded so a long list stays short. The folder of
-// sessions that ran in no directory is not one, since it has no pages to read. A folder opened
-// before the list came, as a session shown from the Usage page opens its own, stays the only one.
+// sessions that ran in no directory is not one, since it has no pages to read, and neither is a
+// root, temporary or hidden folder, where an agent ran for a moment or a tool ran it. A folder
+// opened before the list came, as a session shown from the Usage page opens its own, stays the
+// only one.
 func (m *Model) openLatestFolder() {
 	if len(m.sessions.open) > 0 {
 		return
 	}
-	for _, folder := range m.sessions.folders {
+	for _, folder := range m.sessions.projects {
 		if folder.cwd != "" {
 			m.toggleFolder(folder.cwd)
 			return
@@ -268,19 +278,65 @@ func (m *Model) openLatestFolder() {
 	}
 }
 
-// shownFolders are the folders the list shows now: its first folderLimit.
+// setFolders keeps the folders of the list, and splits them into the projects and the other
+// folders, each latest first.
+func (s *sessionsModel) setFolders(rows []folderRow) {
+	s.folders, s.projects, s.others = rows, nil, nil
+	for _, row := range rows {
+		if row.category == "" {
+			s.projects = append(s.projects, row)
+		} else {
+			s.others = append(s.others, row)
+		}
+	}
+}
+
+// folderCategory is the category the list gives the folder of cwd: "" for a project, and for a
+// folder the list does not hold, as one only a search found may be.
+func (s *sessionsModel) folderCategory(cwd string) string {
+	for _, row := range s.others {
+		if row.cwd == cwd {
+			return row.category
+		}
+	}
+	return ""
+}
+
+// shownFolders are the projects the list shows now: its first folderLimit.
 func (s *sessionsModel) shownFolders() []folderRow {
-	limit := s.folderLimit
+	return firstFolders(s.projects, s.folderLimit)
+}
+
+// shownOthers are the other folders the list shows while they are unfolded: its first
+// otherLimit.
+func (s *sessionsModel) shownOthers() []folderRow {
+	return firstFolders(s.others, s.otherLimit)
+}
+
+// firstFolders are the first limit rows, foldersPage of them while limit is 0.
+func firstFolders(rows []folderRow, limit int) []folderRow {
 	if limit == 0 {
 		limit = foldersPage
 	}
-	return s.folders[:min(limit, len(s.folders))]
+	return rows[:min(limit, len(rows))]
 }
 
-// showMoreFolders shows the next foldersPage folders of the list.
+// showMoreFolders shows the next foldersPage projects of the list.
 func (m *Model) showMoreFolders() {
 	s := &m.sessions
 	s.folderLimit = len(s.shownFolders()) + foldersPage
+}
+
+// showMoreOthers shows the next foldersPage other folders of the list.
+func (m *Model) showMoreOthers() {
+	s := &m.sessions
+	s.otherLimit = len(s.shownOthers()) + foldersPage
+}
+
+// toggleOthers unfolds or folds the other folders. Their folders stay as they were: one the user
+// opened shows its sessions again when they unfold.
+func (m *Model) toggleOthers() {
+	m.sessions.othersOpen = !m.sessions.othersOpen
 }
 
 // loadFolder reads the first page of an open folder's sessions or, with more, the page after
@@ -581,7 +637,7 @@ func folders(list agents.SessionList) []folderRow {
 	seen := make(map[string]int, len(list.Groups))
 	for _, group := range list.Groups {
 		seen[group.Cwd] = len(rows)
-		rows = append(rows, folderRow{cwd: group.Cwd, count: group.Count, updatedAtMs: group.UpdatedAtMs})
+		rows = append(rows, folderRow{cwd: group.Cwd, count: group.Count, updatedAtMs: group.UpdatedAtMs, category: group.Category})
 	}
 	counted := len(rows)
 	titled := make(map[string]bool, len(rows))
@@ -605,8 +661,9 @@ func folders(list agents.SessionList) []folderRow {
 }
 
 // foundFolders groups the sessions a search found by the folder they ran in, in the order of
-// their first hit.
-func foundFolders(found []agents.RecordedSession) []folderRow {
+// their first hit. category tells a folder that is not a project's, so its row is tagged as in the
+// list.
+func foundFolders(found []agents.RecordedSession, category func(cwd string) string) []folderRow {
 	var rows []folderRow
 	seen := map[string]int{}
 	for _, session := range found {
@@ -614,7 +671,7 @@ func foundFolders(found []agents.RecordedSession) []folderRow {
 		if !ok {
 			at = len(rows)
 			seen[session.Cwd] = at
-			rows = append(rows, folderRow{cwd: session.Cwd, updatedAtMs: session.UpdatedAtMs, latest: session.Title})
+			rows = append(rows, folderRow{cwd: session.Cwd, updatedAtMs: session.UpdatedAtMs, latest: session.Title, category: category(session.Cwd)})
 		}
 		rows[at].count++
 	}

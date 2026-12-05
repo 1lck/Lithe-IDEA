@@ -329,3 +329,20 @@ func TestWaitEventsKeepsABatchWithAnEventItCannotDecode(t *testing.T) {
 		t.Fatalf("the recovery of an unreadable body = %+v, undecoded %v", event, event.Undecoded)
 	}
 }
+
+func TestFolderCategoriesDecodeFromTheListAndTheStats(t *testing.T) {
+	var list SessionList
+	if err := json.Unmarshal([]byte(`{"sessions":[],"total":2,"groups":[{"cwd":"/tmp/run","count":1,"category":"temporary"},{"cwd":"/work/atlas","count":1}]}`), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Groups[0].Category != FolderTemporary || list.Groups[1].Category != "" {
+		t.Fatalf("groups = %+v", list.Groups)
+	}
+	var stats Stats
+	if err := json.Unmarshal([]byte(`{"summaries":[{"key":{"kind":"cwd","cwd":"/home/someone/.codex/worktrees/x","category":"hidden"},"calls":1,"failedCalls":0,"compactionCalls":0,"cancelledCalls":0,"toolUses":0,"tokens":{},"firstStartedAtMs":0,"lastStartedAtMs":0}],"rateLimits":[]}`), &stats); err != nil {
+		t.Fatal(err)
+	}
+	if stats.Summaries[0].Key.Category != FolderHidden {
+		t.Fatalf("key = %+v", stats.Summaries[0].Key)
+	}
+}

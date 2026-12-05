@@ -211,7 +211,8 @@ func (m *Model) recordsForgotten() {
 
 	s := &m.sessions
 	s.open, s.detail = nil, nil
-	s.list, s.folders = agents.SessionList{}, nil
+	s.list = agents.SessionList{}
+	s.setFolders(nil)
 	s.counts, s.usage, s.found = nil, nil, nil
 	s.query, s.typed, s.searched = "", "", ""
 	// Each of the reads that fill the page counts its own: counting on drops theirs.

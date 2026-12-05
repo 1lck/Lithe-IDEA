@@ -68,6 +68,54 @@ func withLibraryOnlyAgent(m *Model) {
 	m.refresh()
 }
 
+// folderCategoryOf is the category Core gives the folder of cwd, by the rules of its contract, for
+// the paths the tests use: the root, a temporary folder, and a hidden folder under the home.
+func folderCategoryOf(cwd string) string {
+	switch {
+	case cwd == "/":
+		return agents.FolderRoot
+	case cwd == "/tmp" || strings.HasPrefix(cwd, "/tmp/") || strings.HasPrefix(cwd, "/private/var/folders/"):
+		return agents.FolderTemporary
+	case strings.HasPrefix(cwd, testHome+"/."):
+		return agents.FolderHidden
+	}
+	return ""
+}
+
+// otherFolderSessions are sessions that ran in a worktree under a hidden folder, in two temporary
+// folders and at the root, the latest of them newer than every project's.
+func otherFolderSessions() []agents.RecordedSession {
+	var sessions []agents.RecordedSession
+	for i, one := range []struct{ id, cwd, title string }{
+		{"a-5", testHome + "/.alpha/worktrees/atlas-fix", "Try the fix in a worktree"},
+		{"a-6", "/tmp/scratch-41", "Check what the build leaves behind"},
+		{"b-3", "/private/var/folders/x1/T/eval-7", "Run the evaluation set"},
+		{"a-7", "/", "List the disks"},
+	} {
+		agent := alphaKey
+		if strings.HasPrefix(one.id, "b-") {
+			agent = betaKey
+		}
+		agentID := agent[len(testPlugin)+1:]
+		sessions = append(sessions, agents.RecordedSession{
+			Agent: agent, SessionID: one.id, Path: testHome + "/.records/" + agentID + "/" + one.id + ".jsonl",
+			Cwd: one.cwd, StartedAtMs: ago(time.Duration(10+i*30) * time.Minute), UpdatedAtMs: ago(time.Duration(5+i*30) * time.Minute),
+			PluginID: testPlugin, AgentID: agentID, Title: one.title, Model: "test-model-small", MessageCount: 4, AgentVersion: "1.4.0",
+		})
+	}
+	return sessions
+}
+
+// withOtherFolders adds the otherFolderSessions and reads the list again.
+func withOtherFolders(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	source.sessions = append(source.sessions, otherFolderSessions()...)
+	source.mu.Unlock()
+	m.refresh()
+	m.wait()
+}
+
 // ago is testNow less d, in milliseconds.
 func ago(d time.Duration) int64 { return testNow.Add(-d).UnixMilli() }
 
@@ -609,7 +657,7 @@ func (f *fakeSource) ListPage(_ context.Context, query agents.ListQuery) (agents
 		if !ok {
 			i = len(list.Groups)
 			at[session.Cwd] = i
-			list.Groups = append(list.Groups, agents.SessionGroup{Cwd: session.Cwd, UpdatedAtMs: session.UpdatedAtMs})
+			list.Groups = append(list.Groups, agents.SessionGroup{Cwd: session.Cwd, UpdatedAtMs: session.UpdatedAtMs, Category: folderCategoryOf(session.Cwd)})
 		}
 		list.Groups[i].Count++
 	}

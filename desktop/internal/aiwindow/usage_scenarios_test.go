@@ -203,6 +203,23 @@ func usageScenarios() []pageScenario {
 			// A day outside the period: the page sums that day on its own.
 			m.pickHeatDay(civilDate(testNow.AddDate(0, 0, -20)))
 		}},
+		// Two of the folders are a temporary one and a worktree under a hidden folder: their rows of the
+		// ranking say so.
+		{id: "lower-project-other-folders", page: PageUsage, captured: true, setUp: func(m *Model) {
+			lowerUsage(m)
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			for i := range source.calls {
+				switch source.calls[i].Cwd {
+				case "/srv/shared/tools":
+					source.calls[i].Cwd = "/tmp/scratch-41"
+				case testHome + "/work/harbor":
+					source.calls[i].Cwd = testHome + "/.alpha/worktrees/harbor"
+				}
+			}
+			source.mu.Unlock()
+			m.refresh()
+		}},
 		{id: "lower-project-narrowed", page: PageUsage, captured: true, setUp: func(m *Model) {
 			lowerUsage(m)
 			m.toggleProject(testHome + "/work/atlas")

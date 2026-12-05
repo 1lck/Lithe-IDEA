@@ -111,7 +111,13 @@ func (w *window) projectRow(c ui.C, rank int, s agents.Summary, grand uint64, pr
 		ui.Column(c.Part("body")).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Row(c.Part("line")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(c, strconv.Itoa(rank+1)).Width(14).Shrink(0).FontSize(11.5).Color(p.faint)
-				ui.Text(c, name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				ui.Row(c.Part("name")).Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
+					ui.Text(c, name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+					// A root, temporary or hidden folder says so, as the Sessions page does.
+					if tag := w.folderCategoryName(s.Key.Category); tag != "" {
+						w.tag(c.Part("category"), tag, tagFaint)
+					}
+				})
 				ui.Text(c, compact(used)).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 				if priced {
 					cost := "—"

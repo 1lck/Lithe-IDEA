@@ -29,7 +29,7 @@ func groupKeyOf(kind string, row agents.CallRow, zone *time.Location) agents.Gro
 	case "session":
 		return agents.GroupKey{Kind: kind, Agent: row.Agent, SessionID: row.Call.SessionID}
 	case "cwd":
-		return agents.GroupKey{Kind: kind, Cwd: row.Cwd}
+		return agents.GroupKey{Kind: kind, Cwd: row.Cwd, Category: folderCategoryOf(row.Cwd)}
 	}
 	return agents.GroupKey{Kind: "all"}
 }

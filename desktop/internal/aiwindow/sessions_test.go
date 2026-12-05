@@ -726,3 +726,72 @@ func TestSessionsRowsOfRepeatedDataAllPaint(t *testing.T) {
 		t.Fatalf("the session found twice painted %d times, want both rows", shown)
 	}
 }
+
+func TestSessionsOtherFoldersGoUnderTheProjectsFolded(t *testing.T) {
+	source := newFakeSource()
+	source.sessions = append(testSessions(), otherFolderSessions()...)
+	m, _ := startedModel(t, source, PageSessions)
+	s := &m.sessions
+	var projects, others []string
+	for _, folder := range s.projects {
+		projects = append(projects, folder.cwd)
+	}
+	for _, folder := range s.others {
+		others = append(others, folder.category+" "+folder.cwd)
+	}
+	wantProjects := []string{testHome + "/work/atlas", testHome + "/work/beacon", "/srv/shared/tools", ""}
+	wantOthers := []string{
+		"hidden " + testHome + "/.alpha/worktrees/atlas-fix",
+		"temporary /tmp/scratch-41",
+		"temporary /private/var/folders/x1/T/eval-7",
+		"root /",
+	}
+	if !reflect.DeepEqual(projects, wantProjects) || !reflect.DeepEqual(others, wantOthers) {
+		t.Fatalf("projects %q, others %q; want %q and %q", projects, others, wantProjects, wantOthers)
+	}
+	if len(s.folders) != len(projects)+len(others) {
+		t.Fatalf("%d folders, want the %d projects and others", len(s.folders), len(projects)+len(others))
+	}
+	// The worktree holds the latest session, but the folder that opens by itself is the latest
+	// project's, and the other folders stay folded.
+	if _, open := s.open[testHome+"/work/atlas"]; !open || len(s.open) != 1 || s.othersOpen {
+		t.Fatalf("open folders %v, others open %v; want only atlas, others folded", s.open, s.othersOpen)
+	}
+	m.toggleOthers()
+	if !s.othersOpen || len(s.shownOthers()) != 4 {
+		t.Fatalf("others open %v with %d shown, want open with all 4", s.othersOpen, len(s.shownOthers()))
+	}
+	// Another agent keeps the user's choice, and its own folders are split again.
+	m.showAgent(betaKey)
+	settle(t, m)
+	if !s.othersOpen || len(s.projects) != 1 || len(s.others) != 1 || s.others[0].category != agents.FolderTemporary {
+		t.Fatalf("after another agent: others open %v, projects %+v, others %+v", s.othersOpen, s.projects, s.others)
+	}
+	// A search tags the folders the list knows are not projects.
+	found := foundFolders([]agents.RecordedSession{source.sessions[len(source.sessions)-2], testSession("b-1")}, s.folderCategory)
+	if len(found) != 2 || found[0].category != agents.FolderTemporary || found[1].category != "" {
+		t.Fatalf("found folders %+v", found)
+	}
+}
+
+func TestSessionsOtherFoldersShowAHundredAtATime(t *testing.T) {
+	source := newFakeSource()
+	sessions := manySessions(130)
+	for i := range sessions {
+		sessions[i].Cwd = fmt.Sprintf("/tmp/run-%03d", i)
+	}
+	source.sessions = append(sessions, testSession("a-1"))
+	m, _ := startedModel(t, source, PageSessions)
+	s := &m.sessions
+	if len(s.projects) != 1 || len(s.others) != 130 || len(s.shownOthers()) != foldersPage {
+		t.Fatalf("%d projects, %d others with %d shown", len(s.projects), len(s.others), len(s.shownOthers()))
+	}
+	m.showMoreOthers()
+	if len(s.shownOthers()) != 130 || len(s.shownFolders()) != 1 {
+		t.Fatalf("%d others shown after more, %d projects", len(s.shownOthers()), len(s.shownFolders()))
+	}
+	// The one project opens by itself, though most of the other folders are newer.
+	if _, open := s.open[testHome+"/work/atlas"]; !open || len(s.open) != 1 {
+		t.Fatalf("open folders %v, want only the one project", s.open)
+	}
+}

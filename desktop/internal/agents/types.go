@@ -483,12 +483,24 @@ type SessionList struct {
 }
 
 // SessionGroup counts the filtered sessions of one directory; Cwd is empty for sessions that
-// record none.
+// record none. Category is set when the directory is not a project folder (FolderRoot,
+// FolderTemporary or FolderHidden).
 type SessionGroup struct {
 	Cwd         string `json:"cwd,omitempty"`
 	Count       uint64 `json:"count"`
 	UpdatedAtMs int64  `json:"updatedAtMs,omitempty"`
+	Category    string `json:"category,omitempty"`
 }
+
+// The categories Core gives a directory that is not a project folder, by its path alone: the
+// root of a disk or share, a temporary folder and everything below it, and a folder whose first
+// part below a home starts with a dot, as worktrees under ~/.codex/worktrees do. The session
+// list's groups and the cwd keys of usage statistics carry the same one.
+const (
+	FolderRoot      = "root"
+	FolderTemporary = "temporary"
+	FolderHidden    = "hidden"
+)
 
 // RecordedSession is one recorded session.
 type RecordedSession struct {
@@ -757,6 +769,9 @@ type GroupKey struct {
 	Provider  string `json:"provider,omitempty"`
 	SessionID string `json:"sessionID,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
+	// Category is the folder category of a cwd key whose directory is not a project folder, as the
+	// session list's groups give it.
+	Category string `json:"category,omitempty"`
 }
 
 // CostTotal is the API-price equivalent of a group's priced calls.
