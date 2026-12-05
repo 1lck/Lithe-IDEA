@@ -26,17 +26,9 @@ func (w *window) libraryFilterBar(c ui.C) {
 
 // librarySearch is the field whose text narrows the items, with a button that clears it.
 func (w *window) librarySearch(c ui.C) {
-	p := &w.pal
-	f := &w.model.library.filter
-	label := i18n.Shared(w.lang, "desktop.aiWindow.library.filter.search")
-	ui.Row(c.Part("field")).Grow(1).Basis(0).MinWidth(filterSearchMin).MaxWidth(filterSearchMax).Height(28).PadX(8).Gap(6).
-		Radius(7).Background(p.card).Border(1, p.line).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
-		ui.TextFieldBase(c.Part("text"), &f.query, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
-		if f.query != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
-			// An emptied field reads the whole library again on the next paint, see typedLibraryQuery.
-			c.After(func() { f.query = "" })
-		}
+	// An emptied field reads the whole library again on the next paint, see typedLibraryQuery.
+	w.searchBox(c, &w.model.library.filter.query, searchBoxSpec{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.library.filter.search"), minWidth: filterSearchMin, maxWidth: filterSearchMax,
 	})
 }
 

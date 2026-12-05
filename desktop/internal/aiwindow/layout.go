@@ -24,7 +24,7 @@ var (
 	pageNames       = map[Page]string{PageSessions: "sessions", PageLibrary: "library", PageUsage: "usage", PageAgents: "agents", PageProviders: "providers"}
 	libraryTabNames = map[libraryTab]string{
 		libraryInstructions: "instructions", libraryServers: "servers", librarySkills: "skills", libraryHooks: "hooks",
-		librarySubagents: "subagents", libraryCommands: "commands", libraryRules: "rules",
+		librarySubagents: "subagents", libraryCommands: "commands", libraryRules: "rules", libraryEnvironment: "environment",
 	}
 	usageTabNames = map[usageTab]string{usageOverview: "overview", usageRequests: "requests", usageSessions: "sessions"}
 	// The custom period is left out: its days are the user's to pick again.

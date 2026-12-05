@@ -50,6 +50,8 @@ type Model struct {
 	cli cliModel
 	// plans are the plans the Agents page lists under the agents.
 	plans plansModel
+	// pricing is the currency costs are shown in and the prices the user set for the agents' models.
+	pricing pricingModel
 	// maskAccounts says an account is shown with only its first and last characters. The switch
 	// is on the Providers page; the preference is the window's, kept in layoutFile, and every page
 	// that shows an account follows it.
@@ -134,6 +136,7 @@ func (m *Model) start() {
 	}
 	m.started = true
 	m.restoreUsage(false)
+	m.loadPricing()
 	m.show(m.page)
 }
 

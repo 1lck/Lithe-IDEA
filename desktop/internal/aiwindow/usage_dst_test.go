@@ -237,14 +237,14 @@ func TestUsageCustomRangeAcrossAClockChangeCountsEveryRequestOnItsOwnDate(t *tes
 		t.Fatal(err)
 	}
 	// The shared fixture pins the calendar; the Overview also asks the same snapshot for the models'
-	// speeds, which the fixture leaves out.
+	// speeds and, with no filter of requests, the messages, which the fixture leaves out.
 	got := source.overviewReads()[len(source.overviewReads())-1]
 	calendar := *got.Overview
-	if !calendar.Speeds {
-		t.Fatalf("the overview did not ask for the speeds: %+v", calendar)
+	if !calendar.Speeds || !got.Messages {
+		t.Fatalf("the overview did not ask for the speeds and the messages: %+v, messages %v", calendar, got.Messages)
 	}
 	calendar.Speeds = false
-	got.Overview = &calendar
+	got.Overview, got.Messages = &calendar, false
 	if !reflect.DeepEqual(got, fixture.Query) {
 		t.Fatalf("overview request = %+v, want shared fixture %+v", got, fixture.Query)
 	}

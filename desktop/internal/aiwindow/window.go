@@ -253,6 +253,8 @@ type window struct {
 	// overview is the chart and the list of the Usage page's Overview, which keep their laid-out
 	// series and the charts' hover state between paints.
 	overview overviewView
+	// allowance is the charts of the history dialog of the Usage page's allowance cards.
+	allowance allowanceView
 	// controls are the date pickers and the open menu of the Usage page's filters.
 	controls usageControls
 	// placement is where the window is and its size, saved with the layout when it closes.
@@ -569,6 +571,7 @@ func (w *window) librarySubItems(c ui.C) {
 		{librarySubagents, icons.BotMessageSquare, len(l.view.Library.Subagents)},
 		{libraryCommands, icons.SquareSlash, len(l.view.Library.Commands)},
 		{libraryRules, icons.ScrollText, len(l.view.Library.Rules)},
+		{libraryEnvironment, icons.Variable, len(l.view.Library.Environment)},
 	}
 	ui.Row(c).FillWidth().Shrink(0).PadSides(2, 0, 6, 16).Children(func() {
 		ui.Row(c).Width(1).FillHeight().Shrink(0).MarginY(3).Background(p.line)

@@ -360,7 +360,7 @@ func encoded(t *testing.T, value any) any {
 // A library read and saved again gives back every field, the ones the host does not edit too: a
 // save replaces the whole library, so a field left out would be removed.
 func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
-	const read = `{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs","environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20},{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","valueSet":true}]}],"hooks":[{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","matcher":"Edit","command":"fmt","tags":["format"]}],"instructions":{"sets":[],"agents":{}},"subagents":[{"name":"reviewer","description":"Reviews a diff","body":"Review.","fields":{"model":"fast","tools":["Read","Grep"],"color":"blue"},"pinned":true}],"commands":[{"name":"ship","body":"Ship."}],"rules":[{"name":"go-style","body":"Use gofmt.","fields":{"paths":["**/*.go"]}}],"environment":[{"name":"SHARED","valueSet":true}]}`
+	const read = `{"mcpServers":[{"name":"docs","transport":"stdio","command":"docs","environment":[{"name":"DOCS_TOKEN","valueSet":true}],"note":"Searches the docs","enabled":false,"pausedAgents":["dev.lithe.test.agent/sample"],"disabledTools":["write"],"startupTimeoutSeconds":20},{"name":"remote","transport":"http","url":"https://example.test/mcp","headers":[{"name":"Authorization","valueSet":true}]}],"hooks":[{"id":"fmt","name":"Format","description":"Formats each edit","event":"PostToolUse","matcher":"Edit","command":"fmt","tags":["format"]}],"instructions":{"sets":[],"agents":{}},"subagents":[{"name":"reviewer","description":"Reviews a diff","body":"Review.","fields":{"model":"fast","tools":["Read","Grep"],"color":"blue"},"pinned":true}],"commands":[{"name":"ship","body":"Ship."}],"rules":[{"name":"go-style","body":"Use gofmt.","fields":{"paths":["**/*.go"]}}],"environment":[{"name":"SHARED","valueSet":true,"note":"For every agent","scope":"user"},{"name":"EMPTY"}]}`
 	var library Library
 	if err := json.Unmarshal([]byte(read), &library); err != nil {
 		t.Fatal(err)
@@ -418,6 +418,21 @@ func TestLibraryKeepsWhatTheHostDoesNotEdit(t *testing.T) {
 	if got := library.Documents(CategoryRules); len(got) != 1 || !slices.Equal(got[0].Fields.Paths, []string{"**/*.go"}) {
 		t.Fatalf("rules = %+v", got)
 	}
+
+	// A variable's name, value and note are the window's to edit: a renamed one names the name it
+	// had, so Core keeps its value when the edit gives none, and a key the window does not know of
+	// stays. A new value goes as the value, without valueSet.
+	shared := library.Environment[0].Edit(LibraryVariable{Name: "SHARED_TOKEN", ValueSet: true, Note: "For every agent"})
+	if got := encoded(t, shared); !reflect.DeepEqual(got, valueOf(t, `{"name":"SHARED_TOKEN","renamedFrom":"SHARED","valueSet":true,"note":"For every agent","scope":"user"}`)) {
+		t.Fatalf("renamed variable = %v", got)
+	}
+	filled := library.Environment[1].Edit(LibraryVariable{Name: "EMPTY", Value: &value})
+	if got := encoded(t, filled); !reflect.DeepEqual(got, valueOf(t, `{"name":"EMPTY","value":"secret"}`)) {
+		t.Fatalf("variable given a value = %v", got)
+	}
+	if library.Environment[1].ValueSet || !library.Environment[0].ValueSet {
+		t.Fatalf("environment = %+v", library.Environment)
+	}
 }
 
 // An import of an agent's server names it and the revision the host read, and keeps the revision
@@ -429,7 +444,9 @@ func TestImportItemSendsTheChangeAndTheReadKeepsTheFoundServers(t *testing.T) {
 			`"found":{"mcpServers":[{"name":"docs","copies":[{"agent":"dev.lithe.test.agent/sample","index":2,"variant":0},` +
 			`{"agent":"dev.lithe.test.agent/plain","index":0,"variant":1,"differsFromLibrary":true}],"variants":2,"inLibrary":false,` +
 			`"importable":true,"importFrom":"dev.lithe.test.agent/sample","valuesMissing":true}],"hooks":[],` +
-			`"commands":[{"name":"ship","copies":[{"agent":"dev.lithe.test.agent/sample","index":0,"variant":0}],"variants":1,"inLibrary":true,"importable":false,"reason":"agentLibrary.itemExists"}]}}`,
+			`"commands":[{"name":"ship","copies":[{"agent":"dev.lithe.test.agent/sample","index":0,"variant":0}],"variants":1,"inLibrary":true,"importable":false,"reason":"agentLibrary.itemExists"}],` +
+			`"environment":[{"name":"API_TOKEN","copies":[{"agent":"dev.lithe.test.agent/plain","index":1,"variant":0}],"variants":1,"inLibrary":false,` +
+			`"importable":true,"importFrom":"dev.lithe.test.agent/plain","valuesMissing":true}]}}`,
 	}}
 	client := NewClient(core)
 	ctx := context.Background()
@@ -460,5 +477,10 @@ func TestImportItemSendsTheChangeAndTheReadKeepsTheFoundServers(t *testing.T) {
 		Copies: []FoundDocumentCopy{{Agent: "dev.lithe.test.agent/sample"}}}}
 	if got := view.Found.Documents(CategoryCommands); !reflect.DeepEqual(got, commands) {
 		t.Fatalf("found commands = %+v", got)
+	}
+	variables := []FoundVariable{{Name: "API_TOKEN", Variants: 1, Importable: true, ImportFrom: "dev.lithe.test.agent/plain", ValuesMissing: true,
+		Copies: []FoundServerCopy{{Agent: "dev.lithe.test.agent/plain", Index: 1}}}}
+	if !reflect.DeepEqual(view.Found.Environment, variables) {
+		t.Fatalf("found environment = %+v", view.Found.Environment)
 	}
 }
