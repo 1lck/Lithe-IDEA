@@ -11,8 +11,8 @@ import (
 
 // BenchmarkEditorViewWrapSettle opens a wrapped document and paints frame after frame until the
 // rows of every line are counted, which is when the scrollbar stops changing its length. ns/op
-// is how long that takes with frames painted back to back, "frames" how many there were and
-// "worst-ns" the slowest of them. A document of many lines is counted on workers (rowsJob), so
+// is how long that takes with frames painted back to back and "frames" how many there were; the
+// slowest of them, and whether it computed or waited, is what a frameWatch reports. A document of many lines is counted on workers (rowsJob), so
 // the time is that of the workers and the frames between are those that wait for them.
 func BenchmarkEditorViewWrapSettle(b *testing.B) {
 	area := gfx.Rect{Width: 1200, Height: 800}
@@ -20,7 +20,7 @@ func BenchmarkEditorViewWrapSettle(b *testing.B) {
 		b.Run(size.Name, func(b *testing.B) {
 			cfg := benchConfig(b, editorperf.Markdown, editorperf.Text(editorperf.Markdown, size.Bytes), true)
 			canvas := new(gfx.Canvas)
-			var worst time.Duration
+			watch := watchFrames(b)
 			frames := 0
 			text := cfg.Content.Snapshot()
 			for b.Loop() {
@@ -32,18 +32,18 @@ func BenchmarkEditorViewWrapSettle(b *testing.B) {
 				v := New(cfg)
 				v.SetWrap(true)
 				for first := true; first || v.wraps.pending() > 0; first = false {
-					start := time.Now()
+					watch.begin()
 					canvas.Reset()
 					v.reveal = false
 					v.Paint(canvas, area, benchLook)
-					worst = max(worst, time.Since(start))
+					watch.end()
 					frames++
 				}
 				b.StopTimer()
 				v.Close()
 				b.StartTimer()
 			}
-			b.ReportMetric(float64(worst), "worst-ns")
+			watch.report(b)
 			b.ReportMetric(float64(frames)/float64(b.N), "frames")
 		})
 	}

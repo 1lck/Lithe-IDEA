@@ -61,6 +61,8 @@ type minimapState struct {
 	marks []minimapMark
 	// key is what marks were made from.
 	key minimapKey
+	// picture is the bars as a bitmap (minimap_bitmap.go).
+	picture minimapBitmap
 	// tokens and rows are scratch space for making marks.
 	tokens []syntax.Token
 	rows   []wrapRow
@@ -186,10 +188,7 @@ func (v *View) paintMinimap(canvas *gfx.Canvas, look Look, selStart, selEnd int)
 	if look.Dark {
 		alpha = minimapAlphaDark
 	}
-	for _, m := range v.mm.marks {
-		y := origin + float32(m.row)*minimapRowH
-		canvas.Fill(gfx.Rect{X: left + float32(m.col)*minimapCell, Y: y, Width: float32(m.cells) * minimapCell, Height: minimapInk}, m.color.WithAlpha(alpha))
-	}
+	v.paintBars(canvas, rect, origin, left, alpha)
 	id := v.cfg.MinimapID
 	lit := float32(0)
 	if !id.IsZero() {

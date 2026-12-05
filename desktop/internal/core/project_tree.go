@@ -38,6 +38,29 @@ func ExtendRow(path string) RowAction { return RowAction{kind: "extend", path: p
 // ClearRows ends a batch: the marks and the anchor go and the selected row stays.
 func ClearRows() RowAction { return RowAction{kind: "clear"} }
 
+// Reads is what the action reads of the rows a host shows: the rows it looks up by path, and
+// with between every row from the first of them to the last as well. A host with many rows
+// sends ReduceRowSelection those rows, in the order it shows them, instead of all of them; the
+// answer is the same, since nothing else of the rows counts. A plain click looks up its row; a
+// Cmd or Ctrl click its row and the selected one; a Shift click its row, the anchor and the
+// selected one, and marks the rows between; the end of a batch reads none.
+func (a RowAction) Reads(selection RowSelection) (paths []string, between bool) {
+	switch a.kind {
+	case "choose":
+		return []string{a.path}, false
+	case "toggle", "extend":
+		paths = []string{a.path}
+		if a.kind == "extend" && selection.Anchor != "" {
+			paths = append(paths, selection.Anchor)
+		}
+		if selection.Selected != nil {
+			paths = append(paths, *selection.Selected)
+		}
+		return paths, a.kind == "extend"
+	}
+	return nil, false
+}
+
 // MarshalJSON encodes the action as the exact object of its kind.
 func (a RowAction) MarshalJSON() ([]byte, error) {
 	if a.kind == "clear" || a.kind == "" {

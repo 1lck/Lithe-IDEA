@@ -91,6 +91,9 @@
 - 逐帧缓存：行的起止位置按行号缓存 1024 项（`longline.go` 的 `spanCache`，一帧内同一行被绘制、命中测试、小地图多次查询）；
   小地图在只有高亮变化时只重做高亮线程报告的那些行（`minimap.go` 的 `changedLines`），不再每帧重建全部色块；
   分词缓存一次申请整个行范围（`syntax/cache.go` 的 `requestRange`），不逐行挪动条目。
+- 小地图的色块画进一张设备像素位图（`minimap_bitmap.go`），一帧只提交一个图元，不再是几千个矩形。色块边缘按 `gfx.Canvas.Fill`
+  的同一规则对齐到整设备像素，所以像素与矩形画法一致；内容不变的帧复用同一版本的位图，不重新上传。位图用两块缓冲轮换，
+  因为窗口可能还持有上一帧。
 - 超长行只分词行首 20,000 字节，其余默认色，行尾状态不向后传递；为取得起始状态而回放前面的行时跳过超长行。
 
 ### 正确做法
@@ -187,16 +190,47 @@
 不并行时（debug 构建）GBK 读入约 11 MB/s、保存约 1.9 MB/s。
 
 复现：`LITHE_EDITOR_PERF_LARGE_BYTES=1073741824 ./scripts/desktop/desktop-go.sh test ./internal/workbench/ -run '^$' -bench LargeDocument`，
-最慢帧把包换成 `./internal/editorview/`、基准换成 `EditorViewWorstFrame`。1 GiB 规模不在默认基线里，需要约 4 GB 空闲内存。
+最慢帧把包换成 `./internal/editorview/`、基准换成 `EditorViewWorstFrame`，对照用 `EditorViewFrameJitter`（`-benchtime 60s`）；折行计数的长帧用 `EditorViewWrapSettle/1GiB`（`-benchtime 60x`）；按显示节拍的掉帧用 `EditorViewPacedFrames`（`-benchtime 60x`）。1 GiB 规模不在默认基线里，需要约 4 GB 空闲内存。
 
 ### 其他后果
 
 - 折行文档按键：10 MiB 从 379 µs 降到 31 µs，不再随行数增长。含大折叠的 10 MiB 文档绘制和滚动从 620 µs 降到 33–40 µs，且不再分配。
 - 折行文档刚打开或刚改宽度时，滚动条长度要等后台计数完成才稳定（1 GiB 约 0.7 秒），这期间视口内容和顶部行是准确的。
-- 甩动时一帧的三分之二花在小地图上：Viva 的显示列表要逐个比对几千个色块。把小地图画进一张缓存位图可以降到一个图元，
-  但会改变像素呈现，需要明暗主题截图验收，未在这次做（#2691）。
-- 在 0.7 秒内连续绘制两万帧的基准里，1 GiB 折行文档大约每打开 100 次出现一次 25 ms 以上的帧；锁和垃圾回收的全停顿已排除，
-  原因未定（#2691）。
+- 小地图改成位图后，同一时段交替运行新旧两种画法四轮（整窗口基准，10 MiB）：甩动一帧 1.10 / 1.38 / 2.89 / 1.40 ms 对
+  2.57 / 1.87 / 3.91 / 2.04 ms，每轮都是位图更快；滚轮一帧四轮里三轮更快。测量时机器上有其他任务（负载 9–12），
+  绝对值偏高，只能看成对的相对关系。像素一致性有两层验证：单元测试在 1×–3× 六种缩放下把位图与矩形逐像素比较；
+  无头光栅化的真实截图在 1×、1.5×、2× 和明暗主题下，两种画法最多相差 1 级色阶（1/255）。
+- 小地图位图的上传成本在窗口用的同一套 Metal 管线上量过（Viva 的离屏渲染器，100×800 点、2× 屏即 200×1600 像素，
+  每帧含渲染和像素回读，六轮中位数）：空帧约 0.48 ms，位图不变约 0.87 ms，位图每帧换内容约 1.3 ms，
+  3000 个每帧都换的矩形约 1.3 ms。位图内容变化时每次上传约 0.4–0.5 ms，GPU 一侧与画几千个矩形持平；
+  省下的是 CPU 一侧组帧时逐个比对图元的时间。基准写在 Viva 内部包里，是临时的，没有提交。
+- 偶发的长帧是绘制线程在操作系统层面没有运行，不是编辑器在算，也不是在等编辑器自己的锁。基准给每一帧同时记墙上时间和
+  绘制线程的 CPU 时间（`frameWatch`），并记等锁总时间和垃圾回收最长停顿。测量时机器上一直有其他任务（负载 5–17，已用 2.4 GB 交换空间）。
+  1 GiB 折行文档每轮打开 60 次、约 160 万帧，共九轮：超过 25 ms 的帧每轮 0–30 帧，最慢 5–202 ms；最慢那一帧用的 CPU 是
+  0.06–1.4 ms，所有帧里 CPU 最多的一帧是 0.62–3.2 ms，垃圾回收最长停顿 0.17–9.6 ms。阻塞剖析（`-blockprofile`）里，
+  有 30 帧超过 25 ms 的一轮中，75 万帧的 `Paint` 在 Go 的锁、条件变量和通道上总共只阻塞 0.43 ms。
+- 这类长帧比同时段的对照基准 `BenchmarkEditorViewFrameJitter`（100 KiB、帧间不做任何事）多：打开 1 GiB 折行文档时有 4 个
+  计数线程满载约 0.7 秒，基准里它们与绘制线程同级。窗口里绘制在主线程，系统给的是“用户交互”级。把基准的绘制线程设成这一级
+  （`LITHE_EDITOR_PERF_INTERACTIVE_THREAD=1`，仅 macOS）与默认级交替跑六对：默认级每轮超过 5 ms 的帧是 237、67、126、288、14、1，
+  超过 25 ms 的是 9、3、19、30、2、0；交互级是 0、213、1、8、4、1 和 0、11、0、1、0、0。六轮里五轮接近干净，
+  负载升到 17 的一轮没有改善。
+- 长帧也不是垃圾回收造成的：绘制期间关掉回收（两次打开之间手动回收）与正常交替三对，每轮超过 5 ms 的帧是 146、135、0 对 23、255、1。
+  跟着长帧变化的是整轮耗时：长帧多的几轮，打开一次的总时间从正常的 742–821 ms 升到 926–1418 ms，计数线程也一起被挤慢；
+  整轮耗时正常的六轮里，超过 25 ms 的帧是 0、0、0、0、1、2。
+- 长帧不能全算到别的程序头上。等到整机处理器空闲（负载 1.9，基准之外几乎没有任务）时跑的一轮，默认级仍有 80 帧超过 5 ms、
+  2 帧超过 25 ms（最慢 77 ms，那一帧 CPU 0.10 ms），而同一时段对照基准是 0–4 帧和 0 帧；当时系统在收缩交换空间（已用 5.5 GB）。
+  紧接着连续五轮（约 800 万帧，负载 4–10）：超过 25 ms 的帧每轮都是 0，超过 5 ms 的帧是 6、2、5、1、1，最慢 7.8–10.4 ms；
+  临时计数显示五轮里只有 1 次读盘缺页，慢帧期间没有。所以缺页也不是原因，剩下的是内核里看不到的等待，没有管理员权限追不下去。
+  连续绘制时，1 GiB 折行文档刚打开的约 0.7 秒里，160 万帧中通常有 1–6 帧到 8–10 ms。
+- 这些帧的等待在 Go 的调度器里，并且有基准写法的成分。运行时的调度延迟直方图里“可运行却等了 5 ms 以上”的次数与慢帧同升同降
+  （三轮：慢帧 3、1、0，等待 5、7、0）；执行追踪显示等待发生在 `Paint` 内部：绘制协程一帧接一帧不停地跑，
+  连续运行超过 10 ms 就被运行时按时间片打断，再等重新排上。窗口里每帧画完就回到系统的事件循环，不会连续跑 10 ms。
+  让计数协程每 8 块让出一次（`runtime.Gosched`）试过，没有改善（按节拍掉帧 4、6、2 对 1、1、1），没有采用。
+- 所以另有按显示节拍绘制的基准 `BenchmarkEditorViewPacedFrames`：每 8.33 ms 画一帧，帧间休眠，一帧从该画的时刻到画完超过
+  一个节拍算掉帧。各轮掉帧（每轮 60 次，负载 2–9）：打开折行 100 KiB（每轮约 1800 帧）2、0、5、1、0，
+  1 GiB（每轮约 8800 帧）0、0、1、1、1、8、1、41；持续翻页滚动 100 KiB（每轮 7200 帧）1、0、1、0、150，1 GiB 是 0、1、1、6、0。
+  安静的轮次里 1 GiB 文档最长一次绘制 1.4–3.9 ms，掉的帧是休眠醒来迟到；受干扰的轮次里小文档同样掉帧，最多一轮 150 帧。
+  1 GiB 文档的掉帧率不高于小文档，但这台机器上任何文档都量不出零；真实窗口里是否出现没有验证。
 - 其他编码的大文档读写速度受 Core 限制：`text.decode`、`text.encode` 走 JSON 载荷，GBK 等编码的汉字编码器本身也慢。
   并行之后读入是 UTF-8 的两倍多时间，GBK 保存约慢二十倍；要再快需要 Core 提供不经 JSON 的分段编解码接口并启用快速汉字编码表（#2691）。
 - 超长行现在有颜色，所以含超长行的文档绘制从 1.3 µs 升到 4.5 µs、按键从 2.3 µs 升到 6.4 µs。
@@ -205,7 +239,18 @@
 - 大文档的阈值规则和 Markdown 切点扫描目前写在 Go 平台层，属于应进 Core 的可共享逻辑，迁移另行跟踪。
 - 重新评估的触发条件：Core 提供分片文档接口后，查找、按段切分与编码转换、阈值判定应迁入 Core。
 
+## 界面截图
+
+无头光栅化（2×），GBK 编码、2 MiB 的 Go 文件以大文档打开，`TestVisualLargeDocument` 生成：
+
+![打开时，浅色](../../../../docs/assets/large-documents/large-document-opened-light.png)
+![滚到第 30000 行，浅色](../../../../docs/assets/large-documents/large-document-middle-light.png)
+![打开时，深色](../../../../docs/assets/large-documents/large-document-opened-dark.png)
+![滚到第 30000 行，深色](../../../../docs/assets/large-documents/large-document-middle-dark.png)
+
 ## 验证
+
+- `LITHE_VISUAL_OUTPUT_DIR=<目录> ./scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual ./internal/workbench -run '^TestVisualLargeDocument$'`：生成上面的截图。
 
 - `./scripts/desktop/desktop-go.sh test ./internal/editor/rope/ ./internal/documentio/ ./internal/editorview/ ./internal/editor/syntax/ -count=1`
 - `./scripts/desktop/desktop-go.sh test ./internal/workbench/ -run 'Large|Markdown|Preview|Outline' -count=1`
@@ -218,7 +263,7 @@
 - `desktop/internal/workbench/large_documents.go`、`large_document_encoding.go`、`encoding.go`、`documents.go`、`document_observation.go`
 - `desktop/internal/workbench/markdown_window.go`、`markdown_preview.go`、`markdown_web.go`
 - `desktop/internal/webpreview/assets/markdown.js`
-- `desktop/internal/editorview/wrap_index.go`、`wrap.go`、`wrap_rows_job.go`、`fold.go`、`longline.go`、`minimap.go`、`paint.go`、`view.go`
+- `desktop/internal/editorview/wrap_index.go`、`wrap.go`、`wrap_rows_job.go`、`fold.go`、`longline.go`、`minimap.go`、`minimap_bitmap.go`、`paint.go`、`view.go`
 - `desktop/internal/editorview/worst_frame_bench_test.go`、`desktop/internal/workbench/large_documents_bench_test.go`、
   `large_document_window_bench_test.go`、`large_document_encoding_bench_test.go`
 - `desktop/internal/editor/syntax/highlighter.go`、`cache.go`
