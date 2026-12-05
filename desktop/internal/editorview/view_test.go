@@ -382,3 +382,37 @@ func TestSetSyntaxReplacesHighlighter(t *testing.T) {
 		t.Fatalf("syntax after SetSyntax(nil) = %v, want nil", v.hl.Syntax())
 	}
 }
+
+func TestVimEscapeLeavesIdleNormalModeUnhandled(t *testing.T) {
+	v := newTestView(t, "alpha beta\n")
+	v.SetVimMode(true)
+	esc := gfx.KeyEvent{Key: gfx.KeyEscape, Target: v.cfg.HitID}
+
+	if _, handled := v.Key(esc); handled {
+		t.Fatal("Escape in idle Vim Normal mode must remain unhandled for higher layers")
+	}
+
+	// Pending operator consumes Escape and stays in Normal mode.
+	v.typeText("d")
+	if _, handled := v.Key(esc); !handled || v.vimBusy() {
+		t.Fatalf("Escape did not cancel pending Vim operator: handled=%v busy=%v", handled, v.vimBusy())
+	}
+
+	// Insert mode consumes Escape.
+	v.typeText("i")
+	if _, handled := v.Key(esc); !handled || v.vim.mode != vimNormal {
+		t.Fatalf("Escape did not exit Vim Insert mode: handled=%v mode=%v", handled, v.vim.mode)
+	}
+
+	// Visual mode consumes Escape.
+	v.typeText("v")
+	if _, handled := v.Key(esc); !handled || v.vim.mode != vimNormal {
+		t.Fatalf("Escape did not exit Vim Visual mode: handled=%v mode=%v", handled, v.vim.mode)
+	}
+
+	// Search prompt consumes Escape.
+	v.typeText("/")
+	if _, handled := v.Key(esc); !handled || v.vim.searching {
+		t.Fatalf("Escape did not cancel Vim search: handled=%v searching=%v", handled, v.vim.searching)
+	}
+}

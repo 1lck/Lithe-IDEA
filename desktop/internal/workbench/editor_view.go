@@ -102,6 +102,7 @@ func (a *App) editorGroup(c ui.C, id string) ui.Box {
 			a.buildLinkBanner(c.Part("buildLink"), p, doc)
 		}
 		if doc != nil {
+			doc.group = id
 			a.editorFindBar(c, p, doc)
 		}
 		ui.Column(c).Fill().Draw(place.bodyHook).Children(func() {
@@ -186,6 +187,10 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 	d.hit = ui.ID(c.Part(name))
 	d.group = group
 	box := ui.Control(c.Part(name), d.name, &d.input).Fill().Draw(d.draw)
+	if d.find.refocus {
+		box.RequestFocus()
+		d.find.refocus = false
+	}
 	ui.FocusBind(box, &a.focus, focusTarget{doc: d.id})
 	if p := a.project; p != nil {
 		a.foldSync(c, p, d)
@@ -338,6 +343,10 @@ func (a *App) documentViewKey(p *project, d *document, view *editorview.View, ev
 	}
 	if result, handled := view.Key(event); handled {
 		return result
+	}
+	if view == d.view && d.find.open && !event.Release && event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+		a.closeEditorFind(d)
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	return gfx.EventResult{}
 }
@@ -572,6 +581,9 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 	}
 	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
 		if closed := a.closeAgentDrawerOnEscape(); closed {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if a.closeEditorFindOnEscape(event.Target) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}

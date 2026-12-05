@@ -217,6 +217,9 @@ func (v *View) vimKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if st.searching && event.Key != gfx.KeyEscape && event.Key != gfx.KeyEnter && event.Key != gfx.KeyBackspace {
 		return handled, true
 	}
+	if event.Key == gfx.KeyEscape && event.Modifiers == 0 && !v.vimBusy() && st.regName == 0 {
+		return gfx.EventResult{}, false
+	}
 	text, ok := vimKeyText(event.Key)
 	if !ok {
 		// A chord that is not the Vim mode's goes on to the chords of the view; a named key the
