@@ -29,6 +29,7 @@ type editorKernel interface {
 	EncodeFileText(context.Context, string, string, *bool) (core.EncodedText, error)
 	ReduceNavigationHistory(context.Context, core.NavigationHistory, core.NavigationHistoryEvent) (core.NavigationHistory, *core.NavigationLocation, error)
 	DeclarationOrUsages(context.Context, string, core.PluginDocumentPosition, []core.PluginSemanticLocation) (bool, error)
+	ImplementationOrDeclaration(context.Context, string, core.PluginDocumentPosition, []core.PluginSemanticLocation) (bool, error)
 }
 
 // lineOperationFor maps a chord to its line operation. Alt-Up and Alt-Down move, adding Shift

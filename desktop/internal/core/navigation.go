@@ -46,3 +46,28 @@ func (c *Client) DeclarationOrUsages(ctx context.Context, uri string, position P
 	}{uri, position, places}, &response)
 	return response.Action == "usages", err
 }
+
+// ImplementationOrDeclaration asks Core whether a go-to-implementation gesture made at position
+// in the document uri, whose implementation answer is implementations, should open the symbol's
+// declaration instead (lsp.implementationOrDeclaration). It is true when the answer is empty or
+// is only the declaration whose header the gesture was made in, where showing the answer would
+// leave the caret where it was.
+func (c *Client) ImplementationOrDeclaration(ctx context.Context, uri string, position PluginDocumentPosition, implementations []PluginSemanticLocation) (bool, error) {
+	type place struct {
+		URI   string              `json:"uri"`
+		Range PluginDocumentRange `json:"range"`
+	}
+	places := make([]place, len(implementations))
+	for i, implementation := range implementations {
+		places[i] = place{URI: implementation.URI, Range: implementation.Range}
+	}
+	var response struct {
+		Action string `json:"action"`
+	}
+	err := c.Execute(ctx, "lsp.implementationOrDeclaration", struct {
+		URI             string                 `json:"uri"`
+		Position        PluginDocumentPosition `json:"position"`
+		Implementations []place                `json:"implementations"`
+	}{uri, position, places}, &response)
+	return response.Action == "declaration", err
+}

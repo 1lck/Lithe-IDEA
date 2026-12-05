@@ -173,7 +173,21 @@ type semanticPending struct {
 	// several, as IntelliJ IDEA's Go to Declaration or Usages does, instead of filling the
 	// References tool window.
 	usages bool
+	// implementations is set on the definition request a go-to-implementation gesture falls
+	// back to. It keeps the implementation answer, which is presented after all when the
+	// gesture turns out to be on the declaration itself or the definition request fails.
+	implementations *implementationAnswer
 }
+
+// implementationAnswer is an implementation answer as it would have been presented.
+type implementationAnswer struct {
+	targets  []core.PluginSemanticLocation
+	answered int
+}
+
+// maxImplementationDecisionLocations is the most locations lsp.implementationOrDeclaration
+// accepts. A longer answer is a list to choose from and needs no decision.
+const maxImplementationDecisionLocations = 100
 
 type earlySemanticResult struct {
 	server *pluginServer
@@ -709,6 +723,9 @@ func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, l
 func (a *App) submitSemanticLocations(kind semanticKind, p *project, d *document, server *pluginServer, line, column int, requireCaret, usages bool) {
 	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
 	a.cancelSemanticKind(kind)
+	if kind == pluginSemanticImplementation {
+		a.cancelDeclarationFallback()
+	}
 	pending := a.newSemanticPending(kind, p, d, server, line, column, requireCaret, false)
 	pending.usages = usages
 	a.semantics.pending = append(a.semantics.pending, pending)
@@ -1058,7 +1075,9 @@ func (a *App) newSemanticPending(kind semanticKind, p *project, d *document, ser
 // action of its own; a hover under the moving pointer and a completion while typing are the
 // editor's, and stay part of whatever action is current.
 func (a *App) submitSemantic(pending *semanticPending, request core.PluginSemanticRequest) {
-	if !pending.fromPointer && !pending.automatic {
+	// The definition request a go-to-implementation gesture falls back to belongs to that
+	// gesture's action.
+	if !pending.fromPointer && !pending.automatic && pending.implementations == nil {
 		a.performed("editor.semantics."+string(pending.kind), surfaceShortcut)
 	}
 	a.background(pending.project, semanticStartTimeout, func(ctx context.Context) func(*App) {
@@ -1088,6 +1107,11 @@ func (a *App) semanticRequestStarted(pending *semanticPending, operation string,
 			a.applyReferenceSymbols(pending, core.BackendEvent{}, true)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(ctxErr, context.Canceled) {
+			return
+		}
+		if pending.implementations != nil {
+			a.backgroundFailed("plugin_semantics", err)
+			a.presentImplementationAnswer(pending)
 			return
 		}
 		// A request the server never received fails like one it refused: formatting and rename
@@ -1128,6 +1152,10 @@ func (a *App) applyPluginSemanticEvent(server *pluginServer, event core.BackendE
 	if len(event.Error) != 0 && string(event.Error) != "null" {
 		a.logSemanticError(pending.kind, event.Error)
 		a.settleMergeSide(pending.join, true, nil, false)
+		if pending.implementations != nil {
+			a.presentImplementationAnswer(pending)
+			return
+		}
 		if !a.applyEditorEvent(pending, event, true) {
 			a.semanticOperationFailed(pending.kind)
 		}
@@ -1215,9 +1243,22 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 		a.showReferences(p, targets, query, identifierAt(d.view.TextSnapshot(), d.view, pending.line, pending.column))
 		return
 	}
-	if pending.kind == pluginSemanticImplementation {
+	if pending.implementations != nil {
 		targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
-		a.presentDefinitionTargets(p, d, pluginSemanticImplementation, targets, len(locations), pending.revision)
+		if len(targets) != 0 && !a.gestureOnDeclaration(d, pending.line, pending.column, targets) {
+			a.presentDefinitionTargets(p, d, pluginSemanticDefinition, targets, len(locations), pending.revision)
+			return
+		}
+		a.presentImplementationAnswer(pending)
+		return
+	}
+	if pending.kind == pluginSemanticImplementation {
+		answer := &implementationAnswer{targets: a.usableDefinitionTargets(locations, maxDefinitionTargets), answered: len(locations)}
+		if !a.definitionRequested() && a.implementationFallsBackToDeclaration(d, pending.line, pending.column, locations) {
+			a.submitDeclarationFallback(p, d, pending, answer)
+			return
+		}
+		a.presentDefinitionTargets(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision)
 		return
 	}
 	if a.plugins != nil && a.plugins.HasDefinitionProvider(p.root, d.path, d.languageID) {
@@ -1226,6 +1267,75 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 	}
 	targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
 	a.presentDefinitionOrUsages(p, d, pending.line, pending.column, pending.requireCaret, targets, len(locations), pending.revision)
+}
+
+// implementationFallsBackToDeclaration asks Core whether a go-to-implementation gesture whose
+// answer is locations should open the symbol's declaration instead: the symbol has no
+// implementations, or the only one is the declaration whose header the gesture was made in. A
+// failed decision is logged and the implementation answer is presented as before.
+func (a *App) implementationFallsBackToDeclaration(d *document, line, column int, locations []core.PluginSemanticLocation) bool {
+	kernel, ok := a.kernel.(editorKernel)
+	if !ok || len(locations) > maxImplementationDecisionLocations {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
+	defer cancel()
+	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
+	declaration, err := kernel.ImplementationOrDeclaration(ctx, d.sync.uri, position, locations)
+	if err != nil {
+		a.backgroundFailed("editor_implementation_or_declaration", err)
+		return false
+	}
+	return declaration
+}
+
+// submitDeclarationFallback asks for the definition at the place of an implementation request
+// whose answer would leave the caret where it was, keeping that answer for the case where the
+// gesture is on the declaration itself.
+func (a *App) submitDeclarationFallback(p *project, d *document, implementation *semanticPending, answer *implementationAnswer) {
+	a.cancelSemanticKind(pluginSemanticDefinition)
+	position := core.PluginDocumentPosition{Line: implementation.line, UTF16Column: implementation.column}
+	pending := a.newSemanticPending(pluginSemanticDefinition, p, d, implementation.server, implementation.line, implementation.column, implementation.requireCaret, false)
+	pending.implementations = answer
+	a.semantics.pending = append(a.semantics.pending, pending)
+	a.submitSemantic(pending, core.PluginSemanticRequest{
+		Operation: string(pluginSemanticDefinition),
+		URI:       d.sync.uri,
+		Position:  &position,
+	})
+}
+
+// presentImplementationAnswer shows the implementation answer a declaration fallback kept:
+// the definition request found no other place to open, or failed.
+func (a *App) presentImplementationAnswer(pending *semanticPending) {
+	p, d := a.currentSemanticDocument(pending.documentID)
+	if p != pending.project || d == nil || d.view.Revision() != pending.revision || !a.semanticPositionCurrent(pending, d) {
+		return
+	}
+	answer := pending.implementations
+	a.presentDefinitionTargets(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision)
+}
+
+// definitionRequested reports whether a go-to-declaration gesture of the user's own is still
+// waiting for its answer. A declaration fallback would replace it, so the implementation answer
+// is presented as it came instead.
+func (a *App) definitionRequested() bool {
+	for _, pending := range a.semantics.pending {
+		if pending.kind == pluginSemanticDefinition && pending.implementations == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// cancelDeclarationFallback drops the definition request of an earlier go-to-implementation
+// gesture, so a new gesture is not answered twice.
+func (a *App) cancelDeclarationFallback() {
+	for _, pending := range append([]*semanticPending(nil), a.semantics.pending...) {
+		if pending.implementations != nil {
+			a.cancelSemantic(pending)
+		}
+	}
 }
 
 // presentDefinitionOrUsages finishes a go-to-declaration gesture (Command+B, modifier-click,

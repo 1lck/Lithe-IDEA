@@ -478,7 +478,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at ca8ad216 (#286, on top of #283-#285): workspace.repositories prunes
 # .gitignore-ignored and manually excluded directories (merging active workspace.configureIndexing
 # policies while keeping workspace roots, containing repos, tracked submodules, and .worktrees).
-PINNED_CORE_REVISION="ca8ad216337703ae32ad865734ad11fce7450fea"
+# Core main at e052306c (#287, on top of ca8ad216): lsp.implementationOrDeclaration decides whether
+# a go-to-implementation gesture presents its answer or opens the declaration.
+PINNED_CORE_REVISION="e052306c2a84a3c8979f75909567a5de8974e190"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
