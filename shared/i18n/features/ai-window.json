@@ -8220,6 +8220,153 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailCommand",
+      "description": "Label of the session panel line with the command that continues the session in the agent's own terminal",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.detailCommandHelp",
+      "description": "Tooltip explaining the terminal command of a recorded session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export",
+      "description": "Button that exports a recorded session as a Markdown file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.save",
+      "description": "Title of the save panel of a session export",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.saved",
+      "description": "Toast after a session was exported",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.truncated",
+      "description": "Toast body when the export left out the end of a long session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.changed",
+      "description": "Toast when the session file changed during the export",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.failed",
+      "description": "Toast when a session export failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.untitled",
+      "description": "Title written in an exported session file for a session without a title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.agent",
+      "description": "Header label for the agent in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.session",
+      "description": "Header label for the session ID in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.directory",
+      "description": "Header label for the session's directory in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.started",
+      "description": "Header label for when the session started in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.lastActive",
+      "description": "Header label for the session's last activity in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.timeZone",
+      "description": "Header label for the time zone of the times in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.user",
+      "description": "Heading of each user message in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.assistant",
+      "description": "Heading of each agent reply in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.tool",
+      "description": "Start of each tool call line in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.failed",
+      "description": "Mark after a failed tool call in an exported session file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.earlierOmitted",
+      "description": "Line in an exported session file saying earlier messages are left out",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.export.label.laterOmitted",
+      "description": "Line in an exported session file saying later messages are left out",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -9291,7 +9438,28 @@
       "desktop.aiWindow.sessions.otherFoldersTip": "Sessions that ran at the root of a disk, in a temporary folder or in a hidden folder of your home (such as a worktree under ~/.codex/worktrees) are kept here, folded, so the projects stay on top. Lithe tells them by their paths alone.",
       "desktop.aiWindow.folderCategory.root": "Root",
       "desktop.aiWindow.folderCategory.temporary": "Temporary",
-      "desktop.aiWindow.folderCategory.hidden": "Hidden"
+      "desktop.aiWindow.folderCategory.hidden": "Hidden",
+      "desktop.aiWindow.sessions.detailCommand": "Terminal command",
+      "desktop.aiWindow.sessions.detailCommandHelp": "Run this command in your own terminal to continue the session in the agent's command-line interface. It is made of the resume arguments the agent's plugin declares and the command-line tool Lithe found.",
+      "desktop.aiWindow.sessions.export": "Export Markdown",
+      "desktop.aiWindow.sessions.export.save": "Export Session",
+      "desktop.aiWindow.sessions.export.saved": "Session exported",
+      "desktop.aiWindow.sessions.export.truncated": "The session is too long, so only its beginning was exported.",
+      "desktop.aiWindow.sessions.export.changed": "The session changed while it was exported. Export it again.",
+      "desktop.aiWindow.sessions.export.failed": "Could not export the session",
+      "desktop.aiWindow.sessions.export.label.untitled": "Untitled session",
+      "desktop.aiWindow.sessions.export.label.agent": "Agent",
+      "desktop.aiWindow.sessions.export.label.session": "Session",
+      "desktop.aiWindow.sessions.export.label.directory": "Directory",
+      "desktop.aiWindow.sessions.export.label.started": "Started",
+      "desktop.aiWindow.sessions.export.label.lastActive": "Last active",
+      "desktop.aiWindow.sessions.export.label.timeZone": "Time zone",
+      "desktop.aiWindow.sessions.export.label.user": "User",
+      "desktop.aiWindow.sessions.export.label.assistant": "Assistant",
+      "desktop.aiWindow.sessions.export.label.tool": "Tool",
+      "desktop.aiWindow.sessions.export.label.failed": "failed",
+      "desktop.aiWindow.sessions.export.label.earlierOmitted": "Earlier messages omitted",
+      "desktop.aiWindow.sessions.export.label.laterOmitted": "Later messages omitted"
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -10361,7 +10529,28 @@
       "desktop.aiWindow.sessions.otherFoldersTip": "在磁盘根目录、临时目录或主目录下的隐藏目录（比如 ~/.codex/worktrees 里的工作树）中运行的会话收在这里，默认折叠，项目留在上面。Lithe 只按路径判断。",
       "desktop.aiWindow.folderCategory.root": "根目录",
       "desktop.aiWindow.folderCategory.temporary": "临时目录",
-      "desktop.aiWindow.folderCategory.hidden": "隐藏目录"
+      "desktop.aiWindow.folderCategory.hidden": "隐藏目录",
+      "desktop.aiWindow.sessions.detailCommand": "终端命令",
+      "desktop.aiWindow.sessions.detailCommandHelp": "在自己的终端里运行这条命令，用 Agent 的命令行界面继续这个会话。命令由 Agent 插件声明的恢复参数和 Lithe 找到的命令行工具组成。",
+      "desktop.aiWindow.sessions.export": "导出 Markdown",
+      "desktop.aiWindow.sessions.export.save": "导出会话",
+      "desktop.aiWindow.sessions.export.saved": "会话已导出",
+      "desktop.aiWindow.sessions.export.truncated": "会话太长，只导出了前面的部分。",
+      "desktop.aiWindow.sessions.export.changed": "会话在导出时有变化，请再导出一次。",
+      "desktop.aiWindow.sessions.export.failed": "无法导出会话",
+      "desktop.aiWindow.sessions.export.label.untitled": "未命名会话",
+      "desktop.aiWindow.sessions.export.label.agent": "Agent",
+      "desktop.aiWindow.sessions.export.label.session": "会话",
+      "desktop.aiWindow.sessions.export.label.directory": "目录",
+      "desktop.aiWindow.sessions.export.label.started": "开始时间",
+      "desktop.aiWindow.sessions.export.label.lastActive": "最后活动",
+      "desktop.aiWindow.sessions.export.label.timeZone": "时区",
+      "desktop.aiWindow.sessions.export.label.user": "用户",
+      "desktop.aiWindow.sessions.export.label.assistant": "助手",
+      "desktop.aiWindow.sessions.export.label.tool": "工具",
+      "desktop.aiWindow.sessions.export.label.failed": "失败",
+      "desktop.aiWindow.sessions.export.label.earlierOmitted": "更早的消息已省略",
+      "desktop.aiWindow.sessions.export.label.laterOmitted": "后面的消息已省略"
     }
   }
 }

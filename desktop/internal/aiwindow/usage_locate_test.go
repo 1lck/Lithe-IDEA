@@ -1,6 +1,7 @@
 package aiwindow
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -56,7 +57,7 @@ func TestARequestShowsItsPromptAndOpensInItsSession(t *testing.T) {
 		Agent: alphaKey, Path: row.Path, SessionID: "a-1", AtMs: row.Call.StartedAtMs, Range: *row.Call.PromptRange,
 		PluginID: row.PluginID, AgentID: row.AgentID, ReadBytes: row.ReadBytes, Generation: row.Generation,
 	}
-	if view.Hit == nil || *view.Hit != want || view.Session.Cwd != row.Cwd || view.Session.SessionID != "a-1" || view.Session.PluginID != row.PluginID {
+	if view.Hit == nil || !reflect.DeepEqual(*view.Hit, want) || view.Session.Cwd != row.Cwd || view.Session.SessionID != "a-1" || view.Session.PluginID != row.PluginID {
 		t.Fatalf("view = %+v, hit %+v\nwant hit %+v", view, view.Hit, want)
 	}
 	if !slices.Contains(log.actions, "aiWindow.usage.viewCall") {

@@ -318,7 +318,7 @@ func TestSessionsSearchShowsTheSessionsFoundByFolder(t *testing.T) {
 
 	m.searchSessions("release notes")
 	settle(t, m)
-	if want := []agents.SearchQuery{{Text: "release notes", Limit: sessionsSearched}}; !reflect.DeepEqual(source.searchQueries, want) {
+	if want := []agents.SearchQuery{{Text: "release notes", Limit: sessionsSearched, Snippets: true}}; !reflect.DeepEqual(source.searchQueries, want) {
 		t.Fatalf("search queries = %+v, want %+v", source.searchQueries, want)
 	}
 	if len(m.sessions.found) != 3 || m.sessions.found[0].SessionID != "b-1" {
@@ -352,7 +352,7 @@ func TestSessionsSearchRunsOnceForTheLastTextTyped(t *testing.T) {
 	m.typedQuery()
 	m.typedQuery()
 	settle(t, m)
-	if want := []agents.SearchQuery{{Text: "release", Limit: sessionsSearched}}; !reflect.DeepEqual(source.searchQueries, want) {
+	if want := []agents.SearchQuery{{Text: "release", Limit: sessionsSearched, Snippets: true}}; !reflect.DeepEqual(source.searchQueries, want) {
 		t.Fatalf("search queries = %+v, want %+v", source.searchQueries, want)
 	}
 

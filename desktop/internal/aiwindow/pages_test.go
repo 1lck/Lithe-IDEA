@@ -48,6 +48,13 @@ func pageScenarios() []pageScenario {
 			m.wait()
 			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
 		}},
+		// The panel of a session whose CLI the host finds: the command that continues it in a
+		// terminal, and the button that exports it as Markdown.
+		{id: "sessions-detail-command", page: PageSessions, captured: true, setUp: func(m *Model) {
+			m.opts.CLIs = newFakeCLIs()
+			m.opts.SaveFile = func(string, string) (string, error) { return "", nil }
+			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
+		}},
 		{id: "sessions-agent", page: PageSessions, setUp: func(m *Model) { m.showAgent(alphaKey) }},
 		// The latest sessions ran in a worktree under a hidden folder, in temporary folders and at the
 		// root: they go under the projects, folded, and unfolded each says which kind of folder it is.

@@ -334,6 +334,18 @@ Core 以后多出一种分类时，目录照样进其他文件夹，只是没有
 
 **验证。** `sessions_test.go` 的 `TestSessionsOtherFoldersGoUnderTheProjectsFolded`（项目与其他文件夹的拆分和顺序、自动展开跳过更新的隐藏目录、展开状态跨 Agent 保留、搜索结果的标签）和 `TestSessionsOtherFoldersShowAHundredAtATime`；`agents_test.go` 的 `TestFolderCategoriesDecodeFromTheListAndTheStats`。截图场景 `sessions-other-folders`、`sessions-other-folders-open`（`TestVisualAIWindow`）和 `lower-project-other-folders`（`TestVisualUsage`），截图在 `docs/assets/ai-window-other-folders/`。
 
+### 会话页：命中片段、终端命令和导出 Markdown（2026-12-05，#2654）
+
+Core-10（Lithe-core-rust #262）已经给出这三项，桌面端这次接上：
+
+- **命中片段。** 会话页的搜索（本 Agent 和“其他 Agent”两处）都带 `snippets: true`。Core 通过插件的 `read` 读出命中的消息，给每个命中 `snippet`（一行，前后有 `…`）和 `snippetMatches`（UTF-8 字节区间）。结果行在说明行下面多一行片段，命中的词用琥珀底色加粗。`snippetParts` 只按 Core 给的区间切分；区间乱序、重叠、越界或落在字符中间的那一段不标出，不会切坏字符。片段由 Core 生成，宿主不自己截取或匹配。
+- **终端命令。** 打开会话详情时，宿主用已有的 CLI 探测（`CLIHost.Probe`，Agent 页已经探测过的直接复用）找到 CLI 路径，再调 `agentSessions.resume` 取 `commandLine`，在详情里显示“终端命令”一行（带 ⓘ 和复制按钮）。用户没允许运行、插件没写工具名或找不到 CLI 时不问 Core；Core 答 `noResume`、`unsafeResume`、`toolNotFound`、`runNotGranted` 时不显示这一行，也不记日志，其他拒绝只记错误码。命令行的引号和参数都由 Core 按插件声明的 `resumeArguments` 生成，宿主不拼命令。
+- **导出 Markdown。** 详情里的“导出 Markdown”先弹保存面板，建议文件名为 `lithe-<agentID>-<会话 ID 前 12 位>.md`，只保留字母、数字和 `-_.`；然后调 `agentSessions.export`，`maxBytes` 用 Core 的上限 4 MiB，从开头保留整条消息。导出文件里的 13 个标签用界面语言的词条（`desktop.aiWindow.sessions.export.label.*`），因为文件是给用户看的。文件先写到同目录的私有临时文件再改名替换，写失败不留半个文件，已有文件保持原权限。Core 答 `changed: true` 时不写文件，提示再导出一次；被截断时在成功提示里说明只导出了前面的部分。保存面板按扩展名切换过滤器（`.md` 用 Markdown，其他用 CSV）。
+
+“换 Agent 继续”（导出末尾后交给另一个 Agent 的第一条提示）这次没做：主窗口还没有“用指定 Agent 新开会话并发送首条提示”的入口，要先在工作台加接口。子代理明细另提 PR。
+
+**验证。** `sessions_tools_test.go` 覆盖：终端命令的查询和显示、没有恢复参数时不记日志、意外拒绝只记错误码、不能运行的 Agent 不问 Core；导出的查询（13 个标签都有值、界面语言）、文件内容、`changed` 不覆盖已有文件、取消保存面板时不问 Core、失败只记错误码；`writeTextFile` 要么写完整要么不写，且保留原权限；文件名清理；搜索带 `snippets` 以及 `snippetParts` 的各种区间。`agents` 包的 `session_tools_test.go` 核对两条命令的载荷。截图场景 `sessions-search`（片段）和 `sessions-detail-command`（终端命令和导出按钮），截图在 `docs/assets/ai-window-sessions-tools/`。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。

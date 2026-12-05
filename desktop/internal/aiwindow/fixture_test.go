@@ -481,15 +481,20 @@ type appliedChange struct {
 // fakeSource answers like Core over the synthetic data and records every call. fail makes a
 // method fail, by its name.
 type fakeSource struct {
-	mu       sync.Mutex
-	sessions []agents.RecordedSession
-	calls    []agents.CallRow
-	limits   []agents.RateSnapshot
-	found    []agents.FoundSession
-	library  agents.LibraryView
-	imported agents.SkillImported
-	unlinked uint64
-	fail     map[string]error
+	mu sync.Mutex
+	// resumeQueries and exportQueries are what the session tools asked for; exported, when set,
+	// is what the next export answers.
+	resumeQueries []resumeQuery
+	exportQueries []agents.ExportQuery
+	exported      *agents.Exported
+	sessions      []agents.RecordedSession
+	calls         []agents.CallRow
+	limits        []agents.RateSnapshot
+	found         []agents.FoundSession
+	library       agents.LibraryView
+	imported      agents.SkillImported
+	unlinked      uint64
+	fail          map[string]error
 	// hold blocks a method's calls until the test closes its channel.
 	hold map[string]chan struct{}
 	// searchHook, when set, runs at the start of every search and fails it with the error it
@@ -693,6 +698,10 @@ func (f *fakeSource) SearchSessions(ctx context.Context, query agents.SearchQuer
 	for _, one := range f.found {
 		if len(query.Agents) > 0 && !contains(query.Agents, one.Session.Agent) {
 			continue
+		}
+		// Core reads a snippet only for a search that asks for them.
+		if !query.Snippets {
+			one.Hit.Snippet, one.Hit.SnippetMatches = "", nil
 		}
 		found = append(found, one)
 	}

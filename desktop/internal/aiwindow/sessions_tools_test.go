@@ -1,0 +1,281 @@
+package aiwindow
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+)
+
+// resumeQuery is one agentSessions.resume the fake answered.
+type resumeQuery struct{ agent, sessionID, toolPath string }
+
+// ResumeCommand answers as Core does for the synthetic agents: Alpha's plugin declares
+// "--resume ${sessionID}", the others declare no resume arguments.
+func (f *fakeSource) ResumeCommand(_ context.Context, agent, sessionID, toolPath string) (agents.ResumeCommand, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resumeQueries = append(f.resumeQueries, resumeQuery{agent, sessionID, toolPath})
+	if err := f.failure("ResumeCommand"); err != nil {
+		return agents.ResumeCommand{}, err
+	}
+	if agent != alphaKey {
+		return agents.ResumeCommand{}, refusal("agentSessions.noResume")
+	}
+	command := agents.ResumeCommand{
+		PluginID: testPlugin, AgentID: "alpha", SessionID: sessionID, Executable: toolPath,
+		Arguments: []string{"--resume", sessionID}, Shell: "posix",
+	}
+	line := toolPath + " --resume " + sessionID
+	for _, session := range f.sessions {
+		if session.Agent == agent && session.SessionID == sessionID && session.Cwd != "" {
+			command.Cwd = session.Cwd
+			line = "cd " + session.Cwd + " && " + line
+		}
+	}
+	command.CommandLine = line
+	return command, nil
+}
+
+// Export answers a short Markdown file made of the labels it was given, or what the test set.
+func (f *fakeSource) Export(_ context.Context, query agents.ExportQuery) (agents.Exported, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exportQueries = append(f.exportQueries, query)
+	if err := f.failure("Export"); err != nil {
+		return agents.Exported{}, err
+	}
+	if f.exported != nil {
+		return *f.exported, nil
+	}
+	markdown := "# " + query.SessionID + "\n\n- " + query.Labels.Agent + ": " + query.Agent + "\n\n## " + query.Labels.User + "\n\nhello\n"
+	return agents.Exported{Markdown: markdown, Messages: 1}, nil
+}
+
+// Opening a session's panel asks Core for the command that continues it in a terminal, with the
+// CLI the host finds; an agent whose plugin declares no resume arguments shows none, and nothing
+// is logged for it.
+func TestSessionsPanelShowsTheTerminalCommand(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageSessions)
+	m.opts.CLIs = newFakeCLIs()
+
+	a1 := sessionOf(t, "a-1")
+	m.toggleDetail(a1)
+	settle(t, m)
+	want := []resumeQuery{{alphaKey, "a-1", cliPath("alpha")}}
+	if !reflect.DeepEqual(source.resumeQueries, want) {
+		t.Fatalf("resume queries = %+v, want %+v", source.resumeQueries, want)
+	}
+	command := m.sessions.command
+	if command.ref != (sessionRef{alphaKey, "a-1"}) || command.loading ||
+		command.line != "cd "+testHome+"/work/atlas && "+cliPath("alpha")+" --resume a-1" {
+		t.Fatalf("command = %+v", command)
+	}
+
+	// Beta's plugin declares no resume arguments: Core refuses, and the panel shows no line.
+	m.toggleDetail(sessionOf(t, "b-1"))
+	settle(t, m)
+	if m.sessions.command.line != "" || m.sessions.command.loading {
+		t.Fatalf("beta's command = %+v", m.sessions.command)
+	}
+	if len(log.failures) != 0 {
+		t.Fatalf("an agent without resume arguments logged %v", log.failures)
+	}
+
+	// Closing the panel forgets the command; a failure Core did not expect is logged by its code.
+	m.toggleDetail(sessionOf(t, "b-1"))
+	if m.sessions.command.line != "" || m.sessions.detail != nil {
+		t.Fatalf("after closing: %+v", m.sessions.command)
+	}
+	source.mu.Lock()
+	source.fail["ResumeCommand"] = refusal("agentSessions.unknownSession")
+	source.mu.Unlock()
+	m.toggleDetail(a1)
+	settle(t, m)
+	if m.sessions.command.line != "" || len(log.failures) != 1 || log.failures[0] != [2]string{"agentSessions.resume", "agentSessions.unknownSession"} {
+		t.Fatalf("failed command = %+v, failures %v", m.sessions.command, log.failures)
+	}
+}
+
+// An agent the user did not allow to run, or whose plugin names no tool, has no command, and Core
+// is not asked.
+func TestSessionsPanelAsksNoCommandForAnAgentThatMayNotRun(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+	m.opts.CLIs = newFakeCLIs()
+	m.opts.Agents = func() []Agent {
+		list := testAgents()
+		for i := range list {
+			list[i].MayRun = false
+		}
+		return list
+	}
+	m.toggleDetail(sessionOf(t, "a-1"))
+	settle(t, m)
+	if len(source.resumeQueries) != 0 || m.sessions.command.loading {
+		t.Fatalf("asked %+v for an agent that may not run", source.resumeQueries)
+	}
+}
+
+// Exporting saves the Markdown Core makes, with the words of the file in the interface language,
+// at the path the user chose; a canceled panel writes nothing and a changed file writes nothing.
+func TestSessionsExportSavesTheMarkdown(t *testing.T) {
+	source := newFakeSource()
+	m, log := startedModel(t, source, PageSessions)
+	m.opts.Language = func() i18n.Language { return i18n.Chinese }
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.md")
+	var suggested []string
+	m.opts.SaveFile = func(_, name string) (string, error) {
+		suggested = append(suggested, name)
+		return path, nil
+	}
+
+	session := sessionOf(t, "a-1")
+	m.exportSession(session)
+	settle(t, m)
+	if len(source.exportQueries) != 1 {
+		t.Fatalf("export queries = %+v", source.exportQueries)
+	}
+	query := source.exportQueries[0]
+	if query.Agent != alphaKey || query.SessionID != "a-1" || query.MaxBytes != exportMaxBytes || query.Keep != "" ||
+		query.Labels != exportLabels(i18n.Chinese) || query.Labels.User != "用户" {
+		t.Fatalf("export query = %+v", query)
+	}
+	// Every label is set, as Core requires all thirteen.
+	labels := reflect.ValueOf(query.Labels)
+	for i := range labels.NumField() {
+		if text := labels.Field(i).String(); text == "" || strings.HasPrefix(text, "desktop.") {
+			t.Fatalf("label %s = %q", labels.Type().Field(i).Name, text)
+		}
+	}
+	written, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(written), "## 用户") {
+		t.Fatalf("file = %q, %v", written, err)
+	}
+	if !reflect.DeepEqual(suggested, []string{"lithe-alpha-a-1.md"}) || m.sessions.export.running {
+		t.Fatalf("suggested %v, running %v", suggested, m.sessions.export.running)
+	}
+	wantActions(t, log, "aiWindow.sessions.export")
+
+	// A file that changed while Core read it writes nothing over what is there.
+	source.mu.Lock()
+	source.exported = &agents.Exported{Changed: true}
+	source.mu.Unlock()
+	m.exportSession(session)
+	settle(t, m)
+	if again, _ := os.ReadFile(path); string(again) != string(written) || len(log.failures) != 0 {
+		t.Fatalf("a changed export wrote %q, failures %v", again, log.failures)
+	}
+
+	// A canceled save panel asks Core for nothing.
+	m.opts.SaveFile = func(string, string) (string, error) { return "", nil }
+	m.exportSession(session)
+	settle(t, m)
+	if len(source.exportQueries) != 2 || m.sessions.export.running {
+		t.Fatalf("a canceled export asked %d times", len(source.exportQueries))
+	}
+
+	// A refusal is logged by its code alone.
+	m.opts.SaveFile = func(string, string) (string, error) { return path, nil }
+	source.mu.Lock()
+	source.exported = nil
+	source.fail["Export"] = refusal("agentSessions.unknownSession")
+	source.mu.Unlock()
+	m.exportSession(session)
+	settle(t, m)
+	if len(log.failures) != 1 || log.failures[0] != [2]string{"aiWindow.sessions.export", "agentSessions.unknownSession"} {
+		t.Fatalf("failures = %v", log.failures)
+	}
+}
+
+// A file that cannot be written leaves nothing behind, and a file already there keeps its mode.
+func TestWriteTextFileIsWholeOrNothing(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeTextFile(filepath.Join(dir, "missing", "a.md"), "x"); err == nil {
+		t.Fatal("a file in a missing folder was written")
+	}
+	path := filepath.Join(dir, "a.md")
+	if err := os.WriteFile(path, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTextFile(path, "new"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if text, _ := os.ReadFile(path); err != nil || string(text) != "new" || info.Mode().Perm() != 0o640 {
+		t.Fatalf("file %q, mode %v, %v", text, info.Mode(), err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("left %d files", len(entries))
+	}
+}
+
+func TestExportFileNameKeepsOnlySafeCharacters(t *testing.T) {
+	for session, want := range map[agents.RecordedSession]string{
+		{AgentID: "codex", SessionID: "019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8"}: "lithe-codex-019a2b3c-4d5.md",
+		{AgentID: "x/../y", SessionID: "a b"}:                                 "lithe-x..y-ab.md",
+		{AgentID: "", SessionID: "///"}:                                       "lithe-session.md",
+	} {
+		if got := exportFileName(session); got != want {
+			t.Errorf("exportFileName(%q, %q) = %q, want %q", session.AgentID, session.SessionID, got, want)
+		}
+	}
+}
+
+// A search asks Core for snippets, and the parts of a snippet are cut at its marked words; marks
+// that would cut a character or go back are left out.
+func TestSessionsSearchShowsSnippetsWithTheWordsMarked(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageSessions)
+	withSearchHits(m)
+	searchFor(m, "search index")
+	settle(t, m)
+	if len(source.searchQueries) == 0 || !source.searchQueries[len(source.searchQueries)-1].Snippets {
+		t.Fatalf("search queries = %+v", source.searchQueries)
+	}
+	hit := m.sessions.hits[sessionRef{alphaKey, "a-1"}]
+	parts := snippetParts(hit.Snippet, hit.SnippetMatches)
+	var marked []string
+	for _, part := range parts {
+		if part.match {
+			marked = append(marked, part.text)
+		}
+	}
+	if !reflect.DeepEqual(marked, []string{"search", "index"}) {
+		t.Fatalf("marked = %q", marked)
+	}
+
+	for name, test := range map[string]struct {
+		snippet string
+		matches [][2]int
+		want    []snippetPart
+	}{
+		"none":         {"abc", nil, []snippetPart{{text: "abc"}}},
+		"whole":        {"abc", [][2]int{{0, 3}}, []snippetPart{{text: "abc", match: true}}},
+		"backwards":    {"abcdef", [][2]int{{2, 4}, {1, 3}}, []snippetPart{{text: "ab"}, {text: "cd", match: true}, {text: "ef"}}},
+		"past the end": {"abc", [][2]int{{1, 9}}, []snippetPart{{text: "abc"}}},
+		"mid rune":     {"é", [][2]int{{1, 2}}, []snippetPart{{text: "é"}}},
+		"multibyte":    {"搜索结果", [][2]int{{0, 6}}, []snippetPart{{text: "搜索", match: true}, {text: "结果"}}},
+	} {
+		if got := snippetParts(test.snippet, test.matches); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s: %+v, want %+v", name, got, test.want)
+		}
+	}
+}
+
+// A refusal of an expected kind is not a failure to log.
+func TestExpectedNoCommand(t *testing.T) {
+	if !expectedNoCommand(refusal("agentSessions.noResume")) || expectedNoCommand(refusal("agentSessions.unknownSession")) ||
+		expectedNoCommand(errors.New("other")) {
+		t.Fatal("expectedNoCommand misjudged a refusal")
+	}
+}

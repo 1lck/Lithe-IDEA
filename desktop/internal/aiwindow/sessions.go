@@ -48,8 +48,11 @@ type sessionsModel struct {
 	othersOpen bool
 	// open are the open folders by directory, with the pages they read.
 	open map[string]*folderState
-	// detail is the session whose details are open.
-	detail *sessionRef
+	// detail is the session whose details are open, command the command that continues it in a
+	// terminal, and export the export of a session to a file.
+	detail  *sessionRef
+	command sessionCommand
+	export  sessionExport
 	// menu is the directory of the folder whose menu is open, when menuOpen.
 	menu     string
 	menuOpen bool
@@ -452,7 +455,7 @@ func (m *Model) searchSessions(query string) {
 		s.found, s.hits, s.elsewhere = nil, nil, nil
 		return
 	}
-	search := agents.SearchQuery{Text: query, Agents: s.sessionAgents(), Limit: sessionsSearched}
+	search := agents.SearchQuery{Text: query, Agents: s.sessionAgents(), Limit: sessionsSearched, Snippets: true}
 	source := m.opts.Source
 	mine := s.extrasSeq
 	s.search.begin()
@@ -501,7 +504,7 @@ func (m *Model) searchElsewhere(query string, mine int) {
 	source, parent := m.opts.Source, m.ctx
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(parent, callTimeout)
-		found, err := source.SearchSessions(ctx, agents.SearchQuery{Text: query, Agents: others, Limit: otherAgentsShown})
+		found, err := source.SearchSessions(ctx, agents.SearchQuery{Text: query, Agents: others, Limit: otherAgentsShown, Snippets: true})
 		cancel()
 		if parent.Err() != nil {
 			return
@@ -537,9 +540,11 @@ func (m *Model) toggleDetail(session agents.RecordedSession) {
 	ref := sessionRef{session.Agent, session.SessionID}
 	if s.detail != nil && *s.detail == ref {
 		s.detail = nil
+		s.command = sessionCommand{seq: s.command.seq + 1}
 		return
 	}
 	s.detail = &ref
+	m.loadResumeCommand(session)
 }
 
 // sessionRequests shows the Usage page's requests of one session over all time, since the
