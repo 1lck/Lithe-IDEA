@@ -373,12 +373,14 @@ func (w *window) splitName(split usageSplit) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.filterProvider")
 	case splitAgent:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAgent")
+	case splitPurpose:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.filterPurpose")
 	}
 	return i18n.Shared(w.lang, "desktop.aiWindow.usage.filterModel")
 }
 
-// groupName is the name of a group of the chart and the list: the model, the provider, both, or
-// the agent, by what the usage is divided by.
+// groupName is the name of a group of the chart and the list: the model, the provider, both, the
+// agent or the purpose, by what the usage is divided by.
 func (w *window) groupName(key agents.GroupKey, split usageSplit) string {
 	model := key.Model
 	if model == "" {
@@ -391,6 +393,8 @@ func (w *window) groupName(key agents.GroupKey, split usageSplit) string {
 	switch split {
 	case splitAgent:
 		return w.agentName(key.Agent)
+	case splitPurpose:
+		return w.purposeName(key.Purpose)
 	case splitProvider:
 		return provider
 	case splitModelProvider:
@@ -400,6 +404,15 @@ func (w *window) groupName(key agents.GroupKey, split usageSplit) string {
 		return model + " · " + provider
 	}
 	return model
+}
+
+// purposeName is a purpose as the agent's plugin names it, or the name of the requests that name
+// none. The plugins' words are not translated: they are the agents' own.
+func (w *window) purposeName(purpose string) string {
+	if purpose == "" {
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.noPurpose")
+	}
+	return purpose
 }
 
 // groupColor is the color of the i-th group of the chart and the list: one of the palette's, and
@@ -641,6 +654,7 @@ func (w *window) trendCard(c ui.C, o *overviewModel, wide bool) {
 				{label: w.splitName(splitModelProvider)},
 				{label: w.splitName(splitProvider)},
 				{label: w.splitName(splitAgent)},
+				{label: w.splitName(splitPurpose)},
 			}
 			if i, ok := w.segmented(c.Part("split"), splits, int(o.split)); ok {
 				c.After(func() { w.model.setSplit(usageSplit(i)) })

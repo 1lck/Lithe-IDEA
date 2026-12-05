@@ -178,6 +178,7 @@ func TestUsageFilterNarrowsEveryReadOfTheOverview(t *testing.T) {
 	}{
 		{"agent", usageFilter{agents: []string{betaKey}}, func(row agents.CallRow) bool { return row.Agent == betaKey }},
 		{"model", usageFilter{models: []string{"test-model-large"}}, func(row agents.CallRow) bool { return row.Call.Model == "test-model-large" }},
+		{"purpose", usageFilter{purposes: []string{"main"}}, func(row agents.CallRow) bool { return row.Call.Purpose == "main" }},
 		{"failed", usageFilter{outcome: outcomeFailed}, func(row agents.CallRow) bool { return row.Failed() }},
 		{"succeeded", usageFilter{outcome: outcomeSucceeded}, func(row agents.CallRow) bool { return !row.Failed() }},
 		{"nothing", usageFilter{providers: []string{"second-provider"}, outcome: outcomeFailed}, func(agents.CallRow) bool { return false }},
@@ -214,6 +215,7 @@ func TestUsageSplitDividesTheGroupsAndTheBars(t *testing.T) {
 		{splitProvider, "provider", 2},
 		{splitModelProvider, "modelProvider", 3},
 		{splitAgent, "agent", 2},
+		{splitPurpose, "purpose", 2},
 	} {
 		before := len(source.overviewReads())
 		m.setSplit(test.split)
@@ -237,7 +239,7 @@ func TestUsageSplitDividesTheGroupsAndTheBars(t *testing.T) {
 			}
 		}
 	}
-	if id := groupID(agents.GroupKey{Provider: "second-provider"}); id != "\x00\x00second-provider" {
+	if id := groupID(agents.GroupKey{Provider: "second-provider"}); id != "\x00\x00second-provider\x00" {
 		t.Fatalf("group id of a provider = %q", id)
 	}
 
@@ -482,13 +484,15 @@ func TestUsageFilterValueHelpers(t *testing.T) {
 	}
 
 	// The menus list what was used most first, and the same amount by name.
-	models, providers := optionNames([]agents.Summary{
-		{Key: agents.GroupKey{Model: "small", Provider: "x"}, Tokens: agents.Tokens{Input: 10}},
-		{Key: agents.GroupKey{Model: "large", Provider: "x"}, Tokens: agents.Tokens{Input: 90}},
+	// A summary split by no purpose counts for the requests that name none.
+	models, providers, purposes := optionNames([]agents.Summary{
+		{Key: agents.GroupKey{Model: "small", Provider: "x"}, Split: &agents.GroupKey{Purpose: "main"}, Tokens: agents.Tokens{Input: 10}},
+		{Key: agents.GroupKey{Model: "large", Provider: "x"}, Split: &agents.GroupKey{Purpose: "compact"}, Tokens: agents.Tokens{Input: 90}},
 		{Key: agents.GroupKey{Model: "other", Provider: "y"}, Tokens: agents.Tokens{Input: 10}},
 	})
-	if !reflect.DeepEqual(models, []string{"large", "other", "small"}) || !reflect.DeepEqual(providers, []string{"x", "y"}) {
-		t.Fatalf("models %v, providers %v", models, providers)
+	if !reflect.DeepEqual(models, []string{"large", "other", "small"}) || !reflect.DeepEqual(providers, []string{"x", "y"}) ||
+		!reflect.DeepEqual(purposes, []string{"compact", "", "main"}) {
+		t.Fatalf("models %v, providers %v, purposes %q", models, providers, purposes)
 	}
 }
 

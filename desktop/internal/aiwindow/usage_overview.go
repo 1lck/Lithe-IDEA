@@ -63,6 +63,8 @@ const (
 	splitModelProvider
 	splitProvider
 	splitAgent
+	// splitPurpose divides it by what the agents' plugins say the requests were for.
+	splitPurpose
 )
 
 // name is how Core names the split, both as a grouping and as a split.
@@ -74,13 +76,15 @@ func (s usageSplit) name() string {
 		return "provider"
 	case splitAgent:
 		return "agent"
+	case splitPurpose:
+		return "purpose"
 	}
 	return "model"
 }
 
 // groupID tells the groups of one split apart: the parts of the key the split names.
 func groupID(key agents.GroupKey) string {
-	return key.Agent + "\x00" + key.Model + "\x00" + key.Provider
+	return key.Agent + "\x00" + key.Model + "\x00" + key.Provider + "\x00" + key.Purpose
 }
 
 // maxGroupColors is how many groups of the chart and the list have a color of their own; the
@@ -473,7 +477,8 @@ func (m *Model) loadOverview() {
 	})
 }
 
-// loadOptions reads the models and the providers the filter's menus offer for the shown period.
+// loadOptions reads the models, the providers and the purposes the filter's menus offer for the
+// shown period, in one read grouped by model and provider and split by purpose.
 // It runs when a menu opens, and again when the period has changed since.
 func (m *Model) loadOptions() {
 	u := &m.usage
@@ -483,7 +488,7 @@ func (m *Model) loadOptions() {
 	if f.loading || (f.loaded && f.since == from && f.until == until && m.now().Sub(f.at) <= usageFreshFor) {
 		return
 	}
-	query := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "modelProvider", UTCOffsetSeconds: utcOffset(now)}
+	query := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "modelProvider", SplitBy: "purpose", UTCOffsetSeconds: utcOffset(now)}
 	source := m.opts.Source
 	f.begin()
 	load(m, &f.seq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
@@ -495,7 +500,7 @@ func (m *Model) loadOptions() {
 			return
 		}
 		f.since, f.until = from, until
-		f.models, f.providers = optionNames(stats.Summaries)
+		f.models, f.providers, f.purposes = optionNames(stats.Summaries)
 	})
 }
 

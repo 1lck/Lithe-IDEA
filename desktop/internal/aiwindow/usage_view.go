@@ -911,6 +911,9 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 		if call.ToolUses != nil {
 			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUses"), count(*call.ToolUses))
 		}
+		if call.Purpose != "" {
+			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.filterPurpose"), call.Purpose)
+		}
 		status := i18n.Shared(w.lang, "desktop.aiWindow.usage.succeeded")
 		switch {
 		case row.Failed():

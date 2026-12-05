@@ -47,6 +47,8 @@ var exportCSVHeader = []string{
 	"startedAt", "agent", "sessionID", "model", "provider", "cwd", "status", "errorCategory",
 	"inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens",
 	"costUSD", "cacheHitRate", "firstTokenMs", "durationMs", "tokensPerSecond", "speedKind",
+	// purpose came after the others, so the columns before it keep their places.
+	"purpose",
 }
 
 // exportName is the file name the save panel suggests: the days of the period.
@@ -252,6 +254,7 @@ func csvRecord(row agents.CallRow) []string {
 		optionalCount(call.Tokens.Input), optionalCount(call.Tokens.Output), optionalCount(call.Tokens.CacheRead),
 		write, optionalCount(call.Tokens.Reasoning),
 		"", "", optionalCount(call.FirstTokenMs), optionalCount(call.DurationMs), "", "",
+		safeCell(call.Purpose),
 	}
 	if row.Cost != nil {
 		record[13] = strconv.FormatFloat(row.Cost.USD, 'f', -1, 64)

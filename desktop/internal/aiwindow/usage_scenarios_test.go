@@ -159,6 +159,28 @@ func usageScenarios() []pageScenario {
 			m.wait()
 			m.setFilter(usageFilter{models: []string{"test-model-small"}, outcome: outcomeSucceeded})
 		}},
+		// The usage divided by what the plugins say the requests were for, and the requests of one
+		// purpose with the detail of one of them, which names its purpose.
+		// The window is tall for "lower-" scenes, so the list under the chart shows its purposes.
+		{id: "lower-usage-by-purpose", page: PageUsage, captured: true, setUp: func(m *Model) {
+			richUsage(m)
+			m.setSplit(splitPurpose)
+		}},
+		{id: "usage-requests-purpose", page: PageUsage, captured: true, setUp: func(m *Model) {
+			richUsage(m)
+			m.showUsageTab(usageRequests)
+			m.wait()
+			m.setFilter(usageFilter{purposes: []string{"subagent"}})
+		}},
+		{id: "usage-request-detail-purpose", page: PageUsage, captured: true, setUp: func(m *Model) {
+			richUsage(m)
+			m.showUsageTab(usageRequests)
+			m.wait()
+			m.setFilter(usageFilter{purposes: []string{"subagent"}})
+			m.wait()
+			row := m.usage.requests.list.Calls[0]
+			m.usage.requests.detail = &row
+		}},
 		{id: "usage-requests-unfiltered", page: PageUsage, captured: true, setUp: func(m *Model) {
 			richUsage(m)
 			m.showUsageTab(usageRequests)

@@ -8381,6 +8381,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.filterPurpose",
+      "description": "Filter, split and request detail name for what an agent's plugin says a request was for, such as the main conversation, a compaction or a subagent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.noPurpose",
+      "description": "Name of the requests whose agent plugin names no purpose",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -9475,7 +9489,9 @@
       "desktop.aiWindow.sessions.export.label.earlierOmitted": "Earlier messages omitted",
       "desktop.aiWindow.sessions.export.label.laterOmitted": "Later messages omitted",
       "desktop.aiWindow.sessions.subagentUntitled": "Untitled subagent",
-      "desktop.aiWindow.sessions.subagentsTruncated": "Only the first 256 subagents are listed."
+      "desktop.aiWindow.sessions.subagentsTruncated": "Only the first 256 subagents are listed.",
+      "desktop.aiWindow.usage.filterPurpose": "Purpose",
+      "desktop.aiWindow.usage.noPurpose": "No purpose"
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -10568,7 +10584,9 @@
       "desktop.aiWindow.sessions.export.label.earlierOmitted": "更早的消息已省略",
       "desktop.aiWindow.sessions.export.label.laterOmitted": "后面的消息已省略",
       "desktop.aiWindow.sessions.subagentUntitled": "未命名子代理",
-      "desktop.aiWindow.sessions.subagentsTruncated": "只列出了前 256 个子代理。"
+      "desktop.aiWindow.sessions.subagentsTruncated": "只列出了前 256 个子代理。",
+      "desktop.aiWindow.usage.filterPurpose": "用途",
+      "desktop.aiWindow.usage.noPurpose": "未标用途"
     }
   }
 }

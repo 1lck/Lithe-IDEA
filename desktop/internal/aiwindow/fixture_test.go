@@ -191,6 +191,15 @@ func testCalls() []agents.CallRow {
 			if i == 1 && n == 0 {
 				row.Call.Cancelled = true
 			}
+			// The plugins say what each request was for: the main conversation, or a subagent the
+			// first session started; the agent of the session without a folder names none.
+			switch {
+			case session.SessionID == "a-4":
+			case i == 0 && n == 2:
+				row.Call.Purpose = "subagent"
+			default:
+				row.Call.Purpose = "main"
+			}
 			if i == 2 && n == 1 {
 				row.Call.ErrorCategory = "rateLimited"
 				row.Call.Tokens.Output = nil

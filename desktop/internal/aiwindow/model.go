@@ -206,7 +206,7 @@ func (m *Model) recordsForgotten() {
 	// The open request, the page and the session it was narrowed to are of the forgotten records, and
 	// so are the names the filter's menus offer.
 	u.requests.detail, u.requests.offset, u.requests.session = nil, 0, nil
-	u.options.models, u.options.providers = nil, nil
+	u.options.models, u.options.providers, u.options.purposes = nil, nil, nil
 	u.options.forget()
 
 	s := &m.sessions

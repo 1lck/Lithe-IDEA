@@ -15,12 +15,13 @@ type CallsQuery struct {
 	UntilMs   int64    `json:"untilMs,omitempty"`
 	Model     string   `json:"model,omitempty"`
 	Failed    *bool    `json:"failed,omitempty"`
-	// Models and Providers keep the calls of those names, the empty name standing for the calls
-	// that name none; Cwds keeps the calls that ran in one of those directories, compared as the
+	// Models, Providers and Purposes keep the calls of those names, the empty name standing for the
+	// calls that name none; Cwds keeps the calls that ran in one of those directories, compared as the
 	// whole path; Search keeps the calls that contain every word of it in their model, provider,
-	// agent, session or directory. Every filter given must hold.
+	// purpose, agent, session or directory. Every filter given must hold.
 	Models    []string `json:"models,omitempty"`
 	Providers []string `json:"providers,omitempty"`
+	Purposes  []string `json:"purposes,omitempty"`
 	Cwds      []string `json:"cwds,omitempty"`
 	Search    string   `json:"search,omitempty"`
 	Offset    int      `json:"offset"`
@@ -89,6 +90,9 @@ type CallRecord struct {
 	DurationMs     *uint64    `json:"durationMs,omitempty"`
 	Compaction     bool       `json:"compaction,omitempty"`
 	RequestID      string     `json:"requestID,omitempty"`
+	// Purpose is what the agent's plugin says the call was for, in its own words; empty when it
+	// names none.
+	Purpose string `json:"purpose,omitempty"`
 	// ErrorCategory is a short category of the failure, such as rateLimited; never the message.
 	ErrorCategory string `json:"errorCategory,omitempty"`
 	// Cancelled says the request stopped before it finished, by the user or the agent; a cancelled
