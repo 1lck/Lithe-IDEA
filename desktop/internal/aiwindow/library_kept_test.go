@@ -28,6 +28,8 @@ func TestLibrarySaveKeepsWhatTheWindowDoesNotEdit(t *testing.T) {
 	library := fieldsOf(t, source.library.Library)
 	library["subagents"] = []any{map[string]any{"name": "reviewer", "description": "Reviews a change", "body": "Review the change.", "fields": map[string]any{"model": "fast"}}}
 	library["environment"] = []any{map[string]any{"name": "SHARED_TOKEN", "valueSet": true}}
+	// Core holds the value a read gives as valueSet, and keeps it while a save gives none.
+	source.environmentFake.library = map[string]string{"SHARED_TOKEN": "kept"}
 	server := library["mcpServers"].([]any)[0].(map[string]any)
 	server["note"] = "Searches the docs"
 	server["environment"] = []any{map[string]any{"name": "DOCS_TOKEN", "valueSet": true}}

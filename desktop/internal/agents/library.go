@@ -19,8 +19,8 @@ type LibraryConfig struct {
 
 // Library is what the user keeps once and turns on for each agent. A save replaces the whole
 // library, and a list or field it leaves out is removed, so the host saves what it read with its own
-// edits: the lists and fields it does not edit (environment) are kept as Core answered them and
-// given back unchanged. Subagents, Commands and Rules may be absent, which is empty.
+// edits: the fields it does not edit are kept as Core answered them and given back unchanged.
+// Subagents, Commands, Rules and Environment may be absent, which is empty.
 type Library struct {
 	MCPServers   []LibraryServer     `json:"mcpServers"`
 	Hooks        []LibraryHook       `json:"hooks"`
@@ -28,6 +28,7 @@ type Library struct {
 	Subagents    []LibraryDocument   `json:"subagents,omitempty"`
 	Commands     []LibraryDocument   `json:"commands,omitempty"`
 	Rules        []LibraryDocument   `json:"rules,omitempty"`
+	Environment  []LibraryVariable   `json:"environment,omitempty"`
 	rest         kept
 }
 
@@ -142,11 +143,12 @@ type ItemDetail struct {
 // LibraryStateDetails are the details of the library's items by agent, keyed like LibraryStates,
 // with an entry only where there is something to say.
 type LibraryStateDetails struct {
-	MCPServers map[string]map[string]ItemDetail `json:"mcpServers"`
-	Hooks      map[string]map[string]ItemDetail `json:"hooks"`
-	Subagents  map[string]map[string]ItemDetail `json:"subagents,omitempty"`
-	Commands   map[string]map[string]ItemDetail `json:"commands,omitempty"`
-	Rules      map[string]map[string]ItemDetail `json:"rules,omitempty"`
+	MCPServers  map[string]map[string]ItemDetail `json:"mcpServers"`
+	Hooks       map[string]map[string]ItemDetail `json:"hooks"`
+	Subagents   map[string]map[string]ItemDetail `json:"subagents,omitempty"`
+	Commands    map[string]map[string]ItemDetail `json:"commands,omitempty"`
+	Rules       map[string]map[string]ItemDetail `json:"rules,omitempty"`
+	Environment map[string]map[string]ItemDetail `json:"environment,omitempty"`
 }
 
 // FoundHook is one hook agents run that the library does not hold, once however many agents run
@@ -198,11 +200,12 @@ type FoundServerCopy struct {
 
 // LibraryFound is what agents hold outside the library, as agentLibrary.read groups it.
 type LibraryFound struct {
-	MCPServers []FoundServer   `json:"mcpServers"`
-	Hooks      []FoundHook     `json:"hooks"`
-	Subagents  []FoundDocument `json:"subagents,omitempty"`
-	Commands   []FoundDocument `json:"commands,omitempty"`
-	Rules      []FoundDocument `json:"rules,omitempty"`
+	MCPServers  []FoundServer   `json:"mcpServers"`
+	Hooks       []FoundHook     `json:"hooks"`
+	Subagents   []FoundDocument `json:"subagents,omitempty"`
+	Commands    []FoundDocument `json:"commands,omitempty"`
+	Rules       []FoundDocument `json:"rules,omitempty"`
+	Environment []FoundVariable `json:"environment,omitempty"`
 }
 
 // Edit is the server as the host edited it: edit's fields, with the switch, the paused agents and
@@ -410,12 +413,13 @@ func (q LibraryQuery) Filtered() bool {
 // LibraryMatches are the keys of the items a filtered read kept: servers by name, hooks by ID, and
 // skills and documents by name.
 type LibraryMatches struct {
-	MCPServers []string `json:"mcpServers"`
-	Hooks      []string `json:"hooks"`
-	Skills     []string `json:"skills"`
-	Subagents  []string `json:"subagents,omitempty"`
-	Commands   []string `json:"commands,omitempty"`
-	Rules      []string `json:"rules,omitempty"`
+	MCPServers  []string `json:"mcpServers"`
+	Hooks       []string `json:"hooks"`
+	Skills      []string `json:"skills"`
+	Subagents   []string `json:"subagents,omitempty"`
+	Commands    []string `json:"commands,omitempty"`
+	Rules       []string `json:"rules,omitempty"`
+	Environment []string `json:"environment,omitempty"`
 }
 
 // LibrarySkill is one skill directory of the library and its state by agent key.
@@ -431,11 +435,12 @@ type LibrarySkill struct {
 // LibraryStates are the states of the library's servers, by name, hooks, by ID, and documents, by
 // name, each by agent key.
 type LibraryStates struct {
-	MCPServers map[string]map[string]string `json:"mcpServers"`
-	Hooks      map[string]map[string]string `json:"hooks"`
-	Subagents  map[string]map[string]string `json:"subagents,omitempty"`
-	Commands   map[string]map[string]string `json:"commands,omitempty"`
-	Rules      map[string]map[string]string `json:"rules,omitempty"`
+	MCPServers  map[string]map[string]string `json:"mcpServers"`
+	Hooks       map[string]map[string]string `json:"hooks"`
+	Subagents   map[string]map[string]string `json:"subagents,omitempty"`
+	Commands    map[string]map[string]string `json:"commands,omitempty"`
+	Rules       map[string]map[string]string `json:"rules,omitempty"`
+	Environment map[string]map[string]string `json:"environment,omitempty"`
 }
 
 // LibraryAgent is one agent that declares configuration. Without MayConfigure the user has not
@@ -467,6 +472,9 @@ type LibraryAgent struct {
 	Subagents *AgentDocuments `json:"subagents,omitempty"`
 	Commands  *AgentDocuments `json:"commands,omitempty"`
 	Rules     *AgentDocuments `json:"rules,omitempty"`
+	// Environment is the environment variables the plugin's read reported, in the file Targets
+	// names for them.
+	Environment []AgentVariable `json:"environment,omitempty"`
 }
 
 // The states of an agent's instruction file compared with the instructions the library gives the
@@ -610,10 +618,11 @@ type ProvidedSkill struct {
 }
 
 // AgentConfigurationFiles says whether the agent declares a file Lithe may change for MCP
-// servers and for hooks.
+// servers, for hooks and for environment variables.
 type AgentConfigurationFiles struct {
-	MCPServers bool `json:"mcpServers"`
-	Hooks      bool `json:"hooks"`
+	MCPServers  bool `json:"mcpServers"`
+	Hooks       bool `json:"hooks"`
+	Environment bool `json:"environment"`
 }
 
 // The origins of an agent's item.

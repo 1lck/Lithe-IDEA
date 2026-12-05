@@ -571,6 +571,7 @@ func (w *window) librarySubItems(c ui.C) {
 		{librarySubagents, icons.BotMessageSquare, len(l.view.Library.Subagents)},
 		{libraryCommands, icons.SquareSlash, len(l.view.Library.Commands)},
 		{libraryRules, icons.ScrollText, len(l.view.Library.Rules)},
+		{libraryEnvironment, icons.Variable, len(l.view.Library.Environment)},
 	}
 	ui.Row(c).FillWidth().Shrink(0).PadSides(2, 0, 6, 16).Children(func() {
 		ui.Row(c).Width(1).FillHeight().Shrink(0).MarginY(3).Background(p.line)

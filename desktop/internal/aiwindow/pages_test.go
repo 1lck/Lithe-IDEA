@@ -410,6 +410,20 @@ func pageScenarios() []pageScenario {
 			m.showLibraryTab(libraryRules)
 			m.openDocument(agents.CategoryRules, "go-style")
 		}},
+		{id: "library-environment", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryEnvironment) }},
+		{id: "library-environment-found", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryEnvironment)
+			m.library.foundOpen[libraryEnvironment] = true
+			m.library.foundDetail[foundDetailKey(libraryEnvironment, "GITHUB_TOKEN")] = true
+		}},
+		{id: "library-variable-dialog", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryEnvironment)
+			m.openVariable("API_TOKEN")
+		}},
+		{id: "library-variable-new", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryEnvironment)
+			m.openVariable("")
+		}},
 		{id: "library-instructions-leave", page: PageLibrary, setUp: func(m *Model) {
 			m.library.draft.sets[0].Text = "Changed"
 			m.closeAsked(func() {})

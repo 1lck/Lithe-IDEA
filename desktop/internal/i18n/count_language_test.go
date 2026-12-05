@@ -319,6 +319,11 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.aiWindow.library.found.rules":                      true,
 		"desktop.aiWindow.library.subagents.toolsCount":             true,
 		"desktop.aiWindow.library.rules.pathsCount":                 true,
+
+		// Environment variables: a singular key for one selected variable and one found variable
+		// (library_batch.go, library_found_view.go).
+		"desktop.aiWindow.library.environment.confirmRemoveManyTitle": true,
+		"desktop.aiWindow.library.found.environment":                  true,
 	}
 
 	parenthesizedPlural := regexp.MustCompile(`[A-Za-z]\(s\)`)

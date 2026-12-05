@@ -7891,6 +7891,300 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.variableConflict",
+      "description": "Variable row: the agent holds the variable with another value, which a click replaces",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.variableNoTarget",
+      "description": "Variable row: the agent's plugin names no file for variables",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.variableUnsupported",
+      "description": "Variable row: the agent cannot take the variable",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.chip.variableValueMissing",
+      "description": "Variable row: the library has no value to put into the agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.environment",
+      "description": "Library: tab and sidebar item of environment variables",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.add",
+      "description": "Environment tab: button that adds a variable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.addTitle",
+      "description": "Variable dialog: title when adding",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.confirmRemoveFromAgentText",
+      "description": "Found variables: what removing the agent's own variable does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.confirmRemoveManyTitle",
+      "description": "Environment tab: asks before the selected variables leave the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.confirmRemoveOneTitle",
+      "description": "Environment tab: asks before the one selected variable leaves the library",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.confirmRemoveTitle",
+      "description": "Environment tab: asks before a variable leaves the library",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.confirmReplaceText",
+      "description": "Variable row: what replacing the agent's value does",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.confirmReplaceTitle",
+      "description": "Variable row: asks before the library's value replaces the agent's",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.editTitle",
+      "description": "Variable dialog: title when editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.emptyText",
+      "description": "Environment tab: what to do when the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.emptyTitle",
+      "description": "Environment tab: the library holds none",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.importValueMissingTip",
+      "description": "Found variables: the copy an import takes has no value the plugin reported",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.intro",
+      "description": "Environment tab: what library variables are",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.name",
+      "description": "Variable dialog: label of the name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.nameHelp",
+      "description": "Variable dialog: what a name may hold",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.namePlaceholder",
+      "description": "Variable dialog: example name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.nameTakenTip",
+      "description": "Found variables: tooltip of a variable whose name the library holds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.note",
+      "description": "Variable dialog: label of the user's note",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.notePlaceholder",
+      "description": "Variable dialog: what the note is for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.problem.full",
+      "description": "Variable dialog: the library holds as many variables as it can",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.problem.name",
+      "description": "Variable dialog: the name is not one a variable may have",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.problem.nameTaken",
+      "description": "Variable dialog: another variable has the name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.problem.note",
+      "description": "Variable dialog: the note is too long",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.problem.value",
+      "description": "Variable dialog: the value is too long or holds NUL",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.problem.valueRequired",
+      "description": "Variable dialog: a new variable needs a value",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.value",
+      "description": "Variable dialog: label of the value",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.valueHelp",
+      "description": "Variable dialog: where the value is kept and who gets it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.valueMissing",
+      "description": "Environment tab: tag of a variable without a value",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.valueMissingTip",
+      "description": "Environment tab: tooltip of a variable without a value",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.valueUnreported",
+      "description": "Found variables: tag of a copy whose value the plugin did not report",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.environment.valueUnreportedTip",
+      "description": "Found variables: tooltip of a copy whose value the plugin did not report",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.found.environment",
+      "description": "Environment tab: banner of the variables agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.found.environmentOne",
+      "description": "Environment tab: banner of the one variable agents hold that the library does not",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -8559,7 +8853,7 @@
       "desktop.aiWindow.library.problem.pastedRows": "A checked server's name breaks the rules for names or is taken. Rename it or uncheck it.",
       "desktop.aiWindow.error.transportUnsupported": "The agent doesn't connect to MCP servers this way.",
       "desktop.aiWindow.error.fieldUnsupported": "The agent doesn't keep a field this item needs, such as a server's environment variables or headers, or a subagent's tools or a rule's paths.",
-      "desktop.aiWindow.error.valueMissing": "A variable or header of the server has no value. Edit the server to give it.",
+      "desktop.aiWindow.error.valueMissing": "An environment variable or header has no value. Edit it in the library to give it one.",
       "desktop.aiWindow.error.serverOff": "The server is off, and this agent can't keep a server switched off.",
       "desktop.aiWindow.error.serverExists": "The library already has a server with this name.",
       "desktop.aiWindow.error.libraryFull": "The library is full: it holds at most 256 items of each kind.",
@@ -8919,7 +9213,45 @@
       "desktop.aiWindow.error.providers.invalidProbe": "A field of the provider breaks a rule, so no request was sent.",
       "desktop.aiWindow.error.providers.noEndpoint": "This provider has no endpoint to reach.",
       "desktop.aiWindow.error.providers.probeFailed": "The plugin could not make the check.",
-      "desktop.aiWindow.error.providers.invalidProbeAnswer": "The plugin's answer to the check breaks a rule."
+      "desktop.aiWindow.error.providers.invalidProbeAnswer": "The plugin's answer to the check breaks a rule.",
+      "desktop.aiWindow.library.chip.variableConflict": "{agent} has this variable with another value. Click to replace it.",
+      "desktop.aiWindow.library.chip.variableNoTarget": "{agent} has no file for environment variables.",
+      "desktop.aiWindow.library.chip.variableUnsupported": "{agent} can't take this variable.",
+      "desktop.aiWindow.library.chip.variableValueMissing": "The library has no value for this variable to put in {agent}.",
+      "desktop.aiWindow.library.environment": "Environment",
+      "desktop.aiWindow.library.environment.add": "New Variable",
+      "desktop.aiWindow.library.environment.addTitle": "New Environment Variable",
+      "desktop.aiWindow.library.environment.confirmRemoveFromAgentText": "Lithe backs up the agent's file that holds it, then removes the variable from it. The library doesn't change.",
+      "desktop.aiWindow.library.environment.confirmRemoveManyTitle": "Remove {count} variables from the library?",
+      "desktop.aiWindow.library.environment.confirmRemoveOneTitle": "Remove this variable from the library?",
+      "desktop.aiWindow.library.environment.confirmRemoveTitle": "Remove the variable “{name}”?",
+      "desktop.aiWindow.library.environment.confirmReplaceText": "{agent} has this variable with another value. Lithe backs up the file, then writes the library's value into it.",
+      "desktop.aiWindow.library.environment.confirmReplaceTitle": "Replace “{name}” in {agent}?",
+      "desktop.aiWindow.library.environment.editTitle": "Edit Environment Variable",
+      "desktop.aiWindow.library.environment.emptyText": "Keep a variable once, such as a token several agents need, and turn it on for each of them.",
+      "desktop.aiWindow.library.environment.emptyTitle": "No environment variables in the library",
+      "desktop.aiWindow.library.environment.importValueMissingTip": "The copy Lithe brings in has no value the agent's plugin reported. Give it one in the library before turning it on.",
+      "desktop.aiWindow.library.environment.intro": "An environment variable is a value an agent's CLI hands to the processes it starts, such as an API token. Keep it here once, then turn it on for each agent; Lithe writes it into the file the agent's plugin names for variables. Values stay in the library on this computer and are never shown again.",
+      "desktop.aiWindow.library.environment.name": "Name",
+      "desktop.aiWindow.library.environment.nameHelp": "Letters, digits and _, not starting with a digit, up to 128.",
+      "desktop.aiWindow.library.environment.namePlaceholder": "API_TOKEN",
+      "desktop.aiWindow.library.environment.nameTakenTip": "The library has a variable with this name. Turn it on for this agent to replace the agent's value.",
+      "desktop.aiWindow.library.environment.note": "Note",
+      "desktop.aiWindow.library.environment.notePlaceholder": "What the variable is for (optional; never written into an agent)",
+      "desktop.aiWindow.library.environment.problem.full": "The library holds at most 256 variables.",
+      "desktop.aiWindow.library.environment.problem.name": "Use 1–128 letters, digits and _, not starting with a digit.",
+      "desktop.aiWindow.library.environment.problem.nameTaken": "The library already has a variable with this name.",
+      "desktop.aiWindow.library.environment.problem.note": "The note holds at most 1,024 characters.",
+      "desktop.aiWindow.library.environment.problem.value": "The value holds at most 32 KB and no NUL characters.",
+      "desktop.aiWindow.library.environment.problem.valueRequired": "Give the variable a value.",
+      "desktop.aiWindow.library.environment.value": "Value",
+      "desktop.aiWindow.library.environment.valueHelp": "Lithe keeps the value only in the library on this computer and never shows it again. Only the agents you turn the variable on for get it.",
+      "desktop.aiWindow.library.environment.valueMissing": "No value",
+      "desktop.aiWindow.library.environment.valueMissingTip": "The library has no value for this variable, so no agent can take it. Edit it to give one.",
+      "desktop.aiWindow.library.environment.valueUnreported": "Value not read",
+      "desktop.aiWindow.library.environment.valueUnreportedTip": "The agent's plugin doesn't report this value, so Lithe can't tell whether it matches another copy or bring it in with its value.",
+      "desktop.aiWindow.library.found.environment": "{count} variables found only in agents",
+      "desktop.aiWindow.library.found.environmentOne": "1 variable found only in agents"
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -9586,7 +9918,7 @@
       "desktop.aiWindow.library.problem.pastedRows": "勾选的服务器里有名称不合规或已被使用的，改名或取消勾选。",
       "desktop.aiWindow.error.transportUnsupported": "这个 Agent 不支持这种连接方式的 MCP 服务器。",
       "desktop.aiWindow.error.fieldUnsupported": "这个 Agent 不保存这一项需要的字段，例如服务器的环境变量或请求头、子代理的工具或规则的路径。",
-      "desktop.aiWindow.error.valueMissing": "服务器有环境变量或请求头没有值，请编辑服务器补上。",
+      "desktop.aiWindow.error.valueMissing": "有环境变量或请求头没有值，请在资源库中编辑并补上。",
       "desktop.aiWindow.error.serverOff": "服务器已关闭，这个 Agent 不能保留关闭状态的服务器。",
       "desktop.aiWindow.error.serverExists": "资源库里已有同名服务器。",
       "desktop.aiWindow.error.libraryFull": "资源库已满：每类最多 256 项。",
@@ -9946,7 +10278,45 @@
       "desktop.aiWindow.error.providers.invalidProbe": "供应商的某一项不符合规则，没有发出请求。",
       "desktop.aiWindow.error.providers.noEndpoint": "这个供应商没有地址，无法检查。",
       "desktop.aiWindow.error.providers.probeFailed": "插件没能完成这次检查。",
-      "desktop.aiWindow.error.providers.invalidProbeAnswer": "插件返回的检查结果不符合规则。"
+      "desktop.aiWindow.error.providers.invalidProbeAnswer": "插件返回的检查结果不符合规则。",
+      "desktop.aiWindow.library.chip.variableConflict": "{agent} 中的这个变量是另一个值，点击替换。",
+      "desktop.aiWindow.library.chip.variableNoTarget": "{agent} 没有存放环境变量的文件。",
+      "desktop.aiWindow.library.chip.variableUnsupported": "{agent} 不能使用这个变量。",
+      "desktop.aiWindow.library.chip.variableValueMissing": "资源库没有这个变量的值，无法写入 {agent}。",
+      "desktop.aiWindow.library.environment": "环境变量",
+      "desktop.aiWindow.library.environment.add": "新建变量",
+      "desktop.aiWindow.library.environment.addTitle": "新建环境变量",
+      "desktop.aiWindow.library.environment.confirmRemoveFromAgentText": "Lithe 会先备份 Agent 中保存它的文件，再从中移除这个变量。资源库不受影响。",
+      "desktop.aiWindow.library.environment.confirmRemoveManyTitle": "从资源库移除 {count} 个变量？",
+      "desktop.aiWindow.library.environment.confirmRemoveOneTitle": "从资源库移除这个变量？",
+      "desktop.aiWindow.library.environment.confirmRemoveTitle": "移除变量“{name}”？",
+      "desktop.aiWindow.library.environment.confirmReplaceText": "{agent} 中的这个变量是另一个值。Lithe 会先备份文件，再写入资源库中的值。",
+      "desktop.aiWindow.library.environment.confirmReplaceTitle": "替换 {agent} 中的“{name}”？",
+      "desktop.aiWindow.library.environment.editTitle": "编辑环境变量",
+      "desktop.aiWindow.library.environment.emptyText": "保存一个变量（例如多个 Agent 都要用的令牌），再分别为它们启用。",
+      "desktop.aiWindow.library.environment.emptyTitle": "资源库中还没有环境变量",
+      "desktop.aiWindow.library.environment.importValueMissingTip": "要加入的那份没有插件报告的值，启用前请先在资源库中填写。",
+      "desktop.aiWindow.library.environment.intro": "环境变量是 Agent 的 CLI 传给它所启动进程的值，例如 API 令牌。在这里保存一份，再为每个 Agent 启用；Lithe 会把它写进插件指定的配置文件。值只保存在本机的资源库中，保存后不再显示。",
+      "desktop.aiWindow.library.environment.name": "名称",
+      "desktop.aiWindow.library.environment.nameHelp": "字母、数字和 _，不能以数字开头，最多 128 个。",
+      "desktop.aiWindow.library.environment.namePlaceholder": "API_TOKEN",
+      "desktop.aiWindow.library.environment.nameTakenTip": "资源库里已有同名变量。为这个 Agent 启用它即可替换 Agent 中的值。",
+      "desktop.aiWindow.library.environment.note": "备注",
+      "desktop.aiWindow.library.environment.notePlaceholder": "变量的用途（可选，不会写入 Agent）",
+      "desktop.aiWindow.library.environment.problem.full": "资源库最多保存 256 个变量。",
+      "desktop.aiWindow.library.environment.problem.name": "请使用 1–128 个字母、数字和 _，且不以数字开头。",
+      "desktop.aiWindow.library.environment.problem.nameTaken": "资源库里已有同名变量。",
+      "desktop.aiWindow.library.environment.problem.note": "备注最多 1,024 个字符。",
+      "desktop.aiWindow.library.environment.problem.value": "值最多 32 KB，且不能包含 NUL 字符。",
+      "desktop.aiWindow.library.environment.problem.valueRequired": "请填写变量的值。",
+      "desktop.aiWindow.library.environment.value": "值",
+      "desktop.aiWindow.library.environment.valueHelp": "值只保存在本机的资源库里，保存后不再显示，只会写入你为它启用的 Agent。",
+      "desktop.aiWindow.library.environment.valueMissing": "缺少值",
+      "desktop.aiWindow.library.environment.valueMissingTip": "资源库没有这个变量的值，所以不能为 Agent 启用。请编辑它并填写值。",
+      "desktop.aiWindow.library.environment.valueUnreported": "未读出值",
+      "desktop.aiWindow.library.environment.valueUnreportedTip": "Agent 的插件没有报告这个值，所以 Lithe 无法判断它与其他副本是否相同，也不能连同值一起加入资源库。",
+      "desktop.aiWindow.library.found.environment": "Agent 中有 {count} 个资源库没有的变量",
+      "desktop.aiWindow.library.found.environmentOne": "Agent 中有 1 个资源库没有的变量"
     }
   }
 }

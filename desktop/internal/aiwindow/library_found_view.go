@@ -40,6 +40,9 @@ func (w *window) foundBanner(c ui.C, tab libraryTab, names []string, rows func()
 	case libraryRules:
 		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.rulesOne"),
 			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.rules", map[string]string{"count": strconv.Itoa(n)}))
+	case libraryEnvironment:
+		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.environmentOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.environment", map[string]string{"count": strconv.Itoa(n)}))
 	default:
 		title = plural(n, i18n.Shared(w.lang, "desktop.aiWindow.library.found.serversOne"),
 			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.found.servers", map[string]string{"count": strconv.Itoa(n)}))
