@@ -79,34 +79,94 @@ func (w *window) sessionsPage(c ui.C) {
 					i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyText"), nil)
 			}
 		case len(s.folders) > 0:
-			shown := s.shownFolders()
-			w.card(c).Children(func() {
-				// The folders come from the plugins' records: a folder reported twice is a second
-				// row, not two rows of one name.
-				var keys rowkey.Keys
-				for i, folder := range shown {
-					ui.Column(c.Key(keys.Next(folder.cwd))).FillWidth().Children(func() {
-						if i > 0 {
-							w.rule(c)
-						}
-						w.folder(c, folder, true, layout)
-					})
-				}
-				if rest := len(s.folders) - len(shown); rest > 0 {
-					w.rule(c)
-					ui.Row(c.Part("more")).FillWidth().Height(36).PadLeft(12).Items(ui.Center).Children(func() {
-						label := i18n.SharedFormat(w.lang, "desktop.aiWindow.sessions.showMoreFolders", map[string]string{"count": count(uint64(min(rest, foldersPage)))})
-						if rest == 1 {
-							label = i18n.Shared(w.lang, "desktop.aiWindow.sessions.showMoreFoldersOne")
-						}
-						if w.textButton(c.Part("button"), label, icons.ChevronDown, buttonGhost, false) {
-							c.After(w.model.showMoreFolders)
-						}
-					})
-				}
-			})
+			if len(s.projects) > 0 {
+				w.card(c).Children(func() {
+					w.folderRows(c, s.shownFolders(), len(s.projects), w.model.showMoreFolders, layout)
+				})
+			}
+			if len(s.others) > 0 {
+				w.otherFolders(c.Part("others"), layout)
+			}
 		}
 	})
+}
+
+// folderRows are the rows of shown, the first of total folders, and the button that shows more of
+// them, which calls more.
+func (w *window) folderRows(c ui.C, shown []folderRow, total int, more func(), layout sessionLayout) {
+	// The folders come from the plugins' records: a folder reported twice is a second row, not two
+	// rows of one name.
+	var keys rowkey.Keys
+	for i, folder := range shown {
+		ui.Column(c.Key(keys.Next(folder.cwd))).FillWidth().Children(func() {
+			if i > 0 {
+				w.rule(c)
+			}
+			w.folder(c, folder, true, layout)
+		})
+	}
+	if rest := total - len(shown); rest > 0 {
+		w.rule(c)
+		ui.Row(c.Part("more")).FillWidth().Height(36).PadLeft(12).Items(ui.Center).Children(func() {
+			label := i18n.SharedFormat(w.lang, "desktop.aiWindow.sessions.showMoreFolders", map[string]string{"count": count(uint64(min(rest, foldersPage)))})
+			if rest == 1 {
+				label = i18n.Shared(w.lang, "desktop.aiWindow.sessions.showMoreFoldersOne")
+			}
+			if w.textButton(c.Part("button"), label, icons.ChevronDown, buttonGhost, false) {
+				c.After(more)
+			}
+		})
+	}
+}
+
+// otherFolders is the card of the folders that are not projects, under the projects: the roots,
+// temporary and hidden folders Core tells by their paths, where an agent ran for a moment or a tool
+// ran it. Its head folds and unfolds them, folded until the user opens it, and each row says which
+// kind of folder it is.
+func (w *window) otherFolders(c ui.C, layout sessionLayout) {
+	p := &w.pal
+	s := &w.model.sessions
+	title := i18n.Shared(w.lang, "desktop.aiWindow.sessions.otherFolders")
+	w.card(c).Children(func() {
+		ui.Row(c.Part("head")).FillWidth().Height(36).Shrink(0).Items(ui.Center).PadRight(8).Children(func() {
+			fold := ui.ButtonBase(c.Part("fold"), title).Grow(1).Shrink(1).MinWidth(0).FillHeight().PadX(12).Gap(8).Items(ui.Center).
+				Justify(ui.Start).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
+			fold.Children(func() {
+				chevron := icons.ChevronRight
+				if s.othersOpen {
+					chevron = icons.ChevronDown
+				}
+				ui.Icon(c, chevron).Size(13, 13).Color(p.faint).Shrink(0)
+				ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg2).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(c, count(uint64(len(s.others)))).FontSize(11.5).Color(p.faint).Shrink(0)
+			})
+			if fold.Clicked() {
+				c.After(w.model.toggleOthers)
+			}
+			w.infoButton(c.Part("tip"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.otherFoldersTip"))
+		})
+		if !s.othersOpen {
+			return
+		}
+		w.rule(c)
+		ui.Column(c.Part("rows")).FillWidth().Children(func() {
+			w.folderRows(c, s.shownOthers(), len(s.others), w.model.showMoreOthers, layout)
+		})
+	})
+}
+
+// folderCategoryName is the tag of a folder Core puts in category: "" for a project, and for a
+// category this window does not know, whose folder still goes with the other folders.
+func (w *window) folderCategoryName(category string) string {
+	switch category {
+	case agents.FolderRoot:
+		return i18n.Shared(w.lang, "desktop.aiWindow.folderCategory.root")
+	case agents.FolderTemporary:
+		return i18n.Shared(w.lang, "desktop.aiWindow.folderCategory.temporary")
+	case agents.FolderHidden:
+		return i18n.Shared(w.lang, "desktop.aiWindow.folderCategory.hidden")
+	}
+	return ""
 }
 
 // sessionsHead is the row over the list: the agents with their session counts, and the search.
@@ -202,7 +262,7 @@ func (w *window) foundSessions(c ui.C, layout sessionLayout) {
 		}
 		w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.results"), note, nil)
 		w.card(c).Children(func() {
-			for i, folder := range foundFolders(s.found) {
+			for i, folder := range foundFolders(s.found, s.folderCategory) {
 				ui.Column(c.Key(folder.cwd)).FillWidth().Children(func() {
 					if i > 0 {
 						w.rule(c)
@@ -317,7 +377,12 @@ func (w *window) folder(c ui.C, folder folderRow, foldable bool, layout sessionL
 			ui.Icon(c, chevron).Size(13, 13).Color(p.faint).Shrink(0)
 			ui.Icon(c, icons.Folder).Size(15, 15).Color(p.muted).Shrink(0)
 			ui.Column(c).Width(260).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis()
+				ui.Row(c.Part("name")).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+					if tag := w.folderCategoryName(folder.category); tag != "" {
+						w.tag(c.Part("category"), tag, tagFaint)
+					}
+				})
 				if folder.cwd != "" && layout.inline {
 					ui.Text(c, w.homePath(folder.cwd)).FontSize(11.5).Color(p.faint).Ellipsis()
 				}

@@ -8185,6 +8185,41 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.otherFolders",
+      "description": "Sessions page: title of the folded card of folders that are not projects (disk roots, temporary and hidden folders)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.sessions.otherFoldersTip",
+      "description": "Sessions page: help of the other folders card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.folderCategory.root",
+      "description": "Tag of a folder that is the root of a disk or share",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.folderCategory.temporary",
+      "description": "Tag of a folder inside a temporary folder",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.folderCategory.hidden",
+      "description": "Tag of a folder whose first part below the home starts with a dot",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -9251,7 +9286,12 @@
       "desktop.aiWindow.library.environment.valueUnreported": "Value not read",
       "desktop.aiWindow.library.environment.valueUnreportedTip": "The agent's plugin doesn't report this value, so Lithe can't tell whether it matches another copy or bring it in with its value.",
       "desktop.aiWindow.library.found.environment": "{count} variables found only in agents",
-      "desktop.aiWindow.library.found.environmentOne": "1 variable found only in agents"
+      "desktop.aiWindow.library.found.environmentOne": "1 variable found only in agents",
+      "desktop.aiWindow.sessions.otherFolders": "Other folders",
+      "desktop.aiWindow.sessions.otherFoldersTip": "Sessions that ran at the root of a disk, in a temporary folder or in a hidden folder of your home (such as a worktree under ~/.codex/worktrees) are kept here, folded, so the projects stay on top. Lithe tells them by their paths alone.",
+      "desktop.aiWindow.folderCategory.root": "Root",
+      "desktop.aiWindow.folderCategory.temporary": "Temporary",
+      "desktop.aiWindow.folderCategory.hidden": "Hidden"
     },
     "zh-CN": {
       "desktop.aiWindow.agents": "Agent",
@@ -10316,7 +10356,12 @@
       "desktop.aiWindow.library.environment.valueUnreported": "未读出值",
       "desktop.aiWindow.library.environment.valueUnreportedTip": "Agent 的插件没有报告这个值，所以 Lithe 无法判断它与其他副本是否相同，也不能连同值一起加入资源库。",
       "desktop.aiWindow.library.found.environment": "Agent 中有 {count} 个资源库没有的变量",
-      "desktop.aiWindow.library.found.environmentOne": "Agent 中有 1 个资源库没有的变量"
+      "desktop.aiWindow.library.found.environmentOne": "Agent 中有 1 个资源库没有的变量",
+      "desktop.aiWindow.sessions.otherFolders": "其他文件夹",
+      "desktop.aiWindow.sessions.otherFoldersTip": "在磁盘根目录、临时目录或主目录下的隐藏目录（比如 ~/.codex/worktrees 里的工作树）中运行的会话收在这里，默认折叠，项目留在上面。Lithe 只按路径判断。",
+      "desktop.aiWindow.folderCategory.root": "根目录",
+      "desktop.aiWindow.folderCategory.temporary": "临时目录",
+      "desktop.aiWindow.folderCategory.hidden": "隐藏目录"
     }
   }
 }

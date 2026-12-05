@@ -324,7 +324,7 @@ func TestSessionsSearchShowsTheSessionsFoundByFolder(t *testing.T) {
 	if len(m.sessions.found) != 3 || m.sessions.found[0].SessionID != "b-1" {
 		t.Fatalf("found = %+v", m.sessions.found)
 	}
-	rows := foundFolders(m.sessions.found)
+	rows := foundFolders(m.sessions.found, m.sessions.folderCategory)
 	if len(rows) != 2 || rows[0].cwd != testHome+"/work/beacon" || rows[0].count != 2 || rows[0].latest != "Draft the release notes" || rows[1].count != 1 {
 		t.Fatalf("found folders = %+v", rows)
 	}

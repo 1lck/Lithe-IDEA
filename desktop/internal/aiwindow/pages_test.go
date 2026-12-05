@@ -49,6 +49,14 @@ func pageScenarios() []pageScenario {
 			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
 		}},
 		{id: "sessions-agent", page: PageSessions, setUp: func(m *Model) { m.showAgent(alphaKey) }},
+		// The latest sessions ran in a worktree under a hidden folder, in temporary folders and at the
+		// root: they go under the projects, folded, and unfolded each says which kind of folder it is.
+		{id: "sessions-other-folders", page: PageSessions, captured: true, setUp: withOtherFolders},
+		{id: "sessions-other-folders-open", page: PageSessions, captured: true, setUp: func(m *Model) {
+			withOtherFolders(m)
+			m.toggleOthers()
+			m.toggleFolder("/tmp/scratch-41")
+		}},
 		// A search of Alpha: its own sessions, and under them the sessions of Beta that hold the
 		// words too.
 		{id: "sessions-search", page: PageSessions, captured: true, setUp: func(m *Model) {
