@@ -140,6 +140,12 @@ func pageScenarios() []pageScenario {
 			withProbingProviders(m)
 			m.openProvider(alphaKey, "")
 		}},
+		// A plugin that lists only the protocols its CLI speaks: one list, no lone heading.
+		{id: "providers-presets-protocols", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			withProtocolPresets(m)
+			m.openProvider(alphaKey, "")
+		}},
 		// The preset filled the fields in; its optional header waits for a value, and the list of
 		// models the user asked for came back.
 		{id: "providers-preset-form", page: PageProviders, captured: true, setUp: func(m *Model) {

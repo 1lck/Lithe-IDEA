@@ -108,3 +108,23 @@ func withProbingProviders(m *Model) {
 	m.refresh()
 	m.wait()
 }
+
+// protocolPresets are the presets a plugin lists when it offers only the protocols its CLI speaks:
+// no kind, no address and no key.
+var protocolPresets = []agents.ProviderPreset{
+	{ID: "openai-completions", Name: "OpenAI Chat Completions", Protocol: "openai-completions"},
+	{ID: "openai-responses", Name: "OpenAI Responses", Protocol: "openai-responses"},
+	{ID: "anthropic-messages", Name: "Anthropic Messages", Protocol: "anthropic-messages"},
+	{ID: "google-generative-ai", Name: "Google Gemini", Protocol: "google-generative-ai"},
+}
+
+// withProtocolPresets gives Alpha the probing providers with only protocol presets.
+func withProtocolPresets(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	probingProviders(source)
+	source.mu.Lock()
+	source.providers.Agents[0].Presets = protocolPresets
+	source.mu.Unlock()
+	m.refresh()
+	m.wait()
+}
