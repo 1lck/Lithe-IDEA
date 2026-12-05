@@ -594,6 +594,37 @@
         "window": "string",
         "share": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.usage.messages",
+      "description": "Overview card: how many messages the sessions hold over the period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesSub",
+      "description": "Second line of the messages card: what counts as a message",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesOne",
+      "description": "A day's message count in the activity calendar's tooltip, when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesCount",
+      "description": "A day's message count in the activity calendar's tooltip",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
     }
   ],
   "locales": {
@@ -629,7 +660,7 @@
       "desktop.aiWindow.usage.heatMonth9": "Sep",
       "desktop.aiWindow.usage.heatMore": "More",
       "desktop.aiWindow.usage.heatNote": "Tokens a day over the last 53 weeks",
-      "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own.",
+      "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own. The tooltip also gives the day's messages, unless the page is narrowed by model, provider, outcome, folder or search: a message is not a request, so those filters do not apply to it.",
       "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} tokens · {requests}",
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · No requests",
@@ -675,7 +706,11 @@
       "desktop.aiWindow.usage.contextPeakShare": "Peak {tokens} · {share} of {window}",
       "desktop.aiWindow.usage.contextLatest": "Latest {count} requests",
       "desktop.aiWindow.usage.detailContext": "Context",
-      "desktop.aiWindow.usage.contextOfWindow": "{tokens} of {window} ({share})"
+      "desktop.aiWindow.usage.contextOfWindow": "{tokens} of {window} ({share})",
+      "desktop.aiWindow.usage.messages": "Messages",
+      "desktop.aiWindow.usage.messagesSub": "Your prompts and the agents' replies",
+      "desktop.aiWindow.usage.messagesOne": "1 message",
+      "desktop.aiWindow.usage.messagesCount": "{count} messages"
     },
     "zh-CN": {
       "desktop.aiWindow.usage.barHint": "点击柱子可把本页限定到该时段，再点一次恢复。",
@@ -709,7 +744,7 @@
       "desktop.aiWindow.usage.heatMonth9": "9月",
       "desktop.aiWindow.usage.heatMore": "多",
       "desktop.aiWindow.usage.heatNote": "近 53 周每天的 Token 用量",
-      "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。",
+      "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。页面没有按模型、供应商、结果、目录或搜索筛选时，悬停提示还会显示这一天的消息数；消息不属于某个请求，这些筛选对它不起作用。",
       "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} Token · {requests}",
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 Token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · 没有请求",
@@ -755,7 +790,11 @@
       "desktop.aiWindow.usage.contextPeakShare": "最高 {tokens}，占窗口 {window} 的 {share}",
       "desktop.aiWindow.usage.contextLatest": "最近 {count} 次请求",
       "desktop.aiWindow.usage.detailContext": "上下文占用",
-      "desktop.aiWindow.usage.contextOfWindow": "{tokens} / {window}（{share}）"
+      "desktop.aiWindow.usage.contextOfWindow": "{tokens} / {window}（{share}）",
+      "desktop.aiWindow.usage.messages": "消息",
+      "desktop.aiWindow.usage.messagesSub": "你的提示和 Agent 的回复",
+      "desktop.aiWindow.usage.messagesOne": "1 条消息",
+      "desktop.aiWindow.usage.messagesCount": "{count} 条消息"
     }
   }
 }

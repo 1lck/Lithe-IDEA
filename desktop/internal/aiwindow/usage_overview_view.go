@@ -187,8 +187,18 @@ func (w *window) cacheCard(o *overviewModel) statCard {
 	return card
 }
 
-// statCardColumns is how many cards a row of the cards over the chart holds.
+// statCardColumns is the most cards a row of the cards over the chart holds.
 const statCardColumns = 4
+
+// statColumns is how many cards each row holds: as few rows as statCardColumns allows, with the
+// cards spread evenly over them, so nine cards make three rows of three rather than leave one alone.
+func statColumns(cards int) int {
+	if cards <= statCardColumns {
+		return statCardColumns
+	}
+	rows := (cards + statCardColumns - 1) / statCardColumns
+	return (cards + rows - 1) / rows
+}
 
 // tokensCard is the card of the tokens, counted as the page counts them: with the cache's, or
 // without, then the input is the part of the prompt that was not cached.
@@ -299,9 +309,16 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 			sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUsesSub"),
 		})
 	}
+	if o.messagesOK {
+		cards = append(cards, statCard{
+			label: i18n.Shared(w.lang, "desktop.aiWindow.usage.messages"), value: count(o.messages),
+			sub: i18n.Shared(w.lang, "desktop.aiWindow.usage.messagesSub"),
+		})
+	}
+	columns := statColumns(len(cards))
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		for start := 0; start < len(cards); start += statCardColumns {
-			row := cards[start:min(start+statCardColumns, len(cards))]
+		for start := 0; start < len(cards); start += columns {
+			row := cards[start:min(start+columns, len(cards))]
 			ui.Row(c.KeyInt(start)).FillWidth().Gap(8).Children(func() {
 				for i, card := range row {
 					ui.Column(c.KeyInt(start+i)).Grow(1).Basis(0).MinWidth(0).PadSides(11, 13, 11, 13).Gap(3).
@@ -322,7 +339,7 @@ func (w *window) statCards(c ui.C, o *overviewModel) {
 					})
 				}
 				// A row that is not full keeps the width of its cards.
-				for i := len(row); i < statCardColumns; i++ {
+				for i := len(row); i < columns; i++ {
 					ui.Row(c.KeyInt(start + i)).Grow(1).Basis(0).MinWidth(0)
 				}
 			})

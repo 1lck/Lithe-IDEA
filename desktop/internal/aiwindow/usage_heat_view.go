@@ -54,24 +54,41 @@ func (v *heatView) build(w *window, h *heatModel, now time.Time, excludeCache bo
 	v.tips = v.tips[:0]
 	for _, week := range v.weeks {
 		for _, cell := range week.cells {
-			date := cell.key
-			if cell.day.calls == 0 {
-				v.tips = append(v.tips, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.heatTipNone", map[string]string{"date": date}))
-				continue
-			}
-			tokens := cell.day.value(excludeCache)
-			if tokens == 1 {
-				v.tips = append(v.tips, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.heatTipDayOne", map[string]string{
-					"date": date, "requests": w.requestsText(cell.day.calls),
-				}))
-				continue
-			}
-			v.tips = append(v.tips, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.heatTipDay", map[string]string{
-				"date": date, "tokens": compact(tokens), "requests": w.requestsText(cell.day.calls),
-			}))
+			v.tips = append(v.tips, w.heatTip(cell, h.messages, excludeCache))
 		}
 	}
 	v.built = true
+}
+
+// heatTip is the tooltip of a day: its date, its tokens and requests, and its messages when the
+// answer counts them.
+func (w *window) heatTip(cell heatCell, messages, excludeCache bool) string {
+	date := cell.key
+	var tip string
+	switch tokens := cell.day.value(excludeCache); {
+	case cell.day.calls == 0:
+		tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.heatTipNone", map[string]string{"date": date})
+	case tokens == 1:
+		tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.heatTipDayOne", map[string]string{
+			"date": date, "requests": w.requestsText(cell.day.calls),
+		})
+	default:
+		tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.heatTipDay", map[string]string{
+			"date": date, "tokens": compact(tokens), "requests": w.requestsText(cell.day.calls),
+		})
+	}
+	if messages && cell.day.messages > 0 {
+		tip += " · " + w.messagesText(cell.day.messages)
+	}
+	return tip
+}
+
+// messagesText is how many messages n is.
+func (w *window) messagesText(n uint64) string {
+	if n == 1 {
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.messagesOne")
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.messagesCount", map[string]string{"count": count(n)})
 }
 
 // heatPitch is the distance from one square to the next that fits the 53 weeks in the width of the
