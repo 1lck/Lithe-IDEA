@@ -8,7 +8,8 @@
 #   PERF_DEFAULT_BENCH  -bench regular expression that selects the whole baseline
 #   PERF_PACKAGES       array of packages, relative to desktop/
 #   PERF_LINKS_CORE     true when the packages link the Rust Core, so go runs through
-#                       scripts/desktop/desktop-go.sh; false runs go directly
+#                       scripts/desktop/desktop-go.sh with the release Core; false runs go
+#                       directly
 #   PERF_OUT_DIR        where the raw outputs and reports of a run go (under .artifacts)
 #   PERF_BUDGETS        budget file the report judges against
 #   PERF_HISTORY_DIR    directory of the recorded history, one LABEL.jsonl per machine
@@ -22,10 +23,13 @@
 PERF_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT_DIR="$(cd "$PERF_LIB_DIR/../../.." && pwd -P)"
 
-# Runs go test in desktop/ the way the baseline's packages need.
+# Runs go test in desktop/ the way the baseline's packages need. A baseline that links the Core
+# links its release build, the one a packaged application has: desktop-go.sh links the
+# unoptimized development build unless told otherwise, and that build is many times slower on
+# everything that crosses into the Core.
 run_go_test() {
     if [[ "$PERF_LINKS_CORE" == true ]]; then
-        "$ROOT_DIR/scripts/desktop/desktop-go.sh" test "$@"
+        LITHE_DESKTOP_CORE_PROFILE=release "$ROOT_DIR/scripts/desktop/desktop-go.sh" test "$@"
     else
         go -C "$ROOT_DIR/desktop" test "$@"
     fi

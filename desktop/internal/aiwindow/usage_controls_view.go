@@ -38,6 +38,7 @@ const (
 	menuProviders
 	menuInterval
 	menuLibraryAgent
+	menuCurrency
 )
 
 // usageControls is what the controls of the Usage page keep between two paints: the menu that is
@@ -452,17 +453,9 @@ func (w *window) filterBar(c ui.C) {
 // usageSearch is the field that narrows the Overview to the requests that hold every word typed
 // in it, with a button that clears it.
 func (w *window) usageSearch(c ui.C) {
-	p := &w.pal
-	u := &w.model.usage
-	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.searchPlaceholder")
-	ui.Row(c.Part("field")).Grow(1).Basis(0).MinWidth(filterSearchMin).MaxWidth(filterSearchMax).Height(28).PadX(8).Gap(6).
-		Radius(7).Background(p.card).Border(1, p.line).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
-		ui.TextFieldBase(c.Part("text"), &u.searchText, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
-		if u.searchText != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
-			// An emptied field shows every request again on the next paint, see typedSearch.
-			c.After(func() { u.searchText = "" })
-		}
+	// An emptied field shows every request again on the next paint, see typedSearch.
+	w.searchBox(c, &w.model.usage.searchText, searchBoxSpec{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.searchPlaceholder"), minWidth: filterSearchMin, maxWidth: filterSearchMax,
 	})
 }
 
@@ -568,16 +561,21 @@ func (w *window) intervalName(every time.Duration) string {
 	return i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalOff")
 }
 
-// usageHeaderTools are what the Usage page adds to the header: the cost of the period and the menu
-// of how often the page reads again by itself. They sit before the refresh button.
+// usageHeaderTools are what the Usage page adds to the header: the cost of the period, the menu of
+// the currency costs are shown in, the button of the models' prices and the menu of how often the
+// page reads again by itself. They sit before the refresh button.
 func (w *window) usageHeaderTools(c ui.C) {
 	u := &w.model.usage
 	p := &w.pal
 	if u.tab == usageOverview && u.overview.answered && u.overview.priced {
 		ui.Row(c.Part("cost")).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
 			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.totalCost")).FontSize(12).Color(p.muted)
-			ui.Text(c, usd(u.overview.cost)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.green)
+			ui.Text(c, w.money(u.overview.cost)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.green)
 		})
+	}
+	w.currencyMenu(c.Part("currency"))
+	if w.iconButton(c.Part("prices"), icons.Tag, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"), false) {
+		c.After(w.model.openPrices)
 	}
 	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalLabel")
 	if u.refreshEvery > 0 {

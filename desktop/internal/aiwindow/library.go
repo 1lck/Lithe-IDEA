@@ -31,6 +31,8 @@ const (
 	librarySubagents
 	libraryCommands
 	libraryRules
+	// libraryEnvironment keeps environment variables and puts them into each agent.
+	libraryEnvironment
 	// libraryTabCount is how many tabs there are.
 	libraryTabCount
 )
@@ -112,6 +114,8 @@ type libraryModel struct {
 	processes serverProcessList
 	// document is the dialog of a subagent, a command or a rule.
 	document documentDialog
+	// variable is the dialog of an environment variable.
+	variable variableDialog
 }
 
 // writtenToast is the toast of a change that waits for the next read of the library, which says
@@ -651,6 +655,9 @@ func allUsable(category itemCategory, agent agents.LibraryAgent, state string) b
 	if documents, ok := categoryDocuments(category); ok && !documentsUsable(documents, agent) {
 		return false
 	}
+	if category == categoryEnvironment && !variablesUsable(agent) {
+		return false
+	}
 	return state == agents.ItemOn || state == agents.ItemOff
 }
 
@@ -698,6 +705,12 @@ func (l *libraryModel) itemChange(category itemCategory, name string, put bool) 
 		return change, true
 	}
 	switch category {
+	case categoryEnvironment:
+		change := agents.LibraryChange{Category: agents.CategoryEnvironment, Op: "remove", Name: name}
+		if put {
+			change.Op = "put"
+		}
+		return change, true
 	case categorySkills:
 		change := agents.LibraryChange{Category: "skills", Op: "unlink", Name: name}
 		if put {
@@ -769,6 +782,7 @@ func (l *libraryModel) savedLibrary() agents.Library {
 	for _, category := range agents.DocumentCategories {
 		library.SetDocuments(category, slices.Clone(saved.Documents(category)))
 	}
+	library.Environment = slices.Clone(saved.Environment)
 	return library
 }
 

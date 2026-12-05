@@ -1,6 +1,7 @@
 package aiwindow
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -458,7 +459,8 @@ func (w *window) providerRow(c ui.C, agent agents.ProvidersAgent, provider agent
 }
 
 // providerActions are the changes the plugin declares for a provider that is not built in: its
-// switch when the CLI has one, the edit and the removal.
+// switch when the CLI has one, the edit and the removal; before them, the connection test when the
+// plugin declares that probe.
 func (w *window) providerActions(c ui.C, agent agents.ProvidersAgent, provider agents.ModelProvider, busy bool) {
 	if provider.BuiltIn || !agent.MayConfigure {
 		return
@@ -470,6 +472,13 @@ func (w *window) providerActions(c ui.C, agent agents.ProvidersAgent, provider a
 			label := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.enable", map[string]string{"name": provider.Name})
 			if w.toggle(c.Part("enabled"), &on, label, busy) {
 				c.After(func() { w.model.setProviderEnabled(key, id, on) })
+			}
+		}
+		if agent.CanProbe(agents.ProbeTestConnection) {
+			name := provider.Name
+			testing := w.model.providers.testing[testItem(key, id)]
+			if w.iconButton(c.Part("test"), icons.Zap, i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.test"), busy || testing) {
+				c.After(func() { w.model.testProvider(key, id, name) })
 			}
 		}
 		if agent.Supports(agents.ProviderOpUpdate) &&
@@ -559,7 +568,7 @@ func (w *window) providerUsage(c ui.C, usage providerUsage, used bool) {
 func (w *window) usageLine(summary agents.Summary) string {
 	parts := []string{w.requestsText(summary.Calls), w.tokensText(sums(summary.Tokens).total())}
 	if summary.Cost != nil && summary.Cost.PricedCalls > 0 {
-		parts = append(parts, usd(summary.Cost.USD))
+		parts = append(parts, w.money(summary.Cost.USD))
 	}
 	parts = append(parts, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.lastUsed",
 		map[string]string{"time": w.relativeTime(summary.LastStartedAt)}))
@@ -612,7 +621,7 @@ func (w *window) figures(c ui.C, calls, tokens uint64, cost float64, priced bool
 	cell(w.tokensText(tokens), 96, p.fg2)
 	price := "—"
 	if priced {
-		price = usd(cost)
+		price = w.money(cost)
 	}
 	cell(price, 72, p.fg2)
 	cell(w.relativeTime(last), 116, p.muted)
@@ -727,8 +736,9 @@ func (w *window) providersOverlays(c ui.C) {
 		w.providerDialog(c.Part("provider"))
 	}
 	if !p.edit.open {
-		// A dialog closed without saving drops the key typed in it.
-		p.edit.forgetKey()
+		// A dialog closed without saving drops the key and the header values typed in it, and the
+		// answer of a probe.
+		p.edit.forget()
 	}
 	if p.pick.open {
 		w.valueDialog(c.Part("value"))
@@ -744,6 +754,10 @@ func (w *window) providersOverlays(c ui.C) {
 // providerDialog adds a provider to an agent or edits one. The key is typed in a masked field and
 // never shown: an edit says only that one is set. When Lithe keeps the agent's list, the dialog
 // also asks for the model kept with the provider.
+//
+// A new provider starts from the presets the agent's plugin lists, when it lists any. The request
+// headers are edited when the plugin saves them, and the probes the plugin declares are a click
+// away (providers_probe_view.go).
 func (w *window) providerDialog(c ui.C) {
 	pal := &w.pal
 	m := w.model
@@ -754,7 +768,14 @@ func (w *window) providerDialog(c ui.C) {
 	}
 	owner, _ := m.providers.providersAgent(d.agent)
 	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
+		if d.choosing {
+			w.presetList(c.Part("presets"), owner)
+			return
+		}
 		ui.Column(c).FillWidth().Gap(12).Children(func() {
+			if d.editing == "" && len(owner.Presets) > 0 {
+				w.presetNote(c.Part("preset"), d)
+			}
 			idLabel := i18n.Shared(w.lang, "desktop.aiWindow.providers.field.id")
 			w.field(c, idLabel, func() {
 				if d.editing != "" {
@@ -802,11 +823,19 @@ func (w *window) providerDialog(c ui.C) {
 			w.helpField(c, variableLabel, i18n.Shared(w.lang, "desktop.aiWindow.providers.field.keyVariableHelp"), func() {
 				ui.TextField(c.Part("keyVariable"), &d.keyVariable, variableLabel, i18n.Shared(w.lang, "desktop.aiWindow.providers.field.keyVariablePlaceholder")).FillWidth().Mono()
 			})
+			if d.editsHeaders {
+				w.providerHeadersField(c.Part("headers"), d)
+			}
 			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.secretNote")).FontSize(11.5).Color(pal.faint).LineHeight(17).FillWidth()
 			if d.editing != "" {
 				for _, provider := range owner.Providers {
-					if provider.ID == d.editing && len(provider.HeaderNames)+len(provider.QueryParameterNames) > 0 {
-						names := strings.Join(append(append([]string{}, provider.HeaderNames...), provider.QueryParameterNames...), ", ")
+					// The headers the dialog edits are not among what stays as it is.
+					kept := slices.Clone(provider.QueryParameterNames)
+					if !d.editsHeaders {
+						kept = append(slices.Clone(provider.HeaderNames), kept...)
+					}
+					if provider.ID == d.editing && len(kept) > 0 {
+						names := strings.Join(kept, ", ")
 						ui.Wrap(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.namesKept", map[string]string{"names": names})).
 							FontSize(11.5).Color(pal.faint).LineHeight(17).FillWidth()
 					}
@@ -818,6 +847,7 @@ func (w *window) providerDialog(c ui.C) {
 						FontSize(11.5).Color(pal.faint).LineHeight(17).FillWidth()
 				}
 			}
+			w.probeSection(c.Part("probe"), owner, d)
 			if d.problem != "" {
 				ui.Wrap(c, w.providerProblemText(d.problem)).FontSize(12).Color(pal.red).FillWidth()
 			}
@@ -826,7 +856,7 @@ func (w *window) providerDialog(c ui.C) {
 		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
 			c.After(func() { d.open = false })
 		}
-		if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
+		if !d.choosing && w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
 			c.After(m.saveProvider)
 		}
 	})
@@ -951,6 +981,16 @@ func (w *window) providerProblemText(key string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.model")
 	case "desktop.aiWindow.providers.problem.choose":
 		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.choose")
+	case "desktop.aiWindow.providers.problem.headerName":
+		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.headerName")
+	case "desktop.aiWindow.providers.problem.headerTaken":
+		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.headerTaken")
+	case "desktop.aiWindow.providers.problem.headerValueRequired":
+		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.headerValueRequired")
+	case "desktop.aiWindow.providers.problem.headerValue":
+		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.headerValue")
+	case "desktop.aiWindow.providers.problem.headers":
+		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.headers")
 	}
 	return key
 }

@@ -116,7 +116,7 @@ func (w *window) projectRow(c ui.C, rank int, s agents.Summary, grand uint64, pr
 				if priced {
 					cost := "—"
 					if hasPrice(s) {
-						cost = usd(s.Cost.USD)
+						cost = w.money(s.Cost.USD)
 					}
 					ui.Text(c, cost).Width(50).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
 				}
@@ -180,7 +180,7 @@ func (w *window) sessionRankRow(c ui.C, rank int, s agents.Summary, o *overviewM
 	sub = append(sub, w.callsLine(s.Calls, s.FailedCalls, ""))
 	cost := "—"
 	if hasPrice(s) {
-		cost = usd(s.Cost.USD)
+		cost = w.money(s.Cost.USD)
 	}
 	tokens := i18n.Shared(w.lang, "desktop.aiWindow.usage.tokensCountOne")
 	if n := tokensOf(s, u.excludeCache); n != 1 {
@@ -262,7 +262,7 @@ func (w *window) perSessionCard(c ui.C, o *overviewModel) {
 	rows := []perSessionRow{
 		{i18n.Shared(w.lang, "desktop.aiWindow.usage.requests"), figures.Calls, perSessionCount},
 		{i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), tokens, whole},
-		{i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), figures.CostUSD, usd},
+		{i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), figures.CostUSD, w.money},
 		{i18n.Shared(w.lang, "desktop.aiWindow.usage.columnDuration"), figures.DurationMs, func(v float64) string {
 			return w.duration(uint64(math.Round(max(v, 0))))
 		}},

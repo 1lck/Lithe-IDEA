@@ -234,7 +234,7 @@ func (w *window) groupFigure(c ui.C, column groupColumn, s agents.Summary, color
 			dash()
 			return
 		}
-		ui.Text(c, usd(s.Cost.USD)).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).Shrink(0)
+		ui.Text(c, w.money(s.Cost.USD)).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).Shrink(0)
 	case groupSpeed:
 		if s.Speed == nil || s.Speed.Calls == 0 {
 			dash()

@@ -134,6 +134,39 @@ func pageScenarios() []pageScenario {
 			m.providers.edit.id, m.providers.edit.baseURL = "gateway", "https://user@example.test"
 			m.saveProvider()
 		}},
+		// A plugin that lists presets: a new provider starts from them.
+		{id: "providers-presets", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			withProbingProviders(m)
+			m.openProvider(alphaKey, "")
+		}},
+		// The preset filled the fields in; its optional header waits for a value, and the list of
+		// models the user asked for came back.
+		{id: "providers-preset-form", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			withProbingProviders(m)
+			m.openProvider(alphaKey, "")
+			m.choosePreset("vendor")
+			m.probeProvider(agents.ProbeFetchModels)
+		}},
+		// A provider whose plugin saves request headers, after a connection test the key failed.
+		{id: "providers-headers", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			withProbingProviders(m)
+			m.opts.Source.(*fakeSource).answerProbes(agents.ProbeAnswer{
+				Result: agents.ProbeResult{Category: agents.ProbeUnauthorized, Status: 401, Code: "invalid_api_key", DurationMs: 95},
+			})
+			m.openProvider(alphaKey, "test-provider")
+			m.probeProvider(agents.ProbeTestConnection)
+		}},
+		// Lithe keeps the list: a model of the list the provider answered fills the model field.
+		{id: "providers-probed-models", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.wait()
+			withProbingProviders(m)
+			m.openProvider(betaKey, "")
+			m.choosePreset("hub")
+			m.probeProvider(agents.ProbeFetchModels)
+		}},
 		{id: "providers-model-dialog", page: PageProviders, setUp: func(m *Model) {
 			m.wait()
 			m.openValue(alphaKey, agents.ProviderOpSetModel)
@@ -376,6 +409,20 @@ func pageScenarios() []pageScenario {
 		{id: "library-rule-dialog", page: PageLibrary, captured: true, setUp: func(m *Model) {
 			m.showLibraryTab(libraryRules)
 			m.openDocument(agents.CategoryRules, "go-style")
+		}},
+		{id: "library-environment", page: PageLibrary, captured: true, setUp: func(m *Model) { m.showLibraryTab(libraryEnvironment) }},
+		{id: "library-environment-found", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryEnvironment)
+			m.library.foundOpen[libraryEnvironment] = true
+			m.library.foundDetail[foundDetailKey(libraryEnvironment, "GITHUB_TOKEN")] = true
+		}},
+		{id: "library-variable-dialog", page: PageLibrary, captured: true, setUp: func(m *Model) {
+			m.showLibraryTab(libraryEnvironment)
+			m.openVariable("API_TOKEN")
+		}},
+		{id: "library-variable-new", page: PageLibrary, setUp: func(m *Model) {
+			m.showLibraryTab(libraryEnvironment)
+			m.openVariable("")
 		}},
 		{id: "library-instructions-leave", page: PageLibrary, setUp: func(m *Model) {
 			m.library.draft.sets[0].Text = "Changed"

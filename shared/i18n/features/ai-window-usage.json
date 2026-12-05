@@ -2,6 +2,186 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.aiWindow.error.usage.backendUnavailable",
+      "description": "Usage feature failed: the agent plugin's backend is not running",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidAlert",
+      "description": "Usage feature failed: the alert thresholds are out of bounds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidAnswer",
+      "description": "Usage feature failed: the plugin answered something Core does not take",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidCurrency",
+      "description": "Error when Core refused a currency code",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidPrice",
+      "description": "Error when Core refused a price",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidRange",
+      "description": "Usage feature failed: the time range ends before it starts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.noExchangeRate",
+      "description": "Error when no plugin reported a rate of the chosen currency",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.notConfigured",
+      "description": "Usage feature failed: Core has no data folder for usage settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.notDeclared",
+      "description": "Usage feature failed: the agent's plugin does not implement it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.notGranted",
+      "description": "Usage feature failed: the user has not let Lithe run the agent or read its sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.pluginFailed",
+      "description": "Usage feature failed: the plugin's function failed or timed out",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.saveFailed",
+      "description": "Usage feature failed: the usage settings file could not be written, and nothing changed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.unknownAgent",
+      "description": "Usage feature failed: the agent is not installed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.userActionRequired",
+      "description": "Usage feature failed: the change did not come from the user",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertReached",
+      "description": "Note under an allowance window whose use reached an alert threshold; {percent} is the whole percentage",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertSet",
+      "description": "Note under an allowance window listing the alert thresholds set on it, such as 50% · 90%",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "thresholds": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsHelp",
+      "description": "Help at the top of the allowance alerts dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsInvalid",
+      "description": "Error under a thresholds field whose text is not up to four whole percentages",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsNoWindows",
+      "description": "Text of the allowance alerts dialog when the agent reported no windows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsPlaceholder",
+      "description": "Placeholder of the thresholds field of an allowance window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsSaved",
+      "description": "Toast when the alerts on an agent's allowance windows were saved",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.alertsTitle",
+      "description": "Title of the dialog that edits the alerts on an agent's allowance windows",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.allowanceAlerts",
+      "description": "Tooltip of the button on an allowance card that opens the alerts on its windows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.allowanceHistory",
+      "description": "Tooltip of the button on an allowance card that opens the history of its use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.barHint",
       "description": "Help of the bars of the usage charts: a click narrows the page to the bar",
       "platforms": [
@@ -106,6 +286,80 @@
     {
       "id": "desktop.aiWindow.usage.columnShare",
       "description": "Heading of the column of the share of the tokens in the table of groups",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.currencyFailed",
+      "description": "Toast title when choosing the currency costs are shown in failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.currencyNoRates",
+      "description": "Line in the currency menu when no plugin reported a rate",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.currencyRate",
+      "description": "Note beside a currency in the currency menu: its rate per US dollar and when it was reported",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "rate": "string",
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.currencyTip",
+      "description": "Tooltip of the menu of the currency costs are shown in",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.currencyUSD",
+      "description": "Note beside USD in the currency menu",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.featureAlerts",
+      "description": "Name of the feature of allowance alerts, inside the not-supported toast",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.featurePrices",
+      "description": "Feature name in the not-supported toast: custom prices of the models",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.featureRefresh",
+      "description": "Name of the feature of reading the allowance now, inside the not-supported toast",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.fetchRates",
+      "description": "Currency menu action that asks a plugin for exchange rates",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.fetchingRates",
+      "description": "Currency menu action while exchange rates are being asked for",
       "platforms": [
         "desktop"
       ]
@@ -280,11 +534,88 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.historyChart",
+      "description": "Accessible name of the chart of one allowance window's history",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "window": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyClose",
+      "description": "Button that closes the allowance history dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyEmpty",
+      "description": "Text of the allowance history dialog when no readings were kept in the last seven days",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyHelp",
+      "description": "Help at the top of the allowance history dialog; the seven days are fixed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyLatest",
+      "description": "Line over a window's history chart: the share used at the latest reading and how long ago it was",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string",
+        "time": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyLoading",
+      "description": "Text of the allowance history dialog while it reads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historySeries",
+      "description": "Name of the series of an allowance history chart in its tooltip",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.historyTitle",
+      "description": "Title of the dialog of the history of an agent's allowance",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.usage.hoursBack",
       "description": "Label of the field that holds how many hours back the last-hours period reaches",
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.notSupported",
+      "description": "Toast when the agent's plugin does not implement a usage feature; {feature} is one of the feature names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "feature": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.perSessionMax",
@@ -348,6 +679,228 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceAdd",
+      "description": "Button that prices a model the agent's requests have not used",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceCacheHint",
+      "description": "Placeholder of a cache price field, which may stay empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceCacheRead",
+      "description": "Name of the price of tokens read from the prompt cache",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceCacheWrite",
+      "description": "Name of the price of tokens written to the prompt cache",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceCustom",
+      "description": "Line under a model whose price the user set; {prices} lists them",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "prices": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceEdit",
+      "description": "Tooltip of the button that edits a model's price",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceInput",
+      "description": "Name of the price of uncached input tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceInvalid",
+      "description": "Error under a price field whose text is not a price Core takes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceMissing",
+      "description": "Line under a model some of whose requests have no price",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceModel",
+      "description": "Label of the field naming the model to price",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceModelHint",
+      "description": "Placeholder of the model field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceModelInvalid",
+      "description": "Error under a model name that is too long",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceNone",
+      "description": "Line under a model the user priced that no request used yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceOutput",
+      "description": "Name of the price of output tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricePart",
+      "description": "One price of a model in a line: its name and the price in US dollars per million tokens",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "field": "string",
+        "price": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceReasoning",
+      "description": "Name of the price of reasoning output tokens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceReasoningHint",
+      "description": "Placeholder of the reasoning price field, which may stay empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceRemove",
+      "description": "Tooltip of the button that removes the price the user set for a model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceRemoved",
+      "description": "Toast after the custom price of a model was removed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "model": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceRequired",
+      "description": "Placeholder of a price field that must be filled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceSaved",
+      "description": "Toast after a model's price was saved",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "model": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceTable",
+      "description": "Line under a model priced by the built-in price table",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.priceUnit",
+      "description": "Note under the price form: the unit and what an empty optional price means",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesClose",
+      "description": "Button that closes the model prices dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesEmpty",
+      "description": "Line in the prices dialog when the agent has no recorded requests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesHelp",
+      "description": "Help at the top of the model prices dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesLoading",
+      "description": "Line while the prices dialog reads the agent's models",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesTitle",
+      "description": "Title of the model prices dialog and tooltip of the button that opens it",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesUnsupported",
+      "description": "Note in the prices dialog when the agent's plugin does not declare custom prices",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.projectChip",
@@ -428,6 +981,51 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.ratesFailed",
+      "description": "Toast title when asking an agent's plugin for exchange rates failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.ratesFetched",
+      "description": "Toast after an agent's plugin reported exchange rates; {count} is how many currencies",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.ratesUnsupported",
+      "description": "Toast when no agent plugin reports exchange rates",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.refreshAllowance",
+      "description": "Tooltip of the button on an allowance card that asks the agent's plugin for the allowance now",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.refreshFailed",
+      "description": "Toast title when reading an agent's allowance now failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.usage.speedRankTip",
@@ -522,10 +1120,137 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextTitle",
+      "description": "Title of the context curve of one session over its request table",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextTip",
+      "description": "Help of the context curve: what it draws, what it leaves out and where the window comes from",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextSeries",
+      "description": "Name of the context curve's line in its tooltip: the tokens of a request's prompt",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextPeak",
+      "description": "Context curve summary: the largest prompt of the session, when the model's window is unknown",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tokens": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextPeakShare",
+      "description": "Context curve summary: the largest prompt of the session and its share of the model's window",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tokens": "string",
+        "share": "string",
+        "window": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextLatest",
+      "description": "Context curve note: the session has more requests than one read lists, so only its latest are drawn",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.detailContext",
+      "description": "Request detail label: how full the request's context was",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.contextOfWindow",
+      "description": "Request detail value: the prompt's tokens, the model's window and the share",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tokens": "string",
+        "window": "string",
+        "share": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.messages",
+      "description": "Overview card: how many messages the sessions hold over the period",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesSub",
+      "description": "Second line of the messages card: what counts as a message",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesOne",
+      "description": "A day's message count in the activity calendar's tooltip, when it is one",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.messagesCount",
+      "description": "A day's message count in the activity calendar's tooltip",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
     }
   ],
   "locales": {
     "en-US": {
+      "desktop.aiWindow.error.usage.backendUnavailable": "The agent plugin's backend isn't running.",
+      "desktop.aiWindow.error.usage.invalidAlert": "The alerts aren't valid: up to four percentages from 1 to 100 per window, and at most eight windows per agent.",
+      "desktop.aiWindow.error.usage.invalidAnswer": "The agent plugin answered something Lithe can't read.",
+      "desktop.aiWindow.error.usage.invalidCurrency": "The currency code is not valid.",
+      "desktop.aiWindow.error.usage.invalidPrice": "Prices are 0 to 100000 US dollars per million tokens, for at most 256 models of an agent.",
+      "desktop.aiWindow.error.usage.invalidRange": "The time range ends before it starts.",
+      "desktop.aiWindow.error.usage.noExchangeRate": "No plugin has reported an exchange rate for this currency.",
+      "desktop.aiWindow.error.usage.notConfigured": "The data folder for usage settings isn't ready.",
+      "desktop.aiWindow.error.usage.notDeclared": "This plugin doesn't support this feature.",
+      "desktop.aiWindow.error.usage.notGranted": "You haven't allowed Lithe to run this agent or read its sessions.",
+      "desktop.aiWindow.error.usage.pluginFailed": "The agent plugin failed or timed out.",
+      "desktop.aiWindow.error.usage.saveFailed": "The usage settings couldn't be saved, so nothing changed.",
+      "desktop.aiWindow.error.usage.unknownAgent": "This agent isn't installed; its plugin may have been removed.",
+      "desktop.aiWindow.error.usage.userActionRequired": "Only an action you start can do this.",
+      "desktop.aiWindow.usage.alertReached": "Reached the {percent}% alert",
+      "desktop.aiWindow.usage.alertSet": "Alerts at {thresholds}",
+      "desktop.aiWindow.usage.alertsHelp": "Enter up to four percentages from 1 to 100 for each window, separated by commas; leave a field empty for no alerts. Once the use reaches one, the allowance card marks the alert it reached.",
+      "desktop.aiWindow.usage.alertsInvalid": "Enter whole numbers from 1 to 100, at most four.",
+      "desktop.aiWindow.usage.alertsNoWindows": "The agent hasn't reported any allowance windows yet.",
+      "desktop.aiWindow.usage.alertsPlaceholder": "e.g. 50, 80, 90",
+      "desktop.aiWindow.usage.alertsSaved": "Saved the allowance alerts for {agent}",
+      "desktop.aiWindow.usage.alertsTitle": "Allowance alerts for {agent}",
+      "desktop.aiWindow.usage.allowanceAlerts": "Allowance alerts",
+      "desktop.aiWindow.usage.allowanceHistory": "Allowance history",
       "desktop.aiWindow.usage.barHint": "Click a bar to narrow the page to it. Click again to show the whole period.",
       "desktop.aiWindow.usage.basisLabel": "Tokens",
       "desktop.aiWindow.usage.basisTip": "Count tokens with the cache reads and writes, or only the input and output that were not cached. Every total, chart, list and table on this page follows it.",
@@ -540,6 +1265,16 @@
       "desktop.aiWindow.usage.cardUnpriced": "{count} requests have no price",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 request has no price",
       "desktop.aiWindow.usage.columnShare": "Share",
+      "desktop.aiWindow.usage.currencyFailed": "Couldn't change the currency",
+      "desktop.aiWindow.usage.currencyNoRates": "No exchange rates yet. Once a plugin reports them, other currencies can be chosen here.",
+      "desktop.aiWindow.usage.currencyRate": "1 USD = {rate} · {time}",
+      "desktop.aiWindow.usage.currencyTip": "Currency costs are shown in",
+      "desktop.aiWindow.usage.currencyUSD": "US dollar",
+      "desktop.aiWindow.usage.featureAlerts": "allowance alerts",
+      "desktop.aiWindow.usage.featurePrices": "custom prices",
+      "desktop.aiWindow.usage.featureRefresh": "refreshing the allowance",
+      "desktop.aiWindow.usage.fetchRates": "Get exchange rates",
+      "desktop.aiWindow.usage.fetchingRates": "Getting exchange rates…",
       "desktop.aiWindow.usage.focusChip": "Narrowed to {range}",
       "desktop.aiWindow.usage.focusClear": "Show the whole period",
       "desktop.aiWindow.usage.heatLess": "Less",
@@ -557,12 +1292,21 @@
       "desktop.aiWindow.usage.heatMonth9": "Sep",
       "desktop.aiWindow.usage.heatMore": "More",
       "desktop.aiWindow.usage.heatNote": "Tokens a day over the last 53 weeks",
-      "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own.",
+      "desktop.aiWindow.usage.heatTip": "Each square is a day, shaded by its tokens as the page counts them. Click a day to narrow the page to it, and click it again to cancel. When the day is outside the shown period, the page sums that day on its own. The tooltip also gives the day's messages, unless the page is narrowed by model, provider, outcome, folder or search: a message is not a request, so those filters do not apply to it.",
       "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} tokens · {requests}",
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · No requests",
       "desktop.aiWindow.usage.heatTitle": "Activity",
+      "desktop.aiWindow.usage.historyChart": "Allowance used in the {window} window",
+      "desktop.aiWindow.usage.historyClose": "Close",
+      "desktop.aiWindow.usage.historyEmpty": "No allowance readings in the last seven days.",
+      "desktop.aiWindow.usage.historyHelp": "The allowance used at each reading over the last seven days. A reading is kept when the agent reports its allowance or you refresh it, at least five minutes apart within a cycle.",
+      "desktop.aiWindow.usage.historyLatest": "Latest {percent} · {time}",
+      "desktop.aiWindow.usage.historyLoading": "Reading the allowance history…",
+      "desktop.aiWindow.usage.historySeries": "Used",
+      "desktop.aiWindow.usage.historyTitle": "Allowance history of {agent}",
       "desktop.aiWindow.usage.hoursBack": "Last Hours",
+      "desktop.aiWindow.usage.notSupported": "{agent}'s plugin doesn't support {feature}",
       "desktop.aiWindow.usage.perSessionMax": "Max",
       "desktop.aiWindow.usage.perSessionMean": "Mean",
       "desktop.aiWindow.usage.perSessionMedian": "Median",
@@ -572,6 +1316,35 @@
       "desktop.aiWindow.usage.perSessionTitle": "Per session",
       "desktop.aiWindow.usage.periodHours": "Last N Hours",
       "desktop.aiWindow.usage.pickHint": "Click to narrow to this one. Click again to cancel.",
+      "desktop.aiWindow.usage.priceAdd": "Price another model",
+      "desktop.aiWindow.usage.priceCacheHint": "Empty: input price",
+      "desktop.aiWindow.usage.priceCacheRead": "Cache read",
+      "desktop.aiWindow.usage.priceCacheWrite": "Cache write",
+      "desktop.aiWindow.usage.priceCustom": "Custom: {prices}",
+      "desktop.aiWindow.usage.priceEdit": "Edit price",
+      "desktop.aiWindow.usage.priceInput": "Input",
+      "desktop.aiWindow.usage.priceInvalid": "Enter a number from 0 to 100000.",
+      "desktop.aiWindow.usage.priceMissing": "Requests without a price: {count}",
+      "desktop.aiWindow.usage.priceModel": "Model",
+      "desktop.aiWindow.usage.priceModelHint": "As the requests name it",
+      "desktop.aiWindow.usage.priceModelInvalid": "A model name is at most 256 bytes.",
+      "desktop.aiWindow.usage.priceNone": "No requests yet",
+      "desktop.aiWindow.usage.priceOutput": "Output",
+      "desktop.aiWindow.usage.pricePart": "{field} ${price}",
+      "desktop.aiWindow.usage.priceReasoning": "Reasoning",
+      "desktop.aiWindow.usage.priceReasoningHint": "Empty: output price",
+      "desktop.aiWindow.usage.priceRemove": "Remove custom price",
+      "desktop.aiWindow.usage.priceRemoved": "Removed the custom price of {model}",
+      "desktop.aiWindow.usage.priceRequired": "Required",
+      "desktop.aiWindow.usage.priceSaved": "Saved the price of {model}",
+      "desktop.aiWindow.usage.priceTable": "Priced by the built-in price table",
+      "desktop.aiWindow.usage.priceUnit": "In US dollars per million tokens. Without a cache price, cache tokens cost the input price and the cost is marked approximate; without a reasoning price, reasoning costs the output price.",
+      "desktop.aiWindow.usage.pricesClose": "Close",
+      "desktop.aiWindow.usage.pricesEmpty": "This agent has no recorded requests yet.",
+      "desktop.aiWindow.usage.pricesHelp": "Costs are computed from prices in US dollars per million tokens. A price set for an agent's model applies to that agent's requests only, ahead of the built-in price table; once it is saved, every page computes its costs again.",
+      "desktop.aiWindow.usage.pricesLoading": "Reading the models…",
+      "desktop.aiWindow.usage.pricesTitle": "Model prices",
+      "desktop.aiWindow.usage.pricesUnsupported": "{agent}'s plugin does not declare custom prices, so its models cannot be priced here.",
       "desktop.aiWindow.usage.projectChip": "Folder: {folder}",
       "desktop.aiWindow.usage.projectClear": "Show every folder",
       "desktop.aiWindow.usage.projectsTip": "Folders ranked by tokens. Click one to narrow the page to the requests that ran in it; folders inside it are not included. Click again to cancel.",
@@ -583,6 +1356,11 @@
       "desktop.aiWindow.usage.quotaSortReset": "Resets first",
       "desktop.aiWindow.usage.quotaSortUsed": "Most used",
       "desktop.aiWindow.usage.quotaTitle": "Allowance",
+      "desktop.aiWindow.usage.ratesFailed": "Couldn't get exchange rates from {agent}",
+      "desktop.aiWindow.usage.ratesFetched": "Exchange rates updated from {agent} ({count})",
+      "desktop.aiWindow.usage.ratesUnsupported": "No agent plugin reports exchange rates, so costs stay in US dollars",
+      "desktop.aiWindow.usage.refreshAllowance": "Refresh allowance",
+      "desktop.aiWindow.usage.refreshFailed": "Couldn't refresh {agent}'s allowance",
       "desktop.aiWindow.usage.speedRankTip": "The median output speed of each model over the requests shown. Requests with very little output are left out.",
       "desktop.aiWindow.usage.speedRankTitle": "Model speed",
       "desktop.aiWindow.usage.stripTitle": "Requests over time",
@@ -595,9 +1373,45 @@
       "desktop.aiWindow.usage.toolUsesSub": "Asked for by the responses",
       "desktop.aiWindow.usage.topSessionsRowTip": "Show it on the Sessions page",
       "desktop.aiWindow.usage.topSessionsTip": "Sessions ranked by cost; the ones with no price follow, ranked by tokens. Click one to show it on the Sessions page.",
-      "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions"
+      "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions",
+      "desktop.aiWindow.usage.contextTitle": "Context",
+      "desktop.aiWindow.usage.contextTip": "How many tokens each request of the session's main thread sent as its prompt (input, cache reads and cache writes), oldest first. A subagent's requests fill a context of their own and are not drawn. The scale reaches the model's context window when the agent's plugin has listed the model with one since Lithe started.",
+      "desktop.aiWindow.usage.contextSeries": "Prompt",
+      "desktop.aiWindow.usage.contextPeak": "Peak {tokens}",
+      "desktop.aiWindow.usage.contextPeakShare": "Peak {tokens} · {share} of {window}",
+      "desktop.aiWindow.usage.contextLatest": "Latest {count} requests",
+      "desktop.aiWindow.usage.detailContext": "Context",
+      "desktop.aiWindow.usage.contextOfWindow": "{tokens} of {window} ({share})",
+      "desktop.aiWindow.usage.messages": "Messages",
+      "desktop.aiWindow.usage.messagesSub": "Your prompts and the agents' replies",
+      "desktop.aiWindow.usage.messagesOne": "1 message",
+      "desktop.aiWindow.usage.messagesCount": "{count} messages"
     },
     "zh-CN": {
+      "desktop.aiWindow.error.usage.backendUnavailable": "智能体插件的后端没有运行。",
+      "desktop.aiWindow.error.usage.invalidAlert": "提醒不符合要求：每个窗口最多 4 个 1 到 100 的百分比，每个智能体最多 8 个窗口。",
+      "desktop.aiWindow.error.usage.invalidAnswer": "智能体插件返回的内容无法识别。",
+      "desktop.aiWindow.error.usage.invalidCurrency": "货币代码无效。",
+      "desktop.aiWindow.error.usage.invalidPrice": "价格须在 0 到 100000 美元/百万 Token 之间，每个 Agent 最多给 256 个模型设价格。",
+      "desktop.aiWindow.error.usage.invalidRange": "时间范围的结束早于开始。",
+      "desktop.aiWindow.error.usage.noExchangeRate": "还没有插件上报这种货币的汇率。",
+      "desktop.aiWindow.error.usage.notConfigured": "用量设置的数据目录还没有就绪。",
+      "desktop.aiWindow.error.usage.notDeclared": "该插件不支持这项功能。",
+      "desktop.aiWindow.error.usage.notGranted": "你还没有允许 Lithe 运行这个智能体或读取它的会话。",
+      "desktop.aiWindow.error.usage.pluginFailed": "智能体插件没能完成请求，或者超时了。",
+      "desktop.aiWindow.error.usage.saveFailed": "用量设置没能写入，没有任何改动。",
+      "desktop.aiWindow.error.usage.unknownAgent": "这个智能体没有安装，它的插件可能已被移除。",
+      "desktop.aiWindow.error.usage.userActionRequired": "这项操作只能由你在界面上发起。",
+      "desktop.aiWindow.usage.alertReached": "已到 {percent}% 提醒",
+      "desktop.aiWindow.usage.alertSet": "提醒 {thresholds}",
+      "desktop.aiWindow.usage.alertsHelp": "每个窗口最多填写 4 个 1 到 100 的百分比，用逗号分隔；留空表示不提醒。用量达到其中一个时，额度卡片会标出已到的提醒。",
+      "desktop.aiWindow.usage.alertsInvalid": "请填写 1 到 100 的整数，最多 4 个。",
+      "desktop.aiWindow.usage.alertsNoWindows": "这个智能体还没有汇报额度窗口。",
+      "desktop.aiWindow.usage.alertsPlaceholder": "例如 50, 80, 90",
+      "desktop.aiWindow.usage.alertsSaved": "已保存 {agent} 的额度提醒",
+      "desktop.aiWindow.usage.alertsTitle": "{agent} 的额度提醒",
+      "desktop.aiWindow.usage.allowanceAlerts": "额度提醒",
+      "desktop.aiWindow.usage.allowanceHistory": "额度历史",
       "desktop.aiWindow.usage.barHint": "点击柱子可把本页限定到该时段，再点一次恢复。",
       "desktop.aiWindow.usage.basisLabel": "Token 口径",
       "desktop.aiWindow.usage.basisTip": "按含缓存（输入、输出加缓存读写）或不含缓存（只算没有走缓存的输入和输出）统计 Token。本页所有合计、图表、列表和表格都跟随它。",
@@ -612,6 +1426,16 @@
       "desktop.aiWindow.usage.cardUnpriced": "{count} 个请求没有价格",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 个请求没有价格",
       "desktop.aiWindow.usage.columnShare": "占比",
+      "desktop.aiWindow.usage.currencyFailed": "没能切换货币",
+      "desktop.aiWindow.usage.currencyNoRates": "还没有汇率。插件上报汇率后，这里可以选其他货币。",
+      "desktop.aiWindow.usage.currencyRate": "1 USD = {rate} · {time}",
+      "desktop.aiWindow.usage.currencyTip": "显示费用的货币",
+      "desktop.aiWindow.usage.currencyUSD": "美元",
+      "desktop.aiWindow.usage.featureAlerts": "额度提醒",
+      "desktop.aiWindow.usage.featurePrices": "自定义价格",
+      "desktop.aiWindow.usage.featureRefresh": "刷新额度",
+      "desktop.aiWindow.usage.fetchRates": "获取汇率",
+      "desktop.aiWindow.usage.fetchingRates": "正在获取汇率…",
       "desktop.aiWindow.usage.focusChip": "已限定到 {range}",
       "desktop.aiWindow.usage.focusClear": "显示整个时间段",
       "desktop.aiWindow.usage.heatLess": "少",
@@ -629,12 +1453,21 @@
       "desktop.aiWindow.usage.heatMonth9": "9月",
       "desktop.aiWindow.usage.heatMore": "多",
       "desktop.aiWindow.usage.heatNote": "近 53 周每天的 Token 用量",
-      "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。",
+      "desktop.aiWindow.usage.heatTip": "每个方块是一天，颜色深浅按页面当前口径的 Token 数。点击某一天，页面只看这一天，再点一次取消。这一天不在当前时间范围内时，页面会改为只统计这一天。页面没有按模型、供应商、结果、目录或搜索筛选时，悬停提示还会显示这一天的消息数；消息不属于某个请求，这些筛选对它不起作用。",
       "desktop.aiWindow.usage.heatTipDay": "{date} · {tokens} Token · {requests}",
       "desktop.aiWindow.usage.heatTipDayOne": "{date} · 1 Token · {requests}",
       "desktop.aiWindow.usage.heatTipNone": "{date} · 没有请求",
       "desktop.aiWindow.usage.heatTitle": "活跃度",
+      "desktop.aiWindow.usage.historyChart": "{window} 窗口的额度用量",
+      "desktop.aiWindow.usage.historyClose": "关闭",
+      "desktop.aiWindow.usage.historyEmpty": "最近 7 天还没有额度记录。",
+      "desktop.aiWindow.usage.historyHelp": "最近 7 天里记下的额度用量。智能体汇报额度或你刷新时记一次，同一周期内至少间隔 5 分钟。",
+      "desktop.aiWindow.usage.historyLatest": "最近一次 {percent} · {time}",
+      "desktop.aiWindow.usage.historyLoading": "正在读取额度历史…",
+      "desktop.aiWindow.usage.historySeries": "已用",
+      "desktop.aiWindow.usage.historyTitle": "{agent} 的额度历史",
       "desktop.aiWindow.usage.hoursBack": "最近小时数",
+      "desktop.aiWindow.usage.notSupported": "{agent} 的插件不支持{feature}",
       "desktop.aiWindow.usage.perSessionMax": "最大",
       "desktop.aiWindow.usage.perSessionMean": "平均",
       "desktop.aiWindow.usage.perSessionMedian": "中位数",
@@ -644,6 +1477,35 @@
       "desktop.aiWindow.usage.perSessionTitle": "单个会话",
       "desktop.aiWindow.usage.periodHours": "近 N 小时",
       "desktop.aiWindow.usage.pickHint": "点击只看这一项，再点一次取消。",
+      "desktop.aiWindow.usage.priceAdd": "给其他模型设价格",
+      "desktop.aiWindow.usage.priceCacheHint": "留空按输入价",
+      "desktop.aiWindow.usage.priceCacheRead": "缓存读取",
+      "desktop.aiWindow.usage.priceCacheWrite": "缓存写入",
+      "desktop.aiWindow.usage.priceCustom": "自定义：{prices}",
+      "desktop.aiWindow.usage.priceEdit": "编辑价格",
+      "desktop.aiWindow.usage.priceInput": "输入",
+      "desktop.aiWindow.usage.priceInvalid": "请填写 0 到 100000 之间的数。",
+      "desktop.aiWindow.usage.priceMissing": "{count} 次请求没有价格",
+      "desktop.aiWindow.usage.priceModel": "模型",
+      "desktop.aiWindow.usage.priceModelHint": "与请求记录里的模型名一致",
+      "desktop.aiWindow.usage.priceModelInvalid": "模型名最长 256 字节。",
+      "desktop.aiWindow.usage.priceNone": "还没有请求",
+      "desktop.aiWindow.usage.priceOutput": "输出",
+      "desktop.aiWindow.usage.pricePart": "{field} ${price}",
+      "desktop.aiWindow.usage.priceReasoning": "推理输出",
+      "desktop.aiWindow.usage.priceReasoningHint": "留空按输出价",
+      "desktop.aiWindow.usage.priceRemove": "删除自定义价格",
+      "desktop.aiWindow.usage.priceRemoved": "已删除 {model} 的自定义价格",
+      "desktop.aiWindow.usage.priceRequired": "必填",
+      "desktop.aiWindow.usage.priceSaved": "已保存 {model} 的价格",
+      "desktop.aiWindow.usage.priceTable": "按内置价格表计价",
+      "desktop.aiWindow.usage.priceUnit": "单位：美元/百万 Token。缓存价格留空时，缓存 Token 按输入价计算，费用标为近似；推理价格留空时，推理 Token 按输出价计算。",
+      "desktop.aiWindow.usage.pricesClose": "关闭",
+      "desktop.aiWindow.usage.pricesEmpty": "这个 Agent 还没有记录到请求。",
+      "desktop.aiWindow.usage.pricesHelp": "费用按每百万 Token 的美元价计算。给 Agent 的模型设的价格只用于这个 Agent 的请求，优先于内置价格表；保存后所有页面按新价格重新计算费用。",
+      "desktop.aiWindow.usage.pricesLoading": "正在读取模型…",
+      "desktop.aiWindow.usage.pricesTitle": "模型价格",
+      "desktop.aiWindow.usage.pricesUnsupported": "{agent} 的插件没有声明自定义价格，不能在这里给它的模型设价格。",
       "desktop.aiWindow.usage.projectChip": "目录：{folder}",
       "desktop.aiWindow.usage.projectClear": "显示所有目录",
       "desktop.aiWindow.usage.projectsTip": "按 Token 用量排名的目录。点击后页面只看在该目录中发出的请求，不包括它的子目录。再点一次取消。",
@@ -655,6 +1517,11 @@
       "desktop.aiWindow.usage.quotaSortReset": "最先重置",
       "desktop.aiWindow.usage.quotaSortUsed": "已用最多",
       "desktop.aiWindow.usage.quotaTitle": "额度",
+      "desktop.aiWindow.usage.ratesFailed": "没能从 {agent} 获取汇率",
+      "desktop.aiWindow.usage.ratesFetched": "已从 {agent} 更新 {count} 种货币的汇率",
+      "desktop.aiWindow.usage.ratesUnsupported": "没有 Agent 插件提供汇率，费用只能以美元显示",
+      "desktop.aiWindow.usage.refreshAllowance": "刷新额度",
+      "desktop.aiWindow.usage.refreshFailed": "无法刷新 {agent} 的额度",
       "desktop.aiWindow.usage.speedRankTip": "各模型在当前请求中的输出速度中位数，输出很少的请求不计入。",
       "desktop.aiWindow.usage.speedRankTitle": "模型速度",
       "desktop.aiWindow.usage.stripTitle": "请求分布",
@@ -667,7 +1534,19 @@
       "desktop.aiWindow.usage.toolUsesSub": "模型回复中发起的工具调用",
       "desktop.aiWindow.usage.topSessionsRowTip": "在会话页中显示",
       "desktop.aiWindow.usage.topSessionsTip": "会话按费用从高到低排名，没有价格的会话排在后面，按 Token 排名。点击后在会话页中显示该会话。",
-      "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话"
+      "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话",
+      "desktop.aiWindow.usage.contextTitle": "上下文占用",
+      "desktop.aiWindow.usage.contextTip": "会话主线程每次请求发出的提示有多少令牌（输入、缓存读取和缓存写入），按请求先后排列。子代理的请求有自己的上下文，不画在这里。Lithe 启动后 Agent 插件列出过带上下文窗口的模型时，刻度画到这个窗口。",
+      "desktop.aiWindow.usage.contextSeries": "提示",
+      "desktop.aiWindow.usage.contextPeak": "最高 {tokens}",
+      "desktop.aiWindow.usage.contextPeakShare": "最高 {tokens}，占窗口 {window} 的 {share}",
+      "desktop.aiWindow.usage.contextLatest": "最近 {count} 次请求",
+      "desktop.aiWindow.usage.detailContext": "上下文占用",
+      "desktop.aiWindow.usage.contextOfWindow": "{tokens} / {window}（{share}）",
+      "desktop.aiWindow.usage.messages": "消息",
+      "desktop.aiWindow.usage.messagesSub": "你的提示和 Agent 的回复",
+      "desktop.aiWindow.usage.messagesOne": "1 条消息",
+      "desktop.aiWindow.usage.messagesCount": "{count} 条消息"
     }
   }
 }

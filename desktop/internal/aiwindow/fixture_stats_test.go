@@ -117,9 +117,11 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 	if err := f.failure("Stats"); err != nil {
 		return agents.Stats{}, err
 	}
+	messages := f.messagesOf(query)
 	if query.Overview == nil {
 		stats := f.statsProjection(query)
 		stats.Sessions = f.sessionFigures(query)
+		stats.Messages = messages
 		return stats, nil
 	}
 	series := f.statsProjection(query)
@@ -133,7 +135,26 @@ func (f *fakeSource) Stats(ctx context.Context, query agents.StatsQuery) (agents
 		all.Speeds = nil
 	}
 	all.Sessions = f.sessionFigures(query)
+	all.Messages = messages
 	return all, nil
+}
+
+// messagesOf counts the messages of each hour or day of a query that asks for them, as Core does:
+// the agent, session and time filters hold and the filters of calls do not. The synthetic sessions
+// hold two messages a request, its prompt and its reply.
+func (f *fakeSource) messagesOf(query agents.StatsQuery) []agents.MessageCount {
+	if !query.Messages {
+		return nil
+	}
+	plain := agents.StatsQuery{
+		GroupBy: query.GroupBy, Agents: query.Agents, SessionID: query.SessionID, SinceMs: query.SinceMs, UntilMs: query.UntilMs,
+		UTCOffsetSeconds: query.UTCOffsetSeconds, HourAnchorMs: query.HourAnchorMs, Overview: query.Overview,
+	}
+	var counts []agents.MessageCount
+	for _, row := range f.statsProjection(plain).Summaries {
+		counts = append(counts, agents.MessageCount{Key: row.Key, Messages: 2 * row.Calls})
+	}
+	return counts
 }
 
 // inCwds says a request ran in one of the folders, or that there are none to keep: Core compares the

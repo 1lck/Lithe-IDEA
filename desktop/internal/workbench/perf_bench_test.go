@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -472,9 +473,12 @@ const perfTypeLine = 2000
 
 // BenchmarkWorkbenchType is a keystroke and its frame in a file opened through the window, so it
 // includes what the window does on every edit and the editor's own baseline leaves out. "plain"
-// is a file without breakpoints; "breakpoint" has one, which every edit moves with the text.
+// is a file without breakpoints. The others have one breakpoint, which every edit moves with the
+// text: "breakpoint" has it above the line typed on, where no edit reaches it; "breakpointBelow"
+// ten lines below, as when editing the code around a breakpoint; and "breakpointEnd" on the last
+// line of the file, the farthest a breakpoint can be from the edit.
 func BenchmarkWorkbenchType(b *testing.B) {
-	for _, variant := range []string{"plain", "breakpoint"} {
+	for _, variant := range []string{"plain", "breakpoint", "breakpointBelow", "breakpointEnd"} {
 		for _, size := range editorperf.Sizes() {
 			b.Run(variant+"/"+size.Name, func(b *testing.B) {
 				text := editorperf.Text(editorperf.Go, size.Bytes)
@@ -498,9 +502,17 @@ func BenchmarkWorkbenchType(b *testing.B) {
 					return d != nil && d.view != nil && d.view.TextSnapshot().Len() == len(text)
 				})
 				d := p.docs.byPath(path)
-				if variant == "breakpoint" {
+				switch variant {
+				case "breakpoint":
 					h.app.toggleBreakpointAt(p, d.path, 10)
+				case "breakpointBelow":
+					h.app.toggleBreakpointAt(p, d.path, perfTypeLine+10)
+				case "breakpointEnd":
+					// The text ends with a line break, so its last line with text is the
+					// one before the empty line that follows the break.
+					h.app.toggleBreakpointAt(p, d.path, int64(d.view.TextSnapshot().LineCount()-1))
 				}
+				before := slices.Clone(p.debug.breakpoints[d.path])
 				if err := h.driver.Key(gfx.KeyEnd, 0); err != nil {
 					b.Fatal(err)
 				}
@@ -521,8 +533,8 @@ func BenchmarkWorkbenchType(b *testing.B) {
 				if got, want := d.view.TextSnapshot().Len(), len(text)+i%2; got != want {
 					b.Fatalf("the document is %d bytes after typing, want %d", got, want)
 				}
-				if got := len(p.debug.breakpoints[d.path]); variant == "breakpoint" && got != 1 {
-					b.Fatalf("the file has %d breakpoints after typing, want the one it was given", got)
+				if got := p.debug.breakpoints[d.path]; i%2 == 0 && !slices.Equal(got, before) {
+					b.Fatalf("the file's breakpoints are %+v after typing, want %+v as before", got, before)
 				}
 			})
 		}

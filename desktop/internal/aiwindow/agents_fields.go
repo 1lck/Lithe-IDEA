@@ -131,9 +131,68 @@ func appendMenu(specs []agentFieldSpec, owner agents.ProvidersAgent, field agent
 // in every row: the fields some agent in the list carries, in the order model, effort, speed, provider,
 // profile, whether some agent has the button that updates its CLI or installs it, and whether some has
 // the release notes of a newer version to open. An agent without a field leaves its place empty.
+//
+// folded are the fields a narrow page moved from the rows into the details, where each keeps its
+// control.
 type agentColumns struct {
 	fields        []string
 	update, notes bool
+	folded        []string
+}
+
+// The widths fit reckons a row with, beside those of the fields and of the column at its end.
+const (
+	// agentRowPad is the padding of a row, left and right together, and agentRowGap the space between
+	// two of its parts.
+	agentRowPad, agentRowGap = 22, 8
+	// agentDetailsWidth is the room of the button that opens the details, in the longer language.
+	agentDetailsWidth = 68
+)
+
+// foldOrder are the fields a narrow page folds into the details, the first to go first: the
+// profile, the speed and the effort. The model and the provider stay in the row.
+var foldOrder = []string{agents.ProviderOpSetProfile, agents.ProviderOpSetSpeed, agents.ProviderOpSetEffort}
+
+// nameRoom is the width a row room wide leaves the agent's name with every field at its full
+// width.
+func (cols agentColumns) nameRoom(room float32) float32 {
+	room -= agentRowPad + agentRowGap + agentDetailsWidth
+	if len(cols.fields) > 0 {
+		room -= agentRowGap
+	}
+	for i, op := range cols.fields {
+		if i > 0 {
+			room -= agentFieldGap
+		}
+		room -= fieldWidth(op)
+	}
+	if cols.update || cols.notes {
+		room -= agentRowGap
+	}
+	if cols.update {
+		room -= agentUpdateWidth
+	}
+	if cols.notes {
+		room -= agentNotesWidth + 4
+	}
+	return room
+}
+
+// fit are the columns for a page room wide. While the fields at their full width leave the name less
+// than its least, one more of foldOrder goes from the rows into the details; what cannot be folded
+// shrinks as before.
+func (cols agentColumns) fit(room float32) agentColumns {
+	cols.fields, cols.folded = slices.Clone(cols.fields), nil
+	for _, op := range foldOrder {
+		if cols.nameRoom(room) >= agentNameMin {
+			break
+		}
+		if at := slices.Index(cols.fields, op); at >= 0 {
+			cols.fields = slices.Delete(cols.fields, at, at+1)
+			cols.folded = append(cols.folded, op)
+		}
+	}
+	return cols
 }
 
 // fieldOrder is where the field that op sets stands among the fields of a row.

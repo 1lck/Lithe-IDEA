@@ -191,6 +191,12 @@ func (l *libraryModel) importableKeys(tab libraryTab) []string {
 				keys = append(keys, group.key)
 			}
 		}
+	case libraryEnvironment:
+		for _, group := range l.foundVariableGroups() {
+			if _, ok := variableImport(group); ok {
+				keys = append(keys, group.key)
+			}
+		}
 	default:
 		if documents, ok := tabDocuments(tab); ok {
 			for _, group := range l.foundDocumentGroups(documents) {
@@ -210,6 +216,8 @@ func (l *libraryModel) libraryFull(tab libraryTab) bool {
 		return len(l.view.Library.MCPServers) >= maxLibraryItems
 	case libraryHooks:
 		return len(l.view.Library.Hooks) >= maxLibraryItems
+	case libraryEnvironment:
+		return len(l.view.Library.Environment) >= maxLibraryItems
 	}
 	if documents, ok := tabDocuments(tab); ok {
 		return len(l.view.Library.Documents(documents)) >= maxLibraryItems
@@ -256,6 +264,14 @@ func (m *Model) importFound(tab libraryTab, keys []string) {
 		if len(skills) > 0 {
 			m.importSkills(skills, action)
 		}
+	case libraryEnvironment:
+		var variables []variableSource
+		for _, group := range l.foundVariableGroups() {
+			if variable, ok := variableImport(group); ok && (want == nil || want[group.key]) {
+				variables = append(variables, variable)
+			}
+		}
+		m.bringVariables(variables, action)
 	default:
 		if category, ok := tabDocuments(tab); ok {
 			var documents []documentSource
