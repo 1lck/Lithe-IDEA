@@ -18,6 +18,14 @@ type Source interface {
 	Calls(ctx context.Context, query agents.CallsQuery) (agents.CallList, error)
 	ListPage(ctx context.Context, query agents.ListQuery) (agents.SessionList, error)
 	SearchSessions(ctx context.Context, query agents.SearchQuery) ([]agents.FoundSession, error)
+	// ResumeCommand asks how to continue a recorded session in the agent's own terminal interface
+	// with the CLI at toolPath; Export reads a recorded session as Markdown. Neither starts or writes
+	// anything.
+	ResumeCommand(ctx context.Context, agent, sessionID, toolPath string) (agents.ResumeCommand, error)
+	Export(ctx context.Context, query agents.ExportQuery) (agents.Exported, error)
+	// Subagents reads the threads of a recorded session other than its main one, with what each
+	// used and its calls.
+	Subagents(ctx context.Context, agent, sessionID string) (agents.Subagents, error)
 	ReadLibrary(ctx context.Context, query agents.LibraryQuery) (agents.LibraryView, error)
 	// SaveLibrary replaces the library; Core then writes the instruction block of every agent that
 	// follows it and answers what it did to each file.

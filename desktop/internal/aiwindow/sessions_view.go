@@ -334,6 +334,9 @@ func (w *window) otherAgentRow(c ui.C, one foundSession) {
 				parts = append(parts, w.homePath(session.Cwd))
 			}
 			ui.Text(c, strings.Join(parts, " · ")).FontSize(11.5).Color(p.faint).Ellipsis()
+			if one.hit.Snippet != "" {
+				w.snippetLine(c.Part("snippet"), one.hit)
+			}
 		})
 	})
 	if open && row.Clicked() {
@@ -464,6 +467,15 @@ func (w *window) sessionRow(c ui.C, session agents.RecordedSession, layout sessi
 	usage, hasUsage := s.usage[ref]
 	agent, known := w.model.agent(session.Agent)
 	resumable := w.model.opts.Resume != nil && known && agent.MayResume
+	// A session a search found shows the piece of its message that holds the words.
+	var snippet agents.SearchHit
+	if s.searched != "" {
+		snippet = s.hits[ref]
+	}
+	height := float32(sessionRowHeight)
+	if snippet.Snippet != "" {
+		height += snippetHeight
+	}
 	figures := func() {
 		w.sessionFigures(c, usage.total, hasUsage, layout)
 	}
@@ -472,7 +484,7 @@ func (w *window) sessionRow(c ui.C, session agents.RecordedSession, layout sessi
 			c.After(func() { w.model.resume(session) })
 		}
 	}
-	ui.Row(c).FillWidth().Height(sessionRowHeight).Shrink(0).PadRight(12).Gap(8).Items(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(height).Shrink(0).PadRight(12).Gap(8).Items(ui.Center).Children(func() {
 		row := ui.ButtonBase(c.Part("session"), title).Grow(1).Shrink(1).MinWidth(0).FillHeight().PadSides(0, 8, 0, sessionIndent).
 			Gap(10).Items(ui.Center).Radius(7).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
 		row.Children(func() {
@@ -484,6 +496,9 @@ func (w *window) sessionRow(c ui.C, session agents.RecordedSession, layout sessi
 				}
 				ui.Text(c, title).FontSize(13).Color(color).Ellipsis()
 				ui.Text(c, w.sessionLine(session, usage, hasUsage)).FontSize(11.5).Color(p.faint).Ellipsis()
+				if snippet.Snippet != "" {
+					w.snippetLine(c.Part("snippet"), snippet)
+				}
 			})
 			if layout.inline {
 				figures()
@@ -630,7 +645,7 @@ func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usag
 		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailMessages"), count(session.MessageCount))
 	}
 	if session.SubagentCount > 0 {
-		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSubagents"), count(session.SubagentCount))
+		w.subagentLines(c.Part("subagents"), session)
 	}
 	total := usage.total
 	if t := sums(total.Tokens); known && t.total() > 0 {
@@ -670,6 +685,9 @@ func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usag
 	if session.ReadBytes > 0 {
 		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSize"), byteSize(session.ReadBytes))
 	}
+	if command := w.model.sessions.command; command.ref == (sessionRef{session.Agent, session.SessionID}) && command.line != "" {
+		w.commandLine(c.Part("command"), command.line)
+	}
 	// A session a search found shows its conversation at where the search found the words.
 	var hit *agents.SearchHit
 	if found, ok := w.model.sessions.hits[sessionRef{session.Agent, session.SessionID}]; ok && w.model.sessions.searched != "" {
@@ -685,5 +703,119 @@ func (w *window) sessionDetailLines(c ui.C, session agents.RecordedSession, usag
 		if w.textButton(c.Part("requests"), label, icons.ListFilter, buttonAction, false) {
 			c.After(func() { w.model.sessionRequests(session) })
 		}
+		if w.model.opts.SaveFile != nil {
+			running := w.model.sessions.export.running
+			if w.textButton(c.Part("export"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.export"), icons.Download, buttonAction, running) {
+				c.After(func() { w.model.exportSession(session) })
+			}
+		}
 	})
+}
+
+// snippetHeight is what a session row of a search's results grows by for its snippet line.
+const snippetHeight = 18
+
+// snippetLine is the piece of a hit's message Core gave, on one line, with the searched words
+// marked. A line too long for the row is cut at its end.
+func (w *window) snippetLine(c ui.C, hit agents.SearchHit) {
+	p := &w.pal
+	ui.Row(c).FillWidth().Height(16).Items(ui.Center).Clip().Children(func() {
+		for _, part := range snippetParts(hit.Snippet, hit.SnippetMatches) {
+			text := ui.Text(c, part.text).FontSize(11.5).Shrink(0)
+			if part.match {
+				text.Color(p.fg).Weight(gfx.WeightSemibold).Background(p.amberSoft).Radius(3)
+				continue
+			}
+			text.Color(p.muted)
+		}
+	})
+}
+
+// commandLine is the line of a session's panel with the command that continues it in the agent's
+// own terminal interface, and a button that copies it.
+func (w *window) commandLine(c ui.C, command string) {
+	p := &w.pal
+	ui.Row(c).FillWidth().Gap(16).Items(ui.Center).Children(func() {
+		ui.Row(c).Width(120).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailCommand")).FontSize(12).Color(p.muted).Ellipsis().Shrink(1)
+			w.infoButton(c.Part("why"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailCommandHelp"))
+		})
+		ui.Row(c).Shrink(1).MinWidth(0).Background(p.card).Radius(5).PadSides(2, 8, 2, 8).Children(func() {
+			ui.Text(c, command).FontSize(12).Mono().Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+		})
+		if w.iconButton(c.Part("copy"), icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.copy"), false) {
+			w.model.copy(command)
+		}
+	})
+}
+
+// subagentLines are the subagents of a session's panel: how many the list counts and, once Core
+// read them, one row each with its kind, its title, when it started and what it used. A row opens
+// the subagent's conversation at its first call.
+func (w *window) subagentLines(c ui.C, session agents.RecordedSession) {
+	p := &w.pal
+	sub := &w.model.sessions.subagents
+	mine := sub.ref == (sessionRef{session.Agent, session.SessionID})
+	ui.Row(c).FillWidth().Gap(16).Items(ui.Start).Children(func() {
+		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSubagents")).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Text(c, count(session.SubagentCount)).FontSize(12).Color(p.fg)
+			switch {
+			case !mine || (sub.loading && !sub.answered):
+				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.menuLoading")).FontSize(11.5).Color(p.faint)
+			case sub.err != "" && !sub.answered:
+				ui.Text(c, w.failureText(sub.err)).FontSize(11.5).Color(p.red).Ellipsis()
+			default:
+				for i, subagent := range sub.list.Subagents {
+					w.subagentRow(c.Key(strconv.Itoa(i)+"\x00"+subagent.ThreadID), subagent)
+				}
+				if sub.list.Truncated {
+					ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.subagentsTruncated")).FontSize(11.5).Color(p.faint)
+				}
+			}
+		})
+	})
+}
+
+// subagentRow is one subagent of a session's panel.
+func (w *window) subagentRow(c ui.C, subagent agents.Subagent) {
+	p := &w.pal
+	title := subagent.Title
+	if title == "" {
+		title = i18n.Shared(w.lang, "desktop.aiWindow.sessions.subagentUntitled")
+	}
+	var parts []string
+	if subagent.StartedAtMs > 0 {
+		parts = append(parts, w.clock(subagent.StartedAtMs))
+	}
+	if usage := subagent.Usage; usage != nil {
+		parts = append(parts, w.callsLine(usage.Calls, usage.FailedCalls, ""))
+		if t := sums(usage.Tokens).total(); t > 0 {
+			parts = append(parts, compact(t)+" "+i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"))
+		}
+	}
+	open := w.model.opts.View != nil && len(subagent.Calls) > 0 && callLocatable(subagent.Calls[0])
+	row := ui.ButtonBase(c.Part("open"), title).FillWidth().MinHeight(30).PadSides(4, 8, 4, 8).Gap(8).Items(ui.Center).Radius(6).
+		Background(p.card).Focus(w.focusRing())
+	if open {
+		row = row.Hover(ui.Look{}.Background(p.pill))
+	} else {
+		row = row.Disabled(true)
+	}
+	row.Children(func() {
+		if subagent.Kind != "" {
+			ui.Row(c.Part("kind")).Shrink(0).Background(p.accentSoft).Radius(4).PadSides(1, 6, 1, 6).Children(func() {
+				ui.Text(c, subagent.Kind).FontSize(11).Color(p.accent)
+			})
+		}
+		color := p.fg
+		if subagent.Title == "" {
+			color = p.faint
+		}
+		ui.Text(c, title).FontSize(12).Color(color).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(c, strings.Join(parts, " · ")).FontSize(11.5).Color(p.muted).Shrink(0)
+	})
+	if open && row.Clicked() {
+		c.After(func() { w.model.viewSubagent(subagent) })
+	}
 }

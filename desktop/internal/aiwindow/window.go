@@ -2,8 +2,10 @@ package aiwindow
 
 import (
 	"errors"
+	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,8 +48,8 @@ type WindowOptions struct {
 	// ChooseDirectory asks the user for a directory and returns "" when they cancel; nil is the
 	// system's directory panel.
 	ChooseDirectory func(title string) (string, error)
-	// SaveFile asks the user where to save a CSV file, suggesting its name, and returns "" when
-	// they cancel; nil is the system's save panel.
+	// SaveFile asks the user where to save a file, suggesting its name, whose extension (.csv or
+	// .md) the panel keeps, and returns "" when they cancel; nil is the system's save panel.
 	SaveFile func(title, suggested string) (string, error)
 	// Reveal shows a file or a directory in the system's file manager; nil is the system's. It can
 	// wait for the file manager, so the window calls it away from its own thread.
@@ -139,11 +141,12 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 	}
 	if opts.SaveFile == nil {
 		opts.SaveFile = func(title, suggested string) (string, error) {
+			extension, filter := saveFilter(suggested)
 			path, err := app.SaveFile(app.SaveFileOptions{
 				Title:            title,
 				SuggestedName:    suggested,
-				DefaultExtension: "csv",
-				Filters:          []app.FileFilter{{Name: "CSV", Pattern: "*.csv"}},
+				DefaultExtension: extension,
+				Filters:          []app.FileFilter{filter},
 			})
 			if errors.Is(err, app.ErrCanceled) {
 				return "", nil
@@ -737,4 +740,13 @@ func (m *Model) busy() bool {
 		return m.providers.loading || m.providers.usageLoading()
 	}
 	return m.sessions.loading
+}
+
+// saveFilter is the extension and the filter of the save panel for a file named name: a Markdown
+// file for .md, a CSV file otherwise. The filter names are the formats' own names.
+func saveFilter(name string) (string, app.FileFilter) {
+	if strings.EqualFold(filepath.Ext(name), ".md") {
+		return "md", app.FileFilter{Name: "Markdown", Pattern: "*.md"}
+	}
+	return "csv", app.FileFilter{Name: "CSV", Pattern: "*.csv"}
 }

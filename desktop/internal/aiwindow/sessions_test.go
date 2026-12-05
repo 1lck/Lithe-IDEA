@@ -32,6 +32,9 @@ func hitIn(id string) agents.SearchHit {
 	return agents.SearchHit{
 		Agent: session.Agent, PluginID: session.PluginID, AgentID: session.AgentID, SessionID: id, Path: session.Path,
 		Range: agents.ByteRange{Start: 1200, End: 2400}, AtMs: session.UpdatedAtMs, ReadBytes: session.ReadBytes,
+		// The piece of the message Core gives, with "search index" marked.
+		Snippet:        "…profile the search index first, then rebuild it in the background so typing stays fast…",
+		SnippetMatches: [][2]int{{15, 21}, {22, 27}},
 	}
 }
 
@@ -292,8 +295,8 @@ func TestSessionsSearchLooksInTheOtherAgentsWhenOneIsShown(t *testing.T) {
 	searchFor(m, "search index")
 	settle(t, m)
 	want := []agents.SearchQuery{
-		{Text: "search index", Agents: []string{alphaKey}, Limit: sessionsSearched},
-		{Text: "search index", Agents: []string{betaKey}, Limit: otherAgentsShown},
+		{Text: "search index", Agents: []string{alphaKey}, Limit: sessionsSearched, Snippets: true},
+		{Text: "search index", Agents: []string{betaKey}, Limit: otherAgentsShown, Snippets: true},
 	}
 	if !reflect.DeepEqual(source.searchQueries, want) {
 		t.Fatalf("searches = %+v, want %+v", source.searchQueries, want)
@@ -543,6 +546,7 @@ func TestSessionsDetailsShowModelsFileAndOpenTheConversation(t *testing.T) {
 	m := w.model
 	session := testSession("a-1")
 	m.toggleDetail(session)
+	settle(t, m) // the panel reads the session's subagents before it holds still
 	paint(t, driver)
 	for _, want := range []string{
 		i18n.Shared(i18n.English, "desktop.aiWindow.sessions.detailModels"),
