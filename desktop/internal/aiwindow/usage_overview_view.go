@@ -48,6 +48,8 @@ type overviewView struct {
 	clicks barClicks
 	// strip is the bars over the Requests tab's table.
 	strip stripView
+	// context is the context curve over the table of one session's requests.
+	context contextView
 	// heat is the activity calendar's squares laid out for the answer shown.
 	heat heatView
 }

@@ -188,8 +188,10 @@ type requestsModel struct {
 	loadState
 	requestsContent
 	session *sessionFilter
-	offset  int
-	detail  *agents.CallRow
+	// curve is how full the context of that session was, request by request; empty without one.
+	curve  contextCurve
+	offset int
+	detail *agents.CallRow
 	// version changes with the content, so the strip draws its labels afresh.
 	version uint32
 }
@@ -519,6 +521,7 @@ func (m *Model) restoreRequests(clear bool) {
 	if m.plainRequests() {
 		if entry, ok := m.cache.requests.get(m.usage.period, m.now()); ok {
 			r.requestsContent = entry.content
+			r.curve = contextCurve{}
 			r.version++
 			r.settle(entry.at)
 			return
@@ -535,6 +538,9 @@ func (m *Model) restoreRequests(clear bool) {
 type requestsAnswer struct {
 	list  agents.CallList
 	stats agents.Stats
+	// session is the latest requests of the session the tab is narrowed to, whatever the period
+	// and the filters, which the context curve is drawn from.
+	session agents.CallList
 }
 
 // loadRequests reads the shown page of the requests the Usage filters keep over the page's stretch,
@@ -553,8 +559,10 @@ func (m *Model) loadRequests() {
 	// agent's plugin and keeps no copy, and the cache below keeps it only in memory.
 	calls := agents.CallsQuery{SinceMs: from, UntilMs: until, Offset: r.offset, Limit: requestsPage, Previews: true}
 	filter.applyCalls(&calls)
+	var whole *agents.CallsQuery
 	if session != nil {
 		calls.Agents, calls.SessionID = []string{session.agent}, session.id
+		whole = &agents.CallsQuery{Agents: calls.Agents, SessionID: session.id, Limit: agents.MaxCallsPage}
 	}
 	stats := overviewQuery(from, until, now, hourly, filter, split, session)
 	source := m.opts.Source
@@ -565,7 +573,10 @@ func (m *Model) loadRequests() {
 		if answer.list, err = source.Calls(ctx, calls); err != nil {
 			return answer, err
 		}
-		answer.stats, err = source.Stats(ctx, stats)
+		if answer.stats, err = source.Stats(ctx, stats); err != nil || whole == nil {
+			return answer, err
+		}
+		answer.session, err = source.Calls(ctx, *whole)
 		return answer, err
 	}, func(answer requestsAnswer, err error) {
 		r.finish(err)
@@ -575,6 +586,7 @@ func (m *Model) loadRequests() {
 		}
 		content := buildOverview(answer.stats, from, until, hourly, split, now, offset, u.excludeCache)
 		r.list = answer.list
+		r.curve = buildContextCurve(answer.session)
 		r.setStats(content)
 		r.version++
 		if keep {
@@ -605,6 +617,8 @@ func (m *Model) showRequests(failedOnly bool, session *sessionFilter) {
 	}
 	r.session = session
 	r.offset, r.detail = 0, nil
+	// Another session's curve is never shown under this one: the read below draws this one's.
+	r.curve = contextCurve{}
 	u.tab = usageRequests
 	if filter.outcome != u.filter.outcome {
 		u.filter = filter
