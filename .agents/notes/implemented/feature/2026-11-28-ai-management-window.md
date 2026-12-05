@@ -324,6 +324,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - 正确：要显示某个 Agent 的新配置项，让插件在 configuration 声明里报出来，Core 校验后交给窗口，窗口按声明画。
 - 不要：在 `aiwindow` 里写 `if agent.PluginID == "io.github.lithe-idea.claude-code"` 去读 `~/.claude.json`。宿主不认识具体 Agent，读写 CLI 配置是插件后端和 Core 的事。
 - 不要：把 Agent Hub 的插件视图或网页嵌回这个窗口。设置窗口和 AI 管理窗口都不嵌网页。
+- 正确：页面需要搜索框时用 `search_box_view.go` 的 `searchBox`，只给标签、宽度约束和自己的按键与清除动作；搜什么、何时向 Core 查询仍由各页决定。不要再为新页面抄一份搜索框：2026-12-05 之前窗口里有五份几乎相同的实现（用量、资源库、会话、供应商、模型选择器），已合成这一个。
 
 ### 侧栏没做的（Viva 缺口，或 magpie 的做法在这里不适用）
 

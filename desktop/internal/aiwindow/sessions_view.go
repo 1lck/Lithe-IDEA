@@ -162,27 +162,22 @@ func (w *window) agentGlyph(key string) gfx.Icon {
 // Enter searches at once and Escape clears the words, and only claims the key while there are some,
 // so it still reaches whatever it closed otherwise.
 func (w *window) searchField(c ui.C) {
-	p := &w.pal
 	s := &w.model.sessions
-	label := i18n.Shared(w.lang, "desktop.aiWindow.sessions.search")
-	ui.Row(c).Width(searchWidth).Height(searchHeight).Shrink(1).MinWidth(searchMinWidth).PadX(8).Gap(6).Radius(7).Background(p.card).
-		Border(1, p.line).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
-		ui.TextFieldBase(c.Part("search"), &s.query, label, label).Grow(1).Shrink(1).MinWidth(0).FontSize(12).
-			OnKey(func(event gfx.KeyEvent) gfx.EventResult {
-				switch {
-				case event.Key == gfx.KeyEnter:
-					w.model.searchNow()
-					return gfx.EventResult{Handled: true, Repaint: true}
-				case event.Key == gfx.KeyEscape && s.query != "":
-					w.model.clearSearch()
-					return gfx.EventResult{Handled: true, Repaint: true}
-				}
-				return gfx.EventResult{}
-			})
-		if s.query != "" && w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
-			c.After(w.model.clearSearch)
-		}
+	w.searchBox(c, &s.query, searchBoxSpec{
+		label: i18n.Shared(w.lang, "desktop.aiWindow.sessions.search"),
+		width: searchWidth, minWidth: searchMinWidth, height: searchHeight,
+		onKey: func(event gfx.KeyEvent) gfx.EventResult {
+			switch {
+			case event.Key == gfx.KeyEnter:
+				w.model.searchNow()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			case event.Key == gfx.KeyEscape && s.query != "":
+				w.model.clearSearch()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{}
+		},
+		clear: w.model.clearSearch,
 	})
 }
 
