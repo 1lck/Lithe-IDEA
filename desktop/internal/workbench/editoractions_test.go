@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -1038,5 +1039,228 @@ func TestFileURILocalPathNormalizesWindowsAndPOSIX(t *testing.T) {
 	posix, _ := url.Parse("file:///Users/dev/Foo.java")
 	if got := fileURILocalPath(posix, "darwin"); got != filepath.FromSlash("/Users/dev/Foo.java") {
 		t.Fatalf("posix path = %q", got)
+	}
+}
+
+func TestEditorActionsStayVisibleOnEditUntilRefreshed(t *testing.T) {
+	initialCollected := json.RawMessage(`{
+		"actions": [{
+			"id": "run",
+			"range": {"start":{"line":2,"column":3},"end":{"line":2,"column":10}},
+			"title": "Run Main",
+			"icon": "run",
+			"invoke": {"functionID":"nav.invoke"}
+		}]
+	}`)
+	updatedCollected := json.RawMessage(`{
+		"actions": [{
+			"id": "run-updated",
+			"range": {"start":{"line":3,"column":3},"end":{"line":3,"column":10}},
+			"title": "Run Updated",
+			"icon": "run",
+			"invoke": {"functionID":"nav.invoke"}
+		}]
+	}`)
+
+	var (
+		mu           sync.Mutex
+		nextPayload  = initialCollected
+		collectCount int
+		invokedCount int
+	)
+	h, kernel := openNavActionHarness(t, initialCollected, func(json.RawMessage) json.RawMessage {
+		mu.Lock()
+		invokedCount++
+		mu.Unlock()
+		return json.RawMessage(`{}`)
+	})
+	kernel.collectFn = func(json.RawMessage) json.RawMessage {
+		mu.Lock()
+		defer mu.Unlock()
+		collectCount++
+		return nextPayload
+	}
+
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{
+		"Main.java": "class Main {\n  public static void main(String[] args) {}\n}\n",
+	})
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, filepath.Join(root, "Main.java"))
+	h.settle()
+	d := documentNamed(p, "Main.java")
+	if d == nil {
+		t.Fatal("source document was not opened")
+	}
+
+	installCollectedNavActions(t, h, kernel, p, d)
+	if len(d.actions) != 1 || d.actions[0].ID != "run" {
+		t.Fatalf("expected initial action before edit, got %+v", d.actions)
+	}
+	cell := findGutterIconCell(t, d, 1, 0)
+
+	// Open both hover tooltip and action menu state before editing to verify edit closes stale popups.
+	if err := h.driver.Move(cell.X+cell.Width/2, cell.Y+cell.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !d.actionPanel.hoverOpen {
+		t.Fatal("expected hover tooltip to open before edit")
+	}
+	h.app.post(func(a *App) {
+		d.actionPanel.menuOpen = true
+		d.actionPanel.menuLine = 1
+		d.actionPanel.menuLane = "run"
+		d.actionPanel.menuAt = cell
+	})
+	h.settle()
+
+	mu.Lock()
+	collectsBeforeEdit := collectCount
+	nextPayload = updatedCollected
+	mu.Unlock()
+	staleSnapshot := editorActionSnapshot{documentID: d.id, version: d.view.Revision(), collection: d.actionCollection}
+
+	// Edit the document: OnEdit -> documentEdited -> scheduleEditorActions.
+	h.app.post(func(a *App) {
+		if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: 0}, Text: "// comment\n"}}); err != nil {
+			t.Errorf("ApplyEdits: %v", err)
+		}
+	})
+	h.settle()
+
+	// Immediately after the edit (during the 600ms debounce window), the existing gutter icon and
+	// actions must stay visible while stale popups close.
+	if len(d.actions) != 1 || d.actions[0].ID != "run" {
+		t.Fatalf("edit wiped actions before debounced refresh completed: %+v", d.actions)
+	}
+	if len(d.actionPanel.lanes) != 1 || d.actionPanel.lanes[0] != "run" {
+		t.Fatalf("edit wiped action lanes while keeping icons: %+v", d.actionPanel.lanes)
+	}
+	if d.actionPanel.menuOpen || d.actionPanel.hoverOpen {
+		t.Fatalf("edit left stale action popup/hover open: menuOpen=%v hoverOpen=%v", d.actionPanel.menuOpen, d.actionPanel.hoverOpen)
+	}
+	keptCell := findGutterIconCell(t, d, 1, 0)
+
+	// Clicking the kept icon during the debounce window must report stale rather than invoking.
+	h.click(gfx.Point{X: keptCell.X + keptCell.Width/2, Y: keptCell.Y + keptCell.Height/2})
+	h.settle()
+	mu.Lock()
+	gotInvoked := invokedCount
+	mu.Unlock()
+	if gotInvoked != 0 {
+		t.Fatalf("clicking stale kept icon invoked plugin %d times, want 0", gotInvoked)
+	}
+	wantStale := i18n.Shared(h.app.language(), "desktop.editorActions.stale")
+	sawStale := false
+	for _, entry := range h.app.notifications.list {
+		if entry.text == wantStale {
+			sawStale = true
+			break
+		}
+	}
+	if !sawStale {
+		t.Fatalf("expected stale notification %q after clicking kept icon, got %+v", wantStale, h.app.notifications.list)
+	}
+
+	// An earlier in-flight result from before the edit must be rejected.
+	h.app.post(func(a *App) {
+		a.presentEditorActions(p, staleSnapshot, nil, nil, nil)
+	})
+	h.settle()
+	if len(d.actions) != 1 || d.actions[0].ID != "run" {
+		t.Fatalf("stale pre-edit result overwrote kept actions: %+v", d.actions)
+	}
+
+	// Once the debounced collection completes, the updated actions replace the kept ones.
+	h.await("debounced editor actions collection after edit", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return collectCount > collectsBeforeEdit
+	})
+	h.await("updated editor actions presented", func() bool {
+		return len(d.actions) == 1 && d.actions[0].ID == "run-updated"
+	})
+	_ = findGutterIconCell(t, d, 2, 0)
+}
+
+func TestEditorActionsRemovedOnEditReplaceWithEmptyAfterDebounce(t *testing.T) {
+	initialCollected := json.RawMessage(`{
+		"actions": [{
+			"id": "run",
+			"range": {"start":{"line":3,"column":1},"end":{"line":3,"column":5}},
+			"title": "Run Main",
+			"icon": "run",
+			"invoke": {"functionID":"nav.invoke"}
+		}]
+	}`)
+	emptyCollected := json.RawMessage(`{"actions":[]}`)
+
+	var (
+		mu           sync.Mutex
+		nextPayload  = initialCollected
+		collectCount int
+	)
+	h, kernel := openNavActionHarness(t, initialCollected, nil)
+	kernel.collectFn = func(json.RawMessage) json.RawMessage {
+		mu.Lock()
+		defer mu.Unlock()
+		collectCount++
+		return nextPayload
+	}
+
+	root := t.TempDir()
+	const source = "class Main {\n  // line 2\n  void m() {}\n}\n"
+	writeFixture(t, root, map[string]string{"Main.java": source})
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, filepath.Join(root, "Main.java"))
+	h.settle()
+	d := documentNamed(p, "Main.java")
+	if d == nil {
+		t.Fatal("source document was not opened")
+	}
+
+	installCollectedNavActions(t, h, kernel, p, d)
+	_ = findGutterIconCell(t, d, 2, 0)
+
+	mu.Lock()
+	collectsBeforeEdit := collectCount
+	nextPayload = emptyCollected
+	mu.Unlock()
+
+	// Shrink the document below the old icon line (line 3 -> 1 line) and remove the action.
+	h.app.post(func(a *App) {
+		if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len(source)}, Text: "class Main {}"}}); err != nil {
+			t.Errorf("ApplyEdits: %v", err)
+		}
+	})
+	h.settle()
+
+	if len(d.actions) != 1 {
+		t.Fatalf("edit wiped actions before debounced refresh completed: %+v", d.actions)
+	}
+	// Pressing a deleted line index during the debounce window must not crash.
+	h.app.post(func(a *App) {
+		a.pressEditorActionLane(d, 2, 0, gfx.Rect{})
+	})
+	h.settle()
+
+	h.await("empty editor actions collection after edit", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return collectCount > collectsBeforeEdit
+	})
+	h.await("cleared editor actions presented", func() bool {
+		return len(d.actions) == 0 && len(d.actionPanel.lanes) == 0
+	})
+	if caret, ok := d.view.CaretRect(); ok {
+		y := caret.Y + caret.Height/2
+		for x := d.lastArea.X; x < caret.X; x += 2 {
+			if _, _, _, hit := d.view.LineIconAt(x, y); hit {
+				t.Fatalf("expected no gutter icon after empty refresh, hit at x=%.1f y=%.1f", x, y)
+			}
+		}
 	}
 }

@@ -17,9 +17,10 @@ import (
 )
 
 // Plugin editor actions in the editor. A document's actions are collected from its text after the
-// user stops typing, and dropped as soon as the text changes: an action's range and its
-// document version belong to one text. An action shows as a line annotation on its line and as an
-// entry of the editor's menu for that line; choosing it calls the plugin again.
+// user stops typing; existing actions and gutter icons stay visible until the next collection
+// replaces them, while invoking a stale action refuses with a notice because an action's range
+// and its document version belong to one text. An action shows as a line icon or annotation on its
+// line and as an entry of the editor's menu for that line; choosing it calls the plugin again.
 const editorActionDelay = 600 * time.Millisecond
 
 // A collection that times out is retried: a language server reports ready when its handshake
@@ -46,8 +47,9 @@ func editorActionRetryDelay(attempt int) time.Duration {
 	return min(delay, editorActionRetryMax)
 }
 
-// scheduleEditorActions drops the document's actions and collects them again once typing pauses.
-// It starts a fresh retry budget: every trigger (an edit, a server becoming ready, a plugin
+// scheduleEditorActions invalidates in-flight action collections and collects actions again once
+// typing pauses, keeping existing actions and gutter icons visible until the new answer replaces
+// them. It starts a fresh retry budget: every trigger (an edit, a server becoming ready, a plugin
 // registering actions, selecting a document whose collection timed out) deserves its own retries.
 func (a *App) scheduleEditorActions(p *project, d *document) {
 	if d.large {
@@ -56,13 +58,12 @@ func (a *App) scheduleEditorActions(p *project, d *document) {
 	}
 	d.actionRetries = 0
 	d.actionsTimedOut = false
-	a.clearEditorActions(d)
+	a.invalidateEditorActions(d)
 	a.collectEditorActionsAfter(p, d, editorActionDelay)
 }
 
 // collectEditorActionsAfter collects the document's actions after delay, replacing a collection
-// already waiting. What the document shows stays until the new answer replaces it; an edit
-// meanwhile clears it and schedules its own collection.
+// already waiting. What the document shows stays until the new answer replaces it.
 func (a *App) collectEditorActionsAfter(p *project, d *document, delay time.Duration) {
 	if d.actionTimer != nil {
 		d.actionTimer.Stop()
@@ -82,6 +83,20 @@ func (p *project) documentShown(d *document) bool {
 	member := documentMember(d.id)
 	g := p.terms.bench.GroupOf(member)
 	return g != nil && g.Selected == member
+}
+
+// invalidateEditorActions rejects in-flight action results and closes transient hover/menu popups
+// whose positions may be stale, while preserving existing actions and gutter icons until the next
+// collection replaces them.
+func (a *App) invalidateEditorActions(d *document) {
+	d.actionCollection++
+	d.actionPanel.menuOpen = false
+	a.clearEditorActionHover(d)
+	if a.linkHover.view == d.view {
+		a.clearHoveredLink()
+	} else {
+		d.view.SetHoveredLink(nil)
+	}
 }
 
 // clearEditorActions forgets the document's actions and their annotations.
@@ -114,6 +129,7 @@ func (a *App) collectEditorActions(p *project, d *document) {
 	// The plugins of a remote workspace do not run yet (#2231): its documents name placeholder
 	// paths, which have nothing on this computer.
 	if a.plugins == nil || d.virtual || d.large || d.path == "" || p.remote != nil {
+		a.clearEditorActions(d)
 		return
 	}
 	data, _ := d.view.Text()
@@ -327,7 +343,7 @@ func editorActionChoices(actions []pluginservice.EditorAction, line int, lane st
 func (a *App) pressEditorActionLane(d *document, line, slot int, cell gfx.Rect) {
 	d.actionPanel.hoverOpen = false
 	p := a.project
-	if p == nil || p.docs.find(d.id) != d || slot < 0 || slot >= len(d.actionPanel.lanes) {
+	if p == nil || p.docs.find(d.id) != d || line < 0 || line >= d.view.TextSnapshot().LineCount() || slot < 0 || slot >= len(d.actionPanel.lanes) {
 		return
 	}
 	lane := d.actionPanel.lanes[slot]
