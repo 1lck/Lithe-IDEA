@@ -17,20 +17,53 @@ import (
 
 // fakeWorkbench stands in for the window.
 type fakeWorkbench struct {
-	mu         sync.Mutex
-	edits      []EditRequest
-	editErr    error
-	snapshot   string
-	opened     []OpenRequest
-	prompts    chan PromptRequest
-	release    chan struct{}
-	choice     *int
-	external   []string
-	terminals  []TerminalSpec
-	consent    bool
-	sessions   []*fakeTerminal
-	virtual    []VirtualDocument
-	openResult OpenResult
+	mu               sync.Mutex
+	edits            []EditRequest
+	editErr          error
+	snapshot         string
+	opened           []OpenRequest
+	prompts          chan PromptRequest
+	release          chan struct{}
+	choice           *int
+	external         []string
+	terminals        []TerminalSpec
+	consent          bool
+	sessions         []*fakeTerminal
+	virtual          []VirtualDocument
+	openResult       OpenResult
+	listRes          RecentProjectsListResult
+	recentEdits      []json.RawMessage
+	recentEditDryRun []bool
+	recentEditErr    error
+	recentEditRes    RecentProjectsChangeResult
+	capacities       []int
+	capDryRun        []bool
+	capRes           RecentProjectsCapacityResult
+}
+
+func (w *fakeWorkbench) RecentProjectsList(context.Context) (RecentProjectsListResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.listRes, nil
+}
+
+func (w *fakeWorkbench) RecentProjectsEdit(_ context.Context, operations json.RawMessage, dryRun bool) (RecentProjectsChangeResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.recentEditErr != nil {
+		return RecentProjectsChangeResult{}, w.recentEditErr
+	}
+	w.recentEdits = append(w.recentEdits, operations)
+	w.recentEditDryRun = append(w.recentEditDryRun, dryRun)
+	return w.recentEditRes, nil
+}
+
+func (w *fakeWorkbench) RecentProjectsSetCapacity(_ context.Context, capacity int, dryRun bool) (RecentProjectsCapacityResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.capacities = append(w.capacities, capacity)
+	w.capDryRun = append(w.capDryRun, dryRun)
+	return w.capRes, nil
 }
 
 func (w *fakeWorkbench) Documents(context.Context, string) ([]DocumentSummary, error) {

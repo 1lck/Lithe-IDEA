@@ -50,7 +50,15 @@ const (
 	recentSetTags       recentKind = "setTags"
 	recentFilter        recentKind = "filter"
 	recentImportEntries recentKind = "importEntries"
+	recentEdit          recentKind = "edit"
 )
+
+// EditRecentProjects applies a batch of plugin operations (upsert, remove,
+// setPinned, setTags) atomically. operations is the plugin's operations array,
+// forwarded unchanged; Core validates each operation and the total path bound.
+func EditRecentProjects(operations json.RawMessage) RecentAction {
+	return RecentAction{kind: recentEdit, editOperations: slices.Clone(operations)}
+}
 
 // RecordRemoteRecent records a folder after its remote workspace opens successfully.
 func RecordRemoteRecent(remote RecentRemoteProject, openedAt time.Time) RecentAction {
@@ -82,17 +90,18 @@ func ImportRecentEntries(entries []RecentProject) RecentAction {
 
 // RecentAction is a history mutation or a filter request. Use a constructor to build it.
 type RecentAction struct {
-	kind         recentKind
-	path         string
-	paths        []string
-	openedAt     int64
-	remote       *RecentRemoteProject
-	tags         []string
-	expectedTags *[]string
-	query        string
-	tag          string
-	imported     []RecentProject
-	pinned       bool
+	kind           recentKind
+	path           string
+	paths          []string
+	openedAt       int64
+	remote         *RecentRemoteProject
+	tags           []string
+	expectedTags   *[]string
+	query          string
+	tag            string
+	imported       []RecentProject
+	pinned         bool
+	editOperations json.RawMessage
 }
 
 // RecordRecent updates the open time for one local project and retains its metadata.
@@ -199,6 +208,11 @@ func (a RecentAction) MarshalJSON() ([]byte, error) {
 			Kind    recentKind      `json:"kind"`
 			Entries []RecentProject `json:"entries"`
 		}{a.kind, nonNil(a.imported)})
+	case recentEdit:
+		return json.Marshal(struct {
+			Kind       recentKind      `json:"kind"`
+			Operations json.RawMessage `json:"operations"`
+		}{a.kind, a.editOperations})
 	case recentNormalize:
 		return json.Marshal(recentKindWire{Kind: a.kind})
 	}

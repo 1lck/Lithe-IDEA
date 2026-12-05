@@ -296,6 +296,7 @@ func (s settings) clone() settings {
 	s.MarketplaceSources = slices.Clone(s.MarketplaceSources)
 	s.DismissedPluginRecommendations = slices.Clone(s.DismissedPluginRecommendations)
 	s.EditorTabLimit = cloneSetting(s.EditorTabLimit)
+	s.RecentProjectCapacity = cloneSetting(s.RecentProjectCapacity)
 	s.ProcessTermination.ConfirmTerminalTabClose = cloneSetting(s.ProcessTermination.ConfirmTerminalTabClose)
 	s.ProcessTermination.GracefulStopSeconds = cloneSetting(s.ProcessTermination.GracefulStopSeconds)
 	s.DebugSteppingFilters = maps.Clone(s.DebugSteppingFilters)

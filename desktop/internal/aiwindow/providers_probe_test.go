@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -421,5 +422,23 @@ func TestProbeResultTextCoversEveryCategory(t *testing.T) {
 		if text := failureTextIn(i18n.English, code); text == "" || strings.Contains(text, code) {
 			t.Errorf("the refusal %s has no message of its own: %q", code, text)
 		}
+	}
+}
+
+// The preset list files presets under headings only when one of them is of a kind the window
+// knows; presets of no kind, such as one for each protocol, are one list without a lone "Other".
+func TestPresetHeadings(t *testing.T) {
+	if presetHeadings(protocolPresets) {
+		t.Fatal("protocol presets got headings")
+	}
+	if presetHeadings(nil) {
+		t.Fatal("no presets got headings")
+	}
+	mixed := append(slices.Clone(protocolPresets), agents.ProviderPreset{ID: "server", Name: "Server", Kind: agents.PresetLocal})
+	if !presetHeadings(mixed) {
+		t.Fatal("a preset of a known kind got no heading")
+	}
+	if presetHeadings([]agents.ProviderPreset{{ID: "odd", Name: "Odd", Kind: "elsewhere"}}) {
+		t.Fatal("a kind the window does not know got a heading")
 	}
 }

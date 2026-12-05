@@ -400,17 +400,31 @@ func (a *App) terminalView(c ui.C, t *terminal) {
 	if t.find.open {
 		ui.Column(c.Part(name + "-find")).Fill().Children(func() {
 			a.terminalFindBar(c, t)
-			box := ui.Control(c.Part(name), a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
-			box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
-			ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
-			a.terminalMenu(c, box, t)
+			a.terminalGrid(c, name, t)
 		})
 		return
 	}
+	a.terminalGrid(c, name, t)
+}
+
+// terminalGrid owns terminal input in either layout. A focused grid's Find chord
+// takes precedence over the window's Find binding.
+func (a *App) terminalGrid(c ui.C, name string, t *terminal) {
 	box := ui.Control(c.Part(name), a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
+	if t.refocusGrid {
+		box.RequestFocus()
+		t.refocusGrid = false
+	}
 	// A project tree row dropped on the terminal pastes its path (terminal_drop.go).
 	box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
 	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
+	if box.Shortcut(primaryModifier(), "f") {
+		selection := t.find.openingSelection(t.view)
+		c.After(func() {
+			t.find.show(selection)
+			a.performed("terminal.find.open", surfaceShortcut)
+		})
+	}
 	a.terminalMenu(c, box, t)
 }
 
@@ -504,20 +518,14 @@ func (a *App) terminalToolBody(c ui.C, p *project) {
 	}
 }
 
-// onShortcut is the window's base handler of chords: the chords of the shell go to the
-// terminal that has the keyboard and the editor's chords (copy, cut, paste, select all, undo,
-// redo and save) to the file that has it, since a Control's Handlers see keys but not the
-// chords a window is offered as shortcuts. The window's own chords are declared in the page
-// (see windowShortcuts).
+// onShortcut handles chords left by the focused control and the page's windowShortcuts.
+// It forwards shell input and editor commands to the view that owns the keyboard.
 func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if !event.Release {
 		a.followKeyboardView(event.Target)
 		if result := a.pluginSemanticsShortcut(event); result.Handled {
 			return result
 		}
-	}
-	if result := a.terminalFindShortcut(event); result.Handled {
-		return result
 	}
 	if t := a.focusedTerminal(event.Target); t != nil {
 		if result, handled := t.Shortcut(event); handled {

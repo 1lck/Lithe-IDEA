@@ -29,7 +29,7 @@ func (a *App) welcomeProjection() core.RecentProjectsResult {
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	project := func(tag string) (core.RecentProjectsResult, error) {
-		return a.kernel.ReduceRecentProjects(ctx, a.recent, core.FilterRecent(query, tag), 0)
+		return a.kernel.ReduceRecentProjects(ctx, a.recent, core.FilterRecent(query, tag), a.recentCapacity())
 	}
 	result, err := project(w.tag)
 	if err == nil && w.tag != "" {

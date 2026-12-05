@@ -24,7 +24,8 @@ const (
 var presetKinds = []string{agents.PresetVendor, agents.PresetRelay, agents.PresetLocal}
 
 // presetList offers the presets the agent's plugin lists to start a new provider from, grouped by
-// kind in the plugin's order, and after them a provider the user describes.
+// kind in the plugin's order, and after them a provider the user describes. Presets of no kind,
+// such as one for each protocol the agent speaks, are one list without a heading.
 func (w *window) presetList(c ui.C, owner agents.ProvidersAgent) {
 	p := &w.pal
 	m := w.model
@@ -34,18 +35,19 @@ func (w *window) presetList(c ui.C, owner agents.ProvidersAgent) {
 			ui.Column(c).FillWidth().Pad(4).Gap(1).Children(func() {
 				// The plugin names the presets; an ID it gives twice must not make two rows of one key.
 				var keys rowkey.Keys
+				headings := presetHeadings(owner.Presets)
 				for _, kind := range append(slices.Clone(presetKinds), "") {
 					first := true
 					for _, preset := range owner.Presets {
 						if presetKind(preset) != kind {
 							continue
 						}
-						if first {
-							first = false
+						if first && headings {
 							ui.Row(c.Key("kind:"+kind)).FillWidth().PadSides(6, 8, 2, 8).Children(func() {
 								ui.Text(c, w.presetKindText(kind)).FontSize(11).Weight(gfx.WeightMedium).Color(p.faint)
 							})
 						}
+						first = false
 						id := preset.ID
 						if w.presetRow(c.Key(keys.Next(id)), preset) {
 							c.After(func() { m.choosePreset(id) })
@@ -58,6 +60,12 @@ func (w *window) presetList(c ui.C, owner agents.ProvidersAgent) {
 			c.After(func() { m.choosePreset("") })
 		}
 	})
+}
+
+// presetHeadings reports whether the list files presets under headings: only when one of them is
+// of a kind the window knows, so a list of presets of no kind gets no lone "Other" heading.
+func presetHeadings(presets []agents.ProviderPreset) bool {
+	return slices.ContainsFunc(presets, func(preset agents.ProviderPreset) bool { return presetKind(preset) != "" })
 }
 
 // presetKind is the kind the list files a preset under: its own when the window knows it, none

@@ -20,11 +20,16 @@ const installedPackageWorkflows = [
   ["desktop/internal/workbench/editor_preferences_publication_test.go", "TestEditorPreferencesLeavesInstalledPackageUnchanged"],
   ["desktop/internal/workbench/file_type_mappings_test.go", "TestFileTypeMappingsStayOutsideInstalledPackage"],
   ["desktop/internal/workbench/welcome_recent_test.go", "TestRecentProjectsLeaveInstalledPackageUnchanged"],
-  ["desktop/internal/workbench/ai_window_test.go", "TestAgentLibraryLeavesInstalledPackageUnchanged"],
+  [
+    "desktop/internal/workbench/ai_window_test.go",
+    "TestAgentLibraryLeavesInstalledPackageUnchanged",
+    "TestAgentUsageDataLeavesInstalledPackageUnchanged",
+  ],
 ];
 
-function workflowTest(name, body = "\tif !installedpackagetest.Run(t) {\n\t\treturn\n\t}\n") {
-  return `package sample\n\nfunc ${name}(t *testing.T) {\n${body}}\n`;
+function workflowFile(names, body = "\tif !installedpackagetest.Run(t) {\n\t\treturn\n\t}\n") {
+  const functions = names.map((name) => `func ${name}(t *testing.T) {\n${body}}\n`);
+  return `package sample\n\n${functions.join("\n")}`;
 }
 
 function fixture(t) {
@@ -45,14 +50,15 @@ function fixture(t) {
     mkdirSync(resolve(file, ".."), { recursive: true });
     writeFileSync(file, content);
   };
-  for (const [name, testName] of installedPackageWorkflows) write(name, workflowTest(testName));
+  for (const [file, ...names] of installedPackageWorkflows) write(file, workflowFile(names));
   const run = () => spawnSync("zsh", [script], { cwd: root, encoding: "utf8", timeout: 5000 });
   return { root, write, run };
 }
 
 test("checks both desktop platforms and fails closed on executable-derived paths", { timeout: 15000 }, (t) => {
   const f = fixture(t);
-  assert.equal(f.run().status, 0);
+  const initial = f.run();
+  assert.equal(initial.status, 0, initial.stderr);
   f.write("desktop/internal/resource_windows.go", "package sample\nvar path = os.Executable()\n");
   const result = f.run();
   assert.notEqual(result.status, 0);
@@ -81,16 +87,27 @@ test("requires each listed workflow to keep its installed-package test", { timeo
   const f = fixture(t);
   const [file, name] = installedPackageWorkflows[0];
   // The call sits in another function, so the listed test no longer runs through the copy.
-  f.write(file, `${workflowTest(name, "")}\nfunc other(t *testing.T) { installedpackagetest.Run(t) }\n`);
+  f.write(file, `${workflowFile([name], "")}\nfunc other(t *testing.T) { installedpackagetest.Run(t) }\n`);
   let result = f.run();
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, new RegExp(`must keep ${name}`));
-  f.write(file, workflowTest(`${name}Renamed`));
+  f.write(file, workflowFile([`${name}Renamed`]));
   assert.notEqual(f.run().status, 0);
   rmSync(resolve(f.root, file));
   result = f.run();
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, new RegExp(`must keep ${name}`));
-  f.write(file, workflowTest(name));
+  f.write(file, workflowFile([name]));
   assert.equal(f.run().status, 0);
+});
+
+test("reports the missing workflow when two tests share a file", { timeout: 15000 }, (t) => {
+  const f = fixture(t);
+  const [file, ...names] = installedPackageWorkflows.find(([path]) => path === "desktop/internal/workbench/ai_window_test.go");
+  for (const missing of names) {
+    f.write(file, workflowFile(names.filter((name) => name !== missing)));
+    const result = f.run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, new RegExp(`must keep ${missing}`));
+  }
 });
