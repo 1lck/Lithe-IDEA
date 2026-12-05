@@ -1,6 +1,7 @@
 package aiwindow
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -11,16 +12,20 @@ import (
 )
 
 // agentDetailLabelWidth is the width of the names in an agent's details, so that the values line
-// up.
-const agentDetailLabelWidth = 96
+// up; agentDetailFieldWidth is that of the control of a field the row has no room for.
+const (
+	agentDetailLabelWidth = 96
+	agentDetailFieldWidth = 200
+)
 
 // agentDetail is the panel under an agent's row that its click opens: what Core and the plugin
 // report of it beyond the row. The agent's ID, plugin and command, the CLI version and the account,
 // what the CLI uses with where each value comes from, what the user allowed, what it holds of the
 // library, the requests of the last 30 days, and its configuration files, each with a button that
 // shows it in the file manager; and, when Lithe changed the configuration, the line that restores the
-// original. Nothing in it is read again: it is what the page already holds.
-func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, reported bool, actions agentActions, summary agents.Summary, used bool) {
+// original. Nothing in it is read again: it is what the page already holds. folded are the fields a
+// narrow page moved here from the row.
+func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, reported bool, actions agentActions, summary agents.Summary, used bool, folded []string) {
 	p := &w.pal
 	m := w.model
 	ok := reported && owner.ReadError == ""
@@ -47,7 +52,7 @@ func (w *window) agentDetail(c ui.C, agent Agent, owner agents.ProvidersAgent, r
 			w.detailLine(c.Part("account"), i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.account"), func() { w.detailText(c, w.model.accountText(owner.Account.Label)) })
 		}
 		if ok {
-			w.detailValues(c.Part("values"), owner)
+			w.detailValues(c.Part("values"), agent, owner, folded)
 		}
 		if ok && modelListed(owner) {
 			w.detailModels(c.Part("models"), agent, owner)
@@ -101,15 +106,28 @@ func (w *window) detailText(c ui.C, value string) {
 }
 
 // detailValues are the model, its effort and speed, the provider and the profile the CLI uses, each
-// with where it comes from: the file, the profile, the CLI's default or the environment variable.
-func (w *window) detailValues(c ui.C, owner agents.ProvidersAgent) {
+// with where it comes from: the file, the profile, the CLI's default or the environment variable. A
+// field of folded that the row would change is changed here, by the same control: a narrow page
+// takes it from the row, not from the user.
+func (w *window) detailValues(c ui.C, agent Agent, owner agents.ProvidersAgent, folded []string) {
 	p := &w.pal
 	for _, spec := range agentFieldSpecs(owner) {
-		if spec.value == "" {
+		control := spec.kind == fieldMenu && slices.Contains(folded, spec.op)
+		if spec.value == "" && !control {
 			continue
 		}
-		w.detailLine(c.Key(spec.op), w.fieldLabel(spec.op), func() {
+		label := w.fieldLabel(spec.op)
+		w.detailLine(c.Key(spec.op), label, func() {
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
+				if control {
+					ui.Row(c.Part("field")).Width(agentDetailFieldWidth).Shrink(1).MinWidth(fieldMin(spec.op)).Children(func() {
+						w.menuField(c.Part("menu"), agent, spec, label)
+					})
+					if text := w.sourceText(spec.source); text != "" {
+						w.sourceNote(c.Part("source"), text, spec.source)
+					}
+					return
+				}
 				ui.Text(c, spec.value).Mono().FontSize(12).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0).Hit(ui.ID(c), spec.value).Tooltip(spec.value)
 				if text := w.sourceText(spec.source); text != "" {
 					w.sourceNote(c.Part("source"), text, spec.source)
