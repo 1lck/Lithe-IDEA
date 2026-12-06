@@ -258,6 +258,44 @@ func (c *Client) SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storag
 	return batch, err
 }
 
+// HistoryDirectoryEntry is one snapshot listed under a directory, with whether its file still
+// exists in the workspace (history.directoryEvents).
+type HistoryDirectoryEntry struct {
+	HistoryEntry
+	Exists bool `json:"exists"`
+}
+
+// HistoryDirectoryEvent is one change in a directory's history: a batch's snapshots together,
+// or a single snapshot (history.directoryEvents).
+type HistoryDirectoryEvent struct {
+	ID        string                  `json:"id"`
+	Timestamp int64                   `json:"timestamp"`
+	Reason    string                  `json:"reason"`
+	Batch     bool                    `json:"batch"`
+	Entries   []HistoryDirectoryEntry `json:"entries"`
+}
+
+// HistoryDirectoryEvents is the result of history.directoryEvents, newest first.
+type HistoryDirectoryEvents struct {
+	Events       []HistoryDirectoryEvent `json:"events"`
+	DeletedPaths []string                `json:"deletedPaths"`
+	Truncated    bool                    `json:"truncated"`
+}
+
+// HistoryDirectoryEvents lists a directory's history as change events, grouping each batch,
+// and reports which files no longer exist (history.directoryEvents). An empty directory lists
+// the whole workspace.
+func (c *Client) HistoryDirectoryEvents(ctx context.Context, workspaceRoot, storageRoot, directory string, deletedOnly bool) (HistoryDirectoryEvents, error) {
+	var response HistoryDirectoryEvents
+	err := c.Execute(ctx, "history.directoryEvents", struct {
+		WorkspaceRoot string `json:"workspaceRoot"`
+		StorageRoot   string `json:"storageRoot"`
+		Directory     string `json:"directory,omitempty"`
+		DeletedOnly   bool   `json:"deletedOnly,omitempty"`
+	}{workspaceRoot, storageRoot, directory, deletedOnly}, &response)
+	return response, err
+}
+
 // RelocateHistory moves retained history after a rename or move (history.relocate).
 func (c *Client) RelocateHistory(ctx context.Context, storageRoot, source, destination string) error {
 	return c.Execute(ctx, "history.relocate", struct {

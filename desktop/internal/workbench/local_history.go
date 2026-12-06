@@ -33,6 +33,7 @@ type localHistoryKernel interface {
 	LocalHistoryUsage(ctx context.Context, storageRoot string, limitBytes uint64) (core.HistoryUsage, error)
 	ClearHistory(ctx context.Context, storageRoot string) error
 	HistoryEntries(ctx context.Context, workspaceRoot, storageRoot, path string) ([]core.HistoryEntry, error)
+	HistoryDirectoryEvents(ctx context.Context, workspaceRoot, storageRoot, directory string, deletedOnly bool) (core.HistoryDirectoryEvents, error)
 	HistoryContent(ctx context.Context, storageRoot, contentPath string) (string, error)
 	RenameHistory(ctx context.Context, storageRoot, path, id, label string) error
 	DeleteHistory(ctx context.Context, storageRoot, path, id string) error
@@ -234,18 +235,36 @@ func readForLocalHistory(path string) []byte {
 	return data
 }
 
-// localHistoryState is the Local History window of one file: its snapshots, newest first, and
-// the Diff of the selected one against the file's current text.
+// localHistoryState is the Local History window of one file or one directory (including the
+// project root): its snapshots or grouped directory events, newest first, and the Diff of the
+// selected snapshot against the file's current text.
 type localHistoryState struct {
 	open, loading bool
-	// path is the file's absolute path, rel its project-relative path.
+	// gen identifies one load of the window so stale background answers are dropped.
+	gen int
+	// directory is true when showing a folder or project root's grouped change events.
+	directory bool
+	// path is the file's or folder's absolute path, rel its project-relative path ("" for root).
 	path, rel string
-	entries   []core.HistoryEntry
-	list      ui.ListState
-	selected  int
+	// Single-file mode fields.
+	entries  []core.HistoryEntry
+	list     ui.ListState
+	selected int
+	// Directory mode fields.
+	deletedOnly   bool
+	events        []core.HistoryDirectoryEvent
+	deletedPaths  []string
+	truncated     bool
+	eventList     ui.ListState
+	selectedEvent int
+	fileList      ui.ListState
+	selectedFile  int
 	// text is the selected snapshot's text once ready is true; textID is the entry it belongs to.
+	// missing is true when the file did not exist on disk during the last comparison.
 	text, textID string
+	comparePath  string
 	ready        bool
+	missing      bool
 	// diff is the editor's Diff page the window compares in. It is one of the project's Diff
 	// tabs without a place in the editor area, made when the window first compares and released
 	// when it closes (closeLocalHistory).
@@ -255,8 +274,32 @@ type localHistoryState struct {
 	label           ui.Field
 	failure         string
 	busy            bool
-	// want is the snapshot to select once the list is read, empty for the newest.
+	// want is the snapshot to select once a single file's list is read, empty for the newest.
 	want string
+	// wantEvent and wantFile preserve the selection across directory refreshes.
+	wantEvent, wantFile string
+}
+
+// projectDirectoryRelative returns path relative to root ("" for root itself), or false when
+// path lies outside root.
+func projectDirectoryRelative(root, path string) (string, bool) {
+	if filepath.Clean(path) == filepath.Clean(root) {
+		return "", true
+	}
+	return projectRelative(root, path)
+}
+
+// selectedDirectoryEntry returns the selected file snapshot in directory mode, or false when
+// none is selected.
+func (h *localHistoryState) selectedDirectoryEntry() (core.HistoryDirectoryEntry, bool) {
+	if !h.directory || h.selectedEvent < 0 || h.selectedEvent >= len(h.events) {
+		return core.HistoryDirectoryEntry{}, false
+	}
+	entries := h.events[h.selectedEvent].Entries
+	if h.selectedFile < 0 || h.selectedFile >= len(entries) {
+		return core.HistoryDirectoryEntry{}, false
+	}
+	return entries[h.selectedFile], true
 }
 
 // openLocalHistory shows the snapshots of the file at path.
@@ -284,16 +327,17 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 		return
 	}
 	h := &p.history
+	gen := h.gen + 1
 	diff, hidden := h.diff, h.identicalHidden
-	if !h.open || h.path != path {
+	if !h.open || h.directory || h.path != path {
 		a.releaseLocalHistoryDiff(p)
 		diff, hidden = nil, false
 	}
-	*h = localHistoryState{open: true, loading: true, path: path, rel: rel, selected: -1, want: want, diff: diff, identicalHidden: hidden}
+	*h = localHistoryState{open: true, loading: true, gen: gen, path: path, rel: rel, selected: -1, selectedEvent: -1, selectedFile: -1, want: want, diff: diff, identicalHidden: hidden}
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		entries, err := kernel.HistoryEntries(ctx, root, storage, rel)
 		return func(a *App) {
-			if !h.open || h.path != path {
+			if !h.open || h.gen != gen {
 				return
 			}
 			h.loading = false
@@ -320,6 +364,143 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 	})
 }
 
+// openDirectoryLocalHistory shows the grouped change events of the directory at path (or the
+// project root when path is p.root), including deleted files that can be restored (#2631).
+func (a *App) openDirectoryLocalHistory(p *project, path string) {
+	a.openDirectoryLocalHistoryAt(p, path, false, "", "")
+}
+
+// openDirectoryLocalHistoryAt loads directory local history with the given filter and preferred
+// event/file selection.
+func (a *App) openDirectoryLocalHistoryAt(p *project, path string, deletedOnly bool, wantEvent, wantFile string) {
+	kernel, ok := a.kernel.(localHistoryKernel)
+	if !ok || p == nil || p.standalone || a.refuseRemote(p, "local_history") {
+		return
+	}
+	rel, inside := projectDirectoryRelative(p.root, path)
+	if !inside {
+		return
+	}
+	root := p.root
+	storage, ok := a.localHistoryDirectory(root)
+	if !ok {
+		return
+	}
+	h := &p.history
+	gen := h.gen + 1
+	diff, hidden := h.diff, h.identicalHidden
+	if !h.open || !h.directory || h.path != path {
+		a.releaseLocalHistoryDiff(p)
+		diff, hidden = nil, false
+	}
+	*h = localHistoryState{
+		open: true, loading: true, gen: gen, directory: true,
+		path: path, rel: rel, deletedOnly: deletedOnly,
+		selected: -1, selectedEvent: -1, selectedFile: -1,
+		wantEvent: wantEvent, wantFile: wantFile,
+		diff: diff, identicalHidden: hidden,
+	}
+	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
+		result, err := kernel.HistoryDirectoryEvents(ctx, root, storage, rel, deletedOnly)
+		return func(a *App) {
+			if !h.open || h.gen != gen {
+				return
+			}
+			h.loading = false
+			if err != nil {
+				h.failure = a.text.History.Failed(err.Error())
+				return
+			}
+			h.events = result.Events
+			h.deletedPaths = result.DeletedPaths
+			h.truncated = result.Truncated
+			if a.pluginFacts.Load() == nil && slices.ContainsFunc(result.Events, func(ev core.HistoryDirectoryEvent) bool {
+				return slices.ContainsFunc(ev.Entries, func(entry core.HistoryDirectoryEntry) bool {
+					return entry.Actor != nil && entry.Actor.Kind == core.HistoryActorPlugin
+				})
+			}) {
+				a.refreshPluginState()
+			}
+			if len(h.events) > 0 {
+				pick := 0
+				for i, ev := range h.events {
+					if ev.ID == h.wantEvent {
+						pick = i
+						break
+					}
+				}
+				a.selectLocalHistoryEvent(p, pick)
+			} else {
+				a.releaseLocalHistoryDiff(p)
+			}
+		}
+	})
+}
+
+// setLocalHistoryDeletedOnly switches the directory Local History filter and reloads from Core.
+func (a *App) setLocalHistoryDeletedOnly(p *project, deletedOnly bool) {
+	h := &p.history
+	if !h.open || !h.directory || h.deletedOnly == deletedOnly {
+		return
+	}
+	var wantEvent, wantFile string
+	if h.selectedEvent >= 0 && h.selectedEvent < len(h.events) {
+		wantEvent = h.events[h.selectedEvent].ID
+	}
+	if entry, ok := h.selectedDirectoryEntry(); ok {
+		wantFile = entry.RelativePath
+	}
+	a.openDirectoryLocalHistoryAt(p, h.path, deletedOnly, wantEvent, wantFile)
+}
+
+// selectLocalHistoryEvent selects one change event in directory mode and picks its file.
+func (a *App) selectLocalHistoryEvent(p *project, index int) {
+	h := &p.history
+	if !h.directory || index < 0 || index >= len(h.events) {
+		return
+	}
+	h.selectedEvent = index
+	h.selectedFile = -1
+	entries := h.events[index].Entries
+	if len(entries) == 0 {
+		h.text, h.textID, h.comparePath, h.ready = "", "", "", false
+		a.releaseLocalHistoryDiff(p)
+		return
+	}
+	pick := 0
+	if h.wantFile != "" {
+		for i, entry := range entries {
+			if entry.RelativePath == h.wantFile {
+				pick = i
+				break
+			}
+		}
+		h.wantFile = ""
+	}
+	a.selectLocalHistoryFile(p, pick)
+}
+
+// selectLocalHistoryFile selects one file within the selected directory event and compares it
+// with its current workspace text (empty when deleted).
+func (a *App) selectLocalHistoryFile(p *project, index int) {
+	h := &p.history
+	if !h.directory || h.selectedEvent < 0 || h.selectedEvent >= len(h.events) {
+		return
+	}
+	entries := h.events[h.selectedEvent].Entries
+	if index < 0 || index >= len(entries) {
+		return
+	}
+	h.selectedFile = index
+	entry := entries[index]
+	filePath := filepath.Join(p.root, filepath.FromSlash(entry.RelativePath))
+	if h.textID == entry.ID && h.comparePath == filePath {
+		return
+	}
+	h.text, h.textID, h.comparePath, h.ready = "", entry.ID, filePath, false
+	a.compareLocalHistoryEntry(p, filePath, entry.HistoryEntry)
+}
+
 // closeLocalHistory closes the window and releases its Diff page.
 func (a *App) closeLocalHistory(p *project) {
 	p.history.open = false
@@ -335,11 +516,11 @@ func (a *App) selectLocalHistory(p *project, index int) {
 	h.selected = index
 	entry := h.entries[index]
 	h.label.SetText(entry.Label)
-	if h.textID == entry.ID {
+	if h.textID == entry.ID && h.comparePath == h.path {
 		return
 	}
-	h.text, h.textID, h.ready = "", entry.ID, false
-	a.compareLocalHistory(p, entry)
+	h.text, h.textID, h.comparePath, h.ready = "", entry.ID, h.path, false
+	a.compareLocalHistoryEntry(p, h.path, entry)
 }
 
 // historyComparer is the part of Core the Local History Diff uses: it compares two texts the
@@ -348,7 +529,7 @@ type historyComparer interface {
 	CompareTexts(ctx context.Context, oldText, newText string) (core.GitDiffFile, error)
 }
 
-// compareLocalHistory reads the text of snapshot entry and shows it in the window's Diff page
+// compareLocalHistoryEntry reads the text of snapshot entry and shows it in the window's Diff page
 // against the file's current text: the open editor's, unsaved edits included, else the file on
 // disk decoded as the editor opens it; a file that is gone compares as empty. Core compares the
 // texts. The page shows every line even when the two match, so the snapshot can still be read.
@@ -357,7 +538,7 @@ type historyComparer interface {
 // a binary file, an encoding Core cannot decode, a file over the editor's limit — the snapshot
 // is compared with an empty text so it can still be read, and the window says why; when Core
 // cannot compare the texts either, the window says so and Restore still puts the snapshot back.
-func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
+func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.HistoryEntry) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	comparer, compares := a.kernel.(historyComparer)
 	h := &p.history
@@ -370,44 +551,49 @@ func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
 	}
 	var current []byte
 	read := true
-	if d := p.docs.byPath(h.path); d != nil {
+	if d := p.docs.byPath(filePath); d != nil {
 		data, _ := d.view.Text()
 		current, read = append([]byte(nil), data...), false
 	}
-	path, rel := h.path, h.rel
+	rel := entry.RelativePath
+	if rel == "" {
+		rel = h.rel
+	}
+	gen := h.gen
 	decoder, _ := a.kernel.(editorKernel)
 	t := a.localHistoryDiff(p)
 	t.show(core.GitChange{Path: rel, Status: "M", Worktree: true})
 	t.saved = &savedSource{before: a.localHistorySide(entry), after: a.text.History.CurrentVersion}
 	t.loading, t.gen = true, t.gen+1
-	gen := t.gen
+	diffGen := t.gen
 	h.failure = ""
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		before, err := kernel.HistoryContent(ctx, storage, entry.ContentPath)
 		var file *core.GitDiffFile
+		var missing bool
 		var sideErr error
 		if err == nil {
-			file, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, path)
+			file, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath)
 		}
 		return func(a *App) {
 			// The user may have selected another snapshot or closed the window meanwhile.
-			if !h.open || h.path != path || h.textID != entry.ID {
+			if !h.open || h.gen != gen || h.textID != entry.ID || h.comparePath != filePath {
 				return
 			}
 			if err != nil {
 				a.operationFailed("local_history_compare", err)
 				h.failure = a.text.History.Failed(err.Error())
-				if p.live(t, gen) {
+				if p.live(t, diffGen) {
 					t.loading = false
 				}
 				return
 			}
-			h.text, h.ready = before, true
+			h.text, h.ready, h.missing = before, true, missing
 			if sideErr != nil {
 				a.operationFailed("local_history_compare", sideErr)
 				h.failure = a.text.History.Failed(sideErr.Error())
 			}
-			if !p.live(t, gen) {
+			if !p.live(t, diffGen) {
 				return
 			}
 			if file == nil {
@@ -425,13 +611,14 @@ func (a *App) compareLocalHistory(p *project, entry core.HistoryEntry) {
 // being empty. When the current text cannot be read, before is compared with an empty text so the
 // snapshot can still be read, and the reason is returned. The file is nil, with the reason, only
 // when Core cannot compare the texts at all.
-func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string) (*core.GitDiffFile, error) {
+func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string) (*core.GitDiffFile, bool, error) {
+	var missing bool
 	var sideErr error
 	if read {
 		document, err := readDocumentEncodedLimit(ctx, decoder, localDocumentBytes, path, localHistoryCurrentLimit)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
-			current = nil
+			current, missing = nil, true
 		case err != nil:
 			current, sideErr = nil, err
 		default:
@@ -440,7 +627,7 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 	}
 	compared, err := comparer.CompareTexts(ctx, before, string(current))
 	if err != nil {
-		return nil, errors.Join(sideErr, err)
+		return nil, missing, errors.Join(sideErr, err)
 	}
 	file := core.GitDiffFile{Path: rel, Status: "M", Lines: compared.Lines, Rows: compared.Rows,
 		Additions: compared.Additions, Deletions: compared.Deletions}
@@ -450,7 +637,7 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 	if file.Rows == nil {
 		file.Rows = []core.GitDiffRow{}
 	}
-	return &file, sideErr
+	return &file, missing, sideErr
 }
 
 // localHistoryCurrentLimit is the most of a closed file the window reads to compare with a
@@ -492,15 +679,74 @@ func (a *App) releaseLocalHistoryDiff(p *project) {
 	}
 }
 
-// restoreLocalHistory puts the selected snapshot's text in the file's editor as one undoable
-// edit, opening the file first when needed, and closes the window. The text it replaces is
-// recorded as a restore snapshot first, so a restore can itself be undone from history.
+// restoreLocalHistory puts the selected snapshot's text back: in single-file mode it replaces
+// the file's text and closes the window; in directory mode it restores the selected file
+// (recreating deleted files and parent folders on disk when needed) and refreshes the folder
+// history so the user can inspect or restore other files from the same change.
 func (a *App) restoreLocalHistory(p *project) {
 	h := &p.history
-	if h.selected < 0 || h.selected >= len(h.entries) || !h.ready || h.textID != h.entries[h.selected].ID {
+	if h.busy || !h.ready {
+		return
+	}
+	if h.directory {
+		entry, ok := h.selectedDirectoryEntry()
+		if !ok || h.textID != entry.ID {
+			return
+		}
+		filePath := filepath.Join(p.root, filepath.FromSlash(entry.RelativePath))
+		eventID := h.events[h.selectedEvent].ID
+		folderPath, deletedOnly := h.path, h.deletedOnly
+		done := func() {
+			a.notifySuccess(a.text.History.RestoredFile(filepath.Base(filePath)))
+			if h.open && h.directory && h.path == folderPath {
+				a.openDirectoryLocalHistoryAt(p, folderPath, deletedOnly, eventID, entry.RelativePath)
+			}
+		}
+		if !entry.Exists && p.docs.byPath(filePath) == nil {
+			a.restoreDeletedHistoryFile(p, filePath, h.text, done)
+			return
+		}
+		a.restoreHistoryText(p, filePath, h.text, done)
+		return
+	}
+	if h.selected < 0 || h.selected >= len(h.entries) || h.textID != h.entries[h.selected].ID {
+		return
+	}
+	if h.missing && p.docs.byPath(h.path) == nil {
+		a.restoreDeletedHistoryFile(p, h.path, h.text, func() { a.closeLocalHistory(p) })
 		return
 	}
 	a.restoreHistoryText(p, h.path, h.text, func() { a.closeLocalHistory(p) })
+}
+
+// restoreDeletedHistoryFile recreates a deleted file and its parent folders on disk in the
+// background, then refreshes the project tree, opens the restored file and runs done.
+func (a *App) restoreDeletedHistoryFile(p *project, path, text string, done func()) {
+	h := &p.history
+	h.busy = true
+	h.failure = ""
+	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
+		var err error
+		if err = os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+			err = os.WriteFile(path, []byte(text), 0o644)
+		}
+		return func(a *App) {
+			h.busy = false
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			if err != nil {
+				a.operationFailed("local_history_restore", err)
+				h.failure = a.text.History.Failed(err.Error())
+				a.notifyError(a.text.History.Failed(err.Error()))
+				return
+			}
+			a.performed("localHistory.restore", surfaceButton)
+			a.refreshProjectTree(p)
+			a.openFile(p, path)
+			done()
+		}
+	})
 }
 
 // restoreHistoryText puts text in the editor of the file at path as one undoable edit, opening

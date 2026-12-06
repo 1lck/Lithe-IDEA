@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -88,10 +89,43 @@ func changedHistoryPaths(root, repository string, changes []core.GitChange) []st
 
 // pullSnapshot is what an update of the repository at repository from upstream changes: the
 // files upstream changed since it and the checked out branch parted, and the uncommitted
-// changes. upstream is the reference as it was last fetched; an update that fetches newer
-// commits itself changes their files too, which Git history keeps.
+// changes. Callers fetch the remote first so upstream reflects the latest remote commits.
 func pullSnapshot(repository, upstream string) *core.HistorySnapshotVcs {
 	return &core.HistorySnapshotVcs{RepositoryRoot: repository, Target: upstream, MergeBase: true, WorkingChanges: true}
+}
+
+// pullFetchOptions returns fetch options scoped to remote when non-empty, or nil for all
+// remotes so a pull refreshes remote-tracking refs before taking its pre-update snapshot.
+func pullFetchOptions(remote string) *core.GitFetchOptions {
+	if remote == "" {
+		return nil
+	}
+	options := core.DefaultGitFetchOptions()
+	options.Remote = &remote
+	return &options
+}
+
+// remoteNameForReference matches a remote-tracking reference ("refs/remotes/<remote>/<branch>")
+// against the configured remotes of root, preferring the longest matching remote name so names
+// containing "/" stay unambiguous. It returns "" when none matches or remotes cannot be read.
+func remoteNameForReference(ctx context.Context, pk pullKernel, root string, ref core.GitReference) string {
+	const prefix = "refs/remotes/"
+	if !strings.HasPrefix(ref.FullName, prefix) {
+		return ""
+	}
+	rest := strings.TrimPrefix(ref.FullName, prefix)
+	remotes, err := pk.GitRemotes(ctx, root)
+	if err != nil {
+		// log-exempt: 回退为抓取全部远端：此处仅用于缩小 pull 前的 fetch 范围，不丢失快照或拉取语义。
+		return ""
+	}
+	best := ""
+	for _, r := range remotes {
+		if r.Name != "" && strings.HasPrefix(rest, r.Name+"/") && len(r.Name) > len(best) {
+			best = r.Name
+		}
+	}
+	return best
 }
 
 // checkoutSnapshot is what a checkout of target in mode changes in the repository at

@@ -12163,6 +12163,92 @@
       ]
     },
     {
+      "id": "desktop.history.folderEmpty",
+      "description": "Empty state of the directory Local History window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.folderEmptyDeleted",
+      "description": "Empty state of the directory Local History window when filtered to deleted files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.filterAll",
+      "description": "Filter showing all change events in directory Local History",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.filterDeleted",
+      "description": "Filter showing only deleted files in directory Local History",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.filterDeletedCount",
+      "description": "Filter showing only deleted files in directory Local History with the deleted file count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.history.deletedBadge",
+      "description": "Badge marking a file that no longer exists in the workspace",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.filesCount",
+      "description": "Count of files in a multi-file change event in directory Local History",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.history.eventsHeading",
+      "description": "Heading of the change events list in directory Local History",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.filesHeading",
+      "description": "Heading of the affected files list in directory Local History",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.truncated",
+      "description": "Notice shown when directory Local History omits older change events",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.restoredFile",
+      "description": "Toast shown after restoring a file from directory Local History",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
       "id": "desktop.ideApi.allowConfigure",
       "description": "Desktop IDE API settings: configure permission switch",
       "platforms": [
