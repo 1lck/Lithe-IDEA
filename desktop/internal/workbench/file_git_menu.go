@@ -78,8 +78,18 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 			}
 			sub.Separator()
 		}
-		if tracked && sub.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
-			c.After(func() { a.openBlameIn(p, root, rel) })
+		if tracked {
+			if d != nil && (projectFile || d.annotate.active) {
+				blameLabel := i18n.Shared(lang, "git.blame.annotate")
+				if d.annotate.active {
+					blameLabel = i18n.Shared(lang, "git.blame.hide")
+				}
+				if sub.Item(blameLabel).Clicked() {
+					c.After(func() { a.toggleBlameAnnotate(p, d, surfaceContextMenu) })
+				}
+			} else if sub.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
+				c.After(func() { a.openBlameIn(p, root, rel) })
+			}
 		}
 		if sub.Item(i18n.Shared(lang, "desktop.files.showHistory")).Icon(a.actionIcon(actionicons.History)).Clicked() {
 			c.After(func() { a.showFileHistory(p, repoID, rel) })

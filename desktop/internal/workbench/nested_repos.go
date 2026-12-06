@@ -354,6 +354,29 @@ func (a *App) stageNestedChange(p *project, repo nestedRepo, change core.GitChan
 	a.writeRepositoryStaging(p, repo.root, stagesChange(change), change.StagingPaths())
 }
 
+// stageNestedChanges stages every change in changes of the nested repository repo, or unstages
+// them all when they are all staged, as the checkbox of a folder row asks.
+func (a *App) stageNestedChanges(p *project, repo nestedRepo, changes []core.GitChange) {
+	if p.commit.busy || len(changes) == 0 {
+		return
+	}
+	if allStaged(changes) {
+		if paths := stagedPaths(changes); len(paths) > 0 {
+			a.writeRepositoryStaging(p, repo.root, false, paths)
+		}
+		return
+	}
+	var paths []string
+	for _, change := range changes {
+		if change.CanToggleStaging && stagesChange(change) {
+			paths = append(paths, change.StagingPaths()...)
+		}
+	}
+	if len(paths) > 0 {
+		a.writeRepositoryStaging(p, repo.root, true, paths)
+	}
+}
+
 // writeRepositoryStaging stages or unstages paths of the repository at root, then reads the
 // repositories again.
 func (a *App) writeRepositoryStaging(p *project, root string, stage bool, paths []string) {

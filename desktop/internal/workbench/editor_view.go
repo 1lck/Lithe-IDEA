@@ -240,6 +240,7 @@ func (a *App) documentInput(p *project, d *document) {
 		Pointer: func(event gfx.PointerEvent) gfx.EventResult { return a.documentPointer(p, d, event) },
 		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
 			a.pluginSemanticsScrolled(d)
+			a.clearBlameHover(d)
 			result, _ := d.view.Scroll(event)
 			return result
 		},
@@ -256,6 +257,10 @@ func (a *App) documentInput(p *project, d *document) {
 			return &textInput
 		},
 	}
+	d.view.SetBlameGutterHandlers(
+		func(ev editorview.BlameGutterEvent) { a.blameGutterClicked(p, d, ev) },
+		func(ev editorview.BlameGutterEvent, inside bool) { a.blameGutterHovered(p, d, ev, inside) },
+	)
 	d.draw = func(dc *ui.DrawContext) {
 		v := d.view
 		prefs := a.editorPreferences
@@ -280,6 +285,7 @@ func (a *App) documentInput(p *project, d *document) {
 		// The blame of the caret line is set before the view paints, so the annotation shown
 		// belongs to the line the frame draws.
 		a.applyInlineBlame(p, d)
+		a.syncBlameAnnotateLanguage(d)
 		a.applyDebugGutter(p, d)
 		// Inlay requests depend on the geometry published by paint. Resize and
 		// the first paint queue a single follow-up with the new viewport.
@@ -374,6 +380,10 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 		}
 		// A press on the gutter sets it again through gutterContextLine, as the view takes it.
 		d.gutterMenu = nil
+		a.clearBlameHover(d)
+		if _, _, inBlame := d.view.BlameGutterAt(event.X, event.Y); inBlame {
+			d.gutterMenu = &gutterMenuPress{inBlame: true}
+		}
 	}
 	// A semantic popup or request belongs to the caret and symbol it was opened at; any
 	// pointer work that moved either closes it before the frame paints.

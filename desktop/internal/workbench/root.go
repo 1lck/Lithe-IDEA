@@ -389,6 +389,7 @@ func (a *App) overlays(c ui.C) {
 		a.navigationPopup(c)
 		a.semanticPopups(c)
 		a.gitGutterPeekOverlay(c, a.project)
+		a.gitBlameHoverOverlay(c, a.project)
 	}
 	a.pluginPromptView(c)
 	a.credentialImportView(c)
