@@ -353,6 +353,71 @@ func checkFileMenuDiffReturnsToOwnDocument(t *testing.T, h *harness, alias bool,
 	h.settleUntil("saved original document", func() bool { return !original.dirty() })
 	expectTreeFileBytes(t, root, "f.txt", edited)
 
+	// Keep the same Diff on f.txt while its editor is closed and opened again.
+	original.view.GoToLine(1)
+	h.typeText("unsaved before close\n")
+	edited = "unsaved before close\n" + edited
+	h.app.closeDocument(p, original.id)
+	h.await("the original editor closed", func() bool { return p.docs.find(original.id) == nil })
+	expectTreeFileBytes(t, root, "f.txt", edited)
+	reopened := h.openTreeFileTab(p, filepath.Join(workspace, "f.txt"))
+	h.click(center(h.hit(reopened.hit)))
+	reopened.view.GoToLine(1)
+	h.typeText("unsaved after reopen\n")
+	reopenedText := "unsaved after reopen\n" + edited
+	h.app.selectDiff(p, d.id)
+	h.settle()
+	h.clickShared("git.openFile")
+	h.await("the selected editor for f.txt", func() bool {
+		selected := p.selectedDocument(p.docs.group)
+		return selected != nil && selected.name == "f.txt"
+	})
+	capture("returned-reopened-editor")
+	if got := p.selectedDocument(p.docs.group); got != reopened || len(p.docs.list) != 2 {
+		t.Fatalf("returned to document %d with %d documents, want reopened %d with two", got.id, len(p.docs.list), reopened.id)
+	}
+
+	h.app.selectDiff(p, d.id)
+	h.redraw()
+	h.settle()
+	if d.change.Path != "f.txt" || d.after == nil || d.after.view.ReadOnly() || d.after.view.TextSnapshot().String() != reopenedText {
+		t.Fatal("the existing Diff did not show the reopened editor's unsaved contents")
+	}
+	h.click(center(h.hit(d.after.hit)))
+	d.after.view.GoToLine(1)
+	h.typeText("from kept Diff\n")
+	edited = "from kept Diff\n" + reopenedText
+	if got := reopened.view.TextSnapshot().String(); got != edited {
+		t.Fatalf("reopened editor after typing in the Diff = %q, want %q", got, edited)
+	}
+	if err := h.driver.Chord(primaryModifier(), "z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.view.TextSnapshot().String(); got != reopenedText || d.after.view.TextSnapshot().String() != reopenedText {
+		t.Fatalf("undo in kept Diff left editor at %q, want %q", got, reopenedText)
+	}
+	if err := h.driver.Chord(primaryModifier()|gfx.ModifierShift, "z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.view.TextSnapshot().String(); got != edited || d.after.view.TextSnapshot().String() != edited {
+		t.Fatalf("redo in kept Diff left editor at %q, want %q", got, edited)
+	}
+	h.clickShared("git.openFile")
+	h.redraw()
+	if got := p.selectedDocument(p.docs.group); got != reopened {
+		t.Fatal("the opened file no longer uses the reopened editor")
+	}
+	h.click(center(h.hit(reopened.hit)))
+	if err := h.driver.Chord(primaryModifier(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("saved the reopened editor", func() bool { return !reopened.dirty() && !d.loading })
+	expectTreeFileBytes(t, root, "f.txt", edited)
+	if got := d.after.view.TextSnapshot().String(); got != edited {
+		t.Fatalf("Diff refresh after saving = %q, want %q", got, edited)
+	}
+	original = reopened
+
 	h.app.selectDiff(p, d.id)
 	h.settle()
 	h.app.stepFile(p, d, 1)
@@ -389,6 +454,42 @@ func checkFileMenuDiffReturnsToOwnDocument(t *testing.T, h *harness, alias bool,
 	})
 	if got := p.selectedDocument(p.docs.group).view.TextSnapshot().String(); got != edited {
 		t.Fatalf("reopened file = %q, want saved contents %q", got, edited)
+	}
+}
+
+func TestFileGitMenuDiffKeepsDirtyCanonicalBuffer(t *testing.T) {
+	h := newHarnessWithOptions(t, fileMenuDiffOptions(t, &gitKernel{Client: core.NewClient()}, "dark", "en-US"))
+	root := fileMenuDiffTestRoot(t)
+	fileMenuDiffRepository(t, root, "f.txt")
+	alias := filepath.Join(t.TempDir(), "project-link")
+	fileMenuDiffLink(t, root, alias)
+	p := h.openTree(t, alias)
+	h.settleUntil("the own-repository change", func() bool { return len(p.git.status.Changes) == 1 })
+	fileMenuDiffClick(h, h.treeRowHit("f.txt").Bounds)
+	d := fileMenuDiffReady(h, p, "f.txt")
+	h.clickShared("native.diffSettings")
+	h.clickShared("git.diff.ignoreWhitespace")
+	h.settleUntil("the Diff's writable buffer", func() bool { return !d.loading && d.after != nil && !d.after.view.ReadOnly() })
+	canonical := p.docs.byPath(filepath.Join(d.root, "f.txt"))
+	if canonical == nil || !canonical.tabless {
+		t.Fatal("expected a tabless working-copy buffer under the canonical root")
+	}
+	h.click(center(h.hit(d.after.hit)))
+	d.after.view.GoToLine(1)
+	h.typeText("unsaved in canonical Diff\n")
+	const edited = "unsaved in canonical Diff\nafter f.txt\n"
+	opened := h.openTreeFileTab(p, filepath.Join(alias, "f.txt"))
+	h.app.selectDiff(p, d.id)
+	h.settle()
+	if got := d.after.view.TextSnapshot().String(); got != edited || !canonical.dirty() {
+		t.Fatalf("opening the alias displaced the dirty Diff buffer: %q, want %q", got, edited)
+	}
+	if got := opened.view.TextSnapshot().String(); got != "after f.txt\n" {
+		t.Fatalf("the alias editor reads %q, want the unchanged disk contents", got)
+	}
+	h.clickShared("git.openFile")
+	if got := p.selectedDocument(p.docs.group); got != canonical {
+		t.Fatal("returning from the Diff did not select its dirty buffer")
 	}
 }
 

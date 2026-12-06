@@ -124,6 +124,7 @@ func (a *App) attachDocumentTab(p *project, d *document) bool {
 	d.tabless = false
 	p.docs.group = group
 	a.documentInput(p, d)
+	a.reconnectFileMenuDiffs(p, d)
 	a.refreshGitGutter(p, d)
 	a.refreshInlineBlame(p, d)
 	a.watchDocument(p, d)

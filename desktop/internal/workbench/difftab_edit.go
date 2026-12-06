@@ -29,19 +29,48 @@ func (t *diffTab) bindFileMenuDocument(p *project, path string) {
 	if path == t.change.Path && bound != nil && bound.dirty() {
 		return
 	}
-	t.fileMenuDocument = fileMenuDocumentRef{}
+	t.fileMenuDocument = t.findFileMenuDocument(p, path)
+}
+
+// findFileMenuDocument checks only the editor path the current file menu had confirmed.
+func (t *diffTab) findFileMenuDocument(p *project, path string) fileMenuDocumentRef {
 	if t.fileMenu == nil || t.fileMenu.editorRoot == "" || !t.fileMenu.current(p, t.root) {
-		return
+		return fileMenuDocumentRef{}
 	}
 	rel := filepath.FromSlash(path)
 	doc := p.docs.byPath(filepath.Join(t.fileMenu.editorRoot, rel))
 	if doc == nil || doc.virtual || doc.tabless || p.terms.bench.GroupOf(documentMember(doc.id)) == nil {
-		return
+		return fileMenuDocumentRef{}
 	}
 	if canonical := p.docs.byPath(filepath.Join(t.root, rel)); canonical != nil && canonical.dirty() {
+		return fileMenuDocumentRef{}
+	}
+	return fileMenuDocumentRef{id: doc.id, session: t.fileMenu.session}
+}
+
+// reconnectFileMenuDiffs lets a newly opened editor replace the fallback of a Diff that stayed
+// on this file. Update the displayed text before its next edit can reach the new document.
+func (a *App) reconnectFileMenuDiffs(p *project, doc *document) {
+	if a.project != p || doc.virtual {
 		return
 	}
-	t.fileMenuDocument = fileMenuDocumentRef{id: doc.id, session: t.fileMenu.session}
+	for _, t := range p.diffs.list {
+		if t.boundFileMenuDocument(p) != nil {
+			continue
+		}
+		binding := t.findFileMenuDocument(p, t.change.Path)
+		if binding.id != doc.id {
+			continue
+		}
+		previousPath := t.documentPath(p)
+		t.fileMenuDocument = binding
+		if diffWritable(t) {
+			a.presentDiff(t)
+		}
+		if previousPath != doc.path {
+			a.releaseIdleTablessDocument(p, previousPath)
+		}
+	}
 }
 
 func (t *diffTab) boundFileMenuDocument(p *project) *document {

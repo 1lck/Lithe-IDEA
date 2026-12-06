@@ -14,7 +14,7 @@
 
 工作区仓库扫描读取无关子目录失败时，自身仓库的 Git 状态仍可读取。如果菜单只接受扫描列表，项目树与标签页都会失去原有 Git 动作和回滚入口。
 
-评审复现了两处工作区 Diff 退化。经目录链接重新打开已从 Commit 面板打开的 Diff，同一标签会失去回滚按钮和原来的文件顺序。用目录链接打开仓库根且仓库扫描失败时，文件菜单可以打开 Diff，却没有上一文件和下一文件。原有菜单从 Diff 返回编辑器时会选回按项目别名打开的文档，改用规范根后可能另开一个文档。
+评审复现了两处工作区 Diff 退化。经目录链接重新打开已从 Commit 面板打开的 Diff，同一标签会失去回滚按钮和原来的文件顺序。用目录链接打开仓库根且仓库扫描失败时，文件菜单可以打开 Diff，却没有上一文件和下一文件。原有菜单从 Diff 返回编辑器时会选回按项目别名打开的文档，改用规范根后可能另开一个文档。 后续复审让 Diff 保持在原文件，关闭编辑器并经同一树路径重开，验证返回按钮会漏过新文档 ID。
 
 ## 决策
 
@@ -23,7 +23,7 @@
 - 文件历史切换到该仓库后按仓库内路径筛选。分支菜单使用该仓库已加载的引用。暂存和 Diff 使用实际仓库根。
 - 只有旧文件菜单原本可以处理的工作区自身仓库路径继续显示整文件回滚，并使用原有确认流程。受限入口新建 Diff 时允许分块暂存，隐藏分块回滚。它重选已有可回滚的 Diff 时保留原入口的权限和文件顺序。提交面板和 Worktrees 等入口按自己的范围打开 Diff。
 - 仓库身份已经由文件菜单确认。Diff 用这个身份读取初次和切换时的改动列表，共用现有缓存。Git 请求始终使用 Core 确认的实际根。切换文件前再确认仓库和会话仍有效。
-- 原有自身仓库入口按项目别名打开过编辑器时，Diff 返回与可写侧共用该文档。绑定只指向当前文件和仍打开的真实标签。文件切换会重新查找，关闭后按当前文件正常打开。通用别名、被 Git 跟踪的末级文件链接注解正文和已暂存重命名回滚分别见 [#2748](https://github.com/1lck/Lithe-IDEA/issues/2748)、[#2749](https://github.com/1lck/Lithe-IDEA/issues/2749) 和 [#2750](https://github.com/1lck/Lithe-IDEA/issues/2750)。
+- 原有自身仓库入口按项目别名打开过编辑器时，Diff 返回与可写侧共用该文档。绑定只指向当前文件和仍打开的真实标签。在同一受信任项目和会话内通过原路径重新打开文件时，仍显示该文件的 Diff 会接回新文档并刷新可写侧。已存在的脏缓冲区优先保留。文件切换会重新查找，关闭且尚未重开时按当前文件正常打开。通用别名、被 Git 跟踪的末级文件链接注解正文和已暂存重命名回滚分别见 [#2748](https://github.com/1lck/Lithe-IDEA/issues/2748)、[#2749](https://github.com/1lck/Lithe-IDEA/issues/2749) 和 [#2750](https://github.com/1lck/Lithe-IDEA/issues/2750)。
 
 例如，Git 日志显示 A 时，右键 `A/linked-B/B.txt` 仍会显示 B 的独有分支，并对 B 的 `B.txt` 暂存。若父目录链接指向未发现的工作区外仓库，文件菜单没有 Git 操作。
 
@@ -42,7 +42,7 @@
 
 - `./scripts/desktop/desktop-go.sh test -run '^(TestGitRelativePathRejectsOutsideTheRepository|Test.*FileGitMenu.*|TestNestedFileGitMenuUsesTheFilesRepository|TestNestedRepositoryFileCompareWithBranchUsesItsOwnRepository)$' ./internal/workbench`
 - 真实 Git 夹具验证同级、嵌套和目录链接菜单不增加回滚入口。在规范目录、系统路径别名和显式目录链接下，无关子目录不可读时两处文件菜单仍能为自身仓库打开原有确认。未发现的嵌套仓库和撤回信任后的工作区均无 Git 子菜单。既有的 Worktrees、Commit 和 Diff 分块回滚用例继续验证原流程。
-- `./scripts/desktop/desktop-go.sh test -count=1 -run '^TestFileGitMenuDiff' ./internal/workbench` 核对复用、回滚、按仓导航、别名分屏返回与磁盘文件内容。定向测试在修前复现回滚按钮丢失、切换列表缺失，以及返回后多一份编辑文档。
+- `./scripts/desktop/desktop-go.sh test -count=1 -run '^TestFileGitMenuDiff' ./internal/workbench` 核对复用、回滚、按仓导航、别名分屏返回与磁盘文件内容。定向测试在修前复现回滚按钮丢失、切换列表缺失，以及返回后多一份编辑文档。 同一 Diff 留在原文件的夹具覆盖关闭时保存、同路径重开、返回、两侧输入、撤销、重做和实际读盘，并检查打开别名编辑器时已有规范路径的脏缓冲区仍由 Diff 持有。
 - `LITHE_FILE_MENU_DIFF_VISUAL_OUT=<目录> ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' -run '^TestVisualFileGitMenuDiffReview$' ./internal/workbench` 用同一夹具输出浅色英文和深色中文的对照图。
 - `./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh`
 - `./scripts/agent-notes/verify-agent-notes.sh`
