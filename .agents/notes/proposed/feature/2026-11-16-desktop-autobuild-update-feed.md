@@ -8,6 +8,12 @@
 
 本提案让 AutoBuild 的版本号带上预发布后缀 `0.7.0-autobuild.<UTC 时间>`，再像正式版一样签名发布 `autobuild.json`。这一步要先改 Lithe-IDEA/viva fork：Viva 的打包清单（manifest）现在只接受纯数字版本号。fork 的改动必须同时向上游 vivaui/viva 提 PR，并由维护者授权后才做。
 
+### #1913 实现与启用条件
+
+桌面与 CLI 的唯一升级来源为 `Lithe-IDEA/Lithe-viva` 的主线提交。新打包器在签名前写入版本，并允许 `--app-version` 覆盖本次打包身份。Windows 固定文件版本和 macOS 系统字段保留数字基础版本，完整版本写进 Windows 产品版本字符串和 macOS 的 `VivaUpdateVersion`。deb、rpm 使用 `~` 标记预发布。以下提案中的平台映射是原设计，实际实现以本段为准。
+
+签名作业分别为 GitHub、CNB 生成清单。清单与签名是两个文件，旧组合在替换中断时可能只剩其中一个。滚动 Release 用内容摘要保存配对文件，重试时仍使用内置公钥验签。旧更新源的资产在本轮清理中受到保护。启用前须先将 [Lithe Viva #94](https://github.com/Lithe-IDEA/Lithe-viva/pull/94) 合入 fork 主线、更新桌面固定版本，并在发行环境完成真实包演练。
+
 ## 问题
 
 1. **同一渠道版本号相同。** `scripts/ci/desktop-autobuild/package-autobuild.sh` 用 `viva.toml` 的版本打包。客户端拿运行版本和 `autobuild.json` 比较，两次构建都是 `0.7.0`，永远不会提示更新。
