@@ -486,11 +486,16 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted && v.breakpointPointer(event) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
 	}
+	blameRes, blameConsumed := v.blameGutterPointer(event)
+	if blameConsumed {
+		return blameRes, true
+	}
 	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted && v.gutterPointer(event) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
 	}
 	if v.painted {
 		if result, ok := v.docBodyPointer(event); ok {
+			result.Repaint = result.Repaint || blameRes.Repaint
 			return result, true
 		}
 	}
@@ -498,6 +503,9 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	case event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID:
 	case v.dragging && (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp):
 	default:
+		if blameRes.Repaint {
+			return blameRes, true
+		}
 		return gfx.EventResult{}, false
 	}
 	if !v.painted {

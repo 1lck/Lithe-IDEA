@@ -130,10 +130,11 @@ type document struct {
 	draw  func(*ui.DrawContext)
 	hit   gfx.ID
 	group string
-	// gutter and blame are the Git markers and the inline blame of the file (git_gutter.go and
-	// git_blame_inline.go).
-	gutter gitGutterState
-	blame  inlineBlame
+	// gutter, blame and annotate are the Git markers, inline blame and annotation gutter of the
+	// file (git_gutter.go, git_blame_inline.go and git_blame_annotate.go).
+	gutter   gitGutterState
+	blame    inlineBlame
+	annotate blameAnnotateState
 	// debugGutter is the debugger's breakpoints and paused line the view was given
 	// (debug_gutter.go).
 	debugGutter debugGutter
@@ -910,6 +911,7 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			a.syncDocumentSaved(p, d, data)
 			a.refreshGitGutter(p, d)
 			a.refreshInlineBlame(p, d)
+			a.refreshBlameAnnotate(p, d, true)
 			a.reloadBuildForSavedFile(p, path)
 			if rel, relErr := filepath.Rel(p.root, path); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				a.refreshIndexingForChangedFiles(p, []string{filepath.ToSlash(rel)})

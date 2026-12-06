@@ -10138,8 +10138,43 @@
       }
     },
     {
+      "id": "desktop.git.blame.clickToView",
+      "description": "Footer hint on the Git Blame annotation hover card telling the user that clicking opens the commit in Git Log.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.blame.loading",
+      "description": "Placeholder label shown in the editor annotation gutter while Git Blame is loading.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.blame.loadingCommit",
+      "description": "Placeholder text inside the Git Blame annotation hover card while full commit details are loading.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.blame.showInLog",
+      "description": "Context menu item on the Git Blame annotation gutter that jumps to the commit in Git Log.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.git.blame.uncommitted",
       "description": "Inline blame of a line Git has not committed yet.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.blame.uncommittedHint",
+      "description": "Description inside the Git Blame annotation hover card for uncommitted local changes.",
       "platforms": [
         "desktop"
       ]
@@ -25888,7 +25923,8 @@
       "id": "git.blame.showDiff",
       "description": "Windows UI: git.blame.showDiff",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
