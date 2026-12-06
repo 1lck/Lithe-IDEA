@@ -319,6 +319,7 @@ func (a *App) runRollback(p *project) {
 	}
 	r.busy = true
 	changes, deleteAdded, root := r.changes, r.deleteAdded, r.root
+	session, trusted := p.gitSession()
 	a.performed("git.rollback", surfaceButton)
 	if r.console {
 		a.showGitConsole(itemCommit)
@@ -335,13 +336,16 @@ func (a *App) runRollback(p *project) {
 			if err == nil && p.ownCheckoutRoot(root) {
 				p.lists.discardSelection(changes)
 			}
-			a.checkoutWritten(p, root)
-			if err != nil {
-				a.reloadDiffs(p, root)
-				a.reviewFailed("git_rollback", err)
+			current, ok := p.gitSession()
+			if err == nil && trusted && ok && current == session {
+				a.reloadRestoredDiffs(p, root, session, changes)
 				return
 			}
-			a.reloadDiffs(p, root, changes...)
+			a.checkoutWritten(p, root)
+			a.reloadDiffs(p, root)
+			if err != nil {
+				a.reviewFailed("git_rollback", err)
+			}
 		}
 	})
 }

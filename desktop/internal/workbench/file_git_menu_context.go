@@ -32,6 +32,13 @@ type fileGitMenuLookup struct {
 // fileGitMenuSession returns the trusted session whose Git state the menu can use.
 // The project's own status can be available even when repository discovery fails.
 func (p *project) fileGitMenuSession() (string, bool) {
+	session, ok := p.gitSession()
+	return session, ok && (p.git.isRepository() ||
+		(session == p.nested.discoveredSession && len(p.nested.discovered) != 0))
+}
+
+// gitSession identifies the trusted Git host even when its status is unavailable.
+func (p *project) gitSession() (string, bool) {
 	if p.safeMode() {
 		return "", false
 	}
@@ -42,8 +49,7 @@ func (p *project) fileGitMenuSession() (string, bool) {
 			return "", false
 		}
 	}
-	return session, p.git.isRepository() ||
-		(session == p.nested.discoveredSession && len(p.nested.discovered) != 0)
+	return session, true
 }
 
 func (a *App) currentFileGitMenu(request fileGitMenuRequest) bool {

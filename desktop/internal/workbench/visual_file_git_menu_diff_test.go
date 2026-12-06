@@ -24,7 +24,13 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 	}{
 		{"rollback-reuse", checkFileMenuDiffRollbackReuse},
 		{"rollback-index-write", func(t *testing.T, h *harness, capture func(string)) {
-			checkFileMenuDiffRollbackIndexWrite(t, h, false, capture)
+			checkFileMenuDiffRollbackIndexWrite(t, h, "replace", capture)
+		}},
+		{"rollback-index-removal", func(t *testing.T, h *harness, capture func(string)) {
+			checkFileMenuDiffRollbackIndexWrite(t, h, "remove", capture)
+		}},
+		{"rollback-index-and-worktree", func(t *testing.T, h *harness, capture func(string)) {
+			checkFileMenuDiffRollbackIndexWrite(t, h, "both", capture)
 		}},
 		{"multi-repository", checkFileMenuDiffIsolatesRepositories},
 		{"repository-navigation", func(t *testing.T, h *harness, capture func(string)) {
@@ -56,7 +62,7 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 				}
 				git := gitKernel{Client: core.NewClient()}
 				var kernel Kernel = git
-				if scene.name == "rollback-index-write" {
+				if strings.HasPrefix(scene.name, "rollback-index-") {
 					kernel = &rollbackDiffKernel{gitKernel: git}
 				}
 				if scene.name == "repository-navigation" || strings.HasPrefix(scene.name, "root-alias-") {

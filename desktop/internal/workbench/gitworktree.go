@@ -438,6 +438,10 @@ func (a *App) selectWorktree(p *project, path string) {
 
 // loadWorktreeChanges reads the local changes of the worktree at path for its Changes tab.
 func (a *App) loadWorktreeChanges(p *project, path string) {
+	a.loadWorktreeChangesWithStatus(p, path, nil)
+}
+
+func (a *App) loadWorktreeChangesWithStatus(p *project, path string, done gitStatusCompletion) {
 	w := &p.worktrees
 	if w.changes == nil {
 		w.changes = map[string]*worktreeChanges{}
@@ -451,6 +455,13 @@ func (a *App) loadWorktreeChanges(p *project, path string) {
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		status, err := kernel.GitStatus(ctx, path)
 		return func(a *App) {
+			if done != nil {
+				var observed *core.GitStatus
+				if err == nil {
+					observed = &status
+				}
+				defer done(path, observed)
+			}
 			if p.worktrees.changes[path] != entry {
 				return
 			}
@@ -595,16 +606,26 @@ func (p *project) ownCheckoutRoot(root string) bool {
 // checkoutWritten reads again what a write in the checkout at root changed: the project's
 // status, and the changes of the worktree at root when its Changes tab read them.
 func (a *App) checkoutWritten(p *project, root string) {
-	a.reloadGit(p)
+	a.checkoutWrittenWithStatus(p, root, nil)
+}
+
+func (a *App) checkoutWrittenWithStatus(p *project, root string, done gitStatusCompletion) {
+	worktreeRoot := root
 	if p.ownCheckoutRoot(root) {
 		for _, w := range p.worktrees.list {
 			if w.IsCurrent {
-				root = w.Path
+				worktreeRoot = w.Path
 			}
 		}
 	}
-	if p.worktrees.changes[root] != nil {
-		a.loadWorktreeChanges(p, root)
+	// The Changes view already reads an open linked checkout separately.
+	var worktreeDone gitStatusCompletion
+	if root == worktreeRoot && root != p.git.repositoryRoot(p.root) && p.worktrees.changes[worktreeRoot] != nil {
+		done, worktreeDone = nil, done
+	}
+	a.reloadGitWithStatus(p, done)
+	if p.worktrees.changes[worktreeRoot] != nil {
+		a.loadWorktreeChangesWithStatus(p, worktreeRoot, worktreeDone)
 	}
 }
 

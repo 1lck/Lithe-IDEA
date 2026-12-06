@@ -458,6 +458,12 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 		t.Fatalf("diff in %q: err %q, file %v; want draft.txt read from %q", d.root, d.err, d.file != nil, linked)
 	}
 	h.app.closeDiffTab(p, d.id)
+	d = h.app.openDiffIn(p, linked, changeAt(t, changes, "changed.txt"), surfaceButton)
+	h.await("the linked modification Diff", func() bool { return !d.loading })
+	if d.err != "" || d.differences() != 1 {
+		t.Fatalf("linked Diff started with %d differences and error %q", d.differences(), d.err)
+	}
+	gen := d.gen
 
 	p.lists.selected = "changed.txt"
 	h.rightClickNamed("changed.txt")
@@ -473,6 +479,11 @@ func TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout(t *testing.T) {
 	if p.lists.selected != "changed.txt" {
 		t.Fatalf("the linked worktree rollback changed the Commit selection to %q", p.lists.selected)
 	}
+	h.await("the original linked Diff to reload", func() bool { return d.gen > gen && !d.loading })
+	if p.selectedDiff(p.docs.group) != d || d.err != "" || d.differences() != 0 {
+		t.Fatalf("linked rollback Diff: %d differences, %q, want the original clean tab", d.differences(), d.err)
+	}
+
 	for root, want := range map[string]string{linked: "first\n", dir: "second\n"} {
 		if got, err := os.ReadFile(filepath.Join(root, "changed.txt")); err != nil || string(got) != want {
 			t.Fatalf("changed.txt in %s = %q, %v; want %q", root, got, err, want)

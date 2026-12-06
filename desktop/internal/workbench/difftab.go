@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	"errors"
 	"math"
 	"path"
 	"path/filepath"
@@ -554,7 +553,7 @@ func (a *App) loadDiff(p *project, t *diffTab) {
 
 // loadDiffAs is loadDiff with the console query category its reads are recorded under, one of
 // core's GitQuery categories, or empty for the diff reads Core recognizes by their commands.
-func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory, restored bool) {
+func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory, cleanAfterRollback bool) {
 	kernel, ok := a.reviewKernel()
 	if !ok {
 		return
@@ -585,18 +584,15 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 			plan *core.DiffBlockPlan
 			err  error
 		)
-		clean := false
-		if commit == "" && !untracked && !ignore {
-			if restored && !target.Staged && target.OriginalPath == "" && !strings.HasPrefix(change.Status, "A") {
-				clean = a.restoredDiffIsEmpty(ctx, kernel, target)
-			}
-			if !clean {
-				var got core.DiffBlockPlan
-				if got, err = kernel.PlanDiffBlocks(ctx, target); err == nil {
-					plan = &got
-					if got.Worktree != nil && len(got.Worktree.Files) > 0 {
-						file = &got.Worktree.Files[0]
-					}
+		canPlan := commit == "" && !untracked && !ignore
+		clean := cleanAfterRollback && canPlan && !target.Staged &&
+			target.OriginalPath == "" && !strings.HasPrefix(change.Status, "A")
+		if canPlan && !clean {
+			var got core.DiffBlockPlan
+			if got, err = kernel.PlanDiffBlocks(ctx, target); err == nil {
+				plan = &got
+				if got.Worktree != nil && len(got.Worktree.Files) > 0 {
+					file = &got.Worktree.Files[0]
 				}
 			}
 		}
@@ -632,24 +628,6 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 			a.readDiff(t, file, plan)
 		}
 	})
-}
-
-// restoredDiffIsEmpty verifies both comparisons before skipping the block plan,
-// since Git's temporary-index diff can emit a bare metadata separator for a clean
-// file. Read HEAD to index first, so an index-only write between the reads is
-// visible in the later index-to-worktree comparison.
-func (a *App) restoredDiffIsEmpty(ctx context.Context, kernel gitReviewKernel, target core.DiffBlockTarget) bool {
-	for _, staged := range []bool{true, false} {
-		files, err := kernel.GitDiff(ctx, core.GitDiffRequest{Root: target.Root, Path: target.Path, Staged: staged})
-		// log-exempt: 用户取消：项目关闭会取消这次复读。
-		if err != nil && !errors.Is(err, context.Canceled) {
-			a.backgroundFailedIn(ctx, "git_diff", err)
-		}
-		if err != nil || len(files) != 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // loadDiffGrammar finds the grammar of the tab's file away from the window thread, once for a
@@ -689,23 +667,94 @@ func (a *App) readDiff(t *diffTab, file *core.GitDiffFile, plan *core.DiffBlockP
 	}
 }
 
-// reloadDiffs reads again every tab that shows a change of the working tree or the index of the
-// checkout at root, a comparison with the working tree among them, after something wrote to it.
-// The restored changes, if supplied, are the paths from a successful whole-file rollback.
-func (a *App) reloadDiffs(p *project, root string, restored ...core.GitChange) {
-	var restoredPaths map[string]bool
-	if len(restored) > 0 {
-		restoredPaths = make(map[string]bool, len(restored))
-		for _, change := range restored {
-			restoredPaths[change.Path] = true
-		}
-	}
+// reloadDiffs reads again every tab that shows the working tree or index of
+// the checkout at root, including a comparison with the working tree.
+func (a *App) reloadDiffs(p *project, root string) {
 	for _, t := range p.diffs.list {
-		if (t.root == root || t.checkout.aliases(p, root, t.root)) &&
-			(t.commit == "" || t.compare != nil && t.compare.target == nil) {
-			a.loadDiffAs(p, t, core.GitQueryReload, restoredPaths[t.change.Path])
+		if t.readsCheckout(p, root) {
+			a.loadDiffAs(p, t, core.GitQueryReload, false)
 		}
 	}
+}
+
+func (t *diffTab) readsCheckout(p *project, root string) bool {
+	return (t.root == root || t.checkout.aliases(p, root, t.root)) &&
+		(t.commit == "" || t.compare != nil && t.compare.target == nil)
+}
+
+// reloadRestoredDiffs uses the status already read after the successful write.
+// A proven clean path can skip the block plan, whose temporary-index read may
+// otherwise yield only a Git metadata separator for the clean file.
+func (a *App) reloadRestoredDiffs(p *project, root, session string, restored []core.GitChange) {
+	type pending struct {
+		tab *diffTab
+		gen int
+	}
+	var diffs []pending
+	for _, t := range p.diffs.list {
+		if t.readsCheckout(p, root) {
+			diffs = append(diffs, pending{tab: t, gen: t.gen})
+		}
+	}
+	if len(diffs) == 0 {
+		a.checkoutWritten(p, root)
+		return
+	}
+	a.checkoutWrittenWithStatus(p, root, func(readRoot string, status *core.GitStatus) {
+		var observedRoot string
+		var clean map[string]bool
+		current, trusted := p.gitSession()
+		sameSession := trusted && current == session
+		if sameSession && status != nil &&
+			status.RepositoryRoot != "" && status.Branch != "" && status.Changes != nil {
+			observedRoot = gitState{status: *status}.repositoryRoot(readRoot)
+			clean = restoredPathsAbsentFromStatus(restored, status.Changes)
+		}
+		for _, diff := range diffs {
+			t := diff.tab
+			stillMatches := t.readsCheckout(p, root)
+			if !p.live(t, diff.gen) || !sameSession && !stillMatches {
+				continue
+			}
+			// A status failure can invalidate the menu's alias proof. The
+			// original tab still gets a normal read at its own Git root.
+			sameCheckout := stillMatches && (observedRoot == root || t.checkout.aliases(p, root, observedRoot))
+			a.loadDiffAs(p, t, core.GitQueryReload, sameCheckout && clean[t.change.Path])
+		}
+	})
+}
+
+// restoredPathsAbsentFromStatus only returns restored paths the status leaves
+// clean. Rename sources and paths inside untracked directory summaries count
+// as changes even when they have no entry of their own.
+func restoredPathsAbsentFromStatus(restored, changes []core.GitChange) map[string]bool {
+	clean := make(map[string]bool, len(restored))
+	for _, change := range restored {
+		clean[change.Path] = true
+	}
+	directories := make(map[string]bool)
+	for _, change := range changes {
+		if change.Path == "" {
+			return nil
+		}
+		delete(clean, change.Path)
+		delete(clean, change.OriginalPath)
+		if dir, ok := strings.CutSuffix(change.Path, "/"); ok {
+			directories[change.Path] = true
+			delete(clean, dir)
+		}
+	}
+	if len(directories) > 0 {
+		for path := range clean {
+			for i := strings.LastIndexByte(path, '/'); i >= 0; i = strings.LastIndexByte(path[:i], '/') {
+				if directories[path[:i+1]] {
+					delete(clean, path)
+					break
+				}
+			}
+		}
+	}
+	return clean
 }
 
 // rebuildDiff lays the tab's file out again for its modes and hands the text to the editors:

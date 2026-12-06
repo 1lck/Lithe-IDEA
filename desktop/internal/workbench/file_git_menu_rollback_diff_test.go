@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,14 +19,17 @@ import (
 
 const rollbackDiffPath = "f.txt"
 
-// The hooks run after a real restore, or after a real HEAD-to-index read.
-// Returning from each hook releases the next read without depending on timing.
+// The write hook runs after the real restore, before the window can read the
+// status. The read hook only replaces the matching checkout's post-restore read.
 type rollbackDiffKernel struct {
 	gitKernel
-	afterRestore    func(context.Context, string) error
-	afterStagedRead func(context.Context, string) error
-	stagedReadReady atomic.Bool
-	failPath        string
+	afterRestore func(context.Context, string) error
+	statusRoot   string
+	readStatus   func(context.Context, string) (core.GitStatus, error)
+	restored     atomic.Bool
+	statusReads  atomic.Int32
+	blockReads   atomic.Int32
+	failPath     string
 }
 
 func (k *rollbackDiffKernel) GitRunRollbackStep(ctx context.Context, root string, step core.GitRollbackStep) error {
@@ -36,18 +40,29 @@ func (k *rollbackDiffKernel) GitRunRollbackStep(ctx context.Context, root string
 		return err
 	}
 	if k.afterRestore != nil {
-		return k.afterRestore(ctx, root)
+		if err := k.afterRestore(ctx, root); err != nil {
+			return err
+		}
 	}
-	k.stagedReadReady.Store(k.afterStagedRead != nil)
+	k.restored.Store(true)
 	return nil
 }
 
-func (k *rollbackDiffKernel) GitDiff(ctx context.Context, request core.GitDiffRequest) ([]core.GitDiffFile, error) {
-	files, err := k.gitKernel.GitDiff(ctx, request)
-	if err == nil && request.Staged && request.Path == rollbackDiffPath && k.stagedReadReady.Swap(false) {
-		err = k.afterStagedRead(ctx, request.Root)
+func (k *rollbackDiffKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	if root == k.statusRoot && k.restored.Load() {
+		k.statusReads.Add(1)
+		if k.readStatus != nil {
+			return k.readStatus(ctx, root)
+		}
 	}
-	return files, err
+	return k.gitKernel.GitStatus(ctx, root)
+}
+
+func (k *rollbackDiffKernel) PlanDiffBlocks(ctx context.Context, target core.DiffBlockTarget) (core.DiffBlockPlan, error) {
+	if k.restored.Load() {
+		k.blockReads.Add(1)
+	}
+	return k.gitKernel.PlanDiffBlocks(ctx, target)
 }
 
 func newFileMenuRollbackRepository(t *testing.T) (root, alias string) {
@@ -112,22 +127,32 @@ func expectFileMenuRollbackPlanError(t *testing.T, h *harness, d *diffTab, err e
 	}
 }
 
-func checkFileMenuDiffRollbackIndexWrite(t *testing.T, h *harness, duringReload bool, capture func(string)) {
+func checkFileMenuDiffRollbackIndexWrite(t *testing.T, h *harness, mode string, capture func(string)) {
 	t.Helper()
 	root, alias := newFileMenuRollbackRepository(t)
 	blob := gitRun(t, root, "hash-object", "-w", rollbackDiffPath)
-	writeIndex := func(ctx context.Context, root string) error {
-		cmd := exec.CommandContext(ctx, "git", "-C", root, "update-index", "--cacheinfo", "100644,"+blob+","+rollbackDiffPath)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("writing the test index: %w\n%s", err, output)
-		}
-		return nil
+	args := []string{"update-index", "--cacheinfo", "100644," + blob + "," + rollbackDiffPath}
+	disk, wantStatus, wantDifferences := "before f.txt\n", "MM f.txt", 1
+	switch mode {
+	case "remove":
+		args = []string{"rm", "--cached", "--", rollbackDiffPath}
+		wantStatus, wantDifferences = "D  f.txt\n?? f.txt", 0
+	case "both":
+		gitRun(t, root, "add", "--", rollbackDiffPath)
+		tree := gitRun(t, root, "write-tree")
+		gitRun(t, root, "restore", "--staged", "--", rollbackDiffPath)
+		args = []string{"restore", "--source=" + tree, "--staged", "--worktree", "--", rollbackDiffPath}
+		disk, wantStatus = "after f.txt\n", "M  f.txt"
 	}
 	k := h.app.kernel.(*rollbackDiffKernel)
-	if duringReload {
-		k.afterStagedRead = writeIndex
-	} else {
-		k.afterRestore = writeIndex
+	k.statusRoot = alias
+	k.afterRestore = func(ctx context.Context, root string) error {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = root
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("external Git write: %w\n%s", err, output)
+		}
+		return nil
 	}
 	p, d := openFileMenuRollbackDiff(t, h, root, alias)
 	capture("before-rollback")
@@ -135,29 +160,34 @@ func checkFileMenuDiffRollbackIndexWrite(t *testing.T, h *harness, duringReload 
 	confirmFileMenuRollback(t, h, p, d)
 	capture("after-rollback")
 
-	expectTreeFileBytes(t, root, rollbackDiffPath, "before f.txt\n")
-	expectFileMenuRollbackIndex(t, root, blob)
-	if got := gitRun(t, root, "status", "--short", "--", rollbackDiffPath); got != "MM f.txt" {
-		t.Fatalf("status = %q, want MM f.txt", got)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), reviewTimeout)
-	defer cancel()
-	for _, staged := range []bool{true, false} {
-		files, err := k.Client.GitDiff(ctx, core.GitDiffRequest{Root: root, Path: rollbackDiffPath, Staged: staged})
-		if err != nil || len(files) != 1 {
-			t.Fatalf("Core diff (staged=%v) returned %d files, error %v", staged, len(files), err)
+	expectTreeFileBytes(t, root, rollbackDiffPath, disk)
+	if mode == "remove" {
+		if got := gitRun(t, root, "ls-files", "--stage", "--", rollbackDiffPath); got != "" {
+			t.Fatalf("index still tracks the file: %q", got)
 		}
+	} else {
+		expectFileMenuRollbackIndex(t, root, blob)
 	}
-	// The pinned Core can reject the temporary-index diff. Preserve that normal
-	// error, and allow newer Git implementations that return the actual patch.
-	expectFileMenuRollbackNormalRead(t, h, d, k.Client, 1)
+	got := gitRun(t, root, "status", "--short", "--", rollbackDiffPath)
+	if got != wantStatus {
+		t.Fatalf("status = %q, want %q", got, wantStatus)
+	}
+	t.Logf("status %q, disk %q, status reads at the project alias %d, block reads %d",
+		got, disk, k.statusReads.Load(), k.blockReads.Load())
+	if k.statusReads.Load() == 0 || k.blockReads.Load() == 0 {
+		t.Error("the original Diff skipped the normal read despite a changed status")
+	}
+	expectFileMenuRollbackNormalRead(t, h, d, k.Client, wantDifferences)
+	if mode == "both" && (d.after == nil || !strings.Contains(d.after.view.TextSnapshot().String(), strings.TrimSpace(disk))) {
+		t.Error("the original Diff did not show the new working-copy text")
+	}
 }
 
 func TestFileGitMenuDiffRollbackIndexWrite(t *testing.T) {
-	for _, timing := range []string{"after-restore", "between-reads"} {
-		t.Run(timing, func(t *testing.T) {
+	for _, mode := range []string{"replace", "remove", "both"} {
+		t.Run(mode, func(t *testing.T) {
 			h := newHarness(t, &rollbackDiffKernel{gitKernel: gitKernel{Client: core.NewClient()}})
-			checkFileMenuDiffRollbackIndexWrite(t, h, timing == "between-reads", func(string) {})
+			checkFileMenuDiffRollbackIndexWrite(t, h, mode, func(string) {})
 		})
 	}
 }
@@ -232,24 +262,106 @@ func TestFileGitMenuDiffRollbackPartialFailure(t *testing.T) {
 	expectFileMenuRollbackNormalRead(t, h, d, k.Client, 0)
 }
 
-func TestFileGitMenuDiffRollbackReadFailure(t *testing.T) {
-	root, alias := newFileMenuRollbackRepository(t)
-	k := &rollbackDiffKernel{
-		gitKernel: gitKernel{Client: core.NewClient()},
-		afterStagedRead: func(context.Context, string) error {
-			return errors.New("test staged diff read failed")
-		},
+func TestFileGitMenuDiffRollbackNeedsVerifiedStatus(t *testing.T) {
+	for _, mode := range []string{"read-error", "no-repository", "incomplete", "other-checkout"} {
+		t.Run(mode, func(t *testing.T) {
+			root, alias := newFileMenuRollbackRepository(t)
+			var answer core.GitStatus
+			var err error
+			switch mode {
+			case "read-error":
+				err = errors.New("test status read failed")
+			case "no-repository":
+				answer.Changes = []core.GitChange{}
+			case "incomplete":
+				answer.RepositoryRoot, answer.Branch = ".", "main"
+			case "other-checkout":
+				answer = core.GitStatus{RepositoryRoot: t.TempDir(), Branch: "main", Changes: []core.GitChange{}}
+			}
+			k := &rollbackDiffKernel{
+				gitKernel:  gitKernel{Client: core.NewClient()},
+				statusRoot: alias,
+				readStatus: func(context.Context, string) (core.GitStatus, error) {
+					return answer, err
+				},
+			}
+			h := newHarness(t, k)
+			p, d := openFileMenuRollbackDiff(t, h, root, alias)
+			openFileMenuRollback(h)
+			confirmFileMenuRollback(t, h, p, d)
+			if k.statusReads.Load() == 0 || k.blockReads.Load() == 0 {
+				t.Error("an unverified status did not fall through to the normal Diff read")
+			}
+			if err != nil && !h.shows(err.Error()) {
+				t.Error("the status failure was not displayed")
+			}
+			expectTreeFileBytes(t, root, rollbackDiffPath, "before f.txt\n")
+			expectFileMenuRollbackIndex(t, root, gitRun(t, root, "rev-parse", "HEAD:"+rollbackDiffPath))
+			expectFileMenuRollbackNormalRead(t, h, d, k.Client, 0)
+		})
 	}
+}
+
+func TestFileGitMenuDiffRollbackSharesStatusAcrossTabs(t *testing.T) {
+	root, alias := newFileMenuRollbackRepository(t)
+	const other = "other.txt"
+	if err := os.WriteFile(filepath.Join(root, other), []byte("before other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "add", "--", other)
+	gitRun(t, root, "commit", "-m", "track other.txt")
+	if err := os.WriteFile(filepath.Join(root, other), []byte("after other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := &rollbackDiffKernel{gitKernel: gitKernel{Client: core.NewClient()}, statusRoot: alias}
 	h := newHarness(t, k)
-	p, d := openFileMenuRollbackDiff(t, h, root, alias)
-	openFileMenuRollback(h)
-	confirmFileMenuRollback(t, h, p, d)
-	if k.stagedReadReady.Load() {
-		t.Error("the verification did not read the staged diff")
+	p, first := openFileMenuRollbackDiff(t, h, root, alias)
+	fileMenuDiffClick(h, h.treeRowHit(other).Bounds)
+	second := fileMenuDiffReady(h, p, other)
+	// Measure the explicit refresh independently of file watcher notifications.
+	h.app.closeGitObservation(p)
+	h.settle()
+	firstGen, secondGen := first.gen, second.gen
+	h.app.openRollback(p, []core.GitChange{changeNamed(t, p, rollbackDiffPath), changeNamed(t, p, other)})
+	h.redraw()
+	h.clickShared("git.rollback.confirm")
+	h.settleUntil("both original tabs refreshed", func() bool {
+		return !p.review.rollback.open && first.gen > firstGen && second.gen > secondGen && !first.loading && !second.loading
+	})
+	h.settle()
+
+	if k.statusReads.Load() != 1 || k.blockReads.Load() != 0 {
+		t.Errorf("two clean tabs used %d status and %d block reads", k.statusReads.Load(), k.blockReads.Load())
+	}
+	if p.diffs.find(first.id) != first || p.selectedDiff(p.docs.group) != second || len(p.diffs.list) != 2 ||
+		first.err != "" || second.err != "" || first.differences() != 0 || second.differences() != 0 {
+		t.Error("rollback did not clear both original Diff tabs")
 	}
 	expectTreeFileBytes(t, root, rollbackDiffPath, "before f.txt\n")
-	expectFileMenuRollbackIndex(t, root, gitRun(t, root, "rev-parse", "HEAD:"+rollbackDiffPath))
-	expectFileMenuRollbackNormalRead(t, h, d, k.Client, 0)
+	expectTreeFileBytes(t, root, other, "before other\n")
+	if got := gitRun(t, root, "status", "--short"); got != "" {
+		t.Errorf("status after both restores = %q, want clean", got)
+	}
+}
+
+func TestRestoredDiffPathsUseCompleteStatusEntries(t *testing.T) {
+	restored := []core.GitChange{
+		{Path: "gone.txt"}, {Path: "new.txt"}, {Path: "old.txt"}, {Path: "scratch.txt"}, {Path: "loose"},
+		{Path: "loose/deep/file.txt"}, {Path: "loosely/file.txt"}, {Path: "keep.txt"},
+	}
+	changes := []core.GitChange{
+		{Path: "gone.txt", Status: "D ", Staged: true},
+		{Path: "new.txt", OriginalPath: "old.txt", Status: "R ", Staged: true},
+		{Path: "scratch.txt", Status: "??", Untracked: true},
+		{Path: "loose/", Status: "??", Untracked: true, UntrackedFileCount: 104},
+	}
+	want := map[string]bool{"loosely/file.txt": true, "keep.txt": true}
+	if got := restoredPathsAbsentFromStatus(restored, changes); !maps.Equal(got, want) {
+		t.Errorf("clean paths = %v, want %v", got, want)
+	}
+	if got := restoredPathsAbsentFromStatus(restored, []core.GitChange{{Status: " M"}}); got != nil {
+		t.Errorf("an entry missing its path proved clean paths: %v", got)
+	}
 }
 
 func expectFileMenuRollbackNormalRead(t *testing.T, h *harness, d *diffTab, client *core.Client, want int) {

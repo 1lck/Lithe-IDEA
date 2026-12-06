@@ -35,25 +35,36 @@ type gitState struct {
 // is read again on every repository change, too often for the console, so its queries belong
 // to no category.
 func (a *App) loadGit(p *project) {
-	a.readGit(p, core.AutomaticRefresh)
+	a.readGit(p, core.AutomaticRefresh, nil)
 }
 
 // reloadGit is loadGit after a Git operation the user ran, or the Changes refresh the user
 // asked for: the console records its queries when it records reloads (GitQueryReload).
 func (a *App) reloadGit(p *project) {
+	a.reloadGitWithStatus(p, nil)
+}
+
+// gitStatusCompletion receives this read's snapshot on the window thread.
+// A nil status leaves the operation without proof of a clean path.
+type gitStatusCompletion func(readRoot string, status *core.GitStatus)
+
+func (a *App) reloadGitWithStatus(p *project, done gitStatusCompletion) {
 	a.readGit(p, func(ctx context.Context) context.Context {
 		return core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload)
-	})
+	}, done)
 }
 
 // readGit reads the status of p under the context policy gives its request.
-func (a *App) readGit(p *project, policy func(context.Context) context.Context) {
+func (a *App) readGit(p *project, policy func(context.Context) context.Context, done gitStatusCompletion) {
 	generation := p.gitStatusGeneration.Add(1)
 	if p.safeMode() {
 		// The repository's configuration can name a program Git runs while it reads the status
 		// (core.fsmonitor), so safe mode reads none until the project is trusted
 		// (applyProjectTrust).
 		a.setGit(p, gitState{loaded: true, safeMode: true}, generation)
+		if done != nil {
+			done(p.root, nil)
+		}
 		return
 	}
 	kernel, root := a.kernel, p.root
@@ -69,6 +80,15 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context) 
 				g = gitState{loaded: true, safeMode: true}
 			case err == nil && remoteRepositoryAbove(p, status):
 				g = gitState{loaded: true, remoteAbove: true}
+			}
+			if done != nil {
+				// Publication may be superseded by a watcher. The caller still
+				// gets this observation and checks its checkout, session and tabs.
+				var observed *core.GitStatus
+				if g.isRepository() {
+					observed = &status
+				}
+				defer done(root, observed)
 			}
 			if !a.setGit(p, g, generation) {
 				return
