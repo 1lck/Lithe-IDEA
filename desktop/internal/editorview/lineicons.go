@@ -9,11 +9,13 @@ import "github.com/vivaui/viva/gfx"
 // the host with its line and slot, which decides what the icon stands for.
 
 const (
-	// lineIconWidth is the width of one slot, and lineIconInset the space left of an icon in it.
-	lineIconWidth = float32(16)
+	// lineIconWidth is the width of one slot, lineIconInset the trailing gap inside a slot,
+	// and lineIconGap the breathing room between the icon column and the fold arrows.
+	lineIconWidth = float32(18)
 	lineIconInset = float32(2)
+	lineIconGap   = float32(4)
 	// lineIconSize caps an icon's side, so a tall line still shows a small one.
-	lineIconSize = float32(13)
+	lineIconSize = float32(14)
 )
 
 // LineIcon is an icon drawn in the gutter of one zero-based line, in the zero-based slot (column)
@@ -42,6 +44,9 @@ func (v *View) SetLineIcons(icons []LineIcon) {
 		g.icons = append(g.icons, icon)
 		g.slots = max(g.slots, icon.Slot+1)
 	}
+	if len(g.icons) == 0 {
+		g.hoverIcon = false
+	}
 }
 
 // SetLineIconClick makes presses on the line icons call fn with the line and slot of the icon
@@ -50,13 +55,18 @@ func (v *View) SetLineIconClick(fn func(line, slot int, cell gfx.Rect)) { v.gutt
 
 // lineIconColumn is the width the icon area takes now: zero without icons.
 func (v *View) lineIconColumn() float32 {
-	return float32(v.gutter.slots) * lineIconWidth
+	if v.gutter.slots == 0 {
+		return 0
+	}
+	return float32(v.gutter.slots)*lineIconWidth + lineIconGap
 }
 
 // paintLineIcons draws the icons of the lines firstLine to lastLine, centered in their rows.
 func (v *View) paintLineIcons(canvas *gfx.Canvas, area gfx.Rect, look Look, firstLine, lastLine int) {
 	side := min(v.lineH-2, lineIconSize)
-	for _, icon := range v.gutter.icons {
+	g := &v.gutter
+	slotInner := lineIconWidth - lineIconInset
+	for _, icon := range g.icons {
 		if icon.Line < firstLine || icon.Line > lastLine || icon.Line >= v.text.LineCount() || v.fold.hides(icon.Line) || v.docBlockHidesLine(icon.Line) {
 			continue
 		}
@@ -65,7 +75,16 @@ func (v *View) paintLineIcons(canvas *gfx.Canvas, area gfx.Rect, look Look, firs
 			color = look.Subtle
 		}
 		top := area.Y + float32(v.lineRow(icon.Line))*v.lineH - v.scroll
-		x := v.iconX + float32(icon.Slot)*lineIconWidth
+		slotX := v.iconX + float32(icon.Slot)*lineIconWidth
+		if g.hoverIcon && icon.Line == g.hoverIconLine && icon.Slot == g.hoverIconSlot {
+			hover := look.Subtle
+			hover.Alpha = 0.14
+			pillSide := min(v.lineH-1, slotInner+2)
+			pillX := slotX + (slotInner-pillSide)/2
+			pillY := top + (v.lineH-pillSide)/2
+			canvas.Rounded(gfx.Rect{X: pillX, Y: pillY, Width: pillSide, Height: pillSide}, 4, hover)
+		}
+		x := slotX + (slotInner-side)/2
 		canvas.DrawIcon(icon.Icon, gfx.Rect{X: x, Y: top + (v.lineH-side)/2, Width: side, Height: side}, color)
 	}
 }
@@ -103,6 +122,43 @@ func (v *View) LineIconAt(x, y float32) (line, slot int, cell gfx.Rect, ok bool)
 	return 0, 0, gfx.Rect{}, false
 }
 
+// lineIconHoverPointer tracks which gutter line icon is under the pointer so the view can
+// show a hand cursor and subtle hover pill. It reports whether the hover state changed.
+func (v *View) lineIconHoverPointer(event gfx.PointerEvent) bool {
+	g := &v.gutter
+	switch event.Kind {
+	case gfx.PointerMove:
+		if event.Target != v.cfg.HitID || !v.painted || len(g.icons) == 0 {
+			if g.hoverIcon {
+				g.hoverIcon = false
+				return true
+			}
+			return false
+		}
+		line, slot, _, ok := v.LineIconAt(event.X, event.Y)
+		if !ok {
+			if g.hoverIcon {
+				g.hoverIcon = false
+				return true
+			}
+			return false
+		}
+		if g.hoverIcon && g.hoverIconLine == line && g.hoverIconSlot == slot {
+			return false
+		}
+		g.hoverIcon = true
+		g.hoverIconLine = line
+		g.hoverIconSlot = slot
+		return true
+	case gfx.PointerExit, gfx.PointerDown:
+		if g.hoverIcon {
+			g.hoverIcon = false
+			return true
+		}
+	}
+	return false
+}
+
 // lineIconPointer takes a press on a line icon. It reports whether the press was consumed.
 func (v *View) lineIconPointer(event gfx.PointerEvent) bool {
 	g := &v.gutter
@@ -113,6 +169,7 @@ func (v *View) lineIconPointer(event gfx.PointerEvent) bool {
 	if !ok {
 		return false
 	}
+	g.hoverIcon = false
 	g.onIcon(line, slot, cell)
 	return true
 }

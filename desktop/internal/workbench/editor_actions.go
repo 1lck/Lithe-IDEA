@@ -188,10 +188,10 @@ func (a *App) presentEditorActions(p *project, snapshot editorActionSnapshot, ac
 }
 
 // annotateEditorActions puts icons in the gutter. The icon area has one slot per lane in use, left to
-// right in editorActionLanes order, so the navigation, run, debug and test icons of a line sit side by
-// side. A line shows the first action of each lane; a press on that icon opens the lane's menu, or
-// runs the only choice it has. The icons are the editor's own, so they never overlap the blame
-// annotations of the line.
+// right in editorActionLanes order, so navigation icons sit left of the unified execution (run, debug,
+// test) column. A line shows the highest-priority icon of each lane (for example a test status badge
+// over a plain run triangle); a press on that icon opens the lane's menu, or runs the only choice it
+// has. The icons are the editor's own, so they never overlap the blame annotations of the line.
 func (a *App) annotateEditorActions(d *document) {
 	dark := a.colors.Dark
 	inUse := map[string]bool{}
@@ -213,15 +213,28 @@ func (a *App) annotateEditorActions(d *document) {
 		line int
 		lane string
 	}
-	seen := map[cell]bool{}
+	type winner struct {
+		index    int
+		priority int
+	}
+	picked := map[cell]winner{}
 	var marks []editorview.LineIcon
 	for _, action := range d.actions {
 		line := action.Range.StartLine - 1
 		lane, icon, ok := editorActionPresentation(action.Icon, dark)
-		if !ok || line < 0 || seen[cell{line, lane}] {
+		if !ok || line < 0 {
 			continue
 		}
-		seen[cell{line, lane}] = true
+		key := cell{line, lane}
+		prio := editorActionIconPriority(action.Icon)
+		if prev, exists := picked[key]; exists {
+			if prio > prev.priority {
+				marks[prev.index].Icon = icon
+				picked[key] = winner{index: prev.index, priority: prio}
+			}
+			continue
+		}
+		picked[key] = winner{index: len(marks), priority: prio}
 		marks = append(marks, editorview.LineIcon{Line: line, Slot: slots[lane], Icon: icon})
 	}
 	d.view.SetLineIcons(marks)
@@ -256,11 +269,31 @@ func (a *App) refreshEditorActionIcons() {
 }
 
 // editorActionLanes are the lanes of the gutter's icon area, in the order they are drawn from left to
-// right: upward navigation, downward navigation, then run, debug and test status.
-var editorActionLanes = []string{"navigate-up", "navigate-down", "run", "debug", "test"}
+// right: upward navigation, downward navigation, then the unified execution (run, debug, test) lane.
+var editorActionLanes = []string{"navigate-up", "navigate-down", "run"}
 
 func isNavigationLane(lane string) bool {
 	return lane == "navigate-up" || lane == "navigate-down"
+}
+
+// editorActionIconPriority ranks icons sharing one gutter cell so a test outcome badge wins over
+// a generic run/test icon, and run/test wins over a standalone debug icon.
+func editorActionIconPriority(name string) int {
+	switch name {
+	case "test-failed":
+		return 60
+	case "test-passed":
+		return 50
+	case "test-skipped":
+		return 40
+	case "run-all":
+		return 30
+	case "run", "test":
+		return 20
+	case "debug":
+		return 10
+	}
+	return 0
 }
 
 // editorActionPresentation maps the host's action icon names to the lane they belong to and the icon
@@ -268,18 +301,18 @@ func isNavigationLane(lane string) bool {
 // picture. An unknown name has no lane and no icon, so its action is shown as a title.
 func editorActionPresentation(name string, dark bool) (string, gfx.Icon, bool) {
 	switch name {
-	case "run", "run-all":
-		return "run", icons.Play, true
+	case "run", "test":
+		return "run", icons.GutterRun(dark), true
+	case "run-all":
+		return "run", icons.GutterRunAll(dark), true
 	case "debug":
-		return "debug", icons.Bug, true
-	case "test":
-		return "test", icons.Check, true
+		return "run", icons.GutterDebug(dark), true
 	case "test-passed":
-		return "test", icons.CircleCheck, true
+		return "run", icons.GutterTestPassed(dark), true
 	case "test-failed":
-		return "test", icons.CircleX, true
+		return "run", icons.GutterTestFailed(dark), true
 	case "test-skipped":
-		return "test", icons.Minus, true
+		return "run", icons.GutterTestSkipped(dark), true
 	case "navigate-implementing":
 		return "navigate-up", icons.GutterImplementing(dark), true
 	case "navigate-overriding":
@@ -294,6 +327,17 @@ func editorActionPresentation(name string, dark bool) (string, gfx.Icon, bool) {
 		return "navigate-down", icons.GutterNavigateDown(dark), true
 	}
 	return "", gfx.Icon{}, false
+}
+
+// editorActionMenuIcon picks the colored icon shown beside a choice in the gutter action popup menu.
+// Status badges (test-passed/failed/skipped) represent "Run this test" in the menu, matching IDEA.
+func editorActionMenuIcon(name string, dark bool) (gfx.Icon, bool) {
+	switch name {
+	case "test-passed", "test-failed", "test-skipped":
+		return icons.GutterRun(dark), true
+	}
+	_, icon, ok := editorActionPresentation(name, dark)
+	return icon, ok
 }
 
 // editorActionPanel is the state of a document's action icons beyond the actions themselves: the lane
@@ -317,6 +361,7 @@ type editorActionPanel struct {
 // -1 for the action itself).
 type editorActionChoice struct {
 	title       string
+	icon        string
 	action      pluginservice.EditorAction
 	alternative int
 }
@@ -332,9 +377,9 @@ func editorActionChoices(actions []pluginservice.EditorAction, line int, lane st
 		if actionLane, _, ok := editorActionPresentation(action.Icon, false); !ok || actionLane != lane {
 			continue
 		}
-		choices = append(choices, editorActionChoice{title: action.Title, action: action, alternative: -1})
+		choices = append(choices, editorActionChoice{title: action.Title, icon: action.Icon, action: action, alternative: -1})
 		for index, alternative := range action.Alternatives {
-			choices = append(choices, editorActionChoice{title: alternative.Title, action: action, alternative: index})
+			choices = append(choices, editorActionChoice{title: alternative.Title, icon: alternative.Icon, action: action, alternative: index})
 		}
 	}
 	return choices
@@ -365,11 +410,16 @@ func (a *App) pressEditorActionLane(d *document, line, slot int, cell gfx.Rect) 
 // a row closes the menu and calls the plugin through runEditorActionAt.
 func (a *App) editorActionLaneMenu(c ui.C, p *project, d *document) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
-		menu.WidthRange(240, 280)
+		menu.WidthRange(240, 320)
 		anchor := d.actionPanel.menuAt
+		dark := a.colors.Dark
 		for _, choice := range editorActionChoices(d.actions, d.actionPanel.menuLine, d.actionPanel.menuLane) {
 			choice := choice
-			if menu.Item(choice.title).Clicked() {
+			item := menu.Item(choice.title)
+			if icon, ok := editorActionMenuIcon(choice.icon, dark); ok {
+				item.Icon(icon)
+			}
+			if item.Clicked() {
 				d.actionPanel.menuOpen = false
 				c.After(func() {
 					anchor := anchor
@@ -581,7 +631,8 @@ func (a *App) runCurrentFileEditorAction(p *project, d *document, mode titleActi
 			return
 		}
 		invoke := func(a *App, actions []pluginservice.EditorAction) bool {
-			choice := currentFileEditorChoice(actions, d.view.Revision(), mode)
+			caretLine, _ := d.view.CaretUTF16()
+			choice := currentFileEditorChoice(actions, d.view.Revision(), caretLine+1, mode)
 			if choice == nil {
 				return false
 			}
@@ -637,11 +688,43 @@ func (a *App) runCurrentFileEditorAction(p *project, d *document, mode titleActi
 	start()
 }
 
-// currentFileEditorChoice selects the first source-order action in the Run lane.
-// Debug uses its Debug alternative, or a standalone Debug action if it has none.
-func currentFileEditorChoice(actions []pluginservice.EditorAction, revision int, mode titleAction) *editorActionChoice {
-	var run, debug *pluginservice.EditorAction
-	first := func(current *pluginservice.EditorAction, action *pluginservice.EditorAction) *pluginservice.EditorAction {
+// currentFileEditorChoice selects the execution action to run or debug for the current file.
+// When caretLine (1-based) falls inside one or more actions' ranges, it prefers the narrowest
+// enclosing action (for example the test function under the cursor over a file-level run-all);
+// otherwise it falls back to the first action in source order. Debug uses the chosen action's
+// Debug alternative, or a standalone Debug action if it has none.
+func currentFileEditorChoice(actions []pluginservice.EditorAction, revision, caretLine int, mode titleAction) *editorActionChoice {
+	var runAtCaret, debugAtCaret *pluginservice.EditorAction
+	var runFirst, debugFirst *pluginservice.EditorAction
+	span := func(action *pluginservice.EditorAction) int {
+		end := max(action.Range.EndLine, action.Range.StartLine)
+		return end - action.Range.StartLine
+	}
+	coversCaret := func(action *pluginservice.EditorAction) bool {
+		if caretLine <= 0 {
+			return false
+		}
+		end := max(action.Range.EndLine, action.Range.StartLine)
+		return action.Range.StartLine <= caretLine && caretLine <= end
+	}
+	narrowest := func(current, action *pluginservice.EditorAction) *pluginservice.EditorAction {
+		if current == nil {
+			return action
+		}
+		cs, as := span(current), span(action)
+		if as != cs {
+			if as < cs {
+				return action
+			}
+			return current
+		}
+		if action.Range.StartLine > current.Range.StartLine ||
+			(action.Range.StartLine == current.Range.StartLine && action.Range.StartColumn < current.Range.StartColumn) {
+			return action
+		}
+		return current
+	}
+	first := func(current, action *pluginservice.EditorAction) *pluginservice.EditorAction {
 		if current == nil || action.Range.StartLine < current.Range.StartLine ||
 			(action.Range.StartLine == current.Range.StartLine && action.Range.StartColumn < current.Range.StartColumn) {
 			return action
@@ -653,28 +736,42 @@ func currentFileEditorChoice(actions []pluginservice.EditorAction, revision int,
 		if action.Version() != revision {
 			continue
 		}
-		lane, _, _ := editorActionPresentation(action.Icon, false)
-		switch lane {
-		case "run":
-			run = first(run, action)
-		case "debug":
-			debug = first(debug, action)
+		lane, _, ok := editorActionPresentation(action.Icon, false)
+		if !ok || lane != "run" {
+			continue
 		}
-	}
-	if run != nil {
-		if mode == titleActionRun {
-			return &editorActionChoice{action: *run, alternative: -1}
-		}
-		for index, alternative := range run.Alternatives {
-			if alternative.Icon == "debug" {
-				return &editorActionChoice{action: *run, alternative: index}
+		if action.Icon == "debug" {
+			debugFirst = first(debugFirst, action)
+			if coversCaret(action) {
+				debugAtCaret = narrowest(debugAtCaret, action)
+			}
+		} else {
+			runFirst = first(runFirst, action)
+			if coversCaret(action) {
+				runAtCaret = narrowest(runAtCaret, action)
 			}
 		}
 	}
-	if mode == titleActionDebug && debug != nil {
-		return &editorActionChoice{action: *debug, alternative: -1}
+	pick := func(run, debug *pluginservice.EditorAction) *editorActionChoice {
+		if run != nil {
+			if mode == titleActionRun {
+				return &editorActionChoice{action: *run, alternative: -1}
+			}
+			for index, alternative := range run.Alternatives {
+				if alternative.Icon == "debug" {
+					return &editorActionChoice{action: *run, alternative: index}
+				}
+			}
+		}
+		if mode == titleActionDebug && debug != nil {
+			return &editorActionChoice{action: *debug, alternative: -1}
+		}
+		return nil
 	}
-	return nil
+	if choice := pick(runAtCaret, debugAtCaret); choice != nil {
+		return choice
+	}
+	return pick(runFirst, debugFirst)
 }
 
 // runEditorAction calls the plugin for one action or alternative without an explicit popup anchor.

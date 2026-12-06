@@ -99,7 +99,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 
 	canvas.Fill(area, look.Background)
 	cursor := gfx.PointerCursorText
-	if v.hoverFold || v.hovered != nil || v.blame.hoverBlock >= 0 {
+	if v.hoverFold || v.hovered != nil || v.blame.hoverBlock >= 0 || v.gutter.hoverIcon {
 		cursor = gfx.PointerCursorHand
 	}
 	canvas.HitWithOptions(v.cfg.HitID, area, v.cfg.Label, gfx.HitOptions{Role: gfx.RoleTerminal, Cursor: cursor})
