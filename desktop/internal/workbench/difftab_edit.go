@@ -16,9 +16,96 @@ import (
 // side. The side only shows what the document holds. A file that no document has open keeps its
 // side read only, since a document is opened with a tab, and the side does not open one.
 
-// diffTabPath is the absolute path of the file tab t shows.
-func diffTabPath(t *diffTab) string {
+// fileMenuDocumentRef identifies a real editor selected by the original own-repository menu.
+type fileMenuDocumentRef struct {
+	id      int
+	session string
+}
+
+// bindFileMenuDocument remembers an editor under the path the old own-repository menu used.
+// When the same Diff is reopened, keep the buffer if it already holds unsaved edits.
+func (t *diffTab) bindFileMenuDocument(p *project, path string) {
+	bound := t.boundFileMenuDocument(p)
+	if path == t.change.Path && bound != nil && bound.dirty() {
+		return
+	}
+	t.fileMenuDocument = t.findFileMenuDocument(p, path)
+}
+
+// findFileMenuDocument checks only the editor path the current file menu had confirmed.
+func (t *diffTab) findFileMenuDocument(p *project, path string) fileMenuDocumentRef {
+	if t.fileMenu == nil || t.fileMenu.editorRoot == "" || !t.fileMenu.current(p, t.root) {
+		return fileMenuDocumentRef{}
+	}
+	rel := filepath.FromSlash(path)
+	doc := p.docs.byPath(filepath.Join(t.fileMenu.editorRoot, rel))
+	if doc == nil || doc.virtual || doc.tabless || p.terms.bench.GroupOf(documentMember(doc.id)) == nil {
+		return fileMenuDocumentRef{}
+	}
+	if canonical := p.docs.byPath(filepath.Join(t.root, rel)); canonical != nil && canonical.dirty() {
+		return fileMenuDocumentRef{}
+	}
+	return fileMenuDocumentRef{id: doc.id, session: t.fileMenu.session}
+}
+
+// reconnectFileMenuDiffs lets a newly opened editor replace the fallback of a Diff that stayed
+// on this file. Update the displayed text before its next edit can reach the new document.
+func (a *App) reconnectFileMenuDiffs(p *project, doc *document) {
+	if a.project != p || doc.virtual {
+		return
+	}
+	for _, t := range p.diffs.list {
+		if t.boundFileMenuDocument(p) != nil {
+			continue
+		}
+		binding := t.findFileMenuDocument(p, t.change.Path)
+		if binding.id != doc.id {
+			continue
+		}
+		previousPath := t.documentPath(p)
+		t.fileMenuDocument = binding
+		if diffWritable(t) {
+			a.presentDiff(t)
+		}
+		if previousPath != doc.path {
+			a.releaseIdleTablessDocument(p, previousPath)
+		}
+	}
+}
+
+func (t *diffTab) boundFileMenuDocument(p *project) *document {
+	binding := t.fileMenuDocument
+	if binding.id == 0 {
+		return nil
+	}
+	session, ok := p.fileGitMenuSession()
+	if !ok || session != binding.session {
+		return nil
+	}
+	if doc := p.docs.find(binding.id); doc != nil && !doc.tabless && !doc.virtual {
+		return doc
+	}
+	return nil
+}
+
+// documentPath is the editor's path. Git still reads and writes the checkout at t.root.
+func (t *diffTab) documentPath(p *project) string {
+	if doc := t.boundFileMenuDocument(p); doc != nil {
+		return doc.path
+	}
 	return filepath.Join(t.root, filepath.FromSlash(t.change.Path))
+}
+
+// releaseFileMenuDiffDocument stops a writable Diff from showing the buffer of a closed editor.
+func (a *App) releaseFileMenuDiffDocument(p *project, id int) {
+	for _, t := range p.diffs.list {
+		if t.fileMenuDocument.id == id {
+			t.fileMenuDocument = fileMenuDocumentRef{}
+			if diffWritable(t) {
+				a.rebuildDiff(t)
+			}
+		}
+	}
 }
 
 // diffWritable says the right side of tab t is the working copy of its file: the change of a
@@ -32,10 +119,10 @@ func diffWritable(t *diffTab) bool {
 // editable: the tab is not a working copy, or no document of the file is open in the project.
 func (a *App) diffDocument(t *diffTab) *document {
 	p := a.project
-	if p == nil || !diffWritable(t) {
+	if p == nil || !diffWritable(t) || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return nil
 	}
-	d := p.docs.byPath(diffTabPath(t))
+	d := p.docs.byPath(t.documentPath(p))
 	if d == nil || d.virtual {
 		return nil
 	}
@@ -77,7 +164,7 @@ func (a *App) editDocumentFrom(p *project, d *document, from *editorview.View, e
 // and the report each view makes of the mirrored edit is not mirrored back.
 func (a *App) mirrorDocumentEdit(p *project, d *document, edit editorview.Edit) {
 	for _, t := range p.diffs.list {
-		if t.after == nil || t.after.view == p.diffs.origin || !diffWritable(t) || diffTabPath(t) != d.path {
+		if t.after == nil || t.after.view == p.diffs.origin || !diffWritable(t) || t.documentPath(p) != d.path {
 			continue
 		}
 		p.diffs.mirroring++
@@ -127,7 +214,7 @@ func documentUndoChord(d *document, event gfx.KeyEvent) bool {
 // when it shows the diff refreshes after saving.
 func (a *App) reloadDiffsOfPath(p *project, path string) {
 	for _, t := range p.diffs.list {
-		if t.saved == nil && diffTabPath(t) == path {
+		if t.saved == nil && t.documentPath(p) == path {
 			a.loadDiffAs(p, t, core.GitQueryDiffRefresh)
 		}
 	}

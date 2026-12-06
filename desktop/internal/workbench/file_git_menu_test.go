@@ -1,0 +1,587 @@
+package workbench
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
+)
+
+// Both checkouts contain the same path. The file menu must use the right checkout even
+// while the Git Log has selected another one.
+func TestFileGitMenuUsesTheFilesRepository(t *testing.T) {
+	for _, scene := range []struct {
+		name, fileRepo, otherRepo, file string
+		workspace, resolveRoot          bool
+	}{
+		{name: "repo-a", fileRepo: "repo-a", otherRepo: "repo-b", file: "tracked.txt", workspace: true, resolveRoot: true},
+		{name: "repo-b", fileRepo: "repo-b", otherRepo: "repo-a", file: "tracked.txt", workspace: true},
+		{name: "repo-b-dot-dot-file", fileRepo: "repo-b", otherRepo: "repo-a", file: "..notes.go", workspace: true},
+		{name: "single-repo", fileRepo: "repo-b", otherRepo: "repo-a", file: "tracked.txt", resolveRoot: true},
+	} {
+		t.Run(scene.name, func(t *testing.T) {
+			parent := newWorkspaceFolder(t, "repo-a", "repo-b")
+			canonical, err := filepath.EvalSymlinks(parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := scene.file
+			root, other := filepath.Join(canonical, scene.fileRepo), filepath.Join(canonical, scene.otherRepo)
+			for _, name := range []string{scene.fileRepo, scene.otherRepo} {
+				repo := filepath.Join(canonical, name)
+				original := name + ".txt"
+				gitRun(t, repo, "restore", original)
+				gitRun(t, repo, "mv", original, file)
+				gitRun(t, repo, "commit", "--amend", "--no-edit")
+				gitRun(t, repo, "branch", "only-"+name)
+				if err := os.WriteFile(filepath.Join(repo, file), []byte("modified in "+name+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			projectRoot := root
+			if scene.workspace {
+				projectRoot = parent
+				if scene.resolveRoot {
+					projectRoot = canonical
+				}
+				writeTreeFiles(t, parent, "outside.txt")
+			}
+			h := newHarness(t, &gitKernel{Client: core.NewClient()})
+			h.app.delays = logDelays{}
+			p := h.openTree(t, projectRoot)
+			menuHas := func(label string) bool {
+				return slices.ContainsFunc(h.driver.Snapshot().Hits, func(hit gfx.Hit) bool {
+					return hit.Role == gfx.RoleMenuItem && !hit.IsLabel && hit.Label == label
+				})
+			}
+			var repoID string
+			if scene.workspace {
+				h.settleUntil("the two Git repositories", func() bool {
+					return p.nested.grouped && len(p.nested.repos) == 2
+				})
+				repoID = repositoryID(t, p, scene.fileRepo)
+				otherID := repositoryID(t, p, scene.otherRepo)
+				h.app.setLogRepo(p, otherID, "", "")
+				h.settleUntil("the sibling history and the file's branch list", func() bool {
+					cached, ok := p.nested.references[repoID]
+					return p.logRepoID() == otherID && !p.log.loading && len(p.log.commits) == 1 &&
+						ok && cached.err == nil && len(cached.sections[0].refs) > 0
+				})
+				h.rightClickAt(h.treeRowHit("outside.txt").Bounds)
+				if menuHas(h.shared("desktop.files.gitSubmenu")) || !menuHas(h.shared("desktop.files.open")) {
+					t.Fatal("expected a file context menu without Git outside both repositories")
+				}
+				if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+					t.Fatal(err)
+				}
+				h.settle()
+				folder := p.tree.find(scene.fileRepo)
+				if folder == nil {
+					t.Fatalf("the project tree has no folder %q", scene.fileRepo)
+				}
+				h.app.toggleFolder(p, folder)
+				h.settleUntil("the file in the project tree", func() bool {
+					return p.tree.find(scene.fileRepo+"/"+file) != nil
+				})
+			} else {
+				h.settleUntil("the single repository's status and references", func() bool {
+					return p.git.isRepository() && len(p.git.status.Changes) == 1 &&
+						!p.log.loading && len(p.log.refs.References) > 0
+				})
+				repoID = p.ownID()
+			}
+
+			openMenu := func() {
+				t.Helper()
+				h.rightClickAt(h.treeRowHit(file).Bounds)
+				label := h.shared("desktop.files.gitSubmenu")
+				if !menuHas(label) {
+					t.Fatalf("the file menu for %s has no Git submenu (workspace %q, checkout %q)", scene.fileRepo, p.root, root)
+				}
+				h.popupClick(label)
+			}
+			openMenu()
+			rollback := h.shared("git.rollback")
+			if got := slices.Contains(h.topMenuItems(), rollback); got == scene.workspace {
+				t.Errorf("file menu Rollback visible = %v, want %v", got, !scene.workspace)
+			}
+			if !scene.workspace {
+				h.popupClick(rollback)
+				confirm := p.review.rollback
+				if !confirm.open || len(confirm.changes) != 1 || confirm.changes[0].Path != file ||
+					confirm.root != p.git.repositoryRoot(p.root) {
+					t.Fatalf("single-repository rollback confirmation = %+v, want just %s", confirm, file)
+				}
+				h.clickShared("desktop.gitReview.cancel")
+				openMenu()
+			}
+			if !menuHas(h.shared("git.blame.annotate")) {
+				t.Fatal("the tracked file has no Annotate action")
+			}
+			h.popupClick(h.shared("desktop.files.compareBranch"))
+			if menuHas("only-" + scene.otherRepo) {
+				t.Fatal("the file's compare menu contains a branch of the sibling repository")
+			}
+			h.popupClick("only-" + scene.fileRepo)
+			h.settleUntil("the file's branch comparison", func() bool { return !p.log.comparing })
+			i := slices.IndexFunc(p.diffs.list, func(tab *diffTab) bool { return tab.compare != nil })
+			if i < 0 {
+				t.Fatal("Compare with Branch did not open a Diff tab")
+			}
+			if diff := p.diffs.list[i]; diff.root != root || diff.change.Path != file {
+				t.Fatalf("compared %q in %q, want %q in %q", diff.change.Path, diff.root, file, root)
+			}
+
+			openMenu()
+			h.popupClick(h.shared("desktop.files.stageAndCommit"))
+			h.settleUntil("staging the file", func() bool { return !p.commit.busy })
+			if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != file {
+				t.Fatalf("staged in %s = %q, want %q", scene.fileRepo, got, file)
+			}
+			if got := gitRun(t, other, "diff", "--cached", "--name-only"); got != "" {
+				t.Fatalf("staged in sibling %s = %q, want an empty index diff", scene.otherRepo, got)
+			}
+			if !h.app.chrome.isOpen(catalogIndex[itemCommit]) || (scene.workspace && p.nested.focus != repoID) {
+				t.Fatal("Stage and Open Commit did not open the Commit tool window for the file's repository")
+			}
+			if !h.app.chrome.isOpen(catalogIndex[itemProject]) {
+				h.click(center(h.button(itemProject)))
+			}
+
+			openMenu()
+			h.popupClick(h.shared("desktop.files.showHistory"))
+			h.settleUntil("the file's repository history", func() bool {
+				return p.logRepoID() == repoID && !p.log.loading &&
+					slices.ContainsFunc(p.log.commits, func(commit core.GitCommit) bool {
+						return commit.Subject == "initial "+scene.fileRepo
+					}) && h.shows("initial "+scene.fileRepo)
+			})
+			if len(p.log.commits) != 1 || p.log.path != file {
+				t.Fatalf("Git log has %d commits and path %q, want one commit for %q", len(p.log.commits), p.log.path, file)
+			}
+		})
+	}
+}
+
+// A nested checkout takes precedence over a containing checkout with a change at the
+// same relative path. Read and write actions from the project tree keep that target.
+func TestNestedFileGitMenuUsesTheFilesRepository(t *testing.T) {
+	outer := newNestedRepositoryComparisonWorkspace(t)
+	root := filepath.Join(outer, "B")
+	const file = "..notes.go"
+	gitRun(t, root, "mv", "z-target-B.txt", file)
+	gitRun(t, root, "commit", "--amend", "--no-edit")
+	if err := os.WriteFile(filepath.Join(outer, file), []byte("outer original\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, outer, "add", file)
+	gitRun(t, outer, "commit", "-m", "track the same relative path")
+	for repo, content := range map[string]string{outer: "outer change\n", root: "nested change\n"} {
+		if err := os.WriteFile(filepath.Join(repo, file), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	h.app.delays = logDelays{}
+	workspace := outer
+	if runtime.GOOS != "windows" {
+		workspace = filepath.Join(t.TempDir(), "workspace")
+		if err := os.Symlink(outer, workspace); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := h.openTree(t, workspace)
+	h.settleUntil("the outer and nested Git statuses", func() bool {
+		return p.git.isRepository() && p.nested.grouped && len(p.nested.repos) == 1
+	})
+	folder := p.tree.find("B")
+	if folder == nil {
+		t.Fatal("the project tree has no B folder")
+	}
+	h.app.toggleFolder(p, folder)
+	h.settleUntil("the nested file in the project tree", func() bool { return p.tree.find("B/"+file) != nil })
+	openMenu := func() {
+		t.Helper()
+		for _, hit := range h.driver.Snapshot().Hits {
+			if !hit.IsLabel && hit.Label == file && p.tree.rowRefs[hit.ID].path == "B/"+file {
+				h.rightClickAt(hit.Bounds)
+				h.popupClick(h.shared("desktop.files.gitSubmenu"))
+				return
+			}
+		}
+		t.Fatal("the nested file has no visible row")
+	}
+
+	openMenu()
+	h.popupClick(h.shared("git.blame.annotate"))
+	h.settleUntil("the nested file's blame", func() bool {
+		return p.review.blame.open && !p.review.blame.loading
+	})
+	if blame := p.review.blame; blame.err != "" || !slices.Equal(blame.text, []string{"nested change"}) {
+		t.Fatalf("blame text = %q, error = %q, want the nested file's text", blame.text, blame.err)
+	}
+	h.clickShared("desktop.gitReview.close")
+
+	openMenu()
+	h.popupClick(h.shared("desktop.files.showDiff"))
+	if len(p.diffs.list) != 1 {
+		t.Fatalf("Show Diff opened %d tabs, want one", len(p.diffs.list))
+	}
+	if diff := p.diffs.list[0]; diff.root != root || diff.change.Path != file || diff.err != "" || diff.file == nil {
+		t.Fatalf("diff for %q in %q, error = %q, want the nested file's working tree diff", diff.change.Path, diff.root, diff.err)
+	}
+
+	openMenu()
+	if actions := h.topMenuItems(); slices.Contains(actions, h.shared("git.rollback")) {
+		t.Errorf("nested file Git actions = %v, want no new Rollback", actions)
+	}
+}
+
+// A directory link in A leads to B. The tree and tab must use B even when
+// the Git Log walks A and both repositories have an unstaged edit.
+func TestFileGitMenuFollowsDirectoryLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires permission to create a directory symlink")
+	}
+	workspace := newWorkspaceFolder(t, "A", "B")
+	root, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := filepath.Join(root, "A"), filepath.Join(root, "B")
+	gitRun(t, a, "branch", "only-A")
+	gitRun(t, b, "branch", "only-B")
+	link := filepath.Join(a, "linked-B")
+	if err := os.Symlink(b, link); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openWorkspaceFolder(workspace)
+	h.app.setLogRepo(p, repositoryID(t, p, "A"), "", "")
+	h.settleUntil("branches of both repositories", func() bool {
+		refs, ok := p.nested.references["B"]
+		return !p.log.loading && len(p.log.refs.References) > 0 &&
+			ok && refs.err == nil && len(refs.sections) > 0 && len(refs.sections[0].refs) > 0
+	})
+	for _, path := range []string{"A", "A/linked-B"} {
+		h.settleUntil("the directory "+path, func() bool { return p.tree.find(path) != nil })
+		h.app.toggleFolder(p, p.tree.find(path))
+	}
+	const alias = "A/linked-B/B.txt"
+	h.settleUntil("the file reached through the link", func() bool { return p.tree.find(alias) != nil })
+
+	openTreeMenu := func() { h.rightClickAt(h.treeRowHit("B.txt").Bounds) }
+	full := filepath.Join(workspace, filepath.FromSlash(alias))
+	h.app.openFile(p, full)
+	h.settleUntil("the tab opened through the link", func() bool { return p.docs.byPath(full) != nil })
+	openTabMenu := func() { h.rightClickAt(h.tabHit("B.txt")) }
+	gitLabel := h.shared("desktop.files.gitSubmenu")
+	stage := h.shared("desktop.files.stage")
+	showDiff := h.shared("desktop.files.showDiff")
+	for _, menu := range []struct {
+		name string
+		open func()
+	}{{"tree", openTreeMenu}, {"tab", openTabMenu}} {
+		menu.open()
+		h.popupClick(gitLabel)
+		actions := h.topMenuItems()
+		if slices.Contains(actions, h.shared("git.rollback")) {
+			t.Errorf("%s exposes a full-file rollback through the directory link", menu.name)
+		}
+		h.popupClick(h.shared("desktop.files.compareBranch"))
+		branches := h.topMenuItems()
+		if !slices.Contains(actions, stage) || !slices.Contains(actions, showDiff) ||
+			!slices.Contains(branches, "only-B") || slices.Contains(branches, "only-A") {
+			t.Errorf("%s actions = %v, branches = %v, want Stage, Show Diff and B's branches", menu.name, actions, branches)
+		}
+		for range 3 {
+			if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.settle()
+	}
+	openTreeMenu()
+	h.popupClick(gitLabel)
+	h.popupClick(showDiff)
+	if len(p.diffs.list) != 1 {
+		t.Fatalf("Show Diff opened %d tabs, want one", len(p.diffs.list))
+	}
+	if diff := p.diffs.list[0]; diff.root != b || diff.change.Path != "B.txt" || diff.file == nil || diff.err != "" {
+		t.Fatalf("diff for %q in %q, error = %q, want B.txt's working tree diff in %q", diff.change.Path, diff.root, diff.err, b)
+	}
+	number := i18n.SharedFormat(h.app.language(), "desktop.gitReview.blockN", map[string]string{"n": "1"})
+	if _, found := h.findPageHit(number + " " + h.shared("git.diff.rollbackHunk")); found {
+		t.Error("the newly reachable Diff offers hunk rollback through the directory link")
+	}
+	if _, found := h.findPageHit(number + " " + h.shared("git.diff.includeBlock")); !found {
+		t.Error("the Diff no longer offers to stage the unstaged hunk")
+	}
+	openTabMenu()
+	h.popupClick(gitLabel)
+	h.popupClick(stage)
+	h.settleUntil("the staging operation to finish", func() bool { return !p.commit.busy })
+	if got := gitRun(t, b, "diff", "--cached", "--name-only"); got != "B.txt" {
+		t.Fatalf("B's index has %q, want B.txt", got)
+	}
+	if got := gitRun(t, a, "diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("A's index has %q, want no changes", got)
+	}
+
+	// Retarget the same link and reopen the same tab's menu. A prior answer
+	// for its unchanged display path must not be used for the new opening.
+	writeTreeFiles(t, a, "B.txt")
+	gitRun(t, a, "add", "B.txt")
+	gitRun(t, a, "commit", "-m", "track B.txt in A")
+	replace := filepath.Join(a, "new-target")
+	if err := os.Symlink(a, replace); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replace, link); err != nil {
+		t.Fatal(err)
+	}
+	openTabMenu()
+	h.popupClick(gitLabel)
+	h.popupClick(h.shared("desktop.files.compareBranch"))
+	got := h.topMenuItems()
+	if !slices.Contains(got, "only-A") || slices.Contains(got, "only-B") {
+		t.Fatalf("after retargeting the directory link the same tab shows branches %v, want A's branches", got)
+	}
+}
+
+// A file symlink belongs to the repository tracking the link itself. A directory link
+// into an undiscovered checkout cannot lend that checkout the current workspace's menu.
+func TestFileGitMenuKeepsFinalLinkAndRejectsEscapingDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires permission to create symlinks")
+	}
+	workspace := newWorkspaceFolder(t, "A", "B")
+	root, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := filepath.Join(root, "A"), filepath.Join(root, "B")
+	gitRun(t, a, "branch", "only-A")
+	gitRun(t, b, "branch", "only-B")
+	if err := os.Symlink(filepath.Join(b, "B.txt"), filepath.Join(a, "shortcut.txt")); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, a, "add", "shortcut.txt")
+	gitRun(t, a, "commit", "-m", "track the file link")
+	outside := newWorkspaceFolder(t, "outside")
+	if err := os.Symlink(filepath.Join(outside, "outside"), filepath.Join(a, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openWorkspaceFolder(workspace)
+	h.app.setLogRepo(p, repositoryID(t, p, "A"), "", "")
+	h.settleUntil("A's branch list", func() bool {
+		return !p.log.loading && len(p.log.refs.References) > 0
+	})
+	h.settleUntil("A in the project tree", func() bool { return p.tree.find("A") != nil })
+	h.app.toggleFolder(p, p.tree.find("A"))
+	h.settleUntil("the tracked link", func() bool { return p.tree.find("A/shortcut.txt") != nil })
+	h.rightClickAt(h.treeRowHit("shortcut.txt").Bounds)
+	gitLabel := h.shared("desktop.files.gitSubmenu")
+	h.popupClick(gitLabel)
+	h.popupClick(h.shared("desktop.files.compareBranch"))
+	got := h.topMenuItems()
+	if !slices.Contains(got, "only-A") || slices.Contains(got, "only-B") {
+		t.Fatalf("the tracked file link shows branches %v, want A's branches", got)
+	}
+	for range 3 {
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	escaped := filepath.Join(workspace, "A", "escape", "outside.txt")
+	h.app.openFile(p, escaped)
+	h.settleUntil("the document opened explicitly", func() bool { return p.docs.byPath(escaped) != nil })
+	h.rightClickAt(h.tabHit("outside.txt"))
+	if got := h.topMenuItems(); len(got) == 0 || slices.Contains(got, gitLabel) {
+		t.Fatalf("escaping directory's tab menu = %v, want the menu without Git", got)
+	}
+}
+
+// A workspace may itself be an alias of a repository subdirectory.
+func TestFileGitMenuOpenedSubfolderLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires permission to create a directory symlink")
+	}
+	workspace := newWorkspaceFolder(t, "A")
+	a := filepath.Join(workspace, "A")
+	root, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTreeFiles(t, root, "src/inside.txt")
+	gitRun(t, root, "add", "src/inside.txt")
+	gitRun(t, root, "commit", "-m", "track the file in src")
+	if err := os.WriteFile(filepath.Join(root, "src", "inside.txt"), []byte("edited in src\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "opened")
+	if err := os.Symlink(filepath.Join(root, "src"), alias); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openTree(t, alias)
+	h.settleUntil("the containing repository", func() bool { return p.git.isRepository() && len(p.nested.discovered) == 1 })
+	h.rightClickAt(h.treeRowHit("inside.txt").Bounds)
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	if actions := h.topMenuItems(); slices.Contains(actions, h.shared("git.rollback")) {
+		t.Errorf("aliased workspace Git actions = %v, want no newly exposed Rollback", actions)
+	}
+	h.popupClick(h.shared("desktop.files.showDiff"))
+	if len(p.diffs.list) != 1 {
+		t.Fatalf("Show Diff opened %d tabs, want one", len(p.diffs.list))
+	}
+	diff := p.diffs.list[0]
+	if diff.root != root || diff.change.Path != "src/inside.txt" || diff.file == nil || diff.err != "" {
+		t.Fatalf("Show Diff used %q in %q, error = %q, want src/inside.txt in %q", diff.change.Path, diff.root, diff.err, root)
+	}
+}
+
+// An unreadable sibling can stop the repository scan without stopping Git status
+// or ownership resolution for a file in the project's own checkout.
+func TestFileGitMenuKeepsOwnRepositoryWhenDiscoveryFails(t *testing.T) {
+	for _, spelling := range []string{"canonical", "system-alias", "directory-link"} {
+		t.Run(spelling, func(t *testing.T) {
+			checkFileGitMenuWithUnreadableSibling(t, spelling)
+		})
+	}
+}
+
+func checkFileGitMenuWithUnreadableSibling(t *testing.T, spelling string) {
+	t.Helper()
+	workspace := newWorkspaceFolder(t, "Own", "Own/Nested")
+	root := filepath.Join(workspace, "Own")
+	canonical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch spelling {
+	case "canonical":
+		root = canonical
+	case "system-alias":
+		if root == canonical {
+			t.Skip("the system temp directory already uses canonical spelling")
+		}
+	case "directory-link":
+		if runtime.GOOS == "windows" {
+			t.Skip("requires permission to create a directory symlink")
+		}
+		root = filepath.Join(t.TempDir(), "project-link")
+		if err := os.Symlink(canonical, root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTreeFiles(t, root, "unreadable/sibling.txt")
+	locked := filepath.Join(root, "unreadable")
+	t.Cleanup(func() {
+		if err := os.Chmod(locked, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadDir(locked); !errors.Is(err, os.ErrPermission) {
+		if err == nil {
+			t.Skip("fixture requires enforced Unix directory permissions")
+		}
+		t.Fatalf("read locked directory: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	kernel := gitKernel{Client: core.NewClient()}
+	if _, err := kernel.DiscoverWorkspaceRepositories(ctx, root); err == nil {
+		t.Fatal("repository discovery unexpectedly succeeded with an unreadable directory")
+	}
+	nestedFile := filepath.Join(root, "Nested", "Nested.txt")
+	resolved, err := kernel.ResolveGitFileContext(ctx, root, nestedFile)
+	if err != nil || resolved == nil || filepath.FromSlash(resolved.Root) != filepath.Join(canonical, "Nested") {
+		t.Fatalf("the hidden repository's file resolved to %+v, error %v", resolved, err)
+	}
+
+	h := newHarness(t, kernel)
+	p := h.openTree(t, root)
+	h.settleUntil("own checkout status lists Own.txt", func() bool {
+		_, changed := p.git.changeAt("Own.txt")
+		return p.git.isRepository() && changed
+	})
+	nested := p.tree.find("Nested")
+	if nested == nil {
+		t.Fatal("the project tree has no Nested folder")
+	}
+	h.app.toggleFolder(p, nested)
+	h.settleUntil("the nested file is visible", func() bool { return p.tree.find("Nested/Nested.txt") != nil })
+	h.openTreeFileTab(p, nestedFile)
+	ownFile := filepath.Join(root, "Own.txt")
+	h.openTreeFileTab(p, ownFile)
+
+	git := h.shared("desktop.files.gitSubmenu")
+	rollback := h.shared("git.rollback")
+	menus := []struct {
+		name   string
+		bounds func() gfx.Rect
+		own    bool
+		apply  bool
+	}{
+		{"own tree row", func() gfx.Rect { return h.treeRowHit("Own.txt").Bounds }, true, false},
+		{"own editor tab", func() gfx.Rect { return h.tabHit("Own.txt") }, true, true},
+		{"undiscovered tree row", func() gfx.Rect { return h.treeRowHit("Nested.txt").Bounds }, false, false},
+		{"undiscovered editor tab", func() gfx.Rect { return h.tabHit("Nested.txt") }, false, false},
+	}
+	checkMenus := func(trusted bool) {
+		t.Helper()
+		for _, menu := range menus {
+			wantGit := trusted && menu.own
+			h.rightClickAt(menu.bounds())
+			if items := h.topMenuItems(); slices.Contains(items, git) != wantGit {
+				t.Errorf("%s Git submenu present = %t, want %t (items: %v)", menu.name, !wantGit, wantGit, items)
+			} else if wantGit {
+				h.popupClick(git)
+				h.popupClick(rollback)
+				confirm := p.review.rollback
+				if !confirm.open || len(confirm.changes) != 1 || confirm.changes[0].Path != "Own.txt" || confirm.root != p.git.repositoryRoot(root) {
+					t.Fatalf("%s opened the wrong rollback confirmation: %+v", menu.name, confirm)
+				}
+				if menu.apply {
+					h.clickShared("git.rollback.confirm")
+					h.settleUntil("the original rollback completed", func() bool { return !p.review.rollback.open })
+					body, err := os.ReadFile(ownFile)
+					if err != nil || string(body) != "first\n" {
+						t.Fatalf("rolled-back Own.txt = %q, error %v", body, err)
+					}
+					if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != "" {
+						t.Fatalf("the index contains staged changes: %q", got)
+					}
+					if got := gitRun(t, filepath.Dir(nestedFile), "diff", "--name-only"); got != "Nested.txt" {
+						t.Fatalf("the nested working tree has changed: %q", got)
+					}
+				} else {
+					h.clickShared("desktop.gitReview.cancel")
+				}
+				continue
+			}
+			if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+		}
+	}
+	checkMenus(true)
+	h.app.applyProjectTrust(p, false)
+	h.settle()
+	checkMenus(false)
+}

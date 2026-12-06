@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"path/filepath"
-	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
@@ -41,8 +40,9 @@ type nestedState struct {
 	gen int
 	// discovered is Core's list as it answered, the repository that contains the folder first;
 	// requests hand it back to Core unchanged. repos are its nested entries with their status.
-	discovered []core.WorkspaceRepository
-	repos      []nestedRepo
+	discovered        []core.WorkspaceRepository
+	discoveredSession string
+	repos             []nestedRepo
 	// others are the IDs of the repositories the Git Log does not walk, in Core's order: the
 	// groups its reference pane lists (nested_refs.go).
 	others []string
@@ -118,7 +118,10 @@ func (a *App) loadNestedRepos(p *project) {
 				return
 			}
 			n := &p.nested
-			n.discovered, n.repos = found, repos
+			if n.discoveredSession != session {
+				n.references = nil
+			}
+			n.discovered, n.discoveredSession, n.repos = found, session, repos
 			p.commit.files.invalidate()
 			n.slots, n.showColors = slots, showColors
 			if _, ok := n.repo(n.focus); !ok {
@@ -304,23 +307,31 @@ func (p *project) nestedStagedCount() int {
 	return n
 }
 
-// nestedOwner is the nested repository that owns the path full, the deepest one containing it,
-// and empty when the project's own repository owns it.
-func (p *project) nestedOwner(full string) string {
-	owner, depth := "", -1
-	for _, repo := range p.nested.repos {
-		if strings.HasPrefix(full, repo.root+string(filepath.Separator)) && len(repo.root) > depth {
-			owner, depth = repo.id, len(repo.root)
+// nestedOwner finds the deepest discovered checkout containing full and the path within it.
+func (p *project) nestedOwner(full string) (*nestedRepo, string) {
+	// Core orders the discovered checkouts from shallow to deep.
+	for i := len(p.nested.repos) - 1; i >= 0; i-- {
+		repo := &p.nested.repos[i]
+		if rel, inside := projectRelative(repo.root, full); inside {
+			return repo, rel
+		}
+		// The tree may spell the workspace root through an alias such as macOS's /var.
+		// Core's workspace-relative ID also locates the checkout under that spelling.
+		if rel, inside := projectRelative(filepath.Join(p.root, filepath.FromSlash(repo.id)), full); inside {
+			return repo, rel
 		}
 	}
-	return owner
+	return nil, ""
 }
 
 // showRepositoryChangesOf opens the Commit tool window on the repository that owns full: the
 // nested repository's group is marked in the window, and the project's own repository is shown
 // otherwise.
 func (a *App) showRepositoryChangesOf(p *project, full string) {
-	p.nested.focus = p.nestedOwner(full)
+	p.nested.focus = ""
+	if owner, _ := p.nestedOwner(full); owner != nil {
+		p.nested.focus = owner.id
+	}
 	a.showChanges()
 }
 
@@ -331,7 +342,7 @@ func (a *App) applyStaging(p *project, id string, plan core.StagingPlan) {
 	if p.commit.busy || root == "" || len(plan.Paths) == 0 {
 		return
 	}
-	a.writeNestedStaging(p, root, plan.Operation == core.StageChanges, plan.Paths)
+	a.writeRepositoryStaging(p, root, plan.Operation == core.StageChanges, plan.Paths)
 }
 
 // stageNestedChange stages or unstages one change of the nested repository repo, as the
@@ -340,7 +351,7 @@ func (a *App) stageNestedChange(p *project, repo nestedRepo, change core.GitChan
 	if p.commit.busy || !change.CanToggleStaging {
 		return
 	}
-	a.writeNestedStaging(p, repo.root, stagesChange(change), change.StagingPaths())
+	a.writeRepositoryStaging(p, repo.root, stagesChange(change), change.StagingPaths())
 }
 
 // stageNestedChanges stages every change in changes of the nested repository repo, or unstages
@@ -351,7 +362,7 @@ func (a *App) stageNestedChanges(p *project, repo nestedRepo, changes []core.Git
 	}
 	if allStaged(changes) {
 		if paths := stagedPaths(changes); len(paths) > 0 {
-			a.writeNestedStaging(p, repo.root, false, paths)
+			a.writeRepositoryStaging(p, repo.root, false, paths)
 		}
 		return
 	}
@@ -362,13 +373,13 @@ func (a *App) stageNestedChanges(p *project, repo nestedRepo, changes []core.Git
 		}
 	}
 	if len(paths) > 0 {
-		a.writeNestedStaging(p, repo.root, true, paths)
+		a.writeRepositoryStaging(p, repo.root, true, paths)
 	}
 }
 
-// writeNestedStaging stages or unstages paths of the repository at root, then reads the
+// writeRepositoryStaging stages or unstages paths of the repository at root, then reads the
 // repositories again.
-func (a *App) writeNestedStaging(p *project, root string, stage bool, paths []string) {
+func (a *App) writeRepositoryStaging(p *project, root string, stage bool, paths []string) {
 	if stage {
 		a.performed("git.stage", surfaceButton)
 	} else {
@@ -383,15 +394,7 @@ func (a *App) writeNestedStaging(p *project, root string, stage bool, paths []st
 		} else {
 			err = kernel.GitUnstage(ctx, root, paths)
 		}
-		return func(a *App) {
-			p.commit.busy = false
-			// The project's status is read with the nested repositories, as the group of its own changes
-			// may be the one that was staged.
-			a.reloadGit(p)
-			if err != nil {
-				a.stagingFailed(stage, err)
-			}
-		}
+		return func(a *App) { a.stagingDone(p, stage, err) }
 	})
 }
 

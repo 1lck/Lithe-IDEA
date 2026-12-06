@@ -621,6 +621,7 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 	d.breakpointText = d.view.TextSnapshot()
 	a.documentInput(p, d)
 	p.docs.list = append(p.docs.list, d)
+	a.reconnectFileMenuDiffs(p, d)
 	a.refreshGitGutter(p, d)
 	a.refreshInlineBlame(p, d)
 	p.docs.group = group
@@ -1093,6 +1094,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	p.docs.list = slices.DeleteFunc(p.docs.list, func(x *document) bool { return x.id == d.id })
 	a.unwatchDocument(p, d)
 	a.closeDocumentInSession(p, d)
+	a.releaseFileMenuDiffDocument(p, d.id)
 	a.focusSelected(p, group)
 	d.abortPendingChecks()
 }

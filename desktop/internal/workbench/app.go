@@ -785,6 +785,7 @@ type App struct {
 	disableRecommendations bool
 	recommendationFetcher  func(ctx context.Context, sources []PluginRecommendationSource) ([]core.MarketplaceRecommendationCatalog, error)
 	tasks                  taskQueue
+	fileGitLookup          *fileGitMenuLookup
 	// languages are the languages the editor knows, made when the first file is opened.
 	languages              *syntax.Registry
 	globalFileTypeMappings atomic.Pointer[[]core.FileTypeMapping]
@@ -1971,6 +1972,7 @@ func (a *App) finishCloseProject(p *project, after func()) {
 // disposeProject releases a project after close approval or after the window
 // loop has returned. It does not ask questions or switch tabs.
 func (a *App) disposeProject(p *project) {
+	a.clearFileGitMenu()
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
 	a.releaseIndexing(p)
