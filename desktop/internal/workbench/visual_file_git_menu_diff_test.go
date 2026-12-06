@@ -1,0 +1,72 @@
+//go:build vivahead && lithevisual
+
+package workbench
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/headless"
+)
+
+func TestVisualFileGitMenuDiffReview(t *testing.T) {
+	out := os.Getenv("LITHE_FILE_MENU_DIFF_VISUAL_OUT")
+	if out == "" {
+		t.Skip("set LITHE_FILE_MENU_DIFF_VISUAL_OUT to save PNGs")
+	}
+	cases := []struct {
+		name string
+		run  func(*testing.T, *harness, func(string))
+	}{
+		{"rollback-reuse", checkFileMenuDiffRollbackReuse},
+		{"multi-repository", checkFileMenuDiffIsolatesRepositories},
+		{"repository-navigation", func(t *testing.T, h *harness, capture func(string)) {
+			checkFileMenuDiffRepositoryNavigation(t, h, "tree", capture)
+		}},
+		{"editor-return", func(t *testing.T, h *harness, capture func(string)) {
+			checkFileMenuDiffReturnsToOwnDocument(t, h, true, capture)
+		}},
+	}
+	for _, style := range []struct {
+		theme    themeChoice
+		language string
+	}{{"light", "en-US"}, {"dark", "zh-CN"}} {
+		for _, scene := range cases {
+			t.Run(string(style.theme)+"/"+scene.name, func(t *testing.T) {
+				dir := filepath.Join(out, string(style.theme), scene.name)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				git := gitKernel{Client: core.NewClient()}
+				var kernel Kernel = git
+				if scene.name == "repository-navigation" {
+					kernel = unavailableFileMenuDiscovery{git}
+				}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, fileMenuDiffOptions(t, kernel, style.theme, style.language), func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1200, 760
+					if scene.name == "multi-repository" {
+						config.Height = 960
+					}
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				scene.run(t, h, func(name string) {
+					t.Helper()
+					h.redraw()
+					h.frames()
+					if err := session.Screenshot(filepath.Join(dir, name+".png")); err != nil {
+						t.Fatal(err)
+					}
+				})
+			})
+		}
+	}
+}

@@ -414,7 +414,7 @@ func (a *App) openAgentWorkingDiff(p *project, repoRoot, absPath string, allAbsP
 	if len(matched) == 0 {
 		matched = a.changeSiblings(p, repoRoot)
 	}
-	return a.openWorkingDiff(p, repoRoot, target, matched, true, surfaceButton) != nil, true
+	return a.openWorkingDiff(p, repoRoot, target, matched, diffOrigin{treeOrder: true}, surfaceButton) != nil, true
 }
 
 // agentDiffJob is a file change a saved Diff tab needs Core to compare first.

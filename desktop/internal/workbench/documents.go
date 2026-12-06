@@ -1093,6 +1093,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	p.docs.list = slices.DeleteFunc(p.docs.list, func(x *document) bool { return x.id == d.id })
 	a.unwatchDocument(p, d)
 	a.closeDocumentInSession(p, d)
+	a.releaseFileMenuDiffDocument(p, d.id)
 	a.focusSelected(p, group)
 	d.abortPendingChecks()
 }
