@@ -366,15 +366,30 @@ func checkFileMenuDiffReturnsToOwnDocument(t *testing.T, h *harness, alias bool,
 	h.typeText("unsaved after reopen\n")
 	reopenedText := "unsaved after reopen\n" + edited
 	h.app.selectDiff(p, d.id)
-	h.settle()
+	h.redraw()
+	h.await("the kept Diff's Open File control", func() bool {
+		_, shown := h.findPageHit(h.shared("git.openFile"))
+		return shown
+	})
 	h.clickShared("git.openFile")
 	h.await("the selected editor for f.txt", func() bool {
 		selected := p.selectedDocument(p.docs.group)
 		return selected != nil && selected.name == "f.txt"
 	})
 	capture("returned-reopened-editor")
-	if got := p.selectedDocument(p.docs.group); got != reopened || len(p.docs.list) != 2 {
-		t.Fatalf("returned to document %d with %d documents, want reopened %d with two", got.id, len(p.docs.list), reopened.id)
+	// Count editor tabs. A background working-copy read can leave a clean tabless buffer.
+	tabs := 0
+	for _, doc := range p.docs.list {
+		if !doc.tabless {
+			tabs++
+		} else if doc.dirty() {
+			t.Fatalf("returning left unexpected unsaved text in a tabless buffer for %q", doc.path)
+		} else {
+			t.Logf("a background read left a clean tabless buffer for %q", doc.path)
+		}
+	}
+	if got := p.selectedDocument(p.docs.group); got != reopened || tabs != 2 {
+		t.Fatalf("returned to document %d with %d editor tabs, want reopened %d with two", got.id, tabs, reopened.id)
 	}
 
 	h.app.selectDiff(p, d.id)
