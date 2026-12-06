@@ -298,6 +298,7 @@ func checkFileMenuDiffReturnsToOwnDocument(t *testing.T, h *harness, alias bool,
 	}
 
 	h.app.selectDiff(p, d.id)
+	h.redraw()
 	h.settle()
 	h.clickShared("native.diffSettings")
 	h.clickShared("git.diff.ignoreWhitespace")

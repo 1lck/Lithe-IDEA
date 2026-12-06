@@ -48,8 +48,11 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 				var session *headless.Session
 				h := newHarnessWithDriver(t, fileMenuDiffOptions(t, kernel, style.theme, style.language), func(config app.Config) (*app.Driver, func(), error) {
 					config.Width, config.Height = 1200, 760
-					if scene.name == "multi-repository" {
+					switch scene.name {
+					case "multi-repository":
 						config.Height = 960
+					case "editor-return":
+						config.Width = 1440
 					}
 					var err error
 					session, err = headless.Open(config, nil, headless.Options{})
