@@ -1,8 +1,12 @@
 package pluginicons
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,6 +216,63 @@ func TestReadReportsAFailureOnceAndRereadsAnUpdatedPackage(t *testing.T) {
 	}
 	if _, ok := cache.Lookup(pluginID, declaration); !ok {
 		t.Fatal("the updated package's icon is not drawn")
+	}
+}
+
+func makePNG(t *testing.T, width, height int, c color.RGBA) string {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+func TestOriginalPNGIconsDecodeIntoBitmapAndDarkVariant(t *testing.T) {
+	lightPNG := makePNG(t, 16, 12, color.RGBA{R: 0x31, G: 0x86, B: 0xFF, A: 0xFF})
+	darkPNG := makePNG(t, 16, 12, color.RGBA{R: 0x60, G: 0xA5, B: 0xFA, A: 0xFF})
+	icon, err := readOne(t, map[string]string{
+		"icons/brand.png":      lightPNG,
+		"icons/brand-dark.png": darkPNG,
+	}, Declaration{Path: "icons/brand.png", DarkPath: "icons/brand-dark.png", Mode: ModeOriginal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	light := icon.For(false)
+	if light.Bitmap == nil || light.ViewBox != 16 || light.ViewHeight != 12 {
+		t.Fatalf("light PNG icon = %+v", light)
+	}
+	if light.Bitmap.Width != 16 || light.Bitmap.Height != 12 || light.Bitmap.ID == 0 {
+		t.Fatalf("light PNG bitmap = %+v", light.Bitmap)
+	}
+	// BGRA premultiplied: B=0xFF, G=0x86, R=0x31, A=0xFF.
+	if light.Bitmap.Pix[0] != 0xFF || light.Bitmap.Pix[1] != 0x86 || light.Bitmap.Pix[2] != 0x31 || light.Bitmap.Pix[3] != 0xFF {
+		t.Fatalf("unexpected BGRA pixel: %v", light.Bitmap.Pix[:4])
+	}
+	dark := icon.For(true)
+	if dark.Bitmap == nil || dark.Bitmap.ID == light.Bitmap.ID {
+		t.Fatalf("dark PNG bitmap should be distinct: light=%+v dark=%+v", light.Bitmap, dark.Bitmap)
+	}
+}
+
+func TestPNGContentRefused(t *testing.T) {
+	cases := map[string]string{
+		"invalid":  "\x89PNG\r\n\x1a\nnot-a-png",
+		"too wide": makePNG(t, MaxDimension+1, 8, color.RGBA{A: 255}),
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := readOne(t, map[string]string{"a.png": content}, Declaration{Path: "a.png", Mode: ModeOriginal})
+			if !errors.Is(err, ErrRefused) || Reason(err) != "refused" {
+				t.Fatalf("err = %v, want ErrRefused", err)
+			}
+		})
 	}
 }
 

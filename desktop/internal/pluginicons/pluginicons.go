@@ -10,9 +10,11 @@
 //
 // SVG is compiled with Viva's iconcompile, the compiler of the host's own icons.
 // It draws filled shapes in their own colors and tinted strokes; a stroke color
-// is drawn in the tint. Content the compiler cannot draw is reported as
-// ErrUnsupported, and so is PNG, because the icon slots of this host draw
-// vectors only. Callers fall back to their own icon on any error.
+// is drawn in the tint. Prefer SVG for crisp scaling, small size and template
+// tinting. Original-color PNG icons are decoded into bounded in-memory bitmaps
+// (checked for file size and dimensions before pixel allocation) when vector SVG
+// cannot express the artwork; template-mode PNG and unsupported SVG elements are
+// reported as ErrUnsupported. Callers fall back to their own icon on any error.
 package pluginicons
 
 import (
@@ -20,16 +22,19 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"os"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/tools/iconcompile"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/bgra"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
@@ -229,10 +234,13 @@ func readResource(directory, name, mode string) (gfx.Icon, resource, error) {
 	if err != nil {
 		return gfx.Icon{}, resource{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
-	switch strings.ToLower(path.Ext(clean)) {
+	ext := strings.ToLower(path.Ext(clean))
+	switch ext {
 	case ".svg":
 	case ".png":
-		return gfx.Icon{}, resource{}, fmt.Errorf("%w: %s: this host draws vector icons only", ErrUnsupported, clean)
+		if mode != ModeOriginal {
+			return gfx.Icon{}, resource{}, fmt.Errorf("%w: %s: PNG icons require mode %q (prefer SVG for template icons)", ErrUnsupported, clean, ModeOriginal)
+		}
 	default:
 		return gfx.Icon{}, resource{}, fmt.Errorf("%w: %s", ErrUnsupported, clean)
 	}
@@ -252,13 +260,21 @@ func readResource(directory, name, mode string) (gfx.Icon, resource, error) {
 		}
 		return gfx.Icon{}, resource{}, fmt.Errorf("%w: %s %s", ErrUnreadable, clean, detail)
 	}
-	icon, err := CompileSVG(clean, data)
-	if err != nil {
-		return gfx.Icon{}, resource{}, err
-	}
-	if mode == ModeTemplate {
-		if icon, err = silhouette(icon); err != nil {
-			return gfx.Icon{}, resource{}, fmt.Errorf("%s: %w", clean, err)
+	var icon gfx.Icon
+	if ext == ".png" {
+		icon, err = CompilePNG(clean, data)
+		if err != nil {
+			return gfx.Icon{}, resource{}, err
+		}
+	} else {
+		icon, err = CompileSVG(clean, data)
+		if err != nil {
+			return gfx.Icon{}, resource{}, err
+		}
+		if mode == ModeTemplate {
+			if icon, err = silhouette(icon); err != nil {
+				return gfx.Icon{}, resource{}, fmt.Errorf("%s: %w", clean, err)
+			}
 		}
 	}
 	height := icon.ViewHeight
@@ -266,6 +282,40 @@ func readResource(directory, name, mode string) (gfx.Icon, resource, error) {
 		height = icon.ViewBox
 	}
 	return icon, resource{path: clean, bytes: int64(len(data)), pixels: float64(icon.ViewBox) * float64(height)}, nil
+}
+
+// pluginIconBitmapIDPrefix keeps plugin PNG bitmap IDs disjoint from other
+// canvas bitmap caches ("PIcn").
+const pluginIconBitmapIDPrefix uint64 = 0x5049636e00000000
+
+var pluginIconBitmapSeq atomic.Uint64
+
+// CompilePNG decodes bounded PNG bytes into an original-color raster gfx.Icon.
+// Prefer SVG whenever possible; PNG is for raster-only artwork that SVG cannot
+// express. Dimensions are checked from the PNG header before pixel decoding so
+// oversized images cannot exhaust memory.
+func CompilePNG(name string, data []byte) (gfx.Icon, error) {
+	if int64(len(data)) > MaxFileBytes {
+		return gfx.Icon{}, fmt.Errorf("%w: %s exceeds %d bytes", ErrRefused, name, MaxFileBytes)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return gfx.Icon{}, fmt.Errorf("%w: %s is not a valid PNG: %v", ErrRefused, name, err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxDimension || cfg.Height > MaxDimension {
+		return gfx.Icon{}, fmt.Errorf("%w: %s is %d×%d (max %d×%d)", ErrRefused, name, cfg.Width, cfg.Height, MaxDimension, MaxDimension)
+	}
+	decoded, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return gfx.Icon{}, fmt.Errorf("%w: %s could not be decoded: %v", ErrRefused, name, err)
+	}
+	id := pluginIconBitmapIDPrefix | pluginIconBitmapSeq.Add(1)
+	bitmap := bgra.Bitmap(decoded, id)
+	return gfx.Icon{
+		ViewBox:    float32(bitmap.Width),
+		ViewHeight: float32(bitmap.Height),
+		Bitmap:     &bitmap,
+	}, nil
 }
 
 // CompileSVG compiles bounded, passive SVG bytes in their original fill colors.
