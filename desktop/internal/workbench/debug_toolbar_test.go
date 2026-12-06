@@ -13,6 +13,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -254,20 +255,71 @@ func TestDebugAdapterPickerSitsInTheToolbar(t *testing.T) {
 }
 
 // Every icon of the toolbar names its action in the tip that shows while the pointer rests on
-// it, and while a session runs the adapter picker stays on the toolbar, switchable for the next
-// session, with the status beside it naming the session only when the picker shows another
-// adapter.
+// it, appending the active shortcut when one is bound and reflecting keymap changes, and while
+// a session runs the adapter picker stays on the toolbar, switchable for the next session, with
+// the status beside it naming the session only when the picker shows another adapter.
 func TestDebugToolbarNamesItsIconsAndKeepsTheAdapterSwitchable(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
 	d, words := &p.debug, h.app.text.Debug
-	for _, name := range []string{
-		h.shared("native.rerun"), words.Stop, words.Continue, words.Pause, words.StepOver, words.StepInto, words.StepOut,
-		h.shared("native.viewBreakpoints"), h.shared("native.muteBreakpoints"), h.shared("native.moreActions"),
-	} {
-		if hint := h.pageHit(name).Hint; hint != name {
-			t.Errorf("the %q icon shows the tip %q", name, hint)
+	wantTip := func(name, shortcutID string) string {
+		if shortcutID == "" {
+			return name
 		}
+		keys := h.app.settings.Keymap.Label(h.app.text, shortcutID)
+		if keys == "" {
+			return name
+		}
+		return i18n.SharedFormat(h.app.language(), "desktop.tools.withShortcut", map[string]string{"name": name, "keys": keys})
+	}
+	for _, tc := range []struct {
+		name, shortcutID string
+		wantDefaultKey   bool
+	}{
+		{h.shared("native.rerun"), "", false},
+		{words.Stop, shortcuts.Stop, true},
+		{words.Continue, shortcuts.Continue, true},
+		{words.Pause, shortcuts.Pause, false},
+		{words.StepOver, shortcuts.StepOver, true},
+		{words.StepInto, shortcuts.StepInto, true},
+		{words.StepOut, shortcuts.StepOut, true},
+		{h.shared("native.viewBreakpoints"), "", false},
+		{h.shared("native.muteBreakpoints"), "", false},
+		{h.shared("native.moreActions"), "", false},
+	} {
+		want := wantTip(tc.name, tc.shortcutID)
+		if tc.wantDefaultKey && want == tc.name {
+			t.Fatalf("expected %s (%q) to have a default shortcut", tc.name, tc.shortcutID)
+		}
+		if hint := h.pageHit(tc.name).Hint; hint != want {
+			t.Errorf("the %q icon shows the tip %q, want %q", tc.name, hint, want)
+		}
+	}
+	stepInto := h.pageHit(words.StepInto)
+	at := center(stepInto.Bounds)
+	if err := h.driver.Move(at.X, at.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if tips := h.tooltips(); len(tips) != 1 || tips[0].Value != wantTip(words.StepInto, shortcuts.StepInto) {
+		t.Fatalf("resting on %q shows tips %+v, want %q", words.StepInto, tips, wantTip(words.StepInto, shortcuts.StepInto))
+	}
+	// Customizing, adding, or clearing a shortcut updates the toolbar tooltip immediately.
+	h.app.settings.Keymap = shortcuts.Overrides{
+		shortcuts.StepInto: {"f5"},
+		shortcuts.Pause:    {"f9"},
+		shortcuts.StepOver: {},
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if got, want := h.pageHit(words.StepInto).Hint, wantTip(words.StepInto, shortcuts.StepInto); got != want {
+		t.Errorf("rebound %q tip = %q, want %q", words.StepInto, got, want)
+	}
+	if got, want := h.pageHit(words.Pause).Hint, wantTip(words.Pause, shortcuts.Pause); got != want || got == words.Pause {
+		t.Errorf("bound %q tip = %q, want %q with shortcut", words.Pause, got, want)
+	}
+	if got := h.pageHit(words.StepOver).Hint; got != words.StepOver {
+		t.Errorf("unbound %q tip = %q, want %q", words.StepOver, got, words.StepOver)
 	}
 	picker := h.pageHit(h.shared("desktop.debug.adapter"))
 	stop := h.pageHit(words.Stop).Bounds
