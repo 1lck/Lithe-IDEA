@@ -273,3 +273,38 @@ func TestChangesRefreshTheOtherPagesBackup(t *testing.T) {
 		t.Fatal("the Providers page does not offer a restore after the library's change")
 	}
 }
+
+// Exercise the real restore action and present its result in the same window after the reread.
+func restoredWithSkipped(t *testing.T, m *Model, count int) {
+	t.Helper()
+	source := m.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	source.setBackup(betaKey, func(backup **agents.ConfigBackup) {
+		*backup = &agents.ConfigBackup{SavedAtMs: ago(time.Hour), CanSkipUnresolved: true}
+	})
+	reply := skippedRestoreFixture(count)
+	source.restoreReply = &reply
+	source.mu.Unlock()
+	m.refresh()
+	settle(t, m)
+	m.askRestoreConfiguration(betaKey)
+	m.library.confirm.run()
+	m.library.confirm = confirmDialog{}
+	settle(t, m)
+}
+
+func TestRestoreShowsEverySkippedItem(t *testing.T) {
+	for _, count := range []int{0, 2} {
+		w, driver, _ := paintedWindow(t, PageProviders)
+		restoredWithSkipped(t, w.model, count)
+		paint(t, driver)
+		d := &w.model.providers.restoreReport
+		if !d.open || d.result.RestoredCount != count || w.model.hasBackup(betaKey) || !paints(driver, "old-settings") || !paints(driver, "rules:team.md") {
+			t.Fatalf("restore count %d: report %+v, backup %v", count, d.result, w.model.hasBackup(betaKey))
+		}
+	}
+}
+
+func skippedRestoreFixture(count int) agents.ConfigRestored {
+	return agents.ConfigRestored{Restored: count > 0, RestoredCount: count, SkippedBackupIDs: []string{"old-settings", "rules:team.md"}}
+}
