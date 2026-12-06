@@ -124,12 +124,17 @@ func checkFileMenuDiffRollbackReuse(t *testing.T, h *harness, capture func(strin
 		if !h.app.chrome.isOpen(catalogIndex[itemCommit]) {
 			h.click(center(h.button(itemCommit)))
 		}
-		h.settleUntil("the unstaged file row in Commit", func() bool {
+		var row gfx.Hit
+		h.await("the unstaged file row in Commit", func() bool {
 			change, ok := p.git.changeAt(path)
-			_, shown := h.findPageHit(path)
-			return ok && change.Worktree && shown
+			if !ok || change.Staged || !change.Worktree {
+				return false
+			}
+			var shown bool
+			row, shown = h.findPageHit(path)
+			return shown
 		})
-		at := center(h.pageHit(path).Bounds)
+		at := center(row.Bounds)
 		if err := h.driver.DoubleClick(at.X, at.Y); err != nil {
 			t.Fatal(err)
 		}
