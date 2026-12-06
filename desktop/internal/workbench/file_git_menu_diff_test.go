@@ -13,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -576,6 +577,22 @@ func checkFileMenuDiffIsolatesRepositories(t *testing.T, h *harness, capture fun
 		t.Fatal("Git Log did not render commits from both repositories")
 	}
 	capture("repositories")
+	bDiff := p.selectedDiff(p.docs.group)
+	h.app.toggleFolder(p, p.tree.find("B"))
+	h.app.toggleFolder(p, p.tree.find("A"))
+	h.settleUntil("A's same-named file in the project tree", func() bool { return p.tree.find("A/same.txt") != nil })
+	fileMenuDiffClick(h, h.treeRowHit("same.txt").Bounds)
+	aDiff := fileMenuDiffReady(h, p, "same.txt")
+	if aDiff == bDiff || len(p.diffs.list) != 2 || aDiff.root != a ||
+		!strings.Contains(aDiff.after.view.TextSnapshot().String(), "only A") ||
+		!strings.Contains(bDiff.after.view.TextSnapshot().String(), "only B") {
+		t.Fatal("the same-named files did not keep separate Diff tabs and contents")
+	}
+	capture("same-file-two-repositories")
+	aGen := aDiff.gen
+	h.app.selectDiff(p, bDiff.id)
+	h.redraw()
+	h.settle()
 	h.clickShared("git.diff.nextFile")
 	d := fileMenuDiffReady(h, p, "z.txt")
 	if d.root != b || d.plan == nil || len(d.plan.Blocks) != 1 {
@@ -588,5 +605,483 @@ func checkFileMenuDiffIsolatesRepositories(t *testing.T, h *harness, capture fun
 	}
 	if staged := gitRun(t, a, "diff", "--cached", "--name-only"); staged != "" {
 		t.Fatalf("staging the Diff changed A's index: %q", staged)
+	}
+	if p.diffs.find(aDiff.id) != aDiff || aDiff.gen != aGen {
+		t.Fatal("staging in B reloaded or replaced the same-named Diff in A")
+	}
+}
+
+func TestFileGitMenuDiffRenameDetachesMovedEditor(t *testing.T) {
+	h := newHarnessWithOptions(t, fileMenuDiffOptions(t, &gitKernel{Client: core.NewClient()}, "dark", "en-US"))
+	checkFileMenuDiffRenameDetachesMovedEditor(t, h, func(string) {})
+}
+
+func checkFileMenuDiffRenameDetachesMovedEditor(t *testing.T, h *harness, capture func(string)) {
+	const oldName, newName = "f.txt", "renamed.txt"
+	const disk = "after f.txt\n"
+	const draft = "NEW-ONLY\n" + disk
+	root := fileMenuDiffTestRoot(t)
+	fileMenuDiffRepository(t, root, oldName)
+	alias := filepath.Join(fileMenuDiffTestRoot(t), "project-link")
+	fileMenuDiffLink(t, root, alias)
+	p := h.openTree(t, alias)
+	oldPath, newPath := filepath.Join(alias, oldName), filepath.Join(alias, newName)
+	doc := h.openTreeFileTab(p, oldPath)
+	fileMenuDiffClick(h, h.treeRowHit(oldName).Bounds)
+	d := fileMenuDiffReady(h, p, oldName)
+	h.clickShared("native.diffSettings")
+	h.clickShared("git.diff.ignoreWhitespace")
+	h.settleUntil("writable old Diff", func() bool {
+		return !d.loading && d.after != nil && !d.after.view.ReadOnly()
+	})
+	if d.root != root || d.root == alias || d.plan != nil || !d.ignoreSpace ||
+		d.fileMenuDocument.id != doc.id || d.documentPath(p) != oldPath {
+		t.Fatalf("expected a writable Diff via the repository-root link: Git target %+v, editor %q (binding %d, want %d)",
+			d.target(), d.documentPath(p), d.fileMenuDocument.id, doc.id)
+	}
+	h.click(center(h.hit(d.after.hit)))
+	capture("writable-before-rename")
+
+	h.rightClickAt(h.treeRowHit(oldName).Bounds)
+	h.popupClick(h.shared("desktop.files.rename"))
+	h.clickShared("desktop.files.name")
+	if err := h.driver.SelectText(0, len(oldName)); err != nil {
+		t.Fatal(err)
+	}
+	h.typeText(newName)
+	h.clickShared("desktop.files.renameAction")
+	h.settleUntil("renamed tree row and same editor at its new path", func() bool {
+		return p.tree.find(newName) != nil && p.docs.byPath(newPath) == doc && !d.loading
+	})
+	expectTreeFileBytes(t, root, newName, disk)
+	h.frames()
+	h.click(center(h.tabHit(newName)))
+	h.click(center(h.hit(doc.hit)))
+	doc.view.GoToLine(1)
+	h.typeText("NEW-ONLY\n")
+	if got := doc.view.TextSnapshot().String(); got != draft || !doc.dirty() {
+		t.Fatalf("renamed editor = %q, dirty %v, want the unsaved draft", got, doc.dirty())
+	}
+	capture("renamed-editor-unsaved")
+
+	h.click(center(h.tabHit(oldName)))
+	h.settle()
+	if p.selectedDiff(p.docs.group) != d || d.name() != oldName || d.target().Path != oldName {
+		t.Fatal("rename did not leave the original Diff on the old file")
+	}
+	capture("old-diff-after-rename")
+	var shown string
+	var writable bool
+	if d.after != nil {
+		shown = d.after.view.TextSnapshot().String()
+		writable = !d.after.view.ReadOnly()
+	}
+	t.Logf("old Diff %d title %q, Git path %q, editor path %q, writable %t, displayed text %q",
+		d.id, d.name(), d.target().Path, d.documentPath(p), writable, shown)
+	if writable || strings.Contains(shown, "NEW-ONLY") || d.documentPath(p) == newPath {
+		t.Error("old Diff shows or targets the renamed editor")
+	}
+	focusedSide := false
+	if d.after != nil {
+		// A no-differences view can omit the pane entirely.
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.ID == d.after.hit && !hit.IsLabel {
+				h.click(center(hit.Bounds))
+				focusedSide = true
+				d.after.view.GoToLine(1)
+				if err := h.driver.Type("FROM-OLD-DIFF\n"); err != nil && (writable || !errors.Is(err, app.ErrNoTextInput)) {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+	}
+	if got := doc.view.TextSnapshot().String(); got != draft {
+		t.Errorf("input in old Diff changed renamed editor to %q", got)
+	}
+	if focusedSide {
+		if err := h.driver.Chord(primaryModifier(), "s"); err != nil {
+			t.Fatal(err)
+		}
+	} else if _, err := h.driver.ShortcutChord(primaryModifier(), 's'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	renamedBytes, err := os.ReadFile(filepath.Join(root, newName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("after the window Save chord: renamed editor dirty %t, disk %q", doc.dirty(), renamedBytes)
+	if focusedSide {
+		// Also exercise the editor's Save handler even on drivers that leave
+		// this chord to the window. It must not choose the moved document.
+		_, handled := d.after.view.Shortcut(gfx.KeyEvent{Target: d.after.hit, Text: "s", Modifiers: primaryModifier()})
+		if !handled {
+			t.Error("the painted Diff editor did not handle its Save chord")
+		}
+		h.settleChain()
+		renamedBytes, err = os.ReadFile(filepath.Join(root, newName))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("after the old Diff editor Save handler: renamed editor %q, dirty %t, disk %q",
+		doc.view.TextSnapshot().String(), doc.dirty(), renamedBytes)
+	if !doc.dirty() || string(renamedBytes) != disk {
+		t.Error("saving from old Diff saved the renamed editor")
+	}
+	if _, err := os.Stat(filepath.Join(root, oldName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("old path after rename and Diff save: %v, want absent", err)
+	}
+
+	h.clickShared("git.openFile")
+	if p.selectedDocument(p.docs.group) == doc {
+		t.Error("old Diff's Open File selected the renamed editor")
+	}
+	h.frames()
+	h.click(center(h.tabHit(newName)))
+	capture("renamed-editor-after-diff-save")
+	if t.Failed() {
+		return
+	}
+	h.click(center(h.hit(doc.hit)))
+	if err := h.driver.Chord(primaryModifier(), "z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.view.TextSnapshot().String(); got != disk {
+		t.Fatalf("undo in renamed editor = %q, want %q", got, disk)
+	}
+	if err := h.driver.Chord(primaryModifier()|gfx.ModifierShift, "z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Chord(primaryModifier(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("explicit save in the renamed editor", func() bool { return !doc.dirty() })
+	expectTreeFileBytes(t, root, newName, draft)
+	if _, err := os.Stat(filepath.Join(root, oldName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old path after the renamed editor's explicit save: %v, want absent", err)
+	}
+}
+
+func TestFileGitMenuDiffRootAliasReuseAndReload(t *testing.T) {
+	testFileMenuDiffRootAliasReuseAndReload(t, "commit-first")
+}
+
+func TestFileGitMenuDiffRootAliasReuseAndReloadMenuFirst(t *testing.T) {
+	testFileMenuDiffRootAliasReuseAndReload(t, "menu-first")
+}
+
+func TestFileGitMenuDiffRootAliasReuseAndReloadMenuOnly(t *testing.T) {
+	testFileMenuDiffRootAliasReuseAndReload(t, "menu-only")
+}
+
+func testFileMenuDiffRootAliasReuseAndReload(t *testing.T, order string) {
+	t.Helper()
+	kernel := unavailableFileMenuDiscovery{gitKernel{Client: core.NewClient()}}
+	h := newHarnessWithOptions(t, fileMenuDiffOptions(t, kernel, "dark", "en-US"))
+	checkFileMenuDiffRootAliasReuseAndReload(t, h, order, func(string) {})
+}
+
+func checkFileMenuDiffRootAliasReuseAndReload(t *testing.T, h *harness, order string, capture func(string)) {
+	const file, other = "f.txt", "other.txt"
+	parent := fileMenuDiffTestRoot(t)
+	root, alias := filepath.Join(parent, "real"), filepath.Join(parent, "project-link")
+	fileMenuDiffRepository(t, root, file, other)
+	fileMenuDiffLink(t, root, alias)
+	p := h.openTree(t, alias)
+	h.settleUntil("both working-copy changes under the repository-root link", func() bool { return len(p.git.status.Changes) == 2 })
+	if statusRoot := p.git.repositoryRoot(p.root); statusRoot != alias || root == alias ||
+		len(p.nested.discovered) != 0 || len(p.worktrees.list) != 0 {
+		t.Fatalf("expected the status root link and no discovery/worktree facts: root %q, discovered %v, worktrees %v",
+			statusRoot, p.nested.discovered, p.worktrees.list)
+	}
+	commitOpen := func() *diffTab {
+		t.Helper()
+		if !h.app.chrome.isOpen(catalogIndex[itemCommit]) {
+			h.click(center(h.button(itemCommit)))
+		}
+		if !h.app.settings.GitChangesFolderView {
+			h.clickShared("git.viewOptions")
+			h.clickShared("git.groupByDirectory")
+		}
+		var row gfx.Hit
+		h.await("the painted Commit file row", func() bool {
+			if len(p.commitDiffFiles(changeAt(t, p.git.status.Changes, file))) != 2 {
+				return false
+			}
+			for _, hit := range h.driver.Snapshot().Hits {
+				if hit.Label == file && hit.Role != gfx.RoleTab && !hit.IsLabel && !hit.ID.IsZero() && !h.treeRowOwned(hit.ID) {
+					row = hit
+					return true
+				}
+			}
+			return false
+		})
+		at := center(row.Bounds)
+		if err := h.driver.DoubleClick(at.X, at.Y); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		return fileMenuDiffReady(h, p, file)
+	}
+	showTree := func() {
+		t.Helper()
+		if !h.app.chrome.isOpen(catalogIndex[itemProject]) {
+			h.click(center(h.button(itemProject)))
+		}
+	}
+	menuOpen := func() *diffTab {
+		t.Helper()
+		showTree()
+		fileMenuDiffClick(h, h.treeRowHit(file).Bounds)
+		d := fileMenuDiffReady(h, p, file)
+		if d.target().Root != root || d.target().Path != file {
+			t.Fatalf("file menu target %+v, want %s in resolved root %q", d.target(), file, root)
+		}
+		return d
+	}
+
+	var first, d *diffTab
+	switch order {
+	case "commit-first":
+		first = commitOpen()
+		if first.target().Root != alias || !slices.Equal(first.treeOrder, []string{file, other}) {
+			t.Fatalf("Commit fixture target %+v, order %v", first.target(), first.treeOrder)
+		}
+		d = menuOpen()
+	case "menu-first":
+		first = menuOpen()
+		d = commitOpen()
+		if !slices.Equal(d.treeOrder, []string{file, other}) {
+			t.Errorf("Commit did not restore its order: %v", d.treeOrder)
+		}
+	case "menu-only":
+		first = menuOpen()
+		d = first
+	}
+	t.Logf("status root %q, confirmed root %q, Diff IDs %d then %d, %d tabs", alias, root, first.id, d.id, len(p.diffs.list))
+	capture("opened-diff")
+	if first != d || len(p.diffs.list) != 1 {
+		t.Error("the two entry points did not select one working-tree Diff")
+	}
+	h.clickShared("git.diff.nextFile")
+	if next := fileMenuDiffReady(h, p, other); next != d {
+		t.Fatal("Next File left the existing Diff tab")
+	}
+	h.clickShared("git.diff.previousFile")
+	if previous := fileMenuDiffReady(h, p, file); previous != d {
+		t.Fatal("Previous File left the existing Diff tab")
+	}
+	if d.differences() == 0 {
+		t.Fatal("the target file has no visible changes before rollback")
+	}
+
+	// Preserve an unrelated staged change while rolling back this working-copy file.
+	gitRun(t, root, "add", "--", other)
+	h.app.reloadGit(p)
+	h.await("the staged other file in status", func() bool {
+		change, ok := p.git.changeAt(other)
+		return ok && change.Staged && !change.Worktree
+	})
+	openRollback := func() {
+		t.Helper()
+		showTree()
+		h.rightClickAt(h.treeRowHit(file).Bounds)
+		h.popupClick(h.shared("desktop.files.gitSubmenu"))
+		h.popupClick(h.shared("git.rollback"))
+		r := p.review.rollback
+		if !r.open || r.root != alias || len(r.changes) != 1 || r.changes[0].Path != file {
+			t.Fatalf("rollback confirmation %+v, want just %s at the status root", r, file)
+		}
+	}
+	gen := d.gen
+	openRollback()
+	capture("rollback-confirmation")
+	h.clickShared("desktop.gitReview.cancel")
+	expectTreeFileBytes(t, root, file, "after "+file+"\n")
+	if p.selectedDiff(p.docs.group) != d || d.gen != gen || d.differences() == 0 {
+		t.Fatal("cancelling rollback changed the selected Diff")
+	}
+	openRollback()
+	h.clickShared("git.rollback.confirm")
+	h.settleUntil("the original file restored by rollback", func() bool {
+		_, changed := p.git.changeAt(file)
+		return !p.review.rollback.open && !changed && !d.loading
+	})
+	h.settle()
+	expectTreeFileBytes(t, root, file, gitRun(t, root, "show", "HEAD:"+file)+"\n")
+	expectTreeFileBytes(t, root, other, "after "+other+"\n")
+	if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != other {
+		t.Errorf("rollback changed the staged paths: %q, want %q", got, other)
+	}
+	if got := gitRun(t, root, "show", ":"+other); got != "after "+other {
+		t.Errorf("rollback changed the staged contents: %q", got)
+	}
+	t.Logf("after whole-file rollback: Diff %d, read generation %d -> %d, visible differences %d, error %q",
+		d.id, gen, d.gen, d.differences(), d.err)
+	if p.selectedDiff(p.docs.group) != d || d.gen <= gen || d.differences() != 0 || d.err != "" {
+		t.Error("whole-file rollback did not refresh the original Diff to the restored contents")
+	}
+	capture("after-rollback")
+}
+
+func TestFileGitMenuDiffRootAliasKeepsDraft(t *testing.T) {
+	for _, firstMenu := range []bool{false, true} {
+		name := "commit-first"
+		if firstMenu {
+			name = "menu-first"
+		}
+		t.Run(name, func(t *testing.T) {
+			const file, draft = "f.txt", "unsaved in the Diff\nafter f.txt\n"
+			parent := fileMenuDiffTestRoot(t)
+			root, alias := filepath.Join(parent, "real"), filepath.Join(parent, "project-link")
+			fileMenuDiffRepository(t, root, file)
+			fileMenuDiffLink(t, root, alias)
+			h := newHarnessWithOptions(t, fileMenuDiffOptions(t, unavailableFileMenuDiscovery{gitKernel{Client: core.NewClient()}}, "dark", "en-US"))
+			p := h.openTree(t, alias)
+			fromCommit := func() {
+				t.Helper()
+				h.app.openChange(p, changeNamed(t, p, file), surfaceButton)
+			}
+			fromMenu := func() {
+				t.Helper()
+				fileMenuDiffClick(h, h.treeRowHit(file).Bounds)
+			}
+			first, second := fromCommit, fromMenu
+			if firstMenu {
+				first, second = fromMenu, fromCommit
+			}
+			first()
+			d := fileMenuDiffReady(h, p, file)
+			h.clickShared("native.diffSettings")
+			h.clickShared("git.diff.ignoreWhitespace")
+			h.settleUntil("writable Diff backed by a tabless editor", func() bool {
+				return !d.loading && d.after != nil && !d.after.view.ReadOnly()
+			})
+			originalPath := d.documentPath(p)
+			doc := p.docs.byPath(originalPath)
+			if doc == nil || !doc.tabless {
+				t.Fatal("expected the first entry point to create a tabless editor")
+			}
+			h.click(center(h.hit(d.after.hit)))
+			d.after.view.GoToLine(1)
+			h.typeText("unsaved in the Diff\n")
+			second()
+			reopened := fileMenuDiffReady(h, p, file)
+			if reopened != d || d.documentPath(p) != originalPath || !doc.dirty() ||
+				d.after == nil || d.after.view.ReadOnly() || d.after.view.TextSnapshot().String() != draft {
+				t.Fatalf("reopened Diff %d (want %d) did not keep the writable draft at %q", reopened.id, d.id, originalPath)
+			}
+			h.clickShared("git.openFile")
+			if got := p.selectedDocument(p.docs.group); got != doc {
+				t.Fatal("Open File did not select the document with the draft")
+			}
+			h.click(center(h.hit(doc.hit)))
+			if err := h.driver.Chord(primaryModifier(), "s"); err != nil {
+				t.Fatal(err)
+			}
+			h.settleUntil("the original document was saved", func() bool { return !doc.dirty() && !d.loading })
+			expectTreeFileBytes(t, root, file, draft)
+		})
+	}
+}
+
+func TestFileGitMenuDiffRootAliasSession(t *testing.T) {
+	alias := filepath.Join(string(filepath.Separator), "project-link")
+	resolved := filepath.Join(string(filepath.Separator), "real")
+	binding := core.NewRemoteWorkspace(alias, "/project-link", nil)
+	binding.Attach("first")
+	p := &project{
+		root: alias, ctx: core.WithRemoteWorkspace(context.Background(), binding),
+		remote: &remoteProject{binding: binding, session: "first"},
+		git:    gitState{loaded: true, status: core.GitStatus{RepositoryRoot: "."}},
+	}
+	p.trust.codeAllowed.Store(true)
+	source := &fileMenuDiffSource{repoID: p.ownID(), session: "first", statusRoot: alias, root: resolved}
+	if !source.aliases(p, alias, resolved) || !source.aliases(p, resolved, alias) {
+		t.Fatal("the current trusted session did not accept the confirmed checkout")
+	}
+	p.trust.codeAllowed.Store(false)
+	if source.aliases(p, alias, resolved) {
+		t.Error("checkout confirmation survived revoked trust")
+	}
+	p.trust.codeAllowed.Store(true)
+	binding.Detach()
+	if source.aliases(p, alias, resolved) {
+		t.Error("checkout confirmation survived a disconnected workspace")
+	}
+	p.remote.session = "second"
+	binding.Attach("second")
+	if source.aliases(p, alias, resolved) {
+		t.Error("a replacement session reused the old checkout confirmation")
+	}
+	source.session = "second"
+	if !source.aliases(p, alias, resolved) {
+		t.Fatal("the replacement session did not accept its own checkout confirmation")
+	}
+	p.nested.discoveredSession = "second"
+	p.nested.discovered = []core.WorkspaceRepository{{
+		ID: p.ownID(), Role: core.RepositoryWorkspace, Path: filepath.ToSlash(resolved + "-different"),
+	}}
+	if source.aliases(p, alias, resolved) {
+		t.Error("checkout confirmation overrode the current discovery of a different root")
+	}
+}
+
+func TestFileGitMenuDiffRootAliasKeepsLinkedCheckoutSeparate(t *testing.T) {
+	const file, indexFile = "f.txt", "index.txt"
+	parent := fileMenuDiffTestRoot(t)
+	root, alias, linked := filepath.Join(parent, "real"), filepath.Join(parent, "project-link"), filepath.Join(parent, "linked")
+	fileMenuDiffRepository(t, root, file, indexFile)
+	fileMenuDiffLink(t, root, alias)
+	gitRun(t, root, "worktree", "add", "--detach", linked)
+	if err := os.WriteFile(filepath.Join(linked, file), []byte("only linked\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "add", "--", indexFile)
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openTree(t, alias)
+	fileMenuDiffClick(h, h.treeRowHit(file).Bounds)
+	own := fileMenuDiffReady(h, p, file)
+	if _, discovered := p.nested.own(); !discovered || own.target().Root != root {
+		t.Fatal("expected the discovered own checkout at its resolved root")
+	}
+	h.app.openChange(p, changeNamed(t, p, file), surfaceButton)
+	if fileMenuDiffReady(h, p, file) != own || own.target().Root != alias {
+		t.Fatal("Commit did not reuse the discovered checkout's file-menu Diff")
+	}
+	h.app.layout.gitTab = gitTabWorktrees
+	if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+		h.click(center(h.button(itemGit)))
+	}
+	h.redraw()
+	h.await("the actual linked worktree", func() bool { return p.worktrees.loaded && p.worktrees.countsKnown })
+	h.selectWorktreeAt(t, linked)
+	h.clickNamed(h.app.text.Worktrees.Changes)
+	changes := h.awaitWorktreeChanges("the linked checkout's own change", linked, func(c []core.GitChange) bool { return len(c) == 1 })
+	change := changeAt(t, changes, file)
+	h.app.openDiffIn(p, linked, change, surfaceButton)
+	other := fileMenuDiffReady(h, p, file)
+	if own == other || len(p.diffs.list) != 2 || own.target().Root != alias || other.target().Root != linked ||
+		!strings.Contains(own.after.view.TextSnapshot().String(), "after f.txt") ||
+		!strings.Contains(other.after.view.TextSnapshot().String(), "only linked") {
+		t.Fatal("the two worktrees did not keep independent Diff tabs and text")
+	}
+	gen := own.gen
+	h.app.openRollbackIn(p, linked, []core.GitChange{change})
+	h.redraw()
+	h.clickShared("git.rollback.confirm")
+	h.awaitWorktreeChanges("the linked checkout rolled back", linked, func(c []core.GitChange) bool { return len(c) == 0 })
+	expectTreeFileBytes(t, linked, file, "before "+file+"\n")
+	expectTreeFileBytes(t, root, file, "after "+file+"\n")
+	if p.diffs.find(own.id) != own || own.gen != gen || !strings.Contains(own.after.view.TextSnapshot().String(), "after f.txt") {
+		t.Fatal("the linked checkout rollback reloaded or replaced the own checkout's Diff")
+	}
+	if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != indexFile {
+		t.Errorf("own checkout index %q, want %s", got, indexFile)
+	}
+	if got := gitRun(t, linked, "diff", "--cached", "--name-only"); got != "" {
+		t.Errorf("linked checkout index %q, want empty", got)
 	}
 }

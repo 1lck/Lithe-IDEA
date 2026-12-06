@@ -20,6 +20,7 @@ import (
 type fileMenuDocumentRef struct {
 	id      int
 	session string
+	path    string
 }
 
 // bindFileMenuDocument remembers an editor under the path the old own-repository menu used.
@@ -42,10 +43,14 @@ func (t *diffTab) findFileMenuDocument(p *project, path string) fileMenuDocument
 	if doc == nil || doc.virtual || doc.tabless || p.terms.bench.GroupOf(documentMember(doc.id)) == nil {
 		return fileMenuDocumentRef{}
 	}
-	if canonical := p.docs.byPath(filepath.Join(t.root, rel)); canonical != nil && canonical.dirty() {
+	root := t.root
+	if path == t.change.Path {
+		root = t.documentRoot(p)
+	}
+	if fallback := p.docs.byPath(filepath.Join(root, rel)); fallback != nil && fallback != doc && fallback.dirty() {
 		return fileMenuDocumentRef{}
 	}
-	return fileMenuDocumentRef{id: doc.id, session: t.fileMenu.session}
+	return fileMenuDocumentRef{id: doc.id, session: t.fileMenu.session, path: doc.path}
 }
 
 // reconnectFileMenuDiffs lets a newly opened editor replace the fallback of a Diff that stayed
@@ -82,7 +87,8 @@ func (t *diffTab) boundFileMenuDocument(p *project) *document {
 	if !ok || session != binding.session {
 		return nil
 	}
-	if doc := p.docs.find(binding.id); doc != nil && !doc.tabless && !doc.virtual {
+	if doc := p.docs.find(binding.id); doc != nil && doc.path == binding.path && !doc.tabless && !doc.virtual &&
+		p.terms.bench.GroupOf(documentMember(doc.id)) != nil {
 		return doc
 	}
 	return nil
@@ -93,7 +99,14 @@ func (t *diffTab) documentPath(p *project) string {
 	if doc := t.boundFileMenuDocument(p); doc != nil {
 		return doc.path
 	}
-	return filepath.Join(t.root, filepath.FromSlash(t.change.Path))
+	return filepath.Join(t.documentRoot(p), filepath.FromSlash(t.change.Path))
+}
+
+func (t *diffTab) documentRoot(p *project) string {
+	if t.editorRoot != "" && t.checkout.aliases(p, t.editorRoot, t.root) {
+		return t.editorRoot
+	}
+	return t.root
 }
 
 // releaseFileMenuDiffDocument stops a writable Diff from showing the buffer of a closed editor.
@@ -105,6 +118,26 @@ func (a *App) releaseFileMenuDiffDocument(p *project, id int) {
 				a.rebuildDiff(t)
 			}
 		}
+	}
+}
+
+// detachMovedFileMenuDiffs refreshes the old Git target after a tree move. The editor
+// keeps its ID, but the old Diff must stop showing its text before the read comes back.
+func (a *App) detachMovedFileMenuDiffs(p *project) {
+	for _, t := range p.diffs.list {
+		binding := t.fileMenuDocument
+		if binding.id == 0 {
+			continue
+		}
+		doc := p.docs.find(binding.id)
+		if doc == nil || doc.path == binding.path {
+			continue
+		}
+		t.fileMenuDocument = fileMenuDocumentRef{}
+		if diffWritable(t) {
+			a.rebuildDiff(t)
+		}
+		a.loadDiff(p, t)
 	}
 }
 

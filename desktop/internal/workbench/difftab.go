@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"math"
 	"path"
 	"path/filepath"
@@ -136,6 +137,10 @@ type diffTab struct {
 	treeOrder []string
 	// fileMenu supplies status for the repository that a file menu already resolved.
 	fileMenu *fileMenuDiffSource
+	// checkout retains the confirmed root spellings when Commit takes over navigation.
+	checkout *fileMenuDiffSource
+	// editorRoot keeps a dirty buffer at the other spelling when Git's root changes.
+	editorRoot string
 	// fileMenuDocument is a still-open editor of this file under the old menu's path.
 	fileMenuDocument fileMenuDocumentRef
 	// split shows the two sides next to each other instead of the unified lines, and whole
@@ -254,6 +259,15 @@ type diffOrigin struct {
 // the status root the old own-repository menu used to find an already-open editor.
 type fileMenuDiffSource struct {
 	repoID, session, editorRoot string
+	// statusRoot is set only for a confirmed alternate spelling of the own checkout.
+	statusRoot, root string
+}
+
+// aliases reports whether a file-menu lookup confirmed both names for the current checkout.
+func (s *fileMenuDiffSource) aliases(p *project, first, second string) bool {
+	return s != nil && s.statusRoot != "" &&
+		(first == s.statusRoot && second == s.root || first == s.root && second == s.statusRoot) &&
+		p.git.repositoryRoot(p.root) == s.statusRoot && p.isOwnID(s.repoID) && s.current(p, s.root)
 }
 
 func (s *fileMenuDiffSource) current(p *project, root string) bool {
@@ -382,11 +396,20 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 	}
 	s := &p.diffs
 	t := s.showing(root, commit, change.Path)
+	if t == nil && commit == "" {
+		for _, other := range s.list {
+			if other.commit == "" && other.change.Path == change.Path &&
+				(origin.fileMenu.aliases(p, root, other.root) || other.checkout.aliases(p, root, other.root)) {
+				t = other
+				break
+			}
+		}
+	}
 	// A restricted menu can select the tab already opened by an unrestricted entry.
 	// Keep that entry's rollback eligibility and its navigation order.
 	keepSource := t != nil && origin.hideRollback && !t.hideRollback
 	var previousPath string
-	if t != nil && !keepSource && (origin.fileMenu != nil || t.fileMenu != nil || t.fileMenuDocument.id != 0) {
+	if t != nil && !keepSource && (t.root != root || origin.fileMenu != nil || t.fileMenu != nil || t.fileMenuDocument.id != 0) {
 		previousPath = t.documentPath(p)
 	}
 	if t == nil {
@@ -397,7 +420,18 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 		s.next = t.id
 		s.list = append(s.list, t)
 	}
+	if origin.fileMenu != nil && origin.fileMenu.statusRoot != "" {
+		// The match of the two roots outlives the source of the file list.
+		t.checkout = origin.fileMenu
+	}
 	if !keepSource {
+		if t.root != root {
+			editorRoot := t.documentRoot(p)
+			t.root, t.editorRoot = root, ""
+			if doc := p.docs.byPath(previousPath); doc != nil && doc.dirty() {
+				t.editorRoot = editorRoot
+			}
+		}
 		t.files, t.saved, t.compare = files, origin.saved, origin.compare
 		t.fileMenu, t.hideRollback = origin.fileMenu, origin.hideRollback
 		t.treeOrder = nil
@@ -423,6 +457,7 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 func (t *diffTab) show(change core.GitChange) {
 	if change.Path != t.change.Path {
 		t.closeEditors()
+		t.editorRoot = ""
 	}
 	t.change = change
 	t.staged = t.commit == "" && change.Staged && !change.Worktree
@@ -550,6 +585,7 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory)
 			plan *core.DiffBlockPlan
 			err  error
 		)
+		clean := false
 		if commit == "" && !untracked && !ignore {
 			var got core.DiffBlockPlan
 			if got, err = kernel.PlanDiffBlocks(ctx, target); err == nil {
@@ -557,9 +593,14 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory)
 				if got.Worktree != nil && len(got.Worktree.Files) > 0 {
 					file = &got.Worktree.Files[0]
 				}
+			} else if category == core.GitQueryReload && !target.Staged && target.OriginalPath == "" {
+				clean = a.confirmCleanWorkingDiff(ctx, kernel, target, err)
+				if clean {
+					err = nil
+				}
 			}
 		}
-		if err == nil && file == nil {
+		if err == nil && file == nil && !clean {
 			plan = nil
 			var files []core.GitDiffFile
 			// The editors show both versions in full, so the diff is read with the whole file
@@ -591,6 +632,29 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory)
 			a.readDiff(t, file, plan)
 		}
 	})
+}
+
+// confirmCleanWorkingDiff checks an invalid block snapshot after a write. Git's
+// temporary-index diff can return a bare metadata separator for a restored file.
+// Only Core's successful empty HEAD comparison can clear that failed snapshot.
+func (a *App) confirmCleanWorkingDiff(ctx context.Context, kernel gitReviewKernel, target core.DiffBlockTarget, planErr error) bool {
+	var invalid *core.Error
+	if !errors.As(planErr, &invalid) || invalid.Code != core.CodeInvalidRequest {
+		return false
+	}
+	files, err := kernel.GitDiff(ctx, core.GitDiffRequest{Root: target.Root, Path: target.Path, Reference: "HEAD"})
+	if err != nil {
+		// log-exempt: 用户取消：项目关闭会取消这次复读。
+		if !errors.Is(err, context.Canceled) {
+			a.backgroundFailedIn(ctx, "git_diff", err)
+		}
+		return false
+	}
+	if len(files) != 0 {
+		return false
+	}
+	a.backgroundFailedIn(ctx, "git_diff", planErr)
+	return true
 }
 
 // loadDiffGrammar finds the grammar of the tab's file away from the window thread, once for a
@@ -635,7 +699,8 @@ func (a *App) readDiff(t *diffTab, file *core.GitDiffFile, plan *core.DiffBlockP
 // The console records these reads with the reloads that follow operations.
 func (a *App) reloadDiffs(p *project, root string) {
 	for _, t := range p.diffs.list {
-		if t.root == root && (t.commit == "" || (t.compare != nil && t.compare.target == nil)) {
+		if (t.root == root || t.checkout.aliases(p, root, t.root)) &&
+			(t.commit == "" || t.compare != nil && t.compare.target == nil) {
 			a.loadDiffAs(p, t, core.GitQueryReload)
 		}
 	}

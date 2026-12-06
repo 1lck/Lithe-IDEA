@@ -5,6 +5,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -26,6 +27,16 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 		{"repository-navigation", func(t *testing.T, h *harness, capture func(string)) {
 			checkFileMenuDiffRepositoryNavigation(t, h, "tree", capture)
 		}},
+		{"rename-editor", checkFileMenuDiffRenameDetachesMovedEditor},
+		{"root-alias-commit-first", func(t *testing.T, h *harness, capture func(string)) {
+			checkFileMenuDiffRootAliasReuseAndReload(t, h, "commit-first", capture)
+		}},
+		{"root-alias-menu-first", func(t *testing.T, h *harness, capture func(string)) {
+			checkFileMenuDiffRootAliasReuseAndReload(t, h, "menu-first", capture)
+		}},
+		{"root-alias-menu-only", func(t *testing.T, h *harness, capture func(string)) {
+			checkFileMenuDiffRootAliasReuseAndReload(t, h, "menu-only", capture)
+		}},
 		{"editor-return", func(t *testing.T, h *harness, capture func(string)) {
 			checkFileMenuDiffReturnsToOwnDocument(t, h, true, capture)
 		}},
@@ -42,7 +53,7 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 				}
 				git := gitKernel{Client: core.NewClient()}
 				var kernel Kernel = git
-				if scene.name == "repository-navigation" {
+				if scene.name == "repository-navigation" || strings.HasPrefix(scene.name, "root-alias-") {
 					kernel = unavailableFileMenuDiscovery{git}
 				}
 				var session *headless.Session

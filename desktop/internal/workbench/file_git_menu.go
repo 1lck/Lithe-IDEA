@@ -40,9 +40,9 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 	// Preserve the original project-checkout rollback scope. The resolved
 	// menu can also reach nested checkouts and paths unavailable to that menu.
 	projectFile := false
-	var editorRoot string
+	var editorRoot, statusRoot string
 	if p.isOwnID(repoID) {
-		statusRoot := p.git.repositoryRoot(p.root)
+		statusRoot = p.git.repositoryRoot(p.root)
 		legacyPath, inside := gitRelativePath(statusRoot, full)
 		projectFile = inside && legacyPath == rel
 		if projectFile && statusRoot != root {
@@ -76,9 +76,12 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 			}
 			if sub.Item(i18n.Shared(lang, "desktop.files.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
 				c.After(func() {
-					source := fileMenuDiffSource{repoID: repoID, session: session, editorRoot: editorRoot}
+					source := fileMenuDiffSource{repoID: repoID, session: session, editorRoot: editorRoot, root: root}
 					if !source.current(p, root) {
 						return
+					}
+					if statusRoot != "" && statusRoot != root {
+						source.statusRoot = statusRoot
 					}
 					a.openWorkingDiff(p, root, change, diffFileChanges(p.changesOf(repoID)), diffOrigin{
 						fileMenu: &source, hideRollback: !projectFile,
