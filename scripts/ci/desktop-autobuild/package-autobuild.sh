@@ -5,7 +5,7 @@
 #
 # AutoBuild builds and publishes without running application tests. It checks the macOS bundle
 # signature before publication; fuller checks belong to Desktop Release. The version is
-# the one in desktop/viva.toml. The packages are built for the AutoBuild update channel
+# the common prerelease identity from the prepare job. The packages are built for the AutoBuild update channel
 # (package-desktop.sh --autobuild), with the build time, commit and feed keys the workflow
 # passes in LITHE_BUILD_TIME, LITHE_BUILD_COMMIT and LITHE_UPDATE_PUBLIC_KEYS. Signing follows
 # the release: a complete certificate configuration signs, none uses an ad hoc macOS signature
@@ -27,11 +27,7 @@ case "$ARCH" in
     *) printf '%s\n' "The architecture must be arm64 or amd64, not $ARCH." >&2; exit 2 ;;
 esac
 
-VERSION="$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$ROOT_DIR/desktop/viva.toml")"
-if [[ -z "$VERSION" ]]; then
-    printf '%s\n' 'desktop/viva.toml has no [app] version.' >&2
-    exit 1
-fi
+VERSION="${LITHE_AUTOBUILD_VERSION:?the prepare job must supply the AutoBuild version}"
 GOOS="$(go env GOOS)"
 
 PACKAGE_CONTRACT="$ROOT_DIR/scripts/ci/common/desktop-packages.mjs"

@@ -21,11 +21,22 @@ native_path() {
     fi
 }
 
+# A version-suffixed go install would bypass the replacement. Refuse that same
+# fallback here; a local fork checkout may be used for development before its merge.
+replacement="$(go -C "$ROOT_DIR/desktop" list -m -f '{{if .Replace}}{{.Replace.Path}}{{end}}' github.com/vivaui/viva)"
+case "$replacement" in
+    github.com/Lithe-IDEA/viva|github.com/Lithe-IDEA/Lithe-viva) ;;
+    /*|./*|../*|?:[\\/]*)
+        if [[ "${CI:-}" == true ]]; then echo 'CI requires a pinned Lithe Viva fork commit.' >&2; exit 1; fi ;;
+    *) echo 'desktop/go.mod must replace Viva with the Lithe Viva fork.' >&2; exit 1 ;;
+esac
 go -C "$ROOT_DIR/desktop" mod download github.com/vivaui/viva
 VIVA_DIR="$(go -C "$ROOT_DIR/desktop" list -m -f '{{.Dir}}' github.com/vivaui/viva)"
 # The version of the source actually built (the fork's pseudo-version, which names the commit) is the
 # tool cache key; a replacement by a local directory has no version.
 VIVA_VERSION="$(go -C "$ROOT_DIR/desktop" list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' github.com/vivaui/viva)"
+
+printf 'Viva CLI source: %s %s\n' "$replacement" "$VIVA_VERSION" >&2
 
 # This versioned host-tool cache is writable build state owned by the worktree; it remains until the
 # worktree or .artifacts/desktop/tools is removed. Viva uses it only while packaging or signing a
