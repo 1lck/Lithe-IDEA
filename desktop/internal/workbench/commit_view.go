@@ -150,13 +150,6 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 					a.setCompactFolders(!compact)
 				})
 			}
-			previewOnClick := a.settings.GitChangesPreviewOnClick
-			if menu.Item(i18n.Shared(lang, "git.previewDiffOnSingleClick")).Checked(previewOnClick).Clicked() {
-				c.After(func() {
-					a.performed("git.commit.previewOnClick", surfaceMenu)
-					a.setCommitPreviewOnClick(!previewOnClick)
-				})
-			}
 		})
 		ui.Spacer(c)
 		if branch := p.git.branch(); branch != "" {
@@ -219,19 +212,14 @@ func (a *App) drawCommitChanges(c ui.C, p *project) ui.Box {
 }
 
 // drawCommitChange declares the row of one change of the project's repository, indent from the
-// left.
-func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent float32, showPath bool) {
+// left, and reports whether the row itself (not its staging checkbox) was single-clicked.
+func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent float32, showPath bool) bool {
 	rowSelected := p.lists.selected == change.Path || p.lists.marked[change.Path]
 	toggled, opened, clicked, mods := a.drawChangeRow(c, change, p.commit.busy, rowSelected, indent, showPath, func(rowC ui.C) func(*ui.MenuItems) {
 		return a.changeMenuItems(rowC, p, change)
 	})
 	if clicked && !toggled {
-		c.After(func() {
-			a.clickChangeRow(p, change, mods)
-			if a.settings.GitChangesPreviewOnClick && mods == 0 {
-				a.openChange(p, change, surfaceButton)
-			}
-		})
+		c.After(func() { a.clickChangeRow(p, change, mods) })
 	}
 	if toggled {
 		c.After(func() { a.stageChange(p, change) })
@@ -239,6 +227,7 @@ func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent
 	if opened {
 		c.After(func() { a.openChange(p, change, surfaceButton) })
 	}
+	return clicked && !toggled
 }
 
 // drawChangeRows declares the rows of a change list in a scroll: the checkbox that stages or

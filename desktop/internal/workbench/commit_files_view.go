@@ -6,6 +6,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -20,19 +21,62 @@ func (a *App) drawCommitFiles(c ui.C, p *project) {
 		return
 	}
 	f.collect(p)
-	ui.List(c.Part("changes"), &f.list, len(f.visible), func(row ui.ListRow) {
+	clickedRow := -1
+	list := ui.List(c.Part("changes"), &f.list, len(f.visible), func(row ui.ListRow) {
 		rowIndex := f.visible[row.Index]
 		r := f.data.rows[rowIndex]
 		if r.kind != commitReferenceNote {
 			row.Element.Height(logItemHeight)
 		}
 		row.Element.Children(func() {
-			a.drawCommitFileRow(row.C, p, rowIndex)
+			if a.drawCommitFileRow(row.C, p, rowIndex) {
+				clickedRow = row.Index
+			}
 		})
 	}).Scrollbars().Grow(1).FillWidth().PadY(4)
+	if clickedRow >= 0 {
+		f.list.Select(clickedRow)
+		c.Canvas().RequestFocus(f.list.RowID(clickedRow))
+	}
+	if f.list.Changed() {
+		if sel := f.list.Selected(); sel >= 0 && sel < len(f.visible) {
+			r := f.data.rows[f.visible[sel]]
+			section := &f.data.sections[r.section]
+			if r.kind == commitFileLeaf && (section.repo == nil || section.repo.Role == core.RepositoryWorkspace) {
+				path := section.changes[r.file].Path
+				p.lists.selected, p.lists.anchor = path, path
+				p.lists.marked = map[string]bool{path: true}
+			}
+		}
+	}
+	submitted := -1
+	if idx, ok := f.list.Submitted(); ok {
+		submitted = idx
+	} else if a.elementShortcut(list, shortcuts.OpenSelected) && f.list.Selected() >= 0 {
+		submitted = f.list.Selected()
+	}
+	if submitted >= 0 && submitted < len(f.visible) {
+		r := f.data.rows[f.visible[submitted]]
+		section := &f.data.sections[r.section]
+		switch r.kind {
+		case commitFileLeaf:
+			if section.repo == nil || section.repo.Role == core.RepositoryWorkspace {
+				a.openChange(p, section.changes[r.file], surfaceShortcut)
+				a.invalidator.Invalidate()
+			}
+		case commitFolder:
+			key := f.data.folderKey(r)
+			if f.closed == nil {
+				f.closed = make(map[commitFolderKey]bool)
+			}
+			f.closed[key] = !f.closed[key]
+			f.visible = nil
+			a.invalidator.Invalidate()
+		}
+	}
 }
 
-func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) {
+func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) bool {
 	f := &p.commit.files
 	r := f.data.rows[rowIndex]
 	section := &f.data.sections[r.section]
@@ -75,7 +119,7 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) {
 	case commitSectionHeader:
 		if section.repo != nil {
 			a.drawRepositoryHeader(c.Key(section.key), p, *section.repo)
-			return
+			return false
 		}
 		title, busy := t.ChangeList, p.commit.busy
 		toggle := func() { a.stageAll(p, surfaceButton) }
@@ -140,12 +184,12 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) {
 			})
 		} else if foldClicked || row.Clicked() {
 			c.After(toggleFold)
+			return true
 		}
 	case commitFileLeaf:
 		change := section.changes[r.file]
 		if section.repo == nil || section.repo.Role == core.RepositoryWorkspace {
-			a.drawCommitChange(c, p, change, leafIndent, !grouped)
-			return
+			return a.drawCommitChange(c, p, change, leafIndent, !grouped)
 		}
 		toggled, _, _, _ := a.drawChangeRow(c, change, p.commit.busy, false, leafIndent, !grouped, func(ui.C) func(*ui.MenuItems) {
 			return func(*ui.MenuItems) {}
@@ -155,4 +199,5 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) {
 			c.After(func() { a.stageNestedChange(p, target, change) })
 		}
 	}
+	return false
 }

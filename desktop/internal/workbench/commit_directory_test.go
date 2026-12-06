@@ -189,44 +189,55 @@ func TestCommitDirectoryTreeAlignmentFolderCheckboxAndRowToggle(t *testing.T) {
 	h.pageHit("service/UserService.java")
 }
 
-func TestCommitSingleClickDiffPreviewOption(t *testing.T) {
+func TestCommitEnterOpensSelectedDiffAndTogglesFolder(t *testing.T) {
 	root := newTestRepository(t)
 	writeTreeFiles(t, root, "src/a.txt", "src/b.txt")
 	h := newHarness(t, &gitKernel{Client: core.NewClient()})
 	p := h.openCommit(root)
+	h.clickNamed(h.shared("git.viewOptions"))
+	h.clickNamed(h.shared("git.groupByDirectory"))
+	awaitDocumentState(t, h, func() bool { _, ok := h.findPageHit("src/a.txt"); return ok })
 
-	// Default off: single click selects without opening Diff.
+	// Single click selects the file without opening Diff.
 	h.clickNamed("src/a.txt")
 	if len(p.diffs.list) != 0 {
-		t.Fatalf("single click with preview-on-click off opened %d diff tabs", len(p.diffs.list))
+		t.Fatalf("single click opened %d diff tabs, want selection only", len(p.diffs.list))
 	}
 
-	// Enable Show Diff Preview on Single Click in View Options.
-	h.clickNamed(h.shared("git.viewOptions"))
-	h.clickNamed(h.shared("git.previewDiffOnSingleClick"))
-	var stored map[string]any
-	if _, err := h.app.store.Load(settingsFile, &stored); err != nil || stored["gitChangesPreviewOnClick"] != true {
-		t.Fatalf("persisted gitChangesPreviewOnClick = %v, error = %v", stored["gitChangesPreviewOnClick"], err)
-	}
-
-	// Unmodified single click opens the diff preview.
-	h.clickNamed("src/a.txt")
-	if len(p.diffs.list) != 1 || p.diffs.list[0].change.Path != "src/a.txt" {
-		t.Fatalf("single click with preview-on-click on opened %+v, want src/a.txt", p.diffs.list)
-	}
-
-	// Multi-select click with Primary modifier does not open a diff tab.
-	key := gfx.KeyControlLeft
-	if primaryModifier() == gfx.ModifierMeta {
-		key = gfx.KeyMetaLeft
-	}
-	if err := h.driver.KeyDown(key, ""); err != nil {
+	// Pressing Enter on the selected file opens its Diff preview directly (always on, no toggle needed).
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = h.driver.KeyUp(key, "") })
-	h.click(center(h.pageHit("src/b.txt").Bounds))
 	h.settleChain()
 	if len(p.diffs.list) != 1 || p.diffs.list[0].change.Path != "src/a.txt" {
-		t.Fatalf("modifier click unexpectedly opened diff for src/b.txt: %+v", p.diffs.list)
+		t.Fatalf("Enter on selected file opened %+v, want src/a.txt", p.diffs.list)
 	}
+
+	// Arrow Down moves selection to the next file and Enter opens its Diff preview.
+	h.clickNamed("src/a.txt")
+	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if p.lists.selected != "src/b.txt" {
+		t.Fatalf("Down arrow selected %q, want src/b.txt", p.lists.selected)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if len(p.diffs.list) != 2 || p.diffs.list[1].change.Path != "src/b.txt" {
+		t.Fatalf("Enter after Down arrow opened %+v, want src/b.txt", p.diffs.list)
+	}
+
+	// Clicking a folder row collapses it, and pressing Enter expands it back.
+	h.clickNamed("src")
+	if _, ok := h.findPageHit("src/a.txt"); ok {
+		t.Fatal("clicking folder src did not collapse it")
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.pageHit("src/a.txt")
 }

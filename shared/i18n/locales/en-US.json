@@ -2981,7 +2981,6 @@
     "git.patch.targetCommit": "Target commit (after)",
     "git.patch.twoCommits": "Select exactly two commits to export a patch",
     "git.popStash": "Pop stash",
-    "git.previewDiffOnSingleClick": "Show Diff Preview on Single Click",
     "git.previewFirstChange": "Preview first change",
     "git.pull": "Pull",
     "git.pullChanges": "Pull Changes",

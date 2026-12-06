@@ -77,13 +77,6 @@ func (a *App) setCommitDirectoryView(grouped bool) {
 	a.saveSettings()
 }
 
-func (a *App) setCommitPreviewOnClick(preview bool) {
-	for _, tab := range a.openTabs() {
-		tab.settings.GitChangesPreviewOnClick = preview
-	}
-	a.saveSettings()
-}
-
 func (f *commitFiles) hasFolders() bool {
 	if f.data == nil || !f.data.grouped || f.cancel != nil {
 		return false
