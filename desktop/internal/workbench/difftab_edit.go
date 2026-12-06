@@ -248,7 +248,7 @@ func documentUndoChord(d *document, event gfx.KeyEvent) bool {
 func (a *App) reloadDiffsOfPath(p *project, path string) {
 	for _, t := range p.diffs.list {
 		if t.saved == nil && t.documentPath(p) == path {
-			a.loadDiffAs(p, t, core.GitQueryDiffRefresh)
+			a.loadDiffAs(p, t, core.GitQueryDiffRefresh, false)
 		}
 	}
 }

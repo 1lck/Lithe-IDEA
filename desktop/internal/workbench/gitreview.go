@@ -336,10 +336,12 @@ func (a *App) runRollback(p *project) {
 				p.lists.discardSelection(changes)
 			}
 			a.checkoutWritten(p, root)
-			a.reloadDiffs(p, root)
 			if err != nil {
+				a.reloadDiffs(p, root)
 				a.reviewFailed("git_rollback", err)
+				return
 			}
+			a.reloadDiffs(p, root, changes...)
 		}
 	})
 }

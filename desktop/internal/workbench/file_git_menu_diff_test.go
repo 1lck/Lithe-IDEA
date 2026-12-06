@@ -105,6 +105,42 @@ func fileMenuDiffReady(h *harness, p *project, path string) *diffTab {
 	return d
 }
 
+// fileMenuDiffOpenFromCommit waits for the actual Commit row and its navigation
+// snapshot so a double-click cannot land on the previous Diff or an ungrouped row.
+func fileMenuDiffOpenFromCommit(h *harness, p *project, path string) *diffTab {
+	h.t.Helper()
+	if !h.app.chrome.isOpen(catalogIndex[itemCommit]) {
+		h.click(center(h.button(itemCommit)))
+	}
+	if !h.app.settings.GitChangesFolderView {
+		h.clickShared("git.viewOptions")
+		h.clickShared("git.groupByDirectory")
+	}
+	// Publishing status queues repository discovery, which can invalidate the
+	// Commit grouping again. Finish that refresh before taking the row's hit.
+	h.settleChain()
+	var row gfx.Hit
+	h.await("the painted unstaged file row with Commit navigation", func() bool {
+		change, ok := p.git.changeAt(path)
+		if !ok || change.Staged || !change.Worktree || len(p.commitDiffFiles(change)) == 0 {
+			return false
+		}
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Label == path && hit.Role != gfx.RoleTab && !hit.IsLabel && !hit.ID.IsZero() && !h.treeRowOwned(hit.ID) {
+				row = hit
+				return true
+			}
+		}
+		return false
+	})
+	at := center(row.Bounds)
+	if err := h.driver.DoubleClick(at.X, at.Y); err != nil {
+		h.t.Fatal(err)
+	}
+	h.settle()
+	return fileMenuDiffReady(h, p, path)
+}
+
 func TestFileGitMenuDiffRollbackReuse(t *testing.T) {
 	h := newHarness(t, &gitKernel{Client: core.NewClient()})
 	checkFileMenuDiffRollbackReuse(t, h, func(string) {})
@@ -117,31 +153,7 @@ func checkFileMenuDiffRollbackReuse(t *testing.T, h *harness, capture func(strin
 	fileMenuDiffLink(t, "src", filepath.Join(root, "via"))
 	p := h.openTree(t, root)
 	h.openTreeFileTab(p, filepath.Join(root, "via", "f.txt"))
-	h.click(center(h.button(itemCommit)))
-	h.clickShared("git.viewOptions")
-	h.clickShared("git.groupByDirectory")
-	commitOpen := func() *diffTab {
-		t.Helper()
-		if !h.app.chrome.isOpen(catalogIndex[itemCommit]) {
-			h.click(center(h.button(itemCommit)))
-		}
-		var row gfx.Hit
-		h.await("the unstaged file row in Commit", func() bool {
-			change, ok := p.git.changeAt(path)
-			if !ok || change.Staged || !change.Worktree {
-				return false
-			}
-			var shown bool
-			row, shown = h.findPageHit(path)
-			return shown
-		})
-		at := center(row.Bounds)
-		if err := h.driver.DoubleClick(at.X, at.Y); err != nil {
-			t.Fatal(err)
-		}
-		return fileMenuDiffReady(h, p, path)
-	}
-	d := commitOpen()
+	d := fileMenuDiffOpenFromCommit(h, p, path)
 	order := slices.Clone(d.treeOrder)
 	files := slices.Clone(d.files)
 	if len(order) < 2 || d.plan == nil || len(d.plan.Blocks) != 1 || d.root != root {
@@ -188,7 +200,7 @@ func checkFileMenuDiffRollbackReuse(t *testing.T, h *harness, capture func(strin
 	gitRun(t, root, "reset", "HEAD", "--", path)
 	h.app.reloadGit(p)
 	h.settle()
-	if restored := commitOpen(); restored != restricted || !slices.Equal(restored.treeOrder, order) {
+	if restored := fileMenuDiffOpenFromCommit(h, p, path); restored != restricted || !slices.Equal(restored.treeOrder, order) {
 		t.Fatalf("Commit did not reclaim the same Diff with its navigation: id %d, order %v", restored.id, restored.treeOrder)
 	}
 	h.clickNamed(rollback)
@@ -796,35 +808,6 @@ func checkFileMenuDiffRootAliasReuseAndReload(t *testing.T, h *harness, order st
 		t.Fatalf("expected the status root link and no discovery/worktree facts: root %q, discovered %v, worktrees %v",
 			statusRoot, p.nested.discovered, p.worktrees.list)
 	}
-	commitOpen := func() *diffTab {
-		t.Helper()
-		if !h.app.chrome.isOpen(catalogIndex[itemCommit]) {
-			h.click(center(h.button(itemCommit)))
-		}
-		if !h.app.settings.GitChangesFolderView {
-			h.clickShared("git.viewOptions")
-			h.clickShared("git.groupByDirectory")
-		}
-		var row gfx.Hit
-		h.await("the painted Commit file row", func() bool {
-			if len(p.commitDiffFiles(changeAt(t, p.git.status.Changes, file))) != 2 {
-				return false
-			}
-			for _, hit := range h.driver.Snapshot().Hits {
-				if hit.Label == file && hit.Role != gfx.RoleTab && !hit.IsLabel && !hit.ID.IsZero() && !h.treeRowOwned(hit.ID) {
-					row = hit
-					return true
-				}
-			}
-			return false
-		})
-		at := center(row.Bounds)
-		if err := h.driver.DoubleClick(at.X, at.Y); err != nil {
-			t.Fatal(err)
-		}
-		h.settle()
-		return fileMenuDiffReady(h, p, file)
-	}
 	showTree := func() {
 		t.Helper()
 		if !h.app.chrome.isOpen(catalogIndex[itemProject]) {
@@ -845,14 +828,14 @@ func checkFileMenuDiffRootAliasReuseAndReload(t *testing.T, h *harness, order st
 	var first, d *diffTab
 	switch order {
 	case "commit-first":
-		first = commitOpen()
+		first = fileMenuDiffOpenFromCommit(h, p, file)
 		if first.target().Root != alias || !slices.Equal(first.treeOrder, []string{file, other}) {
 			t.Fatalf("Commit fixture target %+v, order %v", first.target(), first.treeOrder)
 		}
 		d = menuOpen()
 	case "menu-first":
 		first = menuOpen()
-		d = commitOpen()
+		d = fileMenuDiffOpenFromCommit(h, p, file)
 		if !slices.Equal(d.treeOrder, []string{file, other}) {
 			t.Errorf("Commit did not restore its order: %v", d.treeOrder)
 		}
@@ -924,6 +907,9 @@ func checkFileMenuDiffRootAliasReuseAndReload(t *testing.T, h *harness, order st
 		t.Error("whole-file rollback did not refresh the original Diff to the restored contents")
 	}
 	capture("after-rollback")
+	if h.shows("Git diff metadata is incomplete") {
+		t.Error("the restored file showed a block-plan failure in the Git console")
+	}
 }
 
 func TestFileGitMenuDiffRootAliasKeepsDraft(t *testing.T) {

@@ -549,12 +549,12 @@ func (p *project) live(t *diffTab, gen int) bool {
 // change, for a comparison's file and for a file the plan has no section for. A stash's or a
 // shelf's file was read with it, so it shows at once.
 func (a *App) loadDiff(p *project, t *diffTab) {
-	a.loadDiffAs(p, t, "")
+	a.loadDiffAs(p, t, "", false)
 }
 
 // loadDiffAs is loadDiff with the console query category its reads are recorded under, one of
 // core's GitQuery categories, or empty for the diff reads Core recognizes by their commands.
-func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory) {
+func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory, restored bool) {
 	kernel, ok := a.reviewKernel()
 	if !ok {
 		return
@@ -587,16 +587,16 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory)
 		)
 		clean := false
 		if commit == "" && !untracked && !ignore {
-			var got core.DiffBlockPlan
-			if got, err = kernel.PlanDiffBlocks(ctx, target); err == nil {
-				plan = &got
-				if got.Worktree != nil && len(got.Worktree.Files) > 0 {
-					file = &got.Worktree.Files[0]
-				}
-			} else if category == core.GitQueryReload && !target.Staged && target.OriginalPath == "" {
-				clean = a.confirmCleanWorkingDiff(ctx, kernel, target, err)
-				if clean {
-					err = nil
+			if restored && !target.Staged && target.OriginalPath == "" && !strings.HasPrefix(change.Status, "A") {
+				clean = a.restoredDiffIsEmpty(ctx, kernel, target)
+			}
+			if !clean {
+				var got core.DiffBlockPlan
+				if got, err = kernel.PlanDiffBlocks(ctx, target); err == nil {
+					plan = &got
+					if got.Worktree != nil && len(got.Worktree.Files) > 0 {
+						file = &got.Worktree.Files[0]
+					}
 				}
 			}
 		}
@@ -634,27 +634,16 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory)
 	})
 }
 
-// confirmCleanWorkingDiff checks an invalid block snapshot after a write. Git's
-// temporary-index diff can return a bare metadata separator for a restored file.
-// Only Core's successful empty HEAD comparison can clear that failed snapshot.
-func (a *App) confirmCleanWorkingDiff(ctx context.Context, kernel gitReviewKernel, target core.DiffBlockTarget, planErr error) bool {
-	var invalid *core.Error
-	if !errors.As(planErr, &invalid) || invalid.Code != core.CodeInvalidRequest {
-		return false
-	}
+// restoredDiffIsEmpty verifies the working copy after whole-file rollback. A clean
+// file needs no blocks, and Git's temporary-index diff can emit a bare metadata
+// separator for that file. Core's ordinary HEAD comparison handles the empty result.
+func (a *App) restoredDiffIsEmpty(ctx context.Context, kernel gitReviewKernel, target core.DiffBlockTarget) bool {
 	files, err := kernel.GitDiff(ctx, core.GitDiffRequest{Root: target.Root, Path: target.Path, Reference: "HEAD"})
-	if err != nil {
-		// log-exempt: 用户取消：项目关闭会取消这次复读。
-		if !errors.Is(err, context.Canceled) {
-			a.backgroundFailedIn(ctx, "git_diff", err)
-		}
-		return false
+	// log-exempt: 用户取消：项目关闭会取消这次复读。
+	if err != nil && !errors.Is(err, context.Canceled) {
+		a.backgroundFailedIn(ctx, "git_diff", err)
 	}
-	if len(files) != 0 {
-		return false
-	}
-	a.backgroundFailedIn(ctx, "git_diff", planErr)
-	return true
+	return err == nil && len(files) == 0
 }
 
 // loadDiffGrammar finds the grammar of the tab's file away from the window thread, once for a
@@ -696,12 +685,19 @@ func (a *App) readDiff(t *diffTab, file *core.GitDiffFile, plan *core.DiffBlockP
 
 // reloadDiffs reads again every tab that shows a change of the working tree or the index of the
 // checkout at root, a comparison with the working tree among them, after something wrote to it.
-// The console records these reads with the reloads that follow operations.
-func (a *App) reloadDiffs(p *project, root string) {
+// The restored changes, if supplied, are the paths from a successful whole-file rollback.
+func (a *App) reloadDiffs(p *project, root string, restored ...core.GitChange) {
+	var restoredPaths map[string]bool
+	if len(restored) > 0 {
+		restoredPaths = make(map[string]bool, len(restored))
+		for _, change := range restored {
+			restoredPaths[change.Path] = true
+		}
+	}
 	for _, t := range p.diffs.list {
 		if (t.root == root || t.checkout.aliases(p, root, t.root)) &&
 			(t.commit == "" || t.compare != nil && t.compare.target == nil) {
-			a.loadDiffAs(p, t, core.GitQueryReload)
+			a.loadDiffAs(p, t, core.GitQueryReload, restoredPaths[t.change.Path])
 		}
 	}
 }
