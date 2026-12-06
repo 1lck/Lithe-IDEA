@@ -634,16 +634,22 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 	})
 }
 
-// restoredDiffIsEmpty verifies the working copy after whole-file rollback. A clean
-// file needs no blocks, and Git's temporary-index diff can emit a bare metadata
-// separator for that file. Core's ordinary HEAD comparison handles the empty result.
+// restoredDiffIsEmpty verifies both comparisons before skipping the block plan,
+// since Git's temporary-index diff can emit a bare metadata separator for a clean
+// file. Read HEAD to index first, so an index-only write between the reads is
+// visible in the later index-to-worktree comparison.
 func (a *App) restoredDiffIsEmpty(ctx context.Context, kernel gitReviewKernel, target core.DiffBlockTarget) bool {
-	files, err := kernel.GitDiff(ctx, core.GitDiffRequest{Root: target.Root, Path: target.Path, Reference: "HEAD"})
-	// log-exempt: 用户取消：项目关闭会取消这次复读。
-	if err != nil && !errors.Is(err, context.Canceled) {
-		a.backgroundFailedIn(ctx, "git_diff", err)
+	for _, staged := range []bool{true, false} {
+		files, err := kernel.GitDiff(ctx, core.GitDiffRequest{Root: target.Root, Path: target.Path, Staged: staged})
+		// log-exempt: 用户取消：项目关闭会取消这次复读。
+		if err != nil && !errors.Is(err, context.Canceled) {
+			a.backgroundFailedIn(ctx, "git_diff", err)
+		}
+		if err != nil || len(files) != 0 {
+			return false
+		}
 	}
-	return err == nil && len(files) == 0
+	return true
 }
 
 // loadDiffGrammar finds the grammar of the tab's file away from the window thread, once for a

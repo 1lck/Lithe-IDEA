@@ -26,6 +26,7 @@
 - 原有自身仓库入口按项目别名打开过编辑器时，Diff 返回与可写侧共用该文档。绑定只指向当前文件和仍打开的真实标签。在同一受信任项目和会话内通过原路径重新打开文件时，仍显示该文件的 Diff 会接回新文档并刷新可写侧。已存在的脏缓冲区优先保留。文件切换会重新查找，关闭且尚未重开时按当前文件正常打开。通用别名、被 Git 跟踪的末级文件链接注解正文和已暂存重命名回滚分别见 [#2748](https://github.com/1lck/Lithe-IDEA/issues/2748)、[#2749](https://github.com/1lck/Lithe-IDEA/issues/2749) 和 [#2750](https://github.com/1lck/Lithe-IDEA/issues/2750)。
 
 - 工作区 Diff 按 Core 在当前受信任项目和会话确认的两种根路径拼法复用和刷新。保留这个对应关系，Commit 接手文件导航后仍可使用它。匹配继续检查 Git 相对文件路径与比较来源。打开文件、输入和保存照编辑文档的路径执行，Git 读写照当前入口选定的仓库根执行。整文件回滚成功后先用 Core 对 HEAD 的比较确认恢复的工作副本。没有差异时直接显示空态，有差异时继续加载现有分块计划。
+- 普通未暂存文件整文件回滚成功后，空态要求 Core 先比较 HEAD 与索引，再比较索引与工作副本，两次都成功且无差异。临时索引的空分块读取可能只返回元数据分隔符，所以已确认干净的文件直接显示空态。两次读取之间只改索引时，第二次比较仍能看到索引和工作副本的差异。任一比较有差异或读取失败时继续原有分块读取与错误反馈，部分回滚也走原有重读。
 - 文件菜单绑定记录编辑器 ID、路径和会话。树移动完成后，旧 Diff 先脱离被移动的编辑器，再用原 Git 路径重读。这样旧标签的输入、保存和打开文件动作都用旧文件。两个入口重选同一个 Diff 时，正在编辑的脏缓冲区随标签保留。
 
 例如，Git 日志显示 A 时，右键 `A/linked-B/B.txt` 仍会显示 B 的独有分支，并对 B 的 `B.txt` 暂存。若父目录链接指向未发现的工作区外仓库，文件菜单没有 Git 操作。
@@ -50,6 +51,7 @@
 - `./scripts/desktop/desktop-go.sh test -count=1 -run '^TestFileGitMenuDiff' ./internal/workbench` 核对复用、回滚、按仓导航、别名分屏返回与磁盘文件内容。定向测试在修前复现回滚按钮丢失、切换列表缺失，以及返回后多一份编辑文档。 同一 Diff 留在原文件的夹具覆盖关闭时保存、同路径重开、返回、两侧输入、撤销、重做和实际读盘，并检查打开别名编辑器时已有规范路径的脏缓冲区仍由 Diff 持有。
 - `LITHE_FILE_MENU_DIFF_VISUAL_OUT=<目录> ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' -run '^TestVisualFileGitMenuDiffReview$' ./internal/workbench` 用同一夹具输出浅色英文和深色中文的对照图。
 - 实际仓库根链接夹具覆盖树改名后的草稿、输入、保存和磁盘字节。按两种入口顺序复用，再保持原页完成整文件回滚和刷新。额外夹具检查独立仓库、linked worktree、索引、信任和会话边界。
+- 回滚复验在真实恢复后只改索引或只改工作副本，也在两次比较之间写入索引。原标签显示读取结果并保留磁盘和索引各自的内容。另对照正常的未暂存和纯暂存回滚、比较读取失败及第二个恢复步骤失败。
 - `./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh`
 - `./scripts/agent-notes/verify-agent-notes.sh`
 
@@ -62,4 +64,5 @@
 - `desktop/internal/workbench/difftab.go`
 - `desktop/internal/workbench/file_git_menu_test.go`
 - `desktop/internal/workbench/file_git_menu_diff_test.go`
+- `desktop/internal/workbench/file_git_menu_rollback_diff_test.go`
 - `shared/platform-feature-matrix/features/git-explorer-context-actions.json`
