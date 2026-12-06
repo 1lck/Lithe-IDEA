@@ -77,6 +77,62 @@ func (a *App) setCommitDirectoryView(grouped bool) {
 	a.saveSettings()
 }
 
+func (f *commitFiles) hasFolders() bool {
+	if f.data == nil || !f.data.grouped || f.cancel != nil {
+		return false
+	}
+	for _, r := range f.data.rows {
+		if r.kind == commitFolder {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *commitFiles) expandAll(p *project) {
+	if f.data == nil {
+		return
+	}
+	clear(f.closed)
+	p.nested.listFolded = false
+	clear(p.nested.folded)
+	f.visible = nil
+}
+
+func (f *commitFiles) collapseAll() {
+	if f.data == nil || !f.data.grouped {
+		return
+	}
+	if f.closed == nil {
+		f.closed = make(map[commitFolderKey]bool)
+	}
+	for _, r := range f.data.rows {
+		if r.kind == commitFolder {
+			f.closed[f.data.folderKey(r)] = true
+		}
+	}
+	f.visible = nil
+}
+
+// folderChanges collects every file change nested under the folder row at rowIndex.
+func (d *commitFileData) folderChanges(rowIndex int) []core.GitChange {
+	if rowIndex < 0 || rowIndex >= len(d.rows) {
+		return nil
+	}
+	folder := d.rows[rowIndex]
+	if folder.kind != commitFolder {
+		return nil
+	}
+	section := d.sections[folder.section]
+	var changes []core.GitChange
+	for i := rowIndex + 1; i < folder.end && i < len(d.rows); i++ {
+		if r := d.rows[i]; r.kind == commitFileLeaf {
+			changes = append(changes, section.changes[r.file])
+		}
+	}
+	return changes
+}
+
 func (p *project) commitFileSections() []commitFileSection {
 	switch {
 	case p.lists.inUse():

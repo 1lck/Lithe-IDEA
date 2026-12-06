@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
@@ -33,6 +34,7 @@ type diffMatch struct {
 // diffFind is the find bar of a Diff tab.
 type diffFind struct {
 	open  bool
+	focus bool
 	field ui.Field
 	// query and snapshots are what the matches were asked for: the typed text and the text of
 	// each searched editor, in the order of views; computed says they were asked for.
@@ -181,6 +183,19 @@ func (a *App) stepDiffFind(t *diffTab, by int) {
 	a.selectDiffMatch(t)
 }
 
+// openDiffFind opens the find bar of tab t and focuses its query field with the current query
+// selected, matching the regular editor find bar's behavior.
+func (a *App) openDiffFind(t *diffTab, surface actionSurface) {
+	if t == nil || t.file == nil {
+		return
+	}
+	t.find.field.Select(0, utf8.RuneCountInString(t.find.field.Text()))
+	t.find.open = true
+	t.find.focus = true
+	a.performed("diff.find.open", surface)
+	a.invalidator.Invalidate()
+}
+
 // closeDiffFind closes the bar and forgets its matches, giving up a search under way.
 func (t *diffTab) closeDiffFind() {
 	t.find.stopDiffFind()
@@ -194,9 +209,29 @@ func (a *App) diffFindBar(c ui.C, p *project, t *diffTab) {
 	n := len(t.find.matches)
 	lang := a.language()
 	ui.Row(c).FillWidth().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-		if ui.TextField(c, &t.find.field, i18n.Shared(lang, "desktop.diffFind.field"), i18n.Shared(lang, "desktop.diffFind.field")).Grow(1).FillWidth().AutoFocus().Submitted() {
-			c.After(func() { a.stepDiffFind(t, 1) })
+		queryID := ui.ID(c.Part("diff-find-query"))
+		if t.find.focus {
+			c.Canvas().RequestFocus(queryID)
+			t.find.focus = false
 		}
+		ui.TextField(c, &t.find.field, i18n.Shared(lang, "desktop.diffFind.field"), i18n.Shared(lang, "desktop.diffFind.field"), ui.WithID(queryID)).Grow(1).FillWidth().OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Release {
+				return gfx.EventResult{}
+			}
+			if event.Key == gfx.KeyEscape {
+				t.closeDiffFind()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			if event.Key == gfx.KeyEnter {
+				by := 1
+				if event.Modifiers&gfx.ModifierShift != 0 {
+					by = -1
+				}
+				a.stepDiffFind(t, by)
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			return gfx.EventResult{}
+		})
 		count := "0/0"
 		switch {
 		case t.find.pending:
@@ -235,6 +270,6 @@ func (a *App) diffFindChord(t *diffTab, event gfx.KeyEvent) bool {
 	if event.Modifiers&^gfx.ModifierShift != modifier || strings.ToLower(event.Text) != "f" {
 		return false
 	}
-	t.find.open = true
+	a.openDiffFind(t, surfaceShortcut)
 	return true
 }
