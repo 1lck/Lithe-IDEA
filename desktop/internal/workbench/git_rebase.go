@@ -54,6 +54,8 @@ type rebaseState struct {
 	list       ui.ListState
 	// session is the last rebase session the repository holds, nil when there is none.
 	session *core.RebaseSession
+	// sessionGen counts session loads and writes; an older load answer is dropped.
+	sessionGen int
 	// root is the repository the dialog and the session act in: the one the log walked when the
 	// rebase began, empty for the project's own repository.
 	root string
@@ -95,7 +97,7 @@ func (a *App) beginRebaseFromHere(p *project, root, base, subject string) {
 	r := &p.rebase
 	r.gen++
 	gen := r.gen
-	*r = rebaseState{open: true, gen: gen, busy: true, base: base, subject: subject, session: r.session, root: root}
+	*r = rebaseState{open: true, gen: gen, busy: true, base: base, subject: subject, session: r.session, sessionGen: r.sessionGen, root: root}
 	kernel := a.kernel.(rebaseKernel)
 	a.performed("git.rebase.fromHere", surfaceContextMenu)
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
@@ -157,6 +159,7 @@ func (a *App) startRebase(p *project) {
 	}
 	preview := r.preview
 	r.busy = true
+	r.sessionGen++
 	a.performed("git.rebase.start", surfaceButton)
 	root := p.rebaseRoot()
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
@@ -170,6 +173,7 @@ func (a *App) startRebase(p *project) {
 				return
 			}
 			r.open = false
+			r.sessionGen++
 			r.session = session
 			a.afterRebaseWrite(p)
 		}
@@ -195,6 +199,7 @@ func (a *App) controlRebaseWith(p *project, action, message string) {
 		expectedHead = *session.Head
 	}
 	r.busy = true
+	r.sessionGen++
 	a.performed("git.rebase."+action, surfaceButton)
 	root := p.rebaseRoot()
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
@@ -208,6 +213,7 @@ func (a *App) controlRebaseWith(p *project, action, message string) {
 				a.loadRebaseSession(p)
 				return
 			}
+			r.sessionGen++
 			r.session = next
 			a.afterRebaseWrite(p)
 		}
@@ -221,13 +227,20 @@ func (a *App) loadRebaseSession(p *project) {
 	if !ok || !p.git.isRepository() {
 		return
 	}
+	p.rebase.sessionGen++
+	gen := p.rebase.sessionGen
 	root := p.rebaseRoot()
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		session, err := kernel.GitRebaseSession(ctx, root)
 		return func(a *App) {
-			if err == nil {
-				p.rebase.session = session
+			if p.rebase.sessionGen != gen {
+				return
 			}
+			if err != nil {
+				a.operationFailed("git_rebase_session", err)
+				return
+			}
+			p.rebase.session = session
 		}
 	})
 }
@@ -307,12 +320,16 @@ func (a *App) confirmRebaseMessage(p *project) {
 		r.editMode = rebaseEditNone
 	case rebaseEditAmend:
 		r.editMode = rebaseEditNone
+		r.open = false
 		a.controlRebaseWith(p, "continue", msg)
 	}
 }
 
 // cancelRebaseMessage closes the message editor without changing the plan or the session.
 func (a *App) cancelRebaseMessage(p *project) {
+	if p.rebase.editMode == rebaseEditAmend {
+		p.rebase.open = false
+	}
 	p.rebase.editMode = rebaseEditNone
 }
 
@@ -323,6 +340,7 @@ func (a *App) openRebaseAmend(p *project) {
 	if r.session == nil || r.session.CurrentMessage == nil {
 		return
 	}
+	r.open = true
 	r.editMode = rebaseEditAmend
 	r.message.SetText(*r.session.CurrentMessage)
 }

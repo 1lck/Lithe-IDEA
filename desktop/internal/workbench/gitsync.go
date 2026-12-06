@@ -113,6 +113,12 @@ func (a *App) postSyncProgress(p *project, relay *syncProgressRelay, progress co
 	})
 }
 
+// fetchReady reports whether the fetch dialog has loaded repository defaults and, when targeting
+// one remote, holds a non-blank remote name.
+func (s *syncState) fetchReady() bool {
+	return !s.settingsLoading && (!s.onlyRemote || strings.TrimSpace(s.remote.Text()) != "")
+}
+
 // fetchOptions are the options the fetch dialog describes.
 func (s *syncState) fetchOptions() core.GitFetchOptions {
 	options := core.DefaultGitFetchOptions()

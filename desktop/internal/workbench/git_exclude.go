@@ -81,7 +81,7 @@ func (a *App) excludeFailureReason(err error) string {
 // false when the file already has that line.
 func infoExcludeAddition(existing []byte, pattern string) (addition string, ok bool) {
 	for _, line := range strings.Split(string(existing), "\n") {
-		if line == pattern {
+		if strings.TrimSuffix(line, "\r") == pattern {
 			return "", false
 		}
 	}
