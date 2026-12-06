@@ -32,6 +32,7 @@ case "$1" in
         ;;
     list)
         case "$4" in
+            *.Replace.Path*) printf '%s\\n' "\${FIXTURE_REPLACEMENT-github.com/Lithe-IDEA/viva}" ;;
             *.Dir*) printf '%s\\n' "$FIXTURE_ROOT/viva-src" ;;
             *) printf 'v0.0.0-fixture\\n' ;;
         esac
@@ -227,22 +228,33 @@ test('macOS ad hoc packaging uses Viva signing rather than skipping the resource
   });
 });
 
+test('release tooling refuses a missing or unrelated Viva replacement', { timeout: 30000 }, async () => {
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ failed }) => {
+    for (const replacement of ['', 'example.invalid/another-viva']) {
+      assert.match(await failed('bash', ['scripts/desktop/build-viva-tool.sh'], { FIXTURE_REPLACEMENT: replacement }), /Lithe Viva fork/);
+    }
+  });
+});
+
 const fixtureKey = 'MCowBQYDK2VwAyEAfixturefixturefixturefixturefixt=';
 
 test('an AutoBuild package records its channel, time, commit and feed keys, then removes the file', { timeout: 90000 }, async () => {
   await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, run }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--autobuild', '--no-sign'], {
+      LITHE_AUTOBUILD_VERSION: '0.0.1-autobuild.20261116100000',
       LITHE_BUILD_TIME: '2026-11-16T10:00:00Z',
       LITHE_BUILD_COMMIT: '0123456789abcdef0123456789abcdef01234567',
       LITHE_UPDATE_PUBLIC_KEYS: ` ${fixtureKey},\n${fixtureKey} `,
     });
     const info = await readFile(path.join(root, 'package-info.go'), 'utf8');
     assert.match(info, /^\/\/ Code generated .* DO NOT EDIT\.\n\n\/\/go:build lithe_package_info\n\npackage buildinfo\n/);
+    const args = (await readFile(path.join(root, 'viva-args.txt'), 'utf8')).trim().split('\n');
+    assert.equal(args[args.indexOf('--app-version') + 1], '0.0.1-autobuild.20261116100000');
+    assert.ok(info.includes('PackageVersion = "0.0.1-autobuild.20261116100000"'));
     assert.match(info, /\tChannel = "autobuild"\n/);
     assert.match(info, /\tBuildTime = "2026-11-16T10:00:00Z"\n/);
     assert.match(info, /\tCommit = "0123456789abcdef0123456789abcdef01234567"\n/);
     assert.ok(info.includes(`\tUpdatePublicKeys = "${fixtureKey},${fixtureKey}"\n`), info);
-    const args = (await readFile(path.join(root, 'viva-args.txt'), 'utf8')).trim().split('\n');
     const tags = args[args.indexOf('-tags') + 1].split(',');
     assert.ok(tags.includes('lithe_package_info'), tags.join(','));
     assert.equal(tags.includes('lithe_stable'), false);
