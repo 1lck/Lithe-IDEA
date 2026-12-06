@@ -636,6 +636,9 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 		a.startDocumentSync(p, d)
 		a.scheduleEditorActions(p, d)
 		a.scheduleColorDecorations(p, d, 0)
+		if a.plugins != nil && a.plugins.HasSemanticTokensProvider(p.root, d.path, d.languageID) {
+			a.scheduleSemanticTokens(p, d, 0)
+		}
 	}
 	a.enforceTabLimit(p, d)
 	if !virtual {
@@ -1069,6 +1072,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
+			d.folds.reset(a)
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1085,6 +1089,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if !a.reduceTerminals(p, p.terms.bench, core.CloseEditor(group, member, emptyPolicy(group), core.SelectAdjacent)) {
 		return
 	}
+	d.folds.reset(a)
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)

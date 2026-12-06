@@ -97,3 +97,27 @@ func TestProviderSemanticHighlightDropsInFlightResult(t *testing.T) {
 		})
 	}
 }
+
+func TestSemanticTokensAfterDiscoveryWithoutServer(t *testing.T) {
+	f, k := newRegisteredProviderFixture(t, json.RawMessage(semanticTokenProviderRegistration))
+	exerciseStandaloneTokens(t, f, k)
+}
+
+func exerciseStandaloneTokens(t *testing.T, f *semanticFixture, k *completionProviderKernel) {
+	t.Helper()
+	prep := beginCompletionLanguageDiscovery(f)
+	f.h.app.requestSemanticTokens(f.p, f.d)
+	f.h.app.finishPluginServerPreparation(prep, f.d.languageID, "", "", nil, nil)
+	call := awaitValueWithin(t, f.h, 3*time.Second, k.requests, "initial provider tokens")
+	checkProviderSnapshot(t, f, call, "one\n", false)
+	k.replyValue(call, json.RawMessage(`{"data":[0,0,3,0,0]}`))
+	awaitStateWithin(t, f.h, 3*time.Second, "initial provider colors", func() bool { return providerClassAt(f.d, 0) })
+	f.d.view.SetSelection(0, 3)
+	if err := f.h.driver.Type("changed"); err != nil {
+		t.Fatal(err)
+	}
+	call = awaitValueWithin(t, f.h, 3*time.Second, k.requests, "tokens after edit")
+	checkProviderSnapshot(t, f, call, "changed\n", true)
+	k.replyValue(call, json.RawMessage(`{"data":[0,1,3,0,0]}`))
+	awaitStateWithin(t, f.h, 3*time.Second, "new provider colors", func() bool { return providerClassAt(f.d, 1) })
+}

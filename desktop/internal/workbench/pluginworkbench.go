@@ -51,6 +51,28 @@ func (w pluginWorkbench) EditorColorDecorationsChanged(root string) {
 	})
 }
 
+// EditorLanguageProvidersChanged invalidates only documents selected by the new or withdrawn registration.
+func (w pluginWorkbench) EditorLanguageProvidersChanged(root string, matches func(string, string) bool, folds, tokens bool) {
+	w.app.post(func(a *App) {
+		p, err := a.projectAt(root)
+		if err != nil {
+			return
+		}
+		for _, d := range p.docs.list {
+			if d.virtual || !matches(d.languageID, filepath.Base(d.path)) {
+				continue
+			}
+			if folds && d.folds.source != foldServer {
+				d.folds.reset(a)
+			}
+			if _, offered := a.editorServer(d, featureSemanticTokens); tokens && !offered {
+				a.requestSemanticTokens(p, d)
+			}
+		}
+		a.invalidator.Invalidate()
+	})
+}
+
 // defaultRecentProjectCapacity is Core's unpinned retention default, the value
 // recentProjects.list reports as defaultCapacity and setCapacity restores.
 const defaultRecentProjectCapacity = 20
