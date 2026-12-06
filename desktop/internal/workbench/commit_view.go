@@ -117,6 +117,19 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 		if a.gitIconButton(c, i18n.Shared(lang, "git.previewFirstChange"), icons.Eye, false, !review || first == nil) {
 			c.After(func() { a.openChange(p, *first, surfaceButton) })
 		}
+		foldable := cs.files.hasFolders()
+		if a.gitIconButton(c, i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable) {
+			c.After(func() {
+				a.performed("git.commit.expandAll", surfaceButton)
+				cs.files.expandAll(p)
+			})
+		}
+		if a.gitIconButton(c, i18n.Shared(lang, "files.collapseAll"), icons.ChevronsDownUp, false, !foldable) {
+			c.After(func() {
+				a.performed("git.commit.collapseAll", surfaceButton)
+				cs.files.collapseAll()
+			})
+		}
 		button, clicked := a.gitToolButton(c, i18n.Shared(lang, "git.viewOptions"), icons.Ellipsis, a.commitView.viewOptionsOpen, false)
 		if clicked {
 			a.commitView.viewOptionsOpen = !a.commitView.viewOptionsOpen
@@ -135,6 +148,13 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 				c.After(func() {
 					a.performed("workspace.tree.compactFolders", surfaceMenu)
 					a.setCompactFolders(!compact)
+				})
+			}
+			previewOnClick := a.settings.GitChangesPreviewOnClick
+			if menu.Item(i18n.Shared(lang, "git.previewDiffOnSingleClick")).Checked(previewOnClick).Clicked() {
+				c.After(func() {
+					a.performed("git.commit.previewOnClick", surfaceMenu)
+					a.setCommitPreviewOnClick(!previewOnClick)
 				})
 			}
 		})
@@ -206,7 +226,12 @@ func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent
 		return a.changeMenuItems(rowC, p, change)
 	})
 	if clicked && !toggled {
-		c.After(func() { a.clickChangeRow(p, change, mods) })
+		c.After(func() {
+			a.clickChangeRow(p, change, mods)
+			if a.settings.GitChangesPreviewOnClick && mods == 0 {
+				a.openChange(p, change, surfaceButton)
+			}
+		})
 	}
 	if toggled {
 		c.After(func() { a.stageChange(p, change) })

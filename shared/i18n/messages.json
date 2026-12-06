@@ -31111,6 +31111,13 @@
       ]
     },
     {
+      "id": "git.previewDiffOnSingleClick",
+      "description": "Commit tool window view option to preview the selected file diff on single click",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "git.previewFirstChange",
       "description": "Windows UI: git.previewFirstChange",
       "platforms": [

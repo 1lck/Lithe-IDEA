@@ -2981,6 +2981,7 @@
     "git.patch.targetCommit": "目标提交（修改后）",
     "git.patch.twoCommits": "导出补丁需要恰好选中两个提交",
     "git.popStash": "弹出贮藏",
+    "git.previewDiffOnSingleClick": "单击预览差异",
     "git.previewFirstChange": "预览首个改动",
     "git.pull": "拉取",
     "git.pullChanges": "拉取更改",

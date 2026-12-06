@@ -469,6 +469,9 @@ type settings struct {
 	HideChangeLists bool `json:"hideChangeLists,omitempty"`
 	// GitChangesFolderView groups the Commit window's files under collapsible directories.
 	GitChangesFolderView bool `json:"gitChangesFolderView,omitempty"`
+	// GitChangesPreviewOnClick opens the Diff tab on an unmodified single click in the Commit
+	// window's change list, while keeping modifier clicks for multi-selection.
+	GitChangesPreviewOnClick bool `json:"gitChangesPreviewOnClick,omitempty"`
 	// DisableCompactFolders gives every folder of the project tree and of the Commit window's
 	// directory view a row of its own; by default a folder that holds one folder and nothing
 	// else shares that folder's row (filetree_compact.go).
