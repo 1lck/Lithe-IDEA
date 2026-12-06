@@ -57,15 +57,19 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	v.applyLook(look)
 	lines := v.text.LineCount()
 	digits := v.gutterDigits(lines)
-	// The gutter is the numbers with their padding, then the icon column, then doc block toggles, then the fold arrows.
+	// The gutter is the numbers with their padding, then the optional blame annotation column,
+	// then the icon column, then doc block toggles, then the fold arrows.
 	numbersEnd := float32(digits)*cellW + 2*gutterPad
 	if v.presentation.HideLineNumbers && !v.decor.labelled {
 		numbersEnd = 2 * gutterPad
 	}
-	gutter := numbersEnd + v.lineIconColumn() + v.docGutterColumn() + v.foldColumn()
-	v.iconX = area.X + numbersEnd + lineIconInset
+	blameW := v.blameGutterColumn()
+	gutter := numbersEnd + blameW + v.lineIconColumn() + v.docGutterColumn() + v.foldColumn()
+	v.blame.left = area.X + numbersEnd
+	v.blame.right = v.blame.left + blameW
+	v.iconX = v.blame.right + lineIconInset
 	v.numbersRight = area.X + numbersEnd
-	v.docs.gutterX = area.X + numbersEnd + v.lineIconColumn()
+	v.docs.gutterX = v.blame.right + v.lineIconColumn()
 	v.fold.x = v.docs.gutterX + v.docGutterColumn()
 	v.fold.boxes = v.fold.boxes[:0]
 	v.area = area
@@ -95,7 +99,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 
 	canvas.Fill(area, look.Background)
 	cursor := gfx.PointerCursorText
-	if v.hoverFold || v.hovered != nil {
+	if v.hoverFold || v.hovered != nil || v.blame.hoverBlock >= 0 {
 		cursor = gfx.PointerCursorHand
 	}
 	canvas.HitWithOptions(v.cfg.HitID, area, v.cfg.Label, gfx.HitOptions{Role: gfx.RoleTerminal, Cursor: cursor})
@@ -335,6 +339,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	// measured at the font's own advance, not the grid's, and drift off it.
 	canvas.Clip(gfx.Rect{X: area.X, Y: area.Y, Width: gutter, Height: area.Height})
 	v.paintGutterDecorations(canvas, area, look, firstLine, lastLine)
+	v.paintBlameGutter(canvas, area, look, caretLine)
 	v.paintLineIcons(canvas, area, look, firstLine, lastLine)
 	v.paintDocGutterIcons(canvas, area, look, firstLine, lastLine)
 	v.paintFoldArrows(canvas, area, look, firstLine, lastLine)

@@ -41,9 +41,10 @@ type inlineBlame struct {
 	text string
 }
 
-// gitBlameSubjects is the project's cache of commit subjects, and the hashes being read.
+// gitBlameSubjects is the project's cache of commit subjects and details, and the hashes being read.
 type gitBlameSubjects struct {
 	subjects map[string]string
+	details  map[string]core.GitCommitDetail
 	pending  map[string]bool
 }
 
@@ -169,13 +170,28 @@ func (a *App) blameAnnotation(p *project, d *document, line int) (string, bool) 
 // blameSubject is the subject of a commit from the project's cache. A miss starts one read in
 // the background and reports false.
 func (a *App) blameSubject(p *project, hash string) (string, bool) {
-	cache := &p.blame
-	if subject, ok := cache.subjects[hash]; ok {
+	if subject, ok := p.blame.subjects[hash]; ok {
 		return subject, true
+	}
+	if detail, ok := a.blameCommitDetail(p, hash); ok {
+		return detail.Commit.Subject, true
+	}
+	return "", false
+}
+
+// blameCommitDetail returns the cached commit detail for hash, starting one background read on a
+// cache miss and reporting false until it arrives. The cache is bounded by blameSubjectLimit.
+func (a *App) blameCommitDetail(p *project, hash string) (core.GitCommitDetail, bool) {
+	if p == nil || hash == "" {
+		return core.GitCommitDetail{}, false
+	}
+	cache := &p.blame
+	if detail, ok := cache.details[hash]; ok {
+		return detail, true
 	}
 	kernel, ok := a.kernel.(gitCommitKernel)
 	if !ok || cache.pending[hash] {
-		return "", false
+		return core.GitCommitDetail{}, false
 	}
 	if cache.pending == nil {
 		cache.pending = map[string]bool{}
@@ -193,11 +209,15 @@ func (a *App) blameSubject(p *project, hash string) (string, bool) {
 			if cache.subjects == nil || len(cache.subjects) >= blameSubjectLimit {
 				cache.subjects = map[string]string{}
 			}
+			if cache.details == nil || len(cache.details) >= blameSubjectLimit {
+				cache.details = map[string]core.GitCommitDetail{}
+			}
 			cache.subjects[hash] = detail.Commit.Subject
+			cache.details[hash] = detail
 			a.invalidator.Invalidate()
 		}
 	})
-	return "", false
+	return core.GitCommitDetail{}, false
 }
 
 // relativeGitTime words how long ago a commit was made, in the language of the window.

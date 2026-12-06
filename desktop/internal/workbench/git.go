@@ -105,6 +105,7 @@ func (a *App) gitStatusPublished(p *project) {
 	// status can change both.
 	a.refreshGitGutters(p)
 	a.refreshInlineBlames(p)
+	a.refreshBlameAnnotates(p)
 	a.loadNestedRepos(p)
 	a.loadRebaseSession(p)
 	a.loadGitOperation(p)
