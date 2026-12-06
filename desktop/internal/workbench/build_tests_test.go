@@ -223,3 +223,33 @@ func TestBuildWindowRunsProjectTargetAndDiscoveredTests(t *testing.T) {
 		return p.build.discovered[p.selectedBuildInstance().ID] == nil
 	})
 }
+
+func TestBuildTestsShowLiveOutputWhileRunning(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	h.open(root)
+	p := h.app.project
+
+	h.app.post(func(a *App) {
+		a.openToolWindow(itemTests)
+		p.tests.running = true
+		p.tests.status = a.text.Tests.Running
+		p.tests.last = &testSelection{instanceID: "build-1"}
+		p.tests.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
+	})
+	h.settle()
+	if !h.shows(h.app.text.Tests.ResultsAfterRun) {
+		t.Fatal("expected placeholder message while live output is empty")
+	}
+
+	h.app.post(func(a *App) {
+		p.tests.output.apply(outputChunk{lines: []styledLine{{text: "=== RUN   TestVersionMatchesMakefileVersion"}}})
+	})
+	h.settle()
+	if !h.shows("=== RUN   TestVersionMatchesMakefileVersion") {
+		t.Fatal("expected build-system test run to display live output while running")
+	}
+	if h.shows(h.app.text.Tests.ResultsAfterRun) {
+		t.Fatal("live output should replace placeholder message once output arrives")
+	}
+}

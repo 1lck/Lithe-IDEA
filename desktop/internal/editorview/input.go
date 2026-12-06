@@ -490,12 +490,13 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	if blameConsumed {
 		return blameRes, true
 	}
+	iconHoverRepaint := v.lineIconHoverPointer(event)
 	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted && v.gutterPointer(event) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
 	}
 	if v.painted {
 		if result, ok := v.docBodyPointer(event); ok {
-			result.Repaint = result.Repaint || blameRes.Repaint
+			result.Repaint = result.Repaint || blameRes.Repaint || iconHoverRepaint
 			return result, true
 		}
 	}
@@ -503,8 +504,8 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	case event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID:
 	case v.dragging && (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp):
 	default:
-		if blameRes.Repaint {
-			return blameRes, true
+		if blameRes.Repaint || iconHoverRepaint {
+			return gfx.EventResult{Repaint: true}, true
 		}
 		return gfx.EventResult{}, false
 	}

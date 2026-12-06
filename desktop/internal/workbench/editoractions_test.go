@@ -1271,3 +1271,130 @@ func TestEditorActionsRemovedOnEditReplaceWithEmptyAfterDebounce(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorExecutionGutterUnifiesRunTestDebugLaneAndPriority(t *testing.T) {
+	tokens := []string{"run", "run-all", "debug", "test", "test-passed", "test-failed", "test-skipped"}
+	for _, token := range tokens {
+		lightLane, lightIcon, ok := editorActionPresentation(token, false)
+		darkLane, darkIcon, darkOK := editorActionPresentation(token, true)
+		if !ok || !darkOK || lightLane != "run" || darkLane != "run" {
+			t.Fatalf("%s presentation = (%q,%v) / (%q,%v), want unified run lane", token, lightLane, ok, darkLane, darkOK)
+		}
+		if len(lightIcon.Layers) == 0 || len(darkIcon.Layers) == 0 {
+			t.Fatalf("%s must use multi-layer colored icon", token)
+		}
+		if lightIcon.Layers[0].Fill == darkIcon.Layers[0].Fill {
+			t.Fatalf("%s light and dark fills should differ: %+v", token, lightIcon.Layers[0].Fill)
+		}
+	}
+
+	// Menu icon for test outcome badges falls back to green play (Run), matching IDEA.
+	runIcon := editorActionMenuIconOrZero("run", false)
+	for _, status := range []string{"test-passed", "test-failed", "test-skipped"} {
+		if got := editorActionMenuIconOrZero(status, false); got.Layers[0].Fill != runIcon.Layers[0].Fill || len(got.Layers) != len(runIcon.Layers) {
+			t.Fatalf("menu icon for %s did not map to Run icon", status)
+		}
+	}
+
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       &testKernel{Client: core.NewClient()},
+		PluginKernel: &testKernel{Client: core.NewClient()},
+		PluginRoot:   t.TempDir(),
+		Store:        themedTestStore(t, "light"),
+		Languages:    []string{"en-US"},
+	})
+	root := t.TempDir()
+	const source = "package sample\n\nfunc TestUnrun() {}\n\nfunc TestPassed() {}\n\nfunc TestFailed() {}\n"
+	writeFixture(t, root, map[string]string{"sample_test.go": source})
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, filepath.Join(root, "sample_test.go"))
+	h.settle()
+	d := documentNamed(p, "sample_test.go")
+
+	h.app.post(func(a *App) {
+		a.clearEditorActions(d)
+		snapshot := editorActionSnapshot{documentID: d.id, version: d.view.Revision(), collection: d.actionCollection}
+		actions := []pluginservice.EditorAction{
+			{ID: "pkg-all", Title: "Run all tests", Icon: "run-all", Range: pluginservice.EditorActionRange{StartLine: 1, StartColumn: 1, EndLine: 1, EndColumn: 14}},
+			{ID: "t-unrun", Title: "Run TestUnrun", Icon: "test", Range: pluginservice.EditorActionRange{StartLine: 3, StartColumn: 1, EndLine: 3, EndColumn: 15}},
+			{ID: "t-pass-run", Title: "Run TestPassed", Icon: "run", Range: pluginservice.EditorActionRange{StartLine: 5, StartColumn: 1, EndLine: 5, EndColumn: 16}},
+			{ID: "t-pass-dbg", Title: "Debug TestPassed", Icon: "debug", Range: pluginservice.EditorActionRange{StartLine: 5, StartColumn: 1, EndLine: 5, EndColumn: 16}},
+			{ID: "t-pass-ok", Title: "TestPassed (passed)", Icon: "test-passed", Range: pluginservice.EditorActionRange{StartLine: 5, StartColumn: 1, EndLine: 5, EndColumn: 16}},
+			{ID: "t-fail", Title: "Run TestFailed", Icon: "test-failed", Range: pluginservice.EditorActionRange{StartLine: 7, StartColumn: 1, EndLine: 7, EndColumn: 16}},
+		}
+		a.presentEditorActions(p, snapshot, actions, nil, nil)
+	})
+	h.settle()
+
+	if got, want := strings.Join(d.actionPanel.lanes, ","), "run"; got != want {
+		t.Fatalf("lanes = %q, want %q", got, want)
+	}
+	cell1 := findGutterIconCell(t, d, 0, 0)
+	cell3 := findGutterIconCell(t, d, 2, 0)
+	cell5 := findGutterIconCell(t, d, 4, 0)
+	cell7 := findGutterIconCell(t, d, 6, 0)
+	if cell1.X != cell3.X || cell1.X != cell5.X || cell1.X != cell7.X {
+		t.Fatalf("execution gutter icons are not vertically aligned: L1=%.1f L3=%.1f L5=%.1f L7=%.1f", cell1.X, cell3.X, cell5.X, cell7.X)
+	}
+
+	// Clicking the merged line 5 icon opens a menu containing all execution choices on that line.
+	h.click(gfx.Point{X: cell5.X + 6, Y: cell5.Y + cell5.Height/2})
+	h.settle()
+	if !d.actionPanel.menuOpen {
+		t.Fatal("expected merged execution gutter click to open menu")
+	}
+	if !h.shows("Run TestPassed") || !h.shows("Debug TestPassed") {
+		t.Fatal("merged execution menu missing Run/Debug items")
+	}
+}
+
+func editorActionMenuIconOrZero(name string, dark bool) gfx.Icon {
+	icon, _ := editorActionMenuIcon(name, dark)
+	return icon
+}
+
+func TestCurrentFileEditorChoiceIncludesTestAndDebugActions(t *testing.T) {
+	actions := []pluginservice.EditorAction{
+		{
+			ID:    "run-all",
+			Title: "Run all tests",
+			Icon:  "run-all",
+			Range: pluginservice.EditorActionRange{StartLine: 1, StartColumn: 1, EndLine: 30, EndColumn: 1},
+		},
+		{
+			ID:    "test-one",
+			Title: "Run TestOne",
+			Icon:  "test",
+			Range: pluginservice.EditorActionRange{StartLine: 5, StartColumn: 1, EndLine: 10, EndColumn: 1},
+			Alternatives: []pluginservice.EditorActionChoice{
+				{ID: "debug-one", Title: "Debug TestOne", Icon: "debug"},
+			},
+		},
+		{
+			ID:    "test-two",
+			Title: "Run TestTwo",
+			Icon:  "test-failed",
+			Range: pluginservice.EditorActionRange{StartLine: 15, StartColumn: 1, EndLine: 20, EndColumn: 1},
+		},
+	}
+	// Caret inside TestOne prefers the narrower function-level test over the file-wide run-all.
+	runChoice := currentFileEditorChoice(actions, 0, 7, titleActionRun)
+	if runChoice == nil || runChoice.action.ID != "test-one" || runChoice.alternative != -1 {
+		t.Fatalf("run choice at line 7 = %+v, want test-one primary", runChoice)
+	}
+	debugChoice := currentFileEditorChoice(actions, 0, 7, titleActionDebug)
+	if debugChoice == nil || debugChoice.action.ID != "test-one" || debugChoice.alternative != 0 {
+		t.Fatalf("debug choice at line 7 = %+v, want test-one debug alternative", debugChoice)
+	}
+	// Caret inside TestTwo prefers TestTwo even when its icon is a test-failed status badge.
+	failedChoice := currentFileEditorChoice(actions, 0, 17, titleActionRun)
+	if failedChoice == nil || failedChoice.action.ID != "test-two" || failedChoice.alternative != -1 {
+		t.Fatalf("run choice at line 17 = %+v, want test-two primary", failedChoice)
+	}
+	// Caret outside any specific test falls back to file-level run-all.
+	fileChoice := currentFileEditorChoice(actions, 0, 2, titleActionRun)
+	if fileChoice == nil || fileChoice.action.ID != "run-all" || fileChoice.alternative != -1 {
+		t.Fatalf("run choice at line 2 = %+v, want run-all primary", fileChoice)
+	}
+}
