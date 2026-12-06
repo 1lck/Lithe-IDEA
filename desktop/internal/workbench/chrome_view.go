@@ -76,18 +76,23 @@ func (a *App) chromeBox(row ui.Box, id gfx.ID, i int, open bool, value string, i
 	return a.chrome.place(i, row.DragSource(&a.dnd.tool))
 }
 
-// chromeTooltip is the tooltip of the icon button of catalog item i named label: the name,
-// followed by the keys of the item's shortcut when it has one and they are bound.
-func (a *App) chromeTooltip(i int, label string) string {
-	id := a.chrome.catalog[i].shortcut
-	if id == "" {
+// actionTooltip is the tooltip of an icon button named label: the name, followed by the keys
+// of shortcutID when it is set and bound in the user's keymap.
+func (a *App) actionTooltip(label, shortcutID string) string {
+	if shortcutID == "" {
 		return label
 	}
-	keys := a.settings.Keymap.Label(a.text, id)
+	keys := a.settings.Keymap.Label(a.text, shortcutID)
 	if keys == "" {
 		return label
 	}
 	return i18n.SharedFormat(a.language(), "desktop.tools.withShortcut", map[string]string{"name": label, "keys": keys})
+}
+
+// chromeTooltip is the tooltip of the icon button of catalog item i named label: the name,
+// followed by the keys of the item's shortcut when it has one and they are bound.
+func (a *App) chromeTooltip(i int, label string) string {
+	return a.actionTooltip(label, a.chrome.catalog[i].shortcut)
 }
 
 // glyphLayout is how a row of chrome icon buttons lays out each button: the side of the
