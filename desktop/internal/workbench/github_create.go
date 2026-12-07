@@ -40,7 +40,6 @@ type prCreateState struct {
 	publishable bool
 	title       ui.Field
 	body        ui.Field
-	baseChoice  ui.ListState
 }
 
 // openCreatePullRequest opens the create dialog for the project's checkout: it reads the
