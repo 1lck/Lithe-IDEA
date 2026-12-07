@@ -480,7 +480,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # policies while keeping workspace roots, containing repos, tracked submodules, and .worktrees).
 # Core main at e052306c (#287, on top of ca8ad216): lsp.implementationOrDeclaration decides whether
 # a go-to-implementation gesture presents its answer or opens the declaration.
-PINNED_CORE_REVISION="e052306c2a84a3c8979f75909567a5de8974e190"
+# Core main at 3b5f05bd (#290, #291): retryable backup restore with skipped IDs, and
+# session cache refresh when a source parser revision changes.
+PINNED_CORE_REVISION="3b5f05bd8c3eba67fc941f85fd030f69a793f922"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
