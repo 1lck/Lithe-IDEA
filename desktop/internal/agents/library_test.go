@@ -233,7 +233,7 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 	core := &fakeCore{answers: map[string]string{
 		"agentProviders.read":    view,
 		"agentProviders.apply":   `{"changed":true}`,
-		"agentProviders.restore": `{"restored":true,"unfollowed":true}`,
+		"agentProviders.restore": `{"restored":true,"unfollowed":true,"restoredCount":2,"skippedBackupIds":["former"]}`,
 	}}
 	client := NewClient(core)
 	ctx := context.Background()
@@ -295,27 +295,27 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 	// A restore sends discardLaterChanges only when the later changes may go, so that a Core
 	// refuses one over changes the user did not see.
 	for _, discard := range []bool{false, true} {
-		restored, err := client.RestoreConfiguration(ctx, alpha.Agent, discard)
+		restored, err := client.RestoreConfiguration(ctx, alpha.Agent, RestoreOptions{DiscardLaterChanges: discard, SkipUnresolved: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		// The answer says the restore put the instruction file back and the agent stopped following
 		// the library.
-		if !restored.Restored || !restored.Unfollowed {
+		if !restored.Restored || !restored.Unfollowed || restored.RestoredCount != 2 || !slices.Equal(restored.SkippedBackupIDs, []string{"former"}) {
 			t.Fatalf("restore answered %+v", restored)
 		}
 	}
 	n := len(core.payloads)
-	if want := `{"agent":"dev.lithe.test.agent/alpha"}`; core.payloads[n-2] != want {
+	if want := `{"agent":"dev.lithe.test.agent/alpha","skipUnresolved":true}`; core.payloads[n-2] != want {
 		t.Fatalf("restore payload = %s, want %s", core.payloads[n-2], want)
 	}
-	if want := `{"agent":"dev.lithe.test.agent/alpha","discardLaterChanges":true}`; core.payloads[n-1] != want {
+	if want := `{"agent":"dev.lithe.test.agent/alpha","discardLaterChanges":true,"skipUnresolved":true}`; core.payloads[n-1] != want {
 		t.Fatalf("restore payload = %s, want %s", core.payloads[n-1], want)
 	}
 
 	// An agent that declares no providers is restored by the same command: the payload names only
 	// the agent.
-	if _, err := client.RestoreConfiguration(ctx, "dev.lithe.test.agent/plain", false); err != nil {
+	if _, err := client.RestoreConfiguration(ctx, "dev.lithe.test.agent/plain", RestoreOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if want := `{"agent":"dev.lithe.test.agent/plain"}`; core.payloads[len(core.payloads)-1] != want {

@@ -99,7 +99,7 @@ func (a *App) diffToolbar(c ui.C, p *project, t *diffTab) {
 				if t.find.open {
 					t.closeDiffFind()
 				} else {
-					t.find.open = true
+					a.openDiffFind(t, surfaceButton)
 				}
 			})
 		}

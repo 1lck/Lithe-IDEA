@@ -136,6 +136,9 @@ func (a *App) commands() []command {
 	if d := p.selectedDocument(p.docs.group); browserPreviewable(d) {
 		addFrom("editor.openInBrowser", t.GroupEditor, i18n.Shared(a.language(), "desktop.editorMenu.openInBrowser"), true, func(surface actionSurface) { a.openInBrowser(p, d, surface) })
 	}
+	if diff := p.selectedDiff(p.docs.group); diff != nil && diff.file != nil {
+		addFrom("editor.find", t.GroupEditor, i18n.Shared(a.language(), "desktop.editorFind.find"), true, func(surface actionSurface) { a.openDiffFind(diff, surface) })
+	}
 	// Code folding of the selected document.
 	if d := p.selectedDocument(p.docs.group); d != nil {
 		addFrom("editor.find", t.GroupEditor, i18n.Shared(a.language(), "desktop.editorFind.find"), true, func(surface actionSurface) { a.openEditorFind(false, surface) })

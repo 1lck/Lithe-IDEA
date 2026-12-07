@@ -108,10 +108,11 @@ func (a *App) testBody(c ui.C, p *project, s *testState, available bool) {
 	case s.running:
 		a.testRunningSummary(c, s)
 		ui.Progress(c, 0).Indeterminate().FillWidth().Height(testBarHeight).Shrink(0)
-		if s.last != nil && s.last.source != nil && s.last.source.Runner != "" {
-			a.testOutput(c, p)
+		if !s.output.empty() {
+			a.testLiveOutput(c, p)
+		} else {
+			a.panelMessage(c, t.ResultsAfterRun, a.colors.Subtle)
 		}
-		a.panelMessage(c, t.ResultsAfterRun, a.colors.Subtle)
 	default:
 		if s.status != "" {
 			a.testRunningSummary(c, s)
@@ -697,4 +698,15 @@ func (a *App) testOutput(c ui.C, p *project) {
 	ui.Divider(c)
 	menu := &outputMenu{key: "testoutput", all: output.all}
 	a.outputList(c, p, &p.panels.testOutput, outputScopeTest, a.text.Build.Output, output, output.count()-12, false, menu).Height(140).Shrink(0)
+}
+
+// testLiveOutput fills the running Tests body with the live output stream for both
+// build-system tests and standalone plugin test runners.
+func (a *App) testLiveOutput(c ui.C, p *project) {
+	output := &p.tests.output
+	if output.empty() {
+		return
+	}
+	menu := &outputMenu{key: "testoutput", all: output.all}
+	a.outputList(c, p, &p.panels.testOutput, outputScopeTest, a.text.Build.Output, output, output.count()-12, false, menu).FillWidth().Grow(1).Shrink(1).MinHeight(0)
 }

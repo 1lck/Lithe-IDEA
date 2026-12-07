@@ -118,14 +118,17 @@ func (a *App) loadNestedRepos(p *project) {
 				return
 			}
 			n := &p.nested
+			wasWorkspace := p.workspaceMode()
 			n.discovered, n.repos = found, repos
-			p.commit.files.invalidate()
 			n.slots, n.showColors = slots, showColors
 			if _, ok := n.repo(n.focus); !ok {
 				n.focus = ""
 			}
 			a.selectLogRepo(p)
 			a.groupChanges(p)
+			if wasWorkspace && !p.workspaceMode() {
+				p.commit.files.invalidate()
+			}
 		}
 	})
 }
@@ -343,32 +346,40 @@ func (a *App) stageNestedChange(p *project, repo nestedRepo, change core.GitChan
 	a.writeNestedStaging(p, repo.root, stagesChange(change), change.StagingPaths())
 }
 
-// writeNestedStaging stages or unstages paths of the repository at root, then reads the
-// repositories again.
+// stageNestedChanges stages every change in changes of the nested repository repo, or unstages
+// them all when they are all staged, as the checkbox of a folder row asks.
+func (a *App) stageNestedChanges(p *project, repo nestedRepo, changes []core.GitChange) {
+	if p.commit.busy || len(changes) == 0 {
+		return
+	}
+	if allStaged(changes) {
+		if paths := stagedPaths(changes); len(paths) > 0 {
+			a.writeNestedStaging(p, repo.root, false, paths)
+		}
+		return
+	}
+	var paths []string
+	for _, change := range changes {
+		if change.CanToggleStaging && stagesChange(change) {
+			paths = append(paths, change.StagingPaths()...)
+		}
+	}
+	if len(paths) > 0 {
+		a.writeNestedStaging(p, repo.root, true, paths)
+	}
+}
+
+// writeNestedStaging queues staging or unstaging paths of the repository at root.
 func (a *App) writeNestedStaging(p *project, root string, stage bool, paths []string) {
 	if stage {
 		a.performed("git.stage", surfaceButton)
 	} else {
 		a.performed("git.unstage", surfaceButton)
 	}
-	p.commit.busy = true
-	kernel := a.kernel
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		var err error
-		if stage {
-			err = kernel.GitStage(ctx, root, paths)
-		} else {
-			err = kernel.GitUnstage(ctx, root, paths)
-		}
-		return func(a *App) {
-			p.commit.busy = false
-			// The project's status is read with the nested repositories, as the group of its own changes
-			// may be the one that was staged.
-			a.reloadGit(p)
-			if err != nil {
-				a.stagingFailed(stage, err)
-			}
-		}
+	a.enqueueStaging(p, stagingOp{
+		root:  root,
+		stage: stage,
+		paths: append([]string(nil), paths...),
 	})
 }
 
@@ -389,25 +400,19 @@ func (a *App) stageWorkspace(p *project, plan core.WorkspaceStageAll) {
 			writes = append(writes, write{root: root, paths: repo.Paths})
 		}
 	}
+	if len(writes) == 0 {
+		return
+	}
 	if stage {
 		a.performed("git.stageAll", surfaceButton)
 	} else {
 		a.performed("git.unstageAll", surfaceButton)
 	}
-	p.commit.busy = true
-	kernel := a.kernel
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		var err error
-		for _, w := range writes {
-			if stage {
-				err = kernel.GitStage(ctx, w.root, w.paths)
-			} else {
-				err = kernel.GitUnstage(ctx, w.root, w.paths)
-			}
-			if err != nil {
-				break
-			}
-		}
-		return func(a *App) { a.stagingDone(p, stage, err) }
-	})
+	for _, w := range writes {
+		a.enqueueStaging(p, stagingOp{
+			root:  w.root,
+			stage: stage,
+			paths: append([]string(nil), w.paths...),
+		})
+	}
 }

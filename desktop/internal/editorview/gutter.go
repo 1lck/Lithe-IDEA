@@ -82,10 +82,14 @@ type gutterState struct {
 	clickable bool
 	onClick   func(GutterClick)
 	// icons are the per-line icons (lineicons.go), slots the columns they take, and onIcon is
-	// called with the line and column of a pressed icon.
-	icons  []LineIcon
-	slots  int
-	onIcon func(line, slot int, cell gfx.Rect)
+	// called with the line and column of a pressed icon. hoverIcon tracks which icon is under
+	// the pointer for hand cursor and subtle hover highlight.
+	icons         []LineIcon
+	slots         int
+	onIcon        func(line, slot int, cell gfx.Rect)
+	hoverIcon     bool
+	hoverIconLine int
+	hoverIconSlot int
 	// onContext is told the line of a secondary press in the gutter, before the menu opens.
 	onContext   func(line int)
 	annotations []LineAnnotation

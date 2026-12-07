@@ -130,10 +130,11 @@ type document struct {
 	draw  func(*ui.DrawContext)
 	hit   gfx.ID
 	group string
-	// gutter and blame are the Git markers and the inline blame of the file (git_gutter.go and
-	// git_blame_inline.go).
-	gutter gitGutterState
-	blame  inlineBlame
+	// gutter, blame and annotate are the Git markers, inline blame and annotation gutter of the
+	// file (git_gutter.go, git_blame_inline.go and git_blame_annotate.go).
+	gutter   gitGutterState
+	blame    inlineBlame
+	annotate blameAnnotateState
 	// debugGutter is the debugger's breakpoints and paused line the view was given
 	// (debug_gutter.go).
 	debugGutter debugGutter
@@ -635,6 +636,9 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 		a.startDocumentSync(p, d)
 		a.scheduleEditorActions(p, d)
 		a.scheduleColorDecorations(p, d, 0)
+		if a.plugins != nil && a.plugins.HasSemanticTokensProvider(p.root, d.path, d.languageID) {
+			a.scheduleSemanticTokens(p, d, 0)
+		}
 	}
 	a.enforceTabLimit(p, d)
 	if !virtual {
@@ -693,6 +697,24 @@ func (a *App) selectDocument(p *project, id int) {
 		if d.actionsTimedOut {
 			a.scheduleEditorActions(p, d)
 		}
+		a.refreshStaleDocumentGit(p, d)
+	}
+}
+
+// refreshStaleDocumentGit triggers lazy gutter and blame refreshes for a document that became
+// visible after being marked stale while in a background tab.
+func (a *App) refreshStaleDocumentGit(p *project, d *document) {
+	if p == nil || d == nil {
+		return
+	}
+	if d.gutter.stale {
+		a.refreshGitGutter(p, d)
+	}
+	if d.blame.stale {
+		a.refreshInlineBlame(p, d)
+	}
+	if d.annotate.active && d.annotate.stale {
+		a.refreshBlameAnnotate(p, d, true)
 	}
 }
 
@@ -910,6 +932,7 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			a.syncDocumentSaved(p, d, data)
 			a.refreshGitGutter(p, d)
 			a.refreshInlineBlame(p, d)
+			a.refreshBlameAnnotate(p, d, true)
 			a.reloadBuildForSavedFile(p, path)
 			if rel, relErr := filepath.Rel(p.root, path); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				a.refreshIndexingForChangedFiles(p, []string{filepath.ToSlash(rel)})
@@ -1067,6 +1090,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
+			d.folds.reset(a)
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1083,6 +1107,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if !a.reduceTerminals(p, p.terms.bench, core.CloseEditor(group, member, emptyPolicy(group), core.SelectAdjacent)) {
 		return
 	}
+	d.folds.reset(a)
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)

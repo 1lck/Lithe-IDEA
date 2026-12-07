@@ -91,7 +91,7 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 	changes := p.activeChanges()
 	var first *core.GitChange
 	if a.settings.GitChangesFolderView {
-		if f := &cs.files; f.data != nil && f.cancel == nil {
+		if f := &cs.files; f.data != nil {
 			f.collect(p)
 			first = f.first
 		}
@@ -104,7 +104,7 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 			c.After(func() { a.refreshChanges(p) })
 		}
 		rollback := p.rollbackChanges()
-		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || !review || len(rollback) == 0) {
+		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || cs.stagingActive() || !review || len(rollback) == 0) {
 			c.After(func() { a.openRollback(p, rollback) })
 		}
 		label, icon := t.StageAll, icons.Plus
@@ -116,6 +116,19 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 		}
 		if a.gitIconButton(c, i18n.Shared(lang, "git.previewFirstChange"), icons.Eye, false, !review || first == nil) {
 			c.After(func() { a.openChange(p, *first, surfaceButton) })
+		}
+		foldable := cs.files.hasFolders()
+		if a.gitIconButton(c, i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable) {
+			c.After(func() {
+				a.performed("git.commit.expandAll", surfaceButton)
+				cs.files.expandAll(p)
+			})
+		}
+		if a.gitIconButton(c, i18n.Shared(lang, "files.collapseAll"), icons.ChevronsDownUp, false, !foldable) {
+			c.After(func() {
+				a.performed("git.commit.collapseAll", surfaceButton)
+				cs.files.collapseAll()
+			})
 		}
 		button, clicked := a.gitToolButton(c, i18n.Shared(lang, "git.viewOptions"), icons.Ellipsis, a.commitView.viewOptionsOpen, false)
 		if clicked {
@@ -199,8 +212,8 @@ func (a *App) drawCommitChanges(c ui.C, p *project) ui.Box {
 }
 
 // drawCommitChange declares the row of one change of the project's repository, indent from the
-// left.
-func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent float32, showPath bool) {
+// left, and reports whether the row itself (not its staging checkbox) was single-clicked.
+func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent float32, showPath bool) bool {
 	rowSelected := p.lists.selected == change.Path || p.lists.marked[change.Path]
 	toggled, opened, clicked, mods := a.drawChangeRow(c, change, p.commit.busy, rowSelected, indent, showPath, func(rowC ui.C) func(*ui.MenuItems) {
 		return a.changeMenuItems(rowC, p, change)
@@ -214,6 +227,7 @@ func (a *App) drawCommitChange(c ui.C, p *project, change core.GitChange, indent
 	if opened {
 		c.After(func() { a.openChange(p, change, surfaceButton) })
 	}
+	return clicked && !toggled
 }
 
 // drawChangeRows declares the rows of a change list in a scroll: the checkbox that stages or

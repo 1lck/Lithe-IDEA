@@ -95,3 +95,48 @@ func TestLineIconAtOnlyHitsFirstVisualRowOfWrappedLine(t *testing.T) {
 		t.Fatalf("continuation row hit = (%d, %d, %v), want miss", gotLine, gotSlot, gotOK)
 	}
 }
+
+func TestLineIconHoverTransitionsAndZeroAllocsPaint(t *testing.T) {
+	v := gutterView(t, 40)
+	v.SetLineIcons([]LineIcon{
+		{Line: 0, Slot: 0, Icon: icons.GutterRunAll(false)},
+		{Line: 3, Slot: 0, Icon: icons.GutterTestPassed(false)},
+	})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{Width: 600, Height: 260}
+	v.Paint(canvas, area, Look{})
+
+	if got, want := v.lineIconColumn(), lineIconWidth+lineIconGap; got != want {
+		t.Fatalf("lineIconColumn() = %v, want %v", got, want)
+	}
+
+	top := area.Y + float32(v.lineRow(3))*v.lineH - v.scroll
+	x := v.iconX + 4
+	y := top + v.lineH/2
+
+	// Moving onto the icon activates hover and requests a repaint.
+	res, ok := v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerMove, X: x, Y: y})
+	if !ok || !res.Repaint || !v.gutter.hoverIcon || v.gutter.hoverIconLine != 3 || v.gutter.hoverIconSlot != 0 {
+		t.Fatalf("hover enter = (res=%+v ok=%v hover=%v line=%d slot=%d)", res, ok, v.gutter.hoverIcon, v.gutter.hoverIconLine, v.gutter.hoverIconSlot)
+	}
+	// Moving within the same icon cell does not request redundant repaints.
+	if res, _ := v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerMove, X: x + 1, Y: y}); res.Repaint {
+		t.Fatal("same-cell move requested redundant repaint")
+	}
+
+	// Painting with an active hover pill must still allocate zero times.
+	paint := func() {
+		canvas.Reset()
+		v.Paint(canvas, area, Look{})
+	}
+	paint()
+	if allocs := testing.AllocsPerRun(20, paint); allocs != 0 {
+		t.Fatalf("hovered line icon paint allocated %v times", allocs)
+	}
+
+	// Moving off the icon clears hover and requests a repaint.
+	res, ok = v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerMove, X: v.textLeft + 40, Y: y})
+	if !ok || !res.Repaint || v.gutter.hoverIcon {
+		t.Fatalf("hover leave = (res=%+v ok=%v hover=%v)", res, ok, v.gutter.hoverIcon)
+	}
+}

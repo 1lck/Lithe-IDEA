@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // openDiffTab opens the Diff tab of path, a change of the project's repository, and waits for
@@ -475,5 +476,49 @@ func TestDiffTabUntrackedFileDoesNotEditOrAutosaveOnOpenAndReload(t *testing.T) 
 		if p.docs.byPath(fullPath) != nil {
 			t.Fatalf("%s: closing an unedited diff tab left its tabless document open", tc.name)
 		}
+	}
+}
+
+func TestDiffTabFindShortcutOpensAndClosesSearchBar(t *testing.T) {
+	dir := newTestRepository(t)
+	commitLongFile(t, dir, numberedLines(20), func(lines []string) []string {
+		lines[10] = "line eleven needle"
+		return lines
+	})
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	// Keep a regular document open alongside the Diff tab so the window shortcut must
+	// target the active Diff tab rather than the background document.
+	h.app.openFile(p, filepath.Join(dir, "long.txt"))
+	h.settle()
+	doc := p.docs.byPath(filepath.Join(dir, "long.txt"))
+	if doc == nil {
+		t.Fatal("expected long.txt document to be open")
+	}
+
+	tab := openDiffTab(t, h, p, "long.txt")
+	if tab.find.open {
+		t.Fatal("diff find bar should start closed")
+	}
+
+	// Primary+F must open the active Diff tab's find bar even when focus is not inside a diff editor.
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F handled=%v err=%v", handled, err)
+	}
+	h.settle()
+	if !tab.find.open {
+		t.Fatal("Primary+F did not open the Diff tab find bar")
+	}
+	if doc.find.open {
+		t.Fatal("Primary+F opened the background document find bar instead of the active Diff tab")
+	}
+
+	// Escape in the Diff find field closes the find bar.
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if tab.find.open {
+		t.Fatal("Escape did not close the Diff tab find bar")
 	}
 }

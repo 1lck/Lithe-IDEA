@@ -352,8 +352,9 @@ type ProviderInput struct {
 // again after Lithe wrote it. The host never sees what the backup holds: Core keeps it in its
 // platform data directory.
 type ConfigBackup struct {
-	SavedAtMs     int64 `json:"savedAtMs"`
-	ModifiedSince bool  `json:"modifiedSince"`
+	CanSkipUnresolved bool  `json:"canSkipUnresolved,omitempty"`
+	SavedAtMs         int64 `json:"savedAtMs"`
+	ModifiedSince     bool  `json:"modifiedSince"`
 }
 
 // ReadProviders reads the model, providers, profiles and account of every agent that declares
@@ -525,8 +526,16 @@ func (c *Client) ShowModels(ctx context.Context, agent string, show, hide []stri
 // instruction file back and so turned off the agent's following of the library: the agent
 // followed it until then, and a later save does not write the block into the restored file again.
 type ConfigRestored struct {
-	Restored   bool `json:"restored"`
-	Unfollowed bool `json:"unfollowed"`
+	Restored         bool     `json:"restored"`
+	RestoredCount    int      `json:"restoredCount"`
+	SkippedBackupIDs []string `json:"skippedBackupIds"`
+	Unfollowed       bool     `json:"unfollowed"`
+}
+
+// RestoreOptions keeps consent to overwrite newer changes separate from support for reporting skips.
+type RestoreOptions struct {
+	DiscardLaterChanges bool `json:"discardLaterChanges,omitempty"`
+	SkipUnresolved      bool `json:"skipUnresolved,omitempty"`
 }
 
 // RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's:
@@ -534,11 +543,11 @@ type ConfigRestored struct {
 // a file changed again since, Core refuses unless discardLaterChanges, and then keeps the current
 // content in another backup before it restores. The library's skill links stay as they are. The
 // answer says whether the agent stopped following the library's instructions.
-func (c *Client) RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (ConfigRestored, error) {
-	params := map[string]any{"agent": agent}
-	if discardLaterChanges {
-		params["discardLaterChanges"] = true
-	}
+func (c *Client) RestoreConfiguration(ctx context.Context, agent string, options RestoreOptions) (ConfigRestored, error) {
+	params := struct {
+		Agent string `json:"agent"`
+		RestoreOptions
+	}{agent, options}
 	var out ConfigRestored
 	err := c.core.Execute(ctx, "agentProviders.restore", params, &out)
 	return out, err

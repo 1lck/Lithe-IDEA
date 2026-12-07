@@ -48,8 +48,13 @@ type commitState struct {
 	// parents also records, in a parent repository, the new commits of the submodules
 	// committed with it; it starts on, as on macOS.
 	parents bool
-	// busy is set while the kernel prepares, runs or stages; the actions wait for it.
+	// busy is set while the kernel prepares or runs a commit; commit and staging actions wait for it.
 	busy bool
+	// stagingRunning, stagingCurrent and stagingQueue serialize Git stage/unstage writes so
+	// rapid checkbox clicks never contend on .git/index.lock while the UI updates optimistically.
+	stagingRunning bool
+	stagingCurrent *stagingOp
+	stagingQueue   []stagingOp
 	// review is the plan the user is asked to confirm, nil when no review is open.
 	review *commitReview
 	// attempt is the session of the last run, kept while its results are shown; nil when
@@ -207,9 +212,23 @@ func (p *project) canCommit() bool {
 		(p.activeStagedCount() > 0 || p.nestedStagedCount() > 0) && !p.otherStaged() && c.message() != ""
 }
 
-// idle reports that no commit work is under way or waiting for the user: nothing runs, no
-// review is open and the last run does not wait for a retry.
-func (c *commitState) idle() bool { return !c.busy && c.review == nil && !c.retryable() }
+// stagingOp is one queued Git stage/unstage write for a repository root.
+type stagingOp struct {
+	root  string
+	stage bool
+	all   bool
+	paths []string
+}
+
+func (c *commitState) stagingActive() bool {
+	return c.stagingRunning || len(c.stagingQueue) > 0
+}
+
+// idle reports that no commit or staging work is under way or waiting for the user: nothing
+// runs, no review is open and the last run does not wait for a retry.
+func (c *commitState) idle() bool {
+	return !c.busy && !c.stagingActive() && c.review == nil && !c.retryable()
+}
 
 // retryable reports that the last run stopped part of the way and can be continued.
 func (c *commitState) retryable() bool {
@@ -252,7 +271,7 @@ func (a *App) startCommit(p *project, push bool, surface actionSurface) {
 // startCommitIn is startCommit in the checkout of t.
 func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actionSurface) {
 	c := t.state
-	if c.busy || c.review != nil {
+	if c.busy || c.stagingActive() || c.review != nil {
 		return
 	}
 	action := "git.commit"
@@ -277,7 +296,7 @@ func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actio
 // retryCommit plans the rest of the last run in the checkout of t and shows it for review.
 func (a *App) retryCommit(p *project, t commitTarget) {
 	c := t.state
-	if c.busy || !c.retryable() {
+	if c.busy || c.stagingActive() || !c.retryable() {
 		return
 	}
 	a.performed("git.commitRetry", surfaceButton)
@@ -320,7 +339,7 @@ func (a *App) prepareCommit(p *project, t commitTarget, request core.WorkspaceCo
 func (a *App) confirmReview(p *project, t commitTarget) {
 	c := t.state
 	r := c.review
-	if r == nil || c.busy {
+	if r == nil || c.busy || c.stagingActive() {
 		return
 	}
 	if !r.answered() {
@@ -622,11 +641,10 @@ func (a *App) stageAll(p *project, surface actionSurface) {
 		return
 	}
 	a.performed("git.stageAll", surface)
-	p.commit.busy = true
-	kernel, root := a.kernel, p.git.repositoryRoot(p.root)
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		err := kernel.GitStageAll(ctx, root)
-		return func(a *App) { a.stagingDone(p, true, err) }
+	a.enqueueStaging(p, stagingOp{
+		root:  p.git.repositoryRoot(p.root),
+		stage: true,
+		all:   true,
 	})
 }
 
@@ -680,27 +698,132 @@ func stagedPaths(changes []core.GitChange) []string {
 	return paths
 }
 
-// writeStaging stages or unstages paths and reads the status again.
+// writeStaging queues staging or unstaging paths with an immediate optimistic UI update.
 func (a *App) writeStaging(p *project, stage bool, paths []string) {
-	p.commit.busy = true
-	kernel, root := a.kernel, p.git.repositoryRoot(p.root)
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		var err error
-		if stage {
-			err = kernel.GitStage(ctx, root, paths)
-		} else {
-			err = kernel.GitUnstage(ctx, root, paths)
-		}
-		return func(a *App) { a.stagingDone(p, stage, err) }
+	a.enqueueStaging(p, stagingOp{
+		root:  p.git.repositoryRoot(p.root),
+		stage: stage,
+		paths: append([]string(nil), paths...),
 	})
 }
 
-// stagingDone reports a staging change that failed and reads the status again either way.
-func (a *App) stagingDone(p *project, stage bool, err error) {
-	p.commit.busy = false
-	a.reloadGit(p)
-	if err != nil {
-		a.stagingFailed(stage, err)
+// enqueueStaging updates the displayed staging flags optimistically, coalesces consecutive
+// same-direction writes on the same repository, and drains the queue serially before doing
+// one Git status reload at the end.
+func (a *App) enqueueStaging(p *project, op stagingOp) {
+	p.applyOptimisticStaging(op)
+	p.commit.files.invalidate()
+	q := p.commit.stagingQueue
+	if n := len(q); n > 0 && !op.all && !q[n-1].all && q[n-1].root == op.root && q[n-1].stage == op.stage {
+		q[n-1].paths = append(q[n-1].paths, op.paths...)
+		p.commit.stagingQueue = q
+	} else {
+		p.commit.stagingQueue = append(q, op)
+	}
+	if !p.commit.stagingRunning {
+		a.drainStaging(p)
+	}
+}
+
+// drainStaging runs the next queued staging operation in the background. When the queue
+// finishes draining, it reloads Git status once to reconcile with the repository.
+func (a *App) drainStaging(p *project) {
+	if p.commit.stagingRunning || len(p.commit.stagingQueue) == 0 {
+		return
+	}
+	op := p.commit.stagingQueue[0]
+	p.commit.stagingQueue = p.commit.stagingQueue[1:]
+	p.commit.stagingRunning = true
+	p.commit.stagingCurrent = &op
+	kernel := a.kernel
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		var err error
+		switch {
+		case op.all:
+			err = kernel.GitStageAll(ctx, op.root)
+		case op.stage:
+			err = kernel.GitStage(ctx, op.root, op.paths)
+		default:
+			err = kernel.GitUnstage(ctx, op.root, op.paths)
+		}
+		return func(a *App) {
+			p.commit.stagingRunning = false
+			p.commit.stagingCurrent = nil
+			if err != nil {
+				a.stagingFailed(op.stage, err)
+			}
+			if len(p.commit.stagingQueue) > 0 {
+				a.drainStaging(p)
+				return
+			}
+			a.reloadGit(p)
+		}
+	})
+}
+
+// applyOptimisticStaging updates in-memory Staged/Worktree flags for op so checkboxes
+// respond immediately while the background Git write runs.
+func (p *project) applyOptimisticStaging(op stagingOp) {
+	if p.git.isRepository() && p.git.repositoryRoot(p.root) == op.root {
+		applyStagingToChanges(p.git.status.Changes, op)
+	}
+	for i := range p.nested.repos {
+		if p.nested.repos[i].root == op.root {
+			applyStagingToChanges(p.nested.repos[i].changes, op)
+		}
+	}
+	if p.workspaceMode() && p.nested.grouped {
+		allWorkspaceStaged := len(p.nested.groups.Groups) > 0
+		for i := range p.nested.groups.Groups {
+			g := &p.nested.groups.Groups[i]
+			g.AllStaged = allStaged(p.changesOf(g.ID))
+			if !g.AllStaged {
+				allWorkspaceStaged = false
+			}
+		}
+		p.nested.groups.AllStaged = allWorkspaceStaged
+	}
+}
+
+// reapplyPendingStaging re-applies any in-flight or queued staging ops onto p.git.status
+// after an intervening status read so optimistic checkboxes do not flicker back before
+// the staging queue finishes.
+func (p *project) reapplyPendingStaging() {
+	if p.commit.stagingCurrent != nil {
+		p.applyOptimisticStaging(*p.commit.stagingCurrent)
+	}
+	for _, op := range p.commit.stagingQueue {
+		p.applyOptimisticStaging(op)
+	}
+}
+
+func applyStagingToChanges(changes []core.GitChange, op stagingOp) {
+	var pathSet map[string]struct{}
+	if !op.all {
+		pathSet = make(map[string]struct{}, len(op.paths))
+		for _, path := range op.paths {
+			pathSet[path] = struct{}{}
+		}
+	}
+	for i := range changes {
+		c := &changes[i]
+		if !c.CanToggleStaging {
+			continue
+		}
+		if !op.all {
+			matched := false
+			for _, sp := range c.StagingPaths() {
+				if _, ok := pathSet[sp]; ok {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		c.Staged = op.stage
+		c.Worktree = !op.stage
 	}
 }
 

@@ -39,14 +39,11 @@ func TestEditorProviderRegistrationBindsEveryRoutedFunction(t *testing.T) {
 	}
 	service.Host.mu.Unlock()
 	selector := `"selector":{"fileExtensions":["properties"]}`
-	if _, refusal := respond(t, service, "a", "editor/registerProviders", `{`+contextJSONOf(workspace)+`,"id":"fold",`+selector+`,"providers":{"foldingRange":{"function":"keys.lens"}}}`); refusal == nil || refusal.Code != codeInvalidParams {
-		t.Fatalf("unrouted type = %+v", refusal)
-	}
 	if _, refusal := respond(t, service, "a", "editor/registerProviders", `{`+contextJSONOf(workspace)+`,"id":"gone",`+selector+`,"providers":{"codeLens":{"function":"keys.missing"}}}`); refusal == nil || refusal.Code != CodePreconditionFailed {
 		t.Fatalf("unregistered function = %+v", refusal)
 	}
 	body := `{` + contextJSONOf(workspace) + `,"id":"keys",` + selector + `,"providers":{` +
-		`"codeLens":{"function":"keys.lens"},` +
+		`"codeLens":{"function":"keys.lens"},"foldingRange":{"function":"keys.lens"},` +
 		`"completion":{"function":"keys.complete","triggerCharacters":["."]},` +
 		`"semanticTokens":{"function":"keys.tokens","legend":{"tokenTypes":["property"],"tokenModifiers":[]}}}}`
 	if _, refusal := respond(t, service, "a", "editor/registerProviders", body); refusal != nil {
@@ -58,7 +55,7 @@ func TestEditorProviderRegistrationBindsEveryRoutedFunction(t *testing.T) {
 		t.Fatalf("bindings = %d", len(service.providers2.list))
 	}
 	binding := service.providers2.list[0]
-	if binding.codeLens != "keys.lens" || binding.completion != "keys.complete" || binding.semanticTokens != "keys.tokens" ||
+	if binding.codeLens != "keys.lens" || binding.foldingRange != "keys.lens" || binding.completion != "keys.complete" || binding.semanticTokens != "keys.tokens" ||
 		len(binding.triggers) != 1 || len(binding.tokenTypes) != 1 || binding.definition != "" {
 		t.Fatalf("binding = %+v", binding)
 	}

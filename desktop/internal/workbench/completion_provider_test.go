@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -34,6 +35,7 @@ type completionProviderKernel struct {
 	initialize     sync.Once
 	ready          chan struct{}
 	readyOnce      sync.Once
+	subscriptionID string
 	requests       chan providerFixtureCall
 	replies        chan core.BackendEvent
 	languageEvents chan core.BackendEvent
@@ -175,9 +177,15 @@ func newRegisteredProviderFixtureWithHarness(t *testing.T, providers json.RawMes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, failure := service.HostServices.Respond(caller, pluginhost.MethodPrefix+"editor/registerProviders", registration); failure != nil {
+	registered, failure := service.HostServices.Respond(caller, pluginhost.MethodPrefix+"editor/registerProviders", registration)
+	if failure != nil {
 		t.Fatalf("registering the fixture provider: %+v", failure)
 	}
+	var result struct{ SubscriptionID string }
+	if err := json.Unmarshal(registered, &result); err != nil || result.SubscriptionID == "" {
+		t.Fatalf("registration receipt %s: %v", registered, err)
+	}
+	kernel.subscriptionID = result.SubscriptionID
 	return f, kernel
 }
 
@@ -363,5 +371,136 @@ func checkProviderSnapshot(t *testing.T, f *semanticFixture, call providerFixtur
 		payload.Document.Version != revision || snapshot.Document.IsDirty != dirty || snapshot.Text != text {
 		t.Fatalf("callback document %+v returned snapshot %+v with text %q, want text %q at revision %d (dirty=%v)",
 			payload.Document, snapshot.Document, snapshot.Text, text, revision, dirty)
+	}
+}
+
+func TestHoverAfterDiscoveryWithoutServer(t *testing.T) {
+	f, k := newRegisteredProviderFixture(t, json.RawMessage(`{"hover":{"function":"fixture.complete"}}`))
+	exerciseStandaloneHover(t, f, k)
+}
+
+func exerciseStandaloneHover(t *testing.T, f *semanticFixture, k *completionProviderKernel) {
+	t.Helper()
+	prep := beginCompletionLanguageDiscovery(f)
+	if !f.d.view.ApplyTextChange(editorview.PrepareTextChange(f.d.view.TextSnapshot(), "hoverTarget\n", 0)) {
+		t.Fatal("edit failed")
+	}
+	f.h.app.runEditorSemanticShortcut(shortcuts.QuickDocumentation, f.p, f.d)
+	f.h.app.finishPluginServerPreparation(prep, f.d.languageID, "", "", nil, nil)
+	call := awaitValueWithin(t, f.h, 3*time.Second, k.requests, "hover after discovery")
+	checkProviderSnapshot(t, f, call, "hoverTarget\n", true)
+	k.replyValue(call, json.RawMessage(`{"contents":"fixture hover"}`))
+	awaitStateWithin(t, f.h, 3*time.Second, "the provider hover", func() bool { return f.h.shows("fixture hover") })
+}
+
+func TestFoldingProviderShowsNonIndentedRange(t *testing.T) {
+	f, k := newRegisteredProviderFixture(t, json.RawMessage(`{"foldingRange":{"function":"fixture.complete"}}`))
+	exerciseStandaloneFold(t, f, k)
+}
+
+func exerciseStandaloneFold(t *testing.T, f *semanticFixture, k *completionProviderKernel) {
+	t.Helper()
+	prep := beginCompletionLanguageDiscovery(f)
+	if !f.d.view.ApplyTextChange(editorview.PrepareTextChange(f.d.view.TextSnapshot(), "one\ntwo\nthree", 0)) {
+		t.Fatal("edit failed")
+	}
+	f.h.app.finishPluginServerPreparation(prep, f.d.languageID, "", "", nil, nil)
+	call := awaitValueWithin(t, f.h, 3*time.Second, k.requests, "folding provider")
+	checkProviderSnapshot(t, f, call, "one\ntwo\nthree", true)
+	k.replyValue(call, json.RawMessage(`[{"startLine":0,"endLine":2}]`))
+	awaitStateWithin(t, f.h, 3*time.Second, "provider fold", func() bool { r := f.d.view.FoldRanges(); return len(r) == 1 && r[0].EndLine == 2 })
+	f.h.app.foldCommand(f.d, (*editorview.View).FoldAll)
+	if !f.d.view.Folded(0) {
+		t.Fatal("provider range did not fold")
+	}
+}
+
+func TestEditorProvidersYieldToServer(t *testing.T) {
+	f, k := newRegisteredProviderFixture(t, json.RawMessage(`{"hover":{"function":"fixture.complete"},"foldingRange":{"function":"fixture.complete"},"semanticTokens":{"function":"fixture.complete","legend":{"tokenTypes":["class"],"tokenModifiers":[]}}}`))
+	f.server.features = map[string]bool{featureFoldingRanges: true, featureSemanticTokens: true}
+	line, column := f.d.view.CaretUTF16()
+	f.h.app.startPluginHover(f.p, f.d, line, column, gfx.Rect{}, false, true)
+	f.h.app.requestSemanticTokens(f.p, f.d)
+	f.h.app.invalidator.Invalidate()
+	f.waitForRequests(t, 3)
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		op := f.kernel.request(i).Operation
+		seen[op] = true
+		id := fmt.Sprintf("op-%d", i+1)
+		switch op {
+		case pluginSemanticHover:
+			f.deliver(t, id, pluginMethodHover, hoverResult(t, "server hover"))
+		case pluginSemanticTokens:
+			f.deliver(t, id, pluginMethodSemanticTokens, tokensResult(t, 0, 3))
+		case pluginSemanticFoldingRanges:
+			f.deliver(t, id, "textDocument/foldingRange", json.RawMessage(`{"ranges":[]}`))
+		default:
+			t.Fatalf("unexpected request %s", op)
+		}
+	}
+	awaitStateWithin(t, f.h, 3*time.Second, "server hover and colors", func() bool { return f.h.shows("server hover") && providerClassAt(f.d, 0) })
+	if len(seen) != 3 || len(k.requests) != 0 || len(f.d.view.FoldRanges()) != 0 {
+		t.Fatalf("server operations %v, provider calls %d, folds %v", seen, len(k.requests), f.d.view.FoldRanges())
+	}
+}
+
+func TestProviderFoldEmptyAndInvalidResults(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		wantFolds   int
+	}{
+		{"valid empty", "[]", 0}, {"invalid range", `[{"startLine":2,"endLine":0}]`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, k := newRegisteredProviderFixture(t, json.RawMessage(`{"foldingRange":{"function":"fixture.complete"}}`))
+			// Session is synchronized and lacks folding support. Indentation offers one fallback range.
+			if !f.d.view.ApplyTextChange(editorview.PrepareTextChange(f.d.view.TextSnapshot(), "head\n    child\ntail", 0)) {
+				t.Fatal("edit failed")
+			}
+			call := awaitValueWithin(t, f.h, 3*time.Second, k.requests, "folding fallback request")
+			k.replyValue(call, json.RawMessage(tc.reply))
+			awaitStateWithin(t, f.h, 3*time.Second, "fold result", func() bool {
+				return f.d.folds.cancel == nil && len(f.d.view.FoldRanges()) == tc.wantFolds
+			})
+		})
+	}
+}
+
+func TestLeavingHoverDuringDiscoveryDropsGesture(t *testing.T) {
+	f, k := newRegisteredProviderFixture(t, json.RawMessage(`{"hover":{"function":"fixture.complete"}}`))
+	prep := beginCompletionLanguageDiscovery(f)
+	f.h.app.startPluginHover(f.p, f.d, 0, 0, gfx.Rect{}, true, false)
+	f.h.app.leaveSemanticHover()
+	f.h.app.finishPluginServerPreparation(prep, f.d.languageID, "", "", nil, nil)
+	f.h.settle()
+	if len(k.requests) != 0 || f.h.app.semantics.hover.open {
+		t.Fatal("hover survived pointer leave")
+	}
+}
+
+func TestWithdrawnFoldingProviderDropsReply(t *testing.T) {
+	f, k := newRegisteredProviderFixture(t, json.RawMessage(`{"foldingRange":{"function":"fixture.complete"}}`))
+	prep := beginCompletionLanguageDiscovery(f)
+	if !f.d.view.ApplyTextChange(editorview.PrepareTextChange(f.d.view.TextSnapshot(), "head\n    child\ntail", 0)) {
+		t.Fatal("edit failed")
+	}
+	f.h.app.finishPluginServerPreparation(prep, f.d.languageID, "", "", nil, nil)
+	call := awaitValueWithin(t, f.h, 3*time.Second, k.requests, "fold request before withdrawal")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	params, _ := json.Marshal(map[string]string{"subscriptionID": k.subscriptionID})
+	if _, failure := f.h.app.plugins.HostServices.Respond(pluginhost.WithCaller(ctx, call.caller), pluginhost.MethodPrefix+"subscriptions/dispose", params); failure != nil {
+		t.Fatal(failure)
+	}
+	k.replyValue(call, json.RawMessage(`[{"startLine":0,"endLine":2}]`))
+	awaitStateWithin(t, f.h, 3*time.Second, "indentation fold after withdrawal", func() bool {
+		r := f.d.view.FoldRanges()
+		return len(r) == 1 && r[0].EndLine == 1 && f.d.folds.cancel == nil
+	})
+	f.h.settle()
+	r := f.d.view.FoldRanges()
+	if len(r) != 1 || r[0].EndLine != 1 {
+		t.Fatalf("withdrawn provider range survived: %v", r)
 	}
 }
