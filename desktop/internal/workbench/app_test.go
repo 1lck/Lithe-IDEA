@@ -174,6 +174,13 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 				t.Errorf("waiting for settings after driver close: %v", ctx.Err())
 			}
 		}
+		if idle := h.app.sessions.workspaceSession.idleChan(); idle != nil {
+			select {
+			case <-idle:
+			case <-ctx.Done():
+				t.Errorf("waiting for workspace session after driver close: %v", ctx.Err())
+			}
+		}
 	})
 	return h
 }

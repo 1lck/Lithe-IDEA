@@ -112,9 +112,13 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 	}
 	prompt.onAnswer = func(choice *int) {
 		if choice == nil || *choice == 0 {
+			a.openingRoot = ""
 			// A project tab made to open the folder has nothing to show without it.
 			if a.project == nil {
 				a.sessions.leave(a)
+			}
+			if a.sessions != nil && !a.sessions.closing {
+				a.sessions.saveWorkspaceSession()
 			}
 			return
 		}

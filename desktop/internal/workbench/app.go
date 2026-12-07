@@ -70,6 +70,8 @@ type Kernel interface {
 	GitCheckoutBranch(ctx context.Context, text string) (string, error)
 	GitDirectoryPointer(ctx context.Context, text string) (string, error)
 	ReduceChromeLayout(ctx context.Context, catalog []core.ChromeItem, state core.ChromeLayout, action core.ChromeAction) (core.ChromeLayout, bool, error)
+	NormalizeWorkspaceSession(ctx context.Context, session core.WorkspaceSession) (core.WorkspaceSession, error)
+	PlanWorkspaceSessionRestore(ctx context.Context, req core.WorkspaceSessionRestoreRequest) (core.WorkspaceSessionRestorePlan, error)
 	GitStatus(ctx context.Context, root string) (core.GitStatus, error)
 	GitReferences(ctx context.Context, root string) (core.GitReferences, error)
 	GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error)
@@ -702,8 +704,10 @@ type project struct {
 	rebase rebaseState
 	// gitHistory is the history actions of the log's commit menu and the merge, cherry-pick or
 	// revert Git holds active (git_history.go).
-	gitHistory       historyState
-	fileTypeMappings *projectFileTypeMappings
+	gitHistory           historyState
+	fileTypeMappings     *projectFileTypeMappings
+	lastEditorSession    *savedEditorSession
+	hasLastEditorSession bool
 }
 
 // App is the state of the window.
@@ -753,6 +757,8 @@ type App struct {
 	// startupPath is the project folder the window opens once it exists (Options.OpenPath).
 	startupPath string
 	startupFile string
+	// openingRoot tracks an in-flight local project open before openProjectWithTrust installs a.project.
+	openingRoot string
 	// newWindow is Options.NewWindow.
 	newWindow        bool
 	documentOnly     bool
@@ -1865,6 +1871,13 @@ func (a *App) chooseProject(surface actionSurface) {
 func (a *App) openProjectHere(path string) {
 	root, err := filepath.Abs(wslpath.ToNative(path))
 	if err != nil {
+		a.openingRoot = ""
+		if a.project == nil && len(a.sessions.list) > 1 {
+			a.sessions.leave(a)
+		}
+		if a.sessions != nil && !a.sessions.closing {
+			a.sessions.saveWorkspaceSession()
+		}
 		a.operationFailed("workspace_open", documentLogError(err))
 		a.notifyError(a.text.Errors.OpenFailed(err.Error()))
 		return
@@ -1873,10 +1886,18 @@ func (a *App) openProjectHere(path string) {
 		if err == nil {
 			err = errors.New("not a directory")
 		}
+		a.openingRoot = ""
+		if a.project == nil && len(a.sessions.list) > 1 {
+			a.sessions.leave(a)
+		}
+		if a.sessions != nil && !a.sessions.closing {
+			a.sessions.saveWorkspaceSession()
+		}
 		a.operationFailed("workspace_open", documentLogError(err))
 		a.notifyError(a.text.Errors.FolderMissing(root))
 		return
 	}
+	a.openingRoot = root
 	a.openProjectByTrust(root)
 }
 
@@ -1893,6 +1914,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		p.ctx, p.cancel = context.WithCancel(ctx)
 		a.searchView.reset()
 		a.openTerminals(p)
+		a.openingRoot = ""
 		a.project = p
 		a.activeProjectMappings.Store(p.fileTypeMappings)
 		a.loadProjectFileTypeMappings(p, p.fileTypeMappings)
@@ -1922,6 +1944,9 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.restoreCheckpoints(p)
 		a.openPendingFiles(p)
 		a.resumePendingAgent(p)
+		if a.sessions != nil && !a.sessions.closing {
+			a.sessions.saveWorkspaceSession()
+		}
 	})
 }
 
@@ -1930,6 +1955,10 @@ func (a *App) closeProject() { a.requestCloseProject(nil) }
 
 // requestCloseProject waits for all document writes before destroying project resources.
 func (a *App) requestCloseProject(after func()) {
+	a.requestCloseProjectWithCancel(after, nil)
+}
+
+func (a *App) requestCloseProjectWithCancel(after, cancelled func()) {
 	if a.closingProject {
 		return
 	}
@@ -1944,22 +1973,27 @@ func (a *App) requestCloseProject(after func()) {
 	saved := func(ok bool) {
 		a.closingProject = false
 		if !ok || a.project != p {
+			if cancelled != nil {
+				cancelled()
+			}
 			return
 		}
 		lifecycle := exitContextCloseWorkspace
 		if after != nil {
 			lifecycle = exitContextQuit
 		}
-		a.confirmProcessExit(p, lifecycle, func() {
+		a.confirmProcessExitWithCancel(p, lifecycle, func() {
 			// A remote workspace then decides the programs its host runs (remote_close.go).
-			a.confirmRemoteClose(p, func() {
+			a.confirmRemoteCloseWithCancel(p, func() {
 				p.tree.afterWrites(func() {
 					if a.project == p {
 						a.finishCloseProject(p, after)
+					} else if cancelled != nil {
+						cancelled()
 					}
 				})
-			})
-		})
+			}, cancelled)
+		}, cancelled)
 	}
 	// A committed move can still have tabs at their old paths. Don't verify or
 	// save them for close until the result has installed their new paths.
@@ -1980,6 +2014,9 @@ func (a *App) finishCloseProject(p *project, after func()) {
 		// A project closed on its own leaves its tab when the window has others.
 		a.sessions.leave(a)
 		a.sessions.active.refreshRecent()
+		if a.sessions != nil && !a.sessions.closing {
+			a.sessions.saveWorkspaceSession()
+		}
 	}
 }
 

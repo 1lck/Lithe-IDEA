@@ -45,6 +45,9 @@ func (a *App) scheduleAutoSave(p *project, d *document) {
 func (a *App) onFocusLost() gfx.EventResult {
 	cleared := a.clearHoveredLink()
 	p := a.project
+	if p != nil {
+		a.scheduleEditorSessionSave(p)
+	}
 	if p == nil || a.settings.DisableAutoSave {
 		return gfx.EventResult{Repaint: cleared}
 	}
