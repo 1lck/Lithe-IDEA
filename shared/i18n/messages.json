@@ -12218,6 +12218,16 @@
       }
     },
     {
+      "id": "desktop.history.filesCountOne",
+      "description": "Count of files in a directory Local History change event when it holds exactly one file",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
       "id": "desktop.history.eventsHeading",
       "description": "Heading of the change events list in directory Local History",
       "platforms": [

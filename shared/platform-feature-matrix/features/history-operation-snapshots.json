@@ -21,7 +21,9 @@
       "desktop/internal/workbench/local_history_visual_test.go",
       "docs/assets/local-history-2631",
       "desktop/internal/workbench/local_history_actor_test.go",
-      "desktop/internal/workbench/local_history_host_write_test.go"
+      "desktop/internal/workbench/local_history_host_write_test.go",
+      "desktop/internal/i18n/history_messages.go",
+      "desktop/internal/i18n/count_language_test.go"
     ]
   },
   "windows": {
@@ -40,10 +42,12 @@
       "desktop/internal/workbench/gitpull.go",
       "desktop/internal/workbench/gitlog_ref_menu.go",
       "desktop/internal/workbench/local_history_actor_test.go",
-      "desktop/internal/workbench/local_history_host_write_test.go"
+      "desktop/internal/workbench/local_history_host_write_test.go",
+      "desktop/internal/i18n/history_messages.go",
+      "desktop/internal/i18n/count_language_test.go"
     ]
   },
   "owner": "Local History",
-  "verification": "Viva：desktop-go.sh test ./internal/workbench/ -run 'LocalHistory|DeletingFromTheTree|ReloadFromDisk|RollbackKeeps|DirectGitPullFetchesBeforeSnapshot' 用真实 Core 覆盖：单文件本地历史窗口默认选中最新快照并并排对比；目录与项目根本地历史接入 Core history.directoryEvents，按操作分组展示受影响文件、标出已删除文件、支持“全部/仅已删除”筛选并在恢复已删除文件时重建父目录写回磁盘后刷新列表；直接从拉取对话框或日志分支菜单拉取远端分支前先 fetch 再拍 beforeVcsUpdate 快照，确保远端新提交覆盖或删除的文件均保留历史。截图：-tags 'vivahead lithevisual' -run 'TestVisualLocalHistory|TestVisualDirectoryLocalHistory'（浅色/深色 × 中/英）。原生窗口与 Windows 实机验收待做。",
+  "verification": "Viva：desktop-go.sh test ./internal/workbench/ -run 'LocalHistory|DeletingFromTheTree|ReloadFromDisk|RollbackKeeps|DirectGitPullFetchesBeforeSnapshot' 用真实 Core 覆盖：单文件本地历史窗口默认选中最新快照并并排对比；目录与项目根本地历史接入 Core history.directoryEvents，按操作分组展示受影响文件、标出已删除文件、支持“全部/仅已删除”筛选并在恢复已删除文件时重建父目录写回磁盘后刷新列表；直接从拉取对话框或日志分支菜单拉取远端分支前先 fetch 再拍 beforeVcsUpdate 快照，确保远端新提交覆盖或删除的文件均保留历史。截图：-tags 'vivahead lithevisual' -run 'TestVisualLocalHistory|TestVisualDirectoryLocalHistory'（浅色/深色 × 中/英）。#2783：目录本地历史变更事件的文件数英文按单复数区分（1 file / N files），中文均为“N 个文件”；desktop-go.sh test ./internal/i18n -run 'TestSingularBranchedCatalogHelpersKeepSingularForOne|TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches' 覆盖。原生窗口与 Windows 实机验收待做。",
   "notes": "#2631：Git 更新（更新项目、拉取对话框、日志分支菜单拉取，拉取前均先 fetch 刷新远端引用）、签出（分支、修订、共同分支）、硬重置、回滚和项目树删除前，宿主调用 Core history.snapshotBatch 为受影响文件建一批快照（同一操作一个 operationId，内容自上次快照未变的文件不重复保存）。编辑器因磁盘修改重新载入时，先记被替换的文本再记新文本。单文件与目录/项目根“显示本地历史”均在项目树右键菜单提供：目录模式接入 Core history.directoryEvents，三栏展示变更事件、受影响文件（含已删除标记）和并排 Diff，支持筛选已删除文件及按文件恢复（已删除文件自动重建父目录并写回磁盘）。每条快照注明由谁造成：你、自动保存、插件、外部程序、Lithe。远程工作区不提供。未做：未打开文件的磁盘外部修改监听（#2631 第 4 项）。"
 }
