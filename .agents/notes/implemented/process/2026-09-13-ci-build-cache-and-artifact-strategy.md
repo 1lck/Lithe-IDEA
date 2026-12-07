@@ -23,7 +23,7 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 - 编完 Core 立刻保存暂存 Core，不等测试或打包成功。不要用 `actions/cache` 在任务结束时统一保存：它只在任务成功时保存，测试失败一次，下一次运行又要冷编。v0.8.20 发版耗时 49 分钟，就是因为 Core 缓存这样丢失了。
 - 缓存里的 Core 必须和打包时自己编出来的一样。Linux 上用新 glibc 编出的 Core 在旧 glibc 上不能运行，所以 Linux 的键带 glibc 版本，Desktop CI 的 Linux 测试也改在 Release 打 Linux amd64 包用的 ubuntu-22.04 上跑，两边的键和字节完全一致。Windows 的暂存 Core 无论在 Windows runner 上原生编，还是在 Linux 上交叉编，得到的都是同样的 Windows 静态库、`lithe-mcp.exe` 和 `identity.txt`，链接都由 Windows runner 的 MinGW 完成，所以用 `enableCrossOsArchive` 共用一个键。
 - Cargo 构建目录（依赖、编译中间产物和构建脚本输出，约 300 MB；固定修订变化时只重编改动的部分）只由 main 保存。PR 只恢复、不保存：同一个 PR 的后续运行已经能恢复暂存 Core，而每个 PR 存一份构建目录会挤掉 main 和发版要读的缓存（仓库缓存上限 10 GB，已经用满）。发布标签的运行也只读 main 的 Cargo 缓存，只保存体积小的暂存 Core，让重跑同一标签的失败任务时不必再编；标签作用域里的缓存只有这个标签自己能读到。
-- macOS 打包任务在同一个 Cargo 目标目录里同时编两种芯片（#2446 合并成一个任务，不要拆开），Cargo 键用 `…-release-darwin-arm64-amd64-…`。缓存键不能含逗号，所以不能直接把 `aarch64-apple-darwin,x86_64-apple-darwin` 写进去。
+- macOS 两种芯片（`darwin/arm64` 与 `darwin/amd64`）在 Desktop Release 与 AutoBuild 中拆成两个独立矩阵任务并行打包，不再在同一台 macOS runner 上串行循环；每个任务只编单个目标，Cargo 构建目录缓存键直接用单目标 `matrix.rust-target`（`aarch64-apple-darwin` 或 `x86_64-apple-darwin`），与 Desktop CI 和 Desktop Core cache 的键保持一致。
 - 读取固定修订和 glibc 版本的逻辑只在 `.github/actions/resolve-desktop-core-pin` 一处，所有工作流都调用它，不要在工作流里再复制一份 sed。桌面 Core 的键不含构建脚本的哈希，判断旧缓存能否使用靠 `identity.txt` 记录的修订、rustc、目标、配置和 macOS 部署版本。如果修改构建脚本会改变 Core 的字节，却不改变这些字段（例如新增 Cargo 特性或链接参数），就必须同时把新参数写进 `identity.txt`，否则会继续恢复旧 Core。远程服务器的缓存键另含 `build-remote-server.sh` 的哈希。
 - 只缓存 Cargo 构建目录和暂存 Core，不缓存最终安装包或桌面可执行文件。Go 桌面端和安装包每次都从当前源码重新构建和打包。
 - Draft PR 关闭所有 macOS 和 Windows 测试，只保留 Linux 上的分类、格式、脚本和桌面测试；PR 标记为 ready for review 时重新触发完整检查。

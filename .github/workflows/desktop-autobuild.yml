@@ -50,16 +50,24 @@ jobs:
       skip: ${{ steps.identity.outputs.skip }}
 
     steps:
-      - name: Check out the source branch
+      # Generate the matrix from the workflow's own commit so manual runs targeting an older
+      # source branch still emit the matrix shape this workflow expects.
+      - name: Check out the workflow package contract
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.SOURCE_BRANCH }}
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts/ci/common/desktop-packages.mjs
 
       - name: Resolve the shared package matrix
         id: packages
         run: |
           matrix="$(node scripts/ci/common/desktop-packages.mjs matrix)"
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the source branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_BRANCH }}
 
       # Every build job checks out this commit, so a push during the run cannot mix two sources.
       # A scheduled run whose commit is already published builds nothing.
@@ -261,37 +269,19 @@ jobs:
 
       # Each target's staged release Core has one key that Desktop CI, Desktop Core cache, AutoBuild and
       # Desktop Release share, so a Core that main already built is restored instead of compiled.
-      - name: Restore staged release Core (macOS arm64)
-        id: core-stage-darwin-arm64
-        if: matrix.os == 'darwin'
-        uses: actions/cache/restore@v6
-        with:
-          path: .artifacts/desktop/lithe-core/aarch64-apple-darwin/release
-          key: desktop-core-staged-aarch64-apple-darwin-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
-
-      - name: Restore staged release Core (macOS amd64)
-        id: core-stage-darwin-amd64
-        if: matrix.os == 'darwin'
-        uses: actions/cache/restore@v6
-        with:
-          path: .artifacts/desktop/lithe-core/x86_64-apple-darwin/release
-          key: desktop-core-staged-x86_64-apple-darwin-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
-
-      - name: Restore staged release Core (Linux)
-        id: core-stage-linux
-        if: matrix.os == 'linux'
+      - name: Restore staged release Core
+        id: core-stage
+        if: matrix.os != 'windows'
         uses: actions/cache/restore@v6
         with:
           path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
           key: desktop-core-staged-${{ matrix.rust-target }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
 
-      # A Linux job builds one target and uses the key Desktop CI and Desktop Core cache keep for it.
-      # The macOS job builds both targets into one target directory and has a key of its own.
+      # Each non-Windows job builds one target and uses the Cargo build key Desktop CI and Desktop
+      # Core cache keep for it.
       - name: Restore the core build
         id: core-build
-        if: >-
-          (matrix.os == 'darwin' && (steps.core-stage-darwin-arm64.outputs.cache-hit != 'true' || steps.core-stage-darwin-amd64.outputs.cache-hit != 'true')) ||
-          (matrix.os == 'linux' && steps.core-stage-linux.outputs.cache-hit != 'true')
+        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -299,41 +289,25 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             .artifacts/desktop/lithe-core-rust
-          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.os == 'linux' && matrix.rust-target || format('{0}-{1}', matrix.os, matrix.arch) }}-${{ steps.core-pin.outputs.revision }}
+          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.rust-target }}-${{ steps.core-pin.outputs.revision }}
           restore-keys: |
-            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.os == 'linux' && matrix.rust-target || format('{0}-{1}', matrix.os, matrix.arch) }}-
+            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.rust-target }}-
 
-      # The same command package-desktop.sh runs for each architecture. Staging before packaging
+      # The same command package-desktop.sh runs for this architecture. Staging before packaging
       # lets the steps below save the Core even when packaging fails.
       - name: Stage release Core
         if: steps.core-build.outcome == 'success'
         env:
-          DESKTOP_ARCHES: ${{ matrix.arches }}
-        run: |
-          for arch in $DESKTOP_ARCHES; do
-            GOARCH="$arch" LITHE_DESKTOP_CORE_PROFILE=release ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
-          done
+          GOARCH: ${{ matrix.arch }}
+          LITHE_DESKTOP_CORE_PROFILE: release
+        run: ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
 
-      - name: Save staged release Core (macOS arm64)
-        if: matrix.os == 'darwin' && steps.core-stage-darwin-arm64.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: .artifacts/desktop/lithe-core/aarch64-apple-darwin/release
-          key: ${{ steps.core-stage-darwin-arm64.outputs.cache-primary-key }}
-
-      - name: Save staged release Core (macOS amd64)
-        if: matrix.os == 'darwin' && steps.core-stage-darwin-amd64.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: .artifacts/desktop/lithe-core/x86_64-apple-darwin/release
-          key: ${{ steps.core-stage-darwin-amd64.outputs.cache-primary-key }}
-
-      - name: Save staged release Core (Linux)
-        if: matrix.os == 'linux' && steps.core-stage-linux.outputs.cache-hit != 'true'
+      - name: Save staged release Core
+        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
-          key: ${{ steps.core-stage-linux.outputs.cache-primary-key }}
+          key: ${{ steps.core-stage.outputs.cache-primary-key }}
 
       - name: Save the core build
         if: steps.core-build.outcome == 'success' && steps.core-build.outputs.cache-hit != 'true'
@@ -355,22 +329,15 @@ jobs:
           WINDOWS_CERTIFICATE: ${{ matrix.os == 'windows' && secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 || '' }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ matrix.os == 'windows' && secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD || '' }}
           WINDOWS_TIMESTAMP_URL: ${{ matrix.os == 'windows' && secrets.WINDOWS_TIMESTAMP_SERVER || '' }}
-          DESKTOP_ARCHES: ${{ matrix.arches }}
+          DESKTOP_ARCH: ${{ matrix.arch }}
           # Every platform records the same build time and commit. The feed keys are public; the
           # private signing key never reaches a packaging runner.
           LITHE_AUTOBUILD_VERSION: ${{ needs.prepare.outputs.version }}
           LITHE_BUILD_TIME: ${{ needs.prepare.outputs.timestamp }}
           LITHE_BUILD_COMMIT: ${{ needs.prepare.outputs.sha }}
           LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
-        run: |
-          for arch in $DESKTOP_ARCHES; do
-            skip_check=0
-            if [[ "${{ matrix.os }}" == "darwin" && "$arch" != "arm64" ]]; then
-              skip_check=1
-            fi
-            LITHE_SKIP_FILE_ASSOCIATIONS_CHECK="$skip_check" \
-              bash scripts/ci/desktop-autobuild/package-autobuild.sh "$arch"
-          done
+          LITHE_SKIP_FILE_ASSOCIATIONS_CHECK: ${{ matrix.os == 'darwin' && matrix.arch != 'arm64' && '1' || '0' }}
+        run: bash scripts/ci/desktop-autobuild/package-autobuild.sh "$DESKTOP_ARCH"
 
       - name: Upload the packages
         uses: actions/upload-artifact@v7

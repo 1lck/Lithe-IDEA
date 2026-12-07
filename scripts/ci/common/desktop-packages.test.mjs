@@ -11,7 +11,7 @@ test('both channels cover all five targets and twelve downloadable packages', ()
   assert.deepEqual(packageTargets.map(({ os, arch }) => `${os}/${arch}`),
     ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64', 'linux/arm64']);
   assert.deepEqual(packageMatrix().map(({ os, arches, runner }) => `${os}:${arches}@${runner}`),
-    ['darwin:arm64 amd64@macos-26', 'windows:amd64@windows-2022', 'linux:amd64@ubuntu-22.04', 'linux:arm64@ubuntu-22.04-arm']);
+    ['darwin:arm64@macos-26', 'darwin:amd64@macos-26', 'windows:amd64@windows-2022', 'linux:amd64@ubuntu-22.04', 'linux:arm64@ubuntu-22.04-arm']);
   const names = packageNames(version);
   assert.equal(names.length, 12);
   for (const arch of ['arm64', 'amd64']) {
@@ -59,6 +59,11 @@ test('both workflow matrices and publication gates consume the common package co
     assert.match(source, /node scripts\/ci\/common\/desktop-packages.mjs matrix/);
     if (workflow === 'desktop-release') assert.match(source, /desktop-packages.mjs verify/);
     else {
+      assert.ok(
+        source.indexOf('ref: ${{ github.workflow_sha }}') < source.indexOf('node scripts/ci/common/desktop-packages.mjs matrix')
+        && source.indexOf('node scripts/ci/common/desktop-packages.mjs matrix') < source.indexOf('ref: ${{ env.SOURCE_BRANCH }}'),
+        'AutoBuild must resolve the matrix from github.workflow_sha before checking out SOURCE_BRANCH',
+      );
       const publisher = await readFile(new URL('../desktop-autobuild/publish-autobuild.sh', import.meta.url), 'utf8');
       assert.match(publisher, /desktop-packages.mjs" verify/);
       assert.ok(publisher.indexOf('desktop-packages.mjs" verify') < publisher.indexOf('if ! gh release view'));
