@@ -80,6 +80,7 @@ type worktreeChanges struct {
 	busy    bool
 	err     error
 	changes []core.GitChange
+	read    gitStatusRead
 }
 
 // worktreeHistory is the commits reachable from the HEAD of the worktree at path, read a page
@@ -446,7 +447,7 @@ func (a *App) loadWorktreeChangesWithStatus(p *project, path string, done gitSta
 	if w.changes == nil {
 		w.changes = map[string]*worktreeChanges{}
 	}
-	entry := &worktreeChanges{loading: true}
+	entry := &worktreeChanges{loading: true, read: p.newGitStatusRead(path)}
 	if old := w.changes[path]; old != nil && old.err == nil {
 		entry.changes = old.changes
 	}
@@ -456,13 +457,16 @@ func (a *App) loadWorktreeChangesWithStatus(p *project, path string, done gitSta
 		status, err := kernel.GitStatus(ctx, path)
 		return func(a *App) {
 			accepted := p.worktrees.changes[path] == entry
-			if done != nil {
-				var observed *core.GitStatus
-				if accepted && err == nil {
-					observed = &status
-				}
-				defer done(path, observed)
+			var observed *core.GitStatus
+			if accepted && err == nil {
+				observed = &status
 			}
+			defer a.finishGitStatusRead(p, &entry.read, observed, func() *gitStatusRead {
+				if newest := p.worktrees.changes[path]; newest != nil {
+					return &newest.read
+				}
+				return nil
+			}, done)
 			if !accepted {
 				return
 			}

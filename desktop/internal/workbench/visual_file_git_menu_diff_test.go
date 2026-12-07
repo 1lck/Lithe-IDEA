@@ -35,6 +35,9 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 		{"rollback-superseded-status", func(t *testing.T, h *harness, capture func(string)) {
 			checkFileGitMenuDiffSupersededStatus(t, h, false, capture)
 		}},
+		{"rollback-superseding-clean-status", func(t *testing.T, h *harness, capture func(string)) {
+			checkSupersedingCleanRollback(t, h, false, "newer-first", capture)
+		}},
 		{"multi-repository", checkFileMenuDiffIsolatesRepositories},
 		{"repository-navigation", func(t *testing.T, h *harness, capture func(string)) {
 			checkFileMenuDiffRepositoryNavigation(t, h, "tree", capture)
@@ -65,7 +68,7 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 				}
 				git := gitKernel{Client: core.NewClient()}
 				var kernel Kernel = git
-				if strings.HasPrefix(scene.name, "rollback-index-") || scene.name == "rollback-superseded-status" {
+				if strings.HasPrefix(scene.name, "rollback-index-") || scene.name == "rollback-superseded-status" || scene.name == "rollback-superseding-clean-status" {
 					kernel = &rollbackDiffKernel{gitKernel: git}
 				}
 				if scene.name == "repository-navigation" || strings.HasPrefix(scene.name, "root-alias-") {

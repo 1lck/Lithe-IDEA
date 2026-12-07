@@ -26,7 +26,7 @@
 - 原有自身仓库入口按项目别名打开过编辑器时，Diff 返回与可写侧共用该文档。绑定只指向当前文件和仍打开的真实标签。在同一受信任项目和会话内通过原路径重新打开文件时，仍显示该文件的 Diff 会接回新文档并刷新可写侧。已存在的脏缓冲区优先保留。文件切换会重新查找，关闭且尚未重开时按当前文件正常打开。通用别名、被 Git 跟踪的末级文件链接注解正文和已暂存重命名回滚分别见 [#2748](https://github.com/1lck/Lithe-IDEA/issues/2748)、[#2749](https://github.com/1lck/Lithe-IDEA/issues/2749) 和 [#2750](https://github.com/1lck/Lithe-IDEA/issues/2750)。
 
 - 工作区 Diff 按 Core 在当前受信任项目和会话确认的两种根路径拼法复用和刷新。保留这个对应关系，Commit 接手文件导航后仍可使用它。匹配继续检查 Git 相对文件路径与比较来源。打开文件、输入和保存照编辑文档的路径执行，Git 读写照当前入口选定的仓库根执行。
-- 普通未暂存文件整文件回滚成功后，Diff 复用此次刷新已经发起的 Core 状态读取。主 checkout 取项目状态，linked worktree 取其 Changes 状态。只有当前会话、同一 checkout 的完整结果确认目标已无改动时才直接显示空态。暂存、未暂存、重命名源和覆盖目标的未跟踪目录汇总都保留为改动。临时索引的空分块读取可能只返回元数据分隔符，所以已确认干净的文件可直接显示空态。两次独立 Diff 读取之间可能发生索引删除或两端写入，单次状态观察提供索引和工作区的同一份记录。项目状态代次或 Worktrees Changes 条目已被替换时，旧请求仍完成回滚回调，原标签按正常流程读取。已加载更新内容的 Diff 保留其结果。状态缺失、失败、仍有改动以及部分回滚继续走原有 Diff 读取。
+- 普通未暂存文件整文件回滚成功后，Diff 复用此次刷新已经发起的 Core 状态读取。主 checkout 取项目状态，linked worktree 取其 Changes 状态。只有当前会话、同一 checkout 的完整结果确认目标已无改动时才直接显示空态。暂存、未暂存、重命名源和覆盖目标的未跟踪目录汇总都保留为改动。临时索引的空分块读取可能只返回元数据分隔符，所以已确认干净的文件可直接显示空态。两次独立 Diff 读取之间可能发生索引删除或两端写入，单次状态观察提供索引和工作区的同一份记录。项目状态代次或 Worktrees Changes 条目已被替换时，回滚回调使用同一 checkout、同一受信任会话在此次回滚后接受的状态。较新请求仍在途时，最多等这一次已有读取。旧代次、状态错误和已撤销的信任不能证明空态。状态缺失、失败、仍有改动以及部分回滚继续走原有 Diff 读取。
 - 文件菜单绑定记录编辑器 ID、路径和会话。树移动完成后，旧 Diff 先脱离被移动的编辑器，再用原 Git 路径重读。这样旧标签的输入、保存和打开文件动作都用旧文件。两个入口重选同一个 Diff 时，正在编辑的脏缓冲区随标签保留。
 
 例如，Git 日志显示 A 时，右键 `A/linked-B/B.txt` 仍会显示 B 的独有分支，并对 B 的 `B.txt` 暂存。若父目录链接指向未发现的工作区外仓库，文件菜单没有 Git 操作。
@@ -52,7 +52,7 @@
 - `LITHE_FILE_MENU_DIFF_VISUAL_OUT=<目录> ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' -run '^TestVisualFileGitMenuDiffReview$' ./internal/workbench` 用同一夹具输出浅色英文和深色中文的对照图。
 - 实际仓库根链接夹具覆盖树改名后的草稿、输入、保存和磁盘字节。按两种入口顺序复用，再保持原页完成整文件回滚和刷新。额外夹具检查独立仓库、linked worktree、索引、信任和会话边界。
 - 回滚复验在真实恢复后、状态读取前替换索引条目、移除索引条目、只改工作副本或同时改两端。核对原 Diff、Git 状态、磁盘字节和索引对象。另对照正常回滚、纯暂存、状态读取失败和部分恢复，并确认多标签只复用一次显式状态刷新。
-- 在主 checkout 和 linked worktree 的回滚确认后延迟 Core 已取得的干净状态，再写入并暂存新正文并发布较新状态。释放旧结果后检查原 Diff 显示新正文和一处差异，磁盘和索引仍保留新内容。Diff 已先加载新正文时，确认标签没有多读一次。
+- 在主 checkout 和 linked worktree 的回滚确认后延迟 Core 已取得的干净状态，再写入并暂存新正文并发布较新状态。释放旧结果后检查原 Diff 显示新正文和一处差异，磁盘和索引仍保留新内容。Diff 已先加载新正文时，确认标签没有多读一次。 使用 macOS 实际文件监听器以及受控项目和 Worktrees Changes 刷新重放较新状态仍干净的情况，覆盖两种返回顺序和较新读取失败。原标签在真实干净时显示无差异。
 - `./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh`
 - `./scripts/agent-notes/verify-agent-notes.sh`
 
@@ -67,4 +67,5 @@
 - `desktop/internal/workbench/file_git_menu_diff_test.go`
 - `desktop/internal/workbench/file_git_menu_rollback_diff_test.go`
 - `desktop/internal/workbench/git_rollback_status_test.go`
+- `desktop/internal/workbench/git_rollback_clean_status_test.go`
 - `shared/platform-feature-matrix/features/git-explorer-context-actions.json`

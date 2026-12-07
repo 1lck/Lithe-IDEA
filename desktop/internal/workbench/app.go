@@ -625,6 +625,7 @@ type project struct {
 	git    gitState
 	// gitStatusGeneration orders status reads, including reads begun after background writes.
 	gitStatusGeneration atomic.Uint64
+	gitStatusRead       *gitStatusRead
 	log                 gitLogState
 	logReads            logCursorReads
 	commit              commitState

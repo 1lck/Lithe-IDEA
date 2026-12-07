@@ -47,6 +47,8 @@ type projectTrust struct {
 	// codeAllowed tells the plans built on background goroutines whether the project's code may
 	// run (BuildPlanRequest.ProjectCodeAllowed and the like).
 	codeAllowed atomic.Bool
+	// revision distinguishes status reads across a change in trust on the same session.
+	revision uint64
 	// asking is set while the question to trust the project is shown, so a second action does
 	// not queue a second question.
 	asking bool
@@ -267,6 +269,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	if trusted == was {
 		return
 	}
+	p.trust.revision++
 	if !trusted {
 		a.clearFileGitMenu()
 		a.closeGitObservation(p)

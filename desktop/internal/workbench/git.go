@@ -44,9 +44,72 @@ func (a *App) reloadGit(p *project) {
 	a.reloadGitWithStatus(p, nil)
 }
 
-// gitStatusCompletion receives this read's accepted snapshot on the window thread.
+// gitStatusCompletion receives an accepted post-write snapshot on the window thread.
 // A nil status leaves the operation without proof of a clean path.
 type gitStatusCompletion func(readRoot string, status *core.GitStatus)
+
+// gitStatusRead records the source and completion of a project or worktree status
+// request. Only the publisher can give it a snapshot.
+type gitStatusRead struct {
+	root, session string
+	trusted       bool
+	trustRevision uint64
+	generation    uint64
+	completed     bool
+	status        *core.GitStatus
+	waiters       []func()
+}
+
+func (p *project) newGitStatusRead(root string) gitStatusRead {
+	session, trusted := p.gitSession()
+	return gitStatusRead{root: root, session: session, trusted: trusted, trustRevision: p.trust.revision}
+}
+
+func (p *project) currentGitStatusRead() *gitStatusRead {
+	read := p.gitStatusRead
+	if read != nil && read.generation == p.gitStatusGeneration.Load() {
+		return read
+	}
+	return nil
+}
+
+func (read *gitStatusRead) sameSource(p *project, other *gitStatusRead) bool {
+	session, trusted := p.gitSession()
+	return other != nil && read.root == other.root &&
+		trusted && read.trusted && other.trusted && session == read.session && session == other.session &&
+		p.trust.revision == read.trustRevision && p.trust.revision == other.trustRevision
+}
+
+// finishGitStatusRead completes a rollback from the currently accepted read of its
+// source. If that read is still running, wait for it once, within its Git timeout.
+// A further replacement may supply an accepted result, but cannot extend the wait.
+func (a *App) finishGitStatusRead(p *project, read *gitStatusRead, status *core.GitStatus, current func() *gitStatusRead, done gitStatusCompletion) {
+	read.completed, read.status = true, status
+	waiters := read.waiters
+	read.waiters = nil
+	for _, resume := range waiters {
+		resume()
+	}
+	if done == nil {
+		return
+	}
+	op := a.op
+	notify := func(result *gitStatusRead) {
+		var observed *core.GitStatus
+		if result != nil && result.completed && read.sameSource(p, result) {
+			observed = result.status
+		}
+		a.within(op, func(*App) { done(read.root, observed) })
+	}
+	// The current request is this read or one that started later on the same
+	// project or Worktrees Changes entry. Its old cached Changes are not a result.
+	next := current()
+	if next != nil && !next.completed && read.sameSource(p, next) {
+		next.waiters = append(next.waiters, func() { notify(current()) })
+		return
+	}
+	notify(next)
+}
 
 func (a *App) reloadGitWithStatus(p *project, done gitStatusCompletion) {
 	a.readGit(p, func(ctx context.Context) context.Context {
@@ -56,15 +119,15 @@ func (a *App) reloadGitWithStatus(p *project, done gitStatusCompletion) {
 
 // readGit reads the status of p under the context policy gives its request.
 func (a *App) readGit(p *project, policy func(context.Context) context.Context, done gitStatusCompletion) {
-	generation := p.gitStatusGeneration.Add(1)
+	read := p.newGitStatusRead(p.root)
+	read.generation = p.gitStatusGeneration.Add(1)
+	p.gitStatusRead = &read
 	if p.safeMode() {
 		// The repository's configuration can name a program Git runs while it reads the status
 		// (core.fsmonitor), so safe mode reads none until the project is trusted
 		// (applyProjectTrust).
-		a.setGit(p, gitState{loaded: true, safeMode: true}, generation)
-		if done != nil {
-			done(p.root, nil)
-		}
+		a.setGit(p, gitState{loaded: true, safeMode: true}, read.generation)
+		a.finishGitStatusRead(p, &read, nil, p.currentGitStatusRead, done)
 		return
 	}
 	kernel, root := a.kernel, p.root
@@ -81,14 +144,12 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 			case err == nil && remoteRepositoryAbove(p, status):
 				g = gitState{loaded: true, remoteAbove: true}
 			}
-			accepted := a.setGit(p, g, generation)
-			if done != nil {
-				var observed *core.GitStatus
-				if accepted && g.isRepository() {
-					observed = &status
-				}
-				defer done(root, observed)
+			accepted := a.setGit(p, g, read.generation)
+			var observed *core.GitStatus
+			if accepted && g.isRepository() {
+				observed = &status
 			}
+			defer a.finishGitStatusRead(p, &read, observed, p.currentGitStatusRead, done)
 			if !accepted {
 				return
 			}
