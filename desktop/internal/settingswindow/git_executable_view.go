@@ -16,15 +16,17 @@ import (
 var openGitExecutableFiles = app.OpenFiles
 
 type gitExecutableWork struct {
-	probe     func(ctx context.Context, candidate string) (core.GitExecutableInfo, error)
-	candidate string
-	testOnly  bool
+	probe         func(ctx context.Context, candidate string) (core.GitExecutableInfo, error)
+	candidate     string
+	testOnly      bool
+	saveOnSuccess bool
 }
 
 type gitExecutableProbeResult struct {
-	candidate string
-	testOnly  bool
-	info      core.GitExecutableInfo
+	candidate     string
+	testOnly      bool
+	saveOnSuccess bool
+	info          core.GitExecutableInfo
 }
 
 type gitExecutableDraft struct {
@@ -40,6 +42,10 @@ type gitExecutableDraft struct {
 }
 
 func (w *window) startGitExecutableProbe(candidate string, testOnly bool) {
+	w.startGitExecutableProbeWith(candidate, testOnly, false)
+}
+
+func (w *window) startGitExecutableProbeWith(candidate string, testOnly, saveOnSuccess bool) {
 	d := &w.gitExecutable
 	if d.busy || w.sess.finished.Load() || w.ctrl.opts.ProbeGitExecutable == nil {
 		return
@@ -56,19 +62,21 @@ func (w *window) startGitExecutableProbe(candidate string, testOnly bool) {
 				return gitExecutableProbeResult{}, err
 			}
 			return gitExecutableProbeResult{
-				candidate: work.candidate,
-				testOnly:  work.testOnly,
-				info:      info,
+				candidate:     work.candidate,
+				testOnly:      work.testOnly,
+				saveOnSuccess: work.saveOnSuccess,
+				info:          info,
 			}, nil
 		}).Sequential()
 	}
 	d.work = &gitExecutableWork{
-		probe:     w.ctrl.opts.ProbeGitExecutable,
-		candidate: strings.TrimSpace(candidate),
-		testOnly:  testOnly,
+		probe:         w.ctrl.opts.ProbeGitExecutable,
+		candidate:     strings.TrimSpace(candidate),
+		testOnly:      testOnly,
+		saveOnSuccess: saveOnSuccess,
 	}
 	d.busy = true
-	if testOnly {
+	if testOnly || saveOnSuccess {
 		d.testNote = ""
 		d.testIsError = false
 	} else {
@@ -89,7 +97,7 @@ func (w *window) takeGitExecutable() {
 	d.busy = false
 	language := w.marketLanguage()
 	if err != nil {
-		if d.work != nil && d.work.testOnly {
+		if d.work != nil && (d.work.testOnly || d.work.saveOnSuccess) {
 			d.testNote = i18n.SharedFormat(language, "desktop.git.settings.executableTestFailed", map[string]string{
 				"reason": err.Error(),
 			})
@@ -126,6 +134,21 @@ func (w *window) takeGitExecutable() {
 		d.testIsError = false
 		return
 	}
+	if result.saveOnSuccess {
+		if result.info.Executable == nil || *result.info.Executable == "" {
+			d.testNote = i18n.SharedFormat(language, "desktop.git.settings.executableTestNotFound", map[string]string{
+				"path": result.candidate,
+			})
+			d.testIsError = true
+			return
+		}
+		w.persistGitExecutable(result.candidate)
+		d.testNote = ""
+		d.testIsError = false
+		if w.ctrl.opts.GitIdentity != nil && !w.gitIdentity.busy {
+			w.startGitIdentityInspect(w.gitIdentity.scope)
+		}
+	}
 	d.ready = true
 	d.failure = ""
 	d.probed = result.info
@@ -140,18 +163,36 @@ func (w *window) takeGitExecutable() {
 	d.input.SetText(d.baseline)
 }
 
+func (w *window) persistGitExecutable(trimmed string) {
+	w.sess.values.GitExecutable = trimmed
+	if w.ctrl.opts.SetGitExecutable != nil {
+		w.ctrl.opts.SetGitExecutable(trimmed)
+	}
+}
+
 func (w *window) saveGitExecutable(path string) {
 	trimmed := strings.TrimSpace(path)
 	if w.sess.finished.Load() {
 		return
 	}
-	w.sess.values.GitExecutable = trimmed
-	if w.ctrl.opts.SetGitExecutable != nil {
-		w.ctrl.opts.SetGitExecutable(trimmed)
-	}
 	w.gitExecutable.testNote = ""
 	w.gitExecutable.testIsError = false
-	w.startGitExecutableProbe(trimmed, false)
+	if trimmed == "" || w.ctrl.opts.ProbeGitExecutable == nil {
+		w.persistGitExecutable(trimmed)
+		if w.ctrl.opts.ProbeGitExecutable != nil {
+			w.startGitExecutableProbeWith(trimmed, false, false)
+		} else {
+			w.gitExecutable.ready = true
+			w.gitExecutable.baseline = trimmed
+			w.gitExecutable.input.SetText(trimmed)
+		}
+		if w.ctrl.opts.GitIdentity != nil && !w.gitIdentity.busy {
+			w.startGitIdentityInspect(w.gitIdentity.scope)
+		}
+		return
+	}
+	// Validate custom executables via Core before persisting so an invalid path never breaks Git settings.
+	w.startGitExecutableProbeWith(trimmed, false, true)
 }
 
 func (w *window) gitExecutableStatusText(language i18n.Language) string {

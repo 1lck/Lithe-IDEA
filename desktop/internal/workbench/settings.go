@@ -240,6 +240,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 			a.post(func(a *App) { a.setGitConsolePreferences(value) })
 		},
 		SetGitExecutable: func(value string) {
+			a.storeGitExecutable(value)
 			a.post(func(a *App) { a.setGitExecutable(value) })
 		},
 		ProbeGitExecutable: func(ctx context.Context, candidate string) (core.GitExecutableInfo, error) {
@@ -659,13 +660,26 @@ func (a *App) gitExecutablePath() string {
 	return ""
 }
 
-func (a *App) setGitExecutable(path string) {
+type gitSettingsProject struct {
+	root    string
+	remote  bool
+	allowed func() bool
+}
+
+func (a *App) storeGitExecutable(path string) string {
 	trimmed := strings.TrimSpace(path)
+	if a != nil {
+		a.gitExecutable.Store(&trimmed)
+	}
+	return trimmed
+}
+
+func (a *App) setGitExecutable(path string) {
+	trimmed := a.storeGitExecutable(path)
 	if a.settings.GitExecutable == trimmed {
 		return
 	}
 	a.settings.GitExecutable = trimmed
-	a.gitExecutable.Store(&trimmed)
 	a.saveSettings()
 }
 
@@ -679,13 +693,18 @@ type appGitIdentity struct {
 	app *App
 }
 
-func (g appGitIdentity) root() (string, error) {
+func (g appGitIdentity) requestContext(ctx context.Context) (string, context.Context, error) {
 	if g.app != nil {
-		if p := g.app.project; p != nil && p.remote == nil && p.root != "" {
-			return p.root, nil
+		ctx = core.WithGitExecutable(ctx, g.app.gitExecutablePath)
+		if snap := g.app.gitProject.Load(); snap != nil && !snap.remote && snap.root != "" {
+			if snap.allowed != nil {
+				ctx = core.WithProjectCodeAllowed(ctx, snap.allowed)
+			}
+			return snap.root, ctx, nil
 		}
 	}
-	return os.UserHomeDir()
+	root, err := os.UserHomeDir()
+	return root, ctx, err
 }
 
 func (g appGitIdentity) ProbeExecutable(ctx context.Context, candidate string) (core.GitExecutableInfo, error) {
@@ -701,12 +720,11 @@ func (g appGitIdentity) Inspect(ctx context.Context, scope core.GitIdentityScope
 	if !ok {
 		return core.GitSetupState{}, errors.New("git setup is unavailable")
 	}
-	root, err := g.root()
+	root, reqCtx, err := g.requestContext(ctx)
 	if err != nil {
 		return core.GitSetupState{}, err
 	}
-	ctx = core.WithGitExecutable(ctx, g.app.gitExecutablePath)
-	return kernel.GitRepositorySetup(ctx, root, scope, true)
+	return kernel.GitRepositorySetup(reqCtx, root, scope, true)
 }
 
 func (g appGitIdentity) Configure(ctx context.Context, req core.GitConfigureIdentityRequest) (core.GitSetupState, error) {
@@ -714,12 +732,11 @@ func (g appGitIdentity) Configure(ctx context.Context, req core.GitConfigureIden
 	if !ok {
 		return core.GitSetupState{}, errors.New("git setup is unavailable")
 	}
-	root, err := g.root()
+	root, reqCtx, err := g.requestContext(ctx)
 	if err != nil {
 		return core.GitSetupState{}, err
 	}
 	req.Root = root
 	req.IncludeSigningKeys = true
-	ctx = core.WithGitExecutable(ctx, g.app.gitExecutablePath)
-	return kernel.GitConfigureIdentity(ctx, req)
+	return kernel.GitConfigureIdentity(reqCtx, req)
 }

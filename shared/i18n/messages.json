@@ -111871,6 +111871,13 @@
       ]
     },
     {
+      "id": "desktop.git.settings.identityUntrustedWorkspace",
+      "description": "Notice shown when repository Git settings cannot be inspected or edited in Safe Mode",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.git.settings.identityFailed",
       "description": "Error shown when reading or writing Git identity configuration fails",
       "platforms": [

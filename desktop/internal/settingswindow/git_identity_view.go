@@ -30,6 +30,8 @@ type gitIdentityWork struct {
 
 type gitIdentityDraft struct {
 	ready, busy, stale bool
+	untrusted          bool
+	failureSigning     bool
 	scope              core.GitIdentityScope
 	state              core.GitSetupState
 	name, email        ui.Field
@@ -44,6 +46,10 @@ type gitIdentityDraft struct {
 	failure            string
 	work               *gitIdentityWork
 	effect             *ui.EffectState[core.GitSetupState, *gitIdentityWork]
+}
+
+func isGitSigningKey(key core.GitIdentityKey) bool {
+	return key == core.GitIdentityGpgSign || key == core.GitIdentityGpgFormat || key == core.GitIdentitySigningKey
 }
 
 var gitIdentityScopes = []core.GitIdentityScope{core.GitIdentityLocal, core.GitIdentityGlobal}
@@ -119,6 +125,7 @@ func (w *window) runGitIdentityWork(work *gitIdentityWork) {
 	d.work = work
 	d.busy = true
 	d.failure = ""
+	d.failureSigning = false
 	w.inv.Invalidate()
 }
 
@@ -133,8 +140,17 @@ func (w *window) takeGitIdentity() {
 	}
 	d.busy = false
 	if err != nil {
-		d.stale = true
+		d.failureSigning = d.work != nil && d.work.write && isGitSigningKey(d.work.key)
 		lang := w.marketLanguage()
+		if core.IsGitUntrustedWorkspace(err) {
+			d.ready = true
+			d.stale = false
+			d.untrusted = true
+			d.failure = i18n.Shared(lang, "desktop.git.settings.identityUntrustedWorkspace")
+			return
+		}
+		d.stale = true
+		d.untrusted = false
 		if core.IsGitIdentityChanged(err) {
 			d.failure = i18n.Shared(lang, "desktop.git.settings.identityConflict")
 		} else {
@@ -143,21 +159,43 @@ func (w *window) takeGitIdentity() {
 		w.reportEssentialsFailure("git_identity", err)
 		return
 	}
+	// Preserve unsaved edits on sibling fields when saving a single field in the same scope;
+	// explicit reloads and scope switches replace all drafts with authoritative Git values.
+	preserveDirty := d.ready && d.work != nil && d.work.write && d.work.scope == result.Scope
+	nameDirty := strings.TrimSpace(d.name.Text()) != strings.TrimSpace(d.nameBase)
+	emailDirty := strings.TrimSpace(d.email.Text()) != strings.TrimSpace(d.emailBase)
+	gpgSignDirty := d.gpgSignDraft != d.gpgSignBase
+	gpgFormatDirty := d.gpgFormatDraft != d.gpgFormatBase
+	signingKeyDirty := strings.TrimSpace(d.signingKey.Text()) != strings.TrimSpace(d.signingKeyBase)
+
 	d.state = result
 	d.scope = result.Scope
 	d.ready = true
 	d.stale = false
+	d.untrusted = false
 	d.failure = ""
+	d.failureSigning = false
 	d.nameBase = gitIdentityDisplayValue(result.ConfiguredName, result.EffectiveName)
 	d.emailBase = gitIdentityDisplayValue(result.ConfiguredEmail, result.EffectiveEmail)
-	d.name.SetText(d.nameBase)
-	d.email.SetText(d.emailBase)
 	d.gpgSignBase = gitSigningBoolValue(result.ConfiguredGpgSign, result.EffectiveGpgSign)
-	d.gpgSignDraft = d.gpgSignBase
 	d.gpgFormatBase = gitSigningFormatValue(result.ConfiguredGpgFormat, result.EffectiveGpgFormat)
-	d.gpgFormatDraft = d.gpgFormatBase
 	d.signingKeyBase = gitIdentityDisplayValue(result.ConfiguredSigningKey, result.EffectiveSigningKey)
-	d.signingKey.SetText(d.signingKeyBase)
+
+	if !preserveDirty || d.work.key == core.GitIdentityName || !nameDirty {
+		d.name.SetText(d.nameBase)
+	}
+	if !preserveDirty || d.work.key == core.GitIdentityEmail || !emailDirty {
+		d.email.SetText(d.emailBase)
+	}
+	if !preserveDirty || d.work.key == core.GitIdentityGpgSign || !gpgSignDirty {
+		d.gpgSignDraft = d.gpgSignBase
+	}
+	if !preserveDirty || d.work.key == core.GitIdentityGpgFormat || !gpgFormatDirty {
+		d.gpgFormatDraft = d.gpgFormatBase
+	}
+	if !preserveDirty || d.work.key == core.GitIdentitySigningKey || !signingKeyDirty {
+		d.signingKey.SetText(d.signingKeyBase)
+	}
 }
 
 func (w *window) gitIdentityOriginLabel(language i18n.Language, origin *core.GitConfigOrigin) string {
@@ -259,8 +297,12 @@ func (w *window) gitIdentityCard(c ui.C, language i18n.Language) {
 			w.gitIdentityFieldRow(c.Part("emailRow"), language, core.GitIdentityEmail,
 				i18n.Shared(language, "desktop.git.settings.identityEmail"),
 				&d.email, d.emailBase, d.state.ConfiguredEmail, d.state.EffectiveEmail, d.state.EffectiveEmailOrigin)
-			if d.failure != "" {
-				ui.Paragraph(c, d.failure, 3).Color(w.pal.danger)
+			if d.failure != "" && !d.failureSigning {
+				color := w.pal.danger
+				if d.untrusted {
+					color = w.pal.muted
+				}
+				ui.Paragraph(c, d.failure, 3).Color(color)
 			}
 		})
 	})
@@ -281,12 +323,8 @@ func (w *window) gitIdentityFieldRow(
 	status := w.gitIdentityStatusText(language, configured, effective, origin)
 	trimmed := strings.TrimSpace(field.Text())
 	dirty := trimmed != strings.TrimSpace(baseline)
-	canSave := d.ready && !d.busy && !d.stale && trimmed != "" && (dirty || configured == nil && trimmed != "")
-	// Do not allow saving an unmodified inherited value by accident; require an explicit edit.
-	if !dirty {
-		canSave = false
-	}
-	canReset := d.ready && !d.busy && !d.stale && configured != nil
+	canSave := d.ready && !d.busy && !d.stale && !d.untrusted && trimmed != "" && dirty
+	canReset := d.ready && !d.busy && !d.stale && !d.untrusted && configured != nil
 
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
@@ -295,7 +333,7 @@ func (w *window) gitIdentityFieldRow(
 			ui.Text(c, status).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 		})
 		ui.Row(c.Part("edit")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.TextField(c.Part("input"), field, label, label).FillWidth().Grow(1).Disabled(d.busy)
+			ui.TextField(c.Part("input"), field, label, label).FillWidth().Grow(1).Disabled(d.busy || d.untrusted)
 			if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSave).Clicked() {
 				val := trimmed
 				var expected *string

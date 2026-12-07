@@ -980,6 +980,9 @@ type App struct {
 	// toolchainRoot is the open project's root, read by the settings window from
 	// its own thread. Nil means no project is open.
 	toolchainRoot atomic.Pointer[string]
+	// gitProject caches the open project's root, remote flag, and trust getter for lock-free
+	// reads from the settings window thread. Nil means no project is open.
+	gitProject atomic.Pointer[gitSettingsProject]
 	// gitExecutable caches settings.GitExecutable for background Git requests.
 	gitExecutable atomic.Pointer[string]
 	// toolchainResolve is the execution-side selector; tests replace it to keep
@@ -1897,6 +1900,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		}
 		rootCopy := root
 		a.toolchainRoot.Store(&rootCopy)
+		a.gitProject.Store(&gitSettingsProject{root: rootCopy, remote: false, allowed: p.trust.allowed})
 		a.notice = ""
 		a.logView.reset()
 		a.worktreeView.reset()
@@ -2034,6 +2038,7 @@ func (a *App) disposeProject(p *project) {
 	a.clearAllPluginDiagnostics()
 	a.problems.reset()
 	a.toolchainRoot.Store(nil)
+	a.gitProject.Store(nil)
 	a.publishWorkspaceBuildOptions(nil)
 	a.activeProjectMappings.Store(nil)
 	a.project = nil

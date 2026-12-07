@@ -2,6 +2,7 @@ package settingswindow
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ type fakeGitIdentitySource struct {
 	availableSigningKeys []core.GitSigningKeyCandidate
 	localFile            string
 	globalFile           string
+	err                  error
 	inspectCalls         int
 	writeCalls           int
 }
@@ -92,6 +94,9 @@ func (f *fakeGitIdentitySource) snapshotLocked(scope core.GitIdentityScope) core
 func (f *fakeGitIdentitySource) Inspect(_ context.Context, scope core.GitIdentityScope) (core.GitSetupState, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.err != nil {
+		return core.GitSetupState{}, f.err
+	}
 	f.inspectCalls++
 	return f.snapshotLocked(scope), nil
 }
@@ -368,5 +373,106 @@ func TestGitSigningCardConfiguresGpgAndSshWithConflictProtection(t *testing.T) {
 	waitGitIdentity(t, d, func() bool { return !w.gitIdentity.busy })
 	if !w.gitIdentity.stale || w.gitIdentity.signingKey.Text() != "/home/alice/.ssh/draft.pub" {
 		t.Fatalf("expected conflict preserving draft, got stale=%v key=%q", w.gitIdentity.stale, w.gitIdentity.signingKey.Text())
+	}
+}
+
+func TestGitExecutableCardRejectsInvalidExecutableBeforePersisting(t *testing.T) {
+	var saved []string
+	language := i18n.English
+	probe := func(_ context.Context, candidate string) (core.GitExecutableInfo, error) {
+		switch candidate {
+		case "":
+			return core.GitExecutableInfo{Executable: strPtr("/usr/bin/git"), Version: strPtr("git version 2.47.0")}, nil
+		case "/bad/git":
+			return core.GitExecutableInfo{}, errors.New("exit status 1")
+		default:
+			return core.GitExecutableInfo{}, nil
+		}
+	}
+	w := newWindow(NewController(Options{
+		Text:               func() *i18n.Messages { return i18n.For(language) },
+		Language:           func() i18n.Language { return language },
+		SystemLanguage:     language,
+		ProbeGitExecutable: probe,
+		SetGitExecutable:   func(p string) { saved = append(saved, p) },
+	}), Values{Language: language.Code(), Theme: "dark"})
+	w.sess.page = pageGit
+	d := openWindow(t, w)
+	waitGitIdentity(t, d, func() bool { return w.gitExecutable.ready && !w.gitExecutable.busy })
+
+	// Saving a failing executable must reject without persisting.
+	w.gitExecutable.input.SetText("/bad/git")
+	w.saveGitExecutable("/bad/git")
+	waitGitIdentity(t, d, func() bool { return !w.gitExecutable.busy })
+	if len(saved) != 0 || !w.gitExecutable.testIsError || w.sess.values.GitExecutable != "" {
+		t.Fatalf("bad save persisted=%v testIsError=%v val=%q", saved, w.gitExecutable.testIsError, w.sess.values.GitExecutable)
+	}
+
+	// Saving an unresolvable path must reject without persisting.
+	w.gitExecutable.input.SetText("/missing/git")
+	w.saveGitExecutable("/missing/git")
+	waitGitIdentity(t, d, func() bool { return !w.gitExecutable.busy })
+	if len(saved) != 0 || !w.gitExecutable.testIsError || !strings.Contains(w.gitExecutable.testNote, "/missing/git") {
+		t.Fatalf("missing save persisted=%v testIsError=%v note=%q", saved, w.gitExecutable.testIsError, w.gitExecutable.testNote)
+	}
+}
+
+func TestGitSigningCardPreservesUnsavedSiblingDraftsOnSave(t *testing.T) {
+	src := &fakeGitIdentitySource{
+		isRepo:     true,
+		localFile:  "/repo/.git/config",
+		globalFile: "/home/alice/.gitconfig",
+	}
+	language := i18n.English
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(language) },
+		Language:       func() i18n.Language { return language },
+		SystemLanguage: language,
+		GitIdentity:    src,
+	}), Values{Language: language.Code(), Theme: "dark"})
+	w.sess.page = pageGit
+	d := openWindow(t, w)
+	waitGitIdentity(t, d, func() bool { return w.gitIdentity.ready && !w.gitIdentity.busy })
+
+	// Stage edits across all three signing fields, then save only gpgSign.
+	w.gitIdentity.gpgSignDraft = true
+	w.gitIdentity.gpgFormatDraft = "ssh"
+	w.gitIdentity.signingKey.SetText("/home/alice/.ssh/draft.pub")
+	w.startGitIdentityWrite(core.GitIdentityGpgSign, strPtr("true"), w.gitIdentity.state.ConfiguredGpgSign)
+	waitGitIdentity(t, d, func() bool { return !w.gitIdentity.busy })
+
+	if !w.gitIdentity.gpgSignBase {
+		t.Fatal("gpgSignBase did not update after saving gpgSign")
+	}
+	if w.gitIdentity.gpgFormatDraft != "ssh" {
+		t.Fatalf("gpgFormatDraft = %q, want unsaved draft \"ssh\" preserved", w.gitIdentity.gpgFormatDraft)
+	}
+	if got := w.gitIdentity.signingKey.Text(); got != "/home/alice/.ssh/draft.pub" {
+		t.Fatalf("signingKey = %q, want unsaved draft preserved", got)
+	}
+}
+
+func TestGitIdentityCardShowsUntrustedNoticeInSafeMode(t *testing.T) {
+	src := &fakeGitIdentitySource{
+		isRepo: true,
+		err:    &core.Error{Code: core.CodeGitUntrustedWorkspace, Message: "untrusted"},
+	}
+	language := i18n.English
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(language) },
+		Language:       func() i18n.Language { return language },
+		SystemLanguage: language,
+		GitIdentity:    src,
+	}), Values{Language: language.Code(), Theme: "dark"})
+	w.sess.page = pageGit
+	d := openWindow(t, w)
+	waitGitIdentity(t, d, func() bool { return w.gitIdentity.ready && !w.gitIdentity.busy })
+
+	if !w.gitIdentity.untrusted || w.gitIdentity.stale {
+		t.Fatalf("expected untrusted=true stale=false, got untrusted=%v stale=%v", w.gitIdentity.untrusted, w.gitIdentity.stale)
+	}
+	want := i18n.Shared(language, "desktop.git.settings.identityUntrustedWorkspace")
+	if w.gitIdentity.failure != want {
+		t.Fatalf("failure = %q, want %q", w.gitIdentity.failure, want)
 	}
 }

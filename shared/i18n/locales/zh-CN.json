@@ -11907,6 +11907,7 @@
     "desktop.git.settings.identityUnset": "未设置",
     "desktop.git.settings.identityNotRepository": "当前目录不是 Git 仓库，已切换为全局作用域。",
     "desktop.git.settings.identityConflict": "Git 配置文件已被外部修改，请先重新读取最新值再保存。",
+    "desktop.git.settings.identityUntrustedWorkspace": "当前工作区处于安全模式，信任工作区后才能读取或修改仓库的 Git 配置。",
     "desktop.git.settings.identityFailed": "无法读取或保存 Git 提交身份：{reason}",
     "desktop.git.settings.workspaceSection": "编辑器与提交视图",
     "desktop.git.settings.workspaceSectionHelp": "控制编辑器 Git 变更标记、行尾 Blame、变更列表与父仓库引用更新等界面选项。",

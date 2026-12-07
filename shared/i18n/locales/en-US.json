@@ -11907,6 +11907,7 @@
     "desktop.git.settings.identityUnset": "Not set",
     "desktop.git.settings.identityNotRepository": "Current folder is not a Git repository; showing Global scope.",
     "desktop.git.settings.identityConflict": "Git config changed externally. Reload to review the latest value before saving.",
+    "desktop.git.settings.identityUntrustedWorkspace": "This workspace is in Safe Mode. Trust the workspace to read or edit repository Git configuration.",
     "desktop.git.settings.identityFailed": "Could not read or save Git identity: {reason}",
     "desktop.git.settings.workspaceSection": "Editor & Commit View",
     "desktop.git.settings.workspaceSectionHelp": "Display options for Git change markers, inline blame, changelists, and parent repository references.",
