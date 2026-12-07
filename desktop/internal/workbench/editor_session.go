@@ -1,12 +1,16 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -20,8 +24,24 @@ import (
 // editorSessionFile holds the sessions of the most recently closed projects, by root.
 const editorSessionFile = "editor-sessions.json"
 
+const (
+	editorSessionLockFile    = editorSessionFile + ".lock"
+	editorSessionSaveTimeout = 5 * time.Second
+)
+
 // editorSessionLimit is how many projects keep a session; the oldest goes first.
 const editorSessionLimit = 40
+
+type editorSessionKey struct {
+	dir  string
+	root string
+}
+
+var (
+	editorSessionMu      sync.Mutex
+	editorSessionSeq     uint64
+	editorSessionWritten = map[editorSessionKey]uint64{}
+)
 
 // savedEditorFile is an open file: its path relative to the root with "/" separators, its
 // caret as a zero-based line and UTF-16 column, and whether its tab was pinned.
@@ -75,39 +95,179 @@ type editorRestoreItem struct {
 	line, column int
 }
 
+func nextEditorSessionSeq() uint64 {
+	editorSessionMu.Lock()
+	defer editorSessionMu.Unlock()
+	editorSessionSeq++
+	return editorSessionSeq
+}
+
+func cloneSavedEditorSession(s savedEditorSession) savedEditorSession {
+	groups := make([]savedEditorGroup, len(s.Groups))
+	for i, g := range s.Groups {
+		groups[i] = savedEditorGroup{
+			ID:       g.ID,
+			Files:    slices.Clone(g.Files),
+			Selected: g.Selected,
+		}
+	}
+	return savedEditorSession{
+		SavedAt: s.SavedAt,
+		Layout:  cloneSavedEditorSplit(s.Layout),
+		Groups:  groups,
+		Focused: s.Focused,
+	}
+}
+
+func cloneSavedEditorSplit(s *savedEditorSplit) *savedEditorSplit {
+	if s == nil {
+		return nil
+	}
+	return &savedEditorSplit{
+		Group:  s.Group,
+		Row:    s.Row,
+		Ratio:  s.Ratio,
+		First:  cloneSavedEditorSplit(s.First),
+		Second: cloneSavedEditorSplit(s.Second),
+	}
+}
+
+func editorSplitEqual(a, b *savedEditorSplit) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Group == b.Group &&
+		a.Row == b.Row &&
+		a.Ratio == b.Ratio &&
+		editorSplitEqual(a.First, b.First) &&
+		editorSplitEqual(a.Second, b.Second)
+}
+
+func editorGroupEqual(a, b savedEditorGroup) bool {
+	return a.ID == b.ID && a.Selected == b.Selected && slices.Equal(a.Files, b.Files)
+}
+
+func editorSessionEqual(a, b savedEditorSession) bool {
+	return a.Focused == b.Focused &&
+		slices.EqualFunc(a.Groups, b.Groups, editorGroupEqual) &&
+		editorSplitEqual(a.Layout, b.Layout)
+}
+
+func (a *App) scheduleEditorSessionSave(p *project) {
+	if a.store == nil || p == nil || p.standalone || p.remote != nil {
+		return
+	}
+	session, ok := captureEditorSession(p)
+	if p.hasLastEditorSession {
+		switch {
+		case !ok && p.lastEditorSession == nil:
+			return
+		case ok && p.lastEditorSession != nil && editorSessionEqual(session, *p.lastEditorSession):
+			return
+		}
+	}
+	p.hasLastEditorSession = true
+	if ok {
+		cloned := cloneSavedEditorSession(session)
+		p.lastEditorSession = &cloned
+	} else {
+		p.lastEditorSession = nil
+	}
+	seq := nextEditorSessionSeq()
+	prefs, root, now := a.store, p.root, a.now()
+	a.background(nil, editorSessionSaveTimeout, func(ctx context.Context) func(*App) {
+		loadErr, saveErr := writeEditorSession(ctx, prefs, root, session, ok, now, seq)
+		if loadErr == nil && saveErr == nil {
+			return nil
+		}
+		return func(a *App) {
+			if loadErr != nil {
+				a.backgroundFailed("editor_session_load", documentLogError(loadErr))
+			}
+			if saveErr != nil {
+				a.backgroundFailed("editor_session_save", documentLogError(saveErr))
+			}
+		}
+	})
+}
+
 // saveEditorSession records the editor of p for the next time the project opens. A project
 // with no file open forgets its session.
 //
 // A remote workspace has no session: its files do not open in the editor yet, and its root is a
 // placeholder that names no folder of this computer.
 func (a *App) saveEditorSession(p *project) {
-	if p.standalone || p.remote != nil {
+	if a.store == nil || p == nil || p.standalone || p.remote != nil {
 		return
 	}
+	session, ok := captureEditorSession(p)
+	p.hasLastEditorSession = true
+	if ok {
+		cloned := cloneSavedEditorSession(session)
+		p.lastEditorSession = &cloned
+	} else {
+		p.lastEditorSession = nil
+	}
+	seq := nextEditorSessionSeq()
+	ctx, cancel := context.WithTimeout(context.Background(), editorSessionSaveTimeout)
+	loadErr, saveErr := writeEditorSession(ctx, a.store, p.root, session, ok, a.now(), seq)
+	cancel()
+	if loadErr != nil {
+		a.backgroundFailed("editor_session_load", documentLogError(loadErr))
+	}
+	if saveErr != nil {
+		a.backgroundFailed("editor_session_save", documentLogError(saveErr))
+	}
+}
+
+func writeEditorSession(ctx context.Context, prefs *store.Store, root string, session savedEditorSession, ok bool, now time.Time, seq uint64) (loadErr, saveErr error) {
+	editorSessionMu.Lock()
+	defer editorSessionMu.Unlock()
+	key := editorSessionKey{dir: prefs.Dir(), root: root}
+	if seq < editorSessionWritten[key] {
+		return nil, nil
+	}
+	if err := os.MkdirAll(prefs.Dir(), 0o700); err != nil {
+		return nil, err
+	}
+	release, err := filelock.Acquire(ctx, prefs.Path(editorSessionLockFile))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if releaseErr := release(); releaseErr != nil && saveErr == nil {
+			saveErr = releaseErr
+		}
+	}()
+	if seq < editorSessionWritten[key] {
+		return nil, nil
+	}
 	all := map[string]savedEditorSession{}
-	if _, err := a.store.Load(editorSessionFile, &all); err != nil {
-		a.backgroundFailed("editor_session_load", documentLogError(err))
+	if _, err := prefs.Load(editorSessionFile, &all); err != nil {
+		loadErr = err
 		all = map[string]savedEditorSession{}
 	}
-	if session, ok := captureEditorSession(p); ok {
-		session.SavedAt = a.now()
-		all[p.root] = session
+	if ok {
+		session.SavedAt = now
+		all[root] = session
 	} else {
-		delete(all, p.root)
+		delete(all, root)
 	}
 	if len(all) > editorSessionLimit {
 		roots := make([]string, 0, len(all))
-		for root := range all {
-			roots = append(roots, root)
+		for candidate := range all {
+			roots = append(roots, candidate)
 		}
 		slices.SortFunc(roots, func(x, y string) int { return all[y].SavedAt.Compare(all[x].SavedAt) })
-		for _, root := range roots[editorSessionLimit:] {
-			delete(all, root)
+		for _, candidate := range roots[editorSessionLimit:] {
+			delete(all, candidate)
 		}
 	}
-	if err := a.store.Save(editorSessionFile, all); err != nil {
-		a.backgroundFailed("editor_session_save", documentLogError(err))
+	if err := prefs.Save(editorSessionFile, all); err != nil {
+		return loadErr, err
 	}
+	editorSessionWritten[key] = seq
+	return loadErr, nil
 }
 
 // captureEditorSession reads the session of p from its groups and layout; false when no

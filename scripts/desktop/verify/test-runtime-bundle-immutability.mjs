@@ -20,6 +20,7 @@ const installedPackageWorkflows = [
   ["desktop/internal/workbench/editor_preferences_publication_test.go", "TestEditorPreferencesLeavesInstalledPackageUnchanged"],
   ["desktop/internal/workbench/file_type_mappings_test.go", "TestFileTypeMappingsStayOutsideInstalledPackage"],
   ["desktop/internal/workbench/welcome_recent_test.go", "TestRecentProjectsLeaveInstalledPackageUnchanged"],
+  ["desktop/internal/workbench/workspace_session_test.go", "TestWorkspaceSessionLeavesInstalledPackageUnchanged"],
   [
     "desktop/internal/workbench/ai_window_test.go",
     "TestAgentLibraryLeavesInstalledPackageUnchanged",

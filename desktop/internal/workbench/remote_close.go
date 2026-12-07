@@ -55,6 +55,10 @@ func (a *App) remoteSecrets() remoteconn.Secrets {
 // list that cannot be had is no reason to trap the user in the window: proceed runs and the error
 // is logged.
 func (a *App) confirmRemoteClose(p *project, proceed func()) {
+	a.confirmRemoteCloseWithCancel(p, proceed, nil)
+}
+
+func (a *App) confirmRemoteCloseWithCancel(p *project, proceed, cancelled func()) {
 	r := p.remote
 	if r == nil || r.closed || r.session == "" {
 		proceed()
@@ -77,6 +81,9 @@ func (a *App) confirmRemoteClose(p *project, proceed func()) {
 			switch {
 			case a.project != p || r.closed:
 				// log-exempt: 用户取消：项目已经关闭或被替换，没有可决定的远端进程。
+				if cancelled != nil {
+					cancelled()
+				}
 			case r.session != session:
 				// The connection was lost meanwhile: the host ends the unattached session after
 				// its idle timeout, and nothing can be asked of it now.
@@ -97,7 +104,7 @@ func (a *App) confirmRemoteClose(p *project, proceed func()) {
 				case core.RemoteCloseKeep:
 					a.keepRemoteAndClose(p, len(programs), proceed)
 				default:
-					a.askRemoteClose(p, programs, proceed)
+					a.askRemoteClose(p, programs, proceed, cancelled)
 				}
 			}
 		}
@@ -106,7 +113,7 @@ func (a *App) confirmRemoteClose(p *project, proceed func()) {
 
 // askRemoteClose asks whether the programs the host runs for p end with the workspace or keep
 // running on the host; End is the default. "Remember my choice" stores the answer.
-func (a *App) askRemoteClose(p *project, programs []core.RemoteProgram, proceed func()) {
+func (a *App) askRemoteClose(p *project, programs []core.RemoteProgram, proceed, cancelled func()) {
 	r := p.remote
 	r.leaving = true
 	language := a.language()
@@ -126,10 +133,16 @@ func (a *App) askRemoteClose(p *project, programs []core.RemoteProgram, proceed 
 		r.leaving = false
 		if choice == nil {
 			// log-exempt: 用户取消：对话框被关闭或随标签页撤下，关闭不再继续。
+			if cancelled != nil {
+				cancelled()
+			}
 			return
 		}
 		if *choice == 0 {
 			a.performed("remote.close.cancel", surfaceButton)
+			if cancelled != nil {
+				cancelled()
+			}
 			return
 		}
 		keep := *choice == 1
@@ -143,6 +156,9 @@ func (a *App) askRemoteClose(p *project, programs []core.RemoteProgram, proceed 
 		}
 		if a.project != p || r.closed {
 			// log-exempt: 用户取消：等待回答时项目已经关闭，没有可决定的远端进程。
+			if cancelled != nil {
+				cancelled()
+			}
 			return
 		}
 		if keep {

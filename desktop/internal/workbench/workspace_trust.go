@@ -112,9 +112,14 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 	}
 	prompt.onAnswer = func(choice *int) {
 		if choice == nil || *choice == 0 {
+			a.openingRoot = ""
 			// A project tab made to open the folder has nothing to show without it.
 			if a.project == nil {
 				a.sessions.leave(a)
+			}
+			if a.sessions != nil && !a.sessions.closing {
+				a.sessions.saveWorkspaceSession()
+				a.sessions.settleRestoredFocus()
 			}
 			return
 		}
@@ -124,6 +129,9 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 		})
 	}
 	a.prompts.queue = append(a.prompts.queue, prompt)
+	if a.sessions != nil {
+		a.sessions.settleRestoredFocus()
+	}
 }
 
 // trustFolderMaxRunes is the longest folder the trust question's checkbox names in full: the

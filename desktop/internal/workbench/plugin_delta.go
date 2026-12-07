@@ -63,9 +63,14 @@ func (a *App) openStartupDocuments() {
 	if path := a.startupPath; path != "" {
 		a.startupPath = ""
 		a.post(func(a *App) { a.openProject(path) })
+		return
 	}
 	if path := a.startupFile; path != "" {
 		a.startupFile = ""
 		a.post(func(a *App) { a.openStandaloneFile(path) })
+		return
+	}
+	if !a.newWindow && !a.documentOnly {
+		a.restoreWorkspaceSession()
 	}
 }

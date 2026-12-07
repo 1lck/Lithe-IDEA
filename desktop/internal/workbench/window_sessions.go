@@ -63,7 +63,12 @@ type windowSessions struct {
 	meter frameMeter
 	// geometry tracks the window's floating size and maximized state so the next window opens
 	// at the size the user left this one in (window_size.go).
-	geometry windowGeometryState
+	geometry         windowGeometryState
+	closing          bool
+	documentOnly     bool
+	newWindow        bool
+	restoreActive    *App
+	workspaceSession workspaceSessionWriter
 }
 
 // Project tab metrics, as the earlier client drew them.
@@ -85,8 +90,10 @@ func newWindowSessions(first *App, options Options) *windowSessions {
 	options.first = first
 	s := &windowSessions{
 		list: []*App{first}, active: first, configs: map[*App]app.Config{}, options: options,
-		meter:    frameMeter{now: first.now},
-		geometry: newWindowGeometryState(first.settings),
+		meter:        frameMeter{now: first.now},
+		geometry:     newWindowGeometryState(first.settings),
+		documentOnly: first.documentOnly,
+		newWindow:    first.newWindow,
 	}
 	s.web.OnReady = func() {
 		s.webReady = true
@@ -212,6 +219,9 @@ func (s *windowSessions) config() app.Config {
 		s.closeAll(allow)
 	}
 	window.OnClosed = func() {
+		if !s.closing {
+			s.saveWorkspaceSession()
+		}
 		s.saveWindowGeometry()
 		for _, a := range s.list {
 			if closed := s.of(a).OnClosed; closed != nil {
@@ -285,6 +295,9 @@ func (s *windowSessions) activate(a *App) {
 	// The window takes the title of the project it shows at the next paint.
 	a.shownTitle = ""
 	a.invalidator.Invalidate()
+	if !s.closing {
+		s.saveWorkspaceSession()
+	}
 }
 
 // openTab opens path in a new workbench of the window, in a tab after the others, and shows it.
@@ -356,18 +369,28 @@ func (s *windowSessions) leave(a *App) {
 // so its save failures and its question about running processes are on screen. A tab whose
 // closing is refused keeps the window open.
 func (s *windowSessions) closeAll(allow func()) {
+	if !s.closing {
+		s.saveWorkspaceSession()
+		s.closing = true
+	}
+	cancelled := func() {
+		s.closing = false
+		s.saveWorkspaceSession()
+	}
 	a := s.active
-	a.requestCloseProject(func() {
+	a.requestCloseProjectWithCancel(func() {
 		if len(s.list) < 2 {
 			// Closing the settings window can itself enqueue its final size.
 			a.closeSettingsWindow()
 			s.saveWindowGeometry()
-			a.flushSettings(settingsFlushTimeout, allow)
+			s.workspaceSession.flush(a, settingsFlushTimeout, func() {
+				a.flushSettings(settingsFlushTimeout, allow)
+			})
 			return
 		}
 		s.leave(a)
 		s.closeAll(allow)
-	})
+	}, cancelled)
 }
 
 // stripHeight is the height the strip of project tabs takes over the main column, with the gap
@@ -458,6 +481,7 @@ func (a *App) projectTab(c ui.C, tab *App, i, size int) {
 	case chip.Clicked():
 		c.After(func() {
 			a.performed("workspace.tab.show", surfaceButton)
+			a.sessions.restoreActive = nil
 			a.sessions.activate(tab)
 		})
 	}
