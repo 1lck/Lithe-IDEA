@@ -2,9 +2,12 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"maps"
+	"os"
 	"runtime"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
@@ -50,7 +53,8 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		PluginInstallsClosed: func() {
 			a.post(func(a *App) { a.closePluginDownloads() })
 		},
-		GitHub: a.githubSettings(),
+		GitHub:      a.githubSettings(),
+		GitIdentity: appGitIdentity{app: a},
 		// The settings window reports from its own jobs, which run no action of this window.
 		SettingsError: func(operation string, err error) {
 			(settingsToolchains{app: a}).recordFailure(context.Background(), operation, err)
@@ -234,6 +238,13 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		},
 		SetGitConsole: func(value core.GitConsolePreferences) {
 			a.post(func(a *App) { a.setGitConsolePreferences(value) })
+		},
+		SetGitExecutable: func(value string) {
+			a.storeGitExecutable(value)
+			a.post(func(a *App) { a.setGitExecutable(value) })
+		},
+		ProbeGitExecutable: func(ctx context.Context, candidate string) (core.GitExecutableInfo, error) {
+			return (appGitIdentity{app: a}).ProbeExecutable(ctx, candidate)
 		},
 		SetDisableSemanticHighlight: func(value bool) {
 			a.post(func(a *App) { a.setDisableSemanticHighlight(value) })
@@ -579,6 +590,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
 			GitConsole:               a.settings.GitConsole,
+			GitExecutable:            a.settings.GitExecutable,
 			DisableSemanticHighlight: a.settings.DisableSemanticHighlight,
 			DisableAutoCompletion:    a.settings.DisableAutoCompletion,
 			VimMode:                  a.settings.VimMode,
@@ -636,4 +648,95 @@ func (a *App) openSettingsLink(address string) {
 		return
 	}
 	a.performed("settings.openLink", surfaceButton)
+}
+
+func (a *App) gitExecutablePath() string {
+	if a == nil {
+		return ""
+	}
+	if p := a.gitExecutable.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+type gitSettingsProject struct {
+	root    string
+	remote  bool
+	allowed func() bool
+}
+
+func (a *App) storeGitExecutable(path string) string {
+	trimmed := strings.TrimSpace(path)
+	if a != nil {
+		a.gitExecutable.Store(&trimmed)
+	}
+	return trimmed
+}
+
+func (a *App) setGitExecutable(path string) {
+	trimmed := a.storeGitExecutable(path)
+	if a.settings.GitExecutable == trimmed {
+		return
+	}
+	a.settings.GitExecutable = trimmed
+	a.saveSettings()
+}
+
+type gitSetupKernel interface {
+	GitExecutable(ctx context.Context, candidate string) (core.GitExecutableInfo, error)
+	GitRepositorySetup(ctx context.Context, root string, scope core.GitIdentityScope, includeSigningKeys bool) (core.GitSetupState, error)
+	GitConfigureIdentity(ctx context.Context, req core.GitConfigureIdentityRequest) (core.GitSetupState, error)
+}
+
+type appGitIdentity struct {
+	app *App
+}
+
+func (g appGitIdentity) requestContext(ctx context.Context) (string, context.Context, error) {
+	if g.app != nil {
+		ctx = core.WithGitExecutable(ctx, g.app.gitExecutablePath)
+		if snap := g.app.gitProject.Load(); snap != nil && !snap.remote && snap.root != "" {
+			if snap.allowed != nil {
+				ctx = core.WithProjectCodeAllowed(ctx, snap.allowed)
+			}
+			return snap.root, ctx, nil
+		}
+	}
+	root, err := os.UserHomeDir()
+	return root, ctx, err
+}
+
+func (g appGitIdentity) ProbeExecutable(ctx context.Context, candidate string) (core.GitExecutableInfo, error) {
+	kernel, ok := g.app.kernel.(gitSetupKernel)
+	if !ok {
+		return core.GitExecutableInfo{}, errors.New("git executable probe is unavailable")
+	}
+	return kernel.GitExecutable(ctx, candidate)
+}
+
+func (g appGitIdentity) Inspect(ctx context.Context, scope core.GitIdentityScope) (core.GitSetupState, error) {
+	kernel, ok := g.app.kernel.(gitSetupKernel)
+	if !ok {
+		return core.GitSetupState{}, errors.New("git setup is unavailable")
+	}
+	root, reqCtx, err := g.requestContext(ctx)
+	if err != nil {
+		return core.GitSetupState{}, err
+	}
+	return kernel.GitRepositorySetup(reqCtx, root, scope, true)
+}
+
+func (g appGitIdentity) Configure(ctx context.Context, req core.GitConfigureIdentityRequest) (core.GitSetupState, error) {
+	kernel, ok := g.app.kernel.(gitSetupKernel)
+	if !ok {
+		return core.GitSetupState{}, errors.New("git setup is unavailable")
+	}
+	root, reqCtx, err := g.requestContext(ctx)
+	if err != nil {
+		return core.GitSetupState{}, err
+	}
+	req.Root = root
+	req.IncludeSigningKeys = true
+	return kernel.GitConfigureIdentity(reqCtx, req)
 }

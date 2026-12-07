@@ -79,6 +79,8 @@ type window struct {
 	cli                      cliRegistration
 	associations             associationRegistration
 	searchDraft              searchPreferencesDraft
+	gitExecutable            gitExecutableDraft
+	gitIdentity              gitIdentityDraft
 	fileTypeDraft            fileTypeMappingsDraft
 	dirMarksDraft            directoryMarksDraft
 	editorDelay              ui.Field
@@ -579,6 +581,8 @@ func (w *window) collect() {
 	w.changelog.take()
 	w.takeKeymapImport()
 	w.takeSearchPreferences()
+	w.takeGitExecutable()
+	w.takeGitIdentity()
 	w.takeFileTypeMappings()
 	w.takeDirectoryMarks()
 	w.commands.take()
@@ -620,6 +624,12 @@ func (w *window) declareWork(c ui.C) {
 	w.declareCLI(c)
 	w.declareAssociations(c)
 	if d := &w.searchDraft; d.effect != nil && d.work != nil {
+		ui.Effect(c, d.effect, d.work)
+	}
+	if d := &w.gitExecutable; d.effect != nil && d.work != nil {
+		ui.Effect(c, d.effect, d.work)
+	}
+	if d := &w.gitIdentity; d.effect != nil && d.work != nil {
 		ui.Effect(c, d.effect, d.work)
 	}
 	if d := &w.fileTypeDraft; d.effect != nil && d.work != nil {

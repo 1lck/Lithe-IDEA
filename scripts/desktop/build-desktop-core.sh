@@ -482,7 +482,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # a go-to-implementation gesture presents its answer or opens the declaration.
 # Core main at 3b5f05bd (#290, #291): retryable backup restore with skipped IDs, and
 # session cache refresh when a source parser revision changes.
-PINNED_CORE_REVISION="3b5f05bd8c3eba67fc941f85fd030f69a793f922"
+PINNED_CORE_REVISION="8ffc4ff90ba8ece64a87ee79c6a62cddf15b3e45"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

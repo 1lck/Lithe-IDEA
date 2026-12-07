@@ -833,6 +833,14 @@ func WithProjectCodeAllowed(ctx context.Context, allowed func() bool) context.Co
 	return context.WithValue(ctx, projectCodeAllowedKey{}, allowed)
 }
 
+type gitExecutableKey struct{}
+
+// WithGitExecutable attaches a getter returning the user-configured Git executable path
+// (empty for PATH auto-detection) to ctx. Core applies it to local Git commands.
+func WithGitExecutable(ctx context.Context, path func() string) context.Context {
+	return context.WithValue(ctx, gitExecutableKey{}, path)
+}
+
 // gitExecutionOf is the Git policy of a request. A request of an untrusted workspace
 // (WithProjectCodeAllowed) forbids Git, whatever its command. A Git request of a context with
 // a console also asks Core to report the internal queries of the categories the console
@@ -845,6 +853,11 @@ func gitExecutionOf(ctx context.Context, command string) *gitExecution {
 	if allowed, _ := ctx.Value(projectCodeAllowedKey{}).(func() bool); allowed != nil && !allowed() {
 		execution.ProjectCodeAllowed = new(false)
 	}
+	if exe, _ := ctx.Value(gitExecutableKey{}).(func() string); exe != nil {
+		if path := strings.TrimSpace(exe()); path != "" {
+			execution.Executable = path
+		}
+	}
 	sink, _ := ctx.Value(gitConsoleKey{}).(*gitConsoleSink)
 	if sink != nil && strings.HasPrefix(command, "git.") && !gitConsoleUnrecorded[command] {
 		execution.ConsoleQueries = sink.console.recordedQueries()
@@ -855,7 +868,7 @@ func gitExecutionOf(ctx context.Context, command string) *gitExecution {
 			execution.Source = "background"
 		}
 	}
-	if len(execution.ConsoleQueries) == 0 && execution.Source == "" && execution.ProjectCodeAllowed == nil && !execution.Interactive {
+	if len(execution.ConsoleQueries) == 0 && execution.Source == "" && execution.ProjectCodeAllowed == nil && !execution.Interactive && execution.Executable == "" {
 		return nil
 	}
 	return &execution
@@ -875,6 +888,7 @@ var gitConsoleUnrecorded = map[string]bool{
 	"git.graphProjection":            true,
 	"git.repositoryColorAssignments": true,
 	"git.executionInspect":           true,
+	"git.executable":                 true,
 	"git.historyCursorClose":         true,
 }
 
