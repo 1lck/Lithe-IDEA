@@ -43,6 +43,7 @@ var providerFunctionFields = map[string]func(*editorProviderBinding) *string{
 	"definition":       func(b *editorProviderBinding) *string { return &b.definition },
 	"hover":            func(b *editorProviderBinding) *string { return &b.hover },
 	"completion":       func(b *editorProviderBinding) *string { return &b.completion },
+	"foldingRange":     func(b *editorProviderBinding) *string { return &b.foldingRange },
 	"codeLens":         func(b *editorProviderBinding) *string { return &b.codeLens },
 	"semanticTokens":   func(b *editorProviderBinding) *string { return &b.semanticTokens },
 	"colorDecorations": func(b *editorProviderBinding) *string { return &b.colorDecorations },
@@ -76,7 +77,9 @@ type editorProviderBinding struct {
 	// triggers are the characters that ask for completion as they are typed.
 	triggers []string
 	// codeLens is the function that answers code lens requests.
-	codeLens string
+	codeLens     string
+	foldingRange string
+	foldTimeout  time.Duration
 	// documentLink is the function that answers document link requests.
 	documentLink string
 	languages    map[string]bool
@@ -131,7 +134,7 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 	if n := len(request.Selector.Languages) + len(request.Selector.FileExtensions) + len(request.Selector.FileNames); n < 1 || n > 32 {
 		return nil, failure(codeInvalidParams, "The selector needs one to 32 entries.")
 	}
-	var colorBudget time.Duration
+	var colorBudget, foldBudget time.Duration
 	if decoder, ok := s.kernel.(editorProviderDecoder); ok {
 		value, err := editorRegistrationValue(params)
 		if err != nil {
@@ -151,6 +154,7 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 		if err := json.Unmarshal(decoded, &normalized); err != nil {
 			return nil, invalidParams(err)
 		}
+		foldBudget = time.Duration(normalized.Registration.Providers["foldingRange"].BudgetMs) * time.Millisecond
 		colorBudget = time.Duration(normalized.Registration.Providers["colorDecorations"].BudgetMs) * time.Millisecond
 	}
 	binding := &editorProviderBinding{
@@ -177,6 +181,11 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 		case "semanticTokens":
 			binding.tokenTypes = provider.Legend.TokenTypes
 			binding.tokenModifiers = provider.Legend.TokenModifiers
+		case "foldingRange":
+			if foldBudget <= 0 {
+				return nil, failure(CodePreconditionFailed, "Core did not provide the folding range budget.")
+			}
+			binding.foldTimeout = foldBudget
 		case "colorDecorations":
 			if colorBudget <= 0 {
 				return nil, failure(CodePreconditionFailed, "Core did not provide the color decorations budget.")
@@ -206,9 +215,7 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 	for _, previous := range retired {
 		s.resources.dispose(pluginhost.Caller{PluginID: previous.pluginID, SessionID: previous.sessionID}, previous.subscriptionID)
 	}
-	if binding.colorDecorations != "" {
-		s.editorProvidersChanged(workspace.Path)
-	}
+	s.editorProvidersChanged(workspace.Path, binding)
 	return marshalResult(map[string]string{"subscriptionID": id})
 }
 
@@ -268,9 +275,7 @@ func (s *Service) publishEditorProvider(ctx context.Context, caller pluginhost.C
 		s.providers2.mu.Lock()
 		s.providers2.list = removeProviderBinding(s.providers2.list, binding)
 		s.providers2.mu.Unlock()
-		if binding.colorDecorations != "" {
-			s.editorProvidersChanged(workspace.Path)
-		}
+		s.editorProvidersChanged(workspace.Path, binding)
 	})
 	s.providers2.list = append(s.providers2.list, binding)
 	return binding.subscriptionID, retired, nil
@@ -307,7 +312,17 @@ func (s *Service) withdrawEditorProviderFunctions(pluginID, sessionID string, re
 
 // editorProvidersChanged asks the owning window to refresh decorations when a provider is
 // registered or withdrawn. The service never calls the editor from this handler's thread.
-func (s *Service) editorProvidersChanged(root string) {
+func (s *Service) editorProvidersChanged(root string, binding *editorProviderBinding) {
+	if binding.foldingRange != "" || binding.semanticTokens != "" {
+		if window, ok := s.workbench.(interface {
+			EditorLanguageProvidersChanged(string, func(string, string) bool, bool, bool)
+		}); ok {
+			window.EditorLanguageProvidersChanged(root, binding.matchesDocument, binding.foldingRange != "", binding.semanticTokens != "")
+		}
+	}
+	if binding.colorDecorations == "" {
+		return
+	}
 	if window, ok := s.workbench.(interface{ EditorColorDecorationsChanged(string) }); ok {
 		window.EditorColorDecorationsChanged(root)
 	}
@@ -360,8 +375,8 @@ func (s *Service) definitionBinding(root, path, languageID string) *editorProvid
 	return nil
 }
 
-// hoverBinding is the binding of the document whose hover provider answers, or nil.
-func (s *Service) hoverBinding(root, path, languageID string) *editorProviderBinding {
+// languageBinding finds the first matching binding for a routed language feature, or nil.
+func (s *Service) languageBinding(root, path, languageID, kind string) *editorProviderBinding {
 	if s == nil || s.providers2 == nil {
 		return nil
 	}
@@ -373,28 +388,71 @@ func (s *Service) hoverBinding(root, path, languageID string) *editorProviderBin
 	s.providers2.mu.Lock()
 	defer s.providers2.mu.Unlock()
 	for _, binding := range s.providers2.list {
-		if binding.contextID == workspace.ContextID && binding.hover != "" && binding.matchesDocument(languageID, name) {
+		if binding.contextID == workspace.ContextID && *providerFunctionFields[kind](binding) != "" && binding.matchesDocument(languageID, name) {
 			return binding
 		}
 	}
 	return nil
 }
 
+// HasFoldingProvider reports whether the document has a matching registration.
+func (s *Service) HasFoldingProvider(root, path, languageID string) bool {
+	return s.languageBinding(root, path, languageID, "foldingRange") != nil
+}
+
+// PluginFoldingRanges asks the owning session and returns Core's normalized line ranges.
+func (s *Service) PluginFoldingRanges(ctx context.Context, root, path, languageID, documentID string, version int) ([]core.FoldingRange, error) {
+	binding := s.languageBinding(root, path, languageID, "foldingRange")
+	if binding == nil {
+		return nil, ErrBackendUnavailable
+	}
+	session := s.Host.Running(binding.pluginID)
+	if session == nil || session.Session.ID != binding.sessionID {
+		return nil, ErrBackendUnavailable
+	}
+	argument := mustMarshal(map[string]any{"document": map[string]any{"documentID": documentID, "version": version}})
+	answer, err := session.Call(ctx, binding.foldingRange, argument, binding.reference, binding.foldTimeout)
+	if err != nil {
+		return nil, err
+	}
+	decoder, ok := s.kernel.(editorProviderDecoder)
+	if !ok {
+		return nil, errors.New("folding providers need the Core result decoder")
+	}
+	decoded, err := decoder.DecodeEditorProviders(ctx, map[string]any{"kind": "result", "type": "foldingRange", "value": answer})
+	if err != nil {
+		return nil, err
+	}
+	var result struct {
+		Result struct{ Ranges []core.FoldingRange }
+	}
+	if err := json.Unmarshal(decoded, &result); err != nil {
+		return nil, err
+	}
+	return result.Result.Ranges, nil
+}
+
 // HasHoverProvider reports whether a plugin's hover provider serves the document.
 func (s *Service) HasHoverProvider(root, path, languageID string) bool {
-	return s.hoverBinding(root, path, languageID) != nil
+	return s.languageBinding(root, path, languageID, "hover") != nil
+}
+
+// HoverPart is one piece of Core-normalized hover content in display order.
+type HoverPart struct {
+	Kind  string
+	Value string
 }
 
 // PluginHover asks the document's hover provider for the text at a zero-based UTF-16 position. The
 // answer is normalised by Core into contents; an empty string means nothing to show.
-func (s *Service) PluginHover(ctx context.Context, root, path, languageID, documentID string, version, line, column int) (string, error) {
-	binding := s.hoverBinding(root, path, languageID)
+func (s *Service) PluginHover(ctx context.Context, root, path, languageID, documentID string, version, line, column int) ([]HoverPart, error) {
+	binding := s.languageBinding(root, path, languageID, "hover")
 	if binding == nil {
-		return "", nil
+		return nil, nil
 	}
 	session := s.Host.Running(binding.pluginID)
 	if session == nil || session.Session.ID != binding.sessionID {
-		return "", ErrBackendUnavailable
+		return nil, ErrBackendUnavailable
 	}
 	argument := mustMarshal(map[string]any{
 		"document": map[string]any{"documentID": documentID, "version": version},
@@ -402,34 +460,23 @@ func (s *Service) PluginHover(ctx context.Context, root, path, languageID, docum
 	})
 	answer, err := session.Call(ctx, binding.hover, argument, binding.reference, editorProviderTimeout)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	decoder, ok := s.kernel.(editorProviderDecoder)
 	if !ok {
-		return "", errors.New("editor providers need the Core that normalises their answers")
+		return nil, errors.New("editor providers need the Core that normalises their answers")
 	}
 	decoded, err := decoder.DecodeEditorProviders(ctx, map[string]any{"kind": "result", "type": "hover", "value": answer})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var result struct {
-		Result struct {
-			Contents json.RawMessage `json:"contents"`
-		} `json:"result"`
+		Result struct{ Contents []HoverPart }
 	}
 	if err := json.Unmarshal(decoded, &result); err != nil {
-		return "", err
+		return nil, err
 	}
-	var text string
-	if len(result.Result.Contents) > 0 && json.Unmarshal(result.Result.Contents, &text) != nil {
-		var object struct {
-			Value string `json:"value"`
-		}
-		if json.Unmarshal(result.Result.Contents, &object) == nil {
-			text = object.Value
-		}
-	}
-	return text, nil
+	return result.Result.Contents, nil
 }
 
 // completionBinding is the binding of the document whose completion provider answers, or nil.
@@ -617,26 +664,6 @@ func (s *Service) PluginDefinitions(ctx context.Context, root, path, languageID,
 	return locations, nil
 }
 
-// semanticTokensBinding is the binding of the document whose semantic tokens provider answers, or nil.
-func (s *Service) semanticTokensBinding(root, path, languageID string) *editorProviderBinding {
-	if s == nil || s.providers2 == nil {
-		return nil
-	}
-	workspace, ok := s.Contexts.ByPath(root)
-	if !ok {
-		return nil
-	}
-	name := filepath.Base(path)
-	s.providers2.mu.Lock()
-	defer s.providers2.mu.Unlock()
-	for _, binding := range s.providers2.list {
-		if binding.contextID == workspace.ContextID && binding.semanticTokens != "" && binding.matchesDocument(languageID, name) {
-			return binding
-		}
-	}
-	return nil
-}
-
 // colorDecorationsBindings returns every registration that can decorate this document.
 func (s *Service) colorDecorationsBindings(root, path, languageID string) []*editorProviderBinding {
 	if s == nil || s.providers2 == nil {
@@ -763,7 +790,15 @@ func (s *Service) PluginColorDecorations(ctx context.Context, root, path, langua
 
 // HasSemanticTokensProvider reports whether a plugin's semantic tokens provider serves the document.
 func (s *Service) HasSemanticTokensProvider(root, path, languageID string) bool {
-	return s.semanticTokensBinding(root, path, languageID) != nil
+	return s.languageBinding(root, path, languageID, "semanticTokens") != nil
+}
+
+// SemanticTokensProviderID distinguishes registration changes at the same document revision.
+func (s *Service) SemanticTokensProviderID(root, path, languageID string) string {
+	if b := s.languageBinding(root, path, languageID, "semanticTokens"); b != nil {
+		return b.subscriptionID
+	}
+	return ""
 }
 
 // SemanticTokens is the decoded answer of a semantic tokens provider: the token types and modifiers of its
@@ -784,7 +819,7 @@ type SemanticTokenSpan struct {
 // PluginSemanticTokens asks the provider for the document's tokens, has Core normalise the answer to the
 // LSP relative encoding, and expands it into absolute positions.
 func (s *Service) PluginSemanticTokens(ctx context.Context, root, path, languageID, documentID string, version int) (SemanticTokens, error) {
-	binding := s.semanticTokensBinding(root, path, languageID)
+	binding := s.languageBinding(root, path, languageID, "semanticTokens")
 	if binding == nil {
 		return SemanticTokens{}, nil
 	}
