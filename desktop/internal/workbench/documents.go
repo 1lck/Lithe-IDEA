@@ -694,6 +694,15 @@ func (a *App) selectDocument(p *project, id int) {
 		if d.actionsTimedOut {
 			a.scheduleEditorActions(p, d)
 		}
+		if d.gutter.stale {
+			a.refreshGitGutter(p, d)
+		}
+		if d.blame.stale {
+			a.refreshInlineBlame(p, d)
+		}
+		if d.annotate.active && d.annotate.stale {
+			a.refreshBlameAnnotate(p, d, true)
+		}
 	}
 }
 

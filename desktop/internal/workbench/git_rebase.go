@@ -159,6 +159,7 @@ func (a *App) startRebase(p *project) {
 	}
 	preview := r.preview
 	r.busy = true
+	r.open = false
 	r.sessionGen++
 	a.performed("git.rebase.start", surfaceButton)
 	root := p.rebaseRoot()
@@ -168,11 +169,12 @@ func (a *App) startRebase(p *project) {
 			r := &p.rebase
 			r.busy = false
 			if err != nil {
-				r.err = reviewReason(err)
+				reason := reviewReason(err)
+				r.err = reason
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.rebase.startFailed", map[string]string{"reason": reason}))
 				a.operationFailed("git_rebase_start", err)
 				return
 			}
-			r.open = false
 			r.sessionGen++
 			r.session = session
 			a.afterRebaseWrite(p)
@@ -252,7 +254,12 @@ func (a *App) afterRebaseWrite(p *project) {
 		a.loadLog(p)
 	}
 	if p.rebase.session != nil {
-		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.rebase.status", map[string]string{"status": p.rebase.session.Status}))
+		msg := i18n.SharedFormat(a.language(), "desktop.rebase.status", map[string]string{"status": p.rebase.session.Status})
+		if rebaseDone(p.rebase.session.Status) {
+			a.notifySuccess(msg)
+		} else {
+			a.notifyInfo(msg)
+		}
 	}
 }
 

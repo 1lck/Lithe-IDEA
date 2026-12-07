@@ -332,8 +332,10 @@ func (s *workspacePushState) canPushWorkspace() bool {
 	return any
 }
 
-// submitWorkspacePush pushes the checked repositories one after another in Core's order. A
-// repository whose recorded submodule did not push is skipped, since Git would refuse it.
+// submitWorkspacePush closes the dialog immediately and pushes the checked repositories in the
+// background in Core's order. A repository whose recorded submodule did not push is skipped,
+// since Git would refuse it. Failures are reported through the notifications window with an
+// action to reopen the dialog and inspect per-repository outcomes.
 func (a *App) submitWorkspacePush(p *project) {
 	s := &p.review.workspacePush
 	if !s.canPushWorkspace() || p.log.sync.busy {
@@ -341,12 +343,9 @@ func (a *App) submitWorkspacePush(p *project) {
 	}
 	steps, tags := s.workspacePushSteps(), s.pushTags()
 	a.performed("git.workspacePush", surfaceButton)
-	s.busy, s.outcomes = true, map[string]workspacePushOutcome{}
+	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
 	outcomes := map[string]workspacePushOutcome{}
-	// The dialog stays open on a failure and shows each repository's reason under its row.
-	a.runSyncAt(p, p.root, "git_push", i18n.Shared(a.language(), "git.pushing"), func(string) string {
-		return i18n.Shared(a.language(), "desktop.git.pushAll.someFailed")
-	}, func(ctx context.Context, kernel Kernel, _ string) (func(*App), error) {
+	a.runSyncAt(p, p.root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, _ string) (func(*App), error) {
 		pusher, ok := kernel.(workspacePushKernel)
 		if !ok {
 			return nil, errors.New("push is not available")
@@ -374,8 +373,6 @@ func (a *App) submitWorkspacePush(p *project) {
 		}
 		return func(a *App) { a.notifySuccess(i18n.Shared(a.language(), "git.changesPushed")) }, nil
 	})
-	// The dialog follows the outcome: it closes once everything pushed, and otherwise shows how
-	// each repository went and reviews the repositories as they are now.
 	p.log.sync.done = func(a *App, err error) {
 		s := &p.review.workspacePush
 		s.busy = false
@@ -385,7 +382,17 @@ func (a *App) submitWorkspacePush(p *project) {
 			a.closeWorkspacePush(p)
 			return
 		}
-		a.loadWorkspacePush(p)
+		if errors.Is(err, context.Canceled) || core.IsAuthenticationFailure(err) {
+			return
+		}
+		lang := a.language()
+		title := i18n.Shared(lang, "desktop.git.pushAll.someFailed")
+		a.notifyOperationAction(title, syncReason(err), i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), func(a *App) {
+			if a.project == p {
+				p.review.workspacePush.open = true
+				a.loadWorkspacePush(p)
+			}
+		})
 	}
 }
 

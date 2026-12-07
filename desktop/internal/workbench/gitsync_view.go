@@ -54,6 +54,33 @@ func (a *App) drawSyncStatus(c ui.C, p *project) {
 	})
 }
 
+// gitBackgroundStatus declares the compact background Git task indicator in the bottom
+// status bar (IDEA-style) whenever a fetch, pull, update, or push is running, so users can
+// track or cancel background Git work even when the Git tool window is closed.
+func (a *App) gitBackgroundStatus(c ui.C) {
+	p := a.project
+	if p == nil {
+		return
+	}
+	s := &p.log.sync
+	if !s.busy {
+		return
+	}
+	ui.Row(c.Part("gitBackgroundStatus")).Height(chromeStatusItem).Shrink(0).Items(ui.Center).Gap(6).PadX(chromeStatusPad).Children(func() {
+		label := s.label
+		if words := a.syncProgressWords(s); words != "" {
+			label = label + " · " + words
+		}
+		ui.Text(c, label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().MaxWidth(220)
+		if s.hasProgress && s.progress.Percent != nil {
+			ui.Progress(c, float32(*s.progress.Percent)/100).Width(72)
+		}
+		if ui.Button(c, a.text.Sync.Cancel).Ghost().Clicked() {
+			c.After(func() { a.cancelSync(p) })
+		}
+	})
+}
+
 // drawSyncDialog declares the dialog of the log tab's sync operations that is open.
 func (a *App) drawSyncDialog(c ui.C, p *project) {
 	switch p.log.sync.dialog {

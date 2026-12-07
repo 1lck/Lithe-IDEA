@@ -111611,6 +111611,61 @@
       "parameters": {
         "file": "string"
       }
+    },
+    {
+      "id": "desktop.gitReview.rollbackDone",
+      "description": "Notification shown when rolling back selected Git changes finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReview.pushReviewAction",
+      "description": "Notification action button that reopens the Git push dialog to inspect errors or retry",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.stashDone",
+      "description": "Notification shown when a Git stash operation finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.shelfDone",
+      "description": "Notification shown when a Lithe shelf operation finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.excludeDone",
+      "description": "Notification shown when a path is appended to local Git info/exclude",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.operationControlled",
+      "description": "Notification shown when continuing, skipping, or aborting an active Git operation finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.rebase.startFailed",
+      "description": "Error notification shown when starting an interactive Git rebase fails",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
     }
   ]
 }
