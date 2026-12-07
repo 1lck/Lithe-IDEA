@@ -522,3 +522,143 @@ func TestWorkspaceSessionLeavesInstalledPackageUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorkspaceSessionStillSavesWhenStandaloneTabBecomesFirst(t *testing.T) {
+	prefsDir := t.TempDir()
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	createProjectFiles(t, alpha, map[string]string{"a.txt": "a\n"})
+	createProjectFiles(t, beta, map[string]string{"b.txt": "b\n"})
+	noteFile := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(noteFile, []byte("standalone note\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newSessionHarness(t, prefsDir, nil)
+	h.open(alpha)
+	h.app.sessions.openDocumentTab(noteFile)
+	h.app.openProject(beta)
+	h.await("standalone tab and beta tab to open", func() bool {
+		return len(h.app.sessions.list) == 3 &&
+			h.app.sessions.list[1].documentOnly &&
+			h.app.sessions.list[2].project != nil &&
+			sameProjectRoot(h.app.sessions.list[2].project.root, beta)
+	})
+	h.settleTabs()
+
+	// Closing alpha makes the standalone document tab s.list[0].
+	h.app.closeProject()
+	h.await("alpha tab to close leaving standalone tab first", func() bool {
+		return len(h.app.sessions.list) == 2 && h.app.sessions.list[0].documentOnly
+	})
+	h.settleTabs()
+	closeWindowViaRequest(t, h)
+	waitWorkspaceSessionIdle(t, h)
+
+	var saved core.WorkspaceSession
+	found, err := store.At(prefsDir).Load(workspaceSessionFile, &saved)
+	if err != nil || !found {
+		t.Fatalf("expected workspace session to still save with standalone tab first: found=%v err=%v", found, err)
+	}
+	if !slices.Equal(saved.Projects, []string{beta}) || !sameProjectRoot(saved.Active, beta) {
+		t.Fatalf("saved workspace session = %+v, want Projects=[%s] Active=%s", saved, beta, beta)
+	}
+}
+
+func TestWorkspaceSessionNewWindowDoesNotOverwritePrimarySession(t *testing.T) {
+	prefsDir := t.TempDir()
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	gamma := filepath.Join(root, "gamma")
+	createProjectFiles(t, alpha, map[string]string{"a.txt": "a\n"})
+	createProjectFiles(t, beta, map[string]string{"b.txt": "b\n"})
+	createProjectFiles(t, gamma, map[string]string{"g.txt": "g\n"})
+
+	primary := newSessionHarness(t, prefsDir, nil)
+	primary.open(alpha)
+	primary.app.openProject(beta)
+	primary.await("primary tabs alpha and beta to open", func() bool {
+		return len(primary.app.sessions.list) == 2 &&
+			primary.app.sessions.list[1].project != nil &&
+			sameProjectRoot(primary.app.sessions.list[1].project.root, beta)
+	})
+	primary.settleTabs()
+	waitWorkspaceSessionIdle(t, primary)
+
+	secondary := newSessionHarness(t, prefsDir, func(opts *Options) {
+		opts.NewWindow = true
+	})
+	secondary.open(gamma)
+	secondary.settleTabs()
+	closeWindowViaRequest(t, secondary)
+	waitWorkspaceSessionIdle(t, secondary)
+
+	var saved core.WorkspaceSession
+	found, err := store.At(prefsDir).Load(workspaceSessionFile, &saved)
+	if err != nil || !found {
+		t.Fatalf("missing primary workspace session: found=%v err=%v", found, err)
+	}
+	if !slices.Equal(saved.Projects, []string{alpha, beta}) || !sameProjectRoot(saved.Active, beta) {
+		t.Fatalf("secondary --new-window overwrote primary session: got %+v, want [%s %s] active=%s", saved, alpha, beta, beta)
+	}
+}
+
+func TestWorkspaceSessionRestoredBackgroundUntrustedTabSurfacesPromptAndReturnsFocus(t *testing.T) {
+	prefsDir := t.TempDir()
+	alpha := filepath.Join(t.TempDir(), "alpha")
+	beta := filepath.Join(t.TempDir(), "beta")
+	createProjectFiles(t, alpha, map[string]string{"a.txt": "a\n"})
+	createProjectFiles(t, beta, map[string]string{"b.txt": "b\n"})
+
+	// Pre-trust beta only so restoring [alpha, beta] with active=beta leaves alpha untrusted in the background.
+	trustSeed := newSessionHarness(t, prefsDir, nil)
+	trustSeed.app.trustEveryWorkspace = false
+	trustSeed.app.sessions.options.trustEveryWorkspace = false
+	trustSeed.app.openProject(beta)
+	trustSeed.await("trust prompt for beta", func() bool {
+		return len(trustSeed.app.prompts.queue) == 1
+	})
+	trustSeed.clickShared("desktop.trust.trustProject")
+	trustSeed.await("beta to open as trusted", func() bool {
+		return trustSeed.app.project != nil && sameProjectRoot(trustSeed.app.project.root, beta)
+	})
+	trustSeed.app.closeProject()
+	trustSeed.await("beta to close before restore", func() bool {
+		return trustSeed.app.project == nil
+	})
+	waitWorkspaceSessionIdle(t, trustSeed)
+
+	if err := store.At(prefsDir).Save(workspaceSessionFile, core.WorkspaceSession{
+		Projects: []string{alpha, beta},
+		Active:   beta,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened := newSessionHarness(t, prefsDir, nil)
+	reopened.app.trustEveryWorkspace = false
+	reopened.app.sessions.options.trustEveryWorkspace = false
+	reopened.app.openStartupDocuments()
+
+	reopened.await("background untrusted tab alpha to surface its trust prompt", func() bool {
+		return len(reopened.app.prompts.queue) == 1 && reopened.app.sessions.active == reopened.app
+	})
+	reopened.settleTabs()
+	reopened.clickShared("desktop.trust.trustProject")
+
+	reopened.await("both restored projects to finish opening and restore active focus to beta", func() bool {
+		s := reopened.app.sessions
+		return len(s.list) == 2 &&
+			s.list[0].project != nil &&
+			s.list[1].project != nil &&
+			s.list[0].openingRoot == "" &&
+			s.list[1].openingRoot == ""
+	})
+	reopened.settleTabs()
+
+	if got := reopened.app.sessions.active; got != reopened.app.sessions.list[1] {
+		t.Fatalf("active tab after trust prompt = %q, want beta (%q)", got.project.root, beta)
+	}
+}

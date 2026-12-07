@@ -1877,6 +1877,7 @@ func (a *App) openProjectHere(path string) {
 		}
 		if a.sessions != nil && !a.sessions.closing {
 			a.sessions.saveWorkspaceSession()
+			a.sessions.settleRestoredFocus()
 		}
 		a.operationFailed("workspace_open", documentLogError(err))
 		a.notifyError(a.text.Errors.OpenFailed(err.Error()))
@@ -1892,6 +1893,7 @@ func (a *App) openProjectHere(path string) {
 		}
 		if a.sessions != nil && !a.sessions.closing {
 			a.sessions.saveWorkspaceSession()
+			a.sessions.settleRestoredFocus()
 		}
 		a.operationFailed("workspace_open", documentLogError(err))
 		a.notifyError(a.text.Errors.FolderMissing(root))
@@ -1946,6 +1948,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.resumePendingAgent(p)
 		if a.sessions != nil && !a.sessions.closing {
 			a.sessions.saveWorkspaceSession()
+			a.sessions.settleRestoredFocus()
 		}
 	})
 }

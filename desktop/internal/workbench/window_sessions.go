@@ -65,6 +65,9 @@ type windowSessions struct {
 	// at the size the user left this one in (window_size.go).
 	geometry         windowGeometryState
 	closing          bool
+	documentOnly     bool
+	newWindow        bool
+	restoreActive    *App
 	workspaceSession workspaceSessionWriter
 }
 
@@ -87,8 +90,10 @@ func newWindowSessions(first *App, options Options) *windowSessions {
 	options.first = first
 	s := &windowSessions{
 		list: []*App{first}, active: first, configs: map[*App]app.Config{}, options: options,
-		meter:    frameMeter{now: first.now},
-		geometry: newWindowGeometryState(first.settings),
+		meter:        frameMeter{now: first.now},
+		geometry:     newWindowGeometryState(first.settings),
+		documentOnly: first.documentOnly,
+		newWindow:    first.newWindow,
 	}
 	s.web.OnReady = func() {
 		s.webReady = true
@@ -476,6 +481,7 @@ func (a *App) projectTab(c ui.C, tab *App, i, size int) {
 	case chip.Clicked():
 		c.After(func() {
 			a.performed("workspace.tab.show", surfaceButton)
+			a.sessions.restoreActive = nil
 			a.sessions.activate(tab)
 		})
 	}

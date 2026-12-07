@@ -47,7 +47,7 @@ func (w *workspaceSessionWriter) noteObserved(session core.WorkspaceSession) {
 }
 
 func (w *workspaceSessionWriter) enqueue(a *App, snapshot core.WorkspaceSession) {
-	if a == nil || a.store == nil || a.documentOnly || a.kernel == nil {
+	if a == nil || a.store == nil || a.kernel == nil {
 		return
 	}
 	w.mu.Lock()
@@ -184,7 +184,7 @@ func (s *windowSessions) captureWorkspaceSession() core.WorkspaceSession {
 }
 
 func (s *windowSessions) saveWorkspaceSession() {
-	if s == nil || len(s.list) == 0 || s.closing {
+	if s == nil || len(s.list) == 0 || s.closing || s.documentOnly || s.newWindow {
 		return
 	}
 	s.workspaceSession.enqueue(s.list[0], s.captureWorkspaceSession())
@@ -269,8 +269,43 @@ func (s *windowSessions) restoreProjects(projects []string, active string) {
 	for i, path := range projects {
 		tabs[i].openingRoot = path
 	}
+	s.restoreActive = tabs[activeIdx]
 	s.activate(tabs[activeIdx])
 	for i, path := range projects {
 		tabs[i].openProjectHere(path)
+	}
+}
+
+// settleRestoredFocus ensures that during multi-tab restore any background tab waiting on a
+// workspace trust prompt is brought forward so the user can answer it, and returns focus to
+// the restored active tab once all pending opens finish.
+func (s *windowSessions) settleRestoredFocus() {
+	if s == nil || s.closing {
+		return
+	}
+	if s.active != nil && len(s.active.prompts.queue) > 0 {
+		return
+	}
+	for _, tab := range s.list {
+		if tab.project == nil && len(tab.prompts.queue) > 0 {
+			s.activate(tab)
+			return
+		}
+	}
+	if s.restoreActive == nil {
+		return
+	}
+	for _, tab := range s.list {
+		if tab.openingRoot != "" {
+			return
+		}
+	}
+	target := s.restoreActive
+	s.restoreActive = nil
+	for _, tab := range s.list {
+		if tab == target {
+			s.activate(target)
+			return
+		}
 	}
 }
