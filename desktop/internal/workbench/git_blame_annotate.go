@@ -42,6 +42,7 @@ type blameAnnotateBlock struct {
 type blameAnnotateState struct {
 	active  bool
 	loading bool
+	stale   bool
 	gen     int
 	blocks  []blameAnnotateBlock
 	lang    i18n.Language
@@ -268,6 +269,7 @@ func (a *App) refreshBlameAnnotate(p *project, d *document, automatic bool) {
 		return
 	}
 	s := &d.annotate
+	s.stale = false
 	s.gen++
 	s.loading = true
 	gen := s.gen
@@ -308,14 +310,20 @@ func (a *App) refreshBlameAnnotate(p *project, d *document, automatic bool) {
 	})
 }
 
-// refreshBlameAnnotates refreshes every open document whose annotation gutter is active.
+// refreshBlameAnnotates refreshes visible active annotation gutters immediately and marks
+// inactive ones stale until their tab is selected again.
 func (a *App) refreshBlameAnnotates(p *project) {
 	if p == nil {
 		return
 	}
 	for _, d := range p.docs.list {
-		if d.annotate.active {
+		if !d.annotate.active {
+			continue
+		}
+		if p.isDocumentVisible(d) {
 			a.refreshBlameAnnotate(p, d, true)
+		} else {
+			d.annotate.stale = true
 		}
 	}
 }

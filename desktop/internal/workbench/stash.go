@@ -200,8 +200,12 @@ func (a *App) stashWrite(p *project, operation string, write func(ctx context.Co
 			a.loadStashes(p)
 			a.reloadDiffs(p, root)
 			if err != nil {
-				s.writeErr = reviewReason(err)
+				reason := reviewReason(err)
+				s.writeErr = reason
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.gitReview.operationFailed", map[string]string{"reason": reason}))
 				a.operationFailed(operation, err)
+			} else {
+				a.notifySuccess(i18n.Shared(a.language(), "desktop.git.stashDone"))
 			}
 		}
 	})

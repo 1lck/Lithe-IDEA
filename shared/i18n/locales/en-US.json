@@ -11872,7 +11872,22 @@
     "desktop.build.unlinkedFileBanner": "{file} is not linked as a {name} project.",
     "desktop.build.unlinkedFileBannerMulti": "{file} is not linked to a build system.",
     "desktop.build.dismissBanner": "Dismiss",
-    "desktop.build.linkedProjectsHelp": "Manually linked build roots bypass automatic detection limits and are saved on this machine only. Entries declared in {file} are team-shared and cannot be unlinked locally."
+    "desktop.build.linkedProjectsHelp": "Manually linked build roots bypass automatic detection limits and are saved on this machine only. Entries declared in {file} are team-shared and cannot be unlinked locally.",
+    "desktop.gitReview.rollbackDone": "Changes rolled back.",
+    "desktop.gitReview.pushReviewAction": "Review Push",
+    "desktop.git.stashDone": "Stash updated.",
+    "desktop.git.shelfDone": "Shelf updated.",
+    "desktop.git.excludeDone": "Excluded {path} locally.",
+    "desktop.git.operationControlled": "Git operation updated.",
+    "desktop.rebase.startFailed": "Could not start rebase: {reason}",
+    "desktop.tasks.title": "Background Tasks",
+    "desktop.tasks.hide": "Hide Processes ({count})",
+    "desktop.tasks.minimize": "Hide background tasks",
+    "desktop.tasks.more": "{title} (+{more})",
+    "desktop.git.rollingBack": "Rolling back changes",
+    "desktop.git.rebasing": "Rebasing commits",
+    "desktop.git.stashing": "Updating stash",
+    "desktop.git.shelving": "Updating shelf"
   },
   "overrides": {
     "windows": {

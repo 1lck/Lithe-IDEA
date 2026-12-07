@@ -34,6 +34,7 @@ type gitCommitKernel interface {
 // inlineBlame is one file's blame and the caret line the annotation was last built for.
 type inlineBlame struct {
 	gen   int
+	stale bool
 	lines []core.GitBlameLine
 	// shown is the caret line the annotation shows, -1 for none.
 	shown int
@@ -54,6 +55,7 @@ func (a *App) refreshInlineBlame(p *project, d *document) {
 	if p == nil || d == nil || d.virtual || d.large || p.docs.find(d.id) != d {
 		return
 	}
+	d.blame.stale = false
 	if !a.settings.InlineGitBlame {
 		d.blame.lines, d.blame.shown, d.blame.text = nil, -1, ""
 		d.view.SetLineAnnotations(nil)
@@ -89,10 +91,21 @@ func (a *App) refreshInlineBlame(p *project, d *document) {
 	})
 }
 
-// refreshInlineBlames reads the blame of every open file of the project.
+// refreshInlineBlames refreshes visible open files immediately and marks background tabs stale
+// so switching back loads fresh blame without running GitBlame for every inactive tab.
 func (a *App) refreshInlineBlames(p *project) {
+	if !a.settings.InlineGitBlame {
+		for _, d := range p.docs.list {
+			a.refreshInlineBlame(p, d)
+		}
+		return
+	}
 	for _, d := range p.docs.list {
-		a.refreshInlineBlame(p, d)
+		if p.isDocumentVisible(d) {
+			a.refreshInlineBlame(p, d)
+		} else {
+			d.blame.stale = true
+		}
 	}
 }
 

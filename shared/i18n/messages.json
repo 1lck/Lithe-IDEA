@@ -111611,6 +111611,124 @@
       "parameters": {
         "file": "string"
       }
+    },
+    {
+      "id": "desktop.gitReview.rollbackDone",
+      "description": "Notification shown when rolling back selected Git changes finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReview.pushReviewAction",
+      "description": "Notification action button that reopens the Git push dialog to inspect errors or retry",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.stashDone",
+      "description": "Notification shown when a Git stash operation finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.shelfDone",
+      "description": "Notification shown when a Lithe shelf operation finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.excludeDone",
+      "description": "Notification shown when a path is appended to local Git info/exclude",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.operationControlled",
+      "description": "Notification shown when continuing, skipping, or aborting an active Git operation finishes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.rebase.startFailed",
+      "description": "Error notification shown when starting an interactive Git rebase fails",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.tasks.title",
+      "description": "Heading of the status-bar popover listing running background tasks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.tasks.hide",
+      "description": "Status-bar button label shown while the background tasks popover is open",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.tasks.minimize",
+      "description": "Tooltip and accessible label for the minimize button in the background tasks popover",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.tasks.more",
+      "description": "Compact status-bar label when more than one background task is running",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string",
+        "more": "string"
+      }
+    },
+    {
+      "id": "desktop.git.rollingBack",
+      "description": "Background task title shown while rolling back Git changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.rebasing",
+      "description": "Background task title shown while running an interactive Git rebase",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.stashing",
+      "description": "Background task title shown while running a Git stash operation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.shelving",
+      "description": "Background task title shown while running a Lithe shelf operation",
+      "platforms": [
+        "desktop"
+      ]
     }
   ]
 }

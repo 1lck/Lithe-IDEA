@@ -32,7 +32,10 @@ const (
 type rebaseState struct {
 	open bool
 	// gen counts the previews started; an answer of an older preview is dropped.
-	gen     int
+	gen int
+	// previewBusy is true while the preview dialog is reading commits from Core.
+	previewBusy bool
+	// busy is true only while an actual rebase write (start or control) is in flight.
 	busy    bool
 	base    string
 	subject string
@@ -97,7 +100,7 @@ func (a *App) beginRebaseFromHere(p *project, root, base, subject string) {
 	r := &p.rebase
 	r.gen++
 	gen := r.gen
-	*r = rebaseState{open: true, gen: gen, busy: true, base: base, subject: subject, session: r.session, sessionGen: r.sessionGen, root: root}
+	*r = rebaseState{open: true, gen: gen, previewBusy: true, base: base, subject: subject, session: r.session, sessionGen: r.sessionGen, root: root}
 	kernel := a.kernel.(rebaseKernel)
 	a.performed("git.rebase.fromHere", surfaceContextMenu)
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
@@ -107,7 +110,7 @@ func (a *App) beginRebaseFromHere(p *project, root, base, subject string) {
 			if !r.open || r.gen != gen {
 				return
 			}
-			r.busy = false
+			r.previewBusy = false
 			if err != nil {
 				r.err = reviewReason(err)
 				a.operationFailed("git_rebase_preview", err)
@@ -129,6 +132,7 @@ func (a *App) beginRebaseFromHere(p *project, root, base, subject string) {
 func (a *App) closeRebase(p *project) {
 	r := &p.rebase
 	r.open = false
+	r.previewBusy = false
 	r.gen++
 }
 
@@ -137,7 +141,7 @@ func (a *App) closeRebase(p *project) {
 func (a *App) startRebase(p *project) {
 	kernel, ok := a.kernel.(rebaseKernel)
 	r := &p.rebase
-	if !ok || r.busy || len(r.preview.Commits) == 0 {
+	if !ok || r.busy || r.previewBusy || len(r.preview.Commits) == 0 {
 		return
 	}
 	steps := make([]core.RebaseStep, 0, len(r.preview.Commits))
@@ -159,6 +163,7 @@ func (a *App) startRebase(p *project) {
 	}
 	preview := r.preview
 	r.busy = true
+	r.open = false
 	r.sessionGen++
 	a.performed("git.rebase.start", surfaceButton)
 	root := p.rebaseRoot()
@@ -168,11 +173,12 @@ func (a *App) startRebase(p *project) {
 			r := &p.rebase
 			r.busy = false
 			if err != nil {
-				r.err = reviewReason(err)
+				reason := reviewReason(err)
+				r.err = reason
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.rebase.startFailed", map[string]string{"reason": reason}))
 				a.operationFailed("git_rebase_start", err)
 				return
 			}
-			r.open = false
 			r.sessionGen++
 			r.session = session
 			a.afterRebaseWrite(p)
@@ -252,7 +258,12 @@ func (a *App) afterRebaseWrite(p *project) {
 		a.loadLog(p)
 	}
 	if p.rebase.session != nil {
-		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.rebase.status", map[string]string{"status": p.rebase.session.Status}))
+		msg := i18n.SharedFormat(a.language(), "desktop.rebase.status", map[string]string{"status": p.rebase.session.Status})
+		if rebaseDone(p.rebase.session.Status) {
+			a.notifySuccess(msg)
+		} else {
+			a.notifyInfo(msg)
+		}
 	}
 }
 
