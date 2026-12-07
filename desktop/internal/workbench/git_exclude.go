@@ -62,6 +62,8 @@ func (a *App) excludeLocally(p *project, change core.GitChange) {
 			if err != nil {
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.git.excludeFailed", map[string]string{"reason": a.excludeFailureReason(err)}))
 				a.operationFailed("git_exclude", p.logError(documentLogError(err)))
+			} else {
+				a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.git.excludeDone", map[string]string{"path": change.Path}))
 			}
 			a.reloadGit(p)
 		}
@@ -81,7 +83,7 @@ func (a *App) excludeFailureReason(err error) string {
 // false when the file already has that line.
 func infoExcludeAddition(existing []byte, pattern string) (addition string, ok bool) {
 	for _, line := range strings.Split(string(existing), "\n") {
-		if line == pattern {
+		if strings.TrimSuffix(line, "\r") == pattern {
 			return "", false
 		}
 	}

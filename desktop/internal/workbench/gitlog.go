@@ -189,6 +189,8 @@ type gitLogState struct {
 	popover     logPopover
 	// reveal scrolls the selected commit into view and can give its row keyboard focus.
 	reveal logReveal
+	// pendingSelectHash is a commit hash requested before the log finished loading.
+	pendingSelectHash string
 
 	// users is the sorted list of authors of the loaded commits, for the user filter;
 	// usersFor is the number of commits it was made from.
@@ -351,7 +353,17 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			l.resumeToken = page.ResumeToken
 			l.cursorRoot = root
 			l.setGraph(graph)
-			if l.filtered() {
+			if l.pendingSelectHash != "" {
+				target := l.pendingSelectHash
+				l.pendingSelectHash = ""
+				if l.filtered() {
+					a.clearLogFilters(p)
+				}
+				a.selectCommit(p, target)
+				if l.visibleRow(target) >= 0 {
+					l.reveal = logRevealWithFocus
+				}
+			} else if l.filtered() {
 				a.reproject(p, 0)
 			}
 			if page.HasMore {
@@ -757,11 +769,16 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 		}
 		if in.path != "" {
 			// The path filter reads the files of commit after commit, which the console
-			// records only when it records these reads.
+			// records only when it records these reads. Cap retained entries so large
+			// repositories do not grow the cache without bound.
+			const logPathFilesLimit = 1024
 			filtering := core.WithQueryCategory(ctx, core.GitQueryLogPathFilter)
 			for i, c := range in.commits {
 				if !keep[i] {
 					continue
+				}
+				if err := ctx.Err(); err != nil {
+					return core.Graph{}, in.pathFiles, err
 				}
 				key := in.keyAt(i)
 				files, ok := in.pathFiles[key]
@@ -770,7 +787,9 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 					if files, err = kernel.GitCommitFiles(filtering, rootAt(i), c.Hash); err != nil {
 						return core.Graph{}, in.pathFiles, err
 					}
-					in.pathFiles[key] = files
+					if len(in.pathFiles) < logPathFilesLimit {
+						in.pathFiles[key] = files
+					}
 				}
 				keep[i] = slices.ContainsFunc(files, func(f core.GitCommitFile) bool {
 					return strings.Contains(strings.ToLower(f.Path), in.path)

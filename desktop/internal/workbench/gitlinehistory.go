@@ -127,7 +127,8 @@ func unmappedLinesOf(lines []core.LineHistoryUnmapped, kind string) string {
 // menu it opens is the gutter's menu of that line, and the line history then traces it: unless
 // the press lands inside the selection, the caret moves there, so Show Line History asks about it.
 func (a *App) gutterContextLine(d *document, line int) {
-	d.gutterMenu = &gutterMenuPress{line: line}
+	inBlame := d.gutterMenu != nil && d.gutterMenu.inBlame
+	d.gutterMenu = &gutterMenuPress{line: line, inBlame: inBlame}
 	startLine, _, endLine, _, selected := d.view.SelectionUTF16()
 	if selected && line >= startLine && line <= endLine {
 		return

@@ -291,6 +291,12 @@ func (a *App) toolIconButton(c ui.C, label string, icon gfx.Icon, on, disabled b
 	return a.gitToolButton(c, label, icon, on, disabled)
 }
 
+// toolIconButtonWithShortcut is toolIconButton whose hover hint appends the active keymap
+// binding for shortcutID when one is bound.
+func (a *App) toolIconButtonWithShortcut(c ui.C, label, shortcutID string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
+	return a.iconButtonWithTooltip(c, label, a.actionTooltip(label, shortcutID), icon, on, disabled)
+}
+
 // gitTabs declares the tabs of the Git tool window's header and takes a click on one as the
 // new selection. The tabs may give up width, with the Log tab's branch cut, before they push
 // the hide button out of a narrow panel.

@@ -88,3 +88,68 @@ func TestVisualLocalHistory(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualDirectoryLocalHistory captures the directory Local History window after a folder
+// deletion batch and a regular save, showing the grouped event list, the affected files with
+// the Deleted badge, and the Diff comparing the deleted file's snapshot against empty text (#2631).
+func TestVisualDirectoryLocalHistory(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"en-US", "zh-Hans"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				prefs := store.At(t.TempDir())
+				if err := prefs.Save(settingsFile, map[string]string{"theme": theme}); err != nil {
+					t.Fatal(err)
+				}
+				var session *headless.Session
+				kernel := &testKernel{Client: core.NewClient()}
+				h := newHarnessWithDriver(t, Options{Kernel: kernel, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1280, 820
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				root := filepath.Join(t.TempDir(), "HistoryDemo")
+				writeTreeFiles(t, root, "README.md", "src/legacy/lexer.go", "src/legacy/parser.go")
+				lexerPath := filepath.Join(root, "src", "legacy", "lexer.go")
+				parserPath := filepath.Join(root, "src", "legacy", "parser.go")
+				if err := os.WriteFile(lexerPath, []byte("package legacy\n\n// Lexer splits source into tokens.\ntype Lexer struct {\n\tsrc []rune\n}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(parserPath, []byte("package legacy\n\n// Parser builds an AST.\ntype Parser struct{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				p := h.openTree(t, root)
+				readmePath := filepath.Join(root, "README.md")
+				h.app.recordLocalHistory(p, readmePath, "save", historyTexts{before: []byte("# HistoryDemo\n"), after: []byte("# HistoryDemo\n\nLocal history demo.\n")}, historyByUser)
+				h.settleChain()
+				stubTreeTrash(t)
+				h.app.removeTreeItems(p, []string{"src/legacy"}, false)
+				h.settleChain()
+
+				history := &p.history
+				h.app.openDirectoryLocalHistory(p, root)
+				h.await("directory local history diff", func() bool {
+					return !history.loading && len(history.events) >= 2 && history.ready && history.diff != nil && history.diff.file != nil && !history.diff.loading
+				})
+				h.settle()
+				h.settle()
+				if !h.shows(h.app.text.History.TitleFor("HistoryDemo")) {
+					t.Fatal("the directory Local History window is not shown")
+				}
+				if err := session.Screenshot(filepath.Join(out, "local-history-directory-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}

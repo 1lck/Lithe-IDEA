@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -778,5 +779,66 @@ func TestVisualModifierSymbolHover(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// TestVisualDebugToolbarShortcutTooltip captures the debug toolbar with the pointer resting on
+// Step Into so the tooltip shows the action name followed by its active shortcut.
+func TestVisualDebugToolbarShortcutTooltip(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, theme := range []string{"dark", "light"} {
+		for _, language := range []string{"zh-Hans", "en-US"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				var session *headless.Session
+				options := debugPluginOptions(t, "dev.lithe.test.debug-toolbar-tip", debugFixtureManifest, true, &testKernel{Client: core.NewClient()}, theme)
+				options.Languages = []string{language}
+				h := newHarnessWithDriver(t, options, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1200, 760
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				root := t.TempDir()
+				if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				p := openHostedPanel(t, h, root)
+				defer releaseLaunchedDebug(h, p)
+				h.clickNamed(h.app.text.Debug.Start)
+				awaitStateWithin(t, h, 20*time.Second, "the paused debug session", func() bool {
+					if p.debug.failure != "" {
+						t.Fatalf("debug start failed: %s", p.debug.failure)
+					}
+					return p.debug.state == "paused" && len(p.debug.frames) > 0
+				})
+				h.settle()
+				stepInto := h.pageHit(h.app.text.Debug.StepInto)
+				at := center(stepInto.Bounds)
+				if err := h.driver.Move(at.X, at.Y); err != nil {
+					t.Fatal(err)
+				}
+				h.settle()
+				keys := h.app.settings.Keymap.Label(h.app.text, shortcuts.StepInto)
+				want := i18n.SharedFormat(h.app.language(), "desktop.tools.withShortcut", map[string]string{
+					"name": h.app.text.Debug.StepInto,
+					"keys": keys,
+				})
+				if tips := h.tooltips(); len(tips) != 1 || tips[0].Value != want {
+					t.Fatalf("tips = %+v, want %q", tips, want)
+				}
+				if err := session.Screenshot(filepath.Join(out, "debug-toolbar-shortcut-tooltip-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
 	}
 }

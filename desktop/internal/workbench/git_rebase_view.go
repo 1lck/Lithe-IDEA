@@ -25,7 +25,7 @@ func (a *App) drawRebaseDialog(c ui.C, p *project) {
 			switch {
 			case r.editMode != rebaseEditNone:
 				a.drawRebaseEditor(c, p)
-			case r.busy:
+			case r.previewBusy || r.busy:
 				a.gitEmpty(c, i18n.Shared(lang, "desktop.rebase.loading"))
 			case !r.preview.Allowed && len(r.preview.Blockers) > 0:
 				for _, blocker := range r.preview.Blockers {
@@ -41,7 +41,7 @@ func (a *App) drawRebaseDialog(c ui.C, p *project) {
 		if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
 			open = false
 		}
-		startable := !r.busy && r.editMode == rebaseEditNone && r.preview.Allowed && len(r.preview.Commits) > 0
+		startable := !r.busy && !r.previewBusy && r.editMode == rebaseEditNone && r.preview.Allowed && len(r.preview.Commits) > 0
 		if ui.Button(c, i18n.Shared(lang, "desktop.rebase.start")).Disabled(!startable).Clicked() {
 			c.After(func() { a.startRebase(p) })
 		}
