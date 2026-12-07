@@ -12,7 +12,7 @@ func (a *App) stageFileChange(p *project, repoID, root string, change core.GitCh
 	if p.commit.busy || !change.CanToggleStaging {
 		return
 	}
-	a.writeRepositoryStaging(p, root, stagesChange(change), change.StagingPaths())
+	a.writeRepositoryStaging(p, repoID, root, stagesChange(change), change.StagingPaths())
 	if showCommit {
 		p.nested.focus = ""
 		if !p.isOwnID(repoID) {

@@ -185,7 +185,7 @@ func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scop
 		LineHeight: font.lineHeight(c.Canvas()),
 		PadX:       8,
 		Selection:  a.terminalLook().Selection,
-		Scroll:     wrap,
+		Scroll:     true,
 		Follow:     true,
 		Wrap:       wrap,
 		Ellipsis:   false,
@@ -204,30 +204,18 @@ func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scop
 		},
 	}
 	spec.Font.Color = ink.foreground
+	if !wrap {
+		cellW, _ := c.Canvas().MonoCellSize(spec.Font.Size, spec.Font.MonoFace)
+		spec.ContentWidth = float32(output.widestCells())*cellW + 2*spec.PadX + 8
+	}
 	if menu != nil {
 		spec.Menu = a.outputLineMenu(c, p, scope, view, src, menu)
 	}
-	var box ui.Box
-	if wrap {
-		if scrollToEnd != nil && *scrollToEnd {
-			*scrollToEnd = false
-			view.ScrollToEnd()
-		}
-		box = view.Declare(c, spec)
-	} else {
-		cellW, _ := c.Canvas().MonoCellSize(spec.Font.Size, spec.Font.MonoFace)
-		outer := ui.Scroll(c).Sideways().Scrollbars().Follow(true).Label(label)
-		state := outer.ScrollState()
-		if scrollToEnd != nil && *scrollToEnd {
-			*scrollToEnd = false
-			state.ScrollToEnd()
-		}
-		contentW := max(float32(output.widestCells())*cellW+2*spec.PadX+8, state.ViewportWidth)
-		outer.Children(func() {
-			view.Declare(c.Part("content"), spec).Width(contentW).MinHeight(state.Viewport)
-		})
-		box = outer
+	if scrollToEnd != nil && *scrollToEnd {
+		*scrollToEnd = false
+		view.ScrollToEnd()
 	}
+	box := view.Declare(c, spec)
 	// The links of the lines on screen are asked for before they are drawn, so the request
 	// goes out in this frame; the answer repaints.
 	first, last := view.Visible()

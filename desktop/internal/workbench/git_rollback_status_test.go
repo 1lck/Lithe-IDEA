@@ -40,7 +40,11 @@ func confirmRollbackUntilStatus(t *testing.T, h *harness, p *project, sampled <-
 		t.Fatal("expected a whole-file rollback confirmation")
 	}
 	h.sendNamed(h.shared("git.rollback.confirm"))
-	h.await("rollback confirmation to close", func() bool { return !p.review.rollback.open })
+	// The confirmation closes before the write completes. Keep pumping until
+	// the write callback has started the status read held by the test.
+	h.await("the rollback write to finish", func() bool {
+		return !p.review.rollback.open && !p.review.rollback.busy
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	select {

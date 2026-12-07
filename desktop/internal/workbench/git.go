@@ -170,6 +170,10 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 				return
 			}
 			a.gitStatusPublished(p)
+			if !wasRepo && p.git.isRepository() {
+				a.refreshInlineBlames(p)
+				a.refreshBlameAnnotates(p)
+			}
 			// Load or clear the log once GitStatus determines whether p.root is a repository.
 			if p.git.isRepository() != wasRepo && p.log.started && !p.walksSeveral() && p.logRepo() == nil {
 				a.loadLog(p)
@@ -180,12 +184,10 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 
 // gitStatusPublished reads again what a new status of p can change. Whoever publishes the status
 // runs it: a read the status of a branch write or a sync superseded is dropped with these reads.
+// Blame annotations follow HEAD/history moves (finishGitObservation) and file saves rather than
+// every working-tree/index status refresh, avoiding redundant GitBlame subprocess storms.
 func (a *App) gitStatusPublished(p *project) {
-	// The markers and the inline blame describe the file against the index and HEAD, so a new
-	// status can change both.
 	a.refreshGitGutters(p)
-	a.refreshInlineBlames(p)
-	a.refreshBlameAnnotates(p)
 	a.loadNestedRepos(p)
 	a.loadRebaseSession(p)
 	a.loadGitOperation(p)

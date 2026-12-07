@@ -124,14 +124,18 @@ func (a *App) openToolWindow(id string) {
 	}
 }
 
-// titleRun is a press on the title bar's Run button: it opens the Run window and runs the
-// chosen configuration.
+// titleRun is a press on the title bar's Run button: it opens the Run window for a saved
+// configuration and starts the chosen configuration or the current file's entrypoint/test.
+// When acting on the current file, the tool window opens once the target starts so a test
+// action opens Tests directly without flashing an empty Run window.
 func (a *App) titleRun(p *project) {
 	if p == nil {
 		return
 	}
 	a.performed("title.run", surfaceToolbar)
-	a.openToolWindow(itemRun)
+	if !p.runConfigs.currentFile && (!p.runConfigsSettled() || p.titleConfiguration() != nil) {
+		a.openToolWindow(itemRun)
+	}
 	a.titleStart(p, titleActionRun)
 }
 

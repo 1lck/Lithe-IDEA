@@ -525,7 +525,9 @@ func (a *App) closeDiffTab(p *project, id int) {
 func (a *App) focusSelected(p *project, group string) {
 	switch {
 	case p.selectedDocument(group) != nil:
-		a.focusDocument(p.selectedDocument(group).id)
+		d := p.selectedDocument(group)
+		a.focusDocument(d.id)
+		a.refreshStaleDocumentGit(p, d)
 	case p.selectedDiff(group) != nil:
 		a.focus = focusTarget{diff: p.selectedDiff(group).id}
 	case p.terms.selected(group) != nil:

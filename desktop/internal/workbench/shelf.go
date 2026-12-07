@@ -394,8 +394,12 @@ func (a *App) shelfWrite(p *project, operation string, checkout bool, write func
 			}
 			a.loadShelves(p)
 			if err != nil {
-				s.writeErr = a.shelfReason(err)
+				reason := a.shelfReason(err)
+				s.writeErr = reason
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.gitReview.operationFailed", map[string]string{"reason": reason}))
 				a.operationFailed(operation, err)
+			} else {
+				a.notifySuccess(i18n.Shared(a.language(), "desktop.git.shelfDone"))
 			}
 		}
 	})

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -142,7 +143,7 @@ func TestFileGitMenuUsesTheFilesRepository(t *testing.T) {
 
 			openMenu()
 			h.popupClick(h.shared("desktop.files.stageAndCommit"))
-			h.settleUntil("staging the file", func() bool { return !p.commit.busy })
+			h.settleUntil("staging the file", func() bool { return !p.commit.stagingActive() })
 			if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != file {
 				t.Fatalf("staged in %s = %q, want %q", scene.fileRepo, got, file)
 			}
@@ -328,7 +329,7 @@ func TestFileGitMenuFollowsDirectoryLink(t *testing.T) {
 	openTabMenu()
 	h.popupClick(gitLabel)
 	h.popupClick(stage)
-	h.settleUntil("the staging operation to finish", func() bool { return !p.commit.busy })
+	h.settleUntil("the staging operation to finish", func() bool { return !p.commit.stagingActive() })
 	if got := gitRun(t, b, "diff", "--cached", "--name-only"); got != "B.txt" {
 		t.Fatalf("B's index has %q, want B.txt", got)
 	}
@@ -450,6 +451,57 @@ func TestFileGitMenuOpenedSubfolderLink(t *testing.T) {
 	}
 }
 
+func TestFileGitMenuStagingSharesCommitQueueThroughRootAlias(t *testing.T) {
+	const file = "f.txt"
+	parent := fileMenuDiffTestRoot(t)
+	root, alias := filepath.Join(parent, "real"), filepath.Join(parent, "project-link")
+	fileMenuDiffRepository(t, root, file)
+	fileMenuDiffLink(t, root, alias)
+	kernel := &controlledCommitKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarnessWithOptions(t, fileMenuDiffOptions(t, kernel, "dark", "en-US"))
+	p := h.openTree(t, alias)
+	h.settleUntil("the change under the repository root link", func() bool {
+		change, ok := p.git.changeAt(file)
+		return ok && change.Worktree && !change.Staged
+	})
+	if got := p.git.repositoryRoot(p.root); got != alias {
+		t.Fatalf("status root = %q, want the project link %q", got, alias)
+	}
+	h.rightClickAt(h.treeRowHit(file).Bounds)
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+
+	// Hold the file menu write before it reaches the index. The Commit checkbox
+	// must already show the stage and accept a second click behind that write.
+	started, release := make(chan struct{}), make(chan struct{})
+	releaseWrite := sync.OnceFunc(func() { close(release) })
+	defer releaseWrite()
+	kernel.mu.Lock()
+	kernel.stageStarted, kernel.stageRelease = started, release
+	kernel.mu.Unlock()
+	h.sendClick(center(h.popupHit(h.shared("desktop.files.stageAndCommit"))))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the file menu GitStage")
+	}
+	unstage := h.app.text.Commit.UnstageFile(file)
+	h.await("the checked Commit checkbox while file menu staging is in flight", func() bool {
+		_, shown := h.findPageHit(unstage)
+		return shown
+	})
+	h.sendNamed(unstage)
+	h.pageHit(h.app.text.Commit.StageFile(file))
+
+	releaseWrite()
+	h.settleUntil("both staging writes to finish", func() bool { return !p.commit.stagingActive() })
+	if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("index paths after the queued unstage = %q, want none", got)
+	}
+	if got := gitRun(t, root, "diff", "--name-only"); got != file {
+		t.Fatalf("working-tree paths after the queued unstage = %q, want %q", got, file)
+	}
+}
+
 // An unreadable sibling can stop the repository scan without stopping Git status
 // or ownership resolution for a file in the project's own checkout.
 func TestFileGitMenuKeepsOwnRepositoryWhenDiscoveryFails(t *testing.T) {
@@ -558,7 +610,7 @@ func checkFileGitMenuWithUnreadableSibling(t *testing.T, spelling string) {
 				}
 				if menu.apply {
 					h.clickShared("git.rollback.confirm")
-					h.settleUntil("the original rollback completed", func() bool { return !p.review.rollback.open })
+					h.settleUntil("the original rollback completed", func() bool { return !p.review.rollback.busy })
 					body, err := os.ReadFile(ownFile)
 					if err != nil || string(body) != "first\n" {
 						t.Fatalf("rolled-back Own.txt = %q, error %v", body, err)

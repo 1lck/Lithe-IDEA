@@ -104,18 +104,18 @@ func (s *pushState) canPush() bool {
 	return len(s.preview.Commits) > 0 || s.preview.CreatesRemoteBranch
 }
 
-// submitPush sends the reviewed commits and shows Git's progress in the dialog.
+// submitPush closes the dialog immediately and sends the reviewed commits in the background,
+// showing progress in the status bar and reporting the outcome through the notifications window.
 func (a *App) submitPush(p *project) {
 	s := &p.review.push
 	if !s.canPush() || p.log.sync.busy {
 		return
 	}
-	preview, tags, target, force := s.preview, pushTagChoices[s.tags], s.target, s.force
+	preview, tagsIndex, tags, target, force, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.root, s.branch
 	a.performed("git.push", surfaceButton)
 	s.busy = true
-	a.runSyncAt(p, s.root, "git_push", i18n.Shared(a.language(), "git.pushing"), func(reason string) string {
-		return i18n.SharedFormat(a.language(), "desktop.gitReview.operationFailed", map[string]string{"reason": reason})
-	}, func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
+	s.open = false
+	a.runSyncAt(p, root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 		pusher, ok := kernel.(gitReviewKernel)
 		if !ok {
 			return nil, errors.New("push is not available")
@@ -125,16 +125,31 @@ func (a *App) submitPush(p *project) {
 		}
 		return func(a *App) { a.notifySuccess(i18n.Shared(a.language(), "git.changesPushed")) }, nil
 	})
-	// The dialog follows the outcome: it closes on success, and after a rejected or stale push
-	// it reviews the repository as it is now.
 	p.log.sync.done = func(a *App, err error) {
 		s := &p.review.push
 		s.busy = false
-		if err == nil {
-			s.open = false
+		if err == nil || errors.Is(err, context.Canceled) || core.IsAuthenticationFailure(err) {
 			return
 		}
-		a.loadPush(p)
+		lang := a.language()
+		title := i18n.SharedFormat(lang, "desktop.gitReview.operationFailed", map[string]string{"reason": syncReason(err)})
+		a.notifyOperationAction(title, "", i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), func(a *App) {
+			if a.project != p || p.review.push.busy {
+				return
+			}
+			// Recreate the review for the failed push's own repository and branch even if the user
+			// opened Push for another branch in the meantime.
+			p.review.push = pushState{
+				open:   true,
+				gen:    p.review.push.gen + 1,
+				root:   root,
+				branch: branch,
+				tags:   tagsIndex,
+				target: target,
+				force:  force,
+			}
+			a.loadPush(p)
+		})
 	}
 }
 

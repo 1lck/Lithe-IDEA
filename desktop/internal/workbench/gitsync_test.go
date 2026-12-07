@@ -339,3 +339,20 @@ func TestLogNewAndDeleteBranchFromTheBranchesPane(t *testing.T) {
 		t.Fatal("the log has no commits after external deletion fallback")
 	}
 }
+
+func TestFetchReadyRejectsWhitespaceOnlyRemote(t *testing.T) {
+	var s syncState
+	s.onlyRemote = true
+	s.remote.SetText("   \t ")
+	if s.fetchReady() {
+		t.Fatal("fetchReady accepted whitespace-only remote name")
+	}
+	s.remote.SetText(" origin ")
+	if !s.fetchReady() {
+		t.Fatal("fetchReady rejected trimmed non-empty remote name")
+	}
+	s.settingsLoading = true
+	if s.fetchReady() {
+		t.Fatal("fetchReady accepted dialog while settings are still loading")
+	}
+}

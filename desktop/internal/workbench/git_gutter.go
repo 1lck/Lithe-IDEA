@@ -32,6 +32,7 @@ type gitGutterKernel interface {
 type gitGutterState struct {
 	// gen counts the reads; an answer for an older read is dropped.
 	gen   int
+	stale bool
 	hunks []gitHunk
 	// peek is the marker a click chose, and peekOpen says its popover is open.
 	peek            *gitHunk
@@ -178,12 +179,31 @@ func gitChangeAt(changes []core.GitChange, path string) (core.GitChange, bool) {
 // gitGutterEnabled reports whether the markers show; the setting is stored as its negative.
 func (a *App) gitGutterEnabled() bool { return !a.settings.HideGitGutter }
 
+// isDocumentVisible reports whether d is currently the active tab of its editor group (or is
+// not assigned to any group, such as a tabless or test-only document).
+func (p *project) isDocumentVisible(d *document) bool {
+	if p == nil || d == nil {
+		return false
+	}
+	member := documentMember(d.id)
+	if g := p.terms.bench.GroupOf(member); g != nil {
+		return g.Selected == member
+	}
+	return true
+}
+
 // refreshGitGutter reads the markers of one open file in the background. The old markers stay
-// until the answer arrives; a failed read keeps them too.
+// until the answer arrives; a failed read keeps them too. Calls from save/open/tab-switch bypass
+// the cached-status shortcut because a freshly saved file can predate the next GitStatus refresh.
 func (a *App) refreshGitGutter(p *project, d *document) {
+	a.refreshGitGutterWithStatusShortcut(p, d, false)
+}
+
+func (a *App) refreshGitGutterWithStatusShortcut(p *project, d *document, trustCachedStatus bool) {
 	if p == nil || d == nil || d.virtual || d.large || p.docs.find(d.id) != d {
 		return
 	}
+	d.gutter.stale = false
 	if !a.gitGutterEnabled() {
 		d.gutter.hunks = nil
 		d.view.SetGutterDecorations(nil)
@@ -206,6 +226,16 @@ func (a *App) refreshGitGutter(p *project, d *document) {
 		if !request.Untracked && strings.HasPrefix(change.Status, "A") {
 			request.Reference = "HEAD"
 		}
+	} else if trustCachedStatus && !d.dirty() {
+		// When triggered directly from a freshly published GitStatus, clean files absent
+		// from GitStatus have no working-tree or index diff; clear any stale markers without
+		// spawning a GitDiff subprocess.
+		d.gutter.gen++
+		if len(d.gutter.hunks) > 0 {
+			d.gutter.hunks = nil
+			d.view.SetGutterDecorations(nil)
+		}
+		return
 	}
 	d.gutter.gen++
 	gen := d.gutter.gen
@@ -234,10 +264,21 @@ func (a *App) refreshGitGutter(p *project, d *document) {
 	})
 }
 
-// refreshGitGutters reads the markers of every open file of the project.
+// refreshGitGutters refreshes visible open files immediately and marks background tabs stale
+// so they refresh lazily when selected instead of launching a diff storm on every status read.
 func (a *App) refreshGitGutters(p *project) {
+	if !a.gitGutterEnabled() {
+		for _, d := range p.docs.list {
+			a.refreshGitGutter(p, d)
+		}
+		return
+	}
 	for _, d := range p.docs.list {
-		a.refreshGitGutter(p, d)
+		if p.isDocumentVisible(d) {
+			a.refreshGitGutterWithStatusShortcut(p, d, true)
+		} else {
+			d.gutter.stale = true
+		}
 	}
 }
 

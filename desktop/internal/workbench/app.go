@@ -679,6 +679,8 @@ type project struct {
 	observe gitObservation
 	// ideAPI is the project's IDE API connection for plugins and MCP clients (ide_api.go).
 	ideAPI ideAPIState
+	// tasks is the status-bar popover listing active background tasks (background_tasks.go).
+	tasks backgroundTasksState
 	// diffs are the Diff tabs of the editor area.
 	diffs diffSet
 	// viewers are the project's viewer tabs (viewer.go).

@@ -309,8 +309,8 @@ func (a *App) openRollbackIn(p *project, root string, changes []core.GitChange) 
 	p.review.rollback = rollbackState{open: true, root: root, changes: changes}
 }
 
-// runRollback has Core plan the rollback of the confirmed changes, runs its steps in order,
-// stops at the first failure and reads the status again whatever happened.
+// runRollback closes the confirmation dialog, has Core plan the rollback of the confirmed
+// changes, runs its steps in the background, and reports the result through notifications.
 func (a *App) runRollback(p *project) {
 	r := &p.review.rollback
 	kernel, ok := a.reviewKernel()
@@ -318,6 +318,7 @@ func (a *App) runRollback(p *project) {
 		return
 	}
 	r.busy = true
+	r.open = false
 	changes, deleteAdded, root := r.changes, r.deleteAdded, r.root
 	session, trusted := p.gitSession()
 	a.performed("git.rollback", surfaceButton)
@@ -339,12 +340,14 @@ func (a *App) runRollback(p *project) {
 			current, ok := p.gitSession()
 			if err == nil && trusted && ok && current == session {
 				a.reloadRestoredDiffs(p, root, session, changes)
-				return
+			} else {
+				a.checkoutWritten(p, root)
+				a.reloadDiffs(p, root)
 			}
-			a.checkoutWritten(p, root)
-			a.reloadDiffs(p, root)
 			if err != nil {
 				a.reviewFailed("git_rollback", err)
+			} else {
+				a.notifySuccess(i18n.Shared(a.language(), "desktop.gitReview.rollbackDone"))
 			}
 		}
 	})
