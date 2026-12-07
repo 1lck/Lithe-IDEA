@@ -69,7 +69,7 @@ func TestEditorRainbowBracketsSavesAndRestoresRealPreferences(t *testing.T) {
 	w := newWindow(NewController(Options{SetEditorPreferences: func(s core.EditorStoredPreferences, r core.EditorPreferences) {
 		stored, resolved = s, r
 		writes++
-	}}), Values{Language: "en", Window: WindowState{Width: windowMinWidth, Height: windowMinHeight}, EditorStoredPreferences: core.EditorStoredPreferences{
+	}}), Values{Language: "en", EditorStoredPreferences: core.EditorStoredPreferences{
 		RainbowLightColors: []string{"#AA3300", "#2266FF"},
 	}})
 	w.sess.page = pageEditor
@@ -168,7 +168,7 @@ func TestEditorRainbowPaletteShowsLocalizedInvalidHex(t *testing.T) {
 		SetEditorPreferences: func(core.EditorStoredPreferences, core.EditorPreferences) {
 			writes++
 		},
-	}), Values{Language: language.Code(), Window: WindowState{Width: windowMinWidth, Height: windowMinHeight}})
+	}), Values{Language: language.Code()})
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
 	d.pump()

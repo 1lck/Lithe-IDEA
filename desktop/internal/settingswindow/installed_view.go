@@ -752,7 +752,7 @@ const installedLabelColumn = 136
 // installedLinkInset is the side padding Viva keeps around a link button's words, the same
 // as a regular button's (components.Button's geometry). A link that is a field's value is
 // pulled left by it so its words start where the plain values above and below start.
-const installedLinkInset = 10
+const installedLinkInset = 14
 
 // installedField is one line of a detail's grid: a label in the secondary color beside
 // what body declares. The label and the value stand on one text baseline, whatever their
