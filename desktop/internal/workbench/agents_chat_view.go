@@ -1394,6 +1394,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 			}
 		})
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
+		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})
 }
 
@@ -1523,6 +1524,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 			})
 		})
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
+		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})
 }
 

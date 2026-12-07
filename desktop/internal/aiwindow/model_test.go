@@ -370,7 +370,7 @@ func TestSessionsResumeAsksTheMainWindowAndRecordsOnlyTheAgent(t *testing.T) {
 
 	m.resume(sessionOf(t, "a-1"))
 	want := Resume{PluginID: testPlugin, AgentID: "alpha", SessionID: "a-1", Cwd: testHome + "/work/atlas"}
-	if len(log.resumes) != 1 || log.resumes[0] != want {
+	if len(log.resumes) != 1 || !reflect.DeepEqual(log.resumes[0], want) {
 		t.Fatalf("resumes = %+v, want %+v", log.resumes, want)
 	}
 	wantActions(t, log, "aiWindow.sessions.resume")

@@ -92,6 +92,7 @@ func fixtureEvent(t *agents.Transcript, e agents.Event) {
 		row.Kind = agents.EntryUser
 		row.ID = e.Content.ID
 		row.Text = e.Content.Text
+		row.References = e.Content.References
 		row.Supplement = e.Kind == "inputResolved"
 	case "promptRetracted":
 		t.Entries = slices.DeleteFunc(t.Entries, func(r agents.Entry) bool { return r.ID == e.Input })
@@ -119,6 +120,9 @@ func fixtureEvent(t *agents.Transcript, e agents.Event) {
 		return
 	case "configOptions":
 		t.ConfigOptions = e.ConfigOptions
+		return
+	case "composerItems":
+		t.ComposerItems = e.Items
 		return
 	case "rateLimits":
 		t.RateLimits = e.Windows

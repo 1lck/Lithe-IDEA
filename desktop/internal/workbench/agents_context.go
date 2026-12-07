@@ -298,7 +298,10 @@ func (a *App) closeAgentContextPicker(conversation *agentConversation) {
 // query, away from the window thread. An empty query asks nothing: the picker lists the open
 // files alone. Each search supersedes the one before it.
 func (a *App) triggerAgentContextSearch(p *project, conversation *agentConversation) {
-	st := &conversation.contextPicker
+	a.triggerAgentFileSearch(p, &conversation.contextPicker)
+}
+
+func (a *App) triggerAgentFileSearch(p *project, st *agentContextPickerState) {
 	if st.cancel != nil {
 		st.cancel()
 		st.cancel = nil
