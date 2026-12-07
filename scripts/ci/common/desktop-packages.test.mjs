@@ -59,6 +59,11 @@ test('both workflow matrices and publication gates consume the common package co
     assert.match(source, /node scripts\/ci\/common\/desktop-packages.mjs matrix/);
     if (workflow === 'desktop-release') assert.match(source, /desktop-packages.mjs verify/);
     else {
+      assert.ok(
+        source.indexOf('ref: ${{ github.workflow_sha }}') < source.indexOf('node scripts/ci/common/desktop-packages.mjs matrix')
+        && source.indexOf('node scripts/ci/common/desktop-packages.mjs matrix') < source.indexOf('ref: ${{ env.SOURCE_BRANCH }}'),
+        'AutoBuild must resolve the matrix from github.workflow_sha before checking out SOURCE_BRANCH',
+      );
       const publisher = await readFile(new URL('../desktop-autobuild/publish-autobuild.sh', import.meta.url), 'utf8');
       assert.match(publisher, /desktop-packages.mjs" verify/);
       assert.ok(publisher.indexOf('desktop-packages.mjs" verify') < publisher.indexOf('if ! gh release view'));

@@ -50,16 +50,24 @@ jobs:
       skip: ${{ steps.identity.outputs.skip }}
 
     steps:
-      - name: Check out the source branch
+      # Generate the matrix from the workflow's own commit so manual runs targeting an older
+      # source branch still emit the matrix shape this workflow expects.
+      - name: Check out the workflow package contract
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.SOURCE_BRANCH }}
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts/ci/common/desktop-packages.mjs
 
       - name: Resolve the shared package matrix
         id: packages
         run: |
           matrix="$(node scripts/ci/common/desktop-packages.mjs matrix)"
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the source branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_BRANCH }}
 
       # Every build job checks out this commit, so a push during the run cannot mix two sources.
       # A scheduled run whose commit is already published builds nothing.
