@@ -549,9 +549,10 @@ type fakeSource struct {
 	providerChanges []appliedProviderChange
 	// probes are the probes of providers the window asked for, in order, and probeAnswer what each
 	// answers.
-	probes      []probedCall
-	probeAnswer agents.ProbeAnswer
-	restores    []restoredConfiguration
+	probes       []probedCall
+	probeAnswer  agents.ProbeAnswer
+	restores     []restoredConfiguration
+	restoreReply *agents.ConfigRestored
 	// modelShows are the agentProviders.showModels the window made, in order.
 	modelShows []modelSwitch
 
@@ -911,12 +912,13 @@ func (f *fakeSource) ApplyProviders(ctx context.Context, agent string, change ag
 // RestoreConfiguration records the restore and, as Core does, refuses one over later changes unless
 // they may go, then drops the backup. Like Core it takes an agent the library lists, with or
 // without providers.
-func (f *fakeSource) RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error) {
+func (f *fakeSource) RestoreConfiguration(ctx context.Context, agent string, options agents.RestoreOptions) (agents.ConfigRestored, error) {
 	if err := userOnly(ctx); err != nil {
 		return agents.ConfigRestored{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	discardLaterChanges := options.DiscardLaterChanges
 	f.restores = append(f.restores, restoredConfiguration{agent, discardLaterChanges})
 	if err := f.failure("RestoreConfiguration"); err != nil {
 		return agents.ConfigRestored{}, err
@@ -937,6 +939,9 @@ func (f *fakeSource) RestoreConfiguration(ctx context.Context, agent string, dis
 	}
 	// A restore that puts an agent's instruction file back stops the agent following the library,
 	// as Core does, so the next read shows its switch off.
+	if options.SkipUnresolved && f.restoreReply != nil {
+		return *f.restoreReply, nil
+	}
 	restored := agents.ConfigRestored{Restored: true}
 	if settings, ok := f.library.Library.Instructions.Agents[agent]; ok && settings.Enabled && libraryAgentOf(&f.library, agent) != nil {
 		settings.Enabled = false

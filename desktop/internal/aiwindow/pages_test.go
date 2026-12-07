@@ -26,6 +26,12 @@ type pageScenario struct {
 // captured ones, and TestEveryPagePaints paints all of them.
 func pageScenarios() []pageScenario {
 	scenarios := []pageScenario{
+		{id: "restore-partial", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.providers.restoreReport = restoreReport{open: true, agent: m.agentName(betaKey), result: skippedRestoreFixture(2)}
+		}},
+		{id: "restore-all-skipped", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.providers.restoreReport = restoreReport{open: true, agent: m.agentName(betaKey), result: skippedRestoreFixture(0)}
+		}},
 		// The folder of the latest session opens by itself.
 		{id: "sessions", page: PageSessions, captured: true},
 		{id: "sessions-detail", page: PageSessions, captured: true, setUp: func(m *Model) {

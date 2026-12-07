@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -993,4 +994,35 @@ func (w *window) providerProblemText(key string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.providers.problem.headers")
 	}
 	return key
+}
+
+// restoreReport stays open so every skipped backup can be inspected, including long lists.
+type restoreReport struct {
+	open   bool
+	agent  string
+	result agents.ConfigRestored
+	list   ui.ListState
+}
+
+func (w *window) showRestoreReport(c ui.C) {
+	d := &w.model.providers.restoreReport
+	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.restoreReport", map[string]string{
+		"agent": d.agent, "count": strconv.Itoa(d.result.RestoredCount),
+	})
+	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: modelsDialogWidth}, func() {
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
+			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.skippedBackups")).FillWidth()
+			if d.result.Unfollowed {
+				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.restoredUnfollowed")).FillWidth()
+			}
+			ids := d.result.SkippedBackupIDs
+			ui.List(c.Part("ids"), &d.list, len(ids), func(r ui.ListRow) {
+				r.Element.Children(func() { ui.Wrap(r.C, ids[r.Index]).FillWidth() })
+			}).Scrollbars().FillWidth().Height(min(float32(len(ids))*34+8, modelsListMax))
+		})
+	}, func() {
+		if w.textButton(c.Part("done"), i18n.Shared(w.lang, "desktop.aiWindow.models.done"), gfx.Icon{}, buttonPrimary, false) {
+			c.After(func() { d.open = false })
+		}
+	})
 }
