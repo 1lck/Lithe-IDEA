@@ -111729,6 +111729,448 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.git.settings.identity",
+      "description": "Card title for the source-backed Git commit identity settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityHelp",
+      "description": "Tooltip of the info icon explaining source-backed Git commit identity settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityScope",
+      "description": "Label for selecting between local repository and global Git config scope",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityScopeHelp",
+      "description": "Tooltip of the info icon explaining local vs global Git config scope",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.scopeLocal",
+      "description": "Scope option for editing the current repository's local Git config",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.scopeGlobal",
+      "description": "Scope option for editing the user-wide global Git config",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityTarget",
+      "description": "Status line showing the exact Git config file path that saves write to",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.identityName",
+      "description": "Field label for Git user.name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityEmail",
+      "description": "Field label for Git user.email",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identitySave",
+      "description": "Button label to explicitly save one Git identity field to Git config",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityReset",
+      "description": "Button label to unset the override in the current Git config scope",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityReload",
+      "description": "Button label to reload Git identity values from Git config",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityLoading",
+      "description": "Status text while reading Git identity configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityLocalOverride",
+      "description": "Status badge showing the field is explicitly overridden in local repository config",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityGlobalValue",
+      "description": "Status badge showing the field is explicitly set in global user Git config",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityInherited",
+      "description": "Status badge showing the effective inherited Git identity value and its source",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string",
+        "source": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.identityUnset",
+      "description": "Status badge when no effective Git identity value is configured",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityNotRepository",
+      "description": "Notice shown when the open folder is not a Git repository so Global scope is used",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityConflict",
+      "description": "Error shown when the Git config file changed externally before saving",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.identityFailed",
+      "description": "Error shown when reading or writing Git identity configuration fails",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.workspaceSection",
+      "description": "Card title grouping editor and commit-view Git display toggles",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.workspaceSectionHelp",
+      "description": "Tooltip of the info icon explaining the grouped editor and commit-view Git toggles",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executable",
+      "description": "Card title and label for configuring the local Git executable path",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableHelp",
+      "description": "Tooltip of the info icon explaining the application-scoped Git executable path setting and PATH auto-detection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableAutoDetecting",
+      "description": "Status badge while probing the auto-detected Git executable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableAutoFound",
+      "description": "Status badge showing the auto-detected Git executable path and version",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.executableAutoNotFound",
+      "description": "Status badge when auto-detection could not find a runnable Git binary",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableAutoFailed",
+      "description": "Status badge when probing the auto-detected Git binary returned an error",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableCustom",
+      "description": "Status badge showing that a custom application-scoped Git executable is configured with its probed version",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.executableCustomNoVersion",
+      "description": "Status badge showing that a custom application-scoped Git executable is configured without a probed version",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableBrowse",
+      "description": "Button label to open a file picker for choosing a Git binary or SSH public key file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableBrowseTitle",
+      "description": "File picker dialog title for selecting a Git executable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableTest",
+      "description": "Button label to test the candidate Git executable path without saving",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableTesting",
+      "description": "Button label while testing the candidate Git executable path",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableAutoReset",
+      "description": "Button label to clear the custom Git executable override and return to PATH auto-detection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.executableTestOK",
+      "description": "Result message after successfully testing a Git executable with its version and path",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string",
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.executableTestOKNoVersion",
+      "description": "Result message after locating a Git executable whose version could not be read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.executableTestNotFound",
+      "description": "Error message when testing a Git executable finds no runnable binary at the given path",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.executableTestFailed",
+      "description": "Error message when testing a Git executable fails with an error reason",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.signing",
+      "description": "Card title for GPG and SSH commit signing settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingHelp",
+      "description": "Tooltip of the info icon explaining native Git commit signing configuration and private-key safety",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingEnable",
+      "description": "Field label for Git commit.gpgsign",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingEnableHelp",
+      "description": "Tooltip of the info icon explaining commit.gpgsign scope and default behavior",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingEnabled",
+      "description": "Effective value label when commit signing is enabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingDisabled",
+      "description": "Effective value label when commit signing is disabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingDefaultDisabled",
+      "description": "Status badge when commit.gpgsign is unset and Git defaults to disabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingFormat",
+      "description": "Field label for Git gpg.format",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingFormatHelp",
+      "description": "Tooltip of the info icon explaining gpg.format values and OpenPGP default",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingFormatOpenPGP",
+      "description": "Option label for GPG / OpenPGP commit signing format",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingFormatSSH",
+      "description": "Option label for SSH key commit signing format",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingFormatX509",
+      "description": "Option label for X.509 commit signing format",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingDefaultFormat",
+      "description": "Status badge when gpg.format is unset and Git defaults to GPG / OpenPGP",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingKey",
+      "description": "Field label for Git user.signingkey",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingKeyHelp",
+      "description": "Tooltip of the info icon explaining GPG key IDs and SSH public key paths for user.signingkey",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingKeyPicker",
+      "description": "Label for the dropdown of detected local GPG or SSH signing keys",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingKeyPickerPlaceholder",
+      "description": "Placeholder option for the detected signing key dropdown",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingKeyBrowseTitle",
+      "description": "File picker dialog title for choosing an SSH .pub public key file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingKeyPlaceholderGPG",
+      "description": "Input placeholder for user.signingkey when GPG format is selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.signingKeyPlaceholderSSH",
+      "description": "Input placeholder for user.signingkey when SSH format is selected",
+      "platforms": [
+        "desktop"
+      ]
     }
   ]
 }

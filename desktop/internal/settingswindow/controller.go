@@ -116,6 +116,8 @@ type Values struct {
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console.
 	GitConsole core.GitConsolePreferences
+	// GitExecutable overrides the local Git binary Core runs when non-empty; empty uses PATH.
+	GitExecutable string
 	// HideProjectColors leaves the open project's color out of the workbench's chrome,
 	// which shows it by default.
 	HideProjectColors bool
@@ -381,6 +383,8 @@ type Options struct {
 	PluginInstallsClosed func()
 	// GitHub is the account the Git settings page shows and drives; nil hides the card.
 	GitHub *GitHubAccount
+	// GitIdentity inspects and writes source-backed Git user.name/user.email config; nil hides the card.
+	GitIdentity GitIdentitySource
 	// SettingsError logs a failure of the window, with the operation that failed as the log
 	// names it (plugin_settings_surface, keymap_schemes, settings_about_copy, ...).
 	SettingsError      func(operation string, err error)
@@ -517,6 +521,10 @@ type Options struct {
 	// SetGitConsole hands a change of Values.GitConsole to the settings owner, like
 	// SetHideGitGutter.
 	SetGitConsole func(core.GitConsolePreferences)
+	// SetGitExecutable stores the application-scoped Git executable override (empty for PATH
+	// auto-detection). ProbeGitExecutable tests a candidate path off the window thread.
+	SetGitExecutable   func(string)
+	ProbeGitExecutable func(ctx context.Context, candidate string) (core.GitExecutableInfo, error)
 	// SetProcessTermination hands a change of Values.ProcessTermination to the settings
 	// owner, like SetTabRows.
 	SetProcessTermination func(ProcessTermination)

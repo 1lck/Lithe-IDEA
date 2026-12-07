@@ -1,0 +1,316 @@
+package settingswindow
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+// GitIdentitySource provides read-only inspection and guarded single-field writes for Git's
+// user.name and user.email configuration via Rust Core.
+type GitIdentitySource interface {
+	Inspect(ctx context.Context, scope core.GitIdentityScope) (core.GitSetupState, error)
+	Configure(ctx context.Context, req core.GitConfigureIdentityRequest) (core.GitSetupState, error)
+}
+
+type gitIdentityWork struct {
+	source   GitIdentitySource
+	scope    core.GitIdentityScope
+	write    bool
+	key      core.GitIdentityKey
+	value    *string
+	expected *string
+}
+
+type gitIdentityDraft struct {
+	ready, busy, stale bool
+	scope              core.GitIdentityScope
+	state              core.GitSetupState
+	name, email        ui.Field
+	nameBase           string
+	emailBase          string
+	gpgSignDraft       bool
+	gpgSignBase        bool
+	gpgFormatDraft     string
+	gpgFormatBase      string
+	signingKey         ui.Field
+	signingKeyBase     string
+	failure            string
+	work               *gitIdentityWork
+	effect             *ui.EffectState[core.GitSetupState, *gitIdentityWork]
+}
+
+var gitIdentityScopes = []core.GitIdentityScope{core.GitIdentityLocal, core.GitIdentityGlobal}
+
+func gitIdentityDisplayValue(configured, effective *string) string {
+	if configured != nil {
+		return *configured
+	}
+	if effective != nil {
+		return *effective
+	}
+	return ""
+}
+
+func (w *window) startGitIdentityInspect(scope core.GitIdentityScope) {
+	d := &w.gitIdentity
+	if d.busy || w.sess.finished.Load() {
+		return
+	}
+	if scope == "" {
+		scope = core.GitIdentityLocal
+	}
+	d.scope = scope
+	w.runGitIdentityWork(&gitIdentityWork{
+		source: w.ctrl.opts.GitIdentity,
+		scope:  scope,
+	})
+}
+
+func (w *window) startGitIdentityWrite(key core.GitIdentityKey, value *string, expected *string) {
+	d := &w.gitIdentity
+	if d.busy || w.sess.finished.Load() {
+		return
+	}
+	w.runGitIdentityWork(&gitIdentityWork{
+		source:   w.ctrl.opts.GitIdentity,
+		scope:    d.scope,
+		write:    true,
+		key:      key,
+		value:    value,
+		expected: expected,
+	})
+}
+
+func (w *window) runGitIdentityWork(work *gitIdentityWork) {
+	d := &w.gitIdentity
+	if d.effect == nil {
+		d.effect = ui.NewEffectKeyed[core.GitSetupState, *gitIdentityWork](func(ctx context.Context, work *gitIdentityWork) (core.GitSetupState, error) {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			if work.source == nil {
+				return core.GitSetupState{}, errors.New("git identity source unavailable")
+			}
+			if !work.write {
+				state, err := work.source.Inspect(ctx, work.scope)
+				if err != nil {
+					return core.GitSetupState{}, err
+				}
+				// Outside a repository, local scope cannot be edited; inspect global scope instead.
+				if !state.IsRepository && work.scope == core.GitIdentityLocal {
+					return work.source.Inspect(ctx, core.GitIdentityGlobal)
+				}
+				return state, nil
+			}
+			return work.source.Configure(ctx, core.GitConfigureIdentityRequest{
+				Scope:    work.scope,
+				Key:      work.key,
+				Value:    work.value,
+				Expected: &core.GitExpectedIdentityValue{Value: work.expected},
+			})
+		}).Sequential()
+	}
+	d.work = work
+	d.busy = true
+	d.failure = ""
+	w.inv.Invalidate()
+}
+
+func (w *window) takeGitIdentity() {
+	d := &w.gitIdentity
+	if d.effect == nil {
+		return
+	}
+	result, err, ok := d.effect.Take()
+	if !ok {
+		return
+	}
+	d.busy = false
+	if err != nil {
+		d.stale = true
+		lang := w.marketLanguage()
+		if core.IsGitIdentityChanged(err) {
+			d.failure = i18n.Shared(lang, "desktop.git.settings.identityConflict")
+		} else {
+			d.failure = i18n.SharedFormat(lang, "desktop.git.settings.identityFailed", map[string]string{"reason": err.Error()})
+		}
+		w.reportEssentialsFailure("git_identity", err)
+		return
+	}
+	d.state = result
+	d.scope = result.Scope
+	d.ready = true
+	d.stale = false
+	d.failure = ""
+	d.nameBase = gitIdentityDisplayValue(result.ConfiguredName, result.EffectiveName)
+	d.emailBase = gitIdentityDisplayValue(result.ConfiguredEmail, result.EffectiveEmail)
+	d.name.SetText(d.nameBase)
+	d.email.SetText(d.emailBase)
+	d.gpgSignBase = gitSigningBoolValue(result.ConfiguredGpgSign, result.EffectiveGpgSign)
+	d.gpgSignDraft = d.gpgSignBase
+	d.gpgFormatBase = gitSigningFormatValue(result.ConfiguredGpgFormat, result.EffectiveGpgFormat)
+	d.gpgFormatDraft = d.gpgFormatBase
+	d.signingKeyBase = gitIdentityDisplayValue(result.ConfiguredSigningKey, result.EffectiveSigningKey)
+	d.signingKey.SetText(d.signingKeyBase)
+}
+
+func (w *window) gitIdentityOriginLabel(language i18n.Language, origin *core.GitConfigOrigin) string {
+	if origin == nil {
+		return ""
+	}
+	switch origin.Scope {
+	case "local":
+		return i18n.Shared(language, "desktop.git.settings.scopeLocal")
+	case "global":
+		return i18n.Shared(language, "desktop.git.settings.scopeGlobal")
+	default:
+		if origin.File != nil && *origin.File != "" {
+			return *origin.File
+		}
+		return origin.Scope
+	}
+}
+
+func (w *window) gitIdentityStatusText(language i18n.Language, configured, effective *string, origin *core.GitConfigOrigin) string {
+	if configured != nil {
+		if w.gitIdentity.scope == core.GitIdentityLocal {
+			return i18n.Shared(language, "desktop.git.settings.identityLocalOverride")
+		}
+		return i18n.Shared(language, "desktop.git.settings.identityGlobalValue")
+	}
+	if effective != nil && *effective != "" {
+		source := w.gitIdentityOriginLabel(language, origin)
+		if source == "" {
+			source = i18n.Shared(language, "desktop.git.settings.scopeGlobal")
+		}
+		return i18n.SharedFormat(language, "desktop.git.settings.identityInherited", map[string]string{
+			"value":  *effective,
+			"source": source,
+		})
+	}
+	return i18n.Shared(language, "desktop.git.settings.identityUnset")
+}
+
+// gitIdentityCard declares the source-backed Git commit identity card: scope selector, target
+// config file path, author name/email draft inputs with effective-value status badges, and
+// explicit Save / Reset / Reload actions.
+func (w *window) gitIdentityCard(c ui.C, language i18n.Language) {
+	if w.ctrl.opts.GitIdentity == nil {
+		return
+	}
+	d := &w.gitIdentity
+	if d.work == nil {
+		w.startGitIdentityInspect(core.GitIdentityLocal)
+	}
+	title := i18n.Shared(language, "desktop.git.settings.identity")
+	help := i18n.Shared(language, "desktop.git.settings.identityHelp")
+	w.card(c, title, help, func() {
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
+			if !d.ready && d.busy {
+				ui.Text(c, i18n.Shared(language, "desktop.git.settings.identityLoading")).Color(w.pal.muted)
+				return
+			}
+			// Scope selector + Reload button.
+			scopeTitle := i18n.Shared(language, "desktop.git.settings.identityScope")
+			scopeHelp := i18n.Shared(language, "desktop.git.settings.identityScopeHelp")
+			selectedScope := d.scope
+			if selectedScope == "" {
+				selectedScope = core.GitIdentityGlobal
+			}
+			scopeChoices := gitIdentityScopes
+			if d.ready && !d.state.IsRepository {
+				scopeChoices = []core.GitIdentityScope{core.GitIdentityGlobal}
+			}
+			scopeLabel := func(scope core.GitIdentityScope) string {
+				if scope == core.GitIdentityLocal {
+					return i18n.Shared(language, "desktop.git.settings.scopeLocal")
+				}
+				return i18n.Shared(language, "desktop.git.settings.scopeGlobal")
+			}
+			w.settingsRow(c, scopeTitle, scopeHelp, func() {
+				ui.Row(c.Part("scopeControls")).Items(ui.Center).Gap(8).Children(func() {
+					if ui.Select(c.Part("scope"), &selectedScope, scopeChoices, scopeLabel).Width(selectWidth).Label(scopeTitle).Disabled(d.busy).Changed() {
+						next := selectedScope
+						c.After(func() { w.startGitIdentityInspect(next) })
+					}
+					if ui.Button(c.Part("reload"), i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() {
+						scope := d.scope
+						c.After(func() { w.startGitIdentityInspect(scope) })
+					}
+				})
+			})
+			if d.ready && !d.state.IsRepository {
+				ui.Text(c, i18n.Shared(language, "desktop.git.settings.identityNotRepository")).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted)
+			}
+			if d.state.TargetFile != nil && *d.state.TargetFile != "" {
+				ui.Text(c, i18n.SharedFormat(language, "desktop.git.settings.identityTarget", map[string]string{
+					"path": *d.state.TargetFile,
+				})).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+			}
+			w.gitIdentityFieldRow(c.Part("nameRow"), language, core.GitIdentityName,
+				i18n.Shared(language, "desktop.git.settings.identityName"),
+				&d.name, d.nameBase, d.state.ConfiguredName, d.state.EffectiveName, d.state.EffectiveNameOrigin)
+			w.gitIdentityFieldRow(c.Part("emailRow"), language, core.GitIdentityEmail,
+				i18n.Shared(language, "desktop.git.settings.identityEmail"),
+				&d.email, d.emailBase, d.state.ConfiguredEmail, d.state.EffectiveEmail, d.state.EffectiveEmailOrigin)
+			if d.failure != "" {
+				ui.Paragraph(c, d.failure, 3).Color(w.pal.danger)
+			}
+		})
+	})
+}
+
+func (w *window) gitIdentityFieldRow(
+	c ui.C,
+	language i18n.Language,
+	key core.GitIdentityKey,
+	label string,
+	field *ui.Field,
+	baseline string,
+	configured *string,
+	effective *string,
+	origin *core.GitConfigOrigin,
+) {
+	d := &w.gitIdentity
+	status := w.gitIdentityStatusText(language, configured, effective, origin)
+	trimmed := strings.TrimSpace(field.Text())
+	dirty := trimmed != strings.TrimSpace(baseline)
+	canSave := d.ready && !d.busy && !d.stale && trimmed != "" && (dirty || configured == nil && trimmed != "")
+	// Do not allow saving an unmodified inherited value by accident; require an explicit edit.
+	if !dirty {
+		canSave = false
+	}
+	canReset := d.ready && !d.busy && !d.stale && configured != nil
+
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
+		ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, label).Weight(gfx.WeightMedium)
+			ui.Spacer(c)
+			ui.Text(c, status).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+		})
+		ui.Row(c.Part("edit")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.TextField(c.Part("input"), field, label, label).FillWidth().Grow(1).Disabled(d.busy)
+			if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSave).Clicked() {
+				val := trimmed
+				var expected *string
+				if configured != nil {
+					v := *configured
+					expected = &v
+				}
+				c.After(func() { w.startGitIdentityWrite(key, &val, expected) })
+			}
+			if configured != nil {
+				if ui.Button(c.Part("reset"), i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canReset).Clicked() {
+					v := *configured
+					c.After(func() { w.startGitIdentityWrite(key, nil, &v) })
+				}
+			}
+		})
+	})
+}

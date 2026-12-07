@@ -60,6 +60,9 @@ type gitExecution struct {
 	// (WithGitAuthentication). Core then requires the request to observe execution events,
 	// which carry the questions.
 	Interactive bool `json:"interactive,omitempty"`
+	// Executable overrides the local Git binary Core runs when non-empty (WithGitExecutable).
+	// Empty uses Git from the host PATH.
+	Executable string `json:"executable,omitempty"`
 }
 
 // responseEnvelope is the response the kernel encodes (CoreResponse in the Rust protocol).

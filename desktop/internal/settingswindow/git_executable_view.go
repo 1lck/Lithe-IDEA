@@ -1,0 +1,257 @@
+package settingswindow
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+var openGitExecutableFiles = app.OpenFiles
+
+type gitExecutableWork struct {
+	probe     func(ctx context.Context, candidate string) (core.GitExecutableInfo, error)
+	candidate string
+	testOnly  bool
+}
+
+type gitExecutableProbeResult struct {
+	candidate string
+	testOnly  bool
+	info      core.GitExecutableInfo
+}
+
+type gitExecutableDraft struct {
+	ready, busy bool
+	input       ui.Field
+	baseline    string
+	probed      core.GitExecutableInfo
+	testNote    string
+	testIsError bool
+	failure     string
+	work        *gitExecutableWork
+	effect      *ui.EffectState[gitExecutableProbeResult, *gitExecutableWork]
+}
+
+func (w *window) startGitExecutableProbe(candidate string, testOnly bool) {
+	d := &w.gitExecutable
+	if d.busy || w.sess.finished.Load() || w.ctrl.opts.ProbeGitExecutable == nil {
+		return
+	}
+	if d.effect == nil {
+		d.effect = ui.NewEffectKeyed[gitExecutableProbeResult, *gitExecutableWork](func(ctx context.Context, work *gitExecutableWork) (gitExecutableProbeResult, error) {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			if work.probe == nil {
+				return gitExecutableProbeResult{}, errors.New("git executable probe unavailable")
+			}
+			info, err := work.probe(ctx, work.candidate)
+			if err != nil {
+				return gitExecutableProbeResult{}, err
+			}
+			return gitExecutableProbeResult{
+				candidate: work.candidate,
+				testOnly:  work.testOnly,
+				info:      info,
+			}, nil
+		}).Sequential()
+	}
+	d.work = &gitExecutableWork{
+		probe:     w.ctrl.opts.ProbeGitExecutable,
+		candidate: strings.TrimSpace(candidate),
+		testOnly:  testOnly,
+	}
+	d.busy = true
+	if testOnly {
+		d.testNote = ""
+		d.testIsError = false
+	} else {
+		d.failure = ""
+	}
+	w.inv.Invalidate()
+}
+
+func (w *window) takeGitExecutable() {
+	d := &w.gitExecutable
+	if d.effect == nil {
+		return
+	}
+	result, err, ok := d.effect.Take()
+	if !ok {
+		return
+	}
+	d.busy = false
+	language := w.marketLanguage()
+	if err != nil {
+		if d.work != nil && d.work.testOnly {
+			d.testNote = i18n.SharedFormat(language, "desktop.git.settings.executableTestFailed", map[string]string{
+				"reason": err.Error(),
+			})
+			d.testIsError = true
+		} else {
+			d.ready = true
+			d.failure = err.Error()
+		}
+		w.reportEssentialsFailure("git_executable", err)
+		return
+	}
+	if result.testOnly {
+		if result.info.Executable == nil || *result.info.Executable == "" {
+			path := result.candidate
+			if path == "" {
+				path = "git"
+			}
+			d.testNote = i18n.SharedFormat(language, "desktop.git.settings.executableTestNotFound", map[string]string{
+				"path": path,
+			})
+			d.testIsError = true
+			return
+		}
+		if result.info.Version != nil && *result.info.Version != "" {
+			d.testNote = i18n.SharedFormat(language, "desktop.git.settings.executableTestOK", map[string]string{
+				"version": *result.info.Version,
+				"path":    *result.info.Executable,
+			})
+		} else {
+			d.testNote = i18n.SharedFormat(language, "desktop.git.settings.executableTestOKNoVersion", map[string]string{
+				"path": *result.info.Executable,
+			})
+		}
+		d.testIsError = false
+		return
+	}
+	d.ready = true
+	d.failure = ""
+	d.probed = result.info
+	configured := strings.TrimSpace(w.sess.values.GitExecutable)
+	if configured != "" {
+		d.baseline = configured
+	} else if result.info.Executable != nil {
+		d.baseline = *result.info.Executable
+	} else {
+		d.baseline = ""
+	}
+	d.input.SetText(d.baseline)
+}
+
+func (w *window) saveGitExecutable(path string) {
+	trimmed := strings.TrimSpace(path)
+	if w.sess.finished.Load() {
+		return
+	}
+	w.sess.values.GitExecutable = trimmed
+	if w.ctrl.opts.SetGitExecutable != nil {
+		w.ctrl.opts.SetGitExecutable(trimmed)
+	}
+	w.gitExecutable.testNote = ""
+	w.gitExecutable.testIsError = false
+	w.startGitExecutableProbe(trimmed, false)
+}
+
+func (w *window) gitExecutableStatusText(language i18n.Language) string {
+	d := &w.gitExecutable
+	configured := strings.TrimSpace(w.sess.values.GitExecutable)
+	if !d.ready && d.busy {
+		return i18n.Shared(language, "desktop.git.settings.executableAutoDetecting")
+	}
+	if configured != "" {
+		if d.probed.Version != nil && *d.probed.Version != "" {
+			return i18n.SharedFormat(language, "desktop.git.settings.executableCustom", map[string]string{
+				"value": *d.probed.Version,
+			})
+		}
+		return i18n.Shared(language, "desktop.git.settings.executableCustomNoVersion")
+	}
+	if d.failure != "" {
+		return i18n.Shared(language, "desktop.git.settings.executableAutoFailed")
+	}
+	if d.probed.Executable == nil || *d.probed.Executable == "" {
+		return i18n.Shared(language, "desktop.git.settings.executableAutoNotFound")
+	}
+	summary := *d.probed.Executable
+	if d.probed.Version != nil && *d.probed.Version != "" {
+		summary += " · " + *d.probed.Version
+	}
+	return i18n.SharedFormat(language, "desktop.git.settings.executableAutoFound", map[string]string{
+		"value": summary,
+	})
+}
+
+// gitExecutableCard declares the IntelliJ IDEA-style Path to Git executable card at the top of
+// the Git settings page: shows the effective auto-detected or custom path & version, lets the
+// user browse and test a candidate without persisting, and explicitly save or reset to auto-detect.
+func (w *window) gitExecutableCard(c ui.C, language i18n.Language) {
+	if w.ctrl.opts.ProbeGitExecutable == nil && w.ctrl.opts.SetGitExecutable == nil {
+		return
+	}
+	d := &w.gitExecutable
+	if d.work == nil && w.ctrl.opts.ProbeGitExecutable != nil {
+		w.startGitExecutableProbe(w.sess.values.GitExecutable, false)
+	}
+	title := i18n.Shared(language, "desktop.git.settings.executable")
+	help := i18n.Shared(language, "desktop.git.settings.executableHelp")
+	configured := strings.TrimSpace(w.sess.values.GitExecutable)
+	trimmed := strings.TrimSpace(d.input.Text())
+	dirty := trimmed != strings.TrimSpace(d.baseline)
+	canSave := !d.busy && dirty && trimmed != ""
+	canTest := !d.busy && w.ctrl.opts.ProbeGitExecutable != nil
+
+	w.card(c, title, help, func() {
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
+			ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, title).Weight(gfx.WeightMedium)
+				ui.Spacer(c)
+				ui.Text(c, w.gitExecutableStatusText(language)).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+			})
+			ui.Row(c.Part("edit")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.TextField(c.Part("input"), &d.input, title, title).FillWidth().Grow(1).Disabled(d.busy)
+				if ui.Button(c.Part("browse"), i18n.Shared(language, "desktop.git.settings.executableBrowse")).Outline().Disabled(d.busy).Clicked() {
+					c.After(func() {
+						paths, err := openGitExecutableFiles(app.OpenFileOptions{
+							Title: i18n.Shared(language, "desktop.git.settings.executableBrowseTitle"),
+						})
+						if err == nil && len(paths) > 0 && strings.TrimSpace(paths[0]) != "" {
+							d.input.SetText(strings.TrimSpace(paths[0]))
+							d.testNote = ""
+							d.testIsError = false
+							w.inv.Invalidate()
+						}
+					})
+				}
+				testLabel := i18n.Shared(language, "desktop.git.settings.executableTest")
+				if d.busy && d.work != nil && d.work.testOnly {
+					testLabel = i18n.Shared(language, "desktop.git.settings.executableTesting")
+				}
+				if ui.Button(c.Part("test"), testLabel).Outline().Disabled(!canTest).Clicked() {
+					candidate := trimmed
+					c.After(func() { w.startGitExecutableProbe(candidate, true) })
+				}
+				if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSave).Clicked() {
+					candidate := trimmed
+					c.After(func() { w.saveGitExecutable(candidate) })
+				}
+				if configured != "" {
+					if ui.Button(c.Part("auto"), i18n.Shared(language, "desktop.git.settings.executableAutoReset")).Outline().Disabled(d.busy).Clicked() {
+						c.After(func() { w.saveGitExecutable("") })
+					}
+				}
+			})
+			if d.testNote != "" {
+				color := w.pal.muted
+				if d.testIsError {
+					color = w.pal.danger
+				}
+				ui.Paragraph(c, d.testNote, 2).FontSize(w.theme.Metrics.FontSizeS).Color(color)
+			}
+			if d.failure != "" {
+				ui.Paragraph(c, d.failure, 2).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.danger)
+			}
+		})
+	})
+}

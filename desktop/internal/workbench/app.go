@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -484,6 +485,8 @@ type settings struct {
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console (gitconsole_settings.go).
 	GitConsole core.GitConsolePreferences `json:"gitConsole,omitzero"`
+	// GitExecutable overrides the local Git binary Core runs when non-empty; empty uses PATH.
+	GitExecutable string `json:"gitExecutable,omitempty"`
 	// DisableSemanticHighlight keeps the syntax colors alone; semantic coloring is on by default.
 	DisableSemanticHighlight bool `json:"disableSemanticHighlight,omitempty"`
 	// DisableAutoCompletion suppresses completions while typing. They are on by default.
@@ -977,6 +980,8 @@ type App struct {
 	// toolchainRoot is the open project's root, read by the settings window from
 	// its own thread. Nil means no project is open.
 	toolchainRoot atomic.Pointer[string]
+	// gitExecutable caches settings.GitExecutable for background Git requests.
+	gitExecutable atomic.Pointer[string]
 	// toolchainResolve is the execution-side selector; tests replace it to keep
 	// workspace file reads out of the window. Production leaves it nil.
 	toolchainResolve func(ctx context.Context, root, directory, tool, minimumVersion string) (core.ToolchainSelection, error)
@@ -1135,6 +1140,8 @@ func New(options Options) *App {
 	queuedGeometry.apply(&a.settings)
 	consoleEncoding := a.settings.ConsoleEncoding
 	a.consoleEncoding.Store(&consoleEncoding)
+	gitExecutable := strings.TrimSpace(a.settings.GitExecutable)
+	a.gitExecutable.Store(&gitExecutable)
 	if options.first != nil {
 		a.agentVersionCheckOff = options.first.agentVersionCheckOff
 	} else {
@@ -1877,7 +1884,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		p.trust.codeAllowed.Store(trusted)
 		// Every Git command the project runs is kept in the Git console, and in safe mode Core
 		// runs none: the repository's configuration can name programs Git runs (#2208).
-		ctx := core.WithProjectCodeAllowed(core.WithGitConsole(context.Background(), a.gitConsole, root), p.trust.allowed)
+		ctx := core.WithGitExecutable(core.WithProjectCodeAllowed(core.WithGitConsole(context.Background(), a.gitConsole, root), p.trust.allowed), a.gitExecutablePath)
 		p.ctx, p.cancel = context.WithCancel(ctx)
 		a.searchView.reset()
 		a.openTerminals(p)
