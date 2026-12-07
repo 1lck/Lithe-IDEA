@@ -390,7 +390,6 @@ func (a *App) overlays(c ui.C) {
 		a.gitGutterPeekOverlay(c, a.project)
 		a.gitBlameHoverOverlay(c, a.project)
 	}
-	a.pluginPromptView(c)
 	a.credentialImportView(c)
 	a.legacyImportView(c)
 	if p := a.project; p != nil {
@@ -416,6 +415,10 @@ func (a *App) overlays(c ui.C) {
 	a.newProjectModal(c)
 	// The update dialog shows on the welcome screen as on a project, over whatever is open.
 	a.updateDialog(c)
+	// A workbench or plugin question (such as confirming termination of running programs on
+	// restart, remote close, or unsaved documents) blocks the operation that asked it, which may
+	// have any dialog open (including the update dialog), so it shows over all of them.
+	a.pluginPromptView(c)
 	// A Git question holds up the operation that asked it, which may have any dialog open, so
 	// it shows over all of them.
 	a.gitAuthDialog(c)
