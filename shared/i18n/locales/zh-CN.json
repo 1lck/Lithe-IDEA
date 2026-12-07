@@ -11872,7 +11872,22 @@
     "desktop.build.unlinkedFileBanner": "{file} 尚未作为 {name} 项目关联。",
     "desktop.build.unlinkedFileBannerMulti": "{file} 尚未关联到构建系统。",
     "desktop.build.dismissBanner": "关闭",
-    "desktop.build.linkedProjectsHelp": "手动关联的构建根会绕过自动识别限制，并仅保存在本机。{file} 中的条目由团队共享配置，无法在本机取消关联。"
+    "desktop.build.linkedProjectsHelp": "手动关联的构建根会绕过自动识别限制，并仅保存在本机。{file} 中的条目由团队共享配置，无法在本机取消关联。",
+    "desktop.gitReview.rollbackDone": "已回滚选中的变更。",
+    "desktop.gitReview.pushReviewAction": "查看推送",
+    "desktop.git.stashDone": "贮藏操作已完成。",
+    "desktop.git.shelfDone": "搁置操作已完成。",
+    "desktop.git.excludeDone": "已在本地排除 {path}。",
+    "desktop.git.operationControlled": "Git 操作已更新。",
+    "desktop.rebase.startFailed": "无法启动变基：{reason}",
+    "desktop.tasks.title": "进程",
+    "desktop.tasks.hide": "隐藏进程({count})",
+    "desktop.tasks.minimize": "隐藏后台进程",
+    "desktop.tasks.more": "{title} (+{more})",
+    "desktop.git.rollingBack": "正在回滚变更",
+    "desktop.git.rebasing": "正在变基",
+    "desktop.git.stashing": "正在更新贮藏",
+    "desktop.git.shelving": "正在更新搁置"
   },
   "overrides": {
     "macos": {

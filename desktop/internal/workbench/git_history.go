@@ -614,6 +614,8 @@ func (a *App) controlGitOperation(p *project, control string) {
 			if err != nil {
 				a.notifyError(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(err)}))
 				a.operationFailed("git_"+control, err)
+			} else {
+				a.notifySuccess(i18n.Shared(a.language(), "desktop.git.operationControlled"))
 			}
 			a.afterHistoryWrite(p, root)
 		}

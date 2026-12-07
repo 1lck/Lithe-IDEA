@@ -13,10 +13,10 @@ import (
 
 func (a *App) drawCommitFiles(c ui.C, p *project) {
 	f := &p.commit.files
-	if f.data == nil {
+	if f.data == nil || f.dirty {
 		a.prepareCommitFiles(p)
 	}
-	if f.cancel != nil {
+	if f.data == nil {
 		a.gitEmpty(c, a.text.Git.Loading)
 		return
 	}

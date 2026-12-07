@@ -769,11 +769,16 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 		}
 		if in.path != "" {
 			// The path filter reads the files of commit after commit, which the console
-			// records only when it records these reads.
+			// records only when it records these reads. Cap retained entries so large
+			// repositories do not grow the cache without bound.
+			const logPathFilesLimit = 1024
 			filtering := core.WithQueryCategory(ctx, core.GitQueryLogPathFilter)
 			for i, c := range in.commits {
 				if !keep[i] {
 					continue
+				}
+				if err := ctx.Err(); err != nil {
+					return core.Graph{}, in.pathFiles, err
 				}
 				key := in.keyAt(i)
 				files, ok := in.pathFiles[key]
@@ -782,7 +787,9 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 					if files, err = kernel.GitCommitFiles(filtering, rootAt(i), c.Hash); err != nil {
 						return core.Graph{}, in.pathFiles, err
 					}
-					in.pathFiles[key] = files
+					if len(in.pathFiles) < logPathFilesLimit {
+						in.pathFiles[key] = files
+					}
 				}
 				keep[i] = slices.ContainsFunc(files, func(f core.GitCommitFile) bool {
 					return strings.Contains(strings.ToLower(f.Path), in.path)

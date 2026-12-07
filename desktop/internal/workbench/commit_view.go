@@ -91,7 +91,7 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 	changes := p.activeChanges()
 	var first *core.GitChange
 	if a.settings.GitChangesFolderView {
-		if f := &cs.files; f.data != nil && f.cancel == nil {
+		if f := &cs.files; f.data != nil {
 			f.collect(p)
 			first = f.first
 		}
@@ -104,7 +104,7 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 			c.After(func() { a.refreshChanges(p) })
 		}
 		rollback := p.rollbackChanges()
-		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || !review || len(rollback) == 0) {
+		if a.gitIconButton(c, i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || cs.stagingActive() || !review || len(rollback) == 0) {
 			c.After(func() { a.openRollback(p, rollback) })
 		}
 		label, icon := t.StageAll, icons.Plus

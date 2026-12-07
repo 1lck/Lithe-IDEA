@@ -190,7 +190,9 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 				a.notifyError(a.text.Sync.AuthFailed(syncReason(err)))
 				a.operationFailed(operation, err)
 			default:
-				a.notifyError(failed(syncReason(err)))
+				if failed != nil {
+					a.notifyError(failed(syncReason(err)))
+				}
 				a.operationFailed(operation, err)
 			}
 		}
