@@ -19,10 +19,10 @@ import (
 // background when none is open, and lays the tab out again when it has one.
 func (a *App) ensureTablessDocument(t *diffTab) {
 	p := a.project
-	if p == nil || !diffWritable(t) {
+	if p == nil || !diffWritable(t) || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
-	path := diffTabPath(t)
+	path := t.documentPath(p)
 	if p.docs.byPath(path) != nil {
 		return
 	}
@@ -85,7 +85,7 @@ func (a *App) addTablessDocument(p *project, path string, file tablessFile) *doc
 	d.tabless = true
 	p.docs.list = append(p.docs.list, d)
 	for _, t := range p.diffs.list {
-		if diffWritable(t) && diffTabPath(t) == path {
+		if diffWritable(t) && t.documentPath(p) == path {
 			a.rebuildDiff(t)
 		}
 	}
@@ -124,6 +124,7 @@ func (a *App) attachDocumentTab(p *project, d *document) bool {
 	d.tabless = false
 	p.docs.group = group
 	a.documentInput(p, d)
+	a.reconnectFileMenuDiffs(p, d)
 	a.refreshGitGutter(p, d)
 	a.refreshInlineBlame(p, d)
 	a.watchDocument(p, d)
@@ -145,7 +146,7 @@ func (a *App) releaseIdleTablessDocument(p *project, path string) {
 		return
 	}
 	for _, t := range p.diffs.list {
-		if diffWritable(t) && diffTabPath(t) == path {
+		if diffWritable(t) && t.documentPath(p) == path {
 			return
 		}
 	}

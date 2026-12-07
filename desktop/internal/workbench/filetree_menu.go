@@ -626,6 +626,7 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 		d.path = filepath.Join(newPath, rel)
 		d.name = filepath.Base(d.path)
 	}
+	a.detachMovedFileMenuDiffs(p)
 	if p.remote == nil {
 		for _, d := range p.docs.list {
 			a.watchDocument(p, d)

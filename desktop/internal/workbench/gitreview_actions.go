@@ -17,7 +17,7 @@ func (a *App) openChange(p *project, change core.GitChange, surface actionSurfac
 		return
 	}
 	if files := p.commitDiffFiles(change); files != nil {
-		a.openWorkingDiff(p, p.git.repositoryRoot(p.root), change, files, true, surface)
+		a.openWorkingDiff(p, p.git.repositoryRoot(p.root), change, files, diffOrigin{treeOrder: true}, surface)
 		return
 	}
 	a.openDiff(p, change, surface)

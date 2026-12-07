@@ -134,6 +134,14 @@ type diffTab struct {
 	// treeOrder is the visible path order when the Commit tree opened this diff.
 	// files is its live subset; a path restored by a stash pop returns to its slot.
 	treeOrder []string
+	// fileMenu supplies status for the repository that a file menu already resolved.
+	fileMenu *fileMenuDiffSource
+	// checkout retains the confirmed root spellings when Commit takes over navigation.
+	checkout *fileMenuDiffSource
+	// editorRoot keeps a dirty buffer at the other spelling when Git's root changes.
+	editorRoot string
+	// fileMenuDocument is a still-open editor of this file under the old menu's path.
+	fileMenuDocument fileMenuDocumentRef
 	// split shows the two sides next to each other instead of the unified lines, and whole
 	// shows every unchanged line instead of folding the long runs of them.
 	split, whole bool
@@ -177,6 +185,8 @@ type diffTab struct {
 	revealed bool
 	// busy is set while a block is written.
 	busy bool
+	// hideRollback is set for a file-menu Diff that the original menu could not open.
+	hideRollback bool
 	// confirm is the block waiting for the user to confirm its rollback, "" for none.
 	confirm string
 	// note is a refusal to show: the plan went stale, or a rollback is unsafe.
@@ -237,8 +247,46 @@ func (c *diffComparison) key() string {
 // a stash or a shelf saved, or the comparison of two references. The zero value reads the
 // commit, or the working tree.
 type diffOrigin struct {
-	saved   *savedSource
-	compare *diffComparison
+	saved        *savedSource
+	compare      *diffComparison
+	fileMenu     *fileMenuDiffSource
+	treeOrder    bool
+	hideRollback bool
+}
+
+// fileMenuDiffSource remembers the file menu's confirmed repository and session. editorRoot is
+// the status root the old own-repository menu used to find an already-open editor.
+type fileMenuDiffSource struct {
+	repoID, session, editorRoot string
+	// statusRoot is set only for a confirmed alternate spelling of the own checkout.
+	statusRoot, root string
+}
+
+// aliases reports whether a file-menu lookup confirmed both names for the current checkout.
+func (s *fileMenuDiffSource) aliases(p *project, first, second string) bool {
+	return s != nil && s.statusRoot != "" &&
+		(first == s.statusRoot && second == s.root || first == s.root && second == s.statusRoot) &&
+		p.git.repositoryRoot(p.root) == s.statusRoot && p.isOwnID(s.repoID) && s.current(p, s.root)
+}
+
+func (s *fileMenuDiffSource) current(p *project, root string) bool {
+	session, ok := p.fileGitMenuSession()
+	if !ok || session != s.session {
+		return false
+	}
+	if p.isOwnID(s.repoID) {
+		own, found := p.nested.own()
+		return p.git.isRepository() && (!found || p.nested.discoveredSession != session || filepath.FromSlash(own.Path) == root)
+	}
+	repo, ok := p.nested.repo(s.repoID)
+	return ok && p.nested.discoveredSession == session && repo.root == root && repo.err == nil
+}
+
+func (s *fileMenuDiffSource) files(p *project, root string) []core.GitChange {
+	if !s.current(p, root) {
+		return nil
+	}
+	return diffFileChanges(p.changesOf(s.repoID))
 }
 
 // name is the title of the tab: the name of the file.
@@ -266,19 +314,12 @@ func (a *App) openDiff(p *project, change core.GitChange, surface actionSurface)
 // openDiffIn opens the Diff tab of a change of the checkout at root. The tab steps through the
 // checkout's other changes. surface is where the user asked.
 func (a *App) openDiffIn(p *project, root string, change core.GitChange, surface actionSurface) *diffTab {
-	return a.openWorkingDiff(p, root, change, a.changeSiblings(p, root), false, surface)
+	return a.openWorkingDiff(p, root, change, a.changeSiblings(p, root), diffOrigin{}, surface)
 }
 
-func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, files []core.GitChange, treeOrder bool, surface actionSurface) *diffTab {
-	t := a.showDiff(p, root, "", change, files, diffOrigin{})
+func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, files []core.GitChange, origin diffOrigin, surface actionSurface) *diffTab {
+	t := a.showDiff(p, root, "", change, files, origin)
 	if t != nil {
-		t.treeOrder = nil
-		if treeOrder {
-			t.treeOrder = make([]string, len(files))
-			for i, file := range files {
-				t.treeOrder[i] = file.Path
-			}
-		}
 		a.performed("git.diff.open", surface)
 	}
 	return t
@@ -327,11 +368,15 @@ func (a *App) openStashDiff(p *project, root string, stash core.GitStash, path s
 // the summarized untracked directories.
 func (a *App) changeSiblings(p *project, root string) []core.GitChange {
 	var changes []core.GitChange
-	if root == p.git.repositoryRoot(p.root) {
+	if p.ownCheckoutRoot(root) {
 		changes = p.git.status.Changes
 	} else if w := p.worktrees.changes[root]; w != nil {
 		changes = w.changes
 	}
+	return diffFileChanges(changes)
+}
+
+func diffFileChanges(changes []core.GitChange) []core.GitChange {
 	files := make([]core.GitChange, 0, len(changes))
 	for _, change := range changes {
 		if !strings.HasSuffix(change.Path, "/") {
@@ -350,6 +395,22 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 	}
 	s := &p.diffs
 	t := s.showing(root, commit, change.Path)
+	if t == nil && commit == "" {
+		for _, other := range s.list {
+			if other.commit == "" && other.change.Path == change.Path &&
+				(origin.fileMenu.aliases(p, root, other.root) || other.checkout.aliases(p, root, other.root)) {
+				t = other
+				break
+			}
+		}
+	}
+	// A restricted menu can select the tab already opened by an unrestricted entry.
+	// Keep that entry's rollback eligibility and its navigation order.
+	keepSource := t != nil && origin.hideRollback && !t.hideRollback
+	var previousPath string
+	if t != nil && !keepSource && (t.root != root || origin.fileMenu != nil || t.fileMenu != nil || t.fileMenuDocument.id != 0) {
+		previousPath = t.documentPath(p)
+	}
 	if t == nil {
 		t = &diffTab{id: s.next + 1, root: root, commit: commit, split: s.split, whole: s.whole, ignoreSpace: s.ignoreSpace, current: -1}
 		if _, ok := a.placeEditorMember(p, diffMember(t.id)); !ok {
@@ -358,8 +419,33 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 		s.next = t.id
 		s.list = append(s.list, t)
 	}
-	t.files, t.saved, t.compare = files, origin.saved, origin.compare
+	if origin.fileMenu != nil && origin.fileMenu.statusRoot != "" {
+		// The match of the two roots outlives the source of the file list.
+		t.checkout = origin.fileMenu
+	}
+	if !keepSource {
+		if t.root != root {
+			editorRoot := t.documentRoot(p)
+			t.root, t.editorRoot = root, ""
+			if doc := p.docs.byPath(previousPath); doc != nil && doc.dirty() {
+				t.editorRoot = editorRoot
+			}
+		}
+		t.files, t.saved, t.compare = files, origin.saved, origin.compare
+		t.fileMenu, t.hideRollback = origin.fileMenu, origin.hideRollback
+		t.treeOrder = nil
+		if origin.treeOrder {
+			t.treeOrder = make([]string, len(files))
+			for i, file := range files {
+				t.treeOrder[i] = file.Path
+			}
+		}
+		t.bindFileMenuDocument(p, change.Path)
+	}
 	t.show(change)
+	if previousPath != "" && previousPath != t.documentPath(p) {
+		a.releaseIdleTablessDocument(p, previousPath)
+	}
 	a.selectDiff(p, t.id)
 	a.loadDiff(p, t)
 	return t
@@ -370,6 +456,7 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 func (t *diffTab) show(change core.GitChange) {
 	if change.Path != t.change.Path {
 		t.closeEditors()
+		t.editorRoot = ""
 	}
 	t.change = change
 	t.staged = t.commit == "" && change.Staged && !change.Worktree
@@ -431,7 +518,7 @@ func (a *App) closeDiffTab(p *project, id int) {
 	t.gen++
 	t.closeEditors()
 	p.diffs.list = slices.DeleteFunc(p.diffs.list, func(x *diffTab) bool { return x == t })
-	a.releaseIdleTablessDocument(p, diffTabPath(t))
+	a.releaseIdleTablessDocument(p, t.documentPath(p))
 }
 
 // focusSelected gives the keyboard to what group shows: a file, a Diff tab or a terminal.
@@ -463,12 +550,12 @@ func (p *project) live(t *diffTab, gen int) bool {
 // change, for a comparison's file and for a file the plan has no section for. A stash's or a
 // shelf's file was read with it, so it shows at once.
 func (a *App) loadDiff(p *project, t *diffTab) {
-	a.loadDiffAs(p, t, "")
+	a.loadDiffAs(p, t, "", false)
 }
 
 // loadDiffAs is loadDiff with the console query category its reads are recorded under, one of
 // core's GitQuery categories, or empty for the diff reads Core recognizes by their commands.
-func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory) {
+func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory, cleanAfterRollback bool) {
 	kernel, ok := a.reviewKernel()
 	if !ok {
 		return
@@ -499,7 +586,10 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory)
 			plan *core.DiffBlockPlan
 			err  error
 		)
-		if commit == "" && !untracked && !ignore {
+		canPlan := commit == "" && !untracked && !ignore
+		clean := cleanAfterRollback && canPlan && !target.Staged &&
+			target.OriginalPath == "" && !strings.HasPrefix(change.Status, "A")
+		if canPlan && !clean {
 			var got core.DiffBlockPlan
 			if got, err = kernel.PlanDiffBlocks(ctx, target); err == nil {
 				plan = &got
@@ -508,7 +598,7 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory)
 				}
 			}
 		}
-		if err == nil && file == nil {
+		if err == nil && file == nil && !clean {
 			plan = nil
 			var files []core.GitDiffFile
 			// The editors show both versions in full, so the diff is read with the whole file
@@ -579,15 +669,94 @@ func (a *App) readDiff(t *diffTab, file *core.GitDiffFile, plan *core.DiffBlockP
 	}
 }
 
-// reloadDiffs reads again every tab that shows a change of the working tree or the index of the
-// checkout at root, a comparison with the working tree among them, after something wrote to it.
-// The console records these reads with the reloads that follow operations.
+// reloadDiffs reads again every tab that shows the working tree or index of
+// the checkout at root, including a comparison with the working tree.
 func (a *App) reloadDiffs(p *project, root string) {
 	for _, t := range p.diffs.list {
-		if t.root == root && (t.commit == "" || (t.compare != nil && t.compare.target == nil)) {
-			a.loadDiffAs(p, t, core.GitQueryReload)
+		if t.readsCheckout(p, root) {
+			a.loadDiffAs(p, t, core.GitQueryReload, false)
 		}
 	}
+}
+
+func (t *diffTab) readsCheckout(p *project, root string) bool {
+	return (t.root == root || t.checkout.aliases(p, root, t.root)) &&
+		(t.commit == "" || t.compare != nil && t.compare.target == nil)
+}
+
+// reloadRestoredDiffs uses the status already read after the successful write.
+// A proven clean path can skip the block plan, whose temporary-index read may
+// otherwise yield only a Git metadata separator for the clean file.
+func (a *App) reloadRestoredDiffs(p *project, root, session string, restored []core.GitChange) {
+	type pending struct {
+		tab *diffTab
+		gen int
+	}
+	var diffs []pending
+	for _, t := range p.diffs.list {
+		if t.readsCheckout(p, root) {
+			diffs = append(diffs, pending{tab: t, gen: t.gen})
+		}
+	}
+	if len(diffs) == 0 {
+		a.checkoutWritten(p, root)
+		return
+	}
+	a.checkoutWrittenWithStatus(p, root, func(readRoot string, status *core.GitStatus) {
+		var observedRoot string
+		var clean map[string]bool
+		current, trusted := p.gitSession()
+		sameSession := trusted && current == session
+		if sameSession && status != nil &&
+			status.RepositoryRoot != "" && status.Branch != "" && status.Changes != nil {
+			observedRoot = gitState{status: *status}.repositoryRoot(readRoot)
+			clean = restoredPathsAbsentFromStatus(restored, status.Changes)
+		}
+		for _, diff := range diffs {
+			t := diff.tab
+			stillMatches := t.readsCheckout(p, root)
+			if !p.live(t, diff.gen) || !sameSession && !stillMatches {
+				continue
+			}
+			// A status failure can invalidate the menu's alias proof. The
+			// original tab still gets a normal read at its own Git root.
+			sameCheckout := stillMatches && (observedRoot == root || t.checkout.aliases(p, root, observedRoot))
+			a.loadDiffAs(p, t, core.GitQueryReload, sameCheckout && clean[t.change.Path])
+		}
+	})
+}
+
+// restoredPathsAbsentFromStatus only returns restored paths the status leaves
+// clean. Rename sources and paths inside untracked directory summaries count
+// as changes even when they have no entry of their own.
+func restoredPathsAbsentFromStatus(restored, changes []core.GitChange) map[string]bool {
+	clean := make(map[string]bool, len(restored))
+	for _, change := range restored {
+		clean[change.Path] = true
+	}
+	directories := make(map[string]bool)
+	for _, change := range changes {
+		if change.Path == "" {
+			return nil
+		}
+		delete(clean, change.Path)
+		delete(clean, change.OriginalPath)
+		if dir, ok := strings.CutSuffix(change.Path, "/"); ok {
+			directories[change.Path] = true
+			delete(clean, dir)
+		}
+	}
+	if len(directories) > 0 {
+		for path := range clean {
+			for i := strings.LastIndexByte(path, '/'); i >= 0; i = strings.LastIndexByte(path[:i], '/') {
+				if directories[path[:i+1]] {
+					delete(clean, path)
+					break
+				}
+			}
+		}
+	}
+	return clean
 }
 
 // rebuildDiff lays the tab's file out again for its modes and hands the text to the editors:
@@ -939,7 +1108,16 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 		return
 	}
 	change := t.files[next]
-	if t.treeOrder != nil {
+	previousPath := ""
+	if t.fileMenu != nil {
+		fresh := t.fileMenu.files(p, t.root)
+		t.files = fresh
+		i := slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path })
+		if i < 0 {
+			return
+		}
+		change = fresh[i]
+	} else if t.treeOrder != nil {
 		if _, changed := p.git.changeAt(t.change.Path); p.git.err == nil && !changed {
 			t.files = slices.Delete(t.files, i, i+1)
 		}
@@ -950,17 +1128,24 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 			t.files = fresh
 		}
 	}
+	if t.fileMenu != nil || t.fileMenuDocument.id != 0 {
+		previousPath = t.documentPath(p)
+		t.bindFileMenuDocument(p, change.Path)
+	}
 	t.show(change)
+	if previousPath != "" {
+		a.releaseIdleTablessDocument(p, previousPath)
+	}
 	a.performed("git.diff.stepFile", surfaceButton)
 	a.loadDiff(p, t)
 }
 
 // openDiffFile opens the tab's file of the working tree in the editor.
 func (a *App) openDiffFile(p *project, t *diffTab) {
-	if t.saved != nil && t.saved.title != "" {
+	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
-	a.openFile(p, filepath.Join(t.root, filepath.FromSlash(t.change.Path)))
+	a.openFile(p, t.documentPath(p))
 }
 
 // toggleDiffBlock stages the block, or unstages it when it is staged.
@@ -977,7 +1162,8 @@ func (a *App) toggleDiffBlock(p *project, t *diffTab, block core.DiffBlock) {
 // as it is now.
 func (a *App) writeDiffBlock(p *project, t *diffTab, id string, action core.DiffBlockAction) {
 	kernel, ok := a.reviewKernel()
-	if !ok || t.busy || t.plan == nil {
+	if !ok || t.busy || t.plan == nil || t.hideRollback && action == core.DiffBlockRollback ||
+		t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
 	t.busy, t.confirm, t.note = true, "", ""

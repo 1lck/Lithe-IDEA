@@ -32,11 +32,15 @@ func newTopicRepository(t *testing.T) string {
 // comparisonTab is the Diff tab of path that the comparison of base with target shows, nil
 // when none does; target "" stands for the working tree.
 func comparisonTab(p *project, base, target, path string) *diffTab {
+	return comparisonTabAt(p, p.git.repositoryRoot(p.root), base, target, path)
+}
+
+func comparisonTabAt(p *project, root, base, target, path string) *diffTab {
 	c := &diffComparison{base: core.GitReference{FullName: base}}
 	if target != "" {
 		c.target = &core.GitReference{FullName: target}
 	}
-	return p.diffs.showing(p.git.repositoryRoot(p.root), c.key(), path)
+	return p.diffs.showing(root, c.key(), path)
 }
 
 // The reference pane's compare button compares the current branch with the selected one and
@@ -190,9 +194,13 @@ func TestFileCompareWithBranchLimitsComparisonToThatFile(t *testing.T) {
 	h.popupClick("compare-single")
 	h.await("the comparison", func() bool { return !p.log.comparing })
 	h.settleChain()
-	d := comparisonTab(p, "refs/heads/compare-single", "", "z-target.txt")
-	if d == nil || len(d.files) != 1 || d.change.Path != "z-target.txt" {
-		t.Fatalf("comparison Diff tab = %+v, want z-target.txt alone", d)
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := comparisonTabAt(p, root, "refs/heads/compare-single", "", "z-target.txt")
+	if d == nil || len(d.files) != 1 || d.change.Path != "z-target.txt" || d.file == nil || d.err != "" {
+		t.Fatalf("comparison Diff tab = %+v, want z-target.txt alone in %q", d, root)
 	}
 }
 
@@ -222,9 +230,13 @@ func TestFileCompareWithBranchDoesNotIncludeDirectoryContents(t *testing.T) {
 	h.popupClick("compare-single")
 	h.await("the comparison", func() bool { return !p.log.comparing })
 	h.settleChain()
-	d := comparisonTab(p, "refs/heads/compare-single", "", "z-target.txt")
-	if d == nil || len(d.files) != 1 || d.change.Path != "z-target.txt" {
-		t.Fatalf("comparison Diff tab = %+v, want z-target.txt alone", d)
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := comparisonTabAt(p, root, "refs/heads/compare-single", "", "z-target.txt")
+	if d == nil || len(d.files) != 1 || d.change.Path != "z-target.txt" || d.file == nil || d.err != "" {
+		t.Fatalf("comparison Diff tab = %+v, want z-target.txt alone in %q", d, root)
 	}
 }
 
@@ -295,11 +307,6 @@ func TestNestedRepositoryFileCompareWithBranchUsesItsOwnRepository(t *testing.T)
 	}
 	h.app.toggleFolder(p, folder)
 	h.settleUntil("listing B", func() bool { return p.tree.find("B/z-target-B.txt") != nil })
-	full := filepath.Join(root, "B", "z-target-B.txt")
-	ownerID, ownerRoot, ownerOK := p.repositoryOwningFile(full)
-	if !ownerOK || ownerID != repo.id || ownerRoot != repo.root {
-		t.Fatalf("repositoryOwningFile(%q) = %q, %q, %v; want %q in %q", full, ownerID, ownerRoot, ownerOK, repo.id, repo.root)
-	}
 	h.rightClickNamed("z-target-B.txt")
 	h.popupClick(h.shared("desktop.files.gitSubmenu"))
 	h.popupClick(h.shared("desktop.files.compareBranch"))

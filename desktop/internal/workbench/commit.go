@@ -218,6 +218,8 @@ type stagingOp struct {
 	stage bool
 	all   bool
 	paths []string
+	// ownStatusRoot is the project's alternate spelling of root, confirmed by the file menu.
+	ownStatusRoot string
 }
 
 func (c *commitState) stagingActive() bool {
@@ -714,7 +716,8 @@ func (a *App) enqueueStaging(p *project, op stagingOp) {
 	p.applyOptimisticStaging(op)
 	p.commit.files.invalidate()
 	q := p.commit.stagingQueue
-	if n := len(q); n > 0 && !op.all && !q[n-1].all && q[n-1].root == op.root && q[n-1].stage == op.stage {
+	if n := len(q); n > 0 && !op.all && !q[n-1].all && q[n-1].root == op.root &&
+		q[n-1].ownStatusRoot == op.ownStatusRoot && q[n-1].stage == op.stage {
 		q[n-1].paths = append(q[n-1].paths, op.paths...)
 		p.commit.stagingQueue = q
 	} else {
@@ -764,7 +767,7 @@ func (a *App) drainStaging(p *project) {
 // applyOptimisticStaging updates in-memory Staged/Worktree flags for op so checkboxes
 // respond immediately while the background Git write runs.
 func (p *project) applyOptimisticStaging(op stagingOp) {
-	if p.git.isRepository() && p.git.repositoryRoot(p.root) == op.root {
+	if root := p.git.repositoryRoot(p.root); p.git.isRepository() && (root == op.root || root == op.ownStatusRoot) {
 		applyStagingToChanges(p.git.status.Changes, op)
 	}
 	for i := range p.nested.repos {

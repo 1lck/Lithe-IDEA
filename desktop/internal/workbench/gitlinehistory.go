@@ -29,6 +29,7 @@ type lineHistoryState struct {
 	// gen counts the traces started; an answer of an older trace is dropped.
 	gen     int
 	busy    bool
+	root    string
 	path    string
 	start   int
 	end     int
@@ -55,23 +56,27 @@ func lineHistoryRange(d *document) (start, end int) {
 // startLineHistory traces the lines the editor asks about in d against the repository of the
 // project and opens the dialog with the answer.
 func (a *App) startLineHistory(p *project, d *document, surface actionSurface) {
-	kernel, ok := a.kernel.(lineHistoryKernel)
-	if !ok || a.refuseLarge(d) {
-		return
-	}
 	root := p.git.repositoryRoot(p.root)
 	rel, inside := gitRelativePath(root, d.path)
-	h := &p.lineHistory
 	if !inside {
 		a.notify(i18n.Shared(a.language(), "desktop.lineHistory.outsideRepository"))
 		return
 	}
+	a.startLineHistoryIn(p, d, root, rel, surface)
+}
+
+func (a *App) startLineHistoryIn(p *project, d *document, root, rel string, surface actionSurface) {
+	kernel, ok := a.kernel.(lineHistoryKernel)
+	if !ok || a.refuseLarge(d) {
+		return
+	}
+	h := &p.lineHistory
 	a.performed("git.lineHistory", surface)
 	start, end := lineHistoryRange(d)
 	content, _ := d.view.Text()
 	h.gen++
 	gen := h.gen
-	*h = lineHistoryState{open: true, gen: gen, busy: true, path: rel, start: start, end: end}
+	*h = lineHistoryState{open: true, gen: gen, busy: true, root: root, path: rel, start: start, end: end}
 	request := core.LineHistoryRequest{Root: root, Path: rel, Content: string(content), StartLine: start, EndLine: end}
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		history, err := kernel.GitLineHistory(ctx, request)
@@ -105,8 +110,7 @@ func (a *App) openLineHistoryCommit(p *project, commit core.LineHistoryCommit) {
 		return
 	}
 	a.performed("git.lineHistory.openCommit", surfaceButton)
-	root := p.git.repositoryRoot(p.root)
-	t := a.openCommitDiff(p, root, commit.Hash, core.GitCommitFile{Status: "M", Path: commit.PathAtCommit})
+	t := a.openCommitDiff(p, p.lineHistory.root, commit.Hash, core.GitCommitFile{Status: "M", Path: commit.PathAtCommit})
 	if len(commit.RelevantRanges) > 0 {
 		a.revealDiffLine(t, commit.RelevantRanges[0].NewStart)
 	}

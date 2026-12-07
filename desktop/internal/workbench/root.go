@@ -147,6 +147,7 @@ func (a *App) beginPaint() {
 
 // endPaint settles what the paint declared.
 func (a *App) endPaint() {
+	a.finishFileGitMenuPaint()
 	a.logView.arrowTips.endFrame()
 	a.logView.arrowPainters.endFrame()
 	if !a.logView.graphHover.active {
