@@ -41,8 +41,8 @@ func TestGitSetupExecutableIdentitySigningAndUntrusted(t *testing.T) {
 	if state.EffectiveGpgSignOrigin == nil || state.EffectiveGpgSignOrigin.Scope != "local" {
 		t.Fatalf("EffectiveGpgSignOrigin = %+v, want local", state.EffectiveGpgSignOrigin)
 	}
-	if state.TargetFile == nil || !strings.HasSuffix(*state.TargetFile, filepath.Join(".git", "config")) {
-		t.Fatalf("TargetFile = %v, want .git/config", state.TargetFile)
+	if state.TargetFile == nil || !strings.HasSuffix(filepath.ToSlash(*state.TargetFile), "/.git/config") {
+		t.Fatalf("TargetFile = %v, want /.git/config", state.TargetFile)
 	}
 
 	// Stale conflict check fails with CodeGitIdentityChanged.
