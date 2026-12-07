@@ -6,6 +6,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -65,8 +66,9 @@ func (a *App) debugView(c ui.C, p *project) {
 // debugToolbar declares the Debug window's actions as IntelliJ IDEA groups them: rerun and
 // stop the session; resume, pause and the steps of the paused thread; the breakpoints dialog
 // and the switch that mutes every breakpoint; then the More menu. Start stands in for Stop
-// while no session runs. Each icon names its action when the pointer rests on it. The status
-// of the shown session and the compact adapter picker close the row.
+// while no session runs. Each icon names its action when the pointer rests on it, followed by
+// its active shortcut when bound. The status of the shown session and the compact adapter
+// picker close the row.
 func (a *App) debugToolbar(c ui.C, p *project) {
 	t, d := a.text.Debug, &p.debug
 	lang := a.language()
@@ -76,34 +78,34 @@ func (a *App) debugToolbar(c ui.C, p *project) {
 			c.After(func() { a.rerunDebug(p) })
 		}
 		if session == nil {
-			if _, clicked := a.toolIconButton(c.Part("start"), t.Start, icons.Bug, false, len(d.adapters) == 0 || d.preparing); clicked {
+			if _, clicked := a.toolIconButtonWithShortcut(c.Part("start"), t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || d.preparing); clicked {
 				c.After(func() {
 					a.performed("debug.start", surfaceButton)
 					a.startDebug(p)
 				})
 			}
-		} else if _, clicked := a.toolIconButton(c.Part("stop"), t.Stop, icons.Square, false, false); clicked {
+		} else if _, clicked := a.toolIconButtonWithShortcut(c.Part("stop"), t.Stop, shortcuts.Stop, icons.Square, false, false); clicked {
 			c.After(func() { a.stopDebugByUser(p) })
 		}
 		a.debugToolbarDivider(c)
 		paused := session != nil && d.state == "paused"
-		if _, clicked := a.toolIconButton(c.Part("continue"), t.Continue, icons.Play, false, !paused); clicked {
+		if _, clicked := a.toolIconButtonWithShortcut(c.Part("continue"), t.Continue, shortcuts.Continue, icons.Play, false, !paused); clicked {
 			c.After(func() { a.continueDebug(p) })
 		}
-		if _, clicked := a.toolIconButton(c.Part("pause"), t.Pause, icons.Pause, false, session == nil || d.state != "running"); clicked {
+		if _, clicked := a.toolIconButtonWithShortcut(c.Part("pause"), t.Pause, shortcuts.Pause, icons.Pause, false, session == nil || d.state != "running"); clicked {
 			c.After(func() { a.pauseDebug(p) })
 		}
 		// Steps need a stopped debuggee and a stopped thread to step; the adapter decides
 		// which commands it serves and Core rejects the rest with a visible failure.
 		stepDisabled := !paused || (d.pausedThread != nil && d.resumedThreads[*d.pausedThread])
 		granularity := debugStepGranularity(d)
-		if _, clicked := a.toolIconButton(c.Part("step-over"), t.StepOver, icons.RedoDot, false, stepDisabled); clicked {
+		if _, clicked := a.toolIconButtonWithShortcut(c.Part("step-over"), t.StepOver, shortcuts.StepOver, icons.RedoDot, false, stepDisabled); clicked {
 			c.After(func() { a.executeDebugWithGranularity(p, "next", granularity) })
 		}
-		if _, clicked := a.toolIconButton(c.Part("step-into"), t.StepInto, icons.ArrowDownToDot, false, stepDisabled); clicked {
+		if _, clicked := a.toolIconButtonWithShortcut(c.Part("step-into"), t.StepInto, shortcuts.StepInto, icons.ArrowDownToDot, false, stepDisabled); clicked {
 			c.After(func() { a.executeDebugWithGranularity(p, "stepIn", granularity) })
 		}
-		if _, clicked := a.toolIconButton(c.Part("step-out"), t.StepOut, icons.ArrowUpFromDot, false, stepDisabled); clicked {
+		if _, clicked := a.toolIconButtonWithShortcut(c.Part("step-out"), t.StepOut, shortcuts.StepOut, icons.ArrowUpFromDot, false, stepDisabled); clicked {
 			c.After(func() { a.executeDebugWithGranularity(p, "stepOut", granularity) })
 		}
 		a.debugToolbarDivider(c)

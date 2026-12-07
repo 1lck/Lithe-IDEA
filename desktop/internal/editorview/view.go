@@ -307,6 +307,8 @@ type View struct {
 	numbers []gutterNumber
 	// gutter is what the host decorates the gutter and the line ends with.
 	gutter gutterState
+	// blame is the Git Blame annotation gutter column (blame_gutter.go).
+	blame blameGutterState
 	// fold is the code folding (fold.go).
 	fold foldState
 	// docs is native rendered doc comment blocks (docblocks.go).
@@ -331,6 +333,7 @@ func New(cfg Config) *View {
 	cfg.Content = Content{}
 	text := content.text
 	v := &View{cfg: cfg, text: text, saved: text, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	v.blame.clearHover()
 	content.rows.take(v)
 	if v.indentUnit == "" {
 		// A zero Content is an empty document, which Prepare was not asked to measure.

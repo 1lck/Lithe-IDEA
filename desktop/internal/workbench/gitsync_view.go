@@ -79,7 +79,7 @@ func (a *App) syncDialogOf(c ui.C, p *project, title, description string, body, 
 func (a *App) drawFetchDialog(c ui.C, p *project) {
 	s, t := &p.log.sync, a.text.Sync
 	submitted := false
-	ready := !s.settingsLoading && (!s.onlyRemote || s.remote.Text() != "")
+	ready := s.fetchReady()
 	a.syncDialogOf(c, p, t.FetchTitle, t.FetchPrompt, func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
 			if s.settingsLoading {

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode"
 
@@ -107,6 +108,8 @@ func (k semanticKind) method() string {
 		return pluginMethodExecuteCommand
 	case pluginSemanticSignatureHelp:
 		return pluginMethodSignatureHelp
+	case pluginSemanticFoldingRanges:
+		return "textDocument/foldingRange"
 	case pluginSemanticInlayHints:
 		return pluginMethodInlayHints
 	case pluginSemanticResolveInlayHint:
@@ -272,6 +275,7 @@ type pluginSemantics struct {
 	completion completionState
 	// startingCompletion is the manual request waiting for language-server discovery to finish.
 	startingCompletion *semanticPending
+	startingHover      *semanticPending
 	// merge is the explicit completion whose language-server and provider answers are pending.
 	merge         *completionMergeJoin
 	definition    definitionState
@@ -765,26 +769,22 @@ func (a *App) startPluginHover(p *project, d *document, line, column int, anchor
 		a.semantics.hover.quickFix = &span
 		return
 	}
-	if !a.semanticDocumentReady(d) {
-		a.deferSemantic(p, d, func(a *App) {
-			a.startPluginHover(p, d, line, column, anchor, fromPointer, requireCaret)
-		})
-		a.startDocumentSync(p, d)
-		return
-	}
+	a.cancelSemanticKind(pluginSemanticHover)
 	server, ok := a.semanticServer(d)
-	if !ok {
-		a.startProviderHover(p, d, line, column, anchor, fromPointer)
+	if !ok && !a.languageServerStarting(d.languageID) {
+		a.startProviderHover(p, d, line, column, anchor, fromPointer, requireCaret)
 		return
 	}
-	if !server.isReady() {
-		a.deferSemantic(p, d, func(a *App) {
-			a.startPluginHover(p, d, line, column, anchor, fromPointer, requireCaret)
-		})
+	if !ok || !server.isReady() || !a.semanticDocumentReady(d) {
+		waiting := a.newSemanticPending(pluginSemanticHover, p, d, server, line, column, requireCaret, fromPointer)
+		waiting.anchor = anchor
+		a.semantics.startingHover = waiting
+		if ok && !a.semanticDocumentReady(d) {
+			a.startDocumentSync(p, d)
+		}
 		return
 	}
 	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
-	a.cancelSemanticKind(pluginSemanticHover)
 	pending := a.newSemanticPending(pluginSemanticHover, p, d, server, line, column, requireCaret, fromPointer)
 	pending.anchor = anchor
 	a.semantics.pending = append(a.semantics.pending, pending)
@@ -798,7 +798,7 @@ func (a *App) startPluginHover(p *project, d *document, line, column int, anchor
 
 // startProviderHover shows a plugin hover provider's text when no language server serves the document.
 // A language server that is ready keeps its own hover, since a plugin's text would show twice.
-func (a *App) startProviderHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer bool) {
+func (a *App) startProviderHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer, requireCaret bool) {
 	if a.plugins == nil || d == nil || d.virtual || d.path == "" {
 		return
 	}
@@ -806,22 +806,37 @@ func (a *App) startProviderHover(p *project, d *document, line, column int, anch
 		return
 	}
 	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
-	a.cancelSemanticKind(pluginSemanticHover)
-	a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
-		contents, err := plugins.PluginHover(ctx, root, path, language, id, revision, line, column)
+	pending := a.newSemanticPending(pluginSemanticHover, p, d, nil, line, column, requireCaret, fromPointer)
+	a.semantics.pending = append(a.semantics.pending, pending)
+	pending.cancelProvider = a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
+		parts, err := plugins.PluginHover(ctx, root, path, language, id, revision, line, column)
 		return func(a *App) {
-			if p.docs.find(d.id) != d || d.view.Revision() != revision {
+			if !a.removePending(pending) || p.docs.find(d.id) != d || d.view.Revision() != revision || !a.semanticPositionCurrent(pending, d) {
 				return
 			}
 			if err != nil {
 				a.backgroundFailed("plugin_provider", err)
 				return
 			}
+			if len(parts) == 0 {
+				a.closeSemanticHover()
+				return
+			}
+			contents, markdown := parts[0].Value, parts[0].Kind == "markdown"
+			if len(parts) > 1 {
+				blocks := make([]string, 0, len(parts))
+				for _, part := range parts {
+					if part.Value != "" {
+						blocks = append(blocks, hoverMarkdown(part.Value, part.Kind == "markdown"))
+					}
+				}
+				contents, markdown = strings.Join(blocks, "\n\n"), true
+			}
 			if contents == "" {
 				a.closeSemanticHover()
 				return
 			}
-			a.showSemanticHover(p, d, contents, true, line, column, nil, anchor, fromPointer)
+			a.showSemanticHover(p, d, contents, markdown, line, column, nil, anchor, fromPointer)
 		}
 	})
 }
@@ -1832,6 +1847,22 @@ func (a *App) semanticServer(d *document) (*pluginServer, bool) {
 	return server, true
 }
 
+// resumeStartingHover delivers only the gesture still waiting for this language.
+func (a *App) resumeStartingHover(p *project, languageID string) {
+	waiting := a.semantics.startingHover
+	if waiting == nil || waiting.project != p || a.project != p || a.languageServerStarting(languageID) {
+		return
+	}
+	d := p.docs.find(waiting.documentID)
+	if d != nil && d.languageID != languageID {
+		return
+	}
+	a.semantics.startingHover = nil
+	if d != nil && d.view.Revision() == waiting.revision && a.semanticPositionCurrent(waiting, d) {
+		a.startPluginHover(p, d, waiting.line, waiting.column, waiting.anchor, waiting.fromPointer, waiting.requireCaret)
+	}
+}
+
 // resumeStartingCompletion runs at document sync or when discovery ends without a server.
 func (a *App) resumeStartingCompletion(p *project, languageID string) {
 	waiting := a.semantics.startingCompletion
@@ -1866,6 +1897,11 @@ func (a *App) resumeDeferredSemantics() {
 	a.invalidator.Invalidate()
 	a.semanticTokensResume()
 	a.resumeSymbolHighlights()
+	if waiting := a.semantics.startingHover; waiting != nil {
+		if p, d := a.currentSemanticDocument(waiting.documentID); p == waiting.project && d != nil && a.semanticDocumentReady(d) {
+			a.resumeStartingHover(p, d.languageID)
+		}
+	}
 	if waiting := a.semantics.startingCompletion; waiting != nil {
 		p, d := a.currentSemanticDocument(waiting.documentID)
 		if p == waiting.project && a.semanticDocumentReady(d) {
@@ -2105,6 +2141,9 @@ func (a *App) closeSemanticHover() {
 // cancelSemanticKind drops pending operations of one kind and asks Core to
 // cancel the ones that already have an operation ID.
 func (a *App) cancelSemanticKind(kind semanticKind) {
+	if kind == pluginSemanticHover {
+		a.semantics.startingHover = nil
+	}
 	for _, pending := range append([]*semanticPending(nil), a.semantics.pending...) {
 		if pending.kind == kind {
 			a.cancelSemantic(pending)

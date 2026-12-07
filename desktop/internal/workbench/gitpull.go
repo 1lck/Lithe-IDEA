@@ -199,12 +199,19 @@ func (a *App) submitPull(p *project) {
 	if !ok {
 		return
 	}
+	remoteName := ""
+	if remotes := s.pull.pickedRemotes(); s.pull.remote >= 0 && s.pull.remote < len(remotes) {
+		remoteName = remotes[s.pull.remote].Name
+	}
 	s.dialog = syncDialogNone
 	a.performed("git.pull.dialog", surfaceButton)
 	t := a.text.Sync
 	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, repo.root, "git_pull", t.Updating(source.ShortName), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
+			if err := kernel.GitFetch(ctx, root, pullFetchOptions(remoteName)); err != nil {
+				return nil, err
+			}
 			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, source.FullName))
 			return func(a *App) { a.notifySuccess(t.Updated(source.ShortName)) }, pk.GitPullFrom(ctx, root, source, strategy)
 		})

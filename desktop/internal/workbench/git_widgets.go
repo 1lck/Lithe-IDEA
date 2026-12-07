@@ -18,7 +18,13 @@ func (a *App) gitIconButton(c ui.C, label string, icon gfx.Icon, on, disabled bo
 // gitToolButton is gitIconButton that also returns the button, for a popover or a menu that
 // hangs off it.
 func (a *App) gitToolButton(c ui.C, label string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
-	button := ui.Button(c, label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Disabled(disabled).Tooltip(label)
+	return a.iconButtonWithTooltip(c, label, label, icon, on, disabled)
+}
+
+// iconButtonWithTooltip declares a square tool window icon button whose assistive name is
+// label and whose hover hint is tooltip.
+func (a *App) iconButtonWithTooltip(c ui.C, label, tooltip string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
+	button := ui.Button(c, label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Disabled(disabled).Tooltip(tooltip)
 	if on {
 		button = button.Background(a.colors.Active)
 	}

@@ -25,6 +25,8 @@ import (
 // gutter's menu of the zero-based line.
 type gutterMenuPress struct {
 	line int
+	// inBlame is true when the secondary press landed inside the Git Blame annotation column.
+	inBlame bool
 	// menuShown says the menu the press opened has been painted.
 	menuShown bool
 }
@@ -51,7 +53,11 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(240, 300)
 		if press := d.gutterMenu; press != nil {
-			a.gutterMenuItems(c, p, d, menu, press.line)
+			if press.inBlame {
+				a.blameGutterMenuItems(c, p, d, menu, press.line)
+			} else {
+				a.gutterMenuItems(c, p, d, menu, press.line)
+			}
 			return
 		}
 		readOnly := d.view.ReadOnly()
@@ -421,8 +427,12 @@ func (a *App) gutterMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItem
 	}
 	menu.Separator()
 	if change, changed := p.git.changeAt(rel); !changed || !change.Untracked && change.Status != "??" {
-		if menu.Item(i18n.Shared(language, "git.blame.annotate")).Clicked() {
-			c.After(func() { a.openBlame(p, rel) })
+		blameLabel := i18n.Shared(language, "git.blame.annotate")
+		if d.annotate.active {
+			blameLabel = i18n.Shared(language, "git.blame.hide")
+		}
+		if menu.Item(blameLabel).Clicked() {
+			c.After(func() { a.toggleBlameAnnotate(p, d, surfaceContextMenu) })
 		}
 	}
 	if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
@@ -435,5 +445,40 @@ func (a *App) gutterMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItem
 			a.performed("git.gutter.toggle", surfaceContextMenu)
 			a.setHideGitGutter(on)
 		})
+	}
+}
+
+// blameGutterMenuItems declares the context menu for a secondary press inside the Git Blame
+// annotation gutter column: Close Annotations, Show in Git Log, Show Diff, Show Line History
+// and Copy Revision Number.
+func (a *App) blameGutterMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItems, line int) {
+	language := a.language()
+	if menu.Item(i18n.Shared(language, "git.blame.hide")).Clicked() {
+		c.After(func() {
+			a.performed("git.blame.hide", surfaceContextMenu)
+			a.closeBlameAnnotate(d)
+		})
+	}
+	blk, ok := d.blameBlockAtLine(line)
+	if !ok {
+		return
+	}
+	menu.Separator()
+	if !blk.uncommitted && blk.hash != "" {
+		if menu.Item(i18n.Shared(language, "desktop.git.blame.showInLog")).Icon(a.actionIcon(actionicons.History)).Clicked() {
+			c.After(func() { a.jumpToBlameCommit(p, d, blk, line, surfaceContextMenu) })
+		}
+	}
+	if menu.Item(i18n.Shared(language, "git.blame.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+		c.After(func() { a.showBlameCommitDiff(p, d, blk, line, surfaceContextMenu) })
+	}
+	if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
+		c.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+	}
+	if !blk.uncommitted && blk.hash != "" {
+		menu.Separator()
+		if menu.Item(i18n.Shared(language, "git.blame.copyRevision")).Icon(a.actionIcon(actionicons.Copy)).Clicked() {
+			c.After(func() { a.copyBlameRevision(blk, surfaceContextMenu) })
+		}
 	}
 }
