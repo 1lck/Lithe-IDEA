@@ -529,7 +529,7 @@ func (a *App) statusBar(c ui.C) {
 		Items(ui.Center).PadX(chromeEdge).EllipsisTooltipOn(ui.TooltipTop).Children(func() {
 		a.remotePortsStatusItem(c)
 		a.statusPathView(c)
-		a.gitBackgroundStatus(c)
+		a.backgroundTasksStatus(c)
 		a.pluginWorkflowStatus(c)
 		zone := ui.Row(c).Items(ui.Center).Gap(chromeStatusGap).Children(func() {
 			for _, i := range a.chrome.items[zoneStatus] {

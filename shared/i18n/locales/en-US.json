@@ -11879,7 +11879,15 @@
     "desktop.git.shelfDone": "Shelf updated.",
     "desktop.git.excludeDone": "Excluded {path} locally.",
     "desktop.git.operationControlled": "Git operation updated.",
-    "desktop.rebase.startFailed": "Could not start rebase: {reason}"
+    "desktop.rebase.startFailed": "Could not start rebase: {reason}",
+    "desktop.tasks.title": "Background Tasks",
+    "desktop.tasks.hide": "Hide Processes ({count})",
+    "desktop.tasks.minimize": "Hide background tasks",
+    "desktop.tasks.more": "{title} (+{more})",
+    "desktop.git.rollingBack": "Rolling back changes",
+    "desktop.git.rebasing": "Rebasing commits",
+    "desktop.git.stashing": "Updating stash",
+    "desktop.git.shelving": "Updating shelf"
   },
   "overrides": {
     "windows": {

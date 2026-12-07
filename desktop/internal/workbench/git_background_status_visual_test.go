@@ -14,8 +14,8 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualGitBackgroundStatusAndNotifications captures the bottom status bar's IDEA-style
-// background Git progress indicator alongside the Notifications tool window and toast in dark
+// TestVisualGitBackgroundStatusAndNotifications captures the IDEA-style status-bar Background
+// Tasks popover with multiple concurrent tasks alongside the Notifications tool window in dark
 // Chinese and light English.
 func TestVisualGitBackgroundStatusAndNotifications(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
@@ -65,21 +65,18 @@ func TestVisualGitBackgroundStatusAndNotifications(t *testing.T) {
 			p.log.sync.label = i18n.Shared(lang, "git.pushing")
 			p.log.sync.hasProgress = true
 			p.log.sync.progress = core.GitProgress{Stage: "Writing objects", Percent: &percent}
+			p.log.sync.cancel = func() {}
+			p.review.rollback.busy = true
+			p.tasks.open = true
 
 			h.app.notifySuccess(i18n.Shared(lang, "desktop.gitReview.rollbackDone"))
-			h.app.notifyOperationAction(
-				i18n.SharedFormat(lang, "desktop.gitReview.operationFailed", map[string]string{"reason": "rejected (non-fast-forward)"}),
-				"",
-				i18n.Shared(lang, "desktop.gitReview.pushReviewAction"),
-				func(*App) {},
-			)
 			if !h.app.chrome.isOpen(catalogIndex[itemNotifications]) {
 				h.app.activate(catalogIndex[itemNotifications])
 			}
 			h.settle()
 			h.settle()
 
-			if err := session.Screenshot(filepath.Join(out, "git-background-status-"+tc.name+".png")); err != nil {
+			if err := session.Screenshot(filepath.Join(out, "git-background-tasks-popover-"+tc.name+".png")); err != nil {
 				t.Fatal(err)
 			}
 		})

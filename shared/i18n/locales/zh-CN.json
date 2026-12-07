@@ -11879,7 +11879,15 @@
     "desktop.git.shelfDone": "搁置操作已完成。",
     "desktop.git.excludeDone": "已在本地排除 {path}。",
     "desktop.git.operationControlled": "Git 操作已更新。",
-    "desktop.rebase.startFailed": "无法启动变基：{reason}"
+    "desktop.rebase.startFailed": "无法启动变基：{reason}",
+    "desktop.tasks.title": "进程",
+    "desktop.tasks.hide": "隐藏进程({count})",
+    "desktop.tasks.minimize": "隐藏后台进程",
+    "desktop.tasks.more": "{title} (+{more})",
+    "desktop.git.rollingBack": "正在回滚变更",
+    "desktop.git.rebasing": "正在变基",
+    "desktop.git.stashing": "正在更新贮藏",
+    "desktop.git.shelving": "正在更新搁置"
   },
   "overrides": {
     "macos": {

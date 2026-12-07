@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
 type asyncGitNotificationKernel struct {
@@ -180,5 +181,51 @@ func TestRefreshGitGuttersSkipsInactiveAndCleanDocumentsAndBlameSkipsStatus(t *t
 	}
 	if docB.gutter.stale {
 		t.Fatal("docB.gutter.stale remained true after lazy refresh")
+	}
+}
+
+func TestActiveBackgroundTasksCollectsConcurrentTasksAndCancel(t *testing.T) {
+	kernel := newAsyncGitNotificationKernel()
+	h := newHarness(t, kernel)
+	h.app.openProject(t.TempDir())
+	h.settle()
+	p := h.app.project
+
+	syncCancelled := false
+	pluginCancelled := false
+	syncPct := 40
+	pluginPct := 75.0
+	p.log.sync.busy = true
+	p.log.sync.label = "Pushing"
+	p.log.sync.hasProgress = true
+	p.log.sync.progress = core.GitProgress{Stage: "Writing objects", Percent: &syncPct}
+	p.log.sync.cancel = func() { syncCancelled = true }
+	p.review.rollback.busy = true
+	p.workflow.progress = []pluginservice.ProgressUpdate{{
+		ID:         "idx-1",
+		Title:      "Indexing workspace",
+		Message:    "Scanning files…",
+		Percentage: &pluginPct,
+		Cancel:     func() { pluginCancelled = true },
+	}}
+
+	tasks := h.app.activeBackgroundTasks(p)
+	if len(tasks) != 3 {
+		t.Fatalf("got %d active tasks, want 3: %+v", len(tasks), tasks)
+	}
+	if tasks[0].id != "git:sync" || tasks[0].percent == nil || *tasks[0].percent < 0.39 || *tasks[0].percent > 0.41 {
+		t.Fatalf("unexpected sync task: %+v", tasks[0])
+	}
+	if tasks[1].id != "git:rollback" || tasks[1].percent != nil || tasks[1].cancel != nil {
+		t.Fatalf("unexpected rollback task: %+v", tasks[1])
+	}
+	if tasks[2].id != "plugin:idx-1" || tasks[2].percent == nil || *tasks[2].percent < 0.74 || *tasks[2].percent > 0.76 {
+		t.Fatalf("unexpected plugin task: %+v", tasks[2])
+	}
+
+	tasks[0].cancel()
+	tasks[2].cancel()
+	if !syncCancelled || !pluginCancelled {
+		t.Fatalf("cancel callbacks not invoked: sync=%v plugin=%v", syncCancelled, pluginCancelled)
 	}
 }
