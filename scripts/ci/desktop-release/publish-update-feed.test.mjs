@@ -114,6 +114,7 @@ async function publish({ feed, key = 'c2VjcmV0', viewError, previous = '0.8.2', 
       'bin', 'dist', 'releases/desktop-v0.9.0', `releases/desktop-v${previous}`]) {
       await mkdir(path.join(root, dir), { recursive: true });
     }
+    await copyFile(new URL('../common/publish-desktop-feed.sh', import.meta.url), path.join(root, 'scripts/ci/common/publish-desktop-feed.sh'));
     await copyFile(new URL('./publish-update-feed.sh', import.meta.url), path.join(root, 'scripts/ci/desktop-release/publish-update-feed.sh'));
     await copyFile(new URL('../common/desktop-packages.mjs', import.meta.url), path.join(root, 'scripts/ci/common/desktop-packages.mjs'));
     await writeFile(path.join(root, 'desktop/viva.toml'), '[app]\nname = "Lithe"\nid = "app.lithe.viva"\nversion = "0.9.0"\n');

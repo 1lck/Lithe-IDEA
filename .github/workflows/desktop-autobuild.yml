@@ -31,6 +31,9 @@ env:
 
 jobs:
   prepare:
+    permissions:
+      contents: read
+      actions: read
     name: Pin the source and build identity
     if: >-
       github.event_name == 'schedule' ||
@@ -64,6 +67,8 @@ jobs:
         id: identity
         env:
           GH_TOKEN: ${{ github.token }}
+          LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
+          MIRROR_ENABLED: ${{ secrets.CNB_TOKEN != '' }}
         run: |
           sha="$(git rev-parse HEAD)"
           version="$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' desktop/viva.toml)"
@@ -71,11 +76,15 @@ jobs:
             printf '%s\n' 'desktop/viva.toml has no [app] version.' >&2
             exit 1
           fi
-          read -r build timestamp < <(date -u '+%Y%m%d.%H%M%S %Y-%m-%dT%H:%M:%SZ')
+          timestamp="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)"
+          build="$(date -u -d "$timestamp" +%Y%m%d.%H%M%S)"
+          version="$version-autobuild.${build/./}"
           skip=false
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            bases=("https://github.com/$GITHUB_REPOSITORY/releases/download")
+            if [[ "$MIRROR_ENABLED" == true ]]; then bases+=("https://cnb.cool/lithe-idea/Lithe-IDEA/-/releases/download"); fi
             published="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha 2>/dev/null || true)"
-            if [[ "$published" == "$sha" ]]; then
+            if [[ "$published" == "$sha" ]] && [[ "$(node scripts/ci/desktop-autobuild/feed-state.mjs complete "$sha" "${bases[@]}")" == complete ]]; then
               skip=true
               printf '%s\n' "$RELEASE_TAG already holds $SOURCE_BRANCH at $sha; nothing to build." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
@@ -349,6 +358,7 @@ jobs:
           DESKTOP_ARCHES: ${{ matrix.arches }}
           # Every platform records the same build time and commit. The feed keys are public; the
           # private signing key never reaches a packaging runner.
+          LITHE_AUTOBUILD_VERSION: ${{ needs.prepare.outputs.version }}
           LITHE_BUILD_TIME: ${{ needs.prepare.outputs.timestamp }}
           LITHE_BUILD_COMMIT: ${{ needs.prepare.outputs.sha }}
           LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
@@ -378,7 +388,15 @@ jobs:
       - prepare
       - build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+      DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+      LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
+      CNB_FEED_OUT_DIR: dist/feed
+      AUTOBUILD_NOTES_OUT: dist/autobuild-notes.md
+      AUTOBUILD_PROTECTED: dist/protected-assets.txt
     permissions:
       contents: write
 
@@ -388,6 +406,20 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Verify the source and publisher pin the same Viva fork
+        run: |
+          git show "$SOURCE_SHA:desktop/go.mod" > "$RUNNER_TEMP/autobuild-source.mod"
+          pin() { awk '/^replace github.com\/vivaui\/viva => github.com\/Lithe-IDEA\/(Lithe-)?viva / { print $5 }' "$1"; }
+          source_pin="$(pin "$RUNNER_TEMP/autobuild-source.mod")"
+          [[ -n "$source_pin" && "$source_pin" == "$(pin desktop/go.mod)" ]]
+          echo "Lithe-IDEA/Lithe-viva $source_pin" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Download the packages
         uses: actions/download-artifact@v8
@@ -398,22 +430,23 @@ jobs:
 
       - name: Publish to the rolling prerelease
         env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
-          DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
           BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
           BUILD_TIMESTAMP: ${{ needs.prepare.outputs.timestamp }}
-          AUTOBUILD_NOTES_OUT: ${{ runner.temp }}/autobuild-notes.md
           # The same conditions under which package-autobuild.sh signs; a partial pair fails the build.
           MACOS_SIGNED: ${{ secrets.MACOS_SIGNING_CERTIFICATE != '' }}
           WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 != '' && secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD != '' }}
         run: bash scripts/ci/desktop-autobuild/publish-autobuild.sh dist/autobuild
 
+      - name: Sign and publish the AutoBuild update feed
+        env:
+          VIVA_UPDATE_KEY: ${{ secrets.VIVA_UPDATE_KEY }}
+        run: bash scripts/ci/common/publish-desktop-feed.sh autobuild dist/autobuild
+
       - name: Mirror AutoBuild to CNB
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           BUILD_TIMESTAMP: ${{ needs.prepare.outputs.timestamp }}
-          NOTES_FILE: ${{ runner.temp }}/autobuild-notes.md
+          NOTES_FILE: dist/autobuild-notes.md
         run: |
           if [[ -z "${CNB_TOKEN:-}" ]]; then
             printf '%s\n' 'CNB_TOKEN is not set; skipping CNB mirror.'
@@ -423,12 +456,17 @@ jobs:
           built_at="${built_at%Z} UTC"
           title="Lithe Desktop AutoBuild — 构建自 $built_at"
           shopt -s nullglob
-          files=(dist/autobuild/*)
+          files=(dist/autobuild/* "$CNB_FEED_OUT_DIR"/patches/*)
           shopt -u nullglob
           if [[ ${#files[@]} -eq 0 ]]; then
             printf '%s\n' 'dist/autobuild holds no files for CNB mirror.' >&2
             exit 1
           fi
+          # Keep every file the current mirror feed can serve, even if it is several builds behind.
+          node scripts/ci/desktop-autobuild/feed-state.mjs protect "$DESKTOP_VERSION" \
+            "https://cnb.cool/lithe-idea/Lithe-IDEA/-/releases/download" > dist/protected-cnb.txt
+          keep=()
+          while IFS= read -r asset; do keep+=(--keep-asset "$asset"); done < dist/protected-cnb.txt
           node scripts/ci/common/sync-cnb-release.mjs \
             --repo lithe-idea/Lithe-IDEA \
             --tag "$RELEASE_TAG" \
@@ -437,8 +475,24 @@ jobs:
             --prerelease true \
             --make-latest false \
             --ensure-mirror-repo \
-            --prune-assets \
-            --files "${files[@]}"
+            --prune-assets "${keep[@]}" --files "${files[@]}"
+          if [[ -s "$CNB_FEED_OUT_DIR/autobuild.json.sig" ]]; then
+            node scripts/ci/common/sync-cnb-release.mjs \
+              --repo lithe-idea/Lithe-IDEA --tag desktop-update-feed \
+              --title "Lithe Desktop update feeds" --notes "Lithe Desktop signed update feeds." \
+              --prerelease true --make-latest false \
+              --files "$CNB_FEED_OUT_DIR/autobuild.notes.md" "$CNB_FEED_OUT_DIR/autobuild.json" "$CNB_FEED_OUT_DIR/autobuild.json.sig"
+          fi
+
+      - name: Prune superseded AutoBuild downloads
+        run: |
+          for file in dist/autobuild/*; do basename "$file" >> "$AUTOBUILD_PROTECTED"; done
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > dist/uploaded-assets.txt
+          while IFS= read -r asset; do
+            if ! grep -Fxq -- "$asset" "$AUTOBUILD_PROTECTED"; then
+              gh release delete-asset "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done < dist/uploaded-assets.txt
 
       - name: Add the release link
         env:

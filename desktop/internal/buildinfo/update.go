@@ -28,6 +28,8 @@ const (
 var DownloadSources = []string{DownloadSourceAuto, DownloadSourceGitHub, DownloadSourceCNB}
 
 var (
+	// PackageVersion includes the AutoBuild prerelease identity for packaged clients.
+	PackageVersion string
 	// Channel is the channel the build was packaged for: ChannelStable or ChannelAutoBuild.
 	Channel string
 	// BuildTime is when the build was packaged, in RFC 3339 and UTC.

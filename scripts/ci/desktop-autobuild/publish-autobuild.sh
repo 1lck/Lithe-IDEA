@@ -8,8 +8,7 @@
 # MACOS_SIGNED and WINDOWS_SIGNED (true or false) say whether the packages were signed.
 #
 # The release keeps only the latest build. Every file in DIR is uploaded over the asset of the same
-# name, the tag moves to SOURCE_SHA, the title and notes describe this build, and assets this build
-# did not produce (a previous version's packages, for example) are deleted. The release stays a
+# name, the tag moves to SOURCE_SHA, the title and notes describe this build, and prior assets remain downloadable until the feed is published. The release stays a
 # prerelease that is never marked latest, so updaters reading the latest release never see it.
 set -euo pipefail
 
@@ -27,19 +26,6 @@ done
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 node "$ROOT_DIR/scripts/ci/common/desktop-packages.mjs" verify "$DESKTOP_VERSION" "$DIR"
-
-FILES=()
-NAMES=()
-for path in "$DIR"/*; do
-    if [[ -f "$path" ]]; then
-        FILES+=("$path")
-        NAMES+=("$(basename "$path")")
-    fi
-done
-if [[ ${#FILES[@]} -eq 0 ]]; then
-    printf '%s\n' "$DIR holds no packages to publish." >&2
-    exit 1
-fi
 
 # The workflow reports whether the signing secrets exist; package-autobuild.sh signs exactly then.
 # No notary credentials are configured, so the macOS package is never notarized.
@@ -66,6 +52,7 @@ BUILT_AT="${BUILD_TIMESTAMP/T/ }"
 BUILT_AT="${BUILT_AT%Z} UTC"
 TITLE="Lithe Desktop AutoBuild — 构建自 $BUILT_AT"
 V="$DESKTOP_VERSION"
+NATIVE_VERSION="${V/-autobuild./~autobuild.}"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
@@ -80,7 +67,7 @@ cat > "$NOTES" <<EOF
 
 ## 中文
 
-这是 Lithe Desktop 的最新自动构建。这个发布只保留最新一次构建，每次构建都会替换全部下载文件。
+这是 Lithe Desktop 的最新自动构建。每次发布都会更新下面的下载链接。
 
 - 源码：\`$SOURCE_BRANCH\` 分支，提交 [\`$SHORT_SHA\`]($COMMIT_URL)
 - 版本：$V，构建号 $BUILD_NUMBER
@@ -91,15 +78,15 @@ cat > "$NOTES" <<EOF
 - macOS（Intel）：\`lithe-$V-darwin-amd64.dmg\`，或 \`lithe-$V-darwin-amd64.zip\`
 - macOS（Apple 芯片）：\`lithe-$V-darwin-arm64.dmg\`，或 \`lithe-$V-darwin-arm64.zip\`
 - Windows x64：安装程序 \`lithe-$V-windows-amd64-setup.exe\`，或免安装的 \`lithe-$V-windows-amd64.zip\`
-- Linux x64：[\`lithe_${V}_amd64.deb\`]($DOWNLOAD_URL/lithe_${V}_amd64.deb)、[\`lithe-$V-1.x86_64.rpm\`]($DOWNLOAD_URL/lithe-$V-1.x86_64.rpm)，或 [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)
-- Linux ARM64：[\`lithe_${V}_arm64.deb\`]($DOWNLOAD_URL/lithe_${V}_arm64.deb)、[\`lithe-$V-1.aarch64.rpm\`]($DOWNLOAD_URL/lithe-$V-1.aarch64.rpm)，或 [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)
+- Linux x64：[\`lithe_${NATIVE_VERSION}_amd64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_amd64.deb)、[\`lithe-$NATIVE_VERSION-1.x86_64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.x86_64.rpm)，或 [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)
+- Linux ARM64：[\`lithe_${NATIVE_VERSION}_arm64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_arm64.deb)、[\`lithe-$NATIVE_VERSION-1.aarch64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.aarch64.rpm)，或 [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)
 
 每个文件都有同名的 \`.sha256\` 校验文件。
 
 ### 注意事项
 
 - macOS 提供 Intel 和 Apple 芯片版本，请选择与设备匹配的架构。
-- 自动构建不会自动更新，需要新构建时请重新下载。
+- 使用带 AutoBuild 版本后缀的客户端可在应用内检查更新。旧客户端首次接入时请手动安装此包。
 - $MACOS_SIGNING_ZH如果 macOS 提示无法打开 Lithe Desktop.app，请在“应用程序”中按住 Control 点按应用并选择“打开”；如果仍被阻止，可在终端执行 \`xattr -dr com.apple.quarantine "/Applications/Lithe Desktop.app"\`。仅对可信来源的应用使用。
 - $WINDOWS_SIGNING_ZH显示 SmartScreen 提示时，确认来源可信后选择“更多信息”，再选择“仍要运行”。
 
@@ -107,7 +94,7 @@ cat > "$NOTES" <<EOF
 
 ## English
 
-This is the latest automatic build of Lithe Desktop. The release keeps only the latest build, and every build replaces all of its downloads.
+This is the latest automatic build of Lithe Desktop. The links below follow the latest build.
 
 - Source: the \`$SOURCE_BRANCH\` branch at commit [\`$SHORT_SHA\`]($COMMIT_URL)
 - Version: $V, build $BUILD_NUMBER
@@ -118,15 +105,15 @@ This is the latest automatic build of Lithe Desktop. The release keeps only the 
 - macOS (Intel): \`lithe-$V-darwin-amd64.dmg\`, or \`lithe-$V-darwin-amd64.zip\`
 - macOS (Apple silicon): \`lithe-$V-darwin-arm64.dmg\`, or \`lithe-$V-darwin-arm64.zip\`
 - Windows x64: the installer \`lithe-$V-windows-amd64-setup.exe\`, or the portable \`lithe-$V-windows-amd64.zip\`
-- Linux x64: [\`lithe_${V}_amd64.deb\`]($DOWNLOAD_URL/lithe_${V}_amd64.deb), [\`lithe-$V-1.x86_64.rpm\`]($DOWNLOAD_URL/lithe-$V-1.x86_64.rpm), or [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)
-- Linux ARM64: [\`lithe_${V}_arm64.deb\`]($DOWNLOAD_URL/lithe_${V}_arm64.deb), [\`lithe-$V-1.aarch64.rpm\`]($DOWNLOAD_URL/lithe-$V-1.aarch64.rpm), or [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)
+- Linux x64: [\`lithe_${NATIVE_VERSION}_amd64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_amd64.deb), [\`lithe-$NATIVE_VERSION-1.x86_64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.x86_64.rpm), or [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)
+- Linux ARM64: [\`lithe_${NATIVE_VERSION}_arm64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_arm64.deb), [\`lithe-$NATIVE_VERSION-1.aarch64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.aarch64.rpm), or [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)
 
 Every file has a \`.sha256\` checksum file of the same name.
 
 ### Notes
 
 - macOS builds cover Intel and Apple silicon; choose the architecture matching your Mac.
-- AutoBuild does not update itself; download again to get a newer build.
+- Builds with an AutoBuild version suffix can check for updates in the app. Install this package once to move from an older build.
 - $MACOS_SIGNING_EN If macOS says it cannot open Lithe Desktop.app, Control-click it in Applications and choose Open. If it is still blocked, run \`xattr -dr com.apple.quarantine "/Applications/Lithe Desktop.app"\` in Terminal. Use this only for an app from a source you trust.
 - $WINDOWS_SIGNING_EN If Windows shows a SmartScreen prompt, confirm that the source is trusted, choose More info, then choose Run anyway.
 EOF
@@ -136,24 +123,25 @@ if [[ -n "${AUTOBUILD_NOTES_OUT:-}" ]]; then
     cp -- "$NOTES" "$AUTOBUILD_NOTES_OUT"
 fi
 
+# Protect the still-live feed before uploading any versioned assets. It remains usable
+# if publication stops after the package upload or while the mirror is catching up.
+node "$ROOT_DIR/scripts/ci/desktop-autobuild/feed-state.mjs" protect "$V" "$SERVER_URL/$GITHUB_REPOSITORY/releases/download" > "${AUTOBUILD_PROTECTED:?}"
 if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
     # --target only applies when the tag does not exist yet; the ref update below moves an existing one.
     gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
         --prerelease --latest=false --title "$TITLE" --notes-file "$NOTES"
 fi
 
-gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${FILES[@]}"
+gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > "$WORK_DIR/assets.json"
+node "$ROOT_DIR/scripts/ci/desktop-autobuild/feed-state.mjs" check-upload "$WORK_DIR/assets.json" "$V" "$DIR" > "$WORK_DIR/missing"
+FILES=()
+while IFS= read -r name; do FILES+=("$DIR/$name"); done < "$WORK_DIR/missing"
+if ((${#FILES[@]})); then
+    gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "${FILES[@]}"
+fi
 gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$RELEASE_TAG" \
     -f sha="$SOURCE_SHA" -F force=true >/dev/null
 gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
     --title "$TITLE" --notes-file "$NOTES" --prerelease --latest=false --draft=false >/dev/null
 
-CURRENT="$(printf '%s\n' "${NAMES[@]}")"
-while IFS= read -r asset; do
-    if [[ -n "$asset" ]] && ! grep -Fxq -- "$asset" <<<"$CURRENT"; then
-        printf '%s\n' "Deleting $asset, which this build did not produce."
-        gh release delete-asset "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes
-    fi
-done < <(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-
-printf '%s\n' "Published ${#FILES[@]} files to $SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG"
+# Older assets are retained until both the new feed and its signature are published.

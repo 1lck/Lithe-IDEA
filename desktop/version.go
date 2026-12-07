@@ -3,13 +3,18 @@ package desktop
 import (
 	_ "embed"
 	"strings"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 )
 
 //go:embed viva.toml
 var vivaManifest string
 
-// Version returns the version declared by the [app] table in viva.toml.
+// Version returns the packaged version, or the source manifest version for a local build.
 func Version() string {
+	if buildinfo.PackageVersion != "" {
+		return buildinfo.PackageVersion
+	}
 	inApp := false
 	for _, line := range strings.Split(vivaManifest, "\n") {
 		line = strings.TrimSpace(line)
