@@ -189,8 +189,13 @@ func (p *project) isDocumentVisible(d *document) bool {
 }
 
 // refreshGitGutter reads the markers of one open file in the background. The old markers stay
-// until the answer arrives; a failed read keeps them too.
+// until the answer arrives; a failed read keeps them too. Calls from save/open/tab-switch bypass
+// the cached-status shortcut because a freshly saved file can predate the next GitStatus refresh.
 func (a *App) refreshGitGutter(p *project, d *document) {
+	a.refreshGitGutterWithStatusShortcut(p, d, false)
+}
+
+func (a *App) refreshGitGutterWithStatusShortcut(p *project, d *document, trustCachedStatus bool) {
 	if p == nil || d == nil || d.virtual || d.large || p.docs.find(d.id) != d {
 		return
 	}
@@ -217,9 +222,10 @@ func (a *App) refreshGitGutter(p *project, d *document) {
 		if !request.Untracked && strings.HasPrefix(change.Status, "A") {
 			request.Reference = "HEAD"
 		}
-	} else if !d.dirty() {
-		// Clean files absent from GitStatus have no working-tree or index diff; clear any
-		// stale markers without spawning a GitDiff subprocess.
+	} else if trustCachedStatus && !d.dirty() {
+		// When triggered directly from a freshly published GitStatus, clean files absent
+		// from GitStatus have no working-tree or index diff; clear any stale markers without
+		// spawning a GitDiff subprocess.
 		d.gutter.gen++
 		if len(d.gutter.hunks) > 0 {
 			d.gutter.hunks = nil
@@ -265,7 +271,7 @@ func (a *App) refreshGitGutters(p *project) {
 	}
 	for _, d := range p.docs.list {
 		if p.isDocumentVisible(d) {
-			a.refreshGitGutter(p, d)
+			a.refreshGitGutterWithStatusShortcut(p, d, true)
 		} else {
 			d.gutter.stale = true
 		}

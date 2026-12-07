@@ -341,7 +341,20 @@ func (a *App) submitWorkspacePush(p *project) {
 	if !s.canPushWorkspace() || p.log.sync.busy {
 		return
 	}
-	steps, tags := s.workspacePushSteps(), s.pushTags()
+	steps, tagsIndex, tags := s.workspacePushSteps(), s.tags, s.pushTags()
+	savedBindings := append([]core.WorkspaceCommitRepository(nil), s.bindings...)
+	savedNames := map[string]string{}
+	for k, v := range s.names {
+		savedNames[k] = v
+	}
+	savedChecked := map[string]bool{}
+	for k, v := range s.checked {
+		savedChecked[k] = v
+	}
+	savedTargets := map[string]core.PushTargetChoice{}
+	for k, v := range s.targets {
+		savedTargets[k] = v
+	}
 	a.performed("git.workspacePush", surfaceButton)
 	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
 	outcomes := map[string]workspacePushOutcome{}
@@ -385,13 +398,28 @@ func (a *App) submitWorkspacePush(p *project) {
 		if errors.Is(err, context.Canceled) || core.IsAuthenticationFailure(err) {
 			return
 		}
+		savedOutcomes := map[string]workspacePushOutcome{}
+		for k, v := range outcomes {
+			savedOutcomes[k] = v
+		}
 		lang := a.language()
 		title := i18n.Shared(lang, "desktop.git.pushAll.someFailed")
 		a.notifyOperationAction(title, syncReason(err), i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), func(a *App) {
-			if a.project == p {
-				p.review.workspacePush.open = true
-				a.loadWorkspacePush(p)
+			if a.project != p || p.review.workspacePush.busy {
+				return
 			}
+			p.review.workspacePush = workspacePushState{
+				open:     true,
+				gen:      p.review.workspacePush.gen + 1,
+				bindings: savedBindings,
+				names:    savedNames,
+				checked:  savedChecked,
+				folded:   map[string]bool{},
+				targets:  savedTargets,
+				tags:     tagsIndex,
+				outcomes: savedOutcomes,
+			}
+			a.loadWorkspacePush(p)
 		})
 	}
 }

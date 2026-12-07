@@ -111,7 +111,7 @@ func (a *App) submitPush(p *project) {
 	if !s.canPush() || p.log.sync.busy {
 		return
 	}
-	preview, tags, target, force, root := s.preview, pushTagChoices[s.tags], s.target, s.force, s.root
+	preview, tagsIndex, tags, target, force, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.root, s.branch
 	a.performed("git.push", surfaceButton)
 	s.busy = true
 	s.open = false
@@ -134,10 +134,21 @@ func (a *App) submitPush(p *project) {
 		lang := a.language()
 		title := i18n.SharedFormat(lang, "desktop.gitReview.operationFailed", map[string]string{"reason": syncReason(err)})
 		a.notifyOperationAction(title, "", i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), func(a *App) {
-			if a.project == p {
-				p.review.push.open = true
-				a.loadPush(p)
+			if a.project != p || p.review.push.busy {
+				return
 			}
+			// Recreate the review for the failed push's own repository and branch even if the user
+			// opened Push for another branch in the meantime.
+			p.review.push = pushState{
+				open:   true,
+				gen:    p.review.push.gen + 1,
+				root:   root,
+				branch: branch,
+				tags:   tagsIndex,
+				target: target,
+				force:  force,
+			}
+			a.loadPush(p)
 		})
 	}
 }

@@ -694,15 +694,24 @@ func (a *App) selectDocument(p *project, id int) {
 		if d.actionsTimedOut {
 			a.scheduleEditorActions(p, d)
 		}
-		if d.gutter.stale {
-			a.refreshGitGutter(p, d)
-		}
-		if d.blame.stale {
-			a.refreshInlineBlame(p, d)
-		}
-		if d.annotate.active && d.annotate.stale {
-			a.refreshBlameAnnotate(p, d, true)
-		}
+		a.refreshStaleDocumentGit(p, d)
+	}
+}
+
+// refreshStaleDocumentGit triggers lazy gutter and blame refreshes for a document that became
+// visible after being marked stale while in a background tab.
+func (a *App) refreshStaleDocumentGit(p *project, d *document) {
+	if p == nil || d == nil {
+		return
+	}
+	if d.gutter.stale {
+		a.refreshGitGutter(p, d)
+	}
+	if d.blame.stale {
+		a.refreshInlineBlame(p, d)
+	}
+	if d.annotate.active && d.annotate.stale {
+		a.refreshBlameAnnotate(p, d, true)
 	}
 }
 

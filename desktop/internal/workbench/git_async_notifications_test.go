@@ -229,3 +229,114 @@ func TestActiveBackgroundTasksCollectsConcurrentTasksAndCancel(t *testing.T) {
 		t.Fatalf("cancel callbacks not invoked: sync=%v plugin=%v", syncCancelled, pluginCancelled)
 	}
 }
+
+func TestReviewFixRegressions(t *testing.T) {
+	t.Run("save refresh bypasses stale cached clean status", func(t *testing.T) {
+		kernel := newAsyncGitNotificationKernel()
+		h := newHarness(t, kernel)
+		dir := t.TempDir()
+		fileA := filepath.Join(dir, "a.go")
+		if err := os.WriteFile(fileA, []byte("package a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.openProject(dir)
+		h.settle()
+		p := h.app.project
+		p.git = gitState{loaded: true, status: core.GitStatus{RepositoryRoot: p.root, Branch: "main"}}
+		h.app.openFile(p, fileA)
+		h.settle()
+		docA := p.docs.byPath(fileA)
+		kernel.diffCalls.Store(0)
+
+		// Direct refreshGitGutter (as called after save) must run GitDiff even when cached
+		// GitStatus still reports a clean repository.
+		h.app.refreshGitGutter(p, docA)
+		h.settle()
+		if got := kernel.diffCalls.Load(); got != 1 {
+			t.Fatalf("refreshGitGutter after save spawned %d GitDiff calls, want 1", got)
+		}
+	})
+
+	t.Run("closing loading rebase preview clears previewBusy without sticking background task", func(t *testing.T) {
+		kernel := newAsyncGitNotificationKernel()
+		h := newHarness(t, kernel)
+		h.app.openProject(t.TempDir())
+		h.settle()
+		p := h.app.project
+		p.rebase = rebaseState{open: true, previewBusy: true}
+		if got := len(h.app.activeBackgroundTasks(p)); got != 0 {
+			t.Fatalf("preview load should not appear as a running rebase task, got %d", got)
+		}
+		h.app.closeRebase(p)
+		if p.rebase.previewBusy || p.rebase.busy || p.historyBusy() {
+			t.Fatalf("closeRebase left rebase stuck: previewBusy=%v busy=%v", p.rebase.previewBusy, p.rebase.busy)
+		}
+	})
+
+	t.Run("closing foreground tab refreshes revealed stale document via focusSelected", func(t *testing.T) {
+		kernel := newAsyncGitNotificationKernel()
+		h := newHarness(t, kernel)
+		dir := t.TempDir()
+		fileA := filepath.Join(dir, "a.go")
+		fileB := filepath.Join(dir, "b.go")
+		if err := os.WriteFile(fileA, []byte("package a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fileB, []byte("package b\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.openProject(dir)
+		h.settle()
+		p := h.app.project
+		p.git = gitState{loaded: true, status: core.GitStatus{RepositoryRoot: p.root, Branch: "main"}}
+		h.app.openFile(p, fileA)
+		h.app.openFile(p, fileB)
+		h.settle()
+		docA := p.docs.byPath(fileA)
+		docB := p.docs.byPath(fileB)
+		h.app.selectDocument(p, docA.id)
+		h.settle()
+		docB.gutter.stale = true
+		kernel.diffCalls.Store(0)
+
+		h.app.closeDocument(p, docA.id)
+		h.settleChain()
+		if docB.gutter.stale || kernel.diffCalls.Load() != 1 {
+			t.Fatalf("revealed tab after close: stale=%v diffCalls=%d, want false and 1", docB.gutter.stale, kernel.diffCalls.Load())
+		}
+	})
+
+	t.Run("failed push notification reopens its own failed branch after another review", func(t *testing.T) {
+		kernel := newAsyncGitNotificationKernel()
+		kernel.pushErr = errors.New("rejected")
+		h := newHarness(t, kernel)
+		h.app.openProject(t.TempDir())
+		h.settle()
+		p := h.app.project
+		p.git = gitState{loaded: true, status: core.GitStatus{RepositoryRoot: p.root, Branch: "release"}}
+
+		releaseRef := core.GitReference{FullName: "refs/heads/release", ShortName: "release", Kind: "local"}
+		mainRef := core.GitReference{FullName: "refs/heads/main", ShortName: "main", Kind: "local"}
+		p.review.push = pushState{
+			open:    true,
+			root:    p.root,
+			branch:  releaseRef,
+			hasPrev: true,
+			preview: core.GitPushPreview{Commits: []core.GitCommit{{Hash: "abc1234", Subject: "rel"}}},
+		}
+		h.app.submitPush(p)
+		h.settle()
+		h.settle()
+
+		// User reviews a different branch afterwards.
+		p.review.push = pushState{open: false, root: p.root, branch: mainRef}
+
+		if len(h.app.notifications.list) == 0 || h.app.notifications.list[0].act == nil {
+			t.Fatal("missing failed push notification action")
+		}
+		h.app.notifications.list[0].act(h.app)
+		if !p.review.push.open || p.review.push.branch.FullName != releaseRef.FullName {
+			t.Fatalf("reopened push branch = %q, want %q", p.review.push.branch.FullName, releaseRef.FullName)
+		}
+	})
+}
