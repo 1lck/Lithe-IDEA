@@ -44,7 +44,7 @@ func (a *App) reloadGit(p *project) {
 	a.reloadGitWithStatus(p, nil)
 }
 
-// gitStatusCompletion receives this read's snapshot on the window thread.
+// gitStatusCompletion receives this read's accepted snapshot on the window thread.
 // A nil status leaves the operation without proof of a clean path.
 type gitStatusCompletion func(readRoot string, status *core.GitStatus)
 
@@ -81,16 +81,15 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 			case err == nil && remoteRepositoryAbove(p, status):
 				g = gitState{loaded: true, remoteAbove: true}
 			}
+			accepted := a.setGit(p, g, generation)
 			if done != nil {
-				// Publication may be superseded by a watcher. The caller still
-				// gets this observation and checks its checkout, session and tabs.
 				var observed *core.GitStatus
-				if g.isRepository() {
+				if accepted && g.isRepository() {
 					observed = &status
 				}
 				defer done(root, observed)
 			}
-			if !a.setGit(p, g, generation) {
+			if !accepted {
 				return
 			}
 			if g.safeMode {

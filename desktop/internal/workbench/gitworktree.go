@@ -455,14 +455,15 @@ func (a *App) loadWorktreeChangesWithStatus(p *project, path string, done gitSta
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		status, err := kernel.GitStatus(ctx, path)
 		return func(a *App) {
+			accepted := p.worktrees.changes[path] == entry
 			if done != nil {
 				var observed *core.GitStatus
-				if err == nil {
+				if accepted && err == nil {
 					observed = &status
 				}
 				defer done(path, observed)
 			}
-			if p.worktrees.changes[path] != entry {
+			if !accepted {
 				return
 			}
 			entry.loading, entry.err, entry.changes = false, err, status.Changes
