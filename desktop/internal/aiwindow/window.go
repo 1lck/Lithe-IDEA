@@ -423,6 +423,9 @@ func (w *window) view(c ui.C) {
 		})
 	})
 	w.overlays(c)
+	if m.providers.restoreReport.open {
+		w.showRestoreReport(c.Part("restoreReport"))
+	}
 	// The toasts that say a change was written float over everything, at the bottom.
 	ui.Toasts(c.Part("toasts"), &m.toaster)
 }

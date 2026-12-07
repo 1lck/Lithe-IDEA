@@ -59,7 +59,7 @@ type Source interface {
 	// RestoreConfiguration puts back every file Core backed up before Lithe changed the agent's,
 	// of the library and of the providers; discardLaterChanges lets it replace changes made since.
 	// The answer says whether the agent stopped following the library's instructions.
-	RestoreConfiguration(ctx context.Context, agent string, discardLaterChanges bool) (agents.ConfigRestored, error)
+	RestoreConfiguration(ctx context.Context, agent string, options agents.RestoreOptions) (agents.ConfigRestored, error)
 	// ShowModels shows the listed models show names and hides the ones hide names in Lithe's
 	// pickers; Core keeps the switches and answers whether any changed.
 	ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error)

@@ -28,9 +28,11 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 流程分三步：
 
-1. `prepare` 固定源码提交并记录身份。版本取自 `desktop/viva.toml` 的 `[app] version`，build 号由同一时刻的 UTC 时间生成（`YYYYMMDD.HHMMSS`），并记录标准 ISO 时间。定时运行发现 `desktop-AutoBuild` 标签已指向该提交时直接跳过，不重复构建。
+1. `prepare` 固定源码提交与 Actions 运行的创建时间（UTC）。版本为 `X.Y.Z-autobuild.YYYYMMDDHHMMSS`，重试同一次运行沿用该时间。定时任务仅在滚动标签和所有已启用下载源的有效签名清单都指向该提交时跳过。
 2. `build` 在 macOS arm64 与 x64（`macos-26`）、Windows x64（`windows-2022`）、Linux x64 和 arm64 上检出同一提交，运行 `scripts/ci/desktop-autobuild/package-autobuild.sh` 打包。macOS 有完整证书时使用 Developer ID 签名，否则使用 Viva 的临时签名（ad hoc）封装完整应用包，并在上传前校验签名。临时签名不等于 Apple 公证，首次打开仍可能被系统拦截；Windows 没有证书时保持未签名。每个平台只拿到自己的签名密钥。打包产物作为 artifact 保留 3 天。
-3. `publish` 等全部平台构建成功后，检出 `github.workflow_sha`（工作流自身所在提交）中的 `scripts/ci/desktop-autobuild/publish-autobuild.sh`，把安装包发布到滚动预发布 `desktop-AutoBuild`。该 Release 始终是 prerelease，不会标记为 latest。并发组保证同一时间只有一次发布。
+3. `publish` 对照源码与发布脚本的 Viva fork 固定版本，从工作流自身的提交构建 CLI。按版本名上传安装包，已存在的同名包必须具有相同的 SHA-256。旧包继续服务当前清单。在单独的签名步骤用 `VIVA_UPDATE_KEY` 签名 `autobuild.json`；先传补丁，再传更新说明、清单与签名。配置 CNB 时，镜像发布引用自身下载地址的签名清单。滚动标签始终为 `desktop-AutoBuild`。
+
+同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本，deb 和 rpm 的原生版本用 `~autobuild.` 排在同基础版本的正式版之前。旧的纯数字 AutoBuild 首次接入可手动安装。
 
 正式版由 `desktop-release.yml` 发布：推送 `desktop-v*.*.*` 标签，或手动运行并填写与 `desktop/viva.toml` 一致的版本。它打包并校验三个平台的产物后创建 prerelease，与 AutoBuild 的 Release 互不替换。 发布前必须先提交并校验 `docs/releases/v<version>.md`；版本解析器和发布步骤读取同一个文件，不能把 `desktop-v` 标签前缀当成发布说明文件名。正式包显示纯版本号，GitHub prerelease 标记仍用于隔离旧客户端的更新渠道。
 
@@ -70,7 +72,11 @@ macOS 的本地手动打包可用 `package-desktop.sh --ad-hoc-sign` 生成有�
 
 ### 独立工作树的本地编译
 
+AutoBuild 发布作业的 `dist/autobuild/` 持有同次运行的安装包，`dist/feed/` 持有镜像清单、补丁和按摘要命名的恢复文件。两者随作业结束释放，不能跨工作树复制。重试使用同次运行且通过 SHA-256 校验的打包 artifact。滚动 Release 保存当前仍在使用的资产；替换清单中断时，可以从滚动 Release 取回对应正文或签名，重新验签。
+
 AI 用量的每日汇总和速度样本位于用户缓存目录下的 `Lithe/agent-sessions/agent-sessions-v3.sqlite3`。Rust Core 从已授权的会话文件重建缓存。记录变动时更新受影响的日期。该库属于用户运行时数据，所有平台均不跨工作树复制。应用只写用户缓存目录，安装目录和签名内容保持只读。
+
+Agent 配置备份属于用户运行数据。Core 把恢复进度和新建目录的凭据放在平台应用数据的资源库 `backups/<agent>/` 下，随本轮恢复结束清除。跳过项的原始内容进入同处的限额历史。开发工作树使用各自的测试数据，任何平台和工具链均不复制这些文件。运行时只写用户数据目录，不影响签名或增量补丁基线。
 
 最近项目存放在用户配置目录 `<os.UserConfigDir()>/Lithe Desktop/recent-projects-v2.json`。首次更新前读取旧版 `recent-projects.json`，旧版与新版此后各自写入自己的文件。旧 JSON 损坏时保留旧文件，首次成功写入建立新版历史。同目录的 `recent-projects-v2.json.lock` 由最近项目存储在首次更改时创建，写入完成或进程退出后释放系统锁，空锁文件留在原处供后续进程使用。两者属于用户运行时状态，无论版本、平台或工具链都不跨工作树复制，也不写入安装目录。安装包原样检查覆盖锁文件和历史写入，代码签名与增量更新基线保持一致。起始页截图由 `LITHE_VISUAL_OUTPUT_DIR` 写在当前检出的构建产物目录，绑定本次源码、Core/Viva 修订、平台、语言和主题，由测试执行者清理。
 

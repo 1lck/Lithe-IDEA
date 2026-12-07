@@ -52,17 +52,18 @@ export function packageFormats(os, arch) {
 }
 
 export function packageNames(version, os, arch) {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid desktop package version');
+  if (!/^\d+\.\d+\.\d+(?:-autobuild\.\d{14})?$/.test(version)) throw new Error('Invalid desktop package version');
   if (os === undefined && arch === undefined) {
     return packageTargets.flatMap((entry) => packageNames(version, entry.os, entry.arch));
   }
   target(os, arch);
+  const nativeVersion = version.replace('-autobuild.', '~autobuild.');
   const stem = `lithe-${version}-${os}-${arch}`;
   switch (os) {
     case 'darwin': return [`${stem}.dmg`, `${stem}.zip`];
     case 'windows': return [`${stem}-setup.exe`, `${stem}.zip`];
-    case 'linux': return [`lithe_${version}_${arch}.deb`,
-      `lithe-${version}-1.${arch === 'amd64' ? 'x86_64' : 'aarch64'}.rpm`, `${stem}.tar.gz`];
+    case 'linux': return [`lithe_${nativeVersion}_${arch}.deb`,
+      `lithe-${nativeVersion}-1.${arch === 'amd64' ? 'x86_64' : 'aarch64'}.rpm`, `${stem}.tar.gz`];
   }
 }
 

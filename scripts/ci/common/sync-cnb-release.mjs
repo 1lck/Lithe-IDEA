@@ -48,7 +48,8 @@ Options:
   --target-commitish <ref>         Git branch or commit for new releases (default: main)
   --force-tag                      Force-push Git tag refspecs
   --skip-git-push                  Skip Git push steps (for tests)
-  --prune-assets                   Delete release assets not in --files
+  --prune-assets                   Delete release assets outside --files and --keep-asset
+  --keep-asset NAME                Preserve an asset still referenced by the previous feed (repeatable)
   --prune-releases-prefix <prefix> Prune old releases matching <prefix><semver>
   --keep-releases <n>              Number of newest matching releases to keep
   --protect-tag <tag>              Release tag never deleted by pruning (repeatable)
@@ -71,6 +72,7 @@ export function parseArgs(argv) {
     forceTag: false,
     skipGitPush: false,
     pruneAssets: false,
+    keepAssets: [],
     pruneReleasesPrefix: '',
     keepReleases: 0,
     protectTags: [],
@@ -133,6 +135,7 @@ export function parseArgs(argv) {
       case '--skip-git-push':
         opts.skipGitPush = true;
         break;
+      case '--keep-asset': opts.keepAssets.push(next()); break;
       case '--prune-assets':
         opts.pruneAssets = true;
         break;
@@ -481,7 +484,7 @@ export async function run(argv = process.argv.slice(2)) {
       makeLatest: opts.makeLatest,
       targetCommitish: opts.targetCommitish,
     });
-    const uploadedNames = new Set();
+    const uploadedNames = new Set(opts.keepAssets);
     for (const file of opts.files) {
       await client.uploadAsset(opts.repo, release.id, file);
       uploadedNames.add(path.basename(file));

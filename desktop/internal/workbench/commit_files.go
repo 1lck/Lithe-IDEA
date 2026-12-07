@@ -13,6 +13,8 @@ import (
 // computed once per status/list assignment. Folding changes only the visible row indices.
 type commitFiles struct {
 	data       *commitFileData
+	dirty      bool
+	gen        uint64
 	cancel     context.CancelFunc
 	closed     map[commitFolderKey]bool
 	visible    []int
@@ -27,6 +29,7 @@ type commitFileData struct {
 	sections []commitFileSection
 	rows     []commitFileRow
 	grouped  bool
+	compact  bool
 }
 
 // A section has one staging scope: a named ChangeList, a workspace repository, or the
@@ -64,7 +67,8 @@ func (f *commitFiles) invalidate() {
 		f.cancel()
 		f.cancel = nil
 	}
-	f.data, f.visible, f.first = nil, nil, nil
+	f.gen++
+	f.dirty = true
 }
 
 func (a *App) setCommitDirectoryView(grouped bool) {
@@ -78,7 +82,7 @@ func (a *App) setCommitDirectoryView(grouped bool) {
 }
 
 func (f *commitFiles) hasFolders() bool {
-	if f.data == nil || !f.data.grouped || f.cancel != nil {
+	if f.data == nil || !f.data.grouped {
 		return false
 	}
 	for _, r := range f.data.rows {
@@ -159,17 +163,56 @@ func (p *project) commitFileSections() []commitFileSection {
 	}
 }
 
+// sameLayout reports whether sections has the same section keys, repository reference
+// notes, and file path sequence as d under the same grouping and compact-folder settings.
+// When true, the row tree is unchanged and only the change snapshots need to be swapped.
+func (d *commitFileData) sameLayout(sections []commitFileSection, grouped, compact bool) bool {
+	if d.grouped != grouped || (grouped && d.compact != compact) || len(d.sections) != len(sections) {
+		return false
+	}
+	for i, prev := range d.sections {
+		next := sections[i]
+		if prev.key != next.key || (prev.repo != nil) != (next.repo != nil) || len(prev.changes) != len(next.changes) {
+			return false
+		}
+		if prev.repo != nil && (prev.repo.ParentReference == core.ParentReferenceUnchanged) != (next.repo.ParentReference == core.ParentReferenceUnchanged) {
+			return false
+		}
+		for j := range prev.changes {
+			if prev.changes[j].Path != next.changes[j].Path {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // prepare asks Core for directory order off the UI thread only while the user wants the
-// directory view. A refresh invalidates the snapshot before older indices can be used.
+// directory view. An existing ready snapshot stays visible while a new one builds, and
+// refreshes whose file paths did not change update section snapshots in place.
 func (a *App) prepareCommitFiles(p *project) {
 	f := &p.commit.files
-	data := &commitFileData{sections: p.commitFileSections(), grouped: a.settings.GitChangesFolderView}
-	f.data = data
-	if !data.grouped {
-		data.buildRows(nil)
+	if f.cancel != nil {
+		f.cancel()
+		f.cancel = nil
+	}
+	f.dirty = false
+	f.gen++
+	gen := f.gen
+	sections := p.commitFileSections()
+	grouped, compact := a.settings.GitChangesFolderView, a.compactFolders()
+	if f.data != nil && f.data.sameLayout(sections, grouped, compact) {
+		f.data.sections = sections
+		f.visible, f.first = nil, nil
 		return
 	}
-	kernel, compact := a.kernel, a.compactFolders()
+	data := &commitFileData{sections: sections, grouped: grouped, compact: compact}
+	if !data.grouped {
+		data.buildRows(nil)
+		f.data, f.visible, f.first = data, nil, nil
+		return
+	}
+	kernel := a.kernel
 	f.cancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		groups := make([][]core.GitChangedFolder, len(data.sections))
 		var err error
@@ -192,14 +235,14 @@ func (a *App) prepareCommitFiles(p *project) {
 		}
 		ready.buildRows(groups)
 		return func(a *App) {
-			if f.data != data {
+			if f.gen != gen {
 				return
 			}
 			if err != nil {
 				a.operationFailed("git_changed_file_groups", err)
 				a.notifyError(a.text.Errors.Core(err.Error()))
 			}
-			f.data, f.cancel = &ready, nil
+			f.data, f.visible, f.first, f.cancel = &ready, nil, nil, nil
 			if ready.grouped {
 				// Drop folds for folders which no longer exist in this status.
 				closed := make(map[commitFolderKey]bool)
@@ -225,7 +268,7 @@ func (d *commitFileData) folderKey(r commitFileRow) commitFolderKey {
 // A summarized directory opens its own listing and is not a diff navigation target.
 func (p *project) commitDiffFiles(change core.GitChange) []core.GitChange {
 	f := &p.commit.files
-	if f.data == nil || !f.data.grouped || f.cancel != nil {
+	if f.data == nil || !f.data.grouped {
 		return nil
 	}
 	f.collect(p)
@@ -312,6 +355,9 @@ func (d *commitFileData) appendFolders(section int, folders []core.GitChangedFol
 }
 
 func (f *commitFiles) collect(p *project) {
+	if f.data == nil {
+		return
+	}
 	n := &p.nested
 	if f.visible != nil && f.listFolded == n.listFolded {
 		return

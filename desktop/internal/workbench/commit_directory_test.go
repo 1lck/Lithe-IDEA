@@ -1,9 +1,14 @@
 package workbench
 
 import (
+	"context"
+	"errors"
 	"math"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -240,4 +245,228 @@ func TestCommitEnterOpensSelectedDiffAndTogglesFolder(t *testing.T) {
 	}
 	h.settleChain()
 	h.pageHit("src/a.txt")
+}
+
+// controlledCommitKernel gates GitChangedFolderTree and GitStage deterministically so
+// tests can observe intermediate frames while background work is in flight.
+type controlledCommitKernel struct {
+	*gitKernel
+
+	folderTreeCalls atomic.Int32
+
+	mu            sync.Mutex
+	folderStarted chan struct{}
+	folderRelease chan struct{}
+
+	stageCalls   [][]string
+	stageStarted chan struct{}
+	stageRelease chan struct{}
+	stageErr     error
+}
+
+func (k *controlledCommitKernel) GitChangedFolderTree(ctx context.Context, paths []string, compact bool) ([]core.GitChangedFolder, error) {
+	k.folderTreeCalls.Add(1)
+	k.mu.Lock()
+	started, release := k.folderStarted, k.folderRelease
+	k.folderStarted, k.folderRelease = nil, nil
+	k.mu.Unlock()
+	if started != nil {
+		close(started)
+	}
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return k.gitKernel.GitChangedFolderTree(ctx, paths, compact)
+}
+
+func (k *controlledCommitKernel) GitStage(ctx context.Context, root string, paths []string) error {
+	k.mu.Lock()
+	k.stageCalls = append(k.stageCalls, slices.Clone(paths))
+	started, release, forcedErr := k.stageStarted, k.stageRelease, k.stageErr
+	k.stageStarted, k.stageRelease = nil, nil
+	k.mu.Unlock()
+	if started != nil {
+		close(started)
+	}
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if forcedErr != nil {
+		return forcedErr
+	}
+	return k.gitKernel.GitStage(ctx, root, paths)
+}
+
+func TestCommitDirectoryRefreshKeepsTreeVisibleAndSkipsRedundantFolderRebuild(t *testing.T) {
+	root := newTestRepository(t)
+	writeTreeFiles(t, root, "src/a.txt", "src/b.txt")
+	kernel := &controlledCommitKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	_ = h.openCommit(root)
+	h.clickNamed(h.shared("git.viewOptions"))
+	h.clickNamed(h.shared("git.groupByDirectory"))
+	awaitDocumentState(t, h, func() bool { _, ok := h.findPageHit("src/a.txt"); return ok })
+
+	// 1. Refreshing when the changed file paths have not changed must not rebuild the
+	// folder tree or trigger a second invalidation from single-repo nested discovery.
+	before := kernel.folderTreeCalls.Load()
+	h.clickNamed(h.app.text.Commit.Refresh)
+	if after := kernel.folderTreeCalls.Load(); after != before {
+		t.Fatalf("GitChangedFolderTree calls on unchanged refresh = %d -> %d, want no rebuild", before, after)
+	}
+	h.pageHit("src/a.txt")
+
+	// 2. Refreshing after adding a new file must keep the previous tree visible while
+	// GitChangedFolderTree is computing instead of flashing blank to "Loading...".
+	writeTreeFiles(t, root, "src/c.txt")
+	started := make(chan struct{})
+	release := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	kernel.mu.Lock()
+	kernel.folderStarted = started
+	kernel.folderRelease = release
+	kernel.mu.Unlock()
+
+	h.sendClick(center(h.pageHit(h.app.text.Commit.Refresh).Bounds))
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	// Pump UI frames until the background GitStatus finishes and drawCommitFiles starts
+	// GitChangedFolderTree.
+	for {
+		select {
+		case <-started:
+			goto folderRebuildStarted
+		case <-deadline.C:
+			t.Fatal("timed out waiting for GitChangedFolderTree to start")
+		default:
+			if err := h.driver.Pump(); err != nil {
+				t.Fatalf("Pump: %v", err)
+			}
+		}
+	}
+
+folderRebuildStarted:
+	if err := h.driver.Pump(); err != nil {
+		t.Fatalf("Pump: %v", err)
+	}
+	if _, ok := h.findPageHit("src/a.txt"); !ok {
+		t.Fatal("tree flashed blank while GitChangedFolderTree was rebuilding")
+	}
+	close(release)
+	released = true
+	h.settleChain()
+	h.pageHit("src/c.txt")
+}
+
+func TestCommitCheckboxOptimisticToggleAndSerialStagingQueue(t *testing.T) {
+	root := newTestRepository(t)
+	writeTreeFiles(t, root, "src/a.txt", "src/b.txt", "src/c.txt")
+	kernel := &controlledCommitKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	p := h.openCommit(root)
+	h.clickNamed(h.shared("git.viewOptions"))
+	h.clickNamed(h.shared("git.groupByDirectory"))
+	awaitDocumentState(t, h, func() bool { _, ok := h.findPageHit("src/a.txt"); return ok })
+
+	// Set a commit message so canCommit() only depends on staging readiness.
+	p.commit.editor.Insert("feat: test")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	kernel.mu.Lock()
+	kernel.stageStarted = started
+	kernel.stageRelease = release
+	kernel.mu.Unlock()
+
+	// Click src/a.txt checkbox; it must flip optimistically while GitStage is still blocked.
+	h.sendClick(center(h.pageHit(h.app.text.Commit.StageFile("src/a.txt")).Bounds))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first GitStage to start")
+	}
+	if err := h.driver.Pump(); err != nil {
+		t.Fatalf("Pump: %v", err)
+	}
+	if _, ok := h.findPageHit(h.app.text.Commit.UnstageFile("src/a.txt")); !ok {
+		t.Fatal("src/a.txt checkbox did not flip optimistically while GitStage was in flight")
+	}
+	if p.canCommit() {
+		t.Fatal("canCommit() was true while a staging write was still in flight")
+	}
+
+	// While the first GitStage is still blocked, clicking src/b.txt and src/c.txt must
+	// remain interactive, flip immediately, and coalesce into one queued GitStage write.
+	h.sendClick(center(h.pageHit(h.app.text.Commit.StageFile("src/b.txt")).Bounds))
+	if err := h.driver.Pump(); err != nil {
+		t.Fatalf("Pump: %v", err)
+	}
+	h.sendClick(center(h.pageHit(h.app.text.Commit.StageFile("src/c.txt")).Bounds))
+	if err := h.driver.Pump(); err != nil {
+		t.Fatalf("Pump: %v", err)
+	}
+	if _, ok := h.findPageHit(h.app.text.Commit.UnstageFile("src/b.txt")); !ok {
+		t.Fatal("src/b.txt checkbox did not flip optimistically while first GitStage was in flight")
+	}
+	if _, ok := h.findPageHit(h.app.text.Commit.UnstageFile("src/c.txt")); !ok {
+		t.Fatal("src/c.txt checkbox did not flip optimistically while first GitStage was in flight")
+	}
+
+	close(release)
+	released = true
+	h.settleChain()
+
+	if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != "src/a.txt\nsrc/b.txt\nsrc/c.txt" {
+		t.Fatalf("staged paths after queued clicks = %q, want all three files", got)
+	}
+	kernel.mu.Lock()
+	calls := slices.Clone(kernel.stageCalls)
+	kernel.mu.Unlock()
+	if len(calls) != 2 {
+		t.Fatalf("GitStage calls = %v (count %d), want 2 coalesced serial calls", calls, len(calls))
+	}
+	if !p.canCommit() {
+		t.Fatal("canCommit() stayed false after staging queue drained")
+	}
+}
+
+func TestCommitCheckboxOptimisticRevertsOnStageFailure(t *testing.T) {
+	root := newTestRepository(t)
+	writeTreeFiles(t, root, "src/a.txt")
+	kernel := &controlledCommitKernel{
+		gitKernel: &gitKernel{Client: core.NewClient()},
+		stageErr:  errors.New("index locked"),
+	}
+	h := newHarness(t, kernel)
+	_ = h.openCommit(root)
+	h.clickNamed(h.shared("git.viewOptions"))
+	h.clickNamed(h.shared("git.groupByDirectory"))
+	awaitDocumentState(t, h, func() bool { _, ok := h.findPageHit("src/a.txt"); return ok })
+
+	h.clickNamed(h.app.text.Commit.StageFile("src/a.txt"))
+	if _, ok := h.findPageHit(h.app.text.Commit.StageFile("src/a.txt")); !ok {
+		t.Fatal("src/a.txt checkbox did not revert to unstaged after GitStage failed")
+	}
+	if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("unexpected staged paths after failed GitStage = %q", got)
+	}
 }

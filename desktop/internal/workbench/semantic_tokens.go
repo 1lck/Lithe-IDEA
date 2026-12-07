@@ -31,7 +31,8 @@ const (
 type documentTokens struct {
 	pending *semanticPending
 	// asked is the document revision the last request was for, -1 for none.
-	asked int
+	asked      int
+	providerID string
 	// timer is the wait before the next request; generation names the newest wait.
 	cancel     context.CancelFunc
 	generation uint64
@@ -95,7 +96,7 @@ func (a *App) scheduleSemanticTokens(p *project, d *document, delay time.Duratio
 // and the document is in step with it. A request that cannot start yet is tried again when the
 // document's synchronization finishes (see semanticTokensResume).
 func (a *App) requestSemanticTokens(p *project, d *document) {
-	if a.settings.DisableSemanticHighlight {
+	if a.settings.DisableSemanticHighlight || d.virtual || a.plugins == nil {
 		return
 	}
 	t := a.tokensOf(d)
@@ -108,16 +109,33 @@ func (a *App) requestSemanticTokens(p *project, d *document) {
 		t.asked = -1
 		return
 	}
-	if t.asked == revision || !a.semanticDocumentReady(d) {
-		return
-	}
 	if d.view.TextSnapshot().Len() > semanticTokensMaxBytes {
 		return
 	}
-	server, offered := a.editorServer(d, featureSemanticTokens)
-	if server == nil || !offered {
-		// No language server offers tokens: a plugin's semantic tokens provider may, with its legend.
-		if a.plugins != nil && a.plugins.HasSemanticTokensProvider(p.root, d.path, d.languageID) {
+	server, hasServer := a.semanticServer(d)
+	if hasServer {
+		if !server.isReady() || !a.semanticDocumentReady(d) {
+			return
+		}
+	} else if a.languageServerStarting(d.languageID) {
+		return
+	}
+	offered := hasServer && server.features[featureSemanticTokens]
+	id := ""
+	if !offered {
+		id = a.plugins.SemanticTokensProviderID(p.root, d.path, d.languageID)
+	}
+	if id != t.providerID {
+		d.view.ClearSemantic()
+		a.semanticTokensDropped(d)
+		t = a.tokensOf(d)
+		t.providerID = id
+	}
+	if t.asked == revision {
+		return
+	}
+	if !offered {
+		if id != "" {
 			a.requestProviderTokens(p, d, revision)
 		}
 		return
@@ -225,7 +243,7 @@ func (a *App) semanticTokensResume() {
 		return
 	}
 	for _, d := range p.docs.list {
-		if t := a.tokensOf(d); t.asked != d.view.Revision() && !d.virtual {
+		if t := a.tokensOf(d); (t.asked != d.view.Revision() || t.providerID != "") && !d.virtual {
 			a.requestSemanticTokens(p, d)
 		}
 	}
@@ -250,7 +268,7 @@ func (a *App) semanticTokensRefresh(server *pluginServer) {
 // semanticTokensEdited keeps the colors in step with an edit of d: the overlay moves with the
 // text on its own, and a request follows after a pause.
 func (a *App) semanticTokensEdited(p *project, d *document) {
-	if _, ok := a.editorServer(d, featureSemanticTokens); !ok {
+	if _, ok := a.editorServer(d, featureSemanticTokens); !ok && (a.plugins == nil || !a.plugins.HasSemanticTokensProvider(p.root, d.path, d.languageID)) {
 		return
 	}
 	a.scheduleSemanticTokens(p, d, semanticTokensDelay)

@@ -3239,6 +3239,24 @@
       }
     },
     {
+      "id": "desktop.aiWindow.providers.restoreReport",
+      "description": "Restore result showing how many configuration files were put back",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.skippedBackups",
+      "description": "Explanation above the IDs that could not be resolved",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.providers.restored",
       "description": "Toast after a restore; {agent} is the agent",
       "platforms": [
@@ -8807,6 +8825,8 @@
       "desktop.aiWindow.providers.restoreText": "The agent's instruction file, and the configuration that holds its MCP servers, hooks and providers, go back to what they were before Lithe first changed them. Everything Lithe wrote to them is undone. An agent that used the library's instructions stops following them, so the next save doesn't write them back.",
       "desktop.aiWindow.providers.restoreTextModified": "Some of the agent's files were changed again after Lithe changed them. Restoring replaces those changes with the original files (the instruction file, and the configuration that holds its MCP servers, hooks and providers); the current content is kept in another backup. An agent that used the library's instructions stops following them.",
       "desktop.aiWindow.providers.restoreTitle": "Restore the original configuration of {agent}?",
+      "desktop.aiWindow.providers.restoreReport": "Restored files for {agent}: {count}",
+      "desktop.aiWindow.providers.skippedBackups": "Skipped backups with unknown file paths are in local history (latest 20 per agent).",
       "desktop.aiWindow.providers.restored": "Restored {agent}'s configuration",
       "desktop.aiWindow.providers.restoredUnfollowed": "It no longer follows the library's instructions. Turn that on again in Library / Instructions.",
       "desktop.aiWindow.providers.savedOnly": "Saved, not in effect",
@@ -9902,6 +9922,8 @@
       "desktop.aiWindow.providers.restoreText": "Agent 的指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件，会恢复到 Lithe 第一次修改之前的样子，Lithe 写入的内容都会撤销。原来使用资源库指令的 Agent 会停止使用，下次保存不会再把它们写回去。",
       "desktop.aiWindow.providers.restoreTextModified": "Agent 的部分文件在 Lithe 修改之后又被改过。恢复会用原文件替换这些修改（指令文件，以及保存 MCP 服务器、Hooks 和供应商的配置文件），当前内容会另存一份备份。原来使用资源库指令的 Agent 会停止使用。",
       "desktop.aiWindow.providers.restoreTitle": "恢复 {agent} 的原配置？",
+      "desktop.aiWindow.providers.restoreReport": "{agent} 已恢复 {count} 项",
+      "desktop.aiWindow.providers.skippedBackups": "以下备份找不到原路径，已跳过并转入本机历史（最近 20 条）。",
       "desktop.aiWindow.providers.restored": "已恢复 {agent} 的原配置",
       "desktop.aiWindow.providers.restoredUnfollowed": "它不再使用资源库的指令，需要时请在“资源库 / 指令”里重新打开。",
       "desktop.aiWindow.providers.savedOnly": "已保存，未生效",

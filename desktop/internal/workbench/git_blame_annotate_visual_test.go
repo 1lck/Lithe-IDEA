@@ -103,11 +103,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tNewest := now.Add(-2 * time.Hour).Unix()
 
 	const (
-		hashOld     = "1a2b3c4d5e6f78901a2b3c4d5e6f78901a2b3c4d"
-		hashMid     = "7f8e9d0c1b2a34567f8e9d0c1b2a34567f8e9d0c"
-		hashRecent  = "c4d5e6f7a8b90123c4d5e6f7a8b90123c4d5e6f7"
-		hashNewest  = "e9f0a1b2c3d45678e9f0a1b2c3d45678e9f0a1b2"
-		hashUncomm  = "0000000000000000000000000000000000000000"
+		hashOld    = "1a2b3c4d5e6f78901a2b3c4d5e6f78901a2b3c4d"
+		hashMid    = "7f8e9d0c1b2a34567f8e9d0c1b2a34567f8e9d0c"
+		hashRecent = "c4d5e6f7a8b90123c4d5e6f7a8b90123c4d5e6f7"
+		hashNewest = "e9f0a1b2c3d45678e9f0a1b2c3d45678e9f0a1b2"
+		hashUncomm = "0000000000000000000000000000000000000000"
 	)
 
 	var blameLines []core.GitBlameLine
