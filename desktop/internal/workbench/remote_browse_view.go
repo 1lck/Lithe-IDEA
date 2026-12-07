@@ -74,7 +74,7 @@ func (a *App) remoteBrowserHead(c ui.C, language i18n.Language, b *remoteBrowser
 		mark, color = remoteSystemMark(outcome), entry.Color
 		system = remoteSystemLine(outcome)
 	}
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(14).Children(func() {
+	ui.Row(c).FillWidth().Items(ui.Center).Gap(10).Children(func() {
 		a.remoteTile(c.Part("tile"), mark, b.name, color, remoteHeroTile, 15)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
 			title := i18n.SharedFormat(language, "desktop.remote.browse.title", map[string]string{"name": b.name})

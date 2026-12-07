@@ -460,9 +460,11 @@ func TestRemoteWorkspaceOpensTheChosenFolder(t *testing.T) {
 	if got, want := b.files, []string{"notes.txt"}; !slices.Equal(got, want) {
 		t.Fatalf("listed files %q, want %q", got, want)
 	}
-	if !h.shows(i18n.SharedFormat(lang, "desktop.remote.browse.title", map[string]string{"name": remoteTestHost})) ||
-		!h.showsWrapped(remoteSkippedText(lang, 1)) || !h.shows("notes.txt") {
-		t.Fatal("the browser does not show the connection with the home folder's entries")
+	wantTitle := i18n.SharedFormat(lang, "desktop.remote.browse.title", map[string]string{"name": remoteTestHost})
+	wantSkipped := remoteSkippedText(lang, 1)
+	if !h.shows(wantTitle) || !h.showsWrapped(wantSkipped) || !h.shows("notes.txt") {
+		t.Fatalf("the browser does not show the connection with the home folder's entries: title=%v (%q) skipped=%v (%q) notes=%v",
+			h.shows(wantTitle), wantTitle, h.showsWrapped(wantSkipped), wantSkipped, h.shows("notes.txt"))
 	}
 	if servers := k.servers[0]; len(servers) != 1 || servers[0].Path != "/bundle/lithe-server" {
 		t.Fatalf("connected with %+v, want the client's server builds", servers)
