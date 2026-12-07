@@ -243,3 +243,79 @@ func TestUpdateNotesOpenOnlyWebLinks(t *testing.T) {
 		t.Fatalf("the notes opened %v, want only %v", *opened, want)
 	}
 }
+
+// TestUpdateDialogRestartProcessExitPromptSitsAboveUpdateDialog: clicking Restart in the
+// update dialog while a Run session is active asks whether to stop running programs. That
+// confirmation dialog must sit above the update dialog so its buttons and Escape work,
+// instead of being covered by the update dialog (issue #2762).
+func TestUpdateDialogRestartProcessExitPromptSitsAboveUpdateDialog(t *testing.T) {
+	h, _ := availableHarness(t, &updateFeedSpec{version: "0.8.0"})
+	fakes := installFakes(t)
+	h.open(t.TempDir())
+	a := h.app
+	p := a.project
+	p.build.runs = append(p.build.runs, &runEntry{id: "run-1", label: "Serve", running: true})
+
+	a.updates.mu.Lock()
+	a.updates.artifact = "lithe-0.8.0.zip"
+	a.updates.mu.Unlock()
+	a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Ready = true })
+	a.showUpdateDialog(surfaceButton)
+	h.settle()
+
+	restart := h.shared("desktop.updates.dialog.restart")
+	cancel := h.shared("desktop.exit.cancel")
+	stopAndClose := h.shared("desktop.exit.stopAndClose")
+
+	h.clickLabeled(restart)
+	h.await("the exit confirmation prompt", func() bool { return len(a.prompts.queue) == 1 })
+	h.settle()
+
+	if got := h.focusedName(); got != stopAndClose {
+		t.Fatalf("focused control = %q, want %q on top of the update dialog", got, stopAndClose)
+	}
+
+	// Pressing Escape must dismiss only the confirmation prompt above the update dialog,
+	// leaving the update dialog open and the running project untouched.
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if len(a.prompts.queue) != 0 {
+		t.Fatalf("Escape did not dismiss the confirmation prompt (queue=%d)", len(a.prompts.queue))
+	}
+	if !a.updates.dialog {
+		t.Fatal("Escape on the exit prompt closed the update dialog")
+	}
+	if _, _, _, _, quits := fakes.state(); quits != 0 || a.project != p {
+		t.Fatalf("Escape on the exit prompt quit (%d) or closed the project", quits)
+	}
+
+	// Clicking Restart again and then Cancel must also reach the confirmation prompt above
+	// the update dialog, keep the project and update dialog open, and not install.
+	h.clickLabeled(restart)
+	h.await("the exit confirmation prompt after Escape", func() bool { return len(a.prompts.queue) == 1 })
+	h.settle()
+	h.clickLabeled(cancel)
+	h.settle()
+	if len(a.prompts.queue) != 0 {
+		t.Fatalf("clicking %q did not dismiss the confirmation prompt (queue=%d)", cancel, len(a.prompts.queue))
+	}
+	if !a.updates.dialog {
+		t.Fatal("cancelling the exit prompt closed the update dialog")
+	}
+	if _, _, _, _, quits := fakes.state(); quits != 0 || a.project != p {
+		t.Fatalf("cancelling the exit prompt quit (%d) or closed the project", quits)
+	}
+
+	// Clicking Restart again and then Stop and Close must reach the prompt, close the project,
+	// and hand off to the installer.
+	h.clickLabeled(restart)
+	h.await("the exit confirmation prompt again", func() bool { return len(a.prompts.queue) == 1 })
+	h.settle()
+	h.clickLabeled(stopAndClose)
+	h.await("the install to quit", func() bool {
+		_, _, _, _, quits := fakes.state()
+		return quits == 1 && a.project == nil
+	})
+}
