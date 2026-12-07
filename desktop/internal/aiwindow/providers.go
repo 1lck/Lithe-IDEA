@@ -56,8 +56,9 @@ type providersModel struct {
 	// row, by testItem.
 	testing map[string]bool
 
-	edit providerDialog
-	pick valueDialog
+	restoreReport restoreReport
+	edit          providerDialog
+	pick          valueDialog
 }
 
 // providerDialog adds a provider to an agent or edits one. The key the user types lives here and
@@ -283,13 +284,21 @@ func (m *Model) askRestoreConfiguration(agent string) {
 // instructions wait to be saved.
 func (m *Model) restoreConfiguration(agent string, discardLaterChanges bool) {
 	p := &m.providers
+	options := agents.RestoreOptions{DiscardLaterChanges: discardLaterChanges}
+	if backup := m.backupOf(agent); backup != nil {
+		options.SkipUnresolved = backup.CanSkipUnresolved
+	}
 	var restored agents.ConfigRestored
 	p.run(m, restoreItem(agent), "agentProviders.restore", func(ctx context.Context, source Source) error {
 		var err error
-		restored, err = source.RestoreConfiguration(ctx, agent, discardLaterChanges)
+		restored, err = source.RestoreConfiguration(ctx, agent, options)
 		return err
 	}, func() {
 		m.record("aiWindow.providers.restore")
+		if len(restored.SkippedBackupIDs) > 0 {
+			p.restoreReport = restoreReport{open: true, agent: m.agentName(agent), result: restored}
+			return
+		}
 		lang := m.lang()
 		title := i18n.SharedFormat(lang, "desktop.aiWindow.providers.restored", map[string]string{"agent": m.agentName(agent)})
 		if !restored.Unfollowed {

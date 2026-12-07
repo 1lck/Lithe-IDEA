@@ -401,6 +401,15 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 	}
 	if session == nil {
 		a.resumeStartingCompletion(preparation.project, languageID)
+		if preparation.project != nil && a.project == preparation.project && !a.languageServerStarting(languageID) {
+			a.resumeStartingHover(preparation.project, languageID)
+			for _, d := range preparation.project.docs.list {
+				if !d.virtual && d.languageID == languageID {
+					a.requestSemanticTokens(preparation.project, d)
+				}
+			}
+			a.invalidator.Invalidate()
+		}
 	}
 }
 
@@ -484,7 +493,9 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 	a.clearPluginDiagnostics(session.PluginID)
 	// A manual completion waiting for discovery predates the session being replaced.
 	waiting := a.semantics.startingCompletion
+	hover := a.semantics.startingHover
 	a.releasePluginDocuments(session.PluginID)
+	a.semantics.startingHover = hover
 	if waiting != nil {
 		a.semantics.startingCompletion = waiting
 		a.semantics.project = waiting.project
