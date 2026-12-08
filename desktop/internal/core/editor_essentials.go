@@ -116,6 +116,8 @@ type EditorFindRequest struct {
 	ReplaceStart    *int             `json:"replaceStart,omitempty"`
 	Caret           int              `json:"caret"`
 	Backwards       bool             `json:"backwards"`
+	// After excludes the currently selected match during large-document navigation.
+	After *EditorByteRange `json:"after,omitempty"`
 }
 
 type EditorReplacement struct {

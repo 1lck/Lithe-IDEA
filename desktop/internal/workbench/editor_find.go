@@ -41,6 +41,8 @@ type editorFind struct {
 	generation                             uint64
 	cancel                                 context.CancelFunc
 	timer                                  *time.Timer
+	after                                  *core.EditorByteRange
+	backwards                              bool
 	// A negative debounce lets tests drive completion without elapsed-time synchronization.
 	debounce time.Duration
 }
@@ -49,14 +51,29 @@ type editorFindKernel interface {
 	FindEditorText(context.Context, []byte, core.EditorFindRequest) (core.EditorFindResult, error)
 }
 
+type editorFindChunkKernel interface {
+	FindEditorTextChunks(context.Context, core.EditorTextSource, core.EditorFindRequest) (core.EditorFindResult, error)
+}
+
+// editorFindSource adapts native storage only; Core decides what to read and match.
+type editorFindSource struct{ rope.Rope }
+
+func (s editorFindSource) ReadAt(offset int, buffer []byte) int {
+	n := 0
+	s.Chunks(offset, offset+len(buffer), func(chunk string) bool {
+		n += copy(buffer[n:], chunk)
+		return n < len(buffer)
+	})
+	return n
+}
+
 func (a *App) openEditorFind(replace bool, surface actionSurface) {
 	p := a.project
 	if p == nil {
 		return
 	}
 	d := p.selectedDocument(p.docs.group)
-	if d == nil || d.view.IsComposing() || a.refuseLarge(d) {
-		// Core finds in a text it is handed whole, which a large document is not.
+	if d == nil || d.view.IsComposing() {
 		return
 	}
 	f := &d.find
@@ -73,6 +90,7 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 		}
 	}
 	f.query.Select(0, utf8.RuneCountInString(f.query.Text()))
+	f.after, f.backwards = nil, false
 	f.open, f.replace, f.focus, f.refocus = true, replace, true, false
 	f.computed = false
 	a.performed("editor.find.open", surface)
@@ -158,35 +176,55 @@ func (a *App) refreshEditorFind(p *project, d *document) {
 // replacement expansion or whole-document layout happens on the window thread.
 func (a *App) runEditorFind(p *project, d *document, replacement *string, replaceStart *int) {
 	kernel, ok := a.kernel.(editorFindKernel)
-	if !ok || d.large {
+	if !ok {
 		return
 	}
 	f := &d.find
 	if f.cancel != nil {
 		f.cancel()
 	}
-	ctx, cancel := context.WithTimeout(p.ctx, kernelCallTimeout)
+	ctx, cancel := context.WithTimeout(a.operationContext(p.ctx), kernelCallTimeout)
 	f.cancel = cancel
 	f.generation++
 	gen := f.generation
 	f.pending = true
 	before := d.view.TextSnapshot()
 	baseline := d.view.SavedSnapshot()
+	large := d.large
+	wrapColumns := d.view.WrapColumns()
 	_, caret := d.view.SelectionOffsets()
 	input := core.EditorFindRequest{Query: f.query.Text(), CaseSensitive: f.matchCase, WholeWord: f.word, Regex: f.regex, Caret: caret, Replacement: replacement, ReplaceStart: replaceStart}
+	if large {
+		input.After, input.Backwards = f.after, f.backwards
+		f.after, f.backwards = nil, false
+	}
 	if f.selection {
 		input.Range = f.scope
 	}
 	a.background(p, kernelCallTimeout, func(context.Context) func(*App) {
 		defer cancel()
-		result, err := kernel.FindEditorText(ctx, before.Bytes(), input)
+		var result core.EditorFindResult
+		var err error
+		if large {
+			if chunkKernel, ok := kernel.(editorFindChunkKernel); ok {
+				result, err = chunkKernel.FindEditorTextChunks(ctx, editorFindSource{before}, input)
+			} else {
+				err = &core.Error{Command: "editor.find", Code: core.CodeNotSupported, Details: "missing_document_reader"}
+			}
+		} else {
+			result, err = kernel.FindEditorText(ctx, before.Bytes(), input)
+		}
 		var prepared editorview.PreparedEdit
 		if err == nil && replacement != nil && len(result.Edits) > 0 {
 			edits := make([]editorview.TextEdit, len(result.Edits))
 			for i, e := range result.Edits {
 				edits[i] = editorview.TextEdit{Range: editorview.Range{Start: e.Start, End: e.End}, Text: e.Text}
 			}
-			prepared, err = editorview.PrepareEdits(before, baseline, edits)
+			if large {
+				prepared, err = editorview.PrepareSingleEdit(before, baseline, edits[0], wrapColumns)
+			} else {
+				prepared, err = editorview.PrepareEdits(before, baseline, edits)
+			}
 		}
 		return func(a *App) { a.applyEditorFind(p, d, before, gen, replacement != nil, result, prepared, err) }
 	})
@@ -254,6 +292,12 @@ func (a *App) stepEditorFind(d *document, by int) {
 	if len(f.matches) == 0 || f.pending {
 		return
 	}
+	if d.large && by != 0 {
+		match := f.matches[f.current]
+		f.after, f.backwards = &match, by < 0
+		a.runEditorFind(a.project, d, nil, nil)
+		return
+	}
 	f.current = (f.current + by + len(f.matches)) % len(f.matches)
 	match := f.matches[f.current]
 	d.view.SetSelection(match.Start, match.End)
@@ -284,6 +328,20 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 
 	ui.Column(c.Part("find" + strconv.Itoa(d.id))).FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
 		ui.Row(c).FillWidth().Items(ui.Center).Gap(5).Children(func() {
+			toggleLabel := i18n.Shared(a.language(), "desktop.editorFind.showReplace")
+			toggleIcon := icons.ChevronRight
+			if f.replace {
+				toggleLabel = i18n.Shared(a.language(), "desktop.editorFind.hideReplace")
+				toggleIcon = icons.ChevronDown
+			}
+			toggle, toggled := a.gitToolButton(c.Part("toggle-replace"), toggleLabel, toggleIcon, false, false)
+			f.controls = append(f.controls, toggle.N().ID)
+			if toggled {
+				c.After(func() {
+					a.performed("editor.find.toggleReplace", surfaceButton)
+					f.replace = !f.replace
+				})
+			}
 			queryID := ui.ID(c.Part("find-query"))
 			if f.focus {
 				c.Canvas().RequestFocus(queryID)
@@ -311,7 +369,15 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 			if len(f.matches) > 0 {
 				current = f.current + 1
 			}
-			ui.Text(c, i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
+			if d.large {
+				label := i18n.Shared(a.language(), "desktop.editorFind.largeNavigation")
+				if !f.pending && len(f.matches) == 0 && f.query.Text() != "" && f.failure == "" {
+					label = i18n.Shared(a.language(), "desktop.editorFind.noMatches")
+				}
+				ui.Text(c, label).FontSize(12).Color(a.colors.Subtle)
+			} else {
+				ui.Text(c, i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
+			}
 			prev, prevClicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0)
 			f.controls = append(f.controls, prev.N().ID)
 			if prevClicked {
@@ -362,7 +428,7 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 						a.runEditorFind(p, d, &r, &at)
 					})
 				}
-				replaceAll := ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated)
+				replaceAll := ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated || d.large)
 				f.controls = append(f.controls, replaceAll.N().ID)
 				if replaceAll.Clicked() {
 					c.After(func() {
@@ -372,6 +438,9 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 					})
 				}
 			})
+			if d.large {
+				ui.Wrap(c, i18n.Shared(a.language(), "desktop.editorFind.largeReplaceAllDisabled")).FontSize(12).Color(a.colors.Subtle)
+			}
 		}
 		if f.failure != "" {
 			ui.Wrap(c, editorFindFailure(a.language(), f.failure)).FontSize(12).Color(a.colors.Deleted)
