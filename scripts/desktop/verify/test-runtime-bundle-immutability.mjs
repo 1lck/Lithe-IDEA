@@ -26,6 +26,7 @@ const installedPackageWorkflows = [
     "TestAgentLibraryLeavesInstalledPackageUnchanged",
     "TestAgentUsageDataLeavesInstalledPackageUnchanged",
   ],
+  ["desktop/internal/workbench/git_patch_test.go", "TestGitPatchNativePickersPreserveBytesAndFilters"],
 ];
 
 function workflowFile(names, body = "\tif !installedpackagetest.Run(t) {\n\t\treturn\n\t}\n") {

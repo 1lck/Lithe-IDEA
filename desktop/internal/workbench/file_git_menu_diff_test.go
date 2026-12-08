@@ -407,10 +407,11 @@ func checkFileMenuDiffReturnsToOwnDocument(t *testing.T, h *harness, alias bool,
 
 	h.app.selectDiff(p, d.id)
 	h.redraw()
-	h.settle()
-	if d.change.Path != "f.txt" || d.after == nil || d.after.view.ReadOnly() || d.after.view.TextSnapshot().String() != reopenedText {
-		t.Fatal("the existing Diff did not show the reopened editor's unsaved contents")
-	}
+	// The kept Diff reloads its working-copy side in the background; on a slow runner one settle
+	// can end before that, so wait for this result itself.
+	h.await("the existing Diff showing the reopened editor's unsaved contents", func() bool {
+		return !d.loading && d.change.Path == "f.txt" && d.after != nil && !d.after.view.ReadOnly() && d.after.view.TextSnapshot().String() == reopenedText
+	})
 	h.click(center(h.hit(d.after.hit)))
 	d.after.view.GoToLine(1)
 	h.typeText("from kept Diff\n")

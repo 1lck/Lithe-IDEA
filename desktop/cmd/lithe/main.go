@@ -56,7 +56,7 @@ func main() {
 		fail(err)
 	}
 	if launch.Detach {
-		if err := launchGUI(path, launch.NewWindow); err != nil {
+		if err := launchGUI(path, launch.Link, launch.NewWindow); err != nil {
 			fail(err)
 		}
 		return
@@ -83,7 +83,7 @@ func main() {
 		inbox := workbench.NewLaunchInbox()
 		var primary bool
 		claim, primary, claimErr = singleinstance.SingleInstance(
-			cli.InstanceID(preferences.Dir(), build), cli.HandOffArgs(path), inbox.Receive)
+			cli.InstanceID(preferences.Dir(), build), cli.HandOffArgs(path, launch.Link), inbox.Receive)
 		if claimErr == nil && !primary {
 			return
 		}
@@ -105,6 +105,7 @@ func main() {
 	} else {
 		options.OpenPath = path
 	}
+	options.Link = launch.Link
 	options.Launches = launches
 	options.NewWindow = launch.NewWindow
 	// A log that cannot be opened leaves the client without its log window instead of
@@ -148,9 +149,9 @@ func main() {
 }
 
 // The shell launcher exits after starting the GUI, without a shell subprocess or
-// inherited terminal streams. The child receives an absolute path and no --cli; it
-// keeps --new-window, and without it hands its launch to a copy already running.
-func launchGUI(path string, newWindow bool) error {
+// inherited terminal streams. The child receives an absolute path or the link and no --cli;
+// it keeps --new-window, and without it hands its launch to a copy already running.
+func launchGUI(path string, link *core.CLILink, newWindow bool) error {
 	executable, err := installedpackage.Executable()
 	if err != nil {
 		return err
@@ -159,9 +160,7 @@ func launchGUI(path string, newWindow bool) error {
 	if newWindow {
 		args = append(args, "--new-window")
 	}
-	if path != "" {
-		args = append(args, "--", path)
-	}
+	args = append(args, cli.HandOffArgs(path, link)...)
 	cmd := exec.Command(executable, args...)
 	detachGUI(cmd)
 	if err := cmd.Start(); err != nil {
