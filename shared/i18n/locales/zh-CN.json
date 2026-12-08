@@ -11090,6 +11090,7 @@
     "desktop.history.filterDeletedCount": "仅已删除 ({count})",
     "desktop.history.deletedBadge": "已删除",
     "desktop.history.filesCount": "{count} 个文件",
+    "desktop.history.filesCountOne": "{count} 个文件",
     "desktop.history.eventsHeading": "变更记录",
     "desktop.history.filesHeading": "受影响文件",
     "desktop.history.truncated": "仅显示最近的变更记录。",

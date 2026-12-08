@@ -11090,6 +11090,7 @@
     "desktop.history.filterDeletedCount": "Deleted ({count})",
     "desktop.history.deletedBadge": "Deleted",
     "desktop.history.filesCount": "{count} files",
+    "desktop.history.filesCountOne": "{count} file",
     "desktop.history.eventsHeading": "Changes",
     "desktop.history.filesHeading": "Files",
     "desktop.history.truncated": "Showing the most recent changes only.",
