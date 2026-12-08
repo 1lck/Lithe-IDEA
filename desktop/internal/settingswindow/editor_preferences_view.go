@@ -46,7 +46,10 @@ func (w *window) editorPresentationCard(c ui.C) {
 			}
 			w.infoButton(c.Part("inlay-hints-info"), i18n.Shared(lang, "desktop.editorPrefs.inlayHintsHelp"))
 		})
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(20).Children(func() {
+		// Keep both switches side by side while the card has room and wrap the second onto its
+		// own row at narrow widths (such as English at windowMinWidth) without adding extra
+		// vertical spacing beyond the card's normal switch rhythm.
+		ui.Flow(c).FillWidth().Items(ui.Center).Gap(20).LineGap(0).Children(func() {
 			ui.Row(c.Part("render-doc-comments-row")).Items(ui.Center).Gap(6).Children(func() {
 				if ui.Switch(c.Part("render-doc-comments"), &current.RenderDocComments, i18n.Shared(lang, "desktop.editorPrefs.renderDocComments")).Changed() {
 					w.setEditorPresentation(current)
