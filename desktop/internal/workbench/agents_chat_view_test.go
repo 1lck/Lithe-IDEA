@@ -238,7 +238,8 @@ func TestAgentEffortSliderPicksTheValueLetGoOf(t *testing.T) {
 	h, kernel := showAgentConversationWith(t, conversation)
 	h.clickNamed("Model A · Medium")
 	h.settle()
-	if !conversation.settingsOpen || !h.shows("Reasoning effort") {
+	_, sliderShown := h.findPageHit("Reasoning effort")
+	if !conversation.settingsOpen || !sliderShown {
 		t.Fatal("clicking the settings chip did not show the effort slider")
 	}
 	if conversation.effort.Value != 1 {
@@ -664,29 +665,29 @@ func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
 	conversation := sampleAgentConversation()
 	fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
 	h, _ := showAgentConversationWith(t, conversation)
-	if got := agentSettingsLabel(conversation); got != "Model A · Ask" {
+	if got := agentSettingsLabel(conversation); got != "Model A · Medium" {
 		t.Fatalf("pill = %q, want the model and the mode", got)
 	}
-	if _, ok := h.findPageHit("Model A · Ask"); !ok {
+	if _, ok := h.findPageHit("Model A · Medium"); !ok {
 		t.Fatal("the tool window does not show the settings pill")
 	}
 
 	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.openInEditor"))
 	h.settle()
 	// Beside the project tree and the tool window the editor area of a 1280 window is under 540.
-	if _, ok := h.findPageHit("Model A · Ask"); !ok {
+	if _, ok := h.findPageHit("Model A · Medium"); !ok {
 		t.Fatal("a narrow editor tab does not keep the one settings pill")
 	}
 	if err := h.driver.Resize(1600, 900); err != nil {
 		t.Fatal(err)
 	}
 	h.settle()
-	for _, pill := range []string{"Model A", "Medium", "Ask"} {
+	for _, pill := range []string{"Model A", "Medium", "Mode"} {
 		if _, ok := h.findPageHit(pill); !ok {
 			t.Fatalf("the editor tab shows no %q pill", pill)
 		}
 	}
-	h.clickNamed("Ask")
+	h.clickNamed("Mode")
 	h.settle()
 	if !conversation.settingsOpen || conversation.settingsFrom != "mode" || conversation.settingsPage != "mode" {
 		t.Fatalf("the mode pill opened from %q page %q, want the page of the modes", conversation.settingsFrom, conversation.settingsPage)

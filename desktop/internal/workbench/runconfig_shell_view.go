@@ -148,7 +148,7 @@ func (a *App) drawRunConfigShellPicker(c ui.C, p *project, f *runConfigForm, fie
 		box := ui.TextField(c.Part("custom"), text, named, runConfigFieldPlaceholder(language, field)).FillWidth().MinWidth(0).Disabled(!ready).
 			Action(icons.FolderOpen, i18n.Shared(language, "desktop.runConfig.browse"))
 		if box.Changed() {
-			c.After(func() { a.runConfigFormEdited(p, f) })
+			a.markRunConfigFormEdited(c, p, f)
 		}
 		if box.ActionClicked() {
 			c.After(func() { a.browseRunConfigField(p, f, field, label) })

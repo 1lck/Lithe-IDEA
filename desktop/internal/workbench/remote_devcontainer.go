@@ -429,7 +429,10 @@ func (a *App) remoteDevcontainerView(c ui.C, language i18n.Language, d *remoteDe
 					field := ui.TextField(c.Part("folder-field"), &d.folder, label, i18n.Shared(language, "desktop.remote.devcontainer.folderPlaceholder")).
 						Mono().FillWidth().Disabled(d.busy()).Action(icons.FolderOpen, i18n.Shared(language, "desktop.remote.devcontainer.choose"))
 					if field.Changed() {
-						c.After(d.forget)
+						d.forget()
+						if canvas := c.Canvas(); canvas != nil {
+							canvas.RequestFrame()
+						}
 					}
 					if field.Submitted() {
 						c.After(func() {

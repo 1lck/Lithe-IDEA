@@ -211,10 +211,11 @@ func (w *window) hoursRow(c ui.C) {
 	})
 	if ctl.hours.Changed() {
 		if hours := int(ctl.hoursValue); hours != u.hours {
-			c.After(func() {
-				ctl.seenHours = 0
-				w.model.setHours(hours)
-			})
+			ctl.seenHours = 0
+			w.model.setHours(hours)
+			if canvas := c.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 	}
 }

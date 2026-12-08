@@ -27,6 +27,7 @@ type pluginOutput struct {
 	view     textview.View
 	// scrollToEnd keeps the console at its last line while lines arrive, as a run's console does.
 	scrollToEnd bool
+	find        outputFind
 }
 
 // clear empties the channel's console, dropping the line still being written too.
@@ -34,6 +35,7 @@ func (o *pluginOutput) clear() {
 	o.buffer.clear()
 	o.buffer.open, o.buffer.openCells = styledLine{}, 0
 	o.view = textview.View{}
+	o.find.invalidate()
 }
 
 // Only the window thread owns these presentation resources. The service owns
@@ -55,6 +57,11 @@ type pluginWorkflowUI struct {
 // removeOutput forgets the output channel id. With the last channel gone, the Run window's
 // Output tab goes too, so the next channel does not take the body back from an execution.
 func (w *pluginWorkflowUI) removeOutput(id string) {
+	for _, item := range w.outputs {
+		if item.id == id {
+			item.find.dispose()
+		}
+	}
 	w.outputs = slices.DeleteFunc(w.outputs, func(item *pluginOutput) bool { return item.id == id })
 	if w.selected == id {
 		w.selected = ""
@@ -592,6 +599,10 @@ func (a *App) pluginOutputView(c ui.C, p *project) {
 	})
 	list.FillHeight().MinWidth(runTreeMinWidth).Shrink(1)
 	console.Fill().MinWidth(runConsoleMinWidth)
+	if a.elementShortcut(console, "editor.find") {
+		focused := c.Canvas().Focused()
+		c.After(func() { a.openOutputFind(&output.find, &output.view, focused, surfaceShortcut) })
+	}
 }
 
 // pluginOutputRow declares a channel's row in the Output tab's list, drawn as a row of the
@@ -624,19 +635,37 @@ func (a *App) pluginOutputRow(c ui.C, state *pluginWorkflowUI, output *pluginOut
 // pluginOutputConsole declares a channel's console with the actions a run's console has on its
 // right: soft-wrap, scroll to the end and clear.
 func (a *App) pluginOutputConsole(c ui.C, p *project, output *pluginOutput) {
+	if output.find.refocus {
+		if !output.find.returnFocus.IsZero() {
+			c.Canvas().RequestFocus(output.find.returnFocus)
+		}
+		output.find.refocus = false
+	}
 	scope := "plugin:" + output.id
 	menu := &outputMenu{
-		key:        scope,
-		all:        output.buffer.all,
+		key: scope,
+		all: output.buffer.all,
+		find: func() {
+			a.openOutputFind(&output.find, &output.view, c.Canvas().Focused(), surfaceContextMenu)
+		},
 		clear:      output.clear,
 		wrap:       a.runWrap,
 		toggleWrap: a.toggleRunWrapFromMenu,
 	}
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
-		a.outputListWithScroll(c.Part("lines"), p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, menu).Grow(1)
+		if output.find.open {
+			a.outputFindBar(c.Part("find"), p, &output.find, &output.buffer, &output.view)
+		}
+		a.outputListWithScroll(c.Part("lines"), p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, &output.find, menu).Grow(1)
 	})
 	ui.Divider(c)
-	a.runConsoleActions(c, output.buffer.empty(), func() {
+	a.runConsoleActions(c, output.buffer.empty(), output.find.open, func() {
+		if output.find.open {
+			a.closeOutputFind(&output.find, surfaceButton)
+			return
+		}
+		a.openOutputFind(&output.find, &output.view, c.Canvas().Focused(), surfaceButton)
+	}, func() {
 		output.view.ScrollToEnd()
 		output.scrollToEnd = true
 	}, output.clear)

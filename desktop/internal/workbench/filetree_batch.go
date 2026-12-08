@@ -160,14 +160,12 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 	}
 	if menu.Item(i18n.Shared(lang, "desktop.files.cut")).Icon(a.actionIcon(actionicons.Cut)).Clicked() {
 		c.After(func() {
-			p.tree.clip = treeClipboard{paths: paths, cut: true}
-			a.performed("workspace.file.cutBatch", surfaceContextMenu)
+			a.treeClipboardWrite(p, paths, true, surfaceContextMenu)
 		})
 	}
 	if menu.Item(i18n.Shared(lang, "desktop.files.copy")).Icon(a.actionIcon(actionicons.Copy)).Clicked() {
 		c.After(func() {
-			p.tree.clip = treeClipboard{paths: paths}
-			a.performed("workspace.file.copyBatch", surfaceContextMenu)
+			a.treeClipboardWrite(p, paths, false, surfaceContextMenu)
 		})
 	}
 	menu.Sub(i18n.Shared(lang, "native.copyPathReference"), func(sub *ui.MenuItems) {

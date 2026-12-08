@@ -611,6 +611,9 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 		if a.closeEditorFindOnEscape(event.Target) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if a.closeOutputFindOnEscape(event.Target) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 	}
 	// Only the focused Build options viewport owns scrolling keys. Its fields keep their own navigation.
 	if p := a.project; p != nil && p.build.options.open && !event.Target.IsZero() && event.Target == p.build.options.scrollID && event.Modifiers == 0 {

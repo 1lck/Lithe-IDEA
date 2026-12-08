@@ -317,6 +317,10 @@ func (a *App) runPanes(c ui.C, p *project, tab runTab, run *runEntry) {
 	})
 	tree.FillHeight().MinWidth(runTreeMinWidth).Shrink(1)
 	console.Fill().MinWidth(runConsoleMinWidth)
+	if a.elementShortcut(console, "editor.find") {
+		focused := c.Canvas().Focused()
+		c.After(func() { a.openOutputFind(&run.find, &run.console, focused, surfaceShortcut) })
+	}
 }
 
 // runTree declares the scrollable execution tree of the active Run tab. When a plugin group tab
@@ -616,8 +620,21 @@ func (a *App) runStatusText(run *runEntry) string {
 // clear drops the lines the console holds, as trimming does, so a reader of the IDE API that
 // asks past them is told of the gap.
 func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
+	if run.find.refocus {
+		if !run.find.returnFocus.IsZero() {
+			c.Canvas().RequestFocus(run.find.returnFocus)
+		}
+		run.find.refocus = false
+	}
+	clearConsole := func() {
+		run.output.clear()
+		run.find.invalidate()
+	}
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
 		a.runPerformanceChart(c, run)
+		if run.find.open {
+			a.outputFindBar(c.Part("find"), p, &run.find, &run.output, &run.console)
+		}
 		if run.output.empty() {
 			ui.Row(c).FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).Children(func() {
 				ui.Text(c, a.text.Build.EmptyOutput).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
@@ -625,9 +642,12 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 			return
 		}
 		menu := &outputMenu{
-			key:        "runconsole/" + run.id,
-			all:        run.output.all,
-			clear:      run.output.clear,
+			key: "runconsole/" + run.id,
+			all: run.output.all,
+			find: func() {
+				a.openOutputFind(&run.find, &run.console, c.Canvas().Focused(), surfaceContextMenu)
+			},
+			clear:      clearConsole,
 			wrap:       a.runWrap,
 			toggleWrap: a.toggleRunWrapFromMenu,
 			extra: func(menu *ui.MenuItems) {
@@ -643,21 +663,30 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 				}
 			},
 		}
-		a.outputListWithScroll(c, p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, menu).Grow(1)
+		a.outputListWithScroll(c, p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, &run.find, menu).Grow(1)
 	})
 	ui.Divider(c)
-	a.runConsoleActions(c, run.output.empty(), func() {
+	a.runConsoleActions(c, run.output.empty(), run.find.open, func() {
+		if run.find.open {
+			a.closeOutputFind(&run.find, surfaceButton)
+			return
+		}
+		a.openOutputFind(&run.find, &run.console, c.Canvas().Focused(), surfaceButton)
+	}, func() {
 		run.console.ScrollToEnd()
 		run.scrollToEnd = true
-	}, run.output.clear)
+	}, clearConsole)
 }
 
 // runConsoleActions declares the column of a Run window console's actions on its right, which
-// an execution's console and a plugin's output channel share: soft-wrap, then scroll to the end
+// an execution's console and a plugin's output channel share: find, soft-wrap, scroll to the end
 // and clear, off while the console is empty.
-func (a *App) runConsoleActions(c ui.C, empty bool, scrollToEnd, clear func()) {
+func (a *App) runConsoleActions(c ui.C, empty, findOpen bool, toggleFind, scrollToEnd, clear func()) {
 	lang := a.language()
 	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
+		if toggleFind != nil && a.runToolToggle(c.Part("find"), i18n.Shared(lang, "desktop.editorFind.find"), icons.Search, findOpen) {
+			c.After(toggleFind)
+		}
 		if a.runToolToggle(c.Part("wrap"), i18n.Shared(lang, "git.console.wrap"), icons.WrapText, a.runWrap) {
 			c.After(a.toggleRunWrap)
 		}

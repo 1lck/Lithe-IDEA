@@ -41,7 +41,17 @@ Linux 的递归监听需要逐目录注册，暂时沿用按需目录监听，�
 
 若改名前正在核对磁盘内容的标签被淘汰，文档移除后要把未完成的检查按失败交还给每个等待者，且只通知一次。这样改名会在写盘前中止，关闭项目也不会等一个永远不会再收到的回执。
 
-这个约束只覆盖本地重命名和拖移，不代表剪切粘贴或远程移动也走同一入口。对不支持排他改名的卷，Core 契约允许降级为先检查再移动，因此不能把此修复当作所有文件系统都支持原子改名的保证。
+本地剪切粘贴也在保存相关文档后调用 Core 改名，持有项目写入名额直到文档路径和目录标记迁移完成；远程移动仍使用独立入口。对不支持排他改名的卷，Core 契约允许降级为先检查再移动，因此不能把此修复当作所有文件系统都支持原子改名的保证。
+
+### 系统文件剪贴板与树焦点（#2787）
+
+树单击预览文件时保留行焦点，Ctrl/Cmd+C、X、V 和 Delete 只注册在树元素上。Enter、双击和“打开选中文件”仍把焦点交给编辑器；不要在窗口全局拦截这些按键，否则编辑器和弹窗内的复制、删除也会误操作树文件。
+
+本地复制通过 Viva（桌面界面框架）的系统文件剪贴板接口发布绝对路径，粘贴按用户操作读取系统文件列表。远程文件的本地占位路径不能代表远程内容，因此仍保留远程工作区私有剪贴板。文件内容读取、复制、改名与重名后的重试都在后台；目录菜单每帧构造时不读取其他应用的剪贴板，避免外部剪贴板所有者阻塞窗口。
+
+本地剪切必须绑定操作系统的剪贴板写入序号。macOS 用 `NSPasteboard.changeCount`，Windows 用 `GetClipboardSequenceNumber`，只在用户操作时取值，不轮询。即使外部应用重新复制相同文件列表，也不能沿用之前的剪切所有权；缺少可靠写入序号的平台保留原有私有剪切。正确例子是剪切 `a.txt` 后复制一段文字，再粘贴时不移动 `a.txt`；不要只比较文件列表是否相同就决定移动。
+
+Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目标没有被占用。跨项目复制通过 Core 的独立来源根校验，桌面端只提交用户系统剪贴板授权的来源；插件工作区权限仍限定在上下文根。剪切成功后更新打开的文档、目录标记和构建关联根，再允许项目关闭。该约束不改变远程传输或建副本入口，剩余平台文件操作的共享化由 #2356 跟踪。
 
 ### 批量移动（设计要求，Viva 尚未实现）
 
@@ -59,9 +69,12 @@ Linux 的递归监听需要逐目录注册，暂时沿用按需目录监听，�
 
 独立选择减少误解，目录移动不需要枚举磁盘后代，懒加载避免为屏幕外每行启动图标任务。代价是需要维护原生输入适配器，真实拖动和大目录性能仍需实机验收。
 
-当前 Viva 只接入了目录单击选择、双击名称或点击箭头切换展开、方向键导航和选中项滚动到视口。多选、批量移动、右键菜单和实机交互验收仍待完成，不能用下文测试证明已迁移。
+当前 Viva 已具备独立选择、多选、右键菜单和本地系统文件剪贴板入口。批量拖移的设计要求与实现验收仍按对应功能矩阵记录；无头用例不能替代真实 macOS / Windows 的系统剪贴板和拖动验收。
 
 ## 验证
+
+- `scripts/desktop/desktop-go.sh test ./internal/core ./internal/workbench -run 'Test(ProjectTree|ProjectCloseWaitsForClipboard|ClipboardCopy|PlanWorkspacePaste)' -count=1`：覆盖共享复制 fixture、系统剪贴板菜单与快捷键、重名不覆盖、外部替换后旧剪切失效、编辑器/弹窗作用域和慢粘贴期间输入及关闭。
+- `scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual ./internal/workbench -run '^TestVisualProjectTreeClipboardAndDelete$' -count=1`：设置 `LITHE_VISUAL_OUTPUT_DIR` 后生成明暗主题、中英文的外部文件粘贴菜单和 Delete 确认截图；Windows 资源管理器双向互通仍需本机 Windows 验收。
 
 - `scripts/desktop/desktop-go.sh test ./internal/workbench -run '^TestProjectCloseWaitsForTreeMove$' -count=1`：分别暂停改名回执、历史迁移和目录标记写入，确认关闭不会提前完成；关闭后从存储检查标记、历史路径和快照内容。
 - `scripts/desktop/desktop-go.sh test ./internal/workbench -run '^Test(EvictingTabDuringRenameCheckAllowsProjectClose|ProjectCloseVerifiesMovedTabAfterRenameReceipt)$'`：检查源标签被淘汰时改名中止且项目仍能关闭，以及保留打开的标签时会话记录的是新路径。
@@ -75,4 +88,8 @@ Linux 的递归监听需要逐目录注册，暂时沿用按需目录监听，�
 
 - `desktop/internal/workbench/filetree.go`
 - `desktop/internal/workbench/filetree_test.go`
+- `desktop/internal/workbench/filetree_clipboard.go`
+- `desktop/internal/workbench/filetree_clipboard_test.go`
+- `desktop/internal/workbench/documents.go`
+- `desktop/internal/fileclipboard`
 - `desktop/internal/core/project_tree.go`

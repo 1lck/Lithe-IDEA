@@ -148,6 +148,8 @@ type Kernel interface {
 	CreateWorkspaceEntry(ctx context.Context, creation core.WorkspaceEntryCreation) (core.WorkspaceEntry, error)
 	RenameWorkspaceEntry(ctx context.Context, root, path, target string) (core.WorkspaceEntry, error)
 	CopyWorkspaceEntry(ctx context.Context, root, path, target string) (core.WorkspaceEntry, error)
+	CopyWorkspaceEntryFrom(ctx context.Context, root, sourceRoot, path, target string) (core.WorkspaceEntry, error)
+	PlanWorkspacePaste(ctx context.Context, items []core.WorkspaceCopyItem, existing []string, caseInsensitive bool) ([]string, error)
 	ResolveWorkspaceEntry(ctx context.Context, root, path string) (core.WorkspaceEntry, error)
 	SetDebugBreakpoints(ctx context.Context, sessionID, sourcePath string, breakpoints []core.DebugSourceBreakpoint) (core.DebugUpdate, error)
 	ExecuteDebug(ctx context.Context, sessionID, operationID, command string, threadID *int64, granularity string) (core.DebugUpdate, error)
@@ -1031,6 +1033,8 @@ type App struct {
 	navigation navigationView
 	// delays are how long the log waits before it acts on a selection or a filter.
 	delays logDelays
+	// worktreePace is how reads of working-tree changes are paced (git_observation.go).
+	worktreePace worktreePace
 	// term is what the frame being painted declared for the terminals, and the gesture that
 	// drags a terminal's tab (see terminal.go and tabdrag.go).
 	term terminalUI
@@ -1113,6 +1117,7 @@ func New(options Options) *App {
 		logView:              newLogView(),
 		commitView:           newCommitView(),
 		delays:               defaultLogDelays,
+		worktreePace:         defaultWorktreePace,
 		aiKernel:             options.AIKernel,
 		agentKernel:          options.AgentKernel,
 		listShells:           localshell.InstalledShells,
@@ -2081,6 +2086,9 @@ func (a *App) disposeProject(p *project) {
 	a.stopTestsForProject(p)
 	a.stopDebugForProject(p)
 	a.stopRunsForProject(p)
+	for _, output := range p.workflow.outputs {
+		output.find.dispose()
+	}
 	// Build providers and prepared applications belong to the workspace and
 	// are stopped before the project state is dropped.
 	a.stopBuild(p)

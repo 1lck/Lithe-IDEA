@@ -81,6 +81,7 @@ type runEntry struct {
 	// the newest line on the next paint when horizontal scrolling owns the outer scroll area.
 	console     textview.View
 	scrollToEnd bool
+	find        outputFind
 	// snapshots counts the output snapshots taken of this run, so each tab has its own URI.
 	snapshots int
 	// samples are the process tree's CPU and memory, oldest first, bounded; stopSampling ends the sampler.
@@ -304,6 +305,7 @@ func (a *App) addRunSession(p *project, entry *runEntry) {
 			if entry.groupID == "" && candidate.groupID != "" {
 				entry.groupID, entry.groupLabel = candidate.groupID, candidate.groupLabel
 			}
+			candidate.find.dispose()
 			delete(p.panels.runExpanded, candidate.id)
 			b.runs[index], replaced = entry, true
 			break
@@ -320,6 +322,7 @@ func (a *App) addRunSession(p *project, entry *runEntry) {
 		if index < 0 {
 			break
 		}
+		b.runs[index].find.dispose()
 		delete(p.panels.runExpanded, b.runs[index].id)
 		b.runs = slices.Delete(b.runs, index, index+1)
 	}
@@ -336,6 +339,7 @@ func (p *project) closeRunSession(id string) {
 		return
 	}
 	closed := b.runs[index]
+	closed.find.dispose()
 	delete(p.panels.runExpanded, id)
 	b.runs = slices.Delete(b.runs, index, index+1)
 	if b.view == id {
@@ -572,6 +576,7 @@ func (p *project) closeRunTab(tab runTab) {
 	}
 	removing := make(map[string]bool, len(tab.entries))
 	for _, entry := range tab.entries {
+		entry.find.dispose()
 		removing[entry.id] = true
 		delete(p.panels.runExpanded, entry.id)
 	}
@@ -790,6 +795,7 @@ func (a *App) stopRunsForProject(p *project) {
 		return
 	}
 	for _, entry := range p.build.runs {
+		entry.find.dispose()
 		if entry.stopSampling != nil {
 			entry.stopSampling()
 			entry.stopSampling = nil

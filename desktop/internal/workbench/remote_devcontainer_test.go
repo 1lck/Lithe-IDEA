@@ -353,3 +353,23 @@ func TestRemoteDevcontainerFolderErrors(t *testing.T) {
 		t.Fatal("a folder without devcontainer.json does not say so, or may be built")
 	}
 }
+
+// Typing a new folder path clears the previously read devcontainer configuration state immediately.
+func TestRemoteDevcontainerTypingFolderForgetsPreviousRead(t *testing.T) {
+	folder := remoteDevcontainerFolder(t)
+	h, _, _ := remoteDevcontainerHarness(t, folder, false)
+	lang := h.app.language()
+	d := h.app.remote.devcontainer
+	if d.read == "" || len(d.configs) == 0 {
+		t.Fatalf("initial devcontainer state unexpected: read=%q configs=%d", d.read, len(d.configs))
+	}
+
+	h.clickFront(i18n.Shared(lang, "desktop.remote.devcontainer.folder"))
+	if err := h.driver.Type("/other"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if d.read != "" || len(d.configs) != 0 {
+		t.Fatalf("after typing folder: read=%q configs=%d; want forgotten", d.read, len(d.configs))
+	}
+}

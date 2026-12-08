@@ -290,7 +290,7 @@ type remoteMovedPath struct {
 
 // remoteTreePaste moves (when cut) or copies the tree clipboard items into n's folder on the
 // remote host.
-func (a *App) remoteTreePaste(p *project, n *treeNode) {
+func (a *App) remoteTreePaste(p *project, n *treeNode, surface actionSurface) {
 	r := a.remoteDocuments(p)
 	if r == nil {
 		return
@@ -364,7 +364,7 @@ func (a *App) remoteTreePaste(p *project, n *treeNode) {
 				for _, m := range moved {
 					a.moveOpenDocuments(p, m.oldFull, m.newFull)
 				}
-				a.performed("workspace.file.paste", surfaceContextMenu)
+				a.performed("workspace.file.paste", surface)
 				if failed != nil {
 					a.operationFailed("project_tree_paste", remoteLogError(failed))
 					a.notifyError(i18n.SharedFormat(a.language(), "desktop.files.pasteFailed", map[string]string{"reason": a.remoteFileReason(failed)}))

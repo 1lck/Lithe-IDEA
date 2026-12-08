@@ -27,7 +27,7 @@ type agentCore struct {
 	args     []json.RawMessage
 }
 
-func (f *agentCore) Execute(_ context.Context, command string, args, result any) error {
+func (f *agentCore) Execute(ctx context.Context, command string, args, result any) error {
 	encoded, err := json.Marshal(args)
 	if err != nil {
 		return err
@@ -42,6 +42,9 @@ func (f *agentCore) Execute(_ context.Context, command string, args, result any)
 	}
 	if result == nil {
 		return nil
+	}
+	if answer == "" && (command == "agents.composerAnalyze" || command == "agents.composerReconcile") {
+		return core.NewClient().Execute(ctx, command, args, result)
 	}
 	if answer == "" {
 		answer = "{}"
