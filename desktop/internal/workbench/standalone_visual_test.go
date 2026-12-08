@@ -200,3 +200,56 @@ func TestVisualStandaloneHTMLAndSVG(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualStandaloneFromWelcomeSystemDocument captures opening a Markdown file via
+// openSystemDocument from the Welcome screen across light/dark themes and en-US/zh-Hans (#2779).
+func TestVisualStandaloneFromWelcomeSystemDocument(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "# Test\n\nOpened from Finder while Welcome screen was shown.\n"
+	for _, theme := range []string{"dark", "light"} {
+		for _, language := range []string{"en-US", "zh-Hans"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				root := resolvedPath(t, t.TempDir())
+				path := filepath.Join(root, "notes.md")
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				prefs := store.At(t.TempDir())
+				if err := prefs.Save(settingsFile, map[string]string{"theme": theme}); err != nil {
+					t.Fatal(err)
+				}
+				options := DesktopOptions(core.NewClient(), prefs, "test")
+				options.Languages = []string{language}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, options, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1000, 640
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				t.Cleanup(func() { h.disposeTabs() })
+				h.app.openSystemDocument(path)
+				h.await("standalone Markdown from welcome", func() bool {
+					s := h.app.sessions
+					return s.active != h.app && s.active.project != nil && s.active.project.docs.byPath(path) != nil
+				})
+				h.settleTabs()
+				if got := h.app.sessions.stripHeight(); got != 0 {
+					t.Fatalf("stripHeight() = %v, want 0", got)
+				}
+				if err := session.Screenshot(filepath.Join(out, "single-file-from-welcome-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
