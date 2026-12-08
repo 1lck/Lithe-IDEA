@@ -580,6 +580,7 @@ type SettingsMessages struct {
 	Plugins            string
 	VersionControl     string
 	Git                string
+	GitHub             string
 	Build              string
 	Toolchains         string
 	Debuggers          string

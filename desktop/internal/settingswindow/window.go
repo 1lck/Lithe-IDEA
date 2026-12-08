@@ -81,6 +81,9 @@ type window struct {
 	searchDraft              searchPreferencesDraft
 	gitExecutable            gitExecutableDraft
 	gitIdentity              gitIdentityDraft
+	gitExecution             gitExecutionDraft
+	gitHubCopyError          string
+	gitHubCopyCode           string
 	fileTypeDraft            fileTypeMappingsDraft
 	dirMarksDraft            directoryMarksDraft
 	editorDelay              ui.Field
@@ -583,6 +586,7 @@ func (w *window) collect() {
 	w.takeSearchPreferences()
 	w.takeGitExecutable()
 	w.takeGitIdentity()
+	w.takeGitExecution()
 	w.takeFileTypeMappings()
 	w.takeDirectoryMarks()
 	w.commands.take()
@@ -630,6 +634,9 @@ func (w *window) declareWork(c ui.C) {
 		ui.Effect(c, d.effect, d.work)
 	}
 	if d := &w.gitIdentity; d.effect != nil && d.work != nil {
+		ui.Effect(c, d.effect, d.work)
+	}
+	if d := &w.gitExecution; d.effect != nil && d.work != nil {
 		ui.Effect(c, d.effect, d.work)
 	}
 	if d := &w.fileTypeDraft; d.effect != nil && d.work != nil {

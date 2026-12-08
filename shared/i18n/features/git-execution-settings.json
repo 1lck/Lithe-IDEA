@@ -1,0 +1,579 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.github.pageTitle",
+      "description": "Git execution and GitHub settings: pageTitle",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.settingsKeywords",
+      "description": "Git execution and GitHub settings: settingsKeywords",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.connectedBadge",
+      "description": "Git execution and GitHub settings: connectedBadge",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.copyCode",
+      "description": "Git execution and GitHub settings: copyCode",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.disconnected",
+      "description": "Git execution and GitHub settings: disconnected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.copyCodeFailed",
+      "description": "Git execution and GitHub settings: copyCodeFailed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.execution.title",
+      "description": "Git execution and GitHub settings: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.help",
+      "description": "Git execution and GitHub settings: help",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.keywords",
+      "description": "Git execution and GitHub settings: keywords",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.scopeHelp",
+      "description": "Git execution and GitHub settings: scopeHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.failed",
+      "description": "Git execution and GitHub settings: failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.execution.fetchFailed",
+      "description": "Git execution and GitHub settings: fetchFailed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.git.execution.effectiveSource",
+      "description": "Git execution and GitHub settings: effectiveSource",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string",
+        "source": "string"
+      }
+    },
+    {
+      "id": "desktop.git.execution.noOverride",
+      "description": "Git execution and GitHub settings: noOverride",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.git.execution.removeOverride",
+      "description": "Git execution and GitHub settings: removeOverride",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.unavailable",
+      "description": "Git execution and GitHub settings: unavailable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.applicationDefault",
+      "description": "Git execution and GitHub settings: applicationDefault",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.gitDefault",
+      "description": "Git execution and GitHub settings: gitDefault",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.emptyValue",
+      "description": "Git execution and GitHub settings: emptyValue",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.enabled",
+      "description": "Git execution and GitHub settings: enabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.disabled",
+      "description": "Git execution and GitHub settings: disabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.followGit",
+      "description": "Git execution and GitHub settings: followGit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.followGitValue",
+      "description": "Git execution and GitHub settings: followGitValue",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.git.execution.fastForwardOnly",
+      "description": "Git execution and GitHub settings: fastForwardOnly",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullRebaseTrue",
+      "description": "Git execution and GitHub settings: pullRebaseTrue",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullRebaseFalse",
+      "description": "Git execution and GitHub settings: pullRebaseFalse",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullFFTrue",
+      "description": "Git execution and GitHub settings: pullFFTrue",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullFFFalse",
+      "description": "Git execution and GitHub settings: pullFFFalse",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.rebaseMerges",
+      "description": "Git execution and GitHub settings: rebaseMerges",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pushSimple",
+      "description": "Git execution and GitHub settings: pushSimple",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pushCurrent",
+      "description": "Git execution and GitHub settings: pushCurrent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pushUpstream",
+      "description": "Git execution and GitHub settings: pushUpstream",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pushMatching",
+      "description": "Git execution and GitHub settings: pushMatching",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pushNothing",
+      "description": "Git execution and GitHub settings: pushNothing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.submodulesOnDemand",
+      "description": "Git execution and GitHub settings: submodulesOnDemand",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.tagsReachable",
+      "description": "Git execution and GitHub settings: tagsReachable",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.tagsAll",
+      "description": "Git execution and GitHub settings: tagsAll",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.tagsNone",
+      "description": "Git execution and GitHub settings: tagsNone",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.tagsPrune",
+      "description": "Git execution and GitHub settings: tagsPrune",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.tagsRemoteDependent",
+      "description": "Git execution and GitHub settings: tagsRemoteDependent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.tagsCustom",
+      "description": "Git execution and GitHub settings: tagsCustom",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.fetchPrune",
+      "description": "Git execution and GitHub settings: fetchPrune",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.fetchPruneHelp",
+      "description": "Git execution and GitHub settings: fetchPruneHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.fetchPruneTags",
+      "description": "Git execution and GitHub settings: fetchPruneTags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.fetchPruneTagsHelp",
+      "description": "Git execution and GitHub settings: fetchPruneTagsHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.fetchSubmodules",
+      "description": "Git execution and GitHub settings: fetchSubmodules",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.fetchSubmodulesHelp",
+      "description": "Git execution and GitHub settings: fetchSubmodulesHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullRebase",
+      "description": "Git execution and GitHub settings: pullRebase",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullRebaseHelp",
+      "description": "Git execution and GitHub settings: pullRebaseHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullFF",
+      "description": "Git execution and GitHub settings: pullFF",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pullFFHelp",
+      "description": "Git execution and GitHub settings: pullFFHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pushDefault",
+      "description": "Git execution and GitHub settings: pushDefault",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.pushDefaultHelp",
+      "description": "Git execution and GitHub settings: pushDefaultHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.credentialPath",
+      "description": "Git execution and GitHub settings: credentialPath",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.credentialPathHelp",
+      "description": "Git execution and GitHub settings: credentialPathHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.lithePrune",
+      "description": "Git execution and GitHub settings: lithePrune",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.lithePruneHelp",
+      "description": "Git execution and GitHub settings: lithePruneHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.litheSubmodules",
+      "description": "Git execution and GitHub settings: litheSubmodules",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.litheSubmodulesHelp",
+      "description": "Git execution and GitHub settings: litheSubmodulesHelp",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.litheTags",
+      "description": "Git execution and GitHub settings: litheTags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.execution.litheTagsHelp",
+      "description": "Git execution and GitHub settings: litheTagsHelp",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.github.pageTitle": "GitHub",
+      "desktop.github.settingsKeywords": "github account sign in login device code authentication",
+      "desktop.github.connectedBadge": "Connected",
+      "desktop.github.copyCode": "Copy Code",
+      "desktop.github.disconnected": "No GitHub account connected.",
+      "desktop.github.copyCodeFailed": "Could not copy the verification code: {reason}",
+      "desktop.git.execution.title": "Execution Policy",
+      "desktop.git.execution.help": "Read Git’s effective configuration and edit only the selected local or global source. Changes stay in the draft until you save or reset a row. Reset removes all occurrences of that key from the selected source; Git then resolves the remaining configuration. Lithe fetch preferences apply only to this repository and may override Git fetch behavior.",
+      "desktop.git.execution.keywords": "execution policy fetch prune tags submodules pull rebase fast forward push credential configuration",
+      "desktop.git.execution.scopeHelp": "Repository writes only to this repository’s Git config. Global writes to the Git config used by all your repositories. The target file is shown below; opening this page never writes a file.",
+      "desktop.git.execution.failed": "Could not read or save the execution policy: {reason}",
+      "desktop.git.execution.fetchFailed": "Fetch behavior could not be resolved. Correct or reset the configuration: {reason}",
+      "desktop.git.execution.effectiveSource": "{value} · {source}",
+      "desktop.git.execution.noOverride": "Inherited ({value})",
+      "desktop.git.execution.removeOverride": "Remove override (resolve after saving)",
+      "desktop.git.execution.unavailable": "Unavailable (could not resolve)",
+      "desktop.git.execution.applicationDefault": "Lithe default",
+      "desktop.git.execution.gitDefault": "Git default (not explicitly configured)",
+      "desktop.git.execution.emptyValue": "Empty value (configured in Git)",
+      "desktop.git.execution.enabled": "Enabled",
+      "desktop.git.execution.disabled": "Disabled",
+      "desktop.git.execution.followGit": "Follow Git (resolved at fetch time)",
+      "desktop.git.execution.followGitValue": "Follow Git ({value})",
+      "desktop.git.execution.fastForwardOnly": "Fast-forward only",
+      "desktop.git.execution.pullRebaseTrue": "Rebase",
+      "desktop.git.execution.pullRebaseFalse": "Merge",
+      "desktop.git.execution.pullFFTrue": "Allow fast-forward",
+      "desktop.git.execution.pullFFFalse": "Always create a merge commit",
+      "desktop.git.execution.rebaseMerges": "Rebase, preserving merges",
+      "desktop.git.execution.pushSimple": "Simple (matching tracked branch)",
+      "desktop.git.execution.pushCurrent": "Current branch",
+      "desktop.git.execution.pushUpstream": "Tracked upstream branch",
+      "desktop.git.execution.pushMatching": "All matching branches",
+      "desktop.git.execution.pushNothing": "Require an explicit refspec",
+      "desktop.git.execution.submodulesOnDemand": "On demand",
+      "desktop.git.execution.tagsReachable": "Reachable tags",
+      "desktop.git.execution.tagsAll": "All tags",
+      "desktop.git.execution.tagsNone": "No tags",
+      "desktop.git.execution.tagsPrune": "All tags, prune deleted tags",
+      "desktop.git.execution.tagsRemoteDependent": "Depends on the remote",
+      "desktop.git.execution.tagsCustom": "Custom tag refspec",
+      "desktop.git.execution.fetchPrune": "Git: Prune remote branches",
+      "desktop.git.execution.fetchPruneHelp": "fetch.prune removes remote-tracking branches that no longer exist on the remote during fetch. Lithe’s repository fetch preference can override this value.",
+      "desktop.git.execution.fetchPruneTags": "Git: Prune tags",
+      "desktop.git.execution.fetchPruneTagsHelp": "fetch.pruneTags adds the tag refspec when pruning is enabled. This can delete local tags absent from the remote, including tags you created locally.",
+      "desktop.git.execution.fetchSubmodules": "Git: Fetch submodules",
+      "desktop.git.execution.fetchSubmodulesHelp": "fetch.recurseSubmodules: Enabled fetches populated submodules, Disabled skips them, and On demand fetches submodule commits needed by newly fetched commits. Lithe can override this per fetch.",
+      "desktop.git.execution.pullRebase": "Git: Pull integration",
+      "desktop.git.execution.pullRebaseHelp": "pull.rebase chooses merge or rebase when pulling. Rebase preserving merges recreates merge commits. Lithe’s explicit pull choice can override this configuration.",
+      "desktop.git.execution.pullFF": "Git: Pull fast-forward policy",
+      "desktop.git.execution.pullFFHelp": "pull.ff: Allow fast-forward avoids a merge commit when possible; Always create a merge commit forces one for merges; Fast-forward only refuses diverged history. An explicit Lithe pull choice can override it.",
+      "desktop.git.execution.pushDefault": "Git: Default push target",
+      "desktop.git.execution.pushDefaultHelp": "push.default applies when no refspec is supplied. Simple requires a same-name tracked branch; Current pushes the current branch by name; Upstream uses its tracked branch; Matching pushes every same-name branch; Nothing requires an explicit target. Matching may update several branches.",
+      "desktop.git.execution.credentialPath": "Git: Include path in HTTP credentials",
+      "desktop.git.execution.credentialPathHelp": "credential.useHttpPath distinguishes credentials by repository URL path as well as host. Enable it to use separate credentials for repositories on the same host. No credentials are displayed here.",
+      "desktop.git.execution.lithePrune": "Lithe: Prune remote branches",
+      "desktop.git.execution.lithePruneHelp": "lithe.fetch.prune is this repository’s default for Lithe Fetch and overrides Git’s prune setting for that action. Lithe prunes by default when no repository preference is saved. Reset restores that application default.",
+      "desktop.git.execution.litheSubmodules": "Lithe: Fetch submodules",
+      "desktop.git.execution.litheSubmodulesHelp": "lithe.fetch.submodules applies to Lithe Fetch in this repository. Follow Git leaves the decision to Git’s configuration; Enabled, Disabled and On demand explicitly override it. Reset restores Follow Git.",
+      "desktop.git.execution.litheTags": "Lithe: Fetch tags",
+      "desktop.git.execution.litheTagsHelp": "lithe.fetch.tags applies to Lithe Fetch in this repository. Follow Git resolves remote tag options and refspecs; All fetches every tag; No tags disables automatic tag fetching; Prune also deletes local tags absent from the remote. Reset restores Follow Git. The effective status is resolved by Core."
+    },
+    "zh-CN": {
+      "desktop.github.pageTitle": "GitHub",
+      "desktop.github.settingsKeywords": "GitHub 账号 登录 验证 设备码 授权",
+      "desktop.github.connectedBadge": "已连接",
+      "desktop.github.copyCode": "复制验证码",
+      "desktop.github.disconnected": "尚未连接 GitHub 账号。",
+      "desktop.github.copyCodeFailed": "无法复制验证码：{reason}",
+      "desktop.git.execution.title": "执行策略",
+      "desktop.git.execution.help": "读取 Git 的实际配置，只编辑选中的仓库或全局来源。修改先保留为草稿，点击对应行的保存或恢复默认值后才写入。恢复默认值会移除所选来源中该项的全部配置，再由 Git 解析其余配置。Lithe 获取偏好仅用于当前仓库，可能覆盖 Git 的获取行为。",
+      "desktop.git.execution.keywords": "执行策略 获取 清理 标签 子模块 拉取 变基 快进 推送 凭据 配置",
+      "desktop.git.execution.scopeHelp": "仓库配置只写入当前仓库的 Git 配置；全局配置影响你的所有仓库。下方显示写入目标，打开此页面不会写入文件。",
+      "desktop.git.execution.failed": "无法读取或保存执行策略：{reason}",
+      "desktop.git.execution.fetchFailed": "无法解析获取行为，请修改或重置配置：{reason}",
+      "desktop.git.execution.effectiveSource": "{value} · {source}",
+      "desktop.git.execution.noOverride": "继承（{value}）",
+      "desktop.git.execution.removeOverride": "移除覆盖（保存后重新解析）",
+      "desktop.git.execution.unavailable": "不可用（无法解析）",
+      "desktop.git.execution.applicationDefault": "Lithe 默认配置",
+      "desktop.git.execution.gitDefault": "Git 默认值（未显式配置）",
+      "desktop.git.execution.emptyValue": "空值（Git 中已配置）",
+      "desktop.git.execution.enabled": "启用",
+      "desktop.git.execution.disabled": "禁用",
+      "desktop.git.execution.followGit": "遵循 Git（获取时解析）",
+      "desktop.git.execution.followGitValue": "遵循 Git（{value}）",
+      "desktop.git.execution.fastForwardOnly": "仅快进",
+      "desktop.git.execution.pullRebaseTrue": "变基",
+      "desktop.git.execution.pullRebaseFalse": "合并",
+      "desktop.git.execution.pullFFTrue": "允许快进",
+      "desktop.git.execution.pullFFFalse": "始终创建合并提交",
+      "desktop.git.execution.rebaseMerges": "变基并保留合并",
+      "desktop.git.execution.pushSimple": "简单（同名跟踪分支）",
+      "desktop.git.execution.pushCurrent": "当前分支",
+      "desktop.git.execution.pushUpstream": "跟踪的上游分支",
+      "desktop.git.execution.pushMatching": "全部同名分支",
+      "desktop.git.execution.pushNothing": "必须指定引用规范",
+      "desktop.git.execution.submodulesOnDemand": "按需",
+      "desktop.git.execution.tagsReachable": "可达标签",
+      "desktop.git.execution.tagsAll": "全部标签",
+      "desktop.git.execution.tagsNone": "不获取标签",
+      "desktop.git.execution.tagsPrune": "全部标签，并清理已删除标签",
+      "desktop.git.execution.tagsRemoteDependent": "由远程仓库决定",
+      "desktop.git.execution.tagsCustom": "自定义标签引用规范",
+      "desktop.git.execution.fetchPrune": "Git：清理远程分支",
+      "desktop.git.execution.fetchPruneHelp": "fetch.prune 在获取时移除远程已删除的远程跟踪分支。Lithe 的仓库获取偏好可覆盖此值。",
+      "desktop.git.execution.fetchPruneTags": "Git：清理标签",
+      "desktop.git.execution.fetchPruneTagsHelp": "fetch.pruneTags 在启用清理时加入标签引用规范。这可能删除远程不存在的本地标签，包括你在本地创建的标签。",
+      "desktop.git.execution.fetchSubmodules": "Git：获取子模块",
+      "desktop.git.execution.fetchSubmodulesHelp": "fetch.recurseSubmodules：启用会获取已检出的子模块；禁用会跳过；按需只获取新提交所需的子模块提交。Lithe 可在单次获取时覆盖此值。",
+      "desktop.git.execution.pullRebase": "Git：拉取整合方式",
+      "desktop.git.execution.pullRebaseHelp": "pull.rebase 决定拉取时合并还是变基；保留合并的变基会重建合并提交。Lithe 中明确选择的拉取方式可覆盖此配置。",
+      "desktop.git.execution.pullFF": "Git：拉取快进策略",
+      "desktop.git.execution.pullFFHelp": "pull.ff：允许快进会尽可能避免合并提交；始终创建合并提交会在合并时强制创建；仅快进会拒绝已分叉的历史。Lithe 中明确选择的拉取方式可覆盖此值。",
+      "desktop.git.execution.pushDefault": "Git：默认推送目标",
+      "desktop.git.execution.pushDefaultHelp": "push.default 在未指定引用规范时生效。简单要求同名跟踪分支；当前分支按名称推送；上游使用跟踪分支；同名分支会推送全部同名分支；必须指定引用规范则要求明确目标。同名分支模式可能更新多个分支。",
+      "desktop.git.execution.credentialPath": "Git：HTTP 凭据包含路径",
+      "desktop.git.execution.credentialPathHelp": "credential.useHttpPath 使用仓库 URL 路径与主机一起区分凭据。启用后，同一主机下不同仓库可使用不同凭据。此处不显示任何凭据。",
+      "desktop.git.execution.lithePrune": "Lithe：清理远程分支",
+      "desktop.git.execution.lithePruneHelp": "lithe.fetch.prune 是当前仓库在 Lithe 中获取时的默认选择，会覆盖该操作的 Git 清理设置。未保存仓库偏好时，Lithe 默认启用清理；恢复默认值会回到此应用默认行为。",
+      "desktop.git.execution.litheSubmodules": "Lithe：获取子模块",
+      "desktop.git.execution.litheSubmodulesHelp": "lithe.fetch.submodules 作用于当前仓库的 Lithe 获取。遵循 Git 使用 Git 配置；启用、禁用和按需会明确覆盖。恢复默认值会回到遵循 Git。",
+      "desktop.git.execution.litheTags": "Lithe：获取标签",
+      "desktop.git.execution.litheTagsHelp": "lithe.fetch.tags 作用于当前仓库的 Lithe 获取。遵循 Git 会解析远程标签选项和引用规范；全部获取所有标签；不获取标签会禁用自动获取；清理还会删除远程不存在的本地标签。恢复默认值会回到遵循 Git。生效状态由 Core 解析。"
+    }
+  }
+}

@@ -53,8 +53,9 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		PluginInstallsClosed: func() {
 			a.post(func(a *App) { a.closePluginDownloads() })
 		},
-		GitHub:      a.githubSettings(),
-		GitIdentity: appGitIdentity{app: a},
+		GitHub:       a.githubSettings(),
+		GitIdentity:  appGitIdentity{app: a},
+		GitExecution: appGitExecution{app: a},
 		// The settings window reports from its own jobs, which run no action of this window.
 		SettingsError: func(operation string, err error) {
 			(settingsToolchains{app: a}).recordFailure(context.Background(), operation, err)
@@ -739,4 +740,68 @@ func (g appGitIdentity) Configure(ctx context.Context, req core.GitConfigureIden
 	req.Root = root
 	req.IncludeSigningKeys = true
 	return kernel.GitConfigureIdentity(reqCtx, req)
+}
+
+type gitExecutionKernel interface {
+	GitRepositorySetup(context.Context, string, core.GitIdentityScope, bool) (core.GitSetupState, error)
+	GitExecutionInspect(context.Context, string, core.GitIdentityScope) (core.GitExecutionState, error)
+	GitExecutionConfigure(context.Context, core.GitExecutionConfigureRequest) (core.GitExecutionState, error)
+}
+
+type appGitExecution struct {
+	app *App
+}
+
+func (g appGitExecution) target(ctx context.Context, kernel gitExecutionKernel, scope core.GitIdentityScope) (settingswindow.GitExecutionTarget, core.GitIdentityScope, context.Context, error) {
+	root, reqCtx, err := (appGitIdentity{app: g.app}).requestContext(ctx)
+	if err != nil {
+		return settingswindow.GitExecutionTarget{}, scope, reqCtx, err
+	}
+	setup, err := kernel.GitRepositorySetup(reqCtx, root, scope, false)
+	if err != nil {
+		return settingswindow.GitExecutionTarget{}, scope, reqCtx, err
+	}
+	if !setup.IsRepository && scope == core.GitIdentityLocal {
+		scope = core.GitIdentityGlobal
+		setup, err = kernel.GitRepositorySetup(reqCtx, root, scope, false)
+		if err != nil {
+			return settingswindow.GitExecutionTarget{}, scope, reqCtx, err
+		}
+	}
+	target := settingswindow.GitExecutionTarget{Root: root, IsRepository: setup.IsRepository}
+	if setup.TargetFile != nil {
+		target.File = *setup.TargetFile
+	}
+	return target, scope, reqCtx, nil
+}
+
+func (g appGitExecution) Inspect(ctx context.Context, scope core.GitIdentityScope) (settingswindow.GitExecutionSnapshot, error) {
+	kernel, ok := g.app.kernel.(gitExecutionKernel)
+	if !ok {
+		return settingswindow.GitExecutionSnapshot{}, errors.New("git execution settings unavailable")
+	}
+	target, scope, reqCtx, err := g.target(ctx, kernel, scope)
+	if err != nil {
+		return settingswindow.GitExecutionSnapshot{}, err
+	}
+	policy, err := kernel.GitExecutionInspect(reqCtx, target.Root, scope)
+	return settingswindow.GitExecutionSnapshot{Target: target, Policy: policy}, err
+}
+
+func (g appGitExecution) Configure(ctx context.Context, expected settingswindow.GitExecutionTarget, req core.GitExecutionConfigureRequest) (settingswindow.GitExecutionSnapshot, error) {
+	ctx = g.app.performedIn(ctx, "git.execution.configure", surfaceButton)
+	kernel, ok := g.app.kernel.(gitExecutionKernel)
+	if !ok {
+		return settingswindow.GitExecutionSnapshot{}, errors.New("git execution settings unavailable")
+	}
+	target, scope, reqCtx, err := g.target(ctx, kernel, req.Scope)
+	if err != nil {
+		return settingswindow.GitExecutionSnapshot{}, err
+	}
+	if target != expected || scope != req.Scope {
+		return settingswindow.GitExecutionSnapshot{}, settingswindow.ErrGitExecutionTargetChanged
+	}
+	req.Root = target.Root
+	policy, err := kernel.GitExecutionConfigure(reqCtx, req)
+	return settingswindow.GitExecutionSnapshot{Target: target, Policy: policy}, err
 }

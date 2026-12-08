@@ -30,6 +30,7 @@ func TestVisualSettingsGroups(t *testing.T) {
 	}{
 		{"version-control", pageVersionControl},
 		{"git", pageGit},
+		{"github", pageGitHub},
 		{"build", pageBuild},
 		{"console", pageConsole},
 		{"trusted-locations", pageTrustedLocations},
