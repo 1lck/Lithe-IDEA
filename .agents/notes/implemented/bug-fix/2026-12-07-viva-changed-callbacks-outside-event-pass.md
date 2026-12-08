@@ -14,10 +14,12 @@ Viva 的 `ui.C.After`（底层 `Canvas.AfterPaint`，只在点击或指针事件
 
 1. `Canvas.AfterPaint` 只在 `canvas.eventPass || canvas.hasPointer`（即当前处于点击事件通道或指针事件通道）时才会把函数加入 `afterPaint` 队列；在普通重绘帧（如键盘字符输入、IME 提交、方向键步进）中调用 `c.After(...)` 会被静默忽略，没有任何报错或日志。
 2. 新建配置首次保存前，因 `f.id == ""` 或点击「+ 添加设置」按钮（点击处于点击事件通道，其 `c.After` 生效）让表单处于待保存状态，所以第一次「应用」正常；保存一次后 `f.id` 已赋值且 `f.dirty` 清零，此后用户在输入框键入字符属于普通重绘帧，`runConfigFormEdited` 被 `c.After(...)` 丢弃，`f.dirty` 始终为 `false`。
-3. 全仓库扫描 `TextField`、`TextArea`、`InputNumber` 的 `Changed()` 与 `c.After` 组合，确认同类问题共分布在四处：
+3. 全仓库扫描 `TextField`、`TextArea`、`InputNumber` 的 `Changed()` 与 `c.After` 组合，确认同类问题共分布在六处：
    - 运行/调试配置弹窗（`desktop/internal/workbench/runconfig_form_view.go`、`runconfig_shell_view.go`、`runconfig_dialog_view.go`）：环境变量名/值、普通表单字段、多行脚本文本、自定义解释器以及文件夹重命名输入框；
    - Agent 上下文工作区文件选择器（`desktop/internal/workbench/agents_context.go`）：搜索词输入不再触发 `Core FindWorkspaceFiles`；
+   - Agent 历史记录搜索框（`desktop/internal/workbench/agents_history_view.go`）：在活跃搜索状态下通过退格等键盘输入清空搜索词时不再重载全部会话；
    - 远程开发 Dev Container 页面（`desktop/internal/workbench/remote_devcontainer.go`）：手动修改目录路径后不会清除之前读取的配置状态；
+   - 远程连接侧栏搜索框（`desktop/internal/workbench/remote_shell_view.go`）：键入关键字不会触发连接与容器过滤；
    - AI 管理窗口用量页（`desktop/internal/aiwindow/usage_controls_view.go`）：近 N 小时数字框使用上下方向键步进时不更新统计范围。
 
 ## 决策
@@ -51,13 +53,13 @@ if ui.TextField(k.Part("value"), &variable.value, valueLabel, valueLabel).Disabl
 
 ## 后果
 
-- **收益**：四处交互在键盘输入、粘贴和方向键步进时都能稳定触发业务逻辑，并用 `headless` 真实输入（`driver.Type` / `driver.Key`）建立了修复前必败、修复后通过的回归测试。
+- **收益**：六处交互在键盘输入、粘贴和方向键步进时都能稳定触发业务逻辑，并用 `headless` 真实输入（`driver.Type` / `driver.Key`）建立了修复前必败、修复后通过的回归测试。
 - **代价与约束**：`Changed()` 内直接调用的处理函数不得同步增删正在当前父容器内迭代声明的列表切片（如需调整列表结构，应保持放在按钮/拖放等事件通道中，或在安全边界后通过下一帧状态应用）。
 
 ## 验证
 
 - 无头竞态回归测试（Workbench 与 AI 窗口）：
-  - `./scripts/desktop/desktop-go.sh test -race -count=1 -run 'TestRunConfigDialogTextFieldEditsAfterApplyMarkDirtyAndSave|TestRunConfigDialogFolderRenameByTypingUpdatesFolderAndMarksDirty|TestRunConfigInterpreterListsTheTerminalShells|TestAgentWorkspaceFilePickerTypingTriggersSearch|TestRemoteDevcontainerTypingFolderForgetsPreviousRead' ./internal/workbench`
+  - `./scripts/desktop/desktop-go.sh test -race -count=1 -run 'TestRunConfigDialogTextFieldEditsAfterApplyMarkDirtyAndSave|TestRunConfigDialogFolderRenameByTypingUpdatesFolderAndMarksDirty|TestRunConfigInterpreterListsTheTerminalShells|TestAgentWorkspaceFilePickerTypingTriggersSearch|TestAgentHistoryClearingSearchByKeyboardReloadsAllSessions|TestRemoteDevcontainerTypingFolderForgetsPreviousRead|TestRemoteConnectionsTypingSearchFiltersRows' ./internal/workbench`
   - `./scripts/desktop/desktop-go.sh test -race -count=1 -run 'TestUsageHoursInputNumberKeyboardStepUpdatesRange' ./internal/aiwindow`
 - 笔记格式与链接校验：`./scripts/agent-notes/verify-agent-notes.sh`
 
@@ -67,5 +69,7 @@ if ui.TextField(k.Part("value"), &variable.value, valueLabel, valueLabel).Disabl
 - `desktop/internal/workbench/runconfig_shell_view.go`
 - `desktop/internal/workbench/runconfig_dialog_view.go`
 - `desktop/internal/workbench/agents_context.go`
+- `desktop/internal/workbench/agents_history_view.go`
 - `desktop/internal/workbench/remote_devcontainer.go`
+- `desktop/internal/workbench/remote_shell_view.go`
 - `desktop/internal/aiwindow/usage_controls_view.go`
