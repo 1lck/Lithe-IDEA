@@ -302,15 +302,16 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 		a.stepEditorFind(d, 0)
 		return
 	}
-	// The selection stays. When it is exactly a match, such as one restored by Undo, that match
-	// is current as if visited, so Replace current changes what the editor shows selected.
-	// Otherwise current, Core's match after the caret, is not yet visited.
+	// The selection stays. When it is exactly a nonempty match, such as one restored by Undo,
+	// that match is current as if visited, so Replace current changes what the editor shows
+	// selected. Otherwise current, Core's match after the caret, is not yet visited; a bare caret
+	// on a zero-width match has not visited it either.
 	f.unvisited = true
 	if n := len(f.matches); n > 0 {
 		anchor, active := d.view.SelectionOffsets()
 		start, end := min(anchor, active), max(anchor, active)
 		for _, i := range []int{f.current, (f.current - 1 + n) % n} {
-			if m := f.matches[i]; m.Start == start && m.End == end {
+			if m := f.matches[i]; start < end && m.Start == start && m.End == end {
 				f.current, f.unvisited = i, false
 				break
 			}
