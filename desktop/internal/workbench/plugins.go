@@ -448,6 +448,10 @@ func (a *App) reloadPluginLanguages() {
 		if apply, cancelled := abortOnCancel(snapshotErr); cancelled {
 			return apply
 		}
+		backendErr := a.plugins.RefreshBackends(ctx, snapshot)
+		if apply, cancelled := abortOnCancel(backendErr); cancelled {
+			return apply
+		}
 		languages, loadErr := a.plugins.LoadLanguagesFromSnapshot(ctx, snapshot)
 		loadErr = errors.Join(snapshotErr, loadErr)
 		if apply, cancelled := abortOnCancel(loadErr); cancelled {
@@ -518,6 +522,9 @@ func (a *App) reloadPluginLanguages() {
 			shortcuts.SetPluginActions(pluginCommandActions(commands))
 			if loadErr != nil {
 				a.backgroundFailed("plugin_languages", loadErr)
+			}
+			if backendErr != nil {
+				a.backgroundFailed("plugin_backend_refresh", backendErr)
 			}
 			if windowsErr != nil {
 				a.backgroundFailed("plugin_tool_windows", windowsErr)
