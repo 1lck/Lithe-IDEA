@@ -115,7 +115,7 @@ func (a *App) drawGitConflictDialog(c ui.C, p *project) {
 					}).Scrollbars().Fill()
 					if index, submitted := list.Submitted(); submitted && index >= 0 && index < len(paths) {
 						relative := paths[index]
-						c.After(func() { a.selectGitConflict(p, relative) })
+						a.afterKey(func() { a.selectGitConflict(p, relative) })
 					}
 				})
 				ui.Column(c).Fill().MinWidth(0).Background(a.colors.Editor).Children(func() {
