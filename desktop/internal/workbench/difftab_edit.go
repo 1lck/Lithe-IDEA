@@ -1,12 +1,16 @@
 package workbench
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/winpath"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -21,6 +25,18 @@ type fileMenuDocumentRef struct {
 	id      int
 	session string
 	path    string
+}
+
+type diffAliasResolver interface {
+	ResolveGitFileContext(context.Context, string, string) (*core.GitFileContext, error)
+}
+
+type diffAliasCandidate struct {
+	id    int
+	path  string
+	bound bool
+	dirty bool
+	used  uint64
 }
 
 // bindFileMenuDocument remembers an editor under the path the old own-repository menu used.
@@ -56,34 +72,77 @@ func (t *diffTab) findFileMenuDocument(p *project, path string) fileMenuDocument
 // reconnectFileMenuDiffs lets a newly opened editor replace the fallback of a Diff that stayed
 // on this file. Update the displayed text before its next edit can reach the new document.
 func (a *App) reconnectFileMenuDiffs(p *project, doc *document) {
-	if a.project != p || doc.virtual {
+	if a.project != p || doc == nil || doc.virtual {
 		return
 	}
+	realTab := !doc.tabless && doc.path != "" && p.terms.bench.GroupOf(documentMember(doc.id)) != nil
+	session, trusted := p.gitSession()
+	resolver, hasResolver := a.kernel.(diffAliasResolver)
+	owner := core.SnapshotRemoteWorkspace(p.ctx)
+	canResolveAlias := realTab && trusted && hasResolver && logRemoteSession(owner) == session
+
 	for _, t := range p.diffs.list {
-		if t.boundFileMenuDocument(p) != nil {
+		if t.boundFileMenuDocument(p) == nil {
+			binding := t.findFileMenuDocument(p, t.change.Path)
+			if binding.id == doc.id {
+				previousPath := t.documentPath(p)
+				t.fileMenuDocument = binding
+				t.aliasDocument = fileMenuDocumentRef{}
+				if diffWritable(t) {
+					a.presentDiff(t)
+				}
+				if previousPath != doc.path {
+					a.releaseIdleTablessDocument(p, previousPath)
+				}
+				continue
+			}
+		}
+		if !canResolveAlias || (t.saved != nil && t.saved.title != "") || t.change.Path == "" {
 			continue
 		}
-		binding := t.findFileMenuDocument(p, t.change.Path)
-		if binding.id != doc.id {
+		if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 			continue
 		}
-		previousPath := t.documentPath(p)
-		t.fileMenuDocument = binding
-		if diffWritable(t) {
-			a.presentDiff(t)
+		if t.boundFileMenuDocument(p) != nil || t.boundAliasDocument(p) != nil {
+			continue
 		}
-		if previousPath != doc.path {
-			a.releaseIdleTablessDocument(p, previousPath)
+		defaultPath := t.defaultDocumentPath(p)
+		if doc.path == defaultPath || winpath.Equal(doc.path, defaultPath) ||
+			!sameAliasBaseName(doc.path, filepath.Base(defaultPath), p.remote != nil) {
+			continue
 		}
+		if fallback := p.docs.byPath(defaultPath); fallback != nil && (!fallback.tabless || fallback.dirty()) {
+			continue
+		}
+		t.aliasReconnectGen++
+		reconnectGen := t.aliasReconnectGen
+		changePath, root, workspaceRoot, remote := t.change.Path, t.root, p.root, p.remote != nil
+		gitPath := filepath.Join(root, filepath.FromSlash(changePath))
+		candidate := diffAliasCandidate{id: doc.id, path: doc.path}
+		tab := t
+		a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+			aliasCtx := core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
+			matched, found, _ := a.resolveDiffAliasDocument(aliasCtx, resolver, workspaceRoot, gitPath, []diffAliasCandidate{candidate}, remote)
+			return func(a *App) {
+				if !found || p.diffs.find(tab.id) != tab || tab.aliasReconnectGen != reconnectGen || tab.change.Path != changePath || tab.root != root {
+					return
+				}
+				if tab.fileMenu != nil && !tab.fileMenu.current(p, tab.root) {
+					return
+				}
+				if a.applyDiffAliasDocument(p, tab, matched, session) && diffWritable(tab) {
+					a.presentDiff(tab)
+				}
+			}
+		})
 	}
 }
 
-func (t *diffTab) boundFileMenuDocument(p *project) *document {
-	binding := t.fileMenuDocument
+func (p *project) boundDiffDocument(binding fileMenuDocumentRef, currentSession func() (string, bool)) *document {
 	if binding.id == 0 {
 		return nil
 	}
-	session, ok := p.fileGitMenuSession()
+	session, ok := currentSession()
 	if !ok || session != binding.session {
 		return nil
 	}
@@ -94,12 +153,147 @@ func (t *diffTab) boundFileMenuDocument(p *project) *document {
 	return nil
 }
 
+func (t *diffTab) boundFileMenuDocument(p *project) *document {
+	return p.boundDiffDocument(t.fileMenuDocument, p.fileGitMenuSession)
+}
+
+func (t *diffTab) boundAliasDocument(p *project) *document {
+	return p.boundDiffDocument(t.aliasDocument, p.gitSession)
+}
+
+func (t *diffTab) defaultDocumentPath(p *project) string {
+	return filepath.Join(t.documentRoot(p), filepath.FromSlash(t.change.Path))
+}
+
 // documentPath is the editor's path. Git still reads and writes the checkout at t.root.
 func (t *diffTab) documentPath(p *project) string {
 	if doc := t.boundFileMenuDocument(p); doc != nil {
 		return doc.path
 	}
-	return filepath.Join(t.documentRoot(p), filepath.FromSlash(t.change.Path))
+	if doc := t.boundAliasDocument(p); doc != nil {
+		return doc.path
+	}
+	return t.defaultDocumentPath(p)
+}
+
+func (t *diffTab) aliasDocumentCandidates(p *project) []diffAliasCandidate {
+	if (t.saved != nil && t.saved.title != "") || t.change.Path == "" {
+		return nil
+	}
+	defaultPath := t.defaultDocumentPath(p)
+	if fallback := p.docs.byPath(defaultPath); fallback != nil && (!fallback.tabless || fallback.dirty()) {
+		return nil
+	}
+	base := filepath.Base(defaultPath)
+	remote := p.remote != nil
+	bound := t.boundAliasDocument(p)
+	var candidates []diffAliasCandidate
+	for _, d := range p.docs.list {
+		if d.virtual || d.tabless || d.path == "" || p.terms.bench.GroupOf(documentMember(d.id)) == nil {
+			continue
+		}
+		if d.path == defaultPath || winpath.Equal(d.path, defaultPath) || !sameAliasBaseName(d.path, base, remote) {
+			continue
+		}
+		candidates = append(candidates, diffAliasCandidate{
+			id:    d.id,
+			path:  d.path,
+			bound: d == bound,
+			dirty: d.dirty(),
+			used:  d.used,
+		})
+	}
+	slices.SortFunc(candidates, func(a, b diffAliasCandidate) int {
+		if a.dirty != b.dirty {
+			if a.dirty {
+				return -1
+			}
+			return 1
+		}
+		if a.bound != b.bound {
+			if a.bound {
+				return -1
+			}
+			return 1
+		}
+		if a.used != b.used {
+			if a.used > b.used {
+				return -1
+			}
+			return 1
+		}
+		return a.id - b.id
+	})
+	return candidates
+}
+
+func sameAliasBaseName(path, base string, remote bool) bool {
+	name := filepath.Base(path)
+	if !remote && runtime.GOOS == "windows" {
+		return strings.EqualFold(name, base)
+	}
+	return name == base
+}
+
+func sameGitFileContext(a, b *core.GitFileContext, remote bool) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !remote && runtime.GOOS == "windows" {
+		return strings.EqualFold(a.Root, b.Root) && strings.EqualFold(a.Path, b.Path)
+	}
+	return a.Root == b.Root && a.Path == b.Path
+}
+
+func (a *App) resolveDiffAliasDocument(ctx context.Context, resolver diffAliasResolver, workspaceRoot, gitPath string, candidates []diffAliasCandidate, remote bool) (diffAliasCandidate, bool, bool) {
+	target, err := resolver.ResolveGitFileContext(ctx, workspaceRoot, gitPath)
+	if err != nil {
+		// log-exempt: 用户取消：关闭标签、切换文件或关闭项目都会取消这次查询。
+		if !errors.Is(err, context.Canceled) {
+			a.backgroundFailedIn(ctx, "git_resolve_file_context", err)
+		}
+		return diffAliasCandidate{}, false, false
+	}
+	if target == nil {
+		return diffAliasCandidate{}, false, true
+	}
+	hadError := false
+	for _, candidate := range candidates {
+		resolved, err := resolver.ResolveGitFileContext(ctx, workspaceRoot, candidate.path)
+		if err != nil {
+			// log-exempt: 用户取消：关闭标签、切换文件或关闭项目都会取消这次查询。
+			if errors.Is(err, context.Canceled) {
+				return diffAliasCandidate{}, false, false
+			}
+			a.backgroundFailedIn(ctx, "git_resolve_file_context", err)
+			hadError = true
+			continue
+		}
+		if sameGitFileContext(target, resolved, remote) {
+			return candidate, true, true
+		}
+	}
+	return diffAliasCandidate{}, false, !hadError
+}
+
+func (a *App) applyDiffAliasDocument(p *project, t *diffTab, candidate diffAliasCandidate, session string) bool {
+	curSession, trusted := p.gitSession()
+	if !trusted || curSession != session || t.boundFileMenuDocument(p) != nil {
+		return false
+	}
+	doc := p.docs.find(candidate.id)
+	if doc == nil || doc.path != candidate.path || doc.tabless || doc.virtual || p.terms.bench.GroupOf(documentMember(doc.id)) == nil {
+		return false
+	}
+	if fallback := p.docs.byPath(t.defaultDocumentPath(p)); fallback != nil && (!fallback.tabless || fallback.dirty()) {
+		return false
+	}
+	previousPath := t.documentPath(p)
+	t.aliasDocument = fileMenuDocumentRef{id: doc.id, session: session, path: doc.path}
+	if previousPath != doc.path {
+		a.releaseIdleTablessDocument(p, previousPath)
+	}
+	return true
 }
 
 func (t *diffTab) documentRoot(p *project) string {
@@ -112,28 +306,49 @@ func (t *diffTab) documentRoot(p *project) string {
 // releaseFileMenuDiffDocument stops a writable Diff from showing the buffer of a closed editor.
 func (a *App) releaseFileMenuDiffDocument(p *project, id int) {
 	for _, t := range p.diffs.list {
+		released := false
 		if t.fileMenuDocument.id == id {
 			t.fileMenuDocument = fileMenuDocumentRef{}
-			if diffWritable(t) {
-				a.rebuildDiff(t)
-			}
+			released = true
+		}
+		if t.aliasDocument.id == id {
+			t.aliasDocument = fileMenuDocumentRef{}
+			t.openFileGen++
+			t.aliasReconnectGen++
+			released = true
+		}
+		if released && diffWritable(t) {
+			a.rebuildDiff(t)
 		}
 	}
+}
+
+func movedDiffBinding(p *project, binding fileMenuDocumentRef) bool {
+	if binding.id == 0 {
+		return false
+	}
+	doc := p.docs.find(binding.id)
+	return doc != nil && doc.path != binding.path
 }
 
 // detachMovedFileMenuDiffs refreshes the old Git target after a tree move. The editor
 // keeps its ID, but the old Diff must stop showing its text before the read comes back.
 func (a *App) detachMovedFileMenuDiffs(p *project) {
 	for _, t := range p.diffs.list {
-		binding := t.fileMenuDocument
-		if binding.id == 0 {
+		detached := false
+		if movedDiffBinding(p, t.fileMenuDocument) {
+			t.fileMenuDocument = fileMenuDocumentRef{}
+			detached = true
+		}
+		if movedDiffBinding(p, t.aliasDocument) {
+			t.aliasDocument = fileMenuDocumentRef{}
+			t.openFileGen++
+			t.aliasReconnectGen++
+			detached = true
+		}
+		if !detached {
 			continue
 		}
-		doc := p.docs.find(binding.id)
-		if doc == nil || doc.path == binding.path {
-			continue
-		}
-		t.fileMenuDocument = fileMenuDocumentRef{}
 		if diffWritable(t) {
 			a.rebuildDiff(t)
 		}
