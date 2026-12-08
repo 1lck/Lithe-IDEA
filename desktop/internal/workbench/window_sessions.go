@@ -393,27 +393,48 @@ func (s *windowSessions) closeAll(allow func()) {
 	}, cancelled)
 }
 
+// visibleTabCount returns the number of workbenches in the window that currently
+// have an open project (or standalone document session) to show in the tab strip.
+func (s *windowSessions) visibleTabCount() int {
+	if s == nil {
+		return 0
+	}
+	count := 0
+	for _, tab := range s.list {
+		if tab.project != nil {
+			count++
+		}
+	}
+	return count
+}
+
 // stripHeight is the height the strip of project tabs takes over the main column, with the gap
-// under it. It is zero while the window has one project.
+// under it. It is zero while the window has fewer than two visible project tabs.
 func (s *windowSessions) stripHeight() float32 {
-	if s == nil || len(s.list) < 2 {
+	if s == nil || len(s.list) < 2 || s.visibleTabCount() < 2 {
 		return 0
 	}
 	return projectTabStripHeight + shellSplitter
 }
 
-// projectTabs declares the strip of project tabs while the window has more than one project.
+// projectTabs declares the strip of project tabs while the window has more than one visible project.
 func (a *App) projectTabs(c ui.C) {
 	s := a.sessions
-	if s.stripHeight() == 0 {
+	visible := s.visibleTabCount()
+	if visible < 2 {
 		return
 	}
 	c = c.Part("projecttabs")
-	ui.Column(c).FillWidth().Height(s.stripHeight()).Shrink(0).Children(func() {
+	ui.Column(c).FillWidth().Height(projectTabStripHeight + shellSplitter).Shrink(0).Children(func() {
 		ui.Row(c).FillWidth().Height(projectTabStripHeight).Shrink(0).Items(ui.Center).Gap(projectTabGap).PadX(projectTabGap).
 			Background(a.colors.Panel).Clip().Children(func() {
+			pos := 0
 			for i, tab := range s.list {
-				a.projectTab(c, tab, i, len(s.list))
+				if tab.project == nil {
+					continue
+				}
+				a.projectTab(c, tab, i, pos, visible)
+				pos++
 			}
 		})
 	})
@@ -422,7 +443,7 @@ func (a *App) projectTabs(c ui.C) {
 // projectTab declares the tab of workbench tab: the folder, the project's name and the file its
 // focused group shows, and the button that closes the project. The tab of a hidden workbench
 // shows it, and closing it shows it first so its questions are on screen.
-func (a *App) projectTab(c ui.C, tab *App, i, size int) {
+func (a *App) projectTab(c ui.C, tab *App, slot, pos, size int) {
 	p := tab.project
 	if p == nil {
 		return
@@ -432,14 +453,14 @@ func (a *App) projectTab(c ui.C, tab *App, i, size int) {
 	if p.standalone {
 		// An editor-only tab's root is only the folder of its file, which a project tab or
 		// another editor-only tab can share; its place in the strip is its own.
-		key = "document:" + strconv.Itoa(i)
+		key = "document:" + strconv.Itoa(slot)
 	}
 	k := c.Key(key)
 	chip := ui.Row(k).Height(projectTabHeight).MinWidth(projectTabMinWidth).MaxWidth(projectTabMaxWidth).Shrink(0).
 		Items(ui.Center).Gap(7).PadSides(0, 3, 0, 12).Radius(a.theme.Metrics.RadiusItem()).
 		HitWith(ui.ID(k), p.name, gfx.HitOptions{
 			Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: shown,
-			PosInSet: int32(i + 1), SetSize: int32(size),
+			PosInSet: int32(pos + 1), SetSize: int32(size),
 		}).
 		Pressed(ui.Look{}.Background(a.colors.Active))
 	if shown {

@@ -225,3 +225,33 @@ func TestProjectTabsShareWindowWebHost(t *testing.T) {
 		t.Fatal("a different window borrowed this window's web host or ready state")
 	}
 }
+
+// A session slot without an open project (e.g. welcome or a pending restore slot) is excluded
+// from visibleTabCount, stripHeight, and project tab PosInSet/SetSize (#2779).
+func TestProjectTabStripIgnoresSessionsWithoutProject(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	s := h.app.sessions
+	if s.visibleTabCount() != 0 || s.stripHeight() != 0 {
+		t.Fatalf("empty welcome session: visible=%d strip=%v, want 0/0", s.visibleTabCount(), s.stripHeight())
+	}
+
+	s.openTab(alpha)
+	h.settleTabs()
+	if s.visibleTabCount() != 1 || s.stripHeight() != 0 {
+		t.Fatalf("welcome + 1 open project: visible=%d strip=%v, want 1/0", s.visibleTabCount(), s.stripHeight())
+	}
+
+	s.openTab(beta)
+	h.settleTabs()
+	if s.visibleTabCount() != 2 || s.stripHeight() == 0 {
+		t.Fatalf("welcome + 2 open projects: visible=%d strip=%v, want 2/>0", s.visibleTabCount(), s.stripHeight())
+	}
+	alphaHits := tabHitsNamed(h, filepath.Base(alpha))
+	betaHits := tabHitsNamed(h, filepath.Base(beta))
+	if len(alphaHits) != 1 || alphaHits[0].PosInSet != 1 || alphaHits[0].SetSize != 2 {
+		t.Fatalf("alpha tab hit = %+v, want PosInSet=1 SetSize=2", alphaHits)
+	}
+	if len(betaHits) != 1 || betaHits[0].PosInSet != 2 || betaHits[0].SetSize != 2 {
+		t.Fatalf("beta tab hit = %+v, want PosInSet=2 SetSize=2", betaHits)
+	}
+}
