@@ -472,6 +472,38 @@ func TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited(t *testing.T) {
 	if start, end := after.Selection(); start != match.start || end != match.end {
 		t.Fatalf("previous after next = %d..%d, want the first match %d..%d", start, end, match.start, match.end)
 	}
+
+	// Past the side's last match, Next wraps across both sides to the before side's first match
+	// and Previous goes to the nearest match before the caret, not to the side's own first.
+	d.find.field.SetText("line 2")
+	h.app.refreshDiffFind(p, d)
+	h.await("the matches of line 2", func() bool { return !d.find.pending && len(d.find.matches) == 3 })
+	if d.find.matches[0].view == after || d.find.matches[2].view != after {
+		t.Fatal("line 2 does not match on both sides")
+	}
+	typeAtEnd := func() {
+		t.Helper()
+		end := len(after.TextSnapshot().String())
+		after.SetSelection(end, end)
+		if err := h.driver.Type("x"); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		h.await("the matches after typing at the end", func() bool {
+			return !d.find.pending && d.find.diffFindCurrent(d.find.field.Text(), d.diffFindViews())
+		})
+	}
+	for _, step := range []struct {
+		by   int
+		want int
+	}{{1, 0}, {-1, 2}} {
+		typeAtEnd()
+		h.app.stepDiffFind(d, step.by)
+		match = d.find.matches[step.want]
+		if start, end := match.view.Selection(); start != match.start || end != match.end || d.find.current != step.want {
+			t.Fatalf("step %d after typing at the end = match %d (%d..%d), want match %d %d..%d", step.by, d.find.current, start, end, step.want, match.start, match.end)
+		}
+	}
 }
 
 func TestDiffSettingsMenuUsesExistingWhitespaceAndCloseActions(t *testing.T) {

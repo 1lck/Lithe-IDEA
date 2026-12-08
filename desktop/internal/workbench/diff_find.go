@@ -137,6 +137,11 @@ func (a *App) refreshDiffFind(p *project, t *diffTab) {
 			}
 			if v == focused && result.Selected != nil {
 				selected = len(found) + *result.Selected
+				// With no match at or after the caret Core wraps to the side's first; across
+				// both sides the next match is the one after this side's last instead.
+				if result.Matches[*result.Selected].Start < caret {
+					selected = len(found) + len(result.Matches)
+				}
 			}
 			for _, m := range result.Matches {
 				found = append(found, diffMatch{view: v, start: m.Start, end: m.End})
@@ -182,8 +187,8 @@ func (a *App) applyDiffFind(t *diffTab, gen uint64, found []diffMatch, selected 
 		a.selectDiffMatch(t)
 		return
 	}
-	if selected < len(found) {
-		f.current = selected
+	if len(found) > 0 {
+		f.current = selected % len(found)
 	}
 	f.unvisited = true
 }

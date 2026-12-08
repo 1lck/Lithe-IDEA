@@ -573,6 +573,61 @@ func TestEditorFindDocumentEditsKeepEditorSelection(t *testing.T) {
 	}
 }
 
+func TestEditorFindReplaceCurrentChangesTheSelectedMatchAfterAnEdit(t *testing.T) {
+	h, _, d := essentialsDocument(t, "alpha beta alpha")
+	d.find.debounce = -1
+	d.view.SetSelection(0, 0)
+	h.app.openEditorFind(true, surfaceShortcut)
+	d.find.query.SetText("alpha")
+	d.find.replacement.SetText("omega")
+	h.settleChain()
+	h.await("query matches", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	if start, end := d.view.Selection(); start != 0 || end != len("alpha") {
+		t.Fatalf("query selection = %d..%d, want 0..%d", start, end, len("alpha"))
+	}
+	refreshed := func(what string) {
+		t.Helper()
+		h.settleChain()
+		h.await(what, func() bool { return !d.find.pending && d.find.key.version == d.view.Revision() })
+	}
+
+	// Undo restores the selected first match; Replace current changes it, not the next one.
+	h.click(center(h.hit(d.hit)))
+	h.settleChain()
+	d.view.SetSelection(0, len("alpha"))
+	if err := h.driver.Type("o"); err != nil {
+		t.Fatal(err)
+	}
+	refreshed("matches after typing over the match")
+	d.view.Undo()
+	refreshed("matches after undo")
+	if start, end := d.view.Selection(); d.view.TextSnapshot().String() != "alpha beta alpha" || start != 0 || end != len("alpha") {
+		t.Fatalf("undo left %q selected %d..%d", d.view.TextSnapshot().String(), start, end)
+	}
+	h.clickNamed(h.shared("desktop.editorFind.replaceOne"))
+	h.await("replace the restored match", func() bool { return !d.find.pending && d.view.TextSnapshot().String() == "omega beta alpha" })
+	h.await("matches after replacing", func() bool { return !d.find.pending && len(d.find.matches) == 1 })
+
+	// With only a caret after an edit, Replace current first shows its match, then replaces it.
+	h.click(center(h.hit(d.hit)))
+	h.settleChain()
+	d.view.SetSelection(len("omega "), len("omega "))
+	if err := h.driver.Type("x"); err != nil {
+		t.Fatal(err)
+	}
+	refreshed("matches after typing")
+	h.clickNamed(h.shared("desktop.editorFind.replaceOne"))
+	h.settleChain()
+	if got := d.view.TextSnapshot().String(); got != "omega xbeta alpha" {
+		t.Fatalf("the first Replace current after an edit changed the text to %q", got)
+	}
+	if start, end := d.view.Selection(); start != len("omega xbeta ") || end != len("omega xbeta alpha") {
+		t.Fatalf("the first Replace current after an edit selected %d..%d", start, end)
+	}
+	h.clickNamed(h.shared("desktop.editorFind.replaceOne"))
+	h.await("replace the shown match", func() bool { return !d.find.pending && d.view.TextSnapshot().String() == "omega xbeta omega" })
+}
+
 func TestEditorFindEscapeClosesFromEditorAndReplacement(t *testing.T) {
 	t.Run("replacement field", func(t *testing.T) {
 		h, _, d := essentialsDocument(t, "alpha beta\nalpha")

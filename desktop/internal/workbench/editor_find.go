@@ -297,10 +297,24 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 		ranges[i] = editorview.Range{Start: r.Start, End: r.End}
 	}
 	d.view.SetSearchMatches(ranges)
-	f.unvisited = !f.reveal
 	if f.reveal {
 		f.reveal = false
 		a.stepEditorFind(d, 0)
+		return
+	}
+	// The selection stays. When it is exactly a match, such as one restored by Undo, that match
+	// is current as if visited, so Replace current changes what the editor shows selected.
+	// Otherwise current, Core's match after the caret, is not yet visited.
+	f.unvisited = true
+	if n := len(f.matches); n > 0 {
+		anchor, active := d.view.SelectionOffsets()
+		start, end := min(anchor, active), max(anchor, active)
+		for _, i := range []int{f.current, (f.current - 1 + n) % n} {
+			if m := f.matches[i]; m.Start == start && m.End == end {
+				f.current, f.unvisited = i, false
+				break
+			}
+		}
 	}
 }
 
@@ -445,6 +459,12 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 				f.controls = append(f.controls, replaceOne.N().ID)
 				if replaceOne.Clicked() {
 					c.After(func() {
+						if f.unvisited {
+							// After an edit nothing is selected yet: show the match first, as Next
+							// would, and replace it on the next click.
+							a.stepEditorFind(d, 0)
+							return
+						}
 						r := f.replacement.Text()
 						at := f.matches[f.current].Start
 						a.performed("editor.find.replace", surfaceButton)
