@@ -222,6 +222,9 @@ type documentSet struct {
 	clock uint64
 	// opening are the paths being read, so a second click while one is read opens nothing.
 	opening map[string]bool
+	// openingTreeFocus marks previews that must not move keyboard focus when their read
+	// completes. An explicit open replaces this intent even while the read is in flight.
+	openingTreeFocus map[string]gfx.ID
 	// openWaiters are the callers that wait for a file being read to become a tab, or to fail.
 	openWaiters map[string][]func(*document, error)
 	// locations hold the latest requested position while a document opens.
@@ -297,12 +300,22 @@ func (a *App) syntaxRegistry() *syntax.Registry {
 // group. The file is read and its language's grammar loaded away from the window thread; a
 // file that cannot be read, is binary or is too large is not opened and the banner says why.
 func (a *App) openFile(p *project, path string) {
+	a.openFileWithTreeFocus(p, path, gfx.ID{})
+}
+
+// A single tree click previews a file while the row keeps Copy/Delete and arrow
+// keys. Enter, double-click and other open actions still give the editor focus.
+func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 	if path == "" {
 		return
 	}
 	path = filepath.Clean(path)
 	if d := p.docs.byPath(path); d != nil {
+		focus := a.focus
 		a.selectDocument(p, d.id)
+		if !treeFocus.IsZero() {
+			a.focus = focus
+		}
 		return
 	}
 	if p.remote != nil {
@@ -318,6 +331,14 @@ func (a *App) openFile(p *project, path string) {
 	if kind, ok := viewerKindOf(path); ok && !p.standalone {
 		a.openViewer(p, path, kind)
 		return
+	}
+	if treeFocus.IsZero() {
+		delete(p.docs.openingTreeFocus, path)
+	} else {
+		if p.docs.openingTreeFocus == nil {
+			p.docs.openingTreeFocus = make(map[string]gfx.ID)
+		}
+		p.docs.openingTreeFocus[path] = treeFocus
 	}
 	if p.docs.opening[path] {
 		return
@@ -375,6 +396,8 @@ func (a *App) openFile(p *project, path string) {
 		}
 		return func(a *App) {
 			delete(p.docs.opening, path)
+			preview := !p.docs.openingTreeFocus[path].IsZero()
+			delete(p.docs.openingTreeFocus, path)
 			location := p.docs.locations[path]
 			delete(p.docs.locations, path)
 			defer a.openFinished(p, path, err)
@@ -393,7 +416,11 @@ func (a *App) openFile(p *project, path string) {
 				// The kernel opens the file there only while the layout shows the group.
 				p.docs.group = g
 			}
+			focus := a.focus
 			a.placeDocumentOf(p, path, name, content, grammar, languageID, documentKind{large: large})
+			if preview {
+				a.focus = focus
+			}
 			if d := p.docs.byPath(path); d != nil {
 				d.encoding, d.hasBOM, d.diskBytes = read.encoding, read.hasBOM, read.disk
 				a.applyRecoveredDocument(p, d, restored)

@@ -4,17 +4,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 	"github.com/vivaui/viva/gfx"
 )
 
 // This file moves and copies project items from the project tree (matrix id workspace-files):
 // dragging a row onto a folder moves the item into it (Viva's drag source and drop target), and
-// the context menu cuts, copies and pastes items through the tree's own clipboard. A moved item
+// the context menu and tree shortcuts copy local files through the system clipboard. A moved item
 // keeps its open tabs, and a name that is taken gets the copy suffix when it is pasted or copied.
 
 // treeRowRef is what a tree row's hit identity names: the project-relative path and whether it is
@@ -28,6 +26,9 @@ type treeRowRef struct {
 type treeClipboard struct {
 	paths []string
 	cut   bool
+	// revision binds a local cut to one system clipboard write, not just its paths.
+	revision uint64
+	tracked  bool
 }
 
 // rememberRow records the node a row's hit identity names for the rest of this paint.
@@ -93,103 +94,22 @@ func (a *App) moveTreeItem(p *project, rel, dir string) {
 
 // treeCut and treeCopy put the item of n on the tree clipboard.
 func (a *App) treeCut(p *project, n *treeNode) {
-	p.tree.clip = treeClipboard{paths: []string{n.path}, cut: true}
-	a.performed("workspace.file.cut", surfaceContextMenu)
+	a.treeClipboardWrite(p, []string{n.path}, true, surfaceContextMenu)
 }
 
 func (a *App) treeCopy(p *project, n *treeNode) {
-	p.tree.clip = treeClipboard{paths: []string{n.path}}
-	a.performed("workspace.file.copy", surfaceContextMenu)
+	a.treeClipboardWrite(p, []string{n.path}, false, surfaceContextMenu)
 }
 
 // treeClipboardHas reports that there is something to paste.
 func (a *App) treeClipboardHas(p *project) bool {
-	return len(p.tree.clip.paths) > 0
+	// Reading another application's clipboard can block. Inspect it only after Paste,
+	// never while declaring a menu or painting a frame.
+	return p.remote == nil || len(p.tree.clip.paths) > 0
 }
 
 // treePaste puts the clipboard items into the folder n (or the folder of n when it is a file).
 // A cut item moves; a copied item is copied under a free name in the folder.
 func (a *App) treePaste(p *project, n *treeNode) {
-	if p.remote != nil {
-		a.remoteTreePaste(p, n)
-		return
-	}
-	dir := treeFolderOf(n)
-	clip := p.tree.clip
-	writePaths := append([]string{dir}, clip.paths...)
-	if a.rejectRemovalWrite(p, "project_tree_paste", writePaths...) {
-		return
-	}
-	language := a.language()
-	var failed error
-	var relocatedMoves []buildRootMove
-	for _, rel := range clip.paths {
-		src := filepath.Join(p.root, filepath.FromSlash(rel))
-		name := filepath.Base(filepath.FromSlash(rel))
-		dst := filepath.Join(p.root, filepath.FromSlash(dir), name)
-		if clip.cut {
-			if path.Dir(rel) == dir {
-				continue
-			}
-			if _, err := os.Lstat(dst); err == nil {
-				dst = freeCopyName(dst)
-			}
-			if err := wslpath.CheckMove(src, dst); err != nil {
-				failed = err
-				continue
-			}
-			if err := os.Rename(src, dst); err != nil {
-				failed = err
-			} else {
-				a.moveOpenDocuments(p, src, dst)
-				if dstRel, rerr := filepath.Rel(p.root, dst); rerr == nil {
-					dstSlash := filepath.ToSlash(dstRel)
-					a.relocateDirectoryRules(p, rel, dstSlash)
-					relocatedMoves = append(relocatedMoves, buildRootMove{from: rel, to: dstSlash})
-				}
-			}
-			continue
-		}
-		dst = freeCopyName(dst)
-		if err := copyTreeEntry(src, dst); err != nil {
-			failed = err
-		}
-	}
-	if len(relocatedMoves) > 0 {
-		a.relocateBuildLinkedRootsBatch(p, relocatedMoves)
-	}
-	if clip.cut {
-		p.tree.clip = treeClipboard{}
-	}
-	a.performed("workspace.file.paste", surfaceContextMenu)
-	if failed != nil {
-		a.operationFailed("project_tree_paste", documentLogError(failed))
-		a.notifyError(i18n.SharedFormat(language, "desktop.files.pasteFailed", map[string]string{"reason": treeErrorReason(failed)}))
-	}
-	a.listTree(p, dir)
-	for _, rel := range clip.paths {
-		a.listTree(p, path.Dir(rel))
-	}
-	a.loadGit(p)
-}
-
-// freeCopyName is dst when nothing is there, else dst with the copy suffix that keeps its
-// extension, "name copy.ext", "name copy 2.ext" and so on, the first free one.
-func freeCopyName(dst string) string {
-	if _, err := os.Lstat(dst); err != nil {
-		return dst
-	}
-	dir, base := filepath.Split(dst)
-	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-	for i := 1; ; i++ {
-		name := stem + " copy" + ext
-		if i > 1 {
-			name = stem + " copy " + strconv.Itoa(i) + ext
-		}
-		candidate := filepath.Join(dir, name)
-		if _, err := os.Lstat(candidate); err != nil {
-			return candidate
-		}
-	}
+	a.treePasteFrom(p, n, surfaceContextMenu)
 }

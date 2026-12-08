@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"path/filepath"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -115,6 +117,18 @@ func (a *App) projectTree(c ui.C, p *project) {
 	if a.elementShortcut(tree, shortcuts.OpenSelected) {
 		c.After(func() { a.openSelectedTreeFile(p) })
 	}
+	if tree.Shortcut(ui.Primary, "c") {
+		c.After(func() { a.treeClipboardWrite(p, treeNodePaths(t.batchTargets()), false, surfaceShortcut) })
+	}
+	if tree.Shortcut(ui.Primary, "x") {
+		c.After(func() { a.treeClipboardWrite(p, treeNodePaths(t.batchTargets()), true, surfaceShortcut) })
+	}
+	if tree.Shortcut(ui.Primary, "v") {
+		c.After(func() { a.treePasteFrom(p, t.selected, surfaceShortcut) })
+	}
+	if tree.Shortcut(0, "delete") {
+		c.After(func() { a.openTreeRemoval(p, treeNodePaths(t.batchTargets())) })
+	}
 	tree.Draw(t.areaHook())
 	a.focusTreeRow(c.Canvas(), t)
 	if i, ok := t.view.Toggled(); ok && i < len(t.rows) {
@@ -145,7 +159,12 @@ func (a *App) projectTree(c ui.C, p *project) {
 				}
 				switch {
 				case !n.dir:
-					a.activateTreeNode(p, n)
+					// Keyboard activation is a synthetic click with no pointer click count.
+					if clicked && info.Clicks > 0 && !repeated {
+						a.openFileWithTreeFocus(p, filepath.Join(p.root, filepath.FromSlash(n.path)), t.view.RowID(i))
+					} else {
+						a.activateTreeNode(p, n)
+					}
 				case !repeated:
 					a.toggleFolder(p, n)
 				}
