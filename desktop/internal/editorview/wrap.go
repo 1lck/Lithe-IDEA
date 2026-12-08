@@ -438,6 +438,12 @@ func (v *View) settleRows(canvas *gfx.Canvas) {
 // spliceRows follows an edit that turned lines first to oldLast into lines first to newLast:
 // it lays out the new lines and keeps the counts of all the others.
 func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
+	v.splicePreparedRows(first, oldLast, newLast, oldCount, nil, nil)
+}
+
+// splicePreparedRows accepts affected line layouts computed on a worker. Only
+// row counts and bounded visible-row caches are installed on the window thread.
+func (v *View) splicePreparedRows(first, oldLast, newLast, oldCount int, prepared []lineWrap, rows map[int][]wrapRow) {
 	v.dropRowsJob()
 	collapsed := len(v.fold.collapsed)
 	v.shiftFolds(first, oldLast, newLast)
@@ -455,14 +461,29 @@ func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
 		// A fold the edit opened changes the rows of lines outside it: lay them all out again.
 		v.wraps.reset()
 	}
+	for line, layout := range rows {
+		if v.rowCache == nil || len(v.rowCache) >= rowCacheLimit {
+			v.rowCache = make(map[int][]wrapRow)
+		}
+		v.rowCache[line] = layout
+	}
 	if !v.mapped() || v.wraps.len() != oldCount {
 		v.wraps.reset()
 		v.shiftDocBlocks(first, oldLast, newLast)
 		return
 	}
-	fresh := make([]lineWrap, newLast-first+1)
+	fresh := prepared
+	if fresh == nil {
+		fresh = make([]lineWrap, newLast-first+1)
+	}
 	for i := range fresh {
 		line := first + i
+		if prepared != nil {
+			if v.fold.hides(line) {
+				fresh[i].rows = 0
+			}
+			continue
+		}
 		size := v.text.LineEnd(line) - v.text.LineStart(line)
 		fresh[i] = lineWrap{cells: int32(min(size*tabSize, 1<<30))}
 		if c := v.caretLine; c.ok && c.line == line && c.text.Same(v.text) {
