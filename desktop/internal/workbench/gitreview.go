@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
@@ -138,7 +139,11 @@ func (a *App) openBlameIn(p *project, root, relative string) {
 			if err != nil {
 				reason, ok := a.remoteDocumentReason(err)
 				if !ok {
-					reason = reviewReason(err)
+					if errors.Is(err, documentio.ErrSymbolicLink) || errors.Is(err, documentio.ErrNotRegular) {
+						reason = a.documentReason(err)
+					} else {
+						reason = reviewReason(err)
+					}
 				}
 				b.err = i18n.SharedFormat(a.language(), "desktop.gitReview.blameFailed", map[string]string{"reason": reason})
 				a.operationFailed("git_blame", p.logError(documentLogError(err)))
@@ -149,35 +154,45 @@ func (a *App) openBlameIn(p *project, root, relative string) {
 	})
 }
 
-// readBlameText reads the lines of the saved file the blame refers to, bounded in size.
+// readBlameText reads the lines of the saved object the blame refers to, bounded in size.
+// For a symbolic link, Git blames the link target text itself rather than the target file.
 func readBlameText(_ context.Context, file string) ([]string, error) {
-	f, err := os.Open(file)
+	data, err := documentio.ReadFilePrefix(file, blameFileLimit)
+	if errors.Is(err, documentio.ErrSymbolicLink) {
+		target, linkErr := os.Readlink(file)
+		if linkErr != nil {
+			return nil, linkErr
+		}
+		return blameTextBytes([]byte(filepath.ToSlash(target))), nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	data := make([]byte, blameFileLimit)
-	n, err := f.Read(data)
-	if err != nil && n == 0 {
-		return nil, nil
-	}
-	return blameTextLines(data[:n]), nil
+	return blameTextBytes(data), nil
 }
 
 // remoteBlameText is readBlameText on the host of a remote workspace. A file larger than the
 // limit shows the annotations without its text, since the host sends a file whole or not at all.
 func remoteBlameText(ctx context.Context, host *remoteDocuments, file string) ([]string, error) {
-	data, err := host.read(ctx, file, blameFileLimit)
+	data, err := host.readBlame(ctx, file, blameFileLimit)
 	switch {
 	case errors.Is(err, errTooLarge):
 		// log-exempt: 预期的缺失：文件超过注解读取上限，注解照常显示，只是没有行内容。
 		return nil, nil
 	case err != nil:
 		return nil, err
-	case len(data) == 0:
-		return nil, nil
 	}
-	return blameTextLines(data), nil
+	return blameTextBytes(data), nil
+}
+
+func blameTextBytes(data []byte) []string {
+	if len(data) == 0 {
+		return nil
+	}
+	if len(data) > blameFileLimit {
+		data = data[:blameFileLimit]
+	}
+	return blameTextLines(data)
 }
 
 // blameTextLines splits the text of a blamed file into its lines.
