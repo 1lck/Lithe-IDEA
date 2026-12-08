@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/headless"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -115,6 +116,90 @@ func TestVisualEditorEssentials(t *testing.T) {
 					h.settleChain()
 				}
 				h.app.recentFiles.open, h.app.drafts.open = false, false
+			})
+		}
+	}
+}
+
+func TestVisualEditorReplaceToggle(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"en", "zh-Hans"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				prefs := store.At(t.TempDir())
+				if err := prefs.Save(settingsFile, settings{Theme: themeChoice(theme), Language: language, DisableAutoSave: true}); err != nil {
+					t.Fatal(err)
+				}
+				root := filepath.Join(t.TempDir(), "ReplaceDemo")
+				if err := os.MkdirAll(root, 0700); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(root, "greeting.txt")
+				source := "// Search and replace\n\nfunc greet(name string) string {\n    return \"Hello, \" + name\n}\n\nfunc preview() {\n    greet(\"Lithe\")\n    greet(\"世界 😀\")\n}\n"
+				if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+					t.Fatal(err)
+				}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1440, 900
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				h.open(root)
+				p := h.app.project
+				h.app.openFile(p, path)
+				h.settleChain()
+				d := p.docs.byPath(path)
+				if d == nil {
+					t.Fatal("document missing")
+				}
+				d.find.debounce = -1
+				d.view.SetSelection(0, 0)
+				h.app.openEditorFind(false, surfaceShortcut)
+				d.find.query.SetText("greet")
+				d.find.replacement.SetText("welcome")
+				h.app.refreshEditorFind(p, d)
+				h.await("normal matches", func() bool { return !d.find.pending && len(d.find.matches) == 3 })
+				capture := func(scene string) {
+					t.Helper()
+					h.app.invalidator.Invalidate()
+					h.settleChain()
+					if err := session.Screenshot(filepath.Join(out, "editor-replace-"+scene+"-"+theme+"-"+language+".png")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				capture("collapsed")
+				h.clickNamed(h.shared("desktop.editorFind.showReplace"))
+				capture("expanded")
+				// Open through the real large-file loader, with a reduced test budget.
+				largePath := filepath.Join(root, "large-log.txt")
+				if err := os.WriteFile(largePath, []byte(source+strings.Repeat("// log event\n", 600)), 0600); err != nil {
+					t.Fatal(err)
+				}
+				h.app.searchPreferences.MaxFileBytes = largeTestBudget
+				h.app.openFile(p, largePath)
+				h.settleChain()
+				d = p.docs.byPath(largePath)
+				if d == nil || !d.large {
+					t.Fatal("large file did not open in large-document mode")
+				}
+				d.find.debounce = -1
+				h.app.openEditorFind(true, surfaceShortcut)
+				d.find.query.SetText("greet")
+				d.find.replacement.SetText("welcome")
+				h.app.refreshEditorFind(p, d)
+				h.await("streamed match", func() bool { return !d.find.pending && len(d.find.matches) == 1 })
+				capture("large")
 			})
 		}
 	}

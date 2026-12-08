@@ -2086,6 +2086,9 @@ func (a *App) disposeProject(p *project) {
 	a.stopTestsForProject(p)
 	a.stopDebugForProject(p)
 	a.stopRunsForProject(p)
+	for _, output := range p.workflow.outputs {
+		output.find.dispose()
+	}
 	// Build providers and prepared applications belong to the workspace and
 	// are stopped before the project state is dropped.
 	a.stopBuild(p)

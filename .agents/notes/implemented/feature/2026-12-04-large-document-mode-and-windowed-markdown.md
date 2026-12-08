@@ -8,7 +8,7 @@
 现在这两类文件都能用，但做法不是“把上限调大”，而是换成不随文件大小增长的路径：
 
 1. **大文档模式**：超过整文件预算、不超过 2 GiB 的本地文本文件（UTF-8 以及普通文件支持的其他编码）分片流式读入 rope（一种把文本切成小块、编辑只改动几块的数据结构），
-   保留语法高亮、编辑和受保护的保存；所有需要“整篇文本一次交给别人”的功能在这类文档上关闭，其中包括语言服务器（LSP）。
+   保留语法高亮、编辑、逐个查找替换和受保护的保存；所有需要“整篇文本一次交给别人”的功能在这类文档上关闭，其中包括语言服务器（LSP）。
 2. **Markdown 窗口渲染**：超过 1 MiB 的 Markdown 只把视口附近约 0.5 MiB 的一段（窗口）交给渲染器，滚动接近窗口边缘时换下一段；
    源码和预览仍按文件自己的行号同步滚动。
 
@@ -36,10 +36,26 @@
 - **保存**：`documentio.WriteGuardedText` 把 rope 流式写到临时文件再替换，写之前把磁盘内容与上次读到的 rope 流式比较，
   保留“外部改过就不覆盖”的保护。纯 UTF-8 不经过编码；其他编码见下一节。
 - **外部修改检查**：先用 `documentio.Matches` 流式比较，确实不同才重新读入。
-- **关闭的功能**：语言服务器和所有依赖 `languageID` 的功能（大文档只取语法 grammar，`languageID` 为空）、文件内查找、
+- **关闭的功能**：语言服务器和所有依赖 `languageID` 的功能（大文档只取语法 grammar，`languageID` 为空）、全部替换、
   自动保存、恢复草稿、本地历史、Git 行标记与行内 blame、换行符转换、插件对文档的整篇编辑、HTML/SVG 预览、断点重定位。
   打开时用一条通知说明；被拒绝的命令提示“大文件不支持此功能”。
-- **保留的功能**：视口语法高亮（高亮器本来就只分词可见范围）、编辑、撤销重做、手动保存、Markdown 窗口预览。
+- **保留的功能**：视口语法高亮（高亮器本来就只分词可见范围）、编辑、撤销重做、手动保存、Markdown 窗口预览、文件内逐个查找和替换。
+
+### 查找和逐个替换（#2801）
+
+查找栏左侧按钮展开或收起替换输入。普通文档保留当前项、选区和全部替换；超过整文件预算时仍可展开替换并逐个操作，**只禁用全部替换**。
+Core 在读取正文前就拒绝大文档的批量请求，避免只有按钮禁用、其他调用入口仍能批量编辑。
+
+大文档把不可变 rope 快照借给 Core，由 Core 按需读取 64 KiB 数据块，匹配、正则捕获展开、循环导航和限额都在 Core。
+复用开源 `regex-cursor`（MIT/Apache-2.0）支持跨块正则与 Unicode，不在 Go 手写正则或把每个块当成独立文档。
+每次只返回一个匹配，不为总数保存或扫描全部匹配；向后查找从当前位置附近开始，向前查找在后台扫描之前的匹配，仍然可以取消。
+没有新增运行时文件或文本缓存，块缓冲随同步调用释放，不改变签名和增量更新基线。
+
+单次替换只改 rope 中受影响的部分，在工作线程准备行宽、UTF-16 坐标和折行行数；窗口线程合入已准备结果，保留其他行的高亮和布局索引。
+期间文档、保存基线、查询代次或折行宽度发生变化时不应用旧结果；只读和输入法组合输入仍禁止编辑。每次替换是一条独立撤销记录。
+
+正确做法：把 `TextSnapshot()` 交给 `FindEditorTextChunks` 的原生读适配器，由 Core 决定读取位置和数量。
+不要对大文档调用普通 `FindEditorText(snapshot.Bytes())`，也不要在每个数据块分别调用普通查找：前者复制整篇，后者丢失跨块匹配和正则上下文。
 
 ### 其他编码的大文档（`desktop/internal/workbench/large_document_encoding.go`）
 
@@ -239,9 +255,9 @@
   并行之后读入是 UTF-8 的两倍多时间，GBK 保存约慢二十倍；要再快需要 Core 提供不经 JSON 的分段编解码接口并启用快速汉字编码表（#2691）。
 - 超长行现在有颜色，所以含超长行的文档绘制从 1.3 µs 升到 4.5 µs、按键从 2.3 µs 升到 6.4 µs。
 - 编辑后的 Markdown 预览要等后台切点扫描完成才更新。
-- 大文档上没有查找、历史和语言功能。Core 的查找需要整篇载荷，分片查找要另行设计。
+- 大文档没有全部替换、历史和语言功能。查找和替换当前项支持分块读取；向前查找、跨很长范围的正则或找不到匹配时仍需后台扫描，取消请求终止读取。
 - 大文档的阈值规则和 Markdown 切点扫描目前写在 Go 平台层，属于应进 Core 的可共享逻辑，迁移另行跟踪。
-- 重新评估的触发条件：Core 提供分片文档接口后，查找、按段切分与编码转换、阈值判定应迁入 Core。
+- Core 已提供分块查找入口；按段切分与编码转换、阈值判定的现有迁移跟踪保持原范围。
 
 ## 界面截图
 
@@ -259,6 +275,9 @@
 - `./scripts/desktop/desktop-go.sh test ./internal/editor/rope/ ./internal/documentio/ ./internal/editorview/ ./internal/editor/syntax/ -count=1`
 - `./scripts/desktop/desktop-go.sh test ./internal/workbench/ -run 'Large|Markdown|Preview|Outline' -count=1`
 - `./scripts/desktop/perf/editor-bench.sh run --count 6`：改动前后对比写在 PR 说明里。
+
+- `./scripts/desktop/desktop-go.sh test ./internal/core ./internal/editorview ./internal/workbench -run 'EditorFind|PreparedSingleEdit|LargeDocumentFind' -count=1`：分块共享向量、替换入口、逐项导航、撤销与失效保护。
+- `LITHE_VISUAL_OUTPUT_DIR=<目录> ./scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual ./internal/workbench -run '^TestVisualEditorReplaceToggle$'`：中英文、明暗主题的收起/展开/大文档替换状态。
 
 ## 适用范围
 

@@ -50,8 +50,25 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 		}
 	}
 	lang := a.language()
-	change, changed := gitChangeAt(p.changesOf(repoID), rel)
-	tracked := !changed || (!change.Untracked && change.Status != "??" && !strings.HasPrefix(change.Status, "A"))
+	changes := p.changesOf(repoID)
+	change, changed := gitChangeAt(changes, rel)
+	underSummarized := false
+	if !changed {
+		if dir, covered := summarizedUntrackedParent(changes, rel); covered {
+			underSummarized = true
+			if lookup.untrackedResolved && lookup.untrackedRoot == root && lookup.untrackedPath == rel {
+				if lookup.untrackedChange != nil {
+					change, changed = *lookup.untrackedChange, true
+				}
+			} else {
+				if !lookup.untrackedLoading {
+					c.After(func() { a.loadFileGitMenuUntracked(lookup, root, rel, dir) })
+				}
+				return
+			}
+		}
+	}
+	tracked := !underSummarized && (!changed || (!change.Untracked && change.Status != "??" && !strings.HasPrefix(change.Status, "A")))
 	menu.Sub(i18n.Shared(lang, "desktop.files.gitSubmenu"), func(sub *ui.MenuItems) {
 		sub.WidthRange(220, 300)
 		if changed {

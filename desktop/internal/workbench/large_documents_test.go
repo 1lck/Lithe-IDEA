@@ -168,14 +168,65 @@ func TestLargeDocumentRefusesWholeTextCommands(t *testing.T) {
 	if isHTMLDocument(d) {
 		t.Fatal("a large HTML file has a page")
 	}
-	h.app.openEditorFind(false, surfaceShortcut)
-	if d.find.open {
-		t.Fatal("find opened in a large document")
-	}
 	before := d.view.Revision()
 	h.app.toggleLineEnding(d)
 	if d.view.Revision() != before {
 		t.Fatal("the line endings of a large document were converted")
+	}
+}
+
+func TestLargeDocumentFindReplacesOneAndDisablesOnlyReplaceAll(t *testing.T) {
+	text := "alpha 😀 alpha\n" + strings.Repeat("filler\n", largeTestBudget)
+	h, p, d := essentialsDocument(t, text)
+	// Use the same immutable native storage while selecting the large-document path.
+	d.large = true
+	d.find.debounce = -1
+	d.view.SetSelection(0, 0)
+	h.app.openEditorFind(false, surfaceShortcut)
+	d.find.query.SetText("alpha")
+	h.app.refreshEditorFind(p, d)
+	h.await("first streamed match", func() bool { return !d.find.pending && len(d.find.matches) == 1 })
+	h.app.invalidator.Invalidate()
+	h.settleChain()
+	if !d.find.open || d.find.replace {
+		t.Fatal("large-file Find did not open in collapsed mode")
+	}
+	h.clickNamed(h.shared("desktop.editorFind.showReplace"))
+	h.settleChain()
+	all, found := h.findPageHit(h.shared("desktop.editorFind.replaceAll"))
+	if !d.find.replace || !found || !all.Disabled {
+		t.Fatal("only Replace all must be disabled in a large document")
+	}
+	one, found := h.findPageHit(h.shared("desktop.editorFind.replaceOne"))
+	if !found || one.Disabled {
+		t.Fatal("Replace current is unavailable in a large document")
+	}
+	h.clickNamed(h.shared("desktop.editorFind.next"))
+	h.await("second streamed match", func() bool { return !d.find.pending && len(d.find.matches) == 1 && d.find.matches[0].Start == 11 })
+	h.clickNamed(h.shared("desktop.editorFind.previous"))
+	h.await("previous streamed match", func() bool { return !d.find.pending && len(d.find.matches) == 1 && d.find.matches[0].Start == 0 })
+	d.find.replacement.SetText("omega")
+	h.clickNamed(h.shared("desktop.editorFind.replaceOne"))
+	h.await("single streamed replacement", func() bool {
+		return !d.find.pending && d.view.TextSnapshot().String() == "omega 😀 alpha\n"+strings.Repeat("filler\n", largeTestBudget)
+	})
+	d.view.Undo()
+	if !d.view.TextSnapshot().EqualBytes([]byte(text)) {
+		t.Fatal("single large-document replacement was not undoable")
+	}
+	h.settleChain()
+	h.await("streamed matches after undo", func() bool { return !d.find.pending && len(d.find.matches) == 1 })
+	d.view.SetReadOnly(true)
+	h.app.invalidator.Invalidate()
+	h.settleChain()
+	one, found = h.findPageHit(h.shared("desktop.editorFind.replaceOne"))
+	if !found || !one.Disabled {
+		t.Fatal("read-only large document allowed replacement")
+	}
+	d.view.SetReadOnly(false)
+	h.app.closeEditorFind(d)
+	if d.find.open || d.find.timer != nil || d.find.cancel != nil {
+		t.Fatal("large-document find retained its resources")
 	}
 }
 

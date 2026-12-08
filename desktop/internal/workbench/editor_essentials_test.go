@@ -15,6 +15,43 @@ import (
 	"github.com/vivaui/viva/keymap"
 )
 
+func TestEditorFindToggleKeepsQueryScopeAndReplacement(t *testing.T) {
+	h, p, d := essentialsDocument(t, "one one one")
+	d.view.SetSelection(0, 7)
+	d.find.debounce = -1
+	h.app.openEditorFind(false, surfaceShortcut)
+	d.find.query.SetText("one")
+	d.find.selection = true
+	h.app.refreshEditorFind(p, d)
+	h.await("scoped matches", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	h.app.invalidator.Invalidate()
+	h.settleChain()
+	h.clickNamed(h.shared("desktop.editorFind.showReplace"))
+	h.settleChain()
+	if !d.find.replace || d.find.query.Text() != "one" || d.find.scope == nil || d.find.scope.End != 7 || !d.find.selection {
+		t.Fatal("expanding replacement changed query or scope")
+	}
+	d.find.replacement.SetText("two")
+	h.clickNamed(h.shared("desktop.editorFind.replaceOne"))
+	h.await("replace one in selection", func() bool { return d.view.TextSnapshot().String() == "two one one" && !d.find.pending })
+	d.view.Undo()
+	h.settleChain()
+	h.await("matches after undo", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	h.clickNamed(h.shared("desktop.editorFind.hideReplace"))
+	h.settleChain()
+	if d.find.replace || d.find.replacement.Text() != "two" || d.find.query.Text() != "one" {
+		t.Fatal("collapsing replacement lost the fields")
+	}
+	h.clickNamed(h.shared("desktop.editorFind.showReplace"))
+	h.settleChain()
+	h.clickNamed(h.shared("desktop.editorFind.replaceAll"))
+	h.await("replace all in selection", func() bool { return d.view.TextSnapshot().String() == "two two one" && !d.find.pending })
+	d.view.Undo()
+	if got := d.view.TextSnapshot().String(); got != "one one one" {
+		t.Fatalf("selection replacement undo: %q", got)
+	}
+}
+
 func essentialsDocument(t *testing.T, text string) (*harness, *project, *document) {
 	t.Helper()
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
