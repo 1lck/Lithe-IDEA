@@ -5,16 +5,16 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { verifyCIGate } from "./verify-ci-gate.mjs";
 
-const lanes = ["pins", "linux", "linux-test", "remote-server", "macos", "windows"];
+const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "macos", "windows"];
 const passed = () => Object.fromEntries(lanes.map((lane) => [lane, { result: "success" }]));
 
 test("ready PRs and main pushes require every lane to pass", { timeout: 1000 }, () => {
-  assert.doesNotThrow(() => verifyCIGate(passed(), false));
+  assert.doesNotThrow(() => verifyCIGate(passed(), false, false));
   for (const lane of lanes) {
     for (const result of ["failure", "cancelled", "skipped", undefined]) {
       const needs = passed();
       needs[lane].result = result;
-      assert.throws(() => verifyCIGate(needs, false), new RegExp(lane));
+      assert.throws(() => verifyCIGate(needs, false, false), new RegExp(lane));
     }
   }
 });
@@ -23,18 +23,36 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
   const needs = passed();
   needs.macos.result = "skipped";
   needs.windows.result = "skipped";
-  assert.doesNotThrow(() => verifyCIGate(needs, true));
+  assert.doesNotThrow(() => verifyCIGate(needs, true, false));
   for (const lane of lanes) {
     const broken = structuredClone(needs);
     broken[lane].result = "failure";
-    assert.throws(() => verifyCIGate(broken, true), new RegExp(lane));
+    assert.throws(() => verifyCIGate(broken, true, false), new RegExp(lane));
     delete broken[lane];
-    assert.throws(() => verifyCIGate(broken, true), /missing/);
+    assert.throws(() => verifyCIGate(broken, true, false), /missing/);
   }
-  for (const lane of ["pins", "linux", "linux-test", "remote-server"]) {
+  for (const lane of ["prepare", "pins", "linux", "linux-test", "remote-server"]) {
     const broken = structuredClone(needs);
     broken[lane].result = "skipped";
-    assert.throws(() => verifyCIGate(broken, true), new RegExp(lane));
+    assert.throws(() => verifyCIGate(broken, true, false), new RegExp(lane));
+  }
+});
+
+test("release-only commits skip heavy platform lanes but still require prepare, pins and linux", { timeout: 1000 }, () => {
+  const needs = passed();
+  for (const lane of ["linux-test", "remote-server", "macos", "windows"]) {
+    needs[lane].result = "skipped";
+  }
+  assert.doesNotThrow(() => verifyCIGate(needs, false, true));
+  for (const lane of ["prepare", "pins", "linux"]) {
+    const broken = structuredClone(needs);
+    broken[lane].result = "skipped";
+    assert.throws(() => verifyCIGate(broken, false, true), new RegExp(lane));
+  }
+  for (const lane of lanes) {
+    const broken = structuredClone(needs);
+    broken[lane].result = "failure";
+    assert.throws(() => verifyCIGate(broken, false, true), new RegExp(lane));
   }
 });
 
@@ -48,15 +66,17 @@ test("the gate job depends on exactly the lanes it requires", { timeout: 1000 },
 
 test("workflow entry point fails closed for missing or malformed inputs", { timeout: 15000 }, () => {
   const script = fileURLToPath(new URL("./verify-ci-gate.mjs", import.meta.url));
-  for (const [draft, needs, success] of [
-    ["false", JSON.stringify(passed()), true],
-    ["false", "{}", false],
-    ["true", "null", false],
-    ["false", "invalid json", false],
-    ["", JSON.stringify(passed()), false],
+  for (const [draft, releaseOnly, needs, success] of [
+    ["false", "false", JSON.stringify(passed()), true],
+    ["false", "true", JSON.stringify({ ...passed(), "linux-test": { result: "skipped" }, "remote-server": { result: "skipped" }, macos: { result: "skipped" }, windows: { result: "skipped" } }), true],
+    ["false", "", JSON.stringify(passed()), false],
+    ["false", "false", "{}", false],
+    ["true", "false", "null", false],
+    ["false", "false", "invalid json", false],
+    ["", "false", JSON.stringify(passed()), false],
   ]) {
     const result = spawnSync(process.execPath, [script], {
-      env: { ...process.env, CI_DRAFT: draft, CI_NEEDS: needs },
+      env: { ...process.env, CI_DRAFT: draft, CI_RELEASE_ONLY: releaseOnly, CI_NEEDS: needs },
       encoding: "utf8", timeout: 2000,
     });
     assert.ifError(result.error);

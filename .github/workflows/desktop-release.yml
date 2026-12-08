@@ -37,11 +37,15 @@ jobs:
     if: github.actor == github.repository_owner || contains(format(',{0},', vars.LITHE_RELEASE_ACTOR), format(',{0},', github.actor))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
     outputs:
       matrix: ${{ steps.packages.outputs.matrix }}
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       timestamp: ${{ steps.time.outputs.timestamp }}
+      preempted_runs: ${{ steps.preempt.outputs.preempted_runs }}
 
     steps:
       - name: Check out source
@@ -63,6 +67,16 @@ jobs:
       - name: Record the build time
         id: time
         run: printf 'timestamp=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+
+      # Give Desktop Release top runner priority by cancelling competing CI, AutoBuild and Core
+      # cache runs as soon as the release version is validated. Preempted CI runs are resumed
+      # automatically once build finishes releasing macOS/Windows runners.
+      - name: Preempt competing CI runs for release priority
+        id: preempt
+        if: ${{ !inputs.feed_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/common/release-priority.mjs preempt
 
   # A release runs in three stages. First the remote workspace server (linux amd64/arm64) and the
   # Windows GNU release Core are prepared in parallel on Linux runners (no Windows runner queue).
@@ -533,3 +547,33 @@ jobs:
             --prune-releases-prefix desktop-v \
             --keep-releases 8 \
             "${protect_args[@]}"
+
+  # Runs on ubuntu-latest as soon as build releases macOS/Windows runners (independent of publish
+  # and update-feed) so preempted Desktop CI / Core cache runs automatically resume.
+  resume-ci:
+    name: Resume preempted CI
+    if: >-
+      ${{ always() && !inputs.feed_only
+      && needs.prepare.result == 'success'
+      && needs.prepare.outputs.preempted_runs != ''
+      && needs.prepare.outputs.preempted_runs != '[]' }}
+    needs:
+      - prepare
+      - build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+      - name: Check out priority script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci/common
+
+      - name: Resume preempted CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREEMPTED_RUNS: ${{ needs.prepare.outputs.preempted_runs }}
+        run: node scripts/ci/common/release-priority.mjs resume
