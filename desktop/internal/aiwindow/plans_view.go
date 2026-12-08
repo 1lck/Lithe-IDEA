@@ -152,7 +152,7 @@ func (w *window) planNameField(c ui.C) {
 			}
 		})
 		if ps.problem != "" {
-			ui.Wrap(c.Part("problem"), w.planProblemText(ps.problem)).FontSize(12).Color(pal.red).FillWidth()
+			ui.Wrap(c, w.planProblemText(ps.problem)).FontSize(12).Color(pal.red).FillWidth()
 		}
 		w.aside(c.Part("hint"), i18n.Shared(w.lang, "desktop.aiWindow.plans.nameHint"))
 	})
@@ -279,7 +279,7 @@ func (w *window) planRenameField(c ui.C) {
 			}
 		})
 		if ps.renameProblem != "" {
-			ui.Wrap(c.Part("problem"), w.planProblemText(ps.renameProblem)).FontSize(12).Color(pal.red).FillWidth()
+			ui.Wrap(c, w.planProblemText(ps.renameProblem)).FontSize(12).Color(pal.red).FillWidth()
 		}
 	})
 }
@@ -448,19 +448,19 @@ func (w *window) planApplyDialog(c ui.C) {
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
 			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.plans.applyText")).FontSize(12).Color(pal.muted).LineHeight(18).FillWidth()
 			if d.again {
-				ui.Wrap(c.Part("again"), i18n.Shared(w.lang, "desktop.aiWindow.plans.applyAgain")).FontSize(12).Color(pal.amber).LineHeight(18).FillWidth()
+				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.plans.applyAgain")).FontSize(12).Color(pal.amber).LineHeight(18).FillWidth()
 			}
 			if ps.notice != "" {
 				w.noticeBanner(c.Part("notice"), ps.notice, func() { ps.notice = "" })
 			}
 			switch {
 			case d.loading:
-				ui.Text(c.Part("loading"), i18n.Shared(w.lang, "desktop.aiWindow.plans.previewing")).FontSize(12).Color(pal.faint)
+				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.plans.previewing")).FontSize(12).Color(pal.faint)
 			case d.err != "":
 				w.errorBanner(c.Part("error"), d.err, func() { m.readPreview(false) })
 			case d.preview != nil:
 				if !previewChanges(d.preview) {
-					ui.Wrap(c.Part("same"), i18n.Shared(w.lang, "desktop.aiWindow.plans.noChanges")).FontSize(12).Color(pal.fg).LineHeight(18).FillWidth()
+					ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.plans.noChanges")).FontSize(12).Color(pal.fg).LineHeight(18).FillWidth()
 				}
 				ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(planApplyListHeight).PadRight(6).Gap(12).Children(func() {
 					for _, agent := range d.preview.Agents {
