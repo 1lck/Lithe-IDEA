@@ -466,6 +466,12 @@ func (a *App) openPluginSettingsSearch(surface actionSurface, query string) {
 	a.openSettingsPageWith(surface, settingsMarketplace, query)
 }
 
+// openMarketplacePlugin shows the Marketplace on the community store's listing of pluginID, which
+// a lithe://plugins/ link asks for. It only shows the listing; installing stays the user's click.
+func (a *App) openMarketplacePlugin(surface actionSurface, pluginID string) {
+	a.openSettingsPageWith(surface, settingsMarketplacePlugin, pluginID)
+}
+
 // openTerminalSettings shows the settings window on its Terminal page, where the shell new
 // terminals run is picked.
 func (a *App) openTerminalSettings(surface actionSurface) {
@@ -505,6 +511,9 @@ const (
 	// settingsInstalledPlugin is the Installed tab of the Plugins page on one plugin, whose ID is
 	// the query; a missing agent CLI leads there, where the plugin's command installer is offered.
 	settingsInstalledPlugin
+	// settingsMarketplacePlugin is the Marketplace tab on one plugin of the community store, whose
+	// ID is the query; a lithe://plugins/ link leads there.
+	settingsMarketplacePlugin
 )
 
 func (a *App) openSettingsPage(surface actionSurface, page settingsPage) {
@@ -571,7 +580,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 	if a.application == nil {
 		return
 	}
-	if page == settingsPlugins || page == settingsMarketplace || page == settingsInstalledPlugin {
+	if page == settingsPlugins || page == settingsMarketplace || page == settingsInstalledPlugin || page == settingsMarketplacePlugin {
 		a.reloadPluginLanguages()
 	}
 	a.post(func(a *App) {
@@ -630,6 +639,8 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			err = a.settingsWindow.OpenAgents(a.application, current)
 		case settingsInstalledPlugin:
 			err = a.settingsWindow.OpenInstalledPlugin(a.application, current, query)
+		case settingsMarketplacePlugin:
+			err = a.settingsWindow.OpenMarketplacePlugin(a.application, current, query)
 		default:
 			err = a.settingsWindow.Open(a.application, current)
 		}

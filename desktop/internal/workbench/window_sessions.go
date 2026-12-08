@@ -85,6 +85,7 @@ const (
 func newWindowSessions(first *App, options Options) *windowSessions {
 	options.OpenPath = ""
 	options.OpenFile = ""
+	options.Link = nil
 	// The first workbench alone takes handed launches; a tab's workbench has no inbox.
 	options.Launches = nil
 	options.first = first

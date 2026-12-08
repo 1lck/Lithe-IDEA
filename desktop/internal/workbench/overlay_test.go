@@ -24,6 +24,23 @@ func askInBackground(t *testing.T, h *harness, request pluginservice.PromptReque
 	return answers
 }
 
+// awaitAnswer pumps the window until the prompt asked by askInBackground is answered: the
+// window answers on the wake after the key or click, so a bare receive would never see it.
+func (h *harness) awaitAnswer(answers <-chan *int) *int {
+	h.t.Helper()
+	var choice *int
+	answered := false
+	h.await("the prompt answered", func() bool {
+		select {
+		case choice = <-answers:
+			answered = true
+		default:
+		}
+		return answered
+	})
+	return choice
+}
+
 func TestPluginPromptButtonsAnswerWithTheirIndex(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	answers := askInBackground(t, h, pluginservice.PromptRequest{PluginID: "p", Text: "go?", Actions: []string{"No", "Yes"}})
@@ -31,7 +48,7 @@ func TestPluginPromptButtonsAnswerWithTheirIndex(t *testing.T) {
 		t.Fatalf("the prompt focused %q, want its last action", got)
 	}
 	h.clickNamed("Yes")
-	if choice := <-answers; choice == nil || *choice != 1 {
+	if choice := h.awaitAnswer(answers); choice == nil || *choice != 1 {
 		t.Fatalf("answer = %v, want the second action", choice)
 	}
 	h.settle()
@@ -46,7 +63,7 @@ func TestPluginPromptEscapeDismissesIt(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if choice := <-answers; choice != nil {
+	if choice := h.awaitAnswer(answers); choice != nil {
 		t.Fatalf("a dismissed prompt answered %d", *choice)
 	}
 }

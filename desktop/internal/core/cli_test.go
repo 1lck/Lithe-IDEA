@@ -23,6 +23,8 @@ func TestCLISharedFixture(t *testing.T) {
 			Args                       []string
 			Action                     string
 			Detach, NewWindow, HandOff bool
+			// Path is the planned path where the case names one; PluginID the plugin of a link.
+			Path, PluginID string
 		}
 		Targets []struct {
 			Kind, Mode string
@@ -39,6 +41,16 @@ func TestCLISharedFixture(t *testing.T) {
 		if err != nil || plan.Action != test.Action || plan.Detach != test.Detach ||
 			plan.NewWindow != test.NewWindow || plan.HandOff != test.HandOff {
 			t.Fatalf("launch %+v: %+v %v", test, plan, err)
+		}
+		if test.Path != "" && plan.Path != test.Path {
+			t.Fatalf("launch %+v planned path %q", test, plan.Path)
+		}
+		// Only the link action carries a link, and its href is the canonical form of the plugin's.
+		switch {
+		case test.Action == "link" && (plan.Link == nil || plan.Link.Kind != "plugin" || plan.Link.PluginID != test.PluginID || plan.Link.Href != "lithe://plugins/"+test.PluginID):
+			t.Fatalf("link %+v planned %+v", test, plan.Link)
+		case test.Action != "link" && plan.Link != nil:
+			t.Fatalf("launch %+v planned a link %+v", test, plan.Link)
 		}
 	}
 	for _, test := range fixture.Targets {

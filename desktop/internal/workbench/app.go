@@ -341,6 +341,8 @@ type Options struct {
 	OpenPath string
 	// OpenFile creates an isolated document session, before any plugin service exists.
 	OpenFile string
+	// Link is a lithe:// link the window shows once it exists (launch_handoff.go); nil for none.
+	Link *core.CLILink
 	// Launches are the launches later starts hand to this process, which holds the claim;
 	// nil when another copy holds it or none could be made (launch_handoff.go).
 	Launches *LaunchInbox
@@ -764,6 +766,8 @@ type App struct {
 	// startupPath is the project folder the window opens once it exists (Options.OpenPath).
 	startupPath string
 	startupFile string
+	// startupLink is the lithe:// link the window shows once it exists (Options.Link).
+	startupLink *core.CLILink
 	// openingRoot tracks an in-flight local project open before openProjectWithTrust installs a.project.
 	openingRoot string
 	// newWindow is Options.NewWindow.
@@ -1107,6 +1111,7 @@ func New(options Options) *App {
 		store:                options.Store,
 		startupPath:          options.OpenPath,
 		startupFile:          options.OpenFile,
+		startupLink:          options.Link,
 		launches:             options.Launches,
 		newWindow:            options.NewWindow,
 		documentOnly:         options.OpenFile != "",
@@ -1356,8 +1361,15 @@ func (a *App) Run() error {
 			// The tab shown when the event arrives opens it, so its notice is seen.
 			a.post(func(a *App) { a.sessions.active.openSystemDocument(path) })
 		})
+		// macOS opens a lithe:// link with an event, whether it started Lithe for the link or
+		// Lithe was running; other systems start Lithe with the link as its argument, which the
+		// start hands to a running copy. Viva queues the event like Finder's documents.
+		application.OnOpenURL(func(url string) {
+			a.post(func(a *App) { a.sessions.active.receiveSystemLink(url) })
+		})
 		// Launches queued while the window opened are applied, in order, like Finder events.
 		a.attachLaunches()
+		a.openStartupLink()
 		a.startUpdates()
 		a.startPluginInventory()
 		if !a.documentOnly {
