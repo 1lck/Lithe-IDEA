@@ -486,7 +486,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # for default automatic workspace session save and startup restore.
 # Core main at c44c9767 (#303, on top of #302): chunked editor find and individual
 # replacements, plus authorized cross-root system clipboard copies.
-PINNED_CORE_REVISION="c44c97671d414f34de684e40deca46acfac60586"
+# TEMPORARY: the head d2cba0c6 of Core PR #304 (on top of c44c9767), not yet on Core main:
+# editor.folding.defaultCollapsed and the four fold*ByDefault editor preferences. Replace it
+# with #304's commit on Core main before this desktop change merges.
+PINNED_CORE_REVISION="d2cba0c6c42c312eb815d53e241c7c6c1f533bfe"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
