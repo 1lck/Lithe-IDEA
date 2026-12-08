@@ -206,12 +206,17 @@ func TestWriteTextFileIsWholeOrNothing(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old"), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	// Windows reports its own permission bits rather than 0640, so compare with what it reports.
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := writeTextFile(path, "new"); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if text, _ := os.ReadFile(path); err != nil || string(text) != "new" || info.Mode().Perm() != 0o640 {
-		t.Fatalf("file %q, mode %v, %v", text, info.Mode(), err)
+	if text, _ := os.ReadFile(path); err != nil || string(text) != "new" || info.Mode().Perm() != before.Mode().Perm() {
+		t.Fatalf("file %q, mode %v (was %v), %v", text, info.Mode(), before.Mode(), err)
 	}
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
