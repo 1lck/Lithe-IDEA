@@ -3,8 +3,10 @@
 package workbench
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +57,7 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 		{"editor-return", func(t *testing.T, h *harness, capture func(string)) {
 			checkFileMenuDiffReturnsToOwnDocument(t, h, true, capture)
 		}},
+		{"summarized-untracked", checkFileMenuSummarizedUntrackedVisual},
 	}
 	for _, style := range []struct {
 		theme    themeChoice
@@ -101,4 +104,53 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 			})
 		}
 	}
+}
+
+func checkFileMenuSummarizedUntrackedVisual(t *testing.T, h *harness, capture func(string)) {
+	root := fileMenuDiffTestRoot(t)
+	requireTestGit(t)
+	gitRun(t, root, "init")
+	gitRun(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
+	if err := os.WriteFile(filepath.Join(root, "base.txt"), []byte("base\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "add", "base.txt")
+	gitRun(t, root, "commit", "-m", "initial")
+
+	bulkDir := filepath.Join(root, "bulk")
+	if err := os.MkdirAll(bulkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 101; i++ {
+		name := fmt.Sprintf("item-%03d.txt", i)
+		body := fmt.Sprintf("content item-%03d\nline two\n", i)
+		if err := os.WriteFile(filepath.Join(bulkDir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p := h.openTree(t, root)
+	h.settleUntil("bulk/ summarized in Git status", func() bool {
+		c, ok := p.git.changeAt("bulk/")
+		return ok && c.Untracked && c.UntrackedFileCount > 100
+	})
+	h.settleUntil("bulk folder in tree", func() bool { return p.tree.find("bulk") != nil })
+	h.app.toggleFolder(p, p.tree.find("bulk"))
+	h.settleUntil("bulk/item-001.txt in tree", func() bool { return p.tree.find("bulk/item-001.txt") != nil })
+
+	h.rightClickAt(h.treeRowHit("item-001.txt").Bounds)
+	h.settleChain()
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	actions := h.topMenuItems()
+	if !slices.Contains(actions, h.shared("desktop.files.stage")) || !slices.Contains(actions, h.shared("desktop.files.showDiff")) {
+		t.Fatalf("visual menu actions = %v, want stage and showDiff", actions)
+	}
+	if slices.Contains(actions, h.shared("git.blame.annotate")) {
+		t.Fatalf("visual menu actions = %v, must not offer Annotate", actions)
+	}
+	capture("menu")
+
+	h.popupClick(h.shared("desktop.files.showDiff"))
+	fileMenuDiffReady(h, p, "bulk/item-001.txt")
+	capture("diff")
 }
