@@ -699,6 +699,12 @@ func TestProjectSearchF4OpensTheSelectedMatchAndKeepsItsPlace(t *testing.T) {
 	}
 	press(gfx.KeyF7)
 	opensAt(p.search.matches[0], 2)
+
+	// Enter opens the selected match too. The list reports it in the paint after the key, where an
+	// action left for after the frame would be dropped.
+	focusRow(3)
+	press(gfx.KeyEnter)
+	opensAt(p.search.matches[1], 3)
 }
 
 func TestFindInFilesPrefillsAndSelectsSingleLineEditorSelection(t *testing.T) {

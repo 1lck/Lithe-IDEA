@@ -231,6 +231,30 @@ func TestWelcomeOpeningMissingProjectOffersToRemoveIt(t *testing.T) {
 	}
 }
 
+// Enter on a recent project opens it as a click does. The list reports Enter in the paint after the
+// key, where an action left for after the frame would be dropped; a missing project shows that it
+// was opened by asking to remove it.
+func TestWelcomeEnterOnRecentProjectOpensIt(t *testing.T) {
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	path := filepath.Join(t.TempDir(), "private-missing-project")
+	h.seedRecent([]core.RecentProject{{Path: path}})
+	if err := h.driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+	name := h.app.welcome.row(path, 1).name
+	for i := 0; i < 12 && h.focusedName() != name; i++ {
+		h.key(gfx.KeyTab)
+	}
+	if h.focusedName() != name {
+		t.Fatal("keyboard focus did not reach the recent project")
+	}
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if len(h.app.prompts.queue) != 1 || h.app.prompts.queue[0].title != h.shared("fileSystem.recentProjectUnavailableTitle") {
+		t.Fatal("Enter on a recent project did not open it")
+	}
+}
+
 func TestWelcomeRemoveKeepsRecentEntryWhenSavingFails(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	path := t.TempDir()
