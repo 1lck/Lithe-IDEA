@@ -139,6 +139,18 @@ func (w *window) setEditorPresentation(value core.EditorPreferences) {
 	if value.RenderDocCommentsInReadOnly != w.sess.values.EditorPreferences.RenderDocCommentsInReadOnly {
 		stored.RenderDocCommentsInReadOnly = &value.RenderDocCommentsInReadOnly
 	}
+	if value.FoldImportsByDefault != w.sess.values.EditorPreferences.FoldImportsByDefault {
+		stored.FoldImportsByDefault = &value.FoldImportsByDefault
+	}
+	if value.FoldMethodsByDefault != w.sess.values.EditorPreferences.FoldMethodsByDefault {
+		stored.FoldMethodsByDefault = &value.FoldMethodsByDefault
+	}
+	if value.FoldNestedTypesByDefault != w.sess.values.EditorPreferences.FoldNestedTypesByDefault {
+		stored.FoldNestedTypesByDefault = &value.FoldNestedTypesByDefault
+	}
+	if value.FoldTypesInFunctionsByDefault != w.sess.values.EditorPreferences.FoldTypesInFunctionsByDefault {
+		stored.FoldTypesInFunctionsByDefault = &value.FoldTypesInFunctionsByDefault
+	}
 	if resolved, ok := w.resolveEditorPresentation(stored); ok {
 		stored.AutoSaveDelayMilliseconds = &resolved.AutoSaveDelayMilliseconds
 		w.publishEditorPresentation(stored, resolved)

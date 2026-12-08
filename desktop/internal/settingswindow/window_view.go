@@ -730,6 +730,7 @@ func (w *window) editorPage(c ui.C) {
 			}
 		})
 		w.vimCard(c)
+		w.editorFoldingCard(c.Part("folding-settings"))
 	})
 	if w.tabRowsPick != values.EditorTabRows {
 		w.setTabRows(w.tabRowsPick, false)

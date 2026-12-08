@@ -366,7 +366,8 @@ func pageKeywords(language i18n.Language, id pageID) string {
 			i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +
 			i18n.Shared(language, "desktop.editorPrefs.rainbowVariables") + " " +
 			i18n.Shared(language, "desktop.editorPrefs.indentGuides") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides")
+			i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides") + " " +
+			i18n.Shared(language, "desktop.editorPrefs.folding.keywords")
 	case pageFileTypeMappings:
 		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
 	case pageGit:
