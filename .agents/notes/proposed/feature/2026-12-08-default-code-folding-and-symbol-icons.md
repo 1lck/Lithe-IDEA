@@ -98,7 +98,7 @@
 - Structure 窗口（`outline_view.go` 的 `symbolBadge`）：有图标就画图标，没有就保留现在的彩色字母。
 - 全局搜索的“类型”和“符号”结果：这两类行只来自语言服务器的 `workspace/symbol`，由桌面端的 `everywhereRankedMatches` 拼成；Core 的全局搜索从不返回这两类结果。所以符号类型只在桌面端记录：给这类行记下 `SymbolKind`（只在宿主内使用，不加进 Core 的搜索结果契约），`everywhereRow` 有它时显示符号图标，没有时仍显示文件图标。
 - 已知限制：LSP 的 `SymbolKind` 里没有“注解”。jdtls 可能把注解类型报成 Interface，那样注解会显示成接口图标。宿主不能按 `@interface` 文本或 jdtls 的私有输出去区分。需要先在 Java 插件仓库实测，结果写进 PR 说明，并为“区分注解”单独开 Issue。
-- `fileicons.ForType`、`fileicons.ForSymbol` 从引入起就没有被包外调用过，已按 develop-lithe 第九节建单 [#2820](https://github.com/1lck/Lithe-IDEA/issues/2820)。第三个 PR 不顺手删除它们；新的按 `SymbolKind` 取图标的函数合入后，由 #2820 确认新函数覆盖了旧用途，再删除旧入口。
+- `fileicons.ForType`、`fileicons.ForSymbol` 从引入起就没有被包外调用过，已按 develop-lithe 第九节建单 [#2820](https://github.com/1lck/Lithe-IDEA/issues/2820)，由 [#2835](https://github.com/1lck/Lithe-IDEA/pull/2835) 在图标 PR 之前单独删除。图标 PR 新增的按 `SymbolKind` 取图标的函数，是 `fileicons` 里唯一的符号图标入口。`class.svg`、`class_dark.svg`、`variable.svg` 和生成的 `Class`、`ClassDark`、`Variable` 保留，图标 PR 选图时可以复用。
 
 ### 正确做法
 
@@ -114,7 +114,7 @@
 
 ### 交付顺序
 
-一共 3 个 PR，再加一步清理 #2820。顺序是：Core PR → 默认折叠 PR → 图标 PR → 清理 #2820。每个 PR 合入后，下一个从最新的 `main` 重新拉分支或 rebase，不叠在未合入的分支上。
+一共 3 个 PR。顺序是：Core PR → 默认折叠 PR → 图标 PR。#2820 的清理不再排在最后，已由 #2835 提前单独提交，见下方“清理 #2820”。每个 PR 合入后，下一个从最新的 `main` 重新拉分支或 rebase，不叠在未合入的分支上。
 
 **① Core PR（Lithe-core-rust）：最先提交，后面两个 PR 都依赖它**
 
@@ -153,10 +153,11 @@
 - 在 PR 说明里写明 jdtls 下注解类型实际显示成什么图标，并为“区分注解”单独开 Issue。
 - 这个 PR 合入时，#2763 才算全部完成。所以要在这个 PR 里把本 Note 从 `proposed/` 移到 `implemented/`：把“提案”改写成“决策”，补上“后果”和“验证”两节，并运行 `./scripts/agent-notes/verify-agent-notes.sh`。
 
-**④ 清理 #2820：③ 合入后再做**
+**清理 #2820：已由 #2835 提前单独提交，不再等 ③**
 
-- 先确认按 `SymbolKind` 取图标的新函数已经覆盖旧用途，再删除 `fileicons.ForType`、`fileicons.ForSymbol` 和只服务它们的枚举值。
-- 单独提一个小 PR，不夹在 ③ 里。
+- 原计划是 ③ 合入后，先确认新函数覆盖了旧用途，再删除旧入口。实际核对发现 `fileicons.ForType`、`fileicons.ForSymbol` 没有任何调用方，“覆盖旧用途”没有内容可确认，所以提前删除，让 ③ 从一开始就只有一套符号图标接口。
+- #2835 只删除这两个函数、只服务它们的枚举值和对应测试，保留图标资源，不改变界面行为。它仍是单独的小 PR，没有夹在 ③ 里。
+- ③ 开始前确认 #2835 已合入 `main`，再从包含它的 `main` 拉分支。③ 里不要再新增只区分“类型 / 非类型”的入口。
 
 **之后单独开的 Issue**
 
