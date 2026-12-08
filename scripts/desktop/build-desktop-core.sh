@@ -488,9 +488,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # replacements, plus authorized cross-root system clipboard copies.
 # Core main at a42febd5 (#307): agents.updateQueue moves a queued input and steers one
 # into the running turn.
-# Core #308 at 4920b512 (feat/lithe-deep-links, on top of a42febd5): application.cli.planLaunch
-# plans lithe://plugins/<id> links and decodes file:// arguments; moves to main once #308 merges.
-PINNED_CORE_REVISION="4920b51236fc26a3ad613ef64077876da824a8ef"
+# Core main at fc386e4a (#308): application.cli.planLaunch plans lithe://plugins/<id> links
+# and decodes file:// arguments.
+PINNED_CORE_REVISION="fc386e4a5ae58f7c5fe387e1cad11260cc8d52d9"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
