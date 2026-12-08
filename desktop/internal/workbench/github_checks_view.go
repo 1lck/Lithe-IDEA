@@ -107,7 +107,7 @@ func (a *App) drawPullRequestChecksAndReviews(c ui.C, p *project, pr *pullReques
 							}
 						}
 					})
-					a.drawPullRequestText(row.C, &entry.text, i18n.Shared(lang, "desktop.github.comment"), true)
+					a.drawPullRequestMarkdown(row.C, entry.text, i18n.Shared(lang, "desktop.github.comment"))
 				})
 			})
 		}

@@ -12,7 +12,9 @@
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_checks_view_test.go",
       "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
     ]
   },
   "windows": {
@@ -24,11 +26,13 @@
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_checks_view_test.go",
       "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
     ]
   },
   "owner": "GitHub",
-  "verification": "创建、查看和回复 Review/评论，确认权限错误和网络失败不会丢失草稿。",
+  "verification": "验证 Review 线程及回复中的标题、粗体、链接、引用、行内及围栏代码按 Markdown 阅读；验证本地评论草稿的预览/编辑切换不提交评论或 Review，切换标签和失败时保留草稿。运行 GitHub/PullRequest 定向无头场景；两端真实账号与原生窗口验收保持 pending。",
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -46,5 +50,5 @@
       "verificationStatus": "pending"
     }
   },
-  "notes": "Viva：检查与 Review 共用虚拟视口；分组标题显示计数，检查为可点击的平铺行，Review 根线程缩进在文件下、回复再缩进。对话页使用作者与正文的轻量卡片。检查轮询、独立评论草稿、错误处理与过期结果保护沿用既有实现，行内 Review 回复仍未实现，保持 partial。"
+  "notes": "Viva：检查与 Review 共用虚拟视口，保留既有分组、检查轮询、错误处理与过期结果隔离。对话页使用作者与正文的轻量卡片。Review 根线程和回复正文复用 Core Markdown 方言及原生 MarkdownView，常用任务列表、表格、链接、引用与语法着色代码正常阅读，远端正文只读。本地评论/Review 草稿默认预览，铅笔进入编辑，眼睛切回预览，不提交、不覆盖草稿；行内 Review 回复仍未实现，保持 partial。"
 }

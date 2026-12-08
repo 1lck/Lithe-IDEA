@@ -750,7 +750,8 @@ type App struct {
 	// pullRequests belongs to the independent GitHub sidebar (github_prs.go).
 	pullRequests pullRequestState
 	// prCreate is the GitHub tool window's create form (github_create.go).
-	prCreate prCreateState
+	prCreate            prCreateState
+	githubMarkdownQueue []*pullRequestMarkdown
 	// savedBackground is the window background last offered to the store (window_background.go).
 	savedBackground gfx.Color
 	focus           focusTarget
