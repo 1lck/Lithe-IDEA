@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.github.diff.title",
+      "description": "GitHub remote read-only diff tab title",
+      "platforms": ["desktop"],
+      "parameters": {"number": "string", "path": "string"}
+    },
+    {
+      "id": "desktop.github.diff.open",
+      "description": "GitHub file action and tooltip: open the existing diff editor",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.github.diff.unavailable",
+      "description": "The text diff is missing or could not be opened; the web page can show its available details",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.github.markdown.edit",
+      "description": "GitHub local Markdown draft action and tooltip: show its source editor",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.github.markdown.preview",
+      "description": "GitHub local Markdown draft action and tooltip: show the rendered preview without submitting",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.github.markdown.empty",
+      "description": "GitHub empty Markdown draft preview",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.github.diff.title": "PR #{number} · {path}",
+      "desktop.github.diff.open": "View diff",
+      "desktop.github.diff.unavailable": "Text diff unavailable. Open this pull request on GitHub for details.",
+      "desktop.github.markdown.edit": "Edit Markdown",
+      "desktop.github.markdown.preview": "Preview Markdown",
+      "desktop.github.markdown.empty": "No content yet"
+    },
+    "zh-CN": {
+      "desktop.github.diff.title": "PR #{number} · {path}",
+      "desktop.github.diff.open": "查看差异",
+      "desktop.github.diff.unavailable": "文本差异不可用，请在 GitHub 打开此 Pull Request 查看详情。",
+      "desktop.github.markdown.edit": "编辑 Markdown",
+      "desktop.github.markdown.preview": "预览 Markdown",
+      "desktop.github.markdown.empty": "暂无内容"
+    }
+  }
+}

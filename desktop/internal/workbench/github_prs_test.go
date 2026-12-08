@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/githubapi"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
@@ -22,6 +26,58 @@ type pullRequestClientStub struct {
 	mu      sync.Mutex
 	calls   []core.GitHubRequest
 	respond func(context.Context, core.GitHubRequest) (json.RawMessage, error)
+}
+
+func TestPullRequestFileOpensRemoteReadOnlyDiff(t *testing.T) {
+	h, client := newPullRequestHarnessIn(t, newTestRepository(t))
+	a, p := h.app, h.app.project
+	pr := p.pullRequestTabs.list[0]
+	path := filepath.Join(pr.root, "remote.go")
+	if err := os.WriteFile(path, []byte("local working copy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, head := gitRun(t, pr.root, "status", "--porcelain"), gitRun(t, pr.root, "rev-parse", "HEAD")
+	patch := "@@ -40,2 +40,2 @@\n package example\n-func Value() int { return 1 }\n+func Value() int { return 2 }"
+	pr.files, pr.filesLoaded, pr.tab = []githubapi.PullRequestFile{{Path: "remote.go", Patch: &patch, Status: "modified", Additions: 1, Deletions: 1}}, true, pullRequestFiles
+	p.diffs.split = true
+	a.invalidator.Invalidate()
+	h.settleChain()
+	if !h.showsControl("remote.go") {
+		t.Fatalf("PR files did not expose its diff action: tab=%q files=%+v snapshot=%+v", pr.tab, pr.files, h.driver.Snapshot().Hits)
+	}
+	h.clickNamed("remote.go")
+	h.await("remote PR diff editor and grammar", func() bool {
+		return len(p.diffs.list) == 1 && p.diffs.list[0].grammar != nil && p.diffs.list[0].after != nil
+	})
+	diff := p.diffs.list[0]
+	if diff.file == nil || !diff.readOnly() || diff.plan != nil || diff.saved == nil || diff.before == nil ||
+		!diff.after.view.ReadOnly() || !diff.before.view.ReadOnly() || !strings.Contains(diff.after.view.TextSnapshot().String(), "return 2") ||
+		strings.Contains(diff.after.view.TextSnapshot().String(), "local working copy") {
+		t.Fatal("GitHub file did not open as the remote snapshot in the existing read-only diff editor")
+	}
+	if diff.file.Lines[1].OldLine == nil || *diff.file.Lines[1].OldLine != 40 {
+		t.Fatal("remote hunk lost its original line numbers")
+	}
+	h.clickNamed(i18n.Shared(a.language(), "git.diff.unified"))
+	if diff.split || diff.before != nil || !diff.after.view.ReadOnly() {
+		t.Fatal("remote diff did not reuse the existing unified mode")
+	}
+	a.selectPullRequestEditorTab(p, pr.id)
+	a.invalidator.Invalidate()
+	h.settleChain()
+	h.clickNamed("remote.go")
+	if len(p.diffs.list) != 1 {
+		t.Fatal("opening the same PR file duplicated its diff tab")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "local working copy\n" ||
+		gitRun(t, pr.root, "status", "--porcelain") != status || gitRun(t, pr.root, "rev-parse", "HEAD") != head {
+		t.Fatal("opening a remote diff changed local content, the index or HEAD")
+	}
+	for _, operation := range []string{"createPullRequestComment", "createPullRequestReview", "createPullRequest", "mergePullRequest"} {
+		if len(client.requests(operation)) != 0 {
+			t.Fatalf("viewing a remote diff sent %s", operation)
+		}
+	}
 }
 
 func (c *pullRequestClientStub) Do(ctx context.Context, request core.GitHubRequest, _ string) (json.RawMessage, error) {
@@ -68,8 +124,13 @@ func pullRequestFixtureResponse(request core.GitHubRequest) (json.RawMessage, er
 
 func newPullRequestHarness(t *testing.T) (*harness, *pullRequestClientStub) {
 	t.Helper()
+	return newPullRequestHarnessIn(t, t.TempDir())
+}
+
+func newPullRequestHarnessIn(t *testing.T, root string) (*harness, *pullRequestClientStub) {
+	t.Helper()
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.open(t.TempDir())
+	h.open(root)
 	client := &pullRequestClientStub{}
 	h.app.github.mu.Lock()
 	h.app.github.client, h.app.github.token = client, "fixture-token"
@@ -82,7 +143,7 @@ func newPullRequestHarness(t *testing.T) (*harness, *pullRequestClientStub) {
 		loaded: true, items: []githubapi.PullRequest{detail, fixtureMergeablePullRequest(8)}, selected: 7,
 	}
 	installFixturePullRequestTab(h, &pullRequestTab{open: true, root: p.root, repo: h.app.pullRequests.repo, selected: 7,
-		tab: pullRequestOverview, detail: &detail, detailGen: 1, mergeMethod: "squash", descriptionText: newPullRequestText(detail.Body)})
+		tab: pullRequestOverview, detail: &detail, detailGen: 1, mergeMethod: "squash", descriptionText: newPullRequestMarkdown(detail.Body)})
 	h.app.layout.bottom = 600
 	h.app.reduceChrome(core.SetChromeOpen(itemGitHub, true))
 	h.app.invalidator.Invalidate()
@@ -99,6 +160,131 @@ func installFixturePullRequestTab(h *harness, tab *pullRequestTab) {
 	}
 	p.pullRequestTabs.list = append(p.pullRequestTabs.list, tab)
 	h.app.selectPullRequestEditorTab(p, tab.id)
+}
+
+func typePullRequestMarkdown(t *testing.T, h *harness, label string, text string) {
+	t.Helper()
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == label && hit.Role == gfx.RoleTextField && !hit.IsLabel {
+			h.click(center(hit.Bounds))
+			if err := h.driver.Type(text); err != nil {
+				t.Fatal(err)
+			}
+			h.settleChain()
+			return
+		}
+	}
+	t.Fatalf("no Markdown source field named %q", label)
+}
+
+// Exercise the actual controls: a preview must not expose the raw field, and
+// changing presentation must neither submit the draft nor replace another PR's.
+func TestPullRequestMarkdownDraftPreviewAndEdit(t *testing.T) {
+	h, client := newPullRequestHarness(t)
+	a, p := h.app, h.app.project
+	pr := p.pullRequestTabs.list[0]
+	lang := a.language()
+	edit := i18n.Shared(lang, "desktop.github.markdown.edit")
+	preview := i18n.Shared(lang, "desktop.github.markdown.preview")
+	reply := i18n.Shared(lang, "desktop.github.reply")
+	hasEditor := func() bool {
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Label == reply && hit.Role == gfx.RoleTextField {
+				return true
+			}
+		}
+		return false
+	}
+	if hasEditor() {
+		t.Fatal("the local Markdown draft initially exposes its raw editor instead of a preview")
+	}
+	h.clickNamed(edit)
+	typePullRequestMarkdown(t, h, reply, "## Local draft\n\nKeep **this text** and `code`.")
+	h.clickNamed(preview)
+	if hasEditor() || !h.shows("Local draft") || h.shows("## Local draft") {
+		t.Fatalf("switching back did not render the edited Markdown: editor=%v draft=%q", hasEditor(), pr.replyField.Text())
+	}
+	want := pr.replyField.Text()
+	a.selectPullRequest(p, 8)
+	second := p.pullRequestTabs.list[1]
+	h.await("second PR detail", func() bool { return second.detail != nil })
+	a.selectPullRequest(p, 7)
+	a.showPullRequestTab(p, pr, pullRequestChecks)
+	a.showPullRequestTab(p, pr, pullRequestOverview)
+	a.dropTab(pullRequestMember(second.id), dropTarget{kind: dropSplit, group: p.docs.group, edge: edgeRight})
+	a.reduceChrome(core.SetChromeOpen(itemGitHub, false))
+	h.settleChain()
+	if pr.replyField.Text() != want || second.replyField.Text() != "" || pr.replyMarkdown.editing {
+		t.Fatal("tab navigation, splitting or hiding the sidebar replaced a local draft or preview mode")
+	}
+	a.selectPullRequestEditorTab(p, pr.id)
+	h.settleChain()
+	h.clickNamed(edit)
+	if !hasEditor() || pr.replyField.Text() != want {
+		t.Fatal("editing the preview did not retain its original Markdown")
+	}
+	for _, operation := range []string{"createPullRequestComment", "createPullRequestReview", "createPullRequest", "mergePullRequest"} {
+		if len(client.requests(operation)) != 0 {
+			t.Fatalf("preview/edit unexpectedly sent %s", operation)
+		}
+	}
+}
+
+func TestPullRequestCreateMarkdownPreviewKeepsDraftAndShowsAIResult(t *testing.T) {
+	h, client := newPullRequestHarness(t)
+	a := h.app
+	a.prCreate = prCreateState{open: true, gen: 4, repo: a.pullRequests.repo, branches: []string{"main"}, base: "main", head: "topic"}
+	cr := &a.prCreate
+	cr.title.SetText("Local PR")
+	cr.body.SetText("## Original description\n\n- Keep **formatting**")
+	a.invalidator.Invalidate()
+	h.settleChain()
+	edit := i18n.Shared(a.language(), "desktop.github.markdown.edit")
+	preview := i18n.Shared(a.language(), "desktop.github.markdown.preview")
+	editDescription := func() {
+		t.Helper()
+		var leftmost *gfx.Hit
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Label == edit && !hit.IsLabel && (leftmost == nil || hit.Bounds.X < leftmost.Bounds.X) {
+				copy := hit
+				leftmost = &copy
+			}
+		}
+		if leftmost == nil {
+			t.Fatal("create form has no edit button")
+		}
+		h.click(center(leftmost.Bounds))
+	}
+	if !h.shows("Original description") || h.shows("## Original description") {
+		t.Fatal("create form did not initially render its Markdown")
+	}
+	editDescription()
+	cr.body.SetText("")
+	a.invalidator.Invalidate()
+	h.settleChain()
+	typePullRequestMarkdown(t, h, i18n.Shared(a.language(), "desktop.github.prBody"), "## Edited description\n\n> Keep this draft")
+	h.clickNamed(preview)
+	if !h.shows("Edited description") || h.shows("## Edited description") {
+		t.Fatal("create form did not preview the edited Markdown")
+	}
+	want := cr.body.Text()
+	a.reduceChrome(core.SetChromeOpen(itemGitHub, false))
+	a.reduceChrome(core.SetChromeOpen(itemGitHub, true))
+	h.settleChain()
+	if cr.body.Text() != want || cr.bodyMarkdown.editing {
+		t.Fatal("hiding and restoring the create form lost its draft or presentation")
+	}
+	editDescription()
+	cr.generating = true
+	a.finishPullRequestDraft(cr.gen, "AI title", "## Generated description\n\n- Ready to read", nil)(a)
+	a.invalidator.Invalidate()
+	h.settleChain()
+	if cr.bodyMarkdown.editing || !h.shows("Generated description") || h.shows("## Generated description") {
+		t.Fatal("an AI draft was not immediately rendered")
+	}
+	if len(client.requests("createPullRequest")) != 0 {
+		t.Fatal("previewing a local or AI draft published a PR")
+	}
 }
 
 func TestGitHubToolWindowDefaultsToClosedLeftSidebar(t *testing.T) {

@@ -61,11 +61,12 @@ type pullRequestTab struct {
 	tab              string
 	detail           *githubapi.PullRequest
 	comments         []githubapi.Comment
-	descriptionText  pullRequestText
-	commentTexts     []pullRequestText
+	descriptionText  *pullRequestMarkdown
+	commentTexts     []*pullRequestMarkdown
 	detailErr        string
 	detailGen        int
 	replyField       ui.Field
+	replyMarkdown    pullRequestMarkdownDraft
 	replyPending     bool
 	preview          *core.PullRequestCheckoutPreview
 	checkoutOK       bool
@@ -78,7 +79,7 @@ type pullRequestTab struct {
 	threadsErr       string
 	reviewRows       []pullRequestReviewRow
 	files            []githubapi.PullRequestFile
-	fileTexts        []pullRequestText
+	diffErr          string
 	filesLoaded      bool
 	filesErr         string
 	conversationList ui.ListState
@@ -88,6 +89,7 @@ type pullRequestTab struct {
 	checkCancel      context.CancelFunc
 	refreshCancel    context.CancelFunc
 	filesCancel      context.CancelFunc
+	diffCancel       context.CancelFunc
 	mergeMethod      string
 	mergeConfirm     *pullRequestMergeConfirmation
 	mergePending     bool
@@ -129,6 +131,8 @@ func (a *App) submitPullRequestReview(p *project, pr *pullRequestTab, event stri
 				return
 			}
 			pr.replyField.SetText("")
+			pr.replyMarkdown.preview.close()
+			pr.replyMarkdown = pullRequestMarkdownDraft{}
 			a.loadPullRequestDetail(p, pr)
 		}
 	})
@@ -370,23 +374,26 @@ func (a *App) loadPullRequestDetail(p *project, pr *pullRequestTab) {
 	if !pr.open || pr.repo == nil || client == nil || token == "" {
 		return
 	}
+	pr.closeMarkdown()
 	pr.detailGen++
 	gen := pr.detailGen
 	pr.mergeConfirm, pr.replyPending = nil, false
 	pr.busy = false
 	pr.selected, pr.detail, pr.comments, pr.detailErr, pr.preview, pr.checkoutOK = number, nil, nil, "", nil, false
-	pr.descriptionText, pr.commentTexts, pr.fileTexts = pullRequestText{}, nil, nil
+	pr.descriptionText, pr.commentTexts = nil, nil
+	pr.diffErr = ""
 	pr.checks, pr.checksErr, pr.checksLoaded, pr.threads, pr.threadsErr = nil, "", false, nil, ""
 	pr.files, pr.filesErr, pr.filesLoaded, pr.filesList = nil, "", false, ui.ListState{}
 	pr.conversationList, pr.reviewsList = ui.ListState{}, ui.ListState{}
 	pr.reviewRows = nil
 	pr.checkGen++
-	for _, cancel := range []context.CancelFunc{pr.detailCancel, pr.checkCancel, pr.refreshCancel, pr.filesCancel} {
+	for _, cancel := range []context.CancelFunc{pr.detailCancel, pr.checkCancel, pr.refreshCancel, pr.filesCancel, pr.diffCancel} {
 		if cancel != nil {
 			cancel()
 		}
 	}
 	pr.detailCancel, pr.checkCancel, pr.refreshCancel, pr.filesCancel = nil, nil, nil, nil
+	pr.diffCancel = nil
 	repo := *pr.repo
 	pr.detailCancel = a.background(p, githubReadTimeout, func(ctx context.Context) func(*App) {
 		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "getPullRequest", Repository: &repo, PullNumber: number}, token)
@@ -415,10 +422,10 @@ func (a *App) loadPullRequestDetail(p *project, pr *pullRequestTab) {
 			}
 		}
 		reviewRows := pullRequestReviewRows(threads)
-		descriptionText := newPullRequestText(detail.Body)
-		commentTexts := make([]pullRequestText, len(comments))
+		descriptionText := newPullRequestMarkdown(detail.Body)
+		commentTexts := make([]*pullRequestMarkdown, len(comments))
 		for i := range comments {
-			commentTexts[i] = newPullRequestText(comments[i].Body)
+			commentTexts[i] = newPullRequestMarkdown(comments[i].Body)
 		}
 		a.githubOperationFailedIn(ctx, "github_pull_request_detail", err)
 		a.githubOperationFailedIn(ctx, "github_pull_request_reviews", threadsErr)
@@ -466,12 +473,6 @@ func (a *App) loadPullRequestFiles(p *project, pr *pullRequestTab) {
 		if err == nil {
 			files, err = githubapi.DecodePullRequestFiles(raw)
 		}
-		fileTexts := make([]pullRequestText, len(files))
-		for i := range files {
-			if files[i].Patch != nil {
-				fileTexts[i] = newPullRequestText(*files[i].Patch)
-			}
-		}
 		a.githubOperationFailedIn(ctx, "github_pull_request_files", err)
 		return func(a *App) {
 			if !pr.open || pr.detailGen != gen {
@@ -483,7 +484,6 @@ func (a *App) loadPullRequestFiles(p *project, pr *pullRequestTab) {
 				return
 			}
 			pr.files = files
-			pr.fileTexts = fileTexts
 		}
 	})
 }
@@ -667,6 +667,8 @@ func (a *App) postPullRequestComment(p *project, pr *pullRequestTab) {
 				return
 			}
 			pr.replyField.SetText("")
+			pr.replyMarkdown.preview.close()
+			pr.replyMarkdown = pullRequestMarkdownDraft{}
 			a.loadPullRequestDetail(p, pr)
 		}
 	})

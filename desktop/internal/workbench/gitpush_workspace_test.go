@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -157,14 +158,23 @@ func TestPushCommitsDialogPushesInOrderAndSkipsWhatAFailedSubmoduleBlocks(t *tes
 	if remoteHead(t, parentRemote) != parentBefore {
 		t.Fatal("the parent was pushed although the child it records was not")
 	}
-	if !s.open || h.app.notice != i18n.Shared(lang, "desktop.git.pushAll.someFailed") {
-		t.Fatalf("open %v, notice %q: want the dialog kept open with the failure noted", s.open, h.app.notice)
+	// The dialog closed when the push started; the failure is a notification whose action
+	// reopens the dialog with each repository's outcome.
+	failed := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool {
+		return n.text == i18n.Shared(lang, "desktop.git.pushAll.someFailed") && n.act != nil
+	})
+	if s.open || failed < 0 {
+		t.Fatalf("open %v, notice %q: want the dialog closed and the failure notified with a way back", s.open, h.app.notice)
 	}
 
 	if err := os.Rename(moved, childRemote); err != nil {
 		t.Fatal(err)
 	}
+	h.app.notifications.list[failed].act(h.app)
 	s = h.awaitWorkspacePush(p)
+	if outcome := s.outcomes["child"]; outcome.pushed || outcome.err == "" {
+		t.Fatalf("reopened child outcome = %+v, want the failed push shown", outcome)
+	}
 	h.sendNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
 	h.awaitWithin(reviewTimeout, "the push", func() bool { return !s.busy && !s.open })
 	if remoteHead(t, childRemote) == childBefore || remoteHead(t, parentRemote) == parentBefore {

@@ -62,6 +62,9 @@ type Values struct {
 	// InstalledPlugin opens the Installed tab on the Features of the plugin with that ID, where
 	// its missing commands and their installers show. A nil ID leaves the tab alone.
 	InstalledPlugin *string
+	// MarketplacePlugin opens the Marketplace on the community store's listing of the plugin with
+	// that ID, which is what a lithe://plugins/ link shows. A nil ID leaves the tab alone.
+	MarketplacePlugin *string
 	// Language is a stored i18n language code ("en", "zh-Hans"); empty follows the system.
 	Language string
 	// Theme is "light" or "dark"; empty follows the system's look.
@@ -723,6 +726,14 @@ func (c *Controller) OpenInstalledPlugin(application *app.Application, current V
 	return c.open(application, current, pagePlugins)
 }
 
+// OpenMarketplacePlugin shows the plugin page's Marketplace on the community store's listing of
+// pluginID, where a lithe://plugins/ link leads; an open window switches to it too. It only shows
+// the listing: installing stays the user's choice on the page.
+func (c *Controller) OpenMarketplacePlugin(application *app.Application, current Values, pluginID string) error {
+	current.MarketplacePlugin = &pluginID
+	return c.open(application, current, pagePlugins)
+}
+
 // OpenTerminal opens the Terminal page under Tools, including when a settings window is
 // already open: that window switches to the page and is raised, keeping its other values.
 func (c *Controller) OpenTerminal(application *app.Application, current Values) error {
@@ -772,6 +783,9 @@ func (c *Controller) open(application *app.Application, current Values, page pag
 		}
 		if current.InstalledPlugin != nil {
 			open.requestInstalled(*current.InstalledPlugin)
+		}
+		if current.MarketplacePlugin != nil {
+			open.requestMarketplacePlugin(*current.MarketplacePlugin)
 		}
 		if page != noPage {
 			open.requestPage(page)

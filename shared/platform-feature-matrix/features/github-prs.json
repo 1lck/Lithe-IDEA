@@ -11,10 +11,13 @@
       "desktop/internal/workbench/shell_view.go",
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
-      "desktop/internal/workbench/github_text_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_diff.go",
+      "desktop/internal/markdownhtml/markdownhtml.go",
+      "desktop/internal/markdownhtml/markdownhtml_test.go"
     ]
   },
   "windows": {
@@ -25,15 +28,18 @@
       "desktop/internal/workbench/shell_view.go",
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
-      "desktop/internal/workbench/github_text_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_diff.go",
+      "desktop/internal/markdownhtml/markdownhtml.go",
+      "desktop/internal/markdownhtml/markdownhtml_test.go"
     ]
   },
   "owner": "GitHub",
-  "verification": "在独立 GitHub 工具窗口验证标题栏新建和刷新、Open/Closed/All 筛选、两行 PR 列表、共享详情页签、多标签与分屏、隐藏侧栏保留草稿；覆盖明暗主题、中英文及 260pt 窄侧栏。已有 macOS 无头场景证据，本次提交按用户要求未复验；两平台真实账号和原生窗口验证仍为 pending。",
-  "notes": "Viva：GitHub 是默认隐藏的独立工具窗口。标题栏提供新建与刷新图标；仓库与筛选共用紧凑工具栏，PR 列表以 46pt 两行显示标题、编号、作者与分支，仅草稿、关闭或合并显示状态标签。PR 编辑器使用扁平标题与共享对话、文件、检查页签，底部固定状态与合并操作。多个 PR 可关闭、拖动和分屏，隐藏侧栏保留标签及创建草稿；读取取消、缓存释放和过期结果隔离维持既有行为。",
+  "verification": "验证 PR 描述、评论和 Review 以 Markdown 阅读，任务列表、表格、标题、链接、引用及着色代码可读可选择；本地草稿初始预览→编辑→修改→预览，切换 PR/页签、分屏和隐藏侧栏保留正文与模式。点击 Files 的文件名或差异图标打开既有只读 Diff，核对并排/统一、语法染色、原行号、去重及本地文件/index/HEAD 不变。运行 TestPullRequestMarkdownDraftPreviewAndEdit、TestPullRequestFileOpensRemoteReadOnlyDiff 和 TestVisualGitHubToolWindow；无头证据不替代两端真实账号与原生窗口验收。",
+  "notes": "Viva：GitHub 为默认隐藏的独立工具窗口，PR 使用普通编辑器标签并支持分屏。正文复用 Core Markdown 方言与清理、现有 HTML 原生适配器和 Viva MarkdownView，后台按需准备并缓存布局，只绘制可见行；围栏代码使用编辑器语法和主题。创建和本地评论草稿默认预览，铅笔/眼睛图标切换原文编辑与预览，不发送保存或发布请求。Files 复用只读 savedSource Diff 标签、原行号和语法染色，不签出或应用补丁；只展示 GitHub 返回的改动块，缺少 patch 显示说明。图片仅替代文字，裸编号富引用和数学/图示不在此范围，验证状态保留 pending。",
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

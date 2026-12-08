@@ -208,7 +208,8 @@ func (a *App) searchResults(c ui.C, p *project, language i18n.Language) {
 	}
 	if opened >= 0 && opened < len(rows) && rows[opened].MatchIndex != nil {
 		result := results[*rows[opened].MatchIndex]
-		c.After(func() {
+		// Enter reaches here in the paint after the key, where c.After keeps nothing.
+		a.afterKey(func() {
 			a.performed("workspace.search.openResult", surfaceButton)
 			a.openSearchResult(p, result)
 		})

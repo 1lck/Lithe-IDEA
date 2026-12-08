@@ -59,9 +59,11 @@ func TestGitCommitShortcutOpensCommitPanelAndFocusesMessage(t *testing.T) {
 	}
 	h.app.layout.commitTab = commitTabShelf
 
-	chord, ok := keymap.Parse(gfx.ModifierControl, "k")
+	// Primary+K is AI inline edit, and Primary is Ctrl outside macOS; this chord is free on every
+	// platform.
+	chord, ok := keymap.Parse(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift, "k")
 	if !ok {
-		t.Fatal("failed to parse Ctrl+K")
+		t.Fatal("failed to parse Ctrl+Alt+Shift+K")
 	}
 	h.app.settings.Keymap = h.app.settings.Keymap.With("git.commit", []keymap.Chord{chord})
 	h.app.invalidator.Invalidate()

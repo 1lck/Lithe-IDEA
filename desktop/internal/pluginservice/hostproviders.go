@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -656,9 +657,7 @@ func (s *Service) PluginDefinitions(ctx context.Context, root, path, languageID,
 				End:   core.PluginDocumentPosition{Line: location.Range.End.Line, UTF16Column: location.Range.End.Character},
 			},
 		}
-		if parsed.Scheme == "file" && filepath.IsAbs(parsed.Path) {
-			item.FilePath = parsed.Path
-		}
+		item.FilePath = FileURILocalPath(parsed, runtime.GOOS)
 		locations = append(locations, item)
 	}
 	return locations, nil

@@ -213,10 +213,12 @@ type window struct {
 	searchField ui.Field
 	marketQuery string
 	// queryMu guards queryWanted, the query a request set for the next paint (requestQuery),
-	// and installedWanted, the plugin one asked the Installed tab to show (requestInstalled).
+	// installedWanted, the plugin one asked the Installed tab to show (requestInstalled), and
+	// listingWanted, the plugin one asked the Marketplace to show (requestMarketplacePlugin).
 	queryMu         sync.Mutex
 	queryWanted     *string
 	installedWanted *string
+	listingWanted   *string
 	// The values the controls of the pages write into, set from the session's values in
 	// each paint: a change the control makes is what the window then applies.
 	themePick, languagePick, tabRowsPick, tabOverflowPick, shellPick, projectOpenPick, backgroundStrengthPick string
@@ -308,6 +310,9 @@ func newWindow(c *Controller, current Values) *window {
 	}
 	if current.InstalledPlugin != nil {
 		w.showInstalled(*current.InstalledPlugin)
+	}
+	if current.MarketplacePlugin != nil {
+		w.showMarketplacePlugin(*current.MarketplacePlugin)
 	}
 	w.market.search.report = c.opts.MarketplaceError
 	w.marketIcons = newMarketplaceIcons(c.opts.MarketplaceIcon, c.opts.MarketplaceIconError)
@@ -412,6 +417,36 @@ func (w *window) showInstalled(pluginID string) {
 	w.installed.selected, w.installed.tab = pluginID, installedFeatures
 }
 
+// requestMarketplacePlugin asks the window to show the plugin pluginID on the Marketplace on its
+// next paint; it is safe to call from any goroutine.
+func (w *window) requestMarketplacePlugin(pluginID string) {
+	w.queryMu.Lock()
+	w.listingWanted = &pluginID
+	w.queryMu.Unlock()
+	w.inv.Invalidate()
+}
+
+// takeMarketplacePlugin returns the plugin a request asked the Marketplace to show, once.
+func (w *window) takeMarketplacePlugin() (string, bool) {
+	w.queryMu.Lock()
+	defer w.queryMu.Unlock()
+	if w.listingWanted == nil {
+		return "", false
+	}
+	id := *w.listingWanted
+	w.listingWanted = nil
+	return id, true
+}
+
+// showMarketplacePlugin switches the plugin page to the Marketplace on pluginID in the community
+// store, the store a lithe://plugins/ link names, with the search emptied so that the list shows
+// the plugin.
+func (w *window) showMarketplacePlugin(pluginID string) {
+	w.pluginTab = pluginTabMarketplace
+	w.marketQuery = ""
+	w.market.showLinked(pluginID)
+}
+
 // takeQuery returns the query a request set, once.
 func (w *window) takeQuery() (string, bool) {
 	w.queryMu.Lock()
@@ -435,6 +470,9 @@ func (w *window) wake() {
 	}
 	if id, ok := w.takeInstalled(); ok {
 		w.showInstalled(id)
+	}
+	if id, ok := w.takeMarketplacePlugin(); ok {
+		w.showMarketplacePlugin(id)
 	}
 	if w.pluginRegistryChanged.Swap(false) {
 		w.dynamic.invalidate()

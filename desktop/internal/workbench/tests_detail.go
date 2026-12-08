@@ -92,7 +92,7 @@ func (a *App) testCaseDetail(c ui.C, p *project, s *testState, test core.BuildTe
 			}
 			if location := testLocation(test); location != "" {
 				if ui.Button(c.Part("location"), location).Link().Small().Clicked() {
-					a.openTestCase(c, p, test, surfaceButton)
+					a.openTestCase(p, test, surfaceButton)
 				}
 			}
 		})
@@ -110,7 +110,7 @@ func (a *App) testCaseDetail(c ui.C, p *project, s *testState, test core.BuildTe
 		})
 		ui.Divider(c)
 		a.testDetailActions(c, p, s, test.Project, test.Suite, test.Case, test.Status != "passed" && canOpenTestCase(test), func() {
-			a.openTestCase(c, p, test, surfaceButton)
+			a.openTestCase(p, test, surfaceButton)
 		})
 	})
 }

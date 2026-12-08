@@ -39,9 +39,11 @@ if (( ${#untagged[@]} != $(wc -l <<<"$all_packages") - ${#DEV_TESTED[@]} )); the
 fi
 
 "$GO" test "${untagged[@]}"
-if [[ "$(go env GOOS)" == windows ]]; then
+goos="$(go env GOOS)"
+if [[ "$goos" == windows || "$goos" == darwin ]]; then
     # A full Windows workbench run measured 588 seconds against Go's 10-minute package
-    # deadline. Split its top-level tests into disjoint groups, each under the default deadline.
+    # deadline, and macOS runs reached that deadline in every run from 3f5416026 on. Split its
+    # top-level tests into disjoint groups, each under the default deadline.
     "$GO" test -tags dev ./internal/buildinfo ./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui
     "$GO" test -tags dev -run '^Test[A-C]' ./internal/workbench
     "$GO" test -tags dev -run '^Test[D-P]' ./internal/workbench

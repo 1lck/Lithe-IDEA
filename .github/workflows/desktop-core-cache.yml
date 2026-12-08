@@ -30,8 +30,28 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  wait:
+    name: Wait for active Desktop Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Check out priority script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci/common
+
+      - name: Wait for active Desktop Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/common/release-priority.mjs wait
+
   core:
     name: Release Core ${{ matrix.target }}
+    needs: wait
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:

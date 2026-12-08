@@ -52,11 +52,12 @@ func (a *App) drawCreatePullRequestForm(c ui.C, p *project) {
 					ui.Row(c).FillWidth().Items(ui.Center).Gap(4).Children(func() {
 						ui.Text(c, i18n.Shared(lang, "desktop.github.prBody")).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 						ui.Spacer(c)
+						a.pullRequestMarkdownToggle(c.Part("mode"), &cr.bodyMarkdown, cr.busy || cr.generating)
 						if _, hit := a.toolIconButton(c.Part("generate"), i18n.Shared(lang, "desktop.github.generateDescription"), icons.Sparkles, cr.generating, cr.generating || cr.busy || cr.blocked != ""); hit {
 							c.After(func() { a.generatePullRequestDescription(p) })
 						}
 					})
-					ui.TextArea(c, &cr.body, i18n.Shared(lang, "desktop.github.prBody"), i18n.Shared(lang, "desktop.github.prBody")).FillWidth().MinHeight(180)
+					a.drawPullRequestMarkdownDraft(c.Part("body"), &cr.body, &cr.bodyMarkdown, i18n.Shared(lang, "desktop.github.prBody"), 180, cr.busy || cr.generating)
 				})
 				ui.Checkbox(c, &cr.draft, i18n.Shared(lang, "desktop.github.draftChoice")).Disabled(cr.busy)
 			})

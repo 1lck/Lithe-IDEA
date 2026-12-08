@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/gfx"
 )
 
 // runBrowserInstances are two build systems: Engine runs its app target as an application and
@@ -143,6 +144,20 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 	h.settle()
 	if got := rows(); !slices.Equal(got, []string{"[Engine]", "Serve Main"}) {
 		t.Fatalf("rows of the opened group %q", got)
+	}
+
+	// Enter on the group's row closes and opens it as its arrow does. The list reports Enter in
+	// the paint after the key, where c.After would keep nothing.
+	clickListed("Engine")
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if got := rows(); !slices.Equal(got, []string{"[Engine]"}) {
+		t.Fatalf("rows after Enter on the open group %q", got)
+	}
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if got := rows(); !slices.Equal(got, []string{"[Engine]", "Serve Main"}) {
+		t.Fatalf("rows after Enter on the closed group %q", got)
 	}
 
 	// A double click runs the configuration through its provider's run.

@@ -10,7 +10,9 @@
       "desktop/internal/workbench/github_create.go",
       "desktop/internal/workbench/github_create_view.go",
       "desktop/internal/workbench/github_prs_test.go",
-      "desktop/internal/ai/pull_request.go"
+      "desktop/internal/ai/pull_request.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_visual_test.go"
     ]
   },
   "windows": {
@@ -20,12 +22,14 @@
       "desktop/internal/workbench/github_create.go",
       "desktop/internal/workbench/github_create_view.go",
       "desktop/internal/workbench/github_prs_test.go",
-      "desktop/internal/ai/pull_request.go"
+      "desktop/internal/ai/pull_request.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_visual_test.go"
     ]
   },
   "owner": "AI",
-  "verification": "macOS：在测试仓库的新建 PR 页面生成描述，确认标题和描述同时填入、含敏感文件（如 credentials.json）的比较被拒绝、只返回标题的响应报错。Windows：使用 AI 提交服务商在新建 PR 页面生成草稿，确认使用本地 base...head 差异并报告本地化错误。",
-  "notes": "Viva：GitHub 侧栏创建表单先显示 head 与共享 base 下拉，再显示标题、Markdown 描述和草稿选项；生成描述图标位于描述标题旁，取消和创建固定在底部。隐藏侧栏保留草稿，创建和 AI 生成的 Core 请求、证据预算、敏感路径策略及过期结果隔离维持既有实现；生成结果仅填入表单，确认后才创建。",
+  "verification": "运行 TestPullRequestCreateMarkdownPreviewKeepsDraftAndShowsAIResult，验证创建描述默认预览、编辑后返回预览、隐藏侧栏保留草稿，以及 AI 结果直接显示渲染内容且未创建 PR；TestVisualGitHubToolWindow 覆盖明暗主题、中英文和窄侧栏。真实 AI 提供方、GitHub 权限及 Windows 原生流程仍待验收。",
+  "notes": "Viva：GitHub 侧栏创建表单先显示 head 与共享 base 下拉，再显示标题、Markdown 描述和草稿选项；生成描述图标位于描述标题旁，取消和创建固定在底部。隐藏侧栏保留草稿，创建和 AI 生成的 Core 请求、证据预算、敏感路径策略及过期结果隔离维持既有实现；生成结果仅填入表单，确认后才创建。 创建描述默认 Markdown 预览，小图标显式切换编辑/预览；AI 生成成功回到预览，原文保留在既有表单字段。生成与创建仍使用既有 Core 请求、证据预算与过期结果隔离，预览不触发提交。",
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
