@@ -30,6 +30,7 @@
       ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/core/git_blame.go",
       "desktop/internal/documentio/read.go",
+      "desktop/internal/documentio/read_windows.go",
       "desktop/internal/documentio/read_test.go",
       "desktop/internal/editorview/blame_gutter.go",
       "desktop/internal/editorview/blame_gutter_test.go",

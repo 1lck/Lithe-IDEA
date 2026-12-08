@@ -71,6 +71,14 @@ func TestReadFilePrefixReadsUpToLimitAndRefusesNonRegular(t *testing.T) {
 	if data, err := ReadFilePrefix(path, 16); err != nil || string(data) != "abcdef" {
 		t.Fatalf("ReadFilePrefix under limit = %q, %v", data, err)
 	}
+	medium := filepath.Join(dir, "medium.txt")
+	mediumContent := strings.Repeat("m", 600)
+	if err := os.WriteFile(medium, []byte(mediumContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := ReadFilePrefix(medium, 4096); err != nil || string(data) != mediumContent {
+		t.Fatalf("ReadFilePrefix medium file len=%d, err=%v", len(data), err)
+	}
 	if data, err := ReadFilePrefix(path, 3); err != nil || string(data) != "abc" {
 		t.Fatalf("ReadFilePrefix over limit = %q, %v", data, err)
 	}

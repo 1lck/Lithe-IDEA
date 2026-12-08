@@ -248,7 +248,6 @@ func (r *remoteDocuments) readBlame(ctx context.Context, local string, limit int
 
 // readHost reads the host file host over session and returns the version its bytes were read at.
 func (r *remoteDocuments) readHost(ctx context.Context, session, host string, limit int64) ([]byte, core.RemoteFileVersion, error) {
-	limit = min(limit, remoteDocumentReadLimit)
 	ctx, cancel := context.WithTimeout(ctx, remoteDocumentTimeout)
 	defer cancel()
 	metadata, err := r.kernel.RemoteStat(ctx, session, host)

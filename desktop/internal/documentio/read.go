@@ -49,7 +49,11 @@ func ReadFilePrefix(path string, limit int64) (data []byte, err error) {
 }
 
 func readBoundedPrefix(source io.Reader, size, limit int64) ([]byte, error) {
-	initial := min(max(int64(512), min(size, limit)), limit)
+	if limit <= 0 {
+		return nil, nil
+	}
+	// Request size+1 when size < limit so ordinary files hit EOF in a single ReadFull.
+	initial := min(max(int64(512), min(size, limit-1)+1), limit)
 	buffer := make([]byte, int(initial))
 	n, err := io.ReadFull(io.LimitReader(source, limit), buffer)
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
@@ -69,29 +73,16 @@ func readBoundedPrefix(source io.Reader, size, limit int64) ([]byte, error) {
 }
 
 // readBoundedLimit enforces the budget even when a file grows after its size check.
-// The stat-sized first read avoids repeated allocations for ordinary files.
 func readBoundedLimit(source io.Reader, size, limit int64) ([]byte, error) {
 	if size > limit {
 		return nil, ErrTooLarge
 	}
-	initial := min(max(int64(512), size+1), limit+1)
-	buffer := make([]byte, int(initial))
-	n, err := io.ReadFull(source, buffer)
-	if int64(n) > limit {
-		return nil, ErrTooLarge
-	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return buffer[:n], nil
-	}
+	data, err := readBoundedPrefix(source, size, limit+1)
 	if err != nil {
 		return nil, err
 	}
-	more, err := io.ReadAll(io.LimitReader(source, limit+1-int64(n)))
-	if err != nil {
-		return nil, err
-	}
-	if int64(n+len(more)) > limit {
+	if int64(len(data)) > limit {
 		return nil, ErrTooLarge
 	}
-	return append(buffer[:n], more...), nil
+	return data, nil
 }

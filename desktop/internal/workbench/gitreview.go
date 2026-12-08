@@ -139,7 +139,11 @@ func (a *App) openBlameIn(p *project, root, relative string) {
 			if err != nil {
 				reason, ok := a.remoteDocumentReason(err)
 				if !ok {
-					reason = reviewReason(err)
+					if errors.Is(err, documentio.ErrSymbolicLink) || errors.Is(err, documentio.ErrNotRegular) {
+						reason = a.documentReason(err)
+					} else {
+						reason = reviewReason(err)
+					}
 				}
 				b.err = i18n.SharedFormat(a.language(), "desktop.gitReview.blameFailed", map[string]string{"reason": reason})
 				a.operationFailed("git_blame", p.logError(documentLogError(err)))

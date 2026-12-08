@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
 )
@@ -719,8 +721,9 @@ func TestRemoteWorkspaceBlamesSymlinkTarget(t *testing.T) {
 	})
 	h.app.openBlame(p, "shortcut.txt")
 	h.await("unreadable remote symlink blame", func() bool { return !p.review.blame.loading })
-	if b.err == "" {
-		t.Fatalf("expected error for symlink with empty target, got text=%q", b.text)
+	wantReason := h.app.documentReason(documentio.ErrSymbolicLink)
+	if !strings.Contains(b.err, wantReason) {
+		t.Fatalf("expected localized symlink error containing %q, got err=%q text=%q", wantReason, b.err, b.text)
 	}
 	sessionKept(t, logger, p, "session-1")
 }
