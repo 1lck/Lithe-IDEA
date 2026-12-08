@@ -965,9 +965,6 @@ func (a *App) selectCommit(p *project, hash string) {
 	l.stopLogSelection()
 	gen := l.selGen
 	l.files, l.folders, l.detail = nil, nil, nil
-	if a.project == p {
-		a.logView.file, a.logView.folder = nil, ""
-	}
 	clear(l.closedFolders)
 	if hash == "" {
 		l.filesState = logFilesIdle

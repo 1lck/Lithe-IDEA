@@ -108,8 +108,8 @@ func TestLogChangedFilesFoldersCollapse(t *testing.T) {
 	}
 	file, _ := h.logFileHit("src/a.txt")
 	h.click(center(file.Bounds))
-	if file := h.app.logView.file; file == nil || file.Path != "src/a.txt" {
-		t.Fatalf("selected file %+v", file)
+	if h.app.logView.file != "src/a.txt" {
+		t.Fatalf("selected file %q", h.app.logView.file)
 	}
 
 	arrow, _ := h.logFileArrow("src")
@@ -123,8 +123,8 @@ func TestLogChangedFilesFoldersCollapse(t *testing.T) {
 	if !h.logFileShown("top.txt") {
 		t.Fatal("closing src hid a file at the top")
 	}
-	if v := &h.app.logView; v.file != nil || v.folder != "src" {
-		t.Fatalf("closing over the selected file selected file %+v folder %q", v.file, v.folder)
+	if v := &h.app.logView; v.file != "" || v.folder != "src" {
+		t.Fatalf("closing over the selected file selected file %q folder %q", v.file, v.folder)
 	}
 
 	// The keyboard opens the folder again and steps into it.
@@ -144,8 +144,8 @@ func TestLogChangedFilesFoldersCollapse(t *testing.T) {
 		t.Fatal("Right did not open the folder")
 	}
 	right()
-	if file := h.app.logView.file; file == nil || file.Path != "src/a.txt" && file.Path != "src/b.txt" {
-		t.Fatalf("Right on an open folder selected %+v", file)
+	if path := h.app.logView.file; path != "src/a.txt" && path != "src/b.txt" {
+		t.Fatalf("Right on an open folder selected %q", path)
 	}
 
 	// Another commit starts with every folder open.
@@ -426,10 +426,8 @@ func TestGitLogFileHistoryKeepsOnlyExactPath(t *testing.T) {
 	h.clickNamed(g.Clear)
 	h.wantHistorySubjects(p, "update config", "other directory", "backup only", "create config", "initial")
 
-	h.clickNamed("update config")
-	h.settleUntil("the selected commit files", func() bool { return p.log.filesState == logFilesReady })
-	h.clickNamed("config.go")
-	h.clickNamed(g.FileHistory)
+	h.rightClickAt(h.treeRowHit("config.go").Bounds)
+	h.openHistoryMenu()
 	h.wantHistorySubjects(p, "update config", "create config")
 
 	// Jumping to a commit excluded by file history releases the path scope.
@@ -449,6 +447,14 @@ func TestGitLogFileHistoryKeepsOnlyExactPath(t *testing.T) {
 	if p.log.selected != "" || p.log.filesState != logFilesIdle {
 		t.Fatal("file history still shows details for the excluded backup commit")
 	}
+
+	h.openHistoryPaths()
+	h.clickNamed(g.Apply)
+	h.wantHistorySubjects(p, "update config", "other directory", "backup only", "create config")
+	h.settleUntil("the editor body", func() bool { return editorRect(h, p.docs.byPath(full)).Width > 0 })
+	h.rightClickAt(editorRect(h, p.docs.byPath(full)))
+	h.openHistoryMenu()
+	h.wantHistorySubjects(p, "update config", "create config")
 }
 
 func TestGitLogFileHistoryKeepsQuotedPathsDistinct(t *testing.T) {
@@ -478,13 +484,6 @@ func TestGitLogFileHistoryKeepsQuotedPathsDistinct(t *testing.T) {
 		h.rightClickAt(h.treeRowHit(tc.file).Bounds)
 		h.openHistoryMenu()
 		h.wantHistorySubjects(p, tc.subject)
-
-		h.clickNamed(tc.subject)
-		h.settleUntil("the history commit's changed file", func() bool { return p.log.filesState == logFilesReady })
-		file := p.log.files[0].Path
-		h.clickNamed(file)
-		h.clickNamed(h.app.text.Git.FileHistory)
-		h.wantHistorySubjects(p, tc.subject)
 	}
 }
 
@@ -502,33 +501,24 @@ func TestGitLogFileHistorySkipsUnidentifiedPaths(t *testing.T) {
 	gitRun(t, root, "update-index", "--force-remove", "--", name, invalid)
 	gitRun(t, root, "commit", "-m", "remove both names")
 
+	commitHistoryFile(t, root, name, "restored name\n", "restore valid name")
 	h := newHarness(t, gitKernel{core.NewClient()})
-	p := h.openLog(t, root)
+	h.app.delays = logDelays{}
+	p := h.openTree(t, root)
+	h.rightClickAt(h.treeRowHit(name).Bounds)
+	h.openHistoryMenu()
+	h.wantHistorySubjects(p, "restore valid name", "remove both names", "valid replacement name")
+
+	h.openHistoryPaths()
+	h.clickNamed(h.app.text.Git.Apply)
+	h.wantHistorySubjects(p, "restore valid name", "remove both names", "valid replacement name", "unidentified name")
+
 	h.clickNamed("remove both names")
-	h.settleUntil("both changed-file rows", func() bool {
-		return p.log.filesState == logFilesReady && len(h.app.logView.fileRows) == 2
-	})
+	h.settleUntil("both changed-file rows", func() bool { return p.log.filesState == logFilesReady })
 	files := p.log.files
 	if len(files) != 2 || files[0].Path != name || files[1].Path != name {
 		t.Fatalf("the two Git paths did not share the display name %q: %+v", name, files)
 	}
-	g := h.app.text.Git
-	// Git sorts the valid UTF-8 bytes before 0xff and Core preserves the index for tied display names.
-	view := &h.app.logView
-	h.click(center(h.topHit(view.files.RowID(1))))
-	if !h.pageHit(g.FileHistory).Disabled {
-		t.Error("the entry with invalid UTF-8 offered file history")
-	}
-	h.click(center(h.topHit(view.files.RowID(0))))
-	if h.pageHit(g.FileHistory).Disabled {
-		t.Fatal("the entry with the valid replacement character cannot open history")
-	}
-	h.clickNamed(g.FileHistory)
-	h.wantHistorySubjects(p, "remove both names", "valid replacement name")
-
-	h.openHistoryPaths()
-	h.clickNamed(g.Apply)
-	h.wantHistorySubjects(p, "remove both names", "valid replacement name", "unidentified name")
 }
 
 func TestGitLogFileHistoryUsesGitCase(t *testing.T) {
@@ -572,6 +562,65 @@ func TestGitLogFileHistoryFromRepositorySubdirectory(t *testing.T) {
 	h.openHistoryPaths()
 	h.clickNamed(g.Apply)
 	h.wantHistorySubjects(p) // The manual value is now "sub/config.go"; Git displays "config.go".
+}
+
+func TestLogChangedFileHistoryKeepsSubdirectoryPaths(t *testing.T) {
+	for _, tc := range []struct {
+		relative string
+		display  string
+		files    []string
+	}{
+		{relative: "false", display: "sub/config.go", files: []string{"config.go", "sub/config.go"}},
+		{relative: "true", display: "config.go", files: []string{"config.go"}},
+	} {
+		t.Run(tc.relative, func(t *testing.T) {
+			root := newTestRepository(t)
+			commitHistoryFile(t, root, "sub/config.go", "package child\n", "create sub config")
+			commitHistoryFile(t, root, "config.go", "package sample\n", "only root config")
+			commitHistoryFile(t, root, "sub/config.go.bak", "backup\n", "only sub backup")
+			for _, name := range []string{"config.go", "sub/config.go"} {
+				full := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.WriteFile(full, []byte("package sample\n\nconst enabled = true\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gitRun(t, root, "add", "--", "config.go", "sub/config.go")
+			gitRun(t, root, "commit", "-m", "update both config files")
+			gitRun(t, root, "config", "diff.relative", tc.relative)
+
+			h := newHarness(t, gitKernel{core.NewClient()})
+			p := h.openLog(t, filepath.Join(root, "sub"))
+			h.app.setLogReference(p, "refs/heads/main", "main")
+			h.waitForFileHistory(p)
+			repoID, reference := p.logRepoID(), p.log.reference
+			h.rightClickAt(h.treeRowHit("config.go").Bounds)
+			h.openHistoryMenu()
+			h.wantHistorySubjects(p, "update both config files", "create sub config")
+
+			h.clickNamed("update both config files")
+			h.settleUntil("the selected commit files", func() bool { return p.log.filesState == logFilesReady })
+			var paths []string
+			for _, file := range p.log.files {
+				paths = append(paths, file.Path)
+			}
+			if !slices.Equal(paths, tc.files) {
+				t.Fatalf("the details displayed %q, want %q", paths, tc.files)
+			}
+			h.clickNamed(tc.display)
+			clock := h.app.text.Git.FileHistory
+			if h.pageHit(clock).Disabled {
+				t.Fatalf("the clock is disabled for display path %q", tc.display)
+			}
+			h.clickNamed(clock)
+			h.wantHistorySubjects(p, "update both config files", "only sub backup", "create sub config")
+			if p.walksSeveral() || p.logRepoID() != repoID || p.log.reference != reference {
+				t.Fatalf("history changed scope to repository %q and ref %q, want %q and %q", p.logRepoID(), p.log.reference, repoID, reference)
+			}
+			if p.log.path != tc.display || h.app.logView.pathField.Text() != tc.display {
+				t.Fatalf("history used Paths %q (field %q), want display path %q", p.log.path, h.app.logView.pathField.Text(), tc.display)
+			}
+		})
+	}
 }
 
 func TestGitLogFileHistoryContinuesFromAnEmptyPage(t *testing.T) {

@@ -188,14 +188,6 @@ func TestVisualGitLogFileHistory(t *testing.T) {
 			h.clickNamed(g.Clear)
 			h.waitForFileHistory(p)
 			shot("paths-cleared")
-
-			h.clickNamed("update config")
-			h.settleUntil("the changed file", func() bool { return p.log.filesState == logFilesReady })
-			h.clickNamed("config.go")
-			shot("details-selected")
-			h.clickNamed(g.FileHistory)
-			h.waitForFileHistory(p)
-			shot("details-history")
 		})
 	}
 }

@@ -215,12 +215,7 @@ func (a *App) showFileHistory(p *project, repoID, rel string) {
 	if !a.chrome.isOpen(catalogIndex[itemGit]) {
 		a.reduceChrome(core.SetChromeOpen(itemGit, true))
 	}
-	a.showLogFileHistory(p, repoID, rel)
-}
-
-// showLogFileHistory applies a Git path identity in the checkout the file belongs to.
-func (a *App) showLogFileHistory(p *project, repoID, file string) {
-	if p.logReads.retired || file == "" {
+	if p.logReads.retired || rel == "" {
 		return
 	}
 	root := p.rootOf(repoID)
@@ -233,11 +228,11 @@ func (a *App) showLogFileHistory(p *project, repoID, file string) {
 	if !l.started {
 		a.loadLog(p)
 	}
-	if l.fileHistoryRoot != root || l.path != file {
+	if l.fileHistoryRoot != root || l.path != rel {
 		l.setGraph(core.Graph{})
 	}
-	l.path, l.fileHistoryRoot = file, root
-	a.logView.pathField.SetText(file)
+	l.path, l.fileHistoryRoot = rel, root
+	a.logView.pathField.SetText(rel)
 	if !l.loading {
 		a.reproject(p, 0)
 	}

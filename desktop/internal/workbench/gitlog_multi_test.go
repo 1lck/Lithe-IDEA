@@ -493,7 +493,7 @@ func TestMergedLogWalkEndsAtCoresBound(t *testing.T) {
 	}
 }
 
-func TestWorkspaceLogFileHistoryUsesSelectedCommitsRepository(t *testing.T) {
+func TestWorkspaceLogFileHistoryKeepsMergedPaths(t *testing.T) {
 	root := newWorkspaceFolder(t, "alpha", "beta")
 	for _, repo := range []string{"alpha", "beta"} {
 		checkout := filepath.Join(root, repo)
@@ -515,10 +515,27 @@ func TestWorkspaceLogFileHistoryUsesSelectedCommitsRepository(t *testing.T) {
 	h.settleUntil("the selected commit from beta", func() bool {
 		return p.log.filesState == logFilesReady && p.logCommitRepo(p.log.selected) == beta
 	})
+	roots := slices.Clone(p.nested.chosen)
 	h.clickNamed("config.go")
 	h.clickNamed(h.app.text.Git.FileHistory)
-	h.wantHistorySubjects(p, "config in beta")
-	if p.walksSeveral() || p.logRepoID() != beta {
-		t.Fatalf("file history walked %q (merged %t), want beta alone", p.logRepoID(), p.walksSeveral())
+	h.waitForFileHistory(p)
+	if !p.walksSeveral() || !slices.Equal(p.nested.chosen, roots) {
+		t.Fatalf("the clock changed the log roots to %v, want the merged roots %v", p.nested.chosen, roots)
+	}
+	if p.log.path != "config.go" {
+		t.Fatalf("the clock set Paths to %q, want config.go", p.log.path)
+	}
+	var subjects []string
+	for _, row := range p.log.graph.Rows {
+		commit, ok := p.log.commit(row.CommitHash)
+		if !ok {
+			t.Fatalf("missing loaded commit %q", row.CommitHash)
+		}
+		subjects = append(subjects, commit.Subject)
+	}
+	slices.Sort(subjects)
+	want := []string{"backup in alpha", "backup in beta", "config in alpha", "config in beta"}
+	if !slices.Equal(subjects, want) {
+		t.Fatalf("merged history = %q, want %q", subjects, want)
 	}
 }

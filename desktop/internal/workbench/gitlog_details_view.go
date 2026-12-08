@@ -33,18 +33,19 @@ func (a *App) drawLogDetails(c ui.C, p *project) ui.Box {
 // drawLogFiles declares the files the selected commit changed, grouped by folder.
 func (a *App) drawLogFiles(c ui.C, p *project) ui.Box {
 	l, v, g := &p.log, &a.logView, a.text.Git
+	if !slices.ContainsFunc(l.files, func(file core.GitCommitFile) bool { return file.Path == v.file }) {
+		v.file = ""
+	}
 	if !slices.ContainsFunc(l.folders, func(folder logFolder) bool { return folder.dir == v.folder }) {
 		v.folder = ""
 	}
 	return ui.Column(c).FillWidth().Clip().Children(func() {
 		ui.Row(c).Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-			file := v.file
-			if a.gitIconButton(c, g.CompareChanges, icons.ArrowLeftRight, false, file == nil) {
-				c.After(func() { a.compareLogFile(p, *file) })
+			if a.gitIconButton(c, g.CompareChanges, icons.ArrowLeftRight, false, v.file == "") {
+				c.After(func() { a.compareLogFile(p, v.file) })
 			}
-			if a.gitIconButton(c, g.FileHistory, icons.Clock, false, file == nil || file.LiteralPath == "") {
-				repoID := p.logCommitRepo(l.selected)
-				c.After(func() { a.showLogFileHistory(p, repoID, file.LiteralPath) })
+			if a.gitIconButton(c, g.FileHistory, icons.Clock, false, v.file == "") {
+				c.After(func() { a.showLogFileHistory(p, v.file) })
 			}
 		})
 		ui.Divider(c)
@@ -116,7 +117,7 @@ func (a *App) drawLogFileList(c ui.C, p *project) {
 		if r := v.fileRows[i]; r.branch {
 			c.After(func() { a.toggleLogFolder(p, r.folder) })
 		} else if r.file >= 0 {
-			file := p.log.files[r.file]
+			file := p.log.files[r.file].Path
 			c.After(func() { a.compareLogFile(p, file) })
 		}
 	}
@@ -153,7 +154,7 @@ func (a *App) collectLogFiles(p *project) {
 		}
 		for _, i := range folder.files {
 			file := l.files[i].Path
-			if v.file == &l.files[i] {
+			if v.file == file {
 				v.fileSelected = len(v.fileRows)
 			}
 			v.fileRows = append(v.fileRows, logFileRow{key: len(l.folders) + i, label: file, depth: depth, logFileItem: logFileItem{folder: g, file: i}})
@@ -257,12 +258,28 @@ func (a *App) measureLogFiles(canvas *gfx.Canvas, p *project) float32 {
 }
 
 // compareLogFile opens the diff of what the selected commit changed in file.
-func (a *App) compareLogFile(p *project, file core.GitCommitFile) {
-	if p.log.selected == "" {
+func (a *App) compareLogFile(p *project, file string) {
+	l := &p.log
+	i := slices.IndexFunc(l.files, func(f core.GitCommitFile) bool { return f.Path == file })
+	if l.selected == "" || i < 0 {
 		return
 	}
-	root, hash := p.logCommitAt(p.log.selected)
-	a.openCommitDiff(p, root, hash, file)
+	root, hash := p.logCommitAt(l.selected)
+	a.openCommitDiff(p, root, hash, l.files[i])
+}
+
+// showLogFileHistory applies the selected display path within the current log scope.
+func (a *App) showLogFileHistory(p *project, file string) {
+	l, v := &p.log, &a.logView
+	if file == "" {
+		return
+	}
+	a.performed("git.log.fileHistory", surfaceButton)
+	l.path, l.fileHistoryRoot = file, ""
+	v.pathField.SetText(file)
+	if !l.loading {
+		a.reproject(p, 0)
+	}
 }
 
 // selectLogFileRow selects the folder or the file of row i of the changed files.
@@ -273,9 +290,9 @@ func (a *App) selectLogFileRow(p *project, i int) {
 	}
 	r := v.fileRows[i]
 	if r.file < 0 {
-		v.file, v.folder = nil, p.log.folders[r.folder].dir
+		v.file, v.folder = "", p.log.folders[r.folder].dir
 	} else {
-		v.file, v.folder = &p.log.files[r.file], ""
+		v.file, v.folder = p.log.files[r.file].Path, ""
 	}
 }
 
@@ -293,8 +310,8 @@ func (a *App) toggleLogFolder(p *project, g int) {
 		l.closedFolders = map[string]bool{}
 	}
 	l.closedFolders[dir] = true
-	if slices.ContainsFunc(l.folders[g].files, func(i int) bool { return &l.files[i] == v.file }) {
-		v.file, v.folder = nil, dir
+	if v.file != "" && l.folders[g].holds(v.file, func(i int) string { return l.files[i].Path }) {
+		v.file, v.folder = "", dir
 	}
 }
 
