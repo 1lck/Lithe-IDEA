@@ -53,6 +53,7 @@ type document struct {
 	markerCancel      context.CancelFunc
 	markerGeneration  uint64
 	find              editorFind
+	gitConflicts      gitDocumentConflicts
 	scratch           bool
 	recoveredConflict bool
 	recoveryTimer     *time.Timer
@@ -602,7 +603,7 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 		return
 	}
 	p.docs.next = id
-	d := &document{id: id, path: path, name: name, languageID: languageID, grammar: grammar, virtual: virtual, large: kind.large, hostOutside: !virtual && p.remoteOutsideDocument(path)}
+	d := &document{id: id, path: path, name: name, languageID: languageID, grammar: grammar, group: group, virtual: virtual, large: kind.large, hostOutside: !virtual && p.remoteOutsideDocument(path)}
 	d.view = editorview.New(editorview.Config{
 		Label:   name,
 		Content: content,
@@ -624,6 +625,7 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 	a.reconnectFileMenuDiffs(p, d)
 	a.refreshGitGutter(p, d)
 	a.refreshInlineBlame(p, d)
+	a.scheduleGitDocumentConflicts(p, d, true)
 	p.docs.group = group
 	if !virtual && p.remote == nil {
 		// A remote document is checked when the host watch reports a change of its file
@@ -1312,6 +1314,7 @@ func (d *document) caretView() *editorview.View {
 }
 
 func (d *document) closeEditorView() {
+	d.gitConflicts.dispose()
 	if d.markerCancel != nil {
 		d.markerCancel()
 		d.markerCancel = nil

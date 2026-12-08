@@ -98,6 +98,7 @@ func (a *App) documentEdited(p *project, d *document, edit editorview.Edit) {
 	if a.project != p || p.docs.byPath(d.path) != d {
 		return
 	}
+	a.scheduleGitDocumentConflicts(p, d, false)
 	a.scheduleColorDecorations(p, d, colorDecorationsDelay)
 	if a.plugins == nil {
 		return

@@ -62,6 +62,10 @@ type historyState struct {
 	operation     core.GitOperation
 	operationRoot string
 	operationGen  int
+	// Staged marker paths and unmerged paths stay separate Core results; the
+	// conflict dialog presents them as tabs without host-side merging or deduplication.
+	markerPaths []string
+	conflicts   gitConflictDialog
 	// busy says a cherry-pick, a revert, a reset or a control of the operation is running.
 	busy bool
 }
@@ -562,15 +566,31 @@ func (a *App) loadGitOperation(p *project) {
 	h := &p.gitHistory
 	h.operationGen++
 	gen, root := h.operationGen, p.historyOperationRoot()
+	local := p.remote == nil
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		// The state is read on every repository change, too often for the console.
 		state, err := kernel.GitOperationState(core.AutomaticRefresh(ctx), root)
+		var markers []string
+		var markerErr error
+		if markerKernel, ok := a.kernel.(gitConflictKernel); ok && err == nil && state.Kind != "" && local {
+			markers, markerErr = markerKernel.GitConflictMarkers(core.AutomaticRefresh(ctx), root)
+		}
 		return func(a *App) {
 			h := &p.gitHistory
-			if err != nil || h.operationGen != gen {
+			if h.operationGen != gen {
 				return
 			}
-			h.operation = state
+			if err != nil {
+				a.backgroundFailed("git_operation_state", err)
+				return
+			}
+			if markerErr != nil {
+				a.backgroundFailed("git_conflict_markers", markerErr)
+			}
+			if state.Kind != h.operation.Kind || state.Kind == "" || h.conflicts.root != root {
+				h.conflicts = gitConflictDialog{}
+			}
+			h.operation, h.markerPaths = state, markers
 			// With nothing active in another repository, the window shows the project's own again.
 			if state.Kind == "" && h.operationRoot != "" {
 				h.operationRoot = ""

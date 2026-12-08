@@ -159,6 +159,13 @@ func (a *App) drawVcsHeader(c ui.C, p *project, t vcsTarget) {
 		} else {
 			ui.Text(c, a.vcsRootLabel(t.root.ID)).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 		}
+		if _, ok := a.kernel.(vcsOwnerKernel); ok {
+			d := p.selectedDocument(p.docs.group)
+			disabled := t.view.locating || d == nil || d.virtual || d.scratch || p.vcs.detecting
+			if a.gitIconButton(c.Part("locateOwner"), i18n.Shared(lang, "desktop.vcsOwner.locate"), icons.Locate, false, disabled) {
+				c.After(func() { a.locateVcsOwner(p, t) })
+			}
+		}
 		if head := vcsHeadLine(t.state.status); head != "" {
 			ui.Text(c, head).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		}

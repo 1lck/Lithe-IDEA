@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.gitConflicts.count",
+      "description": "Editor notice counting unresolved Git conflicts",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitConflicts.countAtLeast",
+      "description": "Editor notice when the conflict result limit was reached",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitConflicts.previous",
+      "description": "Navigate to the previous Git conflict",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.next",
+      "description": "Navigate to the next Git conflict",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcsOwner.locate",
+      "description": "Select the working copy that owns the active editor file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcsOwner.failed",
+      "description": "Ownership query failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcsOwner.unowned",
+      "description": "No unambiguous ownership for the displayed VCS provider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.files",
+      "description": "Unmerged file count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitConflicts.stagedFiles",
+      "description": "Staged marker file count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitConflicts.resolve",
+      "description": "Open conflict resolution dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.title",
+      "description": "Conflict resolution dialog title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.unmergedTab",
+      "description": "Unmerged files tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.stagedTab",
+      "description": "Staged marker files tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.description",
+      "description": "Conflict resolution instructions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.stagedDescription",
+      "description": "Index marker list explanation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.empty",
+      "description": "Empty conflict list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.selectFile",
+      "description": "Empty editor hint",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.openFailed",
+      "description": "Conflict file could not open",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.openEditor",
+      "description": "Close conflict dialog and use editor",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.gitConflicts.count": "Git conflicts: {count}",
+      "desktop.gitConflicts.countAtLeast": "Git conflicts: {count} or more",
+      "desktop.gitConflicts.previous": "Previous",
+      "desktop.gitConflicts.next": "Next",
+      "desktop.vcsOwner.locate": "Locate Current File’s Working Copy",
+      "desktop.vcsOwner.failed": "Could not determine this file’s working copy.",
+      "desktop.vcsOwner.unowned": "This file has no unambiguous working copy for this version control provider.",
+      "desktop.gitConflicts.files": "Conflicted files: {count}",
+      "desktop.gitConflicts.stagedFiles": "Staged files with markers: {count}",
+      "desktop.gitConflicts.resolve": "Resolve…",
+      "desktop.gitConflicts.title": "Resolve Conflicts",
+      "desktop.gitConflicts.unmergedTab": "Unmerged Files",
+      "desktop.gitConflicts.stagedTab": "Staged Markers",
+      "desktop.gitConflicts.description": "Select a file to edit its conflicts, then save and stage the resolved file in Commit.",
+      "desktop.gitConflicts.stagedDescription": "These files still contain conflict markers in their staged version. Save your resolution and stage the files again.",
+      "desktop.gitConflicts.empty": "No files in this list.",
+      "desktop.gitConflicts.selectFile": "Select a file to resolve its conflicts.",
+      "desktop.gitConflicts.openFailed": "This file could not be opened as text.",
+      "desktop.gitConflicts.openEditor": "Open in Editor"
+    },
+    "zh-CN": {
+      "desktop.gitConflicts.count": "Git 冲突：{count} 处",
+      "desktop.gitConflicts.countAtLeast": "Git 冲突：至少 {count} 处",
+      "desktop.gitConflicts.previous": "上一处",
+      "desktop.gitConflicts.next": "下一处",
+      "desktop.vcsOwner.locate": "定位当前文件所属工作副本",
+      "desktop.vcsOwner.failed": "无法确定此文件所属的工作副本。",
+      "desktop.vcsOwner.unowned": "此文件没有明确属于当前版本控制提供者的工作副本。",
+      "desktop.gitConflicts.files": "{count} 个冲突文件",
+      "desktop.gitConflicts.stagedFiles": "{count} 个暂存文件含冲突标记",
+      "desktop.gitConflicts.resolve": "解决冲突…",
+      "desktop.gitConflicts.title": "解决冲突",
+      "desktop.gitConflicts.unmergedTab": "未合并文件",
+      "desktop.gitConflicts.stagedTab": "暂存标记",
+      "desktop.gitConflicts.description": "选择文件编辑冲突，保存后在提交面板暂存已解决的文件。",
+      "desktop.gitConflicts.stagedDescription": "这些文件的暂存版本仍含冲突标记。保存解决结果后，请重新暂存文件。",
+      "desktop.gitConflicts.empty": "此列表没有文件。",
+      "desktop.gitConflicts.selectFile": "选择文件以解决冲突。",
+      "desktop.gitConflicts.openFailed": "无法以文本方式打开此文件。",
+      "desktop.gitConflicts.openEditor": "在编辑器中打开"
+    }
+  }
+}

@@ -126,6 +126,47 @@ func (c *Client) VcsDetectRoots(ctx context.Context, workspaceRoot string, manif
 	return *result.Detection, nil
 }
 
+// VcsFileOwner is Core's ownership answer for one workspace-relative slash path.
+// A non-nil empty root names the workspace; nil means no unambiguous owner.
+type VcsFileOwner struct {
+	Path string  `json:"path"`
+	Root *string `json:"root"`
+}
+
+// VcsOwnerOf resolves paths against the root IDs and unmapped ambiguous directory
+// IDs returned by vcs.detectRoots. Core owns nesting and enclosing-root precedence.
+func (c *Client) VcsOwnerOf(ctx context.Context, roots, ambiguous, paths []string) ([]VcsFileOwner, error) {
+	const command = "vcs.ownerOf"
+	if roots == nil {
+		roots = []string{}
+	}
+	if ambiguous == nil {
+		ambiguous = []string{}
+	}
+	if paths == nil {
+		paths = []string{}
+	}
+	var result struct {
+		Status string                `json:"status"`
+		Error  *MarketplaceRejection `json:"error"`
+		Owners *[]VcsFileOwner       `json:"owners"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Roots     []string `json:"roots"`
+		Ambiguous []string `json:"ambiguous"`
+		Paths     []string `json:"paths"`
+	}{roots, ambiguous, paths}, &result); err != nil {
+		return nil, err
+	}
+	if result.Status == "rejected" && result.Error != nil {
+		return nil, result.Error
+	}
+	if result.Status != "ok" || result.Owners == nil {
+		return nil, newParseError(command, "file ownership returned an invalid outcome", "")
+	}
+	return *result.Owners, nil
+}
+
 // PlanPluginVcsProvider asks Core to expand the process of one VCS provider. The plan's
 // VcsProvider is the provider's descriptor.
 func (c *Client) PlanPluginVcsProvider(ctx context.Context, manifest json.RawMessage, vcsProviderID string, directories PluginBackendDirectories) (PluginBackendPlan, error) {

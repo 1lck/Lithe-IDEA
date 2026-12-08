@@ -6,6 +6,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -193,6 +194,9 @@ func (a *App) drawHistoryDialogs(c ui.C, p *project) {
 	}
 	if h.integrate.open {
 		a.drawRefIntegrateDialog(c, p)
+	}
+	if h.conflicts.open {
+		a.drawGitConflictDialog(c, p)
 	}
 }
 
@@ -383,13 +387,20 @@ func (a *App) drawGitOperationBanner(c ui.C, p *project) {
 		if op.Step != nil && op.Total != nil {
 			ui.Text(c, i18n.SharedFormat(lang, "git.operationStep", map[string]string{"step": strconv.Itoa(*op.Step), "total": strconv.Itoa(*op.Total)})).FontSize(size).Color(a.colors.Subtle)
 		}
-		switch {
-		case conflicts == 1:
-			ui.Paragraph(c, i18n.SharedFormat(lang, "git.conflictedFile", map[string]string{"count": "1"}), 2).FontSize(size).Color(a.theme.Danger)
-		case conflicts > 1:
-			ui.Paragraph(c, i18n.SharedFormat(lang, "git.conflictedFiles", map[string]string{"count": strconv.Itoa(conflicts)}), 2).FontSize(size).Color(a.theme.Danger)
-		default:
+		if conflicts == 0 && len(p.gitHistory.markerPaths) == 0 {
 			ui.Paragraph(c, i18n.Shared(lang, "git.conflictsResolved"), 2).FontSize(size).Color(a.colors.Subtle)
+		} else {
+			ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Icon(c, icons.GitCompare).Size(14, 14).Color(a.colors.Warning).Shrink(0)
+				label := i18n.SharedFormat(lang, "desktop.gitConflicts.files", map[string]string{"count": strconv.Itoa(conflicts)})
+				if conflicts == 0 {
+					label = i18n.SharedFormat(lang, "desktop.gitConflicts.stagedFiles", map[string]string{"count": strconv.Itoa(len(p.gitHistory.markerPaths))})
+				}
+				ui.Text(c, label).FontSize(size).Ellipsis().Grow(1).MinWidth(0)
+				if ui.Button(c.Part("resolveConflicts"), i18n.Shared(lang, "desktop.gitConflicts.resolve")).Small().Outline().Disabled(p.remote != nil).Clicked() {
+					c.After(func() { a.showGitConflicts(p) })
+				}
+			})
 		}
 		ui.Row(c).FillWidth().Gap(6).Children(func() {
 			if ui.Button(c, resume).Disabled(busy || conflicts > 0).Clicked() {
