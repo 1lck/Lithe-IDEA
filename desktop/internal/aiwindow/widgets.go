@@ -839,5 +839,9 @@ func (w *window) folderName(path string) string {
 	return filepath.Base(shown)
 }
 
-// hasIcon says icon draws something.
-func hasIcon(icon gfx.Icon) bool { return len(icon.Commands) > 0 || len(icon.Layers) > 0 }
+// hasIcon says icon draws something: vector commands or layers, or the bitmap of a plugin's
+// original-color PNG icon.
+func hasIcon(icon gfx.Icon) bool {
+	return len(icon.Commands) > 0 || len(icon.Layers) > 0 ||
+		(icon.Bitmap != nil && icon.Bitmap.Width > 0 && icon.Bitmap.Height > 0)
+}
