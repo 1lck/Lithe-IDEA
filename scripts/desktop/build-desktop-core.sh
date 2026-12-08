@@ -486,7 +486,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # for default automatic workspace session save and startup restore.
 # Core main at c44c9767 (#303, on top of #302): chunked editor find and individual
 # replacements, plus authorized cross-root system clipboard copies.
-PINNED_CORE_REVISION="c44c97671d414f34de684e40deca46acfac60586"
+PINNED_CORE_REVISION="3579651c0985f7a0642cf1e4c0d0401f0ea17104"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
