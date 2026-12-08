@@ -169,9 +169,10 @@ func TestAgentInteractionExitedSessionKeepsRecoveredDraftAccessible(t *testing.T
 		{Sequence: 2, Session: "agent-1", Event: agents.Event{Kind: "exited", Reason: "exited"}},
 	}}, time.Time{})
 	h, kernel := showAgentConversationWith(t, conversation)
+	h.await("recovered attachment link", func() bool { _, ok := h.findPageHit("@tests.txt"); return ok })
 	h.clickNamed("Copy draft")
 	h.settleChain()
-	if got, want := h.driver.Clipboard(), "Only update test files\n\nnew draft\n\n/work/tests.txt"; got != want {
+	if got, want := h.driver.Clipboard(), "Only update test files\n\nnew draft @tests.txt \n\n/work/tests.txt"; got != want {
 		t.Fatalf("recovered draft on clipboard = %q, want %q", got, want)
 	}
 	if _, ok := h.findPageHit("@tests.txt"); !ok {

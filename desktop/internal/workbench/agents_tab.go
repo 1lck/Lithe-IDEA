@@ -167,17 +167,12 @@ func (a *App) editorConversations() []*agentConversation {
 }
 
 // closeAgentDrawerOnEscape closes any open rail or inspector drawer of an active agent editor
-// tab, and any open workspace file picker of a prompt card, when Escape is pressed, without
-// interrupting a running turn.
+// tab when Escape is pressed, without interrupting a running turn.
 func (a *App) closeAgentDrawerOnEscape() bool {
 	closed := false
 	for _, conversation := range a.agentsView.conversations {
 		if conversation.drawer != agentDrawerNone {
 			conversation.drawer = agentDrawerNone
-			closed = true
-		}
-		if conversation.contextPicker.open {
-			a.closeAgentContextPicker(conversation)
 			closed = true
 		}
 	}

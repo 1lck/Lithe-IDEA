@@ -268,6 +268,8 @@ type agentConversation struct {
 	// their own, empty for the menu's first page; settingsFrom names the pill of the prompt card
 	// that opened the menu, which it opens over.
 	settingsPage, settingsFrom string
+	models                     agentModelPicker
+	settingList                ui.ListState
 	// planOpen says the plan card lists every entry, not only the one in progress.
 	planOpen bool
 	// rows are the rows the transcript shows, made again each paint from the entries, and
@@ -290,9 +292,6 @@ type agentConversation struct {
 	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
 	// (agents_tab_view.go).
 	drawer agentDrawer
-	// contextPicker is the prompt card's picker of workspace files to attach
-	// (agents_context.go).
-	contextPicker agentContextPickerState
 }
 
 // agentShownRow is a transcript row a paint declared and its element.
@@ -378,6 +377,7 @@ func (conversation *agentConversation) pruneSelections() {
 	}
 	for serial, md := range conversation.markdown {
 		if !serials[serial] {
+			md.cancelUserLinks()
 			if conversation.selected == md {
 				conversation.selected = nil
 			}
@@ -937,11 +937,9 @@ func (a *App) trimConversations(p *project, keep *agentConversation) {
 	}
 }
 
-// forgetConversation takes the conversation out of the window with its editor tab and its file
-// picker. The window keeps showing the conversation it showed; when that is the one taken out,
-// it shows the one that takes its place.
+// forgetConversation takes the conversation out of the window with its editor
+// tab. The next conversation takes its place if the removed one was shown.
 func (a *App) forgetConversation(p *project, conversation *agentConversation) {
-	a.closeAgentContextPicker(conversation)
 	a.closeAgentTab(p, conversation)
 	v := &a.agentsView
 	at := slices.Index(v.conversations, conversation)
@@ -1284,7 +1282,7 @@ func (v *agentsState) conversation(session string) *agentConversation {
 // words or attachments.
 func (conversation *agentConversation) canSendPrompt() bool {
 	t := conversation.transcript
-	return t.CanPrompt && t.ReadyForPrompt() && !conversation.busy && conversation.pasting == 0 &&
+	return t.CanPrompt && t.ReadyForPrompt() && !conversation.busy && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0 &&
 		(strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0)
 }
 
@@ -1294,7 +1292,7 @@ func (conversation *agentConversation) canInput(mode string) bool {
 		return conversation.canSendPrompt()
 	}
 	t := conversation.transcript
-	if !t.Live() || t.Interaction == nil || conversation.busy || conversation.pasting != 0 ||
+	if !t.Live() || t.Interaction == nil || conversation.busy || conversation.pasting != 0 || len(conversation.composer.pendingFiles) != 0 ||
 		(strings.TrimSpace(conversation.prompt) == "" && len(conversation.attachments) == 0) {
 		return false
 	}
@@ -1561,6 +1559,13 @@ func (a *App) setAgentOption(p *project, conversation *agentConversation, settin
 
 func (a *App) releaseConversationView(conversation *agentConversation) {
 	a.dismissAgentComposer(conversation)
+	for _, md := range conversation.markdown {
+		md.cancelUserLinks()
+	}
+	if conversation.models.cancel != nil {
+		conversation.models.cancel()
+		conversation.models.cancel = nil
+	}
 	a.releaseRecordView(conversation.history)
 	a.releaseAgentView(conversation.transcript.Session)
 }
@@ -1624,7 +1629,6 @@ func (a *App) closeAgentSessions(p *project) {
 	}
 	var sessions []string
 	for _, conversation := range conversations {
-		a.closeAgentContextPicker(conversation)
 		a.dismissAgentComposer(conversation)
 		if conversation.transcript.Live() {
 			sessions = append(sessions, conversation.transcript.Session)

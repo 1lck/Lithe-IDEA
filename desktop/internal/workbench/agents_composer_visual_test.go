@@ -48,6 +48,7 @@ func TestVisualAgentComposer(t *testing.T) {
 			projectFiles(t, h, "src/cart.go", "src/cart_test.go", "docs/cart-guide.md")
 			openAgentContextFile(t, h, "src/cart.go", "package shop\n")
 			c := sampleAgentConversation()
+			fixtureEvent(c.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
 			v := &h.app.agentsView
 			v.catalog, v.configured = []agents.CatalogAgent{c.agent}, true
 			v.conversations = []*agentConversation{c}
@@ -82,6 +83,31 @@ func TestVisualAgentComposer(t *testing.T) {
 				t.Fatalf("selected=%q %q", c.prompt, c.attachments)
 			}
 			shot("selected")
+			imagePath := filepath.Join(h.app.project.root, "screen.png")
+			if err := os.WriteFile(imagePath, attachmentPNG(t, 420, 260), 0600); err != nil {
+				t.Fatal(err)
+			}
+			h.app.addAttachments(c, []string{imagePath})
+			h.await("image thumbnail", func() bool {
+				preview := h.app.agentsView.thumbs.byPath[imagePath]
+				return preview != nil && preview.kind == agentThumbImage && preview.bitmap.Pix != nil
+			})
+			shot("mixed-attachments")
+			h.clickNamed("Model A · Medium")
+			shot("model-menu")
+			h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.session.searchModels"))
+			if err := h.driver.Type("Model B"); err != nil {
+				t.Fatal(err)
+			}
+			h.await("filtered models", func() bool { return !c.models.loading && len(c.models.indices) == 1 })
+			shot("model-search")
+			composerKey(t, h, gfx.KeyEscape, 0)
+			h.clickNamed("Mode")
+			shot("permission-menu")
+			composerKey(t, h, gfx.KeyEscape, 0)
+			h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.send"))
+			h.await("sent file link", func() bool { _, ok := h.findPageHit("@cart.go"); return ok && !c.busy })
+			shot("sent-attachments")
 			// Also capture the wider editor-tab layout, where popup width is capped.
 			h.app.openAgentTab(h.app.project, c)
 			h.app.reduceChrome(core.ToggleChrome(itemAgents))
