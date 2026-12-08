@@ -31,20 +31,25 @@ func TestPullRequestDetailShowsChecksFilesAndThreadsTogether(t *testing.T) {
 	}
 	h.settle()
 	if !h.shows("second.go") {
-		t.Fatal("the scrolled pull request detail does not show the second file")
+		first, last := h.app.project.pullRequestTabs.list[0].reviewsList.Visible()
+		t.Fatalf("the scrolled pull request detail does not show the second file: at=%v visible=%d..%d", at, first, last)
 	}
 }
 
 // showFixturePullRequest opens the pull request panel on a pull request with two checks and
 // review threads on two files, the first file holding two threads and a reply.
-func showFixturePullRequest(h *harness) {
+func showFixturePullRequest(h *harness) *pullRequestTab {
 	passed, head := "success", "0123456789abcdef0123456789abcdef01234567"
 	line := uint64(12)
 	root := uint64(1)
-	pr := &h.app.pullRequests
-	pr.open = true
+	p := h.app.project
+	pr := &pullRequestTab{open: true, root: p.git.repositoryRoot(p.root), tab: pullRequestChecks,
+		repo: &core.GitHubRepo{Owner: "fixture", Name: "workspace"}, selected: 7, mergeMethod: "squash"}
 	pr.detail = &githubapi.PullRequest{Number: 7, Title: "Fixture change", State: "OPEN", HeadRef: "topic", BaseRef: "main", HeadSHA: &head}
+	h.app.pullRequests = pullRequestState{open: true, owner: p, root: pr.root, repo: pr.repo, loaded: true, filter: "open", selected: 7, items: []githubapi.PullRequest{*pr.detail}}
+	installFixturePullRequestTab(h, pr)
 	pr.checksLoaded = true
+	pr.checkCancel = func() {} // Synthetic checks are already loaded; no network polling.
 	pr.checks = []githubapi.CheckRun{
 		{Name: "fixture-build", Status: "completed", Conclusion: &passed},
 		{Name: "fixture-lint", Status: "in_progress"},
@@ -55,6 +60,10 @@ func showFixturePullRequest(h *harness) {
 		{ID: 3, Path: "first.go", Body: "second thread", Author: githubapi.User{Login: "reviewer-two"}},
 		{ID: 4, Path: "second.go", Body: "third thread", Author: githubapi.User{Login: "reviewer-one"}},
 	}
+	pr.reviewRows = pullRequestReviewRows(pr.threads)
+	h.app.layout.bottom = 600
+	h.app.reduceChrome(core.SetChromeOpen(itemGitHub, true))
 	h.app.invalidator.Invalidate()
 	h.settle()
+	return pr
 }

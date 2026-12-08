@@ -167,6 +167,7 @@ var Catalog = append([]Action{
 	{ID: "theme.light", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeLight }},
 	{ID: "theme.dark", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeDark }},
 	{ID: "window.fullscreen", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Keymap.ToggleFullscreen }, Defaults: chords(fullscreenDefault())},
+	{ID: "tool.github", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Tools.GitHubToggle }, Defaults: chords(chord(keymap.Primary|gfx.ModifierAlt, "g"))},
 	{ID: "language.en", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.LanguageEnglish }},
 	{ID: "language.zh", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.LanguageChinese }},
 	{ID: "project.open", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.OpenProject }, Defaults: chords(chord(keymap.Primary, "o"))},

@@ -14,14 +14,14 @@ import (
 )
 
 // This file creates a pull request from the checkout (matrix id ai-pull-request-description): the
-// dialog takes a title, a Markdown description, the base and the head branch, and whether the pull
+// form takes a title, a Markdown description, the base and the head branch, and whether the pull
 // request starts as a draft. The description can be drafted by the configured AI provider from the
 // comparison of the two branches: GitHub supplies the commits and the patches, Core shapes the
 // prompt, the provider answers, and Core decodes the title and description. The draft is only text
-// in the dialog; the pull request is created only when the user confirms. A branch that has not
-// been published, or a detached HEAD, blocks creation; publishing from here is not offered yet.
+// in the form; the pull request is created only when the user confirms. An unpublished branch
+// can be published first; a detached HEAD blocks creation.
 
-// prCreateState is the create dialog of the pull-request panel.
+// prCreateState is the create form of the GitHub tool window.
 type prCreateState struct {
 	open bool
 	gen  int
@@ -43,9 +43,11 @@ type prCreateState struct {
 	baseChoice  ui.ListState
 }
 
-// openCreatePullRequest opens the create dialog for the project's checkout: it reads the
+// openCreatePullRequest opens the create form for the project's checkout: it reads the
 // repository, the branches, and the facts Core needs to decide whether creation can start.
 func (a *App) openCreatePullRequest(p *project) {
+	a.openToolWindow(itemGitHub)
+	a.ensurePullRequests(p)
 	cr := &a.prCreate
 	kernel, ok := a.kernel.(interface {
 		GitRemoteURL(ctx context.Context, root, remote string) (*string, error)
@@ -60,6 +62,7 @@ func (a *App) openCreatePullRequest(p *project) {
 	if !ok || client == nil || token == "" {
 		cr.err = i18n.Shared(a.language(), "desktop.github.signInFirst")
 		cr.busy = false
+		a.operationRejected("github_pull_request_create", "not_signed_in")
 		return
 	}
 	a.performed("github.createPullRequest.open", surfaceButton)
@@ -85,6 +88,7 @@ func (a *App) openCreatePullRequest(p *project) {
 		if err == nil {
 			branches, err = githubapi.DecodeBranches(raw)
 		}
+		a.githubOperationFailedIn(ctx, "github_pull_request_create_context", err)
 		return func(a *App) {
 			cr := &a.prCreate
 			if !cr.open || cr.gen != gen {
@@ -144,13 +148,13 @@ func creationBlockedReason(language i18n.Language, facts core.PullRequestContext
 	return ""
 }
 
-// closeCreatePullRequest closes the dialog and drops the reads it waits for.
+// closeCreatePullRequest closes the form and drops the reads it waits for.
 func (a *App) closeCreatePullRequest() {
-	a.prCreate.open = false
-	a.prCreate.gen++
+	gen := a.prCreate.gen + 1
+	a.prCreate = prCreateState{gen: gen}
 }
 
-// submitCreatePullRequest creates the pull request from the dialog's fields and opens it in the
+// submitCreatePullRequest creates the pull request from the form's fields and opens it in the
 // panel.
 func (a *App) submitCreatePullRequest(p *project) {
 	cr := &a.prCreate
@@ -161,6 +165,7 @@ func (a *App) submitCreatePullRequest(p *project) {
 		return
 	}
 	repo, base, head, draft := *cr.repo, cr.base, cr.head, cr.draft
+	gen := cr.gen
 	body := cr.body.Text()
 	cr.busy = true
 	a.performed("github.createPullRequest.submit", surfaceButton)
@@ -173,8 +178,12 @@ func (a *App) submitCreatePullRequest(p *project) {
 		if err == nil {
 			created, err = githubapi.DecodePullRequest(raw)
 		}
+		a.githubOperationFailedIn(ctx, "github_pull_request_create", err)
 		return func(a *App) {
 			cr := &a.prCreate
+			if !cr.open || cr.gen != gen {
+				return
+			}
 			cr.busy = false
 			if err != nil {
 				cr.err = githubFailure(a.language(), err)
@@ -189,13 +198,15 @@ func (a *App) submitCreatePullRequest(p *project) {
 
 // openCreatedPullRequest shows the pull request just created in the panel.
 func (a *App) openCreatedPullRequest(p *project, number uint64) {
+	a.openToolWindow(itemGitHub)
 	pr := &a.pullRequests
 	pr.open = true
+	pr.owner = p
 	pr.repo = a.prCreate.repo
 	pr.filter = "open"
 	pr.root = p.git.repositoryRoot(p.root)
 	a.loadPullRequests(p)
-	a.selectPullRequest(p, number)
+	a.openPullRequestTab(p, pr.root, *pr.repo, number)
 }
 
 // generatePullRequestDescription drafts the title and description from the comparison of base and
@@ -210,14 +221,19 @@ func (a *App) generatePullRequestDescription(p *project) {
 		return
 	}
 	repo, base, head := *cr.repo, cr.base, cr.head
+	gen := cr.gen
 	cr.generating, cr.err = true, ""
 	a.performed("ai.pullRequestDescription", surfaceButton)
 	options := ai.PullRequestOptionsFor(a.aiCommitOptions())
 	sources := a.aiGenerationSources()
 	a.background(p, aiRequestTimeoutPR, func(ctx context.Context) func(*App) {
+		finish := func(title, description string, err error) func(*App) {
+			a.githubOperationFailedIn(ctx, "ai_pull_request_description", err)
+			return a.finishPullRequestDraft(gen, title, description, err)
+		}
 		provider, err := ai.Choose(ctx, kernel, sources)
 		if err != nil {
-			return a.finishPullRequestDraft("", "", err)
+			return finish("", "", err)
 		}
 		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "compareBranches", Repository: &repo, Base: base, Head: head}, token)
 		var comparison githubapi.Comparison
@@ -225,10 +241,10 @@ func (a *App) generatePullRequestDescription(p *project) {
 			comparison, err = githubapi.DecodeComparison(raw)
 		}
 		if err != nil {
-			return a.finishPullRequestDraft("", "", err)
+			return finish("", "", err)
 		}
 		title, description, err := ai.DraftPullRequest(ctx, kernel, provider, options, comparisonForCore(repo, base, head, comparison))
-		return a.finishPullRequestDraft(title, description, err)
+		return finish(title, description, err)
 	})
 }
 
@@ -254,16 +270,18 @@ func comparisonForCore(repo core.GitHubRepo, base, head string, comparison githu
 
 // finishPullRequestDraft applies a drafted title and description on the window thread, or reports
 // why there is none.
-func (a *App) finishPullRequestDraft(title, description string, err error) func(*App) {
+func (a *App) finishPullRequestDraft(gen int, title, description string, err error) func(*App) {
 	return func(a *App) {
 		cr := &a.prCreate
+		if !cr.open || cr.gen != gen {
+			return
+		}
 		cr.generating = false
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				return
 			}
 			cr.err = aiPullRequestFailure(a.language(), err)
-			a.operationFailed("ai_pull_request_description", err)
 			return
 		}
 		cr.title.SetText(strings.TrimSpace(title))
@@ -294,6 +312,7 @@ func (a *App) publishCreateBranch(p *project) {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
+	gen := cr.gen
 	cr.busy, cr.err = true, ""
 	a.performed("git.publishBranch", surfaceButton)
 	language := a.language()
@@ -310,8 +329,15 @@ func (a *App) publishCreateBranch(p *project) {
 		if err == nil {
 			facts, err = kernel.GitPullRequestContext(ctx, root)
 		}
+		a.githubOperationFailedIn(ctx, "git_publish_branch", err)
 		return func(a *App) {
+			if err == nil {
+				a.reloadGit(p)
+			}
 			cr := &a.prCreate
+			if !cr.open || cr.gen != gen {
+				return
+			}
 			cr.busy = false
 			if err != nil {
 				if errors.Is(err, errPublishDivergent) {
@@ -319,12 +345,10 @@ func (a *App) publishCreateBranch(p *project) {
 				} else {
 					cr.err = githubFailure(language, err)
 				}
-				a.operationFailed("git_publish_branch", err)
 				return
 			}
 			cr.blocked = creationBlockedReason(language, facts)
 			cr.publishable = facts.RequiresPublish && !facts.Detached
-			a.reloadGit(p)
 		}
 	})
 }

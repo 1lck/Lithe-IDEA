@@ -686,6 +686,8 @@ type project struct {
 	ideAPI ideAPIState
 	// tasks is the status-bar popover listing active background tasks (background_tasks.go).
 	tasks backgroundTasksState
+	// pullRequestTabs are the project session's GitHub editor tabs.
+	pullRequestTabs pullRequestTabSet
 	// diffs are the Diff tabs of the editor area.
 	diffs diffSet
 	// viewers are the project's viewer tabs (viewer.go).
@@ -741,9 +743,9 @@ type App struct {
 	statusPath statusPath
 	// github is the GitHub account and its sign-in (github_account.go).
 	github githubAccount
-	// pullRequests is the pull-request panel of the Git log (github_prs.go).
+	// pullRequests belongs to the independent GitHub sidebar (github_prs.go).
 	pullRequests pullRequestState
-	// prCreate is the create-pull-request dialog (github_create.go).
+	// prCreate is the GitHub tool window's create form (github_create.go).
 	prCreate prCreateState
 	// savedBackground is the window background last offered to the store (window_background.go).
 	savedBackground gfx.Color
@@ -1933,6 +1935,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.commitView.focus = false
 		a.installIndexing(p, false)
 		a.loadGit(p)
+		a.ensurePullRequests(p)
 		a.startGitObservation(p)
 		a.loadLog(p)
 		a.activatePluginWorkspace(p)
@@ -2026,6 +2029,12 @@ func (a *App) finishCloseProject(p *project, after func()) {
 // disposeProject releases a project after close approval or after the window
 // loop has returned. It does not ask questions or switch tabs.
 func (a *App) disposeProject(p *project) {
+	for _, tab := range p.pullRequestTabs.list {
+		tab.dispose()
+	}
+	p.pullRequestTabs = pullRequestTabSet{}
+	a.closePullRequests()
+	a.closeCreatePullRequest()
 	a.clearFileGitMenu()
 	a.saveEditorSession(p)
 	a.closePluginViews(p)

@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.github.toolWindow.title",
+      "description": "GitHub tool window title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.toolWindow.toggle",
+      "description": "Command and keyboard shortcut that shows or hides the GitHub tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.filter.label",
+      "description": "Accessible name of pull request state filter",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.filter.all",
+      "description": "Show pull requests in every state",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.refresh",
+      "description": "Refresh GitHub pull request list and selected detail",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.selectPullRequest",
+      "description": "Empty detail pane asks for a pull request selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.tab.overview",
+      "description": "Pull request conversation tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.tab.files",
+      "description": "Pull request changed files tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.tab.checks",
+      "description": "Pull request check runs and review threads tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.noFiles",
+      "description": "Empty pull request changed file list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.fileStats",
+      "description": "Added and deleted lines for a changed file",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "additions": "string",
+        "deletions": "string"
+      }
+    },
+    {
+      "id": "desktop.github.merge.method",
+      "description": "Accessible name for merge method selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.method.merge",
+      "description": "Merge method that preserves all commits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.method.squash",
+      "description": "Merge method that combines commits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.method.rebase",
+      "description": "Merge method that replays commits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.help",
+      "description": "Explains the three merge methods and remote effect",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.action",
+      "description": "Begin explicit pull request merge confirmation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.busy",
+      "description": "Pull request merge in progress",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.unavailable",
+      "description": "Explains why the merge control is disabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.confirmBody",
+      "description": "Explicit confirmation names pull request, method and base branch",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "number": "string",
+        "method": "string",
+        "base": "string"
+      }
+    },
+    {
+      "id": "desktop.github.merge.confirm",
+      "description": "Final explicit action that merges the pull request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.merge.success",
+      "description": "Notification after GitHub confirms a merge",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "number": "string"
+      }
+    },
+    {
+      "id": "desktop.github.state.merged",
+      "description": "Merged pull request state badge",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.editorTab.title",
+      "description": "Editor tab title for a GitHub pull request",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "number": "string",
+        "title": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.github.toolWindow.title": "GitHub",
+      "desktop.github.toolWindow.toggle": "Toggle GitHub Tool Window",
+      "desktop.github.filter.label": "Pull request state",
+      "desktop.github.filter.all": "All",
+      "desktop.github.refresh": "Refresh",
+      "desktop.github.selectPullRequest": "Select a pull request to see its details.",
+      "desktop.github.tab.overview": "Overview & Comments",
+      "desktop.github.tab.files": "Files",
+      "desktop.github.tab.checks": "Checks & Reviews",
+      "desktop.github.noFiles": "No changed files.",
+      "desktop.github.fileStats": "+{additions} / −{deletions}",
+      "desktop.github.merge.method": "Merge method",
+      "desktop.github.merge.method.merge": "Merge commit",
+      "desktop.github.merge.method.squash": "Squash and merge",
+      "desktop.github.merge.method.rebase": "Rebase and merge",
+      "desktop.github.merge.help": "Merge commit preserves the branch commits. Squash combines them into one commit. Rebase replays them on the base branch. Confirming merges the pull request on GitHub.",
+      "desktop.github.merge.action": "Merge…",
+      "desktop.github.merge.busy": "Merging…",
+      "desktop.github.merge.unavailable": "Merge requires an open, non-draft pull request that GitHub reports as mergeable.",
+      "desktop.github.merge.confirmBody": "Merge #{number} into {base} using {method}?",
+      "desktop.github.merge.confirm": "Confirm Merge",
+      "desktop.github.merge.success": "Pull request #{number} merged.",
+      "desktop.github.state.merged": "Merged",
+      "desktop.github.editorTab.title": "PR #{number} · {title}"
+    },
+    "zh-CN": {
+      "desktop.github.toolWindow.title": "GitHub",
+      "desktop.github.toolWindow.toggle": "切换 GitHub 工具窗口",
+      "desktop.github.filter.label": "Pull Request 状态",
+      "desktop.github.filter.all": "全部",
+      "desktop.github.refresh": "刷新",
+      "desktop.github.selectPullRequest": "选择一个 Pull Request 查看详情。",
+      "desktop.github.tab.overview": "概览与评论",
+      "desktop.github.tab.files": "文件",
+      "desktop.github.tab.checks": "检查与审查",
+      "desktop.github.noFiles": "没有更改的文件。",
+      "desktop.github.fileStats": "+{additions} / −{deletions}",
+      "desktop.github.merge.method": "合并方式",
+      "desktop.github.merge.method.merge": "合并提交",
+      "desktop.github.merge.method.squash": "压缩合并",
+      "desktop.github.merge.method.rebase": "变基合并",
+      "desktop.github.merge.help": "合并提交保留分支上的提交；压缩合并将它们合成一个提交；变基合并将它们依次重放到目标分支。确认后会在 GitHub 上合并此 Pull Request。",
+      "desktop.github.merge.action": "合并…",
+      "desktop.github.merge.busy": "正在合并…",
+      "desktop.github.merge.unavailable": "只有已打开、非草稿且 GitHub 确认为可合并的 Pull Request 才能合并。",
+      "desktop.github.merge.confirmBody": "确认使用“{method}”将 #{number} 合并到 {base}？",
+      "desktop.github.merge.confirm": "确认合并",
+      "desktop.github.merge.success": "Pull Request #{number} 已合并。",
+      "desktop.github.state.merged": "已合并",
+      "desktop.github.editorTab.title": "PR #{number} · {title}"
+    }
+  }
+}

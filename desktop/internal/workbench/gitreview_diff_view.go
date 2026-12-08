@@ -41,12 +41,6 @@ func (a *App) reviewOverlays(c ui.C, p *project) {
 		a.drawRebaseDialog(c, p)
 	}
 	a.drawHistoryDialogs(c, p)
-	if a.pullRequests.open {
-		a.drawPullRequestsDialog(c, p)
-	}
-	if a.prCreate.open {
-		a.drawCreatePullRequestDialog(c, p)
-	}
 }
 
 // shortHash is the first seven characters of hash, the way Git abbreviates a commit.

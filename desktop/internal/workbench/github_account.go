@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -60,7 +61,15 @@ type githubAccount struct {
 	gen    int
 	// token is kept in memory after it is validated, for the requests the account makes.
 	token  string
-	client *githubapi.Client
+	client githubClient
+}
+
+// githubClient is the native GitHub I/O used by account and workspace views. Core
+// remains responsible for request planning and response normalization.
+type githubClient interface {
+	Do(context.Context, core.GitHubRequest, string) (json.RawMessage, error)
+	StartDevice(context.Context, string) (githubapi.DeviceCode, error)
+	AwaitDevice(context.Context, githubapi.Transitioner, string, githubapi.DeviceCode, time.Time, func()) (string, error)
 }
 
 // errGitHubUnavailable reports that the kernel cannot plan GitHub requests.
@@ -76,7 +85,7 @@ func githubClientID() string {
 }
 
 // githubAPI is the client that plans and sends GitHub requests, made once with the kernel.
-func (a *App) githubAPI() *githubapi.Client {
+func (a *App) githubAPI() githubClient {
 	g := &a.github
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -114,7 +123,7 @@ func (a *App) loadGitHubAccount() {
 }
 
 // validateGitHubToken asks GitHub who the token belongs to.
-func (a *App) validateGitHubToken(ctx context.Context, client *githubapi.Client, token string) (string, error) {
+func (a *App) validateGitHubToken(ctx context.Context, client githubClient, token string) (string, error) {
 	raw, err := client.Do(ctx, core.GitHubRequest{Operation: "currentUser"}, token)
 	if err != nil {
 		return "", err

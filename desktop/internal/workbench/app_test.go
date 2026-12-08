@@ -378,7 +378,7 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	// stripe open in the bottom area instead. References and Security start hidden, so the "…"
 	// button ends the top group.
 	want := map[zone][]string{
-		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemToolWindows},
+		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemGitHub, itemToolWindows},
 		zoneLeftBottom:  nil,
 		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
 		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},

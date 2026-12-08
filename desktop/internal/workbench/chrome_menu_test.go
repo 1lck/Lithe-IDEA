@@ -516,7 +516,7 @@ func TestALayoutSavedBeforeTheEllipsisMovedPutsItAfterTheTopGroup(t *testing.T) 
 	if got := h.zoneItems(zoneBottomRight); !slices.Equal(got, []string{itemBackground}) {
 		t.Fatalf("bottom right zone = %v, want only the background button", got)
 	}
-	if got := h.zoneItems(zoneLeftTop); !slices.Equal(got, []string{itemProject, itemStructure, itemFind, itemToolWindows}) {
+	if got := h.zoneItems(zoneLeftTop); !slices.Equal(got, []string{itemProject, itemStructure, itemFind, itemGitHub, itemToolWindows}) {
 		t.Fatalf("top left zone = %v, want the hidden tool windows button after the top group", got)
 	}
 	h.pageHit(h.shared("native.toolWindows"))

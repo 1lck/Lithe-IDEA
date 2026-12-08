@@ -217,6 +217,8 @@ func (a *App) toolBody(c ui.C, tool item, p *project) {
 	}
 	body.Clip().Children(func() {
 		switch tool.id {
+		case itemGitHub:
+			a.githubPanel(c, p)
 		case itemGit:
 			switch a.layout.gitTab {
 			case gitTabLog:
