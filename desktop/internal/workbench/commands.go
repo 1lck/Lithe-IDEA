@@ -231,6 +231,15 @@ func (a *App) commands() []command {
 		addFrom("git.lineHistory", t.GroupGit, i18n.Shared(a.language(), "desktop.editorMenu.lineHistory"), p.git.isRepository(), func(surface actionSurface) { a.startLineHistory(p, d, surface) })
 	}
 	add("git.console", t.GroupGit, t.GitConsole, "", true, func() { a.showGitConsole("") })
+	addFrom("git.patchExportWorkingTree", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportWorkingTree"), a.gitPatchAvailable(p), func(surface actionSurface) {
+		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surface)
+	})
+	addFrom("git.patchExportStaged", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportStaged"), a.gitPatchAvailable(p), func(surface actionSurface) {
+		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surface)
+	})
+	addFrom("git.patchApply", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.applyMenu"), a.gitPatchAvailable(p), func(surface actionSurface) {
+		a.chooseGitPatch(p, p.logRepositoryRoot(), surface)
+	})
 
 	add("run.selected", t.GroupRun, t.Run, "", true, func() { a.runSelectedBuildTask(p) })
 	add("debug.start", t.GroupRun, t.Debug, "", true, func() { a.startDebug(p) })

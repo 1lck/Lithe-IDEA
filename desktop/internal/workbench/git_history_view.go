@@ -63,6 +63,9 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 			}
 		}).Icon(a.actionIcon(actionicons.Copy))
 		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchAvailable(p)).Clicked() {
+			a.exportCommitGitPatch(p, root, commit)
+		}
 		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Disabled(!single || branchBusy).Clicked() {
 			a.checkoutRevisionAt(p, root, revision)
 		}

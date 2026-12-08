@@ -135,6 +135,21 @@ func (a *App) drawCommitToolbar(c ui.C, p *project) {
 			a.commitView.viewOptionsOpen = !a.commitView.viewOptionsOpen
 		}
 		ui.Menu(c, button, &a.commitView.viewOptionsOpen, func(menu *ui.MenuItems) {
+			patchReady := a.gitPatchAvailable(p)
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportWorkingTree")).Disabled(!patchReady).Clicked() {
+				c.After(func() {
+					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surfaceMenu)
+				})
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportStaged")).Disabled(!patchReady).Clicked() {
+				c.After(func() {
+					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surfaceMenu)
+				})
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.applyMenu")).Disabled(!patchReady).Clicked() {
+				c.After(func() { a.chooseGitPatch(p, p.logRepositoryRoot(), surfaceMenu) })
+			}
+			menu.Separator()
 			grouped := a.settings.GitChangesFolderView
 			if menu.Item(i18n.Shared(lang, "git.groupByDirectory")).Chosen(grouped).Clicked() && !grouped {
 				c.After(func() { a.setCommitDirectoryView(true) })
