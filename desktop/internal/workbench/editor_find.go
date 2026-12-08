@@ -43,6 +43,13 @@ type editorFind struct {
 	timer                                  *time.Timer
 	// A negative debounce lets tests drive completion without elapsed-time synchronization.
 	debounce time.Duration
+	// reveal is set by opening the bar, changing the query or its options, and completing a
+	// replacement: the next result then selects its match. A result produced only because the
+	// document text changed refreshes highlights and the count and leaves the editor selection
+	// alone, so typing or pasting with the bar open does not move the caret (#2793). Such a
+	// result sets unvisited instead: current is the first match at or after the caret but is
+	// not selected, so the next Next lands on it rather than one past it.
+	reveal, unvisited bool
 }
 
 type editorFindKernel interface {
@@ -74,7 +81,7 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 	}
 	f.query.Select(0, utf8.RuneCountInString(f.query.Text()))
 	f.open, f.replace, f.focus, f.refocus = true, replace, true, false
-	f.computed = false
+	f.computed, f.reveal = false, true
 	a.performed("editor.find.open", surface)
 	a.invalidator.Invalidate()
 }
@@ -90,7 +97,7 @@ func (a *App) closeEditorFind(d *document) {
 		f.timer.Stop()
 		f.timer = nil
 	}
-	f.open, f.pending, f.computed = false, false, false
+	f.open, f.pending, f.computed, f.reveal, f.unvisited = false, false, false, false, false
 	f.matches = nil
 	f.controls = nil
 	f.refocus = true
@@ -116,6 +123,11 @@ func (a *App) refreshEditorFind(p *project, d *document) {
 	key := editorFindKey{f.query.Text(), d.view.Revision(), f.matchCase, f.word, f.regex, f.selection}
 	if f.computed && key == f.key {
 		return
+	}
+	// Only a change other than the document revision asks the result to select its match.
+	if previous := f.key; previous.query != key.query || previous.matchCase != key.matchCase ||
+		previous.word != key.word || previous.regex != key.regex || previous.selection != key.selection {
+		f.reveal = true
 	}
 	f.key, f.computed = key, true
 	f.generation++
@@ -218,6 +230,7 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 			a.operationFailed("editor_find", err)
 		}
 		f.failure = code
+		f.reveal = false
 		return
 	}
 	f.failure = ""
@@ -232,7 +245,7 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 		if result.Range != nil {
 			f.scope = result.Range
 		}
-		f.computed = false
+		f.computed, f.reveal = false, true
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.editorFind.replaced", map[string]string{"count": strconv.Itoa(len(result.Edits))}))
 		return
 	}
@@ -246,7 +259,11 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 		ranges[i] = editorview.Range{Start: r.Start, End: r.End}
 	}
 	d.view.SetSearchMatches(ranges)
-	a.stepEditorFind(d, 0)
+	f.unvisited = !f.reveal
+	if f.reveal {
+		f.reveal = false
+		a.stepEditorFind(d, 0)
+	}
 }
 
 func (a *App) stepEditorFind(d *document, by int) {
@@ -254,6 +271,10 @@ func (a *App) stepEditorFind(d *document, by int) {
 	if len(f.matches) == 0 || f.pending {
 		return
 	}
+	if f.unvisited && by > 0 {
+		by--
+	}
+	f.unvisited = false
 	f.current = (f.current + by + len(f.matches)) % len(f.matches)
 	match := f.matches[f.current]
 	d.view.SetSelection(match.Start, match.End)

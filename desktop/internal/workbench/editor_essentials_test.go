@@ -454,6 +454,88 @@ func TestEditorFindReopenUpdatesQueryFromSelection(t *testing.T) {
 	_ = p
 }
 
+// Issue #2793: with a query in the open find bar, typing or pasting in the editor used to
+// re-run the search and select the next match, so the caret jumped away and the next
+// keystroke overwrote that match. Editing the document refreshes highlights and the count
+// only; moving to a match stays with the query, its options and explicit navigation.
+func TestEditorFindDocumentEditsKeepEditorSelection(t *testing.T) {
+	h, _, d := essentialsDocument(t, "alpha beta alpha gamma alpha")
+	d.find.debounce = -1
+	d.view.SetSelection(0, 0)
+	if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if err := h.driver.Type("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("query matches", func() bool { return !d.find.pending && len(d.find.matches) == 3 })
+	// A query change still moves to the match at the caret.
+	if start, end := d.view.Selection(); start != 0 || end != len("alpha") {
+		t.Fatalf("query selection = %d..%d, want 0..%d", start, end, len("alpha"))
+	}
+
+	h.click(center(h.hit(d.hit)))
+	h.settleChain()
+	if got := h.driver.Snapshot().Focused; got != d.hit {
+		t.Fatalf("focused control = %v, want editor %v", got, d.hit)
+	}
+	caret := len("alpha beta ")
+	d.view.SetSelection(caret, caret)
+
+	if err := h.driver.Type("x"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	caret += len("x")
+	h.await("matches after typing", func() bool { return !d.find.pending && d.find.key.version == d.view.Revision() })
+	if got := d.view.TextSnapshot().String(); got != "alpha beta xalpha gamma alpha" {
+		t.Fatalf("text after typing = %q", got)
+	}
+	if start, end := d.view.Selection(); start != caret || end != caret {
+		t.Fatalf("typing moved the editor selection to %d..%d, want caret %d", start, end, caret)
+	}
+	if len(d.find.matches) != 3 {
+		t.Fatalf("matches after typing = %d, want 3", len(d.find.matches))
+	}
+
+	h.driver.SetClipboard("yz")
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'v'); err != nil || !handled {
+		t.Fatalf("paste: handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	caret += len("yz")
+	h.await("matches after paste", func() bool { return !d.find.pending && d.find.key.version == d.view.Revision() })
+	if got := d.view.TextSnapshot().String(); got != "alpha beta xyzalpha gamma alpha" {
+		t.Fatalf("text after paste = %q", got)
+	}
+	if start, end := d.view.Selection(); start != caret || end != caret {
+		t.Fatalf("paste moved the editor selection to %d..%d, want caret %d", start, end, caret)
+	}
+
+	// Explicit navigation from the edited position lands on the first match after the caret,
+	// not one past it, and Previous lands on the match before the caret.
+	h.app.stepEditorFind(d, 1)
+	if start, end := d.view.Selection(); start != caret || end != caret+len("alpha") {
+		t.Fatalf("next after edit = %d..%d, want %d..%d", start, end, caret, caret+len("alpha"))
+	}
+	h.app.stepEditorFind(d, -1)
+	if start, end := d.view.Selection(); start != 0 || end != len("alpha") {
+		t.Fatalf("previous after next = %d..%d, want 0..%d", start, end, len("alpha"))
+	}
+	d.view.SetSelection(caret, caret)
+	if err := h.driver.Type("q"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("matches after second typing", func() bool { return !d.find.pending && d.find.key.version == d.view.Revision() })
+	h.app.stepEditorFind(d, -1)
+	if start, end := d.view.Selection(); start != 0 || end != len("alpha") {
+		t.Fatalf("previous after edit = %d..%d, want 0..%d", start, end, len("alpha"))
+	}
+}
+
 func TestEditorFindEscapeClosesFromEditorAndReplacement(t *testing.T) {
 	t.Run("replacement field", func(t *testing.T) {
 		h, _, d := essentialsDocument(t, "alpha beta\nalpha")
