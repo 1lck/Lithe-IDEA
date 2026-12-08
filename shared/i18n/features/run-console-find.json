@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.runFind.field",
+      "description": "Placeholder and accessible label for the find bar input inside Run and output consoles",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runFind.countTruncated",
+      "description": "Match counter when Run console search reached its match limit",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "current": "integer",
+        "total": "integer"
+      }
+    },
+    {
+      "id": "desktop.runFind.tooMany",
+      "description": "Hint shown in Run console find bar when search stops at the match limit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runFind.failed",
+      "description": "Error message shown in Run console find bar when searching fails",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.runFind.field": "Find in output",
+      "desktop.runFind.countTruncated": "{current}/{total}+",
+      "desktop.runFind.tooMany": "More than 10,000 matches. Narrow the query to see all results.",
+      "desktop.runFind.failed": "Could not search the output."
+    },
+    "zh-CN": {
+      "desktop.runFind.field": "在输出中查找",
+      "desktop.runFind.countTruncated": "{current}/{total}+",
+      "desktop.runFind.tooMany": "匹配超过 10000 处，请缩小查询范围。",
+      "desktop.runFind.failed": "无法搜索输出内容。"
+    }
+  }
+}

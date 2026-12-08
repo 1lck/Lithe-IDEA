@@ -20,8 +20,9 @@ import (
 // then the items extra adds. The empty space below the lines opens it too. key names the
 // console, so each run's keeps its own scroll and focus.
 type outputMenu struct {
-	key string
-	all func() string
+	key  string
+	all  func() string
+	find func()
 	// clear empties the console; nil leaves Clear out.
 	clear func()
 	// wrap is whether the console breaks long lines, and toggleWrap switches it; a nil
@@ -71,6 +72,12 @@ func (a *App) outputLineMenu(c ui.C, p *project, scope string, view *textview.Vi
 				a.performed("output.selectAll", surfaceContextMenu)
 				view.SelectAll()
 			})
+		}
+		if m.find != nil {
+			menu.Separator()
+			if a.withCommandKeys(menu.Item(i18n.Shared(lang, "desktop.editorFind.find")).Icon(a.actionIcon(actionicons.Search)), "editor.find").Clicked() {
+				c.After(m.find)
+			}
 		}
 		if m.clear != nil || m.toggleWrap != nil {
 			menu.Separator()
@@ -168,15 +175,18 @@ func (s outputSource) Line(n int) string { return s.output.row(n - s.output.star
 // they scroll back down. A line wider than the console breaks onto more rows when wrap is set
 // and otherwise scrolls horizontally without cutting it off with an ellipsis.
 func (a *App) outputList(c ui.C, p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, menu *outputMenu) ui.Box {
-	return a.outputListWithScroll(c, p, view, scope, label, output, from, wrap, nil, menu)
+	return a.outputListWithScroll(c, p, view, scope, label, output, from, wrap, nil, nil, menu)
 }
 
-func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, scrollToEnd *bool, menu *outputMenu) ui.Box {
+func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, scrollToEnd *bool, find *outputFind, menu *outputMenu) ui.Box {
 	if menu != nil && menu.key != "" {
 		c = c.Key(menu.key)
 	}
 	font := a.outputFont()
 	ink := a.outputInk()
+	hasFind := find.hasMatches()
+	matchBg := a.colors.Selection.WithAlpha(a.colors.Selection.Alpha * 0.55)
+	currentBg := a.colors.Warning.WithAlpha(0.40)
 	src := outputSource{output: output, from: min(max(from, 0), output.count())}
 	spec := textview.Spec{
 		Label:      label,
@@ -191,7 +201,11 @@ func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scop
 		Ellipsis:   false,
 		Revision:   output.revision,
 		Spans: func(n int, text string, dst []textview.Span) []textview.Span {
-			return a.outputSpans(p, scope, output.row(n-output.start), &ink, dst)
+			var hits []outputFindLineRange
+			if hasFind {
+				hits = find.lineMatches(n)
+			}
+			return a.outputSpans(p, scope, output.row(n-output.start), &ink, hits, find, matchBg, currentBg, dst)
 		},
 		Open: func(n int, span textview.Span) {
 			if link, ok := a.outputLinkAt(p, scope, output.row(n-output.start), span.From); ok {
@@ -227,20 +241,35 @@ func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scop
 }
 
 // outputSpans styles one console line, appending to dst: a span for every piece
-// outputSegments cuts it into, at byte offsets.
-func (a *App) outputSpans(p *project, scope string, line styledLine, ink *outputInk, dst []textview.Span) []textview.Span {
+// outputSegments cuts it into, at byte offsets, and overlays search match highlights if any.
+func (a *App) outputSpans(p *project, scope string, line styledLine, ink *outputInk, hits []outputFindLineRange, find *outputFind, matchBg, currentBg gfx.Color, dst []textview.Span) []textview.Span {
 	links := a.outputLinksFor(p, scope, line.text)
-	if len(links) == 0 && len(line.spans) == 0 {
+	if len(links) == 0 && len(line.spans) == 0 && len(hits) == 0 {
 		return dst
 	}
-	at := 0 // the segments follow each other from the line's start
-	for _, segment := range outputSegments(line, links) {
+	if len(links) == 0 && len(line.spans) == 0 {
+		return overlayOutputFindSpans(len(line.text), nil, ink.foreground, hits, find.current, matchBg, currentBg, dst)
+	}
+	segments := outputSegments(line, links)
+	if len(hits) == 0 {
+		at := 0 // the segments follow each other from the line's start
+		for _, segment := range segments {
+			span := ink.span(segment)
+			span.From, span.To = at, at+len(segment.text)
+			at = span.To
+			dst = append(dst, span)
+		}
+		return dst
+	}
+	base := make([]textview.Span, 0, len(segments))
+	at := 0
+	for _, segment := range segments {
 		span := ink.span(segment)
 		span.From, span.To = at, at+len(segment.text)
 		at = span.To
-		dst = append(dst, span)
+		base = append(base, span)
 	}
-	return dst
+	return overlayOutputFindSpans(len(line.text), base, ink.foreground, hits, find.current, matchBg, currentBg, dst)
 }
 
 // outputLinkAt is the link of a console line at byte at.
