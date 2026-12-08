@@ -1,0 +1,205 @@
+# Agent 笔记：打开文件时按类别默认折叠，符号列表按类型显示图标
+
+状态：提议中
+
+## 先说结论
+
+本提案对应 [Issue #2763](https://github.com/1lck/Lithe-IDEA/issues/2763)。它让用户在设置里选择“打开文件时默认折叠哪些代码”：import、方法、内部类，以及方法内的类（匿名类和局部类）。其中 import 默认开启，其余三项默认关闭。Structure 窗口和全局搜索的类型、符号结果，改用按符号类型区分的图标，包括类、接口、枚举和方法等。
+
+哪段代码属于哪一类，只用语言服务器协议（LSP，编辑器和语言服务器之间的标准协议）的标准数据判断，不在宿主里按 Java 写特判。识别和匹配规则放在 Rust Core，桌面端只负责请求数据、在合适的时机折叠，以及显示设置。
+
+项目树按文件内的类型显示图标（Issue 讨论中的方案 B）需要新增插件扩展点，本提案不做，单独开 Issue。
+
+## 问题
+
+用户打开一个 Java 文件后，会看到几十行 import 和所有方法体完整展开，要先手动折叠，才能看清类的结构。编辑器已经能折叠，范围按“语言服务器 → 插件 → 缩进”的顺序获取，见 `desktop/internal/workbench/folding.go`。但打开文件时不会自动折叠任何内容，也没有设置可以选择要折叠的类别。
+
+现有数据其实够用，只是有一部分在宿主这边被丢掉了：
+
+- Core 解析语言服务器的折叠范围（folding range）时，保留了 `kind` 字段，也就是这段范围是 `imports`、`comment` 还是 `region`。Core 也向服务器声明了支持这三种类型。但 `setDocumentFoldRanges` 只把起止行交给编辑器视图，`kind` 在这一步丢了。
+- 方法和类的范围来自文档符号（document symbols，语言服务器返回的文件符号树，每个符号带 LSP 标准的 `SymbolKind` 编号）。目前只有 Structure 窗口打开时，才会请求文档符号。
+
+图标方面：Structure 窗口用彩色字母（C、I、E……）表示符号类型，见 `desktop/internal/workbench/outline_view.go`。全局搜索的“类型”和“符号”结果，用的是所在文件的扩展名图标，看不出结果是类、接口还是方法。
+
+## 提案
+
+### 一、默认折叠
+
+#### 用户看到什么
+
+- “设置 → 外观与行为 → 编辑器”里新增一张“代码折叠”卡片，标题下写“打开文件时默认折叠”，下面有 4 个开关：import、方法、内部类、方法内的类（匿名类和局部类）。卡片带 ⓘ，说明两点：这个功能依赖语言服务器提供折叠范围和文档符号，没有语言服务器时不会自动折叠；修改设置只影响之后打开的文件。
+- 打开文件后，语言服务器第一次给出折叠范围时，按设置一次性折叠对应的范围。之后用户手动展开、编辑文件或重新请求折叠范围，都不会把展开的内容再折回去。
+- 光标所在的位置不会被折叠，包括从“跳转到定义”打开的目标行和会话恢复后的光标行，保证用户要看的那一行可见。
+
+#### 四类折叠的识别方式
+
+折叠范围和文档符号都是 LSP 标准数据，下面的识别方式对任何语言服务器都成立。
+
+| 设置项 | 识别方式 | 默认 |
+| --- | --- | --- |
+| import | 折叠范围的 `kind` 为 `imports` | 开 |
+| 方法 | `SymbolKind` 为 Method（6）、Constructor（9）、Function（12）的符号所对应的折叠范围 | 关 |
+| 内部类 | 类型符号，即 Class（5）、Interface（11）、Enum（10）、Struct（23），它最近的“类型或函数”祖先是类型 | 关 |
+| 方法内的类 | 类型符号，它最近的“类型或函数”祖先是方法或函数（包括匿名类和局部类） | 关 |
+
+最外层的类型没有类型或函数祖先，所以不会被折叠。
+
+把符号对应到折叠范围的规则（对应规则）：
+
+1. 只考虑 `kind` 既不是 `comment` 也不是 `imports` 的折叠范围。这样方法上方的 Javadoc 不会被当成方法体。
+2. 折叠范围的起始行要落在符号范围内，并且早于符号的最后一行；折叠范围的结束行等于符号最后一行或倒数第二行。不同服务器对右花括号所在行的处理不同，所以允许差一行。
+3. 一个符号匹配到多个折叠范围时，取起始行最早的一个，也就是最外层。没有匹配到的符号直接跳过，不报错。
+4. 会让某个“必须保持可见的行”被隐藏的范围，不折叠。折叠后范围的起始行仍然可见，所以必须可见的行正好是起始行时，这个范围照样可以折叠。
+
+#### 各部分负责什么
+
+**Rust Core（Lithe-core-rust，第一个 PR）**
+
+- `rust/crates/editor/src/preferences.rs`：在存储偏好和解析后的偏好里各增加 `foldImportsByDefault`（默认 `true`）、`foldMethodsByDefault`、`foldNestedTypesByDefault`、`foldTypesInFunctionsByDefault`（这三项默认 `false`），由 `editor.preferences.resolve` 给出实际生效值。`rust/fixtures/editor/ide-essentials-v1.json` 同步更新。
+- 新增纯计算命令 `editor.folding.defaultCollapsed`，实现放在 `rust/crates/editor/src/`，命令在 `rust/crates/core/src/protocol/command.rs` 注册。
+  - 输入：折叠范围（带 `kind`）、文档符号树（可以为 `null`）、上面 4 个偏好、必须保持可见的行。
+  - 输出：要折叠的范围起始行，升序排列，没有重复。
+  - 识别和对应规则只在这里实现一份。
+- 新增 fixture，例如 `rust/fixtures/editor/default-folding-v1.json`，至少覆盖：import 块；带 Javadoc 和注解的方法；参数分多行的方法签名；匿名类作为方法调用的参数；局部类；内部类里的方法；单行方法（没有可折叠范围）；符号为 `null`（只处理 import）；某个范围包含必须可见的行。
+- 给 `WorkspaceSearchMatch` 增加可选字段 `symbolKind`，用于全局搜索显示符号图标，见第二部分。省略这个字段时保持原来的行为。
+- 这些改动只涉及 Core 内部命令和应用契约，不改插件契约，不升任何版本，也不需要改四种语言的插件 SDK。合入后，把 `scripts/desktop/build-desktop-core.sh` 的 `PINNED_CORE_REVISION` 升到包含这次改动的 commit。
+
+**桌面端（本仓库，第二个 PR）**
+
+- `desktop/internal/core/`：新增调用 `editor.folding.defaultCollapsed` 的方法；同步 `EditorStoredPreferences`、`EditorPreferences` 的新字段，以及 `WorkspaceSearchMatch.SymbolKind`。
+- `desktop/internal/workbench/folding.go`：
+  - `documentFolds` 增加默认折叠状态，取值为“待应用 / 已应用 / 已跳过”，并记录文档打开时的版本号（revision）。
+  - 从语言服务器或插件拿到折叠范围后，把带 `kind` 的原始范围交给默认折叠流程。按缩进算出的范围没有 `kind`，不触发这个流程。原始范围只在流程进行中暂存，结束后释放，不常驻内存。
+  - 以下情况直接标记为“已跳过”：虚拟文档、对比视图、文档版本号已经不等于打开时的版本号（用户已经编辑过）、4 项设置全部关闭。
+  - 只有开启了方法、内部类或方法内的类，并且服务器支持文档符号时，才请求一次文档符号（`pluginSemanticDocumentSymbols`）。如果 Structure 窗口已经有同一文档、同一版本的符号，直接复用。只开 import 时不发这个请求。
+  - Core 调用在后台执行，结果回到界面线程后，先检查文档仍是同一个、版本号没变、流程没被重置（generation 一致），再应用。
+- `desktop/internal/editorview/fold.go`：新增批量折叠方法，例如 `CollapseFolds(starts []int)`，一次折叠多个范围，只重算一次布局（`refold`）。折叠时保持当前第一行可见内容的位置不变，避免语言服务器结果来得晚时页面跳动。另外跳过会把任一光标藏起来的范围，作为视图的兜底，防止 Core 计算期间光标已经移动。
+- 必须保持可见的行：发起 Core 调用时，所有光标（含多光标）和选区锚点所在的行。
+- 会话恢复重新打开的文件走同一流程，恢复后的光标行自然会被保护。本期不保存用户手动折叠的状态。
+- 失败处理：文档符号请求失败时，退回只处理 import；Core 命令失败时，标记为“已跳过”。两种情况都用 `backgroundFailed` 记录，事件为 `app.background.operation_failed`，`operation` 写 `editor_default_folding`。不弹提示，不影响手动折叠。
+
+**设置页（同在第二个 PR）**
+
+- `desktop/internal/settingswindow/`：在编辑器页（`window_view.go` 的 `editorPage`）的显示卡片后面，新增“代码折叠”卡片。读写方式和 `editor_preferences_view.go` 的现有开关一样，通过 Core 解析、发布到已打开的窗口；“恢复默认”恢复为 import 开、其余关。
+- 文案全部放在 `shared/i18n/`，中英文同时补齐，例如 `desktop.editorPrefs.folding.*`。运行 `node scripts/i18n/generate-i18n.mjs`，提交生成结果。设置搜索要能用“折叠”“fold”“import”找到这张卡片。
+
+### 二、符号类型图标（方案 A，第三个 PR）
+
+- 从 JetBrains IntelliJ Community 仓库的 `platform/icons/src/expui/nodes/`（Apache 2.0 许可）选取类、接口、枚举、方法、函数、字段、属性、变量、常量、枚举成员、包或命名空间等节点图标，每种都要有亮色和暗色两版。文件放进 `desktop/internal/fileicons/svg/`，用 `scripts/desktop/generate-desktop-file-icons.sh` 重新生成，并在 `desktop/internal/fileicons/NOTICE` 写明来源路径和修订号。只加入这次确实会用到的图标。
+- `desktop/internal/fileicons/`：新增按 `SymbolKind` 取图标的函数。没有对应图标的种类（如 String、Number、Operator）返回“无”。
+- Structure 窗口（`outline_view.go` 的 `symbolBadge`）：有图标就画图标，没有就保留现在的彩色字母。
+- 全局搜索的“类型”和“符号”结果：`everywhereRankedMatches` 填写 `symbolKind`，`everywhereRow` 有这个字段时显示符号图标，没有时仍显示文件图标。
+- 已知限制：LSP 的 `SymbolKind` 里没有“注解”。jdtls 可能把注解类型报成 Interface，那样注解会显示成接口图标。宿主不能按 `@interface` 文本或 jdtls 的私有输出去区分。需要先在 Java 插件仓库实测，结果写进 PR 说明，并为“区分注解”单独开 Issue。
+- `fileicons.ForType`、`fileicons.ForSymbol` 从引入起就没有被包外调用过，已按 develop-lithe 第九节建单 [#2820](https://github.com/1lck/Lithe-IDEA/issues/2820)。第三个 PR 不顺手删除它们；新的按 `SymbolKind` 取图标的函数合入后，由 #2820 确认新函数覆盖了旧用途，再删除旧入口。
+
+### 正确做法
+
+- 用 `kind == "imports"` 识别 import，用 `SymbolKind` 和符号的父子关系识别方法和类。
+- 识别和对应规则只写在 Core，桌面端只把 Core 返回的起始行交给视图。
+- 只在第一次拿到语言服务器或插件的折叠范围时应用一次，之后尊重用户的手动操作。
+
+### 不要这样做
+
+- 不要在 Go 里判断某一行是否以 `import ` 开头，或按 `.java` 扩展名分支。这是语言特判，换成 Kotlin 或 TypeScript 就会出错，也违反“宿主不得按语言或工具名判断”的规则。
+- 不要按 jdtls 给匿名类起的名字（`new X() {...}`）区分匿名类和局部类。这是工具私有的输出格式，换个服务器就失效，所以两者合成一项。
+- 不要每次拿到新的折叠范围都重新套用默认折叠。用户刚展开的方法，在输入一个字符后又被折回去，体验会很糟。
+
+### 交付顺序
+
+1. Core PR：4 个偏好字段、`editor.folding.defaultCollapsed` 命令、`WorkspaceSearchMatch.symbolKind` 和 fixture。
+2. 桌面端 PR：升级 `PINNED_CORE_REVISION`，实现默认折叠和设置卡片，更新功能矩阵。
+3. 桌面端 PR：符号图标。
+4. 后续单独开 Issue：项目树和标签页按文件内类型显示图标（方案 B）、区分注解、保存手动折叠状态。
+
+桌面端 PR 先建为 Draft，本地验证通过后再用 `gh pr ready` 改为可评审。
+
+## 考虑过的备选方案
+
+### 宿主扫描文本识别 import 和方法
+
+好处是不依赖语言服务器，打开文件马上就能折叠。不采用的原因：每种语言都要写一份规则，违反“工具专属知识归插件或上游”的规则；而且语言服务器已经能给出准确结果，没必要另写一份。
+
+### 只在 Go 里把 `kind` 和符号匹配起来
+
+改动最少，不需要动 Core。不采用的原因：这些都是与平台无关的规则，按逻辑归属必须放进 Core。另外，单独放在 Core 里，fixture 才能覆盖各种边界情况。
+
+### 让语言服务器或插件直接返回“方法”“内部类”等自定义折叠类型
+
+LSP 允许自定义 `kind` 字符串，这样匹配最准确。不采用的原因：jdtls 不会返回这些类型，要做到就得改插件契约，并让每个插件都实现一遍；标准的符号数据已经够用。
+
+### 项目树也在这一期按类型显示图标（方案 B）
+
+用户最直观的需求可能就是这一项。不在这一期做的原因：项目树里的文件大多没有打开，拿不到文档符号，需要新增“文件符号类型”插件扩展点，涉及 Core 契约、四种语言 SDK 和插件仓库，工作量和风险都远大于方案 A。
+
+## 验收标准
+
+### 默认折叠：行为
+
+- 新安装或从未修改过设置的用户，打开带 import 的 Java 文件，语言服务器就绪后 import 块自动折叠，方法和类都不折叠。
+- 4 项设置分别单独开启时，各自只折叠自己那一类：
+  - 方法：普通方法、构造器、内部类里的方法都会折叠。
+  - 内部类：成员内部类、内部接口、内部枚举都会折叠，最外层的类不会。
+  - 方法内的类：作为方法参数的匿名类和方法里的局部类都会折叠，成员内部类不会。
+- Javadoc 不会被当作方法折叠。
+- 光标所在的范围不会被折叠，包括从“跳转到定义”和全局搜索打开的目标行，以及会话恢复后的光标行。
+- 默认折叠完成后，手动展开某个范围，再编辑文件、保存，或等折叠范围重新请求，该范围都保持展开。
+- 语言服务器还在启动时就开始编辑的文件，服务器就绪后不再自动折叠。
+- 没有语言服务器的文件，或只有缩进折叠的文件，不会自动折叠，也没有报错提示。
+- 关闭全部 4 项后，打开文件时不额外请求文档符号。只开 import 时，也不额外请求文档符号。
+- 默认折叠前后，页面第一行可见内容的位置不变。
+- 修改设置不会改变已经打开的文件；之后打开的文件按新设置折叠。
+
+### 设置
+
+- “外观与行为 → 编辑器”里能看到“代码折叠”卡片，4 个开关显示的是实际生效值（默认 import 开、其余关），ⓘ 说明适用条件。
+- 修改后重启应用，设置保持不变；“恢复默认”恢复为 import 开、其余关。
+- 中文和英文界面下，搜索“折叠”“fold”“import”都能找到这张卡片。
+
+### 图标
+
+- Structure 窗口里，类、接口、枚举、方法、构造器、字段、常量等使用不同的图标，亮色和暗色主题下都清晰。没有对应图标的种类仍显示原来的彩色字母。
+- 全局搜索的“类型”和“符号”结果显示符号图标，文件和文本结果仍显示文件图标。
+- PR 说明写明 jdtls 下注解类型显示成什么图标（实测结果）。
+
+### 工程要求
+
+- Core：`cargo test` 覆盖新命令和所有 fixture 情况；Core PR 不改插件契约，不升任何版本。
+- 桌面端测试按 `.agents/skills/write-stable-tests/SKILL.md` 编写，不依赖任何具体插件：
+  - 语言服务器来源：用合成插件（插件 ID 形如 `dev.lithe.test.folding`）和测试提供的替身语言服务器，返回带 `kind` 的折叠范围和文档符号，断言折叠了哪些行、只应用一次、编辑后不再重新折叠、光标所在的范围不折叠。
+  - 插件提供者来源：沿用 `newRegisteredProviderFixture`（`completion_provider_test.go`）的方式覆盖。
+  - 失败路径：文档符号请求失败时只折叠 import，并记录 `app.background.operation_failed`。
+- `editorview` 的批量折叠有单元测试：一次只重算一次布局，第一行可见内容位置不变，不隐藏光标。
+- 截图证据：设置卡片和 import 折叠后的编辑器各有中文深色和英文浅色的无头截图；Structure 窗口和全局搜索的图标各有亮暗两套截图。
+- 性能：在同一台空闲机器上，分别在改动前后运行 `scripts/desktop/perf/editor-bench.sh` 和 `scripts/desktop/perf/workbench-bench.sh`，对比结果写进 PR 说明；新引入的超预算项逐项解释。
+- i18n：`node scripts/i18n/verify-app-language-localization.mjs` 和 `node scripts/i18n/generate-i18n.mjs --check` 通过。
+- 功能矩阵：
+  - 新增 `shared/platform-feature-matrix/features/editor-default-folding.json`。
+  - 图标改动更新 `outline-symbols.json` 和 `search-global.json`。
+  - macOS 和 Windows 的状态只按实际验证结果填写。
+- 平台验收：
+  - Windows 用 Parallels 虚拟机做交互验收，按 `.agents/skills/debug-windows-on-parallels/SKILL.md` 进行；macOS 在本机验收。
+  - 验收后关闭所有测试用 Lithe 进程，并确认没有残留。
+- 插件仓库：在 Java 插件仓库用真实的 jdtls 跑一遍上面的行为验收（import、方法、内部类、匿名类和局部类），结果写进桌面端 PR 说明，不搬进本仓库。
+
+## 风险
+
+- **语言服务器结果来得晚**：jdtls 冷启动可能要几十秒。如果用户这时还在看文件开头，import 被折叠时内容会往上移。缓解：保持第一行可见内容的位置不变；用户编辑过就不再应用。如果实测仍然干扰明显，可以再加“打开后超过一定时间就不应用”的上限，上限值放在 Core 偏好里。
+- **对应规则在其他语言上可能不准**：对应规则按“结束行相差不超过一行”匹配，个别服务器的范围可能对不上，这时只会少折叠，不会折错。新的边界情况补进 Core fixture。
+- **jdtls 是否把匿名类列为符号**：如果 jdtls 不在文档符号里返回匿名类，“方法内的类”就只对局部类生效。需要在 Java 插件仓库实测；如果确实缺失，在 PR 说明和设置的 ⓘ 里写明，而不是在宿主里补特判。
+- **注解显示成接口图标**：注解类型可能显示为接口图标，见第二部分的已知限制，后续单独开 Issue 处理。
+- **多一次文档符号请求**：开启方法类设置后，每次打开文件会多一次文档符号请求。这只发生一次，并且优先复用 Structure 窗口已有的结果，所以影响有限，用工作台基线确认。
+- **回退方式**：用户关闭全部 4 项设置即可完全回到原来的行为；第三个 PR 可以单独回滚，不影响折叠功能。
+
+## 适用范围
+
+- `desktop/internal/workbench/folding.go`
+- `desktop/internal/editorview/fold.go`
+- `desktop/internal/core/plugin_symbols.go`
+- `desktop/internal/core/editor_essentials.go`
+- `desktop/internal/settingswindow/editor_preferences_view.go`
+- `desktop/internal/workbench/outline_view.go`
+- `desktop/internal/workbench/search_everywhere_lsp.go`
+- `desktop/internal/workbench/search_everywhere_view.go`
+- `desktop/internal/fileicons/`
+- `shared/i18n/`
+- `shared/platform-feature-matrix/features/`
