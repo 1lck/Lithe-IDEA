@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,62 @@ func TestReadFileLimitEnforcesSmallMetadataBudget(t *testing.T) {
 	}{{"x", 0}, {"12345", 4}, {strings.Repeat("x", 4097), 4096}} {
 		if data, err := readBoundedLimit(strings.NewReader(tc.content), 0, tc.limit); !errors.Is(err, ErrTooLarge) || data != nil {
 			t.Fatalf("growing content of %d bytes with limit %d returned %d bytes, %v", len(tc.content), tc.limit, len(data), err)
+		}
+	}
+}
+
+func TestReadFilePrefixReadsUpToLimitAndRefusesNonRegular(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(path, []byte("abcdef"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := ReadFilePrefix(path, 16); err != nil || string(data) != "abcdef" {
+		t.Fatalf("ReadFilePrefix under limit = %q, %v", data, err)
+	}
+	if data, err := ReadFilePrefix(path, 3); err != nil || string(data) != "abc" {
+		t.Fatalf("ReadFilePrefix over limit = %q, %v", data, err)
+	}
+	if data, err := ReadFilePrefix(path, 0); err != nil || len(data) != 0 {
+		t.Fatalf("ReadFilePrefix limit=0 = %q, %v", data, err)
+	}
+	empty := filepath.Join(dir, "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := ReadFilePrefix(empty, 16); err != nil || len(data) != 0 {
+		t.Fatalf("ReadFilePrefix empty = %q, %v", data, err)
+	}
+	for _, limit := range []int64{-1, maxNativeBytes + 1} {
+		if _, err := ReadFilePrefix(path, limit); !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("ReadFilePrefix invalid limit %d = %v, want ErrTooLarge", limit, err)
+		}
+	}
+	if _, err := ReadFilePrefix(dir, 16); !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("ReadFilePrefix dir = %v, want ErrNotRegular", err)
+	}
+	if data, err := readBoundedPrefix(strings.NewReader("abcdefgh"), 2, 5); err != nil || string(data) != "abcde" {
+		t.Fatalf("readBoundedPrefix growing stream = %q, %v", data, err)
+	}
+	if runtime.GOOS != "windows" {
+		sub := filepath.Join(dir, "sub")
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, target := range map[string]string{
+			"link":     path,
+			"dangling": filepath.Join(dir, "missing"),
+			"dirlink":  sub,
+		} {
+			linkPath := filepath.Join(dir, name)
+			if err := os.Symlink(target, linkPath); err != nil {
+				t.Fatal(err)
+			}
+			for _, limit := range []int64{0, 16} {
+				if _, err := ReadFilePrefix(linkPath, limit); !errors.Is(err, ErrSymbolicLink) {
+					t.Fatalf("ReadFilePrefix(%q, %d) = %v, want ErrSymbolicLink", name, limit, err)
+				}
+			}
 		}
 	}
 }

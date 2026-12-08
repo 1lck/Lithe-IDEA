@@ -30,6 +30,44 @@ func ReadFileLimit(path string, limit int64) (data []byte, err error) {
 	return readBoundedLimit(source, info.Size(), limit)
 }
 
+// ReadFilePrefix reads up to limit bytes of a regular file without following its
+// final symlink. Unlike ReadFileLimit, a file larger than limit returns its first
+// limit bytes instead of ErrTooLarge.
+func ReadFilePrefix(path string, limit int64) (data []byte, err error) {
+	if limit < 0 || limit > maxNativeBytes {
+		return nil, ErrTooLarge
+	}
+	source, info, err := openReadable(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	if limit == 0 {
+		return nil, nil
+	}
+	return readBoundedPrefix(source, info.Size(), limit)
+}
+
+func readBoundedPrefix(source io.Reader, size, limit int64) ([]byte, error) {
+	initial := min(max(int64(512), min(size, limit)), limit)
+	buffer := make([]byte, int(initial))
+	n, err := io.ReadFull(io.LimitReader(source, limit), buffer)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return buffer[:n], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if int64(n) >= limit {
+		return buffer[:n], nil
+	}
+	more, err := io.ReadAll(io.LimitReader(source, limit-int64(n)))
+	if err != nil {
+		return nil, err
+	}
+	return append(buffer[:n], more...), nil
+}
+
 // readBoundedLimit enforces the budget even when a file grows after its size check.
 // The stat-sized first read avoids repeated allocations for ordinary files.
 func readBoundedLimit(source io.Reader, size, limit int64) ([]byte, error) {

@@ -36,7 +36,12 @@ func (k *remoteHostKernel) RemoteStat(_ context.Context, session, path string) (
 		return core.RemoteFileMetadata{}, err
 	}
 	if kind, ok := k.kinds[path]; ok {
-		return core.RemoteFileMetadata{Kind: kind}, nil
+		target := k.symlinkTargets[path]
+		return core.RemoteFileMetadata{
+			Kind:          kind,
+			Size:          uint64(len(target)),
+			SymlinkTarget: target,
+		}, nil
 	}
 	_, knownFolder := remoteTestFolders[path]
 	if (knownFolder || slices.Contains(k.git.worktrees, path)) && !(path == remoteTestFolder && k.missing) {

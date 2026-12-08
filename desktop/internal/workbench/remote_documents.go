@@ -216,6 +216,36 @@ func (r *remoteDocuments) writable(local string) (host, session string, err erro
 	return host, session, err
 }
 
+// readBlame returns the bytes of the blamed host entry: for a symbolic link, its stored
+// target text; otherwise the regular file bytes up to limit.
+func (r *remoteDocuments) readBlame(ctx context.Context, local string, limit int64) ([]byte, error) {
+	if limit < 0 {
+		return nil, errTooLarge
+	}
+	host, session, _, err := r.target(local)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, remoteDocumentTimeout)
+	defer cancel()
+	metadata, err := r.kernel.RemoteStat(ctx, session, host)
+	if err != nil {
+		return nil, r.failed(session, err)
+	}
+	if metadata.Kind == core.RemoteFileKindSymlink {
+		if metadata.SymlinkTarget == "" {
+			return nil, documentio.ErrSymbolicLink
+		}
+		target := []byte(metadata.SymlinkTarget)
+		if int64(len(target)) > limit {
+			target = target[:limit]
+		}
+		return target, nil
+	}
+	data, _, err := r.readHostFile(ctx, session, host, metadata, limit)
+	return data, err
+}
+
 // readHost reads the host file host over session and returns the version its bytes were read at.
 func (r *remoteDocuments) readHost(ctx context.Context, session, host string, limit int64) ([]byte, core.RemoteFileVersion, error) {
 	limit = min(limit, remoteDocumentReadLimit)
@@ -225,6 +255,11 @@ func (r *remoteDocuments) readHost(ctx context.Context, session, host string, li
 	if err != nil {
 		return nil, core.RemoteFileVersion{}, r.failed(session, err)
 	}
+	return r.readHostFile(ctx, session, host, metadata, limit)
+}
+
+func (r *remoteDocuments) readHostFile(ctx context.Context, session, host string, metadata core.RemoteFileMetadata, limit int64) ([]byte, core.RemoteFileVersion, error) {
+	limit = min(limit, remoteDocumentReadLimit)
 	switch {
 	case metadata.Kind == core.RemoteFileKindSymlink:
 		return nil, core.RemoteFileVersion{}, documentio.ErrSymbolicLink

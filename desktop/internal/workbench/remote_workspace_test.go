@@ -63,6 +63,8 @@ type remoteHostKernel struct {
 	modified map[string]int64
 	// kinds are the host paths that are not regular files.
 	kinds map[string]core.RemoteFileKind
+	// symlinkTargets are the stored targets of symlink host paths.
+	symlinkTargets map[string]string
 	// fileErr fails the next request for a host file, once; writeErr fails the next write, once.
 	fileErr, writeErr error
 	// fileSessions are the sessions the requests for host files went over.

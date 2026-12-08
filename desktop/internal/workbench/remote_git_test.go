@@ -694,6 +694,37 @@ func TestRemoteWorkspaceBlamesTheHostsFile(t *testing.T) {
 	sessionKept(t, logger, p, "session-1")
 }
 
+// The blame of a remote symlink shows the link's own stored target rather than the target file.
+func TestRemoteWorkspaceBlamesSymlinkTarget(t *testing.T) {
+	h, k, _, logger := remoteWorkspaceHarness(t)
+	k.put(remoteTestFolder+"/A.txt", "first\n")
+	linkPath := remoteTestFolder + "/shortcut.txt"
+	k.trustAtHost(core.WorkspaceTrusted, ".")
+	k.set(func(k *remoteHostKernel) {
+		k.kinds = map[string]core.RemoteFileKind{linkPath: core.RemoteFileKindSymlink}
+		k.symlinkTargets = map[string]string{linkPath: "A.txt"}
+		k.git.blame = []core.GitBlameLine{{Line: 1, Hash: "b2", AuthorName: "Dev", AuthorTime: 1}}
+	})
+	p := h.openRemoteTestProject(t)
+	h.awaitRemoteGit(p)
+	h.app.openBlame(p, "shortcut.txt")
+	h.await("the symlink blame", func() bool { return !p.review.blame.loading })
+	b := &p.review.blame
+	if b.err != "" || len(b.lines) != 1 || !slices.Equal(b.text, []string{"A.txt"}) {
+		t.Fatalf("remote symlink blame = {err:%q lines:%+v text:%q}, want [\"A.txt\"]", b.err, b.lines, b.text)
+	}
+	// A symlink whose target could not be represented (empty SymlinkTarget) fails without reading target file.
+	k.set(func(k *remoteHostKernel) {
+		k.symlinkTargets = nil
+	})
+	h.app.openBlame(p, "shortcut.txt")
+	h.await("unreadable remote symlink blame", func() bool { return !p.review.blame.loading })
+	if b.err == "" {
+		t.Fatalf("expected error for symlink with empty target, got text=%q", b.text)
+	}
+	sessionKept(t, logger, p, "session-1")
+}
+
 // A folder inside a repository that starts above it on the host keeps its Git views empty and
 // says why, rather than show changes the project tree does not hold.
 func TestRemoteWorkspaceSaysItsRepositoryStartsAbove(t *testing.T) {
