@@ -387,7 +387,10 @@ func (a *App) agentContextPicker(c ui.C, p *project, conversation *agentConversa
 			placeholder := i18n.Shared(lang, "desktop.agents.context.searchPlaceholder")
 			field := ui.TextField(c.Key("query"), &st.query, placeholder, placeholder).Icon(icons.Search).FillWidth().AutoFocus()
 			if field.Changed() {
-				c.After(func() { a.triggerAgentContextSearch(p, conversation) })
+				a.triggerAgentContextSearch(p, conversation)
+				if canvas := c.Canvas(); canvas != nil {
+					canvas.RequestFrame()
+				}
 			}
 			openFiles := agentContextOpenFiles(p, st.lastQuery)
 			var workspace []string

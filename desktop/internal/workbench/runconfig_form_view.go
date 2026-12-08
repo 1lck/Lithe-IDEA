@@ -382,7 +382,7 @@ func (a *App) drawRunConfigFormField(c ui.C, p *project, f *runConfigForm, field
 func (a *App) drawRunConfigFormControl(c ui.C, p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool) {
 	language := a.language()
 	placeholder := runConfigFieldPlaceholder(language, field)
-	edited := func() { c.After(func() { a.runConfigFormEdited(p, f) }) }
+	edited := func() { a.markRunConfigFormEdited(c, p, f) }
 	switch field.Kind {
 	case runFieldEnvironment:
 		a.drawRunConfigVariables(c, p, f, ready)
@@ -482,10 +482,10 @@ func (a *App) drawRunConfigVariables(c ui.C, p *project, f *runConfigForm, ready
 			k := c.KeyInt(index)
 			ui.Row(k).FillWidth().Items(ui.Center).Gap(6).Children(func() {
 				if ui.TextField(k.Part("name"), &variable.name, nameLabel, nameLabel).Width(runConfigFormVariableNameWidth).Shrink(0).Disabled(!ready).Changed() {
-					c.After(func() { a.runConfigFormEdited(p, f) })
+					a.markRunConfigFormEdited(c, p, f)
 				}
 				if ui.TextField(k.Part("value"), &variable.value, valueLabel, valueLabel).Grow(1).MinWidth(0).Disabled(!ready).Changed() {
-					c.After(func() { a.runConfigFormEdited(p, f) })
+					a.markRunConfigFormEdited(c, p, f)
 				}
 				if a.gitIconButton(k.Part("remove"), i18n.Shared(language, "desktop.runConfig.variableRemove"), icons.Trash2, false, !ready) {
 					c.After(func() {
@@ -502,6 +502,16 @@ func (a *App) drawRunConfigVariables(c ui.C, p *project, f *runConfigForm, ready
 			})
 		}
 	})
+}
+
+// markRunConfigFormEdited marks the form edited after an input-pass TextField/TextArea
+// Changed() event (where c.After is ignored because no click/pointer pass is active) and
+// requests one repaint so the dialog buttons and tree update immediately.
+func (a *App) markRunConfigFormEdited(c ui.C, p *project, f *runConfigForm) {
+	a.runConfigFormEdited(p, f)
+	if canvas := c.Canvas(); canvas != nil {
+		canvas.RequestFrame()
+	}
 }
 
 // removeRunConfigVariable is rows without row.

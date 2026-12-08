@@ -504,7 +504,10 @@ func (a *App) drawRunConfigFolderPane(c ui.C, p *project) {
 	language := a.language()
 	a.drawRunConfigNameRow(c.Part("folder"), func(k ui.C, label string) {
 		if ui.TextField(k, &d.folderName, label, "").Disabled(d.saving).FillWidth().Changed() {
-			c.After(func() { a.renameRunConfigFolder(p) })
+			a.renameRunConfigFolder(p)
+			if canvas := c.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 		if d.folderError != "" {
 			ui.Text(c, d.folderError).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)

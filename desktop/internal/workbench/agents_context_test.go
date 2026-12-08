@@ -237,3 +237,32 @@ func TestAgentCommandsRegisteredInCommandPalette(t *testing.T) {
 		t.Fatal("the start commands are offered with no agent that can start")
 	}
 }
+
+// Typing into the workspace file picker's search field triggers a Core search without needing a click pass.
+func TestAgentWorkspaceFilePickerTypingTriggersSearch(t *testing.T) {
+	conversation := sampleAgentConversation()
+	h := showAgentConversation(t, conversation)
+	p := h.app.project
+	projectFiles(t, h, "src/cart.go", "docs/guide.md")
+	lang := h.app.language()
+	st := &conversation.contextPicker
+
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.context.button"))
+	h.settle()
+	if !st.open {
+		t.Fatal("the button did not open the picker")
+	}
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.context.searchPlaceholder"))
+	if err := h.driver.Type("cart"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if st.lastQuery != "cart" {
+		t.Fatalf("lastQuery = %q, want %q (typing did not trigger search)", st.lastQuery, "cart")
+	}
+	h.settleUntil("the workspace search", func() bool { return !st.loading })
+	cart := filepath.Join(p.root, "src", "cart.go")
+	if !slices.Contains(st.results, cart) {
+		t.Fatalf("results = %q, want %q", st.results, cart)
+	}
+}
