@@ -106,12 +106,55 @@
 
 ### 交付顺序
 
-1. Core PR：4 个偏好字段、`editor.folding.defaultCollapsed` 命令、`WorkspaceSearchMatch.symbolKind` 和 fixture。
-2. 桌面端 PR：升级 `PINNED_CORE_REVISION`，实现默认折叠和设置卡片，更新功能矩阵。
-3. 桌面端 PR：符号图标。
-4. 后续单独开 Issue：项目树和标签页按文件内类型显示图标（方案 B）、区分注解、保存手动折叠状态。
+一共 3 个 PR，再加一步清理 #2820。顺序是：Core PR → 默认折叠 PR → 图标 PR → 清理 #2820。每个 PR 合入后，下一个从最新的 `main` 重新拉分支或 rebase，不叠在未合入的分支上。
 
-桌面端 PR 先建为 Draft，本地验证通过后再用 `gh pr ready` 改为可评审。
+**① Core PR（Lithe-core-rust）：最先提交，后面两个 PR 都依赖它**
+
+- 内容：
+  - 编辑器偏好增加 4 个默认折叠字段，import 默认开启。
+  - 新命令 `editor.folding.defaultCollapsed`，识别规则和对应规则都在这里实现。
+  - `WorkspaceSearchMatch` 增加可选字段 `symbolKind`。
+  - 配套的 fixture 和 `cargo test`。
+- 为什么排第一：桌面端只能调用已经合进 Core `main` 的命令和字段。按共享契约规则，fixture 必须和命令在同一个 Core PR 里合入，桌面端再把 `PINNED_CORE_REVISION` 升到包含它的 commit。
+- 这个 PR 不改插件契约，不升任何版本，所以不需要改四种语言的 SDK，也不需要登记插件协议更新记录。PR 说明里写明这一点。
+
+**② 桌面端 PR：默认折叠和设置卡片，Core PR 合入后提交**
+
+- 内容：
+  - 升级 `PINNED_CORE_REVISION`。
+  - 实现 `folding.go` 的默认折叠流程和 `editorview` 的批量折叠。
+  - 设置页新增“代码折叠”卡片，并补齐 i18n 词条。
+  - 新增功能矩阵条目 `editor-default-folding.json`。
+  - 带上本提案 Note。
+- 动 `editorview` 之前，先在干净的 `main` 上运行 `editor-bench.sh` 和 `workbench-bench.sh`，留下改动前的基线。改完后在同一台机器上再跑一遍，把对比写进 PR 说明。不先跑基线，事后就没法对比。
+- PR 流程：
+  1. 先用 `gh pr create --draft` 建 Draft PR，这时只跑 Linux 检查。
+  2. 依次完成本地测试、无头截图、macOS 本机验收和 Windows 虚拟机验收。
+  3. 全部通过后再用 `gh pr ready` 改为可评审，这时才会运行完整 CI。
+  4. 之后的修改攒在一起推送，不为了看 CI 结果反复推送。
+- 合入前，在 Java 插件仓库用真实 jdtls 跑一遍行为验收（import、方法、内部类、匿名类和局部类），把结果写进 PR 说明。“jdtls 是否把匿名类列为符号”在这一步确认；如果没有列出，在 PR 说明和设置的 ⓘ 里写明。
+
+**③ 桌面端 PR：符号类型图标（方案 A），在 ② 合入后提交**
+
+- 内容：
+  - 新增 IntelliJ 节点图标的 SVG，重新生成图标代码，并更新 `NOTICE`。
+  - Structure 窗口改用图标显示符号类型。
+  - 全局搜索按 `symbolKind` 显示符号图标。
+  - 更新功能矩阵的 `outline-symbols.json` 和 `search-global.json`。
+- 它和 ② 改的文件基本不重叠，Core PR 合入后技术上可以并行开发。但两个 PR 都要升级 `PINNED_CORE_REVISION`，排在 ② 之后可以避免冲突和重复运行完整 CI。
+- 在 PR 说明里写明 jdtls 下注解类型实际显示成什么图标，并为“区分注解”单独开 Issue。
+- 这个 PR 合入时，#2763 才算全部完成。所以要在这个 PR 里把本 Note 从 `proposed/` 移到 `implemented/`：把“提案”改写成“决策”，补上“后果”和“验证”两节，并运行 `./scripts/agent-notes/verify-agent-notes.sh`。
+
+**④ 清理 #2820：③ 合入后再做**
+
+- 先确认按 `SymbolKind` 取图标的新函数已经覆盖旧用途，再删除 `fileicons.ForType`、`fileicons.ForSymbol` 和只服务它们的枚举值。
+- 单独提一个小 PR，不夹在 ③ 里。
+
+**之后单独开的 Issue**
+
+- 项目树和编辑器标签页按文件内类型显示图标（方案 B），需要新增插件扩展点。
+- 区分注解类型的图标。
+- 保存用户手动折叠的状态。
 
 ## 考虑过的备选方案
 
