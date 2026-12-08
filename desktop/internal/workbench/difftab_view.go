@@ -308,6 +308,11 @@ func (a *App) diffEditorControl(c ui.C, t *diffTab, e *diffEditor, name string, 
 	// A part names the next element only, so it is given again for the control: its identity is
 	// the one the view paints its hits under.
 	e.hit = ui.ID(c.Part(name))
+	focused := c.Canvas().Focused()
+	e.focused = !focused.IsZero() && (focused == e.hit || (e.view != nil && e.view.Owns(focused)))
+	if e.focused {
+		t.lastFocused = e
+	}
 	box := ui.Control(c.Part(name), e.label, &e.input).Grow(1).Basis(0).FillHeight().Draw(e.draw)
 	if focus {
 		ui.FocusBind(box, &a.focus, focusTarget{diff: t.id})

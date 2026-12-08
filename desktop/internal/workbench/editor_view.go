@@ -569,6 +569,9 @@ func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if result, handled := a.sourcePreviewShortcut(event); handled {
 		return result
 	}
+	if result, handled := a.diffShortcut(event); handled {
+		return result
+	}
 	if v := a.focusedDocument(event.Target); v != nil {
 		if result, handled := v.Shortcut(event); handled {
 			return result

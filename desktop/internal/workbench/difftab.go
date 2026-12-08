@@ -166,6 +166,9 @@ type diffTab struct {
 	before, after *diffEditor
 	// find is the find bar of the tab (diff_find.go).
 	find diffFind
+	// lastFocused is the side editor that most recently had keyboard focus, so opening the find
+	// bar from a toolbar click or shortcut knows which side's selection to seed the query from.
+	lastFocused *diffEditor
 	// revealLine is the 1-based line of the after side the tab goes to once its layout is ready;
 	// zero when nothing is pending (gitlinehistory.go).
 	revealLine int
@@ -207,6 +210,7 @@ type diffEditor struct {
 	hit     gfx.ID
 	input   ui.Handlers
 	draw    func(*ui.DrawContext)
+	focused bool
 	// decorated and palette are the layout and the colors the view's labels, notes and tints
 	// were last set from.
 	decorated *diffLayout
@@ -856,7 +860,7 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 	e.input = ui.Handlers{
 		Role: gfx.RoleTerminal,
 		Key: func(event gfx.KeyEvent) gfx.EventResult {
-			if a.diffFindChord(t, event) || !before && a.diffUndoChord(t, event) {
+			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) || !before && a.diffUndoChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			result, _ := e.view.Key(event)
@@ -865,6 +869,9 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 		Pointer: func(event gfx.PointerEvent) gfx.EventResult {
 			if a.diffFoldPressed(t, e, before, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+			if event.Kind == gfx.PointerDown {
+				t.lastFocused = e
 			}
 			changed := a.diffFoldHover(t, e, before, event)
 			result, _ := e.view.Pointer(event)
@@ -878,6 +885,35 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 		Text: e.view.TextInput,
 	}
 	e.draw = func(dc *ui.DrawContext) { a.drawDiffEditor(dc, t, e, before) }
+}
+
+// diffShortcut handles editor chords pressed while a Diff tab's side editor has the keyboard:
+// find opens the tab's find bar, undo and redo on the editable side go to its document, and
+// the other editor chords (copy, cut, paste, select all, save) go to the side's view.
+func (a *App) diffShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	p := a.project
+	if p == nil {
+		return gfx.EventResult{}, false
+	}
+	for _, t := range p.diffs.list {
+		for _, side := range []struct {
+			editor *diffEditor
+			before bool
+		}{{t.before, true}, {t.after, false}} {
+			if side.editor == nil || side.editor.view == nil || !side.editor.view.Owns(event.Target) {
+				continue
+			}
+			t.lastFocused = side.editor
+			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) {
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+			if !side.before && a.diffUndoChord(t, event) {
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+			return side.editor.view.Shortcut(event)
+		}
+	}
+	return gfx.EventResult{}, false
 }
 
 // diffFoldPressed opens the fold whose line the primary button pressed on in editor e, and

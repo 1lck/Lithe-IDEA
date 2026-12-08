@@ -183,11 +183,62 @@ func (a *App) stepDiffFind(t *diffTab, by int) {
 	a.selectDiffMatch(t)
 }
 
-// openDiffFind opens the find bar of tab t and focuses its query field with the current query
-// selected, matching the regular editor find bar's behavior.
+// diffSelectionEditor returns the side editor whose selection should seed the find bar:
+// the currently focused side alone when one has keyboard focus, otherwise the last-focused
+// side when it is still active, or after then before as a fallback when no side was focused.
+func (t *diffTab) diffSelectionEditor() *diffEditor {
+	for _, e := range []*diffEditor{t.before, t.after} {
+		if e != nil && e.view != nil && e.focused {
+			return e
+		}
+	}
+	if e := t.lastFocused; e != nil && (e == t.before || e == t.after) && e.view != nil {
+		return e
+	}
+	for _, e := range []*diffEditor{t.after, t.before} {
+		if e != nil && e.view != nil {
+			if start, end := e.view.Selection(); end > start {
+				return e
+			}
+		}
+	}
+	return nil
+}
+
+// selectedFindQuery returns the single-line selection of diffSelectionEditor when non-empty,
+// within searchSelectionMaxBytes, and not merely the find bar's current match.
+func (t *diffTab) selectedFindQuery() string {
+	e := t.diffSelectionEditor()
+	if e == nil || e.view == nil {
+		return ""
+	}
+	start, end := e.view.Selection()
+	if end <= start || end-start > searchSelectionMaxBytes {
+		return ""
+	}
+	f := &t.find
+	if f.open && f.computed && !f.pending && f.current >= 0 && f.current < len(f.matches) {
+		m := f.matches[f.current]
+		if m.view == e.view && start == m.start && end == m.end {
+			return ""
+		}
+	}
+	selected := e.view.SelectedText()
+	if strings.ContainsAny(selected, "\r\n") {
+		return ""
+	}
+	return selected
+}
+
+// openDiffFind opens the find bar of tab t and focuses its query field with any single-line
+// selection from the active side editor and the query text selected, matching the regular
+// editor find bar's behavior.
 func (a *App) openDiffFind(t *diffTab, surface actionSurface) {
 	if t == nil || t.file == nil {
 		return
+	}
+	if selected := t.selectedFindQuery(); selected != "" {
+		t.find.field.SetText(selected)
 	}
 	t.find.field.Select(0, utf8.RuneCountInString(t.find.field.Text()))
 	t.find.open = true
