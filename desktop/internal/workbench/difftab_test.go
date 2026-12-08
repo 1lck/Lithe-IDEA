@@ -774,4 +774,32 @@ func TestDiffTabFindPopulatesSelectedText(t *testing.T) {
 	if got := d.find.field.Text(); got != "line 2" {
 		t.Fatalf("toolbar Find button query=%q, want %q", got, "line 2")
 	}
+
+	// Reopening when lastFocused moved to the right side with an empty selection and focus has
+	// left the editor (e.g. inside the find field) must NOT fall back to the stale left selection.
+	focusDiffSideForTest(t, h, d.after)
+	d.after.view.SetSelection(0, 0)
+	d.find.field.SetText("keepQuery")
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	if _, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if got := d.find.field.Text(); got != "keepQuery" {
+		t.Fatalf("find-field reopen with empty lastFocused pulled stale left selection %q, want %q", got, "keepQuery")
+	}
+
+	// Local History diff tabs have no diffFindBar and must not open hidden find state on Primary+F.
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	d.commit = localHistoryDiffKey
+	focusDiffSideForTest(t, h, d.after)
+	if result, handled := h.app.diffShortcut(gfx.KeyEvent{Target: d.after.hit, Text: "f", Modifiers: primaryModifier()}); handled || result.Handled || d.find.open {
+		t.Fatalf("local history diff should ignore diffFindChord: handled=%v result=%+v find.open=%v", handled, result, d.find.open)
+	}
 }

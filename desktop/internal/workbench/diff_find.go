@@ -185,7 +185,7 @@ func (a *App) stepDiffFind(t *diffTab, by int) {
 
 // diffSelectionEditor returns the side editor whose selection should seed the find bar:
 // the currently focused side alone when one has keyboard focus, otherwise the last-focused
-// side with a selection, or after then before.
+// side when it is still active, or after then before as a fallback when no side was focused.
 func (t *diffTab) diffSelectionEditor() *diffEditor {
 	for _, e := range []*diffEditor{t.before, t.after} {
 		if e != nil && e.view != nil && e.focused {
@@ -193,9 +193,7 @@ func (t *diffTab) diffSelectionEditor() *diffEditor {
 		}
 	}
 	if e := t.lastFocused; e != nil && (e == t.before || e == t.after) && e.view != nil {
-		if start, end := e.view.Selection(); end > start {
-			return e
-		}
+		return e
 	}
 	for _, e := range []*diffEditor{t.after, t.before} {
 		if e != nil && e.view != nil {

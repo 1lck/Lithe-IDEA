@@ -860,7 +860,7 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 	e.input = ui.Handlers{
 		Role: gfx.RoleTerminal,
 		Key: func(event gfx.KeyEvent) gfx.EventResult {
-			if a.diffFindChord(t, event) || !before && a.diffUndoChord(t, event) {
+			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) || !before && a.diffUndoChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			result, _ := e.view.Key(event)
@@ -904,7 +904,7 @@ func (a *App) diffShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				continue
 			}
 			t.lastFocused = side.editor
-			if a.diffFindChord(t, event) {
+			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}, true
 			}
 			if !side.before && a.diffUndoChord(t, event) {
