@@ -13,9 +13,9 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualDefaultFoldingImports shows a Java-shaped file after its server's first folding
-// ranges arrived with the default preferences: the import block folded, the class and its
-// methods open.
+// TestVisualDefaultFoldingImports shows a Java-shaped file when its server's first folding
+// ranges arrive, before default folding runs (everything open) and after it ran with the
+// default preferences (the import block folded, the class and its methods open).
 func TestVisualDefaultFoldingImports(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -99,13 +99,21 @@ public class OrderBook {
 	if d == nil {
 		t.Fatal("OrderBook.java did not open")
 	}
+	// The ranges arrive as a language server's first answer would. Shown before default folding
+	// runs, the file looks as it did before this feature: everything open.
+	revision := d.view.Revision()
 	h.app.post(func(a *App) {
 		a.editorPreferences = core.EditorPreferences{FoldImportsByDefault: true}
-		// The ranges arrive as a language server's first answer would.
-		revision := d.view.Revision()
 		setDocumentFoldRanges(d, ranges)
-		a.startDefaultFolds(p, d, ranges, revision)
 	})
+	h.settle()
+	if d.view.Folded(2) {
+		t.Fatal("the imports folded before default folding ran")
+	}
+	if err := session.Screenshot(filepath.Join(out, "default-folding-before-"+theme+".png")); err != nil {
+		t.Fatal(err)
+	}
+	h.app.post(func(a *App) { a.startDefaultFolds(p, d, ranges, revision) })
 	h.settleUntil("the import block folded", func() bool { return d.view.Folded(2) })
 	if d.view.Folded(9) || d.view.Folded(12) || d.view.Folded(17) {
 		t.Fatal("default preferences folded more than the imports")
