@@ -187,6 +187,9 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 // Blame annotations follow HEAD/history moves (finishGitObservation) and file saves rather than
 // every working-tree/index status refresh, avoiding redundant GitBlame subprocess storms.
 func (a *App) gitStatusPublished(p *project) {
+	for _, d := range p.docs.list {
+		a.scheduleGitDocumentConflicts(p, d, false)
+	}
 	a.refreshGitGutters(p)
 	a.loadNestedRepos(p)
 	a.loadRebaseSession(p)

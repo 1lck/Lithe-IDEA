@@ -92,11 +92,18 @@ func (a *App) editorGroup(c ui.C, id string) ui.Box {
 				}
 			})
 		})
+		if doc != nil && p.gitConflictDialogShows(doc) {
+			ui.Spacer(c)
+			return
+		}
 		if doc != nil && p.safeMode() {
 			a.safeModeNotice(c.Part("safeMode"), p)
 		}
 		if doc != nil && doc.conflicted {
 			a.documentConflict(c, doc)
+		}
+		if doc != nil {
+			a.documentGitConflicts(c.Part("gitConflicts"), p, doc)
 		}
 		if doc != nil && p.remote == nil && !p.safeMode() {
 			a.buildLinkBanner(c.Part("buildLink"), p, doc)
@@ -187,9 +194,10 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 	d.hit = ui.ID(c.Part(name))
 	d.group = group
 	box := ui.Control(c.Part(name), d.name, &d.input).Fill().Draw(d.draw)
-	if d.find.refocus {
+	if d.find.refocus || d.gitConflicts.refocus {
 		box.RequestFocus()
 		d.find.refocus = false
+		d.gitConflicts.refocus = false
 	}
 	ui.FocusBind(box, &a.focus, focusTarget{doc: d.id})
 	if p := a.project; p != nil {

@@ -129,6 +129,8 @@ type vcsState struct {
 type vcsView struct {
 	// root is the ID of the working copy the window shows.
 	root string
+	// locating owns the one current-file ownership request started from the header.
+	locating bool
 	// history says the window shows the History tab rather than the changes.
 	history bool
 	roots   map[string]*vcsRootView
