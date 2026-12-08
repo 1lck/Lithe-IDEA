@@ -83,7 +83,7 @@ func (a *App) findSessionConversation(pluginID, agentID, sessionID string) *agen
 // CLI session and delivering its drafted prompt and attachments without leaving its editor tab
 // or sidebar slot.
 func (a *App) continueConversation(p *project, conversation *agentConversation, surface actionSurface) {
-	if conversation == nil || conversation.continuing || conversation.pasting != 0 || !a.canContinueDormant(conversation) {
+	if conversation == nil || conversation.continuing || conversation.pasting != 0 || len(conversation.composer.pendingFiles) != 0 || !a.canContinueDormant(conversation) {
 		return
 	}
 	text := strings.TrimSpace(conversation.prompt)
@@ -306,7 +306,7 @@ func (a *App) openRecordInEditor(p *project, record *agentRecord) {
 func (a *App) continueRecord(p *project, record *agentRecord) {
 	text := strings.TrimSpace(record.conversation.prompt)
 	attachments := slices.Clone(record.conversation.attachments)
-	if (text == "" && len(attachments) == 0) || record.continuing || record.conversation.pasting != 0 {
+	if (text == "" && len(attachments) == 0) || record.continuing || record.conversation.pasting != 0 || len(record.conversation.composer.pendingFiles) != 0 {
 		return
 	}
 	a.queueResumeReferences(record.pluginID, record.agentID, record.sessionID, record.conversation.references)

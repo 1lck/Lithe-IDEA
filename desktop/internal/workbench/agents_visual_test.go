@@ -165,10 +165,6 @@ func TestVisualAgents(t *testing.T) {
 			done.prompt = "Round the invoice the same way"
 			done.attachments = []string{filepath.Join(pasted, "paste-1.png"), filepath.Join(root, "src", "order.go")}
 			shot("chat-attachments")
-			// Workspace file picker popover open over the prompt card.
-			h.app.openAgentContextPicker(h.app.project, done)
-			shot("chat-context-picker")
-			h.app.closeAgentContextPicker(done)
 			done.prompt, done.attachments = "", nil
 			// Move the remaining conversation into an editor tab too so the sidebar shows the
 			// all-in-editor overview with waiting status and jump/dock controls.
