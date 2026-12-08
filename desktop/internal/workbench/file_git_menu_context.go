@@ -113,7 +113,7 @@ func (a *App) loadFileGitMenu(request fileGitMenuRequest) {
 		}
 	}
 	lister, _ := a.kernel.(gitUntrackedDirectoryLister)
-	lookup.cancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+	lookup.cancel = a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		ctx = core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
 		file, err := resolver.ResolveGitFileContext(ctx, root, request.path)
 		if err != nil {
@@ -191,7 +191,7 @@ func (a *App) loadFileGitMenuUntracked(lookup *fileGitMenuLookup, root, rel, dir
 		return
 	}
 	lookup.untrackedLoading = true
-	lookup.untrackedCancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+	lookup.untrackedCancel = a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		ctx = core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
 		change, resolved := lookupSummarizedUntrackedFile(ctx, a, lister, root, rel, dir)
 		return func(a *App) {
