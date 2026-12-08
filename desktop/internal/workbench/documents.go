@@ -1120,7 +1120,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
-			d.folds.reset(a)
+			d.folds.release(a)
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1137,7 +1137,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if !a.reduceTerminals(p, p.terms.bench, core.CloseEditor(group, member, emptyPolicy(group), core.SelectAdjacent)) {
 		return
 	}
-	d.folds.reset(a)
+	d.folds.release(a)
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)

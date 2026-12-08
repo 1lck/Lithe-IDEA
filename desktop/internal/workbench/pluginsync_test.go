@@ -32,8 +32,14 @@ func newHarnessWithEmptyPluginService(t *testing.T) *harness {
 // its document, without requiring a language server.
 func openSyncDocument(t *testing.T, h *harness, root, name string) (*project, *document) {
 	t.Helper()
+	return openSyncDocumentText(t, h, root, name, "one\n")
+}
+
+// openSyncDocumentText opens name, a file holding text, in the project at root.
+func openSyncDocumentText(t *testing.T, h *harness, root, name, text string) (*project, *document) {
+	t.Helper()
 	path := filepath.Join(root, name)
-	if err := os.WriteFile(path, []byte("one\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.app.openFileAt(h.app.project, path, 1)
