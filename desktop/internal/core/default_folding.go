@@ -4,8 +4,8 @@ import "context"
 
 // DefaultFoldingRequest asks Core which folding ranges a newly opened document collapses by
 // default (editor.folding.defaultCollapsed). Ranges and Symbols are passed as the language server
-// or plugin reported them, without filtering: Core classifies them with the LSP range kinds and
-// symbol kinds alone.
+// or plugin reported them, without filtering: Core classifies them with the LSP range kinds,
+// start positions and symbol kinds alone.
 type DefaultFoldingRequest struct {
 	// Ranges are the document's folding ranges; never nil.
 	Ranges []FoldingRange `json:"ranges"`

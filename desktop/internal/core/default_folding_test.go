@@ -89,3 +89,53 @@ func TestDefaultFoldingPreferencesOfResolvedPreferences(t *testing.T) {
 		t.Fatal("no choice reports Any")
 	}
 }
+
+func TestPluginFoldingRangesPreservesOptionalColumns(t *testing.T) {
+	event := BackendEvent{
+		Result: json.RawMessage(`{"ranges":[{"startLine":1,"startUtf16Column":0,"endLine":5,"endUtf16Column":1,"kind":"region","collapsedText":"body"},{"startLine":2,"startUtf16Column":null,"endLine":4},{"startLine":6,"endLine":8,"kind":"imports"}]}`),
+	}
+	ranges, err := PluginFoldingRanges(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ranges) != 3 {
+		t.Fatalf("len(ranges) = %d, want 3", len(ranges))
+	}
+	if ranges[0].StartUTF16Column == nil || *ranges[0].StartUTF16Column != 0 ||
+		ranges[0].EndUTF16Column == nil || *ranges[0].EndUTF16Column != 1 ||
+		ranges[0].Kind != "region" || ranges[0].CollapsedText != "body" {
+		t.Fatalf("ranges[0] = %+v, want startUtf16Column=0 endUtf16Column=1 kind=region collapsedText=body", ranges[0])
+	}
+	if ranges[1].StartUTF16Column != nil || ranges[1].EndUTF16Column != nil {
+		t.Fatalf("ranges[1] = %+v, want nil optional columns", ranges[1])
+	}
+	if ranges[2].StartUTF16Column != nil || ranges[2].EndUTF16Column != nil || ranges[2].Kind != "imports" {
+		t.Fatalf("ranges[2] = %+v, want nil optional columns and kind=imports", ranges[2])
+	}
+
+	raw, err := json.Marshal(ranges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded []map[string]any
+	if err := json.Unmarshal(raw, &encoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(encoded) != 3 {
+		t.Fatalf("len(encoded) = %d, want 3", len(encoded))
+	}
+	if got, ok := encoded[0]["startUtf16Column"].(float64); !ok || got != 0 {
+		t.Fatalf("encoded[0][startUtf16Column] = %#v, want 0", encoded[0]["startUtf16Column"])
+	}
+	if got, ok := encoded[0]["endUtf16Column"].(float64); !ok || got != 1 {
+		t.Fatalf("encoded[0][endUtf16Column] = %#v, want 1", encoded[0]["endUtf16Column"])
+	}
+	for i := 1; i < len(encoded); i++ {
+		if _, exists := encoded[i]["startUtf16Column"]; exists {
+			t.Fatalf("encoded[%d] unexpectedly contains startUtf16Column: %#v", i, encoded[i])
+		}
+		if _, exists := encoded[i]["endUtf16Column"]; exists {
+			t.Fatalf("encoded[%d] unexpectedly contains endUtf16Column: %#v", i, encoded[i])
+		}
+	}
+}
