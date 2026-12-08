@@ -23,7 +23,7 @@
 - 文件历史切换到该仓库后按仓库内路径筛选。分支菜单使用该仓库已加载的引用。暂存和 Diff 使用实际仓库根。文件菜单与提交面板共用暂存队列。经仓库根链接打开时，文件菜单写入已解析的仓库，提交面板立即以项目保留的根路径更新该文件的勾选状态。
 - 只有旧文件菜单原本可以处理的工作区自身仓库路径继续显示整文件回滚，并使用原有确认流程。受限入口新建 Diff 时允许分块暂存，隐藏分块回滚。它重选已有可回滚的 Diff 时保留原入口的权限和文件顺序。提交面板和 Worktrees 等入口按自己的范围打开 Diff。
 - 仓库身份已经由文件菜单确认。Diff 用这个身份读取初次和切换时的改动列表，共用现有缓存。Git 请求始终使用 Core 确认的实际根。切换文件前再确认仓库和会话仍有效。
-- 原有自身仓库入口按项目别名打开过编辑器时，Diff 返回与可写侧共用该文档。绑定只指向当前文件和仍打开的真实标签。在同一受信任项目和会话内通过原路径重新打开文件时，仍显示该文件的 Diff 会接回新文档并刷新可写侧。已存在的脏缓冲区优先保留。文件切换会重新查找，关闭且尚未重开时按当前文件正常打开。通用别名、被 Git 跟踪的末级文件链接注解正文和已暂存重命名回滚分别见 [#2748](https://github.com/1lck/Lithe-IDEA/issues/2748)、[#2749](https://github.com/1lck/Lithe-IDEA/issues/2749) 和 [#2750](https://github.com/1lck/Lithe-IDEA/issues/2750)。
+- 原有自身仓库入口按项目别名打开过编辑器时，Diff 返回与可写侧共用该文档。绑定只指向当前文件和仍打开的真实标签。在同一受信任项目和会话内通过原路径重新打开文件时，仍显示该文件的 Diff 会接回新文档并刷新可写侧。已存在的脏缓冲区优先保留。文件切换会重新查找，关闭且尚未重开时按当前文件正常打开。在此基础上，[#2748](https://github.com/1lck/Lithe-IDEA/issues/2748) 已补充通用目录别名绑定：当 Diff 尚无 `fileMenuDocument` 且规范路径未打开真实标签或脏缓冲区时，在后台对同名真实编辑器标签与 Diff 目标文件调用 Core `git.resolveFileContext` 比对所有权，使内部目录符号链接、嵌套仓库目录链接以及 Commit / Stash 等入口也能返回原标签并共用可写侧，同时在硬链接、链接改指其他目录、树重命名、关闭及信任/会话失效时保持隔离或立即脱离。被 Git 跟踪的末级文件链接注解正文和已暂存重命名回滚分别见 [#2749](https://github.com/1lck/Lithe-IDEA/issues/2749)（已合入）和 [#2750](https://github.com/1lck/Lithe-IDEA/issues/2750)。
 
 - 工作区 Diff 按 Core 在当前受信任项目和会话确认的两种根路径拼法复用和刷新。保留这个对应关系，Commit 接手文件导航后仍可使用它。匹配继续检查 Git 相对文件路径与比较来源。打开文件、输入和保存照编辑文档的路径执行，Git 读写照当前入口选定的仓库根执行。
 - 普通未暂存文件整文件回滚成功后，Diff 复用此次刷新已经发起的 Core 状态读取。主 checkout 取项目状态，linked worktree 取其 Changes 状态。只有当前会话、同一 checkout 的完整结果确认目标已无改动时才直接显示空态。暂存、未暂存、重命名源和覆盖目标的未跟踪目录汇总都保留为改动。临时索引的空分块读取可能只返回元数据分隔符，所以已确认干净的文件可直接显示空态。两次独立 Diff 读取之间可能发生索引删除或两端写入，单次状态观察提供索引和工作区的同一份记录。项目状态代次或 Worktrees Changes 条目已被替换时，回滚回调使用同一 checkout、同一受信任会话在此次回滚后接受的状态。较新请求仍在途时，最多等这一次已有读取。旧代次、状态错误和已撤销的信任不能证明空态。状态缺失、失败、仍有改动以及部分回滚继续走原有 Diff 读取。
@@ -54,6 +54,7 @@
 - 回滚复验在真实恢复后、状态读取前替换索引条目、移除索引条目、只改工作副本或同时改两端。核对原 Diff、Git 状态、磁盘字节和索引对象。另对照正常回滚、纯暂存、状态读取失败和部分恢复，并确认多标签只复用一次显式状态刷新。
 - 在主 checkout 和 linked worktree 的回滚确认后延迟 Core 已取得的干净状态，再写入并暂存新正文并发布较新状态。释放旧结果后检查原 Diff 显示新正文和一处差异，磁盘和索引仍保留新内容。Diff 已先加载新正文时，确认标签没有多读一次。 使用 macOS 实际文件监听器以及受控项目和 Worktrees Changes 刷新重放较新状态仍干净的情况，覆盖两种返回顺序和较新读取失败。原标签在真实干净时显示无差异。
 - `TestFileGitMenuStagingSharesCommitQueueThroughRootAlias` 暂停文件菜单发起的暂存，检查提交面板已勾选该文件。随后点击取消勾选，验证两次操作完成后索引为空、工作副本保留改动。
+- `./scripts/desktop/desktop-go.sh test -count=1 -run '^TestDiffTabAlias' ./internal/workbench` 覆盖通用目录别名（内部目录链接、嵌套仓库目录链接、Commit/Stash 入口）与硬链接、链接改指、重命名、并发重连及信任/会话边界。
 - `./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh`
 - `./scripts/agent-notes/verify-agent-notes.sh`
 
@@ -64,8 +65,10 @@
 - `desktop/internal/workbench/nested_repos.go`
 - `desktop/internal/workbench/git_gutter.go`
 - `desktop/internal/workbench/difftab.go`
+- `desktop/internal/workbench/difftab_edit.go`
 - `desktop/internal/workbench/file_git_menu_test.go`
 - `desktop/internal/workbench/file_git_menu_diff_test.go`
+- `desktop/internal/workbench/difftab_alias_test.go`
 - `desktop/internal/workbench/file_git_menu_rollback_diff_test.go`
 - `desktop/internal/workbench/git_rollback_status_test.go`
 - `desktop/internal/workbench/git_rollback_clean_status_test.go`

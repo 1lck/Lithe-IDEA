@@ -142,6 +142,15 @@ type diffTab struct {
 	editorRoot string
 	// fileMenuDocument is a still-open editor of this file under the old menu's path.
 	fileMenuDocument fileMenuDocumentRef
+	// aliasDocument is a still-open editor of this file under another directory alias
+	// (such as an internal directory symlink), confirmed by Core off the window thread.
+	aliasDocument fileMenuDocumentRef
+	// openFileGen drops an in-flight alias lookup from openDiffFile when a newer click
+	// or file change supersedes it.
+	openFileGen int
+	// aliasReconnectGen drops an in-flight alias reconnection for a newly opened editor
+	// when the tab switches files or starts a newer reconnection.
+	aliasReconnectGen int
 	// split shows the two sides next to each other instead of the unified lines, and whole
 	// shows every unchanged line instead of folding the long runs of them.
 	split, whole bool
@@ -412,7 +421,7 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 	// Keep that entry's rollback eligibility and its navigation order.
 	keepSource := t != nil && origin.hideRollback && !t.hideRollback
 	var previousPath string
-	if t != nil && !keepSource && (t.root != root || origin.fileMenu != nil || t.fileMenu != nil || t.fileMenuDocument.id != 0) {
+	if t != nil && !keepSource && (t.root != root || origin.fileMenu != nil || t.fileMenu != nil || t.fileMenuDocument.id != 0 || t.aliasDocument.id != 0) {
 		previousPath = t.documentPath(p)
 	}
 	if t == nil {
@@ -434,6 +443,8 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 			if doc := p.docs.byPath(previousPath); doc != nil && doc.dirty() {
 				t.editorRoot = editorRoot
 			}
+			t.openFileGen++
+			t.aliasReconnectGen++
 		}
 		t.files, t.saved, t.compare = files, origin.saved, origin.compare
 		t.fileMenu, t.hideRollback = origin.fileMenu, origin.hideRollback
@@ -445,6 +456,9 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 			}
 		}
 		t.bindFileMenuDocument(p, change.Path)
+		if t.fileMenuDocument.id != 0 {
+			t.aliasDocument = fileMenuDocumentRef{}
+		}
 	}
 	t.show(change)
 	if previousPath != "" && previousPath != t.documentPath(p) {
@@ -461,6 +475,9 @@ func (t *diffTab) show(change core.GitChange) {
 	if change.Path != t.change.Path {
 		t.closeEditors()
 		t.editorRoot = ""
+		t.aliasDocument = fileMenuDocumentRef{}
+		t.openFileGen++
+		t.aliasReconnectGen++
 	}
 	t.change = change
 	t.staged = t.commit == "" && change.Staged && !change.Worktree
@@ -583,6 +600,21 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 	// The block plan of a working-tree change is read without whitespace rules, so a diff that
 	// ignores whitespace reads its file instead; its blocks cannot be staged meanwhile.
 	ignore := t.ignoreSpace
+	session, trusted := p.gitSession()
+	owner := core.SnapshotRemoteWorkspace(p.ctx)
+	resolver, hasResolver := a.kernel.(diffAliasResolver)
+	var prevAlias fileMenuDocumentRef
+	if t.boundAliasDocument(p) != nil {
+		prevAlias = t.aliasDocument
+	}
+	var aliasCandidates []diffAliasCandidate
+	if trusted && hasResolver && t.boundFileMenuDocument(p) == nil && logRemoteSession(owner) == session &&
+		(t.fileMenu == nil || t.fileMenu.current(p, t.root)) {
+		aliasCandidates = t.aliasDocumentCandidates(p)
+	}
+	workspaceRoot := p.root
+	gitPath := filepath.Join(target.Root, filepath.FromSlash(change.Path))
+	remote := p.remote != nil
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		if category != "" {
 			ctx = core.WithQueryCategory(ctx, category)
@@ -623,6 +655,15 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 				file = &files[0]
 			}
 		}
+		var (
+			matchedAlias diffAliasCandidate
+			foundAlias   bool
+			checkedAlias bool
+		)
+		if err == nil && len(aliasCandidates) > 0 {
+			aliasCtx := core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
+			matchedAlias, foundAlias, checkedAlias = a.resolveDiffAliasDocument(aliasCtx, resolver, workspaceRoot, gitPath, aliasCandidates, remote)
+		}
 		return func(a *App) {
 			if !p.live(t, gen) {
 				return
@@ -632,6 +673,11 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 				t.err = i18n.SharedFormat(a.language(), "git.diff.getFileDiffFailed", map[string]string{"file": change.Path, "error": reviewReason(err)})
 				a.operationFailed("git_diff", err)
 				return
+			}
+			if foundAlias {
+				a.applyDiffAliasDocument(p, t, matchedAlias, session)
+			} else if checkedAlias && prevAlias.id != 0 && t.aliasDocument == prevAlias {
+				t.aliasDocument = fileMenuDocumentRef{}
 			}
 			a.readDiff(t, file, plan)
 		}
@@ -1166,9 +1212,12 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 			t.files = fresh
 		}
 	}
-	if t.fileMenu != nil || t.fileMenuDocument.id != 0 {
+	if t.fileMenu != nil || t.fileMenuDocument.id != 0 || t.aliasDocument.id != 0 {
 		previousPath = t.documentPath(p)
 		t.bindFileMenuDocument(p, change.Path)
+		if t.fileMenuDocument.id != 0 {
+			t.aliasDocument = fileMenuDocumentRef{}
+		}
 	}
 	t.show(change)
 	if previousPath != "" {
@@ -1183,7 +1232,41 @@ func (a *App) openDiffFile(p *project, t *diffTab) {
 	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
-	a.openFile(p, t.documentPath(p))
+	path := t.documentPath(p)
+	if doc := p.docs.byPath(path); doc != nil && (!doc.tabless || doc.dirty()) {
+		a.openFile(p, path)
+		return
+	}
+	candidates := t.aliasDocumentCandidates(p)
+	session, trusted := p.gitSession()
+	resolver, hasResolver := a.kernel.(diffAliasResolver)
+	owner := core.SnapshotRemoteWorkspace(p.ctx)
+	if !trusted || !hasResolver || len(candidates) == 0 || logRemoteSession(owner) != session {
+		a.openFile(p, path)
+		return
+	}
+	t.openFileGen++
+	openGen := t.openFileGen
+	changePath, root, workspaceRoot, remote := t.change.Path, t.root, p.root, p.remote != nil
+	gitPath := filepath.Join(root, filepath.FromSlash(changePath))
+	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+		aliasCtx := core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
+		matched, found, _ := a.resolveDiffAliasDocument(aliasCtx, resolver, workspaceRoot, gitPath, candidates, remote)
+		return func(a *App) {
+			if p.diffs.find(t.id) != t || t.openFileGen != openGen || t.change.Path != changePath || t.root != root {
+				return
+			}
+			if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
+				return
+			}
+			if found {
+				if a.applyDiffAliasDocument(p, t, matched, session) && diffWritable(t) {
+					a.presentDiff(t)
+				}
+			}
+			a.openFile(p, t.documentPath(p))
+		}
+	})
 }
 
 // toggleDiffBlock stages the block, or unstages it when it is staged.
