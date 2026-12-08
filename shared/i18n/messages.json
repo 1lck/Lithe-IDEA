@@ -11722,13 +11722,6 @@
       ]
     },
     {
-      "id": "desktop.github.nextBase",
-      "description": "Create pull request dialog: choose the next base branch",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.github.noChecks",
       "description": "PR panel: the head commit has no checks",
       "platforms": [
