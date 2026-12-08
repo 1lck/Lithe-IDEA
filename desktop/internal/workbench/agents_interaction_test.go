@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
@@ -60,28 +61,43 @@ func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
 	}
 }
 
+// During a turn the button beside Stop queues the draft, and a queued input's Send now adds it to
+// the turn in progress, bound to that turn; neither starts another turn or blocks stopping.
 func TestAgentInteractionSendsSteeringAndQueueWithoutStartingAnotherTurn(t *testing.T) {
 	conversation := sampleAgentConversation()
-	fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{ActiveTurn: 4, CanSteer: true, CanQueue: true, CanStop: true}})
-	conversation.prompt = "also check rounding"
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{
+		ActiveTurn: 4, CanSteer: true, CanQueue: true, CanStop: true, Queue: []agents.QueuedInput{{ID: "input-1", Text: "also check rounding"}},
+	}})
+	conversation.prompt = "then check refunds"
 	h, kernel := showAgentConversationWith(t, conversation)
-	h.click(center(h.pageHit("Send now").Bounds))
+	if _, ok := h.findPageHit("Queue next"); ok {
+		t.Fatal("the composer still shows the old queue pill")
+	}
+	h.clickNamed("Add to queue")
 	h.settleChain()
 	sent := kernel.sent("agents.prompt")
 	var payload map[string]any
-	if len(sent) != 1 || json.Unmarshal(sent[0], &payload) != nil || payload["mode"] != "steer" || payload["expectedTurn"] != float64(4) {
-		t.Fatalf("steer request = %s", sent)
-	}
-	if conversation.prompt != "" || len(conversation.transcript.Entries) != 0 {
-		t.Fatal("steering must wait for CLI confirmation before appearing in the transcript")
-	}
-	conversation.prompt = "then check refunds"
-	h.redraw()
-	h.click(center(h.pageHit("Queue next").Bounds))
-	h.settleChain()
-	sent = kernel.sent("agents.prompt")
-	if len(sent) != 2 || json.Unmarshal(sent[1], &payload) != nil || payload["mode"] != "queue" {
+	if len(sent) != 1 || json.Unmarshal(sent[0], &payload) != nil || payload["mode"] != "queue" {
 		t.Fatalf("queue request = %s", sent)
+	}
+	if len(conversation.transcript.Entries) != 0 {
+		t.Fatal("a queued input must not start another turn")
+	}
+
+	h.clickNamed("Send now")
+	h.settleChain()
+	var update struct {
+		Session      string `json:"session"`
+		Steer        string `json:"steer"`
+		ExpectedTurn uint64 `json:"expectedTurn"`
+		Resume       bool   `json:"resume"`
+	}
+	sent = kernel.sent("agents.updateQueue")
+	if len(sent) != 1 || json.Unmarshal(sent[0], &update) != nil || update.Steer != "input-1" || update.ExpectedTurn != 4 || update.Resume {
+		t.Fatalf("send now = %s, want input-1 added to turn 4", sent)
+	}
+	if len(conversation.transcript.Entries) != 0 {
+		t.Fatal("steering must wait for CLI confirmation before appearing in the transcript")
 	}
 	// Sending another input must not disable stopping the current turn.
 	conversation.busy = true
@@ -89,6 +105,119 @@ func TestAgentInteractionSendsSteeringAndQueueWithoutStartingAnotherTurn(t *test
 	h.settleChain()
 	if kernel.count("agents.cancel") != 1 {
 		t.Fatal("stop was blocked by an input in flight")
+	}
+}
+
+// A queue paused between turns sends a queued input now by moving it to the front and resuming;
+// an agent that takes no input during a turn keeps Send now off while the turn runs.
+func TestAgentQueueSendNowBetweenTurnsMovesAndResumes(t *testing.T) {
+	conversation := sampleAgentConversation()
+	queue := []agents.QueuedInput{{ID: "input-1", Text: "first task"}, {ID: "input-2", Text: "second task"}}
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{
+		CanPrompt: true, CanQueue: true, Queue: queue, Paused: true,
+	}})
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.click(queuedRowControl(t, h, "second task", "Send now"))
+	h.settleChain()
+	var update struct {
+		Move *struct {
+			Input string `json:"input"`
+			To    int    `json:"to"`
+		} `json:"move"`
+		Steer  string `json:"steer"`
+		Resume bool   `json:"resume"`
+	}
+	sent := kernel.sent("agents.updateQueue")
+	if len(sent) != 1 || json.Unmarshal(sent[0], &update) != nil || update.Move == nil || update.Move.Input != "input-2" || update.Move.To != 0 || !update.Resume || update.Steer != "" {
+		t.Fatalf("send now between turns = %s, want input-2 moved first and the queue resumed", sent)
+	}
+
+	if update, _, ok := agentQueueSendNow(h.app.language(), &agents.InteractionState{ActiveTurn: 2, CanQueue: true, Queue: queue}, "input-1"); ok || update != (agents.QueueUpdate{}) {
+		t.Fatalf("send now without steering during a turn = %+v, want it off", update)
+	}
+}
+
+// queuedRowControl is the middle of the control named label on the queued row that shows text.
+func queuedRowControl(t *testing.T, h *harness, text, label string) gfx.Point {
+	t.Helper()
+	row := center(h.shownText(text))
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == label && !hit.IsLabel && hit.Bounds.Y <= row.Y && row.Y <= hit.Bounds.Bottom() {
+			return center(hit.Bounds)
+		}
+	}
+	t.Fatalf("the queued row %q has no %q", text, label)
+	return gfx.Point{}
+}
+
+// Edit takes a queued input out of the queue and puts its words back in the prompt field after
+// what the user is typing; the trash button removes one without touching the draft.
+func TestAgentQueueEditRestoresTheInputAndRemoveDropsIt(t *testing.T) {
+	conversation := sampleAgentConversation()
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{
+		ActiveTurn: 2, CanQueue: true, CanStop: true, Queue: []agents.QueuedInput{{ID: "input-1", Text: "rename the helper"}, {ID: "input-2", Text: "add a test"}},
+	}})
+	conversation.prompt = "draft"
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.click(queuedRowControl(t, h, "rename the helper", "Edit"))
+	h.settleChain()
+	var update struct {
+		Remove string `json:"remove"`
+	}
+	sent := kernel.sent("agents.updateQueue")
+	if len(sent) != 1 || json.Unmarshal(sent[0], &update) != nil || update.Remove != "input-1" {
+		t.Fatalf("edit = %s, want input-1 taken out", sent)
+	}
+	if conversation.prompt != "rename the helper\n\ndraft" {
+		t.Fatalf("prompt after edit = %q, want the queued words before the draft", conversation.prompt)
+	}
+
+	h.click(queuedRowControl(t, h, "rename the helper", "Remove"))
+	h.settleChain()
+	sent = kernel.sent("agents.updateQueue")
+	if len(sent) != 2 || json.Unmarshal(sent[1], &update) != nil || update.Remove != "input-1" {
+		t.Fatalf("remove = %s", sent)
+	}
+	if conversation.prompt != "rename the helper\n\ndraft" {
+		t.Fatal("remove changed the draft")
+	}
+}
+
+// Alt+Down moves the queued input the keys are on one place later, which Core gets as the place
+// it takes once out of the queue; the header folds the rows away.
+func TestAgentQueueReordersFromTheKeyboardAndFolds(t *testing.T) {
+	conversation := sampleAgentConversation()
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{
+		ActiveTurn: 2, CanQueue: true, CanStop: true, Queue: []agents.QueuedInput{{ID: "input-1", Text: "first task"}, {ID: "input-2", Text: "second task"}, {ID: "input-3", Text: "third task"}},
+	}})
+	h, kernel := showAgentConversationWith(t, conversation)
+	first := h.shownText("first task")
+	h.click(gfx.Point{X: first.X + 2, Y: first.Y + first.Height/2})
+	h.settleChain()
+	if err := h.driver.Key(gfx.KeyDown, gfx.ModifierAlt); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	var update struct {
+		Move *struct {
+			Input string `json:"input"`
+			To    int    `json:"to"`
+		} `json:"move"`
+	}
+	sent := kernel.sent("agents.updateQueue")
+	if len(sent) != 1 || json.Unmarshal(sent[0], &update) != nil || update.Move == nil || update.Move.Input != "input-1" || update.Move.To != 1 {
+		t.Fatalf("Alt+Down = %s, want input-1 moved to 1", sent)
+	}
+
+	h.clickNamed("Collapse")
+	h.settle()
+	if h.shows("second task") {
+		t.Fatal("a folded queue still shows its rows")
+	}
+	h.clickNamed("Expand")
+	h.settle()
+	if !h.shows("second task") {
+		t.Fatal("an unfolded queue does not show its rows")
 	}
 }
 

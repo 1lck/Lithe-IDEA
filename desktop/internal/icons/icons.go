@@ -727,6 +727,23 @@ var Copy = gfx.Icon{
 	},
 }
 
+// corner-down-right is a compiled vector icon.
+var CornerDownRight = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(15.0, 10.0),
+		gfx.LineTo(20.0, 15.0),
+		gfx.LineTo(15.0, 20.0),
+		gfx.MoveTo(4.0, 4.0),
+		gfx.LineTo(4.0, 11.0),
+		gfx.CubicTo(4.0, 13.2091, 5.79086, 15.0, 8.0, 15.0),
+		gfx.LineTo(20.0, 15.0),
+	},
+}
+
 // cpu is a compiled vector icon.
 var Cpu = gfx.Icon{
 	ViewBox: 24.0,
@@ -1273,6 +1290,52 @@ var Github = gfx.Icon{
 		gfx.LineTo(9.0, 22.0),
 		gfx.MoveTo(9.0, 18.0),
 		gfx.CubicTo(4.49, 20.0, 4.0, 16.0, 2.0, 16.0),
+	},
+}
+
+// grip-vertical is a compiled vector icon.
+var GripVertical = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(10.0, 12.0),
+		gfx.CubicTo(10.0, 12.5523, 9.55229, 13.0, 9.0, 13.0),
+		gfx.CubicTo(8.44771, 13.0, 8.0, 12.5523, 8.0, 12.0),
+		gfx.CubicTo(8.0, 11.4477, 8.44771, 11.0, 9.0, 11.0),
+		gfx.CubicTo(9.55229, 11.0, 10.0, 11.4477, 10.0, 12.0),
+		gfx.ClosePath(),
+		gfx.MoveTo(10.0, 5.0),
+		gfx.CubicTo(10.0, 5.55228, 9.55229, 6.0, 9.0, 6.0),
+		gfx.CubicTo(8.44771, 6.0, 8.0, 5.55228, 8.0, 5.0),
+		gfx.CubicTo(8.0, 4.44772, 8.44771, 4.0, 9.0, 4.0),
+		gfx.CubicTo(9.55229, 4.0, 10.0, 4.44772, 10.0, 5.0),
+		gfx.ClosePath(),
+		gfx.MoveTo(10.0, 19.0),
+		gfx.CubicTo(10.0, 19.5523, 9.55229, 20.0, 9.0, 20.0),
+		gfx.CubicTo(8.44771, 20.0, 8.0, 19.5523, 8.0, 19.0),
+		gfx.CubicTo(8.0, 18.4477, 8.44771, 18.0, 9.0, 18.0),
+		gfx.CubicTo(9.55229, 18.0, 10.0, 18.4477, 10.0, 19.0),
+		gfx.ClosePath(),
+		gfx.MoveTo(16.0, 12.0),
+		gfx.CubicTo(16.0, 12.5523, 15.5523, 13.0, 15.0, 13.0),
+		gfx.CubicTo(14.4477, 13.0, 14.0, 12.5523, 14.0, 12.0),
+		gfx.CubicTo(14.0, 11.4477, 14.4477, 11.0, 15.0, 11.0),
+		gfx.CubicTo(15.5523, 11.0, 16.0, 11.4477, 16.0, 12.0),
+		gfx.ClosePath(),
+		gfx.MoveTo(16.0, 5.0),
+		gfx.CubicTo(16.0, 5.55228, 15.5523, 6.0, 15.0, 6.0),
+		gfx.CubicTo(14.4477, 6.0, 14.0, 5.55228, 14.0, 5.0),
+		gfx.CubicTo(14.0, 4.44772, 14.4477, 4.0, 15.0, 4.0),
+		gfx.CubicTo(15.5523, 4.0, 16.0, 4.44772, 16.0, 5.0),
+		gfx.ClosePath(),
+		gfx.MoveTo(16.0, 19.0),
+		gfx.CubicTo(16.0, 19.5523, 15.5523, 20.0, 15.0, 20.0),
+		gfx.CubicTo(14.4477, 20.0, 14.0, 19.5523, 14.0, 19.0),
+		gfx.CubicTo(14.0, 18.4477, 14.4477, 18.0, 15.0, 18.0),
+		gfx.CubicTo(15.5523, 18.0, 16.0, 18.4477, 16.0, 19.0),
+		gfx.ClosePath(),
 	},
 }
 

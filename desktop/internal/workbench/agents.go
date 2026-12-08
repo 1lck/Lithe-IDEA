@@ -200,6 +200,13 @@ type agentConversation struct {
 	continuing bool
 	// stopping and queueBusy are independent requests, so Stop stays available while input is sent.
 	stopping, queueBusy bool
+	// queueFolded hides the rows of the queued inputs card under its header; queueList is its
+	// list, whose rows the user drags to reorder, and queueKeys numbers Core's opaque input IDs
+	// for the list's row keys, so a row keeps its identity as the queue changes
+	// (agents_interaction.go).
+	queueFolded bool
+	queueList   ui.ListState
+	queueKeys   map[string]int
 	// Question answers are view drafts keyed by the opaque request and question IDs.
 	questionDrafts    map[string]map[string]*agents.QuestionAnswer
 	questionAnswering string
@@ -270,6 +277,9 @@ type agentConversation struct {
 	settingsPage, settingsFrom string
 	models                     agentModelPicker
 	settingList                ui.ListState
+	// settingListFor is the setting whose values settingList showed when the menu opened its
+	// page: the list puts its keyboard row on the value in effect once per page it shows.
+	settingListFor string
 	// planOpen says the plan card lists every entry, not only the one in progress.
 	planOpen bool
 	// rows are the rows the transcript shows, made again each paint from the entries, and

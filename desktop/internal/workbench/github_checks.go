@@ -125,7 +125,7 @@ type pullRequestReviewRow struct {
 	path    string
 	comment *githubapi.ReviewComment
 	reply   bool
-	text    pullRequestText
+	text    *pullRequestMarkdown
 }
 
 func pullRequestReviewRows(items []githubapi.ReviewComment) []pullRequestReviewRow {
@@ -134,10 +134,10 @@ func pullRequestReviewRows(items []githubapi.ReviewComment) []pullRequestReviewR
 		rows = append(rows, pullRequestReviewRow{path: file.path})
 		for _, thread := range file.threads {
 			root := thread.root
-			rows = append(rows, pullRequestReviewRow{comment: &root, text: newPullRequestText(root.Body)})
+			rows = append(rows, pullRequestReviewRow{comment: &root, text: newPullRequestMarkdown(root.Body)})
 			for _, reply := range thread.replies {
 				comment := reply
-				rows = append(rows, pullRequestReviewRow{comment: &comment, reply: true, text: newPullRequestText(comment.Body)})
+				rows = append(rows, pullRequestReviewRow{comment: &comment, reply: true, text: newPullRequestMarkdown(comment.Body)})
 			}
 		}
 	}

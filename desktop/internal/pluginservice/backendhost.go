@@ -146,8 +146,53 @@ func (h *BackendHost) EnsureBackend(ctx context.Context, pluginID string) (*Back
 	return h.ensureBackend(ctx, pluginID, "")
 }
 
-// A toolchain query names the version from its registry snapshot. Updating the
-// package can change the provider's response without changing its provider ID.
+// RefreshBackends brings already active backends to the versions Core selected
+// for the refreshed inventory. Unused plugins stay stopped; ordinary function
+// calls keep their in-memory fast path instead of rescanning installed packages.
+// Call it off the UI thread before publishing the new contribution catalogs.
+// Note: 更新边界见 .agents/notes/implemented/bug-fix/2026-12-08-plugin-backend-version-refresh.md。
+func (s *Service) RefreshBackends(ctx context.Context, snapshot InstalledSnapshot) error {
+	if s == nil || s.Host == nil {
+		return nil
+	}
+	var failures []error
+	for _, installed := range snapshot.manifests {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		id, version := installed.entry.Installed.ID, installed.entry.Installed.Version
+		s.Host.mu.Lock()
+		previous, starting := s.Host.sessions[id], s.Host.starting[id] != nil
+		active := starting || (previous != nil && !previous.isEnded() && previous.Version != version)
+		s.Host.mu.Unlock()
+		if !active {
+			continue
+		}
+		// A start that predates the inventory refresh must finish before the
+		// version check. ensureBackend also rejects a superseded snapshot before
+		// touching the current process.
+		session, err := s.Host.ensureBackend(ctx, id, version)
+		if err == nil && session.granted(grantWorkspace) {
+			// The old session's workspace registrations were released. Replay
+			// the latest contexts only after the replacement can handle them.
+			readyCtx, cancel := context.WithTimeout(ctx, backendReadyTimeout)
+			err = session.waitFor(readyCtx, func() bool { return session.ready })
+			cancel()
+			if err == nil {
+				s.contextsNotifyMu.Lock()
+				err = s.notifyWorkspaceContextsLocked(ctx, id, s.Contexts.Revision())
+				s.contextsNotifyMu.Unlock()
+			}
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("refresh backend %s@%s: %w", id, version, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// A registry refresh or toolchain query names Core's selected version. Updating
+// the package can change its functions without changing their IDs.
 func (h *BackendHost) ensureBackend(ctx context.Context, pluginID, version string) (*BackendSession, error) {
 	for {
 		h.mu.Lock()
@@ -222,6 +267,12 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 	if previous != nil {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		// Wake Core's event wait before cancellation, as stop does. Disposal in
+		// serve reports the final stop result under the same session identity.
+		if !previous.isEnded() {
+			// log-exempt: 同一次失败已经记录过：serve 的 StopAndDispose 重复幂等停止请求，并转发 Core 生命周期失败。
+			_ = s.Backend.RequestStop(ctx, previous.Session)
 		}
 		previous.cancel()
 		select {

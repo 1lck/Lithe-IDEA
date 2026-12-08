@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -361,5 +362,209 @@ func TestEditorDocCommentSettingsSaveAndRestoreDefault(t *testing.T) {
 	d.pump()
 	if stored.RenderDocComments != nil || stored.RenderDocCommentsInReadOnly != nil || resolved.RenderDocComments || !resolved.RenderDocCommentsInReadOnly {
 		t.Fatalf("restore defaults did not reset doc comment settings: stored=%+v resolved=%+v", stored, resolved)
+	}
+}
+
+func rectsOverlap(a, b gfx.Rect) bool {
+	return a.X < b.X+b.Width && b.X < a.X+a.Width && a.Y < b.Y+b.Height && b.Y < a.Y+a.Height
+}
+
+func switchParts(d *windowDriver, label string) (hit, track, caption gfx.Rect) {
+	d.t.Helper()
+	sw := d.hit(label)
+	var capHit gfx.Hit
+	found := false
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.ID == sw.ID && h.IsLabel {
+			capHit = h
+			found = true
+			break
+		}
+	}
+	if !found {
+		d.t.Fatalf("no caption hit for switch %q", label)
+	}
+	// Viva's Switch adds 12px horizontal and 8px vertical hit padding around the visual track
+	// (SwitchHitExtent); strip it so layout assertions check the actual painted track bounds.
+	const hitPadX, hitPadY = 12, 8
+	track = gfx.Rect{
+		X:      sw.Bounds.X + hitPadX,
+		Y:      sw.Bounds.Y + hitPadY,
+		Width:  sw.Bounds.Width - 2*hitPadX,
+		Height: sw.Bounds.Height - 2*hitPadY,
+	}
+	return sw.Bounds, track, capHit.Bounds
+}
+
+func findHintHit(d *windowDriver, hint string) (gfx.Hit, bool) {
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Hint == hint && !h.IsLabel && !h.Backdrop {
+			return h, true
+		}
+	}
+	return gfx.Hit{}, false
+}
+
+func TestEditorDocCommentSettingsStayWithinCardAtMinimumWidth(t *testing.T) {
+	cases := []struct {
+		name          string
+		lang          i18n.Language
+		width         int
+		expectWrapped bool
+	}{
+		{name: "en-min-width", lang: i18n.English, width: windowMinWidth, expectWrapped: true},
+		{name: "zh-min-width", lang: i18n.Chinese, width: windowMinWidth, expectWrapped: false},
+		{name: "en-default-width", lang: i18n.English, width: windowWidth, expectWrapped: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stored core.EditorStoredPreferences
+			var resolved core.EditorPreferences
+			var writes int
+			w := newWindow(NewController(Options{
+				Text:     func() *i18n.Messages { return i18n.For(tc.lang) },
+				Language: func() i18n.Language { return tc.lang },
+				SetEditorPreferences: func(s core.EditorStoredPreferences, r core.EditorPreferences) {
+					stored, resolved = s, r
+					writes++
+				},
+			}), Values{
+				Language: tc.lang.Code(),
+				Window:   WindowState{Width: tc.width, Height: 1200},
+			})
+			w.sess.page = pageEditor
+			d := openWindow(t, w)
+			d.pump()
+
+			renderLabel := i18n.Shared(tc.lang, "desktop.editorPrefs.renderDocComments")
+			renderHelp := i18n.Shared(tc.lang, "desktop.editorPrefs.renderDocCommentsHelp")
+			readOnlyLabel := i18n.Shared(tc.lang, "desktop.editorPrefs.renderDocCommentsInReadOnly")
+			readOnlyHelp := i18n.Shared(tc.lang, "desktop.editorPrefs.renderDocCommentsInReadOnlyHelp")
+
+			_, renderTrack, renderCaption := switchParts(d, renderLabel)
+			renderInfo, hasRenderInfo := findHintHit(d, renderHelp)
+			if !hasRenderInfo {
+				t.Errorf("renderInfo hint %q missing from hits", renderHelp)
+			}
+			_, readOnlyTrack, readOnlyCaption := switchParts(d, readOnlyLabel)
+			readOnlyInfo, hasReadOnlyInfo := findHintHit(d, readOnlyHelp)
+			if !hasReadOnlyInfo {
+				t.Errorf("readOnlyInfo hint %q missing from hits (clipped outside window)", readOnlyHelp)
+			}
+
+			cardLeft := float32(sidebarWidth + 1 + contentPad + cardPad)
+			cardRight := float32(tc.width - contentPad - cardPad)
+
+			controls := []struct {
+				name string
+				rect gfx.Rect
+			}{
+				{name: "renderTrack", rect: renderTrack},
+				{name: "renderCaption", rect: renderCaption},
+				{name: "readOnlyTrack", rect: readOnlyTrack},
+				{name: "readOnlyCaption", rect: readOnlyCaption},
+			}
+			if hasRenderInfo {
+				controls = append(controls, struct {
+					name string
+					rect gfx.Rect
+				}{name: "renderInfo", rect: renderInfo.Bounds})
+			}
+			if hasReadOnlyInfo {
+				controls = append(controls, struct {
+					name string
+					rect gfx.Rect
+				}{name: "readOnlyInfo", rect: readOnlyInfo.Bounds})
+			}
+			for _, ctl := range controls {
+				if ctl.rect.Width <= 0 || ctl.rect.Height <= 0 {
+					t.Errorf("%s has empty bounds: %+v", ctl.name, ctl.rect)
+					continue
+				}
+				if ctl.rect.X < cardLeft-1 || ctl.rect.X+ctl.rect.Width > cardRight+1 {
+					t.Errorf("%s bounds %+v overflow card inner X range [%.1f, %.1f]", ctl.name, ctl.rect, cardLeft, cardRight)
+				}
+			}
+			for i := 0; i < len(controls); i++ {
+				for j := i + 1; j < len(controls); j++ {
+					if rectsOverlap(controls[i].rect, controls[j].rect) {
+						t.Errorf("%s %+v overlaps %s %+v", controls[i].name, controls[i].rect, controls[j].name, controls[j].rect)
+					}
+				}
+			}
+
+			if hasRenderInfo {
+				if renderInfo.Bounds.X < renderCaption.X+renderCaption.Width-0.5 {
+					t.Errorf("renderInfo %+v is not to the right of renderCaption %+v", renderInfo.Bounds, renderCaption)
+				}
+				if math.Abs(float64((renderInfo.Bounds.Y+renderInfo.Bounds.Height/2)-(renderTrack.Y+renderTrack.Height/2))) > 4 {
+					t.Errorf("renderInfo %+v is not vertically aligned with renderTrack %+v", renderInfo.Bounds, renderTrack)
+				}
+			}
+			if hasReadOnlyInfo {
+				if readOnlyInfo.Bounds.X < readOnlyCaption.X+readOnlyCaption.Width-0.5 {
+					t.Errorf("readOnlyInfo %+v is not to the right of readOnlyCaption %+v", readOnlyInfo.Bounds, readOnlyCaption)
+				}
+				if math.Abs(float64((readOnlyInfo.Bounds.Y+readOnlyInfo.Bounds.Height/2)-(readOnlyTrack.Y+readOnlyTrack.Height/2))) > 4 {
+					t.Errorf("readOnlyInfo %+v is not vertically aligned with readOnlyTrack %+v", readOnlyInfo.Bounds, readOnlyTrack)
+				}
+			}
+
+			if tc.expectWrapped {
+				if readOnlyTrack.Y < renderTrack.Y+renderTrack.Height-0.5 {
+					t.Errorf("expected readOnlyTrack %+v to wrap below renderTrack %+v", readOnlyTrack, renderTrack)
+				}
+				if math.Abs(float64(readOnlyTrack.X-renderTrack.X)) > 1 {
+					t.Errorf("wrapped readOnlyTrack X=%.1f does not align with renderTrack X=%.1f", readOnlyTrack.X, renderTrack.X)
+				}
+				_, lineNumbersTrack, _ := switchParts(d, i18n.Shared(tc.lang, "desktop.editorPrefs.lineNumbers"))
+				_, whitespaceTrack, _ := switchParts(d, i18n.Shared(tc.lang, "desktop.editorPrefs.whitespace"))
+				normalPitch := whitespaceTrack.Y - lineNumbersTrack.Y
+				wrappedPitch := readOnlyTrack.Y - renderTrack.Y
+				if math.Abs(float64(wrappedPitch-normalPitch)) > 2 {
+					t.Errorf("wrapped row pitch %.1f differs from normal switch row pitch %.1f", wrappedPitch, normalPitch)
+				}
+
+				if hasRenderInfo {
+					if err := d.driver.Move(renderInfo.Bounds.X+renderInfo.Bounds.Width/2, renderInfo.Bounds.Y+renderInfo.Bounds.Height/2); err != nil {
+						t.Fatal(err)
+					}
+					if !d.showsHelp(renderHelp) {
+						t.Errorf("hovering renderInfo did not show its tooltip")
+					}
+					if err := d.driver.Move(2, 2); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if hasReadOnlyInfo {
+					if err := d.driver.Move(readOnlyInfo.Bounds.X+readOnlyInfo.Bounds.Width/2, readOnlyInfo.Bounds.Y+readOnlyInfo.Bounds.Height/2); err != nil {
+						t.Fatal(err)
+					}
+					if !d.showsHelp(readOnlyHelp) {
+						t.Errorf("hovering readOnlyInfo did not show its tooltip")
+					}
+				}
+
+				if !t.Failed() {
+					d.click(renderLabel)
+					d.pump()
+					d.click(readOnlyLabel)
+					d.pump()
+					if writes != 2 || stored.RenderDocComments == nil || !*stored.RenderDocComments ||
+						stored.RenderDocCommentsInReadOnly == nil || *stored.RenderDocCommentsInReadOnly ||
+						!resolved.RenderDocComments || resolved.RenderDocCommentsInReadOnly {
+						t.Fatalf("toggling wrapped switches failed: writes=%d stored=%+v resolved=%+v", writes, stored, resolved)
+					}
+				}
+			} else {
+				if math.Abs(float64(readOnlyTrack.Y-renderTrack.Y)) > 2 {
+					t.Errorf("expected both switches on one row, got renderTrack %+v and readOnlyTrack %+v", renderTrack, readOnlyTrack)
+				}
+				if hasRenderInfo && readOnlyTrack.X < renderInfo.Bounds.X+renderInfo.Bounds.Width {
+					t.Errorf("readOnlyTrack %+v should sit to the right of renderInfo %+v", readOnlyTrack, renderInfo.Bounds)
+				}
+			}
+		})
 	}
 }

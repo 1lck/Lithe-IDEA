@@ -27,6 +27,15 @@ func (a *App) post(apply func(*App)) {
 	a.invalidator.Invalidate()
 }
 
+// afterKey runs fn at the next wake, outside any paint, for a handler that a key can trigger.
+// A list reports Enter (Submitted) in the ordinary paint after the key, and a key handler such
+// as a list's Alt+Up reorder runs outside any paint; c.After keeps nothing in either, since it
+// only takes effect in the event pass of a click or a pointer event. A click or a double click
+// that triggers the same handler takes this path too, so both behave alike.
+func (a *App) afterKey(fn func()) {
+	a.post(func(*App) { fn() })
+}
+
 // wakeForEarlyResults asks for a wake when the first paint finds results queued. The window
 // binds its Invalidator when it opens and drops a wake asked for before that, so a result that
 // work started in New posts early (restoreBackground decodes the saved background there) would

@@ -280,7 +280,7 @@ func (a *App) drawPullRequestOverview(c ui.C, p *project, pr *pullRequestTab) {
 			if row.Index == 0 {
 				a.pullRequestCard(row.C, pr.detail.Author.Login, func() {
 					if pr.detail.Body != "" {
-						a.drawPullRequestText(row.C, &pr.descriptionText, i18n.Shared(lang, "desktop.github.prBody"), true)
+						a.drawPullRequestMarkdown(row.C, pr.descriptionText, i18n.Shared(lang, "desktop.github.prBody"))
 					}
 					a.drawPullRequestCheckout(row.C, p, pr)
 				})
@@ -288,12 +288,17 @@ func (a *App) drawPullRequestOverview(c ui.C, p *project, pr *pullRequestTab) {
 			}
 			comment := pr.comments[row.Index-1]
 			a.pullRequestCard(row.C, comment.Author.Login, func() {
-				a.drawPullRequestText(row.C, &pr.commentTexts[row.Index-1], i18n.Shared(lang, "desktop.github.comment"), true)
+				a.drawPullRequestMarkdown(row.C, pr.commentTexts[row.Index-1], i18n.Shared(lang, "desktop.github.comment"))
 			})
 		})
 	}).Scrollbars().FillWidth().Grow(1).MinHeight(0)
 	ui.Column(c.Part("reply")).FillWidth().Shrink(0).Gap(8).PadSides(8, pullRequestEditorPad, 10, pullRequestEditorPad).Children(func() {
-		ui.TextField(c, &pr.replyField, i18n.Shared(lang, "desktop.github.reply"), i18n.Shared(lang, "desktop.github.reply")).FillWidth()
+		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(lang, "desktop.github.reply")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Spacer(c)
+			a.pullRequestMarkdownToggle(c.Part("mode"), &pr.replyMarkdown, pr.replyPending)
+		})
+		a.drawPullRequestMarkdownDraft(c.Part("body"), &pr.replyField, &pr.replyMarkdown, i18n.Shared(lang, "desktop.github.reply"), 96, pr.replyPending)
 		ui.Flow(c).FillWidth().Gap(6).LineGap(6).Children(func() {
 			if ui.Button(c, i18n.Shared(lang, "desktop.github.comment")).Outline().Disabled(pr.replyPending || strings.TrimSpace(pr.replyField.Text()) == "").Clicked() {
 				c.After(func() { a.postPullRequestComment(p, pr) })
@@ -322,9 +327,14 @@ func (a *App) drawPullRequestFiles(c ui.C, p *project, pr *pullRequestTab) {
 		a.gitEmpty(c, i18n.Shared(lang, "desktop.github.noFiles"))
 		return
 	}
+	if pr.diffErr != "" {
+		ui.Paragraph(c, pr.diffErr, 3).Color(a.theme.Danger).Pad(12).Shrink(0)
+	}
 	statSize := a.theme.Metrics.FontSizeS - 1
 	ui.List(c, &pr.filesList, len(pr.files), func(row ui.ListRow) {
 		file := pr.files[row.Index]
+		hasPatch := pullRequestHasPatch(file)
+		disabled := pr.diffCancel != nil || !hasPatch
 		top := float32(4)
 		if row.Index == 0 {
 			top = 12
@@ -333,17 +343,17 @@ func (a *App) drawPullRequestFiles(c ui.C, p *project, pr *pullRequestTab) {
 			ui.Column(row.C.Key(file.Path)).FillWidth().Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
 				ui.Row(row.C).FillWidth().Height(32).Items(ui.Center).Gap(6).PadX(8).Children(func() {
 					ui.Icon(row.C, icons.File).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-					if ui.Button(row.C, file.Path).Ghost().Shrink(1).MinWidth(0).Clicked() {
-						c.After(func() { a.openReviewLine(p, pr, file.Path, nil) })
+					if ui.Button(row.C, file.Path).Ghost().Shrink(1).MinWidth(0).Disabled(disabled).Clicked() {
+						c.After(func() { a.openPullRequestDiff(p, pr, file) })
 					}
 					ui.Spacer(row.C)
 					ui.Text(row.C, i18n.SharedFormat(lang, "desktop.github.fileStats", map[string]string{"additions": strconv.FormatUint(file.Additions, 10), "deletions": strconv.FormatUint(file.Deletions, 10)})).Mono().FontSize(statSize).Color(a.colors.Subtle).Shrink(0)
+					if _, hit := a.toolIconButton(row.C.Part("diff"), i18n.Shared(lang, "desktop.github.diff.open"), icons.Columns2, false, disabled); hit {
+						c.After(func() { a.openPullRequestDiff(p, pr, file) })
+					}
 				})
-				if file.Patch != nil {
-					ui.Divider(row.C)
-					ui.Column(row.C).FillWidth().PadSides(8, 12, 8, 12).Children(func() {
-						a.drawPullRequestText(row.C, &pr.fileTexts[row.Index], file.Path, false)
-					})
+				if !hasPatch {
+					ui.Paragraph(row.C, i18n.Shared(lang, "desktop.github.diff.unavailable"), 4).FontSize(statSize).Color(a.colors.Subtle).PadSides(0, 8, 8, 8)
 				}
 			})
 		})

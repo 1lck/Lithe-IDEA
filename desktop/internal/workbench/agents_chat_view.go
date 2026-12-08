@@ -1346,18 +1346,19 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 					FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
 					OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
 			})
+			// During a turn the prompt joins the queue, where its row can still send it into the
+			// turn; an agent that only takes steering gets it in the turn at once.
 			if field.Shortcut(ui.Primary, "enter") {
 				switch {
 				case conversation.canSendPrompt():
 					c.After(func() { a.sendPrompt(p, conversation, surfaceShortcut) })
-				case conversation.canInput("steer"):
-					c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceShortcut) })
 				case conversation.canInput("queue"):
 					c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceShortcut) })
+				case conversation.canInput("steer"):
+					c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceShortcut) })
 				}
 			}
 			state := t.Interaction
-			hasMidTurnActions := state != nil && (state.ActiveTurn != 0 || state.Paused)
 			hasMidTurnStatus := state != nil && (state.Stopping || conversation.stopping || state.Steering != nil)
 			if hasMidTurnStatus {
 				ui.Row(c.Part("status")).FillWidth().PadSides(2, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
@@ -1374,77 +1375,21 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				// the card.
 				ui.Row(c).Shrink(1).MinWidth(0).Gap(5).Items(ui.Center).Children(func() {
 					a.agentAttachButton(c.Part("attach"), conversation)
-					a.agentSettingsPills(c, p, conversation, wide)
+					a.agentSettingsPills(c, p, conversation)
 				})
 				ui.Spacer(c)
 				ui.Row(c).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
-					if wide && hasMidTurnActions {
-						a.agentMidTurnPills(c.Part("interaction"), p, conversation, state)
-					}
 					if agentShowsMeters(t, wide) {
 						a.agentMeters(c.Part("meters"), conversation, wide)
 					}
 					a.agentSendButton(c.Part("send"), p, conversation)
 				})
 			})
-			if !wide && hasMidTurnActions {
-				ui.Divider(c).Background(tones.line)
-				ui.Row(c.Part("interaction")).FillWidth().Background(tones.surface1).PadSides(5, 9, 6, 9).Gap(6).Items(ui.Center).Children(func() {
-					ui.Spacer(c)
-					a.agentMidTurnPills(c, p, conversation, state)
-				})
-			}
 		})
 		a.agentInlinePrompt(field, conversation)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
 		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})
-}
-
-// agentMidTurnPills declares the compact Send now (steer) and Queue next pills inside the prompt
-// card while a turn runs or the queue is paused, highlighting whichever action ⌘↩ triggers.
-func (a *App) agentMidTurnPills(c ui.C, p *project, conversation *agentConversation, state *agents.InteractionState) {
-	lang := a.language()
-	steerPrimary := state.ActiveTurn != 0 && state.CanSteer
-	queueReady := conversation.canInput("queue")
-	if a.agentInteractionPill(c.Key("queue"), i18n.Shared(lang, "desktop.agents.input.queue"),
-		i18n.Shared(lang, "desktop.agents.input.queueHelp"), !steerPrimary && queueReady, !queueReady) {
-		c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceButton) })
-	}
-	if state.ActiveTurn != 0 {
-		steerReady := conversation.canInput("steer")
-		if a.agentInteractionPill(c.Key("steer"), i18n.Shared(lang, "desktop.agents.input.steer"),
-			i18n.Shared(lang, "desktop.agents.input.steerHelp"), steerPrimary && steerReady, !steerReady) {
-			c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceButton) })
-		}
-	}
-}
-
-// agentInteractionPill declares one compact mid-turn action pill matching the prompt card's
-// tones; primary marks the action that ⌘↩ triggers when the draft is non-empty.
-func (a *App) agentInteractionPill(c ui.C, label, tip string, primary, disabled bool) bool {
-	tones := a.agentTones()
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Height(agentPillHeight).PadX(9).Radius(7).Shrink(0).
-		Items(ui.Center).Justify(ui.Center).Tooltip(tip).Disabled(disabled).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	ink := a.colors.Text
-	switch {
-	case disabled:
-		ink = tones.muted
-		button = button.Border(1, tones.line).Background(tones.surface1)
-	case primary:
-		ink = tones.accentText
-		button = button.Border(1, tones.accentHover).Background(tones.accentSoft).
-			Hover(ui.Look{}.Background(tones.accentHover)).Pressed(ui.Look{}.Background(tones.accentHover))
-	default:
-		button = button.Border(1, tones.lineStrong).Background(tones.surface1).
-			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active))
-	}
-	button.Children(func() {
-		ui.Text(c, label).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(ink)
-	})
-	return !disabled && button.Clicked()
 }
 
 // agentDormantPromptCard declares the unified composer of a stopped or recorded conversation
@@ -1535,7 +1480,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 // agentSettingsPills keeps permission modes behind one shield icon. Model and
 // effort use separate pills in a wide tab, and share one in a narrow sidebar.
 // A backend without settings shows only the model and effort it reported.
-func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversation, wide bool) {
+func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversation) {
 	t := conversation.transcript
 	if len(t.ConfigOptions) == 0 {
 		model := t.Model
@@ -1562,45 +1507,35 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 		if button.Clicked() {
 			c.After(func() {
 				conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "mode", mode.ID
+				conversation.settingListFor = ""
 			})
 		}
 		if open {
 			anchor = button
 		}
 	}
-	type pill struct {
-		from, label, page string
-		icon              gfx.Icon
-	}
-	var pills []pill
-	if wide {
-		for _, role := range [...]struct {
-			category string
-			icon     gfx.Icon
-		}{{"model", a.agentIcon(conversation.agent.Key())}, {"thoughtLevel", icons.Zap}} {
-			if setting := t.Setting(role.category); setting != nil {
-				pills = append(pills, pill{from: role.category, label: agentShownName(conversation, setting), icon: role.icon})
-			}
+	// One pill names the model, with the reasoning effort after it in small type: the menu it
+	// opens sets both, so a second pill for the effort would only repeat it.
+	name, main, suffix := agentSettingsLabel(conversation), "", ""
+	if model := t.Setting("model"); model != nil {
+		main = agentShownName(conversation, model)
+		if effort := t.Setting("thoughtLevel"); effort != nil {
+			suffix = agentShownName(conversation, effort)
 		}
+	} else {
+		main = name
 	}
-	if len(pills) == 0 {
-		pills = append(pills, pill{from: "settings", label: agentSettingsLabel(conversation), icon: a.agentIcon(conversation.agent.Key())})
+	open := conversation.settingsOpen && conversation.settingsFrom == "settings"
+	box := a.agentPill(c.Part("settings"), name, main, suffix, a.agentIcon(conversation.agent.Key()), open).Tooltip(help)
+	if box.Clicked() {
+		c.After(func() {
+			conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "settings", ""
+			conversation.settingListFor = ""
+			conversation.models.query, conversation.models.initialized = "", false
+		})
 	}
-	// The menu opens over the pill clicked, or over the first once the pills changed under it.
-	for i, each := range pills {
-		open := conversation.settingsOpen && conversation.settingsFrom == each.from
-		// In a narrow window the pills give way, so the usage and the Send button stay in the card.
-		box := a.agentPill(c.Part(each.from), each.label, each.icon, open).Tooltip(help)
-		if box.Clicked() {
-			from, page := each.from, each.page
-			c.After(func() {
-				conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, from, page
-				conversation.models.query, conversation.models.initialized = "", false
-			})
-		}
-		if i == 0 && !anchor.Valid() || open {
-			anchor = box
-		}
+	if !anchor.Valid() || open {
+		anchor = box
 	}
 	// A closed menu declares nothing, so it takes its name only while open: a name nothing takes
 	// would go to the next element declared, the Spacer that follows the pills.
@@ -1609,12 +1544,13 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 	}
 }
 
-// agentPill declares a round pill of the prompt card naming label after icon, with a chevron
-// that says it opens a menu, open while it does.
-func (a *App) agentPill(c ui.C, label string, icon gfx.Icon, open bool) ui.Box {
+// agentPill declares a round pill of the prompt card named name, showing main after icon and
+// suffix, when set, after it in smaller, quieter type, with a chevron that says it opens a
+// menu, open while it does.
+func (a *App) agentPill(c ui.C, name, main, suffix string, icon gfx.Icon, open bool) ui.Box {
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	pill := ui.ButtonBase(c, label).Height(agentPillHeight).Shrink(1).MinWidth(0).PadX(9).Gap(5).Radius(agentPillHeight/2).
+	pill := ui.ButtonBase(c, name).Height(agentPillHeight).Shrink(1).MinWidth(0).PadX(9).Gap(5).Radius(agentPillHeight/2).
 		Items(ui.Center).Border(1, tones.line).Background(tones.surface1).
 		Hover(ui.Look{}.Background(tones.hover).Border(tones.lineStrong)).
 		Pressed(ui.Look{}.Background(tones.active).Border(tones.lineStrong)).
@@ -1624,7 +1560,10 @@ func (a *App) agentPill(c ui.C, label string, icon gfx.Icon, open bool) ui.Box {
 	}
 	pill.Children(func() {
 		ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-		ui.Text(c, label).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		if suffix != "" {
+			ui.Text(c, suffix).FontSize(agentMetaFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(2).MinWidth(0)
+		}
 		ui.Icon(c, icons.ChevronDown).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
 	})
 	return pill
@@ -1641,8 +1580,8 @@ func (a *App) agentChip(c ui.C, label string, icon gfx.Icon) {
 	})
 }
 
-// agentSettingsLabel names the model and effort in a narrow prompt card. The
-// permission mode always has its own icon-sized entry.
+// agentSettingsLabel names the model and effort of the prompt card's settings pill, its name for
+// assistive technology. The permission mode always has its own icon-sized entry.
 func agentSettingsLabel(conversation *agentConversation) string {
 	t := conversation.transcript
 	var parts []string
@@ -1715,12 +1654,13 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 			}
 		}
 	}
+	if page == nil {
+		conversation.settingListFor = ""
+	}
 	ui.Popover(c, anchor, &open, spec, func() {
 		if page != nil {
 			if conversation.settingsFrom == "mode" {
-				if a.agentSettingValues(c.Part("page"), p, conversation, page, true) {
-					c.After(func() { conversation.settingsOpen = false })
-				}
+				a.agentSettingValues(c.Part("page"), p, conversation, page, true, func() { conversation.settingsOpen = false })
 			} else {
 				a.agentSettingPage(c.Part("page"), p, lang, conversation, page)
 			}
@@ -1752,7 +1692,7 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 	})
 	if !open {
 		conversation.settingsOpen = false
-		conversation.settingsFrom, conversation.settingsPage = "", ""
+		conversation.settingsFrom, conversation.settingsPage, conversation.settingListFor = "", "", ""
 		if conversation.models.cancel != nil {
 			conversation.models.cancel()
 			conversation.models.cancel = nil
@@ -1760,34 +1700,58 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 	}
 }
 
-// agentSettingValues declares a setting's values, the one shown checked; a click picks one.
-// With described set each value's description is written under its name, otherwise it is the
-// row's tooltip. It reports whether a value was picked.
-func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversation, setting *agents.ConfigOption, described bool) bool {
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+// agentSettingValues declares a setting's values, the one shown checked; a click picks one, and
+// so does Enter on the row the arrow keys moved to. The list takes the keyboard on the value in
+// effect when it shows a setting. With described set each value's description is written under
+// its name, otherwise it is the row's tooltip. A pick sets the value, then runs then when it is
+// not nil.
+func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversation, setting *agents.ConfigOption, described bool, then func()) {
+	list := &conversation.settingList
 	shown := conversation.shownValue(setting)
+	start := max(conversation.shownIndex(setting), 0)
+	first := conversation.settingListFor != setting.ID
+	list.Label = func(i int) string { return agentValueName(setting.Options[i]) }
 	picked := false
+	pick := func(i int) {
+		if picked || i < 0 || i >= len(setting.Options) {
+			return
+		}
+		picked = true
+		id, value := setting.ID, setting.Options[i].Value
+		a.afterKey(func() {
+			a.setAgentOption(p, conversation, id, value)
+			if then != nil {
+				then()
+			}
+		})
+	}
 	height := float32(0)
 	for i := range setting.Options {
-		height += conversation.settingList.RowHeightAt(i)
+		height += list.RowHeightAt(i)
 	}
-	ui.List(c, &conversation.settingList, len(setting.Options), func(row ui.ListRow) {
-		j, value := row.Index, setting.Options[row.Index]
+	keyed := list.HasFocus()
+	ui.List(c, list, len(setting.Options), func(row ui.ListRow) {
+		value := setting.Options[row.Index]
 		c := row.C
-		name := agentValueName(value)
 		chosen := value.Value == shown
-		choice := ui.ButtonBase(c.KeyInt(j), name).FillWidth().MinHeight(28).PadX(8).PadY(4).Gap(8).Radius(6).Items(ui.Center).
-			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active)).
-			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-		if chosen {
-			choice = choice.Background(a.colors.Active)
+		item := row.Element.FillWidth().MinHeight(28).PadX(8).PadY(4).Gap(8).Radius(6).Items(ui.Center).
+			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
+		// The check marks the value in effect and the highlight marks the row the keys are on, as
+		// in the model list, so the highlight is the one thing that moves with the arrows.
+		if keyed && row.Current() {
+			item.Background(a.colors.Hover)
 		}
 		if value.Description != "" && !described {
-			choice = choice.Tooltip(value.Description)
+			item.Tooltip(value.Description)
 		}
-		choice.Children(func() {
+		// The row of the value in effect takes the keyboard each time the menu shows it, so the
+		// arrow keys move from there at once.
+		if row.Index == start {
+			item.AutoFocus()
+		}
+		item.Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, name).FontSize(a.theme.Metrics.FontSizeM).Color(a.colors.Text).Ellipsis().FillWidth()
+				ui.Text(c, agentValueName(value)).FontSize(a.theme.Metrics.FontSizeM).Color(a.colors.Text).Ellipsis().FillWidth()
 				if described && value.Description != "" {
 					ui.Wrap(c, value.Description).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).FillWidth()
 				}
@@ -1796,13 +1760,20 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 				ui.Icon(c, icons.Check).Size(14, 14).Color(a.colors.Text).Shrink(0)
 			}
 		})
-		if choice.Clicked() {
-			id, value := setting.ID, value.Value
-			picked = true
-			c.After(func() { a.setAgentOption(p, conversation, id, value) })
+		if item.Clicked() {
+			pick(row.Index)
 		}
-	}).Scrollbars().FillWidth().Height(min(height, 248))
-	return picked
+	}).Label(agentSettingHeading(a.language(), setting)).Scrollbars().FillWidth().Height(min(height, 248))
+	// The keys start on the value in effect once per showing of the page. Select clamps to the
+	// rows the list has, so it follows the declaration that tells the list how many.
+	if first {
+		conversation.settingListFor = setting.ID
+		list.Select(start)
+		list.ScrollIntoView(start)
+	}
+	if i, ok := list.Submitted(); ok {
+		pick(i)
+	}
 }
 
 // agentSettingPage declares the page of one setting: a row back to the menu's first page under
@@ -1823,9 +1794,7 @@ func (a *App) agentSettingPage(c ui.C, p *project, lang i18n.Language, conversat
 		}
 		ui.Divider(c)
 		ui.Column(c.Part("values")).FillWidth().Gap(1).Children(func() {
-			if a.agentSettingValues(c.Part("values"), p, conversation, setting, true) {
-				c.After(func() { conversation.settingsPage = "" })
-			}
+			a.agentSettingValues(c.Part("values"), p, conversation, setting, true, func() { conversation.settingsPage = "" })
 		})
 	})
 }
@@ -2050,6 +2019,17 @@ func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversatio
 				label = i18n.Shared(lang, "desktop.agents.stopping")
 			}
 		}
+		// A draft written during the turn goes into the queue above the prompt card, or into the
+		// turn when the agent takes input only that way.
+		if strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0 {
+			mode, name, tip := "queue", i18n.Shared(lang, "desktop.agents.input.queue"), i18n.Shared(lang, "desktop.agents.input.queueHelp")
+			if !conversation.canInput("queue") && conversation.canInput("steer") {
+				mode, name, tip = "steer", i18n.Shared(lang, "desktop.agents.input.steer"), i18n.Shared(lang, "desktop.agents.input.steerHelp")
+			}
+			if a.agentRoundButtonTip(c.Key("queue"), name, tip, icons.ArrowUp, !conversation.canInput(mode)) {
+				c.After(func() { a.sendAgentInput(p, conversation, mode, surfaceButton) })
+			}
+		}
 		if a.agentStopButton(c.Key("stop"), label, disabled) {
 			c.After(func() { a.cancelTurn(p, conversation) })
 		}
@@ -2097,6 +2077,11 @@ func (a *App) agentAttachButton(c ui.C, conversation *agentConversation) {
 // agentRoundButton declares a round button filled with the text color, greyed while disabled,
 // and reports a click on it.
 func (a *App) agentRoundButton(c ui.C, label string, icon gfx.Icon, disabled bool) bool {
+	return a.agentRoundButtonTip(c, label, label, icon, disabled)
+}
+
+// agentRoundButtonTip is agentRoundButton with a tooltip that says more than its name.
+func (a *App) agentRoundButtonTip(c ui.C, label, tip string, icon gfx.Icon, disabled bool) bool {
 	background, color := a.colors.Text, a.colors.Editor
 	if disabled {
 		tones := a.agentTones()
@@ -2104,7 +2089,7 @@ func (a *App) agentRoundButton(c ui.C, label string, icon gfx.Icon, disabled boo
 	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Size(agentSendSize, agentSendSize).Radius(agentSendSize / 2).Shrink(0).
-		Items(ui.Center).Justify(ui.Center).Background(background).Tooltip(label).Disabled(disabled).
+		Items(ui.Center).Justify(ui.Center).Background(background).Tooltip(tip).Disabled(disabled).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	button.Children(func() {
 		ui.Icon(c, icon).Size(14, 14).Color(color)

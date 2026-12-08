@@ -158,7 +158,9 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 	}
 }
 
-func TestAgentInteractionSmartPrimaryEnterSendsSteerOrQueue(t *testing.T) {
+// During a turn primary+enter puts the draft in the queue, where Send now adds it to the turn;
+// an agent with no queue but steering gets the draft in the turn at once.
+func TestAgentInteractionPrimaryEnterQueuesBeforeItSteers(t *testing.T) {
 	conversation := sampleAgentConversation()
 	fixtureEvent(conversation.transcript, agents.Event{
 		Kind: "interactionState",
@@ -169,7 +171,7 @@ func TestAgentInteractionSmartPrimaryEnterSendsSteerOrQueue(t *testing.T) {
 			CanStop:    true,
 		},
 	})
-	conversation.prompt = "focus on error handling"
+	conversation.prompt = "then run smoke tests"
 	h, kernel := showAgentConversationWith(t, conversation)
 	h.click(center(h.pageHit("Prompt").Bounds))
 	if err := h.driver.Key(gfx.KeyEnter, agentSendChord.Modifiers); err != nil {
@@ -179,21 +181,20 @@ func TestAgentInteractionSmartPrimaryEnterSendsSteerOrQueue(t *testing.T) {
 
 	sent := kernel.sent("agents.prompt")
 	var payload map[string]any
-	if len(sent) != 1 || json.Unmarshal(sent[0], &payload) != nil || payload["mode"] != "steer" {
-		t.Fatalf("primary+enter with CanSteer sent %s, want mode=steer", sent)
+	if len(sent) != 1 || json.Unmarshal(sent[0], &payload) != nil || payload["mode"] != "queue" {
+		t.Fatalf("primary+enter with a queue sent %s, want mode=queue", sent)
 	}
 
-	// When steering is unavailable during a turn, primary+enter falls back to queueing.
 	fixtureEvent(conversation.transcript, agents.Event{
 		Kind: "interactionState",
 		InteractionState: agents.InteractionState{
 			ActiveTurn: 3,
-			CanSteer:   false,
-			CanQueue:   true,
+			CanSteer:   true,
+			CanQueue:   false,
 			CanStop:    true,
 		},
 	})
-	conversation.prompt = "then run smoke tests"
+	conversation.prompt = "focus on error handling"
 	h.redraw()
 	if err := h.driver.Key(gfx.KeyEnter, agentSendChord.Modifiers); err != nil {
 		t.Fatal(err)
@@ -201,7 +202,7 @@ func TestAgentInteractionSmartPrimaryEnterSendsSteerOrQueue(t *testing.T) {
 	h.settleChain()
 
 	sent = kernel.sent("agents.prompt")
-	if len(sent) != 2 || json.Unmarshal(sent[1], &payload) != nil || payload["mode"] != "queue" {
-		t.Fatalf("primary+enter without CanSteer sent %s, want mode=queue", sent)
+	if len(sent) != 2 || json.Unmarshal(sent[1], &payload) != nil || payload["mode"] != "steer" || payload["expectedTurn"] != float64(3) {
+		t.Fatalf("primary+enter without a queue sent %s, want mode=steer", sent)
 	}
 }

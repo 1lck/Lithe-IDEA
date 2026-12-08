@@ -116,13 +116,25 @@ func (a *App) closePullRequestTab(p *project, tab *pullRequestTab) {
 // dispose releases all tab-owned responses, text layouts and reads. An already
 // submitted write still belongs to the project's bounded background context.
 func (pr *pullRequestTab) dispose() {
-	for _, cancel := range []context.CancelFunc{pr.detailCancel, pr.checkCancel, pr.refreshCancel, pr.filesCancel} {
+	pr.closeMarkdown()
+	pr.replyMarkdown.preview.close()
+	for _, cancel := range []context.CancelFunc{pr.detailCancel, pr.checkCancel, pr.refreshCancel, pr.filesCancel, pr.diffCancel} {
 		if cancel != nil {
 			cancel()
 		}
 	}
 	*pr = pullRequestTab{id: pr.id, root: pr.root, repo: pr.repo, selected: pr.selected, detailGen: pr.detailGen + 1, checkGen: pr.checkGen + 1,
 		tab: pr.tab, mergeMethod: pr.mergeMethod, mergePending: pr.mergePending}
+}
+
+func (pr *pullRequestTab) closeMarkdown() {
+	pr.descriptionText.close()
+	for _, text := range pr.commentTexts {
+		text.close()
+	}
+	for _, row := range pr.reviewRows {
+		row.text.close()
+	}
 }
 
 // Layout selection is the visibility authority even when several editor groups

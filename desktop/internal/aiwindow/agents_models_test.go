@@ -14,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 // catalogAgent is Alpha as an agent whose plugin lists its models: the model fields of the entry in
@@ -586,6 +587,30 @@ func TestChoosingAModelSendsItThroughTheProvidersChange(t *testing.T) {
 	want := []appliedProviderChange{{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "model-b"}}}
 	if got := providerChangesOf(source); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Core was sent %+v, want %+v", got, want)
+	}
+}
+
+// Enter on a model in the picker's list chooses it as a click does. The list reports Enter in the
+// paint after the key, where an action left for after the frame would be dropped.
+func TestEnterOnAModelInThePickerChoosesIt(t *testing.T) {
+	source := catalogSource(t, nil)
+	w, driver, _ := modelsDriver(t, source, i18n.English, false)
+	pressed(t, driver, "Model")
+	// Tab leaves the search field for the list's first model, Model A; Down moves to Model B.
+	for _, key := range []gfx.Key{gfx.KeyTab, gfx.KeyDown, gfx.KeyEnter} {
+		if err := driver.Key(key, 0); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+	}
+	settle(t, w.model)
+	paint(t, driver)
+	want := []appliedProviderChange{{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "model-b"}}}
+	if got := providerChangesOf(source); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Core was sent %+v, want %+v", got, want)
+	}
+	if w.model.agentsUI.picking != "" {
+		t.Fatal("the picker stayed open after Enter chose a model")
 	}
 }
 

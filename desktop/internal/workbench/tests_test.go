@@ -198,7 +198,9 @@ func TestTestsPanelRunsFixtureAndOpensFailureLocation(t *testing.T) {
 	}
 
 	// The run ended on its first failure, with the reason in the detail pane. A click only
-	// selects a case, and a double click opens its decoded source location.
+	// selects a case, and Enter opens its decoded source location, as a double click does. The
+	// list reports Enter in the paint after the key, where an action left for after the frame
+	// would be dropped.
 	row := testCaseRow(p, "fails")
 	if row < 0 {
 		t.Fatal("the failing case has no row")
@@ -214,9 +216,10 @@ func TestTestsPanelRunsFixtureAndOpensFailureLocation(t *testing.T) {
 	if p.docs.byPath(opened) != nil {
 		t.Fatalf("a single click opened %s", opened)
 	}
-	h.doubleClickNamed("fails")
+	h.key(gfx.KeyEnter)
+	h.settle()
 	if p.docs.byPath(opened) == nil {
-		t.Fatalf("the failing case did not open %s", opened)
+		t.Fatalf("Enter on the failing case did not open %s", opened)
 	}
 }
 
@@ -501,6 +504,27 @@ func TestTestsPanelFiltersFoldsAndSorts(t *testing.T) {
 	h.clickNamed(text.ExpandAll)
 	if !h.shows("passes") || !h.shows("fails") {
 		t.Fatal("expanding every suite did not list the cases again")
+	}
+
+	// Enter on the suite's row folds and unfolds it, as a double click does. The suite's name also
+	// names its fold button, so the keys reach the row from a case.
+	h.clickNamed("fails")
+	suite := rowOf(&p.tests, "FixtureSuite")
+	for i := 0; i < 4 && p.tests.selectedRow != suite; i++ {
+		h.key(gfx.KeyUp)
+	}
+	if p.tests.selectedRow != suite {
+		t.Fatalf("selected row = %d, want the suite row %d", p.tests.selectedRow, suite)
+	}
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if h.shows("passes") {
+		t.Fatal("Enter on the open suite did not fold it")
+	}
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if !h.shows("passes") {
+		t.Fatal("Enter on the folded suite did not unfold it")
 	}
 
 	// The sort menu orders the cases by name.
