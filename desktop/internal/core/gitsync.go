@@ -123,6 +123,94 @@ type GitFetchSettings struct {
 	Problem string
 }
 
+// GitExecutionEntry is one allowlisted occurrence in Git's own precedence order.
+// Effective is computed by Core; the bridge does not resolve configuration precedence.
+type GitExecutionEntry struct {
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	Scope     string `json:"scope"`
+	Origin    string `json:"origin"`
+	Effective bool   `json:"effective"`
+}
+
+// GitExecutionField carries Core's editable choices and every raw occurrence in the selected
+// file. The raw values are the optimistic baseline, even when Git normalizes effective values.
+type GitExecutionField struct {
+	Key              string   `json:"key"`
+	Choices          []string `json:"choices"`
+	ConfiguredValues []string `json:"configuredValues"`
+}
+
+// GitExecutionSource identifies the source Core reports for a resolved fetch choice.
+type GitExecutionSource struct {
+	Scope  string  `json:"scope"`
+	Origin *string `json:"origin"`
+}
+
+// GitResolvedTagBehavior is Core's effective tag behavior, including remote-dependent results.
+type GitResolvedTagBehavior struct {
+	Value      string              `json:"value"`
+	Source     *GitExecutionSource `json:"source"`
+	Basis      string              `json:"basis"`
+	ReasonCode *string             `json:"reasonCode"`
+}
+
+// GitExecutionState is the read-only policy snapshot returned after inspection or an edit.
+type GitExecutionState struct {
+	Executable            *string                       `json:"executable"`
+	Version               string                        `json:"version"`
+	Scope                 GitIdentityScope              `json:"scope"`
+	Entries               []GitExecutionEntry           `json:"entries"`
+	Fields                []GitExecutionField           `json:"fields"`
+	TemporaryConfig       [][2]string                   `json:"temporaryConfig"`
+	FetchOptions          *GitFetchOptions              `json:"fetchOptions"`
+	FetchError            *Error                        `json:"fetchError"`
+	FetchSources          map[string]GitExecutionSource `json:"fetchSources"`
+	ResolvedFetchBehavior *struct {
+		Tags GitResolvedTagBehavior `json:"tags"`
+	} `json:"resolvedFetchBehavior"`
+	CredentialHelperEnabled   bool `json:"credentialHelperEnabled"`
+	InteractiveAuthentication bool `json:"interactiveAuthentication"`
+}
+
+// GitExecutionConfigureRequest edits one allowlisted key. A nil Value removes overrides from
+// the selected file; ExpectedValues includes every raw occurrence last inspected there.
+type GitExecutionConfigureRequest struct {
+	Root           string           `json:"root"`
+	Scope          GitIdentityScope `json:"scope"`
+	Key            string           `json:"key"`
+	Value          *string          `json:"value"`
+	ExpectedValues []string         `json:"expectedValues"`
+}
+
+// GitExecutionInspect reads Git's configuration and effective fetch policy without writing.
+func (c *Client) GitExecutionInspect(ctx context.Context, root string, scope GitIdentityScope) (GitExecutionState, error) {
+	var out GitExecutionState
+	err := c.Execute(ctx, "git.executionInspect", struct {
+		Root  string           `json:"root"`
+		Scope GitIdentityScope `json:"scope"`
+	}{Root: root, Scope: scope}, &out)
+	return out, err
+}
+
+// GitExecutionConfigure saves or resets one key and returns Core's freshly inspected state.
+func (c *Client) GitExecutionConfigure(ctx context.Context, req GitExecutionConfigureRequest) (GitExecutionState, error) {
+	// JSON null disables Core's optional guard; an unset field's baseline is an empty array.
+	if req.ExpectedValues == nil {
+		req.ExpectedValues = []string{}
+	}
+	var out GitExecutionState
+	err := c.Execute(ctx, "git.executionConfigure", req, &out)
+	return out, err
+}
+
+// IsGitExecutionChanged recognizes the precise conflict diagnostic in the pinned Core
+// contract. Other invalid requests, including unsupported values, remain ordinary failures.
+func IsGitExecutionChanged(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == CodeInvalidRequest && e.Message == "Git configuration changed; reload before saving"
+}
+
 // GitFetchSettingsOf reads, without writing anything, the fetch behaviour Git configuration
 // of the repository at root selects. It starts git and blocks; call it from a background
 // goroutine.

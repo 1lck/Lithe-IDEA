@@ -8,8 +8,8 @@ import (
 )
 
 // The Version Control page is the group's own page, which its sidebar row and the breadcrumb
-// above the Git page open. Like Languages & Frameworks it holds no setting: it is a directory
-// of the pages under the group, one for each version control system, Git the only one so far.
+// above its subpages open. Like Languages & Frameworks it holds no setting: it is a directory
+// of Git configuration and the separate GitHub account page.
 
 // versionControlPage is the title, a line on what the page lists and the directory of the
 // version control systems' pages.
@@ -26,14 +26,17 @@ func (w *window) versionControlPage(c ui.C) {
 				key: "git", tile: gitTile, icon: icons.GitBranch, title: titleOf(&w.text.Settings, pageGit),
 				desc: i18n.Shared(language, "desktop.versionControlSettings.directoryGit"),
 				open: func() { w.selectSettingsPage(pageGit, "") },
+			}, {
+				key: "github", tile: gitTile, icon: icons.Github, title: titleOf(&w.text.Settings, pageGitHub),
+				desc: i18n.Shared(language, "desktop.versionControlSettings.directoryGitHub"),
+				open: func() { w.selectSettingsPage(pageGitHub, "") },
 			}})
 		})
 	})
 }
 
-// gitPage is the Git page under Version Control: source-backed commit identity, GitHub account,
-// editor & commit view switches, Git Log limits and the Git console. Opening the page writes
-// nothing; identity edits require explicit Save/Reset while Lithe UI switches apply at once.
+// gitPage holds source-backed Git configuration and Lithe's Git presentation preferences.
+// Opening it writes nothing; config edits require Save/Reset while UI switches apply at once.
 func (w *window) gitPage(c ui.C) {
 	language := w.marketLanguage()
 	gutterTitle := i18n.Shared(language, "desktop.git.settings.gutter")
@@ -46,11 +49,9 @@ func (w *window) gitPage(c ui.C) {
 	parentsTitle := i18n.Shared(language, "desktop.git.settings.parentReferences")
 	w.pageScroll(c, pageGit, func() {
 		w.gitExecutableCard(c, language)
+		w.gitExecutionCard(c, language)
 		w.gitIdentityCard(c, language)
 		w.gitSigningCard(c, language)
-		if w.ctrl.opts.GitHub != nil {
-			w.gitHubCard(c, language, w.ctrl.opts.GitHub)
-		}
 		w.card(c, i18n.Shared(language, "desktop.git.settings.workspaceSection"), i18n.Shared(language, "desktop.git.settings.workspaceSectionHelp"), func() {
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
 				w.settingsRow(c, gutterTitle, i18n.Shared(language, "desktop.git.settings.gutterHelp"), func() {
@@ -77,5 +78,15 @@ func (w *window) gitPage(c ui.C) {
 		})
 		w.gitLogLimitsCard(c, language)
 		w.gitConsoleCards(c, language)
+	})
+}
+
+func (w *window) gitHubPage(c ui.C) {
+	w.pageScroll(c, pageGitHub, func() {
+		account := w.ctrl.opts.GitHub
+		if account == nil {
+			account = &GitHubAccount{}
+		}
+		w.gitHubCard(c, w.marketLanguage(), account)
 	})
 }

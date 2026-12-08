@@ -32,9 +32,10 @@ const (
 	// pagePlugins is a page on the top level of the sidebar.
 	pagePlugins
 	// pageVersionControl is the group "Version Control", which also has a page of its own:
-	// the directory of its pages. The Git page after it belongs to it.
+	// the directory of its pages. Git and GitHub after it belong to it.
 	pageVersionControl
 	pageGit
+	pageGitHub
 	// pageBuild is the group "Build, Execution, Deployment", which also has a page of its
 	// own: the directory of its pages and what needs attention. The two pages after it
 	// belong to it, and so does a row for each kind of page plugins contribute to it, build
@@ -83,6 +84,7 @@ var parents = [pageCount]pageID{
 	pagePlugins:            noPage,
 	pageVersionControl:     noPage,
 	pageGit:                pageVersionControl,
+	pageGitHub:             pageVersionControl,
 	pageBuild:              noPage,
 	pageToolchains:         pageBuild,
 	pageDebuggers:          pageBuild,
@@ -157,6 +159,8 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.VersionControl
 	case pageGit:
 		return messages.Git
+	case pageGitHub:
+		return messages.GitHub
 	case pageBuild:
 		return messages.Build
 	case pageToolchains:
@@ -365,6 +369,10 @@ func pageKeywords(language i18n.Language, id pageID) string {
 			i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides")
 	case pageFileTypeMappings:
 		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
+	case pageGit:
+		return i18n.Shared(language, "desktop.git.execution.keywords")
+	case pageGitHub:
+		return i18n.Shared(language, "desktop.github.settingsKeywords")
 	case pageBuild:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsBuild")
 	case pageToolchains:
