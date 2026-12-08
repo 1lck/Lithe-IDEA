@@ -37,9 +37,19 @@ func Apply(dst, parsed *markdown.Document, source string) {
 	}
 }
 
+// ApplyHTML presents Core's sanitized Markdown HTML through the native renderer.
+// Text nodes are already parsed content: interpreting Markdown again would turn
+// escaped source such as `**literal**` into formatting and lose its meaning.
+func ApplyHTML(dst *markdown.Document, source string) {
+	dst.Reset()
+	c := &converter{out: dst, html: true}
+	c.fragment(tokenize(source))
+}
+
 // converter writes the converted blocks of one Apply call.
 type converter struct {
-	out *markdown.Document
+	out  *markdown.Document
+	html bool
 	// scratch parses Markdown that sits in the text of an HTML fragment; its spans are copied
 	// out before the next parse.
 	scratch markdown.Document

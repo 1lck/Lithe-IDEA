@@ -32,6 +32,7 @@ type fragment struct {
 	level int
 	// number is the marker of the item being collected; 0 for a bullet.
 	number int
+	marker []markdown.Span
 	lists  []list
 	// inline is set for the content of a table cell: block boundaries separate its text with
 	// line breaks, and the text is returned rather than written as blocks.
@@ -81,6 +82,17 @@ func (f *fragment) void(t token) {
 			f.flush()
 			f.c.out.AppendRule(f.quote)
 		}
+	case "input":
+		if f.c.html && t.attrs["type"] == "checkbox" {
+			mark := "☐"
+			if _, checked := t.attrs["checked"]; checked {
+				mark = "☑"
+			}
+			f.kind = markdown.Labeled
+			f.marker = []markdown.Span{{Text: mark}}
+		} else {
+			f.add(markdown.Span{Text: t.raw, Style: f.inl.style(), Link: f.inl.link()})
+		}
 	default:
 		f.add(markdown.Span{Text: t.raw, Style: f.inl.style(), Link: f.inl.link()})
 	}
@@ -95,6 +107,9 @@ func (f *fragment) element(t token) {
 	switch t.name {
 	case "h1", "h2", "h3", "h4", "h5", "h6":
 		f.flush()
+		if !open && f.c.html && (t.name == "h1" || t.name == "h2") {
+			f.c.out.AppendRule(f.quote)
+		}
 		if open {
 			f.kind, f.level = markdown.Heading, int(t.name[1]-'0')
 		} else {
@@ -150,7 +165,7 @@ func (f *fragment) text(value string) {
 	if v == "" {
 		return
 	}
-	if strings.ContainsAny(v, "*_`[") {
+	if !f.c.html && strings.ContainsAny(v, "*_`[") {
 		for _, s := range f.c.markdown(v) {
 			f.add(f.inl.span(s.Text, s))
 			f.cur[len(f.cur)-1].Image = s.Image
@@ -185,6 +200,9 @@ func (f *fragment) flush() {
 		f.c.out.AppendHeading(f.quote, f.level, spans)
 	case markdown.Item:
 		f.c.out.AppendItem(f.quote, f.level, f.number, spans)
+	case markdown.Labeled:
+		f.c.out.AppendLabeled(f.quote, f.marker, spans)
+		f.marker = nil
 	default:
 		f.c.out.AppendParagraph(f.quote, 0, spans)
 	}
@@ -195,6 +213,7 @@ func (f *fragment) flush() {
 func (f *fragment) pre(toks []token, i int) int {
 	f.flush()
 	var raw strings.Builder
+	language := ""
 	j := i + 1
 	for ; j < len(toks); j++ {
 		if toks[j].kind == tokenClose && toks[j].name == "pre" {
@@ -203,9 +222,16 @@ func (f *fragment) pre(toks []token, i int) int {
 		if toks[j].kind == tokenText {
 			raw.WriteString(toks[j].raw)
 		}
+		if toks[j].kind == tokenOpen && toks[j].name == "code" {
+			for _, class := range strings.Fields(toks[j].attrs["class"]) {
+				if strings.HasPrefix(class, "language-") {
+					language = strings.TrimPrefix(class, "language-")
+				}
+			}
+		}
 	}
 	text := strings.TrimRight(strings.TrimPrefix(html.UnescapeString(raw.String()), "\n"), "\n")
-	f.c.out.AppendCode(f.quote, "", text)
+	f.c.out.AppendCode(f.quote, language, text)
 	return j
 }
 

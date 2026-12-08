@@ -42,7 +42,7 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 					}
 					return session.Driver(), session.Close, nil
 				})
-				h.open(t.TempDir())
+				h.open(newTestRepository(t))
 				pr := showFixturePullRequest(h)
 				a := h.app
 				a.github.mu.Lock()
@@ -51,16 +51,16 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				head := pr.detail.HeadSHA
 				pr.detail = ptrPullRequest(fixtureMergeablePullRequest(7))
 				pr.detail.HeadSHA = head
-				pr.detail.Body = "Open multiple pull requests as editor tabs.\n\nThis change separates pull requests from the Git log and preserves the selected repository."
-				pr.descriptionText = newPullRequestText(pr.detail.Body)
-				pr.comments = []githubapi.Comment{{Author: githubapi.User{Login: "reviewer"}, Body: "The new workspace is ready for review."}}
-				pr.commentTexts = []pullRequestText{newPullRequestText(pr.comments[0].Body)}
+				pr.detail.Body = "## Readable pull requests\n\nOpen **multiple pull requests** as editor tabs.\n\n- [x] Keep **local drafts**\n- [ ] Follow [the documentation](https://github.com/example/project/blob/main/docs/a-very-long-document-name-without-spaces.md)\n\n| View | Mode |\n| --- | --- |\n| Description | Preview |\n| Local draft | Edit with pencil |\n\n> Preview first, then edit with the pencil.\n\n```go\nfmt.Println(\"a long code line stays inside a narrow preview without hiding the edit button\")\n```"
+				pr.descriptionText = newPullRequestMarkdown(pr.detail.Body)
+				pr.comments = []githubapi.Comment{{Author: githubapi.User{Login: "reviewer"}, Body: "The **new workspace** is ready for review. See `workspace.go`."}}
+				pr.commentTexts = []*pullRequestMarkdown{newPullRequestMarkdown(pr.comments[0].Body)}
 				a.pullRequests.items = []githubapi.PullRequest{*pr.detail, {Number: 8, Title: "Keep background reads cancellable", Author: githubapi.User{Login: "contributor"}, IsDraft: true}}
 				capture := func(scene, key string) {
 					t.Helper()
 					a.invalidator.Invalidate()
 					h.settleChain()
-					if !h.shows(i18n.Shared(a.language(), key)) {
+					if !h.shows(i18n.Shared(a.language(), key)) && !h.showsControl(i18n.Shared(a.language(), key)) {
 						t.Fatalf("%s did not paint its expected localized content", scene)
 					}
 					if err := session.Screenshot(filepath.Join(out, "github-"+scene+"-"+theme+"-"+language+".png")); err != nil {
@@ -69,15 +69,31 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				}
 				pr.tab = pullRequestOverview
 				capture("overview", "desktop.github.tab.overview")
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.markdown.edit"))
+				typePullRequestMarkdown(t, h, i18n.Shared(a.language(), "desktop.github.reply"), "### Local review\n\nKeep **this draft** and `code`.")
+				capture("reply-edit", "desktop.github.markdown.preview")
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.markdown.preview"))
+				capture("reply-preview", "desktop.github.markdown.edit")
 				a.confirmPullRequestMerge(pr)
 				capture("merge-confirm", "desktop.github.merge.confirm")
 				pr.mergeConfirm = nil
 				pr.tab = pullRequestFiles
-				patch := "@@ -1,2 +1,2 @@\n-package old\n+package workspace"
-				pr.files = []githubapi.PullRequestFile{{Path: "src/workspace.go", Additions: 1, Deletions: 1, Patch: &patch}}
-				pr.fileTexts, pr.filesLoaded = []pullRequestText{newPullRequestText(patch)}, true
+				patch := "@@ -40,4 +40,4 @@\n package workspace\n \n-func Value() int { return 1 }\n+func Value() int { return 2 }\n // A remote snapshot, independent of local files."
+				pr.files = []githubapi.PullRequestFile{{Path: "src/workspace.go", Status: "modified", Additions: 1, Deletions: 1, Patch: &patch}}
+				pr.filesLoaded = true
 				capture("files", "desktop.github.tab.files")
+				a.project.diffs.split = true
+				h.clickNamed("src/workspace.go")
+				h.await("remote diff and syntax grammar", func() bool {
+					return len(a.project.diffs.list) == 1 && a.project.diffs.list[0].after != nil && a.project.diffs.list[0].grammar != nil
+				})
+				capture("diff-split", "git.diff.split")
+				h.clickNamed(i18n.Shared(a.language(), "git.diff.unified"))
+				capture("diff-unified", "git.diff.unified")
+				a.closeDiffTab(a.project, a.project.diffs.list[0].id)
 				pr.tab = pullRequestChecks
+				pr.threads[0].Body = "### Review note\n\nPlease keep **this behavior**.\n\n```go\nreturn draft\n```"
+				pr.reviewRows = pullRequestReviewRows(pr.threads)
 				capture("checks-reviews", "desktop.github.reviewThreads")
 				pr.tab = pullRequestOverview
 				secondDetail := fixtureMergeablePullRequest(8)
@@ -85,7 +101,7 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				secondDetail.Body = "Each pull request keeps its own comments, files and check status."
 				secondDetail.IsDraft = true
 				second := &pullRequestTab{open: true, root: pr.root, repo: pr.repo, selected: 8, tab: pullRequestOverview,
-					detail: &secondDetail, descriptionText: newPullRequestText(secondDetail.Body), mergeMethod: "squash", checksLoaded: true}
+					detail: &secondDetail, descriptionText: newPullRequestMarkdown(secondDetail.Body), mergeMethod: "squash", checksLoaded: true}
 				installFixturePullRequestTab(h, second)
 				capture("multiple-tabs", "desktop.github.tab.overview")
 				// Native tab labels can be ellipsized, while their accessible titles
@@ -99,6 +115,20 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				a.prCreate.title.SetText("Separate the GitHub workspace")
 				a.prCreate.body.SetText("## Changes\n\n- Add a standalone tool window\n- Keep merge confirmation explicit")
 				capture("create", "desktop.github.createPullRequest")
+				// The create and local reply buttons have the same accessible name;
+				// choose the create form's button in the sidebar.
+				for _, hit := range h.driver.Snapshot().Hits {
+					if hit.Label == i18n.Shared(a.language(), "desktop.github.markdown.edit") && !hit.IsLabel && hit.Bounds.X < a.layout.left {
+						h.click(center(hit.Bounds))
+						break
+					}
+				}
+				capture("create-edit", "desktop.github.markdown.preview")
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.markdown.preview"))
+				capture("create-preview", "desktop.github.createPullRequest")
+				a.prCreate.generating = true
+				a.finishPullRequestDraft(a.prCreate.gen, "Generated pull request", "## AI description\n\n- Render the **generated result**\n\n> Review before creating.", nil)(a)
+				capture("create-ai", "desktop.github.createPullRequest")
 				// Keep the form's actions reachable in a shorter dock viewport too.
 				a.layout.left = 260
 				capture("create-short", "desktop.github.createPullRequest")

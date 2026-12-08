@@ -190,6 +190,7 @@ func (a *App) endPaint() {
 	a.endAgentHistoryFrame()
 	a.endAgentRecordFrame()
 	a.endAgentChatFrame()
+	a.endGitHubMarkdownFrame()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it
