@@ -456,6 +456,9 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 			}
 		}
 		t.bindFileMenuDocument(p, change.Path)
+		if t.fileMenuDocument.id != 0 {
+			t.aliasDocument = fileMenuDocumentRef{}
+		}
 	}
 	t.show(change)
 	if previousPath != "" && previousPath != t.documentPath(p) {
@@ -600,7 +603,10 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 	session, trusted := p.gitSession()
 	owner := core.SnapshotRemoteWorkspace(p.ctx)
 	resolver, hasResolver := a.kernel.(diffAliasResolver)
-	hadAlias := t.boundAliasDocument(p) != nil
+	var prevAlias fileMenuDocumentRef
+	if t.boundAliasDocument(p) != nil {
+		prevAlias = t.aliasDocument
+	}
 	var aliasCandidates []diffAliasCandidate
 	if trusted && hasResolver && t.boundFileMenuDocument(p) == nil && logRemoteSession(owner) == session &&
 		(t.fileMenu == nil || t.fileMenu.current(p, t.root)) {
@@ -670,7 +676,7 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 			}
 			if foundAlias {
 				a.applyDiffAliasDocument(p, t, matchedAlias, session)
-			} else if checkedAlias && hadAlias {
+			} else if checkedAlias && prevAlias.id != 0 && t.aliasDocument == prevAlias {
 				t.aliasDocument = fileMenuDocumentRef{}
 			}
 			a.readDiff(t, file, plan)
@@ -1209,6 +1215,9 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 	if t.fileMenu != nil || t.fileMenuDocument.id != 0 || t.aliasDocument.id != 0 {
 		previousPath = t.documentPath(p)
 		t.bindFileMenuDocument(p, change.Path)
+		if t.fileMenuDocument.id != 0 {
+			t.aliasDocument = fileMenuDocumentRef{}
+		}
 	}
 	t.show(change)
 	if previousPath != "" {

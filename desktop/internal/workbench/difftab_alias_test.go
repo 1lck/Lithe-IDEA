@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/gfx"
@@ -262,10 +264,6 @@ func TestDiffTabAliasNonFileMenuAndNestedRepository(t *testing.T) {
 }
 
 func TestDiffTabAliasSafetyBoundaries(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("requires permission to create a directory symlink")
-	}
-
 	t.Run("hard-link-stays-separate", func(t *testing.T) {
 		root := fileMenuDiffTestRoot(t)
 		fileMenuDiffRepository(t, root, "src/B.txt", "other/keep.txt")
@@ -296,6 +294,9 @@ func TestDiffTabAliasSafetyBoundaries(t *testing.T) {
 	})
 
 	t.Run("retargeted-symlink-detaches", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("requires permission to create a directory symlink")
+		}
 		root := fileMenuDiffTestRoot(t)
 		fileMenuDiffRepository(t, root, "src/B.txt", "other/B.txt")
 		aliasDir := filepath.Join(root, "alias")
@@ -341,6 +342,9 @@ func TestDiffTabAliasSafetyBoundaries(t *testing.T) {
 	})
 
 	t.Run("rename-detaches-alias-editor", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("requires permission to create a directory symlink")
+		}
 		root := fileMenuDiffTestRoot(t)
 		const relPath = "src/B.txt"
 		const newName = "renamed.txt"
@@ -450,4 +454,104 @@ func TestDiffTabAliasSafetyBoundaries(t *testing.T) {
 			t.Fatalf("replacement session rejected its own alias binding %v", got)
 		}
 	})
+
+	t.Run("concurrent-reconnect-keeps-matching-alias", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("requires permission to create a directory symlink")
+		}
+		root := fileMenuDiffTestRoot(t)
+		const relPath = "src/B.txt"
+		fileMenuDiffRepository(t, root, relPath, "other/B.txt")
+		fileMenuDiffLink(t, "src", filepath.Join(root, "alias"))
+
+		aliasPath := filepath.Join(root, "alias", "B.txt")
+		otherPath := filepath.Join(root, "other", "B.txt")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		kernel := &gatedAliasReconnectKernel{
+			gitKernel:    gitKernel{Client: core.NewClient()},
+			aliasPath:    aliasPath,
+			otherPath:    otherPath,
+			aliasStarted: make(chan struct{}),
+			releaseAlias: make(chan struct{}),
+			otherDone:    make(chan struct{}),
+			stop:         ctx.Done(),
+		}
+		defer kernel.unblock()
+
+		h := newHarness(t, kernel)
+		p := h.openTree(t, root)
+		h.settleUntil("src/B.txt change in status", func() bool {
+			_, ok := p.git.changeAt(relPath)
+			return ok
+		})
+
+		h.app.openChange(p, changeNamed(t, p, relPath), surfaceButton)
+		d := fileMenuDiffReady(h, p, relPath)
+
+		aliasDoc := h.openTreeFileTab(p, aliasPath)
+		select {
+		case <-kernel.aliasStarted:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for alias reconnect lookup")
+		}
+
+		h.openTreeFileTab(p, otherPath)
+		select {
+		case <-kernel.otherDone:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for non-alias reconnect lookup")
+		}
+		h.driver.Pump()
+		kernel.unblock()
+
+		h.settleUntil("Diff bound to matching alias after non-alias finished", func() bool {
+			return d.boundAliasDocument(p) == aliasDoc
+		})
+		h.app.selectDiff(p, d.id)
+		h.redraw()
+		h.await("Diff Open File button after concurrent reconnect", func() bool {
+			_, shown := h.findPageHit(h.shared("git.openFile"))
+			return shown
+		})
+		h.clickShared("git.openFile")
+		h.settleUntil("returned to matching alias document", func() bool {
+			return p.selectedDocument(p.docs.group) == aliasDoc
+		})
+	})
+}
+
+type gatedAliasReconnectKernel struct {
+	gitKernel
+	aliasPath    string
+	otherPath    string
+	aliasStarted chan struct{}
+	releaseAlias chan struct{}
+	otherDone    chan struct{}
+	stop         <-chan struct{}
+	signalAlias  sync.Once
+	unblockOnce  sync.Once
+	signalOther  sync.Once
+}
+
+func (k *gatedAliasReconnectKernel) unblock() {
+	k.unblockOnce.Do(func() { close(k.releaseAlias) })
+}
+
+func (k *gatedAliasReconnectKernel) ResolveGitFileContext(ctx context.Context, root, path string) (*core.GitFileContext, error) {
+	if path == k.aliasPath {
+		k.signalAlias.Do(func() { close(k.aliasStarted) })
+		select {
+		case <-k.releaseAlias:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-k.stop:
+			return nil, context.Canceled
+		}
+	}
+	res, err := k.gitKernel.ResolveGitFileContext(ctx, root, path)
+	if path == k.otherPath {
+		k.signalOther.Do(func() { close(k.otherDone) })
+	}
+	return res, err
 }

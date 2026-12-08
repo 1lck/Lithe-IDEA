@@ -114,7 +114,6 @@ func (a *App) reconnectFileMenuDiffs(p *project, doc *document) {
 		if fallback := p.docs.byPath(defaultPath); fallback != nil && (!fallback.tabless || fallback.dirty()) {
 			continue
 		}
-		t.aliasReconnectGen++
 		reconnectGen := t.aliasReconnectGen
 		changePath, root, workspaceRoot, remote := t.change.Path, t.root, p.root, p.remote != nil
 		gitPath := filepath.Join(root, filepath.FromSlash(changePath))
@@ -128,6 +127,9 @@ func (a *App) reconnectFileMenuDiffs(p *project, doc *document) {
 					return
 				}
 				if tab.fileMenu != nil && !tab.fileMenu.current(p, tab.root) {
+					return
+				}
+				if tab.boundFileMenuDocument(p) != nil || tab.boundAliasDocument(p) != nil {
 					return
 				}
 				if a.applyDiffAliasDocument(p, tab, matched, session) && diffWritable(tab) {
