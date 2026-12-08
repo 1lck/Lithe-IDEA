@@ -16,6 +16,8 @@
       "desktop/internal/workbench/semantic_tokens_test.go",
       "desktop/internal/workbench/semantic_provider_tokens_visual_test.go",
       "desktop/internal/pluginservice/hostproviders.go",
+      "desktop/internal/pluginservice/fileuri.go",
+      "desktop/internal/pluginservice/hostproviders_definition_test.go",
       "desktop/internal/pluginservice/hostcodelens.go",
       "desktop/internal/pluginservice/hostdocumentlinks.go",
       "desktop/internal/pluginservice/hostproviders_routes_test.go",
@@ -43,6 +45,8 @@
       "desktop/internal/workbench/semantic_tokens_test.go",
       "desktop/internal/workbench/semantic_provider_tokens_visual_test.go",
       "desktop/internal/pluginservice/hostproviders.go",
+      "desktop/internal/pluginservice/fileuri.go",
+      "desktop/internal/pluginservice/hostproviders_definition_test.go",
       "desktop/internal/pluginservice/hostcodelens.go",
       "desktop/internal/pluginservice/hostdocumentlinks.go",
       "desktop/internal/pluginservice/hostproviders_routes_test.go",
@@ -58,8 +62,8 @@
     ]
   },
   "owner": "Extensions",
-  "verification": "用合成插件检查无服务器文档的悬浮、首次和编辑后的着色，以及无法从缩进推导的折叠范围。用提供相应能力的服务器做对照，检查请求来源、公开文档 ID、版本和视图结果。用默认构建固定的 Core 修订验证 colorDecorations 能力声明，并用测试内联的 dev.lithe.test.* 合成提供者执行注册、版本化请求、多个来源重叠合并、撤回与后端重新注册。检查前景色叠加时保留 LSP 字体样式、选区和诊断，以及明暗主题切换直接使用对应色表。验证编辑、撤销、重做时颜色跟随文字平移、按键不重复查询提供者，关闭文档或停用提供者后旧结果不会复活。运行 TestVisualColorDecorations 生成并检查中英文、明暗主题 PNG，再运行相同规模的编辑器性能前后对比。运行 TestRegisteredProvidersCanReadCallbackDocument，验证语义着色、悬浮、补全、独立跳转及与 LSP 合并跳转的回调 ID 能读取同版本的未保存文档快照。运行 TestProviderSemanticHighlight 和 TestVisualProviderSemanticHighlightDisabledDuringEdit。验证已同步且语言服务器无语义标记的文档关闭语义着色后编辑不再发起语义着色回调，旧回复不会恢复颜色，重新开启可应用新结果。用 Viva 无头截图核对明暗两套主题的实际文字颜色。运行 TestSemanticTokensDiscardPreparedResultWhenServerExits 和 TestVisualSemanticTokensAfterServerExit。验证语言服务器退出后同版本的排队绘制无法恢复颜色，同一插件 ID 重启并同步后的服务器可重新着色。目标平台原生安装和完整插件验收另行执行，未完成时保持 pending。",
-  "notes": "Viva 已路由 definition、hover、completion、codeLens、foldingRange、semanticTokens、documentLink 和独立 colorDecorations。语言服务器发现结束后，没有服务器的文档向匹配的插件询问悬浮和语义着色。折叠优先使用服务器，其次是插件，缺少提供者或请求失败时使用缩进。已路由的语言功能回调发送可供 documents/getSnapshot 使用的公开文档 ID；回调版本对应编辑器缓冲区。语言功能保持 LSP 优先，颜色层独立组合。默认构建固定到包含 Core #188 的修订，由 Core 管理颜色图例、范围、数量、重叠和期限规则。宿主在后台准备原生坐标，按文档版本、请求代数及注册所有权应用。编辑、撤销和重做会平移已有颜色，停顿后再请求；撤回、改名与磁盘重新加载立即清空。颜色读取与绘制经局部零分配回归验证。工作区后端初始化后补发最新上下文修订，注册和撤回刷新已打开的文档。Windows 离屏检查和各平台原生验收分别记录。",
+  "verification": "用合成插件检查无服务器文档的悬浮、首次和编辑后的着色，以及无法从缩进推导的折叠范围。用提供相应能力的服务器做对照，检查请求来源、公开文档 ID、版本和视图结果。用默认构建固定的 Core 修订验证 colorDecorations 能力声明，并用测试内联的 dev.lithe.test.* 合成提供者执行注册、版本化请求、多个来源重叠合并、撤回与后端重新注册。检查前景色叠加时保留 LSP 字体样式、选区和诊断，以及明暗主题切换直接使用对应色表。验证编辑、撤销、重做时颜色跟随文字平移、按键不重复查询提供者，关闭文档或停用提供者后旧结果不会复活。运行 TestVisualColorDecorations 生成并检查中英文、明暗主题 PNG，再运行相同规模的编辑器性能前后对比。运行 TestRegisteredProvidersCanReadCallbackDocument，验证语义着色、悬浮、补全、独立跳转及与 LSP 合并跳转的回调 ID 能读取同版本的未保存文档快照。运行 TestProviderSemanticHighlight 和 TestVisualProviderSemanticHighlightDisabledDuringEdit。验证已同步且语言服务器无语义标记的文档关闭语义着色后编辑不再发起语义着色回调，旧回复不会恢复颜色，重新开启可应用新结果。用 Viva 无头截图核对明暗两套主题的实际文字颜色。运行 TestSemanticTokensDiscardPreparedResultWhenServerExits 和 TestVisualSemanticTokensAfterServerExit。验证语言服务器退出后同版本的排队绘制无法恢复颜色，同一插件 ID 重启并同步后的服务器可重新着色。运行 TestPluginDefinitionsNormalizesFileURIs、TestFileURILocalPathWindowsAndPOSIX（pluginservice）与 TestStandaloneDefinitionProviderOpensLocalFileTarget（workbench，仅使用合成 dev.lithe.test.* 提供者），验证插件 definition provider 返回的 file:// URI（含 Windows 盘符、localhost、UNC、百分号编码及 POSIX 非本地 authority 过滤）经统一辅助 FileURILocalPath 解析为本地路径并在编辑器定位打开。目标平台原生安装和完整插件验收另行执行，未完成时保持 pending。",
+  "notes": "Viva 已路由 definition、hover、completion、codeLens、foldingRange、semanticTokens、documentLink 和独立 colorDecorations。语言服务器发现结束后，没有服务器的文档向匹配的插件询问悬浮和语义着色。折叠优先使用服务器，其次是插件，缺少提供者或请求失败时使用缩进。已路由的语言功能回调发送可供 documents/getSnapshot 使用的公开文档 ID；回调版本对应编辑器缓冲区。语言功能保持 LSP 优先，颜色层独立组合。默认构建固定到包含 Core #188 的修订，由 Core 管理颜色图例、范围、数量、重叠和期限规则。宿主在后台准备原生坐标，按文档版本、请求代数及注册所有权应用。编辑、撤销和重做会平移已有颜色，停顿后再请求；撤回、改名与磁盘重新加载立即清空。颜色读取与绘制经局部零分配回归验证。工作区后端初始化后补发最新上下文修订，注册和撤回刷新已打开的文档。definition provider、editor actions、documentLink 与 Everywhere 符号跳转共用 pluginservice.FileURILocalPath 解析 file:// URI（#2811）。Windows 离屏检查和各平台原生验收分别记录。",
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

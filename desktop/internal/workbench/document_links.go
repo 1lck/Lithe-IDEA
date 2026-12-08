@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"net/url"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -260,19 +259,7 @@ func fileURIPath(target *url.URL) string {
 }
 
 func fileURILocalPath(target *url.URL, goos string) string {
-	if target == nil {
-		return ""
-	}
-	path := target.Path
-	if goos == "windows" {
-		if target.Host != "" && !strings.EqualFold(target.Host, "localhost") {
-			path = "//" + target.Host + path
-		} else if len(path) >= 3 && path[0] == '/' && path[2] == ':' {
-			path = path[1:]
-		}
-		return strings.ReplaceAll(path, "/", `\`)
-	}
-	return filepath.FromSlash(path)
+	return pluginservice.FileURILocalPath(target, goos)
 }
 
 // Links from the language server. A server that declares documentLinks is asked for them when the
