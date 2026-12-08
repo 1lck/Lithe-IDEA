@@ -2,20 +2,19 @@
   "id": "github-pull-request-merge",
   "area": "协作",
   "group": "GitHub",
-  "capability": "确认后以 merge、squash 或 rebase 合并 Pull Request",
+  "capability": "确认后以合并提交、压缩或变基方式合并拉取请求",
   "owner": "GitHub",
-  "verification": "在允许不同合并方式的测试仓库中选择可合并 PR，逐一验证三种方式的确认、忙碌时重复提交保护、拒绝与网络错误，以及成功后列表和详情刷新；关闭、草稿、冲突、未知 mergeability 的 PR 禁用合并。macOS 自动化通过实际固定 Core 请求规划及替身 HTTP、工作台并发顺序测试；真实 GitHub 合并与 Windows 原生验证仍待完成。",
-  "notes": "每个 PR 编辑器页签底部固定状态面板，展示合并条件与检查汇总；打开的 PR 提供合并方式、ⓘ 与内联二次确认，窄分屏换行。确认仍绑定标签、详情版本及方式，合并请求及并发保护沿用既有实现，固定 Core 仍仅发送 merge_method。真实账号和原生平台验证保持 pending。",
+  "verification": "打开满足合并条件的拉取请求，依次选择三种合并方式并检查二次确认；取消不发送合并。详情刷新、切换方式或切换标签后旧确认失效；请求期间禁止重复提交。",
+  "notes": "是否允许合并由服务端权限、检查和合并条件决定；合并请求仅指定所选方式。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
+      "desktop/internal/workbench/github_tabs.go",
       "desktop/internal/workbench/github_prs_test.go",
-      "desktop/internal/githubapi/types.go",
-      "desktop/internal/githubapi/pull_requests_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/githubapi/pull_requests_test.go"
     ]
   },
   "windows": {
@@ -24,10 +23,20 @@
     "evidence": [
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
+      "desktop/internal/workbench/github_tabs.go",
       "desktop/internal/workbench/github_prs_test.go",
-      "desktop/internal/githubapi/types.go",
-      "desktop/internal/githubapi/pull_requests_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/githubapi/pull_requests_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/github_prs.go",
+      "desktop/internal/workbench/github_prs_view.go",
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_prs_test.go",
+      "desktop/internal/githubapi/pull_requests_test.go"
     ]
   }
 }

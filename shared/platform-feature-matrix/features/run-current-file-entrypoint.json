@@ -2,10 +2,10 @@
   "id": "run-current-file-entrypoint",
   "area": "运行与调试",
   "group": "运行配置",
-  "capability": "标题栏选择“当前文件”后可运行或调试当前源码。构建提供者找到支持所选操作的入口时，保存并选中运行配置，同一入口复用已保存的配置。声明公共调试类型的入口可用已安装的调试适配器启动。没有匹配的入口时，继续提供编辑器行号栏的 Run 或 Debug 动作。调试查找失败时，也会尝试当前文件的 Debug 动作。",
+  "capability": "标题栏选择当前文件后，按提供者声明的入口或编辑器动作运行与调试源码。",
   "owner": "Run",
-  "notes": "Viva 共享实现。构建入口由提供者回答，Core 规划请求并校验答案。运行和调试读取同一个配置的参数、环境变量和工作目录。编辑器动作按源码位置选择。",
-  "verification": "用合成构建提供者验证当前文件运行时保存并复用配置。用声明公共调试类型的入口验证首次点击调试会保存配置、携带入口类名并连接对应适配器。用编辑器动作提供者验证没有适用构建入口和调试查找失败时的回退。修改缓冲区里的入口后点击调试，确认构建提供者读取保存后的文件。",
+  "verification": "用合成提供者声明当前文件的运行及调试入口，检查首次生成保存配置、再次复用与跨插件调试适配器匹配；移除入口后检查回退到合成编辑器动作，无可用动作时给出原因。",
+  "notes": "优先使用构建提供者入口，其次使用当前文件的编辑器动作；宿主不自行识别具体语言的入口。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,9 +13,9 @@
       "desktop/internal/workbench/title_run_entrypoints.go",
       "desktop/internal/core/build_entrypoints.go",
       "desktop/internal/pluginservice/builds.go",
-      "desktop/internal/workbench/title_run_entrypoints_test.go",
       "desktop/internal/workbench/editor_actions.go",
-      "desktop/internal/workbench/build_connection_debug_test.go"
+      "desktop/internal/workbench/title_run_entrypoints_test.go",
+      "desktop/internal/workbench/build_connection_debug.go"
     ]
   },
   "windows": {
@@ -25,9 +25,21 @@
       "desktop/internal/workbench/title_run_entrypoints.go",
       "desktop/internal/core/build_entrypoints.go",
       "desktop/internal/pluginservice/builds.go",
-      "desktop/internal/workbench/title_run_entrypoints_test.go",
       "desktop/internal/workbench/editor_actions.go",
-      "desktop/internal/workbench/build_connection_debug_test.go"
+      "desktop/internal/workbench/title_run_entrypoints_test.go",
+      "desktop/internal/workbench/build_connection_debug.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/title_run_entrypoints.go",
+      "desktop/internal/core/build_entrypoints.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/workbench/editor_actions.go",
+      "desktop/internal/workbench/title_run_entrypoints_test.go",
+      "desktop/internal/workbench/build_connection_debug.go"
     ]
   }
 }

@@ -2,10 +2,10 @@
   "id": "editor-in-file-find-replace",
   "area": "编辑器",
   "group": "文档编辑",
-  "capability": "文件内查找替换，支持展开/收起替换、当前项和全部替换、正则、选区；超大文件逐个查找替换，仅禁用全部替换",
+  "capability": "在文件内查找替换，支持正则、选区范围与逐项导航",
   "owner": "Editor / Core",
-  "notes": "Viva 共享实现；匹配、顺序和恢复决策在外部 Rust Core。macOS 无头流程与截图已覆盖；macOS 原生窗口和 Windows 原生验收未执行。 #2317：文件内查找替换 4 条英文提示改为数量中性写法，保留“N matches”复数避免 1 时错配；中文不变，原生端待验收。 #2640：查找栏已打开时再次选中新文本触发查找会更新单行查询（不超过 4096 字节）并选中/聚焦查询框，同时保持当前匹配高亮不被 Cmd+R 覆盖；替换输入框、编辑器正文及空闲 Vim Normal 模式下按 Esc 关闭查找栏并恢复编辑器焦点，Vim 插入/可视/搜索及多光标模式先退出各自状态。 #2801：查找栏左侧增加替换展开/收起按钮，保留查询、替换值与选区。大文档通过 Core 分块接口逐个导航和替换，Core 在读源前拒绝全部替换；单次编辑在工作线程准备 rope、UTF-16 和折行布局，保留增量高亮与撤销。",
-  "verification": "查找 Unicode/emoji、正则捕获组、零宽匹配、选区与批量替换；编辑后旧结果不能修改新版本，关闭后释放定时器。 自动化：editor_essentials_test.go 与 editor_essentials_visual_test.go。 #2317：desktop.findInFile.matchCount/matches/noMatches/replaceAllConfirm 改为数量中性英文，由 desktop/internal/i18n、workbench 全量测试及 TestVisualEditorEssentials 无头截图验证，原生端待验收。 #2640：TestEditorFindReopenUpdatesQueryFromSelection、TestEditorFindEscapeClosesFromEditorAndReplacement 与 TestVimEscapeLeavesIdleNormalModeUnhandled（macOS 无头 + -race + 稳定性计时通过）；原生窗口与 Windows 未执行，verificationStatus 保持 pending。 #2801：TestEditorFindToggleKeepsQueryScopeAndReplacement、TestLargeDocumentFindReplacesOneAndDisablesOnlyReplaceAll、TestPreparedSingleEdit*、TestEditorFindChunksMatchesSharedContract 和 TestVisualEditorReplaceToggle；中英/明暗截图覆盖收起、展开、大文件。Windows VM 未安装，原生验收保持 pending。",
+  "verification": "检查大小写、整词、正则和选区查找，展开或收起替换，执行替换当前项、全部替换和撤销；再次用选中文本发起查找应更新查询，退出键关闭并恢复焦点；大型文档仅允许逐项替换。",
+  "notes": "大型文档使用分块查找，不统计全文匹配总数，禁用全部替换。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -24,6 +24,23 @@
     ]
   },
   "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/editor_find.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/editorview/vim.go",
+      "desktop/internal/editorview/prepared_edit.go",
+      "desktop/internal/workbench/editor_essentials_test.go",
+      "desktop/internal/workbench/editor_essentials_visual_test.go",
+      "desktop/internal/editorview/view_test.go",
+      "desktop/internal/core/editor_find_stream.go",
+      "desktop/internal/core/editor_find_stream_test.go",
+      "desktop/internal/workbench/large_documents_test.go",
+      "desktop/internal/editorview/prepared_edit_test.go"
+    ]
+  },
+  "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [

@@ -2,52 +2,44 @@
   "id": "history-operation-snapshots",
   "area": "工作台",
   "group": "本地历史",
-  "capability": "操作前快照、磁盘修改前文本、单文件与目录/项目级本地历史窗口（含误删文件恢复与来源标注）",
+  "capability": "危险文件操作前批量留存本地历史，按目录或项目查看变更及恢复误删文件",
+  "owner": "Local History",
+  "verification": "修改本地项目文件后执行项目树删除或版本切换；在目录或项目根右键打开本地历史，检查操作分组、来源和删除筛选，选择已删文件恢复并核对内容。",
+  "notes": "仅本地项目提供；单文件模式和远程工作区不记录。未打开文件的外部磁盘修改没有完整历史监听。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/history.go",
       "desktop/internal/workbench/local_history_snapshot.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
-      "desktop/internal/workbench/local_history_test.go",
-      "desktop/internal/workbench/local_history_snapshot_test.go",
-      "desktop/internal/workbench/local_history_directory_test.go",
       "desktop/internal/workbench/document_observation.go",
       "desktop/internal/workbench/filetree_menu.go",
-      "desktop/internal/workbench/gitpull.go",
-      "desktop/internal/workbench/gitlog_ref_menu.go",
-      "desktop/internal/workbench/local_history_visual_test.go",
-      "docs/assets/local-history-2631",
-      "desktop/internal/workbench/local_history_actor_test.go",
-      "desktop/internal/workbench/local_history_host_write_test.go",
-      "desktop/internal/i18n/history_messages.go",
-      "desktop/internal/i18n/count_language_test.go"
+      "desktop/internal/workbench/local_history_directory_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/history.go",
       "desktop/internal/workbench/local_history_snapshot.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
-      "desktop/internal/workbench/local_history_test.go",
-      "desktop/internal/workbench/local_history_snapshot_test.go",
-      "desktop/internal/workbench/local_history_directory_test.go",
       "desktop/internal/workbench/document_observation.go",
       "desktop/internal/workbench/filetree_menu.go",
-      "desktop/internal/workbench/gitpull.go",
-      "desktop/internal/workbench/gitlog_ref_menu.go",
-      "desktop/internal/workbench/local_history_actor_test.go",
-      "desktop/internal/workbench/local_history_host_write_test.go",
-      "desktop/internal/i18n/history_messages.go",
-      "desktop/internal/i18n/count_language_test.go"
+      "desktop/internal/workbench/local_history_directory_test.go"
     ]
   },
-  "owner": "Local History",
-  "verification": "Viva：desktop-go.sh test ./internal/workbench/ -run 'LocalHistory|DeletingFromTheTree|ReloadFromDisk|RollbackKeeps|DirectGitPullFetchesBeforeSnapshot' 用真实 Core 覆盖：单文件本地历史窗口默认选中最新快照并并排对比；目录与项目根本地历史接入 Core history.directoryEvents，按操作分组展示受影响文件、标出已删除文件、支持“全部/仅已删除”筛选并在恢复已删除文件时重建父目录写回磁盘后刷新列表；直接从拉取对话框或日志分支菜单拉取远端分支前先 fetch 再拍 beforeVcsUpdate 快照，确保远端新提交覆盖或删除的文件均保留历史。截图：-tags 'vivahead lithevisual' -run 'TestVisualLocalHistory|TestVisualDirectoryLocalHistory'（浅色/深色 × 中/英）。#2783：目录本地历史变更事件的文件数英文按单复数区分（1 file / N files），中文均为“N 个文件”；desktop-go.sh test ./internal/i18n -run 'TestSingularBranchedCatalogHelpersKeepSingularForOne|TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches' 覆盖。原生窗口与 Windows 实机验收待做。",
-  "notes": "#2631：Git 更新（更新项目、拉取对话框、日志分支菜单拉取，拉取前均先 fetch 刷新远端引用）、签出（分支、修订、共同分支）、硬重置、回滚和项目树删除前，宿主调用 Core history.snapshotBatch 为受影响文件建一批快照（同一操作一个 operationId，内容自上次快照未变的文件不重复保存）。编辑器因磁盘修改重新载入时，先记被替换的文本再记新文本。单文件与目录/项目根“显示本地历史”均在项目树右键菜单提供：目录模式接入 Core history.directoryEvents，三栏展示变更事件、受影响文件（含已删除标记）和并排 Diff，支持筛选已删除文件及按文件恢复（已删除文件自动重建父目录并写回磁盘）。每条快照注明由谁造成：你、自动保存、插件、外部程序、Lithe。远程工作区不提供。未做：未打开文件的磁盘外部修改监听（#2631 第 4 项）。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/local_history_snapshot.go",
+      "desktop/internal/workbench/local_history.go",
+      "desktop/internal/workbench/local_history_view.go",
+      "desktop/internal/workbench/document_observation.go",
+      "desktop/internal/workbench/filetree_menu.go",
+      "desktop/internal/workbench/local_history_directory_test.go"
+    ]
+  }
 }
