@@ -242,7 +242,7 @@ func TestVisualStandaloneFromWelcomeSystemDocument(t *testing.T) {
 					s := h.app.sessions
 					return s.active != h.app && s.active.project != nil && s.active.project.docs.byPath(path) != nil
 				})
-				h.settle()
+				h.settleTabs()
 				if got := h.app.sessions.stripHeight(); got != 0 {
 					t.Fatalf("stripHeight() = %v, want 0", got)
 				}
