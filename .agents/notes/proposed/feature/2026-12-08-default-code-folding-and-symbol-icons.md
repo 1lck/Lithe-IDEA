@@ -58,22 +58,21 @@
 - `rust/crates/editor/src/preferences.rs`：在存储偏好和解析后的偏好里各增加 `foldImportsByDefault`（默认 `true`）、`foldMethodsByDefault`、`foldNestedTypesByDefault`、`foldTypesInFunctionsByDefault`（这三项默认 `false`），由 `editor.preferences.resolve` 给出实际生效值。`rust/fixtures/editor/ide-essentials-v1.json` 同步更新。
 - 新增纯计算命令 `editor.folding.defaultCollapsed`，实现放在 `rust/crates/editor/src/`，命令在 `rust/crates/core/src/protocol/command.rs` 注册。
   - 输入：折叠范围（带 `kind`）、文档符号树（可以为 `null`）、上面 4 个偏好、必须保持可见的行。
-  - 输出：要折叠的范围起始行，升序排列，没有重复。
+  - 输出：要折叠的范围，每项带起始行和结束行，按起始行升序排列。同一起始行只保留一项，取最长的。返回起止行而不只返回起始行，是因为同一行可能开始多个范围，而 Core 检查“必须可见的行”时依据的是具体某一个范围；视图按起止行折叠，结果才和检查一致。
   - 识别和对应规则只在这里实现一份。
 - 新增 fixture，例如 `rust/fixtures/editor/default-folding-v1.json`，至少覆盖：import 块；带 Javadoc 和注解的方法；参数分多行的方法签名；匿名类作为方法调用的参数；局部类；内部类里的方法；单行方法（没有可折叠范围）；符号为 `null`（只处理 import）；某个范围包含必须可见的行。
-- 给 `WorkspaceSearchMatch` 增加可选字段 `symbolKind`，用于全局搜索显示符号图标，见第二部分。省略这个字段时保持原来的行为。
 - 这些改动只涉及 Core 内部命令和应用契约，不改插件契约，不升任何版本，也不需要改四种语言的插件 SDK。合入后，把 `scripts/desktop/build-desktop-core.sh` 的 `PINNED_CORE_REVISION` 升到包含这次改动的 commit。
 
 **桌面端（本仓库，第二个 PR）**
 
-- `desktop/internal/core/`：新增调用 `editor.folding.defaultCollapsed` 的方法；同步 `EditorStoredPreferences`、`EditorPreferences` 的新字段，以及 `WorkspaceSearchMatch.SymbolKind`。
+- `desktop/internal/core/`：新增调用 `editor.folding.defaultCollapsed` 的方法；同步 `EditorStoredPreferences`、`EditorPreferences` 的新字段。
 - `desktop/internal/workbench/folding.go`：
   - `documentFolds` 增加默认折叠状态，取值为“待应用 / 已应用 / 已跳过”，并记录文档打开时的版本号（revision）。
   - 从语言服务器或插件拿到折叠范围后，把带 `kind` 的原始范围交给默认折叠流程。按缩进算出的范围没有 `kind`，不触发这个流程。原始范围只在流程进行中暂存，结束后释放，不常驻内存。
   - 以下情况直接标记为“已跳过”：虚拟文档、对比视图、文档版本号已经不等于打开时的版本号（用户已经编辑过）、4 项设置全部关闭。
   - 只有开启了方法、内部类或方法内的类，并且服务器支持文档符号时，才请求一次文档符号（`pluginSemanticDocumentSymbols`）。如果 Structure 窗口已经有同一文档、同一版本的符号，直接复用。只开 import 时不发这个请求。
   - Core 调用在后台执行，结果回到界面线程后，先检查文档仍是同一个、版本号没变、流程没被重置（generation 一致），再应用。
-- `desktop/internal/editorview/fold.go`：新增批量折叠方法，例如 `CollapseFolds(starts []int)`，一次折叠多个范围，只重算一次布局（`refold`）。折叠时保持当前第一行可见内容的位置不变，避免语言服务器结果来得晚时页面跳动。另外跳过会把任一光标藏起来的范围，作为视图的兜底，防止 Core 计算期间光标已经移动。
+- `desktop/internal/editorview/fold.go`：新增批量折叠方法，例如 `CollapseFolds(folds []FoldRange)`，按 Core 返回的起止行一次折叠多个范围，只重算一次布局（`refold`）。折叠时保持当前第一行可见内容的位置不变，避免语言服务器结果来得晚时页面跳动。另外跳过会把任一光标藏起来的范围，作为视图的兜底，防止 Core 计算期间光标已经移动。
 - 必须保持可见的行：发起 Core 调用时，所有光标（含多光标）和选区锚点所在的行。
 - 会话恢复重新打开的文件走同一流程，恢复后的光标行自然会被保护。本期不保存用户手动折叠的状态。
 - 失败处理：文档符号请求失败时，退回只处理 import；Core 命令失败时，标记为“已跳过”。两种情况都用 `backgroundFailed` 记录，事件为 `app.background.operation_failed`，`operation` 写 `editor_default_folding`。不弹提示，不影响手动折叠。
@@ -88,7 +87,7 @@
 - 从 JetBrains IntelliJ Community 仓库的 `platform/icons/src/expui/nodes/`（Apache 2.0 许可）选取类、接口、枚举、方法、函数、字段、属性、变量、常量、枚举成员、包或命名空间等节点图标，每种都要有亮色和暗色两版。文件放进 `desktop/internal/fileicons/svg/`，用 `scripts/desktop/generate-desktop-file-icons.sh` 重新生成，并在 `desktop/internal/fileicons/NOTICE` 写明来源路径和修订号。只加入这次确实会用到的图标。
 - `desktop/internal/fileicons/`：新增按 `SymbolKind` 取图标的函数。没有对应图标的种类（如 String、Number、Operator）返回“无”。
 - Structure 窗口（`outline_view.go` 的 `symbolBadge`）：有图标就画图标，没有就保留现在的彩色字母。
-- 全局搜索的“类型”和“符号”结果：`everywhereRankedMatches` 填写 `symbolKind`，`everywhereRow` 有这个字段时显示符号图标，没有时仍显示文件图标。
+- 全局搜索的“类型”和“符号”结果：这两类行只来自语言服务器的 `workspace/symbol`，由桌面端的 `everywhereRankedMatches` 拼成；Core 的全局搜索从不返回这两类结果。所以符号类型只在桌面端记录：给这类行记下 `SymbolKind`（只在宿主内使用，不加进 Core 的搜索结果契约），`everywhereRow` 有它时显示符号图标，没有时仍显示文件图标。
 - 已知限制：LSP 的 `SymbolKind` 里没有“注解”。jdtls 可能把注解类型报成 Interface，那样注解会显示成接口图标。宿主不能按 `@interface` 文本或 jdtls 的私有输出去区分。需要先在 Java 插件仓库实测，结果写进 PR 说明，并为“区分注解”单独开 Issue。
 - `fileicons.ForType`、`fileicons.ForSymbol` 从引入起就没有被包外调用过，已按 develop-lithe 第九节建单 [#2820](https://github.com/1lck/Lithe-IDEA/issues/2820)。第三个 PR 不顺手删除它们；新的按 `SymbolKind` 取图标的函数合入后，由 #2820 确认新函数覆盖了旧用途，再删除旧入口。
 
@@ -113,8 +112,8 @@
 - 内容：
   - 编辑器偏好增加 4 个默认折叠字段，import 默认开启。
   - 新命令 `editor.folding.defaultCollapsed`，识别规则和对应规则都在这里实现。
-  - `WorkspaceSearchMatch` 增加可选字段 `symbolKind`。
   - 配套的 fixture 和 `cargo test`。
+  - 全局搜索的符号类型不在这个 PR 里：Core 的全局搜索不产出“类型”“符号”结果，它们由桌面端拼成，见第二部分。
 - 为什么排第一：桌面端只能调用已经合进 Core `main` 的命令和字段。按共享契约规则，fixture 必须和命令在同一个 Core PR 里合入，桌面端再把 `PINNED_CORE_REVISION` 升到包含它的 commit。
 - 这个 PR 不改插件契约，不升任何版本，所以不需要改四种语言的 SDK，也不需要登记插件协议更新记录。PR 说明里写明这一点。
 
@@ -139,9 +138,9 @@
 - 内容：
   - 新增 IntelliJ 节点图标的 SVG，重新生成图标代码，并更新 `NOTICE`。
   - Structure 窗口改用图标显示符号类型。
-  - 全局搜索按 `symbolKind` 显示符号图标。
+  - 全局搜索的“类型”“符号”行在桌面端记下 `SymbolKind`，按它显示符号图标。
   - 更新功能矩阵的 `outline-symbols.json` 和 `search-global.json`。
-- 它和 ② 改的文件基本不重叠，Core PR 合入后技术上可以并行开发。但两个 PR 都要升级 `PINNED_CORE_REVISION`，排在 ② 之后可以避免冲突和重复运行完整 CI。
+- 它不需要新的 Core 改动，和 ② 改的文件也基本不重叠，技术上可以并行开发。排在 ② 之后，是为了不同时改动同一批工作台文件，也避免两个 PR 交替推送、重复运行完整 CI。
 - 在 PR 说明里写明 jdtls 下注解类型实际显示成什么图标，并为“区分注解”单独开 Issue。
 - 这个 PR 合入时，#2763 才算全部完成。所以要在这个 PR 里把本 Note 从 `proposed/` 移到 `implemented/`：把“提案”改写成“决策”，补上“后果”和“验证”两节，并运行 `./scripts/agent-notes/verify-agent-notes.sh`。
 
