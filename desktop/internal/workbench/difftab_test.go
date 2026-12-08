@@ -399,6 +399,81 @@ func TestDiffTabFindsIgnoresWhitespaceAndEditsTheWorkingCopy(t *testing.T) {
 	}
 }
 
+// Issue #2793 in the Diff tab: with a query in the find bar, typing in the editable working
+// copy's side used to search again and select the first match, so the caret jumped away and the
+// next keystroke overwrote the match. An edit refreshes the marks and the count only; Next then
+// lands on the first match after the caret, not on the first match of the side.
+func TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited(t *testing.T) {
+	dir := newTestRepository(t)
+	commitLongFile(t, dir, numberedLines(20), func(lines []string) []string {
+		lines[2], lines[10], lines[15] = "    line 3", "line eleven", "line sixteen eleven"
+		return lines
+	})
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	h.app.openFile(p, filepath.Join(dir, "long.txt"))
+	h.settle()
+	d := openDiffTab(t, h, p, "long.txt")
+	h.app.setDiffMode(p, d, true, false)
+	h.app.setDiffWhitespace(p, d, true)
+	h.await("the diff without whitespace", func() bool { return !d.loading })
+	h.settle()
+	if d.after == nil || d.after.view.ReadOnly() {
+		t.Fatal("the working copy's side is read only")
+	}
+	after := d.after.view
+
+	d.find.open = true
+	d.find.field.SetText("eleven")
+	h.app.refreshDiffFind(p, d)
+	h.await("the matches of eleven", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	match := d.find.matches[0]
+	// A new query still selects its match.
+	if start, end := after.Selection(); match.view != after || start != match.start || end != match.end {
+		t.Fatalf("query selection = %d..%d in %p, want %d..%d in %p", start, end, after, match.start, match.end, match.view)
+	}
+
+	h.click(center(h.hit(d.after.hit)))
+	h.settleChain()
+	if got := h.driver.Snapshot().Focused; got != d.after.hit {
+		t.Fatalf("focused control = %v, want the working copy's side %v", got, d.after.hit)
+	}
+	// The caret goes between the two matches, so the first match after it is the second one.
+	caret := strings.Index(after.TextSnapshot().String(), "line 12\n")
+	if caret < 0 {
+		t.Fatal("the side does not show line 12")
+	}
+	after.SetSelection(caret, caret)
+	if err := h.driver.Type("x"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	caret += len("x")
+	h.await("the matches after typing", func() bool {
+		return !d.find.pending && d.find.diffFindCurrent(d.find.field.Text(), d.diffFindViews())
+	})
+	if got := after.TextSnapshot().String(); !strings.Contains(got, "\nxline 12\n") {
+		t.Fatalf("the side did not get the typed text: %q", got)
+	}
+	if start, end := after.Selection(); start != caret || end != caret {
+		t.Fatalf("typing moved the side's selection to %d..%d, want caret %d", start, end, caret)
+	}
+	if len(d.find.matches) != 2 {
+		t.Fatalf("matches after typing = %d, want 2", len(d.find.matches))
+	}
+
+	h.app.stepDiffFind(d, 1)
+	match = d.find.matches[1]
+	if start, end := after.Selection(); start != match.start || end != match.end {
+		t.Fatalf("next after typing = %d..%d, want the match after the caret %d..%d", start, end, match.start, match.end)
+	}
+	h.app.stepDiffFind(d, -1)
+	match = d.find.matches[0]
+	if start, end := after.Selection(); start != match.start || end != match.end {
+		t.Fatalf("previous after next = %d..%d, want the first match %d..%d", start, end, match.start, match.end)
+	}
+}
+
 func TestDiffSettingsMenuUsesExistingWhitespaceAndCloseActions(t *testing.T) {
 	root := newTestRepository(t)
 	h := newHarness(t, gitKernel{core.NewClient()})
