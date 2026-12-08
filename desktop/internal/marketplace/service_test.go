@@ -53,7 +53,7 @@ func TestFetchCurrentOfficialEmptyIndex(t *testing.T) {
 	if OfficialIndexURL != "https://raw.githubusercontent.com/1lck/Lithe-IDEA/HEAD/Plugins/marketplace/index.json" {
 		t.Fatalf("official index is not the current main repository: %s", OfficialIndexURL)
 	}
-	index, err := os.ReadFile("../core/testdata/marketplace/lithe-official-index.json")
+	index, err := os.ReadFile("../../../Plugins/marketplace/index.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +87,17 @@ func TestPublishedOfficialIndexExistsInRepository(t *testing.T) {
 		SchemaVersion int               `json:"schemaVersion"`
 		Plugins       []json.RawMessage `json:"plugins"`
 	}
-	if err := json.Unmarshal(data, &index); err != nil || index.SchemaVersion != 1 || index.Plugins == nil {
-		t.Fatalf("official marketplace source is not a version 1 index: %v", err)
+	if err := json.Unmarshal(data, &index); err != nil || index.SchemaVersion != 0 || index.Plugins == nil {
+		t.Fatalf("official marketplace source is not a version 0 index (schemaVersion=%d): %v", index.SchemaVersion, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	validated, err := core.NewClient().ValidateMarketplaceIndex(ctx, json.RawMessage(data), core.MarketplaceOfficial, "darwin-arm64", map[string][]int{})
+	if err != nil {
+		t.Fatalf("repository official marketplace index failed Core validation: %v", err)
+	}
+	if len(validated.Plugins) != 0 || len(validated.Rejected) != 0 {
+		t.Fatalf("repository official marketplace index = %+v, want empty", validated)
 	}
 }
 

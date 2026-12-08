@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -505,5 +508,62 @@ func TestOpenMarketplaceWithoutSearch(t *testing.T) {
 	d.pump()
 	if w.pluginTab != pluginTabMarketplace || w.marketQuery != "" {
 		t.Fatalf("reopened plugins tab = %v, query = %q, want unfiltered Marketplace", w.pluginTab, w.marketQuery)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestMarketplaceAggregateLoadsRepositoryOfficialIndex(t *testing.T) {
+	data, err := os.ReadFile("../../../Plugins/marketplace/index.json")
+	if err != nil {
+		t.Fatalf("read repository official index: %v", err)
+	}
+	httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != marketplace.OfficialIndexURL {
+			t.Errorf("unexpected URL %s", r.URL)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(string(data))),
+			Request:    r,
+		}, nil
+	})}
+	marketSvc := marketplace.New(core.NewClient(), httpClient)
+	w := newWindow(NewController(Options{
+		Language: func() i18n.Language { return i18n.Chinese },
+		Text:     func() *i18n.Messages { return i18n.For(i18n.Chinese) },
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{
+				Index: core.MarketplaceIndex{
+					Plugins: []core.MarketplacePlugin{{ID: "dev.lithe.test.community", Name: "Community Demo"}},
+				},
+			}, nil
+		},
+		MarketplaceOfficial: func(ctx context.Context) (marketplace.Snapshot, error) {
+			return marketSvc.Fetch(ctx, marketplace.OfficialIndexURL, core.MarketplaceOfficial, "darwin-arm64", map[string][]int{})
+		},
+	}), Values{})
+	w.sess.page = pagePlugins
+	w.pluginTab = pluginTabMarketplace
+	w.market.chooseSource(w.market.aggregateSource())
+	d := openWindow(t, w)
+	d.until("aggregate index", func() bool { return w.market.status == marketReady })
+	if d.textContaining("plugin.index.schemaUnsupported") {
+		t.Fatalf("schemaUnsupported error rendered in headless marketplace UI (failures=%+v)", w.market.failures)
+	}
+	unavailablePrefix := i18n.SharedFormat(i18n.Chinese, "desktop.marketplace.sourceUnavailable", map[string]string{
+		"source": i18n.Shared(i18n.Chinese, "desktop.marketplace.officialSource"),
+	})
+	if d.textContaining(unavailablePrefix) {
+		t.Fatalf("official source unavailable banner %q rendered unexpectedly", unavailablePrefix)
+	}
+	if len(w.market.failures) != 0 {
+		t.Fatalf("unexpected marketplace source failures: %s (%v)", w.market.failures[0].name, w.market.failures[0].err)
+	}
+	if !d.textContaining("Community Demo") {
+		t.Fatal("community plugin missing from aggregate marketplace view")
 	}
 }
