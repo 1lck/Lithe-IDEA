@@ -486,7 +486,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # for default automatic workspace session save and startup restore.
 # Core main at c44c9767 (#303, on top of #302): chunked editor find and individual
 # replacements, plus authorized cross-root system clipboard copies.
-PINNED_CORE_REVISION="3579651c0985f7a0642cf1e4c0d0401f0ea17104"
+# Core main at a42febd5 (#307): agents.updateQueue moves a queued input and steers one
+# into the running turn.
+PINNED_CORE_REVISION="a42febd5ef407d23b2182f31f450f8d50e810a93"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
