@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -502,5 +503,62 @@ func TestWithdrawnFoldingProviderDropsReply(t *testing.T) {
 	r := f.d.view.FoldRanges()
 	if len(r) != 1 || r[0].EndLine != 1 {
 		t.Fatalf("withdrawn provider range survived: %v", r)
+	}
+}
+
+func TestStandaloneDefinitionProviderOpensLocalFileTarget(t *testing.T) {
+	f, kernel := newRegisteredProviderFixture(t, json.RawMessage(`{"definition":{"function":"fixture.complete"}}`))
+	app := f.h.app
+
+	var lines strings.Builder
+	for i := 0; i < 20; i++ {
+		if i == 17 {
+			lines.WriteString("<mapper namespace=\"demo.UserMapper\"><select id=\"findUser\"/></mapper>\n")
+		} else {
+			lines.WriteString("<!-- line -->\n")
+		}
+	}
+	targetPath := filepath.Join(f.p.root, "UserMapper.xml")
+	if err := os.WriteFile(targetPath, []byte(lines.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app.pluginServerMu.Lock()
+	delete(app.pluginServerLanguages, f.d.languageID)
+	app.pluginServerMu.Unlock()
+
+	app.startPluginDefinition(f.p, f.d, 0, 0, true)
+	call := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "the standalone definition provider request")
+
+	slashed := filepath.ToSlash(targetPath)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	targetURI := (&url.URL{Scheme: "file", Path: slashed}).String()
+	reply, err := json.Marshal([]map[string]any{{
+		"uri": targetURI,
+		"range": map[string]any{
+			"start": map[string]int{"line": 17, "character": 16},
+			"end":   map[string]int{"line": 17, "character": 40},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernel.replyValue(call, reply)
+
+	awaitStateWithin(t, f.h, 3*time.Second, "the definition target document to open", func() bool {
+		return f.p.docs.byPath(targetPath) != nil
+	})
+	opened := f.p.docs.byPath(targetPath)
+	awaitStateWithin(t, f.h, 3*time.Second, "the definition target caret to reach line 17", func() bool {
+		line, col := opened.caretView().CaretUTF16()
+		return line == 17 && col == 16
+	})
+	unavailable := f.h.shared("desktop.semantics.targetUnavailable")
+	for _, entry := range app.notifications.list {
+		if entry.text == unavailable {
+			t.Fatalf("unexpected targetUnavailable notification: %q", entry.text)
+		}
 	}
 }

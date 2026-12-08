@@ -46,5 +46,5 @@
       "verificationStatus": "pending"
     }
   },
-  "notes": "Viva：每个原生 PR 编辑器标签的 Checks & Reviews 页签在单个虚拟视口显示 head 的 check run、commit status、按文件分组的 Review 线程与回复；只为编辑器组内可见标签轮询，切回标签恢复取消的检查读取，隐藏 GitHub 侧栏不影响可见标签。Overview & Comments 保留创建会话评论、批准与请求修改，独立标签保留各自草稿；失败保留输入，过期结果不能替换其他 PR，错误写入已有 Core 日志目录事件。创建行内 Review 回复仍未实现，保持 partial。"
+  "notes": "Viva：检查与 Review 共用虚拟视口；分组标题显示计数，检查为可点击的平铺行，Review 根线程缩进在文件下、回复再缩进。对话页使用作者与正文的轻量卡片。检查轮询、独立评论草稿、错误处理与过期结果保护沿用既有实现，行内 Review 回复仍未实现，保持 partial。"
 }

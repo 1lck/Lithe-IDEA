@@ -10777,7 +10777,6 @@
     "desktop.github.prTitle": "标题",
     "desktop.github.prBody": "描述（Markdown）",
     "desktop.github.prBranches": "{head} → {base}",
-    "desktop.github.nextBase": "更换基础分支",
     "desktop.github.draftChoice": "创建为草稿",
     "desktop.github.generateDescription": "生成描述",
     "desktop.github.createPullRequest": "创建 Pull Request",

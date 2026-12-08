@@ -40,7 +40,7 @@ jobs:
       github.actor == github.repository_owner ||
       contains(format(',{0},', vars.LITHE_RELEASE_ACTOR), format(',{0},', github.actor))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 55
     outputs:
       matrix: ${{ steps.packages.outputs.matrix }}
       sha: ${{ steps.identity.outputs.sha }}
@@ -51,12 +51,18 @@ jobs:
 
     steps:
       # Generate the matrix from the workflow's own commit so manual runs targeting an older
-      # source branch still emit the matrix shape this workflow expects.
+      # source branch still emit the matrix shape this workflow expects, and keep the priority
+      # helper beside it before checking out SOURCE_BRANCH.
       - name: Check out the workflow package contract
         uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
-          sparse-checkout: scripts/ci/common/desktop-packages.mjs
+          sparse-checkout: scripts/ci/common
+
+      - name: Stage workflow priority helper
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-common"
+          cp scripts/ci/common/github-api.mjs scripts/ci/common/release-priority.mjs "$RUNNER_TEMP/ci-common/"
 
       - name: Resolve the shared package matrix
         id: packages
@@ -104,6 +110,12 @@ jobs:
             printf 'timestamp=%s\n' "$timestamp"
             printf 'skip=%s\n' "$skip"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Wait for active Desktop Release
+        if: steps.identity.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node "$RUNNER_TEMP/ci-common/release-priority.mjs" wait
 
   # The remote workspace server and Windows GNU release Core are prepared in parallel on Linux
   # runners before the platform packaging jobs start.
