@@ -300,6 +300,13 @@ func (a *App) closeRecord() {
 func (a *App) releaseRecordView(r *agentRecord) {
 	if r != nil && r.conversation != nil {
 		a.dismissAgentComposer(r.conversation)
+		if r.conversation.models.cancel != nil {
+			r.conversation.models.cancel()
+			r.conversation.models.cancel = nil
+		}
+		for _, md := range r.conversation.markdown {
+			md.cancelUserLinks()
+		}
 	}
 	if r != nil && r.viewer && a.agentKernel != nil {
 		kernel := a.agentKernel
@@ -601,6 +608,7 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	lang := a.language()
 	conversation := record.conversation
+	a.prepareAgentAttachments(conversation)
 	live := a.resumedConversation(record.pluginID, record.agentID, record.sessionID)
 	if live == nil && !record.warming && !a.canResume(record.pluginID, record.agentID) {
 		// The caller names this region; a text takes no name, so a column carries it.
@@ -611,7 +619,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 		return
 	}
 	tones := a.agentTones()
-	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0
+	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
 	wide := agentTierOf(c) != agentTierCompact
 	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
 		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
@@ -621,7 +629,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 		}
 		var field ui.Box
 		shell.Children(func() {
-			if len(conversation.attachments) > 0 {
+			if a.agentHasImages(conversation.attachments) {
 				ui.Column(c).FillWidth().PadSides(8, 11, 0, 11).Children(func() {
 					var remove func(string)
 					if !record.continuing {
@@ -673,6 +681,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 				}
 			})
 		})
+		a.agentInlinePrompt(field, conversation)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
 		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})

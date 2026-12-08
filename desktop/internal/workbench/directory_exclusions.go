@@ -297,6 +297,8 @@ func (a *App) reloadSharedDirectoryRules(p *project) {
 
 // refreshIndexingForChangedFiles refreshes indexing and Git repository discovery when a saved
 // or watched workspace-relative path modifies a .gitignore file or active shared directory rules.
+// Any other change outside the Git directory asks for a Git status read: an edit writes no Git
+// metadata, so the metadata watches never see it.
 func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
 	if p == nil || p.ctx == nil || p.ctx.Err() != nil || len(relPaths) == 0 {
 		return
@@ -311,11 +313,13 @@ func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
 	}
 	gitIgnoreChanged := false
 	sharedChanged := false
+	worktreeChanged := false
 	for _, raw := range relPaths {
 		cleaned := path.Clean(filepath.ToSlash(raw))
 		if cleaned == "." || cleaned == "" || cleaned == ".git" || strings.HasPrefix(cleaned, ".git/") {
 			continue
 		}
+		worktreeChanged = true
 		base := path.Base(cleaned)
 		if base == ".gitignore" || (runtime.GOOS == "windows" && strings.EqualFold(base, ".gitignore")) {
 			gitIgnoreChanged = true
@@ -331,6 +335,8 @@ func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
 		if p.remote == nil && !p.safeMode() && p.indexing.loaded {
 			a.installIndexing(p, true)
 		}
+	} else if worktreeChanged {
+		a.observeWorktreeChange(p)
 	}
 	if sharedChanged {
 		a.reloadSharedDirectoryRules(p)

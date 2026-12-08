@@ -40,16 +40,18 @@ type agentComposerState struct {
 	items                      []agents.ComposerSuggestion
 	active                     int
 	list                       ui.ListState
-	files                      agentContextPickerState
+	files                      agentFileSearchState
 	mentions                   []agentFileMention
+	pendingFiles               []string
 	rows                       []agentComposerRow
 	err                        string
+	spansText                  string
+	spans                      [][2]int
+	spanPaths                  map[int]string
 }
 
 type agentFileMention struct {
 	path, label string
-	// owned is false if the file was already attached through +, drop or paste.
-	owned bool
 }
 
 type agentComposerRow struct {
@@ -276,6 +278,21 @@ func (a *App) updateAgentComposer(p *project, conversation *agentConversation, f
 		if err == nil && len(references) > 0 {
 			references, err = kernel.ComposerReconcile(ctx, updated, references)
 		}
+		var spans [][2]int
+		spanPaths := map[int]string{}
+		if err == nil {
+			for _, link := range links {
+				var found [][2]int
+				found, err = agentMentionRanges(ctx, kernel, updated, link.label)
+				if err != nil {
+					break
+				}
+				spans = append(spans, found...)
+				for _, span := range found {
+					spanPaths[span[0]] = link.path
+				}
+			}
+		}
 		return func(a *App) {
 			if gen != st.gen || conversation.prompt != draft || !slices.Equal(conversation.attachments, attached) {
 				return
@@ -294,6 +311,7 @@ func (a *App) updateAgentComposer(p *project, conversation *agentConversation, f
 				return
 			}
 			conversation.prompt, conversation.attachments, conversation.references, st.mentions = updated, paths, references, links
+			st.spansText, st.spans, st.spanPaths = updated, spans, spanPaths
 			st.analysis, st.items = result.Analysis, result.Items
 			st.open = result.Analysis.Active && st.focused && !st.dismissed && updated == draft
 			st.active = 0
@@ -341,12 +359,15 @@ func reconcileAgentFileMentions(ctx context.Context, kernel *agents.Client, draf
 			for i := len(spans) - 1; i >= 0; i-- {
 				draft = draft[:spans[i][0]] + draft[spans[i][1]:]
 			}
-		} else if len(spans) == 0 {
-			if mention.owned {
-				attached = slices.DeleteFunc(attached, func(path string) bool { return path == mention.path })
-			}
-		} else {
+		} else if len(spans) > 0 {
 			links = append(links, mention)
+		}
+	}
+	// A file can be mentioned at several selected ranges. Deleting one range
+	// detaches the path only after the last linked token has gone.
+	for _, mention := range mentions {
+		if !slices.ContainsFunc(links, func(link agentFileMention) bool { return link.path == mention.path }) {
+			attached = slices.DeleteFunc(attached, func(path string) bool { return path == mention.path })
 		}
 	}
 	return links, attached, draft, nil
@@ -374,28 +395,16 @@ func (a *App) acceptAgentComposer(p *project, conversation *agentConversation) {
 		insertion = row.item.InsertText
 		conversation.references = append(conversation.references, agents.ComposerReference{Kind: row.item.Kind, ID: row.item.ID, Name: row.item.Name})
 	} else if row.path != "" {
-		owned := !slices.Contains(conversation.attachments, row.path)
 		a.addAgentAttachments(conversation, []string{row.path}, true)
 		if !slices.Contains(conversation.attachments, row.path) {
 			return
 		}
 		// The attachment retains its absolute path; labels escape filename
 		// whitespace because Core treats whitespace as a token boundary.
-		escape := strings.NewReplacer("%", "%25", " ", "%20", "\t", "%09", "\n", "%0A", "\r", "%0D")
-		label := escape.Replace(filepath.Base(row.path))
-		for _, link := range st.mentions {
-			if link.path == row.path {
-				label = link.label
-				owned = link.owned
-				break
-			}
-			if link.label == label {
-				label = escape.Replace(filepath.ToSlash(agentShownPath(p, row.path)))
-			}
-		}
+		label := agentMentionLabel(p, row.path, st.mentions)
 		insertion = "@" + label + " "
 		if !slices.ContainsFunc(st.mentions, func(link agentFileMention) bool { return link.path == row.path }) {
-			st.mentions = append(st.mentions, agentFileMention{row.path, label, owned})
+			st.mentions = append(st.mentions, agentFileMention{row.path, label})
 		}
 	}
 	start, end := st.analysis.ReplaceStart, st.analysis.ReplaceEnd

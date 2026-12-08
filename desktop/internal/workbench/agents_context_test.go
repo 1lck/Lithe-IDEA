@@ -131,62 +131,34 @@ func TestAgentInsertCodeBlockIntoEditorReplacesSelectionAndIsUndoable(t *testing
 	}
 }
 
-// The workspace file picker lists the open files and the files Core finds by name, attaches the
-// one clicked, drops a superseded search's answer and closes on Escape.
-func TestAgentWorkspaceFilePickerListsOpenAndCoreFiles(t *testing.T) {
+// The @ popover replaces the standalone workspace-file button and keeps the
+// existing open-file and cancellable workspace search behavior.
+func TestAgentWorkspaceFilesAreAddedThroughTheAtPopover(t *testing.T) {
 	conversation := sampleAgentConversation()
-	h := showAgentConversation(t, conversation)
+	h, _ := showComposer(t, conversation)
 	p := h.app.project
 	projectFiles(t, h, "src/cart.go", "src/cart_test.go", "docs/guide.md")
-	readme := openAgentContextFile(t, h, "README.md", "readme\n")
-	lang := h.app.language()
-	st := &conversation.contextPicker
-
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.context.button"))
-	h.settle()
-	if !st.open {
-		t.Fatal("the button did not open the picker")
+	openAgentContextFile(t, h, "README.md", "readme\n")
+	if _, ok := h.findPageHit("Add workspace file"); ok {
+		t.Fatal("standalone workspace-file button is still shown")
 	}
-	h.shownText(i18n.Shared(lang, "desktop.agents.context.openFiles"))
+	typeComposer(t, h, conversation, "@")
+	h.shownText(i18n.Shared(h.app.language(), "desktop.agents.context.openFiles"))
 	h.shownText("README.md")
-
-	// A search superseded before it answers is dropped; the later one fills the list.
-	st.query = "guide"
-	h.app.triggerAgentContextSearch(p, conversation)
-	st.query = "cart"
-	h.app.triggerAgentContextSearch(p, conversation)
-	h.settleUntil("the workspace search", func() bool { return !st.loading })
-	if st.err != "" {
-		t.Fatalf("the search failed: %s", st.err)
-	}
-	cart := filepath.Join(p.root, "src", "cart.go")
-	if !slices.Contains(st.results, cart) {
-		t.Fatalf("results = %q, want %q among them", st.results, cart)
-	}
-	for _, path := range st.results {
-		if strings.Contains(path, "guide") || path == readme.path {
-			t.Fatalf("results = %q, holding a file the search does not match", st.results)
+	typeComposer(t, h, conversation, "@guide")
+	typeComposer(t, h, conversation, "@cart")
+	h.await("latest workspace search", func() bool {
+		return !conversation.composer.files.loading && len(conversation.composer.files.results) > 0
+	})
+	for _, path := range conversation.composer.files.results {
+		if strings.Contains(path, "guide") {
+			t.Fatalf("superseded query returned %q", conversation.composer.files.results)
 		}
 	}
-	h.settle()
-	h.shownText(i18n.Shared(lang, "desktop.agents.context.workspaceFiles"))
-
 	h.clickNamed("cart.go")
-	h.settle()
-	if !slices.Equal(conversation.attachments, []string{cart}) {
-		t.Fatalf("attachments = %q, want %q", conversation.attachments, cart)
-	}
-	if st.open {
-		t.Fatal("picking a file left the picker open")
-	}
-
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.context.button"))
-	h.settle()
-	if !st.open {
-		t.Fatal("the picker did not open again")
-	}
-	if !h.app.closeAgentDrawerOnEscape() || st.open {
-		t.Fatal("Escape did not close the picker")
+	h.await("picked @ file", func() bool { return conversation.prompt == "@cart.go " && !conversation.composer.loading })
+	if !slices.Equal(conversation.attachments, []string{filepath.Join(p.root, "src", "cart.go")}) {
+		t.Fatalf("attachments = %q", conversation.attachments)
 	}
 }
 
@@ -235,34 +207,5 @@ func TestAgentCommandsRegisteredInCommandPalette(t *testing.T) {
 	h.app.agentsView.catalog[0].MayRun = false
 	if find("agents.new").runnable() || find("agents.newInEditor").runnable() {
 		t.Fatal("the start commands are offered with no agent that can start")
-	}
-}
-
-// Typing into the workspace file picker's search field triggers a Core search without needing a click pass.
-func TestAgentWorkspaceFilePickerTypingTriggersSearch(t *testing.T) {
-	conversation := sampleAgentConversation()
-	h := showAgentConversation(t, conversation)
-	p := h.app.project
-	projectFiles(t, h, "src/cart.go", "docs/guide.md")
-	lang := h.app.language()
-	st := &conversation.contextPicker
-
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.context.button"))
-	h.settle()
-	if !st.open {
-		t.Fatal("the button did not open the picker")
-	}
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.context.searchPlaceholder"))
-	if err := h.driver.Type("cart"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if st.lastQuery != "cart" {
-		t.Fatalf("lastQuery = %q, want %q (typing did not trigger search)", st.lastQuery, "cart")
-	}
-	h.settleUntil("the workspace search", func() bool { return !st.loading })
-	cart := filepath.Join(p.root, "src", "cart.go")
-	if !slices.Contains(st.results, cart) {
-		t.Fatalf("results = %q, want %q", st.results, cart)
 	}
 }

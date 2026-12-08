@@ -212,8 +212,8 @@ func TestAgentComposerFileMentionAttachmentSync(t *testing.T) {
 	if c.prompt != "@cart.go " || !slices.Equal(c.attachments, []string{d.path}) {
 		t.Fatalf("file=%q %q", c.prompt, c.attachments)
 	}
-	// The actual attachment chip callback removes its path; the draft follows.
-	h.clickNamed(i18n.SharedFormat(h.app.language(), "desktop.agents.removeAttachment", map[string]string{"name": "@src/cart.go"}))
+	// Detaching the file removes its inline token without a second chip.
+	c.detach(d.path)
 	h.redraw()
 	h.settleChain()
 	if strings.Contains(c.prompt, "@cart.go") || len(c.composer.mentions) != 0 {
@@ -227,15 +227,15 @@ func TestAgentComposerFileMentionAttachmentSync(t *testing.T) {
 	if len(c.attachments) != 0 {
 		t.Fatalf("deleted mention retained attachment %q", c.attachments)
 	}
-	// A mention of a file already added via + does not acquire ownership.
+	// Files added via + use the same inline reference and deletion behavior.
 	h.app.addAttachments(c, []string{d.path})
 	typeComposer(t, h, c, "@cart")
 	composerKey(t, h, gfx.KeyTab, 0)
 	c.prompt = "Keep the attachment"
 	h.redraw()
 	h.settleChain()
-	if !slices.Equal(c.attachments, []string{d.path}) {
-		t.Fatal("deleting a mention removed a + attachment")
+	if len(c.attachments) != 0 {
+		t.Fatal("deleting a picked file reference retained its attachment")
 	}
 	other := filepath.Join(h.app.project.root, "other", "cart.go")
 	if err := os.MkdirAll(filepath.Dir(other), 0700); err != nil {
@@ -244,13 +244,13 @@ func TestAgentComposerFileMentionAttachmentSync(t *testing.T) {
 	if err := os.WriteFile(other, []byte("package other\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	links, paths, draft, err := reconcileAgentFileMentions(context.Background(), h.app.agentKernel, "prefix@cart.go @cart.go-more", []string{d.path, other}, []agentFileMention{{d.path, "cart.go", true}})
+	links, paths, draft, err := reconcileAgentFileMentions(context.Background(), h.app.agentKernel, "prefix@cart.go @cart.go-more", []string{d.path, other}, []agentFileMention{{d.path, "cart.go"}})
 	if err != nil || len(links) != 0 || !slices.Equal(paths, []string{other}) || draft != "prefix@cart.go @cart.go-more" {
 		t.Fatalf("Core token boundary: %+v %q %q %v", links, paths, draft, err)
 	}
 }
 
-func TestAgentComposerFileLabelsDisambiguateAndKeepExternalOwnership(t *testing.T) {
+func TestAgentComposerFileLabelsDisambiguateAndShareAttachmentLifetime(t *testing.T) {
 	c := sampleAgentConversation()
 	h, _ := showComposer(t, c)
 	first := openAgentContextFile(t, h, "src/cart.go", "package one\n")
@@ -266,12 +266,12 @@ func TestAgentComposerFileLabelsDisambiguateAndKeepExternalOwnership(t *testing.
 	if c.prompt != "@cart.go @tests/cart.go " || !slices.Equal(c.attachments, []string{first.path, second.path}) {
 		t.Fatalf("collisions = %q %q", c.prompt, c.attachments)
 	}
-	h.app.addAttachments(c, []string{first.path}) // explicitly keeping it through +
+	h.app.addAttachments(c, []string{first.path})
 	c.prompt = "explain"
 	h.redraw()
 	h.settleChain()
-	if !slices.Equal(c.attachments, []string{first.path}) {
-		t.Fatalf("external ownership = %q", c.attachments)
+	if len(c.attachments) != 0 {
+		t.Fatalf("deleted references retained attachments = %q", c.attachments)
 	}
 }
 
