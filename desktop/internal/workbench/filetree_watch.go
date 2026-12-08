@@ -297,6 +297,8 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			if n := p.tree.find(path); n != nil {
 				a.watchTreeNode(p, n)
 			}
+			// A lost change of the working tree may have changed the Git status too.
+			a.observeWorktreeChange(p)
 		} else if len(changes.Names) > 0 {
 			rels := make([]string, len(changes.Names))
 			for i, name := range changes.Names {

@@ -1031,6 +1031,8 @@ type App struct {
 	navigation navigationView
 	// delays are how long the log waits before it acts on a selection or a filter.
 	delays logDelays
+	// worktreePace is how reads of working-tree changes are paced (git_observation.go).
+	worktreePace worktreePace
 	// term is what the frame being painted declared for the terminals, and the gesture that
 	// drags a terminal's tab (see terminal.go and tabdrag.go).
 	term terminalUI
@@ -1113,6 +1115,7 @@ func New(options Options) *App {
 		logView:              newLogView(),
 		commitView:           newCommitView(),
 		delays:               defaultLogDelays,
+		worktreePace:         defaultWorktreePace,
 		aiKernel:             options.AIKernel,
 		agentKernel:          options.AgentKernel,
 		listShells:           localshell.InstalledShells,

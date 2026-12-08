@@ -194,6 +194,8 @@ func (s *windowSessions) config() app.Config {
 			s.active.resumePluginAutoUpdates()
 			// Sessions a CLI wrote in a terminal meanwhile reach the usage views.
 			s.active.resumeAgentRecordSync()
+			// A file change no watch reported reaches the Changes of the Commit tool window.
+			s.active.resumeGitObservation()
 		}
 	}
 	window.OnFrameChange = func(frame gfx.Rect) {

@@ -202,6 +202,8 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			s.pending = nil
 			s.fullResync = true
 			a.startProjectSearchWatch(p)
+			// A lost change of the working tree may have changed the Git status too.
+			a.observeWorktreeChange(p)
 			changed = true
 		} else if len(events.Names) > 0 {
 			a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
