@@ -16,6 +16,28 @@ func DecodePullRequest(raw json.RawMessage) (PullRequest, error) {
 	return item, err
 }
 
+// DecodePullRequestFiles reads the changed files normalized by Core.
+func DecodePullRequestFiles(raw json.RawMessage) ([]PullRequestFile, error) {
+	var items []PullRequestFile
+	err := json.Unmarshal(raw, &items)
+	return items, err
+}
+
+// MergeResult is Core's normalized merge response. A successful HTTP request can still
+// report Merged false; callers must check it before showing a completed merge.
+type MergeResult struct {
+	Merged  bool    `json:"merged"`
+	Message string  `json:"message"`
+	SHA     *string `json:"sha"`
+}
+
+// DecodeMergeResult reads the result of mergePullRequest.
+func DecodeMergeResult(raw json.RawMessage) (MergeResult, error) {
+	var result MergeResult
+	err := json.Unmarshal(raw, &result)
+	return result, err
+}
+
 // DecodeComments reads the normalized conversation of a pull request.
 func DecodeComments(raw json.RawMessage) ([]Comment, error) {
 	var items []Comment

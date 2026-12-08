@@ -9,6 +9,8 @@ func toolMessages(language Language) ToolMessages {
 		Structure:     Shared(language, "desktop.tools.structure"),
 		Find:          Shared(language, "search.search"),
 		Git:           Shared(language, "settings.tabs.git"),
+		GitHub:        Shared(language, "desktop.github.toolWindow.title"),
+		GitHubToggle:  Shared(language, "desktop.github.toolWindow.toggle"),
 		Terminal:      Shared(language, "workbench.terminal"),
 		Problems:      Shared(language, "native.problems"),
 		References:    Shared(language, "desktop.semantics.references"),

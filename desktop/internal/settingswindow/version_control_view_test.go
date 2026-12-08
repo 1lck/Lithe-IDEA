@@ -6,11 +6,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
-// TestVersionControlPageListsGitAndOpensIt keeps Version Control a directory like Languages &
-// Frameworks: its row opens the group's own page, which lists the Git page with what it holds
-// and none of its switches; the Git row opens the Git page with the switches, and the
-// breadcrumb above it leads back.
-func TestVersionControlPageListsGitAndOpensIt(t *testing.T) {
+// Git configuration and the GitHub account have independent directory rows and breadcrumbs.
+func TestVersionControlPageListsGitAndGitHubAndOpensThem(t *testing.T) {
 	w := newWindow(NewController(Options{
 		Text: func() *i18n.Messages { return i18n.For(i18n.English) }, Language: func() i18n.Language { return i18n.English },
 	}), Values{})
@@ -28,6 +25,9 @@ func TestVersionControlPageListsGitAndOpensIt(t *testing.T) {
 	if !d.text(text("desktop.versionControlSettings.directoryGit")) {
 		t.Fatal("the Version Control page does not say what the Git page holds")
 	}
+	if !d.text(text("desktop.versionControlSettings.directoryGitHub")) {
+		t.Fatal("Version Control does not list GitHub")
+	}
 	if d.has(text("desktop.git.settings.gutter")) {
 		t.Fatal("the Version Control page still shows the Git switches")
 	}
@@ -36,6 +36,9 @@ func TestVersionControlPageListsGitAndOpensIt(t *testing.T) {
 	d.until("the Git page", func() bool {
 		return w.sess.page == pageGit && d.has(text("desktop.git.settings.gutter")) && d.has(text("desktop.git.settings.blame"))
 	})
+	if d.text(text("desktop.github.settingsTitle")) {
+		t.Fatal("the Git page still contains the GitHub account card")
+	}
 	crumbs := w.appendCrumbs(nil)
 	if len(crumbs) != 2 || crumbs[0].page != pageVersionControl || !crumbs[0].link || crumbs[1].page != pageGit {
 		t.Fatalf("breadcrumb above the Git page = %+v, want Version Control as a link, then Git", crumbs)
@@ -44,6 +47,13 @@ func TestVersionControlPageListsGitAndOpensIt(t *testing.T) {
 	d.until("the Version Control page again", func() bool {
 		return w.sess.page == pageVersionControl && d.text(text("desktop.versionControlSettings.directoryGit"))
 	})
+	d.clickHit(d.contentHit(titleOf(&w.text.Settings, pageGitHub)))
+	d.until("the GitHub page", func() bool {
+		return w.sess.page == pageGitHub && d.text(text("desktop.github.settingsTitle"))
+	})
+	if d.has(text("desktop.git.settings.gutter")) {
+		t.Fatal("the GitHub page contains Git configuration switches")
+	}
 }
 
 // TestBuildDirectoryListsOnlyItsOwnPages keeps the Build page to the pages under Build,

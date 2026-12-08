@@ -154,6 +154,10 @@ func (a *App) groupBody(c ui.C, id string, doc *document) {
 		a.agentChatBody(c, a.project, conversation, true)
 		return
 	}
+	if tab := a.project.selectedPullRequestTab(id); tab != nil {
+		a.drawPullRequestEditor(c, a.project, tab)
+		return
+	}
 	if t := a.project.terms.selected(id); t != nil {
 		a.terminalView(c, t)
 	}

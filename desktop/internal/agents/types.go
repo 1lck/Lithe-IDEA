@@ -112,6 +112,7 @@ type LiveSession struct {
 	AgentSessionID     string           `json:"agentSessionID,omitempty"`
 	PendingPermissions []string         `json:"pendingPermissions"`
 	Interaction        InteractionState `json:"interaction"`
+	ComposerItems      []ComposerItem   `json:"composerItems"`
 }
 
 // StartRequest is agents.start's payload.
@@ -246,6 +247,7 @@ type Event struct {
 	Code  string `json:"code,omitempty"`
 
 	ConfigOptions []ConfigOption `json:"configOptions,omitempty"`
+	Items         []ComposerItem `json:"items,omitempty"`
 
 	PluginID string `json:"pluginID,omitempty"`
 	AgentID  string `json:"agentID,omitempty"`
@@ -271,9 +273,10 @@ type InteractionState struct {
 
 // QueuedInput is user content Core keeps until dispatch or removal.
 type QueuedInput struct {
-	ID          string            `json:"id"`
-	Text        string            `json:"text"`
-	Attachments []InputAttachment `json:"attachments"`
+	ID          string              `json:"id"`
+	Text        string              `json:"text"`
+	Attachments []InputAttachment   `json:"attachments"`
+	References  []ComposerReference `json:"references,omitempty"`
 }
 
 type InputAttachment struct {

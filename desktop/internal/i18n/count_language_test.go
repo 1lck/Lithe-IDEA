@@ -285,6 +285,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.files.batchDeletePrompt":                    true, // len(r.paths) > 1
 		"desktop.git.console.queryOutput":                    true, // console_messages.go: n == 1 -> queryOutputOne
 		"desktop.git.repo.several":                           true, // walksSeveral() -> len > 1
+		"desktop.history.filesCount":                         true, // history_messages.go: count == 1 -> filesCountOne
 		"desktop.memory.processCount":                        true, // line.processes > 1
 		"desktop.notifications.meta":                         true, // entry.count > 1
 		"desktop.references.resultCount":                     true, // references_view.go: n == 1 -> resultCountOne
@@ -372,5 +373,18 @@ func TestSingularBranchedCatalogHelpersKeepSingularForOne(t *testing.T) {
 	}
 	if got := en.Worktrees.Count(2); got != "2 worktrees" {
 		t.Fatalf("Worktrees.Count(2) = %q, want %q", got, "2 worktrees")
+	}
+	// #2783: the Local History file count must not read "1 files".
+	if got := en.History.FilesCount(1); got != "1 file" {
+		t.Fatalf("History.FilesCount(1) = %q, want %q", got, "1 file")
+	}
+	if got := en.History.FilesCount(2); got != "2 files" {
+		t.Fatalf("History.FilesCount(2) = %q, want %q", got, "2 files")
+	}
+	zh := For(Chinese)
+	for count, want := range map[int]string{1: "1 个文件", 2: "2 个文件"} {
+		if got := zh.History.FilesCount(count); got != want {
+			t.Fatalf("Chinese History.FilesCount(%d) = %q, want %q", count, got, want)
+		}
 	}
 }

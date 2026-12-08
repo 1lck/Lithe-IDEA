@@ -14,16 +14,25 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.versionControlSettings.directoryGitHub",
+      "description": "Version Control settings directory: GitHub account page description",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
     "en-US": {
       "desktop.versionControlSettings.intro": "Settings for version control systems. Choose one to open its settings.",
-      "desktop.versionControlSettings.directoryGit": "GitHub account, change markers, inline blame, changelists, Git Log and Git console"
+      "desktop.versionControlSettings.directoryGit": "Executable, execution policy, author identity, commit signing, change markers and Git Log",
+      "desktop.versionControlSettings.directoryGitHub": "GitHub account and device sign-in"
     },
     "zh-CN": {
       "desktop.versionControlSettings.intro": "版本控制系统的设置。选择一项打开它的设置。",
-      "desktop.versionControlSettings.directoryGit": "GitHub 账号、变更标记、行尾 Blame、变更列表、Git 日志和 Git 控制台"
+      "desktop.versionControlSettings.directoryGit": "可执行文件、执行策略、作者身份、提交签名、变更标记和 Git 日志",
+      "desktop.versionControlSettings.directoryGitHub": "GitHub 账号与设备登录"
     }
   }
 }

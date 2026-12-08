@@ -21,7 +21,9 @@ type Header struct {
 	RateLimits                                                     []RateWindow
 	RatePlan                                                       string
 	ConfigOptions                                                  []ConfigOption
-	Exit                                                           *Exit
+	// nil means unreported; a non-nil empty slice is an authoritative CLI list.
+	ComposerItems []ComposerItem
+	Exit          *Exit
 }
 
 type ProjectedFiles struct {
@@ -207,13 +209,13 @@ func (t *Transcript) Install(batch ProjectionBatch) bool {
 func (t *Transcript) ReadyForPrompt() bool { return t.pendingPrompt == nil }
 
 // ShowPending keeps the input visible until the first projected prompt for this send arrives.
-func (t *Transcript) ShowPending(text string, attachments []string) {
+func (t *Transcript) ShowPending(text string, attachments []string, references ...ComposerReference) {
 	for _, e := range t.Entries {
 		if e.Serial > t.pendingAfter && e.Serial != ^uint64(0) {
 			t.pendingAfter = e.Serial
 		}
 	}
-	row := Entry{Kind: EntryUser, Serial: ^uint64(0), Text: Clip(text, MaxEntryBytes), Attachments: attachments}
+	row := Entry{Kind: EntryUser, Serial: ^uint64(0), Text: Clip(text, MaxEntryBytes), Attachments: attachments, References: references}
 	t.pendingPrompt = &row
 	t.Entries = append(t.Entries, row)
 }

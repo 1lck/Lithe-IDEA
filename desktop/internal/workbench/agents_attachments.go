@@ -91,6 +91,17 @@ func (conversation *agentConversation) detach(path string) {
 // addAttachments attaches paths the user picked, dropped or pasted to the next prompt, and says
 // so when some did not fit.
 func (a *App) addAttachments(conversation *agentConversation, paths []string) {
+	a.addAgentAttachments(conversation, paths, false)
+}
+
+func (a *App) addAgentAttachments(conversation *agentConversation, paths []string, fromMention bool) {
+	if !fromMention {
+		for i := range conversation.composer.mentions {
+			if slices.Contains(paths, conversation.composer.mentions[i].path) {
+				conversation.composer.mentions[i].owned = false
+			}
+		}
+	}
 	if left := conversation.attach(paths...); left > 0 {
 		a.operationRejected("agents_attach", "too_many_attachments")
 		a.notify(i18n.SharedFormat(a.language(), "desktop.agents.attachmentsFull", map[string]string{"count": strconv.Itoa(agentAttachmentLimit)}))

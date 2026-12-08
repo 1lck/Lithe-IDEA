@@ -87,6 +87,28 @@ func (a *App) sessionConfig() app.Config {
 		EllipsisTooltips: true,
 	})
 	config := ui.Configure(a.root, base)
+	// Composer acceptance precedes the page's textarea navigation. The native
+	// text service still owns composition and all ordinary editing commands.
+	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
+	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		if result := a.agentComposerKey(event); result.Handled {
+			return result
+		}
+		return pageKey(event)
+	}
+	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		if result := a.agentComposerKey(event); result.Handled {
+			return result
+		}
+		return pageShortcut(event)
+	}
+	config.TextInput = func(context app.TextInputContext) *app.TextInput {
+		input := pageText(context)
+		if conversation := a.agentComposerConversation(context.ID); conversation != nil {
+			return a.composerInput(conversation, input)
+		}
+		return input
+	}
 	// An open pointer hover follows the pointer over the whole window, before the element under
 	// it does, so the pointer resting on the popup keeps it open (pluginsemantics_hover.go).
 	pointer := config.OnPointer

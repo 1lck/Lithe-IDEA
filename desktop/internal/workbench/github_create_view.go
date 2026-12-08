@@ -5,48 +5,48 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// drawCreatePullRequestDialog declares the dialog that creates a pull request: the title and the
+// drawCreatePullRequestForm declares the GitHub sidebar's create form: the title and the
 // Markdown description (which the AI draft fills), the base branch picked from the repository's
 // branches, the head branch, the draft choice, and why creation is blocked when it is.
-func (a *App) drawCreatePullRequestDialog(c ui.C, p *project) {
+func (a *App) drawCreatePullRequestForm(c ui.C, p *project) {
 	cr := &a.prCreate
 	lang := a.language()
-	open := true
-	closed := ui.Modal(c, &open, i18n.Shared(lang, "desktop.github.newPullRequest"), ui.ModalSpec{Width: reviewDialogWidth, Height: reviewDialogHeight}, func() {
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			if cr.err != "" {
-				ui.Paragraph(c, cr.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
-			}
-			if cr.blocked != "" {
-				ui.Paragraph(c, cr.blocked, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
-				if cr.publishable && ui.Button(c, i18n.Shared(lang, "desktop.github.publishBranch")).Outline().Disabled(cr.busy).Clicked() {
-					c.After(func() { a.publishCreateBranch(p) })
+	ui.Column(c.Part("create-pr")).Fill().Gap(8).Pad(10).Children(func() {
+		ui.Text(c, i18n.Shared(lang, "desktop.github.newPullRequest"))
+		ui.Scroll(c).Scrollbars().FillWidth().Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				if cr.err != "" {
+					ui.Paragraph(c, cr.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 				}
-			}
-			ui.TextField(c, &cr.title, i18n.Shared(lang, "desktop.github.prTitle"), i18n.Shared(lang, "desktop.github.prTitle")).FillWidth()
-			ui.TextArea(c, &cr.body, i18n.Shared(lang, "desktop.github.prBody"), i18n.Shared(lang, "desktop.github.prBody")).FillWidth().Grow(1)
-			ui.Row(c).FillWidth().Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.github.prBranches", map[string]string{"head": cr.head, "base": cr.base}))
-				if ui.Button(c, i18n.Shared(lang, "desktop.github.nextBase")).Outline().Disabled(len(cr.branches) == 0 || cr.busy).Clicked() {
-					c.After(func() { a.cycleCreateBase(p) })
+				if cr.blocked != "" {
+					ui.Paragraph(c, cr.blocked, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+					if cr.publishable && ui.Button(c, i18n.Shared(lang, "desktop.github.publishBranch")).Outline().Disabled(cr.busy).Clicked() {
+						c.After(func() { a.publishCreateBranch(p) })
+					}
 				}
-				ui.Checkbox(c, &cr.draft, i18n.Shared(lang, "desktop.github.draftChoice")).Disabled(cr.busy)
+				ui.TextField(c, &cr.title, i18n.Shared(lang, "desktop.github.prTitle"), i18n.Shared(lang, "desktop.github.prTitle")).FillWidth()
+				ui.TextArea(c, &cr.body, i18n.Shared(lang, "desktop.github.prBody"), i18n.Shared(lang, "desktop.github.prBody")).FillWidth().MinHeight(180)
+				ui.Column(c).FillWidth().Shrink(0).Gap(8).Children(func() {
+					ui.Paragraph(c, i18n.SharedFormat(lang, "desktop.github.prBranches", map[string]string{"head": cr.head, "base": cr.base}), 3).FillWidth()
+					if ui.Button(c, i18n.Shared(lang, "desktop.github.nextBase")).Outline().Disabled(len(cr.branches) == 0 || cr.busy).Clicked() {
+						c.After(func() { a.cycleCreateBase(p) })
+					}
+					ui.Checkbox(c, &cr.draft, i18n.Shared(lang, "desktop.github.draftChoice")).Disabled(cr.busy)
+				})
 			})
 		})
-	}, func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
-			open = false
-		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.github.generateDescription")).Outline().Disabled(cr.generating || cr.busy || cr.blocked != "").Clicked() {
-			c.After(func() { a.generatePullRequestDescription(p) })
-		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.github.createPullRequest")).Disabled(cr.busy || cr.blocked != "" || cr.title.Text() == "").Clicked() {
-			c.After(func() { a.submitCreatePullRequest(p) })
-		}
+		ui.Column(c).FillWidth().Shrink(0).Gap(6).Children(func() {
+			if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().FillWidth().Clicked() {
+				c.After(a.closeCreatePullRequest)
+			}
+			if ui.Button(c, i18n.Shared(lang, "desktop.github.generateDescription")).Outline().FillWidth().Disabled(cr.generating || cr.busy || cr.blocked != "").Clicked() {
+				c.After(func() { a.generatePullRequestDescription(p) })
+			}
+			if ui.Button(c, i18n.Shared(lang, "desktop.github.createPullRequest")).FillWidth().Disabled(cr.busy || cr.blocked != "" || cr.title.Text() == "").Clicked() {
+				c.After(func() { a.submitCreatePullRequest(p) })
+			}
+		})
 	})
-	if closed || !open {
-		c.After(a.closeCreatePullRequest)
-	}
 }
 
 // cycleCreateBase moves the base branch to the next branch of the repository.

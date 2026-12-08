@@ -76,22 +76,25 @@ func (c *Client) Start(ctx context.Context, request StartRequest) (string, error
 // the user's order, at any size: Core passes an image of a type the agent declares as an image
 // and anything else as a link to the file, as ACP does, and refuses the prompt when a path is not
 // there.
-func (c *Client) Prompt(ctx context.Context, session, text string, attachments []string) (uint64, error) {
-	return c.Input(ctx, session, text, attachments, "send", 0)
+func (c *Client) Prompt(ctx context.Context, session, text string, attachments []string, references ...ComposerReference) (uint64, error) {
+	return c.Input(ctx, session, text, attachments, "send", 0, references...)
 }
 
 // Input sends, supplements the expected active turn, or queues the next user prompt.
-func (c *Client) Input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn uint64) (uint64, error) {
-	return c.input(ctx, session, text, attachments, mode, expectedTurn, 0)
+func (c *Client) Input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn uint64, references ...ComposerReference) (uint64, error) {
+	return c.input(ctx, session, text, attachments, mode, expectedTurn, 0, references)
 }
 
 // Retry forwards the stable identity of the prompt that the user selected.
-func (c *Client) Retry(ctx context.Context, session, text string, attachments []string, serial uint64) (uint64, error) {
-	return c.input(ctx, session, text, attachments, "send", 0, serial)
+func (c *Client) Retry(ctx context.Context, session, text string, attachments []string, serial uint64, references ...ComposerReference) (uint64, error) {
+	return c.input(ctx, session, text, attachments, "send", 0, serial, references)
 }
 
-func (c *Client) input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn, retry uint64) (uint64, error) {
+func (c *Client) input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn, retry uint64, references []ComposerReference) (uint64, error) {
 	payload := map[string]any{"session": session, "text": text}
+	if len(references) > 0 {
+		payload["references"] = references
+	}
 	if retry != 0 {
 		payload["retrySerial"] = retry
 	}

@@ -182,6 +182,12 @@ func (a *App) commands() []command {
 		}
 		id := it.id
 		open := a.chrome.isOpen(index)
+		if id == itemGitHub {
+			add(toolCommandPrefix+id, t.GroupToolWindows, i18n.Shared(a.language(), "desktop.github.toolWindow.toggle"), "", true, func() {
+				a.reduceChrome(core.ToggleChrome(id))
+			})
+			continue
+		}
 		add(toolCommandPrefix+id, t.GroupToolWindows, t.ShowTool(it.label(a.text)), "", !open, func() {
 			if a.documentOnly && id == itemTerminal {
 				a.toggleStandaloneTerminal()
@@ -231,6 +237,15 @@ func (a *App) commands() []command {
 		addFrom("git.lineHistory", t.GroupGit, i18n.Shared(a.language(), "desktop.editorMenu.lineHistory"), p.git.isRepository(), func(surface actionSurface) { a.startLineHistory(p, d, surface) })
 	}
 	add("git.console", t.GroupGit, t.GitConsole, "", true, func() { a.showGitConsole("") })
+	addFrom("git.patchExportWorkingTree", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportWorkingTree"), a.gitPatchAvailable(p), func(surface actionSurface) {
+		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surface)
+	})
+	addFrom("git.patchExportStaged", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportStaged"), a.gitPatchAvailable(p), func(surface actionSurface) {
+		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surface)
+	})
+	addFrom("git.patchApply", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.applyMenu"), a.gitPatchAvailable(p), func(surface actionSurface) {
+		a.chooseGitPatch(p, p.logRepositoryRoot(), surface)
+	})
 
 	add("run.selected", t.GroupRun, t.Run, "", true, func() { a.runSelectedBuildTask(p) })
 	add("debug.start", t.GroupRun, t.Debug, "", true, func() { a.startDebug(p) })

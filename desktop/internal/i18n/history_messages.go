@@ -73,6 +73,10 @@ func historyMessages(language Language) HistoryMessages {
 		},
 		DeletedBadge: Shared(language, "desktop.history.deletedBadge"),
 		FilesCount: func(count int) string {
+			// One file has its own wording, because "1 files" is not English (#2783).
+			if count == 1 {
+				return SharedFormat(language, "desktop.history.filesCountOne", map[string]string{"count": strconv.Itoa(count)})
+			}
 			return SharedFormat(language, "desktop.history.filesCount", map[string]string{"count": strconv.Itoa(count)})
 		},
 		EventsHeading: Shared(language, "desktop.history.eventsHeading"),

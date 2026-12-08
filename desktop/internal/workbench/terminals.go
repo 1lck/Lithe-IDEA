@@ -341,6 +341,7 @@ func (a *App) reduceEditorLayout(p *project, state core.EditorWorkbench, action 
 	}
 	set.bench = result.State
 	set.layout = adoptLayout(set.layout, result.Layout)
+	a.updatePullRequestVisibility(p)
 	return result, true
 }
 
@@ -551,6 +552,8 @@ func (a *App) dropTab(member string, target dropTarget) {
 		a.selectLSPLog(p)
 	} else if id, ok := memberAgent(member); ok {
 		a.selectAgentTab(p, id)
+	} else if id, ok := memberPullRequest(member); ok {
+		a.selectPullRequestEditorTab(p, id)
 	}
 }
 

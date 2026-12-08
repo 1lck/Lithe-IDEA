@@ -76,14 +76,21 @@ func TestToolsGroupHoldsTerminalSearchConsoleTrustedLocationsAndRemoteWorkspace(
 	}
 }
 
-func TestGitIsTheOnePageOfTheVersionControlGroup(t *testing.T) {
+func TestGitAndGitHubAreThePagesOfTheVersionControlGroup(t *testing.T) {
 	if pageGit != pageVersionControl+1 || parents[pageGit] != pageVersionControl {
 		t.Fatal("the Git page does not directly follow Version Control inside it, which appendVisible relies on")
 	}
+	if pageGitHub != pageGit+1 || parents[pageGitHub] != pageVersionControl {
+		t.Fatal("GitHub must directly follow Git under Version Control")
+	}
+	var children []pageID
 	for id := pageID(0); id < pageCount; id++ {
-		if id != pageGit && parents[id] == pageVersionControl {
-			t.Errorf("page %d is also in Version Control", id)
+		if parents[id] == pageVersionControl {
+			children = append(children, id)
 		}
+	}
+	if !slices.Equal(children, []pageID{pageGit, pageGitHub}) {
+		t.Fatalf("Version Control children = %v", children)
 	}
 	if !ownsPage(pageVersionControl) {
 		t.Fatal("Version Control does not open a page of its own, the directory of its pages")
@@ -251,9 +258,9 @@ func TestSearchIgnoresCase(t *testing.T) {
 	open := initialOpen()
 	lower := appendVisible(nil, english(), &open, foldQuery("version control"))
 	upper := appendVisible(nil, english(), &open, foldQuery("VERSION CONTROL"))
-	want := []row{{page: pageVersionControl, group: true, expanded: true}, {page: pageGit, level: 1}}
+	want := []row{{page: pageVersionControl, group: true, expanded: true}, {page: pageGit, level: 1}, {page: pageGitHub, level: 1}}
 	if !slices.Equal(lower, upper) || !slices.Equal(lower, want) {
-		t.Fatalf("lower = %v, upper = %v, want the Version Control group and its Git page %v", lower, upper, want)
+		t.Fatalf("lower = %v, upper = %v, want Version Control with Git and GitHub %v", lower, upper, want)
 	}
 }
 
@@ -344,6 +351,9 @@ func TestBreadcrumb(t *testing.T) {
 	}
 	if git := appendBreadcrumb(nil, english(), pageGit); !git[0].link || git[0].page != pageVersionControl || git[1].link || git[1].title != "Git" {
 		t.Errorf("Git breadcrumb = %+v, want Version Control linked, then Git", git)
+	}
+	if github := appendBreadcrumb(nil, english(), pageGitHub); len(github) != 2 || !github[0].link || github[0].page != pageVersionControl || github[1].link || github[1].title != "GitHub" {
+		t.Errorf("GitHub breadcrumb = %+v, want Version Control linked, then GitHub", github)
 	}
 }
 
