@@ -184,6 +184,90 @@
         "number": "string",
         "title": "string"
       }
+    },
+    {
+      "id": "desktop.github.create.title",
+      "description": "Header of the GitHub sidebar's new pull request form",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.create.base",
+      "description": "Accessible name of the base branch picker in the new pull request form",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.ready",
+      "description": "PR status panel: GitHub reports the branch can be merged",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.conflicts",
+      "description": "PR status panel: GitHub reports the branch cannot be merged automatically",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.mergeUnknown",
+      "description": "PR status panel: GitHub has not reported mergeability yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.draft",
+      "description": "PR status panel: a draft pull request cannot be merged",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.merged",
+      "description": "PR status panel: the pull request is merged",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.closed",
+      "description": "PR status panel: the pull request is closed without merging",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.signIn",
+      "description": "PR status panel: merging needs a GitHub sign-in",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.checksPassed",
+      "description": "PR status panel: every check passed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.checksRunning",
+      "description": "PR status panel: some checks are still running",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.status.checksFailed",
+      "description": "PR status panel: at least one check failed",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -194,7 +278,7 @@
       "desktop.github.filter.all": "All",
       "desktop.github.refresh": "Refresh",
       "desktop.github.selectPullRequest": "Select a pull request to see its details.",
-      "desktop.github.tab.overview": "Overview & Comments",
+      "desktop.github.tab.overview": "Conversation",
       "desktop.github.tab.files": "Files",
       "desktop.github.tab.checks": "Checks & Reviews",
       "desktop.github.noFiles": "No changed files.",
@@ -211,7 +295,19 @@
       "desktop.github.merge.confirm": "Confirm Merge",
       "desktop.github.merge.success": "Pull request #{number} merged.",
       "desktop.github.state.merged": "Merged",
-      "desktop.github.editorTab.title": "PR #{number} · {title}"
+      "desktop.github.editorTab.title": "PR #{number} · {title}",
+      "desktop.github.create.title": "New Pull Request",
+      "desktop.github.create.base": "Base branch",
+      "desktop.github.status.ready": "No conflicts with the base branch",
+      "desktop.github.status.conflicts": "This branch cannot be merged automatically",
+      "desktop.github.status.mergeUnknown": "GitHub has not reported whether this can be merged yet. Refresh to check again.",
+      "desktop.github.status.draft": "Draft pull requests cannot be merged",
+      "desktop.github.status.merged": "This pull request has been merged",
+      "desktop.github.status.closed": "This pull request is closed",
+      "desktop.github.status.signIn": "Sign in to GitHub in Settings to merge",
+      "desktop.github.status.checksPassed": "All checks have passed",
+      "desktop.github.status.checksRunning": "Some checks are still running",
+      "desktop.github.status.checksFailed": "Some checks were not successful"
     },
     "zh-CN": {
       "desktop.github.toolWindow.title": "GitHub",
@@ -220,7 +316,7 @@
       "desktop.github.filter.all": "全部",
       "desktop.github.refresh": "刷新",
       "desktop.github.selectPullRequest": "选择一个 Pull Request 查看详情。",
-      "desktop.github.tab.overview": "概览与评论",
+      "desktop.github.tab.overview": "对话",
       "desktop.github.tab.files": "文件",
       "desktop.github.tab.checks": "检查与审查",
       "desktop.github.noFiles": "没有更改的文件。",
@@ -237,7 +333,19 @@
       "desktop.github.merge.confirm": "确认合并",
       "desktop.github.merge.success": "Pull Request #{number} 已合并。",
       "desktop.github.state.merged": "已合并",
-      "desktop.github.editorTab.title": "PR #{number} · {title}"
+      "desktop.github.editorTab.title": "PR #{number} · {title}",
+      "desktop.github.create.title": "新建 Pull Request",
+      "desktop.github.create.base": "目标分支",
+      "desktop.github.status.ready": "与目标分支没有冲突",
+      "desktop.github.status.conflicts": "此分支无法自动合并",
+      "desktop.github.status.mergeUnknown": "GitHub 尚未给出能否合并，请刷新后再看。",
+      "desktop.github.status.draft": "草稿 Pull Request 不能合并",
+      "desktop.github.status.merged": "此 Pull Request 已合并",
+      "desktop.github.status.closed": "此 Pull Request 已关闭",
+      "desktop.github.status.signIn": "在设置中登录 GitHub 后才能合并",
+      "desktop.github.status.checksPassed": "所有检查均已通过",
+      "desktop.github.status.checksRunning": "部分检查仍在运行",
+      "desktop.github.status.checksFailed": "部分检查未成功"
     }
   }
 }
