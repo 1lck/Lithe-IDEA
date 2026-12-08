@@ -360,24 +360,23 @@ func (a *App) testTree(c ui.C, p *project, s *testState) {
 	}
 	if i, ok := list.Submitted(); ok && i >= 0 && i < len(s.rows) {
 		s.selectRow(i, true, testRevealNone)
-		a.submitTestRow(p, s, s.rows[i])
+		a.submitTestRow(c, p, s, s.rows[i])
 	}
 }
 
 // submitTestRow is the double click or Enter on a row: a case opens its source, a suite folds or
-// unfolds. The list reports Enter in the paint after the key, where c.After keeps nothing, so the
-// change waits for the next wake.
-func (a *App) submitTestRow(p *project, s *testState, row testRow) {
+// unfolds.
+func (a *App) submitTestRow(c ui.C, p *project, s *testState, row testRow) {
 	if row.header() {
 		group := row.group
-		a.afterKey(func() {
+		c.After(func() {
 			a.performed("tests.fold", surfaceButton)
 			key := testGroupKey(s.groups[group].project, s.groups[group].suite)
 			s.setCollapsed(group, !s.collapsed[key])
 		})
 		return
 	}
-	a.openTestCase(p, s.results.Tests[row.index], surfaceButton)
+	a.openTestCase(c, p, s.results.Tests[row.index], surfaceButton)
 }
 
 // testGroupMark is the icon and tint of a suite: failed when any case failed, else passed when
@@ -436,7 +435,7 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 		ui.Text(c, formatTestDuration(int(*test.DurationMillis))).Shrink(0).FontSize(small).Color(a.colors.Subtle)
 	}
 	a.testRowMenu(c, p, s, element, test.Project, test.Suite, test.Case, func(surface actionSurface) {
-		a.openTestCase(p, test, surface)
+		a.openTestCase(c, p, test, surface)
 	}, canOpenTestCase(test))
 }
 
@@ -511,9 +510,8 @@ func canOpenTestCase(test core.BuildTestCase) bool {
 }
 
 // openTestCase opens a case's decoded location, or, when its report carried none, Search
-// Everywhere with its name. It runs the open at the next wake, as it moves the editor: Enter on a
-// row reaches here in the paint after the key, where c.After keeps nothing.
-func (a *App) openTestCase(p *project, test core.BuildTestCase, surface actionSurface) {
+// Everywhere with its name. It runs the open after the frame, as it moves the editor.
+func (a *App) openTestCase(c ui.C, p *project, test core.BuildTestCase, surface actionSurface) {
 	if test.Path != "" {
 		a.performed("workspace.tests.open", surface)
 		line := 0
@@ -522,7 +520,7 @@ func (a *App) openTestCase(p *project, test core.BuildTestCase, surface actionSu
 		}
 		path := resolveTestCasePath(p.root, test.Project, test.Path)
 		if last := p.tests.last; last != nil && last.source != nil {
-			a.afterKey(func() {
+			c.After(func() {
 				// The shared opener resolves links before opening a plugin-supplied location.
 				opener := pluginPageHost{a: a, project: p}
 				if err := opener.OpenFile(path, line+1, 1); err != nil {
@@ -531,14 +529,14 @@ func (a *App) openTestCase(p *project, test core.BuildTestCase, surface actionSu
 				}
 			})
 		} else {
-			a.afterKey(func() { a.openFileAtPosition(p, path, line, 0) })
+			c.After(func() { a.openFileAtPosition(p, path, line, 0) })
 		}
 		return
 	}
 	if test.Case != "" || test.Suite != "" {
 		a.performed("workspace.tests.openSource", surface)
 		suite, caseName := test.Suite, test.Case
-		a.afterKey(func() { a.openTestSource(p, suite, caseName) })
+		c.After(func() { a.openTestSource(p, suite, caseName) })
 	}
 }
 

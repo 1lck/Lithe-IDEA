@@ -700,8 +700,7 @@ func TestProjectSearchF4OpensTheSelectedMatchAndKeepsItsPlace(t *testing.T) {
 	press(gfx.KeyF7)
 	opensAt(p.search.matches[0], 2)
 
-	// Enter opens the selected match too. The list reports it in the paint after the key, where an
-	// action left for after the frame would be dropped.
+	// Enter opens the selected match too, through the action left for after the frame.
 	focusRow(3)
 	press(gfx.KeyEnter)
 	opensAt(p.search.matches[1], 3)
