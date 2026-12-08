@@ -163,9 +163,9 @@ type logView struct {
 	detailHash  string
 	metaParts   []logMetaPart
 
-	// file is the path of the selected changed file, and folder the path of the selected
-	// folder of the changed files; at most one of them is set.
-	file, folder string
+	// file points to the selected record in the commit. Two records can have the same display path.
+	file   *core.GitCommitFile
+	folder string
 	// files is the list of the changed files, fileRows the rows it shows and fileSelected
 	// the index of the selected one, -1 for none. fileWidthKeys, fileWidthOf and
 	// fileWidthFont are the rows, the commit and the font size files.RowWidth was measured
@@ -207,7 +207,7 @@ func (v *logView) reset() {
 	for _, field := range []*ui.Field{&v.search, &v.refSearch, &v.userSearch, &v.pathField} {
 		field.SetText("")
 	}
-	v.file, v.folder = "", ""
+	v.file, v.folder = nil, ""
 	v.dates = nil
 	v.arrowTips = logGraphArrowTips{}
 	v.pressedGraphArrow = logGraphArrowPress{}

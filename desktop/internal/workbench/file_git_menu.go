@@ -211,10 +211,34 @@ func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, repoID, 
 // also leaves combined history, where the same relative path could name files in other roots.
 func (a *App) showFileHistory(p *project, repoID, rel string) {
 	a.performed("git.showFileHistory", surfaceContextMenu)
-	a.setLogRepo(p, repoID, "", "")
 	a.layout.gitTab = gitTabLog
 	if !a.chrome.isOpen(catalogIndex[itemGit]) {
 		a.reduceChrome(core.SetChromeOpen(itemGit, true))
 	}
-	a.showLogFileHistory(p, rel)
+	a.showLogFileHistory(p, repoID, rel)
+}
+
+// showLogFileHistory applies a Git path identity in the checkout the file belongs to.
+func (a *App) showLogFileHistory(p *project, repoID, file string) {
+	if p.logReads.retired || file == "" {
+		return
+	}
+	root := p.rootOf(repoID)
+	if root == "" {
+		return
+	}
+	a.performed("git.log.fileHistory", surfaceButton)
+	a.setLogRepo(p, repoID, "", "")
+	l := &p.log
+	if !l.started {
+		a.loadLog(p)
+	}
+	if l.fileHistoryRoot != root || l.path != file {
+		l.setGraph(core.Graph{})
+	}
+	l.path, l.fileHistoryRoot = file, root
+	a.logView.pathField.SetText(file)
+	if !l.loading {
+		a.reproject(p, 0)
+	}
 }

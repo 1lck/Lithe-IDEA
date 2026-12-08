@@ -67,7 +67,10 @@ type GitHistoryPage struct {
 type GitCommitFile struct {
 	// Status is the normalized name-status code, such as "A", "M", "D" or "R".
 	Status string `json:"status"`
-	Path   string `json:"path"`
+	// Path is the display spelling Git reports, including any quoting and escaping.
+	Path string `json:"path"`
+	// LiteralPath is the unescaped repository-relative identity, empty when Core cannot supply it.
+	LiteralPath string `json:"literalPath,omitempty"`
 }
 
 // GitCommitDetail is one commit with the body of its message.

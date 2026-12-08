@@ -165,8 +165,9 @@ func TestFileGitMenuUsesTheFilesRepository(t *testing.T) {
 						return commit.Subject == "initial "+scene.fileRepo
 					}) && h.shows("initial "+scene.fileRepo)
 			})
-			if len(p.log.commits) != 1 || p.log.path != file {
-				t.Fatalf("Git log has %d commits and path %q, want one commit for %q", len(p.log.commits), p.log.path, file)
+			h.wantHistorySubjects(p, "initial "+scene.fileRepo)
+			if got := h.app.logView.pathField.Text(); got != file {
+				t.Fatalf("Git Log Paths prefilled %q, want %q", got, file)
 			}
 		})
 	}

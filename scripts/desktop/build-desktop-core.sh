@@ -484,7 +484,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # session cache refresh when a source parser revision changes.
 # Core main at aa445e5 (#297): workbench.workspaceSession.normalize and .planRestore
 # for default automatic workspace session save and startup restore.
-PINNED_CORE_REVISION="aa445e5381f130c4b1c3e5e85fd52ab134308172"
+# Core #299 exposes Git tree path identity alongside the existing display spelling.
+PINNED_CORE_REVISION="4f6ca86725aa05cf83c04a85d6f98e5047a1b428"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

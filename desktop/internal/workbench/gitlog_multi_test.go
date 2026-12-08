@@ -492,3 +492,33 @@ func TestMergedLogWalkEndsAtCoresBound(t *testing.T) {
 		t.Fatal("a log whose walks read their whole histories says it reached its limit")
 	}
 }
+
+func TestWorkspaceLogFileHistoryUsesSelectedCommitsRepository(t *testing.T) {
+	root := newWorkspaceFolder(t, "alpha", "beta")
+	for _, repo := range []string{"alpha", "beta"} {
+		checkout := filepath.Join(root, repo)
+		commitHistoryFile(t, checkout, "config.go", "package "+repo+"\n", "config in "+repo)
+		commitHistoryFile(t, checkout, "config.go.bak", "backup\n", "backup in "+repo)
+	}
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openWorkspaceFolder(root)
+	alpha, beta := repositoryID(t, p, "alpha"), repositoryID(t, p, "beta")
+	h.app.layout.gitTab = gitTabLog
+	if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+		h.click(center(h.button(itemGit)))
+	}
+	h.app.chooseLogRepos(p, []string{alpha, beta})
+	h.settleUntil("both repositories' histories", func() bool {
+		return p.walksSeveral() && !p.log.loading && len(p.log.graph.Rows) == 6
+	})
+	h.clickNamed("config in beta")
+	h.settleUntil("the selected commit from beta", func() bool {
+		return p.log.filesState == logFilesReady && p.logCommitRepo(p.log.selected) == beta
+	})
+	h.clickNamed("config.go")
+	h.clickNamed(h.app.text.Git.FileHistory)
+	h.wantHistorySubjects(p, "config in beta")
+	if p.walksSeveral() || p.logRepoID() != beta {
+		t.Fatalf("file history walked %q (merged %t), want beta alone", p.logRepoID(), p.walksSeveral())
+	}
+}

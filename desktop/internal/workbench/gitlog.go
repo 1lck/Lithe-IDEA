@@ -157,10 +157,13 @@ type gitLogState struct {
 	// filtering or the repository context changes the order. Nil uses the loaded index.
 	projectedRows []int32
 
-	// The filters as applied, and the files of the commits the path filter has seen.
 	text, user, path string
 	date             logDate
-	pathFiles        map[string][]core.GitCommitFile
+	// A file history action scopes Paths to one repository and a literal Git path.
+	fileHistoryRoot string
+	// Core can return different commit files when run from a repository subdirectory.
+	pathFilesRoot string
+	pathFiles     map[string][]core.GitCommitFile
 
 	// selected is the hash of the selected commit; files, filesState and detail are what
 	// the kernel answered about it.
@@ -268,6 +271,10 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 		*l = newGitLogState()
 		l.started = true
 	}
+	if !p.logFileHistoryInScope() {
+		l.path, l.fileHistoryRoot = "", ""
+		a.logView.pathField.SetText("")
+	}
 	a.releaseLogCursor(p)
 	l.gen++
 	gen := l.gen
@@ -352,7 +359,9 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			l.cursor, l.hasMore, l.limitReached = page.NextCursor, page.HasMore, page.LimitReached
 			l.resumeToken = page.ResumeToken
 			l.cursorRoot = root
-			l.setGraph(graph)
+			if l.fileHistoryRoot == "" || l.pendingSelectHash != "" {
+				l.setGraph(graph)
+			}
 			if l.pendingSelectHash != "" {
 				target := l.pendingSelectHash
 				l.pendingSelectHash = ""
@@ -640,6 +649,7 @@ type logProjection struct {
 	current          string
 	expanded         bool
 	text, user, path string
+	exactPath        bool
 	after, before    *int64
 	pathFiles        map[string][]core.GitCommitFile
 }
@@ -674,7 +684,13 @@ func (a *App) reproject(p *project, delay time.Duration) {
 		expanded: l.expanded,
 		text:     strings.ToLower(l.text),
 		user:     l.user,
-		path:     strings.ToLower(l.path),
+		path:     l.path,
+	}
+	root := p.logRoot()
+	if l.fileHistoryRoot != "" {
+		root, in.exactPath = l.fileHistoryRoot, true
+	} else {
+		in.path = strings.ToLower(in.path)
 	}
 	if len(in.window) < len(in.commits) || in.origins != nil {
 		in.window = nil
@@ -688,12 +704,14 @@ func (a *App) reproject(p *project, delay time.Duration) {
 	}
 	if in.path != "" {
 		in.pathFiles = make(map[string][]core.GitCommitFile, len(l.pathFiles))
-		for k, v := range l.pathFiles {
-			in.pathFiles[k] = v
+		if root == l.pathFilesRoot {
+			for k, v := range l.pathFiles {
+				in.pathFiles[k] = v
+			}
 		}
 	}
 	dated := l.date != logAnyTime
-	kernel, root := a.kernel, p.logRoot()
+	kernel := a.kernel
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		if delay > 0 {
 			select {
@@ -721,7 +739,7 @@ func (a *App) reproject(p *project, delay time.Duration) {
 			}
 			l.projStop = nil
 			if files != nil {
-				l.pathFiles = files
+				l.pathFiles, l.pathFilesRoot = files, root
 			}
 			if err != nil {
 				l.projFailed = true
@@ -741,6 +759,9 @@ func (a *App) reproject(p *project, delay time.Duration) {
 			}
 			l.setGraph(graph)
 			l.projectedRows = projectedRows
+			if in.exactPath && l.selected != "" && l.visibleRow(l.selected) < 0 {
+				a.selectCommit(p, "")
+			}
 			l.projFailed = false
 		}
 	})
@@ -792,6 +813,9 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 					}
 				}
 				keep[i] = slices.ContainsFunc(files, func(f core.GitCommitFile) bool {
+					if in.exactPath {
+						return f.LiteralPath == in.path
+					}
 					return strings.Contains(strings.ToLower(f.Path), in.path)
 				})
 			}
@@ -941,6 +965,9 @@ func (a *App) selectCommit(p *project, hash string) {
 	l.stopLogSelection()
 	gen := l.selGen
 	l.files, l.folders, l.detail = nil, nil, nil
+	if a.project == p {
+		a.logView.file, a.logView.folder = nil, ""
+	}
 	clear(l.closedFolders)
 	if hash == "" {
 		l.filesState = logFilesIdle
