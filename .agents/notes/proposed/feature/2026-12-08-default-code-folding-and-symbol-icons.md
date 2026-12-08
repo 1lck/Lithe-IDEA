@@ -61,26 +61,34 @@
   - 输出：要折叠的范围，每项带起始行和结束行，按起始行升序排列。同一起始行只保留一项，取最长的。返回起止行而不只返回起始行，是因为同一行可能开始多个范围，而 Core 检查“必须可见的行”时依据的是具体某一个范围；视图按起止行折叠，结果才和检查一致。
   - 识别和对应规则只在这里实现一份。
 - 新增 fixture，例如 `rust/fixtures/editor/default-folding-v1.json`，至少覆盖：import 块；带 Javadoc 和注解的方法；参数分多行的方法签名；匿名类作为方法调用的参数；局部类；内部类里的方法；单行方法（没有可折叠范围）；符号为 `null`（只处理 import）；某个范围包含必须可见的行。
+- 输入有上限：折叠范围 50,000 个，符号 50,000 个（只在需要符号时计数），必须可见的行 10,000 个。超过时返回 `invalid_request`。
+- 已提交为 Draft PR [Lithe-IDEA/Lithe-core-rust#304](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/304)。
 - 这些改动只涉及 Core 内部命令和应用契约，不改插件契约，不升任何版本，也不需要改四种语言的插件 SDK。合入后，把 `scripts/desktop/build-desktop-core.sh` 的 `PINNED_CORE_REVISION` 升到包含这次改动的 commit。
 
 **桌面端（本仓库，第二个 PR）**
 
 - `desktop/internal/core/`：新增调用 `editor.folding.defaultCollapsed` 的方法；同步 `EditorStoredPreferences`、`EditorPreferences` 的新字段。
 - `desktop/internal/workbench/folding.go`：
-  - `documentFolds` 增加默认折叠状态，取值为“待应用 / 已应用 / 已跳过”，并记录文档打开时的版本号（revision）。
-  - 从语言服务器或插件拿到折叠范围后，把带 `kind` 的原始范围交给默认折叠流程。按缩进算出的范围没有 `kind`，不触发这个流程。原始范围只在流程进行中暂存，结束后释放，不常驻内存。
-  - 以下情况直接标记为“已跳过”：虚拟文档、对比视图、文档版本号已经不等于打开时的版本号（用户已经编辑过）、4 项设置全部关闭。
-  - 只有开启了方法、内部类或方法内的类，并且服务器支持文档符号时，才请求一次文档符号（`pluginSemanticDocumentSymbols`）。如果 Structure 窗口已经有同一文档、同一版本的符号，直接复用。只开 import 时不发这个请求。
-  - Core 调用在后台执行，结果回到界面线程后，先检查文档仍是同一个、版本号没变、流程没被重置（generation 一致），再应用。
-- `desktop/internal/editorview/fold.go`：新增批量折叠方法，例如 `CollapseFolds(folds []FoldRange)`，按 Core 返回的起止行一次折叠多个范围，只重算一次布局（`refold`）。折叠时保持当前第一行可见内容的位置不变，避免语言服务器结果来得晚时页面跳动。另外跳过会把任一光标藏起来的范围，作为视图的兜底，防止 Core 计算期间光标已经移动。
-- 必须保持可见的行：发起 Core 调用时，所有光标（含多光标）和选区锚点所在的行。
+  - `documentFolds` 增加默认折叠状态，分“等待 / 进行中 / 结束”三个阶段，并记录文档打开时的版本号（revision）。流程写在新文件 `folding_defaults.go`。
+  - 从语言服务器或插件拿到折叠范围后，把带 `kind` 的原始范围交给默认折叠流程。按缩进算出的范围没有 `kind`，不触发这个流程。空的折叠范围不算第一次结果，继续等待，因为服务器可能还没读完文件。原始范围只在流程进行中暂存，结束后释放，不常驻内存。
+  - 以下情况直接结束，不折叠：虚拟文档、没有标签页的文档（`documents_tabless.go` 打开的文档）、文档版本号已经不等于打开时的版本号（用户已经编辑过）、4 项设置全部关闭。对比视图有自己的编辑视图（`difftab.go`），不经过文档折叠，不受影响。
+  - 只有开启了方法、内部类或方法内的类，并且服务器支持文档符号时，才请求一次文档符号。请求用单独的语义方法 `defaultFoldSymbols`，和 Structure 窗口共用文档符号能力和服务器。如果 Structure 窗口已经有同一文档、同一版本的符号，直接复用。只开 import 时不发这个请求。文档符号 10 秒内没有回答就放弃，退回只处理 import。
+  - Core 调用在后台执行，结果回到界面线程后，先检查文档仍然打开、流程仍在进行中、版本号没变，再应用。关闭文档时，`documentFolds.release` 取消进行中的请求和计时器。
+- `desktop/internal/editorview/fold.go`：新增批量折叠方法 `CollapseFolds(folds []FoldRange) bool`，按 Core 返回的起止行一次折叠多个范围，先设好全部折叠状态，再只重算一次布局（`refold`）。
+  - 只折叠和视图自己的范围起止行完全一致的项。视图每个起始行只保留最长的范围，和 Core 的取法相同，所以正常情况下都能对上；对不上的项跳过，不去猜。
+  - 折叠时保持当前第一行可见内容的位置不变，避免语言服务器结果来得晚时页面跳动。如果那一行本身被新折叠藏起来，就改为保持包住它的最外层折叠的起始行。
+  - 跳过会把任一光标或选区锚点藏起来的范围，作为视图的兜底，防止 Core 计算期间光标已经移动。
+- 必须保持可见的行：发起 Core 调用时，所有光标（含多光标）和选区锚点所在的行，由 `editorview` 新增的 `CaretLines()` 给出。
 - 会话恢复重新打开的文件走同一流程，恢复后的光标行自然会被保护。本期不保存用户手动折叠的状态。
-- 失败处理：文档符号请求失败时，退回只处理 import；Core 命令失败时，标记为“已跳过”。两种情况都用 `backgroundFailed` 记录，事件为 `app.background.operation_failed`，`operation` 写 `editor_default_folding`。不弹提示，不影响手动折叠。
+- 失败处理（不弹提示，不影响手动折叠）：
+  - 服务器对文档符号请求报错，或请求没能提交时，退回只处理 import。服务器报错已经由语义请求层记录（`operation` 为 `plugin_semantics.defaultFoldSymbols`），这里不重复记录。
+  - 文档符号超时、符号解码失败时，退回只处理 import；Core 命令失败时直接结束，不折叠。这三种情况用 `backgroundFailed` 记录，事件为 `app.background.operation_failed`，`operation` 写 `editor_default_folding`。
 
 **设置页（同在第二个 PR）**
 
-- `desktop/internal/settingswindow/`：在编辑器页（`window_view.go` 的 `editorPage`）的显示卡片后面，新增“代码折叠”卡片。读写方式和 `editor_preferences_view.go` 的现有开关一样，通过 Core 解析、发布到已打开的窗口；“恢复默认”恢复为 import 开、其余关。
-- 文案全部放在 `shared/i18n/`，中英文同时补齐，例如 `desktop.editorPrefs.folding.*`。运行 `node scripts/i18n/generate-i18n.mjs`，提交生成结果。设置搜索要能用“折叠”“fold”“import”找到这张卡片。
+- `desktop/internal/settingswindow/editor_folding_view.go`：在编辑器页（`window_view.go` 的 `editorPage`）的最后，新增“代码折叠”卡片。放在最后，编辑器页已有卡片的位置都不变。读写方式和 `editor_preferences_view.go` 的现有开关一样：只写用户改过的那一项，通过 Core 解析、发布到已打开的窗口；“恢复默认”恢复为 import 开、其余关。
+- 文案全部放在 `shared/i18n/features/editor-default-folding.json`，键名为 `desktop.editorPrefs.folding.*`，中英文同时补齐。运行 `node scripts/i18n/generate-i18n.mjs`，提交生成结果。
+- 设置搜索靠编辑器页的关键词词条 `desktop.editorPrefs.folding.keywords`：中文界面用“折叠”“fold”“import”都能找到编辑器页，英文界面用“fold”“import”能找到。英文词条里不放中文。
 
 ### 二、符号类型图标（方案 A，第三个 PR）
 
@@ -94,7 +102,7 @@
 ### 正确做法
 
 - 用 `kind == "imports"` 识别 import，用 `SymbolKind` 和符号的父子关系识别方法和类。
-- 识别和对应规则只写在 Core，桌面端只把 Core 返回的起始行交给视图。
+- 识别和对应规则只写在 Core，桌面端只把 Core 返回的起止行交给视图。
 - 只在第一次拿到语言服务器或插件的折叠范围时应用一次，之后尊重用户的手动操作。
 
 ### 不要这样做
@@ -195,7 +203,7 @@ LSP 允许自定义 `kind` 字符串，这样匹配最准确。不采用的原�
 
 - “外观与行为 → 编辑器”里能看到“代码折叠”卡片，4 个开关显示的是实际生效值（默认 import 开、其余关），ⓘ 说明适用条件。
 - 修改后重启应用，设置保持不变；“恢复默认”恢复为 import 开、其余关。
-- 中文和英文界面下，搜索“折叠”“fold”“import”都能找到这张卡片。
+- 中文界面搜索“折叠”“fold”“import”，英文界面搜索“fold”“import”，都能找到这张卡片所在的编辑器页。
 
 ### 图标
 
@@ -209,8 +217,8 @@ LSP 允许自定义 `kind` 字符串，这样匹配最准确。不采用的原�
 - 桌面端测试按 `.agents/skills/write-stable-tests/SKILL.md` 编写，不依赖任何具体插件：
   - 语言服务器来源：用合成插件（插件 ID 形如 `dev.lithe.test.folding`）和测试提供的替身语言服务器，返回带 `kind` 的折叠范围和文档符号，断言折叠了哪些行、只应用一次、编辑后不再重新折叠、光标所在的范围不折叠。
   - 插件提供者来源：沿用 `newRegisteredProviderFixture`（`completion_provider_test.go`）的方式覆盖。
-  - 失败路径：文档符号请求失败时只折叠 import，并记录 `app.background.operation_failed`。
-- `editorview` 的批量折叠有单元测试：一次只重算一次布局，第一行可见内容位置不变，不隐藏光标。
+  - 失败路径：文档符号请求失败时只折叠 import；文档符号超时时只折叠 import，并记录 `app.background.operation_failed`。
+- `editorview` 的批量折叠有单元测试：只折叠视图自己的范围，第一行可见内容位置不变，不隐藏光标。“只重算一次布局”由实现的写法保证（先设好全部折叠状态再调用一次 `refold`），不单独测试。
 - 截图证据：设置卡片和 import 折叠后的编辑器各有中文深色和英文浅色的无头截图；Structure 窗口和全局搜索的图标各有亮暗两套截图。
 - 性能：在同一台空闲机器上，分别在改动前后运行 `scripts/desktop/perf/editor-bench.sh` 和 `scripts/desktop/perf/workbench-bench.sh`，对比结果写进 PR 说明；新引入的超预算项逐项解释。
 - i18n：`node scripts/i18n/verify-app-language-localization.mjs` 和 `node scripts/i18n/generate-i18n.mjs --check` 通过。
@@ -235,10 +243,13 @@ LSP 允许自定义 `kind` 字符串，这样匹配最准确。不采用的原�
 ## 适用范围
 
 - `desktop/internal/workbench/folding.go`
+- `desktop/internal/workbench/folding_defaults.go`
 - `desktop/internal/editorview/fold.go`
 - `desktop/internal/core/plugin_symbols.go`
 - `desktop/internal/core/editor_essentials.go`
+- `desktop/internal/core/default_folding.go`
 - `desktop/internal/settingswindow/editor_preferences_view.go`
+- `desktop/internal/settingswindow/editor_folding_view.go`
 - `desktop/internal/workbench/outline_view.go`
 - `desktop/internal/workbench/search_everywhere_lsp.go`
 - `desktop/internal/workbench/search_everywhere_view.go`
