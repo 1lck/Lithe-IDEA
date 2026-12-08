@@ -3,6 +3,9 @@ package aiwindow
 import (
 	"testing"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // wallInstant is the instant the clock of a zone shows a minute of a civil date, over the zones'
@@ -308,5 +311,25 @@ func TestUsageBarsKnowTheirStretch(t *testing.T) {
 		if s.until-s.from != hourMillis {
 			t.Fatalf("an hour's bar spans %d ms", s.until-s.from)
 		}
+	}
+}
+
+// Stepping the hours InputNumber with the keyboard updates the model's hours range.
+func TestUsageHoursInputNumberKeyboardStepUpdatesRange(t *testing.T) {
+	w, driver, _ := paintedWindow(t, PageUsage)
+	w.model.setHours(6)
+	settle(t, w.model)
+	paint(t, driver)
+
+	clickNamed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.usage.hoursBack"))
+	if err := driver.Key(gfx.KeyUp, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	settle(t, w.model)
+	paint(t, driver)
+
+	if w.model.usage.hours != 7 {
+		t.Fatalf("hours after KeyUp = %d, want 7", w.model.usage.hours)
 	}
 }

@@ -129,9 +129,13 @@ func TestRunConfigInterpreterListsTheTerminalShells(t *testing.T) {
 	if *interpreter != bashPath || !h.hasPopupItem(custom) {
 		t.Fatalf("Custom…: interpreter %q, custom field shown %v", *interpreter, h.hasPopupItem(custom))
 	}
+	h.app.post(func(*App) { f.dirty = false })
+	h.settle()
 	h.typeInto(custom, func() { *interpreter = "" }, "tools/sh")
-	if *interpreter != "tools/sh" || !h.hasPopupItem(custom) {
-		t.Fatalf("typed interpreter %q, custom field shown %v", *interpreter, h.hasPopupItem(custom))
+	awaitStateWithin(t, h, 10*time.Second, "the form refresh after custom interpreter edit", func() bool { return !f.refreshing })
+	h.settle()
+	if *interpreter != "tools/sh" || !h.hasPopupItem(custom) || !f.dirty {
+		t.Fatalf("typed interpreter %q, custom field shown %v, form dirty %v", *interpreter, h.hasPopupItem(custom), f.dirty)
 	}
 
 	choose(shell("bash", bashPath))
