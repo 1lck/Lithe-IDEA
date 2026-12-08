@@ -93,6 +93,7 @@ type shownTab struct {
 	lsp bool
 	// agent is the conversation an Agent tab shows (agents_tab.go).
 	agent *agentConversation
+	pr    *pullRequestTab
 }
 
 // member is the name the group lists the tab's terminal, file or diff under.
@@ -108,6 +109,8 @@ func (s shownTab) member() string {
 		return lspLogMember
 	case s.agent != nil:
 		return agentMember(s.agent.tab)
+	case s.pr != nil:
+		return pullRequestMember(s.pr.id)
 	}
 	return terminalMember(s.term.id)
 }
@@ -209,6 +212,10 @@ func (a *App) groupTabs(group string) ([]shownTab, string) {
 			}
 		} else if member == lspLogMember {
 			shown = append(shown, shownTab{lsp: true})
+		} else if id, ok := memberPullRequest(member); ok {
+			if tab := p.pullRequestTabs.find(id); tab != nil {
+				shown = append(shown, shownTab{pr: tab})
+			}
 		} else if id, ok := memberAgent(member); ok {
 			if conversation := a.agentsView.tabConversation(id); conversation != nil {
 				shown = append(shown, shownTab{agent: conversation})
@@ -238,7 +245,7 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 	if s.lsp {
 		return tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 	}
-	if s.agent != nil {
+	if s.agent != nil || s.pr != nil {
 		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 		return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
 	}
@@ -508,6 +515,8 @@ func (a *App) selectTab(t shownTab) {
 		a.selectLSPLog(a.project)
 	case t.agent != nil:
 		a.selectAgentTab(a.project, t.agent.tab)
+	case t.pr != nil:
+		a.selectPullRequestEditorTab(a.project, t.pr.id)
 	default:
 		a.selectTerminal(a.project, t.term.id)
 	}
@@ -526,6 +535,8 @@ func (a *App) closeTab(t shownTab) {
 		a.closeLSPLog(a.project)
 	case t.agent != nil:
 		a.closeAgentEditorTab(a.project, t.agent)
+	case t.pr != nil:
+		a.closePullRequestTab(a.project, t.pr)
 	default:
 		a.requestCloseTerminal(a.project, t.term.id)
 	}
@@ -640,6 +651,8 @@ func (a *App) tabLabel(t shownTab) string {
 		return i18n.Shared(a.language(), "logs.language.tabTitle")
 	case t.agent != nil:
 		return agentConversationTitle(t.agent)
+	case t.pr != nil:
+		return a.pullRequestEditorTitle(t.pr)
 	}
 	return a.terminalTitle(t.term)
 }
@@ -659,6 +672,8 @@ func (a *App) tabIcon(t shownTab) gfx.Icon {
 		return icons.FileText
 	case t.agent != nil:
 		return a.agentIcon(t.agent.agent.Key())
+	case t.pr != nil:
+		return icons.Github
 	}
 	return icons.SquareTerminal
 }

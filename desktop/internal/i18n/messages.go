@@ -124,6 +124,8 @@ type ToolMessages struct {
 	Structure     string
 	Find          string
 	Git           string
+	GitHub        string
+	GitHubToggle  string
 	Terminal      string
 	Problems      string
 	References    string

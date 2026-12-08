@@ -154,6 +154,7 @@ const (
 	itemStructure  = "structure"
 	itemFind       = "find"
 	itemGit        = "git"
+	itemGitHub     = "github"
 	itemTerminal   = "terminal"
 	itemProblems   = "problems"
 	itemReferences = "references"
@@ -259,6 +260,7 @@ var catalog = []item{
 	{id: itemToolWindows, zone: zoneLeftTop, icon: stripeLucide(icons.Ellipsis), label: func(m *i18n.Messages) string { return m.Tools.ToolWindows }},
 
 	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, panel: true},
+	{id: itemGitHub, zone: zoneLeftTop, icon: stripeLucide(icons.Github), label: func(m *i18n.Messages) string { return m.Tools.GitHub }, shortcut: "tool.github", panel: true, local: true},
 	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, panel: true},
 	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, panel: true},
 	// References and Security are secondary: their buttons start in the "…" list. Finding usages
@@ -649,6 +651,7 @@ func (a *App) loadChrome() {
 		return
 	}
 	a.chrome.apply(layout)
+	a.ensurePullRequests(a.project)
 }
 
 // reduceChrome sends one layout action to the kernel, shows the result and saves it
@@ -665,6 +668,11 @@ func (a *App) reduceChrome(action core.ChromeAction) {
 	a.chrome.apply(layout)
 	if a.project != nil && !a.chrome.isOpen(catalogIndex[itemFind]) {
 		a.cancelProjectSearch(a.project)
+	}
+	if !a.chrome.isOpen(catalogIndex[itemGitHub]) {
+		a.closePullRequests()
+	} else {
+		a.ensurePullRequests(a.project)
 	}
 	// The Problems list copies the diagnostics it submits to Core. Drop that copy
 	// when the tool window closes; opening it again asks Core for a fresh answer.
