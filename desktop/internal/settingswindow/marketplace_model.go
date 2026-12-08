@@ -79,6 +79,10 @@ type marketplaceState struct {
 	quiet    bool
 	now      func() time.Time
 	selected string
+	// linked is the plugin a lithe://plugins/ link asked for. While it is the selected one it
+	// stays selected when an index arrives without it, and the detail says the store has no such
+	// plugin instead of quietly showing another.
+	linked string
 	// index is rebuilt only when a new catalog arrives, not on every drag frame.
 	index  map[string]int
 	err    error
@@ -307,6 +311,26 @@ func (m *marketplaceState) chooseSource(source int) {
 	m.start()
 }
 
+// linkedSource is the community store, whose plugins lithe://plugins/ links name: the store the
+// Lithe website lists.
+const linkedSource = 0
+
+// showLinked selects the plugin id of the community store, switching to that store when another
+// is shown. The list scrolls to it once its index is shown, even when it was already selected.
+func (m *marketplaceState) showLinked(id string) {
+	m.chooseSource(linkedSource)
+	m.selected, m.linked, m.listFor = id, id, ""
+}
+
+// linkedMissing reports whether the shown index lacks the plugin a link selected.
+func (m *marketplaceState) linkedMissing() bool {
+	if m.status != marketReady || m.linked == "" || m.selected != m.linked {
+		return false
+	}
+	_, found := m.index[m.linked]
+	return !found
+}
+
 // close stops wanting the fetch, which cancels it, and forgets what the search found.
 func (m *marketplaceState) close() {
 	m.active, m.quiet = false, false
@@ -359,7 +383,7 @@ func (m *marketplaceState) apply(snapshot marketplace.Snapshot, err error) {
 	for i, plugin := range snapshot.Index.Plugins {
 		m.index[plugin.ID] = i
 	}
-	if _, ok := m.index[m.selected]; ok {
+	if _, ok := m.index[m.selected]; ok || (m.selected != "" && m.selected == m.linked) {
 		return
 	}
 	m.selected = ""
