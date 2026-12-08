@@ -1736,10 +1736,9 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		chosen := value.Value == shown
 		item := row.Element.FillWidth().MinHeight(28).PadX(8).PadY(4).Gap(8).Radius(6).Items(ui.Center).
 			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
-		switch {
-		case chosen:
-			item.Background(a.colors.Active)
-		case keyed && row.Current():
+		// The check marks the value in effect and the highlight marks the row the keys are on, as
+		// in the model list, so the highlight is the one thing that moves with the arrows.
+		if keyed && row.Current() {
 			item.Background(a.colors.Hover)
 		}
 		if value.Description != "" && !described {
