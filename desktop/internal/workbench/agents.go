@@ -104,6 +104,7 @@ type agentsState struct {
 	// (agents_resume.go).
 	resumePrompts     map[string]string
 	resumeAttachments map[string][]string
+	resumeReferences  map[string][]agents.ComposerReference
 	// warmKey is the agentResumeKey of the session a viewer resumed when its field took focus,
 	// before anything was sent (warmRecord); warmPending is set while that start runs. A session
 	// nothing was sent to is closed once its viewer closes (closeAbandonedWarmup).
@@ -181,9 +182,11 @@ type agentConversation struct {
 	// are applied once.
 	seen uint64
 	// recovered is independent of seen: a recovery can outlive replay history.
-	recovered uint64
-	list      ui.ListState
-	prompt    string
+	recovered  uint64
+	list       ui.ListState
+	prompt     string
+	references []agents.ComposerReference
+	composer   agentComposerState
 	// attachments are the paths of the files and folders attached to the next prompt, in the
 	// order the user attached them; drop is the prompt card's area for files dragged from the
 	// system, and pasting counts the pasted pictures still being saved (agents_attachments.go).
@@ -1248,7 +1251,7 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			continue
 		}
 		if event.Sequence > conversation.recovered {
-			conversation.restoreInput(event.Event.Content.Text, event.Event.Content.Attachments)
+			conversation.restoreInput(event.Event.Content.Text, event.Event.Content.Attachments, event.Event.Content.References...)
 			conversation.recovered = event.Sequence
 		}
 	}
@@ -1301,7 +1304,8 @@ func (conversation *agentConversation) canInput(mode string) bool {
 	return mode == "queue" && t.Interaction.CanQueue
 }
 
-func (conversation *agentConversation) restoreInput(text string, attachments []agents.InputAttachment) {
+func (conversation *agentConversation) restoreInput(text string, attachments []agents.InputAttachment, references ...agents.ComposerReference) {
+	conversation.references = append(references, conversation.references...)
 	if conversation.prompt == "" {
 		conversation.prompt = text
 	} else if text != "" {
@@ -1387,8 +1391,17 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 		a.notify(i18n.Shared(a.language(), "desktop.agents.promptTooLong"))
 		return
 	}
+	references := slices.Clone(conversation.references)
+	mentions := slices.Clone(conversation.composer.mentions)
+	if !fromField && conversation.lastPrompt() >= 0 {
+		references = slices.Clone(conversation.transcript.Entries[conversation.lastPrompt()].References)
+		mentions = nil
+	}
+	restoreText, restoreAttachments, restoreReferences := text, slices.Clone(attachments), slices.Clone(references)
 	if fromField {
 		conversation.prompt, conversation.attachments = "", nil
+		conversation.references, conversation.composer.mentions = nil, nil
+		a.dismissAgentComposer(conversation)
 	}
 	conversation.busy, conversation.sentAt = true, a.now()
 	if conversation.firstLine == "" {
@@ -1402,7 +1415,7 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 		retrySerial = conversation.transcript.Entries[conversation.lastPrompt()].Serial
 	}
 	if mode == "send" {
-		conversation.transcript.ShowPending(text, attachments)
+		conversation.transcript.ShowPending(text, attachments, references...)
 	}
 	conversation.list.ScrollToEnd()
 	kernel, session := a.agentKernel, conversation.transcript.Session
@@ -1410,10 +1423,18 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		var turn uint64
 		var err error
-		if retrySerial != 0 {
-			turn, err = kernel.Retry(ctx, session, text, attachments, retrySerial)
-		} else {
-			turn, err = kernel.Input(ctx, session, text, attachments, mode, expected)
+		if len(mentions) > 0 {
+			_, attachments, text, err = reconcileAgentFileMentions(ctx, kernel, text, attachments, mentions)
+		}
+		if err == nil && len(references) > 0 {
+			references, err = kernel.ComposerReconcile(ctx, text, references)
+		}
+		if err == nil {
+			if retrySerial != 0 {
+				turn, err = kernel.Retry(ctx, session, text, attachments, retrySerial, references...)
+			} else {
+				turn, err = kernel.Input(ctx, session, text, attachments, mode, expected, references...)
+			}
 		}
 		return func(a *App) {
 			conversation.busy = false
@@ -1423,11 +1444,12 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 				}
 				conversation.sentAt = time.Time{}
 				if fromField {
-					attached := make([]agents.InputAttachment, len(attachments))
-					for i, path := range attachments {
+					attached := make([]agents.InputAttachment, len(restoreAttachments))
+					for i, path := range restoreAttachments {
 						attached[i].Path = path
 					}
-					conversation.restoreInput(text, attached)
+					conversation.restoreInput(restoreText, attached, restoreReferences...)
+					conversation.composer.mentions = append(mentions, conversation.composer.mentions...)
 				}
 				a.operationFailed("agents_prompt", err)
 				reason := a.agentFailure(err)
@@ -1538,6 +1560,7 @@ func (a *App) setAgentOption(p *project, conversation *agentConversation, settin
 }
 
 func (a *App) releaseConversationView(conversation *agentConversation) {
+	a.dismissAgentComposer(conversation)
 	a.releaseRecordView(conversation.history)
 	a.releaseAgentView(conversation.transcript.Session)
 }
@@ -1602,6 +1625,7 @@ func (a *App) closeAgentSessions(p *project) {
 	var sessions []string
 	for _, conversation := range conversations {
 		a.closeAgentContextPicker(conversation)
+		a.dismissAgentComposer(conversation)
 		if conversation.transcript.Live() {
 			sessions = append(sessions, conversation.transcript.Session)
 		}

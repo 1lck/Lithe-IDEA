@@ -99,9 +99,11 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 	if conversation.history != nil && conversation.history.cwd != "" && (p == nil || !sameProjectRoot(conversation.history.cwd, p.root)) {
 		a.performed("agents.history.continue", surface)
 		a.queueResumeAttachments(pluginID, agentID, sessionID, attachments)
+		a.queueResumeReferences(pluginID, agentID, sessionID, conversation.references)
 		a.resumeSession(p, aiwindow.Resume{
 			PluginID: pluginID, AgentID: agentID, SessionID: sessionID,
 			Cwd: conversation.history.cwd, Prompt: text, InEditor: conversation.tab != 0,
+			References: slices.Clone(conversation.references), Attachments: attachments,
 		})
 		return
 	}
@@ -272,6 +274,12 @@ func (a *App) resumeSessionWith(p *project, session agents.RecordedSession, prom
 // record has no directory, and sends resume's prompt as the conversation's next turn unless it is
 // empty.
 func (a *App) resumeSession(p *project, resume aiwindow.Resume) {
+	if resume.References == nil {
+		resume.References = slices.Clone(a.agentsView.resumeReferences[agentResumeKey(resume.PluginID, resume.AgentID, resume.SessionID)])
+	}
+	if resume.Attachments == nil {
+		resume.Attachments = slices.Clone(a.agentsView.resumeAttachments[agentResumeKey(resume.PluginID, resume.AgentID, resume.SessionID)])
+	}
 	if resume.Cwd != "" && (p == nil || !sameProjectRoot(resume.Cwd, p.root)) {
 		a.resumeFromAIWindow(resume)
 		return
@@ -301,6 +309,7 @@ func (a *App) continueRecord(p *project, record *agentRecord) {
 	if (text == "" && len(attachments) == 0) || record.continuing || record.conversation.pasting != 0 {
 		return
 	}
+	a.queueResumeReferences(record.pluginID, record.agentID, record.sessionID, record.conversation.references)
 	if record.warming {
 		// The session is already being resumed for the field: the message waits for that
 		// conversation rather than starting a second one.
@@ -340,6 +349,19 @@ func (a *App) queueResumeAttachments(pluginID, agentID, sessionID string, attach
 		v.resumeAttachments = map[string][]string{}
 	}
 	v.resumeAttachments[key] = slices.Clone(attachments)
+}
+
+func (a *App) queueResumeReferences(pluginID, agentID, sessionID string, references []agents.ComposerReference) {
+	v := &a.agentsView
+	key := agentResumeKey(pluginID, agentID, sessionID)
+	if len(references) == 0 {
+		delete(v.resumeReferences, key)
+		return
+	}
+	if v.resumeReferences == nil {
+		v.resumeReferences = map[string][]agents.ComposerReference{}
+	}
+	v.resumeReferences[key] = slices.Clone(references)
 }
 
 // warmRecord resumes the session the viewer shows in the background once its field takes focus,
@@ -445,6 +467,12 @@ func agentResumeKey(pluginID, agentID, sessionID string) string {
 func (a *App) queueResumePrompt(resume aiwindow.Resume) {
 	v := &a.agentsView
 	key := agentResumeKey(resume.PluginID, resume.AgentID, resume.SessionID)
+	if resume.References != nil {
+		a.queueResumeReferences(resume.PluginID, resume.AgentID, resume.SessionID, resume.References)
+	}
+	if resume.Attachments != nil {
+		a.queueResumeAttachments(resume.PluginID, resume.AgentID, resume.SessionID, resume.Attachments)
+	}
 	if resume.Prompt == "" {
 		delete(v.resumePrompts, key)
 		return
@@ -466,11 +494,13 @@ func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sess
 	key := agentResumeKey(conversation.agent.PluginID, conversation.agent.AgentID, sessionID)
 	text, hasText := v.resumePrompts[key]
 	attachments, hasAttachments := v.resumeAttachments[key]
+	references := v.resumeReferences[key]
 	if !hasText && !hasAttachments {
 		return
 	}
 	delete(v.resumePrompts, key)
 	delete(v.resumeAttachments, key)
+	delete(v.resumeReferences, key)
 	if v.warmKey == key {
 		v.warmKey = ""
 	}
@@ -479,6 +509,7 @@ func (a *App) takeResumePrompt(p *project, conversation *agentConversation, sess
 	if len(attachments) > 0 {
 		conversation.attach(attachments...)
 	}
+	conversation.references = append(references, conversation.references...)
 	if emptyDraft {
 		conversation.prompt, conversation.sendWhenReady = text, true
 	} else if conversation.prompt == "" {
@@ -499,6 +530,7 @@ func (a *App) dropResumePrompt(pluginID, agentID, sessionID string) {
 	key := agentResumeKey(pluginID, agentID, sessionID)
 	delete(a.agentsView.resumePrompts, key)
 	delete(a.agentsView.resumeAttachments, key)
+	delete(a.agentsView.resumeReferences, key)
 	a.releaseResumeViewer(pluginID, agentID, sessionID)
 }
 

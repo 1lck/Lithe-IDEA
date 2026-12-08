@@ -37,6 +37,7 @@ type Entry struct {
 	// Attachments are the paths of the files and folders a user prompt carries, in the user's
 	// order.
 	Attachments []string
+	References  []ComposerReference `json:"references,omitempty"`
 	// Supplement is confirmed input added during this turn, not the prompt that opened it.
 	Supplement bool
 	// Tool calls.

@@ -272,6 +272,8 @@ func (a *App) viewRecordFromStart(p *project, record *agentRecord) {
 	// The reader changes, not the session: what was typed and attached under it stays in the field.
 	whole.conversation.prompt = record.conversation.prompt
 	whole.conversation.attachments = slices.Clone(record.conversation.attachments)
+	whole.conversation.references = slices.Clone(record.conversation.references)
+	whole.conversation.composer.mentions = slices.Clone(record.conversation.composer.mentions)
 	whole.continuing = record.continuing
 	whole.warmed, whole.warming = record.warmed, record.warming
 	if a.agentsView.history.record == record {
@@ -296,6 +298,9 @@ func (a *App) closeRecord() {
 }
 
 func (a *App) releaseRecordView(r *agentRecord) {
+	if r != nil && r.conversation != nil {
+		a.dismissAgentComposer(r.conversation)
+	}
 	if r != nil && r.viewer && a.agentKernel != nil {
 		kernel := a.agentKernel
 		a.background(nil, agentCallTimeout, func(ctx context.Context) func(*App) {
@@ -669,6 +674,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 			})
 		})
 		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
+		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})
 }
 

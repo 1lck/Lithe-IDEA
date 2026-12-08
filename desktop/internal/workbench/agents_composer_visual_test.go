@@ -1,0 +1,94 @@
+//go:build vivahead && lithevisual
+
+package workbench
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/headless"
+)
+
+// Capture real Viva pixels after driven input, not a second rendering of the UI.
+// Synthetic metadata supplies no plugin package or installed CLI dependency.
+func TestVisualAgentComposer(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range []struct{ theme, language string }{{"dark", "en"}, {"dark", "zh-Hans"}, {"light", "en"}, {"light", "zh-Hans"}} {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			fake := &composerCore{agentCore: agentCore{answers: map[string]string{"agents.prompt": `{"turn":1}`}}}
+			var session *headless.Session
+			h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{look.language}, AgentKernel: agents.NewClient(fake)}, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 1440, 900
+				var err error
+				session, err = headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				return session.Driver(), session.Close, nil
+			})
+			h.openTree(t, t.TempDir())
+			h.settleChain()
+			projectFiles(t, h, "src/cart.go", "src/cart_test.go", "docs/cart-guide.md")
+			openAgentContextFile(t, h, "src/cart.go", "package shop\n")
+			c := sampleAgentConversation()
+			v := &h.app.agentsView
+			v.catalog, v.configured = []agents.CatalogAgent{c.agent}, true
+			v.conversations = []*agentConversation{c}
+			h.click(center(h.button(itemAgents)))
+			shot := func(scene string) {
+				t.Helper()
+				if err := h.driver.Move(600, 300); err != nil {
+					t.Fatal(err)
+				}
+				h.redraw()
+				h.settleChain()
+				if err := session.Screenshot(filepath.Join(out, "composer-"+scene+"-"+look.theme+"-"+look.language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			typeComposer(t, h, c, "/re")
+			shot("commands")
+			typeComposer(t, h, c, "¥")
+			shot("resources")
+			typeComposer(t, h, c, "@cart")
+			h.await("workspace file candidates", func() bool { return !c.composer.files.loading && len(c.composer.files.results) > 1 })
+			h.shownText(i18n.Shared(h.app.language(), "desktop.agents.context.workspaceFiles"))
+			shot("files")
+			composerKey(t, h, gfx.KeyTab, 0)
+			if err := h.driver.Type("¥"); err != nil {
+				t.Fatal(err)
+			}
+			h.settleChain()
+			h.await("resource after file mention", func() bool { return c.composer.open && !c.composer.loading })
+			composerKey(t, h, gfx.KeyTab, 0)
+			if c.prompt != "@cart.go $check-changes " || len(c.attachments) != 1 {
+				t.Fatalf("selected=%q %q", c.prompt, c.attachments)
+			}
+			shot("selected")
+			// Also capture the wider editor-tab layout, where popup width is capped.
+			h.app.openAgentTab(h.app.project, c)
+			h.app.reduceChrome(core.ToggleChrome(itemAgents))
+			h.redraw()
+			h.settleChain()
+			typeComposer(t, h, c, "/re")
+			shot("commands-wide")
+		})
+	}
+}
