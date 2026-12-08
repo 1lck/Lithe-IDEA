@@ -46,10 +46,13 @@ func (a *App) updateAgentModelPicker(p *project, conversation *agentConversation
 	st.active = 0
 	st.list.ScrollTo(0, ui.ListStart)
 	if st.query == "" {
+		// Every model is listed in order; the keys start on the one in effect.
 		st.loading = false
 		for i := range setting.Options {
 			st.indices = append(st.indices, i)
 		}
+		st.active = max(conversation.shownIndex(setting), 0)
+		st.list.ScrollIntoView(st.active)
 		return
 	}
 	st.loading = true
@@ -85,6 +88,9 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 		label := i18n.Shared(lang, "desktop.agents.session.searchModels")
 		field := ui.TextField(c.Part("search"), &st.query, label, label).Icon(icons.Search).
 			Action(icons.X, i18n.Shared(lang, "native.clearSearch")).FillWidth().AutoFocus()
+		// The field claims Up, Down and Enter, before its caret or the page's routes see them,
+		// so the arrows move the list's keys while the user types a filter.
+		field.OnKey(func(event gfx.KeyEvent) gfx.EventResult { return a.agentModelPickerKey(p, conversation, event) })
 		st.fieldID = field.N().ID
 		a.updateAgentModelPicker(p, conversation, model)
 		if len(st.indices) == 0 {
@@ -121,40 +127,32 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 	})
 }
 
-func (a *App) agentModelPickerKey(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Modifiers != 0 {
+// agentModelPickerKey is the model search field's key handler: Up and Down move the list's keys,
+// wrapping at either end, and Enter picks the model they are on. Keys with a modifier and keys an
+// input method is composing with stay the field's.
+func (a *App) agentModelPickerKey(p *project, conversation *agentConversation, event gfx.KeyEvent) gfx.EventResult {
+	st := &conversation.models
+	if event.Release || event.Modifiers != 0 || len(st.indices) == 0 || st.loading {
 		return gfx.EventResult{}
 	}
-	conversations := a.agentsView.conversations
-	if record := a.agentsView.history.record; record != nil {
-		conversations = append(slices.Clone(conversations), record.conversation)
+	if input := a.root.TextInput(app.TextInputContext{ID: st.fieldID}); input != nil && input.Editor != nil && input.Editor.CompositionActive() {
+		return gfx.EventResult{}
 	}
-	for _, conversation := range conversations {
-		st := &conversation.models
-		if !conversation.settingsOpen || conversation.settingsPage != "" || event.Target != st.fieldID || len(st.indices) == 0 || st.loading {
-			continue
+	switch event.Key {
+	case gfx.KeyUp:
+		st.active = (st.active - 1 + len(st.indices)) % len(st.indices)
+	case gfx.KeyDown:
+		st.active = (st.active + 1) % len(st.indices)
+	case gfx.KeyEnter:
+		if model := conversation.transcript.Setting("model"); model != nil {
+			a.setAgentOption(p, conversation, model.ID, model.Options[st.indices[st.active]].Value)
+			conversation.settingsOpen = false
 		}
-		if input := a.root.TextInput(app.TextInputContext{ID: st.fieldID}); input != nil && input.Editor != nil && input.Editor.CompositionActive() {
-			return gfx.EventResult{}
-		}
-		switch event.Key {
-		case gfx.KeyUp:
-			st.active = (st.active - 1 + len(st.indices)) % len(st.indices)
-		case gfx.KeyDown:
-			st.active = (st.active + 1) % len(st.indices)
-		case gfx.KeyEnter:
-			model := conversation.transcript.Setting("model")
-			if model != nil {
-				a.setAgentOption(a.project, conversation, model.ID, model.Options[st.indices[st.active]].Value)
-				conversation.settingsOpen = false
-			}
-		default:
-			return gfx.EventResult{}
-		}
-		st.list.ScrollIntoView(st.active)
-		return gfx.EventResult{Handled: true, Repaint: true}
+	default:
+		return gfx.EventResult{}
 	}
-	return gfx.EventResult{}
+	st.list.ScrollIntoView(st.active)
+	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
 func (a *App) agentSessionOptionPill(c ui.C, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {

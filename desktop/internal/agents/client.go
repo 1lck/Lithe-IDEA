@@ -114,11 +114,35 @@ func (c *Client) input(ctx context.Context, session, text string, attachments []
 	return c.turn(ctx, "agents.prompt", payload)
 }
 
-// UpdateQueue removes one entry or resumes the queue the user stopped.
-func (c *Client) UpdateQueue(ctx context.Context, session, remove string, resume bool) error {
-	payload := map[string]any{"session": session, "resume": resume}
-	if remove != "" {
-		payload["remove"] = remove
+// QueueUpdate is one change the user makes to a session's queue. Core takes at most one of
+// Remove, Move and Steer; Resume goes with Remove or Move, and ExpectedTurn only with Steer.
+type QueueUpdate struct {
+	// Remove takes the queued input with this ID out of the queue.
+	Remove string
+	// Move puts the queued input with this ID at To, counted after it is taken out.
+	Move string
+	To   int
+	// Steer sends the queued input with this ID into ExpectedTurn, the turn running now.
+	Steer        string
+	ExpectedTurn uint64
+	// Resume restarts the queue the user stopped.
+	Resume bool
+}
+
+// UpdateQueue asks Core for one change to the queue; Core checks it against the queue it holds.
+func (c *Client) UpdateQueue(ctx context.Context, session string, update QueueUpdate) error {
+	payload := map[string]any{"session": session, "resume": update.Resume}
+	if update.Remove != "" {
+		payload["remove"] = update.Remove
+	}
+	if update.Move != "" {
+		payload["move"] = map[string]any{"input": update.Move, "to": update.To}
+	}
+	if update.Steer != "" {
+		payload["steer"] = update.Steer
+		if update.ExpectedTurn != 0 {
+			payload["expectedTurn"] = update.ExpectedTurn
+		}
 	}
 	return c.core.Execute(ctx, "agents.updateQueue", payload, nil)
 }

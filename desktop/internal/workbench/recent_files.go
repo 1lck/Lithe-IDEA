@@ -188,7 +188,7 @@ func (a *App) recentFilesPopup(c ui.C) {
 		}).Scrollbars().Height(336)
 		if index, ok := v.listState.Submitted(); ok && index >= 0 && index < len(v.list) {
 			entry := v.list[index]
-			c.After(func() { open(entry) })
+			a.afterKey(func() { open(entry) })
 		}
 	}, nil)
 }

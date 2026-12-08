@@ -658,42 +658,100 @@ func sessionSettingsWithMode(model, effort, mode string) []agents.ConfigOption {
 	})
 }
 
-// The tool window names the model and the permission mode on one pill; an editor tab at least 540
-// wide gives each setting its own pill, and the mode's opens the page of the modes. A narrower tab
-// keeps the one pill, as the prototype's compact tier does.
-func TestAgentSettingsPillsSplitInAnEditorTab(t *testing.T) {
+// The model pill carries the reasoning effort as a small suffix, in the tool window and in an
+// editor tab of any width, with no second pill repeating it; the shield beside it opens the page
+// of the permission modes.
+func TestAgentSettingsPillCarriesTheEffortSuffix(t *testing.T) {
 	conversation := sampleAgentConversation()
 	fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
 	h, _ := showAgentConversationWith(t, conversation)
 	if got := agentSettingsLabel(conversation); got != "Model A · Medium" {
-		t.Fatalf("pill = %q, want the model and the mode", got)
+		t.Fatalf("pill = %q, want the model and the effort", got)
 	}
-	if _, ok := h.findPageHit("Model A · Medium"); !ok {
-		t.Fatal("the tool window does not show the settings pill")
+	onePill := func(where string) {
+		t.Helper()
+		pill, ok := h.findPageHit("Model A · Medium")
+		if !ok {
+			t.Fatalf("%s does not show the model pill", where)
+		}
+		suffix, box := center(h.shownText("Medium")), pill.Bounds
+		if suffix.X < box.X || suffix.X > box.Right() || suffix.Y < box.Y || suffix.Y > box.Bottom() {
+			t.Fatalf("%s draws the effort outside the model pill", where)
+		}
+		for _, name := range []string{"Model A", "Medium"} {
+			if _, ok := h.findPageHit(name); ok {
+				t.Fatalf("%s shows a separate %q pill", where, name)
+			}
+		}
 	}
+	onePill("the tool window")
 
 	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.openInEditor"))
 	h.settle()
-	// Beside the project tree and the tool window the editor area of a 1280 window is under 540.
-	if _, ok := h.findPageHit("Model A · Medium"); !ok {
-		t.Fatal("a narrow editor tab does not keep the one settings pill")
-	}
 	if err := h.driver.Resize(1600, 900); err != nil {
 		t.Fatal(err)
 	}
 	h.settle()
-	for _, pill := range []string{"Model A", "Medium", "Mode"} {
-		if _, ok := h.findPageHit(pill); !ok {
-			t.Fatalf("the editor tab shows no %q pill", pill)
-		}
-	}
+	onePill("a wide editor tab")
 	h.clickNamed("Mode")
 	h.settle()
 	if !conversation.settingsOpen || conversation.settingsFrom != "mode" || conversation.settingsPage != "mode" {
-		t.Fatalf("the mode pill opened from %q page %q, want the page of the modes", conversation.settingsFrom, conversation.settingsPage)
+		t.Fatalf("the mode button opened from %q page %q, want the page of the modes", conversation.settingsFrom, conversation.settingsPage)
 	}
 	if !h.shows("Auto") {
 		t.Fatal("the page of the modes does not list them")
+	}
+}
+
+// The list of modes opens with the keys on the mode in effect: Down moves to the next and Enter
+// picks it, as a click does.
+func TestAgentModeListPicksFromTheKeyboard(t *testing.T) {
+	conversation := sampleAgentConversation()
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettingsWithMode("model-a", "medium", "ask")})
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.clickNamed("Mode")
+	h.settle()
+	if !h.shows("Auto") {
+		t.Fatal("the mode list did not open")
+	}
+	if got := conversation.settingList.Selected(); got != 0 {
+		t.Fatalf("the keys start on row %d, want the mode in effect", got)
+	}
+	h.key(gfx.KeyDown)
+	h.key(gfx.KeyEnter)
+	h.settleUntil("the mode sent", func() bool { return kernel.count("agents.setConfigOption") == 1 })
+	var option struct {
+		ID    string `json:"id"`
+		Value string `json:"value"`
+	}
+	if sent := kernel.sent("agents.setConfigOption"); json.Unmarshal(sent[0], &option) != nil || option.Value != "auto" {
+		t.Fatalf("Enter sent %s, want auto", sent)
+	}
+	if conversation.settingsOpen {
+		t.Fatal("picking a mode from the keyboard left the list open")
+	}
+}
+
+// The model list starts its keys on the model in effect, so Down then Enter picks the one after it.
+func TestAgentModelListStartsOnTheModelInEffect(t *testing.T) {
+	conversation := sampleAgentConversation()
+	settings := sessionSettings("model-b", "medium")
+	settings[0].Options = append(settings[0].Options, agents.ConfigValue{Value: "model-c", Name: "Model C"})
+	fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: settings})
+	h, kernel := showAgentConversationWith(t, conversation)
+	h.clickNamed("Model B · Medium")
+	h.settle()
+	if got := conversation.models.active; got != 1 {
+		t.Fatalf("the keys start on model %d, want the one in effect", got)
+	}
+	h.key(gfx.KeyDown)
+	h.key(gfx.KeyEnter)
+	h.settleUntil("the model sent", func() bool { return kernel.count("agents.setConfigOption") == 1 })
+	var option struct {
+		Value string `json:"value"`
+	}
+	if sent := kernel.sent("agents.setConfigOption"); json.Unmarshal(sent[0], &option) != nil || option.Value != "model-c" {
+		t.Fatalf("Enter sent %s, want model-c", sent)
 	}
 }
 

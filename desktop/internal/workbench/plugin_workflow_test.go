@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestWorkflowPreviewIsolationUpdatesAndReadonlyDiff(t *testing.T) {
@@ -250,5 +251,49 @@ func TestWorkflowQuickInputAcceptsEmptyAndClearsCancelledPassword(t *testing.T) 
 		if state.value != "" || state.request.Value != "" {
 			t.Fatal("dismissed input retained a password")
 		}
+	}
+}
+
+// Enter on an item of a quick pick picks it, as a double click does. The list reports Enter in the
+// paint after the key, where an answer left for after the frame would be dropped.
+func TestWorkflowQuickPickEnterPicksTheItemTheKeysAreOn(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	h.open(root)
+	w := pluginWorkbench{app: h.app}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	type outcome struct {
+		value *pluginservice.QuickResult
+		err   error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		value, err := w.QuickInput(ctx, root, pluginservice.QuickInput{
+			Title: "Choose an item", Pick: true,
+			Items:    []pluginservice.QuickItem{{ID: "first", Label: "First item"}, {ID: "second", Label: "Second item"}},
+			Validate: func(context.Context, string) (bool, error) { return true, nil },
+			Filter:   func(context.Context, string) ([]int, error) { return []int{0, 1}, nil },
+		})
+		done <- outcome{value, err}
+	}()
+	h.await("quick pick ready", func() bool { return len(h.app.prompts.queue) > 0 && h.app.prompts.queue[0].quick.ready })
+	// Tab leaves the filter for the list, on the first item; Down moves to the second.
+	for i := 0; i < 6 && h.focusedName() != "First item"; i++ {
+		h.key(gfx.KeyTab)
+	}
+	if h.focusedName() != "First item" {
+		t.Fatalf("keyboard focus is on %q, want the first item", h.focusedName())
+	}
+	h.key(gfx.KeyDown)
+	h.key(gfx.KeyEnter)
+	h.settle()
+	select {
+	case got := <-done:
+		if got.err != nil || got.value == nil || len(got.value.IDs) != 1 || got.value.IDs[0] != "second" {
+			t.Fatalf("quick pick result = %+v, %v, want the second item", got.value, got.err)
+		}
+	case <-ctx.Done():
+		t.Fatal("Enter did not answer the quick pick")
 	}
 }

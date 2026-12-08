@@ -91,18 +91,12 @@ func (a *App) sessionConfig() app.Config {
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentModelPickerKey(event); result.Handled {
-			return result
-		}
 		if result := a.agentComposerKey(event); result.Handled {
 			return result
 		}
 		return pageKey(event)
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentModelPickerKey(event); result.Handled {
-			return result
-		}
 		if result := a.agentComposerKey(event); result.Handled {
 			return result
 		}
