@@ -117,11 +117,11 @@ func TestAgentAttachKeepsEachPathOnceUpToTheLimit(t *testing.T) {
 	}
 }
 
-// The + button opens the file picker for several files and attaches what is picked, shown as
-// chips named after their paths in the project; a picker closed without a pick changes nothing.
+// The + button inserts picked files into the prompt in picker order. Closing
+// the picker without a pick leaves the draft unchanged.
 func TestAgentAttachButtonAttachesThePickedFiles(t *testing.T) {
 	conversation := sampleAgentConversation()
-	h := showAgentConversation(t, conversation)
+	h, _ := showComposer(t, conversation)
 	picked := projectFiles(t, h, "notes.md", filepath.Join("src", "cart.go"))
 
 	if err := h.driver.QueueOpenFiles(picked, nil); err != nil {
@@ -136,8 +136,7 @@ func TestAgentAttachButtonAttachesThePickedFiles(t *testing.T) {
 	if !asked || !options.AllowMultiple || options.Title != "Attach to Prompt" {
 		t.Fatalf("the picker was asked %v with %+v, want several files titled Attach to Prompt", asked, options)
 	}
-	h.shownText("@notes.md")
-	h.shownText("@src/cart.go")
+	h.await("picked file references", func() bool { return conversation.prompt == "@notes.md @cart.go " && !conversation.composer.loading })
 
 	if err := h.driver.QueueOpenFiles(nil, app.ErrCanceled); err != nil {
 		t.Fatal(err)
@@ -147,8 +146,9 @@ func TestAgentAttachButtonAttachesThePickedFiles(t *testing.T) {
 		t.Fatalf("a closed picker: attachments %q, notifications %d", conversation.attachments, len(h.app.notifications.list))
 	}
 
-	h.click(center(h.pageHit("Remove @notes.md").Bounds))
-	h.settle()
+	conversation.prompt = "@cart.go "
+	h.redraw()
+	h.await("removed file reference", func() bool { return len(conversation.attachments) == 1 })
 	if !slices.Equal(conversation.attachments, picked[1:]) {
 		t.Fatalf("after removing notes.md the attachments are %q", conversation.attachments)
 	}
@@ -185,19 +185,20 @@ func TestAgentDroppedFilesAreAttached(t *testing.T) {
 // paste of text types the text.
 func TestAgentPasteAttachesCopiedFilesAndTypesText(t *testing.T) {
 	conversation := sampleAgentConversation()
-	h := showAgentConversation(t, conversation)
+	h, _ := showComposer(t, conversation)
 	copied := projectFiles(t, h, "report.txt", "chart.png")
 	h.focusPrompt()
 
 	h.driver.SetClipboardFiles(copied)
 	h.pastePrompt()
-	if conversation.prompt != "" || !slices.Equal(conversation.attachments, copied) {
+	h.await("copied file references", func() bool { return conversation.prompt == "@report.txt @chart.png " })
+	if !slices.Equal(conversation.attachments, copied) {
 		t.Fatalf("a paste of copied files: prompt %q, attachments %q", conversation.prompt, conversation.attachments)
 	}
 
 	h.driver.SetClipboard("why is the total off by a cent?")
 	h.pastePrompt()
-	if conversation.prompt != "why is the total off by a cent?" || len(conversation.attachments) != 2 {
+	if conversation.prompt != "@report.txt @chart.png why is the total off by a cent?" || len(conversation.attachments) != 2 {
 		t.Fatalf("a paste of text: prompt %q, attachments %q", conversation.prompt, conversation.attachments)
 	}
 }
@@ -233,7 +234,6 @@ func TestAgentPastedPictureIsSavedAndAttached(t *testing.T) {
 	if conversation.prompt != "what is wrong in this screenshot?" || !conversation.canSendPrompt() {
 		t.Fatalf("after the paste: prompt %q, can send %v", conversation.prompt, conversation.canSendPrompt())
 	}
-	h.shownText("Pasted image")
 	h.settleUntil("the picture's thumbnail", func() bool {
 		preview := h.app.agentsView.thumbs.byPath[saved]
 		return preview != nil && preview.kind == agentThumbImage && preview.bitmap.Pix != nil
@@ -277,16 +277,15 @@ func TestAgentPictureThatCannotBePastedSaysWhy(t *testing.T) {
 // Core refuses it the attachments go back to the prompt field.
 func TestAgentPromptSendsItsAttachmentsAndARefusedOneGivesThemBack(t *testing.T) {
 	conversation := sampleAgentConversation()
-	h, kernel := showAgentConversationWith(t, conversation)
+	h, fake := showComposer(t, conversation)
+	kernel := &fake.agentCore
 	kernel.mu.Lock()
 	kernel.answers = map[string]string{"agents.prompt": `{"turn":1}`}
 	kernel.mu.Unlock()
 	attached := projectFiles(t, h, "order.json")
 	conversation.attach(attached...)
 	h.redraw()
-	if !conversation.canSendPrompt() {
-		t.Fatal("a prompt of attachments only cannot be sent")
-	}
+	h.await("attachment classification before send", conversation.canSendPrompt)
 
 	h.click(center(h.pageHit("Send").Bounds))
 	h.settleUntil("the prompt to reach Core", func() bool { return !conversation.busy })
@@ -300,18 +299,33 @@ func TestAgentPromptSendsItsAttachmentsAndARefusedOneGivesThemBack(t *testing.T)
 	if len(conversation.attachments) != 0 {
 		t.Fatalf("the sent attachments stayed in the prompt field: %q", conversation.attachments)
 	}
-	h.shownText("@order.json")
+	h.await("sent file link", func() bool {
+		_, ok := h.findPageHit("@order.json")
+		return ok
+	})
 
 	kernel.mu.Lock()
 	kernel.failures = map[string]error{"agents.prompt": errors.New("session closed")}
 	kernel.mu.Unlock()
+	// A real send is confirmed by the projected user row before another send.
+	var confirmed agents.ProjectionBatch
+	encoded, err := json.Marshal(map[string]any{"Pages": []any{map[string]any{"reset": true, "revision": 1, "rows": []agents.Entry{{Kind: agents.EntryUser, Serial: 1, Turn: 1, Text: entries[0].Text, Attachments: attached}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(encoded, &confirmed); err != nil {
+		t.Fatal(err)
+	}
+	conversation.transcript.Install(confirmed)
 	fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 	conversation.prompt = "and this one?"
 	conversation.attach(attached...)
 	h.redraw()
+	h.await("restored file mention before send", conversation.canSendPrompt)
+	restore := conversation.prompt
 	h.click(center(h.pageHit("Send").Bounds))
 	h.settleUntil("Core to refuse the prompt", func() bool { return !conversation.busy })
-	if conversation.prompt != "and this one?" || !slices.Equal(conversation.attachments, attached) {
+	if conversation.prompt != strings.TrimSpace(restore) || !slices.Equal(conversation.attachments, attached) {
 		t.Fatalf("after the refusal: prompt %q, attachments %q", conversation.prompt, conversation.attachments)
 	}
 	if got := len(conversation.transcript.Entries); got != 1 {
@@ -352,8 +366,8 @@ func TestReadAgentThumbTellsWhatAPathIs(t *testing.T) {
 	broken := write("broken.png", append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...))
 	text := write("notes.txt", []byte("plain words"))
 
-	if kind, bitmap := readAgentThumb(wide, 7); kind != agentThumbImage || bitmap.Width != agentThumbEdge || bitmap.Height != agentThumbEdge || bitmap.ID != 7 {
-		t.Fatalf("a wide picture: kind %v, %dx%d id %d; want a %d-pixel square", kind, bitmap.Width, bitmap.Height, bitmap.ID, agentThumbEdge)
+	if kind, bitmap := readAgentThumb(wide, 7); kind != agentThumbImage || bitmap.Width != min(agentThumbEdge, 100) || bitmap.Height != min(agentThumbEdge, 100) || bitmap.ID != 7 {
+		t.Fatalf("a wide picture: kind %v, %dx%d id %d; want a bounded square without upscaling", kind, bitmap.Width, bitmap.Height, bitmap.ID)
 	}
 	for path, want := range map[string]agentThumbKind{
 		broken:                         agentThumbImage,

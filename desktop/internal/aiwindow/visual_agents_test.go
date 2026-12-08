@@ -3,10 +3,13 @@
 package aiwindow
 
 import (
+	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/bgra"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
@@ -20,6 +23,27 @@ type agentsShot struct {
 	// setUp arranges the model before the first frame, act drives the headless session after it.
 	setUp func(m *Model)
 	act   func(t *testing.T, s *headless.Session, language i18n.Language)
+}
+
+// rasterIconAgents is the synthetic catalog with the first agent's icon a bitmap, as a plugin's
+// original-color PNG icon compiles: a disc that fades from orange at the top to blue at the bottom.
+func rasterIconAgents() []Agent {
+	const size = 64
+	picture := image.NewRGBA(image.Rect(0, 0, size, size))
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			dx, dy := float64(x)-size/2+0.5, float64(y)-size/2+0.5
+			if dx*dx+dy*dy > (size/2)*(size/2) {
+				continue
+			}
+			fade := float64(y) / size
+			picture.Set(x, y, color.RGBA{R: uint8(240 - 190*fade), G: uint8(140 - 6*fade), B: uint8(40 + 215*fade), A: 255})
+		}
+	}
+	bitmap := bgra.Bitmap(picture, 0x5649736c00000001)
+	list := testAgents()
+	list[0].Icon = gfx.Icon{ViewBox: size, ViewHeight: size, Bitmap: &bitmap}
+	return list
 }
 
 // hitOf is the first control named label in the session's frame, from the top.
@@ -101,6 +125,9 @@ func TestVisualAIWindowAgents(t *testing.T) {
 			m.agentsUI.unrolled = true
 		}},
 		{id: "agents-empty", agents: func() []Agent { return nil }},
+		// The first agent's icon is a raster one, as a plugin's original-color PNG icon compiles: the
+		// row draws it, not the generic agent icon.
+		{id: "agents-raster-icon", agents: rasterIconAgents},
 	}
 	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
 		for _, theme := range []string{"dark", "light"} {

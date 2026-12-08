@@ -17,7 +17,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 )
@@ -43,18 +42,13 @@ const (
 	agentAttachmentLimit = 64
 	// agentThumbEdge is the side, in pixels, of an attached picture's square thumbnail: twice
 	// the largest it shows, for a Retina screen.
-	agentThumbEdge = 64
+	agentThumbEdge = 176
 	// agentThumbLimit is the most previews kept; the least recently shown go first.
-	agentThumbLimit = 128
+	agentThumbLimit = 64
 	// agentThumbTimeout bounds reading one preview.
 	agentThumbTimeout = 30 * time.Second
 	// agentThumbBitmap marks the bitmap IDs of the thumbnails ("Agen").
 	agentThumbBitmap = 0x4167656e00000000
-	// agentChipHeight is the height of an attachment's chip, agentChipThumb the side of the
-	// thumbnail in it and agentChipNameWidth the widest its name gets.
-	agentChipHeight    = 22
-	agentChipThumb     = 16
-	agentChipNameWidth = 180
 )
 
 // agentPasteDirectory is where pictures pasted into a prompt are saved: the user's cache
@@ -86,6 +80,7 @@ func (conversation *agentConversation) attach(paths ...string) (left int) {
 // detach removes path from the attachments.
 func (conversation *agentConversation) detach(path string) {
 	conversation.attachments = slices.DeleteFunc(conversation.attachments, func(each string) bool { return each == path })
+	conversation.composer.pendingFiles = slices.DeleteFunc(conversation.composer.pendingFiles, func(each string) bool { return each == path })
 }
 
 // addAttachments attaches paths the user picked, dropped or pasted to the next prompt, and says
@@ -95,16 +90,12 @@ func (a *App) addAttachments(conversation *agentConversation, paths []string) {
 }
 
 func (a *App) addAgentAttachments(conversation *agentConversation, paths []string, fromMention bool) {
-	if !fromMention {
-		for i := range conversation.composer.mentions {
-			if slices.Contains(paths, conversation.composer.mentions[i].path) {
-				conversation.composer.mentions[i].owned = false
-			}
-		}
-	}
 	if left := conversation.attach(paths...); left > 0 {
 		a.operationRejected("agents_attach", "too_many_attachments")
 		a.notify(i18n.SharedFormat(a.language(), "desktop.agents.attachmentsFull", map[string]string{"count": strconv.Itoa(agentAttachmentLimit)}))
+	}
+	if !fromMention {
+		a.prepareAgentAttachments(conversation)
 	}
 }
 
@@ -262,6 +253,18 @@ func (a *App) loadThumb(path string) {
 			if preview := a.agentsView.thumbs.byPath[path]; preview != nil {
 				preview.kind, preview.bitmap = kind, bitmap
 			}
+			finish := func(conversation *agentConversation) {
+				if conversation == nil || !slices.Contains(conversation.composer.pendingFiles, path) {
+					return
+				}
+				a.flushAgentAttachments(conversation)
+			}
+			for _, conversation := range a.agentsView.conversations {
+				finish(conversation)
+			}
+			if record := a.agentsView.history.record; record != nil {
+				finish(record.conversation)
+			}
 		}
 	})
 }
@@ -339,8 +342,8 @@ func (a *App) agentAttachmentName(lang i18n.Language, p *project, path string) s
 	return "@" + filepath.Base(path)
 }
 
-// agentAttachments declares the chips of paths in a flow that wraps; remove, when not nil, gives
-// each chip a button that removes its path. A click on a file's chip opens it in the project.
+// agentAttachments declares image previews in a wrapping flow. Ordinary files
+// appear in the prompt or transcript text. A removable preview has a close button.
 func (a *App) agentAttachments(c ui.C, p *project, paths []string, remove func(string)) {
 	if len(paths) == 0 {
 		return
@@ -349,62 +352,47 @@ func (a *App) agentAttachments(c ui.C, p *project, paths []string, remove func(s
 	home, _ := os.UserHomeDir()
 	ui.Flow(c).FillWidth().Gap(6).Children(func() {
 		for i, path := range paths {
-			a.agentAttachmentChip(c.KeyInt(i), p, lang, home, path, remove)
+			preview, want := a.agentsView.thumbs.preview(path)
+			if want {
+				a.loadThumb(path)
+			}
+			if preview.kind == agentThumbImage {
+				a.agentImageAttachment(c.KeyInt(i), p, lang, home, path, preview, remove)
+			}
 		}
 	})
 }
 
-// agentAttachmentChip declares one attached path's chip: its thumbnail or icon and name, with the
-// path, home written as ~, on hover.
-func (a *App) agentAttachmentChip(c ui.C, p *project, lang i18n.Language, home, path string, remove func(string)) {
-	preview, want := a.agentsView.thumbs.preview(path)
-	if want {
-		// Started here, not in c.After, which runs only after a paint that delivers input: a
-		// chip often first shows in a paint a finished paste or pick asked for.
-		a.loadThumb(path)
+func (a *App) agentHasImages(paths []string) bool {
+	for _, path := range paths {
+		if preview := a.agentsView.thumbs.byPath[path]; preview != nil && preview.kind == agentThumbImage {
+			return true
+		}
 	}
+	return false
+}
+
+// Images have a preview of their own; ordinary files live only in the prompt.
+// Decoding and file classification have already finished off the window thread.
+func (a *App) agentImageAttachment(c ui.C, p *project, lang i18n.Language, home, path string, preview *agentThumb, remove func(string)) {
 	name := a.agentAttachmentName(lang, p, path)
-	tooltip := agentHomePath(path, home)
-	color := a.colors.Text
-	if preview.kind == agentThumbMissing {
-		tooltip = i18n.SharedFormat(lang, "desktop.agents.attachmentMissing", map[string]string{"path": tooltip})
-		color = a.colors.Subtle
-	}
-	small := a.theme.Metrics.FontSizeS
 	tones := a.agentTones()
-	code := strings.HasPrefix(name, "@")
-	ui.Row(c).Height(agentChipHeight).Shrink(1).MinWidth(0).Radius(6).Background(tones.surface2).
-		PadSides(0, 2, 0, 2).Gap(0).Items(ui.Center).Children(func() {
-		chip := ui.ButtonBase(c.Part("open"), name).Height(agentChipHeight - 4).Shrink(1).MinWidth(0).PadX(6).Gap(5).Radius(5).
-			Items(ui.Center).Tooltip(tooltip).Hover(ui.Look{}.Background(tones.active)).Pressed(ui.Look{}.Background(tones.active))
-		chip.Children(func() {
-			// A path reads as the code it names, in the code font with no icon; a picture shows
-			// itself, and a pasted picture's name is words.
-			switch {
-			case preview.kind == agentThumbImage && preview.bitmap.Pix != nil:
-				ui.Image(c, preview.bitmap).Size(agentChipThumb, agentChipThumb).Radius(4).Shrink(0)
-			case preview.kind == agentThumbImage:
-				ui.Icon(c, icons.Image).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
-			case !code && preview.kind == agentThumbFolder:
-				ui.Icon(c, fileicons.ForDirectory(filepath.Base(path), a.colors.Dark)).Size(13, 13).Shrink(0)
-			case !code:
-				ui.Icon(c, fileicons.ForFile(filepath.Base(path), a.colors.Dark)).Size(13, 13).Shrink(0)
-			}
-			label := ui.Text(c, name).FontSize(small).Color(color).Ellipsis().Shrink(1).MinWidth(0).MaxWidth(agentChipNameWidth)
-			if code {
-				label.Mono().FontSize(small - 0.5)
+	ui.Column(c).Size(88, 88).Radius(8).Border(1, tones.lineStrong).Background(tones.surface2).Children(func() {
+		open := ui.ButtonBase(c.Part("open"), name).FillWidth().FillHeight().Radius(7).Clip().Tooltip(agentHomePath(path, home)).Children(func() {
+			if preview.bitmap.Pix != nil {
+				ui.Image(c, preview.bitmap).FillWidth().FillHeight().Radius(7)
+			} else {
+				ui.Icon(c, icons.Image).Size(24, 24).Color(tones.muted)
 			}
 		})
-		if chip.Clicked() && preview.kind != agentThumbFolder && preview.kind != agentThumbMissing {
-			c.After(func() { a.openAgentFile(p, path, 0) })
+		if open.Clicked() {
+			c.After(func() { a.openAgentAttachment([]string{path}, path) })
 		}
 		if remove != nil {
 			label := i18n.SharedFormat(lang, "desktop.agents.removeAttachment", map[string]string{"name": name})
-			button := ui.ButtonBase(c.Part("remove"), label).Size(16, 16).Radius(8).Shrink(0).Items(ui.Center).Justify(ui.Center).
-				Tooltip(label).Hover(ui.Look{}.Background(a.colors.Active)).Pressed(ui.Look{}.Background(a.colors.Active))
-			button.Children(func() {
-				ui.Icon(c, icons.X).Size(10, 10).Color(a.colors.Subtle)
-			})
+			button := ui.ButtonBase(c.Part("remove"), label).Absolute().Top(4).Right(4).Size(18, 18).Radius(9).
+				Background(a.colors.Editor).Border(1, tones.lineStrong).Items(ui.Center).Justify(ui.Center).Tooltip(label).
+				Hover(ui.Look{}.Background(tones.hover)).Children(func() { ui.Icon(c, icons.X).Size(11, 11).Color(a.colors.Text) })
 			if button.Clicked() {
 				c.After(func() { remove(path) })
 			}

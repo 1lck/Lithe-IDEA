@@ -302,7 +302,10 @@ func (a *App) agentHistorySearch(c ui.C, p *project, lang i18n.Language, beside 
 				a.loadAgentHistory(p)
 			})
 		case field.Changed() && strings.TrimSpace(h.query) == "" && h.searching():
-			c.After(func() { a.loadAgentHistory(p) })
+			a.loadAgentHistory(p)
+			if canvas := c.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 		if beside != nil {
 			beside()

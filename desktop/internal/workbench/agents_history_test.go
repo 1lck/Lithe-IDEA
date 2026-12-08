@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestAgentHistoryPreviewToolName(t *testing.T) {
@@ -326,5 +327,39 @@ func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 	// The preview uses a slightly larger font than the ordinary agent label.
 	if search := spacing(); search > normal+h.app.theme.Metrics.FontSizeS/2 {
 		t.Fatalf("search row %.1f high, ordinary two-line row %.1f", search, normal)
+	}
+}
+
+// Clearing an active history search by keyboard (backspace) triggers a reload of all sessions.
+func TestAgentHistoryClearingSearchByKeyboardReloadsAllSessions(t *testing.T) {
+	fake := &recordCore{lines: []uint64{10}}
+	first := recordedSession(fake, "Fix cart total")
+	second := recordedSession(fake, "Add login")
+	second.SessionID, second.Path = "s2", "/s2.jsonl"
+	fake.sessions = []agents.RecordedSession{first, second}
+
+	h := showAgentHistory(t, fake)
+	v := &h.app.agentsView
+	h.app.post(func(*App) {
+		v.history.query = "f"
+		v.history.searched = "f"
+		v.history.sessions = []agents.RecordedSession{first}
+		v.history.total = 1
+		v.history.rebuildRows()
+	})
+	h.redraw()
+	h.settle()
+	if !v.history.searching() || len(v.history.sessions) != 1 {
+		t.Fatalf("initial search state = searching %v, sessions %d", v.history.searching(), len(v.history.sessions))
+	}
+
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.history.search"))
+	if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	if v.history.searching() || len(v.history.sessions) != 2 {
+		t.Fatalf("after clearing search by backspace: searching=%v sessions=%d; want false and 2", v.history.searching(), len(v.history.sessions))
 	}
 }

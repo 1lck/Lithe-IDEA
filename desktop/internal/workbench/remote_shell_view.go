@@ -122,7 +122,10 @@ func (a *App) remoteList(c ui.C, language i18n.Language) {
 				}
 			}
 			if search.Changed() {
-				c.After(a.searchRemote)
+				a.searchRemote()
+				if canvas := c.Canvas(); canvas != nil {
+					canvas.RequestFrame()
+				}
 			}
 			a.remoteImportMenu(k.Part("import"), language)
 			if a.gitIconButton(k.Part("devcontainer"), i18n.Shared(language, "desktop.remote.devcontainer.open"), icons.FileCode, false, r.saving || r.connect != nil) {

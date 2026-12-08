@@ -75,6 +75,21 @@ type agentMarkdown struct {
 	// bare draws code blocks without their fill and border, for a view on a card of its own: the
 	// command of a step.
 	bare bool
+	// User text is built from literal spans. Its links can open only the
+	// attachments the user supplied, including paths outside the workspace.
+	userPaths  []string
+	userKey    string
+	userGen    uint64
+	userCancel context.CancelFunc
+	userWidth  float32
+}
+
+func (md *agentMarkdown) cancelUserLinks() {
+	md.userGen++
+	if md.userCancel != nil {
+		md.userCancel()
+		md.userCancel = nil
+	}
 }
 
 const (
@@ -104,7 +119,7 @@ type agentMarkdownSizer struct {
 	md *agentMarkdown
 }
 
-func (s *agentMarkdownSizer) MeasureWidth(*ui.LayoutContext) float32 { return 0 }
+func (s *agentMarkdownSizer) MeasureWidth(*ui.LayoutContext) float32 { return s.md.userWidth }
 
 func (s *agentMarkdownSizer) PlaceWidth(ctx *ui.LayoutContext, bounds ui.Rect) {
 	md := s.md
@@ -151,6 +166,14 @@ func (s *agentMarkdownSizer) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) 
 // agentMarkdownOf is the view of a reply, made the first time the reply is drawn and kept, by
 // the entry's serial, while the transcript keeps the entry.
 func (a *App) agentMarkdownOf(conversation *agentConversation, serial uint64, source string) *agentMarkdown {
+	md := a.agentTextOf(conversation, serial)
+	md.setSource(source)
+	return md
+}
+
+// agentTextOf shares the view and input lifecycle with literal user text,
+// without parsing it as an agent's Markdown reply first.
+func (a *App) agentTextOf(conversation *agentConversation, serial uint64) *agentMarkdown {
 	if conversation.markdown == nil {
 		conversation.markdown = map[uint64]*agentMarkdown{}
 	}
@@ -159,7 +182,6 @@ func (a *App) agentMarkdownOf(conversation *agentConversation, serial uint64, so
 		md = a.newAgentMarkdown(conversation)
 		conversation.markdown[serial] = md
 	}
-	md.setSource(source)
 	return md
 }
 
@@ -356,7 +378,12 @@ func (a *App) agentMarkdownPointer(md *agentMarkdown, event gfx.PointerEvent) gf
 		md.pressed = false
 		if !md.moved && md.clicks == 1 && md.link >= 0 {
 			if index, ok := event.Target.In(md.input.Parts()); ok && index == md.link {
-				a.openAgentLink(md.owner, md.view.Link(index))
+				destination := md.view.Link(index)
+				if len(md.userPaths) > 0 {
+					a.openAgentAttachment(md.userPaths, destination)
+				} else {
+					a.openAgentLink(md.owner, destination)
+				}
 			}
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}

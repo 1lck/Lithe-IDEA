@@ -3,10 +3,12 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -637,4 +639,213 @@ func checkFileGitMenuWithUnreadableSibling(t *testing.T, spelling string) {
 	h.app.applyProjectTrust(p, false)
 	h.settle()
 	checkMenus(false)
+}
+
+// Files under a wholly untracked directory summarized by git status must still offer single-file
+// staging and Diff (without Annotate), while ignored files under that directory and tracked files
+// under a prefix-sharing sibling directory keep their own eligibility.
+func TestFileGitMenuResolvesFilesInSummarizedUntrackedDirectory(t *testing.T) {
+	for _, scene := range []struct {
+		name      string
+		workspace bool
+	}{
+		{name: "single-repo", workspace: false},
+		{name: "multi-repo-workspace", workspace: true},
+	} {
+		t.Run(scene.name, func(t *testing.T) {
+			var projectRoot, repoRoot, siblingRoot string
+			if scene.workspace {
+				parent := newWorkspaceFolder(t, "repo-a", "repo-b")
+				canonical, err := filepath.EvalSymlinks(parent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				projectRoot = canonical
+				siblingRoot = filepath.Join(canonical, "repo-a")
+				repoRoot = filepath.Join(canonical, "repo-b")
+			} else {
+				dir := newTestRepository(t)
+				canonical, err := filepath.EvalSymlinks(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				projectRoot = canonical
+				repoRoot = canonical
+			}
+
+			if err := os.WriteFile(filepath.Join(repoRoot, ".gitignore"), []byte("*.ignored\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeTreeFiles(t, repoRoot, "bulk-other/tracked.txt")
+			gitRun(t, repoRoot, "add", ".gitignore", "bulk-other/tracked.txt")
+			gitRun(t, repoRoot, "commit", "-m", "track ignore and prefix sibling")
+
+			bulkDir := filepath.Join(repoRoot, "bulk")
+			if err := os.MkdirAll(filepath.Join(bulkDir, "a-sub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(bulkDir, "a-sub", "deep.txt"), []byte("deep content\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(bulkDir, "a-skip.ignored"), []byte("ignored\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i <= 101; i++ {
+				name := fmt.Sprintf("item-%03d.txt", i)
+				body := fmt.Sprintf("content item-%03d\n", i)
+				if err := os.WriteFile(filepath.Join(bulkDir, name), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			h := newHarness(t, &gitKernel{Client: core.NewClient()})
+			h.app.delays = logDelays{}
+			p := h.openTree(t, projectRoot)
+
+			var repoID, treePrefix string
+			if scene.workspace {
+				h.settleUntil("both workspace repositories", func() bool {
+					return p.nested.grouped && len(p.nested.repos) == 2
+				})
+				otherID := repositoryID(t, p, "repo-a")
+				repoID = repositoryID(t, p, "repo-b")
+				treePrefix = "repo-b/"
+				h.app.setLogRepo(p, otherID, "", "")
+				h.settleUntil("repo-a selected in Git Log", func() bool {
+					return p.logRepoID() == otherID && !p.log.loading
+				})
+			} else {
+				repoID = p.ownID()
+			}
+
+			h.settleUntil("bulk/ summarized in Git status", func() bool {
+				c, ok := gitChangeAt(p.changesOf(repoID), "bulk/")
+				return ok && c.Untracked && c.UntrackedFileCount > 100
+			})
+
+			expand := func(rel string) {
+				t.Helper()
+				h.settleUntil("tree folder "+rel, func() bool { return p.tree.find(rel) != nil })
+				h.app.toggleFolder(p, p.tree.find(rel))
+			}
+			if scene.workspace {
+				expand("repo-b")
+			}
+			expand(treePrefix + "bulk-other")
+			h.settleUntil("bulk-other/tracked.txt in tree", func() bool {
+				return p.tree.find(treePrefix+"bulk-other/tracked.txt") != nil
+			})
+
+			menuHas := func(label string) bool {
+				return slices.ContainsFunc(h.driver.Snapshot().Hits, func(hit gfx.Hit) bool {
+					return hit.Role == gfx.RoleMenuItem && !hit.IsLabel && hit.Label == label
+				})
+			}
+			closeMenus := func() {
+				t.Helper()
+				for range 3 {
+					if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+				h.settle()
+			}
+			openTreeGitSubmenu := func(rowLabel string) []string {
+				t.Helper()
+				h.rightClickAt(h.treeRowHit(rowLabel).Bounds)
+				h.settleChain()
+				gitLabel := h.shared("desktop.files.gitSubmenu")
+				if !menuHas(gitLabel) {
+					t.Fatalf("%s menu has no Git submenu; top items=%v", rowLabel, h.topMenuItems())
+				}
+				h.popupClick(gitLabel)
+				return h.topMenuItems()
+			}
+
+			stageCommit := h.shared("desktop.files.stageAndCommit")
+			stage := h.shared("desktop.files.stage")
+			unstage := h.shared("desktop.files.unstage")
+			showDiff := h.shared("desktop.files.showDiff")
+			annotate := h.shared("git.blame.annotate")
+			rollback := h.shared("git.rollback")
+
+			// Check prefix-sharing sibling directory first while bulk/ is collapsed so tracked.txt is in view.
+			trackedActions := openTreeGitSubmenu("tracked.txt")
+			if !slices.Contains(trackedActions, annotate) ||
+				slices.Contains(trackedActions, stage) ||
+				slices.Contains(trackedActions, showDiff) {
+				t.Fatalf("bulk-other/tracked.txt actions = %v, want Annotate only", trackedActions)
+			}
+			closeMenus()
+
+			// Collapse bulk-other and expand bulk/ and bulk/a-sub/ so top children are in view.
+			h.app.toggleFolder(p, p.tree.find(treePrefix+"bulk-other"))
+			h.settle()
+			expand(treePrefix + "bulk")
+			expand(treePrefix + "bulk/a-sub")
+			h.settleUntil("bulk children visible in tree", func() bool {
+				return p.tree.find(treePrefix+"bulk/a-sub/deep.txt") != nil &&
+					p.tree.find(treePrefix+"bulk/a-skip.ignored") != nil &&
+					p.tree.find(treePrefix+"bulk/item-001.txt") != nil
+			})
+
+			for _, row := range []string{"item-001.txt", "deep.txt"} {
+				actions := openTreeGitSubmenu(row)
+				if !slices.Contains(actions, stageCommit) || !slices.Contains(actions, stage) || !slices.Contains(actions, showDiff) {
+					t.Errorf("%s Git actions = %v, want stageAndCommit, stage, and showDiff", row, actions)
+				}
+				if slices.Contains(actions, annotate) {
+					t.Errorf("%s Git actions = %v, must not offer Annotate on an untracked file", row, actions)
+				}
+				if gotRollback := slices.Contains(actions, rollback); gotRollback == scene.workspace {
+					t.Errorf("%s Rollback visible = %v, want %v", row, gotRollback, !scene.workspace)
+				}
+				closeMenus()
+			}
+
+			ignoredActions := openTreeGitSubmenu("a-skip.ignored")
+			for _, forbidden := range []string{stageCommit, stage, showDiff, rollback, annotate} {
+				if slices.Contains(ignoredActions, forbidden) {
+					t.Errorf("ignored file a-skip.ignored unexpectedly offers %q (actions=%v)", forbidden, ignoredActions)
+				}
+			}
+			closeMenus()
+
+			// Open Diff for bulk/item-001.txt via file menu.
+			openTreeGitSubmenu("item-001.txt")
+			h.popupClick(showDiff)
+			h.settleUntil("diff tab for bulk/item-001.txt", func() bool {
+				d := p.selectedDiff(p.docs.group)
+				return d != nil && d.change.Path == "bulk/item-001.txt" && !d.loading
+			})
+			diff := p.selectedDiff(p.docs.group)
+			if diff.err != "" || diff.file == nil || diff.differences() == 0 {
+				t.Fatalf("diff for bulk/item-001.txt = err:%q file:%v diffs:%d", diff.err, diff.file != nil, diff.differences())
+			}
+			if diff.after == nil || !strings.Contains(diff.after.view.TextSnapshot().String(), "content item-001") {
+				t.Fatalf("diff text does not show bulk/item-001.txt body")
+			}
+
+			// Stage only bulk/item-001.txt via file menu.
+			openTreeGitSubmenu("item-001.txt")
+			h.popupClick(stage)
+			h.settleUntil("single-file staging finishes", func() bool {
+				return !p.commit.stagingActive() && gitRun(t, repoRoot, "diff", "--cached", "--name-only") == "bulk/item-001.txt"
+			})
+			if scene.workspace {
+				if got := gitRun(t, siblingRoot, "diff", "--cached", "--name-only"); got != "" {
+					t.Fatalf("sibling repo staged %q, want empty", got)
+				}
+			}
+			if got := gitRun(t, repoRoot, "status", "--porcelain", "--", "bulk/item-002.txt"); got != "?? bulk/item-002.txt" {
+				t.Fatalf("bulk/item-002.txt status = %q, want untracked", got)
+			}
+
+			stagedActions := openTreeGitSubmenu("item-001.txt")
+			if !slices.Contains(stagedActions, unstage) || slices.Contains(stagedActions, stage) {
+				t.Errorf("staged bulk/item-001.txt actions = %v, want Unstage without Stage", stagedActions)
+			}
+			closeMenus()
+		})
+	}
 }

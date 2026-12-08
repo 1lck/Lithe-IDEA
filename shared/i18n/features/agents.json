@@ -483,16 +483,6 @@
       }
     },
     {
-      "id": "desktop.agents.attachmentMissing",
-      "description": "Tooltip of an attachment whose file no longer exists",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "path": "string"
-      }
-    },
-    {
       "id": "desktop.agents.pastedImage",
       "description": "Name of an attachment that is a picture pasted from the clipboard",
       "platforms": [
@@ -2341,20 +2331,6 @@
       ]
     },
     {
-      "id": "desktop.agents.context.button",
-      "description": "Button beside the attach button of the prompt card that opens a picker of workspace files to attach",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.context.searchPlaceholder",
-      "description": "Placeholder and label of the search field of the workspace file picker of an Agent prompt",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.context.openFiles",
       "description": "Section heading of the workspace file picker that lists the files open in the editor",
       "platforms": [
@@ -2369,29 +2345,8 @@
       ]
     },
     {
-      "id": "desktop.agents.context.browseSystem",
-      "description": "Row of the workspace file picker that opens the system file picker instead",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.context.searching",
       "description": "Status line of the workspace file picker while the workspace is searched",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.context.noMatches",
-      "description": "Status line of the workspace file picker when no file matches the search",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.context.attached",
-      "description": "Tooltip of a row of the workspace file picker whose file is already attached to the prompt",
       "platforms": [
         "desktop"
       ]
@@ -2479,6 +2434,27 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.session.searchModels",
+      "description": "Search field in the agent session model picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.session.noModels",
+      "description": "Empty model search result",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.session.searchFailed",
+      "description": "Error while searching agent session models",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2546,7 +2522,6 @@
       "desktop.agents.pasteImageFailed": "Could not paste the picture: {reason}",
       "desktop.agents.pasteImageTooLarge": "The picture on the clipboard is too large to paste. Save it as a file and attach the file instead.",
       "desktop.agents.removeAttachment": "Remove {name}",
-      "desktop.agents.attachmentMissing": "{path} no longer exists",
       "desktop.agents.pastedImage": "Pasted image",
       "desktop.agents.send": "Send",
       "desktop.agents.stop": "Stop",
@@ -2786,14 +2761,9 @@
       "desktop.agents.sendSelectionToAgent": "Add Selection to Agent",
       "desktop.agents.insertCode": "Insert at cursor",
       "desktop.agents.insertCodeUnavailable": "Open a writable file to insert code.",
-      "desktop.agents.context.button": "Add workspace file",
-      "desktop.agents.context.searchPlaceholder": "Search workspace files…",
       "desktop.agents.context.openFiles": "Open files",
       "desktop.agents.context.workspaceFiles": "Workspace files",
-      "desktop.agents.context.browseSystem": "Choose from computer…",
       "desktop.agents.context.searching": "Searching…",
-      "desktop.agents.context.noMatches": "No matching files",
-      "desktop.agents.context.attached": "Attached",
       "desktop.agents.command.new": "New Agent Conversation",
       "desktop.agents.command.newInEditor": "New Agent Conversation in Editor",
       "desktop.agents.command.openHistory": "Open Agent History",
@@ -2805,7 +2775,10 @@
       "desktop.agents.composer.keys": "↑↓ · ↩ / Tab · Esc",
       "desktop.agents.composer.noMatches": "No matches",
       "desktop.agents.composer.unavailable": "Suggestions unavailable. Edit to retry.",
-      "desktop.agents.composer.referencesFull": "This prompt already has 64 command, skill or MCP references. Remove a reference before adding another."
+      "desktop.agents.composer.referencesFull": "This prompt already has 64 command, skill or MCP references. Remove a reference before adding another.",
+      "desktop.agents.session.searchModels": "Search models…",
+      "desktop.agents.session.noModels": "No models found",
+      "desktop.agents.session.searchFailed": "Could not search models. Try again."
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2871,7 +2844,6 @@
       "desktop.agents.pasteImageFailed": "无法粘贴图片：{reason}",
       "desktop.agents.pasteImageTooLarge": "剪贴板里的图片太大，无法粘贴。请先保存为文件，再添加该文件。",
       "desktop.agents.removeAttachment": "移除 {name}",
-      "desktop.agents.attachmentMissing": "{path} 已不存在",
       "desktop.agents.pastedImage": "粘贴的图片",
       "desktop.agents.send": "发送",
       "desktop.agents.stop": "停止",
@@ -3111,14 +3083,9 @@
       "desktop.agents.sendSelectionToAgent": "添加选中代码到 Agent",
       "desktop.agents.insertCode": "插入到光标处",
       "desktop.agents.insertCodeUnavailable": "请先打开可写文件后再插入代码。",
-      "desktop.agents.context.button": "添加工作区文件",
-      "desktop.agents.context.searchPlaceholder": "搜索工作区文件…",
       "desktop.agents.context.openFiles": "已打开文件",
       "desktop.agents.context.workspaceFiles": "工作区文件",
-      "desktop.agents.context.browseSystem": "从电脑选择文件…",
       "desktop.agents.context.searching": "搜索中…",
-      "desktop.agents.context.noMatches": "没有匹配的文件",
-      "desktop.agents.context.attached": "已添加",
       "desktop.agents.command.new": "新建 Agent 对话",
       "desktop.agents.command.newInEditor": "在编辑器中新建 Agent 对话",
       "desktop.agents.command.openHistory": "打开 Agent 历史记录",
@@ -3130,7 +3097,10 @@
       "desktop.agents.composer.keys": "↑↓ · ↩ / Tab · Esc",
       "desktop.agents.composer.noMatches": "没有匹配项",
       "desktop.agents.composer.unavailable": "建议暂不可用，请修改输入后重试。",
-      "desktop.agents.composer.referencesFull": "这条提示已有 64 个指令、技能或 MCP 引用，请先移除一个再添加。"
+      "desktop.agents.composer.referencesFull": "这条提示已有 64 个指令、技能或 MCP 引用，请先移除一个再添加。",
+      "desktop.agents.session.searchModels": "搜索模型…",
+      "desktop.agents.session.noModels": "未找到模型",
+      "desktop.agents.session.searchFailed": "无法搜索模型，请重试。"
     }
   }
 }

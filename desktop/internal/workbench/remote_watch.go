@@ -233,6 +233,8 @@ func (a *App) resyncRemoteWorkspace(p *project) {
 	}
 	a.recheckRemoteDocuments(p)
 	a.remoteSearchChanged(p, nil, true)
+	// A lost change of the working tree may have changed the Git status too.
+	a.observeWorktreeChange(p)
 }
 
 // applyRemoteChanges hands the search index and the tree the changed host paths below p's folder
