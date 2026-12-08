@@ -11,6 +11,17 @@ type CLILaunch struct {
 	NewWindow bool `json:"newWindow"`
 	// HandOff asks this process to give the launch to the copy already running.
 	HandOff bool `json:"handOff"`
+	// Link is the lithe:// link the "link" action opens; nil for every other action.
+	Link *CLILink `json:"link"`
+}
+
+// CLILink is a lithe:// link Core has checked. Kind "plugin" is the only one: it names the
+// plugin whose marketplace listing the link shows. Href is the canonical link, the argument a
+// start hands to the running copy.
+type CLILink struct {
+	Kind     string `json:"kind"`
+	PluginID string `json:"pluginID"`
+	Href     string `json:"href"`
 }
 
 func (c *Client) PlanCLILaunch(ctx context.Context, args []string) (CLILaunch, error) {
