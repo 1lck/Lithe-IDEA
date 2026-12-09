@@ -2,7 +2,10 @@
   "id": "git-settings-identity-signing",
   "area": "版本控制",
   "group": "Git",
-  "capability": "Git 可执行文件、提交身份与 GPG/SSH 提交签名设置",
+  "capability": "配置版本控制程序、提交身份和签名，并显示真实生效来源",
+  "owner": "Git",
+  "verification": "打开版本控制设置，检查实际程序路径和版本；切换本地、全局身份及签名配置，打开页面不得写入。明确应用后重新读取，外部修改冲突应拒绝覆盖，恢复继承应去掉当前作用域值。",
+  "notes": "密钥探测只读；签名实际可用性取决于本机签名工具、密钥和代理。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -11,10 +14,7 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
-      "desktop/internal/settingswindow/version_control_view.go",
-      "desktop/internal/settingswindow/git_identity_view_test.go",
-      "desktop/internal/settingswindow/git_identity_visual_test.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/settingswindow/git_identity_view_test.go"
     ]
   },
   "windows": {
@@ -25,13 +25,18 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
-      "desktop/internal/settingswindow/version_control_view.go",
-      "desktop/internal/settingswindow/git_identity_view_test.go",
-      "desktop/internal/settingswindow/git_identity_visual_test.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/settingswindow/git_identity_view_test.go"
     ]
   },
-  "owner": "Git",
-  "notes": "Viva：设置 › 版本控制 › Git 提供 IDEA 风格的 Git 可执行文件路径（自动检测显示实际路径与版本、浏览、不保存即测试、显式保存与应用偏好清除）、Source-backed 提交身份（user.name / user.email，支持本地/全局作用域切换、目标文件显示、外部修改冲突保护与恢复继承）以及提交签名（commit.gpgsign、gpg.format、user.signingkey 与只读本地 GPG/SSH 密钥探测）；并将编辑器与提交视图四个开关整合为单张卡片。",
-  "verification": "macOS 通过 desktop/internal/settingswindow 的 -race 单元回归（TestGitIdentityCardReadsSavesDetectsConflictAndResets、TestGitExecutableCardProbesTestsSavesAndResetsToAutoDetect、TestGitSigningCardConfiguresGpgAndSshWithConflictProtection）、TestVisualGitSettingsPage 深色中文/浅色英文 SSH/GPG 四组无头截图及 test-stability-macos.sh；原生窗口与 Windows 实机验收待完成。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_setup.go",
+      "desktop/internal/settingswindow/git_executable_view.go",
+      "desktop/internal/settingswindow/git_identity_view.go",
+      "desktop/internal/settingswindow/git_signing_view.go",
+      "desktop/internal/settingswindow/git_identity_view_test.go"
+    ]
+  }
 }

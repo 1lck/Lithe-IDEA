@@ -2,7 +2,10 @@
   "id": "editor-line-operations",
   "area": "编辑器",
   "group": "编辑操作",
-  "capability": "行注释、复制、删除与上下移动",
+  "capability": "切换行注释、复制行、删除行和上下移动行",
+  "owner": "Editor",
+  "verification": "用快捷键和右键菜单操作单行、多行、空行及行首结束的选区，检查中文、表情、不同换行符和撤销重做；操作期间继续编辑或关闭文件，旧结果不得覆盖新内容。",
+  "notes": "注释符号来自内置语言或插件的语言配置；只读文件和输入法组合期间拒绝修改。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -29,9 +32,19 @@
       "desktop/internal/editor/syntax/language_test.go"
     ]
   },
-  "owner": "Editor",
-  "notes": "Viva：Alt+上下移动行，Alt+Shift+上下复制行，Primary+Shift+K 删除行，Primary+/ 切换行注释，右键菜单同样提供；只把选中行及前后各一行交给 Core editor.lineEdit（后台调用，结果按文档 revision 校验后作为一次可撤销编辑应用，过期结果丢弃），注释符号取自编辑器语言注册表（内置语言与插件 languages[].configuration.lineComment），Core 不含语言表。多行选区、CRLF 与非 BMP 的行为由 Core fixture 保证；整机输入法组合与大文件输入延迟的实机验收仍待完成。",
-  "verification": "两端分别验证单行、多行、空行、选区结束在行首、CRLF、非 BMP 字符、撤销重做、输入法组合和无操作时快捷键归属；覆盖请求期间编辑或关闭文件、过期结果不覆盖新内容，以及小文件和大文件的输入延迟与内存。Core fixture 不替代实际编辑器及平台验收。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/line_edit.go",
+      "desktop/internal/editorview/lineedit.go",
+      "desktop/internal/editorview/lineedit_test.go",
+      "desktop/internal/workbench/lineedit.go",
+      "desktop/internal/workbench/lineedit_test.go",
+      "desktop/internal/editor/syntax/language.go",
+      "desktop/internal/editor/syntax/language_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

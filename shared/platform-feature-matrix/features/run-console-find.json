@@ -2,10 +2,10 @@
   "id": "run-console-find",
   "area": "运行与调试",
   "group": "运行输出",
-  "capability": "运行日志与插件输出控制台搜索：当焦点位于日志区时按 Cmd/Ctrl+F（或通过工具栏搜索开关、右键菜单）在当前输出中查找文本，支持单行选区预填、上一/下一匹配跳转、区分大小写/整词/正则选项及流式输出同步",
+  "capability": "在当前输出控制台查找文本，支持大小写、整词、正则和上一处或下一处跳转。",
   "owner": "Run",
-  "notes": "Viva 共享实现，匹配规则复用 Rust Core 的 editor.find（经由后台 goroutine 对不可变行快照执行，不阻塞 UI 线程）。通过 elementShortcut 将 editor.find 绑定在控制台容器作用域上，从而在日志区聚焦时优先拦截 Cmd/Ctrl+F；全局编辑器与文件内查找不受影响。",
-  "verification": "打开包含多行输出的运行标签页，点击或拖选日志区文字后按 Cmd/Ctrl+F，确认打开运行控制台搜索栏（而非编辑器查找）并自动聚焦与预填单行选区；输入关键字后按回车/上下按钮可循环跳转并滚动到屏幕外匹配；切换区分大小写、整词、正则选项可更新匹配结果，非法正则显示错误提示；按 Escape 关闭搜索栏并将焦点交还日志区。插件输出标签页（Output）与右侧工具栏搜索按钮、右键菜单“查找”入口行为一致。自动化：output_find_test.go 的 TestOutputFindMapMatchesAndOverlaySpans、TestRunConsoleFindRoutesPrimaryFByFocusedRegion、TestRunConsoleFindStepsAndRevealsOffscreenMatches、TestRunConsoleFindStreamingAndClear、TestRunConsoleFindToolbarButtonAndContextMenu、TestWorkflowOutputConsoleFindWithPrimaryF；Viva 无头截图由 run_console_find_visual_test.go 的 TestVisualRunConsoleFind 生成（明暗主题 × 中英文）。",
+  "verification": "聚焦运行日志或合成插件输出，使用查找快捷键、工具栏或右键菜单打开查找；检查单行选区预填、各选项、前后跳转及流式追加后匹配更新。",
+  "notes": "查找范围为当前控制台保留的输出缓冲区，已淘汰的旧行不参与查找。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,11 +14,8 @@
       "desktop/internal/workbench/output_find_view.go",
       "desktop/internal/workbench/outputlinks_view.go",
       "desktop/internal/workbench/run_view.go",
-      "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/plugin_workflow.go",
-      "desktop/internal/workbench/editor_view.go",
-      "desktop/internal/workbench/output_find_test.go",
-      "desktop/internal/workbench/run_console_find_visual_test.go"
+      "desktop/internal/workbench/output_find_test.go"
     ]
   },
   "windows": {
@@ -29,11 +26,20 @@
       "desktop/internal/workbench/output_find_view.go",
       "desktop/internal/workbench/outputlinks_view.go",
       "desktop/internal/workbench/run_view.go",
-      "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/plugin_workflow.go",
-      "desktop/internal/workbench/editor_view.go",
-      "desktop/internal/workbench/output_find_test.go",
-      "desktop/internal/workbench/run_console_find_visual_test.go"
+      "desktop/internal/workbench/output_find_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/output_find.go",
+      "desktop/internal/workbench/output_find_view.go",
+      "desktop/internal/workbench/outputlinks_view.go",
+      "desktop/internal/workbench/run_view.go",
+      "desktop/internal/workbench/plugin_workflow.go",
+      "desktop/internal/workbench/output_find_test.go"
     ]
   }
 }

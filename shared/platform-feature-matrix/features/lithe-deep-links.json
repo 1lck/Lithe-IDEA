@@ -2,10 +2,10 @@
   "id": "lithe-deep-links",
   "area": "应用与设置",
   "group": "CLI",
-  "capability": "点击 lithe://plugins/<插件 ID> 链接打开 Lithe，在插件市场的 Lithe Store 仓库里显示该插件的详情；只显示，不自动安装",
+  "capability": "点击插件详情链接打开应用并展示市场详情，不自动安装",
   "owner": "Desktop",
-  "verification": "安装构建出的 Lithe 后，在浏览器或终端打开 lithe://plugins/<Lithe Store 里已有的插件 ID>（macOS：open 'lithe://plugins/<ID>'；Windows：start lithe://plugins/<ID>）：Lithe 未运行时会启动，已运行时窗口来到前台；设置窗口打开到“插件 → 插件市场”，插件仓库切回 Lithe Store，搜索框清空，列表滚动到该插件并显示详情，没有开始安装。先把插件仓库切到“官方”再打开链接，仓库切回 Lithe Store。打开一个 Lithe Store 里没有的插件 ID，详情区显示“插件市场里没有 <ID>”，不选中别的插件。打开 lithe://settings/x 或 lithe://plugins/Bad.ID，Lithe 只提示打开失败。在终端执行 lithe lithe://plugins/<ID> 与已运行窗口交接，lithe --cli lithe://plugins/<ID> 另起进程后同样显示。运行 TestHandOffArgs、TestCLISharedFixture、TestMarketplaceLink、TestLitheLinksOpenThePluginListing。",
-  "notes": "链接由 Core 的 application.cli.planLaunch 解析（Lithe-IDEA/Lithe-core-rust#308），只接受 lithe://plugins/<合法插件 ID>，参数、片段和其他路径一律拒绝；桌面端每条入口（macOS 系统链接事件、Windows/Linux 启动参数、交接给运行中的进程）都重新交给 Core 解析。macOS 通过 Viva 的 OnOpenURL 收到链接，冷启动和运行中都走这条路；Windows 由 NSIS 注册的 lithe 协议用 \"%1\" 启动程序，Linux 桌面文件用 %U。URL scheme 由 desktop/viva.toml 的 url_schemes 在打包时写入。目前只有单元测试和 Core fixture 验证，两个平台都还没有安装包上的原生点击验收。",
+  "verification": "安装当前客户端后点击 lithe://plugins/ 加合法插件标识的链接，分别检查冷启动与应用已运行时显示对应市场详情；检查没有自动安装，非法路径、查询参数和片段被拒绝。",
+  "notes": "macOS 通过系统链接事件接收；Windows 通过安装器注册协议并传入启动参数；Linux 包声明协议处理并通过桌面入口传入链接，依赖桌面环境关联注册。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,15 +13,11 @@
       "desktop/viva.toml",
       "desktop/cmd/lithe/main.go",
       "desktop/internal/cli/launch.go",
-      "desktop/internal/cli/launch_test.go",
-      "desktop/internal/core/cli.go",
-      "desktop/internal/core/cli_test.go",
-      "desktop/internal/workbench/app.go",
       "desktop/internal/workbench/launch_handoff.go",
-      "desktop/internal/workbench/launch_link_test.go",
       "desktop/internal/settingswindow/marketplace_model.go",
       "desktop/internal/settingswindow/marketplace_link_test.go",
-      ".agents/notes/implemented/feature/2026-12-09-lithe-plugin-deep-links.md"
+      "scripts/desktop/package-desktop.sh",
+      "scripts/install/linux.sh"
     ]
   },
   "windows": {
@@ -31,14 +27,25 @@
       "desktop/viva.toml",
       "desktop/cmd/lithe/main.go",
       "desktop/internal/cli/launch.go",
-      "desktop/internal/cli/launch_test.go",
-      "desktop/internal/core/cli.go",
-      "desktop/internal/core/cli_test.go",
       "desktop/internal/workbench/launch_handoff.go",
-      "desktop/internal/workbench/launch_link_test.go",
       "desktop/internal/settingswindow/marketplace_model.go",
       "desktop/internal/settingswindow/marketplace_link_test.go",
-      ".agents/notes/implemented/feature/2026-12-09-lithe-plugin-deep-links.md"
+      "scripts/desktop/package-desktop.sh",
+      "scripts/install/linux.sh"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/viva.toml",
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/settingswindow/marketplace_model.go",
+      "desktop/internal/settingswindow/marketplace_link_test.go",
+      "scripts/desktop/package-desktop.sh",
+      "scripts/install/linux.sh"
     ]
   }
 }

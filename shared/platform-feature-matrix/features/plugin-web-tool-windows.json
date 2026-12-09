@@ -2,35 +2,20 @@
   "id": "plugin-web-tool-windows",
   "area": "插件",
   "group": "插件界面",
-  "capability": "插件可以在宿主管理的工具窗口里显示自己包内的 HTML 页面（ui 2、ui.web 权限）：只读取已安装包内的文件，CSP 禁止联网、内联脚本和 eval，网页存储不持久；页面通过 window.lithe 桥接只能操作本插件的构建系统和当前工作区，启动构建工具前由宿主确认，输出进入 Build Output，页面只可取消本次实际启动的运行；任务与测试在确认后最终启动前拒绝已有运行，保留宿主或其他页面的运行及 Build Output，包含等待确认期间新启动的运行；选择必须唯一命中模型，目标以经过校验的完整 tags 集合区分同名同目录的 binary/example，最终执行参数从模型重建，拒绝歧义和伪造标签；模型保留 Core 的声明运行项和任务类别；异步激活、检测和依赖请求复核工作区并受本地期限约束；直接关闭原生项目窗口时，在会话首次异步退出前同步销毁隐藏页面并撤销进程许可，即使设置窗口继续持有项目模型，待处理和后续桥接请求也被拒绝，不能重新激活执行模块；插件禁用、更新或卸载时同进程所有项目窗口（含隐藏页）都被销毁，新项目窗口继承阻断状态，包变更后的旧管理器重新启用不能在重启前重建页面；页面申请摄像头或麦克风时默认没有权限，由宿主逐次弹窗确认（写明这是插件并附插件 ID，只认本插件主框架，页面不在窗口里直接拒绝，视图离开窗口即结束采集）；桥接版本 2（lithe.version）增加 dialog.openFile 与 dialog.saveFile：由宿主弹出文件对话框并写明发起的插件，同一页面同时只开一个，页面只拿到用户选中的绝对路径（取消为 null），读写交给插件后端，页面关闭后不再返回选择结果；同一原生窗口的项目标签共享已就绪的网页宿主，各项目独立创建网页视图与桥接状态，关闭首个项目不影响剩余或新开项目；插件包内路径跨平台统一使用 /，本地文件由原生适配器按路径段读取，WebView 地址转换必须保留源、根相对与文档相对资源",
+  "capability": "在插件工具窗口显示包内网页，调用所属后端、保存页面状态并打开文件对话框。",
+  "owner": "Plugin Platform",
+  "verification": "使用合成网页窗口核对包内资源、主题、后端函数与进度、取消、状态恢复和文件对话框；隐藏、切换项目或停用插件后确认页面调用结束，禁止越界资源及外网脚本。",
+  "notes": "未提供网页构建桥接和摄像头或麦克风授权流程；内容策略通过文档注入，偏离插件源的导航在提交后纠回，未要求网页引擎使用临时存储。Linux 需本机网页引擎可加载，缺失时显示不可用；当前 Linux 包依赖未显式列入该引擎。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/pluginweb/page.go",
       "desktop/internal/pluginweb/page_test.go",
-      "desktop/internal/core/plugin_web.go",
-      "desktop/internal/pluginservice/pages.go",
-      "desktop/internal/pluginservice/pages_test.go",
-      "desktop/internal/pluginservice/toolwindows.go",
       "desktop/internal/workbench/pluginpages.go",
-      "desktop/internal/workbench/plugintools.go",
-      "desktop/internal/workbench/plugintools_test.go",
-      "desktop/internal/pluginhost/pluginhost.go",
-      ".agents/notes/implemented/architecture/2026-10-18-plugin-web-content-in-host-windows.md",
-      "desktop/internal/pluginservice/backendhost.go",
-      "desktop/internal/workbench/root.go",
-      "desktop/internal/workbench/pluginsemantics_hover_test.go",
-      "desktop/internal/workbench/pluginsemantics_hover_visual_test.go",
-      "desktop/internal/pluginservice/installed_snapshot_test.go",
-      "desktop/internal/workbench/plugins.go",
-      "desktop/internal/workbench/chrome_view.go",
-      "desktop/internal/workbench/drag.go",
       "desktop/internal/workbench/window_sessions.go",
-      "desktop/internal/workbench/window_sessions_test.go",
-      "desktop/internal/workbench/pluginpages_visual_test.go",
-      ".agents/notes/implemented/bug-fix/2026-11-24-project-tabs-web-host-lifetime.md",
-      "desktop/internal/pluginpkg/read.go"
+      "desktop/internal/pluginservice/pages.go",
+      "desktop/go.mod"
     ]
   },
   "windows": {
@@ -39,34 +24,25 @@
     "evidence": [
       "desktop/internal/pluginweb/page.go",
       "desktop/internal/pluginweb/page_test.go",
-      "desktop/internal/core/plugin_web.go",
-      "desktop/internal/pluginservice/pages.go",
-      "desktop/internal/pluginservice/pages_test.go",
-      "desktop/internal/pluginservice/toolwindows.go",
       "desktop/internal/workbench/pluginpages.go",
-      "desktop/internal/workbench/plugintools.go",
-      "desktop/internal/workbench/plugintools_test.go",
-      "desktop/internal/pluginhost/pluginhost.go",
-      ".agents/notes/implemented/architecture/2026-10-18-plugin-web-content-in-host-windows.md",
-      "desktop/internal/pluginservice/backendhost.go",
-      "desktop/internal/workbench/root.go",
-      "desktop/internal/workbench/pluginsemantics_hover_test.go",
-      "desktop/internal/workbench/pluginsemantics_hover_visual_test.go",
-      "desktop/internal/pluginservice/installed_snapshot_test.go",
-      "desktop/internal/workbench/plugins.go",
-      "desktop/internal/workbench/chrome_view.go",
-      "desktop/internal/workbench/drag.go",
       "desktop/internal/workbench/window_sessions.go",
-      "desktop/internal/workbench/window_sessions_test.go",
-      "desktop/internal/workbench/pluginpages_visual_test.go",
-      ".agents/notes/implemented/bug-fix/2026-11-24-project-tabs-web-host-lifetime.md",
-      "desktop/internal/pluginpkg/read.go",
-      "desktop/go.mod",
-      ".agents/notes/implemented/bug-fix/2026-11-29-windows-web-scheme-resource-paths.md"
+      "desktop/internal/pluginservice/pages.go",
+      "desktop/go.mod"
     ]
   },
-  "owner": "Plugin Platform",
-  "verification": "自动回归（Viva）：scripts/desktop/desktop-go.sh test -race -count=1 ./internal/pluginweb ./internal/pluginservice -run 'TestPage'，以及 ./internal/workbench -run TestPluginToolWindows：用共享 web-panel 夹具和真实 Core 验证入口文档注入 CSP 与桥接脚本、包内符号链接/目录链接/../ 与保留的 .lithe-host/ 路径被拒绝、文件大小上限、ui.getState/setState 按窗口与工作区隔离存储在插件状态目录、functions.list/invoke 的结果与只属于本调用的进度、页面取消与关闭页面都取消调用且不再投递、调用 ID 不可复用、对话框一次一个且取消返回 null、workspace.openFile 拒绝工作区外路径、build.* 在未提供构建系统时为 plugin.web.unknownMethod、离开插件源的导航被送回入口、主题变化发送 ui.themeChanged；工作台里文本窗口显示原文，网页窗口在 Web 引擎就绪前显示“正在打开…”、打不开时说明原因，隐藏窗口即关闭页面；停用插件后窗口离开工具栏，期间保存的布局仍保留其位置，重新启用回到原处。产品界面验收仍 pending：macOS 与 Windows 开发版（make -C desktop run）用“从磁盘安装插件”安装 web-panel 夹具（plugin.json 旁放 ui/index.html），打开右侧 Web Panel，确认页面显示、根元素带 data-theme 与 --lithe-* 变量、切换浅色/深色后收到 ui.themeChanged；页面内联脚本与 fetch 外网被 CSP 拦截；lithe.request('ui.setState', {state:{a:1}}) 后隐藏再显示窗口，ui.getState 仍返回该值；dialog.openFile 的标题写明插件名；之后运行 scripts/desktop/verify/verify-runtime-bundle-immutability.sh 确认包与应用 bundle 不变。 2026-11-24 修复补充：TestPagePreservesBackendFunctionFailure 覆盖后端函数的 code、message、pluginErrorCode 原样进入网页回复；TestPointerHoverPaintsAboveTheNativeContentLayer 覆盖工作台浮层高于正文，TestVisualPointerHover 记录深浅色、中英文的悬停和导航表面。原生验收仍 pending：用契约 web-panel 夹具打开网页，在跨越网页区域的位置显示悬停、补全、导航、菜单和对话框，确认遮挡、点击与关闭恢复正确。用户要求自行验收，最终收尾未重新运行检查。 包图标回归：TestInstalledToolWindowKeepsPackageIconDeclaration、TestPluginToolWindowUsesPackageIconAcrossThemes 已编写未执行；用户自行检查声明 SVG 的工具窗口入口、隐藏列表及拖动预览，亮暗切换与模板着色。 项目标签回归：TestProjectTabsShareWindowWebHost 与 TestPluginToolWindowsKeepWebPagesPerProjectTab 覆盖窗口就绪前/后打开第二项目、首个项目关闭后新开标签、不同原生窗口宿主隔离，以及每个项目独立页面对象、桥接持久状态和隐藏清理。TestVisualPluginWebProjectTabs 采集第二项目加载和无引擎错误状态。macOS 原生探针通过独立页面和桥接状态、切换、关闭首个项目及重开恢复（3.225 秒，临时数据已清理）；实际插件滚动与选择、Windows 原生流程仍 pending。 2026-11-29 Windows 组件验证：使用本地 Viva 修复、生产固定 Core d426f018065c950754140295e857bc71b870139f 和共享 web-panel 夹具，在原生 AMD64 WebView2 158.0.4370.45 完成根路径桥接、文档相对 CSS、中文与空格脚本及查询参数、functions.list/invoke、ui.getState/setState 和关闭重开恢复；Viva 定向回归与竞态通过，同步 Serve、Respond、ServeAsync 及源隔离通过原生探针。入口分别位于包根、子目录和嵌套目录。生产 Viva 固定版本已更新为 fork main 的 68d1a34e4abe（上游基线不变，仅合入五文件修复，fork PR #80、上游 PR #510）；完整原生工作台另已通过自动探针，手动外观、输入和遮挡验收保持 pending。pluginweb 包回归因夹具创建符号链接缺少权限而在前置准备失败，不能计为通过；pluginservice 和 workbench 另有定向通过记录。CSP 需单独检查初次加载和桥接回复后：基线已复现回复后的 eval 限制缺口，见 #2529。 生产 fork 基线复核：将固定 Viva 7a73f1ba4e79 的源码复制到任务产物目录，只覆盖相同的 Windows 地址适配补丁，用临时 modfile 完整编译客户端成功；真实 Core/WebView2 桥接探针再次通过。未启动或替换用户已安装的应用。 2026-11-29 正式依赖复核：go.mod 固定 fork main 的 68d1a34e4abe 后，完整 DesktopOptions/Run 原生窗口探针 1.50 秒通过（完整进程含编译链接 42.7 秒），同一正式依赖的完整客户端编译通过；未使用本地 modfile。原生页面加载 CSS、中文与空格脚本和查询参数，确认 window.lithe、内联脚本被阻止、状态写入、隐藏销毁及重开恢复；此探针没有调用函数，functions 往返由前述组件探针验证。现有进度路由、页面状态、共享 WebHost、插件工具窗口、按项目隔离及包图标主题回归，连同 TestVisualPluginWebProjectTabs 在正式依赖上以 -race -count=1 -p=1 -parallel=1 -tags=vivahead,lithevisual 通过 16 个条目，未发现竞态；视觉父测试 9.06 秒，完整进程含编译链接 132.49 秒，8 张明暗主题/中英文的加载与无引擎错误截图已逐张检查，不能作为原生网页显示证据。TestInstalledToolWindowKeepsPackageIconDeclaration 本轮未执行。Viva fork 地址回归 40 个条目及 race、go vet ./...、Windows AMD64/ARM64 全量编译通过。Viva 生产 fork 加补丁全量为 11,096 passed、84 skipped、19 failed、2 incomplete、1 runner error；原先 14 个失败条目与 DPI 超时已在未修改上游基线重现，额外四个 input-number 分配失败和剪贴板描述符访问错误也在未修改生产 fork 重现。剪贴板基线单次曾通过，重复五次中四次出现相同 0x800401d0；不能称全量测试通过。 2026-11-30 同步后更新：Viva 固定版本已更新为 fork main d71b14c669bd（合入上游 df223f97 含 #510 `77f6ae74`，并合入 fork PR #81 将 Windows WebView2 宿主到页面消息切换为原生 `PostWebMessageAsJson` 以配合 #2529）。fork 内已验证 `go vet ./...`、Windows AMD64/ARM64 全量构建与 adapter 编译、`internal/platform` 测试通过；macOS 侧全量 `desktop-go.sh test ./...`（含 `pluginweb`、`pluginservice`、`workbench`）通过；Windows 实机 WebView2 CSP、原生消息投递及 UI 验收仍 pending。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginweb/page.go",
+      "desktop/internal/pluginweb/page_test.go",
+      "desktop/internal/workbench/pluginpages.go",
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/pluginservice/pages.go",
+      "desktop/go.mod",
+      "desktop/viva.toml"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -119,6 +95,5 @@
       "implementationStatus": "partial",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva 客户端 2026-11-11 接入：页面规则（资源、文档注入、桥接请求校验、回复与事件封装）在 Rust Core plugins.web.*，桌面端只做 Web 视图、包文件读取、状态存储、对话框与调用。尚缺：build.* 方法（本宿主不向页面提供构建系统）、摄像头/麦克风授权；Viva 的 Web 视图无法设置响应头（CSP 以 meta 注入）、无法在导航前拦截（提交后送回入口）、数据存储是持久的，均待上游补齐。 2026-11-24：工作台弹层明确使用 Viva LayerPaneChrome，由框架处理原生网页遮罩与点击；桥接保留后端结构化失败，不把业务错误改为 plugin.web.invalidRequest。两端共用代码，原生验证状态保持 pending。 2026-11-24：工具窗口保留包内图标声明，后台复用 pluginicons 只读加载 SVG；工具栏、隐藏入口列表和拖动预览按主题使用缓存，模板使用控件着色。缺失或不支持的图标记录一次降级并使用通用图标。PNG 仍不支持；本次接线按用户要求未运行验证。 2026-11-24：WebHost 和就绪状态移至 windowSessions，只共享原生窗口创建网页的能力；pluginPages、WebView、previews 与工作区状态仍在各项目独立持有，不共享显示内容。 2026-11-29：包路径 / 的校验与拆分在 Core，本地文件拼接在 pluginpkg；Viva Windows 旧虚拟 HTTPS 映射把插件身份放在首个路径段，根相对桥接被错误去段。通用修复在 Viva，插件和 SDK 不增加平台判断或 URL 斜杠替换。fork PR #80 已合入 main，desktop/go.mod 与 go.sum 已正式固定 68d1a34e4abe 并完成原生工作台、定向竞态回归及完整客户端编译；宿主依赖升级仍待 Draft PR 审查合入，尚未发版。独立消息投递重构跟踪 https://github.com/1lck/Lithe-IDEA/issues/2529 ，CSP 完整验收未通过。 路径转换仅在资源加载与导航边界执行，不增加绘制循环工作、常驻线程或轮询；虚拟源改变后旧源的网页 localStorage 不迁移，宿主桥接保存的页面状态按原有方式读取。 修复代码见 Viva 上游 https://github.com/vivaui/viva/pull/510 与生产 fork https://github.com/Lithe-IDEA/Lithe-viva/pull/80 ；两条分支各只包含相同的五文件修复，fork 分支不顺带同步七个较新上游提交。 2026-11-30：同步上游 df223f97 并合入 fork PR #81，固定 Viva 至 fork main d71b14c669bd；Windows 宿主到页面消息切换为原生 PostWebMessageAsJson，实机 WebView2 CSP 与导航完整验收仍 pending。"
+  }
 }

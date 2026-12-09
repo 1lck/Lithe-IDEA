@@ -563,7 +563,8 @@ Lithe-core-rust 的 `rust/target`：
 功能矩阵只记录宿主自身的能力，范围见第三节“插件归属与宿主零依赖”规则 5。新增宿主的用户可见能力或改变跨平台行为时，在同一个 PR 中更新 `shared/platform-feature-matrix/features/<id>.json`。
 
 - 具体插件提供的能力不建条目，由插件在自己的仓库维护功能矩阵。宿主的通用扩展点（例如插件构建提供者、插件语言服务器会话）可以建条目；它的证据路径只引用宿主代码和使用合成插件或契约 fixture 的宿主测试，验证动作不得要求安装具体插件。
-- 每个文件对应一项可以独立验证的宿主能力，包含两个平台的 `implementationStatus`、`verificationStatus`、证据路径、owner 和具体验证动作。只在一个平台存在的能力，另一平台记录 `implementationStatus: platform-specific`。
+- 每个文件对应一项可以独立验证的宿主能力，包含 macOS、Windows、Linux 三个平台（`macos`、`windows`、`linux`）各自的 `implementationStatus`、`verificationStatus` 和证据路径，以及 owner 和具体验证动作。只在部分平台存在的能力，其余平台记录 `implementationStatus: platform-specific`。
+- `capability` 用一句话写用户能观察到的能力，不写尺寸、类名、上游组件等实现细节；细节写进 `verification` 或 `notes`。代码里已经没有、也不再计划实现的能力删除整个文件，不保留为“未实现”。
 - 实现状态和验证状态相互独立。只有代码、没有运行时证据时，验证状态保持 `pending`；在目标平台完成验证流程后才能标为 `verified`。JSON 中的状态标签、图标和说明是生成器的唯一状态来源。
 - 公共状态定义在 `shared/platform-feature-matrix/metadata.json`。只改日期或 metadata 不满足能力更新门禁。
 - 更新源数据后运行 `node scripts/platform-feature-matrix/generate-platform-feature-matrix.mjs`，检查 `.artifacts/platform-feature-matrix/` 下的 HTML、Markdown、CSV 和 JSON；不得提交生成的视图。

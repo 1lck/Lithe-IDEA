@@ -41,6 +41,7 @@ body:
       options:
         - macOS
         - Windows
+        - Linux
         - Cross-platform / 跨平台
         - Other / 其他
     validations:

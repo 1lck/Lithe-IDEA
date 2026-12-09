@@ -1,10 +1,10 @@
 {
-  "schemaVersion": 4,
-  "lastReviewed": "2026-11-14",
+  "schemaVersion": 5,
+  "lastReviewed": "2026-12-09",
   "review": {
-    "status": "viva-migration-in-progress",
-    "method": "保留迁移前能力清单；每项能力已按 Viva 客户端（desktop/）的代码与接入逐项盘点实现状态，历史状态与证据单独保留在 legacy，不能视为 Viva 证据。迁移文档标为放弃或不纳入的能力记为未实现并在备注说明。",
-    "nextStep": "按各能力的 verification 在 macOS、Windows 实机验证并把验证状态改为 verified；补齐 partial 与 missing 项。"
+    "status": "viva-client-reviewed",
+    "method": "2026-12-09 按 desktop/ 当前代码和产品接入逐项复核 macOS、Windows、Linux 三个平台：删除已不存在、与其他条目重复或属于具体插件的条目，按代码改正能力描述、状态和证据；历史状态只保留在 legacy，不能作为当前实现证据。",
+    "nextStep": "按各能力的 verification 在三个平台实机验证，把验证状态改为 verified；补齐 partial 与 missing 项。"
   },
   "statusDefinitions": {
     "implementation": {
@@ -31,7 +31,7 @@
       "unassessed": {
         "label": "尚未盘点",
         "icon": "❔",
-        "description": "Viva 客户端尚未逐项核实，不能推断为已实现或未实现。"
+        "description": "当前客户端尚未逐项核实，不能推断为已实现或未实现。"
       }
     },
     "verification": {
