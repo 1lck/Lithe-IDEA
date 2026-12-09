@@ -644,7 +644,7 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 	})
 	d.view.SetReadOnly(virtual || d.hostOutside)
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
-	setupFolding(d)
+	setupFolding(d, a.editorPreferences)
 	a.setupDocComments(p, d)
 	d.breakpointText = d.view.TextSnapshot()
 	a.documentInput(p, d)

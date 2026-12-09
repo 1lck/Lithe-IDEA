@@ -55,11 +55,14 @@ type documentFolds struct {
 	defaults defaultFolds
 }
 
-// setupFolding gives a new document's view its gutter arrows.
-func setupFolding(d *document) {
+// setupFolding gives a new document's view its gutter arrows and keeps the default-folding
+// choices in force when it opened: a later preference change leaves an open document as it is,
+// even when its first ranges arrive afterwards.
+func setupFolding(d *document, prefs core.EditorPreferences) {
 	d.view.SetFoldIcons(icons.ChevronDown, icons.ChevronRight)
 	d.folds.revision = -1
 	d.folds.defaults.opened = d.view.Revision()
+	d.folds.defaults.prefs = core.DefaultFoldingPreferencesOf(prefs)
 }
 
 // foldSync asks for a shown document's ranges when its text has settled since they were last

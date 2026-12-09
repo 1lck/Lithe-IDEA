@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -39,8 +40,8 @@ func TestEditorFoldingCardSavesOnlyTheChangedChoice(t *testing.T) {
 			if stored.FoldMethodsByDefault == nil || !*stored.FoldMethodsByDefault || !resolved.FoldMethodsByDefault {
 				t.Fatalf("turning methods on saved %+v, resolved %+v", stored, resolved)
 			}
-			if stored.FoldImportsByDefault != nil || stored.FoldNestedTypesByDefault != nil || stored.FoldTypesInFunctionsByDefault != nil {
-				t.Fatalf("choices the user did not change were written: %+v", stored)
+			if want := (core.EditorStoredPreferences{FoldMethodsByDefault: stored.FoldMethodsByDefault}); !reflect.DeepEqual(stored, want) {
+				t.Fatalf("preferences the user did not change were written: %+v", stored)
 			}
 			if !resolved.FoldImportsByDefault || resolved.FoldNestedTypesByDefault || resolved.FoldTypesInFunctionsByDefault {
 				t.Fatalf("other choices lost their defaults: %+v", resolved)

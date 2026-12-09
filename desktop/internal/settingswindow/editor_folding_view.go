@@ -26,7 +26,7 @@ func (w *window) editorFoldingCard(c ui.C) {
 		}
 		for _, choice := range choices {
 			if ui.Switch(c.Part(choice.part), choice.value, choice.label).Changed() {
-				w.setEditorPresentation(current)
+				w.setEditorFolding(current)
 			}
 		}
 	})

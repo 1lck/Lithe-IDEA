@@ -53,7 +53,9 @@ func newDefaultFoldFixture(t *testing.T, prefs core.EditorPreferences) *semantic
 	t.Helper()
 	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	f := openSemanticFixtureText(t, newHarness(t, kernel), kernel, defaultFoldSource)
+	// The document opened before prefs were set; treat them as the choices in force when it opened.
 	f.h.app.editorPreferences = prefs
+	f.d.folds.defaults.prefs = core.DefaultFoldingPreferencesOf(prefs)
 	f.server.features = map[string]bool{featureFoldingRanges: true, featureDocumentSymbols: true}
 	f.h.app.invalidator.Invalidate()
 	f.waitForRequests(t, 1)
@@ -103,6 +105,21 @@ func TestDefaultFoldingCollapsesImportsOnceWithoutAskingForSymbols(t *testing.T)
 	f.h.settle()
 	if f.d.view.Folded(2) {
 		t.Fatal("default folding ran again and closed the imports the user opened")
+	}
+}
+
+// A preference change leaves a document that was already open as it is, even when its first
+// ranges arrive only after the change.
+func TestDefaultFoldingKeepsTheChoicesOfWhenTheDocumentOpened(t *testing.T) {
+	f := newDefaultFoldFixture(t, core.EditorPreferences{})
+	f.h.app.editorPreferences = core.EditorPreferences{FoldImportsByDefault: true}
+	f.deliverFoldRanges(t, "op-1", defaultFoldRanges)
+	f.h.settle()
+	if f.d.view.Folded(2) {
+		t.Fatal("imports folded in a document opened while import folding was off")
+	}
+	if f.d.folds.defaults.phase != defaultFoldDone {
+		t.Fatalf("phase = %d, want done", f.d.folds.defaults.phase)
 	}
 }
 

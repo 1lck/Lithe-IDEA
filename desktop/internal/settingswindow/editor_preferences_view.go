@@ -160,6 +160,28 @@ func (w *window) setEditorPresentation(value core.EditorPreferences) {
 	}
 }
 
+// setEditorFolding stores only the default-folding choices the user changed, so the other
+// editor preferences keep inheriting Core's defaults.
+func (w *window) setEditorFolding(value core.EditorPreferences) {
+	stored := w.sess.values.EditorStoredPreferences
+	previous := w.sess.values.EditorPreferences
+	if value.FoldImportsByDefault != previous.FoldImportsByDefault {
+		stored.FoldImportsByDefault = &value.FoldImportsByDefault
+	}
+	if value.FoldMethodsByDefault != previous.FoldMethodsByDefault {
+		stored.FoldMethodsByDefault = &value.FoldMethodsByDefault
+	}
+	if value.FoldNestedTypesByDefault != previous.FoldNestedTypesByDefault {
+		stored.FoldNestedTypesByDefault = &value.FoldNestedTypesByDefault
+	}
+	if value.FoldTypesInFunctionsByDefault != previous.FoldTypesInFunctionsByDefault {
+		stored.FoldTypesInFunctionsByDefault = &value.FoldTypesInFunctionsByDefault
+	}
+	if resolved, ok := w.resolveEditorPresentation(stored); ok {
+		w.publishEditorPresentation(stored, resolved)
+	}
+}
+
 func (w *window) resolveEditorPresentation(stored core.EditorStoredPreferences) (core.EditorPreferences, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -493,7 +493,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # TEMPORARY: the head 953814d5 of Core PR #304 (Core main fc386e4a merged in), not yet on
 # Core main: editor.folding.defaultCollapsed and the four fold*ByDefault editor preferences.
 # Replace it with #304's commit on Core main before this desktop change merges.
-PINNED_CORE_REVISION="953814d55dedee0b232f4ea05e4639268970ed40"
+PINNED_CORE_REVISION="8e88c5a540dd1d3ccc6a56b512f1e5775d45e199"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

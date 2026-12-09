@@ -47,6 +47,8 @@ type defaultFolds struct {
 	// opened is the view's revision when the document opened; a later revision means the text
 	// was edited and default folding is skipped.
 	opened int
+	// prefs are the choices in force when the document opened.
+	prefs core.DefaultFoldingPreferences
 	// ranges are the ranges the run started with, held only until Core is asked.
 	ranges []core.FoldingRange
 	// pending is the symbols request under way and wait the timer that gives up on it.
@@ -97,7 +99,7 @@ func (a *App) startDefaultFolds(p *project, d *document, ranges []core.FoldingRa
 	if df.phase != defaultFoldWaiting || len(ranges) == 0 {
 		return
 	}
-	prefs := core.DefaultFoldingPreferencesOf(a.editorPreferences)
+	prefs := df.prefs
 	_, supported := a.kernel.(defaultFoldKernel)
 	if !supported || d.virtual || d.tabless || revision != df.opened || !prefs.Any() {
 		df.stop(a)
@@ -174,7 +176,7 @@ func (a *App) finishDefaultFolds(p *project, d *document, symbols []core.Documen
 	request := core.DefaultFoldingRequest{
 		Ranges:       df.ranges,
 		Symbols:      symbols,
-		Preferences:  core.DefaultFoldingPreferencesOf(a.editorPreferences),
+		Preferences:  df.prefs,
 		VisibleLines: d.view.CaretLines(),
 	}
 	df.ranges = nil
