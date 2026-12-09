@@ -97,7 +97,34 @@ func TestBranchPopupResizesAndKeepsSearchFocus(t *testing.T) {
 
 	search := h.app.text.Branch.Search
 	initial := h.popupHit(search)
-	edge := branchPopupEdge(initial)
+	// The search field fills the content area. The padding and border separate its
+	// right edge from the visible edge of the popup.
+	borderInset := h.app.theme.Metrics.PadSurface + 1
+	border := initial.Right() + borderInset
+	y := center(initial).Y
+	for _, target := range []struct {
+		label  string
+		point  gfx.Point
+		resize bool
+	}{
+		{"search field", gfx.Point{X: initial.Right() - 3, Y: y}, false},
+		{"inside the border", gfx.Point{X: border - 10, Y: y}, true},
+		{"on the border", gfx.Point{X: border, Y: y}, true},
+		{"just outside the border", gfx.Point{X: border + 4, Y: y}, true},
+		{"near the top of the right border", gfx.Point{X: border, Y: initial.Y - borderInset + 4}, true},
+		{"away from the border", gfx.Point{X: border + 20, Y: y}, false},
+	} {
+		if err := h.driver.Move(target.point.X, target.point.Y); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.driver.Snapshot().Cursor; (got == app.CursorResizeHorizontal) != target.resize {
+			t.Errorf("resize cursor at %s = %v, want resize: %v", target.label, got, target.resize)
+		}
+	}
+	if t.Failed() {
+		return
+	}
+	edge := gfx.Point{X: border + 4, Y: y}
 	focus := h.driver.Snapshot().Focused
 	if focus.IsZero() {
 		t.Fatal("the branch search is not focused")
@@ -159,8 +186,13 @@ func TestBranchPopupResizesAndKeepsSearchFocus(t *testing.T) {
 	if err := h.driver.Advance(300 * time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.popupHit(search).Width; got != initial.Width+150 {
-		t.Fatalf("reopened search width = %g, want %g", got, initial.Width+150)
+	field := h.popupHit(search)
+	if field.Width != initial.Width+150 {
+		t.Fatalf("reopened search width = %g, want %g", field.Width, initial.Width+150)
+	}
+	h.click(gfx.Point{X: field.Right() + borderInset + 20, Y: center(field).Y})
+	if h.app.branch.open {
+		t.Fatal("clicking away from the resize area should close the popup")
 	}
 }
 

@@ -19,11 +19,12 @@ import (
 
 const (
 	// branchPopupWidth and branchPopupMaxHeight size the popup; a longer list scrolls.
-	branchPopupWidth     = 360
-	branchPopupMaxHeight = 560
-	branchPopupMinWidth  = 280
-	branchPopupMargin    = 8
-	branchPopupDragWidth = 8
+	branchPopupWidth       = 360
+	branchPopupMaxHeight   = 560
+	branchPopupMinWidth    = 280
+	branchPopupMargin      = 8
+	branchPopupDragInside  = 12
+	branchPopupDragOutside = 8
 	// branchRowHeight is the height of every row of the popup, as dense as IDEA's popup, and
 	// branchIndent the step of each level of a tree: a folder's chevron sits one step left of
 	// its icon, so the icons of one level line up whether or not the row folds.
@@ -89,8 +90,10 @@ type branchPopupDrag struct {
 
 func (d *branchPopupDrag) handle(c ui.C, label string, padding, width, maxWidth float32, chosenWidth *float32) {
 	id := ui.ID(c)
-	// Keep the handle in the outer padding so it does not cover rows or their scrollbar.
-	ui.Row(c).Absolute().Top(0).Bottom(0).Right(2-padding).Width(branchPopupDragWidth).
+	// Straddle the visible border for easier aiming. Limit the inside part to
+	// the padding so the handle leaves the search field and scrollbar usable.
+	gripWidth := min(padding, branchPopupDragInside) + branchPopupDragOutside
+	ui.Row(c).Absolute().Top(-padding).Bottom(-padding).Right(-padding-branchPopupDragOutside).Width(gripWidth).
 		HitWith(id, label, gfx.HitOptions{Role: gfx.RoleSeparator, Cursor: gfx.PointerCursorResizeHorizontal, SkipFocus: true})
 	canvas := c.Canvas()
 	event, ok := canvas.PointerOn(id)
