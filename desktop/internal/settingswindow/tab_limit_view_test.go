@@ -1,6 +1,8 @@
 package settingswindow
 
 import (
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -149,5 +151,129 @@ func TestEditorTabLimitCardPreservesCustomStoredLimit(t *testing.T) {
 	}
 	if hit := d.hit(policyLabel); hit.Value != oldestLabel || hit.Disabled {
 		t.Fatalf("policy control = %+v, want enabled %q", hit, oldestLabel)
+	}
+}
+
+func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
+	type call struct {
+		limit  int
+		policy string
+	}
+	countLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabLimitCount")
+	policyLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabPolicy")
+	noneLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabLimitNone")
+	recentLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabPolicyRecent")
+	oldestLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabPolicyOldest")
+	defaultCount := strconv.Itoa(DefaultTabLimit)
+
+	cases := []struct {
+		name             string
+		page             pageID
+		values           Values
+		wantInitCount    string
+		wantInitPolicy   string
+		wantInitDisabled bool
+		checkAfterClose  bool
+	}{
+		{
+			name:            "non-default",
+			page:            pageEditor,
+			values:          Values{Language: "en", EditorTabLimit: 10, EditorTabPolicy: TabPolicyOldest},
+			wantInitCount:   "10",
+			wantInitPolicy:  oldestLabel,
+			checkAfterClose: true,
+		},
+		{
+			name:             "unlimited-reenables-policy",
+			page:             pageEditor,
+			values:           Values{Language: "en", EditorTabLimit: 0, EditorTabPolicy: TabPolicyOldest},
+			wantInitCount:    noneLabel,
+			wantInitPolicy:   oldestLabel,
+			wantInitDisabled: true,
+		},
+		{
+			name:           "custom-limit",
+			page:           pageEditor,
+			values:         Values{Language: "en", EditorTabLimit: 12, EditorTabPolicy: TabPolicyOldest},
+			wantInitCount:  "12",
+			wantInitPolicy: oldestLabel,
+		},
+		{
+			name:           "unknown-stored-policy",
+			page:           pageEditor,
+			values:         Values{Language: "en", EditorTabLimit: DefaultTabLimit, EditorTabPolicy: "future-policy"},
+			wantInitCount:  defaultCount,
+			wantInitPolicy: "",
+		},
+		{
+			name:   "from-another-page",
+			page:   pageAppearance,
+			values: Values{Language: "en", EditorTabLimit: 10, EditorTabPolicy: TabPolicyOldest},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []call
+			w := newWindow(NewController(Options{
+				Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+				Language:       func() i18n.Language { return i18n.English },
+				SystemLanguage: i18n.English,
+				SetTabLimit: func(limit int, policy string) {
+					calls = append(calls, call{limit: limit, policy: policy})
+				},
+			}), tc.values)
+			w.sess.page = tc.page
+			d := openWindow(t, w)
+
+			if tc.page == pageEditor {
+				scrollToEditorControl(t, d, policyLabel)
+				if hit := d.hit(countLabel); hit.Value != tc.wantInitCount {
+					t.Fatalf("initial limit control = %+v, want %q", hit, tc.wantInitCount)
+				}
+				if hit := d.hit(policyLabel); hit.Value != tc.wantInitPolicy || hit.Disabled != tc.wantInitDisabled {
+					t.Fatalf("initial policy control = %+v, want value %q disabled=%v", hit, tc.wantInitPolicy, tc.wantInitDisabled)
+				}
+			}
+			if len(calls) != 0 {
+				t.Fatalf("opening settings emitted SetTabLimit calls: %+v", calls)
+			}
+
+			d.click(w.text.Settings.RestoreDefaults)
+			d.pump()
+
+			want := []call{{limit: DefaultTabLimit, policy: ""}}
+			if !slices.Equal(calls, want) {
+				t.Fatalf("RestoreDefaults calls = %+v, want %+v", calls, want)
+			}
+			if w.sess.values.EditorTabLimit != DefaultTabLimit || w.sess.values.EditorTabPolicy != "" {
+				t.Fatalf("stored values after restore = (%d, %q), want (%d, \"\")",
+					w.sess.values.EditorTabLimit, w.sess.values.EditorTabPolicy, DefaultTabLimit)
+			}
+
+			if tc.page != pageEditor {
+				w.sess.page = pageEditor
+				d.pump()
+			}
+			scrollToEditorControl(t, d, policyLabel)
+			if hit := d.hit(countLabel); hit.Role != gfx.RoleCombobox || hit.Value != defaultCount {
+				t.Fatalf("restored limit control = %+v, want combobox value %q", hit, defaultCount)
+			}
+			if hit := d.hit(policyLabel); hit.Role != gfx.RoleCombobox || hit.Value != recentLabel || hit.Disabled {
+				t.Fatalf("restored policy control = %+v, want enabled %q", hit, recentLabel)
+			}
+
+			if tc.checkAfterClose {
+				d.pump()
+				d.click(w.text.Settings.Cancel)
+				if len(calls) != 1 {
+					t.Fatalf("repaint/cancel emitted extra calls: %+v", calls)
+				}
+				w.setTabLimit(15, TabPolicyOldest)
+				if len(calls) != 1 {
+					t.Fatalf("closed window emitted late SetTabLimit call: %+v", calls)
+				}
+			}
+		})
 	}
 }
