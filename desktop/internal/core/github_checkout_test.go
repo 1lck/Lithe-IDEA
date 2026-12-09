@@ -76,7 +76,7 @@ func TestGitPullRequestCheckoutPreviewAndApply(t *testing.T) {
 	prHead := runGit(t, mine, "rev-parse", "HEAD")
 
 	bare := filepath.Join(t.TempDir(), "origin.git")
-	runGit(t, t.TempDir(), "init", "--bare", bare)
+	runGit(t, filepath.Dir(bare), "init", "--bare", bare)
 	runGit(t, mine, "remote", "add", "origin", bare)
 	runGit(t, mine, "push", "origin", "HEAD:refs/pull/42/head")
 	runGit(t, mine, "reset", "--hard", original)
@@ -142,7 +142,7 @@ func TestGitPullRequestCheckoutPreviewAndApply(t *testing.T) {
 		t.Fatalf("fresh preview before origin change error: %v", err)
 	}
 	otherBare := filepath.Join(t.TempDir(), "other.git")
-	runGit(t, t.TempDir(), "init", "--bare", otherBare)
+	runGit(t, filepath.Dir(otherBare), "init", "--bare", otherBare)
 	runGit(t, mine, "remote", "set-url", "origin", otherBare)
 	err = client.GitPullRequestCheckout(ctx, mine, 42, "feature/test", freshPreview, nil)
 	requireCode(t, err, CodeGitCheckoutChanged)

@@ -314,7 +314,6 @@ func TestPullRequestCheckoutBusyGuardAndStaleIsolation(t *testing.T) {
 		started, release := make(chan struct{}), make(chan struct{})
 		var releaseOnce sync.Once
 		unblock := func() { releaseOnce.Do(func() { close(release) }) }
-		t.Cleanup(unblock)
 
 		kernel := &pullRequestCheckoutKernel{
 			testKernel: &testKernel{Client: core.NewClient()},
@@ -331,6 +330,7 @@ func TestPullRequestCheckoutBusyGuardAndStaleIsolation(t *testing.T) {
 			},
 		}
 		h, _ := newPullRequestHarnessWithKernel(t, t.TempDir(), kernel)
+		t.Cleanup(unblock)
 		a, p := h.app, h.app.project
 		pr := p.pullRequestTabs.list[0]
 
@@ -348,7 +348,7 @@ func TestPullRequestCheckoutBusyGuardAndStaleIsolation(t *testing.T) {
 		a.loadPullRequestDetail(p, pr)
 		h.await("reloaded detail", func() bool { return pr.detail != nil })
 		unblock()
-		h.await("preview goroutine finished", func() bool { return a.tasks.running.Count() == 0 })
+		h.settle()
 		h.settleChain()
 
 		if pr.preview != nil || pr.checkoutOK {
@@ -360,7 +360,6 @@ func TestPullRequestCheckoutBusyGuardAndStaleIsolation(t *testing.T) {
 		started, release := make(chan struct{}), make(chan struct{})
 		var releaseOnce sync.Once
 		unblock := func() { releaseOnce.Do(func() { close(release) }) }
-		t.Cleanup(unblock)
 
 		kernel := &pullRequestCheckoutKernel{
 			testKernel: &testKernel{Client: core.NewClient()},
@@ -375,6 +374,7 @@ func TestPullRequestCheckoutBusyGuardAndStaleIsolation(t *testing.T) {
 			},
 		}
 		h, _ := newPullRequestHarnessWithKernel(t, t.TempDir(), kernel)
+		t.Cleanup(unblock)
 		a, p := h.app, h.app.project
 		pr := p.pullRequestTabs.list[0]
 
@@ -393,11 +393,51 @@ func TestPullRequestCheckoutBusyGuardAndStaleIsolation(t *testing.T) {
 
 		a.closePullRequestTab(p, pr)
 		unblock()
-		h.await("closed checkout finished", func() bool { return a.tasks.running.Count() == 0 })
+		h.settle()
 		h.settleChain()
 
-		if pr.open || len(p.pullRequestTabs.list) != 0 || pr.checkoutOK {
-			t.Fatalf("late checkout result resurrected closed tab: open=%v tabs=%d checkoutOK=%v", pr.open, len(p.pullRequestTabs.list), pr.checkoutOK)
+		if pr.open || len(p.pullRequestTabs.list) != 0 || pr.checkoutOK || pr.detailErr != "" || h.showsWrapped("late failure after close") {
+			t.Fatalf("late checkout result mutated or resurrected closed tab: open=%v tabs=%d checkoutOK=%v err=%q", pr.open, len(p.pullRequestTabs.list), pr.checkoutOK, pr.detailErr)
+		}
+	})
+
+	t.Run("checkout-stale-detailGen-discards-success", func(t *testing.T) {
+		started, release := make(chan struct{}), make(chan struct{})
+		var releaseOnce sync.Once
+		unblock := func() { releaseOnce.Do(func() { close(release) }) }
+
+		kernel := &pullRequestCheckoutKernel{
+			testKernel: &testKernel{Client: core.NewClient()},
+			onApply: func(ctx context.Context, _ string, _ uint64, _ string, _ core.PullRequestCheckoutPreview, _ *core.GitHubRepo) error {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				return nil
+			},
+		}
+		h, _ := newPullRequestHarnessWithKernel(t, t.TempDir(), kernel)
+		t.Cleanup(unblock)
+		a, p := h.app, h.app.project
+		pr := p.pullRequestTabs.list[0]
+
+		h.clickShared("desktop.github.reviewCheckout")
+		h.await("preview before stale checkout", func() bool { return pr.preview != nil && !pr.busy })
+		h.settleChain()
+
+		a.checkoutPullRequest(p, pr)
+		waitPullRequestSignal(t, started, "stale checkout start")
+
+		a.loadPullRequestDetail(p, pr)
+		h.await("reloaded detail during checkout", func() bool { return pr.detail != nil && pr.preview == nil })
+		unblock()
+		h.settle()
+		h.settleChain()
+
+		if pr.checkoutOK || pr.preview != nil {
+			t.Fatalf("stale checkout completion mutated reloaded PR tab: checkoutOK=%v preview=%+v", pr.checkoutOK, pr.preview)
 		}
 	})
 }
@@ -416,7 +456,7 @@ func TestPullRequestCheckoutEndToEndWithRealCore(t *testing.T) {
 	prHead := gitRun(t, repo, "rev-parse", "HEAD")
 
 	bare := filepath.Join(t.TempDir(), "origin.git")
-	gitRun(t, t.TempDir(), "init", "--bare", bare)
+	gitRun(t, filepath.Dir(bare), "init", "--bare", bare)
 	gitRun(t, repo, "push", bare, "HEAD:refs/pull/7/head")
 	gitRun(t, repo, "reset", "--hard", initialHead)
 
