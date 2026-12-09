@@ -2,12 +2,14 @@
   "id": "run-output-snapshot",
   "area": "运行与调试",
   "group": "运行输出",
-  "capability": "运行输出快照：右键菜单把当前缓冲的进程输出冻结为只读编辑器标签，环形缓冲继续淘汰旧行时快照内容保持不变，创建即固定防止标签自动淘汰",
+  "capability": "把当前运行输出冻结为固定的只读编辑器标签，后续输出不改变快照。",
+  "owner": "Run",
+  "verification": "在运行输出右键创建快照，检查只读且标签已固定；继续输出直到原缓冲淘汰旧行，确认快照保持不变。",
+  "notes": "快照仅包含创建时仍在缓冲区内的文本，不包含已淘汰的输出。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/run_view.go"
     ]
@@ -16,14 +18,18 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/run_view.go"
     ]
   },
-  "owner": "Run",
-  "verification": "Windows：运行持续输出的服务，在输出区右键选择「快照当前输出」，确认编辑器区出现以捕获时间命名的只读标签，内容与当时的缓冲一致；继续产生输出并使其超过环形上限后，快照内容不变且可搜索、复制；连续创建多个快照各自独立成标签；把 maxOpenTabs 调小并打开大量其他文件，快照标签不被自动淘汰，仅用户手动关闭后消失；无输出时右键菜单不显示快照项。macOS：待实现后按同等场景验证。",
-  "notes": "Viva：运行输出的右键菜单“快照”把控制台当前缓冲冻结为只读编辑器标签（URI lithe-run-snapshot:<运行>/<序号>），环形缓冲继续淘汰旧行不影响快照；快照创建即固定，标签上限不会关闭它。没有专门的自动化测试。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/runs.go",
+      "desktop/internal/workbench/run_view.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

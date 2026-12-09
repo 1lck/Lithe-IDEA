@@ -2,7 +2,10 @@
   "id": "git-metadata-observation",
   "area": "版本控制",
   "group": "Git",
-  "capability": "Git 元数据与工作区文件变化观察与刷新",
+  "capability": "观察仓库元数据和工作区文件变化，自动刷新状态与历史",
+  "owner": "Git",
+  "verification": "在外部暂存、提交和切换分支，检查状态与日志刷新；持续修改工作区文件时确认刷新合并，窗口重新激活后补读。关闭项目后监听释放，旧结果不得恢复。",
+  "notes": "工作区写入按节奏合并刷新，元数据变化不受该间隔限制；仓库位于打开目录之上时，目录外工作副本改动主要依赖窗口激活补读。Linux 的项目树目录监听有 128 个上限。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -10,9 +13,9 @@
       "desktop/internal/workbench/git_observation.go",
       "desktop/internal/workbench/git_observation_test.go",
       "desktop/internal/workbench/git_worktree_observation_test.go",
-      "desktop/internal/workbench/directory_exclusions.go",
-      "desktop/internal/workbench/window_sessions.go",
-      "desktop/internal/core/git_metadata.go"
+      "desktop/internal/core/git_metadata.go",
+      "desktop/internal/workbench/filetree_watch.go",
+      "desktop/internal/workbench/remote_watch.go"
     ]
   },
   "windows": {
@@ -22,14 +25,23 @@
       "desktop/internal/workbench/git_observation.go",
       "desktop/internal/workbench/git_observation_test.go",
       "desktop/internal/workbench/git_worktree_observation_test.go",
-      "desktop/internal/workbench/directory_exclusions.go",
-      "desktop/internal/workbench/window_sessions.go",
-      "desktop/internal/core/git_metadata.go"
+      "desktop/internal/core/git_metadata.go",
+      "desktop/internal/workbench/filetree_watch.go",
+      "desktop/internal/workbench/remote_watch.go"
     ]
   },
-  "owner": "Git",
-  "notes": "Viva 新增 Git 元数据监听（desktop/internal/workbench/git_observation.go）：解析仓库的 git 目录、公共目录和 refs/heads，经 app.WatchDirectory 监听；路径交给 Core 的 git.classifyMetadataChanges 分类，仅 index 写入只刷新状态，不推进历史版本；Core 报告 context 变化时重新解析仓库；监听丢失或事件过多时整体重扫。工作区文件变化（项目文件夹监听、Linux 目录监听、远程主机监听、编辑器保存）也请求状态读取，前台和后台一样实时：静默 200ms 后读取，两次工作区读取至少间隔 2s，持续写入最多每 2s 一轮，元数据变化不受该间隔限制；窗口激活时补读一次（#2797）。关闭项目时释放监听。尚未覆盖：远程工作区、监听丢失的平台级恢复和多仓库监听的端到端验收，以及仓库根在打开目录之上时子目录外的改动（只靠窗口激活补读），验证状态保持 pending。",
-  "verification": "两端在普通及 linked worktree 中外部暂存、checkout、移动共享引用、修改 ignore 规则与其他 worktree 的状态，确认刷新范围正确且对象库高频写入不触发无关刷新；两端在编辑器保存文件、用外部编辑器修改和新建文件（Lithe 在前台和后台各一次）后，确认提交页的变更列表在约 1s 内自动更新，无需点刷新；运行持续写日志的程序时确认 Git 进程最多每 2s 一轮；macOS 另验证远程工作区、混合事件与监听丢失恢复，Windows 另验证网络盘或 WSL 路径下窗口激活后补读。共享 fixture 和宿主自动化覆盖分类与调度，真实产品和远程端到端验收 pending。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/git_observation.go",
+      "desktop/internal/workbench/git_observation_test.go",
+      "desktop/internal/workbench/git_worktree_observation_test.go",
+      "desktop/internal/core/git_metadata.go",
+      "desktop/internal/workbench/filetree_watch.go",
+      "desktop/internal/workbench/remote_watch.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

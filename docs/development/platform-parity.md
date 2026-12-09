@@ -2,9 +2,9 @@
 
 ## 先说结论
 
-macOS 和 Windows 的功能状态以 `shared/platform-feature-matrix/features/<id>.json` 为唯一数据源，HTML、Markdown、CSV 和汇总 JSON 都是 CI 生成的阅读视图，不提交到 Git。每个功能必须同时记录两端的实现状态、验证状态、代码证据、负责人和可执行的验证方式；这样新增 macOS 功能时，PR 就会明确暴露 Windows 的实现程度和运行验证进度。
+macOS、Windows 和 Linux 的功能状态以 `shared/platform-feature-matrix/features/<id>.json` 为唯一数据源，HTML、Markdown、CSV 和汇总 JSON 都是 CI 生成的阅读视图，不提交到 Git。每个功能必须同时记录三个平台的实现状态、验证状态、代码证据、负责人和可执行的验证方式；这样在一个平台新增功能时，PR 就会明确暴露其他平台的实现程度和运行验证进度。
 
-当前表是基于两端代码入口和共享契约的**初版静态盘点**，不是已经完成所有平台实机验收的最终报告。`implementationStatus` 表示已找到的实现程度，`verificationStatus` 单独记录是否完成运行验证；只有实现状态为 `implemented` 且验证状态为 `verified` 才表示已经验收。
+当前表是基于三个平台代码入口和共享契约的**静态盘点**（最近一次在 2026-12-09 按当前代码逐项复核），不是已经完成所有平台实机验收的最终报告。`implementationStatus` 表示已找到的实现程度，`verificationStatus` 单独记录是否完成运行验证；只有实现状态为 `implemented` 且验证状态为 `verified` 才表示已经验收。
 
 ## 为什么不只维护一张手工表
 
@@ -13,8 +13,8 @@ macOS 和 Windows 的功能状态以 `shared/platform-feature-matrix/features/<i
 ## 开发者怎么更新
 
 1. 新增功能时，先在 `shared/platform-feature-matrix/features/<id>.json` 增加一个稳定的 `id`；一行只描述一个可以单独验收的用户能力，不要把“Git”或“数据库”这样的总模块作为一行。
-2. 填写 `area`、`group` 和 `capability` 进行导航，再为 `macos` 和 `windows` 各填 `implementationStatus`、`verificationStatus` 与 `evidence`。代码存在但没有运行时证据时保留实现状态，并将验证状态写成 `pending`；已知 Issue 或范围限制写在可选的 `notes` 字段。
-3. 在 `verification` 中写出两端都能执行的验证动作；如果行为刻意只属于一个平台，将实现状态写成 `platform-specific` 并说明原因。
+2. 填写 `area`、`group` 和 `capability` 进行导航，再为 `macos`、`windows` 和 `linux` 各填 `implementationStatus`、`verificationStatus` 与 `evidence`。代码存在但没有运行时证据时保留实现状态，并将验证状态写成 `pending`；已知 Issue 或范围限制写在可选的 `notes` 字段。
+3. 在 `verification` 中写出各平台都能执行的验证动作；如果行为刻意只属于部分平台，将其余平台的实现状态写成 `platform-specific` 并说明原因。
 4. 运行 `node scripts/platform-feature-matrix/generate-platform-feature-matrix.mjs` 生成 `.artifacts/platform-feature-matrix/` 下的阅读视图，再运行 `./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh` 检查能力记录和证据路径。
 5. 功能 PR 必须同时包含源数据变更；不要提交生成视图；公共配置或日期变动不能代替能力更新。
 

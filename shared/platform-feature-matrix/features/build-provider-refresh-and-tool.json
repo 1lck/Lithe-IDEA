@@ -2,36 +2,40 @@
   "id": "build-provider-refresh-and-tool",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "构建 Provider 请求区分首次加载与重新加载，并带上宿主解析好的构建工具：lithe/build/model、lithe/build/dependencies 在用户点 Reload/Retry、网页 build.refresh 或同步文件变化后重新加载时带 refresh: true，首次加载不带；宿主按构建系统 invocation 解析出的可执行文件以 tool.executable 传给 Provider，解析失败时省略而不让加载失败",
+  "capability": "重新加载构建模型或依赖时通知提供者刷新，并传入解析后的构建工具和环境。",
+  "owner": "Extensions",
+  "verification": "用合成提供者记录首次加载、重新加载与构建文件保存后的请求，核对刷新标记、工具路径和环境；暂存选项未应用时保存文件，确认待应用选项保留。",
+  "notes": "显式工具解析失败时加载失败，不会静默省略工具继续请求；网页桥接未提供构建刷新方法。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell.go",
-      "desktop/internal/workbench/app.go",
-      "desktop/internal/workbench/chrome.go",
       "desktop/internal/workbench/build.go",
-      "desktop/internal/core/build.go"
+      "desktop/internal/workbench/build_dependencies.go",
+      "desktop/internal/workbench/build_modules.go",
+      "desktop/internal/workbench/build_settings_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell.go",
-      "desktop/internal/workbench/app.go",
-      "desktop/internal/workbench/chrome.go",
       "desktop/internal/workbench/build.go",
-      "desktop/internal/core/build.go"
+      "desktop/internal/workbench/build_dependencies.go",
+      "desktop/internal/workbench/build_modules.go",
+      "desktop/internal/workbench/build_settings_test.go"
     ]
   },
-  "owner": "Extensions",
-  "verification": "Core 侧 build.modelPlan、build.dependencyPlan 对 provider 来源接受 refresh 与 tool.executable：只在 refresh 为 true 时写入 params.refresh，只在宿主给出工具时写入 params.tool，tool.executable 不是绝对路径时返回 plugin.build.invalidSelection，command 来源忽略两者；不带参数时计划与之前逐字节一致（build-plans.json 金样）。macOS 宿主先向 Core 要计划，确认是 provider 请求后才用 MacBuildToolResolver 解析工具并带上路径重新计划；工具解析失败只在 Build Output 记一行说明，请求照常发出且不带 tool。工具窗口的刷新按钮、构建文件变化横幅的 Reload、失败后的 Retry、依赖节点的 Reload/Retry 以及插件网页的 build.refresh 都带 refresh；首次点击“Load Project Model”与首次展开依赖不带。Windows 宿主尚未接入插件后端与 build.* 命令。自动化：cargo test -p lithe-core --lib build_systems、scripts/architecture/verify-shared-contracts.sh、./scripts/macos/test/test-macos.sh --filter 'BuildSystemServiceTests|MacBuildProviderSessionsTests|PluginWebBridgeTests'。手动验证：安装测试用的合成 Build Provider 插件（常驻后端，声明一个工具定义并记录收到的请求），打开项目后首次加载模型，后端日志中 params 无 refresh、tool.executable 为工作区内的工具包装脚本或 PATH 中的工具；点工具栏刷新或修改构建文件后点 Reload，params.refresh 为 true；临时移除该工具与包装脚本后加载，Build Output 提示由 Provider 自行查找工具且请求仍然发出。",
-  "notes": "Viva：构建模型与依赖请求在用户点 Reload/Retry 或同步文件变化后重新加载时带 refresh: true，首次加载不带。保存构建标记文件时以当前模型的选项重读受影响的实例，并保留待应用的选项。项目 Reload 会提交该实例的暂存选项并要求 Provider 强制刷新；读取中断时，旧模型的任务和目标不再用于新选项。Windows 回归 TestSavedBuildMarkerKeepsPendingOptionsAndSiblingInstances 和 TestPendingOptionsReachTheProviderAsAnExplicitRefresh 覆盖保存、刷新和中断。宿主把按构建系统 invocation 解析出的可执行文件作为 tool（executable 与环境）传给 Provider。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/build.go",
+      "desktop/internal/workbench/build_dependencies.go",
+      "desktop/internal/workbench/build_modules.go",
+      "desktop/internal/workbench/build_settings_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
