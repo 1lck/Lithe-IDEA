@@ -4,7 +4,7 @@
   "group": "运行输出",
   "capability": "在当前输出控制台查找文本，支持大小写、整词、正则和上一处或下一处跳转。",
   "owner": "Run",
-  "verification": "聚焦运行日志或合成插件输出，使用查找快捷键、工具栏或右键菜单打开查找；检查单行选区预填、各选项、前后跳转及流式追加后匹配更新。",
+  "verification": "聚焦运行日志或合成插件输出，使用查找快捷键、工具栏或右键菜单打开查找；检查单行选区预填、各选项、前后跳转及流式追加后匹配更新；output_find_view.go 已清理 ui.Text 的 Part(\"count\") 与带 WithID 的 ui.TextField 冗余 Part(\"field\")（#2834），通过 viva vet ./internal/workbench/... 与 -tags dev 无头查找栏测试。",
   "notes": "查找范围为当前控制台保留的输出缓冲区，已淘汰的旧行不参与查找。",
   "macos": {
     "implementationStatus": "implemented",
