@@ -767,6 +767,13 @@ func (a *App) reproject(p *project, delay time.Duration) {
 	})
 }
 
+// exactHistoryKernel narrows file history to one repository path: the spelling Git tracks for
+// it, and the commits that change that path, renames away from it included.
+type exactHistoryKernel interface {
+	GitFileHistoryPath(ctx context.Context, root, path string) (string, error)
+	GitCommitFilesExact(ctx context.Context, root, commit, path string) ([]core.GitCommitFile, error)
+}
+
 // run filters the commits and asks the kernel for the layout of what is left. It
 // returns the files the path filter read, so the next run does not read them again.
 func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dated bool) (core.Graph, map[string][]core.GitCommitFile, error) {
@@ -794,6 +801,16 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 			// repositories do not grow the cache without bound.
 			const logPathFilesLimit = 1024
 			filtering := core.WithQueryCategory(ctx, core.GitQueryLogPathFilter)
+			exact, exactSupported := kernel.(exactHistoryKernel)
+			path := in.path
+			if in.exactPath && exactSupported {
+				// A case-only rename not yet staged keeps the old spelling in Git's records.
+				if tracked, err := exact.GitFileHistoryPath(filtering, root, path); err != nil {
+					return core.Graph{}, in.pathFiles, err
+				} else if tracked != "" {
+					path = tracked
+				}
+			}
 			for i, c := range in.commits {
 				if !keep[i] {
 					continue
@@ -802,15 +819,28 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 					return core.Graph{}, in.pathFiles, err
 				}
 				key := in.keyAt(i)
+				if in.exactPath && exactSupported {
+					// Exact rows depend on the path, so they never stand in for a commit's full list.
+					key = "\x00" + path + "\x00" + key
+				}
 				files, ok := in.pathFiles[key]
 				if !ok {
 					var err error
-					if files, err = kernel.GitCommitFiles(filtering, rootAt(i), c.Hash); err != nil {
+					if in.exactPath && exactSupported {
+						files, err = exact.GitCommitFilesExact(filtering, rootAt(i), c.Hash, path)
+					} else {
+						files, err = kernel.GitCommitFiles(filtering, rootAt(i), c.Hash)
+					}
+					if err != nil {
 						return core.Graph{}, in.pathFiles, err
 					}
 					if len(in.pathFiles) < logPathFilesLimit {
 						in.pathFiles[key] = files
 					}
+				}
+				if in.exactPath && exactSupported {
+					keep[i] = len(files) > 0
+					continue
 				}
 				keep[i] = slices.ContainsFunc(files, func(f core.GitCommitFile) bool {
 					if in.exactPath {

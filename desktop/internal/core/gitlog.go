@@ -176,6 +176,23 @@ func (c *Client) GitCommitFiles(ctx context.Context, root, commit string) ([]Git
 	return nonNil(response.Files), nil
 }
 
+// GitCommitFilesExact returns the rows of commit that change the repository path exactly: its
+// destination, a deletion, or the source of a true rename. root must be the repository root.
+//
+// GitCommitFilesExact starts git and blocks; call it from a background goroutine.
+func (c *Client) GitCommitFilesExact(ctx context.Context, root, commit, path string) ([]GitCommitFile, error) {
+	request := struct {
+		Root      string `json:"root"`
+		Commit    string `json:"commit"`
+		ExactPath string `json:"exactPath"`
+	}{Root: root, Commit: commit, ExactPath: path}
+	var response gitFilesResponse
+	if err := c.Execute(ctx, "git.commitFiles", request, &response); err != nil {
+		return nil, err
+	}
+	return nonNil(response.Files), nil
+}
+
 // GitCommit returns one commit with the body of its message.
 //
 // GitCommit starts git and blocks; call it from a background goroutine.

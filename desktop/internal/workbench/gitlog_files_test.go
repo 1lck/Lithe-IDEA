@@ -643,3 +643,43 @@ func TestGitLogFileHistoryContinuesFromAnEmptyPage(t *testing.T) {
 		t.Fatalf("one click fetched %d continuation pages, want one", got)
 	}
 }
+
+// A commit on another branch that moves the file away changes the exact path too, so file
+// history over every reference lists it.
+func TestGitLogFileHistoryListsRenamesAwayFromThePath(t *testing.T) {
+	root := newTestRepository(t)
+	commitHistoryFile(t, root, "config.go", "package sample\n", "create config")
+	gitRun(t, root, "checkout", "-q", "-b", "archive")
+	if err := os.MkdirAll(filepath.Join(root, "archive"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "mv", "config.go", "archive/config.go")
+	gitRun(t, root, "commit", "-m", "move config away")
+	gitRun(t, root, "checkout", "-q", "-")
+
+	h := newHarness(t, gitKernel{core.NewClient()})
+	h.app.delays = logDelays{}
+	p := h.openTree(t, root)
+	h.rightClickAt(h.treeRowHit("config.go").Bounds)
+	h.openHistoryMenu()
+	h.wantHistorySubjects(p, "move config away", "create config")
+}
+
+// After a case-only rename in the worktree that Git has not recorded, history follows the
+// spelling Git still tracks.
+func TestGitLogFileHistoryFollowsTheTrackedSpellingOfACaseRename(t *testing.T) {
+	root := newTestRepository(t)
+	commitHistoryFile(t, root, "config.go", "package sample\n", "create config")
+	if gitRun(t, root, "config", "--get", "core.ignorecase") != "true" {
+		t.Skip("the checkout is case sensitive")
+	}
+	if err := os.Rename(filepath.Join(root, "config.go"), filepath.Join(root, "Config.go")); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, gitKernel{core.NewClient()})
+	h.app.delays = logDelays{}
+	p := h.openTree(t, root)
+	h.rightClickAt(h.treeRowHit("Config.go").Bounds)
+	h.openHistoryMenu()
+	h.wantHistorySubjects(p, "create config")
+}
