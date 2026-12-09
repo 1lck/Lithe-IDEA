@@ -490,9 +490,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # into the running turn.
 # Core main at fc386e4a (#308): application.cli.planLaunch plans lithe://plugins/<id> links
 # and decodes file:// arguments.
-# Core #311 at c14515c5 (feat/rollback-targets-2571, on top of fc386e4a): git.rollbackTargets
+# Core #311 at 391913b7 (feat/rollback-targets-2571, on top of fc386e4a): git.rollbackTargets
 # picks the changes a Commit toolbar rollback asks about; moves to main once #311 merges.
-PINNED_CORE_REVISION="c14515c574934f6f20a91bc1e41f2eba6c8a9715"
+PINNED_CORE_REVISION="391913b750ffabd7fb446d17738747d76b8cea1f"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
