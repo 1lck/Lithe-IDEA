@@ -754,6 +754,7 @@ func (w *window) footer(c ui.C) {
 			w.setTheme("", true)
 			w.setTabRows("", true)
 			w.setTabOverflow("", true)
+			w.setTabLimit(DefaultTabLimit, "")
 			w.setDisableSemanticHighlight(false, true)
 			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
