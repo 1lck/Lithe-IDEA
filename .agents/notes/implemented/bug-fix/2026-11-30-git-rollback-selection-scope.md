@@ -40,7 +40,7 @@ Commit 工具栏的回滚按钮不能默认拿走当前 ChangeList 的全部文�
 - `TestRollbackToolbarTargetsTheSelectedChange` 使用真实 Git 仓库验证工具栏只打开选中文件的回滚。
 - `TestChangeListRowSelectionFollowsCore` 验证普通点击、Ctrl/Cmd 和 Shift 的 Core 归约结果。
 - `TestRollbackChangesFollowTheChangeSelection` 验证无选择回退整个列表、单行选择、多选目标、已暂存优先、过期选择回退整个列表和空列表。
-- Core 仓库的 `tests::git_rollback_targets` 用共享 fixture 覆盖无选择、单个选择、多选、已暂存优先、跨 ChangeList 过滤、失效选择回退、选中文件夹和空列表；桌面端 `TestGitRollbackTargetsFollowSharedFixture` 用同一份 fixture 验证 Go 桥接。
+- Core 仓库的 `tests::git_rollback_targets` 用共享 fixture 覆盖无选择、单个选择、多选、已暂存优先（含 `git rm --cached` 留下的同路径已暂存删除与未跟踪副本）、跨 ChangeList 过滤、失效选择回退、选中文件夹和空列表；桌面端 `TestGitRollbackTargetsFollowSharedFixture` 用同一份 fixture 验证 Go 桥接。
 - `TestWorktreeChangesShowTheDiffAndRollBackInTheirCheckout` 验证 linked worktree 回滚不改变当前 checkout 的 Commit 选择；`TestOwnCheckoutRootAcceptsTheCanonicalCurrentWorktree` 验证符号链接项目的 canonical current worktree 识别。
 - 定向命令：`scripts/desktop/desktop-go.sh test ./internal/workbench -run '^(TestRollbackToolbarTargetsTheSelectedChange|TestChangeListRowSelectionFollowsCore|TestRollbackChangesFollowTheChangeSelection)$' -count=1` 和 `scripts/desktop/desktop-go.sh test ./internal/core -run '^TestGitRollbackTargetsFollowSharedFixture$' -count=1`。
 
