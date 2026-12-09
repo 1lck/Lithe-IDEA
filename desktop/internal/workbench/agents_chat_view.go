@@ -351,9 +351,9 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 }
 
 // agentTranscriptView declares the transcript's rows, newest at the bottom, centered at the
-// tier's width. It opens at the end and follows new rows while it shows the last one; scrolled
+// layout's width. It opens at the end and follows new rows while it shows the last one; scrolled
 // up, a button takes it back down.
-func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConversation, tier agentTier) {
+func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	lang := a.language()
 	list := &conversation.list
 	// The list follows its end while it shows it, and a list not laid out yet opens there. The
@@ -366,10 +366,10 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 		follow = false
 	}
 	conversation.shownRows = conversation.shownRows[:0]
-	width, extraLeft, extraRight := agentStreamBounds(tier)
+	width, extraLeft, extraRight := agentStreamBounds(layout)
 	// The first row stands clear of the top and the last of the prompt card.
 	top, bottom := float32(18), float32(36)
-	if tier == agentTierCompact {
+	if layout == agentLayoutNarrow {
 		top, bottom = 12, 26
 	}
 	n := len(conversation.rows)
@@ -1256,11 +1256,12 @@ var agentSendChord = keymap.Chord{Modifiers: keymap.Primary, Key: gfx.KeyEnter}
 // the next prompt, the prompt field, and under them the button that attaches files, the
 // session's settings, its usage and the Send or Stop button. ⌘↩ sends; a paste of files or of a
 // picture attaches them. The card is outlined in the accent color while the field has the
-// keyboard and while files are dragged over the conversation, then also ringed in its tint. wide
-// gives each setting its own pill, as a wider frame has the room for. An ended session keeps its
-// plan and unsent draft accessible without offering to send. planDocked leaves the plan
-// to the inspector beside the conversation (agents_tab_view.go).
-func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversation, wide, planDocked bool) {
+// keyboard and while files are dragged over the conversation, then also ringed in its tint. Any
+// layout wider than narrow gives each setting its own pill, as a wider root has the room for. An
+// ended session keeps its plan and unsent draft accessible without offering to send. planDocked
+// leaves the plan to the inspector beside the conversation (agents_tab_view.go).
+func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
+	wide := layout != agentLayoutNarrow
 	a.prepareAgentAttachments(conversation)
 	t := conversation.transcript
 	lang := a.language()

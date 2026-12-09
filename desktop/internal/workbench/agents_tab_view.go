@@ -21,20 +21,6 @@ import (
 // on its left and the plan and changed files on its right; narrower, those open as drawers
 // over the conversation.
 
-// agentTier is how much room the conversation has, by the width of its frame.
-type agentTier uint8
-
-const (
-	// agentTierCompact runs the transcript and the prompt card edge to edge, with the
-	// navigator in a column of its own and the session's settings in one pill.
-	agentTierCompact agentTier = iota
-	// agentTierComfortable centers the transcript and the prompt card at a readable width,
-	// floats the navigator over the transcript and gives each setting its own pill.
-	agentTierComfortable
-	// agentTierWide is an editor tab wide enough to show its rails beside the conversation.
-	agentTierWide
-)
-
 // agentRailTab is the tab the rail of an editor tab shows.
 type agentRailTab uint8
 
@@ -55,10 +41,6 @@ const (
 )
 
 const (
-	// agentComfortableWidth and agentWideWidth are the widths of the frame from which the
-	// conversation is comfortable and wide.
-	agentComfortableWidth = 540
-	agentWideWidth        = 920
 	// agentTabHeaderHeight is the height of an editor tab's header.
 	agentTabHeaderHeight = 38
 	// agentRailWidth is the default width of the rail of conversations and agentInspectorWidth of
@@ -87,34 +69,22 @@ const (
 	agentTrackHeight = 5
 )
 
-// agentTierOf is the tier of the frame around c's parent: the nearest ui.Container. The
-// first paint of a frame cannot measure it and is compact.
-func agentTierOf(c ui.C) agentTier {
-	switch {
-	case c.AtLeast(ui.Width(agentWideWidth)):
-		return agentTierWide
-	case c.AtLeast(ui.Width(agentComfortableWidth)):
-		return agentTierComfortable
-	}
-	return agentTierCompact
-}
-
-// agentStreamBounds is the width the transcript and the prompt card are centered at in a tier,
-// zero when they run edge to edge, and how much further in from that width they stand on the
-// left, clearing the floating navigator, and on the right.
-func agentStreamBounds(tier agentTier) (width, left, right float32) {
-	switch tier {
-	case agentTierComfortable:
+// agentStreamBounds is the width the transcript and the prompt card are centered at in a
+// layout, zero when they run edge to edge, and how much further in from that width they stand
+// on the left, clearing the floating navigator, and on the right.
+func agentStreamBounds(layout agentLayout) (width, left, right float32) {
+	switch layout {
+	case agentLayoutMedium, agentLayoutTab:
 		return agentStreamComfortable, 18, 14
-	case agentTierWide:
+	case agentLayoutWide:
 		return agentStreamWide, 24, 20
 	}
 	return 0, 0, 0
 }
 
 // agentChatBody declares the conversation, in the Agent tool window or, inEditor, in an
-// editor tab with its header and rails. It measures the room it has for its tier; the tool
-// window is never wide.
+// editor tab with its header and rails. Its frame is the Agent root: the layout is measured
+// there (agentLayoutAt) and passed down; the tool window is never wide.
 func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation, inEditor bool) {
 	conversation.pruneSelections()
 	conversation.layRows()
@@ -122,12 +92,12 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 		conversation.list.Key = conversation.rowKey
 	}
 	ui.Container(c.Part("frame")).Fill().Children(func() {
-		tier := agentTierOf(c)
+		layout := agentLayoutAt(c)
 		if inEditor {
-			a.agentTabLayout(c, p, conversation, tier)
+			a.agentTabLayout(c, p, conversation, layout)
 			return
 		}
-		a.agentChatColumn(c, p, conversation, min(tier, agentTierComfortable), false)
+		a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
 	})
 }
 
@@ -141,37 +111,21 @@ func (a *App) agentDropArea(box ui.Box, conversation *agentConversation) ui.Box 
 	return box.DropFiles(&conversation.drop)
 }
 
-// agentChatColumn declares the conversation itself: the transcript with its navigator, the
-// permission requests and the prompt card, centered as the tier asks, and the footer naming
-// where the agent works. planDocked leaves the plan to the inspector beside it.
-func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversation, tier agentTier, planDocked bool) {
+// agentChatColumn declares the conversation itself: the stream over the dock
+// (agents_stream_region.go, agents_dock_region.go), in the layout of the Agent root around it.
+// planDocked leaves the plan to the inspector beside it.
+func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
 	column := a.agentDropArea(ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0), conversation)
 	column.Children(func() {
-		ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			// A navigator of fewer than two prompts declares nothing, so it takes no name.
-			navigates := len(conversation.prompts) >= 2
-			if navigates && tier == agentTierCompact {
-				a.agentPromptNavigator(c.Part("navigator"), conversation, false)
-			}
-			a.agentTranscriptView(c.Part("transcript"), p, conversation, tier)
-			if navigates && tier != agentTierCompact {
-				a.agentPromptNavigator(c.Part("navigator"), conversation, true)
-			}
-		})
-		agentBounded(c, tier, func() {
-			a.agentPending(c.Part("pending"), p, conversation)
-			a.agentQuestions(c.Part("questions"), p, conversation)
-			a.agentQueue(c.Part("queue"), p, conversation)
-			a.agentPromptCard(c.Part("prompt"), p, conversation, tier != agentTierCompact, planDocked)
-		})
-		a.agentChatFooter(c, p, conversation)
+		a.agentStreamRegion(c, p, conversation, layout)
+		a.agentDockRegion(c, p, conversation, layout, planDocked)
 	})
 }
 
-// agentBounded declares body centered at the tier's width of the transcript, or as it is when
-// the tier runs edge to edge.
-func agentBounded(c ui.C, tier agentTier, body func()) {
-	width, left, right := agentStreamBounds(tier)
+// agentBounded declares body centered at the layout's width of the transcript, or as it is
+// when the layout runs edge to edge.
+func agentBounded(c ui.C, layout agentLayout, body func()) {
+	width, left, right := agentStreamBounds(layout)
 	if width == 0 {
 		body()
 		return
@@ -235,10 +189,10 @@ func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 // user hid it and the resizable plan and changes when the user showed them, else the overview
 // card when the center column leaves clear right gutter. Narrower, either rail opens as a
 // drawer over the conversation, which a wide tab closes.
-func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, tier agentTier) {
+func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
 	tones := a.agentTones()
-	wide := tier == agentTierWide
+	wide := layout == agentLayoutWide
 	if wide && conversation.drawer != agentDrawerNone {
 		c.After(func() { conversation.drawer = agentDrawerNone })
 	}
@@ -250,7 +204,7 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 	railW := v.railWidth
 	inspW := v.inspectorWidth
 	ui.Column(c).Fill().Children(func() {
-		a.agentTabHeader(c.Part("header"), p, conversation, tier)
+		a.agentTabHeader(c.Part("header"), p, conversation, layout)
 		ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			if wide && !v.railHidden {
 				ui.Column(c.Part("rail")).Width(railW).FillHeight().Shrink(0).Background(tones.surface1).
@@ -271,10 +225,10 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 					v.tabInspectorDerived = max(v.tabBodyWidth-shellSplitter-inspW, agentCenterMinWidth)
 					v.inspectorSplit.Pos = v.tabInspectorDerived
 				}
-				// The conversation measures its own room: beside both rails a wide tab can leave it
-				// only a comfortable column, whose prompt card must not lay out as a wide one.
+				// The conversation keeps the layout of the root, as the prototype's container
+				// queries measure only the root; the overview measures the center's own room.
 				ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-					a.agentChatColumn(c, p, conversation, min(tier, agentTierOf(c)), docked)
+					a.agentChatColumn(c, p, conversation, layout, docked)
 					if wide && !v.inspectorOpen && c.AtLeast(ui.Width(agentOverviewMinCenter)) {
 						a.agentOverviewCard(c.Part("overview"), conversation)
 					}
@@ -351,11 +305,11 @@ func (a *App) agentHeaderButton(c ui.C, label string, icon gfx.Icon, look agentH
 // when there is the room, the folder and branch the agent works in; at its end the button that
 // shows the plan and changes with how many files changed, the button that moves the
 // conversation back into the tool window and the menu of more.
-func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation, tier agentTier) {
+func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
 	lang := a.language()
 	tones := a.agentTones()
-	wide := tier == agentTierWide
+	wide := layout == agentLayoutWide
 	title := agentConversationTitle(conversation)
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
 		ui.Row(c).FillWidth().Height(agentTabHeaderHeight).PadX(10).Gap(8).Items(ui.Center).Children(func() {
@@ -379,7 +333,7 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 					}
 					ui.Text(c, title).FontSize(13).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 				})
-				if tier != agentTierCompact && p != nil {
+				if layout != agentLayoutNarrow && p != nil {
 					where := filepath.Base(p.root)
 					if branch := p.git.branch(); branch != "" {
 						where += " · " + branch
@@ -406,7 +360,7 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 					})
 				}
 				dock := agentHeaderLook{accent: true, iconSize: 13}
-				if tier != agentTierCompact {
+				if layout != agentLayoutNarrow {
 					dock.text = i18n.Shared(lang, "desktop.agents.dockShort")
 				}
 				if _, hit := a.agentHeaderButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.ArrowDownLeft, dock); hit {
