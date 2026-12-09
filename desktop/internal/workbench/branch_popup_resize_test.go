@@ -1,0 +1,195 @@
+package workbench
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+)
+
+const longTitleBranch = "feature/verify-long-git-branch-titles-stay-readable-across-wide-and-narrow-windows-with-the-workbench-toolbar"
+
+func branchTitleLabel(t *testing.T, h *harness) app.Label {
+	t.Helper()
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Bounds.Y < titleBarHeight && strings.HasPrefix(label.Value, "feature/verify-long-git") {
+			return label
+		}
+	}
+	t.Fatal("the current branch name is missing from the title bar")
+	return app.Label{}
+}
+
+func resizeBranchTestWindow(t *testing.T, h *harness, width int) {
+	t.Helper()
+	if err := h.driver.Resize(width, 720); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+}
+
+func TestTitleBarBranchNameFitsTheWindow(t *testing.T) {
+	dir := newTestRepository(t)
+	gitRun(t, dir, "switch", "-c", longTitleBranch)
+	h := newHarness(t, gitKernel{core.NewClient()})
+	resizeBranchTestWindow(t, h, 1440)
+	h.open(dir)
+	h.settle()
+	if got := branchTitleLabel(t, h).Value; got != longTitleBranch {
+		t.Fatalf("wide title = %q, want the full branch name", got)
+	}
+
+	resizeBranchTestWindow(t, h, minWindowWidth)
+	narrow := branchTitleLabel(t, h)
+	if !strings.HasSuffix(narrow.Value, "…") {
+		t.Fatalf("narrow title = %q, want an ellipsis", narrow.Value)
+	}
+	if err := h.driver.Move(center(narrow.Bounds).X, center(narrow.Bounds).Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var tooltip strings.Builder
+	for _, label := range h.tooltips() {
+		tooltip.WriteString(label.Value)
+	}
+	if !strings.Contains(tooltip.String(), longTitleBranch) {
+		t.Fatalf("narrow title tooltip = %q, want the full branch name", tooltip.String())
+	}
+
+	branch := h.hitLabeled(h.app.text.Title.BranchMenu)
+	for _, id := range h.zoneItems(zoneTitle) {
+		control := h.button(id)
+		if control.X < branch.Right() || control.Right() > minWindowWidth {
+			t.Errorf("title control %s at %+v does not fit after the branch at %+v", id, control, branch)
+		}
+	}
+	h.click(center(branch))
+	h.popupHit(h.app.text.Branch.Search)
+
+	resizeBranchTestWindow(t, h, 1440)
+	if got := branchTitleLabel(t, h).Value; got != longTitleBranch {
+		t.Fatalf("restored title = %q, want the full branch name", got)
+	}
+}
+
+// branchPopupEdge finds the right padding of the popover just outside the search field.
+func branchPopupEdge(search gfx.Rect) gfx.Point {
+	return gfx.Point{X: search.Right() + 8, Y: center(search).Y}
+}
+
+func TestBranchPopupResizesAndKeepsSearchFocus(t *testing.T) {
+	const other = "feature/branch-resize-search-result"
+	dir := newTestRepository(t)
+	gitRun(t, dir, "branch", other)
+	h := newHarness(t, gitKernel{core.NewClient()})
+	resizeBranchTestWindow(t, h, 1200)
+	h.openBranches(dir)
+	if err := h.driver.Advance(300 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	search := h.app.text.Branch.Search
+	initial := h.popupHit(search)
+	edge := branchPopupEdge(initial)
+	focus := h.driver.Snapshot().Focused
+	if focus.IsZero() {
+		t.Fatal("the branch search is not focused")
+	}
+	if err := h.driver.Press(edge.X, edge.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Move(edge.X+75, edge.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := h.popupHit(search).Width; got != initial.Width+75 {
+		t.Fatalf("search width during drag = %g, want %g", got, initial.Width+75)
+	}
+	if err := h.driver.Move(edge.X+150, edge.Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Release(edge.X+150, edge.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := h.popupHit(search).Width; got != initial.Width+150 {
+		t.Fatalf("search width after drag = %g, want %g", got, initial.Width+150)
+	}
+	if got := h.driver.Snapshot().Focused; got != focus {
+		t.Fatalf("drag moved search focus from %v to %v", focus, got)
+	}
+
+	resizeBranchTestWindow(t, h, 420)
+	if narrow := h.popupHit(search); narrow.Width >= initial.Width+150 || narrow.Right() > 420 {
+		t.Fatalf("search does not fit the narrower viewport: %+v", narrow)
+	}
+	resizeBranchTestWindow(t, h, 1200)
+	if got := h.popupHit(search).Width; got != initial.Width+150 {
+		t.Fatalf("restored search width = %g, want %g", got, initial.Width+150)
+	}
+
+	if err := h.driver.Type("resize-search-result"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.click(center(h.branchRow(other)))
+	h.popupHit(h.app.text.Branch.Checkout)
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !h.app.branch.open || h.app.branch.menu != "" {
+		t.Fatal("Escape should dismiss the row menu first")
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if h.app.branch.open {
+		t.Fatal("the next Escape should dismiss the branch popup")
+	}
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	if err := h.driver.Advance(300 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.popupHit(search).Width; got != initial.Width+150 {
+		t.Fatalf("reopened search width = %g, want %g", got, initial.Width+150)
+	}
+}
+
+func TestWorkspaceBranchPopupResizesBeforeOpeningRepositoryPanel(t *testing.T) {
+	h := newHarness(t, gitKernel{core.NewClient()})
+	resizeBranchTestWindow(t, h, 1200)
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	gitRun(t, filepath.Join(parent, "beta"), "branch", "topic")
+	h.openWorkspaceFolder(parent)
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	if err := h.driver.Advance(300 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	search := h.app.text.Branch.Search
+	initial := h.popupHit(search)
+	inset := float32(360) - initial.Width
+	edge := branchPopupEdge(initial)
+	h.drag(edge, gfx.Point{X: edge.X + 1200, Y: edge.Y})
+	h.settle()
+	wide := h.popupHit(search)
+	if wide.Width != 1200-16-inset || wide.Right() > 1200 {
+		t.Fatalf("search at maximum width does not fit the window: %+v", wide)
+	}
+	edge = branchPopupEdge(wide)
+	h.drag(edge, gfx.Point{X: edge.X - 1200, Y: edge.Y})
+	h.settle()
+	if got := h.popupHit(search).Width; got != 280-inset {
+		t.Fatalf("search at minimum width = %g, want %g", got, 280-inset)
+	}
+	h.click(center(h.popupHit(i18n.SharedFormat(h.app.language(), "desktop.branch.repositoryPanel", map[string]string{"repository": "beta", "branch": "main"}))))
+	h.branchRow("topic")
+}
