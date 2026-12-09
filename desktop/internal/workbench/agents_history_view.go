@@ -398,10 +398,10 @@ func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language, list *ui.
 		switch item := rows[index]; item.kind {
 		case agentRowGroup:
 			cwd := item.cwd
-			a.afterKey(func() { a.agentsView.history.toggleGroup(cwd) })
+			c.After(func() { a.agentsView.history.toggleGroup(cwd) })
 		case agentRowSession:
 			session := h.sessions[item.session]
-			a.afterKey(func() { a.openHistorySession(p, session, inRail) })
+			c.After(func() { a.openHistorySession(p, session, inRail) })
 		}
 	}
 }

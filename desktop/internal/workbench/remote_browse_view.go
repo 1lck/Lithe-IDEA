@@ -256,7 +256,7 @@ func (a *App) remoteFolderList(c ui.C, b *remoteBrowser) {
 	}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Label(title)
 	if at, ok := b.list.Submitted(); ok && at >= 0 && at < len(b.folders) && !b.opening {
 		dir := path.Join(b.dir, b.folders[at])
-		a.afterKey(func() {
+		c.After(func() {
 			a.performed("remote.browse.enter", surfaceButton)
 			a.listRemoteFolder(dir)
 		})

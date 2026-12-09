@@ -216,7 +216,7 @@ func (a *App) remoteHostContainersView(c ui.C, language i18n.Language, list *rem
 				})
 			}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Label(i18n.Shared(language, "desktop.remote.container.heading"))
 			if _, ok := list.rows.Submitted(); ok {
-				a.afterKey(a.enterRemoteHostContainer)
+				c.After(a.enterRemoteHostContainer)
 			}
 		})
 	})
