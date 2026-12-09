@@ -295,7 +295,11 @@ type agentConversation struct {
 	// index in order: laid out, they tell which row is at the top of the list. They hold
 	// only for the paint that declared them.
 	transcriptBox ui.Box // viva:ignore kept-context
-	shownRows     []agentShownRow
+	// frameBox is the frame agentChatBody declared the conversation in this paint: the whole
+	// Agent root in an editor tab, everything under the tool window's header in the Agent tool
+	// window. It holds only for the paint that declared it.
+	frameBox  ui.Box // viva:ignore kept-context
+	shownRows []agentShownRow
 	// readRow is one more than the row being read as the last paint laid the transcript out
 	// (transcriptRead), zero when it showed none.
 	readRow int

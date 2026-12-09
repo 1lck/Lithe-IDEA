@@ -91,7 +91,9 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 	if conversation.list.Key == nil {
 		conversation.list.Key = conversation.rowKey
 	}
-	ui.Container(c.Part("frame")).Fill().Children(func() {
+	frame := ui.Container(c.Part("frame")).Fill()
+	conversation.frameBox = frame
+	frame.Children(func() {
 		layout := agentLayoutAt(c)
 		if inEditor {
 			a.agentTabLayout(c, p, conversation, layout)
