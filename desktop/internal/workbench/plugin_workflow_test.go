@@ -254,8 +254,8 @@ func TestWorkflowQuickInputAcceptsEmptyAndClearsCancelledPassword(t *testing.T) 
 	}
 }
 
-// Enter on an item of a quick pick picks it, as a double click does. The list reports Enter in the
-// paint after the key, where an answer left for after the frame would be dropped.
+// Enter on an item of a quick pick picks it, as a double click does, through the answer left for
+// after the frame.
 func TestWorkflowQuickPickEnterPicksTheItemTheKeysAreOn(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	root := t.TempDir()

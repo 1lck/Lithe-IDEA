@@ -83,7 +83,7 @@ func (a *App) remoteStatus(c ui.C) {
 		} else {
 			ui.Icon(k, icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(color)
 		}
-		ui.Text(k, r.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeBranchMax)
+		ui.Text(k, r.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeRemoteNameMax)
 		ui.Icon(c, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
 	clicked := button.Clicked()

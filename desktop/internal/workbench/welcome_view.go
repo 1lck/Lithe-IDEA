@@ -241,8 +241,7 @@ func (a *App) welcomeProjects(c ui.C) {
 	}
 	if open != "" {
 		w.menuPath, w.menuOpen = "", false
-		// Enter reaches here in the paint after the key, where c.After keeps nothing.
-		a.afterKey(func() {
+		c.After(func() {
 			a.performed("workspace.recent.open", surfaceButton)
 			a.openRecent(open)
 		})

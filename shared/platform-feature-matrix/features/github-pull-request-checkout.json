@@ -12,7 +12,9 @@
     "evidence": [
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
-      "desktop/internal/core/github_checkout.go"
+      "desktop/internal/core/github_checkout.go",
+      "desktop/internal/core/github_checkout_test.go",
+      "desktop/internal/workbench/github_pr_checkout_test.go"
     ]
   },
   "windows": {
@@ -21,7 +23,9 @@
     "evidence": [
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
-      "desktop/internal/core/github_checkout.go"
+      "desktop/internal/core/github_checkout.go",
+      "desktop/internal/core/github_checkout_test.go",
+      "desktop/internal/workbench/github_pr_checkout_test.go"
     ]
   },
   "linux": {
@@ -30,7 +34,9 @@
     "evidence": [
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
-      "desktop/internal/core/github_checkout.go"
+      "desktop/internal/core/github_checkout.go",
+      "desktop/internal/core/github_checkout_test.go",
+      "desktop/internal/workbench/github_pr_checkout_test.go"
     ]
   },
   "legacy": {

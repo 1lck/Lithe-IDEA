@@ -69,6 +69,12 @@ func newSemanticFixture(t *testing.T) *semanticFixture {
 
 func openSemanticFixture(t *testing.T, h *harness, kernel *semanticTestKernel) *semanticFixture {
 	t.Helper()
+	return openSemanticFixtureText(t, h, kernel, "one\n")
+}
+
+// openSemanticFixtureText is openSemanticFixture with A.java holding text when it opens.
+func openSemanticFixtureText(t *testing.T, h *harness, kernel *semanticTestKernel, text string) *semanticFixture {
+	t.Helper()
 	if h.app.plugins == nil {
 		service, err := pluginservice.Open(kernel, h.store, t.TempDir())
 		if err != nil {
@@ -77,11 +83,11 @@ func openSemanticFixture(t *testing.T, h *harness, kernel *semanticTestKernel) *
 		h.app.plugins = service
 	}
 	h.open(t.TempDir())
-	p, d := openSyncDocument(t, h, h.app.project.root, "A.java")
+	p, d := openSyncDocumentText(t, h, h.app.project.root, "A.java", text)
 	d.languageID = "java"
 	uri := "file://" + filepath.ToSlash(d.path)
 	tracker := pluginlsp.New(&closeRecordKernel{}, "fake")
-	if _, err := tracker.Open(context.Background(), pluginlsp.Document{URI: uri, LanguageID: "java", Text: "one\n"}); err != nil {
+	if _, err := tracker.Open(context.Background(), pluginlsp.Document{URI: uri, LanguageID: "java", Text: text}); err != nil {
 		t.Fatal(err)
 	}
 	server := &pluginServer{

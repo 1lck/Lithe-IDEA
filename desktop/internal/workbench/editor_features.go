@@ -9,6 +9,7 @@ type editorFeatures struct {
 	requests         uint64
 	outline          outlineState
 	copyReference    copyReferenceState
+	defaultFolds     defaultFoldsState
 	refs             referencesState
 	encoding         encodingState
 	lsp              lspLogState

@@ -644,7 +644,7 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 	})
 	d.view.SetReadOnly(virtual || d.hostOutside)
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
-	setupFolding(d)
+	setupFolding(d, a.editorPreferences)
 	a.setupDocComments(p, d)
 	d.breakpointText = d.view.TextSnapshot()
 	a.documentInput(p, d)
@@ -851,6 +851,7 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 	d.saving = true
 	actor := saveActor(d, mode)
 	remote := a.remoteDocuments(p)
+	wantBuildStamp := remote == nil && p.isBuildMarkerFile(path)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		var err error
 		bytesOut := data
@@ -898,6 +899,12 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			default:
 				err = write(path, bytesOut, expected)
 			}
+		}
+		var savedBuildStamp buildFileStamp
+		var hasBuildStamp bool
+		var buildStampErr error
+		if err == nil && wantBuildStamp {
+			savedBuildStamp, hasBuildStamp, buildStampErr = fingerprintBuildMarkerFile(path)
 		}
 		return func(a *App) {
 			d.saving = false
@@ -963,7 +970,10 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			a.refreshGitGutter(p, d)
 			a.refreshInlineBlame(p, d)
 			a.refreshBlameAnnotate(p, d, true)
-			a.reloadBuildForSavedFile(p, path)
+			if buildStampErr != nil {
+				a.backgroundFailed("build_marker_watch", buildStampErr)
+			}
+			a.reloadBuildForSavedFileWithStamp(p, path, savedBuildStamp, hasBuildStamp)
 			if rel, relErr := filepath.Rel(p.root, path); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				a.refreshIndexingForChangedFiles(p, []string{filepath.ToSlash(rel)})
 			}
@@ -1120,7 +1130,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
-			d.folds.reset(a)
+			d.folds.release(a)
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1137,7 +1147,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if !a.reduceTerminals(p, p.terms.bench, core.CloseEditor(group, member, emptyPolicy(group), core.SelectAdjacent)) {
 		return
 	}
-	d.folds.reset(a)
+	d.folds.release(a)
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)

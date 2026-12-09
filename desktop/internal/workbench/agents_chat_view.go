@@ -1718,7 +1718,7 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		}
 		picked = true
 		id, value := setting.ID, setting.Options[i].Value
-		a.afterKey(func() {
+		c.After(func() {
 			a.setAgentOption(p, conversation, id, value)
 			if then != nil {
 				then()

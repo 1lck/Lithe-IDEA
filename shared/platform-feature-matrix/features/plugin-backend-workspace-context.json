@@ -2,10 +2,10 @@
   "id": "plugin-backend-workspace-context",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "插件后端按需激活，查询工作区和可用宿主服务，并在关闭后释放所属订阅。",
+  "capability": "插件后端按需激活（含 onWorkspaceOpen、onCommand 与检测到 onBuildSystem:<id> 时启动），查询工作区和可用宿主服务，并在关闭后释放所属订阅。",
   "owner": "Extensions",
-  "verification": "用合成后端验证打开工作区和命令激活，查询上下文、目录与可用方法；重开工作区确认旧上下文失效，检查变更通知、订阅撤销和后端退出。",
-  "notes": "工作区根标识按插件隔离，可用方法以真实注册结果为准；未提供统一环境与执行授权接口。",
+  "verification": "用合成后端验证打开工作区、命令与 onBuildSystem:<id> 构建系统激活（运行 scripts/desktop/desktop-go.sh test -race ./internal/core -run 'TestBuildDetectBackendActivationsFixture|TestEveryLoggedEventIsAcceptedByTheKernel'、./internal/pluginservice -run 'TestActivateBuildBackends|TestFirstHostRequestAfterInitialize'、./internal/workbench -run 'TestBuildBackend|TestBuildMarker|TestBuildReloadBuildModelWhileAppliedReloadInFlight'），核对查询上下文、目录与可用方法、安全模式免启动、原生文件监听增量探测与保存去重；重开工作区确认旧上下文失效，检查变更通知、订阅撤销和后端退出。",
+  "notes": "工作区根标识按插件隔离，可用方法以真实注册结果为准；#2628 接入由 Core build.detect 投影的去重 backendActivations，在受信任的本地非独立工作区检测到匹配构建系统（含空目录后建标记、移入目录与 .lithe/build/options.json 变更）时按需启动插件后端；未提供统一环境与执行授权接口。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,12 @@
       "desktop/internal/pluginservice/hostmethods.go",
       "desktop/internal/pluginservice/hostresources.go",
       "desktop/internal/pluginservice/activation.go",
-      "desktop/internal/workbench/plugin_workflow.go"
+      "desktop/internal/pluginservice/activation_test.go",
+      "desktop/internal/core/build.go",
+      "desktop/internal/core/build_test.go",
+      "desktop/internal/workbench/plugin_workflow.go",
+      "desktop/internal/workbench/build_backend_activation.go",
+      "desktop/internal/workbench/build_backend_activation_test.go"
     ]
   },
   "windows": {
@@ -27,7 +32,12 @@
       "desktop/internal/pluginservice/hostmethods.go",
       "desktop/internal/pluginservice/hostresources.go",
       "desktop/internal/pluginservice/activation.go",
-      "desktop/internal/workbench/plugin_workflow.go"
+      "desktop/internal/pluginservice/activation_test.go",
+      "desktop/internal/core/build.go",
+      "desktop/internal/core/build_test.go",
+      "desktop/internal/workbench/plugin_workflow.go",
+      "desktop/internal/workbench/build_backend_activation.go",
+      "desktop/internal/workbench/build_backend_activation_test.go"
     ]
   },
   "linux": {
@@ -39,7 +49,12 @@
       "desktop/internal/pluginservice/hostmethods.go",
       "desktop/internal/pluginservice/hostresources.go",
       "desktop/internal/pluginservice/activation.go",
-      "desktop/internal/workbench/plugin_workflow.go"
+      "desktop/internal/pluginservice/activation_test.go",
+      "desktop/internal/core/build.go",
+      "desktop/internal/core/build_test.go",
+      "desktop/internal/workbench/plugin_workflow.go",
+      "desktop/internal/workbench/build_backend_activation.go",
+      "desktop/internal/workbench/build_backend_activation_test.go"
     ]
   },
   "legacy": {

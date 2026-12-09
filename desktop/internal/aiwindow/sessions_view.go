@@ -284,7 +284,7 @@ func (w *window) otherAgents(c ui.C) {
 		return
 	}
 	p := &w.pal
-	ui.Text(c.Part("elsewhere"), i18n.Shared(w.lang, "desktop.aiWindow.sessions.otherAgents")).FontSize(12.5).Weight(gfx.WeightSemibold).
+	ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.sessions.otherAgents")).FontSize(12.5).Weight(gfx.WeightSemibold).
 		Color(p.fg).Shrink(0).PadTop(8)
 	w.card(c.Part("elsewhere-card")).Children(func() {
 		// Core may find one session more than once: each hit is its own row.

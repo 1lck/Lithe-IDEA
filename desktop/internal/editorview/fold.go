@@ -187,6 +187,73 @@ func (v *View) FoldAll() {
 	v.keepCaretShown()
 }
 
+// CollapseFolds collapses several ranges at once, as a document's default folding does when it
+// opens, and reports whether any was collapsed. A range is collapsed only when the view holds a
+// range with the same first and last line; one that would hide a caret or a selection anchor is
+// left open, so the lines the user is looking at stay shown. The first row shown stays where it
+// is, and the layout is worked out once for all of them.
+func (v *View) CollapseFolds(folds []FoldRange) bool {
+	f := &v.fold
+	collapse := make([]FoldRange, 0, len(folds))
+	for _, r := range folds {
+		if held, ok := f.rangeAt(r.StartLine); !ok || held != r || v.foldHidesCaret(r) {
+			continue
+		}
+		if end, ok := f.collapsed[r.StartLine]; ok && end == r.EndLine {
+			continue
+		}
+		collapse = append(collapse, r)
+	}
+	if len(collapse) == 0 {
+		return false
+	}
+	anchor := v.captureDocScrollAnchor(v.lineH, v.area.Y, v.textLeft, v.scrollX)
+	if f.collapsed == nil {
+		f.collapsed = map[int]int{}
+	}
+	for _, r := range collapse {
+		v.exitDocBlockAtLine(r.StartLine)
+		f.collapsed[r.StartLine] = r.EndLine
+	}
+	v.refold()
+	// A first shown line the folds hid gives way to the first line of the range hiding it.
+	if anchor.valid && !anchor.isDoc {
+		if line := v.text.LineOf(anchor.sourceOffset); f.hides(line) {
+			anchor.sourceOffset, anchor.pixelOff = v.text.LineStart(f.outermostHiding(line)), 0
+		}
+	}
+	v.restoreDocScrollAnchor(anchor)
+	return true
+}
+
+// foldHidesCaret reports whether collapsing r would hide a caret or a selection anchor.
+func (v *View) foldHidesCaret(r FoldRange) bool {
+	hidden := func(offset int) bool {
+		line := v.text.LineOf(offset)
+		return r.StartLine < line && line <= r.EndLine
+	}
+	if hidden(v.caret) || hidden(v.anchor) {
+		return true
+	}
+	for _, s := range v.extra {
+		if hidden(s.caret) || hidden(s.anchor) {
+			return true
+		}
+	}
+	return false
+}
+
+// outermostHiding is the first line of the outermost collapsed range that hides line.
+func (f *foldState) outermostHiding(line int) int {
+	outer := line
+	for start, end := range f.collapsed {
+		if start < line && line <= end && start < outer {
+			outer = start
+		}
+	}
+	return outer
+}
+
 // UnfoldAll expands every range.
 func (v *View) UnfoldAll() {
 	if len(v.fold.collapsed) == 0 {
@@ -215,12 +282,7 @@ func (v *View) keepCaretShown() {
 	if !v.fold.hides(line) {
 		return
 	}
-	outer := line
-	for start, end := range v.fold.collapsed {
-		if start < line && line <= end && start < outer {
-			outer = start
-		}
-	}
+	outer := v.fold.outermostHiding(line)
 	v.anchor, v.caret = v.text.LineEnd(outer), v.text.LineEnd(outer)
 	v.moved()
 }

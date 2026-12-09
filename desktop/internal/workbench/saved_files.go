@@ -196,9 +196,9 @@ func (a *App) drawSavedFileList(c ui.C, f *savedFiles, open func(file savedPath)
 		switch r := f.rows[i]; {
 		case r.file >= 0:
 			file := savedPath{r.layer, f.layers[r.layer].files[r.file].Path}
-			a.afterKey(func() { open(file) })
+			c.After(func() { open(file) })
 		case r.folder >= 0:
-			a.afterKey(func() { f.toggleFolder(r.layer, r.folder) })
+			c.After(func() { f.toggleFolder(r.layer, r.folder) })
 		}
 	}
 }

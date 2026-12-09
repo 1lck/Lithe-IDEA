@@ -152,9 +152,9 @@ func (a *App) drawRunConfigRows(c ui.C, p *project, title string) {
 		row := b.rows[i]
 		if row.configuration < 0 {
 			key := b.groups[row.group].key
-			a.afterKey(func() { s.toggleRunConfigGroup(key) })
+			c.After(func() { s.toggleRunConfigGroup(key) })
 		} else if configuration := s.list[row.configuration]; p.runConfigurationReady(configuration) {
-			a.afterKey(func() {
+			c.After(func() {
 				a.performed("run.configuration.run", surfaceButton)
 				a.runConfiguration(p, configuration.ID)
 			})
