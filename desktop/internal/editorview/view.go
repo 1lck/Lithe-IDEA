@@ -976,8 +976,9 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		merge = false
 	}
 	if v.multiEdit {
-		// An edit at every caret is one undo step, recorded before its first edit.
-		if !v.multiUndo {
+		// An edit at every caret is one undo step, recorded before its first edit,
+		// unless a Vim command already opened its undo step (v.vim.grouped).
+		if !v.multiUndo && !v.vim.grouped && !v.remoteNoUndo {
 			v.multiUndo = true
 			v.undo = append(v.undo, v.multiBefore)
 			if len(v.undo) > undoLimit {
@@ -1124,6 +1125,12 @@ func (v *View) restore(s snapshot) {
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
 	v.anchor, v.caret = s.anchor, s.caret
 	v.extra = slices.Clone(s.extra)
+	if v.vim.on && !v.vimBlockKeepsCarets() {
+		v.extra = nil
+		if v.vim.mode == vimNormal {
+			v.vimClamp()
+		}
+	}
 	v.lastKind = editOther
 	v.widest = max(v.widest, s.widest)
 	v.compare()
