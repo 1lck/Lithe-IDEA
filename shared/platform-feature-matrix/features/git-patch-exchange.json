@@ -2,20 +2,18 @@
   "id": "git-patch-exchange",
   "area": "版本控制",
   "group": "Git",
-  "capability": "导出、预览与应用 Git 补丁",
+  "capability": "导出、预览和应用版本控制补丁",
+  "owner": "Git",
+  "verification": "导出工作区或选中提交的补丁，再选择补丁预览正向、反向及暂存选项；确认后应用，预览后改变仓库状态应拒绝。取消不写文件，初始提交导出应明确提示限制。",
+  "notes": "仅支持本地受信任仓库；初始提交没有可用的导出基线。应用补丁不创建提交，也不承诺整体事务回滚。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_patch.go",
-      "desktop/internal/core/git_patch_test.go",
       "desktop/internal/workbench/git_patch.go",
       "desktop/internal/workbench/git_patch_view.go",
-      "desktop/internal/workbench/git_patch_test.go",
-      "desktop/internal/workbench/git_patch_visual_test.go",
-      "desktop/internal/workbench/commands.go",
-      "desktop/internal/workbench/commit_view.go",
-      "desktop/internal/workbench/git_history_view.go"
+      "desktop/internal/workbench/git_patch_test.go"
     ]
   },
   "windows": {
@@ -23,17 +21,19 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_patch.go",
-      "desktop/internal/core/git_patch_test.go",
       "desktop/internal/workbench/git_patch.go",
       "desktop/internal/workbench/git_patch_view.go",
-      "desktop/internal/workbench/git_patch_test.go",
-      "desktop/internal/workbench/git_patch_visual_test.go",
-      "desktop/internal/workbench/commands.go",
-      "desktop/internal/workbench/commit_view.go",
-      "desktop/internal/workbench/git_history_view.go"
+      "desktop/internal/workbench/git_patch_test.go"
     ]
   },
-  "owner": "Git",
-  "verification": "在两端原生应用中从 Git 菜单、命令搜索和 Commit/Changes 更多菜单导出工作区或已暂存更改；从 Git Log 单个提交右键导出相对第一父提交的补丁。确认原生保存框默认 .patch、原生打开框接受 .patch/.diff，取消不写文件，UTF-8/CRLF 字节保持原样，超出 32 MiB 或非 UTF-8 输入被拒绝。预览须显示路径、重命名、二进制与增删行数、Git 冲突诊断；切换反向和同时更新暂存区选项必须重新检查。修改仓库后用旧 token 应用须被 Core 拒绝，未保存编辑器内容须阻止应用。确认成功和失败后均刷新状态与打开文件，检查期间关闭弹窗取消请求且迟到结果不覆盖新预览；应用期间禁止重复执行与关闭弹窗。用 1002 个文件验证列表虚拟化、滚动条及滚轮到底；覆盖深色中文和浅色英文。导出/打开工作流通过 installedpackagetest 核对发行目录文件清单和哈希不变。macOS Core/Git 集成与无头交互证据不代替两端原生文件选择器和打包应用验收。",
-  "notes": "只接入固定 Core 的 git.patchExport、git.patchPreview、git.patchApply；Git 解析、路径安全、方向检查、状态 token 与实际写入均由 Core 负责。桌面拥有原生文件选择、严格 UTF-8、原子保存、可取消后台预览与呈现；不创建提交，不承诺全局事务或自动回滚。Core commits 来源要求两个 commit revision，初始提交暂无可用空树基线，界面明确提示不支持，因此两端实现标为 partial，原生验收保持 pending。"
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_patch.go",
+      "desktop/internal/workbench/git_patch.go",
+      "desktop/internal/workbench/git_patch_view.go",
+      "desktop/internal/workbench/git_patch_test.go"
+    ]
+  }
 }

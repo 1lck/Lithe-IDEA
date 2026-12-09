@@ -2,29 +2,43 @@
   "id": "workbench-settings-entry",
   "area": "工作台",
   "group": "命令与布局",
-  "capability": "从工作台 chrome 打开设置：Windows 点击标题栏搜索按钮右侧的齿轮，macOS 通过应用菜单及面板内入口",
+  "capability": "通过设置按钮、菜单或快捷键打开偏好设置、快捷键和插件管理",
+  "owner": "Workbench",
+  "verification": "点击标题栏设置按钮并分别打开偏好设置、快捷键和插件页，关闭后使用主修饰键加逗号再次打开；Windows 和 Linux 从紧凑菜单文件分组打开设置，检查齿轮与快捷键提示。",
+  "notes": "三个平台共用设置按钮和快捷键；macOS 尚未接入原生应用菜单的设置入口。",
   "macos": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/chrome_view.go",
       "desktop/internal/workbench/catalog.go",
-      "desktop/internal/settingswindow/visual_capture_test.go"
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/compact_menu.go",
+      "desktop/internal/workbench/settings.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/chrome_view.go",
       "desktop/internal/workbench/catalog.go",
-      "desktop/internal/settingswindow/visual_capture_test.go"
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/compact_menu.go",
+      "desktop/internal/workbench/settings.go"
     ]
   },
-  "owner": "Workbench",
-  "verification": "在 Windows 打开工作区，确认左侧活动栏底部不再显示设置齿轮，活动栏右键“在活动栏中显示”列表不包含设置项；点击标题栏右上搜索按钮右侧的齿轮打开设置对话框并再次关闭；携带旧版设置文件（活动栏排序或隐藏列表含 settings）启动后确认遗留条目被清理且活动栏显示正常。macOS 通过应用菜单和各面板入口打开设置保持不变。用 dev 构建打开设置，检查通用页首帧、外观切换和选定背景后的可见度选项，再切换到调试器页确认列表与悬停交互正常。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/catalog.go",
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/compact_menu.go",
+      "desktop/internal/workbench/settings.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -44,6 +58,5 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva：标题栏搜索按钮之后的齿轮（catalog.go 的 itemTitleSettings）打开菜单：偏好设置、快捷键（直接打开设置 › 快捷键）、插件和日志；Primary+, 打开设置。macOS 原生应用菜单里的设置入口尚未接入。"
+  }
 }

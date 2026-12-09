@@ -2,16 +2,17 @@
   "id": "runtime-package-integrity",
   "area": "发行",
   "group": "安装包与更新",
-  "capability": "运行时不改变已安装程序包，保持更新所需的文件基线",
+  "capability": "运行时将可变数据写入用户目录，保持已安装程序包的更新基线不变。",
+  "owner": "Desktop",
+  "verification": "记录最终安装目录的文件清单和哈希，启动后依次打开项目、运行合成插件、写日志并保存设置，退出后复核清单与哈希完全不变；分别覆盖三平台实际安装布局。",
+  "notes": "现有只读边界检查和合成资源布局未覆盖所有最终发行资源及插件工作流；Linux 尚缺实际安装布局的文件清单不变验收，不能由共享代码推定通过。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/bundle_immutability_test.go",
       "desktop/internal/store/store.go",
-      "desktop/internal/store/store_test.go",
       "desktop/internal/atomicfile/atomicfile.go",
-      "desktop/internal/atomicfile/atomicfile_test.go",
+      "desktop/internal/workbench/bundle_immutability_test.go",
       "scripts/desktop/verify/verify-runtime-bundle-immutability.sh"
     ]
   },
@@ -19,15 +20,20 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/bundle_immutability_test.go",
       "desktop/internal/store/store.go",
-      "desktop/internal/store/store_test.go",
       "desktop/internal/atomicfile/atomicfile.go",
-      "desktop/internal/atomicfile/atomicfile_test.go",
+      "desktop/internal/workbench/bundle_immutability_test.go",
       "scripts/desktop/verify/verify-runtime-bundle-immutability.sh"
     ]
   },
-  "owner": "Desktop",
-  "notes": "macOS 已在隔离的程序包夹具中运行打开、编辑、保存和搜索，核对文件清单和 SHA-256 不变；静态门禁覆盖统一客户端源码。该夹具不是正式签名发行包；Windows 完整工作台及最终发行包的运行时哈希验证尚未完成，插件和语言服务器资源也尚未覆盖。 #2257：store.WriteFile 改用共享 atomicfile.Write（0600 权限与 fsync）。",
-  "verification": "在 macOS 与 Windows 上分别构建正式发行包，记录程序及全部打包资源的相对路径、大小和 SHA-256；启动应用，完成项目打开、编辑保存、搜索及可用的插件/语言服务器流程，退出并检查子进程清理；重新记录清单并逐项比较，任何新增、删除或哈希变化均失败。macOS 另用前一发行包验证 Sparkle 差分更新。 #2257：desktop-go.sh test -race -tags 'dev vivahead' -count=1 ./internal/atomicfile ./internal/store 与 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh 在 macOS 通过，Windows 原生仍待验收。"
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/store/store.go",
+      "desktop/internal/atomicfile/atomicfile.go",
+      "desktop/internal/workbench/bundle_immutability_test.go",
+      "scripts/desktop/verify/verify-runtime-bundle-immutability.sh"
+    ]
+  }
 }

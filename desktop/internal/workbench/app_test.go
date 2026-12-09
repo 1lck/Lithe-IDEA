@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -112,6 +113,10 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 	if options.PluginRecommendationFetcher == nil && !options.DisablePluginRecommendations {
 		options.DisablePluginRecommendations = true
 	}
+	if options.githubCredentials == nil {
+		// Isolate headless tests from the host keychain across the initial window and any tabs it opens.
+		options.githubCredentials = credentials.New(&memoryCredentialBackend{}, nil)
+	}
 	h.app = New(options)
 	// Kept host sessions are remembered in memory, never in this computer's secret store.
 	h.app.remoteSecretStore = &memorySecrets{}
@@ -159,6 +164,7 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 			h.app.closeTerminals(p)
 			h.app.project = nil
 		}
+		h.app.cancelGitHubAccount()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		if err := h.app.tasks.running.WaitContext(ctx); err != nil {

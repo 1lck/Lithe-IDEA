@@ -20,7 +20,7 @@ function fixture(t) {
   cpSync(resolve(repository, "shared/platform-feature-matrix/metadata.json"), resolve(directory, "metadata.json"));
   writeFileSync(resolve(root, "evidence.txt"), "fixture");
   const entry = { implementationStatus: "implemented", verificationStatus: "pending", evidence: ["evidence.txt"] };
-  const feature = { id: "sample", area: "Test", group: "Test", capability: "Sample", owner: "Test", verification: "Run fixture", macos: entry, windows: entry };
+  const feature = { id: "sample", area: "Test", group: "Test", capability: "Sample", owner: "Test", verification: "Run fixture", macos: entry, windows: entry, linux: entry };
   const save = (value = feature, name = "sample") => writeFileSync(resolve(directory, "features", `${name}.json`), JSON.stringify(value, null, 2) + "\n");
   save();
   const run = (script, args = [], env = {}) => spawnSync(process.execPath, [resolve(root, "scripts/platform-feature-matrix", script), ...args], {
@@ -70,6 +70,9 @@ test("validation needs no committed views and rejects invalid ID, status and evi
   failed(f.run("generate-platform-feature-matrix.mjs", ["--check"]), /missing evidence/);
   f.save({ ...f.feature, macos: { ...f.feature.macos, implementationStatus: "unassessed", verificationStatus: "verified" } });
   failed(f.run("generate-platform-feature-matrix.mjs", ["--check"]), /unassessed macos entry must remain pending/);
+  const { linux, ...withoutLinux } = f.feature;
+  f.save(withoutLinux);
+  failed(f.run("generate-platform-feature-matrix.mjs", ["--check"]), /invalid linux entry/);
   f.save({ ...f.feature, macos: { ...f.feature.macos, implementationStatus: "unassessed", verificationStatus: "pending" } });
   succeeded(f.run("generate-platform-feature-matrix.mjs", ["--check"]));
 });

@@ -10,7 +10,7 @@ import (
 )
 
 // This file is the compact menu of the title bar on Windows and Linux (matrix ids
-// workbench-compact-menu-bar and windows-file-menu-settings). macOS keeps the system menu bar and
+// workbench-compact-menu-bar and workbench-settings-entry). macOS keeps the system menu bar and
 // shows nothing here. The menu opens from a button at the start of the bar and lists the commands of
 // the command catalog (commands.go) by group, each group as a submenu. Every item runs the same
 // command the Find Action list runs. The File menu leads with Settings. The bar's project and branch

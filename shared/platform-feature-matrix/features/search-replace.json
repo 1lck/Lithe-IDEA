@@ -2,35 +2,43 @@
   "id": "search-replace",
   "area": "搜索",
   "group": "搜索与导航",
-  "capability": "项目替换与取消",
+  "capability": "项目替换先预览并确认，可排除文件；打开文档支持撤销，磁盘变更冲突时跳过。",
+  "owner": "Search",
+  "verification": "搜索后打开替换预览，取消确认应不改文件；选择部分文件应用，检查打开文档未自动保存且可撤销，关闭文件保持编码、字节顺序标记和换行；预览后外部修改文件应被跳过并提示。",
+  "notes": "替换不是跨文件原子事务；打开文档仅修改编辑缓冲，关闭文件按预览身份与当前字节校验后写入。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/search.go",
-      ".agents/notes/implemented/feature/2026-11-08-viva-project-search.md",
       "desktop/internal/workbench/search_replace.go",
       "desktop/internal/workbench/search_replace_view.go",
-      "desktop/internal/workbench/search_replace_menu_test.go",
-      "desktop/internal/workbench/search_idea_test.go"
+      "desktop/internal/workbench/search.go",
+      "desktop/internal/documentio/write.go",
+      "desktop/internal/workbench/search_replace_menu_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/search.go",
-      ".agents/notes/implemented/feature/2026-11-08-viva-project-search.md",
       "desktop/internal/workbench/search_replace.go",
       "desktop/internal/workbench/search_replace_view.go",
-      "desktop/internal/workbench/search_replace_menu_test.go",
-      "desktop/internal/workbench/search_idea_test.go"
+      "desktop/internal/workbench/search.go",
+      "desktop/internal/documentio/write.go",
+      "desktop/internal/workbench/search_replace_menu_test.go"
     ]
   },
-  "owner": "Search",
-  "verification": "执行替换预览、确认替换和取消操作，确认未保存文件与异常文件不会被静默覆盖。 macOS 项目树文件、目录、项目根和多选右键菜单均显示 Replace in Files，打开已有项目范围替换面板；验证查询预填、预览、确认与取消流程，菜单点击本身不写入文件。该菜单入口沿用整个项目范围。 Windows 替换与内容搜索共享逐行匹配，覆盖整词、正则捕获、Unicode、缓冲区和磁盘身份冲突；WSL 写入前复查原文但尚无原子条件写。 #2199：核对超过200条的同文件/多文件分页、文件折叠、未保存文本、范围过滤；设置16/32/64 MiB、恢复默认及外部冲突，确认查询/替换生效且不写安装目录。 #2317：desktop.search.replaceSummary 改为数量中性英文“Occurrences: {occurrences} · Files: {files}”，由 desktop/internal/i18n（TestCountNoticesUseNumberNeutralEnglish 等）与 workbench 测试验证，原生端待验收。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/search_replace.go",
+      "desktop/internal/workbench/search_replace_view.go",
+      "desktop/internal/workbench/search.go",
+      "desktop/internal/documentio/write.go",
+      "desktop/internal/workbench/search_replace_menu_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -53,6 +61,5 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva：预览覆盖搜索支持的自动编码，按设置预算读取；确认后保留原编码、BOM和CRLF。磁盘预览绑定SHA-256身份，写前重读并条件写入；预览后打开的文档跳过，打开的文档按版本核对后进行可撤销编辑。覆盖GBK、UTF-16LE/BE BOM、UTF-8 BOM、Windows-1252与外部改动冲突。原生完整验收保持pending。 #2317：替换摘要 desktop.search.replaceSummary 改为数量中性英文写法，避免 1 次命中时出现复数错配；中文与替换语义不变。"
+  }
 }

@@ -81,7 +81,7 @@ func (w *window) plansSection(c ui.C) {
 			for _, unread := range ps.unread {
 				names = append(names, w.agentName(unread.Agent))
 			}
-			w.aside(c.Part("unread"), i18n.SharedFormat(w.lang, "desktop.aiWindow.plans.unread", map[string]string{
+			w.aside(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.plans.unread", map[string]string{
 				"agents": strings.Join(names, i18n.Shared(w.lang, "desktop.aiWindow.library.separator")),
 			}))
 		}
@@ -154,7 +154,7 @@ func (w *window) planNameField(c ui.C) {
 		if ps.problem != "" {
 			ui.Wrap(c, w.planProblemText(ps.problem)).FontSize(12).Color(pal.red).FillWidth()
 		}
-		w.aside(c.Part("hint"), i18n.Shared(w.lang, "desktop.aiWindow.plans.nameHint"))
+		w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.plans.nameHint"))
 	})
 }
 
@@ -189,7 +189,7 @@ func (w *window) planDetail(c ui.C, plan agents.Plan) {
 		}
 		keys := w.planAgentKeys(plan)
 		if len(keys) == 0 {
-			w.aside(c.Part("none"), i18n.Shared(w.lang, "desktop.aiWindow.plans.nothingKept"))
+			w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.plans.nothingKept"))
 		}
 		for _, key := range keys {
 			w.planAgent(c.Key(key), key, plan.Agents[key])

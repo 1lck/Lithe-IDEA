@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-各平台的功能对齐状态由 `shared/platform-feature-matrix/features/<id>.json` 分文件维护，Markdown 表格只是生成结果，不再作为第二份事实源。每个功能都必须分别记录各平台的实现状态和运行验证状态；代码入口存在但没有真实跨平台验证时，保留实现程度并将验证状态标为 `pending`。Viva 迁移期间，尚未核对的能力使用 `unassessed`，不把旧客户端状态当作新客户端的完成证据。
+各平台的功能对齐状态由 `shared/platform-feature-matrix/features/<id>.json` 分文件维护，Markdown 表格只是生成结果，不再作为第二份事实源。每个功能都必须分别记录各平台的实现状态和运行验证状态；代码入口存在但没有真实跨平台验证时，保留实现程度并将验证状态标为 `pending`。尚未核对的能力使用 `unassessed`，不把旧客户端状态当作当前客户端的完成证据。2026-12-09 起矩阵记录 macOS、Windows、Linux 三个平台（`schemaVersion` 5）。
 
 ## 问题
 
@@ -14,7 +14,7 @@ Viva 桌面端在 macOS、Windows 和 Linux 上共用同一套界面，但 Rust 
 
 采用“源数据 + 生成视图 + 轻量校验”的流程：
 
-- `shared/platform-feature-matrix/features/<id>.json` 是唯一源数据，使用稳定的功能 ID，并分别保存 `macos`、`windows` 的 `implementationStatus`、`verificationStatus` 和证据路径。状态的 label、icon、description 由 `shared/platform-feature-matrix/metadata.json` 提供；已知缺口或外部 Issue 写在可选的 `notes` 字段中。
+- `shared/platform-feature-matrix/features/<id>.json` 是唯一源数据，使用稳定的功能 ID，并分别保存 `macos`、`windows`、`linux` 的 `implementationStatus`、`verificationStatus` 和证据路径。状态的 label、icon、description 由 `shared/platform-feature-matrix/metadata.json` 提供；已知缺口或外部 Issue 写在可选的 `notes` 字段中。
 - `scripts/platform-feature-matrix/generate-platform-feature-matrix.mjs` 校验两套状态定义、ID 和证据路径，并在 `.artifacts/platform-feature-matrix/` 生成 HTML、Markdown、CSV 和汇总 JSON，生成物不提交到 Git。
 - `scripts/platform-feature-matrix/verify-platform-feature-matrix.sh` 只校验源数据及证据路径，适合作为本地和 PR gate。
 - `docs/development/platform-parity.md` 说明矩阵的使用规则；仓库根目录 `AGENTS.md` 只负责把贡献者引到 `develop-lithe` Skill，避免规则正文出现第二份副本。功能 PR 必须更新源数据，不得直接手改生成视图。
@@ -80,4 +80,4 @@ CSV 方便筛选，Excel 对非开发者更友好，但二进制 Excel 不利于
 
 ## 适用范围
 
-该矩阵适用于 macOS 与 Windows 的用户可观察功能，不替代共享契约、测试 fixture、平台构建或发布清单。平台专属能力也应记录，但标为 `platform-specific`，避免把合理差异误判为缺陷。
+该矩阵适用于 macOS、Windows 与 Linux 的用户可观察功能，不替代共享契约、测试 fixture、平台构建或发布清单。平台专属能力也应记录，但标为 `platform-specific`，避免把合理差异误判为缺陷。

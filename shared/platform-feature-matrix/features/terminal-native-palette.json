@@ -2,14 +2,16 @@
   "id": "terminal-native-palette",
   "area": "工作台",
   "group": "终端",
-  "capability": "macOS 终端 ANSI 配色逐项按与 Lithe 编辑器背景的 WCAG 对比度门控（至少 4.5）；通过门控时优先使用 Terminal.app 描述文件颜色，未通过时逐项回退到 Lithe ANSI 配色",
+  "capability": "macOS 终端优先采用系统终端描述文件中对比度合格的颜色",
+  "owner": "Terminal",
+  "verification": "在 macOS 系统终端默认描述文件设置可区分的颜色，重新启动 Lithe 后输出标准颜色样例；检查合格颜色被采用，低对比度颜色回退，切换明暗主题后仍可辨读。",
+  "notes": "只读取 macOS 系统终端默认描述文件；Windows 和 Linux 使用宿主内置颜色表。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/nativeterm/nativeterm.go",
       "desktop/internal/nativeterm/nativeterm_darwin.go",
+      "desktop/internal/nativeterm/nativeterm.go",
       "desktop/internal/termview/palette.go",
       "desktop/internal/workbench/terminal.go"
     ]
@@ -18,11 +20,18 @@
     "implementationStatus": "platform-specific",
     "verificationStatus": "not-applicable",
     "evidence": [
-      "docs/viva-migration.md"
+      "desktop/internal/nativeterm/nativeterm_other.go",
+      "desktop/internal/termview/palette.go"
     ]
   },
-  "owner": "Terminal",
-  "verification": "核对 macOS Terminal.app 默认描述文件的普通文字及 16 个 ANSI 颜色：每个 ANSI 颜色分别根据其与 Lithe 编辑器背景的 WCAG 对比度（至少 4.5）决定是否导入；对比度不足或颜色缺失、无效时，仅该项回退到 Lithe 对应 ANSI 默认值，浅色编辑器背景使用高对比度浅色调色板。背景、字体、字号、光标和选区保持原设置，保留 shell 的粗体与显式真彩色语义，不写入 Terminal.app 或 shell 配置。",
+  "linux": {
+    "implementationStatus": "platform-specific",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/nativeterm/nativeterm_other.go",
+      "desktop/internal/termview/palette.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -40,6 +49,5 @@
         "windows/tauri/src/features/terminal"
       ]
     }
-  },
-  "notes": "Viva：nativeterm 读取 Terminal.app 默认描述文件的 16 色 ANSI；termview/palette.go 逐项按 WCAG 2 对比度（至少 4.5）与当前背景比较，通过的用系统终端颜色，不通过的回退 Lithe 自带配色。没有专门的自动化测试。"
+  }
 }

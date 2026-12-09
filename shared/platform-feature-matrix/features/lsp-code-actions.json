@@ -2,7 +2,10 @@
   "id": "lsp-code-actions",
   "area": "编辑器",
   "group": "语言服务",
-  "capability": "代码操作与快速修复",
+  "capability": "展示语言服务提供的代码操作和快速修复，并应用所选修改",
+  "owner": "Editor / Language Tooling",
+  "verification": "用合成语言服务返回快速修复、延迟解析和命令操作，选择后检查文本编辑、磁盘变更和命令执行顺序；编辑或关闭文档后迟到结果不得生效，失败应提示。",
+  "notes": "可用操作取决于语言服务声明；宿主负责选择界面、编辑保护和生命周期。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -21,7 +24,13 @@
       "desktop/internal/core/plugin_semantics.go"
     ]
   },
-  "owner": "Editor / Language Tooling",
-  "verification": "以合成语言服务器验证 Alt/Option+Enter、编辑器菜单、诊断快速修复、动作列表、撤销、编辑同步后的命令提交，以及工作区编辑的文件边界、文档版本、磁盘回滚和外部编辑保护。",
-  "notes": "Viva 在 macOS 和 Windows 共享实现。原生平台验证待补。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/pluginsemantics_codeactions.go",
+      "desktop/internal/workbench/lsp_actions_test.go",
+      "desktop/internal/core/plugin_semantics.go"
+    ]
+  }
 }
