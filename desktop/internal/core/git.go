@@ -112,3 +112,26 @@ func (c *Client) ResolveGitFileContext(ctx context.Context, root, path string) (
 	err := c.Execute(ctx, "git.resolveFileContext", request, &file)
 	return file, err
 }
+
+// GitFileHistoryPath returns the spelling Git tracks for path in the repository at root, so
+// history finds a file whose case changed in the worktree only. root must be the repository
+// root that owns path; without a tracked identity Core keeps the worktree spelling. An empty
+// result means Core found no repository. Call off the window thread.
+func (c *Client) GitFileHistoryPath(ctx context.Context, root, path string) (string, error) {
+	request := struct {
+		Root       string `json:"root"`
+		Path       string `json:"path"`
+		ForHistory bool   `json:"forHistory"`
+	}{Root: root, Path: path, ForHistory: true}
+	var file *struct {
+		Path        string `json:"path"`
+		HistoryPath string `json:"historyPath"`
+	}
+	if err := c.Execute(ctx, "git.resolveFileContext", request, &file); err != nil || file == nil {
+		return "", err
+	}
+	if file.HistoryPath != "" {
+		return file.HistoryPath, nil
+	}
+	return file.Path, nil
+}

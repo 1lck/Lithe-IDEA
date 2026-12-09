@@ -463,6 +463,7 @@ func (a *App) showCommitInGitLog(p *project, hash string) {
 func (a *App) clearLogFilters(p *project) {
 	l, v := &p.log, &a.logView
 	l.text, l.user, l.path, l.date = "", "", "", logAnyTime
+	l.fileHistoryRoot = ""
 	v.search.SetText("")
 	v.pathField.SetText("")
 	if !l.loading {

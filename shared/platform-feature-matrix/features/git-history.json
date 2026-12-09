@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "浏览提交历史、分支图谱和改动文件，并筛选和操作历史提交",
   "owner": "Git",
-  "verification": "打开版本控制日志，按分支、作者、日期和路径筛选，滚动加载、选择提交并打开文件差异；检查图谱悬停定位与历史操作确认。调整日志上限，达到上限时应提示而非报错。",
-  "notes": "历史读取有可配置上限，达到上限后需要调整设置才能查看更早提交；历史改写受预检和复核约束。",
+  "verification": "打开版本控制日志，按分支、作者、日期和路径筛选，滚动加载、选择提交并打开文件差异；检查图谱悬停定位与历史操作确认。调整日志上限，达到上限时应提示而非报错。 Viva #2766：在两个仓库分别提交 config.go 与 config.go.bak，在其中一个仓库再提交 other/config.go 和第二次修改。从项目树与编辑器的文件菜单打开历史，检查所属仓库及两个同路径提交。手动应用预填值，再输入大写片段，检查前缀和同名目录也能命中。分别在两种 diff.relative 设置的子目录和多仓混排中点击提交详情时钟，验证当前仓库范围和按显示路径做子串查询。清除、同库刷新、切换分支与仓库，并从空的筛选页继续加载。在支持该文件名的系统上测试引号、反斜杠、同显示值和不同字节拼写。",
+  "notes": "历史读取有可配置上限，达到上限后需要调整设置才能查看更早提交；历史改写受预检和复核约束。 Viva 项目树与编辑器的文件菜单使用固定 Core 返回的字面仓库相对路径，按 Git 的大小写和原始字符比较。提交详情时钟和手动 Paths 在当前日志范围内对 Git 显示路径做忽略大小写的子串匹配。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -17,7 +17,10 @@
       "desktop/internal/workbench/git_history.go",
       "desktop/internal/workbench/git_history_view.go",
       "desktop/internal/workbench/gitlog_limits.go",
-      "desktop/internal/workbench/git_history_test.go"
+      "desktop/internal/workbench/git_history_test.go",
+      "desktop/internal/workbench/gitlog_files_test.go",
+      "desktop/internal/core/gitlog_test.go",
+      "desktop/internal/workbench/ellipsis_visual_test.go"
     ]
   },
   "windows": {
@@ -31,7 +34,10 @@
       "desktop/internal/workbench/git_history.go",
       "desktop/internal/workbench/git_history_view.go",
       "desktop/internal/workbench/gitlog_limits.go",
-      "desktop/internal/workbench/git_history_test.go"
+      "desktop/internal/workbench/git_history_test.go",
+      "desktop/internal/workbench/gitlog_files_test.go",
+      "desktop/internal/core/gitlog_test.go",
+      "desktop/internal/workbench/ellipsis_visual_test.go"
     ]
   },
   "linux": {
@@ -45,7 +51,10 @@
       "desktop/internal/workbench/git_history.go",
       "desktop/internal/workbench/git_history_view.go",
       "desktop/internal/workbench/gitlog_limits.go",
-      "desktop/internal/workbench/git_history_test.go"
+      "desktop/internal/workbench/git_history_test.go",
+      "desktop/internal/workbench/gitlog_files_test.go",
+      "desktop/internal/core/gitlog_test.go",
+      "desktop/internal/workbench/ellipsis_visual_test.go"
     ]
   },
   "legacy": {

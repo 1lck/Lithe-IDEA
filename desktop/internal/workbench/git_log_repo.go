@@ -59,6 +59,12 @@ func (p *project) logRepositoryRoot() string {
 	return p.git.repositoryRoot(p.root)
 }
 
+// logFileHistoryInScope checks whether Paths still refers to the repository being walked.
+func (p *project) logFileHistoryInScope() bool {
+	return p.log.fileHistoryRoot == "" || !p.walksSeveral() && p.logHasRepository() &&
+		p.log.fileHistoryRoot == p.logRepositoryRoot()
+}
+
 // logBranchRepo is what the branch dialogs act on when the log opened them: the nested repository's
 // root, or empty for the project's own repository, which the branch popup uses too.
 func (p *project) logBranchRepo() string {
@@ -124,7 +130,7 @@ func (a *App) refreshSelectedLogRepo(p *project, changed bool) {
 	// The reference pane lists the other repositories' references, so they are read again once the
 	// repositories are.
 	if p.log.started {
-		if changed || reload {
+		if changed || reload || !p.logFileHistoryInScope() {
 			a.loadLog(p)
 		} else {
 			a.loadNestedReferences(p)

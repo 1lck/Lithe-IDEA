@@ -221,10 +221,10 @@ func (a *App) drawLogPathFilter(c ui.C, p *project) {
 	apply := func(value string) {
 		l.popover = logPopoverNone
 		value = strings.TrimSpace(value)
-		if l.path == value {
+		if l.path == value && l.fileHistoryRoot == "" {
 			return
 		}
-		l.path = value
+		l.path, l.fileHistoryRoot = value, ""
 		if !l.loading {
 			a.reproject(p, 0)
 		}

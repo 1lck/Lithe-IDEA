@@ -268,14 +268,14 @@ func (a *App) compareLogFile(p *project, file string) {
 	a.openCommitDiff(p, root, hash, l.files[i])
 }
 
-// showLogFileHistory narrows the log to the commits that changed file.
+// showLogFileHistory applies the selected display path within the current log scope.
 func (a *App) showLogFileHistory(p *project, file string) {
 	l, v := &p.log, &a.logView
 	if file == "" {
 		return
 	}
 	a.performed("git.log.fileHistory", surfaceButton)
-	l.path = file
+	l.path, l.fileHistoryRoot = file, ""
 	v.pathField.SetText(file)
 	if !l.loading {
 		a.reproject(p, 0)
