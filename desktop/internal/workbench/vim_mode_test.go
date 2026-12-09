@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -27,17 +26,6 @@ func openVimDoc(t *testing.T, h *harness, p *project, root, name string) *docume
 	}
 	h.frames()
 	return doc
-}
-
-func waitSettingsSaved(t *testing.T, a *App) {
-	t.Helper()
-	if idle := a.settingsPublication.settingsSaveIdle(); idle != nil {
-		select {
-		case <-idle:
-		case <-time.After(5 * time.Second):
-			t.Fatal("timed out waiting for settings save")
-		}
-	}
 }
 
 func TestVimModeToggleStatusBarAndPersistence(t *testing.T) {
@@ -71,7 +59,7 @@ func TestVimModeToggleStatusBarAndPersistence(t *testing.T) {
 		t.Fatal("editor.vimMode command not runnable")
 	}
 	first.settle()
-	// First paint applies VimMode to d.view during Draw; a follow-up invalidated paint updates statusBar.
+	// Refs #2855: App.setVimMode saves settings without syncing open editors or invalidating statusBar before Draw; pump a follow-up frame so statusBar reads the updated VimStatus.
 	first.app.invalidator.Invalidate()
 	if err := first.driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -139,7 +127,9 @@ func TestVimModeToggleStatusBarAndPersistence(t *testing.T) {
 	}
 	first.settle()
 	first.frames()
-	waitSettingsSaved(t, first.app)
+	if idle := first.app.settingsPublication.settingsSaveIdle(); idle != nil {
+		awaitSettingsSave(t, idle, "VimMode settings save")
+	}
 
 	var saved settings
 	if found, err := first.store.Load(settingsFile, &saved); err != nil || !found || !saved.VimMode {

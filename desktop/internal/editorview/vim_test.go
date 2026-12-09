@@ -227,12 +227,14 @@ func TestVimMotionsCountsAndScreenNavigation(t *testing.T) {
 		if line, col := v.Caret(); line != 0 || col != 5 {
 			t.Fatalf("after w = %d:%d, want 0:5 ('.')", line, col)
 		}
-		v.typeText("2b")
 		v.typeText("W")
 		if line, col := v.Caret(); line != 0 || col != 11 {
 			t.Fatalf("after W = %d:%d, want 0:11 ('gamma')", line, col)
 		}
-		v.typeText("ge")
+		v.typeText("2b")
+		if line, col := v.Caret(); line != 0 || col != 5 {
+			t.Fatalf("after 2b = %d:%d, want 0:5 ('.')", line, col)
+		}
 		v.typeText("0e")
 		if line, col := v.Caret(); line != 0 || col != 4 {
 			t.Fatalf("after 0e = %d:%d, want 0:4", line, col)
@@ -412,12 +414,8 @@ func TestVimOperatorsTextObjectsUndoAndDotRepeat(t *testing.T) {
 		if !strings.Contains(v.contents(), "\n  NEW\n") {
 			t.Fatalf("after cc = %q", v.contents())
 		}
-		v.typeText("02~")
-		if !strings.Contains(v.contents(), "\n  nEw\n") && !strings.Contains(v.contents(), "\n  neW\n") {
-			// Caret after ccNEW<Esc> is at 'W' (col 4), so 02~ starts at col 0 (2 spaces).
-			// Move to first non-blank to toggle "NE".
-			v.typeText("^2~")
-		}
+		// Caret after ccNEW<Esc> is at 'W' (col 4); ^2~ jumps to 'N' and toggles "NE".
+		v.typeText("^2~")
 		if !strings.Contains(v.contents(), "\n  neW\n") {
 			t.Fatalf("after ^2~ = %q", v.contents())
 		}
@@ -543,6 +541,17 @@ func TestVimVisualAndVisualBlock(t *testing.T) {
 		if got := v.contents(); got != "    beta\ngamma" {
 			t.Fatalf("after vD = %q", got)
 		}
+
+		// Visual 'o' swaps anchor and caret so extending left expands the prior anchor end.
+		vo := newVimTestView(t, "abcde")
+		vo.typeText("lvlo")
+		if line, col := vo.Caret(); line != 0 || col != 1 {
+			t.Fatalf("after lvlo caret = %d:%d, want 0:1", line, col)
+		}
+		vo.typeText("hd")
+		if got := vo.contents(); got != "de" {
+			t.Fatalf("after lvlohd = %q, want %q", got, "de")
+		}
 	})
 
 	t.Run("visual block y p r d dollar I setup and exit", func(t *testing.T) {
@@ -591,16 +600,35 @@ func TestVimVisualAndVisualBlock(t *testing.T) {
 			t.Fatalf("after Escape from block I: extra=%v status=%q", v.HasExtraCarets(), v.VimStatus())
 		}
 
-		// Escape from Visual Block clears extra carets without modifying text.
-		v.typeText("gg")
-		_, _ = vimCtrl(v, "v")
-		v.typeText("joO")
-		if !v.HasExtraCarets() {
+		// Visual Block 'O' swaps horizontal corners (seen on Escape landing col), 'o' swaps rows (k extends up), and Escape clears extra carets.
+		vSwap := newVimTestView(t, "1234\n1234\n1234")
+		paintVimViewRows(vSwap, 5)
+		_, _ = vimCtrl(vSwap, "v")
+		vSwap.typeText("j")
+		if !vSwap.HasExtraCarets() {
 			t.Fatal("Visual Block did not create extra carets")
 		}
-		v.press(gfx.KeyEscape, 0)
-		if v.HasExtraCarets() || v.VimStatus() != "NORMAL" {
-			t.Fatalf("after Escape from block: extra=%v status=%q", v.HasExtraCarets(), v.VimStatus())
+		vSwap.press(gfx.KeyEscape, 0)
+		if vSwap.HasExtraCarets() || vSwap.VimStatus() != "NORMAL" {
+			t.Fatalf("after Escape from block: extra=%v status=%q", vSwap.HasExtraCarets(), vSwap.VimStatus())
+		}
+		if line, col := vSwap.Caret(); line != 1 || col != 1 {
+			t.Fatalf("after block j Escape caret = %d:%d, want 1:1", line, col)
+		}
+
+		vSwap.typeText("gg")
+		_, _ = vimCtrl(vSwap, "v")
+		vSwap.typeText("jO")
+		vSwap.press(gfx.KeyEscape, 0)
+		if line, col := vSwap.Caret(); line != 1 || col != 0 {
+			t.Fatalf("after block jO Escape caret = %d:%d, want 1:0", line, col)
+		}
+
+		vSwap.typeText("ggj")
+		_, _ = vimCtrl(vSwap, "v")
+		vSwap.typeText("jokrZ")
+		if got := vSwap.contents(); got != "Z234\nZ234\nZ234" {
+			t.Fatalf("after block o corner swap + krZ = %q, want %q", got, "Z234\nZ234\nZ234")
 		}
 	})
 }
@@ -622,8 +650,8 @@ func TestVimRegistersPasteAndMarks(t *testing.T) {
 			t.Fatalf("after \"1p = %q", got)
 		}
 		v.typeText(`"-p`)
-		if got := v.contents(); got != "one\none\ntwo\nt\nhree" && !strings.Contains(got, "t") {
-			t.Fatalf("after \"-p = %q", got)
+		if got := v.contents(); got != "one\none\nttwo\nhree" {
+			t.Fatalf("after \"-p = %q, want %q", got, "one\none\nttwo\nhree")
 		}
 
 		// Named register "a writes and "A appends.
