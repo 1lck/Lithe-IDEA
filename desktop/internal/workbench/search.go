@@ -127,7 +127,7 @@ func (a *App) cancelProjectSearch(p *project) {
 		p.search.cancel()
 	}
 	p.search.watchAttached = false
-	if !p.everywhere.watchAttached && !p.tree.recursiveWatch && p.search.watch != nil {
+	if !p.everywhere.watchAttached && !p.tree.recursiveWatch && !p.build.watchAttached && p.search.watch != nil {
 		p.search.watch.close()
 		p.search.watch = nil
 		p.search.watchReady, p.search.watchAvailable = false, false
@@ -193,6 +193,8 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			operation := "workspace_search_incremental_update"
 			if !s.watchAttached && !p.everywhere.watchAttached && p.tree.recursiveWatch {
 				operation = "project_tree_watch"
+			} else if !s.watchAttached && !p.everywhere.watchAttached && p.build.watchAttached {
+				operation = "build_marker_watch"
 			}
 			a.backgroundFailed(operation, errWatchEventsLost)
 			// The root may have been replaced, so install a fresh watch before
@@ -216,6 +218,9 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 	}
 	if p.tree.recursiveWatch {
 		a.applyTreeRecursiveWatch(p, ready, watch != nil, err, events)
+	}
+	if p.build.watchAttached {
+		a.applyBuildMarkerWatch(p, ready, watch != nil, err, events)
 	}
 	if changed {
 		a.projectSearchOutdated(p)

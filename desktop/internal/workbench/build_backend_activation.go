@@ -1,0 +1,1622 @@
+package workbench
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/app"
+)
+
+const (
+	buildMarkerWatchPathCap   = 256
+	buildMarkerProbeMaxDepth  = 6
+	buildMarkerProbeMaxEntry  = 512
+	buildMarkerProbeMaxQueued = 256
+	buildMarkerHashMaxBytes   = 2 << 20
+)
+
+// buildBackendActivationTimeout bounds on-demand build backend activation. Tests shorten it.
+var buildBackendActivationTimeout = pluginServerStartTimeout
+
+type buildFileStamp struct {
+	modTime time.Time
+	size    int64
+	hash    [sha256.Size]byte
+	hashed  bool
+}
+
+func (s buildFileStamp) equal(other buildFileStamp) bool {
+	if !s.modTime.Equal(other.modTime) || s.size != other.size || s.hashed != other.hashed {
+		return false
+	}
+	if s.hashed {
+		return s.hash == other.hash
+	}
+	return true
+}
+
+type buildMarkerReloadKey struct {
+	instanceID string
+	rel        string
+}
+
+type buildDetectionSnapshot struct {
+	instances          []buildInstance
+	systems            []core.BuildSystemSummary
+	linkedRoots        map[string][]string
+	localLinkedRoots   map[string][]string
+	teamLinkedRoots    map[string][]string
+	canonicalRoot      string
+	pluginIgnoredPaths []core.BuildPluginIgnoredPaths
+	backendTargets     []pluginservice.BuildBackendTarget
+	diagErr            error
+}
+
+type buildMarkerProbeItem struct {
+	rel             string
+	trackedRoot     bool
+	shallowOnly     bool
+	expectedMarkers []string
+	excludedMarkers []string
+}
+
+type buildMarkerProbeResult struct {
+	reloadAll    bool
+	foundMarkers []string
+}
+
+type buildInstanceIdentity struct {
+	id            string
+	pluginID      string
+	version       string
+	buildSystemID string
+	modelLoadSeq  uint64
+	strict        bool
+}
+
+func buildInstanceIdentityOf(inst buildInstance) buildInstanceIdentity {
+	return buildInstanceIdentity{
+		id:            inst.ID,
+		pluginID:      inst.PluginID,
+		version:       inst.Version,
+		buildSystemID: inst.BuildSystemID,
+		modelLoadSeq:  inst.modelLoadSeq,
+		strict:        true,
+	}
+}
+
+func (id buildInstanceIdentity) matches(inst buildInstance) bool {
+	if inst.ID != id.id {
+		return false
+	}
+	if !id.strict {
+		return true
+	}
+	return inst.PluginID == id.pluginID &&
+		inst.Version == id.version &&
+		inst.BuildSystemID == id.buildSystemID &&
+		inst.modelLoadSeq == id.modelLoadSeq
+}
+
+func (id buildInstanceIdentity) matchesOwner(inst buildInstance) bool {
+	return inst.ID == id.id &&
+		inst.PluginID == id.pluginID &&
+		inst.Version == id.version &&
+		inst.BuildSystemID == id.buildSystemID
+}
+
+func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, language, workspaceRoot, canonicalRoot string, docs buildOptionDocuments) (buildDetectionSnapshot, error) {
+	snapshot := buildDetectionSnapshot{canonicalRoot: canonicalRoot}
+	entries, err := a.plugins.Manager.Installed()
+	if err != nil {
+		return snapshot, err
+	}
+	var diagErrs []error
+	if snapshot.canonicalRoot == "" {
+		resolved, rerr := filepath.EvalSymlinks(workspaceRoot)
+		if rerr == nil {
+			snapshot.canonicalRoot = resolved
+		} else if !errors.Is(rerr, fs.ErrNotExist) {
+			diagErrs = append(diagErrs, rerr)
+		}
+		// log-exempt: 预期的缺失：工作区路径不存在时无法规范化，由后续构建检测错误上报。
+	}
+	plugins, pluginErr := a.plugins.BuildPlugins(ctx, entries)
+	// The manifests carry their option text in the interface language from here on.
+	manifests := a.localizeBuildManifests(ctx, kernel, language, plugins)
+	byPlugin := make(map[string]pluginservice.BuildPlugin, len(plugins))
+	for index, plugin := range plugins {
+		plugin.Manifest = manifests[index]
+		byPlugin[plugin.PluginID] = plugin
+	}
+	detection, linkedRoots, localLinkedRoots, teamLinkedRoots, detectErr := detectBuildSystemsWithStoredOptions(ctx, kernel, workspaceRoot, manifests, docs)
+	instances := make([]buildInstance, 0, len(detection.Instances))
+	for _, detected := range detection.Instances {
+		plugin, ok := byPlugin[detected.PluginID]
+		if !ok {
+			continue
+		}
+		system, ok := plugin.Systems[detected.BuildSystemID]
+		if !ok {
+			continue
+		}
+		instance := buildInstance{
+			BuildInstance:    detected,
+			PluginID:         plugin.PluginID,
+			Version:          plugin.Version,
+			Manifest:         plugin.Manifest,
+			PackageDirectory: plugin.Directory,
+			System:           system,
+			// Core projects workspace tasks from an empty model without starting a tool.
+			modelLoaded: detected.ModelSource == "",
+		}
+		if len(detected.Model) != 0 && string(detected.Model) != "null" {
+			if err := json.Unmarshal(detected.Model, &instance.Model); err == nil {
+				instance.modelLoaded = true
+				roots, rootsErr := existingModuleRoots(workspaceRoot, instance.Model.Projects)
+				instance.presentModuleRoots = roots
+				if rootsErr != nil {
+					diagErrs = append(diagErrs, rootsErr)
+				}
+			} else {
+				instance.modelError = err.Error()
+				diagErrs = append(diagErrs, err)
+			}
+		}
+		instances = append(instances, instance)
+	}
+	snapshot.instances = instances
+	snapshot.systems = detection.Systems
+	snapshot.linkedRoots = linkedRoots
+	snapshot.localLinkedRoots = localLinkedRoots
+	snapshot.teamLinkedRoots = teamLinkedRoots
+	snapshot.pluginIgnoredPaths = detection.PluginIgnoredPaths
+	snapshot.backendTargets = resolveBuildBackendTargets(plugins, detection.BackendActivations)
+	snapshot.diagErr = errors.Join(diagErrs...)
+	return snapshot, errors.Join(pluginErr, detectErr)
+}
+
+func (a *App) applyStaticModelErrors(instances []buildInstance) {
+	for i := range instances {
+		inst := &instances[i]
+		if inst.ModelSource == "static" && !inst.modelLoaded && inst.ModelError != nil && inst.modelError == "" {
+			inst.modelError = a.launchFailureText(inst.ModelError)
+		}
+	}
+}
+
+func resolveBuildBackendTargets(plugins []pluginservice.BuildPlugin, activations []core.BuildBackendActivation) []pluginservice.BuildBackendTarget {
+	if len(activations) == 0 {
+		return nil
+	}
+	targets := make([]pluginservice.BuildBackendTarget, 0, len(activations))
+	for _, activation := range activations {
+		if activation.PluginID == "" || activation.Index < 0 || activation.Index >= len(plugins) {
+			continue
+		}
+		plugin := plugins[activation.Index]
+		if plugin.PluginID != activation.PluginID || plugin.Version == "" {
+			continue
+		}
+		targets = append(targets, pluginservice.BuildBackendTarget{
+			PluginID: activation.PluginID,
+			Version:  plugin.Version,
+		})
+	}
+	return targets
+}
+
+// activatePluginBuildBackends starts the backends Core build detection projected
+// for a trusted local workspace, off the window thread, bound to the current
+// attempt sequence, detection generation, trust revision, and detected versions.
+func (a *App) activatePluginBuildBackends(p *project) {
+	if p == nil || p.remote != nil || p.standalone || p.safeMode() || a.plugins == nil || len(p.build.backendTargets) == 0 {
+		a.cancelBuildBackendActivation(p)
+		return
+	}
+	a.cancelBuildBackendActivation(p)
+	p.build.backendActivationSeq++
+	seq := p.build.backendActivationSeq
+	workspace := p.pluginContext
+	generation := p.build.generation
+	trustRevision := p.trust.revision
+	targets := slices.Clone(p.build.backendTargets)
+	p.build.backendActivationCancel = a.background(p, buildBackendActivationTimeout, func(bgCtx context.Context) func(*App) {
+		err := a.plugins.ActivateBuildBackends(bgCtx, workspace, targets)
+		return func(a *App) {
+			if a.project != p || p.build.generation != generation || p.build.backendActivationSeq != seq {
+				// log-exempt: 用户取消：旧批次激活已被新批次、信任变更或检测换代取代。
+				return
+			}
+			p.build.backendActivationCancel = nil
+			if p.trust.revision != trustRevision || p.safeMode() {
+				// log-exempt: 用户取消：工作区信任已撤销，放弃过期激活结果。
+				return
+			}
+			remaining := filterBuildBackendActivationError(err)
+			if remaining == nil {
+				// log-exempt: 用户取消：工作区关闭、取消或目标版本已被取代，不作为后台故障上报。
+				return
+			}
+			a.backgroundFailed("plugin_backend_start", remaining)
+		}
+	})
+}
+
+func (a *App) cancelBuildBackendActivation(p *project) {
+	if p == nil {
+		return
+	}
+	p.build.backendActivationSeq++
+	if p.build.backendActivationCancel != nil {
+		p.build.backendActivationCancel()
+		p.build.backendActivationCancel = nil
+	}
+}
+
+// filterBuildBackendActivationError removes benign lifecycle outcomes
+// (cancellation, expired workspace context, superseded target version/session)
+// from single or joined errors while retaining actionable failures such as
+// timeouts, initialize crashes, and manifest/I/O errors.
+func filterBuildBackendActivationError(err error) error {
+	return filterErrorTree(err, func(leaf error) bool {
+		if errors.Is(leaf, context.DeadlineExceeded) {
+			return false
+		}
+		return leaf == context.Canceled ||
+			leaf == pluginservice.ErrContextExpired ||
+			leaf == pluginservice.ErrBackendSuperseded ||
+			errors.Is(leaf, context.Canceled) ||
+			errors.Is(leaf, pluginservice.ErrContextExpired) ||
+			errors.Is(leaf, pluginservice.ErrBackendSuperseded)
+	})
+}
+
+// filterBuildMarkerRefreshError strips pure context.Canceled leaves while
+// retaining timeouts and all other detection or I/O failures.
+func filterBuildMarkerRefreshError(err error) error {
+	return filterErrorTree(err, func(leaf error) bool {
+		if errors.Is(leaf, context.DeadlineExceeded) {
+			return false
+		}
+		return leaf == context.Canceled || errors.Is(leaf, context.Canceled)
+	})
+}
+
+func filterErrorTree(err error, isBenignLeaf func(error) bool) error {
+	if err == nil {
+		return nil
+	}
+	if err == context.Canceled || err == pluginservice.ErrContextExpired || err == pluginservice.ErrBackendSuperseded {
+		if isBenignLeaf(err) {
+			return nil
+		}
+		return err
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		var kept []error
+		for _, part := range wrapped.Unwrap() {
+			if filtered := filterErrorTree(part, isBenignLeaf); filtered != nil {
+				kept = append(kept, filtered)
+			}
+		}
+		return errors.Join(kept...)
+	case interface{ Unwrap() error }:
+		inner := wrapped.Unwrap()
+		if inner == nil {
+			if isBenignLeaf(err) {
+				return nil
+			}
+			return err
+		}
+		filtered := filterErrorTree(inner, isBenignLeaf)
+		if filtered == nil {
+			return nil
+		}
+		if filtered == inner {
+			return err
+		}
+		return filtered
+	default:
+		if isBenignLeaf(err) {
+			return nil
+		}
+		return err
+	}
+}
+
+// syncBuildMarkerWatch keeps the project's shared native filesystem watch
+// attached whenever enabled build plugins declare marker file names, so creating
+// or renaming a build marker (such as pom.xml) in an empty folder triggers
+// lightweight re-detection and on-demand backend activation without requiring
+// the Build or Search panels to be open.
+func (a *App) syncBuildMarkerWatch(p *project) {
+	if p == nil || p.remote != nil || p.standalone || len(p.build.markerNames) == 0 {
+		a.detachBuildMarkerWatch(p)
+		return
+	}
+	p.build.watchAttached = true
+	soleWatchConsumer := !p.search.watchAttached && !p.everywhere.watchAttached && !p.tree.recursiveWatch
+	if soleWatchConsumer && p.search.watch != nil && p.search.watchReady && !p.search.watchAvailable {
+		p.search.watch.close()
+		p.search.watch = nil
+		p.search.watchReady, p.search.watchAvailable = false, false
+	}
+	if p.search.watch == nil {
+		p.build.watchReady = false
+		a.startProjectSearchWatch(p)
+	} else {
+		p.build.watchReady = p.search.watchReady && p.search.watchAvailable
+	}
+}
+
+func (a *App) detachBuildMarkerWatch(p *project) {
+	if p == nil {
+		return
+	}
+	a.cancelBuildMarkerRefresh(p, false)
+	p.build.watchAttached = false
+	p.build.watchReady = false
+	p.build.watchResyncPending = false
+	p.build.watchErrorReported = false
+	if !p.search.watchAttached && !p.everywhere.watchAttached && !p.tree.recursiveWatch && p.search.watch != nil {
+		p.search.watch.close()
+		p.search.watch = nil
+		p.search.watchReady, p.search.watchAvailable = false, false
+	}
+}
+
+func (a *App) cancelBuildMarkerRefresh(p *project, keepPending bool) {
+	if p == nil {
+		return
+	}
+	p.build.markerRefreshSeq++
+	if p.build.markerRefreshCancel != nil {
+		p.build.markerRefreshCancel()
+		p.build.markerRefreshCancel = nil
+	}
+	p.build.markerRefreshing = false
+	p.build.markerProbeSeq++
+	if p.build.markerProbeCancel != nil {
+		p.build.markerProbeCancel()
+		p.build.markerProbeCancel = nil
+	}
+	wasProbing := p.build.markerProbeRunning
+	activeProbe := p.build.markerProbeActive
+	p.build.markerProbeRunning = false
+	p.build.markerProbeActive = nil
+	if !keepPending {
+		p.build.markerRefreshPending = false
+		p.build.markerRefreshPaths = nil
+		p.build.markerRefreshReloadAll = false
+		p.build.watchResyncPending = false
+		p.build.markerProbePending = nil
+		p.build.savedMarkerStamps = nil
+		p.build.watchMarkerStamps = nil
+		return
+	}
+	if wasProbing && len(activeProbe) > 0 {
+		for _, item := range activeProbe {
+			p.build.markerProbePending = appendUniqueBuildMarkerProbeItem(p.build.markerProbePending, item)
+			if len(p.build.markerProbePending) > buildMarkerProbeMaxQueued {
+				p.build.markerProbePending = nil
+				p.build.markerRefreshPending = true
+				p.build.markerRefreshReloadAll = true
+				break
+			}
+		}
+	}
+}
+
+func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error, changes app.DirectoryChanges) {
+	if p == nil || !p.build.watchAttached {
+		return
+	}
+	if ready && err != nil {
+		p.build.watchReady = false
+		if !p.search.watchAttached && !p.everywhere.watchAttached && !p.tree.recursiveWatch {
+			if !p.build.watchErrorReported {
+				p.build.watchErrorReported = true
+				a.backgroundFailed("build_marker_watch", err)
+			}
+			if p.search.watch != nil {
+				p.search.watch.close()
+				p.search.watch = nil
+				p.search.watchReady, p.search.watchAvailable = false, false
+			}
+		}
+		return
+	}
+	if changes.Resync {
+		p.build.watchReady = false
+		p.build.watchResyncPending = true
+		return
+	}
+	watchJustReady := false
+	if ready && available && !p.build.watchReady {
+		p.build.watchReady = true
+		p.build.watchErrorReported = false
+		if p.build.watchResyncPending {
+			p.build.watchResyncPending = false
+			// Events were explicitly lost across resync, so cached tool-backed
+			// models must refresh once the replacement watch is active.
+			p.build.markerRefreshReloadAll = true
+		}
+		// Close the window between the initial build detection and OS watch registration
+		// without forcing a redundant reload of already-loading models on normal open.
+		watchJustReady = true
+	}
+	if len(changes.Names) == 0 {
+		if watchJustReady {
+			a.refreshBuildMarkers(p)
+		}
+		return
+	}
+	directTrigger := watchJustReady
+	normalized := make([]string, 0, len(changes.Names))
+	for _, raw := range changes.Names {
+		if rel := normalizeWatchRelPath(raw); rel != "" {
+			normalized = append(normalized, rel)
+		}
+	}
+	parentWithChild := make(map[string]struct{}, len(normalized))
+	for _, rel := range normalized {
+		for dir := path.Dir(rel); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			if _, exists := parentWithChild[dir]; exists {
+				break
+			}
+			parentWithChild[dir] = struct{}{}
+		}
+	}
+	var probeCandidates []buildMarkerProbeItem
+	for _, rel := range normalized {
+		base := path.Base(rel)
+		if _, ok := p.build.markerNames[base]; ok {
+			recordBuildMarkerPath(p, rel)
+			directTrigger = true
+			continue
+		}
+		if base == ".gitignore" || rel == buildTeamOptionsFile {
+			p.build.markerRefreshReloadAll = true
+			directTrigger = true
+			continue
+		}
+		if rel == ".git" || strings.HasPrefix(rel, ".git/") {
+			continue
+		}
+		for _, item := range matchingInactiveLinkedRoots(rel, p.build.instances, p.build.linkedRoots) {
+			probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, item)
+		}
+		if tracked := matchingTrackedBuildRoots(rel, p.build.instances); len(tracked) > 0 {
+			for _, item := range tracked {
+				probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, item)
+			}
+			continue
+		}
+		if _, hasChild := parentWithChild[rel]; hasChild {
+			if !hasDotPathSegment(rel) {
+				excluded := enclosingOutermostMarkers(rel, p.build.instances, p.build.systems)
+				if len(excluded) < len(p.build.markerNames) {
+					probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, buildMarkerProbeItem{
+						rel:             rel,
+						shallowOnly:     true,
+						excludedMarkers: excluded,
+					})
+				}
+			}
+			continue
+		}
+		probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, buildMarkerProbeItem{rel: rel})
+	}
+	alreadyReloadAll := p.build.markerRefreshReloadAll
+	if directTrigger {
+		a.refreshBuildMarkers(p)
+	}
+	if len(probeCandidates) > 0 && !alreadyReloadAll && !p.build.markerRefreshReloadAll {
+		a.enqueueBuildMarkerDirProbe(p, probeCandidates)
+	}
+}
+
+func normalizeWatchRelPath(name string) string {
+	cleaned := path.Clean(strings.ReplaceAll(strings.TrimSpace(name), "\\", "/"))
+	cleaned = strings.TrimPrefix(cleaned, "./")
+	cleaned = strings.Trim(cleaned, "/")
+	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return ""
+	}
+	return cleaned
+}
+
+func recordBuildMarkerPath(p *project, rel string) {
+	if rel == "" {
+		return
+	}
+	if len(p.build.markerRefreshPaths) >= buildMarkerWatchPathCap {
+		p.build.markerRefreshReloadAll = true
+		return
+	}
+	if !slices.Contains(p.build.markerRefreshPaths, rel) {
+		p.build.markerRefreshPaths = append(p.build.markerRefreshPaths, rel)
+	}
+}
+
+func fingerprintBuildMarkerFile(full string) (buildFileStamp, bool, error) {
+	info, err := os.Stat(full)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// log-exempt: 预期的缺失：保存或变更去重检查时文件已被删除或尚未落盘，按未命中处理。
+			return buildFileStamp{}, false, nil
+		}
+		return buildFileStamp{}, false, err
+	}
+	if info.IsDir() {
+		return buildFileStamp{}, false, nil
+	}
+	stamp := buildFileStamp{
+		modTime: info.ModTime(),
+		size:    info.Size(),
+	}
+	if info.Size() <= buildMarkerHashMaxBytes {
+		data, rerr := os.ReadFile(full)
+		if rerr != nil {
+			if errors.Is(rerr, fs.ErrNotExist) {
+				// log-exempt: 预期的缺失：读取构建标记文件指纹前文件已被删除，按未命中处理。
+				return buildFileStamp{}, false, nil
+			}
+			return buildFileStamp{}, false, rerr
+		}
+		stamp.hash = sha256.Sum256(data)
+		stamp.hashed = true
+	}
+	return stamp, true, nil
+}
+
+func fingerprintBuildMarkerFiles(workspaceRoot string, relPaths []string) (map[string]buildFileStamp, error) {
+	if workspaceRoot == "" || len(relPaths) == 0 {
+		return nil, nil
+	}
+	stamps := make(map[string]buildFileStamp, len(relPaths))
+	var errs []error
+	for _, raw := range relPaths {
+		rel := normalizeWatchRelPath(raw)
+		if rel == "" {
+			continue
+		}
+		if _, dup := stamps[rel]; dup {
+			continue
+		}
+		stamp, ok, err := fingerprintBuildMarkerFile(filepath.Join(workspaceRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if ok {
+			stamps[rel] = stamp
+		}
+	}
+	return stamps, errors.Join(errs...)
+}
+
+func recordBuildMarkerStamp(target *map[buildMarkerReloadKey]buildFileStamp, key buildMarkerReloadKey, stamp buildFileStamp) {
+	if *target == nil {
+		*target = make(map[buildMarkerReloadKey]buildFileStamp)
+	}
+	if len(*target) >= buildMarkerWatchPathCap {
+		clear(*target)
+	}
+	(*target)[key] = stamp
+}
+
+func existingModuleRoots(workspaceRoot string, projects []core.BuildProject) ([]string, error) {
+	if workspaceRoot == "" || len(projects) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(projects))
+	var roots []string
+	var errs []error
+	for _, proj := range projects {
+		rel := normalizeWatchRelPath(proj.Path)
+		if rel == "" {
+			continue
+		}
+		if _, dup := seen[rel]; dup {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(workspaceRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// log-exempt: 预期的缺失：构建模型声明的虚拟模块目录当前不在磁盘上，不加入删除追踪。
+				continue
+			}
+			errs = append(errs, err)
+			continue
+		}
+		if !info.IsDir() {
+			continue
+		}
+		seen[rel] = struct{}{}
+		roots = append(roots, rel)
+	}
+	slices.Sort(roots)
+	return roots, errors.Join(errs...)
+}
+
+func hasDotPathSegment(rel string) bool {
+	for _, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") {
+			return true
+		}
+	}
+	return false
+}
+
+func enclosingOutermostMarkers(rel string, instances []buildInstance, systems []core.BuildSystemSummary) []string {
+	if len(instances) == 0 {
+		return nil
+	}
+	markersBySystem := buildMarkersBySystem(instances, systems)
+	seen := make(map[string]struct{})
+	var excluded []string
+	for _, inst := range instances {
+		if !inst.System.Outermost {
+			continue
+		}
+		cleanRoot := normalizeWatchRelPath(inst.Root)
+		if cleanRoot != "" && !strings.HasPrefix(rel, cleanRoot+"/") {
+			continue
+		}
+		for marker := range markersBySystem[inst.BuildSystemID] {
+			if _, ok := seen[marker]; !ok {
+				seen[marker] = struct{}{}
+				excluded = append(excluded, marker)
+			}
+		}
+	}
+	slices.Sort(excluded)
+	return excluded
+}
+
+func matchingInactiveLinkedRoots(rel string, instances []buildInstance, linkedRoots map[string][]string) []buildMarkerProbeItem {
+	if len(linkedRoots) == 0 {
+		return nil
+	}
+	activeBySystem := make(map[string]map[string]struct{}, len(instances))
+	for _, inst := range instances {
+		cleanRoot := normalizeWatchRelPath(inst.Root)
+		if cleanRoot == "" {
+			continue
+		}
+		set := activeBySystem[inst.BuildSystemID]
+		if set == nil {
+			set = make(map[string]struct{})
+			activeBySystem[inst.BuildSystemID] = set
+		}
+		set[cleanRoot] = struct{}{}
+	}
+	seen := make(map[string]struct{})
+	var items []buildMarkerProbeItem
+	for systemID, roots := range linkedRoots {
+		active := activeBySystem[systemID]
+		for _, root := range roots {
+			cleanRoot := normalizeWatchRelPath(root)
+			if cleanRoot == "" {
+				continue
+			}
+			if _, isActive := active[cleanRoot]; isActive {
+				continue
+			}
+			if cleanRoot != rel && !strings.HasPrefix(cleanRoot, rel+"/") {
+				continue
+			}
+			if _, dup := seen[cleanRoot]; dup {
+				continue
+			}
+			seen[cleanRoot] = struct{}{}
+			items = append(items, buildMarkerProbeItem{
+				rel:         cleanRoot,
+				shallowOnly: true,
+			})
+		}
+	}
+	slices.SortFunc(items, func(a, b buildMarkerProbeItem) int {
+		return strings.Compare(a.rel, b.rel)
+	})
+	return items
+}
+
+func matchingTrackedBuildRoots(rel string, instances []buildInstance) []buildMarkerProbeItem {
+	matchesRoot := func(root string) (string, bool) {
+		cleanRoot := normalizeWatchRelPath(root)
+		if cleanRoot == "" {
+			return "", false
+		}
+		if cleanRoot == rel || strings.HasPrefix(cleanRoot, rel+"/") {
+			return cleanRoot, true
+		}
+		return "", false
+	}
+	byRoot := make(map[string]int)
+	var items []buildMarkerProbeItem
+	addRoot := func(cleanRoot string, markers []string) {
+		idx, exists := byRoot[cleanRoot]
+		if !exists {
+			idx = len(items)
+			byRoot[cleanRoot] = idx
+			items = append(items, buildMarkerProbeItem{
+				rel:         cleanRoot,
+				trackedRoot: true,
+			})
+		}
+		for _, rawMarker := range markers {
+			markerRel := normalizeBuildMarkerPath(cleanRoot, rawMarker)
+			if markerRel != "" && !slices.Contains(items[idx].expectedMarkers, markerRel) {
+				items[idx].expectedMarkers = append(items[idx].expectedMarkers, markerRel)
+			}
+		}
+	}
+	for _, inst := range instances {
+		if cleanRoot, ok := matchesRoot(inst.Root); ok {
+			addRoot(cleanRoot, inst.Markers)
+		}
+		for _, modulePath := range inst.presentModuleRoots {
+			if cleanRoot, ok := matchesRoot(modulePath); ok {
+				addRoot(cleanRoot, nil)
+			}
+		}
+	}
+	slices.SortFunc(items, func(a, b buildMarkerProbeItem) int {
+		return strings.Compare(a.rel, b.rel)
+	})
+	return items
+}
+
+func normalizeBuildMarkerPath(cleanRoot, rawMarker string) string {
+	cleanMarker := normalizeWatchRelPath(rawMarker)
+	if cleanMarker == "" {
+		return ""
+	}
+	if cleanRoot == "" || cleanMarker == cleanRoot || strings.HasPrefix(cleanMarker, cleanRoot+"/") {
+		return cleanMarker
+	}
+	return path.Join(cleanRoot, cleanMarker)
+}
+
+func sameBuildMarkerProbeItem(left, right buildMarkerProbeItem) bool {
+	return left.rel == right.rel &&
+		left.trackedRoot == right.trackedRoot &&
+		left.shallowOnly == right.shallowOnly &&
+		slices.Equal(left.expectedMarkers, right.expectedMarkers) &&
+		slices.Equal(left.excludedMarkers, right.excludedMarkers)
+}
+
+func intersectSortedStrings(left, right []string) []string {
+	if len(left) == 0 || len(right) == 0 {
+		return nil
+	}
+	var out []string
+	for _, item := range left {
+		if slices.Contains(right, item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func appendUniqueBuildMarkerProbeItem(items []buildMarkerProbeItem, item buildMarkerProbeItem) []buildMarkerProbeItem {
+	for i := range items {
+		if sameBuildMarkerProbeItem(items[i], item) {
+			return items
+		}
+		if items[i].rel != item.rel {
+			continue
+		}
+		if items[i].trackedRoot && item.trackedRoot {
+			for _, m := range item.expectedMarkers {
+				if !slices.Contains(items[i].expectedMarkers, m) {
+					items[i].expectedMarkers = append(items[i].expectedMarkers, m)
+				}
+			}
+			return items
+		}
+		if !items[i].trackedRoot && !item.trackedRoot {
+			if !items[i].shallowOnly {
+				// Existing full recursive probe subsumes a shallow probe on the same directory.
+				return items
+			}
+			if !item.shallowOnly {
+				items[i] = item
+				return items
+			}
+			// Two shallow probes on the same directory: keep only markers excluded by both.
+			items[i].excludedMarkers = intersectSortedStrings(items[i].excludedMarkers, item.excludedMarkers)
+			return items
+		}
+	}
+	return append(items, item)
+}
+
+// enqueueBuildMarkerDirProbe inspects non-marker changed paths off the window
+// thread so moved-in directories (including dotted names like module.v2) and
+// deleted tracked build roots trigger detection while ordinary regular file
+// edits and Windows parent-directory mtime notifications do not invoke a full
+// Core build traversal or model reload storm.
+func (a *App) enqueueBuildMarkerDirProbe(p *project, items []buildMarkerProbeItem) {
+	if p == nil || p.remote != nil || p.standalone || (!p.build.loaded && !p.build.loading) || len(p.build.markerNames) == 0 {
+		return
+	}
+	for _, item := range items {
+		p.build.markerProbePending = appendUniqueBuildMarkerProbeItem(p.build.markerProbePending, item)
+		if len(p.build.markerProbePending) > buildMarkerProbeMaxQueued {
+			p.build.markerProbePending = nil
+			p.build.markerRefreshReloadAll = true
+			a.refreshBuildMarkers(p)
+			return
+		}
+	}
+	a.runBuildMarkerDirProbe(p)
+}
+
+func (a *App) runBuildMarkerDirProbe(p *project) {
+	if p == nil || p.build.loading || p.build.markerProbeRunning || len(p.build.markerProbePending) == 0 || len(p.build.markerNames) == 0 {
+		return
+	}
+	p.build.markerProbeRunning = true
+	p.build.markerProbeSeq++
+	seq := p.build.markerProbeSeq
+	generation := p.build.generation
+	candidates := p.build.markerProbePending
+	p.build.markerProbePending = nil
+	p.build.markerProbeActive = candidates
+	workspaceRoot := p.root
+	markerNames := make(map[string]struct{}, len(p.build.markerNames))
+	for name := range p.build.markerNames {
+		markerNames[name] = struct{}{}
+	}
+	p.build.markerProbeCancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		result := probeDirectoriesForBuildMarkers(ctx, workspaceRoot, candidates, markerNames)
+		return func(a *App) {
+			if a.project != p || p.build.generation != generation || p.build.markerProbeSeq != seq {
+				return
+			}
+			p.build.markerProbeRunning = false
+			p.build.markerProbeCancel = nil
+			p.build.markerProbeActive = nil
+			if result.reloadAll || len(result.foundMarkers) > 0 {
+				if result.reloadAll {
+					p.build.markerProbePending = nil
+					p.build.markerRefreshReloadAll = true
+				} else {
+					for _, markerRel := range result.foundMarkers {
+						recordBuildMarkerPath(p, markerRel)
+					}
+				}
+				a.refreshBuildMarkers(p)
+				return
+			}
+			a.runBuildMarkerDirProbe(p)
+		}
+	})
+}
+
+func probeDirectoriesForBuildMarkers(ctx context.Context, workspaceRoot string, candidates []buildMarkerProbeItem, markerNames map[string]struct{}) buildMarkerProbeResult {
+	var result buildMarkerProbeResult
+	if len(markerNames) == 0 {
+		return result
+	}
+	for _, item := range candidates {
+		if ctx.Err() != nil {
+			return buildMarkerProbeResult{}
+		}
+		full := filepath.Join(workspaceRoot, filepath.FromSlash(item.rel))
+		if item.trackedRoot {
+			info, err := os.Stat(full)
+			if err != nil || !info.IsDir() {
+				// Tracked build root / module root disappeared, became a non-directory, or errored.
+				return buildMarkerProbeResult{reloadAll: true}
+			}
+			for _, markerRel := range item.expectedMarkers {
+				markerFull := filepath.Join(workspaceRoot, filepath.FromSlash(markerRel))
+				markerInfo, merr := os.Stat(markerFull)
+				if merr != nil || markerInfo.IsDir() {
+					// Expected marker of a tracked build instance disappeared or errored.
+					return buildMarkerProbeResult{reloadAll: true}
+				}
+			}
+			continue
+		}
+		info, err := os.Stat(full)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// log-exempt: 预期的缺失：探测前路径已被删除或移动，无需触发构建扫描。
+				continue
+			}
+			// Non-ENOENT filesystem errors conservatively escalate to Core build.detect
+			// so structured detection/logging handles traversal failures.
+			return buildMarkerProbeResult{reloadAll: true}
+		}
+		if !info.IsDir() {
+			continue
+		}
+		if item.shallowOnly {
+			for marker := range markerNames {
+				if ctx.Err() != nil {
+					return buildMarkerProbeResult{}
+				}
+				if slices.Contains(item.excludedMarkers, marker) {
+					continue
+				}
+				markerInfo, merr := os.Stat(filepath.Join(full, marker))
+				if merr != nil {
+					if errors.Is(merr, fs.ErrNotExist) {
+						// log-exempt: 预期的缺失：目录中不存在该构建标记文件。
+						continue
+					}
+					return buildMarkerProbeResult{reloadAll: true}
+				}
+				if !markerInfo.IsDir() {
+					markerRel := path.Join(item.rel, marker)
+					if !slices.Contains(result.foundMarkers, markerRel) {
+						result.foundMarkers = append(result.foundMarkers, markerRel)
+					}
+					break
+				}
+			}
+			continue
+		}
+		foundMarkers, reloadAll := dirMayContainBuildMarker(ctx, workspaceRoot, item.rel, markerNames)
+		if reloadAll {
+			return buildMarkerProbeResult{reloadAll: true}
+		}
+		for _, markerRel := range foundMarkers {
+			if !slices.Contains(result.foundMarkers, markerRel) {
+				result.foundMarkers = append(result.foundMarkers, markerRel)
+			}
+		}
+	}
+	return result
+}
+
+func dirMayContainBuildMarker(ctx context.Context, workspaceRoot, relDir string, markerNames map[string]struct{}) ([]string, bool) {
+	type item struct {
+		path  string
+		rel   string
+		depth int
+	}
+	queue := []item{{
+		path:  filepath.Join(workspaceRoot, filepath.FromSlash(relDir)),
+		rel:   relDir,
+		depth: 0,
+	}}
+	visited := 0
+	for len(queue) > 0 {
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		current := queue[0]
+		queue = queue[1:]
+		entries, err := os.ReadDir(current.path)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// log-exempt: 预期的缺失：探测目录在遍历期间被删除或移动，跳过该目录。
+				continue
+			}
+			return nil, true
+		}
+		for _, entry := range entries {
+			visited++
+			if visited > buildMarkerProbeMaxEntry {
+				return nil, true
+			}
+			name := entry.Name()
+			if name == ".gitignore" {
+				return nil, true
+			}
+			if _, ok := markerNames[name]; ok && !entry.IsDir() {
+				return []string{path.Join(current.rel, name)}, false
+			}
+			if entry.IsDir() {
+				if strings.HasPrefix(name, ".") || current.depth >= buildMarkerProbeMaxDepth {
+					continue
+				}
+				queue = append(queue, item{
+					path:  filepath.Join(current.path, name),
+					rel:   path.Join(current.rel, name),
+					depth: current.depth + 1,
+				})
+			}
+		}
+	}
+	return nil, false
+}
+
+// refreshBuildMarkers runs a lightweight build detection after a marker watch
+// event without discarding loaded build models or test results when the
+// detected instance set did not change.
+func (a *App) refreshBuildMarkers(p *project) {
+	if p == nil || p.remote != nil || p.standalone || (!p.build.loaded && !p.build.loading) || a.plugins == nil || a.plugins.Backend == nil {
+		return
+	}
+	if p.build.loading || p.build.markerRefreshing {
+		p.build.markerRefreshPending = true
+		return
+	}
+	p.build.markerRefreshing = true
+	p.build.markerRefreshSeq++
+	seq := p.build.markerRefreshSeq
+	generation := p.build.generation
+	changedPaths := p.build.markerRefreshPaths
+	reloadAll := p.build.markerRefreshReloadAll
+	p.build.markerRefreshPaths = nil
+	p.build.markerRefreshReloadAll = false
+	kernel := a.kernel
+	docs, docsErr := a.readBuildOptionDocuments(a.operationContext(context.Background()), p.root)
+	language := a.language().Code()
+	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
+	p.build.markerRefreshCancel = a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		if docsErr != nil {
+			return func(a *App) {
+				a.finishBuildMarkerRefresh(p, generation, seq, changedPaths, nil, reloadAll, buildDetectionSnapshot{canonicalRoot: canonicalRoot}, docsErr)
+			}
+		}
+		snapshot, err := a.detectProjectBuildSystems(ctx, kernel, language, workspaceRoot, canonicalRoot, docs)
+		var changedStamps map[string]buildFileStamp
+		var stampErr error
+		if !reloadAll && len(changedPaths) > 0 {
+			changedStamps, stampErr = fingerprintBuildMarkerFiles(workspaceRoot, changedPaths)
+			if stampErr != nil {
+				snapshot.diagErr = errors.Join(snapshot.diagErr, stampErr)
+			}
+		}
+		return func(a *App) {
+			a.finishBuildMarkerRefresh(p, generation, seq, changedPaths, changedStamps, reloadAll, snapshot, err)
+		}
+	})
+}
+
+func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, changedPaths []string, changedStamps map[string]buildFileStamp, reloadAll bool, snapshot buildDetectionSnapshot, err error) {
+	if a.project != p || p.build.generation != generation || p.build.markerRefreshSeq != seq {
+		// log-exempt: 用户取消：刷新已被新的检测代次、后续刷新或项目关闭取代。
+		return
+	}
+	p.build.markerRefreshing = false
+	p.build.markerRefreshCancel = nil
+	if p.build.markerRefreshPending {
+		p.build.markerRefreshPending = false
+		defer a.refreshBuildMarkers(p)
+	} else if len(p.build.markerProbePending) > 0 {
+		defer a.runBuildMarkerDirProbe(p)
+	}
+	if snapshot.diagErr != nil {
+		if remaining := filterBuildMarkerRefreshError(snapshot.diagErr); remaining != nil {
+			a.backgroundFailed("build_marker_refresh", remaining)
+		}
+		// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
+	}
+	if err != nil {
+		if remaining := filterBuildMarkerRefreshError(err); remaining != nil {
+			a.backgroundFailed("build_marker_refresh", remaining)
+		}
+		// log-exempt: 用户取消：当 err 仅包含 context.Canceled 时 filterBuildMarkerRefreshError 返回 nil，不作为后台故障上报。
+		if len(snapshot.instances) == 0 && len(snapshot.systems) == 0 {
+			return
+		}
+	}
+	if err == nil || len(snapshot.instances) > 0 {
+		p.build.failed = ""
+	}
+	p.build.systems = snapshot.systems
+	p.build.markerNames = buildMarkerNameSet(snapshot.systems)
+	if snapshot.canonicalRoot != "" && p.build.canonicalRoot == "" {
+		p.build.canonicalRoot = snapshot.canonicalRoot
+	}
+	p.build.pluginIgnoredPaths = snapshot.pluginIgnoredPaths
+	a.syncBuildMarkerWatch(p)
+	a.applyStaticModelErrors(snapshot.instances)
+
+	instancesSame := sameBuildDetectionInstances(p.build.instances, snapshot.instances)
+	targetsSame := slices.Equal(p.build.backendTargets, snapshot.backendTargets)
+	linkedSame := sameLinkedRoots(p.build.linkedRoots, snapshot.linkedRoots) &&
+		sameLinkedRoots(p.build.localLinkedRoots, snapshot.localLinkedRoots) &&
+		sameLinkedRoots(p.build.teamLinkedRoots, snapshot.teamLinkedRoots)
+	if instancesSame && targetsSame && linkedSame {
+		for i := range p.build.instances {
+			if p.build.instances[i].ModelSource == "static" && p.build.instances[i].pendingOptions == nil {
+				p.build.instances[i].presentModuleRoots = snapshot.instances[i].presentModuleRoots
+			}
+		}
+		a.reloadAffectedBuildModels(p, changedPaths, changedStamps, reloadAll)
+		return
+	}
+
+	var selectedIdentity buildInstanceIdentity
+	hasSelection := false
+	if current := p.selectedBuildInstance(); current != nil {
+		selectedIdentity = buildInstanceIdentityOf(*current)
+		hasSelection = true
+	}
+	prevTargets := p.build.backendTargets
+	merged, revokedTestIDs, depsInvalidated := reconcileBuildMarkerInstances(p.build.instances, snapshot.instances)
+	for _, id := range revokedTestIDs {
+		p.revokeBuildTests(id)
+	}
+	if depsInvalidated {
+		p.reloadBuildDependencies()
+	}
+	p.build.linkedRoots = snapshot.linkedRoots
+	p.build.localLinkedRoots = snapshot.localLinkedRoots
+	p.build.teamLinkedRoots = snapshot.teamLinkedRoots
+	p.build.instances = merged
+	p.build.backendTargets = snapshot.backendTargets
+	p.tree.clearModuleRoots()
+	for _, instance := range merged {
+		if instance.modelLoaded {
+			p.tree.changeModuleRoots(instance.Model.Projects, 1)
+		}
+	}
+	a.publishWorkspaceBuildOptions(p)
+	if hasSelection {
+		if idx := slices.IndexFunc(merged, func(inst buildInstance) bool {
+			return selectedIdentity.matchesOwner(inst)
+		}); idx >= 0 {
+			p.build.selected = idx
+			if p.build.projectID != "" && merged[idx].modelLoaded {
+				if _, ok := buildProjectByID(merged[idx].Model, p.build.projectID); !ok {
+					p.build.projectID, p.build.targetID, p.build.taskID = "", "", ""
+				}
+			}
+		} else {
+			p.build.selected = 0
+			p.build.projectID, p.build.targetID, p.build.taskID = "", "", ""
+		}
+	} else if p.build.selected >= len(merged) {
+		p.build.selected = 0
+		p.build.projectID, p.build.targetID, p.build.taskID = "", "", ""
+	}
+	a.refreshRunConfigurations(p)
+	if len(p.build.backendTargets) == 0 {
+		a.cancelBuildBackendActivation(p)
+	} else if !p.safeMode() && !slices.Equal(prevTargets, p.build.backendTargets) {
+		a.activatePluginBuildBackends(p)
+	}
+	if len(merged) == 0 {
+		p.build.status = a.text.Build.NoBuildSystems
+		return
+	}
+	p.build.status = ""
+	a.reloadAffectedBuildModels(p, changedPaths, changedStamps, reloadAll)
+	if sel := p.selectedBuildInstance(); sel != nil && !sel.modelLoaded && !sel.modelLoading && sel.modelError == "" {
+		a.loadBuildModel(p, p.build.selected)
+	}
+	a.loadTitleRunConfigs(p)
+}
+
+// reloadAffectedBuildModels refreshes tool-backed models (and static models
+// with unconfirmed pendingOptions) affected by external marker changes, path
+// overflow, directory moves, or watcher resync, without committing pending
+// option edits, triggering modal trust prompts in safe mode, or duplicating a
+// model reload already started by an in-editor marker save.
+func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, changedStamps map[string]buildFileStamp, reloadAll bool) {
+	if p == nil || len(p.build.instances) == 0 || (!reloadAll && len(changedPaths) == 0) {
+		return
+	}
+	affected := make([]bool, len(p.build.instances))
+	var affectedPaths map[int][]string
+	if reloadAll {
+		p.build.savedMarkerStamps = nil
+		p.build.watchMarkerStamps = nil
+		for i := range affected {
+			affected[i] = true
+		}
+	} else {
+		affectedPaths = affectedBuildInstancePaths(p, changedPaths)
+		for idx, paths := range affectedPaths {
+			instanceID := p.build.instances[idx].ID
+			var remaining []string
+			for _, rel := range paths {
+				key := buildMarkerReloadKey{instanceID: instanceID, rel: rel}
+				if saved, ok := p.build.savedMarkerStamps[key]; ok {
+					if current, hasStamp := changedStamps[rel]; hasStamp && saved.equal(current) {
+						continue
+					}
+					delete(p.build.savedMarkerStamps, key)
+				}
+				if watched, ok := p.build.watchMarkerStamps[key]; ok {
+					if current, hasStamp := changedStamps[rel]; hasStamp && watched.equal(current) {
+						continue
+					}
+					delete(p.build.watchMarkerStamps, key)
+				}
+				remaining = append(remaining, rel)
+			}
+			if len(remaining) > 0 {
+				affected[idx] = true
+				affectedPaths[idx] = remaining
+			} else {
+				delete(affectedPaths, idx)
+			}
+		}
+	}
+	depsReloaded := false
+	for index, hit := range affected {
+		if !hit {
+			continue
+		}
+		instance := &p.build.instances[index]
+		if instance.ModelSource == "" {
+			continue
+		}
+		reloaded := false
+		if instance.ModelSource == "static" {
+			// When pendingOptions == nil, Core's build.detect already decoded the
+			// fresh static model/error and reconcileBuildMarkerInstances applied it.
+			// When pendingOptions != nil, re-decode with the applied options only.
+			if instance.pendingOptions == nil {
+				continue
+			}
+			p.revokeBuildTests(instance.ID)
+			if !depsReloaded {
+				p.reloadBuildDependencies()
+				depsReloaded = true
+			}
+			a.reloadStaticBuildModelWithAppliedOptions(p, index)
+			reloaded = true
+		} else {
+			p.revokeBuildTests(instance.ID)
+			if !depsReloaded {
+				p.reloadBuildDependencies()
+				depsReloaded = true
+			}
+			if p.safeMode() {
+				instance.modelReloadPending = false
+				p.unloadBuildModel(instance)
+				a.skipUntrustedModel(instance)
+				continue
+			}
+			if instance.modelLoading {
+				instance.modelReloadPending = true
+				reloaded = true
+			} else if instance.modelStopped {
+				continue
+			} else if instance.modelLoaded || instance.modelError != "" {
+				p.unloadBuildModel(instance)
+				instance.modelError, instance.modelStopped = "", false
+				a.loadBuildModelWith(p, index, true)
+				reloaded = true
+			}
+		}
+		if reloaded && !reloadAll {
+			for _, rel := range affectedPaths[index] {
+				if stamp, ok := changedStamps[rel]; ok {
+					recordBuildMarkerStamp(&p.build.watchMarkerStamps, buildMarkerReloadKey{
+						instanceID: instance.ID,
+						rel:        rel,
+					}, stamp)
+				}
+			}
+		}
+	}
+}
+
+func (a *App) reloadStaticBuildModelWithAppliedOptions(p *project, index int) {
+	if p == nil || index < 0 || index >= len(p.build.instances) {
+		return
+	}
+	instance := &p.build.instances[index]
+	if instance.modelLoading {
+		instance.modelReloadPending = true
+		return
+	}
+	p.unloadBuildModel(instance)
+	p.build.modelLoadSeq++
+	instance.modelLoadSeq = p.build.modelLoadSeq
+	instance.modelLoading = true
+	instance.modelError, instance.modelStopped = "", false
+	captured := *instance
+	generation := p.build.generation
+	kernel := a.kernel
+	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		model, err := kernel.DecodeBuildModel(ctx, captured.Manifest, captured.BuildSystemID, core.BuildDecodeModelRequest{
+			WorkspaceRoot: p.root,
+			Root:          captured.Root,
+			Options:       captured.Options,
+		})
+		var presentRoots []string
+		var rootsErr error
+		if err == nil && p.remote == nil {
+			presentRoots, rootsErr = existingModuleRoots(p.root, model.Projects)
+		}
+		return func(a *App) {
+			if a.project != p || p.build.generation != generation {
+				// log-exempt: 用户取消：构建检测已换代或项目已关闭，放弃过期静态模型解码结果。
+				return
+			}
+			if rootsErr != nil {
+				a.backgroundFailed("build_marker_watch", rootsErr)
+			}
+			a.finishBuildModelWithRoots(p, buildInstanceIdentityOf(captured), model, presentRoots, err)
+		}
+	})
+}
+
+func buildMarkersBySystem(instances []buildInstance, systems []core.BuildSystemSummary) map[string]map[string]struct{} {
+	markersBySystem := make(map[string]map[string]struct{}, len(systems))
+	for _, sys := range systems {
+		if sys.BuildSystemID == "" {
+			continue
+		}
+		set := markersBySystem[sys.BuildSystemID]
+		if set == nil {
+			set = make(map[string]struct{}, len(sys.Markers))
+			markersBySystem[sys.BuildSystemID] = set
+		}
+		for _, m := range sys.Markers {
+			if m != "" {
+				set[m] = struct{}{}
+			}
+		}
+	}
+	for _, inst := range instances {
+		if inst.BuildSystemID == "" {
+			continue
+		}
+		if _, ok := markersBySystem[inst.BuildSystemID]; ok {
+			continue
+		}
+		set := make(map[string]struct{}, len(inst.Markers))
+		for _, m := range inst.Markers {
+			if base := path.Base(strings.ReplaceAll(m, "\\", "/")); base != "" && base != "." {
+				set[base] = struct{}{}
+			}
+		}
+		markersBySystem[inst.BuildSystemID] = set
+	}
+	return markersBySystem
+}
+
+// affectedBuildInstancePaths resolves each changed marker path to the deepest
+// enclosing instance of every build system that declares that marker file name,
+// covering outermost multi-module builds without disturbing sibling instances
+// in separate nesting.
+func affectedBuildInstancePaths(p *project, changedPaths []string) map[int][]string {
+	if p == nil || len(changedPaths) == 0 || len(p.build.instances) == 0 {
+		return nil
+	}
+	markersBySystem := buildMarkersBySystem(p.build.instances, p.build.systems)
+	hit := make(map[int][]string)
+	for _, raw := range changedPaths {
+		rel := normalizeWatchRelPath(raw)
+		if rel == "" {
+			continue
+		}
+		base := path.Base(rel)
+		bestBySystem := make(map[string]struct {
+			index int
+			depth int
+		})
+		for index, inst := range p.build.instances {
+			markers := markersBySystem[inst.BuildSystemID]
+			if _, ok := markers[base]; !ok {
+				continue
+			}
+			depth, enclosed := enclosingBuildRootDepth(inst.Root, rel)
+			if !enclosed {
+				continue
+			}
+			prev, exists := bestBySystem[inst.BuildSystemID]
+			if !exists || depth > prev.depth {
+				bestBySystem[inst.BuildSystemID] = struct {
+					index int
+					depth int
+				}{index: index, depth: depth}
+			}
+		}
+		for _, chosen := range bestBySystem {
+			if !slices.Contains(hit[chosen.index], rel) {
+				hit[chosen.index] = append(hit[chosen.index], rel)
+			}
+		}
+	}
+	return hit
+}
+
+func affectedBuildInstancesForPaths(p *project, changedPaths []string) []int {
+	hit := affectedBuildInstancePaths(p, changedPaths)
+	result := make([]int, 0, len(hit))
+	for idx := range hit {
+		result = append(result, idx)
+	}
+	slices.Sort(result)
+	return result
+}
+
+func enclosingBuildRootDepth(instRoot, rel string) (int, bool) {
+	root := normalizeWatchRelPath(instRoot)
+	if root == "" {
+		return 0, true
+	}
+	if strings.HasPrefix(rel, root+"/") {
+		return len(root), true
+	}
+	return 0, false
+}
+
+func sameMarketplaceRejection(left, right *core.MarketplaceRejection) bool {
+	if left == nil || right == nil {
+		return left == right
+	}
+	return left.Code == right.Code && left.Field == right.Field && left.Message == right.Message
+}
+
+func sameLinkedRoots(left, right map[string][]string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for k, lv := range left {
+		rv, ok := right[k]
+		if !ok || !slices.Equal(lv, rv) {
+			return false
+		}
+	}
+	return true
+}
+
+func effectiveStoredOptionState(inst buildInstance) (fingerprint string, dropped []string) {
+	if inst.pendingOptions != nil {
+		return inst.pendingOptions.OptionFingerprint, inst.pendingOptions.DroppedOptions
+	}
+	return inst.OptionFingerprint, inst.DroppedOptions
+}
+
+func sameBuildDetectionInstances(prev, next []buildInstance) bool {
+	if len(prev) != len(next) {
+		return false
+	}
+	for i := range prev {
+		prevFP, prevDropped := effectiveStoredOptionState(prev[i])
+		if prev[i].ID != next[i].ID ||
+			prev[i].PluginID != next[i].PluginID ||
+			prev[i].Version != next[i].Version ||
+			prev[i].BuildSystemID != next[i].BuildSystemID ||
+			prev[i].DisplayName != next[i].DisplayName ||
+			prev[i].Root != next[i].Root ||
+			prev[i].Linked != next[i].Linked ||
+			prev[i].ModelSource != next[i].ModelSource ||
+			prevFP != next[i].OptionFingerprint ||
+			!slices.Equal(prev[i].Markers, next[i].Markers) ||
+			!slices.Equal(prevDropped, next[i].DroppedOptions) {
+			return false
+		}
+		// When pendingOptions is set on a static instance, Core decoded next[i].Model
+		// with stored (pending) options rather than applied options; keep applied
+		// model comparison skipped here and let reloadAffectedBuildModels re-decode
+		// with applied options only if its marker file changed.
+		if prev[i].pendingOptions == nil {
+			if !bytes.Equal(prev[i].BuildInstance.Model, next[i].BuildInstance.Model) ||
+				!sameMarketplaceRejection(prev[i].ModelError, next[i].ModelError) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// reconcileBuildMarkerInstances carries surviving runtime state (loaded models,
+// in-flight load flags, errors, stop/untrusted flags, pending options, tree
+// caches) onto matching instances without auto-applying persisted pending
+// options, refreshes changed static models/errors, and reports removed or
+// replaced instance IDs for test/dependency revocation.
+func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance, []string, bool) {
+	if len(prev) == 0 {
+		return next, nil, false
+	}
+	prevByID := make(map[string]buildInstance, len(prev))
+	for _, instance := range prev {
+		prevByID[instance.ID] = instance
+	}
+	nextIDs := make(map[string]struct{}, len(next))
+	var revokedTestIDs []string
+	depsInvalidated := false
+	for i := range next {
+		nextIDs[next[i].ID] = struct{}{}
+		old, ok := prevByID[next[i].ID]
+		if !ok {
+			continue
+		}
+		samePackageOwner := old.PluginID == next[i].PluginID &&
+			old.Version == next[i].Version &&
+			old.BuildSystemID == next[i].BuildSystemID &&
+			old.ModelSource == next[i].ModelSource
+		if !samePackageOwner {
+			revokedTestIDs = append(revokedTestIDs, old.ID)
+			depsInvalidated = true
+			continue
+		}
+		if old.pendingOptions != nil && next[i].OptionFingerprint != old.OptionFingerprint {
+			resolvedPending := core.BuildInstanceOptionState{
+				Options:           next[i].Options,
+				DroppedOptions:    next[i].DroppedOptions,
+				OptionFingerprint: next[i].OptionFingerprint,
+			}
+			// Preserve the applied options and loaded runtime state until an explicit reload
+			// commits pendingOptions, instead of auto-applying stored choices on watch refreshes.
+			next[i].Options = old.Options
+			next[i].DroppedOptions = old.DroppedOptions
+			next[i].OptionFingerprint = old.OptionFingerprint
+			next[i].BuildInstance.Model = old.BuildInstance.Model
+			next[i].BuildInstance.ModelError = old.BuildInstance.ModelError
+			next[i].Model = old.Model
+			next[i].presentModuleRoots = old.presentModuleRoots
+			next[i].modelLoaded = old.modelLoaded
+			next[i].modelLoading = old.modelLoading
+			next[i].modelLoadSeq = old.modelLoadSeq
+			next[i].modelReloadPending = old.modelReloadPending
+			next[i].modelError = old.modelError
+			next[i].modelStopped = old.modelStopped
+			next[i].modelUntrusted = old.modelUntrusted
+			next[i].modelVersion = old.modelVersion
+			next[i].trees = old.trees
+			next[i].pendingOptions = &resolvedPending
+			continue
+		}
+		if old.OptionFingerprint != next[i].OptionFingerprint {
+			revokedTestIDs = append(revokedTestIDs, old.ID)
+			depsInvalidated = true
+			continue
+		}
+		if next[i].ModelSource == "static" {
+			staticUnchanged := bytes.Equal(old.BuildInstance.Model, next[i].BuildInstance.Model) &&
+				sameMarketplaceRejection(old.ModelError, next[i].ModelError)
+			if staticUnchanged {
+				next[i].Model = old.Model
+				next[i].modelLoaded = old.modelLoaded
+				next[i].modelLoading = old.modelLoading
+				next[i].modelLoadSeq = old.modelLoadSeq
+				next[i].modelReloadPending = old.modelReloadPending
+				next[i].modelError = old.modelError
+				next[i].modelStopped = old.modelStopped
+				next[i].modelUntrusted = old.modelUntrusted
+				next[i].modelVersion = old.modelVersion
+				next[i].trees = old.trees
+				next[i].pendingOptions = nil
+			} else {
+				next[i].modelVersion = old.modelVersion + 1
+				next[i].pendingOptions = nil
+				revokedTestIDs = append(revokedTestIDs, old.ID)
+				depsInvalidated = true
+			}
+			continue
+		}
+		next[i].Model = old.Model
+		next[i].presentModuleRoots = old.presentModuleRoots
+		next[i].modelLoaded = old.modelLoaded
+		next[i].modelLoading = old.modelLoading
+		next[i].modelLoadSeq = old.modelLoadSeq
+		next[i].modelReloadPending = old.modelReloadPending
+		next[i].modelError = old.modelError
+		next[i].modelStopped = old.modelStopped
+		next[i].modelUntrusted = old.modelUntrusted
+		next[i].modelVersion = old.modelVersion
+		next[i].trees = old.trees
+		next[i].pendingOptions = nil
+	}
+	for _, old := range prev {
+		if _, stillPresent := nextIDs[old.ID]; !stillPresent {
+			revokedTestIDs = append(revokedTestIDs, old.ID)
+			depsInvalidated = true
+		}
+	}
+	return next, revokedTestIDs, depsInvalidated
+}

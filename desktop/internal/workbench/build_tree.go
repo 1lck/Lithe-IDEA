@@ -660,6 +660,10 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 // opened and closed is kept by instance and node, so an instance found again shows as before.
 func (a *App) reloadBuildSystems(p *project) {
 	b := &p.build
+	a.cancelBuildMarkerRefresh(p, true)
+	a.cancelBuildBackendActivation(p)
+	b.savedMarkerStamps = nil
+	b.watchMarkerStamps = nil
 	p.reloadBuildDependencies()
 	p.revokeAllBuildTests()
 	b.generation++
