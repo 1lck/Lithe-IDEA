@@ -30,7 +30,7 @@ func (a *App) outputFindBar(c ui.C, p *project, f *outputFind, output *outputBuf
 				f.focus = false
 			}
 			placeholder := i18n.Shared(lang, "desktop.runFind.field")
-			ui.TextField(c.Part("field"), &f.query, placeholder, placeholder, ui.WithID(queryID)).
+			ui.TextField(c, &f.query, placeholder, placeholder, ui.WithID(queryID)).
 				Icon(icons.Search).Grow(1).MinWidth(100).
 				OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 					if event.Release {
@@ -52,7 +52,7 @@ func (a *App) outputFindBar(c ui.C, p *project, f *outputFind, output *outputBuf
 				})
 
 			count := outputFindCountText(lang, f)
-			ui.Text(c.Part("count"), count).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(c, count).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 
 			prevBtn, prevClicked := a.gitToolButton(c.Part("prev"), i18n.Shared(lang, "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || n == 0)
 			f.controls = append(f.controls, prevBtn.N().ID)

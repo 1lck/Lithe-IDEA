@@ -128,7 +128,7 @@ func (k semanticKind) method() string {
 		return pluginMethodRangeFormatting
 	case pluginSemanticRename:
 		return pluginMethodRename
-	case pluginSemanticDocumentSymbols, pluginSemanticCopyReference:
+	case pluginSemanticDocumentSymbols, pluginSemanticCopyReference, pluginSemanticDefaultFoldSymbols:
 		return pluginMethodDocumentSymbols
 	case pluginSemanticTokens:
 		return pluginMethodSemanticTokens
@@ -1118,8 +1118,11 @@ func (a *App) semanticRequestStarted(pending *semanticPending, operation string,
 			pending.project.everywhereSymbols.pending = removePendingEntry(pending.project.everywhereSymbols.pending, pending)
 		}
 		a.settleMergeSide(pending.join, true, nil, false)
-		if pending.kind == pluginSemanticCopyReference {
+		switch pending.kind {
+		case pluginSemanticCopyReference:
 			a.applyReferenceSymbols(pending, core.BackendEvent{}, true)
+		case pluginSemanticDefaultFoldSymbols:
+			a.applyDefaultFoldSymbols(pending, core.BackendEvent{}, true)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(ctxErr, context.Canceled) {
 			return

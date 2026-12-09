@@ -590,8 +590,8 @@ func TestChoosingAModelSendsItThroughTheProvidersChange(t *testing.T) {
 	}
 }
 
-// Enter on a model in the picker's list chooses it as a click does. The list reports Enter in the
-// paint after the key, where an action left for after the frame would be dropped.
+// Enter on a model in the picker's list chooses it as a click does, through the action left for
+// after the frame.
 func TestEnterOnAModelInThePickerChoosesIt(t *testing.T) {
 	source := catalogSource(t, nil)
 	w, driver, _ := modelsDriver(t, source, i18n.English, false)

@@ -51,12 +51,18 @@ type documentFolds struct {
 	// changedAt is when the text was first seen at its current revision.
 	changedAt time.Time
 	seen      int
+	// defaults is the document's default folding (folding_defaults.go).
+	defaults defaultFolds
 }
 
-// setupFolding gives a new document's view its gutter arrows.
-func setupFolding(d *document) {
+// setupFolding gives a new document's view its gutter arrows and keeps the default-folding
+// choices in force when it opened: a later preference change leaves an open document as it is,
+// even when its first ranges arrive afterwards.
+func setupFolding(d *document, prefs core.EditorPreferences) {
 	d.view.SetFoldIcons(icons.ChevronDown, icons.ChevronRight)
 	d.folds.revision = -1
+	d.folds.defaults.opened = d.view.Revision()
+	d.folds.defaults.prefs = core.DefaultFoldingPreferencesOf(prefs)
 }
 
 // foldSync asks for a shown document's ranges when its text has settled since they were last
@@ -143,6 +149,7 @@ func (a *App) foldFromProvider(p *project, d *document, revision int) {
 				return
 			}
 			setDocumentFoldRanges(d, ranges)
+			a.startDefaultFolds(p, d, ranges, revision)
 		}
 	})
 }
@@ -191,6 +198,7 @@ func (a *App) applyFoldRanges(pending *semanticPending, event core.BackendEvent,
 		return
 	}
 	setDocumentFoldRanges(d, ranges)
+	a.startDefaultFolds(p, d, ranges, pending.revision)
 }
 
 func setDocumentFoldRanges(d *document, ranges []core.FoldingRange) {

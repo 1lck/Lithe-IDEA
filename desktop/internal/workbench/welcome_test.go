@@ -231,9 +231,8 @@ func TestWelcomeOpeningMissingProjectOffersToRemoveIt(t *testing.T) {
 	}
 }
 
-// Enter on a recent project opens it as a click does. The list reports Enter in the paint after the
-// key, where an action left for after the frame would be dropped; a missing project shows that it
-// was opened by asking to remove it.
+// Enter on a recent project opens it as a click does, through the action left for after the frame;
+// a missing project shows that it was opened by asking to remove it.
 func TestWelcomeEnterOnRecentProjectOpensIt(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	path := filepath.Join(t.TempDir(), "private-missing-project")

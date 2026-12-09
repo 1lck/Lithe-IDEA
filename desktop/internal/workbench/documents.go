@@ -644,7 +644,7 @@ func (a *App) placeDocumentOf(p *project, path, name string, content editorview.
 	})
 	d.view.SetReadOnly(virtual || d.hostOutside)
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
-	setupFolding(d)
+	setupFolding(d, a.editorPreferences)
 	a.setupDocComments(p, d)
 	d.breakpointText = d.view.TextSnapshot()
 	a.documentInput(p, d)
@@ -1130,7 +1130,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
-			d.folds.reset(a)
+			d.folds.release(a)
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1147,7 +1147,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if !a.reduceTerminals(p, p.terms.bench, core.CloseEditor(group, member, emptyPolicy(group), core.SelectAdjacent)) {
 		return
 	}
-	d.folds.reset(a)
+	d.folds.release(a)
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)

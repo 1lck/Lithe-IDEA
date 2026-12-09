@@ -59,7 +59,7 @@ func (a *App) submitEditorRequest(kind semanticKind, p *project, d *document, se
 	}
 	a.semantics.pending = append(a.semantics.pending, pending)
 	request.Operation, request.URI = string(kind), d.sync.uri
-	if kind == pluginSemanticCopyReference {
+	if kind == pluginSemanticCopyReference || kind == pluginSemanticDefaultFoldSymbols {
 		request.Operation = pluginSemanticDocumentSymbols
 	}
 	a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
@@ -82,6 +82,8 @@ func (a *App) applyEditorEvent(pending *semanticPending, event core.BackendEvent
 		a.applyOutline(pending, event, failed)
 	case pluginSemanticCopyReference:
 		a.applyReferenceSymbols(pending, event, failed)
+	case pluginSemanticDefaultFoldSymbols:
+		a.applyDefaultFoldSymbols(pending, event, failed)
 	case pluginSemanticTokens:
 		a.applySemanticTokens(pending, event, failed)
 	case pluginSemanticFoldingRanges:

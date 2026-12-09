@@ -490,10 +490,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # into the running turn.
 # Core main at fc386e4a (#308): application.cli.planLaunch plans lithe://plugins/<id> links
 # and decodes file:// arguments.
-# Core #309 at 4c400514 (feat/2628-build-system-backend-activation, on top of fc386e4a):
-# allow onBuildSystem:<id> backend activation and return backendActivations from build.detect;
-# moves to main once #309 merges.
-PINNED_CORE_REVISION="4c400514ba8b857a3fe349f162ae382e4fc51676"
+# TEMPORARY: the head 953814d5 of Core PR #304 (Core main fc386e4a merged in), not yet on
+# Core main: editor.folding.defaultCollapsed and the four fold*ByDefault editor preferences.
+# Replace it with #304's commit on Core main before this desktop change merges.
+PINNED_CORE_REVISION="8e88c5a540dd1d3ccc6a56b512f1e5775d45e199"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

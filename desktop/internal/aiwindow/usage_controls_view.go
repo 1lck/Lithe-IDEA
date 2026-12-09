@@ -475,7 +475,7 @@ func (w *window) agentsFilter(c ui.C) {
 		choices := make([]choice, 0, len(agents))
 		for _, agent := range agents {
 			key := agent.Key
-			choices = append(choices, choice{id: key, label: w.agentName(key), lead: func() { w.agentIcon(c.Part("icon"), key, 14) }})
+			choices = append(choices, choice{id: key, label: w.agentName(key), lead: func() { w.agentIcon(c, key, 14) }})
 		}
 		w.choiceMenu(c, choices, u.filter.agents, "", func(id string) {
 			filter := u.filter

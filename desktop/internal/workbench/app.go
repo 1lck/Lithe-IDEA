@@ -32,6 +32,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
@@ -396,6 +397,10 @@ type Options struct {
 	// sets it, as IDEA turns trust checks off in unit-test mode; the project tabs of the window
 	// share it through the options they are made with.
 	trustEveryWorkspace bool
+	// githubCredentials replaces the platform credential store for GitHub sign-in; nil uses
+	// credentials.Default(). The window's project tabs share it through windowSessions.options
+	// so headless tests never touch the host keychain.
+	githubCredentials *credentials.Store
 }
 
 // LogSink is the client's log as the window uses it: the log window reads it and the
@@ -1104,6 +1109,7 @@ func New(options Options) *App {
 	a := &App{
 		kernel:               options.Kernel,
 		trustEveryWorkspace:  options.trustEveryWorkspace,
+		github:               githubAccount{credentials: options.githubCredentials},
 		documentWriter:       documentio.WriteGuarded,
 		documentLinkedWriter: documentio.WriteGuardedLinked,
 		documentCreator:      documentio.WriteMissing,
@@ -1427,6 +1433,7 @@ const (
 func (a *App) shutdownSessions() {
 	sessions := a.sessions.everyOne()
 	for _, session := range sessions {
+		session.cancelGitHubAccount()
 		session.unsubscribeSettings()
 		session.stopWatchingDiagnostics()
 		session.closingProject = false
@@ -1521,6 +1528,7 @@ func (a *App) systemAppearanceChanged() {
 // closed releases auxiliary windows. Project close requests run before OnClosed,
 // and shutdownSessions takes care of projects left over when the loop returns.
 func (a *App) closed() {
+	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.closeClone()
 	a.closeNewProject()

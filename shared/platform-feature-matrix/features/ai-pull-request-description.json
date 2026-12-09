@@ -5,7 +5,7 @@
   "capability": "用人工智能生成拉取请求标题和描述，预览编辑后由用户确认发布",
   "owner": "AI",
   "verification": "在创建拉取请求表单生成标题和描述，切换预览与编辑；隐藏后重开确认草稿保留，生成过程不发布。取消或切换项目后旧结果不覆盖新表单。",
-  "notes": "生成依赖已配置的人工智能服务和凭据；生成结果只填入草稿。",
+  "notes": "生成依赖已配置的人工智能服务和凭据；生成结果只填入草稿。已清理 prCreateState 中未使用的 baseChoice 字段（#2781），创建 PR 表单与基础分支选择行为不变。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

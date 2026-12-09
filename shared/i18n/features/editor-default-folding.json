@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.editorPrefs.folding.title",
+      "description": "Heading of the editor settings card that chooses which code starts folded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.folding.help",
+      "description": "Information on the code folding card: which files it applies to and when a change takes effect",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.folding.onOpen",
+      "description": "Line above the code folding switches saying they apply when a file opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.folding.imports",
+      "description": "Switch that folds a file's import statements when it opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.folding.methods",
+      "description": "Switch that folds method, constructor and function bodies when a file opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.folding.nestedTypes",
+      "description": "Switch that folds classes declared inside another class when a file opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.folding.typesInFunctions",
+      "description": "Switch that folds anonymous and local classes declared inside a method when a file opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.editorPrefs.folding.keywords",
+      "description": "Extra words the settings search finds the editor page's code folding card by",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.editorPrefs.folding.title": "Code folding",
+      "desktop.editorPrefs.folding.help": "Folds what you choose when a file opens, using the folding ranges and symbols its language server provides. Files without a language server are not folded automatically. A change applies to files you open afterwards; files already open stay as they are.",
+      "desktop.editorPrefs.folding.onOpen": "Fold by default when a file opens:",
+      "desktop.editorPrefs.folding.imports": "Imports",
+      "desktop.editorPrefs.folding.methods": "Methods",
+      "desktop.editorPrefs.folding.nestedTypes": "Inner classes",
+      "desktop.editorPrefs.folding.typesInFunctions": "Classes inside methods (anonymous and local)",
+      "desktop.editorPrefs.folding.keywords": "code folding fold collapse import imports method inner class anonymous local"
+    },
+    "zh-CN": {
+      "desktop.editorPrefs.folding.title": "代码折叠",
+      "desktop.editorPrefs.folding.help": "打开文件时，按语言服务器提供的折叠范围和符号折叠所选内容。没有语言服务器的文件不会自动折叠。修改只影响之后打开的文件，已打开的文件保持不变。",
+      "desktop.editorPrefs.folding.onOpen": "打开文件时默认折叠：",
+      "desktop.editorPrefs.folding.imports": "import 语句",
+      "desktop.editorPrefs.folding.methods": "方法",
+      "desktop.editorPrefs.folding.nestedTypes": "内部类",
+      "desktop.editorPrefs.folding.typesInFunctions": "方法内的类（匿名类和局部类）",
+      "desktop.editorPrefs.folding.keywords": "代码折叠 折叠 收起 导入 import 方法 内部类 匿名类 局部类 fold"
+    }
+  }
+}

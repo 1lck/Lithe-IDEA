@@ -23,6 +23,11 @@ type EditorStoredPreferences struct {
 	CursorStyle                 string   `json:"cursorStyle,omitempty"`
 	CursorBlink                 *bool    `json:"cursorBlink,omitempty"`
 	AutoSaveDelayMilliseconds   *uint64  `json:"autoSaveDelayMilliseconds,omitempty"`
+	// The four default-folding choices (see EditorPreferences); nil keeps Core's default.
+	FoldImportsByDefault          *bool `json:"foldImportsByDefault,omitempty"`
+	FoldMethodsByDefault          *bool `json:"foldMethodsByDefault,omitempty"`
+	FoldNestedTypesByDefault      *bool `json:"foldNestedTypesByDefault,omitempty"`
+	FoldTypesInFunctionsByDefault *bool `json:"foldTypesInFunctionsByDefault,omitempty"`
 }
 
 // EditorPreferences is the actual presentation configuration resolved by Core.
@@ -44,6 +49,13 @@ type EditorPreferences struct {
 	AutoSaveDelayMilliseconds        uint64   `json:"autoSaveDelayMilliseconds"`
 	MinimumAutoSaveDelayMilliseconds uint64   `json:"minimumAutoSaveDelayMilliseconds"`
 	MaximumAutoSaveDelayMilliseconds uint64   `json:"maximumAutoSaveDelayMilliseconds"`
+	// The categories a document collapses when it first gets its language server's or plugin's
+	// folding ranges (editor.folding.defaultCollapsed): imports, methods, nested types and types
+	// inside methods (anonymous and local classes). Core defaults imports on and the rest off.
+	FoldImportsByDefault          bool `json:"foldImportsByDefault"`
+	FoldMethodsByDefault          bool `json:"foldMethodsByDefault"`
+	FoldNestedTypesByDefault      bool `json:"foldNestedTypesByDefault"`
+	FoldTypesInFunctionsByDefault bool `json:"foldTypesInFunctionsByDefault"`
 }
 
 func (c *Client) ResolveEditorPreferences(ctx context.Context, stored EditorStoredPreferences) (EditorPreferences, error) {

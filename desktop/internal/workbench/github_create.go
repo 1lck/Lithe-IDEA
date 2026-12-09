@@ -41,7 +41,6 @@ type prCreateState struct {
 	title        ui.Field
 	body         ui.Field
 	bodyMarkdown pullRequestMarkdownDraft
-	baseChoice   ui.ListState
 }
 
 // openCreatePullRequest opens the create form for the project's checkout: it reads the

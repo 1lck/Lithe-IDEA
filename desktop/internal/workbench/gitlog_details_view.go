@@ -115,10 +115,10 @@ func (a *App) drawLogFileList(c ui.C, p *project) {
 	}
 	if i, ok := v.files.Submitted(); ok && i >= 0 && i < len(v.fileRows) {
 		if r := v.fileRows[i]; r.branch {
-			a.afterKey(func() { a.toggleLogFolder(p, r.folder) })
+			c.After(func() { a.toggleLogFolder(p, r.folder) })
 		} else if r.file >= 0 {
 			file := p.log.files[r.file].Path
-			a.afterKey(func() { a.compareLogFile(p, file) })
+			c.After(func() { a.compareLogFile(p, file) })
 		}
 	}
 	if pane.Shortcut(0, "right") {

@@ -15,7 +15,14 @@
       "desktop/internal/editorview/vim_motion.go",
       "desktop/internal/editorview/vim_op.go",
       "desktop/internal/editorview/vim_search.go",
-      "desktop/internal/settingswindow/vim_view.go"
+      "desktop/internal/editorview/vim_block.go",
+      "desktop/internal/editorview/vim_ex.go",
+      "desktop/internal/editorview/vim_reg.go",
+      "desktop/internal/settingswindow/vim_view.go",
+      "desktop/internal/editorview/vim_test.go",
+      "desktop/internal/editorview/vim_block_test.go",
+      "desktop/internal/workbench/vim_mode_test.go",
+      "desktop/internal/settingswindow/vim_view_test.go"
     ]
   },
   "windows": {
@@ -27,7 +34,14 @@
       "desktop/internal/editorview/vim_motion.go",
       "desktop/internal/editorview/vim_op.go",
       "desktop/internal/editorview/vim_search.go",
-      "desktop/internal/settingswindow/vim_view.go"
+      "desktop/internal/editorview/vim_block.go",
+      "desktop/internal/editorview/vim_ex.go",
+      "desktop/internal/editorview/vim_reg.go",
+      "desktop/internal/settingswindow/vim_view.go",
+      "desktop/internal/editorview/vim_test.go",
+      "desktop/internal/editorview/vim_block_test.go",
+      "desktop/internal/workbench/vim_mode_test.go",
+      "desktop/internal/settingswindow/vim_view_test.go"
     ]
   },
   "linux": {
@@ -39,7 +53,14 @@
       "desktop/internal/editorview/vim_motion.go",
       "desktop/internal/editorview/vim_op.go",
       "desktop/internal/editorview/vim_search.go",
-      "desktop/internal/settingswindow/vim_view.go"
+      "desktop/internal/editorview/vim_block.go",
+      "desktop/internal/editorview/vim_ex.go",
+      "desktop/internal/editorview/vim_reg.go",
+      "desktop/internal/settingswindow/vim_view.go",
+      "desktop/internal/editorview/vim_test.go",
+      "desktop/internal/editorview/vim_block_test.go",
+      "desktop/internal/workbench/vim_mode_test.go",
+      "desktop/internal/settingswindow/vim_view_test.go"
     ]
   },
   "legacy": {

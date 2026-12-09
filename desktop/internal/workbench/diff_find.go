@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -51,6 +52,12 @@ type diffFind struct {
 	// truncated says Core stopped at its bound of matches in a side.
 	truncated bool
 	current   int
+	// reveal is set when the query or the searched editors change: the next answer then selects
+	// its first match. An answer asked only because the text of a side changed marks the matches
+	// and leaves the selection alone, so typing in the working copy's side does not move the
+	// caret (#2793). Such an answer sets unvisited instead: current is the first match at or
+	// after the caret of the focused side but is not selected, so Next lands on it.
+	reveal, unvisited bool
 }
 
 // diffFindViews are the editors of t the bar searches, in the order their matches come.
@@ -88,6 +95,9 @@ func (a *App) refreshDiffFind(p *project, t *diffTab) {
 		return
 	}
 	f.stopDiffFind()
+	if query != f.query || !slices.Equal(views, f.views) {
+		f.reveal = true
+	}
 	f.query, f.views, f.computed = query, views, true
 	f.snapshots = make([]rope.Rope, len(views))
 	for i, v := range views {
@@ -101,28 +111,51 @@ func (a *App) refreshDiffFind(p *project, t *diffTab) {
 	ctx, cancel := context.WithTimeout(p.ctx, kernelCallTimeout)
 	f.cancel, f.pending = cancel, true
 	gen, snapshots := f.gen, f.snapshots
+	// Core picks the match at or after the caret of the focused side, the one Next goes to after
+	// an edit; without a focused side that is the first match.
+	var focused *editorview.View
+	caret := 0
+	for _, e := range []*diffEditor{t.before, t.after} {
+		if e != nil && e.view != nil && e.focused {
+			focused = e.view
+			_, caret = focused.SelectionOffsets()
+		}
+	}
 	a.background(p, kernelCallTimeout, func(context.Context) func(*App) {
 		defer cancel()
 		var found []diffMatch
-		truncated := false
+		truncated, selected := false, 0
 		var err error
 		for i, v := range views {
+			request := core.EditorFindRequest{Query: query}
+			if v == focused {
+				request.Caret = caret
+			}
 			var result core.EditorFindResult
-			if result, err = kernel.FindEditorText(ctx, snapshots[i].Bytes(), core.EditorFindRequest{Query: query}); err != nil {
+			if result, err = kernel.FindEditorText(ctx, snapshots[i].Bytes(), request); err != nil {
 				break
+			}
+			if v == focused && result.Selected != nil {
+				selected = len(found) + *result.Selected
+				// With no match at or after the caret Core wraps to the side's first; across
+				// both sides the next match is the one after this side's last instead.
+				if result.Matches[*result.Selected].Start < caret {
+					selected = len(found) + len(result.Matches)
+				}
 			}
 			for _, m := range result.Matches {
 				found = append(found, diffMatch{view: v, start: m.Start, end: m.End})
 			}
 			truncated = truncated || result.Truncated
 		}
-		return func(a *App) { a.applyDiffFind(t, gen, found, truncated, err) }
+		return func(a *App) { a.applyDiffFind(t, gen, found, selected, truncated, err) }
 	})
 }
 
 // applyDiffFind shows the matches of the search gen when it is still the bar's own, marking
-// them in their editors and selecting the first.
-func (a *App) applyDiffFind(t *diffTab, gen uint64, found []diffMatch, truncated bool, err error) {
+// them in their editors. A new query selects the first; an edit leaves the selection alone and
+// makes selected, Core's match after the caret, the one Next goes to.
+func (a *App) applyDiffFind(t *diffTab, gen uint64, found []diffMatch, selected int, truncated bool, err error) {
 	f := &t.find
 	if !f.open || f.gen != gen {
 		return
@@ -135,6 +168,7 @@ func (a *App) applyDiffFind(t *diffTab, gen uint64, found []diffMatch, truncated
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			a.operationFailed("diff_find", err)
+			f.reveal = false
 		}
 		return
 	}
@@ -148,7 +182,15 @@ func (a *App) applyDiffFind(t *diffTab, gen uint64, found []diffMatch, truncated
 		}
 		v.SetSearchMatches(ranges)
 	}
-	a.selectDiffMatch(t)
+	if f.reveal {
+		f.reveal, f.unvisited = false, false
+		a.selectDiffMatch(t)
+		return
+	}
+	if len(found) > 0 {
+		f.current = selected % len(found)
+	}
+	f.unvisited = true
 }
 
 // stopDiffFind gives up the search under way and the marks of the last one.
@@ -179,6 +221,10 @@ func (a *App) stepDiffFind(t *diffTab, by int) {
 	if n == 0 {
 		return
 	}
+	if t.find.unvisited && by > 0 {
+		by--
+	}
+	t.find.unvisited = false
 	t.find.current = ((t.find.current+by)%n + n) % n
 	a.selectDiffMatch(t)
 }

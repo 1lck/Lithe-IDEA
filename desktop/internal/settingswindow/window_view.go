@@ -730,6 +730,7 @@ func (w *window) editorPage(c ui.C) {
 			}
 		})
 		w.vimCard(c)
+		w.editorFoldingCard(c.Part("folding-settings"))
 	})
 	if w.tabRowsPick != values.EditorTabRows {
 		w.setTabRows(w.tabRowsPick, false)
@@ -754,6 +755,7 @@ func (w *window) footer(c ui.C) {
 			w.setTheme("", true)
 			w.setTabRows("", true)
 			w.setTabOverflow("", true)
+			w.setTabLimit(DefaultTabLimit, "")
 			w.setDisableSemanticHighlight(false, true)
 			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
