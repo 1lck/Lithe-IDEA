@@ -201,7 +201,7 @@ func (w *window) checkTools(c ui.C, result *agents.ServerCheck) {
 			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.toolsNote")).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		if len(result.Tools) == 0 {
-			ui.Text(c.Part("none"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.noTools")).FontSize(12).Color(p.muted)
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.noTools")).FontSize(12).Color(p.muted)
 		} else {
 			ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(checkToolsHeight).Radius(8).Border(1, p.line).Children(func() {
 				for i, tool := range result.Tools {
@@ -215,7 +215,7 @@ func (w *window) checkTools(c ui.C, result *agents.ServerCheck) {
 			})
 		}
 		if result.ToolsTruncated {
-			ui.Wrap(c.Part("truncated"), i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.toolsTruncated", map[string]string{
+			ui.Wrap(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.toolsTruncated", map[string]string{
 				"shown": strconv.Itoa(len(result.Tools)), "count": strconv.Itoa(result.ToolCount),
 			})).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
 		}
@@ -299,7 +299,7 @@ func (w *window) serverProcessesDialog(c ui.C) {
 				ui.Progress(c.Part("progress"), 0).Indeterminate().FillWidth()
 				return
 			case len(d.list.Processes) == 0:
-				ui.Text(c.Part("none"), i18n.Shared(w.lang, "desktop.aiWindow.library.processes.none")).FontSize(12).Color(p.faint)
+				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.processes.none")).FontSize(12).Color(p.faint)
 			default:
 				ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(processListHeight).Radius(10).Border(1, p.line).Children(func() {
 					for i, process := range d.list.Processes {
@@ -313,10 +313,10 @@ func (w *window) serverProcessesDialog(c ui.C) {
 				})
 			}
 			if d.list.Truncated {
-				ui.Text(c.Part("truncated"), i18n.Shared(w.lang, "desktop.aiWindow.library.processes.truncated")).FontSize(11.5).Color(p.faint)
+				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.processes.truncated")).FontSize(11.5).Color(p.faint)
 			}
 			if d.problem != "" {
-				ui.Wrap(c.Part("problem"), w.failureText(d.problem)).FontSize(12).Color(p.red).LineHeight(17).FillWidth()
+				ui.Wrap(c, w.failureText(d.problem)).FontSize(12).Color(p.red).LineHeight(17).FillWidth()
 			}
 		})
 	}, func() {

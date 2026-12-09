@@ -2,18 +2,18 @@
   "id": "git-conflict-navigation",
   "area": "版本控制",
   "group": "Git",
-  "capability": "Git 冲突独立处理对话框、文件列表与编辑器冲突定位",
+  "capability": "从冲突文件列表打开文件并定位、切换冲突标记",
+  "owner": "Git",
+  "verification": "制造含冲突标记的合并冲突，打开冲突对话框，选择文件并前后跳转冲突；编辑保存后刷新，检查未解决文件与已暂存标记。",
+  "notes": "提供冲突列表和编辑定位，尚无三栏自动合并界面。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_conflict.go",
-      "desktop/internal/core/git_conflict_test.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
-      "desktop/internal/workbench/git_conflicts_test.go",
-      "desktop/internal/workbench/git_conflicts_visual_test.go",
-      ".agents/notes/implemented/feature/2026-12-07-git-conflict-resolution-dialog.md"
+      "desktop/internal/workbench/git_conflicts_test.go"
     ]
   },
   "windows": {
@@ -21,15 +21,19 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_conflict.go",
-      "desktop/internal/core/git_conflict_test.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
-      "desktop/internal/workbench/git_conflicts_test.go",
-      "desktop/internal/workbench/git_conflicts_visual_test.go",
-      ".agents/notes/implemented/feature/2026-12-07-git-conflict-resolution-dialog.md"
+      "desktop/internal/workbench/git_conflicts_test.go"
     ]
   },
-  "owner": "Git",
-  "verification": "运行 desktop-go.sh test ./internal/core ./internal/workbench -run 'Conflict|Vcs|OwnerOf|OperationBanner' -count=1；GitConflictMarkersInspectIndex 验证暂存区/工作区、diff3、Markdown、二进制和重新暂存；GitConflictEditorNavigationAndUnsavedResolution 与 GitConflictScanRejectsStaleResultAndCloses 验证当前内容扫描、循环定位和取消；GitOperationBannerConflictFileClick 验证独立弹窗、首处定位、编辑输入、保存与关闭保留文档。TestVisualGitConflictBanners 生成中英文/深浅主题、列表溢出和 800px 窄窗口截图。两端原生验收：分别制造 merge/rebase/cherry-pick/revert 冲突，从提交面板打开弹窗，键盘和鼠标选择文件、跳转、编辑、保存、回到提交面板暂存；核对暂存版本和当前编辑内容不同的提示、取消及关闭窗口的资源清理。原生 macOS/Windows 验证仍 pending。",
-  "notes": "使用共享 Viva Modal 与虚拟列表，冲突列表显式 Scrollbars。未合并文件与暂存标记分别显示 Core 原始结果；git.conflictMarkers 只返回暂存区路径，行位置由已有 Core editor.find 查询当前不可变文档快照。对话框复用真实文档及保存保护，不提供尚无 Core 支持的三栏自动合并。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_conflict.go",
+      "desktop/internal/workbench/git_conflicts.go",
+      "desktop/internal/workbench/git_conflicts_view.go",
+      "desktop/internal/workbench/git_conflicts_test.go"
+    ]
+  }
 }

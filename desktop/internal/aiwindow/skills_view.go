@@ -90,7 +90,7 @@ func (w *window) newSkillDialog(c ui.C) {
 				ui.TextArea(c.Part("body"), &d.body, bodyLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.bodyPlaceholder")).FillWidth().Height(160).FontSize(12.5)
 			})
 			if d.problem != "" {
-				ui.Wrap(c.Part("problem"), w.skillProblemText(d.problem)).FontSize(12).Color(p.red).LineHeight(17).FillWidth()
+				ui.Wrap(c, w.skillProblemText(d.problem)).FontSize(12).Color(p.red).LineHeight(17).FillWidth()
 			}
 		})
 	}, func() {
@@ -115,7 +115,7 @@ func (w *window) skillEditorDialog(c ui.C) {
 			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.editText")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 			switch {
 			case e.loading:
-				ui.Text(c.Part("loading"), i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reading")).FontSize(12).Color(p.faint)
+				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reading")).FontSize(12).Color(p.faint)
 				return
 			case e.err != "":
 				w.errorBanner(c.Part("error"), e.err, m.readSkill)
@@ -128,7 +128,7 @@ func (w *window) skillEditorDialog(c ui.C) {
 			}
 			w.skillFiles(c.Part("files"), e.read)
 			if source := w.skillSource(e.name); source != "" {
-				ui.Wrap(c.Part("source"), source).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
+				ui.Wrap(c, source).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
 			}
 		})
 	}, func() {
@@ -193,9 +193,9 @@ func (w *window) skillFiles(c ui.C, read agents.SkillText) {
 		more := len(read.Files) - skillFilesShown
 		switch {
 		case read.Truncated:
-			ui.Text(c.Part("more"), i18n.Shared(w.lang, "desktop.aiWindow.library.skills.manyFiles")).FontSize(11).Color(p.faint)
+			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.manyFiles")).FontSize(11).Color(p.faint)
 		case more > 0:
-			ui.Text(c.Part("more"), i18n.SharedFormat(w.lang, "desktop.aiWindow.library.skills.moreFiles", map[string]string{"count": strconv.Itoa(more)})).FontSize(11).Color(p.faint)
+			ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.skills.moreFiles", map[string]string{"count": strconv.Itoa(more)})).FontSize(11).Color(p.faint)
 		}
 	})
 }

@@ -2,34 +2,49 @@
   "id": "github-device-authorization",
   "area": "协作",
   "group": "GitHub",
-  "capability": "GitHub 设备授权",
+  "capability": "通过设备验证码登录代码托管账户，并安全保存和移除令牌",
+  "owner": "GitHub",
+  "verification": "从账户设置开始设备登录，检查验证码与验证页，完成后显示账户；取消或等待过期不得登录。重启读取已保存账户，退出后删除凭据。Linux 同时检查系统凭据服务可用与不可用的提示。",
+  "notes": "令牌存入平台凭据库；Linux 使用系统秘密服务，需要可用的桌面会话及凭据服务。关闭项目标签页或窗口时取消进行中的 GitHub 凭据读取与登录任务，无头测试通过选项向各标签页注入内存凭据库以隔离宿主钥匙串。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/github_account.go",
-      "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/githubapi/device.go",
       "desktop/internal/core/github.go",
-      "desktop/internal/settingswindow/github_account_view.go"
+      "desktop/internal/settingswindow/github_account_view.go",
+      "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/credentials/backend_darwin.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/github_account.go",
-      "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/githubapi/device.go",
       "desktop/internal/core/github.go",
-      "desktop/internal/settingswindow/github_account_view.go"
+      "desktop/internal/settingswindow/github_account_view.go",
+      "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/credentials/backend_other.go"
     ]
   },
-  "owner": "GitHub",
-  "verification": "使用可控时钟验证待授权、退避、过期和成功授权；实际 GitHub OAuth 与钥匙串流程仍需在 macOS 上验收。",
-  "notes": "Viva：GitHub 设备码登录：显示用户码并打开验证页，按服务器给的间隔轮询，处理 slow_down 退避与过期（githubapi/device.go），令牌存平台凭据库并用 currentUser 校验，设置页只显示登录名和阶段。OAuth client ID 内置为产品的 OAuth App（与旧 macOS 客户端 Info.plist 相同），LITHE_GITHUB_CLIENT_ID 只用于换成 fork 或开发用的 OAuth App；设置页是否可登录只取决于内核能否规划 GitHub 请求，github_account_test.go 覆盖未设该变量时仍可登录。设备码流程本身没有专门的自动化测试。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/github_account.go",
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/githubapi/device.go",
+      "desktop/internal/core/github.go",
+      "desktop/internal/settingswindow/github_account_view.go",
+      "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/credentials/backend_other.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

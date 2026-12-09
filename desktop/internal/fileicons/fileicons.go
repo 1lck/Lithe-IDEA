@@ -1,5 +1,5 @@
-// Package fileicons provides file, folder, symbol, and debugger breakpoint icons for the desktop
-// client. File and folder names follow the classification rules of the previous macOS client.
+// Package fileicons provides file, folder, Build tool window, and debugger breakpoint icons for the
+// desktop client. File and folder names follow the classification rules of the previous macOS client.
 // icons.go and icons_tree.go are generated from svg/ by
 // scripts/desktop/generate-desktop-file-icons.sh; see NOTICE.
 package fileicons
@@ -120,10 +120,6 @@ const (
 	kindImage
 	// kindBinary identifies an archive or binary file.
 	kindBinary
-	// kindTypeSymbol identifies a type symbol in outline and symbol-search lists.
-	kindTypeSymbol
-	// kindSymbol identifies a non-type symbol in outline and symbol-search lists.
-	kindSymbol
 	// kindSourceFolder identifies a directory explicitly marked as a source root.
 	kindSourceFolder
 	// kindResourceFolder identifies a directory explicitly marked as a resource root.
@@ -189,8 +185,6 @@ var kindIcons = [kindCount][2]*gfx.Icon{
 	kindDocument:       {&Custom, &CustomDark},
 	kindImage:          {&Image, &ImageDark},
 	kindBinary:         {&Archive, &ArchiveDark},
-	kindTypeSymbol:     {&Class, &ClassDark},
-	kindSymbol:         {&Variable, nil},
 	kindSourceFolder:   {&SourceRoot, &SourceRootDark},
 	kindResourceFolder: {&ResourcesRoot, &ResourcesRootDark},
 	kindModuleFolder:   {&ModuleJava, &ModuleJavaDark},
@@ -308,16 +302,6 @@ func IsPackageSegmentName(name string) bool {
 		}
 	}
 	return !first
-}
-
-// ForType returns the icon for a type symbol in outline and symbol-search lists.
-func ForType(dark bool) gfx.Icon {
-	return iconForKind(kindTypeSymbol, dark)
-}
-
-// ForSymbol returns the icon for a non-type symbol, using the light asset because no dark variant exists.
-func ForSymbol(dark bool) gfx.Icon {
-	return iconForKind(kindSymbol, dark)
 }
 
 // ForBreakpoint returns a debugger gutter icon, preferring muted, disabled, verified, then set state.

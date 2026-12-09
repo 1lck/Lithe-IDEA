@@ -2,20 +2,18 @@
   "id": "search-settings",
   "area": "搜索",
   "group": "搜索与导航",
-  "capability": "搜索与替换文件大小设置",
+  "capability": "分别配置搜索与替换的文件大小上限，查看实际生效值并显式保存或恢复默认。",
   "owner": "Search",
-  "verification": "打开工具→搜索回显真实search.json；确认打开不写文件，应用后回读并在搜索和替换生效；外部编辑后Apply拒绝且保留草稿，刷新重读，恢复默认；明暗主题中英文及两端原生验收。",
-  "notes": "共用Viva页面和Core解析，默认16 MiB、可设置1–64 MiB，替换缺省继承搜索；64 MiB是当前解码和原生I/O安全边界，未支持无限大小。偏好位于平台用户目录，不进入bundle。",
+  "verification": "打开搜索设置，分别修改大小上限并应用，重新打开检查回显；让来源文件同时变化，检查冲突保护；恢复默认后检查替换继承搜索上限，超限文件被排除。",
+  "notes": "默认搜索上限为十六兆字节，可设一至六十四兆字节；替换未单独设置时继承搜索上限。打开页面不写配置。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/search_view.go",
-      "desktop/internal/settingswindow/search_view_test.go",
-      "desktop/internal/settingswindow/search_visual_test.go",
       "desktop/internal/searchprefs/source.go",
-      "desktop/internal/searchprefs/source_test.go",
-      "desktop/internal/workbench/search_preferences.go"
+      "desktop/internal/workbench/search_preferences.go",
+      "desktop/internal/settingswindow/search_view_test.go"
     ]
   },
   "windows": {
@@ -23,11 +21,19 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/search_view.go",
-      "desktop/internal/settingswindow/search_view_test.go",
-      "desktop/internal/settingswindow/search_visual_test.go",
       "desktop/internal/searchprefs/source.go",
-      "desktop/internal/searchprefs/source_test.go",
-      "desktop/internal/workbench/search_preferences.go"
+      "desktop/internal/workbench/search_preferences.go",
+      "desktop/internal/settingswindow/search_view_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/settingswindow/search_view.go",
+      "desktop/internal/searchprefs/source.go",
+      "desktop/internal/workbench/search_preferences.go",
+      "desktop/internal/settingswindow/search_view_test.go"
     ]
   }
 }

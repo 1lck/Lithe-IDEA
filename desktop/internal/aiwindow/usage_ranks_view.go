@@ -285,8 +285,8 @@ func (w *window) perSessionCard(c ui.C, o *overviewModel) {
 			w.rule(c.Part("headRule"))
 			ui.Row(c.Part("columns")).FillWidth().PadSides(7, 14, 7, 14).Gap(8).Items(ui.Center).Children(func() {
 				ui.Row(c.Part("lead")).Grow(1).Basis(0).MinWidth(0)
-				for i, name := range columns {
-					ui.Text(c.KeyInt(i), name).Width(perSessionWidth).Shrink(0).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).TextEnd().Ellipsis()
+				for _, name := range columns {
+					ui.Text(c, name).Width(perSessionWidth).Shrink(0).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).TextEnd().Ellipsis()
 				}
 			})
 			for i, row := range rows {
@@ -302,7 +302,7 @@ func (w *window) perSessionCard(c ui.C, o *overviewModel) {
 						if j == 0 {
 							color = p.muted
 						}
-						ui.Text(c.KeyInt(j), row.format(v)).Width(perSessionWidth).Shrink(0).FontSize(12).Color(color).TextEnd().Ellipsis()
+						ui.Text(c, row.format(v)).Width(perSessionWidth).Shrink(0).FontSize(12).Color(color).TextEnd().Ellipsis()
 					}
 				})
 			}

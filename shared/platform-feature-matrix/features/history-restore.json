@@ -2,28 +2,37 @@
   "id": "history-restore",
   "area": "工作台",
   "group": "本地历史",
-  "capability": "恢复、删除与持久化",
+  "capability": "恢复文件历史版本、修改快照标签或删除快照，并在重启后保留历史",
+  "owner": "Local History",
+  "verification": "在文件本地历史中恢复一条快照，核对编辑器内容并撤销；修改另一条标签、删除一条快照，重启后重新打开历史确认结果。",
+  "notes": "历史保存在用户数据目录中，按项目隔离；恢复现有文件作为可撤销编辑，已删除文件恢复会重新创建目录和文件。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/local_history.go",
-      "desktop/internal/workbench/local_history_view.go"
+      "desktop/internal/workbench/local_history_view.go",
+      "desktop/internal/workbench/local_history_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
       "desktop/internal/workbench/local_history.go",
-      "desktop/internal/workbench/local_history_view.go"
+      "desktop/internal/workbench/local_history_view.go",
+      "desktop/internal/workbench/local_history_test.go"
     ]
   },
-  "owner": "Local History",
-  "verification": "验证恢复、删除、应用重启后持久化和失败回滚。",
-  "notes": "Viva：本地历史由 Core 存储、清理并决定每个事件取哪些快照（history.planEvent），宿主提供事件与文本，存放在平台的用户应用数据目录（每个项目一个目录，不写项目或安装目录）。恢复把快照文本作为一次可撤销编辑放进编辑器，恢复前先记一条恢复快照；支持重命名标签和删除快照。没有专门的自动化测试，原生窗口验收 pending。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/local_history.go",
+      "desktop/internal/workbench/local_history_view.go",
+      "desktop/internal/workbench/local_history_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

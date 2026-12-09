@@ -2,15 +2,18 @@
   "id": "plugin-native-tests",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "插件从编辑器行首或后端启动原生测试。Tests 面板显示结果、跳到源码，并按原构建实例或独立运行器支持的粒度重跑。",
+  "capability": "插件发起原生测试，在测试面板查看结果、跳转源码，并按支持的粒度重跑。",
+  "owner": "Extensions / Tests",
+  "verification": "用合成构建实例和独立测试运行器分别发起测试，核对进度、结果树、源码跳转与重跑；完成回调读取结果分页后关闭上下文，旧会话不能继续访问结果。",
+  "notes": "仅受信任的本地工作区可运行；重跑粒度取决于原实例或独立运行器的声明，结果分页仅在所属完成回调期间可读。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/pluginservice/hosttests.go",
       "desktop/internal/workbench/plugin_tests.go",
-      "desktop/internal/workbench/native_test_runner_test.go",
-      "desktop/internal/workbench/plugin_tests_visual_test.go"
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go"
     ]
   },
   "windows": {
@@ -19,11 +22,18 @@
     "evidence": [
       "desktop/internal/pluginservice/hosttests.go",
       "desktop/internal/workbench/plugin_tests.go",
-      "desktop/internal/workbench/native_test_runner_test.go",
-      "desktop/internal/workbench/plugin_tests_visual_test.go"
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go"
     ]
   },
-  "owner": "Extensions / Tests",
-  "verification": "在可信本地工作区分别运行构建实例和独立运行器。从失败用例跳到源码，重跑为通过后核对行首状态。通过的用例显示普通源码跳转提示。在两个项目中运行同名测试，选中一个项目的套件重跑，再重跑报告中省略项目的用例，确认只执行该项目的用例。工具栏仍可重复独立运行器的原始选择。结束后端会话后，核对独立运行器的禁用提示；有构建实例的测试应能在原实例上普通重跑。",
-  "notes": "插件处理完结果再刷新涉及的文档。测试结果在完成回调期间分页读取。有默认构建实例时，插件测试后可选择重跑原测试或运行默认实例的全部测试。切换控制台编码后，插件进度文字仍按 UTF-8 显示。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hosttests.go",
+      "desktop/internal/workbench/plugin_tests.go",
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go"
+    ]
+  }
 }

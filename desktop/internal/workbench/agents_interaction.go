@@ -326,8 +326,8 @@ func (a *App) agentQueueList(c ui.C, p *project, conversation *agentConversation
 		if to > rows[0] {
 			to--
 		}
-		update := agents.QueueUpdate{Move: queue[rows[0]].ID, To: to}
-		a.afterKey(func() { a.updateAgentQueue(p, conversation, update, surfaceDragDrop, nil) })
+		// The list calls Reorder outside the paint, after a drop or on Alt with Up or Down.
+		a.updateAgentQueue(p, conversation, agents.QueueUpdate{Move: queue[rows[0]].ID, To: to}, surfaceDragDrop, nil)
 	}
 	editLabel := i18n.Shared(lang, "desktop.agents.queue.edit")
 	removeLabel := i18n.Shared(lang, "desktop.agents.queue.remove")

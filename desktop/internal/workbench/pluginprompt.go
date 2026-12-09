@@ -173,20 +173,10 @@ func (a *App) pluginPromptView(c ui.C) {
 			}
 		}
 	})
-	// Enter in a quick pick's list reaches here in the paint after the key, where c.After keeps
-	// nothing. The answer waits for the next wake, so it applies only while the prompt it answers
-	// is still the first: a paint between could not answer the next prompt in its place.
-	answer := func(choice *int) {
-		a.afterKey(func() {
-			if len(a.prompts.queue) > 0 && a.prompts.queue[0] == prompt {
-				a.answerPrompt(choice)
-			}
-		})
-	}
 	switch {
 	case chosen >= 0:
-		answer(&chosen)
+		c.After(func() { a.answerPrompt(&chosen) })
 	case dismissed:
-		answer(nil)
+		c.After(func() { a.answerPrompt(nil) })
 	}
 }
