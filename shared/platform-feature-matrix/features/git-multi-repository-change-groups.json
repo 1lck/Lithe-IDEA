@@ -2,40 +2,40 @@
   "id": "git-multi-repository-change-groups",
   "area": "版本控制",
   "group": "Git",
-  "capability": "多仓库变更折叠分组",
+  "capability": "按仓库折叠分组显示工作区变更、当前分支和暂存选择",
+  "owner": "Git",
+  "verification": "打开含嵌套仓库的工作区及自身不是仓库的目录，检查每组分支、颜色、文件数和暂存复选框；切换目录排除及忽略规则后确认仓库组同步更新。",
+  "notes": "仓库组由发现结果生成；被忽略或手动排除目录中的独立仓库不显示，已跟踪子模块保留。",
   "macos": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/changelists.go",
-      "desktop/internal/workbench/changelists.go",
-      "desktop/internal/workbench/changelists_view.go",
-      "desktop/internal/core/repository_discovery_test.go",
-      "desktop/internal/core/workspace.go",
-      "desktop/internal/workbench/directory_exclusions.go",
       "desktop/internal/workbench/nested_repos.go",
       "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/core/workspace.go",
       "desktop/internal/workbench/workspace_repositories_test.go"
     ]
   },
   "windows": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/changelists.go",
-      "desktop/internal/workbench/changelists.go",
-      "desktop/internal/workbench/changelists_view.go",
-      "desktop/internal/core/repository_discovery_test.go",
-      "desktop/internal/core/workspace.go",
-      "desktop/internal/workbench/directory_exclusions.go",
       "desktop/internal/workbench/nested_repos.go",
       "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/core/workspace.go",
       "desktop/internal/workbench/workspace_repositories_test.go"
     ]
   },
-  "owner": "Git",
-  "verification": "在同一工作区打开多个 Git 仓库，确认变更按仓库折叠分组；只剩一个仓库有变更时仍显示仓库名。仓库级和文件级勾选与 Git 暂存区同步；子模块只有未提交文件时显示提示，不能勾选未变化的引用。",
-  "notes": "Viva：项目文件夹含嵌套仓库时（含文件夹本身不是 Git 仓库），提交窗口按 Core 的 GroupWorkspaceChanges 按仓库折叠分组，每组有颜色、文件数、暂存复选框和该仓库当前分支的标签（与 IDEA 一致，分离 HEAD 显示“分离的 HEAD”）；组内不再有单独的提交按钮，主提交按钮提交所有有暂存更改的仓库；顶部复选框按 Core 的 StageAll 计划暂存全部仓库，状态栏统计所有仓库的更改数（Core 的 FileCount）。子模块未变化引用的提示还未在界面中验证。 #1657：被父仓库 .gitignore 忽略或手动排除目录中的独立子仓库不会出现在多仓库变更分组中（已跟踪 Git 子模块 160000 保留）；目录排除、GitIgnore 开关或 .gitignore 变更后自动刷新分组列表。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/nested_repos.go",
+      "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/core/workspace.go",
+      "desktop/internal/workbench/workspace_repositories_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

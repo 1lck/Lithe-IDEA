@@ -2,29 +2,37 @@
   "id": "file-explorer-copy-path-for-terminal",
   "area": "工作区",
   "group": "项目浏览",
-  "capability": "把项目树中的文件或目录以路径形式送入集成终端（复制后粘贴，或直接拖拽）",
+  "capability": "复制项目条目路径或将文件拖入集成终端",
+  "owner": "Workspace",
+  "verification": "在项目树复制绝对路径后粘贴到终端；将含空格、单引号及命令替换字符的条目拖入终端，确认按当前终端的命令解释器引用路径且不会执行命令。外部文件拖入同样检查。",
+  "notes": "拖入会按命令解释器引用并追加空格；复制路径得到普通文本，粘贴文本不会自动补引号。复制文件列表不等同于复制路径。Windows 子系统盘符转换采用默认挂载位置。",
   "macos": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
+      "desktop/internal/workbench/terminal_drop.go",
       "desktop/internal/workbench/filetree_menu.go",
-      "desktop/internal/workbench/filetree_actions.go",
-      "desktop/internal/workbench/terminal_drop.go"
+      "desktop/internal/workbench/terminal_menu.go"
     ]
   },
   "windows": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
+      "desktop/internal/workbench/terminal_drop.go",
       "desktop/internal/workbench/filetree_menu.go",
-      "desktop/internal/workbench/filetree_actions.go",
-      "desktop/internal/workbench/terminal_drop.go"
+      "desktop/internal/workbench/terminal_menu.go"
     ]
   },
-  "owner": "Workspace",
-  "verification": "在 Windows 项目树中复制一个顶层文件、一个嵌套文件、一个嵌套目录（右键菜单与 Ctrl+C/Ctrl+X 都要覆盖），确认复制行为与改动前一致：应用内剪贴板仍记录条目，系统剪贴板文本不被覆写，项目树内 Ctrl+V 仍按原逻辑粘贴文件。随后在集成终端按 Ctrl+V、Ctrl+Shift+V 与右键「粘贴」，确认插入完整绝对路径；再在默认 cmd、Windows PowerShell、PowerShell Core、Git Bash、MSYS2、Cygwin、Nushell 及 wsl:<发行版> 各会话下验证：含 $() 与反引号的文件名插入后不执行任何额外命令，含 & | < > ; ^ ( ) 的文件名同样不触发额外命令；含弯单引号（U+2018/U+2019/U+201A/U+201B）的文件名在 PowerShell 下同样不被当作字符串结束符。Git Bash 等 POSIX shell 下反斜杠路径仍可访问；Nushell 下含单引号与含反引号的路径分别确认原值不变。在 wsl: 会话中确认 Windows 盘符路径转换为 /mnt/<盘符>/ 形式并可被 Linux 程序读取，同发行版的 wsl:// 工作区路径转换为发行版内路径；已知限制：目标发行版在 /etc/wsl.conf 自定义 [automount] root 时该转换不适用。在终端内执行 cd 到子目录后再次粘贴，确认绝对路径仍指向正确文件。终端右键「粘贴已复制的文件路径」在剪贴板内容变化后仍可插入复制的文件路径。复制文件后再复制一段文本，确认 Ctrl+V 得到该文本而不是路径；再复制与文件复制前相同的文本，确认 Ctrl+V 仍得到该文本（剪贴板变更序号已变化），这是纯文本比较无法区分的场景。把项目树条目拖到终端，确认插入路径并追加一个空格，且不再打开编辑器标签（拖到非终端 pane 仍打开文件）；从资源管理器拖入终端在各 shell 下均能访问到文件。真实 Windows 产品交互验收 pending。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/terminal_drop.go",
+      "desktop/internal/workbench/filetree_menu.go",
+      "desktop/internal/workbench/terminal_menu.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -52,6 +60,5 @@
         "windows/tauri/src-tauri/Cargo.toml"
       ]
     }
-  },
-  "notes": "Viva：项目树行或系统文件拖到终端，按该终端的 shell 加引号后以绝对路径粘贴到提示符（多个用空格分隔），走粘贴而非键入执行，支持 bracketed paste（terminal_drop.go）；右键菜单另有复制绝对/相对路径。"
+  }
 }

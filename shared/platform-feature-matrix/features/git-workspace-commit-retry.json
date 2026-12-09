@@ -2,13 +2,19 @@
   "id": "git-workspace-commit-retry",
   "area": "版本控制",
   "group": "Git",
-  "capability": "失败后只重试未完成的提交或推送步骤",
+  "capability": "失败后复核并重试尚未完成的工作区提交步骤",
+  "owner": "Git",
+  "verification": "在多仓库提交中使后一个仓库失败，检查已成功结果保留；修复后点击重试，确认复核原计划仓库及范围，成功仓库不重复提交。",
+  "notes": "重试传回失败会话，保留原说明、作者和范围；提交完成后的独立推送窗口维护自己的结果，尚无统一的提交与推送重试入口。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/commit.go",
-      "desktop/internal/core/gitcommit.go"
+      "desktop/internal/workbench/commit_nested.go",
+      "desktop/internal/core/gitcommit.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/gitpush_workspace.go"
     ]
   },
   "windows": {
@@ -16,12 +22,23 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/commit.go",
-      "desktop/internal/core/gitcommit.go"
+      "desktop/internal/workbench/commit_nested.go",
+      "desktop/internal/core/gitcommit.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/gitpush_workspace.go"
     ]
   },
-  "owner": "Git",
-  "verification": "让子仓库推送失败，确认父仓库被阻塞、独立仓库成功；重试计划应显示子仓库只推送，验证子仓库提交数不增加，随后才提交和推送父仓库。",
-  "notes": "Viva：项目仓库提交失败后的重试已接入（commit.go 的 retryCommit，Core 的 CanRetry 与 Previous 会话）。但提交请求只包含项目仓库（commit.go 的 request 只传 ID \".\"），子仓库仅推送的重试计划和父仓库阻塞的多仓库流程在 UI 中不可达。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/commit.go",
+      "desktop/internal/workbench/commit_nested.go",
+      "desktop/internal/core/gitcommit.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/gitpush_workspace.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -77,7 +78,12 @@ func TestAgentHistoryOpensInEditorTabAndContinuesInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	dormant.prompt = "Continue in editor tab"
-	dormant.attach(notePath)
+	// A picked text file becomes an inline mention once its preview read classifies it; Send
+	// waits for that, so the prompt is continued only after it.
+	h.app.addAttachments(dormant, []string{notePath})
+	h.settleUntil("the attached file mentioned inline", func() bool {
+		return len(dormant.composer.pendingFiles) == 0 && strings.Contains(dormant.prompt, "@note.txt")
+	})
 	h.app.continueConversation(h.app.project, dormant, surfaceShortcut)
 	h.settleUntil("resumed prompt delivered", func() bool { return fake.count("agents.prompt") == 1 && !dormant.busy })
 
@@ -97,7 +103,7 @@ func TestAgentHistoryOpensInEditorTabAndContinuesInPlace(t *testing.T) {
 		Attachments []agents.InputAttachment `json:"attachments"`
 	}
 	if sent := fake.sent("agents.prompt"); json.Unmarshal(sent[0], &sentPrompt) != nil ||
-		sentPrompt.Session != "agent-1" || sentPrompt.Text != "Continue in editor tab" ||
+		sentPrompt.Session != "agent-1" || sentPrompt.Text != "Continue in editor tab @note.txt" ||
 		len(sentPrompt.Attachments) != 1 || sentPrompt.Attachments[0].Path != notePath {
 		t.Fatalf("prompt payload = %s", sent)
 	}

@@ -2,44 +2,43 @@
   "id": "declarative-plugin-contract",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "声明式插件契约 v1（插件不在宿主进程内运行代码），API 2 支持运行时启动、插件自带运行时、启动模板、具名宿主集成与宿主 UI；API 3 通过 requires 声明能力版本，Core 新增构建展示字段、语言导入配置与可选 ui 2 包内网页的校验契约，各平台宿主分别接入并声明支持",
+  "capability": "安装声明式插件时核对宿主能力与权限，并按声明在独立进程中启动插件后端。",
+  "owner": "Extensions",
+  "verification": "用合成清单分别声明受支持和未支持的能力，核对安装准入；打开工作区触发后端，检查启停、版本切换、包内路径越界拒绝及关闭后的进程释放。",
+  "notes": "宿主只接入声明支持的能力和已注册的方法；只读构建模型输入、执行提供者、键位导入及包信任能力未声明，不能将完整契约视为全部已实现。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/plugin_session.go",
-      "desktop/internal/core/plugin_session_test.go",
-      ".agents/notes/implemented/architecture/2026-11-08-viva-plugin-backend-bridge.md",
-      "desktop/internal/core/plugin_installed.go",
-      "desktop/internal/core/plugin_installed_test.go",
-      "desktop/internal/pluginservice/settings_editor.go",
-      "desktop/internal/pluginservice/settings_editor_test.go",
-      "desktop/internal/workbench/startup.go",
-      "desktop/internal/workbench/startup_test.go",
-      "desktop/internal/workbench/plugintools.go",
-      "desktop/internal/pluginservice/toolwindows.go"
+      "desktop/internal/pluginhost/pluginhost.go",
+      "desktop/internal/pluginhost/hostservices.go",
+      "desktop/internal/plugininstall/plugininstall.go",
+      "desktop/internal/pluginservice/backendhost.go",
+      "desktop/internal/workbench/startup.go"
     ]
   },
   "windows": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/plugin_session.go",
-      "desktop/internal/core/plugin_session_test.go",
-      ".agents/notes/implemented/architecture/2026-11-08-viva-plugin-backend-bridge.md",
-      "desktop/internal/core/plugin_installed.go",
-      "desktop/internal/core/plugin_installed_test.go",
-      "desktop/internal/pluginservice/settings_editor.go",
-      "desktop/internal/pluginservice/settings_editor_test.go",
-      "desktop/internal/workbench/startup.go",
-      "desktop/internal/workbench/startup_test.go",
-      "desktop/internal/workbench/plugintools.go",
-      "desktop/internal/pluginservice/toolwindows.go"
+      "desktop/internal/pluginhost/pluginhost.go",
+      "desktop/internal/pluginhost/hostservices.go",
+      "desktop/internal/plugininstall/plugininstall.go",
+      "desktop/internal/pluginservice/backendhost.go",
+      "desktop/internal/workbench/startup.go"
     ]
   },
-  "owner": "Extensions",
-  "notes": "Viva 的生产启动入口现通过 DesktopOptions 装配同一个原有 Core client，插件发现、Build/Debug/LSP 计划和会话生命周期不再只存在于注入测试选项中。安装目录的版本选择复用 Core 既有数字版本规则，选择最新版本后再检查启用状态，不能回退启用旧版；清单设置投影绑定安装注册的 ID/版本，保存另校验原生目录身份和清单字节。固定 Core 支持 languages 3 TextMate 并撤回 languages 2；settings 2、完整宿主 UI、可信市场安装和全部真实插件生命周期仍未验收，不声明完整支持。公开插件文档须在本 PR 合并后按规则同步。2026-11-11 起契约版本归 0，Viva 声明 ui 0：ui.toolWindows 的文本窗口、包内网页窗口和插件视图停靠到工具栏，由 Core 统一排列，停用期间保留位置；旧的原生树/列表已由插件视图取代（见 declarative-native-plugin-ui），ui.commands 入口尚未接入。",
-  "verification": "macOS Core 桥接测试覆盖能力拒绝、启动计划、受控后端进程和会话清理，并验证 TextMate 声明与编辑器解析；旧 Core 固定版本的 Windows 桥接测试已运行，更新后的 Core 尚待 Windows 重跑。完整验收需在两平台安装、启停真实插件，验证权限、路径、安全、进程清理及发行目录不变。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginhost/pluginhost.go",
+      "desktop/internal/pluginhost/hostservices.go",
+      "desktop/internal/plugininstall/plugininstall.go",
+      "desktop/internal/pluginservice/backendhost.go",
+      "desktop/internal/workbench/startup.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

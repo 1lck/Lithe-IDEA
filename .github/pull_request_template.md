@@ -66,16 +66,15 @@
 
 ### 多平台对齐
 
-Lithe 的目标是 macOS 与 Windows 能力对齐。必须选下面一项：
+Lithe 的目标是 macOS、Windows 与 Linux 能力对齐。必须选下面一项：
 
-- [ ] **两端都具备**：合入后 macOS 与 Windows 都具备该能力（本 PR 同时实现，或本 PR 补齐另一端）
-- [ ] **只实现了 macOS**：已为 Windows 提交跟进 Issue：#
-- [ ] **只实现了 Windows**：已为 macOS 提交跟进 Issue：#
-- [ ] **刻意只属于某个平台**（功能矩阵中另一端记为 `platform-specific`），理由：
+- [ ] **三个平台都具备**：合入后 macOS、Windows 与 Linux 都具备该能力（本 PR 同时实现，或本 PR 补齐其余平台）
+- [ ] **只实现了部分平台**：已实现：　　；已为未实现的平台提交跟进 Issue：#
+- [ ] **刻意只属于部分平台**（功能矩阵中其余平台记为 `platform-specific`），理由：
 
 <!--
-单平台 feat 必须提交跟进 Issue，不能只在本 PR 里口头说明“以后补”。Issue 用“功能建议”模板，
-“目标平台”选未实现的那一端，写清当前缺口和期望行为，流程见 `submit-lithe-issue` Skill。
+只实现部分平台的 feat 必须提交跟进 Issue，不能只在本 PR 里口头说明“以后补”。Issue 用“功能建议”模板，
+“目标平台”选未实现的平台，写清当前缺口和期望行为，流程见 `submit-lithe-issue` Skill。
 可共享的逻辑即使只有一端上线，也必须先在 Rust Core 实现并补齐共享契约和 fixture，
 不得先写在 Go 平台层里再“以后迁移”（见下方“逻辑归属”）。
 -->

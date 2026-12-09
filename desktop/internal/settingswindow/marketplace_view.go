@@ -489,6 +489,10 @@ func (w *window) marketRowAction(c ui.C, language i18n.Language, plugin core.Mar
 func (w *window) marketDetail(c ui.C, language i18n.Language) {
 	m := w.market
 	index, found := m.index[m.selected]
+	if m.linkedMissing() {
+		w.emptyDetail(c, i18n.SharedFormat(language, "desktop.marketplace.linkedPluginMissing", map[string]string{"plugin": m.linked}), 36)
+		return
+	}
 	if m.status != marketReady || !found {
 		w.emptyDetail(c, i18n.Shared(language, "native.selectAPlugin"), 36)
 		return

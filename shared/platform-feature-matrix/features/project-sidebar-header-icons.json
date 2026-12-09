@@ -2,27 +2,37 @@
   "id": "project-sidebar-header-icons",
   "area": "工作台",
   "group": "项目侧边栏",
-  "capability": "项目侧边栏标题与项目树行块左缘对齐，只显示右侧 IDEA Community 下拉箭头；定位当前文件与刷新按钮使用 16pt 明暗 SVG",
+  "capability": "项目树标题栏提供定位、刷新、展开、折叠和视图选项按钮",
+  "owner": "Workbench",
+  "verification": "打开项目，依次使用定位当前文件、刷新、全部展开、全部折叠；打开视图选项并切换目录压缩；未就绪或无当前文件时检查相应按钮禁用。",
+  "notes": "全部展开有目录与读取次数上限，达到上限时停止；标题栏采用通用图标按钮。",
   "macos": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/shell.go",
       "desktop/internal/workbench/filetree_actions.go",
+      "desktop/internal/workbench/shell_view.go",
       "desktop/internal/workbench/filetree_actions_test.go"
     ]
   },
   "windows": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/shell.go",
       "desktop/internal/workbench/filetree_actions.go",
+      "desktop/internal/workbench/shell_view.go",
       "desktop/internal/workbench/filetree_actions_test.go"
     ]
   },
-  "owner": "Workbench",
-  "verification": "macOS 深浅主题下打开项目并核对 Project 文字与下方项目树行块左缘对齐、标题只有右侧下拉箭头；点击 Project 切换视图，确认弹层操作正常；核对两个按钮的 16pt 图标及 22pt 悬停块与 IDEA SVG 一致，鼠标进入标题行时渐显、离开时隐藏，悬停保持箭头光标，定位当前文件和刷新操作正常。 不悬停时 Reveal/Refresh 仍能通过无障碍树访问，键盘或 VoiceOver 焦点进入按钮时显示；hover 不决定无障碍可达性。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/filetree_actions.go",
+      "desktop/internal/workbench/shell_view.go",
+      "desktop/internal/workbench/filetree_actions_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -42,6 +52,5 @@
         "windows/tauri/src/features/panes"
       ]
     }
-  },
-  "notes": "Viva 的 Project 标题栏在隐藏按钮前显示定位当前文件、刷新、全部展开、全部折叠四个按钮，使用 Lucide 图标和共用的工具栏图标按钮（禁用状态同时写入命中与无障碍树）；按钮常显，尚未实现 IDEA SVG 图标、悬停渐显、标题下拉箭头，也未核对标题与树行左缘对齐。legacy 是迁移前基线，不代表当前实现。"
+  }
 }

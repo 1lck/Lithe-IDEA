@@ -2,7 +2,10 @@
   "id": "run-processes-end-with-ide",
   "area": "运行与调试",
   "group": "运行",
-  "capability": "退出 IDE 时结束它启动的全部运行、终端、服务、测试、语言服务器和插件子进程，不留下孤儿进程；IDE 崩溃或被强制结束时由监护进程兜底",
+  "capability": "正常退出时停止宿主拥有的运行与辅助进程，下次启动可处理异常退出遗留的进程。",
+  "owner": "Run",
+  "verification": "用合成插件启动运行、语言服务、后端及调试进程并打开终端，正常退出后检查进程消失；强制结束宿主再重启，检查台账识别与清理，且不误杀进程号复用后的其他程序。",
+  "notes": "尚无跨平台的常驻监护进程保证崩溃瞬间清理；遗留进程依靠下次启动的台账检查。Windows 构建进程另有作业对象的关闭清理。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -10,18 +13,13 @@
       "desktop/internal/workbench/app.go",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/process_exit.go",
-      "desktop/internal/workbench/process_exit_test.go",
       "desktop/internal/workbench/startup_sweep.go",
-      "desktop/internal/workbench/startup_sweep_unix_test.go",
       "desktop/internal/processledger/processledger.go",
-      "desktop/internal/processledger/processledger_unix.go",
-      "desktop/internal/processledger/processledger_test.go",
-      "desktop/internal/processledger/processledger_unix_test.go",
       "desktop/internal/pluginservice/leftovers.go",
       "desktop/internal/pluginservice/backendhost.go",
-      "desktop/internal/pluginservice/backendhost_stop_test.go",
       "desktop/internal/pluginbackend/pluginbackend.go",
-      "desktop/internal/core/plugin_session_test.go"
+      "desktop/internal/processledger/processledger_unix.go",
+      "desktop/internal/buildprocess/process_unix.go"
     ]
   },
   "windows": {
@@ -31,24 +29,31 @@
       "desktop/internal/workbench/app.go",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/process_exit.go",
-      "desktop/internal/workbench/process_exit_test.go",
       "desktop/internal/workbench/startup_sweep.go",
       "desktop/internal/processledger/processledger.go",
-      "desktop/internal/processledger/processledger_windows.go",
-      "desktop/internal/processledger/processledger_test.go",
-      "desktop/internal/processledger/processledger_windows_test.go",
       "desktop/internal/pluginservice/leftovers.go",
       "desktop/internal/pluginservice/backendhost.go",
-      "desktop/internal/pluginservice/backendhost_stop_test.go",
       "desktop/internal/pluginbackend/pluginbackend.go",
-      "desktop/internal/core/plugin_session_test.go",
-      "desktop/internal/localshell/backend_windows.go",
-      "desktop/internal/localshell/shell_windows_test.go"
+      "desktop/internal/processledger/processledger_windows.go",
+      "desktop/internal/buildprocess/process_windows.go"
     ]
   },
-  "owner": "Run",
-  "verification": "运行一个长驻服务（如本地 HTTP 服务）、一个 setsid 脱离的后台进程和一个忽略终止信号的程序，分别通过菜单退出、更新重启和对主进程 kill -9 关闭 IDE，确认除用户选择保留的项目外，带本实例 LITHE_PROCESS_SCOPE 的进程全部退出、端口已释放；主进程和监护进程同时被结束后再次启动，确认残留进程出现在启动清扫确认中。 Windows Run 原生测试按父 PID 和 ping.exe 名称唯一识别夹具后代，覆盖快照乱序、大小写、缺失和歧义；停止前持有该后代进程句柄，以两秒退出信号确认根进程和后代结束，以零等待确认另一窗口仍在运行；cmd 禁用 AutoRun，首字节就绪等待有界，夹具在断言失败时也清理所属进程树。 退出耗时（#2590）：在同一个项目里让多个插件后端同时运行，菜单退出或点击关闭按钮，确认插件后端的停止由宿主并行发出并随各自退出完成，整体耗时由最慢的那个后端自身的关闭时间决定，不再被每个后端 0～5 秒的事件等待空闲上限拖住；宿主测试 TestStopAllWakesABackendBlockedInTheCoreEventWait 用模拟 Core 等待语义的内核验证先发停止请求才取消服务循环，TestPluginBackendStopRequestWakesABlockedEventWait 用真实 Core 验证停止请求能唤醒阻塞中的事件等待。",
-  "notes": "关闭项目或窗口时结束该项目的 Run 会话、调试会话、测试和终端（先确认，见 process-termination-policy）。IDE 异常退出后的遗留进程：运行、构建、调试适配器、插件工具和终端写入进程台账（PID、启动时间和命令，防 PID 复用），macOS 用 ps 读取启动时间和命令名，Windows 通过进程句柄读取创建时间和程序路径、不启动 ps 等外部程序（否则构建时会闪出控制台窗口），下次启动由 Core 的 processLifecycle.resolve（startupSweep）决定，运行、构建、调试适配器和插件工具直接结束，终端按设置询问或直接结束，确认窗口里可结束或保留；Core 不可用时全部交给用户决定、不自动结束。结束时 macOS 先 SIGTERM，等待 Core 给出的停止时长后再 SIGKILL；Windows 没有停止请求，直接 TerminateProcess。两端都没有监护进程，崩溃当下不清理；Windows 构建类进程另有 Job Object 在崩溃时连带结束。 退出时插件后端的停止（#2590）：宿主先向每个后端发出 Core 的停止请求（它入队的状态事件会唤醒服务循环正阻塞的事件等待），再取消服务循环并等它结束，同一个 30 秒截止时间覆盖这两步；此前先取消、后发停止请求，而 Core 不会因取消唤醒等待，每个后端的停止要多等最长 5 秒的空闲上限，约 8 个会话并行时退出被拖住 3.3～4.9 秒。Core 不因取消唤醒等待是 Core 自己的缺陷，另见 Lithe-core-rust#244；退出路径上远程连接关闭（最长 10 秒）、日志窗口和 AI 窗口的等待不在这次改动内。macOS 与 Windows 共用这段代码，两端的实际退出耗时均未实测。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/app.go",
+      "desktop/internal/workbench/runs.go",
+      "desktop/internal/workbench/process_exit.go",
+      "desktop/internal/workbench/startup_sweep.go",
+      "desktop/internal/processledger/processledger.go",
+      "desktop/internal/pluginservice/leftovers.go",
+      "desktop/internal/pluginservice/backendhost.go",
+      "desktop/internal/pluginbackend/pluginbackend.go",
+      "desktop/internal/processledger/processledger_unix.go",
+      "desktop/internal/buildprocess/process_unix.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

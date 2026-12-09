@@ -78,10 +78,14 @@ func DevelopmentBuild() string {
 	return executable + "\x00" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 }
 
-// HandOffArgs are the arguments a start gives the running copy. The path is the absolute one
+// HandOffArgs are the arguments a start gives the running copy. A link travels as the
+// canonical lithe:// link Core returned, which that copy plans again. A path is the absolute one
 // Target resolved, since that copy runs in another working directory; "--" keeps a path that
 // starts with a dash a path.
-func HandOffArgs(path string) []string {
+func HandOffArgs(path string, link *core.CLILink) []string {
+	if link != nil {
+		return []string{link.Href}
+	}
 	if path == "" {
 		return []string{}
 	}

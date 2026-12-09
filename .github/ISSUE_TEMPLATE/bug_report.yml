@@ -21,6 +21,7 @@ body:
       options:
         - macOS
         - Windows
+        - Linux
         - Other / 其他
     validations:
       required: true

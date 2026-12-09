@@ -2,7 +2,10 @@
   "id": "lsp-inlay-hints",
   "area": "编辑器",
   "group": "语言服务",
-  "capability": "内联提示",
+  "capability": "在代码中显示语言服务提供的参数名等内联提示",
+  "owner": "Editor / Language Tooling",
+  "verification": "用合成语言服务返回视口内提示及延迟解析内容，检查滚动、悬停和编辑后的更新；关闭设置、服务或文档后提示清除，失败重试应有界。",
+  "notes": "按视口及有限预取请求，单视口最多保留五百一十二条；内容取决于语言服务能力。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -23,7 +26,14 @@
       "desktop/internal/editorview/inlayhints.go"
     ]
   },
-  "owner": "Editor / Language Tooling",
-  "verification": "以声明该能力的合成语言服务器验证可见行请求、编辑与服务刷新、失败后的单次重试及恢复、折行和选区几何、设置禁用后清理。",
-  "notes": "Viva 在 macOS 和 Windows 共享实现。原生平台验证待补。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/inlay_hints.go",
+      "desktop/internal/workbench/lsp_actions_test.go",
+      "desktop/internal/core/plugin_semantics.go",
+      "desktop/internal/editorview/inlayhints.go"
+    ]
+  }
 }

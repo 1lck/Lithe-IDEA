@@ -2,35 +2,55 @@
   "id": "markdown-images-links",
   "area": "编辑器",
   "group": "Markdown",
-  "capability": "图片导入与链接定位",
+  "capability": "在文档预览中显示图片，并打开链接或跳转到文档标题",
+  "owner": "Editor",
+  "verification": "打开含本地图片、网络图片、相对文件链接及标题锚点的文档，检查跳转和失败替代文字；单文件与项目模式分别验证图片读取范围，目录外路径与危险协议应拒绝。",
+  "notes": "Linux 发行构建走原生图片解码，矢量图片及其他未支持格式显示替代文字；网络图片受代理、超时和大小限制。本项不包含粘贴图片自动写入文件。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/markdown_preview.go",
       "desktop/internal/workbench/markdown_preview_test.go",
       "desktop/internal/workbench/markdown_images.go",
       "desktop/internal/workbench/markdown_images_test.go",
       "desktop/internal/workbench/markdown_web.go",
-      "desktop/internal/workbench/markdown_web_test.go"
+      "desktop/internal/workbench/markdown_web_test.go",
+      "desktop/internal/workbench/preview_pages.go",
+      "scripts/desktop/package-desktop.sh",
+      "desktop/go.mod"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/markdown_preview.go",
       "desktop/internal/workbench/markdown_preview_test.go",
       "desktop/internal/workbench/markdown_images.go",
       "desktop/internal/workbench/markdown_images_test.go",
       "desktop/internal/workbench/markdown_web.go",
-      "desktop/internal/workbench/markdown_web_test.go"
+      "desktop/internal/workbench/markdown_web_test.go",
+      "desktop/internal/workbench/preview_pages.go",
+      "scripts/desktop/package-desktop.sh",
+      "desktop/go.mod"
     ]
   },
-  "owner": "Editor",
-  "verification": "验证本地图片、远程图片、相对链接和打开源文件行为。 运行 scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestMarkdownPreviewShowsRelativeAndRemoteImages|TestMarkdownImageSource' -count=1，覆盖 Viva 原生页的相对图片、本地 HTTP 服务图片、404 与 SVG 显示替代文字；web view 页运行 -run 'TestMarkdownWebPageFollowsLinksAndServesImagesAsCoreResolvesThem|TestMarkdownImagesAreServedOnlyAsCoreResolvesThem'，覆盖图片只按 Core 解析结果提供（含 SVG 图片）、远程图片由宿主拉取并缓存、页内链接交回宿主跳转；实机检查大图缩放与深浅主题仍待验收。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/markdown_preview.go",
+      "desktop/internal/workbench/markdown_preview_test.go",
+      "desktop/internal/workbench/markdown_images.go",
+      "desktop/internal/workbench/markdown_images_test.go",
+      "desktop/internal/workbench/markdown_web.go",
+      "desktop/internal/workbench/markdown_web_test.go",
+      "desktop/internal/workbench/preview_pages.go",
+      "scripts/desktop/package-desktop.sh",
+      "desktop/go.mod"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -49,6 +69,5 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva 的 Markdown 预览由 Viva 自己的 markdown 解析与 MarkdownView 绘制，链接片段带命中区：http/https/mailto 交给系统打开，相对路径按文档目录解析后在工作台打开文件，锚点按 GitHub slug 匹配标题并滚动；其他 scheme 不跟随，避免从文档文本启动本地处理器。图片在预览中显示：相对路径与 file 地址按文档目录读取，http/https 经网络设置的代理下载（markdown_images.go），PNG/JPEG/GIF 解码后按原尺寸绘制；SVG 等无法解码的格式和下载失败时显示替代文字，锚点、data 与其他 scheme 不加载。"
+  }
 }

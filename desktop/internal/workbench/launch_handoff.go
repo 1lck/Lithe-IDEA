@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 // A later start of Lithe on the same user data hands its launch to the copy already running
@@ -24,6 +25,10 @@ var errLaunchesDropped = errors.New("launches handed to this process were droppe
 
 // errLaunchNotHandedOff is the failure of arguments that are not a launch a start hands over.
 var errLaunchNotHandedOff = errors.New("handed arguments are not a window launch")
+
+// errNotLitheLink is the failure of a link event from the system that Core does not read as a
+// lithe:// link.
+var errNotLitheLink = errors.New("the system opened a link that is not a lithe link")
 
 // LaunchInbox takes the launches later starts hand to this process. Viva's single-instance
 // listener calls Receive on a goroutine of its own and answers the start once it returns, so
@@ -127,14 +132,31 @@ func (a *App) closeLaunches() {
 // Core reads them again and the path is observed here once more, before anything opens.
 func (a *App) receiveLaunch(args []string) {
 	a.performed("app.launch.handOff", surfaceLaunch)
+	a.applyLaunch(args, false)
+}
+
+// receiveSystemLink applies a lithe:// link the system opened Lithe with (macOS). Any program
+// can open a link, so Core reads it like a handed launch, and only a link is taken.
+func (a *App) receiveSystemLink(url string) {
+	a.performed("app.launch.link", surfaceLaunch)
+	a.applyLaunch([]string{url}, true)
+}
+
+// applyLaunch plans args through Core and opens what they name: a folder or a file, or, for a
+// lithe:// link, the plugin's marketplace listing, which never installs anything by itself.
+// linkOnly refuses everything but a link.
+func (a *App) applyLaunch(args []string, linkOnly bool) {
 	a.window.Show()
 	a.background(nil, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		plan, err := a.kernel.PlanCLILaunch(ctx, args)
 		if err == nil && !plan.HandOff {
 			err = errLaunchNotHandedOff
 		}
+		if err == nil && linkOnly && plan.Link == nil {
+			err = errNotLitheLink
+		}
 		path, file := "", false
-		if err == nil {
+		if err == nil && plan.Link == nil {
 			path, file, err = cli.Target(ctx, a.kernel, plan.Path)
 		}
 		return func(a *App) {
@@ -143,9 +165,31 @@ func (a *App) receiveLaunch(args []string) {
 				a.notifyError(a.text.Errors.OpenFailed(err.Error()))
 				return
 			}
+			if plan.Link != nil {
+				a.openLink(plan.Link)
+				return
+			}
 			a.openLaunchTarget(path, file)
 		}
 	})
+}
+
+// openStartupLink shows the link this process was started with, once its window exists.
+func (a *App) openStartupLink() {
+	link := a.startupLink
+	a.startupLink = nil
+	if link != nil {
+		a.performed("app.launch.link", surfaceLaunch)
+		a.openLink(link)
+	}
+}
+
+// openLink shows what a lithe:// link names. Core gives every link a kind; a plugin link opens
+// the Marketplace on the plugin's listing in the community store.
+func (a *App) openLink(link *core.CLILink) {
+	if link.Kind == "plugin" {
+		a.openMarketplacePlugin(surfaceLaunch, link.PluginID)
+	}
 }
 
 // openLaunchTarget opens a resolved launch target in this window: a regular file in an

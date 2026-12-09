@@ -1,0 +1,51 @@
+{
+  "id": "lithe-deep-links",
+  "area": "应用与设置",
+  "group": "CLI",
+  "capability": "点击插件详情链接打开应用并展示市场详情，不自动安装",
+  "owner": "Desktop",
+  "verification": "安装当前客户端后点击 lithe://plugins/ 加合法插件标识的链接，分别检查冷启动与应用已运行时显示对应市场详情；检查没有自动安装，非法路径、查询参数和片段被拒绝。",
+  "notes": "macOS 通过系统链接事件接收；Windows 通过安装器注册协议并传入启动参数；Linux 包声明协议处理并通过桌面入口传入链接，依赖桌面环境关联注册。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/viva.toml",
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/settingswindow/marketplace_model.go",
+      "desktop/internal/settingswindow/marketplace_link_test.go",
+      "scripts/desktop/package-desktop.sh",
+      "scripts/install/linux.sh"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/viva.toml",
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/settingswindow/marketplace_model.go",
+      "desktop/internal/settingswindow/marketplace_link_test.go",
+      "scripts/desktop/package-desktop.sh",
+      "scripts/install/linux.sh"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/viva.toml",
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/settingswindow/marketplace_model.go",
+      "desktop/internal/settingswindow/marketplace_link_test.go",
+      "scripts/desktop/package-desktop.sh",
+      "scripts/install/linux.sh"
+    ]
+  }
+}

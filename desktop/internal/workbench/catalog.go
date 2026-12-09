@@ -255,12 +255,12 @@ var catalog = []item{
 	{id: itemCommit, zone: zoneLeftTop, icon: &toolicons.Commit, label: func(m *i18n.Messages) string { return m.Tools.Commit }, panel: true},
 	{id: itemStructure, zone: zoneLeftTop, icon: &toolicons.Structure, label: func(m *i18n.Messages) string { return m.Tools.Structure }, panel: true},
 	{id: itemFind, zone: zoneLeftTop, icon: &toolicons.Find, label: func(m *i18n.Messages) string { return m.Tools.Find }, panel: true},
+	{id: itemGitHub, zone: zoneLeftTop, icon: stripeLucide(icons.Github), label: func(m *i18n.Messages) string { return m.Tools.GitHub }, shortcut: "tool.github", panel: true, local: true},
 	// The "…" button follows the top group, where the earlier client and IDEA put it; it lists
 	// the hidden buttons rather than opening a tool window.
 	{id: itemToolWindows, zone: zoneLeftTop, icon: stripeLucide(icons.Ellipsis), label: func(m *i18n.Messages) string { return m.Tools.ToolWindows }},
 
 	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, panel: true},
-	{id: itemGitHub, zone: zoneLeftTop, icon: stripeLucide(icons.Github), label: func(m *i18n.Messages) string { return m.Tools.GitHub }, shortcut: "tool.github", panel: true, local: true},
 	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, panel: true},
 	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, panel: true},
 	// References and Security are secondary: their buttons start in the "…" list. Finding usages

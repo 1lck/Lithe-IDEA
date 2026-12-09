@@ -2,23 +2,37 @@
   "id": "wsl-boundaries",
   "area": "Windows 专属",
   "group": "WSL",
-  "capability": "跨 WSL 边界移动与重命名",
+  "capability": "在同一子系统发行版内移动或重命名文件，并明确拒绝跨发行版及本地边界的移动。",
+  "owner": "Windows Platform",
+  "verification": "在 Windows 项目树中测试同一发行版内重命名和剪切移动，再测试跨发行版及本地与发行版间拖动、剪切移动；检查后两种操作被拒绝且源文件保持不变。",
+  "notes": "该边界属于 Windows 的 Linux 子系统；跨边界移动通过明确拒绝处理，不会自动转换为复制再删除。",
   "macos": {
     "implementationStatus": "platform-specific",
     "verificationStatus": "not-applicable",
     "evidence": [
-      "docs/viva-migration.md"
+      "desktop/internal/wslpath/wslpath.go",
+      "desktop/internal/workbench/filetree_menu.go",
+      "desktop/internal/workbench/filetree_clipboard.go"
     ]
   },
   "windows": {
-    "implementationStatus": "missing",
-    "verificationStatus": "not-applicable",
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md"
+      "desktop/internal/wslpath/wslpath.go",
+      "desktop/internal/workbench/filetree_menu.go",
+      "desktop/internal/workbench/filetree_clipboard.go"
     ]
   },
-  "owner": "Windows Platform",
-  "verification": "Windows 验证本地、同发行版、跨发行版移动/重命名及明确错误提示。",
+  "linux": {
+    "implementationStatus": "platform-specific",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/wslpath/wslpath.go",
+      "desktop/internal/workbench/filetree_menu.go",
+      "desktop/internal/workbench/filetree_clipboard.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -36,6 +50,5 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva：未找到跨 WSL 边界移动与重命名的实现；filetree_menu.go 的重命名直接调用 os.Rename，没有识别 WSL 边界或同发行版判断。该能力为 Windows 专属，macOS 端为平台专属。"
+  }
 }
