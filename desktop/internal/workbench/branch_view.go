@@ -19,8 +19,13 @@ import (
 
 const (
 	// branchPopupWidth and branchPopupMaxHeight size the popup; a longer list scrolls.
-	branchPopupWidth     = 360
-	branchPopupMaxHeight = 560
+	branchPopupWidth       = 360
+	branchPopupMaxHeight   = 560
+	branchPopupMinWidth    = 280
+	branchPopupMargin      = 8
+	branchPopupDragInside  = 12
+	branchPopupDragOutside = 8
+	branchPopupKeyStep     = 16
 	// branchRowHeight is the height of every row of the popup, as dense as IDEA's popup, and
 	// branchIndent the step of each level of a tree: a folder's chevron sits one step left of
 	// its icon, so the icons of one level line up whether or not the row folds.
@@ -45,21 +50,162 @@ func branchRowKey(section string, r core.GitReference) string {
 // branchInset is the left padding of a row at depth in the list: depth 0 is a section's head.
 func branchInset(depth int) float32 { return chromeEdge + float32(depth)*branchIndent }
 
-// drawBranchPopup declares the open popup under the branch button: the panel with the search
-// field, the actions and the references, and the menu of the row the user opened. A press
-// outside it, or Escape, closes it.
+// drawBranchPopup hangs the shared popover from the title-bar branch button.
 func (a *App) drawBranchPopup(c ui.C, p *project, anchor ui.Box) {
 	b, t := &a.branch, a.text.Branch
-	spec := ui.PopoverSpec{Align: ui.Start, Offset: chromeMenuOffset, Width: branchPopupWidth, ConsumeOutsidePress: true}
+	resize := ui.State[branchPopupDrag](c, "branch-popup-drag")
+	width, offset := resize.layout(c.Bounds(), &b.popupWidth)
+	anchor.Draw(resize.recordAnchor)
+	padding := a.theme.Metrics.PadSurface
+	spec := ui.PopoverSpec{
+		Align: ui.Start, AlignOffset: offset, Offset: chromeMenuOffset, Width: width,
+		Margin: branchPopupMargin, Padding: padding, ConsumeOutsidePress: true,
+	}
 	ui.Popover(c, anchor, &b.open, spec, func() {
-		ui.Column(c).FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Children(func() {
+		ui.Column(c).FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Draw(resize.recordPanel).Children(func() {
 			a.drawBranchPanel(c, p, t)
+			resize.handle(c.Part("resize"), a.text.Panel.Resize, padding, a.theme.Ring)
 		})
 	})
 	if !b.open {
 		// The press outside or Escape closed it; a closed popup has no repository panel or row menu.
 		b.repoOpen, b.menu = false, ""
+		resize.active, resize.placed = false, false
 	}
+}
+
+// branchPopupDrag keeps the temporary width and left edge in the popover view.
+// Only a completed drag or a keyboard adjustment changes the preferred width.
+type branchPopupDrag struct {
+	input                           ui.Handlers
+	viewport                        gfx.Rect
+	anchorX, left, origin           float32
+	width, startX, startWidth, live float32
+	chosenWidth                     *float32
+	active, placed                  bool
+}
+
+func (d *branchPopupDrag) layout(viewport gfx.Rect, chosenWidth *float32) (width, offset float32) {
+	if d.viewport != viewport && !d.active {
+		d.placed = false
+	}
+	d.viewport, d.chosenWidth = viewport, chosenWidth
+
+	left := viewport.X + branchPopupMargin
+	right := viewport.Right() - branchPopupMargin
+	if d.placed {
+		left = max(left, min(d.origin, right-branchPopupMinWidth))
+		offset = left - d.anchorX
+	}
+	width = *chosenWidth
+	if width == 0 {
+		width = branchPopupWidth
+	}
+	if d.active {
+		width = d.live
+	}
+	d.width = min(width, max(1, right-left))
+	return d.width, offset
+}
+
+func (d *branchPopupDrag) recordAnchor(ctx *ui.DrawContext) { d.anchorX = ctx.Rect.X }
+
+func (d *branchPopupDrag) recordPanel(ctx *ui.DrawContext) {
+	// The full-width inner column has the same inset on both sides.
+	d.left = ctx.Rect.X - (d.width-ctx.Rect.Width)/2
+}
+
+func (d *branchPopupDrag) handle(c ui.C, label string, padding float32, focusColor gfx.Color) {
+	if d.input.Key == nil {
+		d.input = ui.Handlers{Role: gfx.RoleSeparator, Key: d.key, Pointer: d.pointer, Cursor: gfx.PointerCursorResizeHorizontal}
+	}
+	// Straddle the border without taking the search or scrollbar's hit area.
+	gripWidth := min(padding, branchPopupDragInside) + branchPopupDragOutside
+	ui.Control(c, label, &d.input).Absolute().Top(-padding).Bottom(-padding).Right(-padding - branchPopupDragOutside).
+		Width(gripWidth).Focus(ui.Look{}.Ring(2, focusColor)).Draw(d.pointerStrip)
+}
+
+func (d *branchPopupDrag) pointerStrip(ctx *ui.DrawContext) {
+	// The focusable separator handles keys. Its pointer part keeps the current
+	// focus when grabbed, so a mouse drag does not interrupt search.
+	ctx.Canvas.HitWithOptions(d.input.Parts().At(0), ctx.Rect, "", gfx.HitOptions{
+		Cursor: gfx.PointerCursorResizeHorizontal, Presentational: true,
+	})
+}
+
+func (d *branchPopupDrag) limit(width float32) float32 {
+	right := d.viewport.Right() - branchPopupMargin
+	return min(max(1, right-d.left), max(branchPopupMinWidth, width))
+}
+
+func (d *branchPopupDrag) key(event gfx.KeyEvent) gfx.EventResult {
+	if event.Release || event.Modifiers != 0 || d.active {
+		return gfx.EventResult{}
+	}
+	width := d.width
+	switch event.Key {
+	case gfx.KeyLeft:
+		width -= branchPopupKeyStep
+	case gfx.KeyRight:
+		width += branchPopupKeyStep
+	case gfx.KeyHome:
+		width = branchPopupMinWidth
+	case gfx.KeyEnd:
+		width = d.viewport.Width
+	default:
+		return gfx.EventResult{}
+	}
+	width = d.limit(width)
+	if width == d.width {
+		return gfx.EventResult{Handled: true}
+	}
+	d.origin, d.placed = d.left, true
+	if d.chosenWidth != nil {
+		*d.chosenWidth = width
+	}
+	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+func (d *branchPopupDrag) finish() {
+	if d.chosenWidth != nil && d.live != d.startWidth {
+		*d.chosenWidth = d.live
+	}
+	d.active = false
+}
+
+func (d *branchPopupDrag) pointer(event gfx.PointerEvent) gfx.EventResult {
+	switch event.Kind {
+	case gfx.PointerDown:
+		if event.Button != gfx.PointerButtonPrimary {
+			return gfx.EventResult{}
+		}
+		d.origin, d.placed = d.left, true
+		d.startX, d.startWidth, d.live, d.active = event.ScreenX, d.width, d.width, true
+	case gfx.PointerMove:
+		if !d.active {
+			return gfx.EventResult{}
+		}
+		if !event.Captured {
+			d.finish()
+			return gfx.EventResult{Repaint: true}
+		}
+		// Keep the laid-out left edge still as the right edge follows the pointer.
+		next := d.limit(d.startWidth + event.ScreenX - d.startX)
+		if next == d.live {
+			return gfx.EventResult{Handled: true}
+		}
+		d.live = next
+		return gfx.EventResult{Handled: true, Repaint: true}
+	case gfx.PointerUp, gfx.PointerExit:
+		if !d.active {
+			return gfx.EventResult{}
+		}
+		d.finish()
+		return gfx.EventResult{Handled: true, Repaint: true}
+	default:
+		return gfx.EventResult{}
+	}
+	return gfx.EventResult{Handled: true}
 }
 
 // drawBranchPanel declares the popup's contents: the search field, the actions, and the

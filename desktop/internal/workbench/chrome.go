@@ -46,10 +46,9 @@ const (
 	// readings sit close, as IntelliJ's do: two of them are 2*chromeStatusPad apart.
 	chromeStatusPad = 6
 	chromeStatusGap = 0
-	// chromeProjectMax and chromeBranchMax cap the width of the names in the title bar,
-	// which are cut with an ellipsis beyond it.
-	chromeProjectMax = 240
-	chromeBranchMax  = 160
+	// chromeProjectMax and chromeRemoteNameMax cap the project and host labels in the title bar.
+	chromeProjectMax    = 240
+	chromeRemoteNameMax = 160
 	// chromeDot is the status mark of the language server.
 	chromeDot = 8
 	// chromeAvatarTitle is the side of the project's badge in the title bar, and

@@ -155,7 +155,7 @@ func (a *App) titleBar(c ui.C) {
 			a.chromeBranch(c)
 		}
 		ui.Spacer(c)
-		zone := ui.Row(c).Items(ui.Center).Gap(chromeGap).Children(func() {
+		zone := ui.Row(c).Shrink(0).Items(ui.Center).Gap(chromeGap).Children(func() {
 			for _, i := range a.chrome.items[zoneTitle] {
 				if a.chromeTitleButton(c, i) {
 					clicked = i
@@ -602,7 +602,9 @@ func (a *App) chromeBranch(c ui.C) {
 	}
 	open := a.branch.open
 	k := c.Part("branch")
-	button := ui.Row(k).Height(chromeIconButton).Shrink(0).Items(ui.Center).Gap(chromeGap).PadX(chromeEdge).
+	// Leave enough room for both icons when the text gives up its space.
+	const minWidth = chromeIconSize + chromeMarkSize + 2*(chromeGap+chromeEdge)
+	button := ui.Row(k).Height(chromeIconButton).Shrink(1).MinWidth(minWidth).Items(ui.Center).Gap(chromeGap).PadX(chromeEdge).
 		Radius(a.theme.Metrics.RadiusItem()).
 		HitWith(ui.ID(k), a.text.Title.BranchMenu, gfx.HitOptions{
 			Role:       gfx.RoleButton,
@@ -618,9 +620,9 @@ func (a *App) chromeBranch(c ui.C) {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
 	button.Children(func() {
-		ui.Icon(c, icons.GitBranch).Size(chromeIconSize, chromeIconSize).Color(a.colors.Subtle)
-		ui.Text(c, name).Color(a.colors.Subtle).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeBranchMax)
-		ui.Icon(c, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
+		ui.Icon(c, icons.GitBranch).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(c, name).Color(a.colors.Subtle).LineHeight(chromeLineHeight).MinWidth(0).Ellipsis().EllipsisTooltip(true)
+		ui.Icon(c, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
 	clicked := button.Clicked()
 	if open {

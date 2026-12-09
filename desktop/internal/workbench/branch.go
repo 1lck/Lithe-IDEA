@@ -57,6 +57,8 @@ const (
 type branchSession struct {
 	// open says the popup is shown. A dialog closes the popup first.
 	open bool
+	// popupWidth remembers the last completed resize until the project closes.
+	popupWidth float32
 	// repo is the root of the repository the popup lists and the dialogs and writes act on: the
 	// one the log walks when the popup opened, or one the user picked in the popup. Empty for the
 	// project's own repository (branchRoot).
