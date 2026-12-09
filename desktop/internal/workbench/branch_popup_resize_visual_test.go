@@ -37,6 +37,27 @@ func TestVisualBranchTitleAndPopupWidth(t *testing.T) {
 			h.drag(edge, gfx.Point{X: edge.X + 150, Y: edge.Y})
 			h.settle()
 			shot("popup-after-drag")
+
+			edge = branchPopupEdge(h.popupHit(h.app.text.Branch.Search))
+			h.drag(edge, gfx.Point{X: 1432, Y: edge.Y})
+			resizeBranchTestWindow(t, h, 1100)
+			shot("popup-clamped")
+			edge = branchPopupEdge(h.popupHit(h.app.text.Branch.Search))
+			if err := h.driver.Press(edge.X, edge.Y, gfx.PointerButtonPrimary); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.driver.Move(edge.X-80, edge.Y); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			shot("popup-clamped-drag-left")
+			if err := h.driver.Release(edge.X-80, edge.Y, gfx.PointerButtonPrimary); err != nil {
+				t.Fatal(err)
+			}
+
+			focusBranchPopupGrip(t, h)
+			h.key(gfx.KeyLeft)
+			shot("popup-keyboard-resize")
 		})
 	}
 }

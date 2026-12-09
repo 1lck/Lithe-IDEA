@@ -213,7 +213,7 @@ func TestWorkspaceBranchPopupResizesBeforeOpeningRepositoryPanel(t *testing.T) {
 	h.drag(edge, gfx.Point{X: edge.X + 1200, Y: edge.Y})
 	h.settle()
 	wide := h.popupHit(search)
-	if wide.Width != 1200-16-inset || wide.Right() > 1200 {
+	if wide.X != initial.X || wide.Right() != 1200-branchPopupMargin-inset/2 {
 		t.Fatalf("search at maximum width does not fit the window: %+v", wide)
 	}
 	edge = branchPopupEdge(wide)
@@ -224,4 +224,95 @@ func TestWorkspaceBranchPopupResizesBeforeOpeningRepositoryPanel(t *testing.T) {
 	}
 	h.click(center(h.popupHit(i18n.SharedFormat(h.app.language(), "desktop.branch.repositoryPanel", map[string]string{"repository": "beta", "branch": "main"}))))
 	h.branchRow("topic")
+}
+
+func TestBranchPopupGripFollowsPointerAtViewportEdge(t *testing.T) {
+	h := newHarness(t, gitKernel{core.NewClient()})
+	resizeBranchTestWindow(t, h, 1600)
+	h.openBranches(newTestRepository(t))
+	if err := h.driver.Advance(300 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	search := h.app.text.Branch.Search
+	edge := branchPopupEdge(h.popupHit(search))
+	h.drag(edge, gfx.Point{X: 1592, Y: edge.Y})
+	resizeBranchTestWindow(t, h, 1200)
+	before := h.popupHit(search)
+	if before.Right() < 1160 {
+		t.Fatalf("the setup must place the popup against the right margin, got %+v", before)
+	}
+	edge = branchPopupEdge(before)
+	if err := h.driver.Press(edge.X, edge.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Move(edge.X-80, edge.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	during := h.popupHit(search)
+	if err := h.driver.Release(edge.X-80, edge.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if during.X != before.X || during.Right() != before.Right()-80 {
+		t.Fatalf("search bounds during 80-point left drag = %+v, before = %+v", during, before)
+	}
+	if after := h.popupHit(search); after != during {
+		t.Fatalf("releasing moved the resized popup: during %+v, after %+v", during, after)
+	}
+}
+
+func TestBranchPopupGripSupportsKeyboardResize(t *testing.T) {
+	h := newHarness(t, gitKernel{core.NewClient()})
+	resizeBranchTestWindow(t, h, 1200)
+	h.openBranches(newTestRepository(t))
+	if err := h.driver.Advance(300 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	search := h.app.text.Branch.Search
+	before := h.popupHit(search)
+	focusBranchPopupGrip(t, h)
+	h.key(gfx.KeyRight)
+	if got := h.popupHit(search); got.X != before.X || got.Width != before.Width+16 {
+		t.Fatalf("Right arrow: search bounds = %+v, before = %+v", got, before)
+	}
+	h.key(gfx.KeyLeft)
+	if got := h.popupHit(search); got != before {
+		t.Fatalf("Left arrow: search bounds = %+v, want %+v", got, before)
+	}
+	h.key(gfx.KeyEnd)
+	wide := h.popupHit(search)
+	inset := branchPopupWidth - before.Width
+	if wide.X != before.X || wide.Right() != 1200-branchPopupMargin-inset/2 {
+		t.Fatalf("End: popup should reach the right margin, got %+v", wide)
+	}
+	h.key(gfx.KeyHome)
+	if got := h.popupHit(search); got.X != before.X || got.Width != branchPopupMinWidth-inset {
+		t.Fatalf("Home: popup should reach the minimum width, got %+v", got)
+	}
+	h.key(gfx.KeyEscape)
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	if err := h.driver.Advance(300 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.popupHit(search).Width; got != branchPopupMinWidth-inset {
+		t.Fatalf("reopened search width = %g, want %g", got, branchPopupMinWidth-inset)
+	}
+}
+
+func focusBranchPopupGrip(t *testing.T, h *harness) {
+	t.Helper()
+	var grip gfx.ID
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleSeparator && hit.Label == h.app.text.Panel.Resize {
+			grip = hit.ID
+			break
+		}
+	}
+	for i := 0; i < 32 && h.driver.Snapshot().Focused != grip; i++ {
+		h.key(gfx.KeyTab)
+	}
+	if grip.IsZero() || h.driver.Snapshot().Focused != grip {
+		t.Fatal("Tab did not reach the resize separator")
+	}
 }
