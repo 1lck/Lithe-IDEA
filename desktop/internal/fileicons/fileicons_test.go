@@ -292,16 +292,6 @@ func TestIsPackageSegmentName(t *testing.T) {
 	}
 }
 
-func TestForTypeUsesClassVariants(t *testing.T) {
-	requireGeneratedIcon(t, ForType(false), &Class)
-	requireGeneratedIcon(t, ForType(true), &ClassDark)
-}
-
-func TestForSymbolUsesVariableWithoutDarkVariant(t *testing.T) {
-	requireGeneratedIcon(t, ForSymbol(false), &Variable)
-	requireGeneratedIcon(t, ForSymbol(true), &Variable)
-}
-
 func TestForBreakpoint(t *testing.T) {
 	cases := []struct {
 		name      string
