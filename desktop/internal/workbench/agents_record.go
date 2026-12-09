@@ -584,14 +584,14 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 			conversation.list.Key = conversation.rowKey
 		}
 		ui.Container(c.Part("frame")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			tier := min(agentTierOf(c), agentTierComfortable)
+			layout := min(agentLayoutAt(c), agentLayoutTab)
 			ui.Row(c).Fill().Children(func() {
 				navigates := len(conversation.prompts) >= 2
-				if navigates && tier == agentTierCompact {
+				if navigates && layout == agentLayoutNarrow {
 					a.agentPromptNavigator(c.Part("navigator"), conversation, false)
 				}
-				a.agentTranscriptView(c.Part("transcript"), p, conversation, tier)
-				if navigates && tier != agentTierCompact {
+				a.agentTranscriptView(c.Part("transcript"), p, conversation, layout)
+				if navigates && layout != agentLayoutNarrow {
 					a.agentPromptNavigator(c.Part("navigator"), conversation, true)
 				}
 			})
@@ -620,7 +620,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	}
 	tones := a.agentTones()
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
-	wide := agentTierOf(c) != agentTierCompact
+	wide := agentLayoutAt(c) != agentLayoutNarrow
 	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
 		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
 			Shadow(gfx.ShadowSM).Pad(1).Clip()
