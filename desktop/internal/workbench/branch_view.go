@@ -160,8 +160,17 @@ func (d *branchPopupDrag) key(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	d.origin, d.placed = d.left, true
-	*d.chosenWidth = width
+	if d.chosenWidth != nil {
+		*d.chosenWidth = width
+	}
 	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+func (d *branchPopupDrag) finish() {
+	if d.chosenWidth != nil && d.live != d.startWidth {
+		*d.chosenWidth = d.live
+	}
+	d.active = false
 }
 
 func (d *branchPopupDrag) pointer(event gfx.PointerEvent) gfx.EventResult {
@@ -173,8 +182,12 @@ func (d *branchPopupDrag) pointer(event gfx.PointerEvent) gfx.EventResult {
 		d.origin, d.placed = d.left, true
 		d.startX, d.startWidth, d.live, d.active = event.ScreenX, d.width, d.width, true
 	case gfx.PointerMove:
-		if !d.active || !event.Captured {
+		if !d.active {
 			return gfx.EventResult{}
+		}
+		if !event.Captured {
+			d.finish()
+			return gfx.EventResult{Repaint: true}
 		}
 		// Keep the laid-out left edge still as the right edge follows the pointer.
 		next := d.limit(d.startWidth + event.ScreenX - d.startX)
@@ -187,10 +200,7 @@ func (d *branchPopupDrag) pointer(event gfx.PointerEvent) gfx.EventResult {
 		if !d.active {
 			return gfx.EventResult{}
 		}
-		if d.live != d.startWidth {
-			*d.chosenWidth = d.live
-		}
-		d.active = false
+		d.finish()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	default:
 		return gfx.EventResult{}

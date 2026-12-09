@@ -316,3 +316,59 @@ func focusBranchPopupGrip(t *testing.T, h *harness) {
 		t.Fatal("Tab did not reach the resize separator")
 	}
 }
+
+func TestBranchPopupDragEdgeCases(t *testing.T) {
+	t.Run("narrow viewport below minimum width", func(t *testing.T) {
+		var d branchPopupDrag
+		chosen := float32(360)
+		viewport := gfx.Rect{X: 0, Y: 0, Width: 220, Height: 400}
+		d.left = branchPopupMargin
+		width, _ := d.layout(viewport, &chosen)
+		want := float32(220 - 2*branchPopupMargin)
+		if width != want {
+			t.Fatalf("narrow layout width = %g, want %g", width, want)
+		}
+		for _, k := range []gfx.Key{gfx.KeyLeft, gfx.KeyRight, gfx.KeyHome, gfx.KeyEnd} {
+			d.key(gfx.KeyEvent{Key: k})
+		}
+		if chosen != 360 {
+			t.Fatalf("narrow keyboard resize clobbered chosenWidth = %g, want 360", chosen)
+		}
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, ScreenX: 200})
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerMove, Captured: true, ScreenX: 150})
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, ScreenX: 150})
+		if chosen != 360 || d.active {
+			t.Fatalf("narrow drag left chosen=%g active=%v, want 360 false", chosen, d.active)
+		}
+	})
+
+	t.Run("lost capture finishes drag cleanly and nil chosenWidth does not panic", func(t *testing.T) {
+		var d branchPopupDrag
+		chosen := float32(360)
+		viewport := gfx.Rect{X: 0, Y: 0, Width: 1200, Height: 720}
+		d.left = 100
+		d.layout(viewport, &chosen)
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, ScreenX: 460})
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerMove, Captured: true, ScreenX: 520})
+		if !d.active || d.live != 420 {
+			t.Fatalf("drag did not become active at 420: active=%v live=%g", d.active, d.live)
+		}
+		// Capture lost without PointerUp/PointerExit: next uncaptured move must finish the drag
+		// so keyboard resizing is not locked out.
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerMove, Captured: false, ScreenX: 520})
+		if d.active || chosen != 420 {
+			t.Fatalf("uncaptured move left active=%v chosen=%g, want false 420", d.active, chosen)
+		}
+		d.layout(viewport, &chosen)
+		if res := d.key(gfx.KeyEvent{Key: gfx.KeyRight}); !res.Handled || chosen != 436 {
+			t.Fatalf("keyboard resize after lost capture: handled=%v chosen=%g, want true 436", res.Handled, chosen)
+		}
+
+		// Direct events with nil chosenWidth must not panic.
+		d.chosenWidth = nil
+		d.key(gfx.KeyEvent{Key: gfx.KeyLeft})
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, ScreenX: 460})
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerMove, Captured: true, ScreenX: 500})
+		d.pointer(gfx.PointerEvent{Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, ScreenX: 500})
+	})
+}
