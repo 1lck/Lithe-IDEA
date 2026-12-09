@@ -278,7 +278,10 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		return
 	}
 	p.trust.revision++
+	p.build.savedMarkerStamps = nil
+	p.build.watchMarkerStamps = nil
 	if !trusted {
+		a.cancelBuildBackendActivation(p)
 		a.clearFileGitMenu()
 		a.closeGitObservation(p)
 		a.loadGit(p)
@@ -299,6 +302,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		}
 	}
 	a.loadTitleRunConfigs(p)
+	a.activatePluginBuildBackends(p)
 	a.retryFailedPluginServers()
 }
 

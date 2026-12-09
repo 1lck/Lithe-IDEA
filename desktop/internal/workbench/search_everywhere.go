@@ -233,7 +233,7 @@ func (a *App) closeEverywhere(p *project) {
 		s.cancel()
 	}
 	s.watchAttached = false
-	if !p.search.watchAttached && !p.tree.recursiveWatch && p.search.watch != nil {
+	if !p.search.watchAttached && !p.tree.recursiveWatch && !p.build.watchAttached && p.search.watch != nil {
 		p.search.watch.close()
 		p.search.watch = nil
 		p.search.watchReady, p.search.watchAvailable = false, false

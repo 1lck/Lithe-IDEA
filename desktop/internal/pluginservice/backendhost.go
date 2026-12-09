@@ -39,6 +39,12 @@ var (
 	// ErrBackendUnavailable reports a plugin that declares no backend, is not
 	// installed or enabled, or whose backend stopped.
 	ErrBackendUnavailable = errors.New("plugin backend is not available")
+	// ErrBackendSuperseded reports that a backend activation target no longer
+	// matches the enabled plugin version or was detached/replaced by the host.
+	// It wraps ErrBackendUnavailable so callers matching ErrBackendUnavailable
+	// keep working while lifecycle callers can separate routine supersession
+	// from an unexpected startup crash.
+	ErrBackendSuperseded = fmt.Errorf("plugin backend target was superseded: %w", ErrBackendUnavailable)
 )
 
 // FunctionError is a plugin function that ended with an error.
@@ -108,6 +114,7 @@ type BackendSession struct {
 	mu        sync.Mutex
 	ready     bool
 	ended     bool
+	detached  bool
 	functions map[string]bool
 	waiters   map[string]chan core.BackendEvent
 	// progress receives the requestProgress results of calls that asked for them.
@@ -191,8 +198,15 @@ func (s *Service) RefreshBackends(ctx context.Context, snapshot InstalledSnapsho
 	return errors.Join(failures...)
 }
 
-// A registry refresh or toolchain query names Core's selected version. Updating
-// the package can change its functions without changing their IDs.
+// EnsureBackendVersion starts the plugin's backend only when the selected enabled
+// package matches version (or any enabled version when version is empty).
+func (h *BackendHost) EnsureBackendVersion(ctx context.Context, pluginID, version string) (*BackendSession, error) {
+	return h.ensureBackend(ctx, pluginID, version)
+}
+
+// A registry refresh, build activation, or toolchain query names Core's selected
+// version. Updating the package can change its functions or provider behavior
+// without changing their IDs.
 func (h *BackendHost) ensureBackend(ctx context.Context, pluginID, version string) (*BackendSession, error) {
 	for {
 		h.mu.Lock()
@@ -253,7 +267,7 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 		}
 	}
 	if !found || (version != "" && entry.Installed.Version != version) {
-		return nil, errors.Join(ErrBackendUnavailable, selectionErr)
+		return nil, errors.Join(ErrBackendSuperseded, selectionErr)
 	}
 	manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
 	if err != nil {
@@ -268,6 +282,7 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		previous.markDetached()
 		// Wake Core's event wait before cancellation, as stop does. Disposal in
 		// serve reports the final stop result under the same session identity.
 		if !previous.isEnded() {
@@ -357,6 +372,9 @@ func (h *BackendHost) Detach(pluginID string) func() {
 	start := h.starting[pluginID]
 	delete(h.starting, pluginID)
 	h.mu.Unlock()
+	if session != nil {
+		session.markDetached()
+	}
 	if start != nil {
 		start.cancel()
 	}
@@ -385,6 +403,9 @@ func (h *BackendHost) DetachAll() func() {
 	starts := h.starting
 	h.starting = make(map[string]*backendStart)
 	h.mu.Unlock()
+	for _, session := range sessions {
+		session.markDetached()
+	}
 	for _, start := range starts {
 		start.cancel()
 	}
@@ -410,11 +431,14 @@ func (h *BackendHost) Notify(ctx context.Context, pluginID, grant, method string
 // Unlike Notify, it lets lifecycle callers retry from current state when a session started
 // after the state change that normally causes the notification.
 func (h *BackendHost) NotifyResult(ctx context.Context, pluginID, grant, method string, params json.RawMessage) (bool, error) {
-	session := h.Running(pluginID)
-	if session == nil || !session.granted(grant) {
-		return false, nil
-	}
-	if !session.isReady() {
+	return h.NotifySession(ctx, h.Running(pluginID), grant, method, params)
+}
+
+// NotifySession sends a host notification directly to a captured ready session
+// without re-looking up the plugin, so a concurrent replacement cannot redirect
+// delivery to a different session ID.
+func (h *BackendHost) NotifySession(ctx context.Context, session *BackendSession, grant, method string, params json.RawMessage) (bool, error) {
+	if session == nil || session.isDetached() || !session.granted(grant) || !session.isReady() {
 		return false, nil
 	}
 	return h.service.kernel.SendPluginHostNotification(ctx, session.Session.ID, method, params)
@@ -462,6 +486,14 @@ func (h *BackendHost) Functions(ctx context.Context, pluginID string) ([]string,
 	})
 	sort.Strings(functions)
 	return functions, err
+}
+
+// WaitReady waits until this captured backend session finishes initialize,
+// ends, or ctx is done, without starting another backend if it was detached.
+func (b *BackendSession) WaitReady(ctx context.Context) error {
+	waitCtx, cancel := context.WithTimeout(ctx, backendReadyTimeout)
+	defer cancel()
+	return b.waitFor(waitCtx, func() bool { return b.ready })
 }
 
 // Call invokes one function and waits for its completion event.
@@ -561,7 +593,11 @@ func (b *BackendSession) waitFor(ctx context.Context, check func() bool) error {
 			return nil
 		}
 		if b.ended {
+			detached := b.detached
 			b.mu.Unlock()
+			if detached {
+				return ErrBackendSuperseded
+			}
 			return ErrBackendUnavailable
 		}
 		changed := b.changed
@@ -596,6 +632,18 @@ func (b *BackendSession) isReady() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.ready && !b.ended
+}
+
+func (b *BackendSession) markDetached() {
+	b.mu.Lock()
+	b.detached = true
+	b.mu.Unlock()
+}
+
+func (b *BackendSession) isDetached() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.detached
 }
 
 func (b *BackendSession) granted(grant string) bool {

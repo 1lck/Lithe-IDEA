@@ -52,6 +52,15 @@ type BuildSystemSummary struct {
 	Markers       []string `json:"markers"`
 }
 
+// BuildBackendActivation names one winning enabled plugin whose backend should
+// start on demand because workspace build detection matched at least one of its
+// build systems.
+type BuildBackendActivation struct {
+	Index          int      `json:"index"`
+	PluginID       string   `json:"pluginID"`
+	BuildSystemIDs []string `json:"buildSystemIDs"`
+}
+
 // BuildDetection is Core's complete answer to build.detect. Invalid manifests
 // are reported per entry rather than failing the whole detection.
 type BuildDetection struct {
@@ -60,6 +69,7 @@ type BuildDetection struct {
 	Systems            []BuildSystemSummary      `json:"systems"`
 	Rejected           []BuildDetectionRejection `json:"rejected"`
 	Shadowed           []BuildShadowed           `json:"shadowed"`
+	BackendActivations []BuildBackendActivation  `json:"backendActivations"`
 }
 
 // BuildSelection is one project, target, or model task selected from a decoded

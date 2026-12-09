@@ -266,7 +266,7 @@ func (a *App) detachTreeRecursiveWatch(p *project) {
 	p.tree.resyncOnAttach = false
 	p.tree.eventEpoch++
 	p.tree.eventPending = nil
-	if !p.search.watchAttached && !p.everywhere.watchAttached && p.search.watch != nil {
+	if !p.search.watchAttached && !p.everywhere.watchAttached && !p.build.watchAttached && p.search.watch != nil {
 		p.search.watch.close()
 		p.search.watch = nil
 		p.search.watchReady, p.search.watchAvailable = false, false

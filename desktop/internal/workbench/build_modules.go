@@ -14,6 +14,7 @@ func (p *project) unloadBuildModel(instance *buildInstance) {
 		instance.modelLoaded = false
 		p.tree.changeModuleRoots(instance.Model.Projects, -1)
 	}
+	instance.presentModuleRoots = nil
 }
 
 // changeModuleRoots applies one model's addition or removal. Several models can
@@ -105,12 +106,32 @@ func (a *App) moduleName(p *project, relative string) string {
 	return module.Name
 }
 
+func (p *project) isBuildMarkerFile(filePath string) bool {
+	if p == nil || filePath == "" {
+		return false
+	}
+	name := filepath.Base(filePath)
+	if _, ok := p.build.markerNames[name]; ok {
+		return true
+	}
+	for i := range p.build.instances {
+		if slices.Contains(p.build.instances[i].Markers, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // reloadBuildForSavedFile follows a file saved inside a build instance's directory. Any saved
 // file revokes the tests the instance discovered, since a source edit can add, rename or remove
 // them. One of the instance's marker files (pom.xml, Cargo.toml and the like) also reloads the
 // model, which is read from those files; a model that is loading gets a pending reload instead,
 // so the new contents are read once the current read ends.
 func (a *App) reloadBuildForSavedFile(p *project, path string) {
+	a.reloadBuildForSavedFileWithStamp(p, path, buildFileStamp{}, false)
+}
+
+func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp buildFileStamp, hasStamp bool) {
 	if p == nil || path == "" {
 		return
 	}
@@ -118,7 +139,10 @@ func (a *App) reloadBuildForSavedFile(p *project, path string) {
 	if err != nil || strings.HasPrefix(relative, "..") {
 		return
 	}
-	relative = filepath.ToSlash(relative)
+	relative = normalizeWatchRelPath(relative)
+	if relative == "" {
+		return
+	}
 	name := filepath.Base(relative)
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]
@@ -130,10 +154,26 @@ func (a *App) reloadBuildForSavedFile(p *project, path string) {
 		if !slices.Contains(instance.Markers, name) {
 			continue
 		}
+		key := buildMarkerReloadKey{instanceID: instance.ID, rel: relative}
+		if hasStamp && !p.safeMode() && instance.ModelSource != "" && !instance.modelStopped {
+			if watched, ok := p.build.watchMarkerStamps[key]; ok {
+				delete(p.build.watchMarkerStamps, key)
+				if watched.equal(stamp) && (instance.modelLoading || instance.modelLoaded || instance.modelError != "") {
+					recordBuildMarkerStamp(&p.build.savedMarkerStamps, key, stamp)
+					continue
+				}
+			}
+		}
 		if instance.modelLoading {
 			instance.modelReloadPending = true
+			if hasStamp && !p.safeMode() && instance.ModelSource != "" {
+				recordBuildMarkerStamp(&p.build.savedMarkerStamps, key, stamp)
+			}
 			continue
 		}
 		a.reloadAppliedBuildModel(p, index)
+		if hasStamp && !p.safeMode() && instance.ModelSource != "" {
+			recordBuildMarkerStamp(&p.build.savedMarkerStamps, key, stamp)
+		}
 	}
 }
