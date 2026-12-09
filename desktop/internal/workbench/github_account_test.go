@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,13 +19,17 @@ import (
 )
 
 type memoryCredentialBackend struct {
-	mu    sync.Mutex
-	items map[string]string
+	mu     sync.Mutex
+	items  map[string]string
+	getErr error
 }
 
 func (m *memoryCredentialBackend) Get(service, account string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.getErr != nil {
+		return "", m.getErr
+	}
 	if v, ok := m.items[service+"|"+account]; ok {
 		return v, nil
 	}
@@ -295,10 +300,15 @@ func TestOpenRemoteTabAndWorkspaceRestoreUseInjectedGitHubCredentials(t *testing
 		backend.unblock()
 		h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
 		h.app.sessions.restoreProjects([]string{alpha, beta}, beta)
-		awaitCredentialStart(t, backend.started, 5*time.Second)
+		if got := awaitCredentialStart(t, backend.started, 5*time.Second); got != want {
+			t.Fatalf("restoreProjects credential Get = %v, want %v", got, want)
+		}
 		h.settleTabs()
 		if len(h.app.sessions.list) != 2 {
 			t.Fatalf("restored tabs = %d, want 2", len(h.app.sessions.list))
+		}
+		if h.app.sessions.list[1].github.credentials != h.app.github.credentials {
+			t.Fatal("restored tab did not inherit githubCredentials")
 		}
 	})
 
@@ -353,4 +363,48 @@ func TestGitHubSignOutUsesInjectedCredentials(t *testing.T) {
 	if _, err := backend.Get(service, githubCredentialKey); err != credentials.ErrNotFound {
 		t.Fatalf("token remained in injected credential store after signOutGitHub: err=%v", err)
 	}
+}
+
+// Unexpected credential store failures record app.background.operation_failed, while user or
+// teardown cancellations are exempted without emitting a failure event.
+func TestGitHubAccountLoadLogsStoreFailureButNotCancellation(t *testing.T) {
+	countLoadFailures := func(logs *treeRecordingLog) int {
+		logs.mu.Lock()
+		defer logs.mu.Unlock()
+		n := 0
+		for _, ev := range logs.events {
+			if ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "github_account_credentials_load" {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("storeError", func(t *testing.T) {
+		backend := &memoryCredentialBackend{getErr: errors.New("keychain locked")}
+		h, _, _ := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
+		logs := &treeRecordingLog{}
+		h.app.logSink = logs
+
+		h.app.loadGitHubAccount()
+		h.settle()
+		if got := countLoadFailures(logs); got != 1 {
+			t.Fatalf("github_account_credentials_load logged %d times, want 1", got)
+		}
+	})
+
+	t.Run("cancelled", func(t *testing.T) {
+		backend := newBlockingCredentialBackend(t)
+		h, _, _ := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
+		logs := &treeRecordingLog{}
+		h.app.logSink = logs
+
+		h.app.loadGitHubAccount()
+		awaitCredentialStart(t, backend.started, 5*time.Second)
+		h.app.cancelGitHubAccount()
+		h.settle()
+		if got := countLoadFailures(logs); got != 0 {
+			t.Fatalf("cancelled load logged %d failure(s), want 0", got)
+		}
+	})
 }
