@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 // agentTokens are the design tokens of the Agent conversation, copied value for value from the
@@ -81,6 +82,41 @@ const (
 	agentBreakpointTab    float32 = 740
 	agentBreakpointWide   float32 = 1080
 )
+
+// agentLayout is the layout the Agent root takes at its width, as the prototype's container
+// queries pick it. Each layout keeps what the narrower ones changed and changes more.
+type agentLayout uint8
+
+const (
+	// agentLayoutNarrow is the root under agentBreakpointMedium wide: the tool window as it
+	// opens, everything edge to edge.
+	agentLayoutNarrow agentLayout = iota
+	// agentLayoutMedium, from agentBreakpointMedium, pads the header, the stream and the dock
+	// further in and shows what a narrow root leaves out for room.
+	agentLayoutMedium
+	// agentLayoutTab, from agentBreakpointTab, lays the root out as an editor tab: a taller
+	// header, the stream and the dock centered at a readable width, diffs side by side.
+	agentLayoutTab
+	// agentLayoutWide, from agentBreakpointWide, docks the plan and changes beside the
+	// conversation, or floats the overview over it while they are closed.
+	agentLayoutWide
+)
+
+// agentLayoutAt is the layout of the Agent root around c, by the width of the nearest
+// ui.Container, which must be the root's own frame: the layout is measured there once and
+// passed down, never measured again by a part inside the root. The first paint of a frame
+// cannot measure it and is narrow.
+func agentLayoutAt(c ui.C) agentLayout {
+	switch {
+	case c.AtLeast(ui.Width(agentBreakpointWide)):
+		return agentLayoutWide
+	case c.AtLeast(ui.Width(agentBreakpointTab)):
+		return agentLayoutTab
+	case c.AtLeast(ui.Width(agentBreakpointMedium)):
+		return agentLayoutMedium
+	}
+	return agentLayoutNarrow
+}
 
 // agentTokens resolves the conversation's design tokens for the look shown.
 func (a *App) agentTokens() agentTokens {
