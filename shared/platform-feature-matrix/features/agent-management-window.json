@@ -4,7 +4,7 @@
   "group": "Agent",
   "capability": "在独立 AI 管理窗口查看和管理插件声明的代理、会话、用量、资源与供应商配置。",
   "owner": "AI / 插件平台",
-  "verification": "使用合成代理声明打开 AI 管理窗口，核对会话搜索、详情与导出、用量筛选、资源编辑和供应商保存；切换项目后再次打开，确认复用窗口且未保存草稿保留。",
+  "verification": "使用合成代理声明打开 AI 管理窗口，核对会话搜索、详情与导出、用量筛选、资源编辑和供应商保存；切换项目后再次打开，确认复用窗口且未保存草稿保留；plans_view.go、documents_view.go 与 usage_controls_view.go 中通过 w.aside 与 w.agentIcon 间接传入叶子节点的 5 处 named-leaf 调用已清理（#2838），并通过 -tags dev 无头回归测试验证。",
   "notes": "可用配置、恢复命令、用量和资源操作由插件声明及返回数据决定；缺少数据时不能显示完整统计。侧栏快捷键在 macOS 为控制键加命令键加 S，Windows、Linux 为控制键加上档键加 S。",
   "macos": {
     "implementationStatus": "implemented",

@@ -373,7 +373,7 @@ func (w *window) foundDocuments(c ui.C, category string) {
 	l := &w.model.library
 	for _, agent := range l.view.Agents {
 		if documents := agent.Documents(category); documents != nil && documents.Error != "" {
-			w.aside(c.Key("unread\x00"+agent.Agent), i18n.SharedFormat(w.lang, "desktop.aiWindow.library.documents.unreadable",
+			w.aside(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.documents.unreadable",
 				map[string]string{"agent": w.libraryName(agent), "path": w.homeText(documents.Path)}))
 		}
 	}
