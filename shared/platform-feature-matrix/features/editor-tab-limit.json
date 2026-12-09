@@ -12,7 +12,9 @@
     "evidence": [
       "desktop/internal/workbench/tab_limit.go",
       "desktop/internal/settingswindow/tab_limit_view.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/workbench/settings.go",
+      "desktop/internal/workbench/tab_limit_test.go",
+      "desktop/internal/settingswindow/tab_limit_view_test.go"
     ]
   },
   "windows": {
@@ -21,7 +23,9 @@
     "evidence": [
       "desktop/internal/workbench/tab_limit.go",
       "desktop/internal/settingswindow/tab_limit_view.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/workbench/settings.go",
+      "desktop/internal/workbench/tab_limit_test.go",
+      "desktop/internal/settingswindow/tab_limit_view_test.go"
     ]
   },
   "linux": {
@@ -30,7 +34,9 @@
     "evidence": [
       "desktop/internal/workbench/tab_limit.go",
       "desktop/internal/settingswindow/tab_limit_view.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/workbench/settings.go",
+      "desktop/internal/workbench/tab_limit_test.go",
+      "desktop/internal/settingswindow/tab_limit_view_test.go"
     ]
   },
   "legacy": {
