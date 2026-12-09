@@ -2,16 +2,18 @@
   "id": "macos-shared-tree-list-control",
   "area": "工作台",
   "group": "公共控件",
-  "capability": "macOS 原生树与列表使用完整公共入口，统一焦点、两侧留白、悬停、活动/失焦选择、方向键、范围多选、双击展开及回车；项目树与插件树共用展开箭头控件；既有页面与声明式插件共用；保留原生视口、拖放、业务加载与输入编辑；右键选择与数据库打开分离，空节点菜单不拦截行内业务菜单，无障碍默认按下执行激活并保留独立行内按钮；外部选择更新同步键盘游标及范围锚点，Shift扩缩选保留锚点，上下键跳过普通不可选标题并保留可展开分组导航",
+  "capability": "项目树和版本记录文件列表共用行样式及键盘导航",
+  "owner": "Workbench UI",
+  "verification": "在项目树和版本记录改动文件列表使用方向键、首页末页键与回车；检查悬停、选择、展开箭头和明暗主题样式；项目树定位屏外文件应自动滚动到可见位置。",
+  "notes": "共享入口提供行几何和焦点查询，各列表仍自行接入交互；项目树已有范围多选，不能将其视为所有树、列表和插件视图均已统一。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/treelist/treelist.go",
-      "desktop/internal/treelist/treelist_test.go",
-      "desktop/internal/workbench/filetree.go",
+      "desktop/internal/workbench/filetree_view.go",
       "desktop/internal/workbench/gitlog_view.go",
-      "desktop/internal/workbench/filetree_actions_test.go"
+      "desktop/internal/workbench/filetree_batch.go"
     ]
   },
   "windows": {
@@ -19,14 +21,21 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/treelist/treelist.go",
-      "desktop/internal/treelist/treelist_test.go",
-      "desktop/internal/workbench/filetree.go",
+      "desktop/internal/workbench/filetree_view.go",
       "desktop/internal/workbench/gitlog_view.go",
-      "desktop/internal/workbench/filetree_actions_test.go"
+      "desktop/internal/workbench/filetree_batch.go"
     ]
   },
-  "owner": "Workbench UI",
-  "verification": "运行 LitheTreeListTests、LitheTreeRowStyleTests、PluginNativeUITests、ProjectTreeSelectionTests、GitChangeSelectionTests、原生 Git 文件树和 Worktree 及焦点回归；实机验证 Sample Explorer 与 Project/Commit/构建/设置列表的两侧留白、焦点边框、选择、悬停、方向键、范围选择、双击名称展开/收起、箭头一致性、回车与嵌入输入；深浅色及窗口失焦分别验收。组件验证不代替全部页面实机验收；Windows 后续独立同步。 #1423审查回归：表A保留单元格草稿/新增行/删除行时，右键表B再Escape不改变活动表且三类草稿不丢；明确打开B仍可导航。单选/多选节点空菜单时运行/依赖内嵌菜单可打开并执行；无障碍默认按下打开对应结果文档，行内按钮保持独立。 运行 externalSelectionRetargetsMountedKeyboardAndPreservesShiftAnchor 和 problemsKeyboardCrossesFileHeaderAndOpensTheNextDiagnostic，验证 Return、连续 Shift 扩缩选和 Problems 跨文件后实际打开目标行列。 #1820：建立96行项目树，打开最后一项，单击“定位当前文件”，检查该次点击后的最后一次无头绘制包含 file-095.go 行且列表选中项正确；不另加鼠标移动、延时或第二次绘制（TestProjectTreeLocatePaintsAnOffscreenFileAfterOneClick）。macOS/Windows 原生显示待回归。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/treelist/treelist.go",
+      "desktop/internal/workbench/filetree_view.go",
+      "desktop/internal/workbench/gitlog_view.go",
+      "desktop/internal/workbench/filetree_batch.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -48,6 +57,5 @@
         "windows/tauri/src/ui"
       ]
     }
-  },
-  "notes": "Viva 的公共树列表 desktop/internal/treelist 由项目树和 Git Log 改动文件共用：两侧留白、悬停、键盘焦点与失焦两种选择色、展开箭头、方向键/Home/End/翻页导航、双击展开及 Enter 激活，只声明可见行。尚未支持范围多选、拖放、行内编辑、右键选择分离和插件树；Git Log 分支面板仍是独立实现，迁移跟踪 #1815。legacy 是迁移前基线，不代表当前实现。 #1820 针对 Viva List ScrollTo 曾显示一帧旧偏移的问题，项目树新增单次点击即呈现屏外文件行的回归，保持既有代码及 ScrollTo 行为不变；本单其它滚动入口仍待核对。"
+  }
 }

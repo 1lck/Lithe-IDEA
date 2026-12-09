@@ -62,6 +62,39 @@ func (c *Client) CopyWorkspaceEntry(ctx context.Context, root, path, target stri
 	return entry, err
 }
 
+// CopyWorkspaceEntryFrom copies a user-authorized system clipboard source into root. The
+// source path stays relative to sourceRoot; plugin calls continue using CopyWorkspaceEntry.
+func (c *Client) CopyWorkspaceEntryFrom(ctx context.Context, root, sourceRoot, path, target string) (WorkspaceEntry, error) {
+	var entry WorkspaceEntry
+	err := c.Execute(ctx, "workspace.copyEntry", struct {
+		Root       string `json:"root"`
+		SourceRoot string `json:"sourceRoot"`
+		Path       string `json:"path"`
+		Target     string `json:"target"`
+	}{root, sourceRoot, path, target}, &entry)
+	return entry, err
+}
+
+// WorkspaceCopyItem describes one source's native name and no-follow directory kind.
+type WorkspaceCopyItem struct {
+	Name        string `json:"name"`
+	IsDirectory bool   `json:"isDirectory"`
+}
+
+// PlanWorkspacePaste chooses names against observed collisions. The caller must still create
+// exclusively and replan when a name is taken between planning and the actual write.
+func (c *Client) PlanWorkspacePaste(ctx context.Context, items []WorkspaceCopyItem, existing []string, caseInsensitive bool) ([]string, error) {
+	var result struct {
+		Names []string `json:"names"`
+	}
+	err := c.Execute(ctx, "workspace.planPaste", struct {
+		Items           []WorkspaceCopyItem `json:"items"`
+		Existing        []string            `json:"existing,omitempty"`
+		CaseInsensitive bool                `json:"caseInsensitive,omitempty"`
+	}{items, existing, caseInsensitive}, &result)
+	return result.Names, err
+}
+
 // ResolveWorkspaceEntry names the existing entry at path without following it
 // (workspace.resolveEntry).
 func (c *Client) ResolveWorkspaceEntry(ctx context.Context, root, path string) (WorkspaceEntry, error) {

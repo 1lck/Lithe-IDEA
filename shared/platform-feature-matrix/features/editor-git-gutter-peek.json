@@ -2,12 +2,14 @@
   "id": "editor-git-gutter-peek",
   "area": "编辑器",
   "group": "Git 变更",
-  "capability": "编辑器 Git 行变更标记、点击预览与变更导航",
+  "capability": "显示文件行变更标记，点击预览原文并导航到前后变更",
+  "owner": "Editor / Git",
+  "verification": "修改并保存受版本控制文件，点击新增、修改和删除标记检查预览；再次点击收起，切换标记及执行前后变更命令，检查滚动跟随和首尾循环。",
+  "notes": "标记在打开、保存和版本控制状态刷新后更新，不按每次按键重读；读取失败时保留旧标记。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/git_gutter.go",
       "desktop/internal/editorview/gutter.go",
       "desktop/internal/editorview/diffdecor.go",
@@ -21,7 +23,6 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/git_gutter.go",
       "desktop/internal/editorview/gutter.go",
       "desktop/internal/editorview/diffdecor.go",
@@ -31,8 +32,19 @@
       "desktop/internal/workbench/git_gutter_visual_test.go"
     ]
   },
-  "owner": "Editor / Git",
-  "verification": "在 Windows 与 macOS 打开已跟踪文件，新增、修改、删除内容并保存，点击标记确认弹窗锚定在对应变更行下方（贴近边缘时向上翻转）并左对齐代码列，查看差异、切换前后变更、再次点击同标记收起、点击其他标记直接切换、按 Escape 关闭；确认多仓库同名文件互不影响。切换浅色、深色及自定义主色，检查面板边框、焦点和 Git 语义色；关闭 Git 标记设置后标记消失。Linux 单元测试不替代目标平台运行验证。 运行 scripts/desktop/desktop-go.sh test ./internal/workbench -run TestGitGutter -count=1，覆盖跨新增/删除/修改的上下跳转、锚定位置、切换/收起与末尾回绕，以及 TestVisualGitGutterPeek 明暗主题与中英文无头截图。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/git_gutter.go",
+      "desktop/internal/editorview/gutter.go",
+      "desktop/internal/editorview/diffdecor.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/workbench/gitreview.go",
+      "desktop/internal/workbench/git_gutter_test.go",
+      "desktop/internal/workbench/git_gutter_visual_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -52,6 +64,5 @@
         "windows/tauri/src/features/git/utils/git-gutter-changes.test.ts"
       ]
     }
-  },
-  "notes": "Viva：行号区按 Core 的 git.diff 分组绘制新增/修改/删除标记，点击打开锚定在变更行下方并左对齐代码列的紧凑气泡（顶部为上/下一处、回退、暂存动作栏，下方按等宽字体自适应宽度展示修改前原文）；再次点击当前标记可收起，点击其他标记可直接切换，滚动或跳转时自动跟随。“下一处/上一处变更”命令（git.gutter.next/previous，可在快捷键目录改绑）把光标移到下一处标记并打开该处气泡，到末尾回到第一处；文件没有标记时命令不出现。markers 在打开、保存和 Git 状态刷新后实时重读，背景读取失败保留旧标记。"
+  }
 }

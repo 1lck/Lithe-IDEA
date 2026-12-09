@@ -128,7 +128,9 @@ func (w *window) modelPicker(c ui.C, agent Agent, owner agents.ProvidersAgent, s
 	})
 	if picked != "" {
 		id, agentKey, op, chosen := picked, agent.Key, spec.op, spec.chosen
-		c.After(func() {
+		// Enter reaches here in the paint after the key, where c.After keeps nothing, so the pick
+		// waits for the next wake; a click takes the same path.
+		m.post(func() {
 			u.picking = ""
 			if id != chosen {
 				f.problem = m.setAgentValue(agentKey, op, id)

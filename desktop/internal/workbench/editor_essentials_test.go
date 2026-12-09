@@ -653,10 +653,13 @@ func TestEditorFindEscapeClosesFromEditorAndReplacement(t *testing.T) {
 		h.app.setVimMode(true)
 		d.find.debounce = -1
 		h.settleChain()
-		if _, err := h.driver.ShortcutChord(keymap.Primary, 'f'); err != nil {
-			t.Fatal(err)
-		}
+		// Ctrl+F is Vim's page down in Normal mode, so on Linux and Windows the Primary+F
+		// chord never reaches find; this case is about Escape, so it opens find directly.
+		h.app.openEditorFind(false, surfaceShortcut)
 		h.settleChain()
+		if !d.find.open {
+			t.Fatal("find did not open")
+		}
 		h.click(center(h.hit(d.hit)))
 		h.settleChain()
 		words := h.app.editorMessages()

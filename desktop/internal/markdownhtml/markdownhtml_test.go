@@ -1,11 +1,48 @@
 package markdownhtml
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/markdown"
 )
+
+// Exercise Core's actual GitHub-flavored dialect through the native adapter,
+// including escaped syntax that must never be parsed for a second time.
+func TestCoreHTMLRendersTasksTablesAndLiteralSyntax(t *testing.T) {
+	html, err := core.NewClient().RenderMarkdown(context.Background(), "## Changes\n\n- [x] **Ready**\n- [ ] Pending\n\n| A | B |\n| - | - |\n| one | two |\n\nhttps://example.com ~~old~~ :smile:\n\n\\*\\*literal\\*\\*\n\n```go\nreturn 42\n```")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc markdown.Document
+	ApplyHTML(&doc, html)
+	if len(doc.Blocks) < 8 || doc.Blocks[0].Kind != markdown.Heading || doc.Blocks[1].Kind != markdown.Rule {
+		t.Fatalf("heading or separator missing: %+v", doc.Blocks)
+	}
+	if doc.Blocks[2].Kind != markdown.Labeled || flat(&doc, doc.LabelSpans(&doc.Blocks[2])) != "☑" ||
+		flat(&doc, doc.Spans(&doc.Blocks[2])) != "Ready[B]" || flat(&doc, doc.LabelSpans(&doc.Blocks[3])) != "☐" {
+		t.Fatal("task state or inline formatting was not rendered")
+	}
+	var table, literal, code, link, strike bool
+	for i := range doc.Blocks {
+		b := &doc.Blocks[i]
+		table = table || b.Kind == markdown.Table
+		code = code || b.Kind == markdown.Code && b.Info == "go" && b.Text == "return 42"
+		for _, span := range doc.Spans(b) {
+			literal = literal || span.Text == "**literal**" && span.Style == 0
+			link = link || span.Link == "https://example.com"
+			strike = strike || span.Style&markdown.Strike != 0
+			if strings.Contains(span.Text, "<input") || strings.Contains(span.Text, ":smile:") {
+				t.Fatalf("unrendered GitHub syntax: %q", span.Text)
+			}
+		}
+	}
+	if !table || !literal || !code || !link || !strike {
+		t.Fatalf("lost Core formatting: table=%v literal=%v code=%v link=%v strike=%v", table, literal, code, link, strike)
+	}
+}
 
 // convert parses source with Viva and converts it.
 func convert(source string) *markdown.Document {
@@ -89,10 +126,12 @@ func TestBreakAndImageInline(t *testing.T) {
 }
 
 func TestUnknownTagKeepsSource(t *testing.T) {
-	d := convert("<video>x</video>")
-	got := flat(d, d.Spans(&d.Blocks[0]))
-	if got != "<video>x</video>" {
-		t.Fatalf("unknown tags should stay as written, got %q", got)
+	for _, source := range []string{"<video>x</video>", `<input type="text" value="x">`} {
+		d := convert(source)
+		got := flat(d, d.Spans(&d.Blocks[0]))
+		if got != source {
+			t.Fatalf("unknown tags should stay as written, got %q", got)
+		}
 	}
 }
 

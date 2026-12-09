@@ -95,6 +95,9 @@ func TestVisualAgentComposer(t *testing.T) {
 			shot("mixed-attachments")
 			h.clickNamed("Model A · Medium")
 			shot("model-menu")
+			// The search field keeps the keyboard; Down moves the highlight down the models.
+			composerKey(t, h, gfx.KeyDown, 0)
+			shot("model-keys")
 			h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.session.searchModels"))
 			if err := h.driver.Type("Model B"); err != nil {
 				t.Fatal(err)
@@ -104,10 +107,21 @@ func TestVisualAgentComposer(t *testing.T) {
 			composerKey(t, h, gfx.KeyEscape, 0)
 			h.clickNamed("Mode")
 			shot("permission-menu")
+			composerKey(t, h, gfx.KeyDown, 0)
+			shot("permission-keys")
 			composerKey(t, h, gfx.KeyEscape, 0)
 			h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.send"))
 			h.await("sent file link", func() bool { _, ok := h.findPageHit("@cart.go"); return ok && !c.busy })
 			shot("sent-attachments")
+			// Inputs sent during a turn wait in the queue panel above the prompt field.
+			fixtureEvent(c.transcript, agents.Event{Kind: "interactionState", InteractionState: agents.InteractionState{
+				ActiveTurn: 1, CanQueue: true, CanSteer: true, CanStop: true, Queue: []agents.QueuedInput{
+					{ID: "input-1", Text: "Rename the cart helpers to match the checkout package"},
+					{ID: "input-2", Text: "Add a test for an empty cart"},
+					{ID: "input-3", Text: "Update docs/cart-guide.md"},
+				},
+			}})
+			shot("queue")
 			// Also capture the wider editor-tab layout, where popup width is capped.
 			h.app.openAgentTab(h.app.project, c)
 			h.app.reduceChrome(core.ToggleChrome(itemAgents))

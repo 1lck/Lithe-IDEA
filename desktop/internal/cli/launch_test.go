@@ -59,11 +59,18 @@ func TestInstanceIDSeparatesUserDataAndDevelopmentBuilds(t *testing.T) {
 }
 
 func TestHandOffArgsKeepADashedPathAPath(t *testing.T) {
-	if args := HandOffArgs(""); args == nil || len(args) != 0 {
+	if args := HandOffArgs("", nil); args == nil || len(args) != 0 {
 		t.Fatalf("the start screen hands %q", args)
 	}
 	path := filepath.Join(t.TempDir(), "-dashed")
-	if args := HandOffArgs(path); !slices.Equal(args, []string{"--", path}) {
+	if args := HandOffArgs(path, nil); !slices.Equal(args, []string{"--", path}) {
+		t.Fatalf("handed %q", args)
+	}
+}
+
+func TestHandOffArgsGiveALinkAsItsCanonicalHref(t *testing.T) {
+	link := &core.CLILink{Kind: "plugin", PluginID: "dev.lithe.test.sample", Href: "lithe://plugins/dev.lithe.test.sample"}
+	if args := HandOffArgs("", link); !slices.Equal(args, []string{link.Href}) {
 		t.Fatalf("handed %q", args)
 	}
 }

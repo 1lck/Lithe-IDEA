@@ -2,38 +2,46 @@
   "id": "github-prs",
   "area": "协作",
   "group": "GitHub",
-  "capability": "Pull Request 列表与详情",
+  "capability": "浏览、筛选拉取请求，在独立标签页查看正文和文件差异",
+  "owner": "GitHub",
+  "verification": "登录后打开代码托管工具窗口，按状态筛选并选择拉取请求；在独立标签和分屏查看正文、文件差异，隐藏侧栏后标签继续可用。切换项目或关闭标签，旧请求不得覆盖当前页面。",
+  "notes": "文件差异只读，仅展示服务返回的修改块；缺少补丁时显示说明。正文图片仅显示替代文字。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell_view.go",
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
-      "desktop/internal/workbench/github_text_view.go",
-      "desktop/internal/workbench/github_prs_test.go",
-      "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_diff.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell_view.go",
       "desktop/internal/workbench/github_prs.go",
       "desktop/internal/workbench/github_prs_view.go",
-      "desktop/internal/workbench/github_text_view.go",
-      "desktop/internal/workbench/github_prs_test.go",
-      "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_diff.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
     ]
   },
-  "owner": "GitHub",
-  "verification": "在测试仓库中从独立 GitHub 图标、工具窗口菜单及 Primary+Alt+G 打开或隐藏默认关闭的左侧栏，移动停靠位置并重开；验证 Open/Closed/All、多个 PR 的原生编辑器标签、去重聚焦、独立草稿、关闭分屏、侧栏隐藏后继续浏览与详情重试、刷新、浏览器跳转和侧栏创建。macOS 已有真实 Core 加替身 I/O 的工作台测试与明暗主题中英文无头截图；两平台真实账号和原生窗口工作流仍待验证。",
-  "notes": "Viva：GitHub 是与 Git 并列的顶层工具窗口，有独立图标、菜单命令、可配置快捷键及停靠持久化，默认位于左侧并隐藏；Git Log 的 Pull Requests 动作聚焦此窗口。侧栏提供仓库标识、筛选、刷新、创建表单和虚拟 PR 列表；详情复用 Core 编辑器成员，多个 PR 可分别关闭、拖动、分屏并保留独立导航与评论草稿。列表、正文、补丁与 Review 视口显示滚动条，文件按需读取。隐藏侧栏只取消列表读取，保留 PR 标签与创建草稿；关闭标签释放读取和缓存，过期结果按项目与详情代数隔离。PR 标签只存在于当前项目会话。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/github_prs.go",
+      "desktop/internal/workbench/github_prs_view.go",
+      "desktop/internal/workbench/github_tabs.go",
+      "desktop/internal/workbench/github_diff.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

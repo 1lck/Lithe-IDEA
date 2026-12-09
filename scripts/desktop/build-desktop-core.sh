@@ -484,7 +484,13 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # session cache refresh when a source parser revision changes.
 # Core main at aa445e5 (#297): workbench.workspaceSession.normalize and .planRestore
 # for default automatic workspace session save and startup restore.
-PINNED_CORE_REVISION="6264e4a6288130394d88e69993a68c11965e0bcd"
+# Core main at c44c9767 (#303, on top of #302): chunked editor find and individual
+# replacements, plus authorized cross-root system clipboard copies.
+# Core main at a42febd5 (#307): agents.updateQueue moves a queued input and steers one
+# into the running turn.
+# Core main at fc386e4a (#308): application.cli.planLaunch plans lithe://plugins/<id> links
+# and decodes file:// arguments.
+PINNED_CORE_REVISION="fc386e4a5ae58f7c5fe387e1cad11260cc8d52d9"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

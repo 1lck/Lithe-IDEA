@@ -37,10 +37,10 @@ type prCreateState struct {
 	// blocked is why creation cannot start from this checkout, empty when it can.
 	blocked string
 	// publishable says the block is an unpublished branch, which Publish Branch can clear.
-	publishable bool
-	title       ui.Field
-	body        ui.Field
-	baseChoice  ui.ListState
+	publishable  bool
+	title        ui.Field
+	body         ui.Field
+	bodyMarkdown pullRequestMarkdownDraft
 }
 
 // openCreatePullRequest opens the create form for the project's checkout: it reads the
@@ -58,6 +58,7 @@ func (a *App) openCreatePullRequest(p *project) {
 	token := a.githubToken()
 	cr.gen++
 	gen := cr.gen
+	cr.bodyMarkdown.preview.close()
 	*cr = prCreateState{open: true, gen: gen, busy: true, head: p.git.branch()}
 	if !ok || client == nil || token == "" {
 		cr.err = i18n.Shared(a.language(), "desktop.github.signInFirst")
@@ -151,6 +152,7 @@ func creationBlockedReason(language i18n.Language, facts core.PullRequestContext
 // closeCreatePullRequest closes the form and drops the reads it waits for.
 func (a *App) closeCreatePullRequest() {
 	gen := a.prCreate.gen + 1
+	a.prCreate.bodyMarkdown.preview.close()
 	a.prCreate = prCreateState{gen: gen}
 }
 
@@ -286,6 +288,7 @@ func (a *App) finishPullRequestDraft(gen int, title, description string, err err
 		}
 		cr.title.SetText(strings.TrimSpace(title))
 		cr.body.SetText(description)
+		cr.bodyMarkdown.editing = false
 	}
 }
 

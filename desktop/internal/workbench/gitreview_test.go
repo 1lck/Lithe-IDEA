@@ -3,6 +3,8 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,5 +188,102 @@ func TestUntrackedDirectoryListingStagesAFile(t *testing.T) {
 	h.settle()
 	if got := gitRun(t, dir, "diff", "--cached", "--name-only"); !strings.Contains(got, strings.TrimSuffix(first.Path, "/")) {
 		t.Fatalf("staged after the listing's stage = %q, want %q", got, first.Path)
+	}
+}
+
+func TestBlameDialogReadsSymlinkTargetInsteadOfTargetFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires permission to create symlinks")
+	}
+	requireTestGit(t)
+	dir := t.TempDir()
+	gitRun(t, dir, "init")
+	gitRun(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+	if err := os.WriteFile(filepath.Join(dir, "A.txt"), []byte("first\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "keep.txt"), []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "A.txt", "sub/keep.txt")
+	gitRun(t, dir, "commit", "-m", "commit targets")
+
+	for link, target := range map[string]string{
+		"shortcut.txt": "A.txt",
+		"broken.txt":   "missing.txt",
+		"dirlink":      "sub",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, dir, "add", "shortcut.txt", "broken.txt", "dirlink")
+	gitRun(t, dir, "commit", "-m", "track symlinks")
+	linkCommit := gitRun(t, dir, "rev-parse", "HEAD")
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openTree(t, dir)
+	h.settleUntil("the repository status and tracked symlink", func() bool {
+		return p.git.isRepository() && p.tree.find("shortcut.txt") != nil
+	})
+
+	// Open annotations for the tracked symlink through the Project Tree Git submenu.
+	h.rightClickAt(h.treeRowHit("shortcut.txt").Bounds)
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	h.popupClick(h.shared("git.blame.annotate"))
+	h.settleUntil("blame dialog loaded", func() bool {
+		return p.review.blame.open && !p.review.blame.loading
+	})
+	b := &p.review.blame
+	if b.err != "" || len(b.lines) != 1 || b.lines[0].Hash != linkCommit || !slices.Equal(b.text, []string{"A.txt"}) {
+		t.Fatalf("clean tracked symlink blame = {err:%q lines:%+v text:%q}, want link commit %s with text [\"A.txt\"]", b.err, b.lines, b.text, linkCommit)
+	}
+	if !h.shows("A.txt") || h.shows("first") {
+		t.Fatalf("blame dialog shows target file text instead of symlink target")
+	}
+
+	// Uncommitted edits to the target file must not replace the tracked symlink's blamed text.
+	if err := os.WriteFile(filepath.Join(dir, "A.txt"), []byte("second\nthird\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.openBlame(p, "shortcut.txt")
+	h.settleUntil("symlink blame after target edit", func() bool { return !p.review.blame.loading })
+	if b.err != "" || len(b.lines) != 1 || b.lines[0].Hash != linkCommit || !slices.Equal(b.text, []string{"A.txt"}) {
+		t.Fatalf("symlink blame after target edit = {err:%q lines:%+v text:%q}, want [\"A.txt\"]", b.err, b.lines, b.text)
+	}
+
+	// Regular file control still shows its own uncommitted lines.
+	h.app.openBlame(p, "A.txt")
+	h.settleUntil("regular file blame", func() bool { return !p.review.blame.loading })
+	if b.err != "" || len(b.lines) != 2 || !slices.Equal(b.text, []string{"second", "third"}) {
+		t.Fatalf("regular file blame = {err:%q lines:%+v text:%q}, want [\"second\", \"third\"]", b.err, b.lines, b.text)
+	}
+
+	// Dangling and directory symlinks still blame their own link target string without failing.
+	for link, wantTarget := range map[string]string{
+		"broken.txt": "missing.txt",
+		"dirlink":    "sub",
+	} {
+		h.app.openBlame(p, link)
+		h.settleUntil("special symlink blame "+link, func() bool { return !p.review.blame.loading })
+		if b.err != "" || len(b.lines) != 1 || b.lines[0].Hash != linkCommit || !slices.Equal(b.text, []string{wantTarget}) {
+			t.Fatalf("%s blame = {err:%q lines:%+v text:%q}, want [%q]", link, b.err, b.lines, b.text, wantTarget)
+		}
+	}
+
+	// Retargeting a tracked symlink in the working tree shows the new link target as uncommitted.
+	if err := os.Remove(filepath.Join(dir, "shortcut.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("B.txt", filepath.Join(dir, "shortcut.txt")); err != nil {
+		t.Fatal(err)
+	}
+	h.app.openBlame(p, "shortcut.txt")
+	h.settleUntil("retargeted symlink blame", func() bool { return !p.review.blame.loading })
+	if b.err != "" || len(b.lines) != 1 || !b.lines[0].Uncommitted() || !slices.Equal(b.text, []string{"B.txt"}) {
+		t.Fatalf("retargeted symlink blame = {err:%q lines:%+v text:%q}, want uncommitted [\"B.txt\"]", b.err, b.lines, b.text)
 	}
 }

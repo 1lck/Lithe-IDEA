@@ -14,20 +14,26 @@ import (
 )
 
 // Note: .agents/notes/implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md
-// updateAgentQueue sends the user's remove or resume action. Core schedules the turns.
-func (a *App) updateAgentQueue(p *project, conversation *agentConversation, remove string, resume bool) {
+// updateAgentQueue sends the user's remove, move, steer or resume action. Core schedules the
+// turns and checks the queue and the turn again, so an input that left the queue meanwhile
+// fails there rather than here. done, when set, runs once Core took the update.
+func (a *App) updateAgentQueue(p *project, conversation *agentConversation, update agents.QueueUpdate, surface actionSurface, done func()) {
 	if conversation.queueBusy || !conversation.transcript.Live() || a.refuseAgent(p, "agents_queue", nil) {
 		return
 	}
-	a.performed("agents.updateQueue", surfaceButton)
+	a.performed("agents.updateQueue", surface)
 	conversation.queueBusy = true
 	kernel, session := a.agentKernel, conversation.transcript.Session
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
-		err := kernel.UpdateQueue(ctx, session, remove, resume)
+		err := kernel.UpdateQueue(ctx, session, update)
 		return func(a *App) {
 			conversation.queueBusy = false
 			if err != nil {
 				a.agentInteractionFailed("agents_queue", err)
+				return
+			}
+			if done != nil {
+				done()
 			}
 		}
 	})
@@ -231,21 +237,47 @@ func (a *App) agentQuestionRadioOption(c ui.C, option agents.QuestionOption, sel
 	}
 }
 
-// agentQueue declares the queued follow-up prompts card above the prompt card, styled in the
-// same surface/hairline language as agentPlanCap.
+// agentQueueRowHeight is the height of one queued input; agentQueueRows how many the card
+// shows before its list scrolls.
+const (
+	agentQueueRowHeight = 30
+	agentQueueRows      = 4
+)
+
+// agentQueue declares the queued inputs card above the prompt card, styled in the same
+// surface/hairline language as agentPlanCap. The header folds the rows away; each row is
+// dragged (or moved with Alt and the arrows) to another place, edited back into the prompt
+// field, deleted, or sent now. Every change goes to Core, which owns the order, and shows when
+// Core's next interaction state arrives.
 func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 	state := conversation.transcript.Interaction
 	if state == nil || len(state.Queue) == 0 {
 		return
 	}
+	queue := state.Queue
 	lang, tones := a.language(), a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	count := i18n.SharedFormat(lang, "desktop.agents.queue.count", map[string]string{"count": strconv.Itoa(len(queue))})
 	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
 		ui.Column(c).FillWidth().Radius(agentChangedRadius).Border(1, tones.line).Background(tones.surface1).Pad(1).Clip().Children(func() {
-			ui.Row(c).FillWidth().Height(30).PadX(10).Gap(6).Items(ui.Center).Children(func() {
-				ui.Icon(c, icons.ListChecks).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.queue.count", map[string]string{"count": strconv.Itoa(len(state.Queue))})).
-					FontSize(agentPlanFontSize).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			ui.Row(c).FillWidth().Height(30).PadSides(0, 6, 0, 4).Gap(6).Items(ui.Center).Children(func() {
+				foldLabel := i18n.Shared(lang, "desktop.agents.queue.collapse")
+				chevron := icons.ChevronDown
+				if conversation.queueFolded {
+					foldLabel, chevron = i18n.Shared(lang, "desktop.agents.queue.expand"), icons.ChevronRight
+				}
+				fold := ui.ButtonBase(c.Key("fold"), foldLabel).Height(24).PadX(6).Gap(4).Radius(6).Items(ui.Center).
+					Shrink(1).MinWidth(0).Tooltip(foldLabel).
+					Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+					Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+				fold.Children(func() {
+					ui.Text(c, count).FontSize(agentPlanFontSize).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Icon(c, chevron).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
+				})
+				if fold.Clicked() {
+					c.After(func() { conversation.queueFolded = !conversation.queueFolded })
+				}
+				ui.Spacer(c)
 				if state.Paused {
 					ui.Row(c).PadSides(2, 6, 2, 6).Radius(99).Background(tones.surface2).Shrink(0).Children(func() {
 						ui.Text(c, i18n.Shared(lang, "desktop.agents.queue.paused")).FontSize(10).Weight(gfx.WeightSemibold).Color(a.colors.Warning)
@@ -261,42 +293,146 @@ func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 						ui.Text(c, resumeLabel).FontSize(11).Weight(gfx.WeightMedium).Color(tones.accentText)
 					})
 					if !resumeDisabled && resume.Clicked() {
-						c.After(func() { a.updateAgentQueue(p, conversation, "", true) })
+						c.After(func() { a.updateAgentQueue(p, conversation, agents.QueueUpdate{Resume: true}, surfaceButton, nil) })
 					}
 				}
 			})
+			if conversation.queueFolded {
+				return
+			}
 			ui.Divider(c).Background(tones.line)
-			ui.Scroll(c.Part("items")).Scrollbars().FillWidth().MaxHeight(96).Children(func() {
-				ui.Column(c).FillWidth().PadY(3).Gap(1).Children(func() {
-					removeLabel := i18n.Shared(lang, "desktop.agents.queue.remove")
-					for i, input := range state.Queue {
-						ui.Row(c.Part(input.ID)).FillWidth().Height(26).PadSides(0, 6, 0, 10).Gap(6).Items(ui.Center).Children(func() {
-							ui.Text(c, strconv.Itoa(i+1)+".").FontSize(agentMetaFontSize).Mono().Color(tones.muted).Shrink(0)
-							preview := agentFirstLine(input.Text)
-							if preview == "" {
-								count := strconv.Itoa(len(input.Attachments))
-								if len(input.Attachments) == 1 {
-									preview = i18n.SharedFormat(lang, "desktop.agents.queue.attachmentsOne", map[string]string{"count": count})
-								} else {
-									preview = i18n.SharedFormat(lang, "desktop.agents.queue.attachments", map[string]string{"count": count})
-								}
-							}
-							ui.Text(c, preview).FontSize(agentCommandFontSize).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-							remove := ui.ButtonBase(c.Key("remove"), removeLabel).Size(22, 22).Radius(6).Items(ui.Center).Justify(ui.Center).
-								Shrink(0).Disabled(conversation.queueBusy).Tooltip(removeLabel).
-								Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-								Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-							remove.Children(func() {
-								ui.Icon(c, icons.X).Size(12, 12).Color(a.colors.Subtle).StateFrom(remove).Hover(ui.Look{}.Color(a.colors.Text))
-							})
-							if !conversation.queueBusy && remove.Clicked() {
-								id := input.ID
-								c.After(func() { a.updateAgentQueue(p, conversation, id, false) })
-							}
-						})
-					}
-				})
-			})
+			a.agentQueueList(c, p, conversation, state, count)
 		})
 	})
+}
+
+// agentQueueList declares the rows of the queued inputs, in Core's order.
+func (a *App) agentQueueList(c ui.C, p *project, conversation *agentConversation, state *agents.InteractionState, label string) {
+	queue := state.Queue
+	lang, tones := a.language(), a.agentTones()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	list := &conversation.queueList
+	list.Key = func(i int) int { return conversation.queueKey(queue[i].ID) }
+	list.Label = func(i int) string { return agentQueuedPreview(lang, queue[i]) }
+	// A row's label is a sentence, not a first letter to jump by.
+	list.NoTypeahead = true
+	list.Glide = a.theme.Transition
+	list.Reorder = func(rows []int, to int) {
+		if len(rows) != 1 || conversation.queueBusy {
+			return
+		}
+		// The list names the row the input goes before, counted with the input still in place;
+		// Core reinserts it at that place once it is taken out.
+		if to > rows[0] {
+			to--
+		}
+		update := agents.QueueUpdate{Move: queue[rows[0]].ID, To: to}
+		a.afterKey(func() { a.updateAgentQueue(p, conversation, update, surfaceDragDrop, nil) })
+	}
+	editLabel := i18n.Shared(lang, "desktop.agents.queue.edit")
+	removeLabel := i18n.Shared(lang, "desktop.agents.queue.remove")
+	sendLabel := i18n.Shared(lang, "desktop.agents.queue.sendNow")
+	busy := conversation.queueBusy
+	height := float32(min(len(queue), agentQueueRows)) * agentQueueRowHeight
+	ui.List(c.Part("items"), list, len(queue), func(row ui.ListRow) {
+		input := queue[row.Index]
+		rc := row.C
+		item := row.Element.FillWidth().Height(agentQueueRowHeight).PadSides(0, 4, 0, 4).Gap(4).Radius(6).Items(ui.Center).
+			Hover(ui.Look{}.Background(tones.hover))
+		if row.Focused() {
+			item.Background(tones.hover)
+		}
+		item.Children(func() {
+			ui.Icon(rc, icons.GripVertical).Size(12, 12).Color(tones.muted).Shrink(0)
+			ui.Text(rc, agentQueuedPreview(lang, input)).FontSize(agentCommandFontSize).Color(a.colors.Text).
+				Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			if a.agentQueueIconButton(rc.Key("edit"), icons.Pencil, editLabel, i18n.Shared(lang, "desktop.agents.queue.editHelp"), busy) {
+				id, text := input.ID, input.Text
+				attachments, references := slices.Clone(input.Attachments), slices.Clone(input.References)
+				canvas := rc.Canvas()
+				c.After(func() {
+					a.updateAgentQueue(p, conversation, agents.QueueUpdate{Remove: id}, surfaceButton, func() {
+						conversation.restoreInput(text, attachments, references...)
+						canvas.RequestFocusOnce(conversation.composer.fieldID)
+					})
+				})
+			}
+			if a.agentQueueIconButton(rc.Key("remove"), icons.Trash2, removeLabel, removeLabel, busy) {
+				id := input.ID
+				c.After(func() { a.updateAgentQueue(p, conversation, agents.QueueUpdate{Remove: id}, surfaceButton, nil) })
+			}
+			send, sendHelp, canSend := agentQueueSendNow(lang, state, input.ID)
+			disabled := busy || !canSend
+			now := ui.ButtonBase(rc.Key("sendNow"), sendLabel).Height(22).PadX(6).Gap(3).Radius(6).Items(ui.Center).Shrink(0).
+				Disabled(disabled).Tooltip(sendHelp).
+				Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+			now.Children(func() {
+				color := a.colors.Subtle
+				if disabled {
+					color = tones.muted
+				}
+				ui.Icon(rc, icons.CornerDownRight).Size(11, 11).Color(color).Shrink(0)
+				ui.Text(rc, sendLabel).FontSize(11).Weight(gfx.WeightMedium).Color(color)
+			})
+			if !disabled && now.Clicked() {
+				c.After(func() { a.updateAgentQueue(p, conversation, send, surfaceButton, nil) })
+			}
+		})
+	}).Label(label).Scrollbars().FillWidth().Height(height)
+}
+
+// agentQueueIconButton declares one of a queued row's icon buttons and reports its click.
+func (a *App) agentQueueIconButton(c ui.C, icon gfx.Icon, label, help string, disabled bool) bool {
+	tones := a.agentTones()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	button := ui.ButtonBase(c, label).Size(22, 22).Radius(6).Items(ui.Center).Justify(ui.Center).Shrink(0).
+		Disabled(disabled).Tooltip(help).
+		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	button.Children(func() {
+		ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
+	})
+	return !disabled && button.Clicked()
+}
+
+// agentQueueSendNow is what sending queued input id now asks of Core: an agent that takes input
+// during a turn gets it in the turn in progress (Core refuses it if that turn ended meanwhile);
+// a queue paused between turns moves it first and resumes, so it opens the next turn. ok is
+// false when neither applies, and help is the button's tooltip, which says why.
+func agentQueueSendNow(lang i18n.Language, state *agents.InteractionState, id string) (update agents.QueueUpdate, help string, ok bool) {
+	switch {
+	case state.CanSteer && state.ActiveTurn != 0:
+		return agents.QueueUpdate{Steer: id, ExpectedTurn: state.ActiveTurn}, i18n.Shared(lang, "desktop.agents.queue.sendNowHelp"), true
+	case state.Paused && state.ActiveTurn == 0 && !state.Stopping:
+		return agents.QueueUpdate{Move: id, To: 0, Resume: true}, i18n.Shared(lang, "desktop.agents.queue.sendNextHelp"), true
+	}
+	return agents.QueueUpdate{}, i18n.Shared(lang, "desktop.agents.queue.sendNowUnavailable"), false
+}
+
+// agentQueuedPreview is the line a queued input shows: its first line, or how many files it
+// attaches when it has no words.
+func agentQueuedPreview(lang i18n.Language, input agents.QueuedInput) string {
+	if preview := agentFirstLine(input.Text); preview != "" {
+		return preview
+	}
+	count := strconv.Itoa(len(input.Attachments))
+	if len(input.Attachments) == 1 {
+		return i18n.SharedFormat(lang, "desktop.agents.queue.attachmentsOne", map[string]string{"count": count})
+	}
+	return i18n.SharedFormat(lang, "desktop.agents.queue.attachments", map[string]string{"count": count})
+}
+
+// queueKey numbers a queued input's opaque Core ID for the queue list's row key, the same
+// number for as long as the conversation is open.
+func (conversation *agentConversation) queueKey(id string) int {
+	if key, ok := conversation.queueKeys[id]; ok {
+		return key
+	}
+	if conversation.queueKeys == nil {
+		conversation.queueKeys = map[string]int{}
+	}
+	key := len(conversation.queueKeys)
+	conversation.queueKeys[id] = key
+	return key
 }

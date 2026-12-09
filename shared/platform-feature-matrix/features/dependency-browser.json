@@ -2,34 +2,40 @@
   "id": "dependency-browser",
   "area": "工作区",
   "group": "项目浏览",
-  "capability": "项目依赖与模块浏览",
+  "capability": "在构建窗口浏览插件提供的项目、模块和依赖树",
+  "owner": "Workspace / Build",
+  "verification": "用合成构建提供者返回含子模块和嵌套依赖的模型，展开依赖、刷新并双击导航构建文件；检查空结果和加载失败。",
+  "notes": "依赖内容由通用构建扩展点提供；双击导航到所属项目的构建文件，尚无依赖源码跳转、索引和搜索。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      ".agents/notes/implemented/architecture/2026-09-18-workspace-dependency-browser.md",
       "desktop/internal/workbench/build_dependencies.go",
+      "desktop/internal/workbench/build_view.go",
       "desktop/internal/core/build_dependencies.go",
-      "desktop/internal/workbench/build_view.go"
+      "desktop/internal/workbench/build_tree_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      ".agents/notes/implemented/architecture/2026-09-18-workspace-dependency-browser.md",
       "desktop/internal/workbench/build_dependencies.go",
+      "desktop/internal/workbench/build_view.go",
       "desktop/internal/core/build_dependencies.go",
-      "desktop/internal/workbench/build_view.go"
+      "desktop/internal/workbench/build_tree_test.go"
     ]
   },
-  "owner": "Workspace / Build",
-  "verification": "用测试内联的合成 Build Provider 打开项目依赖和模块树，验证导航、刷新和空项目状态。 Windows 在工作区子目录 backend 打开多模块项目，双击根模块与 service 模块的依赖，分别导航到各自的构建文件；同时检查根目录 reactor 和 WSL UNC 路径。",
-  "notes": "Viva：Build 工具窗口在所选项目（未选时为整个构建）下列出依赖：Core 规划命令或 Provider 请求（build.dependencyPlan）并解码为有界树（build.decodeDependencies），窗口只负责运行、显示与导航，依赖行可展开，双击打开项目构建文件。依赖源码跳转、索引与搜索尚未实现。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/build_dependencies.go",
+      "desktop/internal/workbench/build_view.go",
+      "desktop/internal/core/build_dependencies.go",
+      "desktop/internal/workbench/build_tree_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

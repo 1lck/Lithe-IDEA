@@ -59,9 +59,28 @@ type githubAccount struct {
 	// cancel stops the sign-in in progress; gen drops the answer of one a newer sign-in replaced.
 	cancel context.CancelFunc
 	gen    int
+	// loadCancel stops a background credential read in progress; loadGen drops any stale answer
+	// that finishes after a newer load, sign-in, sign-out or close.
+	loadCancel context.CancelFunc
+	loadGen    int
 	// token is kept in memory after it is validated, for the requests the account makes.
 	token  string
 	client githubClient
+	// credentials is the secret store GitHub sign-in uses; nil uses credentials.Default().
+	credentials *credentials.Store
+}
+
+// githubSecrets returns the credential store GitHub sign-in reads, writes and deletes its
+// token in, falling back to the platform store in production.
+func (a *App) githubSecrets() *credentials.Store {
+	g := &a.github
+	g.mu.Lock()
+	store := g.credentials
+	g.mu.Unlock()
+	if store != nil {
+		return store
+	}
+	return credentials.Default()
 }
 
 // githubClient is the native GitHub I/O used by account and workspace views. Core
@@ -97,6 +116,29 @@ func (a *App) githubAPI() githubClient {
 	return g.client
 }
 
+func (g *githubAccount) cancelLoadLocked() {
+	if g.loadCancel != nil {
+		g.loadCancel()
+		g.loadCancel = nil
+	}
+	g.loadGen++
+}
+
+// cancelGitHubAccount stops any GitHub credential read or sign-in in progress when a tab or
+// window closes, so teardown never waits on the platform credential store or network.
+func (a *App) cancelGitHubAccount() {
+	g := &a.github
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cancelLoadLocked()
+	if g.cancel != nil {
+		g.cancel()
+		g.cancel = nil
+	}
+	g.gen++
+	g.phase, g.code = githubIdle, githubapi.DeviceCode{}
+}
+
 // loadGitHubAccount reads the stored token and validates it in the background. A network failure
 // keeps the stored token: only GitHub saying it is invalid removes the connection.
 func (a *App) loadGitHubAccount() {
@@ -104,16 +146,46 @@ func (a *App) loadGitHubAccount() {
 	if client == nil {
 		return
 	}
-	a.background(nil, githubAccountTimeout, func(ctx context.Context) func(*App) {
-		token, found, err := credentials.Default().Get(ctx, githubCredentialPlugin, githubCredentialKey)
-		if err != nil || !found {
-			return func(a *App) {}
+	secrets := a.githubSecrets()
+	g := &a.github
+	g.mu.Lock()
+	g.cancelLoadLocked()
+	gen := g.loadGen
+	loadCtx, loadCancel := context.WithTimeout(a.operationContext(context.Background()), githubAccountTimeout)
+	g.loadCancel = loadCancel
+	g.mu.Unlock()
+	a.background(nil, 0, func(context.Context) func(*App) {
+		defer func() {
+			loadCancel()
+			g.mu.Lock()
+			if g.loadGen == gen {
+				g.loadCancel = nil
+			}
+			g.mu.Unlock()
+		}()
+		token, found, err := secrets.Get(loadCtx, githubCredentialPlugin, githubCredentialKey)
+		if err != nil {
+			if !errors.Is(err, context.Canceled) && !errors.Is(loadCtx.Err(), context.Canceled) {
+				a.backgroundFailedIn(loadCtx, "github_account_credentials_load", err)
+			} else {
+				// log-exempt: 用户取消：标签页或窗口关闭，或新的登录与加载请求取消了当前凭据读取。
+			}
+			return nil
 		}
-		login, verr := a.validateGitHubToken(ctx, client, token)
+		if !found || errors.Is(loadCtx.Err(), context.Canceled) {
+			return nil
+		}
+		login, verr := a.validateGitHubToken(loadCtx, client, token)
+		if errors.Is(loadCtx.Err(), context.Canceled) {
+			return nil
+		}
 		return func(a *App) {
 			g := &a.github
 			g.mu.Lock()
 			defer g.mu.Unlock()
+			if g.loadGen != gen {
+				return
+			}
 			g.token = token
 			if verr == nil {
 				g.login, g.connected = login, true
@@ -138,6 +210,7 @@ func (a *App) validateGitHubToken(ctx context.Context, client githubClient, toke
 // startGitHubSignIn begins a device authorization. A sign-in already running is replaced.
 func (a *App) startGitHubSignIn() {
 	client := a.githubAPI()
+	secrets := a.githubSecrets()
 	clientID := githubClientID()
 	g := &a.github
 	g.mu.Lock()
@@ -145,6 +218,7 @@ func (a *App) startGitHubSignIn() {
 		g.mu.Unlock()
 		return
 	}
+	g.cancelLoadLocked()
 	if g.cancel != nil {
 		g.cancel()
 	}
@@ -184,7 +258,7 @@ func (a *App) startGitHubSignIn() {
 		g.mu.Unlock()
 		login, verr := a.validateGitHubToken(ctx, client, token)
 		if verr == nil {
-			verr = credentials.Default().Set(ctx, githubCredentialPlugin, githubCredentialKey, token)
+			verr = secrets.Set(ctx, githubCredentialPlugin, githubCredentialKey, token)
 		}
 		return a.finishGitHubSignIn(gen, token, login, verr)
 	})
@@ -238,14 +312,15 @@ func (a *App) cancelGitHubSignIn() {
 
 // signOutGitHub removes the stored token and forgets the account.
 func (a *App) signOutGitHub() {
-	a.cancelGitHubSignIn()
+	a.cancelGitHubAccount()
 	a.performed("github.signOut", surfaceButton)
+	secrets := a.githubSecrets()
 	g := &a.github
 	g.mu.Lock()
 	g.token, g.login, g.connected, g.err = "", "", false, ""
 	g.mu.Unlock()
 	a.background(nil, githubAccountTimeout, func(ctx context.Context) func(*App) {
-		err := credentials.Default().Delete(ctx, githubCredentialPlugin, githubCredentialKey)
+		err := secrets.Delete(ctx, githubCredentialPlugin, githubCredentialKey)
 		return func(a *App) {
 			if err != nil {
 				a.operationFailed("github_sign_out", err)

@@ -13,10 +13,11 @@ on:
 permissions:
   contents: read
 
-# Every main commit gets its own group; a PR push cancels the run it replaces.
+# Cancel superseded runs on main and PRs so consecutive merges do not pile up macOS/Windows
+# runners. Manual workflow_dispatch runs keep their own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   # Use the release Core in CI too: Lithe-IDEA tests Go code against a pinned Core revision,
@@ -26,6 +27,49 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  prepare:
+    name: Classify change scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release_only: ${{ steps.scope.outputs.release_only }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect release-prep-only changes
+        id: scope
+        env:
+          RELEASE_CHECK_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          RELEASE_CHECK_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci/desktop-ci/detect-release-only.mjs
+
+  # Yields macOS/Windows runners on ubuntu-latest whenever Desktop Release is actively packaging,
+  # so Desktop Release always gets top runner priority without blocking cheap Linux checks.
+  wait-for-release:
+    name: Wait for active Desktop Release
+    needs: prepare
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Check out priority script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci/common
+
+      - name: Wait for active Desktop Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/common/release-priority.mjs wait
+
   pins:
     name: Verify pins
     runs-on: ubuntu-latest
@@ -145,6 +189,8 @@ jobs:
             scripts/desktop/perf/editor-perf-report.test.mjs \
             scripts/ci/cancel-closed-pr-runs/cancel-closed-pr-runs.test.mjs \
             scripts/ci/common/github-api.test.mjs \
+            scripts/ci/common/release-priority.test.mjs \
+            scripts/ci/desktop-ci/detect-release-only.test.mjs \
             scripts/ci/desktop-ci/verify-ci-gate.test.mjs \
             scripts/ci/lithe-issue-claim/lithe-issue-claim.test.mjs \
             scripts/ci/lithe-issue-triage/lithe-issue-triage.test.mjs \
@@ -153,6 +199,8 @@ jobs:
 
   linux-test:
     name: Vet and test on Linux
+    needs: prepare
+    if: needs.prepare.outputs.release_only != 'true'
     # The image Desktop Release and AutoBuild package Linux amd64 on (glibc 2.35). The Core and the
     # Go build cache this job saves on main are then the ones those workflows restore.
     runs-on: ubuntu-22.04
@@ -434,12 +482,16 @@ jobs:
   # workflow and embed the artifact it uploads.
   remote-server:
     name: Remote server
+    needs: prepare
+    if: needs.prepare.outputs.release_only != 'true'
     uses: ./.github/workflows/desktop-remote-server.yml
 
   macos:
     name: Vet and test on macOS
     # Draft PRs run only the Linux lane; marking the PR ready runs this one.
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    # Release-prep-only changes skip heavy native lanes; active Desktop Release takes priority.
+    needs: [prepare, wait-for-release]
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
     runs-on: macos-26
     # A cold build of the pinned core takes most of this.
     timeout-minutes: 45
@@ -563,7 +615,8 @@ jobs:
 
   windows:
     name: Vet and test on Windows
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [prepare, wait-for-release]
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -701,7 +754,7 @@ jobs:
 
   gate:
     name: Desktop CI gate
-    needs: [pins, linux, linux-test, remote-server, macos, windows]
+    needs: [prepare, pins, linux, linux-test, remote-server, macos, windows]
     # Aggregate failures as well as successes; missing dependencies fail closed.
     if: always()
     runs-on: ubuntu-latest
@@ -715,4 +768,5 @@ jobs:
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
+          CI_RELEASE_ONLY: ${{ needs.prepare.outputs.release_only == 'true' }}
         run: node scripts/ci/desktop-ci/verify-ci-gate.mjs

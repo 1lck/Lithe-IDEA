@@ -2,7 +2,10 @@
   "id": "github-reviews-comments",
   "area": "协作",
   "group": "GitHub",
-  "capability": "Review 与评论",
+  "capability": "查看拉取请求检查和评审，编写评论并提交评审",
+  "owner": "GitHub",
+  "verification": "打开拉取请求的检查及评审页面，滚动查看结果和讨论；编写评论或评审，切换编辑与预览确认草稿保留，明确提交后检查结果，取消或切换标签不得误发。",
+  "notes": "本地草稿预览不发送请求；尚不支持行内评审线程回复。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -10,9 +13,8 @@
       "desktop/internal/workbench/github_checks.go",
       "desktop/internal/workbench/github_checks_view.go",
       "desktop/internal/workbench/github_prs.go",
-      "desktop/internal/workbench/github_checks_view_test.go",
-      "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
     ]
   },
   "windows": {
@@ -22,13 +24,21 @@
       "desktop/internal/workbench/github_checks.go",
       "desktop/internal/workbench/github_checks_view.go",
       "desktop/internal/workbench/github_prs.go",
-      "desktop/internal/workbench/github_checks_view_test.go",
-      "desktop/internal/workbench/github_visual_test.go",
-      "desktop/internal/workbench/github_tabs.go"
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
     ]
   },
-  "owner": "GitHub",
-  "verification": "创建、查看和回复 Review/评论，确认权限错误和网络失败不会丢失草稿。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/github_checks.go",
+      "desktop/internal/workbench/github_checks_view.go",
+      "desktop/internal/workbench/github_prs.go",
+      "desktop/internal/workbench/github_markdown_view.go",
+      "desktop/internal/workbench/github_prs_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -45,6 +55,5 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva：每个原生 PR 编辑器标签的 Checks & Reviews 页签在单个虚拟视口显示 head 的 check run、commit status、按文件分组的 Review 线程与回复；只为编辑器组内可见标签轮询，切回标签恢复取消的检查读取，隐藏 GitHub 侧栏不影响可见标签。Overview & Comments 保留创建会话评论、批准与请求修改，独立标签保留各自草稿；失败保留输入，过期结果不能替换其他 PR，错误写入已有 Core 日志目录事件。创建行内 Review 回复仍未实现，保持 partial。"
+  }
 }
