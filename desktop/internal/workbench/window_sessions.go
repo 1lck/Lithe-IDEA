@@ -356,6 +356,7 @@ func (s *windowSessions) leave(a *App) {
 	if s.active == a {
 		s.activate(s.list[min(at, len(s.list)-1)])
 	}
+	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.stopWatchingDiagnostics()
 	a.closeClone()
