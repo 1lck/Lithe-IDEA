@@ -75,6 +75,9 @@ func TestAgentProtoParityDock(t *testing.T) {
 				}
 				dump := pp.capture("dock-"+scene.name, conv, scene.host)
 				assertDockComposerParity(t, dump, scene.name)
+				if scene.name == "18-conv-questions" || scene.name == "26-tab-conv-questions" {
+					assertDockQuestionParity(t, dump)
+				}
 				if scene.name == "01-sidebar-default" || scene.name == "02-sidebar-perm-diff-expanded" {
 					assertDockPermissionParity(t, dump, false)
 					if scene.name == "01-sidebar-default" {
@@ -489,5 +492,44 @@ func assertDockPermissionParity(t *testing.T, dump protoDump, disabled bool) {
 		if hasFill != (fill != "") {
 			t.Errorf("permission answer %q has unexpected fill, want %q", hit.Label, fill)
 		}
+	}
+}
+
+func assertDockQuestionParity(t *testing.T, dump protoDump) {
+	t.Helper()
+	// Values come from 18-conv-questions-<theme>-dock.json and 26-tab-conv-questions-dark-dock.json.
+	var title, answer, description protoText
+	var skip, submit protoHit
+	for _, text := range dump.Texts {
+		if text.Text == "1. 流式 CSV 导出建议采用哪种修复方案？" {
+			title = text
+		}
+		if strings.HasPrefix(text.Text, "独立只读事务 + try-with-resources") {
+			answer = text
+		}
+		if strings.HasPrefix(text.Text, "改动最小，添加 @Transactional") {
+			description = text
+		}
+	}
+	skipLabel, submitLabel := "跳过提问", "✓ 提交回答"
+	if strings.HasPrefix(dump.Language, "en") {
+		skipLabel, submitLabel = "Skip question", "✓ Submit answer"
+	}
+	for _, hit := range dump.Hits {
+		if hit.Label == skipLabel {
+			skip = hit
+		}
+		if hit.Label == submitLabel {
+			submit = hit
+		}
+	}
+	if title.Text == "" || answer.Text == "" || description.Text == "" || skip.Rect.Width == 0 || submit.Rect.Width == 0 {
+		t.Fatalf("question elements from 18-conv-questions-dark-dock.json: title=%+v answer=%+v description=%+v skip=%+v submit=%+v", title, answer, description, skip, submit)
+	}
+	if title.Size != 12 || title.Weight != "600" || answer.Size != 12 || answer.Weight != "500" || description.Size != 11 || description.Weight != "400" || skip.Rect.Height != 27 || submit.Rect.Height != 27 {
+		t.Errorf("question typography/buttons from 18/26 probes: title=%+v answer=%+v description=%+v skip=%+v submit=%+v", title, answer, description, skip, submit)
+	}
+	if strings.HasPrefix(dump.Language, "en") && (title.Cut || answer.Cut || description.Cut) {
+		t.Errorf("question English text is cut: title=%+v answer=%+v description=%+v", title, answer, description)
 	}
 }
