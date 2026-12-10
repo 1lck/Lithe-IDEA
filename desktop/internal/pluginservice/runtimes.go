@@ -43,7 +43,12 @@ type RuntimeEnvironment struct {
 }
 
 // SetRuntimeLanguage supplies the UI's current language without reading view state on an I/O worker.
-func (s *Service) SetRuntimeLanguage(language string) { s.runtimeLanguage.Store(&language) }
+func (s *Service) SetRuntimeLanguage(language string) {
+	if s == nil || s.Backend == nil {
+		return
+	}
+	s.Backend.SetLocale(language)
+}
 
 // ArchivePlatform is the platform Core selects this host's pinned archives for: managed runtime
 // artifacts and command installer downloads.
@@ -148,9 +153,13 @@ func (s *Service) ensureRuntimes(ctx context.Context, manifest json.RawMessage, 
 			candidates[dependency.ID] = installation.Home
 		}
 	}
+	language := ""
+	if s.Backend != nil {
+		language = s.Backend.Locale()
+	}
 	// The preparation process uses exactly the package being reviewed, even when an older
 	// backend of the same plugin is running. Its lifetime ends before installation commits.
-	backend, cleanup, err := s.runtimeBackend(ctx, manifest, packageDirectory, pluginID, version, *effectiveSettings)
+	backend, cleanup, err := s.runtimeBackend(ctx, manifest, packageDirectory, pluginID, version, *effectiveSettings, language)
 	if err != nil {
 		return RuntimeEnvironment{}, err
 	}
@@ -162,10 +171,6 @@ func (s *Service) ensureRuntimes(ctx context.Context, manifest json.RawMessage, 
 		resultErr = errors.Join(resultErr, cleanupErr)
 	}()
 	resolve := func(ctx context.Context) (core.ManagedRuntimeResolution, error) {
-		language := ""
-		if selected := s.runtimeLanguage.Load(); selected != nil {
-			language = *selected
-		}
 		params, err := json.Marshal(struct {
 			Platform     core.ManagedRuntimePlatform     `json:"platform"`
 			Dependencies []core.ManagedRuntimeDependency `json:"dependencies"`
@@ -330,7 +335,7 @@ func (s *Service) validateRuntimeTool(ctx context.Context, manifest json.RawMess
 	return selected, nil
 }
 
-func (s *Service) runtimeBackend(ctx context.Context, manifest json.RawMessage, directory, pluginID, version string, settings core.PluginSettingsState) (*BackendSession, func(context.Context) error, error) {
+func (s *Service) runtimeBackend(ctx context.Context, manifest json.RawMessage, directory, pluginID, version string, settings core.PluginSettingsState, language string) (*BackendSession, func(context.Context) error, error) {
 	root := pluginpkg.StateRoot(s.Root, pluginID)
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, nil, err
@@ -346,7 +351,7 @@ func (s *Service) runtimeBackend(ctx context.Context, manifest json.RawMessage, 
 		ProviderID: pluginID + "/runtime-check", StateDirectory: state,
 		LogDirectory: s.logDirectory(ctx, pluginID), Architecture: core.PluginArchitecture(),
 		RootURI: fileURI(state), WorkingDirectory: state,
-		Preparation: true, Settings: settings.Settings, ProjectSettings: settings.ProjectSettings,
+		Locale: language, Preparation: true, Settings: settings.Settings, ProjectSettings: settings.ProjectSettings,
 	})
 	if err != nil {
 		return nil, nil, errors.Join(err, os.RemoveAll(state))

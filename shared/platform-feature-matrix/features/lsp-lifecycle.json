@@ -5,7 +5,7 @@
   "capability": "启动、停止和重启插件语言服务器，并同步文档和工作区状态",
   "owner": "Language Tooling",
   "verification": "用合成语言服务器插件打开项目和文件，检查启动、打开、编辑、保存及关闭同步；停止、重启、禁用插件和关闭项目，确认诊断与请求清除，延迟启动后补同步已打开文档。",
-  "notes": "服务器启动受声明能力、项目可信状态及运行环境限制；大型文档不进行整篇语言服务同步。",
+  "notes": "服务器启动受声明能力、项目可信状态及运行环境限制；大型文档不进行整篇语言服务同步。会话启动时宿主通过标准 LSP initialize.locale 传入当前界面语言标签（未设置时省略），语言切换仅对后续新建会话生效、不重启运行中会话。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,7 +14,13 @@
       "desktop/internal/workbench/pluginsync.go",
       "desktop/internal/workbench/plugin_programs.go",
       "desktop/internal/workbench/plugins.go",
-      "desktop/internal/workbench/pluginsync_test.go"
+      "desktop/internal/core/plugin_session.go",
+      "desktop/internal/pluginbackend/pluginbackend.go",
+      "desktop/internal/workbench/pluginsync_test.go",
+      "desktop/internal/core/plugin_session_test.go",
+      "desktop/internal/pluginbackend/pluginbackend_test.go",
+      "desktop/internal/pluginservice/runtimes_test.go",
+      "desktop/internal/workbench/plugins_test.go"
     ]
   },
   "windows": {
@@ -25,7 +31,13 @@
       "desktop/internal/workbench/pluginsync.go",
       "desktop/internal/workbench/plugin_programs.go",
       "desktop/internal/workbench/plugins.go",
-      "desktop/internal/workbench/pluginsync_test.go"
+      "desktop/internal/core/plugin_session.go",
+      "desktop/internal/pluginbackend/pluginbackend.go",
+      "desktop/internal/workbench/pluginsync_test.go",
+      "desktop/internal/core/plugin_session_test.go",
+      "desktop/internal/pluginbackend/pluginbackend_test.go",
+      "desktop/internal/pluginservice/runtimes_test.go",
+      "desktop/internal/workbench/plugins_test.go"
     ]
   },
   "linux": {
@@ -36,7 +48,13 @@
       "desktop/internal/workbench/pluginsync.go",
       "desktop/internal/workbench/plugin_programs.go",
       "desktop/internal/workbench/plugins.go",
-      "desktop/internal/workbench/pluginsync_test.go"
+      "desktop/internal/core/plugin_session.go",
+      "desktop/internal/pluginbackend/pluginbackend.go",
+      "desktop/internal/workbench/pluginsync_test.go",
+      "desktop/internal/core/plugin_session_test.go",
+      "desktop/internal/pluginbackend/pluginbackend_test.go",
+      "desktop/internal/pluginservice/runtimes_test.go",
+      "desktop/internal/workbench/plugins_test.go"
     ]
   },
   "legacy": {
