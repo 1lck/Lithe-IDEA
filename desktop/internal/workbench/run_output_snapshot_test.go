@@ -8,7 +8,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/vivaui/viva/app"
 )
 
@@ -212,7 +211,7 @@ func TestRunOutputSnapshotSurvivesEditorTabLimitEviction(t *testing.T) {
 		policy string
 	}{
 		{name: "lru", policy: ""},
-		{name: "oldest", policy: settingswindow.TabPolicyOldest},
+		{name: "oldest", policy: core.TabPolicyOldest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

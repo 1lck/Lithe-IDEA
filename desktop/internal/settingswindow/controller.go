@@ -81,8 +81,9 @@ type Values struct {
 	// fit: TabOverflowSqueeze makes them narrower, and empty scrolls them sideways.
 	EditorTabRows     string
 	EditorTabOverflow string
-	// EditorTabLimit is the most file tabs open at once, 0 for no limit; EditorTabPolicy
-	// is "" to close the least recently used tab past it, TabPolicyOldest the oldest.
+	// EditorTabLimit is the most file tabs open at once, 0 for no limit, and EditorTabPolicy
+	// which tab closes past it (core.TabPolicyRecent or core.TabPolicyOldest), both as Core
+	// resolved them (editor.tabLimit.resolve).
 	EditorTabLimit  int
 	EditorTabPolicy string
 	// TerminalShell is the executable path of the shell a new terminal runs; empty is

@@ -1,31 +1,22 @@
 package settingswindow
 
 import (
+	"context"
+	"slices"
 	"strconv"
+	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
 
 // The editor's tab limit: how many file tabs stay open and which one opening another closes.
-const (
-	DefaultTabLimit = 30
-	// TabPolicyOldest closes the tab opened first; the default closes the least recently used.
-	TabPolicyOldest = "oldest"
-)
-
+// The values shown are Core's effective ones; the choices are what the page offers.
 var (
 	tabLimitChoices  = []int{0, 5, 10, 15, 20, 30, 50, 100}
-	tabPolicyChoices = []string{"", TabPolicyOldest}
+	tabPolicyChoices = []string{core.TabPolicyRecent, core.TabPolicyOldest}
 )
-
-// TabLimitOf is a stored limit, nil being the default.
-func TabLimitOf(stored *int) int {
-	if stored == nil {
-		return DefaultTabLimit
-	}
-	return max(*stored, 0)
-}
 
 // tabLimitCard is the Editor page's tab limit: the number, and the tab closed past it.
 func (w *window) tabLimitCard(c ui.C) {
@@ -33,7 +24,7 @@ func (w *window) tabLimitCard(c ui.C) {
 	values := &w.sess.values
 	limit, policy := values.EditorTabLimit, values.EditorTabPolicy
 	choices := tabLimitChoices
-	if !slicesContains(choices, limit) {
+	if !slices.Contains(choices, limit) {
 		choices = append(append([]int{}, choices...), limit)
 	}
 	limitLabel := func(n int) string {
@@ -43,7 +34,7 @@ func (w *window) tabLimitCard(c ui.C) {
 		return strconv.Itoa(n)
 	}
 	policyLabel := func(p string) string {
-		if p == TabPolicyOldest {
+		if p == core.TabPolicyOldest {
 			return i18n.Shared(language, "desktop.settings.editor.tabPolicyOldest")
 		}
 		return i18n.Shared(language, "desktop.settings.editor.tabPolicyRecent")
@@ -70,15 +61,6 @@ func (w *window) tabLimitCard(c ui.C) {
 	})
 }
 
-func slicesContains(list []int, value int) bool {
-	for _, v := range list {
-		if v == value {
-			return true
-		}
-	}
-	return false
-}
-
 // setTabLimit stores the tab limit and hands it to the settings owner.
 func (w *window) setTabLimit(limit int, policy string) {
 	if w.sess.finished.Load() {
@@ -88,4 +70,16 @@ func (w *window) setTabLimit(limit int, policy string) {
 	if w.ctrl.opts.SetTabLimit != nil {
 		w.ctrl.opts.SetTabLimit(limit, policy)
 	}
+}
+
+// resetTabLimit restores Core's default limit and policy.
+func (w *window) resetTabLimit() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	defaults, err := core.NewClient().ResolveTabLimit(ctx, core.TabLimitStored{})
+	if err != nil {
+		w.reportEssentialsFailure("editor_tab_limit", err)
+		return
+	}
+	w.setTabLimit(defaults.DefaultLimit, defaults.DefaultPolicy)
 }

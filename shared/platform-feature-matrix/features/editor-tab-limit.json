@@ -5,11 +5,13 @@
   "capability": "设置标签数量上限，并按最近使用或打开顺序自动关闭标签",
   "owner": "Editor",
   "verification": "把标签上限设为三并依次打开更多文件，分别检查两种关闭策略；重复验证固定、未保存、保存中及组合输入的文档受到保护；设为零后不再自动关闭。",
-  "notes": "默认上限三十，零为不限；保护当前新开、固定、未保存、保存中及输入法组合中的文件，终端不计入文件数量。#2850：设置窗口点击全局「恢复默认设置」会将标签数量上限重置为 30、关闭策略重置为最久未使用的标签，在原设为不限时重新启用策略下拉框并清除未知保存值，同时通知工作台持久化并立即按默认上限裁剪标签（TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage、TestVisualEditorTabLimitRestoreDefaults）。",
+  "notes": "默认上限三十，零为不限；保护当前新开、固定、未保存、保存中及输入法组合中的文件，终端和 Diff、预览背后没有标签的文档不计入文件数量，也不会被关闭（#2849）。默认值、取值钳位、计数范围、保护条件和关闭顺序由 Rust Core 的 editor.tabLimit.resolve / editor.tabLimit.plan 决定（共享 fixture editor/tab-limit-resolve-v1.json、editor/tab-limit-plan-v1.json），工作台只上报文档状态并关闭 Core 指定的文档。#2850：设置窗口点击全局「恢复默认设置」会将标签数量上限重置为 30、关闭策略重置为最久未使用的标签，在原设为不限时重新启用策略下拉框并清除未知保存值，同时通知工作台持久化并立即按默认上限裁剪标签（TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage、TestVisualEditorTabLimitRestoreDefaults）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/tab_limit.go",
+      "desktop/internal/core/tab_limit_test.go",
       "desktop/internal/workbench/tab_limit.go",
       "desktop/internal/settingswindow/tab_limit_view.go",
       "desktop/internal/workbench/settings.go",
@@ -22,6 +24,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/tab_limit.go",
+      "desktop/internal/core/tab_limit_test.go",
       "desktop/internal/workbench/tab_limit.go",
       "desktop/internal/settingswindow/tab_limit_view.go",
       "desktop/internal/workbench/settings.go",
@@ -34,6 +38,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/tab_limit.go",
+      "desktop/internal/core/tab_limit_test.go",
       "desktop/internal/workbench/tab_limit.go",
       "desktop/internal/settingswindow/tab_limit_view.go",
       "desktop/internal/workbench/settings.go",
