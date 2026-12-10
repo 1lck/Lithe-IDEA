@@ -196,3 +196,13 @@ Scene 22 asserts full preview and warming strings with `cut=false` in both langu
 Removed the editor-tab rail/drawer state and rendering after confirming `grep -rn` found no remaining callers for `agentDrawerRail`, `agentTabDrawer`, `agentToggleDrawer`, `railHidden`, `agentRailBody`, `inspectorHasBody`, `inspectorShown`, or the `chat-tab-drawer` shot names in desktop, scripts, docs, or parity tools. Removed the corresponding stale visual shots and i18n entries. The shared inspector remains controlled by its single open state.
 
 Validation passed: four-look shell parity, Agent tests with and without `vivahead,lithevisual`, `go vet`, gofmt, app-language localization, i18n generation check, and `git diff --check`.
+
+## P4 Overviews
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.overview-float` | root breakpoint, rect, fill, border, radius, shadow | visible at root 1178 wide, (982,60,178,135.75), elevated, border-subtle, radius 11, float shadow (`30-1180-dark.json`) | omitted by center-width gate at `agents_tab_view.go:174`; current card uses workbench ground, radius 12 and shadowMD (`agents_tab_view.go:587`) | A |
+| `.overview-row` | height, padding, gap, radius, type and colors | 27px row, 5/6 padding, gap 6, radius 4, 11.5 regular secondary (`prototype.html` L728) | 27px, 8px horizontal, gap 6, radius 7, 12px text (`agents_tab_view.go:626`) | A |
+| `.editor-sess-card` | placement and surface | centered list, max-width 460, gap 12, cards padding 10/11, elevated and subtle border (`prototype.html` L1392) | scroll fills with 12 padding and 10 gap, cards surface1 and 6/9 padding (`agents_view.go:340`) | A |
+
+P4 assertions use scene 30 at 1180. The floating overview hit matches `(982,60,178,135.75)` from `30-1180-dark.json` and CSS L719. The 880 standalone probe hides the card. `runs/shell/sbs/30-overview-dark-zh-P4.png` was reviewed. The prototype has no corresponding all-in-editor capture scene, so its CSS geometry was applied while preserving the native actions and content.

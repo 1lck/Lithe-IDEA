@@ -341,51 +341,54 @@ func (a *App) agentsEditorSessionsOverview(c ui.C, p *project, sessions []*agent
 	v := &a.agentsView
 	lang := a.language()
 	tones := a.agentTones()
+	tokens := a.agentTokens()
 	small := a.theme.Metrics.FontSizeS
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	ui.Scroll(c.Part("editor-sessions")).Scrollbars().Fill().Pad(12).Gap(10).Children(func() {
-		ui.Wrap(c, i18n.Shared(lang, "desktop.agents.allInEditor")).FontSize(small).Color(a.colors.Subtle).FillWidth()
-		ui.Column(c.Part("list")).FillWidth().Gap(4).Children(func() {
-			for i, each := range sessions {
-				title := agentConversationTitle(each)
-				ui.Row(c.KeyInt(i)).FillWidth().Radius(8).Border(1, tones.line).Background(tones.surface1).
-					PadSides(6, 6, 6, 9).Gap(6).Items(ui.Center).Children(func() {
-					jump := ui.ButtonBase(c.Part("jump"), title).Grow(1).Shrink(1).MinWidth(0).Radius(6).
-						PadSides(2, 4, 2, 0).Gap(6).Items(ui.Center).Tooltip(i18n.Shared(lang, "desktop.agents.focusTab")).
-						Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-						Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-					jump.Children(func() {
-						att := conversationAttention(each)
-						switch {
-						case att == agentAttentionNeedsUser:
-							ui.Row(c).Size(8, 8).Radius(4).Background(a.colors.Warning).Shrink(0)
-						case each.transcript.ActiveTurn != 0 || each.continuing:
-							ui.Spinner(c).Size(12, 12)
-						default:
-							ui.Icon(c, a.agentIcon(each.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
-						}
-						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-							ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().FillWidth()
-							sub := each.agent.DisplayName
-							switch att {
-							case agentAttentionNeedsUser:
-								sub += " · " + i18n.Shared(lang, "desktop.agents.attention.needsUser")
-							case agentAttentionPaused:
-								sub += " · " + i18n.Shared(lang, "desktop.agents.attention.paused")
+	ui.Scroll(c.Part("editor-sessions")).Scrollbars().Fill().Items(ui.Center).Children(func() {
+		ui.Column(c.Part("editor-sessions-content")).FillWidth().MaxWidth(460).PadSides(20, 14, 20, 14).Gap(12).Children(func() {
+			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.allInEditor")).FontSize(small).Color(a.colors.Subtle).FillWidth()
+			ui.Column(c.Part("list")).FillWidth().Gap(4).Children(func() {
+				for i, each := range sessions {
+					title := agentConversationTitle(each)
+					ui.Row(c.KeyInt(i)).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).
+						PadSides(10, 11, 10, 11).Gap(10).Items(ui.Center).Children(func() {
+						jump := ui.ButtonBase(c.Part("jump"), title).Grow(1).Shrink(1).MinWidth(0).Radius(6).
+							PadSides(2, 4, 2, 0).Gap(6).Items(ui.Center).Tooltip(i18n.Shared(lang, "desktop.agents.focusTab")).
+							Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+							Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+						jump.Children(func() {
+							att := conversationAttention(each)
+							switch {
+							case att == agentAttentionNeedsUser:
+								ui.Row(c).Size(8, 8).Radius(4).Background(a.colors.Warning).Shrink(0)
+							case each.transcript.ActiveTurn != 0 || each.continuing:
+								ui.Spinner(c).Size(12, 12)
+							default:
+								ui.Icon(c, a.agentIcon(each.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
 							}
-							ui.Text(c, sub).FontSize(small - 0.5).Color(a.colors.Subtle).Ellipsis().FillWidth()
+							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+								ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().FillWidth()
+								sub := each.agent.DisplayName
+								switch att {
+								case agentAttentionNeedsUser:
+									sub += " · " + i18n.Shared(lang, "desktop.agents.attention.needsUser")
+								case agentAttentionPaused:
+									sub += " · " + i18n.Shared(lang, "desktop.agents.attention.paused")
+								}
+								ui.Text(c, sub).FontSize(small - 0.5).Color(a.colors.Subtle).Ellipsis().FillWidth()
+							})
 						})
+						if jump.Clicked() {
+							target := each
+							c.After(func() { a.openAgentTab(p, target) })
+						}
+						if _, hit := a.toolIconButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.ArrowDownLeft, false, false); hit {
+							target := each
+							c.After(func() { a.dockAgentTab(p, target) })
+						}
 					})
-					if jump.Clicked() {
-						target := each
-						c.After(func() { a.openAgentTab(p, target) })
-					}
-					if _, hit := a.toolIconButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.ArrowDownLeft, false, false); hit {
-						target := each
-						c.After(func() { a.dockAgentTab(p, target) })
-					}
-				})
-			}
+				}
+			})
 		})
 		if v.starting() {
 			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Justify(ui.Center).PadY(4).Children(func() {

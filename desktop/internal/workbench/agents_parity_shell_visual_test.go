@@ -174,9 +174,27 @@ func TestAgentProtoParityShell(t *testing.T) {
 				pp.fit(conv, protoHostSidebar, gfx.Size{Width: float32(width - 2), Height: 886})
 				dump := pp.capture("shell-"+name, conv, protoHostSidebar)
 				agentShellAssertHeader(pp.t, dump, pp.h.app.language(), width)
+				if width == 1180 {
+					agentShellAssertOverview(pp.t, dump, pp.h.app.language())
+				}
 			})
 		})
 	}
+}
+
+func agentShellAssertOverview(t *testing.T, dump protoDump, lang i18n.Language) {
+	t.Helper()
+	for _, hit := range dump.Hits {
+		if hit.Label == i18n.Shared(lang, "desktop.agents.overview.title") {
+			// prototype.html CSS L719, .overview-float; 30-1180-dark.json.
+			agentShellNear(t, "overview x", hit.Rect.X, 982)
+			agentShellNear(t, "overview y", hit.Rect.Y, 60)
+			agentShellNear(t, "overview width", hit.Rect.Width, 178)
+			agentShellNear(t, "overview height", hit.Rect.Height, 135.75)
+			return
+		}
+	}
+	t.Fatal("missing floating overview hit")
 }
 
 func agentShellAssertNoRecordOpenAction(t *testing.T, dump protoDump) {

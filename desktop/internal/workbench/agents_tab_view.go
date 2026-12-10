@@ -27,11 +27,8 @@ const (
 	agentInspectorMinWidth = 220
 	agentInspectorMaxWidth = 420
 	agentCenterMinWidth    = 360
-	// agentOverviewWidth is the width of the overview card over a wide conversation, and
-	// agentOverviewMinCenter is the least center width that leaves enough right gutter beside the
-	// centered transcript so the floating card never covers replies or code copy buttons.
-	agentOverviewWidth     = 174
-	agentOverviewMinCenter = agentStreamWide + 2*(agentOverviewWidth+24)
+	// agentOverviewWidth is the floating overview's fixed width from prototype.html CSS line 721.
+	agentOverviewWidth = 178
 	// agentHeaderButtonSize is the height, and least width, of an editor tab header's buttons.
 	agentHeaderButtonSize = 26
 	// agentStreamComfortable and agentStreamWide bound the width of the centered transcript and
@@ -82,6 +79,8 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 			a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
 			if a.agentsView.inspectorOpen {
 				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
+			} else if layout == agentLayoutWide {
+				a.agentOverviewCard(c.Part("overview"), conversation)
 			}
 		})
 	})
@@ -171,14 +170,13 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 				} else {
 					ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 						a.agentChatColumn(c, p, conversation, layout, docked)
-						if wide && !v.inspectorOpen && c.AtLeast(ui.Width(agentOverviewMinCenter)) {
-							a.agentOverviewCard(c.Part("overview"), conversation)
-						}
 					})
 				}
 			})
 			if !wide && v.inspectorOpen {
 				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
+			} else if wide && !v.inspectorOpen {
+				a.agentOverviewCard(c.Part("overview"), conversation)
 			}
 		})
 	})
@@ -578,23 +576,24 @@ func (a *App) agentInspectorFile(c ui.C, p *project, conversation *agentConversa
 func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 	v := &a.agentsView
 	lang := a.language()
-	tones := a.agentTones()
-	t := conversation.transcript
-	changed := t.Files.Session
+	tokens := a.agentTokens()
+	transcript := conversation.transcript
+	changed := transcript.Files.Session
 	files := len(changed)
 	title := i18n.Shared(lang, "desktop.agents.overview.title")
 	hit := ui.ID(c.Part("overview-hit"))
-	ui.Column(c).Absolute().Top(14).Right(18).Width(agentOverviewWidth).Radius(12).Background(a.colors.Ground).
-		Border(1, tones.line).Shadow(gfx.ShadowMD).Pad(6).Gap(2).Hit(hit, title).Children(func() {
-		ui.Row(c).FillWidth().PadSides(3, 8, 4, 8).Children(func() {
-			ui.Text(c, title).FontSize(11).Weight(gfx.WeightSemibold).Color(tones.muted)
+	ui.Column(c).Absolute().Top(19).Right(18).Width(agentOverviewWidth).Radius(agentRadiusLG).Background(tokens.elevated).
+		Border(1, tokens.borderSubtle).Shadow(gfx.ShadowMD).
+		Pad(10).Gap(6).Hit(hit, title).Children(func() {
+		ui.Row(c).FillWidth().PadSides(0, 4, 2, 4).Height(17.75).Children(func() {
+			ui.Text(c, title).FontSize(10.5).Weight(gfx.WeightSemibold).Color(tokens.textMuted)
 		})
 		show := func() { v.inspectorOpen = true }
 		reviews := i18n.SharedFormat(lang, "desktop.agents.overview.reviews", map[string]string{"count": strconv.Itoa(files)})
 		if files == 1 {
 			reviews = i18n.Shared(lang, "desktop.agents.overview.reviewsOne")
 		}
-		if a.agentOverviewRow(c.Part("reviews"), icons.Pencil, reviews, "", false) {
+		if a.agentOverviewRow(c.Part("reviews"), icons.Pencil, reviews, strconv.Itoa(files), false) {
 			// With changes, Review opens the first one's diff; Files lists them all.
 			if len(changed) > 0 {
 				p := a.project
@@ -609,12 +608,9 @@ func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 				c.After(show)
 			}
 		}
-		if a.agentOverviewRow(c.Part("files"), icons.FileCode, i18n.Shared(lang, "desktop.agents.overview.files"), strconv.Itoa(files), false) {
-			c.After(show)
-		}
-		if usage, ok := agentContextFraction(t.Usage); ok {
+		if usage, ok := agentContextFraction(transcript.Usage); ok {
 			label := i18n.SharedFormat(lang, "desktop.agents.overview.usage", map[string]string{"percent": agentPercent(usage)})
-			if a.agentOverviewRow(c.Part("usage"), icons.Gauge, label, "", true) {
+			if a.agentOverviewRow(c.Part("usage"), icons.Gauge, label, agentPercent(usage), true) {
 				c.After(show)
 			}
 		}
@@ -624,21 +620,22 @@ func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 // agentOverviewRow declares a row of the overview card, with a figure or a chevron at its end,
 // and reports a click on it.
 func (a *App) agentOverviewRow(c ui.C, icon gfx.Icon, label, figure string, chevron bool) bool {
+	t := a.agentTokens()
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	row := ui.ButtonBase(c, label).FillWidth().Height(27).PadX(8).Gap(6).Radius(7).Items(ui.Center).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+	row := ui.ButtonBase(c, label).FillWidth().Height(26).PadSides(5, 6, 5, 6).Gap(6).Radius(agentRadiusXS).Items(ui.Center).
+		Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary)).Pressed(ui.Look{}.Background(tones.active)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	row.Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-			ui.Text(c, label).FontSize(12).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
+			ui.Icon(c, icon).Size(12, 12).Color(t.textSecondary).Shrink(0)
+			ui.Text(c, label).FontSize(11.5).Color(t.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		if figure != "" {
-			ui.Text(c, figure).FontSize(11).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(c, figure).FontSize(11).Weight(gfx.WeightMedium).Color(t.textPrimary).Mono().Shrink(0)
 		}
 		if chevron {
-			ui.Icon(c, icons.ChevronRight).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
+			ui.Icon(c, icons.ChevronRight).Size(11, 11).Color(t.textSecondary).Shrink(0)
 		}
 	})
 	return row.Clicked()
