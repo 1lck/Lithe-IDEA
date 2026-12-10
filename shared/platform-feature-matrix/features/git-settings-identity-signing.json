@@ -14,7 +14,9 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
-      "desktop/internal/settingswindow/git_identity_view_test.go"
+      "desktop/internal/settingswindow/git_identity_view_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +27,9 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
-      "desktop/internal/settingswindow/git_identity_view_test.go"
+      "desktop/internal/settingswindow/git_identity_view_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +40,9 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
-      "desktop/internal/settingswindow/git_identity_view_test.go"
+      "desktop/internal/settingswindow/git_identity_view_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   }
 }

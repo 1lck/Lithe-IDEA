@@ -14,7 +14,9 @@
       "desktop/internal/workbench/inlineedit_view.go",
       "desktop/internal/workbench/inlinediff.go",
       "desktop/internal/ai/inline_edit.go",
-      "desktop/internal/workbench/ai_generation.go"
+      "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +27,9 @@
       "desktop/internal/workbench/inlineedit_view.go",
       "desktop/internal/workbench/inlinediff.go",
       "desktop/internal/ai/inline_edit.go",
-      "desktop/internal/workbench/ai_generation.go"
+      "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +40,9 @@
       "desktop/internal/workbench/inlineedit_view.go",
       "desktop/internal/workbench/inlinediff.go",
       "desktop/internal/ai/inline_edit.go",
-      "desktop/internal/workbench/ai_generation.go"
+      "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {
