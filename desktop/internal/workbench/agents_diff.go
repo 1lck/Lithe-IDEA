@@ -39,6 +39,11 @@ const (
 	agentOutputScrollHeight = 260
 )
 
+const (
+	agentDiffLineHeight float32 = 17.7
+	agentDiffLineSize   float32 = 11.5
+)
+
 // agentDiffSignature identifies the texts of a file change without keeping a copy of them: its
 // path, whether it had a text before, the lengths and a hash of both texts.
 type agentDiffSignature struct {
@@ -248,8 +253,10 @@ func agentDiffPreviewLines(lines []core.GitDiffLine, contextLines, maxLines int)
 
 // agentDiffCounts declares the lines a change added and deleted, as +N and -M.
 func (a *App) agentDiffCounts(c ui.C, added, deleted int) {
-	ui.Text(c, "+"+strconv.Itoa(added)).FontSize(agentCommandFontSize - 0.5).Mono().Weight(gfx.WeightSemibold).Color(a.colors.Success).Shrink(0)
-	ui.Text(c, "-"+strconv.Itoa(deleted)).FontSize(agentCommandFontSize - 0.5).Mono().Weight(gfx.WeightSemibold).Color(a.colors.Deleted).Shrink(0)
+	ui.Row(c).Gap(4).Items(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, "+"+strconv.Itoa(added)).FontSize(11).Mono().Color(a.agentTokens().successText).Shrink(0)
+		ui.Text(c, "-"+strconv.Itoa(deleted)).FontSize(11).Mono().Color(a.agentTokens().dangerText).Shrink(0)
+	})
 }
 
 // agentToolDiffPreview declares the preview of a tool call's file change in a card: how many
@@ -259,33 +266,95 @@ func (a *App) agentToolDiffPreview(c ui.C, p *project, lang i18n.Language, conve
 	if d == nil || d.failed || entry.Diff == nil {
 		return
 	}
-	tones := a.agentTones()
+	tones := a.agentTokens()
+	canvas := a.agentCanvas(conversation)
 	abs := filepath.Clean(agentFilePath(agentFileDir(p, conversation), entry.Diff.Path))
-	ui.Column(c).FillWidth().Radius(8).Border(1, tones.line).Background(a.colors.Editor).Clip().Children(func() {
-		ui.Row(c).FillWidth().Height(26).PadX(8).Gap(6).Items(ui.Center).Children(func() {
-			if d.ready {
-				a.agentDiffCounts(c, d.file.Additions, d.file.Deletions)
-			} else {
-				ui.Text(c, i18n.Shared(lang, "desktop.agents.diff.loading")).FontSize(agentStepFontSize - 1).Color(a.colors.Subtle).Shrink(1).MinWidth(0)
+	layout := agentLayoutAt(c)
+	wide := layout == agentLayoutTab || layout == agentLayoutWide
+	collapsed := conversation.diffCollapsed[entry.Serial]
+	split := wide && !conversation.diffUnified[entry.Serial]
+	ui.Column(c.Part("diff-card")).FillWidth().Radius(agentRadiusMD).Border(1, tones.border).Background(tones.elevated).Clip().Children(func() {
+		ui.Row(c).FillWidth().Height(35).PadSides(6, 10, 6, 10).Gap(8).Items(ui.Center).Background(tones.surface).DrawOver(func(dc *ui.DrawContext) {
+			dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y + dc.Rect.Height - 1, Width: dc.Rect.Width, Height: 1}, tones.borderSubtle)
+		}).Children(func() {
+			label := i18n.Shared(lang, "desktop.agents.stream2.diffToggle")
+			toggle := ui.ButtonBase(c.Part("toggle"), label).Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Justify(ui.Start).Tooltip(label)
+			toggle.Children(func() {
+				chevron := icons.ChevronDown
+				if collapsed {
+					chevron = icons.ChevronRight
+				}
+				ui.Icon(c, chevron).Size(11, 11).Color(tones.textMuted).Shrink(0)
+				if tag, fill, ink, ok := a.agentFileBadge(entry.Diff.Path); ok {
+					ui.Row(c).Size(15, 15).Radius(3).Background(fill).Items(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+						ui.Text(c, tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink).Shrink(0)
+					})
+				}
+				if layout != agentLayoutNarrow {
+					if dir := filepath.Dir(agentShownPath(p, abs)); dir != "." {
+						ui.Text(c, strings.TrimSuffix(filepath.ToSlash(dir), "/")+"/").FontSize(11).Mono().Color(tones.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+					}
+				}
+				ui.Text(c, filepath.Base(entry.Diff.Path)).FontSize(11.5).Weight(gfx.WeightMedium).Mono().Color(tones.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+				if d.ready {
+					a.agentDiffCounts(c, d.file.Additions, d.file.Deletions)
+				} else {
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.diff.loading")).FontSize(11).Color(tones.textMuted).Shrink(1).MinWidth(0)
+				}
+			})
+			if toggle.Clicked() {
+				c.After(func() { conversation.diffCollapsed = toggleKey(conversation.diffCollapsed, entry.Serial) })
 			}
-			ui.Spacer(c)
-			if a.agentActionButton(c.Part("open-diff"), i18n.Shared(lang, "desktop.agents.diff.open"), icons.GitCompare, true, "", false) {
-				c.After(func() {
-					a.openAgentChangedFileDiff(p, conversation, abs, conversation.transcript.Files.Session)
+			ui.Row(c).Gap(4).Items(ui.Center).Shrink(0).Children(func() {
+				if wide {
+					a.agentDiffModeToggle(c.Part("view-mode"), lang, conversation, entry.Serial, split, canvas)
+				}
+				label := i18n.Shared(lang, "desktop.agents.diff.open")
+				open := ui.ButtonBase(c.Part("open-diff"), label).Height(22).PadX(5).Radius(agentRadiusXS).
+					Border(1, gfx.Color{}).Items(ui.Center).Justify(ui.Center).Hover(ui.Look{}.Background(tones.surfaceHover)).Tooltip(label)
+				open.Children(func() {
+					ink := tones.textSecondary
+					if open.State().Hovered {
+						ink = tones.textPrimary
+					}
+					ui.Icon(c, icons.GitCompare).Size(12, 12).Color(ink).Shrink(0)
 				})
-			}
+				if open.Clicked() {
+					c.After(func() { a.openAgentChangedFileDiff(p, conversation, abs, conversation.transcript.Files.Session) })
+				}
+			})
 		})
-		if !d.ready || len(d.preview) == 0 {
+		if collapsed || !d.ready || len(d.preview) == 0 {
 			return
 		}
-		ui.Divider(c).Background(tones.line)
-		ui.Scroll(c.Part("diff-scroll")).Scrollbars().FillWidth().MaxHeight(maxHeight).PadY(4).Children(func() {
-			for i, line := range d.preview {
-				a.agentDiffLine(c.KeyInt(i), line)
+		ui.Column(c).FillWidth().Background(canvas).Children(func() {
+			ui.Row(c).FillWidth().Height(23.2).PadSides(3, 10, 3, 10).Background(tones.diffHunkBg).DrawOver(func(dc *ui.DrawContext) {
+				dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y + dc.Rect.Height - 1, Width: dc.Rect.Width, Height: 1}, tones.borderSubtle)
+			}).Children(func() { ui.Text(c, agentDiffHeader(d)).Height(16.2).FontSize(10.5).Mono().Color(tones.textMuted) })
+			scroll := ui.Scroll(c.Part("diff-scroll")).Scrollbars().FillWidth().MaxHeight(maxHeight)
+			if !split {
+				scroll = scroll.Sideways()
 			}
+			scroll.Children(func() {
+				lines := make([]core.GitDiffLine, 0, len(d.preview))
+				for _, line := range d.preview {
+					if line.LineType != "header" {
+						lines = append(lines, line)
+					}
+				}
+				if split {
+					a.agentDiffSplitRows(c, lines)
+					return
+				}
+				width := agentDiffNumberWidth(c, lines)
+				signWidth := c.Canvas().TextWidthStyle("+", gfx.TextStyle{Size: agentDiffLineSize, Mono: true}) + 4
+				for i, line := range lines {
+					a.agentDiffUnifiedLine(c.KeyInt(i), line, width, signWidth)
+				}
+			})
 		})
 		if d.previewTruncated {
-			ui.Divider(c).Background(tones.line)
+			ui.Divider(c).Background(tones.borderSubtle)
 			ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.diff.truncated", map[string]string{
 				"shown": strconv.Itoa(d.previewChanged), "total": strconv.Itoa(d.totalChanged),
 			})).FontSize(agentStepFontSize - 1).Color(a.colors.Subtle).PadX(8).PadY(5).Ellipsis().FillWidth()
@@ -293,28 +362,192 @@ func (a *App) agentToolDiffPreview(c ui.C, p *project, lang i18n.Language, conve
 	})
 }
 
-// agentDiffLine declares a line of a change's preview: tinted and marked + when added, - when
-// removed, plain when unchanged, and a quiet ellipsis where lines are left out.
+// agentCanvas matches the conversation host's background, the --ide-canvas of CSS 984 and 1011.
+func (a *App) agentCanvas(conversation *agentConversation) gfx.Color {
+	if conversation.tab != 0 {
+		return a.colors.Editor
+	}
+	return a.colors.Panel
+}
+
+func (a *App) agentDiffModeToggle(c ui.C, lang i18n.Language, conversation *agentConversation, serial uint64, split bool, canvas gfx.Color) {
+	t := a.agentTokens()
+	ui.Row(c).MarginSides(0, 3, 0, 0).Pad(1).Border(1, t.border).Radius(5).Background(canvas).Items(ui.Center).Children(func() {
+		for i := range 2 {
+			label := i18n.Shared(lang, "desktop.agents.diff.unified")
+			if i == 1 {
+				label = i18n.Shared(lang, "desktop.agents.diff.split")
+			}
+			modeSplit := i == 1
+			button := ui.ButtonBase(c.KeyInt(i), label).Height(19).PadX(6).Radius(3).Items(ui.Center)
+			ink, weight := t.textSecondary, float32(gfx.WeightRegular)
+			if split == modeSplit {
+				button = button.Background(t.surfaceActive)
+				ink, weight = t.textPrimary, gfx.WeightMedium
+			}
+			button.Children(func() { ui.Text(c, label).FontSize(10.5).Color(ink).Weight(weight).Shrink(0) })
+			if button.Clicked() {
+				c.After(func() {
+					if modeSplit {
+						delete(conversation.diffUnified, serial)
+						return
+					}
+					if conversation.diffUnified == nil {
+						conversation.diffUnified = map[uint64]bool{}
+					}
+					conversation.diffUnified[serial] = true
+				})
+			}
+		}
+	})
+}
+
+func agentDiffNumber(line core.GitDiffLine) string {
+	if line.NewLine != nil {
+		return strconv.Itoa(*line.NewLine)
+	}
+	if line.OldLine != nil {
+		return strconv.Itoa(*line.OldLine)
+	}
+	return ""
+}
+
+// agentDiffNumberWidth measures the longest displayed number once for the unified table.
+func agentDiffNumberWidth(c ui.C, lines []core.GitDiffLine) float32 {
+	var longest string
+	for _, line := range lines {
+		if num := agentDiffNumber(line); len(num) > len(longest) {
+			longest = num
+		}
+	}
+	return c.Canvas().TextWidthStyle(longest, gfx.TextStyle{Size: agentDiffLineSize, Mono: true}) + 12
+}
+
+// agentDiffLine declares a standalone unified row. A preview shares measured columns across rows.
 func (a *App) agentDiffLine(c ui.C, line core.GitDiffLine) {
-	size := float32(agentCommandFontSize - 0.5)
+	width := agentDiffNumberWidth(c, []core.GitDiffLine{line})
+	signWidth := c.Canvas().TextWidthStyle("+", gfx.TextStyle{Size: agentDiffLineSize, Mono: true}) + 4
+	a.agentDiffUnifiedLine(c, line, width, signWidth)
+}
+
+func (a *App) agentDiffUnifiedLine(c ui.C, line core.GitDiffLine, numberWidth, signWidth float32) {
+	t := a.agentTokens()
 	if line.LineType == agentDiffGap {
-		ui.Text(c, "⋯").FontSize(size).Mono().Color(a.colors.Subtle).PadX(8).Height(size * 1.5)
+		ui.Text(c, "⋯").FontSize(agentDiffLineSize).Mono().Color(t.textMuted).PadX(8).Height(agentDiffLineHeight)
 		return
 	}
-	mark, color, row := " ", a.colors.Text, ui.Row(c).FillWidth().PadX(8).Gap(6)
+	mark, fill, numFill, ink := " ", gfx.Color{}, gfx.Color{}, t.editorGutterText
 	switch line.LineType {
 	case "added":
-		mark, color = "+", a.colors.Success
-		row = row.Background(a.colors.Success.WithAlpha(diffTint))
+		mark, fill, numFill, ink = "+", t.diffAddBg, t.diffAddNum, t.successText
 	case "removed":
-		mark, color = "-", a.colors.Deleted
-		row = row.Background(a.colors.Deleted.WithAlpha(diffTint))
+		mark, fill, numFill, ink = "−", t.diffDelBg, t.diffDelNum, t.dangerText
 	}
-	text := strings.ReplaceAll(strings.TrimRight(line.Content, "\r\n"), "\t", "    ")
-	row.Children(func() {
-		ui.Text(c, mark).FontSize(size).LineHeight(size * 1.5).Mono().Color(color).Shrink(0)
-		ui.Text(c, text).FontSize(size).LineHeight(size * 1.5).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+	text := agentDiffCode(line.Content)
+	ui.Row(c).FillWidth().Height(agentDiffLineHeight).Background(fill).Items(ui.Stretch).Children(func() {
+		a.agentDiffNumberCell(c, agentDiffNumber(line), numberWidth, 6, numFill, ink, false)
+		ui.Row(c).Width(signWidth).Shrink(0).PadX(2).Justify(ui.Center).Items(ui.Start).Children(func() {
+			ui.Text(c, mark).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(ink).Shrink(0)
+		})
+		ui.Text(c, text).Width(c.Canvas().TextWidthStyle(text, gfx.TextStyle{Size: agentDiffLineSize, Mono: true})).PadX(8).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(t.textPrimary).Shrink(0)
 	})
+}
+
+func agentDiffCode(text string) string {
+	return strings.ReplaceAll(strings.TrimRight(text, "\r\n"), "\t", "    ")
+}
+
+func (a *App) agentDiffNumberCell(c ui.C, number string, width, padding float32, fill, ink gfx.Color, middle bool) {
+	t := a.agentTokens()
+	ui.Row(c).Width(width).Shrink(0).PadX(padding).Background(fill).Justify(ui.End).Items(ui.Start).DrawOver(func(dc *ui.DrawContext) {
+		r := dc.Rect
+		dc.Canvas.Fill(gfx.Rect{X: r.X + r.Width - 1, Y: r.Y, Width: 1, Height: r.Height}, t.borderSubtle)
+		if middle {
+			dc.Canvas.Fill(gfx.Rect{X: r.X, Y: r.Y, Width: 1, Height: r.Height}, t.border)
+		}
+	}).Children(func() {
+		ui.Text(c, number).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(ink).Shrink(0)
+	})
+}
+
+func (a *App) agentDiffSplitRows(c ui.C, lines []core.GitDiffLine) {
+	row := 0
+	for i := 0; i < len(lines); {
+		if lines[i].LineType != "removed" && lines[i].LineType != "added" {
+			if lines[i].LineType == agentDiffGap {
+				a.agentDiffLine(c.KeyInt(row), lines[i])
+			} else {
+				a.agentDiffSplitPair(c.KeyInt(row), &lines[i], &lines[i])
+			}
+			i++
+			row++
+			continue
+		}
+		start := i
+		for i < len(lines) && lines[i].LineType == "removed" {
+			i++
+		}
+		middle := i
+		for i < len(lines) && lines[i].LineType == "added" {
+			i++
+		}
+		for pair := 0; pair < max(middle-start, i-middle); pair++ {
+			var left, right *core.GitDiffLine
+			if start+pair < middle {
+				left = &lines[start+pair]
+			}
+			if middle+pair < i {
+				right = &lines[middle+pair]
+			}
+			a.agentDiffSplitPair(c.KeyInt(row), left, right)
+			row++
+		}
+	}
+}
+
+func (a *App) agentDiffSplitPair(c ui.C, left, right *core.GitDiffLine) {
+	ui.Row(c).FillWidth().MinHeight(agentDiffLineHeight).Items(ui.Stretch).Children(func() {
+		a.agentDiffSplitCell(c, left, false)
+		a.agentDiffSplitCell(c, right, true)
+	})
+}
+
+func (a *App) agentDiffSplitCell(c ui.C, line *core.GitDiffLine, right bool) {
+	t := a.agentTokens()
+	fill, numberFill, ink := t.elevated.WithAlpha(0.45), gfx.Color{}, t.editorGutterText
+	text, number := "", ""
+	if line != nil {
+		text, fill = agentDiffCode(line.Content), gfx.Color{}
+		lineNumber := line.OldLine
+		if right {
+			lineNumber = line.NewLine
+		}
+		if lineNumber != nil {
+			number = strconv.Itoa(*lineNumber)
+		}
+		switch line.LineType {
+		case "removed":
+			fill, numberFill, ink = t.diffDelBg, t.diffDelNum, t.dangerText
+		case "added":
+			fill, numberFill, ink = t.diffAddBg, t.diffAddNum, t.successText
+		}
+	}
+	ui.Row(c).Basis(0).Grow(1).Shrink(1).MinWidth(0).Items(ui.Stretch).Background(fill).Children(func() {
+		a.agentDiffNumberCell(c, number, 32, 5, numberFill, ink, right)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).PadX(7).Children(func() {
+			ui.Paragraph(c, text, 0).FillWidth().FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).
+				Mono().OverflowWrap(ui.OverflowWrapAnywhere).Color(t.textPrimary)
+		})
+	})
+}
+
+func agentDiffHeader(d *agentEntryDiff) string {
+	for _, line := range d.file.Lines {
+		if line.LineType == "header" {
+			return line.Content
+		}
+	}
+	return ""
 }
 
 // agentPermissionDiff declares the change a permission request would make, under the call it

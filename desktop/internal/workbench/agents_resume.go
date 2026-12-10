@@ -252,6 +252,8 @@ func (conversation *agentConversation) installResumedTranscript(next *agents.Tra
 	conversation.prunedCount = -1
 	conversation.timed = 0
 	conversation.expandedDiff = nil
+	conversation.diffCollapsed = nil
+	conversation.diffUnified = nil
 }
 
 // resumeSessionRecordIn routes a historical conversation to its recorded project, just as the

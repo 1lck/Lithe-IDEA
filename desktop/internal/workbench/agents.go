@@ -234,6 +234,10 @@ type agentConversation struct {
 	diffs          map[uint64]*agentEntryDiff
 	expandedOutput map[uint64]bool
 	expandedDiff   map[uint64]bool
+	// diffCollapsed holds diff cards the user folded, by entry serial.
+	diffCollapsed map[uint64]bool
+	// diffUnified holds diff cards switched to unified in a wide host, by entry serial.
+	diffUnified map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime
@@ -413,9 +417,11 @@ func (conversation *agentConversation) pruneSelections() {
 			delete(conversation.expandedOutput, serial)
 		}
 	}
-	for serial := range conversation.expandedDiff {
-		if !serials[serial] {
-			delete(conversation.expandedDiff, serial)
+	for _, state := range []map[uint64]bool{conversation.expandedDiff, conversation.diffCollapsed, conversation.diffUnified} {
+		for serial := range state {
+			if !serials[serial] {
+				delete(state, serial)
+			}
 		}
 	}
 }

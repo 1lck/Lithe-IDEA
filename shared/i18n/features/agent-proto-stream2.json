@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.stream2.diffToggle",
+      "description": "Toggle the body of a file diff card",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.diff.unified",
+      "description": "Unified diff view mode",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.diff.split",
+      "description": "Split diff view mode",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.stream2.diffToggle": "Collapse or expand the diff",
+      "desktop.agents.diff.unified": "Unified",
+      "desktop.agents.diff.split": "Split"
+    },
+    "zh-CN": {
+      "desktop.agents.stream2.diffToggle": "折叠/展开代码对比",
+      "desktop.agents.diff.unified": "统一",
+      "desktop.agents.diff.split": "双栏"
+    }
+  }
+}
