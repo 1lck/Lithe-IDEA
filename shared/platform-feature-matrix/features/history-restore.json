@@ -10,27 +10,42 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/core/history_test.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
-      "desktop/internal/workbench/local_history_test.go"
+      "desktop/internal/workbench/local_history_test.go",
+      "desktop/internal/workbench/local_history_review_test.go",
+      "desktop/internal/workbench/local_history_settings_test.go",
+      "desktop/internal/workbench/local_history_directory_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/core/history_test.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
-      "desktop/internal/workbench/local_history_test.go"
+      "desktop/internal/workbench/local_history_test.go",
+      "desktop/internal/workbench/local_history_review_test.go",
+      "desktop/internal/workbench/local_history_settings_test.go",
+      "desktop/internal/workbench/local_history_directory_test.go"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/core/history_test.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
-      "desktop/internal/workbench/local_history_test.go"
+      "desktop/internal/workbench/local_history_test.go",
+      "desktop/internal/workbench/local_history_review_test.go",
+      "desktop/internal/workbench/local_history_settings_test.go",
+      "desktop/internal/workbench/local_history_directory_test.go"
     ]
   },
   "legacy": {
