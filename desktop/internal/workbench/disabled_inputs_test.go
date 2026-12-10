@@ -17,7 +17,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 )
 
 type blockingGate struct {
@@ -39,6 +38,9 @@ func newBlockingGate(t testing.TB) *blockingGate {
 }
 
 func (g *blockingGate) SignalAndWait(ctx context.Context) error {
+	if g == nil {
+		return nil
+	}
 	g.calls.Add(1)
 	g.startOnce.Do(func() { close(g.started) })
 	select {
@@ -81,23 +83,39 @@ func pumpBusyFrame(t testing.TB, h *harness) {
 	}
 }
 
-func assertDisabledInputRejectsEdits(t testing.TB, h *harness, label string, current func() string, want string) {
+// assertDisabledControlRejectsEdits verifies that a disabled text field or area rejects edits.
+// When priorFocusID is non-zero, it first checks that the target was focused before disabling,
+// lost focus cleanly on disabling, and still rejects typing and backspace both immediately and after click.
+func assertDisabledControlRejectsEdits(t testing.TB, h *harness, label string, priorFocusID gfx.ID, current func() string, want string) {
 	t.Helper()
 	hit := h.pageHit(label)
 	if hit.Role != gfx.RoleTextField || !hit.Disabled {
 		t.Fatalf("%q hit = role %v disabled %v, want RoleTextField disabled=true", label, hit.Role, hit.Disabled)
 	}
-	if err := h.driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
-		t.Fatalf("%q while still focused accepted typing: %v (want app.ErrNoTextInput)", label, err)
-	}
-	if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
-		t.Fatalf("%q backspace: %v", label, err)
-	}
-	if got := current(); got != want {
-		t.Fatalf("%q text changed while focused+disabled: got %q, want %q", label, got, want)
+	if !priorFocusID.IsZero() {
+		if hit.ID != priorFocusID {
+			t.Fatalf("%q hit ID = %v, want previously focused ID %v", label, hit.ID, priorFocusID)
+		}
+		if focused := h.driver.Snapshot().Focused; focused == priorFocusID {
+			t.Fatalf("%q retained focus after becoming disabled (snapshot.Focused=%v)", label, focused)
+		}
+		if err := h.driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
+			t.Fatalf("%q after focused->disabled accepted typing: %v (want app.ErrNoTextInput)", label, err)
+		}
+		if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatalf("%q backspace after focused->disabled: %v", label, err)
+		}
+		if got := current(); got != want {
+			t.Fatalf("%q text changed after focused->disabled: got %q, want %q", label, got, want)
+		}
+	} else if h.driver.Snapshot().Focused == hit.ID {
+		t.Fatalf("%q disabled hit unexpectedly holds focus", label)
 	}
 
 	h.sendClick(center(hit.Bounds))
+	if h.driver.Snapshot().Focused == hit.ID {
+		t.Fatalf("%q gained focus after click while disabled", label)
+	}
 	if err := h.driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
 		t.Fatalf("%q after click while disabled accepted typing: %v (want app.ErrNoTextInput)", label, err)
 	}
@@ -109,27 +127,41 @@ func assertDisabledInputRejectsEdits(t testing.TB, h *harness, label string, cur
 	}
 }
 
+func assertFocusedInputDisabledAndRejectsEdits(t testing.TB, h *harness, label string, priorFocusID gfx.ID, current func() string, want string) {
+	t.Helper()
+	if priorFocusID.IsZero() {
+		t.Fatalf("%q expected non-zero priorFocusID before transition", label)
+	}
+	assertDisabledControlRejectsEdits(t, h, label, priorFocusID, current, want)
+}
+
+func assertClickedDisabledInputRejectsEdits(t testing.TB, h *harness, label string, current func() string, want string) {
+	t.Helper()
+	assertDisabledControlRejectsEdits(t, h, label, gfx.ID{}, current, want)
+}
+
 type blockingCloneKernel struct {
 	*testKernel
-	gate *blockingGate
+	gate atomic.Pointer[blockingGate]
 	err  error
 }
 
 func (k *blockingCloneKernel) GitClone(ctx context.Context, _, _, _ string) error {
-	if err := k.gate.SignalAndWait(ctx); err != nil {
+	if err := k.gate.Load().SignalAndWait(ctx); err != nil {
 		return err
 	}
 	return k.err
 }
 
 func TestCloneDialogDisabledFieldsRejectInputWhileBusy(t *testing.T) {
-	gate := newBlockingGate(t)
 	kernel := &blockingCloneKernel{
 		testKernel: &testKernel{Client: core.NewClient()},
-		gate:       gate,
 		err:        errors.New("clone blocked"),
 	}
 	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	// Register gate cleanup after newHarnessWithLanguages so LIFO releases the gate before harness teardown waits on background tasks.
+	gate := newBlockingGate(t)
+	kernel.gate.Store(gate)
 	lang := h.app.language()
 	sourceLabel := i18n.Shared(lang, "desktop.clone.source")
 	parentLabel := i18n.Shared(lang, "desktop.clone.parent")
@@ -145,6 +177,7 @@ func TestCloneDialogDisabledFieldsRejectInputWhileBusy(t *testing.T) {
 	h.app.invalidator.Invalidate()
 	h.settle()
 
+	var focusedNameID gfx.ID
 	for _, field := range []struct {
 		label string
 		text  string
@@ -161,6 +194,12 @@ func TestCloneDialogDisabledFieldsRejectInputWhileBusy(t *testing.T) {
 			t.Fatalf("typing into %q while idle: %v", field.label, err)
 		}
 		h.settle()
+		if field.label == nameLabel {
+			focusedNameID = h.driver.Snapshot().Focused
+			if focusedNameID != h.pageHit(nameLabel).ID {
+				t.Fatalf("focused ID = %v, want clone name field %v", focusedNameID, h.pageHit(nameLabel).ID)
+			}
+		}
 	}
 
 	if got, want := h.app.clone.source.Text(), "https://example.invalid/repo.git"; got != want {
@@ -183,9 +222,9 @@ func TestCloneDialogDisabledFieldsRejectInputWhileBusy(t *testing.T) {
 		t.Fatal("clone dialog did not enter busy state")
 	}
 
-	assertDisabledInputRejectsEdits(t, h, nameLabel, h.app.clone.name.Text, "demo")
-	assertDisabledInputRejectsEdits(t, h, sourceLabel, h.app.clone.source.Text, "https://example.invalid/repo.git")
-	assertDisabledInputRejectsEdits(t, h, parentLabel, h.app.clone.parent.Text, parentDir)
+	assertFocusedInputDisabledAndRejectsEdits(t, h, nameLabel, focusedNameID, h.app.clone.name.Text, "demo")
+	assertClickedDisabledInputRejectsEdits(t, h, sourceLabel, h.app.clone.source.Text, "https://example.invalid/repo.git")
+	assertClickedDisabledInputRejectsEdits(t, h, parentLabel, h.app.clone.parent.Text, parentDir)
 	busyHit := h.pageHit(busyLabel)
 	if !busyHit.Disabled {
 		t.Fatalf("%q button hit disabled = false while busy, want true", busyLabel)
@@ -216,12 +255,12 @@ func TestCloneDialogDisabledFieldsRejectInputWhileBusy(t *testing.T) {
 
 type blockingCommitKernel struct {
 	*gitKernel
-	gate *blockingGate
+	gate atomic.Pointer[blockingGate]
 	err  error
 }
 
 func (k *blockingCommitKernel) WorkspaceCommitPrepare(ctx context.Context, _ core.WorkspaceCommitRequest) (core.WorkspaceCommitPreparation, error) {
-	if err := k.gate.SignalAndWait(ctx); err != nil {
+	if err := k.gate.Load().SignalAndWait(ctx); err != nil {
 		return core.WorkspaceCommitPreparation{}, err
 	}
 	return core.WorkspaceCommitPreparation{}, k.err
@@ -229,15 +268,15 @@ func (k *blockingCommitKernel) WorkspaceCommitPrepare(ctx context.Context, _ cor
 
 func TestCommitPanelDisabledInputsRejectInputWhileBusy(t *testing.T) {
 	dir := newTestRepository(t)
-	gate := newBlockingGate(t)
 	kernel := &blockingCommitKernel{
 		gitKernel: &gitKernel{Client: core.NewClient()},
-		gate:      gate,
 		err:       errors.New("commit prepare blocked"),
 	}
 	h := newHarness(t, kernel)
 	p := h.openCommit(dir)
 	h.stageAll(p)
+	gate := newBlockingGate(t)
+	kernel.gate.Store(gate)
 
 	tc := h.app.text.Commit
 	// Verify idle typing in both message TextArea and author TextField inside options popover.
@@ -270,23 +309,29 @@ func TestCommitPanelDisabledInputsRejectInputWhileBusy(t *testing.T) {
 	if got := p.commit.authorText(); got != "Alice <alice@example.invalid>" {
 		t.Fatalf("commit author before start = %q, want %q", got, "Alice <alice@example.invalid>")
 	}
+	msgFocusID := h.driver.Snapshot().Focused
+	if msgFocusID != h.pageHit(tc.MessageLabel).ID {
+		t.Fatalf("focused ID = %v, want commit message field %v", msgFocusID, h.pageHit(tc.MessageLabel).ID)
+	}
 
-	// Keep focus on the message field and start commit via button click.
-	h.sendNamed(tc.Commit)
+	// Start commit via Primary+Enter while the commit message TextArea holds focus.
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("submitting commit via Primary+Enter from message field: %v", err)
+	}
 	gate.AwaitStarted(t, "WorkspaceCommitPrepare")
 	pumpBusyFrame(t, h)
 	if !p.commit.busy {
 		t.Fatal("commit state did not become busy")
 	}
 
-	assertDisabledInputRejectsEdits(t, h, tc.MessageLabel, p.commit.message, "initial message")
-	if err := h.driver.Key(gfx.KeyEnter, ui.Primary); err != nil {
+	assertFocusedInputDisabledAndRejectsEdits(t, h, tc.MessageLabel, msgFocusID, p.commit.message, "initial message")
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
 		t.Fatalf("Primary+Enter on disabled commit message: %v", err)
 	}
 
 	// Open Commit Options while commit is busy and check the author TextField as well.
 	h.sendNamed(tc.Options)
-	assertDisabledInputRejectsEdits(t, h, tc.Author, p.commit.authorText, "Alice <alice@example.invalid>")
+	assertClickedDisabledInputRejectsEdits(t, h, tc.Author, p.commit.authorText, "Alice <alice@example.invalid>")
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatalf("close commit options while busy: %v", err)
 	}
@@ -316,26 +361,28 @@ func TestCommitPanelDisabledInputsRejectInputWhileBusy(t *testing.T) {
 
 type blockingAIKernel struct {
 	*ai.Client
-	gate *blockingGate
+	gate atomic.Pointer[blockingGate]
 }
 
 func (k *blockingAIKernel) ConfigurationSources(ctx context.Context, _, _ string, _ map[string]string) ([]ai.ConfigurationFile, error) {
-	if err := k.gate.SignalAndWait(ctx); err != nil {
+	if err := k.gate.Load().SignalAndWait(ctx); err != nil {
 		return nil, err
 	}
 	return nil, nil
 }
 
 func TestInlineEditDisabledInstructionRejectsInputWhileRunning(t *testing.T) {
-	gate := newBlockingGate(t)
 	client := core.NewClient()
+	aiKernel := &blockingAIKernel{Client: ai.NewClient(client)}
 	h := newHarnessWithOptions(t, Options{
 		Kernel:    &testKernel{Client: client},
-		AIKernel:  &blockingAIKernel{Client: ai.NewClient(client), gate: gate},
+		AIKernel:  aiKernel,
 		Store:     newTestDarkStore(t),
 		Languages: []string{"en-US"},
 	})
 	h.open(t.TempDir())
+	gate := newBlockingGate(t)
+	aiKernel.gate.Store(gate)
 	p, d := openSyncDocumentText(t, h, h.app.project.root, "main.go", "package main\nfunc demo() {}\n")
 	d.view.GoToNavigation(0, 1, false)
 	h.app.requestInlineEdit(p, d.view)
@@ -358,6 +405,10 @@ func TestInlineEditDisabledInstructionRejectsInputWhileRunning(t *testing.T) {
 	if got := h.app.inline.instruction.Text(); got != "rename function" {
 		t.Fatalf("instruction before run = %q, want %q", got, "rename function")
 	}
+	instrFocusID := h.driver.Snapshot().Focused
+	if instrFocusID != h.pageHit(instructionLabel).ID {
+		t.Fatalf("focused ID = %v, want inline edit instruction %v", instrFocusID, h.pageHit(instructionLabel).ID)
+	}
 
 	// Start running via Enter while instruction field has focus.
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
@@ -369,7 +420,7 @@ func TestInlineEditDisabledInstructionRejectsInputWhileRunning(t *testing.T) {
 		t.Fatal("inline edit did not enter running state")
 	}
 
-	assertDisabledInputRejectsEdits(t, h, instructionLabel, h.app.inline.instruction.Text, "rename function")
+	assertFocusedInputDisabledAndRejectsEdits(t, h, instructionLabel, instrFocusID, h.app.inline.instruction.Text, "rename function")
 	runHit := h.pageHit(h.app.text.AI.InlineEdit.Run)
 	if !runHit.Disabled {
 		t.Fatalf("%q button hit disabled = false while running, want true", h.app.text.AI.InlineEdit.Run)
@@ -427,6 +478,10 @@ func TestRenameDialogDisabledNameFieldRejectsInputWhileBusy(t *testing.T) {
 	if !strings.Contains(wantName, "Two") {
 		t.Fatalf("rename field text = %q, want suffix Two", wantName)
 	}
+	nameFocusID := h.driver.Snapshot().Focused
+	if nameFocusID != h.pageHit(renameLabel).ID {
+		t.Fatalf("focused ID = %v, want rename name field %v", nameFocusID, h.pageHit(renameLabel).ID)
+	}
 
 	// Submit via Enter while the rename name field still holds focus.
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
@@ -438,7 +493,7 @@ func TestRenameDialogDisabledNameFieldRejectsInputWhileBusy(t *testing.T) {
 		t.Fatal("rename dialog did not become busy after confirm")
 	}
 
-	assertDisabledInputRejectsEdits(t, h, renameLabel, state.name.Text, wantName)
+	assertFocusedInputDisabledAndRejectsEdits(t, h, renameLabel, nameFocusID, state.name.Text, wantName)
 	confirmHit := h.pageHit(confirmLabel)
 	if !confirmHit.Disabled {
 		t.Fatalf("%q button hit disabled = false while busy, want true", confirmLabel)
@@ -452,5 +507,84 @@ func TestRenameDialogDisabledNameFieldRejectsInputWhileBusy(t *testing.T) {
 	h.settle()
 	if state.open {
 		t.Fatal("rename dialog stayed open after cancel")
+	}
+}
+
+type blockingRecentKernel struct {
+	*testKernel
+	block atomic.Bool
+	gate  atomic.Pointer[blockingGate]
+}
+
+func (k *blockingRecentKernel) ReduceRecentProjects(ctx context.Context, entries []core.RecentProject, action core.RecentAction, capacity int) (core.RecentProjectsResult, error) {
+	if k.block.Load() {
+		if err := k.gate.Load().SignalAndWait(ctx); err != nil {
+			return core.RecentProjectsResult{}, err
+		}
+	}
+	return k.testKernel.ReduceRecentProjects(ctx, entries, action, capacity)
+}
+
+func TestWelcomeTagsDialogDisabledFieldRejectsInputWhileBusy(t *testing.T) {
+	kernel := &blockingRecentKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	dir := welcomeRecentDir(t, t.TempDir(), "tagged-repo")
+	h.seedRecent([]core.RecentProject{{Path: dir, LastOpenedAt: 100}})
+	h.resizeWelcome()
+
+	h.app.editWelcomeTags(dir)
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	lang := h.app.language()
+	tagsLabel := i18n.Shared(lang, "desktop.welcome.tagsInput")
+	saveLabel := i18n.Shared(lang, "ui.save")
+
+	tagsHit := h.pageHit(tagsLabel)
+	if tagsHit.Disabled {
+		t.Fatal("welcome tags field is disabled while idle")
+	}
+	h.sendClick(center(tagsHit.Bounds))
+	if err := h.driver.Type("backend"); err != nil {
+		t.Fatalf("typing welcome tags while idle: %v", err)
+	}
+	h.settle()
+	if got := h.app.welcome.tagEdit.field.Text(); got != "backend" {
+		t.Fatalf("tags draft = %q, want %q", got, "backend")
+	}
+	tagsFocusID := h.driver.Snapshot().Focused
+	if tagsFocusID != h.pageHit(tagsLabel).ID {
+		t.Fatalf("focused ID = %v, want welcome tags field %v", tagsFocusID, h.pageHit(tagsLabel).ID)
+	}
+
+	gate := newBlockingGate(t)
+	kernel.gate.Store(gate)
+	kernel.block.Store(true)
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatalf("submitting welcome tags from focused field: %v", err)
+	}
+	gate.AwaitStarted(t, "ReduceRecentProjects")
+	pumpBusyFrame(t, h)
+	if !h.app.welcome.tagEdit.saving {
+		t.Fatal("welcome tags dialog did not enter saving state")
+	}
+
+	assertFocusedInputDisabledAndRejectsEdits(t, h, tagsLabel, tagsFocusID, h.app.welcome.tagEdit.field.Text, "backend")
+	saveHit := h.pageHit(saveLabel)
+	if !saveHit.Disabled {
+		t.Fatalf("%q button hit disabled = false while saving tags, want true", saveLabel)
+	}
+	h.sendClick(center(saveHit.Bounds))
+	if got := gate.calls.Load(); got != 1 {
+		t.Fatalf("ReduceRecentProjects calls while saving = %d, want 1", got)
+	}
+
+	gate.Release()
+	h.settle()
+	if h.app.welcome.tagEdit.path != "" {
+		t.Fatalf("welcome tags dialog remained open after save completed: path=%q", h.app.welcome.tagEdit.path)
+	}
+	if len(h.app.recent) == 0 || len(h.app.recent[0].Tags) != 1 || h.app.recent[0].Tags[0] != "backend" {
+		t.Fatalf("recent tags after save = %+v, want [backend]", h.app.recent)
 	}
 }

@@ -10,7 +10,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -75,26 +74,25 @@ func TestVisualGitIdentityBusyDisabledInputs(t *testing.T) {
 			d.typeText(" Local")
 			w.inv.Invalidate()
 			d.pump()
+			if got := d.driver.Snapshot().Focused; got != nameHit.ID {
+				t.Fatalf("git identity idle focused ID = %v, want %v", got, nameHit.ID)
+			}
 			if err := session.Screenshot(filepath.Join(out, "git-identity-idle-"+tc.name+".png")); err != nil {
 				t.Fatal(err)
 			}
 
-			saveLabel := i18n.Shared(language, "desktop.git.settings.identitySave")
-			var nameSave gfx.Hit
-			for _, hit := range d.driver.Snapshot().Hits {
-				if hit.Label == saveLabel && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() && !hit.Disabled && hit.Bounds.Y >= nameHit.Bounds.Y {
-					nameSave = hit
-					break
-				}
-			}
-			if nameSave.ID.IsZero() {
-				t.Fatalf("no enabled %q button found for identity name row", saveLabel)
-			}
+			// Trigger the write while the name field holds focus so the busy screenshot shows
+			// both dimmed inputs and the focus ring + caret disappearing together.
 			src.blockWrites.Store(true)
-			d.clickHit(nameSave)
+			w.startGitIdentityWrite(core.GitIdentityName, strPtr(w.gitIdentity.name.Text()), w.gitIdentity.state.ConfiguredName)
+			w.inv.Invalidate()
+			d.pump()
 			src.AwaitWriteStarted(t)
 			w.inv.Invalidate()
 			d.pump()
+			if !w.gitIdentity.busy {
+				t.Fatal("git identity state did not enter busy state while saving")
+			}
 			if err := session.Screenshot(filepath.Join(out, "git-identity-busy-"+tc.name+".png")); err != nil {
 				t.Fatal(err)
 			}
