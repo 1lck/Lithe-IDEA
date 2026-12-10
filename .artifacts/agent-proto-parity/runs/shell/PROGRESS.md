@@ -40,3 +40,4 @@
 - P5 content uses probe 09-dark values and tab-host search probe 09-tab-content-dark.json. Child session details are unavailable from the current session history model (class C).
 - [x] Drawer and rail cleanup — pending
 - [x] P4 Overviews — pending
+- [ ] P6 Attention toast — outside ownership, recorded in report

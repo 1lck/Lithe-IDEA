@@ -206,3 +206,13 @@ Validation passed: four-look shell parity, Agent tests with and without `vivahea
 | `.editor-sess-card` | placement and surface | centered list, max-width 460, gap 12, cards padding 10/11, elevated and subtle border (`prototype.html` L1392) | scroll fills with 12 padding and 10 gap, cards surface1 and 6/9 padding (`agents_view.go:340`) | A |
 
 P4 assertions use scene 30 at 1180. The floating overview hit matches `(982,60,178,135.75)` from `30-1180-dark.json` and CSS L719. The 880 standalone probe hides the card. `runs/shell/sbs/30-overview-dark-zh-P4.png` was reviewed. The prototype has no corresponding all-in-editor capture scene, so its CSS geometry was applied while preserving the native actions and content.
+
+## P6 Attention toast
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.attn-toast` | fixed position, width, padding, warning border, popover fill and shadow | root-relative probe reports window-relative x=114, y=-28, w=328, h=114.5 at sidebar root; prototype CSS L1615 | Agent requests flow through the shared notification toaster via `notifyActions` (`agents_attention.go:192`); rendering belongs to the generic workbench notification layer (`notifications.go`) | B |
+
+### Changes needed outside my ownership
+
+P6 requires a custom fixed-position attention toast surface and action layout for Agent background attention. The actual notification renderer is generic workbench UI in `notifications.go` and Viva's shared toaster, also used by other features. T1 did not change that renderer. Scene 20 remains a shared toast visual difference.
