@@ -139,7 +139,6 @@ type Service struct {
 	RuntimeIssue func(context.Context, error)
 	// RuntimeDownloader is the application's HTTPS transport for pinned dependency archives.
 	RuntimeDownloader *marketplace.ArchiveDownloader
-	runtimeLanguage   atomic.Pointer[string]
 	// runtimeBlocked closes preparation admission after disable/uninstall. The
 	// cross-window runtimePreparationCoordinator guards it and active preparations.
 	runtimeBlocked map[string]bool

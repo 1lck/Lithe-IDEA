@@ -41,6 +41,7 @@ type runtimeResolverKernel struct {
 	stop           func(context.Context, string) error
 	destroy        func(context.Context, string) error
 	waitError      func(string) error
+	invoke         func(string)
 	starts         atomic.Int32
 	stops          atomic.Int32
 }
@@ -94,9 +95,13 @@ func (k *runtimeResolverKernel) InvokePluginFunctionInContext(ctx context.Contex
 		Candidates   map[string]string               `json:"candidates"`
 		Dependencies []core.ManagedRuntimeDependency `json:"dependencies"`
 		Settings     map[string]json.RawMessage      `json:"settings"`
+		Language     string                          `json:"language"`
 	}
 	if err := json.Unmarshal(params, &request); err != nil {
 		return "", err
+	}
+	if k.invoke != nil {
+		k.invoke(request.Language)
 	}
 	answer := core.ManagedRuntimeResolution{Runtimes: []core.ManagedRuntimeInstallation{}, Missing: []string{}}
 	for _, dependency := range request.Dependencies {
@@ -761,5 +766,48 @@ func TestRuntimeLanguageServerOwnershipSurvivesFailedDisposal(t *testing.T) {
 	}
 	if _, err := os.Stat(temporary); !errors.Is(err, os.ErrNotExist) || kernel.stops.Load() != 2 {
 		t.Fatalf("late cleanup state=%v stops=%d", err, kernel.stops.Load())
+	}
+}
+
+func TestEnsureRuntimesUsesSingleLocaleSnapshotAcrossPreparationAndResolve(t *testing.T) {
+	manifest, _, packageRoot := runtimeFixture(t)
+	home := runtimePayload(t)
+	kernel := &runtimeResolverKernel{
+		Client:   core.NewClient(),
+		queues:   make(map[string]chan core.BackendEvent),
+		external: map[string]string{"alpha": home, "beta": home},
+	}
+	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetRuntimeLanguage("zh-Hans")
+	installed := installRuntimeFixture(t, service.Root, packageRoot, manifest)
+
+	var startLocale, resolveLanguage string
+	kernel.start = func(_ context.Context, request core.PluginBackendStart) error {
+		startLocale = request.Locale
+		// Simulate the user changing UI language right after preparation backend starts
+		// but before resolve executes: both preparation and resolve must use one snapshot.
+		service.SetRuntimeLanguage("en")
+		return nil
+	}
+	kernel.invoke = func(language string) {
+		resolveLanguage = language
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := service.EnsureRuntimes(ctx, manifest, installed, "dev.lithe.test.managed-environment", "1.0.0", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if startLocale != "zh-Hans" {
+		t.Fatalf("preparation start Locale = %q, want zh-Hans", startLocale)
+	}
+	if resolveLanguage != "zh-Hans" {
+		t.Fatalf("resolve language = %q, want zh-Hans", resolveLanguage)
+	}
+	if got := service.Backend.Locale(); got != "en" {
+		t.Fatalf("updated runner Locale = %q, want en", got)
 	}
 }

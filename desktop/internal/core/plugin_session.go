@@ -37,6 +37,8 @@ type PluginBackendStart struct {
 	// StartupOperation hands a declarative language-server start to Core, which records its
 	// one result from here on. Core takes it only for the language-server role.
 	StartupOperation *StartupOperation `json:"startupOperation,omitempty"`
+	// Locale is the BCP 47 UI language tag sent as LSP initialize.locale at session start.
+	Locale string `json:"locale,omitempty"`
 }
 
 // PluginHostOptions are what the host declares about the services it grants one session.

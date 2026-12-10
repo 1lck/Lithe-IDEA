@@ -135,6 +135,9 @@ func TestPluginBackendHelper(t *testing.T) {
 	var pending json.RawMessage
 	var hostPending json.RawMessage
 	configurationQueries := 0
+	var initLocale any
+	hasLocale := false
+	reportLocale := os.Getenv("LITHE_TEST_PLUGIN_LOCALE") == "1"
 	send := func(message any) {
 		body, err := json.Marshal(message)
 		if err != nil {
@@ -210,6 +213,13 @@ func TestPluginBackendHelper(t *testing.T) {
 		var result any
 		switch request.Method {
 		case "initialize":
+			if reportLocale {
+				var raw map[string]any
+				if json.Unmarshal(request.Params, &raw) != nil {
+					os.Exit(10)
+				}
+				initLocale, hasLocale = raw["locale"]
+			}
 			result = map[string]any{"capabilities": map[string]any{"experimental": map[string]any{"litheFunctions": map[string]any{"version": 0, "functions": []any{map[string]any{"id": "snapshot.refresh"}}}}}}
 		case "lithe/function/invoke":
 			var parameters struct {
@@ -229,7 +239,11 @@ func TestPluginBackendHelper(t *testing.T) {
 				send(map[string]any{"jsonrpc": "2.0", "id": "host-read", "method": "lithe/host/credentials/get", "params": map[string]any{"key": "test.key"}})
 				continue
 			}
-			result = map[string]any{"answer": "from backend"}
+			if reportLocale {
+				result = map[string]any{"answer": "from backend", "hasLocale": hasLocale, "locale": initLocale}
+			} else {
+				result = map[string]any{"answer": "from backend"}
+			}
 		case "shutdown":
 			result = nil
 		default:
@@ -243,6 +257,11 @@ func TestPluginBackendHelper(t *testing.T) {
 // backend through Core and registers its cleanup. destroyed tells the cleanup that the test
 // already destroyed the session itself.
 func startFixtureBackend(ctx context.Context, t *testing.T, client *Client) (started PluginBackendStarted, root string, destroyed func()) {
+	t.Helper()
+	return startFixtureBackendWithLocale(ctx, t, client, "", false)
+}
+
+func startFixtureBackendWithLocale(ctx context.Context, t *testing.T, client *Client, locale string, reportLocale bool) (started PluginBackendStarted, root string, destroyed func()) {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
@@ -275,9 +294,14 @@ func startFixtureBackend(ctx context.Context, t *testing.T, client *Client) (sta
 	if plan.Launch.Kind != "packaged" || plan.Launch.Path != filepath.Base(executable) {
 		t.Fatalf("unexpected launch plan: %+v", plan)
 	}
+	env := map[string]string{"LITHE_TEST_PLUGIN_BACKEND": "1"}
+	if reportLocale {
+		env["LITHE_TEST_PLUGIN_LOCALE"] = "1"
+	}
 	started, err = client.StartPluginBackend(ctx, PluginBackendStart{
-		ProviderID: "test-backend", PluginID: "dev.lithe.fixture.backend", ExecutablePath: filepath.Join(filepath.Dir(executable), plan.Launch.Path),
-		Arguments: plan.Arguments, Environment: map[string]string{"LITHE_TEST_PLUGIN_BACKEND": "1"},
+		ProviderID: "test-backend", PluginID: "dev.lithe.fixture.backend", Locale: locale,
+		ExecutablePath: filepath.Join(filepath.Dir(executable), plan.Launch.Path),
+		Arguments:      plan.Arguments, Environment: env,
 		HostServices: []string{"credentials"},
 		RootURI:      NativeDocumentPath{Path: root, Platform: "auto"}, WorkingDirectory: root,
 		InitializeTimeoutMilliseconds: 5000, RequestTimeoutMilliseconds: 5000, ShutdownTimeoutMilliseconds: 3000,
@@ -509,5 +533,116 @@ func TestRuntimeToolPlanKeepsAnEntryForNativeInstantiation(t *testing.T) {
 	}
 	if plan.Launch.Kind != "tool" || plan.Launch.Entry == "" {
 		t.Fatalf("runtime lost its entry: %+v", plan.Launch)
+	}
+}
+
+func TestPluginBackendLocaleWireAndValidation(t *testing.T) {
+	withLocale, err := json.Marshal(PluginBackendStart{Locale: "zh-Hans"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(withLocale), `"locale":"zh-Hans"`) {
+		t.Fatalf("marshaled start missing locale: %s", withLocale)
+	}
+	withoutLocale, err := json.Marshal(PluginBackendStart{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(withoutLocale), `"locale"`) {
+		t.Fatalf("empty locale emitted wire key: %s", withoutLocale)
+	}
+
+	client, ctx := NewClient(), testContext(t)
+	for _, tc := range []struct {
+		name      string
+		locale    string
+		wantKey   bool
+		wantValue string
+	}{
+		{name: "valid locale", locale: "zh-Hans-CN", wantKey: true, wantValue: "zh-Hans-CN"},
+		{name: "omitted locale", locale: "", wantKey: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			started, _, _ := startFixtureBackendWithLocale(ctx, t, client, tc.locale, true)
+			ready := false
+			for !ready {
+				events, waitErr := client.WaitBackendEvents(ctx, started.SessionID, 1000)
+				if waitErr != nil {
+					t.Fatal(waitErr)
+				}
+				for _, event := range events {
+					ready = ready || event.Type == "stateChanged" && event.State == "ready"
+				}
+			}
+			operation, invokeErr := client.InvokePluginFunction(ctx, started.SessionID, "locale-check", "dev.lithe.fixture.backend", "snapshot.refresh", json.RawMessage(`{}`))
+			if invokeErr != nil {
+				t.Fatal(invokeErr)
+			}
+			var completed BackendEvent
+			for completed.OperationID != operation || completed.Type != "requestCompleted" {
+				events, waitErr := client.WaitBackendEvents(ctx, started.SessionID, 1000)
+				if waitErr != nil {
+					t.Fatal(waitErr)
+				}
+				for _, event := range events {
+					if event.OperationID == operation && event.Type == "requestCompleted" {
+						completed = event
+						break
+					}
+				}
+			}
+			if len(completed.Error) != 0 {
+				t.Fatalf("locale check invoke failed: %s", completed.Error)
+			}
+			var decoded struct {
+				Value struct {
+					HasLocale bool    `json:"hasLocale"`
+					Locale    *string `json:"locale"`
+				} `json:"value"`
+			}
+			if err := json.Unmarshal(completed.Result, &decoded); err != nil {
+				t.Fatalf("decode helper answer (%s): %v", completed.Result, err)
+			}
+			if decoded.Value.HasLocale != tc.wantKey || (tc.wantKey && (decoded.Value.Locale == nil || *decoded.Value.Locale != tc.wantValue)) {
+				t.Fatalf("initialize.locale observed hasLocale=%v locale=%v, want hasLocale=%v locale=%q", decoded.Value.HasLocale, decoded.Value.Locale, tc.wantKey, tc.wantValue)
+			}
+		})
+	}
+
+	rawFixture, err := os.ReadFile(contractfixture.CoreFixture("lsp/initialize-locale-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name  string  `json:"name"`
+			Input *string `json:"input"`
+			Valid *bool   `json:"valid"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(rawFixture, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	missingExe := filepath.Join(t.TempDir(), "never-spawned-binary")
+	for _, tc := range fixture.Cases {
+		if tc.Valid == nil || *tc.Valid || tc.Input == nil || *tc.Input == "" {
+			continue
+		}
+		for _, isLanguageServer := range []bool{false, true} {
+			req := PluginBackendStart{
+				ProviderID: "test-invalid-locale", PluginID: "dev.lithe.fixture.locale",
+				Locale: *tc.Input, ExecutablePath: missingExe,
+				RootURI: NativeDocumentPath{Path: t.TempDir(), Platform: "auto"}, WorkingDirectory: t.TempDir(),
+			}
+			if isLanguageServer {
+				_, err = client.StartPluginLanguageServer(ctx, req)
+			} else {
+				_, err = client.StartPluginBackend(ctx, req)
+			}
+			coreErr := requireCode(t, err, CodeInvalidRequest)
+			if coreErr.Details != "locale" {
+				t.Fatalf("case %q (ls=%v) details = %q, want %q", tc.Name, isLanguageServer, coreErr.Details, "locale")
+			}
+		}
 	}
 }

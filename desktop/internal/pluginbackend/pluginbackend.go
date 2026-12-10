@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -125,6 +126,8 @@ type StartRequest struct {
 	// Role is the Core session role. Empty keeps the historical backend role;
 	// a build provider names "build" and a VCS provider "vcs".
 	Role string
+	// Locale overrides the runner's current UI language tag for this start when non-empty.
+	Locale string
 	// StateDirectory and the other directories are writable locations the host
 	// created before starting.
 	StateDirectory          string
@@ -211,6 +214,8 @@ type Runner struct {
 	logFacts LogFacts
 	// trace is the detailed-diagnostics switch of the sessions this runner started.
 	trace traceSwitch
+	// locale holds the UI's current BCP 47 language tag for newly started sessions.
+	locale atomic.Pointer[string]
 }
 
 // LogFacts receives one catalog fact Core attached to a session's runtime event:
@@ -249,6 +254,28 @@ func (r *Runner) forwardLog(event core.BackendEvent) {
 // provider failure. It must be called before the first Start; zero keeps
 // Core's default.
 func (r *Runner) SetInitializeTimeout(timeout time.Duration) { r.initializeTimeout = timeout }
+
+// SetLocale updates the UI language tag forwarded to subsequent backend, language
+// server, build provider, and VCS starts without restarting running sessions.
+func (r *Runner) SetLocale(locale string) {
+	if r == nil {
+		return
+	}
+	value := locale
+	r.locale.Store(&value)
+}
+
+// Locale returns the UI language tag currently configured on this runner.
+func (r *Runner) Locale() string {
+	if r == nil {
+		return ""
+	}
+	selected := r.locale.Load()
+	if selected == nil {
+		return ""
+	}
+	return *selected
+}
 
 // ToolExecutable is the installation a tool launch resolved to: the program and
 // the environment its selection declares (such as the tool's home and PATH).
@@ -432,10 +459,15 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	if role == "" {
 		role = "backend"
 	}
+	locale := request.Locale
+	if locale == "" {
+		locale = r.Locale()
+	}
 	start := core.PluginBackendStart{
 		ProviderID:             request.ProviderID,
 		PluginID:               request.PluginID,
 		Role:                   role,
+		Locale:                 locale,
 		ExecutablePath:         executable,
 		Arguments:              arguments,
 		Environment:            mergeEnvironment(mergeEnvironment(toolEnvironment, plan.Environment), request.Environment),
