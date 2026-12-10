@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -458,7 +457,7 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 			if len(st.rows) > 0 {
 				height := float32(4)
 				for _, row := range st.rows {
-					height += agentTriggerRowHeight(row) + 2
+					height += a.agentTriggerRowHeight(p, row) + 2
 				}
 				ui.List(c.Part("candidates"), &st.list, len(st.rows), func(row ui.ListRow) {
 					a.agentComposerCandidate(row.C, p, conversation, row.Element, row.Index, st.rows[row.Index])
@@ -488,48 +487,20 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 
 func (a *App) agentComposerCandidate(c ui.C, p *project, conversation *agentConversation, row ui.Box, index int, value agentComposerRow) {
 	st, tones := &conversation.composer, a.agentTokens()
-	lang := a.language()
-	name, description, source, chip := "", "", "", "/"
+	name, sub := a.agentTriggerRowText(p, value)
+	kind, source := "file", ""
 	var spans [][2]int
-	if value.item != nil {
-		item := value.item
-		name, description, source, spans = item.Name, item.Description, item.Source, item.MatchSpans
-		if item.Kind != "command" {
-			chip = "$"
-		}
-		if item.Kind == "skill" || item.Kind == "mcp" {
-			kind := i18n.Shared(lang, "desktop.agents.dock2.kindSkill")
-			if item.Kind == "mcp" {
-				kind = i18n.Shared(lang, "desktop.agents.dock2.kindMCP")
-			}
-			if description == "" {
-				description = kind
-			} else {
-				description = i18n.SharedFormat(lang, "desktop.agents.dock2.resourceSub", map[string]string{"kind": kind, "description": description})
-			}
-		}
-	} else {
-		name = filepath.Base(value.path)
-		dir := agentDockCandidateDirectory(filepath.ToSlash(filepath.Dir(agentShownPath(p, value.path))))
-		description = dir
-		if value.openFile {
-			description = i18n.SharedFormat(lang, "desktop.agents.dock2.fileSubState", map[string]string{
-				"dir": description, "state": i18n.Shared(lang, "desktop.agents.dock2.fileOpen"),
-			})
-		}
+	if item := value.item; item != nil {
+		kind, source, spans = item.Kind, item.Source, item.MatchSpans
 	}
-	row = row.Height(agentTriggerRowHeight(value)).PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).Hover(ui.Look{}.Background(tones.surfaceHover))
+	row = row.Height(a.agentTriggerRowHeight(p, value)).PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).Hover(ui.Look{}.Background(tones.surfaceHover))
 	nameColor := tones.textPrimary
 	if st.active == index {
 		row = row.Background(tones.surfaceHover)
 	}
 	row.HitWith(row.N().ID, name, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true})
 	row.Children(func() {
-		kind := "file"
-		if value.item != nil {
-			kind = value.item.Kind
-		}
-		a.agentDockCandidateBadge(c.Part("badge"), kind, name, chip)
+		a.agentDockCandidateBadge(c.Part("badge"), kind, name)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			if len(spans) == 0 {
 				ui.Text(c, name).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().FillWidth()
@@ -548,8 +519,8 @@ func (a *App) agentComposerCandidate(c ui.C, p *project, conversation *agentConv
 					}
 				})
 			}
-			if description != "" {
-				ui.Text(c, description).FontSize(11).LineHeight(15).Color(tones.textMuted).Ellipsis().FillWidth()
+			if sub != "" {
+				ui.Text(c, sub).FontSize(11).LineHeight(15).Color(tones.textMuted).Ellipsis().FillWidth()
 			}
 		})
 		if source != "" {

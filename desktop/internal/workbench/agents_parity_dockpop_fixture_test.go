@@ -24,9 +24,9 @@ func dockPopFixture(pp *protoParity, scene string) *agentConversation {
 
 func dockPopOpenFiles(pp *protoParity) {
 	for _, relative := range []string{
-		"src/test/java/order/OrderCheckoutServiceTest.java",
 		"order-service/src/main/java/order/OrderCheckoutService.java",
 		"order-service/src/main/java/idempotency/IdempotencyGuard.java",
+		"src/test/java/order/OrderCheckoutServiceTest.java",
 	} {
 		path := filepath.Join(pp.project, filepath.FromSlash(relative))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

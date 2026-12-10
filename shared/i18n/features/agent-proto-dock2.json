@@ -7,6 +7,7 @@
     {"id": "desktop.agents.dock2.triggerKeys", "description": "Keyboard hint in a composer completion popup.", "platforms": ["desktop"]},
     {"id": "desktop.agents.dock2.fileOpen", "description": "State shown for a file already open in the editor.", "platforms": ["desktop"]},
     {"id": "desktop.agents.dock2.fileSubState", "description": "Directory and state shown under an open file candidate.", "platforms": ["desktop"], "parameters": {"dir": "string", "state": "string"}},
+    {"id": "desktop.agents.dock2.commandSub", "description": "Argument hint and description shown under a composer command.", "platforms": ["desktop"], "parameters": {"hint": "string", "description": "string"}},
     {"id": "desktop.agents.dock2.resourceSub", "description": "Resource kind and description shown under a candidate.", "platforms": ["desktop"], "parameters": {"kind": "string", "description": "string"}},
     {"id": "desktop.agents.dock2.kindSkill", "description": "Kind label for a skill composer candidate.", "platforms": ["desktop"]},
     {"id": "desktop.agents.dock2.kindMCP", "description": "Kind label for an MCP composer candidate.", "platforms": ["desktop"]}
@@ -19,6 +20,7 @@
       "desktop.agents.dock2.triggerKeys": "↑↓ · ↩/Tab · Esc",
       "desktop.agents.dock2.fileOpen": "Open",
       "desktop.agents.dock2.fileSubState": "{dir} · {state}",
+      "desktop.agents.dock2.commandSub": "{hint} · {description}",
       "desktop.agents.dock2.resourceSub": "{kind} · {description}",
       "desktop.agents.dock2.kindSkill": "Skill",
       "desktop.agents.dock2.kindMCP": "MCP"
@@ -30,6 +32,7 @@
       "desktop.agents.dock2.triggerKeys": "↑↓ · ↩/Tab · Esc",
       "desktop.agents.dock2.fileOpen": "已打开",
       "desktop.agents.dock2.fileSubState": "{dir} · {state}",
+      "desktop.agents.dock2.commandSub": "{hint} · {description}",
       "desktop.agents.dock2.resourceSub": "{kind} · {description}",
       "desktop.agents.dock2.kindSkill": "Skill",
       "desktop.agents.dock2.kindMCP": "MCP"

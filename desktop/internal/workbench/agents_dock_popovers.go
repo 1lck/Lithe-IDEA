@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -32,32 +33,88 @@ func (a *App) agentDockPopupHeading(c ui.C, title, hint string) {
 	ui.Divider(c).Background(t.borderSubtle)
 }
 
-func agentTriggerRowHeight(row agentComposerRow) float32 {
-	if row.path != "" || (row.item != nil && (row.item.Description != "" || row.item.ArgumentHint != "")) {
+func (a *App) agentTriggerRowText(p *project, row agentComposerRow) (name, sub string) {
+	lang := a.language()
+	if item := row.item; item != nil {
+		name, sub = item.Name, item.Description
+		switch item.Kind {
+		case "command":
+			if item.ArgumentHint != "" {
+				if sub == "" {
+					sub = item.ArgumentHint
+				} else {
+					sub = i18n.SharedFormat(lang, "desktop.agents.dock2.commandSub", map[string]string{
+						"hint": item.ArgumentHint, "description": sub,
+					})
+				}
+			}
+		case "skill", "mcp":
+			kind := i18n.Shared(lang, "desktop.agents.dock2.kindSkill")
+			if item.Kind == "mcp" {
+				kind = i18n.Shared(lang, "desktop.agents.dock2.kindMCP")
+			}
+			if sub == "" {
+				sub = kind
+			} else {
+				sub = i18n.SharedFormat(lang, "desktop.agents.dock2.resourceSub", map[string]string{
+					"kind": kind, "description": sub,
+				})
+			}
+		}
+		return name, sub
+	}
+	name = filepath.Base(row.path)
+	sub = agentDockCandidateDirectory(filepath.Dir(agentShownPath(p, row.path)))
+	if row.openFile {
+		sub = i18n.SharedFormat(lang, "desktop.agents.dock2.fileSubState", map[string]string{
+			"dir": sub, "state": i18n.Shared(lang, "desktop.agents.dock2.fileOpen"),
+		})
+	}
+	return name, sub
+}
+
+func (a *App) agentTriggerRowHeight(p *project, row agentComposerRow) float32 {
+	if _, sub := a.agentTriggerRowText(p, row); sub != "" {
 		return 43.5
 	}
 	return 29
 }
 
+// The trigger badge palette follows prototype.html 478–485.
+func agentBadgeYellow(dark bool) (fill, ink gfx.Color) {
+	if dark {
+		return gfx.RGBA(179, 174, 96, 0.20), gfx.RGB24(0xD4CB6A)
+	}
+	return gfx.RGBA(158, 136, 13, 0.14), gfx.RGB24(0x8A7406)
+}
+
+func agentBadgePink() (fill, ink gfx.Color) {
+	return gfx.RGBA(199, 125, 187, 0.20), gfx.RGB24(0xC77DBB)
+}
+
+func agentBadgeBlue(dark bool) (fill, ink gfx.Color) {
+	if dark {
+		return gfx.RGBA(86, 168, 245, 0.18), gfx.RGB24(0x56A8F5)
+	}
+	return gfx.RGBA(53, 116, 240, 0.12), gfx.RGB24(0x245CD1)
+}
+
 // agentDockCandidateBadge draws the 15 pt file badge for a completion row.
-func (a *App) agentDockCandidateBadge(c ui.C, kind, name, chip string) {
+func (a *App) agentDockCandidateBadge(c ui.C, kind, name string) {
 	t := a.agentTokens()
-	fill, ink := t.accentSoft, t.accentText
+	chip, fill, ink := "", t.accentSoft, t.accentText
 	switch kind {
 	case "file":
 		chip, fill, ink, _ = a.agentFileBadge(name)
-		if strings.EqualFold(filepath.Ext(name), ".java") {
-			chip, fill, ink = "C", t.accentSoft, t.accentText
-			if strings.HasSuffix(strings.ToLower(name), "test.java") {
-				chip, fill, ink = "T", t.successSoft, t.successText
-			}
-		}
 	case "command":
-		fill, ink = t.warningSoft, t.warningText
+		chip = "/"
+		fill, ink = agentBadgeYellow(a.colors.Dark)
 	case "skill":
-		fill, ink = t.purpleSoft, t.purpleText
+		chip = "$"
+		fill, ink = agentBadgePink()
 	case "mcp":
 		chip = "M"
+		fill, ink = agentBadgeBlue(a.colors.Dark)
 	}
 	ui.Row(c).Size(15, 15).Radius(3).Background(fill).Shrink(0).Items(ui.Center).Justify(ui.Center).Children(func() {
 		if chip == "" {
