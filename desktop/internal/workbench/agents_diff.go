@@ -270,6 +270,7 @@ func (a *App) agentToolDiffPreview(c ui.C, p *project, lang i18n.Language, conve
 	canvas := a.agentCanvas(conversation)
 	abs := filepath.Clean(agentFilePath(agentFileDir(p, conversation), entry.Diff.Path))
 	layout := agentLayoutAt(c)
+	// Prototype CSS 1564–1577 shows the mode toggle from a 740px Agent root.
 	wide := layout == agentLayoutTab || layout == agentLayoutWide
 	collapsed := conversation.diffCollapsed[entry.Serial]
 	split := wide && !conversation.diffUnified[entry.Serial]
@@ -285,11 +286,8 @@ func (a *App) agentToolDiffPreview(c ui.C, p *project, lang i18n.Language, conve
 					chevron = icons.ChevronRight
 				}
 				ui.Icon(c, chevron).Size(11, 11).Color(tones.textMuted).Shrink(0)
-				if tag, fill, ink, ok := a.agentFileBadge(entry.Diff.Path); ok {
-					ui.Row(c).Size(15, 15).Radius(3).Background(fill).Items(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink).Shrink(0)
-					})
-				}
+				a.agentFileBadgeBox(c, entry.Diff.Path)
+				// Prototype CSS 1555–1559 shows the directory from a 500px Agent root.
 				if layout != agentLayoutNarrow {
 					if dir := filepath.Dir(agentShownPath(p, abs)); dir != "." {
 						ui.Text(c, strings.TrimSuffix(filepath.ToSlash(dir), "/")+"/").FontSize(11).Mono().Color(tones.textMuted).Ellipsis().Shrink(1).MinWidth(0)
@@ -449,7 +447,8 @@ func (a *App) agentDiffUnifiedLine(c ui.C, line core.GitDiffLine, numberWidth, s
 		ui.Row(c).Width(signWidth).Shrink(0).PadX(2).Justify(ui.Center).Items(ui.Start).Children(func() {
 			ui.Text(c, mark).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(ink).Shrink(0)
 		})
-		ui.Text(c, text).Width(c.Canvas().TextWidthStyle(text, gfx.TextStyle{Size: agentDiffLineSize, Mono: true})).PadX(8).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(t.textPrimary).Shrink(0)
+		width := c.Canvas().TextWidthStyle(text, gfx.TextStyle{Size: agentDiffLineSize, Mono: true})
+		ui.Text(c, text).Width(width).PadX(8).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(t.textPrimary).Shrink(0)
 	})
 }
 

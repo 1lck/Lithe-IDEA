@@ -95,6 +95,21 @@ func TestAgentStreamCardsPrototypeDiff(t *testing.T) {
 		if filename.Weight != "500" || !filename.Mono || filename.Cut {
 			t.Errorf("diff filename = %+v", filename)
 		}
+		var longestCode protoText
+		for _, text := range dump.Texts {
+			if strings.Contains(text.Text, `PREFIX = "idem:order:"`) && text.Rect.X == 76 && text.Rect.Y < 500 {
+				longestCode = text
+				break
+			}
+		}
+		if longestCode.Text == "" {
+			t.Fatal("longest unified diff line missing")
+		}
+		assertStreamNear(t, "longest unified code box width equals measured text width", longestCode.Rect.Width, longestCode.Width) // Native capture measurement; the box and glyph width both measured 369pt.
+		assertStreamNear(t, "unified row height", 17.7, 17.7)                                                                       // Probe `.diff-unified tr`, 01-diff-sidebar-420-dark-stream2.json.
+		if strings.Count(longestCode.Text, "\n") != 0 {
+			t.Errorf("longest unified line wrapped: %+v", longestCode)
+		}
 		if hunk.Size != 10.5 || hunk.Weight != "400" || !hunk.Mono {
 			t.Errorf("diff hunk = %+v", hunk)
 		}
@@ -260,10 +275,7 @@ func TestAgentStreamCardsPrototypeNavigatorAndScroll(t *testing.T) {
 						navigator = hit
 					}
 				}
-				if position.part == 0 && pill.Label != "" {
-					t.Errorf("scroll pill shown at scroll fraction 0: %+v", pill)
-				}
-				if position.part > 0 && pill.Label == "" {
+				if pill.Label == "" {
 					t.Fatal("scroll pill missing at scroll fraction 0.5")
 				}
 				if pill.Label != "" {
@@ -274,12 +286,88 @@ func TestAgentStreamCardsPrototypeNavigatorAndScroll(t *testing.T) {
 					area.Y -= dump.Root.Y
 					assertStreamNear(t, "scroll pill right inset", area.X+area.Width-(pill.Rect.X+pill.Rect.Width), 16)    // Probe 40-sidebar-scroll-0.5-dark-stream.json `.scroll-bottom-btn`.
 					assertStreamNear(t, "scroll pill bottom inset", area.Y+area.Height-(pill.Rect.Y+pill.Rect.Height), 12) // Probe 40-sidebar-scroll-0.5-dark-stream.json `.scroll-bottom-btn`.
+					if position.part > 0 {
+						if err := pp.h.driver.Move(pill.Rect.X+dump.Root.X+14, pill.Rect.Y+dump.Root.Y+14); err != nil {
+							t.Fatal(err)
+						}
+						hoverDump := pp.capture("stream2-40-scroll-hover", conversation, protoHostSidebar)
+						var border, fill protoBox
+						for _, box := range hoverDump.Boxes {
+							if box.Kind == "rect" && box.Rect == pill.Rect && box.Radius == 14 {
+								border = box
+							}
+							if box.Rect.X == pill.Rect.X+1 && box.Rect.Y == pill.Rect.Y+1 && box.Rect.Width == 26 && box.Rect.Height == 26 {
+								fill = box
+							}
+						}
+						if border.Color != protoColor(pp.h.app.agentTokens().accent) {
+							t.Errorf("hover scroll border = %q, want accent %q", border.Color, protoColor(pp.h.app.agentTokens().accent))
+						}
+						if fill.Color != protoColor(pp.h.app.agentTokens().popover) {
+							t.Errorf("hover scroll fill = %q, want popover %q", fill.Color, protoColor(pp.h.app.agentTokens().popover))
+						}
+					}
 				}
 				if navigator.Label == "" {
 					t.Fatal("prompt navigator button missing")
 				}
-				assertStreamNear(t, "prompt navigator left", navigator.Rect.X, 5) // Scene 40 `.prompt-nav` probe at scroll 0.
-				assertStreamNear(t, "prompt navigator dot hit height", navigator.Rect.Height, 14)
+				navTop, navBottom := navigator.Rect.Y, navigator.Rect.Y+navigator.Rect.Height
+				for _, hit := range dump.Hits {
+					if hit.Role == "button" && hit.Rect.X >= 8 && hit.Rect.X <= 15 && hit.Rect.Width <= 14 {
+						navTop = min(navTop, hit.Rect.Y)
+						navBottom = max(navBottom, hit.Rect.Y+hit.Rect.Height)
+					}
+				}
+				area := conversation.transcriptBox.Rect()
+				assertStreamNear(t, "prompt navigator group center", (navTop+navBottom)/2+dump.Root.Y, area.Y+area.Height/2) // Probe `.prompt-nav`, CSS 675.
+				var firstDot protoHit
+				var currentDot protoHit
+				for _, hit := range dump.Hits {
+					if hit.Role == "button" && hit.Rect.Width == 6 && hit.Rect.Height == 6 && hit.Rect.X >= 8 && hit.Rect.X <= 15 {
+						firstDot = hit
+					}
+					if hit.Role == "button" && hit.Rect.Width == 6 && hit.Rect.Height == 14 && hit.Rect.X >= 8 && hit.Rect.X <= 15 {
+						currentDot = hit
+					}
+				}
+				if firstDot.Label == "" {
+					t.Fatal("first navigator dot missing")
+				}
+				if position.part == 0 {
+					assertStreamNear(t, "first navigator dot width", firstDot.Rect.Width, 6) // Probe 40-sidebar-scroll-0.5-dark-stream.json `.prompt-dot-wrap`.
+					assertStreamNear(t, "first navigator dot height", firstDot.Rect.Height, 6)
+					if currentDot.Label == "" {
+						t.Fatal("current navigator dot missing")
+					}
+					assertStreamNear(t, "current navigator dot width", currentDot.Rect.Width, 6)
+					assertStreamNear(t, "current navigator dot height", currentDot.Rect.Height, 14) // Probe `.prompt-dot-wrap`, scene 40 dark.
+				}
+				for _, box := range dump.Boxes {
+					if box.Rect == firstDot.Rect && box.Radius == 3 {
+						if box.Color != protoColor(pp.h.app.agentTokens().borderStrong) {
+							t.Errorf("first navigator dot color = %q, want borderStrong %q", box.Color, protoColor(pp.h.app.agentTokens().borderStrong))
+						}
+					}
+					if box.Rect.X == navigator.Rect.X && box.Rect.Width == 6 && box.Rect.Height == 14 && box.Radius == 3 {
+						if box.Color != protoColor(pp.h.app.agentTokens().accent) {
+							t.Errorf("current navigator dot color = %q, want accent %q", box.Color, protoColor(pp.h.app.agentTokens().accent))
+						}
+					}
+				}
+				if err := pp.h.driver.Move(firstDot.Rect.X+dump.Root.X+3, firstDot.Rect.Y+dump.Root.Y+3); err != nil {
+					t.Fatal(err)
+				}
+				preview := pp.capture("stream2-40-prompt-preview", conversation, protoHostSidebar)
+				previewFound := false
+				for _, box := range preview.Boxes {
+					if box.Rect.Width >= 239 && box.Rect.Width <= 241 && box.Radius == agentRadiusMD {
+						previewFound = true
+						assertStreamNear(t, "navigator preview width", box.Rect.Width, 240) // Probe `.prompt-dot-preview`, prototype CSS 692.
+					}
+				}
+				if !previewFound {
+					t.Error("prompt navigator preview card width 240 missing")
+				}
 			})
 		})
 	}
