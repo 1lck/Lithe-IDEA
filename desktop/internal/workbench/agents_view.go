@@ -121,8 +121,8 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 				count = strconv.Itoa(n)
 			}
 			if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.AgentInspector,
-				agentHeaderLook{on: conversation.drawer == agentDrawerInspector, wide: showLabels, count: count}); hit {
-				c.After(func() { conversation.drawer = agentToggleDrawer(conversation.drawer, agentDrawerInspector) })
+				agentHeaderLook{on: v.inspectorOpen, wide: showLabels, count: count}); hit {
+				c.After(func() { v.inspectorOpen = !v.inspectorOpen })
 			}
 			if _, hit := a.agentHeaderButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor"), icons.AgentOpenTab,
 				agentHeaderLook{wide: showLabels, iconSize: 13, text: i18n.Shared(lang, "desktop.agents.header.openTab")}); hit {
@@ -330,9 +330,6 @@ func (a *App) agentsChat(c ui.C, p *project) {
 	}
 	ui.Column(c).Fill().Children(func() {
 		a.agentChatBody(c, p, conversation, false)
-		if conversation.drawer == agentDrawerInspector {
-			a.agentTabDrawer(c.Part("inspector-drawer"), p, conversation)
-		}
 	})
 }
 

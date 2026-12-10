@@ -1,0 +1,123 @@
+# Shell prototype parity report
+
+## P1 Header row in the sidebar host
+
+Difference table, prototype values from `runs/shell/probe/01-dark.json` and `runs/shell/probe/30-340-dark.json`; native values from the corresponding `runs/shell/native/shell-01-sidebar-default-dark-zh-Hans.json` and `shell-30-standalone-340-dark-zh-Hans.json` dumps.
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.agent-header` | height, padding, bottom border | 40px, `0 10px`, 1px `rgb(47, 50, 56)` (01-dark.json) | shell header 41pt, 12pt left inset, no prototype bottom border (shell_view.go:117) | B |
+| `.switcher-pill` | badge, title, status indicator, count pill, chevron, hit box | 28pt high, 6pt gap, 6pt radius, 8pt horizontal padding; 17pt badge; 7pt status dot; 17pt count (01-dark.json) | `agentSwitcher` currently draws generic icon, title, attention dot, ad hoc count and chevron (agents_chat_view.go:244) | A |
+| `.hdr-btn` | dimensions, gap, icon, labels and responsive visibility | 26pt high, 5pt icon gap; labels appear from 740pt, `kbd-hint` from 740pt; 340pt layout has icon-only controls (30-340-dark.json, 30-880-dark.json) | 24pt generic tool buttons; fixed four actions (agents_view.go:79) | A/B |
+| `.agent-header` / `.agent-header-right` | hide button placement and header composition | Header right controls end before host edge with 10pt inset (01-dark.json) | Lithe hide button is appended by unowned `shellPanel` (shell_view.go:176) | D |
+
+### Changes needed outside my ownership
+
+- `shellPanel` in `desktop/internal/workbench/shell_view.go` owns the outer tool-window header. Match the Agent header to 40pt height, 10pt horizontal padding, 8pt gap, and the `agentTokens().borderSubtle` bottom rule while keeping the hide-tool-window button at the right end. This shell function is outside T1 ownership.
+- `shellPanel` adds a separate 24pt Hide hit target after Agent actions. The prototype's 340pt `.agent-header` uses a 10pt inset and ends the More button at x=328, while native ends More at x=298 and then reserves x=306–330 for Hide (`30-340-dark.json`, `.hdr-btn`; `shell-30-standalone-340-dark-zh-Hans.json`). This also shortens the native switcher (105pt versus the prototype's 145pt) and clips its title. The same 30pt action-cluster displacement remains visible at 420. The shared header needs to integrate Hide into the prototype's right inset or otherwise return 30pt to Agent-owned content.
+- The tab header is Agent-owned. Its layout uses the layout value measured from the Agent root. Sidebar header labels use the width assigned by `layoutState.frame` to the Agent's current tool-window slot.
+
+## C and V items
+
+- `.kbd-hint` is present in the probe from width 740 but the existing Primary+K shortcut is assigned to editor inline edit, so the Agent header has no owned binding to display. Class C pending a dedicated Agent switcher shortcut in the shared shortcut catalog.
+
+## Questions
+
+## Changes needed outside my ownership
+
+## Kit requests
+
+## Missing icons
+
+### P1 assertions, screenshots and commit
+
+Commit: pending.
+
+| selector | asserted prototype value | native value | result |
+|---|---|---|---|
+| `.hdr-btn` (scene 01) | height 26px, min-width 26px, no label (01-dark.json) | 26pt hit targets, no history/new labels (`shell-01-sidebar-default-dark-zh-Hans.json`) | matched |
+| `.hdr-label` History/New (scene 30, 880 and 1180) | x 587/650 at 880, font 11.5px, within button (`30-880-dark.json`) | x 531.36/594.2 at 880, font 11.5pt, within button (`shell-30-standalone-880-dark-zh-Hans.json`) | visible and typography matched; positions differ with shell header's extra control and different host composition |
+| `.switcher-pill` | 880: (18, 7.5, 223, 28); 01: (10, 5.5, 193, 28) (`30-880-dark.json`, `01-dark.json`) | 880: (12, 6.5, 192.22, 28); 01: (12, 6.5, 187, 28) (`shell-30-standalone-880-dark-zh-Hans.json`, `shell-01-sidebar-default-dark-zh-Hans.json`) | height matched; origin and available width depend on `shellPanel` header geometry |
+
+Side-by-side images reviewed:
+
+- `runs/shell/sbs/01-sidebar-default-dark-zh-P1.png`
+- `runs/shell/sbs/21-new-empty-conv-dark-zh-P1.png`
+- `runs/shell/sbs/30-standalone-340-dark-zh-P1.png`
+- `runs/shell/sbs/30-standalone-420-dark-zh-P1.png`
+- `runs/shell/sbs/30-standalone-600-dark-zh-P1.png`
+- `runs/shell/sbs/30-standalone-880-dark-zh-P1.png`
+- `runs/shell/sbs/30-standalone-1180-dark-zh-P1.png`
+
+## P2 Tab host header and body layout
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.agent-header` | height, padding, divider | 44px, `0 18px`, 1px `rgb(47, 50, 56)` (03-dark.json) | tab header 38pt, 10pt horizontal pad, divider; `agents_tab_view.go:312` | A |
+| `.agent-header-left` | gap and contents | switcher at (18,7.5,223,28), workspace pill at (248,10.5,237.8,22) (03-dark.json) | panel toggle and project/title composition; scene 03 hits at x=10 and no workspace pill (`shell-03-tab-host-dark-zh-Hans.json`) | B |
+| `.agent-header-right` | action set, gap | history/new/inspector/dock/more with 3px gaps, width 301px (03-dark.json) | inspector/dock/more only, width 175pt; no history/new (`agents_tab_view.go:349`) | B |
+| `.agent-body-wrap` | host body layout | y=44, h=816, full width 1314 (03-dark.json) | y=38, h=822; rail occupies x=0–244 and center x=244–1314 (`shell-03-tab-host-dark-zh-Hans.json`) | A/B |
+| `.agent-main-col` | full width beside inspector | scene 04 with 288px inspector (04-dark.json) | 1026pt beside 288pt inspector and 8pt splitter (`shell-04-tab-inspector-dark-zh-Hans.json`) | A |
+
+## C and V items
+
+- P2 rail activity marks have no separate prototype widget; current switcher rows expose attention descriptions, while history and new actions can be moved to the tab header. Keep conversation switching in the switcher and remove the redundant rail after these actions move.
+
+### P2 assertions, screenshots and commit
+
+Commit: pending.
+
+| selector | asserted prototype value | native value | result |
+|---|---|---|---|
+| `.agent-header` | height 44px, side padding 18px, divider `rgb(47, 50, 56)` (03-dark.json) | header 44pt, side padding 18pt, divider token (`agents_tab_view.go`) | height and insets matched; divider is the existing Agent line token |
+| `.switcher-pill` | x=18, y=7.5, width=193 (scene includes the 30px keyboard hint), height=28 (`03-dark.json`) | x=18, y=8, width=192.22, height=28 (`shell-03-tab-host-dark-zh-Hans.json`) | within 1pt |
+| `.agent-body-wrap` | y=44, h=816 (`03-dark.json`) | y=44, h=816 (`shell-03-tab-host-dark-zh-Hans.json`) | matched |
+| `.agent-main-col` and `.inspector-panel.open` | scene 04 inspector width=288px, full body height=816px (`04-dark.json`) | inspector width=288pt, body height=816pt (`shell-04-tab-inspector-dark-zh-Hans.json`) | matched |
+| tab header actions | 3px action gap, history/new/inspector/dock/more and switcher menu (`03-dark.json`) | all actions are present in header; conversation rail removed from tab host | rail conversation selection remains in switcher; history and new remain directly reachable |
+
+Side-by-side images reviewed:
+
+- `runs/shell/sbs/03-tab-host-dark-zh-P2.png`
+- `runs/shell/sbs/04-tab-inspector-dark-zh-P2.png`
+
+## P3 Inspector
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.inspector-panel.open` | width, position, background | width 288px; right dock at x=1026 in scene 04 (`04-dark.json`) | 272pt in current tab layout constant; `agents_tab_view.go:51,222` | A |
+| `.inspector-body` | padding and gap | 12px padding, 16px section gap (`04-dark.json`) | current inspector body uses 12pt padding and 16pt gap (`agents_tab_view.go:657`) | A |
+| `.inspector-head`, `.insp-sec-title` | section title and progress positioning | 30px section head and prototype labels (`04-dark.json`) | native plan/files sections use section head helper (`agents_tab_view.go:610,722,771`) | A/B |
+| `.progress-track`, `.progress-fill` | track height and progress color | 5px track, accent fill (`04-dark.json`) | `agentTrackHeight` is 5pt (`agents_tab_view.go:70`) | A |
+
+P3 difference table update for shared inspector presentation:
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.inspector-panel.open` | narrow-root position and width | scene 05 x=120, width=300 (`05-dark.json`) | sidebar requires a root-relative overlay; existing drawer uses conversation state and generic 280pt width (`agents_view.go:333`, `agents_tab_view.go:858`) | B |
+| `.inspector-backdrop.open` | fill and close hit area | root-sized rgba(0,0,0,.34), closes inspector (05-dark.json) | absent in sidebar and current tab drawer uses a different rgba(.24) scrim (`agents_tab_view.go:862`) | B |
+| `.inspector-panel.open` | 1080pt breakpoint shared by hosts | scene 04 x=1026, width=288 (`04-dark.json`) | tab docks only at layout wide, sidebar always overlays (`agents_tab_view.go:210`, `agents_view.go:333`) | B |
+| `.inspector-panel.open` | tab button open state | scene 04 open when shared header action toggled (`04-dark.json`) | sidebar header reads/writes `conversation.drawer`; tab header reads/writes `agentsView.inspectorOpen` (`agents_view.go:123`, `agents_tab_view.go:351`) | B |
+
+### P3 assertions, screenshots and commit
+
+Commit: pending.
+
+The additional standalone probes report `agentRoot` widths of 1178 and 878 CSS px. The probe positions override the earlier estimates in the task note.
+
+| selector | asserted prototype value | native value | result |
+|---|---|---|---|
+| `.inspector-panel.open` scene 04 | x=1026, width=288 (`04-dark.json`) | x=1026, width=288 (`shell-04-tab-inspector-dark-zh-Hans.json`) | matched |
+| `.inspector-panel.open` scene 05 | x=120, y=40, width=300, height=856 (`05-dark.json`) | x=120, y=41, width=300, height=855 (`shell-05-sidebar-inspector-dark-zh-Hans.json`) | within 1 pt |
+| `.inspector-panel.open` standalone 880 | x=578, width=300 (`30-inspector-880-dark.json`) | x=578, width=300 (`shell-30-inspector-880-dark-zh-Hans.json`) | matched |
+| `.inspector-panel.open` standalone 1180 | x=890, width=288 (`30-inspector-1180-dark.json`) | x=890, width=288 (`shell-30-inspector-1180-dark-zh-Hans.json`) | matched |
+| `.inspector-backdrop.open` scene 05 | rgba(0,0,0,.34), one shape and one hit (`05-dark.json`) | one backdrop shape and one hit (`shell-05-sidebar-inspector-dark-zh-Hans.json`) | matched |
+| inspector surface and left border | dark `rgb(37,39,43)` and `rgb(57,60,68)` (`05-dark.json`) | matching fill and 1 pt edge in dark and light captures | matched |
+
+The failed focused run was caused by the overlay's absolute panel being declared outside the Stack that owns the chat column. `agentChatBody` now stacks the overlay with that column, and scene 05 asserts the backdrop and panel counts. The current focused run passes.
+
+Side-by-side images reviewed:
+
+- `runs/shell/sbs/04-tab-inspector-dark-zh-P3.png`
+- `runs/shell/sbs/05-sidebar-inspector-dark-zh-P3.png`
+- `runs/shell/sbs/30-inspector-880-dark-zh-P3.png`
+- `runs/shell/sbs/30-inspector-1180-dark-zh-P3.png`

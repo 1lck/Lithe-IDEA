@@ -50,7 +50,7 @@ const (
 	agentRailWidth         = 236
 	agentRailMinWidth      = 180
 	agentRailMaxWidth      = 380
-	agentInspectorWidth    = 272
+	agentInspectorWidth    = 288
 	agentInspectorMinWidth = 220
 	agentInspectorMaxWidth = 420
 	agentCenterMinWidth    = 360
@@ -100,7 +100,18 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 			a.agentTabLayout(c, p, conversation, layout)
 			return
 		}
-		a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+		if layout == agentLayoutWide && a.agentsView.inspectorOpen {
+			a.agentShellDockedInspector(c.Part("wide"), p, conversation, func() {
+				a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+			})
+			return
+		}
+		ui.Stack(c.Part("stack")).Fill().Children(func() {
+			a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+			if a.agentsView.inspectorOpen {
+				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
+			}
+		})
 	})
 }
 
@@ -194,7 +205,6 @@ func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 // drawer over the conversation, which a wide tab closes.
 func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
-	tones := a.agentTones()
 	wide := layout == agentLayoutWide
 	if wide && conversation.drawer != agentDrawerNone {
 		c.After(func() { conversation.drawer = agentDrawerNone })
@@ -207,10 +217,10 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 	inspW := v.inspectorWidth
 	ui.Column(c).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
-		ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			docked := wide && v.inspectorOpen
 			v.tabInspectorShown = docked
-			ui.Row(c.Part("body")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Draw(v.tabBodyDraw).Children(func() {
+			ui.Row(c.Part("body")).Fill().Draw(v.tabBodyDraw).Children(func() {
 				if docked && v.tabBodyWidth > 0 && !v.inspectorSplit.Dragging() {
 					maxW := min(agentInspectorMaxWidth, max(v.tabBodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
 					inspW = min(max(inspW, agentInspectorMinWidth), maxW)
@@ -218,28 +228,25 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 					v.tabInspectorDerived = max(v.tabBodyWidth-shellSplitter-inspW, agentCenterMinWidth)
 					v.inspectorSplit.Pos = v.tabInspectorDerived
 				}
-				// The conversation keeps the layout of the root, as the prototype's container
-				// queries measure only the root; the overview measures the center's own room.
-				ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-					a.agentChatColumn(c, p, conversation, layout, docked)
-					if wide && !v.inspectorOpen && c.AtLeast(ui.Width(agentOverviewMinCenter)) {
-						a.agentOverviewCard(c.Part("overview"), conversation)
-					}
-				})
 				if docked {
-					ui.Splitter(c.Part("inspector-split"), &v.inspectorSplit).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
-					ui.Column(c.Part("inspector")).Width(inspW).FillHeight().Shrink(0).Background(tones.surface1).
-						DrawOver(func(dc *ui.DrawContext) {
-							dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, tones.line)
-						}).Children(func() {
-						a.agentInspectorBody(c, p, conversation)
+					a.agentShellDockedInspector(c.Part("docked"), p, conversation, func() {
+						ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+							a.agentChatColumn(c, p, conversation, layout, docked)
+						})
+					})
+				} else {
+					ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+						a.agentChatColumn(c, p, conversation, layout, docked)
+						if wide && !v.inspectorOpen && c.AtLeast(ui.Width(agentOverviewMinCenter)) {
+							a.agentOverviewCard(c.Part("overview"), conversation)
+						}
 					})
 				}
 			})
-			v.tabHasBody = true
-			if !wide && conversation.drawer != agentDrawerNone {
-				a.agentTabDrawer(c.Part("drawer"), p, conversation)
+			if !wide && v.inspectorOpen {
+				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
 			}
+			v.tabHasBody = true
 		})
 	})
 }
@@ -348,9 +355,8 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 				if n := len(conversation.transcript.Files.Session); n > 0 {
 					count = strconv.Itoa(n)
 				}
-				inspectorShown := layout == agentLayoutWide && v.inspectorOpen
 				if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.AgentInspector,
-					agentHeaderLook{count: count, on: inspectorShown, wide: showLabels}); hit {
+					agentHeaderLook{count: count, on: v.inspectorOpen, wide: showLabels}); hit {
 					c.After(func() { v.inspectorOpen = !v.inspectorOpen })
 				}
 				dock := agentHeaderLook{accent: true, wide: showLabels, iconSize: 13, text: i18n.Shared(lang, "desktop.agents.header.dock")}
@@ -368,6 +374,61 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 			})
 		})
 		ui.Divider(c).Background(tones.line)
+	})
+}
+
+// agentShellInspectorOverlay presents the shared inspector state over the conversation below
+// the root's wide-layout breakpoint, with a backdrop that closes it.
+func (a *App) agentShellInspectorOverlay(c ui.C, p *project, conversation *agentConversation) {
+	lang := a.language()
+	closeLabel := i18n.Shared(lang, "desktop.agents.inspector.hide")
+	scrim := ui.ButtonBase(c.Part("backdrop"), closeLabel).Absolute().Inset(0).Background(gfx.RGBA(0, 0, 0, 0.34))
+	if scrim.Clicked() {
+		c.After(func() { a.agentsView.inspectorOpen = false })
+	}
+	a.agentShellInspectorPanel(c.Part("panel"), p, conversation, 300, false)
+}
+
+func (a *App) agentShellDockedInspector(c ui.C, p *project, conversation *agentConversation, main func()) {
+	v := &a.agentsView
+	width := v.inspectorWidth
+	if width == 0 {
+		width = agentInspectorWidth
+	}
+	ui.Row(c).FillWidth().FillHeight().Children(func() {
+		ui.Container(c.Part("main")).Grow(1).Shrink(1).MinWidth(agentCenterMinWidth).FillHeight().Children(main)
+		ui.Splitter(c.Part("inspector-split"), &v.inspectorSplit).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
+		a.agentShellInspectorPanel(c.Part("inspector"), p, conversation, width, true)
+	})
+}
+
+func (a *App) agentShellInspectorPanel(c ui.C, p *project, conversation *agentConversation, width float32, docked bool) {
+	t := a.agentTokens()
+	lang := a.language()
+	var panel ui.Box
+	if !docked {
+		panel = ui.Column(c).Absolute().Top(0).Right(0).Bottom(0).Width(width).MaxWidthPercent(100).Background(t.sidebar).
+			Hit(ui.ID(c.Part("panel-hit")), i18n.Shared(lang, "desktop.agents.inspector.title"))
+	} else {
+		panel = ui.Column(c).Width(width).FillHeight().Shrink(0).Background(t.sidebar).
+			Hit(ui.ID(c.Part("panel-hit")), i18n.Shared(lang, "desktop.agents.inspector.title"))
+	}
+	panel = panel.DrawOver(func(dc *ui.DrawContext) {
+		if !docked {
+			shadow := a.agentTokens().shadowPopover
+			dc.Canvas.Shadow(dc.Rect, agentRadiusLG, gfx.ShadowStyle{OffsetY: shadow.OffsetY, Blur: shadow.Blur}, shadow.Color)
+		}
+		if docked {
+			dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, t.border)
+		}
+	})
+	panel.Children(func() {
+		if !docked {
+			ui.Column(c).Absolute().Top(0).Bottom(0).Left(0).Width(1).Background(t.border)
+		}
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+			a.agentInspectorBody(c, p, conversation)
+		})
 	})
 }
 

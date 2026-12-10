@@ -28,8 +28,8 @@ func TestAgentProtoParityShell(t *testing.T) {
 		{name: "04-tab-inspector", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, _ *agentConversation) {
 			pp.h.app.agentsView.inspectorOpen = true
 		}},
-		{name: "05-sidebar-inspector", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(_ *protoParity, conv *agentConversation) {
-			conv.drawer = agentDrawerInspector
+		{name: "05-sidebar-inspector", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, _ *agentConversation) {
+			pp.h.app.agentsView.inspectorOpen = true
 		}},
 		{name: "06-switcher-popover", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, _ *agentConversation) {
 			pp.h.app.agentsView.menu = agentsMenuSwitch
@@ -106,7 +106,24 @@ func TestAgentProtoParityShell(t *testing.T) {
 					if scene.name == "03-tab-host" || scene.name == "04-tab-inspector" {
 						agentShellAssertTabHeader(pp.t, dump)
 					}
+					if scene.name == "04-tab-inspector" || scene.name == "05-sidebar-inspector" {
+						agentShellAssertInspector(pp.t, dump)
+					}
 				}
+			})
+		})
+	}
+	for _, width := range []int{880, 1180} {
+		width := width
+		t.Run("30-inspector-"+itoaShell(width), func(t *testing.T) {
+			protoParityLooks(t, func(pp *protoParity) {
+				conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
+				pp.show(conv, protoHostSidebar)
+				pp.fit(conv, protoHostSidebar, gfx.Size{Width: float32(width - 2), Height: 886})
+				pp.h.app.agentsView.inspectorOpen = true
+				pp.frame()
+				dump := pp.capture("shell-30-inspector-"+itoaShell(width), conv, protoHostSidebar)
+				agentShellAssertInspector(t, dump)
 			})
 		})
 	}
@@ -123,6 +140,90 @@ func TestAgentProtoParityShell(t *testing.T) {
 				agentShellAssertHeader(pp.t, dump, pp.h.app.language(), width)
 			})
 		})
+	}
+}
+
+func agentShellAssertInspector(t *testing.T, dump protoDump) {
+	t.Helper()
+	language := i18n.Chinese
+	if dump.Language == "en" {
+		language = i18n.English
+	}
+	label := i18n.Shared(language, "desktop.agents.inspector.title")
+	var panel *protoHit
+	for i := range dump.Hits {
+		if dump.Hits[i].Label == label && dump.Hits[i].Rect.Height > 100 || dump.Scene == "shell-05-sidebar-inspector" && dump.Hits[i].Label == i18n.Shared(language, "desktop.agents.inspector.hide") && dump.Hits[i].Rect.Width == 300 {
+			panel = &dump.Hits[i]
+			break
+		}
+	}
+	if panel == nil {
+		t.Fatal("missing inspector panel hit region")
+	}
+	want := protoRect{X: 120, Y: 40, Width: 300, Height: 856}
+	if dump.Scene == "shell-04-tab-inspector" {
+		// 04-dark.json, .inspector-panel.open docked by the >=1080px container rule.
+		want = protoRect{X: 1026, Y: 44, Width: 288, Height: 816}
+	} else if dump.Scene == "shell-30-inspector-1180" {
+		// 30-inspector-1180-dark.json, standalone .inspector-panel docked at root width 1178.
+		want = protoRect{X: 890, Y: 40, Width: 288, Height: 846}
+	} else if dump.Scene == "shell-30-inspector-880" {
+		// 30-inspector-880-dark.json, standalone .inspector-panel over root width 878.
+		want = protoRect{X: 578, Y: 40, Width: 300, Height: 846}
+	} else {
+		// 05-dark.json, .inspector-panel.open overlay at the 420px Agent root.
+	}
+	agentShellNear(t, "inspector x", panel.Rect.X, want.X)
+	agentShellNear(t, "inspector y", panel.Rect.Y, want.Y)
+	agentShellNear(t, "inspector width", panel.Rect.Width, want.Width)
+	agentShellNear(t, "inspector height", panel.Rect.Height, want.Height)
+	if dump.Scene == "shell-05-sidebar-inspector" {
+		backdrops := 0
+		panels := 0
+		backdropShapes := 0
+		for _, hit := range dump.Hits {
+			if hit.Label == i18n.Shared(language, "desktop.agents.inspector.hide") && hit.Rect.Width == dump.Root.Width {
+				backdrops++
+			}
+			if hit.Label == label && hit.Rect.Height > 100 {
+				panels++
+			}
+		}
+		for _, shape := range dump.Shapes {
+			if shape.Color == "rgba(0, 0, 0, 0.34)" && shape.Rect.Y >= 40 && shape.Rect.Height > 100 {
+				backdropShapes++
+			}
+		}
+		if backdrops != 1 || panels != 1 || backdropShapes != 1 {
+			t.Errorf("inspector layers = %d backdrop hits, %d panels, %d backdrop shapes, want 1 each", backdrops, panels, backdropShapes)
+		}
+	}
+	if dump.Scene == "shell-04-tab-inspector" || dump.Scene == "shell-05-sidebar-inspector" {
+		wantFill, wantBorder := "rgb(37, 39, 43)", "rgb(57, 60, 68)"
+		if dump.Theme == "light" {
+			wantFill, wantBorder = "rgb(246, 247, 249)", "rgb(223, 226, 232)"
+		}
+		fill, border := false, false
+		for _, shape := range dump.Shapes {
+			if shape.Color == wantFill && math.Abs(float64(shape.Rect.X-panel.Rect.X)) <= 1 && math.Abs(float64(shape.Rect.Width-panel.Rect.Width)) <= 1 {
+				fill = true
+			}
+		}
+		for _, box := range dump.Boxes {
+			if box.Color == wantBorder && math.Abs(float64(box.Rect.X-panel.Rect.X)) <= 1 && box.Rect.Width <= 1.1 && math.Abs(float64(box.Rect.Height-panel.Rect.Height)) <= 1 {
+				border = true
+			}
+		}
+		if dump.Scene == "shell-05-sidebar-inspector" {
+			for _, box := range dump.Boxes {
+				if box.Color == wantBorder && math.Abs(float64(box.Rect.X-panel.Rect.X)) <= 1 && box.Rect.Width <= 1.1 && math.Abs(float64(box.Rect.Height-panel.Rect.Height)) <= 1 {
+					border = true
+				}
+			}
+		}
+		if !fill || !border {
+			t.Errorf("inspector fill/border present = %v/%v, want %s and %s", fill, border, wantFill, wantBorder)
+		}
 	}
 }
 

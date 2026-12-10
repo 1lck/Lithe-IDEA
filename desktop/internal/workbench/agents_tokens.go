@@ -13,6 +13,8 @@ import (
 // workbench's Panel in the tool window and Editor in a tab, so the Agent stays flush with the
 // window around it, as the prototype's agent root is flush with its editor canvas.
 type agentTokens struct {
+	// sidebar is the inspector surface from prototype.html CSS lines 36 and 109.
+	sidebar gfx.Color
 	// elevated is a surface lifted a step off the canvas: a code block, a card's head, a dock.
 	elevated gfx.Color
 	// surface fills a card or a pill; surface2 a block raised inside one; surfaceHover and
@@ -122,6 +124,7 @@ func agentLayoutAt(c ui.C) agentLayout {
 func (a *App) agentTokens() agentTokens {
 	if a.colors.Dark {
 		return agentTokens{
+			sidebar:  gfx.RGB24(0x25272B),
 			elevated: gfx.RGB24(0x25272C),
 			surface:  gfx.RGB24(0x2B2E33), surface2: gfx.RGB24(0x31343B),
 			surfaceHover: gfx.RGB24(0x363941), surfaceActive: gfx.RGB24(0x3F434D),
@@ -149,6 +152,7 @@ func (a *App) agentTokens() agentTokens {
 		}
 	}
 	return agentTokens{
+		sidebar:  gfx.RGB24(0xF6F7F9),
 		elevated: gfx.RGB24(0xF8F9FB),
 		surface:  gfx.RGB24(0xF1F3F6), surface2: gfx.RGB24(0xECEFF4),
 		surfaceHover: gfx.RGB24(0xE6EAF0), surfaceActive: gfx.RGB24(0xDDE3ED),
