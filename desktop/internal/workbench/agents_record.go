@@ -676,7 +676,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 						Ellipsis().Shrink(1).MinWidth(0)
 				}
 				ui.Spacer(c)
-				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.ArrowUp, !ready) {
+				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
 					c.After(func() { a.continueRecord(p, record) })
 				}
 			})

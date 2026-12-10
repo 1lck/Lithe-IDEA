@@ -1462,7 +1462,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 						c.After(func() { a.copyAgentText(text) })
 					}
 				}
-				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.ArrowUp, !ready) {
+				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
 					c.After(func() { a.continueConversation(p, conversation, surfaceButton) })
 				}
 			})
@@ -2042,7 +2042,7 @@ func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversatio
 			if !conversation.canInput("queue") && conversation.canInput("steer") {
 				mode, name, tip = "steer", i18n.Shared(lang, "desktop.agents.input.steer"), i18n.Shared(lang, "desktop.agents.input.steerHelp")
 			}
-			if a.agentRoundButtonTip(c.Key("queue"), name, tip, icons.ArrowUp, !conversation.canInput(mode)) {
+			if a.agentRoundButtonTip(c.Key("queue"), name, tip, icons.AgentSend, !conversation.canInput(mode)) {
 				c.After(func() { a.sendAgentInput(p, conversation, mode, surfaceButton) })
 			}
 		}
@@ -2051,7 +2051,7 @@ func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversatio
 		}
 		return
 	}
-	if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.ArrowUp, !conversation.canSendPrompt()) {
+	if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !conversation.canSendPrompt()) {
 		c.After(func() { a.sendPrompt(p, conversation, surfaceButton) })
 	}
 }
