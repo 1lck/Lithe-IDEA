@@ -1,11 +1,16 @@
 package pluginview
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -280,5 +285,230 @@ func TestDrawSendsOpenAndResizeWithTheWidthItsNodesAreLaidOutIn(t *testing.T) {
 	d.repaint()
 	if resize := d.sent(); resize["event"] != "resize" || resize["width"] != 380.0 {
 		t.Fatalf("event = %v, want resize at the new width", resize)
+	}
+}
+
+// await pumps frames until condition is true, or fails before the local deadline.
+func (d *viewDriver) await(what string, condition func() bool) {
+	d.t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		if condition() {
+			return
+		}
+		select {
+		case <-d.driver.Wakes():
+			if err := d.driver.Pump(); err != nil {
+				d.t.Fatalf("pump while waiting for %s: %v", what, err)
+			}
+		case <-deadline.C:
+			d.t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func TestDrawTextFieldCommitsOnEnterOrBlurAndSkipsDisabled(t *testing.T) {
+	d := drawView(t, `[
+		{"type": "textField", "id": "query", "label": "Query", "value": ""},
+		{"type": "button", "id": "other", "text": "Other"},
+		{"type": "textField", "id": "locked", "label": "Locked", "value": "fixed", "enabled": false}
+	]`)
+	d.click("Query")
+	if err := d.driver.Type("abc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.b.pending) != 0 {
+		t.Fatalf("typing emitted %d calls per keystroke, want 0", len(d.b.pending))
+	}
+	if err := d.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if event := d.sent(); event["event"] != "change" || event["node"] != "query" || event["value"] != "abc" {
+		t.Fatalf("Enter sent %v, want change on query with abc", event)
+	}
+	d.repaint()
+	if err := d.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.b.pending) != 0 {
+		t.Fatalf("re-submitting unchanged text sent %d calls, want 0", len(d.b.pending))
+	}
+
+	if err := d.driver.Type("d"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.b.pending) != 0 {
+		t.Fatalf("typing before blur emitted %d calls, want 0", len(d.b.pending))
+	}
+	d.click("Other")
+	if event := d.sent(); event["event"] != "change" || event["node"] != "query" || event["value"] != "abcd" {
+		t.Fatalf("blur sent %v, want change on query with abcd", event)
+	}
+	if event := d.sent(); event["event"] != "click" || event["node"] != "other" {
+		t.Fatalf("button click after blur sent %v, want click on other", event)
+	}
+
+	d.click("Locked")
+	if err := d.driver.Type("z"); err == nil {
+		t.Fatal("clicking a disabled field focused a text input")
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.b.pending) != 0 {
+		t.Fatalf("typing into disabled field sent %d calls, want 0", len(d.b.pending))
+	}
+}
+
+func pagedTreeView(count int, cursor string) json.RawMessage {
+	items := make([]map[string]any, count)
+	items[0] = map[string]any{"id": "branch", "label": "Branch", "hasChildren": true}
+	for i := 1; i < count; i++ {
+		items[i] = map[string]any{"id": fmt.Sprintf("i%d", i), "label": fmt.Sprintf("item %d", i)}
+	}
+	view, _ := json.Marshal([]map[string]any{{
+		"type":   "tree",
+		"id":     "entries",
+		"label":  "Entries",
+		"cursor": cursor,
+		"items":  items,
+	}})
+	return view
+}
+
+func TestDrawTreeExpandAndCorePagedLoadMore(t *testing.T) {
+	b := newBackend(t)
+	b.answer = func(params map[string]any) (json.RawMessage, bool, error) {
+		switch params["cursor"] {
+		case "page-2":
+			return pagedTreeView(12, "page-3"), true, nil
+		case "page-3":
+			return pagedTreeView(14, ""), true, nil
+		}
+		if params["event"] == "open" {
+			return pagedTreeView(10, "page-2"), true, nil
+		}
+		return nil, false, nil
+	}
+	var pageCalls atomic.Int32
+	client := core.NewClient()
+	s := b.session(func(o *Options) {
+		o.Page = func(ctx context.Context, request, target any) error {
+			err := client.PluginWorkflow(ctx, request, target)
+			pageCalls.Add(1)
+			return err
+		}
+	})
+	show(s)
+	b.answered(s)
+	d := paintView(t, b, s)
+
+	d.await("first loadMore", func() bool { return len(d.b.pending) > 0 })
+	if event := d.sent(); event["event"] != "loadMore" || event["node"] != "entries" || event["cursor"] != "page-2" {
+		t.Fatalf("first page event = %v, want loadMore page-2", event)
+	}
+	d.repaint()
+
+	d.await("second loadMore", func() bool { return len(d.b.pending) > 0 })
+	if event := d.sent(); event["event"] != "loadMore" || event["node"] != "entries" || event["cursor"] != "page-3" {
+		t.Fatalf("second page event = %v, want loadMore page-3", event)
+	}
+	beforeExhausted := pageCalls.Load()
+	d.repaint()
+	d.await("exhausted treePage check", func() bool { return pageCalls.Load() > beforeExhausted })
+	d.repaint()
+	if !d.shows("item 13") {
+		t.Fatal("loaded page item 13 is not shown")
+	}
+	if len(d.b.pending) != 0 {
+		t.Fatalf("exhausted cursor queued %d extra calls", len(d.b.pending))
+	}
+
+	d.clickCount("Branch", 2)
+	if event := d.sent(); event["event"] != "select" || event["node"] != "entries" || event["item"] != "branch" {
+		t.Fatalf("double-click select = %v", event)
+	}
+	if event := d.sent(); event["event"] != "expand" || event["node"] != "entries" || event["item"] != "branch" || event["value"] != true {
+		t.Fatalf("double-click expand(true) = %v", event)
+	}
+	if event := d.sent(); event["event"] != "activate" || event["node"] != "entries" || event["item"] != "branch" {
+		t.Fatalf("double-click activate = %v", event)
+	}
+	d.repaint()
+
+	d.clickCount("Branch", 2)
+	if event := d.sent(); event["event"] != "expand" || event["node"] != "entries" || event["item"] != "branch" || event["value"] != false {
+		t.Fatalf("second double-click expand(false) = %v", event)
+	}
+	if event := d.sent(); event["event"] != "activate" || event["node"] != "entries" || event["item"] != "branch" {
+		t.Fatalf("second double-click activate = %v", event)
+	}
+}
+
+func TestDrawTableKeyValueBannerAndCanvasZoomButtons(t *testing.T) {
+	d := drawView(t, `[
+		{"type": "banner", "tone": "warning", "text": "Degraded index"},
+		{"type": "keyValue", "items": [{"label": "Root", "value": "/workspace"}]},
+		{"type": "table", "id": "metrics", "columns": [{"title": "Module"}, {"title": "Files", "align": "end"}], "rows": [["core", "12"], ["ui", "8"]]},
+		{"type": "canvas", "id": "graph", "label": "Graph", "height": 140, "viewBox": [0, 0, 320, 140], "zoom": [0.5, 4], "pan": true, "on": ["viewport"], "nodes": [
+			{"type": "rect", "x": 0, "y": 0, "w": 320, "h": 140, "fill": "$surface"}
+		]}
+	]`)
+	for _, want := range []string{"Degraded index", "Root", "/workspace", "Module", "Files", "core", "12", "ui", "8", "100%"} {
+		if !d.shows(want) {
+			t.Fatalf("expected %q to be drawn", want)
+		}
+	}
+
+	d.click(i18n.Shared(i18n.English, "desktop.viewer.zoomIn"))
+	d.repaint()
+	if !d.shows("125%") {
+		t.Fatalf("zoom label did not update to 125%%")
+	}
+	d.b.now = d.b.now.Add(settleDelay)
+	d.repaint()
+	zoomedIn := d.sent()
+	viewportIn, _ := zoomedIn["viewport"].(map[string]any)
+	widthIn, _ := viewportIn["width"].(float64)
+	if zoomedIn["event"] != "viewport" || zoomedIn["canvas"] != "graph" || widthIn <= 0 || widthIn >= 320 {
+		t.Fatalf("zoom-in viewport = %v, want width < 320", zoomedIn)
+	}
+
+	d.click(i18n.Shared(i18n.English, "desktop.pluginView.zoom"))
+	d.repaint()
+	if !d.shows("100%") {
+		t.Fatalf("zoom reset did not restore 100%%")
+	}
+	d.b.now = d.b.now.Add(settleDelay)
+	d.repaint()
+	reset := d.sent()
+	viewportReset, _ := reset["viewport"].(map[string]any)
+	widthReset, _ := viewportReset["width"].(float64)
+	if reset["event"] != "viewport" || widthReset <= widthIn {
+		t.Fatalf("zoom-reset viewport = %v, want width > %v", reset, widthIn)
+	}
+
+	d.click(i18n.Shared(i18n.English, "desktop.viewer.zoomOut"))
+	d.repaint()
+	if !d.shows("80%") {
+		t.Fatalf("zoom-out label did not update to 80%%")
+	}
+	d.b.now = d.b.now.Add(settleDelay)
+	d.repaint()
+	if zoomedOut := d.sent(); zoomedOut["event"] != "viewport" || zoomedOut["canvas"] != "graph" {
+		t.Fatalf("zoom-out viewport = %v", zoomedOut)
 	}
 }

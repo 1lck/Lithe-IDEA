@@ -3,13 +3,22 @@ package pluginservice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
 // viewParams is what viewEvent sends for call, by key.
@@ -114,5 +123,426 @@ func TestViewEventRefusesParamsThatAreNotAnObject(t *testing.T) {
 	defer cancel()
 	if _, err := (&Service{}).viewEvent(ctx, ViewCall{Event: json.RawMessage(`["open"]`)}); err == nil {
 		t.Fatal("a list was sent as an event's params")
+	}
+}
+
+type viewInvocation struct {
+	session   string
+	operation string
+	function  string
+	params    json.RawMessage
+	workspace json.RawMessage
+}
+
+type viewHostTestKernel struct {
+	*fakeKernel
+	real *core.Client
+
+	mu       sync.Mutex
+	sessions map[string]chan core.BackendEvent
+	starts   []string
+	calls    []viewInvocation
+	cancels  []string
+	onInvoke func(call viewInvocation, events chan core.BackendEvent)
+}
+
+func newViewHostTestKernel() *viewHostTestKernel {
+	return &viewHostTestKernel{
+		fakeKernel: &fakeKernel{},
+		real:       core.NewClient(),
+		sessions:   make(map[string]chan core.BackendEvent),
+	}
+}
+
+func (k *viewHostTestKernel) ValidatePluginManifest(ctx context.Context, manifest json.RawMessage, capabilities map[string][]int) (json.RawMessage, error) {
+	return k.real.ValidatePluginManifest(ctx, manifest, capabilities)
+}
+
+func (k *viewHostTestKernel) PlanPluginBackend(ctx context.Context, manifest json.RawMessage, directories core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
+	return k.real.PlanPluginBackend(ctx, manifest, directories)
+}
+
+func (k *viewHostTestKernel) ReadPluginSettingsState(ctx context.Context, manifest json.RawMessage, workspace, scope *string, localization *core.PluginSettingsLocalizationRequest) (core.PluginSettingsState, error) {
+	return k.real.ReadPluginSettingsState(ctx, manifest, workspace, scope, localization)
+}
+
+func (k *viewHostTestKernel) PluginWorkflow(ctx context.Context, request, result any) error {
+	return k.real.PluginWorkflow(ctx, request, result)
+}
+
+func (k *viewHostTestKernel) StartPluginBackend(_ context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	sessionID := "session-" + request.PluginID
+	if _, exists := k.sessions[sessionID]; exists {
+		sessionID += "-" + strconv.Itoa(len(k.starts)+1)
+	}
+	events := make(chan core.BackendEvent, 32)
+	events <- core.BackendEvent{Type: "functionsChanged", Result: json.RawMessage(`{"functions":["explorer.draw","settings.overview"]}`)}
+	events <- core.BackendEvent{Type: "stateChanged", State: "ready"}
+	k.sessions[sessionID] = events
+	k.starts = append(k.starts, request.PluginID)
+	return core.PluginBackendStarted{SessionID: sessionID}, nil
+}
+
+func (k *viewHostTestKernel) WaitBackendEvents(ctx context.Context, sessionID string, _ int) ([]core.BackendEvent, error) {
+	k.mu.Lock()
+	events := k.sessions[sessionID]
+	k.mu.Unlock()
+	if events == nil {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	select {
+	case event := <-events:
+		return []core.BackendEvent{event}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (k *viewHostTestKernel) InvokePluginFunctionInContext(_ context.Context, sessionID, operation, _, function string, params, workspaceContext json.RawMessage, _ int) (string, error) {
+	k.mu.Lock()
+	events := k.sessions[sessionID]
+	onInvoke := k.onInvoke
+	call := viewInvocation{
+		session:   sessionID,
+		operation: operation,
+		function:  function,
+		params:    append(json.RawMessage(nil), params...),
+		workspace: append(json.RawMessage(nil), workspaceContext...),
+	}
+	k.calls = append(k.calls, call)
+	k.mu.Unlock()
+	if onInvoke != nil && events != nil {
+		onInvoke(call, events)
+	}
+	return operation, nil
+}
+
+func (k *viewHostTestKernel) CancelPluginOperation(_ context.Context, sessionID, operation string) error {
+	k.mu.Lock()
+	k.cancels = append(k.cancels, sessionID+":"+operation)
+	k.mu.Unlock()
+	return nil
+}
+
+func (k *viewHostTestKernel) StopPluginBackend(_ context.Context, sessionID string) error {
+	k.mu.Lock()
+	events := k.sessions[sessionID]
+	k.mu.Unlock()
+	if events != nil {
+		select {
+		case events <- core.BackendEvent{Type: "exit"}:
+		default:
+		}
+	}
+	return nil
+}
+
+func (k *viewHostTestKernel) DestroyPluginBackend(_ context.Context, _ string) error {
+	return nil
+}
+
+func installViewHostPlugin(t *testing.T, pluginRoot, id, version string, manifest []byte) {
+	t.Helper()
+	dir := filepath.Join(pluginRoot, id, version)
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "backend"), data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func loadViewPanelManifestWithoutTools(t *testing.T) json.RawMessage {
+	t.Helper()
+	raw, err := os.ReadFile(contractfixture.Path("fixtures/ui/view-panel.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	// requiresTools is unrelated to view dispatch and would require a local node tool binary.
+	delete(manifest, "requiresTools")
+	trimmed, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return trimmed
+}
+
+func TestCallViewValidationActivationPatchRejectionAndClose(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	if _, _, err := (*Service)(nil).CallView(ctx, ViewCall{Function: "explorer.draw"}); !errors.Is(err, ErrBackendUnavailable) {
+		t.Fatalf("nil Service err = %v, want ErrBackendUnavailable", err)
+	}
+
+	kernel := newViewHostTestKernel()
+	pluginRoot := t.TempDir()
+	manifest := loadViewPanelManifestWithoutTools(t)
+	const pluginID = "dev.lithe.fixture.view-panel"
+	installViewHostPlugin(t, pluginRoot, pluginID, "1.0.0", manifest)
+
+	service, err := Open(kernel, store.At(t.TempDir()), pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.Contexts.SetObserver(nil)
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	if err := service.Manager.SetEnabled(pluginID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := service.CallView(ctx, ViewCall{PluginID: pluginID, Manifest: manifest, Function: "bad function"}); err == nil {
+		t.Fatal("invalid function ID was accepted")
+	}
+
+	// Close on a stopped backend returns without starting it.
+	if view, changed, err := service.CallView(ctx, ToolWindowViewCall(ToolWindow{
+		PluginID: pluginID, Manifest: manifest, ID: pluginID + ".explorer", View: "explorer.draw",
+	}, "", json.RawMessage(`{"event":"close","instance":"v0"}`), nil, true)); err != nil || changed || view != nil {
+		t.Fatalf("close on stopped backend = (%s, %v, %v)", view, changed, err)
+	}
+	if len(kernel.starts) != 0 {
+		t.Fatalf("close started backend: %v", kernel.starts)
+	}
+
+	// Tool window without onView:<id> activation event does not start a stopped backend.
+	if _, _, err := service.CallView(ctx, ToolWindowViewCall(ToolWindow{
+		PluginID: pluginID, Manifest: manifest, ID: pluginID + ".other", View: "explorer.draw",
+	}, "", json.RawMessage(`{"event":"open","instance":"v0"}`), nil, false)); !errors.Is(err, ErrViewNotActivating) {
+		t.Fatalf("unactivated view err = %v, want ErrViewNotActivating", err)
+	}
+	if len(kernel.starts) != 0 {
+		t.Fatalf("unactivated view started backend: %v", kernel.starts)
+	}
+
+	workspace := service.Contexts.Open(t.TempDir())
+	var nextAnswer json.RawMessage
+	kernel.onInvoke = func(call viewInvocation, events chan core.BackendEvent) {
+		result, _ := json.Marshal(map[string]json.RawMessage{"value": nextAnswer})
+		events <- core.BackendEvent{Type: "requestCompleted", OperationID: call.operation, Result: result}
+	}
+
+	tool := ToolWindow{PluginID: pluginID, Manifest: manifest, ID: pluginID + ".explorer", View: "explorer.draw"}
+	nextAnswer = json.RawMessage(`{"view":[{"type":"label","id":"count","text":"2 modules"}]}`)
+	initialView, changed, err := service.CallView(ctx, ToolWindowViewCall(tool, workspace.Path, json.RawMessage(`{"event":"open","instance":"v1"}`), nil, false))
+	if err != nil || !changed || !strings.Contains(string(initialView), `"2 modules"`) {
+		t.Fatalf("initial CallView = (%s, %v, %v)", initialView, changed, err)
+	}
+	if len(kernel.starts) != 1 {
+		t.Fatalf("starts = %v, want 1", kernel.starts)
+	}
+	firstCall := kernel.calls[len(kernel.calls)-1]
+	if firstCall.function != "explorer.draw" || string(firstCall.workspace) == "" {
+		t.Fatalf("first call = %+v", firstCall)
+	}
+	var sentParams map[string]json.RawMessage
+	if err := json.Unmarshal(firstCall.params, &sentParams); err != nil {
+		t.Fatal(err)
+	}
+	settings := viewSettingsOf(t, sentParams)
+	if string(settings.Effective["offline"]) != "false" || string(settings.Effective["layout"]) != `"tree"` {
+		t.Fatalf("effective settings = %+v", settings)
+	}
+
+	// Patch updates the drawn view via Core ApplyPluginViewResult.
+	nextAnswer = json.RawMessage(`{"patches":[{"op":"set","id":"count","fields":{"text":"3 modules"}}]}`)
+	patchedView, changed, err := service.CallView(ctx, ToolWindowViewCall(tool, workspace.Path, json.RawMessage(`{"event":"click","instance":"v1","node":"refresh"}`), initialView, false))
+	if err != nil || !changed || !strings.Contains(string(patchedView), `"3 modules"`) {
+		t.Fatalf("patched CallView = (%s, %v, %v)", patchedView, changed, err)
+	}
+
+	// SettingsViewCall delivers settingRegionID surface and preserves page settings.
+	nextAnswer = json.RawMessage(`{"view":[{"type":"toggle","id":"offline","label":"Work offline","setting":"offline"}]}`)
+	editor := SettingsEditor{entry: pluginmanager.Entry{Installed: pluginpkg.Installed{ID: pluginID}}, manifest: manifest}
+	settingsView, changed, err := service.CallView(ctx, SettingsViewCall(editor, "overview", "settings.overview", workspace.Path, json.RawMessage(`{"event":"open","instance":"s1","settings":{"effective":{"offline":true},"draft":{}}}`), nil, false))
+	if err != nil || !changed || !strings.Contains(string(settingsView), `"offline"`) {
+		t.Fatalf("settings CallView = (%s, %v, %v)", settingsView, changed, err)
+	}
+
+	// Invalid view returned by backend is rejected by Core with *MarketplaceRejection.
+	nextAnswer = json.RawMessage(`{"view":[{"type":"webview","url":"https://example.com"}]}`)
+	_, _, err = service.CallView(ctx, ToolWindowViewCall(tool, workspace.Path, json.RawMessage(`{"event":"click","instance":"v1"}`), patchedView, false))
+	var rejection *core.MarketplaceRejection
+	if !errors.As(err, &rejection) || rejection.Code != "plugin.ui.invalidView" || rejection.Field != "result.view[0].type" {
+		t.Fatalf("invalid view err = %v, want plugin.ui.invalidView on result.view[0].type", err)
+	}
+
+	// Close on a running backend sends close and returns nil without applying a view.
+	nextAnswer = json.RawMessage(`null`)
+	closedView, changed, err := service.CallView(ctx, ToolWindowViewCall(tool, workspace.Path, json.RawMessage(`{"event":"close","instance":"v1"}`), patchedView, true))
+	if err != nil || changed || closedView != nil {
+		t.Fatalf("close on running backend = (%s, %v, %v)", closedView, changed, err)
+	}
+	if last := kernel.calls[len(kernel.calls)-1]; !strings.Contains(string(last.params), `"event":"close"`) {
+		t.Fatalf("last call params = %s, want close", last.params)
+	}
+}
+
+func TestCallViewCancellationCancelsBackendOperation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	kernel := newViewHostTestKernel()
+	pluginRoot := t.TempDir()
+	manifest := loadViewPanelManifestWithoutTools(t)
+	const pluginID = "dev.lithe.fixture.view-panel"
+	installViewHostPlugin(t, pluginRoot, pluginID, "1.0.0", manifest)
+
+	service, err := Open(kernel, store.At(t.TempDir()), pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.Contexts.SetObserver(nil)
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	if err := service.Manager.SetEnabled(pluginID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	invoked := make(chan viewInvocation, 1)
+	kernel.onInvoke = func(call viewInvocation, _ chan core.BackendEvent) {
+		invoked <- call
+	}
+
+	callCtx, cancelCall := context.WithCancel(ctx)
+	defer cancelCall()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := service.CallView(callCtx, ToolWindowViewCall(ToolWindow{
+			PluginID: pluginID, Manifest: manifest, ID: pluginID + ".explorer", View: "explorer.draw",
+		}, "", json.RawMessage(`{"event":"open","instance":"v1"}`), nil, false))
+		done <- err
+	}()
+
+	var call viewInvocation
+	select {
+	case call = <-invoked:
+	case <-ctx.Done():
+		t.Fatal("CallView did not invoke backend")
+	}
+	cancelCall()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled CallView err = %v, want context.Canceled", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("cancelled CallView did not return")
+	}
+
+	kernel.mu.Lock()
+	cancels := append([]string(nil), kernel.cancels...)
+	kernel.mu.Unlock()
+	wantCancel := call.session + ":" + call.operation
+	if len(cancels) != 1 || cancels[0] != wantCancel {
+		t.Fatalf("cancels = %v, want [%s]", cancels, wantCancel)
+	}
+}
+
+func TestWatchViewAndHostRefreshEnforcePluginSessionAndContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	kernel := newViewHostTestKernel()
+	pluginRoot := t.TempDir()
+	manifest := loadViewPanelManifestWithoutTools(t)
+	const pluginID = "dev.lithe.fixture.view-panel"
+	const otherPluginID = "dev.lithe.test.other"
+	installViewHostPlugin(t, pluginRoot, pluginID, "1.0.0", manifest)
+	otherManifest := json.RawMessage(strings.ReplaceAll(string(manifest), pluginID, otherPluginID))
+	installViewHostPlugin(t, pluginRoot, otherPluginID, "1.0.0", otherManifest)
+
+	service, err := Open(kernel, store.At(t.TempDir()), pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AttachWorkbench(&workflowWindow{fakeWorkbench: &fakeWorkbench{}}); err != nil {
+		t.Fatal(err)
+	}
+	service.Contexts.SetObserver(nil)
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	if err := service.Manager.SetEnabled(pluginID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Manager.SetEnabled(otherPluginID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	workspace := service.Contexts.Open(t.TempDir())
+	otherWorkspace := service.Contexts.Open(t.TempDir())
+	session, err := service.Host.EnsureBackend(ctx, pluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSession, err := service.Host.EnsureBackend(ctx, otherPluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wakes := 0
+	unwatch := service.WatchView(pluginID, "view-1", func() { wakes++ })
+	defer unwatch()
+
+	refreshAs := func(caller pluginhost.Caller, ws WorkspaceContext, instance string) (json.RawMessage, *pluginhost.Failure) {
+		cctx := pluginhost.WithCaller(ctx, caller)
+		params := `{` + contextJSONOf(ws) + `,"instance":"` + instance + `"}`
+		return service.HostServices.Respond(cctx, pluginhost.MethodPrefix+"views/refresh", json.RawMessage(params))
+	}
+	owner := pluginhost.Caller{PluginID: pluginID, SessionID: session.Session.ID}
+
+	// Unbound watch has no session/context yet and is rejected.
+	if _, refusal := refreshAs(owner, workspace, "view-1"); refusal == nil || refusal.Code != CodeNotFound || wakes != 0 {
+		t.Fatalf("unbound refresh = %+v, wakes=%d", refusal, wakes)
+	}
+
+	// A CallView binds sessionID and workspace context to the watched instance.
+	kernel.onInvoke = func(call viewInvocation, events chan core.BackendEvent) {
+		events <- core.BackendEvent{Type: "requestCompleted", OperationID: call.operation, Result: json.RawMessage(`{"value":{"view":[]}}`)}
+	}
+	if _, _, err := service.CallView(ctx, ToolWindowViewCall(ToolWindow{
+		PluginID: pluginID, Manifest: manifest, ID: pluginID + ".explorer", View: "explorer.draw",
+	}, workspace.Path, json.RawMessage(`{"event":"open","instance":"view-1"}`), nil, false)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, refusal := refreshAs(pluginhost.Caller{PluginID: otherPluginID, SessionID: otherSession.Session.ID}, workspace, "view-1"); refusal == nil || refusal.Code != CodeNotFound || wakes != 0 {
+		t.Fatalf("foreign plugin refresh = %+v, wakes=%d", refusal, wakes)
+	}
+	if _, refusal := refreshAs(pluginhost.Caller{PluginID: pluginID, SessionID: "stale-session"}, workspace, "view-1"); refusal == nil || refusal.Code != pluginhost.CodeCancelled || wakes != 0 {
+		t.Fatalf("wrong session refresh = %+v, wakes=%d", refusal, wakes)
+	}
+	if _, refusal := refreshAs(owner, otherWorkspace, "view-1"); refusal == nil || refusal.Code != CodeNotFound || wakes != 0 {
+		t.Fatalf("wrong workspace refresh = %+v, wakes=%d", refusal, wakes)
+	}
+	if _, refusal := refreshAs(owner, workspace, "view-999"); refusal == nil || refusal.Code != CodeNotFound || wakes != 0 {
+		t.Fatalf("unknown instance refresh = %+v, wakes=%d", refusal, wakes)
+	}
+
+	res, refusal := refreshAs(owner, workspace, "view-1")
+	if refusal != nil || !strings.Contains(string(res), `"refreshed":true`) || wakes != 1 {
+		t.Fatalf("owner refresh = (%s, %+v), wakes=%d", res, refusal, wakes)
+	}
+
+	unwatch()
+	if _, refusal := refreshAs(owner, workspace, "view-1"); refusal == nil || refusal.Code != CodeNotFound || wakes != 1 {
+		t.Fatalf("after unwatch refresh = %+v, wakes=%d", refusal, wakes)
 	}
 }

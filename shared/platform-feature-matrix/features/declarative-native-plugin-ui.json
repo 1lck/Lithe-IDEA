@@ -10,36 +10,69 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/core/plugin_view_test.go",
       "desktop/internal/pluginview/render.go",
+      "desktop/internal/pluginview/render_test.go",
       "desktop/internal/pluginview/session.go",
+      "desktop/internal/pluginview/session_test.go",
       "desktop/internal/pluginview/canvas.go",
+      "desktop/internal/pluginview/canvas_test.go",
       "desktop/internal/pluginview/images.go",
+      "desktop/internal/pluginview/images_test.go",
+      "desktop/internal/pluginview/node_test.go",
+      "desktop/internal/pluginview/view_visual_test.go",
       "desktop/internal/pluginservice/hostview.go",
-      "desktop/internal/workbench/plugin_view.go"
+      "desktop/internal/pluginservice/hostviewrefresh.go",
+      "desktop/internal/pluginservice/hostview_test.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/workbench/plugin_view_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/core/plugin_view_test.go",
       "desktop/internal/pluginview/render.go",
+      "desktop/internal/pluginview/render_test.go",
       "desktop/internal/pluginview/session.go",
+      "desktop/internal/pluginview/session_test.go",
       "desktop/internal/pluginview/canvas.go",
+      "desktop/internal/pluginview/canvas_test.go",
       "desktop/internal/pluginview/images.go",
+      "desktop/internal/pluginview/images_test.go",
+      "desktop/internal/pluginview/node_test.go",
+      "desktop/internal/pluginview/view_visual_test.go",
       "desktop/internal/pluginservice/hostview.go",
-      "desktop/internal/workbench/plugin_view.go"
+      "desktop/internal/pluginservice/hostviewrefresh.go",
+      "desktop/internal/pluginservice/hostview_test.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/workbench/plugin_view_test.go"
     ]
   },
   "linux": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/core/plugin_view_test.go",
       "desktop/internal/pluginview/render.go",
+      "desktop/internal/pluginview/render_test.go",
       "desktop/internal/pluginview/session.go",
+      "desktop/internal/pluginview/session_test.go",
       "desktop/internal/pluginview/canvas.go",
+      "desktop/internal/pluginview/canvas_test.go",
       "desktop/internal/pluginview/images.go",
+      "desktop/internal/pluginview/images_test.go",
+      "desktop/internal/pluginview/node_test.go",
+      "desktop/internal/pluginview/view_visual_test.go",
       "desktop/internal/pluginservice/hostview.go",
-      "desktop/internal/workbench/plugin_view.go"
+      "desktop/internal/pluginservice/hostviewrefresh.go",
+      "desktop/internal/pluginservice/hostview_test.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/workbench/plugin_view_test.go"
     ]
   },
   "legacy": {
