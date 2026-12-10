@@ -216,16 +216,21 @@ func (pp *protoParity) fit(conversation *agentConversation, host protoHost, want
 	a := pp.h.app
 	width, height := protoWindowWidth, protoWindowHeight
 	var got gfx.Rect
-	for range 4 {
+	for i := range 4 {
 		pp.frame()
 		got = pp.root(conversation, host)
 		dw, dh := want.Width-got.Width, want.Height-got.Height
 		if math.Abs(float64(dw)) <= 0.5 && math.Abs(float64(dh)) <= 0.5 {
 			return got
 		}
+		// The sidebar first takes the width from the editor, which keeps the window at the
+		// prototype's 1600 points. A tool window never takes the editor's whole share, so when
+		// the root is still short after that (the 1180 standalone scene), the window grows by
+		// the rest too. The dump is measured against the root, so the window size never shows.
 		if host == protoHostSidebar {
 			a.layout.right += dw
-		} else {
+		}
+		if host != protoHostSidebar || i > 0 {
 			width += int(math.Round(float64(dw)))
 		}
 		height += int(math.Round(float64(dh)))
@@ -488,11 +493,12 @@ func TestProtoParityKitMeasuresTheRoot(t *testing.T) {
 			want gfx.Size
 		}{
 			{protoHostSidebar, gfx.Size{Width: 420, Height: 896}},
+			{protoHostSidebar, gfx.Size{Width: 1178, Height: 886}},
 			{protoHostTab, gfx.Size{Width: 1314, Height: 860}},
 		} {
 			pp.show(conversation, host.host)
 			root := pp.fit(conversation, host.host, host.want)
-			dump := pp.capture("kit-"+string(host.host), conversation, host.host)
+			dump := pp.capture(fmt.Sprintf("kit-%s-%g", host.host, host.want.Width), conversation, host.host)
 			if dump.Root.Width != protoRound(root.Width) || dump.Root.Height != protoRound(root.Height) {
 				t.Fatalf("%s: dump root %+v, fitted %+v", host.host, dump.Root, root)
 			}
