@@ -190,3 +190,9 @@ Assertions use probe `22-dark.json` and CSS `.record-banner` at `prototype.html`
 | `.record-banner .mini-btn` | open in tab | absent in editor host (prototype.html 3225–3236) | shown in both hosts | A |
 
 Scene 22 asserts full preview and warming strings with `cut=false` in both languages at 420 pt. The sidebar back label becomes text-primary on hover, the tab banner has no open action, and the existing `22-dark.json` geometry assertions still pass. Reviewed `runs/shell/sbs/22-record-banner-states-dark-zh-P5.png` and `runs/shell/sbs/22-tab-record-banner-states-dark-zh-P5.png`. The tab comparison uses the sidebar reference for typography and surface only.
+
+## Drawer and rail cleanup
+
+Removed the editor-tab rail/drawer state and rendering after confirming `grep -rn` found no remaining callers for `agentDrawerRail`, `agentTabDrawer`, `agentToggleDrawer`, `railHidden`, `agentRailBody`, `inspectorHasBody`, `inspectorShown`, or the `chat-tab-drawer` shot names in desktop, scripts, docs, or parity tools. Removed the corresponding stale visual shots and i18n entries. The shared inspector remains controlled by its single open state.
+
+Validation passed: four-look shell parity, Agent tests with and without `vivahead,lithevisual`, `go vet`, gofmt, app-language localization, i18n generation check, and `git diff --check`.

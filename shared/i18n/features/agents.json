@@ -1717,23 +1717,6 @@
       }
     },
     {
-      "id": "desktop.agents.rail.sessions",
-      "description": "Segment of an editor tab's rail listing the window's Agent conversations; {count} is how many.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.rail.toggle",
-      "description": "Tooltip of the editor tab header button that shows or hides the rail of conversations and history.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.badge.editor",
       "description": "Badge on a conversation in the rail saying it is shown in an editor tab.",
       "platforms": [
@@ -1823,13 +1806,6 @@
     {
       "id": "desktop.agents.dockShort",
       "description": "Short label of the editor tab header button that moves the conversation back to the Agent tool window.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.drawer.close",
-      "description": "Accessible name of the scrim behind an open drawer of an editor tab, which closes the drawer.",
       "platforms": [
         "desktop"
       ]
@@ -2727,8 +2703,6 @@
       "desktop.agents.openInEditor": "Open in editor",
       "desktop.agents.moveToSidebar": "Move to sidebar",
       "desktop.agents.prompts.position": "{number} of {total}",
-      "desktop.agents.rail.sessions": "Conversations ({count})",
-      "desktop.agents.rail.toggle": "Conversations / History",
       "desktop.agents.badge.editor": "Editor",
       "desktop.agents.inspector.title": "Plan & Changes",
       "desktop.agents.inspector.hide": "Hide plan & changes",
@@ -2741,7 +2715,6 @@
       "desktop.agents.overview.files": "Changed files",
       "desktop.agents.overview.usage": "Usage · {percent}%",
       "desktop.agents.dockShort": "Dock",
-      "desktop.agents.drawer.close": "Close",
       "desktop.agents.stopping": "Stopping…",
       "desktop.agents.input.steer": "Send now",
       "desktop.agents.input.steerHelp": "Add this input to the current task when the agent supports it.",
@@ -3057,8 +3030,6 @@
       "desktop.agents.openInEditor": "在编辑器中打开",
       "desktop.agents.moveToSidebar": "移到侧栏",
       "desktop.agents.prompts.position": "第 {number} 条，共 {total} 条",
-      "desktop.agents.rail.sessions": "会话列表 ({count})",
-      "desktop.agents.rail.toggle": "会话列表 / 历史",
       "desktop.agents.badge.editor": "编辑器",
       "desktop.agents.inspector.title": "计划与变更",
       "desktop.agents.inspector.hide": "隐藏计划与变更",
@@ -3071,7 +3042,6 @@
       "desktop.agents.overview.files": "文件列表",
       "desktop.agents.overview.usage": "用量 · {percent}%",
       "desktop.agents.dockShort": "移回侧栏",
-      "desktop.agents.drawer.close": "关闭",
       "desktop.agents.stopping": "正在停止…",
       "desktop.agents.input.steer": "立即补充",
       "desktop.agents.input.steerHelp": "将输入补充到当前任务；需要 Agent 支持。",

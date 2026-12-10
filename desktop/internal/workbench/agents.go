@@ -131,20 +131,15 @@ type agentsState struct {
 	// thumbs are what the attachment chips show of the paths attached
 	// (agents_attachments.go).
 	thumbs agentThumbs
-	// railHidden hides the sessions rail of a wide editor tab and inspectorOpen shows the plan
-	// and changes beside its conversation; railTab is the rail's tab (agents_tab_view.go).
-	railHidden, inspectorOpen bool
-	railTab                   agentRailTab
-	// railWidth and inspectorWidth are the user-adjusted widths of a wide editor tab's rails;
-	// railSplit and inspectorSplit track their splitters (agents_tab_view.go).
-	railWidth, inspectorWidth float32
-	railSplit, inspectorSplit ui.SplitterState
-	inspectorBodyRect         gfx.Rect
-	inspectorBodyWidth        float32
-	inspectorDerived          float32
-	inspectorHasBody          bool
-	inspectorShown            bool
-	inspectorBodyDraw         func(*ui.DrawContext)
+	// inspectorOpen shows the plan and changes beside the conversation when the root is wide.
+	inspectorOpen bool
+	// inspectorWidth and inspectorSplit track the docked panel.
+	inspectorWidth     float32
+	inspectorSplit     ui.SplitterState
+	inspectorBodyRect  gfx.Rect
+	inspectorBodyWidth float32
+	inspectorDerived   float32
+	inspectorBodyDraw  func(*ui.DrawContext)
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
@@ -162,11 +157,9 @@ const (
 	// agentsMenuSwitch lists the conversations under the switcher of the conversation's bar
 	// (agents_chat_view.go).
 	agentsMenuSwitch
-	// agentsMenuTab is the menu of more of an editor tab's header, and agentsMenuRailNew the
-	// agents a conversation in a new editor tab can start with (agents_tab_view.go); menuFor
-	// names the tab.
+	// agentsMenuTab and agentsMenuTabNew are menus of an editor tab header; menuFor names the tab.
 	agentsMenuTab
-	agentsMenuRailNew
+	agentsMenuTabNew
 )
 
 // agentConversation is one session the window started.
@@ -305,7 +298,6 @@ type agentConversation struct {
 	readRow int
 	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
 	// (agents_tab_view.go).
-	drawer agentDrawer
 }
 
 // agentShownRow is a transcript row a paint declared and its element.

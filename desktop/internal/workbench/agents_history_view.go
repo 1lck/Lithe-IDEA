@@ -496,9 +496,6 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 func (a *App) openHistorySession(p *project, session agents.RecordedSession, inEditor bool) {
 	h := &a.agentsView.history
 	if inEditor {
-		for _, conv := range a.agentsView.conversations {
-			conv.drawer = agentDrawerNone
-		}
 		if hit, ok := h.hits[agentSessionKey(session.Agent, session.SessionID)]; ok && h.searching() {
 			a.openHistoryHitInEditor(p, hit)
 			return

@@ -146,7 +146,7 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 // of its editor tab's rail, which starts it in an editor tab of its own.
 func (a *App) agentsNewMenu(c ui.C, p *project, anchor ui.Box, owner *agentConversation) {
 	v := &a.agentsView
-	if owner == nil && v.menu != agentsMenuNew || owner != nil && (v.menu != agentsMenuRailNew || v.menuFor != owner) {
+	if owner == nil && v.menu != agentsMenuNew || owner != nil && (v.menu != agentsMenuTabNew || v.menuFor != owner) {
 		return
 	}
 	open := true
@@ -156,7 +156,6 @@ func (a *App) agentsNewMenu(c ui.C, p *project, anchor ui.Box, owner *agentConve
 				c.After(func() {
 					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
 					if owner != nil {
-						owner.drawer = agentDrawerNone
 					}
 					a.startConversationIn(p, agent, "", owner != nil)
 				})
