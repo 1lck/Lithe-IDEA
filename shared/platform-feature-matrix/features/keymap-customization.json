@@ -14,7 +14,9 @@
       "desktop/internal/settingswindow/keymap_schemes_view.go",
       "desktop/internal/settingswindow/keymap_import_view.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/keymapimport/import.go"
+      "desktop/internal/keymapimport/import.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +27,9 @@
       "desktop/internal/settingswindow/keymap_schemes_view.go",
       "desktop/internal/settingswindow/keymap_import_view.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/keymapimport/import.go"
+      "desktop/internal/keymapimport/import.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +40,9 @@
       "desktop/internal/settingswindow/keymap_schemes_view.go",
       "desktop/internal/settingswindow/keymap_import_view.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/keymapimport/import.go"
+      "desktop/internal/keymapimport/import.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

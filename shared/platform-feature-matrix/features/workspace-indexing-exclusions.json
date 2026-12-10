@@ -23,7 +23,9 @@
       "desktop/internal/core/git_metadata.go",
       "desktop/internal/core/workspace_indexing.go",
       "desktop/internal/workbench/directory_marks_test.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -43,7 +45,9 @@
       "desktop/internal/core/git_metadata.go",
       "desktop/internal/core/workspace_indexing.go",
       "desktop/internal/workbench/directory_marks_test.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -63,7 +67,9 @@
       "desktop/internal/core/git_metadata.go",
       "desktop/internal/core/workspace_indexing.go",
       "desktop/internal/workbench/directory_marks_test.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {
