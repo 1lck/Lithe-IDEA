@@ -46,6 +46,7 @@ func agentStreamIdem(pp *protoParity, approved bool) *agentConversation {
 	agentStreamMessage(transcript, 1, "assistant", "当前 `createOrder` 直接使用 `redisTemplate.setIfAbsent(\"order:\" + reqId, \"1\")`，一旦占位失败就立即抛 `DuplicateRequestException`（被全局异常处理器映射为 500），既没有按 `tenantId` 隔离，也没有复用首次执行结果。"+
 		"\n\n```java\n// 建议改为：同一租户 + 请求号重入时等待并返回首次 OrderReceipt\nreturn idempotencyGuard.execute(tenantId, cmd.requestId(), Duration.ofMinutes(15), OrderReceipt.class, () -> ...);\n```")
 	agentStreamEnd(conversation, 1, 19, 38*time.Second)
+	conversation.turnTimes[1] = agentTurnTime{started: time.Date(2026, 12, 10, 14, 18, 0, 0, time.Local), ended: time.Date(2026, 12, 10, 14, 19, 0, 0, time.Local)}
 
 	agentStreamBegin(conversation, 2, 22,
 		"把 @OrderCheckoutService.java#L42-52 的手写幂等抽离到 @IdempotencyGuard.java ，支持按 `tenantId + requestId` 组合键校验，重入等待并返回首次结果，再补齐并发单测 $check-changes",

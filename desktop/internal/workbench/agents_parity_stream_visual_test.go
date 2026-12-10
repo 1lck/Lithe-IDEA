@@ -23,29 +23,25 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 			conversation.list.ScrollTo(0, ui.ListStart)
 			dump := pp.capture("stream-01-sidebar-default", conversation, protoHostSidebar)
 			assertStreamUserTurn(pp, dump)
+			assertStreamUserFooter(pp, conversation, dump, protoHostSidebar, 67.2, 54, 331.8, 308.1, 118.5)
 		})
+	})
+	protoParityLooks(t, func(pp *protoParity) {
+		conversation := agentStreamIdem(pp, false)
+		agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
+		pp.h.app.agentsView.railHidden = true
+		conversation.list.ScrollTo(0, ui.ListStart)
+		dump := pp.capture("stream-03-tab-host", conversation, protoHostTab)
+		assertStreamUserTab(pp, dump)
+		assertStreamUserFooter(pp, conversation, dump, protoHostTab, 672.2, 66, 403.3, 984.6, 110.3)
 	})
 }
 
 func assertStreamUserTurn(pp *protoParity, dump protoDump) {
 	t := pp.t
 	t.Helper()
-	lang := pp.h.app.language()
-	var bubble protoHit
-	for _, hit := range dump.Hits {
-		if hit.Role == "group" && hit.Label == i18n.Shared(lang, "desktop.agents.you") {
-			bubble = hit
-			break
-		}
-	}
-	if bubble.Rect.Width == 0 {
-		t.Fatalf("%s capture is missing the user bubble", dump.Scene)
-	}
 	// 01-sidebar-default-{dark,light}-stream.json: first .turn-user-wrap and .turn-user rects.
-	assertStreamNear(t, "user bubble x", bubble.Rect.X, 67.2)
-	assertStreamNear(t, "user bubble y", bubble.Rect.Y, 54)
-	assertStreamNear(t, "user bubble width", bubble.Rect.Width, 331.8)
-	assertStreamNear(t, "user bubble height", bubble.Rect.Height, 60.5)
+	var bubble protoRect
 	var border, fill protoBox
 	for _, box := range dump.Boxes {
 		if math.Abs(float64(box.Rect.X-67.2)) > 2 || math.Abs(float64(box.Rect.Y-54)) > 2 {
@@ -59,11 +55,19 @@ func assertStreamUserTurn(pp *protoParity, dump protoDump) {
 		}
 		if border.Rect.Width == 0 {
 			border = box
+			bubble = box.Rect
 		} else {
 			fill = box
 			break
 		}
 	}
+	if bubble.Width == 0 {
+		t.Fatalf("%s capture is missing the user bubble", dump.Scene)
+	}
+	assertStreamNear(t, "user bubble x", bubble.X, 67.2)
+	assertStreamNear(t, "user bubble y", bubble.Y, 54)
+	assertStreamNear(t, "user bubble width", bubble.Width, 331.8)
+	assertStreamNear(t, "user bubble height", bubble.Height, 60.5)
 	wantBorder, wantFill, wantText := "rgb(47, 50, 56)", "rgb(49, 52, 59)", "rgb(225, 227, 232)"
 	if pp.look.theme == "light" {
 		wantBorder, wantFill, wantText = "rgb(235, 238, 243)", "rgb(236, 239, 244)", "rgb(24, 26, 31)"
@@ -80,6 +84,95 @@ func assertStreamUserTurn(pp *protoParity, dump protoDump) {
 	if text.Weight != "400" || text.Color != wantText || text.Cut {
 		t.Errorf("user text weight/color/cut = %s/%q/%v, want 400/%q/false", text.Weight, text.Color, text.Cut, wantText)
 	}
+}
+
+func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, dump protoDump, host protoHost, bubbleX, bubbleY, bubbleWidth, footX, footY float32) {
+	t := pp.t
+	t.Helper()
+	label := i18n.Shared(pp.h.app.language(), "desktop.agents.copyPrompt")
+	for _, text := range dump.Texts {
+		if text.Text == label || text.Text == "14:18" {
+			t.Fatalf("prompt footer text %q is visible at rest", text.Text)
+		}
+	}
+	// Move into the bubble itself, away from both the footer hit and the selection area.
+	frame := pp.h.driver.Frame()
+	if err := pp.h.driver.Move(frame.X+dump.Root.X+bubbleX+bubbleWidth/2, frame.Y+dump.Root.Y+bubbleY+3); err != nil {
+		t.Fatal(err)
+	}
+	hovered := pp.capture(dump.Scene+"-hover", conversation, host)
+	// prototype.html:746 sets the hovered `.turn-user` border to var(--ide-border).
+	want := "rgb(57, 60, 68)"
+	if pp.look.theme == "light" {
+		want = "rgb(223, 226, 232)"
+	}
+	var border string
+	for _, box := range hovered.Boxes {
+		if math.Abs(float64(box.Rect.X-bubbleX)) < 8 && math.Abs(float64(box.Rect.Y-bubbleY)) < 8 &&
+			math.Abs(float64(box.Rect.Width-bubbleWidth)) < 8 {
+			border = box.Color
+			break
+		}
+	}
+	if border != want {
+		t.Errorf("hovered user bubble border = %q, want %s", border, want)
+	}
+	// The first `.turn-user-foot` and `.foot-action` in 01-sidebar-default-dark-stream.json
+	// and 03-tab-host-dark-stream.json (prototype.html:778–782, 1063–1068).
+	var copy protoRect
+	for _, hit := range hovered.Hits {
+		if hit.Role == "button" && hit.Label == label {
+			copy = hit.Rect
+			break
+		}
+	}
+	var timeText, copyText protoText
+	for _, text := range hovered.Texts {
+		if text.Text == label && copyText.Text == "" {
+			copyText = text
+		}
+		if text.Text == "14:18" {
+			timeText = text
+			break
+		}
+	}
+	if copy.Width == 0 || copyText.Text == "" || timeText.Text == "" {
+		t.Fatalf("prompt footer is missing its copy action or time on hover: hit=%+v copy=%+v time=%+v", copy, copyText, timeText)
+	}
+	if pp.look.language == "zh-Hans" {
+		assertStreamNear(t, "prompt copy button x", copy.X, footX)
+		assertStreamNear(t, "prompt copy button width", copy.Width, 56)
+		assertStreamNear(t, "prompt footer x", copy.X, footX)
+		assertStreamNear(t, "prompt time x", timeText.Rect.X, footX+64)
+	}
+	assertStreamNear(t, "prompt footer y", copy.Y, footY)
+	assertStreamNear(t, "prompt copy button height", copy.Height, 22)
+	assertStreamNear(t, "prompt time size", timeText.Size, 10.5)
+	assertStreamNear(t, "prompt copy label size", copyText.Size, 11)
+}
+
+func assertStreamUserTab(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	var bubble protoRect
+	for _, box := range dump.Boxes {
+		if math.Abs(float64(box.Rect.X-677)) < 2 && math.Abs(float64(box.Rect.Y-61)) < 2 && box.Color == protoColor(pp.h.app.agentTokens().borderSubtle) {
+			bubble = box.Rect
+			break
+		}
+	}
+	if bubble.Width == 0 {
+		t.Fatal("tab user bubble is missing")
+	}
+	// `.turn-user` x=672.2 y=66 w=403.3 and text x=685.2 (`03-tab-host-dark-stream.json`).
+	assertStreamNear(t, "tab user bubble right", bubble.X+bubble.Width, 1075.5)
+	for _, text := range dump.Texts {
+		if strings.HasPrefix(text.Text, "为什么高并发") {
+			assertStreamNear(t, "tab user text x", text.Rect.X, 690.1)
+			return
+		}
+	}
+	t.Fatal("tab user prompt text is missing")
 }
 
 func TestAgentStreamPrototypeContainerValues(t *testing.T) {

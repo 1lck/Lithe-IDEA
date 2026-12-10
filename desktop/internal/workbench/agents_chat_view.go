@@ -56,10 +56,8 @@ const (
 	// agentBubbleShare bounds the bubble of a prompt the user sent to a share of its row, in
 	// percent, and agentBubbleShareWide in an editor tab.
 	agentBubbleShare     = 88
-	agentBubbleShareWide = 75
-	// agentCardRadius rounds the bubble of a prompt the user sent; agentComposerRadius the prompt
-	// card, and agentChangedRadius the card of a turn's changed files.
-	agentCardRadius     = 14
+	agentBubbleShareWide = 72 // prototype.html:1573
+	// agentComposerRadius rounds the prompt card, and agentChangedRadius the changed-files card.
 	agentComposerRadius = 16
 	agentChangedRadius  = 11
 	// agentChangedShown bounds the changed files a turn lists.
@@ -490,69 +488,61 @@ func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, 
 	}
 }
 
-// agentUserRow declares a prompt the user sent as a bubble at the right of the transcript, as
-// wide as its words up to a share of the row: the files it attached, then its words, which can
-// be selected. A button that copies the prompt shows at the bubble's lower left while the
-// pointer is on the row. In an editor tab the bubble is roomier and its words larger.
+// agentUserRow draws the selectable prompt and any attachments on the right. The
+// footer takes up space even when hidden, so hovering does not shift the stream.
 func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, entry agents.Entry) {
-	lang := a.language()
-	wide := conversation.tab != 0
-	radius, padX, padY, size, share := float32(12), float32(12), float32(9), float32(13), float32(agentBubbleShare)
-	if wide {
-		radius, padX, padY, size, share = agentCardRadius, 14, 9, 13.5, agentBubbleShareWide
+	lang, tokens := a.language(), a.agentTokens()
+	share := float32(agentBubbleShare)
+	if conversation.tab != 0 {
+		share = agentBubbleShareWide
 	}
-	// The row names its region so the pointer on its blank area is on it; the copy button
-	// follows the row, whose state takes in what it holds, the bubble's text included. A group
-	// region leaves that text selectable, and names the prompt's speaker to assistive technology.
-	row := ui.Column(c).FillWidth().PadSides(0, 0, 4, 0).Gap(4).Items(ui.End)
+	row := ui.Column(c).FillWidth().Gap(4).Items(ui.End).
+		HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
 	row.Children(func() {
-		ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(radius).Background(a.agentTokens().surface2).
-			Border(1, a.agentTokens().borderSubtle).PadX(padX).PadY(padY).Gap(7).
-			HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true}).
-			Children(func() {
-				if len(entry.Attachments) > 0 {
-					a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
-				}
-				if entry.Text != "" {
-					if len(entry.Attachments) > 0 {
-						a.agentUserText(c.Part("text"), p, conversation, entry)
-					} else {
-						ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
-							ui.Wrap(c, entry.Text).FontSize(size).LineHeight(20.28).Color(a.agentTokens().textPrimary)
-						})
-					}
-				} else if len(entry.Attachments) > 0 {
-					a.agentUserText(c.Part("text"), p, conversation, entry)
-				}
-			})
-		if entry.Text != "" && a.agentCopyButton(c.Part("copy"), row, i18n.Shared(lang, "desktop.agents.copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
-			text := entry.Text
-			c.After(func() { a.copyAgentText(text) })
+		bubble := ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(12).Background(tokens.surface2).
+			Border(1, tokens.borderSubtle).PadX(12).PadY(9).Gap(7).StateFrom(row).
+			Hover(ui.Look{}.Border(tokens.border))
+		bubble.Children(func() {
+			if len(entry.Attachments) > 0 {
+				a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
+				a.agentUserText(c.Part("text"), p, conversation, entry)
+			} else if entry.Text != "" {
+				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
+					ui.Wrap(c, entry.Text).FontSize(13).LineHeight(20.28).Color(tokens.textPrimary)
+				})
+			}
+		})
+		shown := ui.Look{}.Opacity(1)
+		foot := ui.Row(c.Part("foot")).Width(90.9).Height(22).Gap(8).PadSides(0, 2, 0, 0).Items(ui.Center).Shrink(0).
+			Opacity(0).StateFrom(row).Hover(shown).Pressed(shown).Focus(shown)
+		if conversation.tab != 0 {
+			foot.MarginTop(5)
+		} else {
+			foot.MarginTop(-1.1)
 		}
+		foot.Children(func() {
+			if entry.Text != "" && a.agentCopyButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
+				text := entry.Text
+				c.After(func() { a.copyAgentText(text) })
+			}
+			if started := conversation.turnTimes[entry.Turn].started; !started.IsZero() {
+				ui.Text(c, agentClockTime(a.now(), started)).Width(24.9).FontSize(10.5).LineHeight(15.75).Color(tokens.textMuted).Shrink(0)
+			}
+		})
 	})
 }
 
-// agentCopyButton declares the quiet button of a card's head that copies it: a copy icon and
-// label, with help as its tooltip. It shows while the pointer is anywhere on card, or while
-// the button is pressed or the keyboard has it; otherwise it stays in place, invisible. It
-// reports a click.
-func (a *App) agentCopyButton(c ui.C, card ui.Box, label, help string) bool {
-	tones := a.agentTones()
+// agentCopyButton draws the text-only action in the prompt footer and reports a click.
+func (a *App) agentCopyButton(c ui.C, label string) bool {
+	tokens := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	shown := ui.Look{}.Opacity(1)
-	clicked := false
-	ui.Row(c.Part("reveal")).Absolute().Left(0).Bottom(0).Shrink(0).Opacity(0).StateFrom(card).Hover(shown).Pressed(shown).Focus(shown).Children(func() {
-		button := ui.ButtonBase(c, help).Height(20).PadX(5).Gap(4).Radius(5).Shrink(0).Items(ui.Center).Tooltip(help).
-			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-		hover := ui.Look{}.Color(a.colors.Text)
-		button.Children(func() {
-			ui.Icon(c, icons.Copy).Size(11, 11).Color(a.colors.Subtle).Shrink(0).StateFrom(button).Hover(hover)
-			ui.Text(c, label).FontSize(11).Color(a.colors.Subtle).StateFrom(button).Hover(hover)
-		})
-		clicked = button.Clicked()
+	button := ui.ButtonBase(c, label).Width(56).Height(22).PadX(6).Radius(4).Shrink(0).Items(ui.Center).Tooltip(label).
+		Hover(ui.Look{}.Background(tokens.surfaceHover)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	button.Children(func() {
+		ui.Text(c, label).FontSize(11).Color(tokens.textMuted).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
-	return clicked
+	return button.Clicked()
 }
 
 // agentActionButton declares a small ghost button of icon, with label beside it when withLabel
