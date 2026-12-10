@@ -72,6 +72,9 @@ var skillsBusy = tabBusyKey(librarySkills)
 
 // openNewSkill opens the dialog that makes a library skill, empty.
 func (m *Model) openNewSkill() {
+	if m.library.newSkill.saving {
+		return
+	}
 	m.library.newSkill = skillDialog{open: true}
 }
 
@@ -80,6 +83,9 @@ func (m *Model) openNewSkill() {
 func (m *Model) createSkill() {
 	l := &m.library
 	d := &l.newSkill
+	if d.saving {
+		return
+	}
 	name, description := strings.TrimSpace(d.name), strings.Join(strings.Fields(d.description), " ")
 	switch {
 	case name == "":
@@ -115,6 +121,9 @@ func (m *Model) createSkill() {
 // openSkill opens the editor on the library skill of name and reads its SKILL.md.
 func (m *Model) openSkill(name string) {
 	e := &m.library.skillEdit
+	if e.saving {
+		return
+	}
 	seq := e.seq
 	*e = skillEditor{open: true, name: name, seq: seq}
 	m.readSkill()
@@ -123,6 +132,9 @@ func (m *Model) openSkill(name string) {
 // readSkill reads the editor's skill again, replacing what the editor holds.
 func (m *Model) readSkill() {
 	e := &m.library.skillEdit
+	if e.saving {
+		return
+	}
 	name, source := e.name, m.opts.Source
 	e.loading, e.err, e.problem = true, "", ""
 	load(m, &e.seq, "agentLibrary.readSkill", func(ctx context.Context) (agents.SkillText, error) {
@@ -146,6 +158,9 @@ func (e *skillEditor) edited() bool {
 // changed since, or a front matter Core refuses, stays in the editor with why.
 func (m *Model) saveSkill() {
 	e := &m.library.skillEdit
+	if e.saving {
+		return
+	}
 	if !e.edited() {
 		m.closeSkill()
 		return
@@ -177,6 +192,9 @@ func (m *Model) saveSkill() {
 // closeSkill closes the editor, dropping what it holds.
 func (m *Model) closeSkill() {
 	e := &m.library.skillEdit
+	if e.saving {
+		return
+	}
 	e.seq++
 	*e = skillEditor{seq: e.seq}
 }

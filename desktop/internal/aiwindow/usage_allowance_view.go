@@ -113,7 +113,8 @@ func (w *window) alertsDialog(c ui.C) {
 	m := w.model
 	d := &m.usage.allowance.alerts
 	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.alertsTitle", map[string]string{"agent": m.agentName(d.agent)})
-	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: alertsDialogWidth}, func() {
+	open := true
+	closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: alertsDialogWidth, NoClose: d.saving}, func() {
 		ui.Column(c).FillWidth().Gap(12).Children(func() {
 			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.alertsHelp")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 			if len(d.windows) == 0 {
@@ -123,7 +124,7 @@ func (w *window) alertsDialog(c ui.C) {
 			for i := range d.windows {
 				window := &d.windows[i]
 				w.field(c.Key(keys.Next("window\x00"+window.id)), window.name, func() {
-					ui.TextField(c.Part("thresholds"), &window.text, window.name, i18n.Shared(w.lang, "desktop.aiWindow.usage.alertsPlaceholder")).FillWidth().Mono()
+					ui.TextField(c.Part("thresholds"), &window.text, window.name, i18n.Shared(w.lang, "desktop.aiWindow.usage.alertsPlaceholder")).Disabled(d.saving).FillWidth().Mono()
 					if _, ok := parseThresholds(window.text); !ok {
 						ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.alertsInvalid")).FontSize(11.5).Color(p.red).FillWidth()
 					}
@@ -134,13 +135,24 @@ func (w *window) alertsDialog(c ui.C) {
 			}
 		})
 	}, func() {
-		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			c.After(func() { d.open = false })
+		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, d.saving) {
+			c.After(func() {
+				if !d.saving {
+					d.open = false
+				}
+			})
 		}
 		if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, d.saving || !d.alertsValid()) {
 			c.After(m.saveAlerts)
 		}
 	})
+	if closed && !d.saving {
+		c.After(func() {
+			if !d.saving {
+				d.open = false
+			}
+		})
+	}
 }
 
 // historyDialog shows how much of each window of one agent's allowance was used over the last days:

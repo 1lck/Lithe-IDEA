@@ -172,3 +172,399 @@ func TestVisualLibraryInstructionSetEditorBusyDisabledInputs(t *testing.T) {
 		" v2",
 	)
 }
+
+type asyncFormVisualSpec struct {
+	prefix    string
+	page      Page
+	configure func(*Model)
+	setup     func(*testing.T, *window, *blockingAIWindowSource, *headless.Session, i18n.Language)
+	trigger   func(*testing.T, *window, *blockingAIWindowSource, *headless.Session, i18n.Language)
+	check     func(*testing.T, *window)
+}
+
+func visualHitOfRole(t *testing.T, session *headless.Session, label string, role gfx.Role) gfx.Hit {
+	t.Helper()
+	var hits []gfx.Hit
+	for _, hit := range session.Driver().Snapshot().Hits {
+		if hit.Label == label && hit.Role == role {
+			hits = append(hits, hit)
+		}
+	}
+	if len(hits) != 1 {
+		t.Fatalf("%q role %v hits = %d, want 1", label, role, len(hits))
+	}
+	return hits[0]
+}
+
+func visualClick(t *testing.T, session *headless.Session, hit gfx.Hit) {
+	t.Helper()
+	if err := session.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func captureAsyncFormVisual(t *testing.T, out string, spec asyncFormVisualSpec) {
+	t.Helper()
+	for _, tc := range []struct {
+		name     string
+		theme    string
+		language i18n.Language
+	}{
+		{name: "dark", theme: "dark", language: i18n.Chinese},
+		{name: "light", theme: "light", language: i18n.English},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := newBlockingAIWindowSource(newFakeSource())
+			w, _ := openScenarioOver(t, src, tc.language, tc.theme == "dark", spec.page)
+			if spec.configure != nil {
+				spec.configure(w.model)
+			}
+			config := w.config()
+			config.Height = 1000
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			t.Cleanup(src.ReleaseAll)
+
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			settle(t, w.model)
+			w.inv.Invalidate()
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Rest(); err != nil {
+				t.Fatal(err)
+			}
+
+			spec.setup(t, w, src, session, tc.language)
+			if err := session.Rest(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Screenshot(filepath.Join(out, spec.prefix+"-idle-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			spec.trigger(t, w, src, session, tc.language)
+			w.inv.Invalidate()
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Rest(); err != nil {
+				t.Fatal(err)
+			}
+			spec.check(t, w)
+			if err := session.Screenshot(filepath.Join(out, spec.prefix+"-busy-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+			src.ReleaseAll()
+			settle(t, w.model)
+		})
+	}
+}
+
+func TestVisualPlansInlineBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("naming", func(t *testing.T) {
+		captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+			prefix: "plans-naming",
+			page:   PageAgents,
+			setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				w.model.startNaming()
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				hit := visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.plans.name"))
+				visualClick(t, session, hit)
+				if err := session.Driver().Type("Sprint Plan"); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, _ i18n.Language) {
+				src.captureGate.Arm(nil)
+				if err := session.Driver().Key(gfx.KeyEnter, 0); err != nil {
+					t.Fatal(err)
+				}
+				src.captureGate.Await(t, "CapturePlan")
+			},
+			check: func(t *testing.T, w *window) {
+				if !w.model.plans.busy[newPlanItem] {
+					t.Fatal("plans model did not enter naming busy state")
+				}
+			},
+		})
+	})
+
+	t.Run("rename", func(t *testing.T) {
+		captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+			prefix: "plans-rename",
+			page:   PageAgents,
+			setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				w.model.togglePlan(focusPlan)
+				w.model.startRename(focusPlan)
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				hit := visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.plans.name"))
+				visualClick(t, session, hit)
+				if err := session.Driver().Type(" Next"); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, _ i18n.Language) {
+				src.renameGate.Arm(nil)
+				if err := session.Driver().Key(gfx.KeyEnter, 0); err != nil {
+					t.Fatal(err)
+				}
+				src.renameGate.Await(t, "RenamePlan")
+			},
+			check: func(t *testing.T, w *window) {
+				if !w.model.plans.busy[focusPlan] {
+					t.Fatal("plans model did not enter rename busy state")
+				}
+			},
+		})
+	})
+}
+
+func TestVisualSkillsDialogsBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("new", func(t *testing.T) {
+		captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+			prefix: "skills-new",
+			page:   PageLibrary,
+			configure: func(m *Model) {
+				m.showLibraryTab(librarySkills)
+			},
+			setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				w.model.openNewSkill()
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.library.skills.name")))
+				if err := session.Driver().Type("audit-skill"); err != nil {
+					t.Fatal(err)
+				}
+				visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.library.skills.description")))
+				if err := session.Driver().Type("Checks style"); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				src.createGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.library.skills.create"), gfx.RoleButton))
+				src.createGate.Await(t, "CreateSkill")
+			},
+			check: func(t *testing.T, w *window) {
+				if !w.model.library.newSkill.saving {
+					t.Fatal("newSkillDialog did not enter saving state")
+				}
+			},
+		})
+	})
+
+	t.Run("edit", func(t *testing.T) {
+		captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+			prefix: "skills-edit",
+			page:   PageLibrary,
+			configure: func(m *Model) {
+				m.showLibraryTab(librarySkills)
+			},
+			setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				w.model.openSkill("release-notes")
+				settle(t, w.model)
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.library.skills.file")))
+				if err := session.Driver().Type("\nVerify screenshots."); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				src.writeGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.save"), gfx.RoleButton))
+				src.writeGate.Await(t, "WriteSkill")
+			},
+			check: func(t *testing.T, w *window) {
+				if !w.model.library.skillEdit.saving {
+					t.Fatal("skillEditorDialog did not enter saving state")
+				}
+			},
+		})
+	})
+}
+
+func TestVisualUsagePriceFormBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+		prefix: "pricing-form",
+		page:   PageUsage,
+		setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+			w.model.openPrices()
+			settle(t, w.model)
+			w.model.editPrice("")
+			w.inv.Invalidate()
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.usage.priceModel")))
+			if err := session.Driver().Type("custom-model"); err != nil {
+				t.Fatal(err)
+			}
+			visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.usage.priceInput")))
+			if err := session.Driver().Type("1.5"); err != nil {
+				t.Fatal(err)
+			}
+			visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.usage.priceOutput")))
+			if err := session.Driver().Type("6"); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+			src.priceGate.Arm(nil)
+			visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.save"), gfx.RoleButton))
+			src.priceGate.Await(t, "SetPrice")
+		},
+		check: func(t *testing.T, w *window) {
+			if !w.model.pricing.prices.saving {
+				t.Fatal("pricesDialog did not enter saving state")
+			}
+		},
+	})
+}
+
+func TestVisualUsageAlertsDialogBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+		prefix: "usage-alerts",
+		page:   PageUsage,
+		setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, _ i18n.Language) {
+			w.model.openAlerts(alphaLimits(t, w.model))
+			w.inv.Invalidate()
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			d := &w.model.usage.allowance.alerts
+			visualClick(t, session, visualTextFieldHit(t, session, d.windows[0].name))
+			if err := session.Driver().Type("50, 80"); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+			src.alertGate.Arm(nil)
+			visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.save"), gfx.RoleButton))
+			src.alertGate.Await(t, "SetRateAlert")
+		},
+		check: func(t *testing.T, w *window) {
+			if !w.model.usage.allowance.alerts.saving {
+				t.Fatal("alertsDialog did not enter saving state")
+			}
+		},
+	})
+}
+
+func TestVisualLibraryPasteServersBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+		prefix: "library-paste",
+		page:   PageLibrary,
+		configure: func(m *Model) {
+			m.showLibraryTab(libraryServers)
+		},
+		setup: func(t *testing.T, w *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+			src.parsed = agents.ParsedServers{
+				Servers: []agents.LibraryServer{{Name: "notes-mcp", Transport: "stdio", Command: "notes-server"}},
+			}
+			w.model.openServer("")
+			w.model.library.server.showPaste(true)
+			w.inv.Invalidate()
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.library.servers.pasteLabel")))
+			if err := session.Driver().Type(`{"notes":{"command":"notes"}}`); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+			src.parseGate.Arm(nil)
+			visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.library.servers.read"), gfx.RoleButton))
+			src.parseGate.Await(t, "ParseServers")
+		},
+		check: func(t *testing.T, w *window) {
+			if !w.model.library.server.reading {
+				t.Fatal("serverDialog paste mode did not enter reading state")
+			}
+		},
+	})
+}
