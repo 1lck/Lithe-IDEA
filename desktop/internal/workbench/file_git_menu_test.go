@@ -849,3 +849,244 @@ func TestFileGitMenuResolvesFilesInSummarizedUntrackedDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestFileGitMenuReflectsInFlightOptimisticStaging(t *testing.T) {
+	const file = "f.txt"
+	parent := fileMenuDiffTestRoot(t)
+	root := filepath.Join(parent, "real")
+	fileMenuDiffRepository(t, root, file)
+	projectRoot := root
+	if runtime.GOOS != "windows" {
+		alias := filepath.Join(parent, "project-link")
+		fileMenuDiffLink(t, root, alias)
+		projectRoot = alias
+	}
+	kernel := &controlledCommitKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarnessWithOptions(t, fileMenuDiffOptions(t, kernel, "dark", "en-US"))
+	p := h.openTree(t, projectRoot)
+	h.settleUntil("unstaged change", func() bool {
+		change, ok := p.git.changeAt(file)
+		return ok && change.Worktree && !change.Staged
+	})
+
+	started, release := make(chan struct{}), make(chan struct{})
+	releaseWrite := sync.OnceFunc(func() { close(release) })
+	defer releaseWrite()
+	kernel.mu.Lock()
+	kernel.stageStarted, kernel.stageRelease = started, release
+	kernel.mu.Unlock()
+
+	h.click(center(h.button(itemCommit)))
+	h.await("Stage checkbox in Commit", func() bool {
+		_, ok := h.findPageHit(h.app.text.Commit.StageFile(file))
+		return ok
+	})
+	h.sendNamed(h.app.text.Commit.StageFile(file))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for blocked GitStage")
+	}
+
+	h.sendClick(center(h.button(itemProject)))
+	h.await("file row in Project tree while GitStage is blocked", func() bool {
+		return slices.ContainsFunc(h.driver.Snapshot().Hits, func(hit gfx.Hit) bool {
+			return !hit.IsLabel && hit.Label == file
+		})
+	})
+
+	gitLabel := h.shared("desktop.files.gitSubmenu")
+	stageCommit := h.shared("desktop.files.stageAndCommit")
+	stage := h.shared("desktop.files.stage")
+	unstage := h.shared("desktop.files.unstage")
+
+	openTreeGitSubmenuWhileBlocked := func() []string {
+		t.Helper()
+		pt := center(h.treeRowHit(file).Bounds)
+		if err := h.driver.ClickButton(pt.X, pt.Y, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		h.await("Git submenu item while GitStage is blocked", func() bool {
+			return slices.Contains(h.topMenuItems(), gitLabel)
+		})
+		h.sendClick(center(h.popupHit(gitLabel)))
+		h.await("populated Git submenu while GitStage is blocked", func() bool {
+			items := h.topMenuItems()
+			return slices.Contains(items, unstage) || slices.Contains(items, stage)
+		})
+		return h.topMenuItems()
+	}
+
+	actions := openTreeGitSubmenuWhileBlocked()
+	if !slices.Contains(actions, unstage) || slices.Contains(actions, stage) || slices.Contains(actions, stageCommit) {
+		t.Fatalf("blocked in-flight stage menu actions = %v, want Unstage without Stage/StageAndCommit", actions)
+	}
+
+	h.sendClick(center(h.popupHit(unstage)))
+	reopened := openTreeGitSubmenuWhileBlocked()
+	if !slices.Contains(reopened, stage) || !slices.Contains(reopened, stageCommit) || slices.Contains(reopened, unstage) {
+		t.Fatalf("reopened menu after queued unstage = %v, want Stage and StageAndCommit without Unstage", reopened)
+	}
+
+	h.app.writeStaging(p, true, []string{file})
+	if err := h.driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	h.await("open submenu refreshes to Unstage after queued stage", func() bool {
+		items := h.topMenuItems()
+		return slices.Contains(items, unstage) && !slices.Contains(items, stage) && !slices.Contains(items, stageCommit)
+	})
+
+	h.app.writeStaging(p, false, []string{file})
+	if err := h.driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	h.await("open submenu refreshes back to Stage after queued unstage", func() bool {
+		items := h.topMenuItems()
+		return slices.Contains(items, stage) && slices.Contains(items, stageCommit) && !slices.Contains(items, unstage)
+	})
+	for range 3 {
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	releaseWrite()
+	h.settleUntil("all queued staging writes finish", func() bool { return !p.commit.stagingActive() })
+	if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("final index paths = %q, want empty", got)
+	}
+	if got := gitRun(t, root, "diff", "--name-only"); got != file {
+		t.Fatalf("final worktree paths = %q, want %q", got, file)
+	}
+}
+
+func TestFileGitMenuStagedRenameSupportsAnnotateUnstageAndRollback(t *testing.T) {
+	for _, action := range []string{"rollback", "unstage"} {
+		t.Run(action, func(t *testing.T) {
+			root := newTestRepository(t)
+			if err := os.WriteFile(filepath.Join(root, "old.txt"), []byte("old content\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			gitRun(t, root, "add", "old.txt")
+			gitRun(t, root, "commit", "-m", "track old.txt")
+			gitRun(t, root, "mv", "old.txt", "new.txt")
+
+			h := newHarness(t, &gitKernel{Client: core.NewClient()})
+			h.app.delays = logDelays{}
+			p := h.openTree(t, root)
+			h.settleUntil("staged rename in repository and tree", func() bool {
+				return p.git.isRepository() && p.tree.find("new.txt") != nil
+			})
+
+			h.rightClickAt(h.treeRowHit("new.txt").Bounds)
+			h.popupClick(h.shared("desktop.files.gitSubmenu"))
+			actions := h.topMenuItems()
+
+			annotate := h.shared("git.blame.annotate")
+			unstage := h.shared("desktop.files.unstage")
+			stage := h.shared("desktop.files.stage")
+			stageCommit := h.shared("desktop.files.stageAndCommit")
+			showDiff := h.shared("desktop.files.showDiff")
+			rollback := h.shared("git.rollback")
+
+			for _, want := range []string{annotate, unstage, showDiff, rollback} {
+				if !slices.Contains(actions, want) {
+					t.Fatalf("staged rename menu = %v, missing %q", actions, want)
+				}
+			}
+			for _, forbid := range []string{stage, stageCommit} {
+				if slices.Contains(actions, forbid) {
+					t.Fatalf("staged rename menu = %v, unexpectedly contains %q", actions, forbid)
+				}
+			}
+
+			switch action {
+			case "rollback":
+				h.popupClick(rollback)
+				confirm := p.review.rollback
+				if !confirm.open || len(confirm.changes) != 1 || confirm.changes[0].Path != "new.txt" || confirm.changes[0].OriginalPath != "old.txt" {
+					t.Fatalf("rollback confirmation = %+v, want staged rename new.txt <- old.txt", confirm)
+				}
+				h.clickShared("git.rollback.confirm")
+				h.settleUntil("staged rename rollback finishes", func() bool {
+					_, stillChanged := p.git.changeAt("new.txt")
+					return !p.review.rollback.open && !p.review.rollback.busy && !stillChanged
+				})
+				if _, err := os.Stat(filepath.Join(root, "new.txt")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("new.txt still exists after rollback: err=%v", err)
+				}
+				body, err := os.ReadFile(filepath.Join(root, "old.txt"))
+				if err != nil || string(body) != "old content\n" {
+					t.Fatalf("restored old.txt = %q, err=%v; want %q", body, err, "old content\n")
+				}
+				if got := gitRun(t, root, "diff", "--cached", "--name-only"); got != "" {
+					t.Fatalf("index still contains staged changes after rename rollback: %q", got)
+				}
+			case "unstage":
+				h.popupClick(unstage)
+				h.settleUntil("staged rename unstage finishes", func() bool {
+					return !p.commit.stagingActive() && gitRun(t, root, "diff", "--cached", "--name-only") == ""
+				})
+				if got := gitRun(t, root, "status", "--porcelain", "--", "old.txt", "new.txt"); !strings.Contains(got, "D old.txt") || !strings.Contains(got, "?? new.txt") {
+					t.Fatalf("status after unstaging rename = %q, want unstaged deletion of old.txt and untracked new.txt", got)
+				}
+			}
+		})
+	}
+}
+
+func TestFileGitMenuHidesActionsForTopLevelAndDirectoryIgnoredFiles(t *testing.T) {
+	root := newTestRepository(t)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("*.ignored\nignored_dir/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "add", ".gitignore")
+	gitRun(t, root, "commit", "-m", "add ignore rules")
+	writeTreeFiles(t, root, "root.ignored", "ignored_dir/sub/inside.txt")
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	h.app.delays = logDelays{}
+	p := h.openTree(t, root)
+	h.settleUntil("repository status and ignored_dir in tree", func() bool {
+		return p.git.isRepository() && p.tree.find("root.ignored") != nil && p.tree.find("ignored_dir") != nil
+	})
+	h.app.toggleFolder(p, p.tree.find("ignored_dir"))
+	h.settleUntil("ignored_dir/sub in tree", func() bool { return p.tree.find("ignored_dir/sub") != nil })
+	if sub := p.tree.find("ignored_dir/sub"); !sub.expanded {
+		h.app.toggleFolder(p, sub)
+	}
+	h.settleUntil("ignored_dir/sub/inside.txt visible in tree", func() bool {
+		return slices.ContainsFunc(h.driver.Snapshot().Hits, func(hit gfx.Hit) bool {
+			return !hit.IsLabel && hit.Label == "inside.txt" && h.treeRowOwned(hit.ID)
+		})
+	})
+
+	forbidden := []string{
+		h.shared("desktop.files.stage"),
+		h.shared("desktop.files.stageAndCommit"),
+		h.shared("desktop.files.unstage"),
+		h.shared("desktop.files.showDiff"),
+		h.shared("git.blame.annotate"),
+		h.shared("git.rollback"),
+	}
+	for _, rowLabel := range []string{"root.ignored", "inside.txt"} {
+		h.rightClickAt(h.treeRowHit(rowLabel).Bounds)
+		h.popupClick(h.shared("desktop.files.gitSubmenu"))
+		actions := h.topMenuItems()
+		for _, item := range forbidden {
+			if slices.Contains(actions, item) {
+				t.Errorf("%s unexpectedly offers %q (actions=%v)", rowLabel, item, actions)
+			}
+		}
+		for range 3 {
+			if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.settle()
+	}
+}

@@ -4,16 +4,24 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
+type fileGitMenuReply struct {
+	file *core.GitFileMenuContext
+	err  error
+}
+
 type pendingFileGitContext struct {
 	ctx                 context.Context
 	session, root, path string
-	reply               chan *core.GitFileContext
+	pendingStaging      []core.GitPendingStaging
+	reply               chan fileGitMenuReply
 }
 
 type gatedFileGitContextKernel struct {
@@ -23,8 +31,15 @@ type gatedFileGitContextKernel struct {
 	stop    <-chan struct{}
 }
 
-func (k gatedFileGitContextKernel) ResolveGitFileContext(ctx context.Context, root, path string) (*core.GitFileContext, error) {
-	call := pendingFileGitContext{ctx, logRemoteSession(ctx), root, path, make(chan *core.GitFileContext, 1)}
+func (k gatedFileGitContextKernel) ResolveGitFileMenu(ctx context.Context, root, path string, pendingStaging []core.GitPendingStaging) (*core.GitFileMenuContext, error) {
+	call := pendingFileGitContext{
+		ctx:            ctx,
+		session:        logRemoteSession(ctx),
+		root:           root,
+		path:           path,
+		pendingStaging: slices.Clone(pendingStaging),
+		reply:          make(chan fileGitMenuReply, 1),
+	}
 	select {
 	case k.started <- call:
 	case <-k.stop:
@@ -34,7 +49,7 @@ func (k gatedFileGitContextKernel) ResolveGitFileContext(ctx context.Context, ro
 	// at the same time that the request is cancelled.
 	select {
 	case reply := <-call.reply:
-		return reply, nil
+		return reply.file, reply.err
 	case <-k.stop:
 		return nil, context.Canceled
 	}
@@ -133,9 +148,9 @@ func TestFileGitMenuDropsLateOwnership(t *testing.T) {
 			default:
 				t.Fatal("replaced lookup was not cancelled")
 			}
-			resolved := &core.GitFileContext{Root: p.nested.discovered[0].Path, Path: "new.txt"}
-			current.reply <- resolved
-			old.reply <- &core.GitFileContext{Root: filepath.Join(root, "repo"), Path: "old.txt"}
+			resolved := &core.GitFileMenuContext{Root: p.nested.discovered[0].Path, Path: "new.txt", Menu: &core.GitFileMenu{}}
+			current.reply <- fileGitMenuReply{file: resolved}
+			old.reply <- fileGitMenuReply{file: &core.GitFileMenuContext{Root: filepath.Join(root, "repo"), Path: "old.txt", Menu: &core.GitFileMenu{}}}
 			if err := a.tasks.running.WaitContext(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +193,7 @@ func TestFileGitMenuRequiresCurrentDiscoveryForOtherRoots(t *testing.T) {
 	if !ok || session != "current" {
 		t.Fatalf("the trusted session with its own status is unavailable: %q, %t", session, ok)
 	}
-	file := &core.GitFileContext{Root: filepath.ToSlash(root), Path: "file.txt"}
+	file := &core.GitFileMenuContext{Root: filepath.ToSlash(root), Path: "file.txt", Menu: &core.GitFileMenu{}}
 	if _, _, _, ok := p.repositoryForGitFile(file, "", session); ok {
 		t.Fatal("a status path alone was accepted without a confirmed root")
 	}
@@ -186,7 +201,7 @@ func TestFileGitMenuRequiresCurrentDiscoveryForOtherRoots(t *testing.T) {
 	if !ok || id != p.ownID() || repoRoot != root || rel != file.Path {
 		t.Fatalf("own file resolved to %q, %q, %q, %t", id, repoRoot, rel, ok)
 	}
-	file = &core.GitFileContext{Root: filepath.ToSlash(other), Path: "file.txt"}
+	file = &core.GitFileMenuContext{Root: filepath.ToSlash(other), Path: "file.txt", Menu: &core.GitFileMenu{}}
 	if _, _, _, ok := p.repositoryForGitFile(file, filepath.ToSlash(root), session); ok {
 		t.Fatal("a different checkout used a previous session's discovery")
 	}
@@ -200,83 +215,140 @@ func TestFileGitMenuRequiresCurrentDiscoveryForOtherRoots(t *testing.T) {
 	}
 }
 
-func TestSummarizedUntrackedParent(t *testing.T) {
-	changes := []core.GitChange{
-		{Path: "bulk/", Status: "??", Untracked: true, UntrackedFileCount: 101},
-		{Path: "nested/", Status: "??", Untracked: true, UntrackedFileCount: 0},
-		{Path: "tracked-dir/", Status: "M ", Untracked: false, UntrackedFileCount: 105},
-		{Path: "noslash", Status: "??", Untracked: true, UntrackedFileCount: 105},
+func TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	kernel := gatedFileGitContextKernel{
+		started: make(chan pendingFileGitContext, 2),
+		ownRoot: make(chan [2]string, 2),
+		stop:    ctx.Done(),
 	}
-	if dirs := summarizedUntrackedDirs(changes); len(dirs) != 1 || dirs[0] != "bulk/" {
-		t.Fatalf("summarizedUntrackedDirs = %v, want [bulk/]", dirs)
+	root := t.TempDir()
+	repoPath := filepath.Join(root, "repo")
+	p := &project{
+		root: root,
+		ctx:  ctx,
+		git:  gitState{loaded: true, status: core.GitStatus{RepositoryRoot: "."}},
 	}
-	cases := []struct {
-		rel      string
-		wantDir  string
-		wantOkay bool
-	}{
-		{rel: "bulk/item-001.txt", wantDir: "bulk/", wantOkay: true},
-		{rel: "bulk/a-sub/deep.txt", wantDir: "bulk/a-sub/", wantOkay: true},
-		{rel: "bulk/a-sub/nested/deep.txt", wantDir: "bulk/a-sub/nested/", wantOkay: true},
-		{rel: "bulk-other/tracked.txt", wantDir: "", wantOkay: false},
-		{rel: "bulky.txt", wantDir: "", wantOkay: false},
-		{rel: "bulk/", wantDir: "", wantOkay: false},
-		{rel: "", wantDir: "", wantOkay: false},
-		{rel: "nested/a.txt", wantDir: "", wantOkay: false},
-		{rel: "tracked-dir/a.txt", wantDir: "", wantOkay: false},
-		{rel: "noslash/a.txt", wantDir: "", wantOkay: false},
-	}
-	for _, tc := range cases {
-		gotDir, gotOkay := summarizedUntrackedParent(changes, tc.rel)
-		if gotDir != tc.wantDir || gotOkay != tc.wantOkay {
-			t.Errorf("summarizedUntrackedParent(%q) = (%q, %v), want (%q, %v)", tc.rel, gotDir, gotOkay, tc.wantDir, tc.wantOkay)
+	p.trust.codeAllowed.Store(true)
+	p.nested.discovered = []core.WorkspaceRepository{{
+		ID: "repo", Path: filepath.ToSlash(repoPath), Role: core.RepositoryNested,
+	}}
+	p.commit.stagingRunning = true
+	p.commit.stagingCurrent = &stagingOp{root: repoPath, stage: true, paths: []string{"old.txt", "new.txt"}}
+	p.commit.stagingQueue = []stagingOp{{root: repoPath, stage: false, all: true, paths: []string{"ignored-because-all"}}}
+	a := &App{kernel: kernel, project: p}
+
+	drainPending := func() {
+		t.Helper()
+		for {
+			a.tasks.mu.Lock()
+			pending := a.tasks.pending
+			a.tasks.pending = nil
+			a.tasks.mu.Unlock()
+			if len(pending) == 0 {
+				return
+			}
+			for _, apply := range pending {
+				apply(a)
+			}
 		}
 	}
-}
-
-type untrackedReply struct {
-	changes []core.GitChange
-	err     error
-}
-
-type pendingUntrackedLookup struct {
-	ctx       context.Context
-	root, dir string
-	reply     chan untrackedReply
-}
-
-type gatedUntrackedFileMenuKernel struct {
-	gatedFileGitContextKernel
-	untrackedStarted chan pendingUntrackedLookup
-}
-
-func (k gatedUntrackedFileMenuKernel) GitUntrackedDirectory(ctx context.Context, root, directory string) ([]core.GitChange, error) {
-	call := pendingUntrackedLookup{ctx: ctx, root: root, dir: directory, reply: make(chan untrackedReply, 1)}
-	select {
-	case k.untrackedStarted <- call:
-	case <-k.stop:
-		return nil, context.Canceled
+	awaitCall := func() pendingFileGitContext {
+		t.Helper()
+		select {
+		case call := <-kernel.started:
+			return call
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for ResolveGitFileMenu")
+			return pendingFileGitContext{}
+		}
 	}
-	select {
-	case reply := <-call.reply:
-		return reply.changes, reply.err
-	case <-k.stop:
-		return nil, context.Canceled
+
+	open := true
+	req := fileGitMenuRequest{project: p, path: filepath.Join(repoPath, "new.txt"), open: &open}
+	a.loadFileGitMenu(req)
+
+	call1 := awaitCall()
+	wantPending1 := []core.GitPendingStaging{
+		{Root: repoPath, Stage: true, Paths: []string{"old.txt", "new.txt"}},
+		{Root: repoPath, Stage: false, All: true},
 	}
+	if !reflect.DeepEqual(call1.pendingStaging, wantPending1) {
+		t.Fatalf("pendingStaging = %+v, want %+v", call1.pendingStaging, wantPending1)
+	}
+
+	a.enqueueStaging(p, stagingOp{root: repoPath, stage: true, paths: []string{"new.txt"}})
+
+	firstResolved := &core.GitFileMenuContext{
+		Root: filepath.ToSlash(repoPath),
+		Path: "new.txt",
+		Menu: &core.GitFileMenu{Tracked: true, Actions: core.GitFileMenuActions{Stage: true}},
+	}
+	call1.reply <- fileGitMenuReply{file: firstResolved}
+
+	if err := a.tasks.running.WaitContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	drainPending()
+	call2 := awaitCall()
+
+	lookup := a.fileGitLookup
+	if lookup == nil || lookup.file != firstResolved || !lookup.loading {
+		t.Fatalf("refresh cleared prior file or loading flag: %+v", lookup)
+	}
+	wantPending2 := []core.GitPendingStaging{
+		{Root: repoPath, Stage: true, Paths: []string{"old.txt", "new.txt"}},
+		{Root: repoPath, Stage: false, All: true},
+		{Root: repoPath, Stage: true, Paths: []string{"new.txt"}},
+	}
+	if !reflect.DeepEqual(call2.pendingStaging, wantPending2) {
+		t.Fatalf("refresh pendingStaging = %+v, want %+v", call2.pendingStaging, wantPending2)
+	}
+
+	call2.reply <- fileGitMenuReply{err: errors.New("status failed")}
+	if err := a.tasks.running.WaitContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	drainPending()
+	if lookup.loading || lookup.file != firstResolved {
+		t.Fatalf("refresh failure mutated lookup state: loading=%v file=%+v", lookup.loading, lookup.file)
+	}
+
+	p.commit.stagingCurrent = nil
+	p.commit.stagingQueue = nil
+	p.commit.stagingRunning = false
+	p.commit.stagingRevision++
+	a.refreshFileGitMenu(lookup)
+	call3 := awaitCall()
+	if len(call3.pendingStaging) != 0 {
+		t.Fatalf("expected empty pendingStaging after drain, got %+v", call3.pendingStaging)
+	}
+	updatedResolved := &core.GitFileMenuContext{
+		Root: filepath.ToSlash(repoPath),
+		Path: "new.txt",
+		Menu: &core.GitFileMenu{Tracked: true, Actions: core.GitFileMenuActions{Unstage: true}},
+	}
+	call3.reply <- fileGitMenuReply{file: updatedResolved}
+	if err := a.tasks.running.WaitContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	drainPending()
+	if lookup.loading || lookup.file != updatedResolved {
+		t.Fatalf("settled refresh got loading=%v file=%+v, want updated", lookup.loading, lookup.file)
+	}
+	a.clearFileGitMenu()
 }
 
-func TestFileGitMenuUntrackedLookupDropsLateAnswer(t *testing.T) {
+func TestFileGitMenuLookupDropsLateAnswerAndSettlesErrors(t *testing.T) {
 	for _, scene := range []string{"menu closed", "file changed", "trust revoked", "error settles", "canceled stays unresolved"} {
 		t.Run(scene, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			kernel := gatedUntrackedFileMenuKernel{
-				gatedFileGitContextKernel: gatedFileGitContextKernel{
-					started: make(chan pendingFileGitContext, 2),
-					ownRoot: make(chan [2]string, 2),
-					stop:    ctx.Done(),
-				},
-				untrackedStarted: make(chan pendingUntrackedLookup, 2),
+			kernel := gatedFileGitContextKernel{
+				started: make(chan pendingFileGitContext, 2),
+				ownRoot: make(chan [2]string, 2),
+				stop:    ctx.Done(),
 			}
 			root := t.TempDir()
 			repoPath := filepath.Join(root, "repo")
@@ -292,77 +364,63 @@ func TestFileGitMenuUntrackedLookupDropsLateAnswer(t *testing.T) {
 			req := fileGitMenuRequest{project: p, path: oldPath, open: &open}
 			a.loadFileGitMenu(req)
 
-			var initialCall pendingFileGitContext
+			var call pendingFileGitContext
 			select {
-			case initialCall = <-kernel.started:
+			case call = <-kernel.started:
 			case <-ctx.Done():
-				t.Fatal("timed out waiting for initial ResolveGitFileContext")
+				t.Fatal("timed out waiting for ResolveGitFileMenu")
 			}
-			initialCall.reply <- &core.GitFileContext{
-				Root: filepath.ToSlash(repoPath),
-				Path: "bulk/item-001.txt",
-			}
-			if err := a.tasks.running.WaitContext(ctx); err != nil {
-				t.Fatal(err)
-			}
-			for _, apply := range a.tasks.pending {
-				apply(a)
-			}
-			a.tasks.pending = nil
 
 			lookup := a.fileGitLookup
-			if lookup == nil || lookup.file == nil || lookup.untrackedResolved {
-				t.Fatalf("unexpected lookup state before late status: %+v", lookup)
+			if lookup == nil || !lookup.loading {
+				t.Fatalf("unexpected lookup state before reply: %+v", lookup)
 			}
 
-			a.loadFileGitMenuUntracked(lookup, repoPath, "bulk/item-001.txt", "bulk/")
-			var untrackedCall pendingUntrackedLookup
-			select {
-			case untrackedCall = <-kernel.untrackedStarted:
-			case <-ctx.Done():
-				t.Fatal("timed out waiting for GitUntrackedDirectory")
+			resolved := &core.GitFileMenuContext{
+				Root: filepath.ToSlash(repoPath),
+				Path: "bulk/item-001.txt",
+				Menu: &core.GitFileMenu{
+					Change:  &core.GitChange{Path: "bulk/item-001.txt", Status: "??", Untracked: true, CanToggleStaging: true},
+					Actions: core.GitFileMenuActions{StageAndCommit: true, Stage: true, ShowDiff: true, Rollback: true},
+				},
 			}
-			if untrackedCall.root != repoPath || untrackedCall.dir != "bulk/" {
-				t.Fatalf("GitUntrackedDirectory got (%q, %q), want (%q, %q)", untrackedCall.root, untrackedCall.dir, repoPath, "bulk/")
-			}
-
-			entry := core.GitChange{Path: "bulk/item-001.txt", Status: "??", Untracked: true, CanToggleStaging: true}
 			switch scene {
 			case "menu closed":
 				open = false
 				a.finishFileGitMenuPaint()
 				select {
-				case <-untrackedCall.ctx.Done():
+				case <-call.ctx.Done():
 				default:
-					t.Fatal("closing the menu did not cancel the untracked directory lookup")
+					t.Fatal("closing the menu did not cancel ResolveGitFileMenu")
 				}
-				untrackedCall.reply <- untrackedReply{changes: []core.GitChange{entry}}
+				call.reply <- fileGitMenuReply{file: resolved}
 			case "file changed":
 				newReq := fileGitMenuRequest{project: p, path: filepath.Join(repoPath, "bulk", "item-002.txt"), open: &open}
 				a.loadFileGitMenu(newReq)
 				select {
-				case <-untrackedCall.ctx.Done():
+				case <-call.ctx.Done():
 				default:
-					t.Fatal("switching the file did not cancel the previous untracked directory lookup")
+					t.Fatal("switching the file did not cancel ResolveGitFileMenu")
 				}
 				var replacement pendingFileGitContext
 				select {
 				case replacement = <-kernel.started:
 				case <-ctx.Done():
-					t.Fatal("timed out waiting for replacement ResolveGitFileContext")
+					t.Fatal("timed out waiting for replacement ResolveGitFileMenu")
 				}
-				replacement.reply <- &core.GitFileContext{
+				replacement.reply <- fileGitMenuReply{file: &core.GitFileMenuContext{
 					Root: filepath.ToSlash(repoPath),
 					Path: "bulk/item-002.txt",
-				}
-				untrackedCall.reply <- untrackedReply{changes: []core.GitChange{entry}}
+					Menu: &core.GitFileMenu{},
+				}}
+				call.reply <- fileGitMenuReply{file: resolved}
 			case "trust revoked":
 				p.trust.codeAllowed.Store(false)
-				untrackedCall.reply <- untrackedReply{changes: []core.GitChange{entry}}
+				call.reply <- fileGitMenuReply{file: resolved}
 			case "error settles":
-				untrackedCall.reply <- untrackedReply{err: errors.New("ls-files failed")}
+				call.reply <- fileGitMenuReply{err: errors.New("status failed")}
 			case "canceled stays unresolved":
-				untrackedCall.reply <- untrackedReply{err: context.Canceled}
+				call.reply <- fileGitMenuReply{err: context.Canceled}
 			}
 
 			if err := a.tasks.running.WaitContext(ctx); err != nil {
@@ -379,19 +437,19 @@ func TestFileGitMenuUntrackedLookupDropsLateAnswer(t *testing.T) {
 					t.Fatalf("closed menu retained lookup %+v", a.fileGitLookup)
 				}
 			case "file changed":
-				if a.fileGitLookup == nil || a.fileGitLookup.request.path != filepath.Join(repoPath, "bulk", "item-002.txt") || a.fileGitLookup.untrackedChange != nil {
-					t.Fatalf("replacement lookup consumed stale untracked result: %+v", a.fileGitLookup)
+				if a.fileGitLookup == nil || a.fileGitLookup.request.path != filepath.Join(repoPath, "bulk", "item-002.txt") || a.fileGitLookup.file.Path != "bulk/item-002.txt" {
+					t.Fatalf("replacement lookup consumed stale result: %+v", a.fileGitLookup)
 				}
 			case "trust revoked":
-				if lookup.untrackedResolved || lookup.untrackedLoading || lookup.untrackedChange != nil {
-					t.Fatalf("revoked trust applied stale untracked answer: %+v", lookup)
+				if lookup.loading || lookup.file != nil {
+					t.Fatalf("revoked trust applied stale answer: %+v", lookup)
 				}
 			case "error settles":
-				if !lookup.untrackedResolved || lookup.untrackedLoading || lookup.untrackedChange != nil {
+				if lookup.loading || lookup.file != nil {
 					t.Fatalf("non-cancel error did not settle cleanly: %+v", lookup)
 				}
 			case "canceled stays unresolved":
-				if lookup.untrackedResolved || lookup.untrackedLoading || lookup.untrackedChange != nil {
+				if lookup.loading || lookup.file != nil {
 					t.Fatalf("canceled lookup unexpectedly resolved: %+v", lookup)
 				}
 			}
