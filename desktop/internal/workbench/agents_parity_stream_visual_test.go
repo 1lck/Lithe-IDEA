@@ -22,6 +22,31 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 	})
 }
 
+func TestAgentStreamPrototypeContainerValues(t *testing.T) {
+	for _, test := range []struct {
+		name                                                    string
+		layout                                                  agentLayout
+		wantWidth, wantLeft, wantRight                          float32
+		wantTop, wantRightPad, wantBottom, wantLeftPad, wantGap float32
+	}{
+		{"narrow", agentLayoutNarrow, 0, 0, 0, 14, 14, 26, 22, 18}, // Probe `.agent-stream` at 340px.
+		{"medium", agentLayoutMedium, 0, 0, 0, 16, 20, 26, 28, 18}, // Probe `.agent-stream` at 600px.
+		{"tab", agentLayoutTab, 820, 0, 0, 22, 32, 30, 36, 20},     // Probe `.stream-inner` in scene 03.
+		{"wide", agentLayoutWide, 840, 0, 0, 22, 32, 30, 36, 20},   // Probe `.stream-inner` at 1180px.
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			width, left, right := agentStreamBounds(test.layout)
+			if width != test.wantWidth || left != test.wantLeft || right != test.wantRight {
+				t.Fatalf("stream bounds = %g, %g, %g, want %g, %g, %g", width, left, right, test.wantWidth, test.wantLeft, test.wantRight)
+			}
+			top, rightPad, bottom, leftPad, gap := agentStreamSpacing(test.layout)
+			if top != test.wantTop || rightPad != test.wantRightPad || bottom != test.wantBottom || leftPad != test.wantLeftPad || gap != test.wantGap {
+				t.Fatalf("stream spacing = %g, %g, %g, %g, %g", top, rightPad, bottom, leftPad, gap)
+			}
+		})
+	}
+}
+
 func agentStreamShow(pp *protoParity, conversation *agentConversation, host protoHost, size gfx.Size) {
 	pp.t.Helper()
 	pp.h.app.now = func() time.Time { return agentStreamClock }

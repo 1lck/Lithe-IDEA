@@ -367,17 +367,17 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	}
 	conversation.shownRows = conversation.shownRows[:0]
 	width, extraLeft, extraRight := agentStreamBounds(layout)
-	// The first row stands clear of the top and the last of the prompt card.
-	top, bottom := float32(18), float32(36)
-	if layout == agentLayoutNarrow {
-		top, bottom = 12, 26
-	}
+	top, rightPad, bottom, leftPad, rowGap := agentStreamSpacing(layout)
 	n := len(conversation.rows)
 	conversation.keepRecordRow(list)
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 		area := ui.List(c, list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
-			left, right := float32(12), float32(12)
+			gap := float32(12)
+			if row.Index > 0 && conversation.rows[row.Index-1].turn != shown.turn {
+				gap = rowGap
+			}
+			left, right := leftPad, rightPad
 			switch shown.kind {
 			case agentRowWorked:
 				// Its head pads its own text, which lines up with the replies'.
@@ -386,7 +386,7 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 				// A turn's steps stand in from its replies, as on a rail under its worked line.
 				left = 12 + agentRailInset
 			}
-			padTop, padBottom := float32(3), float32(3)
+			padTop, padBottom := gap/2, gap/2
 			if row.Index == 0 {
 				padTop = top
 			}
@@ -411,6 +411,18 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 			a.agentScrollDown(c.Part("down"), conversation)
 		}
 	})
+}
+
+// agentStreamSpacing returns the stream padding and turn gap for its container query width.
+func agentStreamSpacing(layout agentLayout) (top, right, bottom, left, turnGap float32) {
+	switch layout {
+	case agentLayoutNarrow:
+		return 14, 14, 26, 22, 18
+	case agentLayoutMedium:
+		return 16, 20, 26, 28, 18
+	default:
+		return 22, 32, 30, 36, 20
+	}
 }
 
 // agentScrollDown declares the round button over the transcript that scrolls it to the end.

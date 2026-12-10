@@ -63,8 +63,8 @@ const (
 	agentHeaderButtonSize = 26
 	// agentStreamComfortable and agentStreamWide bound the width of the centered transcript and
 	// prompt card.
-	agentStreamComfortable = 720
-	agentStreamWide        = 740
+	agentStreamComfortable = 820
+	agentStreamWide        = 840
 	// agentTrackHeight is the height of the inspector's progress tracks.
 	agentTrackHeight = 5
 )
@@ -74,10 +74,10 @@ const (
 // on the left, clearing the floating navigator, and on the right.
 func agentStreamBounds(layout agentLayout) (width, left, right float32) {
 	switch layout {
-	case agentLayoutMedium, agentLayoutTab:
-		return agentStreamComfortable, 18, 14
+	case agentLayoutTab:
+		return agentStreamComfortable, 0, 0
 	case agentLayoutWide:
-		return agentStreamWide, 24, 20
+		return agentStreamWide, 0, 0
 	}
 	return 0, 0, 0
 }
