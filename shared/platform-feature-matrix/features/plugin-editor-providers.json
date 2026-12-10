@@ -14,7 +14,10 @@
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/folding.go",
       "desktop/internal/workbench/color_decorations.go",
-      "desktop/internal/pluginservice/hostdocumentlinks.go"
+      "desktop/internal/pluginservice/hostdocumentlinks.go",
+      "desktop/internal/pluginservice/hostcodelens.go",
+      "desktop/internal/pluginservice/hostcodelens_test.go",
+      "desktop/internal/workbench/editoractions_test.go"
     ]
   },
   "windows": {
@@ -25,7 +28,10 @@
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/folding.go",
       "desktop/internal/workbench/color_decorations.go",
-      "desktop/internal/pluginservice/hostdocumentlinks.go"
+      "desktop/internal/pluginservice/hostdocumentlinks.go",
+      "desktop/internal/pluginservice/hostcodelens.go",
+      "desktop/internal/pluginservice/hostcodelens_test.go",
+      "desktop/internal/workbench/editoractions_test.go"
     ]
   },
   "linux": {
@@ -36,7 +42,10 @@
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/folding.go",
       "desktop/internal/workbench/color_decorations.go",
-      "desktop/internal/pluginservice/hostdocumentlinks.go"
+      "desktop/internal/pluginservice/hostdocumentlinks.go",
+      "desktop/internal/pluginservice/hostcodelens.go",
+      "desktop/internal/pluginservice/hostcodelens_test.go",
+      "desktop/internal/workbench/editoractions_test.go"
     ]
   },
   "legacy": {
