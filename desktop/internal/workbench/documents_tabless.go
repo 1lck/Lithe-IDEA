@@ -46,11 +46,19 @@ func (a *App) openTablessDocument(p *project, path string) {
 		file := a.readTablessFile(ctx, kernel, bytesOf, registry, path)
 		return func(a *App) {
 			delete(p.docs.opening, path)
-			// A file that is not text, or that cannot be read, has no document; its Diff stays read only.
-			if file.err != nil || a.project != p || p.docs.byPath(path) != nil {
-				return
+			wantsTab := p.docs.openingWantsTab[path]
+			delete(p.docs.openingWantsTab, path)
+			treeFocus := p.docs.openingTreeFocus[path]
+			if wantsTab {
+				delete(p.docs.openingTreeFocus, path)
 			}
-			a.addTablessDocument(p, path, file)
+			// A file that is not text, or that cannot be read, has no document; its Diff stays read only.
+			if file.err == nil && a.project == p && p.docs.byPath(path) == nil {
+				a.addTablessDocument(p, path, file)
+			}
+			if wantsTab && a.project == p {
+				a.openFileWithTreeFocus(p, path, treeFocus)
+			}
 		}
 	})
 }
@@ -108,7 +116,7 @@ func (a *App) newTablessDocument(p *project, id int, path, name string, content 
 		},
 	})
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
-	setupFolding(d)
+	setupFolding(d, a.editorPreferences)
 	a.setupDocComments(p, d)
 	d.breakpointText = d.view.TextSnapshot()
 	return d

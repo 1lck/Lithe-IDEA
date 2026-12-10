@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // trustHarness is a window that asks about trust, as a user's does: the harness otherwise
@@ -291,18 +292,59 @@ func TestTrustFolderLabelShortensHomeAndLongPaths(t *testing.T) {
 	}
 }
 
-func TestTrustEllipsisShowsTheFullLocationAndKeepsCheckbox(t *testing.T) {
-	h := trustHarness(t)
-	dir := filepath.Join(t.TempDir(), strings.Repeat("long-directory-", 6), "project")
+func longTrustProject(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "Parent-"+strings.Repeat("中文目录", 10)+"-Backend", "project")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// trustCaption checks the rendered label against the dialog rather than the window clip.
+func trustCaption(t *testing.T, h *harness, caption string) gfx.Rect {
+	t.Helper()
+	frame := h.driver.Snapshot()
+	for _, label := range frame.Hits {
+		if !label.IsLabel || label.Label != caption {
+			continue
+		}
+		center := center(label.Bounds)
+		for _, surface := range frame.Hits {
+			r := surface.Bounds
+			if !surface.Block || surface.Scope != label.Scope || surface.Layer != label.Layer || center.Y < r.Y || center.Y >= r.Y+r.Height {
+				continue
+			}
+			var lines strings.Builder
+			for i, text := range frame.Texts {
+				b := text.Bounds
+				if b.X != label.Bounds.X || b.Y < label.Bounds.Y || b.Y >= label.Bounds.Y+label.Bounds.Height {
+					continue
+				}
+				if right := b.X + frame.TextWidths[i]; right > r.X+r.Width {
+					t.Fatalf("trust label ends at %.1f outside the dialog's right edge %.1f: %q", right, r.X+r.Width, text.Value)
+				}
+				lines.WriteString(text.Value)
+			}
+			if got := strings.Join(strings.Fields(lines.String()), ""); got != strings.Join(strings.Fields(caption), "") {
+				t.Fatalf("rendered trust label %q, want %q", got, caption)
+			}
+			return label.Bounds
+		}
+	}
+	t.Fatal("missing the checkbox label or its dialog")
+	return gfx.Rect{}
+}
+
+func TestTrustEllipsisShowsTheFullLocationAndKeepsCheckbox(t *testing.T) {
+	h := trustHarness(t)
+	dir := longTrustProject(t)
 	prompt := openAsking(t, h, dir)
 	full := i18n.SharedFormat(h.app.language(), "desktop.trust.location", map[string]string{"folder": filepath.Dir(dir)})
 	if prompt.checkFull != full || !strings.Contains(prompt.check, "…") {
 		t.Fatalf("the shortened trust label %q lost its full location %q", prompt.check, prompt.checkFull)
 	}
-	point := center(h.hitLabeled(prompt.check))
+	point := center(trustCaption(t, h, prompt.check))
 	if err := h.driver.Move(point.X, point.Y); err != nil {
 		t.Fatal(err)
 	}
@@ -316,8 +358,16 @@ func TestTrustEllipsisShowsTheFullLocationAndKeepsCheckbox(t *testing.T) {
 	if got := strings.Join(strings.Fields(tip.String()), ""); got != strings.Join(strings.Fields(full), "") {
 		t.Fatalf("trust tooltip %q, want %q", tip.String(), full)
 	}
-	h.clickLabeled(prompt.check)
+	h.click(point)
 	if !prompt.checked {
 		t.Fatal("the full-text hint intercepted the checkbox click")
+	}
+	h.clickLabeled(prompt.check)
+	if prompt.checked {
+		t.Fatal("clicking the checkbox again did not clear it")
+	}
+	h.key(gfx.KeySpace)
+	if !prompt.checked {
+		t.Fatal("Space did not toggle the focused checkbox")
 	}
 }

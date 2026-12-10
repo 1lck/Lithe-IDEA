@@ -636,3 +636,45 @@ func TestWorkspaceSharedRulesChangeAndSafeModeGuard(t *testing.T) {
 		t.Fatalf("safe mode discovered nested repositories %v, want none", got)
 	}
 }
+
+func TestWorkspaceLogDropsFileHistoryOutsideItsRepository(t *testing.T) {
+	root := newWorkspaceFolder(t, "alpha", "beta")
+	for _, repo := range []string{"alpha", "beta"} {
+		checkout := filepath.Join(root, repo)
+		commitHistoryFile(t, checkout, "config.go", "package "+repo+"\n", "config in "+repo)
+		commitHistoryFile(t, checkout, "config.go.bak", "backup\n", "backup in "+repo)
+	}
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openWorkspaceFolder(root)
+	alpha, beta := repositoryID(t, p, "alpha"), repositoryID(t, p, "beta")
+	g := h.app.text.Git
+
+	h.app.showFileHistory(p, alpha, "config.go")
+	h.wantHistorySubjects(p, "config in alpha")
+	h.openHistoryPaths()
+	h.clickNamed("beta")
+	h.wantHistorySubjects(p, "backup in beta", "config in beta", "initial beta")
+	if p.logRepoID() != beta || p.log.path != "" {
+		t.Fatalf("the log walked %q with Paths %q, want beta without Paths", p.logRepoID(), p.log.path)
+	}
+
+	h.app.showFileHistory(p, beta, "config.go")
+	h.wantHistorySubjects(p, "config in beta")
+	h.openHistoryPaths()
+	h.clickNamed(h.shared("desktop.nested.rootsAll"))
+	h.waitForFileHistory(p)
+	if !p.walksSeveral() || p.log.path != "" || len(p.log.graph.Rows) != 6 {
+		t.Fatalf("combined history retained the file scope: merged %t, path %q, rows %d", p.walksSeveral(), p.log.path, len(p.log.graph.Rows))
+	}
+	h.clickNamed(g.Cancel)
+
+	h.openHistoryPaths()
+	h.typeInto(g.PathTitle, func() { h.app.logView.pathField.SetText("") }, "CONFIG")
+	h.clickNamed(g.Apply)
+	h.openHistoryPaths()
+	h.clickNamed("alpha")
+	h.wantHistorySubjects(p, "backup in alpha", "config in alpha")
+	if p.logRepoID() != alpha || p.log.path != "CONFIG" {
+		t.Fatalf("the log walked %q with Paths %q, want alpha with the manual query", p.logRepoID(), p.log.path)
+	}
+}

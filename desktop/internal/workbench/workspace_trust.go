@@ -134,8 +134,7 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 	}
 }
 
-// trustFolderMaxRunes is the longest folder the trust question's checkbox names in full: the
-// checkbox is one line in a dialog 520 points wide.
+// trustFolderMaxRunes bounds the displayed path excerpt, not the label's rendered width.
 const trustFolderMaxRunes = 48
 
 // trustFolderLabel is how the checkbox names folder: under home as "~" plus the rest, as IDEA
@@ -278,7 +277,10 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		return
 	}
 	p.trust.revision++
+	p.build.savedMarkerStamps = nil
+	p.build.watchMarkerStamps = nil
 	if !trusted {
+		a.cancelBuildBackendActivation(p)
 		a.clearFileGitMenu()
 		a.closeGitObservation(p)
 		a.loadGit(p)
@@ -299,6 +301,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		}
 	}
 	a.loadTitleRunConfigs(p)
+	a.activatePluginBuildBackends(p)
 	a.retryFailedPluginServers()
 }
 

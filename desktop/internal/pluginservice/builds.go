@@ -29,9 +29,13 @@ type BuildSystemDeclaration struct {
 	// its own source: a provider system may read its model or dependencies with a command, so
 	// the model's source (BuildInstance.ModelSource) and Dependencies.Source decide how a
 	// request runs, not this.
-	Provider bool
-	Tasks    []BuildTaskDeclaration
-	Runs     []BuildRunDeclaration
+	// Outermost is true when detection.nesting is "outermost", meaning nested
+	// markers inside an instance root belong to that enclosing build rather than
+	// forming separate instances.
+	Outermost bool
+	Provider  bool
+	Tasks     []BuildTaskDeclaration
+	Runs      []BuildRunDeclaration
 	// EntrypointRuns are the runs declared with entrypoints (buildProviders 1): the provider
 	// names the entrypoints a source file holds, and each starts in its project without a
 	// target. They never appear among Runs, which apply to targets.
@@ -166,10 +170,13 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 
 type rawBuildManifest struct {
 	BuildSystems []struct {
-		ID          string          `json:"id"`
-		DisplayName string          `json:"displayName"`
-		Provider    json.RawMessage `json:"provider"`
-		Tasks       []struct {
+		ID          string `json:"id"`
+		DisplayName string `json:"displayName"`
+		Detection   struct {
+			Nesting string `json:"nesting"`
+		} `json:"detection"`
+		Provider json.RawMessage `json:"provider"`
+		Tasks    []struct {
 			ID                    string   `json:"id"`
 			DisplayName           string   `json:"displayName"`
 			Description           string   `json:"description"`
@@ -223,6 +230,7 @@ func parseBuildSystems(manifest json.RawMessage) (map[string]BuildSystemDeclarat
 		system := BuildSystemDeclaration{
 			ID:          raw.ID,
 			DisplayName: raw.DisplayName,
+			Outermost:   raw.Detection.Nesting == "outermost",
 			Provider:    len(raw.Provider) != 0 && string(raw.Provider) != "null",
 		}
 		for _, task := range raw.Tasks {

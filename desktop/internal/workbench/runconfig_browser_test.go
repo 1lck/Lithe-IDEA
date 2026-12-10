@@ -146,8 +146,7 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 		t.Fatalf("rows of the opened group %q", got)
 	}
 
-	// Enter on the group's row closes and opens it as its arrow does. The list reports Enter in
-	// the paint after the key, where c.After would keep nothing.
+	// Enter on the group's row closes and opens it as its arrow does, through the same c.After.
 	clickListed("Engine")
 	h.key(gfx.KeyEnter)
 	h.settle()

@@ -31,6 +31,18 @@ func (s span) hi() int { return max(s.anchor, s.caret) }
 // HasExtraCarets reports whether more than one caret is in the view.
 func (v *View) HasExtraCarets() bool { return len(v.extra) > 0 }
 
+// CaretLines are the zero-based lines of every caret and selection anchor, ascending and without
+// repeats: the lines a fold the view did not ask for must leave shown.
+func (v *View) CaretLines() []int {
+	lines := make([]int, 0, 2+2*len(v.extra))
+	lines = append(lines, v.text.LineOf(v.anchor), v.text.LineOf(v.caret))
+	for _, s := range v.extra {
+		lines = append(lines, v.text.LineOf(s.anchor), v.text.LineOf(s.caret))
+	}
+	slices.Sort(lines)
+	return slices.Compact(lines)
+}
+
 // ClearExtraCarets goes back to the primary caret alone.
 func (v *View) ClearExtraCarets() {
 	if len(v.extra) > 0 {

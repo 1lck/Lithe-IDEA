@@ -68,22 +68,43 @@ type buildState struct {
 	// status is the last result line of the current or latest execution.
 	status string
 
-	pluginIgnoredPaths    []core.BuildPluginIgnoredPaths
-	systems               []core.BuildSystemSummary
-	linkedRoots           map[string][]string
-	localLinkedRoots      map[string][]string
-	teamLinkedRoots       map[string][]string
-	markerNames           map[string]struct{}
-	canonicalRoot         string
-	pendingLocalWrites    []func()
-	dispatchingLocalWrite bool
-	dismissedBannerPaths  map[string]bool
-	instances             []buildInstance
-	selected              int
-	pendingSelectID       string
-	projectID             string
-	targetID              string
-	taskID                string
+	pluginIgnoredPaths      []core.BuildPluginIgnoredPaths
+	systems                 []core.BuildSystemSummary
+	backendTargets          []pluginservice.BuildBackendTarget
+	backendActivationCancel context.CancelFunc
+	backendActivationSeq    uint64
+	watchAttached           bool
+	watchReady              bool
+	watchResyncPending      bool
+	watchErrorReported      bool
+	markerRefreshing        bool
+	markerRefreshCancel     context.CancelFunc
+	markerRefreshSeq        uint64
+	markerRefreshPending    bool
+	markerRefreshPaths      []string
+	markerRefreshReloadAll  bool
+	markerProbeSeq          uint64
+	markerProbeCancel       context.CancelFunc
+	markerProbePending      []buildMarkerProbeItem
+	markerProbeActive       []buildMarkerProbeItem
+	markerProbeRunning      bool
+	modelLoadSeq            uint64
+	savedMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
+	watchMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
+	linkedRoots             map[string][]string
+	localLinkedRoots        map[string][]string
+	teamLinkedRoots         map[string][]string
+	markerNames             map[string]struct{}
+	canonicalRoot           string
+	pendingLocalWrites      []func()
+	dispatchingLocalWrite   bool
+	dismissedBannerPaths    map[string]bool
+	instances               []buildInstance
+	selected                int
+	pendingSelectID         string
+	projectID               string
+	targetID                string
+	taskID                  string
 
 	// operation is the Build window's one task, model or IDE API build at a time; running are
 	// the applications and services that run, any number at once but one per run key
@@ -125,7 +146,12 @@ type buildInstance struct {
 	pendingOptions     *core.BuildInstanceOptionState
 	modelLoaded        bool
 	modelLoading       bool
+	modelLoadSeq       uint64
 	modelReloadPending bool
+	// presentModuleRoots caches Model.Projects paths verified to exist on disk
+	// off the window thread when the model loaded, so absent virtual module
+	// roots do not arm deletion tracking or trigger Windows parent-mtime storms.
+	presentModuleRoots []string
 	// modelError says why the last load did not bring a model; modelStopped says the user stopped
 	// it, which shows without the warning of a failure.
 	modelError   string
@@ -830,6 +856,10 @@ func (a *App) loadBuildSystems(p *project) {
 		a.refreshRunConfigurations(p)
 		return
 	}
+	a.cancelBuildMarkerRefresh(p, true)
+	a.cancelBuildBackendActivation(p)
+	p.build.savedMarkerStamps = nil
+	p.build.watchMarkerStamps = nil
 	p.build.loading = true
 	p.build.failed = ""
 	p.build.generation++
@@ -841,69 +871,26 @@ func (a *App) loadBuildSystems(p *project) {
 	language := a.language().Code()
 	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		entries, err := a.plugins.Manager.Installed()
-		if err != nil {
-			return func(a *App) {
-				a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, err)
-			}
-		}
 		if docsErr != nil {
 			return func(a *App) {
-				a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, docsErr)
+				a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, nil, docsErr)
 			}
 		}
-		if canonicalRoot == "" {
-			if resolved, rerr := filepath.EvalSymlinks(workspaceRoot); rerr == nil {
-				canonicalRoot = resolved
-			}
-		}
-		plugins, pluginErr := a.plugins.BuildPlugins(ctx, entries)
-		// The manifests carry their option text in the interface language from here on.
-		manifests := a.localizeBuildManifests(ctx, kernel, language, plugins)
-		byPlugin := make(map[string]pluginservice.BuildPlugin, len(plugins))
-		for index, plugin := range plugins {
-			plugin.Manifest = manifests[index]
-			byPlugin[plugin.PluginID] = plugin
-		}
-		detection, linkedRoots, localLinkedRoots, teamLinkedRoots, detectErr := detectBuildSystemsWithStoredOptions(ctx, kernel, workspaceRoot, manifests, docs)
-		instances := make([]buildInstance, 0, len(detection.Instances))
-		for _, detected := range detection.Instances {
-			plugin, ok := byPlugin[detected.PluginID]
-			if !ok {
-				continue
-			}
-			system, ok := plugin.Systems[detected.BuildSystemID]
-			if !ok {
-				continue
-			}
-			instance := buildInstance{
-				BuildInstance:    detected,
-				PluginID:         plugin.PluginID,
-				Version:          plugin.Version,
-				Manifest:         plugin.Manifest,
-				PackageDirectory: plugin.Directory,
-				System:           system,
-				// Core projects workspace tasks from an empty model without starting a tool.
-				modelLoaded: detected.ModelSource == "",
-			}
-			if len(detected.Model) != 0 && string(detected.Model) != "null" {
-				if err := json.Unmarshal(detected.Model, &instance.Model); err == nil {
-					instance.modelLoaded = true
-				}
-			}
-			instances = append(instances, instance)
-		}
+		snapshot, err := a.detectProjectBuildSystems(ctx, kernel, language, workspaceRoot, canonicalRoot, docs)
 		return func(a *App) {
-			a.finishBuildDetectionWith(p, generation, instances, detection.Systems, linkedRoots, localLinkedRoots, teamLinkedRoots, canonicalRoot, detection.PluginIgnoredPaths, errors.Join(pluginErr, detectErr))
+			if snapshot.diagErr != nil {
+				a.backgroundFailed("build_marker_refresh", snapshot.diagErr)
+			}
+			a.finishBuildDetectionWith(p, generation, snapshot.instances, snapshot.systems, snapshot.linkedRoots, snapshot.localLinkedRoots, snapshot.teamLinkedRoots, snapshot.canonicalRoot, snapshot.pluginIgnoredPaths, snapshot.backendTargets, err)
 		}
 	})
 }
 
 func (a *App) finishBuildDetection(p *project, generation uint64, instances []buildInstance, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, err error) {
-	a.finishBuildDetectionWith(p, generation, instances, nil, nil, nil, nil, "", pluginIgnoredPaths, err)
+	a.finishBuildDetectionWith(p, generation, instances, nil, nil, nil, nil, "", pluginIgnoredPaths, nil, err)
 }
 
-func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances []buildInstance, systems []core.BuildSystemSummary, linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string, canonicalRoot string, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, err error) {
+func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances []buildInstance, systems []core.BuildSystemSummary, linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string, canonicalRoot string, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, backendTargets []pluginservice.BuildBackendTarget, err error) {
 	if a.project != p || p.build.generation != generation {
 		return
 	}
@@ -918,6 +905,8 @@ func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances 
 	p.build.loaded = true
 	p.build.systems = systems
 	p.build.markerNames = buildMarkerNameSet(systems)
+	p.build.backendTargets = backendTargets
+	a.syncBuildMarkerWatch(p)
 	if canonicalRoot != "" && p.build.canonicalRoot == "" {
 		p.build.canonicalRoot = canonicalRoot
 	}
@@ -929,6 +918,7 @@ func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances 
 		p.build.teamLinkedRoots = teamLinkedRoots
 	}
 	p.build.pluginIgnoredPaths = pluginIgnoredPaths
+	a.applyStaticModelErrors(instances)
 	p.build.instances = instances
 	p.tree.clearModuleRoots()
 	for _, instance := range instances {
@@ -960,13 +950,31 @@ func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances 
 	// is loaded already, so no model answer turns its runs into configurations, and built-in
 	// process runs need no build system at all, so a failed or empty detection lists them too.
 	a.refreshRunConfigurations(p)
+	if !reloading {
+		if p.build.markerRefreshPending {
+			p.build.markerRefreshPending = false
+			defer a.refreshBuildMarkers(p)
+		} else if len(p.build.markerProbePending) > 0 {
+			defer a.runBuildMarkerDirProbe(p)
+		}
+	}
 	if len(instances) == 0 {
+		a.cancelBuildBackendActivation(p)
 		p.build.status = a.text.Build.NoBuildSystems
 		return
 	}
+	if !reloading {
+		if !p.safeMode() && len(p.build.backendTargets) > 0 {
+			a.activatePluginBuildBackends(p)
+		} else {
+			a.cancelBuildBackendActivation(p)
+		}
+	}
 	// The instance the Build window shows loads first, then every other one, whose runs the
 	// title bar lists too.
-	a.loadBuildModel(p, p.build.selected)
+	if sel := p.selectedBuildInstance(); sel != nil && sel.modelError == "" {
+		a.loadBuildModel(p, p.build.selected)
+	}
 	a.loadTitleRunConfigs(p)
 }
 
@@ -995,6 +1003,8 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 		}
 		return
 	}
+	p.build.modelLoadSeq++
+	instance.modelLoadSeq = p.build.modelLoadSeq
 	instance.modelLoading = true
 	instance.modelError, instance.modelStopped = "", false
 	captured := *instance
@@ -1009,12 +1019,21 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 		if err != nil && feed.stopRequested() {
 			err = errBuildModelStopped
 		}
+		var presentRoots []string
+		var rootsErr error
+		if err == nil && p.remote == nil {
+			presentRoots, rootsErr = existingModuleRoots(p.root, model.Projects)
+		}
 		return func(a *App) {
 			a.endBuildSync(feed.session, err)
 			if a.project != p || p.build.generation != generation {
+				// log-exempt: 用户取消：构建检测已换代或项目已关闭，放弃过期构建模型加载结果。
 				return
 			}
-			a.finishBuildModel(p, captured.ID, model, err)
+			if rootsErr != nil {
+				a.backgroundFailed("build_marker_watch", rootsErr)
+			}
+			a.finishBuildModelWithRoots(p, buildInstanceIdentityOf(captured), model, presentRoots, err)
 		}
 	})
 }
@@ -1301,11 +1320,20 @@ func (a *App) providerModel(ctx context.Context, p *project, instance buildInsta
 }
 
 func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err error) {
+	a.finishBuildModelFor(p, buildInstanceIdentity{id: id}, model, err)
+}
+
+func (a *App) finishBuildModelFor(p *project, identity buildInstanceIdentity, model core.BuildModel, err error) {
+	a.finishBuildModelWithRoots(p, identity, model, nil, err)
+}
+
+func (a *App) finishBuildModelWithRoots(p *project, identity buildInstanceIdentity, model core.BuildModel, presentModuleRoots []string, err error) {
 	if a.project != p {
+		// log-exempt: 用户取消：项目已切换或关闭，放弃过期构建模型加载结果。
 		return
 	}
 	for index := range p.build.instances {
-		if p.build.instances[index].ID != id {
+		if !identity.matches(p.build.instances[index]) {
 			continue
 		}
 		instance := &p.build.instances[index]
@@ -1319,6 +1347,16 @@ func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err
 			a.settleTitleAction(p)
 			return
 		}
+		if instance.ModelSource != "static" && p.safeMode() {
+			instance.modelReloadPending = false
+			p.unloadBuildModel(instance)
+			if err != nil {
+				a.backgroundFailed("plugin_model_superseded", err)
+			}
+			a.skipUntrustedModel(instance)
+			a.settleTitleAction(p)
+			return
+		}
 		if instance.modelReloadPending {
 			instance.modelReloadPending = false
 			p.unloadBuildModel(instance)
@@ -1327,11 +1365,19 @@ func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err
 			}
 			// The title bar lists the runs of every instance, so a superseded model loads again
 			// whether or not the Build window shows its instance.
-			a.loadBuildModelWith(p, index, true)
+			if instance.ModelSource == "static" {
+				a.reloadStaticBuildModelWithAppliedOptions(p, index)
+			} else {
+				a.loadBuildModelWith(p, index, true)
+			}
 			a.settleTitleAction(p)
 			return
 		}
 		if err != nil {
+			if instance.ModelSource == "static" {
+				instance.BuildInstance.Model = nil
+				instance.BuildInstance.ModelError = nil
+			}
 			p.build.instances[index].modelError = a.launchFailureText(err)
 			// The status line has room for one line; the tree row shows the rest on hover.
 			p.build.status, _, _ = strings.Cut(p.build.instances[index].modelError, "\n")
@@ -1339,8 +1385,16 @@ func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err
 			return
 		}
 		p.unloadBuildModel(instance)
+		if instance.ModelSource == "static" {
+			instance.BuildInstance.Model = nil
+			instance.BuildInstance.ModelError = nil
+		}
 		instance.Model = model
+		instance.presentModuleRoots = presentModuleRoots
 		instance.modelLoaded = true
+		instance.modelUntrusted = false
+		instance.modelStopped = false
+		instance.modelError = ""
 		instance.modelVersion++
 		p.tree.changeModuleRoots(model.Projects, 1)
 		p.build.status = ""
@@ -1348,6 +1402,10 @@ func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err
 		a.refreshRunConfigurations(p)
 		return
 	}
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errBuildModelStopped) {
+		a.backgroundFailed("plugin_model_superseded", err)
+	}
+	// log-exempt: 用户取消：原构建实例已被新的检测结果取代或移除，被取消/手动停止的过期加载不记为故障。
 }
 
 // selectBuildInstance changes the instance and loads its model.
@@ -2487,6 +2545,9 @@ func (a *App) stopOperation(p *project, operation *buildOperation) {
 // stopBuild cancels the current operation and stops every provider this project started, for a
 // project that closes.
 func (a *App) stopBuild(p *project) {
+	a.cancelBuildMarkerRefresh(p, false)
+	a.cancelBuildBackendActivation(p)
+	a.detachBuildMarkerWatch(p)
 	a.stopBuildSessions(p, true)
 }
 
@@ -2543,14 +2604,32 @@ func (a *App) invalidateBuild(p *project) {
 	if p == nil {
 		return
 	}
+	a.cancelBuildMarkerRefresh(p, false)
+	a.cancelBuildBackendActivation(p)
+	a.detachBuildMarkerWatch(p)
 	a.stopTestsForProject(p)
 	a.stopBuildSessions(p, false)
 	p.revokeAllBuildTests()
 	// The Run window's sessions are what ran, not the models, so they stay.
-	// generation keeps rising so any in-flight detection invalidated here cannot
-	// land its stale instances or run configurations afterward.
-	runs, view, sessions, generation := p.build.runs, p.build.view, p.build.sessions, p.build.generation+1
-	p.build = buildState{runs: runs, view: view, sessions: sessions, generation: generation}
+	// generation and async sequence counters keep rising so any in-flight
+	// detection, refresh, probe, or activation invalidated here cannot land
+	// stale state or clear a newer cancellation handle afterward.
+	runs, view, sessions := p.build.runs, p.build.view, p.build.sessions
+	generation := p.build.generation + 1
+	activationSeq := p.build.backendActivationSeq + 1
+	refreshSeq := p.build.markerRefreshSeq + 1
+	probeSeq := p.build.markerProbeSeq + 1
+	modelLoadSeq := p.build.modelLoadSeq + 1
+	p.build = buildState{
+		runs:                 runs,
+		view:                 view,
+		sessions:             sessions,
+		generation:           generation,
+		backendActivationSeq: activationSeq,
+		markerRefreshSeq:     refreshSeq,
+		markerProbeSeq:       probeSeq,
+		modelLoadSeq:         modelLoadSeq,
+	}
 	p.tree.clearModuleRoots()
 }
 

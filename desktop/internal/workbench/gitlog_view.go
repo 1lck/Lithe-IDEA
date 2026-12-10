@@ -878,6 +878,9 @@ func (a *App) drawLogList(c ui.C, p *project) {
 	case len(l.commits) == 0:
 		a.gitEmpty(c, g.NoCommits)
 		return
+	case len(l.graph.Rows) == 0 && l.fileHistoryRoot != "" && l.projStop != nil:
+		a.gitEmpty(c, g.Loading)
+		return
 	case len(l.graph.Rows) == 0 && l.filtered():
 		ui.Column(c).Fill().Center().PadX(shellContentPad).Children(func() {
 			ui.Paragraph(c, g.NoMatches, 3).FillWidth().TextCenter().Color(a.colors.Subtle)

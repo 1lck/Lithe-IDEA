@@ -198,9 +198,8 @@ func TestTestsPanelRunsFixtureAndOpensFailureLocation(t *testing.T) {
 	}
 
 	// The run ended on its first failure, with the reason in the detail pane. A click only
-	// selects a case, and Enter opens its decoded source location, as a double click does. The
-	// list reports Enter in the paint after the key, where an action left for after the frame
-	// would be dropped.
+	// selects a case, and Enter opens its decoded source location, as a double click does,
+	// through the action left for after the frame.
 	row := testCaseRow(p, "fails")
 	if row < 0 {
 		t.Fatal("the failing case has no row")

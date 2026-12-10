@@ -492,3 +492,50 @@ func TestMergedLogWalkEndsAtCoresBound(t *testing.T) {
 		t.Fatal("a log whose walks read their whole histories says it reached its limit")
 	}
 }
+
+func TestWorkspaceLogFileHistoryKeepsMergedPaths(t *testing.T) {
+	root := newWorkspaceFolder(t, "alpha", "beta")
+	for _, repo := range []string{"alpha", "beta"} {
+		checkout := filepath.Join(root, repo)
+		commitHistoryFile(t, checkout, "config.go", "package "+repo+"\n", "config in "+repo)
+		commitHistoryFile(t, checkout, "config.go.bak", "backup\n", "backup in "+repo)
+	}
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openWorkspaceFolder(root)
+	alpha, beta := repositoryID(t, p, "alpha"), repositoryID(t, p, "beta")
+	h.app.layout.gitTab = gitTabLog
+	if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+		h.click(center(h.button(itemGit)))
+	}
+	h.app.chooseLogRepos(p, []string{alpha, beta})
+	h.settleUntil("both repositories' histories", func() bool {
+		return p.walksSeveral() && !p.log.loading && len(p.log.graph.Rows) == 6
+	})
+	h.clickNamed("config in beta")
+	h.settleUntil("the selected commit from beta", func() bool {
+		return p.log.filesState == logFilesReady && p.logCommitRepo(p.log.selected) == beta
+	})
+	roots := slices.Clone(p.nested.chosen)
+	h.clickNamed("config.go")
+	h.clickNamed(h.app.text.Git.FileHistory)
+	h.waitForFileHistory(p)
+	if !p.walksSeveral() || !slices.Equal(p.nested.chosen, roots) {
+		t.Fatalf("the clock changed the log roots to %v, want the merged roots %v", p.nested.chosen, roots)
+	}
+	if p.log.path != "config.go" {
+		t.Fatalf("the clock set Paths to %q, want config.go", p.log.path)
+	}
+	var subjects []string
+	for _, row := range p.log.graph.Rows {
+		commit, ok := p.log.commit(row.CommitHash)
+		if !ok {
+			t.Fatalf("missing loaded commit %q", row.CommitHash)
+		}
+		subjects = append(subjects, commit.Subject)
+	}
+	slices.Sort(subjects)
+	want := []string{"backup in alpha", "backup in beta", "config in alpha", "config in beta"}
+	if !slices.Equal(subjects, want) {
+		t.Fatalf("merged history = %q, want %q", subjects, want)
+	}
+}

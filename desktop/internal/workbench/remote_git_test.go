@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -672,6 +673,28 @@ func TestRemoteWorkspaceExcludesOnTheHost(t *testing.T) {
 		t.Fatalf("%d exclusions failed: the existing file was not added to", got)
 	}
 	sessionKept(t, logger, p, "session-1")
+}
+
+func TestRemoteWorkspaceExcludePreservesConcurrentEdit(t *testing.T) {
+	h, k, _, _ := remoteWorkspaceHarness(t)
+	k.trustAtHost(core.WorkspaceTrusted, ".")
+	p := h.openRemoteTestProject(t)
+	h.awaitRemoteGit(p)
+	exclude := remoteTestFolder + "/.git/info/exclude"
+	k.put(exclude, "# original\n")
+	host := h.app.remoteDocuments(p)
+	ctx := t.Context()
+	err := host.appendInfoExclude(ctx, filepath.Join(p.root, ".git"), func(existing []byte) (string, error) {
+		// The read has returned its version; change the host before the write.
+		k.put(exclude, "# concurrent edit\n")
+		return k.GitLocalExcludePlan(ctx, "out.log", existing)
+	})
+	if !errors.Is(err, documentio.ErrConflict) {
+		t.Fatalf("exclude returned %v, want a file version conflict", err)
+	}
+	if got, ok := k.file(exclude); !ok || got != "# concurrent edit\n" {
+		t.Fatalf("host exclude file is %q, want the concurrent edit intact", got)
+	}
 }
 
 // The blame of a file shows the host's text of it beside Core's annotations.

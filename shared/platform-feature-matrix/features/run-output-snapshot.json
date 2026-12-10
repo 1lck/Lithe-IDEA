@@ -11,7 +11,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/runs.go",
-      "desktop/internal/workbench/run_view.go"
+      "desktop/internal/workbench/run_view.go",
+      "desktop/internal/workbench/run_output_snapshot_test.go"
     ]
   },
   "windows": {
@@ -19,7 +20,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/runs.go",
-      "desktop/internal/workbench/run_view.go"
+      "desktop/internal/workbench/run_view.go",
+      "desktop/internal/workbench/run_output_snapshot_test.go"
     ]
   },
   "linux": {
@@ -27,7 +29,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/runs.go",
-      "desktop/internal/workbench/run_view.go"
+      "desktop/internal/workbench/run_view.go",
+      "desktop/internal/workbench/run_output_snapshot_test.go"
     ]
   },
   "legacy": {

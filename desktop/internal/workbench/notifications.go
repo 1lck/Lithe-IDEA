@@ -173,6 +173,7 @@ func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label 
 		// Keep the first toast's identity when a repeat replaces the current toast.
 		entry.id = int(entry.toast)
 	}
+	a.invalidator.Invalidate()
 }
 
 // viewsLogs says the notice offers View Logs: it refers to an action's records and there is a

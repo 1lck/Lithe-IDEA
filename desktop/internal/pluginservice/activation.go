@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -14,6 +15,13 @@ import (
 // EventWorkspaceOpen is the activation event that starts a backend when a
 // workspace opens.
 const EventWorkspaceOpen = "onWorkspaceOpen"
+
+// BuildBackendTarget names one installed plugin version whose backend should
+// start on demand after Core build detection matched one of its build systems.
+type BuildBackendTarget struct {
+	PluginID string
+	Version  string
+}
 
 type workspaceNotificationRevision struct {
 	sessionID string
@@ -115,21 +123,77 @@ func (s *Service) activateWorkspace(ctx context.Context, snapshot InstalledSnaps
 	return errors.Join(failures...)
 }
 
-// activateWorkspaceBackend replays the current context revision after initialization. An open
-// notification sent before this backend existed cannot bootstrap its workspace providers.
-func (s *Service) activateWorkspaceBackend(ctx context.Context, pluginID string, workspace ContextRef) error {
-	if _, err := s.Host.EnsureBackend(ctx, pluginID); err != nil {
-		return err
-	}
-	if _, err := s.Host.Functions(ctx, pluginID); err != nil {
-		return err
+// ActivateBuildBackends starts the backends Core build detection projected for
+// workspace, one deduplicated plugin at a time, pinned to the detected package
+// version so a concurrent update or disable does not launch a mismatched build.
+func (s *Service) ActivateBuildBackends(ctx context.Context, workspace ContextRef, targets []BuildBackendTarget) error {
+	if s == nil || s.Contexts == nil || s.Host == nil {
+		return nil
 	}
 	if _, err := s.checkedWorkspaceContext(ctx, workspace); err != nil {
 		return err
 	}
+	if len(targets) == 0 {
+		return nil
+	}
+	var failures []error
+	seen := make(map[BuildBackendTarget]struct{}, len(targets))
+	for _, target := range targets {
+		if target.PluginID == "" {
+			continue
+		}
+		if strings.TrimSpace(target.Version) == "" {
+			failures = append(failures, fmt.Errorf("%s: %w: missing target version", target.PluginID, ErrBackendSuperseded))
+			continue
+		}
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
+		if _, err := s.checkedWorkspaceContext(ctx, workspace); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		if err := s.activateWorkspaceBackendVersion(ctx, target.PluginID, target.Version, workspace); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", target.PluginID, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// activateWorkspaceBackend replays the current context revision after initialization. An open
+// notification sent before this backend existed cannot bootstrap its workspace providers.
+func (s *Service) activateWorkspaceBackend(ctx context.Context, pluginID string, workspace ContextRef) error {
+	return s.activateWorkspaceBackendVersion(ctx, pluginID, "", workspace)
+}
+
+func (s *Service) activateWorkspaceBackendVersion(ctx context.Context, pluginID, version string, workspace ContextRef) error {
+	session, err := s.Host.EnsureBackendVersion(ctx, pluginID, version)
+	if err != nil {
+		return err
+	}
+	if err := session.WaitReady(ctx); err != nil {
+		return err
+	}
 	s.contextsNotifyMu.Lock()
 	defer s.contextsNotifyMu.Unlock()
-	return s.notifyWorkspaceContextsLocked(ctx, pluginID, s.Contexts.Revision())
+	if _, err := s.checkedWorkspaceContext(ctx, workspace); err != nil {
+		return err
+	}
+	if current := s.Host.Running(pluginID); current != session {
+		if session.isDetached() || current != nil {
+			return ErrBackendSuperseded
+		}
+		return ErrBackendUnavailable
+	}
+	if !session.granted(grantWorkspace) {
+		return nil
+	}
+	revision := s.Contexts.Revision()
+	params, err := json.Marshal(map[string]uint64{"revision": revision})
+	if err != nil {
+		return err
+	}
+	return s.notifyWorkspaceContextSessionLocked(ctx, session, revision, params)
 }
 
 // checkedWorkspaceContext never creates an owner on behalf of delayed work.
@@ -266,24 +330,49 @@ func (s *Service) notifyWorkspaceContextsLocked(ctx context.Context, onlyPlugin 
 			continue
 		}
 		session := s.Host.Running(pluginID)
-		if session == nil || !session.granted(grantWorkspace) || !session.isReady() {
-			continue
-		}
-		last := s.contextsNotified[pluginID]
-		if last.sessionID == session.Session.ID && last.revision >= revision {
-			continue
-		}
-		delivered, err := s.Host.NotifyResult(ctx, pluginID, grantWorkspace, notifyDidChangeCtxs, params)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", pluginID, err))
-			continue
-		}
-		if !delivered {
-			err := fmt.Errorf("%s: workspace change notification was not delivered", pluginID)
+		if err := s.notifyWorkspaceContextSessionLocked(ctx, session, revision, params); err != nil {
+			if errors.Is(err, ErrBackendSuperseded) {
+				continue
+			}
 			failures = append(failures, err)
-			continue
 		}
-		s.contextsNotified[pluginID] = workspaceNotificationRevision{sessionID: session.Session.ID, revision: revision}
 	}
 	return errors.Join(failures...)
+}
+
+// notifyWorkspaceContextSessionLocked delivers revision directly to the captured
+// session ID and records success against that exact session so concurrent
+// replacement cannot redirect delivery or stamp a newer session's revision.
+func (s *Service) notifyWorkspaceContextSessionLocked(ctx context.Context, session *BackendSession, revision uint64, params json.RawMessage) error {
+	if session == nil {
+		return nil
+	}
+	if session.isDetached() {
+		return ErrBackendSuperseded
+	}
+	if !session.granted(grantWorkspace) || !session.isReady() {
+		return nil
+	}
+	if s.contextsNotified == nil {
+		s.contextsNotified = make(map[string]workspaceNotificationRevision)
+	}
+	last := s.contextsNotified[session.PluginID]
+	if last.sessionID == session.Session.ID && last.revision >= revision {
+		return nil
+	}
+	delivered, err := s.Host.NotifySession(ctx, session, grantWorkspace, notifyDidChangeCtxs, params)
+	if err != nil {
+		if session.isDetached() {
+			return ErrBackendSuperseded
+		}
+		return fmt.Errorf("%s: %w", session.PluginID, err)
+	}
+	if !delivered {
+		if session.isDetached() {
+			return ErrBackendSuperseded
+		}
+		return fmt.Errorf("%s: workspace change notification was not delivered", session.PluginID)
+	}
+	s.contextsNotified[session.PluginID] = workspaceNotificationRevision{sessionID: session.Session.ID, revision: revision}
+	return nil
 }

@@ -129,10 +129,7 @@ func TestVisualTrustEllipsis(t *testing.T) {
 		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
 			h, session, shot := ellipsisVisual(t, &testKernel{Client: core.NewClient()}, look.theme, look.language, "ellipsis-trust")
 			h.app.trustEveryWorkspace = false
-			dir := filepath.Join(t.TempDir(), strings.Repeat("long-directory-", 6), "project")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			dir := longTrustProject(t)
 			prompt := openAsking(t, h, dir)
 			full := i18n.SharedFormat(h.app.language(), "desktop.trust.location", map[string]string{"folder": filepath.Dir(dir)})
 			if prompt.checkFull != full || !strings.Contains(prompt.check, "…") {
@@ -144,6 +141,50 @@ func TestVisualTrustEllipsis(t *testing.T) {
 				t.Fatalf("trust tooltip %q, want %q", got, full)
 			}
 			shot("location-hover")
+		})
+	}
+}
+
+func TestVisualGitLogFileHistory(t *testing.T) {
+	for _, look := range ellipsisLooks {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			h, _, shot := ellipsisVisual(t, gitKernel{core.NewClient()}, look.theme, look.language, "file-history")
+			root := makeFileHistoryRepository(t)
+			h.app.delays = logDelays{}
+			p := h.openTree(t, root)
+			g := h.app.text.Git
+			gitMenu := h.shared("desktop.files.gitSubmenu")
+			showHistory := h.shared("desktop.files.showHistory")
+
+			h.rightClickAt(h.treeRowHit("config.go").Bounds)
+			h.popupClick(gitMenu)
+			shot("project-menu")
+			h.popupClick(showHistory)
+			h.waitForFileHistory(p)
+			shot("project-history")
+
+			full := filepath.Join(root, "config.go")
+			h.app.openFile(p, full)
+			h.settleUntil("the file editor", func() bool {
+				d := p.docs.byPath(full)
+				return d != nil && editorRect(h, d).Width > 0
+			})
+			h.rightClickAt(editorRect(h, p.docs.byPath(full)))
+			h.popupClick(gitMenu)
+			shot("editor-menu")
+			h.popupClick(showHistory)
+			h.waitForFileHistory(p)
+			shot("editor-history")
+
+			h.openHistoryPaths()
+			shot("paths-prefilled")
+			h.clickNamed(g.Apply)
+			h.waitForFileHistory(p)
+			shot("paths-manual")
+			h.openHistoryPaths()
+			h.clickNamed(g.Clear)
+			h.waitForFileHistory(p)
+			shot("paths-cleared")
 		})
 	}
 }

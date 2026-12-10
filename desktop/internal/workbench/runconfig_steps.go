@@ -254,13 +254,13 @@ func (a *App) drawRunConfigStepsList(c ui.C, p *project, steps *runConfigSteps, 
 	edit := func(index int) {
 		if task := rows[index].kind; items[index].Task != nil && task != nil {
 			kind, values := *task, items[index].Task.Values
-			a.afterKey(func() {
+			c.After(func() {
 				a.performed("run.configuration.form.beforeLaunch.edit", surfaceButton)
 				a.openRunConfigTask(p, steps, kind, index, values, changed)
 			})
 			return
 		}
-		a.afterKey(func() { steps.menu, steps.choose, steps.replace = false, true, index })
+		c.After(func() { steps.menu, steps.choose, steps.replace = false, true, index })
 	}
 	full := len(items) >= runConfigBeforeLaunchLimit
 	ui.Column(c.Part("frame")).FillWidth().Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Clip().Children(func() {

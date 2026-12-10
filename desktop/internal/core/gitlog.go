@@ -67,7 +67,10 @@ type GitHistoryPage struct {
 type GitCommitFile struct {
 	// Status is the normalized name-status code, such as "A", "M", "D" or "R".
 	Status string `json:"status"`
-	Path   string `json:"path"`
+	// Path is the display spelling Git reports, including any quoting and escaping.
+	Path string `json:"path"`
+	// LiteralPath is the unescaped repository-relative identity, empty when Core cannot supply it.
+	LiteralPath string `json:"literalPath,omitempty"`
 }
 
 // GitCommitDetail is one commit with the body of its message.
@@ -168,6 +171,23 @@ func (c *Client) CloseGitHistoryCursor(ctx context.Context, root, cursor string)
 func (c *Client) GitCommitFiles(ctx context.Context, root, commit string) ([]GitCommitFile, error) {
 	var response gitFilesResponse
 	if err := c.Execute(ctx, "git.commitFiles", gitCommitRequest{Root: root, Commit: commit}, &response); err != nil {
+		return nil, err
+	}
+	return nonNil(response.Files), nil
+}
+
+// GitCommitFilesExact returns the rows of commit that change the repository path exactly: its
+// destination, a deletion, or the source of a true rename. root must be the repository root.
+//
+// GitCommitFilesExact starts git and blocks; call it from a background goroutine.
+func (c *Client) GitCommitFilesExact(ctx context.Context, root, commit, path string) ([]GitCommitFile, error) {
+	request := struct {
+		Root      string `json:"root"`
+		Commit    string `json:"commit"`
+		ExactPath string `json:"exactPath"`
+	}{Root: root, Commit: commit, ExactPath: path}
+	var response gitFilesResponse
+	if err := c.Execute(ctx, "git.commitFiles", request, &response); err != nil {
 		return nil, err
 	}
 	return nonNil(response.Files), nil

@@ -25,6 +25,7 @@ export const GATE_MARKER = "<!-- lithe-issue-form-gate -->";
 export const PLATFORM_LABELS = Object.freeze({
   "macOS": "platform:macos",
   "Windows": "platform:windows",
+  "Linux": "platform:linux",
   "Cross-platform / 跨平台": "platform:cross-platform",
   "Other / 其他": "platform:other",
 });

@@ -83,12 +83,15 @@ func PluginSemanticTokens(event BackendEvent) (SemanticTokens, error) {
 	return tokens, nil
 }
 
-// FoldingRange is one range of Core's normalized foldingRanges answer, in zero-based lines.
+// FoldingRange is one range of Core's normalized foldingRanges answer, in zero-based lines and
+// optional zero-based UTF-16 columns.
 type FoldingRange struct {
-	StartLine     int    `json:"startLine"`
-	EndLine       int    `json:"endLine"`
-	Kind          string `json:"kind,omitempty"`
-	CollapsedText string `json:"collapsedText,omitempty"`
+	StartLine        int    `json:"startLine"`
+	StartUTF16Column *int   `json:"startUtf16Column,omitempty"`
+	EndLine          int    `json:"endLine"`
+	EndUTF16Column   *int   `json:"endUtf16Column,omitempty"`
+	Kind             string `json:"kind,omitempty"`
+	CollapsedText    string `json:"collapsedText,omitempty"`
 }
 
 // PluginFoldingRanges decodes the ranges of a completed foldingRanges request.
