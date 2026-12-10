@@ -10,30 +10,57 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/core/history_test.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/local_history_settings.go",
-      "desktop/internal/settingswindow/local_history_view.go"
+      "desktop/internal/workbench/local_history_test.go",
+      "desktop/internal/workbench/local_history_settings_test.go",
+      "desktop/internal/workbench/local_history_review_test.go",
+      "desktop/internal/workbench/local_history_snapshot_test.go",
+      "desktop/internal/workbench/local_history_actor_test.go",
+      "desktop/internal/workbench/local_history_host_write_test.go",
+      "desktop/internal/settingswindow/local_history_view.go",
+      "desktop/internal/settingswindow/local_history_view_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/core/history_test.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/local_history_settings.go",
-      "desktop/internal/settingswindow/local_history_view.go"
+      "desktop/internal/workbench/local_history_test.go",
+      "desktop/internal/workbench/local_history_settings_test.go",
+      "desktop/internal/workbench/local_history_review_test.go",
+      "desktop/internal/workbench/local_history_snapshot_test.go",
+      "desktop/internal/workbench/local_history_actor_test.go",
+      "desktop/internal/workbench/local_history_host_write_test.go",
+      "desktop/internal/settingswindow/local_history_view.go",
+      "desktop/internal/settingswindow/local_history_view_test.go"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/history.go",
+      "desktop/internal/core/history_test.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/local_history_settings.go",
-      "desktop/internal/settingswindow/local_history_view.go"
+      "desktop/internal/workbench/local_history_test.go",
+      "desktop/internal/workbench/local_history_settings_test.go",
+      "desktop/internal/workbench/local_history_review_test.go",
+      "desktop/internal/workbench/local_history_snapshot_test.go",
+      "desktop/internal/workbench/local_history_actor_test.go",
+      "desktop/internal/workbench/local_history_host_write_test.go",
+      "desktop/internal/settingswindow/local_history_view.go",
+      "desktop/internal/settingswindow/local_history_view_test.go"
     ]
   },
   "legacy": {
