@@ -167,14 +167,22 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 			h.app.closeTerminals(p)
 			h.app.project = nil
 		}
-		h.app.cancelGitHubAccount()
+		workbenches := h.app.sessions.everyOne()
+		if len(workbenches) == 0 {
+			workbenches = []*App{h.app}
+		}
+		for _, a := range workbenches {
+			a.cancelGitHubAccount()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		if err := h.app.tasks.running.WaitContext(ctx); err != nil {
 			t.Errorf("cleanup: %v (%s)", err, h.taskState())
 		}
-		if err := h.app.network.tasks.WaitContext(ctx); err != nil {
-			t.Errorf("cleanup network tasks: %v", err)
+		for index, a := range workbenches {
+			if err := a.network.tasks.WaitContext(ctx); err != nil {
+				t.Errorf("cleanup network tasks (workbench %d): %v", index+1, err)
+			}
 		}
 		closeDriver()
 		// The headless driver closes directly. OnClosed can enqueue a final

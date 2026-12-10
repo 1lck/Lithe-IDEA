@@ -33,11 +33,13 @@ type networkKernel interface {
 }
 
 // networkState holds the proxy settings' secret store seam, tracks async updates, and
-// serializes policy application so an older request finishing late cannot overwrite a newer one.
+// serializes secret store mutations and policy application so an older request finishing
+// late cannot overwrite a newer setting or live transport policy.
 type networkState struct {
 	credentials *credentials.Store
 	tasks       taskGroup
 	applyGen    atomic.Uint64
+	secretMu    sync.Mutex
 	applyMu     sync.Mutex
 }
 
@@ -54,39 +56,8 @@ func (a *App) networkSecrets() *credentials.Store {
 // applies it. A failure keeps the policy in force and is logged.
 func (a *App) applyNetwork() {
 	netproxy.Install()
-	kernel, ok := a.kernel.(networkKernel)
-	if !ok {
-		return
-	}
-	stored := a.settings.Network
-	secrets := a.networkSecrets()
 	gen := a.network.applyGen.Add(1)
-	a.network.tasks.Add(1)
-	go func() {
-		defer a.network.tasks.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		password := ""
-		if stored.HasPassword {
-			if secret, found, err := secrets.Get(ctx, networkCredentialNamespace, networkCredentialKey); err == nil && found {
-				password = secret
-			}
-		}
-		policy, err := kernel.ProxyPolicy(ctx, networkProxyRequest(stored, password))
-		if err != nil {
-			a.post(func(a *App) {
-				if a.network.applyGen.Load() == gen {
-					a.backgroundFailed("network_proxy_policy", err)
-				}
-			})
-			return
-		}
-		a.network.applyMu.Lock()
-		if a.network.applyGen.Load() == gen {
-			netproxy.Set(policy)
-		}
-		a.network.applyMu.Unlock()
-	}()
+	a.runNetworkPolicy(gen, a.settings.Network, nil)
 }
 
 // setNetwork stores the Network page's applied settings. A new password is saved for
@@ -102,35 +73,98 @@ func (a *App) setNetwork(next settingswindow.NetworkSettings, password *string) 
 	}
 	a.settings.Network = next
 	a.saveSettings()
-	if password == nil {
-		a.applyNetwork()
+	netproxy.Install()
+	gen := a.network.applyGen.Add(1)
+	a.runNetworkPolicy(gen, next, password)
+}
+
+// runNetworkPolicy performs any secret store read/write and computes and applies the proxy
+// policy on a single background task, guarding both secret writes and netproxy updates by gen.
+func (a *App) runNetworkPolicy(gen uint64, stored settingswindow.NetworkSettings, password *string) {
+	kernel, hasKernel := a.kernel.(networkKernel)
+	if password == nil && !hasKernel {
 		return
 	}
 	secrets := a.networkSecrets()
-	a.network.applyGen.Add(1)
-	secret := *password
+	var writeSecret *string
+	if password != nil {
+		copySecret := *password
+		writeSecret = &copySecret
+	}
 	a.network.tasks.Add(1)
 	go func() {
+		defer a.network.tasks.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		var err error
-		if secret == "" {
-			err = secrets.Delete(ctx, networkCredentialNamespace, networkCredentialKey)
-			if err == credentials.ErrNotFound {
-				err = nil
-			}
-		} else {
-			err = secrets.Set(ctx, networkCredentialNamespace, networkCredentialKey, secret)
+
+		secretValue, superseded := a.syncNetworkSecret(ctx, secrets, gen, stored, writeSecret)
+		if superseded || !hasKernel {
+			return
 		}
-		a.post(func(a *App) {
-			defer a.network.tasks.Done()
-			if err != nil {
-				a.operationFailed("network_credentials_save", err)
-				a.notifyError(a.text.Errors.SaveFailed(err.Error()))
+		policy, err := kernel.ProxyPolicy(ctx, networkProxyRequest(stored, secretValue))
+		if err != nil {
+			// log-exempt: 用户取消：新的代理设置已取代本次策略请求。
+			if a.network.applyGen.Load() != gen {
+				return
 			}
-			a.applyNetwork()
-		})
+			a.post(func(a *App) {
+				// log-exempt: 用户取消：新的代理设置已取代本次策略请求。
+				if a.network.applyGen.Load() == gen {
+					a.backgroundFailed("network_proxy_policy", err)
+				}
+			})
+			return
+		}
+		a.network.applyMu.Lock()
+		if a.network.applyGen.Load() == gen {
+			netproxy.Set(policy)
+		}
+		a.network.applyMu.Unlock()
 	}()
+}
+
+// syncNetworkSecret serializes secret store access across overlapping apply/set calls so a
+// slower earlier write cannot overwrite a newer secret state or read a superseded password.
+func (a *App) syncNetworkSecret(ctx context.Context, secrets *credentials.Store, gen uint64, stored settingswindow.NetworkSettings, writeSecret *string) (string, bool) {
+	a.network.secretMu.Lock()
+	defer a.network.secretMu.Unlock()
+	if a.network.applyGen.Load() != gen {
+		return "", true
+	}
+	if writeSecret == nil {
+		if !stored.HasPassword {
+			return "", false
+		}
+		if secret, found, err := secrets.Get(ctx, networkCredentialNamespace, networkCredentialKey); err == nil && found {
+			return secret, a.network.applyGen.Load() != gen
+		}
+		return "", a.network.applyGen.Load() != gen
+	}
+	var err error
+	if *writeSecret == "" {
+		err = secrets.Delete(ctx, networkCredentialNamespace, networkCredentialKey)
+		if err == credentials.ErrNotFound {
+			err = nil
+		}
+	} else {
+		err = secrets.Set(ctx, networkCredentialNamespace, networkCredentialKey, *writeSecret)
+	}
+	if a.network.applyGen.Load() != gen {
+		// log-exempt: 用户取消：新的代理设置已取代本次凭据保存。
+		return "", true
+	}
+	if err != nil {
+		a.post(func(a *App) {
+			// log-exempt: 用户取消：新的代理设置已取代本次凭据保存。
+			if a.network.applyGen.Load() != gen {
+				return
+			}
+			a.operationFailed("network_credentials_save", err)
+			a.notifyError(a.text.Errors.SaveFailed(err.Error()))
+		})
+		return "", false
+	}
+	return *writeSecret, false
 }
 
 // networkProxyRequest is settings as network.proxyPolicy takes them, with the password stored

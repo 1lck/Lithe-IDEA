@@ -231,7 +231,6 @@ func TestNetworkPageDropsStaleCheckAndRejectsInvalidPortCheck(t *testing.T) {
 	release := make(chan struct{})
 	var startOnce, releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
-	t.Cleanup(unblock)
 
 	var callsMu sync.Mutex
 	var calls int
@@ -252,6 +251,18 @@ func TestNetworkPageDropsStaleCheckAndRejectsInvalidPortCheck(t *testing.T) {
 	}), Values{Network: NetworkSettings{Mode: "custom", Host: "proxy.example.com", Port: 8080}})
 	w.sess.page = pageNetwork
 	d := openWindow(t, w)
+	t.Cleanup(func() {
+		unblock()
+		if idle := w.network.check.idleChan(); idle != nil {
+			timer := time.NewTimer(5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-idle:
+			case <-timer.C:
+				t.Error("timed out waiting for connection check goroutine in cleanup")
+			}
+		}
+	})
 	text := func(id string) string { return i18n.Shared(i18n.English, id) }
 	succeeded := i18n.SharedFormat(i18n.English, "settings.network.connectionSucceeded", map[string]string{"arg1": "42"})
 
@@ -268,8 +279,17 @@ func TestNetworkPageDropsStaleCheckAndRejectsInvalidPortCheck(t *testing.T) {
 	d.click(text("desktop.settings.network.revert"))
 	d.pump()
 	unblock()
-	d.until("the check to stop running", func() bool { return !d.has(text("settings.network.testing")) })
-	if d.text(succeeded) {
+	if idle := w.network.check.idleChan(); idle != nil {
+		wait := time.NewTimer(5 * time.Second)
+		defer wait.Stop()
+		select {
+		case <-idle:
+		case <-wait.C:
+			t.Fatal("timed out waiting for stale connection check goroutine to exit")
+		}
+	}
+	d.pump()
+	if d.has(text("settings.network.testing")) || d.text(succeeded) {
 		t.Fatal("stale connection check outcome appeared after Revert")
 	}
 

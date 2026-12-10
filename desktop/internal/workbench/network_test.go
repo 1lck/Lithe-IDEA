@@ -74,7 +74,13 @@ func awaitNetwork(t *testing.T, h *harness) {
 	for {
 		idle := h.app.network.tasks.idleChan()
 		if idle == nil {
-			return
+			if err := h.driver.Pump(); err != nil {
+				t.Fatalf("pump after network idle: %v", err)
+			}
+			if h.app.network.tasks.idleChan() == nil {
+				return
+			}
+			continue
 		}
 		select {
 		case <-idle:
@@ -323,6 +329,8 @@ func TestSetNetworkCredentialSaveFailureNotifiesLogsAndStillApplies(t *testing.T
 	backend := &memoryCredentialBackend{setErr: errors.New("keychain locked")}
 	h := newNetworkHarness(t, dir, &testKernel{Client: core.NewClient()}, backend)
 	awaitNetwork(t, h)
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
 
 	password := "s3cr3t"
 	h.app.setNetwork(settingswindow.NetworkSettings{
@@ -339,6 +347,19 @@ func TestSetNetworkCredentialSaveFailureNotifiesLogsAndStillApplies(t *testing.T
 	}
 	if !foundError {
 		t.Fatalf("expected error notification mentioning keychain locked, got %+v", h.app.notifications.list)
+	}
+	logger.mu.Lock()
+	var foundLog bool
+	for _, event := range logger.events {
+		if event.Event == operationFailedEvent && event.Fields["operation"] == "network_credentials_save" {
+			foundLog = true
+			break
+		}
+	}
+	logged := append([]core.LogEvent(nil), logger.events...)
+	logger.mu.Unlock()
+	if !foundLog {
+		t.Fatalf("expected %s for network_credentials_save, got %+v", operationFailedEvent, logged)
 	}
 	req, _ := http.NewRequest(http.MethodGet, "https://example.invalid/", nil)
 	got, err := netproxy.Proxy(req)
@@ -460,5 +481,95 @@ func TestSettingsWindowOptionsWireNetworkCallbacksAndTabsInheritCredentials(t *t
 	tab2 := h.app.sessions.active
 	if tab2 == h.app || tab2.network.credentials != h.app.network.credentials {
 		t.Fatal("second project tab did not inherit the isolated networkCredentials store")
+	}
+}
+
+type blockingNetworkCredentialBackend struct {
+	*memoryCredentialBackend
+	mu          sync.Mutex
+	blockSecret string
+	started     chan struct{}
+	release     chan struct{}
+}
+
+func (b *blockingNetworkCredentialBackend) arm(secret string) (started <-chan struct{}, release func()) {
+	b.mu.Lock()
+	startedCh := make(chan struct{})
+	releaseCh := make(chan struct{})
+	b.blockSecret = secret
+	b.started = startedCh
+	b.release = releaseCh
+	b.mu.Unlock()
+	var once sync.Once
+	return startedCh, func() { once.Do(func() { close(releaseCh) }) }
+}
+
+func (b *blockingNetworkCredentialBackend) Set(service, account, secret string) error {
+	b.mu.Lock()
+	match := b.blockSecret != "" && secret == b.blockSecret
+	started := b.started
+	release := b.release
+	if match {
+		b.blockSecret = ""
+	}
+	b.mu.Unlock()
+	if match {
+		close(started)
+		<-release
+	}
+	return b.memoryCredentialBackend.Set(service, account, secret)
+}
+
+func TestSetNetworkSerializesOverlappingPasswordWritesByGeneration(t *testing.T) {
+	resetNetproxyOnCleanup(t)
+	mem := &memoryCredentialBackend{}
+	backend := &blockingNetworkCredentialBackend{memoryCredentialBackend: mem}
+	h := newNetworkHarness(t, t.TempDir(), &testKernel{Client: core.NewClient()}, backend)
+	awaitNetwork(t, h)
+
+	started1, release1 := backend.arm("pw1")
+	t.Cleanup(release1)
+	pw1 := "pw1"
+	h.app.setNetwork(settingswindow.NetworkSettings{
+		Mode: "custom", ProxyType: "http", Host: "first.invalid", Port: 8080, Username: "u1",
+	}, &pw1)
+	awaitChannel(t, started1, "first password write to block")
+
+	pw2 := "pw2"
+	h.app.setNetwork(settingswindow.NetworkSettings{
+		Mode: "custom", ProxyType: "http", Host: "second.invalid", Port: 9090, Username: "u2",
+	}, &pw2)
+	release1()
+	awaitNetwork(t, h)
+
+	storedSecret, err := mem.Get(credentials.Service(networkCredentialNamespace), networkCredentialKey)
+	if err != nil || storedSecret != "pw2" {
+		t.Fatalf("stored secret after overlapping Set = (%q, %v), want %q", storedSecret, err, "pw2")
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://example.invalid/", nil)
+	gotProxy, err := netproxy.Proxy(req)
+	if err != nil || gotProxy == nil || gotProxy.String() != "http://u2:pw2@second.invalid:9090" {
+		t.Fatalf("live proxy after overlapping Set = (%v, %v), want http://u2:pw2@second.invalid:9090", gotProxy, err)
+	}
+
+	// An overlapping clear/direct update must remove the earlier write rather than leaving pw3 behind.
+	started3, release3 := backend.arm("pw3")
+	t.Cleanup(release3)
+	pw3 := "pw3"
+	h.app.setNetwork(settingswindow.NetworkSettings{
+		Mode: "custom", ProxyType: "http", Host: "third.invalid", Port: 7070, Username: "u3",
+	}, &pw3)
+	awaitChannel(t, started3, "third password write to block")
+
+	empty := ""
+	h.app.setNetwork(settingswindow.NetworkSettings{Mode: "direct"}, &empty)
+	release3()
+	awaitNetwork(t, h)
+
+	if storedSecret, err := mem.Get(credentials.Service(networkCredentialNamespace), networkCredentialKey); !errors.Is(err, credentials.ErrNotFound) {
+		t.Fatalf("stored secret after overlapping clear = (%q, %v), want ErrNotFound", storedSecret, err)
+	}
+	if gotProxy, err := netproxy.Proxy(req); err != nil || gotProxy != nil {
+		t.Fatalf("live proxy after overlapping clear = (%v, %v), want (nil, nil)", gotProxy, err)
 	}
 }
