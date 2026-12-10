@@ -38,10 +38,20 @@
     ]
   },
   "linux": {
-    "implementationStatus": "unassessed",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/folding_defaults.go"
+      "desktop/internal/workbench/folding_defaults.go",
+      "desktop/internal/workbench/folding_defaults_test.go",
+      "desktop/internal/workbench/folding.go",
+      "desktop/internal/core/default_folding.go",
+      "desktop/internal/core/default_folding_test.go",
+      "desktop/internal/editorview/fold.go",
+      "desktop/internal/editorview/fold_collapse_test.go",
+      "desktop/internal/settingswindow/editor_folding_view.go",
+      "desktop/internal/settingswindow/editor_folding_view_test.go",
+      "desktop/internal/workbench/folding_defaults_visual_test.go",
+      "desktop/internal/settingswindow/editor_folding_visual_test.go"
     ]
   },
   "owner": "Editor",
