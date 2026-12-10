@@ -584,7 +584,7 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 			conversation.list.Key = conversation.rowKey
 		}
 		ui.Container(c.Part("frame")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			layout := min(agentLayoutAt(c), agentLayoutTab)
+			layout := agentLayoutAt(c)
 			ui.Row(c).Fill().Children(func() {
 				navigates := len(conversation.prompts) >= 2
 				if navigates && layout == agentLayoutNarrow {

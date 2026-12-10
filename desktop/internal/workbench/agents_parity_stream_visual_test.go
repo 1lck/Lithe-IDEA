@@ -4,9 +4,13 @@ package workbench
 
 import (
 	"fmt"
+	"math"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -31,7 +35,7 @@ func TestAgentStreamPrototypeContainerValues(t *testing.T) {
 	}{
 		{"narrow", agentLayoutNarrow, 0, 0, 0, 14, 14, 26, 22, 18}, // Probe `.agent-stream` at 340px.
 		{"medium", agentLayoutMedium, 0, 0, 0, 16, 20, 26, 28, 18}, // Probe `.agent-stream` at 600px.
-		{"tab", agentLayoutTab, 820, 0, 0, 22, 32, 30, 36, 20},     // Probe `.stream-inner` in scene 03.
+		{"tab", agentLayoutTab, 820, 0, 0, 22, 32, 30, 36, 20},     // 30-standalone-880-dark-stream.json: comfortable .stream-inner cap.
 		{"wide", agentLayoutWide, 840, 0, 0, 22, 32, 30, 36, 20},   // Probe `.stream-inner` at 1180px.
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -58,8 +62,61 @@ func TestAgentStreamPrototypeScene03(t *testing.T) {
 	protoParityLooks(t, func(pp *protoParity) {
 		conversation := agentStreamIdem(pp, false)
 		agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
-		pp.capture("stream-03-tab-host", conversation, protoHostTab)
+		pp.h.app.agentsView.railHidden = true
+		conversation.list.ScrollTo(0, ui.ListStart)
+		pp.frame()
+		dump := pp.capture("stream-03-tab-host", conversation, protoHostTab)
+		// 03-tab-host-dark-stream.json: .turn-user-wrap and .assistant-prose p x,
+		// .stream-inner width, and the gap between .stream-inner>section rects.
+		assertStreamGeometry(pp, dump, 235.5, 840, 20) // 03-tab-host-dark-stream.json: .stream-inner and section gap.
 	})
+}
+
+func assertStreamGeometry(pp *protoParity, dump protoDump, columnX, contentWidth, turnGap float32) {
+	t := pp.t
+	t.Helper()
+	lang := pp.h.app.language()
+	var users []protoRect
+	var footer protoRect
+	for _, hit := range dump.Hits {
+		switch {
+		case hit.Role == "group" && hit.Label == i18n.Shared(lang, "desktop.agents.you"):
+			users = append(users, hit.Rect)
+		case hit.Role == "button" && hit.Label == i18n.Shared(lang, "desktop.agents.copyReply") && footer.Height == 0:
+			footer = hit.Rect
+		}
+	}
+	if len(users) < 2 || footer.Height == 0 {
+		t.Fatalf("%s: expected two user rows and the first turn's footer, found %d user rows and footer %+v", dump.Scene, len(users), footer)
+	}
+	prose := streamTextPrefix(t, dump, "当前")
+	assertStreamNear(t, "user turn left edge", users[0].X, columnX)       // Probe .turn-user-wrap x.
+	assertStreamNear(t, "first assistant prose x", prose.Rect.X, columnX) // Probe .assistant-prose p x.
+	for _, hit := range dump.Hits {
+		if hit.Role == "group" && strings.HasPrefix(hit.Label, "当前") {
+			assertStreamNear(t, "stream content width", hit.Rect.Width, contentWidth)
+			break
+		}
+	}
+	assertStreamNear(t, "between-turn gap", users[1].Y-footer.Y-footer.Height, turnGap)
+}
+
+func streamTextPrefix(t *testing.T, dump protoDump, prefix string) protoText {
+	t.Helper()
+	for _, candidate := range dump.Texts {
+		if strings.HasPrefix(candidate.Text, prefix) {
+			return candidate
+		}
+	}
+	t.Fatalf("%s capture is missing text beginning %q", dump.Scene, prefix)
+	return protoText{}
+}
+
+func assertStreamNear(t *testing.T, name string, got, want float32) {
+	t.Helper()
+	if math.Abs(float64(got-want)) > 1 {
+		t.Errorf("%s = %.2f, want %.2f ±1 pt", name, got, want)
+	}
 }
 
 func TestAgentStreamPrototypeScenes18And26(t *testing.T) {
@@ -108,9 +165,43 @@ func TestAgentStreamPrototypeScenes21And22(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamHistory(pp)
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
-			pp.capture("stream-22-dormant-record", conversation, protoHostSidebar)
+			root := pp.root(conversation, protoHostSidebar)
+			record := conversation.history
+			record.agent, record.pluginID, record.agentID = conversation.agent.Key(), conversation.agent.PluginID, conversation.agent.AgentID
+			pp.h.app.agentsView.history.record = record
+			pp.h.app.agentsView.tab = agentsTabHistory
+			pp.frame()
+			base := filepath.Join(pp.out, "stream-22-dormant-record-"+pp.look.theme+"-"+pp.look.language)
+			if err := pp.session.Screenshot(base + ".png"); err != nil {
+				pp.t.Fatal(err)
+			}
+			dump := protoDumpOf(pp.h.driver.Snapshot(), root)
+			assertStreamColumn(pp, dump, 22, 384) // 22-dormant-record-dark-stream.json: .stream-inner x and width.
 		})
 	})
+}
+
+func assertStreamColumn(pp *protoParity, dump protoDump, columnX, contentWidth float32) {
+	t := pp.t
+	t.Helper()
+	var user protoRect
+	var viewport protoRect
+	for _, hit := range dump.Hits {
+		if hit.Role == "listbox" {
+			viewport = hit.Rect
+		}
+		if hit.Role == "group" && hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.you") {
+			user = hit.Rect
+			break
+		}
+	}
+	if user.Width == 0 {
+		t.Fatalf("%s capture is missing the user turn", dump.Scene)
+	}
+	assertStreamNear(t, "stream column x", user.X, columnX)
+	// The list viewport is the native equivalent of .agent-stream. Its browser-style content
+	// width excludes the 22/14 pt stream padding; the native scrollbar gutter is separate.
+	assertStreamNear(t, "record stream content width", viewport.Width-22-14, contentWidth)
 }
 
 func TestAgentStreamPrototypeScenes30And40(t *testing.T) {
@@ -121,7 +212,23 @@ func TestAgentStreamPrototypeScenes30And40(t *testing.T) {
 				conversation := agentStreamIdem(pp, false)
 				size := gfx.Size{Width: float32(width - 2), Height: 886}
 				agentStreamShow(pp, conversation, protoHostSidebar, size)
-				pp.capture(fmt.Sprintf("stream-30-standalone-%d", width), conversation, protoHostSidebar)
+				conversation.list.ScrollTo(0, ui.ListStart)
+				pp.frame()
+				dump := pp.capture(fmt.Sprintf("stream-30-standalone-%d", width), conversation, protoHostSidebar)
+				// Each dark-stream.json probe supplies .turn-user-wrap and .assistant-prose p x,
+				// .stream-inner width, and the gap between .stream-inner>section rects.
+				switch width {
+				case 340:
+					assertStreamGeometry(pp, dump, 22, 295, 18) // 30-standalone-340-dark-stream.json: .stream-inner and section gap.
+				case 420:
+					assertStreamGeometry(pp, dump, 22, 375, 18) // 30-standalone-420-dark-stream.json: .stream-inner and section gap.
+				case 600:
+					assertStreamGeometry(pp, dump, 28, 543, 18) // 30-standalone-600-dark-stream.json: .stream-inner and section gap.
+				case 880:
+					assertStreamGeometry(pp, dump, 36, 803, 20) // 30-standalone-880-dark-stream.json: .stream-inner and section gap.
+				case 1180:
+					assertStreamGeometry(pp, dump, 167.5, 840, 20) // 30-standalone-1180-dark-stream.json: .stream-inner and section gap.
+				}
 			})
 		})
 	}

@@ -84,7 +84,7 @@ func agentStreamBounds(layout agentLayout) (width, left, right float32) {
 
 // agentChatBody declares the conversation, in the Agent tool window or, inEditor, in an
 // editor tab with its header and rails. Its frame is the Agent root: the layout is measured
-// there (agentLayoutAt) and passed down; the tool window is never wide.
+// there (agentLayoutAt) and passed down, including the standalone host at wide widths.
 func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation, inEditor bool) {
 	conversation.pruneSelections()
 	conversation.layRows()
@@ -99,7 +99,7 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 			a.agentTabLayout(c, p, conversation, layout)
 			return
 		}
-		a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+		a.agentChatColumn(c, p, conversation, layout, false)
 	})
 }
 

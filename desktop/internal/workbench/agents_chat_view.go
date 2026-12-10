@@ -366,27 +366,28 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 		follow = false
 	}
 	conversation.shownRows = conversation.shownRows[:0]
-	width, extraLeft, extraRight := agentStreamBounds(layout)
+	width, _, _ := agentStreamBounds(layout)
 	top, rightPad, bottom, leftPad, rowGap := agentStreamSpacing(layout)
 	n := len(conversation.rows)
 	conversation.keepRecordRow(list)
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 		area := ui.List(c, list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
-			gap := float32(12)
+			gapBefore, gapAfter := float32(12), float32(12)
 			if row.Index > 0 && conversation.rows[row.Index-1].turn != shown.turn {
-				gap = rowGap
+				gapBefore = rowGap
 			}
-			left, right := leftPad, rightPad
+			if row.Index < n-1 && shown.turn != conversation.rows[row.Index+1].turn {
+				gapAfter = rowGap
+			}
+			var left, right float32
 			switch shown.kind {
 			case agentRowWorked:
-				// Its head pads its own text, which lines up with the replies'.
-				left, right = 6, 6
+				left, right = -6, -6
 			case agentRowTool, agentRowThought:
-				// A turn's steps stand in from its replies, as on a rail under its worked line.
-				left = 12 + agentRailInset
+				left = agentRailInset
 			}
-			padTop, padBottom := gap/2, gap/2
+			padTop, padBottom := gapBefore/2, gapAfter/2
 			if row.Index == 0 {
 				padTop = top
 			}
@@ -394,15 +395,14 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 				padBottom = bottom
 			}
 			conversation.shownRows = append(conversation.shownRows, agentShownRow{index: row.Index, box: row.Element})
-			if width == 0 {
-				row.Element.FillWidth().PadSides(padTop, right, padBottom, left)
-				a.agentRowView(row.C, p, conversation, shown)
-				return
+			// Scrollbars consume the same seven-point gutter as the prototype's browser scrollbar.
+			row.Element.Column().FillWidth().PadSides(padTop, rightPad+7, padBottom, leftPad).Items(ui.Center)
+			content := ui.Column(row.C).FillWidth().MinWidth(0)
+			if width != 0 {
+				content = content.MaxWidth(width)
 			}
-			row.Element.FillWidth().PadSides(padTop, 0, padBottom, 0).Justify(ui.Center)
-			ui.Column(row.C).FillWidth().MaxWidth(width).PadSides(0, right+extraRight, 0, left+extraLeft).Children(func() {
-				a.agentRowView(row.C, p, conversation, shown)
-			})
+			content.MarginSides(0, right, 0, left)
+			content.Children(func() { a.agentRowView(row.C, p, conversation, shown) })
 		}).Label(i18n.Shared(lang, "desktop.agents.transcript")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Follow(follow)
 		conversation.transcriptBox = area
 		// Where this paint puts the list, not where the last one left it: a list on its way to
