@@ -753,6 +753,7 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.parseNavigationInput":       true,
 	"editor.recent.reduce":              true,
 	"editor.recovery.decide":            true,
+	"git.rollbackTargets":               true,
 	"github.parseRemote":                true,
 	"languages.matchFirstLine":          true,
 	"markdown.outline":                  true,
