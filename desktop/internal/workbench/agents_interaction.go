@@ -96,7 +96,7 @@ func (a *App) agentQuestions(c ui.C, p *project, conversation *agentConversation
 	lang, tokens := a.language(), a.agentTokens()
 	disabled := state.Stopping || conversation.questionAnswering != "" || slices.Contains(state.Answering, request.Request)
 	ui.Column(c).FillWidth().Shrink(0).Radius(agentRadiusLG).Border(1, tokens.accentBorder).
-		Background(tokens.elevated).Pad(1).Clip().Shadow(gfx.ShadowSM).Children(func() {
+		Background(tokens.elevated).Clip().Shadow(gfx.ShadowSM).Children(func() {
 		ui.Row(c).FillWidth().MinHeight(34).PadX(11).PadY(8).Gap(8).Items(ui.Center).Background(tokens.accentSoft).Children(func() {
 			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.dock.questionAsk", map[string]string{"agent": conversation.agent.DisplayName})).
 				FontSize(12).LineHeight(18).Weight(gfx.WeightSemibold).Color(tokens.accentText).Grow(1).Shrink(1).MinWidth(0)
@@ -108,14 +108,19 @@ func (a *App) agentQuestions(c ui.C, p *project, conversation *agentConversation
 		})
 		ui.Divider(c).Background(tokens.accentBorder)
 		// A request has at most eight questions with sixteen options each.
-		ui.Scroll(c.Part(request.Request)).Scrollbars().FillWidth().MaxHeight(240).Children(func() {
-			ui.Column(c).FillWidth().PadX(11).PadY(10).Gap(10).Children(func() {
+		scrollBox := ui.Scroll(c.Part(request.Request)).Scrollbars().FillWidth().MaxHeight(240)
+		scrollBox.Children(func() {
+			rightInset := float32(11)
+			if conversation.questionGutter {
+				rightInset += 7
+			}
+			ui.Column(c).FillWidth().PadSides(10, rightInset, 10, 11).Gap(10).Children(func() {
 				for _, question := range request.Questions {
 					qc := c.Part(question.ID)
 					draft := conversation.questionDraft(request.Request, question.ID)
 					if question.Title != "" || question.Text != "" || len(question.Options) > 0 {
 						ui.Column(qc).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(a.colors.Editor).
-							PadSides(10, 11, 10, 11).Gap(6).Children(func() {
+							PadSides(9, 10, 9, 10).Gap(6).Children(func() {
 							if question.Title != "" {
 								ui.Wrap(qc, question.Title).FontSize(12).LineHeight(18).Weight(gfx.WeightSemibold).Color(tokens.textPrimary).FillWidth()
 							}
@@ -149,6 +154,12 @@ func (a *App) agentQuestions(c ui.C, p *project, conversation *agentConversation
 				}
 			})
 		})
+		scroll := scrollBox.ScrollState()
+		overflow := scroll.Content > scroll.Viewport
+		if conversation.questionGutter != overflow {
+			conversation.questionGutter = overflow
+			a.invalidator.Invalidate()
+		}
 		ui.Divider(c).Background(tokens.borderSubtle)
 		ui.Row(c).FillWidth().PadX(11).PadY(8).Gap(6).Items(ui.Center).Justify(ui.End).Children(func() {
 			style := agentButtonStyle{disabled: disabled}
@@ -173,7 +184,7 @@ func (a *App) agentDockQuestionOption(c ui.C, option agents.QuestionOption, mult
 		row = ui.ButtonBase(c, option.Label)
 	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	row = row.FillWidth().PadSides(7, 9, 7, 9).Gap(8).Radius(agentRadiusSM).Items(ui.Start).
+	row = row.FillWidth().PadSides(6, 8, 6, 8).Gap(8).Radius(agentRadiusSM).Border(1, gfx.Color{}).Items(ui.Start).
 		Disabled(disabled).Tooltip(option.Description).Hover(ui.Look{}.Background(tokens.surfaceHover)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if selected {
@@ -234,7 +245,7 @@ func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 	count := i18n.SharedFormat(lang, "desktop.agents.queue.count", map[string]string{"count": strconv.Itoa(len(queue))})
 	queuedHint := i18n.Shared(lang, "desktop.agents.queue.afterCurrent")
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		ui.Column(c).FillWidth().Radius(agentRadiusLG).Border(1, tones.lineStrong).Background(tones.surface1).Pad(1).Clip().Children(func() {
+		ui.Column(c).FillWidth().Radius(agentRadiusLG).Border(1, tones.lineStrong).Background(tones.surface1).Clip().Children(func() {
 			ui.Row(c).FillWidth().Height(30).PadSides(0, 10, 0, 10).Gap(8).Items(ui.Center).Background(tones.surface2).Children(func() {
 				foldLabel := i18n.Shared(lang, "desktop.agents.queue.collapse")
 				chevron := icons.ChevronDown

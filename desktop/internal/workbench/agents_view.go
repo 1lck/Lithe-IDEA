@@ -482,7 +482,7 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 	}
 	tokens := a.agentTokens()
 	ui.Column(c).FillWidth().Shrink(0).Radius(agentRadiusLG).Border(1, tokens.warningBorder).
-		Background(tokens.elevated).Pad(1).Clip().Shadow(gfx.ShadowSM).Children(func() {
+		Background(tokens.elevated).Clip().Shadow(gfx.ShadowSM).Children(func() {
 		ui.Row(c).FillWidth().MinHeight(34).PadX(11).PadY(8).Gap(6).Items(ui.Center).Background(tokens.warningSoft).Children(func() {
 			ui.Icon(c, icons.AgentShieldCheck).Size(13, 13).Color(tokens.warningText).Shrink(0)
 			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.permission.ask", map[string]string{"agent": conversation.agent.DisplayName})).

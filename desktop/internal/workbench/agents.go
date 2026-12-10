@@ -210,6 +210,7 @@ type agentConversation struct {
 	// Question answers are view drafts keyed by the opaque request and question IDs.
 	questionDrafts    map[string]map[string]*agents.QuestionAnswer
 	questionAnswering string
+	questionGutter    bool
 	// answering is the permission request whose answer is on its way.
 	answering string
 	// alertedRequests tracks permission and question request IDs already seen by the background

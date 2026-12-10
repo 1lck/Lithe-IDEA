@@ -73,7 +73,7 @@ func TestAgentProtoParityDock(t *testing.T) {
 				if scene.open != nil {
 					scene.open(pp, conv)
 				}
-				dump := pp.capture("dock-"+scene.name, conv, scene.host)
+				dump := pp.capture(scene.name, conv, scene.host)
 				assertDockComposerParity(t, dump, scene.name)
 				if scene.name == "18-conv-questions" || scene.name == "26-tab-conv-questions" {
 					assertDockQuestionParity(t, dump)
@@ -85,7 +85,7 @@ func TestAgentProtoParityDock(t *testing.T) {
 					assertDockPermissionParity(t, dump, false)
 					if scene.name == "01-sidebar-default" {
 						conv.answering = conv.transcript.Pending[0].Permission
-						assertDockPermissionParity(t, pp.capture("dock-01-permission-answering", conv, scene.host), true)
+						assertDockPermissionParity(t, pp.capture("01-permission-answering", conv, scene.host), true)
 					}
 				}
 			})
@@ -118,9 +118,9 @@ func assertDockQueueParity(t *testing.T, dump protoDump) {
 	if card.Rect.Width == 0 || firstRow.Rect.Width == 0 || secondRow.Rect.Width == 0 {
 		t.Fatalf("queue card/rows from scene 19/25 probes missing: card=%+v rows=%+v", card, rows)
 	}
-	wantX, wantWidth := float32(14), dump.Root.Width-28
+	wantX, wantWidth := float32(13), dump.Root.Width-26
 	if dump.Root.Width > 500 {
-		wantX, wantWidth = 361, 836
+		wantX, wantWidth = 360, 838
 	}
 	if math.Abs(float64(card.Rect.Height-70)) > 1 || math.Abs(float64(card.Rect.Width-wantWidth)) > 1 || math.Abs(float64(card.Rect.X-wantX)) > 1 {
 		t.Errorf(".queue-card from 19/25 probes=%+v, root=%+v", card.Rect, dump.Root)
@@ -533,9 +533,12 @@ func assertDockPermissionParity(t *testing.T, dump protoDump, disabled bool) {
 
 func assertDockQuestionParity(t *testing.T, dump protoDump) {
 	t.Helper()
-	// Values come from 18-conv-questions-<theme>-dock.json and 26-tab-conv-questions-dark-dock.json.
+	// Values come from prototype.html CSS 1109–1117 and runs/dock/probe/18-conv-questions-dark-dock.json.
 	var title, answer, description protoText
-	var skip, submit protoHit
+	var skip, submit, firstOption protoHit
+	var block protoBox
+	var radio protoShape
+	var optionLabel protoText
 	for _, text := range dump.Texts {
 		if text.Text == "1. 流式 CSV 导出建议采用哪种修复方案？" {
 			title = text
@@ -558,9 +561,62 @@ func assertDockQuestionParity(t *testing.T, dump protoDump) {
 		if hit.Label == submitLabel {
 			submit = hit
 		}
+		if hit.Role == "button" && strings.HasPrefix(hit.Label, "独立只读事务") {
+			firstOption = hit
+		}
+	}
+	for _, box := range dump.Boxes {
+		if box.Kind == "rect" && box.Radius == agentRadiusMD && rectContains(box.Rect, title.Rect) &&
+			(block.Rect.Width == 0 || box.Rect.Width < block.Rect.Width) {
+			block = box
+		}
+	}
+	for _, shape := range dump.Shapes {
+		if shape.Rect.Width >= 13 && shape.Rect.Width <= 15 && rectContains(firstOption.Rect, shape.Rect) {
+			radio = shape
+			break
+		}
+	}
+	for _, text := range dump.Texts {
+		if strings.HasPrefix(text.Text, "独立只读事务") {
+			optionLabel = text
+			break
+		}
 	}
 	if title.Text == "" || answer.Text == "" || description.Text == "" || skip.Rect.Width == 0 || submit.Rect.Width == 0 {
 		t.Fatalf("question elements from 18-conv-questions-dark-dock.json: title=%+v answer=%+v description=%+v skip=%+v submit=%+v", title, answer, description, skip, submit)
+	}
+	wantX, wantTitleX, wantOptionX, wantRadioX, wantLabelX := float32(24), float32(35), float32(35), float32(44), float32(66)
+	wantWidth, wantInnerWidth := float32(365), float32(343)
+	if dump.Scene == "26-tab-conv-questions" {
+		cardWidth := float32(0)
+		for _, box := range dump.Boxes {
+			if box.Radius == agentRadiusLG && box.Rect.Width > block.Rect.Width {
+				cardWidth = box.Rect.Width
+			}
+		}
+		wantX, wantTitleX, wantOptionX = block.Rect.X, block.Rect.X+11, block.Rect.X+11
+		wantWidth = cardWidth - 2 - 22 - 7
+		wantInnerWidth = wantWidth - 22
+		wantRadioX, wantLabelX = wantOptionX+9, wantOptionX+31
+		// Scene 26's content exceeds the 240 pt scroll maximum, so the 7 pt scrollbar gutter reduces the block width.
+	}
+	if math.Abs(float64(block.Rect.X-wantX)) > 1 || math.Abs(float64(block.Rect.Width-wantWidth)) > 1 || math.Abs(float64(title.Rect.X-wantTitleX)) > 1 || math.Abs(float64(title.Rect.Y-block.Rect.Y-10)) > 1 || math.Abs(float64(firstOption.Rect.X-wantOptionX)) > 1 || math.Abs(float64(firstOption.Rect.Width-wantInnerWidth)) > 1 || math.Abs(float64(radio.Rect.X-wantRadioX)) > 1 || math.Abs(float64(optionLabel.Rect.X-wantLabelX)) > 1 {
+		t.Errorf(".q-block/.q-title/.q-opt/.q-radio/.q-opt-label from scene 18 probe: block=%+v title=%+v option=%+v radio=%+v label=%+v", block.Rect, title.Rect, firstOption.Rect, radio.Rect, optionLabel.Rect)
+	}
+	if dump.Scene == "18-conv-questions" {
+		var unselectedLabel protoText
+		selectedX := optionLabel.Rect.X
+		for _, text := range dump.Texts {
+			if text.Text == "改为游标分页批处理（无长事务）" {
+				unselectedLabel = text
+				break
+			}
+		}
+		// The .q-opt CSS rule in prototype.html 1121–1125 gives selected and unselected rows identical padding.
+		if unselectedLabel.Text == "" || math.Abs(float64(selectedX-unselectedLabel.Rect.X)) > 0.5 {
+			t.Errorf(".q-opt selected/unselected label x positions differ: selected=%g unselected=%+v", selectedX, unselectedLabel)
+		}
 	}
 	if title.Size != 12 || title.Weight != "600" || answer.Size != 12 || answer.Weight != "500" || description.Size != 11 || description.Weight != "400" || skip.Rect.Height != 27 || submit.Rect.Height != 27 {
 		t.Errorf("question typography/buttons from 18/26 probes: title=%+v answer=%+v description=%+v skip=%+v submit=%+v", title, answer, description, skip, submit)
@@ -568,4 +624,8 @@ func assertDockQuestionParity(t *testing.T, dump protoDump) {
 	if strings.HasPrefix(dump.Language, "en") && (title.Cut || answer.Cut || description.Cut) {
 		t.Errorf("question English text is cut: title=%+v answer=%+v description=%+v", title, answer, description)
 	}
+}
+
+func rectContains(outer, inner protoRect) bool {
+	return inner.X >= outer.X && inner.Y >= outer.Y && inner.X+inner.Width <= outer.X+outer.Width && inner.Y+inner.Height <= outer.Y+outer.Height
 }
