@@ -121,7 +121,7 @@ func TestDirectGitPullFetchesBeforeSnapshot(t *testing.T) {
 	upstream := filepath.Join(base, "upstream")
 	mine := filepath.Join(base, "mine")
 	runGit(base, "init", "--bare", origin)
-	runGit(base, "clone", origin, upstream)
+	runGit(base, "clone", "-c", "core.autocrlf=false", origin, upstream)
 	runGit(upstream, "checkout", "-b", "main")
 	if err := os.WriteFile(filepath.Join(upstream, "history-test.txt"), []byte("V1\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestDirectGitPullFetchesBeforeSnapshot(t *testing.T) {
 	runGit(upstream, "commit", "-m", "initial")
 	runGit(upstream, "push", "-u", "origin", "main")
 
-	runGit(base, "clone", "-b", "main", origin, mine)
+	runGit(base, "clone", "-c", "core.autocrlf=false", "-b", "main", origin, mine)
 
 	// Push a new commit from upstream without fetching in mine.
 	if err := os.WriteFile(filepath.Join(upstream, "history-test.txt"), []byte("V2\n"), 0o600); err != nil {

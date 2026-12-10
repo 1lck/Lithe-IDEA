@@ -303,7 +303,7 @@ func (a *App) windowShortcuts(c ui.C) {
 			if mouseOnly && !chord.IsMouse() {
 				continue
 			}
-			if ui.Shortcut(c, chord.Modifiers, chord.Name()) && a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) {
+			if a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) && ui.Shortcut(c, chord.Modifiers, chord.Name()) {
 				fired = action.ID
 			}
 		}
