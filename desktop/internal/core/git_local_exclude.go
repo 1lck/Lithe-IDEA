@@ -3,12 +3,14 @@ package core
 import "context"
 
 // GitLocalExcludePlan returns the text to append to info/exclude for one
-// repository-relative path. An empty result means the file already has the rule.
-func (c *Client) GitLocalExcludePlan(ctx context.Context, path string, existing []byte) (string, error) {
+// repository-relative path. An empty result means the file already has an
+// effective rule under ignoreCase that is not overridden by a later negation.
+func (c *Client) GitLocalExcludePlan(ctx context.Context, path string, existing []byte, ignoreCase bool) (string, error) {
 	request := struct {
 		Path           string `json:"path"`
 		ExistingBase64 []byte `json:"existingBase64,omitempty"`
-	}{Path: path, ExistingBase64: existing}
+		IgnoreCase     bool   `json:"ignoreCase,omitempty"`
+	}{Path: path, ExistingBase64: existing, IgnoreCase: ignoreCase}
 	var response struct {
 		Addition string `json:"addition"`
 	}
