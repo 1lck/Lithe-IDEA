@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -42,7 +43,7 @@ const (
 
 const (
 	// agentTabHeaderHeight is the height of an editor tab's header.
-	agentTabHeaderHeight = 38
+	agentTabHeaderHeight = 44
 	// agentRailWidth is the default width of the rail of conversations and agentInspectorWidth of
 	// the plan and changes, beside a wide conversation; agentDrawerWidth is the width of either
 	// opened as a drawer.
@@ -203,20 +204,10 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 	}
 	v.captureAgentTabSplits()
 	v.tabHasBody, v.tabInspectorShown = false, false
-	railW := v.railWidth
 	inspW := v.inspectorWidth
 	ui.Column(c).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
 		ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			if wide && !v.railHidden {
-				ui.Column(c.Part("rail")).Width(railW).FillHeight().Shrink(0).Background(tones.surface1).
-					DrawOver(func(dc *ui.DrawContext) {
-						dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X + dc.Rect.Width - 1, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, tones.line)
-					}).Children(func() {
-					a.agentRailBody(c, p, conversation)
-				})
-				ui.Splitter(c.Part("rail-split"), &v.railSplit).Mins(agentRailMinWidth, agentCenterMinWidth).Label(a.text.Panel.Resize)
-			}
 			docked := wide && v.inspectorOpen
 			v.tabInspectorShown = docked
 			ui.Row(c.Part("body")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Draw(v.tabBodyDraw).Children(func() {
@@ -314,56 +305,53 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 	v := &a.agentsView
 	lang := a.language()
 	tones := a.agentTones()
-	wide := layout == agentLayoutWide
 	showLabels := layout >= agentLayoutTab
-	title := agentConversationTitle(conversation)
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().Height(agentTabHeaderHeight).PadX(10).Gap(8).Items(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
-				railShown := (wide && !v.railHidden) || conversation.drawer == agentDrawerRail
-				if _, hit := a.agentHeaderButton(c.Part("rail"), i18n.Shared(lang, "desktop.agents.rail.toggle"), icons.PanelLeft,
-					agentHeaderLook{on: railShown}); hit {
-					c.After(func() {
-						if wide {
-							v.railHidden = !v.railHidden
-						} else {
-							conversation.drawer = agentToggleDrawer(conversation.drawer, agentDrawerRail)
-						}
-					})
-				}
-				ui.Row(c).Shrink(1).MinWidth(0).Gap(7).PadX(4).Items(ui.Center).Children(func() {
-					if conversation.transcript.ActiveTurn != 0 {
-						ui.Spinner(c).Size(12, 12)
-					} else {
-						ui.Icon(c, a.agentIcon(conversation.agent.Key())).Size(14, 14).Color(a.colors.Text).Shrink(0)
-					}
-					ui.Text(c, title).FontSize(13).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-				})
-				if layout != agentLayoutNarrow && p != nil {
+		ui.Row(c).FillWidth().Height(agentTabHeaderHeight).PadSides(0, 18, 0, 18).Gap(8).Items(ui.Center).Children(func() {
+			ui.Row(c.Part("switcher")).Grow(1).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center).Children(func() {
+				a.agentSwitcher(c, p, conversation)
+				if p != nil {
 					where := filepath.Base(p.root)
 					if branch := p.git.branch(); branch != "" {
 						where += " · " + branch
 					}
-					ui.Row(c).PadX(7).PadY(1).Radius(99).Background(tones.surface2).Shrink(1).MinWidth(0).Children(func() {
-						ui.Text(c, where).FontSize(11).Weight(gfx.WeightMedium).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Row(c).Height(22).PadX(8).Radius(99).Background(tones.surface1).Shrink(1).MinWidth(0).Children(func() {
+						ui.Text(c, where).FontSize(11).Weight(gfx.WeightMedium).Color(tones.muted).Ellipsis().Shrink(1).MinWidth(0)
 					})
 				}
 			})
-			ui.Row(c).Shrink(0).Gap(3).Items(ui.Center).Children(func() {
+			ui.Row(c.Part("actions")).Shrink(0).Gap(3).Items(ui.Center).Children(func() {
+				historyLabel := i18n.Shared(lang, "desktop.agents.history")
+				if _, hit := a.agentHeaderButton(c.Part("history"), historyLabel, icons.AgentHistory,
+					agentHeaderLook{text: historyLabel, wide: showLabels, on: v.railTab == agentRailHistory}); hit {
+					c.After(func() {
+						v.railTab = agentRailHistory
+						if v.history.refreshedAt.IsZero() && !v.history.refreshing && len(v.readableAgents()) > 0 {
+							a.performed("agents.history.open", surfaceButton)
+							a.refreshAgentHistory(p)
+						}
+					})
+				}
+				label := i18n.Shared(lang, "desktop.agents.new")
+				startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
+				newButton, hit := a.agentHeaderButton(c.Part("new"), label, icons.AgentNew,
+					agentHeaderLook{text: label, wide: showLabels, on: v.menu == agentsMenuRailNew, disabled: !startable})
+				if hit {
+					c.After(func() {
+						v.menu, v.menuFor = agentsMenuRailNew, conversation
+					})
+				}
+				if v.menu == agentsMenuRailNew && v.menuFor == conversation {
+					a.agentsNewMenu(c.Part("new-menu"), p, newButton, conversation)
+				}
 				count := ""
 				if n := len(conversation.transcript.Files.Session); n > 0 {
 					count = strconv.Itoa(n)
 				}
-				inspectorShown := (wide && v.inspectorOpen) || conversation.drawer == agentDrawerInspector
+				inspectorShown := layout == agentLayoutWide && v.inspectorOpen
 				if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.AgentInspector,
 					agentHeaderLook{count: count, on: inspectorShown, wide: showLabels}); hit {
-					c.After(func() {
-						if wide {
-							v.inspectorOpen = !v.inspectorOpen
-						} else {
-							conversation.drawer = agentToggleDrawer(conversation.drawer, agentDrawerInspector)
-						}
-					})
+					c.After(func() { v.inspectorOpen = !v.inspectorOpen })
 				}
 				dock := agentHeaderLook{accent: true, wide: showLabels, iconSize: 13, text: i18n.Shared(lang, "desktop.agents.header.dock")}
 				if _, hit := a.agentHeaderButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.AgentDockSide, dock); hit {
@@ -374,7 +362,6 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 				if hit {
 					c.After(func() { v.menu, v.menuFor = agentsMenuTab, conversation })
 				}
-				// A menu that is not open declares nothing, so it takes no name.
 				if open {
 					a.agentsMoreMenu(c.Part("more-menu"), p, more, conversation, agentsMenuTab)
 				}

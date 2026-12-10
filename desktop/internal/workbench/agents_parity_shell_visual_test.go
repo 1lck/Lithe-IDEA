@@ -73,6 +73,10 @@ func TestAgentProtoParityShell(t *testing.T) {
 		t.Run(scene.name, func(t *testing.T) {
 			protoParityLooks(t, func(pp *protoParity) {
 				conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
+				if scene.name == "03-tab-host" || scene.name == "04-tab-inspector" {
+					question, queue := agentShellOtherConversations(pp.catalog)
+					pp.h.app.agentsView.conversations = []*agentConversation{conv, question, queue}
+				}
 				if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
 					agentShellHeaderSessions(pp)
 					if scene.name == "21-new-empty-conv" {
@@ -98,6 +102,9 @@ func TestAgentProtoParityShell(t *testing.T) {
 					dump := pp.capture("shell-"+scene.name, conv, scene.host)
 					if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
 						agentShellAssertHeader(pp.t, dump, pp.h.app.language(), 0)
+					}
+					if scene.name == "03-tab-host" || scene.name == "04-tab-inspector" {
+						agentShellAssertTabHeader(pp.t, dump)
 					}
 				}
 			})
@@ -265,6 +272,44 @@ func agentShellAssertHeader(t *testing.T, dump protoDump, lang i18n.Language, wi
 }
 
 // agentShellCaptureAtRoot handles views that replace the conversation frame, such as History.
+
+func agentShellAssertTabHeader(t *testing.T, dump protoDump) {
+	t.Helper()
+	// 03-dark.json and 04-dark.json, .agent-header: height 44px and 18px side padding.
+	for _, want := range []struct {
+		label string
+		rect  protoRect
+	}{
+		{label: "switcher", rect: protoRect{X: 18, Y: 7.5, Width: 193, Height: 28}},
+	} {
+		var got *protoHit
+		for i := range dump.Hits {
+			if dump.Hits[i].Role == "button" && dump.Hits[i].Label == "重构订单幂等校验" && dump.Hits[i].Rect.Y < 20 {
+				got = &dump.Hits[i]
+				break
+			}
+		}
+		if got == nil {
+			t.Fatalf("missing tab %s", want.label)
+		}
+		agentShellNear(t, "tab switcher x", got.Rect.X, want.rect.X)
+		agentShellNear(t, "tab switcher y", got.Rect.Y, want.rect.Y)
+		agentShellNear(t, "tab switcher width", got.Rect.Width, want.rect.Width)
+		agentShellNear(t, "tab switcher height", got.Rect.Height, want.rect.Height)
+	}
+	// 03-dark.json, .agent-header and .agent-body-wrap. The header is 44px and body starts at y=44.
+	if dump.Root.Width != 1314 || dump.Root.Height != 860 {
+		t.Errorf("tab root = %+v", dump.Root)
+	}
+	if dump.Scene == "shell-03-tab-host" {
+		for _, hit := range dump.Hits {
+			if hit.Role == "button" && hit.Rect.Y >= 44 && (hit.Label == "会话列表 (1)" || hit.Label == "历史") {
+				t.Errorf("session rail remains in tab host: %+v", hit)
+			}
+		}
+	}
+}
+
 func agentShellCaptureAtRoot(pp *protoParity, scene string, host protoHost, root gfx.Rect) {
 	pp.t.Helper()
 	pp.frame()
