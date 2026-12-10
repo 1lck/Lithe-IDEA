@@ -13,7 +13,12 @@
       "desktop/internal/nativeterm/nativeterm_darwin.go",
       "desktop/internal/nativeterm/nativeterm.go",
       "desktop/internal/termview/palette.go",
-      "desktop/internal/workbench/terminal.go"
+      "desktop/internal/workbench/terminal.go",
+      "desktop/internal/nativeterm/nativeterm_test.go",
+      "desktop/internal/nativeterm/nativeterm_darwin_test.go",
+      "desktop/internal/termview/palette_test.go",
+      "desktop/internal/termview/look_test.go",
+      "desktop/internal/workbench/terminal_palette_test.go"
     ]
   },
   "windows": {
@@ -21,7 +26,12 @@
     "verificationStatus": "not-applicable",
     "evidence": [
       "desktop/internal/nativeterm/nativeterm_other.go",
-      "desktop/internal/termview/palette.go"
+      "desktop/internal/termview/palette.go",
+      "desktop/internal/nativeterm/nativeterm_test.go",
+      "desktop/internal/nativeterm/nativeterm_other_test.go",
+      "desktop/internal/termview/palette_test.go",
+      "desktop/internal/termview/look_test.go",
+      "desktop/internal/workbench/terminal_palette_test.go"
     ]
   },
   "linux": {
@@ -29,7 +39,12 @@
     "verificationStatus": "not-applicable",
     "evidence": [
       "desktop/internal/nativeterm/nativeterm_other.go",
-      "desktop/internal/termview/palette.go"
+      "desktop/internal/termview/palette.go",
+      "desktop/internal/nativeterm/nativeterm_test.go",
+      "desktop/internal/nativeterm/nativeterm_other_test.go",
+      "desktop/internal/termview/palette_test.go",
+      "desktop/internal/termview/look_test.go",
+      "desktop/internal/workbench/terminal_palette_test.go"
     ]
   },
   "legacy": {

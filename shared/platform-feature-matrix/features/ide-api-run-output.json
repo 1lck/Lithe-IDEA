@@ -13,6 +13,7 @@
       "desktop/internal/workbench/ide_api_dispatch.go",
       "desktop/internal/workbench/ide_api_run.go",
       "desktop/internal/workbench/ide_api_operation_test.go",
+      "desktop/internal/workbench/ide_api_run_test.go",
       "desktop/internal/core/ide_host.go"
     ]
   },
@@ -23,6 +24,7 @@
       "desktop/internal/workbench/ide_api_dispatch.go",
       "desktop/internal/workbench/ide_api_run.go",
       "desktop/internal/workbench/ide_api_operation_test.go",
+      "desktop/internal/workbench/ide_api_run_test.go",
       "desktop/internal/core/ide_host.go"
     ]
   },
@@ -33,6 +35,7 @@
       "desktop/internal/workbench/ide_api_dispatch.go",
       "desktop/internal/workbench/ide_api_run.go",
       "desktop/internal/workbench/ide_api_operation_test.go",
+      "desktop/internal/workbench/ide_api_run_test.go",
       "desktop/internal/core/ide_host.go"
     ]
   },
