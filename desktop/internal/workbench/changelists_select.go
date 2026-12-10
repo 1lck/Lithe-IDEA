@@ -52,35 +52,37 @@ func (p *project) selectedChanges() []core.GitChange {
 	return out
 }
 
-// rollbackChanges are the active ChangeList's changes the toolbar rollback asks about: staged
-// changes first, then the row selection when it still names changes of the active list, or the
-// whole active list otherwise.
-func (p *project) rollbackChanges() []core.GitChange {
-	active := p.activeChanges()
-	var staged []core.GitChange
-	for _, change := range active {
-		if change.Staged {
-			staged = append(staged, change)
-		}
+// rollbackChanges are the active ChangeList's changes the toolbar rollback asks about, as Core
+// picks them from the staged changes and the row selection (git.rollbackTargets). The answer is
+// empty only when the active list is, so the toolbar asks once per click, never per paint.
+func (a *App) rollbackChanges(p *project) ([]core.GitChange, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
+	defer cancel()
+	return a.kernel.GitRollbackTargets(ctx, p.activeChanges(), p.lists.rowSelection())
+}
+
+// openToolbarRollback asks for confirmation before the changes the toolbar rollback asks about
+// are rolled back.
+func (a *App) openToolbarRollback(p *project) {
+	changes, err := a.rollbackChanges(p)
+	if err != nil {
+		a.operationFailed("git_rollback_targets", err)
+		a.notifyError(a.text.Errors.Core(err.Error()))
+		return
 	}
-	if len(staged) > 0 {
-		return staged
+	a.openRollback(p, changes)
+}
+
+// rowSelection is the selection of the change rows as Core's row selection takes it.
+func (l *changeListState) rowSelection() core.RowSelection {
+	selection := core.RowSelection{Anchor: l.anchor}
+	if l.selected != "" {
+		selection.Selected = new(l.selected)
 	}
-	paths := p.selectedPaths()
-	if len(paths) == 0 {
-		return active
+	for at := range l.marked {
+		selection.Marked = append(selection.Marked, at)
 	}
-	chosen := make(map[string]bool, len(paths))
-	for _, at := range paths {
-		chosen[at] = true
-	}
-	var out []core.GitChange
-	for _, change := range active {
-		if chosen[change.Path] {
-			out = append(out, change)
-		}
-	}
-	return out
+	return selection
 }
 
 // clearChangeListSelection drops the selected row, the batch marks, their targets and the anchor.
@@ -146,13 +148,7 @@ func (a *App) clickChangeRow(p *project, change core.GitChange, mods gfx.Modifie
 		action = core.ExtendRow(change.Path)
 	}
 	rows := p.selectableCommitPaths()
-	selection := core.RowSelection{Anchor: l.anchor}
-	if l.selected != "" {
-		selection.Selected = new(l.selected)
-	}
-	for at := range l.marked {
-		selection.Marked = append(selection.Marked, at)
-	}
+	selection := l.rowSelection()
 	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
 	defer cancel()
 	result, err := a.kernel.ReduceRowSelection(ctx, rows, selection, action)

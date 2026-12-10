@@ -754,6 +754,7 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.recent.reduce":              true,
 	"editor.recovery.decide":            true,
 	"git.localExcludePlan":              true,
+	"git.rollbackTargets":               true,
 	"github.parseRemote":                true,
 	"languages.matchFirstLine":          true,
 	"markdown.outline":                  true,

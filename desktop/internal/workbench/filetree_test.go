@@ -693,7 +693,12 @@ func TestRollbackChangesFollowTheChangeSelection(t *testing.T) {
 	p := &project{}
 	p.git.status.Changes = []core.GitChange{{Path: "a.go"}, {Path: "b.go"}, {Path: "c.go"}}
 	click := func(at int, mods gfx.Modifiers) { h.app.clickChangeRow(p, p.git.status.Changes[at], mods) }
-	paths := func(changes []core.GitChange) []string {
+	rollback := func() []string {
+		t.Helper()
+		changes, err := h.app.rollbackChanges(p)
+		if err != nil {
+			t.Fatal(err)
+		}
 		out := make([]string, len(changes))
 		for i, change := range changes {
 			out[i] = change.Path
@@ -701,24 +706,28 @@ func TestRollbackChangesFollowTheChangeSelection(t *testing.T) {
 		return out
 	}
 
-	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "b.go", "c.go"}) {
+	if got := rollback(); !slices.Equal(got, []string{"a.go", "b.go", "c.go"}) {
 		t.Fatalf("rollback without a selection targets %v, want every active change", got)
 	}
 	click(0, 0)
-	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go"}) {
+	if got := rollback(); !slices.Equal(got, []string{"a.go"}) {
 		t.Fatalf("rollback with a selected row targets %v, want a.go alone", got)
 	}
 	click(2, ui.Primary)
-	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"a.go", "c.go"}) {
+	if got := rollback(); !slices.Equal(got, []string{"a.go", "c.go"}) {
 		t.Fatalf("rollback with marked rows targets %v, want a.go and c.go", got)
 	}
 	p.git.status.Changes[1].Staged = true
-	if got := paths(p.rollbackChanges()); !slices.Equal(got, []string{"b.go"}) {
+	if got := rollback(); !slices.Equal(got, []string{"b.go"}) {
 		t.Fatalf("rollback with a staged change targets %v, want the staged b.go", got)
 	}
-	p.git.status.Changes = []core.GitChange{{Path: "d.go"}}
-	if got := paths(p.rollbackChanges()); len(got) != 0 {
-		t.Fatalf("rollback with a stale selection targets %v, want no changes", got)
+	p.git.status.Changes = []core.GitChange{{Path: "d.go"}, {Path: "e.go"}}
+	if got := rollback(); !slices.Equal(got, []string{"d.go", "e.go"}) {
+		t.Fatalf("rollback with a stale selection targets %v, want every active change", got)
+	}
+	p.git.status.Changes = nil
+	if got := rollback(); len(got) != 0 {
+		t.Fatalf("rollback of an empty list targets %v, want no changes", got)
 	}
 }
 
