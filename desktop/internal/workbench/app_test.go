@@ -117,6 +117,9 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		// Isolate headless tests from the host keychain across the initial window and any tabs it opens.
 		options.githubCredentials = credentials.New(&memoryCredentialBackend{}, nil)
 	}
+	if options.networkCredentials == nil {
+		options.networkCredentials = credentials.New(&memoryCredentialBackend{}, nil)
+	}
 	h.app = New(options)
 	// Kept host sessions are remembered in memory, never in this computer's secret store.
 	h.app.remoteSecretStore = &memorySecrets{}
@@ -169,6 +172,9 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		defer cancel()
 		if err := h.app.tasks.running.WaitContext(ctx); err != nil {
 			t.Errorf("cleanup: %v (%s)", err, h.taskState())
+		}
+		if err := h.app.network.tasks.WaitContext(ctx); err != nil {
+			t.Errorf("cleanup network tasks: %v", err)
 		}
 		closeDriver()
 		// The headless driver closes directly. OnClosed can enqueue a final

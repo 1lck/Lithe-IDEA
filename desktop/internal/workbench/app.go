@@ -402,6 +402,10 @@ type Options struct {
 	// credentials.Default(). The window's project tabs share it through windowSessions.options
 	// so headless tests never touch the host keychain.
 	githubCredentials *credentials.Store
+	// networkCredentials replaces the platform credential store for proxy passwords; nil uses
+	// credentials.Default(). The window's project tabs share it through windowSessions.options
+	// so headless tests never touch the host keychain.
+	networkCredentials *credentials.Store
 }
 
 // LogSink is the client's log as the window uses it: the log window reads it and the
@@ -755,6 +759,8 @@ type App struct {
 	statusPath statusPath
 	// github is the GitHub account and its sign-in (github_account.go).
 	github githubAccount
+	// network holds the proxy settings' secret store seam and policy update generation (network.go).
+	network networkState
 	// pullRequests belongs to the independent GitHub sidebar (github_prs.go).
 	pullRequests pullRequestState
 	// prCreate is the GitHub tool window's create form (github_create.go).
@@ -1111,6 +1117,7 @@ func New(options Options) *App {
 		kernel:               options.Kernel,
 		trustEveryWorkspace:  options.trustEveryWorkspace,
 		github:               githubAccount{credentials: options.githubCredentials},
+		network:              networkState{credentials: options.networkCredentials},
 		documentWriter:       documentio.WriteGuarded,
 		documentLinkedWriter: documentio.WriteGuardedLinked,
 		documentCreator:      documentio.WriteMissing,

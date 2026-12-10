@@ -2,6 +2,8 @@ package workbench
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -30,6 +32,24 @@ type networkKernel interface {
 	ProxyPolicy(context.Context, core.NetworkProxyRequest) (core.NetworkProxyPolicy, error)
 }
 
+// networkState holds the proxy settings' secret store seam, tracks async updates, and
+// serializes policy application so an older request finishing late cannot overwrite a newer one.
+type networkState struct {
+	credentials *credentials.Store
+	tasks       taskGroup
+	applyGen    atomic.Uint64
+	applyMu     sync.Mutex
+}
+
+// networkSecrets returns the credential store proxy settings read, write and delete their
+// password in, falling back to the platform store in production.
+func (a *App) networkSecrets() *credentials.Store {
+	if a.network.credentials != nil {
+		return a.network.credentials
+	}
+	return credentials.Default()
+}
+
 // applyNetwork works out the policy of the stored settings off the window thread and
 // applies it. A failure keeps the policy in force and is logged.
 func (a *App) applyNetwork() {
@@ -39,23 +59,33 @@ func (a *App) applyNetwork() {
 		return
 	}
 	stored := a.settings.Network
+	secrets := a.networkSecrets()
+	gen := a.network.applyGen.Add(1)
+	a.network.tasks.Add(1)
 	go func() {
+		defer a.network.tasks.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		password := ""
 		if stored.HasPassword {
-			if secret, found, err := credentials.Default().Get(ctx, networkCredentialNamespace, networkCredentialKey); err == nil && found {
+			if secret, found, err := secrets.Get(ctx, networkCredentialNamespace, networkCredentialKey); err == nil && found {
 				password = secret
 			}
 		}
 		policy, err := kernel.ProxyPolicy(ctx, networkProxyRequest(stored, password))
 		if err != nil {
 			a.post(func(a *App) {
-				a.backgroundFailed("network_proxy_policy", err)
+				if a.network.applyGen.Load() == gen {
+					a.backgroundFailed("network_proxy_policy", err)
+				}
 			})
 			return
 		}
-		netproxy.Set(policy)
+		a.network.applyMu.Lock()
+		if a.network.applyGen.Load() == gen {
+			netproxy.Set(policy)
+		}
+		a.network.applyMu.Unlock()
 	}()
 }
 
@@ -76,21 +106,24 @@ func (a *App) setNetwork(next settingswindow.NetworkSettings, password *string) 
 		a.applyNetwork()
 		return
 	}
+	secrets := a.networkSecrets()
+	a.network.applyGen.Add(1)
 	secret := *password
+	a.network.tasks.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		store := credentials.Default()
 		var err error
 		if secret == "" {
-			err = store.Delete(ctx, networkCredentialNamespace, networkCredentialKey)
+			err = secrets.Delete(ctx, networkCredentialNamespace, networkCredentialKey)
 			if err == credentials.ErrNotFound {
 				err = nil
 			}
 		} else {
-			err = store.Set(ctx, networkCredentialNamespace, networkCredentialKey, secret)
+			err = secrets.Set(ctx, networkCredentialNamespace, networkCredentialKey, secret)
 		}
 		a.post(func(a *App) {
+			defer a.network.tasks.Done()
 			if err != nil {
 				a.operationFailed("network_credentials_save", err)
 				a.notifyError(a.text.Errors.SaveFailed(err.Error()))
@@ -135,8 +168,9 @@ func (a *App) networkChecker() func(context.Context, settingswindow.NetworkSetti
 	if !ok {
 		return nil
 	}
+	secrets := a.networkSecrets()
 	return func(ctx context.Context, draft settingswindow.NetworkSettings, password *string) settingswindow.NetworkCheck {
-		return checkNetwork(ctx, kernel, credentials.Default(), networkCheckTarget, draft, password)
+		return checkNetwork(ctx, kernel, secrets, networkCheckTarget, draft, password)
 	}
 }
 

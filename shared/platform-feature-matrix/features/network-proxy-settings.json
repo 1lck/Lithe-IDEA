@@ -14,6 +14,11 @@
       "desktop/internal/netproxy/netproxy.go",
       "desktop/internal/core/network.go",
       "desktop/internal/settingswindow/network_view.go",
+      "desktop/internal/core/network_test.go",
+      "desktop/internal/netproxy/netproxy_test.go",
+      "desktop/internal/settingswindow/network_view_test.go",
+      "desktop/internal/workbench/network_check_test.go",
+      "desktop/internal/workbench/network_test.go",
       "desktop/internal/credentials/backend_darwin.go"
     ]
   },
@@ -23,7 +28,13 @@
     "evidence": [
       "desktop/internal/workbench/network.go",
       "desktop/internal/netproxy/netproxy.go",
+      "desktop/internal/core/network.go",
       "desktop/internal/settingswindow/network_view.go",
+      "desktop/internal/core/network_test.go",
+      "desktop/internal/netproxy/netproxy_test.go",
+      "desktop/internal/settingswindow/network_view_test.go",
+      "desktop/internal/workbench/network_check_test.go",
+      "desktop/internal/workbench/network_test.go",
       "desktop/internal/credentials/backend_other.go"
     ]
   },
@@ -33,7 +44,13 @@
     "evidence": [
       "desktop/internal/workbench/network.go",
       "desktop/internal/netproxy/netproxy.go",
+      "desktop/internal/core/network.go",
       "desktop/internal/settingswindow/network_view.go",
+      "desktop/internal/core/network_test.go",
+      "desktop/internal/netproxy/netproxy_test.go",
+      "desktop/internal/settingswindow/network_view_test.go",
+      "desktop/internal/workbench/network_check_test.go",
+      "desktop/internal/workbench/network_test.go",
       "desktop/internal/credentials/backend_other.go"
     ]
   },
