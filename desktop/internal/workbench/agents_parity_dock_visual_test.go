@@ -78,6 +78,9 @@ func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 	t.Helper()
 	assertDockButtonsParity(t, dump, scene)
 	assertDockOpenButtonParity(t, dump, scene)
+	if scene == "01-sidebar-default" || scene == "03-tab-host" || strings.HasPrefix(scene, "30-standalone-") {
+		assertDockMeterParity(t, dump, scene)
+	}
 	if scene == "01-sidebar-default" || scene == "03-tab-host" || scene == "21-new-empty-conv" || strings.HasPrefix(scene, "30-standalone-") {
 		assertDockBoundsParity(t, dump, scene)
 	}
@@ -160,6 +163,53 @@ func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 				t.Errorf("#composer-input from %s-dark-en-dock.json: English text %q is cut", probeName, text.Text)
 			}
 		}
+	}
+}
+
+func assertDockMeterParity(t *testing.T, dump protoDump, scene string) {
+	t.Helper()
+	var meter protoRect
+	var rateFound bool
+	for _, hit := range dump.Hits {
+		switch hit.Label {
+		case "上下文窗口", "Context window":
+			meter = hit.Rect
+		case "用量额度", "Usage limits":
+			rateFound = true
+		}
+	}
+	var percent protoText
+	for _, text := range dump.Texts {
+		if text.Text == "38%" {
+			percent = text
+			break
+		}
+	}
+	// 01-sidebar-default-{dark,light}-dock.json #ctx-pct inherits .meter-btn ink.
+	ink := "rgb(111, 116, 127)"
+	if dump.Theme == "light" {
+		ink = "rgb(134, 139, 152)"
+	}
+	// 01-sidebar-default-dark-dock.json .meter-btn and its wide counterparts in 03 and 30.
+	if math.Abs(float64(meter.Height-24)) > 1 || math.Abs(float64(meter.Width-46.9)) > 1 {
+		t.Errorf("%s .meter-btn: got rect=%+v, want 46.9×24 pt", scene, meter)
+	}
+	if scene == "01-sidebar-default" {
+		// 01-sidebar-default-dark-dock.json #btn-usage-ctx. The textarea floor shifts y, so compare to the card bottom.
+		card := dockComposerRect(t, dump, 396)
+		if math.Abs(float64(meter.X-320.1)) > 1 || math.Abs(float64(card.Y+card.Height-meter.Y-meter.Height-10)) > 1 {
+			t.Errorf(".meter-btn: got rect=%+v, want x=320.1 and bottom inset=10", meter)
+		}
+	}
+	// 01-sidebar-default-dark-dock.json .meter-rate is hidden. 03-tab-host-dark-dock.json and
+	// 30-standalone-{600,880,1180}-dark-dock.json .meter-rate has a 24 pt box.
+	wantRate := scene == "03-tab-host" || scene == "30-standalone-600" || scene == "30-standalone-880" || scene == "30-standalone-1180"
+	if rateFound != wantRate {
+		t.Errorf("%s .meter-rate visible=%t, want %t", scene, rateFound, wantRate)
+	}
+	// 01-sidebar-default-{dark,light}-dock.json #ctx-pct is 10.5 pt, regular and monospace.
+	if percent.Size != 10.5 || percent.Weight != "400" || percent.Color != ink || !percent.Mono || percent.Cut {
+		t.Errorf("%s #ctx-pct: got %+v, want 10.5 pt regular monospace in %s", scene, percent, ink)
 	}
 }
 
@@ -293,13 +343,22 @@ func assertDockBoundsParity(t *testing.T, dump protoDump, scene string) {
 	}
 	if scene == "01-sidebar-default" {
 		footerY := float32(0)
+		footerFound := false
 		for _, text := range dump.Texts {
 			if text.Text == "Sample Agent" {
-				footerY = text.Rect.Y
+				footerY, footerFound = text.Rect.Y, true
+				footerColor := "rgb(111, 116, 127)"
+				if dump.Theme == "light" {
+					footerColor = "rgb(134, 139, 152)"
+				}
+				// 01-sidebar-default-dark-dock.json .composer-grounding #grounding-agent.
+				if text.Size != 11 || text.Weight != "400" || text.Color != footerColor || text.Cut {
+					t.Errorf(".composer-grounding #grounding-agent from 01-sidebar-default-%s-dock.json: got size=%v weight=%s color=%s cut=%t", dump.Theme, text.Size, text.Weight, text.Color, text.Cut)
+				}
 				break
 			}
 		}
-		if footerY == 0 || math.Abs(float64(footerY-(card.Y+card.Height)-7)) > 1.5 {
+		if !footerFound || math.Abs(float64(footerY-(card.Y+card.Height)-9)) > 1.5 {
 			t.Errorf(".composer-grounding from 01-sidebar-default-dark-dock.json: footer y=%v card=%+v, want the 7 pt .composer-grounding gap after accounting for its 2 pt line-box offset", footerY, card)
 		}
 	}

@@ -1904,19 +1904,19 @@ func (a *App) agentMeters(c ui.C, conversation *agentConversation, wide bool) {
 		return
 	}
 	lang := a.language()
-	tones := a.agentTones()
+	tokens := a.agentTokens()
 	// Each meter is its own pointer target so it lights alone; the card opens over either, since
 	// it watches the pointer anywhere within the anchor.
 	meter := func(c ui.C, label string, fraction float32, status ui.Status) {
-		row := ui.Row(c).Height(agentRowHeadHeight).PadX(6).Gap(5).Radius(agentRowHeadHeight/2).Items(ui.Center).
-			Hit(ui.ID(c.Part("hit")), label).Hover(ui.Look{}.Background(tones.hover))
+		row := ui.Row(c).Height(24).PadX(5).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
+			Hit(ui.ID(c.Part("hit")), label).Hover(ui.Look{}.Background(tokens.surfaceHover))
 		row.Children(func() {
 			ui.Progress(c.Part("ring"), fraction).Circle().Size(agentRingSize, agentRingSize).Status(status)
-			ui.Text(c, agentPercent(fraction)+"%").FontSize(agentCommandFontSize).Color(a.colors.Subtle).Shrink(0).
-				StateFrom(row).Hover(ui.Look{}.Color(a.colors.Text))
+			ui.Text(c, agentPercent(fraction)+"%").FontSize(10.5).Mono().Color(tokens.textMuted).Shrink(0).
+				StateFrom(row).Hover(ui.Look{}.Color(tokens.textPrimary))
 		})
 	}
-	anchor := ui.Row(c).Shrink(0).Height(agentRowHeadHeight).Items(ui.Center)
+	anchor := ui.Row(c).Shrink(0).Height(24).Gap(4).Items(ui.Center)
 	anchor.Children(func() {
 		if hasContext {
 			meter(c.Part("context"), i18n.Shared(lang, "desktop.agents.context.title"), context, ui.StatusDefault)
@@ -2122,21 +2122,15 @@ func (a *App) agentChatFooter(c ui.C, p *project, conversation *agentConversatio
 	if p == nil {
 		return
 	}
-	small := a.theme.Metrics.FontSizeS
-	item := func(c ui.C, icon gfx.Icon, text string) {
-		ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
-			ui.Text(c, text).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-		})
-	}
-	ui.Row(c.Part("footer")).FillWidth().Height(22).Shrink(0).PadSides(0, 14, 3, 14).Gap(10).Items(ui.Center).Clip().Children(func() {
-		item(c.Part("host"), icons.Monitor, agentHostLabel(a.language()))
-		item(c.Part("folder"), icons.Folder, filepath.Base(p.root))
-		if branch := p.git.branch(); branch != "" {
-			item(c.Part("branch"), icons.GitBranch, branch)
-		}
+	tokens := a.agentTokens()
+	lang := a.language()
+	grounding := i18n.SharedFormat(lang, "desktop.agents.dock.grounding", map[string]string{
+		"host": agentHostLabel(lang), "workspace": filepath.Base(p.root),
+	})
+	ui.Row(c.Part("footer")).FillWidth().Shrink(0).PadSides(2, 4, 0, 4).Gap(10).Items(ui.Center).Clip().Children(func() {
+		ui.Text(c, grounding).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 		ui.Spacer(c)
-		ui.Text(c, conversation.agent.DisplayName).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, conversation.agent.DisplayName).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 	})
 }
 

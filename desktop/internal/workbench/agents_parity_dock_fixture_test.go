@@ -48,6 +48,7 @@ func agentDockOrderFixture(pp *protoParity, expandDiff bool) *agentConversation 
 	tr.CanPrompt = true
 	usage := agents.Usage{ContextUsed: 76_400, ContextWindow: 200_000}
 	tr.Usage = &usage
+	agentDockAddRate(conv)
 	tr.Plan = []agents.PlanEntry{
 		{Content: "梳理 OrderCheckoutService 与现有锁调用链", Status: "completed"},
 		{Content: "在 IdempotencyGuard 抽象租户组合键与结果缓存", Status: "completed"},
