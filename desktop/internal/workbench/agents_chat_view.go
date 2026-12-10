@@ -55,6 +55,12 @@ const (
 	agentModelPopupMaxWidth = 286
 	// agentPermissionPopupWidth matches the permission-mode popup in the dock prototype.
 	agentPermissionPopupWidth = 270
+	// Permission option geometry from CSS 1512–1536 and
+	// runs/dock/probe/14-perm-mode-popup-dark-dock.json.
+	agentSettingRowPadY   = 7
+	agentSettingTitleLine = 16.5
+	agentSettingDescLine  = 15
+	agentSettingRowGap    = 2
 	// agentNavCardWidth is the width of a prompt's card in the navigator.
 	agentNavCardWidth = 260
 	// agentBubbleShare bounds the bubble of a prompt the user sent to a share of its row, in
@@ -1764,12 +1770,11 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 	height := float32(0)
 	for i, option := range setting.Options {
 		if i > 0 {
-			height += 2
+			height += agentSettingRowGap
 		}
-		if option.Description == "" {
-			height += 30.5
-		} else {
-			height += 45.5
+		height += 2*agentSettingRowPadY + agentSettingTitleLine
+		if described && option.Description != "" {
+			height += agentSettingDescLine
 		}
 	}
 	keyed := list.HasFocus()
@@ -1778,10 +1783,10 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		c := row.C
 		chosen := value.Value == shown
 		tokens := a.agentTokens()
-		item := row.Element.FillWidth().PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+		item := row.Element.FillWidth().PadX(8).PadY(agentSettingRowPadY).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
 			Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive))
 		if row.Index < len(setting.Options)-1 {
-			item = item.MarginBottom(2)
+			item = item.MarginBottom(agentSettingRowGap)
 		}
 		// The check marks the value in effect and the highlight marks the row the keys are on, as
 		// in the model list, so the highlight is the one thing that moves with the arrows.
@@ -1805,9 +1810,9 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 				if chosen {
 					ink = tokens.accentText
 				}
-				ui.Text(c, agentValueName(value)).FontSize(12).LineHeight(16.5).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
+				ui.Text(c, agentValueName(value)).FontSize(12).LineHeight(agentSettingTitleLine).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
 				if described && value.Description != "" {
-					ui.Text(c, value.Description).FontSize(11).LineHeight(15).Color(tokens.textMuted).Ellipsis().FillWidth()
+					ui.Text(c, value.Description).FontSize(11).LineHeight(agentSettingDescLine).Color(tokens.textMuted).Ellipsis().FillWidth()
 				}
 			})
 			if chosen {

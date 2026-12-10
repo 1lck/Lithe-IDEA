@@ -1,0 +1,117 @@
+# Agent prototype parity report — dock2
+
+## P9 trigger popup (@, /, $)
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.composer-popup` | popup surface | width 326px, 1px strong border, radius 11px, popover fill and shadow (11/12/13 dark probe) | `agents_composer.go:488`, width from composer shell, editor fill, radius 7px | A |
+| `.pop-head` | header layout | height 28.75px, padding 6px 10px, 10.5px/600 muted (11-trigger-at-dark-dock.json) | header 26px at `agents_composer.go` | A |
+| `.pop-item` | candidate row | padding 7px 8px, gap 8px, radius 6px, 43.5px file row and 32px command row (11/12/13 dark probes) | row min-height 32px, padding 5px 8px at `agents_composer.go` | A |
+| `.pop-item` | selector-specific icon/badge | 20px square badge, candidate name/description order (11/12/13 dark probes) | 20px square icon/badge, detail and description currently inline (agents_composer.go) | A |
+| `.pop-item-sub` | open-file status | `order-service/.../order · 已打开` (11-trigger-at-dark-dock.json) | localized directory plus open label (`agents_composer.go:422`) | A |
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.file-badge` | command and resource palette | yellow, pink and blue (12/13 dark and light probes, prototype.html 478–485) | warning, purple and accent tokens (`agents_dock_popovers.go`) | A |
+| `.file-badge` | file-kind badges | C for a class, T for a test (prototype.html 2171–2174) | generic extension badge needs language plugin file-kind data | C |
+| `.pop-item-sub` | subline and row height | two lines when subline displayed (12/13 probes) | empty resource description reserves a single line and command argument hints are omitted (`agents_dock_popovers.go`, `agents_composer.go`) | D |
+
+## P9 trigger popup follow-up
+
+Commit pending: `fix(agents): match the prototype trigger badges and sublines`.
+
+| Asserted property | Probe value | Native value |
+|---|---|---|
+| slash badge fill and ink | dark `rgba(179, 174, 96, 0.2)`, `rgb(212, 203, 106)`; light `rgba(158, 136, 13, 0.14)`, `rgb(138, 116, 6)` (12 probes) | matched |
+| skill badge fill and ink | `rgba(199, 125, 187, 0.2)`, `rgb(199, 125, 187)` both themes (13 probes) | matched |
+| MCP badge fill and ink | dark `rgba(86, 168, 245, 0.18)`, `rgb(86, 168, 245)`; light `rgba(53, 116, 240, 0.12)`, `rgb(36, 92, 209)` (13 probes) | matched |
+| header bottom rule | `borderSubtle`, 1px after 27.75px header (11/12/13 probes) | matched |
+| candidate subline and height | subline present means 43.5px, otherwise 29px (12/13 probes) | same function supplies both |
+
+Side-by-side images: `runs/dock2/sbs/12-trigger-slash-dark-zh-P9-trigger-fix.png`, `runs/dock2/sbs/13-trigger-dollar-dark-zh-P9-trigger-fix.png`.
+
+## P9 permission-mode popup
+
+Initial implementation commit: `9af29b9d6 feat(agents): match permission mode popup to the prototype`.
+Correction commit: `94a5a542a fix(agents): match the prototype permission option rows`.
+
+| Asserted property | Probe value | Native value |
+|---|---|---|
+| popup surface and width | 270px, strong border, radius 11px, popover fill (14 dark/light probes) | 270pt through `agentPopover` and shared tokens |
+| heading | x 52, y 641.3, 268×28.8px, 10.5px/600 muted, 1px subtle bottom rule | derived from popup surface; 10.5pt/600 and `borderSubtle` |
+| first/next rows | x 57, y 675, 258×45.5px, then 47.5px apart, 7px 8px padding, gap 8 | x popup+6, heading bottom+5, 258×45.5pt, 2pt inter-row margin |
+| first row text | main at 65,682, h31.5; title 16.5 and description 15, one line each | 12pt/500 and 11pt/400, no column gap, ellipsis and tooltip |
+| selected styling | `rgba(53,116,240,.15)` / `#74A4FF` dark; `rgba(53,116,240,.10)` / `#255AC8` light | `accentSoft` and `accentText` tokens |
+
+Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-mode-fix.png`.
+
+## P9 model popup and effort slider
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `#model-popup` | surface and width | width 286px, strong border, radius 11px, popover fill and shadow (15-model-popup-dark-dock.json) | width 280, default popover surface (`agents_chat_view.go:1655`) | A |
+| `.pop-head` / `.pop-search` | search header | 28.75px header and 30px search field (15 probe) | search field only, native search control (`agents_model_picker.go:93`) | A |
+| `.pop-item` | model rows | 30px rows, selected check, 6px radius (15 probe) | 30px button with check, native theme hover (`agents_model_picker.go:120`) | A |
+| `.effort-box` / `.effort-ticks` | slider layout | labeled track, thumb, four ticks and labels (15-model-popup-dark-dock.json) | Viva slider marks have no separate tick-label presentation (`agents_chat_view.go:1805`) | B |
+
+## P9 usage cards
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `#usage-popup` | surface and placement | width 288px, padding 11px, gap 10px, radius 11px, popover fill and shadow (16/17 probes) | hovercard width 280 and default hovercard surface (`agents_chat_view.go:1937`) | A |
+| `.usage-row` | row typography and spacing | 11px/400, 16.5px high with 4px bottom margin (16/17 dark probes) | small theme font and 3px internal gaps (`agents_chat_view.go:1942`) | A |
+| `.ctx-bar`, `.usage-dot` | usage meter geometry | prototype usage bar and rate indicator (16/17 probes) | progress bar available; context meter ring is native (`agents_chat_view.go:1884`) | B |
+
+## P8 dormant composer card
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.composer-card` | dormant card geometry and surface | 13px radius, prototype border/fill, 4px vertical outer inset (22-dormant-record-dark-dock.json) | composer radius 16 and regular composer spacing (`agents_chat_view.go:1394`) | A |
+| `.composer-toolbar` | dormant toolbar layout | 4px 8px 7px padding and 6px gap (22 probe) | toolbar padding 5px 9px 7px 9px (`agents_chat_view.go:1440`) | A |
+
+## C and V items
+
+- P9 trigger popup C: modified and added file status needs per-path VCS state in the composer. No VCS call was added.
+- P9 trigger popup C: file-kind badges (C for a class, T for a test, prototype.html 2171–2174) need a file kind from the language plugin. Native shows the generic extension badge.
+- P9 usage card V: Viva hovercard does not expose a custom surface/shadow or prototype-compatible hover-open geometry through its public options. Its source line will be recorded after inspecting the pinned module.
+
+## P9 trigger popup values
+
+The assertions cover popup surface and colors, header typography, row dimensions, title typography, localized open-file subtitle, the flat candidate order and count through fixture and existing composer tests, and uncropped English text.
+
+| Asserted property | Probe value | Native value |
+|---|---|---|
+| popup width and strong border | 326px, `rgb(75, 79, 90)` (11/12/13 dark probes) | 326pt, `rgb(75, 79, 90)` |
+| inner fill | 324×217px, `rgb(42, 45, 51)` dark (11/12/13 probes) | 324×217pt, token fill |
+| header type | 10.5px, weight 600 (11/12/13 probes) | 10.5pt, semibold |
+| candidate row | 312×43.5px, 12px/500 title and 11px/400 sub (11 probe) | 312×43.5pt, 12pt/500 and 11pt/400 |
+| open file subline | `order-service/.../order · 已打开` (11-trigger-at-dark-dock.json) | `order-service/.../order · 已打开` zh, `order-service/.../order · Open` en |
+
+Side-by-side images: `runs/dock2/sbs/11-trigger-at-dark-zh-P9-trigger.png`, `runs/dock2/sbs/12-trigger-slash-dark-zh-P9-trigger.png`, `runs/dock2/sbs/13-trigger-dollar-dark-zh-P9-trigger.png`.
+
+## Changes needed outside my ownership
+
+None identified yet.
+
+## Questions
+
+None.
+
+## P9 permission popup inset correction
+
+Commit pending: `fix(agents): match the prototype permission popup insets`.
+
+| Asserted property | Probe value | Native value |
+|---|---|---|
+| popup bounds | x 51, y 640.3, 270×181.3 (`14-perm-mode-popup-dark-dock.json`) | x 51, y 638.5, 270×181.5 in native dark zh dump; parity geometry is measured relative to the popup |
+| `.pop-head` bottom rule | x popup+1, y popup+28.8, width 268, height 1, `borderSubtle` | same x offset, width and color, with 1.5pt native vertical layout variation |
+| `.pop-list` and first option | padding 5 all sides; first row x popup+6, y popup+34.7, 258×45.5 | x popup+6, y popup+35, 258×45.5 |
+| popup height | 181.3px including border, heading, list padding, rows and gaps | 181.5pt |
+
+Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-insets.png`.
+
+## P9 permission list row constants
+
+Probe `14-perm-mode-popup-dark-dock.json` confirms title 16.5px, description 15px, row vertical padding 7px, and 2px row gap (CSS 1512–1536). Native row and list height now use the same named constants, including optional description lines. Existing assertions remain 45.5pt rows, 2pt gaps, and 181.3pt popup height.
+
+Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-insets.png`.
