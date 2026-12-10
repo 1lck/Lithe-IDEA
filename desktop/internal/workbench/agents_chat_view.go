@@ -51,6 +51,8 @@ const (
 	agentRingSize = 14
 	// agentPopupWidth is the width of the settings menu and the usage card.
 	agentPopupWidth = 280
+	// agentModelPopupMaxWidth matches the model picker in the dock prototype.
+	agentModelPopupMaxWidth = 286
 	// agentPermissionPopupWidth matches the permission-mode popup in the dock prototype.
 	agentPermissionPopupWidth = 270
 	// agentNavCardWidth is the width of a prompt's card in the navigator.
@@ -1402,7 +1404,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !resuming && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
 	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
 		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
-			Shadow(gfx.ShadowSM).Pad(1).Clip()
+			Shadow(gfx.ShadowSM).Clip()
 		if conversation.drop.Over() {
 			shell = shell.Border(1, a.colors.Accent).Ring(3, tones.accentSoft)
 		}
@@ -1662,6 +1664,9 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 	lang := a.language()
 	open := true
 	width := float32(agentPopupWidth)
+	if conversation.settingsFrom == "settings" {
+		width = min(float32(agentModelPopupMaxWidth), max(c.GetF().GetBounds().Width-16, 1))
+	}
 	if conversation.settingsFrom == "mode" {
 		width = float32(agentPermissionPopupWidth)
 	}
@@ -1691,24 +1696,19 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 			})
 		})
 	} else {
-		ui.Popover(c, anchor, &open, spec, func() {
+		show := func() {
 			if page != nil {
 				a.agentSettingPage(c.Part("page"), p, lang, conversation, page)
 				return
 			}
 			model, effort := t.Setting("model"), t.Setting("thoughtLevel")
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
 				if model != nil {
 					a.agentModelList(c.Part("model"), p, conversation, model)
-					ui.Divider(c)
 				}
-				ui.Row(c.Part("footer")).FillWidth().Gap(10).Items(ui.Center).Children(func() {
-					if effort != nil && len(effort.Options) >= 2 {
-						ui.Row(c.Part("effort")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-							a.agentEffortSlider(c.Part("effort"), p, lang, conversation, effort)
-						})
-					}
-				})
+				if effort != nil && len(effort.Options) >= 2 {
+					a.agentEffortSlider(c.Part("effort"), p, lang, conversation, effort)
+				}
 				ui.Flow(c.Part("options")).FillWidth().Gap(6).Children(func() {
 					for i := range t.ConfigOptions {
 						setting := &t.ConfigOptions[i]
@@ -1719,7 +1719,12 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 					}
 				})
 			})
-		})
+		}
+		if conversation.settingsFrom == "settings" {
+			a.agentPopover(c, anchor, &open, spec, show)
+		} else {
+			ui.Popover(c, anchor, &open, spec, show)
+		}
 	}
 	if !open {
 		conversation.settingsOpen = false
@@ -1851,7 +1856,6 @@ func (a *App) agentSettingPage(c ui.C, p *project, lang i18n.Language, conversat
 // agentEffortSlider declares the reasoning effort as a slider over its values, least to most.
 // The value under the thumb shows while it is dragged; letting go picks it.
 func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
-	small := a.theme.Metrics.FontSizeS
 	n := len(setting.Options)
 	state := &conversation.effort
 	shown := conversation.shownIndex(setting)
@@ -1869,12 +1873,23 @@ func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversa
 		state.Value = float32(max(shown, 0))
 	}
 	under := func() int { return min(max(int(math.Round(float64(state.Value))), 0), n-1) }
-	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).PadX(2).Children(func() {
-		ui.Text(c, agentValueName(setting.Options[under()])).FontSize(small).Weight(gfx.WeightMedium).Color(a.colors.Text).Shrink(0)
-		if ui.Slider(c.Key("effort"), state).Range(0, float32(n-1)).Step(1).Marks(conversation.effortMarks).FillWidth().
+	ui.Column(c).FillWidth().Height(82.5).PadSides(9, 11, 10, 11).Gap(6).Background(a.agentTokens().elevated).Children(func() {
+		ui.Row(c.Part("heading")).FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.dock2.reasoningEffort")).FontSize(11).LineHeight(16.5).Color(a.agentTokens().textSecondary)
+			ui.Spacer(c)
+			ui.Text(c, agentValueName(setting.Options[under()])).FontSize(11).LineHeight(16.5).Weight(gfx.WeightSemibold).Color(a.agentTokens().accentText)
+		})
+		if ui.Slider(c.Key("effort"), state).Range(0, float32(n-1)).Step(1).Marks(conversation.effortMarks).FillWidth().Height(16).
 			Label(agentSettingHeading(lang, setting)).Tooltip(agentSettingHeading(lang, setting)).Changed() {
 			conversation.effortMoved = true
 		}
+		ui.Row(c.Part("ticks")).FillWidth().Children(func() {
+			for i := range setting.Options {
+				ui.Column(c.KeyInt(i)).Grow(1).Items(ui.Center).Children(func() {
+					ui.Text(c, agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(a.agentTokens().textMuted)
+				})
+			}
+		})
 	})
 	if !state.Dragging() {
 		if conversation.effortMoved {

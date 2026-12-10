@@ -48,6 +48,8 @@ func TestAgentDockPopPrototypeValues(t *testing.T) {
 					assertDockTriggerValues(t, dump, pp.look.theme, scene.name)
 				case "14-perm-mode-popup":
 					assertDockPermissionValues(t, dump, pp.look.theme)
+				case "15-model-popup":
+					assertDockModelValues(t, dump, pp.look.theme)
 				}
 				if dump.Language == "en" {
 					for _, text := range dump.Texts {
@@ -58,6 +60,109 @@ func TestAgentDockPopPrototypeValues(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
+	t.Helper()
+	probe := "15-model-popup-dark-dock.json"
+	popup := findDockBox(dump, func(box protoBox) bool {
+		return box.Kind == "rect" && closeDock(box.Rect.Width, 286) && closeDock(box.Rect.Height, 286)
+	})
+	if popup == nil {
+		t.Fatalf("%s #model-popup expected 286×286: got none", probe)
+	}
+	border, fill := "rgb(75, 79, 90)", "rgb(42, 45, 51)"
+	if theme == "light" {
+		border, fill = "rgb(200, 205, 216)", "rgb(255, 255, 255)"
+	}
+	if popup.Color != border || popup.Radius != 11 {
+		t.Errorf("%s #model-popup surface: got %#v, want border %s radius 11", probe, popup, border)
+	}
+	inner := findDockBox(dump, func(box protoBox) bool {
+		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Y, popup.Rect.Y+1) &&
+			closeDock(box.Rect.Width, 284) && closeDock(box.Rect.Height, 284)
+	})
+	if inner == nil || inner.Color != fill {
+		t.Errorf("%s #model-popup fill: got %#v, want %s", probe, inner, fill)
+	}
+	// Probe 15-model-popup-dark-dock.json `.pop-search` is popup+1, y+1, 284×31.5.
+	search := findDockHit(dump, "搜索模型…")
+	if dump.Language == "en" {
+		search = findDockHit(dump, "Search models…")
+	}
+	if search == nil {
+		t.Errorf("%s .pop-search field hit is missing", probe)
+	} else if !closeDock(search.Rect.X, popup.Rect.X+29) || !closeDock(search.Rect.Y, popup.Rect.Y+6.5) || !closeDock(search.Rect.Width, 246) {
+		t.Errorf("%s .pop-search input geometry: got %+v", probe, search.Rect)
+	}
+	// Probe `.pop-list` starts popup+1,y+43 and has 5pt padding; each `.pop-item` is 267×43.5.
+	for i, name := range []string{"Sonnet 4.6", "Opus 4.6", "GPT-5.3 Codex", "Gemini 3.1 Pro"} {
+		hit := findDockHit(dump, name)
+		if hit == nil {
+			t.Errorf("%s .pop-item %q is missing", probe, name)
+			continue
+		}
+		wantY := popup.Rect.Y + 37.5 + float32(i)*45.5
+		wantHeight := float32(43.5)
+		if i == 3 {
+			// The 170 pt `.pop-list` viewport clips the final 43.5 pt row in this fixture.
+			wantHeight = 28.5
+		}
+		if !closeDock(hit.Rect.X, popup.Rect.X+6) || !closeDock(hit.Rect.Y, wantY) || !closeDock(hit.Rect.Width, 267) || !closeDock(hit.Rect.Height, wantHeight) {
+			t.Errorf("%s .pop-item %q geometry: got %+v", probe, name, hit.Rect)
+		}
+	}
+	for _, name := range []string{"Sonnet 4.6", "Opus 4.6", "GPT-5.3 Codex", "Gemini 3.1 Pro"} {
+		text := findDockText(dump, func(text protoText) bool {
+			return text.Text == name && text.Rect.Y >= popup.Rect.Y+37.5 && text.Rect.Y < popup.Rect.Y+207.5
+		})
+		if text == nil {
+			t.Errorf("%s .pop-item-title %q is missing", probe, name)
+			continue
+		}
+		wantSize := float32(12)
+		if text.Size != wantSize || text.Weight != "500" {
+			t.Errorf("%s .pop-item-title %q typography: got size %v weight %s", probe, name, text.Size, text.Weight)
+		}
+		if dump.Language == "en" && name != "Gemini 3.1 Pro" && text.Cut {
+			t.Errorf("%s .pop-item-title %q is cut", probe, name)
+		}
+	}
+	// Probe `.effort-box` is popup+1 and y+214.5, 284×82.5, with a 1pt subtle top rule.
+	effort := findDockBox(dump, func(box protoBox) bool {
+		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Width, 284) && closeDock(box.Rect.Height, 82.5)
+	})
+	if effort == nil || !closeDock(effort.Rect.Y, popup.Rect.Y+202.5) {
+		t.Errorf("%s .effort-box geometry: got %#v", probe, effort)
+	}
+	track := findDockBox(dump, func(box protoBox) bool {
+		return box.Kind == "rect" && closeDock(box.Rect.Width, 262) && closeDock(box.Rect.Height, 2) && box.Rect.Y >= popup.Rect.Y+202.5
+	})
+	if track == nil || !closeDock(track.Rect.X, popup.Rect.X+12) || !closeDock(track.Rect.Y, popup.Rect.Y+241) {
+		t.Errorf("%s .effort-range track geometry: got %#v", probe, track)
+	}
+	if findDockText(dump, func(text protoText) bool {
+		return text.Text == "推理深度 (Reasoning Effort)" || text.Text == "Reasoning Effort"
+	}) == nil {
+		t.Errorf("%s .effort-head heading is missing", probe)
+	}
+	if findDockText(dump, func(text protoText) bool { return text.Text == "High" && text.Rect.Y >= effort.Rect.Y }) == nil {
+		t.Errorf("%s .effort-head selected effort label is missing", probe)
+	}
+	for _, name := range []string{"Low", "Medium", "High", "Max"} {
+		if findDockText(dump, func(text protoText) bool { return text.Text == name && effort != nil && text.Rect.Y >= effort.Rect.Y }) == nil {
+			t.Errorf("%s .effort-ticks label %q is missing", probe, name)
+		}
+	}
+	for _, tick := range []float32{99, 182.5, 265.5, 349} {
+		shape := findDockBox(dump, func(box protoBox) bool {
+			return box.Kind == "rect" && closeDock(box.Rect.Width, 8) && closeDock(box.Rect.Height, 8) &&
+				closeDock(box.Rect.X+4, tick) && closeDock(box.Rect.Y, popup.Rect.Y+238)
+		})
+		if shape == nil {
+			t.Errorf("%s .effort-range tick at x %.1f missing", probe, tick)
+		}
 	}
 }
 

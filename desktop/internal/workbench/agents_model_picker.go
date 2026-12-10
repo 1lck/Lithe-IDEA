@@ -84,10 +84,14 @@ func (a *App) updateAgentModelPicker(p *project, conversation *agentConversation
 func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation, model *agents.ConfigOption) {
 	st := &conversation.models
 	lang := a.language()
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
+	ui.Column(c).FillWidth().Children(func() {
 		label := i18n.Shared(lang, "desktop.agents.session.searchModels")
-		field := ui.TextField(c.Part("search"), &st.query, label, label).Icon(icons.Search).
-			Action(icons.X, i18n.Shared(lang, "native.clearSearch")).FillWidth().AutoFocus()
+		field := ui.Row(c.Part("search")).FillWidth().Height(31.5).PadSides(7, 10, 7, 10).Gap(6).Items(ui.Center).
+			Background(a.agentTokens().popover).Border(0, a.agentTokens().borderSubtle)
+		field.Children(func() {
+			ui.Icon(c, icons.Search).Size(12, 12).Color(a.agentTokens().textMuted).Shrink(0)
+			field = ui.TextFieldBase(c.Part("search-field"), &st.query, label, label).FillWidth().AutoFocus()
+		})
 		// The field claims Up, Down and Enter, before its caret or the page's routes see them,
 		// so the arrows move the list's keys while the user types a filter.
 		field.OnKey(func(event gfx.KeyEvent) gfx.EventResult { return a.agentModelPickerKey(p, conversation, event) })
@@ -106,13 +110,28 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 		ui.List(c.Part("models"), &st.list, len(st.indices), func(row ui.ListRow) {
 			value := model.Options[st.indices[row.Index]]
 			chosen := value.Value == conversation.shownValue(model)
-			button := ui.ButtonBase(row.C, agentValueName(value)).FillWidth().Height(30).PadX(8).Gap(8).Radius(6).Items(ui.Center).
+			button := ui.ButtonBase(row.C, agentValueName(value)).FillWidth().Height(43.5).Shrink(0).PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Start).
 				Tooltip(value.Description).Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 			if field.State().Focused && row.Index == st.active {
 				button = button.Background(a.colors.Hover)
 			}
+			if row.Index < len(st.indices)-1 {
+				button = button.MarginBottom(2)
+			}
+			if chosen {
+				button = button.Background(a.agentTokens().accentSoft)
+			}
 			button.Children(func() {
-				ui.Text(row.C, agentValueName(value)).FontSize(a.theme.Metrics.FontSizeM).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
+					ink := a.agentTokens().textPrimary
+					if chosen {
+						ink = a.agentTokens().accentText
+					}
+					ui.Text(row.C, agentValueName(value)).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
+					if value.Description != "" {
+						ui.Text(row.C, value.Description).FontSize(11).LineHeight(15).Color(a.agentTokens().textMuted).Ellipsis().FillWidth()
+					}
+				})
 				if chosen {
 					ui.Icon(row.C, icons.Check).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
 				}
@@ -123,7 +142,7 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 					conversation.settingsOpen = false
 				})
 			}
-		}).Scrollbars().FillWidth().Height(min(float32(len(st.indices))*30, 240))
+		}).Scrollbars().PadSides(5, 12, 5, 5).FillWidth().Height(170).Clip()
 	})
 }
 

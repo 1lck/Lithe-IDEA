@@ -10,6 +10,16 @@ import (
 
 func dockPopFixture(pp *protoParity, scene string) *agentConversation {
 	switch scene {
+	case "15-model-popup":
+		conv := agentDockDefaultFixture(pp)
+		if pp.look.language == "en" || pp.look.language == "en-US" {
+			options := conv.transcript.Setting("model").Options
+			options[0].Description = "Fast replies and quality refactoring"
+			options[1].Description = "Complex design, concurrency, hard bugs"
+			options[2].Description = "Deep reasoning and long debugging"
+			options[3].Description = ""
+		}
+		return conv
 	case "14-perm-mode-popup":
 		conv := agentDockDefaultFixture(pp)
 		if pp.look.language == "en" || pp.look.language == "en-US" {
