@@ -124,7 +124,14 @@ func TestAgentStreamPrototypeScenes18And26(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamHikari(pp)
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
-			pp.capture("stream-18-conv-questions", conversation, protoHostSidebar)
+			dump := pp.capture("stream-18-conv-questions", conversation, protoHostSidebar)
+			// 18-conv-questions-{dark,light}-stream.json: .stream-inner x=22 and w=377
+			// when overflowing. The sidebar retains 384 pt when its content fits (scene 19).
+			width := float32(384)
+			if conversation.streamGutter {
+				width = 377
+			}
+			assertStreamSceneColumn(pp, dump, 22, width) // 18-conv-questions-{dark,light}-stream.json: .stream-inner x=22, w=377 when overflowing, otherwise w=384.
 		})
 	})
 	t.Run("26-tab-conv-questions", func(t *testing.T) {
@@ -141,7 +148,8 @@ func TestAgentStreamPrototypeScenes19And25(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamQueue(pp)
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
-			pp.capture("stream-19-conv-queue-working", conversation, protoHostSidebar)
+			dump := pp.capture("stream-19-conv-queue-working", conversation, protoHostSidebar)
+			assertStreamSceneColumn(pp, dump, 22, 384) // 19-conv-queue-working-{dark,light}-stream.json: .stream-inner x and width.
 		})
 	})
 	t.Run("25-tab-conv-queue", func(t *testing.T) {
@@ -151,6 +159,56 @@ func TestAgentStreamPrototypeScenes19And25(t *testing.T) {
 			pp.capture("stream-25-tab-conv-queue", conversation, protoHostTab)
 		})
 	})
+}
+
+func TestAgentTranscriptScrollbarGutter(t *testing.T) {
+	pp := newProtoParity(t, protoLooks[0], t.TempDir())
+	conversation := agentStreamEmpty(pp)
+	// Keep the viewport and conversation fixed, and triple the number of identical rows.
+	for turn := uint64(1); turn <= 24; turn++ {
+		agentStreamBegin(conversation, turn, 25, "One line")
+	}
+	transcript := conversation.transcript
+	tall := transcript.Entries
+	short := tall[:len(tall)/3]
+	transcript.Entries = short
+	agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
+	for _, state := range []struct {
+		name   string
+		gutter bool
+		width  float32
+	}{{"fits", false, 384}, {"overflows", true, 377}, {"fits again", false, 384}} {
+		t.Run(state.name, func(t *testing.T) {
+			if state.gutter {
+				transcript.Entries = tall
+			} else {
+				transcript.Entries = short
+			}
+			conversation.layRows()
+			conversation.list.ScrollTo(0, ui.ListStart)
+			for range 4 {
+				pp.frame()
+			}
+			if conversation.streamGutter != state.gutter {
+				t.Fatalf("stream gutter = %v, want %v (rows=%d scroll=%+v)", conversation.streamGutter, state.gutter, len(conversation.rows), conversation.transcriptBox.ScrollState())
+			}
+			dump := protoDumpOf(pp.h.driver.Snapshot(), pp.root(conversation, protoHostSidebar))
+			assertStreamSceneColumn(pp, dump, 22, state.width)
+		})
+	}
+}
+
+func assertStreamSceneColumn(pp *protoParity, dump protoDump, columnX, contentWidth float32) {
+	t := pp.t
+	t.Helper()
+	for _, hit := range dump.Hits {
+		if hit.Role == "group" && hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.you") {
+			assertStreamNear(t, "stream column x", hit.Rect.X, columnX)
+			assertStreamNear(t, "stream column width", hit.Rect.Width, contentWidth)
+			return
+		}
+	}
+	t.Fatalf("%s capture is missing the user turn", dump.Scene)
 }
 
 func TestAgentStreamPrototypeScenes21And22(t *testing.T) {

@@ -370,6 +370,10 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	top, rightPad, bottom, leftPad, rowGap := agentStreamSpacing(layout)
 	n := len(conversation.rows)
 	conversation.keepRecordRow(list)
+	streamGutter := float32(0)
+	if conversation.streamGutter {
+		streamGutter = 7
+	}
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 		area := ui.List(c, list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
@@ -395,8 +399,8 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 				padBottom = bottom
 			}
 			conversation.shownRows = append(conversation.shownRows, agentShownRow{index: row.Index, box: row.Element})
-			// Scrollbars consume the same seven-point gutter as the prototype's browser scrollbar.
-			row.Element.Column().FillWidth().PadSides(padTop, rightPad+7, padBottom, leftPad).Items(ui.Center)
+			// The seven-point gutter appears only while the stream scrolls, as in the prototype.
+			row.Element.Column().FillWidth().PadSides(padTop, rightPad+streamGutter, padBottom, leftPad).Items(ui.Center)
 			content := ui.Column(row.C).FillWidth().MinWidth(0)
 			if width != 0 {
 				content = content.MaxWidth(width)
@@ -405,6 +409,12 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 			content.Children(func() { a.agentRowView(row.C, p, conversation, shown) })
 		}).Label(i18n.Shared(lang, "desktop.agents.transcript")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Follow(follow)
 		conversation.transcriptBox = area
+		scroll := area.ScrollState()
+		overflow := scroll.Content > scroll.Viewport
+		if conversation.streamGutter != overflow {
+			conversation.streamGutter = overflow
+			a.invalidator.Invalidate()
+		}
 		// Where this paint puts the list, not where the last one left it: a list on its way to
 		// the end shows no button.
 		if !area.ScrollState().Pinned() {
