@@ -78,6 +78,9 @@ func TestAgentProtoParityDock(t *testing.T) {
 				if scene.name == "18-conv-questions" || scene.name == "26-tab-conv-questions" {
 					assertDockQuestionParity(t, dump)
 				}
+				if scene.name == "19-conv-queue-working" || scene.name == "25-tab-conv-queue" {
+					assertDockQueueParity(t, dump)
+				}
 				if scene.name == "01-sidebar-default" || scene.name == "02-sidebar-perm-diff-expanded" {
 					assertDockPermissionParity(t, dump, false)
 					if scene.name == "01-sidebar-default" {
@@ -87,6 +90,46 @@ func TestAgentProtoParityDock(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func assertDockQueueParity(t *testing.T, dump protoDump) {
+	t.Helper()
+	// Values come from .queue-card, .queue-head, .queue-row and .queue-act-btn in the 19 and 25 dark probes.
+	var card, firstRow, secondRow protoHit
+	var rows, actionLabels []string
+	for _, hit := range dump.Hits {
+		if hit.Role == "listbox" && (hit.Label == "已排队（2）" || hit.Label == "Queued (2)") {
+			card = hit
+		}
+		if hit.Role == "option" && strings.Contains(hit.Label, "OrderExportDto") {
+			firstRow = hit
+		}
+		if hit.Role == "option" && strings.Contains(hit.Label, "空结果集") {
+			secondRow = hit
+		}
+		if hit.Role == "option" && (strings.Contains(hit.Label, "OrderExportDto") || strings.Contains(hit.Label, "空结果集")) {
+			rows = append(rows, hit.Label)
+		}
+		if hit.Role == "button" && (hit.Label == "编辑" || hit.Label == "移除" || hit.Label == "立即发送" || hit.Label == "Edit" || hit.Label == "Remove" || hit.Label == "Send now" || hit.Label == "↑" || hit.Label == "↓") {
+			actionLabels = append(actionLabels, hit.Label)
+		}
+	}
+	if card.Rect.Width == 0 || firstRow.Rect.Width == 0 || secondRow.Rect.Width == 0 {
+		t.Fatalf("queue card/rows from scene 19/25 probes missing: card=%+v rows=%+v", card, rows)
+	}
+	wantX, wantWidth := float32(14), dump.Root.Width-28
+	if dump.Root.Width > 500 {
+		wantX, wantWidth = 361, 836
+	}
+	if math.Abs(float64(card.Rect.Height-70)) > 1 || math.Abs(float64(card.Rect.Width-wantWidth)) > 1 || math.Abs(float64(card.Rect.X-wantX)) > 1 {
+		t.Errorf(".queue-card from 19/25 probes=%+v, root=%+v", card.Rect, dump.Root)
+	}
+	if len(rows) != 2 || firstRow.Rect.Height != 35 || secondRow.Rect.Height != 35 || firstRow.Rect.Y+firstRow.Rect.Height != secondRow.Rect.Y {
+		t.Errorf(".queue-row geometry/order from 19/25 probes: rows=%+v", []protoHit{firstRow, secondRow})
+	}
+	if len(actionLabels) < 8 { // first row has down/edit/remove/send, second has up/edit/remove/send.
+		t.Errorf("queue reorder/edit/remove/steer hit targets from scene 19/25: %v", actionLabels)
 	}
 }
 
@@ -266,13 +309,6 @@ func assertDockButtonsParity(t *testing.T, dump protoDump, scene string) {
 	case "18-conv-questions":
 		// 18-conv-questions-dark-dock.json .send-round-btn:disabled and .composer-card.
 		wantX, wantBottom = 371, 8.0
-	case "19-conv-queue-working":
-		selector, label = ".stop-round-btn", "Stop"
-		if dump.Language != "en" {
-			label = "停止"
-		}
-		// 19-conv-queue-working-dark-dock.json .stop-round-btn and .composer-card.
-		wantX, wantBottom = 371, 8.1
 	case "21-new-empty-conv":
 		// 21-new-empty-conv-dark-dock.json .send-round-btn and .composer-card.
 		wantX, wantBottom = 371, 8.0

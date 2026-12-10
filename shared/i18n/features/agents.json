@@ -1894,6 +1894,13 @@
       }
     },
     {
+      "id": "desktop.agents.queue.afterCurrent",
+      "description": "Queued prompts are sent in order after the current task finishes.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.queue.paused",
       "description": "Paused",
       "platforms": [
@@ -2750,6 +2757,7 @@
       "desktop.agents.input.waiting": "Waiting for agent confirmation…",
       "desktop.agents.input.rejected": "The agent did not accept the added input. It has been restored to the composer.",
       "desktop.agents.queue.count": "Queued ({count})",
+      "desktop.agents.queue.afterCurrent": "Sent in order after this task",
       "desktop.agents.queue.paused": "Paused",
       "desktop.agents.queue.resume": "Resume queue",
       "desktop.agents.queue.remove": "Remove",
@@ -3080,6 +3088,7 @@
       "desktop.agents.input.waiting": "等待 Agent 确认补充…",
       "desktop.agents.input.rejected": "Agent 未接收补充内容，已恢复到输入框。",
       "desktop.agents.queue.count": "已排队（{count}）",
+      "desktop.agents.queue.afterCurrent": "当前任务完成后依次发送",
       "desktop.agents.queue.paused": "已暂停",
       "desktop.agents.queue.resume": "继续队列",
       "desktop.agents.queue.remove": "移除",
