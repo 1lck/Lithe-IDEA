@@ -1072,3 +1072,35 @@ func TestFileGitMenuDiffRootAliasKeepsLinkedCheckoutSeparate(t *testing.T) {
 		t.Errorf("linked checkout index %q, want empty", got)
 	}
 }
+
+func TestOpenFileWhileTablessReadInFlightOpensTab(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "f.txt")
+	if err := os.WriteFile(path, []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(root)
+	p := h.app.project
+
+	h.app.openTablessDocument(p, path)
+	if !p.docs.opening[path] {
+		t.Fatal("expected tabless read to mark path as opening")
+	}
+	h.app.openFile(p, path)
+	if !p.docs.openingWantsTab[path] {
+		t.Fatal("expected openFile during in-flight tabless read to record openingWantsTab")
+	}
+
+	h.await("promoted tab for "+path, func() bool {
+		d := p.selectedDocument(p.docs.group)
+		return d != nil && d.path == path && !d.tabless && !d.checking && !d.checkPending
+	})
+	d := p.selectedDocument(p.docs.group)
+	if got := d.view.TextSnapshot().String(); got != "hello\n" {
+		t.Fatalf("document text = %q, want %q", got, "hello\n")
+	}
+	if p.docs.opening[path] || p.docs.openingWantsTab[path] {
+		t.Fatalf("stale opening flags left behind: opening=%v wantsTab=%v", p.docs.opening[path], p.docs.openingWantsTab[path])
+	}
+}
