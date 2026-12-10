@@ -38,6 +38,15 @@ func (g *taskGroup) Count() int {
 	return g.count
 }
 
+func (g *taskGroup) idleChan() <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.count == 0 {
+		return nil
+	}
+	return g.idle
+}
+
 func (g *taskGroup) Wait() {
 	g.mu.Lock()
 	if g.count == 0 {

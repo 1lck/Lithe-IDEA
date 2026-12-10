@@ -57,7 +57,34 @@ type networkCheckState struct {
 	mu      sync.Mutex
 	running bool
 	run     int
+	active  int
+	idle    chan struct{}
 	outcome *NetworkCheck
+}
+
+func (s *networkCheckState) track() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active == 0 {
+		s.idle = make(chan struct{})
+	}
+	s.active++
+}
+
+func (s *networkCheckState) untrack() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.active--
+	if s.active == 0 && s.idle != nil {
+		close(s.idle)
+		s.idle = nil
+	}
+}
+
+func (s *networkCheckState) idleChan() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.idle
 }
 
 // begin starts a run and returns its number.
@@ -293,7 +320,9 @@ func (w *window) checkNetwork() {
 		return
 	}
 	check, inv := w.ctrl.opts.CheckNetwork, &w.inv
+	d.check.track()
 	go func() {
+		defer d.check.untrack()
 		ctx, cancel := context.WithTimeout(context.Background(), networkCheckTimeout)
 		defer cancel()
 		d.check.finish(run, check(ctx, draft, password))

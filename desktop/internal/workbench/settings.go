@@ -29,6 +29,10 @@ import (
 // own thread (the language and the look of the frame last painted) and two ways back into
 // the workbench, both of which only queue the work for the workbench's window thread.
 func (a *App) newSettingsWindow() *settingswindow.Controller {
+	return settingswindow.NewController(a.settingsWindowOptions())
+}
+
+func (a *App) settingsWindowOptions() settingswindow.Options {
 	// The same service reads the index and the icons: it learns the CNB icon mirrors from the index.
 	service := a.useMarketplaceIconCache(a.pinnedMarketplace())
 	var navigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
@@ -37,7 +41,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 	}); ok {
 		navigation = kernel.SettingsNavigation
 	}
-	return settingswindow.NewController(settingswindow.Options{
+	return settingswindow.Options{
 		CLI:              cli.New(),
 		CLIAction:        func(action string) { a.post(func(a *App) { a.performed("settings.cli."+action, surfaceButton) }) },
 		FileAssociations: fileassociations.New(),
@@ -383,7 +387,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 		AIProviders: a.aiProviderStatuses,
 		IDEAPI:      a.ideAPISettingsLoader(),
 		Agents:      a.agentSessionsLoader(),
-	})
+	}
 }
 
 // setMarketplaceSources stores the custom index URLs and saves the settings.

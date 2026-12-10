@@ -38,6 +38,9 @@ func (h *harness) settleTabs() {
 		if err := a.tasks.running.WaitContext(ctx); err != nil {
 			h.t.Fatalf("settling project tab %d: %v (running=%d)", index+1, err, a.tasks.running.Count())
 		}
+		if err := a.network.tasks.WaitContext(ctx); err != nil {
+			h.t.Fatalf("settling project tab %d network tasks: %v (count=%d)", index+1, err, a.network.tasks.Count())
+		}
 	}
 	if err := h.driver.Pump(); err != nil {
 		h.t.Fatalf("Pump: %v", err)
@@ -69,6 +72,9 @@ func (h *harness) disposeTabs() {
 		a.stopAllPluginServers()
 		if err := a.tasks.running.WaitContext(ctx); err != nil {
 			h.t.Errorf("waiting for project tab %d cleanup: %v (running=%d)", index+1, err, a.tasks.running.Count())
+		}
+		if err := a.network.tasks.WaitContext(ctx); err != nil {
+			h.t.Errorf("waiting for project tab %d network tasks cleanup: %v (count=%d)", index+1, err, a.network.tasks.Count())
 		}
 	}
 }
