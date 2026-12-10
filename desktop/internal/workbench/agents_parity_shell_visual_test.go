@@ -65,12 +65,7 @@ func TestAgentProtoParityShell(t *testing.T) {
 			pp.h.app.agentsView.tab = agentsTabHistory
 			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
 			record := agentShellRecord(pp, pp.h.app.agentsView.history.sessions[1])
-			conv.title = "升级 Spring Boot 3.4 与 JUnit 5.11 兼容性修复"
-			conv.transcript = record.conversation.transcript
-			conv.history = record
-			record.conversation = conv
 			pp.h.app.agentsView.history.record = record
-			pp.h.app.agentsView.tab = agentsTabChat
 		}},
 	}
 	for _, scene := range scenes {
@@ -105,6 +100,9 @@ func TestAgentProtoParityShell(t *testing.T) {
 					agentShellCaptureAtRoot(pp, "shell-"+scene.name, scene.host, root)
 					if scene.name == "09-history-view" || scene.name == "09-tab-history-view" {
 						agentShellAssertHistory(pp.t, protoDumpOf(pp.h.driver.Snapshot(), root), scene.host)
+					}
+					if scene.name == "22-dormant-record" {
+						agentShellAssertRecordBanner(pp.t, protoDumpOf(pp.h.driver.Snapshot(), root))
 					}
 				} else {
 					dump := pp.capture("shell-"+scene.name, conv, scene.host)
@@ -148,6 +146,46 @@ func TestAgentProtoParityShell(t *testing.T) {
 				agentShellAssertHeader(pp.t, dump, pp.h.app.language(), width)
 			})
 		})
+	}
+}
+
+func agentShellAssertRecordBanner(t *testing.T, dump protoDump) {
+	t.Helper()
+	labels := map[string]*protoHit{}
+	for i := range dump.Hits {
+		hit := &dump.Hits[i]
+		labels[hit.Label] = hit
+	}
+	back := labels[i18n.Shared(i18n.Chinese, "desktop.agents.record.bannerBack")]
+	if back == nil {
+		back = labels[i18n.Shared(i18n.English, "desktop.agents.record.bannerBack")]
+	}
+	open := labels[i18n.Shared(i18n.Chinese, "desktop.agents.openInEditor")]
+	if open == nil {
+		open = labels[i18n.Shared(i18n.English, "desktop.agents.openInEditor")]
+	}
+	if back == nil || open == nil {
+		t.Fatalf("record banner actions missing: back=%v open=%v", back, open)
+	}
+	// prototype.html L1386, .record-banner; runs/shell/probe/22-dark.json.
+	if math.Abs(float64(back.Rect.X-12)) > 1 || math.Abs(float64(back.Rect.Y-47)) > 1 || math.Abs(float64(back.Rect.Height-22)) > 1 {
+		t.Errorf("record back button rect = %+v, want x=12 y=47 h=22", back.Rect)
+	}
+	if math.Abs(float64(open.Rect.X+open.Rect.Width-408)) > 1 {
+		t.Errorf("record open button right edge = %.2f, want 408", open.Rect.X+open.Rect.Width)
+	}
+	var banner, pill, stream bool
+	for _, box := range dump.Boxes {
+		// prototype.html CSS 1386, .record-banner; runs/shell/probe/22-dark.json.
+		banner = banner || math.Abs(float64(box.Rect.Y-40)) <= 1 && math.Abs(float64(box.Rect.Height-37)) <= 1
+		// prototype.html record status pill in the banner; runs/shell/probe/22-dark.json.
+		pill = pill || math.Abs(float64(box.Rect.Height-20)) <= 1
+	}
+	for _, hit := range dump.Hits {
+		stream = stream || hit.Role == "listbox" && (hit.Label == i18n.Shared(i18n.Chinese, "desktop.agents.transcript") || hit.Label == i18n.Shared(i18n.English, "desktop.agents.transcript")) && hit.Rect.Y >= 77
+	}
+	if !banner || !pill || !stream {
+		t.Errorf("banner=%v pill=%v transcriptStartsAtOrBelow77=%v", banner, pill, stream)
 	}
 }
 

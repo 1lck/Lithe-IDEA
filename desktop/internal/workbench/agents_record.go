@@ -563,21 +563,7 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 	conversation := record.conversation
 	column := a.agentDropArea(ui.Column(c).Fill(), conversation)
 	column.Children(func() {
-		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Gap(4).Items(ui.Center).Children(func() {
-			if _, hit := a.toolIconButton(c.Part("back"), i18n.Shared(lang, "desktop.agents.record.back"), icons.ChevronLeft, false, false); hit {
-				c.After(a.closeRecord)
-			}
-			title := record.title
-			if title == "" {
-				title = record.sessionID
-			}
-			ui.Text(c, title).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			if a.canResume(record.pluginID, record.agentID) {
-				if _, hit := a.toolIconButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor"), icons.ArrowUpRight, false, record.continuing); hit {
-					c.After(func() { a.openRecordInEditor(p, record) })
-				}
-			}
-		})
+		a.agentRecordBanner(c.Part("banner"), p, record, lang)
 		conversation.pruneSelections()
 		conversation.layRows()
 		if conversation.list.Key == nil {
@@ -597,6 +583,39 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 			})
 		})
 		a.agentRecordComposer(c, p, record)
+	})
+}
+
+func (a *App) agentRecordBanner(c ui.C, p *project, record *agentRecord, lang i18n.Language) {
+	t := a.agentTokens()
+	ui.Column(c).FillWidth().Height(37).Shrink(0).Background(t.elevated).Children(func() {
+		ui.Row(c).FillWidth().Height(36).PadSides(7, 12, 7, 12).Gap(8).Items(ui.Center).Justify(ui.Between).Children(func() {
+			backText := i18n.Shared(lang, "desktop.agents.record.bannerBack")
+			back := ui.ButtonBase(c.Part("back"), backText).Height(22).PadSides(0, 7, 0, 2).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
+				Color(t.textSecondary).Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
+			back.Children(func() {
+				ui.Text(c, backText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary)
+			})
+			if back.Clicked() {
+				c.After(a.closeRecord)
+			}
+			status := i18n.Shared(lang, "desktop.agents.record.readOnlyPreview")
+			ui.Row(c.Part("status")).Height(20).PadX(7).Gap(4).Radius(99).Background(t.accentSoft).Shrink(1).Items(ui.Center).Children(func() {
+				ui.Text(c, status).FontSize(10.5).Weight(gfx.WeightMedium).Color(t.accentText).Ellipsis().Shrink(1)
+			})
+			openText := i18n.Shared(lang, "desktop.agents.record.openTab")
+			open := ui.ButtonBase(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor")).Height(22).PadX(7).Gap(4).Radius(agentRadiusXS).
+				Items(ui.Center).Disabled(!a.canResume(record.pluginID, record.agentID)).Color(t.textSecondary).
+				Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
+			open.Children(func() {
+				ui.Icon(c, icons.ArrowUpRight).Size(10, 10).Color(t.textSecondary).Shrink(0)
+				ui.Text(c, openText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary)
+			})
+			if open.Clicked() {
+				c.After(func() { a.openRecordInEditor(p, record) })
+			}
+		})
+		ui.Divider(c).Color(t.borderSubtle)
 	})
 }
 

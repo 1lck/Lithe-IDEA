@@ -41,6 +41,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.record.openTab",
+      "description": "Action to open a recorded Agent session in an editor tab.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.record.bannerBack",
+      "description": "Returns from a recorded Agent session to the history list.",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -49,14 +63,18 @@
       "desktop.agents.header.dock": "Dock to Sidebar",
       "desktop.agents.history.messageCount": "{count} messages",
       "desktop.agents.history.subagentCount": "{count} subagents",
-      "desktop.agents.record.readOnlyPreview": "Read-only history preview · Sending a message continues the session"
+      "desktop.agents.record.readOnlyPreview": "Read-only history preview · Sending a message continues the session",
+      "desktop.agents.record.openTab": "Open in Tab",
+      "desktop.agents.record.bannerBack": "‹ Back to History"
     },
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
       "desktop.agents.header.dock": "停靠侧栏",
       "desktop.agents.history.messageCount": "{count} 条消息",
       "desktop.agents.history.subagentCount": "{count} 个子代理",
-      "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊"
+      "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊",
+      "desktop.agents.record.openTab": "标签页",
+      "desktop.agents.record.bannerBack": "‹ 返回历史"
     }
   }
 }
