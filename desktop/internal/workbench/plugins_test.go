@@ -21,6 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
@@ -611,4 +612,107 @@ func TestEnableReopensVcsAfterCatalogRefresh(t *testing.T) {
 		}
 	})
 	h.settle()
+}
+
+type localeRecordingKernel struct {
+	*testKernel
+	mu     sync.Mutex
+	starts []core.PluginBackendStart
+	stops  int
+}
+
+func (k *localeRecordingKernel) StartPluginBackend(_ context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	k.mu.Lock()
+	k.starts = append(k.starts, request)
+	k.mu.Unlock()
+	return core.PluginBackendStarted{SessionID: "locale-session"}, nil
+}
+
+func (k *localeRecordingKernel) WaitBackendEvents(ctx context.Context, _ string, _ int) ([]core.BackendEvent, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (k *localeRecordingKernel) StopPluginBackend(context.Context, string) error {
+	k.mu.Lock()
+	k.stops++
+	k.mu.Unlock()
+	return nil
+}
+
+func TestWorkbenchSeedsAndUpdatesPluginLocaleWithoutRestartingRunningSessions(t *testing.T) {
+	kernel := &localeRecordingKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	root := t.TempDir()
+	preferences := newPluginSnapshotStore(t)
+	h := newHarnessWithOptions(t, Options{
+		Kernel: kernel, PluginKernel: kernel, PluginRoot: root, Store: preferences, Languages: []string{"zh-Hans"},
+	})
+	h.settle()
+	if h.app.plugins == nil || h.app.plugins.Backend == nil {
+		t.Fatal("workbench did not attach plugin service")
+	}
+	if got := h.app.plugins.Backend.Locale(); got != "zh-Hans" {
+		t.Fatalf("startup runner Locale = %q, want zh-Hans", got)
+	}
+
+	const pluginID = "org.example.workbench-locale"
+	packageDir := filepath.Join(root, pluginID, "1.0.0")
+	if err := os.MkdirAll(filepath.Join(packageDir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	currentExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exeBytes, err := os.ReadFile(currentExe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageDir, "bin", "backend"), exeBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"schemaVersion":0,"id":"` + pluginID + `","displayName":"Locale Fixture","version":"1.0.0","pluginAPIVersion":0,"requires":{"backend":0},"vendor":{"id":"org.example","displayName":"Test","signatureRequirement":"none"},"permissions":["backend.launch"],"activationEvents":["onWorkspaceOpen"],"backend":{"launch":{"kind":"packaged","path":"bin/backend"}}}`
+	if err := os.WriteFile(filepath.Join(packageDir, pluginpkg.ManifestFile), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	startSession := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, startErr := h.app.plugins.Backend.Start(ctx, pluginbackend.StartRequest{
+			Manifest:         json.RawMessage(manifest),
+			PackageDirectory: packageDir,
+			PluginID:         pluginID,
+			ProviderID:       "pluginBackend:" + pluginID,
+			StateDirectory:   t.TempDir(),
+			Architecture:     core.PluginArchitecture(),
+			RootURI:          "file:///workspace",
+			WorkingDirectory: t.TempDir(),
+		}); startErr != nil {
+			t.Fatal(startErr)
+		}
+	}
+
+	startSession()
+	h.app.setLanguage("en")
+	h.settle()
+	if got := h.app.plugins.Backend.Locale(); got != "en" {
+		t.Fatalf("updated runner Locale = %q, want en", got)
+	}
+	kernel.mu.Lock()
+	stopsAfterSwitch := kernel.stops
+	startsBeforeNext := len(kernel.starts)
+	kernel.mu.Unlock()
+	if stopsAfterSwitch != 0 || startsBeforeNext != 1 {
+		t.Fatalf("language switch restarted running session: starts=%d stops=%d", startsBeforeNext, stopsAfterSwitch)
+	}
+
+	startSession()
+	kernel.mu.Lock()
+	starts := append([]core.PluginBackendStart(nil), kernel.starts...)
+	kernel.mu.Unlock()
+	if len(starts) != 2 || starts[0].Locale != "zh-Hans" || starts[1].Locale != "en" {
+		t.Fatalf("recorded start locales = %+v, want [zh-Hans en]", starts)
+	}
 }

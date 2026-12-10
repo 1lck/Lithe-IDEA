@@ -24,7 +24,9 @@ type fakeKernel struct {
 	planErr          error
 	started          core.PluginBackendStarted
 	startErr         error
+	startedMu        sync.Mutex
 	started_         core.PluginBackendStart
+	startedHistory   []core.PluginBackendStart
 	events           [][]core.BackendEvent
 	traces           chan traceCall
 	traceRefused     map[string]error
@@ -71,13 +73,19 @@ func (k *fakeKernel) PlanPluginVcsProvider(context.Context, json.RawMessage, str
 }
 
 func (k *fakeKernel) StartPluginBackend(_ context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	k.startedMu.Lock()
 	k.started_ = request
+	k.startedHistory = append(k.startedHistory, request)
+	k.startedMu.Unlock()
 	return k.started, k.startErr
 }
 
 func (k *fakeKernel) StartPluginLanguageServer(_ context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	k.startedMu.Lock()
 	k.started_ = request
+	k.startedHistory = append(k.startedHistory, request)
 	k.startedLanguageServer = true
+	k.startedMu.Unlock()
 	return k.started, k.startErr
 }
 
@@ -865,5 +873,107 @@ func TestToolEntryUsesCoreInstantiationAfterNativeVerification(t *testing.T) {
 	}
 	if got := kernel.started_.Arguments; len(got) != 3 || got[0] != "--runtime-option" || got[1] != plan.Launch.Entry {
 		t.Fatalf("Core arguments lost: %v", got)
+	}
+}
+
+func TestRunnerForwardsLocaleAcrossRolesAndConcurrentUpdates(t *testing.T) {
+	var nilRunner *Runner
+	nilRunner.SetLocale("en")
+	if nilRunner.Locale() != "" {
+		t.Fatalf("nil runner Locale = %q, want empty", nilRunner.Locale())
+	}
+
+	root := backendPackage(t)
+	kernel := &fakeKernel{plan: packagedPlan(), started: core.PluginBackendStarted{SessionID: "locale-session"}}
+	runner := New(kernel, echoServices(t))
+	if runner.Locale() != "" {
+		t.Fatalf("initial Locale = %q, want empty", runner.Locale())
+	}
+	if _, err := runner.Start(context.Background(), startRequest(root)); err != nil {
+		t.Fatal(err)
+	}
+	if kernel.started_.Locale != "" {
+		t.Fatalf("default unset Locale = %q, want empty", kernel.started_.Locale)
+	}
+
+	runner.SetLocale("zh-Hans")
+	if runner.Locale() != "zh-Hans" {
+		t.Fatalf("Locale = %q, want zh-Hans", runner.Locale())
+	}
+	lsReq := startRequest(root)
+	lsReq.LanguageID = "go"
+	lsReq.ProjectCodeAllowed = true
+	buildPlan := packagedPlan()
+	buildPlan.BuildProvider = &core.PluginBuildProviderPlan{BuildSystemID: "mod"}
+	buildReq := startRequest(root)
+	buildReq.Role = "build"
+	buildReq.BuildSystemID = "mod"
+	buildReq.ProjectCodeAllowed = true
+	buildReq.Plan = &buildPlan
+	vcsPlan := packagedPlan()
+	vcsPlan.VcsProvider = &core.VcsProviderDescriptor{Vcs: "git"}
+	vcsReq := startRequest(root)
+	vcsReq.Role = "vcs"
+	vcsReq.VcsProviderID = "git"
+	vcsReq.Plan = &vcsPlan
+	overrideReq := startRequest(root)
+	overrideReq.Locale = "en-US"
+
+	for _, tc := range []struct {
+		name string
+		req  StartRequest
+		want string
+	}{
+		{name: "backend", req: startRequest(root), want: "zh-Hans"},
+		{name: "languageServer", req: lsReq, want: "zh-Hans"},
+		{name: "build", req: buildReq, want: "zh-Hans"},
+		{name: "vcs", req: vcsReq, want: "zh-Hans"},
+		{name: "explicit override", req: overrideReq, want: "en-US"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := runner.Start(context.Background(), tc.req); err != nil {
+				t.Fatal(err)
+			}
+			kernel.startedMu.Lock()
+			got := kernel.started_.Locale
+			kernel.startedMu.Unlock()
+			if got != tc.want {
+				t.Fatalf("start Locale = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	const workers = 6
+	const iterations = 40
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for worker := 0; worker < workers; worker++ {
+		worker := worker
+		go func() {
+			defer wg.Done()
+			for i := 0; i < iterations; i++ {
+				if worker%2 == 0 {
+					value := "en"
+					if i%2 == 0 {
+						value = "zh-Hans"
+					}
+					runner.SetLocale(value)
+				} else {
+					_ = runner.Locale()
+					if _, err := runner.Start(context.Background(), startRequest(root)); err != nil {
+						t.Errorf("concurrent start failed: %v", err)
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	kernel.startedMu.Lock()
+	history := append([]core.PluginBackendStart(nil), kernel.startedHistory...)
+	kernel.startedMu.Unlock()
+	for _, entry := range history {
+		if entry.Locale != "" && entry.Locale != "zh-Hans" && entry.Locale != "en" && entry.Locale != "en-US" {
+			t.Fatalf("observed torn Locale = %q", entry.Locale)
+		}
 	}
 }
