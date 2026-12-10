@@ -223,7 +223,9 @@ func TestAgentPastedPictureIsSavedAndAttached(t *testing.T) {
 	if conversation.pasting == 1 && conversation.canSendPrompt() {
 		t.Fatal("the prompt can be sent while its picture is still being saved")
 	}
-	h.settleUntil("the pasted picture to be attached", func() bool { return len(conversation.attachments) == 1 })
+	h.settleUntil("the pasted picture to be attached", func() bool {
+		return len(conversation.attachments) == 1 && len(conversation.composer.pendingFiles) == 0
+	})
 	saved := conversation.attachments[0]
 	if filepath.Dir(saved) != folder || !strings.HasPrefix(filepath.Base(saved), "paste-") {
 		t.Fatalf("the picture was saved at %q, want a paste- file in the cache folder", saved)
