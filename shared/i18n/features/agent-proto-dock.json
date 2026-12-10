@@ -98,6 +98,34 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.queue.moveUp",
+      "description": "Accessible name for moving a queued Agent input up",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.moveDown",
+      "description": "Accessible name for moving a queued Agent input down",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.moveUpHelp",
+      "description": "Tooltip for moving a queued Agent input up",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.moveDownHelp",
+      "description": "Tooltip for moving a queued Agent input down",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -113,7 +141,11 @@
       "desktop.agents.dock.questionText": "Additional details or requests (optional)",
       "desktop.agents.dock.questionSkip": "Skip question",
       "desktop.agents.dock.questionSubmit": "✓ Submit answer",
-      "desktop.agents.dock.questionChecked": "✓"
+      "desktop.agents.dock.questionChecked": "✓",
+      "desktop.agents.queue.moveUp": "Move up",
+      "desktop.agents.queue.moveDown": "Move down",
+      "desktop.agents.queue.moveUpHelp": "Move up (Alt+↑)",
+      "desktop.agents.queue.moveDownHelp": "Move down (Alt+↓)"
     },
     "zh-CN": {
       "desktop.agents.dock.promptPlaceholder": "向 {agent} 提问，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）",
@@ -127,7 +159,11 @@
       "desktop.agents.dock.questionText": "补充说明或其他要求（可选）",
       "desktop.agents.dock.questionSkip": "跳过提问",
       "desktop.agents.dock.questionSubmit": "✓ 提交回答",
-      "desktop.agents.dock.questionChecked": "✓"
+      "desktop.agents.dock.questionChecked": "✓",
+      "desktop.agents.queue.moveUp": "上移",
+      "desktop.agents.queue.moveDown": "下移",
+      "desktop.agents.queue.moveUpHelp": "上移（Alt+↑）",
+      "desktop.agents.queue.moveDownHelp": "下移（Alt+↓）"
     }
   }
 }

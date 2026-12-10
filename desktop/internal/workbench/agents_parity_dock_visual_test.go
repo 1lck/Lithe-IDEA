@@ -46,7 +46,11 @@ func TestAgentProtoParityDock(t *testing.T) {
 		{"22-dormant-record", protoHostSidebar, sidebar, agentDockDormantFixture, nil, nil},
 		{"23-plan-cap-open", protoHostSidebar, sidebar, agentDockDefaultFixture, nil, func(_ *protoParity, conv *agentConversation) { conv.planOpen = true }},
 		{"24-attachment", protoHostSidebar, sidebar, agentDockDefaultFixture, nil, agentDockAttachImage},
-		{"25-tab-conv-queue", protoHostTab, tab, agentDockQueueFixture, nil, nil},
+		{"25-tab-conv-queue", protoHostTab, tab, func(pp *protoParity) *agentConversation {
+			// The prototype tab has no session rail. Use the native hidden-rail state for this capture.
+			pp.h.app.agentsView.railHidden = true
+			return agentDockQueueFixture(pp)
+		}, nil, nil},
 		{"26-tab-conv-questions", protoHostTab, tab, agentDockQuestionFixture, nil, nil},
 		// Standalone sizes use the measured agentRoot, which excludes the browser host's frame.
 		{"30-standalone-340", protoHostSidebar, gfx.Size{Width: 338, Height: 886}, agentDockDefaultFixture, nil, nil},
@@ -79,7 +83,13 @@ func TestAgentProtoParityDock(t *testing.T) {
 					assertDockQuestionParity(t, dump)
 				}
 				if scene.name == "19-conv-queue-working" || scene.name == "25-tab-conv-queue" {
-					assertDockQueueParity(t, dump)
+					assertDockQueueParity(t, dump, pp.h.app.agentTokens())
+					if scene.name == "19-conv-queue-working" {
+						conv.transcript.Interaction.Paused = true
+						paused := pp.capture("19-conv-queue-paused", conv, scene.host)
+						conv.transcript.Interaction.Paused = false
+						assertDockQueuePausedParity(t, paused, pp.h.app.agentTokens())
+					}
 				}
 				if scene.name == "01-sidebar-default" || scene.name == "02-sidebar-perm-diff-expanded" {
 					assertDockPermissionParity(t, dump, false)
@@ -93,43 +103,134 @@ func TestAgentProtoParityDock(t *testing.T) {
 	}
 }
 
-func assertDockQueueParity(t *testing.T, dump protoDump) {
+func assertDockQueueParity(t *testing.T, dump protoDump, tokens agentTokens) {
 	t.Helper()
-	// Values come from .queue-card, .queue-head, .queue-row and .queue-act-btn in the 19 and 25 dark probes.
-	var card, firstRow, secondRow protoHit
-	var rows, actionLabels []string
+	// The .queue-card, .queue-head, .queue-row, .queue-text and .queue-act-btn values
+	// are from prototype.html 1151–1176 and the 19-conv-queue-working-dark-dock.json
+	// and 25-tab-conv-queue-dark-dock.json probes.
+	firstRow := dockQueueFirstRow(dump)
+	card := dockQueueCard(dump, firstRow.Rect, tokens)
+	var secondRow, down, steer protoHit
+	var actions []string
 	for _, hit := range dump.Hits {
-		if hit.Role == "listbox" && (hit.Label == "已排队（2）" || hit.Label == "Queued (2)") {
-			card = hit
-		}
-		if hit.Role == "option" && strings.Contains(hit.Label, "OrderExportDto") {
-			firstRow = hit
-		}
 		if hit.Role == "option" && strings.Contains(hit.Label, "空结果集") {
 			secondRow = hit
 		}
-		if hit.Role == "option" && (strings.Contains(hit.Label, "OrderExportDto") || strings.Contains(hit.Label, "空结果集")) {
-			rows = append(rows, hit.Label)
+		if hit.Role != "button" || !rectContains(card, hit.Rect) {
+			continue
 		}
-		if hit.Role == "button" && (hit.Label == "编辑" || hit.Label == "移除" || hit.Label == "立即发送" || hit.Label == "Edit" || hit.Label == "Remove" || hit.Label == "Send now" || hit.Label == "↑" || hit.Label == "↓") {
-			actionLabels = append(actionLabels, hit.Label)
+		if rectContains(firstRow.Rect, hit.Rect) {
+			switch hit.Label {
+			case "下移", "Move down":
+				down = hit
+			case "立即发送", "Send now":
+				steer = hit
+			}
+		}
+		switch hit.Label {
+		case "编辑", "移除", "立即发送", "Edit", "Remove", "Send now", "上移", "下移", "Move up", "Move down":
+			actions = append(actions, hit.Label)
 		}
 	}
-	if card.Rect.Width == 0 || firstRow.Rect.Width == 0 || secondRow.Rect.Width == 0 {
-		t.Fatalf("queue card/rows from scene 19/25 probes missing: card=%+v rows=%+v", card, rows)
+	var queueText, steerText protoText
+	for _, text := range dump.Texts {
+		if rectContains(firstRow.Rect, text.Rect) && strings.HasPrefix(text.Text, "改造完成后顺手把 OrderExportDto") {
+			queueText = text
+		}
+		if rectContains(steer.Rect, text.Rect) && text.Text == steer.Label {
+			steerText = text
+		}
 	}
-	wantX, wantWidth := float32(13), dump.Root.Width-26
-	if dump.Root.Width > 500 {
-		wantX, wantWidth = 360, 838
+	if card.Width == 0 || firstRow.Rect.Width == 0 || secondRow.Rect.Width == 0 || down.Rect.Width == 0 || steer.Rect.Width == 0 {
+		t.Fatalf("queue geometry missing: card=%+v first=%+v second=%+v down=%+v steer=%+v", card, firstRow, secondRow, down, steer)
 	}
-	if math.Abs(float64(card.Rect.Height-70)) > 1 || math.Abs(float64(card.Rect.Width-wantWidth)) > 1 || math.Abs(float64(card.Rect.X-wantX)) > 1 {
-		t.Errorf(".queue-card from 19/25 probes=%+v, root=%+v", card.Rect, dump.Root)
+	wantX, wantWidth := float32(12), float32(396)
+	wantTextX, wantDownX, wantSteerX := float32(36), float32(265.7), float32(331.1)
+	if dump.Host == string(protoHostTab) {
+		wantX, wantWidth = 237, 840
+		wantTextX, wantDownX, wantSteerX = 261, 934.7, 1000.1
 	}
-	if len(rows) != 2 || firstRow.Rect.Height != 35 || secondRow.Rect.Height != 35 || firstRow.Rect.Y+firstRow.Rect.Height != secondRow.Rect.Y {
-		t.Errorf(".queue-row geometry/order from 19/25 probes: rows=%+v", []protoHit{firstRow, secondRow})
+	if math.Abs(float64(card.X-wantX)) > 1 || math.Abs(float64(card.Width-wantWidth)) > 1 {
+		t.Errorf(".queue-card from 19/25 probes: got %+v within root %+v, want x=%g width=%g", card, dump.Root, wantX, wantWidth)
 	}
-	if len(actionLabels) < 8 { // first row has down/edit/remove/send, second has up/edit/remove/send.
-		t.Errorf("queue reorder/edit/remove/steer hit targets from scene 19/25: %v", actionLabels)
+	headHeight := firstRow.Rect.Y - card.Y - 1
+	if math.Abs(float64(headHeight-30.3)) > 1 || math.Abs(float64(firstRow.Rect.Height-35)) > 1 || math.Abs(float64(secondRow.Rect.Y-firstRow.Rect.Y-35)) > 1 || math.Abs(float64(queueText.Rect.X-wantTextX)) > 1 {
+		t.Errorf("queue head/rows from 19/25 probes: headHeight=%g first=%+v second=%+v text=%+v", headHeight, firstRow, secondRow, queueText)
+	}
+	if len(actions) != 8 || math.Abs(float64(steer.Rect.Height-22)) > 1 || steerText.Size != 11 || steerText.Weight != "500" || steerText.Color != protoColor(tokens.accentText) || steerText.Cut {
+		t.Errorf("queue actions from 19/25 probes: actions=%v steer=%+v label=%+v", actions, steer, steerText)
+	}
+	if dump.Language != "en" {
+		if math.Abs(float64(down.Rect.X-wantDownX)) > 1 || math.Abs(float64(steer.Rect.X-wantSteerX)) > 1 || math.Abs(float64(steer.Rect.Width-67.9)) > 1.5 {
+			t.Errorf("Chinese queue actions from 19/25 probes: down=%+v steer=%+v row=%+v card=%+v", down.Rect, steer.Rect, firstRow.Rect, card)
+		}
+	} else {
+		// The English label is wider. Check the probe's 8 pt trailing inset and the
+		// 65.4 pt span of the three fixed-width actions and their gaps.
+		if math.Abs(float64(steer.Rect.X+steer.Rect.Width-(firstRow.Rect.X+firstRow.Rect.Width-8))) > 1 || math.Abs(float64(steer.Rect.X-down.Rect.X-65.4)) > 1 {
+			t.Errorf("English queue action alignment: down=%+v steer=%+v row=%+v card=%+v", down.Rect, steer.Rect, firstRow.Rect, card)
+		}
+	}
+}
+
+func dockQueueFirstRow(dump protoDump) protoHit {
+	for _, hit := range dump.Hits {
+		if hit.Role == "option" && strings.Contains(hit.Label, "OrderExportDto") {
+			return hit
+		}
+	}
+	return protoHit{}
+}
+
+func dockQueueCard(dump protoDump, row protoRect, tokens agentTokens) protoRect {
+	var card protoRect
+	color := protoColor(tokens.border)
+	consider := func(rect protoRect, ink string) {
+		if ink == color && rect.Y < row.Y && rectContains(rect, row) && (card.Width == 0 || rect.Width*rect.Height < card.Width*card.Height) {
+			card = rect
+		}
+	}
+	for _, box := range dump.Boxes {
+		consider(box.Rect, box.Color)
+	}
+	// The rounded border can be emitted as triangles when Viva clips the card.
+	for _, shape := range dump.Shapes {
+		consider(shape.Rect, shape.Color)
+	}
+	return card
+}
+
+func assertDockQueuePausedParity(t *testing.T, dump protoDump, tokens agentTokens) {
+	t.Helper()
+	// prototype.html 1002–1008 and 3721–3726 specify the 20 pt pill after the count
+	// and the 22 pt resume button at the trailing edge of the 10 pt header inset.
+	var count, pillText protoText
+	var pill protoRect
+	var resume protoHit
+	for _, text := range dump.Texts {
+		switch text.Text {
+		case "已排队（2）", "Queued (2)":
+			count = text
+		case "已暂停", "Paused":
+			pillText = text
+		}
+	}
+	for _, box := range dump.Boxes {
+		if box.Color == protoColor(tokens.warningSoft) && rectContains(box.Rect, pillText.Rect) {
+			pill = box.Rect
+			break
+		}
+	}
+	for _, hit := range dump.Hits {
+		if hit.Role == "button" && (hit.Label == "继续队列" || hit.Label == "Resume queue") {
+			resume = hit
+			break
+		}
+	}
+	row := dockQueueFirstRow(dump).Rect
+	card := dockQueueCard(dump, row, tokens)
+	if card.Width == 0 || pill.Width == 0 || math.Abs(float64(pill.Height-20)) > 1 || math.Abs(float64(pill.X-(count.Rect.X+count.Rect.Width+6))) > 1 || math.Abs(float64(resume.Rect.Height-22)) > 1 || math.Abs(float64(resume.Rect.X+resume.Rect.Width-(card.X+card.Width-1-10))) > 1 {
+		t.Errorf("paused queue from prototype.html 3721–3726: count=%+v pill=%+v resume=%+v row=%+v card=%+v", count.Rect, pill, resume.Rect, row, card)
 	}
 }
 

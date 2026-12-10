@@ -1283,7 +1283,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 		if len(t.Plan) > 0 && !planDocked {
 			ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 0, 12).Children(func() {
 				ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).
-					Pad(1).Clip().Children(func() {
+					Clip().Children(func() {
 					a.agentPlanCap(c.Part("plan"), conversation)
 				})
 			})
