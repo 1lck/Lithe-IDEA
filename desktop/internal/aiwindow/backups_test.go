@@ -255,6 +255,9 @@ func TestChangesRefreshTheOtherPagesBackup(t *testing.T) {
 
 	// The library's change on the Providers page, which read the providers only.
 	w, driver, _ = paintedWindow(t, PageProviders)
+	if err := driver.Resize(windowWidth, 1600); err != nil {
+		t.Fatal(err)
+	}
 	m = w.model
 	if m.library.loaded {
 		t.Fatal("the library was read for the Providers page")
