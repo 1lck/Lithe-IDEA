@@ -64,11 +64,9 @@ func (a *App) terminalLook() termview.Look {
 	return look
 }
 
-// nativeTerminalColors is the system terminal profile's ANSI colors, read once (nativeterm), in
-// the form the terminal view takes; nil where the system keeps none. The same pointer is
-// returned every time, so the view sees an unchanged look and keeps its palette.
-var nativeTerminalColors = sync.OnceValue(func() *[16]termview.NativeColor {
-	colors := nativeterm.ANSI()
+// nativeColorsFromProfile converts nativeterm profile colors to the terminal view slice;
+// nil stays nil so views fall back to built-in tables.
+func nativeColorsFromProfile(colors *nativeterm.Colors) *[16]termview.NativeColor {
 	if colors == nil {
 		return nil
 	}
@@ -77,6 +75,13 @@ var nativeTerminalColors = sync.OnceValue(func() *[16]termview.NativeColor {
 		native[index] = termview.NativeColor{RGB: colors.ANSI[index], Set: colors.Set[index]}
 	}
 	return &native
+}
+
+// nativeTerminalColors is the system terminal profile's ANSI colors, read once (nativeterm), in
+// the form the terminal view takes; nil where the system keeps none. The same pointer is
+// returned every time, so the view sees an unchanged look and keeps its palette.
+var nativeTerminalColors = sync.OnceValue(func() *[16]termview.NativeColor {
+	return nativeColorsFromProfile(nativeterm.ANSI())
 })
 
 // pumpTerminal feeds the output the shells produced since the last frame into the open
