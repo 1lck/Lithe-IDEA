@@ -57,6 +57,8 @@ const (
 	// percent, and agentBubbleShareWide in an editor tab.
 	agentBubbleShare     = 88
 	agentBubbleShareWide = 72 // prototype.html:1573
+	// prototype.html:742 rounds the bottom-right corner to 4 pt. Viva supports one radius per box.
+	agentUserBubbleRadius = 12
 	// agentComposerRadius rounds the prompt card, and agentChangedRadius the changed-files card.
 	agentComposerRadius = 16
 	agentChangedRadius  = 11
@@ -499,7 +501,7 @@ func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, 
 	row := ui.Column(c).FillWidth().Gap(4).Items(ui.End).
 		HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
 	row.Children(func() {
-		bubble := ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(12).Background(tokens.surface2).
+		bubble := ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(agentUserBubbleRadius).Background(tokens.surface2).
 			Border(1, tokens.borderSubtle).PadX(12).PadY(9).Gap(7).StateFrom(row).
 			Hover(ui.Look{}.Border(tokens.border))
 		bubble.Children(func() {
@@ -513,20 +515,15 @@ func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, 
 			}
 		})
 		shown := ui.Look{}.Opacity(1)
-		foot := ui.Row(c.Part("foot")).Width(90.9).Height(22).Gap(8).PadSides(0, 2, 0, 0).Items(ui.Center).Shrink(0).
+		foot := ui.Row(c.Part("foot")).Height(22).Gap(8).PadSides(0, 2, 0, 0).Items(ui.Center).Shrink(0).
 			Opacity(0).StateFrom(row).Hover(shown).Pressed(shown).Focus(shown)
-		if conversation.tab != 0 {
-			foot.MarginTop(5)
-		} else {
-			foot.MarginTop(-1.1)
-		}
 		foot.Children(func() {
 			if entry.Text != "" && a.agentCopyButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
 				text := entry.Text
 				c.After(func() { a.copyAgentText(text) })
 			}
 			if started := conversation.turnTimes[entry.Turn].started; !started.IsZero() {
-				ui.Text(c, agentClockTime(a.now(), started)).Width(24.9).FontSize(10.5).LineHeight(15.75).Color(tokens.textMuted).Shrink(0)
+				ui.Text(c, agentClockTime(a.now(), started)).FontSize(10.5).LineHeight(15.75).Color(tokens.textMuted).Shrink(0)
 			}
 		})
 	})
@@ -536,7 +533,7 @@ func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, 
 func (a *App) agentCopyButton(c ui.C, label string) bool {
 	tokens := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Width(56).Height(22).PadX(6).Radius(4).Shrink(0).Items(ui.Center).Tooltip(label).
+	button := ui.ButtonBase(c, label).Height(22).PadX(6).Radius(agentRadiusXS).Shrink(0).Items(ui.Center).Tooltip(label).
 		Hover(ui.Look{}.Background(tokens.surfaceHover)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	button.Children(func() {

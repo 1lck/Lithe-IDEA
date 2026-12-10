@@ -22,8 +22,8 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
 			conversation.list.ScrollTo(0, ui.ListStart)
 			dump := pp.capture("stream-01-sidebar-default", conversation, protoHostSidebar)
-			assertStreamUserTurn(pp, dump)
-			assertStreamUserFooter(pp, conversation, dump, protoHostSidebar, 67.2, 54, 331.8, 308.1, 118.5)
+			bubble := assertStreamUserTurn(pp, dump)
+			assertStreamUserFooter(pp, conversation, dump, protoHostSidebar, bubble)
 		})
 	})
 	protoParityLooks(t, func(pp *protoParity) {
@@ -32,12 +32,12 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 		pp.h.app.agentsView.railHidden = true
 		conversation.list.ScrollTo(0, ui.ListStart)
 		dump := pp.capture("stream-03-tab-host", conversation, protoHostTab)
-		assertStreamUserTab(pp, dump)
-		assertStreamUserFooter(pp, conversation, dump, protoHostTab, 672.2, 66, 403.3, 984.6, 110.3)
+		bubble := assertStreamUserTab(pp, dump)
+		assertStreamUserFooter(pp, conversation, dump, protoHostTab, bubble)
 	})
 }
 
-func assertStreamUserTurn(pp *protoParity, dump protoDump) {
+func assertStreamUserTurn(pp *protoParity, dump protoDump) protoRect {
 	t := pp.t
 	t.Helper()
 	// 01-sidebar-default-{dark,light}-stream.json: first .turn-user-wrap and .turn-user rects.
@@ -95,12 +95,13 @@ func assertStreamUserTurn(pp *protoParity, dump protoDump) {
 		if !span.Mono {
 			t.Error("sent mention is not monospace")
 		}
-		return
+		return bubble
 	}
 	t.Error("sent prompt mention is missing")
+	return bubble
 }
 
-func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, dump protoDump, host protoHost, bubbleX, bubbleY, bubbleWidth, footX, footY float32) {
+func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, dump protoDump, host protoHost, bubble protoRect) {
 	t := pp.t
 	t.Helper()
 	label := i18n.Shared(pp.h.app.language(), "desktop.agents.copyPrompt")
@@ -111,7 +112,7 @@ func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, du
 	}
 	// Move into the bubble itself, away from both the footer hit and the selection area.
 	frame := pp.h.driver.Frame()
-	if err := pp.h.driver.Move(frame.X+dump.Root.X+bubbleX+bubbleWidth/2, frame.Y+dump.Root.Y+bubbleY+3); err != nil {
+	if err := pp.h.driver.Move(frame.X+dump.Root.X+bubble.X+bubble.Width/2, frame.Y+dump.Root.Y+bubble.Y+3); err != nil {
 		t.Fatal(err)
 	}
 	hovered := pp.capture(dump.Scene+"-hover", conversation, host)
@@ -122,8 +123,7 @@ func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, du
 	}
 	var border string
 	for _, box := range hovered.Boxes {
-		if math.Abs(float64(box.Rect.X-bubbleX)) < 8 && math.Abs(float64(box.Rect.Y-bubbleY)) < 8 &&
-			math.Abs(float64(box.Rect.Width-bubbleWidth)) < 8 {
+		if box.Rect == bubble {
 			border = box.Color
 			break
 		}
@@ -154,23 +154,29 @@ func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, du
 		t.Fatalf("prompt footer is missing its copy action or time on hover: hit=%+v copy=%+v time=%+v", copy, copyText, timeText)
 	}
 	if pp.look.language == "zh-Hans" {
-		assertStreamNear(t, "prompt copy button x", copy.X, footX)
 		assertStreamNear(t, "prompt copy button width", copy.Width, 56)
-		assertStreamNear(t, "prompt footer x", copy.X, footX)
-		assertStreamNear(t, "prompt time x", timeText.Rect.X, footX+64)
+	} else if copyText.Cut {
+		t.Error("English prompt copy label is clipped")
 	}
-	assertStreamNear(t, "prompt footer y", copy.Y, footY)
+	assertStreamNear(t, "prompt copy button horizontal padding", copy.Width-copyText.Width, 12)
+	assertStreamNear(t, "prompt footer internal gap", timeText.Rect.X-copy.X-copy.Width, 8)
+	// In both probes, .turn-user-foot ends flush with .turn-user, with 2 pt trailing padding.
+	footWidth := copy.Width + 8 + timeText.Width + 2
+	assertStreamNear(t, "prompt footer x", copy.X, bubble.X+bubble.Width-footWidth)
+	// 01-sidebar-default-dark-stream.json and 03-tab-host-dark-stream.json:
+	// .turn-user-foot y is .turn-user bottom plus the 4 pt column gap (118.5 and 110.3).
+	assertStreamNear(t, "prompt footer gap below bubble", copy.Y-bubble.Y-bubble.Height, 4)
 	assertStreamNear(t, "prompt copy button height", copy.Height, 22)
 	assertStreamNear(t, "prompt time size", timeText.Size, 10.5)
 	assertStreamNear(t, "prompt copy label size", copyText.Size, 11)
 }
 
-func assertStreamUserTab(pp *protoParity, dump protoDump) {
+func assertStreamUserTab(pp *protoParity, dump protoDump) protoRect {
 	t := pp.t
 	t.Helper()
 	var bubble protoRect
 	for _, box := range dump.Boxes {
-		if math.Abs(float64(box.Rect.X-677)) < 2 && math.Abs(float64(box.Rect.Y-61)) < 2 && box.Color == protoColor(pp.h.app.agentTokens().borderSubtle) {
+		if box.Radius == 12 && box.Color == protoColor(pp.h.app.agentTokens().borderSubtle) {
 			bubble = box.Rect
 			break
 		}
@@ -178,15 +184,14 @@ func assertStreamUserTab(pp *protoParity, dump protoDump) {
 	if bubble.Width == 0 {
 		t.Fatal("tab user bubble is missing")
 	}
-	// `.turn-user` x=672.2 y=66 w=403.3 and text x=685.2 (`03-tab-host-dark-stream.json`).
+	// `.turn-user` in 03-tab-host-dark-stream.json has a single 20.28 pt line and
+	// is 40.3 pt tall. The system font determines the hugging width in this host.
+	assertStreamNear(t, "tab user bubble height", bubble.Height, 40.3)
 	assertStreamNear(t, "tab user bubble right", bubble.X+bubble.Width, 1075.5)
-	for _, text := range dump.Texts {
-		if strings.HasPrefix(text.Text, "为什么高并发") {
-			assertStreamNear(t, "tab user text x", text.Rect.X, 690.1)
-			return
-		}
-	}
-	t.Fatal("tab user prompt text is missing")
+	text := streamTextPrefix(t, dump, "为什么高并发")
+	assertStreamNear(t, "tab user bubble line height", text.Rect.Height, 20.28)
+	assertStreamNear(t, "tab user bubble left inset", text.Rect.X-bubble.X, 13)
+	return bubble
 }
 
 func TestAgentStreamPrototypeContainerValues(t *testing.T) {
