@@ -55,8 +55,7 @@ type lspLogState struct {
 	// minLevel is the minimum severity queried from Core; empty defaults to DEBUG.
 	minLevel core.LogLevel
 	// filter is the filter expression typed in the toolbar, evaluated by Core.
-	filter        string
-	appliedFilter string
+	filter string
 	// wrap breaks long lines to the tab's width; otherwise each line stays one row and the
 	// rows scroll sideways.
 	wrap bool
@@ -217,6 +216,8 @@ func (a *App) syncLSPLogTarget(targetKey, providerID, pluginID, directChannel st
 	v.active = true
 	v.targetKey = targetKey
 	v.targetProvider = providerID
+	v.activeQuery = logstore.Query{}
+	v.currentSessionPath = ""
 	v.list = ui.ListState{}
 	v.seen = 0
 	v.loadFailed = false
@@ -225,6 +226,11 @@ func (a *App) syncLSPLogTarget(targetKey, providerID, pluginID, directChannel st
 	v.needsRefresh = false
 	v.queryGen++
 	v.queryPending = false
+	v.filterGen++
+	if v.filterTimer != nil {
+		v.filterTimer.Stop()
+		v.filterTimer = nil
+	}
 	v.clearDisplayedRows()
 
 	if a.logSink == nil {
@@ -324,8 +330,8 @@ func (a *App) ensureLSPLogSubscribed() {
 		stillValid := v.liveRev == rev
 		if stillValid {
 			v.unsubscribe = cancel
+			v.liveSubscribing = false
 		}
-		v.liveSubscribing = false
 		v.liveMu.Unlock()
 		if !stillValid {
 			cancel()
@@ -390,7 +396,6 @@ func (a *App) replaceLSPLogFilter(text string) {
 		v.filterTimer = nil
 	}
 	v.filter = text
-	v.appliedFilter = text
 	v.list = ui.ListState{}
 	v.seen = 0
 	if v.active && v.channel != "" {
@@ -427,6 +432,7 @@ func (a *App) refreshLSPLog() {
 	gen := v.queryGen
 	v.queryPending = true
 	v.needsRefresh = false
+	v.liveQueue = nil
 	v.loadFailed = false
 	targetKey := v.targetKey
 	q := logstore.Query{
@@ -436,7 +442,6 @@ func (a *App) refreshLSPLog() {
 		Levels:          lspLogLevelsAtLeast(v.effectiveMinLevel()),
 		AfterSequences:  maps.Clone(v.watermarks[targetKey]),
 	}
-	v.appliedFilter = v.filter
 
 	p := a.project
 	kernel := a.kernel
@@ -461,6 +466,7 @@ func (a *App) finishLSPLogQuery(gen uint64, targetKey string, q logstore.Query, 
 	v.queryPending = false
 	if err != nil {
 		v.filterErrors = nil
+		v.liveQueue = nil
 		v.loadFailed = true
 		a.backgroundFailed("lsp_log_query", err)
 		a.invalidator.Invalidate()
@@ -495,7 +501,11 @@ func (a *App) enqueueLSPLogLive(rev uint64, batch []logstore.Batch) {
 	if !v.active || rev != currentRev || len(batch) == 0 {
 		return
 	}
-	if v.channelPending || v.channel == "" {
+	if len(v.filterErrors) > 0 || v.loadFailed {
+		v.liveQueue = nil
+		return
+	}
+	if v.channelPending || v.channel == "" || v.queryPending {
 		v.needsRefresh = true
 		return
 	}
@@ -508,10 +518,6 @@ func (a *App) enqueueLSPLogLive(rev uint64, batch []logstore.Batch) {
 	if len(matched) == 0 {
 		return
 	}
-	if v.queryPending {
-		v.needsRefresh = true
-		return
-	}
 	v.liveQueue = append(v.liveQueue, matched...)
 	a.processLSPLogLive()
 }
@@ -521,7 +527,12 @@ func (a *App) processLSPLogLive() {
 	if !v.active || v.liveBusy || len(v.liveQueue) == 0 || v.channel == "" || a.logSink == nil {
 		return
 	}
-	if v.queryPending || v.channelPending || len(v.filterErrors) > 0 {
+	if len(v.filterErrors) > 0 || v.loadFailed {
+		v.liveQueue = nil
+		return
+	}
+	if v.queryPending || v.channelPending {
+		v.liveQueue = nil
 		v.needsRefresh = true
 		return
 	}
@@ -561,18 +572,21 @@ func (a *App) finishLSPLogLive(rev, gen uint64, targetKey string, result core.Lo
 	if !v.active {
 		return
 	}
+	if gen != v.queryGen {
+		a.processLSPLogLive()
+		return
+	}
 	if err != nil {
 		v.loadFailed = true
+		v.liveQueue = nil
 		a.backgroundFailed("lsp_log_live", err)
 		a.invalidator.Invalidate()
 		return
 	}
-	if gen == v.queryGen {
-		v.loadFailed = false
-		v.mergeSequences(targetKey, result.SessionSequences)
-		v.appendRecords(targetKey, result.Records)
-		a.invalidator.Invalidate()
-	}
+	v.loadFailed = false
+	v.mergeSequences(targetKey, result.SessionSequences)
+	v.appendRecords(targetKey, result.Records)
+	a.invalidator.Invalidate()
 	a.processLSPLogLive()
 }
 
@@ -581,6 +595,7 @@ func (a *App) clearLSPLogView() {
 	if !v.active || v.targetKey == "" {
 		return
 	}
+	wasPending := v.queryPending || v.activeQuery.Session == ""
 	if v.watermarks == nil {
 		v.watermarks = make(map[string]map[string]uint64)
 	}
@@ -608,6 +623,9 @@ func (a *App) clearLSPLogView() {
 	v.list = ui.ListState{}
 	v.seen = 0
 	v.clearDisplayedRows()
+	if wasPending && v.channel != "" {
+		a.refreshLSPLog()
+	}
 	a.invalidator.Invalidate()
 }
 
@@ -626,6 +644,7 @@ func (a *App) stopLSPLog() {
 	}
 	v.liveMu.Lock()
 	v.liveRev++
+	v.liveSubscribing = false
 	unsub := v.unsubscribe
 	v.unsubscribe = nil
 	v.liveMu.Unlock()
@@ -654,7 +673,6 @@ func (a *App) resetLSPLog() {
 	v.currentSessionPath = ""
 	v.activeQuery = logstore.Query{}
 	v.filter = ""
-	v.appliedFilter = ""
 	v.minLevel = ""
 	v.list = ui.ListState{}
 }

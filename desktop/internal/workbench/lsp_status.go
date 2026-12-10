@@ -646,7 +646,10 @@ func (a *App) lspLogLoadError(c ui.C) {
 	ui.Row(c.Key("lsp-load-error")).FillWidth().Shrink(0).PadX(lspLogPadX).PadY(4).Gap(8).Items(ui.Center).Children(func() {
 		ui.Text(c, a.text.Logs.LoadFailed).Mono().FontSize(12).Color(a.theme.Danger)
 		if ui.Button(c.Key("lspRetry"), a.text.Logs.Retry).XSmall().Outline().Clicked() {
-			c.After(func() { a.retryLSPLog() })
+			c.After(func() {
+				a.performed("lsp.log.retry", surfaceButton)
+				a.retryLSPLog()
+			})
 		}
 	})
 }

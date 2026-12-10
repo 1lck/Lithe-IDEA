@@ -707,9 +707,11 @@ type lspLogSubscribeCancellingSink struct {
 
 func (s *lspLogSubscribeCancellingSink) Subscribe(fn func([]logstore.Batch)) func() {
 	close(s.entered)
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
 	select {
 	case <-s.release:
-	case <-time.After(10 * time.Second):
+	case <-timer.C:
 	}
 	var once sync.Once
 	return func() {
@@ -731,8 +733,6 @@ func TestLSPLogCloseCancelsInFlightSubscription(t *testing.T) {
 		release:   make(chan struct{}),
 		cancelled: make(chan struct{}),
 	}
-	var releaseOnce sync.Once
-	t.Cleanup(func() { releaseOnce.Do(func() { close(sink.release) }) })
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
@@ -745,6 +745,8 @@ func TestLSPLogCloseCancelsInFlightSubscription(t *testing.T) {
 		Store:     store.At(dir),
 		Languages: []string{"en"},
 	})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(sink.release) }) })
 	f := openSemanticFixture(t, h, kernel)
 
 	h.app.openLSPLog(f.p)
@@ -797,4 +799,343 @@ func TestLSPLogChannelErrorSurfacesRetryWithoutPanic(t *testing.T) {
 	h.await("channel resolution failure banner", func() bool {
 		return h.app.editor.lsp.loadFailed && h.shows(h.app.text.Logs.Retry)
 	})
+}
+
+type lspLogResubscribeSink struct {
+	*logstore.Store
+	mu          sync.Mutex
+	calls       int
+	entered1    chan struct{}
+	release1    chan struct{}
+	cancelled1  chan struct{}
+	subscribed2 chan struct{}
+}
+
+func (s *lspLogResubscribeSink) Subscribe(fn func([]logstore.Batch)) func() {
+	s.mu.Lock()
+	s.calls++
+	call := s.calls
+	s.mu.Unlock()
+	if call == 1 {
+		close(s.entered1)
+		timer := time.NewTimer(10 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-s.release1:
+		case <-timer.C:
+		}
+		var once sync.Once
+		return func() {
+			once.Do(func() { close(s.cancelled1) })
+		}
+	}
+	cancel := s.Store.Subscribe(fn)
+	if call == 2 {
+		close(s.subscribed2)
+	}
+	return cancel
+}
+
+func TestLSPLogReopenWhilePreviousSubscribeInFlightReSubscribes(t *testing.T) {
+	client := core.NewClient()
+	backing, err := logstore.Open(logstore.Options{Kernel: client, Dir: t.TempDir(), Version: "0.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(backing.Close)
+	backing.ConfigureDiagnostics(true)
+
+	sink := &lspLogResubscribeSink{
+		Store:       backing,
+		entered1:    make(chan struct{}),
+		release1:    make(chan struct{}),
+		cancelled1:  make(chan struct{}),
+		subscribed2: make(chan struct{}),
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &semanticTestKernel{testKernel: &testKernel{Client: client}}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    kernel,
+		Logs:      sink,
+		Store:     store.At(dir),
+		Languages: []string{"en"},
+	})
+	var release1Once sync.Once
+	t.Cleanup(func() { release1Once.Do(func() { close(sink.release1) }) })
+	f := openSemanticFixture(t, h, kernel)
+	subject := resolveServerSegment(t, client, f.server.session.PluginID)
+
+	h.app.openLSPLog(f.p)
+	select {
+	case <-sink.entered1:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first Subscribe did not start")
+	}
+
+	h.app.closeLSPLog(f.p)
+	h.app.openLSPLog(f.p)
+	select {
+	case <-sink.subscribed2:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reopening LSP Logs did not start a replacement Subscribe while previous was in flight")
+	}
+
+	release1Once.Do(func() { close(sink.release1) })
+	select {
+	case <-sink.cancelled1:
+	case <-time.After(5 * time.Second):
+		t.Fatal("superseded Subscribe registration was not cancelled")
+	}
+
+	emitLSPLogMessage(h.app, subject.Segment, "info", "resubscribed live msg")
+	h.await("reopened LSP Logs receives live record", func() bool {
+		return h.shows("resubscribed live msg")
+	})
+}
+
+type lspLogBatchInterceptSink struct {
+	*logstore.Store
+	mu             sync.Mutex
+	holdWindowOnce bool
+	windowEntered  chan struct{}
+	windowRelease  chan struct{}
+	holdBatchOnce  bool
+	batchEntered   chan struct{}
+	batchRelease   chan struct{}
+	failBatchErr   error
+	liveNotifyCh   chan struct{}
+}
+
+func (s *lspLogBatchInterceptSink) Subscribe(fn func([]logstore.Batch)) func() {
+	return s.Store.Subscribe(func(batch []logstore.Batch) {
+		fn(batch)
+		s.mu.Lock()
+		ch := s.liveNotifyCh
+		s.liveNotifyCh = nil
+		s.mu.Unlock()
+		if ch != nil {
+			close(ch)
+		}
+	})
+}
+
+func (s *lspLogBatchInterceptSink) QueryWindow(ctx context.Context, query logstore.Query) (logstore.Collection, error) {
+	s.mu.Lock()
+	hold := s.holdWindowOnce
+	if hold {
+		s.holdWindowOnce = false
+	}
+	entered := s.windowEntered
+	release := s.windowRelease
+	s.mu.Unlock()
+	if hold {
+		close(entered)
+		timer := time.NewTimer(10 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-release:
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+	}
+	return s.Store.QueryWindow(ctx, query)
+}
+
+func (s *lspLogBatchInterceptSink) QueryWindowBatch(ctx context.Context, batches []logstore.Batch, query logstore.Query) (core.LogQueryResult, error) {
+	s.mu.Lock()
+	hold := s.holdBatchOnce
+	if hold {
+		s.holdBatchOnce = false
+	}
+	entered := s.batchEntered
+	release := s.batchRelease
+	failErr := s.failBatchErr
+	if hold {
+		s.failBatchErr = nil
+	}
+	s.mu.Unlock()
+	if hold {
+		close(entered)
+		timer := time.NewTimer(10 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-release:
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+		if failErr != nil {
+			return core.LogQueryResult{}, failErr
+		}
+	}
+	return s.Store.QueryWindowBatch(ctx, batches, query)
+}
+
+func TestLSPLogFilterErrorDiscardsLiveQueueAndStaleBatchError(t *testing.T) {
+	client := core.NewClient()
+	backing, err := logstore.Open(logstore.Options{Kernel: client, Dir: t.TempDir(), Version: "0.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(backing.Close)
+	backing.ConfigureDiagnostics(true)
+
+	sink := &lspLogBatchInterceptSink{
+		Store:        backing,
+		batchEntered: make(chan struct{}),
+		batchRelease: make(chan struct{}),
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &semanticTestKernel{testKernel: &testKernel{Client: client}}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    kernel,
+		Logs:      sink,
+		Store:     store.At(dir),
+		Languages: []string{"en"},
+	})
+	var releaseBatchOnce sync.Once
+	t.Cleanup(func() { releaseBatchOnce.Do(func() { close(sink.batchRelease) }) })
+	h.app.editor.lsp.debounce = 0
+	h.app.editor.lsp.debounceSet = true
+	f := openSemanticFixture(t, h, kernel)
+	subject := resolveServerSegment(t, client, f.server.session.PluginID)
+
+	h.app.openLSPLog(f.p)
+	h.await("subscribed to LSP log channel", func() bool {
+		h.app.editor.lsp.liveMu.Lock()
+		defer h.app.editor.lsp.liveMu.Unlock()
+		return h.app.editor.lsp.unsubscribe != nil && !h.app.editor.lsp.queryPending
+	})
+
+	// 1) Syntax filter errors must not queue unbounded live batches in liveQueue.
+	h.app.replaceLSPLogFilter("text ~= \"unterminated")
+	h.await("syntax error banner shown", func() bool {
+		return len(h.app.editor.lsp.filterErrors) > 0 && !h.app.editor.lsp.queryPending
+	})
+
+	liveCh := make(chan struct{})
+	sink.mu.Lock()
+	sink.liveNotifyCh = liveCh
+	sink.mu.Unlock()
+	emitLSPLogMessage(h.app, subject.Segment, "info", "emitted during syntax error")
+	select {
+	case <-liveCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("live notification was not delivered")
+	}
+	h.settle()
+	if len(h.app.editor.lsp.liveQueue) != 0 {
+		t.Fatalf("expected liveQueue to stay empty during filter error, got %d batch(es)", len(h.app.editor.lsp.liveQueue))
+	}
+
+	// Clearing the broken filter reloads from QueryWindow cleanly.
+	h.app.replaceLSPLogFilter("")
+	h.await("recovered record loaded after clearing broken filter", func() bool {
+		return h.shows("emitted during syntax error")
+	})
+
+	// 2) Stale QueryWindowBatch failure from an older queryGen must not mark current view failed.
+	sink.mu.Lock()
+	sink.holdBatchOnce = true
+	sink.failBatchErr = errors.New("stale batch timeout")
+	sink.mu.Unlock()
+	emitLSPLogMessage(h.app, subject.Segment, "warn", "triggers stale batch")
+	h.await("QueryWindowBatch entered", func() bool {
+		select {
+		case <-sink.batchEntered:
+			return true
+		default:
+			return false
+		}
+	})
+
+	h.app.setLSPLogMinLevel(core.LevelWarn)
+	releaseBatchOnce.Do(func() { close(sink.batchRelease) })
+	h.await("new generation query settles without stale error", func() bool {
+		return !h.app.editor.lsp.queryPending && !h.app.editor.lsp.liveBusy && h.shows("triggers stale batch")
+	})
+	if h.app.editor.lsp.loadFailed {
+		t.Fatal("stale QueryWindowBatch error marked the active query generation failed")
+	}
+
+	emitLSPLogMessage(h.app, subject.Segment, "error", "post-stale live works")
+	h.await("live tailing continues after ignored stale batch error", func() bool {
+		return h.shows("post-stale live works")
+	})
+}
+
+func TestLSPLogClearWhileQueryPendingPreservesMinLevelOnLiveBatch(t *testing.T) {
+	client := core.NewClient()
+	backing, err := logstore.Open(logstore.Options{Kernel: client, Dir: t.TempDir(), Version: "0.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(backing.Close)
+	backing.ConfigureDiagnostics(true)
+
+	sink := &lspLogBatchInterceptSink{
+		Store:         backing,
+		windowEntered: make(chan struct{}),
+		windowRelease: make(chan struct{}),
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &semanticTestKernel{testKernel: &testKernel{Client: client}}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    kernel,
+		Logs:      sink,
+		Store:     store.At(dir),
+		Languages: []string{"en"},
+	})
+	var releaseWindowOnce sync.Once
+	t.Cleanup(func() { releaseWindowOnce.Do(func() { close(sink.windowRelease) }) })
+	f := openSemanticFixture(t, h, kernel)
+	subject := resolveServerSegment(t, client, f.server.session.PluginID)
+
+	h.app.openLSPLog(f.p)
+	h.await("initial query settled", func() bool {
+		h.app.editor.lsp.liveMu.Lock()
+		defer h.app.editor.lsp.liveMu.Unlock()
+		return h.app.editor.lsp.unsubscribe != nil && !h.app.editor.lsp.queryPending && h.app.editor.lsp.activeQuery.Session != ""
+	})
+
+	// Hold the next QueryWindow (triggered by switching to ERROR min level).
+	sink.mu.Lock()
+	sink.holdWindowOnce = true
+	sink.mu.Unlock()
+	h.app.setLSPLogMinLevel(core.LevelError)
+	select {
+	case <-sink.windowEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ERROR QueryWindow did not enter")
+	}
+
+	// Clear View while the ERROR query is still pending, then release the stalled query.
+	h.app.clearLSPLogView()
+	releaseWindowOnce.Do(func() { close(sink.windowRelease) })
+	h.await("refreshed ERROR query settled after clear", func() bool {
+		return !h.app.editor.lsp.queryPending && len(h.app.editor.lsp.activeQuery.Levels) == 1 && h.app.editor.lsp.activeQuery.Levels[0] == core.LevelError
+	})
+
+	h.app.recordEngineFact(core.LevelDebug, "lsp.stderr.received", map[string]any{
+		"server":     subject.Segment,
+		"diagnostic": "post-clear debug hidden",
+	})
+	emitLSPLogMessage(h.app, subject.Segment, "error", "post-clear error shown")
+	h.await("ERROR live record shown after clear-while-pending", func() bool {
+		return h.shows("post-clear error shown")
+	})
+	if h.shows("post-clear debug hidden") {
+		t.Fatal("DEBUG live record leaked after Clear View while ERROR query was pending")
+	}
 }
