@@ -654,12 +654,11 @@ func (r *renderer) tree(c ui.C, n *Node) {
 					r.s.options.Failed(err)
 				}
 			} else if load && r.s.Err() == nil {
-				cursor, count := n.Cursor, len(n.Items)
-				c.After(func() {
-					state.cursor = cursor
-					state.count = count
-					r.s.Send(Event{Name: "loadMore", Node: n.ID, Cursor: cursor})
-				})
+				// Take runs on an effect-woken ordinary paint (outside any click/pointer pass),
+				// where c.After drops callbacks. Send loadMore directly once the tree is laid out.
+				state.cursor = n.Cursor
+				state.count = len(n.Items)
+				r.s.Send(Event{Name: "loadMore", Node: n.ID, Cursor: state.cursor})
 			}
 		}
 	}
