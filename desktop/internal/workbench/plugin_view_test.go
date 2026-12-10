@@ -294,16 +294,18 @@ func TestPluginViewToolWindowControlsPaginationCanvasRefreshAndLanguage(t *testi
 	kernel.handler = func(call recordedViewCall, events chan core.BackendEvent) {
 		mu.Lock()
 		defer mu.Unlock()
+		statusFor := func(params map[string]any) string {
+			if lang, _ := params["language"].(string); lang != "en" && lang != "" {
+				return "Ready (" + lang + ")"
+			}
+			return "Ready"
+		}
 		var answer map[string]any
 		switch call.params["event"] {
 		case "open":
-			status := "Ready"
-			if lang, _ := call.params["language"].(string); lang != "en" {
-				status = "Ready (" + lang + ")"
-			}
-			answer = map[string]any{"view": json.RawMessage(declarativeTestView(status, "page-2", false))}
+			answer = map[string]any{"view": json.RawMessage(declarativeTestView(statusFor(call.params), "page-2", false))}
 		case "loadMore":
-			answer = map[string]any{"view": json.RawMessage(declarativeTestView("Ready", "", expanded))}
+			answer = map[string]any{"view": json.RawMessage(declarativeTestView(statusFor(call.params), "", expanded))}
 		case "click":
 			switch call.params["node"] {
 			case "sync":

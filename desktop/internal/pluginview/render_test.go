@@ -1,10 +1,12 @@
 package pluginview
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -401,8 +403,15 @@ func TestDrawTreeExpandAndCorePagedLoadMore(t *testing.T) {
 		}
 		return nil, false, nil
 	}
+	var pageCalls atomic.Int32
 	client := core.NewClient()
-	s := b.session(func(o *Options) { o.Page = client.PluginWorkflow })
+	s := b.session(func(o *Options) {
+		o.Page = func(ctx context.Context, request, target any) error {
+			err := client.PluginWorkflow(ctx, request, target)
+			pageCalls.Add(1)
+			return err
+		}
+	})
 	show(s)
 	b.answered(s)
 	d := paintView(t, b, s)
@@ -417,6 +426,9 @@ func TestDrawTreeExpandAndCorePagedLoadMore(t *testing.T) {
 	if event := d.sent(); event["event"] != "loadMore" || event["node"] != "entries" || event["cursor"] != "page-3" {
 		t.Fatalf("second page event = %v, want loadMore page-3", event)
 	}
+	beforeExhausted := pageCalls.Load()
+	d.repaint()
+	d.await("exhausted treePage check", func() bool { return pageCalls.Load() > beforeExhausted })
 	d.repaint()
 	if !d.shows("item 13") {
 		t.Fatal("loaded page item 13 is not shown")
