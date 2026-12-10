@@ -160,4 +160,23 @@ Commit `cf5a3c693`. Side-by-side images reviewed at `runs/shell/sbs/09-history-v
 | `.history-group-head` | bounds and title type | (8, 122, 404, 25), muted 11/600 (`09-dark.json`) | (8, 122, 404, 25), muted 11/600 (`shell-09-history-view-dark-zh-Hans.json`) | matched |
 | `.history-item` | bounds, title, metadata | (8, 147, 404, 55.75), 12.5/500 title, muted 11 pt metadata (`09-dark.json`) | (8, 147, 404, 55.75), 12.5/500 title and muted 11 pt metadata (`shell-09-history-view-dark-zh-Hans.json`) | matched |
 | `.hist-sub-toggle`, `.hist-sub-tree` | count and child records | 18 pt count and expandable rows (`09-dark.json`) | count pill is 18 pt high; child records unavailable (`shell-09-history-view-dark-zh-Hans.json`) | A/C |
+| `.history-item-meta` | left-packed name, count, subagent pill and age; row hover | gap=6, count and age start with `· `; pill x=170 for the prototype's `Claude Code` row (`09-dark.json`, prototype.html L4278–4289, CSS L1382–1384) | synthetic `Sample Agent` is ellipsized, then count, pill and age pack left with 6pt gaps; age right-aligned by `Shrink(0)`; hovered row uses surfaceHover and agentRadiusMD (`shell-09-history-view-dark-zh-Hans.json`) | A |
 | `.history-subhead`, `.history-item` | native actions and groups | basic scope and filters (`09-dark.json`) | refresh, row actions and expandable directory headings (`agents_history_view.go`) | D |
+
+## P5 Record banner
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.record-banner` | y, height, fill, bottom rule | y=40, h=37, elevated fill, 1px border-subtle (`22-dark.json`) | y=41, h=37, elevated fill and divider (`shell-22-dormant-record-dark-zh-Hans.json`) | A |
+| banner back action | x, y, width, height, text | (12,47,62.3,22), `‹ 返回历史` (`22-dark.json`) | (12,48,60.82,22), same localized label (`shell-22-dormant-record-dark-zh-Hans.json`) | A |
+| status pill | x, y, width, height, text | (120.8,48,180.3,20), Chinese read-only preview (`22-dark.json`) | (119,49,181.5,20) in Chinese (`shell-22-dormant-record-dark-zh-Hans.json`) | A |
+| open-in-tab action | right edge and height | right=408, h=22 (`22-dark.json`) | right=408, h=22 (`shell-22-dormant-record-dark-zh-Hans.json`) | matched |
+| transcript | start y | y=77 immediately below banner (`22-dark.json`) | y=78 (`shell-22-dormant-record-dark-zh-Hans.json`) | matched within 1pt |
+
+The English status copy is longer than the Chinese prototype copy and truncates in this 420pt sidebar. The Chinese side-by-side image is `runs/shell/sbs/22-record-banner-dark-zh-P5.png`.
+
+### P5 record banner assertions and commit
+
+Commit: pending.
+
+Assertions use probe `22-dark.json` and CSS `.record-banner` at `prototype.html` L1386. The banner bounds, back action origin/height, status pill height, open action right edge, and transcript start are asserted from the capture dump. Existing record-view tests now locate the localized banner action; the search-hit test checks the record title and visible banner because the banner is now shared with a distinct localized label.

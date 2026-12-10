@@ -311,9 +311,18 @@ func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 	}
 	normal := spacing()
 	name := h.app.agentDisplayName(first.Agent)
-	hours, days := h.labelBounds("2 hours ago"), h.labelBounds("2 days ago")
-	if h.labelBounds(name).Width == 0 || hours.Width == 0 || days.Width == 0 {
-		t.Fatal("the ordinary history row must show the agent name and activity time")
+	nameBounds := h.labelBounds(name)
+	if nameBounds.Width == 0 {
+		// The name is ellipsized when the packed count and age no longer fit beside it.
+		nameBounds = h.labelBounds("Sam…")
+	}
+	age := func(updatedAt int64) gfx.Rect {
+		value := agentRelativeTime(i18n.English, time.Now(), time.UnixMilli(updatedAt))
+		return h.labelBounds(i18n.SharedFormat(i18n.English, "desktop.agents.history.metaAge", map[string]string{"age": value}))
+	}
+	hours, days := age(first.UpdatedAtMs), age(second.UpdatedAtMs)
+	if nameBounds.Width == 0 || hours.Width == 0 || days.Width == 0 {
+		t.Fatalf("the ordinary history row must show agent %q and activity times: name=%v hours=%v days=%v", name, nameBounds, hours, days)
 	}
 	if delta := hours.Right() - days.Right(); delta < -1 || delta > 1 {
 		t.Fatalf("activity times end at different positions: %.1f and %.1f", hours.Right(), days.Right())

@@ -445,9 +445,10 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 		title = session.SessionID
 	}
 	tokens := a.agentTokens()
-	row.Element.FillWidth().Height(55.75).PadSides(8, 9, 8, 9).Gap(3).Radius(agentRadiusMD).Children(func() {
+	row.Element.FillWidth().PadSides(8, 9, 8, 9).Gap(3).Radius(agentRadiusMD).
+		Hover(ui.Look{}.Background(tokens.surfaceHover)).Children(func() {
 		ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(row.C).FillWidth().Gap(2).Items(ui.Center).Children(func() {
+			ui.Row(row.C).FillWidth().Height(18.75).Gap(2).Items(ui.Center).Children(func() {
 				ui.Text(row.C, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(tokens.textPrimary).
 					Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 				more := ui.Button(row.C.Key("more"), i18n.Shared(lang, "desktop.agents.history.moreActions")).Icon(icons.Ellipsis).IconOnly().Ghost().
@@ -466,7 +467,7 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 				ui.Row(row.C.Part("meta")).FillWidth().Gap(6).Items(ui.Center).Height(18).Children(func() {
 					ui.Icon(row.C, a.agentIcon(session.Agent)).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
 					ui.Text(row.C, a.agentDisplayName(session.Agent)).FontSize(11).Weight(gfx.WeightRegular).
-						Color(tokens.textMuted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+						Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 					ui.Text(row.C, i18n.SharedFormat(lang, "desktop.agents.history.messageCount", map[string]string{"count": strconv.FormatUint(session.MessageCount, 10)})).
 						FontSize(11).Color(tokens.textMuted).Shrink(0)
 					if session.SubagentCount > 0 {
@@ -477,7 +478,8 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 					}
 					if session.UpdatedAtMs > 0 {
 						age := agentRelativeTime(lang, time.Now(), time.UnixMilli(session.UpdatedAtMs))
-						ui.Text(row.C, age).FontSize(11).Color(tokens.textMuted).Shrink(0)
+						ui.Text(row.C, i18n.SharedFormat(lang, "desktop.agents.history.metaAge", map[string]string{"age": age})).
+							FontSize(11).Color(tokens.textMuted).Shrink(0)
 					}
 				})
 			}

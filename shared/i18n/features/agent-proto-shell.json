@@ -36,6 +36,16 @@
       }
     },
     {
+      "id": "desktop.agents.history.metaAge",
+      "description": "Relative update age in a recorded Agent session metadata row.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "age": "string"
+      }
+    },
+    {
       "id": "desktop.agents.record.readOnlyPreview",
       "description": "Explains that a recorded Agent session is a read-only preview that continues when a message is sent.",
       "platforms": [
@@ -61,8 +71,9 @@
     "en-US": {
       "desktop.agents.header.openTab": "Open in Tab",
       "desktop.agents.header.dock": "Dock to Sidebar",
-      "desktop.agents.history.messageCount": "{count} messages",
+      "desktop.agents.history.messageCount": "· {count} messages",
       "desktop.agents.history.subagentCount": "{count} subagents",
+      "desktop.agents.history.metaAge": "· {age}",
       "desktop.agents.record.readOnlyPreview": "Read-only history preview · Sending a message continues the session",
       "desktop.agents.record.openTab": "Open in Tab",
       "desktop.agents.record.bannerBack": "‹ Back to History"
@@ -70,8 +81,9 @@
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
       "desktop.agents.header.dock": "停靠侧栏",
-      "desktop.agents.history.messageCount": "{count} 条消息",
+      "desktop.agents.history.messageCount": "· {count} 条消息",
       "desktop.agents.history.subagentCount": "{count} 个子代理",
+      "desktop.agents.history.metaAge": "· {age}",
       "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊",
       "desktop.agents.record.openTab": "标签页",
       "desktop.agents.record.bannerBack": "‹ 返回历史"

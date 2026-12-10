@@ -97,9 +97,17 @@ func TestAgentProtoParityShell(t *testing.T) {
 				}
 				pp.frame()
 				if scene.name == "09-history-view" || scene.name == "09-tab-history-view" || scene.name == "10-history-filter" || scene.name == "22-dormant-record" {
+					if scene.name == "09-history-view" {
+						pp.h.driver.Move(root.X+16, root.Y+155)
+						pp.frame()
+					}
 					agentShellCaptureAtRoot(pp, "shell-"+scene.name, scene.host, root)
 					if scene.name == "09-history-view" || scene.name == "09-tab-history-view" {
-						agentShellAssertHistory(pp.t, protoDumpOf(pp.h.driver.Snapshot(), root), scene.host)
+						dump := protoDumpOf(pp.h.driver.Snapshot(), root)
+						agentShellAssertHistory(pp.t, dump, scene.host)
+						if scene.name == "09-history-view" {
+							agentShellAssertHistoryHover(pp.t, dump, pp.h.app.agentTokens().surfaceHover)
+						}
 					}
 					if scene.name == "22-dormant-record" {
 						agentShellAssertRecordBanner(pp.t, protoDumpOf(pp.h.driver.Snapshot(), root))
@@ -147,6 +155,17 @@ func TestAgentProtoParityShell(t *testing.T) {
 			})
 		})
 	}
+}
+
+func agentShellAssertHistoryHover(t *testing.T, dump protoDump, hover gfx.Color) {
+	t.Helper()
+	for _, box := range dump.Boxes {
+		if box.Kind == "rect" && math.Abs(float64(box.Rect.X-8)) <= 1 && math.Abs(float64(box.Rect.Y-147)) <= 1 &&
+			math.Abs(float64(box.Rect.Width-404)) <= 1 && math.Abs(float64(box.Rect.Height-55.75)) <= 1 && box.Color == protoColor(hover) {
+			return
+		}
+	}
+	t.Errorf("history row hover fill for (8,147,404,55.75) missing %s", protoColor(hover))
 }
 
 func agentShellAssertRecordBanner(t *testing.T, dump protoDump) {
@@ -595,8 +614,12 @@ func agentShellAssertHistory(t *testing.T, dump protoDump, host protoHost) {
 		t.Errorf("history search rect = %+v, want %+v", search.Rect, wantSearch)
 	}
 	var title, subagent *protoText
+	var rowTexts []protoText
 	for i := range dump.Texts {
 		text := &dump.Texts[i]
+		if text.Rect.Y >= session.Rect.Y+20 && text.Rect.Y < session.Rect.Y+55 {
+			rowTexts = append(rowTexts, *text)
+		}
 		if host != protoHostTab && text.Size == 12.5 && text.Weight == "500" && text.Rect.Y >= session.Rect.Y && (title == nil || text.Rect.Y < title.Rect.Y) {
 			title = text
 		}
@@ -620,6 +643,44 @@ func agentShellAssertHistory(t *testing.T, dump protoDump, host protoHost) {
 	}
 	if subagent == nil || math.Abs(float64(subagent.Rect.Height-18)) > 1 {
 		t.Errorf("first history subagent toggle text = %v, want height 18", subagent)
+	}
+	// prototype.html L4278-L4289 and CSS L1384; 09-dark.json. With this Sample Agent fixture,
+	// the left-packed count follows its name by 6pt and the toggle follows the count by 6pt.
+	var name, count, age *protoText
+	for i := range rowTexts {
+		text := &rowTexts[i]
+		switch {
+		case strings.Contains(text.Text, "Sample Agent"):
+			name = text
+		case strings.Contains(text.Text, "条消息") || strings.Contains(text.Text, " messages"):
+			count = text
+		case strings.HasPrefix(text.Text, "· ") && text != count && text.Size == 11:
+			age = text
+		}
+	}
+	var pillBox *protoBox
+	if subagent != nil {
+		for i := range dump.Boxes {
+			box := &dump.Boxes[i]
+			if box.Kind == "rect" && box.Rect.X <= subagent.Rect.X && box.Rect.X+box.Rect.Width >= subagent.Rect.X+subagent.Rect.Width &&
+				math.Abs(float64(box.Rect.Height-18)) <= 1 {
+				pillBox = box
+				break
+			}
+		}
+	}
+	if name == nil || count == nil || age == nil || pillBox == nil {
+		t.Errorf("history metadata missing name/count/age/pill: %v %v %v %v", name, count, age, pillBox)
+	} else {
+		if math.Abs(float64(count.Rect.X-(name.Rect.X+name.Rect.Width+6))) > 1 {
+			t.Errorf("history count x=%.2f, want agent-name right + 6", count.Rect.X)
+		}
+		if math.Abs(float64(pillBox.Rect.X-(count.Rect.X+count.Rect.Width+6))) > 1 {
+			t.Errorf("history subagent pill x=%.2f, want count right + 6", pillBox.Rect.X)
+		}
+		if math.Abs(float64(age.Rect.X-(pillBox.Rect.X+pillBox.Rect.Width+6))) > 1 {
+			t.Errorf("history age x=%.2f, want pill right + 6", age.Rect.X)
+		}
 	}
 }
 
