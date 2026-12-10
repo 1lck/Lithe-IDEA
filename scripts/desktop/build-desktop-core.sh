@@ -493,7 +493,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # TEMPORARY: the head 953814d5 of Core PR #304 (Core main fc386e4a merged in), not yet on
 # Core main: editor.folding.defaultCollapsed and the four fold*ByDefault editor preferences.
 # Replace it with #304's commit on Core main before this desktop change merges.
-PINNED_CORE_REVISION="8e88c5a540dd1d3ccc6a56b512f1e5775d45e199"
+# TEMPORARY: Core PR #312 at 811fabd2 (on top of Core main 8e88c5a5):
+# lsp.startServer optional BCP 47 locale forwarded as LSP initialize.locale across roles.
+# Replace with #312's squashed commit on Core main before this desktop PR merges.
+PINNED_CORE_REVISION="811fabd23d07ab92be79f4ca17786a6e88f8954a"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
