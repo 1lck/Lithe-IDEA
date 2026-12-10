@@ -319,7 +319,7 @@ func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 		t.Fatalf("activity times end at different positions: %.1f and %.1f", hours.Right(), days.Right())
 	}
 	for _, label := range h.driver.Snapshot().Labels {
-		if strings.Contains(label.Value, first.Model) || strings.Contains(label.Value, "1284 messages") || strings.Contains(label.Value, "3 subagents") {
+		if strings.Contains(label.Value, first.Model) {
 			t.Fatalf("unexpected history detail %q", label.Value)
 		}
 	}

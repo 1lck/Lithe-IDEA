@@ -4,22 +4,59 @@
     {
       "id": "desktop.agents.header.openTab",
       "description": "Visible Agent header label for moving the conversation into an editor tab.",
-      "platforms": ["desktop"]
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.agents.header.dock",
       "description": "Visible Agent header label for docking the conversation in the Agent tool window.",
-      "platforms": ["desktop"]
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.messageCount",
+      "description": "Number of messages in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.history.subagentCount",
+      "description": "Number of child agents in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.record.readOnlyPreview",
+      "description": "Explains that a recorded Agent session is a read-only preview that continues when a message is sent.",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
     "en-US": {
       "desktop.agents.header.openTab": "Open in Tab",
-      "desktop.agents.header.dock": "Dock to Sidebar"
+      "desktop.agents.header.dock": "Dock to Sidebar",
+      "desktop.agents.history.messageCount": "{count} messages",
+      "desktop.agents.history.subagentCount": "{count} subagents",
+      "desktop.agents.record.readOnlyPreview": "Read-only history preview · Sending a message continues the session"
     },
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
-      "desktop.agents.header.dock": "停靠侧栏"
+      "desktop.agents.header.dock": "停靠侧栏",
+      "desktop.agents.history.messageCount": "{count} 条消息",
+      "desktop.agents.history.subagentCount": "{count} 个子代理",
+      "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊"
     }
   }
 }

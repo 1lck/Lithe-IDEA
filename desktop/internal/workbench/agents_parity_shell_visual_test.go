@@ -527,24 +527,65 @@ func agentShellCaptureAtRoot(pp *protoParity, scene string, host protoHost, root
 
 func agentShellAssertHistory(t *testing.T, dump protoDump, host protoHost) {
 	t.Helper()
-	var history *protoHit
+	var search, group, session *protoHit
 	for i := range dump.Hits {
-		if dump.Hits[i].Label == i18n.Shared(i18n.Chinese, "desktop.agents.history") || dump.Hits[i].Label == i18n.Shared(i18n.English, "desktop.agents.history") {
-			if history == nil || dump.Hits[i].Rect.Height > history.Rect.Height {
-				history = &dump.Hits[i]
+		hit := &dump.Hits[i]
+		switch {
+		case hit.Role == "textfield":
+			search = hit
+		case hit.Role == "option" && hit.Hint != "":
+			if group == nil || hit.Rect.Y < group.Rect.Y {
+				group = hit
+			}
+		case hit.Role == "option" && hit.Rect.Height > 40:
+			if session == nil || hit.Rect.Y < session.Rect.Y {
+				session = hit
 			}
 		}
 	}
-	if history == nil {
-		t.Fatal("missing history panel bounds")
+	if search == nil || group == nil || session == nil {
+		t.Fatalf("missing history content bounds: search=%v group=%v session=%v", search, group, session)
 	}
-	want := protoRect{X: 0, Y: 40, Width: 420, Height: 856}
+	wantSearch := protoRect{X: 12, Y: 82, Width: 396, Height: 30}
+	wantGroupY, wantGroupHeight := float32(122), float32(25)
+	wantSession := protoRect{X: 8, Y: 147, Width: 404, Height: 55.75}
 	if host == protoHostTab {
-		want = protoRect{X: 0, Y: 44, Width: 1314, Height: 816}
+		wantSearch = protoRect{X: 12, Y: 86, Width: 1290, Height: 30}
 	}
-	// prototype.html L1373, .history-panel; probe 09-dark.json (sidebar) and 09-tab-dark.json (tab).
-	if math.Abs(float64(history.Rect.X-want.X)) > 1 || math.Abs(float64(history.Rect.Y-want.Y)) > 1 ||
-		math.Abs(float64(history.Rect.Width-want.Width)) > 1 || math.Abs(float64(history.Rect.Height-want.Height)) > 1 {
-		t.Errorf("history panel rect = %+v, want %+v", history.Rect, want)
+	// prototype.html L1365, .history-search-box; 09-dark.json and 09-tab-content-dark.json.
+	if !agentShellRectNear(search.Rect, wantSearch, 1) {
+		t.Errorf("history search rect = %+v, want %+v", search.Rect, wantSearch)
 	}
+	var title, subagent *protoText
+	for i := range dump.Texts {
+		text := &dump.Texts[i]
+		if host != protoHostTab && text.Size == 12.5 && text.Weight == "500" && text.Rect.Y >= session.Rect.Y && (title == nil || text.Rect.Y < title.Rect.Y) {
+			title = text
+		}
+		if text.Size == 10.5 && (subagent == nil || text.Rect.Y < subagent.Rect.Y) {
+			subagent = text
+		}
+	}
+	if host == protoHostTab {
+		return
+	}
+	// prototype.html L1374, .history-group-head; 09-dark.json.
+	if math.Abs(float64(group.Rect.Y-wantGroupY)) > 1 || math.Abs(float64(group.Rect.Height-wantGroupHeight)) > 1 {
+		t.Errorf("history group head rect = %+v, want y=%v height=%v", group.Rect, wantGroupY, wantGroupHeight)
+	}
+	// prototype.html L1380, .history-item; 09-dark.json.
+	if !agentShellRectNear(session.Rect, wantSession, 1) {
+		t.Errorf("history session rect = %+v, want %+v", session.Rect, wantSession)
+	}
+	if title == nil || math.Abs(float64(title.Rect.X-17)) > 1 || math.Abs(float64(title.Rect.Y-155)) > 1 {
+		t.Errorf("history title = %v, want x=17 y=155", title)
+	}
+	if subagent == nil || math.Abs(float64(subagent.Rect.Height-18)) > 1 {
+		t.Errorf("first history subagent toggle text = %v, want height 18", subagent)
+	}
+}
+
+func agentShellRectNear(got, want protoRect, tolerance float64) bool {
+	return math.Abs(float64(got.X-want.X)) <= tolerance && math.Abs(float64(got.Y-want.Y)) <= tolerance &&
+		math.Abs(float64(got.Width-want.Width)) <= tolerance && math.Abs(float64(got.Height-want.Height)) <= tolerance
 }

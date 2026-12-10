@@ -269,7 +269,9 @@ func (a *App) agentsPanel(c ui.C, p *project) {
 	case len(v.catalog) == 0:
 		a.agentsEmpty(c)
 	case v.tab == agentsTabHistory:
-		a.agentsHistoryPanel(c, p, false)
+		ui.Column(c).Fill().Children(func() {
+			a.agentsHistoryPanel(c, p, false)
+		})
 	default:
 		a.agentsChat(c, p)
 	}

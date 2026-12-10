@@ -19,6 +19,8 @@ Difference table, prototype values from `runs/shell/probe/01-dark.json` and `run
 
 ## C and V items
 
+- P5 C: The history API supplies `SubagentCount`. The prototype’s expandable child-session tree needs child session titles, status and record identifiers from Core.
+
 - `.kbd-hint` is present in the probe from width 740 but the existing Primary+K shortcut is assigned to editor inline edit, so the Agent header has no owned binding to display. Class C pending a dedicated Agent switcher shortcut in the shared shortcut catalog.
 
 ## Questions
@@ -147,4 +149,15 @@ P3 follow-up commit `9290b9f1f`.
 | `.history-panel.active` | replaces body below header | sidebar x=0 y=40 w=420 h=856 (`09-dark.json`); tab x=0 y=44 w=1314 h=816 (`09-tab-dark.json`) | native panel hit bounds match within 1 pt in four looks (`shell-09-history-view-*`, `shell-09-tab-history-view-*`) | B |
 | header History action | toggles chat/history in tab host | `toggleHistoryView()` (`prototype.html` L4232) | tab header now toggles the shared `agentsTabHistory` state (`agents_tab_view.go`) | B |
 
-Commit: pending. Side-by-side images reviewed at `runs/shell/sbs/09-history-view-dark-zh-P5.png` and `runs/shell/sbs/09-tab-history-view-dark-zh-P5.png`.
+Commit `cf5a3c693`. Side-by-side images reviewed at `runs/shell/sbs/09-history-view-dark-zh-P5.png` and `runs/shell/sbs/09-tab-history-view-dark-zh-P5.png`.
+
+### P5 History panel content
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.history-subhead` | height, inset, title type | 42 pt, 10/12/6 pt, 12.5/600 (`09-dark.json`) | 42 pt, 10/12/6 pt, 12.5/600 (`agents_history_view.go:92`) | matched |
+| `.history-search-box` | bounds, fill and border | (12, 82, 396, 30), elevated, border (`09-dark.json`) | (12, 82, 396, 30), elevated, border (`shell-09-history-view-dark-zh-Hans.json`) | matched |
+| `.history-group-head` | bounds and title type | (8, 122, 404, 25), muted 11/600 (`09-dark.json`) | (8, 122, 404, 25), muted 11/600 (`shell-09-history-view-dark-zh-Hans.json`) | matched |
+| `.history-item` | bounds, title, metadata | (8, 147, 404, 55.75), 12.5/500 title, muted 11 pt metadata (`09-dark.json`) | (8, 147, 404, 55.75), 12.5/500 title and muted 11 pt metadata (`shell-09-history-view-dark-zh-Hans.json`) | matched |
+| `.hist-sub-toggle`, `.hist-sub-tree` | count and child records | 18 pt count and expandable rows (`09-dark.json`) | count pill is 18 pt high; child records unavailable (`shell-09-history-view-dark-zh-Hans.json`) | A/C |
+| `.history-subhead`, `.history-item` | native actions and groups | basic scope and filters (`09-dark.json`) | refresh, row actions and expandable directory headings (`agents_history_view.go`) | D |
