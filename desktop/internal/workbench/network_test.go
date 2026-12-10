@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/netproxy"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -65,6 +68,78 @@ type failingSecretReader struct {
 
 func (r failingSecretReader) Get(context.Context, string, string) (string, bool, error) {
 	return "", false, r.err
+}
+
+type networkRecordingLog struct {
+	logwindow.Source
+	mu     sync.Mutex
+	events []core.LogEvent
+}
+
+func (l *networkRecordingLog) Emit(level core.LogLevel, event, op string, fields map[string]any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = append(l.events, core.LogEvent{
+		Level:  level,
+		Event:  event,
+		Op:     op,
+		Fields: maps.Clone(fields),
+	})
+}
+
+func (l *networkRecordingLog) snapshot() []core.LogEvent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]core.LogEvent, len(l.events))
+	for i, ev := range l.events {
+		ev.Fields = maps.Clone(ev.Fields)
+		out[i] = ev
+	}
+	return out
+}
+
+func (l *networkRecordingLog) assertNoSecret(t *testing.T, secret string) {
+	t.Helper()
+	for _, ev := range l.snapshot() {
+		if strings.Contains(ev.Op, secret) || strings.Contains(ev.Event, secret) || strings.Contains(ev.Msg, secret) {
+			t.Fatalf("secret %q leaked into log event metadata: %+v", secret, ev)
+		}
+		for k, v := range ev.Fields {
+			if strings.Contains(k, secret) || strings.Contains(fmt.Sprint(v), secret) {
+				t.Fatalf("secret %q leaked into log event field %q: %+v", secret, k, ev)
+			}
+		}
+	}
+}
+
+type originRecordingNetworkKernel struct {
+	*testKernel
+	mu      sync.Mutex
+	origins []core.Origin
+	err     error
+}
+
+func (k *originRecordingNetworkKernel) ProxyPolicy(ctx context.Context, req core.NetworkProxyRequest) (core.NetworkProxyPolicy, error) {
+	k.mu.Lock()
+	k.origins = append(k.origins, core.OriginOf(ctx))
+	err := k.err
+	k.mu.Unlock()
+	if err != nil {
+		return core.NetworkProxyPolicy{}, err
+	}
+	return k.Client.ProxyPolicy(ctx, req)
+}
+
+func (k *originRecordingNetworkKernel) setErr(err error) {
+	k.mu.Lock()
+	k.err = err
+	k.mu.Unlock()
+}
+
+func (k *originRecordingNetworkKernel) recordedOrigins() []core.Origin {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return append([]core.Origin(nil), k.origins...)
 }
 
 func awaitNetwork(t *testing.T, h *harness) {
@@ -329,7 +404,7 @@ func TestSetNetworkCredentialSaveFailureNotifiesLogsAndStillApplies(t *testing.T
 	backend := &memoryCredentialBackend{setErr: errors.New("keychain locked")}
 	h := newNetworkHarness(t, dir, &testKernel{Client: core.NewClient()}, backend)
 	awaitNetwork(t, h)
-	logger := &treeRecordingLog{}
+	logger := &networkRecordingLog{}
 	h.app.logSink = logger
 
 	password := "s3cr3t"
@@ -340,24 +415,25 @@ func TestSetNetworkCredentialSaveFailureNotifiesLogsAndStillApplies(t *testing.T
 
 	var foundError bool
 	for _, entry := range h.app.notifications.list {
+		if strings.Contains(entry.text, password) || strings.Contains(entry.detail, password) {
+			t.Fatalf("secret leaked into notification: %+v", entry)
+		}
 		if entry.kind == ui.ToastError && strings.Contains(entry.text, "keychain locked") {
 			foundError = true
-			break
 		}
 	}
 	if !foundError {
 		t.Fatalf("expected error notification mentioning keychain locked, got %+v", h.app.notifications.list)
 	}
-	logger.mu.Lock()
+	logger.assertNoSecret(t, password)
 	var foundLog bool
-	for _, event := range logger.events {
+	logged := logger.snapshot()
+	for _, event := range logged {
 		if event.Event == operationFailedEvent && event.Fields["operation"] == "network_credentials_save" {
 			foundLog = true
 			break
 		}
 	}
-	logged := append([]core.LogEvent(nil), logger.events...)
-	logger.mu.Unlock()
 	if !foundLog {
 		t.Fatalf("expected %s for network_credentials_save, got %+v", operationFailedEvent, logged)
 	}
@@ -490,6 +566,9 @@ type blockingNetworkCredentialBackend struct {
 	blockSecret string
 	started     chan struct{}
 	release     chan struct{}
+	blockGet    bool
+	getStarted  chan struct{}
+	getRelease  chan struct{}
 }
 
 func (b *blockingNetworkCredentialBackend) arm(secret string) (started <-chan struct{}, release func()) {
@@ -502,6 +581,34 @@ func (b *blockingNetworkCredentialBackend) arm(secret string) (started <-chan st
 	b.mu.Unlock()
 	var once sync.Once
 	return startedCh, func() { once.Do(func() { close(releaseCh) }) }
+}
+
+func (b *blockingNetworkCredentialBackend) armGet() (started <-chan struct{}, release func()) {
+	b.mu.Lock()
+	startedCh := make(chan struct{})
+	releaseCh := make(chan struct{})
+	b.blockGet = true
+	b.getStarted = startedCh
+	b.getRelease = releaseCh
+	b.mu.Unlock()
+	var once sync.Once
+	return startedCh, func() { once.Do(func() { close(releaseCh) }) }
+}
+
+func (b *blockingNetworkCredentialBackend) Get(service, account string) (string, error) {
+	b.mu.Lock()
+	match := b.blockGet
+	started := b.getStarted
+	release := b.getRelease
+	if match {
+		b.blockGet = false
+	}
+	b.mu.Unlock()
+	if match {
+		close(started)
+		<-release
+	}
+	return b.memoryCredentialBackend.Get(service, account)
 }
 
 func (b *blockingNetworkCredentialBackend) Set(service, account, secret string) error {
@@ -603,5 +710,261 @@ func TestSetNetworkSerializesOverlappingPasswordWritesByGeneration(t *testing.T)
 	bypassReq, _ := http.NewRequest(http.MethodGet, "https://bypass.invalid/", nil)
 	if gotBypass, err := netproxy.Proxy(bypassReq); err != nil || gotBypass != nil {
 		t.Fatalf("excluded host proxy after password+keep update = (%v, %v), want (nil, nil)", gotBypass, err)
+	}
+}
+
+func TestApplyNetworkLogsCredentialReadFailureAndDegrades(t *testing.T) {
+	resetNetproxyOnCleanup(t)
+	dir := t.TempDir()
+	const storedSecret = "never-log-this-secret"
+	mem := &memoryCredentialBackend{
+		items: map[string]string{
+			credentials.Service(networkCredentialNamespace) + "|" + networkCredentialKey: storedSecret,
+		},
+		getErr: errors.New("keychain locked"),
+	}
+	backend := &blockingNetworkCredentialBackend{memoryCredentialBackend: mem}
+	stored := settingswindow.NetworkSettings{
+		Mode:        "custom",
+		ProxyType:   "http",
+		Host:        "proxy.example",
+		Port:        8080,
+		Username:    "ada",
+		HasPassword: true,
+		PasswordIdentity: &core.NetworkProxyIdentity{
+			ProxyType: "http",
+			Host:      "proxy.example",
+			Port:      8080,
+			Username:  "ada",
+		},
+	}
+	if _, err := store.At(dir).SaveWithBackup(settingsFile, settings{Theme: "dark", Network: stored}); err != nil {
+		t.Fatal(err)
+	}
+	logger := &networkRecordingLog{}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:             &testKernel{Client: core.NewClient()},
+		Store:              store.At(dir),
+		Languages:          []string{"en-US"},
+		Logs:               logger,
+		networkCredentials: credentials.New(backend, nil),
+	})
+	awaitNetwork(t, h)
+
+	events := logger.snapshot()
+	var foundLoadErr bool
+	for _, ev := range events {
+		if ev.Level == backgroundFailedLevel && ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "network_credentials_load" {
+			foundLoadErr = true
+			if ev.Op != "" {
+				t.Fatalf("startup network_credentials_load op = %q, want empty", ev.Op)
+			}
+			if !strings.Contains(fmt.Sprint(ev.Fields["error"]), "keychain locked") {
+				t.Fatalf("startup network_credentials_load error = %v, want keychain locked", ev.Fields["error"])
+			}
+		}
+	}
+	if !foundLoadErr {
+		t.Fatalf("expected %s for network_credentials_load on startup, got %+v", backgroundFailedEvent, events)
+	}
+	logger.assertNoSecret(t, storedSecret)
+
+	req, _ := http.NewRequest(http.MethodGet, "https://example.invalid/", nil)
+	got, err := netproxy.Proxy(req)
+	if err != nil || got == nil || got.String() != "http://ada@proxy.example:8080" {
+		t.Fatalf("degraded startup proxy = (%v, %v), want http://ada@proxy.example:8080", got, err)
+	}
+
+	// A superseded password-keeping read error must not log network_credentials_load.
+	beforeCount := len(logger.snapshot())
+	startedGet, releaseGet := backend.armGet()
+	t.Cleanup(releaseGet)
+	h.app.setNetwork(stored, nil)
+	awaitChannel(t, startedGet, "superseded secret read to block")
+
+	h.app.setNetwork(settingswindow.NetworkSettings{Mode: "direct"}, nil)
+	releaseGet()
+	awaitNetwork(t, h)
+
+	for _, ev := range logger.snapshot()[beforeCount:] {
+		if ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "network_credentials_load" {
+			t.Fatalf("superseded secret read should not log network_credentials_load, got %+v", ev)
+		}
+	}
+}
+
+func TestSetNetworkRecordsActionAndThreadsOpAcrossCredentialsAndPolicy(t *testing.T) {
+	resetNetproxyOnCleanup(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mem := &memoryCredentialBackend{}
+	kernel := &originRecordingNetworkKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	logger := &networkRecordingLog{}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:             kernel,
+		Store:              store.At(dir),
+		Languages:          []string{"en-US"},
+		Logs:               logger,
+		networkCredentials: credentials.New(mem, nil),
+	})
+	awaitNetwork(t, h)
+
+	opts := h.app.settingsWindowOptions()
+	if opts.SetNetwork == nil {
+		t.Fatal("settingsWindowOptions.SetNetwork is nil")
+	}
+
+	applyFromSettings := func(next settingswindow.NetworkSettings, password *string) {
+		t.Helper()
+		genBefore := h.app.network.applyGen.Load()
+		opts.SetNetwork(next, password)
+		h.await("SetNetwork callback to apply", func() bool {
+			return h.app.network.applyGen.Load() > genBefore
+		})
+		awaitNetwork(t, h)
+	}
+
+	// Case A: saving a password records settings.network.save and propagates its op to Core ProxyPolicy.
+	custom := settingswindow.NetworkSettings{
+		Mode:      "custom",
+		ProxyType: "http",
+		Host:      "proxy.example",
+		Port:      8080,
+		Username:  "ada",
+	}
+	pwA := "secret-alpha"
+	eventsBefore := len(logger.snapshot())
+	originsBefore := len(kernel.recordedOrigins())
+	applyFromSettings(custom, &pwA)
+
+	if h.app.op != (operation{}) {
+		t.Fatalf("h.app.op leaked after SetNetwork: %+v", h.app.op)
+	}
+	var op1 string
+	for _, ev := range logger.snapshot()[eventsBefore:] {
+		if ev.Level == core.LevelInfo && ev.Event == "app.action.performed" &&
+			ev.Fields["action"] == "settings.network.save" && ev.Fields["surface"] == string(surfaceButton) {
+			op1 = ev.Op
+			break
+		}
+	}
+	if op1 == "" {
+		t.Fatalf("Case A: missing app.action.performed(settings.network.save) with non-empty op, got %+v", logger.snapshot()[eventsBefore:])
+	}
+	originsA := kernel.recordedOrigins()[originsBefore:]
+	if len(originsA) == 0 || originsA[len(originsA)-1] != (core.Origin{Operation: op1, Trigger: "settings.network.save"}) {
+		t.Fatalf("Case A: ProxyPolicy origins = %+v, want op=%q trigger=%q", originsA, op1, "settings.network.save")
+	}
+	logger.assertNoSecret(t, pwA)
+
+	// Case B: credential save failure shares op with action, notification entry, and ProxyPolicy.
+	mem.mu.Lock()
+	mem.setErr = errors.New("keychain write denied")
+	mem.mu.Unlock()
+	pwB := "top-secret-pw"
+	eventsBefore = len(logger.snapshot())
+	originsBefore = len(kernel.recordedOrigins())
+	applyFromSettings(custom, &pwB)
+
+	eventsB := logger.snapshot()[eventsBefore:]
+	var op2, saveErrOp string
+	for _, ev := range eventsB {
+		switch {
+		case ev.Event == "app.action.performed" && ev.Fields["action"] == "settings.network.save":
+			op2 = ev.Op
+		case ev.Level == operationFailedLevel && ev.Event == operationFailedEvent && ev.Fields["operation"] == "network_credentials_save":
+			saveErrOp = ev.Op
+		}
+	}
+	if op2 == "" || op2 == op1 {
+		t.Fatalf("Case B: invalid action op2=%q (op1=%q), events=%+v", op2, op1, eventsB)
+	}
+	if saveErrOp != op2 {
+		t.Fatalf("Case B: network_credentials_save op = %q, want %q; events=%+v", saveErrOp, op2, eventsB)
+	}
+	if len(h.app.notifications.list) == 0 || h.app.notifications.list[0].op != op2 {
+		t.Fatalf("Case B: top error notification op = %+v, want %q", h.app.notifications.list, op2)
+	}
+	for _, entry := range h.app.notifications.list {
+		if strings.Contains(entry.text, pwB) || strings.Contains(entry.detail, pwB) {
+			t.Fatalf("Case B: secret leaked into notification: %+v", entry)
+		}
+	}
+	originsB := kernel.recordedOrigins()[originsBefore:]
+	if len(originsB) == 0 || originsB[len(originsB)-1] != (core.Origin{Operation: op2, Trigger: "settings.network.save"}) {
+		t.Fatalf("Case B: ProxyPolicy origins = %+v, want op=%q", originsB, op2)
+	}
+	logger.assertNoSecret(t, pwB)
+
+	// Case C: password-keeping read failure + ProxyPolicy failure share op and preserve event order.
+	mem.mu.Lock()
+	mem.setErr = nil
+	mem.getErr = errors.New("keychain read denied")
+	mem.mu.Unlock()
+	kernel.setErr(errors.New("policy eval failed"))
+	eventsBefore = len(logger.snapshot())
+	originsBefore = len(kernel.recordedOrigins())
+	kept := custom
+	kept.HasPassword = true
+	kept.PasswordIdentity = networkIdentity(custom)
+	applyFromSettings(kept, nil)
+
+	eventsC := logger.snapshot()[eventsBefore:]
+	var op3 string
+	loadIdx, policyIdx := -1, -1
+	for i, ev := range eventsC {
+		switch {
+		case ev.Event == "app.action.performed" && ev.Fields["action"] == "settings.network.save":
+			op3 = ev.Op
+		case ev.Level == backgroundFailedLevel && ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "network_credentials_load":
+			if ev.Op == op3 && op3 != "" {
+				loadIdx = i
+			}
+		case ev.Level == backgroundFailedLevel && ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "network_proxy_policy":
+			if ev.Op == op3 && op3 != "" {
+				policyIdx = i
+			}
+		}
+	}
+	if op3 == "" || loadIdx < 0 || policyIdx < 0 || loadIdx >= policyIdx {
+		t.Fatalf("Case C: op3=%q loadIdx=%d policyIdx=%d events=%+v", op3, loadIdx, policyIdx, eventsC)
+	}
+	originsC := kernel.recordedOrigins()[originsBefore:]
+	if len(originsC) == 0 || originsC[len(originsC)-1] != (core.Origin{Operation: op3, Trigger: "settings.network.save"}) {
+		t.Fatalf("Case C: ProxyPolicy origins = %+v, want op=%q", originsC, op3)
+	}
+
+	// Case D: deleting an absent credential succeeds cleanly without dead ErrNotFound handling.
+	mem.mu.Lock()
+	mem.getErr = nil
+	delete(mem.items, credentials.Service(networkCredentialNamespace)+"|"+networkCredentialKey)
+	mem.mu.Unlock()
+	kernel.setErr(nil)
+	eventsBefore = len(logger.snapshot())
+	noticesBefore := len(h.app.notifications.list)
+	empty := ""
+	applyFromSettings(settingswindow.NetworkSettings{Mode: "direct"}, &empty)
+
+	eventsD := logger.snapshot()[eventsBefore:]
+	var op4 string
+	for _, ev := range eventsD {
+		if ev.Event == "app.action.performed" && ev.Fields["action"] == "settings.network.save" {
+			op4 = ev.Op
+		}
+		if ev.Event == operationFailedEvent && ev.Fields["operation"] == "network_credentials_save" {
+			t.Fatalf("Case D: unexpected network_credentials_save failure on absent secret: %+v", ev)
+		}
+	}
+	if op4 == "" {
+		t.Fatalf("Case D: missing app.action.performed(settings.network.save), got %+v", eventsD)
+	}
+	if len(h.app.notifications.list) != noticesBefore {
+		t.Fatalf("Case D: unexpected notification added on absent secret delete: %+v", h.app.notifications.list)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://example.invalid/", nil)
+	if got, err := netproxy.Proxy(req); err != nil || got != nil {
+		t.Fatalf("Case D: direct mode proxy = (%v, %v), want (nil, nil)", got, err)
 	}
 }

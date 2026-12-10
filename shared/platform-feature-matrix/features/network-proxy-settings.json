@@ -5,12 +5,13 @@
   "capability": "配置应用请求的代理、认证和排除列表，并测试连接",
   "owner": "Settings",
   "verification": "打开网络设置，切换跟随环境、不走代理和自定义代理；填写地址、认证和排除项后测试连接，检查失败原因与无效排除项；保存后核对新的应用请求采用设置。",
-  "notes": "“跟随系统”实际读取代理环境变量，不读取桌面系统代理配置；HTTP 认证仅提供基本认证。Linux 密码存储依赖可用的密钥服务。",
+  "notes": "“跟随系统”实际读取代理环境变量，不读取桌面系统代理配置；HTTP 认证仅提供基本认证。Linux 密码存储依赖可用的密钥服务。保存代理设置通过 settings.network.save 操作串联凭据保存、凭据读取降级（network_credentials_load）与代理策略请求日志。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/network.go",
+      "desktop/internal/workbench/settings.go",
       "desktop/internal/netproxy/netproxy.go",
       "desktop/internal/core/network.go",
       "desktop/internal/settingswindow/network_view.go",
@@ -19,6 +20,7 @@
       "desktop/internal/settingswindow/network_view_test.go",
       "desktop/internal/workbench/network_check_test.go",
       "desktop/internal/workbench/network_test.go",
+      "desktop/internal/workbench/logevents_test.go",
       "desktop/internal/credentials/backend_darwin.go"
     ]
   },
@@ -27,6 +29,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/network.go",
+      "desktop/internal/workbench/settings.go",
       "desktop/internal/netproxy/netproxy.go",
       "desktop/internal/core/network.go",
       "desktop/internal/settingswindow/network_view.go",
@@ -35,6 +38,7 @@
       "desktop/internal/settingswindow/network_view_test.go",
       "desktop/internal/workbench/network_check_test.go",
       "desktop/internal/workbench/network_test.go",
+      "desktop/internal/workbench/logevents_test.go",
       "desktop/internal/credentials/backend_other.go"
     ]
   },
@@ -43,6 +47,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/network.go",
+      "desktop/internal/workbench/settings.go",
       "desktop/internal/netproxy/netproxy.go",
       "desktop/internal/core/network.go",
       "desktop/internal/settingswindow/network_view.go",
@@ -51,6 +56,7 @@
       "desktop/internal/settingswindow/network_view_test.go",
       "desktop/internal/workbench/network_check_test.go",
       "desktop/internal/workbench/network_test.go",
+      "desktop/internal/workbench/logevents_test.go",
       "desktop/internal/credentials/backend_other.go"
     ]
   },

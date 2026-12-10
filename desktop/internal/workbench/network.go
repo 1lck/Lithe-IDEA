@@ -97,16 +97,18 @@ func (a *App) runNetworkPolicy(gen, secretGen uint64, stored settingswindow.Netw
 		copySecret := *password
 		writeSecret = &copySecret
 	}
+	op := a.op
+	parent := a.operationContext(context.Background())
 	prev := a.network.secretTail
 	done := make(chan struct{})
 	a.network.secretTail = done
 	a.network.tasks.Add(1)
 	go func() {
 		defer a.network.tasks.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
 
-		secretValue, superseded := a.syncNetworkSecret(ctx, prev, done, secrets, gen, secretGen, stored, writeSecret)
+		secretValue, superseded := a.syncNetworkSecret(ctx, op, prev, done, secrets, gen, secretGen, stored, writeSecret)
 		if superseded || !hasKernel {
 			return
 		}
@@ -118,9 +120,12 @@ func (a *App) runNetworkPolicy(gen, secretGen uint64, stored settingswindow.Netw
 			}
 			a.post(func(a *App) {
 				// log-exempt: 用户取消：新的代理设置已取代本次策略请求。
-				if a.network.applyGen.Load() == gen {
-					a.backgroundFailed("network_proxy_policy", err)
+				if a.network.applyGen.Load() != gen {
+					return
 				}
+				a.within(op, func(a *App) {
+					a.backgroundFailed("network_proxy_policy", err)
+				})
 			})
 			return
 		}
@@ -134,7 +139,7 @@ func (a *App) runNetworkPolicy(gen, secretGen uint64, stored settingswindow.Netw
 
 // syncNetworkSecret runs the secret store step after the previous secret step completes,
 // ensuring password-keeping updates see preceding password writes while superseding stale writes.
-func (a *App) syncNetworkSecret(ctx context.Context, prev <-chan struct{}, done chan struct{}, secrets *credentials.Store, gen, secretGen uint64, stored settingswindow.NetworkSettings, writeSecret *string) (string, bool) {
+func (a *App) syncNetworkSecret(ctx context.Context, op operation, prev <-chan struct{}, done chan struct{}, secrets *credentials.Store, gen, secretGen uint64, stored settingswindow.NetworkSettings, writeSecret *string) (string, bool) {
 	defer close(done)
 	if prev != nil {
 		<-prev
@@ -146,10 +151,27 @@ func (a *App) syncNetworkSecret(ctx context.Context, prev <-chan struct{}, done 
 		if !stored.HasPassword {
 			return "", false
 		}
-		if secret, found, err := secrets.Get(ctx, networkCredentialNamespace, networkCredentialKey); err == nil && found {
-			return secret, a.network.applyGen.Load() != gen
+		secret, found, err := secrets.Get(ctx, networkCredentialNamespace, networkCredentialKey)
+		if a.network.applyGen.Load() != gen {
+			// log-exempt: 用户取消：新的代理设置已取代本次凭据读取。
+			return "", true
 		}
-		return "", a.network.applyGen.Load() != gen
+		if err != nil {
+			a.post(func(a *App) {
+				// log-exempt: 用户取消：新的代理设置已取代本次凭据读取。
+				if a.network.applyGen.Load() != gen {
+					return
+				}
+				a.within(op, func(a *App) {
+					a.backgroundFailed("network_credentials_load", err)
+				})
+			})
+			return "", false
+		}
+		if found {
+			return secret, false
+		}
+		return "", false
 	}
 	if a.network.secretGen.Load() != secretGen {
 		// log-exempt: 用户取消：新的代理凭据设置已取代本次凭据保存。
@@ -158,9 +180,6 @@ func (a *App) syncNetworkSecret(ctx context.Context, prev <-chan struct{}, done 
 	var err error
 	if *writeSecret == "" {
 		err = secrets.Delete(ctx, networkCredentialNamespace, networkCredentialKey)
-		if err == credentials.ErrNotFound {
-			err = nil
-		}
 	} else {
 		err = secrets.Set(ctx, networkCredentialNamespace, networkCredentialKey, *writeSecret)
 	}
@@ -174,8 +193,10 @@ func (a *App) syncNetworkSecret(ctx context.Context, prev <-chan struct{}, done 
 			if a.network.secretGen.Load() != secretGen {
 				return
 			}
-			a.operationFailed("network_credentials_save", err)
-			a.notifyError(a.text.Errors.SaveFailed(err.Error()))
+			a.within(op, func(a *App) {
+				a.operationFailed("network_credentials_save", err)
+				a.notifyError(a.text.Errors.SaveFailed(err.Error()))
+			})
 		})
 		return "", a.network.applyGen.Load() != gen
 	}

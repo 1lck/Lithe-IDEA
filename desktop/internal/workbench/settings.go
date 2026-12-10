@@ -347,7 +347,10 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		ShowUpdate:        func() { a.post(func(a *App) { a.showUpdateDialog(surfaceButton) }) },
 		OpenURL:           func(address string) { a.post(func(a *App) { a.openSettingsLink(address) }) },
 		SetNetwork: func(next settingswindow.NetworkSettings, password *string) {
-			a.post(func(a *App) { a.setNetwork(next, password) })
+			a.post(func(a *App) {
+				a.performed("settings.network.save", surfaceButton)
+				a.setNetwork(next, password)
+			})
 		},
 		CheckNetwork: a.networkChecker(),
 		SetLocalHistory: func(next settingswindow.LocalHistorySettings) {
