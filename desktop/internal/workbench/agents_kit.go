@@ -186,3 +186,18 @@ func (a *App) agentCountPill(c ui.C, text string, border, ink gfx.Color) {
 		ui.Text(c, text).FontSize(agentCountPillFontSize).Weight(gfx.WeightSemibold).Mono().Color(ink)
 	})
 }
+
+// agentPopover opens a popover with the prototype's shared .popover surface: the popover fill, a
+// 1 pt line in the strong border color and the large radius. The caller's spec sets where the
+// panel opens, its width and its padding; its Radius is replaced. Viva paints every popover with
+// its medium shadow level (ui/popover_paint.go framePopover), so the prototype's --shadow-popover
+// is not drawn: a Viva limit, not a Lithe value.
+func (a *App) agentPopover(c ui.C, anchor ui.Box, open *bool, spec ui.PopoverSpec, body func()) bool {
+	t := a.agentTokens()
+	palette := c.Theme()
+	fill, border := palette.Popover, palette.Border
+	palette.Popover, palette.Border = t.popover, t.borderStrong
+	defer func() { palette.Popover, palette.Border = fill, border }()
+	spec.Radius = agentRadiusLG
+	return ui.Popover(c, anchor, open, spec, body)
+}
