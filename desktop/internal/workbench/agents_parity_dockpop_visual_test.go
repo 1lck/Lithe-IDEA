@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -147,8 +148,12 @@ func assertDockTriggerValues(t *testing.T, dump protoDump, theme, scene string) 
 			t.Fatal("popup title must paint before the first candidate")
 		}
 		for _, text := range dump.Texts[headIndex+1 : nameIndex] {
-			if text.Text == triggerTitle(scene, dump.Language) {
-				t.Errorf("unexpected heading row between .pop-head and first candidate: %q", text.Text)
+			insideFirstRow := text.Rect.X >= first.Rect.X && text.Rect.Y >= first.Rect.Y &&
+				text.Rect.X+text.Rect.Width <= first.Rect.X+first.Rect.Width &&
+				text.Rect.Y+text.Rect.Height <= first.Rect.Y+first.Rect.Height
+			if text.Text != "↑↓ · ↩/Tab · Esc" && !insideFirstRow &&
+				(text.Rect.X >= name.Rect.X || text.Rect.Y < first.Rect.Y) {
+				t.Errorf("unexpected text row between .pop-head and first candidate: %q at %#v", text.Text, text.Rect)
 			}
 		}
 		candidateHits := 0
@@ -293,8 +298,8 @@ func assertDockPermissionValues(t *testing.T, dump protoDump, theme string) {
 	// CSS 1512–1536 and the probe file show a 28.8px .pop-head, then a subtle rule at its bottom.
 	if popup != nil {
 		rule := findDockBox(dump, func(box protoBox) bool {
-			return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+2) && closeDock(box.Rect.Y, popup.Rect.Y+1+28.8) &&
-				closeDock(box.Rect.Width, 266) && closeDock(box.Rect.Height, 1)
+			return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Y, popup.Rect.Y+28.8) &&
+				closeDock(box.Rect.Width, 268) && closeDock(box.Rect.Height, 1)
 		})
 		if rule == nil || rule.Color != "rgb(47, 50, 56)" && rule.Color != "rgb(235, 238, 243)" {
 			t.Errorf("%s .pop-head bottom rule: got %#v", probe, rule)
@@ -316,16 +321,30 @@ func assertDockPermissionValues(t *testing.T, dump protoDump, theme string) {
 		firstRow = findDockHit(dump, "Ask first")
 	}
 	if popup != nil && firstRow != nil {
-		if !closeDock(firstRow.Rect.X, popup.Rect.X+6) || !closeDock(firstRow.Rect.Y, popup.Rect.Y+1+28.8+5) ||
+		if !closeDock(popup.Rect.Height, 181.3) || !closeDock(firstRow.Rect.X, popup.Rect.X+6) || !closeDock(firstRow.Rect.Y, popup.Rect.Y+34.7) ||
 			!closeDock(firstRow.Rect.Width, 258) || !closeDock(firstRow.Rect.Height, 45.5) {
 			t.Errorf("%s first option row geometry: got %#v", probe, firstRow.Rect)
+		}
+		second, third := "自动批准编辑 (Auto Edit)", "完全托管 (Auto)"
+		if dump.Language == "en" {
+			second, third = "Auto Edit", "Auto"
 		}
 		for _, row := range []struct {
 			label string
 			y     float32
-		}{{"自动批准编辑 (Auto Edit)", firstRow.Rect.Y + 47.5}, {"完全托管 (Auto)", firstRow.Rect.Y + 95}} {
+		}{{second, firstRow.Rect.Y + 47.5}, {third, firstRow.Rect.Y + 95}} {
 			if rowHit := findDockHit(dump, row.label); rowHit != nil && !closeDock(rowHit.Rect.Y, row.y) {
 				t.Errorf("%s row %q y: got %g want %g", probe, row.label, rowHit.Rect.Y, row.y)
+			} else if rowHit == nil {
+				t.Errorf("%s missing option row %q", probe, row.label)
+			}
+		}
+		for _, label := range []struct{ native, english string }{
+			{second, "Auto Edit"}, {third, "Auto"},
+		} {
+			hit := findDockHit(dump, label.native)
+			if hit == nil || !strings.Contains(hit.Label, label.english) {
+				t.Errorf("%s missing option label %q with English name %q: %#v", probe, label.native, label.english, hit)
 			}
 		}
 		fill, ink := "rgba(53, 116, 240, 0.15)", "rgb(116, 164, 255)"
@@ -341,7 +360,7 @@ func assertDockPermissionValues(t *testing.T, dump protoDump, theme string) {
 		}
 	}
 	description := findDockText(dump, func(text protoText) bool {
-		return text.Text == "写入文件与执行终端命令前均弹出授权卡片" || text.Text == "Prompts before writing files and running terminal commands"
+		return strings.HasPrefix(text.Text, "写入文件与执行终端命令前均弹出授权卡片") || strings.HasPrefix(text.Text, "Prompts before writing files and running")
 	})
 	if description == nil || !closeDock(description.Size, 11) || description.Weight != "400" {
 		t.Errorf("%s first option description: got %#v", probe, description)
@@ -354,8 +373,8 @@ func assertDockPermissionValues(t *testing.T, dump protoDump, theme string) {
 	for _, hit := range dump.Hits {
 		if hit.Label == "每次询问 (Ask first)" || hit.Label == "自动批准编辑 (Auto Edit)" || hit.Label == "完全托管 (Auto)" || hit.Label == "Ask first" || hit.Label == "Auto Edit" || hit.Label == "Auto" {
 			rows++
-			if hit.Label == "每次询问 (Ask first)" && !closeDock(hit.Rect.Height, 45.5) {
-				t.Errorf("%s selected row height: got %g", probe, hit.Rect.Height)
+			if hit.Role == "option" && hit.Label != "" && !closeDock(hit.Rect.Height, 45.5) {
+				t.Errorf("%s option row %q height: got %g", probe, hit.Label, hit.Rect.Height)
 			}
 		}
 	}

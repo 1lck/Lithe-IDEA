@@ -10,6 +10,15 @@ import (
 
 func dockPopFixture(pp *protoParity, scene string) *agentConversation {
 	switch scene {
+	case "14-perm-mode-popup":
+		conv := agentDockDefaultFixture(pp)
+		if pp.look.language == "en" || pp.look.language == "en-US" {
+			options := conv.transcript.Setting("mode").Options
+			options[0].Name, options[0].Description = "Ask first", "Prompts before writing files and running terminal commands"
+			options[1].Name, options[1].Description = "Auto Edit", "Applies edits automatically and asks before running commands"
+			options[2].Name, options[2].Description = "Auto", "Reads, writes, and runs tests in the trusted workspace"
+		}
+		return conv
 	case "16-usage-ctx-popup", "17-usage-rate-popup":
 		conv := agentDockDefaultFixture(pp)
 		agentDockAddRate(conv)
@@ -36,6 +45,7 @@ func dockPopOpenFiles(pp *protoParity) {
 			pp.t.Fatal(err)
 		}
 		pp.h.app.openFile(pp.h.app.project, path)
+		pp.h.await("open fixture file "+relative, func() bool { return pp.h.app.project.docs.byPath(path) != nil })
 	}
 }
 

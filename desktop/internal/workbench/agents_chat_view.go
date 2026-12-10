@@ -1666,9 +1666,12 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 		width = float32(agentPermissionPopupWidth)
 	}
 	spec := ui.PopoverSpec{
-		Side: components.PopoverTop, Align: ui.Start, Offset: 6, Width: width, Padding: 1,
+		Side: components.PopoverTop, Align: ui.Start, Offset: 6, Width: width,
 		ConsumeOutsidePress: true, Instant: true,
 	}
+	// Viva treats zero popover padding as its theme default. Keep the content flush to the 1pt
+	// border with a negligible positive inset, as the prototype's .popover has no extra padding.
+	spec.Padding = 0.01
 	var page *agents.ConfigOption
 	if conversation.settingsPage != "" {
 		for i := range t.ConfigOptions {
@@ -1754,8 +1757,15 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		})
 	}
 	height := float32(0)
-	for i := range setting.Options {
-		height += list.RowHeightAt(i)
+	for i, option := range setting.Options {
+		if i > 0 {
+			height += 2
+		}
+		if option.Description == "" {
+			height += 30.5
+		} else {
+			height += 45.5
+		}
 	}
 	keyed := list.HasFocus()
 	ui.List(c, list, len(setting.Options), func(row ui.ListRow) {
@@ -1802,7 +1812,7 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		if item.Clicked() {
 			pick(row.Index)
 		}
-	}).Scrollbars().PadSides(5, 4, 0, 4).FillWidth().Height(min(height, 248)).Label(agentSettingHeading(a.language(), setting))
+	}).Scrollbars().Pad(5).FillWidth().Height(min(height+10, 248)).Label(agentSettingHeading(a.language(), setting))
 	// The keys start on the value in effect once per showing of the page. Select clamps to the
 	// rows the list has, so it follows the declaration that tells the list how many.
 	if first {
