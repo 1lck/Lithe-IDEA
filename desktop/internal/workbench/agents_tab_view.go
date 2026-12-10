@@ -215,6 +215,10 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 	ui.Column(c).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
 		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			if v.tab == agentsTabHistory {
+				a.agentsHistoryPanel(c.Part("history-view"), p, false)
+				return
+			}
 			docked := wide && v.inspectorOpen
 			ui.Row(c.Part("body")).Fill().Children(func() {
 				if docked {
@@ -318,12 +322,12 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 			ui.Row(c.Part("actions")).Shrink(0).Gap(3).Items(ui.Center).Children(func() {
 				historyLabel := i18n.Shared(lang, "desktop.agents.history")
 				if _, hit := a.agentHeaderButton(c.Part("history"), historyLabel, icons.AgentHistory,
-					agentHeaderLook{text: historyLabel, wide: showLabels, on: v.railTab == agentRailHistory}); hit {
+					agentHeaderLook{text: historyLabel, wide: showLabels, on: v.tab == agentsTabHistory}); hit {
 					c.After(func() {
-						v.railTab = agentRailHistory
-						if v.history.refreshedAt.IsZero() && !v.history.refreshing && len(v.readableAgents()) > 0 {
-							a.performed("agents.history.open", surfaceButton)
-							a.refreshAgentHistory(p)
+						if v.tab == agentsTabHistory {
+							a.chooseAgentsTab(p, agentsTabChat)
+						} else {
+							a.chooseAgentsTab(p, agentsTabHistory)
 						}
 					})
 				}

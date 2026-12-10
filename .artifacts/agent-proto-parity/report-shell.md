@@ -137,3 +137,14 @@ Side-by-side images reviewed:
 | Docked panel in scene 04 | zero shadow and ring | matched in four looks |
 
 Reviewed `runs/shell/sbs/{04-tab-inspector,05-sidebar-inspector,30-inspector-880,30-inspector-1180}-dark-zh-P3-fix.png`.
+
+P3 follow-up commit `9290b9f1f`.
+
+## P5 History
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.history-panel.active` | replaces body below header | sidebar x=0 y=40 w=420 h=856 (`09-dark.json`); tab x=0 y=44 w=1314 h=816 (`09-tab-dark.json`) | native panel hit bounds match within 1 pt in four looks (`shell-09-history-view-*`, `shell-09-tab-history-view-*`) | B |
+| header History action | toggles chat/history in tab host | `toggleHistoryView()` (`prototype.html` L4232) | tab header now toggles the shared `agentsTabHistory` state (`agents_tab_view.go`) | B |
+
+Commit: pending. Side-by-side images reviewed at `runs/shell/sbs/09-history-view-dark-zh-P5.png` and `runs/shell/sbs/09-tab-history-view-dark-zh-P5.png`.

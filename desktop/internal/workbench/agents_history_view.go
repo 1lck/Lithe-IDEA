@@ -65,7 +65,7 @@ func (a *App) agentsHistoryPanel(c ui.C, p *project, inRail bool) {
 	if !h.loaded {
 		h.wantsList = true
 	}
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c).Fill().Hit(ui.ID(c.Part("panel-hit")), i18n.Shared(lang, "desktop.agents.history")).Children(func() {
 		list := &h.list
 		if inRail {
 			// The rail is too narrow for the tab's heading: the filter sits beside the search.

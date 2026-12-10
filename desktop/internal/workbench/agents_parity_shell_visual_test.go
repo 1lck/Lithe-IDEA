@@ -45,6 +45,10 @@ func TestAgentProtoParityShell(t *testing.T) {
 			pp.h.app.agentsView.tab = agentsTabHistory
 			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
 		}},
+		{name: "09-tab-history-view", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, _ *agentConversation) {
+			pp.h.app.agentsView.tab = agentsTabHistory
+			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
+		}},
 		{name: "10-history-filter", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, _ *agentConversation) {
 			pp.h.app.agentsView.tab = agentsTabHistory
 			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
@@ -97,8 +101,11 @@ func TestAgentProtoParityShell(t *testing.T) {
 					scene.set(pp, conv)
 				}
 				pp.frame()
-				if scene.name == "09-history-view" || scene.name == "10-history-filter" || scene.name == "22-dormant-record" {
+				if scene.name == "09-history-view" || scene.name == "09-tab-history-view" || scene.name == "10-history-filter" || scene.name == "22-dormant-record" {
 					agentShellCaptureAtRoot(pp, "shell-"+scene.name, scene.host, root)
+					if scene.name == "09-history-view" || scene.name == "09-tab-history-view" {
+						agentShellAssertHistory(pp.t, protoDumpOf(pp.h.driver.Snapshot(), root), scene.host)
+					}
 				} else {
 					dump := pp.capture("shell-"+scene.name, conv, scene.host)
 					if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
@@ -515,5 +522,29 @@ func agentShellCaptureAtRoot(pp *protoParity, scene string, host protoHost, root
 	}
 	if err := os.WriteFile(base+".json", data, 0o644); err != nil {
 		pp.t.Fatal(err)
+	}
+}
+
+func agentShellAssertHistory(t *testing.T, dump protoDump, host protoHost) {
+	t.Helper()
+	var history *protoHit
+	for i := range dump.Hits {
+		if dump.Hits[i].Label == i18n.Shared(i18n.Chinese, "desktop.agents.history") || dump.Hits[i].Label == i18n.Shared(i18n.English, "desktop.agents.history") {
+			if history == nil || dump.Hits[i].Rect.Height > history.Rect.Height {
+				history = &dump.Hits[i]
+			}
+		}
+	}
+	if history == nil {
+		t.Fatal("missing history panel bounds")
+	}
+	want := protoRect{X: 0, Y: 40, Width: 420, Height: 856}
+	if host == protoHostTab {
+		want = protoRect{X: 0, Y: 44, Width: 1314, Height: 816}
+	}
+	// prototype.html L1373, .history-panel; probe 09-dark.json (sidebar) and 09-tab-dark.json (tab).
+	if math.Abs(float64(history.Rect.X-want.X)) > 1 || math.Abs(float64(history.Rect.Y-want.Y)) > 1 ||
+		math.Abs(float64(history.Rect.Width-want.Width)) > 1 || math.Abs(float64(history.Rect.Height-want.Height)) > 1 {
+		t.Errorf("history panel rect = %+v, want %+v", history.Rect, want)
 	}
 }
