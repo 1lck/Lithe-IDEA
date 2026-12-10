@@ -15,6 +15,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	appupdate "github.com/vivaui/viva/update"
 )
 
@@ -794,4 +795,142 @@ func TestRebuiltApplicationIsDeletedOffTheWindowThread(t *testing.T) {
 	if !gone(payloads[0]) {
 		t.Fatalf("the rebuilt copy %s is still there after its deletion was let through", payloads[0])
 	}
+}
+
+// TestInstallRefusalSetsManualGuidanceForManagedAndUnwritableInstalls covers installer
+// refusals (ErrManagedExternally and ErrNotWritable) for both full-archive and delta-payload
+// installs: Manual guidance matches the refusal reason, delta payloads are cleaned up without
+// falling back to a full download, full archives stay Ready for manual retry/inspection, and
+// each refusal logs app.notification.operation_failed once.
+func TestInstallRefusalSetsManualGuidanceForManagedAndUnwritableInstalls(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		delta   bool
+		err     error
+		wantKey string
+	}{
+		{"full_archive_managed", false, fmt.Errorf("%w: installed via apt", appupdate.ErrManagedExternally), "desktop.updates.manual.managed"},
+		{"full_archive_unwritable", false, fmt.Errorf("%w: read-only directory", appupdate.ErrNotWritable), "desktop.updates.manual.notWritable"},
+		{"delta_payload_managed", true, fmt.Errorf("%w: installed via rpm", appupdate.ErrManagedExternally), "desktop.updates.manual.managed"},
+		{"delta_payload_unwritable", true, fmt.Errorf("%w: read-only volume", appupdate.ErrNotWritable), "desktop.updates.manual.notWritable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakes := installFakes(t)
+			archive := updateFile(t, "lithe.zip")
+			source := &fakeUpdateSource{feed: updateFeed("0.8.0"), archive: archive}
+			if tc.delta {
+				source.feed = deltaFeed("0.8.0", "0.7.0")
+				source.patch = updateFile(t, "lithe.patch")
+				fakes.payloadErr = tc.err
+			} else {
+				fakes.archiveErr = tc.err
+			}
+			h, logger := newDeltaHarness(t, source)
+			a := h.app
+
+			a.checkForUpdates(true)
+			h.await("the available version", func() bool { return a.updateStatus().Available == "0.8.0" })
+			a.updateNow()
+			h.await("the install refusal", func() bool {
+				status := a.updateStatus()
+				return status.Failure != "" && !status.Installing
+			})
+			a.wait()
+
+			status := a.updateStatus()
+			wantManual := i18n.Shared(a.language(), tc.wantKey)
+			if status.Manual != wantManual {
+				t.Fatalf("Manual = %q, want %q", status.Manual, wantManual)
+			}
+			if status.Failure == "" || status.Installing {
+				t.Fatalf("status after refusal = %+v, want non-empty Failure and Installing=false", status)
+			}
+			if tc.delta {
+				if status.Ready {
+					t.Fatalf("delta refusal left Ready=true: %+v", status)
+				}
+				if full, _ := source.downloadCounts(); full != 0 {
+					t.Fatalf("downloaded full archive %d times after delta refusal, want 0", full)
+				}
+				if events := loggedEvents(logger, deltaFallbackEvent); len(events) != 0 {
+					t.Fatalf("logged delta fallback %+v for refusal", events)
+				}
+				_, payloads, _, _, _ := fakes.state()
+				if len(payloads) != 1 || !gone(payloads[0]) {
+					t.Fatalf("rebuilt payloads = %v, want 1 deleted payload", payloads)
+				}
+			} else if !status.Ready {
+				t.Fatalf("full-archive refusal cleared Ready: %+v", status)
+			}
+			events := loggedEvents(logger, operationFailedEvent)
+			if len(events) != 1 || events[0].Fields["operation"] != "update" {
+				t.Fatalf("logged %+v, want one operationFailed event with operation=update", events)
+			}
+		})
+	}
+}
+
+// TestSettingsWindowOptionsWireUpdateCallbacks verifies that settingsWindowOptions wires
+// every update callback to the workbench App and applies updates asynchronously on the window
+// thread.
+func TestSettingsWindowOptionsWireUpdateCallbacks(t *testing.T) {
+	installFakes(t)
+	feeds := &channelFeeds{sources: map[string]*fakeUpdateSource{
+		buildinfo.ChannelStable:    {feed: updateFeed("0.8.0")},
+		buildinfo.ChannelAutoBuild: {feed: updateFeed("0.8.1-autobuild.20261201000000")},
+	}}
+	h := newChannelHarness(t, buildinfo.ChannelStable, "0.7.0", feeds)
+	opts := h.app.settingsWindowOptions()
+	if opts.UpdateStatus == nil || opts.CheckForUpdates == nil || opts.UpdateNow == nil ||
+		opts.CancelUpdate == nil || opts.SetAutoCheckUpdates == nil || opts.SetUpdateChannel == nil ||
+		opts.SetUpdateSource == nil || opts.SetDownloadSource == nil || opts.ShowUpdate == nil {
+		t.Fatalf("settingsWindowOptions left an update callback nil: %+v", opts)
+	}
+
+	opts.SetAutoCheckUpdates(false)
+	h.await("auto check disabled", func() bool { return !h.app.autoCheckUpdates() })
+	if saved := savedSettings(t, h); !saved.UpdatesManual {
+		t.Fatalf("saved UpdatesManual = %v, want true", saved.UpdatesManual)
+	}
+
+	opts.CheckForUpdates()
+	h.await("check available", func() bool {
+		st := opts.UpdateStatus()
+		return st.Available == "0.8.0" && !st.Checking
+	})
+
+	opts.ShowUpdate()
+	h.await("update dialog shown", func() bool { return h.app.updates.dialog })
+
+	opts.UpdateNow()
+	h.await("download started", func() bool { return opts.UpdateStatus().Downloading })
+	opts.CancelUpdate()
+	h.await("download cancelled", func() bool { return !opts.UpdateStatus().Downloading })
+
+	opts.SetDownloadSource(buildinfo.DownloadSourceCNB)
+	h.await("CNB download source", func() bool {
+		st := opts.UpdateStatus()
+		return st.DownloadSource == buildinfo.DownloadSourceCNB && !st.Checking
+	})
+
+	customFeed := "https://mirror.example.com/stable.json"
+	opts.SetUpdateSource(buildinfo.ChannelStable, customFeed)
+	h.await("custom update source", func() bool {
+		st := opts.UpdateStatus()
+		if st.Checking {
+			return false
+		}
+		for _, src := range st.Sources {
+			if src.Channel == buildinfo.ChannelStable {
+				return src.Custom && src.URL == customFeed
+			}
+		}
+		return false
+	})
+
+	opts.SetUpdateChannel(buildinfo.ChannelAutoBuild, false, false)
+	h.await("AutoBuild channel active", func() bool {
+		st := opts.UpdateStatus()
+		return st.Channel == buildinfo.ChannelAutoBuild && st.Available == "0.8.1-autobuild.20261201000000" && !st.Checking
+	})
 }
