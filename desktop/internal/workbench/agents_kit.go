@@ -114,6 +114,8 @@ type agentButtonStyle struct {
 	grow bool
 	// fillWidth makes the button as wide as its column and centers its text.
 	fillWidth bool
+	disabled  bool
+	tooltip   string
 }
 
 // agentButton declares a button of kind showing label, styled as its prototype class with the
@@ -131,6 +133,13 @@ func (a *App) agentButton(c ui.C, kind agentButtonKind, label string, style agen
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Height(height).Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Start).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	if style.disabled {
+		// Keep disabled controls visible at the opacity in prototype.html:1318.
+		button = button.Disabled(true).Opacity(0.35)
+	}
+	if style.tooltip != "" {
+		button = button.Tooltip(style.tooltip)
+	}
 	switch {
 	case style.grow:
 		button = button.Grow(1).Shrink(1).MinWidth(0).Justify(ui.Center)

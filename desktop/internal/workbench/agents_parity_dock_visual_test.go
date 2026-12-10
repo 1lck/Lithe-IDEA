@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -57,6 +58,11 @@ func TestAgentProtoParityDock(t *testing.T) {
 		t.Run(scene.name, func(t *testing.T) {
 			protoParityLooks(t, func(pp *protoParity) {
 				conv := scene.build(pp)
+				if scene.name == "01-sidebar-default" {
+					for _, option := range conv.transcript.Pending[0].Options {
+						t.Logf("kind=%s label=%q renders zh=%q en=%q", option.OptionKind, option.Label, permissionOptionLabel(i18n.Chinese, option), permissionOptionLabel(i18n.English, option))
+					}
+				}
 				pp.show(conv, scene.host)
 				if scene.setup != nil {
 					scene.setup(pp)
@@ -69,6 +75,13 @@ func TestAgentProtoParityDock(t *testing.T) {
 				}
 				dump := pp.capture("dock-"+scene.name, conv, scene.host)
 				assertDockComposerParity(t, dump, scene.name)
+				if scene.name == "01-sidebar-default" || scene.name == "02-sidebar-perm-diff-expanded" {
+					assertDockPermissionParity(t, dump, false)
+					if scene.name == "01-sidebar-default" {
+						conv.answering = conv.transcript.Pending[0].Permission
+						assertDockPermissionParity(t, pp.capture("dock-01-permission-answering", conv, scene.host), true)
+					}
+				}
 			})
 		})
 	}
@@ -157,7 +170,7 @@ func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 	if math.Abs(float64(prompt.Rect.X-13)) > 1 || math.Abs(float64(prompt.Rect.Width-394)) > 1 || !promptTopMatches {
 		t.Errorf("#composer-input from %s-dark-dock.json: got rect=%+v and card=%+v, want x=13 width=394 and 32 pt top inset", probeName, prompt.Rect, card)
 	}
-	if dump.Language == "en" {
+	if strings.HasPrefix(dump.Language, "en") {
 		for _, text := range dump.Texts {
 			if text.Rect.Y >= prompt.Rect.Y && text.Rect.Y < prompt.Rect.Y+prompt.Rect.Height && text.Cut {
 				t.Errorf("#composer-input from %s-dark-en-dock.json: English text %q is cut", probeName, text.Text)
@@ -396,4 +409,85 @@ func dockComposerRect(t *testing.T, dump protoDump, width float32) protoRect {
 	}
 	t.Fatalf(".composer-card from native capture: no border shape near %v pt width", width)
 	return protoRect{}
+}
+
+func assertDockPermissionParity(t *testing.T, dump protoDump, disabled bool) {
+	t.Helper()
+	// The answer order and classes come from prototype.html:3670–3674 and
+	// .btn-primary, .btn-secondary and .btn-danger-ghost in 01-sidebar-default-{dark,light}-dock.json.
+	labels := [3]string{"✓ 允许", "始终允许", "× 拒绝"}
+	if dump.Language == "en" {
+		labels = [3]string{"✓ Allow", "Always Allow", "× Deny"}
+	}
+	inks := [3]string{"rgb(255, 255, 255)", "rgb(225, 227, 232)", "rgb(158, 162, 172)"}
+	secondaryFill := "rgb(43, 46, 51)"
+	if dump.Theme == "light" {
+		inks[1], inks[2] = "rgb(24, 26, 31)", "rgb(88, 93, 107)"
+		secondaryFill = "rgb(241, 243, 246)"
+	}
+	var title, command protoText
+	var buttons []protoHit
+	var box protoRect
+	for _, text := range dump.Texts {
+		if text.Text == "运行 Gradle 并发单元测试" {
+			title = text
+		}
+		if strings.HasPrefix(text.Text, "$ ./gradlew :order-service:test --tests") {
+			command = text
+		}
+	}
+	for _, hit := range dump.Hits {
+		if hit.Role == "button" {
+			for _, label := range labels {
+				if hit.Label == label {
+					buttons = append(buttons, hit)
+				}
+			}
+		}
+	}
+	for _, shape := range dump.Shapes {
+		if shape.Rect.Width == 396 && shape.Rect.Y > 100 {
+			box = shape.Rect
+			break
+		}
+	}
+	if title.Size != 12 || command.Size != 11.5 || !command.Mono || box.Width != 396 {
+		t.Errorf("permission card from 01-sidebar-default-%s-dock.json differs: title=%+v command=%+v box=%+v", dump.Theme, title, command, box)
+	}
+	if len(buttons) != len(labels) {
+		t.Fatalf("permission answers = %+v, want exactly %q", buttons, labels)
+	}
+	for i, hit := range buttons {
+		if hit.Label != labels[i] || hit.Disabled != disabled || hit.Rect.Height != 27 {
+			t.Errorf("permission answer %d = %+v, want %q at 27 pt, disabled=%t", i, hit, labels[i], disabled)
+		}
+		if i > 0 && math.Abs(float64(hit.Rect.X-buttons[i-1].Rect.X-buttons[i-1].Rect.Width-6)) > 1 {
+			t.Errorf("permission answer %d does not follow the previous answer by 6 pt", i)
+		}
+		if disabled {
+			continue
+		}
+		weight := [3]string{"500", "500", "400"}[i]
+		var painted bool
+		for _, text := range dump.Texts {
+			if text.Text == hit.Label && text.Size == 12 && text.Weight == weight && text.Color == inks[i] && !text.Cut {
+				painted = true
+				break
+			}
+		}
+		if !painted {
+			t.Errorf("permission answer %q lacks its 12 pt, %s, %s text", hit.Label, weight, inks[i])
+		}
+		fill := [3]string{"rgb(53, 116, 240)", secondaryFill, ""}[i]
+		var hasFill bool
+		for _, paint := range dump.Boxes {
+			if paint.Kind == "rect" && math.Abs(float64(paint.Rect.X-hit.Rect.X)) <= 1 &&
+				math.Abs(float64(paint.Rect.Y-hit.Rect.Y)) <= 1 && math.Abs(float64(paint.Rect.Width-hit.Rect.Width)) <= 3 {
+				hasFill = hasFill || paint.Color == fill || fill == ""
+			}
+		}
+		if hasFill != (fill != "") {
+			t.Errorf("permission answer %q has unexpected fill, want %q", hit.Label, fill)
+		}
+	}
 }
