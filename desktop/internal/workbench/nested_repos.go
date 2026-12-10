@@ -43,6 +43,7 @@ type nestedState struct {
 	discovered        []core.WorkspaceRepository
 	discoveredSession string
 	repos             []nestedRepo
+	statusRevision    uint64
 	// others are the IDs of the repositories the Git Log does not walk, in Core's order: the
 	// groups its reference pane lists (nested_refs.go).
 	others []string
@@ -123,6 +124,7 @@ func (a *App) loadNestedRepos(p *project) {
 				n.references = nil
 			}
 			n.discovered, n.discoveredSession, n.repos = found, session, repos
+			n.statusRevision++
 			n.slots, n.showColors = slots, showColors
 			if _, ok := n.repo(n.focus); !ok {
 				n.focus = ""

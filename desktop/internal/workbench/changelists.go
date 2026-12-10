@@ -247,6 +247,7 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 		return false
 	}
 	g.tree = newTreeStatus(p.root, g.status)
+	g.revision = p.git.revision + 1
 	p.git = g
 	if g.err == nil && p.commit.stagingActive() {
 		p.reapplyPendingStaging()

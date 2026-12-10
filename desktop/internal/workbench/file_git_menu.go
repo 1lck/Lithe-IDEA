@@ -1,8 +1,6 @@
 package workbench
 
 import (
-	"strings"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -33,6 +31,12 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 		return
 	}
 	lookup.seen = true
+	if lookup.revision != p.fileGitMenuRevision() && !lookup.loading {
+		a.scheduleFileGitMenuRefresh(lookup)
+	}
+	if lookup.file == nil || lookup.file.Menu == nil {
+		return
+	}
 	repoID, root, rel, ok := p.repositoryForGitFile(lookup.file, lookup.ownRoot, session)
 	if !ok {
 		return
@@ -50,64 +54,57 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 		}
 	}
 	lang := a.language()
-	changes := p.changesOf(repoID)
-	change, changed := gitChangeAt(changes, rel)
-	underSummarized := false
-	if !changed {
-		if dir, covered := summarizedUntrackedParent(changes, rel); covered {
-			underSummarized = true
-			if lookup.untrackedResolved && lookup.untrackedRoot == root && lookup.untrackedPath == rel {
-				if lookup.untrackedChange != nil {
-					change, changed = *lookup.untrackedChange, true
-				}
-			} else {
-				if !lookup.untrackedLoading {
-					c.After(func() { a.loadFileGitMenuUntracked(lookup, root, rel, dir) })
-				}
-				return
-			}
-		}
-	}
-	tracked := !underSummarized && (!changed || (!change.Untracked && change.Status != "??" && !strings.HasPrefix(change.Status, "A")))
+	menuState := lookup.file.Menu
+	actions := menuState.Actions
+	hasChange := menuState.Change != nil
 	menu.Sub(i18n.Shared(lang, "desktop.files.gitSubmenu"), func(sub *ui.MenuItems) {
 		sub.WidthRange(220, 300)
-		if changed {
-			stage := stagesChange(change)
-			if change.CanToggleStaging && stage && sub.Item(i18n.Shared(lang, "desktop.files.stageAndCommit")).Icon(a.actionIcon(actionicons.Commit)).Clicked() {
-				c.After(func() {
-					a.performed("git.contextMenu.stageAndCommit", surfaceContextMenu)
-					a.stageFileChange(p, repoID, root, change, true)
-				})
-			}
-			if change.CanToggleStaging {
-				item := i18n.Shared(lang, "desktop.files.stage")
-				if !stage {
-					item = i18n.Shared(lang, "desktop.files.unstage")
-				}
-				if sub.Item(item).Clicked() {
+		if hasChange {
+			change := *menuState.Change
+			if actions.StageAndCommit {
+				if sub.Item(i18n.Shared(lang, "desktop.files.stageAndCommit")).Icon(a.actionIcon(actionicons.Commit)).Clicked() {
 					c.After(func() {
-						a.performed("git.contextMenu.stage", surfaceContextMenu)
-						a.stageFileChange(p, repoID, root, change, false)
+						a.performed("git.contextMenu.stageAndCommit", surfaceContextMenu)
+						a.stageFileChange(p, repoID, root, change, true, true)
 					})
 				}
 			}
-			if sub.Item(i18n.Shared(lang, "desktop.files.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-				c.After(func() {
-					source := fileMenuDiffSource{repoID: repoID, session: session, editorRoot: editorRoot, root: root}
-					if !source.current(p, root) {
-						return
-					}
-					if statusRoot != "" && statusRoot != root {
-						source.statusRoot = statusRoot
-					}
-					a.openWorkingDiff(p, root, change, diffFileChanges(p.changesOf(repoID)), diffOrigin{
-						fileMenu: &source, hideRollback: !projectFile,
-					}, surfaceContextMenu)
-				})
+			if actions.Stage {
+				if sub.Item(i18n.Shared(lang, "desktop.files.stage")).Clicked() {
+					c.After(func() {
+						a.performed("git.contextMenu.stage", surfaceContextMenu)
+						a.stageFileChange(p, repoID, root, change, true, false)
+					})
+				}
+			} else if actions.Unstage {
+				if sub.Item(i18n.Shared(lang, "desktop.files.unstage")).Clicked() {
+					c.After(func() {
+						a.performed("git.contextMenu.unstage", surfaceContextMenu)
+						a.stageFileChange(p, repoID, root, change, false, false)
+					})
+				}
 			}
-			sub.Separator()
+			if actions.ShowDiff {
+				if sub.Item(i18n.Shared(lang, "desktop.files.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+					c.After(func() {
+						source := fileMenuDiffSource{repoID: repoID, session: session, editorRoot: editorRoot, root: root}
+						if !source.current(p, root) {
+							return
+						}
+						if statusRoot != "" && statusRoot != root {
+							source.statusRoot = statusRoot
+						}
+						a.openWorkingDiff(p, root, change, diffFileChanges(p.changesOf(repoID)), diffOrigin{
+							fileMenu: &source, hideRollback: !projectFile,
+						}, surfaceContextMenu)
+					})
+				}
+			}
+			if actions.StageAndCommit || actions.Stage || actions.Unstage || actions.ShowDiff {
+				sub.Separator()
+			}
 		}
-		if tracked {
+		if actions.Annotate {
 			if d != nil && (projectFile || d.annotate.active) {
 				blameLabel := i18n.Shared(lang, "git.blame.annotate")
 				if d.annotate.active {
@@ -134,7 +131,8 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 			}
 		}
 		a.gitFileCompareMenu(c, p, sub, repoID, root, rel)
-		if changed && projectFile {
+		if actions.Rollback && hasChange && projectFile {
+			change := *menuState.Change
 			sub.Separator()
 			if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
 				c.After(func() { a.openRollback(p, []core.GitChange{change}) })

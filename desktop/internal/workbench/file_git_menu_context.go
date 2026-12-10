@@ -3,20 +3,14 @@ package workbench
 import (
 	"context"
 	"errors"
-	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
-type gitFileContextResolver interface {
+type gitFileMenuResolver interface {
 	GitRepositoryRoot(context.Context, string) (string, error)
-	ResolveGitFileContext(context.Context, string, string) (*core.GitFileContext, error)
-}
-
-type gitUntrackedDirectoryLister interface {
-	GitUntrackedDirectory(context.Context, string, string) ([]core.GitChange, error)
+	ResolveGitFileMenu(context.Context, string, string, []core.GitPendingStaging) (*core.GitFileMenuContext, error)
 }
 
 // fileGitMenuRequest binds a lookup to the file, the open menu and the workspace that asked for it.
@@ -27,18 +21,22 @@ type fileGitMenuRequest struct {
 	session string
 }
 
+type fileGitMenuRevision struct {
+	status  uint64
+	nested  uint64
+	staging uint64
+}
+
 type fileGitMenuLookup struct {
-	request           fileGitMenuRequest
-	seen              bool
-	cancel            context.CancelFunc
-	untrackedCancel   context.CancelFunc
-	file              *core.GitFileContext
-	ownRoot           string
-	untrackedLoading  bool
-	untrackedResolved bool
-	untrackedRoot     string
-	untrackedPath     string
-	untrackedChange   *core.GitChange
+	request       fileGitMenuRequest
+	seen          bool
+	cancel        context.CancelFunc
+	loading       bool
+	refreshQueued bool
+	generation    uint64
+	revision      fileGitMenuRevision
+	file          *core.GitFileMenuContext
+	ownRoot       string
 }
 
 // fileGitMenuSession returns the trusted session whose Git state the menu can use.
@@ -64,6 +62,14 @@ func (p *project) gitSession() (string, bool) {
 	return session, true
 }
 
+func (p *project) fileGitMenuRevision() fileGitMenuRevision {
+	return fileGitMenuRevision{
+		status:  p.git.revision,
+		nested:  p.nested.statusRevision,
+		staging: p.commit.stagingRevision,
+	}
+}
+
 func (a *App) currentFileGitMenu(request fileGitMenuRequest) bool {
 	if request.project != a.project || !*request.open {
 		return false
@@ -75,7 +81,7 @@ func (a *App) currentFileGitMenu(request fileGitMenuRequest) bool {
 // loadFileGitMenu starts the project-owned read after the menu paint. Its result has the
 // lifetime of that menu opening. Reopening the same file resolves it again.
 func (a *App) loadFileGitMenu(request fileGitMenuRequest) {
-	resolver, ok := a.kernel.(gitFileContextResolver)
+	resolver, ok := a.kernel.(gitFileMenuResolver)
 	if !ok || !a.currentFileGitMenu(request) {
 		return
 	}
@@ -83,45 +89,72 @@ func (a *App) loadFileGitMenu(request fileGitMenuRequest) {
 		return
 	}
 	a.clearFileGitMenu()
-	p := request.project
-	owner := core.SnapshotRemoteWorkspace(p.ctx)
+	owner := core.SnapshotRemoteWorkspace(request.project.ctx)
 	if logRemoteSession(owner) != request.session {
 		return
 	}
 	lookup := &fileGitMenuLookup{request: request}
 	a.fileGitLookup = lookup
+	a.startFileGitMenuLookup(resolver, lookup, owner)
+}
+
+func (a *App) scheduleFileGitMenuRefresh(lookup *fileGitMenuLookup) {
+	if lookup == nil || lookup.loading || lookup.refreshQueued {
+		return
+	}
+	lookup.refreshQueued = true
+	a.post(func(a *App) {
+		if a.fileGitLookup != lookup {
+			return
+		}
+		lookup.refreshQueued = false
+		if !lookup.loading && a.currentFileGitMenu(lookup.request) && lookup.revision != lookup.request.project.fileGitMenuRevision() {
+			a.refreshFileGitMenu(lookup)
+		}
+	})
+}
+
+func (a *App) refreshFileGitMenu(lookup *fileGitMenuLookup) {
+	resolver, ok := a.kernel.(gitFileMenuResolver)
+	if !ok || lookup == nil || a.fileGitLookup != lookup || !a.currentFileGitMenu(lookup.request) {
+		return
+	}
+	owner := core.SnapshotRemoteWorkspace(lookup.request.project.ctx)
+	if logRemoteSession(owner) != lookup.request.session {
+		return
+	}
+	if lookup.cancel != nil {
+		lookup.cancel()
+		lookup.cancel = nil
+	}
+	a.startFileGitMenuLookup(resolver, lookup, owner)
+}
+
+func (a *App) startFileGitMenuLookup(resolver gitFileMenuResolver, lookup *fileGitMenuLookup, owner context.Context) {
+	p := lookup.request.project
 	root := p.root
 	_, discoveredOwn := p.nested.own()
-	checkOwn := p.git.isRepository() && (!discoveredOwn || request.session != p.nested.discoveredSession)
-	var ownSummaries []string
-	if p.git.isRepository() {
-		ownSummaries = summarizedUntrackedDirs(p.git.status.Changes)
-	}
-	var ownDiscoveredRoot string
-	var nestedSummaries map[string][]string
-	if request.session == p.nested.discoveredSession {
-		if own, ok := p.nested.own(); ok {
-			ownDiscoveredRoot = filepath.FromSlash(own.Path)
-		}
-		for _, repo := range p.nested.repos {
-			if dirs := summarizedUntrackedDirs(repo.changes); len(dirs) > 0 {
-				if nestedSummaries == nil {
-					nestedSummaries = make(map[string][]string)
-				}
-				nestedSummaries[repo.root] = dirs
-			}
-		}
-	}
-	lister, _ := a.kernel.(gitUntrackedDirectoryLister)
+	checkOwn := p.git.isRepository() && (!discoveredOwn || lookup.request.session != p.nested.discoveredSession)
+	pending := p.pendingGitStaging()
+	rev := p.fileGitMenuRevision()
+	lookup.generation++
+	gen := lookup.generation
+	lookup.loading = true
+	lookup.refreshQueued = false
+	lookup.revision = rev
 	lookup.cancel = a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		ctx = core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
-		file, err := resolver.ResolveGitFileContext(ctx, root, request.path)
+		file, err := resolver.ResolveGitFileMenu(ctx, root, lookup.request.path, pending)
 		if err != nil {
 			// log-exempt: 用户取消：菜单关闭、切换文件或关闭项目都会取消这次查询。
 			if !errors.Is(err, context.Canceled) {
 				a.backgroundFailedIn(ctx, "git_resolve_file_context", err)
 			}
-			return nil
+			return func(a *App) {
+				if a.fileGitLookup == lookup && lookup.generation == gen {
+					lookup.loading = false
+				}
+			}
 		}
 		var ownRoot string
 		if file != nil && checkOwn {
@@ -135,136 +168,27 @@ func (a *App) loadFileGitMenu(request fileGitMenuRequest) {
 				a.backgroundFailedIn(ctx, "git_resolve_repository_root", err)
 			}
 		}
-		var (
-			resolvedRoot      string
-			untrackedChange   *core.GitChange
-			untrackedResolved bool
-		)
-		if file != nil {
-			resolvedRoot = filepath.FromSlash(file.Root)
-			var summaries []string
-			if dirs, ok := nestedSummaries[resolvedRoot]; ok {
-				summaries = dirs
-			} else if (ownDiscoveredRoot != "" && resolvedRoot == ownDiscoveredRoot) ||
-				(ownRoot != "" && resolvedRoot == filepath.FromSlash(ownRoot)) {
-				summaries = ownSummaries
-			}
-			if dir, covered := summarizedUntrackedParentDir(summaries, file.Path); covered {
-				if lister != nil {
-					untrackedChange, untrackedResolved = lookupSummarizedUntrackedFile(ctx, a, lister, resolvedRoot, file.Path, dir)
-				} else {
-					untrackedResolved = true
-				}
-			}
-		}
 		return func(a *App) {
-			if a.fileGitLookup == lookup && a.currentFileGitMenu(request) {
-				lookup.file, lookup.ownRoot = file, ownRoot
-				if untrackedResolved {
-					lookup.untrackedResolved = true
-					lookup.untrackedRoot = resolvedRoot
-					lookup.untrackedPath = file.Path
-					lookup.untrackedChange = untrackedChange
-				}
-			}
-		}
-	})
-}
-
-// loadFileGitMenuUntracked resolves a file covered by a summarized untracked directory when
-// that status summary arrived after loadFileGitMenu started.
-func (a *App) loadFileGitMenuUntracked(lookup *fileGitMenuLookup, root, rel, dir string) {
-	if a.fileGitLookup != lookup || !a.currentFileGitMenu(lookup.request) || lookup.untrackedLoading {
-		return
-	}
-	lister, ok := a.kernel.(gitUntrackedDirectoryLister)
-	if !ok {
-		lookup.untrackedResolved = true
-		lookup.untrackedRoot = root
-		lookup.untrackedPath = rel
-		lookup.untrackedChange = nil
-		return
-	}
-	p := lookup.request.project
-	owner := core.SnapshotRemoteWorkspace(p.ctx)
-	if logRemoteSession(owner) != lookup.request.session {
-		return
-	}
-	lookup.untrackedLoading = true
-	lookup.untrackedCancel = a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
-		ctx = core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
-		change, resolved := lookupSummarizedUntrackedFile(ctx, a, lister, root, rel, dir)
-		return func(a *App) {
-			if a.fileGitLookup != lookup {
+			if a.fileGitLookup != lookup || lookup.generation != gen {
 				return
 			}
-			lookup.untrackedLoading = false
-			if resolved && a.currentFileGitMenu(lookup.request) {
-				lookup.untrackedResolved = true
-				lookup.untrackedRoot = root
-				lookup.untrackedPath = rel
-				lookup.untrackedChange = change
+			lookup.loading = false
+			if !a.currentFileGitMenu(lookup.request) {
+				return
+			}
+			lookup.file = file
+			lookup.ownRoot = ownRoot
+			if p.fileGitMenuRevision() != lookup.revision {
+				a.refreshFileGitMenu(lookup)
 			}
 		}
 	})
-}
-
-func lookupSummarizedUntrackedFile(ctx context.Context, a *App, lister gitUntrackedDirectoryLister, root, rel, dir string) (*core.GitChange, bool) {
-	listed, err := lister.GitUntrackedDirectory(ctx, root, dir)
-	if err != nil {
-		// log-exempt: 用户取消：菜单关闭、切换文件或关闭项目都会取消这次查询。
-		if errors.Is(err, context.Canceled) {
-			return nil, false
-		}
-		a.backgroundFailedIn(ctx, "git_untracked_directory", err)
-		return nil, true
-	}
-	for i := range listed {
-		item := listed[i]
-		if item.Path == rel && !strings.HasSuffix(item.Path, "/") {
-			return &item, true
-		}
-	}
-	return nil, true
-}
-
-func summarizedUntrackedDirs(changes []core.GitChange) []string {
-	var dirs []string
-	for _, change := range changes {
-		if change.Untracked && change.UntrackedFileCount > 0 && strings.HasSuffix(change.Path, "/") {
-			dirs = append(dirs, change.Path)
-		}
-	}
-	return dirs
-}
-
-func summarizedUntrackedParent(changes []core.GitChange, rel string) (string, bool) {
-	return summarizedUntrackedParentDir(summarizedUntrackedDirs(changes), rel)
-}
-
-func summarizedUntrackedParentDir(summaries []string, rel string) (string, bool) {
-	if len(summaries) == 0 || rel == "" || strings.HasSuffix(rel, "/") {
-		return "", false
-	}
-	for _, prefix := range summaries {
-		if strings.HasPrefix(rel, prefix) {
-			dir := path.Dir(rel)
-			if dir == "." || dir == "" {
-				return "", false
-			}
-			return dir + "/", true
-		}
-	}
-	return "", false
 }
 
 func (a *App) clearFileGitMenu() {
 	if lookup := a.fileGitLookup; lookup != nil {
 		if lookup.cancel != nil {
 			lookup.cancel()
-		}
-		if lookup.untrackedCancel != nil {
-			lookup.untrackedCancel()
 		}
 		a.fileGitLookup = nil
 	}
@@ -284,7 +208,7 @@ func (a *App) finishFileGitMenuPaint() {
 
 // repositoryForGitFile matches the file root against the current discovery or the
 // project's independently resolved root. Other checkouts always need a discovery entry.
-func (p *project) repositoryForGitFile(file *core.GitFileContext, ownRoot, session string) (id, root, rel string, ok bool) {
+func (p *project) repositoryForGitFile(file *core.GitFileMenuContext, ownRoot, session string) (id, root, rel string, ok bool) {
 	if file == nil {
 		return "", "", "", false
 	}
