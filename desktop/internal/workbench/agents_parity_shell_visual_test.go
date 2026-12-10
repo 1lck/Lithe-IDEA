@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -143,6 +144,65 @@ func TestAgentProtoParityShell(t *testing.T) {
 	}
 }
 
+func TestAgentShellDockedInspectorResize(t *testing.T) {
+	for _, tc := range []struct {
+		host protoHost
+		size gfx.Size
+	}{
+		{protoHostSidebar, gfx.Size{Width: 1178, Height: 886}},
+		{protoHostTab, gfx.Size{Width: 1314, Height: 860}},
+	} {
+		t.Run(string(tc.host), func(t *testing.T) {
+			protoParityLooks(t, func(pp *protoParity) {
+				conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
+				pp.show(conv, tc.host)
+				root := pp.fit(conv, tc.host, tc.size)
+				pp.h.app.agentsView.inspectorOpen = true
+				pp.frame()
+				lang := pp.h.app.language()
+				read := func() (panel, chat, split protoRect) {
+					dump := protoDumpOf(pp.h.driver.Snapshot(), root)
+					for _, hit := range dump.Hits {
+						switch {
+						case hit.Label == i18n.Shared(lang, "desktop.agents.inspector.title") && hit.Rect.Height > 100:
+							panel = hit.Rect
+						case hit.Role == "slider" && hit.Label == pp.h.app.text.Panel.Resize && hit.Rect.X > 0 && hit.Rect.X < root.Width-200:
+							if panel.Width == 0 || math.Abs(float64(panel.X-hit.Rect.X-hit.Rect.Width)) < math.Abs(float64(panel.X-split.X-split.Width)) {
+								split = hit.Rect
+							}
+						}
+					}
+					chat = protoRect{Width: split.X}
+					if panel.Width == 0 || chat.Width == 0 || split.Width == 0 {
+						pp.t.Fatalf("missing panel, chat or splitter: %v, %v, %v", panel, chat, split)
+					}
+					return
+				}
+				panel, chat, split := read()
+				// 04-dark.json and 30-inspector-1180-dark.json, .inspector-panel.
+				agentShellNear(pp.t, "default docked width", panel.Width, 288)
+				from := gfx.Point{X: root.X + split.X + split.Width/2, Y: root.Y + split.Y + split.Height/2}
+				pp.h.drag(from, gfx.Point{X: from.X - 40, Y: from.Y})
+				pp.frame()
+				resized, narrowed, _ := read()
+				agentShellNear(pp.t, "docked width after drag", resized.Width, 328)
+				agentShellNear(pp.t, "chat width after drag", narrowed.Width, chat.Width-40)
+				focus := gfx.Point{X: from.X - 40, Y: from.Y}
+				pp.h.sendClick(focus)
+				if err := pp.h.driver.Key(gfx.KeyRight, 0); err != nil {
+					pp.t.Fatal(err)
+				}
+				pp.frame()
+				keyWidth, keyChat, _ := read()
+				if keyWidth.Width == resized.Width {
+					pp.t.Errorf("Right on focused splitter left width unchanged at %g", keyWidth.Width)
+				}
+				agentShellNear(pp.t, "chat width after arrow key", keyChat.Width, narrowed.Width-(keyWidth.Width-resized.Width))
+			})
+		})
+	}
+}
+
 func agentShellAssertInspector(t *testing.T, dump protoDump) {
 	t.Helper()
 	language := i18n.Chinese
@@ -223,6 +283,35 @@ func agentShellAssertInspector(t *testing.T, dump protoDump) {
 		}
 		if !fill || !border {
 			t.Errorf("inspector fill/border present = %v/%v, want %s and %s", fill, border, wantFill, wantBorder)
+		}
+		overlay := dump.Scene == "shell-05-sidebar-inspector"
+		shadowCount, ringCount := 0, 0
+		// 05-dark.json and 05-light.json, .inspector-panel box-shadow.
+		shadowToken := agentShadow{OffsetY: 14, Blur: 36, Color: gfx.RGBA(0, 0, 0, 0.54), Ring: gfx.RGBA(255, 255, 255, 0.06)}
+		if dump.Theme == "light" {
+			shadowToken = agentShadow{OffsetY: 12, Blur: 32, Color: gfx.RGBA(15, 23, 42, 0.14), Ring: gfx.RGBA(15, 23, 42, 0.06)}
+		}
+		wantShadowValue := fmt.Sprintf("0 %g %g 0 %s", shadowToken.OffsetY, shadowToken.Blur, protoColor(shadowToken.Color))
+		for _, box := range dump.Boxes {
+			if box.Kind == "shadow" && math.Abs(float64(box.Rect.X-panel.Rect.X)) <= 1 && math.Abs(float64(box.Rect.Width-panel.Rect.Width)) <= 1 {
+				shadowCount++
+				if box.Radius != 0 || box.Shadow != wantShadowValue {
+					t.Errorf("overlay shadow radius/value = %g/%q, want 0/%q", box.Radius, box.Shadow, wantShadowValue)
+				}
+			}
+		}
+		// Canvas fills clipped at the root edge are reported as triangles.
+		for _, shape := range dump.Shapes {
+			if shape.Color == protoColor(shadowToken.Ring) && shape.Rect.X == panel.Rect.X-1 &&
+				shape.Rect.Width == panel.Rect.Width+1 && shape.Rect.Height >= panel.Rect.Height {
+				ringCount++
+			}
+		}
+		if overlay && shadowCount != 1 || !overlay && shadowCount != 0 {
+			t.Errorf("inspector shadow count = %d, want overlay=%v", shadowCount, overlay)
+		}
+		if overlay && ringCount != 1 || !overlay && ringCount != 0 {
+			t.Errorf("inspector shadow ring count = %d, want overlay=%v", ringCount, overlay)
 		}
 	}
 }

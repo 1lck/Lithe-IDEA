@@ -31,7 +31,7 @@ Difference table, prototype values from `runs/shell/probe/01-dark.json` and `run
 
 ### P1 assertions, screenshots and commit
 
-Commit: pending.
+Commit: `221eae9bc`.
 
 | selector | asserted prototype value | native value | result |
 |---|---|---|---|
@@ -65,7 +65,7 @@ Side-by-side images reviewed:
 
 ### P2 assertions, screenshots and commit
 
-Commit: pending.
+Commit: `221eae9bc`.
 
 | selector | asserted prototype value | native value | result |
 |---|---|---|---|
@@ -100,7 +100,7 @@ P3 difference table update for shared inspector presentation:
 
 ### P3 assertions, screenshots and commit
 
-Commit: pending.
+Commit: `221eae9bc`.
 
 The additional standalone probes report `agentRoot` widths of 1178 and 878 CSS px. The probe positions override the earlier estimates in the task note.
 
@@ -121,3 +121,19 @@ Side-by-side images reviewed:
 - `runs/shell/sbs/05-sidebar-inspector-dark-zh-P3.png`
 - `runs/shell/sbs/30-inspector-880-dark-zh-P3.png`
 - `runs/shell/sbs/30-inspector-1180-dark-zh-P3.png`
+
+## P3 Inspector follow-up
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.inspector-panel.open` | standalone docked resize | default width 288 (`30-inspector-1180-dark.json`), with native splitter interaction retained | only tab host measures the row and adopts splitter changes (`agents_tab_view.go:154,212`) | B |
+| `.inspector-panel.open` | overlay shadow | square panel, blur and 1 pt spread ring (`05-dark.json`, `05-light.json`) | radius 11, blur only, painted over the surface (`shell-05-sidebar-inspector-dark-zh-Hans.json`, `agents_tab_view.go:416`) | A |
+
+| selector and interaction | expected | rendered result |
+|---|---|---|
+| Docked panel in tab and standalone | 288 pt initially, +40 pt after dragging left | 328 pt after drag, chat narrows 40 pt, Right arrow resizes both |
+| Overlay shadow in scene 05 | radius 0, offset 14/12, blur 36/32, dark/light shadow colors | matched in four looks |
+| Overlay ring in scene 05 | token ring color starting 1 pt left of the panel | matched as a clipped fill in four looks |
+| Docked panel in scene 04 | zero shadow and ring | matched in four looks |
+
+Reviewed `runs/shell/sbs/{04-tab-inspector,05-sidebar-inspector,30-inspector-880,30-inspector-1180}-dark-zh-P3-fix.png`.

@@ -139,12 +139,12 @@ type agentsState struct {
 	// railSplit and inspectorSplit track their splitters (agents_tab_view.go).
 	railWidth, inspectorWidth float32
 	railSplit, inspectorSplit ui.SplitterState
-	tabBodyRect               gfx.Rect
-	tabBodyWidth              float32
-	tabInspectorDerived       float32
-	tabHasBody                bool
-	tabInspectorShown         bool
-	tabBodyDraw               func(*ui.DrawContext)
+	inspectorBodyRect         gfx.Rect
+	inspectorBodyWidth        float32
+	inspectorDerived          float32
+	inspectorHasBody          bool
+	inspectorShown            bool
+	inspectorBodyDraw         func(*ui.DrawContext)
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation

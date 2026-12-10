@@ -149,14 +149,11 @@ func agentBounded(c ui.C, layout agentLayout, body func()) {
 	})
 }
 
-// captureAgentTabSplits keeps the user-adjusted rail and inspector widths bounded and adopts
-// the last splitter drag before the next paint lays out the editor tab.
+// captureAgentTabSplits keeps the conversation rail bounded. The shared inspector splitter is
+// measured and adopted by its docked row in either host.
 func (v *agentsState) captureAgentTabSplits() {
 	if v.railWidth == 0 {
 		v.railWidth = agentRailWidth
-	}
-	if v.inspectorWidth == 0 {
-		v.inspectorWidth = agentInspectorWidth
 	}
 	if v.railSplit.Dragging() {
 		v.railWidth = min(max(v.railSplit.Pos, agentRailMinWidth), agentRailMaxWidth)
@@ -164,25 +161,29 @@ func (v *agentsState) captureAgentTabSplits() {
 		v.railWidth = min(max(v.railWidth, agentRailMinWidth), agentRailMaxWidth)
 		v.railSplit.Pos = v.railWidth
 	}
-	if !v.tabHasBody {
+}
+
+// captureAgentInspectorSplit adopts the position of the shared docked splitter.
+func (v *agentsState) captureAgentInspectorSplit() {
+	if v.inspectorWidth == 0 {
+		v.inspectorWidth = agentInspectorWidth
+	}
+	if !v.inspectorHasBody {
 		return
 	}
-	width := v.tabBodyRect.Width
-	if v.tabInspectorShown && v.inspectorSplit.Dragging() && v.inspectorSplit.Pos != v.tabInspectorDerived && v.tabBodyWidth > 0 {
+	if v.inspectorShown && v.inspectorSplit.Pos != v.inspectorDerived && v.inspectorBodyWidth > 0 {
 		v.adoptAgentInspector()
 	}
-	v.tabBodyWidth = width
 }
 
 // adoptAgentInspector records the inspector splitter's position as the inspector's width.
 func (v *agentsState) adoptAgentInspector() {
-	room := v.tabBodyWidth - shellSplitter
+	room := v.inspectorBodyWidth - shellSplitter
 	maxWidth := min(agentInspectorMaxWidth, max(room-agentCenterMinWidth, agentInspectorMinWidth))
 	v.inspectorWidth = min(max(room-v.inspectorSplit.Pos, agentInspectorMinWidth), maxWidth)
 }
 
-// agentTabSplitKey forwards keyboard arrow adjustments to whichever agent editor tab splitter
-// holds focus.
+// agentTabSplitKey forwards keyboard arrow adjustments to the focused Agent splitter.
 func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 	if r := v.railSplit.Key(event); r.Handled {
 		v.railWidth = min(max(v.railSplit.Pos, agentRailMinWidth), agentRailMaxWidth)
@@ -190,7 +191,7 @@ func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 		return r
 	}
 	if r := v.inspectorSplit.Key(event); r.Handled {
-		if v.tabBodyWidth > 0 {
+		if v.inspectorBodyWidth > 0 {
 			v.adoptAgentInspector()
 		}
 		return r
@@ -209,25 +210,13 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 	if wide && conversation.drawer != agentDrawerNone {
 		c.After(func() { conversation.drawer = agentDrawerNone })
 	}
-	if v.tabBodyDraw == nil {
-		v.tabBodyDraw = func(d *ui.DrawContext) { v.tabBodyRect = d.Rect }
-	}
 	v.captureAgentTabSplits()
-	v.tabHasBody, v.tabInspectorShown = false, false
-	inspW := v.inspectorWidth
+	v.inspectorShown = false
 	ui.Column(c).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
 		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			docked := wide && v.inspectorOpen
-			v.tabInspectorShown = docked
-			ui.Row(c.Part("body")).Fill().Draw(v.tabBodyDraw).Children(func() {
-				if docked && v.tabBodyWidth > 0 && !v.inspectorSplit.Dragging() {
-					maxW := min(agentInspectorMaxWidth, max(v.tabBodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
-					inspW = min(max(inspW, agentInspectorMinWidth), maxW)
-					v.inspectorWidth = inspW
-					v.tabInspectorDerived = max(v.tabBodyWidth-shellSplitter-inspW, agentCenterMinWidth)
-					v.inspectorSplit.Pos = v.tabInspectorDerived
-				}
+			ui.Row(c.Part("body")).Fill().Children(func() {
 				if docked {
 					a.agentShellDockedInspector(c.Part("docked"), p, conversation, func() {
 						ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
@@ -246,7 +235,6 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 			if !wide && v.inspectorOpen {
 				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
 			}
-			v.tabHasBody = true
 		})
 	})
 }
@@ -386,16 +374,42 @@ func (a *App) agentShellInspectorOverlay(c ui.C, p *project, conversation *agent
 	if scrim.Clicked() {
 		c.After(func() { a.agentsView.inspectorOpen = false })
 	}
+	a.agentShellInspectorShadow(c.Part("shadow"))
 	a.agentShellInspectorPanel(c.Part("panel"), p, conversation, 300, false)
+}
+
+func (a *App) agentShellInspectorShadow(c ui.C) {
+	t := a.agentTokens()
+	shadow := t.shadowPopover
+	ui.Column(c).Absolute().Inset(0).Fill().Draw(func(dc *ui.DrawContext) {
+		width := min(float32(300), dc.Rect.Width)
+		rect := gfx.Rect{X: dc.Rect.X + dc.Rect.Width - width, Y: dc.Rect.Y, Width: width, Height: dc.Rect.Height}
+		dc.Canvas.Shadow(rect, 0, gfx.ShadowStyle{OffsetY: shadow.OffsetY, Blur: shadow.Blur}, shadow.Color)
+		dc.Canvas.Fill(gfx.Rect{X: rect.X - 1, Y: rect.Y - 1, Width: rect.Width + 2, Height: rect.Height + 2}, shadow.Ring)
+	})
 }
 
 func (a *App) agentShellDockedInspector(c ui.C, p *project, conversation *agentConversation, main func()) {
 	v := &a.agentsView
+	v.inspectorShown = true
+	v.captureAgentInspectorSplit()
+	if v.inspectorBodyDraw == nil {
+		v.inspectorBodyDraw = func(d *ui.DrawContext) { v.inspectorBodyRect = d.Rect }
+	}
 	width := v.inspectorWidth
 	if width == 0 {
 		width = agentInspectorWidth
 	}
-	ui.Row(c).FillWidth().FillHeight().Children(func() {
+	ui.Row(c).FillWidth().FillHeight().Draw(v.inspectorBodyDraw).Children(func() {
+		v.inspectorBodyWidth = v.inspectorBodyRect.Width
+		if v.inspectorBodyWidth > 0 && !v.inspectorSplit.Dragging() {
+			maxWidth := min(agentInspectorMaxWidth, max(v.inspectorBodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
+			width = min(max(width, agentInspectorMinWidth), maxWidth)
+			v.inspectorWidth = width
+			v.inspectorDerived = max(v.inspectorBodyWidth-shellSplitter-width, agentCenterMinWidth)
+			v.inspectorSplit.Pos = v.inspectorDerived
+		}
+		v.inspectorHasBody = true
 		ui.Container(c.Part("main")).Grow(1).Shrink(1).MinWidth(agentCenterMinWidth).FillHeight().Children(main)
 		ui.Splitter(c.Part("inspector-split"), &v.inspectorSplit).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
 		a.agentShellInspectorPanel(c.Part("inspector"), p, conversation, width, true)
@@ -413,15 +427,11 @@ func (a *App) agentShellInspectorPanel(c ui.C, p *project, conversation *agentCo
 		panel = ui.Column(c).Width(width).FillHeight().Shrink(0).Background(t.sidebar).
 			Hit(ui.ID(c.Part("panel-hit")), i18n.Shared(lang, "desktop.agents.inspector.title"))
 	}
-	panel = panel.DrawOver(func(dc *ui.DrawContext) {
-		if !docked {
-			shadow := a.agentTokens().shadowPopover
-			dc.Canvas.Shadow(dc.Rect, agentRadiusLG, gfx.ShadowStyle{OffsetY: shadow.OffsetY, Blur: shadow.Blur}, shadow.Color)
-		}
-		if docked {
+	if docked {
+		panel = panel.Draw(func(dc *ui.DrawContext) {
 			dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, t.border)
-		}
-	})
+		})
+	}
 	panel.Children(func() {
 		if !docked {
 			ui.Column(c).Absolute().Top(0).Bottom(0).Left(0).Width(1).Background(t.border)

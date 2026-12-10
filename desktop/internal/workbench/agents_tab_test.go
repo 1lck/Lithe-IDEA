@@ -148,13 +148,14 @@ func TestAgentTabSplittersClampAndEscapeClosesDrawer(t *testing.T) {
 	v := &h.app.agentsView
 	v.railWidth = 50
 	v.inspectorWidth = 900
-	v.tabHasBody = true
-	v.tabBodyRect = gfx.Rect{Width: 960, Height: 600}
+	v.inspectorHasBody = true
+	v.inspectorShown = true
+	v.inspectorBodyRect = gfx.Rect{Width: 960, Height: 600}
 	v.captureAgentTabSplits()
 	if v.railWidth != agentRailMinWidth {
 		t.Fatalf("railWidth = %v, want clamped min %v", v.railWidth, agentRailMinWidth)
 	}
-	v.tabBodyWidth = 960
+	v.inspectorBodyWidth = 960
 	v.inspectorSplit.Pos = 800
 	v.adoptAgentInspector()
 	if v.inspectorWidth < agentInspectorMinWidth || v.inspectorWidth > agentInspectorMaxWidth {
