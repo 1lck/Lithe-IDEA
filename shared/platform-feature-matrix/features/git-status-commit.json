@@ -18,7 +18,9 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/git_order_test.go",
       "desktop/internal/workbench/changelists_select.go",
-      "desktop/internal/core/git_rollback_targets_test.go"
+      "desktop/internal/core/git_rollback_targets_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -33,7 +35,9 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/git_order_test.go",
       "desktop/internal/workbench/changelists_select.go",
-      "desktop/internal/core/git_rollback_targets_test.go"
+      "desktop/internal/core/git_rollback_targets_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -48,7 +52,9 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/git_order_test.go",
       "desktop/internal/workbench/changelists_select.go",
-      "desktop/internal/core/git_rollback_targets_test.go"
+      "desktop/internal/core/git_rollback_targets_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {
