@@ -1,19 +1,99 @@
 {
   "schemaVersion": 1,
   "messages": [
-    {"id": "desktop.agents.dock2.files", "description": "Heading for the composer file reference popup.", "platforms": ["desktop"]},
-    {"id": "desktop.agents.dock2.commands", "description": "Heading for the composer slash command popup.", "platforms": ["desktop"]},
-    {"id": "desktop.agents.dock2.resources", "description": "Heading for the composer skills and tools popup.", "platforms": ["desktop"]},
-    {"id": "desktop.agents.dock2.triggerKeys", "description": "Keyboard hint in a composer completion popup.", "platforms": ["desktop"]},
-    {"id": "desktop.agents.dock2.fileOpen", "description": "State shown for a file already open in the editor.", "platforms": ["desktop"]},
-    {"id": "desktop.agents.dock2.fileSubState", "description": "Directory and state shown under an open file candidate.", "platforms": ["desktop"], "parameters": {"dir": "string", "state": "string"}},
-    {"id": "desktop.agents.dock2.commandSub", "description": "Argument hint and description shown under a composer command.", "platforms": ["desktop"], "parameters": {"hint": "string", "description": "string"}},
-    {"id": "desktop.agents.dock2.resourceSub", "description": "Resource kind and description shown under a candidate.", "platforms": ["desktop"], "parameters": {"kind": "string", "description": "string"}},
-    {"id": "desktop.agents.dock2.kindSkill", "description": "Kind label for a skill composer candidate.", "platforms": ["desktop"]},
-    {"id": "desktop.agents.dock2.kindMCP", "description": "Kind label for an MCP composer candidate.", "platforms": ["desktop"]}
+    {
+      "id": "desktop.agents.dock2.permissionHeading",
+      "description": "Heading of the permission mode popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.files",
+      "description": "Heading for the composer file reference popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.commands",
+      "description": "Heading for the composer slash command popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.resources",
+      "description": "Heading for the composer skills and tools popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.triggerKeys",
+      "description": "Keyboard hint in a composer completion popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.fileOpen",
+      "description": "State shown for a file already open in the editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.fileSubState",
+      "description": "Directory and state shown under an open file candidate.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "dir": "string",
+        "state": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.commandSub",
+      "description": "Argument hint and description shown under a composer command.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hint": "string",
+        "description": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.resourceSub",
+      "description": "Resource kind and description shown under a candidate.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "kind": "string",
+        "description": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.kindSkill",
+      "description": "Kind label for a skill composer candidate.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.kindMCP",
+      "description": "Kind label for an MCP composer candidate.",
+      "platforms": [
+        "desktop"
+      ]
+    }
   ],
   "locales": {
     "en-US": {
+      "desktop.agents.dock2.permissionHeading": "Permission and approval policy",
       "desktop.agents.dock2.files": "@ Files and selections",
       "desktop.agents.dock2.commands": "/ Commands",
       "desktop.agents.dock2.resources": "$ Skills and MCP tools",
@@ -35,7 +115,8 @@
       "desktop.agents.dock2.commandSub": "{hint} · {description}",
       "desktop.agents.dock2.resourceSub": "{kind} · {description}",
       "desktop.agents.dock2.kindSkill": "Skill",
-      "desktop.agents.dock2.kindMCP": "MCP"
+      "desktop.agents.dock2.kindMCP": "MCP",
+      "desktop.agents.dock2.permissionHeading": "权限与审批策略"
     }
   }
 }

@@ -42,8 +42,11 @@ func TestAgentDockPopPrototypeValues(t *testing.T) {
 				}
 				pp.fit(conv, protoHostSidebar, scene.size)
 				dump := pp.capture("dock2-"+scene.name, conv, protoHostSidebar)
-				if scene.name >= "11-trigger-at" && scene.name <= "13-trigger-dollar" {
+				switch scene.name {
+				case "11-trigger-at", "12-trigger-slash", "13-trigger-dollar":
 					assertDockTriggerValues(t, dump, pp.look.theme, scene.name)
+				case "14-perm-mode-popup":
+					assertDockPermissionValues(t, dump, pp.look.theme)
 				}
 				if dump.Language == "en" {
 					for _, text := range dump.Texts {
@@ -260,4 +263,56 @@ func dockTextIndex(dump protoDump, text *protoText) int {
 		}
 	}
 	return -1
+}
+
+func assertDockPermissionValues(t *testing.T, dump protoDump, theme string) {
+	t.Helper()
+	probe := "14-perm-mode-popup-" + theme + "-dock.json"
+	// Probe 14 .toolbar-popup: the .popover surface is 270px with an 11px radius and 1px strong border.
+	popup := findDockBox(dump, func(box protoBox) bool { return box.Kind == "rect" && closeDock(box.Rect.Width, 270) })
+	wantFill, wantBorder := "rgb(42, 45, 51)", "rgb(75, 79, 90)"
+	if theme == "light" {
+		wantFill, wantBorder = "rgb(255, 255, 255)", "rgb(200, 205, 216)"
+	}
+	if popup == nil || popup.Color != wantBorder {
+		t.Errorf("%s permission popup border: got %#v, want %s", probe, popup, wantBorder)
+	}
+	if popup != nil {
+		inner := findDockBox(dump, func(box protoBox) bool {
+			return box.Kind == "rect" && closeDock(box.Rect.Width, 268) && closeDock(box.Rect.Height, popup.Rect.Height-2)
+		})
+		if inner == nil || inner.Color != wantFill {
+			t.Errorf("%s permission popup fill: got %#v, want %s", probe, inner, wantFill)
+		}
+	}
+	// Probe 14 .pop-head: 28.75px tall, 10.5px/600 muted heading and subtle bottom rule.
+	heading := findDockText(dump, func(text protoText) bool {
+		return text.Text == "权限与审批策略" || text.Text == "Permission and approval policy"
+	})
+	if heading == nil || !closeDock(heading.Size, 10.5) || heading.Weight != "600" {
+		t.Errorf("%s .pop-head: got %#v", probe, heading)
+	}
+	// Probe 14 .pop-item: 258×45.5px rows, 7px 8px padding, 12px/500 title and 11px/400 description.
+	first := findDockText(dump, func(text protoText) bool { return text.Text == "每次询问 (Ask first)" || text.Text == "Ask first" })
+	if first == nil || !closeDock(first.Size, 12) || first.Weight != "500" {
+		t.Errorf("%s first option title: got %#v", probe, first)
+	}
+	description := findDockText(dump, func(text protoText) bool {
+		return text.Text == "写入文件与执行终端命令前均弹出授权卡片" || text.Text == "Prompts before writing files and running terminal commands"
+	})
+	if description == nil || !closeDock(description.Size, 11) || description.Weight != "400" {
+		t.Errorf("%s first option description: got %#v", probe, description)
+	}
+	rows := 0
+	for _, hit := range dump.Hits {
+		if hit.Label == "每次询问 (Ask first)" || hit.Label == "自动批准编辑 (Auto Edit)" || hit.Label == "完全托管 (Auto)" || hit.Label == "Ask first" || hit.Label == "Auto Edit" || hit.Label == "Auto" {
+			rows++
+			if !closeDock(hit.Rect.Height, 45.5) {
+				t.Errorf("%s option row height: got %g", probe, hit.Rect.Height)
+			}
+		}
+	}
+	if rows != 3 {
+		t.Errorf("%s option row count: got %d, want 3", probe, rows)
+	}
 }

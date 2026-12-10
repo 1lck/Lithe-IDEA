@@ -51,6 +51,8 @@ const (
 	agentRingSize = 14
 	// agentPopupWidth is the width of the settings menu and the usage card.
 	agentPopupWidth = 280
+	// agentPermissionPopupWidth matches the permission-mode popup in the dock prototype.
+	agentPermissionPopupWidth = 270
 	// agentNavCardWidth is the width of a prompt's card in the navigator.
 	agentNavCardWidth = 260
 	// agentBubbleShare bounds the bubble of a prompt the user sent to a share of its row, in
@@ -1659,8 +1661,13 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 	t := conversation.transcript
 	lang := a.language()
 	open := true
+	width := float32(agentPopupWidth)
+	if conversation.settingsFrom == "mode" {
+		width = float32(agentPermissionPopupWidth)
+	}
 	spec := ui.PopoverSpec{
-		Side: components.PopoverTop, Align: ui.Start, Offset: chromeMenuOffset, Width: agentPopupWidth, ConsumeOutsidePress: true, Instant: true,
+		Side: components.PopoverTop, Align: ui.Start, Offset: 6, Width: width, Padding: 1,
+		ConsumeOutsidePress: true, Instant: true,
 	}
 	var page *agents.ConfigOption
 	if conversation.settingsPage != "" {
@@ -1673,39 +1680,44 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 	if page == nil {
 		conversation.settingListFor = ""
 	}
-	ui.Popover(c, anchor, &open, spec, func() {
-		if page != nil {
-			if conversation.settingsFrom == "mode" {
+	if conversation.settingsFrom == "mode" && page != nil {
+		a.agentPopover(c, anchor, &open, spec, func() {
+			ui.Column(c).FillWidth().Children(func() {
+				a.agentDockPopupHeading(c.Part("heading"), i18n.Shared(lang, "desktop.agents.dock2.permissionHeading"), "")
 				a.agentSettingValues(c.Part("page"), p, conversation, page, true, func() { conversation.settingsOpen = false })
-			} else {
-				a.agentSettingPage(c.Part("page"), p, lang, conversation, page)
-			}
-			return
-		}
-		model, effort := t.Setting("model"), t.Setting("thoughtLevel")
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			if model != nil {
-				a.agentModelList(c.Part("model"), p, conversation, model)
-				ui.Divider(c)
-			}
-			ui.Row(c.Part("footer")).FillWidth().Gap(10).Items(ui.Center).Children(func() {
-				if effort != nil && len(effort.Options) >= 2 {
-					ui.Row(c.Part("effort")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-						a.agentEffortSlider(c.Part("effort"), p, lang, conversation, effort)
-					})
-				}
-			})
-			ui.Flow(c.Part("options")).FillWidth().Gap(6).Children(func() {
-				for i := range t.ConfigOptions {
-					setting := &t.ConfigOptions[i]
-					if setting == model || setting == effort && len(setting.Options) >= 2 || setting.Category == "mode" {
-						continue
-					}
-					a.agentSessionOptionPill(c.KeyInt(i), lang, conversation, setting)
-				}
 			})
 		})
-	})
+	} else {
+		ui.Popover(c, anchor, &open, spec, func() {
+			if page != nil {
+				a.agentSettingPage(c.Part("page"), p, lang, conversation, page)
+				return
+			}
+			model, effort := t.Setting("model"), t.Setting("thoughtLevel")
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				if model != nil {
+					a.agentModelList(c.Part("model"), p, conversation, model)
+					ui.Divider(c)
+				}
+				ui.Row(c.Part("footer")).FillWidth().Gap(10).Items(ui.Center).Children(func() {
+					if effort != nil && len(effort.Options) >= 2 {
+						ui.Row(c.Part("effort")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+							a.agentEffortSlider(c.Part("effort"), p, lang, conversation, effort)
+						})
+					}
+				})
+				ui.Flow(c.Part("options")).FillWidth().Gap(6).Children(func() {
+					for i := range t.ConfigOptions {
+						setting := &t.ConfigOptions[i]
+						if setting == model || setting == effort && len(setting.Options) >= 2 || setting.Category == "mode" {
+							continue
+						}
+						a.agentSessionOptionPill(c.KeyInt(i), lang, conversation, setting)
+					}
+				})
+			})
+		})
+	}
 	if !open {
 		conversation.settingsOpen = false
 		conversation.settingsFrom, conversation.settingsPage, conversation.settingListFor = "", "", ""
@@ -1750,12 +1762,16 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		value := setting.Options[row.Index]
 		c := row.C
 		chosen := value.Value == shown
-		item := row.Element.FillWidth().MinHeight(28).PadX(8).PadY(4).Gap(8).Radius(6).Items(ui.Center).
-			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
+		tokens := a.agentTokens()
+		item := row.Element.FillWidth().Height(45.5).PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+			Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive))
 		// The check marks the value in effect and the highlight marks the row the keys are on, as
 		// in the model list, so the highlight is the one thing that moves with the arrows.
+		if chosen {
+			item.Background(tokens.accentSoft)
+		}
 		if keyed && row.Current() {
-			item.Background(a.colors.Hover)
+			item.Background(tokens.surfaceHover)
 		}
 		if value.Description != "" && !described {
 			item.Tooltip(value.Description)
@@ -1767,19 +1783,23 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		}
 		item.Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, agentValueName(value)).FontSize(a.theme.Metrics.FontSizeM).Color(a.colors.Text).Ellipsis().FillWidth()
+				ink := tokens.textPrimary
+				if chosen {
+					ink = tokens.accentText
+				}
+				ui.Text(c, agentValueName(value)).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
 				if described && value.Description != "" {
-					ui.Wrap(c, value.Description).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).FillWidth()
+					ui.Wrap(c, value.Description).FontSize(11).LineHeight(15).Color(tokens.textMuted).FillWidth()
 				}
 			})
 			if chosen {
-				ui.Icon(c, icons.Check).Size(14, 14).Color(a.colors.Text).Shrink(0)
+				ui.Icon(c, icons.Check).Size(14, 14).Color(tokens.accentText).Shrink(0)
 			}
 		})
 		if item.Clicked() {
 			pick(row.Index)
 		}
-	}).Label(agentSettingHeading(a.language(), setting)).Scrollbars().FillWidth().Height(min(height, 248))
+	}).Scrollbars().FillWidth().Height(min(height, 248))
 	// The keys start on the value in effect once per showing of the page. Select clamps to the
 	// rows the list has, so it follows the declaration that tells the list how many.
 	if first {
