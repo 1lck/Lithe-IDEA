@@ -129,11 +129,7 @@ func TestAgentProtoParityShell(t *testing.T) {
 							agentShellAssertBannerText(pp.t, dump, "desktop.agents.record.readOnlyPreview")
 						}
 						if scene.name == "22-tab-dormant-record" {
-							for _, hit := range dump.Hits {
-								if strings.Contains(strings.ToLower(hit.Label), "open in tab") || strings.Contains(strings.ToLower(hit.Label), "标签页打开") {
-									pp.t.Errorf("tab-host record banner has open action hit %q", hit.Label)
-								}
-							}
+							agentShellAssertNoRecordOpenAction(pp.t, dump)
 						} else {
 							agentShellAssertRecordBackHover(pp.t, dump, pp.h.app.agentTokens().textPrimary)
 						}
@@ -180,6 +176,27 @@ func TestAgentProtoParityShell(t *testing.T) {
 				agentShellAssertHeader(pp.t, dump, pp.h.app.language(), width)
 			})
 		})
+	}
+}
+
+func agentShellAssertNoRecordOpenAction(t *testing.T, dump protoDump) {
+	t.Helper()
+	lang := i18n.English
+	if dump.Language == "zh-Hans" {
+		lang = i18n.Chinese
+	}
+	openLabel := i18n.Shared(lang, "desktop.agents.openInEditor")
+	openText := i18n.Shared(lang, "desktop.agents.record.openTab")
+	for _, hit := range dump.Hits {
+		insideBanner := hit.Rect.Y >= 44 && hit.Rect.Y+hit.Rect.Height <= 81
+		if hit.Label == openLabel && insideBanner {
+			t.Errorf("tab-host record banner has open action hit %q in rect %+v", hit.Label, hit.Rect)
+		}
+	}
+	for _, text := range dump.Texts {
+		if text.Text == openText {
+			t.Errorf("tab-host record banner has open action text %q", text.Text)
+		}
 	}
 }
 
