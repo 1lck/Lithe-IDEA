@@ -1763,17 +1763,20 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		c := row.C
 		chosen := value.Value == shown
 		tokens := a.agentTokens()
-		item := row.Element.FillWidth().Height(45.5).PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+		item := row.Element.FillWidth().PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
 			Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive))
+		if row.Index < len(setting.Options)-1 {
+			item = item.MarginBottom(2)
+		}
 		// The check marks the value in effect and the highlight marks the row the keys are on, as
 		// in the model list, so the highlight is the one thing that moves with the arrows.
+		if keyed && row.Current() && !chosen {
+			item.Background(tokens.surfaceHover)
+		}
 		if chosen {
 			item.Background(tokens.accentSoft)
 		}
-		if keyed && row.Current() {
-			item.Background(tokens.surfaceHover)
-		}
-		if value.Description != "" && !described {
+		if value.Description != "" {
 			item.Tooltip(value.Description)
 		}
 		// The row of the value in effect takes the keyboard each time the menu shows it, so the
@@ -1782,14 +1785,14 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 			item.AutoFocus()
 		}
 		item.Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
 				ink := tokens.textPrimary
 				if chosen {
 					ink = tokens.accentText
 				}
-				ui.Text(c, agentValueName(value)).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
+				ui.Text(c, agentValueName(value)).FontSize(12).LineHeight(16.5).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
 				if described && value.Description != "" {
-					ui.Wrap(c, value.Description).FontSize(11).LineHeight(15).Color(tokens.textMuted).FillWidth()
+					ui.Text(c, value.Description).FontSize(11).LineHeight(15).Color(tokens.textMuted).Ellipsis().FillWidth()
 				}
 			})
 			if chosen {
@@ -1799,7 +1802,7 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		if item.Clicked() {
 			pick(row.Index)
 		}
-	}).Scrollbars().FillWidth().Height(min(height, 248))
+	}).Scrollbars().PadSides(5, 4, 0, 4).FillWidth().Height(min(height, 248)).Label(agentSettingHeading(a.language(), setting))
 	// The keys start on the value in effect once per showing of the page. Select clamps to the
 	// rows the list has, so it follows the declaration that tells the list how many.
 	if first {

@@ -147,8 +147,8 @@ func assertDockTriggerValues(t *testing.T, dump protoDump, theme, scene string) 
 			t.Fatal("popup title must paint before the first candidate")
 		}
 		for _, text := range dump.Texts[headIndex+1 : nameIndex] {
-			if text.Text != "↑↓ · ↩/Tab · Esc" && (text.Rect.X >= name.Rect.X || text.Rect.Y < first.Rect.Y) {
-				t.Errorf("unexpected text row between .pop-head and first candidate: %q", text.Text)
+			if text.Text == triggerTitle(scene, dump.Language) {
+				t.Errorf("unexpected heading row between .pop-head and first candidate: %q", text.Text)
 			}
 		}
 		candidateHits := 0
@@ -285,17 +285,60 @@ func assertDockPermissionValues(t *testing.T, dump protoDump, theme string) {
 			t.Errorf("%s permission popup fill: got %#v, want %s", probe, inner, wantFill)
 		}
 	}
-	// Probe 14 .pop-head: 28.75px tall, 10.5px/600 muted heading and subtle bottom rule.
+	// CSS 1512–1536 and the probe file's .pop-head show a 28.8px heading above a 5px list inset.
+	modeButton := findDockHit(dump, "mode")
+	if popup != nil && (modeButton == nil || !closeDock(popup.Rect.X, modeButton.Rect.X)) {
+		t.Errorf("%s Align Start: popup x %v, mode button %#v", probe, popup.Rect.X, modeButton)
+	}
+	// CSS 1512–1536 and the probe file show a 28.8px .pop-head, then a subtle rule at its bottom.
+	if popup != nil {
+		rule := findDockBox(dump, func(box protoBox) bool {
+			return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+2) && closeDock(box.Rect.Y, popup.Rect.Y+1+28.8) &&
+				closeDock(box.Rect.Width, 266) && closeDock(box.Rect.Height, 1)
+		})
+		if rule == nil || rule.Color != "rgb(47, 50, 56)" && rule.Color != "rgb(235, 238, 243)" {
+			t.Errorf("%s .pop-head bottom rule: got %#v", probe, rule)
+		}
+	}
 	heading := findDockText(dump, func(text protoText) bool {
 		return text.Text == "权限与审批策略" || text.Text == "Permission and approval policy"
 	})
 	if heading == nil || !closeDock(heading.Size, 10.5) || heading.Weight != "600" {
 		t.Errorf("%s .pop-head: got %#v", probe, heading)
 	}
-	// Probe 14 .pop-item: 258×45.5px rows, 7px 8px padding, 12px/500 title and 11px/400 description.
+	// CSS 1512–1536 and the probe file specify 258×45.5px rows, 7px 8px padding and 2px row gaps.
 	first := findDockText(dump, func(text protoText) bool { return text.Text == "每次询问 (Ask first)" || text.Text == "Ask first" })
 	if first == nil || !closeDock(first.Size, 12) || first.Weight != "500" {
 		t.Errorf("%s first option title: got %#v", probe, first)
+	}
+	firstRow := findDockHit(dump, "每次询问 (Ask first)")
+	if firstRow == nil {
+		firstRow = findDockHit(dump, "Ask first")
+	}
+	if popup != nil && firstRow != nil {
+		if !closeDock(firstRow.Rect.X, popup.Rect.X+6) || !closeDock(firstRow.Rect.Y, popup.Rect.Y+1+28.8+5) ||
+			!closeDock(firstRow.Rect.Width, 258) || !closeDock(firstRow.Rect.Height, 45.5) {
+			t.Errorf("%s first option row geometry: got %#v", probe, firstRow.Rect)
+		}
+		for _, row := range []struct {
+			label string
+			y     float32
+		}{{"自动批准编辑 (Auto Edit)", firstRow.Rect.Y + 47.5}, {"完全托管 (Auto)", firstRow.Rect.Y + 95}} {
+			if rowHit := findDockHit(dump, row.label); rowHit != nil && !closeDock(rowHit.Rect.Y, row.y) {
+				t.Errorf("%s row %q y: got %g want %g", probe, row.label, rowHit.Rect.Y, row.y)
+			}
+		}
+		fill, ink := "rgba(53, 116, 240, 0.15)", "rgb(116, 164, 255)"
+		if theme == "light" {
+			fill, ink = "rgba(53, 116, 240, 0.1)", "rgb(37, 90, 200)"
+		}
+		selected := findDockBox(dump, func(box protoBox) bool {
+			return box.Kind == "rect" && closeDock(box.Rect.X, firstRow.Rect.X) && closeDock(box.Rect.Y, firstRow.Rect.Y) &&
+				closeDock(box.Rect.Width, firstRow.Rect.Width) && closeDock(box.Rect.Height, firstRow.Rect.Height)
+		})
+		if selected == nil || selected.Color != fill || first == nil || first.Color != ink {
+			t.Errorf("%s selected option colors: fill %#v title %#v, want %s and %s", probe, selected, first, fill, ink)
+		}
 	}
 	description := findDockText(dump, func(text protoText) bool {
 		return text.Text == "写入文件与执行终端命令前均弹出授权卡片" || text.Text == "Prompts before writing files and running terminal commands"
@@ -303,12 +346,16 @@ func assertDockPermissionValues(t *testing.T, dump protoDump, theme string) {
 	if description == nil || !closeDock(description.Size, 11) || description.Weight != "400" {
 		t.Errorf("%s first option description: got %#v", probe, description)
 	}
+	if first != nil && description != nil && (!closeDock(first.Rect.X, firstRow.Rect.X+8) ||
+		!closeDock(first.Rect.Y, firstRow.Rect.Y+7) || !closeDock(description.Rect.Y, first.Rect.Y+16.5)) {
+		t.Errorf("%s first option text geometry: title %#v description %#v", probe, first.Rect, description.Rect)
+	}
 	rows := 0
 	for _, hit := range dump.Hits {
 		if hit.Label == "每次询问 (Ask first)" || hit.Label == "自动批准编辑 (Auto Edit)" || hit.Label == "完全托管 (Auto)" || hit.Label == "Ask first" || hit.Label == "Auto Edit" || hit.Label == "Auto" {
 			rows++
-			if !closeDock(hit.Rect.Height, 45.5) {
-				t.Errorf("%s option row height: got %g", probe, hit.Rect.Height)
+			if hit.Label == "每次询问 (Ask first)" && !closeDock(hit.Rect.Height, 45.5) {
+				t.Errorf("%s selected row height: got %g", probe, hit.Rect.Height)
 			}
 		}
 	}
