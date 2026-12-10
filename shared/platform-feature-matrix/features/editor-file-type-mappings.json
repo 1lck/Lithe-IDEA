@@ -19,7 +19,9 @@
       "desktop/internal/settingswindow/file_type_mappings_types.go",
       "desktop/internal/settingswindow/file_type_mappings_view.go",
       "desktop/internal/settingswindow/file_type_mappings_test.go",
-      "desktop/internal/settingswindow/file_type_mappings_visual_test.go"
+      "desktop/internal/settingswindow/file_type_mappings_visual_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -35,7 +37,9 @@
       "desktop/internal/settingswindow/file_type_mappings_types.go",
       "desktop/internal/settingswindow/file_type_mappings_view.go",
       "desktop/internal/settingswindow/file_type_mappings_test.go",
-      "desktop/internal/settingswindow/file_type_mappings_visual_test.go"
+      "desktop/internal/settingswindow/file_type_mappings_visual_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -51,7 +55,9 @@
       "desktop/internal/settingswindow/file_type_mappings_types.go",
       "desktop/internal/settingswindow/file_type_mappings_view.go",
       "desktop/internal/settingswindow/file_type_mappings_test.go",
-      "desktop/internal/settingswindow/file_type_mappings_visual_test.go"
+      "desktop/internal/settingswindow/file_type_mappings_visual_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   }
 }

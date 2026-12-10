@@ -568,3 +568,51 @@ func TestVisualLibraryPasteServersBusyDisabledInputs(t *testing.T) {
 		},
 	})
 }
+
+// TestVisualAgentsModelFieldBusyReadOnly captures paired idle and busy-readonly frames of the
+// AI Agents page model text field (#1821 Item 1 Batch 3) in dark Chinese and light English.
+func TestVisualAgentsModelFieldBusyReadOnly(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+		prefix: "agents-model-field",
+		page:   PageAgents,
+		configure: func(m *Model) {
+			m.opts.Agents = func() []Agent { return testAgents()[:1] }
+			base := m.opts.Source.(*blockingAIWindowSource).fakeSource
+			base.mu.Lock()
+			base.providers.Agents[0].Models = nil
+			base.providers.Agents[0].Model = &agents.CurrentModel{
+				ID:     "model-alpha",
+				Source: &agents.ValueSource{Layer: agents.LayerUser, File: "config", Path: testHome + "/.alpha/config.toml"},
+			}
+			base.mu.Unlock()
+		},
+		setup: func(t *testing.T, _ *window, _ *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+			visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.providers.model")))
+			if err := session.Driver().Type("-next"); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, _ i18n.Language) {
+			src.applyProvidersGate.Arm(nil)
+			if err := session.Driver().Key(gfx.KeyEnter, 0); err != nil {
+				t.Fatal(err)
+			}
+			src.applyProvidersGate.Await(t, "ApplyProviders")
+		},
+		check: func(t *testing.T, w *window) {
+			if !w.model.providers.busy(fieldKey(alphaKey, agents.ProviderOpSetModel)) {
+				t.Fatal("providers model did not mark alpha model field busy")
+			}
+		},
+	})
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -394,6 +395,236 @@ func TestVisualRemainingSettingsBusyDisabledInputs(t *testing.T) {
 			}
 			src.Release()
 			waitSettingsEffect(t, d, "directory marks save", func() bool { return !w.dirMarksDraft.busy })
+		})
+	}
+}
+
+// TestVisualReadOnlyAndRemainingDisabledInputs captures paired idle/disabled and busy frames
+// for File Type Mappings, Process Termination stop time, Source Settings, and Plugin Settings
+// (#1821 Item 1 Batch 3) across dark Chinese and light English.
+func TestVisualReadOnlyAndRemainingDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	looks := []struct {
+		name     string
+		theme    string
+		language i18n.Language
+	}{
+		{name: "dark", theme: "dark", language: i18n.Chinese},
+		{name: "light", theme: "light", language: i18n.English},
+	}
+
+	for _, tc := range looks {
+		language := tc.language
+		theme := tc.theme
+
+		t.Run("file-type-mappings-"+tc.name, func(t *testing.T) {
+			src := newBlockingFileTypeMappingsSource(&fakeFileTypeMappingsSource{
+				snap: FileTypeMappingsSnapshot{
+					HasWorkspace:       false,
+					GlobalConfigPath:   "/tmp/store/file-type-mappings.json",
+					GlobalFingerprint:  "missing",
+					ProjectFingerprint: "missing",
+					KnownLanguageIDs:   []string{"toml", "json", "yaml"},
+				},
+			})
+			w := newWindow(NewController(Options{
+				Text:             func() *i18n.Messages { return i18n.For(language) },
+				Language:         func() i18n.Language { return language },
+				SystemLanguage:   language,
+				SystemDark:       func() bool { return theme == "dark" },
+				FileTypeMappings: src,
+			}), Values{Language: language.Code(), Theme: theme})
+			w.sess.page = pageFileTypeMappings
+			config := w.config()
+			config.Width, config.Height = 1120, 860
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			t.Cleanup(src.Release)
+			d := &windowDriver{t: t, w: w, driver: session.Driver()}
+			waitSettingsEffect(t, d, "file type mappings load", func() bool {
+				return w.fileTypeDraft.ready && !w.fileTypeDraft.busy
+			})
+
+			patternLabel := i18n.Shared(language, "desktop.fileTypeMappings.patternPlaceholder")
+			d.clickHit(d.hit(patternLabel))
+			d.typeText("*.lock")
+			d.pump()
+			d.click(i18n.Shared(language, "desktop.fileTypeMappings.add"))
+			d.pump()
+			patternHit := d.hit(patternLabel)
+			d.clickHit(patternHit)
+			d.typeText("*.cfg")
+			w.inv.Invalidate()
+			d.pump()
+			if got := d.driver.Snapshot().Focused; got != d.hit(patternLabel).ID {
+				t.Fatalf("file type mappings idle focused ID = %v, want %v", got, d.hit(patternLabel).ID)
+			}
+			if err := session.Screenshot(filepath.Join(out, "file-type-mappings-idle-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			src.blockSaves.Store(true)
+			saveSnap := cloneFileTypeMappingsSnapshot(w.fileTypeDraft.working)
+			w.startFileTypeMappings(&fileTypeMappingsWork{source: src, base: w.fileTypeDraft.snapshot, save: &saveSnap})
+			w.inv.Invalidate()
+			d.pump()
+			src.AwaitSaveStarted(t)
+			w.inv.Invalidate()
+			d.pump()
+			if !w.fileTypeDraft.busy {
+				t.Fatal("file type mappings did not enter busy state")
+			}
+			if err := session.Screenshot(filepath.Join(out, "file-type-mappings-busy-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+			src.Release()
+			waitSettingsEffect(t, d, "file type mappings save", func() bool { return !w.fileTypeDraft.busy })
+		})
+
+		t.Run("process-termination-stop-time-"+tc.name, func(t *testing.T) {
+			var ruleKnown atomic.Bool
+			rule := StopTime{Default: 5, Min: 1, Max: 60}
+			w := newWindow(NewController(Options{
+				Text:                  func() *i18n.Messages { return i18n.For(language) },
+				Language:              func() i18n.Language { return language },
+				SystemLanguage:        language,
+				SystemDark:            func() bool { return theme == "dark" },
+				SetProcessTermination: func(ProcessTermination) {},
+				StopTime: func() (StopTime, bool) {
+					if !ruleKnown.Load() {
+						return StopTime{}, false
+					}
+					return rule, true
+				},
+			}), Values{Language: language.Code(), Theme: theme})
+			w.sess.page = pageProcessTermination
+			config := w.config()
+			config.Width, config.Height = 1120, 860
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			d := &windowDriver{t: t, w: w, driver: session.Driver()}
+			d.pump()
+			if err := session.Screenshot(filepath.Join(out, "process-termination-stop-time-disabled-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			ruleKnown.Store(true)
+			w.inv.Invalidate()
+			d.pump()
+			stopHit := d.hit(i18n.Shared(language, "native.timeToExit"))
+			d.clickHit(stopHit)
+			d.pump()
+			if got := d.driver.Snapshot().Focused; got != stopTimeFieldID {
+				t.Fatalf("stop time idle focused ID = %v, want %v", got, stopTimeFieldID)
+			}
+			if err := session.Screenshot(filepath.Join(out, "process-termination-stop-time-idle-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+
+		t.Run("source-settings-"+tc.name, func(t *testing.T) {
+			base := nativeFormSource(t, adjustSourceSettingsFields(true))
+			src := newBlockingNativeFormFixture(base)
+			w := nativeFormWindow(t, base, language, theme)
+			w.ctrl.opts.PluginSettings = src
+			config := w.config()
+			config.Width, config.Height = 1120, 1100
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			t.Cleanup(src.Release)
+			d := &windowDriver{t: t, w: w, driver: session.Driver()}
+			openNativeForm(t, w, d)
+			d.pump()
+
+			scalarHit := d.hit("Output name")
+			d.clickHit(scalarHit)
+			d.typeText("-custom")
+			w.inv.Invalidate()
+			d.pump()
+			if got := d.driver.Snapshot().Focused; got != d.hit("Output name").ID {
+				t.Fatalf("source settings idle focused ID = %v, want %v", got, d.hit("Output name").ID)
+			}
+			if err := session.Screenshot(filepath.Join(out, "source-settings-idle-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			src.blockSaves.Store(true)
+			w.pluginSettings.sources.start(false)
+			w.inv.Invalidate()
+			d.pump()
+			src.AwaitSaveStarted(t)
+			w.inv.Invalidate()
+			d.pump()
+			if !w.pluginSettings.sources.busy {
+				t.Fatal("source settings form did not enter busy state")
+			}
+			if err := session.Screenshot(filepath.Join(out, "source-settings-busy-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+			src.Release()
+			waitSettingsEffect(t, d, "source settings save", func() bool { return !w.pluginSettings.sources.busy })
+		})
+
+		t.Run("plugin-settings-"+tc.name, func(t *testing.T) {
+			w, src := pluginSettingsReadOnlyFixture(t, theme, language)
+			config := w.config()
+			config.Width, config.Height = 1120, 1100
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			t.Cleanup(src.Release)
+			d := &windowDriver{t: t, w: w, driver: session.Driver()}
+			waitSettingsEffect(t, d, "plugin settings load", func() bool {
+				return w.pluginSettings.loaded && !w.pluginSettings.running
+			})
+
+			countHit := d.hit("Count")
+			d.clickHit(countHit)
+			if err := d.driver.SelectText(0, len([]rune(w.pluginSettings.controls[0][0].text))); err != nil {
+				t.Fatal(err)
+			}
+			d.typeText("7")
+			w.inv.Invalidate()
+			d.pump()
+			if got := d.driver.Snapshot().Focused; got != d.hit("Count").ID {
+				t.Fatalf("plugin settings idle focused ID = %v, want %v", got, d.hit("Count").ID)
+			}
+			if err := session.Screenshot(filepath.Join(out, "plugin-settings-idle-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			src.blockSaves.Store(true)
+			w.pluginSettings.save()
+			w.inv.Invalidate()
+			d.pump()
+			src.AwaitSaveStarted(t)
+			w.inv.Invalidate()
+			d.pump()
+			if !w.pluginSettings.running {
+				t.Fatal("plugin settings form did not enter running state")
+			}
+			if err := session.Screenshot(filepath.Join(out, "plugin-settings-busy-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+			src.Release()
+			waitSettingsEffect(t, d, "plugin settings save", func() bool { return !w.pluginSettings.running })
 		})
 	}
 }

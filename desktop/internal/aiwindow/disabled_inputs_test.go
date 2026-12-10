@@ -163,22 +163,24 @@ func (g *blockingGate) Wait(ctx context.Context) error {
 
 type blockingAIWindowSource struct {
 	*fakeSource
-	captureCalls atomic.Int32
-	renameCalls  atomic.Int32
-	createCalls  atomic.Int32
-	writeCalls   atomic.Int32
-	priceCalls   atomic.Int32
-	alertCalls   atomic.Int32
-	parseCalls   atomic.Int32
+	captureCalls        atomic.Int32
+	renameCalls         atomic.Int32
+	createCalls         atomic.Int32
+	writeCalls          atomic.Int32
+	priceCalls          atomic.Int32
+	alertCalls          atomic.Int32
+	parseCalls          atomic.Int32
+	applyProvidersCalls atomic.Int32
 
-	captureGate blockingGate
-	renameGate  blockingGate
-	createGate  blockingGate
-	writeGate   blockingGate
-	priceGate   blockingGate
-	alertGate   blockingGate
-	alertGate2  blockingGate
-	parseGate   blockingGate
+	captureGate        blockingGate
+	renameGate         blockingGate
+	createGate         blockingGate
+	writeGate          blockingGate
+	priceGate          blockingGate
+	alertGate          blockingGate
+	alertGate2         blockingGate
+	parseGate          blockingGate
+	applyProvidersGate blockingGate
 }
 
 func newBlockingAIWindowSource(base *fakeSource) *blockingAIWindowSource {
@@ -188,7 +190,7 @@ func newBlockingAIWindowSource(base *fakeSource) *blockingAIWindowSource {
 func (s *blockingAIWindowSource) ReleaseAll() {
 	for _, g := range []*blockingGate{
 		&s.captureGate, &s.renameGate, &s.createGate, &s.writeGate,
-		&s.priceGate, &s.alertGate, &s.alertGate2, &s.parseGate,
+		&s.priceGate, &s.alertGate, &s.alertGate2, &s.parseGate, &s.applyProvidersGate,
 	} {
 		g.Release()
 	}
@@ -254,6 +256,48 @@ func (s *blockingAIWindowSource) ParseServers(ctx context.Context, text string) 
 		return agents.ParsedServers{}, err
 	}
 	return s.fakeSource.ParseServers(ctx, text)
+}
+
+func (s *blockingAIWindowSource) ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error) {
+	s.applyProvidersCalls.Add(1)
+	if err := s.applyProvidersGate.Wait(ctx); err != nil {
+		return agents.ProvidersApplied{}, err
+	}
+	return s.fakeSource.ApplyProviders(ctx, agent, change)
+}
+
+func assertAIWindowReadOnlyControlRejectsEdits(t *testing.T, driver *app.Driver, label string, current func() string, want string) {
+	t.Helper()
+	hits := textFieldHitsOf(driver, label)
+	if len(hits) != 1 {
+		t.Fatalf("%q textfield hits = %d, want 1", label, len(hits))
+	}
+	hit := hits[0]
+	if !hit.ReadOnly || hit.Disabled {
+		t.Fatalf("%q hit readOnly=%v disabled=%v, want readOnly=true disabled=false", label, hit.ReadOnly, hit.Disabled)
+	}
+	if driver.Snapshot().Focused == hit.ID {
+		if err := driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
+			t.Fatalf("%q while focused+readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+		}
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatalf("%q backspace while focused+readOnly: %v", label, err)
+		}
+		if got := current(); got != want {
+			t.Fatalf("%q changed while focused+readOnly: got %q, want %q", label, got, want)
+		}
+	}
+
+	clickHit(t, driver, hit)
+	if err := driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
+		t.Fatalf("%q after click while readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+	}
+	if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatalf("%q backspace after click+readOnly: %v", label, err)
+	}
+	if got := current(); got != want {
+		t.Fatalf("%q changed after click+readOnly: got %q, want %q", label, got, want)
+	}
 }
 
 func assertAIWindowDisabledControlRejectsEdits(t *testing.T, driver *app.Driver, label string, priorFocusID gfx.ID, current func() string, want string) {
@@ -1340,5 +1384,89 @@ func TestLibraryPasteServersDisabledTextAreaRejectsInputWhileReading(t *testing.
 	paint(t, driver)
 	if !d.filled || d.pasting || d.name != "notes-mcp" {
 		t.Fatalf("after parse success: filled=%v pasting=%v name=%q", d.filled, d.pasting, d.name)
+	}
+}
+
+func TestAgentsModelFieldReadOnlyRejectsInputWhileBusy(t *testing.T) {
+	base := newFakeSource()
+	base.providers.Agents[0].Models = nil
+	base.providers.Agents[0].Model = &agents.CurrentModel{
+		ID:     "model-alpha",
+		Source: &agents.ValueSource{Layer: agents.LayerUser, File: "config", Path: testHome + "/.alpha/config.toml"},
+	}
+
+	w, src, driver := openAIWindowDriver(t, base, PageAgents, func(m *Model) {
+		m.opts.Agents = func() []Agent { return testAgents()[:1] }
+	})
+
+	modelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.providers.model")
+	applyLabel := i18n.Shared(i18n.English, "desktop.aiWindow.agents.field.apply")
+	modelHits := textFieldHitsOf(driver, modelLabel)
+	if len(modelHits) != 1 || modelHits[0].ReadOnly || modelHits[0].Disabled {
+		t.Fatalf("%q hits while idle = %+v, want 1 editable hit", modelLabel, modelHits)
+	}
+
+	clickHit(t, driver, modelHits[0])
+	if err := driver.Type("-next"); err != nil {
+		t.Fatalf("typing into model field while idle: %v", err)
+	}
+	paint(t, driver)
+	field := w.model.agentsUI.field(alphaKey, agents.ProviderOpSetModel)
+	if field.text != "model-alpha-next" {
+		t.Fatalf("model field text while idle = %q, want %q", field.text, "model-alpha-next")
+	}
+	if got := driver.Snapshot().Focused; got != textFieldHitsOf(driver, modelLabel)[0].ID {
+		t.Fatalf("focused ID = %v, want model field %v", got, textFieldHitsOf(driver, modelLabel)[0].ID)
+	}
+	assertEnabledButton(t, driver, applyLabel)
+
+	src.applyProvidersGate.Arm(refusal("agentProviders.invalid"))
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatalf("pressing Enter to submit model change: %v", err)
+	}
+	src.applyProvidersGate.Await(t, "ApplyProviders")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !w.model.providers.busy(fieldKey(alphaKey, agents.ProviderOpSetModel)) {
+		t.Fatal("providers model did not mark alpha model field busy")
+	}
+	assertAIWindowReadOnlyControlRejectsEdits(t, driver, modelLabel, func() string { return field.text }, "model-alpha-next")
+	assertDisabledButton(t, driver, applyLabel)
+
+	// Re-entering Enter while busy must be ignored.
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatalf("Enter while busy: %v", err)
+	}
+	paint(t, driver)
+	if got := src.applyProvidersCalls.Load(); got != 1 {
+		t.Fatalf("ApplyProviders calls while busy = %d, want 1", got)
+	}
+
+	src.applyProvidersGate.Release()
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if w.model.providers.busy(fieldKey(alphaKey, agents.ProviderOpSetModel)) {
+		t.Fatal("providers model remained busy after ApplyProviders returned")
+	}
+	modelHits = textFieldHitsOf(driver, modelLabel)
+	if len(modelHits) != 1 || modelHits[0].ReadOnly || modelHits[0].Disabled {
+		t.Fatalf("%q hits after recovery = %+v, want 1 editable hit", modelLabel, modelHits)
+	}
+	assertEnabledButton(t, driver, applyLabel)
+	clickHit(t, driver, modelHits[0])
+	n := len([]rune(field.text))
+	if err := driver.SelectText(n, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("-v2"); err != nil {
+		t.Fatalf("typing into model field after recovery: %v", err)
+	}
+	paint(t, driver)
+	if field.text != "model-alpha-next-v2" {
+		t.Fatalf("model field text after recovery = %q, want %q", field.text, "model-alpha-next-v2")
 	}
 }
