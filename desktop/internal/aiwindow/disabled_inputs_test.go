@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -68,14 +69,24 @@ func aiPrimaryModifier() gfx.Modifiers {
 	return gfx.ModifierControl
 }
 
+func textFieldHitsOf(driver *app.Driver, label string) []gfx.Hit {
+	var hits []gfx.Hit
+	for _, hit := range hitsOf(driver, label) {
+		if hit.Role == gfx.RoleTextField {
+			hits = append(hits, hit)
+		}
+	}
+	return hits
+}
+
 func assertAIWindowDisabledControlRejectsEdits(t *testing.T, driver *app.Driver, label string, priorFocusID gfx.ID, current func() string, want string) {
 	t.Helper()
-	hits := hitsOf(driver, label)
+	hits := textFieldHitsOf(driver, label)
 	if len(hits) != 1 {
-		t.Fatalf("%q hits = %d, want 1", label, len(hits))
+		t.Fatalf("%q textfield hits = %d, want 1", label, len(hits))
 	}
 	hit := hits[0]
-	if hit.Role != gfx.RoleTextField || !hit.Disabled {
+	if !hit.Disabled {
 		t.Fatalf("%q hit = role %v disabled %v, want RoleTextField disabled=true", label, hit.Role, hit.Disabled)
 	}
 	if !priorFocusID.IsZero() {
@@ -113,7 +124,8 @@ func assertAIWindowDisabledControlRejectsEdits(t *testing.T, driver *app.Driver,
 	}
 }
 
-func TestLibraryInstructionsExtraDisabledAreaRejectsInputWhileSaving(t *testing.T) {
+func openInstructionsWindowForSaveTest(t *testing.T, open func(*window)) (*window, *blockingLibrarySource, *app.Driver) {
+	t.Helper()
 	base := newFakeSource()
 	base.library = threeAgentLibrary()
 	for _, key := range []string{alphaKey, betaKey, gammaKey} {
@@ -137,10 +149,38 @@ func TestLibraryInstructionsExtraDisabledAreaRejectsInputWhileSaving(t *testing.
 
 	paint(t, driver)
 	settle(t, w.model)
-	w.model.library.openAgent = alphaKey
+	if open != nil {
+		open(w)
+	}
 	w.inv.Invalidate()
 	paint(t, driver)
 	paint(t, driver)
+	return w, src, driver
+}
+
+func assertLibrarySavingBarBusy(t *testing.T, driver *app.Driver, src *blockingLibrarySource) {
+	t.Helper()
+	if _, err := driver.ShortcutChord(aiPrimaryModifier(), 's'); err != nil {
+		t.Fatalf("repeat save shortcut while saving: %v", err)
+	}
+	paint(t, driver)
+	if got := src.saveCalls.Load(); got != 1 {
+		t.Fatalf("SaveLibrary calls while saving = %d, want 1", got)
+	}
+	savingHits := hitsOf(driver, i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.bar.saving"))
+	if len(savingHits) != 1 || !savingHits[0].Disabled {
+		t.Fatalf("saving bar button = %+v, want 1 disabled hit", savingHits)
+	}
+	discardHits := hitsOf(driver, i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.bar.discard"))
+	if len(discardHits) != 1 || !discardHits[0].Disabled {
+		t.Fatalf("discard bar button = %+v, want 1 disabled hit", discardHits)
+	}
+}
+
+func TestLibraryInstructionsExtraDisabledAreaRejectsInputWhileSaving(t *testing.T) {
+	w, src, driver := openInstructionsWindowForSaveTest(t, func(w *window) {
+		w.model.library.openAgent = alphaKey
+	})
 
 	alphaName := ""
 	for _, agent := range threeAgentAgents() {
@@ -193,21 +233,7 @@ func TestLibraryInstructionsExtraDisabledAreaRejectsInputWhileSaving(t *testing.
 	assertAIWindowDisabledControlRejectsEdits(t, driver, ownLabel, extraFocusID, extraValue, "Prefer small patches")
 
 	// A second save shortcut while saving must be ignored by saveInstructions.
-	if _, err := driver.ShortcutChord(aiPrimaryModifier(), 's'); err != nil {
-		t.Fatalf("repeat save shortcut while saving: %v", err)
-	}
-	paint(t, driver)
-	if got := src.saveCalls.Load(); got != 1 {
-		t.Fatalf("SaveLibrary calls while saving = %d, want 1", got)
-	}
-	savingHits := hitsOf(driver, i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.bar.saving"))
-	if len(savingHits) != 1 || !savingHits[0].Disabled {
-		t.Fatalf("saving bar button = %+v, want 1 disabled hit", savingHits)
-	}
-	discardHits := hitsOf(driver, i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.bar.discard"))
-	if len(discardHits) != 1 || !discardHits[0].Disabled {
-		t.Fatalf("discard bar button = %+v, want 1 disabled hit", discardHits)
-	}
+	assertLibrarySavingBarBusy(t, driver, src)
 
 	src.Release()
 	settle(t, w.model)
@@ -228,5 +254,146 @@ func TestLibraryInstructionsExtraDisabledAreaRejectsInputWhileSaving(t *testing.
 	paint(t, driver)
 	if got, want := extraValue(), "Prefer small patches always"; got != want {
 		t.Fatalf("extra TextArea after recovery = %q, want %q", got, want)
+	}
+}
+
+// TestLibraryInstructionSetEditorDisabledFieldsRejectInputWhileSaving verifies that both the
+// instruction set name TextField and body TextArea in setEditor drop focus and reject edits
+// while SaveLibrary is in flight, preventing save completion from overwriting concurrent input.
+func TestLibraryInstructionSetEditorDisabledFieldsRejectInputWhileSaving(t *testing.T) {
+	cases := []struct {
+		name           string
+		focusTextArea  bool
+		editInput      string
+		editNeedle     string
+		postSaveInput  string
+		postSaveNeedle string
+	}{
+		{
+			name:           "name_focused_during_save",
+			focusTextArea:  false,
+			editInput:      " v2",
+			editNeedle:     "v2",
+			postSaveInput:  " final",
+			postSaveNeedle: "final",
+		},
+		{
+			name:           "text_focused_during_save",
+			focusTextArea:  true,
+			editInput:      " extra",
+			editNeedle:     "extra",
+			postSaveInput:  " done",
+			postSaveNeedle: "done",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, src, driver := openInstructionsWindowForSaveTest(t, func(w *window) {
+				w.model.library.openSet = "set-1"
+			})
+
+			nameLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.setName")
+			textLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.setText")
+			setNameValue := func() string {
+				if len(w.model.library.draft.sets) > 0 {
+					return w.model.library.draft.sets[0].Name
+				}
+				return ""
+			}
+			setTextValue := func() string {
+				if len(w.model.library.draft.sets) > 0 {
+					return w.model.library.draft.sets[0].Text
+				}
+				return ""
+			}
+
+			nameHits := textFieldHitsOf(driver, nameLabel)
+			if len(nameHits) != 1 || nameHits[0].Disabled {
+				t.Fatalf("%q hits = %+v, want 1 enabled hit while idle", nameLabel, nameHits)
+			}
+			textHits := textFieldHitsOf(driver, textLabel)
+			if len(textHits) != 1 || textHits[0].Disabled {
+				t.Fatalf("%q hits = %+v, want 1 enabled hit while idle", textLabel, textHits)
+			}
+
+			focusedLabel, otherLabel := nameLabel, textLabel
+			focusedHit := nameHits[0]
+			focusedValue, otherValue := setNameValue, setTextValue
+			if tc.focusTextArea {
+				focusedLabel, otherLabel = textLabel, nameLabel
+				focusedHit = textHits[0]
+				focusedValue, otherValue = setTextValue, setNameValue
+			}
+
+			initialFocused := focusedValue()
+			otherKept := otherValue()
+
+			clickHit(t, driver, focusedHit)
+			if got := driver.Snapshot().Focused; got != focusedHit.ID {
+				t.Fatalf("focused ID = %v, want %q %v", got, focusedLabel, focusedHit.ID)
+			}
+			if err := driver.Type(tc.editInput); err != nil {
+				t.Fatalf("typing into %q while idle: %v", focusedLabel, err)
+			}
+			paint(t, driver)
+			edited := focusedValue()
+			if edited == initialFocused || !strings.Contains(edited, tc.editNeedle) {
+				t.Fatalf("%q after idle typing = %q (initial %q, want %q)", focusedLabel, edited, initialFocused, tc.editNeedle)
+			}
+			if !w.model.library.dirty() {
+				t.Fatalf("library draft did not mark dirty after editing %q", focusedLabel)
+			}
+
+			focusID := driver.Snapshot().Focused
+			src.blockSaves.Store(true)
+			if _, err := driver.ShortcutChord(aiPrimaryModifier(), 's'); err != nil {
+				t.Fatalf("triggering save shortcut while %q focused: %v", focusedLabel, err)
+			}
+			src.AwaitSaveStarted(t)
+			w.inv.Invalidate()
+			paint(t, driver)
+			paint(t, driver)
+			if !w.model.library.saving {
+				t.Fatal("library model did not enter saving state")
+			}
+
+			assertAIWindowDisabledControlRejectsEdits(t, driver, focusedLabel, focusID, focusedValue, edited)
+			assertAIWindowDisabledControlRejectsEdits(t, driver, otherLabel, gfx.ID{}, otherValue, otherKept)
+			assertLibrarySavingBarBusy(t, driver, src)
+
+			src.Release()
+			settle(t, w.model)
+			w.inv.Invalidate()
+			paint(t, driver)
+			paint(t, driver)
+			if w.model.library.saving {
+				t.Fatal("library model remained in saving state after SaveLibrary returned")
+			}
+			if got := focusedValue(); got != edited {
+				t.Fatalf("%q after save = %q, want %q", focusedLabel, got, edited)
+			}
+			if got := otherValue(); got != otherKept {
+				t.Fatalf("%q after save = %q, want %q", otherLabel, got, otherKept)
+			}
+
+			recoveredHits := textFieldHitsOf(driver, focusedLabel)
+			if len(recoveredHits) != 1 || recoveredHits[0].Disabled {
+				t.Fatalf("%q after save = %+v, want 1 enabled hit", focusedLabel, recoveredHits)
+			}
+			otherRecoveredHits := textFieldHitsOf(driver, otherLabel)
+			if len(otherRecoveredHits) != 1 || otherRecoveredHits[0].Disabled {
+				t.Fatalf("%q after save = %+v, want 1 enabled hit", otherLabel, otherRecoveredHits)
+			}
+
+			clickHit(t, driver, recoveredHits[0])
+			if err := driver.Type(tc.postSaveInput); err != nil {
+				t.Fatalf("typing into %q after recovery: %v", focusedLabel, err)
+			}
+			paint(t, driver)
+			if got := focusedValue(); got == edited || !strings.Contains(got, tc.postSaveNeedle) {
+				t.Fatalf("%q after recovery = %q (previous %q, want %q)", focusedLabel, got, edited, tc.postSaveNeedle)
+			}
+		})
 	}
 }

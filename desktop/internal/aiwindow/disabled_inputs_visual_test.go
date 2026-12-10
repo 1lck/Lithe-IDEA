@@ -9,20 +9,30 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualLibraryInstructionsBusyDisabledInputs captures paired idle and saving frames of
-// the AI Library -> Instructions per-agent extra TextArea (#1821 Item 1 Batch 2) in dark
-// Chinese and light English.
-func TestVisualLibraryInstructionsBusyDisabledInputs(t *testing.T) {
-	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
-	if out == "" {
-		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+func firstVisualTextFieldHit(t *testing.T, session *headless.Session, label string) gfx.Hit {
+	t.Helper()
+	for _, hit := range session.Driver().Snapshot().Hits {
+		if hit.Label == label && hit.Role == gfx.RoleTextField {
+			return hit
+		}
 	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	t.Fatalf("missing textfield hit %q", label)
+	return gfx.Hit{}
+}
+
+func captureInstructionsBusyTransition(
+	t *testing.T,
+	out string,
+	prefix string,
+	open func(*window),
+	targetLabel func(i18n.Language) string,
+	typing string,
+) {
+	t.Helper()
 	for _, tc := range []struct {
 		name     string
 		theme    string
@@ -55,7 +65,9 @@ func TestVisualLibraryInstructionsBusyDisabledInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			settle(t, w.model)
-			w.model.library.openAgent = alphaKey
+			if open != nil {
+				open(w)
+			}
 			w.inv.Invalidate()
 			if err := session.Frame(); err != nil {
 				t.Fatal(err)
@@ -64,31 +76,21 @@ func TestVisualLibraryInstructionsBusyDisabledInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			alphaName := ""
-			for _, agent := range threeAgentAgents() {
-				if agent.Key == alphaKey {
-					alphaName = agent.Name
-					break
-				}
-			}
-			ownLabel := i18n.SharedFormat(tc.language, "desktop.aiWindow.library.instructions.own", map[string]string{"agent": alphaName})
-			extraHit, ok := session.Hit(ownLabel)
-			if !ok {
-				t.Fatalf("missing extra TextArea hit %q", ownLabel)
-			}
-			if err := session.Click(extraHit.Bounds.X+extraHit.Bounds.Width/2, extraHit.Bounds.Y+extraHit.Bounds.Height/2); err != nil {
+			label := targetLabel(tc.language)
+			hit := firstVisualTextFieldHit(t, session, label)
+			if err := session.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
 				t.Fatal(err)
 			}
-			if err := session.Driver().Type("Prefer small patches"); err != nil {
+			if err := session.Driver().Type(typing); err != nil {
 				t.Fatal(err)
 			}
 			if err := session.Frame(); err != nil {
 				t.Fatal(err)
 			}
-			if got := session.Driver().Snapshot().Focused; got != extraHit.ID {
-				t.Fatalf("idle focused ID = %v, want %v", got, extraHit.ID)
+			if got := session.Driver().Snapshot().Focused; got != hit.ID {
+				t.Fatalf("idle focused ID = %v, want %v", got, hit.ID)
 			}
-			if err := session.Screenshot(filepath.Join(out, "instructions-extra-idle-"+tc.name+".png")); err != nil {
+			if err := session.Screenshot(filepath.Join(out, prefix+"-idle-"+tc.name+".png")); err != nil {
 				t.Fatal(err)
 			}
 
@@ -107,11 +109,63 @@ func TestVisualLibraryInstructionsBusyDisabledInputs(t *testing.T) {
 			if !w.model.library.saving {
 				t.Fatal("library model did not enter saving state")
 			}
-			if err := session.Screenshot(filepath.Join(out, "instructions-extra-busy-"+tc.name+".png")); err != nil {
+			if err := session.Screenshot(filepath.Join(out, prefix+"-busy-"+tc.name+".png")); err != nil {
 				t.Fatal(err)
 			}
 			src.Release()
 			settle(t, w.model)
 		})
 	}
+}
+
+// TestVisualLibraryInstructionsBusyDisabledInputs captures paired idle and saving frames of
+// the AI Library -> Instructions per-agent extra TextArea (#1821 Item 1 Batch 2) in dark
+// Chinese and light English.
+func TestVisualLibraryInstructionsBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alphaName := ""
+	for _, agent := range threeAgentAgents() {
+		if agent.Key == alphaKey {
+			alphaName = agent.Name
+			break
+		}
+	}
+	captureInstructionsBusyTransition(
+		t,
+		out,
+		"instructions-extra",
+		func(w *window) { w.model.library.openAgent = alphaKey },
+		func(lang i18n.Language) string {
+			return i18n.SharedFormat(lang, "desktop.aiWindow.library.instructions.own", map[string]string{"agent": alphaName})
+		},
+		"Prefer small patches",
+	)
+}
+
+// TestVisualLibraryInstructionSetEditorBusyDisabledInputs captures paired idle and saving frames of
+// the AI Library -> Instructions setEditor form (#2903) in dark Chinese and light English.
+func TestVisualLibraryInstructionSetEditorBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	captureInstructionsBusyTransition(
+		t,
+		out,
+		"instructions-set-editor",
+		func(w *window) { w.model.library.openSet = "set-1" },
+		func(lang i18n.Language) string {
+			return i18n.Shared(lang, "desktop.aiWindow.library.instructions.setName")
+		},
+		" v2",
+	)
 }
