@@ -84,8 +84,8 @@ const (
 	// and agentPromptTextXWide in an editor tab.
 	agentPromptTextX     = 12
 	agentPromptTextXWide = 14
-	// agentStopMarkSize is the side of the square in the Stop button.
-	agentStopMarkSize = 5
+	// agentStopMarkSize is the prototype's stop-round-btn::after square, CSS line 1326.
+	agentStopMarkSize = 8
 	// agentPromptFolderWidth bounds the prompt before a command, so a long folder name leaves
 	// the command room.
 	agentPromptFolderWidth = 180
@@ -1291,7 +1291,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 		ui.Text(c, i18n.Shared(lang, "desktop.agents.ended")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
 			FillWidth().TextCenter().PadY(10).Shrink(0)
 		if conversation.prompt != "" || len(conversation.attachments) > 0 {
-			ui.Column(c.Part("draft")).FillWidth().Shrink(0).PadSides(0, 12, 8, 12).Children(func() {
+			ui.Column(c.Part("draft")).FillWidth().Shrink(0).Children(func() {
 				ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).Pad(10).Gap(6).Children(func() {
 					ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
 						ui.Text(c, i18n.Shared(lang, "desktop.agents.unsentDraft")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
@@ -1315,7 +1315,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 		}
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
+	ui.Column(c).FillWidth().Shrink(0).Children(func() {
 		// Keep the contents inside the rounded border when a plan or image fills the top.
 		tokens := a.agentTokens()
 		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
@@ -2053,31 +2053,32 @@ func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversatio
 // agentStopButton declares the round Stop button, ringed in the accent color around a filled
 // square, and reports a click on it.
 func (a *App) agentStopButton(c ui.C, label string, disabled bool) bool {
+	t := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Size(agentSendSize, agentSendSize).Radius(agentSendSize/2).Shrink(0).
-		Items(ui.Center).Justify(ui.Center).Background(a.colors.Editor).Border(2, a.colors.Accent).Tooltip(label).
-		Disabled(disabled).Hover(ui.Look{}.Background(a.colors.Hover)).Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+		Items(ui.Center).Justify(ui.Center).Background(t.accentSoft).Border(2, t.accent).Tooltip(label).
+		Disabled(disabled).Hover(ui.Look{}.Background(t.dangerSoft).Border(t.danger)).Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if disabled {
-		button = button.Opacity(0.5)
+		button = button.Opacity(0.35)
 	}
 	button.Children(func() {
-		ui.Column(c).Size(agentStopMarkSize, agentStopMarkSize).Radius(1).Background(a.colors.Text)
+		ui.Column(c).Size(agentStopMarkSize, agentStopMarkSize).Radius(2).Background(t.accentText)
 	})
 	return !disabled && button.Clicked()
 }
 
 // agentAttachButton declares the round + button that picks files to attach to the next prompt.
 func (a *App) agentAttachButton(c ui.C, conversation *agentConversation) {
-	label := i18n.Shared(a.language(), "desktop.agents.attach")
+	label := i18n.Shared(a.language(), "desktop.agents.dock.attachTip")
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Size(agentPillHeight, agentPillHeight).Radius(agentPillHeight/2).Shrink(0).
+	button := ui.ButtonBase(c, label).Size(26, 26).Radius(13).Shrink(0).
 		Items(ui.Center).Justify(ui.Center).Border(1, tones.line).Background(tones.surface1).Tooltip(label).
 		Hover(ui.Look{}.Background(tones.hover).Border(tones.lineStrong)).
 		Pressed(ui.Look{}.Background(tones.active).Border(tones.lineStrong)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	button.Children(func() {
-		ui.Icon(c, icons.Plus).Size(13, 13).Color(a.colors.Subtle).StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
+		ui.Icon(c, icons.AgentAttach).Size(13, 13).Color(a.colors.Text).StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
 	if button.Clicked() {
 		c.After(func() { a.chooseAttachments(conversation) })
@@ -2092,17 +2093,17 @@ func (a *App) agentRoundButton(c ui.C, label string, icon gfx.Icon, disabled boo
 
 // agentRoundButtonTip is agentRoundButton with a tooltip that says more than its name.
 func (a *App) agentRoundButtonTip(c ui.C, label, tip string, icon gfx.Icon, disabled bool) bool {
-	background, color := a.colors.Text, a.colors.Editor
-	if disabled {
-		tones := a.agentTones()
-		background, color = tones.surface2, tones.muted
-	}
+	t := a.agentTokens()
+	background, color := t.accent, agentOnAccent
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Size(agentSendSize, agentSendSize).Radius(agentSendSize / 2).Shrink(0).
 		Items(ui.Center).Justify(ui.Center).Background(background).Tooltip(tip).Disabled(disabled).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Hover(ui.Look{}.Background(t.accentHover))
+	if disabled {
+		button = button.Opacity(0.35)
+	}
 	button.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(color)
+		ui.Icon(c, icons.AgentSend).Size(14, 14).Color(color)
 	})
 	return !disabled && button.Clicked()
 }

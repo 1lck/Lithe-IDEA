@@ -99,7 +99,7 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 			a.agentTabLayout(c, p, conversation, layout)
 			return
 		}
-		a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+		a.agentChatColumn(c, p, conversation, layout, false)
 	})
 }
 
@@ -119,28 +119,9 @@ func (a *App) agentDropArea(box ui.Box, conversation *agentConversation) ui.Box 
 func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
 	column := a.agentDropArea(ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0), conversation)
 	column.Children(func() {
-		a.agentStreamRegion(c, p, conversation, layout)
+		a.agentStreamRegion(c, p, conversation, min(layout, agentLayoutTab))
 		a.agentDockRegion(c, p, conversation, layout, planDocked)
 	})
-}
-
-// agentBounded declares body centered at the layout's width of the transcript, or as it is
-// when the layout runs edge to edge.
-func agentBounded(c ui.C, layout agentLayout, body func()) {
-	switch layout {
-	case agentLayoutNarrow:
-		body()
-	case agentLayoutMedium:
-		ui.Column(c).FillWidth().Shrink(0).PadSides(0, 18, 0, 18).Children(body)
-	case agentLayoutTab:
-		ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(agentStreamComfortable).PadSides(0, 18, 0, 18).Children(body)
-		})
-	case agentLayoutWide:
-		ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(agentStreamWide).PadSides(0, 18, 0, 18).Children(body)
-		})
-	}
 }
 
 // captureAgentTabSplits keeps the user-adjusted rail and inspector widths bounded and adopts

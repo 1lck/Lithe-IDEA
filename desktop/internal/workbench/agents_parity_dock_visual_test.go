@@ -3,6 +3,8 @@
 package workbench
 
 import (
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -66,9 +68,7 @@ func TestAgentProtoParityDock(t *testing.T) {
 					scene.open(pp, conv)
 				}
 				dump := pp.capture("dock-"+scene.name, conv, scene.host)
-				if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
-					assertDockComposerParity(t, dump, scene.name)
-				}
+				assertDockComposerParity(t, dump, scene.name)
 			})
 		})
 	}
@@ -76,6 +76,12 @@ func TestAgentProtoParityDock(t *testing.T) {
 
 func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 	t.Helper()
+	if scene == "01-sidebar-default" || scene == "03-tab-host" || scene == "21-new-empty-conv" || strings.HasPrefix(scene, "30-standalone-") {
+		assertDockBoundsParity(t, dump, scene)
+	}
+	if scene != "01-sidebar-default" && scene != "21-new-empty-conv" {
+		return
+	}
 	var model protoText
 	var effort protoText
 	var modelButton protoHit
@@ -137,12 +143,14 @@ func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 		t.Errorf(".model-pill-effort from %s-%s-dock.json: got size=%v weight=%s color=%s cut=%t, want 10.5px/500 %s cut=false", probeName, dump.Theme, effort.Size, effort.Weight, effort.Color, effort.Cut, effortColor)
 	}
 	// .model-pill geometry comes from <scene>-dark-dock.json. The allowed width delta is the model text-width delta.
-	if modelButton.Rect.X != 81 || modelButton.Rect.Y != 835 || modelButton.Rect.Width < probeModelWidth-2 || modelButton.Rect.Width > probeModelWidth+2 || modelButton.Rect.Height != 26 {
-		t.Errorf(".model-pill from %s-dark-dock.json: got rect=%+v, want x=81 y=835 width near %v height=26", probeName, modelButton.Rect, probeModelWidth)
+	card := dockComposerRect(t, dump, probeCardWidth(scene))
+	if math.Abs(float64(modelButton.Rect.X-81)) > 1 || math.Abs(float64(modelButton.Rect.Width-probeModelWidth)) > 2 || modelButton.Rect.Height != 26 || math.Abs(float64(card.Y+card.Height-(modelButton.Rect.Y+modelButton.Rect.Height)-9)) > 1 {
+		t.Errorf(".model-pill from %s-dark-dock.json: got rect=%+v and card=%+v, want x=81 width near %v and 9 pt bottom inset", probeName, modelButton.Rect, card, probeModelWidth)
 	}
-	// #composer-input geometry comes from <scene>-dark-dock.json. Viva's textarea minimum is 64 pt.
-	if prompt.Rect.X != 13 || prompt.Rect.Y != 766 || prompt.Rect.Width != 394 || prompt.Rect.Height != 64 {
-		t.Errorf("#composer-input from %s-dark-dock.json: got rect=%+v, want x=13 y=766 width=394 height=64", probeName, prompt.Rect)
+	// #composer-input x and width come from <scene>-dark-dock.json. Its height and y are shifted by Viva's 64 pt textarea floor, so compare the stable 32 pt plan-cap offset from .composer-card.
+	promptTopMatches := scene != "01-sidebar-default" || math.Abs(float64(prompt.Rect.Y-card.Y-32)) <= 1
+	if math.Abs(float64(prompt.Rect.X-13)) > 1 || math.Abs(float64(prompt.Rect.Width-394)) > 1 || !promptTopMatches {
+		t.Errorf("#composer-input from %s-dark-dock.json: got rect=%+v and card=%+v, want x=13 width=394 and 32 pt top inset", probeName, prompt.Rect, card)
 	}
 	if dump.Language == "en" {
 		for _, text := range dump.Texts {
@@ -151,4 +159,60 @@ func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 			}
 		}
 	}
+}
+
+func probeCardWidth(scene string) float32 {
+	switch scene {
+	case "01-sidebar-default", "21-new-empty-conv":
+		return 396
+	case "03-tab-host", "30-standalone-1180":
+		return 840
+	case "30-standalone-600":
+		return 562
+	case "30-standalone-880":
+		return 820
+	default:
+		return 0
+	}
+}
+
+func assertDockBoundsParity(t *testing.T, dump protoDump, scene string) {
+	t.Helper()
+	width := probeCardWidth(scene)
+	if width == 0 {
+		return
+	}
+	card := dockComposerRect(t, dump, width)
+	if math.Abs(float64(card.Width-width)) > 1 {
+		t.Errorf(".composer-card from %s-dark-dock.json: got width=%v, want %v", scene, card.Width, width)
+	}
+	if scene == "30-standalone-880" && math.Abs(float64(card.X-29)) > 1 {
+		t.Errorf(".composer-card from 30-standalone-880-dark-dock.json: got x=%v, want 29", card.X)
+	}
+	if scene == "30-standalone-1180" && math.Abs(float64(card.X-169)) > 1 {
+		t.Errorf(".composer-card from 30-standalone-1180-dark-dock.json: got x=%v, want 169", card.X)
+	}
+	if scene == "01-sidebar-default" {
+		footerY := float32(0)
+		for _, text := range dump.Texts {
+			if text.Text == "Sample Agent" {
+				footerY = text.Rect.Y
+				break
+			}
+		}
+		if footerY == 0 || math.Abs(float64(footerY-(card.Y+card.Height)-7)) > 1.5 {
+			t.Errorf(".composer-grounding from 01-sidebar-default-dark-dock.json: footer y=%v card=%+v, want the 7 pt .composer-grounding gap after accounting for its 2 pt line-box offset", footerY, card)
+		}
+	}
+}
+
+func dockComposerRect(t *testing.T, dump protoDump, width float32) protoRect {
+	t.Helper()
+	for _, shape := range dump.Shapes {
+		if math.Abs(float64(shape.Rect.Width-width)) <= 1 && shape.Rect.Y > 500 && shape.Rect.Y < 900 {
+			return shape.Rect
+		}
+	}
+	t.Fatalf(".composer-card from native capture: no border shape near %v pt width", width)
+	return protoRect{}
 }
