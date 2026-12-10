@@ -4,7 +4,7 @@
   "group": "Agent",
   "capability": "在独立 AI 管理窗口查看和管理插件声明的代理、会话、用量、资源与供应商配置。",
   "owner": "AI / 插件平台",
-  "verification": "使用合成代理声明打开 AI 管理窗口，核对会话搜索、详情与导出、用量筛选、资源编辑和供应商保存；切换项目后再次打开，确认复用窗口且未保存草稿保留；plans_view.go、documents_view.go 与 usage_controls_view.go 中通过 w.aside 与 w.agentIcon 间接传入叶子节点的 5 处 named-leaf 调用已清理（#2838），并通过 -tags dev 无头回归测试验证；2026-12-08 named-leaf 清理（#2736）：移除 plans_view.go、servers_check_view.go、sessions_view.go、skills_view.go、usage_ranks_view.go 中 18 处叶子 ui.Text/ui.Wrap 上的 Part/KeyInt 命名，viva vet ./internal/aiwindow/... 退出码 0，aiwindow 的 -tags dev 与 -race 测试通过，AI 管理窗口 524 张无头截图改动前后逐字节一致；release 节点树与各端原生验收状态不变。",
+  "verification": "使用合成代理声明打开 AI 管理窗口，核对会话搜索、详情与导出、用量筛选、资源编辑和供应商保存；切换项目后再次打开，确认复用窗口且未保存草稿保留；plans_view.go、documents_view.go 与 usage_controls_view.go 中通过 w.aside 与 w.agentIcon 间接传入叶子节点的 5 处 named-leaf 调用已清理（#2838），并通过 -tags dev 无头回归测试验证；2026-12-08 named-leaf 清理（#2736）：移除 plans_view.go、servers_check_view.go、sessions_view.go、skills_view.go、usage_ranks_view.go 中 18 处叶子 ui.Text/ui.Wrap 上的 Part/KeyInt 命名，viva vet ./internal/aiwindow/... 退出码 0，aiwindow 的 -tags dev 与 -race 测试通过，AI 管理窗口 524 张无头截图改动前后逐字节一致；2026-12-10 修复指令集编辑器保存期间名称与正文输入框未禁用的缺陷（#2903）：补齐 desktop/internal/aiwindow/library_view.go 中 setEditor 表单的 .Disabled(l.saving) 约束，并通过 TestLibraryInstructionSetEditorDisabledFieldsRejectInputWhileSaving 与 TestVisualLibraryInstructionSetEditorBusyDisabledInputs 无头行为及视觉回归测试验证；release 节点树与各端原生验收状态不变。",
   "notes": "可用配置、恢复命令、用量和资源操作由插件声明及返回数据决定；缺少数据时不能显示完整统计。侧栏快捷键在 macOS 为控制键加命令键加 S，Windows、Linux 为控制键加上档键加 S。",
   "macos": {
     "implementationStatus": "implemented",
@@ -15,6 +15,7 @@
       "desktop/internal/aiwindow/source.go",
       "desktop/internal/aiwindow/providers.go",
       "desktop/internal/aiwindow/library.go",
+      "desktop/internal/aiwindow/library_view.go",
       "desktop/internal/aiwindow/usage_view.go",
       "desktop/internal/aiwindow/disabled_inputs_test.go",
       "desktop/internal/aiwindow/disabled_inputs_visual_test.go"
@@ -29,6 +30,7 @@
       "desktop/internal/aiwindow/source.go",
       "desktop/internal/aiwindow/providers.go",
       "desktop/internal/aiwindow/library.go",
+      "desktop/internal/aiwindow/library_view.go",
       "desktop/internal/aiwindow/usage_view.go",
       "desktop/internal/aiwindow/disabled_inputs_test.go",
       "desktop/internal/aiwindow/disabled_inputs_visual_test.go"
@@ -43,6 +45,7 @@
       "desktop/internal/aiwindow/source.go",
       "desktop/internal/aiwindow/providers.go",
       "desktop/internal/aiwindow/library.go",
+      "desktop/internal/aiwindow/library_view.go",
       "desktop/internal/aiwindow/usage_view.go",
       "desktop/internal/aiwindow/disabled_inputs_test.go",
       "desktop/internal/aiwindow/disabled_inputs_visual_test.go"
