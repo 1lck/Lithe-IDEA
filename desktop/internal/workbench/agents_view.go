@@ -84,8 +84,10 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 	lang := a.language()
 	conversation := a.sidebarConversation()
 	inHistory := v.tab == agentsTabHistory
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
-		if _, hit := a.toolIconButton(c.Part("history"), i18n.Shared(lang, "desktop.agents.history"), icons.History, inHistory, false); hit {
+	showLabels := a.agentShellLayout() >= agentLayoutTab
+	ui.Row(c).Shrink(0).Items(ui.Center).Gap(3).Children(func() {
+		historyLabel := i18n.Shared(lang, "desktop.agents.history")
+		if _, hit := a.agentHeaderButton(c.Part("history"), historyLabel, icons.AgentHistory, agentHeaderLook{on: inHistory, wide: showLabels, text: historyLabel}); hit {
 			c.After(func() {
 				if inHistory {
 					a.chooseAgentsTab(p, agentsTabChat)
@@ -99,7 +101,7 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 			label = i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": v.catalog[0].DisplayName})
 		}
 		startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
-		newButton, hit := a.toolIconButton(c.Part("new"), label, icons.Plus, v.menu == agentsMenuNew, !startable)
+		newButton, hit := a.agentHeaderButton(c.Part("new"), label, icons.AgentNew, agentHeaderLook{on: v.menu == agentsMenuNew, disabled: !startable, wide: showLabels, text: i18n.Shared(lang, "desktop.agents.new")})
 		if hit {
 			c.After(func() {
 				if catalog := a.agentsView.catalog; len(catalog) == 1 {
@@ -114,12 +116,21 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 			a.agentsNewMenu(c.Part("new-menu"), p, newButton, nil)
 		}
 		if conversation != nil && !inHistory {
-			if _, hit := a.toolIconButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor"), icons.ArrowUpRight, false, false); hit {
+			count := ""
+			if n := len(conversation.transcript.Files.Session); n > 0 {
+				count = strconv.Itoa(n)
+			}
+			if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.AgentInspector,
+				agentHeaderLook{on: conversation.drawer == agentDrawerInspector, wide: showLabels, count: count}); hit {
+				c.After(func() { conversation.drawer = agentToggleDrawer(conversation.drawer, agentDrawerInspector) })
+			}
+			if _, hit := a.agentHeaderButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor"), icons.AgentOpenTab,
+				agentHeaderLook{wide: showLabels, iconSize: 13, text: i18n.Shared(lang, "desktop.agents.header.openTab")}); hit {
 				c.After(func() { a.openAgentTab(p, conversation) })
 			}
 		}
 		if a.aiWindow != nil || conversation != nil || slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.HasForm("terminal") || agent.Update != nil }) {
-			more, hit := a.toolIconButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.Ellipsis, v.menu == agentsMenuMore, false)
+			more, hit := a.agentHeaderButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.AgentMore, agentHeaderLook{on: v.menu == agentsMenuMore, wide: showLabels})
 			if hit {
 				c.After(func() { a.agentsView.menu = agentsMenuMore })
 			}
@@ -317,7 +328,12 @@ func (a *App) agentsChat(c ui.C, p *project) {
 		})
 		return
 	}
-	a.agentChatBody(c, p, conversation, false)
+	ui.Column(c).Fill().Children(func() {
+		a.agentChatBody(c, p, conversation, false)
+		if conversation.drawer == agentDrawerInspector {
+			a.agentTabDrawer(c.Part("inspector-drawer"), p, conversation)
+		}
+	})
 }
 
 // agentsEditorSessionsOverview lists the open editor-tab conversations in the sidebar when

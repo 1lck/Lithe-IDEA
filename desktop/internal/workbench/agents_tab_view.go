@@ -253,53 +253,56 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 	})
 }
 
-// agentHeaderLook is how an editor tab header's button looks: words after its icon, a count
-// after them, pressed while what it toggles shows, in the accent color, and the size of its
-// icon, 14 when zero.
+// agentHeaderLook sets the optional content and selected appearance of a header control.
 type agentHeaderLook struct {
-	text, count string
-	on, accent  bool
-	iconSize    float32
+	text, count                string
+	on, accent, wide, disabled bool
+	iconSize                   float32
 }
 
-// agentHeaderButton declares a button of an editor tab's header, or of one of its rails, and
-// reports a click on it. It returns the button, for a menu to hang from.
+// agentHeaderButton puts the icon and any visible label inside one hit target, which also
+// anchors popovers. The accessible name and tooltip can carry more detail than the label.
 func (a *App) agentHeaderButton(c ui.C, label string, icon gfx.Icon, look agentHeaderLook) (ui.Box, bool) {
-	tones := a.agentTones()
+	t := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Height(agentHeaderButtonSize).MinWidth(agentHeaderButtonSize).PadX(6).Gap(5).Radius(7).
-		Items(ui.Center).Justify(ui.Center).Shrink(0).Tooltip(label).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	ink := a.colors.Subtle
-	if look.on || button.State().Hovered {
-		ink = a.colors.Text
-	}
-	if look.on {
-		button = button.Background(tones.surface2)
+	pad := float32(6)
+	if look.wide {
+		pad = 9
 	}
 	if look.accent {
-		button = button.Background(tones.accentSoft).Hover(ui.Look{}.Background(tones.accentHover)).
-			Pressed(ui.Look{}.Background(tones.accentHover))
-		ink = tones.accentText
+		pad = 8
+	}
+	button := ui.ButtonBase(c, label).Height(agentHeaderButtonSize).MinWidth(agentHeaderButtonSize).PadX(pad).Gap(5).
+		Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Center).Shrink(0).Tooltip(label).Disabled(look.disabled).
+		Hover(ui.Look{}.Background(t.surfaceHover)).Pressed(ui.Look{}.Background(t.surfaceActive)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	ink, hoverInk := t.textSecondary, t.textPrimary
+	if look.on || look.accent {
+		button = button.Background(t.accentSoft)
+		ink, hoverInk = t.accentText, t.accentText
+	}
+	if look.accent {
+		button = button.Border(1, t.accentBorder).Hover(ui.Look{}.Background(t.accent))
+		hoverInk = agentOnAccent
+	}
+	if look.disabled {
+		ink, hoverInk = t.textMuted, t.textMuted
 	}
 	size := look.iconSize
 	if size == 0 {
 		size = 14
 	}
 	button.Children(func() {
-		ui.Icon(c, icon).Size(size, size).Color(ink).Shrink(0)
-		if look.text != "" {
-			ui.Text(c, look.text).FontSize(12).Weight(gfx.WeightMedium).Color(ink).Shrink(0)
+		ui.Icon(c, icon).Size(size, size).Color(ink).Shrink(0).StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
+		if look.wide && look.text != "" {
+			ui.Text(c, look.text).FontSize(11.5).Weight(gfx.WeightMedium).Color(ink).Shrink(0).
+				StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
 		}
 		if look.count != "" {
-			ui.Row(c).Height(16).MinWidth(16).PadX(5).Radius(4).Background(tones.surface2).Items(ui.Center).
-				Justify(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, look.count).FontSize(11).Weight(gfx.WeightSemibold).Color(a.colors.Text)
-			})
+			a.agentCountPill(c, look.count, gfx.Color{}, gfx.Color{})
 		}
 	})
-	return button, button.Clicked()
+	return button, !look.disabled && button.Clicked()
 }
 
 // agentTabHeader declares an editor tab's header: the button that shows or hides the rail of
@@ -312,6 +315,7 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 	lang := a.language()
 	tones := a.agentTones()
 	wide := layout == agentLayoutWide
+	showLabels := layout >= agentLayoutTab
 	title := agentConversationTitle(conversation)
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
 		ui.Row(c).FillWidth().Height(agentTabHeaderHeight).PadX(10).Gap(8).Items(ui.Center).Children(func() {
@@ -345,14 +349,14 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 					})
 				}
 			})
-			ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+			ui.Row(c).Shrink(0).Gap(3).Items(ui.Center).Children(func() {
 				count := ""
 				if n := len(conversation.transcript.Files.Session); n > 0 {
 					count = strconv.Itoa(n)
 				}
 				inspectorShown := (wide && v.inspectorOpen) || conversation.drawer == agentDrawerInspector
-				if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.PanelRight,
-					agentHeaderLook{count: count, on: inspectorShown}); hit {
+				if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.AgentInspector,
+					agentHeaderLook{count: count, on: inspectorShown, wide: showLabels}); hit {
 					c.After(func() {
 						if wide {
 							v.inspectorOpen = !v.inspectorOpen
@@ -361,15 +365,12 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 						}
 					})
 				}
-				dock := agentHeaderLook{accent: true, iconSize: 13}
-				if layout != agentLayoutNarrow {
-					dock.text = i18n.Shared(lang, "desktop.agents.dockShort")
-				}
-				if _, hit := a.agentHeaderButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.ArrowDownLeft, dock); hit {
+				dock := agentHeaderLook{accent: true, wide: showLabels, iconSize: 13, text: i18n.Shared(lang, "desktop.agents.header.dock")}
+				if _, hit := a.agentHeaderButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.AgentDockSide, dock); hit {
 					c.After(func() { a.dockAgentTab(p, conversation) })
 				}
 				open := v.menu == agentsMenuTab && v.menuFor == conversation
-				more, hit := a.agentHeaderButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.Ellipsis, agentHeaderLook{on: open})
+				more, hit := a.agentHeaderButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.AgentMore, agentHeaderLook{on: open, wide: showLabels})
 				if hit {
 					c.After(func() { v.menu, v.menuFor = agentsMenuTab, conversation })
 				}

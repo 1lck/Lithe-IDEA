@@ -244,7 +244,6 @@ func (conversation *agentConversation) rowKey(i int) int {
 func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation) {
 	v := &a.agentsView
 	lang := a.language()
-	small := a.theme.Metrics.FontSizeS
 	title := ""
 	if conversation != nil {
 		title = agentConversationTitle(conversation)
@@ -252,35 +251,32 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 		title = i18n.SharedFormat(lang, "desktop.agents.allInEditorPill", map[string]string{"count": strconv.Itoa(len(v.conversations))})
 	}
 	open := v.menu == agentsMenuSwitch
-	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	switcher := ui.ButtonBase(c, title).Height(agentPillHeight).Shrink(1).MinWidth(60).MaxWidth(agentSwitcherWidth).
-		PadSides(0, 6, 0, 8).Gap(6).Radius(7).Items(ui.Center).Border(1, tones.line).Background(tones.surface1).Tooltip(title).
-		Hover(ui.Look{}.Background(tones.surface2)).Pressed(ui.Look{}.Background(tones.surface2)).
+	t := a.agentTokens()
+	switcher := ui.ButtonBase(c, title).Height(28).Shrink(1).MinWidth(60).MaxWidth(agentSwitcherWidth).
+		PadSides(0, 8, 0, 8).Gap(6).Radius(agentRadiusSM).Items(ui.Center).Tooltip(title).
+		Hover(ui.Look{}.Background(t.surfaceHover)).Pressed(ui.Look{}.Background(t.surfaceHover)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if open {
-		switcher = switcher.Background(tones.surface2)
+		switcher = switcher.Background(t.surfaceHover)
 	}
 	switcher.Children(func() {
 		switch {
 		case conversation != nil && (conversation.transcript.ActiveTurn != 0 || conversation.continuing):
 			ui.Spinner(c).Size(13, 13)
 		case conversation != nil:
-			ui.Icon(c, a.agentIcon(conversation.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
+			a.agentBadge(c, conversation.agent.Key())
 		default:
-			ui.Icon(c, icons.Bot).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
+			ui.Icon(c, icons.Bot).Size(17, 17).Color(a.colors.Subtle).Shrink(0)
 		}
-		ui.Text(c, title).FontSize(small + 0.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(t.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
 		if a.agentsHasBackgroundAttention(conversation) {
-			ui.Row(c).Size(6, 6).Radius(3).Background(a.colors.Warning).Shrink(0)
+			ui.Row(c).Size(7, 7).Radius(3.5).Background(t.warning).Shrink(0)
 		}
-		if n := len(v.conversations); n > 1 && conversation != nil {
-			ui.Row(c).Height(16).MinWidth(16).PadX(5).Radius(8).Background(tones.surface2).Items(ui.Center).Justify(ui.Center).
-				Shrink(0).Children(func() {
-				ui.Text(c, strconv.Itoa(n)).FontSize(small - 1.5).Weight(gfx.WeightSemibold).Color(a.colors.Subtle)
-			})
+		if n := len(v.conversations); n > 0 && conversation != nil {
+			a.agentCountPill(c, strconv.Itoa(n), gfx.Color{}, gfx.Color{})
 		}
-		ui.Icon(c, icons.ChevronDown).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
+		ui.Icon(c, icons.AgentChevronDown).Size(11, 11).Color(t.textMuted).Shrink(0)
 	})
 	if switcher.Clicked() {
 		c.After(func() { a.agentsView.menu = agentsMenuSwitch })

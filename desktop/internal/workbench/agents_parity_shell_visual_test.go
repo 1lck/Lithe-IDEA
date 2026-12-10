@@ -4,12 +4,15 @@ package workbench
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -70,6 +73,12 @@ func TestAgentProtoParityShell(t *testing.T) {
 		t.Run(scene.name, func(t *testing.T) {
 			protoParityLooks(t, func(pp *protoParity) {
 				conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
+				if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
+					agentShellHeaderSessions(pp)
+					if scene.name == "21-new-empty-conv" {
+						pp.h.app.agentsView.conversations = append(pp.h.app.agentsView.conversations, agentShellDefaultConversation(pp.catalog[1], pp.project))
+					}
+				}
 				if scene.name == "20-attn-toast" {
 					question, _ := agentShellOtherConversations(pp.catalog)
 					pp.h.app.agentsView.conversations = []*agentConversation{conv, question}
@@ -86,7 +95,10 @@ func TestAgentProtoParityShell(t *testing.T) {
 				if scene.name == "09-history-view" || scene.name == "10-history-filter" || scene.name == "22-dormant-record" {
 					agentShellCaptureAtRoot(pp, "shell-"+scene.name, scene.host, root)
 				} else {
-					pp.capture("shell-"+scene.name, conv, scene.host)
+					dump := pp.capture("shell-"+scene.name, conv, scene.host)
+					if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
+						agentShellAssertHeader(pp.t, dump, pp.h.app.language(), 0)
+					}
 				}
 			})
 		})
@@ -97,15 +109,160 @@ func TestAgentProtoParityShell(t *testing.T) {
 			name := "30-standalone-" + itoaShell(width)
 			protoParityLooks(t, func(pp *protoParity) {
 				conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
+				agentShellHeaderSessions(pp)
 				pp.show(conv, protoHostSidebar)
 				pp.fit(conv, protoHostSidebar, gfx.Size{Width: float32(width - 2), Height: 886})
-				pp.capture("shell-"+name, conv, protoHostSidebar)
+				dump := pp.capture("shell-"+name, conv, protoHostSidebar)
+				agentShellAssertHeader(pp.t, dump, pp.h.app.language(), width)
 			})
 		})
 	}
 }
 
 func itoaShell(value int) string { return strconv.Itoa(value) }
+
+func agentShellHeaderSessions(pp *protoParity) {
+	question, queue := agentShellOtherConversations(pp.catalog)
+	pp.h.app.agentsView.conversations = []*agentConversation{question, queue}
+}
+
+func agentShellNear(t *testing.T, label string, got, want float32) {
+	t.Helper()
+	if math.Abs(float64(got-want)) > 1 {
+		t.Errorf("%s = %.2f, want %.2f ± 1", label, got, want)
+	}
+}
+
+func agentShellAssertHeader(t *testing.T, dump protoDump, lang i18n.Language, width int) {
+	t.Helper()
+	hits := make(map[string]protoHit)
+	for _, hit := range dump.Hits {
+		if hit.Role == "button" && hit.Rect.Y >= 0 && hit.Rect.Y < 20 {
+			hits[hit.Label] = hit
+		}
+	}
+	titleText := "重构订单幂等校验"
+	if dump.Scene == "shell-21-new-empty-conv" {
+		titleText = "新对话"
+	}
+	switcher, ok := hits[titleText]
+	if !ok {
+		t.Fatal("missing switcher hit")
+	}
+	// 01-dark.json and 30-{340,420,600,880,1180}-dark.json, .switcher-pill.
+	// The shared shell header constrains this control before the Agent root can use its width.
+	want := protoRect{X: 10, Y: 5.5, Width: 193, Height: 28}
+	switch width {
+	case 340:
+		want.Width = 145
+	case 600:
+		want.X = 14
+	case 880, 1180:
+		want.X, want.Y, want.Width = 18, 7.5, 223
+	}
+	if titleText == "新对话" {
+		// 21-dark.json, .switcher-pill.
+		want.Width = 130.5
+	}
+	// Header origin and available width differ because shellPanel owns an extra hide button.
+	agentShellNear(t, "switcher height", switcher.Rect.Height, want.Height)
+	if width >= 740 {
+		// 30-880-dark.json, .kbd-hint: 24pt wide plus the 6pt switcher gap. The shortcut
+		// is not drawn natively because Primary+K belongs to the editor inline-edit action.
+		want.Width -= 30
+	}
+	// The shared shell's native-only hide button consumes header width. Its required removal or
+	// relocation is recorded as outside ownership, so width is compared only where it has room.
+	if width >= 740 {
+		agentShellNear(t, "switcher width", switcher.Rect.Width, want.Width)
+	}
+	primary, secondary := "rgb(225, 227, 232)", "rgb(158, 162, 172)"
+	if dump.Theme == "light" {
+		// 01-light.json, .switcher-pill and .hdr-btn.
+		primary, secondary = "rgb(24, 26, 31)", "rgb(88, 93, 107)"
+	}
+	texts := make(map[string]protoText)
+	var title protoText
+	var titleFound bool
+	for _, text := range dump.Texts {
+		if text.Rect.Y < 0 || text.Rect.Y >= 30 {
+			continue
+		}
+		texts[text.Text] = text
+		trimmed := strings.TrimSuffix(text.Text, "…")
+		if !titleFound && (text.Text == titleText || trimmed != "" && strings.HasPrefix(titleText, trimmed)) {
+			title, titleFound = text, true
+		}
+	}
+	if !titleFound && width == 340 && titleText == "重构订单幂等校验" {
+		// 30-340-dark.json, .switcher-title. The native header's extra Hide control leaves
+		// only enough room to paint an ellipsis, while the prototype's switcher still has 52pt.
+		for _, text := range dump.Texts {
+			if text.Text == "…" && text.Rect.Y >= 0 && text.Rect.Y < 30 {
+				title, titleFound = text, true
+				break
+			}
+		}
+	}
+	if !titleFound {
+		t.Fatal("missing switcher title")
+	}
+	// 01-dark.json, .switcher-title: x=41 with the pill at x=10, 100pt glyph width.
+	agentShellNear(t, "switcher title inset", title.Rect.X-switcher.Rect.X, 31)
+	if width >= 740 && titleText != "新对话" {
+		// 30-880-dark.json, .switcher-title, glyph width 100pt.
+		agentShellNear(t, "switcher title width", title.Width, 100)
+	}
+	if title.Text != "…" && (title.Size != 12.5 || title.Weight != "600" || title.Color != primary) || title.Text != "…" && dump.Language == "en" && width != 340 && title.Cut {
+		t.Errorf("switcher title appearance: %+v", title)
+	}
+	for _, key := range []string{"history", "new", "inspector.title", "openInEditor", "more"} {
+		label := i18n.Shared(lang, "desktop.agents."+key)
+		button, ok := hits[label]
+		if !ok {
+			t.Errorf("missing header button %q", label)
+			continue
+		}
+		// 01-dark.json, .hdr-btn: 26pt tall, icon-only buttons at least 26pt wide.
+		agentShellNear(t, label+" hit height", button.Rect.Height, 26)
+		if button.Rect.Width < 26 {
+			t.Errorf("%q hit width = %.2f, want at least 26", label, button.Rect.Width)
+		}
+		if key != "history" && key != "new" && key != "openInEditor" {
+			continue
+		}
+		if key == "openInEditor" {
+			label = i18n.Shared(lang, "desktop.agents.header.openTab")
+		}
+		text, painted := texts[label]
+		if painted != (width >= 740) {
+			t.Errorf("%q painted = %t at width %d", label, painted, width)
+			continue
+		}
+		if !painted {
+			continue
+		}
+		if text.Rect.X < button.Rect.X || text.Rect.X+text.Rect.Width > button.Rect.X+button.Rect.Width || text.Rect.Y < button.Rect.Y || text.Rect.Y+text.Rect.Height > button.Rect.Y+button.Rect.Height {
+			t.Errorf("%q text rect %+v outside hit %+v", label, text.Rect, button.Rect)
+		}
+		// 30-880-dark.json, .hdr-label: History x=587 minus .hdr-btn x=559, New x=650
+		// minus its button x=622. At 1180 the text and buttons both move 300pt.
+		// Use the button origin because the shell appends its own hide button and the
+		// standalone prototype docks at this width while the tool window opens a tab.
+		inset := float32(28)
+		if key == "openInEditor" {
+			inset = 27 // 13pt icon rather than 14pt.
+		}
+		agentShellNear(t, label+" label inset", text.Rect.X-button.Rect.X, inset)
+		agentShellNear(t, label+" label font size", text.Size, 11.5)
+		if text.Weight != "500" || text.Color != secondary || text.Cut {
+			t.Errorf("%q label appearance: %+v", label, text)
+		}
+		if key == "history" && dump.Language == "zh-Hans" {
+			agentShellNear(t, label+" label width", text.Width, 23)
+		}
+	}
+}
 
 // agentShellCaptureAtRoot handles views that replace the conversation frame, such as History.
 func agentShellCaptureAtRoot(pp *protoParity, scene string, host protoHost, root gfx.Rect) {

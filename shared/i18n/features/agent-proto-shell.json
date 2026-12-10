@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.header.openTab",
+      "description": "Visible Agent header label for moving the conversation into an editor tab.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.header.dock",
+      "description": "Visible Agent header label for docking the conversation in the Agent tool window.",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.header.openTab": "Open in Tab",
+      "desktop.agents.header.dock": "Dock to Sidebar"
+    },
+    "zh-CN": {
+      "desktop.agents.header.openTab": "标签页打开",
+      "desktop.agents.header.dock": "停靠侧栏"
+    }
+  }
+}
