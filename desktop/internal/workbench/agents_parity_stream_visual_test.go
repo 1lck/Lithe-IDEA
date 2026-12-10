@@ -353,6 +353,7 @@ func TestAgentStreamPrototypeScenes19And25(t *testing.T) {
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
 			dump := pp.capture("stream-19-conv-queue-working", conversation, protoHostSidebar)
 			assertStreamSceneColumn(pp, dump, 22, 384, conversation.streamGutter) // 19-conv-queue-working-{dark,light}-stream.json: .stream-inner x and width.
+			assertStreamFilePill(pp, dump)
 		})
 	})
 	t.Run("25-tab-conv-queue", func(t *testing.T) {
@@ -362,6 +363,44 @@ func TestAgentStreamPrototypeScenes19And25(t *testing.T) {
 			pp.capture("stream-25-tab-conv-queue", conversation, protoHostTab)
 		})
 	})
+}
+
+func assertStreamFilePill(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	// 19-conv-queue-working-{dark,light}-stream.json: first .file-pill, x=75.5 and h=22.
+	const name = "ReportExportRepository.java"
+	for _, hit := range dump.Hits {
+		if hit.Label != name {
+			continue
+		}
+		if pp.look.language == "zh-Hans" {
+			assertStreamNear(t, "file pill x", hit.Rect.X, 75.5)
+		}
+		assertStreamNear(t, "file pill height", hit.Rect.Height, 22)
+		wantBorder, wantFill, wantInk := "rgb(47, 50, 56)", "rgb(43, 46, 51)", "rgb(225, 227, 232)"
+		if pp.look.theme == "light" {
+			wantBorder, wantFill, wantInk = "rgb(235, 238, 243)", "rgb(241, 243, 246)", "rgb(24, 26, 31)"
+		}
+		var border, fill bool
+		for _, box := range dump.Boxes {
+			if box.Color == wantBorder && box.Radius == 4 && box.Rect.Height == hit.Rect.Height && math.Abs(float64(box.Rect.X-hit.Rect.X)) <= 1 && math.Abs(float64(box.Rect.Y-hit.Rect.Y)) <= 1 {
+				border = true
+			}
+			if box.Color == wantFill && box.Rect.Height == hit.Rect.Height-2 && math.Abs(float64(box.Rect.X-hit.Rect.X-1)) <= 1 && math.Abs(float64(box.Rect.Y-hit.Rect.Y-1)) <= 1 {
+				fill = true
+			}
+		}
+		if !border || !fill {
+			t.Errorf("file pill border or fill missing (want %s and %s)", wantBorder, wantFill)
+		}
+		text := streamTextPrefix(t, dump, name)
+		if text.Size != 11 || !text.Mono || text.Weight != "400" || text.Color != wantInk || text.Cut {
+			t.Errorf("file pill name: %+v, want 11 pt regular mono, %s and no clipping", text, wantInk)
+		}
+		return
+	}
+	t.Fatal("scene 19 file pill is missing")
 }
 
 func TestAgentTranscriptScrollbarGutter(t *testing.T) {

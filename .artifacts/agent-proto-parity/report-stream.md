@@ -14,6 +14,7 @@
 
 ## Changes needed outside my ownership
 
+
 ## Questions
 
 Fixed in 11b7e33f1: padding outside max width, relative insets, symmetric turn gap. Root layout now reaches standalone and record hosts. Scene 22 probe has `.stream-inner` width 384 at the 420 px root.
@@ -101,9 +102,17 @@ P2 footer correction (`4ada53cd7`): `agentUserRow` now sizes the footer, copy bu
 | `.worked-header` | left overhang and content-sized hit/background | x=15, y=152.5, w=384, h=40.5 with padding 4px 7px and margin-left -7px (`01-sidebar-default-dark-stream.json`, prototype.html:789–793) | content-sized heading in a `-7` inset row. The native snapshot reports x=15 and h=40.5 (`agentTranscriptView`, `agentWorkedRow`) | A |
 
 | `.worked-title`, `.worked-sub` | text color and line box | x=22, y=156.5, 74.5×16.5 and x=22, y=174, 88×15 (`01-sidebar-default-dark-stream.json`) | x=22, y=156.56 and y=174.06, with matching line heights and semantic text tokens (`agentWorkedRow`) | A |
-| `.thought-row`, `.thought-trigger`, `.thought-body` | trigger geometry, expanded card and purple icon | folded trigger is absent in the default prototype capture; CSS 810–823 sets 3×6 padding, -6 left margin, 5 gap and 4 gap before its body (`01-sidebar-default-dark-stream.json`) | trigger matches the expanded fixture's native layout. Prototype's default fixture is folded, so expanded body geometry remains unasserted | A |
+| `.thought-row`, `.thought-trigger`, `.thought-body` | trigger geometry, expanded card and purple icon | folded trigger is absent in the default prototype capture; CSS 810–823 sets 3×6 padding, -6 left margin, 5 gap and 4 gap before its body (`01-sidebar-default-dark-stream.json`) | the native fixture opens the trigger. The folded prototype capture has no expanded body geometry to assert | A |
 | `.turn-assistant`, `.worked-rail` | spacing | prose gap 9, worked rail gap 6 (`01-sidebar-default-dark-stream.json`, prototype.html:801–805) | row-kind gaps now use 9 for prose and 6 among rail rows (`agentTranscriptRowGap`) | A |
 
-P3 commit `<hash>`: content-sized worked heading and prototype rail spacing are implemented. Probe-backed assertions cover the worked heading x/height and title/summary x/y across all four looks. Earlier captures exposed a one-point title offset caused by centered row items. The heading now vertically centers its title line while preserving the 40.5 pt block. Default prototype probes fold the thought trigger, while the native fixture opens it, so thought detail geometry is left for follow-up comparison when a matching open probe exists.
+P3 commit `fbb6362c0`: content-sized worked heading and prototype rail spacing are implemented. Probe-backed assertions cover the worked heading x/height and title/summary x/y across all four looks. Earlier captures exposed a one-point title offset caused by centered row items. The heading now vertically centers its title line while preserving the 40.5 pt block. Default prototype probes fold the thought trigger, while the native fixture opens it, so thought detail geometry is left for follow-up comparison when a matching open probe exists.
 
 Side-by-side images: `runs/stream/sbs/01-worked-dark-zh-P3.png`, `runs/stream/sbs/19-conv-queue-working-dark-zh-P3.png`.
+
+## P4 Steps, file pills and command card
+
+| prototype selector | property | prototype value (probe file) | previous native value | class |
+|---|---|---|---|---|
+| `.step-line` | height and gap | 24 pt minimum and gap 6 (`19-conv-queue-working-dark-stream.json`) | 22 pt height and gap 7 (`agentToolView`) | A |
+| `.file-pill` | height, gap, padding, surface and border | 22 pt, gap 5, padding 0/7, surface and subtle border (`19-conv-queue-working-{dark,light}-stream.json`) | 24 pt, gap 6, padding 0/8, no border (`agentFilePill`) | A |
+| `.cmd-exec-card` | surface, border and radius | elevated, border, radius-md (`prototype.html:850–853`) | surface, custom radius and a second inset from padding (`agentStepCard`) | A |

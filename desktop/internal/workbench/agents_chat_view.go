@@ -388,7 +388,7 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 			switch shown.kind {
 			case agentRowWorked:
 				left = -7
-			case agentRowTool, agentRowThought:
+			case agentRowTool:
 				left = agentRailInset
 			}
 			padTop, padBottom := gapBefore/2, gapAfter/2
@@ -614,8 +614,8 @@ func (a *App) agentChevron(c ui.C, open bool, size float32) {
 // agentStepCard is the card a step shows in: a command run, a thought opened or a step's output.
 // Its children follow.
 func (a *App) agentStepCard(c ui.C) ui.Box {
-	tones := a.agentTones()
-	return ui.Column(c).FillWidth().Radius(agentChangedRadius).Border(1, tones.line).Background(tones.surface1).Pad(1).Clip()
+	tokens := a.agentTokens()
+	return ui.Column(c).FillWidth().Radius(agentRadiusMD).Border(1, tokens.border).Background(tokens.elevated).Clip()
 }
 
 // agentThoughtRow declares the agent's reasoning on its turn's rail: a quiet toggle that opens
@@ -752,6 +752,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		a.agentCommandCard(c, p, lang, conversation, entry)
 		return
 	}
+	tokens := a.agentTokens()
 	output := strings.TrimRight(entry.Output, "\n")
 	// A call that changed a file opens into the change even without output.
 	hasBody := output != "" || entry.Diff != nil
@@ -779,8 +780,10 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		if len(files) > 0 {
 			home, _ := os.UserHomeDir()
 			dir := agentFileDir(p, conversation)
-			ui.Flow(c).FillWidth().Gap(7).LineGap(6).Items(ui.Center).Children(func() {
-				ui.Text(c, verb).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
+			ui.Flow(c).FillWidth().MinHeight(24).Gap(6).LineGap(6).Items(ui.Center).Children(func() {
+				ui.Row(c).Height(24).Items(ui.Center).Shrink(0).Children(func() {
+					ui.Text(c, verb).FontSize(agentStepFontSize).Color(tokens.textMuted)
+				})
 				for i, location := range files {
 					a.agentFilePill(c.KeyInt(i), p, dir, home, location)
 				}
@@ -797,17 +800,17 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 			})
 		} else {
 			ui.Row(c).FillWidth().Children(func() {
-				line := ui.Row(c).Height(agentStepHeight).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center)
+				line := ui.Row(c).Height(24).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center)
 				if hasBody {
-					line = a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
+					line = a.agentRowHead(c.Part("head"), title).Height(24).Gap(6).PadSides(0, 6, 0, 0)
 				}
 				line.Children(func() {
 					if verb != "" {
-						ui.Text(c, verb).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
+						ui.Text(c, verb).FontSize(agentStepFontSize).Color(tokens.textMuted).Shrink(0)
 					} else {
-						ui.Icon(c, agentToolIcon(entry.ToolKind)).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
+						ui.Icon(c, agentToolIcon(entry.ToolKind)).Size(12, 12).Color(tokens.textMuted).Shrink(0)
 					}
-					ui.Text(c, title).FontSize(agentStepFontSize).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(c, title).FontSize(agentStepFontSize).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 					counts()
 					a.agentToolState(c, lang, entry.Status)
 					if hasBody {
@@ -1002,22 +1005,25 @@ func agentPromptFolder(root, home string) string {
 // agentFilePill declares the pill of a file a step touched: the badge of its kind, its name and
 // the line, opening the file there. Its tooltip is where the file is, home written as ~.
 func (a *App) agentFilePill(c ui.C, p *project, dir, home string, location agents.ToolLocation) {
-	tones := a.agentTones()
+	tokens := a.agentTokens()
 	location.Path = agentFilePath(dir, location.Path)
 	name := filepath.Base(location.Path)
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	pill := ui.ButtonBase(c, name).Height(24).PadX(8).Gap(6).Radius(6).Shrink(1).MinWidth(0).Items(ui.Center).
-		Background(tones.surface2).Hover(ui.Look{}.Background(tones.active)).Pressed(ui.Look{}.Background(tones.active)).
+	pill := ui.ButtonBase(c, name).Height(22).PadX(7).Gap(5).Radius(agentRadiusXS).Shrink(1).MinWidth(0).Items(ui.Center).
+		Border(1, tokens.borderSubtle).Background(tokens.surface).
+		Hover(ui.Look{}.Border(tokens.accentBorder).Background(tokens.accentSoft)).
+		Pressed(ui.Look{}.Border(tokens.accentBorder).Background(tokens.accentSoft)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(agentHomePath(agentShownPath(p, location.Path), home))
 	pill.Children(func() {
 		if tag, fill, ink, ok := a.agentFileBadge(name); ok {
-			ui.Row(c).Shrink(0).PadX(4).PadY(1).Radius(4).Background(fill).Children(func() {
+			ui.Row(c).Shrink(0).PadX(4).PadY(1).Radius(agentRadiusXS).Background(fill).Children(func() {
 				ui.Text(c, tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink)
 			})
 		}
-		ui.Text(c, name).FontSize(agentStepFontSize).Weight(gfx.WeightMedium).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, name).FontSize(11).Mono().Color(tokens.textPrimary).StateFrom(pill).Hover(ui.Look{}.Color(tokens.accentText)).
+			Pressed(ui.Look{}.Color(tokens.accentText)).Ellipsis().Shrink(1).MinWidth(0)
 		if location.Line > 0 {
-			ui.Text(c, "#L"+strconv.FormatUint(location.Line, 10)).FontSize(11).Mono().Color(a.colors.Subtle).Shrink(0)
+			ui.Text(c, "#L"+strconv.FormatUint(location.Line, 10)).FontSize(10.5).Mono().Color(tokens.textMuted).Shrink(0)
 		}
 	})
 	if pill.Clicked() {
