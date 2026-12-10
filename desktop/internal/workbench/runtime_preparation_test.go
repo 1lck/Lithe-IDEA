@@ -236,7 +236,7 @@ func TestRuntimePreparationStatusVisibleAcrossNonLSPDocumentTabs(t *testing.T) {
 		t.Fatal("failed document did not open")
 	}
 	failedDoc.languageID = "other"
-	a.recordPluginServerFailure(f.p, "other", "dev.example.other", "1", errors.New("boom"), nil, 0)
+	a.recordPluginServerFailure(f.p, "other", "dev.example.other", "1", errors.New("boom"))
 	a.selectDocument(f.p, failedDoc.id)
 	f.h.settle()
 	if got := a.lspStatusText(); got != i18n.Shared(a.language(), "desktop.status.lspFailed") {

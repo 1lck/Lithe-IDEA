@@ -359,6 +359,7 @@ func (s *windowSessions) leave(a *App) {
 	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.stopWatchingDiagnostics()
+	a.stopLSPLog()
 	a.closeClone()
 	a.closeNewProject()
 	a.closeSettingsWindow()

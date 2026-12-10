@@ -39979,7 +39979,8 @@
       "id": "logs.language.clearHelp",
       "description": "Tooltip of the Clear View button in the LSP Logs tab",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Clear only the selected server's visible logs. Collected diagnostic logs are kept.",
@@ -40001,7 +40002,8 @@
       "id": "logs.language.minimumLevel",
       "description": "Accessibility label of the minimum log level picker in the LSP Logs tab",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Minimum level",
@@ -57286,7 +57288,8 @@
       "id": "native.error",
       "description": "Native UI: Error",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Error",
@@ -66900,7 +66903,8 @@
       "id": "native.logInfoLevel",
       "description": "Native LSP status and log viewer",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Info",
@@ -95341,7 +95345,8 @@
       "id": "native.warning",
       "description": "Native UI: Warning",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Warning",

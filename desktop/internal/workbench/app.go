@@ -331,6 +331,8 @@ type Kernel interface {
 	PinMarketplaceSource(ctx context.Context, url, commit string) (core.MarketplaceSource, error)
 	ValidateMarketplaceIndex(context.Context, json.RawMessage, core.MarketplaceSourceKind, string, map[string][]int) (core.MarketplaceIndex, error)
 	RecommendMarketplacePlugins(ctx context.Context, platform string, workspaceFiles []string, catalogs []core.MarketplaceRecommendationCatalog, hostCapabilities map[string][]int, installedPluginIDs []string, dismissedPluginIDs []string) (core.MarketplaceRecommendationResult, error)
+	ResolveEngineLogSubject(ctx context.Context, request core.EngineLogSubjectRequest) (core.EngineLogSubject, error)
+	ParseLogFilter(ctx context.Context, expression string) (core.LogFilter, error)
 }
 
 // Options configure a window.
@@ -1444,6 +1446,7 @@ func (a *App) shutdownSessions() {
 		session.cancelGitHubAccount()
 		session.unsubscribeSettings()
 		session.stopWatchingDiagnostics()
+		session.stopLSPLog()
 		session.closingProject = false
 		if p := session.project; p != nil {
 			session.disposeProject(p)
@@ -2126,6 +2129,7 @@ func (a *App) disposeProject(p *project) {
 	// A language server is bound to the workspace it was started for, so it goes
 	// with the project rather than outliving it.
 	a.stopAllPluginServers()
+	a.resetLSPLog()
 	a.clearAllPluginDiagnostics()
 	a.problems.reset()
 	a.toolchainRoot.Store(nil)

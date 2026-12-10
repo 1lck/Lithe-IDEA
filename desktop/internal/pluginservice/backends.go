@@ -67,6 +67,12 @@ type LanguageSession struct {
 	languageSessionState
 }
 
+// LanguageServerProviderID returns the provider identifier passed to Core when starting the
+// language server owned by pluginID.
+func LanguageServerProviderID(pluginID string) string {
+	return pluginID + "/language-server"
+}
+
 // StartLanguageServer starts the language server of the plugin that serves
 // languageID, if an enabled plugin declares one.
 //
@@ -126,7 +132,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		Manifest:           manifest,
 		PackageDirectory:   entry.Installed.Path,
 		PluginID:           entry.Installed.ID,
-		ProviderID:         entry.Installed.ID + "/language-server",
+		ProviderID:         LanguageServerProviderID(entry.Installed.ID),
 		LanguageID:         languageID,
 		Attempt:            attempt,
 		StateDirectory:     stateDirectory,
