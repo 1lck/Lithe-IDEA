@@ -65,8 +65,90 @@ func TestAgentProtoParityDock(t *testing.T) {
 				if scene.open != nil {
 					scene.open(pp, conv)
 				}
-				pp.capture("dock-"+scene.name, conv, scene.host)
+				dump := pp.capture("dock-"+scene.name, conv, scene.host)
+				if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
+					assertDockComposerParity(t, dump, scene.name)
+				}
 			})
 		})
+	}
+}
+
+func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
+	t.Helper()
+	var model protoText
+	var effort protoText
+	var modelButton protoHit
+	var prompt protoHit
+	modelName := "Sonnet 4.6"
+	probeModelWidth := float32(142.812)
+	if scene == "21-new-empty-conv" {
+		modelName = "GPT-5.3 Codex"
+		probeModelWidth = 166.852
+	}
+	modelFound := false
+	effortFound := false
+	modelButtonFound := false
+	promptFound := false
+	for _, text := range dump.Texts {
+		if text.Text == modelName {
+			model, modelFound = text, true
+		}
+		if text.Text == "High" {
+			effort, effortFound = text, true
+		}
+	}
+	for _, hit := range dump.Hits {
+		if hit.Label == modelName+" · High" {
+			modelButton, modelButtonFound = hit, true
+		}
+		if hit.Role == "textfield" {
+			prompt, promptFound = hit, true
+		}
+	}
+
+	probeName := "01-sidebar-default"
+	if scene == "21-new-empty-conv" {
+		probeName = "21-new-empty-conv"
+	}
+	if !modelFound {
+		t.Fatalf(".model-pill-name from %s-dark-dock.json: %s text was not captured", probeName, modelName)
+	}
+	if !effortFound {
+		t.Fatalf(".model-pill-effort from %s-dark-dock.json: High text was not captured", probeName)
+	}
+	if !modelButtonFound {
+		t.Fatalf(".model-pill from %s-dark-dock.json: settings button was not captured", probeName)
+	}
+	if !promptFound {
+		t.Fatalf("#composer-input from %s-dark-dock.json: textarea hit was not captured", probeName)
+	}
+
+	modelColor, effortColor := "rgb(225, 227, 232)", "rgb(111, 116, 127)"
+	if dump.Theme == "light" {
+		modelColor, effortColor = "rgb(24, 26, 31)", "rgb(134, 139, 152)"
+	}
+	// .model-pill-name values come from <scene>-dark-dock.json.
+	if model.Size != 11.5 || model.Weight != "500" || model.Color != modelColor || model.Cut {
+		t.Errorf(".model-pill-name from %s-%s-dock.json: got text=%q size=%v weight=%s color=%s cut=%t, want %q at 11.5px/500 %s cut=false", probeName, dump.Theme, model.Text, model.Size, model.Weight, model.Color, model.Cut, modelName, modelColor)
+	}
+	// .model-pill-effort values come from <scene>-dark-dock.json.
+	if effort.Size != 10.5 || effort.Weight != "500" || effort.Color != effortColor || effort.Cut {
+		t.Errorf(".model-pill-effort from %s-%s-dock.json: got size=%v weight=%s color=%s cut=%t, want 10.5px/500 %s cut=false", probeName, dump.Theme, effort.Size, effort.Weight, effort.Color, effort.Cut, effortColor)
+	}
+	// .model-pill geometry comes from <scene>-dark-dock.json. The allowed width delta is the model text-width delta.
+	if modelButton.Rect.X != 81 || modelButton.Rect.Y != 835 || modelButton.Rect.Width < probeModelWidth-2 || modelButton.Rect.Width > probeModelWidth+2 || modelButton.Rect.Height != 26 {
+		t.Errorf(".model-pill from %s-dark-dock.json: got rect=%+v, want x=81 y=835 width near %v height=26", probeName, modelButton.Rect, probeModelWidth)
+	}
+	// #composer-input geometry comes from <scene>-dark-dock.json. Viva's textarea minimum is 64 pt.
+	if prompt.Rect.X != 13 || prompt.Rect.Y != 766 || prompt.Rect.Width != 394 || prompt.Rect.Height != 64 {
+		t.Errorf("#composer-input from %s-dark-dock.json: got rect=%+v, want x=13 y=766 width=394 height=64", probeName, prompt.Rect)
+	}
+	if dump.Language == "en" {
+		for _, text := range dump.Texts {
+			if text.Rect.Y >= prompt.Rect.Y && text.Rect.Y < prompt.Rect.Y+prompt.Rect.Height && text.Cut {
+				t.Errorf("#composer-input from %s-dark-en-dock.json: English text %q is cut", probeName, text.Text)
+			}
+		}
 	}
 }

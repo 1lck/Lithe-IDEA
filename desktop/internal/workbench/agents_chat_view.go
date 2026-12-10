@@ -61,7 +61,9 @@ const (
 	// card, and agentChangedRadius the card of a turn's changed files.
 	agentCardRadius     = 14
 	agentComposerRadius = 16
-	agentChangedRadius  = 11
+	// agentPromptCardRadius is the composer-card radius in the dock prototype, CSS section 1180.
+	agentPromptCardRadius = 13
+	agentChangedRadius    = 11
 	// agentChangedShown bounds the changed files a turn lists.
 	agentChangedShown = 10
 	// agentLocationsShown bounds the files a step lists.
@@ -1314,12 +1316,12 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 		return
 	}
 	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
-		// The card's children are inset by its border's width, so they leave the border showing
-		// where they have a fill of their own, and are clipped to its corners.
-		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
-			Shadow(gfx.ShadowSM).Pad(1).Clip()
+		// Keep the contents inside the rounded border when a plan or image fills the top.
+		tokens := a.agentTokens()
+		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
+			Background(tokens.elevated).Pad(0).Clip()
 		if conversation.drop.Over() {
-			shell = shell.Border(1, a.colors.Accent).Ring(3, tones.accentSoft)
+			shell = shell.Border(1, tokens.accent).Ring(2, tokens.accentSoft)
 		}
 		var field ui.Box
 		shell.Children(func() {
@@ -1333,20 +1335,13 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, conversation.detach)
 				})
 			}
-			// The field insets its text by the theme's control padding; the rest of the way in is
-			// around it.
-			inset := float32(agentPromptTextX)
-			if wide {
-				inset = agentPromptTextXWide
-			}
-			ui.Column(c).FillWidth().PadX(max(inset-a.theme.Metrics.TextInsetX(), 0)).Children(func() {
-				field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
-					i18n.SharedFormat(lang, "desktop.agents.promptPlaceholder", map[string]string{
-						"agent": conversation.agent.DisplayName, "send": shortcuts.Keycaps(agentSendChord),
-					})).
-					FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
-					OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
-			})
+			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+				i18n.SharedFormat(lang, "desktop.agents.dock.promptPlaceholder", map[string]string{
+					"agent": conversation.agent.DisplayName, "send": shortcuts.Keycaps(agentSendChord),
+				})).
+				FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
+				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
+				OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
 			// During a turn the prompt joins the queue, where its row can still send it into the
 			// turn; an agent that only takes steering gets it in the turn at once.
 			if field.Shortcut(ui.Primary, "enter") {
@@ -1371,15 +1366,15 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 					ui.Text(c, statusText).FontSize(agentMetaFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
-			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
 				// In a narrow window the pills give way, so the usage and the Send button stay in
 				// the card.
-				ui.Row(c).Shrink(1).MinWidth(0).Gap(5).Items(ui.Center).Children(func() {
+				ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
 					a.agentAttachButton(c.Part("attach"), conversation)
-					a.agentSettingsPills(c, p, conversation)
+					a.agentSettingsPills(c, p, conversation, wide)
 				})
 				ui.Spacer(c)
-				ui.Row(c).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+				ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
 					if agentShowsMeters(t, wide) {
 						a.agentMeters(c.Part("meters"), conversation, wide)
 					}
@@ -1387,8 +1382,8 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				})
 			})
 		})
-		a.agentInlinePrompt(field, conversation)
-		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
+		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
+		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
 		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})
 }
@@ -1479,9 +1474,9 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 }
 
 // agentSettingsPills keeps permission modes behind one shield icon. Model and
-// effort use separate pills in a wide tab, and share one in a narrow sidebar.
+// effort share a pill so both settings stay together in narrow and wide hosts.
 // A backend without settings shows only the model and effort it reported.
-func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversation) {
+func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversation, wide bool) {
 	t := conversation.transcript
 	if len(t.ConfigOptions) == 0 {
 		model := t.Model
@@ -1489,22 +1484,28 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 			model = t.Usage.Model
 		}
 		if label := strings.TrimSpace(model + " " + t.Effort); label != "" {
-			a.agentChip(c.Part("model"), label, a.agentIcon(conversation.agent.Key()))
+			a.agentChip(c.Part("model"), label, conversation.agent.Key(), wide)
 		}
 		return
 	}
+	tokens := a.agentTokens()
 	help := i18n.Shared(a.language(), "desktop.agents.session.menu")
 	var anchor ui.Box
 	if mode := t.Setting("mode"); mode != nil {
 		label := agentSettingHeading(a.language(), mode)
 		open := conversation.settingsOpen && conversation.settingsFrom == "mode"
-		button := ui.ButtonBase(c.Part("mode"), label).Size(agentPillHeight, agentPillHeight).Radius(6).
-			Shrink(0).Items(ui.Center).Justify(ui.Center).Tooltip(agentShownName(conversation, mode)).
-			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
+		button := ui.ButtonBase(c.Part("mode"), label).Size(agentPillHeight, agentPillHeight).Radius(agentPillHeight/2).
+			Border(1, tokens.border).Background(tokens.surface).Shrink(0).Items(ui.Center).Justify(ui.Center).Tooltip(agentShownName(conversation, mode)).
+			Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
+			Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong))
 		if open {
-			button = button.Background(a.colors.Active)
+			button = button.Background(tokens.accentSoft).Border(1, tokens.accentBorder)
 		}
-		button.Children(func() { ui.Icon(c, icons.Shield).Size(15, 15).Color(a.colors.Subtle) })
+		ink := tokens.textSecondary
+		if open {
+			ink = tokens.accentText
+		}
+		button.Children(func() { ui.Icon(c, icons.AgentShield).Size(13, 13).Color(ink) })
 		if button.Clicked() {
 			c.After(func() {
 				conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "mode", mode.ID
@@ -1527,7 +1528,7 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 		main = name
 	}
 	open := conversation.settingsOpen && conversation.settingsFrom == "settings"
-	box := a.agentPill(c.Part("settings"), name, main, suffix, a.agentIcon(conversation.agent.Key()), open).Tooltip(help)
+	box := a.agentPill(c.Part("settings"), name, main, suffix, conversation.agent.Key(), open, wide).Tooltip(help)
 	if box.Clicked() {
 		c.After(func() {
 			conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "settings", ""
@@ -1548,36 +1549,44 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 // agentPill declares a round pill of the prompt card named name, showing main after icon and
 // suffix, when set, after it in smaller, quieter type, with a chevron that says it opens a
 // menu, open while it does.
-func (a *App) agentPill(c ui.C, name, main, suffix string, icon gfx.Icon, open bool) ui.Box {
-	tones := a.agentTones()
+func (a *App) agentPill(c ui.C, name, main, suffix, key string, open, wide bool) ui.Box {
+	tokens := a.agentTokens()
+	maxWidth := float32(170)
+	if wide {
+		maxWidth = 215
+	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	pill := ui.ButtonBase(c, name).Height(agentPillHeight).Shrink(1).MinWidth(0).PadX(9).Gap(5).Radius(agentPillHeight/2).
-		Items(ui.Center).Border(1, tones.line).Background(tones.surface1).
-		Hover(ui.Look{}.Background(tones.hover).Border(tones.lineStrong)).
-		Pressed(ui.Look{}.Background(tones.active).Border(tones.lineStrong)).
+	pill := ui.ButtonBase(c, name).Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(8).Gap(5).Radius(agentPillHeight/2).
+		Items(ui.Center).Border(1, tokens.border).Background(tokens.surface).
+		Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
+		Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if open {
-		pill = pill.Background(tones.active).Border(1, tones.lineStrong)
+		pill = pill.Background(tokens.accentSoft).Border(1, tokens.accentBorder)
 	}
 	pill.Children(func() {
-		ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-		ui.Text(c, main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		a.agentBadge(c.Part("badge"), key)
+		ui.Text(c, main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
 		if suffix != "" {
-			ui.Text(c, suffix).FontSize(agentMetaFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(2).MinWidth(0)
+			ui.Text(c, suffix).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.textMuted).Shrink(0)
 		}
-		ui.Icon(c, icons.ChevronDown).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
+		ui.Icon(c, icons.AgentChevronDownBold).Size(10, 10).Color(tokens.textMuted).Shrink(0)
 	})
 	return pill
 }
 
 // agentChip declares a pill of the prompt card that only names label after icon: the model and
 // effort of a backend that reports no settings, which cannot be changed here.
-func (a *App) agentChip(c ui.C, label string, icon gfx.Icon) {
-	tones := a.agentTones()
-	ui.Row(c).Height(agentPillHeight).Shrink(1).MinWidth(0).PadX(9).Gap(5).Radius(agentPillHeight/2).Items(ui.Center).
-		Border(1, tones.line).Background(tones.surface1).Children(func() {
-		ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-		ui.Text(c, label).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+func (a *App) agentChip(c ui.C, label, key string, wide bool) {
+	tokens := a.agentTokens()
+	maxWidth := float32(170)
+	if wide {
+		maxWidth = 215
+	}
+	ui.Row(c).Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(8).Gap(5).Radius(agentPillHeight/2).Items(ui.Center).
+		Border(1, tokens.border).Background(tokens.surface).Children(func() {
+		a.agentBadge(c.Part("badge"), key)
+		ui.Text(c, label).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
 	})
 }
 

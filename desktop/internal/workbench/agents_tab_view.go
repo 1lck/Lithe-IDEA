@@ -127,14 +127,20 @@ func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversatio
 // agentBounded declares body centered at the layout's width of the transcript, or as it is
 // when the layout runs edge to edge.
 func agentBounded(c ui.C, layout agentLayout, body func()) {
-	width, left, right := agentStreamBounds(layout)
-	if width == 0 {
+	switch layout {
+	case agentLayoutNarrow:
 		body()
-		return
+	case agentLayoutMedium:
+		ui.Column(c).FillWidth().Shrink(0).PadSides(0, 18, 0, 18).Children(body)
+	case agentLayoutTab:
+		ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(agentStreamComfortable).PadSides(0, 18, 0, 18).Children(body)
+		})
+	case agentLayoutWide:
+		ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(agentStreamWide).PadSides(0, 18, 0, 18).Children(body)
+		})
 	}
-	ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(width).PadSides(0, right, 0, left).Children(body)
-	})
 }
 
 // captureAgentTabSplits keeps the user-adjusted rail and inspector widths bounded and adopts

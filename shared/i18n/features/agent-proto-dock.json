@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.dock.promptPlaceholder",
+      "description": "Live Agent composer placeholder with the agent's display name and the send shortcut.",
+      "platforms": ["desktop"],
+      "parameters": {"agent": "string", "send": "string"}
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.dock.promptPlaceholder": "Ask {agent}. @ files, / commands, $ skills and MCP ({send} to send)"
+    },
+    "zh-CN": {
+      "desktop.agents.dock.promptPlaceholder": "向 {agent} 提问，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）"
+    }
+  }
+}
