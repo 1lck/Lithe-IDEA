@@ -15,7 +15,9 @@
       "desktop/internal/aiwindow/source.go",
       "desktop/internal/aiwindow/providers.go",
       "desktop/internal/aiwindow/library.go",
-      "desktop/internal/aiwindow/usage_view.go"
+      "desktop/internal/aiwindow/usage_view.go",
+      "desktop/internal/aiwindow/disabled_inputs_test.go",
+      "desktop/internal/aiwindow/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/aiwindow/source.go",
       "desktop/internal/aiwindow/providers.go",
       "desktop/internal/aiwindow/library.go",
-      "desktop/internal/aiwindow/usage_view.go"
+      "desktop/internal/aiwindow/usage_view.go",
+      "desktop/internal/aiwindow/disabled_inputs_test.go",
+      "desktop/internal/aiwindow/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -39,7 +43,9 @@
       "desktop/internal/aiwindow/source.go",
       "desktop/internal/aiwindow/providers.go",
       "desktop/internal/aiwindow/library.go",
-      "desktop/internal/aiwindow/usage_view.go"
+      "desktop/internal/aiwindow/usage_view.go",
+      "desktop/internal/aiwindow/disabled_inputs_test.go",
+      "desktop/internal/aiwindow/disabled_inputs_visual_test.go"
     ]
   }
 }
