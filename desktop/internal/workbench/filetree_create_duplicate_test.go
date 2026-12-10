@@ -259,13 +259,9 @@ func TestProjectTreeDuplicateUsesCorePlanAndCopy(t *testing.T) {
 		expectTreeFileBytes(t, root, "notes copy 2.txt", "notes.txt\n")
 	})
 
-	t.Run("dotfile_and_directory_with_symlink", func(t *testing.T) {
+	t.Run("dotfile_and_directory", func(t *testing.T) {
 		root := t.TempDir()
 		writeTreeFiles(t, root, ".gitignore", "my.pkg/sub.txt")
-		linkPath := filepath.Join(root, "my.pkg", "link")
-		if err := os.Symlink("sub.txt", linkPath); err != nil {
-			t.Skipf("symlinks unavailable: %v", err)
-		}
 		k := &duplicateProbeKernel{testKernel: &testKernel{Client: core.NewClient()}}
 		h := newHarness(t, k)
 		p := h.openTree(t, root)
@@ -279,6 +275,28 @@ func TestProjectTreeDuplicateUsesCorePlanAndCopy(t *testing.T) {
 			return p.tree.find(".gitignore copy") != nil && p.tree.pendingWrites == 0
 		})
 		expectTreeFileBytes(t, root, ".gitignore copy", ".gitignore\n")
+
+		pkg := p.tree.find("my.pkg")
+		if pkg == nil {
+			t.Fatal("missing my.pkg node")
+		}
+		h.app.duplicateTreeItem(p, pkg)
+		h.await("my.pkg copy row", func() bool {
+			return p.tree.find("my.pkg copy") != nil && p.tree.pendingWrites == 0
+		})
+		expectTreeFileBytes(t, root, "my.pkg copy/sub.txt", "my.pkg/sub.txt\n")
+	})
+
+	t.Run("directory_with_symlink", func(t *testing.T) {
+		root := t.TempDir()
+		writeTreeFiles(t, root, "my.pkg/sub.txt")
+		linkPath := filepath.Join(root, "my.pkg", "link")
+		if err := os.Symlink("sub.txt", linkPath); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		k := &duplicateProbeKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		h := newHarness(t, k)
+		p := h.openTree(t, root)
 
 		pkg := p.tree.find("my.pkg")
 		if pkg == nil {
