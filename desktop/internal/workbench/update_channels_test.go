@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	appupdate "github.com/vivaui/viva/update"
 )
 
 // channelFeeds opens one fake source per channel and records every target a check read. A
@@ -519,5 +521,179 @@ func TestKeptSettingsArePruned(t *testing.T) {
 	}
 	if gone(kept.Path("notes.txt")) {
 		t.Fatal("pruning deleted a file that is not a kept copy")
+	}
+}
+
+// TestCrossChannelInstallFailureDropsPendingRestore verifies that when a cross-channel
+// install with Restore enabled fails, the pending-restore marker written during switch
+// preparation is removed so a future normal launch does not accidentally restore an older
+// snapshot, while the newly kept snapshot from the current channel remains intact.
+func TestCrossChannelInstallFailureDropsPendingRestore(t *testing.T) {
+	fakes := installFakes(t)
+	fakes.archiveErr = fmt.Errorf("%w: installer denied", appupdate.ErrNotWritable)
+	build := "0.8.0-autobuild.20261115120000"
+	feeds := &channelFeeds{sources: map[string]*fakeUpdateSource{
+		buildinfo.ChannelAutoBuild: {feed: updateFeed(build), archive: updateFile(t, "lithe.zip")},
+	}}
+	h := newChannelHarness(t, buildinfo.ChannelStable, "0.7.0", feeds)
+	a := h.app
+	kept := filepath.Join(h.store.Dir(), updateSnapshotsDir)
+	if err := os.MkdirAll(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	earlier := "autobuild-0.7.0-autobuild.20261101000000-20261101000000.json"
+	if err := os.WriteFile(filepath.Join(kept, earlier), []byte(`{"theme":"light","updateChannel":"stable","updatesManual":false,"fromAutoBuild":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshots := a.updateSnapshots()
+	a.updates.mu.Lock()
+	a.updates.snapshots = snapshots
+	a.updates.mu.Unlock()
+
+	a.setUpdateChannel(buildinfo.ChannelAutoBuild, false, true)
+	h.await("AutoBuild's build", func() bool { return a.updateStatus().Available == build })
+	a.updateNow()
+	h.await("cross-channel install failure", func() bool {
+		st := a.updateStatus()
+		return st.Failure != "" && !st.Installing
+	})
+	a.wait()
+
+	_, _, installs, _, quits := fakes.state()
+	if len(installs) != 1 || quits != 0 {
+		t.Fatalf("installs=%d quits=%d, want 1 install and 0 quits", len(installs), quits)
+	}
+	if !gone(filepath.Join(kept, pendingRestoreFile)) {
+		t.Fatal("pending-restore marker remained after failed cross-channel install")
+	}
+	if st := a.updateStatus(); st.Manual != i18n.Shared(a.language(), "desktop.updates.manual.notWritable") {
+		t.Fatalf("Manual = %q, want notWritable guidance", st.Manual)
+	}
+	var keptStable bool
+	for _, name := range updateSnapshotFiles(kept) {
+		if strings.HasPrefix(name, "stable-0.7.0-") {
+			keptStable = true
+			break
+		}
+	}
+	if !keptStable {
+		t.Fatalf("expected kept stable snapshot in %v", updateSnapshotFiles(kept))
+	}
+	before, err := os.ReadFile(h.store.Path(settingsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := restorePendingSettings(h.store, buildinfo.ChannelAutoBuild, build); restored || err != nil {
+		t.Fatalf("restorePendingSettings after failed install = (%v, %v), want (false, nil)", restored, err)
+	}
+	if after, err := os.ReadFile(h.store.Path(settingsFile)); err != nil || string(after) != string(before) {
+		t.Fatalf("settings changed after dropped restore: err=%v before=%s after=%s", err, before, after)
+	}
+}
+
+// TestUpdateNotesFailureLogsAndStaleNotesAreDiscarded uses deterministic channel gates to
+// prove that notes arriving for a superseded version are discarded without touching current
+// notes or logging errors, and that a notes fetch failure logs update_notes and stops loading.
+func TestUpdateNotesFailureLogsAndStaleNotesAreDiscarded(t *testing.T) {
+	source := &fakeUpdateSource{feed: updateFeed("0.8.0")}
+	h, logger := newDeltaHarness(t, source)
+	a := h.app
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstReturned := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	t.Cleanup(release)
+
+	var mu sync.Mutex
+	calls := 0
+	replaceUpdateNotes(t, func(ctx context.Context, _ string, _ int64) ([]byte, error) {
+		mu.Lock()
+		calls++
+		call := calls
+		mu.Unlock()
+		switch call {
+		case 1:
+			close(firstStarted)
+			defer close(firstReturned)
+			select {
+			case <-releaseFirst:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return []byte(updateNotesHeader + "0.8.0 -->\n## Stale 0.8.0\n"), nil
+		case 2:
+			return []byte(updateNotesHeader + "0.9.0 -->\n## Fresh 0.9.0\n"), nil
+		default:
+			return nil, errors.New("notes server 503")
+		}
+	})
+
+	a.checkForUpdates(true)
+	h.await("0.8.0 to become available", func() bool {
+		return a.updateStatus().Available == "0.8.0"
+	})
+	firstStartTimer := time.NewTimer(5 * time.Second)
+	defer firstStartTimer.Stop()
+	select {
+	case <-firstStarted:
+	case <-firstStartTimer.C:
+		t.Fatal("timed out waiting for first update notes fetch to start")
+	}
+
+	source.offer(updateFeed("0.9.0"))
+	a.checkForUpdates(true)
+	h.await("fresh notes for 0.9.0", func() bool {
+		st := a.updateStatus()
+		return st.Available == "0.9.0" && !st.NotesLoading && st.Notes == "## Fresh 0.9.0"
+	})
+	h.settle()
+drainWakes:
+	for {
+		select {
+		case <-h.driver.Wakes():
+		default:
+			break drainWakes
+		}
+	}
+
+	release()
+	firstReturnTimer := time.NewTimer(5 * time.Second)
+	defer firstReturnTimer.Stop()
+	select {
+	case <-firstReturned:
+	case <-firstReturnTimer.C:
+		t.Fatal("timed out waiting for stale notes fetch to return")
+	}
+	staleWakeTimer := time.NewTimer(5 * time.Second)
+	defer staleWakeTimer.Stop()
+	select {
+	case <-h.driver.Wakes():
+	case <-staleWakeTimer.C:
+		t.Fatal("timed out waiting for stale notes post wake")
+	}
+	if err := h.driver.Pump(); err != nil {
+		t.Fatalf("Pump after stale notes post: %v", err)
+	}
+	if st := a.updateStatus(); st.Notes != "## Fresh 0.9.0" || st.NotesLoading {
+		t.Fatalf("stale notes overwrote current notes: %+v", st)
+	}
+	if events := loggedEvents(logger, backgroundFailedEvent); len(events) != 0 {
+		t.Fatalf("expected no background failure for fresh/stale notes, got %+v", events)
+	}
+
+	source.offer(updateFeed("0.9.1"))
+	a.checkForUpdates(true)
+	h.await("failed notes for 0.9.1", func() bool {
+		st := a.updateStatus()
+		return st.Available == "0.9.1" && !st.NotesLoading && len(loggedEvents(logger, backgroundFailedEvent)) == 1
+	})
+	if st := a.updateStatus(); st.Notes != "" {
+		t.Fatalf("failed notes read left Notes=%q, want empty", st.Notes)
+	}
+	events := loggedEvents(logger, backgroundFailedEvent)
+	if len(events) != 1 || events[0].Fields["operation"] != "update_notes" {
+		t.Fatalf("background failures = %+v, want 1 update_notes event", events)
 	}
 }

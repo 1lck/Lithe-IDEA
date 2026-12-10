@@ -20,7 +20,14 @@
       "desktop/viva.toml",
       "scripts/desktop/package-desktop.sh",
       ".github/workflows/desktop-release.yml",
-      ".github/workflows/desktop-autobuild.yml"
+      ".github/workflows/desktop-autobuild.yml",
+      "desktop/internal/workbench/updates_test.go",
+      "desktop/internal/workbench/update_channels_test.go",
+      "desktop/internal/workbench/update_dialog_test.go",
+      "desktop/internal/workbench/update_download_source_test.go",
+      "desktop/internal/settingswindow/updates_view_test.go",
+      "desktop/internal/settingswindow/about_view_test.go",
+      "desktop/internal/buildinfo/update_test.go"
     ]
   },
   "windows": {
@@ -37,7 +44,14 @@
       "desktop/viva.toml",
       "scripts/desktop/package-desktop.sh",
       ".github/workflows/desktop-release.yml",
-      ".github/workflows/desktop-autobuild.yml"
+      ".github/workflows/desktop-autobuild.yml",
+      "desktop/internal/workbench/updates_test.go",
+      "desktop/internal/workbench/update_channels_test.go",
+      "desktop/internal/workbench/update_dialog_test.go",
+      "desktop/internal/workbench/update_download_source_test.go",
+      "desktop/internal/settingswindow/updates_view_test.go",
+      "desktop/internal/settingswindow/about_view_test.go",
+      "desktop/internal/buildinfo/update_test.go"
     ]
   },
   "linux": {
@@ -56,7 +70,14 @@
       ".github/workflows/desktop-release.yml",
       ".github/workflows/desktop-autobuild.yml",
       "scripts/install/linux.sh",
-      "scripts/ci/common/desktop-packages.mjs"
+      "scripts/ci/common/desktop-packages.mjs",
+      "desktop/internal/workbench/updates_test.go",
+      "desktop/internal/workbench/update_channels_test.go",
+      "desktop/internal/workbench/update_dialog_test.go",
+      "desktop/internal/workbench/update_download_source_test.go",
+      "desktop/internal/settingswindow/updates_view_test.go",
+      "desktop/internal/settingswindow/about_view_test.go",
+      "desktop/internal/buildinfo/update_test.go"
     ]
   },
   "legacy": {
