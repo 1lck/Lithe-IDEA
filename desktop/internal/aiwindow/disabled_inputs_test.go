@@ -87,7 +87,7 @@ func assertAIWindowDisabledControlRejectsEdits(t *testing.T, driver *app.Driver,
 	}
 	hit := hits[0]
 	if !hit.Disabled {
-		t.Fatalf("%q hit = role %v disabled %v, want RoleTextField disabled=true", label, hit.Role, hit.Disabled)
+		t.Fatalf("%q textfield hit disabled = %v, want true", label, hit.Disabled)
 	}
 	if !priorFocusID.IsZero() {
 		if hit.ID != priorFocusID {

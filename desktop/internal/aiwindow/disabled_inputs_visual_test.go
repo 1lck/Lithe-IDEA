@@ -13,15 +13,18 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
-func firstVisualTextFieldHit(t *testing.T, session *headless.Session, label string) gfx.Hit {
+func visualTextFieldHit(t *testing.T, session *headless.Session, label string) gfx.Hit {
 	t.Helper()
+	var hits []gfx.Hit
 	for _, hit := range session.Driver().Snapshot().Hits {
 		if hit.Label == label && hit.Role == gfx.RoleTextField {
-			return hit
+			hits = append(hits, hit)
 		}
 	}
-	t.Fatalf("missing textfield hit %q", label)
-	return gfx.Hit{}
+	if len(hits) != 1 {
+		t.Fatalf("%q textfield hits = %d, want 1", label, len(hits))
+	}
+	return hits[0]
 }
 
 func captureInstructionsBusyTransition(
@@ -77,7 +80,7 @@ func captureInstructionsBusyTransition(
 			}
 
 			label := targetLabel(tc.language)
-			hit := firstVisualTextFieldHit(t, session, label)
+			hit := visualTextFieldHit(t, session, label)
 			if err := session.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
 				t.Fatal(err)
 			}
