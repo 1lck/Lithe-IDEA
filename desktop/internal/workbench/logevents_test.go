@@ -147,6 +147,10 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("plugin_settings_load", "invalid_localization")},
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("plugin_settings_load", "invalid_stored_values")},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "settings.openLink", "surface": surfaceButton}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "settings.network.save", "surface": surfaceButton}},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("network_credentials_load", failure)},
+		{operationFailedLevel, operationFailedEvent, operationFailedFields("network_credentials_save", failure)},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("network_proxy_policy", failure)},
 	}
 	events := make([]core.LogEvent, len(cases))
 	for i, c := range cases {
