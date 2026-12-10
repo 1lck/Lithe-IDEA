@@ -490,13 +490,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # into the running turn.
 # Core main at fc386e4a (#308): application.cli.planLaunch plans lithe://plugins/<id> links
 # and decodes file:// arguments.
-# TEMPORARY: the head 953814d5 of Core PR #304 (Core main fc386e4a merged in), not yet on
-# Core main: editor.folding.defaultCollapsed and the four fold*ByDefault editor preferences.
-# Replace it with #304's commit on Core main before this desktop change merges.
-# TEMPORARY: Core PR #312 at 811fabd2 (on top of Core main 8e88c5a5):
-# lsp.startServer optional BCP 47 locale forwarded as LSP initialize.locale across roles.
-# Replace with #312's squashed commit on Core main before this desktop PR merges.
-PINNED_CORE_REVISION="811fabd23d07ab92be79f4ca17786a6e88f8954a"
+# Core main at 8e88c5a5 (#305) on top of #309/#310: local exclude plans and rollback rename protection.
+# Core main at fa5c22e (#311) on top of #314 (7d97c1c): git.rollbackTargets picks the changes
+# a Commit toolbar rollback asks about.
+# Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
+PINNED_CORE_REVISION="84072fe5b1e37568f3d4475b058e9b8e0a7b0189"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

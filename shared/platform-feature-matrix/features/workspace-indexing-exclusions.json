@@ -4,13 +4,15 @@
   "group": "工作区生命周期",
   "capability": "标记目录角色和颜色，并以本地、共享及插件规则排除搜索与仓库发现",
   "owner": "Workspace",
-  "verification": "在目录菜单标记源代码和排除角色，设置颜色、自定义匹配及共享规则；检查搜索、增量更新和仓库发现遵守规则。切换忽略规则后应刷新，损坏配置时不得以空规则覆盖原文件。",
+  "verification": "在目录菜单标记源代码和排除角色，设置颜色、自定义匹配及共享规则；检查搜索、增量更新和仓库发现遵守规则。切换忽略规则后应刷新，损坏配置时不得以空规则覆盖原文件。从 Git 更改菜单排除含空格或通配字符的未跟踪文件，检查只添加该路径的本地规则，重复操作不追加。",
   "notes": "索引排除与树隐藏为不同策略；插件目录类型和标记只在当前会话内生效。Linux 未打开搜索时，外部规则文件变化的自动重读受项目树按需目录监听范围及上限约束；搜索另有递归监听。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/directory_exclusions.go",
+      "desktop/internal/workbench/git_exclude_test.go",
+      "desktop/internal/workbench/remote_git_test.go",
       "desktop/internal/workbench/directory_settings.go",
       "desktop/internal/workbench/filetree_watch.go",
       "desktop/internal/workbench/search.go",
@@ -25,6 +27,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/directory_exclusions.go",
+      "desktop/internal/workbench/git_exclude_test.go",
+      "desktop/internal/workbench/remote_git_test.go",
       "desktop/internal/workbench/directory_settings.go",
       "desktop/internal/workbench/filetree_watch.go",
       "desktop/internal/workbench/search.go",
@@ -39,6 +43,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/directory_exclusions.go",
+      "desktop/internal/workbench/git_exclude_test.go",
+      "desktop/internal/workbench/remote_git_test.go",
       "desktop/internal/workbench/directory_settings.go",
       "desktop/internal/workbench/filetree_watch.go",
       "desktop/internal/workbench/search.go",

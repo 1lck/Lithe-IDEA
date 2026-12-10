@@ -76,8 +76,14 @@ func (a *App) sessionConfig() app.Config {
 		base.Origin = opening.point()
 	}
 	background := a.colors.Chrome
+	declared := false
 	a.root = ui.NewPage(ui.PageConfig{
-		View: a.page, Tree: &tree, Root: "workbench",
+		View: func(c ui.C) {
+			declared = true
+			a.beginDeclaration()
+			a.page(c)
+		},
+		Tree: &tree, Root: "workbench",
 		Theme: &a.theme, Background: &background, Invalidator: a.invalidator.invalidator,
 		// One scrollbar geometry for the whole window: every list, tree and area of the
 		// page inherits it, so the project tree and the Git log measure their bars alike.
@@ -132,7 +138,8 @@ func (a *App) sessionConfig() app.Config {
 	}
 	paint := config.Paint
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
-		a.beginPaint()
+		declared = false
+		a.preparePaint()
 		// The page fills the window with the look of this paint's chrome. Behind a background
 		// image the fill is the veil over it, the ground at the strength's opacity, and the image
 		// is drawn under everything the page paints (workbench_background.go).
@@ -142,29 +149,34 @@ func (a *App) sessionConfig() app.Config {
 			a.paintBackdrop(canvas, size)
 		}
 		paint(canvas, size)
-		a.endPaint()
+		if declared {
+			a.endPaint()
+		}
 	}
 	return a.operating(config)
 }
 
-// beginPaint settles the look of the paint about to be declared and forgets what the last
-// paint declared that this one declares afresh.
-func (a *App) beginPaint() {
-	a.logView.arrowTips.beginFrame()
-	a.logView.graphHover.active = false
+// preparePaint settles the look of the paint about to run and clears finished pointer drags.
+func (a *App) preparePaint() {
 	a.wakeForEarlyResults()
 	a.applyLook(a.settings.Theme)
 	a.rememberWindowBackground(a.colors.Ground)
 	a.publishSharedText()
 	a.shared.dark.Store(a.colors.Dark)
-	a.chrome.beginFrame()
-	a.beginTerminalFrame()
 	if a.clone.open || a.newProject.open {
 		// The original centered clone panel opens without a fade. The rest of the window is
 		// blocked by its modal while this theme is used.
 		a.theme.Transition.Duration = 0
 	}
 	a.endDrags()
+}
+
+// beginDeclaration forgets what the last declaration recorded before a fresh page declaration.
+func (a *App) beginDeclaration() {
+	a.logView.arrowTips.beginFrame()
+	a.logView.graphHover.active = false
+	a.chrome.beginFrame()
+	a.beginTerminalFrame()
 }
 
 // endPaint settles what the paint declared.
@@ -291,7 +303,7 @@ func (a *App) windowShortcuts(c ui.C) {
 			if mouseOnly && !chord.IsMouse() {
 				continue
 			}
-			if ui.Shortcut(c, chord.Modifiers, chord.Name()) && a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) {
+			if a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) && ui.Shortcut(c, chord.Modifiers, chord.Name()) {
 				fired = action.ID
 			}
 		}

@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"reflect"
@@ -670,7 +671,8 @@ func TestGitLogFileHistoryListsRenamesAwayFromThePath(t *testing.T) {
 func TestGitLogFileHistoryFollowsTheTrackedSpellingOfACaseRename(t *testing.T) {
 	root := newTestRepository(t)
 	commitHistoryFile(t, root, "config.go", "package sample\n", "create config")
-	if gitRun(t, root, "config", "--get", "core.ignorecase") != "true" {
+	out, err := exec.Command("git", "-C", root, "config", "--get", "core.ignorecase").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
 		t.Skip("the checkout is case sensitive")
 	}
 	if err := os.Rename(filepath.Join(root, "config.go"), filepath.Join(root, "Config.go")); err != nil {

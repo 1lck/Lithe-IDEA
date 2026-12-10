@@ -129,10 +129,7 @@ func TestVisualTrustEllipsis(t *testing.T) {
 		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
 			h, session, shot := ellipsisVisual(t, &testKernel{Client: core.NewClient()}, look.theme, look.language, "ellipsis-trust")
 			h.app.trustEveryWorkspace = false
-			dir := filepath.Join(t.TempDir(), strings.Repeat("long-directory-", 6), "project")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			dir := longTrustProject(t)
 			prompt := openAsking(t, h, dir)
 			full := i18n.SharedFormat(h.app.language(), "desktop.trust.location", map[string]string{"folder": filepath.Dir(dir)})
 			if prompt.checkFull != full || !strings.Contains(prompt.check, "…") {

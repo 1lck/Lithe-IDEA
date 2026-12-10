@@ -83,3 +83,44 @@ func TestGitHubPageAccountAndDeviceFlowActions(t *testing.T) {
 		t.Fatal("GitHub page cannot restore its stable name")
 	}
 }
+
+func TestGitHubPageUnavailableStartingAndValidatingStates(t *testing.T) {
+	state := GitHubState{Available: false}
+	var cancels int
+	w := newWindow(NewController(Options{
+		Text: func() *i18n.Messages { return i18n.For(i18n.English) }, Language: func() i18n.Language { return i18n.English },
+		GitHub: &GitHubAccount{
+			Snapshot: func() GitHubState { return state },
+			SignIn:   func() {},
+			SignOut:  func() {},
+			Cancel:   func() { cancels++ },
+		},
+	}), Values{Language: "en-US", Theme: "dark"})
+	w.sess.page = pageGitHub
+	d := openWindow(t, w)
+	text := func(key string) string { return i18n.Shared(i18n.English, key) }
+
+	if !d.text(text("desktop.github.unavailable")) || d.has(text("desktop.github.signIn")) {
+		t.Fatal("unavailable state did not show unavailable hint or hide sign-in button")
+	}
+
+	for _, phase := range []struct {
+		name  string
+		state GitHubState
+		want  int
+	}{
+		{name: "starting", state: GitHubState{Available: true, Starting: true}, want: 1},
+		{name: "validating", state: GitHubState{Available: true, Validating: true}, want: 2},
+	} {
+		state = phase.state
+		w.inv.Invalidate()
+		d.pump()
+		if !d.text(text("desktop.github.working")) {
+			t.Fatalf("%s state did not render working label", phase.name)
+		}
+		d.clickHit(d.first(text("desktop.github.cancelSignIn")))
+		if cancels != phase.want {
+			t.Fatalf("%s cancel count = %d, want %d", phase.name, cancels, phase.want)
+		}
+	}
+}

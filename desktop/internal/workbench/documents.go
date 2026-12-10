@@ -222,6 +222,9 @@ type documentSet struct {
 	clock uint64
 	// opening are the paths being read, so a second click while one is read opens nothing.
 	opening map[string]bool
+	// openingWantsTab marks paths where openFile arrived while a tabless read was in flight,
+	// so the tabless completion promotes the file to an open tab instead of dropping the request.
+	openingWantsTab map[string]bool
 	// openingTreeFocus marks previews that must not move keyboard focus when their read
 	// completes. An explicit open replaces this intent even while the read is in flight.
 	openingTreeFocus map[string]gfx.ID
@@ -341,6 +344,10 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		p.docs.openingTreeFocus[path] = treeFocus
 	}
 	if p.docs.opening[path] {
+		if p.docs.openingWantsTab == nil {
+			p.docs.openingWantsTab = map[string]bool{}
+		}
+		p.docs.openingWantsTab[path] = true
 		return
 	}
 	if p.docs.opening == nil {
@@ -396,6 +403,7 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		}
 		return func(a *App) {
 			delete(p.docs.opening, path)
+			delete(p.docs.openingWantsTab, path)
 			preview := !p.docs.openingTreeFocus[path].IsZero()
 			delete(p.docs.openingTreeFocus, path)
 			location := p.docs.locations[path]

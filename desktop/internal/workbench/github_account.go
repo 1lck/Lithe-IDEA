@@ -14,7 +14,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/githubapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
-	"github.com/vivaui/viva/app"
 )
 
 // This file signs the client in to GitHub with the device flow (matrix id
@@ -212,6 +211,7 @@ func (a *App) startGitHubSignIn() {
 	client := a.githubAPI()
 	secrets := a.githubSecrets()
 	clientID := githubClientID()
+	open := openURL
 	g := &a.github
 	g.mu.Lock()
 	if client == nil || g.phase != githubIdle {
@@ -238,11 +238,19 @@ func (a *App) startGitHubSignIn() {
 			return a.finishGitHubSignIn(gen, "", "", err)
 		}
 		g.mu.Lock()
-		if g.gen == gen {
+		active := g.gen == gen
+		if active {
 			g.phase, g.code = githubWaiting, code
 		}
 		g.mu.Unlock()
-		_ = app.OpenURL(code.VerificationURI)
+		if !active {
+			return nil
+		}
+		if code.VerificationURI != "" && open != nil {
+			if err := open(code.VerificationURI); err != nil {
+				a.backgroundFailedIn(ctx, "github_device_open_url", err)
+			}
+		}
 		transitions, ok := a.kernel.(githubapi.Transitioner)
 		if !ok {
 			return a.finishGitHubSignIn(gen, "", "", errGitHubUnavailable)

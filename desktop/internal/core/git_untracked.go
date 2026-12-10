@@ -1,6 +1,9 @@
 package core
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 type untrackedDirectoryPayload struct {
 	Root           string   `json:"root"`
@@ -62,6 +65,40 @@ func (c *Client) GitRollbackPrepare(ctx context.Context, root string, changes []
 		return nil, err
 	}
 	return nonNil(response.Steps), nil
+}
+
+type rollbackTarget struct {
+	Path   string `json:"path"`
+	Staged bool   `json:"staged,omitempty"`
+}
+
+// GitRollbackTargets asks Core which of changes, the active change list's changes in the order
+// they show, a toolbar rollback asks about given the list's row selection
+// (git.rollbackTargets): the staged changes, else the changes the selection covers, else all of
+// them. The result keeps the order of changes and is empty only when changes is. The call only
+// computes over its arguments.
+func (c *Client) GitRollbackTargets(ctx context.Context, changes []GitChange, selection RowSelection) ([]GitChange, error) {
+	payload := struct {
+		Changes   []rollbackTarget `json:"changes"`
+		Selection RowSelection     `json:"selection"`
+	}{Changes: make([]rollbackTarget, len(changes)), Selection: selection}
+	for i, change := range changes {
+		payload.Changes[i] = rollbackTarget{Path: change.Path, Staged: change.Staged}
+	}
+	var response struct {
+		Indices []int `json:"indices"`
+	}
+	if err := c.Execute(ctx, "git.rollbackTargets", payload, &response); err != nil {
+		return nil, err
+	}
+	targets := make([]GitChange, 0, len(response.Indices))
+	for _, at := range response.Indices {
+		if at < 0 || at >= len(changes) {
+			return nil, fmt.Errorf("core: git.rollbackTargets returned index %d of %d changes", at, len(changes))
+		}
+		targets = append(targets, changes[at])
+	}
+	return targets, nil
 }
 
 // GitRunRollbackStep executes one step Core planned.

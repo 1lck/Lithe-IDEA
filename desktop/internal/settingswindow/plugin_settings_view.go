@@ -254,7 +254,11 @@ func (w *window) pluginSettingRow(c ui.C, index int, hasSource bool) {
 				case "multiSelect":
 					// Its options are listed under the line.
 				default:
+					before := control.text
 					ui.TextField(c, &control.text, declaration.Title, declaration.Placeholder).ReadOnly(disabled).Grow(1).MinWidth(0).Height(30)
+					if control.text != before {
+						w.inv.Invalidate()
+					}
 					if declaration.Kind == "file" || declaration.Kind == "directory" {
 						if ui.Button(c, i18n.Shared(language, "desktop.pluginSettings.browse")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() {
 							// The native picker blocks, so it runs after the paint.

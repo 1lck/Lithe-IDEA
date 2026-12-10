@@ -6,6 +6,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -146,10 +147,14 @@ func (a *App) pluginPromptView(c ui.C) {
 			}
 		})
 		if prompt.check != "" {
-			ui.Row(c.Part("checkRow")).Items(ui.Center).Gap(4).Children(func() {
-				check := ui.Checkbox(c.Part("check"), &prompt.checked, prompt.check)
+			ui.Row(c.Part("checkRow")).FillWidth().Items(ui.Center).Gap(4).Children(func() {
+				// Checkbox captions are single-line; a linked label can wrap without adding a focus stop.
+				check := ui.Checkbox(c.Part("check"), &prompt.checked, "").Label(prompt.check).Shrink(0)
+				label := ui.Wrap(c, prompt.check).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).
+					Shrink(1).MinWidth(0).LabelFor(check.N().ID)
 				if prompt.checkFull != "" {
 					check.OverflowTooltip(prompt.checkFull)
+					label.OverflowTooltip(prompt.checkFull)
 				}
 				if prompt.checkHelp != "" {
 					ui.Button(c.Part("checkHelp"), i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).

@@ -15,7 +15,10 @@
       "desktop/internal/githubapi/device.go",
       "desktop/internal/core/github.go",
       "desktop/internal/settingswindow/github_account_view.go",
+      "desktop/internal/core/github_test.go",
+      "desktop/internal/githubapi/device_test.go",
       "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/settingswindow/github_account_view_test.go",
       "desktop/internal/credentials/backend_darwin.go"
     ]
   },
@@ -28,7 +31,10 @@
       "desktop/internal/githubapi/device.go",
       "desktop/internal/core/github.go",
       "desktop/internal/settingswindow/github_account_view.go",
+      "desktop/internal/core/github_test.go",
+      "desktop/internal/githubapi/device_test.go",
       "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/settingswindow/github_account_view_test.go",
       "desktop/internal/credentials/backend_other.go"
     ]
   },
@@ -41,7 +47,10 @@
       "desktop/internal/githubapi/device.go",
       "desktop/internal/core/github.go",
       "desktop/internal/settingswindow/github_account_view.go",
+      "desktop/internal/core/github_test.go",
+      "desktop/internal/githubapi/device_test.go",
       "desktop/internal/workbench/github_account_test.go",
+      "desktop/internal/settingswindow/github_account_view_test.go",
       "desktop/internal/credentials/backend_other.go"
     ]
   },

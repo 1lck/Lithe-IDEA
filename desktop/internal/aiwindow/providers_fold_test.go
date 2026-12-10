@@ -87,6 +87,9 @@ func TestDisabledProvidersAreFoldedPerAgent(t *testing.T) {
 // and the rows stay out of the page while it is closed.
 func TestTheFoldButtonOpensAndClosesTheDisabledProviders(t *testing.T) {
 	w, driver, _ := paintedWindow(t, PageProviders)
+	if err := driver.Resize(windowWidth, 1600); err != nil {
+		t.Fatal(err)
+	}
 	moreProviders(w.model.opts.Source.(*fakeSource))
 	w.model.refresh()
 	settle(t, w.model)
@@ -117,6 +120,10 @@ func TestTheFoldButtonOpensAndClosesTheDisabledProviders(t *testing.T) {
 // that reported none, or none with a window, shows nothing.
 func TestEachAgentsAllowanceShowsUnderItsHead(t *testing.T) {
 	w, driver, _ := paintedWindow(t, PageProviders)
+	if err := driver.Resize(windowWidth, 1600); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
 	m := w.model
 	source := m.opts.Source.(*fakeSource)
 	p := &m.providers
