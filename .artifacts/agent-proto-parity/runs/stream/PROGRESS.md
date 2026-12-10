@@ -1,0 +1,32 @@
+# T2 stream phase 1 progress
+
+- [x] S1 Prototype probe set complete for every owned scene and theme.
+  2026-12-10T12:55+08:00 — Verified all 28 JSON names for 15 configurations under `runs/stream/probe/`. Clean branch `feat/agent-proto-stream`. These captures are complete and must be preserved.
+- [x] S2 Both `agents_parity_stream_*_test.go` files cover every owned scene.
+  2026-12-10T13:36+08:00 — Added fixture data and visual subtests for scenes 01, 03, 18, 19, 21, 22, 25, 26, 30 at five widths, and 40 at two scroll positions. Paths `desktop/internal/workbench/agents_parity_stream_fixture_test.go` and `desktop/internal/workbench/agents_parity_stream_visual_test.go`.
+- [x] S3 Native captures run via SPEC §4.2 and saved under `runs/stream/native/`.
+  2026-12-10T13:42+08:00 — Collected 52 pairs. The second 1180 attempt failed in all looks at 1104×886 versus 1178×886. See `runs/stream/native-1180.log`; preserve existing captures.
+- [ ] S4 Side-by-sides made via SPEC §4.3 under `runs/stream/sbs/`.
+- [ ] S5 `inventory-stream.md` written scene by scene.
+- [ ] S6 Both test files committed with the SPEC §9 message.
+- [ ] S7 Final report sent. Stop.
+
+## Notes
+
+- Re-check scene 18: native must overflow like the prototype and come out w=377. Check this after P5, and give the cause in report-stream.md if it still does not.
+
+- Capture command for existing scenes: `LITHE_VISUAL_OUTPUT_DIR=$PWD/.artifacts/agent-proto-parity/runs/stream scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual -run 'TestAgentStreamPrototype' -count=1 ./internal/workbench/`. Use a new output directory for phase 2. The 1180 subtest is fixture blocked.
+- `agents_parity_stream_visual_test.go:25` wraps `pp.show` and `pp.fit`. The visual tests name captures `stream-<NN>-<name>-<theme>-<locale>`. The SC30 fit uses width minus 2 and height 886. SC40 scrolls `conversation.transcriptBox.ScrollState()` to the requested fraction.
+- The stream fixture uses `agentStreamIdem` for the default conversation and builds question and queued streams in the fixture file. Scene 03 starts with the completed tab transcript.
+- Probe element coordinates and native dump entries are both root-relative. `.agentRoot` is viewport absolute. Native screenshot crop uses `.root`, which is window absolute.
+
+- 13:43 — Generated 14 dark/en full-root sbs files. Scene 30/1180 is blocked. Inventory §1 is on disk. Saved probes for scenes 18 and 19 resolved to tab, even though the requested host was sidebar.
+
+## Phase 2
+
+- [x] P1 Stream container — 7e53c41c5, 11b7e33f1, 6d2777037
+
+- Scene 22 stream width asserted from the dormant record probe. Scene 03 probe confirms 840 px.
+- [ ] Probe correction: scenes 18 and 19 use the corrected sidebar probes. The prototype reserves a 7 px scrollbar gutter only in the overflowing scene 18.
+- [x] P2 User turn — pending commit
+- Re-check scene 18: native must overflow like the prototype and come out w=377. Check this after P5, and give the cause in report-stream.md if it still does not.

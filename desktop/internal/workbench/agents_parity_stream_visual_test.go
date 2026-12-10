@@ -21,9 +21,65 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 			conversation := agentStreamIdem(pp, false)
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
 			conversation.list.ScrollTo(0, ui.ListStart)
-			pp.capture("stream-01-sidebar-default", conversation, protoHostSidebar)
+			dump := pp.capture("stream-01-sidebar-default", conversation, protoHostSidebar)
+			assertStreamUserTurn(pp, dump)
 		})
 	})
+}
+
+func assertStreamUserTurn(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	lang := pp.h.app.language()
+	var bubble protoHit
+	for _, hit := range dump.Hits {
+		if hit.Role == "group" && hit.Label == i18n.Shared(lang, "desktop.agents.you") {
+			bubble = hit
+			break
+		}
+	}
+	if bubble.Rect.Width == 0 {
+		t.Fatalf("%s capture is missing the user bubble", dump.Scene)
+	}
+	// 01-sidebar-default-{dark,light}-stream.json: first .turn-user-wrap and .turn-user rects.
+	assertStreamNear(t, "user bubble x", bubble.Rect.X, 67.2)
+	assertStreamNear(t, "user bubble y", bubble.Rect.Y, 54)
+	assertStreamNear(t, "user bubble width", bubble.Rect.Width, 331.8)
+	assertStreamNear(t, "user bubble height", bubble.Rect.Height, 60.5)
+	var border, fill protoBox
+	for _, box := range dump.Boxes {
+		if math.Abs(float64(box.Rect.X-67.2)) > 2 || math.Abs(float64(box.Rect.Y-54)) > 2 {
+			continue
+		}
+		if box.Rect.Width < 328 || box.Rect.Width > 333 {
+			continue
+		}
+		if box.Rect.Height < 57 || box.Rect.Height > 62 {
+			continue
+		}
+		if border.Rect.Width == 0 {
+			border = box
+		} else {
+			fill = box
+			break
+		}
+	}
+	wantBorder, wantFill, wantText := "rgb(47, 50, 56)", "rgb(49, 52, 59)", "rgb(225, 227, 232)"
+	if pp.look.theme == "light" {
+		wantBorder, wantFill, wantText = "rgb(235, 238, 243)", "rgb(236, 239, 244)", "rgb(24, 26, 31)"
+	}
+	if border.Color != wantBorder || fill.Color != wantFill {
+		t.Errorf("user bubble border/fill = %q/%q, want %q/%q", border.Color, fill.Color, wantBorder, wantFill)
+	}
+	if border.Radius != 12 {
+		t.Errorf("user bubble outer radius = %g, want 12", border.Radius)
+	}
+	text := streamTextPrefix(t, dump, "为什么高并发")
+	assertStreamNear(t, "user text font size", text.Size, 13)
+	assertStreamNear(t, "user text line height", text.Rect.Height, 20.28)
+	if text.Weight != "400" || text.Color != wantText || text.Cut {
+		t.Errorf("user text weight/color/cut = %s/%q/%v, want 400/%q/false", text.Weight, text.Color, text.Cut, wantText)
+	}
 }
 
 func TestAgentStreamPrototypeContainerValues(t *testing.T) {
@@ -131,7 +187,7 @@ func TestAgentStreamPrototypeScenes18And26(t *testing.T) {
 			if conversation.streamGutter {
 				width = 377
 			}
-			assertStreamSceneColumn(pp, dump, 22, width) // 18-conv-questions-{dark,light}-stream.json: .stream-inner x=22, w=377 when overflowing, otherwise w=384.
+			assertStreamSceneColumn(pp, dump, 22, width, conversation.streamGutter) // 18-conv-questions-{dark,light}-stream.json: .stream-inner x=22, w=377 when overflowing, otherwise w=384.
 		})
 	})
 	t.Run("26-tab-conv-questions", func(t *testing.T) {
@@ -149,7 +205,7 @@ func TestAgentStreamPrototypeScenes19And25(t *testing.T) {
 			conversation := agentStreamQueue(pp)
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
 			dump := pp.capture("stream-19-conv-queue-working", conversation, protoHostSidebar)
-			assertStreamSceneColumn(pp, dump, 22, 384) // 19-conv-queue-working-{dark,light}-stream.json: .stream-inner x and width.
+			assertStreamSceneColumn(pp, dump, 22, 384, conversation.streamGutter) // 19-conv-queue-working-{dark,light}-stream.json: .stream-inner x and width.
 		})
 	})
 	t.Run("25-tab-conv-queue", func(t *testing.T) {
@@ -165,8 +221,9 @@ func TestAgentTranscriptScrollbarGutter(t *testing.T) {
 	pp := newProtoParity(t, protoLooks[0], t.TempDir())
 	conversation := agentStreamEmpty(pp)
 	// Keep the viewport and conversation fixed, and triple the number of identical rows.
-	for turn := uint64(1); turn <= 24; turn++ {
-		agentStreamBegin(conversation, turn, 25, "One line")
+	text := strings.Repeat("One line with enough words to reach the prompt bubble width. ", 6)
+	for turn := uint64(1); turn <= 6; turn++ {
+		agentStreamBegin(conversation, turn, 25, text)
 	}
 	transcript := conversation.transcript
 	tall := transcript.Entries
@@ -193,22 +250,29 @@ func TestAgentTranscriptScrollbarGutter(t *testing.T) {
 				t.Fatalf("stream gutter = %v, want %v (rows=%d scroll=%+v)", conversation.streamGutter, state.gutter, len(conversation.rows), conversation.transcriptBox.ScrollState())
 			}
 			dump := protoDumpOf(pp.h.driver.Snapshot(), pp.root(conversation, protoHostSidebar))
-			assertStreamSceneColumn(pp, dump, 22, state.width)
+			assertStreamSceneColumn(pp, dump, 22, state.width, conversation.streamGutter)
 		})
 	}
 }
 
-func assertStreamSceneColumn(pp *protoParity, dump protoDump, columnX, contentWidth float32) {
+func assertStreamSceneColumn(pp *protoParity, dump protoDump, columnX, contentWidth float32, gutter bool) {
 	t := pp.t
 	t.Helper()
+	var viewport protoRect
 	for _, hit := range dump.Hits {
-		if hit.Role == "group" && hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.you") {
-			assertStreamNear(t, "stream column x", hit.Rect.X, columnX)
-			assertStreamNear(t, "stream column width", hit.Rect.Width, contentWidth)
-			return
+		if hit.Role == "listbox" {
+			viewport = hit.Rect
 		}
 	}
-	t.Fatalf("%s capture is missing the user turn", dump.Scene)
+	if viewport.Width == 0 {
+		t.Fatalf("%s capture is missing the transcript viewport", dump.Scene)
+	}
+	assertStreamNear(t, "stream column x", viewport.X+22, columnX)
+	streamGutter := float32(0)
+	if gutter {
+		streamGutter = 7
+	}
+	assertStreamNear(t, "stream column width", viewport.Width-22-14-streamGutter, contentWidth)
 }
 
 func TestAgentStreamPrototypeScenes21And22(t *testing.T) {

@@ -55,7 +55,7 @@ const (
 	agentNavCardWidth = 260
 	// agentBubbleShare bounds the bubble of a prompt the user sent to a share of its row, in
 	// percent, and agentBubbleShareWide in an editor tab.
-	agentBubbleShare     = 85
+	agentBubbleShare     = 88
 	agentBubbleShareWide = 75
 	// agentCardRadius rounds the bubble of a prompt the user sent; agentComposerRadius the prompt
 	// card, and agentChangedRadius the card of a turn's changed files.
@@ -496,39 +496,39 @@ func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, 
 // pointer is on the row. In an editor tab the bubble is roomier and its words larger.
 func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, entry agents.Entry) {
 	lang := a.language()
-	tones := a.agentTones()
 	wide := conversation.tab != 0
-	radius, padX, padY, size, share := float32(12), float32(11), float32(7), float32(13), float32(agentBubbleShare)
+	radius, padX, padY, size, share := float32(12), float32(12), float32(9), float32(13), float32(agentBubbleShare)
 	if wide {
 		radius, padX, padY, size, share = agentCardRadius, 14, 9, 13.5, agentBubbleShareWide
 	}
 	// The row names its region so the pointer on its blank area is on it; the copy button
 	// follows the row, whose state takes in what it holds, the bubble's text included. A group
 	// region leaves that text selectable, and names the prompt's speaker to assistive technology.
-	row := ui.Row(c).FillWidth().PadSides(10, 0, 4, 0).Gap(4).Justify(ui.End).Items(ui.End).
-		HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
+	row := ui.Column(c).FillWidth().PadSides(0, 0, 4, 0).Gap(4).Items(ui.End)
 	row.Children(func() {
+		ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(radius).Background(a.agentTokens().surface2).
+			Border(1, a.agentTokens().borderSubtle).PadX(padX).PadY(padY).Gap(7).
+			HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true}).
+			Children(func() {
+				if len(entry.Attachments) > 0 {
+					a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
+				}
+				if entry.Text != "" {
+					if len(entry.Attachments) > 0 {
+						a.agentUserText(c.Part("text"), p, conversation, entry)
+					} else {
+						ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
+							ui.Wrap(c, entry.Text).FontSize(size).LineHeight(20.28).Color(a.agentTokens().textPrimary)
+						})
+					}
+				} else if len(entry.Attachments) > 0 {
+					a.agentUserText(c.Part("text"), p, conversation, entry)
+				}
+			})
 		if entry.Text != "" && a.agentCopyButton(c.Part("copy"), row, i18n.Shared(lang, "desktop.agents.copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
 			text := entry.Text
 			c.After(func() { a.copyAgentText(text) })
 		}
-		ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(radius).Background(tones.surface2).
-			PadX(padX).PadY(padY).Gap(6).Children(func() {
-			if len(entry.Attachments) > 0 {
-				a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
-			}
-			if entry.Text != "" {
-				if len(entry.Attachments) > 0 {
-					a.agentUserText(c.Part("text"), p, conversation, entry)
-				} else {
-					ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
-						ui.Wrap(c, entry.Text).FontSize(size).LineHeight(size * 1.55).Color(a.colors.Text)
-					})
-				}
-			} else if len(entry.Attachments) > 0 {
-				a.agentUserText(c.Part("text"), p, conversation, entry)
-			}
-		})
 	})
 }
 
@@ -541,7 +541,7 @@ func (a *App) agentCopyButton(c ui.C, card ui.Box, label, help string) bool {
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	shown := ui.Look{}.Opacity(1)
 	clicked := false
-	ui.Row(c.Part("reveal")).Shrink(0).Opacity(0).StateFrom(card).Hover(shown).Pressed(shown).Focus(shown).Children(func() {
+	ui.Row(c.Part("reveal")).Absolute().Left(0).Bottom(0).Shrink(0).Opacity(0).StateFrom(card).Hover(shown).Pressed(shown).Focus(shown).Children(func() {
 		button := ui.ButtonBase(c, help).Height(20).PadX(5).Gap(4).Radius(5).Shrink(0).Items(ui.Center).Tooltip(help).
 			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
 			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
