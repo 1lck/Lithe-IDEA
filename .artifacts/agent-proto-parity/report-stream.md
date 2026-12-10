@@ -58,12 +58,52 @@ Validation passed for targeted parity scenes, gutter transition regression, Agen
 |---|---|---|---|---|
 | `.turn-user-wrap`, `.turn-user` | first bubble geometry | x=67.2, y=54, w=331.8, h=60.5 (`01-sidebar-default-dark-stream.json`) | x=67.24, y=55, w=331.76, h=60.56 (`native/stream-01-sidebar-default-dark-zh-Hans.json`) | A |
 | `.turn-user` | padding, gap, border, fill, radius and line height | 9px 12px, gap 7px, 1px `rgb(47, 50, 56)`, `rgb(49, 52, 59)`, radii 12/12/4/12, 19.5px (`01-sidebar-default-dark-stream.json`) | 9×12, 7, 1px token border and fill, radius 12, text 13px/20.28 (`agents_chat_view.go`) | A |
+| `.turn-user` | tab host width and text position | x=672.2, w=403.3; text x=685.2 (`03-tab-host-dark-stream.json`) | rendered tab bubble and text asserted in four looks | A |
+| `.turn-user:hover` | border color | `rgb(57, 60, 68)` (`01-sidebar-default-dark-stream.json`, prototype.html:746) | token `border`, asserted after pointer move | A |
+| `.turn-user-foot`, `.foot-action` | flow, reveal, geometry and copy hover look | x=308.1 y=118.5 w=90.9 h=22; action x=308.1 w=56 (`01-sidebar-default-dark-stream.json`, prototype.html:778–782, 1063–1068) | in-flow 22 pt row revealed by prompt row state; click copies prompt | A |
 | `.turn-user` | theme colors | dark border/fill/text `rgb(47, 50, 56)` / `rgb(49, 52, 59)` / `rgb(225, 227, 232)`; light values in light probe | rendered theme assertions use Agent tokens | A |
-| `.turn-user-text .inline-mention`, `.inline-skill` | sent prompt chips | probe has mention x=97.9 y=514.2 h=17.9, skill x=240.9 y=575 h=17.9; 11.5px mono, padding 0×5 (`01-sidebar-default-dark-stream.json`) | Native text renderer does not currently style inline mentions/skills as prototype chips | A |
 
-P2 rendered assertions compare the first bubble x/y/w/h, theme border/fill/text colors, text size/weight/line box, and unclipped text against `01-sidebar-default-{dark,light}-stream.json` in all four looks. The second attached prompt is visibly shorter than the prototype due to remaining sent-prompt formatting differences and is assigned to the next slice that owns its renderer.
+P2 commit 1 (`1259230ce`): bubble and footer geometry, hover border and footer reveal are asserted in scenes 01 and 03 across four looks. Scene 01 captures use a fixed prompt turn start time of 14:18. Prompt time for turns loaded from history needs a send time on `agents.Entry` (class C). Viva `base/box.go` exposes only one `Radius(float32)`, so per-corner radius 12/12/4/12 on the user bubble needs a Viva fork feature; native uses 12 on all corners (class V). The text-selection test passes with bubble hover following the outer row, which also changes the bubble border while the pointer is on its footer (class B).
 
 ## Changes needed outside my ownership
 
-- P2 owns `agentCopyButton` and `agentActionButton`, but their hit layout/hover reveal also feeds T4-owned footer and navigator work. Keep the shared control geometry stable while T4 updates those functions. The user bubble copy reveal currently occupies layout and is kept outside the bubble; verify hover behavior after T4 integration.
 
+
+Commit `75eed5e17` established the first bubble styling.
+
+
+P2 commit 2 (`17f60a7e7`): sent mention attachment spans keep their file links and use the Markdown `Mono` style. The native scene 01 mention color is the accent text token. Pinned Viva `markdown.Span` has only `Text`, `Style`, `Link` and `Image`, with `Style` supporting bold, italic, strike and mono; it cannot draw the prototype chip fill, radius or padding (class V). Sent prompts carry no skill ranges from Core, so `$check-changes` remains plain (class C).
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.turn-user-text .inline-mention` | color and monospace | accentText, mono, x=97.9 y=514.2 w=237.7 h=17.9 (`01-sidebar-default-dark-stream.json`) | accentText and mono span asserted in scene 01, geometry impacted by platform font and layout (`agents_inline_attachments.go`) | A |
+
+C and V items for P2: per-corner radius 12/12/4/12 on the user bubble needs a Viva fork feature; native uses 12 on all corners (V). Bubble border also changes while the pointer is on the footer under it (B). Prompt time for turns loaded from history needs a send time on `agents.Entry` (C). Inline chip fill, radius and padding in sent prompts need per-span decoration in the Viva markdown view (V). Sent prompts carry no skill ranges (C).
+
+Side-by-side images: `runs/stream/sbs/01-user-turn-dark-zh-P2-rest.png`, `runs/stream/sbs/03-user-turn-dark-zh-P2-rest.png`, `runs/stream/sbs/01-user-turn-dark-zh-P2.png`, `runs/stream/sbs/03-user-turn-dark-zh-P2.png`.
+
+
+P2 footer correction (`4ada53cd7`): `agentUserRow` now sizes the footer, copy button and timestamp from their contents, leaving the prototype's 4 pt column gap to place the footer in both hosts. Scene 01 and 03 assertions compare bubble height (60.5 and 40.3 pt), footer y against the bubble bottom + 4, label padding, gap and right alignment. English verifies the copy label is not clipped, zh verifies its 56 pt button width. The radius uses `agentUserBubbleRadius`; Viva's single-radius limitation remains the V item above.
+
+| probe selector | probe value | assertion |
+|---|---|---|
+| `.turn-user`, scene 01 | x=67.2, y=54, w=331.8, h=60.5 (`01-sidebar-default-dark-stream.json`) | bubble rect and footer bottom gap asserted |
+| `.turn-user-foot`, scene 01 | x=308.1, y=118.5, w=90.9, h=22 | footer right edge, y, content gap and button asserted |
+| `.turn-user`, scene 03 | x=672.2, y=66, w=403.3, h=40.3 (`03-tab-host-dark-stream.json`) | bubble rect and footer bottom gap asserted |
+| `.turn-user-foot`, scene 03 | x=984.6, y=110.3, w=90.9, h=22 | footer right edge, y, content gap and button asserted |
+
+
+
+## P3 Assistant turn, worked row and thought
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.worked-header` | left overhang and content-sized hit/background | x=15, y=152.5, w=384, h=40.5 with padding 4px 7px and margin-left -7px (`01-sidebar-default-dark-stream.json`, prototype.html:789–793) | content-sized heading in a `-7` inset row. The native snapshot reports x=15 and h=40.5 (`agentTranscriptView`, `agentWorkedRow`) | A |
+
+| `.worked-title`, `.worked-sub` | text color and line box | x=22, y=156.5, 74.5×16.5 and x=22, y=174, 88×15 (`01-sidebar-default-dark-stream.json`) | x=22, y=156.56 and y=174.06, with matching line heights and semantic text tokens (`agentWorkedRow`) | A |
+| `.thought-row`, `.thought-trigger`, `.thought-body` | trigger geometry, expanded card and purple icon | folded trigger is absent in the default prototype capture; CSS 810–823 sets 3×6 padding, -6 left margin, 5 gap and 4 gap before its body (`01-sidebar-default-dark-stream.json`) | trigger matches the expanded fixture's native layout. Prototype's default fixture is folded, so expanded body geometry remains unasserted | A |
+| `.turn-assistant`, `.worked-rail` | spacing | prose gap 9, worked rail gap 6 (`01-sidebar-default-dark-stream.json`, prototype.html:801–805) | row-kind gaps now use 9 for prose and 6 among rail rows (`agentTranscriptRowGap`) | A |
+
+P3 commit `<hash>`: content-sized worked heading and prototype rail spacing are implemented. Probe-backed assertions cover the worked heading x/height and title/summary x/y across all four looks. Earlier captures exposed a one-point title offset caused by centered row items. The heading now vertically centers its title line while preserving the 40.5 pt block. Default prototype probes fold the thought trigger, while the native fixture opens it, so thought detail geometry is left for follow-up comparison when a matching open probe exists.
+
+Side-by-side images: `runs/stream/sbs/01-worked-dark-zh-P3.png`, `runs/stream/sbs/19-conv-queue-working-dark-zh-P3.png`.

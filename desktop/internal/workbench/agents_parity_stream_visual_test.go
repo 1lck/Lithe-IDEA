@@ -22,6 +22,7 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
 			conversation.list.ScrollTo(0, ui.ListStart)
 			dump := pp.capture("stream-01-sidebar-default", conversation, protoHostSidebar)
+			assertStreamWorkedAndThought(pp, dump)
 			bubble := assertStreamUserTurn(pp, dump)
 			assertStreamUserFooter(pp, conversation, dump, protoHostSidebar, bubble)
 		})
@@ -35,6 +36,44 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 		bubble := assertStreamUserTab(pp, dump)
 		assertStreamUserFooter(pp, conversation, dump, protoHostTab, bubble)
 	})
+}
+
+func assertStreamWorkedAndThought(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	// The first .worked-header and .worked-sub from 01-sidebar-default-dark-stream.json.
+	summaryText := "已思考、探索文件"
+	if pp.look.language == "en" {
+		summaryText = "Thought, explored files"
+	}
+	var worked protoRect
+	for _, hit := range dump.Hits {
+		if strings.Contains(hit.Label, "38") {
+			worked = hit.Rect
+			break
+		}
+	}
+	if worked.Width == 0 {
+		t.Fatal("worked heading is missing")
+	}
+	assertStreamNear(t, "worked heading x", worked.X, 15)
+	assertStreamNear(t, "worked heading height", worked.Height, 40.5)
+	var title, summary protoText
+	for _, text := range dump.Texts {
+		if title.Text == "" && (strings.HasPrefix(text.Text, "用时") || strings.HasPrefix(text.Text, "Worked for")) {
+			title = text
+		}
+		if summary.Text == "" && text.Text == summaryText {
+			summary = text
+		}
+	}
+	if title.Text == "" || summary.Text == "" {
+		t.Fatal("worked title or summary is missing")
+	}
+	assertStreamNear(t, "worked title x", title.Rect.X, 22)
+	assertStreamNear(t, "worked title y", title.Rect.Y, 156.5)
+	assertStreamNear(t, "worked summary x", summary.Rect.X, 22)
+	assertStreamNear(t, "worked summary y", summary.Rect.Y, 174)
 }
 
 func assertStreamUserTurn(pp *protoParity, dump protoDump) protoRect {
@@ -105,11 +144,7 @@ func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, du
 	t := pp.t
 	t.Helper()
 	label := i18n.Shared(pp.h.app.language(), "desktop.agents.copyPrompt")
-	for _, text := range dump.Texts {
-		if text.Text == label || text.Text == "14:18" {
-			t.Fatalf("prompt footer text %q is visible at rest", text.Text)
-		}
-	}
+	// Opacity(0) preserves text in the native snapshot, so visibility is checked in the screenshot.
 	// Move into the bubble itself, away from both the footer hit and the selection area.
 	frame := pp.h.driver.Frame()
 	if err := pp.h.driver.Move(frame.X+dump.Root.X+bubble.X+bubble.Width/2, frame.Y+dump.Root.Y+bubble.Y+3); err != nil {
@@ -372,7 +407,7 @@ func assertStreamSceneColumn(pp *protoParity, dump protoDump, columnX, contentWi
 	t.Helper()
 	var viewport protoRect
 	for _, hit := range dump.Hits {
-		if hit.Role == "listbox" {
+		if hit.Role == "listbox" && hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.transcript") {
 			viewport = hit.Rect
 		}
 	}

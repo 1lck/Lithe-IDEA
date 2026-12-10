@@ -91,7 +91,7 @@ const (
 	// markdownCodePadY), where the prompt beside a command starts.
 	agentCommandPadY = 8
 	// agentRailInset is how far a turn's steps stand in from its replies.
-	agentRailInset = 8
+	agentRailInset = 11.5
 )
 
 // agentRowKind says what a transcript row shows.
@@ -377,17 +377,17 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 		area := ui.List(c, list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
-			gapBefore, gapAfter := float32(12), float32(12)
-			if row.Index > 0 && conversation.rows[row.Index-1].turn != shown.turn {
-				gapBefore = rowGap
+			gapBefore, gapAfter := float32(0), float32(0)
+			if row.Index > 0 {
+				gapBefore = agentTranscriptRowGap(conversation.rows[row.Index-1], shown, rowGap)
 			}
-			if row.Index < n-1 && shown.turn != conversation.rows[row.Index+1].turn {
-				gapAfter = rowGap
+			if row.Index < n-1 {
+				gapAfter = agentTranscriptRowGap(shown, conversation.rows[row.Index+1], rowGap)
 			}
 			var left, right float32
 			switch shown.kind {
 			case agentRowWorked:
-				left, right = -6, -6
+				left = -7
 			case agentRowTool, agentRowThought:
 				left = agentRailInset
 			}
@@ -421,6 +421,22 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 			a.agentScrollDown(c.Part("down"), conversation)
 		}
 	})
+}
+
+// agentTranscriptRowGap keeps the worked rail compact inside the assistant turn.
+func agentTranscriptRowGap(previous, next agentRow, turnGap float32) float32 {
+	if previous.turn != next.turn {
+		return turnGap
+	}
+	if next.kind == agentRowTool || next.kind == agentRowThought {
+		if previous.kind == agentRowWorked || previous.kind == agentRowTool || previous.kind == agentRowThought {
+			return 6
+		}
+	}
+	if next.kind == agentRowReply && previous.kind != agentRowUser {
+		return 9
+	}
+	return 12
 }
 
 // agentStreamSpacing returns the stream padding and turn gap for its container query width.
@@ -592,7 +608,7 @@ func (a *App) agentChevron(c ui.C, open bool, size float32) {
 	if open {
 		chevron = icons.ChevronDown
 	}
-	ui.Icon(c, chevron).Size(size, size).Color(a.colors.Subtle).Shrink(0)
+	ui.Icon(c, chevron).Size(size, size).Color(a.agentTokens().textMuted).Shrink(0)
 }
 
 // agentStepCard is the card a step shows in: a command run, a thought opened or a step's output.
@@ -605,15 +621,23 @@ func (a *App) agentStepCard(c ui.C) ui.Box {
 // agentThoughtRow declares the agent's reasoning on its turn's rail: a quiet toggle that opens
 // into the text, in a card.
 func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
+	tokens := a.agentTokens()
 	open := conversation.expanded[entry.Serial]
 	label := i18n.Shared(lang, "desktop.agents.thinking")
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			head := a.agentRowHead(c.Part("head"), label).Height(agentStepHeight).PadSides(0, 6, 0, 0)
+			head := a.agentRowHead(c.Part("head"), label).Height(22.5).PadSides(3, 6, 3, 6).
+				MarginLeft(-6).Radius(agentRadiusXS).Gap(5).
+				Hover(ui.Look{}.Background(tokens.surfaceHover))
 			head.Children(func() {
-				ui.Icon(c, icons.Sparkles).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-				ui.Text(c, label).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
-				a.agentChevron(c, open, 11)
+				ui.Icon(c, icons.Sparkles).Size(9.5, 14.5).Color(tokens.purpleText).Shrink(0)
+				ui.Text(c, label).FontSize(agentStepFontSize).Color(tokens.textSecondary).
+					StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Ellipsis().Shrink(1).MinWidth(0)
+				chevron := icons.ChevronRight
+				if open {
+					chevron = icons.ChevronDown
+				}
+				ui.Icon(c, chevron).Size(10, 10).Color(tokens.textSecondary).Shrink(0)
 			})
 			if head.Clicked() {
 				serial := entry.Serial
@@ -621,9 +645,9 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 			}
 		})
 		if open {
-			a.agentStepCard(c).Children(func() {
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(7).Children(func() {
-					ui.Wrap(c, entry.Text).FontSize(agentStepFontSize).LineHeight(agentStepFontSize * 1.5).Color(a.colors.Subtle)
+			ui.Column(c).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).Children(func() {
+				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(8).Children(func() {
+					ui.Paragraph(c, entry.Text, 0).FontSize(agentStepFontSize).LineHeight(18.6).Color(tokens.textSecondary)
 				})
 			})
 		}
@@ -1052,6 +1076,8 @@ func agentStepCount(entries []agents.Entry) int {
 // one not timed says only the kinds. Its steps before its last reply show under these lines, and
 // a click on the head folds them there or shows them again. While the turn runs a spinner leads the kinds and its steps show.
 func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConversation, row agentRow) {
+	tokens := a.agentTokens()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	entries := conversation.transcript.Entries
 	turn := entries[row.from : row.from+row.count]
 	live := row.entry < 0
@@ -1068,29 +1094,34 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 			}
 			ui.Row(c).Height(agentRowHeadHeight).Shrink(1).MinWidth(0).PadX(7).Gap(6).Items(ui.Center).Children(func() {
 				ui.Spinner(c).Size(12, 12)
-				ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(c, kinds).FontSize(agentStepFontSize).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 			})
 			return
 		}
 		open := !conversation.folded[row.turn]
-		ui.Column(c).FillWidth().Items(ui.Center).Children(func() {
-			head := a.agentRowHead(c.Part("head"), agentActivityLabel(lang, steps, took, timed))
+		rowBox := ui.Row(c).FillWidth().Items(ui.Start).MarginTop(-1)
+		rowBox.Children(func() {
+			head := ui.Column(c.Part("head")).Shrink(1).MinWidth(0).PadSides(4, 7, 4, 7).Gap(1).Radius(agentRadiusSM).
+				Hit(ui.ID(c.Part("head")), agentActivityLabel(lang, steps, took, timed)).
+				Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
+				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 			head.Children(func() {
+				ui.Row(c).Height(16.5).Gap(6).PadY(0.5).Items(ui.Center).Children(func() {
+					if timed {
+						ui.Text(c, agentWorkedFor(lang, took)).Height(16.5).FontSize(agentStepFontSize).LineHeight(16.5).Weight(gfx.WeightMedium).
+							Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
+					} else {
+						ui.Text(c, kinds).Height(16.5).FontSize(agentStepFontSize).LineHeight(16.5).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+					}
+					a.agentChevron(c, open, 11)
+				})
 				if timed {
-					ui.Text(c, agentWorkedFor(lang, took)).FontSize(agentStepFontSize).Weight(gfx.WeightMedium).
-						Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-				} else {
-					ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(c, kinds).Height(15).FontSize(agentStepFontSize - 1).LineHeight(15).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 				}
-				a.agentChevron(c, open, 12)
 			})
 			if head.Clicked() {
 				turn := row.turn
 				c.After(func() { conversation.toggleFolded(turn) })
-			}
-			if timed {
-				// The kinds stand quietly under the time, centered as it is.
-				ui.Text(c, kinds).FontSize(agentStepFontSize-1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0).PadSides(0, 7, 2, 7)
 			}
 		})
 	})
