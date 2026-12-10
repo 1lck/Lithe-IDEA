@@ -123,16 +123,11 @@ func (s *Service) handleRegisterEditorActions(ctx context.Context, params json.R
 	if refusal != nil {
 		return nil, refusal
 	}
-	if request.ID == "" || len(request.ID) > 128 || !validFunctionID(request.Function) {
-		return nil, failure(codeInvalidParams, "The registration needs an ID and a function ID.")
-	}
 	if n := len(request.Selector.FileExtensions) + len(request.Selector.FileNames); n < 1 || n > 32 {
 		return nil, failure(codeInvalidParams, "The selector needs one to 32 literal names or extensions.")
 	}
-	session := s.Host.Running(caller.PluginID)
-	if session == nil || session.Session.ID != caller.SessionID || !session.hasFunction(request.Function) {
-		return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")
-	}
+	// Core owns the registration ID and function ID rules. It decides before the session
+	// check, so a malformed ID is invalid params rather than an unregistered function.
 	if decoder, ok := s.kernel.(editorActionDecoder); ok {
 		value, err := editorRegistrationValue(params)
 		if err != nil {
@@ -141,6 +136,10 @@ func (s *Service) handleRegisterEditorActions(ctx context.Context, params json.R
 		if _, err := decoder.DecodeEditorActions(ctx, map[string]any{"kind": "registration", "value": value, "version": core.EditorActionDecodeVersion, "icons": core.EditorHost.ActionIcons, "sourceBytes": core.EditorHost.ActionSourceBytes}); err != nil {
 			return nil, failure(codeInvalidParams, err.Error())
 		}
+	}
+	session := s.Host.Running(caller.PluginID)
+	if session == nil || session.Session.ID != caller.SessionID || !session.hasFunction(request.Function) {
+		return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")
 	}
 	binding := &editorActionBinding{
 		pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: workspace.ContextID,

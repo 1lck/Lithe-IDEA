@@ -129,13 +129,12 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 	if session == nil || session.Session.ID != caller.SessionID {
 		return nil, failure(CodePreconditionFailed, "The backend session is not running.")
 	}
-	if request.ID == "" || len(request.ID) > 128 {
-		return nil, failure(codeInvalidParams, "The registration needs an ID.")
-	}
 	if n := len(request.Selector.Languages) + len(request.Selector.FileExtensions) + len(request.Selector.FileNames); n < 1 || n > 32 {
 		return nil, failure(codeInvalidParams, "The selector needs one to 32 entries.")
 	}
 	var colorBudget, foldBudget time.Duration
+	// Core owns the registration ID and provider function ID rules and refuses a
+	// malformed one here, before any function is looked up on the session.
 	if decoder, ok := s.kernel.(editorProviderDecoder); ok {
 		value, err := editorRegistrationValue(params)
 		if err != nil {
@@ -167,9 +166,6 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 		field, routed := providerFunctionFields[kind]
 		if !routed {
 			return nil, failure(codeInvalidParams, "The host does not route the "+kind+" provider type.")
-		}
-		if !validFunctionID(provider.Function) {
-			return nil, failure(codeInvalidParams, "The "+kind+" provider needs a function ID.")
 		}
 		if kind == "semanticTokens" && (len(provider.Legend.TokenTypes) == 0 || len(provider.Legend.TokenTypes) > 64 || len(provider.Legend.TokenModifiers) > 64) {
 			return nil, failure(codeInvalidParams, "The semantic tokens provider needs a legend within the limits.")

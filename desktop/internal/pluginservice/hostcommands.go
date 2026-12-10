@@ -27,9 +27,6 @@ func (s *Service) NotifyCommandRun(ctx context.Context, pluginID, commandID, wor
 	if s == nil || s.Host == nil {
 		return ErrBackendUnavailable
 	}
-	if !validFunctionID(commandID) {
-		return errors.New("invalid command ID")
-	}
 	session := s.Host.Running(pluginID)
 	if session == nil {
 		manifest, err := s.installedManifest(ctx, pluginID)

@@ -309,9 +309,9 @@ func TestCallViewValidationActivationPatchRejectionAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := service.CallView(ctx, ViewCall{PluginID: pluginID, Manifest: manifest, Function: "bad function"}); err == nil {
-		t.Fatal("invalid function ID was accepted")
-	}
+	// A view's function comes from a manifest Core validated, and Core's function
+	// request refuses one the session did not register; the host keeps no copy of
+	// the function ID rule (#1892).
 
 	// Close on a stopped backend returns without starting it.
 	if view, changed, err := service.CallView(ctx, ToolWindowViewCall(ToolWindow{

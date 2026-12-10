@@ -69,7 +69,8 @@ func (s *Service) PluginCodeLenses(ctx context.Context, root, path, languageID, 
 	}
 	actions := make([]EditorAction, 0, len(result.Result.Lenses))
 	for index, lens := range result.Result.Lenses {
-		if lens.Title == "" || !validFunctionID(lens.Invoke.FunctionID) {
+		// Core's code lens decoding has already refused a malformed function ID.
+		if lens.Title == "" {
 			continue
 		}
 		actions = append(actions, EditorAction{
