@@ -572,4 +572,36 @@ func TestSetNetworkSerializesOverlappingPasswordWritesByGeneration(t *testing.T)
 	if gotProxy, err := netproxy.Proxy(req); err != nil || gotProxy != nil {
 		t.Fatalf("live proxy after overlapping clear = (%v, %v), want (nil, nil)", gotProxy, err)
 	}
+
+	// A password write followed immediately by a password-keeping update must persist the password
+	// before the follow-up reads it and applies the newer exclusions/endpoint.
+	pw4 := "pw4"
+	fourth := settingswindow.NetworkSettings{
+		Mode: "custom", ProxyType: "http", Host: "fourth.invalid", Port: 8443, Username: "u4",
+	}
+	h.app.setNetwork(fourth, &pw4)
+	fourthUpdated := settingswindow.NetworkSettings{
+		Mode:             "custom",
+		ProxyType:        "http",
+		Host:             "fourth.invalid",
+		Port:             8443,
+		Username:         "u4",
+		HasPassword:      true,
+		PasswordIdentity: networkIdentity(fourth),
+		Exclusions:       []string{"bypass.invalid"},
+	}
+	h.app.setNetwork(fourthUpdated, nil)
+	awaitNetwork(t, h)
+
+	storedSecret, err = mem.Get(credentials.Service(networkCredentialNamespace), networkCredentialKey)
+	if err != nil || storedSecret != "pw4" {
+		t.Fatalf("stored secret after password+keep update = (%q, %v), want %q", storedSecret, err, "pw4")
+	}
+	if gotProxy, err = netproxy.Proxy(req); err != nil || gotProxy == nil || gotProxy.String() != "http://u4:pw4@fourth.invalid:8443" {
+		t.Fatalf("live proxy after password+keep update = (%v, %v), want http://u4:pw4@fourth.invalid:8443", gotProxy, err)
+	}
+	bypassReq, _ := http.NewRequest(http.MethodGet, "https://bypass.invalid/", nil)
+	if gotBypass, err := netproxy.Proxy(bypassReq); err != nil || gotBypass != nil {
+		t.Fatalf("excluded host proxy after password+keep update = (%v, %v), want (nil, nil)", gotBypass, err)
+	}
 }
