@@ -84,6 +84,20 @@ func assertStreamUserTurn(pp *protoParity, dump protoDump) {
 	if text.Weight != "400" || text.Color != wantText || text.Cut {
 		t.Errorf("user text weight/color/cut = %s/%q/%v, want 400/%q/false", text.Weight, text.Color, text.Cut, wantText)
 	}
+	for _, span := range dump.Texts {
+		if span.Text != "@OrderCheckoutService.java#L42-52" {
+			continue
+		}
+		// Sent mention in `.turn-user-text .inline-mention`, `01-sidebar-default-dark-stream.json`.
+		if span.Color != protoColor(pp.h.app.agentTones().accentText) {
+			t.Errorf("sent mention color = %q, want accentText %q", span.Color, protoColor(pp.h.app.agentTones().accentText))
+		}
+		if !span.Mono {
+			t.Error("sent mention is not monospace")
+		}
+		return
+	}
+	t.Error("sent prompt mention is missing")
 }
 
 func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, dump protoDump, host protoHost, bubbleX, bubbleY, bubbleWidth, footX, footY float32) {

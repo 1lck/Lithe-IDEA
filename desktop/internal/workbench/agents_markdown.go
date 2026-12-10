@@ -271,7 +271,7 @@ func (a *App) layoutAgentMarkdown(md *agentMarkdown) {
 	}
 	palette := a.hoverPalette()
 	size, spacing := a.theme.Metrics.FontSizeM, 1.58
-	if md.owner != nil && md.owner.tab != 0 {
+	if md.owner != nil && md.owner.tab != 0 && len(md.userPaths) == 0 {
 		size, spacing = a.theme.Metrics.FontSizeM+0.5, 1.65
 	}
 	key := agentMarkdownKey{
