@@ -15,7 +15,9 @@
       "desktop/internal/pluginsettings/sources.go",
       "desktop/internal/settingswindow/plugin_settings_model.go",
       "desktop/internal/settingswindow/source_settings_view.go",
-      "desktop/internal/workbench/settings_plugin_sources.go"
+      "desktop/internal/workbench/settings_plugin_sources.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/pluginsettings/sources.go",
       "desktop/internal/settingswindow/plugin_settings_model.go",
       "desktop/internal/settingswindow/source_settings_view.go",
-      "desktop/internal/workbench/settings_plugin_sources.go"
+      "desktop/internal/workbench/settings_plugin_sources.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -40,6 +44,8 @@
       "desktop/internal/settingswindow/plugin_settings_model.go",
       "desktop/internal/settingswindow/source_settings_view.go",
       "desktop/internal/workbench/settings_plugin_sources.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
       "desktop/internal/configfile/metadata_linux.go",
       "desktop/internal/configfile/open_unix.go"
     ]

@@ -2,7 +2,9 @@ package settingswindow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -10,9 +12,13 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/keymapimport"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/searchprefs"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -848,4 +854,657 @@ func TestGitExecutableDisabledFieldRejectsInputWhileBusy(t *testing.T) {
 	if got, want := w.gitExecutable.input.Text(), wantExec+"/v2"; got != want {
 		t.Fatalf("git executable field after recovery = %q, want %q", got, want)
 	}
+}
+
+func assertSettingsReadOnlyControlRejectsEdits(t testing.TB, d *windowDriver, label string, priorFocusID gfx.ID, current func() string, want string) {
+	t.Helper()
+	hit := d.hit(label)
+	if hit.Role != gfx.RoleTextField || !hit.ReadOnly || hit.Disabled {
+		t.Fatalf("%q hit = role %v readOnly=%v disabled=%v, want RoleTextField readOnly=true disabled=false", label, hit.Role, hit.ReadOnly, hit.Disabled)
+	}
+	if got := current(); got != want {
+		t.Fatalf("%q value before readOnly probes = %q, want %q", label, got, want)
+	}
+	if priorFocusID != (gfx.ID{}) {
+		if hit.ID != priorFocusID {
+			t.Fatalf("%q hit ID after readOnly = %v, want preserved %v", label, hit.ID, priorFocusID)
+		}
+		if got := d.driver.Snapshot().Focused; got != hit.ID {
+			t.Fatalf("%q lost focus across readOnly transition: got %v, want %v", label, got, hit.ID)
+		}
+		if err := d.driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
+			t.Fatalf("%q while focused+readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+		}
+		d.key(gfx.KeyBackspace)
+		if got := current(); got != want {
+			t.Fatalf("%q changed after focused+readOnly: got %q, want %q", label, got, want)
+		}
+	}
+
+	d.clickHit(hit)
+	if got := d.driver.Snapshot().Focused; got != hit.ID {
+		t.Fatalf("%q focus after click = %v, want %v (readOnly field should allow focus)", label, got, hit.ID)
+	}
+	if err := d.driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
+		t.Fatalf("%q after click while readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+	}
+	d.key(gfx.KeyBackspace)
+	if got := current(); got != want {
+		t.Fatalf("%q changed after click+readOnly: got %q, want %q", label, got, want)
+	}
+}
+
+type blockingFileTypeMappingsSource struct {
+	*fakeFileTypeMappingsSource
+	blockSaves atomic.Bool
+	saveCalls  atomic.Int32
+	started    chan struct{}
+	release    chan struct{}
+	startOnce  sync.Once
+	relOnce    sync.Once
+}
+
+func newBlockingFileTypeMappingsSource(base *fakeFileTypeMappingsSource) *blockingFileTypeMappingsSource {
+	return &blockingFileTypeMappingsSource{
+		fakeFileTypeMappingsSource: base,
+		started:                    make(chan struct{}),
+		release:                    make(chan struct{}),
+	}
+}
+
+func (s *blockingFileTypeMappingsSource) Release() {
+	s.relOnce.Do(func() { close(s.release) })
+}
+
+func (s *blockingFileTypeMappingsSource) AwaitSaveStarted(t testing.TB) {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-s.started:
+	case <-timer.C:
+		t.Fatal("timed out waiting for file type mappings save to start")
+	}
+}
+
+func (s *blockingFileTypeMappingsSource) Save(ctx context.Context, base, next FileTypeMappingsSnapshot) (FileTypeMappingsSaveResult, error) {
+	s.saveCalls.Add(1)
+	if s.blockSaves.Load() {
+		s.startOnce.Do(func() { close(s.started) })
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return FileTypeMappingsSaveResult{}, ctx.Err()
+		}
+	}
+	return s.fakeFileTypeMappingsSource.Save(ctx, base, next)
+}
+
+func TestFileTypeMappingsDisabledFieldRejectsInputWhileBusy(t *testing.T) {
+	src := newBlockingFileTypeMappingsSource(&fakeFileTypeMappingsSource{
+		snap: FileTypeMappingsSnapshot{
+			HasWorkspace:       false,
+			GlobalConfigPath:   "/tmp/store/file-type-mappings.json",
+			GlobalFingerprint:  "missing",
+			ProjectFingerprint: "missing",
+			KnownLanguageIDs:   []string{"toml", "json", "yaml"},
+		},
+	})
+	language := i18n.English
+	w := newWindow(NewController(Options{
+		Text:             func() *i18n.Messages { return i18n.For(language) },
+		Language:         func() i18n.Language { return language },
+		SystemLanguage:   language,
+		FileTypeMappings: src,
+	}), Values{Language: language.Code(), Theme: "dark"})
+	w.sess.page = pageFileTypeMappings
+	d := openWindow(t, w)
+	// Release blocking save before driver.Close in LIFO order.
+	t.Cleanup(src.Release)
+	waitSettingsEffect(t, d, "file type mappings load", func() bool {
+		return w.fileTypeDraft.ready && !w.fileTypeDraft.busy
+	})
+
+	patternLabel := i18n.Shared(language, "desktop.fileTypeMappings.patternPlaceholder")
+	patternHit := d.hit(patternLabel)
+	if patternHit.Disabled {
+		t.Fatal("file type pattern field disabled while idle")
+	}
+
+	// Add one rule so Save is enabled, then type a pattern draft and keep focus on the pattern field.
+	d.clickHit(patternHit)
+	d.typeText("*.lock")
+	d.pump()
+	d.click(i18n.Shared(language, "desktop.fileTypeMappings.add"))
+	d.pump()
+	if !w.fileTypeDraft.dirty {
+		t.Fatal("file type draft did not become dirty after adding rule")
+	}
+	d.clickHit(d.hit(patternLabel))
+	d.typeText("*.cfg")
+	d.pump()
+	if got := w.fileTypeDraft.patternField.Text(); got != "*.cfg" {
+		t.Fatalf("pattern field while idle = %q, want %q", got, "*.cfg")
+	}
+	patternFocusID := d.driver.Snapshot().Focused
+	if patternFocusID != d.hit(patternLabel).ID {
+		t.Fatalf("focused ID = %v, want pattern field %v", patternFocusID, d.hit(patternLabel).ID)
+	}
+
+	// Trigger Save while patternField retains focus so focused->disabled is exercised.
+	src.blockSaves.Store(true)
+	saveSnap := cloneFileTypeMappingsSnapshot(w.fileTypeDraft.working)
+	w.startFileTypeMappings(&fileTypeMappingsWork{
+		source: src,
+		base:   w.fileTypeDraft.snapshot,
+		save:   &saveSnap,
+	})
+	w.inv.Invalidate()
+	d.pump()
+	src.AwaitSaveStarted(t)
+	w.inv.Invalidate()
+	d.pump()
+	if !w.fileTypeDraft.busy {
+		t.Fatal("file type mappings draft did not enter busy state while saving")
+	}
+
+	assertSettingsDisabledControlRejectsEdits(t, d, patternLabel, patternFocusID, w.fileTypeDraft.patternField.Text, "*.cfg")
+	for _, action := range []string{
+		i18n.Shared(language, "desktop.fileTypeMappings.save"),
+		i18n.Shared(language, "desktop.fileTypeMappings.discard"),
+		i18n.Shared(language, "desktop.fileTypeMappings.add"),
+		i18n.Shared(language, "desktop.fileTypeMappings.refresh"),
+	} {
+		if !d.hit(action).Disabled {
+			t.Fatalf("button %q remained enabled while file type mappings save is busy", action)
+		}
+	}
+	if got := src.saveCalls.Load(); got != 1 {
+		t.Fatalf("Save calls while busy = %d, want 1", got)
+	}
+
+	src.Release()
+	waitSettingsEffect(t, d, "file type mappings save", func() bool { return !w.fileTypeDraft.busy })
+	patternHit = d.hit(patternLabel)
+	if patternHit.Disabled {
+		t.Fatal("file type pattern field remained disabled after save finished")
+	}
+	d.clickHit(patternHit)
+	d.typeText(".next")
+	d.pump()
+	if got := w.fileTypeDraft.patternField.Text(); got != "*.cfg.next" {
+		t.Fatalf("pattern field after recovery = %q, want %q", got, "*.cfg.next")
+	}
+
+	// Switching to Project scope with no workspace also disables the pattern field.
+	d.click(i18n.Shared(language, "desktop.fileTypeMappings.scopeProject"))
+	d.pump()
+	assertSettingsDisabledControlRejectsEdits(t, d, patternLabel, gfx.ID{}, w.fileTypeDraft.patternField.Text, "*.cfg.next")
+}
+
+func TestProcessTerminationStopTimeDisabledFieldRejectsInputWhileUnknown(t *testing.T) {
+	var (
+		ruleKnown atomic.Bool
+		changes   []ProcessTermination
+	)
+	rule := StopTime{Default: 5, Min: 1, Max: 60}
+	language := i18n.English
+	w := newWindow(NewController(Options{
+		Text:                  func() *i18n.Messages { return i18n.For(language) },
+		Language:              func() i18n.Language { return language },
+		SystemLanguage:        language,
+		SetProcessTermination: func(value ProcessTermination) { changes = append(changes, value) },
+		StopTime: func() (StopTime, bool) {
+			if !ruleKnown.Load() {
+				return StopTime{}, false
+			}
+			return rule, true
+		},
+	}), Values{Language: language.Code(), Theme: "dark"})
+	w.sess.page = pageProcessTermination
+	d := openWindow(t, w)
+	d.pump()
+
+	stopTimeLabel := i18n.Shared(language, "native.timeToExit")
+	shorterLabel := i18n.Shared(language, "desktop.settings.processTermination.stopTimeShorter")
+	longerLabel := i18n.Shared(language, "desktop.settings.processTermination.stopTimeLonger")
+
+	// While StopTime is unknown, the stop time field and +/- controls are disabled.
+	assertSettingsDisabledControlRejectsEdits(t, d, stopTimeLabel, gfx.ID{}, w.stopTimeField.Text, "")
+	if !d.hit(shorterLabel).Disabled || !d.hit(longerLabel).Disabled {
+		t.Fatalf("stop time buttons while unknown: shorter=%v longer=%v, want both disabled", d.hit(shorterLabel).Disabled, d.hit(longerLabel).Disabled)
+	}
+	if len(changes) != 0 {
+		t.Fatalf("unexpected ProcessTermination changes while unknown: %+v", changes)
+	}
+
+	// Once Core supplies the rule, the field becomes enabled and accepts focus while showing Default.
+	ruleKnown.Store(true)
+	w.inv.Invalidate()
+	d.pump()
+	stopHit := d.hit(stopTimeLabel)
+	if stopHit.Disabled || w.stopTimeField.Text() != "5" {
+		t.Fatalf("stop time once known: disabled=%v text=%q", stopHit.Disabled, w.stopTimeField.Text())
+	}
+	d.clickHit(stopHit)
+	d.pump()
+	stopFocusID := d.driver.Snapshot().Focused
+	if stopFocusID != stopTimeFieldID {
+		t.Fatalf("focused ID = %v, want stopTimeFieldID %v", stopFocusID, stopTimeFieldID)
+	}
+
+	// Transitioning back to unknown while focused clears focus and rejects typing/backspace.
+	ruleKnown.Store(false)
+	w.inv.Invalidate()
+	d.pump()
+	assertSettingsDisabledControlRejectsEdits(t, d, stopTimeLabel, stopFocusID, w.stopTimeField.Text, "")
+	if len(changes) != 0 {
+		t.Fatalf("unexpected ProcessTermination changes after unknown transition: %+v", changes)
+	}
+
+	// Recovering known re-enables the stop time field and +/- controls cleanly
+	// (focus + step button verified here; direct typing bug is tracked in #2908).
+	ruleKnown.Store(true)
+	w.inv.Invalidate()
+	d.pump()
+	stopHit = d.hit(stopTimeLabel)
+	if stopHit.Disabled || w.stopTimeField.Text() != "5" {
+		t.Fatalf("stop time field after recovery: disabled=%v text=%q", stopHit.Disabled, w.stopTimeField.Text())
+	}
+	d.clickHit(stopHit)
+	d.pump()
+	if got := d.driver.Snapshot().Focused; got != stopTimeFieldID {
+		t.Fatalf("focused ID after recovery = %v, want stopTimeFieldID %v", got, stopTimeFieldID)
+	}
+	if d.hit(longerLabel).Disabled {
+		t.Fatal("stop time longer button remained disabled after rule recovered")
+	}
+	d.click(longerLabel)
+	d.pump()
+	if len(changes) != 1 || changes[0].GracefulStopSeconds == nil || *changes[0].GracefulStopSeconds != 6 {
+		t.Fatalf("ProcessTermination changes after recovery = %+v, want GracefulStopSeconds=6", changes)
+	}
+}
+
+type blockingNativeFormFixture struct {
+	*nativeFormFixture
+	blockSaves atomic.Bool
+	saveCalls  atomic.Int32
+	started    chan struct{}
+	release    chan struct{}
+	startOnce  sync.Once
+	relOnce    sync.Once
+}
+
+func newBlockingNativeFormFixture(base *nativeFormFixture) *blockingNativeFormFixture {
+	return &blockingNativeFormFixture{
+		nativeFormFixture: base,
+		started:           make(chan struct{}),
+		release:           make(chan struct{}),
+	}
+}
+
+func (s *blockingNativeFormFixture) Release() {
+	s.relOnce.Do(func() { close(s.release) })
+}
+
+func (s *blockingNativeFormFixture) AwaitSaveStarted(t testing.TB) {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-s.started:
+	case <-timer.C:
+		t.Fatal("timed out waiting for source settings SaveSources to start")
+	}
+}
+
+func (s *blockingNativeFormFixture) SaveSources(ctx context.Context, editor pluginservice.SettingsEditor, action string, srcEditor pluginsettings.SourceEditor, edits []core.SourceSettingsEdits) (pluginsettings.SourceEditor, error) {
+	s.saveCalls.Add(1)
+	if s.blockSaves.Load() {
+		s.startOnce.Do(func() { close(s.started) })
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return srcEditor, ctx.Err()
+		}
+	}
+	return s.nativeFormFixture.SaveSources(ctx, editor, action, srcEditor, edits)
+}
+
+func sourceFormWindow(t *testing.T, source PluginSettingsLoader, theme string) *window {
+	t.Helper()
+	base := source.(*blockingNativeFormFixture).nativeFormFixture
+	w := nativeFormWindow(t, base, i18n.English, theme)
+	w.ctrl.opts.PluginSettings = source
+	return w
+}
+
+func adjustSourceSettingsFields(writable bool) func(*core.SourceSettingsSnapshot) {
+	return func(snapshot *core.SourceSettingsSnapshot) {
+		snapshot.Sources[0].Writable = writable
+		scalarVal, _ := json.Marshal("release")
+		listVal, _ := json.Marshal([]string{"src/a.txt", "src/b.txt"})
+		snapshot.Sources[0].Fields = append(snapshot.Sources[0].Fields,
+			core.SourceSettingField{
+				ID:              "output-name",
+				Title:           "Output name",
+				Kind:            "text",
+				Value:           scalarVal,
+				EffectiveValue:  scalarVal,
+				EffectiveSource: "Workspace",
+			},
+		)
+		for index := range snapshot.Sources[0].Fields {
+			if field := &snapshot.Sources[0].Fields[index]; field.ID == "files" {
+				field.Value, field.EffectiveValue = listVal, listVal
+			}
+		}
+	}
+}
+
+func TestSourceSettingsReadOnlyControlsRejectInputWhileBusyAndUnwritable(t *testing.T) {
+	language := i18n.English
+	t.Run("busy_save", func(t *testing.T) {
+		base := nativeFormSource(t, adjustSourceSettingsFields(true))
+		src := newBlockingNativeFormFixture(base)
+		w := sourceFormWindow(t, src, "dark")
+		d := openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
+		// Release blocking SaveSources before driver.Close in LIFO order.
+		t.Cleanup(src.Release)
+		openNativeForm(t, w, d)
+		d.pump()
+
+		p := w.pluginSettings.sources
+		scalarHit := d.hit("Output name")
+		listHit := d.hit("Referenced files")
+		if scalarHit.ReadOnly || listHit.ReadOnly {
+			t.Fatalf("source fields read-only while idle: scalar=%v list=%v", scalarHit.ReadOnly, listHit.ReadOnly)
+		}
+
+		// Edit Output name so Save is enabled and keep focus on it across busy transition.
+		d.clickHit(scalarHit)
+		d.typeText("-custom")
+		d.pump()
+		wantScalar := p.controls["root"]["output-name"].input.Text
+		wantList := p.controls["root"]["files"].input.Text
+		if wantScalar != "release-custom" {
+			t.Fatalf("Output name while idle = %q, want %q", wantScalar, "release-custom")
+		}
+		scalarFocusID := d.hit("Output name").ID
+		if d.driver.Snapshot().Focused != scalarFocusID {
+			t.Fatalf("focused ID = %v, want Output name field %v", d.driver.Snapshot().Focused, scalarFocusID)
+		}
+
+		src.blockSaves.Store(true)
+		p.start(false)
+		w.inv.Invalidate()
+		d.pump()
+		src.AwaitSaveStarted(t)
+		w.inv.Invalidate()
+		d.pump()
+		if !p.busy {
+			t.Fatal("source settings form did not enter busy state while saving")
+		}
+
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Output name", scalarFocusID, func() string { return p.controls["root"]["output-name"].input.Text }, wantScalar)
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Referenced files", gfx.ID{}, func() string { return p.controls["root"]["files"].input.Text }, wantList)
+		// When busy, both root and child enum fields render as ReadOnly TextFields labeled "Target".
+		enumText := i18n.SharedFormat(language, "desktop.sourceSettings.inherit", map[string]string{"value": "Version 1"})
+		var targetValues []string
+		for _, h := range d.driver.Snapshot().Hits {
+			if h.Label == "Target" && h.Role == gfx.RoleTextField {
+				if !h.ReadOnly || h.Disabled {
+					t.Fatalf("busy Target hit = readOnly:%v disabled:%v, want readOnly=true disabled=false", h.ReadOnly, h.Disabled)
+				}
+				targetValues = append(targetValues, h.Value)
+			}
+		}
+		if len(targetValues) != 2 || targetValues[0] != enumText || targetValues[1] != "Version 2" {
+			t.Fatalf("busy Target readOnly values = %v, want [%q %q]", targetValues, enumText, "Version 2")
+		}
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Target", gfx.ID{}, func() string { return d.hit("Target").Value }, "Version 2")
+
+		for _, action := range []string{
+			i18n.Shared(language, "desktop.pluginSettings.save"),
+			i18n.Shared(language, "desktop.pluginSettings.reload"),
+			i18n.Shared(language, "desktop.sourceSettings.close"),
+			i18n.Shared(language, "desktop.pluginSettings.reset"),
+			i18n.Shared(language, "desktop.pluginSettings.browse"),
+		} {
+			matched := 0
+			for _, hit := range d.driver.Snapshot().Hits {
+				if hit.Label != action {
+					continue
+				}
+				matched++
+				if !hit.Disabled {
+					t.Fatalf("button %q remained enabled while source settings save is busy", action)
+				}
+			}
+			if matched == 0 {
+				t.Fatalf("expected button %q to be rendered while source settings save is busy", action)
+			}
+		}
+		if got := src.saveCalls.Load(); got != 1 {
+			t.Fatalf("SaveSources calls while busy = %d, want 1", got)
+		}
+
+		src.Release()
+		waitSettingsEffect(t, d, "source settings save", func() bool { return !p.busy })
+		select {
+		case <-base.saves:
+		default:
+			t.Fatal("SaveSources did not record submitted edits")
+		}
+		scalarHit = d.hit("Output name")
+		listHit = d.hit("Referenced files")
+		if scalarHit.ReadOnly || listHit.ReadOnly {
+			t.Fatalf("source fields remained read-only after save: scalar=%v list=%v", scalarHit.ReadOnly, listHit.ReadOnly)
+		}
+		d.clickHit(scalarHit)
+		n := len([]rune(p.controls["root"]["output-name"].input.Text))
+		if err := d.driver.SelectText(n, n); err != nil {
+			t.Fatal(err)
+		}
+		d.typeText("-v2")
+		d.pump()
+		if got := p.controls["root"]["output-name"].input.Text; got != "release-v2" {
+			t.Fatalf("Output name after recovery = %q, want %q", got, "release-v2")
+		}
+	})
+
+	t.Run("unwritable_source", func(t *testing.T) {
+		base := nativeFormSource(t, adjustSourceSettingsFields(false))
+		src := newBlockingNativeFormFixture(base)
+		w := sourceFormWindow(t, src, "light")
+		d := openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
+		openNativeForm(t, w, d)
+		d.pump()
+
+		p := w.pluginSettings.sources
+		wantScalar := p.controls["root"]["output-name"].input.Text
+		wantList := p.controls["root"]["files"].input.Text
+		enumText := i18n.SharedFormat(language, "desktop.sourceSettings.inherit", map[string]string{"value": "Version 1"})
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Output name", gfx.ID{}, func() string { return p.controls["root"]["output-name"].input.Text }, wantScalar)
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Referenced files", gfx.ID{}, func() string { return p.controls["root"]["files"].input.Text }, wantList)
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Target", gfx.ID{}, func() string { return d.hit("Target").Value }, enumText)
+	})
+}
+
+type blockingPluginSettingsSource struct {
+	settingsFormSource
+	blockSaves atomic.Bool
+	saveCalls  atomic.Int32
+	started    chan struct{}
+	release    chan struct{}
+	startOnce  sync.Once
+	relOnce    sync.Once
+}
+
+func newBlockingPluginSettingsSource(base settingsFormSource) *blockingPluginSettingsSource {
+	return &blockingPluginSettingsSource{
+		settingsFormSource: base,
+		started:            make(chan struct{}),
+		release:            make(chan struct{}),
+	}
+}
+
+func (s *blockingPluginSettingsSource) Release() {
+	s.relOnce.Do(func() { close(s.release) })
+}
+
+func (s *blockingPluginSettingsSource) AwaitSaveStarted(t testing.TB) {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-s.started:
+	case <-timer.C:
+		t.Fatal("timed out waiting for plugin settings save to start")
+	}
+}
+
+func (s *blockingPluginSettingsSource) Save(ctx context.Context, editor pluginservice.SettingsEditor, scope string, edits []core.PluginSettingEdit) (pluginsettings.SaveResult, error) {
+	s.saveCalls.Add(1)
+	if s.blockSaves.Load() {
+		s.startOnce.Do(func() { close(s.started) })
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return pluginsettings.SaveResult{}, ctx.Err()
+		}
+	}
+	return s.settingsFormSource.Save(ctx, editor, scope, edits)
+}
+
+func pluginSettingsReadOnlyFixture(t *testing.T, theme string, language i18n.Language) (*window, *blockingPluginSettingsSource) {
+	t.Helper()
+	data, err := os.ReadFile(contractfixture.CoreFixture("plugins/settings-documents.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Manifest json.RawMessage `json:"manifest"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]json.RawMessage
+	if err := json.Unmarshal(fixture.Manifest, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	const pluginID = "dev.example.settings-readonly"
+	manifest["id"] = json.RawMessage(`"` + pluginID + `"`)
+	manifest["settings"] = json.RawMessage(`[{"id":"count","type":"integer","title":"Count","default":3,"minimum":1,"maximum":10},{"id":"label","type":"text","title":"Label","default":"base","pattern":"[a-z]+","maxLength":8,"scope":"project"}]`)
+	encoded, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := newBlockingPluginSettingsSource(settingsFormSource{
+		store:     pluginsettings.New(core.NewClient(), t.TempDir()),
+		manifest:  encoded,
+		workspace: t.TempDir(),
+	})
+	fetch := func(context.Context) (marketplace.Snapshot, error) {
+		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: pluginID, Name: "Settings Readonly", LatestVersion: "1.0.0"}}}}, nil
+	}
+	w := newWindow(NewController(Options{
+		Text:                 func() *i18n.Messages { return i18n.For(language) },
+		Language:             func() i18n.Language { return language },
+		SystemLanguage:       language,
+		SystemDark:           func() bool { return theme == "dark" },
+		PluginSettings:       src,
+		Marketplace:          fetch,
+		MarketplaceInstalled: fetch,
+		PluginState:          func(string) PluginState { return PluginState{Installed: true} },
+		InstalledPlugins: func() []PluginFacts {
+			return []PluginFacts{{ID: pluginID, Name: "Settings Readonly", Version: "1.0.0", Settings: 2}}
+		},
+	}), Values{Language: language.Code(), Theme: theme})
+	w.sess.page = pagePlugins
+	w.installed.tab = installedSettings
+	return w, src
+}
+
+func TestPluginSettingsReadOnlyFieldRejectsInputWhileSaving(t *testing.T) {
+	language := i18n.English
+	w, src := pluginSettingsReadOnlyFixture(t, "dark", language)
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
+	// Release blocking save before driver.Close in LIFO order.
+	t.Cleanup(src.Release)
+	waitSettingsEffect(t, d, "plugin settings load", func() bool {
+		if w.pluginSettings.failed != nil {
+			t.Fatalf("plugin settings load failed: %v", w.pluginSettings.failed)
+		}
+		return w.pluginSettings.loaded && !w.pluginSettings.running
+	})
+
+	countHit := d.hit("Count")
+	if countHit.ReadOnly || countHit.Disabled {
+		t.Fatalf("Count field while idle: readOnly=%v disabled=%v", countHit.ReadOnly, countHit.Disabled)
+	}
+	d.clickHit(countHit)
+	if err := d.driver.SelectText(0, len([]rune(w.pluginSettings.controls[0][0].text))); err != nil {
+		t.Fatal(err)
+	}
+	d.typeText("7")
+	d.pump()
+	if got := w.pluginSettings.controls[0][0].text; got != "7" {
+		t.Fatalf("Count while idle = %q, want %q", got, "7")
+	}
+	countFocusID := d.hit("Count").ID
+	if d.driver.Snapshot().Focused != countFocusID {
+		t.Fatalf("focused ID = %v, want Count field %v", d.driver.Snapshot().Focused, countFocusID)
+	}
+
+	// Start Save while Count retains focus so focused->readOnly is exercised.
+	src.blockSaves.Store(true)
+	w.pluginSettings.save()
+	w.inv.Invalidate()
+	d.pump()
+	src.AwaitSaveStarted(t)
+	w.inv.Invalidate()
+	d.pump()
+	if !w.pluginSettings.running {
+		t.Fatal("plugin settings form did not enter running state while saving")
+	}
+
+	assertSettingsReadOnlyControlRejectsEdits(t, d, "Count", countFocusID, func() string { return w.pluginSettings.controls[0][0].text }, "7")
+	words := func(key string) string { return i18n.Shared(language, "desktop.pluginSettings."+key) }
+	for _, action := range []string{words("save"), words("discardReload")} {
+		if !d.hit(action).Disabled {
+			t.Fatalf("button %q remained enabled while plugin settings save is running", action)
+		}
+	}
+	if !d.first(words("reset")).Disabled {
+		t.Fatal("Reset button remained enabled while plugin settings save is running")
+	}
+	if got := src.saveCalls.Load(); got != 1 {
+		t.Fatalf("Save calls while running = %d, want 1", got)
+	}
+
+	src.Release()
+	waitSettingsEffect(t, d, "plugin settings save", func() bool { return !w.pluginSettings.running })
+	countHit = d.hit("Count")
+	if countHit.ReadOnly || countHit.Disabled {
+		t.Fatalf("Count field after save: readOnly=%v disabled=%v", countHit.ReadOnly, countHit.Disabled)
+	}
+	d.clickHit(countHit)
+	if err := d.driver.SelectText(0, len([]rune(w.pluginSettings.controls[0][0].text))); err != nil {
+		t.Fatal(err)
+	}
+	d.typeText("8")
+	d.pump()
+	if got := w.pluginSettings.controls[0][0].text; got != "8" {
+		t.Fatalf("Count after recovery = %q, want %q", got, "8")
+	}
+
+	// Discard draft so scope selector becomes available, then verify global-only Count in Project scope.
+	d.click(words("discardReload"))
+	waitSettingsEffect(t, d, "plugin settings reload", func() bool { return !w.pluginSettings.running && !w.pluginSettings.hasDraft() })
+	d.click(words("scope"))
+	d.click(words("project"))
+	d.pump()
+	assertSettingsReadOnlyControlRejectsEdits(t, d, "Count", gfx.ID{}, func() string { return w.pluginSettings.controls[1][0].text }, "7")
 }
