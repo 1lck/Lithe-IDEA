@@ -227,11 +227,11 @@ func (a *App) resumeRemoteGit(p *project) {
 // is read whole to find the line, and one that large is not a list a person keeps.
 const remoteInfoExcludeLimit = 1 << 20
 
-// appendInfoExclude is appendInfoExclude on the host: commonDir is the placeholder path Core named
+// appendInfoExclude applies the Core plan on the host. commonDir is the placeholder path Core named
 // for the repository's common directory, which may lie outside the folder, as a linked worktree's
 // does. A file that changed between the read and the write is left as it is and the exclusion
 // fails, so a line someone else added is not lost.
-func (r *remoteDocuments) appendInfoExclude(ctx context.Context, commonDir, pattern string) error {
+func (r *remoteDocuments) appendInfoExclude(ctx context.Context, commonDir string, plan func([]byte) (string, error)) error {
 	host, ok := remoteplaceholder.HostPath(r.binding.LocalRoot(), r.binding.RemoteRoot(), filepath.Join(commonDir, "info", "exclude"))
 	if !ok {
 		return &remoteFileError{reason: errRemoteFileFailed, cause: errRemoteOutsideFolder}
@@ -241,9 +241,16 @@ func (r *remoteDocuments) appendInfoExclude(ctx context.Context, commonDir, patt
 		return &remoteFileError{reason: errRemoteDisconnected}
 	}
 	existing, version, err := r.readHost(ctx, session, host, remoteInfoExcludeLimit)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !missing {
+		return err
+	}
+	addition, err := plan(existing)
+	if err != nil || addition == "" {
+		return err
+	}
 	expected := &version
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	if missing {
 		// Git creates info/ from its template, which a repository may have done without.
 		expected = nil
 		dirCtx, cancel := context.WithTimeout(ctx, remoteDocumentTimeout)
@@ -252,12 +259,6 @@ func (r *remoteDocuments) appendInfoExclude(ctx context.Context, commonDir, patt
 		if err != nil {
 			return r.failed(session, err)
 		}
-	case err != nil:
-		return err
-	}
-	addition, ok := infoExcludeAddition(existing, pattern)
-	if !ok {
-		return nil
 	}
 	return r.write(ctx, session, host, append(existing, addition...), expected)
 }
