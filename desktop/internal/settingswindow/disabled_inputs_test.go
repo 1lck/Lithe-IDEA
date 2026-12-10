@@ -856,13 +856,22 @@ func TestGitExecutableDisabledFieldRejectsInputWhileBusy(t *testing.T) {
 	}
 }
 
-func assertSettingsReadOnlyControlRejectsEdits(t testing.TB, d *windowDriver, label string, current func() string, want string) {
+func assertSettingsReadOnlyControlRejectsEdits(t testing.TB, d *windowDriver, label string, priorFocusID gfx.ID, current func() string, want string) {
 	t.Helper()
 	hit := d.hit(label)
 	if hit.Role != gfx.RoleTextField || !hit.ReadOnly || hit.Disabled {
 		t.Fatalf("%q hit = role %v readOnly=%v disabled=%v, want RoleTextField readOnly=true disabled=false", label, hit.Role, hit.ReadOnly, hit.Disabled)
 	}
-	if d.driver.Snapshot().Focused == hit.ID {
+	if got := current(); got != want {
+		t.Fatalf("%q value before readOnly probes = %q, want %q", label, got, want)
+	}
+	if priorFocusID != (gfx.ID{}) {
+		if hit.ID != priorFocusID {
+			t.Fatalf("%q hit ID after readOnly = %v, want preserved %v", label, hit.ID, priorFocusID)
+		}
+		if got := d.driver.Snapshot().Focused; got != hit.ID {
+			t.Fatalf("%q lost focus across readOnly transition: got %v, want %v", label, got, hit.ID)
+		}
 		if err := d.driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
 			t.Fatalf("%q while focused+readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
 		}
@@ -873,6 +882,9 @@ func assertSettingsReadOnlyControlRejectsEdits(t testing.TB, d *windowDriver, la
 	}
 
 	d.clickHit(hit)
+	if got := d.driver.Snapshot().Focused; got != hit.ID {
+		t.Fatalf("%q focus after click = %v, want %v (readOnly field should allow focus)", label, got, hit.ID)
+	}
 	if err := d.driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
 		t.Fatalf("%q after click while readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
 	}
@@ -1219,8 +1231,9 @@ func TestSourceSettingsReadOnlyControlsRejectInputWhileBusyAndUnwritable(t *test
 		if wantScalar != "release-custom" {
 			t.Fatalf("Output name while idle = %q, want %q", wantScalar, "release-custom")
 		}
-		if d.driver.Snapshot().Focused != d.hit("Output name").ID {
-			t.Fatalf("focused ID = %v, want Output name field %v", d.driver.Snapshot().Focused, d.hit("Output name").ID)
+		scalarFocusID := d.hit("Output name").ID
+		if d.driver.Snapshot().Focused != scalarFocusID {
+			t.Fatalf("focused ID = %v, want Output name field %v", d.driver.Snapshot().Focused, scalarFocusID)
 		}
 
 		src.blockSaves.Store(true)
@@ -1234,19 +1247,43 @@ func TestSourceSettingsReadOnlyControlsRejectInputWhileBusyAndUnwritable(t *test
 			t.Fatal("source settings form did not enter busy state while saving")
 		}
 
-		assertSettingsReadOnlyControlRejectsEdits(t, d, "Output name", func() string { return p.controls["root"]["output-name"].input.Text }, wantScalar)
-		assertSettingsReadOnlyControlRejectsEdits(t, d, "Referenced files", func() string { return p.controls["root"]["files"].input.Text }, wantList)
-		// When disabled/busy, the enum field renders as a ReadOnly TextField labeled "Target".
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Output name", scalarFocusID, func() string { return p.controls["root"]["output-name"].input.Text }, wantScalar)
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Referenced files", gfx.ID{}, func() string { return p.controls["root"]["files"].input.Text }, wantList)
+		// When busy, both root and child enum fields render as ReadOnly TextFields labeled "Target".
 		enumText := i18n.SharedFormat(language, "desktop.sourceSettings.inherit", map[string]string{"value": "Version 1"})
-		assertSettingsReadOnlyControlRejectsEdits(t, d, "Target", func() string { return enumText }, enumText)
+		var targetValues []string
+		for _, h := range d.driver.Snapshot().Hits {
+			if h.Label == "Target" && h.Role == gfx.RoleTextField {
+				if !h.ReadOnly || h.Disabled {
+					t.Fatalf("busy Target hit = readOnly:%v disabled:%v, want readOnly=true disabled=false", h.ReadOnly, h.Disabled)
+				}
+				targetValues = append(targetValues, h.Value)
+			}
+		}
+		if len(targetValues) != 2 || targetValues[0] != enumText || targetValues[1] != "Version 2" {
+			t.Fatalf("busy Target readOnly values = %v, want [%q %q]", targetValues, enumText, "Version 2")
+		}
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Target", gfx.ID{}, func() string { return d.hit("Target").Value }, "Version 2")
 
 		for _, action := range []string{
 			i18n.Shared(language, "desktop.pluginSettings.save"),
 			i18n.Shared(language, "desktop.pluginSettings.reload"),
 			i18n.Shared(language, "desktop.sourceSettings.close"),
+			i18n.Shared(language, "desktop.pluginSettings.reset"),
+			i18n.Shared(language, "desktop.pluginSettings.browse"),
 		} {
-			if !d.hit(action).Disabled {
-				t.Fatalf("button %q remained enabled while source settings save is busy", action)
+			matched := 0
+			for _, hit := range d.driver.Snapshot().Hits {
+				if hit.Label != action {
+					continue
+				}
+				matched++
+				if !hit.Disabled {
+					t.Fatalf("button %q remained enabled while source settings save is busy", action)
+				}
+			}
+			if matched == 0 {
+				t.Fatalf("expected button %q to be rendered while source settings save is busy", action)
 			}
 		}
 		if got := src.saveCalls.Load(); got != 1 {
@@ -1289,9 +1326,9 @@ func TestSourceSettingsReadOnlyControlsRejectInputWhileBusyAndUnwritable(t *test
 		wantScalar := p.controls["root"]["output-name"].input.Text
 		wantList := p.controls["root"]["files"].input.Text
 		enumText := i18n.SharedFormat(language, "desktop.sourceSettings.inherit", map[string]string{"value": "Version 1"})
-		assertSettingsReadOnlyControlRejectsEdits(t, d, "Output name", func() string { return p.controls["root"]["output-name"].input.Text }, wantScalar)
-		assertSettingsReadOnlyControlRejectsEdits(t, d, "Referenced files", func() string { return p.controls["root"]["files"].input.Text }, wantList)
-		assertSettingsReadOnlyControlRejectsEdits(t, d, "Target", func() string { return enumText }, enumText)
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Output name", gfx.ID{}, func() string { return p.controls["root"]["output-name"].input.Text }, wantScalar)
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Referenced files", gfx.ID{}, func() string { return p.controls["root"]["files"].input.Text }, wantList)
+		assertSettingsReadOnlyControlRejectsEdits(t, d, "Target", gfx.ID{}, func() string { return d.hit("Target").Value }, enumText)
 	})
 }
 
@@ -1416,8 +1453,9 @@ func TestPluginSettingsReadOnlyFieldRejectsInputWhileSaving(t *testing.T) {
 	if got := w.pluginSettings.controls[0][0].text; got != "7" {
 		t.Fatalf("Count while idle = %q, want %q", got, "7")
 	}
-	if d.driver.Snapshot().Focused != d.hit("Count").ID {
-		t.Fatalf("focused ID = %v, want Count field %v", d.driver.Snapshot().Focused, d.hit("Count").ID)
+	countFocusID := d.hit("Count").ID
+	if d.driver.Snapshot().Focused != countFocusID {
+		t.Fatalf("focused ID = %v, want Count field %v", d.driver.Snapshot().Focused, countFocusID)
 	}
 
 	// Start Save while Count retains focus so focused->readOnly is exercised.
@@ -1432,7 +1470,7 @@ func TestPluginSettingsReadOnlyFieldRejectsInputWhileSaving(t *testing.T) {
 		t.Fatal("plugin settings form did not enter running state while saving")
 	}
 
-	assertSettingsReadOnlyControlRejectsEdits(t, d, "Count", func() string { return w.pluginSettings.controls[0][0].text }, "7")
+	assertSettingsReadOnlyControlRejectsEdits(t, d, "Count", countFocusID, func() string { return w.pluginSettings.controls[0][0].text }, "7")
 	words := func(key string) string { return i18n.Shared(language, "desktop.pluginSettings."+key) }
 	for _, action := range []string{words("save"), words("discardReload")} {
 		if !d.hit(action).Disabled {
@@ -1468,5 +1506,5 @@ func TestPluginSettingsReadOnlyFieldRejectsInputWhileSaving(t *testing.T) {
 	d.click(words("scope"))
 	d.click(words("project"))
 	d.pump()
-	assertSettingsReadOnlyControlRejectsEdits(t, d, "Count", func() string { return w.pluginSettings.controls[1][0].text }, "7")
+	assertSettingsReadOnlyControlRejectsEdits(t, d, "Count", gfx.ID{}, func() string { return w.pluginSettings.controls[1][0].text }, "7")
 }

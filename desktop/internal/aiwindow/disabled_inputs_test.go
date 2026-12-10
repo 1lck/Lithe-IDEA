@@ -266,7 +266,7 @@ func (s *blockingAIWindowSource) ApplyProviders(ctx context.Context, agent strin
 	return s.fakeSource.ApplyProviders(ctx, agent, change)
 }
 
-func assertAIWindowReadOnlyControlRejectsEdits(t *testing.T, driver *app.Driver, label string, current func() string, want string) {
+func assertAIWindowReadOnlyControlRejectsEdits(t *testing.T, driver *app.Driver, label string, priorFocusID gfx.ID, current func() string, want string) {
 	t.Helper()
 	hits := textFieldHitsOf(driver, label)
 	if len(hits) != 1 {
@@ -276,7 +276,16 @@ func assertAIWindowReadOnlyControlRejectsEdits(t *testing.T, driver *app.Driver,
 	if !hit.ReadOnly || hit.Disabled {
 		t.Fatalf("%q hit readOnly=%v disabled=%v, want readOnly=true disabled=false", label, hit.ReadOnly, hit.Disabled)
 	}
-	if driver.Snapshot().Focused == hit.ID {
+	if got := current(); got != want {
+		t.Fatalf("%q value before readOnly probes = %q, want %q", label, got, want)
+	}
+	if priorFocusID != (gfx.ID{}) {
+		if hit.ID != priorFocusID {
+			t.Fatalf("%q hit ID after readOnly = %v, want preserved %v", label, hit.ID, priorFocusID)
+		}
+		if got := driver.Snapshot().Focused; got != hit.ID {
+			t.Fatalf("%q lost focus across readOnly transition: got %v, want %v", label, got, hit.ID)
+		}
 		if err := driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
 			t.Fatalf("%q while focused+readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
 		}
@@ -289,6 +298,9 @@ func assertAIWindowReadOnlyControlRejectsEdits(t *testing.T, driver *app.Driver,
 	}
 
 	clickHit(t, driver, hit)
+	if got := driver.Snapshot().Focused; got != hit.ID {
+		t.Fatalf("%q focus after click = %v, want %v (readOnly field should allow focus)", label, got, hit.ID)
+	}
 	if err := driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
 		t.Fatalf("%q after click while readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
 	}
@@ -1415,8 +1427,9 @@ func TestAgentsModelFieldReadOnlyRejectsInputWhileBusy(t *testing.T) {
 	if field.text != "model-alpha-next" {
 		t.Fatalf("model field text while idle = %q, want %q", field.text, "model-alpha-next")
 	}
-	if got := driver.Snapshot().Focused; got != textFieldHitsOf(driver, modelLabel)[0].ID {
-		t.Fatalf("focused ID = %v, want model field %v", got, textFieldHitsOf(driver, modelLabel)[0].ID)
+	modelFocusID := textFieldHitsOf(driver, modelLabel)[0].ID
+	if got := driver.Snapshot().Focused; got != modelFocusID {
+		t.Fatalf("focused ID = %v, want model field %v", got, modelFocusID)
 	}
 	assertEnabledButton(t, driver, applyLabel)
 
@@ -1432,7 +1445,7 @@ func TestAgentsModelFieldReadOnlyRejectsInputWhileBusy(t *testing.T) {
 	if !w.model.providers.busy(fieldKey(alphaKey, agents.ProviderOpSetModel)) {
 		t.Fatal("providers model did not mark alpha model field busy")
 	}
-	assertAIWindowReadOnlyControlRejectsEdits(t, driver, modelLabel, func() string { return field.text }, "model-alpha-next")
+	assertAIWindowReadOnlyControlRejectsEdits(t, driver, modelLabel, modelFocusID, func() string { return field.text }, "model-alpha-next")
 	assertDisabledButton(t, driver, applyLabel)
 
 	// Re-entering Enter while busy must be ignored.
