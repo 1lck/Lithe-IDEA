@@ -437,8 +437,8 @@ func TestLocalHistoryRelocatesOnRenameAndIsolatesProjects(t *testing.T) {
 	}
 	rootA := t.TempDir()
 	rootB := t.TempDir()
-	writeTreeFiles(t, rootA, "old.txt")
-	writeTreeFiles(t, rootB, "old.txt")
+	writeTreeFiles(t, rootA, "old.txt", "shared.txt")
+	writeTreeFiles(t, rootB, "old.txt", "new.txt", "shared.txt")
 
 	h := newHarnessWithOptions(t, Options{
 		Kernel:    &testKernel{Client: core.NewClient()},
@@ -448,10 +448,12 @@ func TestLocalHistoryRelocatesOnRenameAndIsolatesProjects(t *testing.T) {
 	pA := h.openTree(t, rootA)
 	oldPathA := filepath.Join(rootA, "old.txt")
 	newPathA := filepath.Join(rootA, "new.txt")
+	sharedPathA := filepath.Join(rootA, "shared.txt")
 	if err := os.WriteFile(oldPathA, []byte("current-a\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.app.recordLocalHistory(pA, oldPathA, "save", historyTexts{before: []byte("initial-a\n"), after: []byte("saved-a\n")}, historyByUser)
+	h.app.recordLocalHistory(pA, sharedPathA, "save", historyTexts{before: []byte("shared-1\n"), after: []byte("shared-2\n")}, historyByUser)
 	h.settle()
 
 	h.app.commitTreeMove(pA, "old.txt", "new.txt")
@@ -485,17 +487,23 @@ func TestLocalHistoryRelocatesOnRenameAndIsolatesProjects(t *testing.T) {
 		return !pA.history.loading && pA.history.ready && len(pA.history.entries) >= 2
 	})
 	h.app.closeLocalHistory(pA)
+	sharedEntries, err := kernel.HistoryEntries(ctx, rootA, storageA, "shared.txt")
+	if err != nil || len(sharedEntries) != 2 {
+		t.Fatalf("project A shared.txt entries = %+v, err=%v; want 2", sharedEntries, err)
+	}
 
 	h.app.closeProject()
 	h.settle()
 
 	pB := h.openTree(t, rootB)
-	h.app.openLocalHistory(pB, filepath.Join(rootB, "old.txt"))
-	h.await("project B empty history", func() bool { return !pB.history.loading })
-	if len(pB.history.entries) != 0 {
-		t.Fatalf("project B saw snapshots from project A: %+v", pB.history.entries)
+	for _, rel := range []string{"old.txt", "new.txt", "shared.txt"} {
+		h.app.openLocalHistory(pB, filepath.Join(rootB, rel))
+		h.await("project B empty history for "+rel, func() bool { return !pB.history.loading })
+		if len(pB.history.entries) != 0 {
+			t.Fatalf("project B %s saw snapshots from project A: %+v", rel, pB.history.entries)
+		}
+		h.app.closeLocalHistory(pB)
 	}
-	h.app.closeLocalHistory(pB)
 }
 
 func TestLocalHistoryModalEmptyStateToolbarModesStaleDropAndErrors(t *testing.T) {
