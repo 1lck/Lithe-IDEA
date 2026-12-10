@@ -11,6 +11,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/pluginservice/hostproviders.go",
+      "desktop/internal/pluginservice/hostcodelens.go",
+      "desktop/internal/pluginservice/hostcodelens_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/folding.go",
       "desktop/internal/workbench/color_decorations.go",
@@ -22,6 +24,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/pluginservice/hostproviders.go",
+      "desktop/internal/pluginservice/hostcodelens.go",
+      "desktop/internal/pluginservice/hostcodelens_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/folding.go",
       "desktop/internal/workbench/color_decorations.go",
@@ -33,6 +37,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/pluginservice/hostproviders.go",
+      "desktop/internal/pluginservice/hostcodelens.go",
+      "desktop/internal/pluginservice/hostcodelens_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/folding.go",
       "desktop/internal/workbench/color_decorations.go",

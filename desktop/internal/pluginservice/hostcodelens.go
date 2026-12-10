@@ -9,8 +9,9 @@ import (
 )
 
 // PluginCodeLenses asks the document's code lens provider for its lenses. Each lens becomes an editor action
-// without an icon: its title is shown at its line, and its invoke calls the same plugin function a click on
-// an action would. The answer is Core's normalised {lenses}, with zero-based LSP ranges.
+// without an icon: its command's title is shown at its line, and a click calls the command's function with
+// its one argument, as a click on an action would. The answer is Core's normalised {lenses}: LSP CodeLens
+// with zero-based ranges, whose command always carries exactly one params object in arguments.
 func (s *Service) PluginCodeLenses(ctx context.Context, root, path, languageID, documentID string, version int) ([]EditorAction, error) {
 	if s == nil || s.providers2 == nil {
 		return nil, nil
@@ -56,11 +57,11 @@ func (s *Service) PluginCodeLenses(ctx context.Context, root, path, languageID, 
 					Start struct{ Line, Character int } `json:"start"`
 					End   struct{ Line, Character int } `json:"end"`
 				} `json:"range"`
-				Title  string `json:"title"`
-				Invoke struct {
-					FunctionID string          `json:"functionID"`
-					Params     json.RawMessage `json:"params"`
-				} `json:"invoke"`
+				Command struct {
+					Title     string            `json:"title"`
+					Command   string            `json:"command"`
+					Arguments []json.RawMessage `json:"arguments"`
+				} `json:"command"`
 			} `json:"lenses"`
 		} `json:"result"`
 	}
@@ -69,15 +70,15 @@ func (s *Service) PluginCodeLenses(ctx context.Context, root, path, languageID, 
 	}
 	actions := make([]EditorAction, 0, len(result.Result.Lenses))
 	for index, lens := range result.Result.Lenses {
-		if lens.Title == "" || !validFunctionID(lens.Invoke.FunctionID) {
+		if lens.Command.Title == "" || !validFunctionID(lens.Command.Command) || len(lens.Command.Arguments) != 1 {
 			continue
 		}
 		actions = append(actions, EditorAction{
 			ID:       "lens-" + strconv.Itoa(index),
-			Title:    lens.Title,
+			Title:    lens.Command.Title,
 			Range:    EditorActionRange{StartLine: lens.Range.Start.Line + 1, StartColumn: lens.Range.Start.Character + 1, EndLine: lens.Range.End.Line + 1, EndColumn: lens.Range.End.Character + 1},
 			pluginID: binding.pluginID, sessionID: binding.sessionID, reference: binding.reference,
-			invoke:     editorActionInvoke{function: lens.Invoke.FunctionID, params: lens.Invoke.Params},
+			invoke:     editorActionInvoke{function: lens.Command.Command, params: lens.Command.Arguments[0]},
 			documentID: documentID, version: version,
 		})
 	}
