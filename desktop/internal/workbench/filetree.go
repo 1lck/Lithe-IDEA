@@ -128,8 +128,10 @@ type fileTree struct {
 	// optionsOpen says the menu of the header's view options is open.
 	optionsOpen bool
 	// prompt is the open New File, New Directory or Rename dialog of a row
-	// (see filetree_menu.go).
-	prompt treePrompt
+	// (see filetree_menu.go). promptSeq identifies each submitted create request so
+	// a late response cannot mutate a closed or reopened dialog.
+	prompt    treePrompt
+	promptSeq uint64
 }
 
 // node makes a node of the tree from what the kernel listed.
