@@ -1195,7 +1195,6 @@ func New(options Options) *App {
 	a.gitConsole.RecordQueries(a.settings.GitConsole.QueryCategories())
 	a.loadEditorEssentials()
 	a.initRecovery()
-	a.applyNetwork()
 	bundledInterfaceFamily()
 	a.applyFonts()
 	a.searchView.delay = -1
@@ -1262,6 +1261,7 @@ func New(options Options) *App {
 	if restoreErr != nil {
 		a.backgroundFailed("update_snapshot", restoreErr)
 	}
+	a.applyNetwork()
 	a.loadSearchPreferences()
 	a.loadGlobalFileTypeMappings()
 	if !a.documentOnly {
