@@ -36,6 +36,9 @@ var blockedPutCodes = map[string]bool{
 
 // showPaste switches the dialog of a new server between its form and the text the user pastes.
 func (d *serverDialog) showPaste(on bool) {
+	if d.reading {
+		return
+	}
 	d.pasting, d.problem = on, ""
 }
 
@@ -45,6 +48,9 @@ func (d *serverDialog) showPaste(on bool) {
 func (m *Model) readPasted() {
 	l := &m.library
 	d := &l.server
+	if d.reading {
+		return
+	}
 	text := d.pasted
 	if strings.TrimSpace(text) == "" {
 		d.problem = "desktop.aiWindow.library.problem.pasteEmpty"
@@ -59,7 +65,7 @@ func (m *Model) readPasted() {
 		parsed, err := source.ParseServers(ctx, text)
 		cancel()
 		m.post(func() {
-			if run != l.pasteRun || !d.open {
+			if run != l.pasteRun || !d.open || !d.pasting {
 				return
 			}
 			d.reading = false

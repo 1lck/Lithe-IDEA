@@ -155,6 +155,9 @@ func withSnapshot(limits []agents.RateSnapshot, snapshot agents.RateSnapshot) []
 // openAlerts opens the dialog of the alerts on the windows of the agent's snapshot. A plugin that
 // does not implement alerts is said to.
 func (m *Model) openAlerts(snapshot agents.RateSnapshot) {
+	if m.usage.allowance.alerts.saving {
+		return
+	}
 	key := snapshot.PluginID + "/" + snapshot.AgentID
 	if agent, ok := m.agent(key); !ok || !agent.supports(featureAlerts) {
 		m.unsupported(key, featureAlerts)
@@ -244,7 +247,7 @@ func (m *Model) saveAlerts() {
 	parent, source := userAction(m.ctx, "agentUsage.setAlert"), m.opts.Source
 	pluginID, agentID, key := agent.PluginID, agent.AgentID, d.agent
 	m.spawn(func() {
-		var done []string
+		done := make(map[string][]uint8, len(changes))
 		var err error
 		for _, c := range changes {
 			ctx, cancel := context.WithTimeout(parent, callTimeout)
@@ -253,15 +256,15 @@ func (m *Model) saveAlerts() {
 			if err != nil {
 				break
 			}
-			done = append(done, c.window)
+			done[c.window] = slices.Clone(c.thresholds)
 		}
 		m.post(func() {
 			mine := d.open && d.agent == key
 			if mine {
 				d.saving = false
 				for i := range d.windows {
-					if slices.Contains(done, d.windows[i].id) {
-						d.windows[i].kept, _ = parseThresholds(d.windows[i].text)
+					if thresholds, ok := done[d.windows[i].id]; ok {
+						d.windows[i].kept = slices.Clone(thresholds)
 					}
 				}
 			}

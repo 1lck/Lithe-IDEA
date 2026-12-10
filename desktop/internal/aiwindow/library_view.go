@@ -1566,7 +1566,7 @@ func (w *window) serverDialog(c ui.C) {
 				if d.pasting {
 					chosen = 1
 				}
-				if picked, changed := w.segmented(c.Part("view"), views, chosen); changed {
+				if picked, changed := w.segmentedDisabled(c.Part("view"), views, chosen, d.reading); changed {
 					c.After(func() { d.showPaste(picked == 1) })
 				}
 			}
