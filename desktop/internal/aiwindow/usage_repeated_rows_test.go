@@ -53,7 +53,7 @@ func usageWindowOver(t *testing.T, source Source) (*window, *app.Driver, *hostLo
 	}
 	t.Cleanup(driver.Close)
 	settle(t, w.model)
-	if err := driver.Resize(windowWidth, 2400); err != nil {
+	if err := driver.Resize(windowWidth, 4800); err != nil {
 		t.Fatal(err)
 	}
 	paint(t, driver)

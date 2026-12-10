@@ -62,7 +62,17 @@ func TestPluginRecentProjectsEditDryRunDoesNotPersist(t *testing.T) {
 	base := t.TempDir()
 	fresh := welcomeRecentDir(t, base, "fresh")
 	w := pluginWorkbench{app: h.app}
-	operations := json.RawMessage(`[{"op":"upsert","entries":[{"path":"` + fresh + `","lastOpenedAt":2000}]}]`)
+	operationsBytes, err := json.Marshal([]map[string]any{{
+		"op": "upsert",
+		"entries": []map[string]any{{
+			"path":         fresh,
+			"lastOpenedAt": 2000,
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations := json.RawMessage(operationsBytes)
 
 	preview, err := callOnWindow(h, "dryRun", func(ctx context.Context) (pluginservice.RecentProjectsChangeResult, error) {
 		return w.RecentProjectsEdit(ctx, operations, true)
