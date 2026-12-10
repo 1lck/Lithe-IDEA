@@ -77,6 +77,7 @@ func TestAgentProtoParityDock(t *testing.T) {
 func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 	t.Helper()
 	assertDockButtonsParity(t, dump, scene)
+	assertDockOpenButtonParity(t, dump, scene)
 	if scene == "01-sidebar-default" || scene == "03-tab-host" || scene == "21-new-empty-conv" || strings.HasPrefix(scene, "30-standalone-") {
 		assertDockBoundsParity(t, dump, scene)
 	}
@@ -164,32 +165,98 @@ func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 
 func assertDockButtonsParity(t *testing.T, dump protoDump, scene string) {
 	t.Helper()
-	if scene != "01-sidebar-default" && scene != "19-conv-queue-working" && scene != "21-new-empty-conv" && scene != "25-tab-conv-queue" {
-		return
-	}
-	var label string
-	if scene == "19-conv-queue-working" || scene == "25-tab-conv-queue" {
-		label = "停止"
-	} else {
+	label, selector := "Send", ".send-round-btn"
+	if dump.Language != "en" {
 		label = "发送"
 	}
-	probe := "01-sidebar-default"
-	if scene == "21-new-empty-conv" {
-		probe = scene
-	}
-	if scene == "19-conv-queue-working" || scene == "25-tab-conv-queue" {
-		probe = scene
+	var wantX, wantBottom float32
+	switch scene {
+	case "01-sidebar-default":
+		// 01-sidebar-default-dark-dock.json .send-round-btn and .composer-card.
+		wantX, wantBottom = 371, 8.0
+	case "18-conv-questions":
+		// 18-conv-questions-dark-dock.json .send-round-btn:disabled and .composer-card.
+		wantX, wantBottom = 371, 8.0
+	case "19-conv-queue-working":
+		selector, label = ".stop-round-btn", "Stop"
+		if dump.Language != "en" {
+			label = "停止"
+		}
+		// 19-conv-queue-working-dark-dock.json .stop-round-btn and .composer-card.
+		wantX, wantBottom = 371, 8.1
+	case "21-new-empty-conv":
+		// 21-new-empty-conv-dark-dock.json .send-round-btn and .composer-card.
+		wantX, wantBottom = 371, 8.0
+	default:
+		return
 	}
 	var button protoRect
 	for _, hit := range dump.Hits {
-		if hit.Label == label || (dump.Language == "en" && ((label == "发送" && hit.Label == "Send") || (label == "停止" && hit.Label == "Stop"))) {
+		if hit.Label == label {
 			button = hit.Rect
 			break
 		}
 	}
-	// .send-round-btn:enabled and .stop-round-btn dimensions come from the scene's dark dock probe.
-	if button.Width != 28 || button.Height != 28 {
-		t.Errorf("round button from %s-dark-dock.json: got size=%vx%v, want 28x28", probe, button.Width, button.Height)
+	// Disabled Send has no hit target. Its translucent accent fill identifies the rendered button.
+	if button.Width == 0 && scene == "18-conv-questions" {
+		for _, box := range dump.Boxes {
+			if box.Color == "rgba(53, 116, 240, 0.35)" && box.Radius == 14 {
+				button = box.Rect
+				break
+			}
+		}
+	}
+	// The dark dock probes above put the 28 pt circle 9 pt from the card's right edge.
+	// Card-relative vertical geometry is unaffected by the Viva textarea's 64 pt floor.
+	card := dockComposerRect(t, dump, 396)
+	rightInset := card.X + card.Width - button.X - button.Width
+	bottomInset := card.Y + card.Height - button.Y - button.Height
+	if button.Width != 28 || button.Height != 28 || math.Abs(float64(button.X-wantX)) > 1 || math.Abs(float64(rightInset-9)) > 1 || math.Abs(float64(bottomInset-wantBottom)) > 1 {
+		t.Errorf("%s from %s-dark-dock.json: got button=%+v card=%+v, want 28x28 at x=%v, right inset=9 and bottom inset=%v", selector, scene, button, card, wantX, wantBottom)
+	}
+}
+
+func assertDockOpenButtonParity(t *testing.T, dump protoDump, scene string) {
+	t.Helper()
+	var x float32
+	var selector string
+	switch scene {
+	case "14-perm-mode-popup":
+		// 14-perm-mode-popup-{dark,light}-dock.json .round-tool-btn.pop-open.
+		x, selector = 51, ".round-tool-btn.pop-open"
+	case "15-model-popup":
+		// 15-model-popup-{dark,light}-dock.json .model-pill.pop-open.
+		x, selector = 81, ".model-pill.pop-open"
+	default:
+		return
+	}
+	// Both popup probes specify the accent border, fill and ink below.
+	border, fill, ink := "rgba(53, 116, 240, 0.42)", "rgba(53, 116, 240, 0.15)", "rgb(116, 164, 255)"
+	if dump.Theme == "light" {
+		border, fill, ink = "rgba(53, 116, 240, 0.34)", "rgba(53, 116, 240, 0.1)", "rgb(37, 90, 200)"
+	}
+	card := dockComposerRect(t, dump, 396)
+	var button protoRect
+	for _, box := range dump.Boxes {
+		if math.Abs(float64(box.Rect.X-x)) <= 1 && box.Rect.Height == 26 && box.Rect.Y > card.Y && box.Color == fill {
+			button = box.Rect
+			break
+		}
+	}
+	var borderFound, inkFound bool
+	for _, shape := range dump.Shapes {
+		borderFound = borderFound || shape.Rect == button && shape.Color == border
+		if scene == "14-perm-mode-popup" {
+			inkFound = inkFound || shape.Color == ink && shape.Rect.X > button.X && shape.Rect.X+shape.Rect.Width < button.X+button.Width && shape.Rect.Y > button.Y && shape.Rect.Y+shape.Rect.Height < button.Y+button.Height
+		}
+	}
+	if scene == "15-model-popup" {
+		for _, text := range dump.Texts {
+			inkFound = inkFound || text.Text == "Sonnet 4.6" && text.Color == ink && text.Rect.Y >= button.Y && text.Rect.Y < button.Y+button.Height
+		}
+	}
+	if button.Width == 0 || !borderFound || !inkFound {
+		t.Errorf("%s from %s-%s-dock.json: fill box=%+v border=%t ink=%t", selector, scene, dump.Theme, button, borderFound, inkFound)
 	}
 }
 

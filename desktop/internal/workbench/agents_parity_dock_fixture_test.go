@@ -171,6 +171,8 @@ func agentDockQuestionFixture(pp *protoParity) *agentConversation {
 			{ID: "test", Label: "补充连接池耗尽回归集成测试", Description: "验证导出完成后 activeConnections 归零"},
 		}},
 	}}}}
+	// The prototype question scene shows a pending request with the disabled Send control.
+	tr.ActiveTurn = 0
 	conv.questionDraft("q-hikari", "strategy").Options = []string{"tx-readonly"}
 	conv.questionDraft("q-hikari", "guards").Options = []string{"metric"}
 	return conv

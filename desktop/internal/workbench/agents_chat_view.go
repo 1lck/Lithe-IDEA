@@ -1499,13 +1499,16 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 			Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
 			Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong))
 		if open {
-			button = button.Background(tokens.accentSoft).Border(1, tokens.accentBorder)
+			openLook := ui.Look{}.Background(tokens.accentSoft).Border(tokens.accentBorder)
+			button = button.Background(tokens.accentSoft).Border(1, tokens.accentBorder).Hover(openLook).Pressed(openLook)
 		}
-		ink := tokens.textSecondary
+		ink, hoverInk := tokens.textSecondary, tokens.textPrimary
 		if open {
-			ink = tokens.accentText
+			ink, hoverInk = tokens.accentText, tokens.accentText
 		}
-		button.Children(func() { ui.Icon(c, icons.AgentShield).Size(13, 13).Color(ink) })
+		button.Children(func() {
+			ui.Icon(c, icons.AgentShield).Size(13, 13).Color(ink).StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
+		})
 		if button.Clicked() {
 			c.After(func() {
 				conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "mode", mode.ID
@@ -1561,16 +1564,19 @@ func (a *App) agentPill(c ui.C, name, main, suffix, key string, open, wide bool)
 		Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
 		Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	ink, chevronInk := tokens.textPrimary, tokens.textMuted
 	if open {
-		pill = pill.Background(tokens.accentSoft).Border(1, tokens.accentBorder)
+		openLook := ui.Look{}.Background(tokens.accentSoft).Border(tokens.accentBorder)
+		pill = pill.Background(tokens.accentSoft).Border(1, tokens.accentBorder).Hover(openLook).Pressed(openLook)
+		ink, chevronInk = tokens.accentText, tokens.accentText
 	}
 	pill.Children(func() {
 		a.agentBadge(c.Part("badge"), key)
-		ui.Text(c, main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
 		if suffix != "" {
 			ui.Text(c, suffix).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.textMuted).Shrink(0)
 		}
-		ui.Icon(c, icons.AgentChevronDownBold).Size(10, 10).Color(tokens.textMuted).Shrink(0)
+		ui.Icon(c, icons.AgentChevronDownBold).Size(10, 10).Color(chevronInk).Shrink(0)
 	})
 	return pill
 }
@@ -2062,7 +2068,8 @@ func (a *App) agentStopButton(c ui.C, label string, disabled bool) bool {
 		button = button.Opacity(0.35)
 	}
 	button.Children(func() {
-		ui.Column(c).Size(agentStopMarkSize, agentStopMarkSize).Radius(2).Background(t.accentText)
+		ui.Column(c).Size(agentStopMarkSize, agentStopMarkSize).Radius(2).Background(t.accentText).
+			StateFrom(button).Hover(ui.Look{}.Background(t.dangerText))
 	})
 	return !disabled && button.Clicked()
 }
@@ -2078,16 +2085,16 @@ func (a *App) agentAttachButton(c ui.C, conversation *agentConversation) {
 		Hover(ui.Look{}.Background(tones.hover).Border(tones.lineStrong)).
 		Pressed(ui.Look{}.Background(tones.active).Border(tones.lineStrong)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	t := a.agentTokens()
 	button.Children(func() {
-		ui.Icon(c, icons.AgentAttach).Size(13, 13).Color(a.colors.Text).StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
+		ui.Icon(c, icons.AgentAttach).Size(13, 13).Color(t.textSecondary).StateFrom(button).Hover(ui.Look{}.Color(t.textPrimary))
 	})
 	if button.Clicked() {
 		c.After(func() { a.chooseAttachments(conversation) })
 	}
 }
 
-// agentRoundButton declares a round button filled with the text color, greyed while disabled,
-// and reports a click on it.
+// agentRoundButton declares the accent send circle, dimmed while disabled, and reports a click on it.
 func (a *App) agentRoundButton(c ui.C, label string, icon gfx.Icon, disabled bool) bool {
 	return a.agentRoundButtonTip(c, label, label, icon, disabled)
 }
@@ -2104,7 +2111,7 @@ func (a *App) agentRoundButtonTip(c ui.C, label, tip string, icon gfx.Icon, disa
 		button = button.Opacity(0.35)
 	}
 	button.Children(func() {
-		ui.Icon(c, icons.AgentSend).Size(14, 14).Color(color)
+		ui.Icon(c, icon).Size(14, 14).Color(color)
 	})
 	return !disabled && button.Clicked()
 }
