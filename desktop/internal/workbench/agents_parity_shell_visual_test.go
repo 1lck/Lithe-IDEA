@@ -67,6 +67,14 @@ func TestAgentProtoParityShell(t *testing.T) {
 			record := agentShellRecord(pp, pp.h.app.agentsView.history.sessions[1])
 			pp.h.app.agentsView.history.record = record
 		}},
+		{name: "22-tab-dormant-record", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
+			conv.tab = 1
+			pp.h.app.agentsView.tab = agentsTabHistory
+			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
+			record := agentShellRecord(pp, pp.h.app.agentsView.history.sessions[1])
+			record.conversation.tab = 1
+			pp.h.app.agentsView.history.record = record
+		}},
 	}
 	for _, scene := range scenes {
 		scene := scene
@@ -96,9 +104,13 @@ func TestAgentProtoParityShell(t *testing.T) {
 					scene.set(pp, conv)
 				}
 				pp.frame()
-				if scene.name == "09-history-view" || scene.name == "09-tab-history-view" || scene.name == "10-history-filter" || scene.name == "22-dormant-record" {
+				if scene.name == "09-history-view" || scene.name == "09-tab-history-view" || scene.name == "10-history-filter" || strings.HasPrefix(scene.name, "22-") {
 					if scene.name == "09-history-view" {
 						pp.h.driver.Move(root.X+16, root.Y+155)
+						pp.frame()
+					}
+					if scene.name == "22-dormant-record" {
+						pp.h.driver.Move(root.X+20, root.Y+58)
 						pp.frame()
 					}
 					agentShellCaptureAtRoot(pp, "shell-"+scene.name, scene.host, root)
@@ -109,8 +121,22 @@ func TestAgentProtoParityShell(t *testing.T) {
 							agentShellAssertHistoryHover(pp.t, dump, pp.h.app.agentTokens().surfaceHover)
 						}
 					}
-					if scene.name == "22-dormant-record" {
-						agentShellAssertRecordBanner(pp.t, protoDumpOf(pp.h.driver.Snapshot(), root))
+					if strings.HasPrefix(scene.name, "22-") {
+						dump := protoDumpOf(pp.h.driver.Snapshot(), root)
+						dump.Scene, dump.Host, dump.Theme, dump.Language = "shell-"+scene.name, string(scene.host), pp.look.theme, pp.look.language
+						agentShellAssertRecordBanner(pp.t, dump)
+						if scene.name == "22-dormant-record" {
+							agentShellAssertBannerText(pp.t, dump, "desktop.agents.record.readOnlyPreview")
+						}
+						if scene.name == "22-tab-dormant-record" {
+							for _, hit := range dump.Hits {
+								if strings.Contains(strings.ToLower(hit.Label), "open in tab") || strings.Contains(strings.ToLower(hit.Label), "标签页打开") {
+									pp.t.Errorf("tab-host record banner has open action hit %q", hit.Label)
+								}
+							}
+						} else {
+							agentShellAssertRecordBackHover(pp.t, dump, pp.h.app.agentTokens().textPrimary)
+						}
 					}
 				} else {
 					dump := pp.capture("shell-"+scene.name, conv, scene.host)
@@ -183,28 +209,99 @@ func agentShellAssertRecordBanner(t *testing.T, dump protoDump) {
 	if open == nil {
 		open = labels[i18n.Shared(i18n.English, "desktop.agents.openInEditor")]
 	}
-	if back == nil || open == nil {
+	if back == nil || (dump.Host != string(protoHostTab) && open == nil) {
 		t.Fatalf("record banner actions missing: back=%v open=%v", back, open)
 	}
 	// prototype.html L1386, .record-banner; runs/shell/probe/22-dark.json.
-	if math.Abs(float64(back.Rect.X-12)) > 1 || math.Abs(float64(back.Rect.Y-47)) > 1 || math.Abs(float64(back.Rect.Height-22)) > 1 {
-		t.Errorf("record back button rect = %+v, want x=12 y=47 h=22", back.Rect)
+	wantBackY := float32(47)
+	if dump.Host == string(protoHostTab) {
+		wantBackY = 51
 	}
-	if math.Abs(float64(open.Rect.X+open.Rect.Width-408)) > 1 {
+	if math.Abs(float64(back.Rect.X-12)) > 1 || math.Abs(float64(back.Rect.Y-wantBackY)) > 1 || math.Abs(float64(back.Rect.Height-22)) > 1 {
+		t.Errorf("record back button rect = %+v, want x=12 y=%.0f h=22", back.Rect, wantBackY)
+	}
+	if open != nil && math.Abs(float64(open.Rect.X+open.Rect.Width-408)) > 1 {
 		t.Errorf("record open button right edge = %.2f, want 408", open.Rect.X+open.Rect.Width)
 	}
 	var banner, pill, stream bool
+	bannerY := float32(40)
+	streamY := float32(77)
+	if dump.Host == string(protoHostTab) {
+		bannerY, streamY = 44, 81
+	}
 	for _, box := range dump.Boxes {
 		// prototype.html CSS 1386, .record-banner; runs/shell/probe/22-dark.json.
-		banner = banner || math.Abs(float64(box.Rect.Y-40)) <= 1 && math.Abs(float64(box.Rect.Height-37)) <= 1
+		banner = banner || math.Abs(float64(box.Rect.Y-bannerY)) <= 1 && math.Abs(float64(box.Rect.Height-37)) <= 1
 		// prototype.html record status pill in the banner; runs/shell/probe/22-dark.json.
 		pill = pill || math.Abs(float64(box.Rect.Height-20)) <= 1
 	}
 	for _, hit := range dump.Hits {
-		stream = stream || hit.Role == "listbox" && (hit.Label == i18n.Shared(i18n.Chinese, "desktop.agents.transcript") || hit.Label == i18n.Shared(i18n.English, "desktop.agents.transcript")) && hit.Rect.Y >= 77
+		stream = stream || hit.Role == "listbox" && (hit.Label == i18n.Shared(i18n.Chinese, "desktop.agents.transcript") || hit.Label == i18n.Shared(i18n.English, "desktop.agents.transcript")) && hit.Rect.Y >= streamY
 	}
 	if !banner || !pill || !stream {
 		t.Errorf("banner=%v pill=%v transcriptStartsAtOrBelow77=%v", banner, pill, stream)
+	}
+}
+
+func agentShellAssertRecordBackHover(t *testing.T, dump protoDump, textPrimary gfx.Color) {
+	t.Helper()
+	lang := i18n.English
+	if dump.Language == "zh-Hans" {
+		lang = i18n.Chinese
+	}
+	wantText := i18n.Shared(lang, "desktop.agents.record.bannerBack")
+	wantColor := protoColor(textPrimary)
+	for _, text := range dump.Texts {
+		if text.Text == wantText {
+			if text.Color != wantColor {
+				t.Errorf("hovered record back text color = %s, want %s", text.Color, wantColor)
+			}
+			return
+		}
+	}
+	t.Errorf("record back text %q missing after hover", wantText)
+}
+
+func TestAgentRecordBannerWarmingText(t *testing.T) {
+	protoParityLooks(t, func(pp *protoParity) {
+		conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
+		pp.show(conv, protoHostSidebar)
+		root := pp.fit(conv, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
+		pp.h.app.agentsView.tab = agentsTabHistory
+		pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
+		record := agentShellWarmingRecord(pp, pp.h.app.agentsView.history.sessions[1])
+		pp.h.app.agentsView.history.record = record
+		pp.h.app.settings.Language = pp.look.language
+		pp.frame()
+		dump := protoDumpOf(pp.h.driver.Snapshot(), root)
+		dump.Scene, dump.Host, dump.Theme, dump.Language = "shell-22-dormant-record", string(protoHostSidebar), pp.look.theme, pp.look.language
+		agentShellAssertBannerText(pp.t, dump, "desktop.agents.record.warmingBanner")
+	})
+}
+
+func agentShellAssertBannerText(t *testing.T, dump protoDump, statusKey string) {
+	t.Helper()
+	lang := i18n.English
+	if dump.Language == "zh-Hans" {
+		lang = i18n.Chinese
+	}
+	wanted := map[string]bool{
+		i18n.Shared(lang, "desktop.agents.record.bannerBack"): false,
+		i18n.Shared(lang, statusKey):                          false,
+		i18n.Shared(lang, "desktop.agents.record.openTab"):    false,
+	}
+	for _, text := range dump.Texts {
+		if _, ok := wanted[text.Text]; ok {
+			if text.Cut {
+				t.Errorf("record banner text %q is cut", text.Text)
+			}
+			wanted[text.Text] = true
+		}
+	}
+	for text, found := range wanted {
+		if !found {
+			t.Errorf("complete record banner text %q is missing", text)
+		}
 	}
 }
 

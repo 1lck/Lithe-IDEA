@@ -53,6 +53,13 @@
       ]
     },
     {
+      "id": "desktop.agents.record.warmingBanner",
+      "description": "Indicates that the CLI is starting in the background while previewing a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.record.openTab",
       "description": "Action to open a recorded Agent session in an editor tab.",
       "platforms": [
@@ -74,9 +81,10 @@
       "desktop.agents.history.messageCount": "· {count} messages",
       "desktop.agents.history.subagentCount": "{count} subagents",
       "desktop.agents.history.metaAge": "· {age}",
-      "desktop.agents.record.readOnlyPreview": "Read-only history preview · Sending a message continues the session",
+      "desktop.agents.record.readOnlyPreview": "Read-only preview · Send to continue",
+      "desktop.agents.record.warmingBanner": "Starting the CLI…",
       "desktop.agents.record.openTab": "Open in Tab",
-      "desktop.agents.record.bannerBack": "‹ Back to History"
+      "desktop.agents.record.bannerBack": "‹ Back"
     },
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
@@ -85,6 +93,7 @@
       "desktop.agents.history.subagentCount": "{count} 个子代理",
       "desktop.agents.history.metaAge": "· {age}",
       "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊",
+      "desktop.agents.record.warmingBanner": "正在后台预热 CLI…",
       "desktop.agents.record.openTab": "标签页",
       "desktop.agents.record.bannerBack": "‹ 返回历史"
     }

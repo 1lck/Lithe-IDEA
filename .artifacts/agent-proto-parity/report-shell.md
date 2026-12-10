@@ -173,10 +173,20 @@ Commit `cf5a3c693`. Side-by-side images reviewed at `runs/shell/sbs/09-history-v
 | open-in-tab action | right edge and height | right=408, h=22 (`22-dark.json`) | right=408, h=22 (`shell-22-dormant-record-dark-zh-Hans.json`) | matched |
 | transcript | start y | y=77 immediately below banner (`22-dark.json`) | y=78 (`shell-22-dormant-record-dark-zh-Hans.json`) | matched within 1pt |
 
-The English status copy is longer than the Chinese prototype copy and truncates in this 420pt sidebar. The Chinese side-by-side image is `runs/shell/sbs/22-record-banner-dark-zh-P5.png`.
+The original banner commit truncated English status copy at 420 pt. The state follow-up below fits the complete copy. The Chinese side-by-side image is `runs/shell/sbs/22-record-banner-dark-zh-P5.png`.
 
 ### P5 record banner assertions and commit
 
-Commit: pending.
+Commit `3879cd504`.
 
 Assertions use probe `22-dark.json` and CSS `.record-banner` at `prototype.html` L1386. The banner bounds, back action origin/height, status pill height, open action right edge, and transcript start are asserted from the capture dump. Existing record-view tests now locate the localized banner action; the search-hit test checks the record title and visible banner because the banner is now shared with a distinct localized label.
+
+### P5 record banner states
+
+| prototype selector | property | prototype value | prior native value | class |
+|---|---|---|---|---|
+| `.record-banner .mini-btn` | width, hover text | nowrap content, text-primary on hover (CSS 990–996) | probe-sized width, text-secondary on hover | A |
+| `.record-banner .record-status` | warming copy | 正在后台预热 CLI… (prototype.html 3225–3236) | same copy as read-only preview | A |
+| `.record-banner .mini-btn` | open in tab | absent in editor host (prototype.html 3225–3236) | shown in both hosts | A |
+
+Scene 22 asserts full preview and warming strings with `cut=false` in both languages at 420 pt. The sidebar back label becomes text-primary on hover, the tab banner has no open action, and the existing `22-dark.json` geometry assertions still pass. Reviewed `runs/shell/sbs/22-record-banner-states-dark-zh-P5.png` and `runs/shell/sbs/22-tab-record-banner-states-dark-zh-P5.png`. The tab comparison uses the sidebar reference for typography and surface only.

@@ -105,6 +105,12 @@ func agentShellRecord(pp *protoParity, session agents.RecordedSession) *agentRec
 	return record
 }
 
+func agentShellWarmingRecord(pp *protoParity, session agents.RecordedSession) *agentRecord {
+	record := agentShellRecord(pp, session)
+	record.warming = true
+	return record
+}
+
 func agentShellToast(pp *protoParity, _ *agentConversation) {
 	pp.h.app.setAgentAlertsMode(settingswindow.AgentAlertsToast)
 	pp.h.app.notifyAgentBackgroundAttention(pp.h.app.project)
