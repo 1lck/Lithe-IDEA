@@ -494,11 +494,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at fa5c22e (#311) on top of #314 (7d97c1c): git.rollbackTargets picks the changes
 # a Commit toolbar rollback asks about.
 # Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
-# TEMPORARY: the head 98e6d66b of Core PR #316 (on top of 84072fe), not yet on Core main:
+# TEMPORARY: the head ead33e65 of Core PR #316 (on top of 84072fe), not yet on Core main:
 # git.status reads the branch and tracking counts with the status, and git.operationState reads
 # conflicts from the index. Replace it with #316's commit on Core main before this desktop change
 # merges; Core main also carries #313, whose desktop side is #2893.
-PINNED_CORE_REVISION="98e6d66b4f2d0e9383b77ebaddd924f116f234ca"
+PINNED_CORE_REVISION="ead33e656ce1a78129f37baa4b6e6a94b4461bef"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

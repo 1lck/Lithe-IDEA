@@ -93,17 +93,20 @@ Linux 上启动一个 Git 进程约 1ms，所以感觉不到。Windows 上，git
 #### `git.status`（`rust/crates/git/src/status.rs`）
 
 - `status` 加上 `--branch --ahead-behind`，由 `branch_headers` 从头部记录取值：
-  - `# branch.head` 给出分支，值为 `(detached)` 时返回原来的 `"detached"`；
-  - `# branch.ab +A -B` 给出领先 A、落后 B，没有这一行（无上游、上游已删除、未出生分支）时为 0/0。
+  - `# branch.head` 给出分支；
+  - `# branch.ab +A -B` 给出领先 A、落后 B，没有这一行（无上游、上游已删除、未出生分支）时为 0/0；
+  - 只读开头的头部记录，遇到第一条变更记录就停：重命名的原路径是单独一条记录，`# branch.head release` 这样的文件名会被当成头部。
+- `# branch.head` 为 `(detached)` 时含义不唯一：HEAD 分离和名为 `(detached)` 的分支都打印这个值；分离在某个标签上时，Git 还会打印与标签同名的分支的领先、落后计数。所以只在这时再运行一次 `branch --show-current`：有分支名就用它并保留计数，没有就返回原来的 `"detached"` 和 0/0。
 - 删除 `branch --show-current` 和 `tracking_counts` 里的 `rev-list`。`--ahead-behind` 显式写上，不受用户 `status.aheadBehind` 配置影响。Core 要求 Git 2.31 以上，这个参数从 2.17 起就有。
 - `parse_status` 本来就跳过 `#` 开头的记录，解析变更的逻辑不用改。
 - 保留 `rev-parse --show-toplevel`：它负责判断“不是仓库”并给出仓库根。
-- 结果：没有整体未跟踪目录时，从 4 个进程降到 2 个；有时从 5 个降到 3 个。
+- 结果：没有整体未跟踪目录时，从 4 个进程降到 2 个；有时从 5 个降到 3 个。HEAD 分离时多一个 `branch --show-current`，仍少一个。
 
 #### `git.operationState`（`rust/crates/git/src/preflight.rs`）
 
 - 把完整的 `git status --porcelain` 换成 `git ls-files --unmerged -z --full-name -- :/`：它只读索引，不扫描工作区。每个冲突路径对应 1～3 条暂存阶段记录，现有的排序加去重正好合并它们。
 - `:/` 不能省：从子目录调用时，不带 `:/` 一条也列不出来。
+- 加全局选项 `--no-literal-pathspecs`：继承了 `GIT_LITERAL_PATHSPECS=1` 时，Git 把 `:/` 当成文件名，冲突一条也列不出来，命令仍然成功。
 - 顺带修正一个缺陷：不带 `-z` 的 `status --porcelain` 会给含空格的路径加引号，原来返回的冲突路径是 `"other/a b.txt"`（带引号）。现在返回原始路径。
 - `operation_state` 的内部调用方（`commits.rs`、`patch_exchange.rs`、`preflight.rs` 的 `resolve_operation`、`rebase_session.rs`、`rewrite.rs`）只用 `kind` 和冲突路径是否为空，没有去引号的处理。
 
@@ -157,8 +160,8 @@ Windows 上每个进程的固定开销大得多，节省的比例更高；本机
 Core（`rust/crates/core/src/tests/git_workspace_commit.rs`）：
 
 - `git_status_reads_the_branch_and_tracking_counts_with_the_status`：只启动 `rev-parse` 和 `status`。修改前失败。
-- `git_operation_state_lists_conflicts_from_the_index`：从仓库根和子目录取冲突路径，含空格和中文文件名，且不运行 `status`。修改前失败。
-- `git_status_reports_the_branch_and_tracking_counts_of_each_checkout_state`：未出生分支、无上游、同步、领先、落后、分离 HEAD、中文分支名、上游已删除。修改前后都通过。
+- `git_operation_state_lists_conflicts_from_the_index`：从仓库根和子目录取冲突路径，含空格和中文文件名，且不运行 `status`；`ls-files` 带 `--no-literal-pathspecs`。修改前失败。
+- `git_status_reports_the_branch_and_tracking_counts_of_each_checkout_state`：未出生分支、无上游、同步、领先、落后、分离 HEAD、中文分支名、上游已删除，原有状态修改前后都通过；评审后补的三个状态（分离在与分支同名的标签上、名为 `(detached)` 的分支、原路径像头部记录的重命名）在评审修复前失败。
 
 ```bash
 scripts/desktop/desktop-go.sh test ./internal/workbench -run '^(TestGitStatus|TestWorktree|TestFileGitMenuDiffRollback|TestRollbackStatus)'
