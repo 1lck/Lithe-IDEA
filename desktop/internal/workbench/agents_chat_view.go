@@ -1910,9 +1910,16 @@ func (a *App) agentMeters(c ui.C, conversation *agentConversation, wide bool) {
 	meter := func(c ui.C, label string, fraction float32, status ui.Status) {
 		row := ui.Row(c).Height(24).PadX(5).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
 			Hit(ui.ID(c.Part("hit")), label).Hover(ui.Look{}.Background(tokens.surfaceHover))
+		if conversation.contextOpen {
+			row = row.Background(tokens.surfaceHover)
+		}
 		row.Children(func() {
 			ui.Progress(c.Part("ring"), fraction).Circle().Size(agentRingSize, agentRingSize).Status(status)
-			ui.Text(c, agentPercent(fraction)+"%").FontSize(10.5).Mono().Color(tokens.textMuted).Shrink(0).
+			percentColor := tokens.textMuted
+			if conversation.contextOpen {
+				percentColor = tokens.textPrimary
+			}
+			ui.Text(c, agentPercent(fraction)+"%").FontSize(10.5).Mono().Color(percentColor).Shrink(0).
 				StateFrom(row).Hover(ui.Look{}.Color(tokens.textPrimary))
 		})
 	}

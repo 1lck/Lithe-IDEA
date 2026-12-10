@@ -190,6 +190,12 @@ func assertDockMeterParity(t *testing.T, dump protoDump, scene string) {
 	if dump.Theme == "light" {
 		ink = "rgb(134, 139, 152)"
 	}
+	if scene == "16-usage-ctx-popup" {
+		ink = "rgb(225, 227, 232)"
+		if dump.Theme == "light" {
+			ink = "rgb(24, 26, 31)"
+		}
+	}
 	// 01-sidebar-default-dark-dock.json .meter-btn and its wide counterparts in 03 and 30.
 	if math.Abs(float64(meter.Height-24)) > 1 || math.Abs(float64(meter.Width-46.9)) > 1 {
 		t.Errorf("%s .meter-btn: got rect=%+v, want 46.9×24 pt", scene, meter)
@@ -210,6 +216,23 @@ func assertDockMeterParity(t *testing.T, dump protoDump, scene string) {
 	// 01-sidebar-default-{dark,light}-dock.json #ctx-pct is 10.5 pt, regular and monospace.
 	if percent.Size != 10.5 || percent.Weight != "400" || percent.Color != ink || !percent.Mono || percent.Cut {
 		t.Errorf("%s #ctx-pct: got %+v, want 10.5 pt regular monospace in %s", scene, percent, ink)
+	}
+	if scene == "16-usage-ctx-popup" {
+		// CSS 1306 gives .meter-btn.pop-open the hover surface and primary ink.
+		openSurface := "rgb(54, 57, 65)"
+		if dump.Theme == "light" {
+			openSurface = "rgb(230, 234, 240)"
+		}
+		foundSurface := false
+		for _, box := range dump.Boxes {
+			if box.Rect == meter && box.Color == openSurface {
+				foundSurface = true
+				break
+			}
+		}
+		if !foundSurface {
+			t.Errorf("CSS 1306 .meter-btn.pop-open: missing %s surface at %+v", openSurface, meter)
+		}
 	}
 }
 
