@@ -6,14 +6,21 @@
       "description": "Live Agent composer placeholder with the agent's display name and the send shortcut.",
       "platforms": ["desktop"],
       "parameters": {"agent": "string", "send": "string"}
+    },
+    {
+      "id": "desktop.agents.dock.attachTip",
+      "description": "Tooltip for attaching a file or pasting a screenshot.",
+      "platforms": ["desktop"]
     }
   ],
   "locales": {
     "en-US": {
-      "desktop.agents.dock.promptPlaceholder": "Ask {agent}. @ files, / commands, $ skills and MCP ({send} to send)"
+      "desktop.agents.dock.promptPlaceholder": "Ask {agent}. @ files, / commands, $ skills and MCP ({send} to send)",
+      "desktop.agents.dock.attachTip": "Attach file or paste screenshot"
     },
     "zh-CN": {
-      "desktop.agents.dock.promptPlaceholder": "向 {agent} 提问，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）"
+      "desktop.agents.dock.promptPlaceholder": "向 {agent} 提问，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）",
+      "desktop.agents.dock.attachTip": "附加文件或粘贴截图"
     }
   }
 }

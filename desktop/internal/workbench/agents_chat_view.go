@@ -2069,11 +2069,12 @@ func (a *App) agentStopButton(c ui.C, label string, disabled bool) bool {
 
 // agentAttachButton declares the round + button that picks files to attach to the next prompt.
 func (a *App) agentAttachButton(c ui.C, conversation *agentConversation) {
-	label := i18n.Shared(a.language(), "desktop.agents.dock.attachTip")
+	label := i18n.Shared(a.language(), "desktop.agents.attach")
+	tip := i18n.Shared(a.language(), "desktop.agents.dock.attachTip")
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Size(26, 26).Radius(13).Shrink(0).
-		Items(ui.Center).Justify(ui.Center).Border(1, tones.line).Background(tones.surface1).Tooltip(label).
+		Items(ui.Center).Justify(ui.Center).Border(1, tones.line).Background(tones.surface1).Tooltip(tip).
 		Hover(ui.Look{}.Background(tones.hover).Border(tones.lineStrong)).
 		Pressed(ui.Look{}.Background(tones.active).Border(tones.lineStrong)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))

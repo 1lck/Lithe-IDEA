@@ -76,6 +76,7 @@ func TestAgentProtoParityDock(t *testing.T) {
 
 func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 	t.Helper()
+	assertDockButtonsParity(t, dump, scene)
 	if scene == "01-sidebar-default" || scene == "03-tab-host" || scene == "21-new-empty-conv" || strings.HasPrefix(scene, "30-standalone-") {
 		assertDockBoundsParity(t, dump, scene)
 	}
@@ -158,6 +159,37 @@ func assertDockComposerParity(t *testing.T, dump protoDump, scene string) {
 				t.Errorf("#composer-input from %s-dark-en-dock.json: English text %q is cut", probeName, text.Text)
 			}
 		}
+	}
+}
+
+func assertDockButtonsParity(t *testing.T, dump protoDump, scene string) {
+	t.Helper()
+	if scene != "01-sidebar-default" && scene != "19-conv-queue-working" && scene != "21-new-empty-conv" && scene != "25-tab-conv-queue" {
+		return
+	}
+	var label string
+	if scene == "19-conv-queue-working" || scene == "25-tab-conv-queue" {
+		label = "停止"
+	} else {
+		label = "发送"
+	}
+	probe := "01-sidebar-default"
+	if scene == "21-new-empty-conv" {
+		probe = scene
+	}
+	if scene == "19-conv-queue-working" || scene == "25-tab-conv-queue" {
+		probe = scene
+	}
+	var button protoRect
+	for _, hit := range dump.Hits {
+		if hit.Label == label || (dump.Language == "en" && ((label == "发送" && hit.Label == "Send") || (label == "停止" && hit.Label == "Stop"))) {
+			button = hit.Rect
+			break
+		}
+	}
+	// .send-round-btn:enabled and .stop-round-btn dimensions come from the scene's dark dock probe.
+	if button.Width != 28 || button.Height != 28 {
+		t.Errorf("round button from %s-dark-dock.json: got size=%vx%v, want 28x28", probe, button.Width, button.Height)
 	}
 }
 
