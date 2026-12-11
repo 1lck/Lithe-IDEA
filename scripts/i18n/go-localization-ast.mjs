@@ -26,14 +26,15 @@ const NON_ASI_KEYWORDS = new Set([
 ]);
 
 const EXEMPT_CATEGORIES = new Set(["brand", "example", "identifier", "unit", "format"]);
-const EXEMPT_PREFIX = /^i18n-exempt\s*:/i;
-const EXEMPT_PATTERN = /^i18n-exempt\s*:\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*[:：]\s*(.+)$/u;
+const EXEMPT_PREFIX = /^i18n-exempt(?:\s*[:：]|$)/i;
+const EXEMPT_PATTERN = /^i18n-exempt\s*:\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*:\s*(.+)$/u;
 
 // Viva package-level UI functions and the 0-based argument positions that carry
 // user-visible text (labels, messages, titles, placeholders).
 const UI_PACKAGE_FN_TEXT_ARGS = new Map([
   ["Text", [1]],
-  ["Textf", [1]],
+  ["Label", [1]],
+  ["Bubble", [1]],
   ["Wrap", [1]],
   ["Paragraph", [1]],
   ["Badge", [1]],
@@ -46,6 +47,7 @@ const UI_PACKAGE_FN_TEXT_ARGS = new Map([
   ["SwitchBase", [2]],
   ["Toggle", [2]],
   ["ToggleBase", [2]],
+  ["Collapsible", [2]],
   ["DisclosureBase", [2]],
   ["FormField", [2]],
   ["Drawer", [2]],
@@ -61,7 +63,13 @@ const UI_PACKAGE_FN_TEXT_ARGS = new Map([
   ["Combobox", [4]],
 ]);
 
-// Receiver method calls (Viva MenuItems, Box, window title, workbench notifications,
+// Viva package-level UI functions whose format argument uses printf verbs before varargs.
+const UI_PRINTF_FN_ARGS = new Map([["Textf", 1]]);
+
+// Viva app package-level UI functions carrying user-visible text.
+const APP_PACKAGE_FN_TEXT_ARGS = new Map([["ShowFatalError", [0, 1]]]);
+
+// Receiver method calls (Viva MenuItems, Box, Toaster, window title, workbench notifications,
 // and legacy Frame methods) and the 0-based argument positions carrying visible text.
 const METHOD_TEXT_ARGS = new Map([
   ["Item", [0]],
@@ -80,11 +88,19 @@ const METHOD_TEXT_ARGS = new Map([
   ["Action", [1]],
   ["Hit", [1]],
   ["HitWith", [1]],
+  ["Show", [0, 1]],
+  ["ShowAction", [0, 1, 3]],
+  ["ShowConfig", [0, 1]],
+  ["Done", [1, 2]],
   ["notify", [0]],
   ["notifyInfo", [0]],
   ["notifySuccess", [0]],
   ["notifyWarning", [0]],
   ["notifyError", [0]],
+  ["notifyKind", [0]],
+  ["notifyAction", [0, 2]],
+  ["notifyActions", [0, 1, 3, 5]],
+  ["notifyOperationAction", [0, 1, 2]],
   ["SetTitle", [0]],
 ]);
 
@@ -112,12 +128,20 @@ const UI_STRUCT_TYPES = new Set([
   "ui.ModalSpec",
   "ui.DrawerSpec",
   "ui.PopoverSpec",
+  "ui.DialogSpec",
+  "ui.AlertDialogSpec",
+  "ui.SplitButtonSpec",
+  "ui.ToastConfig",
   "app.OpenFileOptions",
   "app.OpenDirectoryOptions",
   "app.SaveFileOptions",
+  "app.SaveFileCheckbox",
   "app.WindowOptions",
   "components.ChartSeries",
 ]);
+
+const BARE_UI_STRUCT_RE =
+  /^(?:HitOptions|ModalSpec|DrawerSpec|PopoverSpec|DialogSpec|AlertDialogSpec|SplitButtonSpec|ToastConfig|SaveFileCheckbox|OpenFileOptions|OpenDirectoryOptions|SaveFileOptions|WindowOptions|ChartSeries)$/;
 
 const STRUCT_TEXT_FIELDS = new Set([
   "Label",
@@ -126,6 +150,11 @@ const STRUCT_TEXT_FIELDS = new Set([
   "Description",
   "Placeholder",
   "Tooltip",
+  "ActionLabel",
+  "CancelLabel",
+  "MenuLabel",
+  "MenuHint",
+  "Action",
 ]);
 
 const TWO_CHAR_OPS = new Set([
@@ -441,6 +470,12 @@ function parseImports(tokens) {
   let i18nDot = false;
   let i18nImported = false;
   const uiAliases = new Set();
+  let uiDot = false;
+  const appAliases = new Set();
+  let appDot = false;
+  const componentsAliases = new Set();
+  let componentsDot = false;
+  const gfxAliases = new Set();
   let importsVivaUI = false;
   const fmtAliases = new Set();
   let fmtImported = false;
@@ -456,12 +491,32 @@ function parseImports(tokens) {
       pkgPath === "github.com/Lithe-IDEA/viva/ui"
     ) {
       importsVivaUI = true;
-      if (alias !== ".") uiAliases.add(alias || "ui");
+      if (alias === ".") uiDot = true;
+      else uiAliases.add(alias || "ui");
     } else if (
       pkgPath === "github.com/vivaui/viva/base" ||
       pkgPath === "github.com/Lithe-IDEA/viva/base"
     ) {
       importsVivaUI = true;
+    } else if (
+      pkgPath === "github.com/vivaui/viva/app" ||
+      pkgPath === "github.com/Lithe-IDEA/viva/app"
+    ) {
+      importsVivaUI = true;
+      if (alias === ".") appDot = true;
+      else appAliases.add(alias || "app");
+    } else if (
+      pkgPath === "github.com/vivaui/viva/components" ||
+      pkgPath === "github.com/Lithe-IDEA/viva/components"
+    ) {
+      importsVivaUI = true;
+      if (alias === ".") componentsDot = true;
+      else componentsAliases.add(alias || "components");
+    } else if (
+      pkgPath === "github.com/vivaui/viva/gfx" ||
+      pkgPath === "github.com/Lithe-IDEA/viva/gfx"
+    ) {
+      if (alias !== ".") gfxAliases.add(alias || "gfx");
     } else if (pkgPath === "fmt") {
       fmtImported = true;
       if (alias !== ".") fmtAliases.add(alias || "fmt");
@@ -499,16 +554,32 @@ function parseImports(tokens) {
     while (i < tokens.length && tokens[i].type === "semi") i++;
   }
 
-  // Test fixtures and snippets occasionally reference i18n./ui./fmt. without imports.
+  // Test fixtures and snippets occasionally reference i18n./ui./app./fmt. without imports.
   if (!i18nImported) i18nAliases.add("i18n");
-  if (uiAliases.size === 0) uiAliases.add("ui");
+  if (uiAliases.size === 0 && !uiDot) uiAliases.add("ui");
+  if (appAliases.size === 0 && !appDot) appAliases.add("app");
+  if (componentsAliases.size === 0 && !componentsDot) componentsAliases.add("components");
+  if (gfxAliases.size === 0) gfxAliases.add("gfx");
   if (!fmtImported) fmtAliases.add("fmt");
 
-  return { i18nAliases, i18nDot, uiAliases, importsVivaUI, fmtAliases };
+  return {
+    i18nAliases,
+    i18nDot,
+    uiAliases,
+    uiDot,
+    appAliases,
+    appDot,
+    componentsAliases,
+    componentsDot,
+    gfxAliases,
+    importsVivaUI,
+    fmtAliases,
+  };
 }
 
 function parseExemptions(comments) {
   const validLines = new Map();
+  const usedLines = new Set();
   const errors = [];
 
   for (const comment of comments) {
@@ -518,7 +589,8 @@ function parseExemptions(comments) {
     if (!match) {
       errors.push({
         line: comment.line,
-        message: "invalid i18n-exempt annotation (expected // i18n-exempt: <brand|example|identifier|unit|format>: <reason>)",
+        message:
+          "invalid i18n-exempt annotation (expected // i18n-exempt: <brand|example|identifier|unit|format>: <reason>)",
       });
       continue;
     }
@@ -538,12 +610,32 @@ function parseExemptions(comments) {
       });
       continue;
     }
-    validLines.set(comment.endLine, { category, reason });
+    validLines.set(comment.endLine, { line: comment.line, category, reason });
   }
 
   return {
     isExempt(line) {
-      return validLines.has(line) || validLines.has(line - 1);
+      if (validLines.has(line)) {
+        usedLines.add(line);
+        return true;
+      }
+      if (validLines.has(line - 1)) {
+        usedLines.add(line - 1);
+        return true;
+      }
+      return false;
+    },
+    getUnusedErrors() {
+      const unused = [];
+      for (const [endLine, meta] of validLines.entries()) {
+        if (!usedLines.has(endLine)) {
+          unused.push({
+            line: meta.line,
+            message: "invalid i18n-exempt annotation (unattached or unused exemption comment)",
+          });
+        }
+      }
+      return unused;
     },
     errors,
   };
@@ -651,67 +743,169 @@ function collectSharedLookups(tokens, imports, { inCatalog, isI18nRuntime, inSet
   return { lookups, marketCalls, bareRefs };
 }
 
-function collectCatalogHandwrittenErrors(tokens, imports) {
-  const errors = [];
+const NO_EXEMPTIONS = {
+  isExempt() {
+    return false;
+  },
+};
 
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-
-    // 1. Struct field literal value: FieldName: "Settings"
-    if (
-      (tokens[i - 1]?.val === "{" || tokens[i - 1]?.val === "," || tokens[i - 1]?.type === "semi") &&
-      tok.type === "ident" &&
-      tokens[i + 1]?.val === ":" &&
-      isStringToken(tokens[i + 2])
-    ) {
-      if (hasVisibleLetters(tokens[i + 2].val)) {
-        errors.push({ line: tokens[i + 2].line, detail: `struct field ${tok.val}` });
-      }
-    }
-
-    // 2. return "..."
-    if (tok.val === "return" && isStringToken(tokens[i + 1])) {
-      if (hasVisibleLetters(tokens[i + 1].val)) {
-        errors.push({ line: tokens[i + 1].line, detail: "return literal" });
-      }
-    }
-
-    // 3. fmt.Sprintf("...", ...)
-    if (
-      tok.type === "ident" &&
-      imports.fmtAliases.has(tok.val) &&
-      tokens[i + 1]?.val === "." &&
-      tokens[i + 2]?.val === "Sprintf" &&
-      tokens[i + 3]?.val === "("
-    ) {
-      const closeIdx = matchBalanced(tokens, i + 3);
-      const args = splitTopLevel(tokens, i + 4, closeIdx, ",");
-      if (args.length > 0 && args[0].length === 1 && isStringToken(args[0][0])) {
-        if (hasVisibleLetters(stripPrintfVerbs(args[0][0].val))) {
-          errors.push({ line: args[0][0].line, detail: "fmt.Sprintf literal" });
-        }
-      }
-    }
+function stripParens(expr) {
+  let current = trimSemis(expr);
+  while (
+    current.length >= 2 &&
+    current[0].val === "(" &&
+    matchBalanced(current, 0) === current.length - 1
+  ) {
+    current = trimSemis(current.slice(1, -1));
   }
-
-  return errors;
+  return current;
 }
 
-function evalTextTaint(expr, scopes, imports, exemptions) {
-  expr = trimSemis(expr);
-  while (
-    expr.length >= 2 &&
-    expr[0].val === "(" &&
-    matchBalanced(expr, 0) === expr.length - 1
-  ) {
-    expr = trimSemis(expr.slice(1, -1));
+function findMatchingOpenBackward(tokens, closeIdx) {
+  const close = tokens[closeIdx]?.val;
+  const open = close === ")" ? "(" : close === "]" ? "[" : "{";
+  let depth = 0;
+  for (let i = closeIdx; i >= 0; i--) {
+    if (tokens[i].type === "punct") {
+      if (tokens[i].val === close) depth++;
+      else if (tokens[i].val === open) {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
   }
+  return -1;
+}
+
+function findCompositeBodyBrace(expr, typeStart) {
+  let depth = 0;
+  for (let i = typeStart; i < expr.length; i++) {
+    const tok = expr[i];
+    if (depth === 0 && tok.val === "{") {
+      // Skip `struct { ... }` type block before trailing `{ values }` if present.
+      if (expr[i - 1]?.val === "struct") {
+        i = matchBalanced(expr, i);
+        continue;
+      }
+      return i;
+    }
+    if (tok.type === "punct") {
+      if (tok.val === "(" || tok.val === "[" || tok.val === "{") depth++;
+      else if (tok.val === ")" || tok.val === "]" || tok.val === "}") depth--;
+    }
+  }
+  return -1;
+}
+
+function isCatalogSharedCallExpr(expr, imports, treatCatalogSharedClean) {
+  if (!treatCatalogSharedClean || expr.length < 4) return false;
+  if (expr[expr.length - 1]?.val !== ")") return false;
+  if (
+    expr[0].type === "ident" &&
+    (expr[0].val === "Shared" || expr[0].val === "SharedFormat") &&
+    expr[1]?.val === "(" &&
+    matchBalanced(expr, 1) === expr.length - 1
+  ) {
+    return true;
+  }
+  if (
+    expr[0].type === "ident" &&
+    imports.i18nAliases.has(expr[0].val) &&
+    expr[1]?.val === "." &&
+    (expr[2]?.val === "Shared" || expr[2]?.val === "SharedFormat") &&
+    expr[3]?.val === "(" &&
+    matchBalanced(expr, 3) === expr.length - 1
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function evalCollectionTaint(expr, scopes, imports, exemptions, opts) {
+  expr = stripParens(expr);
   if (expr.length === 0) return null;
+
+  // Map literal: map[K]V{ k: v, ... } -> only check value side (never map keys).
+  if (expr[0]?.val === "map" && expr[1]?.val === "[") {
+    const keyClose = matchBalanced(expr, 1);
+    const braceIdx = findCompositeBodyBrace(expr, keyClose + 1);
+    if (braceIdx !== -1 && matchBalanced(expr, braceIdx) === expr.length - 1) {
+      const entries = splitTopLevel(expr, braceIdx + 1, expr.length - 1, ",");
+      for (const entry of entries) {
+        const colon = findTopLevel(entry, 0, entry.length, (tok) => tok.val === ":");
+        if (colon === -1) continue;
+        const valHit = evalTextTaint(entry.slice(colon + 1), scopes, imports, exemptions, {
+          ...opts,
+          allowCollection: true,
+        });
+        if (valHit) return valHit;
+      }
+    }
+    return null;
+  }
+
+  // Slice / array literal: []string{...}, [...]string{...}, [N]string{...}
+  if (expr[0]?.val === "[") {
+    const bracketClose = matchBalanced(expr, 0);
+    const braceIdx = findCompositeBodyBrace(expr, bracketClose + 1);
+    if (
+      braceIdx !== -1 &&
+      matchBalanced(expr, braceIdx) === expr.length - 1 &&
+      braceIdx > bracketClose + 1 &&
+      expr[braceIdx - 1]?.val === "string"
+    ) {
+      const entries = splitTopLevel(expr, braceIdx + 1, expr.length - 1, ",");
+      for (const entry of entries) {
+        const colon = findTopLevel(entry, 0, entry.length, (tok) => tok.val === ":");
+        const elemExpr = colon !== -1 ? entry.slice(colon + 1) : entry;
+        const elemHit = evalTextTaint(elemExpr, scopes, imports, exemptions, {
+          ...opts,
+          allowCollection: true,
+        });
+        if (elemHit) return elemHit;
+      }
+    }
+    return null;
+  }
+
+  return null;
+}
+
+function evalTextTaint(expr, scopes, imports, exemptions, opts = {}) {
+  const {
+    stripPrintf = false,
+    treatCatalogSharedClean = false,
+    allowCollection = false,
+  } = opts;
+  expr = stripParens(expr);
+  if (expr.length === 0) return null;
+
+  if (isCatalogSharedCallExpr(expr, imports, treatCatalogSharedClean)) {
+    return null;
+  }
+
+  // Indexing / slice access: target[idx]
+  if (expr[expr.length - 1]?.val === "]") {
+    const openIdx = findMatchingOpenBackward(expr, expr.length - 1);
+    if (openIdx > 0) {
+      const target = expr.slice(0, openIdx);
+      const hit = evalTextTaint(target, scopes, imports, exemptions, {
+        stripPrintf,
+        treatCatalogSharedClean,
+        allowCollection: true,
+      });
+      if (hit) return hit;
+    }
+  }
 
   const parts = splitTopLevel(expr, 0, expr.length, "+");
   if (parts.length > 1) {
     for (const part of parts) {
-      const hit = evalTextTaint(part, scopes, imports, exemptions);
+      const hit = evalTextTaint(part, scopes, imports, exemptions, {
+        stripPrintf,
+        treatCatalogSharedClean,
+        allowCollection: false,
+      });
       if (hit) return hit;
     }
     return null;
@@ -719,8 +913,9 @@ function evalTextTaint(expr, scopes, imports, exemptions) {
 
   if (expr.length === 1 && isStringToken(expr[0])) {
     if (exemptions.isExempt(expr[0].line)) return null;
-    if (hasVisibleLetters(expr[0].val)) {
-      return { kind: "literal", raw: expr[0].raw, line: expr[0].line };
+    const text = stripPrintf ? stripPrintfVerbs(expr[0].val) : expr[0].val;
+    if (hasVisibleLetters(text)) {
+      return { kind: "literal", raw: expr[0].raw, val: expr[0].val, line: expr[0].line };
     }
     return null;
   }
@@ -731,10 +926,14 @@ function evalTextTaint(expr, scopes, imports, exemptions) {
       if (scopes[s].has(name)) {
         const binding = scopes[s].get(name);
         if (binding) {
+          if (stripPrintf && binding.val !== undefined && !hasVisibleLetters(stripPrintfVerbs(binding.val))) {
+            return null;
+          }
           return {
             kind: "indirect",
             ident: name,
             raw: binding.raw,
+            val: binding.val,
             defLine: binding.line,
             line: expr[0].line,
           };
@@ -743,6 +942,11 @@ function evalTextTaint(expr, scopes, imports, exemptions) {
       }
     }
     return null;
+  }
+
+  if (allowCollection) {
+    const colHit = evalCollectionTaint(expr, scopes, imports, exemptions, opts);
+    if (colHit) return colHit;
   }
 
   if (
@@ -756,13 +960,20 @@ function evalTextTaint(expr, scopes, imports, exemptions) {
   ) {
     if (exemptions.isExempt(expr[0].line)) return null;
     const args = splitTopLevel(expr, 4, expr.length - 1, ",");
-    if (args.length > 0 && args[0].length === 1 && isStringToken(args[0][0])) {
-      if (!exemptions.isExempt(args[0][0].line) && hasVisibleLetters(stripPrintfVerbs(args[0][0].val))) {
-        return { kind: "sprintf", raw: args[0][0].raw, line: args[0][0].line };
-      }
+    if (args.length > 0) {
+      const fmtHit = evalTextTaint(args[0], scopes, imports, exemptions, {
+        stripPrintf: true,
+        treatCatalogSharedClean,
+        allowCollection: false,
+      });
+      if (fmtHit) return { kind: "sprintf", raw: fmtHit.raw, line: fmtHit.defLine ?? fmtHit.line };
     }
     for (let a = 1; a < args.length; a++) {
-      const hit = evalTextTaint(args[a], scopes, imports, exemptions);
+      const hit = evalTextTaint(args[a], scopes, imports, exemptions, {
+        stripPrintf: false,
+        treatCatalogSharedClean,
+        allowCollection: false,
+      });
       if (hit) return hit;
     }
   }
@@ -779,10 +990,8 @@ function bindVar(scopes, name, taint, isDecl) {
   for (let s = scopes.length - 1; s >= 0; s--) {
     if (scopes[s].has(name)) {
       if (s === scopes.length - 1) {
-        // Unconditional reassignment in the declaring scope replaces previous state.
         scopes[s].set(name, taint);
       } else if (taint) {
-        // Conditional/inner-block reassignment with a literal taints the outer variable.
         scopes[s].set(name, taint);
       }
       return;
@@ -796,7 +1005,6 @@ function extractFuncParams(tokens, start, end, scope) {
       const close = matchBalanced(tokens, i);
       const parts = splitTopLevel(tokens, i + 1, close, ",");
       for (const part of parts) {
-        // Handle multi-name parameters like `a, b string` as well as single `a string`.
         if (part.length >= 1 && part[0].type === "ident") {
           scope.set(part[0].val, null);
         }
@@ -806,16 +1014,100 @@ function extractFuncParams(tokens, start, end, scope) {
   }
 }
 
-function scanUICode(tokens, imports, exemptions) {
-  const uiViolations = [];
+function findControlBodyBrace(tokens, start, end, isIf) {
+  let effectiveEnd = end;
+  while (effectiveEnd > start && tokens[effectiveEnd - 1].type === "semi") effectiveEnd--;
+  let depth = 0;
+  for (let i = start + 1; i < effectiveEnd; i++) {
+    const tok = tokens[i];
+    if (depth === 0 && tok.val === "{") {
+      const close = matchBalanced(tokens, i);
+      if (
+        close === effectiveEnd - 1 ||
+        (isIf && close + 1 < effectiveEnd && tokens[close + 1].val === "else")
+      ) {
+        return i;
+      }
+      i = close;
+      continue;
+    }
+    if (tok.type === "punct") {
+      if (tok.val === "(" || tok.val === "[" || tok.val === "{") depth++;
+      else if (tok.val === ")" || tok.val === "]" || tok.val === "}") depth--;
+    }
+  }
+  return -1;
+}
 
-  function report(site, callLine, taint) {
-    if (exemptions.isExempt(callLine) || exemptions.isExempt(taint.line)) return;
-    if (taint.defLine !== undefined && exemptions.isExempt(taint.defLine)) return;
-    uiViolations.push({ site, callLine, taint });
+function canonicalUIStructName(tokens, braceIdx, imports) {
+  if (
+    braceIdx >= 3 &&
+    tokens[braceIdx - 1]?.type === "ident" &&
+    tokens[braceIdx - 2]?.val === "." &&
+    tokens[braceIdx - 3]?.type === "ident"
+  ) {
+    const pkgAlias = tokens[braceIdx - 3].val;
+    const typeName = tokens[braceIdx - 1].val;
+    if (imports.uiAliases.has(pkgAlias)) return `ui.${typeName}`;
+    if (imports.appAliases.has(pkgAlias)) return `app.${typeName}`;
+    if (imports.componentsAliases.has(pkgAlias)) return `components.${typeName}`;
+    if (imports.gfxAliases.has(pkgAlias)) return `gfx.${typeName}`;
+    return `${pkgAlias}.${typeName}`;
+  }
+  if (braceIdx >= 1 && tokens[braceIdx - 1]?.type === "ident") {
+    return tokens[braceIdx - 1].val;
+  }
+  return null;
+}
+
+function isUIStructName(typeName) {
+  if (!typeName) return false;
+  if (typeName.includes(".")) return UI_STRUCT_TYPES.has(typeName);
+  return BARE_UI_STRUCT_RE.test(typeName);
+}
+
+function isMapCompositeOpen(tokens, braceIdx) {
+  let j = braceIdx - 1;
+  while (j >= 0 && tokens[j].type === "semi") j--;
+  // Walk backwards over map value type to check whether `]` pairs with `map[`
+  let depth = 0;
+  for (let k = j; k >= 0; k--) {
+    const tok = tokens[k];
+    if (tok.type === "punct") {
+      if (tok.val === ")" || tok.val === "]" || tok.val === "}") depth++;
+      else if (tok.val === "(" || tok.val === "[" || tok.val === "{") {
+        if (depth === 0) return false;
+        depth--;
+        if (depth === 0 && tok.val === "[" && tokens[k - 1]?.val === "map") return true;
+      }
+    } else if (depth === 0 && (tok.type === "semi" || tok.val === "=" || tok.val === ":=" || tok.val === "return" || tok.val === ",")) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function walkScopedCode(tokens, imports, exemptions, handlers) {
+  const {
+    treatCatalogSharedClean = false,
+    onUICall = null,
+    onUITextfCall = null,
+    onStructEntries = null,
+    onReturn = null,
+    onSprintfCall = null,
+  } = handlers;
+
+  function toBinding(taint) {
+    if (!taint) return null;
+    return {
+      raw: taint.raw,
+      val: taint.val,
+      line: taint.defLine ?? taint.line,
+    };
   }
 
-  function processAssignOrDecl(start, end, scopes, isDecl) {
+  function processAssignOrDecl(start, end, scopes, isDecl, opts = {}) {
+    const { skipScanExpr = false } = opts;
     let s = start;
     if (tokens[s]?.val === "const" || tokens[s]?.val === "var") {
       isDecl = true;
@@ -825,7 +1117,7 @@ function scanUICode(tokens, imports, exemptions) {
       tokens,
       s,
       end,
-      (tok) => tok.type === "punct" && (tok.val === ":=" || tok.val === "="),
+      (tok) => tok.type === "punct" && (tok.val === ":=" || tok.val === "=" || tok.val === "+="),
     );
     if (eqIdx === -1) {
       if (isDecl && tokens[s]?.type === "ident") {
@@ -836,24 +1128,64 @@ function scanUICode(tokens, imports, exemptions) {
       }
       return false;
     }
-    const isShort = tokens[eqIdx].val === ":=";
+    const op = tokens[eqIdx].val;
+    const isShort = op === ":=";
+    const isPlusEq = op === "+=";
     const lhsParts = splitTopLevel(tokens, s, eqIdx, ",");
     const rhsParts = splitTopLevel(tokens, eqIdx + 1, end, ",");
-    scanExpr(eqIdx + 1, end, scopes);
+    if (!skipScanExpr) scanExpr(eqIdx + 1, end, scopes);
+
+    if (isPlusEq) {
+      const lhs = lhsParts[0];
+      const rhs = rhsParts[0];
+      if (lhs?.length === 1 && lhs[0].type === "ident" && rhs) {
+        const taint = evalTextTaint(rhs, scopes, imports, exemptions, {
+          treatCatalogSharedClean,
+          allowCollection: false,
+        });
+        if (taint) bindVar(scopes, lhs[0].val, toBinding(taint), false);
+      }
+      return true;
+    }
+
+    if (rhsParts.length === 1 && rhsParts[0]?.[0]?.val === "range") {
+      const colExpr = rhsParts[0].slice(1);
+      const colTaint = evalCollectionTaint(colExpr, scopes, imports, exemptions, {
+        treatCatalogSharedClean,
+        allowCollection: true,
+      }) ?? evalTextTaint(colExpr, scopes, imports, exemptions, {
+        treatCatalogSharedClean,
+        allowCollection: true,
+      });
+      if (lhsParts.length >= 2 && lhsParts[1]?.length >= 1 && lhsParts[1][0].type === "ident") {
+        bindVar(scopes, lhsParts[1][0].val, toBinding(colTaint), isDecl || isShort);
+      }
+      if (lhsParts.length >= 1 && lhsParts[0]?.length >= 1 && lhsParts[0][0].type === "ident") {
+        bindVar(scopes, lhsParts[0][0].val, null, isDecl || isShort);
+      }
+      return true;
+    }
+
     for (let idx = 0; idx < lhsParts.length; idx++) {
       const lhs = lhsParts[idx];
       if (lhs.length >= 1 && lhs[0].type === "ident" && (lhs.length === 1 || isDecl)) {
         const rhs = rhsParts[idx];
-        const taint = rhs ? evalTextTaint(rhs, scopes, imports, exemptions) : null;
-        bindVar(
-          scopes,
-          lhs[0].val,
-          taint ? { raw: taint.raw, line: taint.defLine ?? taint.line } : null,
-          isDecl || isShort,
-        );
+        const taint = rhs
+          ? evalTextTaint(rhs, scopes, imports, exemptions, {
+              treatCatalogSharedClean,
+              allowCollection: true,
+            })
+          : null;
+        bindVar(scopes, lhs[0].val, toBinding(taint), isDecl || isShort);
       }
     }
     return true;
+  }
+
+  function inspectStructFields(openBrace, closeBrace, structLabel, scopes) {
+    if (!onStructEntries) return;
+    const entries = splitTopLevel(tokens, openBrace + 1, closeBrace, ",");
+    onStructEntries(entries, structLabel, scopes);
   }
 
   function scanExpr(start, end, scopes) {
@@ -876,85 +1208,136 @@ function scanUICode(tokens, imports, exemptions) {
         }
       }
 
-      // Struct composite literal field: Type{ Label: expr, ... } (only for known UI struct types,
-      // or bare anonymous structs like HitOptions{Hint: "Help"} when type name ends with Options/Spec).
-      if (
-        tokens[i - 1]?.type === "ident" &&
-        tok.val === "{" &&
-        !(tokens[i - 2]?.val === "." && !UI_STRUCT_TYPES.has(`${tokens[i - 3]?.val}.${tokens[i - 1].val}`))
-      ) {
-        const typeName =
-          tokens[i - 2]?.val === "." && tokens[i - 3]?.type === "ident"
-            ? `${tokens[i - 3].val}.${tokens[i - 1].val}`
-            : tokens[i - 1].val;
-        const isUIStruct =
-          UI_STRUCT_TYPES.has(typeName) ||
-          /(?:HitOptions|ModalSpec|DrawerSpec|PopoverSpec|ChartSeries)$/.test(typeName);
-        if (isUIStruct) {
-          const closeBrace = matchBalanced(tokens, i);
-          const entries = splitTopLevel(tokens, i + 1, closeBrace, ",");
-          for (const entry of entries) {
-            if (
-              entry.length >= 3 &&
-              entry[0].type === "ident" &&
-              STRUCT_TEXT_FIELDS.has(entry[0].val) &&
-              entry[1].val === ":"
-            ) {
-              const fieldExpr = trimSemis(entry.slice(2));
-              const taint = evalTextTaint(fieldExpr, scopes, imports, exemptions);
-              if (taint) report(`${entry[0].val}:`, entry[0].line, taint);
+      // True anonymous struct literal: struct { ... }{ Field: expr, ... }
+      if (tok.val === "struct" && tokens[i + 1]?.val === "{") {
+        const typeClose = matchBalanced(tokens, i + 1);
+        if (tokens[typeClose + 1]?.val === "{") {
+          const litOpen = typeClose + 1;
+          const litClose = matchBalanced(tokens, litOpen);
+          if (tokens[i - 1]?.val === "]") {
+            const elems = splitTopLevel(tokens, litOpen + 1, litClose, ",");
+            for (const elem of elems) {
+              if (elem[0]?.val === "{" && elem[elem.length - 1]?.val === "}") {
+                const entries = splitTopLevel(elem, 1, elem.length - 1, ",");
+                if (onStructEntries) onStructEntries(entries, "anonymous struct", scopes);
+              }
             }
+          } else {
+            inspectStructFields(litOpen, litClose, "anonymous struct", scopes);
+          }
+          scanExpr(litOpen + 1, litClose, scopes);
+          i = litClose;
+          continue;
+        }
+      }
+
+      // Named / slice-of-named composite struct literal: Type{ Field: ... } or []Type{ { Field: ... } }
+      if (tokens[i - 1]?.type === "ident" && tok.val === "{") {
+        const typeName = canonicalUIStructName(tokens, i, imports);
+        const isSliceOfStruct =
+          (tokens[i - 2]?.val === "]" && tokens[i - 1]?.type === "ident") ||
+          (tokens[i - 3]?.type === "ident" && tokens[i - 2]?.val === "." && tokens[i - 4]?.val === "]");
+        const closeBrace = matchBalanced(tokens, i);
+        if (onStructEntries && !isMapCompositeOpen(tokens, i)) {
+          if (isSliceOfStruct && (treatCatalogSharedClean || isUIStructName(typeName))) {
+            const elems = splitTopLevel(tokens, i + 1, closeBrace, ",");
+            for (const elem of elems) {
+              if (elem[0]?.val === "{" && elem[elem.length - 1]?.val === "}") {
+                const entries = splitTopLevel(elem, 1, elem.length - 1, ",");
+                onStructEntries(entries, typeName, scopes);
+              }
+            }
+          } else if (treatCatalogSharedClean || isUIStructName(typeName)) {
+            inspectStructFields(i, closeBrace, typeName, scopes);
           }
         }
       }
 
-      // Package UI call: ui.Text(c, ...)
+      // Package call: ui.*, app.*, fmt.Sprintf
       if (
         tok.type === "ident" &&
-        imports.uiAliases.has(tok.val) &&
+        (imports.uiAliases.has(tok.val) ||
+          imports.appAliases.has(tok.val) ||
+          (onSprintfCall && imports.fmtAliases.has(tok.val))) &&
         tokens[i + 1]?.val === "." &&
         tokens[i + 2]?.type === "ident" &&
         tokens[i + 3]?.val === "(" &&
         tokens[i - 1]?.val !== "."
       ) {
+        const pkgAlias = tok.val;
         const fnName = tokens[i + 2].val;
-        const spec = UI_PACKAGE_FN_TEXT_ARGS.get(fnName);
         const close = matchBalanced(tokens, i + 3);
-        if (spec) {
-          const args = splitTopLevel(tokens, i + 4, close, ",");
-          for (const idx of spec) {
-            if (idx < args.length) {
-              const taint = evalTextTaint(args[idx], scopes, imports, exemptions);
-              if (taint) report(`${tok.val}.${fnName}`, tok.line, taint);
-            }
-          }
+        const args = splitTopLevel(tokens, i + 4, close, ",");
+
+        if (onSprintfCall && imports.fmtAliases.has(pkgAlias) && fnName === "Sprintf") {
+          onSprintfCall(args, tok.line, scopes);
+        }
+        if (onUITextfCall && imports.uiAliases.has(pkgAlias) && UI_PRINTF_FN_ARGS.has(fnName)) {
+          onUITextfCall(`${pkgAlias}.${fnName}`, UI_PRINTF_FN_ARGS.get(fnName), args, tok.line, scopes);
+        } else if (onUICall && imports.uiAliases.has(pkgAlias) && UI_PACKAGE_FN_TEXT_ARGS.has(fnName)) {
+          onUICall(`${pkgAlias}.${fnName}`, UI_PACKAGE_FN_TEXT_ARGS.get(fnName), args, tok.line, scopes);
+        } else if (onUICall && imports.appAliases.has(pkgAlias) && APP_PACKAGE_FN_TEXT_ARGS.has(fnName)) {
+          onUICall(`${pkgAlias}.${fnName}`, APP_PACKAGE_FN_TEXT_ARGS.get(fnName), args, tok.line, scopes);
         }
         scanExpr(i + 4, close, scopes);
         i = close;
         continue;
       }
 
-      // Receiver method call: box.Tooltip(...), menu.Item(...), a.notifyError(...), f.Text(...)
+      // Dot-imported Viva UI package call: Text(c, ...)
+      if (
+        (imports.uiDot || imports.appDot) &&
+        tok.type === "ident" &&
+        tokens[i + 1]?.val === "(" &&
+        tokens[i - 1]?.val !== "." &&
+        tokens[i - 1]?.val !== "func"
+      ) {
+        const fnName = tok.val;
+        if (imports.uiDot && UI_PRINTF_FN_ARGS.has(fnName) && onUITextfCall) {
+          const close = matchBalanced(tokens, i + 1);
+          const args = splitTopLevel(tokens, i + 2, close, ",");
+          onUITextfCall(fnName, UI_PRINTF_FN_ARGS.get(fnName), args, tok.line, scopes);
+          scanExpr(i + 2, close, scopes);
+          i = close;
+          continue;
+        }
+        if (
+          onUICall &&
+          ((imports.uiDot && UI_PACKAGE_FN_TEXT_ARGS.has(fnName)) ||
+            (imports.appDot && APP_PACKAGE_FN_TEXT_ARGS.has(fnName)))
+        ) {
+          const spec = UI_PACKAGE_FN_TEXT_ARGS.get(fnName) ?? APP_PACKAGE_FN_TEXT_ARGS.get(fnName);
+          const close = matchBalanced(tokens, i + 1);
+          const args = splitTopLevel(tokens, i + 2, close, ",");
+          onUICall(fnName, spec, args, tok.line, scopes);
+          scanExpr(i + 2, close, scopes);
+          i = close;
+          continue;
+        }
+      }
+
+      // Receiver method call: box.Tooltip(...), menu.Item(...), m.toaster.Show(...), f.Text(...)
       if (
         tok.val === "." &&
         tokens[i + 1]?.type === "ident" &&
         tokens[i + 2]?.val === "("
       ) {
         const prev = tokens[i - 1];
-        if (prev?.type === "ident" && imports.uiAliases.has(prev.val) && tokens[i - 2]?.val !== ".") {
+        if (
+          prev?.type === "ident" &&
+          (imports.uiAliases.has(prev.val) ||
+            imports.appAliases.has(prev.val) ||
+            imports.fmtAliases.has(prev.val)) &&
+          tokens[i - 2]?.val !== "."
+        ) {
           continue;
         }
         const mname = tokens[i + 1].val;
         const spec = METHOD_TEXT_ARGS.get(mname) ?? FRAME_METHOD_TEXT_ARGS.get(mname);
         const close = matchBalanced(tokens, i + 2);
-        if (spec) {
+        if (spec && onUICall) {
           const args = splitTopLevel(tokens, i + 3, close, ",");
-          for (const idx of spec) {
-            if (idx < args.length) {
-              const taint = evalTextTaint(args[idx], scopes, imports, exemptions);
-              if (taint) report(`.${mname}`, tokens[i + 1].line, taint);
-            }
-          }
+          onUICall(`.${mname}`, spec, args, tokens[i + 1].line, scopes);
         }
         scanExpr(i + 3, close, scopes);
         i = close;
@@ -967,6 +1350,14 @@ function scanUICode(tokens, imports, exemptions) {
     if (start >= end) return;
     const first = tokens[start];
     if (first.val === "package" || first.val === "import" || first.val === "type") return;
+
+    if (first.val === "{") {
+      const close = matchBalanced(tokens, start);
+      scopes.push(new Map());
+      scanBlock(start + 1, close, scopes);
+      scopes.pop();
+      return;
+    }
 
     if ((first.val === "const" || first.val === "var") && tokens[start + 1]?.val === "(") {
       const close = matchBalanced(tokens, start + 1);
@@ -1000,7 +1391,8 @@ function scanUICode(tokens, imports, exemptions) {
       first.val === "switch" ||
       first.val === "select"
     ) {
-      const braceIdx = findTopLevel(tokens, start, end, (tok) => tok.val === "{");
+      const isIf = first.val === "if";
+      const braceIdx = findControlBodyBrace(tokens, start, end, isIf);
       if (braceIdx !== -1) {
         scopes.push(new Map());
         for (const [hs, he] of splitStatements(tokens, start + 1, braceIdx)) {
@@ -1012,7 +1404,7 @@ function scanUICode(tokens, imports, exemptions) {
         scopes.push(new Map());
         scanBlock(braceIdx + 1, close, scopes);
         scopes.pop();
-        if (close + 1 < end && tokens[close + 1].val === "else") {
+        if (isIf && close + 1 < end && tokens[close + 1].val === "else") {
           if (tokens[close + 2]?.val === "{") {
             const elseClose = matchBalanced(tokens, close + 2);
             scopes.push(new Map());
@@ -1035,7 +1427,16 @@ function scanUICode(tokens, imports, exemptions) {
       return;
     }
 
-    if (first.val !== "return" && first.val !== "defer" && first.val !== "go") {
+    if (first.val === "return") {
+      if (onReturn) {
+        const retParts = splitTopLevel(tokens, start + 1, end, ",");
+        onReturn(retParts, first.line, scopes);
+      }
+      scanExpr(start + 1, end, scopes);
+      return;
+    }
+
+    if (first.val !== "defer" && first.val !== "go") {
       if (processAssignOrDecl(start, end, scopes, false)) return;
     }
 
@@ -1048,21 +1449,124 @@ function scanUICode(tokens, imports, exemptions) {
     }
   }
 
-  // Pre-pass: collect package-level const/var string bindings so forward references work.
+  // Pre-pass: collect package-level const/var string bindings without re-running scanExpr.
   const pkgScope = new Map();
   for (const [s, e] of splitStatements(tokens, 0, tokens.length)) {
     const first = tokens[s];
     if ((first?.val === "const" || first?.val === "var") && tokens[s + 1]?.val === "(") {
       const close = matchBalanced(tokens, s + 1);
       for (const [ds, de] of splitStatements(tokens, s + 2, close)) {
-        processAssignOrDecl(ds, de, [pkgScope], true);
+        processAssignOrDecl(ds, de, [pkgScope], true, { skipScanExpr: true });
       }
     } else if (first?.val === "const" || first?.val === "var") {
-      processAssignOrDecl(s, e, [pkgScope], true);
+      processAssignOrDecl(s, e, [pkgScope], true, { skipScanExpr: true });
     }
   }
 
   scanBlock(0, tokens.length, [pkgScope]);
+}
+
+function collectCatalogHandwrittenErrors(tokens, imports) {
+  const errors = [];
+
+  walkScopedCode(tokens, imports, NO_EXEMPTIONS, {
+    treatCatalogSharedClean: true,
+    onStructEntries(entries, _structLabel, scopes) {
+      for (const entry of entries) {
+        if (entry.length >= 3 && entry[0].type === "ident" && entry[1].val === ":") {
+          const fieldExpr = trimSemis(entry.slice(2));
+          const taint = evalTextTaint(fieldExpr, scopes, imports, NO_EXEMPTIONS, {
+            treatCatalogSharedClean: true,
+            allowCollection: false,
+          });
+          if (taint) {
+            errors.push({
+              line: taint.defLine ?? taint.line,
+              detail: `struct field ${entry[0].val}`,
+            });
+          }
+        }
+      }
+    },
+    onReturn(retParts, _line, scopes) {
+      for (const part of retParts) {
+        const taint = evalTextTaint(part, scopes, imports, NO_EXEMPTIONS, {
+          treatCatalogSharedClean: true,
+          allowCollection: false,
+        });
+        if (taint) {
+          errors.push({
+            line: taint.line,
+            detail: taint.kind === "indirect" ? `indirect return (${taint.ident})` : "return literal",
+          });
+        }
+      }
+    },
+    onSprintfCall(args, _line, scopes) {
+      if (args.length > 0) {
+        const fmtHit = evalTextTaint(args[0], scopes, imports, NO_EXEMPTIONS, {
+          stripPrintf: true,
+          treatCatalogSharedClean: true,
+        });
+        if (fmtHit) errors.push({ line: fmtHit.defLine ?? fmtHit.line, detail: "fmt.Sprintf literal" });
+      }
+      for (let a = 1; a < args.length; a++) {
+        const argHit = evalTextTaint(args[a], scopes, imports, NO_EXEMPTIONS, {
+          treatCatalogSharedClean: true,
+        });
+        if (argHit) errors.push({ line: argHit.defLine ?? argHit.line, detail: "fmt.Sprintf argument" });
+      }
+    },
+  });
+
+  return errors;
+}
+
+function scanUICode(tokens, imports, exemptions) {
+  const uiViolations = [];
+
+  function report(site, callLine, taint) {
+    if (exemptions.isExempt(taint.line)) return;
+    if (taint.defLine !== undefined && exemptions.isExempt(taint.defLine)) return;
+    uiViolations.push({ site, callLine, taint });
+  }
+
+  walkScopedCode(tokens, imports, exemptions, {
+    treatCatalogSharedClean: false,
+    onUICall(site, spec, args, callLine, scopes) {
+      for (const idx of spec) {
+        if (idx < args.length) {
+          const taint = evalTextTaint(args[idx], scopes, imports, exemptions);
+          if (taint) report(site, callLine, taint);
+        }
+      }
+    },
+    onUITextfCall(site, fmtIdx, args, callLine, scopes) {
+      if (fmtIdx < args.length) {
+        const fmtHit = evalTextTaint(args[fmtIdx], scopes, imports, exemptions, { stripPrintf: true });
+        if (fmtHit) report(site, callLine, fmtHit);
+      }
+      for (let idx = fmtIdx + 1; idx < args.length; idx++) {
+        const argHit = evalTextTaint(args[idx], scopes, imports, exemptions);
+        if (argHit) report(site, callLine, argHit);
+      }
+    },
+    onStructEntries(entries, structLabel, scopes) {
+      for (const entry of entries) {
+        if (
+          entry.length >= 3 &&
+          entry[0].type === "ident" &&
+          STRUCT_TEXT_FIELDS.has(entry[0].val) &&
+          entry[1].val === ":"
+        ) {
+          const fieldExpr = trimSemis(entry.slice(2));
+          const taint = evalTextTaint(fieldExpr, scopes, imports, exemptions);
+          if (taint) report(`${entry[0].val}:`, entry[0].line, taint);
+        }
+      }
+    },
+  });
+
   return uiViolations;
 }
 
@@ -1089,6 +1593,7 @@ export function analyzeGoLocalization(source, options = {}) {
 
   const shouldCheckUI = !inCatalog && (inUIPackage || imports.importsVivaUI);
   const uiViolations = shouldCheckUI ? scanUICode(tokens, imports, exemptions) : [];
+  const unusedExemptErrors = inCatalog ? [] : exemptions.getUnusedErrors();
 
   return {
     lookups,
@@ -1096,6 +1601,6 @@ export function analyzeGoLocalization(source, options = {}) {
     bareRefs,
     catalogErrors,
     uiViolations,
-    exemptionErrors: exemptions.errors,
+    exemptionErrors: [...exemptions.errors, ...unusedExemptErrors],
   };
 }

@@ -52,8 +52,8 @@ Viva 用 `i18n.Shared(language, "key")` 读取词条；带参数的词条用
 - 没有在 `shared/i18n` 为 `desktop` 声明的 key、不是字面量的 key、把 `i18n.Shared`/`SharedFormat` 当作值传递，或识别带别名的 `i18n` 导入后仍存在的违规调用；
 - 带参数的词条用了 `Shared`、无参词条误用 `SharedFormat`、`SharedFormat` 参数表不是字面量、参数 key 不是字面量，或参数名与声明不一致；
 - 设置窗口 `marketText("…")` 中未声明、非字面量或带参数的 key；
-- `desktop/internal/i18n` 全部非运行时目录下手写的界面文案（含 `en.go`、`zh.go` 与各 `*_messages.go`）；
-- `workbench`、`settingswindow`、`logwindow`、`aiwindow`、`pluginview`、`editorview`、`termview`、`treelist`、`uistyle`、`windowcontrols` 及导入 Viva `ui`/`base` 的界面包中，直接传给或通过变量、`+` 拼接、`fmt.Sprintf` 间接传给现代 Viva `ui.*`、`menu.*`、`Box.*`、`*Frame.*`、窗口标题、通知入口及已知 UI 结构体文本字段的硬编码文案。
+- `desktop/internal/i18n` 全部非运行时文件内手写的界面文案（含 `en.go`、`zh.go` 与各 `*_messages.go`）；
+- `workbench`、`settingswindow`、`logwindow`、`aiwindow`、`pluginview`、`editorview`、`termview`、`treelist`、`uistyle`、`windowcontrols` 及导入 Viva `ui`/`base`/`app`/`components` 的界面包中，直接传给或通过变量、`+=`/拼接、切片/Map 字面量及 `fmt.Sprintf` 间接传给现代 Viva `ui.*`、`ui.Toaster`、`app.ShowFatalError`、`menu.*`、`Box.*`、`*Frame.*`、窗口标题、通知入口及已知 UI 具名/匿名结构体文本字段的硬编码文案。
 
 仅确认无需翻译的技术性字面量（产品名、示例、标识符、单位、格式掩码）允许在对应代码行或其前一行写闭合类别标注 `// i18n-exempt: <brand|example|identifier|unit|format>: <原因>`，错误或未知类别的标注会被直接拒绝，且该标注永远不会豁免 `Shared`/`SharedFormat` 或目录文件错误。旧客户端词库清理仍由 #1807 跟踪。
 上游诊断、用户代码、字体覆盖样本、开发基准场景、搜索关键词和 AI 提交的目标输出语言属于各自的数据，

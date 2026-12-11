@@ -13,6 +13,7 @@ import {
   resolveMessage,
 } from "./generate-i18n.mjs";
 import { verifyLocalization } from "./verify-app-language-localization.mjs";
+import { analyzeGoLocalization } from "./go-localization-ast.mjs";
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "lithe-i18n-"));
@@ -780,6 +781,109 @@ func draw(c ui.C) {
   // Exemption never silences Shared/SharedFormat errors.
   await writeFile(ui, 'package workbench\nfunc draw() {\n\t_ = i18n.Shared(lang, "editor.notRegistered") // i18n-exempt: example: bypass\n}\n');
   assert.match(verify().stderr, /desktop key missing from shared\/i18n/);
+
+  // Full-width colon prefix and dangling/unused exemption annotations rejected.
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "MB") // i18n-exempt：unit：megabyte\n}\n');
+  assert.match(verify().stderr, /invalid i18n-exempt annotation/);
+
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t// i18n-exempt: example: dangling\n\tui.Text(c, i18n.Shared(lang, "menu.settings"))\n}\n');
+  assert.match(verify().stderr, /unattached or unused exemption comment/);
+
+  // Call-line exemption above a multiline call must not leak onto non-exempt inner args.
+  await writeFile(ui, `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C) {
+	// i18n-exempt: example: placeholder
+	ui.TextField(c, &v,
+		"Hardcoded Label",
+		i18n.Shared(lang, "menu.settings"),
+	)
+}
+`);
+  assert.match(verify().stderr, /desktop interface text must use shared\/i18n/);
+});
+
+test("desktop localization verifier handles control-flow composite headers, collections, Toast/Dialog APIs, and catalog indirection", { timeout: 15000 }, async (t) => {
+  const root = await fixture(t);
+  const wbDir = path.join(root, "desktop/internal/workbench");
+  const appOnlyDir = path.join(root, "desktop/internal/customui");
+  await mkdir(wbDir, { recursive: true });
+  await mkdir(appOnlyDir, { recursive: true });
+  const wbFile = path.join(wbDir, "edge_cases.go");
+  const appFile = path.join(appOnlyDir, "picker.go");
+  const catFile = path.join(root, "desktop/internal/i18n/edge_messages.go");
+  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+
+  // Positive control: valid map keys, anonymous non-text helper structs, Textf("%d"), and empty controls pass.
+  await writeFile(wbFile, `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C, n int) {
+	labels := map[string]string{"EnglishKey": i18n.Shared(lang, "menu.settings")}
+	for _, entry := range []struct{ key string; id string }{{key: "menu.settings", id: "open"}} {
+		ui.Text(c, labels[entry.key])
+	}
+	if items := []string{"menu.settings"}; len(items) > 0 {
+		ui.Textf(c, "%d", n)
+	}
+}
+`);
+  assert.equal(verify().status, 0);
+
+  // Control flow bodies after composite headers must not be skipped.
+  const controlCases = [
+    ['for range []string', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tfor _, label := range []string{"Hardcoded"} {\n\t\tui.Text(c, label)\n\t}\n}\n'],
+    ['for range []string direct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tfor range []string{"a"} {\n\t\tui.Text(c, "Direct")\n\t}\n}\n'],
+    ['for range []ui.ModalSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tfor _, m := range []ui.ModalSpec{{Description: "Hardcoded"}} {\n\t\t_ = m\n\t}\n}\n'],
+    ['if composite header + else', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tif items := []string{"a"}; len(items) > 0 {\n\t\t_ = items\n\t} else {\n\t\tui.Text(c, "Else Hardcoded")\n\t}\n}\n'],
+    ['bare block + += concat', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t{\n\t\tmsg := i18n.Shared(lang, "menu.settings")\n\t\tmsg += " Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
+    ['slice/map indexing', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tm := map[string]string{"k": "Hardcoded"}\n\tui.Text(c, m["k"])\n}\n'],
+    ['inline slice index', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, []string{"Hardcoded"}[0])\n}\n'],
+    ['ui.Label / Bubble / Collapsible', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Label(c, "Field")\n}\n'],
+    ['Toaster ShowAction', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(m *model) {\n\tm.toaster.ShowAction(i18n.Shared(lang, "menu.settings"), "", ui.ToastInfo, "Retry")\n}\n'],
+    ['Toaster Done', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(m *model, id ui.ToastID) {\n\tm.toaster.Done(id, "Finished", "", ui.ToastSuccess)\n}\n'],
+    ['notifyAction', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(a *App) {\n\ta.notifyAction(i18n.Shared(lang, "menu.settings"), ui.ToastInfo, "Open", nil)\n}\n'],
+    ['AlertDialogSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.AlertDialog(c, &open, ui.AlertDialogSpec{Title: i18n.Shared(lang, "menu.settings"), ActionLabel: "Delete"})\n}\n'],
+    ['SplitButtonSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.SplitButton(c, ui.SplitButtonSpec{Label: i18n.Shared(lang, "menu.settings"), MenuHint: "More"})\n}\n'],
+    ['ToastConfig', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(m *model) {\n\tm.toaster.ShowConfig(i18n.Shared(lang, "menu.settings"), "", ui.ToastInfo, ui.ToastConfig{Action: "Retry"})\n}\n'],
+    ['ui alias ModalSpec', 'package workbench\nimport vui "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = vui.ModalSpec{Description: "Hardcoded"}\n}\n'],
+    ['true anonymous struct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = struct{ Title string }{Title: "Hardcoded"}\n}\n'],
+    ['ui.Textf format + arg', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Textf(c, "%s", "Hardcoded")\n}\n'],
+  ];
+  for (const [label, src] of controlCases) {
+    await writeFile(wbFile, src);
+    const res = verify();
+    assert.notEqual(res.status, 0, label);
+    assert.match(res.stderr, /desktop interface text must use shared\/i18n/, label);
+  }
+  await rm(wbFile, { force: true });
+
+  // Packages importing only viva/app are covered (SaveFileCheckbox + ShowFatalError).
+  await writeFile(appFile, 'package customui\nimport "github.com/vivaui/viva/app"\nfunc prompt() {\n\t_ = app.SaveFileCheckbox{Label: "Include logs"}\n}\n');
+  assert.match(verify().stderr, /desktop interface text must use shared\/i18n/);
+  await writeFile(appFile, 'package customui\nimport "github.com/vivaui/viva/app"\nfunc prompt() {\n\tapp.ShowFatalError("Fatal", "Crash")\n}\n');
+  assert.match(verify().stderr, /desktop interface text must use shared\/i18n/);
+  await rm(appFile, { force: true });
+
+  // Catalog files catch indirect vars, parens, concat, and fmt.Sprintf arguments.
+  const catalogBadCases = [
+    ['indirect struct field', 'package i18n\nconst s = "Hardcoded"\nfunc m() FooMessages { return FooMessages{Title: s} }\n'],
+    ['indirect return', 'package i18n\nfunc m() string { s := "Hardcoded"; return s }\n'],
+    ['concat return', 'package i18n\nfunc m(p string) string { return p + " Hardcoded" }\n'],
+    ['paren field', 'package i18n\nfunc m() FooMessages { return FooMessages{Title: ("Hardcoded")} }\n'],
+    ['fmt.Sprintf arg', 'package i18n\nimport "fmt"\nfunc m() string { return fmt.Sprintf("%s", "Hardcoded") }\n'],
+  ];
+  for (const [label, src] of catalogBadCases) {
+    await writeFile(catFile, src);
+    assert.match(verify().stderr, /desktop catalog contains handwritten interface text/, label);
+  }
+  await rm(catFile, { force: true });
+
+  // Package-level var UI call is reported only once (no duplicate pre-pass reporting).
+  const pkgVarRes = analyzeGoLocalization(
+    'package workbench\nimport "github.com/vivaui/viva/ui"\nvar _ = ui.Text(c, "Hardcoded")\n',
+    { inUIPackage: true },
+  );
+  assert.equal(pkgVarRes.uiViolations.length, 1);
 });
 
 test("repository localization check scans full desktop tree with zero violations", { timeout: 15000 }, async () => {
