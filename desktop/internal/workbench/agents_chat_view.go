@@ -1331,7 +1331,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				ui.Divider(c).Background(tones.line)
 			}
 			if a.agentHasImages(conversation.attachments) {
-				ui.Column(c).FillWidth().PadSides(8, 11, 0, 11).Children(func() {
+				ui.Column(c).FillWidth().PadSides(2.3, 10, 0, 10).Children(func() {
 					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, conversation.detach)
 				})
 			}
@@ -1410,7 +1410,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 				ui.Divider(c).Background(tones.line)
 			}
 			if a.agentHasImages(conversation.attachments) {
-				ui.Column(c).FillWidth().PadSides(8, 11, 0, 11).Children(func() {
+				ui.Column(c).FillWidth().PadSides(2.3, 10, 0, 10).Children(func() {
 					var remove func(string)
 					if !resuming {
 						remove = conversation.detach

@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.agents.dock.planTitle",
+      "description": "Compact plan title shown in the Agent composer plan header.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.dock.promptPlaceholder",
       "description": "Live Agent composer placeholder with the agent's display name and the send shortcut.",
       "platforms": [
@@ -131,6 +138,7 @@
   "locales": {
     "en-US": {
       "desktop.agents.dock.promptPlaceholder": "Ask {agent}. @ files, / commands, $ skills and MCP ({send} to send)",
+      "desktop.agents.dock.planTitle": "Plan",
       "desktop.agents.dock.grounding": "{host} · {workspace}",
       "desktop.agents.dock.attachTip": "Attach file or paste screenshot",
       "desktop.agents.dock.permissionAsk": "{agent} requests permission",
@@ -149,6 +157,7 @@
     },
     "zh-CN": {
       "desktop.agents.dock.promptPlaceholder": "向 {agent} 提问，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）",
+      "desktop.agents.dock.planTitle": "计划",
       "desktop.agents.dock.grounding": "{host} · {workspace}",
       "desktop.agents.dock.attachTip": "附加文件或粘贴截图",
       "desktop.agents.dock.permissionAsk": "{agent} 请求授权",

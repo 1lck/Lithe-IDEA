@@ -91,6 +91,9 @@ func TestAgentProtoParityDock(t *testing.T) {
 						assertDockQueuePausedParity(t, paused, pp.h.app.agentTokens())
 					}
 				}
+				if scene.name == "23-plan-cap-open" || scene.name == "24-attachment" {
+					assertDockPlanParity(t, dump, pp.h.app.agentTokens(), scene.name)
+				}
 				if scene.name == "01-sidebar-default" || scene.name == "02-sidebar-perm-diff-expanded" {
 					assertDockPermissionParity(t, dump, false)
 					if scene.name == "01-sidebar-default" {
@@ -231,6 +234,72 @@ func assertDockQueuePausedParity(t *testing.T, dump protoDump, tokens agentToken
 	card := dockQueueCard(dump, row, tokens)
 	if card.Width == 0 || pill.Width == 0 || math.Abs(float64(pill.Height-20)) > 1 || math.Abs(float64(pill.X-(count.Rect.X+count.Rect.Width+6))) > 1 || math.Abs(float64(resume.Rect.Height-22)) > 1 || math.Abs(float64(resume.Rect.X+resume.Rect.Width-(card.X+card.Width-1-10))) > 1 {
 		t.Errorf("paused queue from prototype.html 3721–3726: count=%+v pill=%+v resume=%+v row=%+v card=%+v", count.Rect, pill, resume.Rect, row, card)
+	}
+}
+
+func assertDockPlanParity(t *testing.T, dump protoDump, tokens agentTokens, scene string) {
+	t.Helper()
+	// Plan cap geometry and text come from .plan-cap, .plan-cap-head, .plan-cap-list and
+	// .plan-step in 23-plan-cap-open-dark-dock.json. The attachment tile values come from
+	// .img-attach-tile, .img-attach-cap and .img-attach-rm in 24-attachment-dark-dock.json.
+	if scene == "23-plan-cap-open" {
+		var title, count, current protoText
+		var rows []protoText
+		for _, text := range dump.Texts {
+			if text.Text == "计划" || text.Text == "Plan" {
+				title = text
+			}
+			if text.Text == "3/4" {
+				count = text
+			}
+			if strings.HasPrefix(text.Text, "运行 Gradle 单元测试") && text.Rect.Y < 661 {
+				current = text
+			}
+			if text.Text == "梳理 OrderCheckoutService 与现有锁调用链" || text.Text == "Map OrderCheckoutService and the current lock chain" {
+				rows = append(rows, text)
+			}
+		}
+		var list protoRect
+		var listFound bool
+		for _, box := range dump.Boxes {
+			if box.Kind == "rect" && box.Color == protoColor(tokens.elevated) && box.Rect.Width > 300 && box.Rect.Height > 60 {
+				list = box.Rect
+				listFound = true
+			}
+		}
+		wantTitle := "计划"
+		wantCountX, wantCurrentX := float32(68.46), float32(92.45)
+		if dump.Language == "en" {
+			wantTitle, wantCountX, wantCurrentX = "Plan", 69.71, 93.7
+		}
+		wantTitleX, wantTitleSize, wantTitleWeight := float32(39.62), float32(11.5), "600"
+		if dump.Language == "zh" {
+			wantTitleX, wantTitleSize, wantTitleWeight = 39.62, 11.5, "600"
+		}
+		if !listFound || math.Abs(float64(list.X-13)) > 1 || math.Abs(float64(list.Width-394)) > 1 || math.Abs(float64(list.Height-95)) > 1 || title.Text != wantTitle || math.Abs(float64(title.Rect.X-wantTitleX)) > 1 || math.Abs(float64(title.Size-wantTitleSize)) > .1 || title.Weight != wantTitleWeight || title.Color != protoColor(tokens.textPrimary) || count.Text != "3/4" || math.Abs(float64(count.Rect.X-wantCountX)) > 1 || math.Abs(float64(count.Size-11.5)) > .1 || count.Weight != "400" || count.Color != protoColor(tokens.textMuted) || math.Abs(float64(current.Rect.X-wantCurrentX)) > 1 || current.Size != 11.5 || current.Color != protoColor(tokens.textSecondary) || current.Weight != "400" || current.Cut || len(rows) != 1 || rows[0].Rect.X != 40 || math.Abs(float64(rows[0].Size-11.5)) > .1 || rows[0].Color != protoColor(tokens.textMuted) || rows[0].Weight != "400" || rows[0].Cut {
+			t.Errorf("plan cap from 23-plan-cap-open-dark-dock.json .plan-cap-left/.plan-cap-cur/.plan-cap-list/.plan-step: list=%+v title=%+v count=%+v current=%+v rows=%+v", list, title, count, current, rows)
+		}
+		return
+	}
+	var tile protoRect
+	var caption protoText
+	var removeButton protoHit
+	for _, text := range dump.Texts {
+		if text.Rect.Y > 730 && text.Rect.Y < 755 && text.Mono {
+			caption = text
+			caption.Text = "paste-1.png"
+		}
+	}
+	for _, hit := range dump.Hits {
+		if hit.Role == "button" && (hit.Label == "@paste-1.png") {
+			tile = protoRect{X: hit.Rect.X - 4, Y: hit.Rect.Y - 1.7, Width: 52, Height: 52}
+		}
+		if hit.Role == "button" && (hit.Label == "移除 @paste-1.png" || hit.Label == "Remove @paste-1.png") {
+			removeButton = hit
+		}
+	}
+	if math.Abs(float64(tile.X-23)) > 1 || math.Abs(float64(tile.Y-707.3)) > 1 || math.Abs(float64(tile.Width-52)) > 1 || math.Abs(float64(tile.Height-52)) > 1 || caption.Text != "paste-1.png" || math.Abs(float64(caption.Rect.X-(tile.X+4))) > 1 || math.Abs(float64(caption.Rect.Y-(tile.Y+35.3))) > 1 || math.Abs(float64(caption.Rect.Width-44)) > 1 || math.Abs(float64(caption.Size-8.5)) > .1 || !caption.Mono || caption.Color != "rgb(255, 255, 255)" || math.Abs(float64(removeButton.Rect.X-(tile.X+34))) > 1 || math.Abs(float64(removeButton.Rect.Y-(tile.Y+0.7))) > 1 || math.Abs(float64(removeButton.Rect.Width-15)) > 1 || math.Abs(float64(removeButton.Rect.Height-15)) > 1 {
+		t.Errorf("image attachment from 24-attachment-dark-dock.json .img-attach-tile/.img-attach-cap/.img-attach-rm: tile=%+v caption=%+v button=%+v", tile, caption, removeButton)
 	}
 }
 
