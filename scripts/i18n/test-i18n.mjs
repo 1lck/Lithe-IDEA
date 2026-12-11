@@ -1181,6 +1181,163 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   assert.match(res.stderr, /desktop interface text must use shared\/i18n/);
 });
 
+test("desktop localization verifier isolates functions, models loop post/range, keeps printf candidates, tracks switch breaks, and avoids untracked exemptions", { timeout: 15000 }, () => {
+  // 1. Uncalled function resetting package-level binding must not clear taint for sibling functions.
+  {
+    const res = analyzeGoLocalization(
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = "Settings"
+func refresh(lang i18n.Language) {
+	title = i18n.Shared(lang, "menu.settings")
+	ui.Text(nil, title)
+}
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      { inUIPackage: true },
+    );
+    assert.equal(res.uiViolations.length, 1);
+    assert.equal(res.uiViolations[0].callLine, 9);
+  }
+
+  // 2. Loop post-statement and for-range assignment evaluation timing.
+  for (const [label, src, expectViolation] of [
+    [
+      "for post translates after iter 1; body still sees initial taint",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor i := 0; i < n; msg = i18n.Shared(lang, "menu.settings") {\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      true,
+    ],
+    [
+      "for post translates; post-loop still sees initial taint on 0 iterations",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor i := 0; i < n; msg = i18n.Shared(lang, "menu.settings") {\n\t\t_ = i\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "for post taints clean outer var",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor i := 0; i < n; msg = "Hardcoded" {\n\t\t_ = i\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "for empty init with post tainting outer var",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor ; ok; msg = "Hardcoded" {\n\t\tbreak\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "for init translates unconditionally before entry",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor msg = i18n.Shared(lang, "menu.settings"); ok; {\n\t\tui.Text(c, msg)\n\t}\n\tui.Text(c, msg)\n}\n',
+      false,
+    ],
+    [
+      "for-range clean slice clears msg inside body",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor _, msg = range []string{i18n.Shared(lang, "menu.settings")} {\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      false,
+    ],
+    [
+      "for-range clean slice preserves pre-loop taint after loop (0 iterations)",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor _, msg = range []string{i18n.Shared(lang, "menu.settings")} {\n\t\t_ = msg\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "for-range tainted slice taints clean outer var after loop",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor _, msg = range []string{"Hardcoded"} {\n\t\t_ = msg\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+
+  // 3. Branch merge preserves all format-string candidates for printf / Sprintf checks.
+  for (const [label, src, expectViolation] of [
+    [
+      "if branch sets %s and else/pre sets Name: %s",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tui.Textf(c, format, name)\n}\n',
+      true,
+    ],
+    [
+      "if sets %s and else sets Name: %s",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, showName bool, name string) {\n\tvar format string\n\tif showName {\n\t\tformat = "%s"\n\t} else {\n\t\tformat = "Name: %s"\n\t}\n\tui.Textf(c, format, name)\n}\n',
+      true,
+    ],
+    [
+      "copying merged format variable preserves all candidates",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tcopied := format\n\tui.Textf(c, copied, name)\n}\n',
+      true,
+    ],
+    [
+      "fmt.Sprintf sees merged non-verb candidate",
+      'package workbench\nimport (\n\t"fmt"\n\t"github.com/vivaui/viva/ui"\n)\nfunc draw(c ui.C, showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tui.Text(c, fmt.Sprintf(format, name))\n}\n',
+      true,
+    ],
+    [
+      "branches with only printf verbs remain clean under Textf",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, asInt bool, v any) {\n\tformat := "%s"\n\tif asInt {\n\t\tformat = "%d"\n\t}\n\tui.Textf(c, format, v)\n}\n',
+      false,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+
+  // 4. switch / select break exits are merged into post-switch state.
+  for (const [label, src, expectViolation] of [
+    [
+      "switch case conditional break before translation preserves taint",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "select case conditional break before translation preserves taint",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ch chan int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tselect {\n\tcase <-ch:\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "switch case break after tainting outer var preserves taint",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, skip bool, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "inner for unlabeled break does not break outer switch",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tfor i := 0; i < 1; i++ {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      false,
+    ],
+    [
+      "labeled break from inner loop breaks outer switch before translation",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\nouter:\n\tswitch tag {\n\tcase 1:\n\t\tfor i := 0; i < 1; i++ {\n\t\t\tif skip {\n\t\t\t\tbreak outer\n\t\t\t}\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+
+  // 5. Untracked LHS does not consume right-hand i18n-exempt annotations.
+  for (const [label, src] of [
+    [
+      "struct field assignment",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(cfg *struct{ CacheKey string }) {\n\tcfg.CacheKey = "preview" // i18n-exempt: identifier: cache key\n}\n',
+    ],
+    [
+      "blank identifier assignment",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f() {\n\t_ = "preview" // i18n-exempt: identifier: discarded\n}\n',
+    ],
+    [
+      "multi-assignment with untracked field on exempt line",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C, cfg *struct{ CacheKey string }) {\n\ta := ""\n\ta, cfg.CacheKey = "",\n\t\t"preview" // i18n-exempt: identifier: unused on field\n\tui.Text(c, a)\n}\n',
+    ],
+    [
+      "for-range without value binding",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f() {\n\tfor range []string{"preview"} { // i18n-exempt: example: unused\n\t}\n}\n',
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.exemptionErrors.length, 1, label);
+    assert.match(res.exemptionErrors[0].message, /unattached or unused exemption comment/, label);
+  }
+});
+
 test("repository localization check scans full desktop tree with zero violations", { timeout: 15000 }, async () => {
   const { filesScanned, violations } = await verifyLocalization(ROOT);
   assert.ok(filesScanned > 1000, `expected > 1000 scanned Go files, got ${filesScanned}`);

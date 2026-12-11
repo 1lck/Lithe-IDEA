@@ -607,7 +607,7 @@ function splitStatements(tokens, start, end) {
         continue;
       }
       let head = curStart;
-      if (tokens[head]?.type === "ident" && tokens[head + 1]?.val === ":") {
+      while (head + 1 < end && tokens[head]?.type === "ident" && isPunct(tokens[head + 1], ":")) {
         head += 2;
       }
       const kw = tokens[head]?.val;
@@ -1070,34 +1070,36 @@ function isCatalogSharedCallExpr(expr, imports, treatCatalogSharedClean) {
   return false;
 }
 
-function evalCollectionTaint(expr, scopes, imports, exemptions, opts) {
+function evalCollectionTaints(expr, scopes, imports, exemptions, opts) {
   expr = stripParens(expr);
-  if (expr.length === 0) return null;
+  if (expr.length === 0) return [];
+  const hits = [];
 
   // Map literal: map[K]V{ k: v, ... } -> only check value side (never map keys).
   if (expr[0]?.val === "map" && isPunct(expr[1], "[")) {
     const keyClose = matchBalanced(expr, 1);
-    if (keyClose === -1) return null;
+    if (keyClose === -1) return hits;
     const braceIdx = findCompositeBodyBrace(expr, keyClose + 1);
     if (braceIdx !== -1 && matchBalanced(expr, braceIdx) === expr.length - 1) {
       const entries = splitTopLevel(expr, braceIdx + 1, expr.length - 1, ",");
       for (const entry of entries) {
         const colon = findTopLevel(entry, 0, entry.length, (tok) => isPunct(tok, ":"));
         if (colon === -1) continue;
-        const valHit = evalTextTaint(entry.slice(colon + 1), scopes, imports, exemptions, {
-          ...opts,
-          allowCollection: true,
-        });
-        if (valHit) return valHit;
+        hits.push(
+          ...evalTextTaints(entry.slice(colon + 1), scopes, imports, exemptions, {
+            ...opts,
+            allowCollection: true,
+          }),
+        );
       }
     }
-    return null;
+    return hits;
   }
 
   // Slice / array literal: []string{...}, [...]string{...}, [N]string{...}
   if (isPunct(expr[0], "[")) {
     const bracketClose = matchBalanced(expr, 0);
-    if (bracketClose === -1) return null;
+    if (bracketClose === -1) return hits;
     const braceIdx = findCompositeBodyBrace(expr, bracketClose + 1);
     if (
       braceIdx !== -1 &&
@@ -1109,30 +1111,31 @@ function evalCollectionTaint(expr, scopes, imports, exemptions, opts) {
       for (const entry of entries) {
         const colon = findTopLevel(entry, 0, entry.length, (tok) => isPunct(tok, ":"));
         const elemExpr = colon !== -1 ? entry.slice(colon + 1) : entry;
-        const elemHit = evalTextTaint(elemExpr, scopes, imports, exemptions, {
-          ...opts,
-          allowCollection: true,
-        });
-        if (elemHit) return elemHit;
+        hits.push(
+          ...evalTextTaints(elemExpr, scopes, imports, exemptions, {
+            ...opts,
+            allowCollection: true,
+          }),
+        );
       }
     }
-    return null;
+    return hits;
   }
 
-  return null;
+  return hits;
 }
 
-function evalTextTaint(expr, scopes, imports, exemptions, opts = {}) {
+function evalTextTaints(expr, scopes, imports, exemptions, opts = {}) {
   const {
     stripPrintf = false,
     treatCatalogSharedClean = false,
     allowCollection = false,
   } = opts;
   expr = stripParens(expr);
-  if (expr.length === 0) return null;
+  if (expr.length === 0) return [];
 
   if (isCatalogSharedCallExpr(expr, imports, treatCatalogSharedClean)) {
-    return null;
+    return [];
   }
 
   // Indexing / slice access: target[idx]
@@ -1140,59 +1143,63 @@ function evalTextTaint(expr, scopes, imports, exemptions, opts = {}) {
     const openIdx = findMatchingOpenBackward(expr, expr.length - 1);
     if (openIdx > 0) {
       const target = expr.slice(0, openIdx);
-      const hit = evalTextTaint(target, scopes, imports, exemptions, {
+      const hits = evalTextTaints(target, scopes, imports, exemptions, {
         stripPrintf,
         treatCatalogSharedClean,
         allowCollection: true,
       });
-      if (hit) return hit;
+      if (hits.length > 0) return hits;
     }
   }
 
   const parts = splitTopLevel(expr, 0, expr.length, "+");
   if (parts.length > 1) {
+    const hits = [];
     for (const part of parts) {
-      const hit = evalTextTaint(part, scopes, imports, exemptions, {
-        stripPrintf,
-        treatCatalogSharedClean,
-        allowCollection: false,
-      });
-      if (hit) return hit;
+      hits.push(
+        ...evalTextTaints(part, scopes, imports, exemptions, {
+          stripPrintf,
+          treatCatalogSharedClean,
+          allowCollection: false,
+        }),
+      );
     }
-    return null;
+    return hits;
   }
 
   if (expr.length === 1 && isStringToken(expr[0])) {
-    if (exemptions.isExempt(expr[0].line)) return null;
+    if (exemptions.isExempt(expr[0].line)) return [];
     const text = stripPrintf ? stripPrintfVerbs(expr[0].val) : expr[0].val;
     if (hasVisibleLetters(text)) {
-      return { kind: "literal", raw: expr[0].raw, val: expr[0].val, line: expr[0].line };
+      return [{ kind: "literal", raw: expr[0].raw, val: expr[0].val, line: expr[0].line }];
     }
-    return null;
+    return [];
   }
 
   if (expr.length === 1 && expr[0].type === "ident") {
     const name = expr[0].val;
     for (let s = scopes.length - 1; s >= 0; s--) {
       if (scopes[s].has(name)) {
-        const binding = scopes[s].get(name);
-        if (binding) {
+        const candidates = scopes[s].get(name);
+        if (!candidates || candidates.length === 0) return [];
+        const hits = [];
+        for (const binding of candidates) {
           if (stripPrintf && binding.val !== undefined && !hasVisibleLetters(stripPrintfVerbs(binding.val))) {
-            return null;
+            continue;
           }
-          return {
+          hits.push({
             kind: "indirect",
             ident: name,
             raw: binding.raw,
             val: binding.val,
             defLine: binding.line,
             line: expr[0].line,
-          };
+          });
         }
-        return null;
+        return hits;
       }
     }
-    return null;
+    return [];
   }
 
   if (allowCollection) {
@@ -1200,49 +1207,58 @@ function evalTextTaint(expr, scopes, imports, exemptions, opts = {}) {
       expr.length >= 4 &&
       expr[0].type === "ident" &&
       expr[0].val === "append" &&
-      expr[1]?.val === "(" &&
+      isPunct(expr[1], "(") &&
       matchBalanced(expr, 1) === expr.length - 1
     ) {
       const args = splitTopLevel(expr, 2, expr.length - 1, ",");
+      const hits = [];
       for (const arg of args) {
-        const hit = evalTextTaint(arg, scopes, imports, exemptions, opts);
-        if (hit) return hit;
+        hits.push(...evalTextTaints(arg, scopes, imports, exemptions, opts));
       }
+      if (hits.length > 0) return hits;
     }
-    const colHit = evalCollectionTaint(expr, scopes, imports, exemptions, opts);
-    if (colHit) return colHit;
+    const colHits = evalCollectionTaints(expr, scopes, imports, exemptions, opts);
+    if (colHits.length > 0) return colHits;
   }
 
   if (
     expr.length >= 4 &&
     expr[0].type === "ident" &&
     imports.fmtAliases.has(expr[0].val) &&
-    expr[1].val === "." &&
-    expr[2].val === "Sprintf" &&
-    expr[3].val === "(" &&
+    isPunct(expr[1], ".") &&
+    expr[2]?.val === "Sprintf" &&
+    isPunct(expr[3], "(") &&
     matchBalanced(expr, 3) === expr.length - 1
   ) {
-    if (exemptions.isExempt(expr[0].line)) return null;
+    if (exemptions.isExempt(expr[0].line)) return [];
     const args = splitTopLevel(expr, 4, expr.length - 1, ",");
+    const hits = [];
     if (args.length > 0) {
-      const fmtHit = evalTextTaint(args[0], scopes, imports, exemptions, {
+      for (const fmtHit of evalTextTaints(args[0], scopes, imports, exemptions, {
         stripPrintf: true,
         treatCatalogSharedClean,
         allowCollection: false,
-      });
-      if (fmtHit) return { kind: "sprintf", raw: fmtHit.raw, line: fmtHit.defLine ?? fmtHit.line };
+      })) {
+        hits.push({ kind: "sprintf", raw: fmtHit.raw, line: fmtHit.defLine ?? fmtHit.line });
+      }
     }
     for (let a = 1; a < args.length; a++) {
-      const hit = evalTextTaint(args[a], scopes, imports, exemptions, {
-        stripPrintf: false,
-        treatCatalogSharedClean,
-        allowCollection: false,
-      });
-      if (hit) return hit;
+      hits.push(
+        ...evalTextTaints(args[a], scopes, imports, exemptions, {
+          stripPrintf: false,
+          treatCatalogSharedClean,
+          allowCollection: false,
+        }),
+      );
     }
+    return hits;
   }
 
-  return null;
+  return [];
+}
+
+function evalTextTaint(expr, scopes, imports, exemptions, opts = {}) {
+  return evalTextTaints(expr, scopes, imports, exemptions, opts)[0] ?? null;
 }
 
 function bindVar(scopes, name, taint, isDecl) {
@@ -1272,18 +1288,30 @@ function restoreScopes(scopes, snapshot) {
   }
 }
 
+function mergeCandidateLists(lists) {
+  const seen = new Set();
+  const merged = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const item of list) {
+      const key = `${item.raw ?? ""}\0${item.val ?? ""}\0${item.line ?? ""}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+        if (merged.length >= 32) return merged;
+      }
+    }
+  }
+  return merged.length > 0 ? merged : null;
+}
+
 function mergeScopes(scopes, snapshots) {
   for (let s = 0; s < scopes.length; s++) {
     for (const key of scopes[s].keys()) {
-      let merged = null;
-      for (const snap of snapshots) {
-        const val = snap[s]?.get(key);
-        if (val) {
-          merged = val;
-          break;
-        }
-      }
-      scopes[s].set(key, merged);
+      scopes[s].set(
+        key,
+        mergeCandidateLists(snapshots.map((snap) => snap[s]?.get(key))),
+      );
     }
   }
 }
@@ -1428,13 +1456,42 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     onSprintfCall = null,
   } = handlers;
 
-  function toBinding(taint) {
-    if (!taint) return null;
-    return {
-      raw: taint.raw,
-      val: taint.val,
-      line: taint.defLine ?? taint.line,
-    };
+  function toBinding(taints) {
+    if (!taints || taints.length === 0) return null;
+    return mergeCandidateLists([
+      taints.map((taint) => ({
+        raw: taint.raw,
+        val: taint.val,
+        line: taint.defLine ?? taint.line,
+      })),
+    ]);
+  }
+
+  function isTrackedLhs(lhs, scopes, isDeclOrShort, isExplicitDecl) {
+    if (!lhs || lhs.length === 0 || lhs[0].type !== "ident") return false;
+    if (lhs.length > 1 && !isExplicitDecl) return false;
+    const name = lhs[0].val;
+    if (name === "_") return false;
+    if (isDeclOrShort) return true;
+    for (let s = scopes.length - 1; s >= 0; s--) {
+      if (scopes[s].has(name)) return true;
+    }
+    return false;
+  }
+
+  function evalRangeValueBinding(colExpr, scopes) {
+    const colTaints = evalCollectionTaints(colExpr, scopes, imports, exemptions, {
+      treatCatalogSharedClean,
+      allowCollection: true,
+    });
+    const taints =
+      colTaints.length > 0
+        ? colTaints
+        : evalTextTaints(colExpr, scopes, imports, exemptions, {
+            treatCatalogSharedClean,
+            allowCollection: true,
+          });
+    return toBinding(taints);
   }
 
   function processAssignOrDecl(start, end, scopes, isDecl, opts = {}) {
@@ -1454,7 +1511,9 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       if (isDecl && tokens[s]?.type === "ident") {
         const names = splitTopLevel(tokens, s, end, ",");
         for (const n of names) {
-          if (n[0]?.type === "ident") scopes[scopes.length - 1].set(n[0].val, null);
+          if (n[0]?.type === "ident" && n[0].val !== "_") {
+            scopes[scopes.length - 1].set(n[0].val, null);
+          }
         }
       }
       return false;
@@ -1469,46 +1528,50 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     if (isPlusEq) {
       const lhs = lhsParts[0];
       const rhs = rhsParts[0];
-      if (lhs?.length === 1 && lhs[0].type === "ident" && rhs) {
-        const taint = evalTextTaint(rhs, scopes, imports, exemptions, {
+      if (rhs && isTrackedLhs(lhs, scopes, false, false)) {
+        const taints = evalTextTaints(rhs, scopes, imports, exemptions, {
           treatCatalogSharedClean,
           allowCollection: false,
         });
-        if (taint) bindVar(scopes, lhs[0].val, toBinding(taint), false);
+        if (taints.length > 0) {
+          const existing = [];
+          for (let i = scopes.length - 1; i >= 0; i--) {
+            if (scopes[i].has(lhs[0].val)) {
+              if (scopes[i].get(lhs[0].val)) existing.push(scopes[i].get(lhs[0].val));
+              break;
+            }
+          }
+          bindVar(scopes, lhs[0].val, mergeCandidateLists([...existing, toBinding(taints)]), false);
+        }
       }
       return true;
     }
 
     if (rhsParts.length === 1 && rhsParts[0]?.[0]?.val === "range") {
-      const colExpr = rhsParts[0].slice(1);
-      const colTaint = evalCollectionTaint(colExpr, scopes, imports, exemptions, {
-        treatCatalogSharedClean,
-        allowCollection: true,
-      }) ?? evalTextTaint(colExpr, scopes, imports, exemptions, {
-        treatCatalogSharedClean,
-        allowCollection: true,
-      });
-      if (lhsParts.length >= 2 && lhsParts[1]?.length >= 1 && lhsParts[1][0].type === "ident") {
-        bindVar(scopes, lhsParts[1][0].val, toBinding(colTaint), isDecl || isShort);
+      const valTracked = lhsParts.length >= 2 && isTrackedLhs(lhsParts[1], scopes, isDecl || isShort, isDecl);
+      const rangeBinding = valTracked ? evalRangeValueBinding(rhsParts[0].slice(1), scopes) : null;
+      if (valTracked) {
+        bindVar(scopes, lhsParts[1][0].val, rangeBinding, isDecl || isShort);
       }
-      if (lhsParts.length >= 1 && lhsParts[0]?.length >= 1 && lhsParts[0][0].type === "ident") {
+      if (lhsParts.length >= 1 && isTrackedLhs(lhsParts[0], scopes, isDecl || isShort, isDecl)) {
         bindVar(scopes, lhsParts[0][0].val, null, isDecl || isShort);
       }
       return true;
     }
 
-    const rhsTaints = rhsParts.map((rhs) =>
-      evalTextTaint(rhs, scopes, imports, exemptions, {
+    const trackedLhs = lhsParts.map((lhs) => isTrackedLhs(lhs, scopes, isDecl || isShort, isDecl));
+    const rhsBindings = rhsParts.map((rhs, idx) => {
+      if (!trackedLhs[idx]) return null;
+      const taints = evalTextTaints(rhs, scopes, imports, exemptions, {
         treatCatalogSharedClean,
         allowCollection: true,
-      }),
-    );
+      });
+      return toBinding(taints);
+    });
     for (let idx = 0; idx < lhsParts.length; idx++) {
-      const lhs = lhsParts[idx];
-      if (lhs.length >= 1 && lhs[0].type === "ident" && (lhs.length === 1 || isDecl)) {
-        const taint = idx < rhsTaints.length ? rhsTaints[idx] : null;
-        bindVar(scopes, lhs[0].val, toBinding(taint), isDecl || isShort);
-      }
+      if (!trackedLhs[idx]) continue;
+      const binding = idx < rhsBindings.length ? rhsBindings[idx] : null;
+      bindVar(scopes, lhsParts[idx][0].val, binding, isDecl || isShort);
     }
     return true;
   }
@@ -1704,7 +1767,35 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     return trimmed.length === 1 && trimmed[0].type === "ident" && trimmed[0].val === "fallthrough";
   }
 
-  function scanSwitchOrSelectBody(bodyStart, bodyEnd, scopes) {
+  const breakStack = [];
+
+  function splitForHeaderClauses(headerStart, headerEnd) {
+    const clauses = [];
+    let curStart = headerStart;
+    let depth = 0;
+    for (let i = headerStart; i < headerEnd; i++) {
+      const tok = tokens[i];
+      if (tok.type === "punct") {
+        if (tok.val === "(" || tok.val === "[" || tok.val === "{") depth++;
+        else if (tok.val === ")" || tok.val === "]" || tok.val === "}") depth--;
+      } else if (tok.type === "semi" && tok.synthetic === false && depth === 0) {
+        clauses.push([curStart, i]);
+        curStart = i + 1;
+      }
+    }
+    clauses.push([curStart, headerEnd]);
+    return clauses;
+  }
+
+  function trimTokenRange(start, end) {
+    let s = start;
+    let e = end;
+    while (s < e && tokens[s].type === "semi") s++;
+    while (e > s && tokens[e - 1].type === "semi") e--;
+    return [s, e];
+  }
+
+  function scanSwitchOrSelectBody(bodyStart, bodyEnd, scopes, labels) {
     const clauses = splitSwitchClauses(bodyStart, bodyEnd);
     if (clauses.length === 0) return;
 
@@ -1712,44 +1803,122 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     const exitSnaps = [];
     let hasDefault = false;
     let fallthroughSnap = null;
+    const switchTarget = { kind: "switch", labels, scopeDepth: scopes.length, breaks: [] };
+    breakStack.push(switchTarget);
 
-    for (const [cStart, cEnd] of clauses) {
-      if (tokens[cStart].val === "default") hasDefault = true;
-      restoreScopes(scopes, preSnap);
-      if (fallthroughSnap) {
-        mergeScopes(scopes, [preSnap, fallthroughSnap]);
-      }
+    try {
+      for (const [cStart, cEnd] of clauses) {
+        if (tokens[cStart].val === "default") hasDefault = true;
+        restoreScopes(scopes, preSnap);
+        if (fallthroughSnap) {
+          mergeScopes(scopes, [preSnap, fallthroughSnap]);
+        }
 
-      const colon = findTopLevel(tokens, cStart, cEnd, (tok) => isPunct(tok, ":"));
-      scopes.push(new Map());
-      if (colon !== -1) {
-        if (tokens[cStart].val === "case" && cStart + 1 < colon) {
-          if (!processAssignOrDecl(cStart + 1, colon, scopes, false)) {
-            scanExpr(cStart + 1, colon, scopes);
+        const colon = findTopLevel(tokens, cStart, cEnd, (tok) => isPunct(tok, ":"));
+        scopes.push(new Map());
+        if (colon !== -1) {
+          if (tokens[cStart].val === "case" && cStart + 1 < colon) {
+            if (!processAssignOrDecl(cStart + 1, colon, scopes, false)) {
+              scanExpr(cStart + 1, colon, scopes);
+            }
+          }
+          if (colon + 1 < cEnd) {
+            scanBlock(colon + 1, cEnd, scopes);
           }
         }
-        if (colon + 1 < cEnd) {
-          scanBlock(colon + 1, cEnd, scopes);
+        scopes.pop();
+
+        const clauseSnap = snapshotScopes(scopes);
+        if (colon !== -1 && clauseEndsWithFallthrough(colon + 1, cEnd)) {
+          fallthroughSnap = clauseSnap;
+        } else {
+          fallthroughSnap = null;
+          exitSnaps.push(clauseSnap);
         }
       }
-      scopes.pop();
-
-      const clauseSnap = snapshotScopes(scopes);
-      if (colon !== -1 && clauseEndsWithFallthrough(colon + 1, cEnd)) {
-        fallthroughSnap = clauseSnap;
-      } else {
-        fallthroughSnap = null;
-        exitSnaps.push(clauseSnap);
-      }
+    } finally {
+      breakStack.pop();
     }
 
     if (fallthroughSnap) exitSnaps.push(fallthroughSnap);
     if (!hasDefault) exitSnaps.push(preSnap);
+    if (switchTarget.breaks.length > 0) exitSnaps.push(...switchTarget.breaks);
     mergeScopes(scopes, exitSnaps);
   }
 
+  function scanForLoop(headerStart, headerEnd, bodyStart, bodyEnd, scopes, labels) {
+    scopes.push(new Map());
+    const clauses = splitForHeaderClauses(headerStart, headerEnd);
+    const loopTarget = { kind: "for", labels, scopeDepth: scopes.length, breaks: [] };
+    let preLoopSnap = null;
+    let postRange = null;
+
+    if (clauses.length === 3) {
+      const [initS, initE] = trimTokenRange(clauses[0][0], clauses[0][1]);
+      const [condS, condE] = trimTokenRange(clauses[1][0], clauses[1][1]);
+      const [postS, postE] = trimTokenRange(clauses[2][0], clauses[2][1]);
+      if (initS < initE && !processAssignOrDecl(initS, initE, scopes, false)) {
+        scanExpr(initS, initE, scopes);
+      }
+      if (condS < condE) {
+        scanExpr(condS, condE, scopes);
+      }
+      preLoopSnap = snapshotScopes(scopes);
+      if (postS < postE) postRange = [postS, postE];
+    } else {
+      const [hs, he] = trimTokenRange(headerStart, headerEnd);
+      const eqIdx =
+        hs < he
+          ? findTopLevel(tokens, hs, he, (tok) => isPunct(tok, ":=") || isPunct(tok, "="))
+          : -1;
+      const isRangeAssign =
+        eqIdx !== -1 && tokens[eqIdx + 1]?.type === "ident" && tokens[eqIdx + 1]?.val === "range";
+
+      if (isRangeAssign) {
+        const isShort = tokens[eqIdx].val === ":=";
+        const lhsParts = splitTopLevel(tokens, hs, eqIdx, ",");
+        const colStart = eqIdx + 2;
+        scanExpr(colStart, he, scopes);
+        const valTracked = lhsParts.length >= 2 && isTrackedLhs(lhsParts[1], scopes, isShort, false);
+        const colExpr = trimSemis(tokens.slice(colStart, he));
+        const rangeBinding = valTracked ? evalRangeValueBinding(colExpr, scopes) : null;
+        preLoopSnap = snapshotScopes(scopes);
+        if (valTracked) {
+          bindVar(scopes, lhsParts[1][0].val, rangeBinding, isShort);
+        }
+        if (lhsParts.length >= 1 && isTrackedLhs(lhsParts[0], scopes, isShort, false)) {
+          bindVar(scopes, lhsParts[0][0].val, null, isShort);
+        }
+      } else {
+        if (hs < he) scanExpr(hs, he, scopes);
+        preLoopSnap = snapshotScopes(scopes);
+      }
+    }
+
+    breakStack.push(loopTarget);
+    try {
+      scopes.push(new Map());
+      scanBlock(bodyStart, bodyEnd, scopes);
+      scopes.pop();
+      if (postRange) {
+        const [postS, postE] = postRange;
+        if (!processAssignOrDecl(postS, postE, scopes, false)) {
+          scanExpr(postS, postE, scopes);
+        }
+      }
+    } finally {
+      breakStack.pop();
+    }
+
+    const bodyExitSnap = snapshotScopes(scopes);
+    mergeScopes(scopes, [preLoopSnap, bodyExitSnap, ...loopTarget.breaks]);
+    scopes.pop();
+  }
+
   function processStatement(start, end, scopes) {
+    const labels = [];
     while (start + 1 < end && tokens[start]?.type === "ident" && isPunct(tokens[start + 1], ":")) {
+      labels.push(tokens[start].val);
       start += 2;
     }
     if (start >= end) return;
@@ -1778,15 +1947,29 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
         const close = matchBalancedOrEnd(tokens, fnInfo.braceIdx);
         const fnScope = new Map();
         extractFuncParams(tokens, start + 1, fnInfo.braceIdx, fnScope);
-        scopes.push(fnScope);
-        scanBlock(fnInfo.braceIdx + 1, close, scopes);
-        scopes.pop();
+        const fnScopes = [...scopes.map((scope) => new Map(scope)), fnScope];
+        scanBlock(fnInfo.braceIdx + 1, close, fnScopes);
       }
       return;
     }
 
     if (first.val === "const" || first.val === "var") {
       processAssignOrDecl(start, end, scopes, true);
+      return;
+    }
+
+    if (first.val === "break") {
+      const label = start + 1 < end && tokens[start + 1]?.type === "ident" ? tokens[start + 1].val : null;
+      let target = null;
+      for (let b = breakStack.length - 1; b >= 0; b--) {
+        if (!label || breakStack[b].labels.includes(label)) {
+          target = breakStack[b];
+          break;
+        }
+      }
+      if (target) {
+        target.breaks.push(snapshotScopes(scopes.slice(0, target.scopeDepth)));
+      }
       return;
     }
 
@@ -1799,40 +1982,39 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       const isIf = first.val === "if";
       const braceIdx = findControlBodyBrace(tokens, start, end, isIf);
       if (braceIdx !== -1) {
+        const close = matchBalancedOrEnd(tokens, braceIdx);
+        if (first.val === "for") {
+          scanForLoop(start + 1, braceIdx, braceIdx + 1, close, scopes, labels);
+          return;
+        }
         scopes.push(new Map());
         for (const [hs, he] of splitStatements(tokens, start + 1, braceIdx)) {
           if (!processAssignOrDecl(hs, he, scopes, false)) {
             scanExpr(hs, he, scopes);
           }
         }
-        const close = matchBalancedOrEnd(tokens, braceIdx);
         if (first.val === "switch" || first.val === "select") {
-          scanSwitchOrSelectBody(braceIdx + 1, close, scopes);
+          scanSwitchOrSelectBody(braceIdx + 1, close, scopes, labels);
         } else {
           const preSnap = snapshotScopes(scopes);
           scopes.push(new Map());
           scanBlock(braceIdx + 1, close, scopes);
           scopes.pop();
-          if (isIf) {
-            const thenSnap = snapshotScopes(scopes);
-            let elseSnap = preSnap;
-            if (close + 1 < end && tokens[close + 1].val === "else") {
-              restoreScopes(scopes, preSnap);
-              if (isPunct(tokens[close + 2], "{")) {
-                const elseClose = matchBalancedOrEnd(tokens, close + 2);
-                scopes.push(new Map());
-                scanBlock(close + 3, elseClose, scopes);
-                scopes.pop();
-              } else {
-                processStatement(close + 2, end, scopes);
-              }
-              elseSnap = snapshotScopes(scopes);
+          const thenSnap = snapshotScopes(scopes);
+          let elseSnap = preSnap;
+          if (close + 1 < end && tokens[close + 1].val === "else") {
+            restoreScopes(scopes, preSnap);
+            if (isPunct(tokens[close + 2], "{")) {
+              const elseClose = matchBalancedOrEnd(tokens, close + 2);
+              scopes.push(new Map());
+              scanBlock(close + 3, elseClose, scopes);
+              scopes.pop();
+            } else {
+              processStatement(close + 2, end, scopes);
             }
-            mergeScopes(scopes, [thenSnap, elseSnap]);
-          } else {
-            const bodySnap = snapshotScopes(scopes);
-            mergeScopes(scopes, [bodySnap, preSnap]);
+            elseSnap = snapshotScopes(scopes);
           }
+          mergeScopes(scopes, [thenSnap, elseSnap]);
         }
         scopes.pop();
         return;
