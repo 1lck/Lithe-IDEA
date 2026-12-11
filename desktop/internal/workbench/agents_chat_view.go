@@ -39,10 +39,8 @@ const (
 	// agentPillHeight is the height of the bar's switcher, the prompt card's settings pills and
 	// its + button.
 	agentPillHeight = 26
-	// agentNavWidth is the width of the prompt navigator, and agentNavLeft how far the
-	// navigator floating over a centered transcript stands in from its left edge.
+	// agentNavWidth is the width of the navigator in a narrow recorded session.
 	agentNavWidth = 14
-	agentNavLeft  = 10
 	// agentNavDots bounds the navigator's dots; more prompts share them.
 	agentNavDots = 40
 	// agentSendSize is the size of the round Send and Stop buttons.
@@ -478,7 +476,7 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 		}
 		// Where this paint puts the list, not where the last one left it: a list on its way to
 		// the end shows no button.
-		if !area.ScrollState().Pinned() {
+		if scroll := area.ScrollState(); scroll.Max() > 0 && !scroll.Pinned() {
 			a.agentScrollDown(c.Part("down"), conversation)
 		}
 	})
@@ -516,13 +514,14 @@ func agentStreamSpacing(layout agentLayout) (top, right, bottom, left, turnGap f
 func (a *App) agentScrollDown(c ui.C, conversation *agentConversation) {
 	label := i18n.Shared(a.language(), "desktop.agents.scrollToEnd")
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	tones := a.agentTones()
-	button := ui.ButtonBase(c, label).Absolute().Right(18).Bottom(18).Size(agentSendSize, agentSendSize).Radius(agentSendSize/2).
-		Background(a.colors.Editor).Border(1, tones.lineStrong).Shadow(gfx.ShadowSM).Items(ui.Center).Justify(ui.Center).
-		Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active)).
+	tokens := a.agentTokens()
+	button := ui.ButtonBase(c, label).Absolute().Right(16).Bottom(12).Size(28, 28).Radius(14).
+		Background(tokens.popover).Border(1, tokens.borderStrong).Items(ui.Center).Justify(ui.Center).
+		Hover(ui.Look{}.Border(tokens.accent)).Draw(agentStreamShadow(tokens.shadowFloat, 14)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(label)
 	button.Children(func() {
-		ui.Icon(c, icons.ArrowDown).Size(14, 14).Color(a.colors.Text)
+		ui.Icon(c, icons.AgentArrowDown).Size(14, 14).Color(tokens.textSecondary).
+			StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
 	if button.Clicked() {
 		c.After(func() { conversation.list.ScrollToEnd() })
@@ -1304,17 +1303,17 @@ func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversati
 	turnEntries := t.Entries[row.from : row.from+row.count]
 	files := t.Files.Spans[t.Entries[row.from].Serial]
 	reply := t.Entries[row.entry].Text
-	tones := a.agentTones()
+	tokens := a.agentTokens()
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		if len(files) > 0 {
-			ui.Column(c.Part("changed")).FillWidth().Radius(agentChangedRadius).Border(1, tones.line).Background(tones.surface1).
-				Pad(1).Clip().Children(func() {
-				ui.Row(c).FillWidth().Height(29).PadX(10).Gap(6).Items(ui.Center).Children(func() {
-					ui.Icon(c, icons.Pencil).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
+			ui.Column(c.Part("changed")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).
+				Clip().Children(func() {
+				ui.Row(c).FillWidth().Height(35).PadSides(6, 10, 6, 10).Items(ui.Center).Background(tokens.surface).DrawOver(func(dc *ui.DrawContext) {
+					dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y + dc.Rect.Height - 1, Width: dc.Rect.Width, Height: 1}, tokens.borderSubtle)
+				}).Children(func() {
 					ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.changedFiles", map[string]string{"count": strconv.Itoa(len(files))})).
-						FontSize(agentPlanFontSize).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+						FontSize(11.5).Weight(gfx.WeightMedium).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 				})
-				ui.Divider(c).Background(tones.line)
 				for i, path := range files {
 					if i == agentChangedShown {
 						break
@@ -1322,44 +1321,71 @@ func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversati
 					shown := agentShownPath(p, path)
 					added, deleted, counted := a.agentFileDiffStats(p, conversation, turnEntries, path)
 					fc := c.KeyInt(i)
-					ui.Row(fc).FillWidth().Height(29).PadSides(0, 6, 0, 0).Gap(4).Items(ui.Center).Children(func() {
-						file := ui.ButtonBase(fc.Part("diff"), shown).Grow(1).Shrink(1).MinWidth(0).Height(29).PadX(10).Gap(8).
-							Items(ui.Center).Justify(ui.Start).Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-							Tooltip(i18n.Shared(lang, "desktop.agents.diff.open") + " · " + path)
-						file.Children(func() {
-							ui.Icon(fc, icons.FileCode).Size(13, 13).Color(a.colors.Subtle).Shrink(0)
-							ui.Text(fc, shown).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					help := i18n.SharedFormat(lang, "desktop.agents.stream2.openDiffOf", map[string]string{"path": path})
+					file := ui.ButtonBase(fc.Part("diff"), shown).FillWidth().Height(29.25).PadSides(6, 10, 6, 10).
+						Gap(8).Items(ui.Center).Justify(ui.Between).Hover(ui.Look{}.Background(tokens.surfaceHover)).Tooltip(help)
+					file.Children(func() {
+						ui.Row(fc).Gap(6).Items(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+							a.agentFileBadgeBox(fc, path)
+							ui.Text(fc, shown).FontSize(11.5).Weight(gfx.WeightMedium).Mono().Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+						})
+						ui.Row(fc).Gap(4).Items(ui.Center).Shrink(0).Children(func() {
+							label := i18n.Shared(lang, "desktop.agents.diff.openFile")
+							visible := ui.Look{}.Opacity(1)
+							open := ui.ButtonBase(fc.Part("open-file"), label).Size(17, 17).Radius(agentRadiusXS).
+								Items(ui.Center).Justify(ui.Center).Opacity(0).StateFrom(file).Hover(visible).Focused(visible).Tooltip(label)
+							open.Children(func() { ui.Icon(fc, icons.ArrowUpRight).Size(12, 12).Color(tokens.textSecondary) })
+							if open.Clicked() {
+								fc.After(func() { a.openAgentFile(p, path, 0) })
+							}
 							if counted {
 								a.agentDiffCounts(fc, added, deleted)
 							}
 						})
-						if file.Clicked() {
-							fc.After(func() { a.openAgentChangedFileDiff(p, conversation, path, files) })
-						}
-						if a.agentActionButton(fc.Part("open-file"), i18n.Shared(lang, "desktop.agents.diff.openFile"), icons.ArrowUpRight, false, "", false) {
-							fc.After(func() { a.openAgentFile(p, path, 0) })
-						}
 					})
+					if file.Clicked() {
+						fc.After(func() { a.openAgentChangedFileDiff(p, conversation, path, files) })
+					}
 				}
 			})
 		}
-		ui.Row(c).FillWidth().Gap(2).Items(ui.Center).Children(func() {
-			if a.agentActionButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyReply"), icons.Copy, true, "", reply == "") {
-				c.After(func() { a.copyAgentText(reply) })
-			}
-			if prompt := conversation.lastPrompt(); prompt >= 0 && t.Entries[prompt].Turn == row.turn {
-				if a.agentActionButton(c.Part("regenerate"), i18n.Shared(lang, "desktop.agents.regenerate"), icons.RotateCcw, true,
-					i18n.Shared(lang, "desktop.agents.regenerateHelp"), !conversation.canRegenerate(prompt)) {
-					serial := t.Entries[prompt].Serial
-					c.After(func() { a.regenerate(p, conversation, serial) })
+		ui.Row(c).FillWidth().PadSides(2, 0, 0, 0).Gap(8).Items(ui.Center).Children(func() {
+			ui.Row(c).Gap(4).Items(ui.Center).Children(func() {
+				if a.agentFootAction(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyReply"), "", reply == "") {
+					c.After(func() { a.copyAgentText(reply) })
 				}
-			}
+				if prompt := conversation.lastPrompt(); prompt >= 0 && t.Entries[prompt].Turn == row.turn {
+					if a.agentFootAction(c.Part("regenerate"), i18n.Shared(lang, "desktop.agents.stream2.regenerateAction"),
+						i18n.Shared(lang, "desktop.agents.regenerateHelp"), !conversation.canRegenerate(prompt)) {
+						serial := t.Entries[prompt].Serial
+						c.After(func() { a.regenerate(p, conversation, serial) })
+					}
+				}
+			})
 			ui.Spacer(c)
 			if ended := conversation.turnTimes[row.turn].ended; !ended.IsZero() {
-				ui.Text(c, agentClockTime(a.now(), ended)).FontSize(agentMetaFontSize).Color(tones.muted).Shrink(0).PadX(4)
+				ui.Text(c, agentClockTime(a.now(), ended)).FontSize(11).Color(tokens.textMuted).Shrink(0)
 			}
 		})
 	})
+}
+
+// agentFootAction draws a text-only turn action (prototype CSS 1063–1069).
+func (a *App) agentFootAction(c ui.C, label, help string, disabled bool) bool {
+	tokens := a.agentTokens()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	button := ui.ButtonBase(c, label).Height(22).PadX(6).Radius(agentRadiusXS).Items(ui.Center).Shrink(0).
+		Hover(ui.Look{}.Background(tokens.surfaceHover)).Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Disabled(disabled)
+	if help != "" {
+		button.Tooltip(help)
+	}
+	if disabled {
+		button.Opacity(0.5)
+	}
+	button.Children(func() {
+		ui.Text(c, label).FontSize(11).Color(tokens.textMuted).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
+	})
+	return !disabled && button.Clicked()
 }
 
 // agentClockTime writes when something happened: the time of day on the day of now, else the
@@ -2256,30 +2282,42 @@ func agentHostLabel(lang i18n.Language) string {
 	return i18n.Shared(lang, "desktop.agents.history.hostLinux")
 }
 
-// agentPromptNavigator declares the column of dots beside the transcript, one for each prompt
-// the user sent (prompts share them past agentNavDots). The dot of the prompt at the top of the
-// transcript is dark; hovering a dot shows its prompt, and a click scrolls to it. floating puts
-// the column over the left edge of a centered transcript, with smaller, spaced dots, the
-// current one in the accent color.
+// Prototype CSS 675 and 1574 set the inset of the floating prompt navigator.
+const (
+	agentPromptNavLeft    = 5
+	agentPromptNavLeftTab = 12
+)
+
+// agentPromptNavigator centers the prompt dots beside the transcript.
 func (a *App) agentPromptNavigator(c ui.C, conversation *agentConversation, floating bool) {
 	n := len(conversation.prompts)
 	if n < 2 {
 		return
 	}
 	dots := min(n, agentNavDots)
-	column := ui.Column(c).Width(agentNavWidth).FillHeight().Shrink(0)
+	column := ui.Column(c).Width(agentNavWidth).Shrink(0).Self(ui.Center)
 	if floating {
-		column = ui.Column(c).Absolute().Left(agentNavLeft).Top(0).Bottom(0).Width(agentNavWidth).Gap(7)
+		left := float32(agentPromptNavLeft)
+		if conversation.tab != 0 {
+			left = agentPromptNavLeftTab
+		}
+		column = column.Absolute().Left(left).Self(ui.Center)
 	}
-	// Which row is at the top is known once the transcript has been laid out: the column finds
-	// it as it paints, before the dots paint themselves.
-	column.Justify(ui.Center).Items(ui.Center).
-		Draw(func(*ui.DrawContext) { conversation.readRow = conversation.transcriptRead() }).
-		Children(func() {
-			for d := range dots {
-				a.agentNavDot(c.KeyInt(d), conversation, agentDotPrompt(d, dots, n), agentDotPrompt(d+1, dots, n), floating)
+	current := conversation.currentPrompt()
+	column.Gap(8).PadSides(6, 3, 6, 3).Items(ui.Center).Justify(ui.Center).
+		Draw(func(dc *ui.DrawContext) {
+			// The list has now been laid out. When the current prompt changes,
+			// lay out the rail again to give the active dot its taller box.
+			conversation.readRow = conversation.transcriptRead()
+			if current != conversation.currentPrompt() {
+				dc.Canvas.RequestFrame()
 			}
-		})
+		}).Children(func() {
+		for d := range dots {
+			i, next := agentDotPrompt(d, dots, n), agentDotPrompt(d+1, dots, n)
+			a.agentNavDot(c.KeyInt(d), conversation, i, current >= i && current < next)
+		}
+	})
 }
 
 // agentDotPrompt is the first of the n prompts that dot d of the navigator's dots stands for,
@@ -2329,93 +2367,55 @@ func (conversation *agentConversation) currentPrompt() int {
 	return current
 }
 
-// agentNavDot declares the navigator's dot of prompts [i, next) and the card of prompt i. The
-// dot is marked while one of them is the current prompt, which is known as it paints: dark
-// beside the transcript, in the accent color floating over it.
-func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i, next int, floating bool) {
-	lang := a.language()
+// agentNavDot declares the shared prompt dot and its pointer preview.
+func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i int, current bool) {
 	row := conversation.prompts[i]
 	entry := conversation.transcript.Entries[conversation.rows[row].entry]
-	title := agentFirstLine(entry.Text)
-	current := func() bool {
-		at := conversation.currentPrompt()
-		return at >= i && at < next
+	tokens := a.agentTokens()
+	height, color := float32(6), tokens.borderStrong
+	if current {
+		height, color = 14, tokens.accent
 	}
-	var dot ui.Box
-	if floating {
-		muted := a.agentTones().muted
-		// The dot grows and darkens under the pointer; the current one is larger, in the
-		// accent color.
-		dot = ui.ButtonBase(c, title).Size(agentNavWidth, agentNavWidth).Draw(func(dc *ui.DrawContext) {
-			side, color := float32(4), muted
-			color.Alpha *= 0.45
-			switch {
-			case current():
-				side, color = 5, a.colors.Accent
-			case dc.State.Hovered:
-				side = 5.4
-				color.Alpha = muted.Alpha * 0.9
-			}
-			r := dc.Rect
-			mark := gfx.Rect{X: r.X + (r.Width-side)/2, Y: r.Y + (r.Height-side)/2, Width: side, Height: side}
-			dc.Canvas.Rounded(mark, side/2, dc.Fade(color))
-		})
-	} else {
-		dot = ui.ButtonBase(c, title).Size(agentNavWidth, 10).Items(ui.Center).Justify(ui.Center)
-		dot.Children(func() {
-			ui.Column(c).Size(6, 6).Draw(func(dc *ui.DrawContext) {
-				color := a.colors.Line
-				if current() {
-					color = a.colors.Text
-				}
-				dc.Canvas.Rounded(dc.Rect, 3, dc.Fade(color))
-			})
-		})
-	}
+	// The exact dot bounds anchor the preview. The scaled mark stays centered
+	// over the same hit target and leaves the neighboring dots in place.
+	dot := ui.ButtonBase(c, agentFirstLine(entry.Text)).Size(6, height).Shrink(0).Draw(func(dc *ui.DrawContext) {
+		mark, ink := dc.Rect, color
+		if dc.State.Hovered && !current {
+			const inset = (8.1 - 6) / 2
+			mark = mark.Inset(gfx.All(-inset))
+			ink = tokens.accentText
+		}
+		dc.Canvas.Rounded(mark, mark.Width/2, dc.Fade(ink))
+	})
 	if dot.Clicked() {
 		c.After(func() { conversation.list.ScrollTo(row, ui.ListStart) })
 	}
-	open := conversation.navCard == i+1
-	card := c.Part("card")
-	hovercard.View(card, title, (&hovercard.Card{
-		Anchor: dot, Open: &open,
-		Body: func() { a.agentPromptPreview(card, lang, conversation, i, entry) },
-	}).Side(hovercard.Right).Align(hovercard.Center).Width(agentNavCardWidth).Delays(150*time.Millisecond, 100*time.Millisecond))
-	if open {
-		conversation.navCard = i + 1
-	} else if conversation.navCard == i+1 {
-		conversation.navCard = 0
+	if dot.State().Hovered || conversation.navCard == i+1 {
+		a.agentPromptPreview(c.Part("card"), a.language(), conversation, i, entry, dot)
 	}
 }
 
-// agentPromptPreview declares the card of prompt i: its first line, the start of the rest,
-// which prompt it is and when it was sent.
-func (a *App) agentPromptPreview(c ui.C, lang i18n.Language, conversation *agentConversation, i int, entry agents.Entry) {
-	small := a.theme.Metrics.FontSizeS
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Paragraph(c, agentFirstLine(entry.Text), 2).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold).Color(a.colors.Text).FillWidth()
-		if rest := agentPromptRest(entry.Text); rest != "" {
-			ui.Paragraph(c, rest, 3).FontSize(small).Color(a.colors.Subtle).FillWidth()
-		}
-		ui.Row(c).FillWidth().Gap(6).Children(func() {
-			ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.prompts.position", map[string]string{
+// agentPromptPreviewWidth is the outer width of .prompt-dot-preview (prototype CSS 692).
+const agentPromptPreviewWidth = 240
+
+// agentPromptPreview opens a pointer-transparent card next to the dot.
+func (a *App) agentPromptPreview(c ui.C, lang i18n.Language, conversation *agentConversation, i int, entry agents.Entry, dot ui.Box) {
+	tokens := a.agentTokens()
+	c.GetF().Popup().BesideBox(dot, 10, ui.Center).Width(agentPromptPreviewWidth).
+		PadSides(8, 10, 8, 10).Radius(agentRadiusMD).Border(1, tokens.borderStrong).Background(tokens.popover).
+		Draw(agentStreamShadow(tokens.shadowPopover, agentRadiusMD)).Children(func() {
+		ui.Paragraph(c, strings.Join(strings.Fields(entry.Text), " "), 3).FontSize(11.5).LineHeight(11.5 * 1.45).Color(tokens.textPrimary).FillWidth()
+		ui.Row(c).FillWidth().MarginSides(5, 0, 0, 0).Justify(ui.Between).Children(func() {
+			ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.stream2.promptPosition", map[string]string{
 				"number": strconv.Itoa(i + 1), "total": strconv.Itoa(len(conversation.prompts)),
-			})).FontSize(small).Color(a.colors.Subtle)
-			ui.Spacer(c)
+			})).FontSize(10).Mono().Color(tokens.textMuted)
 			sent := conversation.sentAt
 			if entry.Turn != 0 {
 				sent = conversation.turnTimes[entry.Turn].started
 			}
 			if !sent.IsZero() {
-				ui.Text(c, sent.Local().Format("01-02 15:04")).FontSize(small).Color(a.colors.Subtle)
+				ui.Text(c, agentClockTime(a.now(), sent)).FontSize(10).Mono().Color(tokens.textMuted)
 			}
 		})
 	})
-}
-
-// agentPromptRest is a prompt after its first line with text, its spaces collapsed.
-func agentPromptRest(text string) string {
-	text = strings.TrimLeft(text, " \t\r\n")
-	_, rest, _ := strings.Cut(text, "\n")
-	return strings.Join(strings.Fields(rest), " ")
 }

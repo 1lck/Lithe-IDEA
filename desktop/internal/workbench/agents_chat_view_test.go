@@ -530,7 +530,7 @@ func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	}
 	h.shownText("Changed files (1)")
 
-	h.clickNamed("Regenerate")
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.stream2.regenerateAction"))
 	h.settleUntil("the prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
 	var prompt struct {
 		Text string `json:"text"`
@@ -580,7 +580,7 @@ func TestAgentRegenerateUsesOpeningPromptAfterSupplement(t *testing.T) {
 		t.Fatal("regenerate chose the supplement instead of the opening prompt")
 	}
 	h, kernel := showAgentConversationWith(t, conversation)
-	h.clickNamed("Regenerate")
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.stream2.regenerateAction"))
 	h.settleUntil("the opening prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
 	var prompt struct {
 		Text        string                   `json:"text"`
