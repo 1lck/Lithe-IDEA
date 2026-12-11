@@ -514,7 +514,7 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 					ui.Text(row.C, agentCount(lang, agentCountMessages, session.MessageCount)).
 						FontSize(11).Color(tokens.textMuted).Shrink(0)
 					if session.SubagentCount > 0 {
-						ui.Row(row.C.Key("subagents")).Height(18).PadX(5).Gap(3).Radius(agentRadiusXS).Background(tokens.surface2).Items(ui.Center).Children(func() {
+						ui.Row(row.C.Key("subagents")).Shrink(0).Height(18).PadX(5).Gap(3).Radius(agentRadiusXS).Background(tokens.surface2).Items(ui.Center).Children(func() {
 							ui.Text(row.C, agentCount(lang, agentCountSubagents, session.SubagentCount)).
 								FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.accentText)
 						})
