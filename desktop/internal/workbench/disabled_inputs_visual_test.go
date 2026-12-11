@@ -571,3 +571,89 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 		})
 	}
 }
+
+// TestVisualGitHubCreatePullRequestTitleDisabled captures paired idle (focused), busy
+// (submitting PR), and generating (AI drafting) frames for the Create Pull Request title input
+// (#2911) across dark/zh-Hans and light/en at 1280x900.
+func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
+		t.Run(look.theme, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			var session *headless.Session
+			state := newCreatePRDisabledHarnessWithDriver(t, prefs, []string{look.language}, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 1280, 900
+				s, err := headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				session = s
+				return s.Driver(), s.Close, nil
+			})
+			h := state.h
+			p := h.app.project
+			cr := &h.app.prCreate
+			cr.body.SetText("Summary of changes")
+			h.app.invalidator.Invalidate()
+			h.settle()
+
+			lang := h.app.language()
+			titleLabel := i18n.Shared(lang, "desktop.github.prTitle")
+			h.sendClick(center(h.pageHit(titleLabel).Bounds))
+			if err := h.driver.Type("Fix disabled PR title input"); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			if got := h.driver.Snapshot().Focused; got != h.pageHit(titleLabel).ID {
+				t.Fatalf("create PR title idle focused ID = %v, want %v", got, h.pageHit(titleLabel).ID)
+			}
+			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-idle-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			busyGate := newBlockingGate(t)
+			state.submitGate.Store(busyGate)
+			h.app.submitCreatePullRequest(p)
+			busyGate.AwaitStarted(t, "createPullRequest")
+			pumpBusyFrame(t, h)
+			if !cr.busy || !h.pageHit(titleLabel).Disabled {
+				t.Fatalf("create PR busy state = (busy:%v titleDisabled:%v), want both true", cr.busy, h.pageHit(titleLabel).Disabled)
+			}
+			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-busy-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+			state.submitGate.Store(nil)
+			busyGate.Release()
+			h.settle()
+
+			h.sendClick(center(h.pageHit(titleLabel).Bounds))
+			h.settle()
+			if got := h.driver.Snapshot().Focused; got != h.pageHit(titleLabel).ID {
+				t.Fatalf("create PR title pre-generating focused ID = %v, want %v", got, h.pageHit(titleLabel).ID)
+			}
+			genGate := newBlockingGate(t)
+			state.aiKernel.gate.Store(genGate)
+			h.app.generatePullRequestDescription(p)
+			genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
+			pumpBusyFrame(t, h)
+			if !cr.generating || !h.pageHit(titleLabel).Disabled {
+				t.Fatalf("create PR generating state = (generating:%v titleDisabled:%v), want both true", cr.generating, h.pageHit(titleLabel).Disabled)
+			}
+			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-generating-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+			state.aiKernel.gate.Store(nil)
+			genGate.Release()
+			h.settle()
+		})
+	}
+}

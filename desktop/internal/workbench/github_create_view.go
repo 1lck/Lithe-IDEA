@@ -47,7 +47,7 @@ func (a *App) drawCreatePullRequestForm(c ui.C, p *project) {
 						c.After(func() { cr.base = base })
 					}
 				})
-				ui.TextField(c, &cr.title, i18n.Shared(lang, "desktop.github.prTitle"), i18n.Shared(lang, "desktop.github.prTitle")).FillWidth()
+				ui.TextField(c, &cr.title, i18n.Shared(lang, "desktop.github.prTitle"), i18n.Shared(lang, "desktop.github.prTitle")).FillWidth().Disabled(cr.busy || cr.generating)
 				ui.Column(c).FillWidth().Gap(4).Children(func() {
 					ui.Row(c).FillWidth().Items(ui.Center).Gap(4).Children(func() {
 						ui.Text(c, i18n.Shared(lang, "desktop.github.prBody")).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
