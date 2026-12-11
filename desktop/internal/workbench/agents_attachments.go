@@ -380,8 +380,9 @@ func (a *App) agentImageAttachment(c ui.C, p *project, lang i18n.Language, home,
 	const tileInset = 3
 	const captionHeight = 12.8
 	tokens := a.agentTokens()
-	ui.Column(c).Size(tileSize, tileSize).Radius(agentRadiusSM).Border(1, tokens.borderStrong).Clip().Children(func() {
-		ui.Column(c).Size(tileSize-2, tileSize-2).Radius(agentRadiusXS).Pad(tileInset).Clip().DrawOver(func(dc *ui.DrawContext) {
+	ui.Column(c).Size(tileSize, tileSize).Radius(agentRadiusSM).Border(1, tokens.borderStrong).
+		Background(tokens.borderStrong).Clip().Children(func() {
+		ui.Column(c).Size(tileSize-2, tileSize-2).Radius(agentRadiusXS).Pad(tileInset).Clip().Draw(func(dc *ui.DrawContext) {
 			bounds := dc.Rect
 			dc.Canvas.FillGradient(bounds, 6, 135, []gfx.GradientStop{
 				gfx.Stop(0, gfx.RGB24(0x3574F0)), gfx.Stop(0.55, gfx.RGB24(0x8A5CF6)), gfx.Stop(1, gfx.RGB24(0xEC6D8A)),
@@ -393,9 +394,9 @@ func (a *App) agentImageAttachment(c ui.C, p *project, lang i18n.Language, home,
 				} else {
 					ui.Icon(c, icons.Image).Size(24, 24).Color(tokens.textMuted)
 				}
-				ui.Row(c.Part("caption")).Absolute().Left(0).Right(0).Bottom(-3.75).Height(captionHeight).
+				ui.Row(c.Part("caption")).Absolute().Left(0).Right(0).Bottom(0).Height(captionHeight).
 					Background(gfx.RGBA(0, 0, 0, 0.45)).Items(ui.Center).Children(func() {
-					ui.Text(c, filepath.Base(path)).FontSize(8.5).Mono().Color(gfx.RGB(255, 255, 255)).Ellipsis()
+					ui.Text(c, filepath.Base(path)).FontSize(8.5).LineHeight(captionHeight).Mono().Color(gfx.RGB(255, 255, 255)).Ellipsis()
 				})
 			})
 			if open.Clicked() {

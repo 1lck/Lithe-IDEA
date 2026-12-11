@@ -1331,7 +1331,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				ui.Divider(c).Background(tones.line)
 			}
 			if a.agentHasImages(conversation.attachments) {
-				ui.Column(c).FillWidth().PadSides(2.3, 10, 0, 10).Children(func() {
+				ui.Column(c).FillWidth().PadSides(8, 10, 2, 10).Children(func() {
 					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, conversation.detach)
 				})
 			}
@@ -1339,7 +1339,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				i18n.SharedFormat(lang, "desktop.agents.dock.promptPlaceholder", map[string]string{
 					"agent": conversation.agent.DisplayName, "send": shortcuts.Keycaps(agentSendChord),
 				})).
-				FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
+				FillWidth().AutoGrow(7).Height(59.9).MinHeight(59.9).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
 				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
 				OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
 			// During a turn the prompt joins the queue, where its row can still send it into the
@@ -1410,7 +1410,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 				ui.Divider(c).Background(tones.line)
 			}
 			if a.agentHasImages(conversation.attachments) {
-				ui.Column(c).FillWidth().PadSides(2.3, 10, 0, 10).Children(func() {
+				ui.Column(c).FillWidth().PadSides(8, 10, 2, 10).Children(func() {
 					var remove func(string)
 					if !resuming {
 						remove = conversation.detach

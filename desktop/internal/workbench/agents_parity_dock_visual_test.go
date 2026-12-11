@@ -282,23 +282,32 @@ func assertDockPlanParity(t *testing.T, dump protoDump, tokens agentTokens, scen
 		return
 	}
 	var tile protoRect
+	var openHit protoHit
 	var caption protoText
 	var removeButton protoHit
-	for _, text := range dump.Texts {
-		if text.Rect.Y > 730 && text.Rect.Y < 755 && text.Mono {
-			caption = text
-			caption.Text = "paste-1.png"
-		}
-	}
 	for _, hit := range dump.Hits {
-		if hit.Role == "button" && (hit.Label == "@paste-1.png") {
-			tile = protoRect{X: hit.Rect.X - 4, Y: hit.Rect.Y - 1.7, Width: 52, Height: 52}
+		if hit.Role == "button" && hit.Label == "@paste-1.png" {
+			openHit = hit
 		}
 		if hit.Role == "button" && (hit.Label == "移除 @paste-1.png" || hit.Label == "Remove @paste-1.png") {
 			removeButton = hit
 		}
 	}
-	if math.Abs(float64(tile.X-23)) > 1 || math.Abs(float64(tile.Y-707.3)) > 1 || math.Abs(float64(tile.Width-52)) > 1 || math.Abs(float64(tile.Height-52)) > 1 || caption.Text != "paste-1.png" || math.Abs(float64(caption.Rect.X-(tile.X+4))) > 1 || math.Abs(float64(caption.Rect.Y-(tile.Y+35.3))) > 1 || math.Abs(float64(caption.Rect.Width-44)) > 1 || math.Abs(float64(caption.Size-8.5)) > .1 || !caption.Mono || caption.Color != "rgb(255, 255, 255)" || math.Abs(float64(removeButton.Rect.X-(tile.X+34))) > 1 || math.Abs(float64(removeButton.Rect.Y-(tile.Y+0.7))) > 1 || math.Abs(float64(removeButton.Rect.Width-15)) > 1 || math.Abs(float64(removeButton.Rect.Height-15)) > 1 {
+	for _, shape := range dump.Shapes {
+		if shape.Color == protoColor(tokens.borderStrong) && rectContains(shape.Rect, openHit.Rect) &&
+			math.Abs(float64(shape.Rect.Width-52)) <= 1 && math.Abs(float64(shape.Rect.Height-52)) <= 1 {
+			tile = shape.Rect
+			break
+		}
+	}
+	for _, text := range dump.Texts {
+		if text.Mono && text.Rect.X >= tile.X && text.Rect.Y >= tile.Y &&
+			text.Rect.X+text.Rect.Width <= tile.X+tile.Width && text.Rect.Y+text.Rect.Height <= tile.Y+tile.Height &&
+			text.Text != "×" {
+			caption = text
+		}
+	}
+	if math.Abs(float64(tile.X-23)) > 1 || math.Abs(float64(tile.Y-707.3)) > 1 || math.Abs(float64(tile.Width-52)) > 1 || math.Abs(float64(tile.Height-52)) > 1 || caption.Text == "" || caption.Cut || math.Abs(float64(caption.Rect.X-tile.X-4)) > 1 || math.Abs(float64(caption.Rect.Y-tile.Y-35.3)) > 1 || math.Abs(float64(caption.Rect.Width-44)) > 1 || math.Abs(float64(caption.Size-8.5)) > .1 || !caption.Mono || caption.Color != "rgb(255, 255, 255)" || math.Abs(float64(removeButton.Rect.X-tile.X-34)) > 1 || math.Abs(float64(removeButton.Rect.Y-tile.Y-3)) > 1 || math.Abs(float64(removeButton.Rect.Width-15)) > 1 || math.Abs(float64(removeButton.Rect.Height-15)) > 1 {
 		t.Errorf("image attachment from 24-attachment-dark-dock.json .img-attach-tile/.img-attach-cap/.img-attach-rm: tile=%+v caption=%+v button=%+v", tile, caption, removeButton)
 	}
 }
