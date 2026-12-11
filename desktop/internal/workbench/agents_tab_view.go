@@ -159,7 +159,7 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			if v.tab == agentsTabHistory {
 				ui.Column(c.Part("history-view")).Fill().Children(func() {
-					a.agentsHistoryPanel(c, p, false)
+					a.agentsHistoryPanel(c, p)
 				})
 				return
 			}

@@ -255,7 +255,7 @@ func (a *App) agentsPanel(c ui.C, p *project) {
 		a.agentsEmpty(c)
 	case v.tab == agentsTabHistory:
 		ui.Column(c).Fill().Children(func() {
-			a.agentsHistoryPanel(c, p, false)
+			a.agentsHistoryPanel(c, p)
 		})
 	default:
 		a.agentsChat(c, p)
