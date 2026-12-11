@@ -29,7 +29,9 @@
 - Scene 22 stream width asserted from the dormant record probe. Scene 03 probe confirms 840 px.
 - [ ] Probe correction: scenes 18 and 19 use the corrected sidebar probes. The prototype reserves a 7 px scrollbar gutter only in the overflowing scene 18.
 - [x] P2 User turn — 1259230ce, 17f60a7e7, 4ada53cd7
-- [x] P3 Assistant turn, worked row and thought — fbb6362c0
+- [x] P3 Assistant turn, worked row and thought — fbb6362c0, 115972178
 - [x] P4 Steps, file pills and command card — aed985bfc
 - [x] P5 Prose and code — pending
 - Re-check scene 18: native must overflow like the prototype and come out w=377. Check this after P5, and give the cause in report-stream.md if it still does not.
+
+- P3 correction validation note: fresh four-look parity rerun exposed 1.06–1.5 pt vertical offsets and the scene 41 body border lookup failure. Exact output is recorded in report-stream.md.
