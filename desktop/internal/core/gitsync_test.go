@@ -342,3 +342,33 @@ func TestGitUpdatePlanMatchesSharedCoreFixture(t *testing.T) {
 		})
 	}
 }
+
+func TestGitPullBranchGuardsCheckedOutBranchAndFreezesUpstream(t *testing.T) {
+	_, mine, other := remoteWithClones(t)
+	client := NewClient()
+	ctx := testContext(t)
+
+	publish(t, other, "first.txt")
+	if err := client.GitFetch(ctx, mine, nil); err != nil {
+		t.Fatalf("GitFetch() error: %v", err)
+	}
+	wantRevision := runGit(t, mine, "rev-parse", "origin/main")
+
+	// Advance origin again without fetching in mine. GitPullBranch must integrate the frozen
+	// fetched commit instead of starting another network pull.
+	publish(t, other, "second.txt")
+
+	if err := client.GitPullBranch(ctx, mine, "main", GitPullFastForward); err != nil {
+		t.Fatalf("GitPullBranch(main) error: %v", err)
+	}
+	if got := runGit(t, mine, "rev-parse", "HEAD"); got != wantRevision {
+		t.Fatalf("HEAD = %q, want frozen upstream commit %q", got, wantRevision)
+	}
+	if _, err := os.Stat(filepath.Join(mine, "second.txt")); !os.IsNotExist(err) {
+		t.Fatalf("second.txt should not have been fetched/merged by GitPullBranch, err=%v", err)
+	}
+
+	runGit(t, mine, "checkout", "-b", "other-branch")
+	requireCode(t, client.GitPullBranch(ctx, mine, "main", GitPullFastForward), CodeInvalidRequest)
+	requireCode(t, client.GitPullBranch(ctx, mine, "", GitPullFastForward), CodeInvalidRequest)
+}

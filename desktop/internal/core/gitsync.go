@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // GitFetchSubmodules is the per-fetch policy for submodules; GitFetchInherit keeps the
@@ -195,6 +196,30 @@ func (c *Client) GitPullPreflight(ctx context.Context, root string) (GitPullPref
 // GitPull starts git and may take long; call it from a background goroutine.
 func (c *Client) GitPull(ctx context.Context, root string, strategy GitPullStrategy) error {
 	return c.gitWrite(ctx, gitWriteRequest{Root: root, Operation: "pull", Mode: string(strategy)})
+}
+
+// GitPullBranch brings branch up to its fetched upstream commit with strategy under Core's
+// writer lease. Core checks HEAD == refs/heads/<branch> and integrates the frozen upstream commit
+// without fetching again, failing with CodeInvalidRequest if HEAD switched away from branch.
+// branch may be short ("main") or a complete local ref ("refs/heads/main").
+//
+// GitPullBranch starts git and may take long; call it from a background goroutine.
+func (c *Client) GitPullBranch(ctx context.Context, root, branch string, strategy GitPullStrategy) error {
+	return c.gitWrite(ctx, gitWriteRequest{
+		Root:           root,
+		Operation:      "pull",
+		Mode:           string(strategy),
+		ExpectedBranch: localBranchRef(branch),
+	})
+}
+
+func localBranchRef(branch string) string {
+	// Keep empty/non-local names non-empty so Core rejects them as invalid_request instead of
+	// falling back to an unguarded pull.
+	if strings.HasPrefix(branch, "refs/") {
+		return branch
+	}
+	return "refs/heads/" + branch
 }
 
 // GitUpdateBranch fast-forwards the local branch, which must not be the current one, from

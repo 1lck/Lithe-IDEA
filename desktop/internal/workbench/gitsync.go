@@ -347,7 +347,7 @@ func executeUpdatePlan(ctx context.Context, kernel Kernel, p *project, root, bra
 	pre core.GitPullPreflight, plan core.GitUpdatePlan, snapshot historySnapshot, confirmed bool) (func(*App), error) {
 	switch plan.Step {
 	case core.GitUpdateStepBlocked:
-		return blockedUpdateNotice(p, branch, operation, plan.Blocker), nil
+		return blockedUpdateNotice(branch, operation, plan.Blocker), nil
 	case core.GitUpdateStepChooseStrategy:
 		return func(a *App) {
 			s := &p.log.sync
@@ -366,7 +366,7 @@ func executeUpdatePlan(ctx context.Context, kernel Kernel, p *project, root, bra
 			upstream = "@{upstream}"
 		}
 		snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, upstream))
-		err := kernel.GitPull(ctx, root, plan.Strategy)
+		err := kernel.GitPullBranch(ctx, root, branch, plan.Strategy)
 		if err != nil {
 			return nil, err
 		}
@@ -393,7 +393,7 @@ func executeUpdatePlan(ctx context.Context, kernel Kernel, p *project, root, bra
 	}
 }
 
-func blockedUpdateNotice(_ *project, branch, operation string, blocker core.GitUpdateBlocker) func(*App) {
+func blockedUpdateNotice(branch, operation string, blocker core.GitUpdateBlocker) func(*App) {
 	switch blocker {
 	case core.GitUpdateBlockerNoUpstream:
 		return func(a *App) { a.notifyInfo(a.text.Sync.NoUpstream(branch)) }
@@ -471,11 +471,17 @@ func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 	s := &p.log.sync
 	branch, syncRoot, reviewed := s.branch, s.root, s.preflight
 	s.dialog = syncDialogNone
+	if branch == "" {
+		return
+	}
 	t := a.text.Sync
 	a.performed("git.pull", surfaceButton)
 	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, syncRoot, "git_pull", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
+			if err := kernel.GitFetch(ctx, root, nil); err != nil {
+				return nil, err
+			}
 			pre, err := kernel.GitPullPreflight(ctx, root)
 			if err != nil {
 				return nil, err
