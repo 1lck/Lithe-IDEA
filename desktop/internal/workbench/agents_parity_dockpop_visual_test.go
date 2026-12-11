@@ -141,6 +141,24 @@ func assertDockUsageValues(t *testing.T, dump protoDump, theme, scene string) {
 func assertDockDormantValues(t *testing.T, dump protoDump, theme string) {
 	t.Helper()
 	probe := "22-dormant-record-" + theme + "-dock.json"
+	borderColor, fillColor := "rgba(255, 255, 255, 0.13)", "rgb(37, 39, 44)"
+	if theme == "light" {
+		borderColor, fillColor = "rgba(15, 23, 42, 0.13)", "rgb(248, 249, 251)"
+	}
+	// CSS 1181–1185 and probe 22: clipped shell rectangles are emitted as triangle shapes,
+	// so validate the actual painted border and fill bounds/colors. The radius comes from the
+	// shell's Radius(agentPromptCardRadius) declaration.
+	border := findDockShape(dump, func(shape protoShape) bool {
+		return shape.Color == borderColor && closeDock(shape.Rect.X, 24) && closeDock(shape.Rect.Y, 752) &&
+			closeDock(shape.Rect.Width, 372) && closeDock(shape.Rect.Height, 105)
+	})
+	fill := findDockShape(dump, func(shape protoShape) bool {
+		return shape.Color == fillColor && closeDock(shape.Rect.X, 25) && closeDock(shape.Rect.Y, 753) &&
+			closeDock(shape.Rect.Width, 370) && closeDock(shape.Rect.Height, 103)
+	})
+	if agentPromptCardRadius != 13 || border == nil || fill == nil {
+		t.Errorf("%s .composer-card radius/border/fill mismatch: radius=%d border=%#v fill=%#v", probe, agentPromptCardRadius, border, fill)
+	}
 	placeholder := findDockText(dump, func(text protoText) bool {
 		return strings.Contains(text.Text, "继续会话") || strings.Contains(text.Text, "Continue,")
 	})
@@ -150,6 +168,25 @@ func assertDockDormantValues(t *testing.T, dump protoDump, theme string) {
 	prompt := findDockHitMatch(dump, func(hit protoHit) bool { return hit.Role == "textfield" })
 	if prompt == nil || !closeDock(prompt.Rect.X, 28) || !closeDock(prompt.Rect.Y, 752) || !closeDock(prompt.Rect.Width, 364) || !closeDock(prompt.Rect.Height, 64) {
 		t.Errorf("%s dormant composer field geometry got %#v", probe, prompt)
+	}
+	attachLabel, sendLabel, statusLabel := "添加文件", "发送", "已结束 · 发送消息即可继续"
+	if dump.Language == "en" {
+		attachLabel, sendLabel, statusLabel = "Attach files", "Send", "Stopped · send a message to continue"
+	}
+	attach := findDockHit(dump, attachLabel)
+	if attach == nil || !closeDock(attach.Rect.X, 33) || !closeDock(attach.Rect.Y, 822) ||
+		!closeDock(attach.Rect.Width, 26) || !closeDock(attach.Rect.Height, 26) {
+		t.Errorf("%s toolbar attach control geometry got %#v", probe, attach)
+	}
+	send := findDockHit(dump, sendLabel)
+	if send == nil || !closeDock(send.Rect.X, 359) || !closeDock(send.Rect.Y, 821) ||
+		!closeDock(send.Rect.Width, 28) || !closeDock(send.Rect.Height, 28) {
+		t.Errorf("%s toolbar send control geometry got %#v", probe, send)
+	}
+	status := findDockText(dump, func(text protoText) bool { return text.Text == statusLabel })
+	if status == nil || !closeDock(status.Rect.X, 65) || !closeDock(status.Rect.Y, 826) ||
+		!closeDock(status.Rect.Height, 18) {
+		t.Errorf("%s dormant toolbar status alignment got %#v", probe, status)
 	}
 }
 
@@ -531,6 +568,15 @@ func findDockBox(dump protoDump, match func(protoBox) bool) *protoBox {
 	for i := range dump.Boxes {
 		if match(dump.Boxes[i]) {
 			return &dump.Boxes[i]
+		}
+	}
+	return nil
+}
+
+func findDockShape(dump protoDump, match func(protoShape) bool) *protoShape {
+	for i := range dump.Shapes {
+		if match(dump.Shapes[i]) {
+			return &dump.Shapes[i]
 		}
 	}
 	return nil

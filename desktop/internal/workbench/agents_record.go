@@ -656,7 +656,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 			if field.Shortcut(ui.Primary, "enter") && ready {
 				c.After(func() { a.continueRecord(p, record) })
 			}
-			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
 				if !record.continuing {
 					a.agentAttachButton(c.Part("attach"), conversation)
 				}

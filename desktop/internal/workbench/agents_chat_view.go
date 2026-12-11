@@ -1461,7 +1461,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 			if field.Shortcut(ui.Primary, "enter") && ready {
 				c.After(func() { a.continueConversation(p, conversation, surfaceShortcut) })
 			}
-			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
 				if !resuming {
 					a.agentAttachButton(c.Part("attach"), conversation)
 				}
