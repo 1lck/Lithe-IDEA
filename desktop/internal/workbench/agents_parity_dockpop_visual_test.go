@@ -84,6 +84,58 @@ func TestAgentDockPopPrototypeValues(t *testing.T) {
 	}
 }
 
+func assertDockUsageValues(t *testing.T, dump protoDump, theme, scene string) {
+	t.Helper()
+	probe := "16-usage-ctx-popup-dark-dock.json"
+	if scene == "17-usage-rate-popup" {
+		probe = "17-usage-rate-popup-dark-dock.json"
+	}
+	popupLabel := "上下文窗口"
+	if dump.Language == "en" {
+		popupLabel = "Context window"
+	}
+	popup := findDockHitMatch(dump, func(hit protoHit) bool { return hit.Role == "group" && hit.Label == popupLabel })
+	if popup == nil {
+		t.Fatalf("%s usage popup missing", probe)
+	}
+	if !closeDock(popup.Rect.Width, 288) || !closeDock(popup.Rect.Height, 223) {
+		t.Errorf("%s .usage-popup dimensions got %+v, want native 288×223", probe, popup.Rect)
+	}
+	// The popup is a .popover in prototype.html 1433–1438. The pinned hovercard paints a fixed
+	// component surface at components/hover_card.go:157 and ui/hovercard/hovercard.go:317.
+	radius := float32(8)
+	surface := findDockBox(dump, func(box protoBox) bool {
+		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X) && closeDock(box.Rect.Y, popup.Rect.Y) &&
+			closeDock(box.Rect.Width, 288) && closeDock(box.Rect.Height, 223)
+	})
+	if surface == nil || surface.Radius != radius {
+		t.Errorf("%s usage popup border/radius got %#v, want Viva hovercard radius %.0f", probe, surface, radius)
+	}
+	inner := findDockBox(dump, func(box protoBox) bool {
+		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Y, popup.Rect.Y+1) &&
+			closeDock(box.Rect.Width, 286) && closeDock(box.Rect.Height, 221)
+	})
+	if inner == nil {
+		t.Errorf("%s usage popup inset surface missing", probe)
+	}
+	ctxBar := findDockBox(dump, func(b protoBox) bool {
+		return b.Kind == "rect" && closeDock(b.Rect.Height, 6) && closeDock(b.Rect.Width, 264) && b.Radius == 99
+	})
+	if ctxBar == nil {
+		t.Errorf("%s .ctx-bar expected 264×6 radius 99 per probe", probe)
+	}
+	if scene == "17-usage-rate-popup" {
+		bar := findDockBox(dump, func(b protoBox) bool {
+			return b.Kind == "rect" && closeDock(b.Rect.Height, 5) && closeDock(b.Rect.Width, 264) && b.Radius == 99
+		})
+		if bar == nil {
+			t.Errorf("%s .progress-track expected 264×5 radius 99", probe)
+		}
+	}
+	// Probe 16/17 has 288×251 popup bounds and 264px bars. Class C breakdown rows are excluded.
+	_ = theme
+}
+
 func assertDockPopupWidth(t *testing.T, dump protoDump, want float32) {
 	t.Helper()
 	popup := findDockBox(dump, func(box protoBox) bool {
