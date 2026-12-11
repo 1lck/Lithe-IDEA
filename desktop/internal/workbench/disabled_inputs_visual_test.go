@@ -573,8 +573,8 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 }
 
 // TestVisualGitHubCreatePullRequestTitleDisabled captures paired idle (focused), busy
-// (submitting PR), and generating (AI drafting) frames for the Create Pull Request title input
-// (#2911) across dark/zh-Hans and light/en at 1280x900.
+// (submitting PR), and generating (AI drafting) frames for the Create Pull Request form controls
+// (#2911, #2914) across dark/zh-Hans and light/en at 1280x900.
 func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -608,6 +608,8 @@ func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
 
 			lang := h.app.language()
 			titleLabel := i18n.Shared(lang, "desktop.github.prTitle")
+			baseLabel := i18n.Shared(lang, "desktop.github.create.base")
+			createLabel := i18n.Shared(lang, "desktop.github.createPullRequest")
 			h.sendClick(center(h.pageHit(titleLabel).Bounds))
 			if err := h.driver.Type("Fix disabled PR title input"); err != nil {
 				t.Fatal(err)
@@ -615,6 +617,9 @@ func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
 			h.settle()
 			if got := h.driver.Snapshot().Focused; got != h.pageHit(titleLabel).ID {
 				t.Fatalf("create PR title idle focused ID = %v, want %v", got, h.pageHit(titleLabel).ID)
+			}
+			if h.pageHit(baseLabel).Disabled || h.pageHit(createLabel).Disabled {
+				t.Fatalf("create PR idle controls disabled = (base:%v create:%v), want both false", h.pageHit(baseLabel).Disabled, h.pageHit(createLabel).Disabled)
 			}
 			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-idle-"+look.theme+".png")); err != nil {
 				t.Fatal(err)
@@ -645,8 +650,8 @@ func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
 			h.app.generatePullRequestDescription(p)
 			genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
 			pumpBusyFrame(t, h)
-			if !cr.generating || !h.pageHit(titleLabel).Disabled {
-				t.Fatalf("create PR generating state = (generating:%v titleDisabled:%v), want both true", cr.generating, h.pageHit(titleLabel).Disabled)
+			if !cr.generating || !h.pageHit(titleLabel).Disabled || !h.pageHit(baseLabel).Disabled || !h.pageHit(createLabel).Disabled {
+				t.Fatalf("create PR generating state = (generating:%v titleDisabled:%v baseDisabled:%v createDisabled:%v), want all true", cr.generating, h.pageHit(titleLabel).Disabled, h.pageHit(baseLabel).Disabled, h.pageHit(createLabel).Disabled)
 			}
 			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-generating-"+look.theme+".png")); err != nil {
 				t.Fatal(err)
