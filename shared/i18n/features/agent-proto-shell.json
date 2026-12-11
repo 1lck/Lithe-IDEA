@@ -266,6 +266,43 @@
       "description": "Agent name and host for an open conversation.",
       "platforms": ["desktop"],
       "parameters": {"agent": "string", "location": "string"}
+    },
+    {
+      "id": "desktop.agents.picker.title",
+      "description": "Title of the picker for starting an Agent conversation.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.titleTab",
+      "description": "Title of the picker for starting an Agent conversation in an editor tab.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.keys",
+      "description": "Keyboard shortcuts available in the Agent picker.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.searchLabel",
+      "description": "Accessible label for searching installed Agent plugins.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.searchPlaceholder",
+      "description": "Search prompt for installed Agent plugins.",
+      "platforms": ["desktop"],
+      "parameters": {"count": "string"}
+    },
+    {
+      "id": "desktop.agents.picker.noMatches",
+      "description": "Empty state when no installed Agent matches the search.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.installedCount",
+      "description": "Number of installed agents shown in the picker footer.",
+      "platforms": ["desktop"],
+      "parameters": {"count": "string"}
     }
   ],
   "locales": {
@@ -303,7 +340,14 @@
       "desktop.agents.history.filter.title": "Filter history",
       "desktop.agents.history.filter.scopeProject": "Whole project",
       "desktop.agents.history.filter.agentHeading": "Filter by AI plugin",
-      "desktop.agents.history.filter.reset": "Reset filters"
+      "desktop.agents.history.filter.reset": "Reset filters",
+      "desktop.agents.picker.title": "Choose an AI plugin to start a conversation",
+      "desktop.agents.picker.titleTab": "Choose an AI plugin to start in an editor tab",
+      "desktop.agents.picker.keys": "↑↓ · ↵ · Esc",
+      "desktop.agents.picker.searchLabel": "Search installed AI plugins",
+      "desktop.agents.picker.searchPlaceholder": "Search {count} installed AI plugins…",
+      "desktop.agents.picker.noMatches": "No matching AI plugins",
+      "desktop.agents.picker.installedCount": "{count} installed plugins"
     },
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
@@ -339,7 +383,14 @@
       "desktop.agents.history.filter.title": "筛选历史会话",
       "desktop.agents.history.filter.scopeProject": "整个项目",
       "desktop.agents.history.filter.agentHeading": "按 AI 插件筛选",
-      "desktop.agents.history.filter.reset": "重置筛选"
+      "desktop.agents.history.filter.reset": "重置筛选",
+      "desktop.agents.picker.title": "选择 AI 插件新建对话",
+      "desktop.agents.picker.titleTab": "选择 AI 插件（在普通标签页新建）",
+      "desktop.agents.picker.keys": "↑↓ · ↩ · Esc",
+      "desktop.agents.picker.searchLabel": "搜索已安装 AI 插件",
+      "desktop.agents.picker.searchPlaceholder": "搜索 {count} 个已安装 AI 插件…",
+      "desktop.agents.picker.noMatches": "未找到匹配的 AI 插件",
+      "desktop.agents.picker.installedCount": "已安装 {count} 个插件"
     }
   }
 }

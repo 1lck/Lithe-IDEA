@@ -101,7 +101,7 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 			label = i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": v.catalog[0].DisplayName})
 		}
 		startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
-		newButton, hit := a.agentHeaderButton(c.Part("new"), label, icons.AgentNew, agentHeaderLook{on: v.menu == agentsMenuNew, disabled: !startable, wide: showLabels, text: i18n.Shared(lang, "desktop.agents.new")})
+		_, hit := a.agentHeaderButton(c.Part("new"), label, icons.AgentNew, agentHeaderLook{on: v.menu == agentsMenuNew, disabled: !startable, wide: showLabels, text: i18n.Shared(lang, "desktop.agents.new")})
 		if hit {
 			c.After(func() {
 				if catalog := a.agentsView.catalog; len(catalog) == 1 {
@@ -113,7 +113,8 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 		}
 		// A menu that is not open declares nothing, so it takes no name.
 		if v.menu == agentsMenuNew && !v.newMenuInSidebarList {
-			a.agentsNewMenu(c.Part("new-menu"), p, newButton, nil)
+			pickerAnchor := ui.Row(c.Part("picker-anchor")).Absolute().Top(25).Right(-32).Size(1, 1)
+			a.agentsNewMenu(c.Part("new-menu"), p, pickerAnchor, nil)
 		}
 		if conversation != nil && !inHistory {
 			count := ""
@@ -149,20 +150,7 @@ func (a *App) agentsNewMenu(c ui.C, p *project, anchor ui.Box, owner *agentConve
 	if owner == nil && v.menu != agentsMenuNew || owner != nil && (v.menu != agentsMenuTabNew || v.menuFor != owner) {
 		return
 	}
-	open := true
-	ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
-		for _, agent := range v.catalog {
-			if menu.Item(agent.DisplayName).Disabled(!a.canStartConversation(agent)).Clicked() {
-				c.After(func() {
-					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
-					a.startConversationIn(p, agent, "", owner != nil)
-				})
-			}
-		}
-	})
-	if !open {
-		v.menu, v.menuFor = agentsMenuNone, nil
-	}
+	a.agentShellPicker(c, p, anchor, owner)
 }
 
 // agentsMoreMenu declares, under anchor while menu which is open, for each agent opening its CLI

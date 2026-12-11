@@ -42,3 +42,5 @@
 - [x] Drawer and rail cleanup — pending
 - [ ] P6 Attention toast — outside ownership, recorded in report
 - [x] P7 Switcher, more and filter popovers — follow-up ready to commit. Four-look parity passed for 06/08/10. Dark-zh SBS images were regenerated and reviewed. The Agent tests, vet, gofmt, i18n and runtime-bundle immutability checks passed. The suite includes an independently reproducible attachment-test failure at `agents_attachments_test.go:235` (`can send false`), unrelated to P7.
+- [x] P7 switcher, more and filter follow-up — 3ca2a8f69. P7 visual checks and SPEC §10 slice gates passed.
+- [x] P8 agent picker — implementation and four-look assertions complete. Scene 07 dark-zh SBS regenerated and inspected. SPEC §10 checks passed, including both Agent test variants, vet, formatting, i18n and runtime immutability. Final commit pending.

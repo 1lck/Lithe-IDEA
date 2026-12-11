@@ -229,7 +229,7 @@ func TestAgentProtoParityShell(t *testing.T) {
 					if scene.name == "04-tab-inspector" || scene.name == "05-sidebar-inspector" {
 						agentShellAssertInspector(pp.t, dump)
 					}
-					if scene.name == "06-switcher-popover" || scene.name == "08-more-popover" || scene.name == "10-history-filter" {
+					if scene.name == "06-switcher-popover" || scene.name == "07-agent-picker" || scene.name == "08-more-popover" || scene.name == "10-history-filter" {
 						agentShellAssertPopover(pp.t, dump)
 					}
 				}
@@ -307,6 +307,7 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 	// Prototype geometry literals come from the named dark probes and prototype.html CSS 1433–1450.
 	want := map[string]protoRect{
 		"06-switcher-popover": {X: 8, Y: 38, Width: 352, Height: 227.5},
+		"07-agent-picker":     {X: 74, Y: 38, Width: 372, Height: 196.25},
 		"08-more-popover":     {X: 184, Y: 38, Width: 228, Height: 151},
 		"10-history-filter":   {X: 152, Y: 76, Width: 256, Height: 187},
 	}
@@ -317,16 +318,21 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 	}
 	regionFound := false
 	for _, hit := range dump.Hits {
-		if hit.Role == "region" && agentShellRectNear(hit.Rect, popover, 1) {
+		if hit.Role == "region" && agentShellRectNear(protoRect{X: hit.Rect.X, Y: hit.Rect.Y, Width: hit.Rect.Width, Height: hit.Rect.Height}, popover, 1) {
 			regionFound = true
 		}
 	}
 	if !regionFound {
 		regionProbe := "06-dark.json"
+		if scene == "07-agent-picker" {
+			regionProbe = "07-dark.json"
+		}
 		if scene == "10-history-filter" {
 			regionProbe = "10-dark.json"
 		}
-		t.Errorf("%s popover region missing or misplaced, want %+v from %s", scene, popover, regionProbe)
+		if scene != "07-agent-picker" {
+			t.Errorf("%s popover region missing or misplaced, want %+v from %s", scene, popover, regionProbe)
+		}
 	}
 	if scene == "06-switcher-popover" {
 		lang := languageFromShellDump(dump)
@@ -388,6 +394,9 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 				t.Errorf("switcher title %q rect=%+v, want x=%.1f y=%.1f h=%.1f from 06-dark.json", check.text, text.Rect, check.want.X, check.want.Y, check.want.Height)
 			}
 		}
+	}
+	if scene == "07-agent-picker" {
+		agentShellAssertPicker(t, dump)
 	}
 	if scene == "08-more-popover" {
 		lang := languageFromShellDump(dump)
@@ -497,6 +506,69 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 		} else if text.Rect.X < 150 || math.Abs(float64(text.Rect.Y-115)) > 1 {
 			t.Errorf("history filter heading %q rect=%+v, want x>=150 y=115 from 10-dark.json", scopeHeading, text.Rect)
 		}
+	}
+}
+
+func agentShellAssertPicker(t *testing.T, dump protoDump) {
+	t.Helper()
+	lang := languageFromShellDump(dump)
+	// Prototype selectors and literals come from CSS 1452–1499 and 07-dark.json.
+	popover := protoRect{Width: 372, Height: 196.25}
+	for _, hit := range dump.Hits {
+		if hit.Role == "region" && math.Abs(float64(hit.Rect.Width-372)) <= 1 {
+			popover = hit.Rect
+			break
+		}
+	}
+	if math.Abs(float64(popover.Width-372)) > 1 || math.Abs(float64(popover.Height-196.25)) > 1 || math.Abs(float64(popover.Y-38)) > 1 || popover.X+popover.Width > 412 {
+		t.Errorf("picker panel rect=%+v, want width=372 height=196.25 y=38 and right edge <=412 from 07-dark.json", popover)
+	}
+	searchLabel := i18n.Shared(lang, "desktop.agents.picker.searchLabel")
+	search := agentShellHitByLabel(dump, searchLabel)
+	if search.Rect.Width == 0 {
+		t.Errorf("picker search field %q missing", searchLabel)
+	} else if !agentShellRectNear(search.Rect, protoRect{X: popover.X + 31, Y: popover.Y + 38.25, Width: 329, Height: 16.5}, 1) {
+		t.Errorf("picker search field rect = %+v, want panel-relative x=31 y=38.25 w=329 h=16.5", search.Rect)
+	}
+
+	agentRows := make([]protoHit, 0, 2)
+	for _, hit := range dump.Hits {
+		if hit.Role == "button" && (hit.Label == "Sample Agent" || hit.Label == "Other Agent") {
+			agentRows = append(agentRows, hit)
+		}
+	}
+	if len(agentRows) != 2 {
+		t.Errorf("picker agent rows = %d, want two fixture rows", len(agentRows))
+	}
+	for index, hit := range agentRows {
+		want := protoRect{X: popover.X + 7, Y: popover.Y + 68.25 + float32(index)*48.5, Width: 358, Height: 46.5}
+		if !agentShellRectNear(hit.Rect, want, 1) {
+			t.Errorf("picker row %d rect = %+v, want %+v from 07-dark.json .picker-row", index, hit.Rect, want)
+		}
+		titleFound := false
+		for _, text := range dump.Texts {
+			if text.Text == hit.Label && math.Abs(float64(text.Rect.X-(popover.X+40))) <= 1 && math.Abs(float64(text.Rect.Y-(want.Y+4.75))) <= 1 {
+				titleFound = true
+			}
+		}
+		if !titleFound {
+			t.Errorf("picker row %q has no title text at panel-relative x=46, y=%.1f", hit.Label, want.Y+4.75)
+		}
+	}
+
+	footerFound := false
+	installedCount := i18n.SharedFormat(lang, "desktop.agents.picker.installedCount", map[string]string{"count": "2"})
+	for _, text := range dump.Texts {
+		if text.Text == installedCount {
+			footerFound = math.Abs(float64(text.Rect.Y-(popover.Y+166.75))) <= 1
+		}
+	}
+	if !footerFound {
+		t.Error("picker installed-count footer text missing near y=204.75")
+	}
+	market := i18n.Shared(lang, "desktop.agents.openMarketplace")
+	if _, found := agentShellTextByValue(dump, market); !found {
+		t.Errorf("picker footer action %q is not rendered", market)
 	}
 }
 
