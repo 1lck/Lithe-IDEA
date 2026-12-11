@@ -190,9 +190,11 @@ func (a *App) agentModelPickerKey(p *project, conversation *agentConversation, e
 	case gfx.KeyDown:
 		st.active = (st.active + 1) % len(st.indices)
 	case gfx.KeyEnter:
-		if model := conversation.transcript.Setting("model"); model != nil {
-			a.setAgentOption(p, conversation, model.ID, model.Options[st.indices[st.active]].Value)
-			conversation.settingsOpen = false
+		if model := conversation.transcript.Setting("model"); model != nil && st.active >= 0 && st.active < len(st.indices) {
+			if idx := st.indices[st.active]; idx >= 0 && idx < len(model.Options) {
+				a.setAgentOption(p, conversation, model.ID, model.Options[idx].Value)
+				conversation.settingsOpen = false
+			}
 		}
 	default:
 		return gfx.EventResult{}

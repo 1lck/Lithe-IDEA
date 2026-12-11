@@ -80,9 +80,9 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 		ui.Stack(c.Part("stack")).Fill().Children(func() {
 			a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
 			if a.agentsView.inspectorOpen {
-				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
+				a.agentShellInspectorOverlay(c, p, conversation)
 			} else if layout == agentLayoutWide {
-				a.agentOverviewCard(c.Part("overview"), conversation)
+				a.agentOverviewCard(c, conversation)
 			}
 		})
 	})
@@ -154,11 +154,13 @@ func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
 	wide := layout == agentLayoutWide
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c.Part("overview")).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
 		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			if v.tab == agentsTabHistory {
-				a.agentsHistoryPanel(c.Part("history-view"), p, false)
+				ui.Column(c.Part("history-view")).Fill().Children(func() {
+					a.agentsHistoryPanel(c, p, false)
+				})
 				return
 			}
 			docked := wide && v.inspectorOpen
@@ -176,9 +178,9 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 				}
 			})
 			if !wide && v.inspectorOpen {
-				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
+				a.agentShellInspectorOverlay(c, p, conversation)
 			} else if wide && !v.inspectorOpen {
-				a.agentOverviewCard(c.Part("overview"), conversation)
+				a.agentOverviewCard(c, conversation)
 			}
 		})
 	})
@@ -585,7 +587,7 @@ func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 	lang, t := a.language(), a.agentTokens()
 	title := i18n.Shared(lang, "desktop.agents.overview.sessionTitle")
 	show := func() { a.agentsView.inspectorOpen = true }
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c.Part("overview")).Fill().Children(func() {
 		ui.Column(c.Part("overview-shadow")).Absolute().Top(agentOverviewTop).Right(18).Width(agentOverviewWidth).
 			Draw(func(dc *ui.DrawContext) {
 				s := t.shadowFloat

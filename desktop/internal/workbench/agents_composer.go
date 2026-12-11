@@ -468,7 +468,7 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 		width = triggerWidth
 	}
 	spec := ui.PopoverSpec{Side: components.PopoverTop, Align: ui.Start, Offset: 5, Width: min(width, triggerWidth), Padding: 1, Instant: true, KeepOpenOnAnchor: true}
-	a.agentPopover(c, shell, &st.open, spec, func() {
+	a.agentPopover(c.Part("trigger"), shell, &st.open, spec, func() {
 		ui.Column(c).FillWidth().Children(func() {
 			a.agentDockPopupHeading(c.Part("heading"), title, i18n.Shared(lang, "desktop.agents.dock2.triggerKeys"))
 			if len(st.rows) > 0 {
@@ -525,6 +525,9 @@ func (a *App) agentComposerCandidate(c ui.C, p *project, conversation *agentConv
 				ui.Row(c).FillWidth().Clip().Children(func() {
 					at := 0
 					for _, span := range spans {
+						if span[0] < at || span[1] < span[0] || span[1] > len(name) {
+							continue
+						}
 						if span[0] > at {
 							ui.Text(c, name[at:span[0]]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor)
 						}

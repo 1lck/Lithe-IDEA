@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -95,7 +96,7 @@ func (a *App) agentQuestions(c ui.C, p *project, conversation *agentConversation
 	request := state.Questions[0]
 	lang, tokens := a.language(), a.agentTokens()
 	disabled := state.Stopping || conversation.questionAnswering != "" || slices.Contains(state.Answering, request.Request)
-	ui.Column(c).FillWidth().Shrink(0).Radius(agentRadiusLG).Border(1, tokens.accentBorder).
+	ui.Column(c.Part("questions")).FillWidth().Shrink(0).Radius(agentRadiusLG).Border(1, tokens.accentBorder).
 		Background(tokens.elevated).Clip().Shadow(gfx.ShadowSM).Children(func() {
 		ui.Row(c).FillWidth().MinHeight(34).PadX(11).PadY(8).Gap(8).Items(ui.Center).Background(tokens.accentSoft).Children(func() {
 			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.dock.questionAsk", map[string]string{"agent": conversation.agent.DisplayName})).
@@ -108,49 +109,52 @@ func (a *App) agentQuestions(c ui.C, p *project, conversation *agentConversation
 		})
 		ui.Divider(c).Background(tokens.accentBorder)
 		// A request has at most eight questions with sixteen options each.
-		scrollBox := ui.Scroll(c.Part(request.Request)).Scrollbars().FillWidth().MaxHeight(240)
+		scrollBox := ui.Scroll(c.Key("request-" + request.Request)).Scrollbars().FillWidth().MaxHeight(240)
 		scrollBox.Children(func() {
 			rightInset := float32(11)
 			if conversation.questionGutter {
 				rightInset += 7
 			}
 			ui.Column(c).FillWidth().PadSides(10, rightInset, 10, 11).Gap(10).Children(func() {
+				var questionKeys rowkey.Keys
 				for _, question := range request.Questions {
-					qc := c.Part(question.ID)
 					draft := conversation.questionDraft(request.Request, question.ID)
-					if question.Title != "" || question.Text != "" || len(question.Options) > 0 {
-						ui.Column(qc).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(a.colors.Editor).
-							PadSides(9, 10, 9, 10).Gap(6).Children(func() {
-							if question.Title != "" {
-								ui.Wrap(qc, question.Title).FontSize(12).LineHeight(18).Weight(gfx.WeightSemibold).Color(tokens.textPrimary).FillWidth()
-							}
-							if question.Text != "" {
-								ui.Wrap(qc, question.Text).FontSize(12).LineHeight(18).Color(tokens.textSecondary).FillWidth()
-							}
-							for _, option := range question.Options {
-								selected := slices.Contains(draft.Options, option.ID)
-								if a.agentDockQuestionOption(qc.Key(option.ID), option, question.Multiple, selected, disabled, tokens) {
-									c.After(func() {
-										if selected && !question.Multiple {
-											draft.Options = nil
-										} else if selected {
-											draft.Options = slices.DeleteFunc(draft.Options, func(id string) bool { return id == option.ID })
-										} else if question.Multiple {
-											draft.Options = append(draft.Options, option.ID)
-										} else {
-											draft.Options = []string{option.ID}
-										}
-									})
+					ui.Column(c.Key(questionKeys.Next(question.ID))).FillWidth().Gap(10).Children(func() {
+						if question.Title != "" || question.Text != "" || len(question.Options) > 0 {
+							ui.Column(c.Part("card")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(a.colors.Editor).
+								PadSides(9, 10, 9, 10).Gap(6).Children(func() {
+								if question.Title != "" {
+									ui.Wrap(c, question.Title).FontSize(12).LineHeight(18).Weight(gfx.WeightSemibold).Color(tokens.textPrimary).FillWidth()
 								}
-							}
-						})
-					}
-					if question.AllowText {
-						ui.TextArea(qc.Key("answer"), &draft.Text, question.Title, i18n.Shared(lang, "desktop.agents.dock.questionText")).
-							FillWidth().AutoGrow(3).MinHeight(34).PadX(8).PadY(6).FontSize(12).Color(tokens.textPrimary).
-							Radius(agentRadiusSM).Border(1, tokens.border).Background(tokens.elevated).Shadow(gfx.ShadowNone).Disabled(disabled).
-							Focus(ui.Look{}.Border(tokens.accent))
-					}
+								if question.Text != "" {
+									ui.Wrap(c, question.Text).FontSize(12).LineHeight(18).Color(tokens.textSecondary).FillWidth()
+								}
+								var optionKeys rowkey.Keys
+								for _, option := range question.Options {
+									selected := slices.Contains(draft.Options, option.ID)
+									if a.agentDockQuestionOption(c.Key(optionKeys.Next(option.ID)), option, question.Multiple, selected, disabled, tokens) {
+										c.After(func() {
+											if selected && !question.Multiple {
+												draft.Options = nil
+											} else if selected {
+												draft.Options = slices.DeleteFunc(draft.Options, func(id string) bool { return id == option.ID })
+											} else if question.Multiple {
+												draft.Options = append(draft.Options, option.ID)
+											} else {
+												draft.Options = []string{option.ID}
+											}
+										})
+									}
+								}
+							})
+						}
+						if question.AllowText {
+							ui.TextArea(c.Key("answer"), &draft.Text, question.Title, i18n.Shared(lang, "desktop.agents.dock.questionText")).
+								FillWidth().AutoGrow(3).MinHeight(34).PadX(8).PadY(6).FontSize(12).Color(tokens.textPrimary).
+								Radius(agentRadiusSM).Border(1, tokens.border).Background(tokens.elevated).Shadow(gfx.ShadowNone).Disabled(disabled).
+								Focus(ui.Look{}.Border(tokens.accent))
+						}
+					})
 				}
 			})
 		})
@@ -249,7 +253,7 @@ func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	count := i18n.SharedFormat(lang, "desktop.agents.queue.count", map[string]string{"count": strconv.Itoa(len(queue))})
 	queuedHint := i18n.Shared(lang, "desktop.agents.queue.afterCurrent")
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+	ui.Column(c.Part("queue")).FillWidth().Shrink(0).Children(func() {
 		ui.Column(c).FillWidth().Radius(agentRadiusLG).Border(1, tokens.border).Background(tokens.elevated).Clip().Children(func() {
 			headHeight := float32(29.3)
 			if state.Paused {

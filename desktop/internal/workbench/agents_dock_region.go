@@ -24,11 +24,11 @@ func (a *App) agentDockRegion(c ui.C, p *project, conversation *agentConversatio
 	ui.Column(c).FillWidth().Shrink(0).PadSides(top, right, bottom, left).Children(func() {
 		inner := func() {
 			ui.Column(c).FillWidth().Shrink(0).Gap(7).Children(func() {
-				a.agentPending(c.Part("pending"), p, conversation)
-				a.agentQuestions(c.Part("questions"), p, conversation)
-				a.agentQueue(c.Part("queue"), p, conversation)
+				a.agentPending(c, p, conversation)
+				a.agentQuestions(c, p, conversation)
+				a.agentQueue(c, p, conversation)
 				a.agentPromptCard(c.Part("prompt"), p, conversation, layout, planDocked)
-				a.agentChatFooter(c.Part("footer"), p, conversation)
+				a.agentChatFooter(c, p, conversation)
 			})
 		}
 		switch layout {
