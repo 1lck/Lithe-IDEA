@@ -1143,8 +1143,8 @@ function evalCollectionBinding(expr, scopes, imports, exemptions, opts) {
           exact = false;
         }
       }
-      const candidates = toCandidateList(allHits);
-      if (!candidates) return null;
+      const candidates = toCandidateList(allHits) ?? [];
+      if (candidates.length === 0 && !exact) return null;
       return { candidates, elements: exact ? elements : null };
     }
     return null;
@@ -1188,8 +1188,8 @@ function evalCollectionBinding(expr, scopes, imports, exemptions, opts) {
           nextIdx++;
         }
       }
-      const candidates = toCandidateList(allHits);
-      if (!candidates) return null;
+      const candidates = toCandidateList(allHits) ?? [];
+      if (candidates.length === 0 && !exact) return null;
       return { candidates, elements: exact ? elements : null };
     }
     return null;
@@ -1235,11 +1235,11 @@ function evalTextTaints(expr, scopes, imports, exemptions, opts = {}) {
         }
         if (targetBinding?.elements) {
           const elemCandidates = targetBinding.elements.get(constSel.key) ?? null;
-          const identName = target.length === 1 && target[0].type === "ident" ? target[0].val : null;
+          const isIdentTarget = target.length === 1 && target[0].type === "ident";
           return candidatesToHits(elemCandidates, {
             stripPrintf,
-            ident: identName,
-            line: expr[0].line,
+            ident: isIdentTarget ? target[0].val : null,
+            line: isIdentTarget ? expr[0].line : null,
           });
         }
       }
@@ -1402,8 +1402,7 @@ function toCandidateList(taints) {
 }
 
 function mergeBindings(bindings) {
-  const candidates = mergeCandidateLists(bindings.map((b) => b?.candidates));
-  if (!candidates) return null;
+  const candidates = mergeCandidateLists(bindings.map((b) => b?.candidates)) ?? [];
   const nonNull = bindings.filter(Boolean);
   let sharedElements = null;
   if (nonNull.length > 0 && nonNull[0].elements) {
@@ -1412,6 +1411,7 @@ function mergeBindings(bindings) {
       sharedElements = firstElements;
     }
   }
+  if (candidates.length === 0 && !sharedElements) return null;
   return { candidates, elements: sharedElements };
 }
 
@@ -1578,10 +1578,11 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       return lookupBinding(scopes, trimmed[0].val);
     }
     if (isCompositeLiteralExpr(trimmed)) {
-      return evalCollectionBinding(trimmed, scopes, imports, exemptions, {
+      const colBinding = evalCollectionBinding(trimmed, scopes, imports, exemptions, {
         treatCatalogSharedClean,
         allowCollection: true,
       });
+      if (colBinding) return colBinding;
     }
     const taints = evalTextTaints(trimmed, scopes, imports, exemptions, {
       treatCatalogSharedClean,
@@ -1716,11 +1717,11 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
         if (target.constSel !== null && existing?.elements) {
           const nextElements = new Map(existing.elements);
           nextElements.set(target.constSel.key, rhsBinding?.candidates ?? null);
-          const allCandidates = mergeCandidateLists([...nextElements.values()]);
+          const allCandidates = mergeCandidateLists([...nextElements.values()]) ?? [];
           bindVar(
             scopes,
             target.name,
-            allCandidates ? { candidates: allCandidates, elements: nextElements } : null,
+            { candidates: allCandidates, elements: nextElements },
             false,
           );
         } else {
@@ -1754,7 +1755,12 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
           const fnScope = new Map();
           extractFuncParams(tokens, i + 1, fnInfo.braceIdx, fnScope);
           scopes.push(fnScope);
-          scanBlock(fnInfo.braceIdx + 1, close, scopes);
+          returnStack.push({ scopeDepth: scopes.length, returns: null });
+          try {
+            scanBlock(fnInfo.braceIdx + 1, close, scopes);
+          } finally {
+            returnStack.pop();
+          }
           scopes.pop();
           const fnSnap = snapshotScopes(scopes);
           mergeScopes(scopes, [fnSnap, preSnap]);
@@ -1927,6 +1933,7 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
   }
 
   const breakStack = [];
+  const returnStack = [];
 
   function splitForHeaderClauses(headerStart, headerEnd) {
     const clauses = [];
@@ -2189,6 +2196,10 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
         onReturn(retParts, first.line, scopes);
       }
       scanExpr(start + 1, end, scopes);
+      const retTarget = returnStack[returnStack.length - 1];
+      if (retTarget?.returns) {
+        retTarget.returns.push(snapshotScopes(scopes.slice(0, retTarget.scopeDepth)));
+      }
       return;
     }
 
@@ -2222,7 +2233,17 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     const fnScopes = mutateOuter
       ? [...scopes, fnScope]
       : [...scopes.map((scope) => new Map(scope)), fnScope];
-    scanBlock(fnInfo.braceIdx + 1, close, fnScopes);
+    const retTarget = mutateOuter ? { scopeDepth: scopes.length, returns: [] } : { scopeDepth: fnScopes.length, returns: null };
+    returnStack.push(retTarget);
+    try {
+      scanBlock(fnInfo.braceIdx + 1, close, fnScopes);
+    } finally {
+      returnStack.pop();
+    }
+    if (mutateOuter && retTarget.returns.length > 0) {
+      const fallthroughSnap = snapshotScopes(scopes);
+      mergeScopes(scopes, [fallthroughSnap, ...retTarget.returns]);
+    }
   }
 
   // Phase 1a: collect package-level const/var bindings without re-running scanExpr.

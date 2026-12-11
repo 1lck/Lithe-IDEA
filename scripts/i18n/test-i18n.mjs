@@ -1498,6 +1498,155 @@ func init() {
     const res = analyzeGoLocalization(src, { inUIPackage: true });
     assert.equal(res.uiViolations.length > 0, expectViolation, label);
   }
+
+  // 3. Indexed composite literal assignment, inline element line preservation, init() early returns, and initially clean collections.
+  {
+    const res = analyzeGoLocalization(
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tmsg := []string{"Save"}[0]\n\tui.Text(c, msg)\n}\n',
+      { inUIPackage: true },
+    );
+    assert.equal(res.uiViolations.length, 1);
+  }
+  {
+    const res = analyzeGoLocalization(
+      `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C) {
+	ui.Text(c, []string{
+		"Settings",
+	}[0])
+}
+`,
+      { inUIPackage: true },
+    );
+    assert.equal(res.uiViolations.length, 1);
+    assert.equal(res.uiViolations[0].taint.line, 5);
+  }
+  {
+    const res = analyzeGoLocalization(
+      `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C) {
+	ui.Text(c, []string{
+		// i18n-exempt: unit: megabyte
+		"MB",
+	}[0])
+}
+`,
+      { inUIPackage: true },
+    );
+    assert.deepEqual(res.uiViolations, []);
+    assert.deepEqual(res.exemptionErrors, []);
+  }
+  for (const [label, src, expectViolation] of [
+    [
+      "early return inside init() preserves pre-return taint",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = "Settings"
+func init() {
+	if skip {
+		return
+	}
+	title = i18n.Shared(English, "menu.settings")
+}
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      true,
+    ],
+    [
+      "early return inside init() after translating on all paths is clean",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = "Settings"
+func init() {
+	if ready {
+		title = i18n.Shared(English, "menu.settings")
+		return
+	}
+	title = i18n.Shared(English, "menu.open")
+}
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      false,
+    ],
+    [
+      "return inside nested func literal in init() does not count as early init() return",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = "Settings"
+func init() {
+	fn := func() {
+		return
+	}
+	_ = fn
+	title = i18n.Shared(English, "menu.settings")
+}
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      false,
+    ],
+    [
+      "initially clean map preserves exact keys after adding tainted entry",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C) {
+	labels := map[string]string{"main": ""}
+	labels["debug"] = "Debug"
+	ui.Text(c, labels["main"])
+}
+`,
+      false,
+    ],
+    [
+      "initially clean map catches read of newly added tainted key",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C) {
+	labels := map[string]string{"main": ""}
+	labels["debug"] = "Debug"
+	ui.Text(c, labels["debug"])
+}
+`,
+      true,
+    ],
+    [
+      "initially clean map keeps exact keys across unrelated branch merge",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C, ok bool) {
+	labels := map[string]string{"main": ""}
+	if ok {
+		_ = 1
+	}
+	labels["debug"] = "Debug"
+	ui.Text(c, labels["main"])
+}
+`,
+      false,
+    ],
+    [
+      "initially clean slice preserves clean index 0 after mutating index 1",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+func draw(c ui.C, lang i18n.Language) {
+	formats := []string{i18n.Shared(lang, "menu.settings"), ""}
+	formats[1] = "Hardcoded"
+	ui.Text(c, formats[0])
+}
+`,
+      false,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
 });
 
 test("repository localization check scans full desktop tree with zero violations", { timeout: 15000 }, async () => {
