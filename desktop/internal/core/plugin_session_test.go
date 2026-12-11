@@ -103,8 +103,6 @@ func TestPluginTextMateGrammarUsesPinnedCore(t *testing.T) {
 	}
 }
 
-// Core's stop request waits up to waitMilliseconds for the session to reach a
-// disposable terminal state; destroy runs once after receipt.Disposable is true.
 func stopTestPluginBackend(ctx context.Context, client *Client, session string) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -712,8 +710,6 @@ func TestPluginBackendStopDestroySharedFixture(t *testing.T) {
 		t.Fatalf("maxStopWaitMilliseconds = %d, want 60000", fixture.MaxStopWaitMilliseconds)
 	}
 
-	// Verify Go wire serialization: negative and zero waitMilliseconds omit the field,
-	// while positive values emit waitMilliseconds verbatim.
 	for _, tc := range []struct {
 		name     string
 		waitMs   int

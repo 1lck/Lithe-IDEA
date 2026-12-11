@@ -815,13 +815,9 @@ type remoteWorkspace struct {
 	RemoteRoot string `json:"remoteRoot"`
 }
 
-// remoteWorkspaceRequest is what a request of ctx sends as its remote workspace: nil for a
-// local context, a session-ID-addressed command (remote.* or runtime lsp.*), and a
-// payload-only command, the binding's session and roots otherwise. session is the pointer
-// the request read, so a later loss detaches only that session.
 func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWorkspace, binding *RemoteWorkspace, session *string, err error) {
 	binding = RemoteWorkspaceOf(ctx)
-	if binding == nil || isRemoteSessionCommand(command) || payloadOnlyCommands[command] {
+	if binding == nil || isSessionAddressedCommand(command) || payloadOnlyCommands[command] {
 		return nil, nil, nil, nil
 	}
 	session = binding.session.Load()
@@ -835,9 +831,6 @@ func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWo
 	return &remoteWorkspace{SessionID: *session, LocalRoot: binding.localRoot, RemoteRoot: binding.remoteRoot}, binding, session, nil
 }
 
-// sessionAddressedLSPCommands are runtime lsp.* commands that address an existing Core-owned
-// session by its sessionId rather than opening a workspace path. lsp.startServer is omitted
-// intentionally because starting a server in a remote workspace still requires the binding.
 var sessionAddressedLSPCommands = map[string]bool{
 	"lsp.stopServer":                   true,
 	"lsp.destroyServer":                true,
@@ -861,9 +854,7 @@ var sessionAddressedLSPCommands = map[string]bool{
 	"lsp.vcsRequest":                   true,
 }
 
-// isRemoteSessionCommand reports whether command addresses a session by its id rather than
-// through the request's remote workspace.
-func isRemoteSessionCommand(command string) bool {
+func isSessionAddressedCommand(command string) bool {
 	return strings.HasPrefix(command, "remote.") || sessionAddressedLSPCommands[command]
 }
 

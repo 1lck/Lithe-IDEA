@@ -59,10 +59,6 @@ func TestServeForwardsEveryLogFactOnce(t *testing.T) {
 	}
 }
 
-// TestStopForwardsTheLastFactsItWaitsThrough checks that StopAndDispose waits on
-// lsp.stopServer until Core reports disposable, never probes DestroyPluginBackend
-// or WaitBackendEvents beforehand, and forwards all catalog facts returned in the
-// destroy receipt once.
 func TestStopForwardsTheLastFactsItWaitsThrough(t *testing.T) {
 	kernel := &stoppingKernel{
 		t: t,
@@ -96,9 +92,6 @@ func TestRunnerWithoutLogSinkDropsFacts(t *testing.T) {
 	}
 }
 
-// stoppingKernel models Core's stop/destroy receipt sequence: the first stop
-// reports non-disposable "stopping", the second reports disposable "stopped",
-// and destroy returns the drained tail events without calling WaitBackendEvents.
 type stoppingKernel struct {
 	fakeKernel
 	t         *testing.T

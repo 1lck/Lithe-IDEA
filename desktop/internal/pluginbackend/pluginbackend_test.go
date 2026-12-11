@@ -453,7 +453,6 @@ func TestStopAndDisposeDestroysWithNonCancelledContextAfterDisposable(t *testing
 		if waitMs <= 0 || waitMs > maxStopWaitMilliseconds {
 			t.Errorf("waitMs = %d, want bounded positive wait", waitMs)
 		}
-		// Cancel caller ctx right as Core reports the session is disposable.
 		cancel()
 		return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 	}

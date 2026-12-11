@@ -35,13 +35,10 @@ const (
 	EventHostRequest = "hostRequest"
 	// eventWaitMilliseconds bounds one event wait. Core returns as soon as an
 	// event arrives, so this is an idle bound rather than a delay.
-	eventWaitMilliseconds = 5000
-	// defaultStopTimeout bounds StopAndDispose when the caller's context has no deadline.
-	defaultStopTimeout = 30 * time.Second
-	// maxStopWaitMilliseconds caps each bounded lsp.stopServer wait request.
+	eventWaitMilliseconds   = 5000
+	defaultStopTimeout      = 30 * time.Second
 	maxStopWaitMilliseconds = 60_000
-	// destroyCleanupTimeout bounds lsp.destroyServer after the session becomes disposable.
-	destroyCleanupTimeout = 5 * time.Second
+	destroyCleanupTimeout   = 5 * time.Second
 )
 
 var (
@@ -222,7 +219,7 @@ type Runner struct {
 	// that does not carry its own. Zero keeps Core's default.
 	initializeTimeout time.Duration
 	// logFacts receives the catalog facts Core attaches to runtime events. Nil
-	// drops them. logMu serializes batch forwarding between Serve and StopAndDispose.
+	// drops them.
 	logMu    sync.Mutex
 	logFacts LogFacts
 	// hostAPIFailed receives Core host-API catalog or authorization failures.
@@ -292,9 +289,6 @@ func (r *Runner) forwardLog(event core.BackendEvent) {
 	r.logFacts(core.LogLevel(event.Level), event.Event, fields)
 }
 
-// forwardLogBatch forwards the catalog facts in one event batch under logMu so
-// concurrent Serve and StopAndDispose drains keep batch ordering intact. logMu
-// is never held across user EventObserver callbacks.
 func (r *Runner) forwardLogBatch(events []core.BackendEvent) {
 	if r.logFacts == nil || len(events) == 0 {
 		return
@@ -681,14 +675,14 @@ func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, err
 		defer cancel()
 	}
 	deadline, _ := ctx.Deadline()
-	var firstStopErr error
+	var stopErrs error
 	for {
 		if err := ctx.Err(); err != nil {
-			return false, errors.Join(firstStopErr, err)
+			return false, errors.Join(stopErrs, err)
 		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return false, errors.Join(firstStopErr, context.DeadlineExceeded)
+			return false, errors.Join(stopErrs, context.DeadlineExceeded)
 		}
 		waitMs := 1
 		if remaining >= time.Millisecond {
@@ -698,8 +692,8 @@ func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, err
 			waitMs = maxStopWaitMilliseconds
 		}
 		receipt, stopErr := r.kernel.StopPluginBackend(ctx, session.ID, waitMs)
-		if stopErr != nil && firstStopErr == nil {
-			firstStopErr = stopErr
+		if stopErr != nil && !errors.Is(stopErrs, stopErr) {
+			stopErrs = errors.Join(stopErrs, stopErr)
 		}
 		if receipt.Disposable {
 			break
@@ -708,7 +702,7 @@ func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, err
 			if receipt.State == "stopping" {
 				continue
 			}
-			return false, firstStopErr
+			return false, stopErrs
 		}
 	}
 	destroyCtx, cancelDestroy := context.WithTimeout(context.WithoutCancel(ctx), destroyCleanupTimeout)
@@ -717,7 +711,7 @@ func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, err
 	if len(destroyReceipt.Events) > 0 {
 		r.forwardLogBatch(destroyReceipt.Events)
 	}
-	return destroyErr == nil && destroyReceipt.Destroyed, errors.Join(firstStopErr, destroyErr)
+	return destroyErr == nil && destroyReceipt.Destroyed, errors.Join(stopErrs, destroyErr)
 }
 
 // EventDiagnostics is the runtime event carrying a language server's diagnostics

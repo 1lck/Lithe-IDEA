@@ -31,15 +31,11 @@ type languageSessionState struct {
 	disposed    bool
 }
 
-// lockDispose serializes teardown of one LanguageSession while honoring ctx.Done().
-// disposeGate is lazily initialized under l.mu so zero-value &LanguageSession{...}
-// literals work without a constructor. Callers receiving alreadyDisposed == false
-// and err == nil must invoke unlock(disposed) once teardown finishes.
-func (l *LanguageSession) lockDispose(ctx context.Context) (alreadyDisposed bool, unlock func(disposed bool), err error) {
+func (l *LanguageSession) disposeOnce(ctx context.Context, teardown func() (bool, error)) error {
 	l.mu.Lock()
 	if l.disposed {
 		l.mu.Unlock()
-		return true, nil, nil
+		return nil
 	}
 	if l.disposeGate == nil {
 		l.disposeGate = make(chan struct{}, 1)
@@ -48,33 +44,29 @@ func (l *LanguageSession) lockDispose(ctx context.Context) (alreadyDisposed bool
 	l.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
-		return false, nil, err
+		return err
 	}
 	select {
 	case gate <- struct{}{}:
 	case <-ctx.Done():
-		return false, nil, ctx.Err()
+		return ctx.Err()
 	}
+	defer func() { <-gate }()
 
 	l.mu.Lock()
 	if l.disposed {
 		l.mu.Unlock()
-		<-gate
-		return true, nil, nil
+		return nil
 	}
 	l.mu.Unlock()
 
-	var releaseOnce sync.Once
-	return false, func(disposed bool) {
-		releaseOnce.Do(func() {
-			if disposed {
-				l.mu.Lock()
-				l.disposed = true
-				l.mu.Unlock()
-			}
-			<-gate
-		})
-	}, nil
+	disposed, err := teardown()
+	if disposed {
+		l.mu.Lock()
+		l.disposed = true
+		l.mu.Unlock()
+	}
+	return err
 }
 
 var nextLanguageOperation atomic.Uint64

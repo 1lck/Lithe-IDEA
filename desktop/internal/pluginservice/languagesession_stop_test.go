@@ -58,8 +58,6 @@ func TestStopLanguageServerSerializesConcurrentAndMultiTabTeardown(t *testing.T)
 	if err := os.MkdirAll(temporary, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Construct a zero-value LanguageSession struct literal (no constructor) to verify
-	// lazy disposeGate initialization under concurrent teardown.
 	session := &LanguageSession{
 		PluginID:   "org.example.lsp",
 		LanguageID: "fixture",
@@ -74,7 +72,6 @@ func TestStopLanguageServerSerializesConcurrentAndMultiTabTeardown(t *testing.T)
 
 	var wg sync.WaitGroup
 	errs := make(chan error, 3)
-	// First caller: direct StopLanguageServer.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -86,21 +83,18 @@ func TestStopLanguageServerSerializesConcurrentAndMultiTabTeardown(t *testing.T)
 		t.Fatal("first StopLanguageServer never entered Core stop")
 	}
 
-	// Second caller: concurrent StopLanguageServer on the same session.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		errs <- service.StopLanguageServer(ctx, session)
 	}()
 
-	// Third caller: concurrent StopDisplaced (simulating another tab/window or disable).
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		errs <- service.StopDisplaced(ctx, session.PluginID, session)
 	}()
 
-	// Fourth caller with a cancelled context must fail promptly instead of hanging on disposeGate.
 	cancelledCtx, cancelWaiter := context.WithCancel(context.Background())
 	cancelWaiter()
 	if err := service.StopLanguageServer(cancelledCtx, session); !errors.Is(err, context.Canceled) {
@@ -126,7 +120,6 @@ func TestStopLanguageServerSerializesConcurrentAndMultiTabTeardown(t *testing.T)
 		t.Fatalf("disposed session remained registered: %+v", found)
 	}
 
-	// Subsequent stopPlugin and StopLanguageServer calls are idempotent no-ops.
 	if err := service.stopPlugin(ctx, session.PluginID, session); err != nil {
 		t.Fatalf("repeat stopPlugin: %v", err)
 	}
