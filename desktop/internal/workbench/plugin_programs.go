@@ -136,11 +136,236 @@ func (r *vcsRuntime) detachPlugin(id string) func(context.Context) error {
 	return func(ctx context.Context) error { return errors.Join(stopPluginClients(ctx, &r.mu, clients), wait(ctx)) }
 }
 
-// detachPluginPrograms takes native handles on the UI thread, then returns the
-// current tab's language server and the bounded cleanup for the other native
-// owners. The caller stops the current tab's service as part of its lifecycle action.
+// detachPluginPrograms takes native handles across the current window and any
+// independent native windows sharing the same plugin root, suppresses concurrent
+// launches everywhere immediately, and returns the current tab's language server
+// along with a bounded stop function awaiting all tabs and peer windows.
 // Note: 卸载约束见 .agents/notes/implemented/bug-fix/2026-11-13-viva-plugin-install-enables-and-uninstall-cleans-state.md。
 func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, func(context.Context) error) {
+	currentServer, stopLocal := a.detachLocalPluginPrograms(id)
+	peers, peerApps := a.peerPluginWindows()
+	var peerWaits []func(context.Context) error
+	for _, peer := range peerApps {
+		peerWaits = append(peerWaits, peer.suppressPluginLaunches(id)...)
+	}
+	return currentServer, func(ctx context.Context) error {
+		var failures []error
+		failures = append(failures, stopLocal(ctx))
+		for _, wait := range peerWaits {
+			failures = append(failures, wait(ctx))
+		}
+		type peerDetach struct {
+			peer   peerPluginWindow
+			ch     chan peerDetachResult
+			postTo func(*App)
+		}
+		dispatched := make([]peerDetach, 0, len(peers))
+		for _, peer := range peers {
+			ch := make(chan peerDetachResult, 1)
+			var once sync.Once
+			postTo := func(target *App) {
+				target.post(func(win *App) {
+					once.Do(func() {
+						if win.plugins == nil {
+							ch <- peerDetachResult{}
+							return
+						}
+						server, stopTabs := win.detachLocalPluginPrograms(id)
+						ch <- peerDetachResult{service: win.plugins, server: server, stop: stopTabs}
+					})
+				})
+			}
+			postTo(peer.app)
+			dispatched = append(dispatched, peerDetach{peer: peer, ch: ch, postTo: postTo})
+		}
+		for _, item := range dispatched {
+			res, ok := awaitPeerDetach(ctx, item.peer, item.ch, item.postTo, id, &failures)
+			if !ok {
+				continue
+			}
+			if res.stop != nil {
+				failures = append(failures, res.stop(ctx))
+			}
+			if res.service != nil {
+				failures = append(failures, res.service.StopDisplaced(ctx, id, res.server))
+			}
+		}
+		return errors.Join(failures...)
+	}
+}
+
+type peerDetachResult struct {
+	service *pluginservice.Service
+	server  *pluginservice.LanguageSession
+	stop    func(context.Context) error
+}
+
+type peerSubscription struct {
+	app *App
+	sub *settingsSubscription
+}
+
+type peerPluginWindow struct {
+	app  *App
+	sub  *settingsSubscription
+	subs []peerSubscription
+}
+
+func (a *App) peerPluginWindows() ([]peerPluginWindow, []*App) {
+	if a.plugins == nil {
+		return nil, nil
+	}
+	localTabs := make(map[*App]bool)
+	localSessions := make(map[*windowSessions]bool)
+	for _, tab := range a.everyTab() {
+		localTabs[tab] = true
+		if tab.sessions != nil {
+			localSessions[tab.sessions] = true
+		}
+	}
+	settingsWindows.Lock()
+	defer settingsWindows.Unlock()
+	var peerApps []*App
+	bySession := make(map[*windowSessions]int)
+	var peers []peerPluginWindow
+	for target, sub := range settingsWindows.live {
+		if sub == nil || target.plugins == nil || localTabs[target] {
+			continue
+		}
+		if target.sessions != nil && localSessions[target.sessions] {
+			continue
+		}
+		if target.plugins.NormalizedRoot() != a.plugins.NormalizedRoot() {
+			continue
+		}
+		select {
+		case <-sub.done:
+			continue
+		default:
+		}
+		peerApps = append(peerApps, target)
+		if target.sessions == nil {
+			peers = append(peers, peerPluginWindow{
+				app:  target,
+				sub:  sub,
+				subs: []peerSubscription{{app: target, sub: sub}},
+			})
+			continue
+		}
+		if idx, exists := bySession[target.sessions]; exists {
+			peers[idx].subs = append(peers[idx].subs, peerSubscription{app: target, sub: sub})
+			continue
+		}
+		bySession[target.sessions] = len(peers)
+		peers = append(peers, peerPluginWindow{
+			app:  target,
+			sub:  sub,
+			subs: []peerSubscription{{app: target, sub: sub}},
+		})
+	}
+	return peers, peerApps
+}
+
+func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerDetachResult, postTo func(*App), id string, failures *[]error) (peerDetachResult, bool) {
+	activeSub := peer.sub
+	posted := map[*App]bool{peer.app: true}
+	for {
+		select {
+		case res := <-ch:
+			return res, true
+		case <-activeSub.done:
+			var next *peerSubscription
+			for i := range peer.subs {
+				candidate := &peer.subs[i]
+				select {
+				case <-candidate.sub.done:
+				default:
+					next = candidate
+				}
+				if next != nil {
+					break
+				}
+			}
+			if next != nil {
+				activeSub = next.sub
+				if !posted[next.app] && postTo != nil {
+					posted[next.app] = true
+					postTo(next.app)
+				}
+				continue
+			}
+			select {
+			case res := <-ch:
+				return res, true
+			default:
+			}
+			// Every tab of the peer window has closed; ensure every plugin service
+			// associated with that window stops any residual backend or language server
+			// before package files are removed.
+			for _, svc := range collectPeerPluginServices(peer) {
+				*failures = append(*failures, svc.StopDisplaced(ctx, id, nil))
+			}
+			return peerDetachResult{}, false
+		case <-ctx.Done():
+			*failures = append(*failures, ctx.Err())
+			return peerDetachResult{}, false
+		}
+	}
+}
+
+func collectPeerPluginServices(peer peerPluginWindow) []*pluginservice.Service {
+	seen := make(map[*pluginservice.Service]bool)
+	var services []*pluginservice.Service
+	add := func(app *App) {
+		if app == nil || app.plugins == nil || seen[app.plugins] {
+			return
+		}
+		seen[app.plugins] = true
+		services = append(services, app.plugins)
+	}
+	add(peer.app)
+	for _, entry := range peer.subs {
+		add(entry.app)
+	}
+	if peer.app != nil {
+		for _, tab := range peer.app.everyTab() {
+			add(tab)
+		}
+	}
+	return services
+}
+
+// suppressPluginLaunches marks id suppressed and cancels in-flight preparation
+// and discovery launches in a mutex-safe way from any thread so peer windows
+// cannot start new processes for id while a lifecycle teardown is in progress.
+func (a *App) suppressPluginLaunches(id string) []func(context.Context) error {
+	a.pluginServerMu.Lock()
+	delete(a.pluginServerRestarting, id)
+	a.pluginSettingsRestart.Delete(id)
+	if a.pluginServerSuppressed == nil {
+		a.pluginServerSuppressed = make(map[string]bool)
+	}
+	a.pluginServerSuppressed[id] = true
+	a.pluginServerRevision++
+	if a.pluginServerChanges == nil {
+		a.pluginServerChanges = make(map[string]uint64)
+	}
+	a.pluginServerChanges[id] = a.pluginServerRevision
+	for _, preparation := range a.pluginServerPreparations {
+		if preparation.pluginID == id {
+			preparation.stop()
+		}
+	}
+	a.pluginServerMu.Unlock()
+	return []func(context.Context) error{
+		a.pluginDiscoveryLaunches.stop(id),
+		a.buildProviderLaunches.stop(id),
+	}
+}
+
+// detachLocalPluginPrograms takes native handles on the window's UI thread across
+// every tab, returning the receiver's language server and bounded cleanup for the rest.
+func (a *App) detachLocalPluginPrograms(id string) (*pluginservice.LanguageSession, func(context.Context) error) {
 	var currentServer *pluginservice.LanguageSession
 	var stops []func(context.Context) error
 	for _, tab := range a.everyTab() {
@@ -211,9 +436,36 @@ func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, f
 	}
 }
 
-// allowPluginPrograms opens native launch admission after an installation or
-// explicit enable. The old starts were awaited before the package changed.
-func (a *App) allowPluginPrograms(id string) {
+// publishPluginLifecycleChange updates launch admission and refreshes plugin
+// state across the current window and any peer windows sharing the plugin root,
+// consuming accumulated unpublished intent when ticket is the latest reserved
+// transaction for id so failed follow-ups cannot drop prior succeeded activations.
+func (a *App) publishPluginLifecycleChange(id string, ticket *pluginservice.LifecycleTicket) {
+	allow, reload, ok := ticket.ConsumePublish()
+	if !ok {
+		return
+	}
+	if allow {
+		a.allowLocalPluginPrograms(id)
+	}
+	a.applyPluginLifecycleChange(reload)
+	peers, _ := a.peerPluginWindows()
+	for _, peer := range peers {
+		peer.app.post(func(target *App) {
+			if allow && ticket != nil && ticket.IsSuppressed() {
+				return
+			}
+			if allow {
+				target.allowLocalPluginPrograms(id)
+			}
+			target.applyPluginLifecycleChange(reload)
+		})
+	}
+}
+
+// allowLocalPluginPrograms opens native launch admission across every tab of the
+// current window after an installation or explicit enable.
+func (a *App) allowLocalPluginPrograms(id string) {
 	for _, tab := range a.everyTab() {
 		if tab.plugins != nil {
 			if err := tab.plugins.AllowRuntimePreparation(id); err != nil {
