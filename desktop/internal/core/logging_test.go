@@ -2,8 +2,12 @@ package core
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 // TestLoggingRoundTrip encodes a session's first lines with the real kernel, queries them back
@@ -150,5 +154,47 @@ func TestEncodeLogBatchPreviousWithoutFields(t *testing.T) {
 	}
 	if nilFields == without {
 		t.Fatalf("the previous event did not take part in deduplication: %+v", nilFields)
+	}
+}
+
+func TestResolveEngineLogSubjectUsesCoreFixture(t *testing.T) {
+	raw, err := os.ReadFile(contractfixture.CoreFixture("diagnostics/engine-logging-v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		ResolveSubject struct {
+			Payload EngineLogSubjectRequest `json:"payload"`
+			Result  EngineLogSubject        `json:"result"`
+		} `json:"resolveSubject"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewClient()
+	ctx := context.Background()
+	got, err := c.ResolveEngineLogSubject(ctx, fixture.ResolveSubject.Payload)
+	if err != nil {
+		t.Fatalf("ResolveEngineLogSubject(fixture): %v", err)
+	}
+	if got != fixture.ResolveSubject.Result {
+		t.Fatalf("ResolveEngineLogSubject(fixture) = %+v, want %+v", got, fixture.ResolveSubject.Result)
+	}
+
+	lspSubject, err := c.ResolveEngineLogSubject(ctx, EngineLogSubjectRequest{
+		Role:       "language_server",
+		ProviderID: "dev.lithe.test.lsp/language-server",
+		PluginID:   "dev.lithe.test.lsp",
+	})
+	if err != nil {
+		t.Fatalf("ResolveEngineLogSubject(language_server): %v", err)
+	}
+	if !strings.HasPrefix(lspSubject.Channel, "lsp/") || lspSubject.Segment == "" {
+		t.Fatalf("unexpected language_server subject: %+v", lspSubject)
+	}
+
+	if _, err := c.ResolveEngineLogSubject(ctx, EngineLogSubjectRequest{Role: "unknown", ProviderID: "id"}); err == nil {
+		t.Fatal("expected invalid role to fail")
 	}
 }

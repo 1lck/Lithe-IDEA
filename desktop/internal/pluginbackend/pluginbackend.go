@@ -179,9 +179,11 @@ type StartRequest struct {
 type Session struct {
 	// ID is Core's session identifier.
 	ID string
-	// PluginID and ProviderID identify what is running.
+	// PluginID and ProviderID identify what is running; Channel is the v2 log
+	// channel Core assigned when starting the session.
 	PluginID   string
 	ProviderID string
+	Channel    string
 	// Version comes from Core's validated launch plan, not a pathname or UI draft.
 	Version string
 	// ProcessID is the operating system process, when Core reports one.
@@ -505,6 +507,7 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		ID:         started.SessionID,
 		PluginID:   request.PluginID,
 		ProviderID: request.ProviderID,
+		Channel:    started.Channel,
 		Granted:    granted,
 	}
 	if plan.Owner != nil {

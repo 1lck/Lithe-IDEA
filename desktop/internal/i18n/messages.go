@@ -831,6 +831,34 @@ type LogFilterMessages struct {
 	UnterminatedRegex string
 }
 
+// Reason maps a Core filter parse error code to a localized explanation, falling back
+// to message for codes the catalog does not name.
+func (m LogFilterMessages) Reason(code, message string) string {
+	switch code {
+	case "emptyValue":
+		return m.EmptyValue
+	case "expressionTooLong":
+		return m.ExpressionTooLong
+	case "invalidEscape":
+		return m.InvalidEscape
+	case "invalidLevel":
+		return m.InvalidLevel
+	case "invalidOperator":
+		return m.InvalidOperator
+	case "invalidQuote":
+		return m.InvalidQuote
+	case "invalidRegex":
+		return m.InvalidRegex
+	case "regexTooLong":
+		return m.RegexTooLong
+	case "unterminatedQuote":
+		return m.UnterminatedQuote
+	case "unterminatedRegex":
+		return m.UnterminatedRegex
+	}
+	return message
+}
+
 // ErrorMessages wrap failures the client reports in its notice banner.
 type ErrorMessages struct {
 	Dismiss       string
