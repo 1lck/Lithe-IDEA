@@ -23,12 +23,13 @@ func (a *App) compactFolders() bool { return !a.settings.DisableCompactFolders }
 // setCompactFolders turns compact folders on or off in every open tab's project tree and
 // Commit window, and keeps the choice.
 func (a *App) setCompactFolders(compact bool) {
-	for _, tab := range a.openTabs() {
-		tab.settings.DisableCompactFolders = !compact
-		if p := tab.project; p != nil {
-			p.tree.rowsDirty = true
-			p.commit.files.invalidate()
-		}
+	if a.settings.DisableCompactFolders == !compact {
+		return
+	}
+	a.settings.DisableCompactFolders = !compact
+	if p := a.project; p != nil {
+		p.tree.rowsDirty = true
+		p.commit.files.invalidate()
 	}
 	a.saveSettings()
 }

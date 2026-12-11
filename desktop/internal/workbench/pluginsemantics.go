@@ -1046,18 +1046,23 @@ func (a *App) setDisableAutoCompletion(disabled bool) {
 		return
 	}
 	a.settings.DisableAutoCompletion = disabled
-	if disabled {
-		a.stopAutoCompletion()
-		if a.semantics.completion.automatic {
-			a.closeSemanticCompletion()
-		}
-		for _, pending := range slices.Clone(a.semantics.pending) {
-			if pending.kind == pluginSemanticCompletion && pending.automatic {
-				a.cancelSemantic(pending)
-			}
+	a.applyDisableAutoCompletion(disabled)
+	a.saveSettings()
+}
+
+func (a *App) applyDisableAutoCompletion(disabled bool) {
+	if !disabled {
+		return
+	}
+	a.stopAutoCompletion()
+	if a.semantics.completion.automatic {
+		a.closeSemanticCompletion()
+	}
+	for _, pending := range slices.Clone(a.semantics.pending) {
+		if pending.kind == pluginSemanticCompletion && pending.automatic {
+			a.cancelSemantic(pending)
 		}
 	}
-	a.saveSettings()
 }
 
 // completionTriggerContext asks the server for an explicit invocation. Core

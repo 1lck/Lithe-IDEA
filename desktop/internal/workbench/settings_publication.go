@@ -30,6 +30,7 @@ type settingsSubscription struct {
 	// Shared by live native windows and project tabs using the same directory.
 	editorPreferences *editorPreferencesPublication
 	editorGeneration  uint64
+	appGeneration     uint64
 	recentRevision    uint64
 }
 
@@ -49,12 +50,31 @@ func (a *App) subscribeSettings() {
 			break
 		}
 	}
+	pub := sub.editorPreferences
+	pub.Lock()
+	latestEditorGen := pub.latest.generation
+	latestAppGen := pub.appLatest.generation
+	pub.Unlock()
+	if a.settingsEditorGeneration > 0 {
+		sub.editorGeneration = a.settingsEditorGeneration
+	} else {
+		sub.editorGeneration = 1
+	}
+	if a.settingsAppGeneration > 0 {
+		sub.appGeneration = a.settingsAppGeneration
+	} else {
+		sub.appGeneration = 1
+	}
+	needsDrain := latestEditorGen != sub.editorGeneration || (latestAppGen > 0 && latestAppGen != sub.appGeneration)
 	a.settingsSubscription = sub
 	a.settingsPublication = sub.editorPreferences
 	settingsWindows.live[a] = sub
 	settingsWindows.Unlock()
 	if startWatch {
 		a.startEditorPreferencesWatch(sub.editorPreferences)
+	}
+	if needsDrain {
+		a.invalidator.Invalidate()
 	}
 }
 
@@ -140,6 +160,7 @@ func (a *App) drainSettings() {
 	}
 	a.drainEditorPreferencesWatch()
 	a.drainEditorPreferences()
+	a.drainAppSettings()
 	a.drainRecentChange(sub)
 	// Capture this frame's bounded batch; concurrent publishers request another wake.
 	count := len(sub.notices)

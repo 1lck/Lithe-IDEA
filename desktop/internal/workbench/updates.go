@@ -260,6 +260,69 @@ func (u *updater) store(into *settings) {
 	}
 }
 
+// syncPublishedUpdates updates this window's updater preferences from a published settings
+// snapshot without disturbing active downloads or repeating work when tabs share u.
+func (a *App) syncPublishedUpdates(stored settings) {
+	u := a.updates
+	if u == nil {
+		return
+	}
+	downloadSource := buildinfo.KnownDownloadSource(stored.DownloadSource)
+	sources := knownChannels(stored.UpdateSources)
+	skipped := knownChannels(stored.UpdateSkipped)
+	chosen := buildinfo.KnownChannel(stored.UpdateChannel)
+
+	u.mu.Lock()
+	if chosen == u.installed {
+		chosen = ""
+	}
+	returnNow := chosen != "" && stored.UpdateReturnNow && chosen == buildinfo.ChannelStable
+	restore := chosen != "" && stored.UpdateRestore && u.snapshots[chosen] != ""
+
+	auto := !stored.UpdatesManual
+	autoChanged := u.auto != auto
+	feedChanged := u.chosen != chosen || u.returnNow != returnNow || u.restore != restore ||
+		u.downloadSource != downloadSource || !maps.Equal(u.sources, sources)
+	statusChanged := autoChanged || feedChanged || !u.checkedAt.Equal(stored.UpdatesCheckedAt) || !maps.Equal(u.skipped, skipped)
+	if !statusChanged {
+		u.mu.Unlock()
+		return
+	}
+
+	u.auto = auto
+	u.checkedAt = stored.UpdatesCheckedAt
+	u.status.LastChecked = stored.UpdatesCheckedAt
+	u.chosen, u.returnNow, u.restore = chosen, returnNow, restore
+	if u.downloadSource != downloadSource {
+		u.downloadSource = downloadSource
+		u.resolvedSource = downloadSource
+		u.status.DownloadSource, u.status.ResolvedDownloadSource = downloadSource, downloadSource
+	}
+	u.sources = sources
+	u.skipped = skipped
+	if u.target.channel != "" {
+		version := u.status.Available
+		u.status.Skipped = version != "" && u.skipped[u.target.channel] == version
+	}
+	var stale string
+	if feedChanged && !u.updateBusy() {
+		stale = u.forget()
+	}
+	u.mu.Unlock()
+
+	if autoChanged {
+		if auto {
+			a.scheduleUpdateCheck(u.first)
+		} else {
+			a.stopUpdateCheck()
+		}
+	}
+	if stale != "" {
+		a.removeUpdatePayload(stale)
+	}
+	a.updatesChanged()
+}
+
 // newUpdateOpener is what makes the feed clients of a build packaged for installed, nil when
 // the build cannot update itself: a local build, or one without a key to check feeds with.
 func newUpdateOpener(installed, current string) func(updateTarget) (updateSource, error) {

@@ -15,8 +15,10 @@
       "desktop/internal/settingswindow/model.go",
       "desktop/internal/workbench/settings.go",
       "desktop/internal/workbench/settings_save.go",
+      "desktop/internal/workbench/app_settings_publication.go",
       "desktop/internal/store/keep.go",
-      "desktop/internal/settingswindow/window_state.go"
+      "desktop/internal/settingswindow/window_state.go",
+      "desktop/internal/settingswindow/editor_preferences_publication.go"
     ]
   },
   "windows": {
@@ -28,8 +30,10 @@
       "desktop/internal/settingswindow/model.go",
       "desktop/internal/workbench/settings.go",
       "desktop/internal/workbench/settings_save.go",
+      "desktop/internal/workbench/app_settings_publication.go",
       "desktop/internal/store/keep.go",
-      "desktop/internal/settingswindow/window_state.go"
+      "desktop/internal/settingswindow/window_state.go",
+      "desktop/internal/settingswindow/editor_preferences_publication.go"
     ]
   },
   "linux": {
@@ -41,8 +45,10 @@
       "desktop/internal/settingswindow/model.go",
       "desktop/internal/workbench/settings.go",
       "desktop/internal/workbench/settings_save.go",
+      "desktop/internal/workbench/app_settings_publication.go",
       "desktop/internal/store/keep.go",
-      "desktop/internal/settingswindow/window_state.go"
+      "desktop/internal/settingswindow/window_state.go",
+      "desktop/internal/settingswindow/editor_preferences_publication.go"
     ]
   },
   "legacy": {

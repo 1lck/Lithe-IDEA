@@ -90,6 +90,7 @@ type window struct {
 	editorDelayReady         bool
 	editorPrefsError         string
 	editorPreferencesChanged atomic.Pointer[editorPreferencesUpdate]
+	valuesChanged            atomic.Pointer[Values]
 	rainbowLight             rainbowPaletteEditor
 	rainbowDark              rainbowPaletteEditor
 	scheme                   schemeDraft
@@ -301,7 +302,11 @@ func newWindow(c *Controller, current Values) *window {
 	w.market.official = c.opts.MarketplaceOfficial
 	w.market.installed = c.opts.MarketplaceInstalled
 	w.market.customFetch = c.opts.FetchMarketplaceSource
-	w.market.setCustom(c.opts.MarketplaceSources)
+	marketplaceSources := c.opts.MarketplaceSources
+	if current.MarketplaceSources != nil {
+		marketplaceSources = current.MarketplaceSources
+	}
+	w.market.setCustom(marketplaceSources)
 	w.market.reportDiscarded = c.opts.MarketplaceError
 	w.market.search.rank = c.opts.MarketplaceRank
 	if current.MarketplaceQuery != nil {
@@ -463,6 +468,7 @@ func (w *window) takeQuery() (string, bool) {
 // takes a page request and what the plugin registry and the settings sources changed.
 func (w *window) wake() {
 	w.takeEditorPreferences()
+	w.takePublishedValues()
 	if q, ok := w.takeQuery(); ok {
 		// A search the workbench asks for is a search of the marketplace.
 		w.marketQuery = q

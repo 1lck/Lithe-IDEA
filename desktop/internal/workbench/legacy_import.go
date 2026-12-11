@@ -1,9 +1,7 @@
 package workbench
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -283,6 +281,7 @@ func (a *App) applyLegacyImport() {
 	for _, entry := range s.items {
 		chosen[entry.item] = entry.chosen
 	}
+	before := a.settings.clone()
 	a.performed("settings.import_legacy_apply", surfaceButton)
 	if chosen[legacyLanguage] {
 		a.setLanguage(*f.Language)
@@ -316,14 +315,15 @@ func (a *App) applyLegacyImport() {
 	batch := a.queueSettingsSave()
 	language := a.language()
 	expected := a.settings.clone()
+	imported := diffAppSettings(before, expected)
 	dir := a.store.Dir()
 	a.background(nil, settingsFlushTimeout, func(ctx context.Context) func(*App) {
 		err := batch.wait(ctx)
 		if err == nil {
 			var stored settings
 			_, err = store.At(dir).Load(settingsFile, &stored)
-			if err == nil {
-				err = sameJSON(stored, expected)
+			if err == nil && !sameAppSettingsFields(stored, expected, imported) {
+				err = errors.New("the saved file does not hold the imported values")
 			}
 		}
 		return func(a *App) {
@@ -378,19 +378,4 @@ func legacyFonts(current []fontprefs.Font, f legacyimport.Found, editor, termina
 		return nil, false
 	}
 	return append(fonts, current...), true
-}
-
-func sameJSON(stored, current any) error {
-	left, err := json.Marshal(stored)
-	if err != nil {
-		return err
-	}
-	right, err := json.Marshal(current)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(left, right) {
-		return errors.New("the saved file does not hold the imported values")
-	}
-	return nil
 }
