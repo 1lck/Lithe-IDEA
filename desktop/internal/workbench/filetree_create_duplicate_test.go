@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 type refusingTreeCreateKernel struct {
@@ -483,4 +484,271 @@ func TestProjectCloseWaitsForCreateAndDuplicateWithoutBlockingInput(t *testing.T
 		h.await("close after duplicate receipt", func() bool { return h.app.project == nil })
 		expectTreeFileBytes(t, root, "source copy.txt", "source.txt\n")
 	})
+}
+
+type gatedPartialFolderDuplicateKernel struct {
+	*testKernel
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (k *gatedPartialFolderDuplicateKernel) CopyWorkspaceEntry(ctx context.Context, root, source, target string) (core.WorkspaceEntry, error) {
+	destFull := filepath.Join(root, filepath.FromSlash(target))
+	if err := os.MkdirAll(destFull, 0o755); err != nil {
+		return core.WorkspaceEntry{}, err
+	}
+	// Simulate Core creating the destination folder and copying the first child before pausing.
+	if err := os.WriteFile(filepath.Join(destFull, "a.txt"), []byte("pkg/a.txt\n"), 0o644); err != nil {
+		return core.WorkspaceEntry{}, err
+	}
+	k.once.Do(func() { close(k.entered) })
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	select {
+	case <-k.release:
+	case <-wait.Done():
+		return core.WorkspaceEntry{}, wait.Err()
+	}
+	// Finish copying the remaining child into destFull; if destFull was renamed or deleted
+	// mid-copy, this fails and Core's cleanup leaves partial state behind.
+	if err := os.WriteFile(filepath.Join(destFull, "b.txt"), []byte("pkg/b.txt\n"), 0o644); err != nil {
+		_ = os.RemoveAll(destFull)
+		return core.WorkspaceEntry{}, &core.Error{Command: "workspace.copyEntry", Code: core.CodeUnknown, Message: err.Error()}
+	}
+	return core.WorkspaceEntry{Path: target, FullPath: destFull, Kind: "directory"}, nil
+}
+
+func TestProjectTreeDuplicateGuardsInFlightCopy(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "pkg/a.txt", "pkg/b.txt", "dest/.keep")
+	k := &gatedPartialFolderDuplicateKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		entered:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	unblock := sync.OnceFunc(func() { close(k.release) })
+	defer unblock()
+	h := newHarness(t, k)
+	t.Cleanup(unblock)
+	p := h.openTree(t, root)
+
+	pkg := p.tree.find("pkg")
+	if pkg == nil {
+		t.Fatal("missing pkg node")
+	}
+	h.app.duplicateTreeItem(p, pkg)
+
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+waiting:
+	for {
+		select {
+		case <-k.entered:
+			break waiting
+		case <-h.driver.Wakes():
+			if err := h.driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+		case <-deadline.C:
+			t.Fatal("duplicate did not reach controlled Core boundary")
+		}
+	}
+
+	// Simulate file watcher exposing the in-flight "pkg copy" folder in the tree.
+	h.app.listTree(p, "")
+	h.await("in-flight pkg copy row", func() bool {
+		return p.tree.find("pkg copy") != nil && p.tree.find("dest") != nil
+	})
+	copyNode := p.tree.find("pkg copy")
+	destNode := p.tree.find("dest")
+
+	wantNotice := h.shared("desktop.files.copyInProgress")
+
+	// 1. Concurrent rename of the in-flight destination folder must be rejected.
+	h.app.notice = ""
+	treePromptFor(h, p, treePromptRename, copyNode, "pkg renamed")
+	h.app.submitTreePrompt(p)
+	if h.app.notice != wantNotice {
+		t.Errorf("rename notice = %q, want %q", h.app.notice, wantNotice)
+	}
+	if !p.tree.prompt.open || p.tree.prompt.err != wantNotice {
+		t.Errorf("rename prompt state = %+v, want open with err %q", p.tree.prompt, wantNotice)
+	}
+	if _, err := os.Stat(filepath.Join(root, "pkg renamed")); !os.IsNotExist(err) {
+		t.Errorf("concurrent rename moved in-flight destination to pkg renamed: %v", err)
+	}
+	p.tree.prompt = treePrompt{}
+
+	// 1b. Concurrent create or duplicate on the in-flight destination folder must be rejected.
+	h.app.notice = ""
+	treePromptFor(h, p, treePromptNewFile, copyNode, "inside.txt")
+	h.app.submitTreePrompt(p)
+	if h.app.notice != wantNotice {
+		t.Errorf("create inside in-flight copy notice = %q, want %q", h.app.notice, wantNotice)
+	}
+	if _, err := os.Stat(filepath.Join(root, "pkg copy", "inside.txt")); !os.IsNotExist(err) {
+		t.Errorf("concurrent create wrote inside in-flight destination: %v", err)
+	}
+	p.tree.prompt = treePrompt{}
+
+	h.app.notice = ""
+	h.app.duplicateTreeItem(p, copyNode)
+	if h.app.notice != wantNotice {
+		t.Errorf("duplicate of in-flight copy notice = %q, want %q", h.app.notice, wantNotice)
+	}
+
+	// 2. Concurrent drag-drop / move of the in-flight destination folder must be rejected.
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	copyHit := h.treeRowHit("pkg copy")
+	destHit := h.treeRowHit("dest")
+	if h.app.treeDragAccept(copyHit.ID, destHit.ID) {
+		t.Error("treeDragAccept accepted dropping in-flight copy destination")
+	}
+	if h.app.treeDragAccept(h.treeRowHit("pkg").ID, destHit.ID) {
+		t.Error("treeDragAccept accepted dropping in-flight copy source")
+	}
+	h.app.notice = ""
+	h.app.moveTreeItem(p, "pkg copy", destNode.path)
+	if h.app.notice != wantNotice {
+		t.Errorf("move notice = %q, want %q", h.app.notice, wantNotice)
+	}
+	if _, err := os.Stat(filepath.Join(root, "dest", "pkg copy")); !os.IsNotExist(err) {
+		t.Errorf("concurrent move moved in-flight destination into dest: %v", err)
+	}
+
+	// 3. Concurrent delete of the in-flight destination folder (or source) must be rejected.
+	h.app.notice = ""
+	h.app.removeTreeItems(p, []string{"pkg copy"}, true)
+	if h.app.notice != wantNotice {
+		t.Errorf("delete destination notice = %q, want %q", h.app.notice, wantNotice)
+	}
+	if _, err := os.Stat(filepath.Join(root, "pkg copy")); err != nil {
+		t.Errorf("concurrent delete removed in-flight destination: %v", err)
+	}
+	h.app.notice = ""
+	h.app.removeTreeItems(p, []string{"pkg"}, true)
+	if h.app.notice != wantNotice {
+		t.Errorf("delete source notice = %q, want %q", h.app.notice, wantNotice)
+	}
+	if _, err := os.Stat(filepath.Join(root, "pkg")); err != nil {
+		t.Errorf("concurrent delete removed in-flight source: %v", err)
+	}
+
+	// Release the copy and verify the complete folder was copied intact.
+	unblock()
+	h.await("duplicate completed", func() bool {
+		return p.tree.pendingWrites == 0
+	})
+	if len(p.tree.copyTargets) != 0 || len(p.tree.copySources) != 0 {
+		t.Errorf("in-flight copy guards not released: targets=%v sources=%v", p.tree.copyTargets, p.tree.copySources)
+	}
+	expectTreeFileBytes(t, root, "pkg copy/a.txt", "pkg/a.txt\n")
+	expectTreeFileBytes(t, root, "pkg copy/b.txt", "pkg/b.txt\n")
+
+	// After completion, renaming "pkg copy" must succeed.
+	treePromptFor(h, p, treePromptRename, p.tree.find("pkg copy"), "pkg renamed")
+	h.app.submitTreePrompt(p)
+	h.await("post-copy rename", func() bool {
+		return p.tree.find("pkg renamed") != nil && p.tree.pendingWrites == 0
+	})
+	expectTreeFileBytes(t, root, "pkg renamed/a.txt", "pkg/a.txt\n")
+	expectTreeFileBytes(t, root, "pkg renamed/b.txt", "pkg/b.txt\n")
+}
+
+func TestProjectTreePromptLockedWhileBusyAndDismissedDoesNotOpenTab(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "keep.txt")
+	k := &gatedTreeCreateKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		entered:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	unblock := sync.OnceFunc(func() { close(k.release) })
+	defer unblock()
+	h := newHarness(t, k)
+	t.Cleanup(unblock)
+	p := h.openTree(t, root)
+
+	keepPath := filepath.Join(root, "keep.txt")
+	h.app.openFile(p, keepPath)
+	h.await("keep.txt tab open", func() bool {
+		return p.docs.byPath(keepPath) != nil
+	})
+
+	treePromptFor(h, p, treePromptNewFile, p.tree.root, "made.txt")
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	h.app.submitTreePrompt(p)
+
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+waiting:
+	for {
+		select {
+		case <-k.entered:
+			break waiting
+		case <-h.driver.Wakes():
+			if err := h.driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+		case <-deadline.C:
+			t.Fatal("create did not reach controlled Core boundary")
+		}
+	}
+
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+
+	// While busy, Cancel, Create, TextField, Close button, and Escape must all be locked.
+	if cancelHit := h.pageHit(h.shared("desktop.files.cancel")); !cancelHit.Disabled {
+		t.Error("Cancel button was not disabled while tree prompt is busy")
+	} else {
+		h.sendClick(center(cancelHit.Bounds))
+		if !p.tree.prompt.open {
+			t.Error("clicking Cancel closed busy tree prompt")
+		}
+	}
+	if createHit := h.pageHit(h.shared("desktop.files.create")); !createHit.Disabled {
+		t.Error("Create button was not disabled while tree prompt is busy")
+	}
+	if nameHit := h.pageHit(h.shared("desktop.files.name")); !nameHit.Disabled {
+		t.Error("Name text field was not disabled while tree prompt is busy")
+	}
+	if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+		t.Error("dialog close button was shown while tree prompt is busy")
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if !p.tree.prompt.open {
+		t.Error("Escape closed busy tree prompt")
+	}
+
+	// Even if the prompt is dismissed before Core returns, completion must not open or focus made.txt.
+	p.tree.prompt.open = false
+	unblock()
+	h.await("create finished after dismissal", func() bool {
+		return p.tree.pendingWrites == 0 && p.tree.find("made.txt") != nil
+	})
+	madePath := filepath.Join(root, "made.txt")
+	if _, err := os.Stat(madePath); err != nil {
+		t.Fatalf("made.txt missing on disk: %v", err)
+	}
+	if p.docs.byPath(madePath) != nil {
+		t.Errorf("dismissed create prompt still opened tab for %q", madePath)
+	}
+	if sel := p.selectedDocument(p.docs.group); sel == nil || sel.path != keepPath {
+		t.Errorf("selected document changed after dismissed create: got %v, want %q", sel, keepPath)
+	}
 }

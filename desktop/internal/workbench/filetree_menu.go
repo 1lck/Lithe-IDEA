@@ -376,8 +376,9 @@ func (a *App) treePromptDialog(c ui.C, p *project) {
 		pr.open = false
 		return
 	}
-	closed := ui.Modal(c, &pr.open, title, ui.ModalSpec{}, func() {
-		submitted := ui.TextField(c, &pr.name, i18n.Shared(language, "desktop.files.name"), i18n.Shared(language, "desktop.files.name")).FillWidth().Submitted()
+	open := pr.open
+	closed := ui.Modal(c, &open, title, ui.ModalSpec{NoClose: pr.busy}, func() {
+		submitted := ui.TextField(c, &pr.name, i18n.Shared(language, "desktop.files.name"), i18n.Shared(language, "desktop.files.name")).FillWidth().Disabled(pr.busy).Submitted()
 		if pr.err != "" {
 			ui.Text(c, pr.err).FontSize(12).Color(a.colors.Deleted)
 		}
@@ -385,15 +386,15 @@ func (a *App) treePromptDialog(c ui.C, p *project) {
 			c.After(func() { a.submitTreePrompt(p) })
 		}
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.files.cancel")).Outline().Clicked() {
-			pr.open = false
+		if ui.Button(c, i18n.Shared(language, "desktop.files.cancel")).Outline().Disabled(pr.busy).Clicked() && !pr.busy {
+			open = false
 		}
 		if ui.Button(c, confirm).Disabled(pr.busy).Clicked() {
 			c.After(func() { a.submitTreePrompt(p) })
 		}
 	})
-	if closed || !pr.open {
-		pr.kind, pr.node, pr.err, pr.name, pr.busy, pr.seq = treePromptNone, nil, "", "", false, 0
+	if (closed || !open) && !pr.busy {
+		pr.open, pr.kind, pr.node, pr.err, pr.name, pr.busy, pr.seq = false, treePromptNone, nil, "", "", false, 0
 	}
 }
 
@@ -441,7 +442,8 @@ func (a *App) createTreeItem(p *project) {
 	kind := pr.kind
 	parent := pr.node.path
 	rel := path.Join(parent, name)
-	if a.rejectRemovalWrite(p, "project_tree_create", rel) {
+	if a.rejectTreeWrite(p, "project_tree_create", true, rel) {
+		pr.err = a.notice
 		return
 	}
 	entryKind := "directory"
@@ -490,7 +492,7 @@ func (a *App) createTreeItem(p *project) {
 					pr.open, pr.kind, pr.node, pr.err, pr.name, pr.busy, pr.seq = false, treePromptNone, nil, "", "", false, 0
 				}
 				a.listTree(p, parent)
-				if kind == treePromptNewFile {
+				if samePrompt && kind == treePromptNewFile {
 					a.openFile(p, entry.FullPath)
 				}
 				a.loadGit(p)
@@ -519,7 +521,8 @@ func (a *App) renameTreeItem(p *project) {
 	}
 	oldRel := node.path
 	newRel := path.Join(path.Dir(oldRel), name)
-	if a.rejectRemovalWrite(p, "project_tree_rename", oldRel, newRel) {
+	if a.rejectTreeWrite(p, "project_tree_rename", true, oldRel, newRel) {
+		pr.err = a.notice
 		return
 	}
 	oldFull := filepath.Join(p.root, filepath.FromSlash(oldRel))
@@ -554,6 +557,10 @@ func (a *App) commitTreeMove(p *project, from, to string) {
 	}
 	p.tree.beginWrite()
 	a.saveDocumentsThenOrAbort(p, a.documentsUnder(p, source), func() {
+		if a.rejectTreeWrite(p, op, true, from, to) {
+			p.tree.endWrite()
+			return
+		}
 		a.background(p, 0, func(ctx context.Context) func(*App) {
 			var before []byte
 			var entry core.WorkspaceEntry

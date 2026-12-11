@@ -36,16 +36,19 @@ func (a *App) duplicateTreeItem(p *project, n *treeNode) {
 		return
 	}
 	sourceRel := n.path
-	if a.rejectRemovalWrite(p, "project_tree_duplicate", sourceRel, path.Dir(sourceRel)) {
+	if a.rejectTreeWrite(p, "project_tree_duplicate", false, sourceRel) {
+		return
+	}
+	if parent := treeParentPath(sourceRel); parent != "" && a.rejectTreeWrite(p, "project_tree_duplicate", true, parent) {
 		return
 	}
 	a.performed("workspace.file.duplicate", surfaceContextMenu)
-	p.tree.beginWrite()
-	root, kernel := p.root, a.kernel
+	p.tree.beginCopySource(sourceRel)
+	root, kernel, tree := p.root, a.kernel, &p.tree
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		entry, err := duplicateTreeEntry(ctx, kernel, root, sourceRel)
+		entry, err := duplicateTreeEntry(ctx, kernel, tree, root, sourceRel)
 		return func(a *App) {
-			defer p.tree.endWrite()
+			defer tree.endCopySource(sourceRel)
 			if err != nil {
 				a.operationFailed("project_tree_duplicate", documentLogError(err))
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.files.duplicateFailed", map[string]string{"reason": treeErrorReason(err)}))
@@ -60,7 +63,7 @@ func (a *App) duplicateTreeItem(p *project, n *treeNode) {
 // duplicateTreeEntry supplies native sibling facts to Core's workspace.planDuplicate and copies
 // through workspace.copyEntry without replacing an existing entry, replanning on collision
 // within a bounded retry budget.
-func duplicateTreeEntry(ctx context.Context, kernel Kernel, root, sourceRel string) (core.WorkspaceEntry, error) {
+func duplicateTreeEntry(ctx context.Context, kernel Kernel, tree *fileTree, root, sourceRel string) (core.WorkspaceEntry, error) {
 	if kernel == nil {
 		return core.WorkspaceEntry{}, errors.ErrUnsupported
 	}
@@ -90,7 +93,17 @@ func duplicateTreeEntry(ctx context.Context, kernel Kernel, root, sourceRel stri
 			return core.WorkspaceEntry{}, err
 		}
 		target := path.Join(sourceDir, chosen)
+		if tree != nil && tree.reserveCopyTarget(target) != copyTargetReserved {
+			if len(existing) >= maxDuplicateExisting {
+				return core.WorkspaceEntry{}, &core.Error{Code: core.CodeEntryExists, Command: "workspace.copyEntry"}
+			}
+			existing = append(existing, chosen)
+			continue
+		}
 		entry, err := kernel.CopyWorkspaceEntry(ctx, root, sourceRel, target)
+		if tree != nil {
+			tree.releaseCopyTarget(target)
+		}
 		var refusal *core.Error
 		if !errors.As(err, &refusal) || refusal.Code != core.CodeEntryExists {
 			return entry, err
