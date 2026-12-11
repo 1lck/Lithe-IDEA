@@ -3,13 +3,16 @@ package workbench
 import (
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -370,5 +373,83 @@ func TestAgentHistoryClearingSearchByKeyboardReloadsAllSessions(t *testing.T) {
 
 	if v.history.searching() || len(v.history.sessions) != 2 {
 		t.Fatalf("after clearing search by backspace: searching=%v sessions=%d; want false and 2", v.history.searching(), len(v.history.sessions))
+	}
+}
+
+// History session rows show singular message and subagent labels when count == 1 and plural
+// templates otherwise (#2953).
+func TestAgentHistoryCountSingularAndPlural(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		langCode string
+		want     []string
+		forbid   []string
+	}{
+		{
+			name:     "en",
+			langCode: "en",
+			want:     []string{"· 1 message", "1 subagent", "· 2 messages", "3 subagents", "· 0 messages"},
+			forbid:   []string{"· 1 messages", "1 subagents"},
+		},
+		{
+			name:     "zh-Hans",
+			langCode: "zh-Hans",
+			want:     []string{"· 1 条消息", "1 个子代理", "· 2 条消息", "3 个子代理", "· 0 条消息"},
+			forbid:   []string{"· 1 messages", "1 subagents"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: tc.langCode, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			fake := &recordCore{lines: []uint64{10}}
+			h := newHarnessWithOptions(t, Options{
+				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
+				AgentKernel: agents.NewClient(fake),
+			})
+			root := t.TempDir()
+			h.open(root)
+			if err := h.driver.Resize(1200, 800); err != nil {
+				t.Fatal(err)
+			}
+			v := &h.app.agentsView
+			v.catalog = []agents.CatalogAgent{{
+				PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample",
+				Forms: []string{"conversation"}, MayRun: true, ReadsSessions: true, MayReadSessions: true,
+			}}
+			v.configured = true
+			v.tab = agentsTabHistory
+			v.history = agentHistory{
+				loaded: true,
+				total:  3,
+				sessions: []agents.RecordedSession{
+					{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "One each", MessageCount: 1, SubagentCount: 1},
+					{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Multiple", MessageCount: 2, SubagentCount: 3},
+					{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s3", Path: "/s3.jsonl", Cwd: root, Title: "Zero", MessageCount: 0, SubagentCount: 0},
+				},
+			}
+			v.history.rebuildRows()
+			h.click(center(h.button(itemAgents)))
+			h.app.post(func(a *App) { a.layout.right = 520 })
+			h.redraw()
+			h.redraw()
+			h.settle()
+
+			var painted []string
+			for _, text := range h.driver.Snapshot().Texts {
+				painted = append(painted, text.Value)
+			}
+			for _, want := range tc.want {
+				if !slices.Contains(painted, want) {
+					t.Errorf("missing expected rendered count %q; painted=%q", want, strings.Join(painted, " | "))
+				}
+			}
+			for _, bad := range tc.forbid {
+				if slices.Contains(painted, bad) {
+					t.Errorf("unexpected plural label %q rendered for count=1", bad)
+				}
+			}
+		})
 	}
 }

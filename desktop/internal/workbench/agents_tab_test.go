@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
 // Opening a recorded history session in an editor tab shows it without starting a CLI,
@@ -149,5 +150,82 @@ func TestAgentTabInspectorWidthClamps(t *testing.T) {
 	v.adoptAgentInspector()
 	if v.inspectorWidth < agentInspectorMinWidth || v.inspectorWidth > agentInspectorMaxWidth {
 		t.Fatalf("inspectorWidth = %v, out of [%v, %v]", v.inspectorWidth, agentInspectorMinWidth, agentInspectorMaxWidth)
+	}
+}
+
+// Floating session overview renders singular reviewValueOne for 1 changed file and reviewValue
+// for 2+ changed files (#2953).
+func TestAgentOverviewReviewCountSingularAndPlural(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		langCode string
+		files    int
+		want     string
+		forbid   string
+	}{
+		{name: "en-one", langCode: "en", files: 1, want: "1 file ›", forbid: "1 files ›"},
+		{name: "en-two", langCode: "en", files: 2, want: "2 files ›"},
+		{name: "zh-one", langCode: "zh-Hans", files: 1, want: "1 文件 ›"},
+		{name: "zh-two", langCode: "zh-Hans", files: 2, want: "2 文件 ›"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: tc.langCode, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			h := newHarnessWithOptions(t, Options{
+				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
+				AgentKernel: agents.NewClient(&agentCore{}),
+			})
+			root := t.TempDir()
+			h.open(root)
+			if err := h.driver.Resize(1440, 900); err != nil {
+				t.Fatal(err)
+			}
+			agent := agents.CatalogAgent{
+				PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample",
+				Forms: []string{"conversation"}, MayRun: true,
+			}
+			conversation := liveConversation("agent-1")
+			conversation.agent = agent
+			conversation.transcript = agents.NewTranscript("agent-1", agent.PluginID, agent.AgentID)
+			fixturePrompt(conversation.transcript, "Fix issue")
+			fixtureAccepted(conversation.transcript, 1)
+			for i := range tc.files {
+				path := filepath.Join(root, "file"+string(rune('a'+i))+".go")
+				fixtureEvent(conversation.transcript, agents.Event{
+					Kind: "toolCall", Turn: 1, ToolCallID: "edit-" + string(rune('a'+i)), ToolKind: "edit", Status: "completed",
+					Locations: []agents.ToolLocation{{Path: path}},
+				})
+			}
+			fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+
+			v := &h.app.agentsView
+			v.catalog = []agents.CatalogAgent{agent}
+			v.configured = true
+			v.conversations = []*agentConversation{conversation}
+			h.app.openAgentTab(h.app.project, conversation)
+			if h.app.chrome.isOpen(catalogIndex[itemProject]) {
+				h.app.reduceChrome(core.ToggleChrome(itemProject))
+			}
+			if h.app.chrome.isOpen(catalogIndex[itemAgents]) {
+				h.app.reduceChrome(core.ToggleChrome(itemAgents))
+			}
+			v.inspectorOpen = false
+			h.redraw()
+			h.redraw()
+			h.settleChain()
+
+			var painted []string
+			for _, text := range h.driver.Snapshot().Texts {
+				painted = append(painted, text.Value)
+			}
+			if !slices.Contains(painted, tc.want) {
+				t.Fatalf("missing expected overview value %q; painted=%q", tc.want, strings.Join(painted, " | "))
+			}
+			if tc.forbid != "" && slices.Contains(painted, tc.forbid) {
+				t.Fatalf("unexpected plural overview value %q rendered for 1 file", tc.forbid)
+			}
+		})
 	}
 }
