@@ -143,8 +143,20 @@ func TestAgentWorkspaceFilesAreAddedThroughTheAtPopover(t *testing.T) {
 		t.Fatal("standalone workspace-file button is still shown")
 	}
 	typeComposer(t, h, conversation, "@")
-	h.shownText(i18n.Shared(h.app.language(), "desktop.agents.context.openFiles"))
 	h.shownText("README.md")
+	openSub := i18n.SharedFormat(h.app.language(), "desktop.agents.dock2.fileSubState", map[string]string{
+		"dir": "", "state": i18n.Shared(h.app.language(), "desktop.agents.dock2.fileOpen"),
+	})
+	h.shownText(openSub)
+	rows := conversation.composer.rows
+	openIndex := slices.IndexFunc(rows, func(row agentComposerRow) bool { return row.path == filepath.Join(p.root, "README.md") })
+	if openIndex != 0 {
+		t.Fatalf("README.md open row index = %d, want first in %d rows", openIndex, len(rows))
+	}
+	openCount := len(agentContextOpenFiles(p, ""))
+	if len(rows) != openCount+len(conversation.composer.files.results) {
+		t.Fatalf("flat composer rows = %d, open %d + workspace %d", len(rows), openCount, len(conversation.composer.files.results))
+	}
 	typeComposer(t, h, conversation, "@guide")
 	typeComposer(t, h, conversation, "@cart")
 	h.await("latest workspace search", func() bool {

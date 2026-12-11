@@ -647,14 +647,26 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 		})
 		return
 	}
-	tones := a.agentTones()
+	tokens := a.agentTokens()
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
 	wide := agentLayoutAt(c) != agentLayoutNarrow
-	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
-		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
-			Shadow(gfx.ShadowSM).Pad(1).Clip()
+	settingsConv := live
+	if settingsConv == nil || !agentDockHasSettings(settingsConv.transcript) {
+		if agentDockHasSettings(conversation.transcript) {
+			settingsConv = conversation
+		} else {
+			settingsConv = nil
+		}
+	}
+	metersConv := live
+	if metersConv == nil || !agentShowsMeters(metersConv.transcript, wide) {
+		metersConv = conversation
+	}
+	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(6, 12, 0, 12).Children(func() {
+		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
+			Background(tokens.elevated).Pad(0).Clip()
 		if conversation.drop.Over() {
-			shell = shell.Border(1, a.colors.Accent).Ring(3, tones.accentSoft)
+			shell = shell.Border(1, tokens.accent).Ring(2, tokens.accentSoft)
 		}
 		var field ui.Box
 		shell.Children(func() {
@@ -667,51 +679,62 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, remove)
 				})
 			}
-			ui.Column(c).FillWidth().PadX(max(agentPromptTextX-a.theme.Metrics.TextInsetX(), 0)).Children(func() {
-				field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
-					i18n.SharedFormat(lang, "desktop.agents.record.continuePlaceholder", map[string]string{
-						"send": shortcuts.Keycaps(agentSendChord),
-					})).
-					ReadOnly(record.continuing).FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
-					OnPaste(func(text string) bool {
-						if record.continuing {
-							return false
-						}
-						return a.pasteIntoPrompt(conversation, text)
-					})
-			})
+			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+				i18n.SharedFormat(lang, "desktop.agents.dock2.dormantPlaceholder", map[string]string{
+					"send": shortcuts.Keycaps(agentSendChord),
+				})).
+				ReadOnly(record.continuing).FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
+				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
+				OnPaste(func(text string) bool {
+					if record.continuing {
+						return false
+					}
+					return a.pasteIntoPrompt(conversation, text)
+				})
 			if field.State().Focused && live == nil && !record.warmed {
 				c.After(func() { a.warmRecord(p, record) })
 			}
 			if field.Shortcut(ui.Primary, "enter") && ready {
 				c.After(func() { a.continueRecord(p, record) })
 			}
-			ui.Row(c).FillWidth().PadSides(5, 9, 7, 9).Gap(6).Items(ui.Center).Children(func() {
-				if !record.continuing {
-					a.agentAttachButton(c.Part("attach"), conversation)
-				}
-				switch {
-				case record.continuing:
-					ui.Spinner(c).Size(12, 12)
-					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
+			if record.continuing {
+				ui.Row(c.Part("status")).FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
+					ui.Spinner(c).Size(10, 10)
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
 						Ellipsis().Shrink(1).MinWidth(0)
-				case live != nil:
-					a.agentSettingsPills(c.Part("settings"), p, live, wide)
-				default:
-					if record.warming {
-						ui.Spinner(c).Size(12, 12)
+				})
+			}
+			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
+				ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
+					if !record.continuing {
+						a.agentAttachButton(c.Part("attach"), conversation)
 					}
-					ui.Text(c, a.agentDisplayName(record.agent)).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
-						Ellipsis().Shrink(1).MinWidth(0)
-				}
+					switch {
+					case settingsConv != nil:
+						width := ui.State[float32](c, "composer-width")
+						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
+						a.agentSettingsPills(c.Part("settings"), p, settingsConv, wide, *width)
+					case !record.continuing:
+						if record.warming {
+							ui.Spinner(c).Size(12, 12)
+						}
+						ui.Text(c, a.agentDisplayName(record.agent)).FontSize(agentMetaFontSize).Color(tokens.textMuted).
+							Ellipsis().Shrink(1).MinWidth(0)
+					}
+				})
 				ui.Spacer(c)
-				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
-					c.After(func() { a.continueRecord(p, record) })
-				}
+				ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+					if agentShowsMeters(metersConv.transcript, wide) {
+						a.agentMeters(c.Part("meters"), metersConv, wide)
+					}
+					if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
+						c.After(func() { a.continueRecord(p, record) })
+					}
+				})
 			})
 		})
-		a.agentInlinePrompt(field, conversation)
-		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
+		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
+		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
 		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})
 }
