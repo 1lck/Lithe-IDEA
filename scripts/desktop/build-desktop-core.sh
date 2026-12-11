@@ -496,10 +496,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
 # Core main at 5aa5b75a (#313): git.localExcludePlan respects later negations and ignoreCase;
 # git.watchContext returns ignoreCase when includeIgnoreCase is true.
-# TEMPORARY: Lithe-core-rust #319 head (47e0e0a2, on top of 5aa5b75a): extends
+# TEMPORARY: Lithe-core-rust #319 head (8976d8fe, on top of 5aa5b75a): extends
 # git.resolveFileContext with forMenu/pendingStaging/menu and shared fixture
 # file-menu-context-v1.json. Replace with Core main's squashed commit before merge.
-PINNED_CORE_REVISION="47e0e0a22df5f18468cee6f55c8d35ff77f1e0a4"
+PINNED_CORE_REVISION="8976d8fe098c594774b43c03bf9f253fc3b6a812"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
