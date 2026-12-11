@@ -496,10 +496,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
 # Core main at 5aa5b75a (#313): git.localExcludePlan respects later negations and ignoreCase;
 # git.watchContext returns ignoreCase when includeIgnoreCase is true.
-# Core #321 at 5a75cbbd (feat/push-rejected-update-2759, on top of 5aa5b75a): git push reports
+# Core #321 at 5cff91d5 (feat/push-rejected-update-2759, on top of 5aa5b75a): git push reports
 # git_push_rejected with pushRejection, git.updatePlan plans the pushRejected stage and git.write
 # pushUpdate updates then pushes again; moves to main once #321 merges.
-PINNED_CORE_REVISION="5a75cbbdc2a5d35dbead2be77a4378ad30f91f36"
+PINNED_CORE_REVISION="5cff91d5011be7fb99b6404f23695f2642ba0f33"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
