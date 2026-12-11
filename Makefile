@@ -1,0 +1,19 @@
+# Forwards every goal to desktop/Makefile, so make run in the repository root is the same as
+# make -C desktop run. The targets and what they do are defined only in desktop/Makefile; make with
+# no goal prints them. Variables given on the command line (ARCH=amd64, NO_SIGN=1, ...) and in the
+# environment (LITHE_CORE_RUST_DIR) reach desktop/Makefile unchanged.
+
+FIRST_GOAL := $(firstword $(MAKECMDGOALS))
+
+.DEFAULT_GOAL := forward-to-desktop
+.PHONY: forward-to-desktop $(MAKECMDGOALS)
+
+# One sub-make receives all goals in the order given, so make clean build keeps its order and
+# desktop/Makefile builds a shared prerequisite once.
+forward-to-desktop $(FIRST_GOAL):
+	+@$(MAKE) --no-print-directory -C desktop $(MAKECMDGOALS)
+
+# The other goals were already handed to the sub-make above. The no-op recipe keeps make from
+# reporting that there is nothing to be done for them.
+$(filter-out $(FIRST_GOAL),$(MAKECMDGOALS)):
+	@:
