@@ -1,0 +1,536 @@
+package pluginservice
+
+import (
+	"archive/zip"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+)
+
+func installTxFixture(t *testing.T, root string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		pkg := filepath.Join(root, id, "1.0.0")
+		if err := os.MkdirAll(pkg, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","version":"1.0.0"}`
+		if err := os.WriteFile(filepath.Join(pkg, pluginpkg.ManifestFile), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func writeTxArchive(t *testing.T, id, version string) string {
+	t.Helper()
+	archive := filepath.Join(t.TempDir(), id+"-"+version+".zip")
+	file, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(file)
+	manifest := `{"schemaVersion":0,"id":"` + id + `","displayName":"Tx Fixture","version":"` + version + `","pluginAPIVersion":0,"requires":{"outputLinkMatchers":0},"outputLinkMatchers":[{"id":"frame","pattern":"at (?P<path>[\\w/.]+\\.txt):(?P<line>\\d+)","scope":"run"}],"vendor":{"id":"io.github.example","displayName":"Example","signatureRequirement":"none"},"permissions":[],"activationEvents":[],"languages":[]}`
+	entry, err := writer.Create(id + "/plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(writer.Close(), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return archive
+}
+
+func prepareTxPlan(t *testing.T, service *Service, id, version string) plugininstall.Plan {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	plan, err := service.Installer.Prepare(ctx, plugininstall.Request{
+		ArchivePath: writeTxArchive(t, id, version),
+		Root:        service.Root,
+		Source:      plugintrust.Disk,
+	})
+	if err != nil {
+		t.Fatalf("prepare %s@%s: %v", id, version, err)
+	}
+	return plan
+}
+
+type overlapKernel struct {
+	fakeKernel
+	armed        atomic.Bool
+	enableCalled chan struct{}
+	enableOnce   sync.Once
+}
+
+func (k *overlapKernel) PlanPluginLifecycle(ctx context.Context, request core.PluginLifecycleRequest) (core.PluginLifecycle, error) {
+	if k.armed.Load() && request.Action == core.PluginEnable {
+		k.enableOnce.Do(func() { close(k.enableCalled) })
+	}
+	return k.fakeKernel.PlanPluginLifecycle(ctx, request)
+}
+
+func TestLifecycleDifferentPluginsRunInParallel(t *testing.T) {
+	const alpha, beta = "dev.lithe.test.alpha", "dev.lithe.test.beta"
+	root := t.TempDir()
+	service, err := Open(&fakeKernel{}, store.At(t.TempDir()), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installTxFixture(t, root, alpha, beta)
+	if err := service.Manager.SetEnabled(alpha, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Manager.SetEnabled(beta, true); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stopping, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unlockStop := func() { releaseOnce.Do(func() { close(release) }) }
+
+	alphaDone := make(chan struct{})
+	var alphaErr error
+	go func() {
+		defer close(alphaDone)
+		alphaErr = service.Uninstall(ctx, alpha, nil, func(stopCtx context.Context) error {
+			close(stopping)
+			select {
+			case <-release:
+				return nil
+			case <-stopCtx.Done():
+				return stopCtx.Err()
+			}
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		unlockStop()
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		select {
+		case <-alphaDone:
+		case <-deadline.C:
+			t.Error("alpha uninstall did not finish in cleanup")
+		}
+	})
+
+	select {
+	case <-stopping:
+	case <-ctx.Done():
+		t.Fatalf("alpha uninstall never reached native stop: %v", ctx.Err())
+	}
+
+	betaCtx, betaCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer betaCancel()
+	if err := service.Disable(betaCtx, beta, nil); err != nil {
+		t.Fatalf("disable of unrelated plugin %s blocked behind %s stop: %v", beta, alpha, err)
+	}
+	if _, err := service.Enable(betaCtx, beta); err != nil {
+		t.Fatalf("enable of unrelated plugin %s blocked behind %s stop: %v", beta, alpha, err)
+	}
+	if err := service.Uninstall(betaCtx, beta, nil); err != nil {
+		t.Fatalf("uninstall of unrelated plugin %s blocked behind %s stop: %v", beta, alpha, err)
+	}
+
+	// Verify queued same-plugin cancellation does not wedge the lane for later callers.
+	cancelledCtx, cancelWaiter := context.WithCancel(ctx)
+	waiterTicket := service.ReserveLifecycle(alpha)
+	waiterDone := make(chan error, 1)
+	go func() {
+		defer waiterTicket.Release()
+		waiterDone <- waiterTicket.Acquire(cancelledCtx)
+	}()
+	cancelWaiter()
+	select {
+	case err := <-waiterDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled waiter = %v, want context.Canceled", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("cancelled waiter never exited: %v", ctx.Err())
+	}
+
+	unlockStop()
+	select {
+	case <-alphaDone:
+	case <-ctx.Done():
+		t.Fatalf("alpha uninstall did not finish: %v", ctx.Err())
+	}
+	if alphaErr != nil {
+		t.Fatalf("alpha uninstall failed: %v", alphaErr)
+	}
+	if err := service.Uninstall(ctx, alpha, nil); !errors.Is(err, pluginmanager.ErrUnknownPlugin) {
+		t.Fatalf("post-cancel lane check = %v, want ErrUnknownPlugin", err)
+	}
+}
+
+func TestLifecycleOverlapUninstallThenEnableDoesNotRace(t *testing.T) {
+	const id = "dev.lithe.test.overlap"
+	root := t.TempDir()
+	prefs := store.At(t.TempDir())
+	kernel := &overlapKernel{enableCalled: make(chan struct{})}
+	service, err := Open(kernel, prefs, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installTxFixture(t, root, id)
+	if err := service.Manager.SetEnabled(id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stopping, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unlockStop := func() { releaseOnce.Do(func() { close(release) }) }
+
+	uninstallDone := make(chan struct{})
+	var uninstallErr error
+	go func() {
+		defer close(uninstallDone)
+		uninstallErr = service.Uninstall(ctx, id, nil, func(stopCtx context.Context) error {
+			close(stopping)
+			select {
+			case <-release:
+				return nil
+			case <-stopCtx.Done():
+				return stopCtx.Err()
+			}
+		})
+	}()
+	enableDone := make(chan struct{})
+	var enableErr error
+	t.Cleanup(func() {
+		cancel()
+		unlockStop()
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		for _, ch := range []chan struct{}{uninstallDone, enableDone} {
+			select {
+			case <-ch:
+			case <-deadline.C:
+				t.Error("lifecycle worker did not finish in cleanup")
+			}
+		}
+	})
+
+	select {
+	case <-stopping:
+	case <-ctx.Done():
+		t.Fatalf("uninstall never reached native stop: %v", ctx.Err())
+	}
+
+	kernel.armed.Store(true)
+	go func() {
+		defer close(enableDone)
+		_, enableErr = service.Enable(ctx, id)
+	}()
+
+	select {
+	case <-kernel.enableCalled:
+		t.Fatal("enable reached Core planning before ongoing uninstall finished")
+	case <-enableDone:
+		t.Fatalf("enable completed (%v) before ongoing uninstall finished", enableErr)
+	default:
+	}
+
+	unlockStop()
+	select {
+	case <-uninstallDone:
+	case <-ctx.Done():
+		t.Fatalf("uninstall failed to finish: %v", ctx.Err())
+	}
+	if uninstallErr != nil {
+		t.Fatalf("uninstall failed: %v", uninstallErr)
+	}
+	select {
+	case <-enableDone:
+	case <-ctx.Done():
+		t.Fatalf("enable never finished after uninstall: %v", ctx.Err())
+	}
+	if !errors.Is(enableErr, pluginmanager.ErrUnknownPlugin) {
+		t.Fatalf("enable after uninstall = %v, want %v", enableErr, pluginmanager.ErrUnknownPlugin)
+	}
+	entries, err := service.Manager.Installed()
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("installed after uninstall+enable = %v, err = %v", entries, err)
+	}
+}
+
+func TestLifecycleOverlapInstallAndUninstallInBothOrders(t *testing.T) {
+	t.Run("install then uninstall leaves uninstalled", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		const id = "io.github.example.install-then-uninstall"
+		root := t.TempDir()
+		service, err := Open(core.NewClient(), store.At(t.TempDir()), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := prepareTxPlan(t, service, id, "1.0.0")
+		installTicket := service.ReserveLifecycle(id)
+		uninstallTicket := service.ReserveLifecycle(id)
+
+		inPrepare, releasePrepare := make(chan struct{}), make(chan struct{})
+		var releaseOnce sync.Once
+		unlockPrepare := func() { releaseOnce.Do(func() { close(releasePrepare) }) }
+
+		var out InstallOutcome
+		installDone := make(chan struct{})
+		uninstallDone := make(chan struct{})
+		var uninstallErr error
+		t.Cleanup(func() {
+			cancel()
+			unlockPrepare()
+			deadline := time.NewTimer(5 * time.Second)
+			defer deadline.Stop()
+			for _, ch := range []chan struct{}{installDone, uninstallDone} {
+				select {
+				case <-ch:
+				case <-deadline.C:
+					t.Error("install/uninstall worker did not exit in cleanup")
+				}
+			}
+		})
+
+		go func() {
+			defer close(installDone)
+			out = service.CommitInstall(ctx, installTicket, plan, func() {
+				close(inPrepare)
+				select {
+				case <-releasePrepare:
+				case <-ctx.Done():
+				}
+			})
+		}()
+
+		select {
+		case <-inPrepare:
+		case <-ctx.Done():
+			t.Fatalf("install never reached preparing hook: %v", ctx.Err())
+		}
+
+		go func() {
+			defer close(uninstallDone)
+			uninstallErr = service.UninstallWithTicket(ctx, uninstallTicket, id, nil)
+		}()
+
+		if installTicket.IsCurrent() {
+			t.Fatal("install ticket remained current after uninstall was reserved")
+		}
+		if !uninstallTicket.IsCurrent() {
+			t.Fatal("uninstall ticket is not current")
+		}
+
+		unlockPrepare()
+		<-installDone
+		<-uninstallDone
+		if !out.Installed || out.CommitErr != nil || out.EnableErr != nil {
+			t.Fatalf("install outcome = %+v", out)
+		}
+		if uninstallErr != nil {
+			t.Fatalf("uninstall failed: %v", uninstallErr)
+		}
+		if _, err := os.Stat(filepath.Join(root, id)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("package survived uninstall: %v", err)
+		}
+	})
+
+	t.Run("uninstall then install leaves installed and enabled", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		const id = "io.github.example.uninstall-then-install"
+		root := t.TempDir()
+		service, err := Open(core.NewClient(), store.At(t.TempDir()), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installTxFixture(t, root, id)
+		if err := service.Manager.SetEnabled(id, false); err != nil {
+			t.Fatal(err)
+		}
+		plan := prepareTxPlan(t, service, id, "2.0.0")
+
+		uninstallTicket := service.ReserveLifecycle(id)
+		installTicket := service.ReserveLifecycle(id)
+
+		stopping, release := make(chan struct{}), make(chan struct{})
+		var releaseOnce sync.Once
+		unlock := func() { releaseOnce.Do(func() { close(release) }) }
+
+		uninstallDone := make(chan struct{})
+		installDone := make(chan struct{})
+		var uninstallErr error
+		var out InstallOutcome
+		t.Cleanup(func() {
+			cancel()
+			unlock()
+			deadline := time.NewTimer(5 * time.Second)
+			defer deadline.Stop()
+			for _, ch := range []chan struct{}{uninstallDone, installDone} {
+				select {
+				case <-ch:
+				case <-deadline.C:
+					t.Error("uninstall/install worker did not exit in cleanup")
+				}
+			}
+		})
+
+		go func() {
+			defer close(uninstallDone)
+			uninstallErr = service.UninstallWithTicket(ctx, uninstallTicket, id, nil, func(stopCtx context.Context) error {
+				close(stopping)
+				select {
+				case <-release:
+					return nil
+				case <-stopCtx.Done():
+					return stopCtx.Err()
+				}
+			})
+		}()
+
+		select {
+		case <-stopping:
+		case <-ctx.Done():
+			t.Fatalf("uninstall never reached stop: %v", ctx.Err())
+		}
+
+		go func() {
+			defer close(installDone)
+			out = service.CommitInstall(ctx, installTicket, plan, nil)
+		}()
+
+		unlock()
+		<-uninstallDone
+		<-installDone
+		if uninstallErr != nil {
+			t.Fatalf("uninstall failed: %v", uninstallErr)
+		}
+		if !out.Installed || !out.Enabled || out.CommitErr != nil || out.EnableErr != nil {
+			t.Fatalf("reinstall outcome = %+v, want installed and enabled after prior uninstall cleared disabled choice", out)
+		}
+		entries, err := service.Manager.Installed()
+		if err != nil || len(entries) != 1 || entries[0].Installed.Version != "2.0.0" || !entries[0].Enabled {
+			t.Fatalf("installed entries = %+v, err = %v", entries, err)
+		}
+	})
+
+	t.Run("update preserves explicit disable choice", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		const id = "io.github.example.disabled-update"
+		root := t.TempDir()
+		service, err := Open(core.NewClient(), store.At(t.TempDir()), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installTxFixture(t, root, id)
+		if err := service.Manager.SetEnabled(id, false); err != nil {
+			t.Fatal(err)
+		}
+		plan := prepareTxPlan(t, service, id, "2.0.0")
+		out := service.CommitInstall(ctx, nil, plan, nil)
+		if !out.Installed || out.Enabled || out.CommitErr != nil || out.EnableErr != nil {
+			t.Fatalf("disabled update outcome = %+v, want installed=true enabled=false", out)
+		}
+	})
+}
+
+func TestLifecycleDuplicateUninstallAndRetryAfterStopFailure(t *testing.T) {
+	const id = "dev.lithe.test.retry"
+	root := t.TempDir()
+	service, err := Open(&fakeKernel{}, store.At(t.TempDir()), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installTxFixture(t, root, id)
+	if err := service.Manager.SetEnabled(id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stopFailure := errors.New("fixture stop failed")
+	if err := service.Uninstall(ctx, id, nil, func(context.Context) error { return stopFailure }); !errors.Is(err, stopFailure) {
+		t.Fatalf("failed uninstall = %v, want %v", err, stopFailure)
+	}
+	if _, err := os.Stat(filepath.Join(root, id, "1.0.0")); err != nil {
+		t.Fatalf("failed stop deleted package: %v", err)
+	}
+
+	// Retry succeeds and releases lane cleanly; duplicate uninstall gets ErrUnknownPlugin.
+	if err := service.Uninstall(ctx, id, nil); err != nil {
+		t.Fatalf("retry uninstall failed: %v", err)
+	}
+	if err := service.Uninstall(ctx, id, nil); !errors.Is(err, pluginmanager.ErrUnknownPlugin) {
+		t.Fatalf("duplicate uninstall = %v, want ErrUnknownPlugin", err)
+	}
+	if service.HasActiveLifecycle(id) {
+		t.Fatal("lifecycle lane stayed active after uninstall completed")
+	}
+}
+
+func TestLifecycleRootNormalizationMatchesEquivalentPaths(t *testing.T) {
+	const id = "dev.lithe.test.norm"
+	root := t.TempDir()
+	prefs := store.At(t.TempDir())
+	serviceA, err := Open(&fakeKernel{}, prefs, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	altRoot := filepath.Join(root, "sub", "..") + string(filepath.Separator)
+	serviceB, err := OpenAnother(&fakeKernel{}, prefs, altRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !SameRoot(serviceA.Root, serviceB.Root) {
+		t.Fatalf("SameRoot(%q, %q) = false", serviceA.Root, serviceB.Root)
+	}
+	installTxFixture(t, root, id)
+
+	ticketA := serviceA.ReserveLifecycle(id)
+	defer ticketA.Release()
+	if !serviceB.HasActiveLifecycle(id) {
+		t.Fatal("equivalent normalized root did not observe active lifecycle")
+	}
+
+	ticketEarly := serviceB.ReserveLifecycle(id)
+	ticketEarly.Release() // Release before Acquire must not disturb ticketA or future reservations.
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := ticketA.Acquire(ctx); err != nil {
+		t.Fatalf("ticketA acquire failed: %v", err)
+	}
+	obs := serviceB.ObserveDisplaced(id)
+	if ticketA.IsCurrent() {
+		t.Fatal("ObserveDisplaced on equivalent root did not invalidate ticketA")
+	}
+	if !obs.IsCurrent() {
+		t.Fatal("fresh displacement observation is not current")
+	}
+	ticketA.Release()
+	if serviceB.HasActiveLifecycle(id) {
+		t.Fatal("lane stayed active after ticketA released")
+	}
+
+	_ = pluginhost.Declared()
+}
