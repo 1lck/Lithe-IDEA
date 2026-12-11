@@ -227,62 +227,42 @@ func (a *App) recordPluginInstallCleanup(ctx context.Context, err error) {
 }
 
 func (a *App) commitPluginInstall(ctx context.Context, plan plugininstall.Plan, feedback settingswindow.PluginInstallFeedback) func(*App) {
-	work, finish, err := a.plugins.BeginRuntimeInstallation(ctx, plan.ID)
-	if err == nil {
-		defer func() { a.recordPluginInstallCleanup(work, finish()) }()
-		ctx = work
-		err = ctx.Err()
+	ticket := a.plugins.ReserveLifecycle(plan.ID)
+	result := a.plugins.CommitInstall(ctx, ticket, plan, feedback.Preparing)
+	if result.CleanupErr != nil {
+		a.recordPluginInstallCleanup(ctx, result.CleanupErr)
 	}
-	if err == nil {
-		if feedback.Preparing != nil {
-			feedback.Preparing()
-		}
-		_, err = a.plugins.Installer.Commit(plan)
-	}
-	var approval *plugininstall.ApprovalError
-	var enableErr error
 	var displaced displacement
-	if err == nil || errors.As(err, &approval) {
-		// Confirming the install is the user choosing to use the plugin, so it
-		// works at once; a choice the user already made, such as disabling
-		// the plugin before this update, is kept. An enabled plugin turns off
-		// the plugins that served one of its languages.
-		var outcome pluginmanager.Outcome
-		outcome, enableErr = a.plugins.Manager.EnableInstalled(plan.ID)
-		displaced = a.describeDisplacement(ctx, plan.ID, outcome.Displaced)
-	}
-	if err != nil && approval == nil {
+	if result.Installed {
+		displaced = a.describeDisplacement(ctx, plan.ID, result.Displaced)
+	} else {
 		a.recordPluginInstallCleanup(ctx, a.plugins.Installer.Discard(plan))
 	}
 	return func(a *App) {
-		installed := err == nil
-		if enableErr != nil {
-			a.operationFailed("plugin_enable", enableErr)
+		if result.EnableErr != nil {
+			a.operationFailed("plugin_enable", result.EnableErr)
 		}
-		if err != nil {
-			if approval != nil {
-				installed = true
-				// The package is on disk; only its approval record failed, so the
-				// user is not told the installation failed. The next installation
-				// of the same version asks again.
-				a.operationFailed("plugin_approval", err)
-			} else if !errors.Is(err, context.Canceled) {
-				a.operationFailed("plugin_commit", err)
+		if result.ApprovalErr != nil {
+			// The package is on disk; only its approval record failed, so the
+			// user is not told the installation failed. The next installation
+			// of the same version asks again.
+			a.operationFailed("plugin_approval", result.ApprovalErr)
+		} else if result.CommitErr != nil {
+			if !errors.Is(result.CommitErr, context.Canceled) {
+				a.operationFailed("plugin_commit", result.CommitErr)
 			}
 			// log-exempt: the user may cancel runtime preparation before publication.
 		}
-		if installed && plan.ID != "" {
-			// The installation was just enabled, unless the user had disabled the
-			// plugin, so a disable tombstone from a previous version must not
-			// block its server.
-			a.allowPluginPrograms(plan.ID)
-		}
+		// Always stop displaced plugins' programs even if a later transaction
+		// for plan.ID superseded this install callback; stopDisplaced checks
+		// displacement observations before acting and startPluginServer picks
+		// whichever plugin currently owns each shared language.
 		a.stopDisplaced(displaced)
-		a.applyPluginLifecycleChange(installed)
-		if !installed && feedback.Failure != nil {
-			feedback.Failure(err)
+		a.publishPluginLifecycleChange(plan.ID, ticket)
+		if !result.Installed && feedback.Failure != nil {
+			feedback.Failure(result.CommitErr)
 		}
-		feedback.Finish(!installed)
+		feedback.Finish(!result.Installed)
 	}
 }
 
@@ -326,9 +306,11 @@ func (a *App) setPluginEnabled(id string, enabled bool) {
 	if a.plugins == nil {
 		return
 	}
+	ticket := a.plugins.ReserveLifecycle(id)
 	var server *pluginservice.LanguageSession
 	var stop func(context.Context) error
 	if !enabled {
+		ticket.Suppress()
 		server, stop = a.detachPluginPrograms(id)
 	}
 	a.background(nil, pluginStateTimeout+pluginServerStopTimeout, func(ctx context.Context) func(*App) {
@@ -337,23 +319,18 @@ func (a *App) setPluginEnabled(id string, enabled bool) {
 		if enabled {
 			// Enabling a plugin turns off the plugins that served one of its
 			// languages; their programs stop once the window has detached them.
-			var list []pluginmanager.Displaced
-			list, err = a.plugins.Manager.Enable(id)
+			var list []pluginservice.DisplacedPlugin
+			list, err = a.plugins.EnableWithTicket(ctx, ticket, id)
 			displaced = a.describeDisplacement(ctx, id, list)
 		} else {
-			err = a.plugins.Disable(ctx, id, server, stop)
+			err = a.plugins.DisableWithTicket(ctx, ticket, id, server, stop)
 		}
 		return func(a *App) {
 			if err != nil {
 				a.operationFailed("plugin_enable", err)
 			}
-			if enabled {
-				// An enable clears the tombstone a disable left for an in-flight start.
-				a.allowPluginPrograms(id)
-			}
 			a.stopDisplaced(displaced)
-			// Enabling and disabling both change the detected build systems across tabs.
-			a.applyPluginLifecycleChange(err == nil)
+			a.publishPluginLifecycleChange(id, ticket)
 		}
 	})
 }
@@ -364,22 +341,28 @@ func (a *App) uninstallPlugin(id string) {
 		return
 	}
 	states := a.pluginState.Load()
-	if states == nil {
+	installed := states != nil && (*states)[id].Installed
+	if !installed && !a.plugins.HasActiveLifecycle(id) {
 		return
 	}
-	if state := (*states)[id]; !state.Installed {
-		return
-	}
-	// Detach native owners on their window thread before asking Core to remove
-	// anything. The stopPrograms step waits for every tab, including late starts.
+	// Reserve the transaction and detach native owners on the window thread before
+	// asking Core to remove anything. The stopPrograms step waits for every tab
+	// and peer window, including late starts.
+	ticket := a.plugins.ReserveLifecycle(id)
+	ticket.Suppress()
 	server, stop := a.detachPluginPrograms(id)
 	a.background(nil, pluginInstallTimeout, func(ctx context.Context) func(*App) {
-		err := a.plugins.Uninstall(ctx, id, server, stop)
+		err := a.plugins.UninstallWithTicket(ctx, ticket, id, server, stop)
+		duplicate := errors.Is(err, pluginmanager.ErrUnknownPlugin)
 		return func(a *App) {
 			if err != nil {
-				a.operationFailed("plugin_uninstall", err)
+				if duplicate {
+					// log-exempt: 预期的缺失：重复触发卸载时前序事务已完成删除。
+				} else {
+					a.operationFailed("plugin_uninstall", err)
+				}
 			}
-			a.applyPluginLifecycleChange(err == nil)
+			a.publishPluginLifecycleChange(id, ticket)
 		}
 	})
 }

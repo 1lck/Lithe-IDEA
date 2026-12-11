@@ -5,7 +5,7 @@
   "capability": "根据暂存改动生成提交信息，并选择供应商来源、输出语言、正文和附加指令。",
   "owner": "Git / AI",
   "verification": "在设置的 AI 生成页修改来源、语言、正文与附加指令，再对暂存改动生成提交信息；已有输入时确认替换，核对暂存内容变化后旧结果被拒绝，生成不会自动提交。",
-  "notes": "供应商从现有命令行工具配置发现；未提供任意供应商与密钥的手动输入界面。生成请求依赖可用凭据和网络服务。",
+  "notes": "供应商从现有命令行工具配置发现；支持用户本机配置中的 http:// 与 https:// 端点，未提供任意供应商与密钥的手动输入界面。生成请求依赖可用凭据和网络服务。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -15,7 +15,8 @@
       "desktop/internal/workbench/ai_generation.go",
       "desktop/internal/settingswindow/ai_generation_view.go",
       "desktop/internal/ai/commit.go",
-      "desktop/internal/ai/provider.go"
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go"
     ]
   },
   "windows": {
@@ -27,7 +28,8 @@
       "desktop/internal/workbench/ai_generation.go",
       "desktop/internal/settingswindow/ai_generation_view.go",
       "desktop/internal/ai/commit.go",
-      "desktop/internal/ai/provider.go"
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go"
     ]
   },
   "linux": {
@@ -39,7 +41,8 @@
       "desktop/internal/workbench/ai_generation.go",
       "desktop/internal/settingswindow/ai_generation_view.go",
       "desktop/internal/ai/commit.go",
-      "desktop/internal/ai/provider.go"
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go"
     ]
   },
   "legacy": {

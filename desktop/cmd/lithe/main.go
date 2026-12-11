@@ -94,9 +94,11 @@ func main() {
 	}
 	// An app started from Finder or the Dock gets only the system PATH; take the login shell's
 	// before any project services start. The CLI requests above are synchronous pure rules.
+	var startupLogs *core.BufferedLogEmitter
 	var refreshLoginEnvironment func() error
 	if !file {
-		refreshLoginEnvironment = loginenv.Activate()
+		startupLogs = &core.BufferedLogEmitter{}
+		refreshLoginEnvironment = loginenv.ActivateWithLogger(startupLogs)
 	}
 	version := desktop.Version()
 	options := workbench.DesktopOptions(client, preferences, version)
@@ -124,6 +126,13 @@ func main() {
 			fields := core.LogErrorFields(claimErr)
 			fields["operation"] = "single_instance_claim"
 			logs.Emit(core.LevelWarn, "app.background.operation_failed", "", fields)
+		}
+	}
+	if startupLogs != nil {
+		if logs != nil {
+			startupLogs.Attach(logs)
+		} else {
+			startupLogs.Attach(nil)
 		}
 	}
 	if refreshLoginEnvironment != nil {

@@ -10,6 +10,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/file_changes.go",
+      "desktop/internal/core/file_changes_test.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/filetree_dnd.go",
       "desktop/internal/workbench/filetree_clipboard.go",
@@ -17,6 +19,7 @@
       "desktop/internal/workbench/filetree_batch.go",
       "desktop/internal/workbench/filetree_openin.go",
       "desktop/internal/workbench/filetree_clipboard_test.go",
+      "desktop/internal/workbench/filetree_create_duplicate_test.go",
       "desktop/internal/fileclipboard/revision_darwin.go"
     ]
   },
@@ -24,6 +27,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/file_changes.go",
+      "desktop/internal/core/file_changes_test.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/filetree_dnd.go",
       "desktop/internal/workbench/filetree_clipboard.go",
@@ -31,6 +36,7 @@
       "desktop/internal/workbench/filetree_batch.go",
       "desktop/internal/workbench/filetree_openin.go",
       "desktop/internal/workbench/filetree_clipboard_test.go",
+      "desktop/internal/workbench/filetree_create_duplicate_test.go",
       "desktop/internal/fileclipboard/revision_windows.go"
     ]
   },
@@ -38,6 +44,8 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/file_changes.go",
+      "desktop/internal/core/file_changes_test.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/filetree_dnd.go",
       "desktop/internal/workbench/filetree_clipboard.go",
@@ -45,6 +53,7 @@
       "desktop/internal/workbench/filetree_batch.go",
       "desktop/internal/workbench/filetree_openin.go",
       "desktop/internal/workbench/filetree_clipboard_test.go",
+      "desktop/internal/workbench/filetree_create_duplicate_test.go",
       "desktop/internal/fileclipboard/revision_other.go"
     ]
   },

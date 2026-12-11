@@ -51,9 +51,6 @@ func (s *Service) CallView(ctx context.Context, call ViewCall) (json.RawMessage,
 	if s == nil || s.Host == nil || s.kernel == nil {
 		return nil, false, ErrBackendUnavailable
 	}
-	if !validFunctionID(call.Function) {
-		return nil, false, errors.New("invalid view function")
-	}
 	session := s.Host.Running(call.PluginID)
 	if session == nil {
 		if call.Close {

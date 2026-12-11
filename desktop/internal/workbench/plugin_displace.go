@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
@@ -18,7 +18,7 @@ import (
 // display names the notice shows, by plugin ID and by language ID.
 type displacement struct {
 	enabledID string
-	displaced []pluginmanager.Displaced
+	displaced []pluginservice.DisplacedPlugin
 	plugins   map[string]string
 	languages map[string]string
 	// err is why the names could not be read; the notice then shows IDs.
@@ -28,7 +28,7 @@ type displacement struct {
 // describeDisplacement reads the names of the plugins and languages in displaced.
 // It reads the installed manifests, so it runs off the window thread, and only
 // when something was displaced.
-func (a *App) describeDisplacement(ctx context.Context, enabledID string, displaced []pluginmanager.Displaced) displacement {
+func (a *App) describeDisplacement(ctx context.Context, enabledID string, displaced []pluginservice.DisplacedPlugin) displacement {
 	d := displacement{enabledID: enabledID, displaced: displaced}
 	if len(displaced) == 0 {
 		return d
@@ -51,8 +51,8 @@ func (a *App) describeDisplacement(ctx context.Context, enabledID string, displa
 
 // stopDisplaced stops the programs of every displaced plugin and tells the user
 // which plugin was turned off and why. The choice is already recorded, so no start
-// picks the plugin again; once a plugin stopped, the enabled plugin's server starts
-// for the documents of the shared languages that are open.
+// picks the plugin again; once a plugin stopped, the currently enabled plugin's
+// server starts for the documents of the shared languages that are open.
 func (a *App) stopDisplaced(d displacement) {
 	if a.plugins == nil || len(d.displaced) == 0 {
 		return
@@ -62,10 +62,14 @@ func (a *App) stopDisplaced(d displacement) {
 	}
 	p := a.project
 	for _, item := range d.displaced {
+		if !item.Observation.IsCurrent() {
+			continue
+		}
 		id, languages := item.PluginID, item.LanguageIDs
+		ticket := a.plugins.ReserveLifecycle(id)
 		server, stop := a.detachPluginPrograms(id)
 		a.background(nil, pluginServerStopTimeout, func(ctx context.Context) func(*App) {
-			err := a.plugins.StopDisplaced(ctx, id, server, stop)
+			err := a.plugins.StopDisplacedWithTicket(ctx, ticket, id, server, stop)
 			return func(a *App) {
 				if err != nil {
 					a.backgroundFailed("plugin_displace", err)

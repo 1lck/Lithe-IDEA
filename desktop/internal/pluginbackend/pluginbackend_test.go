@@ -224,14 +224,14 @@ func TestStartVerifiesThePlanAndStartsTheProcess(t *testing.T) {
 	root := backendPackage(t)
 	plan := packagedPlan()
 	plan.Backend.HostServices = []string{pluginhost.MethodPrefix + "workspace/stat", pluginhost.MethodPrefix + "editor/applyEdits"}
-	kernel := &fakeKernel{plan: plan, started: core.PluginBackendStarted{SessionID: "session-1"}}
+	kernel := &fakeKernel{plan: plan, started: core.PluginBackendStarted{SessionID: "session-1", Channel: "plugins/example/host"}}
 	runner := New(kernel, echoServices(t))
 
 	session, err := runner.Start(context.Background(), startRequest(root))
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	if session.ID != "session-1" || session.PluginID != "example" || session.ProviderID != "example/provider" {
+	if session.ID != "session-1" || session.PluginID != "example" || session.ProviderID != "example/provider" || session.Channel != "plugins/example/host" {
 		t.Fatalf("session = %+v", session)
 	}
 	if want := filepath.Join(root, "bin", "server"); kernel.started_.ExecutablePath != want {

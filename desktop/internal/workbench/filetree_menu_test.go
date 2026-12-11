@@ -308,9 +308,10 @@ func TestProjectTreeCreatesRenamesAndDeletes(t *testing.T) {
 	treePromptFor(h, p, treePromptNewFile, folder, "made.txt")
 	h.app.submitTreePrompt(p)
 	made := filepath.Join(root, "a", "made.txt")
-	if _, err := os.Stat(made); err != nil {
-		t.Fatalf("new file: %v", err)
-	}
+	h.await("the new file", func() bool {
+		_, err := os.Stat(made)
+		return err == nil
+	})
 	h.await("the new file's row", func() bool { return p.tree.find("a/made.txt") != nil })
 	h.await("the new file's tab", func() bool { return p.docs.byPath(made) != nil })
 
@@ -375,9 +376,9 @@ func TestProjectTreePromptRejectsUnusableNames(t *testing.T) {
 	}
 	p.tree.prompt.open = true
 	h.app.submitTreePrompt(p)
-	if p.tree.prompt.err == "" || !p.tree.prompt.open {
-		t.Fatalf("an existing name left the dialog %+v", p.tree.prompt)
-	}
+	h.await("existing name rejected", func() bool {
+		return !p.tree.prompt.busy && p.tree.prompt.err != "" && p.tree.prompt.open
+	})
 }
 
 func TestDocumentsUnderSpansOneFolder(t *testing.T) {

@@ -229,6 +229,21 @@ func readProcessMemory(ctx context.Context, kernel processMemoryKernel, reading 
 	}
 	// The table is timed by the middle of its reading, which takes some milliseconds.
 	sampledAt := uint64((before + (time.Since(memoryEpoch)-before)/2) / time.Microsecond)
+	request := core.MemoryRequest{
+		HostProcessID: reading.host,
+		Processes:     memoryProcesses(table),
+		Roles:         reading.roles,
+		SampledAt:     &sampledAt,
+		Previous:      reading.previous,
+	}
+	if reading.logicalProcessors > 0 {
+		request.LogicalProcessors = &reading.logicalProcessors
+	}
+	return kernel.SummarizeProcessMemory(ctx, request)
+}
+
+// memoryProcesses converts a native process table into the rows Core summarizes.
+func memoryProcesses(table []sysinfo.Process) []core.MemoryProcess {
 	processes := make([]core.MemoryProcess, 0, len(table))
 	for _, row := range table {
 		process := core.MemoryProcess{
@@ -254,17 +269,7 @@ func readProcessMemory(ctx context.Context, kernel processMemoryKernel, reading 
 		}
 		processes = append(processes, process)
 	}
-	request := core.MemoryRequest{
-		HostProcessID: reading.host,
-		Processes:     processes,
-		Roles:         reading.roles,
-		SampledAt:     &sampledAt,
-		Previous:      reading.previous,
-	}
-	if reading.logicalProcessors > 0 {
-		request.LogicalProcessors = &reading.logicalProcessors
-	}
-	return kernel.SummarizeProcessMemory(ctx, request)
+	return processes
 }
 
 // memoryRoles names the processes this window started: each language server and each plugin

@@ -85,7 +85,8 @@ type Service struct {
 	leftoversMu      sync.Mutex
 	startupLeftovers []processledger.Record
 	// Root is the directory installed packages live in.
-	Root string
+	Root           string
+	normalizedRoot string
 	// Manager owns the installed set, uninstall and enablement.
 	Manager *pluginmanager.Manager
 	// Installer prepares and commits an installation.
@@ -221,6 +222,7 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 	service := &Service{
 		startupLeftovers:  leftovers,
 		Root:              root,
+		normalizedRoot:    NormalizeRoot(root),
 		Manager:           pluginmanager.New(kernel, root, approvals, state),
 		Installer:         plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
 		Backend:           pluginbackend.New(kernel, hostServices),

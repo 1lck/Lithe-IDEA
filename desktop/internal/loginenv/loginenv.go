@@ -18,9 +18,17 @@
 package loginenv
 
 import (
+	"context"
 	"os"
 	"strings"
 	"sync"
+)
+
+const (
+	spanEventShellEnvironment = "app.shell.environment"
+	sourceStartup             = "startup"
+	sourceRefresh             = "refresh"
+	sourceManual              = "manual"
 )
 
 // SkipVariable turns the read off, for tests and for rc files that must not run unattended; the
@@ -56,7 +64,7 @@ func Environment() map[string]string {
 		if os.Getenv(SkipVariable) != "" {
 			return
 		}
-		values := captureLoginEnvironment(refreshTimeout)
+		values := captureLoginEnvironment(context.Background(), nil, sourceManual, refreshTimeout)
 		mu.Lock()
 		captured = values
 		mu.Unlock()

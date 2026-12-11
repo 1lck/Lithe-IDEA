@@ -89,7 +89,20 @@ func checkFileGitMenuDiffSupersededStatus(t *testing.T, h *harness, newerDiff bo
 		t.Fatal(err)
 	}
 	gitRun(t, root, "add", "--", rollbackDiffPath)
-	h.app.loadGit(p)
+	if newerDiff {
+		// A branch or sync write publishes its own status and leaves the held read running, so
+		// the held read still ends after the newer Diff loads. A reload would stop it at once.
+		status, err := k.Client.GitStatus(t.Context(), p.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.app.setGit(p, gitState{loaded: true, status: status}, p.gitStatusGeneration.Add(1)) {
+			h.app.gitStatusPublished(p)
+		}
+	} else {
+		// A reload replaces the held read; an automatic read would wait for it (loadGit).
+		h.app.reloadGit(p)
+	}
 	h.await("newer project status to publish", func() bool {
 		change, found := p.git.changeAt(rollbackDiffPath)
 		return p.gitStatusGeneration.Load() > oldStatus && found && change.Status == "M "

@@ -105,10 +105,7 @@ func EditInline(ctx context.Context, k Kernel, edit InlineEdit, sources []string
 		return "", err
 	}
 	model := InlineEditModel{ID: provider.Model, Listing: "unlisted"}
-	plan, err := k.PlanInlineEdit(ctx, InlineEditProvider{
-		WireProtocol: provider.Protocol, Endpoint: provider.Endpoint, RequiresAPIKey: true,
-		AcceptsUnlistedModels: true, ChatTokenLimitField: "max_completion_tokens",
-	}, model, edit)
+	plan, err := k.PlanInlineEdit(ctx, provider.inlineEdit(), model, edit)
 	if err != nil {
 		return "", err
 	}
