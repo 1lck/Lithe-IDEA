@@ -51,14 +51,16 @@ Core 用 `git push --porcelain`（Git 为程序提供的固定格式推送报告
 `git.write` 新增 `pushUpdate` 操作，按顺序：
 
 1. 只拉取被拒的那个远程分支，并带 `--no-tags --no-prune --no-prune-tags`：除了这一个跟踪引用，不跟随远程标签，也不按 `fetch.prune`、`fetch.pruneTags` 删掉本地引用。
-2. 用 `merge --no-edit --no-overwrite-ignore`（提交标题写成 `Merge remote-tracking branch '<远程>/<分支>'`）或 `rebase`，并入对应的远程跟踪引用 `refs/remotes/<远程>/<分支>`。
+2. 用 `merge --no-edit --no-overwrite-ignore`（Git 只在快进时遵守这个选项；提交标题写成 `Merge remote-tracking branch '<远程>/<分支>'`）或 `rebase`，并入对应的远程跟踪引用 `refs/remotes/<远程>/<分支>`。
 3. 没有冲突、也没有未合并的文件，才重新推送。
 
 合并和变基的对象是跟踪引用而不是提交号，所以冲突标记显示 `>>>>>>> refs/remotes/origin/main`，用户能看出对方是哪里。工作区有修改时传 `--autostash`，让 Git 在更新前暂存、更新后恢复；桌面端在此之前先保存一份本地历史快照，防止恢复出问题时丢失修改。
 
 并入前还有三道检查，任何一道不通过都什么也不改：
 
-- 远程分支新增的路径，如果在本地是被忽略的文件（例如 `local.env`），就拒绝。原因：`merge` 默认会直接覆盖被忽略的文件，`rebase` 没有能阻止的选项，autostash 也不保存被忽略的文件。
+- 并入会写到本地被忽略的文件（例如 `local.env`）上，就拒绝，并列出这些路径。原因：生成合并提交时 Git 不管 `--no-overwrite-ignore`，照样覆盖被忽略的文件；`rebase` 没有能阻止的选项；autostash 也不保存被忽略的文件。按策略分别判断：
+  - 变基先检出远程分支再重放本地提交，所以远程分支跟踪、当前分支没跟踪的路径都算，包括本地提交取消跟踪的文件。
+  - 合并只写合并结果新增的路径。Core 用 `merge-tree --write-tree` 算出结果（冲突的路径也在内），不碰工作区。本地提交取消跟踪、远程没改的文件（例如私有的 `.env`）会保留，不拒绝；远程也改了这个文件才拒绝。Git 2.38 之前算不出合并结果，退回按远程分支的路径判断：可能误拒，但不会丢文件。
 - 拉取之后再检查一次当前检出的分支和进行中的操作。Lithe 的写锁只约束 Lithe 自己，用户可能在终端里趁拉取时切了分支；不检查的话，远程提交会被并进另一个分支。
 - 工作区有已跟踪的修改又没同意暂存，就拒绝。
 
@@ -96,6 +98,8 @@ Core 用 `git push --porcelain`（Git 为程序提供的固定格式推送报告
 - **在 Go 里解析 Git 的错误文字**：依赖语言和 Git 版本，三个平台还要各写一份。未采用，改为 Core 读取 porcelain 报告。
 - **合并时把提交号传给 Git，再用 `GITHEAD_<sha>` 环境变量给冲突标记命名**：`git merge` 不读这个变量，标记里仍是提交号。未采用，改为合并跟踪引用。
 - **自动强制推送**：会覆盖别人的提交。不考虑。
+- **合并时只靠 Git 的 `--no-overwrite-ignore` 保护被忽略的文件**：Git 2.56.1 上实测，这个选项只在快进时生效，生成合并提交时被忽略的文件照样被覆盖；而推送被拒时双方通常都有新提交，几乎都是合并提交。未采用，改为按合并结果检查。
+- **合并也按远程分支的全部路径检查**：本地提交取消跟踪、远程没改的文件会被误认为远程新增，安全的合并被拒绝。只在 Git 2.38 之前算不出合并结果时这样退回。
 - **autostash 恢复冲突时照样推送，只给警告**：推送的提交本身没问题，但用户的工作区此时处在冲突状态，很容易没注意到修改留在了贮藏里。推送是对外、不可撤回的动作，所以有未合并的文件时一律不推送。
 - **冲突时把挂起的推送写入磁盘**：重启后很难判断用户是否还想推送，可能推送已经过时的历史。未采用。
 - **偏好写进 Git 配置**：Git 没有对应的配置项，自造一个会成为只有 Lithe 认的影子配置。未采用。
@@ -136,7 +140,7 @@ node scripts/i18n/verify-app-language-localization.mjs
 ```
 
 真实 Git 测试覆盖：询问后合并并推送、开启偏好后不询问、合并冲突与变基冲突不推送、解决冲突后继续并推送、中止后丢弃挂起的推送，以及多仓库推送中子模块被拒、只合并后父仓库继续推送。
-Core 另有回归测试：Git 拒绝并入时保留非零结果、不覆盖被忽略的文件（合并和变基都测）、拉取不碰标签、拉取期间切换分支时拒绝、autostash 恢复冲突时不推送（含重试）。桌面端对应测试是 `TestGitPushUpdateReportsChangesTheAutostashCouldNotRestore` 和 `TestRejectedPushReportsChangesTheAutostashCouldNotRestore`。
+Core 另有回归测试：Git 拒绝并入时保留非零结果、不覆盖被忽略的文件（合并和变基都测）、合并保留本地取消跟踪的文件（变基和远程也改了该文件的合并仍拒绝）、拉取不碰标签、拉取期间切换分支时拒绝、autostash 恢复冲突时不推送（含重试）。桌面端对应测试是 `TestGitPushUpdateReportsChangesTheAutostashCouldNotRestore` 和 `TestRejectedPushReportsChangesTheAutostashCouldNotRestore`。
 无头截图覆盖中英文和明暗主题。macOS 和 Windows 原生窗口尚未验收，功能矩阵的验证状态保持 `pending`。
 
 ## 适用范围
