@@ -44,11 +44,11 @@ func (n *newProjectState) sidebarRows(language i18n.Language) []sidebarRow {
 	return rows
 }
 
-// collectNewProject declares the page's background work and applies what it
-// finished. It runs at the start of every paint of the page.
-func (a *App) collectNewProject(c ui.C) {
+// collectNewProjectCatalog loads the installed project generators once and refreshes
+// when the plugin revision changes.
+func (a *App) collectNewProjectCatalog(c ui.C) {
 	n := &a.newProject
-	if n.busy {
+	if !n.open || n.busy {
 		return
 	}
 	revision := strconv.Itoa(n.revision)
@@ -63,51 +63,15 @@ func (a *App) collectNewProject(c ui.C) {
 			n.catalogFailed = true
 		}
 	}
-	a.collectNewProjectSearch(c)
-	if n.created == "" {
-		key := n.parent + "\x00" + n.name
-		n.checkFx.declare(c, key, checkRequest{key: key, parent: n.parent, name: n.name})
-		if result, err, ok := n.checkFx.take(); ok && err == nil {
-			n.check, n.checked = result, true
-		}
-	}
-	form := n.form()
-	if form == nil {
-		return
-	}
-	if ids := form.toolIDs(); len(ids) == 0 {
-		if !form.toolsLoaded {
-			form.setTools(nil, false)
-		}
-	} else {
-		n.toolsFx.declare(c, form.key+"#"+revision, ids)
-		if tools, err, ok := n.toolsFx.take(); ok {
-			if err != nil {
-				a.operationFailed("new_project_tools", documentLogError(err))
-			}
-			form.setTools(tools, err != nil)
-		}
-	}
-	if !form.toolsLoaded {
-		return
-	}
-	input := form.input(n.name)
-	key := requestKey(form.key, input)
-	form.currentKey = key
-	n.formFx.declare(c, key, formRequest{manifest: form.plugin.Manifest, generatorID: form.entry.Generator.ID, input: input})
-	if result, err, ok := n.formFx.take(); ok {
-		if err != nil {
-			a.operationFailed("new_project_form", documentLogError(err))
-		} else {
-			form.apply(result)
-			form.formKey = key
-		}
-	}
 }
 
-// collectNewProjectSearch ranks the entries by the search text in Core.
+// collectNewProjectSearch ranks the entries by the search text in Core after the
+// search input has synced its current edit.
 func (a *App) collectNewProjectSearch(c ui.C) {
 	n := &a.newProject
+	if !n.open || n.busy {
+		return
+	}
 	query := strings.TrimSpace(n.search)
 	if query == "" {
 		n.visible = nil
@@ -140,6 +104,81 @@ func (a *App) collectNewProjectSearch(c ui.C) {
 	}
 }
 
+// collectNewProjectCheck validates the project name and location after the Name and
+// Location fields have synced the frame's edits.
+func (a *App) collectNewProjectCheck(c ui.C) {
+	n := &a.newProject
+	if !n.open || n.busy || n.created != "" {
+		return
+	}
+	key := n.parent + "\x00" + n.name
+	n.checkFx.declare(c, key, checkRequest{key: key, parent: n.parent, name: n.name})
+	if result, err, ok := n.checkFx.take(); ok && err == nil {
+		n.check, n.checked = result, true
+	}
+}
+
+// collectNewProjectTools discovers tool installations needed by the selected generator.
+func (a *App) collectNewProjectTools(c ui.C, form *generatorForm) {
+	n := &a.newProject
+	if !n.open || n.busy || form == nil {
+		return
+	}
+	ids := form.toolIDs()
+	if len(ids) == 0 {
+		if !form.toolsLoaded {
+			form.setTools(nil, false)
+		}
+		return
+	}
+	revision := strconv.Itoa(n.revision)
+	n.toolsFx.declare(c, form.key+"#"+revision, ids)
+	if tools, err, ok := n.toolsFx.take(); ok {
+		if err != nil {
+			a.operationFailed("new_project_tools", documentLogError(err))
+		}
+		form.setTools(tools, err != nil)
+	}
+}
+
+// applyNewProjectForm consumes the latest form evaluation from Core before generator
+// fields paint so derived defaults and validation problems appear in the same frame.
+func (a *App) applyNewProjectForm(form *generatorForm) {
+	n := &a.newProject
+	if !n.open || n.busy || form == nil || !form.toolsLoaded {
+		return
+	}
+	result, err, ok := n.formFx.take()
+	if !ok || result.generatorKey != form.key {
+		return
+	}
+	if err != nil {
+		a.operationFailed("new_project_form", documentLogError(err))
+		return
+	}
+	form.apply(result.form)
+	form.formKey = result.requestKey
+}
+
+// declareNewProjectForm declares formFx after generator fields have synced user edits
+// so form changes and Name edits trigger evaluation in the same frame before the footer.
+func (a *App) declareNewProjectForm(c ui.C, form *generatorForm) {
+	n := &a.newProject
+	if !n.open || n.busy || form == nil || !form.toolsLoaded {
+		return
+	}
+	input := form.input(n.name)
+	key := requestKey(form.key, input)
+	form.currentKey = key
+	n.formFx.declare(c, key, formRequest{
+		generatorKey: form.key,
+		requestKey:   key,
+		manifest:     form.plugin.Manifest,
+		generatorID:  form.entry.Generator.ID,
+		input:        input,
+	})
+}
+
 // newProjectModal declares the New Project dialog while it is open: the generator list on
 // the left, the selected entry's form on the right and the actions below.
 func (a *App) newProjectModal(c ui.C) {
@@ -147,7 +186,7 @@ func (a *App) newProjectModal(c ui.C) {
 	if !n.open {
 		return
 	}
-	a.collectNewProject(c)
+	a.collectNewProjectCatalog(c)
 	language := a.language()
 	divider, sidebar := gfx.RGB24(0xD9DADF), gfx.RGB24(0xECECEE)
 	if a.colors.Dark {
@@ -181,6 +220,7 @@ func (a *App) newProjectSidebar(c ui.C, language i18n.Language, background, divi
 				n.search = ""
 				a.performed("workspace.search.clear", surfaceButton)
 			}
+			a.collectNewProjectSearch(c)
 			rows := n.sidebarRows(language)
 			n.list.Key = func(i int) int { return rows[i].id }
 			n.list.Label = func(i int) string { return rows[i].title }
@@ -287,6 +327,7 @@ func (a *App) newProjectFields(c ui.C, language i18n.Language, choice *projectCh
 			a.chooseNewProjectParent()
 		}
 	})
+	a.collectNewProjectCheck(c)
 	ui.Row(c).FillWidth().PadSides(0, 0, 0, 132).Children(func() {
 		ui.Text(c, i18n.SharedFormat(language, "desktop.newProject.pathPreview", map[string]string{"path": filepath.Join(n.parent, n.name)})).Muted()
 	})
@@ -297,7 +338,10 @@ func (a *App) newProjectFields(c ui.C, language i18n.Language, choice *projectCh
 	}
 	if choice != nil && choice.entry != nil {
 		if form := n.form(); form != nil {
+			a.collectNewProjectTools(c, form)
+			a.applyNewProjectForm(form)
 			a.generatorFields(c, language, form, locked)
+			a.declareNewProjectForm(c, form)
 		}
 	}
 	ui.Row(c).FillWidth().Items(ui.Center).PadSides(0, 0, 0, 132).Children(func() {
