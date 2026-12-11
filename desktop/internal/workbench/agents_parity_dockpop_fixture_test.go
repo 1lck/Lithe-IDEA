@@ -58,7 +58,9 @@ func dockPopFixture(pp *protoParity, scene string) *agentConversation {
 		conv.contextOpen = true
 		return conv
 	case "22-dormant-record":
-		return agentDockDormantFixture(pp)
+		conv := agentDockDormantFixture(pp)
+		conv.prompt = ""
+		return conv
 	default:
 		return agentDockDefaultFixture(pp)
 	}

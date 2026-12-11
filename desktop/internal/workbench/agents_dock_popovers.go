@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -164,4 +165,20 @@ func agentPopupWidthForComposer(cap int, composerWidth float32) float32 {
 		width = min(width, max(composerWidth-16, 1))
 	}
 	return width
+}
+
+// agentDockHasSettings reports whether a transcript carries session settings, model or effort
+// information that agentSettingsPills can render in the composer toolbar.
+func agentDockHasSettings(t *agents.Transcript) bool {
+	if t == nil {
+		return false
+	}
+	if len(t.ConfigOptions) > 0 {
+		return true
+	}
+	model := t.Model
+	if t.Usage != nil && t.Usage.Model != "" {
+		model = t.Usage.Model
+	}
+	return strings.TrimSpace(model+" "+t.Effort) != ""
 }

@@ -1420,12 +1420,14 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 	t := conversation.transcript
 	lang := a.language()
 	tones := a.agentTones()
+	tokens := a.agentTokens()
 	resuming := conversation.continuing || (conversation.history != nil && conversation.history.continuing)
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !resuming && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
-	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
-		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tones.lineStrong).Background(a.agentTokens().elevated).Clip()
+	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
+			Background(tokens.elevated).Pad(0).Clip()
 		if conversation.drop.Over() {
-			shell = shell.Border(1, a.colors.Accent).Ring(3, tones.accentSoft)
+			shell = shell.Border(1, tokens.accent).Ring(2, tokens.accentSoft)
 		}
 		var field ui.Box
 		shell.Children(func() {
@@ -1441,57 +1443,66 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, remove)
 				})
 			}
-			inset := float32(agentPromptTextX)
-			if wide {
-				inset = agentPromptTextXWide
-			}
-			ui.Column(c).FillWidth().PadX(max(inset-a.theme.Metrics.TextInsetX(), 0)).Children(func() {
-				field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
-					i18n.SharedFormat(lang, "desktop.agents.record.continuePlaceholder", map[string]string{
-						"send": shortcuts.Keycaps(agentSendChord),
-					})).
-					ReadOnly(resuming).FillWidth().AutoGrow(8).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
-					OnPaste(func(text string) bool {
-						if resuming {
-							return false
-						}
-						return a.pasteIntoPrompt(conversation, text)
-					})
-			})
+			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+				i18n.SharedFormat(lang, "desktop.agents.dock2.dormantPlaceholder", map[string]string{
+					"send": shortcuts.Keycaps(agentSendChord),
+				})).
+				ReadOnly(resuming).FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
+				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
+				OnPaste(func(text string) bool {
+					if resuming {
+						return false
+					}
+					return a.pasteIntoPrompt(conversation, text)
+				})
 			if field.Shortcut(ui.Primary, "enter") && ready {
 				c.After(func() { a.continueConversation(p, conversation, surfaceShortcut) })
 			}
+			if resuming {
+				ui.Row(c.Part("status")).FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
+					ui.Spinner(c).Size(10, 10)
+					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
+						Ellipsis().Shrink(1).MinWidth(0)
+				})
+			}
 			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
-				if !resuming {
-					a.agentAttachButton(c.Part("attach"), conversation)
-				}
-				if resuming {
-					ui.Spinner(c).Size(12, 12)
-					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
-						Ellipsis().Shrink(1).MinWidth(0)
-				} else {
-					ui.Text(c, i18n.Shared(lang, "desktop.agents.continueHint")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
-						Ellipsis().Shrink(1).MinWidth(0)
-				}
-				ui.Spacer(c)
-				if !conversation.isDormantHistory() && (conversation.prompt != "" || len(conversation.attachments) > 0) {
-					if a.agentActionButton(c.Part("copy-draft"), i18n.Shared(lang, "desktop.agents.copyDraft"), icons.Copy, false, i18n.Shared(lang, "desktop.agents.copyDraftHelp"), false) {
-						parts := []string{}
-						if conversation.prompt != "" {
-							parts = append(parts, conversation.prompt)
-						}
-						parts = append(parts, conversation.attachments...)
-						text := strings.Join(parts, "\n\n")
-						c.After(func() { a.copyAgentText(text) })
+				ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
+					if !resuming {
+						a.agentAttachButton(c.Part("attach"), conversation)
 					}
-				}
-				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.ArrowUp, !ready) {
-					c.After(func() { a.continueConversation(p, conversation, surfaceButton) })
-				}
+					if agentDockHasSettings(t) {
+						width := ui.State[float32](c, "composer-width")
+						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
+						a.agentSettingsPills(c, p, conversation, wide, *width)
+					} else if !resuming {
+						ui.Text(c, i18n.Shared(lang, "desktop.agents.continueHint")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
+							Ellipsis().Shrink(1).MinWidth(0)
+					}
+				})
+				ui.Spacer(c)
+				ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+					if !conversation.isDormantHistory() && (conversation.prompt != "" || len(conversation.attachments) > 0) {
+						if a.agentActionButton(c.Part("copy-draft"), i18n.Shared(lang, "desktop.agents.copyDraft"), icons.Copy, false, i18n.Shared(lang, "desktop.agents.copyDraftHelp"), false) {
+							parts := []string{}
+							if conversation.prompt != "" {
+								parts = append(parts, conversation.prompt)
+							}
+							parts = append(parts, conversation.attachments...)
+							text := strings.Join(parts, "\n\n")
+							c.After(func() { a.copyAgentText(text) })
+						}
+					}
+					if agentShowsMeters(t, wide) {
+						a.agentMeters(c.Part("meters"), conversation, wide)
+					}
+					if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
+						c.After(func() { a.continueConversation(p, conversation, surfaceButton) })
+					}
+				})
 			})
 		})
-		a.agentInlinePrompt(field, conversation)
-		shell.StateFrom(field).Focused(ui.Look{}.Border(a.colors.Accent))
+		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
+		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
 		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
 	})
 }

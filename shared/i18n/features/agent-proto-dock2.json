@@ -115,6 +115,16 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.dock2.dormantPlaceholder",
+      "description": "Placeholder for continuing a dormant or recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "send": "string"
+      }
     }
   ],
   "locales": {
@@ -132,7 +142,8 @@
       "desktop.agents.dock2.kindMCP": "MCP",
       "desktop.agents.dock2.reasoningEffort": "Reasoning Effort",
       "desktop.agents.dock2.contextUsage": "{percent}% · {used} / {window}",
-      "desktop.agents.dock2.fiveHourWindow": "5-hour rolling window"
+      "desktop.agents.dock2.fiveHourWindow": "5-hour rolling window",
+      "desktop.agents.dock2.dormantPlaceholder": "Continue this session. @ files, / commands, $ skills and MCP ({send} to send)"
     },
     "zh-CN": {
       "desktop.agents.dock2.files": "@ 引用文件与选区",
@@ -148,7 +159,8 @@
       "desktop.agents.dock2.permissionHeading": "权限与审批策略",
       "desktop.agents.dock2.reasoningEffort": "推理深度 (Reasoning Effort)",
       "desktop.agents.dock2.contextUsage": "{percent}% · {used} / {window}",
-      "desktop.agents.dock2.fiveHourWindow": "5 小时滑动窗口"
+      "desktop.agents.dock2.fiveHourWindow": "5 小时滑动窗口",
+      "desktop.agents.dock2.dormantPlaceholder": "继续此历史会话，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）"
     }
   }
 }

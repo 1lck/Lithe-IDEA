@@ -141,53 +141,94 @@ func assertDockUsageValues(t *testing.T, dump protoDump, theme, scene string) {
 func assertDockDormantValues(t *testing.T, dump protoDump, theme string) {
 	t.Helper()
 	probe := "22-dormant-record-" + theme + "-dock.json"
-	borderColor, fillColor := "rgba(255, 255, 255, 0.13)", "rgb(37, 39, 44)"
-	if theme == "light" {
-		borderColor, fillColor = "rgba(15, 23, 42, 0.13)", "rgb(248, 249, 251)"
-	}
-	// CSS 1181–1185 and probe 22: clipped shell rectangles are emitted as triangle shapes,
-	// so validate the actual painted border and fill bounds/colors. The radius comes from the
-	// shell's Radius(agentPromptCardRadius) declaration.
-	border := findDockShape(dump, func(shape protoShape) bool {
-		return shape.Color == borderColor && closeDock(shape.Rect.X, 24) && closeDock(shape.Rect.Y, 752) &&
-			closeDock(shape.Rect.Width, 372) && closeDock(shape.Rect.Height, 105)
-	})
-	fill := findDockShape(dump, func(shape protoShape) bool {
-		return shape.Color == fillColor && closeDock(shape.Rect.X, 25) && closeDock(shape.Rect.Y, 753) &&
-			closeDock(shape.Rect.Width, 370) && closeDock(shape.Rect.Height, 103)
-	})
-	if agentPromptCardRadius != 13 || border == nil || fill == nil {
-		t.Errorf("%s .composer-card radius/border/fill mismatch: radius=%d border=%#v fill=%#v", probe, agentPromptCardRadius, border, fill)
-	}
-	placeholder := findDockText(dump, func(text protoText) bool {
-		return strings.Contains(text.Text, "继续会话") || strings.Contains(text.Text, "Continue,")
-	})
-	if placeholder != nil && (!closeDock(placeholder.Rect.X, 37) || !closeDock(placeholder.Rect.Y, 760) || !closeDock(placeholder.Rect.Width, 354)) {
-		t.Errorf("%s dormant composer placeholder geometry got %+v", probe, placeholder.Rect)
-	}
+	borderColor := dumpThemeColor(theme, "rgb(75, 79, 90)", "rgb(200, 205, 216)")
+	fillColor := dumpThemeColor(theme, "rgb(37, 39, 44)", "rgb(248, 249, 251)")
+	// Scene 22, #composer-card and #composer-input (CSS 1181–1186, 1237–1245).
+	// The clipped rounded shell emits shapes. Compare its vertical measurements to the field:
+	// Viva AutoGrow has a 64pt floor (base/textarea.go:371, :857) and the grounding footer
+	// lands separately, so neither the shell's absolute Y nor the prototype's 57.9px field height applies.
 	prompt := findDockHitMatch(dump, func(hit protoHit) bool { return hit.Role == "textfield" })
-	if prompt == nil || !closeDock(prompt.Rect.X, 28) || !closeDock(prompt.Rect.Y, 752) || !closeDock(prompt.Rect.Width, 364) || !closeDock(prompt.Rect.Height, 64) {
+	if prompt == nil {
+		t.Fatalf("%s dormant composer field missing", probe)
+	}
+	if !closeDock(prompt.Rect.X, 13) || !closeDock(prompt.Rect.Width, 394) || !closeDock(prompt.Rect.Height, 64) {
 		t.Errorf("%s dormant composer field geometry got %#v", probe, prompt)
 	}
-	attachLabel, sendLabel, statusLabel := "添加文件", "发送", "已结束 · 发送消息即可继续"
+	border := findDockShape(dump, func(shape protoShape) bool {
+		return shape.Color == borderColor && closeDock(shape.Rect.X, 12) && closeDock(shape.Rect.Y, prompt.Rect.Y-1) &&
+			closeDock(shape.Rect.Width, 396) && closeDock(shape.Rect.Height-prompt.Rect.Height, 41)
+	})
+	fill := findDockShape(dump, func(shape protoShape) bool {
+		return shape.Color == fillColor && closeDock(shape.Rect.X, 13) && closeDock(shape.Rect.Y, prompt.Rect.Y) &&
+			closeDock(shape.Rect.Width, 394) && closeDock(shape.Rect.Height-prompt.Rect.Height, 39)
+	})
+	if agentPromptCardRadius != 13 || border == nil || fill == nil {
+		t.Errorf("%s .composer-card radius/border/fill: radius=%d border=%#v fill=%#v", probe, agentPromptCardRadius, border, fill)
+	}
+
+	// Scene 22, #composer-input placeholder. The native text lines use Viva's font metrics.
+	placeholder := findDockText(dump, func(text protoText) bool {
+		return strings.HasPrefix(text.Text, "继续此历史会话") || strings.HasPrefix(text.Text, "Continue this session")
+	})
+	if placeholder == nil || !closeDock(placeholder.Rect.X-prompt.Rect.X, 11) || !closeDock(placeholder.Rect.Y-prompt.Rect.Y, 9) ||
+		placeholder.Size != 13 || placeholder.Weight != "400" || placeholder.Cut ||
+		placeholder.Color != dumpThemeColor(theme, "rgb(134, 138, 145)", "rgb(108, 112, 126)") {
+		t.Errorf("%s dormant placeholder geometry/style got %#v", probe, placeholder)
+	}
+
+	// Scene 22, .composer-toolbar (CSS 1276–1280). The 28pt send button starts 4pt below
+	// the field. The 26pt controls and 24pt meter are centered in the same 28pt row.
+	attachLabel, sendLabel, meterLabel := "添加文件", "发送", "上下文窗口"
 	if dump.Language == "en" {
-		attachLabel, sendLabel, statusLabel = "Attach files", "Send", "Stopped · send a message to continue"
+		attachLabel, sendLabel, meterLabel = "Attach files", "Send", "Context window"
 	}
-	attach := findDockHit(dump, attachLabel)
-	if attach == nil || !closeDock(attach.Rect.X, 33) || !closeDock(attach.Rect.Y, 822) ||
-		!closeDock(attach.Rect.Width, 26) || !closeDock(attach.Rect.Height, 26) {
-		t.Errorf("%s toolbar attach control geometry got %#v", probe, attach)
+	fieldBottom := prompt.Rect.Y + prompt.Rect.Height
+	for _, control := range []struct {
+		label                string
+		x, dy, width, height float32
+		disabled             bool
+	}{
+		{attachLabel, 21, 5, 26, 26, false},
+		{"mode", 51, 5, 26, 26, false},
+		// The shared model pill follows native font metrics (probe 166.9px, native 168.5pt).
+		{"GPT-5.3 Codex · High", 81, 5, 168.5, 26, false},
+		{meterLabel, 320.1, 6, 46.9, 24, false},
+		{sendLabel, 371, 4, 28, 28, true},
+	} {
+		hit := findDockHit(dump, control.label)
+		if hit == nil || !closeDock(hit.Rect.X, control.x) || !closeDock(hit.Rect.Y-fieldBottom, control.dy) ||
+			!closeDock(hit.Rect.Width, control.width) || !closeDock(hit.Rect.Height, control.height) || hit.Disabled != control.disabled {
+			t.Errorf("%s toolbar control %q geometry/state got %#v", probe, control.label, hit)
+		}
 	}
-	send := findDockHit(dump, sendLabel)
-	if send == nil || !closeDock(send.Rect.X, 359) || !closeDock(send.Rect.Y, 821) ||
-		!closeDock(send.Rect.Width, 28) || !closeDock(send.Rect.Height, 28) {
-		t.Errorf("%s toolbar send control geometry got %#v", probe, send)
+
+	// Scene 22, .model-pill-name, .model-pill-effort and #btn-usage-ctx span. Text boxes
+	// use different line metrics in Viva, so check the centered position and glyph style.
+	primary := dumpThemeColor(theme, "rgb(225, 227, 232)", "rgb(24, 26, 31)")
+	muted := dumpThemeColor(theme, "rgb(111, 116, 127)", "rgb(134, 139, 152)")
+	for _, label := range []struct {
+		value, color, weight string
+		x, size              float32
+	}{
+		{"GPT-5.3 Codex", primary, "500", 112, 11.5},
+		{"High", muted, "500", 200.6, 10.5},
+		{"19%", muted, "400", 343.1, 10.5},
+	} {
+		text := findDockText(dump, func(text protoText) bool {
+			return text.Text == label.value && closeDock(text.Rect.Y+text.Rect.Height/2-fieldBottom, 18)
+		})
+		if text == nil || !closeDock(text.Rect.X, label.x) || text.Color != label.color ||
+			text.Size != label.size || text.Weight != label.weight || text.Cut {
+			t.Errorf("%s toolbar label %q geometry/style got %#v", probe, label.value, text)
+		}
 	}
-	status := findDockText(dump, func(text protoText) bool { return text.Text == statusLabel })
-	if status == nil || !closeDock(status.Rect.X, 65) || !closeDock(status.Rect.Y, 826) ||
-		!closeDock(status.Rect.Height, 18) {
-		t.Errorf("%s dormant toolbar status alignment got %#v", probe, status)
+}
+
+func dumpThemeColor(theme, dark, light string) string {
+	if theme == "light" {
+		return light
 	}
+	return dark
 }
 
 func assertDockPopupWidth(t *testing.T, dump protoDump, want float32) {
