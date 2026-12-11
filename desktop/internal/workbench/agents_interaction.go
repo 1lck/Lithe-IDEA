@@ -255,14 +255,14 @@ func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 			if state.Paused {
 				headHeight = 34
 			}
-			head := ui.Row(c).FillWidth().Height(headHeight).PadSides(0, 10, 0, 10).Gap(6).Items(ui.Center).Background(tokens.surface)
+			head := ui.Row(c).FillWidth().Height(headHeight).PadSides(0, 10, 0, 10).Gap(8).Items(ui.Center).Background(tokens.surface)
 			head.Children(func() {
 				foldLabel := i18n.Shared(lang, "desktop.agents.queue.collapse")
 				chevron := icons.ChevronDown
 				if conversation.queueFolded {
 					foldLabel, chevron = i18n.Shared(lang, "desktop.agents.queue.expand"), icons.ChevronRight
 				}
-				fold := ui.ButtonBase(c.Key("fold"), foldLabel).Height(24).PadX(0).Gap(6).Radius(6).Items(ui.Center).
+				fold := ui.ButtonBase(c.Key("fold"), foldLabel).Height(24).PadX(0).Gap(6).Radius(agentRadiusSM).Items(ui.Center).
 					Shrink(1).MinWidth(0).Tooltip(foldLabel).
 					Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
 					Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
@@ -404,8 +404,11 @@ func (a *App) agentQueueList(c ui.C, p *project, conversation *agentConversation
 // agentQueueMoveButton draws one reorder arrow in a queued row.
 func (a *App) agentQueueMoveButton(c ui.C, label, help string, icon gfx.Icon, disabled bool) bool {
 	tokens := a.agentTokens()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Height(22).Width(agentQueueMoveWidth).Radius(agentRadiusXS).Items(ui.Center).Justify(ui.Center).Shrink(0).
-		Disabled(disabled).Tooltip(help).Hover(ui.Look{}.Background(tokens.surfaceActive))
+		Disabled(disabled).Tooltip(help).
+		Hover(ui.Look{}.Background(tokens.surfaceActive)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	button.Children(func() {
 		ui.Icon(c, icon).Size(11, 11).Color(tokens.textSecondary).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
