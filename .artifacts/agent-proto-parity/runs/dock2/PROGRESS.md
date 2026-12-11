@@ -17,3 +17,4 @@
 - Shared fixture helpers live in `agents_parity_dock_fixture_test.go`. Existing probe JSON and PNG files under `runs/dock/probe/` are read-only.
 - Scene 15 uses the existing 170 pt model-list viewport. Viva clips the fourth 43.5 pt option at the viewport edge, matching the prototype's scrollable list boundary.
 - Usage-card native output includes the available real usage values. Per-category breakdown rows remain Class C because native usage contains no category token counts. Viva hovercard surface styling remains a V item.
+- Final P8 dormant composer adjustment: toolbar geometry assertions are relative to the measured field bottom due to Viva's 64pt TextArea floor (`base/textarea.go:371`, `:857`) and the unmerged grounding footer. Four-look parity and all SPEC §10 checks passed. Refreshed and inspected `sbs/22-dormant-record-dark-zh-P8.png`. Commit `517b48b43` records this adjustment.

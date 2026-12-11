@@ -155,3 +155,21 @@ P8 dormant composer — `15b177636` (`feat(agents): match the prototype dormant 
 - Untagged and tagged Agent test suites, vet, i18n verification, generated i18n check, gofmt, diff check, and runtime bundle immutability passed.
 - `agentDormantPromptCard` and `agentRecordComposer` now use the shared 13pt composer radius, elevated surface, and border without the extra inset padding. The toolbar dimensions are checked against probe 22.
 - Side-by-side image: `runs/dock2/sbs/22-dormant-record-dark-zh-P8.png`.
+
+## P8 dormant composer final parity update
+
+Probe `22-dormant-record-dark-dock.json` sets `.composer-card` to x=12, y=763.6, 396×98.9 and `#composer-input` to x=13, y=764.6, 394×57.9 with `9px 11px 6px` padding and 13px text. The native dark zh dump has the 396×98.9 shell and 394pt field, with toolbar controls at x=21/51/81/319.5/371 and widths 26/26/168.5/47.5/28. The assertions check control Y relative to the measured native field bottom, plus shell-to-field geometry, field text style, and labels. The sidebar SBS was regenerated and visually inspected at `runs/dock2/sbs/22-dormant-record-dark-zh-P8.png`.
+
+- P8 dormant field V: pinned Viva enforces a 64pt minimum in `base/textarea.go:371` and documents the `AutoGrow` 64px floor in `base/textarea.go:857`. Scene 22's prototype field is 57.9px, so native is 6.1pt taller. The test uses the measured field bottom for toolbar-relative assertions while retaining the exact probe-backed horizontal geometry and control dimensions.
+- P8 vertical composition V: the native composer is vertically displaced by the separate grounding footer height that has not been merged from dock. Toolbar controls remain asserted relative to the field bottom.
+
+P8 final assertion and placeholder adjustment commit: `517b48b43` (`fix(agents): align dormant composer vertical assertions`).
+
+### P8 final SPEC §10 checks
+
+- Four-look `TestAgentDockPopPrototypeValues` passed (`runs/dock2/dormant-controls-four-look.log`).
+- Untagged `-run 'Agent'` passed (`runs/dock2/dormant-agent-tests.log`).
+- Tagged `-tags vivahead,lithevisual -run 'Agent'` passed (`runs/dock2/dormant-agent-visual-tests.log`).
+- `vet ./internal/workbench/`, `gofmt -l`, and `git diff --check` passed.
+- `generate-i18n.mjs --check` and `verify-app-language-localization.mjs` passed with 14,997/14,997 translations in both locales.
+- `verify-runtime-bundle-immutability.sh` passed for macOS and Windows shared desktop sources.
