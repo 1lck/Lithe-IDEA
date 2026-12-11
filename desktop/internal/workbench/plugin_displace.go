@@ -34,7 +34,7 @@ func (a *App) describeDisplacement(ctx context.Context, enabledID string, displa
 		return d
 	}
 	entries, err := a.plugins.CurrentInstalled(ctx)
-	facts, factsErr := installedPluginFacts(entries, nil)
+	facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, nil)
 	d.err = errors.Join(err, factsErr)
 	d.plugins = make(map[string]string, len(entries))
 	d.languages = make(map[string]string)

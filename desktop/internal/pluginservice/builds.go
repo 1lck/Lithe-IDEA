@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 )
 
@@ -143,148 +143,60 @@ func (s *Service) BuildPlugins(ctx context.Context, entries []pluginmanager.Entr
 	return contributions, errors.Join(readErr, err)
 }
 
-// BuildPlugins reads its contribution sections from the same installed bytes.
+// BuildPlugins lists the plugins whose build systems Core's contribution catalog holds.
 func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 	var plugins []BuildPlugin
-	var failures []error
-	for _, installed := range snapshot.manifests {
-		entry, manifest := installed.entry, installed.manifest
-		systems, err := parseBuildSystems(manifest)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
+	for index, installed := range snapshot.manifests {
+		declared := snapshot.contributions(index).BuildSystems
+		if len(declared) == 0 {
 			continue
 		}
-		if len(systems) == 0 {
-			continue
+		systems := make(map[string]BuildSystemDeclaration, len(declared))
+		for _, system := range declared {
+			systems[system.ID] = buildSystemDeclaration(system)
 		}
+		entry := installed.entry
 		plugins = append(plugins, BuildPlugin{
 			PluginID:  entry.Installed.ID,
 			Version:   entry.Installed.Version,
 			Directory: entry.Installed.Path,
-			Manifest:  manifest,
+			Manifest:  installed.manifest,
 			Systems:   systems,
 		})
 	}
-	return plugins, errors.Join(failures...)
+	return plugins, snapshot.catalogErr
 }
 
-type rawBuildManifest struct {
-	BuildSystems []struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"displayName"`
-		Detection   struct {
-			Nesting string `json:"nesting"`
-		} `json:"detection"`
-		Provider json.RawMessage `json:"provider"`
-		Tasks    []struct {
-			ID                    string   `json:"id"`
-			DisplayName           string   `json:"displayName"`
-			Description           string   `json:"description"`
-			Group                 string   `json:"group"`
-			Category              []string `json:"category"`
-			Scopes                []string `json:"scopes"`
-			TargetTags            []string `json:"targetTags"`
-			RequiresUserArguments bool     `json:"requiresUserArguments"`
-			FromModel             bool     `json:"fromModel"`
-			Source                string   `json:"source"`
-		} `json:"tasks"`
-		Run []struct {
-			ID          string `json:"id"`
-			Name        string `json:"name"`
-			Source      string `json:"source"`
-			Execution   string `json:"execution"`
-			Entrypoints bool   `json:"entrypoints"`
-			FromTargets *struct {
-				Tags []string `json:"tags"`
-			} `json:"fromTargets"`
-			Debug *struct {
-				Adapter           string `json:"adapter"`
-				ConfigurationType string `json:"configurationType"`
-			} `json:"debug"`
-		} `json:"run"`
-		Test *struct {
-			Scopes           []string  `json:"scopes"`
-			Filters          []string  `json:"filters"`
-			TargetTags       []string  `json:"targetTags"`
-			Source           string    `json:"source"`
-			Discovery        bool      `json:"discovery"`
-			DiscoveryCommand *struct{} `json:"discoveryCommand"`
-		} `json:"test"`
-		Dependencies *struct {
-			Scopes []string `json:"scopes"`
-			Source string   `json:"source"`
-		} `json:"dependencies"`
-	} `json:"buildSystems"`
+// buildSystemDeclaration copies Core's catalog entry of one build system.
+func buildSystemDeclaration(system core.ContributedBuildSystem) BuildSystemDeclaration {
+	declaration := BuildSystemDeclaration{
+		ID:             system.ID,
+		DisplayName:    system.DisplayName,
+		Outermost:      system.Outermost,
+		Provider:       system.Provider,
+		Runs:           buildRuns(system.Runs),
+		EntrypointRuns: buildRuns(system.EntrypointRuns),
+	}
+	for _, task := range system.Tasks {
+		declaration.Tasks = append(declaration.Tasks, BuildTaskDeclaration(task))
+	}
+	if test := system.Test; test != nil {
+		declaration.Test = &BuildTestDeclaration{
+			Scopes: test.Scopes, Filters: test.Filters, TargetTags: test.TargetTags, Source: test.Source,
+			Discovery: test.Discovery, DiscoveryCommand: test.DiscoveryCommand,
+		}
+	}
+	if dependencies := system.Dependencies; dependencies != nil {
+		declaration.Dependencies = &BuildDependenciesDeclaration{Scopes: dependencies.Scopes, Source: dependencies.Source}
+	}
+	return declaration
 }
 
-func parseBuildSystems(manifest json.RawMessage) (map[string]BuildSystemDeclaration, error) {
-	var decoded rawBuildManifest
-	if err := json.Unmarshal(manifest, &decoded); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrPackageRead, err)
+// buildRuns copies Core's catalog entries of a build system's provider runs.
+func buildRuns(runs []core.ContributedBuildRun) []BuildRunDeclaration {
+	var declarations []BuildRunDeclaration
+	for _, run := range runs {
+		declarations = append(declarations, BuildRunDeclaration(run))
 	}
-	systems := make(map[string]BuildSystemDeclaration, len(decoded.BuildSystems))
-	for _, raw := range decoded.BuildSystems {
-		if raw.ID == "" {
-			continue
-		}
-		system := BuildSystemDeclaration{
-			ID:          raw.ID,
-			DisplayName: raw.DisplayName,
-			Outermost:   raw.Detection.Nesting == "outermost",
-			Provider:    len(raw.Provider) != 0 && string(raw.Provider) != "null",
-		}
-		for _, task := range raw.Tasks {
-			if task.ID == "" {
-				continue
-			}
-			system.Tasks = append(system.Tasks, BuildTaskDeclaration{
-				ID:                    task.ID,
-				DisplayName:           task.DisplayName,
-				Description:           task.Description,
-				Group:                 task.Group,
-				Category:              append([]string(nil), task.Category...),
-				Scopes:                append([]string(nil), task.Scopes...),
-				TargetTags:            append([]string(nil), task.TargetTags...),
-				RequiresUserArguments: task.RequiresUserArguments,
-				FromModel:             task.FromModel,
-				Source:                task.Source,
-			})
-		}
-		for _, run := range raw.Run {
-			if run.ID == "" || run.Source != "provider" {
-				continue
-			}
-			declaration := BuildRunDeclaration{
-				ID:        run.ID,
-				Name:      run.Name,
-				Execution: run.Execution,
-			}
-			if run.Debug != nil {
-				declaration.DebugAdapter = run.Debug.Adapter
-				declaration.DebugConfigurationType = run.Debug.ConfigurationType
-			}
-			if run.Entrypoints {
-				declaration.Execution = "application"
-				system.EntrypointRuns = append(system.EntrypointRuns, declaration)
-			} else if run.FromTargets != nil {
-				declaration.Tags = append([]string(nil), run.FromTargets.Tags...)
-				system.Runs = append(system.Runs, declaration)
-			}
-		}
-		if raw.Test != nil {
-			system.Test = &BuildTestDeclaration{
-				Scopes:           append([]string(nil), raw.Test.Scopes...),
-				Filters:          append([]string(nil), raw.Test.Filters...),
-				TargetTags:       append([]string(nil), raw.Test.TargetTags...),
-				Source:           raw.Test.Source,
-				Discovery:        raw.Test.Discovery || raw.Test.DiscoveryCommand != nil,
-				DiscoveryCommand: raw.Test.DiscoveryCommand != nil,
-			}
-		}
-		if deps := raw.Dependencies; deps != nil && len(deps.Scopes) > 0 {
-			system.Dependencies = &BuildDependenciesDeclaration{Scopes: append([]string(nil), deps.Scopes...), Source: deps.Source}
-		}
-		systems[raw.ID] = system
-	}
-	return systems, nil
+	return declarations
 }

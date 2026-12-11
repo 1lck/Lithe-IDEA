@@ -147,7 +147,7 @@ func (a *App) readMemoryNames() {
 	}
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
-		facts, factsErr := installedPluginFacts(entries, nil)
+		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, nil)
 		err = errors.Join(err, factsErr)
 		names := memoryNamesOf(facts)
 		return func(a *App) {

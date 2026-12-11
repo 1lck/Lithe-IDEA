@@ -2,12 +2,9 @@ package workbench
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -41,7 +38,7 @@ func (a *App) refreshPluginState() {
 	}
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
-		facts, factsErr := installedPluginFacts(entries, a.plugins.Manager)
+		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, a.plugins.Manager)
 		err = errors.Join(err, factsErr)
 		return func(a *App) {
 			a.pluginFacts.Store(&facts)
@@ -528,87 +525,34 @@ func (a *App) reloadPluginLanguages() {
 	})
 }
 
-// pluginManifestFacts is the part of an installed manifest the Installed tab shows.
-type pluginManifestFacts struct {
-	DisplayName string   `json:"displayName"`
-	Permissions []string `json:"permissions"`
-	Vendor      struct {
-		DisplayName string `json:"displayName"`
-	} `json:"vendor"`
-	Languages []struct {
-		ID             string   `json:"id"`
-		DisplayName    string   `json:"displayName"`
-		FileExtensions []string `json:"fileExtensions"`
-	} `json:"languages"`
-	LanguageServers []struct {
-		LanguageID string `json:"languageID"`
-		Launch     struct {
-			Kind     string   `json:"kind"`
-			Commands []string `json:"commands"`
-		} `json:"launch"`
-	} `json:"languageServers"`
-	ExecutionProviders []struct {
-		LanguageID string          `json:"languageID"`
-		Run        json.RawMessage `json:"run"`
-		Test       json.RawMessage `json:"test"`
-	} `json:"executionProviders"`
-	BuildSystems []struct {
-		ID          string            `json:"id"`
-		DisplayName string            `json:"displayName"`
-		Tasks       []json.RawMessage `json:"tasks"`
-		Run         json.RawMessage   `json:"run"`
-		Test        json.RawMessage   `json:"test"`
-	} `json:"buildSystems"`
-	DebugAdapters []struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"displayName"`
-	} `json:"debugAdapters"`
-	ProjectGenerators []struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"displayName"`
-		Description string `json:"description"`
-	} `json:"projectGenerators"`
-	VcsProviders []struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"displayName"`
-	} `json:"vcsProviders"`
-	Agents []struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"displayName"`
-	} `json:"agents"`
-	UI struct {
-		ToolWindows []struct {
-			ID    string `json:"id"`
-			Title string `json:"title"`
-		} `json:"toolWindows"`
-		Commands []struct {
-			ID    string `json:"id"`
-			Title string `json:"title"`
-		} `json:"commands"`
-	} `json:"ui"`
-	Settings       []json.RawMessage `json:"settings"`
-	SettingActions []json.RawMessage `json:"settingActions"`
-}
-
 // pluginApprovals looks up a version in the all-or-nothing approval store.
 type pluginApprovals interface {
 	Approval(id, version string) (plugintrust.Record, bool, error)
 }
 
-// installedPluginFacts reads what each installed package's manifest declares and what its
-// approval recorded, in the order the Installed tab lists them: by name, then by ID. It reads
-// files, so it runs off the window thread. A package whose manifest cannot be read still gets an
-// entry with its ID, version and path, so the Installed tab lists every package on disk;
-// approvals may be nil, which leaves every source unknown. The caller reports
-// metadata failures once alongside the partial results.
-func installedPluginFacts(entries []pluginmanager.Entry, approvals pluginApprovals) ([]settingswindow.PluginFacts, error) {
-	facts := make([]settingswindow.PluginFacts, 0, len(entries))
-	var failures []error
-	for _, entry := range entries {
+// installedPluginFacts lists what each installed package's manifest declares, as Core
+// summarised it, and what its approval recorded, in the order the Installed tab lists them: by
+// name, then by ID. It reads files, so it runs off the window thread. A package whose manifest
+// cannot be read still gets an entry with its ID, version and path, so the Installed tab lists
+// every package on disk; approvals may be nil, which leaves every source unknown. The caller
+// reports metadata failures once alongside the partial results.
+func installedPluginFacts(ctx context.Context, service *pluginservice.Service, entries []pluginmanager.Entry, approvals pluginApprovals) ([]settingswindow.PluginFacts, error) {
+	rows, err := service.InstalledSummaries(ctx, entries)
+	failures := []error{err}
+	facts := make([]settingswindow.PluginFacts, 0, len(rows))
+	for _, row := range rows {
+		summary := row.Summary
 		item := settingswindow.PluginFacts{
-			ID:      entry.Installed.ID,
-			Version: entry.Installed.Version,
-			Path:    entry.Installed.Path,
+			ID:          row.Entry.Installed.ID,
+			Name:        summary.Name,
+			Vendor:      summary.Vendor,
+			Version:     row.Entry.Installed.Version,
+			Permissions: summary.Permissions,
+			Settings:    summary.Settings,
+			Path:        row.Entry.Installed.Path,
+		}
+		for _, capability := range summary.Capabilities {
+			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability(capability))
 		}
 		if approvals != nil {
 			record, ok, err := approvals.Approval(item.ID, item.Version)
@@ -625,130 +569,16 @@ func installedPluginFacts(entries []pluginmanager.Entry, approvals pluginApprova
 				}
 			}
 		}
-		data, err := pluginservice.ReadInstalledManifest(entry.Installed)
-		if err != nil {
-			failures = append(failures, err)
-		} else {
-			var manifest pluginManifestFacts
-			if err := json.Unmarshal(data, &manifest); err != nil {
-				failures = append(failures, fmt.Errorf("decode installed manifest for %s@%s: %w", item.ID, item.Version, err))
-			} else {
-				describeManifest(&item, manifest)
-			}
-		}
 		facts = append(facts, item)
 	}
-	slices.SortStableFunc(facts, func(left, right settingswindow.PluginFacts) int {
-		if order := strings.Compare(strings.ToLower(pluginFactsName(left)), strings.ToLower(pluginFactsName(right))); order != 0 {
-			return order
-		}
-		return strings.Compare(left.ID, right.ID)
-	})
 	return facts, errors.Join(failures...)
 }
 
-// pluginFactsName is the name the Installed tab sorts by: the manifest's, or the ID when the
-// manifest could not be read.
+// pluginFactsName is the name a plugin is shown by: the manifest's, or the ID when the manifest
+// could not be read.
 func pluginFactsName(facts settingswindow.PluginFacts) string {
 	if facts.Name != "" {
 		return facts.Name
 	}
 	return facts.ID
-}
-
-// describeManifest copies what the Installed tab shows out of a parsed manifest, listing the
-// capabilities in the order the detail shows them.
-func describeManifest(item *settingswindow.PluginFacts, manifest pluginManifestFacts) {
-	item.Name = manifest.DisplayName
-	item.Vendor = manifest.Vendor.DisplayName
-	item.Permissions = manifest.Permissions
-	item.Settings = len(manifest.Settings) + len(manifest.SettingActions)
-	languageNames := make(map[string]string, len(manifest.Languages))
-	for _, language := range manifest.Languages {
-		languageNames[language.ID] = language.DisplayName
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityLanguage, ID: language.ID, Title: language.DisplayName,
-			Extensions: language.FileExtensions,
-		})
-	}
-	languageTitle := func(id string) string {
-		if name := languageNames[id]; name != "" {
-			return name
-		}
-		return id
-	}
-	for _, server := range manifest.LanguageServers {
-		capability := settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityLanguageServer, ID: server.LanguageID, Title: languageTitle(server.LanguageID),
-		}
-		if server.Launch.Kind == "systemCommand" {
-			capability.Commands = server.Launch.Commands
-		} else {
-			capability.Packaged = true
-		}
-		item.Capabilities = append(item.Capabilities, capability)
-	}
-	for _, provider := range manifest.ExecutionProviders {
-		if declared(provider.Run) {
-			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-				Kind: settingswindow.CapabilityRun, ID: provider.LanguageID, Title: languageTitle(provider.LanguageID),
-			})
-		}
-		if declared(provider.Test) {
-			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-				Kind: settingswindow.CapabilityTest, ID: provider.LanguageID, Title: languageTitle(provider.LanguageID),
-			})
-		}
-	}
-	for _, system := range manifest.BuildSystems {
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityBuildSystem, ID: system.ID, Title: system.DisplayName, Tasks: len(system.Tasks),
-		})
-		if declared(system.Run) {
-			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-				Kind: settingswindow.CapabilityRun, ID: system.ID, Title: system.DisplayName,
-			})
-		}
-		if declared(system.Test) {
-			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-				Kind: settingswindow.CapabilityTest, ID: system.ID, Title: system.DisplayName,
-			})
-		}
-	}
-	for _, adapter := range manifest.DebugAdapters {
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityDebugger, ID: adapter.ID, Title: adapter.DisplayName,
-		})
-	}
-	for _, generator := range manifest.ProjectGenerators {
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityProjectTemplate, ID: generator.ID, Title: generator.DisplayName,
-			Description: generator.Description,
-		})
-	}
-	for _, window := range manifest.UI.ToolWindows {
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityToolWindow, ID: window.ID, Title: window.Title,
-		})
-	}
-	for _, command := range manifest.UI.Commands {
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityCommand, ID: command.ID, Title: command.Title,
-		})
-	}
-	for _, provider := range manifest.VcsProviders {
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityVersionControl, ID: provider.ID, Title: provider.DisplayName,
-		})
-	}
-	for _, agent := range manifest.Agents {
-		item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability{
-			Kind: settingswindow.CapabilityAgent, ID: agent.ID, Title: agent.DisplayName,
-		})
-	}
-}
-
-// declared reports whether an optional manifest section is present.
-func declared(value json.RawMessage) bool {
-	return len(value) > 0 && string(value) != "null"
 }

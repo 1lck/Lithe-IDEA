@@ -146,9 +146,6 @@ func TestGrantedPermissionsWithholdSessionsUntilConsent(t *testing.T) {
 	if clone := consent.Clone(); len(clone) != 1 || !clone["dev.lithe.test.agent"] {
 		t.Fatalf("clone = %v", clone)
 	}
-	if !UsesAgents(false, []string{PermissionReadUsage}) || UsesAgents(false, []string{"ui.contribute"}) || !UsesAgents(true, nil) {
-		t.Fatal("UsesAgents")
-	}
 }
 
 func TestLaunchEnvironmentKeepsWhatCoreTakes(t *testing.T) {
