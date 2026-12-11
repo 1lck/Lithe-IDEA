@@ -1419,18 +1419,18 @@ func TestAgentSwitcherAndPickerCountSingularAndPlural(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name               string
-		langCode           string
-		switcherOne        string
-		switcherOneForbid  string
-		switcherTwo        string
-		pickerSearchOne    string
-		pickerCountOne     string
-		pickerOneForbid    []string
-		pickerSearchTwo    string
-		pickerCountTwo     string
-		pickerSearchZero   string
-		pickerCountZero    string
+		name              string
+		langCode          string
+		switcherOne       string
+		switcherOneForbid string
+		switcherTwo       string
+		pickerSearchOne   string
+		pickerCountOne    string
+		pickerOneForbid   []string
+		pickerSearchTwo   string
+		pickerCountTwo    string
+		pickerSearchZero  string
+		pickerCountZero   string
 	}{
 		{
 			name:              "en",
