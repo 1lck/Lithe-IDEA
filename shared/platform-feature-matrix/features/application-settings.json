@@ -4,13 +4,14 @@
   "group": "应用配置",
   "capability": "在设置窗口搜索和修改应用偏好，切换分类并记住窗口布局",
   "owner": "Settings",
-  "verification": "打开设置，搜索并切换常规、外观、编辑器和终端页；修改语言、主题与一项偏好，关闭后重新打开并重启确认保留；调整窗口后重新打开检查布局恢复。",
+  "verification": "打开设置，搜索并切换常规、外观、编辑器和终端页；修改语言、主题与一项偏好，关闭后重新打开并重启确认保留；调整窗口后重新打开检查布局恢复。macOS 浅色和深色模式下检查设置窗口外缘无额外描边，保留系统红黄绿按钮、圆角和投影。",
   "notes": "部分设置即时生效，带草稿的页面需要明确应用；保存保留不认识的键和无法解码的值，读取失败的原文件在首次保存前另存。#2932：设置窗口点击全局「恢复默认设置」会将版本控制 › Git 页「编辑器与提交视图」卡片的四个开关（HideGitGutter、InlineGitBlame、HideChangeLists、HideParentReferences）以 force=true 复位为默认值并通知设置所有方（TestGitWorkspaceSwitchesToggleAndRestoreDefaults、TestVisualGitWorkspaceSwitchesRestoreDefaults）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/window.go",
+      "desktop/internal/settingswindow/settingswindow_test.go",
       "desktop/internal/settingswindow/window_view.go",
       "desktop/internal/settingswindow/model.go",
       "desktop/internal/workbench/settings.go",
