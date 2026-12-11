@@ -46,7 +46,7 @@ func visualLSPLogTab(t *testing.T, out, theme, language string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(logs.Close)
-	logs.ConfigureDiagnostics(true)
+	logs.ConfigureDiagnostics(false)
 
 	prefs := store.At(t.TempDir())
 	if err := prefs.Save(settingsFile, settings{Theme: themeChoice(theme), Language: language, DisableAutoSave: true}); err != nil {
@@ -86,7 +86,7 @@ func visualLSPLogTab(t *testing.T, out, theme, language string) {
 
 	h.app.openLSPLog(f.p)
 	h.await("lsp log visual lines", func() bool {
-		return h.shows("server initialized cleanly") && h.shows("failed to load project model")
+		return h.shows("indexing workspace symbols") && h.shows("server initialized cleanly") && h.shows("failed to load project model")
 	})
 	h.settleChain()
 	if err := session.Advance(time.Second); err != nil {

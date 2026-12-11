@@ -20,6 +20,9 @@ const (
 	// lspLogMaxRecords bounds the formatted records kept in memory for the LSP Logs tab;
 	// older records are evicted from the front as live batches arrive.
 	lspLogMaxRecords = 5000
+	// lspLogMaxClearedRecords bounds per-server cleared record keys remembered across
+	// filtered Clear View actions.
+	lspLogMaxClearedRecords = 10000
 	// lspLogFilterDebounce coalesces filter typing before querying Core again.
 	lspLogFilterDebounce = 150 * time.Millisecond
 	// lspLogQueryTimeout bounds one Core channel resolution or v2 log query.
@@ -48,6 +51,41 @@ type lspLogLiveKey struct {
 	channel string
 }
 
+type lspLogClearedSet struct {
+	order []lspLogLiveKey
+	set   map[lspLogLiveKey]struct{}
+}
+
+func lspLogRecordKey(rec core.LogRecord) lspLogLiveKey {
+	return lspLogLiveKey{ts: rec.Ts, seq: rec.Seq, channel: rec.Channel}
+}
+
+func (s *lspLogClearedSet) add(rec core.LogRecord) {
+	if s.set == nil {
+		s.set = make(map[lspLogLiveKey]struct{})
+	}
+	key := lspLogRecordKey(rec)
+	if _, ok := s.set[key]; ok {
+		return
+	}
+	if len(s.order) >= lspLogMaxClearedRecords {
+		evict := s.order[0]
+		s.order[0] = lspLogLiveKey{}
+		s.order = s.order[1:]
+		delete(s.set, evict)
+	}
+	s.order = append(s.order, key)
+	s.set[key] = struct{}{}
+}
+
+func (s *lspLogClearedSet) contains(rec core.LogRecord) bool {
+	if s == nil || len(s.set) == 0 {
+		return false
+	}
+	_, ok := s.set[lspLogRecordKey(rec)]
+	return ok
+}
+
 // lspLogState is the state of the LSP Logs tab and of the status bar's server menu.
 type lspLogState struct {
 	// plugin is the server whose log is shown; empty selects the first.
@@ -74,9 +112,15 @@ type lspLogState struct {
 
 	// watermarks and latestSequences track per-server Clear View positions without
 	// affecting other servers or deleting collected diagnostic log files.
-	watermarks      map[string]map[string]uint64
-	latestSequences map[string]map[string]uint64
-	cleared         map[string]bool
+	// clearedRecords remembers specific records hidden when Clear View runs while a
+	// level/text filter is active so widening the filter still reveals previously
+	// filtered-out records.
+	watermarks         map[string]map[string]uint64
+	latestSequences    map[string]map[string]uint64
+	cleared            map[string]bool
+	clearedRecords     map[string]*lspLogClearedSet
+	pendingClearGen    uint64
+	pendingClearTarget string
 
 	queryGen           uint64
 	queryPending       bool
@@ -152,7 +196,7 @@ func lspLogTarget(shown *pluginServer, shownFailed *failedPluginServer) (targetK
 		providerID = shown.session.Session.ProviderID
 		if providerID == "" {
 			if pluginID != "" {
-				providerID = pluginservice.LanguageServerProviderID(pluginID)
+				providerID = pluginservice.LanguageServerProviderIDForContext(pluginID, shown.session.ContextID)
 			} else {
 				providerID = shown.session.LanguageID
 			}
@@ -163,12 +207,19 @@ func lspLogTarget(shown *pluginServer, shownFailed *failedPluginServer) (targetK
 	if shownFailed != nil {
 		targetKey = shownFailed.displayID()
 		pluginID = shownFailed.pluginID
-		if pluginID != "" {
-			providerID = pluginservice.LanguageServerProviderID(pluginID)
-		} else {
-			providerID = shownFailed.languageID
+		providerID = shownFailed.providerID
+		if providerID == "" {
+			if pluginID != "" {
+				contextID := ""
+				if shownFailed.project != nil {
+					contextID = shownFailed.project.pluginContext.ContextID
+				}
+				providerID = pluginservice.LanguageServerProviderIDForContext(pluginID, contextID)
+			} else {
+				providerID = shownFailed.languageID
+			}
 		}
-		return targetKey, providerID, pluginID, ""
+		return targetKey, providerID, pluginID, shownFailed.channel
 	}
 	return "", "", "", ""
 }
@@ -226,6 +277,8 @@ func (a *App) syncLSPLogTarget(targetKey, providerID, pluginID, directChannel st
 	v.needsRefresh = false
 	v.queryGen++
 	v.queryPending = false
+	v.pendingClearGen = 0
+	v.pendingClearTarget = ""
 	v.filterGen++
 	if v.filterTimer != nil {
 		v.filterTimer.Stop()
@@ -431,6 +484,8 @@ func (a *App) refreshLSPLog() {
 	v.queryGen++
 	gen := v.queryGen
 	v.queryPending = true
+	v.pendingClearGen = 0
+	v.pendingClearTarget = ""
 	v.needsRefresh = false
 	v.liveQueue = nil
 	v.loadFailed = false
@@ -463,6 +518,11 @@ func (a *App) finishLSPLogQuery(gen uint64, targetKey string, q logstore.Query, 
 	if !v.active || gen != v.queryGen {
 		return
 	}
+	isPendingClear := v.pendingClearGen == gen && v.pendingClearTarget == targetKey
+	if isPendingClear {
+		v.pendingClearGen = 0
+		v.pendingClearTarget = ""
+	}
 	v.queryPending = false
 	if err != nil {
 		v.filterErrors = nil
@@ -482,7 +542,26 @@ func (a *App) finishLSPLogQuery(gen uint64, targetKey string, q logstore.Query, 
 	v.activeQuery = q
 	v.currentSessionPath = collection.CurrentSessionPath
 	v.mergeSequences(targetKey, collection.Result.SessionSequences)
-	v.rebuildRecords(collection.Result.Records)
+	if isPendingClear {
+		if !isLSPLogQueryFiltered(q) {
+			v.advanceWatermark(targetKey)
+		} else {
+			v.markClearedRecords(targetKey, collection.Result.Records)
+		}
+		v.clearDisplayedRows()
+		if v.cleared == nil {
+			v.cleared = make(map[string]bool)
+		}
+		v.cleared[targetKey] = true
+		a.invalidator.Invalidate()
+		if v.needsRefresh {
+			v.needsRefresh = false
+			a.refreshLSPLog()
+		}
+		return
+	}
+	visible := v.filterClearedRecords(targetKey, collection.Result.Records)
+	v.rebuildRecords(visible)
 	if len(v.records) > 0 && v.cleared != nil {
 		v.cleared[targetKey] = false
 	}
@@ -585,24 +664,27 @@ func (a *App) finishLSPLogLive(rev, gen uint64, targetKey string, result core.Lo
 	}
 	v.loadFailed = false
 	v.mergeSequences(targetKey, result.SessionSequences)
-	v.appendRecords(targetKey, result.Records)
+	v.appendRecords(targetKey, v.filterClearedRecords(targetKey, result.Records))
 	a.invalidator.Invalidate()
 	a.processLSPLogLive()
 }
 
-func (a *App) clearLSPLogView() {
-	v := &a.editor.lsp
-	if !v.active || v.targetKey == "" {
-		return
+func isLSPLogFiltered(minLevel core.LogLevel, filter string) bool {
+	return minLevel != core.LevelDebug || strings.TrimSpace(filter) != ""
+}
+
+func isLSPLogQueryFiltered(q logstore.Query) bool {
+	if strings.TrimSpace(q.Expression) != "" {
+		return true
 	}
-	wasPending := v.queryPending || v.activeQuery.Session == ""
+	return len(q.Levels) != len(lspLogMinLevels)
+}
+
+func (v *lspLogState) advanceWatermark(targetKey string) {
 	if v.watermarks == nil {
 		v.watermarks = make(map[string]map[string]uint64)
 	}
-	if v.cleared == nil {
-		v.cleared = make(map[string]bool)
-	}
-	watermarks := maps.Clone(v.latestSequences[v.targetKey])
+	watermarks := maps.Clone(v.latestSequences[targetKey])
 	if watermarks == nil {
 		watermarks = make(map[string]uint64)
 	}
@@ -613,18 +695,101 @@ func (a *App) clearLSPLogView() {
 			}
 		}
 	}
-	v.watermarks[v.targetKey] = watermarks
+	v.watermarks[targetKey] = watermarks
 	v.activeQuery.AfterSequences = maps.Clone(watermarks)
-	v.queryGen++
-	v.queryPending = false
-	v.needsRefresh = false
-	v.liveQueue = nil
-	v.cleared[v.targetKey] = true
+	delete(v.clearedRecords, targetKey)
+}
+
+func (v *lspLogState) markClearedRecords(targetKey string, records []core.LogRecord) {
+	if targetKey == "" || len(records) == 0 {
+		return
+	}
+	if v.clearedRecords == nil {
+		v.clearedRecords = make(map[string]*lspLogClearedSet)
+	}
+	cleared := v.clearedRecords[targetKey]
+	if cleared == nil {
+		cleared = &lspLogClearedSet{}
+		v.clearedRecords[targetKey] = cleared
+	}
+	for _, rec := range records {
+		cleared.add(rec)
+	}
+}
+
+func (v *lspLogState) filterClearedRecords(targetKey string, records []core.LogRecord) []core.LogRecord {
+	if len(records) == 0 || targetKey == "" || v.clearedRecords == nil {
+		return records
+	}
+	cleared := v.clearedRecords[targetKey]
+	if cleared == nil || len(cleared.set) == 0 {
+		return records
+	}
+	filtered := make([]core.LogRecord, 0, len(records))
+	for _, rec := range records {
+		if cleared.contains(rec) {
+			continue
+		}
+		filtered = append(filtered, rec)
+	}
+	return filtered
+}
+
+func (a *App) clearLSPLogView() {
+	v := &a.editor.lsp
+	if !v.active || v.targetKey == "" {
+		return
+	}
+	targetKey := v.targetKey
+	if len(v.filterErrors) > 0 && v.filterTimer == nil && !v.queryPending {
+		return
+	}
+	filtered := isLSPLogFiltered(v.effectiveMinLevel(), v.filter)
+	pending := v.queryPending || v.activeQuery.Session == "" || v.filterTimer != nil ||
+		(filtered != isLSPLogQueryFiltered(v.activeQuery)) ||
+		(strings.TrimSpace(v.filter) != strings.TrimSpace(v.activeQuery.Expression))
+	if v.filterTimer != nil {
+		v.filterTimer.Stop()
+		v.filterTimer = nil
+		v.filterGen++
+	}
+	if v.cleared == nil {
+		v.cleared = make(map[string]bool)
+	}
+	if !pending {
+		if !filtered {
+			v.advanceWatermark(targetKey)
+		} else {
+			v.markClearedRecords(targetKey, v.records)
+		}
+		v.queryGen++
+		v.queryPending = false
+		v.pendingClearGen = 0
+		v.pendingClearTarget = ""
+		v.needsRefresh = false
+		v.liveQueue = nil
+		v.cleared[targetKey] = true
+		v.list = ui.ListState{}
+		v.seen = 0
+		v.clearDisplayedRows()
+		a.invalidator.Invalidate()
+		return
+	}
+	v.cleared[targetKey] = true
 	v.list = ui.ListState{}
 	v.seen = 0
 	v.clearDisplayedRows()
-	if wasPending && v.channel != "" {
+	if v.channel != "" {
 		a.refreshLSPLog()
+		v.pendingClearGen = v.queryGen
+		v.pendingClearTarget = targetKey
+	} else {
+		v.queryGen++
+		v.queryPending = false
+		v.pendingClearGen = 0
+		v.pendingClearTarget = ""
+		v.needsRefresh = false
+		v.liveQueue = nil
 	}
 	a.invalidator.Invalidate()
 }
@@ -636,6 +801,8 @@ func (a *App) stopLSPLog() {
 	v.channelPending = false
 	v.queryGen++
 	v.queryPending = false
+	v.pendingClearGen = 0
+	v.pendingClearTarget = ""
 	v.needsRefresh = false
 	v.filterGen++
 	if v.filterTimer != nil {
@@ -670,6 +837,9 @@ func (a *App) resetLSPLog() {
 	v.watermarks = nil
 	v.latestSequences = nil
 	v.cleared = nil
+	v.clearedRecords = nil
+	v.pendingClearGen = 0
+	v.pendingClearTarget = ""
 	v.currentSessionPath = ""
 	v.activeQuery = logstore.Query{}
 	v.filter = ""

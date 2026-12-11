@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -1137,5 +1140,391 @@ func TestLSPLogClearWhileQueryPendingPreservesMinLevelOnLiveBatch(t *testing.T) 
 	})
 	if h.shows("post-clear debug hidden") {
 		t.Fatal("DEBUG live record leaked after Clear View while ERROR query was pending")
+	}
+}
+
+func TestLSPLogRetainsStderrWhenDetailedDiagnosticsAreOff(t *testing.T) {
+	fx := newLSPLogHarness(t, "en")
+	a := fx.h.app
+	fx.logs.ConfigureDiagnostics(false)
+	if _, _, on := fx.logs.Diagnostics(); on {
+		t.Fatal("detailed diagnostics stayed on")
+	}
+
+	subject := resolveServerSegment(t, a.kernel, fx.server.session.PluginID)
+	a.recordEngineFact(core.LevelDebug, "lsp.stderr.received", map[string]any{
+		"server":     subject.Segment,
+		"diagnostic": "stderr retained with diagnostics off",
+	})
+	// Ordinary DEBUG records must remain suppressed while detailed diagnostics are off.
+	emitLSPLogMessage(a, subject.Segment, "debug", "ordinary debug dropped while off")
+	emitLSPLogMessage(a, subject.Segment, "info", "info visible alongside stderr")
+	if err := fx.logs.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	openLSPLogFromStatus(fx.h)
+	fx.h.await("stderr and info appear with diagnostics off", func() bool {
+		return fx.h.shows("stderr retained with diagnostics off") && fx.h.shows("info visible alongside stderr")
+	})
+	if fx.h.shows("ordinary debug dropped while off") {
+		t.Fatal("ordinary DEBUG log leaked when detailed diagnostics were off")
+	}
+
+	// Live stderr lines emitted while the tab is open must also appear when diagnostics are off.
+	a.recordEngineFact(core.LevelDebug, "lsp.stderr.received", map[string]any{
+		"server":     subject.Segment,
+		"diagnostic": "live stderr while diagnostics off",
+	})
+	awaitLSPLogShows(t, fx.h, "live stderr while diagnostics off")
+}
+
+func TestLSPLogClearWhileFilteredPreservesHiddenRecords(t *testing.T) {
+	fx := newLSPLogHarness(t, "en")
+	a := fx.h.app
+	fx.logs.ConfigureDiagnostics(false)
+
+	subject := resolveServerSegment(t, a.kernel, fx.server.session.PluginID)
+	emitLSPLogMessage(a, subject.Segment, "info", "pre-clear info alpha")
+	a.recordEngineFact(core.LevelDebug, "lsp.stderr.received", map[string]any{
+		"server":     subject.Segment,
+		"diagnostic": "pre-clear stderr detail",
+	})
+	emitLSPLogMessage(a, subject.Segment, "warn", "pre-clear warn alpha")
+	emitLSPLogMessage(a, subject.Segment, "error", "pre-clear error alpha")
+	emitLSPLogMessage(a, subject.Segment, "info", "pre-clear info beta")
+	if err := fx.logs.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	openLSPLogFromStatus(fx.h)
+	fx.h.await("initial records loaded", func() bool {
+		return fx.h.shows("pre-clear info alpha") && fx.h.shows("pre-clear stderr detail") && fx.h.shows("pre-clear error alpha")
+	})
+
+	// 1) Filter to WARN+ and click Clear View: only WARN/ERROR were visible, so INFO/stderr stay intact.
+	a.setLSPLogMinLevel(core.LevelWarn)
+	fx.h.await("min level WARN hides info/stderr", func() bool {
+		return fx.h.shows("pre-clear warn alpha") && !fx.h.shows("pre-clear info alpha")
+	})
+	a.clearLSPLogView()
+	fx.h.settle()
+	if fx.h.shows("pre-clear warn alpha") || fx.h.shows("pre-clear error alpha") {
+		t.Fatal("Clear View did not hide visible WARN/ERROR records")
+	}
+
+	// Widening minLevel back to DEBUG reveals previously filtered-out INFO and stderr records,
+	// while keeping the cleared WARN/ERROR records hidden.
+	a.setLSPLogMinLevel(core.LevelDebug)
+	fx.h.await("widened level reveals previously hidden info and stderr", func() bool {
+		return fx.h.shows("pre-clear info alpha") && fx.h.shows("pre-clear stderr detail") && fx.h.shows("pre-clear info beta")
+	})
+	if fx.h.shows("pre-clear warn alpha") || fx.h.shows("pre-clear error alpha") {
+		t.Fatal("widening minLevel resurrected WARN/ERROR records that were visible when Clear View ran")
+	}
+
+	// 2) Filter by text expression "beta" and click Clear View: only "pre-clear info beta" is cleared.
+	a.replaceLSPLogFilter("beta")
+	fx.h.await("text filter shows only beta", func() bool {
+		return fx.h.shows("pre-clear info beta") && !fx.h.shows("pre-clear info alpha")
+	})
+	a.clearLSPLogView()
+	fx.h.settle()
+
+	a.replaceLSPLogFilter("")
+	fx.h.await("clearing text filter reveals previously filtered-out alpha and stderr", func() bool {
+		return fx.h.shows("pre-clear info alpha") && fx.h.shows("pre-clear stderr detail")
+	})
+	if fx.h.shows("pre-clear info beta") || fx.h.shows("pre-clear warn alpha") {
+		t.Fatal("clearing text filter resurrected records that were visible when Clear View ran")
+	}
+}
+
+type multiProjectLSPKernel struct {
+	*testKernel
+	mu       sync.Mutex
+	nextID   int
+	subjects map[string]core.EngineLogSubject
+	queues   map[string]chan core.BackendEvent
+	failures map[string]error
+}
+
+func (k *multiProjectLSPKernel) StartPluginLanguageServer(ctx context.Context, req core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	subject, err := k.ResolveEngineLogSubject(ctx, core.EngineLogSubjectRequest{
+		Role:       "language_server",
+		ProviderID: req.ProviderID,
+		PluginID:   req.PluginID,
+	})
+	if err != nil {
+		return core.PluginBackendStarted{}, err
+	}
+	k.mu.Lock()
+	k.nextID++
+	sessionID := "multi-lsp-session-" + strconv.Itoa(k.nextID)
+	if k.subjects == nil {
+		k.subjects = make(map[string]core.EngineLogSubject)
+	}
+	if k.queues == nil {
+		k.queues = make(map[string]chan core.BackendEvent)
+	}
+	k.subjects[sessionID] = subject
+	ch := make(chan core.BackendEvent, 16)
+	k.queues[sessionID] = ch
+	k.mu.Unlock()
+	ch <- core.BackendEvent{Type: "stateChanged", State: "ready", ProviderID: req.ProviderID, SessionID: sessionID}
+	return core.PluginBackendStarted{Channel: subject.Channel, SessionID: sessionID, State: "ready"}, nil
+}
+
+func (k *multiProjectLSPKernel) WaitBackendEvents(ctx context.Context, session string, _ int) ([]core.BackendEvent, error) {
+	k.mu.Lock()
+	ch := k.queues[session]
+	k.mu.Unlock()
+	if ch == nil {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	select {
+	case ev, ok := <-ch:
+		if !ok {
+			k.mu.Lock()
+			err := k.failures[session]
+			k.mu.Unlock()
+			if err != nil {
+				return nil, err
+			}
+			return nil, errors.New("session ended")
+		}
+		return []core.BackendEvent{ev}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (k *multiProjectLSPKernel) failSession(sessionID string, err error) {
+	k.mu.Lock()
+	if k.failures == nil {
+		k.failures = make(map[string]error)
+	}
+	k.failures[sessionID] = err
+	ch := k.queues[sessionID]
+	delete(k.queues, sessionID)
+	k.mu.Unlock()
+	if ch != nil {
+		close(ch)
+	}
+}
+
+func (k *multiProjectLSPKernel) StopPluginBackend(context.Context, string) error    { return nil }
+func (k *multiProjectLSPKernel) DestroyPluginBackend(context.Context, string) error { return nil }
+func (k *multiProjectLSPKernel) SetDetailedDiagnostics(context.Context, string, bool) error {
+	return nil
+}
+
+func (k *multiProjectLSPKernel) emitLog(sessionID string, level core.LogLevel, event string, fields map[string]any) {
+	k.mu.Lock()
+	subject := k.subjects[sessionID]
+	ch := k.queues[sessionID]
+	k.mu.Unlock()
+	cloned := make(map[string]any, len(fields)+1)
+	for key, val := range fields {
+		cloned[key] = val
+	}
+	cloned["server"] = subject.Segment
+	raw, err := json.Marshal(cloned)
+	if err != nil {
+		panic(err)
+	}
+	ch <- core.BackendEvent{
+		Type:      "log",
+		Channel:   subject.Channel,
+		SessionID: sessionID,
+		Event:     event,
+		Level:     string(level),
+		Fields:    raw,
+	}
+}
+
+func TestLSPLogIsolatesSameSyntheticPluginAcrossOpenProjects(t *testing.T) {
+	const pluginID = "dev.lithe.test.lsplog"
+	manifest := `{
+  "schemaVersion": 0,
+  "id": "dev.lithe.test.lsplog",
+  "displayName": "Synthetic Multi-Project LSP",
+  "version": "1.0.0",
+  "pluginAPIVersion": 0,
+  "requires": {"languages": 0, "languageServers": 0},
+  "vendor": {"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+  "permissions": ["languageServer.launch", "process.run"],
+  "activationEvents": ["onLanguage:mocklang"],
+  "languages": [{"id": "mocklang", "displayName": "MockLang", "fileExtensions": ["mock"]}],
+  "languageServers": [{
+    "languageID": "mocklang",
+    "languageIdentifier": "mocklang",
+    "launch": {"kind": "packaged", "path": "bin/server"}
+  }]
+}`
+
+	client := core.NewClient()
+	logs, err := logstore.Open(logstore.Options{Kernel: client, Dir: t.TempDir(), Version: "0.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(logs.Close)
+	logs.ConfigureDiagnostics(false)
+
+	prefDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(prefDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefs := store.At(prefDir)
+	if err := pluginstate.New(prefs).SetEnabled(pluginID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginRoot := t.TempDir()
+	pkgDir := filepath.Join(pluginRoot, pluginID, "1.0.0")
+	if err := os.MkdirAll(filepath.Join(pkgDir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "bin", "server"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := &multiProjectLSPKernel{testKernel: &testKernel{Client: client}}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   pluginRoot,
+		Logs:         logs,
+		Store:        prefs,
+		Languages:    []string{"en"},
+	})
+	h.app.settings.ProjectOpenDestination = settingswindow.ProjectOpenThisWindow
+	t.Cleanup(func() {
+		h.disposeTabs()
+		h.app.stopAllPluginServers()
+	})
+	h.app.reloadPluginLanguages()
+	h.settle()
+
+	projA := filepath.Join(t.TempDir(), "alpha")
+	projB := filepath.Join(t.TempDir(), "beta")
+	for _, root := range []string{projA, projB} {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "main.mock"), []byte("code\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Open project A and start the synthetic LSP server.
+	h.open(projA)
+	tabA := h.app
+	tabA.editor.lsp.debounce = 0
+	tabA.editor.lsp.debounceSet = true
+	tabA.openFile(tabA.project, filepath.Join(projA, "main.mock"))
+	h.await("project A synthetic LSP server ready", func() bool {
+		tabA.pluginServerMu.Lock()
+		defer tabA.pluginServerMu.Unlock()
+		srv := tabA.pluginServers[pluginID]
+		return srv != nil && srv.isReady()
+	})
+	tabA.pluginServerMu.Lock()
+	serverA := tabA.pluginServers[pluginID]
+	tabA.pluginServerMu.Unlock()
+
+	// Open project B in a second tab sharing the window's logstore.Store and start the same plugin.
+	tabA.openProject(projB)
+	h.await("project B tab active", func() bool {
+		return len(tabA.sessions.list) == 2 && tabA.sessions.active != tabA && tabA.sessions.active.project != nil
+	})
+	tabB := tabA.sessions.active
+	tabB.editor.lsp.debounce = 0
+	tabB.editor.lsp.debounceSet = true
+	tabB.openFile(tabB.project, filepath.Join(projB, "main.mock"))
+	h.await("project B synthetic LSP server ready", func() bool {
+		tabB.pluginServerMu.Lock()
+		defer tabB.pluginServerMu.Unlock()
+		srv := tabB.pluginServers[pluginID]
+		return srv != nil && srv.isReady()
+	})
+	tabB.pluginServerMu.Lock()
+	serverB := tabB.pluginServers[pluginID]
+	tabB.pluginServerMu.Unlock()
+
+	if serverA.session.Session.Channel == "" || serverB.session.Session.Channel == "" {
+		t.Fatalf("missing channels: A=%q B=%q", serverA.session.Session.Channel, serverB.session.Session.Channel)
+	}
+	if serverA.session.Session.Channel == serverB.session.Session.Channel {
+		t.Fatalf("projects shared channel %q despite distinct workspaces", serverA.session.Session.Channel)
+	}
+
+	// Emit stderr + info logs from both running servers through ServeLanguageSession -> recordEngineFact -> shared logstore.
+	kernel.emitLog(serverA.session.Session.ID, core.LevelDebug, "lsp.stderr.received", map[string]any{
+		"diagnostic": "alpha stderr isolated",
+	})
+	kernel.emitLog(serverA.session.Session.ID, core.LevelInfo, "lsp.message.logged", map[string]any{
+		"severity":   "info",
+		"diagnostic": "alpha info isolated",
+	})
+	kernel.emitLog(serverB.session.Session.ID, core.LevelDebug, "lsp.stderr.received", map[string]any{
+		"diagnostic": "beta stderr isolated",
+	})
+	kernel.emitLog(serverB.session.Session.ID, core.LevelInfo, "lsp.message.logged", map[string]any{
+		"severity":   "info",
+		"diagnostic": "beta info isolated",
+	})
+	if err := logs.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Project B's LSP Logs tab shows only Project B's records.
+	tabB.openLSPLog(tabB.project)
+	h.await("project B LSP log shows beta records", func() bool {
+		return h.shows("beta stderr isolated") && h.shows("beta info isolated")
+	})
+	if h.shows("alpha stderr isolated") || h.shows("alpha info isolated") {
+		t.Fatal("project B LSP Logs tab mixed in project A records")
+	}
+
+	// Switch to Project A and open its LSP Logs tab: shows only Project A's records.
+	tabA.sessions.activate(tabA)
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	tabA.openLSPLog(tabA.project)
+	h.await("project A LSP log shows alpha records", func() bool {
+		return h.shows("alpha stderr isolated") && h.shows("alpha info isolated")
+	})
+	if h.shows("beta stderr isolated") || h.shows("beta info isolated") {
+		t.Fatal("project A LSP Logs tab mixed in project B records")
+	}
+
+	// Live logs emitted on Project B while Project A is viewing its LSP Logs tab must not appear in A.
+	kernel.emitLog(serverB.session.Session.ID, core.LevelInfo, "lsp.message.logged", map[string]any{
+		"severity":   "info",
+		"diagnostic": "beta live isolated",
+	})
+	if err := logs.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if h.shows("beta live isolated") {
+		t.Fatal("project B live record leaked into project A LSP Logs tab")
+	}
+
+	// Failed server in Project A keeps Project A's scoped channel without mixing Project B's logs.
+	kernel.failSession(serverA.session.Session.ID, errors.New("alpha crashed"))
+	h.await("failed server view in project A shows crash and alpha logs", func() bool {
+		return h.shows("alpha crashed") && h.shows("alpha info isolated")
+	})
+	if h.shows("beta info isolated") {
+		t.Fatal("failed server view in project A mixed project B logs")
 	}
 }

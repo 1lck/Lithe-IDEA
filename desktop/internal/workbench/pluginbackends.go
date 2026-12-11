@@ -54,6 +54,8 @@ const (
 type failedPluginServer struct {
 	pluginID   string
 	languageID string
+	providerID string
+	channel    string
 	version    string
 	project    *project
 	message    string
@@ -606,8 +608,20 @@ func (a *App) pluginServerExited(pluginID string, server *pluginServer, serveErr
 	if serveErr != nil {
 		a.operationFailed("plugin_server", serveErr)
 		if a.project == server.project && !suppressed {
+			var providerID, channel, version string
+			if server.session != nil {
+				providerID = server.session.Session.ProviderID
+				if providerID == "" {
+					providerID = pluginservice.LanguageServerProviderIDForContext(pluginID, server.session.ContextID)
+				}
+				channel = server.session.Session.Channel
+				version = server.session.Version
+			}
+			if providerID == "" {
+				providerID = a.languageServerProviderID(server.project, pluginID)
+			}
 			for i, languageID := range languages {
-				a.recordPluginServerFailure(server.project, languageID, pluginID, server.session.Version, serveErr)
+				a.recordPluginServerSessionFailure(server.project, languageID, pluginID, providerID, channel, version, serveErr)
 				if i == 0 {
 					a.notifyPluginServerFailure(server.project, languageID, serveErr)
 				}
@@ -809,7 +823,22 @@ func (a *App) clearFailedPluginServerLocked(pluginID, languageID string) {
 	}
 }
 
+func (a *App) languageServerProviderID(p *project, pluginID string) string {
+	if pluginID == "" {
+		return ""
+	}
+	contextID := ""
+	if p != nil {
+		contextID = p.pluginContext.ContextID
+	}
+	return pluginservice.LanguageServerProviderIDForContext(pluginID, contextID)
+}
+
 func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, version string, err error) {
+	a.recordPluginServerSessionFailure(p, languageID, pluginID, a.languageServerProviderID(p, pluginID), "", version, err)
+}
+
+func (a *App) recordPluginServerSessionFailure(p *project, languageID, pluginID, providerID, channel, version string, err error) {
 	if a.project != p || err == nil || languageID == "" {
 		return
 	}
@@ -821,6 +850,8 @@ func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, versio
 	a.pluginServerFailed[languageID] = &failedPluginServer{
 		pluginID:   pluginID,
 		languageID: languageID,
+		providerID: providerID,
+		channel:    channel,
 		version:    version,
 		project:    p,
 		message:    reason,
@@ -844,6 +875,7 @@ func (a *App) recordPluginServerSafeMode(p *project, languageID, pluginID, versi
 	a.pluginServerFailed[languageID] = &failedPluginServer{
 		pluginID:   pluginID,
 		languageID: languageID,
+		providerID: a.languageServerProviderID(p, pluginID),
 		version:    version,
 		project:    p,
 		message:    message,

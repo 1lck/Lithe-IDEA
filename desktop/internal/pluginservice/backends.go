@@ -73,6 +73,16 @@ func LanguageServerProviderID(pluginID string) string {
 	return pluginID + "/language-server"
 }
 
+// LanguageServerProviderIDForContext returns the provider identifier passed to Core when
+// starting pluginID's language server for contextID, keeping distinct open projects on
+// separate Core log channels without exposing workspace paths.
+func LanguageServerProviderIDForContext(pluginID, contextID string) string {
+	if contextID == "" {
+		return LanguageServerProviderID(pluginID)
+	}
+	return pluginID + "/language-server/" + contextID
+}
+
 // StartLanguageServer starts the language server of the plugin that serves
 // languageID, if an enabled plugin declares one.
 //
@@ -132,7 +142,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		Manifest:           manifest,
 		PackageDirectory:   entry.Installed.Path,
 		PluginID:           entry.Installed.ID,
-		ProviderID:         LanguageServerProviderID(entry.Installed.ID),
+		ProviderID:         LanguageServerProviderIDForContext(entry.Installed.ID, workspaceContext.ContextID),
 		LanguageID:         languageID,
 		Attempt:            attempt,
 		StateDirectory:     stateDirectory,
