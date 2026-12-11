@@ -557,7 +557,7 @@ func TestToolchainProviderVersion1AdmissionNegotiationAndErrorCodes(t *testing.T
 		}
 		for path, data := range map[string][]byte{
 			filepath.Join(installed, pluginpkg.ManifestFile): []byte(manifest),
-			filepath.Join(state, "toolchain-fixture.json"): config,
+			filepath.Join(state, "toolchain-fixture.json"):   config,
 			executable: nil,
 		} {
 			if err := os.WriteFile(path, data, 0o700); err != nil {
