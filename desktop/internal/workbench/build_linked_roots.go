@@ -720,7 +720,7 @@ func (a *App) buildLinkedRootsSection(c ui.C, p *project, ready bool) {
 		return
 	}
 	language := a.language()
-	ui.Column(c).FillWidth().Gap(6).MarginTop(6).Children(func() {
+	ui.Column(c.Part("linked-roots")).FillWidth().Gap(6).MarginTop(6).Children(func() {
 		ui.Row(c.Part("heading")).FillWidth().Items(ui.Center).Gap(4).Children(func() {
 			a.buildOptionsHeading(c, i18n.Shared(language, "desktop.build.linkedProjects"))
 			ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).

@@ -2,7 +2,9 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,9 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteserver"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -586,5 +592,1326 @@ func TestWelcomeTagsDialogDisabledFieldRejectsInputWhileBusy(t *testing.T) {
 	}
 	if len(h.app.recent) == 0 || len(h.app.recent[0].Tags) != 1 || h.app.recent[0].Tags[0] != "backend" {
 		t.Fatalf("recent tags after save = %+v, want [backend]", h.app.recent)
+	}
+}
+
+func defaultTestDriver(config app.Config) (*app.Driver, func(), error) {
+	driver, err := app.NewDriver(config, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return driver, driver.Close, nil
+}
+
+type blockingVcsKernel struct {
+	*testKernel
+	gate atomic.Pointer[blockingGate]
+	err  error
+}
+
+func (k *blockingVcsKernel) VcsDecodeReply(ctx context.Context, operation string, capabilities map[string]int, request, reply json.RawMessage) (json.RawMessage, error) {
+	if operation == core.VcsCheckin {
+		if gate := k.gate.Load(); gate != nil {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return nil, err
+			}
+			if k.err != nil {
+				return nil, k.err
+			}
+		}
+	}
+	return k.testKernel.VcsDecodeReply(ctx, operation, capabilities, request, reply)
+}
+
+func newVcsDisabledHarness(t testing.TB, kernel Kernel, languages []string, prefs *store.Store) *harness {
+	t.Helper()
+	return newVcsDisabledHarnessWithDriver(t, kernel, languages, prefs, defaultTestDriver)
+}
+
+func newVcsDisabledHarnessWithDriver(t testing.TB, kernel Kernel, languages []string, prefs *store.Store, openDriver func(app.Config) (*app.Driver, func(), error)) *harness {
+	t.Helper()
+	if prefs == nil {
+		prefs = newTestDarkStore(t)
+	}
+	pluginRoot := t.TempDir()
+	installed := filepath.Join(pluginRoot, "dev.lithe.test.provider-tests", "1.0.0")
+	if err := os.MkdirAll(installed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(vcsFixtureManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := os.OpenFile(filepath.Join(installed, "provider"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		source.Close()
+		t.Fatal(err)
+	}
+	_, copyErr := io.Copy(target, source)
+	closeTargetErr := target.Close()
+	closeSourceErr := source.Close()
+	if copyErr != nil || closeTargetErr != nil || closeSourceErr != nil {
+		t.Fatalf("copy provider: %v, close: %v, %v", copyErr, closeTargetErr, closeSourceErr)
+	}
+	if err := pluginstate.New(prefs).SetEnabled("dev.lithe.test.provider-tests", true); err != nil {
+		t.Fatal(err)
+	}
+	return newHarnessWithDriver(t, Options{
+		Kernel:                  kernel,
+		PluginKernel:            &testKernel{Client: core.NewClient()},
+		PluginRoot:              pluginRoot,
+		Store:                   prefs,
+		Languages:               languages,
+		PluginInitializeTimeout: 60 * time.Second,
+	}, openDriver)
+}
+
+func openVcsDisabledTarget(t *testing.T, h *harness) (*project, *vcsView, *vcsRootView) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".fakevcs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "main.txt"), []byte("base line\nnew line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	if err := h.driver.Resize(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.app.reloadPluginLanguages()
+	h.settle()
+	p := h.app.project
+	awaitStateWithin(t, h, 20*time.Second, "the plugin's version control window", func() bool {
+		_, ok := h.app.chrome.index[vcsFixtureID]
+		return ok
+	})
+	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
+	var view *vcsView
+	var state *vcsRootView
+	awaitStateWithin(t, h, 60*time.Second, "the provider's status", func() bool {
+		view = p.vcs.views[vcsFixtureID]
+		if view == nil {
+			return false
+		}
+		state = view.roots[view.root]
+		return state != nil && !state.loading && (state.status != nil || state.failure != "")
+	})
+	if state.failure != "" || view.failure != "" {
+		t.Fatalf("the status failed: %q %q", state.failure, view.failure)
+	}
+	h.settle()
+	return p, view, state
+}
+
+func TestVcsCommitAreaDisabledMessageRejectsInputWhileBusy(t *testing.T) {
+	kernel := &blockingVcsKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		err:        errors.New("vcs checkin blocked"),
+	}
+	h := newVcsDisabledHarness(t, kernel, []string{"en-US"}, nil)
+	_, view, state := openVcsDisabledTarget(t, h)
+	gate := newBlockingGate(t)
+	kernel.gate.Store(gate)
+
+	tc := h.app.text.Commit
+	msgHit := h.pageHit(tc.MessageLabel)
+	if msgHit.Disabled {
+		t.Fatal("vcs commit message field is disabled while idle")
+	}
+	h.sendClick(center(msgHit.Bounds))
+	if err := h.driver.Type("fix: vcs commit"); err != nil {
+		t.Fatalf("typing vcs commit message while idle: %v", err)
+	}
+	h.settle()
+	if got := view.message.Text(); got != "fix: vcs commit" {
+		t.Fatalf("vcs message before commit = %q, want %q", got, "fix: vcs commit")
+	}
+	msgFocusID := h.driver.Snapshot().Focused
+	if msgFocusID != h.pageHit(tc.MessageLabel).ID {
+		t.Fatalf("focused ID = %v, want vcs message field %v", msgFocusID, h.pageHit(tc.MessageLabel).ID)
+	}
+
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("submitting vcs commit from focused message field: %v", err)
+	}
+	gate.AwaitStarted(t, "VcsDecodeReply checkin")
+	pumpBusyFrame(t, h)
+	if view.busy != core.VcsCheckin {
+		t.Fatalf("vcs busy = %q, want %q", view.busy, core.VcsCheckin)
+	}
+
+	assertFocusedInputDisabledAndRejectsEdits(t, h, tc.MessageLabel, msgFocusID, view.message.Text, "fix: vcs commit")
+	committingHit := h.pageHit(tc.Committing)
+	if !committingHit.Disabled {
+		t.Fatalf("%q button hit disabled = false while busy, want true", tc.Committing)
+	}
+	h.sendClick(center(committingHit.Bounds))
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("Primary+Enter on disabled vcs message: %v", err)
+	}
+	if got := gate.calls.Load(); got != 1 {
+		t.Fatalf("VcsDecodeReply checkin calls while busy = %d, want 1", got)
+	}
+
+	kernel.gate.Store(nil)
+	gate.Release()
+	awaitStateWithin(t, h, 20*time.Second, "vcs checkin recovery", func() bool {
+		return view.busy == "" && !state.loading
+	})
+	pumpBusyFrame(t, h)
+	msgHit = h.pageHit(tc.MessageLabel)
+	if msgHit.Disabled {
+		t.Fatal("vcs commit message remained disabled after checkin finished")
+	}
+	h.sendClick(center(msgHit.Bounds))
+	if err := h.driver.Type(" retry"); err != nil {
+		t.Fatalf("typing vcs commit message after recovery: %v", err)
+	}
+	h.settle()
+	if got := view.message.Text(); got != "fix: vcs commit retry" {
+		t.Fatalf("vcs message after recovery = %q, want %q", got, "fix: vcs commit retry")
+	}
+}
+
+type blockingAgentCore struct {
+	*agentCore
+	gate atomic.Pointer[blockingGate]
+	err  error
+}
+
+func (k *blockingAgentCore) Execute(ctx context.Context, command string, args, result any) error {
+	if command == "agents.respondQuestion" {
+		if gate := k.gate.Load(); gate != nil {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return err
+			}
+			if k.err != nil {
+				return k.err
+			}
+		}
+	}
+	return k.agentCore.Execute(ctx, command, args, result)
+}
+
+func TestAgentQuestionDisabledAnswerRejectsInputWhileBusy(t *testing.T) {
+	agentKernel := &blockingAgentCore{
+		agentCore: &agentCore{answers: map[string]string{"agents.prompt": `{"turn":1}`}},
+		err:       errors.New("question blocked"),
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:      &testKernel{Client: core.NewClient()},
+		Store:       newTestDarkStore(t),
+		Languages:   []string{"en-US"},
+		AgentKernel: agents.NewClient(agentKernel),
+	})
+	h.open(t.TempDir())
+	gate := newBlockingGate(t)
+	agentKernel.gate.Store(gate)
+
+	conversation := sampleAgentConversation()
+	request := agents.QuestionRequest{
+		Turn:    1,
+		Request: "q1",
+		Questions: []agents.Question{{
+			ID:        "one",
+			Title:     "Scope",
+			Text:      "Which scope?",
+			AllowText: true,
+			Options:   []agents.QuestionOption{{ID: "a", Label: "Current file"}},
+		}},
+	}
+	fixtureEvent(conversation.transcript, agents.Event{
+		Kind: "interactionState",
+		InteractionState: agents.InteractionState{
+			ActiveTurn: 1,
+			CanStop:    true,
+			Questions:  []agents.QuestionRequest{request},
+		},
+	})
+	v := &h.app.agentsView
+	v.catalog = []agents.CatalogAgent{conversation.agent}
+	v.configured = true
+	v.conversations = []*agentConversation{conversation}
+	h.chromeAction(core.SetChromeOpen(itemAgents, true))
+	h.settle()
+
+	draft := conversation.questionDraft("q1", "one")
+	answerText := func() string { return draft.Text }
+	scopeHit := h.pageHit("Scope")
+	if scopeHit.Disabled {
+		t.Fatal("agent question answer field is disabled while idle")
+	}
+	h.sendClick(center(scopeHit.Bounds))
+	if err := h.driver.Type("include tests"); err != nil {
+		t.Fatalf("typing agent answer while idle: %v", err)
+	}
+	h.settle()
+	if got := answerText(); got != "include tests" {
+		t.Fatalf("question draft before busy = %q, want %q", got, "include tests")
+	}
+	scopeFocusID := h.driver.Snapshot().Focused
+	if scopeFocusID != h.pageHit("Scope").ID {
+		t.Fatalf("focused ID = %v, want agent question field %v", scopeFocusID, h.pageHit("Scope").ID)
+	}
+
+	// Verify focused -> disabled transition when Core marks the question Answering.
+	fixtureEvent(conversation.transcript, agents.Event{
+		Kind: "interactionState",
+		InteractionState: agents.InteractionState{
+			ActiveTurn: 1,
+			CanStop:    true,
+			Questions:  []agents.QuestionRequest{request},
+			Answering:  []string{"q1"},
+		},
+	})
+	pumpBusyFrame(t, h)
+	assertFocusedInputDisabledAndRejectsEdits(t, h, "Scope", scopeFocusID, answerText, "include tests")
+
+	submitLabel := i18n.Shared(h.app.language(), "desktop.agents.question.submit")
+	cancelLabel := i18n.Shared(h.app.language(), "desktop.agents.question.cancel")
+	if !h.pageHit(submitLabel).Disabled || !h.pageHit(cancelLabel).Disabled {
+		t.Fatalf("question buttons disabled = submit:%v cancel:%v, want both true", h.pageHit(submitLabel).Disabled, h.pageHit(cancelLabel).Disabled)
+	}
+
+	fixtureEvent(conversation.transcript, agents.Event{
+		Kind: "interactionState",
+		InteractionState: agents.InteractionState{
+			ActiveTurn: 1,
+			CanStop:    true,
+			Questions:  []agents.QuestionRequest{request},
+		},
+	})
+	pumpBusyFrame(t, h)
+	h.sendClick(center(h.pageHit("Scope").Bounds))
+	if err := h.driver.Type(" now"); err != nil {
+		t.Fatalf("typing agent answer after Answering cleared: %v", err)
+	}
+	h.settle()
+	if got := answerText(); got != "include tests now" {
+		t.Fatalf("question draft after Answering cleared = %q, want %q", got, "include tests now")
+	}
+
+	// Verify conversation.questionAnswering != "" disables the answer field when submitted.
+	h.sendClick(center(h.pageHit(submitLabel).Bounds))
+	gate.AwaitStarted(t, "agents.respondQuestion")
+	pumpBusyFrame(t, h)
+	if conversation.questionAnswering != "q1" {
+		t.Fatalf("questionAnswering = %q, want %q", conversation.questionAnswering, "q1")
+	}
+	assertClickedDisabledInputRejectsEdits(t, h, "Scope", answerText, "include tests now")
+	if !h.pageHit(submitLabel).Disabled || !h.pageHit(cancelLabel).Disabled {
+		t.Fatalf("question buttons while questionAnswering = submit:%v cancel:%v, want both true", h.pageHit(submitLabel).Disabled, h.pageHit(cancelLabel).Disabled)
+	}
+	h.sendClick(center(h.pageHit(submitLabel).Bounds))
+	if got := gate.calls.Load(); got != 1 {
+		t.Fatalf("agents.respondQuestion calls while busy = %d, want 1", got)
+	}
+
+	agentKernel.gate.Store(nil)
+	gate.Release()
+	h.settle()
+	if conversation.questionAnswering != "" {
+		t.Fatalf("questionAnswering stayed %q after error", conversation.questionAnswering)
+	}
+	scopeHit = h.pageHit("Scope")
+	if scopeHit.Disabled {
+		t.Fatal("agent question answer remained disabled after submit finished")
+	}
+	h.sendClick(center(scopeHit.Bounds))
+	if err := h.driver.Type(" retry"); err != nil {
+		t.Fatalf("typing agent answer after recovery: %v", err)
+	}
+	h.settle()
+	if got := answerText(); got != "include tests now retry" {
+		t.Fatalf("question draft after recovery = %q, want %q", got, "include tests now retry")
+	}
+}
+
+func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
+	t.Run("pr-reply", func(t *testing.T) {
+		h, client := newPullRequestHarnessIn(t, newTestRepository(t))
+		gate := newBlockingGate(t)
+		client.respond = func(ctx context.Context, request core.GitHubRequest) (json.RawMessage, error) {
+			if request.Operation == "createPullRequestComment" {
+				if err := gate.SignalAndWait(ctx); err != nil {
+					return nil, err
+				}
+				return nil, errors.New("comment blocked")
+			}
+			return pullRequestFixtureResponse(request)
+		}
+
+		lang := h.app.language()
+		p := h.app.project
+		pr := p.pullRequestTabs.list[0]
+		editLabel := i18n.Shared(lang, "desktop.github.markdown.edit")
+		previewLabel := i18n.Shared(lang, "desktop.github.markdown.preview")
+		replyLabel := i18n.Shared(lang, "desktop.github.reply")
+		commentLabel := i18n.Shared(lang, "desktop.github.comment")
+		approveLabel := i18n.Shared(lang, "desktop.github.approve")
+		changesLabel := i18n.Shared(lang, "desktop.github.requestChanges")
+
+		h.sendClick(center(h.pageHit(editLabel).Bounds))
+		if !pr.replyMarkdown.editing {
+			t.Fatal("PR reply did not enter markdown edit mode")
+		}
+		replyHit := h.pageHit(replyLabel)
+		if replyHit.Disabled {
+			t.Fatal("PR reply editor is disabled while idle")
+		}
+		h.sendClick(center(replyHit.Bounds))
+		if err := h.driver.Type("Looks solid"); err != nil {
+			t.Fatalf("typing PR reply while idle: %v", err)
+		}
+		h.settle()
+		if got := pr.replyField.Text(); got != "Looks solid" {
+			t.Fatalf("PR reply draft = %q, want %q", got, "Looks solid")
+		}
+		replyFocusID := h.driver.Snapshot().Focused
+		if replyFocusID != h.pageHit(replyLabel).ID {
+			t.Fatalf("focused ID = %v, want PR reply editor %v", replyFocusID, h.pageHit(replyLabel).ID)
+		}
+
+		// Submit while reply editor still holds focus.
+		h.app.postPullRequestComment(p, pr)
+		gate.AwaitStarted(t, "createPullRequestComment")
+		pumpBusyFrame(t, h)
+		if !pr.replyPending {
+			t.Fatal("PR reply did not enter pending state")
+		}
+
+		assertFocusedInputDisabledAndRejectsEdits(t, h, replyLabel, replyFocusID, pr.replyField.Text, "Looks solid")
+		for _, btn := range []string{commentLabel, approveLabel, changesLabel, previewLabel} {
+			if !h.pageHit(btn).Disabled {
+				t.Fatalf("%q button hit disabled = false while replyPending, want true", btn)
+			}
+		}
+		h.sendClick(center(h.pageHit(commentLabel).Bounds))
+		if got := gate.calls.Load(); got != 1 {
+			t.Fatalf("createPullRequestComment calls while pending = %d, want 1", got)
+		}
+
+		gate.Release()
+		h.settle()
+		if pr.replyPending {
+			t.Fatal("PR reply remained pending after error")
+		}
+		replyHit = h.pageHit(replyLabel)
+		if replyHit.Disabled {
+			t.Fatal("PR reply editor remained disabled after submit finished")
+		}
+		h.sendClick(center(replyHit.Bounds))
+		if err := h.driver.Type(" retry"); err != nil {
+			t.Fatalf("typing PR reply after recovery: %v", err)
+		}
+		h.settle()
+		if got := pr.replyField.Text(); got != "Looks solid retry" {
+			t.Fatalf("PR reply after recovery = %q, want %q", got, "Looks solid retry")
+		}
+	})
+
+	t.Run("create-pr-body", func(t *testing.T) {
+		coreClient := core.NewClient()
+		aiKernel := &blockingAIKernel{Client: ai.NewClient(coreClient)}
+		h := newHarnessWithOptions(t, Options{
+			Kernel:    &testKernel{Client: coreClient},
+			AIKernel:  aiKernel,
+			Store:     newTestDarkStore(t),
+			Languages: []string{"en-US"},
+		})
+		h.open(newTestRepository(t))
+
+		var gatePtr atomic.Pointer[blockingGate]
+		client := &pullRequestClientStub{
+			respond: func(ctx context.Context, request core.GitHubRequest) (json.RawMessage, error) {
+				if request.Operation == "createPullRequest" {
+					if err := gatePtr.Load().SignalAndWait(ctx); err != nil {
+						return nil, err
+					}
+					return nil, errors.New("create PR blocked")
+				}
+				return pullRequestFixtureResponse(request)
+			},
+		}
+		h.app.github.mu.Lock()
+		h.app.github.client, h.app.github.token = client, "fixture-token"
+		h.app.github.mu.Unlock()
+
+		p := h.app.project
+		repo := &core.GitHubRepo{Owner: "fixture", Name: "workspace"}
+		h.app.pullRequests = pullRequestState{
+			open:   true,
+			owner:  p,
+			root:   p.git.repositoryRoot(p.root),
+			repo:   repo,
+			filter: "open",
+			loaded: true,
+		}
+		if err := h.driver.Resize(1280, 900); err != nil {
+			t.Fatal(err)
+		}
+		h.chromeAction(core.SetChromeOpen(itemGitHub, true))
+
+		cr := &h.app.prCreate
+		*cr = prCreateState{
+			open:         true,
+			gen:          1,
+			repo:         repo,
+			branches:     []string{"main"},
+			base:         "main",
+			head:         "topic",
+			bodyMarkdown: pullRequestMarkdownDraft{editing: true},
+		}
+		cr.title.SetText("Fix bug")
+		h.app.invalidator.Invalidate()
+		h.settle()
+
+		lang := h.app.language()
+		bodyLabel := i18n.Shared(lang, "desktop.github.prBody")
+		createLabel := i18n.Shared(lang, "desktop.github.createPullRequest")
+		generateLabel := i18n.Shared(lang, "desktop.github.generateDescription")
+
+		bodyHit := h.pageHit(bodyLabel)
+		if bodyHit.Disabled {
+			t.Fatal("create PR body editor is disabled while idle")
+		}
+		h.sendClick(center(bodyHit.Bounds))
+		if err := h.driver.Type("Initial body"); err != nil {
+			t.Fatalf("typing create PR body while idle: %v", err)
+		}
+		h.settle()
+		if got := cr.body.Text(); got != "Initial body" {
+			t.Fatalf("create PR body before busy = %q, want %q", got, "Initial body")
+		}
+		bodyFocusID := h.driver.Snapshot().Focused
+		if bodyFocusID != h.pageHit(bodyLabel).ID {
+			t.Fatalf("focused ID = %v, want create PR body editor %v", bodyFocusID, h.pageHit(bodyLabel).ID)
+		}
+
+		// Phase 1: cr.busy == true (submitting PR).
+		busyGate := newBlockingGate(t)
+		gatePtr.Store(busyGate)
+		h.app.submitCreatePullRequest(p)
+		busyGate.AwaitStarted(t, "createPullRequest")
+		pumpBusyFrame(t, h)
+		if !cr.busy {
+			t.Fatal("create PR form did not enter busy state")
+		}
+		assertFocusedInputDisabledAndRejectsEdits(t, h, bodyLabel, bodyFocusID, cr.body.Text, "Initial body")
+		if !h.pageHit(createLabel).Disabled || !h.pageHit(generateLabel).Disabled {
+			t.Fatalf("buttons while cr.busy = create:%v generate:%v, want both disabled", h.pageHit(createLabel).Disabled, h.pageHit(generateLabel).Disabled)
+		}
+		h.sendClick(center(h.pageHit(createLabel).Bounds))
+		if got := busyGate.calls.Load(); got != 1 {
+			t.Fatalf("createPullRequest calls while busy = %d, want 1", got)
+		}
+
+		busyGate.Release()
+		h.settle()
+		if cr.busy {
+			t.Fatal("create PR form remained busy after error")
+		}
+		h.sendClick(center(h.pageHit(bodyLabel).Bounds))
+		if err := h.driver.Type(" updated"); err != nil {
+			t.Fatalf("typing create PR body after cr.busy recovery: %v", err)
+		}
+		h.settle()
+		if got := cr.body.Text(); got != "Initial body updated" {
+			t.Fatalf("create PR body after cr.busy recovery = %q, want %q", got, "Initial body updated")
+		}
+		genFocusID := h.driver.Snapshot().Focused
+
+		// Phase 2: cr.generating == true (AI description generation).
+		genGate := newBlockingGate(t)
+		aiKernel.gate.Store(genGate)
+		h.app.generatePullRequestDescription(p)
+		genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
+		pumpBusyFrame(t, h)
+		if !cr.generating {
+			t.Fatal("create PR form did not enter generating state")
+		}
+		assertFocusedInputDisabledAndRejectsEdits(t, h, bodyLabel, genFocusID, cr.body.Text, "Initial body updated")
+		if !h.pageHit(generateLabel).Disabled {
+			t.Fatalf("%q button hit disabled = false while generating, want true", generateLabel)
+		}
+		h.sendClick(center(h.pageHit(generateLabel).Bounds))
+
+		genGate.Release()
+		h.settle()
+		if cr.generating {
+			t.Fatal("create PR form remained generating after error")
+		}
+		h.sendClick(center(h.pageHit(bodyLabel).Bounds))
+		if err := h.driver.Type(" after-gen"); err != nil {
+			t.Fatalf("typing create PR body after generating recovery: %v", err)
+		}
+		h.settle()
+		if got := cr.body.Text(); got != "Initial body updated after-gen" {
+			t.Fatalf("create PR body after generating recovery = %q, want %q", got, "Initial body updated after-gen")
+		}
+	})
+}
+
+type blockingRemoteHostKernel struct {
+	*remoteHostKernel
+	prepareGate atomic.Pointer[blockingGate]
+	prepareErr  error
+	trustGate   atomic.Pointer[blockingGate]
+}
+
+func (k *blockingRemoteHostKernel) RemoteDevcontainerPrepare(ctx context.Context, form core.DevcontainerForm) (core.PreparedDevcontainer, error) {
+	if gate := k.prepareGate.Load(); gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return core.PreparedDevcontainer{}, err
+		}
+		if k.prepareErr != nil {
+			return core.PreparedDevcontainer{}, k.prepareErr
+		}
+	}
+	return k.remoteHostKernel.RemoteDevcontainerPrepare(ctx, form)
+}
+
+func (k *blockingRemoteHostKernel) RemoteWorkspaceTrust(ctx context.Context, document *string, session, workspace string) (core.RemoteWorkspaceTrustState, error) {
+	if session != "" {
+		if gate := k.trustGate.Load(); gate != nil {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return core.RemoteWorkspaceTrustState{}, err
+			}
+		}
+	}
+	return k.remoteHostKernel.RemoteWorkspaceTrust(ctx, document, session, workspace)
+}
+
+func newBlockingRemoteWorkspaceHarness(t testing.TB, storeDir ...*store.Store) (*harness, *blockingRemoteHostKernel) {
+	t.Helper()
+	var prefs *store.Store
+	if len(storeDir) > 0 {
+		prefs = storeDir[0]
+	}
+	return newBlockingRemoteWorkspaceHarnessWithDriver(t, prefs, []string{"en-US"}, defaultTestDriver)
+}
+
+func newBlockingRemoteWorkspaceHarnessWithDriver(t testing.TB, prefs *store.Store, languages []string, openDriver func(app.Config) (*app.Driver, func(), error)) (*harness, *blockingRemoteHostKernel) {
+	t.Helper()
+	k := &blockingRemoteHostKernel{
+		remoteHostKernel: &remoteHostKernel{testKernel: &testKernel{Client: core.NewClient()}},
+	}
+	k.git.trust = map[string]string{remoteTestFolder: core.WorkspaceDistrusted}
+	if prefs == nil {
+		prefs = newTestDarkStore(t)
+	}
+	h := newHarnessWithDriver(t, Options{
+		Kernel:    k,
+		Store:     prefs,
+		Languages: languages,
+	}, openDriver)
+	timers := &remoteTimers{}
+	anchor := filepath.Join(t.TempDir(), remoteplaceholder.AnchorName)
+	h.app.remoteBundle = func() (remoteserver.Bundle, error) {
+		return remoteserver.Bundle{Version: "0.0.0-test", Builds: []remoteserver.Build{{
+			Target: "x86_64-unknown-linux-musl", Path: "/bundle/lithe-server", SHA256: strings.Repeat("0", 64),
+		}}}, nil
+	}
+	h.app.remoteAnchor = func() (string, error) { return anchor, nil }
+	h.app.remoteAfter = timers.start
+	h.app.openRemote(surfaceMenu)
+	h.settle()
+	h.settle()
+	r := &h.app.remote
+	h.clickLabeled(i18n.Shared(h.app.language(), "desktop.remote.new"))
+	r.form.host.SetText(remoteTestHost)
+	r.form.user.SetText("dev")
+	h.redraw()
+	h.clickLabeled(i18n.Shared(h.app.language(), "desktop.remote.save"))
+	h.settle()
+	if r.entry(r.selected) == nil || r.dirty() {
+		t.Fatal("the connection was not saved and selected")
+	}
+	return h, k
+}
+
+func openEmptyDevcontainerForm(t *testing.T, h *harness) *remoteDevcontainer {
+	t.Helper()
+	if err := h.driver.Resize(1280, 1200); err != nil {
+		t.Fatal(err)
+	}
+	h.app.trustEveryWorkspace = true
+	lang := h.app.language()
+	h.clickFront(i18n.Shared(lang, "desktop.remote.devcontainer.open"))
+	h.settle()
+	d := h.app.remote.devcontainer
+	if d == nil {
+		t.Fatal("Dev Container page did not open")
+	}
+	d.runtimeID = "test-default"
+	d.runtimes.Runtimes = []core.ContainerRuntime{{
+		ID:                     d.runtimeID,
+		ContainerRuntimeTarget: core.ContainerRuntimeTarget{Engine: core.ContainerEngineDocker},
+		Available:              true,
+	}}
+	h.driver.QueueOpenDirectory(t.TempDir(), nil)
+	h.clickFront(i18n.Shared(lang, "desktop.remote.devcontainer.choose"))
+	awaitStateWithin(t, h, 10*time.Second, "the folder's configurations", func() bool {
+		return d != nil && !d.reading && (d.read != "" || d.err != "")
+	})
+	h.settle()
+	if !d.create {
+		t.Fatalf("empty folder did not enter create mode (configs=%+v)", d.configs)
+	}
+	return d
+}
+
+func TestRemoteDevcontainerFormDisabledFieldsRejectInputWhileBusy(t *testing.T) {
+	h, k := newBlockingRemoteWorkspaceHarness(t)
+	d := openEmptyDevcontainerForm(t, h)
+	k.prepareErr = errors.New("prepare blocked")
+	gate := newBlockingGate(t)
+	k.prepareGate.Store(gate)
+
+	lang := h.app.language()
+	nameLabel := i18n.Shared(lang, "desktop.remote.devcontainer.form.name")
+	imageLabel := i18n.Shared(lang, "desktop.remote.devcontainer.form.image")
+	userLabel := i18n.Shared(lang, "desktop.remote.devcontainer.form.remoteUser")
+	folderLabel := i18n.Shared(lang, "desktop.remote.devcontainer.form.workspaceFolder")
+	portsLabel := i18n.Shared(lang, "desktop.remote.devcontainer.form.ports")
+	postCreateLabel := i18n.Shared(lang, "desktop.remote.devcontainer.form.postCreateCommand")
+	createLabel := i18n.Shared(lang, "desktop.remote.devcontainer.createConfig")
+
+	for _, entry := range []struct {
+		label string
+		text  string
+	}{
+		{label: nameLabel, text: "API"},
+		{label: imageLabel, text: "debian:bookworm-slim"},
+	} {
+		hit := h.pageHit(entry.label)
+		if hit.Disabled {
+			t.Fatalf("%q is disabled while idle", entry.label)
+		}
+		h.sendClick(center(hit.Bounds))
+		if err := h.driver.Type(entry.text); err != nil {
+			t.Fatalf("typing %q while idle: %v", entry.label, err)
+		}
+		h.settle()
+	}
+	imageFocusID := h.driver.Snapshot().Focused
+	if imageFocusID != h.pageHit(imageLabel).ID {
+		t.Fatalf("focused ID = %v, want image field %v", imageFocusID, h.pageHit(imageLabel).ID)
+	}
+
+	h.app.createRemoteDevcontainerConfig()
+	gate.AwaitStarted(t, "RemoteDevcontainerPrepare")
+	pumpBusyFrame(t, h)
+	if !d.creating || !d.busy() {
+		t.Fatalf("devcontainer form state = creating:%v busy:%v, want creating && busy", d.creating, d.busy())
+	}
+
+	assertFocusedInputDisabledAndRejectsEdits(t, h, imageLabel, imageFocusID, d.image.Text, "debian:bookworm-slim")
+	for _, sibling := range []struct {
+		label string
+		read  func() string
+		want  string
+	}{
+		{nameLabel, d.name.Text, "API"},
+		{userLabel, d.remoteUser.Text, ""},
+		{folderLabel, d.workspaceFolder.Text, ""},
+	} {
+		assertClickedDisabledInputRejectsEdits(t, h, sibling.label, sibling.read, sibling.want)
+	}
+	scrollPoint := center(h.pageHit(imageLabel).Bounds)
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: scrollPoint.X, Y: scrollPoint.Y, DeltaY: 500, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	pumpBusyFrame(t, h)
+	for _, sibling := range []struct {
+		label string
+		read  func() string
+		want  string
+	}{
+		{portsLabel, d.ports.Text, ""},
+		{postCreateLabel, d.postCreate.Text, ""},
+	} {
+		assertClickedDisabledInputRejectsEdits(t, h, sibling.label, sibling.read, sibling.want)
+	}
+	createHit := h.pageHit(createLabel)
+	if !createHit.Disabled {
+		t.Fatalf("%q button hit disabled = false while creating, want true", createLabel)
+	}
+	h.sendClick(center(createHit.Bounds))
+	if got := gate.calls.Load(); got != 1 {
+		t.Fatalf("RemoteDevcontainerPrepare calls while creating = %d, want 1", got)
+	}
+
+	k.prepareGate.Store(nil)
+	gate.Release()
+	h.settle()
+	if d.creating || d.busy() {
+		t.Fatalf("devcontainer form remained busy after error: creating=%v", d.creating)
+	}
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: scrollPoint.X, Y: scrollPoint.Y, DeltaY: -500, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	imageHit := h.pageHit(imageLabel)
+	if imageHit.Disabled {
+		t.Fatal("devcontainer image field remained disabled after prepare finished")
+	}
+	h.sendClick(center(imageHit.Bounds))
+	if err := h.driver.Type("-v2"); err != nil {
+		t.Fatalf("typing devcontainer image after recovery: %v", err)
+	}
+	h.settle()
+	if got := d.image.Text(); got != "debian:bookworm-slim-v2" {
+		t.Fatalf("devcontainer image after recovery = %q, want %q", got, "debian:bookworm-slim-v2")
+	}
+}
+
+func TestRemoteBrowserDisabledPathFieldRejectsInputWhileOpening(t *testing.T) {
+	h, k := newBlockingRemoteWorkspaceHarness(t)
+	b := h.connectAndBrowse(t)
+	k.set(func(k *remoteHostKernel) {
+		k.git.trustErr = &core.Error{Command: "remote.workspaceTrust", Code: core.CodeWorkspaceNotFound}
+	})
+	gate := newBlockingGate(t)
+	k.trustGate.Store(gate)
+
+	lang := h.app.language()
+	pathLabel := i18n.Shared(lang, "desktop.remote.browse.path")
+	goLabel := i18n.Shared(lang, "desktop.remote.browse.go")
+	backLabel := i18n.Shared(lang, "desktop.remote.browse.back")
+	disconnectLabel := i18n.Shared(lang, "desktop.remote.browse.disconnect")
+	openingLabel := i18n.Shared(lang, "desktop.remote.browse.opening")
+
+	pathHit := h.pageHit(pathLabel)
+	if pathHit.Disabled {
+		t.Fatal("remote browser path field is disabled while idle")
+	}
+	h.sendClick(center(pathHit.Bounds))
+	if err := h.driver.Type("/project"); err != nil {
+		t.Fatalf("typing remote path while idle: %v", err)
+	}
+	h.settle()
+	wantPath := remoteTestHome + "/project"
+	if got := b.path.Text(); got != wantPath {
+		t.Fatalf("remote path before opening = %q, want %q", got, wantPath)
+	}
+	pathFocusID := h.driver.Snapshot().Focused
+	if pathFocusID != h.pageHit(pathLabel).ID {
+		t.Fatalf("focused ID = %v, want remote path field %v", pathFocusID, h.pageHit(pathLabel).ID)
+	}
+
+	h.app.openRemoteFolder()
+	gate.AwaitStarted(t, "RemoteWorkspaceTrust")
+	pumpBusyFrame(t, h)
+	if !b.opening {
+		t.Fatal("remote browser did not enter opening state")
+	}
+
+	assertFocusedInputDisabledAndRejectsEdits(t, h, pathLabel, pathFocusID, b.path.Text, wantPath)
+	for _, btn := range []string{goLabel, backLabel, disconnectLabel, openingLabel} {
+		if !h.pageHit(btn).Disabled {
+			t.Fatalf("%q button hit disabled = false while opening, want true", btn)
+		}
+	}
+	h.sendClick(center(h.pageHit(openingLabel).Bounds))
+	if got := gate.calls.Load(); got != 1 {
+		t.Fatalf("RemoteWorkspaceTrust calls while opening = %d, want 1", got)
+	}
+
+	k.trustGate.Store(nil)
+	gate.Release()
+	h.settle()
+	if b.opening {
+		t.Fatal("remote browser remained opening after error")
+	}
+	pathHit = h.pageHit(pathLabel)
+	if pathHit.Disabled {
+		t.Fatal("remote browser path field remained disabled after opening finished")
+	}
+	h.sendClick(center(pathHit.Bounds))
+	if err := h.driver.Type("/src"); err != nil {
+		t.Fatalf("typing remote path after recovery: %v", err)
+	}
+	h.settle()
+	if got := b.path.Text(); got != wantPath+"/src" {
+		t.Fatalf("remote path after recovery = %q, want %q", got, wantPath+"/src")
+	}
+}
+
+type blockingRunConfigKernel struct {
+	*testKernel
+	copyGate    atomic.Pointer[blockingGate]
+	arrangeGate atomic.Pointer[blockingGate]
+	mu          sync.Mutex
+	copyErr     error
+	arrangeErr  error
+	resolveErr  error
+}
+
+func (k *blockingRunConfigKernel) setErrors(copyErr, arrangeErr, resolveErr error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.copyErr, k.arrangeErr, k.resolveErr = copyErr, arrangeErr, resolveErr
+}
+
+func (k *blockingRunConfigKernel) CopyRunConfiguration(ctx context.Context, root, configurationID, name string, plugins []core.RunInstalledPlugin) (string, []core.RunConfigChange, error) {
+	if gate := k.copyGate.Load(); gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return "", nil, err
+		}
+	}
+	k.mu.Lock()
+	err := k.copyErr
+	k.mu.Unlock()
+	if err != nil {
+		return "", nil, err
+	}
+	return k.testKernel.CopyRunConfiguration(ctx, root, configurationID, name, plugins)
+}
+
+func (k *blockingRunConfigKernel) ArrangeRunConfigurations(ctx context.Context, request core.RunConfigArrangement) ([]core.RunConfigChange, error) {
+	if gate := k.arrangeGate.Load(); gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	k.mu.Lock()
+	err := k.arrangeErr
+	k.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return k.testKernel.ArrangeRunConfigurations(ctx, request)
+}
+
+func (k *blockingRunConfigKernel) ResolveRunConfigurations(ctx context.Context, root string, plugins []core.RunInstalledPlugin) (core.RunConfigResolution, error) {
+	k.mu.Lock()
+	err := k.resolveErr
+	k.mu.Unlock()
+	if err != nil {
+		return core.RunConfigResolution{}, err
+	}
+	return k.testKernel.ResolveRunConfigurations(ctx, root, plugins)
+}
+
+func TestRunConfigDialogCopyAndFolderDisabledFieldsRejectInputWhileSaving(t *testing.T) {
+	t.Run("copy-name", func(t *testing.T) {
+		root := t.TempDir()
+		kernel := &blockingRunConfigKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		h, p := loadedRunConfigs(t, kernel, root)
+		copyGate := newBlockingGate(t)
+
+		original := p.runConfigs.selected
+		d := &p.runConfigs.dialog
+		h.app.post(func(a *App) { a.openRunConfigDialog(p, original) })
+		awaitStateWithin(t, h, 10*time.Second, "the original's editor", func() bool {
+			draft := d.drafts[original]
+			return draft != nil && draft.editor != nil && !draft.editor.loading
+		})
+		h.app.post(func(a *App) { a.copyRunConfigDraft(p) })
+		h.settle()
+
+		draft := d.drafts[d.selected]
+		if draft == nil || draft.copyOf != original {
+			t.Fatalf("copy draft = %+v, want copyOf %q", draft, original)
+		}
+		lang := h.app.language()
+		nameLabel, ok := runConfigFieldLabel(lang, "name")
+		if !ok {
+			t.Fatal("missing name label for run config copy")
+		}
+		applyLabel := i18n.Shared(lang, "desktop.runConfig.apply")
+		okLabel := i18n.Shared(lang, "desktop.runConfig.ok")
+
+		nameHit := h.pageHit(nameLabel)
+		if nameHit.Disabled {
+			t.Fatal("copy name field is disabled while idle")
+		}
+		h.sendClick(center(nameHit.Bounds))
+		if err := h.driver.Type(" Draft"); err != nil {
+			t.Fatalf("typing copy name while idle: %v", err)
+		}
+		h.settle()
+		wantCopy := draft.copyName
+		if !strings.HasSuffix(wantCopy, " Draft") {
+			t.Fatalf("copy name = %q, want suffix Draft", wantCopy)
+		}
+		copyFocusID := h.driver.Snapshot().Focused
+		if copyFocusID != h.pageHit(nameLabel).ID {
+			t.Fatalf("focused ID = %v, want copy name field %v", copyFocusID, h.pageHit(nameLabel).ID)
+		}
+
+		kernel.setErrors(errors.New("copy blocked"), nil, nil)
+		kernel.copyGate.Store(copyGate)
+		h.app.applyRunConfigDialog(p, runConfigDialogApply)
+		copyGate.AwaitStarted(t, "CopyRunConfiguration")
+		pumpBusyFrame(t, h)
+		if !d.saving {
+			t.Fatal("run config dialog did not enter saving state")
+		}
+
+		assertFocusedInputDisabledAndRejectsEdits(t, h, nameLabel, copyFocusID, func() string { return draft.copyName }, wantCopy)
+		if !h.pageHit(applyLabel).Disabled || !h.pageHit(okLabel).Disabled {
+			t.Fatalf("footer buttons while saving copy = apply:%v ok:%v, want both disabled", h.pageHit(applyLabel).Disabled, h.pageHit(okLabel).Disabled)
+		}
+		h.sendClick(center(h.pageHit(applyLabel).Bounds))
+		if got := copyGate.calls.Load(); got != 1 {
+			t.Fatalf("CopyRunConfiguration calls while saving = %d, want 1", got)
+		}
+
+		kernel.copyGate.Store(nil)
+		copyGate.Release()
+		awaitStateWithin(t, h, 10*time.Second, "copy save failure recovery", func() bool {
+			return !d.saving && !p.runConfigs.loading
+		})
+		pumpBusyFrame(t, h)
+		if draft.copied {
+			t.Fatal("copy draft marked copied despite copy error")
+		}
+		nameHit = h.pageHit(nameLabel)
+		if nameHit.Disabled {
+			t.Fatal("copy name field remained disabled after copy failed")
+		}
+		h.sendClick(center(nameHit.Bounds))
+		if err := h.driver.Type(" Retry"); err != nil {
+			t.Fatalf("typing copy name after recovery: %v", err)
+		}
+		h.settle()
+		wantCopiedName := draft.copyName
+		if wantCopiedName != wantCopy+" Retry" {
+			t.Fatalf("copy name after recovery = %q, want %q", wantCopiedName, wantCopy+" Retry")
+		}
+
+		// Verify draft.copied == true alone keeps the copy name field disabled when d.saving == false.
+		kernel.setErrors(nil, nil, errors.New("resolve held back"))
+		h.app.applyRunConfigDialog(p, runConfigDialogApply)
+		awaitStateWithin(t, h, 10*time.Second, "copied state with d.saving false", func() bool {
+			return !d.saving && !p.runConfigs.loading && draft.copied
+		})
+		pumpBusyFrame(t, h)
+		assertClickedDisabledInputRejectsEdits(t, h, nameLabel, func() string { return draft.copyName }, wantCopiedName)
+	})
+
+	t.Run("folder-name", func(t *testing.T) {
+		kernel := &blockingRunConfigKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		h := newHarnessWithOptions(t, Options{
+			Kernel:    kernel,
+			Store:     newTestDarkStore(t),
+			Languages: []string{"en-US"},
+		})
+		h.open(t.TempDir())
+		p := h.app.project
+		h.app.post(func(a *App) { a.refreshRunConfigurations(p) })
+		awaitStateWithin(t, h, 10*time.Second, "the empty configuration list", func() bool {
+			s := &p.runConfigs
+			return s.generation > 0 && !s.loading && s.types != nil
+		})
+		ids := savedShellRuns(t, h, p, "Alpha")
+
+		arrangeGate := newBlockingGate(t)
+		d := &p.runConfigs.dialog
+		h.app.post(func(a *App) {
+			a.selectRunConfigDraft(p, ids["Alpha"])
+			a.addRunConfigFolder(p)
+		})
+		h.settle()
+		if d.selected != "" || d.node.folder == "" {
+			t.Fatalf("expected selected folder node, got selected=%q node=%+v", d.selected, d.node)
+		}
+
+		lang := h.app.language()
+		nameLabel, ok := runConfigFieldLabel(lang, "name")
+		if !ok {
+			t.Fatal("missing name label for run config folder")
+		}
+		applyLabel := i18n.Shared(lang, "desktop.runConfig.apply")
+		okLabel := i18n.Shared(lang, "desktop.runConfig.ok")
+
+		nameHit := h.pageHit(nameLabel)
+		if nameHit.Disabled {
+			t.Fatal("folder name field is disabled while idle")
+		}
+		h.sendClick(center(nameHit.Bounds))
+		if err := h.driver.Type(" Services"); err != nil {
+			t.Fatalf("typing folder name while idle: %v", err)
+		}
+		h.settle()
+		wantFolder := d.folderName
+		if !strings.HasSuffix(wantFolder, " Services") {
+			t.Fatalf("folder name = %q, want suffix Services", wantFolder)
+		}
+		folderFocusID := h.driver.Snapshot().Focused
+		if folderFocusID != h.pageHit(nameLabel).ID {
+			t.Fatalf("focused ID = %v, want folder name field %v", folderFocusID, h.pageHit(nameLabel).ID)
+		}
+
+		kernel.setErrors(nil, errors.New("arrange blocked"), nil)
+		kernel.arrangeGate.Store(arrangeGate)
+		h.app.applyRunConfigDialog(p, runConfigDialogApply)
+		arrangeGate.AwaitStarted(t, "ArrangeRunConfigurations")
+		pumpBusyFrame(t, h)
+		if !d.saving {
+			t.Fatal("run config dialog did not enter saving state for folder")
+		}
+
+		assertFocusedInputDisabledAndRejectsEdits(t, h, nameLabel, folderFocusID, func() string { return d.folderName }, wantFolder)
+		if !h.pageHit(applyLabel).Disabled || !h.pageHit(okLabel).Disabled {
+			t.Fatalf("footer buttons while saving folder = apply:%v ok:%v, want both disabled", h.pageHit(applyLabel).Disabled, h.pageHit(okLabel).Disabled)
+		}
+		h.sendClick(center(h.pageHit(applyLabel).Bounds))
+		if got := arrangeGate.calls.Load(); got != 1 {
+			t.Fatalf("ArrangeRunConfigurations calls while saving = %d, want 1", got)
+		}
+
+		kernel.arrangeGate.Store(nil)
+		arrangeGate.Release()
+		awaitStateWithin(t, h, 10*time.Second, "folder arrange recovery", func() bool {
+			return !d.saving && !p.runConfigs.loading
+		})
+		pumpBusyFrame(t, h)
+		nameHit = h.pageHit(nameLabel)
+		if nameHit.Disabled {
+			t.Fatal("folder name field remained disabled after arrange failed")
+		}
+		h.sendClick(center(nameHit.Bounds))
+		if err := h.driver.Type(" Ops"); err != nil {
+			t.Fatalf("typing folder name after recovery: %v", err)
+		}
+		h.settle()
+		if got := d.folderName; got != wantFolder+" Ops" {
+			t.Fatalf("folder name after recovery = %q, want %q", got, wantFolder+" Ops")
+		}
+	})
+}
+
+type blockingBuildOptionsKernel struct {
+	*testKernel
+	resolveGate atomic.Pointer[blockingGate]
+	editGate    atomic.Pointer[blockingGate]
+	mu          sync.Mutex
+	editErr     error
+}
+
+func (k *blockingBuildOptionsKernel) setEditErr(err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.editErr = err
+}
+
+func (k *blockingBuildOptionsKernel) ResolveStoredBuildOptions(ctx context.Context, document, local json.RawMessage) (core.BuildStoredOptions, error) {
+	if gate := k.resolveGate.Load(); gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return core.BuildStoredOptions{}, err
+		}
+	}
+	return k.testKernel.ResolveStoredBuildOptions(ctx, document, local)
+}
+
+func (k *blockingBuildOptionsKernel) EditBuildIgnoredPaths(ctx context.Context, request core.BuildIgnoredPathsEditRequest) (core.BuildIgnoredPathsEdit, error) {
+	if gate := k.editGate.Load(); gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return core.BuildIgnoredPathsEdit{}, err
+		}
+	}
+	k.mu.Lock()
+	err := k.editErr
+	k.mu.Unlock()
+	if err != nil {
+		return core.BuildIgnoredPathsEdit{}, err
+	}
+	return k.testKernel.EditBuildIgnoredPaths(ctx, request)
+}
+
+func openIgnoredPathsProjectWithDriver(t testing.TB, prefs *store.Store, languages []string, kernel Kernel, openDriver func(app.Config) (*app.Driver, func(), error)) (*harness, *project) {
+	t.Helper()
+	if prefs == nil {
+		prefs = newTestDarkStore(t)
+	}
+	pluginRoot := t.TempDir()
+	installed := filepath.Join(pluginRoot, "dev.lithe.test.ignored-paths", "1.0.0")
+	if err := os.MkdirAll(installed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(ignoredPathsManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pluginstate.New(prefs).SetEnabled("dev.lithe.test.ignored-paths", true); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, folder := range []string{".", ".claude/copy", "tools"} {
+		if err := os.MkdirAll(filepath.Join(root, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, folder, "fixture.build"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHarnessWithDriver(t, Options{
+		Kernel:       kernel,
+		PluginKernel: &testKernel{Client: core.NewClient()},
+		PluginRoot:   pluginRoot,
+		Store:        prefs,
+		Languages:    languages,
+	}, openDriver)
+	h.open(root)
+	p := h.app.project
+	if p == nil {
+		t.Fatal("the project did not open")
+	}
+	h.app.reduceChrome(core.ToggleChrome(itemBuild))
+	h.awaitBuildDetection(p)
+	return h, p
+}
+
+func TestBuildOptionsIgnoredPathsDisabledAreaRejectsInputWhileBusy(t *testing.T) {
+	kernel := &blockingBuildOptionsKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h, p := openIgnoredPathsProject(t, "", kernel)
+
+	lang := h.app.language()
+	patternsLabel := i18n.Shared(lang, "desktop.build.ignoredPaths")
+	saveLabel := i18n.Shared(lang, "ui.save")
+	restoreLabel := i18n.Shared(lang, "native.restoreDefault")
+
+	// Phase 1: !g.loaded / e.loading disables the patterns TextArea while reading stored options.
+	resolveGate := newBlockingGate(t)
+	kernel.resolveGate.Store(resolveGate)
+	h.app.openBuildOptions(p, nil)
+	resolveGate.AwaitStarted(t, "ResolveStoredBuildOptions")
+	pumpBusyFrame(t, h)
+	if !p.build.options.loading || p.build.options.ignored.loaded {
+		t.Fatalf("build options loading state = loading:%v loaded:%v, want loading && !loaded", p.build.options.loading, p.build.options.ignored.loaded)
+	}
+	assertClickedDisabledInputRejectsEdits(t, h, patternsLabel, func() string { return p.build.options.ignored.text }, "")
+	if !h.pageHit(saveLabel).Disabled {
+		t.Fatalf("%q button hit disabled = false while loading, want true", saveLabel)
+	}
+
+	kernel.resolveGate.Store(nil)
+	resolveGate.Release()
+	h.awaitIgnoredPathsLoaded(p)
+
+	// Phase 2: e.saving transitions the focused patterns TextArea to disabled and blocks duplicate saves.
+	patternsHit := h.pageHit(patternsLabel)
+	if patternsHit.Disabled {
+		t.Fatal("build ignored paths area is disabled after loading")
+	}
+	h.sendClick(center(patternsHit.Bounds))
+	if err := h.driver.Type("\ncustom-out/"); err != nil {
+		t.Fatalf("typing ignored paths while idle: %v", err)
+	}
+	h.settle()
+	wantPatterns := p.build.options.ignored.text
+	if !strings.Contains(wantPatterns, "custom-out/") {
+		t.Fatalf("ignored paths before save = %q, want custom-out/", wantPatterns)
+	}
+	patternsFocusID := h.driver.Snapshot().Focused
+	if patternsFocusID != h.pageHit(patternsLabel).ID {
+		t.Fatalf("focused ID = %v, want ignored paths area %v", patternsFocusID, h.pageHit(patternsLabel).ID)
+	}
+
+	saveGate := newBlockingGate(t)
+	kernel.setEditErr(errors.New("save ignored paths blocked"))
+	kernel.editGate.Store(saveGate)
+	h.app.saveBuildOptions(p)
+	saveGate.AwaitStarted(t, "EditBuildIgnoredPaths save")
+	pumpBusyFrame(t, h)
+	if !p.build.options.saving {
+		t.Fatal("build options dialog did not enter saving state")
+	}
+	assertFocusedInputDisabledAndRejectsEdits(t, h, patternsLabel, patternsFocusID, func() string { return p.build.options.ignored.text }, wantPatterns)
+	if !h.pageHit(saveLabel).Disabled {
+		t.Fatalf("%q button hit disabled = false while saving, want true", saveLabel)
+	}
+	h.sendClick(center(h.pageHit(saveLabel).Bounds))
+	if got := saveGate.calls.Load(); got != 1 {
+		t.Fatalf("EditBuildIgnoredPaths save calls while busy = %d, want 1", got)
+	}
+
+	kernel.editGate.Store(nil)
+	saveGate.Release()
+	h.settleUntil("build options save failure clears busy", func() bool {
+		return !p.build.options.saving && !p.build.optionSaving
+	})
+	patternsHit = h.pageHit(patternsLabel)
+	if patternsHit.Disabled {
+		t.Fatal("build ignored paths area remained disabled after save failed")
+	}
+	h.sendClick(center(patternsHit.Bounds))
+	if err := h.driver.Type("\nmore/"); err != nil {
+		t.Fatalf("typing ignored paths after save failure recovery: %v", err)
+	}
+	h.settle()
+
+	// Phase 3: Save real local overrides, reopen, and verify g.restoring disables the focused TextArea.
+	kernel.setEditErr(nil)
+	h.app.saveBuildOptions(p)
+	h.settleUntil("build options dialog closed after saving local overrides", func() bool {
+		return !p.build.options.open && !p.build.optionSaving
+	})
+	h.awaitBuildDetection(p)
+
+	h.app.openBuildOptions(p, nil)
+	h.awaitIgnoredPathsLoaded(p)
+	if p.build.options.ignored.source != core.BuildIgnoredPathsLocal {
+		t.Fatalf("ignored paths source = %q, want %q", p.build.options.ignored.source, core.BuildIgnoredPathsLocal)
+	}
+	if _, ok := h.findPageHit(restoreLabel); !ok {
+		t.Fatalf("missing %q button when local override is active", restoreLabel)
+	}
+	h.sendClick(center(h.pageHit(patternsLabel).Bounds))
+	h.settle()
+	wantLocal := p.build.options.ignored.text
+	restoreFocusID := h.driver.Snapshot().Focused
+	if restoreFocusID != h.pageHit(patternsLabel).ID {
+		t.Fatalf("focused ID = %v, want ignored paths area %v", restoreFocusID, h.pageHit(patternsLabel).ID)
+	}
+
+	restoreGate := newBlockingGate(t)
+	kernel.setEditErr(errors.New("restore ignored paths blocked"))
+	kernel.editGate.Store(restoreGate)
+	h.app.readBuildIgnoredPaths(p, true)
+	restoreGate.AwaitStarted(t, "EditBuildIgnoredPaths restore")
+	pumpBusyFrame(t, h)
+	if !p.build.options.ignored.restoring {
+		t.Fatal("build options dialog did not enter restoring state")
+	}
+	assertFocusedInputDisabledAndRejectsEdits(t, h, patternsLabel, restoreFocusID, func() string { return p.build.options.ignored.text }, wantLocal)
+	if !h.pageHit(restoreLabel).Disabled || !h.pageHit(saveLabel).Disabled {
+		t.Fatalf("buttons while restoring = restore:%v save:%v, want both disabled", h.pageHit(restoreLabel).Disabled, h.pageHit(saveLabel).Disabled)
+	}
+	h.sendClick(center(h.pageHit(restoreLabel).Bounds))
+	if got := restoreGate.calls.Load(); got != 1 {
+		t.Fatalf("EditBuildIgnoredPaths restore calls while busy = %d, want 1", got)
+	}
+
+	kernel.editGate.Store(nil)
+	restoreGate.Release()
+	h.settleUntil("build options restore recovery", func() bool {
+		return !p.build.options.ignored.restoring && !p.build.options.loading
+	})
+	patternsHit = h.pageHit(patternsLabel)
+	if patternsHit.Disabled {
+		t.Fatal("build ignored paths area remained disabled after restore failed")
+	}
+	h.sendClick(center(patternsHit.Bounds))
+	if err := h.driver.Type("\nafter-restore/"); err != nil {
+		t.Fatalf("typing ignored paths after restore recovery: %v", err)
+	}
+	h.settle()
+	if got := p.build.options.ignored.text; got == wantLocal || !strings.Contains(got, "after-restore/") {
+		t.Fatalf("ignored paths after restore recovery = %q, want it to include %q", got, "after-restore/")
 	}
 }
