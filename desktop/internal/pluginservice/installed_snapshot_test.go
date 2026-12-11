@@ -309,3 +309,65 @@ func TestInstalledSnapshotKeepsTheManifestSizeLimit(t *testing.T) {
 		t.Fatalf("oversized manifest = %+v, %v", snapshot, err)
 	}
 }
+
+func TestInstalledSnapshotIsolatesCorruptManifestsRejectedByCoreJSONParser(t *testing.T) {
+	ctx := context.Background()
+	service := &Service{kernel: &snapshotKernel{fakeKernel: &fakeKernel{}}}
+
+	healthyDecl := snapshotDeclaration(t, "dev.lithe.test.healthy", "HealthyTitle")
+	healthyDecl["displayName"] = "HEALTHY_ESCAPE_TOKEN"
+	healthyRaw := strings.ReplaceAll(encodeManifest(t, healthyDecl), "HEALTHY_ESCAPE_TOKEN", `Healthy \\uD800 \uD83D\uDE00`)
+	healthy := snapshotEntry(t, "dev.lithe.test.healthy", "1.0.0", healthyRaw)
+
+	loneHigh := snapshotEntry(t, "dev.lithe.test.lone-high", "1.0.0", `{"id":"dev.lithe.test.lone-high","displayName":"Bad \uD800"}`)
+	loneLow := snapshotEntry(t, "dev.lithe.test.lone-low", "1.0.0", `{"id":"dev.lithe.test.lone-low","displayName":"Bad \uDC00"}`)
+	badUTF8 := snapshotEntry(t, "dev.lithe.test.bad-utf8", "1.0.0", "{\"id\":\"dev.lithe.test.bad-utf8\",\"displayName\":\"\xff\"}")
+	deepJSON := snapshotEntry(t, "dev.lithe.test.deep", "1.0.0",
+		`{"id":"dev.lithe.test.deep","extra":`+strings.Repeat("[", 200)+strings.Repeat("]", 200)+`}`)
+
+	entries := []pluginmanager.Entry{loneHigh, healthy, loneLow, badUTF8, deepJSON}
+	snapshot, err := service.ReadInstalled(ctx, entries)
+	if err != nil {
+		t.Fatalf("ReadInstalled unexpected error = %v", err)
+	}
+
+	windows, winErr := snapshot.ToolWindows()
+	if !errors.Is(winErr, ErrPackageRead) {
+		t.Fatalf("ToolWindows err = %v, want ErrPackageRead", winErr)
+	}
+	if len(windows) != 1 || windows[0].PluginID != healthy.Installed.ID {
+		t.Fatalf("ToolWindows = %+v, err = %v, want healthy plugin intact", windows, winErr)
+	}
+	for _, corruptID := range []string{loneHigh.Installed.ID, loneLow.Installed.ID, badUTF8.Installed.ID, deepJSON.Installed.ID} {
+		if !strings.Contains(winErr.Error(), corruptID) {
+			t.Fatalf("ToolWindows err = %v, missing %s", winErr, corruptID)
+		}
+	}
+
+	commands, cmdErr := snapshot.ToolCommands()
+	if !errors.Is(cmdErr, ErrPackageRead) || len(commands) != 1 || commands[0].PluginID != healthy.Installed.ID {
+		t.Fatalf("ToolCommands = %+v, %v", commands, cmdErr)
+	}
+
+	languages, langErr := service.LoadLanguagesFromSnapshot(ctx, snapshot)
+	if !errors.Is(langErr, ErrPackageRead) || len(languages) != 1 || languages[0].ID != "script" {
+		t.Fatalf("LoadLanguagesFromSnapshot = %+v, %v", languages, langErr)
+	}
+
+	summaries, sumErr := service.InstalledSummaries(ctx, entries)
+	if !errors.Is(sumErr, ErrPackageRead) || len(summaries) != len(entries) {
+		t.Fatalf("InstalledSummaries = %+v, %v", summaries, sumErr)
+	}
+	foundHealthySummary := false
+	for _, row := range summaries {
+		if row.Entry.Installed.ID == healthy.Installed.ID {
+			foundHealthySummary = true
+			if len(row.Summary.Capabilities) == 0 {
+				t.Fatalf("healthy summary lost capabilities: %+v", row.Summary)
+			}
+		}
+	}
+	if !foundHealthySummary {
+		t.Fatalf("InstalledSummaries missing healthy plugin: %+v", summaries)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
@@ -67,8 +68,8 @@ func (s *Service) readInstalled(ctx context.Context, entries []pluginmanager.Ent
 }
 
 // installedContributions asks Core once for the contribution catalog of the read manifests. A
-// manifest that is not JSON is sent as unreadable; one Core rejects contributes nothing. Both are
-// named in the error, and the others still count.
+// manifest that fails JSON transport validation is sent as unreadable; one Core rejects
+// contributes nothing. Both are named in the error, and the others still count.
 func (s *Service) installedContributions(ctx context.Context, manifests []installedManifest) (core.InstalledContributions, error) {
 	if len(manifests) == 0 {
 		return core.InstalledContributions{}, nil
@@ -78,21 +79,53 @@ func (s *Service) installedContributions(ctx context.Context, manifests []instal
 	}
 	var failures []error
 	request := make([]core.InstalledPluginManifest, len(manifests))
+	nonNilManifests := 0
 	for index, installed := range manifests {
 		request[index].PluginID = installed.entry.Installed.ID
-		switch {
-		case installed.manifest == nil:
-		case !json.Valid(installed.manifest):
-			// One malformed file must not fail the whole request. Decoding it again names the
-			// syntax error.
-			failures = append(failures, fmt.Errorf("decode installed manifest for %s@%s: %w: %w",
-				installed.entry.Installed.ID, installed.entry.Installed.Version, ErrPackageRead,
-				json.Unmarshal(installed.manifest, new(struct{}))))
-		default:
-			request[index].Manifest = installed.manifest
+		if installed.manifest == nil {
+			continue
 		}
+		if err := validateCoreManifestJSON(installed.manifest); err != nil {
+			// One malformed file must not fail the whole request.
+			failures = append(failures, fmt.Errorf("decode installed manifest for %s@%s: %w: %w",
+				installed.entry.Installed.ID, installed.entry.Installed.Version, ErrPackageRead, err))
+			continue
+		}
+		request[index].Manifest = installed.manifest
+		nonNilManifests++
 	}
 	catalog, err := s.kernel.InstalledContributionsOf(ctx, request)
+	if err != nil && ctx.Err() == nil && nonNilManifests > 1 && isCoreInvalidRequest(err) {
+		// Isolate any manifest that passed Go JSON checks but was rejected by Core's JSON parser
+		// (for example, excessive nesting depth) so healthy plugins keep their contributions.
+		healthyOK := 0
+		var poisoned []int
+		for index := range request {
+			if request[index].Manifest == nil {
+				continue
+			}
+			_, probeErr := s.kernel.InstalledContributionsOf(ctx, []core.InstalledPluginManifest{request[index]})
+			if ctx.Err() != nil {
+				return core.InstalledContributions{}, errors.Join(append(failures, ctx.Err())...)
+			}
+			if probeErr == nil {
+				healthyOK++
+				continue
+			}
+			if isCoreInvalidRequest(probeErr) {
+				poisoned = append(poisoned, index)
+				installed := manifests[index].entry.Installed
+				failures = append(failures, fmt.Errorf("decode installed manifest for %s@%s: %w: %w",
+					installed.ID, installed.Version, ErrPackageRead, probeErr))
+			}
+		}
+		if healthyOK > 0 && len(poisoned) > 0 {
+			for _, index := range poisoned {
+				request[index].Manifest = nil
+			}
+			catalog, err = s.kernel.InstalledContributionsOf(ctx, request)
+		}
+	}
 	if err != nil {
 		return core.InstalledContributions{}, errors.Join(append(failures, fmt.Errorf("project installed plugin contributions: %w", err))...)
 	}
@@ -101,6 +134,90 @@ func (s *Service) installedContributions(ctx context.Context, manifests []instal
 		failures = append(failures, fmt.Errorf("%s@%s: %w: %w", installed.ID, installed.Version, ErrPackageRead, rejected.Err(installed.ID)))
 	}
 	return catalog, errors.Join(failures...)
+}
+
+func isCoreInvalidRequest(err error) bool {
+	var coreErr *core.Error
+	return errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest
+}
+
+// validateCoreManifestJSON rejects invalid JSON, invalid UTF-8, and unpaired UTF-16 surrogate
+// escapes that Go's json.Valid accepts but Rust's serde_json rejects at the outer request boundary.
+func validateCoreManifestJSON(raw json.RawMessage) error {
+	if !json.Valid(raw) {
+		return json.Unmarshal(raw, new(struct{}))
+	}
+	if !utf8.Valid(raw) {
+		return errors.New("manifest is not valid UTF-8")
+	}
+	inString := false
+	for i := 0; i < len(raw); {
+		if !inString {
+			if raw[i] == '"' {
+				inString = true
+			}
+			i++
+			continue
+		}
+		switch raw[i] {
+		case '"':
+			inString = false
+			i++
+		case '\\':
+			if i+1 >= len(raw) {
+				i++
+				continue
+			}
+			if raw[i+1] != 'u' {
+				i += 2
+				continue
+			}
+			if i+6 > len(raw) {
+				return errors.New("invalid Unicode escape")
+			}
+			r, ok := parseHex4(raw[i+2 : i+6])
+			if !ok {
+				return errors.New("invalid Unicode escape")
+			}
+			if 0xD800 <= r && r <= 0xDBFF {
+				if i+12 <= len(raw) && raw[i+6] == '\\' && raw[i+7] == 'u' {
+					if low, ok := parseHex4(raw[i+8 : i+12]); ok && 0xDC00 <= low && low <= 0xDFFF {
+						i += 12
+						continue
+					}
+				}
+				return fmt.Errorf("invalid Unicode escape: unpaired high surrogate \\u%04X", r)
+			}
+			if 0xDC00 <= r && r <= 0xDFFF {
+				return fmt.Errorf("invalid Unicode escape: unpaired low surrogate \\u%04X", r)
+			}
+			i += 6
+		default:
+			i++
+		}
+	}
+	return nil
+}
+
+func parseHex4(b []byte) (uint16, bool) {
+	if len(b) != 4 {
+		return 0, false
+	}
+	var out uint16
+	for _, c := range b {
+		out <<= 4
+		switch {
+		case '0' <= c && c <= '9':
+			out |= uint16(c - '0')
+		case 'a' <= c && c <= 'f':
+			out |= uint16(c-'a') + 10
+		case 'A' <= c && c <= 'F':
+			out |= uint16(c-'A') + 10
+		default:
+			return 0, false
+		}
+	}
+	return out, true
 }
 
 // InstalledSummary is one row of the Installed tab: an installed package and what Core summarised
