@@ -1,8 +1,8 @@
 package workbench
 
 import (
-	"context"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -16,29 +16,12 @@ func askInBackground(t *testing.T, h *harness, request pluginservice.PromptReque
 	answers := make(chan *int, 1)
 	w := pluginWorkbench{app: h.app}
 	go func() {
-		choice, _ := w.Prompt(context.Background(), request)
+		choice, _ := w.Prompt(t.Context(), request)
 		answers <- choice
 	}()
 	h.await("the prompt queued", func() bool { return len(h.app.prompts.queue) > 0 })
 	h.settle()
 	return answers
-}
-
-// awaitAnswer pumps the window until the prompt asked by askInBackground is answered: the
-// window answers on the wake after the key or click, so a bare receive would never see it.
-func (h *harness) awaitAnswer(answers <-chan *int) *int {
-	h.t.Helper()
-	var choice *int
-	answered := false
-	h.await("the prompt answered", func() bool {
-		select {
-		case choice = <-answers:
-			answered = true
-		default:
-		}
-		return answered
-	})
-	return choice
 }
 
 func TestPluginPromptButtonsAnswerWithTheirIndex(t *testing.T) {
@@ -48,7 +31,7 @@ func TestPluginPromptButtonsAnswerWithTheirIndex(t *testing.T) {
 		t.Fatalf("the prompt focused %q, want its last action", got)
 	}
 	h.clickNamed("Yes")
-	if choice := h.awaitAnswer(answers); choice == nil || *choice != 1 {
+	if choice := awaitValueWithin(t, h, 8*time.Second, answers, "the prompt answer"); choice == nil || *choice != 1 {
 		t.Fatalf("answer = %v, want the second action", choice)
 	}
 	h.settle()
@@ -63,7 +46,7 @@ func TestPluginPromptEscapeDismissesIt(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if choice := h.awaitAnswer(answers); choice != nil {
+	if choice := awaitValueWithin(t, h, 8*time.Second, answers, "the prompt answer"); choice != nil {
 		t.Fatalf("a dismissed prompt answered %d", *choice)
 	}
 }
