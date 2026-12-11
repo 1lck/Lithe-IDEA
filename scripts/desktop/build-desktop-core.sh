@@ -496,7 +496,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
 # Core main at 5aa5b75a (#313): git.localExcludePlan respects later negations and ignoreCase;
 # git.watchContext returns ignoreCase when includeIgnoreCase is true.
-PINNED_CORE_REVISION="5aa5b75a595ede4bb4d36e7e0584dc1a852e94d0"
+# Core #320 at 0c77257d (refactor/2363-installed-contributions, on top of 5aa5b75a):
+# plugins.installed.contributions projects the installed manifests' contribution catalog;
+# moves to main once #320 merges.
+PINNED_CORE_REVISION="0c77257daa6e41b9cb46f1615e9516d6bb845a95"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

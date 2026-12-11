@@ -52,9 +52,3 @@ func GrantedPermissions(manifestPermissions []string, readSessions bool) []strin
 	}
 	return out
 }
-
-// UsesAgents reports whether a plugin takes part in API-45: it declares agents or reads their
-// usage.
-func UsesAgents(declaresAgents bool, manifestPermissions []string) bool {
-	return declaresAgents || slices.Contains(manifestPermissions, PermissionReadUsage)
-}
