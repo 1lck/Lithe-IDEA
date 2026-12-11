@@ -1463,7 +1463,10 @@ func TestNewProjectApplyFormDropsMismatchedGeneratorResult(t *testing.T) {
 	}
 	h := newGeneratorHarness(t, kernel, plugin)
 	h.openNewProjectSheet()
-	// Drain any pending wake from initial checkFx before arming SlowGen.
+	// Wait for the initial checkFx started on open before draining wakes and arming SlowGen.
+	h.awaitWithin(2*time.Second, "initial checkFx settled", func() bool {
+		return h.app.newProject.checked
+	})
 	h.settle()
 	for len(h.driver.Wakes()) > 0 {
 		<-h.driver.Wakes()
