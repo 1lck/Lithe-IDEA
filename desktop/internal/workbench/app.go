@@ -646,6 +646,8 @@ type project struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	git    gitState
+	// gitRead is the status read of the project that runs (readGit); one runs at a time.
+	gitRead gitReadFlight
 	// gitStatusGeneration orders status reads, including reads begun after background writes.
 	gitStatusGeneration atomic.Uint64
 	gitStatusRead       *gitStatusRead

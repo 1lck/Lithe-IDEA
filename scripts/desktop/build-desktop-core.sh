@@ -496,7 +496,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
 # Core main at 5aa5b75a (#313): git.localExcludePlan respects later negations and ignoreCase;
 # git.watchContext returns ignoreCase when includeIgnoreCase is true.
-PINNED_CORE_REVISION="5aa5b75a595ede4bb4d36e7e0584dc1a852e94d0"
+# Core main at 0dfed6ae (through #316 and #320): git.status reads the branch and tracking counts
+# with the status, and git.operationState reads conflicts from the index (#2864).
+PINNED_CORE_REVISION="0dfed6aecc45c9da6ae054c334afe5d33dee3496"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -144,6 +145,54 @@ func TestGitStatusDoesNotHoldAMetadataChangeBehindTheWorkingTree(t *testing.T) {
 	gitRun(t, dir, "add", "tracked.txt")
 	h.settleUntil("the change staged outside the window", func() bool {
 		return listsChange(p, "tracked.txt") && p.git.stagedCount() == 1
+	})
+}
+
+// heldGitStatusKernel holds one status read, once Git has answered it, until release is closed.
+type heldGitStatusKernel struct {
+	gitKernel
+	hold    atomic.Bool
+	held    chan struct{}
+	release chan struct{}
+}
+
+func (k *heldGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	status, err := k.gitKernel.GitStatus(ctx, root)
+	if k.hold.CompareAndSwap(true, false) {
+		k.held <- struct{}{}
+		select {
+		case <-k.release:
+		case <-ctx.Done():
+			return core.GitStatus{}, ctx.Err()
+		}
+	}
+	return status, err
+}
+
+// A working-tree change reported while a status read runs is not read alongside it, and not lost:
+// it is read once that read has answered (#2864).
+func TestGitStatusReadsAWorkingTreeChangeReportedDuringARead(t *testing.T) {
+	dir := newCleanTestRepository(t)
+	h, p := openObservedRepository(t, dir, quickWorktreePace)
+	k := &heldGitStatusKernel{gitKernel: *h.app.kernel.(*gitKernel), held: make(chan struct{}, 1), release: make(chan struct{})}
+	h.app.kernel = k
+	release := sync.OnceFunc(func() { close(k.release) })
+	defer release()
+	k.hold.Store(true)
+	h.app.reloadGit(p)
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-k.held:
+	case <-timer.C:
+		t.Fatal("the status read did not start")
+	}
+
+	writeWorktreeFile(t, dir, "tracked.txt", "second\n")
+	reportWorktreeChanges(h, p, "tracked.txt")
+	release()
+	h.settleUntil("the change reported during the read among the changes", func() bool {
+		return listsChange(p, "tracked.txt")
 	})
 }
 

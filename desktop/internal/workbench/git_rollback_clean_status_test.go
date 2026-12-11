@@ -144,7 +144,8 @@ func checkSupersedingCleanRollback(t *testing.T, h *harness, linked bool, order 
 	if linked {
 		h.app.loadWorktreeChanges(p, root)
 	} else {
-		h.app.loadGit(p)
+		// A reload replaces the held read; an automatic read would wait for it (loadGit).
+		h.app.reloadGit(p)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
