@@ -72,9 +72,11 @@ Side-by-side image: `runs/dock2/sbs/15-model-popup-dark-zh-P9-model-fix.png`.
 
 | prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
 |---|---|---|---|---|
-| `#usage-popup` | surface and placement | width 288px, padding 11px, gap 10px, radius 11px, popover fill and shadow (16/17 probes) | hovercard width 280 and default hovercard surface (`agents_chat_view.go:1937`) | A |
-| `.usage-row` | row typography and spacing | 11px/400, 16.5px high with 4px bottom margin (16/17 dark probes) | small theme font and 3px internal gaps (`agents_chat_view.go:1942`) | A |
-| `.ctx-bar`, `.usage-dot` | usage meter geometry | prototype usage bar and rate indicator (16/17 probes) | progress bar available; context meter ring is native (`agents_chat_view.go:1884`) | B |
+| `#usage-popup` | popup width, content padding, and group gap | 288px wide, 11px padding, 10px gap (16/17 dark probes) | 288pt width, 11pt content inset, 10pt vertical gap (`agents_chat_view.go:2010`) | A |
+| `.usage-popup` | fill, 1px strong border, 11px radius, popover shadow | CSS 1433–1438; dark fill `rgb(42, 45, 51)`, light fill `rgb(255, 255, 255)`, 11px radius (16/17 probes) | Viva hovercard surface has its own fill, border, radius and shadow | V |
+| `.ctx-bar`, `.progress-track` | bar width, height and radius | 264×6px and 264×5px, radius 99; context track uses `surface-active`, quota uses success green (16/17 dark probes; CSS 1545–1548 and 1429–1430) | 264×6pt and 264×5pt with token colors (`agents_dock_popovers.go`) | A |
+| usage headings and values | typography, alignment, real usage values | headings and row text 11px/16.5px; context heading 12px bold, context percent/token count and rate percent (16/17 probes) | Native context usage uses `ContextUsed`, `ContextWindow`, `Model`; quota uses plugin rate-window data (`agents_chat_view.go:2017`) | A |
+| popup vertical size | content height | 288×251px including prototype category breakdown and extra content (16/17 dark probes) | 288×223pt with unavailable category rows omitted | C |
 
 ## P8 dormant composer card
 
@@ -91,7 +93,8 @@ Side-by-side image: `runs/dock2/sbs/15-model-popup-dark-zh-P9-model-fix.png`.
 - P9 model popup V: the selected check uses Viva's 12×12 icon in place of the 11.2×15.5 text glyph from probe 15.
 - P9 model popup V: the range is 260pt wide in native and 262px in the prototype because the browser's inline-block margin overflows by 2px (Viva `base/layout.go:42`).
 - P9 model popup V: Viva paints its own track and thumb (pinned Viva `components/slider.go:145`), which differ visibly from the browser range control in the side-by-side image.
-- P9 usage card V: Viva hovercard does not expose a custom surface/shadow or prototype-compatible hover-open geometry through its public options. Its source line will be recorded after inspecting the pinned module.
+- P9 usage card C: per-category context breakdown rows and the three-color segmented context bar require category token counts unavailable in native `agents.Usage`, which carries `ContextUsed`, `ContextWindow`, and `Model` only. No values or segments are fabricated.
+- P9 usage card V: hovercard surface styling is fixed by pinned Viva at `components/hover_card.go:157` (`paintPopupSurface(..., gfx.ShadowMD)`), and its parent content rendering is at `ui/hovercard/hovercard.go:317`. The public hovercard options do not provide the prototype `.popover` fill, border, radius, shadow, or matching hover-open placement.
 
 ## P9 trigger popup values
 
@@ -110,6 +113,8 @@ Side-by-side images: `runs/dock2/sbs/11-trigger-at-dark-zh-P9-trigger.png`, `run
 ## Changes needed outside my ownership
 
 Exact model slider parity needs a Viva styling hook for the track and thumb in `components/slider.go:145`.
+
+The usage popup needs a Viva hovercard surface and hover-open placement hook to match the prototype `.popover`. The current pinned implementation fixes its surface in `components/hover_card.go:157` and routes it through `ui/hovercard/hovercard.go:317`.
 
 ## Questions
 

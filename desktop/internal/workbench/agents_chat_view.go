@@ -2010,37 +2010,43 @@ func (a *App) agentMeters(c ui.C, conversation *agentConversation, wide bool) {
 	hovercard.View(card, i18n.Shared(lang, "desktop.agents.context.title"), (&hovercard.Card{
 		Anchor: anchor, Open: &conversation.contextOpen,
 		Body: func() { a.agentUsageCard(card, lang, t) },
-	}).Side(hovercard.Top).Align(hovercard.End).Width(agentPopupWidth).Delays(250*time.Millisecond, 200*time.Millisecond))
+	}).Side(hovercard.Top).Align(hovercard.End).Width(288).Delays(250*time.Millisecond, 200*time.Millisecond))
 }
 
 // agentUsageCard declares the usage card: the context window used and left, its tokens and the
 // model, then each usage window with when it resets.
 func (a *App) agentUsageCard(c ui.C, lang i18n.Language, t *agents.Transcript) {
-	small := a.theme.Metrics.FontSizeS
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	tokens := a.agentTokens()
+	small := float32(11)
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
 		context, hasContext := agentContextFraction(t.Usage)
 		if hasContext {
 			usage := t.Usage
 			used := agentPercent(context)
-			left := strconv.Itoa(100 - int(math.Round(float64(context)*100)))
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.context.title")).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Text)
-			ui.Row(c.Part("context")).FillWidth().Children(func() {
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.usedPercent", map[string]string{"percent": used})).FontSize(small).Color(a.colors.Text)
+			ui.Row(c.Part("context-head")).FillWidth().Items(ui.Center).Children(func() {
+				ui.Text(c, i18n.Shared(lang, "desktop.agents.context.title")).FontSize(12).Weight(gfx.WeightBold).Color(tokens.textPrimary)
 				ui.Spacer(c)
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.leftPercent", map[string]string{"percent": left})).FontSize(small).Color(a.colors.Subtle)
+				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.dock2.contextUsage", map[string]string{
+					"percent": used, "used": compactCount(usage.ContextUsed), "window": compactCount(usage.ContextWindow),
+				})).Mono().FontSize(small).Color(tokens.accentText)
 			})
-			ui.Progress(c.Part("context-bar"), context).FillWidth()
+			ui.Row(c.Part("context")).FillWidth().Items(ui.Center).Children(func() {
+				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.usedPercent", map[string]string{"percent": used})).FontSize(small).Color(tokens.textSecondary)
+				ui.Spacer(c)
+				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.leftPercent", map[string]string{"percent": strconv.Itoa(100 - int(math.Round(float64(context)*100)))})).FontSize(small).Color(tokens.textMuted)
+			})
+			agentUsageContextBar(c.Part("context-bar"), context, tokens)
 			ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.context.tokens", map[string]string{
 				"used": compactCount(usage.ContextUsed), "window": compactCount(usage.ContextWindow),
-			})).FontSize(small).Color(a.colors.Subtle)
+			})).FontSize(small).Color(tokens.textMuted)
 			model := t.Model
 			if usage.Model != "" {
 				model = usage.Model
 			}
 			if model != "" {
 				ui.Row(c.Part("model")).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-					ui.Icon(c, icons.Sparkles).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-					ui.Text(c, model).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Icon(c, icons.Sparkles).Size(12, 12).Color(tokens.textSecondary).Shrink(0)
+					ui.Text(c, model).FontSize(small).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
 		}
@@ -2050,23 +2056,28 @@ func (a *App) agentUsageCard(c ui.C, lang i18n.Language, t *agents.Transcript) {
 		if hasContext {
 			ui.Divider(c)
 		}
-		ui.Text(c, i18n.Shared(lang, "desktop.agents.rate.title")).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Text)
-		now := time.Now()
+		ui.Row(c.Part("rate-head")).FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.rate.title")).FontSize(small).Weight(gfx.WeightSemibold).Color(tokens.textPrimary)
+		})
 		for i, window := range t.RateLimits {
 			k := c.KeyInt(i)
 			rate := agentRateFraction(window)
-			ui.Column(k).FillWidth().Gap(3).Children(func() {
+			ui.Column(k).FillWidth().Gap(4).Children(func() {
 				ui.Row(k).FillWidth().Children(func() {
-					ui.Text(k, agentRateLabel(lang, window)).FontSize(small).Color(a.colors.Text)
+					label := agentRateLabel(lang, window)
+					if window.WindowMinutes == 5*60 {
+						label = i18n.Shared(lang, "desktop.agents.dock2.fiveHourWindow")
+					}
+					ui.Text(k, label).FontSize(small).Color(tokens.textSecondary)
 					ui.Spacer(k)
 					ui.Text(k, i18n.SharedFormat(lang, "desktop.agents.usedPercent", map[string]string{"percent": agentPercent(rate)})).
-						FontSize(small).Color(a.colors.Subtle)
+						Mono().FontSize(small).Color(tokens.successText)
 				})
-				ui.Progress(k.Part("bar"), rate).FillWidth()
+				agentUsageRateBar(k.Part("bar"), rate, tokens)
 				if window.ResetsAtMs > 0 {
 					ui.Text(k, i18n.SharedFormat(lang, "desktop.agents.rate.resets", map[string]string{
-						"time": agentResetTime(now, time.UnixMilli(window.ResetsAtMs)),
-					})).FontSize(small).Color(a.colors.Subtle)
+						"time": agentResetTime(time.Now(), time.UnixMilli(window.ResetsAtMs)),
+					})).FontSize(small).Color(tokens.textMuted)
 				}
 			})
 		}

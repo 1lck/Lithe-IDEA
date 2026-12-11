@@ -270,7 +270,7 @@ func TestAgentUsageCardListsTheContextAndEachUsageWindow(t *testing.T) {
 	for _, value := range []string{
 		i18n.Shared(lang, "desktop.agents.context.title"),
 		i18n.Shared(lang, "desktop.agents.rate.title"),
-		i18n.SharedFormat(lang, "desktop.agents.rate.hours", map[string]string{"count": "5"}),
+		i18n.Shared(lang, "desktop.agents.dock2.fiveHourWindow"),
 		i18n.Shared(lang, "desktop.agents.rate.weekly"),
 	} {
 		h.shownText(value)

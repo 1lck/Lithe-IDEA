@@ -63,6 +63,8 @@ func TestAgentDockPopPrototypeValues(t *testing.T) {
 					assertDockPopupWidth(t, dump, 244)
 				case "15-model-popup":
 					assertDockModelValues(t, dump, pp.look.theme)
+				case "16-usage-ctx-popup", "17-usage-rate-popup":
+					assertDockUsageValues(t, dump, pp.look.theme, scene.name)
 				case "15-model-popup-two":
 					assertDockModelVariant(t, dump, []string{"Sonnet 4.6", "Opus 4.6"}, 99, 43.5)
 				case "15-model-popup-one-short":

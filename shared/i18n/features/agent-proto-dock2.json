@@ -96,6 +96,25 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.dock2.contextUsage",
+      "description": "Context usage percentage and token count in the usage popup.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string",
+        "used": "string",
+        "window": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.fiveHourWindow",
+      "description": "Label for a five-hour usage quota window.",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -111,7 +130,9 @@
       "desktop.agents.dock2.resourceSub": "{kind} · {description}",
       "desktop.agents.dock2.kindSkill": "Skill",
       "desktop.agents.dock2.kindMCP": "MCP",
-      "desktop.agents.dock2.reasoningEffort": "Reasoning Effort"
+      "desktop.agents.dock2.reasoningEffort": "Reasoning Effort",
+      "desktop.agents.dock2.contextUsage": "{percent}% · {used} / {window}",
+      "desktop.agents.dock2.fiveHourWindow": "5-hour rolling window"
     },
     "zh-CN": {
       "desktop.agents.dock2.files": "@ 引用文件与选区",
@@ -125,7 +146,9 @@
       "desktop.agents.dock2.kindSkill": "Skill",
       "desktop.agents.dock2.kindMCP": "MCP",
       "desktop.agents.dock2.permissionHeading": "权限与审批策略",
-      "desktop.agents.dock2.reasoningEffort": "推理深度 (Reasoning Effort)"
+      "desktop.agents.dock2.reasoningEffort": "推理深度 (Reasoning Effort)",
+      "desktop.agents.dock2.contextUsage": "{percent}% · {used} / {window}",
+      "desktop.agents.dock2.fiveHourWindow": "5 小时滑动窗口"
     }
   }
 }

@@ -10,6 +10,36 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
+// Context bar dimensions follow prototype.html 1545–1548 and probe 16-usage-ctx-popup-dark-dock.json.
+const agentUsageBarHeight = 6
+
+// The usage popup content is 288px wide with 11px padding and a 1px border (probe 16), so the
+// prototype's context and rate tracks are 264px wide.
+const agentUsageBarWidth = 288 - 2*11 - 2
+
+func agentUsageContextBar(c ui.C, fraction float32, tokens agentTokens) {
+	ui.Row(c).Width(agentUsageBarWidth).Height(agentUsageBarHeight).Radius(99).Background(tokens.surfaceActive).Children(func() {
+		if fraction > 0 {
+			ui.Row(c.Part("fill")).Grow(fraction).Height(agentUsageBarHeight).Radius(99).Background(tokens.accent)
+		}
+		if fraction < 1 {
+			ui.Row(c.Part("remaining")).Grow(1 - fraction).Height(agentUsageBarHeight)
+		}
+	})
+}
+
+// Rate bars follow prototype.html 1429–1430. Their width comes from the laid-out card content.
+func agentUsageRateBar(c ui.C, fraction float32, tokens agentTokens) {
+	ui.Row(c).Width(agentUsageBarWidth).Height(5).Radius(99).Background(tokens.surfaceActive).Children(func() {
+		if fraction > 0 {
+			ui.Row(c.Part("fill")).Grow(fraction).Height(5).Radius(99).Background(tokens.success)
+		}
+		if fraction < 1 {
+			ui.Row(c.Part("remaining")).Grow(1 - fraction).Height(5)
+		}
+	})
+}
+
 func agentDockCandidateDirectory(dir string) string {
 	if dir == "." {
 		return ""
