@@ -238,8 +238,6 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.agents.history.messageCount":                true, // agents_history_view.go: count == 1 -> messageCountOne
 		"desktop.agents.history.messages":                    true, // agents_history_view.go: n == 1 -> messagesOne
 		"desktop.agents.history.minutesAgo":                  true, // agents_history_view.go: n == 1 -> minutesAgoOne
-		"desktop.agents.history.results":                     true, // agents_history_view.go: n == 1 -> resultsOne
-		"desktop.agents.history.sessions":                    true, // agents_history_view.go: n == 1 -> sessionsOne
 		"desktop.agents.queue.attachments":                   true, // agents_interaction.go: len == 1 -> attachmentsOne
 		"desktop.agents.history.subagentCount":               true, // agents_history_view.go: count == 1 -> subagentCountOne
 		"desktop.agents.history.subagents":                   true, // agents_history_view.go: n == 1 -> subagentsOne
