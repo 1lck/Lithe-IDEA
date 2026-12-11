@@ -31518,7 +31518,8 @@
       "description": "Branch Update and Pull stop reason shown by macOS and Windows",
       "platforms": [
         "macos",
-        "windows"
+        "windows",
+        "desktop"
       ],
       "macos": {
         "key": "The branch changed while choosing a pull strategy. Review it and try again.",

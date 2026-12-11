@@ -5,11 +5,13 @@
   "capability": "在标题栏查看当前分支，调整分支列表宽度，浏览和操作分支、标签及远程引用，并比较文件和同步仓库",
   "owner": "Git",
   "verification": "以含长分支名的仓库验证宽窗标题栏显示全名，窄窗省略且悬停显示全名。分别从分支列表右边框及其两侧的邻近区域拖动，确认实时调整宽度且仍可搜索。弹层贴近视口右边时向左拖，确认右边缘跟随指针。用 Tab 聚焦分隔条，检查左右键、Home 和 End 可调整宽度。点击远离边框的位置可关闭列表。在分支面板新建、检出、重命名及删除分支，创建删除标签；检查未合并分支的强制删除确认、远程分支删除与上游设置。对嵌套仓库文件比较分支，确认仅比较该文件；检查拉取和推送预览。",
-  "notes": "引用操作和同步已接入；尚无完整的远程地址新增、修改和删除表单。",
+  "notes": "引用操作和同步已接入，当前分支更新经 Core git.updatePlan 规划步骤执行并具备无头测试覆盖；尚无完整的远程地址新增、修改和删除表单。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/gitsync.go",
+      "desktop/internal/core/gitsync_test.go",
       "desktop/internal/workbench/branch.go",
       "desktop/internal/workbench/branch_view.go",
       "desktop/internal/workbench/branch_popup_resize_test.go",
@@ -18,6 +20,7 @@
       "desktop/internal/workbench/branch_tags.go",
       "desktop/internal/workbench/gitlog_ref_menu.go",
       "desktop/internal/workbench/gitsync.go",
+      "desktop/internal/workbench/gitsync_test.go",
       "desktop/internal/workbench/gitcompare.go"
     ]
   },
@@ -25,6 +28,8 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/gitsync.go",
+      "desktop/internal/core/gitsync_test.go",
       "desktop/internal/workbench/branch.go",
       "desktop/internal/workbench/branch_view.go",
       "desktop/internal/workbench/branch_popup_resize_test.go",
@@ -33,6 +38,7 @@
       "desktop/internal/workbench/branch_tags.go",
       "desktop/internal/workbench/gitlog_ref_menu.go",
       "desktop/internal/workbench/gitsync.go",
+      "desktop/internal/workbench/gitsync_test.go",
       "desktop/internal/workbench/gitcompare.go"
     ]
   },
@@ -40,6 +46,8 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/gitsync.go",
+      "desktop/internal/core/gitsync_test.go",
       "desktop/internal/workbench/branch.go",
       "desktop/internal/workbench/branch_view.go",
       "desktop/internal/workbench/branch_popup_resize_test.go",
@@ -48,6 +56,7 @@
       "desktop/internal/workbench/branch_tags.go",
       "desktop/internal/workbench/gitlog_ref_menu.go",
       "desktop/internal/workbench/gitsync.go",
+      "desktop/internal/workbench/gitsync_test.go",
       "desktop/internal/workbench/gitcompare.go"
     ]
   },

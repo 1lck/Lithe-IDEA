@@ -63,8 +63,113 @@ type GitPullPreflight struct {
 	ConfiguredStrategy GitPullStrategy `json:"configuredStrategy"`
 }
 
-// IsUpToDate says the branch has nothing to take from its upstream.
-func (p GitPullPreflight) IsUpToDate() bool { return p.Upstream != "" && p.Behind == 0 }
+// GitUpdateStep is what Core's git.updatePlan inspect stage instructs the host to do next.
+type GitUpdateStep string
+
+const (
+	GitUpdateStepBlocked        GitUpdateStep = "blocked"
+	GitUpdateStepChooseStrategy GitUpdateStep = "chooseStrategy"
+	GitUpdateStepPull           GitUpdateStep = "pull"
+)
+
+// GitUpdateBlocker is Core's stable reason a branch update or pull stops.
+type GitUpdateBlocker string
+
+const (
+	GitUpdateBlockerNoUpstream     GitUpdateBlocker = "noUpstream"
+	GitUpdateBlockerLocalChanges   GitUpdateBlocker = "localChanges"
+	GitUpdateBlockerUpToDate       GitUpdateBlocker = "upToDate"
+	GitUpdateBlockerNotFastForward GitUpdateBlocker = "notFastForward"
+	GitUpdateBlockerStateChanged   GitUpdateBlocker = "stateChanged"
+)
+
+// GitUpdateConfirmation is the user's answer to a chooseStrategy step along with the preflight
+// inspection they reviewed when choosing.
+type GitUpdateConfirmation struct {
+	Strategy  GitPullStrategy
+	Preflight GitPullPreflight
+}
+
+// GitUpdateInspectRequest asks Core's git.updatePlan inspect stage to gate and resolve the
+// next step for a pull in one checkout after Fetch and git.pullPreflight.
+type GitUpdateInspectRequest struct {
+	Preflight      GitPullPreflight
+	Interactive    bool
+	ExplicitSource bool
+	Strategy       GitPullStrategy
+	Confirmation   *GitUpdateConfirmation
+}
+
+// GitUpdatePlan is Core's decision for a git.updatePlan inspect call.
+type GitUpdatePlan struct {
+	Step     GitUpdateStep    `json:"step"`
+	Blocker  GitUpdateBlocker `json:"blocker,omitempty"`
+	Strategy GitPullStrategy  `json:"strategy,omitempty"`
+}
+
+// updatePlanPreflight matches Rust Core's git.updatePlan Preflight schema where empty upstream
+// and unset configuredStrategy must serialize as null/omitted rather than "".
+type updatePlanPreflight struct {
+	Upstream           *string          `json:"upstream"`
+	Ahead              int              `json:"ahead"`
+	Behind             int              `json:"behind"`
+	Diverged           bool             `json:"diverged"`
+	HasLocalChanges    bool             `json:"hasLocalChanges"`
+	ConfiguredStrategy *GitPullStrategy `json:"configuredStrategy,omitempty"`
+}
+
+func updatePlanPreflightOf(p GitPullPreflight) updatePlanPreflight {
+	out := updatePlanPreflight{
+		Ahead:           p.Ahead,
+		Behind:          p.Behind,
+		Diverged:        p.Diverged,
+		HasLocalChanges: p.HasLocalChanges,
+	}
+	if p.Upstream != "" {
+		upstream := p.Upstream
+		out.Upstream = &upstream
+	}
+	if p.ConfiguredStrategy != "" {
+		strategy := p.ConfiguredStrategy
+		out.ConfiguredStrategy = &strategy
+	}
+	return out
+}
+
+// GitUpdatePlanInspect asks Core's pure git.updatePlan planner to decide the next step of a
+// branch update or pull from the facts collected by git.pullPreflight.
+func (c *Client) GitUpdatePlanInspect(ctx context.Context, req GitUpdateInspectRequest) (GitUpdatePlan, error) {
+	type wireConfirmation struct {
+		Strategy  GitPullStrategy     `json:"strategy"`
+		Preflight updatePlanPreflight `json:"preflight"`
+	}
+	payload := struct {
+		Stage          string              `json:"stage"`
+		Preflight      updatePlanPreflight `json:"preflight"`
+		Interactive    bool                `json:"interactive"`
+		ExplicitSource bool                `json:"explicitSource,omitempty"`
+		Strategy       *GitPullStrategy    `json:"strategy,omitempty"`
+		Confirmation   *wireConfirmation   `json:"confirmation,omitempty"`
+	}{
+		Stage:          "inspect",
+		Preflight:      updatePlanPreflightOf(req.Preflight),
+		Interactive:    req.Interactive,
+		ExplicitSource: req.ExplicitSource,
+	}
+	if req.Strategy != "" {
+		strategy := req.Strategy
+		payload.Strategy = &strategy
+	}
+	if req.Confirmation != nil {
+		payload.Confirmation = &wireConfirmation{
+			Strategy:  req.Confirmation.Strategy,
+			Preflight: updatePlanPreflightOf(req.Confirmation.Preflight),
+		}
+	}
+	var out GitUpdatePlan
+	err := c.Execute(ctx, "git.updatePlan", payload, &out)
+	return out, err
+}
 
 // GitFetch fetches the remotes of the repository at root with options, nil meaning Core's
 // defaults (all remotes). Authentication is Git's own: a refused sign-in fails with
@@ -281,9 +386,9 @@ func (c *Client) GitDefaultPullStrategy(ctx context.Context, preflight GitPullPr
 		Strategy GitPullStrategy `json:"strategy"`
 	}
 	err := c.Execute(ctx, "git.updatePlan", struct {
-		Stage               string           `json:"stage"`
-		Preflight           GitPullPreflight `json:"preflight"`
-		FastForwardPossible bool             `json:"fastForwardPossible"`
-	}{"defaultStrategy", preflight, fastForwardPossible}, &out)
+		Stage               string              `json:"stage"`
+		Preflight           updatePlanPreflight `json:"preflight"`
+		FastForwardPossible bool                `json:"fastForwardPossible"`
+	}{"defaultStrategy", updatePlanPreflightOf(preflight), fastForwardPossible}, &out)
 	return out.Strategy, err
 }
