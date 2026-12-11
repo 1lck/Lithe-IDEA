@@ -34,7 +34,11 @@ func (a *App) agentShellPicker(c ui.C, p *project, anchor ui.Box, owner *agentCo
 			})
 			ui.Row(c.Part("search")).FillWidth().Height(31.5).PadSides(7, 10, 7, 10).Gap(6).Items(ui.Center).Background(t.elevated).Children(func() {
 				ui.Icon(c, icons.Search).Size(13, 13).Color(t.textMuted)
-				field = ui.TextField(c.Key("query"), query, i18n.Shared(lang, "desktop.agents.picker.searchLabel"), i18n.SharedFormat(lang, "desktop.agents.picker.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.catalog))})).FillWidth().Shrink(1).MinWidth(0).Height(16.5).Border(0, gfx.Color{}).Background(gfx.Color{})
+				searchPlaceholder := i18n.Shared(lang, "desktop.agents.picker.searchPlaceholderOne")
+				if len(v.catalog) != 1 {
+					searchPlaceholder = i18n.SharedFormat(lang, "desktop.agents.picker.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.catalog))})
+				}
+				field = ui.TextField(c.Key("query"), query, i18n.Shared(lang, "desktop.agents.picker.searchLabel"), searchPlaceholder).FillWidth().Shrink(1).MinWidth(0).Height(16.5).Border(0, gfx.Color{}).Background(gfx.Color{})
 			})
 			field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 				if event.Release || event.Modifiers != 0 {
@@ -82,7 +86,11 @@ func (a *App) agentShellPicker(c ui.C, p *project, anchor ui.Box, owner *agentCo
 			})
 			ui.Row(c.Part("footer-divider")).FillWidth().Height(1).Background(t.borderSubtle)
 			ui.Row(c.Part("footer")).FillWidth().Height(37).PadSides(7, 10, 7, 10).Items(ui.Center).Justify(ui.Between).Background(t.elevated).Children(func() {
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.picker.installedCount", map[string]string{"count": strconv.Itoa(len(v.catalog))})).FontSize(11).Color(t.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+				installedCount := i18n.Shared(lang, "desktop.agents.picker.installedCountOne")
+				if len(v.catalog) != 1 {
+					installedCount = i18n.SharedFormat(lang, "desktop.agents.picker.installedCount", map[string]string{"count": strconv.Itoa(len(v.catalog))})
+				}
+				ui.Text(c, installedCount).FontSize(11).Color(t.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 				market := i18n.Shared(lang, "desktop.agents.openMarketplace")
 				button := ui.ButtonBase(c.Part("marketplace"), market).Height(23).PadX(7).Radius(agentRadiusXS).Tooltip(market).Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
 				button.Children(func() { ui.Text(c, market).FontSize(11).Color(t.accentText).Ellipsis() })

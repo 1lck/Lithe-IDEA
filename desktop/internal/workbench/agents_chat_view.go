@@ -326,8 +326,12 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 		ui.Column(c).FillWidth().Gap(0).Hit(ui.ID(c.Part("menu-content")), i18n.Shared(lang, "desktop.agents.sessions")).Children(func() {
 			ui.Row(c).FillWidth().Height(33).Gap(6).PadX(10).Items(ui.Center).Children(func() {
 				ui.Icon(c, icons.Search).Size(13, 13).Color(t.textMuted)
+				searchPlaceholder := i18n.Shared(lang, "desktop.agents.switcher.searchPlaceholderOne")
+				if len(v.conversations) != 1 {
+					searchPlaceholder = i18n.SharedFormat(lang, "desktop.agents.switcher.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.conversations))})
+				}
 				ui.TextField(c.Key("query"), query, i18n.Shared(lang, "desktop.agents.switcher.search"),
-					i18n.SharedFormat(lang, "desktop.agents.switcher.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.conversations))})).FillWidth().Shrink(1).MinWidth(0).Height(24).Border(0, gfx.Color{}).Background(gfx.Color{})
+					searchPlaceholder).FillWidth().Shrink(1).MinWidth(0).Height(24).Border(0, gfx.Color{}).Background(gfx.Color{})
 			})
 			ui.Row(c.Part("search-divider")).FillWidth().Height(1).Background(t.borderSubtle)
 			ui.Scroll(c.Part("list")).Scrollbars().FillWidth().Gap(2).PadSides(4, 4, 4, 4).MaxHeight(278).Children(func() {
