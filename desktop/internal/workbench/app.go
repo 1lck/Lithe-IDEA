@@ -144,13 +144,15 @@ type Kernel interface {
 	CheckBeforeLaunchTask(ctx context.Context, root string, runType core.RunTypeKey, values map[string]json.RawMessage, plugins *core.RunTypePlugins) (core.RunTaskCheck, error)
 	BeforeLaunchField(ctx context.Context, root, configurationID string, plugins *core.RunTypePlugins) (core.RunBeforeLaunchField, error)
 	RunArgumentText(ctx context.Context, lists [][]string) ([]string, error)
-	// CreateWorkspaceEntry, RenameWorkspaceEntry, CopyWorkspaceEntry and ResolveWorkspaceEntry
-	// make local workspace changes for plugins and the project tree.
+	// CreateWorkspaceEntry, RenameWorkspaceEntry, CopyWorkspaceEntry, PlanWorkspacePaste,
+	// PlanWorkspaceDuplicate and ResolveWorkspaceEntry make local workspace changes for plugins
+	// and the project tree.
 	CreateWorkspaceEntry(ctx context.Context, creation core.WorkspaceEntryCreation) (core.WorkspaceEntry, error)
 	RenameWorkspaceEntry(ctx context.Context, root, path, target string) (core.WorkspaceEntry, error)
 	CopyWorkspaceEntry(ctx context.Context, root, path, target string) (core.WorkspaceEntry, error)
 	CopyWorkspaceEntryFrom(ctx context.Context, root, sourceRoot, path, target string) (core.WorkspaceEntry, error)
 	PlanWorkspacePaste(ctx context.Context, items []core.WorkspaceCopyItem, existing []string, caseInsensitive bool) ([]string, error)
+	PlanWorkspaceDuplicate(ctx context.Context, name string, isDirectory bool, existing []string, caseInsensitive bool) (string, error)
 	ResolveWorkspaceEntry(ctx context.Context, root, path string) (core.WorkspaceEntry, error)
 	SetDebugBreakpoints(ctx context.Context, sessionID, sourcePath string, breakpoints []core.DebugSourceBreakpoint) (core.DebugUpdate, error)
 	ExecuteDebug(ctx context.Context, sessionID, operationID, command string, threadID *int64, granularity string) (core.DebugUpdate, error)

@@ -51,7 +51,9 @@ Linux 的递归监听需要逐目录注册，暂时沿用按需目录监听，�
 
 本地剪切必须绑定操作系统的剪贴板写入序号。macOS 用 `NSPasteboard.changeCount`，Windows 用 `GetClipboardSequenceNumber`，只在用户操作时取值，不轮询。即使外部应用重新复制相同文件列表，也不能沿用之前的剪切所有权；缺少可靠写入序号的平台保留原有私有剪切。正确例子是剪切 `a.txt` 后复制一段文字，再粘贴时不移动 `a.txt`；不要只比较文件列表是否相同就决定移动。
 
-Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目标没有被占用。跨项目复制通过 Core 的独立来源根校验，桌面端只提交用户系统剪贴板授权的来源；插件工作区权限仍限定在上下文根。剪切成功后更新打开的文档、目录标记和构建关联根，再允许项目关闭。该约束不改变远程传输或建副本入口，剩余平台文件操作的共享化由 #2356 跟踪。
+Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目标没有被占用。跨项目复制通过 Core 的独立来源根校验，桌面端只提交用户系统剪贴板授权的来源；插件工作区权限仍限定在上下文根。剪切成功后更新打开的文档、目录标记和构建关联根，再允许项目关闭。
+
+本地新建文件/目录和建副本同样在后台通过 Core 执行并持有项目写入名额直到树刷新和状态更新完成：新建调用 `workspace.createEntry`，在输入框未关闭前以代次序号隔离迟到拒绝（`entry_exists` 保持原输入框并显示重名提示）；建副本从父目录读取同级条目名后调用 `workspace.planDuplicate` 规划副本名称（如 `.gitignore copy`），再调用 `workspace.copyEntry` 进行不覆盖复制并在遇重名时有界重算，不再在 Go 平台层实现递归复制。远程工作区仍走独立的远端主机接口。
 
 ### 批量移动（设计要求，Viva 尚未实现）
 
@@ -73,7 +75,7 @@ Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目�
 
 ## 验证
 
-- `scripts/desktop/desktop-go.sh test ./internal/core ./internal/workbench -run 'Test(ProjectTree|ProjectCloseWaitsForClipboard|ClipboardCopy|PlanWorkspacePaste)' -count=1`：覆盖共享复制 fixture、系统剪贴板菜单与快捷键、重名不覆盖、外部替换后旧剪切失效、编辑器/弹窗作用域和慢粘贴期间输入及关闭。
+- `scripts/desktop/desktop-go.sh test ./internal/core ./internal/workbench -run 'Test(ProjectTree|ProjectCloseWaitsForClipboard|ProjectCloseWaitsForCreateAndDuplicate|ClipboardCopy|PlanWorkspacePaste|PlanWorkspaceDuplicate)' -count=1`：覆盖共享复制与建副本规划 fixture、新建与建副本经 Core 不覆盖执行及迟到应答隔离、系统剪贴板菜单与快捷键、重名不覆盖、外部替换后旧剪切失效、编辑器/弹窗作用域和慢写期间输入及关闭。
 - `scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual ./internal/workbench -run '^TestVisualProjectTreeClipboardAndDelete$' -count=1`：设置 `LITHE_VISUAL_OUTPUT_DIR` 后生成明暗主题、中英文的外部文件粘贴菜单和 Delete 确认截图；Windows 资源管理器双向互通仍需本机 Windows 验收。
 
 - `scripts/desktop/desktop-go.sh test ./internal/workbench -run '^TestProjectCloseWaitsForTreeMove$' -count=1`：分别暂停改名回执、历史迁移和目录标记写入，确认关闭不会提前完成；关闭后从存储检查标记、历史路径和快照内容。
@@ -87,9 +89,13 @@ Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目�
 ## 适用范围
 
 - `desktop/internal/workbench/filetree.go`
+- `desktop/internal/workbench/filetree_menu.go`
+- `desktop/internal/workbench/filetree_duplicate.go`
 - `desktop/internal/workbench/filetree_test.go`
 - `desktop/internal/workbench/filetree_clipboard.go`
 - `desktop/internal/workbench/filetree_clipboard_test.go`
+- `desktop/internal/workbench/filetree_create_duplicate_test.go`
 - `desktop/internal/workbench/documents.go`
 - `desktop/internal/fileclipboard`
+- `desktop/internal/core/file_changes.go`
 - `desktop/internal/core/project_tree.go`
