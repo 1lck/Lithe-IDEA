@@ -25,7 +25,9 @@
       "desktop/internal/workbench/run_span.go",
       "desktop/internal/workbench/run_span_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -47,7 +49,9 @@
       "desktop/internal/workbench/run_span.go",
       "desktop/internal/workbench/run_span_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -69,7 +73,9 @@
       "desktop/internal/workbench/run_span.go",
       "desktop/internal/workbench/run_span_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   }
 }

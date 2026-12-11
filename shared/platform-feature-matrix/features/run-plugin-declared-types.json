@@ -17,7 +17,8 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/core/run_config.go",
       "desktop/internal/pluginicons/pluginicons.go",
-      "desktop/internal/workbench/runconfig_types_test.go"
+      "desktop/internal/workbench/runconfig_types_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go"
     ]
   },
   "windows": {
@@ -31,7 +32,8 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/core/run_config.go",
       "desktop/internal/pluginicons/pluginicons.go",
-      "desktop/internal/workbench/runconfig_types_test.go"
+      "desktop/internal/workbench/runconfig_types_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go"
     ]
   },
   "linux": {
@@ -45,7 +47,8 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/core/run_config.go",
       "desktop/internal/pluginicons/pluginicons.go",
-      "desktop/internal/workbench/runconfig_types_test.go"
+      "desktop/internal/workbench/runconfig_types_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go"
     ]
   }
 }
