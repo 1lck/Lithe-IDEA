@@ -614,7 +614,15 @@ func TestAgentStreamPrototypeScenes18And26(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamHikari(pp)
 			agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
-			pp.capture("stream-26-tab-conv-questions", conversation, protoHostTab)
+			pp.h.app.agentsView.railHidden = true
+			pp.frame()
+			conversation.list.ScrollTo(0, ui.ListStart)
+			dump := pp.capture("stream-26-tab-conv-questions", conversation, protoHostTab)
+			streamX := float32(239)
+			if conversation.streamGutter {
+				streamX = 235.5
+			}
+			assertStreamTabTurn(pp, dump, streamX, 22, 840) // 26-tab-conv-questions-dark-stream.json: .stream-inner and its 22 pt top inset.
 		})
 	})
 }
@@ -633,7 +641,11 @@ func TestAgentStreamPrototypeScenes19And25(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamQueue(pp)
 			agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
-			pp.capture("stream-25-tab-conv-queue", conversation, protoHostTab)
+			pp.h.app.agentsView.railHidden = true
+			pp.frame()
+			conversation.list.ScrollTo(0, ui.ListStart)
+			dump := pp.capture("stream-25-tab-conv-queue", conversation, protoHostTab)
+			assertStreamTabTurn(pp, dump, 239, 22, 840) // 25-tab-conv-queue-dark-stream.json: .stream-inner and its 22 pt top inset.
 		})
 	})
 }
@@ -739,7 +751,10 @@ func TestAgentStreamPrototypeScenes21And22(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamEmpty(pp)
 			agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
-			pp.capture("stream-21-new-empty-conv", conversation, protoHostSidebar)
+			dump := pp.capture("stream-21-new-empty-conv", conversation, protoHostSidebar)
+			assertStreamEmptyColumn(pp, dump)                                  // 21-new-empty-conv-dark-stream.json: .stream-inner x=22, w=384.
+			assertStreamSceneText(pp, dump, "New conversation", 10.75, 107.09) // 21-new-empty-conv-dark-stream.json: header title in .agent-header.
+			assertStreamEmptyAgent(pp, dump, conversation.agent.DisplayName)
 		})
 	})
 	t.Run("22-dormant-record", func(t *testing.T) {
@@ -760,6 +775,75 @@ func TestAgentStreamPrototypeScenes21And22(t *testing.T) {
 			assertStreamColumn(pp, dump, 22, 384) // 22-dormant-record-dark-stream.json: .stream-inner x and width.
 		})
 	})
+}
+
+func assertStreamEmptyColumn(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	var name protoRect
+	var badge protoRect
+	for _, text := range dump.Texts {
+		if text.Text == pp.catalog[0].DisplayName && text.Rect.Y < 200 {
+			name = text.Rect
+		}
+	}
+	for _, box := range dump.Boxes {
+		if box.Rect.Width == 28 && box.Rect.Height == 28 && box.Radius == 7 {
+			badge = box.Rect
+		}
+	}
+	if name.Width == 0 || badge.Width == 0 {
+		t.Fatalf("%s: missing catalog-backed empty stream", dump.Scene)
+	}
+	// Scene 21 `.stream-inner` is x=22, w=384. Its 6 pt horizontal and 28 pt top padding
+	// places the ready panel badge at x=28, y=82. This branch's header is 12.5 pt shorter.
+	assertStreamNear(t, "empty stream x", badge.X-6, 22)
+	assertStreamNear(t, "empty ready badge y", badge.Y, 82)
+	assertStreamNear(t, "empty agent name x", name.X, 66)
+	assertStreamNear(t, "empty agent name y", name.Y, 84.5)
+}
+
+func assertStreamEmptyAgent(pp *protoParity, dump protoDump, agentName string) {
+	t := pp.t
+	t.Helper()
+	var name protoRect
+	for _, text := range dump.Texts {
+		if text.Text == agentName && text.Rect.Y < 200 {
+			name = text.Rect
+		}
+	}
+	if name.Width == 0 {
+		t.Fatalf("%s: missing catalog-backed empty agent identity", dump.Scene)
+	}
+}
+
+func assertStreamTabTurn(pp *protoParity, dump protoDump, columnX, turnY, width float32) {
+	t := pp.t
+	t.Helper()
+	var user protoRect
+	var viewport protoRect
+	for _, hit := range dump.Hits {
+		if hit.Role == "group" && hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.you") {
+			user = hit.Rect
+		}
+		if hit.Role == "listbox" && hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.transcript") {
+			viewport = hit.Rect
+		}
+	}
+	if user.Width == 0 || viewport.Height == 0 {
+		t.Fatalf("%s: missing tab stream prompt", dump.Scene)
+	}
+	assertStreamNear(t, "tab stream x", user.X, columnX)
+	assertStreamNear(t, "tab stream top inset", user.Y-viewport.Y, turnY)
+	assertStreamNear(t, "tab stream width", user.Width, width)
+}
+
+func assertStreamSceneText(pp *protoParity, dump protoDump, prefix string, y, width float32) {
+	t := pp.t
+	t.Helper()
+	text := streamTextPrefix(t, dump, prefix)
+	assertStreamNear(t, "scene text y", text.Rect.Y, y)
+	assertStreamNear(t, "scene text width", text.Rect.Width, width)
 }
 
 func assertStreamColumn(pp *protoParity, dump protoDump, columnX, contentWidth float32) {

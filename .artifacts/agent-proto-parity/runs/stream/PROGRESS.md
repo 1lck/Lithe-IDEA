@@ -13,7 +13,7 @@
 
 ## Notes
 
-- Re-check scene 18: native must overflow like the prototype and come out w=377. Check this after P5, and give the cause in report-stream.md if it still does not.
+- [x] Re-checked scene 18 after P5: native content is 358.6 pt versus prototype 393.4 pt, so it fits at 384 pt. The missing question interaction/card data is documented in report-stream.md.
 
 - Capture command for existing scenes: `LITHE_VISUAL_OUTPUT_DIR=$PWD/.artifacts/agent-proto-parity/runs/stream scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual -run 'TestAgentStreamPrototype' -count=1 ./internal/workbench/`. Use a new output directory for phase 2. The 1180 subtest is fixture blocked.
 - `agents_parity_stream_visual_test.go:25` wraps `pp.show` and `pp.fit`. The visual tests name captures `stream-<NN>-<name>-<theme>-<locale>`. The SC30 fit uses width minus 2 and height 886. SC40 scrolls `conversation.transcriptBox.ScrollState()` to the requested fraction.
@@ -27,12 +27,16 @@
 - [x] P1 Stream container — 7e53c41c5, 11b7e33f1, 6d2777037
 
 - Scene 22 stream width asserted from the dormant record probe. Scene 03 probe confirms 840 px.
-- [ ] Probe correction: scenes 18 and 19 use the corrected sidebar probes. The prototype reserves a 7 px scrollbar gutter only in the overflowing scene 18.
+- [x] Probe correction: scenes 18 and 19 use the corrected sidebar probes. The prototype reserves a 7 px scrollbar gutter only in the overflowing scene 18.
 - [x] P2 User turn — 1259230ce, 17f60a7e7, 4ada53cd7
-- [x] P3 Assistant turn, worked row and thought — fbb6362c0, 115972178, 116abc
+- [x] P3 Assistant turn, worked row and thought — fbb6362c0, 115972178, a93fbb8cd
 - [x] P4 Steps, file pills and command card — aed985bfc
-- [x] P5 Prose and code — pending
+- [x] P5 Prose and code — 3daf17bba
 - Re-check scene 18: native must overflow like the prototype and come out w=377. Check this after P5, and give the cause in report-stream.md if it still does not.
 
 - P3 follow-up four-look parity and SPEC §10 checks pass after named -1 pt heading nudge and trigger-relative scene 41 assertions.
 - [x] P9 corrected probes for scenes 18 and 19 — dark/light sidebar probes saved.
+- [x] P9 Other streams — question, queue, tab, empty and record streams have four-look rendered assertions; scenes 18/19 use corrected sidebar probes.
+- [x] Final SPEC §10 gates — visual parity, Agent suites with and without visual tags, vet, gofmt, both i18n checks and runtime bundle immutability passed. One parallel non-visual Agent invocation failed the paste-image test once; isolated rerun passed.
+
+P9 notes: scene 18 native content remains 358.6 pt versus prototype 393.4 pt, so the list fits and uses 384 pt content width. Missing prototype question interaction/card data is recorded as C. Scene 21 matches the available catalog identity layout; starter cards and plugin switch metadata are unavailable in native catalog data. Scene 22 has no native six-step aggregate field.

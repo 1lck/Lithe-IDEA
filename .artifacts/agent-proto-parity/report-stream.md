@@ -134,7 +134,7 @@ P5 validation passed: all four-look parity scenes, Agent tests with and without 
 Side-by-side image: `runs/stream/sbs/01-prose-dark-zh-P5.png`, visually inspected.
 
 
-P3 correction commits `115972178` and `116abc` (`fix(agents): align scene 01 offset and scene 41 rail assertions`). The follow-up uses the explicitly permitted -1 pt worked-heading nudge for the measured 1.06 pt excess in the user-wrap-to-assistant spacing. The fixture leaves thoughts folded by default and opens turn 2 by its entry serial only in scene 41. Scene 01 rail continuity is checked after scrolling turn 2 into view. Scene 41 uses the 896 pt overflowing viewport and asserts the thought body and rail relative to the trigger. Footer visibility is checked against captured pixels at rest and after hover.
+P3 correction commits `115972178` and `a93fbb8cd` (`fix(agents): align scene 01 offset and scene 41 rail assertions`). The follow-up uses the explicitly permitted -1 pt worked-heading nudge for the measured 1.06 pt excess in the user-wrap-to-assistant spacing. The fixture leaves thoughts folded by default and opens turn 2 by its entry serial only in scene 41. Scene 01 rail continuity is checked after scrolling turn 2 into view. Scene 41 uses the 896 pt overflowing viewport and asserts the thought body and rail relative to the trigger. Footer visibility is checked against captured pixels at rest and after hover.
 
 P3 measured follow-up: the original `p3-final7` capture was taken before the trigger-relative assertions and overflowing viewport fix. The current four-look parity run passes with scene 01 rail assertions performed after scrolling turn 2 into view and scene 41 using the 896 pt viewport. Scene 41 absolute Y follows the rows currently present on this branch because turn footer and diff/changed-files rows belong to T4.
 
@@ -142,3 +142,38 @@ P3 follow-up validation: four-look `TestAgentStreamPrototypeParity` passes. Agen
 
 
 P9 corrected probe set: scenes 18 and 19 dark/light were re-probed with their SPEC §8 sidebar setup scripts and selectors, replacing the old tab-host results.
+
+## P9 Other streams
+
+P9 scene captures and four-look assertions cover the sidebar question and queue streams, the tab question and queue streams, the empty conversation, and the dormant record stream. The corrected scene 18 and 19 probes are the sidebar-host dark/light files.
+
+| scene / probe selector | probe value | native assertion / observed value |
+|---|---|---|
+| 18 `.stream-inner` | x=22, w=377 in the overflowing sidebar (`18-conv-questions-{dark,light}-stream.json`) | x=22 and width follows the native list scroll state's gutter decision. The transcript content currently fits, giving w=384. Missing native question-card/interactions account for the height difference. |
+| 19 `.stream-inner` | x=22, w=384, no overflow (`19-conv-queue-working-{dark,light}-stream.json`) | x=22, w=384, with no gutter. Queue and plan contents are captured in the native scene. |
+| 25 `.stream-inner`, first `.turn-user` | centered tab column, x=239, top inset 22, width 840 (`25-tab-conv-queue-dark-stream.json`) | column placement, top inset and prompt width asserted in all four looks. |
+| 26 `.stream-inner`, first `.turn-user` | centered tab column x=239 and width 840 (`26-tab-conv-questions-dark-stream.json`) | column placement, top inset and prompt width asserted. If the native transcript overflows, the content starts at x=235.5 after reserving 7 pt. |
+| 21 `.stream-inner` | x=22, y=54, w=384, h=270.5 (`21-new-empty-conv-dark-stream.json`) | native stream origin and badge placement asserted; badge x=28, y=81.5, 28×28; `Sample Agent` x=66, y=84.5. Header title is x=40, y=10.75, w=107.09. |
+| 22 `.stream-inner`, first `.turn-user` | x=22, w=384 (`22-dormant-record-dark-stream.json`) | record view stream width asserted against probe. The record transcript remains rendered with its available saved entry data. |
+
+Scene 21 prototype markup supplies its ready panel, agent switch count and two starter cards directly in `renderEmptyConversation` (`reference/prototype.html:3292–3315`). Native agent catalog data contains the selected agent identity but no plugin switch count or starter prompt metadata/actions. These absent catalog fields are C items. Scene 18 likewise lacks the prototype question interaction/card state and height (prototype content 393.4 pt, native content 358.6 pt in the earlier viewport measurement), so its native list does not overflow and its content width stays 384. The question interaction/card model is a C item. Scene 22's prototype aggregate six-step summary has no corresponding aggregate in the native record entry data and is a C item. No new P9 Viva API limitation was found.
+
+P9 side-by-side images, dark zh-Hans: `runs/stream/sbs/18-conv-questions-dark-zh-P9.png`, `19-conv-queue-working-dark-zh-P9.png`, `21-new-empty-conv-dark-zh-P9.png`, `22-dormant-record-dark-zh-P9.png`, `25-tab-conv-queue-dark-zh-P9.png`, and `26-tab-conv-questions-dark-zh-P9.png`. All six were inspected. The images show the expected outstanding differences from missing scene data, including the prototype question UI, empty-state starter cards and plugin action, and its record aggregate.
+
+## C and V items
+
+- P2 C: historical prompt entries do not carry a send time (`agents.Entry`); sent prompt data has no skill-reference ranges.
+- P2 V: Viva `markdown/markdown.go:41–54` has no per-span fill, padding or radius, so sent-prompt mention chips cannot match the prototype decoration. Viva `base/box.go:325–328` exposes one box radius, so the bubble cannot use distinct corner radii.
+- P5 V: Viva `components/markdown.go:1928–1929` fixes inline-code background height to 1.5× code font size and exposes no per-inline-code padding/border. Fenced code layout and fixed decoration are implemented in `components/markdown.go:1928–1929` and `components/markdown.go:2008–2018`, limiting horizontal overflow and prototype padding.
+- P9 C: native agent catalog data has no plugin-provided empty-state starter prompts or switch count/action; Core question entries do not expose the prototype's question interaction state/card metadata; native record entry data has no six-step aggregate summary.
+
+## Final SPEC §10 checks
+
+- `git diff --name-only -- '*.go' | xargs gofmt -l` — passed, no output.
+- `node scripts/i18n/generate-i18n.mjs --check` — passed, 14,979/14,979 shared translations complete in en-US and zh-CN.
+- `node scripts/i18n/verify-app-language-localization.mjs` — passed.
+- `scripts/desktop/desktop-go.sh vet ./internal/workbench/` — passed.
+- `LITHE_VISUAL_OUTPUT_DIR=$PWD/.artifacts/agent-proto-parity/runs/stream scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual -run 'TestAgentStreamPrototype' -count=1 ./internal/workbench/` — passed, four looks.
+- `scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual -run 'Agent' -count=1 ./internal/workbench/` — passed.
+- `scripts/desktop/desktop-go.sh test -run 'Agent' -count=1 ./internal/workbench/` — passed on isolated rerun. The initial concurrent invocation failed `TestAgentPastedPictureIsSavedAndAttached` once while other test processes were running; the same command passed by itself.
+- `scripts/desktop/verify/verify-runtime-bundle-immutability.sh` — passed for shared desktop sources and 17 workflows.
