@@ -14,7 +14,7 @@ Viva 的 Core 适配层可以校验插件声明、取得 Core 生成的后端启
 
 宿主将真实实现的能力表交给 `plugins.declarative.validate`；缺失能力时拒绝声明。`plugins.declarative.languageServerLaunchPlan` 的 `backend: true` 选择器返回启动信息、需要的包路径和主机服务。计划只是描述，不证明包来源、签名或程序已被批准；将来调用者必须先验证来源和批准记录、限定包内路径，并且只授予实际实现的宿主服务。
 
-后端以 `lsp.startServer` 启动，函数通过 `lsp.functionRequest` 调用，结果和进度从 `lsp.waitEvents` 收取；宿主可提前指定 operationId 以登记接收者，避免结果早于注册。Core 转发的宿主请求可用 `lsp.hostResponse` 回复；这个接口本身不提供凭据或其他宿主服务，生产端必须先实现并授权对应处理器。取消经 Core 的 `lsp.cancelOperation`，不重新实现 JSON-RPC。`lsp.stopServer` 发起异步关闭，终态后才能 `lsp.destroyServer`；宿主应在有界等待后核实释放，失败不得丢弃会话身份。
+后端以 `lsp.startServer` 启动，函数通过 `lsp.functionRequest` 调用，结果和进度从 `lsp.waitEvents` 收取；宿主可提前指定 operationId 以登记接收者，避免结果早于注册。Core 转发的宿主请求可用 `lsp.hostResponse` 回复；这个接口本身不提供凭据或其他宿主服务，生产端必须先实现并授权对应处理器。取消经 Core 的 `lsp.cancelOperation`，不重新实现 JSON-RPC。关闭会话时，`lsp.stopServer` 接收 `{ sessionId, waitMilliseconds? }` 并返回 `{ state, disposable }`：省略或传 `0` 会立即发起关闭并返回当前状态回执（用于唤醒阻塞在 `lsp.waitEvents` 的循环）；传入正整数（单次上限 60000 毫秒）时 Core 在有界时间内等待会话进入终态（`stopped` 或 `failed`，此时 `disposable: true`）且不排空事件队列。桌面端 `StopAndDispose` 按回执循环调用有界 `lsp.stopServer` 直到 `disposable: true`，不再对仍在运行的会话试探调用 `lsp.destroyServer` 或依靠销毁报错重试，避免正常关闭产生伪 `app.core.request.failed` 轨迹；进入终态后桌面端以未取消的清理上下文调用一次 `lsp.destroyServer` `{ sessionId }`，从回执 `{ destroyed, state, events }` 核实释放并直接转发随销毁排空的末尾日志事实。若 `destroyed` 为 `false` 或销毁失败，宿主必须保留会话身份与临时目录以便重试。
 
 固定 Core 已更新到 [Lithe-core-rust #2](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/2)：
 `languages` 3 使用 TextMate，旧的 Monarch `languages` 2 被 Core 拒绝。共享契约和
@@ -44,4 +44,6 @@ Core 校验后的语言、原始语法与配置，不读取插件文件、认证
 
 - `desktop/internal/core/plugin_session.go`
 - `desktop/internal/core/plugin_session_test.go`
+- `desktop/internal/pluginbackend/pluginbackend.go`
+- `desktop/internal/pluginservice/languagesession.go`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/rust-core-api.md`
