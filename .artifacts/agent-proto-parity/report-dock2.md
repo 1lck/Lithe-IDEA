@@ -145,9 +145,9 @@ Probe `14-perm-mode-popup-dark-dock.json` confirms title 16.5px, description 15p
 
 Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-insets.png`.
 
-P9 usage cards — commit `844471ebc` (`feat(agents): match the prototype usage popups`) plus `0c6a14f19` (visual assertion dispatch and geometry). Four-look values are recorded from `16-usage-ctx-popup-dark-dock.json` and `17-usage-rate-popup-dark-dock.json`. SBS images are `runs/dock2/sbs/16-usage-ctx-popup-dark-zh-P9-usage.png` and `runs/dock2/sbs/17-usage-rate-popup-dark-zh-P9-usage.png`.
+P9 usage cards — `844471ebc` (`feat(agents): match the prototype usage popups`); four-look assertion dispatch and geometry — `0c6a14f19`. Four-look values are recorded from `16-usage-ctx-popup-dark-dock.json` and `17-usage-rate-popup-dark-dock.json`. SBS images are `runs/dock2/sbs/16-usage-ctx-popup-dark-zh-P9-usage.png` and `runs/dock2/sbs/17-usage-rate-popup-dark-zh-P9-usage.png`.
 
-P8 dormant composer — scene 22 uses `22-dormant-record-dark-dock.json`; the field is x=28, y=752, 364×64 and the placeholder is x=37, y=760, 354×20. The refreshed SBS is `runs/dock2/sbs/22-dormant-record-dark-zh-P8.png`.
+P8 dormant composer — `15b177636` (`feat(agents): match the prototype dormant composer card`). Scene 22 uses `22-dormant-record-dark-dock.json`; the field is x=28, y=752, 364×64 and the placeholder is x=37, y=760, 354×20. The refreshed SBS is `runs/dock2/sbs/22-dormant-record-dark-zh-P8.png`.
 
 ## P8 dormant composer checks
 

@@ -9,7 +9,7 @@
 - [x] P9 permission row constants — 97850a305
 - [x] P9 model popup and effort box corrections — 6bd9cff10
 - [x] P9 usage cards (context and rate popups) — 844471ebc
-- [x] P8 dormant composer card — ready after verification
+- [x] P8 dormant composer card — 15b177636
 
 ## Notes
 - Model popup correction refreshes scene 15 in four looks. The narrow composer fixture uses three models so the 244 pt popup width is verified without clipping its English descriptions.
