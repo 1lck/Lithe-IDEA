@@ -102,6 +102,8 @@ const (
 	agentReplyGap = 9
 	// agentSectionGap is the gap measured between the user wrap and assistant turn in probe 01.
 	agentSectionGap = 12
+	// agentWorkedHeadNudge offsets the heading for the measured 1.06 pt excess in the user-wrap-to-assistant gap.
+	agentWorkedHeadNudge = -1
 )
 
 // agentRowKind says what a transcript row shows.
@@ -1134,7 +1136,7 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 			return
 		}
 		open := !conversation.folded[row.turn]
-		rowBox := ui.Row(c).FillWidth().Items(ui.Start)
+		rowBox := ui.Row(c).FillWidth().Items(ui.Start).MarginTop(agentWorkedHeadNudge)
 		rowBox.Children(func() {
 			head := ui.Column(c.Part("head")).FillWidth().MinWidth(0).PadSides(4, 7, 4, 7).Gap(1).Radius(agentRadiusSM).
 				Hit(ui.ID(c.Part("head")), agentActivityLabel(lang, steps, took, timed)).

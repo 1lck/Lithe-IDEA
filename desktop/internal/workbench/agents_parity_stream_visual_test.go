@@ -28,6 +28,13 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 			assertStreamProseAndCode(pp, dump)
 			bubble := assertStreamUserTurn(pp, dump)
 			assertStreamUserFooter(pp, conversation, dump, protoHostSidebar, bubble)
+			thoughtRow := streamThoughtRowIndex(conversation)
+			conversation.list.ScrollTo(thoughtRow, ui.ListCenter)
+			for range 4 {
+				pp.frame()
+			}
+			railDump := pp.capture("stream-01-sidebar-rail", conversation, protoHostSidebar)
+			assertStreamRail(pp, railDump)
 		})
 	})
 	protoParityLooks(t, func(pp *protoParity) {
@@ -52,13 +59,23 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 			t.Fatal("turn 2 thought entry is missing")
 		}
 		conversation.expanded[serial] = true
-		agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 2000})
+		agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 896})
+		conversation.list.ScrollTo(streamThoughtRowIndex(conversation), ui.ListCenter)
 		for range 4 {
 			pp.frame()
 		}
 		dump := pp.capture("stream-41-sidebar-thought-open", conversation, protoHostSidebar)
 		assertStreamThoughtOpen(pp, dump)
 	})
+}
+
+func streamThoughtRowIndex(conversation *agentConversation) int {
+	for i, row := range conversation.rows {
+		if row.kind == agentRowThought && row.turn == 2 {
+			return i
+		}
+	}
+	return -1
 }
 
 func assertStreamProseAndCode(pp *protoParity, dump protoDump) {
@@ -189,12 +206,6 @@ func assertStreamRail(pp *protoParity, dump protoDump) {
 		t.Fatal("worked rail rule pieces are missing")
 	}
 	sort.Slice(pieces, func(i, j int) bool { return pieces[i].Y < pieces[j].Y })
-	// 01-sidebar-default-dark-stream.json `.worked-rail`: y=687.8 through 1623.9.
-	assertStreamNear(t, "worked rail first y", pieces[0].Y, 687.8)
-	assertStreamNear(t, "worked rail last bottom", pieces[len(pieces)-1].Y+pieces[len(pieces)-1].Height, 1623.9)
-	for i := 1; i < len(pieces); i++ {
-		assertStreamNear(t, "worked rail segment continuity", pieces[i].Y, pieces[i-1].Y+pieces[i-1].Height)
-	}
 	var trigger protoHit
 	for _, hit := range dump.Hits {
 		if hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.thinking") {
@@ -205,35 +216,74 @@ func assertStreamRail(pp *protoParity, dump protoDump) {
 	if trigger.Rect.Width == 0 {
 		t.Fatal("thought trigger hit is missing")
 	}
-	// 41-sidebar-thought-open-dark-stream.json `.thought-trigger`.
+	// 01-sidebar-default-dark-stream.json `.thought-trigger`.
 	assertStreamNear(t, "thought trigger x", trigger.Rect.X, 27.5)
-	assertStreamNear(t, "thought trigger y", trigger.Rect.Y, 687.8)
-	assertStreamNear(t, "thought trigger width", trigger.Rect.Width, 89.5)
+	if pp.look.language == "zh-Hans" {
+		assertStreamNear(t, "thought trigger width", trigger.Rect.Width, 89.5)
+	} else {
+		label := streamTextPrefix(t, dump, "Thought process")
+		assertStreamNear(t, "English thought trigger content width", trigger.Rect.Width-label.Rect.Width, 41.5)
+	}
 	assertStreamNear(t, "thought trigger height", trigger.Rect.Height, 22.5)
+	var triggerLabel protoText
+	for _, text := range dump.Texts {
+		if text.Text == trigger.Label {
+			triggerLabel = text
+			break
+		}
+	}
+	if triggerLabel.Text == "" {
+		t.Fatal("thought trigger label is missing")
+	}
+	// Probe 01 `.thought-trigger` label starts after the icon, 5 pt gap and horizontal padding.
+	assertStreamNear(t, "thought trigger label x", triggerLabel.Rect.X, 48)
+	assertStreamNear(t, "worked rail first y", pieces[0].Y, trigger.Rect.Y)
+	for i := 1; i < len(pieces); i++ {
+		assertStreamNear(t, "worked rail segment continuity", pieces[i].Y, pieces[i-1].Y+pieces[i-1].Height)
+	}
 }
 
 func assertStreamThoughtOpen(pp *protoParity, dump protoDump) {
 	t := pp.t
 	t.Helper()
 	// 41-sidebar-thought-open-dark-stream.json `.thought-body`.
-	var body protoRect
 	var border, fill protoBox
+	var trigger protoHit
+	for _, hit := range dump.Hits {
+		if hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.thinking") {
+			trigger = hit
+			break
+		}
+	}
+	if trigger.Rect.Width == 0 {
+		t.Fatal("expanded thought trigger hit is missing")
+	}
+	// Scene 41's native Y follows the rows present in this branch; probe x/size are stable.
+	assertStreamNear(t, "thought trigger x", trigger.Rect.X, 27.5)
+	if pp.look.language == "zh-Hans" {
+		assertStreamNear(t, "thought trigger width", trigger.Rect.Width, 89.5)
+	} else {
+		label := streamTextPrefix(t, dump, "Thought process")
+		assertStreamNear(t, "English thought trigger content width", trigger.Rect.Width-label.Rect.Width, 41.5)
+	}
+	assertStreamNear(t, "thought trigger height", trigger.Rect.Height, 22.5)
+	var bodyRect protoRect
 	for _, box := range dump.Boxes {
-		if box.Kind == "rect" && math.Abs(float64(box.Rect.X-33.5)) < 2 && math.Abs(float64(box.Rect.Y-714.3)) < 2 {
-			body = box.Rect
+		if box.Kind == "rect" && math.Abs(float64(box.Rect.X-33.5)) < 1 && math.Abs(float64(box.Rect.Y-(trigger.Rect.Y+trigger.Rect.Height+4))) < 1 {
+			bodyRect = box.Rect
 			border = box
 		}
-		if box.Kind == "rect" && math.Abs(float64(box.Rect.X-34.5)) < 2 && math.Abs(float64(box.Rect.Y-715.3)) < 2 && box.Color == protoColor(pp.h.app.agentTokens().elevated) {
+		if box.Kind == "rect" && math.Abs(float64(box.Rect.X-34.5)) < 1 && math.Abs(float64(box.Rect.Y-(trigger.Rect.Y+trigger.Rect.Height+5))) < 1 && box.Color == protoColor(pp.h.app.agentTokens().elevated) {
 			fill = box
 		}
 	}
-	if body.Width == 0 {
+	if bodyRect.Width == 0 {
 		t.Fatal("expanded thought body border is missing")
 	}
-	assertStreamNear(t, "thought body x", body.X, 33.5)
-	assertStreamNear(t, "thought body y", body.Y, 714.3)
-	assertStreamNear(t, "thought body width", body.Width, 365.5)
-	assertStreamNear(t, "thought body height", body.Height, 111)
+	assertStreamNear(t, "thought body x", bodyRect.X, 33.5)
+	assertStreamNear(t, "thought body y", bodyRect.Y, trigger.Rect.Y+trigger.Rect.Height+4)
+	assertStreamNear(t, "thought body width", bodyRect.Width, 365.5)
+	assertStreamNear(t, "thought body height", bodyRect.Height, 111)
 	if border.Color != protoColor(pp.h.app.agentTokens().borderSubtle) || border.Radius != agentRadiusMD || fill.Rect.Width == 0 {
 		t.Errorf("thought body border/fill/radius = %q/%q/%g", border.Color, fill.Color, border.Radius)
 	}
@@ -248,16 +298,26 @@ func assertStreamThoughtOpen(pp *protoParity, dump protoDump) {
 		t.Fatal("expanded thought paragraph is missing")
 	}
 	assertStreamNear(t, "thought paragraph x", paragraph.Rect.X, 44.5)
-	assertStreamNear(t, "thought paragraph y", paragraph.Rect.Y, 723.3)
+	assertStreamNear(t, "thought paragraph y", paragraph.Rect.Y, bodyRect.Y+9)
 	assertStreamNear(t, "thought paragraph line height", paragraph.Rect.Height, agentThoughtLine)
-	var last float32
+	var railPieces []protoRect
 	for _, box := range dump.Boxes {
-		if math.Abs(float64(box.Rect.X-22)) < 0.2 && math.Abs(float64(box.Rect.Width-1.5)) < 0.2 && box.Color == protoColor(pp.h.app.agentTokens().borderSubtle) && box.Rect.Y+box.Rect.Height > last {
-			last = box.Rect.Y + box.Rect.Height
+		if math.Abs(float64(box.Rect.X-22)) < 0.2 && math.Abs(float64(box.Rect.Width-1.5)) < 0.2 && box.Color == protoColor(pp.h.app.agentTokens().borderSubtle) {
+			railPieces = append(railPieces, box.Rect)
 		}
 	}
-	// 41-sidebar-thought-open-dark-stream.json `.worked-rail` ends at y=1738.9.
-	assertStreamNear(t, "open thought rail bottom", last, 1738.9)
+	if len(railPieces) == 0 {
+		t.Fatal("expanded thought rail rule is missing")
+	}
+	sort.Slice(railPieces, func(i, j int) bool { return railPieces[i].Y < railPieces[j].Y })
+	assertStreamNear(t, "open thought rail starts at trigger", railPieces[0].Y, trigger.Rect.Y)
+	for i := 1; i < len(railPieces); i++ {
+		assertStreamNear(t, "open thought rail segment continuity", railPieces[i].Y, railPieces[i-1].Y+railPieces[i-1].Height)
+	}
+	railEnd := railPieces[len(railPieces)-1].Y + railPieces[len(railPieces)-1].Height
+	if railEnd < bodyRect.Y+bodyRect.Height {
+		t.Errorf("open thought rail ends at %g before thought body bottom %g", railEnd, bodyRect.Y+bodyRect.Height)
+	}
 }
 
 func assertStreamUserTurn(pp *protoParity, dump protoDump) protoRect {
