@@ -101,6 +101,7 @@ func (a *App) wirePluginRuns() {
 		return
 	}
 	runs := a.plugins.Runs
+	runs.Logs = a.logSink
 	runs.Tools = a.resolveRunTool
 	runs.Debug = a.attachDebugForRun
 	runs.LaunchDebug = a.launchDebugForRun

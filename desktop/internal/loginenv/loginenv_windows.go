@@ -2,7 +2,12 @@
 
 package loginenv
 
-import "time"
+import (
+	"context"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+)
 
 // refreshTimeout is unused on Windows; it keeps the shared code platform-neutral.
 const refreshTimeout = time.Second
@@ -10,6 +15,12 @@ const refreshTimeout = time.Second
 // Activate does nothing on Windows: a GUI program inherits the user's whole environment from the
 // registry there.
 func Activate() func() error {
+	return ActivateWithLogger(nil)
+}
+
+// ActivateWithLogger does nothing on Windows: a GUI program inherits the user's whole
+// environment from the registry there.
+func ActivateWithLogger(core.LogEmitter) func() error {
 	mu.Lock()
 	activated = true
 	mu.Unlock()
@@ -18,4 +29,6 @@ func Activate() func() error {
 
 // captureLoginEnvironment reports no login shell on Windows: the process environment is the
 // user's own there, so there is nothing to read.
-func captureLoginEnvironment(time.Duration) map[string]string { return nil }
+func captureLoginEnvironment(context.Context, core.LogEmitter, string, time.Duration) map[string]string {
+	return nil
+}

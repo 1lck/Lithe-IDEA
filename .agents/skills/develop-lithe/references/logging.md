@@ -143,7 +143,7 @@ if errors.Is(err, app.ErrCanceled) {
 ## 六、一个操作、一条终态、一个错误处理边界
 
 - 一个操作只有一条终态。不要在开始时记一条、结束时再记一条；需要耗时时在目录里给终态声明 `duration` 字段，宿主传磁盘键 `<name>_ms`，用单调时钟（`time.Since`）计算，不用墙钟差值。
-- 目录里的 span 事件（`app.shell.environment`、`editor.sync.freeze`、`run.process.execution`）在 Go 里还没有 span 辅助，桌面端不得手工拼 begin/finish 两条记录来模拟 span；采用方式由单独的 Issue 决定。
+- 需要同时记录开始与结果并统计耗时的 span 事件，统一使用 `desktop/internal/core/log_span.go` 的 `core.StartLogSpan`（写入 `DEBUG` 级别的 `.started`，通过互斥与单次终态保护以单调时钟 `time.Now()`/`time.Since` 生成 `duration_ms` 并发出 `Finish` / `Fail`；写入器打开前使用 `core.BufferedLogEmitter` 缓冲并在 `Attach` 时按 FIFO 回放）；桌面端不得绕过 `StartLogSpan` 手工拼 begin/finish 两条记录。`TestEveryLoggedEventIsAcceptedByTheKernel`（`desktop/internal/core/log_sites_test.go`）会自动展开目录中的 span 事件，检查每个宿主 span 事件的 `.started`/`.finished`/`.failed` 调用点与错误/耗时字段。目前 `app.shell.environment` 与 `run.process.execution` 已在桌面端接入；`editor.sync.freeze` 目录条目在 Core 侧删除仍由 #1944 追踪。
 - 有实际操作上下文时用同一个 op，持久化层用 `op` 关联跨模块证据。不得把 op 重新声明为普通字段，不得用用户内容作为操作编号。
 - 错误只在处理它的边界记录一次。下层把错误和稳定分类返回；上层决定恢复、降级或告知用户时记录。不得“记录后再返回”。
 - 一次失败引发的后续收尾失败，属于第二节第 4 类，不再单独记录。

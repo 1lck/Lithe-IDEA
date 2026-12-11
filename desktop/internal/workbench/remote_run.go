@@ -63,9 +63,22 @@ func (a *App) launchRemoteProcessRun(p *project, op *buildOperation, id string) 
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
+		executable := ""
+		if len(start.open.Argv) > 0 {
+			executable = start.open.Argv[0]
+		}
+		span := startRunProcessSpan(ctx, host.logs, executable)
+		var started atomic.Bool
 		err = host.run(ctx, start, func(process *remoteProcess) {
+			started.Store(true)
 			a.post(func(a *App) { a.attachProcess(p, op, process) })
 		})
+		logErr := remoteSpanError(err)
+		if err != nil && !started.Load() {
+			span.finishStartError(ctx, op, err, logErr)
+		} else {
+			span.finishExit(ctx, op, err, logErr)
+		}
 		return func(a *App) { a.finishBuildRun(p, op, err) }
 	})
 }
@@ -97,6 +110,7 @@ func (a *App) remoteRunHostOf(p *project, op *buildOperation) remoteRunHost {
 		lost:    a.remoteSessionLost(p),
 		rejoin:  a.remoteRunRejoin(p),
 		abandon: a.remoteRunAbandon(p),
+		logs:    a.logSink,
 	}
 }
 
@@ -105,13 +119,18 @@ func (a *App) remoteRunHostOf(p *project, op *buildOperation) remoteRunHost {
 // prepare bounds the step like a local one: once it ends, through a stop or the preparation
 // time, the step's processes are asked to end and killed after the stop time, as a local step's
 // process tree is. The step's temporary folder is removed after ctx ended too.
-func (h remoteRunHost) runStep(ctx, prepare context.Context, step core.RunBeforeLaunchItem) error {
+func (h remoteRunHost) runStep(ctx, prepare context.Context, op *buildOperation, step core.RunBeforeLaunchItem) error {
 	h.label = core.NewRemoteResourceLabel("run", step.Name)
 	start, err := h.prepare(prepare, step.ConfigurationID)
 	defer h.cleanup(ctx, start)
 	if err != nil {
 		return err
 	}
+	executable := ""
+	if len(start.open.Argv) > 0 {
+		executable = start.open.Argv[0]
+	}
+	span := startRunProcessSpan(prepare, h.logs, executable)
 	request, cancel := context.WithCancel(context.WithoutCancel(prepare))
 	defer cancel()
 	var attached atomic.Pointer[remoteProcess]
@@ -122,11 +141,19 @@ func (h remoteRunHost) runStep(ctx, prepare context.Context, step core.RunBefore
 		}
 		cancel()
 	})()
-	if err := h.run(request, start, func(process *remoteProcess) { attached.Store(process) }); err != nil {
+	err = h.run(request, start, func(process *remoteProcess) { attached.Store(process) })
+	if err != nil && attached.Load() == nil {
+		span.finishStartError(prepare, op, err, remoteSpanError(err))
+		return err
+	}
+	if err != nil {
+		span.finishExit(prepare, op, err, remoteSpanError(err))
 		return err
 	}
 	// A step that exited cleanly once asked to end was still stopped or ran out of time.
-	return prepare.Err()
+	endErr := prepare.Err()
+	span.finishExit(prepare, op, endErr, remoteSpanError(endErr))
+	return endErr
 }
 
 // remoteRunHost is what one run of a remote workspace takes from the window thread.
@@ -151,6 +178,7 @@ type remoteRunHost struct {
 	abandon func(key string, id uint64)
 	// failed logs a failure of the run's housekeeping, such as removing its temporary folder.
 	failed func(operation string, err error)
+	logs   core.LogEmitter
 }
 
 // remoteRunStart is a planned run: the session it runs over and the host session that is
