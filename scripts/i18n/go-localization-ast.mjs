@@ -1070,36 +1070,90 @@ function isCatalogSharedCallExpr(expr, imports, treatCatalogSharedClean) {
   return false;
 }
 
-function evalCollectionTaints(expr, scopes, imports, exemptions, opts) {
-  expr = stripParens(expr);
-  if (expr.length === 0) return [];
+function parseConstIndexOrKey(idxTokens) {
+  const trimmed = stripParens(idxTokens);
+  if (trimmed.length !== 1) return null;
+  const tok = trimmed[0];
+  if (tok.type === "num" && /^\d+$/.test(tok.val)) {
+    const idx = Number.parseInt(tok.val, 10);
+    if (Number.isSafeInteger(idx)) return { kind: "index", key: idx };
+  }
+  if (isStringToken(tok)) {
+    return { kind: "mapKey", key: tok.val };
+  }
+  return null;
+}
+
+function isCompositeLiteralExpr(expr) {
+  return (expr[0]?.val === "map" && isPunct(expr[1], "[")) || isPunct(expr[0], "[");
+}
+
+function lookupBinding(scopes, name) {
+  for (let s = scopes.length - 1; s >= 0; s--) {
+    if (scopes[s].has(name)) return scopes[s].get(name) ?? null;
+  }
+  return null;
+}
+
+function candidatesToHits(candidates, { stripPrintf, ident, line }) {
+  if (!candidates || candidates.length === 0) return [];
   const hits = [];
+  for (const binding of candidates) {
+    if (stripPrintf && binding.val !== undefined && !hasVisibleLetters(stripPrintfVerbs(binding.val))) {
+      continue;
+    }
+    hits.push({
+      kind: ident ? "indirect" : "literal",
+      ...(ident ? { ident } : {}),
+      raw: binding.raw,
+      val: binding.val,
+      ...(ident ? { defLine: binding.line } : {}),
+      line: line ?? binding.line,
+    });
+  }
+  return hits;
+}
+
+function evalCollectionBinding(expr, scopes, imports, exemptions, opts) {
+  expr = stripParens(expr);
+  if (expr.length === 0) return null;
 
   // Map literal: map[K]V{ k: v, ... } -> only check value side (never map keys).
   if (expr[0]?.val === "map" && isPunct(expr[1], "[")) {
     const keyClose = matchBalanced(expr, 1);
-    if (keyClose === -1) return hits;
+    if (keyClose === -1) return null;
     const braceIdx = findCompositeBodyBrace(expr, keyClose + 1);
     if (braceIdx !== -1 && matchBalanced(expr, braceIdx) === expr.length - 1) {
       const entries = splitTopLevel(expr, braceIdx + 1, expr.length - 1, ",");
+      const elements = new Map();
+      const allHits = [];
+      let exact = true;
       for (const entry of entries) {
         const colon = findTopLevel(entry, 0, entry.length, (tok) => isPunct(tok, ":"));
         if (colon === -1) continue;
-        hits.push(
-          ...evalTextTaints(entry.slice(colon + 1), scopes, imports, exemptions, {
-            ...opts,
-            allowCollection: true,
-          }),
-        );
+        const keyToks = stripParens(trimSemis(entry.slice(0, colon)));
+        const elemTaints = evalTextTaints(entry.slice(colon + 1), scopes, imports, exemptions, {
+          ...opts,
+          allowCollection: true,
+        });
+        allHits.push(...elemTaints);
+        if (keyToks.length === 1 && isStringToken(keyToks[0])) {
+          elements.set(keyToks[0].val, toCandidateList(elemTaints));
+        } else {
+          exact = false;
+        }
       }
+      const candidates = toCandidateList(allHits);
+      if (!candidates) return null;
+      return { candidates, elements: exact ? elements : null };
     }
-    return hits;
+    return null;
   }
 
   // Slice / array literal: []string{...}, [...]string{...}, [N]string{...}
   if (isPunct(expr[0], "[")) {
     const bracketClose = matchBalanced(expr, 0);
-    if (bracketClose === -1) return hits;
+    if (bracketClose === -1) return null;
     const braceIdx = findCompositeBodyBrace(expr, bracketClose + 1);
     if (
       braceIdx !== -1 &&
@@ -1108,21 +1162,45 @@ function evalCollectionTaints(expr, scopes, imports, exemptions, opts) {
       expr[braceIdx - 1]?.val === "string"
     ) {
       const entries = splitTopLevel(expr, braceIdx + 1, expr.length - 1, ",");
+      const elements = new Map();
+      const allHits = [];
+      let exact = true;
+      let nextIdx = 0;
       for (const entry of entries) {
         const colon = findTopLevel(entry, 0, entry.length, (tok) => isPunct(tok, ":"));
-        const elemExpr = colon !== -1 ? entry.slice(colon + 1) : entry;
-        hits.push(
-          ...evalTextTaints(elemExpr, scopes, imports, exemptions, {
-            ...opts,
-            allowCollection: true,
-          }),
-        );
+        let elemExpr = entry;
+        if (colon !== -1) {
+          const keyToks = stripParens(trimSemis(entry.slice(0, colon)));
+          if (keyToks.length === 1 && keyToks[0].type === "num" && /^\d+$/.test(keyToks[0].val)) {
+            nextIdx = Number.parseInt(keyToks[0].val, 10);
+          } else {
+            exact = false;
+          }
+          elemExpr = entry.slice(colon + 1);
+        }
+        const elemTaints = evalTextTaints(elemExpr, scopes, imports, exemptions, {
+          ...opts,
+          allowCollection: true,
+        });
+        allHits.push(...elemTaints);
+        if (exact) {
+          elements.set(nextIdx, toCandidateList(elemTaints));
+          nextIdx++;
+        }
       }
+      const candidates = toCandidateList(allHits);
+      if (!candidates) return null;
+      return { candidates, elements: exact ? elements : null };
     }
-    return hits;
+    return null;
   }
 
-  return hits;
+  return null;
+}
+
+function evalCollectionTaints(expr, scopes, imports, exemptions, opts) {
+  const col = evalCollectionBinding(expr, scopes, imports, exemptions, opts);
+  return col ? candidatesToHits(col.candidates, { stripPrintf: false }) : [];
 }
 
 function evalTextTaints(expr, scopes, imports, exemptions, opts = {}) {
@@ -1142,7 +1220,29 @@ function evalTextTaints(expr, scopes, imports, exemptions, opts = {}) {
   if (isPunct(expr[expr.length - 1], "]")) {
     const openIdx = findMatchingOpenBackward(expr, expr.length - 1);
     if (openIdx > 0) {
-      const target = expr.slice(0, openIdx);
+      const target = stripParens(expr.slice(0, openIdx));
+      const constSel = parseConstIndexOrKey(expr.slice(openIdx + 1, expr.length - 1));
+      if (constSel !== null) {
+        let targetBinding = null;
+        if (target.length === 1 && target[0].type === "ident") {
+          targetBinding = lookupBinding(scopes, target[0].val);
+        } else if (isCompositeLiteralExpr(target)) {
+          targetBinding = evalCollectionBinding(target, scopes, imports, exemptions, {
+            stripPrintf: false,
+            treatCatalogSharedClean,
+            allowCollection: true,
+          });
+        }
+        if (targetBinding?.elements) {
+          const elemCandidates = targetBinding.elements.get(constSel.key) ?? null;
+          const identName = target.length === 1 && target[0].type === "ident" ? target[0].val : null;
+          return candidatesToHits(elemCandidates, {
+            stripPrintf,
+            ident: identName,
+            line: expr[0].line,
+          });
+        }
+      }
       const hits = evalTextTaints(target, scopes, imports, exemptions, {
         stripPrintf,
         treatCatalogSharedClean,
@@ -1178,28 +1278,13 @@ function evalTextTaints(expr, scopes, imports, exemptions, opts = {}) {
 
   if (expr.length === 1 && expr[0].type === "ident") {
     const name = expr[0].val;
-    for (let s = scopes.length - 1; s >= 0; s--) {
-      if (scopes[s].has(name)) {
-        const candidates = scopes[s].get(name);
-        if (!candidates || candidates.length === 0) return [];
-        const hits = [];
-        for (const binding of candidates) {
-          if (stripPrintf && binding.val !== undefined && !hasVisibleLetters(stripPrintfVerbs(binding.val))) {
-            continue;
-          }
-          hits.push({
-            kind: "indirect",
-            ident: name,
-            raw: binding.raw,
-            val: binding.val,
-            defLine: binding.line,
-            line: expr[0].line,
-          });
-        }
-        return hits;
-      }
-    }
-    return [];
+    const binding = lookupBinding(scopes, name);
+    if (!binding) return [];
+    return candidatesToHits(binding.candidates, {
+      stripPrintf,
+      ident: name,
+      line: expr[0].line,
+    });
   }
 
   if (allowCollection) {
@@ -1305,12 +1390,37 @@ function mergeCandidateLists(lists) {
   return merged.length > 0 ? merged : null;
 }
 
+function toCandidateList(taints) {
+  if (!taints || taints.length === 0) return null;
+  return mergeCandidateLists([
+    taints.map((taint) => ({
+      raw: taint.raw,
+      val: taint.val,
+      line: taint.defLine ?? taint.line,
+    })),
+  ]);
+}
+
+function mergeBindings(bindings) {
+  const candidates = mergeCandidateLists(bindings.map((b) => b?.candidates));
+  if (!candidates) return null;
+  const nonNull = bindings.filter(Boolean);
+  let sharedElements = null;
+  if (nonNull.length > 0 && nonNull[0].elements) {
+    const firstElements = nonNull[0].elements;
+    if (nonNull.every((b) => b.elements === firstElements)) {
+      sharedElements = firstElements;
+    }
+  }
+  return { candidates, elements: sharedElements };
+}
+
 function mergeScopes(scopes, snapshots) {
   for (let s = 0; s < scopes.length; s++) {
     for (const key of scopes[s].keys()) {
       scopes[s].set(
         key,
-        mergeCandidateLists(snapshots.map((snap) => snap[s]?.get(key))),
+        mergeBindings(snapshots.map((snap) => snap[s]?.get(key) ?? null)),
       );
     }
   }
@@ -1457,14 +1567,46 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
   } = handlers;
 
   function toBinding(taints) {
-    if (!taints || taints.length === 0) return null;
-    return mergeCandidateLists([
-      taints.map((taint) => ({
-        raw: taint.raw,
-        val: taint.val,
-        line: taint.defLine ?? taint.line,
-      })),
-    ]);
+    const candidates = toCandidateList(taints);
+    return candidates ? { candidates, elements: null } : null;
+  }
+
+  function evalExprBinding(expr, scopes) {
+    const trimmed = stripParens(expr);
+    if (trimmed.length === 0) return null;
+    if (trimmed.length === 1 && trimmed[0].type === "ident") {
+      return lookupBinding(scopes, trimmed[0].val);
+    }
+    if (isCompositeLiteralExpr(trimmed)) {
+      return evalCollectionBinding(trimmed, scopes, imports, exemptions, {
+        treatCatalogSharedClean,
+        allowCollection: true,
+      });
+    }
+    const taints = evalTextTaints(trimmed, scopes, imports, exemptions, {
+      treatCatalogSharedClean,
+      allowCollection: true,
+    });
+    return toBinding(taints);
+  }
+
+  function parseIndexedLhs(lhs, scopes) {
+    if (!lhs || lhs.length < 4 || !isPunct(lhs[lhs.length - 1], "]")) return null;
+    const openIdx = findMatchingOpenBackward(lhs, lhs.length - 1);
+    if (openIdx !== 1 || lhs[0].type !== "ident") return null;
+    const name = lhs[0].val;
+    if (name === "_" || !lookupBindingExists(scopes, name)) return null;
+    return {
+      name,
+      constSel: parseConstIndexOrKey(lhs.slice(openIdx + 1, lhs.length - 1)),
+    };
+  }
+
+  function lookupBindingExists(scopes, name) {
+    for (let s = scopes.length - 1; s >= 0; s--) {
+      if (scopes[s].has(name)) return true;
+    }
+    return false;
   }
 
   function isTrackedLhs(lhs, scopes, isDeclOrShort, isExplicitDecl) {
@@ -1473,10 +1615,7 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     const name = lhs[0].val;
     if (name === "_") return false;
     if (isDeclOrShort) return true;
-    for (let s = scopes.length - 1; s >= 0; s--) {
-      if (scopes[s].has(name)) return true;
-    }
-    return false;
+    return lookupBindingExists(scopes, name);
   }
 
   function evalRangeValueBinding(colExpr, scopes) {
@@ -1534,14 +1673,8 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
           allowCollection: false,
         });
         if (taints.length > 0) {
-          const existing = [];
-          for (let i = scopes.length - 1; i >= 0; i--) {
-            if (scopes[i].has(lhs[0].val)) {
-              if (scopes[i].get(lhs[0].val)) existing.push(scopes[i].get(lhs[0].val));
-              break;
-            }
-          }
-          bindVar(scopes, lhs[0].val, mergeCandidateLists([...existing, toBinding(taints)]), false);
+          const existing = lookupBinding(scopes, lhs[0].val);
+          bindVar(scopes, lhs[0].val, mergeBindings([existing, toBinding(taints)]), false);
         }
       }
       return true;
@@ -1559,19 +1692,45 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       return true;
     }
 
-    const trackedLhs = lhsParts.map((lhs) => isTrackedLhs(lhs, scopes, isDecl || isShort, isDecl));
-    const rhsBindings = rhsParts.map((rhs, idx) => {
-      if (!trackedLhs[idx]) return null;
-      const taints = evalTextTaints(rhs, scopes, imports, exemptions, {
-        treatCatalogSharedClean,
-        allowCollection: true,
-      });
-      return toBinding(taints);
+    const lhsTargets = lhsParts.map((lhs) => {
+      if (isTrackedLhs(lhs, scopes, isDecl || isShort, isDecl)) {
+        return { kind: "var", name: lhs[0].val };
+      }
+      if (!isDecl && !isShort) {
+        const indexed = parseIndexedLhs(lhs, scopes);
+        if (indexed) return { kind: "index", ...indexed };
+      }
+      return null;
     });
+    const rhsBindings = rhsParts.map((rhs, idx) =>
+      lhsTargets[idx] ? evalExprBinding(rhs, scopes) : null,
+    );
     for (let idx = 0; idx < lhsParts.length; idx++) {
-      if (!trackedLhs[idx]) continue;
-      const binding = idx < rhsBindings.length ? rhsBindings[idx] : null;
-      bindVar(scopes, lhsParts[idx][0].val, binding, isDecl || isShort);
+      const target = lhsTargets[idx];
+      if (!target) continue;
+      const rhsBinding = idx < rhsBindings.length ? rhsBindings[idx] : null;
+      if (target.kind === "var") {
+        bindVar(scopes, target.name, rhsBinding, isDecl || isShort);
+      } else {
+        const existing = lookupBinding(scopes, target.name);
+        if (target.constSel !== null && existing?.elements) {
+          const nextElements = new Map(existing.elements);
+          nextElements.set(target.constSel.key, rhsBinding?.candidates ?? null);
+          const allCandidates = mergeCandidateLists([...nextElements.values()]);
+          bindVar(
+            scopes,
+            target.name,
+            allCandidates ? { candidates: allCandidates, elements: nextElements } : null,
+            false,
+          );
+        } else {
+          const merged = mergeBindings([
+            existing ? { candidates: existing.candidates, elements: null } : null,
+            rhsBinding ? { candidates: rhsBinding.candidates, elements: null } : null,
+          ]);
+          bindVar(scopes, target.name, merged, false);
+        }
+      }
     }
     return true;
   }
@@ -1942,14 +2101,7 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     }
 
     if (first.val === "func") {
-      const fnInfo = findFuncBodyBrace(tokens, start, end, true);
-      if (fnInfo) {
-        const close = matchBalancedOrEnd(tokens, fnInfo.braceIdx);
-        const fnScope = new Map();
-        extractFuncParams(tokens, start + 1, fnInfo.braceIdx, fnScope);
-        const fnScopes = [...scopes.map((scope) => new Map(scope)), fnScope];
-        scanBlock(fnInfo.braceIdx + 1, close, fnScopes);
-      }
+      scanTopLevelFunc(start, end, scopes, false);
       return;
     }
 
@@ -2053,9 +2205,30 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     }
   }
 
-  // Pre-pass: collect package-level const/var string bindings without re-running scanExpr.
+  function isInitFuncStmt(start) {
+    return (
+      tokens[start]?.val === "func" &&
+      tokens[start + 1]?.type === "ident" &&
+      tokens[start + 1]?.val === "init"
+    );
+  }
+
+  function scanTopLevelFunc(start, end, scopes, mutateOuter) {
+    const fnInfo = findFuncBodyBrace(tokens, start, end, true);
+    if (!fnInfo) return;
+    const close = matchBalancedOrEnd(tokens, fnInfo.braceIdx);
+    const fnScope = new Map();
+    extractFuncParams(tokens, start + 1, fnInfo.braceIdx, fnScope);
+    const fnScopes = mutateOuter
+      ? [...scopes, fnScope]
+      : [...scopes.map((scope) => new Map(scope)), fnScope];
+    scanBlock(fnInfo.braceIdx + 1, close, fnScopes);
+  }
+
+  // Phase 1a: collect package-level const/var bindings without re-running scanExpr.
   const pkgScope = new Map();
-  for (const [s, e] of splitStatements(tokens, 0, tokens.length)) {
+  const topLevelStmts = splitStatements(tokens, 0, tokens.length);
+  for (const [s, e] of topLevelStmts) {
     const first = tokens[s];
     if ((first?.val === "const" || first?.val === "var") && isPunct(tokens[s + 1], "(")) {
       const close = matchBalancedOrEnd(tokens, s + 1);
@@ -2067,7 +2240,26 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     }
   }
 
-  scanBlock(0, tokens.length, [pkgScope]);
+  // Phase 1b: scan non-func top-level statements (const/var initializers) before init().
+  for (const [s, e] of topLevelStmts) {
+    if (tokens[s]?.val !== "func") {
+      processStatement(s, e, [pkgScope]);
+    }
+  }
+
+  // Phase 2: execute top-level func init() bodies against pkgScope before ordinary functions.
+  for (const [s, e] of topLevelStmts) {
+    if (isInitFuncStmt(s)) {
+      scanTopLevelFunc(s, e, [pkgScope], true);
+    }
+  }
+
+  // Phase 3: scan all other top-level functions from fresh snapshots of pkgScope.
+  for (const [s, e] of topLevelStmts) {
+    if (tokens[s]?.val === "func" && !isInitFuncStmt(s)) {
+      scanTopLevelFunc(s, e, [pkgScope], false);
+    }
+  }
 }
 
 function collectCatalogHandwrittenErrors(tokens, imports) {

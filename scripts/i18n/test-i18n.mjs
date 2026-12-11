@@ -1338,6 +1338,168 @@ func draw(c ui.C) {
   }
 });
 
+test("desktop localization verifier models func init() baseline and constant collection indexing", { timeout: 15000 }, () => {
+  // 1. Package-level func init() updates baseline for functions declared before and after init().
+  for (const [label, src, expectedCallLines] of [
+    [
+      "draw declared after init() sees init translation",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = "Settings"
+func init() {
+	title = i18n.Shared(English, "menu.settings")
+}
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      [],
+    ],
+    [
+      "draw declared before init() sees init translation",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = "Settings"
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+func init() {
+	title = i18n.Shared(English, "menu.settings")
+}
+`,
+      [],
+    ],
+    [
+      "init() taint affects draw declared both before and after init()",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = i18n.Shared(English, "menu.settings")
+func drawBefore(c ui.C) {
+	ui.Text(c, title)
+}
+func init() {
+	title = "Hardcoded in init"
+}
+func drawAfter(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      [5, 11],
+    ],
+    [
+      "ordinary sibling function remains isolated even when init() is present",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+var title = "Settings"
+func init() {
+	title = i18n.Shared(English, "menu.settings")
+}
+func refresh() {
+	title = "Stale"
+}
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      [],
+    ],
+    [
+      "method named init() does not mutate package-level baseline",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+type model struct{}
+var title = "Settings"
+func (m *model) init() {
+	title = i18n.Shared(English, "menu.settings")
+}
+func draw(c ui.C) {
+	ui.Text(c, title)
+}
+`,
+      [9],
+    ],
+    [
+      "UI violation inside init() is reported exactly once",
+      `package workbench
+import "github.com/vivaui/viva/ui"
+func init() {
+	ui.Text(nil, "Hardcoded in init")
+}
+`,
+      [4],
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.deepEqual(
+      res.uiViolations.map((v) => v.callLine),
+      expectedCallLines,
+      label,
+    );
+  }
+
+  // 2. Fixed index / constant key lookup on collection literals, plus dynamic fallback.
+  for (const [label, src, expectViolation] of [
+    [
+      "slice constant index 0 (%s) is clean under Textf",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(c, formats[0], name)\n}\n',
+      false,
+    ],
+    [
+      "slice constant index 1 (Name: %s) is caught under Textf",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(c, formats[1], name)\n}\n',
+      true,
+    ],
+    [
+      "slice dynamic index falls back to union under Textf",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, i int, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(c, formats[i], name)\n}\n',
+      true,
+    ],
+    [
+      "map constant key clean (%s) vs tainted (Name: %s) vs dynamic key",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(c, m["fmt"], name)\n}\n',
+      false,
+    ],
+    [
+      "map constant key tainted (Name: %s)",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(c, m["msg"], name)\n}\n',
+      true,
+    ],
+    [
+      "map dynamic key falls back to union",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, k string, name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(c, m[k], name)\n}\n',
+      true,
+    ],
+    [
+      "inline slice literal constant index 0 (%s) is clean under Textf",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Textf(c, []string{"%s", "Name: %s"}[0], name)\n}\n',
+      false,
+    ],
+    [
+      "inline slice literal constant index 1 (Name: %s) is caught under Textf",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Textf(c, []string{"%s", "Name: %s"}[1], name)\n}\n',
+      true,
+    ],
+    [
+      "branch merge of collections falls back to union for constant index",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tif ok {\n\t\tformats = []string{"%d", "%v"}\n\t}\n\tui.Textf(c, formats[0], name)\n}\n',
+      true,
+    ],
+    [
+      "dynamic index mutation invalidates exact elements and falls back to union",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, i int, name string) {\n\tformats := []string{"%s", "%d"}\n\tformats[i] = "Name: %s"\n\tui.Textf(c, formats[0], name)\n}\n',
+      true,
+    ],
+    [
+      "constant index mutation updates exact element cleanly",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tformats[1] = "%d"\n\tui.Textf(c, formats[1], name)\n}\n',
+      false,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+});
+
 test("repository localization check scans full desktop tree with zero violations", { timeout: 15000 }, async () => {
   const { filesScanned, violations } = await verifyLocalization(ROOT);
   assert.ok(filesScanned > 1000, `expected > 1000 scanned Go files, got ${filesScanned}`);
