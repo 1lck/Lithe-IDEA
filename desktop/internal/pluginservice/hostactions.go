@@ -123,13 +123,13 @@ func (s *Service) handleRegisterEditorActions(ctx context.Context, params json.R
 	if refusal != nil {
 		return nil, refusal
 	}
-	if request.ID == "" || len(request.ID) > 128 || !validFunctionID(request.Function) {
-		return nil, failure(codeInvalidParams, "The registration needs an ID and a function ID.")
-	}
 	session := s.Host.Running(caller.PluginID)
 	if session == nil || session.Session.ID != caller.SessionID {
 		return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")
 	}
+	// Core owns the registration ID, function ID, and selector rules. It decides before
+	// checking session.hasFunction, so a malformed ID is invalid params rather than an
+	// unregistered function.
 	decoder, ok := s.kernel.(editorActionDecoder)
 	if !ok {
 		return nil, failure(pluginhost.CodeHostFailure, "Editor actions need the Core that validates their registrations.")
