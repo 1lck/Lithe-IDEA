@@ -12,6 +12,7 @@ import {
   planGeneration,
   resolveMessage,
 } from "./generate-i18n.mjs";
+import { verifyLocalization } from "./verify-app-language-localization.mjs";
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "lithe-i18n-"));
@@ -20,7 +21,7 @@ async function fixture(t) {
   await cp(path.join(ROOT, "shared/i18n"), path.join(root, "shared/i18n"), { recursive: true });
   await mkdir(path.join(root, "desktop/internal/i18n"), { recursive: true });
   await mkdir(path.join(root, "scripts/i18n"), { recursive: true });
-  for (const name of ["generate-i18n.mjs", "verify-app-language-localization.mjs"])
+  for (const name of ["generate-i18n.mjs", "go-localization-ast.mjs", "verify-app-language-localization.mjs"])
     await cp(path.join(ROOT, "scripts/i18n", name), path.join(root, "scripts/i18n", name));
   await generate(root);
   return root;
@@ -171,7 +172,7 @@ test("desktop lookups use feature declarations with unchanged parameter checks",
   const root = await featureFixture(t);
   await writeFeature(root, "feature", featureCatalog());
   await mkdir(path.join(root, "scripts/i18n"), { recursive: true });
-  for (const name of ["generate-i18n.mjs", "verify-app-language-localization.mjs"])
+  for (const name of ["generate-i18n.mjs", "go-localization-ast.mjs", "verify-app-language-localization.mjs"])
     await cp(path.join(ROOT, "scripts/i18n", name), path.join(root, "scripts/i18n", name));
   const sample = path.join(root, "desktop/internal/i18n/sample.go");
   const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
@@ -582,4 +583,207 @@ test("desktop localization verifier resolves filesystem roots with spaces and Un
   const result = spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /desktop key missing from shared\/i18n/);
+});
+
+test("desktop localization verifier rejects modern Viva UI calls and uncovered UI packages", { timeout: 15000 }, async (t) => {
+  const root = await fixture(t);
+  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+
+  for (const [pkg, importUI, stmt] of [
+    ["workbench", true, 'ui.Text(c, "Settings")'],
+    ["workbench", true, 'ui.Wrap(c, "Warning details")'],
+    ["workbench", true, 'ui.Paragraph(c, "Description", 3)'],
+    ["workbench", true, 'ui.Button(c, "Open")'],
+    ["workbench", true, 'ui.ButtonBase(c, "Submit")'],
+    ["workbench", true, 'ui.Checkbox(c, &on, "Enable feature")'],
+    ["workbench", true, 'ui.Switch(c, &on, "Auto update")'],
+    ["workbench", true, 'ui.Radio(c, &mode, modeA, "Option A")'],
+    ["workbench", true, 'ui.TextField(c, &val, "Filter", "")'],
+    ["workbench", true, 'ui.TextField(c, &val, i18n.Shared(lang, "menu.settings"), "Enter filter")'],
+    ["workbench", true, 'ui.TextArea(c, &val, "Notes", "")'],
+    ["workbench", true, 'ui.Modal(c, &open, "Confirm Action", spec, nil, nil)'],
+    ["workbench", true, 'ui.Drawer(c, &open, "Details", spec, nil, nil)'],
+    ["workbench", true, 'ui.Combobox(c, &val, opts, nameOf, "Choose")'],
+    ["workbench", true, 'ui.Badge(c, "Beta")'],
+    ["workbench", true, 'menu.Item("Copy Path")'],
+    ["workbench", true, 'menu.Sub("More Actions", nil)'],
+    ["workbench", true, 'menu.Label("Recent")'],
+    ["workbench", true, 'box.Tooltip("Save changes")'],
+    ["workbench", true, 'box.Action(icons.X, "Clear text")'],
+    ["workbench", true, 'box.Caption("Summary")'],
+    ["workbench", true, 'box.Empty("No items")'],
+    ["workbench", true, 'box.SwitchText("Active", "Inactive")'],
+    ["workbench", true, 'win.SetTitle("Preferences")'],
+    ["workbench", true, 'a.notifyError("Save failed")'],
+    ["aiwindow", true, 'ui.Text(c, "AI Providers")'],
+    ["pluginview", true, 'ui.Wrap(c, "Plugin view error")'],
+    ["custompanel", true, 'ui.Text(c, "Custom Viva panel")'],
+  ]) {
+    const dir = path.join(root, "desktop/internal", pkg);
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, "sample.go");
+    const uiImport = importUI ? 'import "github.com/vivaui/viva/ui"\n' : "";
+    await writeFile(file, `package ${pkg}\n${uiImport}func draw(c ui.C) {\n\t${stmt}\n}\n`);
+    const res = verify();
+    assert.notEqual(res.status, 0, stmt);
+    assert.match(res.stderr, /desktop interface text must use shared\/i18n/, stmt);
+    await rm(file);
+  }
+});
+
+test("desktop localization verifier tracks indirect variables, concat, and fmt.Sprintf without false positives", { timeout: 15000 }, async (t) => {
+  const root = await fixture(t);
+  const dir = path.join(root, "desktop/internal/workbench");
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, "indirect.go");
+  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+
+  for (const [name, src] of [
+    ["package const", 'package workbench\nimport "github.com/vivaui/viva/ui"\nconst hardTitle = "Hardcoded Title"\nfunc draw(c ui.C) {\n\tui.Text(c, hardTitle)\n}\n'],
+    ["package var", 'package workbench\nimport "github.com/vivaui/viva/ui"\nvar hardLabel = "Hardcoded Label"\nfunc draw(c ui.C) {\n\tui.Button(c, hardLabel)\n}\n'],
+    ["local short decl", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\ttitle := "Local Title"\n\tui.Text(c, title)\n}\n'],
+    ["conditional branch", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tlabel := i18n.Shared(lang, "menu.settings")\n\tif !ok {\n\t\tlabel = "Fallback"\n\t}\n\tui.Text(c, label)\n}\n'],
+    ["string concatenation", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Text(c, "Open " + name)\n}\n'],
+    ["fmt.Sprintf text", 'package workbench\nimport (\n\t"fmt"\n\t"github.com/vivaui/viva/ui"\n)\nfunc draw(c ui.C, reason string) {\n\tui.Wrap(c, fmt.Sprintf("Failed: %s", reason))\n}\n'],
+  ]) {
+    await writeFile(file, src);
+    const res = verify();
+    assert.notEqual(res.status, 0, name);
+    assert.match(res.stderr, /desktop interface text must use shared\/i18n/, name);
+  }
+
+  // Positive cases: clean reassignment, param shadowing, format-only Sprintf, punctuation concat.
+  await writeFile(file, `package workbench
+import (
+	"fmt"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/ui"
+)
+var title = "Should be shadowed"
+func draw(c ui.C, lang i18n.Language, title string, index int, name string, value string) {
+	label := "Old"
+	label = i18n.Shared(lang, "menu.settings")
+	ui.Text(c, title)
+	ui.Text(c, label)
+	ui.Text(c, fmt.Sprintf("%d. %s", index+1, name))
+	ui.Text(c, ":" + value)
+}
+`);
+  const clean = verify();
+  assert.equal(clean.status, 0, `${clean.stdout}\n${clean.stderr}`);
+});
+
+test("desktop localization verifier parses shared lookup edge cases and rejects smuggling", { timeout: 15000 }, async (t) => {
+  const root = await fixture(t);
+  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+
+  const sampleDir = path.join(root, "desktop/internal/sample");
+  await mkdir(sampleDir, { recursive: true });
+  const sample = path.join(sampleDir, "edge.go");
+
+  // 1. Aliased import with bad key must still be caught.
+  await writeFile(sample, 'package sample\nimport tr "github.com/1lck/Lithe-IDEA/desktop/internal/i18n"\nvar s = tr.Shared(lang, "editor.notRegistered")\n');
+  assert.match(verify().stderr, /desktop key missing from shared\/i18n/);
+
+  // 2. Dot import with bad key.
+  await writeFile(sample, 'package sample\nimport . "github.com/1lck/Lithe-IDEA/desktop/internal/i18n"\nvar s = Shared(lang, "editor.notRegistered")\n');
+  assert.match(verify().stderr, /desktop key missing from shared\/i18n/);
+
+  // 3. Passing i18n.Shared as a bare function value.
+  await writeFile(sample, 'package sample\nimport "github.com/1lck/Lithe-IDEA/desktop/internal/i18n"\nvar fn = i18n.Shared\n');
+  assert.match(verify().stderr, /desktop shared lookup cannot be aliased or passed as a function value/);
+
+  // 4. SharedFormat on parameterless key.
+  await writeFile(sample, 'package sample\nvar s = i18n.SharedFormat(lang, "menu.settings", map[string]string{"x": y})\n');
+  assert.match(verify().stderr, /desktop key has no parameters/);
+
+  // 5. Dynamic map key in SharedFormat.
+  await writeFile(sample, 'package sample\nvar s = i18n.SharedFormat(lang, "desktop.settings.followSystemEffective", map[string]string{k: value})\n');
+  assert.match(verify().stderr, /desktop SharedFormat requires literal parameter names/);
+
+  // 6. Nested braces inside SharedFormat map value + complex 1st-arg expression + raw string key must pass!
+  await writeFile(sample, 'package sample\nvar s = i18n.SharedFormat(i18n.Detect([]string{lang, "en"}), `desktop.settings.followSystemEffective`, map[string]string{"effective": func() string { return "x" }(),})\n');
+  assert.equal(verify().status, 0);
+
+  // 7. Comments containing Shared(lang, key) must be ignored.
+  await writeFile(sample, 'package sample\n// i18n.Shared(lang, dynamicKey)\n/* i18n.Shared(lang, "missing.key") */\nvar x = 1\n');
+  assert.equal(verify().status, 0);
+  await rm(sample);
+
+  // 8. desktop/cmd/ must also be verified.
+  const cmdDir = path.join(root, "desktop/cmd/samplecmd");
+  await mkdir(cmdDir, { recursive: true });
+  const cmdFile = path.join(cmdDir, "main.go");
+  await writeFile(cmdFile, 'package main\nvar s = i18n.Shared(lang, "editor.notRegistered")\n');
+  assert.match(verify().stderr, /desktop key missing from shared\/i18n/);
+  await rm(cmdFile);
+
+  // 9. Dynamic marketText(key) in settingswindow must be rejected.
+  const settingsDir = path.join(root, "desktop/internal/settingswindow");
+  await mkdir(settingsDir, { recursive: true });
+  const swFile = path.join(settingsDir, "dyn.go");
+  await writeFile(swFile, 'package settingswindow\nvar s = w.marketText(key)\n');
+  assert.match(verify().stderr, /desktop marketText lookup requires a literal key/);
+  await rm(swFile);
+});
+
+test("desktop localization verifier checks all catalog files in desktop/internal/i18n", { timeout: 15000 }, async (t) => {
+  const root = await fixture(t);
+  const msgFile = path.join(root, "desktop/internal/i18n/ai_messages.go");
+  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+
+  await writeFile(msgFile, 'package i18n\nvar bad = AIMessages{Title: "Hardcoded AI"}\n');
+  assert.match(verify().stderr, /desktop catalog contains handwritten interface text/);
+
+  await writeFile(msgFile, 'package i18n\nfunc msg() string { return "Hardcoded return" }\n');
+  assert.match(verify().stderr, /desktop catalog contains handwritten interface text/);
+
+  await writeFile(msgFile, 'package i18n\nimport "fmt"\nfunc msg(n int) string { return fmt.Sprintf("%d items", n) }\n');
+  assert.match(verify().stderr, /desktop catalog contains handwritten interface text/);
+});
+
+test("desktop localization verifier enforces strict closed i18n-exempt policy", { timeout: 15000 }, async (t) => {
+  const root = await fixture(t);
+  const dir = path.join(root, "desktop/internal/workbench");
+  await mkdir(dir, { recursive: true });
+  const ui = path.join(dir, "exempt.go");
+  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+
+  // Valid exemptions (same line, immediately preceding line, const declaration).
+  await writeFile(ui, `package workbench
+import "github.com/vivaui/viva/ui"
+// i18n-exempt: format: timestamp mask
+const hint = "YYYY-MM-DD"
+func draw(c ui.C) {
+	ui.Text(c, "MB") // i18n-exempt: unit: storage unit
+	// i18n-exempt: example: sample hostname
+	ui.TextField(c, &v, i18n.Shared(lang, "menu.settings"), "proxy.example.com")
+	ui.TextField(c, &v, i18n.Shared(lang, "menu.settings"), hint)
+	ui.Text(c, "M") // i18n-exempt: brand: product initial
+	ui.Text(c, "x") // i18n-exempt: identifier: code variable
+}
+`);
+  assert.equal(verify().status, 0);
+
+  // Unknown category rejected.
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "Save") // i18n-exempt: todo: fix later\n}\n');
+  assert.match(verify().stderr, /invalid i18n-exempt annotation/);
+
+  // Missing reason rejected.
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "MB") // i18n-exempt: unit:\n}\n');
+  assert.match(verify().stderr, /invalid i18n-exempt annotation/);
+
+  // Misplaced comment (2+ lines before) does not exempt the UI call.
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t// i18n-exempt: example: too far\n\tx := 1\n\t_ = x\n\tui.Text(c, "Save")\n}\n');
+  assert.match(verify().stderr, /desktop interface text must use shared\/i18n/);
+
+  // Exemption never silences Shared/SharedFormat errors.
+  await writeFile(ui, 'package workbench\nfunc draw() {\n\t_ = i18n.Shared(lang, "editor.notRegistered") // i18n-exempt: example: bypass\n}\n');
+  assert.match(verify().stderr, /desktop key missing from shared\/i18n/);
+});
+
+test("repository localization check scans full desktop tree with zero violations", { timeout: 15000 }, async () => {
+  const { filesScanned, violations } = await verifyLocalization(ROOT);
+  assert.ok(filesScanned > 1000, `expected > 1000 scanned Go files, got ${filesScanned}`);
+  assert.deepEqual(violations, []);
 });

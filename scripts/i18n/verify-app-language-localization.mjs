@@ -1,87 +1,191 @@
 #!/usr/bin/env node
 // Desktop interface text must come from shared/i18n. Every literal i18n.Shared/SharedFormat
-// lookup in desktop/internal must name a key declared for desktop with matching parameters,
-// and workbench views must not draw bare literals.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join, relative, sep } from "node:path";
+// lookup across desktop/*.go must name a key declared for desktop with matching parameters,
+// i18n catalog files must not contain handwritten text, and UI packages must not render
+// unlocalized text literals directly or via indirect variables.
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import path, { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadContract } from "./generate-i18n.mjs";
+import { analyzeGoLocalization } from "./go-localization-ast.mjs";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
-const violations = [];
+const UI_PACKAGES = new Set([
+  "workbench",
+  "settingswindow",
+  "logwindow",
+  "aiwindow",
+  "pluginview",
+  "editorview",
+  "termview",
+  "treelist",
+  "uistyle",
+  "windowcontrols",
+]);
 
-// Desktop uses the same generated registry. Each literal lookup must be declared
-// for desktop so a missing translation cannot silently reach the UI.
-const desktopRoot = join(root, "desktop/internal");
-if (existsSync(desktopRoot)) {
+function collectGoFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) return collectGoFiles(fullPath);
+    if (
+      entry.name.endsWith(".go") &&
+      !entry.name.endsWith("_test.go") &&
+      !entry.name.endsWith(".generated.go")
+    ) {
+      return [fullPath];
+    }
+    return [];
+  });
+}
+
+function validateKeyUsage(violations, relFile, line, method, key, desktopMessages, paramMap, marketWrapper = false) {
+  if (key === null) {
+    violations.push(
+      marketWrapper
+        ? `${relFile}:${line} (desktop marketText lookup requires a literal key)`
+        : `${relFile}:${line} (desktop shared lookup requires a literal key)`,
+    );
+    return;
+  }
+  const message = desktopMessages.get(key);
+  if (!message) {
+    violations.push(`${relFile}:${line} (desktop key missing from shared/i18n: ${key})`);
+    return;
+  }
+  const declared = Object.keys(message.parameters ?? {});
+  const optional = Object.keys(message.optionalParameters ?? {});
+  if (method === "Shared") {
+    if (declared.length > 0) {
+      violations.push(`${relFile}:${line} (desktop key requires SharedFormat: ${key})`);
+    }
+    return;
+  }
+  if (declared.length === 0) {
+    violations.push(`${relFile}:${line} (desktop key has no parameters; use Shared instead of SharedFormat: ${key})`);
+    return;
+  }
+  if (!paramMap) {
+    violations.push(`${relFile}:${line} (desktop SharedFormat requires a literal parameter map: ${key})`);
+    return;
+  }
+  if (paramMap.nonLiteralKey) {
+    violations.push(`${relFile}:${line} (desktop SharedFormat requires literal parameter names: ${key})`);
+    return;
+  }
+  const supplied = paramMap.keys;
+  if (
+    new Set(supplied).size !== supplied.length ||
+    supplied.some((name) => !declared.includes(name)) ||
+    declared.some((name) => !optional.includes(name) && !supplied.includes(name))
+  ) {
+    violations.push(`${relFile}:${line} (desktop SharedFormat parameters differ from shared/i18n: ${key})`);
+  }
+}
+
+export async function verifyLocalization(root = fileURLToPath(new URL("../..", import.meta.url))) {
+  const desktopRoot = join(root, "desktop");
+  const violations = [];
+  let filesScanned = 0;
+
+  if (!existsSync(desktopRoot)) {
+    return { filesScanned, violations };
+  }
+
   const contract = await loadContract(root);
-  const desktopMessages = new Map(contract.messages.filter((message) => message.platforms.includes("desktop")).map((message) => [message.id, message]));
-  function goFiles(dir) {
-    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? goFiles(join(dir, entry.name)) : entry.name.endsWith(".go") && !entry.name.endsWith("_test.go") && !entry.name.endsWith(".generated.go") ? [join(dir, entry.name)] : []);
-  }
-  for (const file of goFiles(desktopRoot)) {
+  const desktopMessages = new Map(
+    contract.messages
+      .filter((message) => message.platforms.includes("desktop"))
+      .map((message) => [message.id, message]),
+  );
+
+  const internalRoot = join(desktopRoot, "internal");
+  const i18nDir = join(internalRoot, "i18n");
+  const settingsDir = join(internalRoot, "settingswindow");
+
+  for (const file of collectGoFiles(desktopRoot)) {
+    filesScanned++;
+    const relFile = relative(root, file).split(sep).join("/");
     const text = readFileSync(file, "utf8");
-    const inCatalog = file.startsWith(`${join(desktopRoot, "i18n")}${sep}`);
-    const lookup = inCatalog
-      ? /(?:\bi18n\.)?\b(SharedFormat|Shared)\([^,]+,\s*"([^"\n]+)"/g
-      : /\bi18n\.(SharedFormat|Shared)\([^,]+,\s*"([^"\n]+)"/g;
-    for (const match of text.matchAll(lookup)) {
-      const [, method, key] = match;
-      const message = desktopMessages.get(key);
-      if (!message) violations.push(`${relative(root, file)} (desktop key missing from shared/i18n: ${key})`);
-      else if (method === "Shared" && Object.keys(message.parameters ?? {}).length) violations.push(`${relative(root, file)} (desktop key requires SharedFormat: ${key})`);
-      else if (method === "SharedFormat") {
-        const invocation = text.slice(match.index).match(/^(?:i18n\.)?SharedFormat\(\s*[\w.()]+\s*,\s*"[^"\n]+"\s*,\s*map\[string\]string\s*\{([^}]*)\}\s*\)/s);
-        if (!invocation) {
-          violations.push(`${relative(root, file)} (desktop SharedFormat requires a literal parameter map: ${key})`);
-        } else {
-          const supplied = [...invocation[1].matchAll(/"([a-zA-Z][a-zA-Z0-9]*)"\s*:/g)].map((item) => item[1]);
-          const declared = Object.keys(message.parameters ?? {});
-          const optional = Object.keys(message.optionalParameters ?? {});
-          if (new Set(supplied).size !== supplied.length || supplied.some((name) => !declared.includes(name)) || declared.some((name) => !optional.includes(name) && !supplied.includes(name))) {
-            violations.push(`${relative(root, file)} (desktop SharedFormat parameters differ from shared/i18n: ${key})`);
-          }
-        }
-      }
+    const inCatalog = file.startsWith(`${i18nDir}${sep}`);
+    const isI18nRuntime = file === join(i18nDir, "i18n.go");
+    const inSettingsWindow = file.startsWith(`${settingsDir}${sep}`);
+
+    let inUIPackage = false;
+    if (file.startsWith(`${internalRoot}${sep}`)) {
+      const pkg = relative(internalRoot, file).split(sep)[0];
+      inUIPackage = UI_PACKAGES.has(pkg);
     }
-    const call = inCatalog
-      ? /(?:\bi18n\.)?\b(SharedFormat|Shared)\(\s*[\w.()]+\s*,\s*([^,\s)]+)/g
-      : /\bi18n\.(SharedFormat|Shared)\(\s*[\w.()]+\s*,\s*([^,\s)]+)/g;
-    for (const match of text.matchAll(call)) {
-      if (!match[2].startsWith('"')) violations.push(`${relative(root, file)} (desktop shared lookup requires a literal key)`);
+
+    const analysis = analyzeGoLocalization(text, {
+      inCatalog,
+      isI18nRuntime,
+      inSettingsWindow,
+      inUIPackage,
+    });
+
+    for (const exErr of analysis.exemptionErrors) {
+      violations.push(`${relFile}:${exErr.line} (${exErr.message})`);
     }
-    if (file.startsWith(`${join(desktopRoot, "settingswindow")}${sep}`)) {
-      for (const match of text.matchAll(/\bmarketText\(\s*"([^"\n]+)"\s*\)/g)) {
-        const message = desktopMessages.get(match[1]);
-        if (!message) violations.push(`${relative(root, file)} (desktop key missing from shared/i18n: ${match[1]})`);
-        else if (Object.keys(message.parameters ?? {}).length) violations.push(`${relative(root, file)} (desktop key requires SharedFormat: ${match[1]})`);
-      }
+    for (const bare of analysis.bareRefs) {
+      violations.push(
+        `${relFile}:${bare.line} (desktop shared lookup cannot be aliased or passed as a function value: ${bare.method})`,
+      );
     }
-    if (inCatalog && ["en.go", "zh.go"].includes(basename(file))) {
-      if (/^\s*\w+:\s*"(?:\\.|[^"\\])*"\s*,/m.test(text) || /\breturn\s+"(?:\\.|[^"\\])*"/.test(text) || /\bfmt\.Sprintf\(\s*"/.test(text)) {
-        violations.push(`${relative(root, file)} (desktop catalog contains handwritten interface text)`);
-      }
+    for (const lookup of analysis.lookups) {
+      validateKeyUsage(
+        violations,
+        relFile,
+        lookup.line,
+        lookup.method,
+        lookup.literalKey,
+        desktopMessages,
+        lookup.paramMap,
+      );
     }
-    const localPath = relative(desktopRoot, file).split(sep);
-    if (["workbench", "settingswindow", "logwindow", "editorview", "termview"].includes(localPath[0])) {
-      for (const line of text.split("\n")) {
-        if (/^\s*\/\//.test(line)) continue;
-        const direct = /(?:\bf\.(?:Text|Wrap|Paragraph)|\.(?:Label|Hint|Placeholder|Tooltip|notify))\(\s*"((?:\\.|[^"\\])*)"/g;
-        const button = /\bf\.Button\([^,\n]+,\s*"((?:\\.|[^"\\])*)"/g;
-        const hit = /\.Hit(?:With)?\([^,\n]+,\s*"((?:\\.|[^"\\])*)"/g;
-        const field = /\bf\.(?:Field|FieldBase)\([^,\n]+,[^,\n]+,\s*"((?:\\.|[^"\\])*)"/g;
-        const option = /\b(?:Label|Hint|Title|Description|Placeholder):\s*"((?:\\.|[^"\\])*)"/g;
-        for (const match of [...line.matchAll(direct), ...line.matchAll(button), ...line.matchAll(hit), ...line.matchAll(field), ...line.matchAll(option)]) {
-          if (/\p{L}/u.test(match[1])) violations.push(`${relative(root, file)} (desktop interface text must use shared/i18n)`);
-        }
-      }
+    for (const mcall of analysis.marketCalls) {
+      validateKeyUsage(
+        violations,
+        relFile,
+        mcall.line,
+        "Shared",
+        mcall.literalKey,
+        desktopMessages,
+        null,
+        true,
+      );
+    }
+    for (const catErr of analysis.catalogErrors) {
+      violations.push(
+        `${relFile}:${catErr.line} (desktop catalog contains handwritten interface text: ${catErr.detail})`,
+      );
+    }
+    for (const uiErr of analysis.uiViolations) {
+      violations.push(
+        `${relFile}:${uiErr.callLine} (desktop interface text must use shared/i18n: ${uiErr.site} ${uiErr.taint.raw})`,
+      );
     }
   }
+
+  return { filesScanned, violations };
 }
 
-if (violations.length > 0) {
-  console.error("Localization violations (use i18n.Shared or i18n.SharedFormat with a key defined in shared/i18n):");
-  for (const v of violations) console.error(`  ${v}`);
-  process.exit(1);
+async function main() {
+  const { violations } = await verifyLocalization();
+  if (violations.length > 0) {
+    console.error(
+      "Localization violations (use i18n.Shared or i18n.SharedFormat with a key defined in shared/i18n):",
+    );
+    for (const v of violations) console.error(`  ${v}`);
+    process.exit(1);
+  }
+  console.log("App-language localization check passed.");
 }
-console.log("App-language localization check passed.");
+
+if (
+  process.argv[1] &&
+  realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path.resolve(process.argv[1]))
+) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
