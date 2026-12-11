@@ -968,3 +968,169 @@ func TestAgentViewsKeepLeafElementsUnnamed(t *testing.T) {
 		}
 	})
 }
+
+// Regression tests for #2952 and #2955: Scroll* attributes must only live on ScrollAreas,
+// Popover must not steal a pre-declared Key, changed-file buttons must keep distinct row keys,
+// early-returning helpers must not leak Viva Part names, and dynamic indices/spans must stay bounded.
+func TestAgentViewsAvoidVivaPanicsAndIdentityCollisions(t *testing.T) {
+	t.Run("new_agent_picker_scroll_and_query_key", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		h := showAgentConversation(t, conversation)
+		alpha := sampleAgentConversation().agent
+		alpha.AgentID = "alpha"
+		alpha.DisplayName = "Alpha Agent"
+		alpha.Tool = "alpha-cli"
+		beta := sampleAgentConversation().agent
+		beta.AgentID = "beta"
+		beta.DisplayName = "Beta Agent"
+		beta.Tool = "beta-cli"
+		h.app.post(func(a *App) {
+			a.agentsView.catalog = []agents.CatalogAgent{alpha, beta}
+			a.agentsView.menu = agentsMenuNew
+			a.agentsView.newMenuInSidebarList = false
+		})
+		h.redraw()
+		h.settle()
+		if !h.shows("Alpha Agent") || !h.shows("Beta Agent") {
+			t.Fatal("new agent picker did not render catalog agents")
+		}
+		searchLabel := i18n.Shared(h.app.language(), "desktop.agents.picker.searchLabel")
+		hit, ok := h.findPageHit(searchLabel)
+		if !ok {
+			t.Fatalf("picker search field %q not found", searchLabel)
+		}
+		h.click(center(hit.Bounds))
+		if err := h.driver.Type("Beta"); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if !h.shows("Beta Agent") || h.shows("Alpha Agent") {
+			t.Fatal("typing in the agent picker search field did not filter the catalog")
+		}
+	})
+
+	t.Run("changed_files_have_distinct_identities", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		root := t.TempDir()
+		fileA := filepath.Join(root, "alpha.go")
+		fileB := filepath.Join(root, "beta.go")
+		fixturePrompt(conversation.transcript, "Update two files")
+		fixtureAccepted(conversation.transcript, 1)
+		fixtureEvent(conversation.transcript, agents.Event{
+			Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "edit", Status: "completed", Title: "Edit alpha.go",
+			Locations: []agents.ToolLocation{{Path: fileA}},
+		})
+		fixtureEvent(conversation.transcript, agents.Event{
+			Kind: "toolCall", Turn: 1, ToolCallID: "t2", ToolKind: "edit", Status: "completed", Title: "Edit beta.go",
+			Locations: []agents.ToolLocation{{Path: fileB}},
+		})
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: "Done."})
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+		h := showAgentConversation(t, conversation)
+		hitA, okA := h.findPageHit(agentShownPath(h.app.project, fileA))
+		hitB, okB := h.findPageHit(agentShownPath(h.app.project, fileB))
+		if !okA || !okB {
+			t.Fatalf("changed file hits missing: alpha=%v beta=%v", okA, okB)
+		}
+		if hitA.ID == hitB.ID {
+			t.Fatalf("changed file buttons collapsed onto the same Viva ID: %v", hitA.ID)
+		}
+	})
+
+	t.Run("wide_tab_empty_overview_and_failed_diffs", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		root := t.TempDir()
+		path := filepath.Join(root, "fail.go")
+		oldText := "old\n"
+		agentTurnWith(conversation, agents.Event{
+			Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "edit", Status: "completed", Title: "Edit fail.go",
+			Output: "tool output line",
+			Diff:   &agents.ToolDiff{Path: path, OldText: &oldText, NewText: "new\n"},
+		})
+		serial := conversation.transcript.ToolCall(1, "t1").Serial
+		conversation.toggleExpanded(serial)
+		conversation.diffs = map[uint64]*agentEntryDiff{
+			serial: {source: conversation.transcript.ToolCall(1, "t1").Diff, failed: true},
+		}
+		fixtureEvent(conversation.transcript, agents.Event{
+			Kind: "permissionRequested", Turn: 1, Permission: "perm-1", ToolCallID: "t1", Title: "Apply edit",
+			Options: []agents.PermissionOption{{ID: "allow", OptionKind: "allowOnce", Label: "Allow"}},
+		})
+		h := showAgentConversation(t, conversation)
+		if err := h.driver.Resize(1200, 760); err != nil {
+			t.Fatal(err)
+		}
+		h.app.post(func(a *App) {
+			conversation.transcript.Files.Session = nil
+			conversation.transcript.Plan = nil
+			a.openAgentTab(a.project, conversation)
+		})
+		h.redraw()
+		h.settle()
+		if !h.shows("tool output line") {
+			t.Fatal("tool output after failed diff did not render")
+		}
+	})
+
+	t.Run("pure_image_user_message_and_history_empty_preview", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		imgPath := filepath.Join(t.TempDir(), "shot.png")
+		fixturePrompt(conversation.transcript, "", imgPath)
+		h := showAgentConversation(t, conversation)
+		h.app.post(func(a *App) {
+			a.agentsView.thumbs.byPath = map[string]*agentThumb{
+				imgPath: {kind: agentThumbImage},
+			}
+		})
+		h.redraw()
+		h.settle()
+
+		fake := &recordCore{lines: []uint64{10}}
+		session := recordedSession(fake, "Empty preview session")
+		fake.sessions = []agents.RecordedSession{session}
+		hHist := showAgentHistory(t, fake)
+		hHist.app.post(func(a *App) {
+			h := &a.agentsView.history
+			h.searched = "needle"
+			h.hits = map[string]agents.SearchHit{
+				agentSessionKey(session.Agent, session.SessionID): {
+					Agent: session.Agent, PluginID: session.PluginID, AgentID: session.AgentID,
+					SessionID: session.SessionID, Path: session.Path,
+				},
+			}
+			key, ok := h.previewKeyOf(session)
+			if ok {
+				h.previews.done = map[agentPreviewKey]agentPreview{key: {text: ""}}
+			}
+		})
+		hHist.redraw()
+		hHist.settle()
+	})
+
+	t.Run("model_picker_enter_and_composer_spans_stay_bounded", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
+		h := showAgentConversation(t, conversation)
+		h.app.post(func(a *App) {
+			conversation.settingsOpen = true
+			conversation.models.indices = []int{0, 5}
+			conversation.models.active = 1
+			// Shrunk options slice: st.indices[st.active] is now out of bounds.
+			a.agentModelPickerKey(a.project, conversation, gfx.KeyEvent{Key: gfx.KeyEnter})
+		})
+		h.redraw()
+		h.settle()
+
+		// Out-of-bounds/unsorted MatchSpans in composer candidate must not panic.
+		h.app.post(func(a *App) {
+			kind := "command"
+			conversation.composer.open = true
+			conversation.composer.analysis = agents.ComposerAnalysis{Active: true, TriggerKind: &kind}
+			conversation.composer.items = []agents.ComposerSuggestion{
+				{ComposerItem: agents.ComposerItem{Kind: "command", ID: "c1", Name: "run"}, MatchSpans: [][2]int{{2, 10}, {0, 1}, {-1, 2}}},
+			}
+		})
+		h.redraw()
+		h.settle()
+	})
+}

@@ -311,3 +311,51 @@ func TestAgentInteractionExitedSessionKeepsRecoveredDraftAccessible(t *testing.T
 		t.Fatal("an ended session must not send the recovered draft")
 	}
 }
+
+// Multiple AllowText questions, duplicate external option/question IDs, and tilde-prefixed IDs
+// must each have isolated, unique Viva identities so neither release nor dev builds panic.
+func TestAgentQuestionsAllowMultipleTextAnswersAndDuplicateOptionIDs(t *testing.T) {
+	conversation := sampleAgentConversation()
+	request := agents.QuestionRequest{
+		Turn:    1,
+		Request: "~req-1",
+		Questions: []agents.Question{
+			{ID: "~q1", Title: "", AllowText: true},
+			{
+				ID:        "q2",
+				Title:     "Target scope",
+				AllowText: true,
+				Options: []agents.QuestionOption{
+					{ID: "same", Label: "First option"},
+					{ID: "same", Label: "Second option"},
+				},
+			},
+			{
+				ID:        "q2",
+				AllowText: true,
+			},
+		},
+	}
+	fixtureEvent(conversation.transcript, agents.Event{
+		Kind: "interactionState",
+		InteractionState: agents.InteractionState{
+			ActiveTurn: 1,
+			CanStop:    true,
+			Questions:  []agents.QuestionRequest{request},
+		},
+	})
+	h, _ := showAgentConversationWith(t, conversation)
+	if !h.shows("First option") || !h.shows("Second option") {
+		t.Fatal("multi-question form with duplicate option IDs did not render both options")
+	}
+	// Count distinct TextArea hits rendered across all three AllowText questions.
+	textAreas := 0
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleTextField && (hit.Label == "" || hit.Label == "Target scope") && !hit.IsLabel {
+			textAreas++
+		}
+	}
+	if textAreas < 2 {
+		t.Fatalf("expected multiple AllowText areas with distinct keys, got %d", textAreas)
+	}
+}

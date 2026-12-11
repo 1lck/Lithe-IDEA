@@ -23,7 +23,6 @@ func (a *App) agentShellPicker(c ui.C, p *project, anchor ui.Box, owner *agentCo
 	if targetEditor {
 		title = i18n.Shared(lang, "desktop.agents.picker.titleTab")
 	}
-	queryKey := c.Key("query")
 	var field ui.Box
 	spec := ui.PopoverSpec{Side: components.PopoverBottom, Align: ui.End, Offset: 5, Width: 372, Padding: 1, Margin: 40, ConsumeOutsidePress: true}
 	closed := a.agentPopover(c, anchor, &open, spec, func() {
@@ -35,7 +34,7 @@ func (a *App) agentShellPicker(c ui.C, p *project, anchor ui.Box, owner *agentCo
 			})
 			ui.Row(c.Part("search")).FillWidth().Height(31.5).PadSides(7, 10, 7, 10).Gap(6).Items(ui.Center).Background(t.elevated).Children(func() {
 				ui.Icon(c, icons.Search).Size(13, 13).Color(t.textMuted)
-				field = ui.TextField(queryKey, query, i18n.Shared(lang, "desktop.agents.picker.searchLabel"), i18n.SharedFormat(lang, "desktop.agents.picker.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.catalog))})).FillWidth().Shrink(1).MinWidth(0).Height(16.5).Border(0, gfx.Color{}).Background(gfx.Color{})
+				field = ui.TextField(c.Key("query"), query, i18n.Shared(lang, "desktop.agents.picker.searchLabel"), i18n.SharedFormat(lang, "desktop.agents.picker.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.catalog))})).FillWidth().Shrink(1).MinWidth(0).Height(16.5).Border(0, gfx.Color{}).Background(gfx.Color{})
 			})
 			field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 				if event.Release || event.Modifiers != 0 {
@@ -55,11 +54,11 @@ func (a *App) agentShellPicker(c ui.C, p *project, anchor ui.Box, owner *agentCo
 					matches = append(matches, agent)
 				}
 			}
-			listHeight := min(float32(len(matches))*46.5, 260)
+			list := ui.Scroll(c.Part("list")).Scrollbars().FillWidth().Gap(2).Pad(5).MaxHeight(260)
 			if len(matches) == 0 {
-				listHeight = 56
+				list = list.MinHeight(56)
 			}
-			ui.Column(c.Part("list")).FillWidth().Gap(2).Pad(5).Height(listHeight).Scrollbars().Children(func() {
+			list.Children(func() {
 				for index, agent := range matches {
 					row := ui.ButtonBase(c.KeyInt(index), agent.DisplayName).FillWidth().Height(46.5).PadSides(6, 8, 6, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).Tooltip(agent.DisplayName).
 						Hover(ui.Look{}.Background(t.surfaceHover))

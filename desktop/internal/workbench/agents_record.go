@@ -641,7 +641,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	live := a.resumedConversation(record.pluginID, record.agentID, record.sessionID)
 	if live == nil && !record.warming && !a.canResume(record.pluginID, record.agentID) {
 		// The caller names this region; a text takes no name, so a column carries it.
-		ui.Column(c).FillWidth().Shrink(0).PadSides(10, 12, 12, 12).Children(func() {
+		ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(10, 12, 12, 12).Children(func() {
 			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
 				Color(a.colors.Subtle).FillWidth().TextCenter()
 		})
@@ -676,7 +676,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 					if !record.continuing {
 						remove = conversation.detach
 					}
-					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, remove)
+					a.agentAttachments(c, p, conversation.attachments, remove)
 				})
 			}
 			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
@@ -713,7 +713,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 					case settingsConv != nil:
 						width := ui.State[float32](c, "composer-width")
 						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-						a.agentSettingsPills(c.Part("settings"), p, settingsConv, wide, *width)
+						a.agentSettingsPills(c, p, settingsConv, wide, *width)
 					case !record.continuing:
 						if record.warming {
 							ui.Spinner(c).Size(12, 12)
@@ -735,7 +735,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 		})
 		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
-		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
+		a.agentComposerPopover(c, p, conversation, shell, field, wide)
 	})
 }
 
