@@ -90,6 +90,11 @@ func TestFileGitMenuDropsLateOwnership(t *testing.T) {
 				p.nested.discoveredSession = session
 			}
 			a := &App{kernel: kernel, project: p}
+			defer func() {
+				a.clearFileGitMenu()
+				cancel()
+				a.wait()
+			}()
 			getCall := func() pendingFileGitContext {
 				t.Helper()
 				select {
@@ -170,7 +175,6 @@ func TestFileGitMenuDropsLateOwnership(t *testing.T) {
 					t.Fatal("the current session did not resolve its own repository")
 				}
 			}
-			a.clearFileGitMenu()
 		})
 	}
 }
@@ -238,6 +242,11 @@ func TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange(t *testin
 	p.commit.stagingCurrent = &stagingOp{root: repoPath, stage: true, paths: []string{"old.txt", "new.txt"}}
 	p.commit.stagingQueue = []stagingOp{{root: repoPath, stage: false, all: true, paths: []string{"ignored-because-all"}}}
 	a := &App{kernel: kernel, project: p}
+	defer func() {
+		a.clearFileGitMenu()
+		cancel()
+		a.wait()
+	}()
 
 	drainPending := func() {
 		t.Helper()
@@ -319,7 +328,7 @@ func TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange(t *testin
 	p.commit.stagingQueue = nil
 	p.commit.stagingRunning = false
 	p.commit.stagingRevision++
-	a.refreshFileGitMenu(lookup)
+	a.refreshFileGitMenuIfOpen(p)
 	call3 := awaitCall()
 	if len(call3.pendingStaging) != 0 {
 		t.Fatalf("expected empty pendingStaging after drain, got %+v", call3.pendingStaging)
@@ -337,7 +346,6 @@ func TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange(t *testin
 	if lookup.loading || lookup.file != updatedResolved {
 		t.Fatalf("settled refresh got loading=%v file=%+v, want updated", lookup.loading, lookup.file)
 	}
-	a.clearFileGitMenu()
 }
 
 func TestFileGitMenuLookupDropsLateAnswerAndSettlesErrors(t *testing.T) {
@@ -358,6 +366,11 @@ func TestFileGitMenuLookupDropsLateAnswerAndSettlesErrors(t *testing.T) {
 				ID: "repo", Path: filepath.ToSlash(repoPath), Role: core.RepositoryNested,
 			}}
 			a := &App{kernel: kernel, project: p}
+			defer func() {
+				a.clearFileGitMenu()
+				cancel()
+				a.wait()
+			}()
 
 			open := true
 			oldPath := filepath.Join(repoPath, "bulk", "item-001.txt")
@@ -453,7 +466,6 @@ func TestFileGitMenuLookupDropsLateAnswerAndSettlesErrors(t *testing.T) {
 					t.Fatalf("canceled lookup unexpectedly resolved: %+v", lookup)
 				}
 			}
-			a.clearFileGitMenu()
 		})
 	}
 }

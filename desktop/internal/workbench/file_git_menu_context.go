@@ -28,15 +28,14 @@ type fileGitMenuRevision struct {
 }
 
 type fileGitMenuLookup struct {
-	request       fileGitMenuRequest
-	seen          bool
-	cancel        context.CancelFunc
-	loading       bool
-	refreshQueued bool
-	generation    uint64
-	revision      fileGitMenuRevision
-	file          *core.GitFileMenuContext
-	ownRoot       string
+	request    fileGitMenuRequest
+	seen       bool
+	cancel     context.CancelFunc
+	loading    bool
+	generation uint64
+	revision   fileGitMenuRevision
+	file       *core.GitFileMenuContext
+	ownRoot    string
 }
 
 // fileGitMenuSession returns the trusted session whose Git state the menu can use.
@@ -98,20 +97,17 @@ func (a *App) loadFileGitMenu(request fileGitMenuRequest) {
 	a.startFileGitMenuLookup(resolver, lookup, owner)
 }
 
-func (a *App) scheduleFileGitMenuRefresh(lookup *fileGitMenuLookup) {
-	if lookup == nil || lookup.loading || lookup.refreshQueued {
+// refreshFileGitMenuIfOpen reloads an open file menu when repository status or
+// queued staging advances on the window thread. Lookups already in flight observe
+// the bumped revision on completion and chain their own refresh.
+func (a *App) refreshFileGitMenuIfOpen(p *project) {
+	lookup := a.fileGitLookup
+	if lookup == nil || lookup.request.project != p || lookup.loading {
 		return
 	}
-	lookup.refreshQueued = true
-	a.post(func(a *App) {
-		if a.fileGitLookup != lookup {
-			return
-		}
-		lookup.refreshQueued = false
-		if !lookup.loading && a.currentFileGitMenu(lookup.request) && lookup.revision != lookup.request.project.fileGitMenuRevision() {
-			a.refreshFileGitMenu(lookup)
-		}
-	})
+	if lookup.revision != p.fileGitMenuRevision() {
+		a.refreshFileGitMenu(lookup)
+	}
 }
 
 func (a *App) refreshFileGitMenu(lookup *fileGitMenuLookup) {
@@ -140,7 +136,6 @@ func (a *App) startFileGitMenuLookup(resolver gitFileMenuResolver, lookup *fileG
 	lookup.generation++
 	gen := lookup.generation
 	lookup.loading = true
-	lookup.refreshQueued = false
 	lookup.revision = rev
 	lookup.cancel = a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		ctx = core.WithRemoteWorkspace(ctx, core.RemoteWorkspaceOf(owner))
@@ -153,6 +148,9 @@ func (a *App) startFileGitMenuLookup(resolver gitFileMenuResolver, lookup *fileG
 			return func(a *App) {
 				if a.fileGitLookup == lookup && lookup.generation == gen {
 					lookup.loading = false
+					if a.currentFileGitMenu(lookup.request) && p.fileGitMenuRevision() != lookup.revision {
+						a.refreshFileGitMenu(lookup)
+					}
 				}
 			}
 		}

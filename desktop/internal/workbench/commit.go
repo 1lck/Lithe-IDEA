@@ -728,6 +728,7 @@ func (a *App) enqueueStaging(p *project, op stagingOp) {
 	if !p.commit.stagingRunning {
 		a.drainStaging(p)
 	}
+	a.refreshFileGitMenuIfOpen(p)
 }
 
 // drainStaging runs the next queued staging operation in the background. When the queue
@@ -760,9 +761,11 @@ func (a *App) drainStaging(p *project) {
 			}
 			if len(p.commit.stagingQueue) > 0 {
 				a.drainStaging(p)
+				a.refreshFileGitMenuIfOpen(p)
 				return
 			}
 			a.reloadGit(p)
+			a.refreshFileGitMenuIfOpen(p)
 		}
 	})
 }

@@ -31,9 +31,6 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 		return
 	}
 	lookup.seen = true
-	if lookup.revision != p.fileGitMenuRevision() && !lookup.loading {
-		a.scheduleFileGitMenuRefresh(lookup)
-	}
 	if lookup.file == nil || lookup.file.Menu == nil {
 		return
 	}

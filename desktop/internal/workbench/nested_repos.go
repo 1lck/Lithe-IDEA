@@ -131,6 +131,7 @@ func (a *App) loadNestedRepos(p *project) {
 			}
 			a.selectLogRepo(p)
 			a.groupChanges(p)
+			a.refreshFileGitMenuIfOpen(p)
 			if wasWorkspace && !p.workspaceMode() {
 				p.commit.files.invalidate()
 			}

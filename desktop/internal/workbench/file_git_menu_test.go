@@ -932,18 +932,12 @@ func TestFileGitMenuReflectsInFlightOptimisticStaging(t *testing.T) {
 	}
 
 	h.app.writeStaging(p, true, []string{file})
-	if err := h.driver.Paint(); err != nil {
-		t.Fatal(err)
-	}
 	h.await("open submenu refreshes to Unstage after queued stage", func() bool {
 		items := h.topMenuItems()
 		return slices.Contains(items, unstage) && !slices.Contains(items, stage) && !slices.Contains(items, stageCommit)
 	})
 
 	h.app.writeStaging(p, false, []string{file})
-	if err := h.driver.Paint(); err != nil {
-		t.Fatal(err)
-	}
 	h.await("open submenu refreshes back to Stage after queued unstage", func() bool {
 		items := h.topMenuItems()
 		return slices.Contains(items, stage) && slices.Contains(items, stageCommit) && !slices.Contains(items, unstage)

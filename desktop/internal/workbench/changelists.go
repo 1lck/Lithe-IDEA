@@ -259,6 +259,7 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 	a.syncChangeListSettings(p)
 	p.lists.statusGen++
 	a.queueChangeLists(p, changeListJob{})
+	a.refreshFileGitMenuIfOpen(p)
 	return true
 }
 
