@@ -8,7 +8,7 @@
 #   lib/liblithe_core.a      the static library that cgo links
 #   bin/lithe-mcp[.exe]      the IDE API stdio helper the desktop client embeds when packaged
 #   native-static-libs.txt   the system libraries and frameworks rustc says the archive needs
-#   identity.txt             core revision, dirty flag, rustc, target, profile and debug info of the build
+#   identity.txt             core revision, dirty flag, rustc, target, profile, debug info, and platform libc/target metadata of the build
 #
 # LITHE_CORE_RUST_DIR points the build at a local core checkout. LITHE_CORE_TARGET selects a Rust
 # target; Windows uses x86_64-pc-windows-gnu because cgo cannot link an MSVC .lib archive. The
@@ -558,6 +558,14 @@ if [[ "$RUST_TARGET" == *windows* ]]; then
     HELPER_EXE=".exe"
 fi
 RUSTC_VERSION="$(rustc -V)"
+LINUX_GLIBC=""
+if [[ "$RUST_TARGET" == *-unknown-linux-gnu ]]; then
+    if [[ -n "${LITHE_CORE_LINUX_GLIBC:-}" ]]; then
+        LINUX_GLIBC="$LITHE_CORE_LINUX_GLIBC"
+    elif command -v getconf >/dev/null 2>&1; then
+        LINUX_GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p' || true)"
+    fi
+fi
 
 format_identity() {
     local revision="$1" dirty="$2" source="$3"
@@ -569,6 +577,9 @@ format_identity() {
     printf 'profile=%s\n' "$PROFILE"
     if [[ "$PROFILE" == "debug" ]]; then
         printf 'dev-debuginfo=%s\n' "$CARGO_PROFILE_DEV_DEBUG"
+    fi
+    if [[ -n "$LINUX_GLIBC" ]]; then
+        printf 'linux-glibc=%s\n' "$LINUX_GLIBC"
     fi
     if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
         printf 'winapi-import-libraries=mingw-system\n'

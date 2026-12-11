@@ -109,9 +109,9 @@ func (w *window) overviewTab(c ui.C) {
 // list of cards beside the chart, or a table of their figures under it, as the choice over the list
 // says; the speeds of the models stand beside or under the groups either way.
 func (w *window) breakdownSection(c ui.C, o *overviewModel) {
-	wide := c.AtLeast(ui.Width(breakdownWideWidth))
 	table := w.model.usage.breakdown == breakdownTable
 	ui.Container(c).FillWidth().Children(func() {
+		wide := c.AtLeast(ui.Width(breakdownWideWidth))
 		switch {
 		case table && wide:
 			ui.Column(c).FillWidth().Gap(10).Children(func() {

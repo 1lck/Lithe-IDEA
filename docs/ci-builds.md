@@ -8,10 +8,10 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 | 工作流 | 触发 | 内容 |
 | --- | --- | --- |
-| **Desktop CI**（`desktop-ci.yml`） | PR（Draft 只跑 Linux 作业，`ready_for_review` 时补跑完整矩阵）、推送到 `main`、手动运行 | `pins` 校验固定版本；`linux`（Format and script tests）运行 gofmt、ShellCheck、本地化校验、安装资源路径检查和脚本测试；`linux-test`（`ubuntu-22.04`，与发版的 Linux amd64 打包同一镜像）通过 `scripts/desktop/check.sh` 运行 Linux 的 vet 和测试；`remote-server`（Remote server）调用可复用工作流 `desktop-remote-server.yml`，分两步：Build for linux amd64 and arm64 任务在一台 x86_64 runner 上编译两种架构的 Linux musl 远端服务，只检查静态链接、ELF 架构、清单与 SHA-256（不运行），上传产物 `remote-server-linux-musl` 并把体积写进任务摘要；随后 Test on linux amd64（`ubuntu-24.04`）和 Test on linux arm64（`ubuntu-24.04-arm`）两个任务并行下载同一份产物，重新校验并各自运行本架构的冒烟测试，两种架构都在原生硬件上运行，不用模拟器；`macos`（`macos-26`）、`windows`（`windows-2022`）同样运行 vet 和测试，只在非 Draft 时执行 |
-| **Desktop Release**（`desktop-release.yml`） | 推送 `desktop-v*.*.*` 标签，或手动运行并填写版本 | 先调用 `desktop-remote-server.yml` 编译并在两种架构上冒烟测试远端服务，再打包并校验 macOS、Windows、Linux 产物（每个包都嵌入这一份远端服务），核对校验和，然后创建或更新 GitHub prerelease，再签名发布正式版更新源。手动版本必须与 `desktop/viva.toml` 中的版本一致 |
-| **Desktop AutoBuild**（`desktop-autobuild.yml`） | 每天 UTC 10:00 定时，或手动运行 | 与 Release 一样先调用 `desktop-remote-server.yml`，再构建 macOS arm64 与 x64、Windows x64、Linux x64 和 arm64，发布到滚动预发布 `desktop-AutoBuild`。同一提交已经发布时，定时运行不会重复构建 |
-| **Desktop Core cache**（`desktop-core-cache.yml`） | 推送到 `main` 且改了 `scripts/desktop/build-desktop-core.sh` 或本工作流，或手动运行 | 只编译 Desktop CI 不编的两个目标的发布档 Core：`x86_64-apple-darwin`（`macos-26`）和 `aarch64-unknown-linux-gnu`（`ubuntu-22.04-arm`），存进 `main` 的缓存。这个版本的 Core 已有缓存时，查询完就结束 |
+| **Desktop CI**（`desktop-ci.yml`） | PR（Draft 只跑 Linux 作业，`ready_for_review` 时补跑完整矩阵）、推送到 `main`、手动运行 | `pins` 校验固定版本；`linux`（Format and script tests）运行 gofmt、ShellCheck、本地化校验、安装资源路径检查和脚本测试；`linux-test`（`ubuntu-22.04`）通过 `scripts/ci/common/linux-glibc228-env.sh` 在 `almalinux:8.10`（glibc 2.28）容器中构建并暂存 Core，校验 `lithe-mcp` 与 `lithe` 二进制不超过 glibc 2.28 后，在宿主机通过 `scripts/desktop/check.sh` 运行 Linux 的 vet 和测试；`remote-server`（Remote server）调用可复用工作流 `desktop-remote-server.yml`，分两步：Build for linux amd64 and arm64 任务在一台 x86_64 runner 上编译两种架构的 Linux musl 远端服务，只检查静态链接、ELF 架构、清单与 SHA-256（不运行），上传产物 `remote-server-linux-musl` 并把体积写进任务摘要；随后 Test on linux amd64（`ubuntu-24.04`）和 Test on linux arm64（`ubuntu-24.04-arm`）两个任务并行下载同一份产物，重新校验并各自运行本架构的冒烟测试，两种架构都在原生硬件上运行，不用模拟器；`macos`（`macos-26`）、`windows`（`windows-2022`）同样运行 vet 和测试，只在非 Draft 时执行 |
+| **Desktop Release**（`desktop-release.yml`） | 推送 `desktop-v*.*.*` 标签，或手动运行并填写版本 | 先调用 `desktop-remote-server.yml` 编译并在两种架构上冒烟测试远端服务，再打包并校验 macOS、Windows、Linux 产物（Linux 在 `almalinux:8.10` glibc 2.28 容器内打包并由 `verify-linux-glibc.mjs` 校验符号版本，每个包都嵌入这一份远端服务），核对校验和，然后创建或更新 GitHub prerelease，再签名发布正式版更新源。手动版本必须与 `desktop/viva.toml` 中的版本一致 |
+| **Desktop AutoBuild**（`desktop-autobuild.yml`） | 每天 UTC 10:00 定时，或手动运行 | 与 Release 一样先调用 `desktop-remote-server.yml`，再构建 macOS arm64 与 x64、Windows x64、Linux x64 和 arm64（Linux 在 `almalinux:8.10` glibc 2.28 容器内打包并校验符号版本），发布到滚动预发布 `desktop-AutoBuild`。同一提交已经发布时，定时运行不会重复构建 |
+| **Desktop Core cache**（`desktop-core-cache.yml`） | 推送到 `main` 且改了 `scripts/desktop/build-desktop-core.sh`、`scripts/ci/common/linux-glibc228-env.sh`、`.github/actions/resolve-desktop-core-pin/action.yml` 或本工作流，或手动运行 | 只编译 Desktop CI 不编的两个目标的发布档 Core：`x86_64-apple-darwin`（`macos-26`）和 `aarch64-unknown-linux-gnu`（`ubuntu-22.04-arm` 宿主内的 `almalinux:8.10` glibc 2.28 容器），校验 `lithe-mcp` 符号版本后存进 `main` 的缓存。这个版本的 Core 已有缓存时，查询完就结束 |
 
 - Draft PR 只运行 Linux 检查：macOS 和 Windows 作业带有 `draft == false` 条件。标记为 ready 后，才运行完整的 Desktop CI。
 - `Desktop CI gate` 汇总固定版本、Linux 格式与脚本、Linux 测试、远端服务（可复用工作流里的构建任务和 amd64、arm64 两个测试任务都成功，`remote-server` 才算成功）、macOS 测试和 Windows 测试；普通 PR 必须全部成功，Draft 只允许跳过 macOS 和 Windows。更换已有 PR 的目标分支后，保留 Draft 状态；需要评审时标记为 ready 以针对新基线重新运行完整检查。单纯修改标题或正文不触发平台 runner。
@@ -19,7 +19,7 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 - Linux 测试作业也运行 `TestVisualLSPActions`，覆盖中英文与明暗主题的代码操作、签名帮助和内联提示失败重试。全量测试失败时仍采集截图。结果作为 `lsp-editor-visual-<系统>-<架构>` artifact 保留 14 天。
 - 发版和 AutoBuild 打包时不编译 Core，五个目标的 staged Core（`build-desktop-core.sh` 输出的静态库、头文件和 `lithe-mcp`）都从 `main` 的缓存恢复。`main` 换了 Core 固定版本后，Desktop CI 的 `linux-test`、`macos`、`windows` 三个任务分别编好 `x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-pc-windows-gnu`，Desktop Core cache 编好另外两个，编完立即保存，不等测试结果。缓存 key 怎么命名、哪些运行只读不写，见上面链接的 Agent 笔记。
 - Desktop Release 的打包脚本是 `scripts/ci/desktop-release/package-release.sh`，AutoBuild 的打包和发布脚本位于 `scripts/ci/desktop-autobuild/`。
-- 两条发布入口共用 `scripts/desktop/package-desktop.sh`，通过 Viva 的 `--cgo` 选项保留 Rust Core 原生桥接；`desktop-go.sh` 提供目标编译器、静态库及头文件。Linux 发布包由 Ubuntu 22.04 构建，其系统库兼容性需要单独验证，不能按 Viva 的默认纯 Go 包假设没有 glibc 依赖。
+- 两条发布入口共用 `scripts/desktop/package-desktop.sh`，通过 Viva 的 `--cgo` 选项保留 Rust Core 原生桥接；`desktop-go.sh` 提供目标编译器、静态库及头文件。Linux 发布包在 `ubuntu-22.04` / `ubuntu-22.04-arm` 上通过 `scripts/ci/common/linux-glibc228-env.sh` 进入 `almalinux:8.10`（glibc 2.28）容器构建，并由 `scripts/desktop/verify/verify-linux-glibc.mjs` 检查 ELF 符号不超过 `GLIBC_2.28`，其运行时图形库依赖仍按 `desktop/viva.toml` 与 `scripts/install/linux.sh` 声明验证，不能按 Viva 的默认纯 Go 包假设没有 glibc 依赖。
 - 本地复现与 CI 相同的检查见 [`desktop-getting-started.md`](development/desktop-getting-started.md) 的“提交前检查”。
 
 ### AutoBuild 每日发布
@@ -389,3 +389,5 @@ Core 定义单文档、总磁盘和条数限制，原生适配器负责执行配
 `editor-recent-<workspace-digest>.json` 保存最近文件和位置；`settings.json` 保存编辑器显示偏好
 与快捷键方案。它们没有可用于版本、平台、架构或工具链验证的构建身份，不跨工作树复制或共享。测试使用各自临时配置目录。
 这些数据不进入安装包或签名输入，运行时也不修改安装资源，不影响增量更新。
+
+Linux glibc 2.28 构建镜像 `lithe-linux-glibc228-build:almalinux-8.10` 由 `scripts/ci/common/linux-glibc228-env.sh prepare` 从 `almalinux:8.10` 构建并保存在本机 Docker daemon 中（属于主机构建环境缓存，由同架构下的各工作树共用，不随工作树目录复制，也不进入工作树或任何安装包，不改变代码签名或增量更新基线）。其 glibc 基线与宿主平台、架构和容器内置工具链版本绑定，跨架构或修改容器定义后重新运行 `prepare` 即可覆盖更新。
