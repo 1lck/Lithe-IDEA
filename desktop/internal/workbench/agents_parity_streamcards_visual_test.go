@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,7 @@ func TestAgentStreamCardsPrototypeDiff(t *testing.T) {
 		var card, header protoRect
 		var badge protoBox
 		var hunk protoText
+		var hunkBar protoBox
 		var addedCount, removedCount protoText
 		var firstLineNumber protoText
 		for _, text := range dump.Texts {
@@ -64,17 +66,34 @@ func TestAgentStreamCardsPrototypeDiff(t *testing.T) {
 				removedCount = text
 			}
 		}
+		for _, box := range dump.Boxes {
+			if box.Rect.Y >= hunk.Rect.Y && box.Rect.Y < hunk.Rect.Y+25 && box.Rect.X >= card.X && box.Rect.X+box.Rect.Width <= card.X+card.Width && box.Rect.Height > 20 {
+				hunkBar = box
+			}
+		}
 		var numberRule protoBox
 		for _, box := range dump.Boxes {
 			if box.Rect.Width == 1 && box.Rect.Height >= 17.5 && box.Rect.Height <= 18 && box.Rect.Y >= hunk.Rect.Y+20 && box.Rect.Y < hunk.Rect.Y+30 && box.Rect.X < card.X+40 {
 				numberRule = box
 			}
 		}
+		var firstHunkNumbers []protoText
 		for _, text := range dump.Texts {
-			if text.Text == "20" && text.Mono && text.Size == 11.5 && text.Rect.X < 55 && text.Rect.Y > hunk.Rect.Y+20 && text.Rect.Y < hunk.Rect.Y+30 {
-				firstLineNumber = text
-				break
+			if (text.Text == "20" || text.Text == "21" || text.Text == "22" || text.Text == "23") && text.Mono && text.Size == 11.5 && text.Rect.Y > hunk.Rect.Y+20 && text.Rect.Y < hunk.Rect.Y+120 {
+				firstHunkNumbers = append(firstHunkNumbers, text)
 			}
+		}
+		slices.SortFunc(firstHunkNumbers, func(left, right protoText) int {
+			if left.Rect.Y < right.Rect.Y {
+				return -1
+			}
+			if left.Rect.Y > right.Rect.Y {
+				return 1
+			}
+			return 0
+		})
+		if len(firstHunkNumbers) > 0 {
+			firstLineNumber = firstHunkNumbers[0]
 		}
 		if filename.Text == "" || hunk.Text == "" || addedCount.Text == "" || removedCount.Text == "" || card.Width == 0 || header.Height == 0 {
 			t.Fatalf("%s: missing diff card geometry filename=%+v hunk=%+v card=%+v header=%+v", dump.Scene, filename, hunk, card, header)
@@ -87,17 +106,27 @@ func TestAgentStreamCardsPrototypeDiff(t *testing.T) {
 		assertStreamNear(t, "added count x", addedCount.Rect.X, filename.Rect.X+filename.Rect.Width+6)         // Probe `.diff-stats`.
 		assertStreamNear(t, "deleted count x", removedCount.Rect.X, addedCount.Rect.X+addedCount.Rect.Width+4) // Probe `.diff-stats`.
 		assertStreamNear(t, "diff hunk text y", hunk.Rect.Y-card.Y, 39)
+		if hunkBar.Rect.Width == 0 {
+			t.Fatal("diff hunk fill missing")
+		}
+		assertStreamNear(t, "hunk bar x offset", hunkBar.Rect.X-card.X, 1) // Probe 01-diff-sidebar-420-dark-stream2.json `.diff-hunk-bar`.
+		assertStreamNear(t, "hunk bar y offset", hunkBar.Rect.Y-card.Y, 36)
+		assertStreamNear(t, "hunk bar width", hunkBar.Rect.Width, card.Width-2)
+		assertStreamNear(t, "hunk bar height", hunkBar.Rect.Height, 23.2)
 		assertStreamNear(t, "first unified row top", firstLineNumber.Rect.Y-card.Y, 59.2) // Probe 01-diff-sidebar-420-dark-stream2.json `.diff-unified tr`.
-		assertStreamNear(t, "hunk bar height", 23.2, 23.2)                                // Probe 01-diff-sidebar-420-dark-stream2.json `.diff-hunk-bar`.
-		assertStreamNear(t, "first unified row height", 17.5, 17.7)                       // Probe 01-diff-sidebar-420-dark-stream2.json `.diff-unified tr`.
-		assertStreamNear(t, "line number column width", numberRule.Rect.X-card.X, 26.3)   // Probe 01-diff-sidebar-420-dark-stream2.json `.diff-unified .ln` right rule.
-		assertStreamNear(t, "code text x after sign", 76-firstLineNumber.Rect.X, 39)      // Probe 01-diff-sidebar-420-dark-stream2.json `.sig` plus 8px code padding.
+		if len(firstHunkNumbers) < 5 {
+			t.Fatalf("first hunk has %d line number texts, want 5", len(firstHunkNumbers))
+		}
+		for index := 1; index < 5; index++ {
+			assertStreamNear(t, fmt.Sprintf("unified row pitch %d", index), firstHunkNumbers[index].Rect.Y-firstHunkNumbers[index-1].Rect.Y, 17.7) // Probe 01-diff-sidebar-420-dark-stream2.json `.diff-unified .ln`.
+		}
+		assertStreamNear(t, "line number right rule offset", numberRule.Rect.X-card.X, 27.3) // Probe 01-diff-sidebar-420-dark-stream2.json `.diff-unified .ln` including 1pt rule.
 		if filename.Weight != "500" || !filename.Mono || filename.Cut {
 			t.Errorf("diff filename = %+v", filename)
 		}
 		var longestCode protoText
 		for _, text := range dump.Texts {
-			if strings.Contains(text.Text, `PREFIX = "idem:order:"`) && text.Rect.X == 76 && text.Rect.Y < 500 {
+			if strings.Contains(text.Text, `PREFIX = "idem:order:"`) && text.Rect.Y > hunk.Rect.Y && text.Rect.Y < hunk.Rect.Y+120 {
 				longestCode = text
 				break
 			}
@@ -106,7 +135,10 @@ func TestAgentStreamCardsPrototypeDiff(t *testing.T) {
 			t.Fatal("longest unified diff line missing")
 		}
 		assertStreamNear(t, "longest unified code box width equals measured text width", longestCode.Rect.Width, longestCode.Width) // Native capture measurement; the box and glyph width both measured 369pt.
-		assertStreamNear(t, "unified row height", 17.7, 17.7)                                                                       // Probe `.diff-unified tr`, 01-diff-sidebar-420-dark-stream2.json.
+		assertStreamNear(t, "prefix code text x offset", longestCode.Rect.X-card.X, 46.7)                                           // Probe `.diff-unified .sig` and CSS 1016 in 01-diff-sidebar-420-dark-stream2.json.
+		if longestCode.Cut {
+			t.Errorf("longest unified line is clipped: %+v", longestCode)
+		}
 		if strings.Count(longestCode.Text, "\n") != 0 {
 			t.Errorf("longest unified line wrapped: %+v", longestCode)
 		}
@@ -116,6 +148,7 @@ func TestAgentStreamCardsPrototypeDiff(t *testing.T) {
 		if addedCount.Color != protoColor(pp.h.app.agentTokens().successText) || removedCount.Color != protoColor(pp.h.app.agentTokens().dangerText) {
 			t.Errorf("stats colors = %q / %q", addedCount.Color, removedCount.Color)
 		}
+		streamCardsAssertChangedFilesAndFooter(t, dump, pp.h.app.language())
 
 		for _, hit := range dump.Hits {
 			if hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.stream2.diffToggle") && hit.Rect.Y > card.Y && hit.Rect.Y < card.Y+header.Height {
@@ -160,6 +193,99 @@ func TestAgentStreamCardsPrototypeDiff(t *testing.T) {
 			t.Fatal("permission preview state was not preserved")
 		}
 	})
+}
+
+func streamCardsAssertChangedFilesAndFooter(t *testing.T, dump protoDump, language i18n.Language) {
+	t.Helper()
+	paths := []string{
+		"order-service/src/main/java/com/acme/order/idempotency/IdempotencyGuard.java",
+		"order-service/src/main/java/com/acme/order/OrderCheckoutService.java",
+		"order-service/src/test/java/com/acme/order/OrderCheckoutServiceTest.java",
+	}
+	var card protoRect
+	for _, box := range dump.Boxes {
+		if box.Rect.Width > 370 && box.Rect.Height > 120 && box.Radius == agentRadiusMD {
+			card = box.Rect
+			break
+		}
+	}
+	if card.Width == 0 {
+		t.Fatal("changed-files card fill missing")
+	}
+	assertStreamNear(t, "changed-files card width", card.Width, 377) // Probe `.changed-summary-card`, 01-diff-sidebar-420-dark-stream2.json.
+	assertStreamNear(t, "changed-files card height", card.Height, 124.8)
+	var rows []protoHit
+	for _, path := range paths {
+		found := false
+		for _, hit := range dump.Hits {
+			if hit.Label == path {
+				rows = append(rows, hit)
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("changed-files row hit missing for %q", path)
+		}
+	}
+	for index, row := range rows {
+		assertStreamNear(t, fmt.Sprintf("changed-files row %d x offset", index), row.Rect.X-card.X, 1) // Probe `.changed-summary-row`, 01-diff-sidebar-420-dark-stream2.json.
+		assertStreamNear(t, fmt.Sprintf("changed-files row %d y offset", index), row.Rect.Y-card.Y, 36+29.25*float32(index))
+		assertStreamNear(t, fmt.Sprintf("changed-files row %d width", index), row.Rect.Width, 375)
+		assertStreamNear(t, fmt.Sprintf("changed-files row %d height", index), row.Rect.Height, 29.25)
+		var badge, pathText protoRect
+		for _, box := range dump.Boxes {
+			if box.Rect.Width == 15 && box.Rect.Height == 15 && box.Rect.Y+box.Rect.Height/2 >= row.Rect.Y && box.Rect.Y+box.Rect.Height/2 <= row.Rect.Y+row.Rect.Height {
+				badge = box.Rect
+				break
+			}
+		}
+		for _, text := range dump.Texts {
+			if strings.Contains(text.Text, "order-service/src/") && text.Rect.Y >= row.Rect.Y && text.Rect.Y < row.Rect.Y+row.Rect.Height {
+				pathText = text.Rect
+				break
+			}
+		}
+		if badge.Width == 0 || pathText.Width == 0 {
+			t.Fatalf("changed-files row %d badge/path missing", index)
+		}
+		assertStreamNear(t, fmt.Sprintf("changed-files row %d badge x", index), badge.X-row.Rect.X, 10)
+		assertStreamNear(t, fmt.Sprintf("changed-files row %d path x", index), pathText.X-row.Rect.X, 31)
+	}
+	copyLabel := i18n.Shared(language, "desktop.agents.copyReply")
+	regenLabel := i18n.Shared(language, "desktop.agents.stream2.regenerateAction")
+	var copyHit, regenHit protoHit
+	var copyText protoText
+	for _, hit := range dump.Hits {
+		if hit.Label == copyLabel && hit.Rect.Y > card.Y+card.Height {
+			copyHit = hit
+		}
+		if hit.Label == regenLabel && hit.Rect.Y > card.Y+card.Height {
+			regenHit = hit
+		}
+	}
+	for _, text := range dump.Texts {
+		if text.Text == copyLabel && copyHit.Rect.Y > 0 && text.Rect.Y >= copyHit.Rect.Y && text.Rect.Y < copyHit.Rect.Y+copyHit.Rect.Height {
+			copyText = text
+		}
+	}
+	if copyHit.Rect.Height == 0 || regenHit.Rect.Height == 0 {
+		t.Fatalf("turn footer actions missing copy=%+v regenerate=%+v", copyHit, regenHit)
+	}
+	assertStreamNear(t, "copy action height", copyHit.Rect.Height, 22) // Probe `.foot-action`, 01-diff-sidebar-420-footer-dark-stream2.json.
+	assertStreamNear(t, "copy label inset", copyText.Rect.X-copyHit.Rect.X, 6)
+	assertStreamNear(t, "regenerate action gap", regenHit.Rect.X-(copyHit.Rect.X+copyHit.Rect.Width), 4)
+	var footer protoRect
+	for _, box := range dump.Boxes {
+		if box.Rect.Width > 370 && box.Rect.Height == 24 && box.Rect.Y > card.Y+card.Height && box.Rect.Y < card.Y+card.Height+30 {
+			footer = box.Rect
+		}
+	}
+	if footer.Height == 0 {
+		// The footer row has no fill primitive, so its action hit is its measured top edge.
+		footer.Y, footer.Height = copyHit.Rect.Y, 24
+	}
+	assertStreamNear(t, "turn footer top gap", footer.Y-(card.Y+card.Height), 9) // Probe `.turn-footer`, footer probe `01-diff-sidebar-420-footer-dark-stream2.json`.
 }
 
 func streamCardsScrollToDiff(conversation *agentConversation, serial uint64) {

@@ -16,6 +16,7 @@ func agentStreamCardsScene(pp *protoParity) *agentConversation {
 		{Kind: "removal", OldLine: agentStreamLinePtr(21), Left: "    public boolean tryLock(String key, Duration ttl) {"},
 		{Kind: "addition", NewLine: agentStreamLinePtr(21), Right: "    private static final String PREFIX = \"idem:order:\";"},
 		{Kind: "context", OldLine: agentStreamLinePtr(22), NewLine: agentStreamLinePtr(22), Left: "    }"},
+		{Kind: "context", OldLine: agentStreamLinePtr(23), NewLine: agentStreamLinePtr(23), Left: "}"},
 	}
 	diff := conversation.diffs[serial]
 	diff.file.Lines = []core.GitDiffLine{
@@ -24,6 +25,7 @@ func agentStreamCardsScene(pp *protoParity) *agentConversation {
 		{LineType: "removed", OldLine: agentStreamLinePtr(21), Content: "    public boolean tryLock(String key, Duration ttl) {"},
 		{LineType: "added", NewLine: agentStreamLinePtr(21), Content: "    private static final String PREFIX = \"idem:order:\";"},
 		{LineType: "context", OldLine: agentStreamLinePtr(22), NewLine: agentStreamLinePtr(22), Content: "    }"},
+		{LineType: "context", OldLine: agentStreamLinePtr(23), NewLine: agentStreamLinePtr(23), Content: "}"},
 	}
 	diff.preview, diff.totalChanged, diff.previewTruncated = agentDiffPreviewLines(diff.file.Lines, agentDiffContextLines, agentDiffPreviewMax)
 	conversation.diffCollapsed = map[uint64]bool{
