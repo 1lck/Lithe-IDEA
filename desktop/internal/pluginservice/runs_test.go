@@ -54,6 +54,8 @@ func TestRunHelperProcess(t *testing.T) {
 		fmt.Println("hello from the run")
 		fmt.Fprintln(os.Stderr, "warning line")
 		os.Exit(3)
+	case "ok":
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(time.Minute)
 		os.Exit(0)
@@ -564,5 +566,202 @@ func TestWaitForPortGivesUpWhenTheProcessEnds(t *testing.T) {
 	cancel()
 	if err := WaitForDebugPort(ctx, port, make(chan struct{}), time.Minute); err == nil {
 		t.Fatal("a cancelled wait succeeded")
+	}
+}
+
+type recordedSpanLog struct {
+	mu      sync.Mutex
+	events  []core.LogEvent
+	emitted chan struct{}
+}
+
+func newRecordedSpanLog() *recordedSpanLog {
+	return &recordedSpanLog{emitted: make(chan struct{}, 16)}
+}
+
+func (l *recordedSpanLog) Emit(level core.LogLevel, event, op string, fields map[string]any) {
+	l.mu.Lock()
+	l.events = append(l.events, core.LogEvent{
+		Ts:     time.Now().UTC().Format(time.RFC3339Nano),
+		Level:  level,
+		Event:  event,
+		Op:     op,
+		Fields: fields,
+	})
+	l.mu.Unlock()
+	select {
+	case l.emitted <- struct{}{}:
+	default:
+	}
+}
+
+func (l *recordedSpanLog) snapshot() []core.LogEvent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]core.LogEvent(nil), l.events...)
+}
+
+func (l *recordedSpanLog) awaitTerminal(t *testing.T) []core.LogEvent {
+	t.Helper()
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	for {
+		events := l.snapshot()
+		for _, event := range events {
+			if event.Event == eventRunProcessExecution+".finished" || event.Event == eventRunProcessExecution+".failed" {
+				return events
+			}
+		}
+		select {
+		case <-l.emitted:
+		case <-timer.C:
+			t.Fatalf("timed out waiting for terminal %s span event; got %+v", eventRunProcessExecution, l.snapshot())
+		}
+	}
+}
+
+func validateSpanCatalogEvents(t *testing.T, events []core.LogEvent) {
+	t.Helper()
+	encoded, err := core.NewClient().EncodeLogBatch(context.Background(), core.LogBatch{
+		ValidateCatalog: true,
+		Events:          events,
+	})
+	if err != nil {
+		t.Fatalf("EncodeLogBatch: %v", err)
+	}
+	if len(encoded.Results) != len(events) {
+		t.Fatalf("encoded %d results, want %d", len(encoded.Results), len(events))
+	}
+	for index, result := range encoded.Results {
+		if result.Error != nil {
+			t.Fatalf("catalog rejected event %d (%s): %+v", index, events[index].Event, result.Error)
+		}
+	}
+}
+
+func TestRunStartLogsExecutionSpanForNonZeroExit(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+
+	ctx := core.WithOrigin(callerContext(runFixturePlugin), core.Origin{Operation: "op-plugin-nonzero"})
+	result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(h.params(t, "print", nil)))
+	startedRunID(t, result, refusal)
+	h.await(t, "non-zero run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	started, failed := events[0], events[1]
+	if started.Event != eventRunProcessExecution+".started" || started.Level != core.LevelDebug || started.Op != "op-plugin-nonzero" {
+		t.Fatalf("started = %+v", started)
+	}
+	if started.Fields["executable"] != core.LogPathField(os.Args[0]) {
+		t.Fatalf("started executable = %v, want %q", started.Fields["executable"], core.LogPathField(os.Args[0]))
+	}
+	if failed.Event != eventRunProcessExecution+".failed" || failed.Level != core.LevelError || failed.Op != "op-plugin-nonzero" {
+		t.Fatalf("failed = %+v", failed)
+	}
+	if failed.Fields["outcome"] != runOutcomeNonZeroExit || failed.Fields["exit_code"] != 3 {
+		t.Fatalf("failed outcome/exit_code = %+v", failed.Fields)
+	}
+	if failed.Fields["error"] == "" || failed.Fields["error_code"] != "unknown" || failed.Fields["error_domain"] != "go" {
+		t.Fatalf("failed error fields = %+v", failed.Fields)
+	}
+}
+
+func TestRunStartLogsExecutionSpanForCleanExit(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "ok", nil))
+	startedRunID(t, result, refusal)
+	h.await(t, "clean run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	if events[0].Event != eventRunProcessExecution+".started" || events[0].Level != core.LevelDebug {
+		t.Fatalf("started = %+v", events[0])
+	}
+	finished := events[1]
+	if finished.Event != eventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
+		t.Fatalf("finished = %+v", finished)
+	}
+	if finished.Fields["outcome"] != runOutcomeExited || finished.Fields["exit_code"] != 0 {
+		t.Fatalf("finished fields = %+v", finished.Fields)
+	}
+}
+
+func TestRunStopLogsCancelledExecutionSpanWithoutFailure(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "sleep", nil))
+	id := startedRunID(t, result, refusal)
+	if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{"runID":"`+id+`"}`); refusal != nil {
+		t.Fatalf("run/stop: %+v", refusal)
+	}
+	h.await(t, "cancelled run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	finished := events[1]
+	if finished.Event != eventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
+		t.Fatalf("finished = %+v", finished)
+	}
+	if finished.Fields["outcome"] != runOutcomeCancelled {
+		t.Fatalf("finished outcome = %+v, want %q", finished.Fields, runOutcomeCancelled)
+	}
+	if _, hasExitCode := finished.Fields["exit_code"]; hasExitCode {
+		t.Fatalf("cancelled span unexpectedly recorded exit_code: %+v", finished.Fields)
+	}
+	for _, event := range events {
+		if event.Event == eventRunProcessExecution+".failed" {
+			t.Fatalf("cancelled run recorded unexpected failure event: %+v", event)
+		}
+	}
+}
+
+func TestRunStartLogsStartFailedExecutionSpan(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+	missing := filepath.Join(t.TempDir(), "missing-binary")
+	h.service.Runs.Tools = func(_ context.Context, _, _ string) (RunExecutable, error) {
+		return RunExecutable{Path: missing}, nil
+	}
+
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "ok", nil))
+	if refusal == nil {
+		t.Fatalf("expected run/start refusal for missing executable, got %s", result)
+	}
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	failed := events[1]
+	if failed.Event != eventRunProcessExecution+".failed" || failed.Level != core.LevelError {
+		t.Fatalf("failed = %+v", failed)
+	}
+	if failed.Fields["executable"] != core.LogPathField(missing) {
+		t.Fatalf("executable = %v, want %q", failed.Fields["executable"], core.LogPathField(missing))
+	}
+	if failed.Fields["outcome"] != runOutcomeStartFailed {
+		t.Fatalf("outcome = %+v, want %q", failed.Fields, runOutcomeStartFailed)
+	}
+	if _, hasExitCode := failed.Fields["exit_code"]; hasExitCode {
+		t.Fatalf("start failure unexpectedly recorded exit_code: %+v", failed.Fields)
 	}
 }

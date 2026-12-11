@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,7 +63,9 @@ func TestEveryLoggedEventIsAcceptedByTheKernel(t *testing.T) {
 	// The scan must keep finding the calls it was written against, or a change to how the
 	// client logs would make this test pass by checking nothing.
 	for _, event := range []string{"app.session.started", "app.action.performed", "app.notification.operation_failed",
-		"app.notification.operation_rejected", "app.background.operation_failed", "app.settings.decode_failed"} {
+		"app.notification.operation_rejected", "app.background.operation_failed", "app.settings.decode_failed",
+		"app.shell.environment.started", "app.shell.environment.finished", "app.shell.environment.failed",
+		"run.process.execution.started", "run.process.execution.finished", "run.process.execution.failed"} {
 		if !seen[event] {
 			t.Errorf("the scan found no call that logs %s", event)
 		}
@@ -307,6 +310,9 @@ func readLogCatalog(t *testing.T) logCatalog {
 				Fields map[string]struct {
 					Type string `json:"type"`
 				} `json:"fields"`
+				Span *struct {
+					FailureLevel string `json:"failureLevel"`
+				} `json:"span"`
 			} `json:"events"`
 		}
 		if err := json.Unmarshal(data, &file); err != nil {
@@ -324,7 +330,18 @@ func readLogCatalog(t *testing.T) logCatalog {
 					keys[name] = field.Type
 				}
 			}
-			catalog[event.ID] = keys
+			if event.Span == nil {
+				catalog[event.ID] = keys
+				continue
+			}
+			catalog[event.ID+".started"] = maps.Clone(keys)
+			finished := maps.Clone(keys)
+			finished["duration_ms"] = "duration"
+			catalog[event.ID+".finished"] = finished
+			failed := maps.Clone(keys)
+			failed["duration_ms"] = "duration"
+			failed["error"], failed["error_code"], failed["error_domain"] = "error", "token", "token"
+			catalog[event.ID+".failed"] = failed
 		}
 	}
 	return catalog
@@ -376,10 +393,15 @@ type logScan struct {
 
 // logPackage is one directory of production files.
 type logPackage struct {
-	dir    string
-	files  []*ast.File
-	consts map[string]ast.Expr
-	funcs  map[string][]*ast.FuncDecl
+	dir               string
+	files             []*ast.File
+	consts            map[string]ast.Expr
+	funcs             map[string][]*ast.FuncDecl
+	structSpanFields  map[string]map[string]bool
+	funcSpanReturns   map[string]bool
+	funcStructReturns map[string]string
+	spanStarts        map[*ast.CallExpr]*spanStartBinding
+	spanTerms         []*spanTermCall
 }
 
 // logSink is a client function whose parameters decide the level, the event, the field keys
@@ -422,7 +444,8 @@ type logFrame struct {
 	// parent is the frame of the caller; nil for the function that chose the event.
 	parent *logFrame
 	// hits collects the parameters read while no caller supplies them, when finding sinks.
-	hits map[string]bool
+	hits         map[string]bool
+	matchedTerms map[*ast.CallExpr]bool
 }
 
 func scanLogSources(t *testing.T, root string) *logScan {
@@ -453,7 +476,15 @@ func scanLogSources(t *testing.T, root string) *logScan {
 			dir := filepath.ToSlash(rel)
 			pkg := s.packages[dir]
 			if pkg == nil {
-				pkg = &logPackage{dir: dir, consts: map[string]ast.Expr{}, funcs: map[string][]*ast.FuncDecl{}}
+				pkg = &logPackage{
+					dir:               dir,
+					consts:            map[string]ast.Expr{},
+					funcs:             map[string][]*ast.FuncDecl{},
+					structSpanFields:  map[string]map[string]bool{},
+					funcSpanReturns:   map[string]bool{},
+					funcStructReturns: map[string]string{},
+					spanStarts:        map[*ast.CallExpr]*spanStartBinding{},
+				}
 				s.packages[dir] = pkg
 			}
 			pkg.files = append(pkg.files, file)
@@ -483,6 +514,7 @@ func scanLogSources(t *testing.T, root string) *logScan {
 			t.Fatal(err)
 		}
 	}
+	s.indexSpans()
 	return s
 }
 
@@ -517,6 +549,7 @@ func (s *logScan) sites() []logSite {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
+	matchedTerms := map[*ast.CallExpr]bool{}
 	var out []logSite
 	for _, dir := range dirs {
 		pkg := s.packages[dir]
@@ -530,7 +563,7 @@ func (s *logScan) sites() []logSite {
 				// A function that is only ever called is read through its callers, which
 				// supply the values; one that is also passed around is read on its own too.
 				alone := sink == nil || s.escapes(pkg, fn)
-				top := &logFrame{scan: s, pkg: pkg, decl: fn, busy: map[string]bool{}}
+				top := &logFrame{scan: s, pkg: pkg, decl: fn, busy: map[string]bool{}, matchedTerms: matchedTerms}
 				for _, call := range s.calls(pkg, fn) {
 					if !alone && slices.Contains(sink.calls, call) {
 						continue
@@ -541,6 +574,16 @@ func (s *logScan) sites() []logSite {
 					}
 				}
 			}
+		}
+		for _, term := range pkg.spanTerms {
+			if matchedTerms[term.call] {
+				continue
+			}
+			out = append(out, logSite{
+				where:   []string{s.position(term.call)},
+				origin:  pkg.dir + "." + term.fn.Name.Name,
+				problem: "span " + term.kindName() + " has no matching StartLogSpan",
+			})
 		}
 	}
 	return out
@@ -586,10 +629,15 @@ func (s *logScan) findSinks() {
 
 // calls lists the calls in fn that log, directly or through a sink.
 func (s *logScan) calls(pkg *logPackage, fn *ast.FuncDecl) []*ast.CallExpr {
+	if isIgnoredSpanInternal(pkg, fn) {
+		return nil
+	}
 	var out []*ast.CallExpr
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok {
 			if _, ok := s.sinkCall(pkg, call); ok {
+				out = append(out, call)
+			} else if isStartLogSpanCall(pkg, call) {
 				out = append(out, call)
 			}
 		}
@@ -748,6 +796,9 @@ func (f *logFrame) sites(call *ast.CallExpr, where []string) []logSite {
 	}
 	targets, _ := f.scan.sinkCall(f.pkg, call)
 	if len(targets) == 0 {
+		if isStartLogSpanCall(f.pkg, call) {
+			return f.spanSites(call, where)
+		}
 		site := logSite{where: where}
 		level, levelOK := f.text(call.Args[0])
 		event, eventOK := f.text(call.Args[1])
@@ -785,7 +836,7 @@ func (f *logFrame) enter(pkg *logPackage, decl *ast.FuncDecl, args []ast.Expr) *
 			bound[name] = logBound{expr: args[i], frame: f}
 		}
 	}
-	return &logFrame{scan: f.scan, pkg: pkg, decl: decl, args: bound, depth: f.depth + 1, busy: map[string]bool{}, parent: f}
+	return &logFrame{scan: f.scan, pkg: pkg, decl: decl, args: bound, depth: f.depth + 1, busy: map[string]bool{}, parent: f, matchedTerms: f.matchedTerms}
 }
 
 // active reports whether decl is being read in f or one of its callers.
@@ -1014,4 +1065,648 @@ func (f *logFrame) callFields(call *ast.CallExpr) (map[string]*logBound, bool) {
 		}
 	}
 	return out, found
+}
+
+type spanTermKind uint8
+
+const (
+	spanFinish spanTermKind = iota + 1
+	spanFail
+)
+
+type spanFieldKey struct {
+	structName string
+	fieldName  string
+}
+
+type spanStartBinding struct {
+	fn        *ast.FuncDecl
+	localVars map[string]bool
+	fieldKeys map[spanFieldKey]bool
+}
+
+type spanTermCall struct {
+	pkg         *logPackage
+	fn          *ast.FuncDecl
+	call        *ast.CallExpr
+	kind        spanTermKind
+	directStart *ast.CallExpr
+	local       string
+	field       spanFieldKey
+}
+
+func (c *spanTermCall) kindName() string {
+	if c.kind == spanFail {
+		return "Fail"
+	}
+	return "Finish"
+}
+
+func isIgnoredSpanInternal(pkg *logPackage, fn *ast.FuncDecl) bool {
+	if pkg.dir != "internal/core" {
+		return false
+	}
+	recv := receiverBaseName(fn)
+	switch {
+	case recv == "" && fn.Name.Name == "StartLogSpan":
+		return true
+	case recv == "LogSpan" && (fn.Name.Name == "Finish" || fn.Name.Name == "Fail"):
+		return true
+	case recv == "BufferedLogEmitter" && (fn.Name.Name == "Emit" || fn.Name.Name == "Attach"):
+		return true
+	default:
+		return false
+	}
+}
+
+func receiverBaseName(fn *ast.FuncDecl) string {
+	if fn == nil || fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return ""
+	}
+	return typeBaseName(fn.Recv.List[0].Type)
+}
+
+func typeBaseName(expr ast.Expr) string {
+	switch t := ast.Unparen(expr).(type) {
+	case *ast.StarExpr:
+		return typeBaseName(t.X)
+	case *ast.Ident:
+		return t.Name
+	case *ast.SelectorExpr:
+		return t.Sel.Name
+	}
+	return ""
+}
+
+func isLogSpanType(pkg *logPackage, expr ast.Expr) bool {
+	if expr == nil {
+		return false
+	}
+	if star, ok := ast.Unparen(expr).(*ast.StarExpr); ok {
+		expr = star.X
+	}
+	switch t := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		return pkg.dir == "internal/core" && t.Name == "LogSpan"
+	case *ast.SelectorExpr:
+		id, ok := t.X.(*ast.Ident)
+		return ok && id.Name == "core" && t.Sel.Name == "LogSpan"
+	}
+	return false
+}
+
+func isStartLogSpanCall(pkg *logPackage, call *ast.CallExpr) bool {
+	if call == nil || len(call.Args) != 6 {
+		return false
+	}
+	switch fun := ast.Unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		id, ok := fun.X.(*ast.Ident)
+		return ok && id.Name == "core" && fun.Sel.Name == "StartLogSpan"
+	case *ast.Ident:
+		return pkg.dir == "internal/core" && fun.Name == "StartLogSpan"
+	}
+	return false
+}
+
+func compositeStructName(expr ast.Expr) string {
+	e := ast.Unparen(expr)
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
+		e = ast.Unparen(u.X)
+	}
+	lit, ok := e.(*ast.CompositeLit)
+	if !ok {
+		return ""
+	}
+	return typeBaseName(lit.Type)
+}
+
+func exprStructType(expr ast.Expr, varTypes, funcReturns map[string]string) string {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		return varTypes[e.Name]
+	case *ast.CallExpr:
+		switch fun := e.Fun.(type) {
+		case *ast.Ident:
+			return funcReturns[fun.Name]
+		case *ast.SelectorExpr:
+			return funcReturns[fun.Sel.Name]
+		}
+	}
+	return compositeStructName(expr)
+}
+
+func (s *logScan) indexSpans() {
+	for _, pkg := range s.packages {
+		for _, file := range pkg.files {
+			for _, decl := range file.Decls {
+				switch d := decl.(type) {
+				case *ast.GenDecl:
+					if d.Tok != token.TYPE {
+						continue
+					}
+					for _, spec := range d.Specs {
+						ts, ok := spec.(*ast.TypeSpec)
+						if !ok {
+							continue
+						}
+						st, ok := ts.Type.(*ast.StructType)
+						if !ok || st.Fields == nil {
+							continue
+						}
+						for _, field := range st.Fields.List {
+							if !isLogSpanType(pkg, field.Type) {
+								continue
+							}
+							if pkg.structSpanFields[ts.Name.Name] == nil {
+								pkg.structSpanFields[ts.Name.Name] = map[string]bool{}
+							}
+							for _, name := range field.Names {
+								pkg.structSpanFields[ts.Name.Name][name.Name] = true
+							}
+						}
+					}
+				case *ast.FuncDecl:
+					if d.Type.Results == nil || len(d.Type.Results.List) != 1 {
+						continue
+					}
+					resType := d.Type.Results.List[0].Type
+					if isLogSpanType(pkg, resType) && !(pkg.dir == "internal/core" && d.Name.Name == "StartLogSpan") {
+						pkg.funcSpanReturns[d.Name.Name] = true
+					}
+					if name := typeBaseName(resType); name != "" {
+						pkg.funcStructReturns[d.Name.Name] = name
+					}
+				}
+			}
+		}
+		for _, file := range pkg.files {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Body == nil || isIgnoredSpanInternal(pkg, fn) {
+					continue
+				}
+				indexFuncSpans(pkg, fn)
+			}
+		}
+	}
+}
+
+func indexFuncSpans(pkg *logPackage, fn *ast.FuncDecl) {
+	varTypes := map[string]string{}
+	spanVars := map[string]bool{}
+	recordFieldTypes := func(fields *ast.FieldList) {
+		if fields == nil {
+			return
+		}
+		for _, field := range fields.List {
+			base := typeBaseName(field.Type)
+			isSpan := isLogSpanType(pkg, field.Type)
+			for _, name := range field.Names {
+				if base != "" {
+					varTypes[name.Name] = base
+				}
+				if isSpan {
+					spanVars[name.Name] = true
+				}
+			}
+		}
+	}
+	recordFieldTypes(fn.Recv)
+	recordFieldTypes(fn.Type.Params)
+
+	// Pass 1: collect local variable types and variables that hold *core.LogSpan.
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch stmt := n.(type) {
+		case *ast.ValueSpec:
+			base := typeBaseName(stmt.Type)
+			isSpan := isLogSpanType(pkg, stmt.Type)
+			for i, name := range stmt.Names {
+				if base != "" {
+					varTypes[name.Name] = base
+				}
+				if isSpan {
+					spanVars[name.Name] = true
+				}
+				if i < len(stmt.Values) {
+					if t := exprStructType(stmt.Values[i], varTypes, pkg.funcStructReturns); t != "" {
+						varTypes[name.Name] = t
+					}
+					if isSpanValueExpr(pkg, stmt.Values[i], spanVars) {
+						spanVars[name.Name] = true
+					}
+				}
+			}
+		case *ast.AssignStmt:
+			if len(stmt.Lhs) == len(stmt.Rhs) {
+				for i, lhs := range stmt.Lhs {
+					id, ok := lhs.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					if t := exprStructType(stmt.Rhs[i], varTypes, pkg.funcStructReturns); t != "" {
+						varTypes[id.Name] = t
+					}
+					if isSpanValueExpr(pkg, stmt.Rhs[i], spanVars) {
+						spanVars[id.Name] = true
+					}
+				}
+			}
+		}
+		return true
+	})
+
+	// Pass 2: record StartLogSpan bindings (local variables and struct fields).
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.AssignStmt:
+			if len(node.Lhs) == len(node.Rhs) {
+				for i, rhs := range node.Rhs {
+					call, ok := ast.Unparen(rhs).(*ast.CallExpr)
+					if !ok || !isStartLogSpanCall(pkg, call) {
+						continue
+					}
+					binding := ensureSpanBinding(pkg, fn, call)
+					switch lhs := ast.Unparen(node.Lhs[i]).(type) {
+					case *ast.Ident:
+						binding.localVars[lhs.Name] = true
+					case *ast.SelectorExpr:
+						if st := exprStructType(lhs.X, varTypes, pkg.funcStructReturns); st != "" && pkg.structSpanFields[st][lhs.Sel.Name] {
+							binding.fieldKeys[spanFieldKey{st, lhs.Sel.Name}] = true
+						}
+					}
+				}
+			}
+		case *ast.CompositeLit:
+			st := typeBaseName(node.Type)
+			if st == "" {
+				break
+			}
+			for _, elt := range node.Elts {
+				kv, ok := elt.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				keyID, ok := kv.Key.(*ast.Ident)
+				if !ok || !pkg.structSpanFields[st][keyID.Name] {
+					continue
+				}
+				if call, ok := ast.Unparen(kv.Value).(*ast.CallExpr); ok && isStartLogSpanCall(pkg, call) {
+					ensureSpanBinding(pkg, fn, call).fieldKeys[spanFieldKey{st, keyID.Name}] = true
+				}
+			}
+		case *ast.CallExpr:
+			if isStartLogSpanCall(pkg, node) {
+				ensureSpanBinding(pkg, fn, node)
+			}
+		}
+		return true
+	})
+
+	// Propagate local span variables into aliases and struct fields in the same function.
+	for _, binding := range pkg.spanStarts {
+		if binding.fn != fn {
+			continue
+		}
+		for changed := true; changed; {
+			changed = false
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch node := n.(type) {
+				case *ast.AssignStmt:
+					if len(node.Lhs) == len(node.Rhs) {
+						for i, rhs := range node.Rhs {
+							rhsID, ok := ast.Unparen(rhs).(*ast.Ident)
+							if !ok || !binding.localVars[rhsID.Name] {
+								continue
+							}
+							switch lhs := ast.Unparen(node.Lhs[i]).(type) {
+							case *ast.Ident:
+								if !binding.localVars[lhs.Name] {
+									binding.localVars[lhs.Name] = true
+									changed = true
+								}
+							case *ast.SelectorExpr:
+								if st := exprStructType(lhs.X, varTypes, pkg.funcStructReturns); st != "" && pkg.structSpanFields[st][lhs.Sel.Name] {
+									fk := spanFieldKey{st, lhs.Sel.Name}
+									if !binding.fieldKeys[fk] {
+										binding.fieldKeys[fk] = true
+										changed = true
+									}
+								}
+							}
+						}
+					}
+				case *ast.CompositeLit:
+					st := typeBaseName(node.Type)
+					if st == "" {
+						break
+					}
+					for _, elt := range node.Elts {
+						kv, ok := elt.(*ast.KeyValueExpr)
+						if !ok {
+							continue
+						}
+						keyID, ok := kv.Key.(*ast.Ident)
+						if !ok || !pkg.structSpanFields[st][keyID.Name] {
+							continue
+						}
+						if rhsID, ok := ast.Unparen(kv.Value).(*ast.Ident); ok && binding.localVars[rhsID.Name] {
+							fk := spanFieldKey{st, keyID.Name}
+							if !binding.fieldKeys[fk] {
+								binding.fieldKeys[fk] = true
+								changed = true
+							}
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+
+	// Pass 3: index Finish/Fail terminal calls on *core.LogSpan receivers in fn.
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		var kind spanTermKind
+		switch {
+		case sel.Sel.Name == "Finish" && len(call.Args) == 1:
+			kind = spanFinish
+		case sel.Sel.Name == "Fail" && len(call.Args) == 2:
+			kind = spanFail
+		default:
+			return true
+		}
+		switch recv := ast.Unparen(sel.X).(type) {
+		case *ast.Ident:
+			if spanVars[recv.Name] {
+				pkg.spanTerms = append(pkg.spanTerms, &spanTermCall{
+					pkg: pkg, fn: fn, call: call, kind: kind, local: recv.Name,
+				})
+			}
+		case *ast.SelectorExpr:
+			fieldName := recv.Sel.Name
+			st := exprStructType(recv.X, varTypes, pkg.funcStructReturns)
+			if st == "" {
+				st = uniqueStructWithSpanField(pkg, fieldName)
+			}
+			if st != "" && pkg.structSpanFields[st][fieldName] {
+				pkg.spanTerms = append(pkg.spanTerms, &spanTermCall{
+					pkg: pkg, fn: fn, call: call, kind: kind, field: spanFieldKey{st, fieldName},
+				})
+			}
+		case *ast.CallExpr:
+			if isStartLogSpanCall(pkg, recv) {
+				pkg.spanTerms = append(pkg.spanTerms, &spanTermCall{
+					pkg: pkg, fn: fn, call: call, kind: kind, directStart: recv,
+				})
+			}
+		}
+		return true
+	})
+}
+
+func isSpanValueExpr(pkg *logPackage, expr ast.Expr, spanVars map[string]bool) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.CallExpr:
+		if isStartLogSpanCall(pkg, e) {
+			return true
+		}
+		switch fun := e.Fun.(type) {
+		case *ast.Ident:
+			return pkg.funcSpanReturns[fun.Name]
+		case *ast.SelectorExpr:
+			return pkg.funcSpanReturns[fun.Sel.Name]
+		}
+	case *ast.Ident:
+		return spanVars[e.Name]
+	}
+	return false
+}
+
+func ensureSpanBinding(pkg *logPackage, fn *ast.FuncDecl, call *ast.CallExpr) *spanStartBinding {
+	if b, ok := pkg.spanStarts[call]; ok {
+		return b
+	}
+	b := &spanStartBinding{
+		fn:        fn,
+		localVars: map[string]bool{},
+		fieldKeys: map[spanFieldKey]bool{},
+	}
+	pkg.spanStarts[call] = b
+	return b
+}
+
+func uniqueStructWithSpanField(pkg *logPackage, fieldName string) string {
+	found := ""
+	for st, fields := range pkg.structSpanFields {
+		if !fields[fieldName] {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = st
+	}
+	return found
+}
+
+func cloneBoundMap(src map[string]*logBound) map[string]*logBound {
+	out := make(map[string]*logBound, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func (f *logFrame) spanSites(call *ast.CallExpr, where []string) []logSite {
+	event, eventOK := f.text(call.Args[2])
+	finishedLevel, finOK := f.text(call.Args[3])
+	failedLevel, failOK := f.text(call.Args[4])
+	baseFields, baseOK := f.fields(call.Args[5])
+
+	started := logSite{
+		where:  where,
+		level:  LevelDebug,
+		event:  event + ".started",
+		fields: cloneBoundMap(baseFields),
+	}
+	switch {
+	case !eventOK:
+		started.problem = "the span event id is not a constant"
+		return []logSite{started}
+	case !finOK:
+		started.problem = "the span finished level is not a constant"
+		return []logSite{started}
+	case !failOK:
+		started.problem = "the span failed level is not a constant"
+		return []logSite{started}
+	case !baseOK:
+		started.problem = "the span base field keys cannot be read from the source"
+		return []logSite{started}
+	}
+
+	out := []logSite{started}
+	binding := f.pkg.spanStarts[call]
+	for _, term := range f.pkg.spanTerms {
+		matched := term.directStart == call ||
+			(binding != nil && term.fn == binding.fn && term.local != "" && binding.localVars[term.local]) ||
+			(binding != nil && term.field != (spanFieldKey{}) && binding.fieldKeys[term.field])
+		if !matched {
+			continue
+		}
+		if f.matchedTerms != nil {
+			f.matchedTerms[term.call] = true
+		}
+		termFrame := f
+		if term.fn != f.decl {
+			termFrame = &logFrame{scan: f.scan, pkg: f.pkg, decl: term.fn, busy: map[string]bool{}, matchedTerms: f.matchedTerms}
+		}
+		extraExpr := term.call.Args[0]
+		if term.kind == spanFail {
+			extraExpr = term.call.Args[1]
+		}
+		extraFields, extraOK := termFrame.fields(extraExpr)
+		merged := cloneBoundMap(baseFields)
+		maps.Copy(merged, extraFields)
+		merged["duration_ms"] = nil
+		termWhere := append(slices.Clone(where), f.scan.position(term.call))
+
+		site := logSite{
+			where:  termWhere,
+			fields: merged,
+		}
+		if term.kind == spanFinish {
+			site.level = LogLevel(finishedLevel)
+			site.event = event + ".finished"
+		} else {
+			site.level = LogLevel(failedLevel)
+			site.event = event + ".failed"
+			maps.Copy(merged, logErrorKeys("error"))
+		}
+		if !extraOK {
+			site.problem = "the span field keys cannot be read from the source"
+		}
+		out = append(out, site)
+	}
+	return out
+}
+
+func TestSpanSiteScannerCatchesInvalidSpanSites(t *testing.T) {
+	root := t.TempDir()
+	cmdDir := filepath.Join(root, "cmd", "fake")
+	pkgDir := filepath.Join(root, "internal", "badspans")
+	for _, dir := range []string{cmdDir, pkgDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(cmdDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := `package badspans
+
+import (
+	"context"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+)
+
+func badEventID(ctx context.Context, e core.LogEmitter, err error) {
+	s := core.StartLogSpan(ctx, e, "app.shell.typo", core.LevelInfo, core.LevelWarn, map[string]any{"shell": "zsh", "source": "startup"})
+	s.Finish(nil)
+	s.Fail(err, nil)
+}
+
+func badFailedLevel(ctx context.Context, e core.LogEmitter, err error) {
+	s := core.StartLogSpan(ctx, e, "app.shell.environment", core.LevelInfo, core.LevelError, map[string]any{"shell": "zsh", "source": "startup"})
+	s.Fail(err, nil)
+}
+
+func missingField(ctx context.Context, e core.LogEmitter) {
+	s := core.StartLogSpan(ctx, e, "app.shell.environment", core.LevelInfo, core.LevelWarn, map[string]any{"shell": "zsh"})
+	s.Finish(nil)
+}
+
+func unknownExtraField(ctx context.Context, e core.LogEmitter, err error) {
+	s := core.StartLogSpan(ctx, e, "app.shell.environment", core.LevelInfo, core.LevelWarn, map[string]any{"shell": "zsh", "source": "startup"})
+	s.Finish(map[string]any{"bogus_finish": 1})
+	s.Fail(err, map[string]any{"bogus_fail": 2})
+}
+
+func dynamicExtraFields(ctx context.Context, e core.LogEmitter, extra map[string]any) {
+	s := core.StartLogSpan(ctx, e, "app.shell.environment", core.LevelInfo, core.LevelWarn, map[string]any{"shell": "zsh", "source": "startup"})
+	s.Finish(extra)
+}
+
+func orphanFinish(s *core.LogSpan) {
+	s.Finish(nil)
+}
+`
+	if err := os.WriteFile(filepath.Join(pkgDir, "bad.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	scan := scanLogSources(t, root)
+	catalog := readLogCatalog(t)
+	allSites := scan.sites()
+
+	problems := map[string]string{}
+	var checkSites []logSite
+	for _, site := range allSites {
+		if site.problem != "" {
+			problems[site.origin] = site.problem
+			continue
+		}
+		checkSites = append(checkSites, site)
+	}
+	if problems["internal/badspans.dynamicExtraFields"] == "" {
+		t.Fatalf("expected dynamicExtraFields to report a problem, got %+v", problems)
+	}
+	if problems["internal/badspans.orphanFinish"] == "" {
+		t.Fatalf("expected orphanFinish to report a problem, got %+v", problems)
+	}
+
+	events := make([]LogEvent, len(checkSites))
+	for i, site := range checkSites {
+		fields := map[string]any{}
+		for key, bound := range site.fields {
+			fields[key] = catalog.value(site.event, key, bound)
+		}
+		events[i] = LogEvent{
+			Ts:     "2026-12-10T12:00:00.000Z",
+			Level:  site.level,
+			Seq:    uint64(i + 1),
+			Event:  site.event,
+			Fields: fields,
+		}
+	}
+	batch, err := NewClient().EncodeLogBatch(context.Background(), LogBatch{Events: events, ValidateCatalog: true})
+	if err != nil {
+		t.Fatalf("EncodeLogBatch: %v", err)
+	}
+	rejectedByOrigin := map[string]int{}
+	for i, res := range batch.Results {
+		site := checkSites[i]
+		if res.Error != nil {
+			rejectedByOrigin[site.origin] = res.Error.Code
+		}
+	}
+	wantCodes := map[string]int{
+		"internal/badspans.badEventID":        -32053,
+		"internal/badspans.badFailedLevel":    -32057,
+		"internal/badspans.missingField":      -32054,
+		"internal/badspans.unknownExtraField": -32056,
+	}
+	for origin, want := range wantCodes {
+		if got := rejectedByOrigin[origin]; got != want {
+			t.Errorf("%s rejection code = %d, want %d (all rejections: %v)", origin, got, want, rejectedByOrigin)
+		}
+	}
 }
