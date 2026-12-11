@@ -603,18 +603,18 @@ func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 	t.Cleanup(func() {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer stopCancel()
-		if err := client.StopPluginBackend(stopCtx, started.SessionID); err != nil {
-			t.Errorf("stop backend: %v", err)
-			return
-		}
 		for {
-			if err := client.DestroyPluginBackend(stopCtx, started.SessionID); err == nil {
+			receipt, err := client.StopPluginBackend(stopCtx, started.SessionID, 250)
+			if err != nil {
+				t.Errorf("stop backend: %v", err)
 				return
 			}
-			if _, err := client.WaitBackendEvents(stopCtx, started.SessionID, 250); err != nil {
-				t.Errorf("wait backend stop: %v", err)
-				return
+			if receipt.Disposable {
+				break
 			}
+		}
+		if _, err := client.DestroyPluginBackend(stopCtx, started.SessionID); err != nil {
+			t.Errorf("destroy backend: %v", err)
 		}
 	})
 

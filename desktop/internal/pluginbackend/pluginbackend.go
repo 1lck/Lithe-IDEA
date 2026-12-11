@@ -33,11 +33,15 @@ import (
 const (
 	// EventHostRequest is the runtime event carrying one forwarded host request.
 	EventHostRequest = "hostRequest"
-	// EventExit is the runtime event that ends a session.
-	EventExit = "exit"
 	// eventWaitMilliseconds bounds one event wait. Core returns as soon as an
 	// event arrives, so this is an idle bound rather than a delay.
 	eventWaitMilliseconds = 5000
+	// defaultStopTimeout bounds StopAndDispose when the caller's context has no deadline.
+	defaultStopTimeout = 30 * time.Second
+	// maxStopWaitMilliseconds caps each bounded lsp.stopServer wait request.
+	maxStopWaitMilliseconds = 60_000
+	// destroyCleanupTimeout bounds lsp.destroyServer after the session becomes disposable.
+	destroyCleanupTimeout = 5 * time.Second
 )
 
 var (
@@ -90,8 +94,8 @@ type Kernel interface {
 	StartPluginBackend(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error)
 	StartPluginLanguageServer(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error)
 	WaitBackendEvents(ctx context.Context, session string, timeoutMilliseconds int) ([]core.BackendEvent, error)
-	StopPluginBackend(ctx context.Context, session string) error
-	DestroyPluginBackend(ctx context.Context, session string) error
+	StopPluginBackend(ctx context.Context, session string, waitMilliseconds int) (core.PluginBackendStopReceipt, error)
+	DestroyPluginBackend(ctx context.Context, session string) (core.PluginBackendDestroyReceipt, error)
 	SetDetailedDiagnostics(ctx context.Context, session string, enabled bool) error
 	RespondPluginHostRequest(ctx context.Context, session, requestID string, result json.RawMessage, failure *core.PluginHostFailure) error
 	DescribePluginHostAPI(ctx context.Context) ([]core.PluginHostAPIMethod, error)
@@ -218,7 +222,8 @@ type Runner struct {
 	// that does not carry its own. Zero keeps Core's default.
 	initializeTimeout time.Duration
 	// logFacts receives the catalog facts Core attaches to runtime events. Nil
-	// drops them.
+	// drops them. logMu serializes batch forwarding between Serve and StopAndDispose.
+	logMu    sync.Mutex
 	logFacts LogFacts
 	// hostAPIFailed receives Core host-API catalog or authorization failures.
 	hostAPIFailed atomic.Pointer[HostAPIFailed]
@@ -268,10 +273,10 @@ func (r *Runner) reportHostAPIFailure(ctx context.Context, stage string, err err
 func (r *Runner) SetLogFacts(sink LogFacts) { r.logFacts = sink }
 
 // forwardLog hands the catalog fact event carries to the sink, once. Core puts a
-// fact on any event type, the exit event included, and leaves the identity off a
-// fact that failed its own catalog check, so only an event with an id and a
-// level is a fact. Numbers are kept as written, so a large integer is not
-// rounded on its way to the writer.
+// fact on any event type, terminal stateChanged events included, and leaves the
+// identity off a fact that failed its own catalog check, so only an event with
+// an id and a level is a fact. Numbers are kept as written, so a large integer is
+// not rounded on its way to the writer.
 func (r *Runner) forwardLog(event core.BackendEvent) {
 	if r.logFacts == nil || event.Event == "" || event.Level == "" {
 		return
@@ -285,6 +290,20 @@ func (r *Runner) forwardLog(event core.BackendEvent) {
 		}
 	}
 	r.logFacts(core.LogLevel(event.Level), event.Event, fields)
+}
+
+// forwardLogBatch forwards the catalog facts in one event batch under logMu so
+// concurrent Serve and StopAndDispose drains keep batch ordering intact. logMu
+// is never held across user EventObserver callbacks.
+func (r *Runner) forwardLogBatch(events []core.BackendEvent) {
+	if r.logFacts == nil || len(events) == 0 {
+		return
+	}
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
+	for _, event := range events {
+		r.forwardLog(event)
+	}
 }
 
 // SetInitializeTimeout sets the startup-handshake deadline of every backend
@@ -641,7 +660,8 @@ func (r *Runner) RequestStop(ctx context.Context, session Session) error {
 	if session.ID == "" {
 		return ErrNoSession
 	}
-	return r.kernel.StopPluginBackend(ctx, session.ID)
+	_, err := r.kernel.StopPluginBackend(ctx, session.ID, 0)
+	return err
 }
 
 // StopAndDispose also reports whether Core released the session. A graceful
@@ -655,27 +675,49 @@ func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, err
 		return false, ErrNoSession
 	}
 	r.untrackTrace(session.ID)
-	stopErr := r.kernel.StopPluginBackend(ctx, session.ID)
-	// Core keeps the session until its shutdown reaches a terminal state, so a
-	// destroy immediately after stop is normally refused. Wait for queued
-	// lifecycle events instead of treating that refusal as a cleanup failure.
-	var destroyErr error
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, defaultStopTimeout)
+		defer cancel()
+	}
+	deadline, _ := ctx.Deadline()
+	var firstStopErr error
 	for {
-		destroyErr = r.kernel.DestroyPluginBackend(ctx, session.ID)
-		if destroyErr == nil || ctx.Err() != nil {
+		if err := ctx.Err(); err != nil {
+			return false, errors.Join(firstStopErr, err)
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false, errors.Join(firstStopErr, context.DeadlineExceeded)
+		}
+		waitMs := 1
+		if remaining >= time.Millisecond {
+			waitMs = int(remaining / time.Millisecond)
+		}
+		if waitMs > maxStopWaitMilliseconds {
+			waitMs = maxStopWaitMilliseconds
+		}
+		receipt, stopErr := r.kernel.StopPluginBackend(ctx, session.ID, waitMs)
+		if stopErr != nil && firstStopErr == nil {
+			firstStopErr = stopErr
+		}
+		if receipt.Disposable {
 			break
 		}
-		events, waitErr := r.kernel.WaitBackendEvents(ctx, session.ID, 250)
-		if waitErr != nil {
-			break
-		}
-		// The session's last lifecycle facts arrive here when nothing serves it
-		// any more.
-		for _, event := range events {
-			r.forwardLog(event)
+		if stopErr != nil {
+			if receipt.State == "stopping" {
+				continue
+			}
+			return false, firstStopErr
 		}
 	}
-	return destroyErr == nil, errors.Join(stopErr, destroyErr)
+	destroyCtx, cancelDestroy := context.WithTimeout(context.WithoutCancel(ctx), destroyCleanupTimeout)
+	defer cancelDestroy()
+	destroyReceipt, destroyErr := r.kernel.DestroyPluginBackend(destroyCtx, session.ID)
+	if len(destroyReceipt.Events) > 0 {
+		r.forwardLogBatch(destroyReceipt.Events)
+	}
+	return destroyErr == nil && destroyReceipt.Destroyed, errors.Join(firstStopErr, destroyErr)
 }
 
 // EventDiagnostics is the runtime event carrying a language server's diagnostics
@@ -694,7 +736,8 @@ type EventObserver func(event core.BackendEvent)
 // leaving the plugin waiting. Every event the runner does not act on is passed to
 // observe, which may be nil.
 //
-// Returning nil means Core reported the session's exit event, not that the Core
+// Returning nil means Core reported a terminal "stopped" stateChanged event (a
+// terminal "failed" event returns a CodeProcessFailed error), not that the Core
 // session is gone: Core keeps it until it is disposed, so the caller must still
 // call Stop. Serve does not dispose it itself, because a caller that stops the
 // session concurrently would then dispose it twice.
@@ -729,11 +772,10 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 			}
 			return err
 		}
+		r.forwardLogBatch(events)
+		terminalState := ""
 		for _, event := range events {
-			r.forwardLog(event)
 			switch event.Type {
-			case EventExit:
-				return nil
 			case EventHostRequest:
 				id, err := hostRequestID(event)
 				if err != nil {
@@ -755,9 +797,23 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 				}
 				answers.cancel(id)
 			default:
+				if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
+					terminalState = event.State
+				}
 				if observe != nil {
 					observe(event)
 				}
+			}
+		}
+		switch terminalState {
+		case "stopped":
+			return nil
+		case "failed":
+			return &core.Error{
+				Command: "lsp.waitEvents",
+				Code:    core.CodeProcessFailed,
+				Message: "Language-server session is no longer running.",
+				Details: "sessionFailed",
 			}
 		}
 	}

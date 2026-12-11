@@ -699,10 +699,11 @@ func (w *RemoteWorkspace) SessionID() string {
 type remoteWorkspaceKey struct{}
 
 // WithRemoteWorkspace returns a context whose requests run on the host of binding. Every
-// request of the context carries the binding except the remote.* commands, which name their
-// session themselves, and the payload-only commands (payloadOnlyCommands); Core refuses a
-// command that has no remote adapter with CodeNotSupported, so nothing of the context falls
-// back to the local placeholder. While the binding has no session a request fails at once with
+// request of the context carries the binding except session-ID-addressed commands (remote.*
+// and runtime lsp.* session commands, which name their session themselves) and the
+// payload-only commands (payloadOnlyCommands); Core refuses a command that has no remote
+// adapter with CodeNotSupported, so nothing of the context falls back to the local
+// placeholder. While the binding has no session a request fails at once with
 // CodeConnectionClosed and Core never sees it.
 func WithRemoteWorkspace(ctx context.Context, binding *RemoteWorkspace) context.Context {
 	if binding == nil {
@@ -815,9 +816,9 @@ type remoteWorkspace struct {
 }
 
 // remoteWorkspaceRequest is what a request of ctx sends as its remote workspace: nil for a
-// local context, a remote.* command and a payload-only command, the binding's session and roots
-// otherwise. session is the pointer the request read, so a later loss detaches only that
-// session.
+// local context, a session-ID-addressed command (remote.* or runtime lsp.*), and a
+// payload-only command, the binding's session and roots otherwise. session is the pointer
+// the request read, so a later loss detaches only that session.
 func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWorkspace, binding *RemoteWorkspace, session *string, err error) {
 	binding = RemoteWorkspaceOf(ctx)
 	if binding == nil || isRemoteSessionCommand(command) || payloadOnlyCommands[command] {
@@ -834,10 +835,36 @@ func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWo
 	return &remoteWorkspace{SessionID: *session, LocalRoot: binding.localRoot, RemoteRoot: binding.remoteRoot}, binding, session, nil
 }
 
+// sessionAddressedLSPCommands are runtime lsp.* commands that address an existing Core-owned
+// session by its sessionId rather than opening a workspace path. lsp.startServer is omitted
+// intentionally because starting a server in a remote workspace still requires the binding.
+var sessionAddressedLSPCommands = map[string]bool{
+	"lsp.stopServer":                   true,
+	"lsp.destroyServer":                true,
+	"lsp.waitEvents":                   true,
+	"lsp.pollEvents":                   true,
+	"lsp.cancelOperation":              true,
+	"lsp.hostResponse":                 true,
+	"lsp.applyEditResponse":            true,
+	"lsp.setDetailedDiagnostics":       true,
+	"lsp.hostNotify":                   true,
+	"lsp.functionRequest":              true,
+	"lsp.pluginServerRequest":          true,
+	"lsp.pluginServerNotify":           true,
+	"lsp.updateWorkspaceConfiguration": true,
+	"lsp.syncDocument":                 true,
+	"lsp.saveDocument":                 true,
+	"lsp.closeDocument":                true,
+	"lsp.request":                      true,
+	"lsp.buildRequest":                 true,
+	"lsp.toolchainRequest":             true,
+	"lsp.vcsRequest":                   true,
+}
+
 // isRemoteSessionCommand reports whether command addresses a session by its id rather than
 // through the request's remote workspace.
 func isRemoteSessionCommand(command string) bool {
-	return strings.HasPrefix(command, "remote.")
+	return strings.HasPrefix(command, "remote.") || sessionAddressedLSPCommands[command]
 }
 
 // remoteWorkspaceAnswered detaches session from binding when the request failed because its

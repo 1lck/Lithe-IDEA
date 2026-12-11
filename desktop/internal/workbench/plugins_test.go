@@ -408,13 +408,13 @@ type uninstallOrderKernel struct {
 	destroyed chan bool
 }
 
-func (k *uninstallOrderKernel) DestroyPluginBackend(ctx context.Context, id string) error {
+func (k *uninstallOrderKernel) DestroyPluginBackend(ctx context.Context, id string) (core.PluginBackendDestroyReceipt, error) {
 	_, statErr := os.Stat(k.directory)
-	err := k.Client.DestroyPluginBackend(ctx, id)
-	if err == nil {
+	receipt, err := k.Client.DestroyPluginBackend(ctx, id)
+	if err == nil && receipt.Destroyed {
 		k.destroyed <- statErr == nil
 	}
-	return err
+	return receipt, err
 }
 
 func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
@@ -640,11 +640,15 @@ func (k *localeRecordingKernel) WaitBackendEvents(ctx context.Context, _ string,
 	return nil, ctx.Err()
 }
 
-func (k *localeRecordingKernel) StopPluginBackend(context.Context, string) error {
+func (k *localeRecordingKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
 	k.mu.Lock()
 	k.stops++
 	k.mu.Unlock()
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+
+func (k *localeRecordingKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func TestWorkbenchSeedsAndUpdatesPluginLocaleWithoutRestartingRunningSessions(t *testing.T) {

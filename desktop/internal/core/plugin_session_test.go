@@ -103,25 +103,41 @@ func TestPluginTextMateGrammarUsesPinnedCore(t *testing.T) {
 	}
 }
 
-// Core's stop request starts shutdown; destruction is valid only after it
-// becomes terminal. Wait for events rather than racing immediate destruction.
+// Core's stop request waits up to waitMilliseconds for the session to reach a
+// disposable terminal state; destroy runs once after receipt.Disposable is true.
 func stopTestPluginBackend(ctx context.Context, client *Client, session string) error {
-	if err := client.StopPluginBackend(ctx, session); err != nil {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		waitMs := 10_000
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return context.DeadlineExceeded
+			}
+			if remaining < time.Millisecond {
+				waitMs = 1
+			} else if ms := int(remaining / time.Millisecond); ms < waitMs {
+				waitMs = ms
+			}
+		}
+		receipt, err := client.StopPluginBackend(ctx, session, waitMs)
+		if err != nil {
+			return err
+		}
+		if receipt.Disposable {
+			break
+		}
+	}
+	destroyReceipt, err := client.DestroyPluginBackend(ctx, session)
+	if err != nil {
 		return err
 	}
-	for {
-		err := client.DestroyPluginBackend(ctx, session)
-		if err == nil {
-			return nil
-		}
-		var coreErr *Error
-		if !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest || coreErr.Message != "A running language-server session cannot be destroyed." {
-			return err
-		}
-		if _, err := client.WaitBackendEvents(ctx, session, 250); err != nil {
-			return err
-		}
+	if !destroyReceipt.Destroyed {
+		return fmt.Errorf("destroy session %q returned destroyed=false (state=%q)", session, destroyReceipt.State)
 	}
+	return nil
 }
 
 // TestPluginBackendHelper is a real subprocess speaking only the small part
@@ -472,8 +488,13 @@ func TestPluginBackendStopRequestWakesABlockedEventWait(t *testing.T) {
 		events, err := client.WaitBackendEvents(ctx, started.SessionID, 60_000)
 		result <- waited{events, err}
 	}()
-	if err := client.StopPluginBackend(ctx, started.SessionID); err != nil {
+	receipt, err := client.StopPluginBackend(ctx, started.SessionID, 0)
+	if err != nil {
 		t.Fatal(err)
+	}
+	wantDisposable := receipt.State == "stopped" || receipt.State == "failed"
+	if (receipt.State != "stopping" && !wantDisposable) || receipt.Disposable != wantDisposable {
+		t.Fatalf("non-blocking stop receipt = %+v, want stopping/stopped/failed with matching disposable", receipt)
 	}
 	select {
 	case got := <-result:
@@ -648,5 +669,211 @@ func TestPluginBackendLocaleWireAndValidation(t *testing.T) {
 				t.Fatalf("case %q (ls=%v) details = %q, want %q", tc.Name, isLanguageServer, coreErr.Details, "locale")
 			}
 		}
+	}
+}
+
+func TestPluginBackendStopDestroySharedFixture(t *testing.T) {
+	raw, err := os.ReadFile(contractfixture.CoreFixture("lsp/session-stop-destroy-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		MaxStopWaitMilliseconds int `json:"maxStopWaitMilliseconds"`
+		StopRequestCases        []struct {
+			Name                      string          `json:"name"`
+			Input                     json.RawMessage `json:"input"`
+			Valid                     bool            `json:"valid"`
+			ExpectedSessionID         string          `json:"expectedSessionId"`
+			ExpectedWaitMilliseconds  *int            `json:"expectedWaitMilliseconds"`
+			EffectiveWaitMilliseconds int             `json:"effectiveWaitMilliseconds"`
+		} `json:"stopRequestCases"`
+		DisposableMatrix []struct {
+			State      string `json:"state"`
+			Disposable bool   `json:"disposable"`
+		} `json:"disposableMatrix"`
+		StopResponseCases []struct {
+			Name       string          `json:"name"`
+			State      string          `json:"state"`
+			Disposable bool            `json:"disposable"`
+			Wire       json.RawMessage `json:"wire"`
+		} `json:"stopResponseCases"`
+		DestroyResponseCases []struct {
+			Name      string          `json:"name"`
+			Destroyed bool            `json:"destroyed"`
+			State     string          `json:"state"`
+			Events    []BackendEvent  `json:"events"`
+			Wire      json.RawMessage `json:"wire"`
+		} `json:"destroyResponseCases"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.MaxStopWaitMilliseconds != 60_000 {
+		t.Fatalf("maxStopWaitMilliseconds = %d, want 60000", fixture.MaxStopWaitMilliseconds)
+	}
+
+	// Verify Go wire serialization: negative and zero waitMilliseconds omit the field,
+	// while positive values emit waitMilliseconds verbatim.
+	for _, tc := range []struct {
+		name     string
+		waitMs   int
+		wantWire string
+	}{
+		{name: "negative clamped to omitted", waitMs: -50, wantWire: `{"sessionId":"lsp-session-1"}`},
+		{name: "zero omitted", waitMs: 0, wantWire: `{"sessionId":"lsp-session-1"}`},
+		{name: "positive encoded", waitMs: 2500, wantWire: `{"sessionId":"lsp-session-1","waitMilliseconds":2500}`},
+	} {
+		encoded, err := json.Marshal(newStopPluginBackendRequest("lsp-session-1", tc.waitMs))
+		if err != nil {
+			t.Fatalf("%s: marshal: %v", tc.name, err)
+		}
+		if string(encoded) != tc.wantWire {
+			t.Fatalf("%s: wire = %s, want %s", tc.name, encoded, tc.wantWire)
+		}
+	}
+
+	client, ctx := NewClient(), testContext(t)
+	for _, tc := range fixture.StopRequestCases {
+		if !tc.Valid {
+			var receipt PluginBackendStopReceipt
+			err := client.Execute(ctx, "lsp.stopServer", tc.Input, &receipt)
+			requireCode(t, err, CodeInvalidRequest)
+			continue
+		}
+		var parsed struct {
+			SessionID        string `json:"sessionId"`
+			WaitMilliseconds *int   `json:"waitMilliseconds"`
+		}
+		if err := json.Unmarshal(tc.Input, &parsed); err != nil {
+			t.Fatalf("case %q: unmarshal input: %v", tc.Name, err)
+		}
+		if parsed.SessionID != tc.ExpectedSessionID {
+			t.Fatalf("case %q: sessionId = %q, want %q", tc.Name, parsed.SessionID, tc.ExpectedSessionID)
+		}
+		if !reflect.DeepEqual(parsed.WaitMilliseconds, tc.ExpectedWaitMilliseconds) {
+			t.Fatalf("case %q: waitMilliseconds = %v, want %v", tc.Name, parsed.WaitMilliseconds, tc.ExpectedWaitMilliseconds)
+		}
+		effective := 0
+		if parsed.WaitMilliseconds != nil && *parsed.WaitMilliseconds > 0 {
+			effective = *parsed.WaitMilliseconds
+			if effective > fixture.MaxStopWaitMilliseconds {
+				effective = fixture.MaxStopWaitMilliseconds
+			}
+		}
+		if effective != tc.EffectiveWaitMilliseconds {
+			t.Fatalf("case %q: effective wait = %d, want %d", tc.Name, effective, tc.EffectiveWaitMilliseconds)
+		}
+	}
+
+	disposableByState := make(map[string]bool, len(fixture.DisposableMatrix))
+	for _, entry := range fixture.DisposableMatrix {
+		disposableByState[entry.State] = entry.Disposable
+		want := entry.State == "stopped" || entry.State == "failed"
+		if entry.Disposable != want {
+			t.Fatalf("disposableMatrix[%q] = %v, want %v", entry.State, entry.Disposable, want)
+		}
+	}
+
+	for _, tc := range fixture.StopResponseCases {
+		var receipt PluginBackendStopReceipt
+		if err := json.Unmarshal(tc.Wire, &receipt); err != nil {
+			t.Fatalf("stopResponseCase %q: %v", tc.Name, err)
+		}
+		if receipt.State != tc.State || receipt.Disposable != tc.Disposable {
+			t.Fatalf("stopResponseCase %q: got %+v, want state=%q disposable=%v", tc.Name, receipt, tc.State, tc.Disposable)
+		}
+		if want, ok := disposableByState[receipt.State]; !ok || receipt.Disposable != want {
+			t.Fatalf("stopResponseCase %q: receipt %+v disagrees with disposableMatrix", tc.Name, receipt)
+		}
+	}
+
+	for _, tc := range fixture.DestroyResponseCases {
+		var receipt PluginBackendDestroyReceipt
+		if err := json.Unmarshal(tc.Wire, &receipt); err != nil {
+			t.Fatalf("destroyResponseCase %q: %v", tc.Name, err)
+		}
+		if receipt.Destroyed != tc.Destroyed || receipt.State != tc.State || !reflect.DeepEqual(receipt.Events, tc.Events) {
+			t.Fatalf("destroyResponseCase %q: got %+v, want destroyed=%v state=%q events=%+v", tc.Name, receipt, tc.Destroyed, tc.State, tc.Events)
+		}
+	}
+}
+
+func TestPluginBackendNormalStopEmitsZeroDestroyFailures(t *testing.T) {
+	client, ctx := NewClient(), testContext(t)
+	started, _, destroyed := startFixtureBackend(ctx, t, client)
+	for ready := false; !ready; {
+		events, err := client.WaitBackendEvents(ctx, started.SessionID, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			ready = ready || (event.Type == "stateChanged" && event.State == "ready")
+		}
+	}
+	if err := client.ConfigureCoreEvents(ctx, false, nil); err != nil {
+		t.Fatalf("ConfigureCoreEvents: %v", err)
+	}
+	if _, err := client.DrainCoreEvents(ctx); err != nil {
+		t.Fatalf("DrainCoreEvents: %v", err)
+	}
+
+	op := NewOperation()
+	stopCtx := WithOrigin(ctx, Origin{Operation: op, Trigger: "test.stop"})
+	var stopReceipt PluginBackendStopReceipt
+	for {
+		var err error
+		stopReceipt, err = client.StopPluginBackend(stopCtx, started.SessionID, 5_000)
+		if err != nil {
+			t.Fatalf("StopPluginBackend: %v", err)
+		}
+		if stopReceipt.Disposable {
+			break
+		}
+	}
+	if stopReceipt.State != "stopped" {
+		t.Fatalf("stop receipt = %+v, want state=stopped", stopReceipt)
+	}
+	destroyReceipt, err := client.DestroyPluginBackend(stopCtx, started.SessionID)
+	if err != nil {
+		t.Fatalf("DestroyPluginBackend: %v", err)
+	}
+	destroyed()
+	if !destroyReceipt.Destroyed || destroyReceipt.State != "stopped" {
+		t.Fatalf("destroy receipt = %+v, want destroyed=true state=stopped", destroyReceipt)
+	}
+	sawTerminalEvent := false
+	for _, event := range destroyReceipt.Events {
+		if event.Type == "stateChanged" && event.State == "stopped" {
+			sawTerminalEvent = true
+			break
+		}
+	}
+	if !sawTerminalEvent {
+		t.Fatalf("destroy receipt did not return drained terminal stopped event: %+v", destroyReceipt.Events)
+	}
+
+	drained, err := client.DrainCoreEvents(ctx)
+	if err != nil {
+		t.Fatalf("DrainCoreEvents: %v", err)
+	}
+	failedCount, stopFinished, destroyFinished := 0, 0, 0
+	for _, event := range drained.Events {
+		if event.Op != op {
+			continue
+		}
+		switch event.Event {
+		case "app.core.request.failed":
+			failedCount++
+		case "app.core.request.finished":
+			switch event.Fields["method"] {
+			case "lsp.stopServer":
+				stopFinished++
+			case "lsp.destroyServer":
+				destroyFinished++
+			}
+		}
+	}
+	if failedCount != 0 || stopFinished != 1 || destroyFinished != 1 {
+		t.Fatalf("core traces for op %s: failed=%d stopFinished=%d destroyFinished=%d, events=%+v", op, failedCount, stopFinished, destroyFinished, drained.Events)
 	}
 }

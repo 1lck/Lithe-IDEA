@@ -127,27 +127,27 @@ func (k *controllableStopBackendKernel) StartPluginLanguageServer(ctx context.Co
 	return k.StartPluginBackend(ctx, request)
 }
 
-func (k *controllableStopBackendKernel) StopPluginBackend(ctx context.Context, sessionID string) error {
+func (k *controllableStopBackendKernel) StopPluginBackend(ctx context.Context, sessionID string, _ int) (core.PluginBackendStopReceipt, error) {
 	k.stopCalls.Add(1)
 	if k.stopGate.Load() {
 		k.once.Do(func() { close(k.entered) })
 		select {
 		case <-k.release:
 		case <-ctx.Done():
-			return ctx.Err()
+			return core.PluginBackendStopReceipt{}, ctx.Err()
 		}
 	}
 	if k.stopFail.Load() {
-		return k.stopErr
+		return core.PluginBackendStopReceipt{State: "failed", Disposable: true}, k.stopErr
 	}
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
 
-func (k *controllableStopBackendKernel) DestroyPluginBackend(_ context.Context, _ string) error {
+func (k *controllableStopBackendKernel) DestroyPluginBackend(_ context.Context, _ string) (core.PluginBackendDestroyReceipt, error) {
 	if k.stopFail.Load() {
-		return k.stopErr
+		return core.PluginBackendDestroyReceipt{}, k.stopErr
 	}
-	return nil
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func (k *controllableStopBackendKernel) WaitBackendEvents(ctx context.Context, sessionID string, _ int) ([]core.BackendEvent, error) {

@@ -87,8 +87,12 @@ func (k *completionProviderKernel) InvokePluginFunctionInContext(ctx context.Con
 	}
 }
 
-func (*completionProviderKernel) StopPluginBackend(context.Context, string) error    { return nil }
-func (*completionProviderKernel) DestroyPluginBackend(context.Context, string) error { return nil }
+func (*completionProviderKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+func (*completionProviderKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 func (*completionProviderKernel) CancelPluginOperation(context.Context, string, string) error {
 	return nil
 }

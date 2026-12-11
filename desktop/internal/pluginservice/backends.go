@@ -290,9 +290,15 @@ func (s *Service) StopLanguageServer(ctx context.Context, session *LanguageSessi
 	if session == nil {
 		return nil
 	}
+	alreadyDisposed, unlock, err := session.lockDispose(ctx)
+	if err != nil || alreadyDisposed {
+		return err
+	}
+	disposed := false
+	defer func() { unlock(disposed) }()
 	session.end()
 	s.observeLanguage(session, core.BackendEvent{Type: "stateChanged", State: "stopped"})
-	disposed, err := s.Backend.StopAndDispose(ctx, session.Session)
+	disposed, err = s.Backend.StopAndDispose(ctx, session.Session)
 	if disposed {
 		s.unregisterLanguageSession(session)
 		s.removeTemporary(ctx, session.temporary)

@@ -328,6 +328,44 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 }
 
+// Session-ID-addressed runtime lsp.* commands never carry remoteWorkspace and remain usable
+// after a remote workspace binding detaches so teardown can still stop/destroy Core sessions.
+// lsp.startServer still requires the remote workspace binding.
+func TestSessionAddressedLSPCommandsSendNoRemoteWorkspace(t *testing.T) {
+	binding := NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil)
+	ctx := WithRemoteWorkspace(context.Background(), binding)
+
+	// Detached binding: session-ID-addressed lsp.* commands do not fail with CodeConnectionClosed,
+	// while lsp.startServer still requires an attached remote session.
+	for _, command := range []string{"lsp.stopServer", "lsp.destroyServer", "lsp.waitEvents", "lsp.pollEvents"} {
+		if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
+			t.Fatalf("%s (detached) = %+v, %v, %v, %v, want nil binding and nil error", command, wire, owner, session, err)
+		}
+	}
+	for command := range sessionAddressedLSPCommands {
+		if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
+			t.Fatalf("%s (detached) = %+v, %v, %v, %v, want nil binding and nil error", command, wire, owner, session, err)
+		}
+	}
+	_, _, _, err := remoteWorkspaceRequest(ctx, "lsp.startServer")
+	var coreErr *Error
+	if !errors.As(err, &coreErr) || coreErr.Code != CodeConnectionClosed {
+		t.Fatalf("lsp.startServer (detached) = %v, want connection_closed", err)
+	}
+
+	// Attached binding: session-ID-addressed lsp.* commands still do not attach remoteWorkspace,
+	// while lsp.startServer carries the binding.
+	binding.Attach("session-7")
+	for _, command := range []string{"lsp.stopServer", "lsp.destroyServer", "lsp.waitEvents", "lsp.pollEvents"} {
+		if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
+			t.Fatalf("%s (attached) = %+v, %v, %v, %v, want nil binding and nil error", command, wire, owner, session, err)
+		}
+	}
+	if wire, owner, session, err := remoteWorkspaceRequest(ctx, "lsp.startServer"); wire == nil || owner != binding || session == nil || *session != "session-7" || err != nil {
+		t.Fatalf("lsp.startServer (attached) = %+v, %v, %v, %v, want remote workspace binding", wire, owner, session, err)
+	}
+}
+
 // Closing every session ends the process's remote development: Core then refuses to connect.
 // It runs in a child process, since the refusal lasts as long as the process.
 func TestRemoteCloseAllRefusesLaterConnections(t *testing.T) {

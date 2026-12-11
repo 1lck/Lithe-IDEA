@@ -475,12 +475,12 @@ type toolchainRetirementKernel struct {
 
 var errFixtureProviderStop = errors.New("injected provider stop failure")
 
-func (k *toolchainRetirementKernel) StopPluginBackend(ctx context.Context, id string) error {
-	err := k.Client.StopPluginBackend(ctx, id)
+func (k *toolchainRetirementKernel) StopPluginBackend(ctx context.Context, id string, waitMilliseconds int) (core.PluginBackendStopReceipt, error) {
+	receipt, err := k.Client.StopPluginBackend(ctx, id, waitMilliseconds)
 	if target := k.failOn.Load(); target != nil && id == *target && k.failOn.CompareAndSwap(target, nil) {
-		return errors.Join(err, errFixtureProviderStop)
+		return receipt, errors.Join(err, errFixtureProviderStop)
 	}
-	return err
+	return receipt, err
 }
 
 func TestUninstallStopsToolchainRetireesBeforeRemovingPackage(t *testing.T) {

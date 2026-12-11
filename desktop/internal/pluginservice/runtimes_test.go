@@ -143,26 +143,28 @@ func (k *runtimeResolverKernel) InvokePluginFunctionInContext(ctx context.Contex
 	}
 }
 
-func (k *runtimeResolverKernel) StopPluginBackend(ctx context.Context, session string) error {
+func (k *runtimeResolverKernel) StopPluginBackend(ctx context.Context, session string, _ int) (core.PluginBackendStopReceipt, error) {
 	k.stops.Add(1)
 	if k.stop != nil {
-		return k.stop(ctx, session)
+		if err := k.stop(ctx, session); err != nil {
+			return core.PluginBackendStopReceipt{State: "failed", Disposable: true}, err
+		}
 	}
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
-func (k *runtimeResolverKernel) DestroyPluginBackend(ctx context.Context, session string) error {
+func (k *runtimeResolverKernel) DestroyPluginBackend(ctx context.Context, session string) (core.PluginBackendDestroyReceipt, error) {
 	if k.destroy != nil {
 		if err := k.destroy(ctx, session); err != nil {
-			return err
+			return core.PluginBackendDestroyReceipt{}, err
 		}
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.queues[session] == nil {
-		return errors.New("unknown fixture session")
+		return core.PluginBackendDestroyReceipt{}, errors.New("unknown fixture session")
 	}
 	delete(k.queues, session)
-	return nil
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 func (k *runtimeResolverKernel) SetDetailedDiagnostics(context.Context, string, bool) error {
 	return nil

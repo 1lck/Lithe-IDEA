@@ -190,3 +190,73 @@ func TestDrainWaitsForRunningOperations(t *testing.T) {
 		t.Fatalf("Drain of an idle client: %v", err)
 	}
 }
+
+func TestObserveTerminalStateChangedEndsPendingAndAllowsClose(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	t.Run("stopped ends with ErrClosed", func(t *testing.T) {
+		client := Attach(nil, pluginbackend.Session{ID: "shared-stopped"}, true)
+		op := newOperation("op-stopped", "lithe/build/execute")
+		client.pending[op.ID] = op
+
+		client.Observe(core.BackendEvent{Type: "stateChanged", State: "stopped"})
+		if !client.Closed() {
+			t.Fatal("client not closed after stateChanged: stopped")
+		}
+		if _, err := op.Wait(ctx); !errors.Is(err, ErrClosed) {
+			t.Fatalf("pending op err = %v, want ErrClosed", err)
+		}
+		if err := client.Close(ctx); err != nil {
+			t.Fatalf("Close after stopped: %v", err)
+		}
+	})
+
+	t.Run("failed with structured error ends with ProviderError", func(t *testing.T) {
+		client := Attach(nil, pluginbackend.Session{ID: "shared-failed-err"}, false)
+		op := newOperation("op-failed", "lithe/build/execute")
+		client.pending[op.ID] = op
+
+		client.Observe(core.BackendEvent{
+			Type:  "stateChanged",
+			State: "failed",
+			Error: json.RawMessage(`{"code":"processFailed","message":"Provider crashed.","underlyingMessage":"{\"code\":-32603,\"message\":\"Missing build tool.\"}"}`),
+		})
+		if !client.Closed() {
+			t.Fatal("client not closed after stateChanged: failed")
+		}
+		_, opErr := op.Wait(ctx)
+		var failure *ProviderError
+		if !errors.As(opErr, &failure) || failure.Code != "processFailed" || failure.UserMessage() != "Missing build tool." {
+			t.Fatalf("pending op err = %v, want *ProviderError(processFailed / Missing build tool.)", opErr)
+		}
+		if err := client.Close(ctx); err != nil {
+			t.Fatalf("Close after failed: %v", err)
+		}
+		if err := client.WaitReady(ctx); !errors.As(err, &failure) || failure.Code != "processFailed" {
+			t.Fatalf("WaitReady after failed+Close = %v, want preserved *ProviderError", err)
+		}
+	})
+
+	t.Run("failed without error payload ends with ErrClosed", func(t *testing.T) {
+		for _, rawErr := range []json.RawMessage{nil, json.RawMessage(`null`)} {
+			client := Attach(nil, pluginbackend.Session{ID: "shared-failed-empty"}, false)
+			op := newOperation("op-failed-empty", "lithe/build/execute")
+			client.pending[op.ID] = op
+
+			client.Observe(core.BackendEvent{Type: "stateChanged", State: "failed", Error: rawErr})
+			if !client.Closed() {
+				t.Fatal("client not closed after stateChanged: failed")
+			}
+			if _, err := op.Wait(ctx); !errors.Is(err, ErrClosed) {
+				t.Fatalf("pending op err (raw=%s) = %v, want ErrClosed", rawErr, err)
+			}
+			if err := client.WaitReady(ctx); !errors.Is(err, ErrClosed) {
+				t.Fatalf("WaitReady (raw=%s) = %v, want ErrClosed", rawErr, err)
+			}
+			if err := client.Close(ctx); err != nil {
+				t.Fatalf("Close after empty failed (raw=%s): %v", rawErr, err)
+			}
+		}
+	})
+}

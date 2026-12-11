@@ -143,7 +143,7 @@ func (s *pluginServer) forwardBuild(event core.BackendEvent) {
 	if event.Type == "stateChanged" && event.State == "ready" {
 		s.buildReady = true
 	}
-	if event.Type == "exit" {
+	if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
 		s.buildEnded = true
 	}
 	clients := make([]*buildprovider.Client, 0, len(s.buildClients))

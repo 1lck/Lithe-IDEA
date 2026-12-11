@@ -428,7 +428,9 @@ func (c *Client) Close(ctx context.Context) error {
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
 		c.closed = true
-		c.closeErr = ErrClosed
+		if c.closeErr == nil {
+			c.closeErr = ErrClosed
+		}
 		c.mu.Unlock()
 		if c.cancel != nil {
 			c.cancel()
@@ -472,9 +474,13 @@ func (c *Client) end(err error) {
 }
 
 func (c *Client) observe(event core.BackendEvent) {
-	if event.Type == "exit" {
-		c.failAll(ErrClosed)
-		c.end(ErrClosed)
+	if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
+		terminalErr := ErrClosed
+		if event.State == "failed" && len(event.Error) != 0 && string(event.Error) != "null" {
+			terminalErr = providerError(event.Error)
+		}
+		c.failAll(terminalErr)
+		c.end(terminalErr)
 		return
 	}
 	if event.Type == "stateChanged" && event.State == "ready" {
@@ -558,7 +564,9 @@ func (c *Client) forget(id string) {
 func (c *Client) failAll(err error) {
 	c.mu.Lock()
 	c.closed = true
-	c.closeErr = err
+	if c.closeErr == nil {
+		c.closeErr = err
+	}
 	pending := c.pending
 	c.pending = make(map[string]*Operation)
 	c.mu.Unlock()
