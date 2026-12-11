@@ -75,23 +75,49 @@ func (b *settingsSaveBatch) wait(ctx context.Context) error {
 
 func (a *App) settingsSaveState() *editorPreferencesPublication {
 	if a.settingsPublication == nil {
-		a.settingsPublication = &editorPreferencesPublication{latest: editorPreferencesSnapshot{
-			stored: cloneStoredEditorPreferences(a.settings.EditorPreferences), resolved: a.editorPreferences, generation: 1,
-		}, watch: &documentWatch{}}
+		seed := a.settingsBase
+		if a.settingsAppGeneration == 0 {
+			seed = a.settings
+		}
+		a.settingsPublication = &editorPreferencesPublication{
+			latest: editorPreferencesSnapshot{
+				stored:     cloneStoredEditorPreferences(a.settings.EditorPreferences),
+				resolved:   cloneResolvedEditorPreferences(a.editorPreferences),
+				generation: 1,
+			},
+			appLatest: appSettingsSnapshot{
+				values:     seed.clone(),
+				generation: 1,
+			},
+			watch: &documentWatch{},
+		}
 	}
 	return a.settingsPublication
 }
 
-// A tab opened during a write starts with the settings it would have read
-// had the write finished. A geometry-only update can overlay a disk read.
-func (state *editorPreferencesPublication) queuedSettings() (*settings, settingsGeometry) {
-	var geometry settingsGeometry
+func (state *editorPreferencesPublication) publishedSnapshot() (
+	next *settings,
+	geometry settingsGeometry,
+	resolved core.EditorPreferences,
+	appGen, editorGen uint64,
+	hasEditor bool,
+) {
 	if state == nil {
-		return nil, geometry
+		return nil, geometry, resolved, 0, 0, false
 	}
 	state.Lock()
 	defer state.Unlock()
-	var next *settings
+	if state.appLatest.generation > 0 {
+		snap := state.appLatest.values.clone()
+		snap.EditorPreferences = cloneStoredEditorPreferences(state.latest.stored)
+		next = &snap
+		appGen = state.appLatest.generation
+	}
+	if state.latest.generation > 0 {
+		resolved = cloneResolvedEditorPreferences(state.latest.resolved)
+		editorGen = state.latest.generation
+		hasEditor = true
+	}
 	for _, batch := range [2]*settingsSaveBatch{state.activeSave, state.pendingSave} {
 		if batch == nil {
 			continue
@@ -100,12 +126,15 @@ func (state *editorPreferencesPublication) queuedSettings() (*settings, settings
 		if req.geometryOnly {
 			geometry = geometry.with(req.geometry)
 		} else {
-			snapshot := req.next
-			snapshot.EditorPreferences = state.latest.stored
-			next, geometry = &snapshot, req.geometry
+			if next == nil {
+				snap := req.next.clone()
+				snap.EditorPreferences = cloneStoredEditorPreferences(state.latest.stored)
+				next = &snap
+			}
+			geometry = req.geometry
 		}
 	}
-	return next, geometry
+	return next, geometry, resolved, appGen, editorGen, hasEditor
 }
 
 func (a *App) saveSettings() {
@@ -114,7 +143,10 @@ func (a *App) saveSettings() {
 
 func (a *App) queueSettingsSave() *settingsSaveBatch {
 	a.settings.WorkbenchBackground = a.savedBackgroundState()
-	a.updates.store(&a.settings)
+	if a.updates != nil {
+		a.updates.store(&a.settings)
+	}
+	a.publishAppSettings()
 	return a.enqueueSettingsSave(false, nil)
 }
 
@@ -176,12 +208,18 @@ func (state *editorPreferencesPublication) writeSettings(dir string) {
 		batch := state.pendingSave
 		state.activeSave, state.pendingSave = batch, nil
 		editor, pendingEditor := state.latest, state.pendingEditor
+		hasApp := state.appLatest.generation > 0
+		var appSnap settings
+		if hasApp {
+			appSnap = state.appLatest.values.clone()
+		}
+		appDirty := maps.Clone(state.appDirty)
 		state.Unlock()
 
 		req := batch.request
 		var backup string
 		if err == nil {
-			backup, err = req.write(dir, editor.stored, pendingEditor, unlock)
+			backup, err = req.write(dir, appSnap, hasApp, appDirty, editor.stored, pendingEditor, unlock)
 		}
 		if err != nil {
 			req.target.operationFailedIn(req.ctx, "settings_save", documentLogError(err))
@@ -189,8 +227,20 @@ func (state *editorPreferencesPublication) writeSettings(dir string) {
 		state.Lock()
 		if err == nil {
 			state.savedSerial = req.serial
+			if state.appLatest.generation == 0 {
+				state.appLatest = appSettingsSnapshot{values: req.next.clone(), generation: 1}
+			} else {
+				req.geometry.apply(&state.appLatest.values)
+			}
 			if state.latest.generation == editor.generation {
 				state.pendingEditor = false
+			}
+			if !req.geometryOnly {
+				for field, gen := range appDirty {
+					if state.appDirty[field] <= gen {
+						delete(state.appDirty, field)
+					}
+				}
 			}
 		}
 		state.Unlock()
@@ -220,16 +270,24 @@ func lockSettingsFile(dir string) (func() error, error) {
 	return filelock.Acquire(ctx, filepath.Join(dir, ".settings.lock"))
 }
 
-func (r settingsSaveRequest) write(dir string, editor core.EditorStoredPreferences, pendingEditor bool, unlock func() error) (backup string, err error) {
+func (r settingsSaveRequest) write(dir string, appSnap settings, hasApp bool, appDirty map[int]uint64, editor core.EditorStoredPreferences, pendingEditor bool, unlock func() error) (backup string, err error) {
 	defer func() { err = errors.Join(err, unlock()) }()
 	// Reload under the OS lock to preserve keys written since startup and to
 	// move unreadable content aside before replacing it.
 	disk := store.At(dir)
 	var current settings
 	found, loadErr := disk.Load(settingsFile, &current)
-	next := r.next
-	if r.geometryOnly && found && loadErr == nil {
+	var next settings
+	switch {
+	case found && loadErr == nil:
 		next = current
+		if !r.geometryOnly {
+			overlayAppSettings(&next, appSnap, appDirty)
+		}
+	case hasApp:
+		next = appSnap
+	default:
+		next = r.next
 	}
 	r.geometry.apply(&next)
 	if pendingEditor {
@@ -287,6 +345,8 @@ func (a *App) flushSettings(timeout time.Duration, allow func()) {
 // encoding and merging are deferred to the writer.
 func (s settings) clone() settings {
 	s.EditorPreferences = cloneStoredEditorPreferences(s.EditorPreferences)
+	s.WindowOrigin = cloneSetting(s.WindowOrigin)
+	s.SettingsWindowOrigin = cloneSetting(s.SettingsWindowOrigin)
 	s.KeymapSchemes.Schemes = slices.Clone(s.KeymapSchemes.Schemes)
 	for i := range s.KeymapSchemes.Schemes {
 		scheme := &s.KeymapSchemes.Schemes[i]

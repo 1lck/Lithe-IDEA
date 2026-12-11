@@ -458,6 +458,35 @@ func (a *App) savedBackgroundState() savedBackground {
 	return savedBackground{Name: b.name, Strength: b.strength.saved()}
 }
 
+// syncPublishedBackground applies a published background preference change for windows whose
+// shared backdrop is not yet in that state.
+func (a *App) syncPublishedBackground(saved savedBackground) {
+	if a.backdrop == nil || a.savedBackgroundState() == saved {
+		return
+	}
+	b := a.backdrop
+	if saved.Name == "" {
+		b.mu.Lock()
+		b.serial++
+		b.set, b.name, b.pix, b.width, b.height, b.failure = false, "", nil, 0, 0, nil
+		b.strength = backgroundStrengthFromString(saved.Strength)
+		b.mu.Unlock()
+		a.invalidateBackdrop()
+		return
+	}
+	b.mu.Lock()
+	sameDecoded := b.set && b.name == saved.Name && b.pix != nil
+	if sameDecoded {
+		b.strength = backgroundStrengthFromString(saved.Strength)
+	}
+	b.mu.Unlock()
+	if sameDecoded {
+		a.invalidateBackdrop()
+		return
+	}
+	a.restoreBackground()
+}
+
 // invalidateBackdrop repaints every workbench of the window and the settings window, which all
 // show the same background.
 func (a *App) invalidateBackdrop() {

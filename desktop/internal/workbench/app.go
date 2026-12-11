@@ -872,9 +872,12 @@ type App struct {
 	// since they share the window, so a choice made in any tab reaches it.
 	agentVersionCheckOff *atomic.Bool
 
-	settingsSubscription *settingsSubscription
-	settingsPublication  *editorPreferencesPublication
-	settingsDiskWriter   func(*store.Store, settings) (string, error)
+	settingsSubscription     *settingsSubscription
+	settingsPublication      *editorPreferencesPublication
+	settingsBase             settings
+	settingsAppGeneration    uint64
+	settingsEditorGeneration uint64
+	settingsDiskWriter       func(*store.Store, settings) (string, error)
 	// plugins is the plugin stack, nil when the window was built without a plugin
 	// kernel or without a writable plugin root.
 	plugins *pluginservice.Service
@@ -1165,9 +1168,19 @@ func New(options Options) *App {
 	var settingsErr error
 	var queued *settings
 	var queuedGeometry settingsGeometry
+	var seededEditorPrefs core.EditorPreferences
+	var seededEditor bool
+	var seededFromPublication bool
 	if options.first != nil {
 		a.settingsPublication = options.first.settingsPublication
-		queued, queuedGeometry = a.settingsPublication.queuedSettings()
+		queued, queuedGeometry, seededEditorPrefs, a.settingsAppGeneration, a.settingsEditorGeneration, seededEditor = a.settingsPublication.publishedSnapshot()
+		seededFromPublication = queued != nil
+	} else if a.store != nil {
+		if existing := lookupSettingsPublication(a.store.Dir()); existing != nil {
+			a.settingsPublication = existing
+			queued, queuedGeometry, seededEditorPrefs, a.settingsAppGeneration, a.settingsEditorGeneration, seededEditor = existing.publishedSnapshot()
+			seededFromPublication = queued != nil
+		}
 	}
 	if queued != nil {
 		a.settings = queued.clone()
@@ -1190,10 +1203,24 @@ func New(options Options) *App {
 	}
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.
-	settingsUnread := a.store.Unread(settingsFile)
-	a.settings.Keymap = shortcuts.Normalize(a.settings.Keymap)
+	var settingsUnread error
+	if !seededFromPublication {
+		settingsUnread = a.store.Unread(settingsFile)
+		a.settings.Keymap = shortcuts.Normalize(a.settings.Keymap)
+	}
 	a.gitConsole.RecordQueries(a.settings.GitConsole.QueryCategories())
-	a.loadEditorEssentials()
+	if seededEditor {
+		a.editorPreferences = seededEditorPrefs
+	} else {
+		a.loadEditorEssentials()
+	}
+	a.settingsBase = a.settings.clone()
+	if a.settingsAppGeneration == 0 {
+		a.settingsAppGeneration = 1
+	}
+	if a.settingsEditorGeneration == 0 {
+		a.settingsEditorGeneration = 1
+	}
 	a.initRecovery()
 	bundledInterfaceFamily()
 	a.applyFonts()
@@ -1276,12 +1303,14 @@ func New(options Options) *App {
 	a.loadChrome()
 	if options.first == nil && a.store != nil {
 		a.restoreBackground()
-		if settingsErr == nil {
-			// After the background is restored: the notice saves the settings, which would
-			// otherwise save no background.
-			a.noticeUnknownSettings()
-		} else {
-			a.noticeUnreadableSettings()
+		if !seededFromPublication {
+			if settingsErr == nil {
+				// After the background is restored: the notice saves the settings, which would
+				// otherwise save no background.
+				a.noticeUnknownSettings()
+			} else {
+				a.noticeUnreadableSettings()
+			}
 		}
 	}
 	return a
@@ -1740,6 +1769,11 @@ func (a *App) setLanguage(code string) {
 		return
 	}
 	a.settings.Language = code
+	a.applyLanguage()
+	a.saveSettings()
+}
+
+func (a *App) applyLanguage() {
 	a.text = i18n.For(a.language())
 	a.publishSharedText()
 	if a.plugins != nil {
@@ -1754,7 +1788,6 @@ func (a *App) setLanguage(code string) {
 	if a.aiWindow != nil {
 		a.aiWindow.Invalidate()
 	}
-	a.saveSettings()
 }
 
 // setTheme switches the look of the window.
@@ -1763,6 +1796,11 @@ func (a *App) setTheme(choice themeChoice) {
 		return
 	}
 	a.settings.Theme = choice
+	a.applyTheme(choice)
+	a.saveSettings()
+}
+
+func (a *App) applyTheme(choice themeChoice) {
 	app.SetNativeAppearance(nativeAppearance(choice))
 	a.applyLook(choice)
 	a.shared.dark.Store(a.colors.Dark)
@@ -1775,7 +1813,6 @@ func (a *App) setTheme(choice themeChoice) {
 	if a.aiWindow != nil {
 		a.aiWindow.Invalidate()
 	}
-	a.saveSettings()
 }
 
 func (a *App) reportSettingsSave(backup string, err error) {

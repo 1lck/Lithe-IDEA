@@ -70,7 +70,8 @@ type Values struct {
 	// Theme is "light" or "dark"; empty follows the system's look.
 	Theme string
 	// MarketplaceWidth is a layout preference, applied on completed resize, not a draft setting.
-	MarketplaceWidth float32
+	MarketplaceWidth   float32
+	MarketplaceSources []string
 	// Window is how the user left the last window (Options.WindowLeft), which a new one opens
 	// with: its size, its place, and the page Open shows; the zero value opens it at its
 	// default size where the system puts it, on its first page. Like MarketplaceWidth it is a

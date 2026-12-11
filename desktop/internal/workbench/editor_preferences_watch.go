@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 )
@@ -83,7 +84,8 @@ func (a *App) drainEditorPreferencesWatch() {
 		state.reading = true
 		state.readAgain = false
 	}
-	generation := state.latest.generation
+	editorGen := state.latest.generation
+	appGen := state.appLatest.generation
 	savedSerial := state.savedSerial
 	dir := a.store.Dir()
 	state.Unlock()
@@ -95,24 +97,41 @@ func (a *App) drainEditorPreferencesWatch() {
 	}
 	a.background(nil, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		var next settings
-		_, err := store.At(dir).Load(settingsFile, &next)
+		found, err := store.At(dir).Load(settingsFile, &next)
 		var resolved core.EditorPreferences
+		var schemeErr error
 		if err == nil {
-			resolved, err = core.NewClient().ResolveEditorPreferences(ctx, next.EditorPreferences)
+			client := core.NewClient()
+			resolved, err = client.ResolveEditorPreferences(ctx, next.EditorPreferences)
+			if err == nil && found {
+				next.Keymap = shortcuts.Normalize(next.Keymap)
+				var schemes core.KeymapSchemeResult
+				schemes, schemeErr = client.ReduceKeymapSchemes(ctx, core.KeymapSchemeRequest{
+					State:   next.KeymapSchemes,
+					Current: next.Keymap,
+				})
+				if schemeErr == nil {
+					next.KeymapSchemes = schemes.State
+					next.Keymap = shortcuts.Overrides(schemes.Bindings)
+				}
+			}
 		}
 		// Publication ownership outlives the initiating App when another
 		// project/window still uses this directory. Complete the shared read
 		// before posting UI work, even if that initiating window has closed.
-		state.completeEditorPreferencesRead(next.EditorPreferences, resolved, generation, savedSerial, err)
+		state.completeSettingsRead(found, next, resolved, editorGen, appGen, savedSerial, err)
 		return func(a *App) {
 			if err != nil {
 				a.backgroundFailed("editor_preferences_reload", err)
+			}
+			if schemeErr != nil {
+				a.backgroundFailed("keymap_schemes", schemeErr)
 			}
 		}
 	})
 }
 
-func (state *editorPreferencesPublication) completeEditorPreferencesRead(stored core.EditorStoredPreferences, resolved core.EditorPreferences, generation, savedSerial uint64, err error) {
+func (state *editorPreferencesPublication) completeSettingsRead(found bool, disk settings, resolved core.EditorPreferences, editorGen, appGen, savedSerial uint64, err error) {
 	state.Lock()
 	state.reading = false
 	if savedSerial != state.savedSerial {
@@ -120,8 +139,23 @@ func (state *editorPreferencesPublication) completeEditorPreferencesRead(stored 
 		// Read the source again before publishing any external preferences.
 		state.readAgain = true
 		state.watchDirty.Store(true)
-	} else if err == nil && generation == state.latest.generation && !state.pendingEditor && !reflect.DeepEqual(stored, state.latest.stored) {
-		state.latest = editorPreferencesSnapshot{stored, resolved, state.latest.generation + 1}
+	} else if err == nil {
+		if editorGen == state.latest.generation && !state.pendingEditor && !reflect.DeepEqual(disk.EditorPreferences, state.latest.stored) {
+			state.latest = editorPreferencesSnapshot{
+				stored:     cloneStoredEditorPreferences(disk.EditorPreferences),
+				resolved:   cloneResolvedEditorPreferences(resolved),
+				generation: state.latest.generation + 1,
+			}
+		}
+		if found && appGen > 0 && appGen == state.appLatest.generation {
+			candidate := state.appLatest.values.clone()
+			if overlayExternalAppSettings(&candidate, disk, state.appDirty) {
+				state.appLatest = appSettingsSnapshot{
+					values:     candidate,
+					generation: state.appLatest.generation + 1,
+				}
+			}
+		}
 	}
 	state.Unlock()
 	state.invalidate()

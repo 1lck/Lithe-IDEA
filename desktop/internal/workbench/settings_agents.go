@@ -195,11 +195,7 @@ func (a *App) setAgentVersionCheck(on bool) {
 		action = "agents.versionCheck.enable"
 	}
 	a.performed(action, surfaceButton)
-	// Each tab saves the whole of its own settings, so the choice goes to every tab: a later
-	// save from another tab would otherwise write the old value back.
-	for _, tab := range a.everyTab() {
-		tab.settings.AgentVersionCheckOff = !on
-	}
+	a.settings.AgentVersionCheckOff = !on
 	if a.agentVersionCheckOff != nil {
 		a.agentVersionCheckOff.Store(!on)
 	}

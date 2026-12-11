@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
@@ -578,6 +579,44 @@ func (a *App) workspaceBuildOptions(p *project) map[string][]settingswindow.Work
 	return options
 }
 
+func (a *App) settingsWindowValues() settingswindow.Values {
+	marketplaceSources := []string{}
+	if len(a.settings.MarketplaceSources) > 0 {
+		marketplaceSources = slices.Clone(a.settings.MarketplaceSources)
+	}
+	return settingswindow.Values{
+		Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
+		MarketplaceSources: marketplaceSources,
+		Window:             a.settings.settingsWindowState(),
+		EditorTabRows:      a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
+		EditorTabLimit: settingswindow.TabLimitOf(a.settings.EditorTabLimit), EditorTabPolicy: a.settings.EditorTabPolicy,
+		TerminalShell: a.settings.TerminalShell, TerminalScrollback: a.terminalScrollback(),
+		TerminalCursorShape: settingswindow.NormalCursorShape(a.settings.TerminalCursorShape), TerminalCursorThickness: settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness),
+		TerminalBehavior:  a.settings.TerminalBehavior,
+		HideProjectColors: a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
+		HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
+		HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
+		GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
+		GitConsole:               a.settings.GitConsole,
+		GitExecutable:            a.settings.GitExecutable,
+		DisableSemanticHighlight: a.settings.DisableSemanticHighlight,
+		DisableAutoCompletion:    a.settings.DisableAutoCompletion,
+		VimMode:                  a.settings.VimMode,
+		DisableAutoSave:          a.settings.DisableAutoSave,
+		MarkdownNativePreview:    a.settings.MarkdownNativePreview,
+		ProcessTermination:       a.settings.ProcessTermination,
+		ConsoleEncoding:          a.settings.ConsoleEncoding,
+		SteppingFilters:          maps.Clone(a.settings.DebugSteppingFilters),
+		Fonts:                    fontprefs.Normalize(a.settings.Fonts),
+		Keymap:                   maps.Clone(a.settings.Keymap),
+		EditorPreferences:        a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
+		Network:           a.settings.Network,
+		LocalHistory:      a.settings.LocalHistory,
+		AutoCheckUpdates:  a.autoCheckUpdates(),
+		AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
+	}
+}
+
 // openSettingsPageWith is openSettingsPage with the marketplace search text the plugin page starts with.
 func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, query string) {
 	a.performed("settings.open", surface)
@@ -594,36 +633,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		if a.application == nil {
 			return
 		}
-		current := settingswindow.Values{
-			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
-			Window:        a.settings.settingsWindowState(),
-			EditorTabRows: a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
-			EditorTabLimit: settingswindow.TabLimitOf(a.settings.EditorTabLimit), EditorTabPolicy: a.settings.EditorTabPolicy,
-			TerminalShell: a.settings.TerminalShell, TerminalScrollback: a.terminalScrollback(),
-			TerminalCursorShape: settingswindow.NormalCursorShape(a.settings.TerminalCursorShape), TerminalCursorThickness: settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness),
-			TerminalBehavior:  a.settings.TerminalBehavior,
-			HideProjectColors: a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
-			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
-			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
-			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
-			GitConsole:               a.settings.GitConsole,
-			GitExecutable:            a.settings.GitExecutable,
-			DisableSemanticHighlight: a.settings.DisableSemanticHighlight,
-			DisableAutoCompletion:    a.settings.DisableAutoCompletion,
-			VimMode:                  a.settings.VimMode,
-			DisableAutoSave:          a.settings.DisableAutoSave,
-			MarkdownNativePreview:    a.settings.MarkdownNativePreview,
-			ProcessTermination:       a.settings.ProcessTermination,
-			ConsoleEncoding:          a.settings.ConsoleEncoding,
-			SteppingFilters:          maps.Clone(a.settings.DebugSteppingFilters),
-			Fonts:                    fontprefs.Normalize(a.settings.Fonts),
-			Keymap:                   maps.Clone(a.settings.Keymap),
-			EditorPreferences:        a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
-			Network:           a.settings.Network,
-			LocalHistory:      a.settings.LocalHistory,
-			AutoCheckUpdates:  a.autoCheckUpdates(),
-			AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
-		}
+		current := a.settingsWindowValues()
 		var err error
 		switch page {
 		case settingsPlugins:

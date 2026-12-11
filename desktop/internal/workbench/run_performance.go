@@ -96,9 +96,6 @@ func (a *App) setRunPerformanceCollapsed(collapsed bool) {
 		return
 	}
 	a.performed("run.performance.toggle", surfaceButton)
-	for _, tab := range a.sessions.everyOne() {
-		tab.settings.RunPerformanceCollapsed = collapsed
-	}
 	a.settings.RunPerformanceCollapsed = collapsed
 	a.saveSettings()
 }

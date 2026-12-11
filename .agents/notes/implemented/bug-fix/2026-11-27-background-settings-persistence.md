@@ -23,7 +23,7 @@
 
 ## 后果
 
-新开的项目标签页在同一窗口有待写设置时先取内存快照。应用级设置在已有窗口之间的所有权与投递仍由 [#1851](https://github.com/1lck/Lithe-IDEA/issues/1851) 跟踪。
+新开的项目标签页和同一设置目录的新窗口在有待写或已发布设置时，直接从发布快照取初始值，不再各自读旧副本后再相互覆盖。依照 [#1851](https://github.com/1lck/Lithe-IDEA/issues/1851)，同一设置目录下的发布状态（`appLatest` 与按字段记录修改代次的 `appDirty`）在写盘时只将变更过的应用设置字段合并到磁盘最新文件；跨标签页、跨窗口修改以及外部文件监控重载会通过设置订阅（`settingsSubscription`）投递给所有打开的窗口，并在对应窗口线程上同步派生状态和已打开的设置窗口（`settingswindow.Controller.ValuesChanged`），同时保留各窗口各自独立的几何布局与窗口状态。
 
 ## 验证
 
@@ -31,8 +31,13 @@
 
 `TestSettingsCloseKeepsLatestPreferencesAcrossTabs` 暂停一个标签页的写入，再从持有旧设置的标签页提交最终尺寸。它覆盖正常退出、直接关闭工作台和设置窗口的尺寸上报，并回读最终尺寸与最新设置。
 
+`TestAppSettingsPublicationPropagatesAcrossTabsAndWindows`、`TestAppSettingsWatchReloadsExternalChangesAndPreservesThemOnSave`、`TestAppSettingsPublicationHandlesWriteFailureAndRetries`、`TestAppSettingsPublicationSeedsNewTabAndWindowDuringInFlightWrite`、`TestSettingsCloneAndDiff` 与 `TestSettingsWindowValuesChangedUpdatesOpenWindow` 验证应用级设置在多标签页与多窗口之间的传播、外部监控更新合并、失败重试及设置窗口实时刷新。
+
 ## 适用范围
 
 - `desktop/internal/workbench/settings_save.go`
+- `desktop/internal/workbench/app_settings_publication.go`
+- `desktop/internal/workbench/settings_publication.go`
 - `desktop/internal/workbench/window_sessions.go`
+- `desktop/internal/settingswindow/editor_preferences_publication.go`
 - `desktop/internal/store/store.go`
