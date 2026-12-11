@@ -889,6 +889,11 @@ func (f *logFrame) text(expr ast.Expr) (string, bool) {
 			if level, ok := logLevelNames[e.Sel.Name]; ok {
 				return string(level), true
 			}
+			if corePkg := f.scan.packages["internal/core"]; corePkg != nil {
+				if expr, ok := corePkg.consts[e.Sel.Name]; ok {
+					return (&logFrame{scan: f.scan, pkg: corePkg, busy: map[string]bool{}}).text(expr)
+				}
+			}
 		}
 	case *ast.Ident:
 		return f.identText(e.Name)

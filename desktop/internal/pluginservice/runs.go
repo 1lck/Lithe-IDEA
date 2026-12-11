@@ -38,13 +38,6 @@ const (
 	runStopTimeout = 10 * time.Second
 	// runRerunTimeout bounds the backend function a rerun calls.
 	runRerunTimeout = 60 * time.Second
-
-	eventRunProcessExecution = "run.process.execution"
-	runOutcomeExited         = "exited"
-	runOutcomeNonZeroExit    = "non_zero_exit"
-	runOutcomeCancelled      = "cancelled"
-	runOutcomeStartFailed    = "start_failed"
-	runOutcomeFailed         = "failed"
 )
 
 // RunEventType names what happened to a run.
@@ -397,7 +390,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	// a run's text before it knows the run.
 	started := make(chan struct{})
 	workingDirectory := filepath.Join(workspace.Path, filepath.FromSlash(start.WorkingDirectory))
-	span := core.StartLogSpan(ctx, r.Logs, eventRunProcessExecution, core.LevelInfo, core.LevelError, map[string]any{
+	span := core.StartLogSpan(ctx, r.Logs, core.EventRunProcessExecution, core.LevelInfo, core.LevelError, map[string]any{
 		"executable": core.LogPathField(executable),
 	})
 	run.span = span
@@ -412,9 +405,9 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		})
 		if err != nil {
 			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
-				span.Finish(map[string]any{"outcome": runOutcomeCancelled})
+				span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
 			} else {
-				span.Fail(err, map[string]any{"outcome": runOutcomeStartFailed})
+				span.Fail(err, map[string]any{"outcome": core.RunOutcomeStartFailed})
 			}
 			cancel()
 			cleanup()
@@ -442,9 +435,9 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		})
 		if err != nil {
 			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
-				span.Finish(map[string]any{"outcome": runOutcomeCancelled})
+				span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
 			} else {
-				span.Fail(err, map[string]any{"outcome": runOutcomeStartFailed})
+				span.Fail(err, map[string]any{"outcome": core.RunOutcomeStartFailed})
 			}
 			cancel()
 			cleanup()
@@ -463,7 +456,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		// The host is shutting down: end the process that just started.
 		process.Stop()
 		_ = process.Wait()
-		span.Finish(map[string]any{"outcome": runOutcomeCancelled})
+		span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
 		close(started)
 		cancel()
 		cleanup()
@@ -544,13 +537,13 @@ func (r *Runs) supervise(run *hostRun) {
 	stopped := run.stopped.Load()
 	switch {
 	case stopped || errors.Is(err, context.Canceled):
-		run.span.Finish(map[string]any{"outcome": runOutcomeCancelled})
+		run.span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
 	case code != nil && *code == 0:
-		run.span.Finish(map[string]any{"outcome": runOutcomeExited, "exit_code": 0})
-	case code != nil && *code != 0:
-		run.span.Fail(runProcessError(err, *code, signal), map[string]any{"outcome": runOutcomeNonZeroExit, "exit_code": *code})
+		run.span.Finish(map[string]any{"outcome": core.RunOutcomeExited, "exit_code": 0})
+	case code != nil && *code > 0:
+		run.span.Fail(runProcessError(err, *code, signal), map[string]any{"outcome": core.RunOutcomeNonZeroExit, "exit_code": *code})
 	default:
-		run.span.Fail(runProcessError(err, 0, signal), map[string]any{"outcome": runOutcomeFailed})
+		run.span.Fail(runProcessError(err, 0, signal), map[string]any{"outcome": core.RunOutcomeFailed})
 	}
 	if stopped && code == nil && signal == "" {
 		// Stopping a run that was already gone ends it without a status of its own.
@@ -595,7 +588,10 @@ func exitStatus(err error) (*int, string) {
 	}
 	var debugEnd *debugRunExit
 	if errors.As(err, &debugEnd) {
-		return debugEnd.code, ""
+		if debugEnd.code != nil && *debugEnd.code >= 0 {
+			return debugEnd.code, ""
+		}
+		return nil, ""
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

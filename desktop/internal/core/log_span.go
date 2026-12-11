@@ -14,6 +14,16 @@ const (
 	bufferedLogLimit = 32
 	// logPathLimit matches Core FieldType::Path's 4096-byte catalog bound.
 	logPathLimit = 4096
+
+	// EventRunProcessExecution and its outcome tokens are shared by workbench and
+	// pluginservice when reporting run.process.execution spans.
+	EventRunProcessExecution = "run.process.execution"
+	RunOutcomeExited         = "exited"
+	RunOutcomeNonZeroExit    = "non_zero_exit"
+	RunOutcomeCancelled      = "cancelled"
+	RunOutcomeStartFailed    = "start_failed"
+	RunOutcomeTimedOut       = "timed_out"
+	RunOutcomeFailed         = "failed"
 )
 
 // LogEmitter receives structured catalog events emitted by desktop packages.

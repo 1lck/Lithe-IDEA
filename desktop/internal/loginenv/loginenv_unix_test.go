@@ -47,8 +47,12 @@ func TestMain(m *testing.M) {
 // executes TestMain deterministically without macOS shebang/interactive-shell startup jitter.
 func installFakeLoginShell(t *testing.T, dir, name, mode string) {
 	t.Helper()
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		exe = os.Args[0]
+	}
 	shell := filepath.Join(dir, name)
-	if err := os.Symlink(os.Args[0], shell); err != nil {
+	if err := os.Symlink(exe, shell); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SHELL", shell)

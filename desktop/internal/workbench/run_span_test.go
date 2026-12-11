@@ -55,7 +55,7 @@ func (l *workbenchSpanLog) runSpanEvents() []core.LogEvent {
 	defer l.mu.Unlock()
 	var matched []core.LogEvent
 	for _, event := range l.events {
-		if strings.HasPrefix(event.Event, eventRunProcessExecution+".") {
+		if strings.HasPrefix(event.Event, core.EventRunProcessExecution+".") {
 			matched = append(matched, event)
 		}
 	}
@@ -75,14 +75,14 @@ func (l *workbenchSpanLog) awaitTerminalSpan(t *testing.T) []core.LogEvent {
 	for {
 		events := l.runSpanEvents()
 		for _, event := range events {
-			if event.Event == eventRunProcessExecution+".finished" || event.Event == eventRunProcessExecution+".failed" {
+			if event.Event == core.EventRunProcessExecution+".finished" || event.Event == core.EventRunProcessExecution+".failed" {
 				return events
 			}
 		}
 		select {
 		case <-l.emitted:
 		case <-timer.C:
-			t.Fatalf("timed out waiting for terminal %s span event; got %+v", eventRunProcessExecution, l.runSpanEvents())
+			t.Fatalf("timed out waiting for terminal %s span event; got %+v", core.EventRunProcessExecution, l.runSpanEvents())
 		}
 	}
 }
@@ -165,13 +165,13 @@ func TestRunProcessSpanBuiltInLifecycleAndOpCorrelation(t *testing.T) {
 	if performedOp == "" || spanEvents[0].Op != performedOp || spanEvents[1].Op != performedOp {
 		t.Fatalf("op mismatch: performed=%q started=%q finished=%q all=%+v", performedOp, spanEvents[0].Op, spanEvents[1].Op, allEvents)
 	}
-	if spanEvents[0].Event != eventRunProcessExecution+".started" || spanEvents[0].Level != core.LevelDebug {
+	if spanEvents[0].Event != core.EventRunProcessExecution+".started" || spanEvents[0].Level != core.LevelDebug {
 		t.Fatalf("clean started = %+v", spanEvents[0])
 	}
-	if spanEvents[1].Event != eventRunProcessExecution+".finished" || spanEvents[1].Level != core.LevelInfo {
+	if spanEvents[1].Event != core.EventRunProcessExecution+".finished" || spanEvents[1].Level != core.LevelInfo {
 		t.Fatalf("clean finished = %+v", spanEvents[1])
 	}
-	if spanEvents[1].Fields["outcome"] != runOutcomeExited || spanEvents[1].Fields["exit_code"] != 0 {
+	if spanEvents[1].Fields["outcome"] != core.RunOutcomeExited || spanEvents[1].Fields["exit_code"] != 0 {
 		t.Fatalf("clean finished fields = %+v", spanEvents[1].Fields)
 	}
 	h.app.post(func(a *App) { p.closeRunSession(okEntry.id) })
@@ -185,10 +185,10 @@ func TestRunProcessSpanBuiltInLifecycleAndOpCorrelation(t *testing.T) {
 	}
 	spanEvents = logs.awaitTerminalSpan(t)
 	validateWorkbenchSpanCatalogEvents(t, spanEvents)
-	if len(spanEvents) != 2 || spanEvents[1].Event != eventRunProcessExecution+".failed" || spanEvents[1].Level != core.LevelError {
+	if len(spanEvents) != 2 || spanEvents[1].Event != core.EventRunProcessExecution+".failed" || spanEvents[1].Level != core.LevelError {
 		t.Fatalf("nonzero span events = %+v", spanEvents)
 	}
-	if spanEvents[1].Fields["outcome"] != runOutcomeNonZeroExit || spanEvents[1].Fields["exit_code"] != 3 {
+	if spanEvents[1].Fields["outcome"] != core.RunOutcomeNonZeroExit || spanEvents[1].Fields["exit_code"] != 3 {
 		t.Fatalf("nonzero fields = %+v", spanEvents[1].Fields)
 	}
 	h.app.post(func(a *App) { p.closeRunSession(failedEntry.id) })
@@ -209,14 +209,14 @@ func TestRunProcessSpanBuiltInLifecycleAndOpCorrelation(t *testing.T) {
 	stoppedEntry := awaitEndedRun(t, h, p, "wait", nil)
 	spanEvents = logs.awaitTerminalSpan(t)
 	validateWorkbenchSpanCatalogEvents(t, spanEvents)
-	if len(spanEvents) != 2 || spanEvents[1].Event != eventRunProcessExecution+".finished" || spanEvents[1].Level != core.LevelInfo {
+	if len(spanEvents) != 2 || spanEvents[1].Event != core.EventRunProcessExecution+".finished" || spanEvents[1].Level != core.LevelInfo {
 		t.Fatalf("cancelled span events = %+v", spanEvents)
 	}
-	if spanEvents[1].Fields["outcome"] != runOutcomeCancelled {
+	if spanEvents[1].Fields["outcome"] != core.RunOutcomeCancelled {
 		t.Fatalf("cancelled fields = %+v", spanEvents[1].Fields)
 	}
 	for _, event := range spanEvents {
-		if event.Event == eventRunProcessExecution+".failed" {
+		if event.Event == core.EventRunProcessExecution+".failed" {
 			t.Fatalf("cancelled run recorded unexpected failed event: %+v", event)
 		}
 	}
@@ -229,10 +229,10 @@ func TestRunProcessSpanBuiltInLifecycleAndOpCorrelation(t *testing.T) {
 		badEntry := awaitEndedRun(t, h, p, "startfail", nil)
 		spanEvents = logs.awaitTerminalSpan(t)
 		validateWorkbenchSpanCatalogEvents(t, spanEvents)
-		if len(spanEvents) != 2 || spanEvents[1].Event != eventRunProcessExecution+".failed" || spanEvents[1].Level != core.LevelError {
+		if len(spanEvents) != 2 || spanEvents[1].Event != core.EventRunProcessExecution+".failed" || spanEvents[1].Level != core.LevelError {
 			t.Fatalf("startfail span events = %+v", spanEvents)
 		}
-		if spanEvents[1].Fields["outcome"] != runOutcomeStartFailed {
+		if spanEvents[1].Fields["outcome"] != core.RunOutcomeStartFailed {
 			t.Fatalf("startfail fields = %+v", spanEvents[1].Fields)
 		}
 		if _, hasExitCode := spanEvents[1].Fields["exit_code"]; hasExitCode {
@@ -254,7 +254,8 @@ func TestRunProcessSpanRemoteExitAndDeadlinePrecedence(t *testing.T) {
 		t.Fatalf("remoteSpanError leaked remote path: %q", redacted.Error())
 	}
 
-	// DeadlineExceeded on ctx takes precedence over negative signal exit code from killed child.
+	// DeadlineExceeded on ctx takes precedence over negative signal exit code from killed child
+	// AND over indirect context.Canceled returned by remoteRunHost.runStep's AfterFunc/Stop().
 	logs := newWorkbenchSpanLog()
 	deadlineCtx, deadlineCancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer deadlineCancel()
@@ -262,14 +263,47 @@ func TestRunProcessSpanRemoteExitAndDeadlinePrecedence(t *testing.T) {
 	span.finishExit(deadlineCtx, nil, remoteRunExit(-1), nil)
 	timeoutEvents := logs.runSpanEvents()
 	validateWorkbenchSpanCatalogEvents(t, timeoutEvents)
-	if len(timeoutEvents) != 2 || timeoutEvents[1].Fields["outcome"] != runOutcomeTimedOut {
-		t.Fatalf("timeout span events = %+v, want %q", timeoutEvents, runOutcomeTimedOut)
+	if len(timeoutEvents) != 2 || timeoutEvents[1].Fields["outcome"] != core.RunOutcomeTimedOut {
+		t.Fatalf("timeout span events = %+v, want %q", timeoutEvents, core.RunOutcomeTimedOut)
 	}
 	if _, hasExitCode := timeoutEvents[1].Fields["exit_code"]; hasExitCode {
 		t.Fatalf("timed_out span unexpectedly set exit_code: %+v", timeoutEvents[1].Fields)
 	}
 
-	// End-to-end remote workspace run records clean, non-zero, and cancelled spans.
+	for _, finishKind := range []string{"exit", "startError"} {
+		logs.reset()
+		indirect := startRunProcessSpan(core.WithOrigin(deadlineCtx, core.Origin{Operation: "op-indirect-timeout"}), logs, "/usr/bin/tool")
+		if finishKind == "exit" {
+			indirect.finishExit(deadlineCtx, &buildOperation{}, context.Canceled, context.Canceled)
+		} else {
+			indirect.finishStartError(deadlineCtx, &buildOperation{}, context.Canceled, context.Canceled)
+		}
+		events := logs.runSpanEvents()
+		validateWorkbenchSpanCatalogEvents(t, events)
+		if len(events) != 2 || events[1].Event != core.EventRunProcessExecution+".failed" || events[1].Level != core.LevelError {
+			t.Fatalf("%s indirect timeout events = %+v", finishKind, events)
+		}
+		if events[1].Fields["outcome"] != core.RunOutcomeTimedOut {
+			t.Fatalf("%s indirect timeout outcome = %+v, want %q", finishKind, events[1].Fields, core.RunOutcomeTimedOut)
+		}
+		if errText, _ := events[1].Fields["error"].(string); !strings.Contains(errText, context.DeadlineExceeded.Error()) {
+			t.Fatalf("%s indirect timeout error = %q, want deadline exceeded cause", finishKind, errText)
+		}
+	}
+
+	// Explicit user stop (closed op.stopped) stays cancelled even if ctx also hit a deadline.
+	stopped := make(chan struct{})
+	close(stopped)
+	logs.reset()
+	stopSpan := startRunProcessSpan(deadlineCtx, logs, "/usr/bin/tool")
+	stopSpan.finishStartError(deadlineCtx, &buildOperation{stopped: stopped}, context.Canceled, context.Canceled)
+	stopEvents := logs.runSpanEvents()
+	validateWorkbenchSpanCatalogEvents(t, stopEvents)
+	if len(stopEvents) != 2 || stopEvents[1].Event != core.EventRunProcessExecution+".finished" || stopEvents[1].Fields["outcome"] != core.RunOutcomeCancelled {
+		t.Fatalf("explicit stop over deadline = %+v, want cancelled finished", stopEvents)
+	}
+
+	// End-to-end remote workspace run + remoteRunHost.runStep timeout records timed_out rather than cancelled.
 	h, k, p, _ := openRemoteRunProject(t)
 	remoteLogs := newWorkbenchSpanLog()
 	h.app.post(func(a *App) { a.logSink = remoteLogs })
@@ -279,7 +313,7 @@ func TestRunProcessSpanRemoteExitAndDeadlinePrecedence(t *testing.T) {
 	clean := h.awaitRemoteRun(p, remoteTestRunConfiguration.Name, nil)
 	events := remoteLogs.awaitTerminalSpan(t)
 	validateWorkbenchSpanCatalogEvents(t, events)
-	if len(events) != 2 || events[1].Fields["outcome"] != runOutcomeExited || events[1].Fields["exit_code"] != 0 {
+	if len(events) != 2 || events[1].Fields["outcome"] != core.RunOutcomeExited || events[1].Fields["exit_code"] != 0 {
 		t.Fatalf("remote clean events = %+v", events)
 	}
 
@@ -290,8 +324,77 @@ func TestRunProcessSpanRemoteExitAndDeadlinePrecedence(t *testing.T) {
 	failed := h.awaitRemoteRun(p, remoteTestRunConfiguration.Name, clean)
 	events = remoteLogs.awaitTerminalSpan(t)
 	validateWorkbenchSpanCatalogEvents(t, events)
-	if len(events) != 2 || events[1].Event != eventRunProcessExecution+".failed" || events[1].Fields["outcome"] != runOutcomeNonZeroExit || events[1].Fields["exit_code"] != 3 {
+	if len(events) != 2 || events[1].Event != core.EventRunProcessExecution+".failed" || events[1].Fields["outcome"] != core.RunOutcomeNonZeroExit || events[1].Fields["exit_code"] != 3 {
 		t.Fatalf("remote non-zero events = %+v", events)
 	}
 	_ = failed
+}
+
+type remoteStepTimeoutKernel struct {
+	*remoteHostKernel
+	blockBeforeAttach bool
+	failKill          bool
+}
+
+func (k *remoteStepTimeoutKernel) RemoteRunProcess(ctx context.Context, session string, open core.RemoteProcessOpen, events core.RemoteProcessEvents) (core.RemoteProcessExit, error) {
+	if k.blockBeforeAttach {
+		<-ctx.Done()
+		return core.RemoteProcessExit{}, ctx.Err()
+	}
+	return k.remoteHostKernel.RemoteRunProcess(ctx, session, open, events)
+}
+
+func (k *remoteStepTimeoutKernel) RemoteProcessKill(ctx context.Context, session string, processID uint64, force bool) error {
+	if k.failKill {
+		return errors.New("kill refused")
+	}
+	return k.remoteHostKernel.RemoteProcessKill(ctx, session, processID, force)
+}
+
+func TestRunProcessSpanRemoteStepTimeouts(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		blockBeforeAttach bool
+		failKill          bool
+	}{
+		{name: "before-attach", blockBeforeAttach: true},
+		{name: "attached-stop", failKill: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, k, p, _ := openRemoteRunProject(t)
+			stepLogs := newWorkbenchSpanLog()
+			k.setRuns(func(r *remoteHostRuns) { r.hold, r.signalled = true, make(chan struct{}) })
+			host := remoteRunHost{
+				kernel:   &remoteStepTimeoutKernel{remoteHostKernel: k, blockBeforeAttach: tc.blockBeforeAttach, failKill: tc.failKill},
+				binding:  p.remote.binding,
+				root:     p.root,
+				language: h.app.language(),
+				current:  p.remote.current,
+				output:   func(string) {},
+				lost:     func(string) {},
+				failed:   func(string, error) {},
+				logs:     stepLogs,
+			}
+			prepare, cancelPrepare := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancelPrepare()
+			stepErr := host.runStep(context.Background(), prepare, &buildOperation{stopped: make(chan struct{})}, core.RunBeforeLaunchItem{
+				ConfigurationID: remoteTestRunConfiguration.ID,
+				Name:            "step",
+			})
+			if stepErr == nil {
+				t.Fatal("expected remoteRunHost.runStep to fail after deadline")
+			}
+			events := stepLogs.awaitTerminalSpan(t)
+			validateWorkbenchSpanCatalogEvents(t, events)
+			if len(events) != 2 || events[1].Event != core.EventRunProcessExecution+".failed" || events[1].Level != core.LevelError {
+				t.Fatalf("events = %+v, want error .failed", events)
+			}
+			if events[1].Fields["outcome"] != core.RunOutcomeTimedOut {
+				t.Fatalf("outcome = %+v, want %q", events[1].Fields, core.RunOutcomeTimedOut)
+			}
+			if errText, _ := events[1].Fields["error"].(string); !strings.Contains(errText, context.DeadlineExceeded.Error()) {
+				t.Fatalf("error = %q, want deadline exceeded cause", errText)
+			}
+		})
+	}
 }

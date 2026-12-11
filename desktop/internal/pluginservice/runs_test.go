@@ -608,14 +608,14 @@ func (l *recordedSpanLog) awaitTerminal(t *testing.T) []core.LogEvent {
 	for {
 		events := l.snapshot()
 		for _, event := range events {
-			if event.Event == eventRunProcessExecution+".finished" || event.Event == eventRunProcessExecution+".failed" {
+			if event.Event == core.EventRunProcessExecution+".finished" || event.Event == core.EventRunProcessExecution+".failed" {
 				return events
 			}
 		}
 		select {
 		case <-l.emitted:
 		case <-timer.C:
-			t.Fatalf("timed out waiting for terminal %s span event; got %+v", eventRunProcessExecution, l.snapshot())
+			t.Fatalf("timed out waiting for terminal %s span event; got %+v", core.EventRunProcessExecution, l.snapshot())
 		}
 	}
 }
@@ -655,16 +655,16 @@ func TestRunStartLogsExecutionSpanForNonZeroExit(t *testing.T) {
 		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
 	}
 	started, failed := events[0], events[1]
-	if started.Event != eventRunProcessExecution+".started" || started.Level != core.LevelDebug || started.Op != "op-plugin-nonzero" {
+	if started.Event != core.EventRunProcessExecution+".started" || started.Level != core.LevelDebug || started.Op != "op-plugin-nonzero" {
 		t.Fatalf("started = %+v", started)
 	}
 	if started.Fields["executable"] != core.LogPathField(os.Args[0]) {
 		t.Fatalf("started executable = %v, want %q", started.Fields["executable"], core.LogPathField(os.Args[0]))
 	}
-	if failed.Event != eventRunProcessExecution+".failed" || failed.Level != core.LevelError || failed.Op != "op-plugin-nonzero" {
+	if failed.Event != core.EventRunProcessExecution+".failed" || failed.Level != core.LevelError || failed.Op != "op-plugin-nonzero" {
 		t.Fatalf("failed = %+v", failed)
 	}
-	if failed.Fields["outcome"] != runOutcomeNonZeroExit || failed.Fields["exit_code"] != 3 {
+	if failed.Fields["outcome"] != core.RunOutcomeNonZeroExit || failed.Fields["exit_code"] != 3 {
 		t.Fatalf("failed outcome/exit_code = %+v", failed.Fields)
 	}
 	if failed.Fields["error"] == "" || failed.Fields["error_code"] != "unknown" || failed.Fields["error_domain"] != "go" {
@@ -686,14 +686,14 @@ func TestRunStartLogsExecutionSpanForCleanExit(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
 	}
-	if events[0].Event != eventRunProcessExecution+".started" || events[0].Level != core.LevelDebug {
+	if events[0].Event != core.EventRunProcessExecution+".started" || events[0].Level != core.LevelDebug {
 		t.Fatalf("started = %+v", events[0])
 	}
 	finished := events[1]
-	if finished.Event != eventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
+	if finished.Event != core.EventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
 		t.Fatalf("finished = %+v", finished)
 	}
-	if finished.Fields["outcome"] != runOutcomeExited || finished.Fields["exit_code"] != 0 {
+	if finished.Fields["outcome"] != core.RunOutcomeExited || finished.Fields["exit_code"] != 0 {
 		t.Fatalf("finished fields = %+v", finished.Fields)
 	}
 }
@@ -716,17 +716,17 @@ func TestRunStopLogsCancelledExecutionSpanWithoutFailure(t *testing.T) {
 		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
 	}
 	finished := events[1]
-	if finished.Event != eventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
+	if finished.Event != core.EventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
 		t.Fatalf("finished = %+v", finished)
 	}
-	if finished.Fields["outcome"] != runOutcomeCancelled {
-		t.Fatalf("finished outcome = %+v, want %q", finished.Fields, runOutcomeCancelled)
+	if finished.Fields["outcome"] != core.RunOutcomeCancelled {
+		t.Fatalf("finished outcome = %+v, want %q", finished.Fields, core.RunOutcomeCancelled)
 	}
 	if _, hasExitCode := finished.Fields["exit_code"]; hasExitCode {
 		t.Fatalf("cancelled span unexpectedly recorded exit_code: %+v", finished.Fields)
 	}
 	for _, event := range events {
-		if event.Event == eventRunProcessExecution+".failed" {
+		if event.Event == core.EventRunProcessExecution+".failed" {
 			t.Fatalf("cancelled run recorded unexpected failure event: %+v", event)
 		}
 	}
@@ -752,16 +752,50 @@ func TestRunStartLogsStartFailedExecutionSpan(t *testing.T) {
 		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
 	}
 	failed := events[1]
-	if failed.Event != eventRunProcessExecution+".failed" || failed.Level != core.LevelError {
+	if failed.Event != core.EventRunProcessExecution+".failed" || failed.Level != core.LevelError {
 		t.Fatalf("failed = %+v", failed)
 	}
 	if failed.Fields["executable"] != core.LogPathField(missing) {
 		t.Fatalf("executable = %v, want %q", failed.Fields["executable"], core.LogPathField(missing))
 	}
-	if failed.Fields["outcome"] != runOutcomeStartFailed {
-		t.Fatalf("outcome = %+v, want %q", failed.Fields, runOutcomeStartFailed)
+	if failed.Fields["outcome"] != core.RunOutcomeStartFailed {
+		t.Fatalf("outcome = %+v, want %q", failed.Fields, core.RunOutcomeStartFailed)
 	}
 	if _, hasExitCode := failed.Fields["exit_code"]; hasExitCode {
 		t.Fatalf("start failure unexpectedly recorded exit_code: %+v", failed.Fields)
+	}
+}
+
+func TestRunDebugNegativeExitCodeRecordsFailedOutcomeWithoutNegativeExitCode(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+	ended := make(chan *int, 1)
+	h.service.Runs.LaunchDebug = func(_ context.Context, _ RunDebugLaunchRequest) (RunDebugSession, error) {
+		neg := -1
+		ended <- &neg
+		return RunDebugSession{ID: "debug-session-neg", Ended: ended}, nil
+	}
+	params := h.params(t, "ok", map[string]any{
+		"debug": map[string]any{"configurationType": "script", "target": map[string]any{"kind": "launch"}},
+	})
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", params)
+	startedRunID(t, result, refusal)
+	h.await(t, "debug run with negative exit code to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	failed := events[1]
+	if failed.Event != core.EventRunProcessExecution+".failed" || failed.Level != core.LevelError {
+		t.Fatalf("failed = %+v", failed)
+	}
+	if failed.Fields["outcome"] != core.RunOutcomeFailed {
+		t.Fatalf("outcome = %+v, want %q", failed.Fields, core.RunOutcomeFailed)
+	}
+	if _, hasExitCode := failed.Fields["exit_code"]; hasExitCode {
+		t.Fatalf("negative exit code unexpectedly recorded exit_code: %+v", failed.Fields)
 	}
 }
