@@ -1,7 +1,6 @@
 package pluginservice
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,8 +22,6 @@ const (
 
 	// contentProviderTimeout is how long the host waits for a provider.
 	contentProviderTimeout = 30 * time.Second
-	// maxContentBytes is Core's limit on a provider's answer.
-	maxContentBytes = 1024 * 1024
 )
 
 // reservedSchemes are the schemes the host or the platform resolves itself.
@@ -216,24 +213,11 @@ func (s *Service) OpenContentURI(ctx context.Context, root, uri string, line, co
 	return s.virtualHost.OpenVirtualDocument(ctx, root, VirtualDocument{URI: uri, Name: name, Text: text, Line: line, Column: column})
 }
 
-// decodeContent has Core check the answer; a kernel without that command applies
-// the same rule here.
+// decodeContent asks Core to validate and unwrap a content provider's answer.
 func (s *Service) decodeContent(ctx context.Context, answer json.RawMessage) (string, error) {
-	if decoder, ok := s.kernel.(contentDecoder); ok {
-		return decoder.DecodePluginContent(ctx, answer)
+	decoder, ok := s.kernel.(contentDecoder)
+	if !ok {
+		return "", errors.New("content providers need the Core that validates their answers")
 	}
-	var text string
-	if trimmed := bytes.TrimSpace(answer); len(trimmed) == 0 || (trimmed[0] != '"' && trimmed[0] != '{') {
-		return "", errors.New("the content provider must answer a string or an object with only `content`")
-	}
-	if json.Unmarshal(answer, &text) != nil {
-		var wrapped map[string]json.RawMessage
-		if json.Unmarshal(answer, &wrapped) != nil || len(wrapped) != 1 || json.Unmarshal(wrapped["content"], &text) != nil {
-			return "", errors.New("the content provider must answer a string or an object with only `content`")
-		}
-	}
-	if len(text) > maxContentBytes {
-		return "", errors.New("the content provider answered more than 1 MiB")
-	}
-	return text, nil
+	return decoder.DecodePluginContent(ctx, answer)
 }

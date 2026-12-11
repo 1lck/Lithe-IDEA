@@ -59,6 +59,10 @@ func (k *realActionDecoder) DecodeEditorProviders(ctx context.Context, payload a
 	return core.NewClient().DecodeEditorProviders(ctx, payload)
 }
 
+func (k *realActionDecoder) DecodePluginContent(ctx context.Context, result json.RawMessage) (string, error) {
+	return core.NewClient().DecodePluginContent(ctx, result)
+}
+
 // Assemble dependencies before opening the context. Function relay startup is not
 // part of declaration validation; keep this unit test free of background observers.
 func openDecodedEditorService(t *testing.T, window Workbench) (*Service, WorkspaceContext) {

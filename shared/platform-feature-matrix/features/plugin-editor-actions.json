@@ -5,7 +5,7 @@
   "capability": "在编辑器行首和菜单执行插件提供的多种动作，选择备选操作并跳转结果位置。",
   "owner": "Extensions",
   "verification": "用合成动作提供者为同一行返回多图标和备选项，核对行首与右键菜单执行；修改文档后点击旧动作应拒绝，撤回注册或关闭上下文后不再调用。",
-  "notes": "动作绑定文档版本与插件会话；文本变化后可暂留图标，但过期动作不能执行。",
+  "notes": "动作绑定文档版本与插件会话；文本变化后可暂留图标，但过期动作不能执行。注册选择器数量与动作消息校验仅由必需的 Core 解码器（DecodeEditorActions）执行，Go 侧不再保留回退分支。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,7 +13,8 @@
       "desktop/internal/pluginservice/hostactions.go",
       "desktop/internal/core/editor_actions.go",
       "desktop/internal/workbench/editor_actions.go",
-      "desktop/internal/editorview/lineicons.go"
+      "desktop/internal/editorview/lineicons.go",
+      "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
   "windows": {
@@ -23,7 +24,8 @@
       "desktop/internal/pluginservice/hostactions.go",
       "desktop/internal/core/editor_actions.go",
       "desktop/internal/workbench/editor_actions.go",
-      "desktop/internal/editorview/lineicons.go"
+      "desktop/internal/editorview/lineicons.go",
+      "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
   "linux": {
@@ -33,7 +35,8 @@
       "desktop/internal/pluginservice/hostactions.go",
       "desktop/internal/core/editor_actions.go",
       "desktop/internal/workbench/editor_actions.go",
-      "desktop/internal/editorview/lineicons.go"
+      "desktop/internal/editorview/lineicons.go",
+      "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
   "legacy": {

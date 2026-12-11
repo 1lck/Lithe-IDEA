@@ -441,7 +441,7 @@ func TestContentAnswersAreCheckedAndTheContextWithdrawsProviders(t *testing.T) {
 			t.Errorf("%s: %v", answer, err)
 		}
 	}
-	if _, err := service.decodeContent(context.Background(), json.RawMessage(`"`+strings.Repeat("a", maxContentBytes+1)+`"`)); err == nil {
+	if _, err := service.decodeContent(context.Background(), json.RawMessage(`"`+strings.Repeat("a", 1024*1024+1)+`"`)); err == nil {
 		t.Error("an answer over 1 MiB was accepted")
 	}
 	// Opening a URI nobody serves reports it and opens nothing.

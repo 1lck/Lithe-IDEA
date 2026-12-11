@@ -704,6 +704,101 @@ func TestEditorProvidersAndOutsidePathUsePublicDocumentIdentity(t *testing.T) {
 	}
 }
 
+func TestEditorCodeLensAppearsAndInvokesPluginCommand(t *testing.T) {
+	const filename = "Main.java"
+	const text = "class Main {}\n"
+	lensArgs := make(chan json.RawMessage, 1)
+	invoked := make(chan json.RawMessage, 1)
+	h, kernel := openNavActionHarness(t, json.RawMessage(`{"actions":[]}`), func(argument json.RawMessage) json.RawMessage {
+		select {
+		case invoked <- argument:
+		default:
+		}
+		return json.RawMessage(`{}`)
+	})
+	kernel.codeLensFn = func(argument json.RawMessage) json.RawMessage {
+		select {
+		case lensArgs <- argument:
+		default:
+		}
+		return json.RawMessage(`[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":5}},"command":{"title":"Run Main","command":"nav.invoke","arguments":[{"source":"lens"}]}}]`)
+	}
+
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{filename: text})
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, filepath.Join(root, filename))
+	h.settle()
+	d := documentNamed(p, filename)
+	if d == nil {
+		t.Fatal("source document was not opened")
+	}
+	t.Cleanup(func() {
+		if d.actionTimer != nil {
+			d.actionTimer.Stop()
+		}
+	})
+
+	if err := h.app.plugins.Manager.SetEnabled(navFixturePluginID, true); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	workspace := h.app.plugins.Contexts.Open(p.root)
+	backend, err := h.app.plugins.Host.EnsureBackend(ctx, navFixturePluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-kernel.ready:
+	case <-ctx.Done():
+		t.Fatal("nav fixture backend did not become ready")
+	}
+	caller := pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: navFixturePluginID, SessionID: backend.Session.ID})
+	providerReg, err := json.Marshal(map[string]any{
+		"context":  workspace.ContextRef,
+		"id":       "lens-provider",
+		"selector": map[string]any{"fileExtensions": []string{"java"}},
+		"providers": map[string]any{
+			"codeLens": map[string]any{"function": "nav.lens"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, failure := h.app.plugins.HostServices.Respond(caller, pluginhost.MethodPrefix+"editor/registerProviders", providerReg); failure != nil {
+		t.Fatalf("registerProviders failed: %+v", failure)
+	}
+
+	h.app.collectEditorActions(p, d)
+	h.await("code lens provider called", func() bool { return len(lensArgs) > 0 })
+	<-lensArgs
+	h.await("code lens presented on document", func() bool { return len(d.actions) == 1 })
+
+	got := d.actions[0]
+	wantRange := pluginservice.EditorActionRange{StartLine: 1, StartColumn: 1, EndLine: 1, EndColumn: 6}
+	if got.ID != "lens-0" || got.Title != "Run Main" || got.Icon != "" || got.Range != wantRange || !d.actionAnnotated {
+		t.Fatalf("presented code lens = %+v (actionAnnotated=%v), want ID=lens-0 Title='Run Main' Range=%+v actionAnnotated=true", got, d.actionAnnotated, wantRange)
+	}
+
+	h.app.runEditorAction(p, d, got, -1)
+	h.await("code lens command invoked", func() bool { return len(invoked) > 0 })
+	var invokePayload struct {
+		DocumentID      string         `json:"documentID"`
+		ExpectedVersion int            `json:"expectedVersion"`
+		ActionID        string         `json:"actionID"`
+		Data            map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(<-invoked, &invokePayload); err != nil {
+		t.Fatal(err)
+	}
+	if invokePayload.DocumentID != documentPublicID(d) || invokePayload.ExpectedVersion != d.view.Revision() ||
+		invokePayload.ActionID != "lens-0" || invokePayload.Data["source"] != "lens" {
+		t.Fatalf("unexpected code lens invoke payload: %+v", invokePayload)
+	}
+}
+
 func findGutterIconCell(t *testing.T, d *document, lineIndex, wantSlot int) gfx.Rect {
 	t.Helper()
 	d.view.GoToNavigation(lineIndex, 0, false)

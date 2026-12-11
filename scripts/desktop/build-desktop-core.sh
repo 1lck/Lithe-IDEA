@@ -8,7 +8,7 @@
 #   lib/liblithe_core.a      the static library that cgo links
 #   bin/lithe-mcp[.exe]      the IDE API stdio helper the desktop client embeds when packaged
 #   native-static-libs.txt   the system libraries and frameworks rustc says the archive needs
-#   identity.txt             core revision, dirty flag, rustc, target, profile and debug info of the build
+#   identity.txt             core revision, dirty flag, rustc, target, profile, debug info, and platform libc/target metadata of the build
 #
 # LITHE_CORE_RUST_DIR points the build at a local core checkout. LITHE_CORE_TARGET selects a Rust
 # target; Windows uses x86_64-pc-windows-gnu because cgo cannot link an MSVC .lib archive. The
@@ -494,11 +494,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at fa5c22e (#311) on top of #314 (7d97c1c): git.rollbackTargets picks the changes
 # a Commit toolbar rollback asks about.
 # Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
-# TEMPORARY: the head ead33e65 of Core PR #316 (on top of 84072fe), not yet on Core main:
-# git.status reads the branch and tracking counts with the status, and git.operationState reads
-# conflicts from the index. Replace it with #316's commit on Core main before this desktop change
-# merges; Core main also carries #313, whose desktop side is #2893.
-PINNED_CORE_REVISION="ead33e656ce1a78129f37baa4b6e6a94b4461bef"
+# Core main at 5aa5b75a (#313): git.localExcludePlan respects later negations and ignoreCase;
+# git.watchContext returns ignoreCase when includeIgnoreCase is true.
+# Core main at 0dfed6ae (through #316 and #320): git.status reads the branch and tracking counts
+# with the status, and git.operationState reads conflicts from the index (#2864).
+PINNED_CORE_REVISION="0dfed6aecc45c9da6ae054c334afe5d33dee3496"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
@@ -560,6 +560,14 @@ if [[ "$RUST_TARGET" == *windows* ]]; then
     HELPER_EXE=".exe"
 fi
 RUSTC_VERSION="$(rustc -V)"
+LINUX_GLIBC=""
+if [[ "$RUST_TARGET" == *-unknown-linux-gnu ]]; then
+    if [[ -n "${LITHE_CORE_LINUX_GLIBC:-}" ]]; then
+        LINUX_GLIBC="$LITHE_CORE_LINUX_GLIBC"
+    elif command -v getconf >/dev/null 2>&1; then
+        LINUX_GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p' || true)"
+    fi
+fi
 
 format_identity() {
     local revision="$1" dirty="$2" source="$3"
@@ -571,6 +579,9 @@ format_identity() {
     printf 'profile=%s\n' "$PROFILE"
     if [[ "$PROFILE" == "debug" ]]; then
         printf 'dev-debuginfo=%s\n' "$CARGO_PROFILE_DEV_DEBUG"
+    fi
+    if [[ -n "$LINUX_GLIBC" ]]; then
+        printf 'linux-glibc=%s\n' "$LINUX_GLIBC"
     fi
     if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
         printf 'winapi-import-libraries=mingw-system\n'

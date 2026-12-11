@@ -13,7 +13,9 @@
       "desktop/internal/settingswindow/search_view.go",
       "desktop/internal/searchprefs/source.go",
       "desktop/internal/workbench/search_preferences.go",
-      "desktop/internal/settingswindow/search_view_test.go"
+      "desktop/internal/settingswindow/search_view_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -23,7 +25,9 @@
       "desktop/internal/settingswindow/search_view.go",
       "desktop/internal/searchprefs/source.go",
       "desktop/internal/workbench/search_preferences.go",
-      "desktop/internal/settingswindow/search_view_test.go"
+      "desktop/internal/settingswindow/search_view_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -33,7 +37,9 @@
       "desktop/internal/settingswindow/search_view.go",
       "desktop/internal/searchprefs/source.go",
       "desktop/internal/workbench/search_preferences.go",
-      "desktop/internal/settingswindow/search_view_test.go"
+      "desktop/internal/settingswindow/search_view_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_test.go",
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
     ]
   }
 }

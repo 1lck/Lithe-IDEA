@@ -11,6 +11,8 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -606,8 +608,9 @@ func (a *App) saveDocumentsThenOrAbort(p *project, docs []*document, then, abort
 }
 
 // moveOpenDocuments moves the paths of the open files below oldPath to newPath, closes their
-// language-server documents at the old URIs and opens them again at the new ones. Watches are
-// re-installed for every open file because a watch names the file's directory.
+// language-server documents at the old URIs, re-resolves their syntax and language IDs, and opens
+// them again at the new URIs. Watches are re-installed for every open file because a watch names
+// the file's directory.
 func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 	docs := a.documentsUnder(p, oldPath)
 	if len(docs) == 0 {
@@ -617,14 +620,19 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 		slot.close()
 	}
 	p.docs.watches = nil
+	moved := make([]*document, 0, len(docs))
 	for _, d := range docs {
 		rel, err := filepath.Rel(oldPath, d.path)
 		if err != nil {
 			continue
 		}
 		a.closeDocumentInSession(p, d)
+		a.clearDocumentInlayHints(d)
+		d.view.ClearSemantic()
+		a.semanticTokensDropped(d)
 		d.path = filepath.Join(newPath, rel)
 		d.name = filepath.Base(d.path)
+		moved = append(moved, d)
 	}
 	a.detachMovedFileMenuDiffs(p)
 	if p.remote == nil {
@@ -632,12 +640,108 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 			a.watchDocument(p, d)
 		}
 	}
-	for _, d := range docs {
-		a.startDocumentSync(p, d)
+	for _, d := range moved {
 		a.scheduleColorDecorations(p, d, 0)
 		a.refreshGitGutter(p, d)
 		a.refreshInlineBlame(p, d)
 	}
+	a.refreshMovedDocumentLanguages(p, moved)
+}
+
+// refreshMovedDocumentLanguages re-resolves syntax grammars and language IDs for documents whose
+// paths changed (rename or move), then restarts language-server sync and language-dependent
+// features on the window thread.
+func (a *App) refreshMovedDocumentLanguages(p *project, moved []*document) {
+	if p == nil || len(moved) == 0 {
+		return
+	}
+	type movedInput struct {
+		id       int
+		path     string
+		large    bool
+		snapshot rope.Rope
+	}
+	inputs := make([]movedInput, 0, len(moved))
+	for _, d := range moved {
+		if d.virtual || d.scratch || d.path == "" {
+			continue
+		}
+		inputs = append(inputs, movedInput{
+			id:       d.id,
+			path:     d.path,
+			large:    d.large,
+			snapshot: d.view.TextSnapshot(),
+		})
+	}
+	if len(inputs) == 0 {
+		return
+	}
+	registry := a.syntaxRegistry()
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		type movedResolved struct {
+			id         int
+			path       string
+			languageID string
+			grammar    *syntax.Syntax
+		}
+		results := make([]movedResolved, 0, len(inputs))
+		for _, in := range inputs {
+			langID, grammar := a.resolveDocumentLanguage(ctx, registry, in.path, in.snapshot)
+			if in.large {
+				// Large documents keep syntax colouring without binding a language server.
+				langID = ""
+			}
+			results = append(results, movedResolved{
+				id:         in.id,
+				path:       in.path,
+				languageID: langID,
+				grammar:    grammar,
+			})
+		}
+		return func(a *App) {
+			if a.project != p {
+				return
+			}
+			for _, res := range results {
+				d := p.docs.find(res.id)
+				if d == nil || d.path != res.path {
+					continue
+				}
+				langChanged := d.languageID != res.languageID
+				grammarChanged := d.grammar != res.grammar
+				if langChanged && d.sync.opened {
+					a.closeDocumentInSession(p, d)
+				}
+				d.languageID = res.languageID
+				d.grammar = res.grammar
+				d.view.SetSyntax(res.grammar)
+				if d.lens != nil {
+					d.lens.SetSyntax(res.grammar)
+				}
+				if grammarChanged {
+					a.resetDocumentDocComments(d)
+				}
+				if langChanged {
+					d.folds.reset(a)
+					d.folds.revision = -1
+					a.clearDocumentInlayHints(d)
+				}
+				if !d.large {
+					if res.languageID != "" && p.remote == nil {
+						a.startPluginServer(res.languageID)
+					}
+					a.startDocumentSync(p, d)
+					a.scheduleEditorActions(p, d)
+					if a.plugins != nil && a.plugins.HasSemanticTokensProvider(p.root, d.path, d.languageID) {
+						a.scheduleSemanticTokens(p, d, 0)
+					}
+				}
+				if langChanged || grammarChanged {
+					a.scheduleColorDecorations(p, d, 0)
+				}
+			}
+		}
+	})
 }
 
 // treeErrorReason is the system's reason for a failed file operation, without the path.
