@@ -26,7 +26,9 @@
 
 ### Viva 的源码检查必须定位到真实目录
 
-Viva 使用同一共享词条生成 Go 字典。`verify-app-language-localization.mjs` 对真实桌面源码检查未注册 key、错误参数、手写界面文案和包装函数，不能只验证生成文件是否最新。
+Viva 使用同一共享词条生成 Go 字典。`verify-app-language-localization.mjs` 借助 `go-localization-ast.mjs` 对 `desktop/` 下的真实桌面源码做 Go 词法、ASI 语句切分和作用域敏感的结构化检查，覆盖共享查找接口（含导入别名、裸函数值引用、多行及嵌套参数表）、全量 `desktop/internal/i18n/*_messages.go` 手写文案、全部现代 Viva UI API（`ui.*`、`menu.*`、`Box.*`、通知、窗口标题与 UI 结构体文本字段）以及包级常量/局部变量/`+` 拼接/`fmt.Sprintf` 间接传递，不能只验证生成文件是否最新。
+
+确认不可翻译的技术字面量只能使用闭合类别 `// i18n-exempt: <brand|example|identifier|unit|format>: <原因>` 就近标注；未知或缺失原因的标注会被拒绝，且 `Shared`/`SharedFormat` 与目录文件检查不接受豁免。
 
 检查器从模块 URL 定位仓库时必须调用 Node 的 `fileURLToPath`，不能直接用 URL 的 `pathname`。后者在 Windows 上带额外的盘符前导斜杠，在空格或中文目录下也会保留 URL 转义；结果可能是找不到源码目录，却返回“检查通过”。回归把夹具移入带空格和中文的目录，写入未注册 key，要求确实扫描并拒绝。
 
@@ -55,6 +57,7 @@ Viva 使用同一共享词条生成 Go 字典。`verify-app-language-localizatio
 
 - `shared/i18n/`
 - `scripts/i18n/generate-i18n.mjs`
+- `scripts/i18n/go-localization-ast.mjs`
 - `scripts/i18n/verify-app-language-localization.mjs`
 - `scripts/i18n/test-i18n.mjs`
 - `desktop/internal/i18n/`

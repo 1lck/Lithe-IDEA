@@ -14,7 +14,10 @@
       "shared/i18n/manifest.json",
       "desktop/internal/i18n/shared.generated.go",
       "desktop/internal/i18n/i18n.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/workbench/settings.go",
+      "scripts/i18n/verify-app-language-localization.mjs",
+      "scripts/i18n/go-localization-ast.mjs",
+      "scripts/i18n/test-i18n.mjs"
     ]
   },
   "windows": {
@@ -25,7 +28,10 @@
       "shared/i18n/manifest.json",
       "desktop/internal/i18n/shared.generated.go",
       "desktop/internal/i18n/i18n.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/workbench/settings.go",
+      "scripts/i18n/verify-app-language-localization.mjs",
+      "scripts/i18n/go-localization-ast.mjs",
+      "scripts/i18n/test-i18n.mjs"
     ]
   },
   "linux": {
@@ -36,7 +42,10 @@
       "shared/i18n/manifest.json",
       "desktop/internal/i18n/shared.generated.go",
       "desktop/internal/i18n/i18n.go",
-      "desktop/internal/workbench/settings.go"
+      "desktop/internal/workbench/settings.go",
+      "scripts/i18n/verify-app-language-localization.mjs",
+      "scripts/i18n/go-localization-ast.mjs",
+      "scripts/i18n/test-i18n.mjs"
     ]
   },
   "legacy": {

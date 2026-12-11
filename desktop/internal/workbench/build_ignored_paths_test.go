@@ -257,18 +257,38 @@ func (h *harness) scrollBuildOptionsToBottom() {
 	h.settle()
 }
 
+type buildIgnoredPathsKernel struct {
+	*testKernel
+	rules func([]core.BuildPluginIgnoredPaths) []core.BuildPluginIgnoredPaths
+}
+
+func (k *buildIgnoredPathsKernel) DetectBuildSystemsWithOptions(ctx context.Context, root string, manifests []json.RawMessage, options core.BuildDetectOptions) (core.BuildDetection, error) {
+	detection, err := k.testKernel.DetectBuildSystemsWithOptions(ctx, root, manifests, options)
+	if err == nil && len(detection.PluginIgnoredPaths) != 0 {
+		detection.PluginIgnoredPaths = k.rules(detection.PluginIgnoredPaths)
+	}
+	return detection, err
+}
+
+// Provide the fixture rules on every detection, including a refresh from the marker watcher.
+func ignoredPathsWithRules(rules func([]core.BuildPluginIgnoredPaths) []core.BuildPluginIgnoredPaths) Kernel {
+	return &buildIgnoredPathsKernel{testKernel: &testKernel{Client: core.NewClient()}, rules: rules}
+}
+
 func TestBuildOptionsScrollToLastPluginRule(t *testing.T) {
-	h, p := openIgnoredPathsProject(t, "", nil)
+	const last = "tail/"
+	h, p := openIgnoredPathsProject(t, "", ignoredPathsWithRules(func(groups []core.BuildPluginIgnoredPaths) []core.BuildPluginIgnoredPaths {
+		var patterns []string
+		for i := range 64 {
+			patterns = append(patterns, fmt.Sprintf("generated/dependencies/fixture-%03d/cache/", i))
+		}
+		groups[0].Patterns = append(patterns, last)
+		return groups
+	}))
 	if err := h.driver.Resize(minWindowWidth, minWindowHeight); err != nil {
 		t.Fatal(err)
 	}
 	h.settle()
-	var patterns []string
-	for i := range 64 {
-		patterns = append(patterns, fmt.Sprintf("generated/dependencies/fixture-%03d/cache/", i))
-	}
-	const last = "tail/"
-	p.build.pluginIgnoredPaths[0].Patterns = append(patterns, last)
 	h.clickNamed(h.shared("desktop.build.ignoredPaths"))
 	h.awaitIgnoredPathsLoaded(p)
 	save := h.pageHit(h.shared("ui.save")).Bounds
@@ -319,16 +339,18 @@ func (h *harness) tabToBuildOption(id gfx.ID) {
 }
 
 func TestBuildOptionsKeepFocusAtScrollEdge(t *testing.T) {
-	h, p := openIgnoredPathsProject(t, "", nil)
-	for i := range 20 {
-		group := p.build.pluginIgnoredPaths[0]
-		group.BuildSystemID = fmt.Sprintf("fixture-%d", i)
-		group.DisplayName = group.BuildSystemID
-		p.build.pluginIgnoredPaths = append(p.build.pluginIgnoredPaths, group)
-	}
 	// The last source wraps, while the preceding rules have a one-line source.
 	longID := "dev." + strings.Repeat("example.", 15) + "last"
-	p.build.pluginIgnoredPaths[len(p.build.pluginIgnoredPaths)-1].PluginID = longID
+	h, p := openIgnoredPathsProject(t, "", ignoredPathsWithRules(func(groups []core.BuildPluginIgnoredPaths) []core.BuildPluginIgnoredPaths {
+		for i := range 20 {
+			group := groups[0]
+			group.BuildSystemID = fmt.Sprintf("fixture-%d", i)
+			group.DisplayName = group.BuildSystemID
+			groups = append(groups, group)
+		}
+		groups[len(groups)-1].PluginID = longID
+		return groups
+	}))
 	h.clickNamed(h.shared("desktop.build.ignoredPaths"))
 	h.awaitIgnoredPathsLoaded(p)
 	h.scrollBuildOptionsToBottom()
@@ -375,13 +397,15 @@ func TestBuildOptionsKeepFocusAtScrollEdge(t *testing.T) {
 // are siblings in one paint, so the build system alone does not name a rule: each plugin's rule
 // shows, and the window keeps painting.
 func TestBuildOptionsShowTheRulesOfTwoPluginsForOneBuildSystem(t *testing.T) {
-	h, p := openIgnoredPathsProject(t, "", nil)
-	group := p.build.pluginIgnoredPaths[0]
-	group.PluginID = "dev.lithe.test.second-ignored-paths"
-	p.build.pluginIgnoredPaths = append(p.build.pluginIgnoredPaths, group)
+	h, p := openIgnoredPathsProject(t, "", ignoredPathsWithRules(func(groups []core.BuildPluginIgnoredPaths) []core.BuildPluginIgnoredPaths {
+		group := groups[0]
+		group.PluginID = "dev.lithe.test.second-ignored-paths"
+		return append(groups, group)
+	}))
 	h.clickNamed(h.shared("desktop.build.ignoredPaths"))
 	h.awaitIgnoredPathsLoaded(p)
 
+	group := p.build.pluginIgnoredPaths[0]
 	language := h.app.language()
 	caption := i18n.SharedFormat(language, "desktop.build.ignoredPathsPlugin", map[string]string{
 		"system": group.DisplayName, "patterns": strings.Join(group.Patterns, i18n.Shared(language, "desktop.buildSettings.listSeparator")),

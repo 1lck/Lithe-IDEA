@@ -131,7 +131,9 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	}
 	v.redo = v.redo[:0]
 	v.extra = nil
-	v.ClearInlayHints()
+	if !prepared.incremental {
+		v.ClearInlayHints()
+	}
 	v.text = prepared.after
 	if prepared.incremental && len(v.vim.marks) > 0 {
 		v.vimShiftMarks(prepared.start, prepared.end, prepared.newEnd-prepared.start)
@@ -152,7 +154,9 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	}
 	v.shiftColors(prepared.start, prepared.end, prepared.newEnd)
 	if prepared.incremental {
+		v.shiftInlayHints(prepared.before, prepared.start, prepared.end, prepared.newEnd)
 		v.splicePreparedRows(prepared.first, prepared.oldLast, prepared.newLast, prepared.lines, prepared.wraps, prepared.rows)
+		v.reflowShiftedInlayRows()
 	} else {
 		v.forgetRows()
 	}

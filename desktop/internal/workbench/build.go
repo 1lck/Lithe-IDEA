@@ -1575,6 +1575,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 	captured := *instance
 	kernel := a.kernel
 	messages := a.text.Build
+	logs := a.logSink
 	userArguments = append([]string(nil), userArguments...)
 	op := a.beginBuildOperation(p, "build", ideAPIBuildLabel(instance, taskID), "", restartWithInstance(instance.ID, func(a *App, p *project) {
 		_, _ = a.runBuildTask(p, projectID, targetID, taskID, userArguments)
@@ -1588,7 +1589,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		if plan.Provider == nil {
-			if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages); err != nil {
+			if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages, logs); err != nil {
 				return func(a *App) { a.finishBuildError(p, op, err) }
 			}
 			return nil
@@ -1606,12 +1607,13 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 // runCommandTask expands a command plan through Core, resolves the build tool
 // in Core's candidate order, and runs it as a host-owned process. prepare is ctx ending also
 // when the operation is stopped; the process runs under ctx and ends through Stop.
-func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *buildOperation, instance buildInstance, plan core.BuildPlan, messages i18n.BuildMessages) error {
+func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *buildOperation, instance buildInstance, plan core.BuildPlan, messages i18n.BuildMessages, logs core.LogEmitter) error {
 	execution, err := a.resolveBuildExecutable(prepare, p, instance, messages)
 	if err != nil {
 		return err
 	}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
+	span := startRunProcessSpan(ctx, logs, execution.Executable)
 	process, err := buildprocess.Start(ctx, buildprocess.Spec{
 		Kind:             processledger.KindBuild,
 		Executable:       execution.Executable,
@@ -1622,10 +1624,12 @@ func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *build
 		a.streamBuildOutput(p, op, text)
 	})
 	if err != nil {
+		span.finishStartError(ctx, op, err, err)
 		return err
 	}
 	a.post(func(a *App) { a.attachProcess(p, op, process) })
 	err = process.Wait()
+	span.finishExit(ctx, op, err, err)
 	a.post(func(a *App) { a.finishBuildRun(p, op, err) })
 	return nil
 }
@@ -1963,6 +1967,7 @@ func (a *App) startBuildEntry(p *project, instanceID, entryID string) {
 	}
 	captured := *instance
 	messages := a.text.Build
+	logs := a.logSink
 	op := a.beginRunOperation(p, entry.Name, "", "entry:"+instanceID+"/"+entryID, restartWithInstance(instance.ID, func(a *App, p *project) {
 		a.runBuildEntry(p, entryID)
 	}))
@@ -1972,7 +1977,7 @@ func (a *App) startBuildEntry(p *project, instanceID, entryID string) {
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
-		if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages); err != nil {
+		if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages, logs); err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		return nil
@@ -2240,6 +2245,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 	captured := *instance
 	kernel := a.kernel
 	messages := a.text.Build
+	logs := a.logSink
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
@@ -2314,6 +2320,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		}
 		workingDirectory := filepath.Join(p.root, filepath.FromSlash(launch.WorkingDirectory))
 		op.decoder.declare(launch.OutputEncoding)
+		span := startRunProcessSpan(ctx, logs, execution.Executable)
 		process, err := buildprocess.Start(ctx, buildprocess.Spec{
 			Kind:             processledger.KindBuild,
 			Executable:       execution.Executable,
@@ -2324,6 +2331,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			a.streamBuildOutput(p, op, text)
 		})
 		if err != nil {
+			span.finishStartError(ctx, op, err, err)
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		a.post(func(a *App) { a.attachProcess(p, op, process) })
@@ -2333,6 +2341,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		}
 		err = process.Wait()
 		close(ended)
+		span.finishExit(ctx, op, err, err)
 		return func(a *App) { a.finishBuildRun(p, op, err) }
 	})
 }
@@ -2436,6 +2445,7 @@ func (a *App) endBuildSession(op *buildOperation, state, status string) {
 	if session == nil || !session.running {
 		return
 	}
+	stopRunSampling(session)
 	stopRunPortSampling(session)
 	session.output.seal()
 	session.running, session.operation, session.ended, session.summary = false, nil, a.now(), status
