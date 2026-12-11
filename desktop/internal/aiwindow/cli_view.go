@@ -405,6 +405,9 @@ func (w *window) updateItem(c ui.C, d *updateDialog, item *updateItem) {
 		if item.state == itemFailed && item.err != nil {
 			ui.Wrap(c, w.updateFailureText(item.err)).FontSize(11.5).Color(p.red).LineHeight(16).FillWidth()
 		}
+		if item.state == itemDone && item.recovery.Agent != "" {
+			ui.Wrap(c, i18n.Shared(w.lang, "desktop.agents.cliRecovery.checked")).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
+		}
 	})
 }
 
@@ -443,6 +446,12 @@ func (w *window) updateFailureText(err error) string {
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.update.error", map[string]string{"reason": err.Error()})
 	}
 	switch {
+	case failed.Check == CLISelectionChanged:
+		return i18n.Shared(w.lang, "desktop.agents.cliRecovery.selectionChanged")
+	case failed.Check == CLIVersionUnchanged:
+		return i18n.Shared(w.lang, "desktop.agents.cliRecovery.versionUnchanged")
+	case failed.Check == CLIModelCheckFailed:
+		return i18n.Shared(w.lang, "desktop.agents.cliRecovery.modelCheckFailed")
 	case failed.TimedOut:
 		return i18n.Shared(w.lang, "desktop.aiWindow.agents.update.timedOut")
 	case failed.Missing:

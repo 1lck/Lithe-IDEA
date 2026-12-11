@@ -178,6 +178,8 @@ type agentConversation struct {
 	resumeAfterPage   actionSurface
 	agent             agents.CatalogAgent
 	transcript        *agents.Transcript
+	cliPath           string
+	cliUpdateNotice   uint64
 	// seen is the sequence of the last event applied, so events read again after a rewind
 	// are applied once.
 	seen uint64
@@ -802,7 +804,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	v.beginStart(key, warm)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
-		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", base)
+		session, probe, path, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", base)
 		// Until the window takes ownership, closing the project releases a start
 		// whose posted UI callback will be discarded.
 		var transfer func() bool
@@ -839,6 +841,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 			}
 			if err == nil {
 				if conversation := a.agentsView.conversation(session); conversation != nil {
+					conversation.cliPath = path
 					conversation.recordTicket = 1
 					conversation.resumeID = resume
 					if resume != "" {
@@ -867,32 +870,32 @@ func (a *App) closeUnclaimedAgentSession(kernel *agents.Client, session string) 
 
 // startAgentSession starts the backend, resolves the agent's tool, probes the event queue and
 // starts the session, off the window thread.
-func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, agent agents.CatalogAgent, root, resume, previousView string, base []string) (string, uint64, error) {
+func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, agent agents.CatalogAgent, root, resume, previousView string, base []string) (session string, cursor uint64, path string, err error) {
 	if service != nil {
 		if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
-			return "", 0, err
+			return "", 0, "", err
 		}
 	}
 	tool, err := a.resolveAgentTool(ctx, root, agent.PluginID, agent.Tool)
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", err
 	}
 	environment, _ := agents.LaunchEnvironment(base, tool.Environment)
 	var rootURI string
 	if a.kernel != nil {
 		if rootURI, err = a.kernel.PluginDocumentURI(ctx, root, "auto"); err != nil {
-			return "", 0, err
+			return "", 0, "", err
 		}
 	}
 	probe, err := kernel.Latest(ctx)
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", err
 	}
-	session, err := kernel.Start(ctx, agents.StartRequest{
+	session, err = kernel.Start(ctx, agents.StartRequest{
 		PluginID: agent.PluginID, AgentID: agent.AgentID, Cwd: root, ToolPath: tool.Path,
 		RootURI: rootURI, Resume: resume, WorkspaceTrusted: true, Environment: environment, Projection: true, PreviousView: previousView,
 	})
-	return session, probe, err
+	return session, probe, tool.Path, err
 }
 
 // finishConversationStart shows the started session, in an editor tab when inEditor is set, and
@@ -1149,6 +1152,7 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
+		a.publishCLIRecoveries(p, batch.Projections)
 		a.notifyAgentBackgroundAttention(p)
 		a.readAgentTitles(p)
 	}

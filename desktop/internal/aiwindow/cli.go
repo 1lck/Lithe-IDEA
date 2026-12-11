@@ -75,7 +75,15 @@ func (p CLIProbe) Found() bool { return p.Path != "" }
 type UpdateRun struct {
 	Agent     Agent
 	Arguments []string
+	Recovery  agents.CLIRecovery
 }
+
+// Recovery checks are distinct from failures of the update command itself.
+const (
+	CLISelectionChanged = "selectionChanged"
+	CLIVersionUnchanged = "versionUnchanged"
+	CLIModelCheckFailed = "modelCheckFailed"
+)
 
 // UpdateError is why an update command did not succeed.
 type UpdateError struct {
@@ -86,11 +94,15 @@ type UpdateError struct {
 	// Missing says the CLI was not found any more when the update was about to run.
 	Missing bool
 	// Err is why it did not start, empty for a command that ran.
-	Err error
+	Err     error
+	Check   string
+	Updated bool
 }
 
 func (e *UpdateError) Error() string {
 	switch {
+	case e.Check != "":
+		return "agent CLI recovery check failed: " + e.Check
 	case e.TimedOut:
 		return "agent update timed out"
 	case e.Missing:
@@ -349,6 +361,7 @@ type updateItem struct {
 	// command is the CLI and arguments as they will run, shown before the user confirms.
 	command   string
 	arguments []string
+	recovery  agents.CLIRecovery
 	state     itemState
 	err       error
 }
@@ -368,6 +381,10 @@ type updateDialog struct {
 // versions and the command of an agent that is behind; for another agent, updated by its own button,
 // the catalog gives the command and the version is what the host read.
 func (m *Model) askUpdate(keys []string) {
+	m.askUpdateFor(keys, agents.CLIRecovery{})
+}
+
+func (m *Model) askUpdateFor(keys []string, recovery agents.CLIRecovery) {
 	if m.opts.CLIs == nil || m.cli.update != nil {
 		return
 	}
@@ -386,6 +403,11 @@ func (m *Model) askUpdate(keys []string) {
 				item.from, item.to, item.arguments = update.From, update.To, slices.Clone(update.Arguments)
 				item.command = commandLine(probe.Path, agent.Tool, item.arguments)
 			}
+		}
+		if recovery.Agent == key {
+			item.recovery = recovery
+			item.from, item.to = recovery.Version, ""
+			item.command = commandLine(recovery.Path, agent.Tool, item.arguments)
 		}
 		items = append(items, item)
 	}
@@ -429,6 +451,7 @@ func (m *Model) runUpdates() {
 		action = "aiWindow.agents.updateAll"
 	}
 	m.record(action)
+	ctx = userAction(ctx, "agents.update")
 	items, output := slices.Clone(d.items), d.output
 	m.spawn(func() {
 		defer cancel()
@@ -439,10 +462,19 @@ func (m *Model) runUpdates() {
 			}
 			m.post(func() { item.state = itemRunning })
 			output.Add("$ " + item.command)
-			err := host.Update(ctx, UpdateRun{Agent: item.agent, Arguments: item.arguments}, output.Add)
+			err := host.Update(ctx, UpdateRun{Agent: item.agent, Arguments: item.arguments, Recovery: item.recovery}, output.Add)
 			// Read now: the context is cancelled once the last command ended, before this is applied.
 			stopped := ctx.Err() != nil
 			m.post(func() {
+				if item.recovery.Agent != "" {
+					var failed *UpdateError
+					if err == nil || (errors.As(err, &failed) && (failed.Updated || failed.Check == CLISelectionChanged)) {
+						if m.opts.clearCLIRecovery != nil {
+							m.opts.clearCLIRecovery(item.recovery)
+						}
+						m.readProviders()
+					}
+				}
 				switch {
 				case err == nil:
 					item.state = itemDone
@@ -472,6 +504,8 @@ func updateFailure(err error) string {
 	switch {
 	case !errors.As(err, &failed):
 		return "unknown"
+	case failed.Check != "":
+		return failed.Check
 	case failed.TimedOut:
 		return "timeout"
 	case failed.Missing:
