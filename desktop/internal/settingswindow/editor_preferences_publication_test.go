@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,12 +77,13 @@ func TestSettingsWindowValuesChangedUpdatesOpenWindow(t *testing.T) {
 		Theme:              "dark",
 		Fonts:              nextFonts,
 		VimMode:            true,
+		AutoUpdatePlugins:  true,
 		TerminalScrollback: 8000,
 		MarketplaceSources: nextSources,
 	})
 	d.pump()
 
-	if w.sess.values.Language != "zh-Hans" || w.sess.values.Theme != "dark" || !w.sess.values.VimMode {
+	if w.sess.values.Language != "zh-Hans" || w.sess.values.Theme != "dark" || !w.sess.values.VimMode || !w.sess.values.AutoUpdatePlugins {
 		t.Fatalf("basic published values not applied: %+v", w.sess.values)
 	}
 	if !reflect.DeepEqual(w.sess.values.Fonts, nextFonts) {
@@ -108,6 +110,9 @@ func TestSettingsWindowValuesChangedUpdatesOpenWindow(t *testing.T) {
 		MarketplaceSources: []string{},
 	})
 	d.pump()
+	if w.sess.values.Language != "en" || w.sess.values.AutoUpdatePlugins {
+		t.Fatalf("second ValuesChanged did not sync basic fields: %+v", w.sess.values)
+	}
 	if w.scrollbackField.Text() != "45000" {
 		t.Fatalf("published update clobbered active scrollback draft: %q", w.scrollbackField.Text())
 	}
@@ -361,5 +366,61 @@ func TestSettingsWindowValuesChangedSyncsCachedPagesAndPreservesEdits(t *testing
 	okDrv.pump()
 	if len(steppingSaves) != 0 {
 		t.Fatalf("clicking OK after remote stepping update wrote stale drafts: %+v", steppingSaves)
+	}
+}
+
+func TestGitExecutableProbePreservesDraftDuringBackgroundInspect(t *testing.T) {
+	probeStarted := make(chan struct{})
+	releaseProbe := make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() { close(releaseProbe) })
+	}
+	t.Cleanup(release)
+
+	execPath := "/usr/bin/git"
+	version := "2.46.0"
+	ctrl := NewController(Options{
+		ProbeGitExecutable: func(ctx context.Context, _ string) (core.GitExecutableInfo, error) {
+			startOnce.Do(func() { close(probeStarted) })
+			select {
+			case <-releaseProbe:
+			case <-ctx.Done():
+				return core.GitExecutableInfo{}, ctx.Err()
+			}
+			return core.GitExecutableInfo{
+				Executable: &execPath,
+				Version:    &version,
+			}, nil
+		},
+	})
+	w := newWindow(ctrl, Values{Language: "en"})
+	ctrl.current = w
+	w.sess.page = pageGit
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 1400 })
+	d.until("background git inspect probe started", func() bool {
+		select {
+		case <-probeStarted:
+			return true
+		default:
+			return false
+		}
+	})
+
+	w.gitExecutable.input.SetText("/tmp/custom-git-draft")
+	release()
+	d.until("background git inspect probe finished", func() bool {
+		return w.gitExecutable.ready && !w.gitExecutable.busy
+	})
+	d.pump()
+
+	if w.gitExecutable.input.Text() != "/tmp/custom-git-draft" {
+		t.Fatalf("background inspect probe overwrote user draft: %q", w.gitExecutable.input.Text())
+	}
+	if w.gitExecutable.baseline != execPath {
+		t.Fatalf("git baseline = %q, want %q", w.gitExecutable.baseline, execPath)
+	}
+	if w.gitExecutable.probed.Executable == nil || *w.gitExecutable.probed.Executable != execPath {
+		t.Fatalf("git probed executable = %+v, want %q", w.gitExecutable.probed, execPath)
 	}
 }

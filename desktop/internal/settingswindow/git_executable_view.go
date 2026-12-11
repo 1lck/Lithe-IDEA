@@ -165,6 +165,7 @@ func (w *window) takeGitExecutable() {
 			w.startGitIdentityInspect(w.gitIdentity.scope)
 		}
 	}
+	preserveDraft := !result.saveOnSuccess && strings.TrimSpace(d.input.Text()) != strings.TrimSpace(d.baseline)
 	d.ready = true
 	d.failure = ""
 	d.probed = result.info
@@ -176,7 +177,9 @@ func (w *window) takeGitExecutable() {
 	} else {
 		d.baseline = ""
 	}
-	d.input.SetText(d.baseline)
+	if !preserveDraft {
+		d.input.SetText(d.baseline)
+	}
 }
 
 func (w *window) persistGitExecutable(trimmed string) {

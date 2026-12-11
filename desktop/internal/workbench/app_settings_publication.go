@@ -204,8 +204,12 @@ func (a *App) syncWindowSharedSettings(source settings) {
 		if tab == nil || tab == a {
 			continue
 		}
+		changed := !sameAppSettingsFields(tab.settings, source, shared)
 		overlayAppSettingsIndices(&tab.settings, source, shared)
 		overlayAppSettingsIndices(&tab.settingsBase, source, shared)
+		if changed && tab.settingsWindow != nil {
+			tab.settingsWindow.ValuesChanged(tab.settingsWindowValues())
+		}
 	}
 }
 

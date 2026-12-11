@@ -528,6 +528,7 @@ func TestAppSettingsSharedWindowControlsBeforeDrain(t *testing.T) {
 	if source == h.app {
 		t.Fatal("expected sibling tab")
 	}
+	source.settingsWindow = settingswindow.NewController(source.settingsWindowOptions())
 
 	// Tab 2 turns AutoUpdatePlugins on, then Tab 1 turns it back off BEFORE calling drainSettings().
 	source.setPluginAutoUpdates(true)
