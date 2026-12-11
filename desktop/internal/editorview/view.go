@@ -1013,8 +1013,8 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		column = v.caretUTF16Column - v.utf16Units(start, v.caretUTF16Offset) + utf16Length(text)
 	}
 	adjustedCells, adjusted := v.adjustCaretLine(firstLine, start, end, text)
-	v.ClearInlayHints()
-	v.text = v.text.Replace(start, end, []byte(text))
+	before := v.text
+	v.text = before.Replace(start, end, []byte(text))
 	if len(v.vim.marks) > 0 {
 		v.vimShiftMarks(start, end, len(text))
 	}
@@ -1025,7 +1025,9 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, end, start+len(text))
 	v.shiftColors(start, end, start+len(text))
+	v.shiftInlayHints(before, start, end, start+len(text))
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
+	v.reflowShiftedInlayRows()
 	v.anchor, v.caret = start+len(text), start+len(text)
 	if cacheEdit {
 		v.caretUTF16Text, v.caretUTF16Offset = v.text, v.caret
@@ -1114,7 +1116,7 @@ func (v *View) restore(s snapshot) {
 		change = v.editBetween(start, oldEnd, text)
 	}
 	firstLine, oldLast, oldCount := v.text.LineOf(start), v.text.LineOf(oldEnd), v.text.LineCount()
-	v.ClearInlayHints()
+	before := v.text
 	v.text = s.text
 	v.revision++
 	v.clearCursorHistory()
@@ -1122,7 +1124,9 @@ func (v *View) restore(s snapshot) {
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, oldEnd, newEnd)
 	v.shiftColors(start, oldEnd, newEnd)
+	v.shiftInlayHints(before, start, oldEnd, newEnd)
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
+	v.reflowShiftedInlayRows()
 	v.anchor, v.caret = s.anchor, s.caret
 	v.extra = slices.Clone(s.extra)
 	if v.vim.on && !v.vimBlockKeepsCarets() {

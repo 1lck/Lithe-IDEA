@@ -5,7 +5,7 @@
   "capability": "无需插件即可管理脚本和可执行程序的运行配置，保存后启动并查看输出。",
   "owner": "Run",
   "verification": "在空项目新建脚本文本和可执行程序配置，检查运行输出、环境变量与工作目录；验证应用、取消、复制、文件夹、排序和项目或本机保存。Windows 运行批处理，其他平台确认可保存但不能运行；结束后检查临时脚本清理。",
-  "notes": "批处理仅 Windows 可运行；脚本依赖可用解释器。脚本文本在系统临时目录生成并在结束后删除。项目配置与本机配置分别保存；打开或取消对话框不写文件。",
+  "notes": "批处理仅 Windows 可运行；脚本依赖可用解释器。脚本文本在系统临时目录生成并在结束后删除。项目配置与本机配置分别保存；打开或取消对话框不写文件。本地与远端进程执行通过 runProcessSpan 记录 run.process.execution span 事件（记录脱敏可执行路径、结果分类、退出码与耗时，用户取消按 cancelled 记 .finished）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -21,6 +21,9 @@
       "desktop/internal/workbench/runconfig_dialog_test.go",
       "desktop/internal/workbench/runconfig_process_test.go",
       "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/core/log_span.go",
+      "desktop/internal/workbench/run_span.go",
+      "desktop/internal/workbench/run_span_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
@@ -40,6 +43,9 @@
       "desktop/internal/workbench/runconfig_dialog_test.go",
       "desktop/internal/workbench/runconfig_process_test.go",
       "desktop/internal/buildprocess/process_windows.go",
+      "desktop/internal/core/log_span.go",
+      "desktop/internal/workbench/run_span.go",
+      "desktop/internal/workbench/run_span_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
@@ -59,6 +65,9 @@
       "desktop/internal/workbench/runconfig_dialog_test.go",
       "desktop/internal/workbench/runconfig_process_test.go",
       "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/core/log_span.go",
+      "desktop/internal/workbench/run_span.go",
+      "desktop/internal/workbench/run_span_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]

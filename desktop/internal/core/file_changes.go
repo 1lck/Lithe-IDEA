@@ -95,6 +95,23 @@ func (c *Client) PlanWorkspacePaste(ctx context.Context, items []WorkspaceCopyIt
 	return result.Names, err
 }
 
+// PlanWorkspaceDuplicate chooses a free duplicate name against observed collisions
+// (workspace.planDuplicate). A duplicate always carries the copy suffix because it lives
+// beside its source; the caller must still copy exclusively and replan when the chosen name
+// is taken before the write lands.
+func (c *Client) PlanWorkspaceDuplicate(ctx context.Context, name string, isDirectory bool, existing []string, caseInsensitive bool) (string, error) {
+	var result struct {
+		Name string `json:"name"`
+	}
+	err := c.Execute(ctx, "workspace.planDuplicate", struct {
+		Name            string   `json:"name"`
+		IsDirectory     bool     `json:"isDirectory"`
+		Existing        []string `json:"existing,omitempty"`
+		CaseInsensitive bool     `json:"caseInsensitive,omitempty"`
+	}{name, isDirectory, existing, caseInsensitive}, &result)
+	return result.Name, err
+}
+
 // ResolveWorkspaceEntry names the existing entry at path without following it
 // (workspace.resolveEntry).
 func (c *Client) ResolveWorkspaceEntry(ctx context.Context, root, path string) (WorkspaceEntry, error) {

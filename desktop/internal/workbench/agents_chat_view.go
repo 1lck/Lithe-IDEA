@@ -984,6 +984,7 @@ func (a *App) agentFilePill(c ui.C, p *project, dir, home string, location agent
 		}
 		ui.Text(c, name).FontSize(agentStepFontSize).Weight(gfx.WeightMedium).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 		if location.Line > 0 {
+			// i18n-exempt: identifier: source line number anchor prefix
 			ui.Text(c, "#L"+strconv.FormatUint(location.Line, 10)).FontSize(11).Mono().Color(a.colors.Subtle).Shrink(0)
 		}
 	})

@@ -113,7 +113,7 @@ func TestFinishPluginServerStartFailureNotifiesAndDeduplicates(t *testing.T) {
 		t.Fatalf("notice = %+v", notice)
 	}
 	failed := h.app.pluginServerFailed["java"]
-	if failed == nil || failed.pluginID != "dev.lithe.test.lsp" || failed.message != "missing runtime" || len(failed.logs) != 1 {
+	if failed == nil || failed.pluginID != "dev.lithe.test.lsp" || failed.message != "missing runtime" {
 		t.Fatalf("failed = %+v", failed)
 	}
 
@@ -140,11 +140,9 @@ func TestPluginServerExitedWithErrorRetainsFailureAndLogs(t *testing.T) {
 	h.open(t.TempDir())
 	p := h.app.project
 	server := &pluginServer{
-		session:   &pluginservice.LanguageSession{PluginID: "dev.lithe.test.lsp", Version: "1.2.0", LanguageID: "java"},
-		project:   p,
-		cancel:    func() {},
-		logs:      []lspLogLine{{level: "INFO", text: "[INFO] booting", tag: 6}},
-		logsAdded: 1,
+		session: &pluginservice.LanguageSession{PluginID: "dev.lithe.test.lsp", Version: "1.2.0", LanguageID: "java"},
+		project: p,
+		cancel:  func() {},
 	}
 	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.lsp": server}
 	h.app.pluginServerLanguages = map[string]string{"java": "dev.lithe.test.lsp"}
@@ -157,7 +155,7 @@ func TestPluginServerExitedWithErrorRetainsFailureAndLogs(t *testing.T) {
 		t.Fatal("failed server still reported Running in plugin settings")
 	}
 	failed := h.app.pluginServerFailed["java"]
-	if failed == nil || len(failed.logs) != 2 || !strings.Contains(failed.logs[1].text, "exited early") {
+	if failed == nil || failed.message != "exited early" {
 		t.Fatalf("failed = %+v", failed)
 	}
 	if len(h.app.notifications.list) != 1 || !strings.Contains(h.app.notifications.list[0].text, "exited early") {

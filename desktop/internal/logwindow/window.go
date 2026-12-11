@@ -437,30 +437,7 @@ func (w *window) filterError(c ui.C) {
 // filterReason is the sentence for a filter error code, or the kernel's message for a code
 // the client does not know.
 func (w *window) filterReason(code, message string) string {
-	m := w.text.Logs.Filter
-	switch code {
-	case "emptyValue":
-		return m.EmptyValue
-	case "expressionTooLong":
-		return m.ExpressionTooLong
-	case "invalidEscape":
-		return m.InvalidEscape
-	case "invalidLevel":
-		return m.InvalidLevel
-	case "invalidOperator":
-		return m.InvalidOperator
-	case "invalidQuote":
-		return m.InvalidQuote
-	case "invalidRegex":
-		return m.InvalidRegex
-	case "regexTooLong":
-		return m.RegexTooLong
-	case "unterminatedQuote":
-		return m.UnterminatedQuote
-	case "unterminatedRegex":
-		return m.UnterminatedRegex
-	}
-	return message
+	return w.text.Logs.Filter.Reason(code, message)
 }
 
 // loadError says the logs could not be read and offers to read them again.

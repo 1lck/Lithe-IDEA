@@ -316,6 +316,7 @@ func (a *App) remoteMottySummary(c ui.C, language i18n.Language, m *remoteImport
 	small := a.theme.Metrics.FontSizeS
 	ui.Row(c).FillWidth().Items(ui.Center).Gap(10).PadSides(10, 12, 10, 12).Radius(8).Background(a.colors.Hover).Stroke(1, a.colors.Line).Children(func() {
 		ui.Row(c.Part("mark")).Size(24, 24).Shrink(0).Center().Radius(5).Background(gfx.RGB24(0x111111)).Children(func() {
+			// i18n-exempt: brand: Motty monogram icon
 			ui.Text(c, "M").FontSize(12).Weight(gfx.WeightBold).Color(gfx.RGB24(0xFFFFFF))
 		})
 		ui.Text(c, i18n.SharedFormat(language, "desktop.remote.import.mottyFound", map[string]string{

@@ -111,19 +111,153 @@ func (m *Manager) Installed() ([]Entry, error) {
 // forgotten once its version is gone, so the next installation of a version that
 // could not be removed asks the user again.
 func (m *Manager) Apply(ctx context.Context, action core.PluginLifecycleAction, id string, stop func() error) (Outcome, error) {
+	outcome, _, err := m.ApplyPhased(ctx, action, id, nil, stop, nil)
+	return outcome, err
+}
+
+// ApplyPhased runs Core's lifecycle plan in two locked file-modification phases
+// around an unlocked native-stop phase, returning the outcome, whether plugin id
+// is enabled according to Core's plan, and any error:
+//  1. Under lock: snapshot disk and choices, ask Core, apply pre-stop state
+//     changes (such as recording Disable or DisplacePlugin choices).
+//  2. Unlocked: stop the plugin's running programs so other plugins are not
+//     blocked waiting on a slow process shutdown.
+//  3. Under lock (when post-stop steps or after exist): re-plan from fresh disk
+//     state and execute post-stop removals and cleanup before releasing the lock.
+func (m *Manager) ApplyPhased(
+	ctx context.Context,
+	action core.PluginLifecycleAction,
+	id string,
+	lock func(context.Context) (func() error, error),
+	stop func() error,
+	after func() error,
+) (Outcome, bool, error) {
+	var outcome Outcome
+	var enabled bool
+	var failures []error
+	var stopIdx int
+	var hasPostStop bool
+	var planned bool
+
+	phase1Err := withLifecycleLock(ctx, lock, func() error {
+		plan, err := m.validatedPlan(ctx, action, id)
+		if err != nil {
+			return err
+		}
+		planned = true
+		outcome = Outcome{Changed: plan.Changed}
+		enabled = planEnabled(plan, id)
+		stopIdx = indexOfStopPrograms(plan.Steps)
+		if stopIdx < 0 {
+			failures = append(failures, m.executeSteps(id, plan.Steps, &outcome)...)
+			if after != nil {
+				if err := after(); err != nil {
+					failures = append(failures, err)
+				}
+			}
+			return nil
+		}
+		hasPostStop = stopIdx+1 < len(plan.Steps)
+		failures = append(failures, m.executeSteps(id, plan.Steps[:stopIdx], &outcome)...)
+		return nil
+	})
+	if !planned {
+		return Outcome{}, false, phase1Err
+	}
+	if phase1Err != nil {
+		failures = append(failures, phase1Err)
+	}
+
+	if stopIdx < 0 {
+		return outcome, enabled, errors.Join(failures...)
+	}
+	if stop != nil {
+		if err := stop(); err != nil {
+			return outcome, enabled, errors.Join(append(failures, err)...)
+		}
+	}
+	if !hasPostStop && after == nil {
+		return outcome, enabled, errors.Join(failures...)
+	}
+
+	var phase3Planned bool
+	phase3Err := withLifecycleLock(ctx, lock, func() error {
+		plan, err := m.validatedPlan(ctx, action, id)
+		if err != nil {
+			return err
+		}
+		phase3Planned = true
+		outcome.Changed = outcome.Changed || plan.Changed
+		enabled = planEnabled(plan, id)
+		postSteps := plan.Steps
+		if idx := indexOfStopPrograms(plan.Steps); idx >= 0 {
+			postSteps = plan.Steps[idx+1:]
+		}
+		failures = append(failures, m.executeSteps(id, postSteps, &outcome)...)
+		if after != nil {
+			if err := after(); err != nil {
+				failures = append(failures, err)
+			}
+		}
+		return nil
+	})
+	if !phase3Planned {
+		return outcome, enabled, errors.Join(append(failures, phase3Err)...)
+	}
+	if phase3Err != nil {
+		failures = append(failures, phase3Err)
+	}
+	return outcome, enabled, errors.Join(failures...)
+}
+
+func withLifecycleLock(ctx context.Context, lock func(context.Context) (func() error, error), fn func() error) (err error) {
+	if lock != nil {
+		unlock, lockErr := lock(ctx)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() {
+			err = errors.Join(err, unlock())
+		}()
+	}
+	return fn()
+}
+
+func (m *Manager) validatedPlan(ctx context.Context, action core.PluginLifecycleAction, id string) (core.PluginLifecycle, error) {
 	_, plan, err := m.plan(ctx, action, id)
 	if err != nil {
-		return Outcome{}, err
+		return core.PluginLifecycle{}, err
 	}
 	if plan.Rejection == core.PluginNotInstalled {
-		return Outcome{}, fmt.Errorf("%w: %s", ErrUnknownPlugin, id)
+		return core.PluginLifecycle{}, fmt.Errorf("%w: %s", ErrUnknownPlugin, id)
 	}
 	if plan.Rejection != "" {
-		return Outcome{}, fmt.Errorf("the plugin lifecycle of %s was refused: %s", id, plan.Rejection)
+		return core.PluginLifecycle{}, fmt.Errorf("the plugin lifecycle of %s was refused: %s", id, plan.Rejection)
 	}
-	outcome := Outcome{Changed: plan.Changed}
+	return plan, nil
+}
+
+func planEnabled(plan core.PluginLifecycle, id string) bool {
+	for _, plugin := range plan.Plugins {
+		if plugin.PluginID == id {
+			return plugin.Enabled
+		}
+	}
+	return false
+}
+
+func indexOfStopPrograms(steps []core.PluginLifecycleStep) int {
+	for i, step := range steps {
+		if step.Kind == core.PluginStopPrograms {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Manager) executeSteps(id string, steps []core.PluginLifecycleStep, outcome *Outcome) []error {
 	var failures []error
-	for _, step := range plan.Steps {
+	for _, step := range steps {
 		switch step.Kind {
 		case core.PluginRecordChoice:
 			if err := m.state.SetEnabled(id, step.Enabled); err != nil {
@@ -132,12 +266,6 @@ func (m *Manager) Apply(ctx context.Context, action core.PluginLifecycleAction, 
 		case core.PluginForgetChoice:
 			if err := m.state.Forget(id); err != nil {
 				failures = append(failures, fmt.Errorf("forget the enablement of %s: %w", id, err))
-			}
-		case core.PluginStopPrograms:
-			if stop != nil {
-				if err := stop(); err != nil {
-					return outcome, errors.Join(append(failures, err)...)
-				}
 			}
 		case core.PluginRemoveVersion:
 			if err := pluginpkg.Uninstall(m.root, id, step.Version); err != nil {
@@ -160,7 +288,7 @@ func (m *Manager) Apply(ctx context.Context, action core.PluginLifecycleAction, 
 			outcome.Displaced = append(outcome.Displaced, Displaced{PluginID: step.PluginID, LanguageIDs: step.LanguageIDs})
 		}
 	}
-	return outcome, errors.Join(failures...)
+	return failures
 }
 
 // SetEnabled records the user turning an installed plugin on or off. It stops

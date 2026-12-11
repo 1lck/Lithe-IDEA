@@ -174,9 +174,13 @@ func TestBuiltinKeymapImportPageEffectFinishesAndPublishes(t *testing.T) {
 	if !w.keyImport.ready || len(*saved) != 0 {
 		t.Fatalf("preview did not finish: ready=%v err=%v", w.keyImport.ready, w.keyImport.failure)
 	}
-	w.keyImport.name.SetText("Native effect scheme")
-	d.pump()
-	d.click(i18n.Shared(i18n.English, "desktop.keymapImport.apply"))
+	d.click(i18n.Shared(i18n.English, "desktop.keymapImport.name"))
+	d.typeText("Native effect scheme")
+	apply := d.hit(i18n.Shared(i18n.English, "desktop.keymapImport.apply"))
+	if apply.Disabled {
+		t.Fatal("entering a scheme name did not enable the import button")
+	}
+	d.clickHit(apply)
 	d.until("shortcut scheme publication", func() bool { return len(*saved) == 1 })
 	if w.keyImport.open {
 		t.Fatal("successful import did not close")

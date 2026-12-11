@@ -81,3 +81,39 @@ func TestPlanWorkspacePasteUsesCoreFixture(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanWorkspaceDuplicateUsesCoreFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("workspace/file-copy-names-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Duplicate []struct {
+			ID      string `json:"id"`
+			Request struct {
+				Name            string   `json:"name"`
+				IsDirectory     bool     `json:"isDirectory"`
+				Existing        []string `json:"existing"`
+				CaseInsensitive bool     `json:"caseInsensitive"`
+			} `json:"request"`
+			Name string `json:"name"`
+		} `json:"duplicate"`
+		InvalidNames []string `json:"invalidNames"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	client, ctx := NewClient(), testContext(t)
+	for _, tc := range fixture.Duplicate {
+		t.Run(tc.ID, func(t *testing.T) {
+			name, err := client.PlanWorkspaceDuplicate(ctx, tc.Request.Name, tc.Request.IsDirectory, tc.Request.Existing, tc.Request.CaseInsensitive)
+			if err != nil || name != tc.Name {
+				t.Fatalf("name = %q, %v; want %q", name, err, tc.Name)
+			}
+		})
+	}
+	for _, invalid := range fixture.InvalidNames {
+		_, err := client.PlanWorkspaceDuplicate(ctx, invalid, false, nil, false)
+		requireCode(t, err, CodeInvalidRequest)
+	}
+}
