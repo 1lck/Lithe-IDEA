@@ -156,6 +156,17 @@ func (a *App) closeCreatePullRequest() {
 	a.prCreate = prCreateState{gen: gen}
 }
 
+// setCreatePullRequestBase updates the selected base branch while the form is idle and advances
+// the generation so any stale asynchronous draft comparison for the previous base is discarded.
+func (a *App) setCreatePullRequestBase(base string) {
+	cr := &a.prCreate
+	if !cr.open || cr.busy || cr.generating || cr.base == base {
+		return
+	}
+	cr.base = base
+	cr.gen++
+}
+
 // submitCreatePullRequest creates the pull request from the form's fields and opens it in the
 // panel.
 func (a *App) submitCreatePullRequest(p *project) {
@@ -163,10 +174,11 @@ func (a *App) submitCreatePullRequest(p *project) {
 	client := a.githubAPI()
 	token := a.githubToken()
 	title := strings.TrimSpace(cr.title.Text())
-	if client == nil || token == "" || cr.repo == nil || cr.busy || cr.blocked != "" || title == "" || cr.base == "" || cr.head == "" {
+	if !cr.open || client == nil || token == "" || cr.repo == nil || cr.busy || cr.generating || cr.blocked != "" || title == "" || cr.base == "" || cr.head == "" {
 		return
 	}
 	repo, base, head, draft := *cr.repo, cr.base, cr.head, cr.draft
+	cr.gen++
 	gen := cr.gen
 	body := cr.body.Text()
 	cr.busy = true
@@ -183,7 +195,7 @@ func (a *App) submitCreatePullRequest(p *project) {
 		a.githubOperationFailedIn(ctx, "github_pull_request_create", err)
 		return func(a *App) {
 			cr := &a.prCreate
-			if !cr.open || cr.gen != gen {
+			if !cr.open || !cr.busy || cr.gen != gen {
 				return
 			}
 			cr.busy = false
@@ -219,10 +231,11 @@ func (a *App) generatePullRequestDescription(p *project) {
 	client := a.githubAPI()
 	token := a.githubToken()
 	kernel := a.aiKernel
-	if kernel == nil || client == nil || token == "" || cr.repo == nil || cr.generating || cr.base == "" || cr.head == "" {
+	if !cr.open || kernel == nil || client == nil || token == "" || cr.repo == nil || cr.busy || cr.generating || cr.blocked != "" || cr.base == "" || cr.head == "" {
 		return
 	}
 	repo, base, head := *cr.repo, cr.base, cr.head
+	cr.gen++
 	gen := cr.gen
 	cr.generating, cr.err = true, ""
 	a.performed("ai.pullRequestDescription", surfaceButton)
@@ -275,7 +288,7 @@ func comparisonForCore(repo core.GitHubRepo, base, head string, comparison githu
 func (a *App) finishPullRequestDraft(gen int, title, description string, err error) func(*App) {
 	return func(a *App) {
 		cr := &a.prCreate
-		if !cr.open || cr.gen != gen {
+		if !cr.open || !cr.generating || cr.busy || cr.gen != gen {
 			return
 		}
 		cr.generating = false
@@ -311,10 +324,11 @@ func (a *App) publishCreateBranch(p *project) {
 		GitPush(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice, force bool) error
 		GitPullRequestContext(ctx context.Context, root string) (core.PullRequestContext, error)
 	})
-	if !ok || cr.busy || cr.blocked == "" {
+	if !ok || !cr.open || cr.busy || cr.generating || cr.blocked == "" {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
+	cr.gen++
 	gen := cr.gen
 	cr.busy, cr.err = true, ""
 	a.performed("git.publishBranch", surfaceButton)
@@ -338,7 +352,7 @@ func (a *App) publishCreateBranch(p *project) {
 				a.reloadGit(p)
 			}
 			cr := &a.prCreate
-			if !cr.open || cr.gen != gen {
+			if !cr.open || !cr.busy || cr.gen != gen {
 				return
 			}
 			cr.busy = false

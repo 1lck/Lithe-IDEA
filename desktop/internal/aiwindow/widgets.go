@@ -156,19 +156,27 @@ type segment struct {
 // segmented is a row of options on a sunken track with the chosen one raised on it. It reports
 // the option clicked other than the chosen one.
 func (w *window) segmented(c ui.C, options []segment, chosen int) (int, bool) {
+	return w.segmentedDisabled(c, options, chosen, false)
+}
+
+// segmentedDisabled is segmented that disables every option when disabled is true.
+func (w *window) segmentedDisabled(c ui.C, options []segment, chosen int, disabled bool) (int, bool) {
 	p := &w.pal
 	picked, changed := chosen, false
 	ui.Row(c).Shrink(0).Pad(2).Radius(7).Background(p.segTrack).Items(ui.Center).Children(func() {
 		for i, option := range options {
 			on := i == chosen
 			button := ui.ButtonBase(c.KeyInt(i), option.label).Height(22).PadX(10).Radius(5).Gap(5).Items(ui.Center).
-				Focus(w.focusRing())
+				Disabled(disabled).Focus(w.focusRing())
 			ink := p.muted
 			if on {
 				ink = p.fg
 				button = button.Background(p.segThumb).Shadow(gfx.ShadowXS)
-			} else {
+			} else if !disabled {
 				button = button.Hover(ui.Look{}.Color(p.fg))
+			}
+			if disabled {
+				button = button.Opacity(0.5)
 			}
 			button.Children(func() {
 				if hasIcon(option.icon) {
@@ -183,7 +191,7 @@ func (w *window) segmented(c ui.C, options []segment, chosen int) (int, bool) {
 					ui.Text(c, option.count).FontSize(10.5).Color(p.faint)
 				}
 			})
-			if button.Clicked() && !on {
+			if !disabled && button.Clicked() && !on {
 				picked, changed = i, true
 			}
 		}

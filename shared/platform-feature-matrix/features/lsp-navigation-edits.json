@@ -21,7 +21,9 @@
       "desktop/internal/workbench/navigation_gutter_visual_test.go",
       "desktop/internal/core/plugin_semantics.go",
       "desktop/internal/workbench/declaration_usages_test.go",
-      "desktop/internal/workbench/link_hover_test.go"
+      "desktop/internal/workbench/link_hover_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -39,7 +41,9 @@
       "desktop/internal/workbench/navigation_gutter_visual_test.go",
       "desktop/internal/core/plugin_semantics.go",
       "desktop/internal/workbench/declaration_usages_test.go",
-      "desktop/internal/workbench/link_hover_test.go"
+      "desktop/internal/workbench/link_hover_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -57,7 +61,9 @@
       "desktop/internal/workbench/navigation_gutter_visual_test.go",
       "desktop/internal/core/plugin_semantics.go",
       "desktop/internal/workbench/declaration_usages_test.go",
-      "desktop/internal/workbench/link_hover_test.go"
+      "desktop/internal/workbench/link_hover_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

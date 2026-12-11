@@ -149,8 +149,8 @@ func (w *window) quotaControls(c ui.C) {
 
 // windowCards are the allowance as a card for each window, each with the agent that reports it.
 func (w *window) windowCards(c ui.C, windows []quotaWindow, now time.Time) {
-	perRow := windowCardsPerRow(c.AtLeast(ui.Width(breakdownWideWidth)))
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
+	ui.Container(c).FillWidth().Gap(10).Children(func() {
+		perRow := windowCardsPerRow(c.AtLeast(ui.Width(breakdownWideWidth)))
 		// A card is named by its agent and window, which two windows of an answer may share: an agent
 		// that reports a window twice, or two snapshots of one agent.
 		var keys rowkey.Keys

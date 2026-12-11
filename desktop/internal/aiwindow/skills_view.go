@@ -74,33 +74,45 @@ func (w *window) skillSourceTags(c ui.C, skill agents.LibrarySkill) {
 func (w *window) newSkillDialog(c ui.C) {
 	p := &w.pal
 	d := &w.model.library.newSkill
-	ui.Modal(c, &d.open, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.newTitle"), ui.ModalSpec{Width: dialogWidth}, func() {
+	open := true
+	closed := ui.Modal(c, &open, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.newTitle"), ui.ModalSpec{Width: dialogWidth, NoClose: d.saving}, func() {
 		ui.Column(c).FillWidth().Gap(12).Children(func() {
 			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.skills.name")
 			w.field(c, nameLabel, func() {
-				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.namePlaceholder")).FillWidth().Mono()
+				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.namePlaceholder")).Disabled(d.saving).FillWidth().Mono()
 				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.nameHint")).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
 			})
 			descriptionLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.skills.description")
 			w.field(c, descriptionLabel, func() {
-				ui.TextArea(c.Part("description"), &d.description, descriptionLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.descriptionPlaceholder")).FillWidth().Height(48).FontSize(12.5)
+				ui.TextArea(c.Part("description"), &d.description, descriptionLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.descriptionPlaceholder")).Disabled(d.saving).FillWidth().Height(48).FontSize(12.5)
 			})
 			bodyLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.skills.body")
 			w.field(c, bodyLabel, func() {
-				ui.TextArea(c.Part("body"), &d.body, bodyLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.bodyPlaceholder")).FillWidth().Height(160).FontSize(12.5)
+				ui.TextArea(c.Part("body"), &d.body, bodyLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.bodyPlaceholder")).Disabled(d.saving).FillWidth().Height(160).FontSize(12.5)
 			})
 			if d.problem != "" {
 				ui.Wrap(c, w.skillProblemText(d.problem)).FontSize(12).Color(p.red).LineHeight(17).FillWidth()
 			}
 		})
 	}, func() {
-		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			c.After(func() { d.open = false })
+		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, d.saving) {
+			c.After(func() {
+				if !d.saving {
+					d.open = false
+				}
+			})
 		}
 		if w.textButton(c.Part("create"), i18n.Shared(w.lang, "desktop.aiWindow.library.skills.create"), gfx.Icon{}, buttonPrimary, d.saving) {
 			c.After(w.model.createSkill)
 		}
 	})
+	if closed && !d.saving {
+		c.After(func() {
+			if !d.saving {
+				d.open = false
+			}
+		})
+	}
 }
 
 // skillEditorDialog edits a library skill's SKILL.md whole, lists the skill's other files, which
@@ -110,7 +122,8 @@ func (w *window) skillEditorDialog(c ui.C) {
 	m := w.model
 	e := &m.library.skillEdit
 	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.skills.editTitle", map[string]string{"name": e.name})
-	ui.Modal(c, &e.open, title, ui.ModalSpec{Width: skillEditorWidth}, func() {
+	open := true
+	closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: skillEditorWidth, NoClose: e.saving}, func() {
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
 			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.editText")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 			switch {
@@ -122,7 +135,7 @@ func (w *window) skillEditorDialog(c ui.C) {
 				return
 			}
 			label := i18n.Shared(w.lang, "desktop.aiWindow.library.skills.file")
-			ui.TextArea(c.Part("text"), &e.text, label, "").FillWidth().Height(skillEditorHeight).FontSize(12.5)
+			ui.TextArea(c.Part("text"), &e.text, label, "").Disabled(e.saving).FillWidth().Height(skillEditorHeight).FontSize(12.5)
 			if e.problem != "" {
 				w.skillEditorProblem(c.Part("problem"), e.problem)
 			}
@@ -132,7 +145,7 @@ func (w *window) skillEditorDialog(c ui.C) {
 			}
 		})
 	}, func() {
-		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, e.saving) {
 			c.After(m.closeSkill)
 		}
 		// A file changed since it was read is read again before a save; the edits stay in the field
@@ -142,6 +155,9 @@ func (w *window) skillEditorDialog(c ui.C) {
 			c.After(m.saveSkill)
 		}
 	})
+	if closed && !e.saving {
+		c.After(m.closeSkill)
+	}
 }
 
 // skillEditorProblem says why the file was not saved. A file changed since it was read offers to
@@ -152,7 +168,7 @@ func (w *window) skillEditorProblem(c ui.C, code string) {
 		ui.Icon(c, icons.CircleAlert).Size(14, 14).Color(p.red).Shrink(0)
 		ui.Wrap(c, w.skillProblemText(code)).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 		if code == "agentLibrary.revisionChanged" {
-			if w.textButton(c.Part("reread"), i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reread"), icons.RefreshCw, buttonAction, false) {
+			if w.textButton(c.Part("reread"), i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reread"), icons.RefreshCw, buttonAction, w.model.library.skillEdit.saving) {
 				c.After(w.model.readSkill)
 			}
 		}

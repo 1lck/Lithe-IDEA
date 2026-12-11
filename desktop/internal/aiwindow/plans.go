@@ -160,6 +160,9 @@ func (m *Model) readPlansInUse() {
 // change ended.
 func (m *Model) planChange(operation, item string, timeout time.Duration, expected []string, work func(context.Context, Source) error, done func(error)) {
 	p := &m.plans
+	if p.busy[item] {
+		return
+	}
 	if p.busy == nil {
 		p.busy = map[string]bool{}
 	}
@@ -202,12 +205,18 @@ func atRevision[T any](ctx context.Context, source Source, revision string, chan
 // startNaming opens the field that names a new plan.
 func (m *Model) startNaming() {
 	p := &m.plans
+	if p.busy[newPlanItem] {
+		return
+	}
 	p.naming, p.name, p.problem, p.armed = true, "", "", planArm{}
 }
 
 // stopNaming closes the field that names a new plan.
 func (m *Model) stopNaming() {
 	p := &m.plans
+	if p.busy[newPlanItem] {
+		return
+	}
 	p.naming, p.name, p.problem = false, "", ""
 }
 
@@ -228,6 +237,9 @@ func planName(typed string) (string, string) {
 // keeps the field open with why; once kept, a toast names the plan and says what was left out.
 func (m *Model) captureNew() {
 	p := &m.plans
+	if p.busy[newPlanItem] {
+		return
+	}
 	name, problem := planName(p.name)
 	if problem != "" {
 		p.problem = problem
@@ -343,6 +355,9 @@ func (m *Model) togglePlan(id string) {
 // startRename opens the field that renames the plan of id, holding its name.
 func (m *Model) startRename(id string) {
 	p := &m.plans
+	if p.busy[id] {
+		return
+	}
 	if plan := p.find(id); plan != nil {
 		p.renaming, p.rename, p.renameProblem, p.armed = id, plan.Name, "", planArm{}
 	}
@@ -351,6 +366,9 @@ func (m *Model) startRename(id string) {
 // stopRename closes the field that renames a plan.
 func (m *Model) stopRename() {
 	p := &m.plans
+	if p.busy[p.renaming] {
+		return
+	}
 	p.renaming, p.rename, p.renameProblem = "", "", ""
 }
 
@@ -358,6 +376,9 @@ func (m *Model) stopRename() {
 func (m *Model) saveRename() {
 	p := &m.plans
 	id := p.renaming
+	if p.busy[id] {
+		return
+	}
 	plan := p.find(id)
 	if plan == nil {
 		m.stopRename()

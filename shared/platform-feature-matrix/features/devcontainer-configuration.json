@@ -14,7 +14,9 @@
       "desktop/internal/workbench/remote_devcontainer.go",
       "desktop/internal/workbench/remote_devcontainer_form.go",
       "desktop/internal/workbench/remote_container.go",
-      "desktop/internal/workbench/remote_devcontainer_form_test.go"
+      "desktop/internal/workbench/remote_devcontainer_form_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +27,9 @@
       "desktop/internal/workbench/remote_devcontainer.go",
       "desktop/internal/workbench/remote_devcontainer_form.go",
       "desktop/internal/workbench/remote_container.go",
-      "desktop/internal/workbench/remote_devcontainer_form_test.go"
+      "desktop/internal/workbench/remote_devcontainer_form_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +40,9 @@
       "desktop/internal/workbench/remote_devcontainer.go",
       "desktop/internal/workbench/remote_devcontainer_form.go",
       "desktop/internal/workbench/remote_container.go",
-      "desktop/internal/workbench/remote_devcontainer_form_test.go"
+      "desktop/internal/workbench/remote_devcontainer_form_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   }
 }

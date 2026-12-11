@@ -129,11 +129,15 @@ func (w *window) planNameField(c ui.C) {
 	m := w.model
 	ps := &m.plans
 	pal := &w.pal
+	busy := ps.busy[newPlanItem]
 	label := i18n.Shared(w.lang, "desktop.aiWindow.plans.name")
 	ui.Column(c).FillWidth().Gap(5).Children(func() {
 		ui.Row(c.Part("row")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			ui.TextField(c.Part("name"), &ps.name, label, i18n.Shared(w.lang, "desktop.aiWindow.plans.namePlaceholder")).
-				Grow(1).Shrink(1).MinWidth(0).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				Disabled(busy).Grow(1).Shrink(1).MinWidth(0).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				if ps.busy[newPlanItem] {
+					return gfx.EventResult{}
+				}
 				switch event.Key {
 				case gfx.KeyEnter:
 					m.captureNew()
@@ -144,10 +148,10 @@ func (w *window) planNameField(c ui.C) {
 				}
 				return gfx.EventResult{}
 			})
-			if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, busy) {
 				c.After(m.stopNaming)
 			}
-			if w.textButton(c.Part("capture"), i18n.Shared(w.lang, "desktop.aiWindow.plans.capture"), gfx.Icon{}, buttonPrimary, ps.busy[newPlanItem]) {
+			if w.textButton(c.Part("capture"), i18n.Shared(w.lang, "desktop.aiWindow.plans.capture"), gfx.Icon{}, buttonPrimary, busy) {
 				c.After(m.captureNew)
 			}
 		})
@@ -256,11 +260,15 @@ func (w *window) planRenameField(c ui.C) {
 	m := w.model
 	ps := &m.plans
 	pal := &w.pal
+	busy := ps.busy[ps.renaming]
 	label := i18n.Shared(w.lang, "desktop.aiWindow.plans.name")
 	ui.Column(c).FillWidth().Gap(5).Children(func() {
 		ui.Row(c.Part("row")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			ui.TextField(c.Part("name"), &ps.rename, label, i18n.Shared(w.lang, "desktop.aiWindow.plans.namePlaceholder")).
-				Grow(1).Shrink(1).MinWidth(0).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				Disabled(busy).Grow(1).Shrink(1).MinWidth(0).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				if ps.busy[ps.renaming] {
+					return gfx.EventResult{}
+				}
 				switch event.Key {
 				case gfx.KeyEnter:
 					m.saveRename()
@@ -271,10 +279,10 @@ func (w *window) planRenameField(c ui.C) {
 				}
 				return gfx.EventResult{}
 			})
-			if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, busy) {
 				c.After(m.stopRename)
 			}
-			if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.plans.renameSave"), gfx.Icon{}, buttonPrimary, ps.busy[ps.renaming]) {
+			if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.plans.renameSave"), gfx.Icon{}, buttonPrimary, busy) {
 				c.After(m.saveRename)
 			}
 		})
